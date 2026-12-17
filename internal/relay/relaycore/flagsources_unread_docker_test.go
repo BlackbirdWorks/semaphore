@@ -5,6 +5,7 @@ package relaycore_test
 import (
 	"context"
 	"io"
+	"log/slog"
 	"net"
 	"strings"
 	"sync"
@@ -22,7 +23,9 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagdata"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/gopherstack"
+	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
 // unreadStatus is the flag data status once the first pass of every source ended.
@@ -37,6 +40,21 @@ func unreadStatus(t *testing.T, harness *rig) flagdata.Status {
 	return harness.core.Status().FlagSources.Data
 }
 
+// dumpUnreadRun tells, for a failed run, what the relay logged and what the test saw: every log line in order, the
+// full flag data status, and what settle and refresh found.
+func dumpUnreadRun(t *testing.T, harness *rig, logs *slogutil.ObservedLogs) {
+	t.Helper()
+
+	status, err := jsonkit.Marshal(harness.core.Status().FlagSources.Data)
+	if err != nil {
+		status = []byte(err.Error())
+	}
+
+	t.Logf("relay log lines of the run, in order:\n%s", logs.Dump())
+	t.Logf("flag data status: %s", status)
+	t.Logf("what settle and refresh found:\n%s", harness.observed())
+}
+
 // A bucket that does not exist (the first read fails) keeps the relay not ready, and names the source as a problem;
 // when the bucket and its objects appear, the next poll reads them: the relay is ready and serves the flag set.
 func TestE2E_FlagSourceS3FirstReadFailsThenReads(t *testing.T) {
@@ -48,9 +66,18 @@ func TestE2E_FlagSourceS3FirstReadFailsThenReads(t *testing.T) {
 	opts := secretOptions(map[string]string{"AK": gopherstack.AccessKey, "SK": gopherstack.SecretKey})
 	deps, harness := newDeps(t, opts)
 
+	logger, logs := slogutil.NewObserver(slog.LevelDebug)
+	deps.Logger = logger
+
 	doc := s3Doc(srv, bucket, "", quietTail("    - {connection: src, prefix: flagsets/}\n", ""))
 
 	harness.start(t, parse(t, doc, opts), deps)
+
+	t.Cleanup(func() {
+		if t.Failed() {
+			dumpUnreadRun(t, harness, logs)
+		}
+	})
 
 	status := unreadStatus(t, harness)
 	assert.False(t, status.Ready, "a source whose first read failed keeps the relay not ready")

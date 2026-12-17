@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net"
+	"strings"
 	"testing"
 	"time"
 
@@ -14,6 +15,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialtest"
 	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 	"github.com/blackbirdworks/semaphore/testhelpers/untrustedtls"
 )
@@ -80,12 +82,7 @@ func lineOf(logs *slogutil.ObservedLogs, message string) map[string]any {
 func TestSegmentStoreCheckLine(t *testing.T) {
 	t.Parallel()
 
-	closed, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-
-	refused := closed.Addr().String()
-
-	require.NoError(t, closed.Close())
+	refused := testhelpers.RefusedAddr(t)
 
 	tests := []storeRow{
 		{name: "working", wantLine: checkPassed},
@@ -167,6 +164,16 @@ func TestSegmentStoreStateLines(t *testing.T) {
 
 	rig, logs := storeLogRig(t, stub.Address(), false, "10s")
 
+	// what the test saw, for the dump of a failed run
+	codes := map[int]int{}
+	sent := 0
+
+	t.Cleanup(func() {
+		if t.Failed() {
+			dumpStoreRun(t, rig, logs, stub, sent, codes)
+		}
+	})
+
 	ofrepValue(t, rig, "one-flag", "alice")
 	assert.Len(t, logs.FilterMessage("a segment store answered its first lookup").All(), 1)
 
@@ -179,7 +186,9 @@ func TestSegmentStoreStateLines(t *testing.T) {
 	stub.FailInExec("SMISMEMBER", "-ERR boom\r\n")
 
 	for i := range failures {
-		_, _ = ofrepValue(t, rig, "one-flag", fmt.Sprintf("key-%d", i))
+		code, _ := ofrepValue(t, rig, "one-flag", fmt.Sprintf("key-%d", i))
+		codes[code]++
+		sent++
 	}
 
 	warns := logs.FilterMessageSnippet("a segment store is failing").All()
@@ -196,6 +205,27 @@ func TestSegmentStoreStateLines(t *testing.T) {
 	require.Len(t, recovered, 1)
 	assert.Equal(t, int64(failures), recovered[0].ContextMap()["failed"])
 	assert.Len(t, logs.FilterMessageSnippet("a segment store is failing").All(), 1)
+}
+
+// dumpStoreRun tells, for a failed run, what the relay logged and what the store saw: every log line in order, the
+// lookups the test sent and the status codes it got, the commands of the stub and the segments status of the core.
+func dumpStoreRun(
+	t *testing.T, rig *v2, logs *slogutil.ObservedLogs, stub *dialtest.Stub, sent int, codes map[int]int,
+) {
+	t.Helper()
+
+	reads := 0
+
+	for _, args := range stub.Commands() {
+		if len(args) > 0 && strings.EqualFold(args[0], "SMISMEMBER") {
+			reads++
+		}
+	}
+
+	t.Logf("relay log lines of the run, in order:\n%s", logs.Dump())
+	t.Logf("lookups sent in the loop: %d, status codes seen: %v, SMISMEMBER commands the stub received: %d",
+		sent, codes, reads)
+	t.Logf("segments status of the core: %+v", rig.core.Status().Segments)
 }
 
 // storeRow is one row of the table of the check line of a segment store.

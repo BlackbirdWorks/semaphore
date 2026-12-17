@@ -3,7 +3,6 @@ package events_test
 import (
 	"fmt"
 	"log/slog"
-	"net"
 	"testing"
 	"time"
 
@@ -13,6 +12,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
@@ -22,18 +22,21 @@ const (
 	kindRedis   = "redis"
 	kindValkey  = "valkey"
 	wantRefused = "refused"
+	wantTimeout = "timeout"
 	userRelay   = "relay"
 )
 
 func TestUsageExporterFailureLineNamesTheClass(t *testing.T) {
 	t.Parallel()
 
-	closed, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	require.NoError(t, err)
+	refused := testhelpers.RefusedAddr(t)
 
-	refused := closed.Addr().String()
+	// a server that takes the connection and never answers: the kernel completes the handshake, nothing reads
+	silent, _ := testhelpers.ListenLocal(t)
+	stalled := silent.Addr().String()
 
-	require.NoError(t, closed.Close())
+	// the connect timeout and the timeout of a read of the server that takes the connection and stays silent
+	timeouts := map[string]string{kindRedis: "connect: 1s, read: 1s, write: 1s", kindValkey: "connect: 1s, io: 1s"}
 
 	tests := []struct {
 		name    string
@@ -44,6 +47,8 @@ func TestUsageExporterFailureLineNamesTheClass(t *testing.T) {
 		{name: "valkey refused", kind: kindValkey, address: refused, want: wantRefused},
 		{name: "valkey dns", kind: kindValkey, address: "no-such-host.invalid:6379", want: "dns"},
 		{name: "redis refused", kind: kindRedis, address: refused, want: wantRefused},
+		{name: "valkey timeout", kind: kindValkey, address: stalled, want: wantTimeout},
+		{name: "redis timeout", kind: kindRedis, address: stalled, want: wantTimeout},
 	}
 
 	for _, tt := range tests {
@@ -52,10 +57,10 @@ func TestUsageExporterFailureLineNamesTheClass(t *testing.T) {
 
 			cfg, opts := parseDoc(t, fmt.Sprintf(`version: 2
 connections:
-  store: {type: %s, addresses: ["%s"], timeouts: {connect: 1s}}
+  store: {type: %s, addresses: ["%s"], timeouts: {%s}}
 exporters:
   usage-out: {kind: %s, connection: store, eventType: usage, retry: {maxAttempts: 1}}
-`, tt.kind, tt.address, tt.kind), nil)
+`, tt.kind, tt.address, timeouts[tt.kind], tt.kind), nil)
 
 			used := time.Date(2099, time.December, 1, 12, 0, 0, 0, time.UTC)
 			defs, buildErr := events.Builder{Secrets: opts, Now: func() time.Time { return used }}.Exporters(

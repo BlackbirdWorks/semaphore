@@ -11,6 +11,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/loadtest"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 // opsPostgresEnv is the variable that holds the URI of the database.
@@ -38,14 +39,9 @@ func opsPostgresUsageRig(tb testing.TB, uri string) *v2 {
 func TestUsageOps_PostgresDown(t *testing.T) {
 	t.Parallel()
 
-	// an address that nothing listens on: the port of a listener that is closed
-	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-
-	gone := listener.Addr().String()
+	gone := testhelpers.RefusedAddr(t) // refuses for the whole test
 	host, _, err := net.SplitHostPort(gone)
 	require.NoError(t, err)
-	require.NoError(t, listener.Close())
 
 	rig := opsPostgresUsageRig(
 		t,

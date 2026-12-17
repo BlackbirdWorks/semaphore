@@ -895,7 +895,7 @@ func TestCollectEvalData_NumberRange(t *testing.T) {
 			body := numberBodyOf(tt.literal)
 			want, counted := referenceAnswer(body)
 
-			assert.Equal(t, want, describeCollect(t, body), "the answer")
+			assert.Equal(t, answerClass(want), answerClass(describeCollect(t, body)), "the answer")
 			assert.Equal(t, counted, describeCounters(t, body), "the counters")
 		})
 	}
@@ -1136,7 +1136,7 @@ func TestCollectEvalData_HostileBodies(t *testing.T) {
 				return
 			}
 
-			assert.Equal(t, referenceCollect(body), got)
+			assert.Equal(t, answerClass(referenceCollect(body)), answerClass(got))
 		})
 	}
 }

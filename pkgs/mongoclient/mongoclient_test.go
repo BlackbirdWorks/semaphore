@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
 	"go.mongodb.org/mongo-driver/v2/x/mongo/driver"
 
@@ -291,39 +292,95 @@ func TestRefused_RealDriverLogin(t *testing.T) {
 	}
 }
 
-// InsecureTLS reads what the driver applied from the URI, so it cannot disagree with it: the driver takes both
-// separators, the sslInsecure alias and only the spelling "true"; it ignores tlsAllowInvalidCertificates and
-// tlsAllowInvalidHostnames (nothing is skipped, so nothing is said); tlsInsecure without TLS leaves TLS off. A
-// mongodb+srv URI needs a DNS lookup in the driver, which a test does not make: it is covered by the unparsable row
-// (a lookup that fails is a URI the driver refuses).
+// InsecureTLS is true only for the option tls.insecureSkipVerify on a connection that uses TLS. A URI that turns the
+// check off is refused, and so is the option on a connection without TLS. A mongodb+srv URI needs a DNS lookup in the
+// driver, which a test does not make.
 func TestInsecureTLS(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name string
-		uri  string
-		want bool
+		wantErr error
+		name    string
+		uri     string
+		setting mongoclient.TLS
+		want    bool
 	}{
-		{name: "plain", uri: plainURI},
-		{name: "TLS", uri: plainURI + "/?tls=true"},
-		{name: "tlsInsecure", uri: plainURI + "/?tls=true&tlsInsecure=true", want: true},
-		{name: "sslInsecure", uri: plainURI + "/?ssl=true&sslInsecure=true", want: true},
-		{name: "semicolon separator", uri: plainURI + "/?tls=true;tlsInsecure=true", want: true},
-		{name: "mixed case key", uri: plainURI + "/?tls=true&TLSINSECURE=true", want: true},
-		{name: "set to false", uri: plainURI + "/?tls=true&tlsInsecure=false"},
-		{name: "without TLS", uri: plainURI + "/?tlsInsecure=true"},
-		{name: "invalid certificates is ignored", uri: plainURI + "/?tls=true&tlsAllowInvalidCertificates=true"},
-		{name: "invalid hostnames is ignored", uri: plainURI + "/?tls=true&tlsAllowInvalidHostnames=true"},
+		{name: "default", uri: plainURI + "/?tls=true"},
+		{
+			name: "option on", uri: plainURI + "/?tls=true",
+			setting: mongoclient.TLS{InsecureSkipVerify: true}, want: true,
+		},
+		{
+			name: "option on with ssl=true", uri: plainURI + "/?ssl=true",
+			setting: mongoclient.TLS{InsecureSkipVerify: true}, want: true,
+		},
+		{name: "tlsInsecure=false", uri: plainURI + "/?tls=true&tlsInsecure=false"},
+		{name: "invalid certificates false", uri: plainURI + "/?tls=true&tlsAllowInvalidCertificates=false"},
+		{name: "tlsInsecure", uri: plainURI + "/?tls=true&tlsInsecure=true", wantErr: mongoclient.ErrInsecureURI},
+		{name: "sslInsecure", uri: plainURI + "/?ssl=true&sslInsecure=true", wantErr: mongoclient.ErrInsecureURI},
+		{
+			name: "semicolon separator", uri: plainURI + "/?tls=true;tlsInsecure=true",
+			wantErr: mongoclient.ErrInsecureURI,
+		},
+		{name: "mixed case key", uri: plainURI + "/?tls=true&TLSINSECURE=TRUE", wantErr: mongoclient.ErrInsecureURI},
+		{
+			name: "invalid certificates", uri: plainURI + "/?tls=true&tlsAllowInvalidCertificates=true",
+			wantErr: mongoclient.ErrInsecureURI,
+		},
+		{
+			name: "invalid hostnames", uri: plainURI + "/?tls=true&tlsAllowInvalidHostnames=true",
+			wantErr: mongoclient.ErrInsecureURI,
+		},
+		{name: "URI parameter without TLS", uri: plainURI + "/?tlsInsecure=true", wantErr: mongoclient.ErrInsecureURI},
+		{
+			name: "option on without TLS", uri: plainURI, setting: mongoclient.TLS{InsecureSkipVerify: true},
+			wantErr: mongoclient.ErrInsecureWithoutTLS,
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			opts, err := mongoclient.Options(tt.uri, mongoclient.TLS{}, wantTimeout)
-			require.NoError(t, err)
+			opts, err := mongoclient.Options(tt.uri, tt.setting, wantTimeout)
+			if tt.wantErr != nil {
+				require.ErrorIs(t, err, tt.wantErr)
+				assert.NotContains(t, err.Error(), "127.0.0.1")
+				assert.Contains(t, err.Error(), "tls.insecureSkipVerify")
 
+				return
+			}
+
+			require.NoError(t, err)
 			assert.Equal(t, tt.want, mongoclient.InsecureTLS(opts))
+			assert.Equal(t, tt.want, opts.TLSConfig.InsecureSkipVerify)
+		})
+	}
+}
+
+// The option is the single source of the verification setting: a TLS config that already skips the check, whatever
+// spelling of a URI built it, is reset to the value of the option.
+func TestApplyTLS_OptionIsSingleSource(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		setting mongoclient.TLS
+		want    bool
+	}{
+		{name: "option off resets", want: false},
+		{name: "option on keeps", setting: mongoclient.TLS{InsecureSkipVerify: true}, want: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			opts := options.Client().ApplyURI(plainURI + "/?tls=true")
+			opts.TLSConfig.InsecureSkipVerify = true
+
+			require.NoError(t, mongoclient.ApplyTLS(opts, tt.setting))
+			assert.Equal(t, tt.want, opts.TLSConfig.InsecureSkipVerify)
 		})
 	}
 }
@@ -340,4 +397,17 @@ func TestInsecureTLS_Refused(t *testing.T) {
 	require.ErrorIs(t, err, mongoclient.ErrURI)
 	assert.NotContains(t, err.Error(), "planted")
 	assert.False(t, mongoclient.InsecureTLS(opts))
+}
+
+// The URI of an insecure URI carries a user and a password; neither is in the error.
+func TestInsecureTLS_ErrorHasNoCredential(t *testing.T) {
+	t.Parallel()
+
+	uri := "mongodb://planted-user:" + testsecret.Decode(
+		"cGxhbnRlZC1zZWNyZXQ=",
+	) + "@127.0.0.1:27017/?tls=true&tlsInsecure=true"
+
+	_, err := mongoclient.Options(uri, mongoclient.TLS{}, wantTimeout)
+	require.ErrorIs(t, err, mongoclient.ErrInsecureURI)
+	assert.NotContains(t, err.Error(), "planted")
 }

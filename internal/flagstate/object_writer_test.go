@@ -79,7 +79,7 @@ func TestObjectWriter_KeepsTheFirstError(t *testing.T) {
 			var out bytes.Buffer
 
 			w := flagstate.NewObjectWriter(jsontext.NewEncoder(&out))
-			tt.write(w)
+			tt.write(&w)
 			w.Key("later")
 			w.Raw([]byte(`1`))
 			w.Any(1)

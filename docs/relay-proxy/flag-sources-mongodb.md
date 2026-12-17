@@ -125,9 +125,21 @@ What the relay does when the stream cannot work:
 | `watch: false` | `off` | Nothing is run |
 
 `/info` shows each stream in `mongodbWatches`: `connection`, `state`, `reason`, `events` (the reads it asked for),
-`streams` (the streams opened), `received` (the events the server sent) and `insecureTls` (true when the URI of the
-connection turns the check of the server certificate off with `tlsInsecure` or `sslInsecure` while TLS is on; the relay
-logs one warning at the start for it). See [Probes](probes.md). A standalone server is never a start failure: the relay
+`streams` (the streams opened), `received` (the events the server sent) and `insecureTls` (true when the connection
+sets `tls.insecureSkipVerify: true`, which turns the check of the server certificate off; the relay logs one warning at
+the start for it).
+
+```yaml
+connections:
+  mongo:
+    type: mongodb
+    uri: {fromEnv: MONGODB_URI}
+    database: flags
+    tls:
+      insecureSkipVerify: true   # needs a TLS connection; a URI with tlsInsecure=true is refused
+```
+
+See [Probes](probes.md). A standalone server is never a start failure: the relay
 starts and polls, as before.
 
 ## Permissions
@@ -171,6 +183,7 @@ db.createUser({ user: "semaphore", pwd: passwordPrompt(), roles: [ { role: "flag
 | `database` | required | The database that holds the collections |
 | `tls.caBundleFile` | none | A PEM file with the certificate authority of the server. It replaces the system roots, and turns TLS on |
 | `tls.minVersion` | `1.2` | `1.2` or `1.3`. It applies when the connection uses TLS (`tls=true` or a `mongodb+srv` URI in the URI, or a CA bundle) |
+| `tls.insecureSkipVerify` | `false` | `true` turns the check of the server certificate off. The connection must use TLS, else the start fails. A URI with `tlsInsecure`, `sslInsecure`, `tlsAllowInvalidCertificates` or `tlsAllowInvalidHostnames` set to `true` is refused |
 | `timeouts.request` | `30s` | The longest one read may take, at most `10m`. A poll waits for one read only as long as the poll interval, at least 5 s and at most 30 s; a read that takes longer goes on, shows as `timeout` meanwhile, and its answer is applied at the next pass |
 | `watch` | `true` | A change stream on the database, so that a change is read at once. Needs a replica set, see [The watch](#the-watch) |
 | `maxRequestsPerSecond` | none | Optional cap on the requests of this connection, see [Request limit](flag-sources.md#request-limit) |
