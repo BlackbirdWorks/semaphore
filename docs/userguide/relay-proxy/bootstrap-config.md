@@ -89,6 +89,11 @@ connections:
       secretAccessKey: {fromEnv: AWS_SECRET_ACCESS_KEY}
 ```
 
+`startup` is `wait`, `fail` or `skip`. `skip` is the default and works on every type: the relay does not wait, and the
+start-up check of the connection only logs its line. A `valkey` or `redis` connection can take `startup: wait` or
+`startup: fail`: the relay is not ready before the connection answered, see [probes](probes-and-metrics.md). Such a connection is dialled at the start, whether or not
+a segment or exporter uses it yet. Any other type refuses `wait` and `fail`.
+
 ## `flags`
 
 Which to use: `flags` for one flag set, public or with a few keys, that you list in this file. `flagSets` when each team

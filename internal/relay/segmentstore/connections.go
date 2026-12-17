@@ -153,6 +153,8 @@ type connection struct {
 	// metaForUncached is true when the store has a cache of its own (see [Plan.MetaForUncached]).
 	metaForUncached bool
 	closed          bool
+	// eager is true for a connection that says startup: wait or fail: it is needed from the start.
+	eager bool
 }
 
 type handleBox struct{ h Handle }
@@ -219,6 +221,13 @@ func NewConnections(cfg *bootstrap.Config, opts *Options) *Connections {
 				initClass: plan.InitClass,
 			}
 			out.conns[name].check.done = make(chan struct{})
+
+			if conn.Startup() != "" {
+				// the operator asked the start to wait for this store: it is dialled now, whether or not a segment
+				// is bound to it yet (the definitions arrive later with the flag files)
+				out.conns[name].eager = true
+				out.conns[name].needed.Store(true)
+			}
 		}
 	}
 
@@ -694,6 +703,11 @@ func (c *Connections) dial(ctx context.Context, name string, conn *connection) {
 	conn.handle.Store(&handleBox{h: res.handle})
 	conn.closeMu.Unlock()
 	conn.failed.Store(false)
+
+	if conn.eager && !conn.check.hasBound() {
+		conn.check.resolve(nil) // no provider has an Init to prove it: the dial is the proof
+	}
+
 	c.log.LogAttrs(ctx, slog.LevelInfo, "a segment store is connected",
 		slog.String("connection", name), slog.String("kind", conn.kind))
 }
