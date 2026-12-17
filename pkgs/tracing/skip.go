@@ -3,11 +3,11 @@ package tracing
 import (
 	"context"
 	"fmt"
-	"slices"
 	"strings"
+	"sync"
 
-	"go.opentelemetry.io/otel/attribute"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/trace"
 )
 
 // suppressedKey is the context key of a request that starts no trace.
@@ -75,37 +75,64 @@ func (s *PathSet) Match(path string) bool {
 	return false
 }
 
-// droppedKey marks the span that [SuppressFilter] holds back, on the span itself: only the filter reads it.
-const droppedKey = attribute.Key("semaphore.tracing.suppressed")
+// spanKey identifies a span: its trace and its own id.
+type spanKey struct {
+	trace trace.TraceID
+	span  trace.SpanID
+}
 
 // SuppressFilter is the span processor that sits in front of the exporting one: a span that was started below a
 // [Suppress]ed context is not handed on, so it is never exported. It decides on the context of the parent, before and
 // without any sampler, so a sampler that ignores the parent (always_on, a ratio) cannot keep a span of a request whose
 // path skips tracing, and every instrumentation of a client that takes the tracer provider (go-redis, valkey-go, the
 // AWS SDK, pgx, the HTTP transport, a plain tracer) follows without knowing the mark.
+//
+// The decision is kept in the filter, not on the span: an attribute would be discarded by the attribute limits of the
+// provider (OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT=0), and would show on an exported span. The filter holds the ids of the
+// suppressed spans that have started and not ended; OnEnd removes each one, and the SDK ends every span once, so the
+// set holds the suppressed spans in flight and no more (a span that never ends is held by its caller as well).
 type SuppressFilter struct {
-	inner sdktrace.SpanProcessor
+	suppressed map[spanKey]struct{}
+	inner      sdktrace.SpanProcessor
+	mu         sync.Mutex
 }
 
 // NewSuppressFilter returns the filter in front of inner.
 func NewSuppressFilter(inner sdktrace.SpanProcessor) *SuppressFilter {
-	return &SuppressFilter{inner: inner}
+	return &SuppressFilter{inner: inner, suppressed: make(map[spanKey]struct{})}
 }
 
-// OnStart marks the span of a suppressed context and hands the others on.
+func keyOf(sc trace.SpanContext) spanKey { return spanKey{trace: sc.TraceID(), span: sc.SpanID()} }
+
+// OnStart notes the span of a suppressed context, or of a context that holds a suppressed span that is still in
+// flight, and hands the others on.
 func (f *SuppressFilter) OnStart(parent context.Context, span sdktrace.ReadWriteSpan) {
-	if Suppressed(parent) {
-		span.SetAttributes(droppedKey.Bool(true))
+	f.mu.Lock()
+
+	_, parentSuppressed := f.suppressed[keyOf(trace.SpanFromContext(parent).SpanContext())]
+	if parentSuppressed || Suppressed(parent) {
+		f.suppressed[keyOf(span.SpanContext())] = struct{}{}
+		f.mu.Unlock()
 
 		return
 	}
 
+	f.mu.Unlock()
+
 	f.inner.OnStart(parent, span)
 }
 
-// OnEnd drops a marked span and hands the others on.
+// OnEnd drops a span that OnStart noted and hands the others on.
 func (f *SuppressFilter) OnEnd(span sdktrace.ReadOnlySpan) {
-	if slices.Contains(span.Attributes(), droppedKey.Bool(true)) {
+	key := keyOf(span.SpanContext())
+
+	f.mu.Lock()
+
+	_, dropped := f.suppressed[key]
+	delete(f.suppressed, key)
+	f.mu.Unlock()
+
+	if dropped {
 		return
 	}
 
