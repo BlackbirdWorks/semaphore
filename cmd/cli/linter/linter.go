@@ -8,10 +8,16 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
 	"github.com/blackbirdworks/semaphore/flagspec/flagcheck"
 	"github.com/blackbirdworks/semaphore/flagspec/flagfile"
+	"github.com/blackbirdworks/semaphore/modules/core/legacy"
 )
 
 // Linter checks a flag configuration file for errors.
 type Linter struct {
+	// ReadFile reads the file; nil reads the files of the machine.
+	ReadFile func(name string) ([]byte, error)
+	// Warner receives the use of a legacy file name; nil is the warner of the command line, which logs through the
+	// default logger of the process.
+	Warner      *legacy.Warner
 	InputFile   string
 	InputFormat string
 }
@@ -19,11 +25,15 @@ type Linter struct {
 // Lint returns the errors found in the flag configuration file: a file that does not parse, a flag that is not
 // valid, and a name that the file writes twice.
 func (l *Linter) Lint() []error {
-	file, err := flagfile.Read(
+	warner := l.Warner
+	if warner == nil {
+		warner = helper.LegacyWarner()
+	}
+
+	file, err := flagfile.Reader{ReadFile: l.ReadFile, Warner: warner}.Read(
 		l.InputFile,
 		l.InputFormat,
 		flagfile.DefaultLocations(),
-		helper.LegacyWarner(),
 	)
 	if err != nil {
 		return []error{err}

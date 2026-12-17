@@ -5,8 +5,8 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
-	"os"
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/generate/manifest/internal/logcapture"
 	"github.com/blackbirdworks/semaphore/cmd/cli/generate/manifest/model"
@@ -15,6 +15,8 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/flagmanifest"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	"github.com/blackbirdworks/semaphore/modules/core/legacy"
+	"github.com/blackbirdworks/semaphore/pkgs/atomicfile"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
@@ -25,21 +27,42 @@ var (
 
 // Manifest is the flag manifest generated from a configuration file.
 type Manifest struct {
-	dtos                    map[string]dto.DTO
+	dtos map[string]dto.DTO
+	// writeFile writes the manifest, atomically.
+	writeFile               func(path string, data []byte, perm fs.FileMode) error
 	flagManifestDestination string
+}
+
+// Seams are the parts of the generator that a caller can replace; the zero value is the real machine.
+type Seams struct {
+	// ReadFile reads the flag file; nil reads the files of the machine.
+	ReadFile func(name string) ([]byte, error)
+	// WriteFile writes the manifest; nil replaces the file atomically (see [atomicfile.Write]).
+	WriteFile func(path string, data []byte, perm fs.FileMode) error
+	// Warner receives the use of a legacy file name; nil is the warner of the command line.
+	Warner *legacy.Warner
 }
 
 // NewManifest builds the flag manifest of the flags in configFile.
 func NewManifest(configFile, configFormat, flagManifestDestination string) (Manifest, error) {
+	return NewManifestWith(Seams{}, configFile, configFormat, flagManifestDestination)
+}
+
+// NewManifestWith is [NewManifest] with the seams of the generator.
+func NewManifestWith(seams Seams, configFile, configFormat, flagManifestDestination string) (Manifest, error) {
 	if flagManifestDestination == "" {
 		return Manifest{}, errFlagManifestDestinationIs
 	}
 
-	flagDTOs, err := flagfile.LoadConfigFile(
+	warner := seams.Warner
+	if warner == nil {
+		warner = helper.LegacyWarner()
+	}
+
+	flagDTOs, err := flagfile.Reader{ReadFile: seams.ReadFile, Warner: warner}.Load(
 		configFile,
 		configFormat,
 		flagfile.DefaultLocations(),
-		helper.LegacyWarner(),
 	)
 	if err != nil {
 		return Manifest{}, fmt.Errorf("loading the configuration of the manifest: %w", err)
@@ -47,6 +70,7 @@ func NewManifest(configFile, configFormat, flagManifestDestination string) (Mani
 
 	return Manifest{
 		dtos:                    flagDTOs,
+		writeFile:               seams.WriteFile,
 		flagManifestDestination: flagManifestDestination,
 	}, nil
 }
@@ -100,7 +124,12 @@ func (*Manifest) toJSON(flagManifest model.FlagManifest) (string, error) {
 }
 
 func (m *Manifest) storeManifest(definitionsJSON string) error {
-	err := os.WriteFile(m.flagManifestDestination, []byte(definitionsJSON), 0o600)
+	write := m.writeFile
+	if write == nil {
+		write = atomicfile.Write
+	}
+
+	err := write(m.flagManifestDestination, []byte(definitionsJSON), 0o600)
 	if err != nil {
 		return fmt.Errorf("writing the flag manifest: %w", err)
 	}

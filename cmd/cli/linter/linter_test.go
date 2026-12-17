@@ -1,6 +1,7 @@
 package linter_test
 
 import (
+	"io/fs"
 	"strings"
 	"testing"
 
@@ -8,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/linter"
+	"github.com/blackbirdworks/semaphore/modules/core/legacy"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
 
@@ -201,4 +203,33 @@ func TestLinter_Lint_JSONRepeatAndTypeError(t *testing.T) {
 		strings.HasPrefix(errs[1].Error(), file+`: could not parse file (json): decoding the flags: flag "h": json: `),
 	)
 	assert.Contains(t, errs[1].Error(), `within "/h/variations"`)
+}
+
+// The file is read through the ReadFile seam and a legacy file name goes to the injected warner, not to the default
+// logger.
+func TestLinter_Seams(t *testing.T) {
+	t.Parallel()
+
+	var kinds []string
+
+	lint := linter.Linter{
+		ReadFile: func(string) ([]byte, error) { return []byte("{}"), nil },
+		Warner:   legacy.NewWarner(func(kind, _ string) { kinds = append(kinds, kind) }),
+		// an explicit path: no legacy name, and the fake file is the file
+		InputFile: "/fake/flags.yaml", InputFormat: "yaml",
+	}
+
+	assert.Empty(t, lint.Lint())
+	assert.Empty(t, kinds)
+
+	missing := linter.Linter{
+		ReadFile: func(name string) ([]byte, error) {
+			return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
+		},
+		InputFile: "/fake/none.yaml", InputFormat: "yaml",
+	}
+
+	errs := missing.Lint()
+	require.Len(t, errs, 1)
+	assert.ErrorContains(t, errs[0], "impossible to find config file /fake/none.yaml")
 }

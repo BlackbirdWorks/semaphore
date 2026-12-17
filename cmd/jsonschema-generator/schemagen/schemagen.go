@@ -7,9 +7,11 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
-	"os"
+	"maps"
 	"path/filepath"
+	"slices"
 
 	"github.com/alecthomas/kong"
 	"github.com/invopop/jsonschema"
@@ -17,6 +19,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/schemadoc"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
+	"github.com/blackbirdworks/semaphore/pkgs/atomicfile"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
@@ -40,6 +43,17 @@ type Config struct {
 	// Root is the path from the working directory to the root of the repository, where the Go sources are read for
 	// the comments of the flagspec schemas. The command line leaves it at ".".
 	Root string `kong:"-"`
+	// WriteFile writes a file of the output; nil replaces the file atomically (see [atomicfile.Write]).
+	WriteFile func(path string, data []byte, perm fs.FileMode) error `kong:"-"`
+}
+
+func (c *Config) write(path string, data []byte) error {
+	write := c.WriteFile
+	if write == nil {
+		write = atomicfile.Write
+	}
+
+	return write(path, data, 0o600)
 }
 
 // Main runs the command and returns the exit code of the process: 0, or 1 after an error printed on stderr.
@@ -105,7 +119,7 @@ func Generate(cfg *Config, stdout, stderr io.Writer) error {
 
 	_, _ = fmt.Fprintln(stdout, "Writing jsonschema to", cfg.SchemaLocation)
 
-	err = os.WriteFile(cfg.SchemaLocation, pretty, 0o600)
+	err = cfg.write(cfg.SchemaLocation, pretty)
 	if err != nil {
 		return fmt.Errorf("impossible to write jsonschema file to %s: %w", cfg.SchemaLocation, err)
 	}
@@ -127,7 +141,7 @@ func Generate(cfg *Config, stdout, stderr io.Writer) error {
 		slog.String("path", cfg.BootstrapSchemaLocation),
 	)
 
-	err = os.WriteFile(cfg.BootstrapSchemaLocation, bootstrapSchema, 0o600)
+	err = cfg.write(cfg.BootstrapSchemaLocation, bootstrapSchema)
 	if err != nil {
 		return fmt.Errorf("impossible to write jsonschema file to %s: %w", cfg.BootstrapSchemaLocation, err)
 	}
@@ -180,7 +194,8 @@ func writeFlagspec(logger *slog.Logger, cfg *Config, bootstrapSchema []byte) err
 		return fmt.Errorf("generate the jsonschema of a file of the users: %w", err)
 	}
 
-	for name, schema := range userSchemas {
+	// the files are written in the order of their names, so that two runs write and log in the same order
+	for _, name := range slices.Sorted(maps.Keys(userSchemas)) {
 		path := filepath.Join(cfg.FlagspecSchemaDir, name)
 		logger.LogAttrs(
 			context.Background(),
@@ -189,7 +204,7 @@ func writeFlagspec(logger *slog.Logger, cfg *Config, bootstrapSchema []byte) err
 			slog.String("path", path),
 		)
 
-		err = os.WriteFile(path, schema, 0o600)
+		err = cfg.write(path, userSchemas[name])
 		if err != nil {
 			return fmt.Errorf("write jsonschema file to %s: %w", path, err)
 		}
@@ -211,7 +226,7 @@ func writeFlagspec(logger *slog.Logger, cfg *Config, bootstrapSchema []byte) err
 		slog.String("path", cfg.ReferenceLocation),
 	)
 
-	err = os.WriteFile(cfg.ReferenceLocation, reference, 0o600)
+	err = cfg.write(cfg.ReferenceLocation, reference)
 	if err != nil {
 		return fmt.Errorf("write the schema reference to %s: %w", cfg.ReferenceLocation, err)
 	}
