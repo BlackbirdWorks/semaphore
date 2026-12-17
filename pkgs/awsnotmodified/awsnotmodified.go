@@ -21,7 +21,7 @@ func Is(err error) bool {
 		return true
 	}
 
-	var apiErr smithy.APIError
+	apiErr, ok := errors.AsType[smithy.APIError](err)
 
-	return errors.As(err, &apiErr) && apiErr.ErrorCode() == "NotModified"
+	return ok && apiErr.ErrorCode() == "NotModified"
 }

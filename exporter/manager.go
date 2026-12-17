@@ -7,11 +7,10 @@ import (
 	"log/slog"
 	"math"
 	"slices"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"time"
-
-	"github.com/google/uuid"
 
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
@@ -196,7 +195,7 @@ func NewManager[T ExportableEvent](exporters []Config,
 
 	consumers := make([]*DataExporter[T], len(exporters))
 	for index, exporter := range exporters {
-		consumerID := uuid.New().String()
+		consumerID := strconv.Itoa(index)
 		exp := NewDataExporter(exporter, consumerID, evStore, logger)
 		consumers[index] = exp
 

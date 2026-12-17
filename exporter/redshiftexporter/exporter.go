@@ -549,8 +549,8 @@ func (e *Exporter) finishedAfterCancel(ctx context.Context, id *string) bool {
 // retryable. We do not only check for client faults: errors that are not modeled by the
 // Redshift Data API, such as AccessDeniedException, have an unknown fault.
 func isPermanentAPIError(err error) bool {
-	var apiErr smithy.APIError
-	if !errors.As(err, &apiErr) || apiErr.ErrorFault() == smithy.FaultServer {
+	apiErr, ok := errors.AsType[smithy.APIError](err)
+	if !ok || apiErr.ErrorFault() == smithy.FaultServer {
 		return false
 	}
 
