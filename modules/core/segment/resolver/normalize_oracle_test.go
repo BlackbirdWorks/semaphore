@@ -22,13 +22,14 @@ func oracleNormalizeID(id string) (string, bool) {
 func TestNormalizeIDMatchesOldImplementation(t *testing.T) {
 	t.Parallel()
 
-	ids := []string{
+	ids := make([]string, 0, 3000)
+	ids = append(ids, []string{
 		"", " ", "a", "A", " a", "a ", "a b", "\ta\n", "\v", "\f", "\r", "a\x00", "\x00", "\x7f", "user-1", "User-1",
 		"user_1", "İ", "ß", "ſ", "K", "K", "ǅ", "Σ", "ΑΣ", "é", "É", "\u0085", "a\u0085", " a", "a ",
 		" a ", "\xff", "a\xff", "\xffa", "\xc3", "a\xc3\xa9", " \xff ", strings.Repeat("a", 100000),
 		strings.Repeat("a", 100000) + "B", strings.Repeat("a", 100000) + "é", strings.Repeat("a", 100000) + "\xff",
 		" " + strings.Repeat("a", 100000), strings.Repeat("a", 100000) + " ",
-	}
+	}...)
 
 	// every id of up to three pieces of a mixed alphabet
 	alphabet := []string{"", "a", "Z", " ", "\t", "\n", "-", "é", "İ", "K", "K", "\xff", "\u0085", " "}

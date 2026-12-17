@@ -14,8 +14,8 @@ type StringOperation struct {
 
 // EQ reports whether two string operands are equal.
 func (o *StringOperation) EQ(left, right Operand) (bool, error) {
-	if res, ok, err := o.asciiMatch(left, right, matchEqual); ok || err != nil {
-		return res, err
+	if res, ok := o.asciiMatch(left, right, matchEqual); ok {
+		return res, nil
 	}
 
 	l, r, err := o.get(left, right)
@@ -28,8 +28,8 @@ func (o *StringOperation) EQ(left, right Operand) (bool, error) {
 
 // NE reports whether two string operands are not equal.
 func (o *StringOperation) NE(left, right Operand) (bool, error) {
-	if res, ok, err := o.asciiMatch(left, right, matchEqual); ok || err != nil {
-		return !res, err
+	if res, ok := o.asciiMatch(left, right, matchEqual); ok {
+		return !res, nil
 	}
 
 	l, r, err := o.get(left, right)
@@ -92,8 +92,8 @@ func (o *StringOperation) CO(left, right Operand) (bool, error) {
 
 // SW reports whether the left string operand starts with the right one.
 func (o *StringOperation) SW(left, right Operand) (bool, error) {
-	if res, ok, err := o.asciiMatch(left, right, matchPrefix); ok || err != nil {
-		return res, err
+	if res, ok := o.asciiMatch(left, right, matchPrefix); ok {
+		return res, nil
 	}
 
 	l, r, err := o.get(left, right)
@@ -106,8 +106,8 @@ func (o *StringOperation) SW(left, right Operand) (bool, error) {
 
 // EW reports whether the left string operand ends with the right one.
 func (o *StringOperation) EW(left, right Operand) (bool, error) {
-	if res, ok, err := o.asciiMatch(left, right, matchSuffix); ok || err != nil {
-		return res, err
+	if res, ok := o.asciiMatch(left, right, matchSuffix); ok {
+		return res, nil
 	}
 
 	l, r, err := o.get(left, right)
@@ -180,55 +180,53 @@ const (
 )
 
 // asciiMatch answers EQ, SW and EW without the lower-cased copies of [StringOperation.get] when both operands are
-// ASCII: the bytes are folded one by one while they are compared. ok is false when an operand is not ASCII (or is
-// not valid UTF-8): the caller takes the path of the Unicode case folding then. An error of the operands comes back
-// with ok false and the caller's path reports it, so the errors stay those of [StringOperation.get].
-func (o *StringOperation) asciiMatch(left, right Operand, kind matchKind) (match, ok bool, err error) {
-	l, lok := left.(string)
-	r, rok := right.(string)
+// ASCII strings: the bytes are folded one by one while they are compared. ok is false when an operand is not an
+// ASCII string (it is not a string, or has a byte of 0x80 or more, valid UTF-8 or not): the caller takes the path
+// of the Unicode case folding then, which also reports the errors of the operands.
+func (o *StringOperation) asciiMatch(left, right Operand, kind matchKind) (bool, bool) {
+	lhs, lok := left.(string)
+	rhs, rok := right.(string)
 
-	if !lok || !rok || !isASCII(l) || !isASCII(r) {
-		return false, false, nil
+	if !lok || !rok || !isASCII(lhs) || !isASCII(rhs) {
+		return false, false
+	}
+
+	switch {
+	case len(lhs) < len(rhs) || kind == matchEqual && len(lhs) != len(rhs):
+		return false, true
+	case kind == matchPrefix:
+		lhs = lhs[:len(rhs)]
+	case kind == matchSuffix:
+		lhs = lhs[len(lhs)-len(rhs):]
 	}
 
 	// the literal of a compiled rule was lower-cased once, when the rule was compiled: only the left folds
-	foldRight := !o.compiled
+	return foldedEqual(lhs, rhs, !o.compiled), true
+}
 
-	switch kind {
-	case matchPrefix:
-		if len(l) < len(r) {
-			return false, true, nil
+// foldedEqual compares two ASCII strings of the same length, folding the upper case letters of the left one, and
+// of the right one when foldRight is set.
+func foldedEqual(lhs, rhs string, foldRight bool) bool {
+	for i := range len(lhs) {
+		lc, rc := lowerASCII(lhs[i]), rhs[i]
+		if foldRight {
+			rc = lowerASCII(rc)
 		}
 
-		l = l[:len(r)]
-	case matchSuffix:
-		if len(l) < len(r) {
-			return false, true, nil
-		}
-
-		l = l[len(l)-len(r):]
-	case matchEqual:
-		if len(l) != len(r) {
-			return false, true, nil
+		if lc != rc {
+			return false
 		}
 	}
 
-	for i := range len(l) {
-		a, b := l[i], r[i]
-		if 'A' <= a && a <= 'Z' {
-			a += 'a' - 'A'
-		}
+	return true
+}
 
-		if foldRight && 'A' <= b && b <= 'Z' {
-			b += 'a' - 'A'
-		}
-
-		if a != b {
-			return false, true, nil
-		}
+func lowerASCII(c byte) byte {
+	if 'A' <= c && c <= 'Z' {
+		return c + 'a' - 'A'
 	}
 
-	return true, true, nil
+	return c
 }
 
 func isASCII(s string) bool {

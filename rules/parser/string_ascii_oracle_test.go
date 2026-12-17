@@ -10,24 +10,26 @@ import (
 	"github.com/blackbirdworks/semaphore/rules/parser"
 )
 
+const nameAttr = "name"
+
 // oldStringMatch is the implementation before the ASCII fast path: the oracle.
-func oldStringMatch(op, left, right string, foldRight bool) bool {
-	l := strings.ToLower(left)
+func oldStringMatch(opName, left, right string, foldRight bool) bool {
+	low := strings.ToLower(left)
 	r := right
 
 	if foldRight {
 		r = strings.ToLower(right)
 	}
 
-	switch op {
+	switch opName {
 	case "eq":
-		return l == r
+		return low == r
 	case "ne":
-		return l != r
+		return low != r
 	case "sw":
-		return strings.HasPrefix(l, r)
+		return strings.HasPrefix(low, r)
 	default:
-		return strings.HasSuffix(l, r)
+		return strings.HasSuffix(low, r)
 	}
 }
 
@@ -99,12 +101,12 @@ func TestStringOperationASCIIFastPathCompiledRules(t *testing.T) {
 
 	for _, opName := range []string{"eq", "ne", "sw", "ew"} {
 		for _, lit := range literals {
-			eval, err := parser.NewEvaluator("name " + opName + ` "` + lit + `"`)
+			eval, err := parser.NewEvaluator(nameAttr + " " + opName + ` "` + lit + `"`)
 			require.NoError(t, err)
 
 			for _, left := range lefts {
-				got, err := eval.Process(map[string]any{"name": left})
-				require.NoError(t, err)
+				got, procErr := eval.Process(map[string]any{nameAttr: left})
+				require.NoError(t, procErr)
 				assert.Equal(t, oldStringMatch(opName, left, lit, true), got, "%s %q %q", opName, left, lit)
 			}
 		}

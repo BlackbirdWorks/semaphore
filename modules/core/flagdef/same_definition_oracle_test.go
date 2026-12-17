@@ -14,27 +14,31 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/spanattr"
 )
 
-// oracleSame is the comparison of two flags before the typed helpers, every field with reflect.DeepEqual.
-func oracleSame(f, other *flagdef.InternalFlag, withRelaySettings bool) bool {
-	if f == other {
+// oracleSame is the comparison of two flags before the typed helpers, every field with [reflect.DeepEqual].
+func oracleSame(left, right *flagdef.InternalFlag, withRelaySettings bool) bool {
+	if left == right {
 		return true
 	}
 
-	if f == nil || other == nil {
+	if left == nil || right == nil {
 		return false
 	}
 
-	return reflect.DeepEqual(f.Variations, other.Variations) &&
-		oracleRules(f.Rules, other.Rules) &&
-		reflect.DeepEqual(f.BucketingKey, other.BucketingKey) &&
-		oracleRule(f.DefaultRule, other.DefaultRule) &&
-		reflect.DeepEqual(f.Experimentation, other.Experimentation) &&
-		oracleScheduled(f.Scheduled, other.Scheduled) &&
-		reflect.DeepEqual(f.TrackEvents, other.TrackEvents) &&
-		reflect.DeepEqual(f.Disable, other.Disable) &&
-		reflect.DeepEqual(f.Version, other.Version) &&
-		reflect.DeepEqual(f.Metadata, other.Metadata) &&
-		(!withRelaySettings || reflect.DeepEqual(f.SpanAttributes, other.SpanAttributes))
+	return reflect.DeepEqual(left.Variations, right.Variations) &&
+		oracleRules(left.Rules, right.Rules) &&
+		reflect.DeepEqual(left.BucketingKey, right.BucketingKey) &&
+		oracleRule(left.DefaultRule, right.DefaultRule) &&
+		reflect.DeepEqual(left.Experimentation, right.Experimentation) &&
+		oracleScheduled(left.Scheduled, right.Scheduled) &&
+		oracleSettings(left, right) &&
+		(!withRelaySettings || reflect.DeepEqual(left.SpanAttributes, right.SpanAttributes))
+}
+
+func oracleSettings(left, right *flagdef.InternalFlag) bool {
+	return reflect.DeepEqual(left.TrackEvents, right.TrackEvents) &&
+		reflect.DeepEqual(left.Disable, right.Disable) &&
+		reflect.DeepEqual(left.Version, right.Version) &&
+		reflect.DeepEqual(left.Metadata, right.Metadata)
 }
 
 func oracleRules(left, right *[]flagdef.Rule) bool {
@@ -90,76 +94,76 @@ func oracleScheduled(left, right *[]flagdef.ScheduledStep) bool {
 
 // pools are shared by the generated flags, so that two flags can hold the very same pointer or map.
 type pools struct {
-	strs  []*string
-	bools []*bool
+	strs   []*string
+	bools  []*bool
 	floats []*float64
-	pcts  []*map[string]float64
-	times []*flagspec.UTCTime
+	pcts   []*map[string]float64
+	times  []*flagspec.UTCTime
 }
 
 func newPools() *pools {
-	p := &pools{}
-	t0 := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
+	pool := &pools{}
+	start := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
 
 	for _, s := range []string{"", "a", "b", "on"} {
-		p.strs = append(p.strs, new(s), new(s))
+		pool.strs = append(pool.strs, new(s), new(s))
 	}
 
-	p.strs = append(p.strs, nil)
-	p.bools = []*bool{nil, new(true), new(true), new(false), new(false)}
-	p.floats = []*float64{nil, new(0.0), new(0.0), new(50.0), new(math.NaN()), new(math.NaN()), new(math.Inf(1))}
+	pool.strs = append(pool.strs, nil)
+	pool.bools = []*bool{nil, new(true), new(true), new(false), new(false)}
+	pool.floats = []*float64{nil, new(0.0), new(0.0), new(50.0), new(math.NaN()), new(math.NaN()), new(math.Inf(1))}
 	nan := map[string]float64{"a": math.NaN()}
-	p.pcts = []*map[string]float64{
+	pool.pcts = []*map[string]float64{
 		nil, new(map[string]float64(nil)), new(map[string]float64{}), new(map[string]float64{}),
 		{"a": 1}, {"a": 1}, {"a": 1, "b": 2}, {"a": 2}, &nan, {"a": math.NaN()},
 	}
-	p.times = []*flagspec.UTCTime{
-		nil, flagspec.UTCPtr(t0), flagspec.UTCPtr(t0), flagspec.UTCPtr(t0.Add(time.Hour)),
-		flagspec.UTCPtr(t0.In(time.FixedZone("x", 3600))),
+	pool.times = []*flagspec.UTCTime{
+		nil, flagspec.UTCPtr(start), flagspec.UTCPtr(start), flagspec.UTCPtr(start.Add(time.Hour)),
+		flagspec.UTCPtr(start.In(time.FixedZone("x", 3600))),
 	}
 
-	return p
+	return pool
 }
 
-func (p *pools) rule(rng *rand.Rand) *flagdef.Rule {
+func (pool *pools) rule(rng *rand.Rand) *flagdef.Rule {
 	if rng.IntN(5) == 0 {
 		return nil
 	}
 
 	rule := &flagdef.Rule{
-		Name:            p.strs[rng.IntN(len(p.strs))],
-		Query:           p.strs[rng.IntN(len(p.strs))],
-		VariationResult: p.strs[rng.IntN(len(p.strs))],
-		Percentages:     p.pcts[rng.IntN(len(p.pcts))],
-		Disable:         p.bools[rng.IntN(len(p.bools))],
-		OnError:         p.strs[rng.IntN(len(p.strs))],
+		Name:            pool.strs[rng.IntN(len(pool.strs))],
+		Query:           pool.strs[rng.IntN(len(pool.strs))],
+		VariationResult: pool.strs[rng.IntN(len(pool.strs))],
+		Percentages:     pool.pcts[rng.IntN(len(pool.pcts))],
+		Disable:         pool.bools[rng.IntN(len(pool.bools))],
+		OnError:         pool.strs[rng.IntN(len(pool.strs))],
 	}
 
 	switch rng.IntN(4) {
 	case 0:
 		rule.ProgressiveRollout = &flagdef.ProgressiveRollout{}
 	case 1:
-		rule.ProgressiveRollout = &flagdef.ProgressiveRollout{Initial: p.step(rng), End: p.step(rng)}
+		rule.ProgressiveRollout = &flagdef.ProgressiveRollout{Initial: pool.step(rng), End: pool.step(rng)}
 	case 2:
-		rule.ProgressiveRollout = &flagdef.ProgressiveRollout{End: p.step(rng)}
+		rule.ProgressiveRollout = &flagdef.ProgressiveRollout{End: pool.step(rng)}
 	}
 
 	return rule
 }
 
-func (p *pools) step(rng *rand.Rand) *flagdef.ProgressiveRolloutStep {
+func (pool *pools) step(rng *rand.Rand) *flagdef.ProgressiveRolloutStep {
 	if rng.IntN(4) == 0 {
 		return nil
 	}
 
 	return &flagdef.ProgressiveRolloutStep{
-		Variation:  p.strs[rng.IntN(len(p.strs))],
-		Percentage: p.floats[rng.IntN(len(p.floats))],
-		Date:       p.times[rng.IntN(len(p.times))],
+		Variation:  pool.strs[rng.IntN(len(pool.strs))],
+		Percentage: pool.floats[rng.IntN(len(pool.floats))],
+		Date:       pool.times[rng.IntN(len(pool.times))],
 	}
 }
 
-func (p *pools) rules(rng *rand.Rand) *[]flagdef.Rule {
+func (pool *pools) rules(rng *rand.Rand) *[]flagdef.Rule {
 	switch rng.IntN(5) {
 	case 0:
 		return nil
@@ -171,7 +175,7 @@ func (p *pools) rules(rng *rand.Rand) *[]flagdef.Rule {
 
 	list := make([]flagdef.Rule, 1+rng.IntN(2))
 	for i := range list {
-		if r := p.rule(rng); r != nil {
+		if r := pool.rule(rng); r != nil {
 			list[i] = *r
 		}
 	}
@@ -182,21 +186,48 @@ func (p *pools) rules(rng *rand.Rand) *[]flagdef.Rule {
 const fieldCount = 12
 
 // flag builds a flag where every field comes from its own random stream: equal seeds make equal flags.
-func (p *pools) flag(seeds [fieldCount]uint64, depth int) *flagdef.InternalFlag {
+func (pool *pools) flag(seeds *[fieldCount]uint64, depth int) *flagdef.InternalFlag {
 	rngs := make([]*rand.Rand, fieldCount)
 	for i, seed := range seeds {
 		rngs[i] = rand.New(rand.NewPCG(seed, uint64(i)))
 	}
 
 	flag := &flagdef.InternalFlag{
-		Rules:        p.rules(rngs[0]),
-		BucketingKey: p.strs[rngs[1].IntN(len(p.strs))],
-		DefaultRule:  p.rule(rngs[2]),
-		TrackEvents:  p.bools[rngs[3].IntN(len(p.bools))],
-		Disable:      p.bools[rngs[4].IntN(len(p.bools))],
-		Version:      p.strs[rngs[5].IntN(len(p.strs))],
+		Rules:        pool.rules(rngs[0]),
+		BucketingKey: pool.strs[rngs[1].IntN(len(pool.strs))],
+		DefaultRule:  pool.rule(rngs[2]),
+		TrackEvents:  pool.bools[rngs[3].IntN(len(pool.bools))],
+		Disable:      pool.bools[rngs[4].IntN(len(pool.bools))],
+		Version:      pool.strs[rngs[5].IntN(len(pool.strs))],
 	}
 
+	pool.fill(flag, rngs)
+
+	if depth == 0 && rngs[10].IntN(2) == 0 {
+		steps := make([]flagdef.ScheduledStep, rngs[10].IntN(3))
+		for i := range steps {
+			inner := [fieldCount]uint64{}
+			for k := range inner {
+				inner[k] = rngs[11].Uint64() % 3
+			}
+
+			steps[i] = flagdef.ScheduledStep{
+				InternalFlag: *pool.flag(&inner, 1),
+				Date:         pool.times[rngs[11].IntN(len(pool.times))],
+			}
+		}
+
+		flag.Scheduled = &steps
+		if rngs[10].IntN(3) == 0 {
+			flag.Scheduled = new([]flagdef.ScheduledStep(nil))
+		}
+	}
+
+	return flag
+}
+
+// fill sets the fields of the flag that are not plain pointers: the maps of any, the dates and the span attributes.
+func (pool *pools) fill(flag *flagdef.InternalFlag, rngs []*rand.Rand) {
 	switch rngs[6].IntN(4) {
 	case 0:
 		flag.Variations = new(map[string]*any(nil))
@@ -217,7 +248,7 @@ func (p *pools) flag(seeds [fieldCount]uint64, depth int) *flagdef.InternalFlag 
 
 	switch rngs[8].IntN(3) {
 	case 0:
-		flag.Experimentation = &flagdef.ExperimentationRollout{Start: p.times[rngs[8].IntN(len(p.times))]}
+		flag.Experimentation = &flagdef.ExperimentationRollout{Start: pool.times[rngs[8].IntN(len(pool.times))]}
 	case 1:
 		flag.Experimentation = &flagdef.ExperimentationRollout{}
 	}
@@ -228,31 +259,12 @@ func (p *pools) flag(seeds [fieldCount]uint64, depth int) *flagdef.InternalFlag 
 	case 1:
 		flag.SpanAttributes = &spanattr.AttributeLists{}
 	}
-
-	if depth == 0 && rngs[10].IntN(2) == 0 {
-		steps := make([]flagdef.ScheduledStep, rngs[10].IntN(3))
-		for i := range steps {
-			inner := [fieldCount]uint64{}
-			for k := range inner {
-				inner[k] = rngs[11].Uint64() % 3
-			}
-
-			steps[i] = flagdef.ScheduledStep{InternalFlag: *p.flag(inner, 1), Date: p.times[rngs[11].IntN(len(p.times))]}
-		}
-
-		flag.Scheduled = &steps
-		if rngs[10].IntN(3) == 0 {
-			flag.Scheduled = new([]flagdef.ScheduledStep(nil))
-		}
-	}
-
-	return flag
 }
 
 func TestSameDefinitionMatchesDeepEqualOracle(t *testing.T) {
 	t.Parallel()
 
-	pl := newPools()
+	gen := newPools()
 	rng := rand.New(rand.NewPCG(7, 11))
 	equal := 0
 
@@ -274,7 +286,7 @@ func TestSameDefinitionMatchesDeepEqualOracle(t *testing.T) {
 			}
 		}
 
-		left, right := pl.flag(seedsA, 0), pl.flag(seedsB, 0)
+		left, right := gen.flag(&seedsA, 0), gen.flag(&seedsB, 0)
 
 		want := oracleSame(left, right, true)
 		if want {

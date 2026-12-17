@@ -86,7 +86,7 @@ func sameRule(left, right *Rule) bool {
 	return ptrEqual(left.Name, right.Name) &&
 		ptrEqual(left.Query, right.Query) &&
 		ptrEqual(left.VariationResult, right.VariationResult) &&
-		samePercentages(left.Percentages, right.Percentages) &&
+		ptrEqualBy(left.Percentages, right.Percentages, sameFloatMaps) &&
 		sameProgressive(left.ProgressiveRollout, right.ProgressiveRollout) &&
 		ptrEqual(left.Disable, right.Disable) &&
 		ptrEqual(left.OnError, right.OnError)
@@ -111,7 +111,7 @@ func sameScheduled(left, right *[]ScheduledStep) bool {
 	return true
 }
 
-// ptrEqual compares like reflect.DeepEqual: the same pointer is equal, a nil pointer is only equal to a nil pointer,
+// ptrEqual compares like [reflect.DeepEqual]: the same pointer is equal, a nil pointer is only equal to a nil pointer,
 // else the values are compared with ==, so that a NaN is not equal to itself behind two different pointers.
 func ptrEqual[T comparable](left, right *T) bool {
 	if left == right {
@@ -125,19 +125,28 @@ func ptrEqual[T comparable](left, right *T) bool {
 	return *left == *right
 }
 
-// samePercentages compares like reflect.DeepEqual, which tells a nil map from an empty one and takes the very same map
-// for equal even when it holds a NaN. The typed comparison answers when it finds the maps equal; when it does not,
-// reflect.DeepEqual has the last word, which only matters for the same map behind two pointers.
-func samePercentages(left, right *map[string]float64) bool {
+// sameFloatMaps compares like [reflect.DeepEqual], which tells a nil map from an empty one and takes the very same
+// map for equal even when it holds a NaN. The typed comparison answers when it finds the maps equal; when it does not,
+// [reflect.DeepEqual] has the last word, which only matters for the same map behind two pointers.
+func sameFloatMaps(one, other map[string]float64) bool {
+	if (one == nil) != (other == nil) {
+		return false
+	}
+
+	return maps.Equal(one, other) || reflect.DeepEqual(one, other)
+}
+
+// ptrEqualBy is [ptrEqual] for a value that equal compares.
+func ptrEqualBy[T any](left, right *T, equal func(T, T) bool) bool {
 	if left == right {
 		return true
 	}
 
-	if left == nil || right == nil || (*left == nil) != (*right == nil) {
+	if left == nil || right == nil {
 		return false
 	}
 
-	return maps.Equal(*left, *right) || reflect.DeepEqual(*left, *right)
+	return equal(*left, *right)
 }
 
 func sameProgressive(left, right *ProgressiveRollout) bool {

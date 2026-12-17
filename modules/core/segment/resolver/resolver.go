@@ -135,7 +135,7 @@ func isNormalizedASCII(id string) bool {
 	return true
 }
 
-// isASCIISpace is the ASCII part of unicode.IsSpace, which strings.TrimSpace trims.
+// isASCIISpace is the ASCII part of [unicode.IsSpace], which [strings.TrimSpace] trims.
 func isASCIISpace(c byte) bool {
 	return c == ' ' || '\t' <= c && c <= '\r'
 }

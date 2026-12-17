@@ -10,7 +10,7 @@ import (
 
 // BenchmarkStringCase measures the case-insensitive string operations on an attribute with upper-case ASCII.
 func BenchmarkStringCase(b *testing.B) {
-	input := map[string]any{"name": "Alice-Example-USER"}
+	input := map[string]any{nameAttr: "Alice-Example-USER"}
 
 	for _, tt := range []struct{ name, rule string }{
 		{"eq", `name eq "alice-example-user"`},
