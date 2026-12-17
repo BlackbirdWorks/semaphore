@@ -839,6 +839,7 @@ func coreDeps(opts *Options, logger *slog.Logger, streams *corehttp.Streams, met
 	deps := opts.Deps
 	deps.Logger = logger
 	deps.Secrets = opts.Load
+	deps.Getenv = os.Getenv
 	wireStreams(&deps, streams)
 
 	if metrics.Enabled() {
@@ -855,9 +856,9 @@ func startTelemetry(ctx context.Context, settings *opentelemetry.Settings) *open
 	logger := logctx.From(ctx)
 
 	// the endpoint and the sampler of the bootstrap file go to the environment that the SDK reads, once, before Init
-	opentelemetry.ExportEnvironment(settings)
+	opentelemetry.ExportEnvironment(os.Getenv, settings)
 
-	service := opentelemetry.NewOtelService()
+	service := opentelemetry.NewOtelService(opentelemetry.WithGetenv(os.Getenv))
 	// the start of the relay may end before the service does
 	ctx = context.WithoutCancel(ctx)
 

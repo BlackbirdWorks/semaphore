@@ -5,6 +5,7 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"sync"
 	"testing"
 
@@ -134,7 +135,7 @@ func TestOtelService_Environment_SwitchOn(t *testing.T) {
 			require.NoError(t, svc.InitMetrics(t.Context(), &tt.settings))
 
 			assert.Equal(t, tt.wantTraces, svc.TracerProvider() != nil)
-			assert.Equal(t, tt.wantTraces, opentelemetry.Enabled(&tt.settings))
+			assert.Equal(t, tt.wantTraces, svc.Enabled(&tt.settings))
 			assert.Equal(t, tt.wantMetrics, svc.MeterProvider() != nil)
 
 			_ = svc.Stop(t.Context())
@@ -200,7 +201,7 @@ func TestOtelService_Environment_Sampler(t *testing.T) {
 
 			settings := &opentelemetry.Settings{Sampler: tt.sampler}
 			if tt.exportFile {
-				opentelemetry.ExportEnvironment(settings)
+				opentelemetry.ExportEnvironment(os.Getenv, settings)
 			}
 
 			svc := opentelemetry.NewOtelService(opentelemetry.WithSpanExporter(&recordingExporter{}))
@@ -363,7 +364,7 @@ func TestOtelService_Environment_Endpoint(t *testing.T) {
 				t.Setenv(name, value)
 			}
 
-			opentelemetry.ExportEnvironment(&tt.settings)
+			opentelemetry.ExportEnvironment(os.Getenv, &tt.settings)
 
 			svc := opentelemetry.NewOtelService(opentelemetry.WithSpanExporter(&recordingExporter{}))
 

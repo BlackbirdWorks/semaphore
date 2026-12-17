@@ -18,7 +18,6 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/api/middleware"
-	"github.com/blackbirdworks/semaphore/internal/relay/api/opentelemetry"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/requestlog"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
@@ -155,7 +154,7 @@ func (s *Server) accessLog() middleware.Func {
 // given to the server). Otherwise the tracing middleware is not installed, it would cost on every request for
 // spans nobody receives.
 func (s *Server) tracingEnabled() bool {
-	return s.tracerProvider != nil || opentelemetry.Enabled(&s.settings.Telemetry)
+	return s.tracerProvider != nil || s.otelService.Enabled(&s.settings.Telemetry)
 }
 
 // origURLKey carries the URL of a request around the tracing middleware. The span of otelhttp records the query of

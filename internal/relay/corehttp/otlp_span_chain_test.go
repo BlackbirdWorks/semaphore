@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -168,7 +169,7 @@ func TestOTLPSpanChain(t *testing.T) {
 				OTLPEndpoint: endpoint, Sampler: cfg.sampler, ServiceName: cfg.serviceName, TrustedCaller: cfg.trusted,
 			}
 
-			opentelemetry.ExportEnvironment(settings)
+			opentelemetry.ExportEnvironment(os.Getenv, settings)
 
 			service := opentelemetry.NewOtelService()
 			require.NoError(t, service.Init(t.Context(), settings))

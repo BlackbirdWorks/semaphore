@@ -63,6 +63,8 @@ type Deps struct {
 	// Now is the clock of the request limits of the connections and of the schedule ticks; nil is [clock.Mono] for the
 	// limits (elapsed time) and [clock.Now] for the schedule ticks (dates).
 	Now func() time.Time
+	// Getenv reads the environment of the process for the OpenTelemetry switches; nil is the variables of the process.
+	Getenv func(string) string
 	// ScheduleWait is the timer of the loop that announces the scheduled steps that took effect; nil is
 	// [poller.Wait]. A test drives the ticks with it.
 	ScheduleWait poller.Waiter

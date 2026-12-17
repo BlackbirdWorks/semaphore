@@ -4,6 +4,7 @@ import (
 	"bytes"
 	jsonv2 "encoding/json/v2"
 	"log/slog"
+	"os"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -45,7 +46,7 @@ const (
 func started(t *testing.T, settings *opentelemetry.Settings) (map[string]any, string) {
 	t.Helper()
 
-	opentelemetry.ExportEnvironment(settings)
+	opentelemetry.ExportEnvironment(os.Getenv, settings)
 
 	svc := opentelemetry.NewOtelService(opentelemetry.WithSpanExporter(&recordingExporter{}))
 
