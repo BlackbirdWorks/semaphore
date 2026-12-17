@@ -135,6 +135,22 @@ func TestImportedUses_Otel(t *testing.T) {
 			want: []string{".GetTracerProvider"},
 		},
 		{
+			name: "the global meter provider, the meter and the propagator",
+			src: "package p\nimport \"go.opentelemetry.io/otel\"\nvar a = otel.GetMeterProvider()\n" +
+				"var b = otel.Meter(\"m\")\nvar c = otel.GetTextMapPropagator()",
+			want: []string{"otel.GetMeterProvider", "otel.Meter", "otel.GetTextMapPropagator"},
+		},
+		{
+			name: "a method value and a stored function",
+			src:  "package p\nimport \"go.opentelemetry.io/otel\"\nvar a = otel.GetMeterProvider\nfunc f() { g := otel.Tracer; _ = g }",
+			want: []string{"otel.GetMeterProvider", "otel.Tracer"},
+		},
+		{
+			name: "a renamed import",
+			src:  "package p\nimport o \"go.opentelemetry.io/otel\"\nvar a = o.GetTextMapPropagator()",
+			want: []string{"o.GetTextMapPropagator"},
+		},
+		{
 			name: "setting it is another call",
 			src:  "package p\nimport \"go.opentelemetry.io/otel\"\nfunc f() { otel.SetTracerProvider(nil) }",
 		},
@@ -144,7 +160,7 @@ func TestImportedUses_Otel(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			assert.Equal(t, tt.want, importedUses(t, "p.go", tt.src, otelPath, "GetTracerProvider", "Tracer"))
+			assert.Equal(t, tt.want, importedUses(t, "p.go", tt.src, otelPath, globalOtelNames()...))
 		})
 	}
 }
@@ -189,16 +205,22 @@ func TestSyncPool_Repository(t *testing.T) {
 }
 
 // TestGlobalTracer_Repository fails when non-test code outside pkgs/tracing asks OpenTelemetry for the global tracer
-// provider (otel.GetTracerProvider, otel.Tracer). A span is started from the tracing.Providers that the wiring
-// injects, so that a test and a second server in one process see their own spans and never the global state.
-// SetTracerProvider is another call, which the telemetry install code needs for third-party instrumentation. There is
+// provider, the global meter provider or the global propagator (otel.GetTracerProvider, otel.Tracer,
+// otel.GetMeterProvider, otel.Meter, otel.GetTextMapPropagator). A span is started from the tracing.Providers that the
+// wiring injects, so that a test and a second server in one process see their own spans and never the global state.
+// The Set calls are other calls, which the telemetry install code needs for third-party instrumentation. There is
 // no allow-list.
 func TestGlobalTracer_Repository(t *testing.T) {
 	t.Parallel()
 
-	for _, problem := range repositoryUses(t, tracingDir, otelPath, "GetTracerProvider", "Tracer") {
+	for _, problem := range repositoryUses(t, tracingDir, otelPath, globalOtelNames()...) {
 		assert.Fail(t, problem+": start spans from the injected tracing.Providers (docs/dev/telemetry.md)")
 	}
+}
+
+// globalOtelNames are the functions of the otel package that read the process-wide providers and propagator.
+func globalOtelNames() []string {
+	return []string{"GetTracerProvider", "Tracer", "GetMeterProvider", "Meter", "GetTextMapPropagator"}
 }
 
 const otelhttpPath = "go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"

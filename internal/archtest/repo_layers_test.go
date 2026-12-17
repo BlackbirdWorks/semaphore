@@ -2,6 +2,8 @@ package archtest_test
 
 import (
 	"context"
+	"os"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -79,6 +81,10 @@ func sdkModules() []string {
 		"github.com/jackc/pgx",
 		"go.mongodb.org/mongo-driver/v2",
 		"k8s.io/client-go",
+		"k8s.io/apimachinery",
+		"github.com/exaring/otelpgx",
+		"github.com/xdg-go/scram",
+		"google.golang.org/grpc",
 		"github.com/atc0005/go-teams-notify",
 	}
 }
@@ -262,5 +268,26 @@ func TestCheckLayers_Repository(t *testing.T) {
 
 	for _, finding := range findings {
 		assert.Fail(t, finding.String())
+	}
+}
+
+// TestSDKModules_Companions fails when sdkModules lacks a companion library of a client (the types of the Kubernetes
+// API, the PostgreSQL tracer, the SASL library of the Kafka client, gRPC), or lists a module that go.mod does not
+// require: a stale name would let the real one through.
+func TestSDKModules_Companions(t *testing.T) {
+	t.Parallel()
+
+	goMod, err := os.ReadFile("../../go.mod")
+	require.NoError(t, err)
+
+	for _, companion := range []string{
+		"k8s.io/apimachinery", "github.com/exaring/otelpgx", "github.com/xdg-go/scram", "google.golang.org/grpc",
+	} {
+		assert.Contains(t, sdkModules(), companion)
+	}
+
+	for _, module := range sdkModules() {
+		assert.Contains(t, string(goMod), "\t"+module, "go.mod requires "+module)
+		assert.False(t, strings.HasSuffix(module, "/"), module)
 	}
 }
