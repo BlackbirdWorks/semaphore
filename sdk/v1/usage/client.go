@@ -3,6 +3,7 @@ package usage
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/retentions"
@@ -81,10 +82,26 @@ type Client struct {
 	store    Store
 	source   retentions.Source
 	now      func() time.Time
+	told     retentionSet // what the options told: never changes
+	learnMu  sync.Mutex   // one learner at a time
+	learned  atomic.Pointer[retentionSet]
+}
+
+// retentionSet is the retention of each resolution.
+type retentionSet struct {
 	hourly   retention
 	daily    retention
 	lastUsed retention
-	learn    sync.Once
+}
+
+// current is the retentions in use: the told ones, completed with what the source gave once a read of it worked. A set
+// is never changed after it is published, so a call that holds one reads it without a lock.
+func (c *Client) current() retentionSet {
+	if set := c.learned.Load(); set != nil {
+		return *set
+	}
+
+	return c.told
 }
 
 // New returns a client on the store, which is the adapter that its own package built from the caller's client (for
@@ -102,9 +119,7 @@ func New(backend Store, opts ...Option) *Client {
 	return &Client{
 		store:    backend,
 		now:      cfg.now,
-		hourly:   cfg.hourly,
-		daily:    cfg.daily,
-		lastUsed: cfg.lastUsed,
+		told:     retentionSet{hourly: cfg.hourly, daily: cfg.daily, lastUsed: cfg.lastUsed},
 		source:   cfg.source,
 	}
 }
@@ -115,29 +130,41 @@ func (c *Client) ready(ctx context.Context) error {
 		return ErrNilStore
 	}
 
-	if c.source != nil {
-		c.learn.Do(func() { c.learnRetentions(ctx) })
+	if c.source != nil && c.learned.Load() == nil {
+		c.learnRetentions(ctx)
 	}
 
 	return nil
 }
 
-// learnRetentions fills the retentions that were not told from the note of the writer. It runs once, so a client that
-// is in use never changes a field.
+// learnRetentions fills the retentions that were not told from the note of the writer. A read that fails, or that
+// finds no note, leaves the client as it was and the next call asks again; the first read that works is the last. The
+// set that it makes is published whole, so a call in use never sees a field change.
 func (c *Client) learnRetentions(ctx context.Context) {
+	c.learnMu.Lock()
+	defer c.learnMu.Unlock()
+
+	if c.learned.Load() != nil {
+		return
+	}
+
 	found, ok, err := c.source.Retentions(ctx)
 	if err != nil || !ok {
 		return
 	}
 
-	for _, set := range []struct {
+	set := c.told
+
+	for _, fill := range []struct {
 		told *retention
 		d    time.Duration
-	}{{&c.hourly, found.Hourly}, {&c.daily, found.Daily}, {&c.lastUsed, found.LastUsed}} {
-		if !set.told.known {
-			*set.told = retention{d: set.d, known: true}
+	}{{&set.hourly, found.Hourly}, {&set.daily, found.Daily}, {&set.lastUsed, found.LastUsed}} {
+		if !fill.told.known {
+			*fill.told = retention{d: fill.d, known: true}
 		}
 	}
+
+	c.learned.Store(&set)
 }
 
 // nowUTC reads the clock once.

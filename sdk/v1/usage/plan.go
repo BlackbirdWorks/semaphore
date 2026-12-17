@@ -59,10 +59,10 @@ type plan struct {
 // ret is the told retention of a granularity.
 func (c *Client) ret(res Granularity) retention {
 	if res == Day {
-		return c.daily
+		return c.current().daily
 	}
 
-	return c.hourly
+	return c.current().hourly
 }
 
 // keep is the span that bounds a lookback of a granularity: the told retention, else the longest span of
@@ -116,7 +116,7 @@ func (c *Client) finish(out *plan, now time.Time) *plan {
 // widest is the granularity whose retention reaches furthest back among those that are on: a period is cut to what
 // the longer of the two retentions can still hold, and the plan then reads each part from the resolution that has it.
 func (c *Client) widest() Granularity {
-	if !c.daily.off() && (c.hourly.off() || c.keep(Day) > c.keep(Hour)) {
+	if !c.current().daily.off() && (c.current().hourly.off() || c.keep(Day) > c.keep(Hour)) {
 		return Day
 	}
 
@@ -126,7 +126,7 @@ func (c *Client) widest() Granularity {
 // hourlyWhereDailyExpired turns the days of a daily segment whose daily buckets are known to be gone into hourly
 // segments: with a daily retention shorter than the hourly one, the hourly buckets still hold them.
 func (c *Client) hourlyWhereDailyExpired(out *plan, now time.Time) *plan {
-	if !c.daily.known || c.hourly.off() {
+	if !c.current().daily.known || c.current().hourly.off() {
 		return out
 	}
 
@@ -140,7 +140,7 @@ func (c *Client) hourlyWhereDailyExpired(out *plan, now time.Time) *plan {
 		}
 
 		cut := seg.from
-		for cut.Before(seg.to) && c.daily.expired(cut.Add(day), now) {
+		for cut.Before(seg.to) && c.current().daily.expired(cut.Add(day), now) {
 			cut = cut.Add(day)
 		}
 
@@ -182,8 +182,8 @@ func (c *Client) planTotal(from, until, now time.Time) (*plan, error) {
 		return nil, ErrInvalidPeriod
 	}
 
-	hourly := !c.hourly.off() && c.hourlyUsable(from, now)
-	daily := !c.daily.off()
+	hourly := !c.current().hourly.off() && c.hourlyUsable(from, now)
+	daily := !c.current().daily.off()
 
 	if !hourly && !daily {
 		return nil, ErrResolutionUnavailable
@@ -216,11 +216,11 @@ func (c *Client) planBounded(from, until, now time.Time, hourly, daily bool) *pl
 // hourlyUsable: with a known retention, hourly buckets answer the edges only when the first edge hour is not expired;
 // otherwise the daily buckets answer (a wider period, honestly named).
 func (c *Client) hourlyUsable(from, now time.Time) bool {
-	if !c.hourly.known || c.daily.off() {
+	if !c.current().hourly.known || c.current().daily.off() {
 		return true
 	}
 
-	return !c.hourly.expired(from.Truncate(hour).Add(hour), now)
+	return !c.current().hourly.expired(from.Truncate(hour).Add(hour), now)
 }
 
 func single(res Granularity, from, to time.Time) *plan {
@@ -268,12 +268,12 @@ func (c *Client) planSeries(from, until, now time.Time, gran Granularity, whole 
 		return nil, ErrInvalidPeriod
 	}
 
-	res, off := Hour, c.hourly.off()
+	res, off := Hour, c.current().hourly.off()
 
 	switch gran {
 	case Hour:
 	case Day:
-		res, off = Day, c.daily.off()
+		res, off = Day, c.current().daily.off()
 	default:
 		return nil, fmt.Errorf("%w: %d", ErrInvalidGranularity, int(gran))
 	}
