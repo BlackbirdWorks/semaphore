@@ -152,7 +152,7 @@ func Options(uri string, setting TLS, timeout time.Duration) (*options.ClientOpt
 	opts.SetReadPreference(readpref.Primary())
 	opts.SetAppName(appName).SetRetryReads(false).SetRetryWrites(false).SetServerSelectionTimeout(timeout)
 
-	err = applyTLS(opts, setting)
+	err = ApplyTLS(opts, setting)
 	if err != nil {
 		return nil, err
 	}
@@ -160,9 +160,9 @@ func Options(uri string, setting TLS, timeout time.Duration) (*options.ClientOpt
 	return opts, nil
 }
 
-// applyTLS sets the TLS setting on the options of a connection that uses TLS (tls=true or mongodb+srv in the URI, or a
+// ApplyTLS sets the TLS setting on the options of a connection that uses TLS (tls=true or mongodb+srv in the URI, or a
 // CA bundle); a connection that does not use TLS has none, and refuses the option that turns the check off.
-func applyTLS(opts *options.ClientOptions, setting TLS) error {
+func ApplyTLS(opts *options.ClientOptions, setting TLS) error {
 	if opts.TLSConfig == nil && len(setting.CABundlePEM) == 0 {
 		if setting.InsecureSkipVerify {
 			return ErrInsecureWithoutTLS
@@ -187,10 +187,9 @@ func applyTLS(opts *options.ClientOptions, setting TLS) error {
 		cfg.RootCAs = roots
 	}
 
-	if setting.InsecureSkipVerify {
-		//nolint:gosec // G402: the operator's insecureSkipVerify option, off by default
-		cfg.InsecureSkipVerify = true
-	}
+	// The option is the single source: a TLS config the driver built from a URI cannot leave the check off.
+	//nolint:gosec // G402: the operator's insecureSkipVerify option, off by default
+	cfg.InsecureSkipVerify = setting.InsecureSkipVerify
 
 	opts.SetTLSConfig(cfg)
 

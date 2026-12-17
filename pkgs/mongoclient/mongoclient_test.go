@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.mongodb.org/mongo-driver/v2/mongo"
+	"go.mongodb.org/mongo-driver/v2/mongo/options"
 	"go.mongodb.org/mongo-driver/v2/mongo/readpref"
 	"go.mongodb.org/mongo-driver/v2/x/mongo/driver"
 
@@ -352,6 +353,33 @@ func TestInsecureTLS(t *testing.T) {
 
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, mongoclient.InsecureTLS(opts))
+			assert.Equal(t, tt.want, opts.TLSConfig.InsecureSkipVerify)
+		})
+	}
+}
+
+// The option is the single source of the verification setting: a TLS config that already skips the check, whatever
+// spelling of a URI built it, is reset to the value of the option.
+func TestApplyTLS_OptionIsSingleSource(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		setting mongoclient.TLS
+		want    bool
+	}{
+		{name: "option off resets", want: false},
+		{name: "option on keeps", setting: mongoclient.TLS{InsecureSkipVerify: true}, want: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			opts := options.Client().ApplyURI(plainURI + "/?tls=true")
+			opts.TLSConfig.InsecureSkipVerify = true
+
+			require.NoError(t, mongoclient.ApplyTLS(opts, tt.setting))
 			assert.Equal(t, tt.want, opts.TLSConfig.InsecureSkipVerify)
 		})
 	}
