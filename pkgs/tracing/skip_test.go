@@ -16,8 +16,8 @@ func TestPathSet(t *testing.T) {
 
 	tests := []struct {
 		name    string
-		entries []string
 		path    string
+		entries []string
 		want    bool
 	}{
 		{name: "no entry matches nothing", path: "/", want: false},

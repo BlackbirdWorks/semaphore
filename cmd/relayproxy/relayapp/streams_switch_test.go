@@ -34,23 +34,106 @@ func scrape(t *testing.T, opsURL string) string {
 	return string(body)
 }
 
+// streamSwitchRow is one setting of the switches and what the relay then serves.
+type streamSwitchRow struct {
+	name    string
+	streams string
+	wantSSE bool
+	wantWS  bool
+}
+
+// off lists the paths of the transports that are off.
+func (r *streamSwitchRow) off() []string {
+	var paths []string
+
+	if !r.wantSSE {
+		paths = append(paths, ssePath)
+	}
+
+	if !r.wantWS {
+		paths = append(paths, wsPath, legacyWSPath)
+	}
+
+	return paths
+}
+
+// lanes is the number of stream workers that the relay runs: one per transport that is on.
+func (r *streamSwitchRow) lanes() int {
+	count := 0
+
+	for _, enabled := range []bool{r.wantSSE, r.wantWS} {
+		if enabled {
+			count++
+		}
+	}
+
+	return count
+}
+
+// assertNothingRuns checks that no route, no worker and no series exists for a transport that is off.
+func (r *streamSwitchRow) assertNothingRuns(t *testing.T, rig *relayRig) {
+	t.Helper()
+
+	for _, path := range r.off() {
+		status, _ := get(t, rig.url+path+"?apiKey="+tenantKey, nil)
+		assert.Equal(t, http.StatusNotFound, status, path)
+	}
+
+	require.Eventually(t, func() bool { return goroutinesRunning(rig.label, "(*lane).run") == r.lanes() },
+		waitBound, time.Millisecond, "the stream workers")
+	assert.Equal(t, r.lanes(), goroutinesRunning(rig.label, "(*lane).run"))
+
+	metrics := scrape(t, rig.opsURL)
+	assert.Equal(t, r.wantSSE, strings.Contains(metrics, `semaphore_streams_open{transport="sse"}`))
+	assert.Equal(t, r.wantWS, strings.Contains(metrics, `semaphore_streams_open{transport="websocket"}`))
+	assert.Equal(t, r.wantWS, strings.Contains(metrics, "semaphore_streams_websocket_writes_total"))
+	assert.Equal(t, r.lanes() > 0, strings.Contains(metrics, "semaphore_streams_max"))
+}
+
+// assertDelivers checks that the transports that are on deliver a change end to end.
+func (r *streamSwitchRow) assertDelivers(t *testing.T, rig *relayRig) {
+	t.Helper()
+
+	var (
+		sse, socket *streamClient
+		want        corehttp.ClientCounts
+	)
+
+	if r.wantSSE {
+		sse, want.SSE = dialSSE(t, rig.url, tenantKey), 1
+	}
+
+	if r.wantWS {
+		socket, want.Websocket = dialWebsocket(t, rig.url, tenantKey), 1
+	}
+
+	if r.lanes() > 0 {
+		rig.awaitOpen(t, want, "the clients are registered")
+	}
+
+	rig.store.publishDocs(keyedSets(tenantKey), map[string]string{flagsObject: flagYAML(2), otherFlags: flagYAML(10)})
+	rig.poll()
+
+	if sse != nil {
+		sse.awaitEvent(t, "refetchEvaluation")
+	}
+
+	if socket != nil {
+		socket.awaitEvent(t, `"v":2`)
+	}
+}
+
 // A change stream that is switched off has no route and nothing runs for it: no worker, no series, no log claim; the
 // other one delivers a change end to end.
 func TestRunStreamSwitches(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		name     string
-		streams  string
-		wantSSE  bool
-		wantWS   bool
-		wantNote bool
-	}{
-		{name: "defaults", streams: "", wantSSE: true, wantWS: true},
+	tests := []streamSwitchRow{
+		{name: "defaults", wantSSE: true, wantWS: true},
 		{name: "explicit on", streams: "    sse: true\n    websocket: true\n", wantSSE: true, wantWS: true},
 		{name: "sse off", streams: "    sse: false\n", wantWS: true},
 		{name: "websocket off", streams: "    websocket: false\n", wantSSE: true},
-		{name: "both off", streams: "    sse: false\n    websocket: false\n    maxConnections: 5\n", wantNote: true},
+		{name: "both off", streams: "    sse: false\n    websocket: false\n    maxConnections: 5\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -64,71 +147,12 @@ func TestRunStreamSwitches(t *testing.T) {
 			rig := startRelay(t, &rigOptions{extra: extra})
 			rig.awaitGeneration(1)
 
-			// the routes: a transport that is off answers 404 like an unknown path
-			offPaths := map[bool][]string{
-				tt.wantSSE: {ssePath},
-				tt.wantWS:  {wsPath, legacyWSPath},
-			}
-			for on, paths := range offPaths {
-				if on {
-					continue
-				}
-
-				for _, path := range paths {
-					status, _ := get(t, rig.url+path+"?apiKey="+tenantKey, nil)
-					assert.Equal(t, http.StatusNotFound, status, path)
-				}
-			}
-
-			// the workers: one per transport that is on
-			wantLanes := 0
-			for _, on := range []bool{tt.wantSSE, tt.wantWS} {
-				if on {
-					wantLanes++
-				}
-			}
-
-			require.Eventually(t, func() bool { return goroutinesRunning(rig.label, "(*lane).run") == wantLanes },
-				waitBound, time.Millisecond, "the stream workers")
-			assert.Equal(t, wantLanes, goroutinesRunning(rig.label, "(*lane).run"))
-
-			// the series: none for a transport that is off
-			metrics := scrape(t, rig.opsURL)
-			assert.Equal(t, tt.wantSSE, strings.Contains(metrics, `semaphore_streams_open{transport="sse"}`))
-			assert.Equal(t, tt.wantWS, strings.Contains(metrics, `semaphore_streams_open{transport="websocket"}`))
-			assert.Equal(t, tt.wantWS, strings.Contains(metrics, "semaphore_streams_websocket_writes_total"))
-			assert.Equal(t, tt.wantSSE || tt.wantWS, strings.Contains(metrics, "semaphore_streams_max"))
+			tt.assertNothingRuns(t, rig)
 
 			// the start log tells that the rest of the block has no effect when both are off
-			assert.Equal(t, tt.wantNote, strings.Contains(rig.stderr.String(), "have no effect"))
+			assert.Equal(t, tt.lanes() == 0, strings.Contains(rig.stderr.String(), "have no effect"))
 
-			// the transport that is on delivers a change
-			var sse, ws *streamClient
-
-			want := corehttp.ClientCounts{}
-
-			if tt.wantSSE {
-				sse, want.SSE = dialSSE(t, rig.url, tenantKey), 1
-			}
-
-			if tt.wantWS {
-				ws, want.Websocket = dialWebsocket(t, rig.url, tenantKey), 1
-			}
-
-			if tt.wantSSE || tt.wantWS {
-				rig.awaitOpen(t, want, "the clients are registered")
-			}
-
-			rig.store.publishDocs(keyedSets(tenantKey), map[string]string{flagsObject: flagYAML(2), otherFlags: flagYAML(10)})
-			rig.poll()
-
-			if sse != nil {
-				sse.awaitEvent(t, "refetchEvaluation")
-			}
-
-			if ws != nil {
-				ws.awaitEvent(t, `"v":2`)
-			}
+			tt.assertDelivers(t, rig)
 		})
 	}
 }

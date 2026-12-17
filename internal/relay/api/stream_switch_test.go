@@ -55,13 +55,14 @@ func TestServer_StreamSwitches(t *testing.T) {
 				pathSSE: tt.disableSSE, pathWebsocket: tt.disableWebsocket, pathLegacyWS: tt.disableWebsocket,
 			}
 
-			rec := httptest.NewRecorder()
-			srv.OpsHandler().ServeHTTP(rec, httptest.NewRequestWithContext(t.Context(), http.MethodGet, swaggerOpenapiJSON, nil))
-			require.Equal(t, http.StatusOK, rec.Code)
+			docRec := httptest.NewRecorder()
+			docReq := httptest.NewRequestWithContext(t.Context(), http.MethodGet, swaggerOpenapiJSON, nil)
+			srv.OpsHandler().ServeHTTP(docRec, docReq)
+			require.Equal(t, http.StatusOK, docRec.Code)
 
 			var doc swaggerDocument
 
-			require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &doc, jsonkit.Lenient()))
+			require.NoError(t, jsonv2.Unmarshal(docRec.Body.Bytes(), &doc, jsonkit.Lenient()))
 
 			for path, off := range wantOff {
 				rec := httptest.NewRecorder()

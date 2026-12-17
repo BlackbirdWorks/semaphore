@@ -320,11 +320,13 @@ func (s *Server) adminTracing() middleware.Func {
 // apiChain wraps the mux of the API listener.
 func (s *Server) apiChain(mux http.Handler, httpMetrics middleware.Func) http.Handler {
 	var chain []middleware.Func
+
 	if s.tracingEnabled() {
 		// the probes are polled all day: a span each is noise.
 		traced := s.tracing(tracing.WithRequestFilter(func(r *http.Request) bool {
 			return notSuppressed(r) && !IsHealthPath(r.URL.EscapedPath())
 		}))
+
 		chain = append(chain, func(next http.Handler) http.Handler { return s.skipTracing(traced(next)) })
 	}
 

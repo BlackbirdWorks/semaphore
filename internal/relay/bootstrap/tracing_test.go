@@ -51,6 +51,8 @@ func TestTracing_TrustedCaller(t *testing.T) {
 	}
 }
 
+const skipPathsText = "expected a path that starts with /, an entry ending in * is a prefix"
+
 // observability.tracing.skipPaths is empty unless the file lists paths, and each entry starts with a slash.
 func TestTracing_SkipPaths(t *testing.T) {
 	t.Parallel()
@@ -61,7 +63,7 @@ func TestTracing_SkipPaths(t *testing.T) {
 		wantErr string
 		want    []string
 	}{
-		{name: "left out", doc: "version: 2\n"},
+		{name: "nothing listed", doc: "version: 2\nobservability: {}\n"},
 		{
 			name: "paths and a prefix",
 			doc:  "version: 2\nobservability: {tracing: {skipPaths: [/, /favicon.ico, /internal/*]}}\n",
@@ -70,12 +72,12 @@ func TestTracing_SkipPaths(t *testing.T) {
 		{
 			name:    "an entry without a slash",
 			doc:     "version: 2\nobservability: {tracing: {skipPaths: [/, health]}}\n",
-			wantErr: "observability.tracing.skipPaths[1] (line 2): invalid value: expected a path that starts with /, an entry ending in * is a prefix",
+			wantErr: "observability.tracing.skipPaths[1] (line 2): invalid value: " + skipPathsText,
 		},
 		{
 			name:    "a lone star",
 			doc:     "version: 2\nobservability: {tracing: {skipPaths: ['*']}}\n",
-			wantErr: "observability.tracing.skipPaths[0] (line 2): invalid value: expected a path that starts with /, an entry ending in * is a prefix",
+			wantErr: "observability.tracing.skipPaths[0] (line 2): invalid value: " + skipPathsText,
 		},
 	}
 

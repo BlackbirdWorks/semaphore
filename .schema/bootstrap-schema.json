@@ -3746,17 +3746,17 @@
                         ""
                     ]
                 },
-                "spanAttributes": {
-                    "$ref": "#/$defs/SpanAttributes"
-                },
-                "trustedCaller": {
-                    "type": "boolean"
-                },
                 "skipPaths": {
                     "items": {
                         "type": "string"
                     },
                     "type": "array"
+                },
+                "spanAttributes": {
+                    "$ref": "#/$defs/SpanAttributes"
+                },
+                "trustedCaller": {
+                    "type": "boolean"
                 }
             },
             "additionalProperties": false,

@@ -39,6 +39,11 @@ type Tracing struct {
 	ServiceName string `json:"serviceName,omitempty" validate:"-" yaml:"serviceName,omitempty"`
 	// Sampler is the trace sampler; left out, OTEL_TRACES_SAMPLER applies, then parentbased_always_on.
 	Sampler string `json:"sampler,omitempty" validate:"omitempty,oneof=always_on always_off traceidratio parentbased_always_on parentbased_always_off parentbased_traceidratio" yaml:"sampler,omitempty"` //nolint:lll // struct tags can not be wrapped
+	// SkipPaths are request paths that start no trace, on the main and the ops listener: no server span, nothing
+	// exported, even when a trusted caller sends a traceparent. An entry is an exact path ("/" matches only "/"), or
+	// a prefix when it ends in * ("/internal/*"). Each entry starts with /. The access log and the request metrics
+	// are not affected. Default none.
+	SkipPaths []string `json:"skipPaths,omitempty" validate:"-" yaml:"skipPaths,omitempty"`
 	// SpanAttributes are what the evaluation spans carry besides their own attributes: request headers
 	// (http.request.header.<lowercase name>) and keys of the flag metadata (flagEvaluation.metadata.<key>). A flag
 	// can add its own entries to these. Read when the relay starts.
@@ -49,11 +54,6 @@ type Tracing struct {
 	// are dropped and the client is the connection peer. Turn it on when a gateway or mesh that you control sets these
 	// headers and the relay is reachable through it only.
 	TrustedCaller bool `json:"trustedCaller,omitzero" validate:"-" yaml:"trustedCaller,omitempty"`
-	// SkipPaths are request paths that start no trace, on the main and the ops listener: no server span, nothing
-	// exported, even when a trusted caller sends a traceparent. An entry is an exact path ("/" matches only "/"), or
-	// a prefix when it ends in * ("/internal/*"). Each entry starts with /. The access log and the request metrics
-	// are not affected. Default none.
-	SkipPaths []string `json:"skipPaths,omitempty" validate:"-" yaml:"skipPaths,omitempty"`
 }
 
 // SpanAttributes is the span attribute setup of the bootstrap: the entries of every evaluation span, and the header

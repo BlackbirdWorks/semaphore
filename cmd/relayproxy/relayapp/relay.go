@@ -560,16 +560,16 @@ func newStreams(
 	ctx context.Context, cfg *bootstrap.Config, metrics *metric.Metrics,
 ) (*corehttp.Streams, error) {
 	conf := &cfg.Server.Streams
-	on := corehttp.Transports{SSE: conf.SSEOn(), Websocket: conf.WebsocketOn()}
+	enabled := corehttp.Transports{SSE: conf.SSEOn(), Websocket: conf.WebsocketOn()}
 
 	logStreams(ctx, conf)
 
 	// the workers outlive the start: only their profiler labels come from ctx
-	streams := corehttp.NewStreamsFor(ctx, on, streamOptions(cfg, logctx.From(ctx))...)
+	streams := corehttp.NewStreamsFor(ctx, enabled, streamOptions(cfg, logctx.From(ctx))...)
 
-	if metrics.Enabled() && (on.SSE || on.Websocket) {
-		_, err := metric.NewStreams(metrics.Registry, streams.Limiter().Stats, transports(on)...)
-		if err == nil && on.Websocket {
+	if metrics.Enabled() && (enabled.SSE || enabled.Websocket) {
+		_, err := metric.NewStreams(metrics.Registry, streams.Limiter().Stats, transports(enabled)...)
+		if err == nil && enabled.Websocket {
 			_, err = metric.NewWebsocketBroadcast(metrics.Registry, streams.WebsocketStats)
 		}
 
@@ -584,14 +584,14 @@ func newStreams(
 }
 
 // transports lists the transports that are on, for the series of the streams.
-func transports(on corehttp.Transports) []stream.Transport {
+func transports(enabled corehttp.Transports) []stream.Transport {
 	var out []stream.Transport
 
-	if on.SSE {
+	if enabled.SSE {
 		out = append(out, stream.TransportSSE)
 	}
 
-	if on.Websocket {
+	if enabled.Websocket {
 		out = append(out, stream.TransportWebsocket)
 	}
 
@@ -601,14 +601,20 @@ func transports(on corehttp.Transports) []stream.Transport {
 // logStreams tells which change streams the relay serves, and that the rest of the block has no effect when both are
 // off.
 func logStreams(ctx context.Context, conf *bootstrap.Streams) {
+	log := logctx.From(ctx)
 	attrs := []slog.Attr{slog.Bool("sse", conf.SSEOn()), slog.Bool("websocket", conf.WebsocketOn())}
-	msg := "change streams"
 
 	if conf.NoneOn() {
-		msg = "change streams are off: server.streams.maxConnections, reconnectMin and reconnectMax have no effect"
+		log.LogAttrs(
+			ctx,
+			slog.LevelInfo,
+			"change streams are off: server.streams.maxConnections, reconnectMin and reconnectMax have no effect",
+			attrs...)
+
+		return
 	}
 
-	logctx.From(ctx).LogAttrs(ctx, slog.LevelInfo, msg, attrs...)
+	log.LogAttrs(ctx, slog.LevelInfo, "change streams", attrs...)
 }
 
 // streamOptions are the options of the change streams: the cap and the reconnect window of the file (with the

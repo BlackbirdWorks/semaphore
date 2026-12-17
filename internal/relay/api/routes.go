@@ -322,7 +322,8 @@ func (s *Server) addStreamRoutes(routes *routeSet, userAuth middleware.KeyAuth) 
 	}
 
 	if !s.settings.DisableSSE {
-		cSSEFlagChange := semaphore.NewSSEFlagChange(s.services.SSEService, s.flagSets()).WithLogEnabled(s.logger.Enabled)
+		cSSEFlagChange := semaphore.NewSSEFlagChange(s.services.SSEService, s.flagSets()).
+			WithLogEnabled(s.logger.Enabled)
 
 		routes.raw(
 			optionalKey(userAuth, operationSSE(api)),

@@ -65,28 +65,25 @@ type Transports struct {
 	SSE, Websocket bool
 }
 
-// AllTransports serves both change streams.
-var AllTransports = Transports{SSE: true, Websocket: true}
-
 // NewStreams returns the streams of both transports on the stream package services, built with its options. The
 // workers carry the profiler labels of labels, so that what started them can find them (a leak test lists them by
 // label).
 func NewStreams(labels context.Context, opts ...stream.Option) *Streams {
-	return NewStreamsFor(labels, AllTransports, opts...)
+	return NewStreamsFor(labels, Transports{SSE: true, Websocket: true}, opts...)
 }
 
 // NewStreamsFor is [NewStreams] for the transports that are on: a transport that is off gets no service, no worker
 // and no queue.
-func NewStreamsFor(labels context.Context, on Transports, opts ...stream.Option) *Streams {
+func NewStreamsFor(labels context.Context, enabled Transports, opts ...stream.Option) *Streams {
 	limiter := stream.NewLimiter(opts...)
 	cfg := &StreamsConfig{Labels: labels, Limiter: limiter}
 
-	if on.Websocket {
+	if enabled.Websocket {
 		// both services count in the limiter the events that a client skipped because it had a newer state
 		cfg.Websocket = stream.NewWebsocketBroker(append(slices.Clone(opts), stream.WithLimiter(limiter))...)
 	}
 
-	if on.SSE {
+	if enabled.SSE {
 		// the SSE service counts in the limiter what the metrics of the streams report
 		cfg.SSE = stream.NewSSEBroker(append(slices.Clone(opts), stream.WithLimiter(limiter))...)
 	}
@@ -113,17 +110,17 @@ func NewStreamsWith(cfg *StreamsConfig) *Streams {
 	}
 
 	if cfg.Websocket != nil {
-		out.startWebsocket(cfg)
+		startWebsocket(out, cfg)
 	}
 
 	if cfg.SSE != nil {
-		out.startSSE(cfg)
+		startSSE(out, cfg)
 	}
 
 	return out
 }
 
-func (out *Streams) startWebsocket(cfg *StreamsConfig) {
+func startWebsocket(out *Streams, cfg *StreamsConfig) {
 	out.reaper = startReaper(cfg.Labels, cfg.Label+"/reaper")
 	out.lane[0] = startLane(cfg.Labels, cfg.Label+"/websocket", func(change *flagruntime.Change) {
 		// a change of a setting of the relay that no client reads (the span attributes of a flag) is not told
@@ -140,7 +137,7 @@ func (out *Streams) startWebsocket(cfg *StreamsConfig) {
 	})
 }
 
-func (out *Streams) startSSE(cfg *StreamsConfig) {
+func startSSE(out *Streams, cfg *StreamsConfig) {
 	out.lane[1] = startLane(cfg.Labels, cfg.Label+"/sse", func(change *flagruntime.Change) {
 		if _, relayOnly := clientVisible(change); relayOnly {
 			return
@@ -238,19 +235,6 @@ func (s *Streams) Revalidate(current *flagruntime.Runtime) {
 			s.reaper.offer(s.ws.DisconnectRevoked(routes))
 		})
 	}
-}
-
-// lanes are the queues of the transports that are on.
-func (s *Streams) lanes() []*lane {
-	out := make([]*lane, 0, len(s.lane))
-
-	for _, l := range s.lane {
-		if l != nil {
-			out = append(out, l)
-		}
-	}
-
-	return out
 }
 
 // ClientCounts are the clients connected to each stream service.
@@ -386,6 +370,19 @@ func (s *Streams) AwaitStarted(ctx context.Context) error {
 	}
 
 	return nil
+}
+
+// lanes are the queues of the transports that are on.
+func (s *Streams) lanes() []*lane {
+	out := make([]*lane, 0, len(s.lane))
+
+	for _, l := range s.lane {
+		if l != nil {
+			out = append(out, l)
+		}
+	}
+
+	return out
 }
 
 // lane is the queue and the worker of one stream service. The queue holds one entry per flag set: a new change of a
