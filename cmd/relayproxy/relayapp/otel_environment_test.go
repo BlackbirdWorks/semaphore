@@ -25,6 +25,11 @@ import (
 const (
 	envDisabled  = "OTEL_SDK_DISABLED"
 	envEndpoint  = "OTEL_EXPORTER_OTLP_ENDPOINT"
+	envTracesURL = "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"
+	envMetricsEx = "OTEL_METRICS_EXPORTER"
+	envTracesEx  = "OTEL_TRACES_EXPORTER"
+	exporterNone = "none"
+	exporterCons = "console"
 	protobufType = "application/x-protobuf"
 	tracesPath   = "/v1/traces"
 	metricsPath  = "/v1/metrics"
@@ -40,8 +45,8 @@ type delivery struct {
 // otlpVariables are the OpenTelemetry variables of the machine of the test: all are cleared, so that none leaks in.
 func otlpVariables() []string {
 	return []string{
-		envDisabled, envEndpoint, "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT",
-		"OTEL_EXPORTER_OTLP_METRICS_ENDPOINT", "OTEL_TRACES_EXPORTER", "OTEL_METRICS_EXPORTER", "OTEL_TRACES_SAMPLER",
+		envDisabled, envEndpoint, envTracesURL,
+		"OTEL_EXPORTER_OTLP_METRICS_ENDPOINT", envTracesEx, envMetricsEx, "OTEL_TRACES_SAMPLER",
 		"OTEL_TRACES_SAMPLER_ARG", "OTEL_PROPAGATORS", "OTEL_SERVICE_NAME", "OTEL_RESOURCE_ATTRIBUTES",
 		"OTEL_EXPORTER_OTLP_PROTOCOL", "OTEL_EXPORTER_OTLP_HEADERS", "OTEL_EXPORTER_OTLP_TIMEOUT",
 		"OTEL_EXPORTER_OTLP_TRACES_PROTOCOL", "OTEL_EXPORTER_OTLP_METRICS_PROTOCOL",
@@ -194,7 +199,7 @@ func TestRun_OpenTelemetryInfoIsTheStartLine(t *testing.T) {
 		{
 			name: "the endpoint of the traces alone",
 			env: func(url string) map[string]string {
-				return map[string]string{"OTEL_EXPORTER_OTLP_TRACES_ENDPOINT": url + tracesPath}
+				return map[string]string{envTracesURL: url + tracesPath}
 			},
 			wantOn: true, wantTraces: true,
 		},
@@ -208,7 +213,7 @@ func TestRun_OpenTelemetryInfoIsTheStartLine(t *testing.T) {
 		{
 			name: "the console exporter",
 			env: func(string) map[string]string {
-				return map[string]string{"OTEL_TRACES_EXPORTER": "console", "OTEL_METRICS_EXPORTER": "none"}
+				return map[string]string{envTracesEx: exporterCons, envMetricsEx: "none"}
 			},
 			wantOn: true, wantTraces: true,
 		},
@@ -343,7 +348,7 @@ func TestRun_OpenTelemetryStopsAfterTheCore(t *testing.T) {
 
 	t.Setenv(envEndpoint, collector.URL)
 	t.Setenv("OTEL_EXPORTER_OTLP_PROTOCOL", "http/protobuf")
-	t.Setenv("OTEL_METRICS_EXPORTER", "none")
+	t.Setenv(envMetricsEx, "none")
 
 	// the relay installs its tracer provider as the process-wide one: the probe is a span of the relay's provider
 	rig := startRelay(t, &rigOptions{onCoreStop: func() {
@@ -432,7 +437,7 @@ func TestRun_OpenTelemetryNeverBlocksTheRequests(t *testing.T) {
 	}
 
 	t.Setenv(envEndpoint, collector.URL)
-	t.Setenv("OTEL_METRICS_EXPORTER", "none")
+	t.Setenv(envMetricsEx, "none")
 	t.Setenv("OTEL_BSP_MAX_QUEUE_SIZE", "16")
 	t.Setenv("OTEL_BSP_MAX_EXPORT_BATCH_SIZE", "8")
 
@@ -462,7 +467,7 @@ func TestRun_OpenTelemetryInitFailureIsLoggedOnce(t *testing.T) {
 	}
 
 	t.Setenv(envEndpoint, "http://127.0.0.1:1")
-	t.Setenv("OTEL_TRACES_EXPORTER", "no-such-exporter")
+	t.Setenv(envTracesEx, "no-such-exporter")
 
 	rig := startRelay(t, &rigOptions{})
 	rig.awaitGeneration(1)

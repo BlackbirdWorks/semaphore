@@ -117,7 +117,7 @@ func TestManifestCmd(t *testing.T) {
 
 			var stdout, stderr bytes.Buffer
 
-			err := manifest.Run(args, &helper.Streams{Stdout: &stdout, Stderr: &stderr})
+			err := manifest.Run(t.Context(), args, &helper.Streams{Stdout: &stdout, Stderr: &stderr})
 			tt.assertError(t, err)
 
 			if tt.expectedError != "" {
@@ -145,6 +145,7 @@ func TestManifestMissingRequiredFlag(t *testing.T) {
 	var stdout, stderr bytes.Buffer
 
 	err := manifest.Run(
+		t.Context(),
 		[]string{flagConfigValid},
 		&helper.Streams{Stdout: &stdout, Stderr: &stderr},
 	)
@@ -210,7 +211,7 @@ func TestManifestCmdEdgeCases(t *testing.T) {
 
 			var stderr bytes.Buffer
 
-			err := manifest.Run(tt.args, &helper.Streams{Stdout: tt.stdout, Stderr: &stderr})
+			err := manifest.Run(t.Context(), tt.args, &helper.Streams{Stdout: tt.stdout, Stderr: &stderr})
 			tt.wantErr(t, err)
 
 			if tt.wantMsg != "" {

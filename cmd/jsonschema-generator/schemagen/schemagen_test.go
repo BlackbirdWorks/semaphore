@@ -284,3 +284,45 @@ func TestMainExitCode(t *testing.T) {
 	assert.Equal(t, 1, schemagen.Main([]string{"--nope"}, &bytes.Buffer{}, &stderr))
 	assert.Contains(t, stderr.String(), "unknown flag --nope")
 }
+
+// The files are written through the WriteFile seam, in the order of their names, with the mode 0600.
+func TestGenerate_WritesThroughTheSeamInOrder(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+
+	var (
+		paths []string
+		perms []os.FileMode
+	)
+
+	err := schemagen.Generate(&schemagen.Config{
+		SchemaLocation:          filepath.Join(dir, fileFlag),
+		BootstrapSchemaLocation: filepath.Join(dir, fileBootstrap),
+		FlagspecSchemaDir:       dir,
+		ReferenceLocation:       filepath.Join(dir, "schema.md"),
+		Root:                    repoRoot,
+		WriteFile: func(path string, _ []byte, perm os.FileMode) error {
+			paths = append(paths, path)
+			perms = append(perms, perm)
+
+			return nil
+		},
+	}, &bytes.Buffer{}, &bytes.Buffer{})
+	require.NoError(t, err)
+
+	want := []string{
+		filepath.Join(dir, fileFlag), filepath.Join(dir, fileBootstrap),
+		filepath.Join(dir, "flagsetfile-schema.json"), filepath.Join(dir, "segments-schema.json"),
+		filepath.Join(dir, "schema.md"),
+	}
+	assert.Equal(t, want, paths)
+
+	for _, perm := range perms {
+		assert.Equal(t, os.FileMode(0o600), perm)
+	}
+
+	entries, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	assert.Empty(t, entries, "nothing reached the disk through the seam")
+}

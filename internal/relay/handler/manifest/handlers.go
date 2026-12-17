@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/requestlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
@@ -81,8 +82,7 @@ func (m *Ctrl) GetManifest(ctx context.Context, in *Input) (*Output, error) {
 		)
 	}
 
-	//nolint:contextcheck // flagmanifest builds manifest definitions without an operation context
-	manifest, err := flagmanifest.GenerateDefinitionFromFlags(flags, flagmanifest.WithLogger(logger))
+	manifest, err := flagmanifest.GenerateDefinitionFromFlags(logctx.With(ctx, logger), flags)
 	if err != nil {
 		logger.LogAttrs(ctx, slog.LevelError, "error while generating manifest", slogkit.Err(err))
 

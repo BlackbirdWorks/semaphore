@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/flagmanifest"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
@@ -99,7 +100,7 @@ func runGenerateDefinitionTests(t *testing.T, tests []generateDefinitionCase) {
 
 			logger, logs := slogutil.NewObserver(slog.LevelDebug)
 
-			got, err := flagmanifest.GenerateDefinitionFromInternalFlags(tt.flags, flagmanifest.WithLogger(logger))
+			got, err := flagmanifest.GenerateDefinitionFromInternalFlags(logctx.With(t.Context(), logger), tt.flags)
 
 			if tt.wantErr != "" {
 				require.Error(t, err)

@@ -331,3 +331,33 @@ func TestRead_Unreadable(t *testing.T) {
 	require.Error(t, err)
 	assert.ErrorContains(t, err, "read config file "+dir)
 }
+
+// A default location that cannot be entered is skipped as if the file were not there, and the next one is tried; an
+// explicit path in it is an error that says why.
+func TestRead_DefaultLocationThatCannotBeEntered(t *testing.T) {
+	t.Parallel()
+
+	if os.Geteuid() == 0 {
+		t.Skip("root enters every folder")
+	}
+
+	closed := filepath.Join(t.TempDir(), "closed")
+	require.NoError(t, os.Mkdir(closed, 0o700))
+	require.NoError(t, os.WriteFile(filepath.Join(closed, "flags.semaphore.yaml"), []byte("f: {}"), 0o600))
+	require.NoError(t, os.Chmod(closed, 0o000))
+	t.Cleanup(func() { _ = os.Chmod(closed, 0o700) })
+
+	open := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(open, "flags.semaphore.yaml"), []byte("f: {}"), 0o600))
+
+	file, err := flagfile.Read("", "yaml", []string{closed + "/", open + "/"}, nil)
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(open, "flags.semaphore.yaml"), file.Path)
+
+	_, err = flagfile.Read("", "yaml", []string{closed + "/"}, nil)
+	require.ErrorContains(t, err, "impossible to find config file in the default locations ["+closed+"/]")
+
+	_, err = flagfile.Read(filepath.Join(closed, "flags.semaphore.yaml"), "yaml", nil, nil)
+	require.ErrorContains(t, err, "read config file "+closed)
+	require.ErrorIs(t, err, os.ErrPermission)
+}
