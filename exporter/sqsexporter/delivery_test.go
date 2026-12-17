@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -117,9 +118,11 @@ func TestExporter_Export_RetryWaitsAndStopsWithContext(t *testing.T) {
 	assert.Equal(t, []int{3}, fake.callSizes(), "no second call before the pause is over")
 }
 
-// A message over 256 KiB in a flush of five: the queue refuses its request, the export reports it, the events before it
-// are in, and the events after it are not sent by this call: the caller sends the flush again. Main did the same with
-// one call per message.
+// A message over 256 KiB in a flush of five can never be sent. Main sent one call per message: the events before it
+// were in, it was refused, the events after it were never sent, and the caller sent the flush again each time. Now
+// every other event is sent, then the export names the oversize one (its place and size, not its content). A second
+// call, as the caller makes, sends the others again (at least once) and gives the same error: the same loop as on main
+// with the same events resent, plus the events after the poison one, which main never delivered.
 func TestExporter_Export_OversizeMessageInFlushOfFive(t *testing.T) {
 	t.Parallel()
 
@@ -132,8 +135,16 @@ func TestExporter_Export_OversizeMessageInFlushOfFive(t *testing.T) {
 	events[2] = huge
 
 	exp := &sqsexporter.Exporter{QueueURL: queueX, AwsConfig: config(fake, regionEU, keyA)}
+	others := []string{body(t, events[0]), body(t, events[1]), body(t, events[3]), body(t, events[4])}
 
-	require.ErrorContains(t, exp.Export(t.Context(), events), "send SQS message")
-	assert.Equal(t, []int{2, 1}, fake.callSizes())
-	assert.Equal(t, []string{body(t, events[0]), body(t, events[1])}, fake.acceptedBodies())
+	err := exp.Export(t.Context(), events)
+	require.ErrorContains(t, err, "event 2 of the flush")
+	require.ErrorContains(t, err, "1 events are over the 262144 bytes")
+	assert.NotContains(t, err.Error(), "huge")
+	assert.Equal(t, []int{4}, fake.callSizes())
+	assert.Equal(t, others, fake.acceptedBodies())
+
+	require.ErrorContains(t, exp.Export(t.Context(), events), "event 2 of the flush")
+	assert.Equal(t, []int{4, 4}, fake.callSizes())
+	assert.Equal(t, append(slices.Clone(others), others...), fake.acceptedBodies())
 }

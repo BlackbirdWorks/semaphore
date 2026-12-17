@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"path/filepath"
 	"runtime"
@@ -23,8 +24,8 @@ import (
 // file exporter that the exporters of the object stores share (they write the batch to a temporary directory and
 // upload the file). The zero value is ready to use and not safe for concurrent use.
 type Writer struct {
-	parsedCSVTemplate *template.Template
-	filenameTemplate  *template.Template
+	// kinds holds the parsed templates of each kind of event (see kindIndex), built when the kind first comes.
+	kinds [kindCount]*kindTemplates
 	// Format is the output format you want in your exported file.
 	// Available format are JSON, CSV, and Parquet.
 	// Default: JSON
@@ -54,10 +55,23 @@ type Writer struct {
 	// Available options https://github.com/apache/parquet-format/blob/master/Compression.md
 	// Default: SNAPPY
 	ParquetCompressionCodec string
-	initTemplates           sync.Once
 	// mu serialises writes: a Writer that an exporter keeps between flushes is shared by its concurrent flushes.
 	mu sync.Mutex
 }
+
+// kindTemplates are the parsed CSV and file name templates of one kind of event: a custom template is the same for
+// every kind, the default of each kind is its own.
+type kindTemplates struct {
+	csv      *template.Template
+	filename *template.Template
+}
+
+const (
+	// kindCount is the number of kinds that have their own default templates: usage records and every other event.
+	kindCount  = 2
+	kindOthers = 0
+	kindUsage  = 1
+)
 
 // Write saves a collection of events in a new file: the file name comes from the filename template and the file is
 // in OutputDir (the current directory when empty). The Format is set to its default and lower cased.
@@ -84,29 +98,34 @@ func (f *Writer) WriteIn(dir string, events []exporter.ExportableEvent) (string,
 	return f.writeInto(dir, events)
 }
 
-func (f *Writer) writeInto(dir string, events []exporter.ExportableEvent) (string, error) {
-	// Parse the templates once, from the first event: the relay gives an exporter one kind of event only
-	// (internal/relay/events/managed.go: kindOf(event) == m.eventType), so the defaults of that kind hold for every flush.
-	f.initTemplates.Do(func() {
-		defaultCSV := exporter.DefaultCsvTemplate
-		defaultName := exporter.DefaultFilenameTemplate
+// templatesFor returns the templates for the kind of the first event of the batch, parsing them on the first batch of
+// that kind. An empty batch gets the defaults of the evaluation events.
+func (f *Writer) templatesFor(events []exporter.ExportableEvent) *kindTemplates {
+	kind := kindOthers
+	defaultCSV := exporter.DefaultCsvTemplate
+	defaultName := exporter.DefaultFilenameTemplate
 
-		if len(events) > 0 {
-			defaultCSV = exporter.DefaultCsvTemplateFor(events[0])
-			defaultName = exporter.DefaultFilenameTemplateFor(events[0])
+	if len(events) > 0 {
+		defaultCSV = exporter.DefaultCsvTemplateFor(events[0])
+		defaultName = exporter.DefaultFilenameTemplateFor(events[0])
+
+		if _, isUsage := events[0].(*exporter.UsageEvent); isUsage {
+			kind = kindUsage
 		}
+	}
 
-		f.parsedCSVTemplate = exporter.ParseTemplate(
-			"csvFormat",
-			f.CsvTemplate,
-			defaultCSV,
-		)
-		f.filenameTemplate = exporter.ParseTemplate(
-			"filenameFormat",
-			f.Filename,
-			defaultName,
-		)
-	})
+	if f.kinds[kind] == nil {
+		f.kinds[kind] = &kindTemplates{
+			csv:      exporter.ParseTemplate("csvFormat", f.CsvTemplate, defaultCSV),
+			filename: exporter.ParseTemplate("filenameFormat", f.Filename, defaultName),
+		}
+	}
+
+	return f.kinds[kind]
+}
+
+func (f *Writer) writeInto(dir string, events []exporter.ExportableEvent) (string, error) {
+	templates := f.templatesFor(events)
 
 	// Default format for the output
 	if f.Format == "" {
@@ -116,7 +135,7 @@ func (f *Writer) writeInto(dir string, events []exporter.ExportableEvent) (strin
 	f.Format = strings.ToLower(f.Format)
 
 	// Get the filename
-	filename, err := exporter.ComputeFilename(f.filenameTemplate, f.Format, f.Hostname)
+	filename, err := exporter.ComputeFilename(templates.filename, f.Format, f.Hostname)
 	if err != nil {
 		return "", fmt.Errorf("compute export filename: %w", err)
 	}
@@ -142,29 +161,54 @@ func (f *Writer) writeInto(dir string, events []exporter.ExportableEvent) (strin
 		return filePath, f.writeParquet(filePath, events)
 	}
 
-	return filePath, f.writeFile(filePath, events)
+	return filePath, f.writeFile(filePath, templates.csv, events)
 }
 
-func (f *Writer) writeFile(filePath string, events []exporter.ExportableEvent) error {
+func (f *Writer) writeFile(filePath string, csvTemplate *template.Template, events []exporter.ExportableEvent) error {
 	//nolint:gosec // G302/G304: the path is chosen by the operator
 	file, err := os.OpenFile(filePath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
 	if err != nil {
 		return fmt.Errorf("open export file %s: %w", filePath, err)
 	}
 
-	out := bufio.NewWriterSize(file, writeBufferSize)
-
-	err = f.writeLines(out, events)
-	if err == nil {
-		err = flushErr(out)
-	}
-
 	// A failed close means that the file on disk can be short: report it, the batch is not uploaded.
-	return errors.Join(err, closeErr(file))
+	return closeAfter(file, "export", func() error {
+		out := bufio.NewWriterSize(file, writeBufferSize)
+
+		writeErr := f.writeLines(out, csvTemplate, events)
+		if writeErr != nil {
+			return writeErr
+		}
+
+		return flushErr(out)
+	})
+}
+
+// closeAfter runs work and then closes the file, also when work panics (the panic goes on), and joins a failed close
+// to the error of work.
+func closeAfter(file io.Closer, label string, work func() error) error {
+	var result error
+
+	func() {
+		defer func() {
+			closeFailure := file.Close()
+			if closeFailure != nil {
+				result = errors.Join(result, fmt.Errorf("close the %s file: %w", label, closeFailure))
+			}
+		}()
+
+		result = work()
+	}()
+
+	return result
 }
 
 // writeLines writes the events, one line each, in the format of the writer.
-func (f *Writer) writeLines(out *bufio.Writer, events []exporter.ExportableEvent) error {
+func (f *Writer) writeLines(
+	out *bufio.Writer,
+	csvTemplate *template.Template,
+	events []exporter.ExportableEvent,
+) error {
 	for _, event := range events {
 		var (
 			line     []byte
@@ -174,7 +218,7 @@ func (f *Writer) writeLines(out *bufio.Writer, events []exporter.ExportableEvent
 		// Convert the line in the right format
 		switch f.Format {
 		case "csv":
-			line, innerErr = event.FormatInCSV(f.parsedCSVTemplate)
+			line, innerErr = event.FormatInCSV(csvTemplate)
 		default:
 			line, innerErr = event.FormatInJSON()
 		}
@@ -199,15 +243,6 @@ func flushErr(out *bufio.Writer) error {
 	err := out.Flush()
 	if err != nil {
 		return fmt.Errorf("flush the export file: %w", err)
-	}
-
-	return nil
-}
-
-func closeErr(file *os.File) error {
-	err := file.Close()
-	if err != nil {
-		return fmt.Errorf("close the export file: %w", err)
 	}
 
 	return nil
@@ -277,7 +312,9 @@ func (f *Writer) writeParquetFeatureEvent(filePath string, events []exporter.Fea
 		return fmt.Errorf("create parquet file writer: %w", err)
 	}
 
-	return closeParquet(fileWriter, f.encodeParquetFeatureEvents(fileWriter, events))
+	return closeAfter(fileWriter, "parquet", func() error {
+		return f.encodeParquetFeatureEvents(fileWriter, events)
+	})
 }
 
 func (f *Writer) encodeParquetFeatureEvents(fileWriter source.ParquetFile, events []exporter.FeatureEvent) error {
@@ -334,7 +371,9 @@ func writeParquetRows[T any](batch *Writer, filePath, kind string, rows []T) err
 		return fmt.Errorf("create parquet file writer: %w", err)
 	}
 
-	return closeParquet(fileWriter, encodeParquetRows(batch, fileWriter, kind, rows))
+	return closeAfter(fileWriter, "parquet", func() error {
+		return encodeParquetRows(batch, fileWriter, kind, rows)
+	})
 }
 
 func encodeParquetRows[T any](batch *Writer, fileWriter source.ParquetFile, kind string, rows []T) error {
@@ -363,15 +402,4 @@ func encodeParquetRows[T any](batch *Writer, fileWriter source.ParquetFile, kind
 	}
 
 	return nil
-}
-
-// closeParquet closes the parquet file and joins a failure to the error of the write: a file that did not close
-// can be short.
-func closeParquet(file source.ParquetFile, err error) error {
-	closeFailure := file.Close()
-	if closeFailure != nil {
-		return errors.Join(err, fmt.Errorf("close the parquet file: %w", closeFailure))
-	}
-
-	return err
 }

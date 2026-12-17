@@ -85,13 +85,23 @@ func (f *Exporter) Export(
 	entries := make([]types.SendMessageBatchRequestEntry, 0, min(len(events), maxEntriesPerBatch))
 	size := 0
 
-	for _, event := range events {
+	var oversize []oversizeEvent
+
+	for position, event := range events {
 		messageBody, err := jsonv2.Marshal(event, jsonkit.Wire())
 		if err != nil {
 			return fmt.Errorf("marshal SQS event: %w", err)
 		}
 
 		messageSize := len(messageBody) + attributesSize
+		if messageSize > maxBytesPerBatch {
+			// No request can hold it: SQS would refuse the request and the error would end this flush before the events
+			// after it. Send the others, then report this one.
+			oversize = append(oversize, oversizeEvent{position: position, size: messageSize})
+
+			continue
+		}
+
 		if len(entries) > 0 &&
 			(len(entries) >= maxEntriesPerBatch || size+messageSize > maxBytesPerBatch) {
 			sendErr := f.sendBatch(ctx, entries)
@@ -110,11 +120,28 @@ func (f *Exporter) Export(
 		size += messageSize
 	}
 
-	if len(entries) == 0 {
-		return nil
+	if len(entries) > 0 {
+		sendErr := f.sendBatch(ctx, entries)
+		if sendErr != nil {
+			return sendErr
+		}
 	}
 
-	return f.sendBatch(ctx, entries)
+	if len(oversize) > 0 {
+		return fmt.Errorf(
+			"%w: %d events are over the %d bytes of a message, the first is event %d of the flush with %d bytes; "+
+				"the other events were sent",
+			errMessageRefused, len(oversize), maxBytesPerBatch, oversize[0].position, oversize[0].size,
+		)
+	}
+
+	return nil
+}
+
+// oversizeEvent is an event that is too big for any SQS message: its place in the flush and its size.
+type oversizeEvent struct {
+	position int
+	size     int
 }
 
 // IsBulk returns false: this exporter sends each event on its own as a SQS message, it does not batch events.
