@@ -14,11 +14,11 @@ import (
 )
 
 // restore is the Restore hook: it loads the saved snapshot and the objects that verify, and nothing else.
-func (s *Store) restore() (*cachestate.Restored, error) {
+func (s *Store) restore(ctx context.Context) (*cachestate.Restored, error) {
 	s.ioMu.Lock()
 	defer s.ioMu.Unlock()
 
-	restored, discarded, err := s.load()
+	restored, discarded, err := s.load(ctx)
 
 	result := cachestate.RestoreRestored
 
@@ -83,9 +83,7 @@ func wrapRead(err error) error {
 // load reads the directory. It returns nil without an error when there is no usable state (nothing saved, a
 // state file that is not a regular file, is too large or fails its digest), and an error when the directory
 // cannot be read.
-func (s *Store) load() (*cachestate.Restored, int, error) {
-	ctx := context.Background()
-
+func (s *Store) load(ctx context.Context) (*cachestate.Restored, int, error) {
 	raw, legacy, err := s.readState()
 
 	switch {
@@ -116,6 +114,12 @@ func (s *Store) load() (*cachestate.Restored, int, error) {
 	discarded := 0
 
 	for _, ref := range env.Objects {
+		// a cancelled load stops between the files: nothing is half restored
+		err = ctx.Err()
+		if err != nil {
+			return nil, 0, fmt.Errorf("statedir: restore: %w", err)
+		}
+
 		content, ok := s.readObject(ref)
 		if !ok {
 			discarded++

@@ -23,6 +23,7 @@ import (
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/cachestate"
 	"github.com/blackbirdworks/semaphore/internal/statedir"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
 func TestStore_CostIsProportionalToTheChange(t *testing.T) {
@@ -256,7 +257,10 @@ func TestStore_FlushIsBoundedByItsContext(t *testing.T) {
 	t.Parallel()
 
 	// no writer is running: a queued snapshot is never written, and Flush gives up with its context
-	store, err := statedir.New(statedir.Config{FS: &memFS{disk: newMemDisk(), faults: &faults{}}, Dir: stateDirName})
+	store, err := statedir.New(
+		t.Context(),
+		statedir.Config{FS: &memFS{disk: newMemDisk(), faults: &faults{}}, Dir: stateDirName},
+	)
 	require.NoError(t, err)
 
 	store.Hooks().Save(persistOf(etagOne, snapshotOne))
@@ -287,15 +291,15 @@ func TestStore_TheLockRefusesASecondOwner(t *testing.T) {
 	t.Parallel()
 
 	fsys := &memFS{disk: newMemDisk(), faults: &faults{}}
-	first, err := statedir.New(statedir.Config{FS: fsys, Dir: stateDirName})
+	first, err := statedir.New(t.Context(), statedir.Config{FS: fsys, Dir: stateDirName})
 	require.NoError(t, err)
 
-	_, err = statedir.New(statedir.Config{FS: fsys, Dir: stateDirName})
+	_, err = statedir.New(t.Context(), statedir.Config{FS: fsys, Dir: stateDirName})
 	require.ErrorIs(t, err, statedir.ErrLocked)
 
 	require.NoError(t, first.Close())
 
-	second, err := statedir.New(statedir.Config{FS: fsys, Dir: stateDirName})
+	second, err := statedir.New(t.Context(), statedir.Config{FS: fsys, Dir: stateDirName})
 	require.NoError(t, err)
 	require.NoError(t, second.Close())
 }
@@ -396,7 +400,7 @@ func TestNew_Refuses(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			store, err := statedir.New(tt.cfg)
+			store, err := statedir.New(t.Context(), tt.cfg)
 
 			require.ErrorIs(t, err, tt.wantErr)
 			assert.Nil(t, store)
@@ -418,9 +422,10 @@ func TestStore_ASkippedParentFlushIsReportedLoggedOnceAndDoesNotDisable(t *testi
 	logs := &logBuffer{}
 	fsys := &memFS{disk: newMemDisk(), faults: &faults{}, parentSync: cachestate.ParentSyncSkipped}
 
-	store, hooks, reason := statedir.OpenOrDisable(statedir.Config{
-		FS: fsys, Dir: "cache/state", Logger: slog.New(slog.NewTextHandler(logs, nil)),
-	})
+	store, hooks, reason := statedir.OpenOrDisable(
+		logctx.With(t.Context(), slog.New(slog.NewTextHandler(logs, nil))),
+		statedir.Config{FS: fsys, Dir: "cache/state"},
+	)
 	require.Empty(t, reason, "persistence is not disabled")
 	require.NotNil(t, store)
 
@@ -509,7 +514,7 @@ func TestNew_NeverTouchesADirectoryThatIsNotOurs(t *testing.T) {
 			before := image(disk)
 
 			fsys := &memFS{disk: disk, faults: &faults{}}
-			store, err := statedir.New(statedir.Config{FS: fsys, Dir: stateDirName})
+			store, err := statedir.New(t.Context(), statedir.Config{FS: fsys, Dir: stateDirName})
 
 			require.ErrorIs(t, err, tt.wantErr)
 			assert.Equal(t, tt.wantErr == nil, store != nil)
@@ -656,7 +661,7 @@ func TestOpenOrDisable(t *testing.T) {
 				t.Helper()
 
 				fsys := &memFS{disk: newMemDisk(), faults: &faults{}}
-				holder, err := statedir.New(statedir.Config{FS: fsys, Dir: stateDirName})
+				holder, err := statedir.New(t.Context(), statedir.Config{FS: fsys, Dir: stateDirName})
 				require.NoError(t, err)
 				t.Cleanup(func() { require.NoError(t, holder.Close()) })
 
@@ -740,9 +745,12 @@ func TestOpenOrDisable(t *testing.T) {
 
 			logs := &logBuffer{}
 			cfg := tt.prepare(t)
-			cfg.Logger = slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+			ctx := logctx.With(
+				t.Context(),
+				slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
+			)
 
-			store, hooks, reason := statedir.OpenOrDisable(cfg)
+			store, hooks, reason := statedir.OpenOrDisable(ctx, cfg)
 			assert.Equal(t, tt.wantReason, reason)
 			require.NotNil(t, hooks.StateStatus, "the hooks are always there: the relay never fails to start")
 
@@ -931,7 +939,7 @@ func TestStore_AReopenThatCannotRemoveItsLockFileIsLoggedByTheWriter(t *testing.
 	fault := &faults{}
 	fsys := &memFS{disk: disk, faults: fault, unlinkHeld: true}
 	logs := &logBuffer{}
-	run := openStore(t, fsys, statedir.Config{Logger: slog.New(slog.NewTextHandler(logs, nil))})
+	run := openStore(t, fsys, statedir.Config{}, slog.New(slog.NewTextHandler(logs, nil)))
 	run.saveAndFlush(persistOf(etagOne, snapshotOne, contentAlpha))
 
 	// a failed write: the next write opens the directory again
@@ -1058,9 +1066,10 @@ func TestNew_ARefusalIsHandledInTheOrderOfTheSystem(t *testing.T) {
 				fsys.afterLock = func() { tt.change(disk) }
 			}
 
-			store, err := statedir.New(statedir.Config{
-				FS: fsys, Dir: stateDirName, Logger: slog.New(slog.NewTextHandler(logs, nil)),
-			})
+			store, err := statedir.New(
+				logctx.With(t.Context(), slog.New(slog.NewTextHandler(logs, nil))),
+				statedir.Config{FS: fsys, Dir: stateDirName},
+			)
 
 			require.ErrorIs(t, err, tt.wantErr, "the reason of the refusal is never masked")
 			assert.Nil(t, store)
@@ -1210,7 +1219,7 @@ func TestNew_AVersionThatAppearsWhileTheDirectoryIsInspectedIsRead(t *testing.T)
 				disk.write("objects/"+sumOf(contentAlpha), []byte(contentAlpha))
 			}
 
-			store, err := statedir.New(statedir.Config{FS: fsys, Dir: stateDirName})
+			store, err := statedir.New(t.Context(), statedir.Config{FS: fsys, Dir: stateDirName})
 
 			require.ErrorIs(t, err, tt.wantErr)
 			assert.Equal(t, tt.wantErr == nil, store != nil)

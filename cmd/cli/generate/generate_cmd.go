@@ -1,6 +1,7 @@
 package generate
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"reflect"
@@ -27,7 +28,7 @@ type Cmd struct {
 }
 
 // Run parses args against [Cmd] and executes the selected subcommand with injected output streams.
-func Run(args []string, streams *helper.Streams) error {
+func Run(ctx context.Context, args []string, streams *helper.Streams) error {
 	var runner struct {
 		Cmd
 
@@ -55,6 +56,8 @@ func Run(args []string, streams *helper.Streams) error {
 	if err != nil {
 		return fmt.Errorf("%w: %w", helper.ErrUsage, err)
 	}
+
+	kctx.BindTo(ctx, (*context.Context)(nil))
 
 	return kctx.Run(streams) //nolint:wrapcheck // subcommand Run returns user-facing error
 }

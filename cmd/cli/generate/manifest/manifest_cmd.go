@@ -1,6 +1,7 @@
 package manifest
 
 import (
+	"context"
 	"fmt"
 	"reflect"
 
@@ -33,13 +34,13 @@ func (Cmd) Help() string {
 }
 
 // Run generates the flag manifest and writes diagnostics to streams.
-func (c Cmd) Run(streams *helper.Streams) error {
-	m, err := NewManifest(c.Config, c.Format, c.FlagManifestDestination)
+func (c Cmd) Run(ctx context.Context, streams *helper.Streams) error {
+	m, err := NewManifest(ctx, c.Config, c.Format, c.FlagManifestDestination)
 	if err != nil {
 		return err
 	}
 
-	output, err := m.Generate()
+	output, err := m.Generate(ctx)
 	if err != nil {
 		return err
 	}
@@ -53,7 +54,7 @@ func (c Cmd) Run(streams *helper.Streams) error {
 }
 
 // Run parses args against [Cmd] and executes manifest generation with injected output streams.
-func Run(args []string, streams *helper.Streams) error {
+func Run(ctx context.Context, args []string, streams *helper.Streams) error {
 	var runner struct {
 		Cmd
 
@@ -81,6 +82,8 @@ func Run(args []string, streams *helper.Streams) error {
 	if err != nil {
 		return fmt.Errorf("%w: %w", helper.ErrUsage, err)
 	}
+
+	kctx.BindTo(ctx, (*context.Context)(nil))
 
 	return kctx.Run(streams) //nolint:wrapcheck // Cmd.Run preserves original manifest error
 }

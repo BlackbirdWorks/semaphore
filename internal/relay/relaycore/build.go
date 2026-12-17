@@ -3,7 +3,6 @@ package relaycore
 import (
 	"context"
 	"fmt"
-	"log/slog"
 	"maps"
 	"net"
 	"net/http"
@@ -246,7 +245,7 @@ func limitRequests(
 // openCacheDir opens the cache directory. An unusable directory never stops the relay: the
 // hooks then only report why there is none, and the reason is returned.
 func openCacheDir(
-	cfg *bootstrap.Config, deps *Deps, logger *slog.Logger,
+	ctx context.Context, cfg *bootstrap.Config, deps *Deps,
 ) (*statedir.Store, cachestate.Hooks, string) {
 	if cfg.CacheDir == "" {
 		return nil, cachestate.Hooks{}, ""
@@ -257,9 +256,8 @@ func openCacheDir(
 		maxObjects = *cfg.FlagSets.MaxObjects
 	}
 
-	return statedir.OpenOrDisable(statedir.Config{
+	return statedir.OpenOrDisable(ctx, statedir.Config{
 		FS:               deps.StateFS,
-		Logger:           logger,
 		Dir:              cfg.CacheDir,
 		MaxObjects:       maxObjects,
 		MaxSnapshotBytes: cachestate.DefaultMaxSnapshotBytes,

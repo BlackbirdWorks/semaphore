@@ -71,8 +71,6 @@ const (
 type Config struct {
 	// FS is the file system; nil is the real one ([NewOSFS]).
 	FS FS
-	// Logger receives the messages of the store; nil discards. It logs closed codes, never paths or contents.
-	Logger *slog.Logger
 	// Dir is the cache directory. Required. A directory that does not exist is created with mode 0700. See
 	// [OSFS] for the rules of an existing one.
 	Dir string
@@ -139,7 +137,7 @@ type diskState struct {
 //   - [ErrLocked]: another process or store holds the directory.
 //   - [ErrForeignVersion]: VERSION names another layout version. Nothing was read, written or deleted.
 //   - [ErrNoDir]: no directory configured.
-func New(cfg Config) (*Store, error) {
+func New(ctx context.Context, cfg Config) (*Store, error) {
 	if cfg.Dir == "" {
 		return nil, ErrNoDir
 	}
@@ -149,9 +147,9 @@ func New(cfg Config) (*Store, error) {
 		fsys = NewOSFS()
 	}
 
-	logger := componentLogger(cfg.Logger)
+	logger := componentLogger(logctx.From(ctx))
 
-	root, err := openOwned(logctx.With(context.Background(), logger), fsys, cfg.Dir)
+	root, err := openOwned(logctx.With(ctx, logger), fsys, cfg.Dir)
 	if err != nil {
 		return nil, err
 	}
@@ -165,7 +163,7 @@ func New(cfg Config) (*Store, error) {
 		disk:    diskState{objects: map[string]struct{}{}}, st: cachestate.StateStatus{Enabled: true},
 	}
 
-	store.noteParentSync(context.Background(), root, nil)
+	store.noteParentSync(ctx, root, nil)
 
 	return store, nil
 }
@@ -204,8 +202,8 @@ func openRoot(fsys FS, dir string) (Root, error) { //nolint:ireturn // the FS se
 	return root, nil
 }
 
-// componentLogger is the logger of the store: a child of the logger of the config that carries component=statedir (nil
-// discards).
+// componentLogger is the logger of the store: a child of the logger of the context that carries component=statedir (nil
+// discards). The store logs closed codes, never paths or contents.
 func componentLogger(logger *slog.Logger) *slog.Logger {
 	return logctx.Component(nilguard.LoggerOrDiscard(logger), componentStatedir)
 }
@@ -331,8 +329,8 @@ func inspect(root Root) (bool, error) {
 // It logs once at error level, and returns hooks that only report the refusal in the status
 // ([cachestate.StateStatus.Restore] is [cachestate.RestoreDisabled] and DisabledReason is one of the
 // Disabled* codes), so the restore metric shows it. The store is nil then, and the reason is not empty.
-func OpenOrDisable(cfg Config) (*Store, cachestate.Hooks, string) {
-	store, err := New(cfg)
+func OpenOrDisable(ctx context.Context, cfg Config) (*Store, cachestate.Hooks, string) {
+	store, err := New(ctx, cfg)
 	if err == nil {
 		hooks := store.Hooks()
 
@@ -352,7 +350,7 @@ func OpenOrDisable(cfg Config) (*Store, cachestate.Hooks, string) {
 		reason = DisabledParentSync
 	}
 
-	componentLogger(cfg.Logger).LogAttrs(context.Background(), slog.LevelError,
+	componentLogger(logctx.From(ctx)).LogAttrs(ctx, slog.LevelError,
 		"cache directory refused: the relay runs without one", slog.String("reason", reason))
 
 	status := cachestate.StateStatus{Restore: cachestate.RestoreDisabled, DisabledReason: reason}
