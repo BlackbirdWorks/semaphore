@@ -59,7 +59,7 @@ func TestNotifier_Notify_Golden(t *testing.T) {
 	hook := webhooknotifier.Notifier{
 		EndpointURL: sink.URL,
 		Secret:      testsecret.Decode("czNjcmV0"),
-		Meta:        map[string]string{"hostname": "h<1>", "a": "b"},
+		Meta:        map[string]string{metaHostnameKey: "h<1>", "a": "b"},
 	}
 
 	require.NoError(t, hook.Notify(t.Context(), diff))

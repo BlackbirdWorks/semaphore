@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"os"
 	"slices"
 	"strings"
 
@@ -28,7 +29,7 @@ type Notifier struct {
 	HTTPClient               *http.Client
 	MicrosoftTeamsWebhookURL string
 	// Hostname is the name of the machine that the message tells the changes were seen on; the relay gives it once
-	// at its start.
+	// at its start. Empty is the name that the operating system gives to the machine.
 	Hostname string
 }
 
@@ -38,7 +39,7 @@ func (c *Notifier) Notify(ctx context.Context, diff notifier.DiffCache) error {
 		return errNoWebhookURL
 	}
 
-	msgText := convertToMicrosoftTeamsMessage(diff, c.Hostname)
+	msgText := convertToMicrosoftTeamsMessage(diff, c.hostname())
 
 	msg, err := adaptivecard.NewSimpleMessage(msgText, "Semaphore", true)
 	if err != nil {
@@ -116,4 +117,15 @@ func convertToMicrosoftTeamsMessage(diffCache notifier.DiffCache, hostname strin
 	}
 
 	return msgText.String()
+}
+
+// hostname returns the machine name to send: the Hostname field, or the one of the operating system when it is empty.
+func (c *Notifier) hostname() string {
+	if c.Hostname != "" {
+		return c.Hostname
+	}
+
+	name, _ := os.Hostname()
+
+	return name
 }

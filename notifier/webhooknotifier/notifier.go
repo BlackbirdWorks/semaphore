@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"os"
 	"sync"
 
 	"github.com/blackbirdworks/semaphore/notifier"
@@ -96,6 +97,7 @@ type Notifier struct {
 	// Optional: Secret used to sign your request body.
 	Secret string
 	// Hostname is the value of the "hostname" key of Meta when Meta has none; the relay gives it once at its start.
+	// Empty is the name that the operating system gives to the machine.
 	Hostname string
 	init     sync.Once
 }
@@ -162,7 +164,12 @@ func (c *Notifier) setup() {
 
 	// if no hostname provided we return the hostname of the current machine
 	if _, ok := c.Meta[hostnameKey]; !ok {
-		c.Meta[hostnameKey] = c.Hostname
+		hostname := c.Hostname
+		if hostname == "" {
+			hostname, _ = os.Hostname()
+		}
+
+		c.Meta[hostnameKey] = hostname
 	}
 }
 
