@@ -9,7 +9,9 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"strings"
 	"sync"
+	"unicode"
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
@@ -98,24 +100,26 @@ func (f *Exporter) Export(
 		return fmt.Errorf("marshal webhook payload: %w", err)
 	}
 
-	if f.Headers == nil {
-		f.Headers = map[string][]string{}
+	// the headers of this request only: exports can overlap, and the configured map is never written.
+	headers := http.Header(f.Headers).Clone()
+	if headers == nil {
+		headers = http.Header{}
 	}
 
-	f.Headers["Content-Type"] = []string{"application/json"}
+	headers["Content-Type"] = []string{"application/json"}
 
 	// if a secret is provided, we sign the body and add this signature as a header.
 	if f.Secret != "" {
-		f.Headers["X-Hub-Signature-256"] = []string{signer.Sign(payload, []byte(f.Secret))}
+		headers["X-Hub-Signature-256"] = []string{signer.Sign(payload, []byte(f.Secret))}
 	}
 
-	request, err := http.NewRequestWithContext(
-		ctx, http.MethodPost, f.EndpointURL, io.NopCloser(bytes.NewReader(payload)))
+	// a *bytes.Reader gives the request its length and a body that can be sent again.
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, f.EndpointURL, bytes.NewReader(payload))
 	if err != nil {
 		return fmt.Errorf("building the webhook request: %w", urlredact.RedactSecretPathError(err))
 	}
 
-	request.Header = f.Headers
+	request.Header = headers
 	response, err := f.HTTPClient.Do(request)
 	// Log if something went wrong while calling the webhook.
 	if err != nil {
@@ -126,9 +130,9 @@ func (f *Exporter) Export(
 	defer httpclient.DrainAndClose(response.Body)
 
 	if response.StatusCode >= http.StatusBadRequest {
-		return fmt.Errorf("%w %d received, response: %v", errErrorWhileCallingThe,
+		return fmt.Errorf("%w %d received, response: %s", errErrorWhileCallingThe,
 			response.StatusCode,
-			response.Body,
+			replyText(response.Body),
 		)
 	}
 
@@ -139,4 +143,21 @@ func (f *Exporter) Export(
 // and true if we collect the data to send them in bulk.
 func (*Exporter) IsBulk() bool {
 	return true
+}
+
+// maxReplyText is the most of the answer of the webhook that an error carries.
+const maxReplyText = 512
+
+// replyText is the first bytes of the answer of the remote as one line: a control character and a run of spaces
+// become one space.
+func replyText(body io.Reader) string {
+	text, _ := io.ReadAll(io.LimitReader(body, maxReplyText))
+
+	return strings.Join(strings.Fields(strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) {
+			return ' '
+		}
+
+		return r
+	}, string(text))), " ")
 }
