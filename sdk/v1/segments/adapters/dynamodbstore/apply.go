@@ -265,16 +265,21 @@ func (s *Store) applyKeys(
 	}
 
 	requests := make([]types.WriteRequest, 0, len(ids))
+	segPK := dynamoproto.MetaPK(name) // built once: the segment part of the key of every member item
+	prefix := segPK + "#"
+	segAttr := str(segPK)
 
 	for _, id := range ids {
 		if _, is := present[id]; is != remove {
 			continue
 		}
 
-		partition, keyErr := dynamoproto.MemberPK(name, id)
+		keyErr := dynamoproto.CheckID(id)
 		if keyErr != nil {
 			return 0, true, fmt.Errorf("member id: %w", keyErr)
 		}
+
+		partition := prefix + id
 
 		if remove {
 			requests = append(requests, types.WriteRequest{
@@ -285,7 +290,7 @@ func (s *Store) applyKeys(
 		}
 
 		item := keyOf(partition, dynamoproto.SKMember)
-		item[dynamoproto.AttrSeg] = str(dynamoproto.MetaPK(name))
+		item[dynamoproto.AttrSeg] = segAttr
 		item[dynamoproto.AttrMID] = str(id)
 		requests = append(requests, types.WriteRequest{PutRequest: &types.PutRequest{Item: item}})
 	}
@@ -330,6 +335,10 @@ func (s *Store) writeChunk(
 		}
 
 		request = out.UnprocessedItems
+
+		if try == maxUnprocessedTries-1 {
+			break // the last try: no pause before the error
+		}
 
 		err = segseam.Wait(ctx, unprocessedDelay<<try)
 		if err != nil {

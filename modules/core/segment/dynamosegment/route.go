@@ -142,6 +142,10 @@ func (p *Provider) fetchRouted(ctx, callCtx context.Context, slots []slot, obs *
 		return fastRes, route
 	}
 
+	if fastRes.items == nil {
+		return plainRes, route // nothing came through DAX: nothing to merge
+	}
+
 	merged := fetched{items: map[itemKey]item{}, failed: map[itemKey]struct{}{}}
 	merged.merge(&plainRes)
 	merged.merge(&fastRes)

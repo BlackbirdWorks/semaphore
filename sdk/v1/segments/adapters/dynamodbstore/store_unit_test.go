@@ -376,7 +376,7 @@ func TestStore_Apply_unprocessed(t *testing.T) {
 			wantErr:     dynamodbstore.ErrUnprocessed,
 			wantWaits: []time.Duration{
 				50 * time.Millisecond, 100 * time.Millisecond, 200 * time.Millisecond, 400 * time.Millisecond,
-				800 * time.Millisecond, 1600 * time.Millisecond,
+				800 * time.Millisecond, // six tries, five pauses: none after the last one
 			},
 		},
 		{
@@ -389,7 +389,7 @@ func TestStore_Apply_unprocessed(t *testing.T) {
 			wantErr:   dynamodbstore.ErrUnprocessed,
 			wantWaits: []time.Duration{
 				50 * time.Millisecond, 100 * time.Millisecond, 200 * time.Millisecond, 400 * time.Millisecond,
-				800 * time.Millisecond, 1600 * time.Millisecond,
+				800 * time.Millisecond, // six tries, five pauses: none after the last one
 			},
 		},
 	}
