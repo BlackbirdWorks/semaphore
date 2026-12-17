@@ -4,7 +4,6 @@ import (
 	"context"
 	"crypto/sha256"
 	"crypto/tls"
-	"crypto/x509"
 	"encoding/hex"
 	jsonv2 "encoding/json/v2"
 	"errors"
@@ -24,6 +23,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/httpsettings"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/tlsroots"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 )
@@ -194,12 +194,8 @@ func tlsConfig(cfg *Config) (*tls.Config, error) {
 		return tlsCfg, nil
 	}
 
-	pool, err := x509.SystemCertPool()
-	if err != nil || pool == nil {
-		pool = x509.NewCertPool()
-	}
-
-	if !pool.AppendCertsFromPEM(cfg.CABundlePEM) {
+	pool, err := tlsroots.Pool(cfg.CABundlePEM)
+	if err != nil {
 		return nil, fmt.Errorf("%w: the CA bundle holds no certificate", objectstore.ErrInvalidConfig)
 	}
 
