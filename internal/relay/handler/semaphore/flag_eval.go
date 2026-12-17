@@ -157,7 +157,7 @@ func (e *storedEval) MarshalJSONTo(enc *jsontext.Encoder) error {
 
 	if len(r.Metadata) > 0 {
 		w.Key("metadata")
-		w.Any(r.Metadata)
+		w.Map(r.Metadata)
 	}
 
 	err := w.End()

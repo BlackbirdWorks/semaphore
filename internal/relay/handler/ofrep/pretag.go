@@ -85,9 +85,12 @@ func (h *EvaluateCtrl) bulkKey(
 	return sum, true
 }
 
+// ifNoneMatchHeader is the canonical name of the header that carries the tags a client holds: the request is read for
+// it once, by its canonical key, as the server stores it.
+const ifNoneMatchHeader = "If-None-Match"
+
 // answerNotModified answers 304 when the request carries the tag that the memo holds for the key, and reports it.
-func (h *EvaluateCtrl) answerNotModified(w http.ResponseWriter, r *http.Request, key tagHash) bool {
-	held := r.Header.Values("If-None-Match")
+func (h *EvaluateCtrl) answerNotModified(w http.ResponseWriter, held []string, key tagHash) bool {
 	if len(held) == 0 {
 		return false
 	}
@@ -110,7 +113,7 @@ func (h *EvaluateCtrl) answerNotModified(w http.ResponseWriter, r *http.Request,
 // after it. When remember is set the tag is kept for the inputs of the answer (see [tagMemo]).
 func (h *EvaluateCtrl) writeTagged(
 	w http.ResponseWriter,
-	r *http.Request,
+	held []string,
 	key tagHash,
 	remember bool,
 	response *model.OFREPBulkEvaluateSuccessResponse,
@@ -130,7 +133,7 @@ func (h *EvaluateCtrl) writeTagged(
 	header := w.Header()
 	header.Set("ETag", tag)
 
-	if etag.MatchesAny(r.Header.Values("If-None-Match"), tag) {
+	if etag.MatchesAny(held, tag) {
 		w.WriteHeader(http.StatusNotModified)
 
 		return nil

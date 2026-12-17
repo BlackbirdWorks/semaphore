@@ -297,8 +297,7 @@ func (f *eventFields) readFeature(dec *jsontext.Decoder, name string) (bool, err
 	case "metadata":
 		f.metadata, err = readMap(dec, &f.wrong, bitMetadata)
 	case "value":
-		f.value = nil
-		err = asIs(jsonv2.UnmarshalDecode(dec, &f.value))
+		f.value, err = readValue(dec)
 	default:
 		return false, nil
 	}
@@ -610,4 +609,36 @@ func wholeDate(number float64) (int64, bool) {
 type CollectEvalDataRequest struct {
 	Meta   exporter.FeatureEventMetadata `json:"meta"`
 	Events Events                        `json:"events"`
+}
+
+// readValue reads the value of a feature event. A string, a boolean and null are read as tokens; a number, an object
+// and a list go through the default decoding, whose rules for them (the range of a number, the repeated names of an
+// object) are not repeated here.
+func readValue(dec *jsontext.Decoder) (any, error) {
+	switch byte(dec.PeekKind()) {
+	case '"':
+		token, err := dec.ReadToken()
+		if err != nil {
+			return nil, asIs(err)
+		}
+
+		return token.String(), nil
+	case 't', 'f':
+		token, err := dec.ReadToken()
+		if err != nil {
+			return nil, asIs(err)
+		}
+
+		return token.Bool(), nil
+	case 'n':
+		_, err := dec.ReadToken()
+
+		return nil, asIs(err)
+	}
+
+	var value any
+
+	err := jsonv2.UnmarshalDecode(dec, &value)
+
+	return value, asIs(err)
 }

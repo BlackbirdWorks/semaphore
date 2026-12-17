@@ -272,6 +272,17 @@ func TestCollectEvalData_Handle(t *testing.T) {
 	}
 }
 
+// valueEvents is count feature events with a creation date in milliseconds and a string value.
+func valueEvents(count int) []string {
+	out := make([]string, count)
+	for i := range out {
+		out[i] = `{"kind":"feature","contextKind":"user","userKey":"u","creationDate":1700000000000,"key":"` +
+			publicKey + `","variation":"on","value":"blue","default":false}`
+	}
+
+	return out
+}
+
 // BenchmarkCollectEvalData_Handle measures the allocations of one request: a normal batch, and the refusal of a
 // request of many events, which must not allocate more than the refusal of one event over the limit.
 func BenchmarkCollectEvalData_Handle(b *testing.B) {
@@ -280,6 +291,7 @@ func BenchmarkCollectEvalData_Handle(b *testing.B) {
 		body string
 	}{
 		{name: "batch of 100", body: requestOf(limitEvents(100)...)},
+		{name: "batch of 100 with millisecond dates and values", body: requestOf(valueEvents(100)...)},
 		{name: "batch of 10000", body: requestOf(limitEvents(10000)...)},
 		{name: "refused, one over", body: requestOf(limitEvents(10001)...)},
 		{name: "refused, a million tiny events", body: `{"events":[` + strings.Repeat("{},", tinyEvents-1) + `{}]}`},
