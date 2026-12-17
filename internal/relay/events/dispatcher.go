@@ -241,10 +241,8 @@ func (d *Dispatcher) Start(ctx context.Context) error {
 
 	close(d.started)
 
-	d.workers.Add(d.cfg.Workers)
-
 	for range d.cfg.Workers {
-		go d.worker(ctx)
+		d.workers.Go(func() { d.worker(ctx) })
 	}
 
 	// no goroutine waits for the end of the context: the function runs once, when it ends
@@ -421,8 +419,6 @@ func (e *nameEntry) status(running []*managed) ExporterStatus {
 }
 
 func (d *Dispatcher) worker(ctx context.Context) {
-	defer d.workers.Done()
-
 	batch := make([]Event, 0, d.cfg.BatchSize)
 
 	for {

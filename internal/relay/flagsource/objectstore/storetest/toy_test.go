@@ -2,6 +2,7 @@ package storetest_test
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -92,14 +93,6 @@ const (
 	shortBound   = 300 * time.Millisecond
 	defaultBound = 10 * time.Second
 )
-
-func cmpOr(value, fallback time.Duration) time.Duration {
-	if value != 0 {
-		return value
-	}
-
-	return fallback
-}
 
 // Names of cases that several rows name.
 const (
@@ -641,7 +634,7 @@ func TestSuiteCatchesBrokenStores(t *testing.T) {
 			for _, want := range tt.wants {
 				fixture, toy := toyFixture(tt.defect)
 
-				failures, ran := storetest.CheckWithin(want.name, fixture, cmpOr(tt.within, defaultBound))
+				failures, ran := storetest.CheckWithin(want.name, fixture, cmp.Or(tt.within, defaultBound))
 
 				close(toy.release)
 

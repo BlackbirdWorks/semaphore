@@ -475,8 +475,8 @@ func claimsOf(ref flagsource.Ref, body []byte) (*flagsource.SetFile, *setClaims,
 	}
 
 	name := cmp.Or(file.Name, strings.TrimSuffix(path.Base(ref.Key), path.Ext(ref.Key)))
-	if !nameRE.MatchString(name) {
-		return nil, nil, problemf("the flag set name %s does not match ^[a-z][a-z0-9-]{0,62}$", shown(name))
+	if !flagspec.ValidName(name) {
+		return nil, nil, problemf("the flag set name %s does not match "+flagspec.NamePattern, shown(name))
 	}
 
 	if name == flagsource.DefaultFlagSetName && ref != flagsource.BootstrapRef() {

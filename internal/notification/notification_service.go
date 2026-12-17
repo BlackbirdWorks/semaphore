@@ -30,7 +30,7 @@ const DefaultCloseTimeout = 10 * time.Second
 type Dispatcher struct {
 	// cancels are the cancel functions of the sends in flight, by number; Close calls them when its bound passes.
 	cancels      map[uint64]context.CancelFunc
-	waitGroup    *sync.WaitGroup
+	waitGroup    sync.WaitGroup
 	Notifiers    []notifier.Notifier
 	closeTimeout time.Duration
 	next         uint64
@@ -52,7 +52,6 @@ func NewDispatcher(notifiers []notifier.Notifier, opts ...DispatcherOption) *Dis
 	disp := &Dispatcher{
 		Notifiers:    notifiers,
 		cancels:      map[uint64]context.CancelFunc{},
-		waitGroup:    &sync.WaitGroup{},
 		closeTimeout: DefaultCloseTimeout,
 	}
 
