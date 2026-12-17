@@ -1,15 +1,18 @@
 package helper_test
 
 import (
+	"fmt"
+	"os"
 	"testing"
-
-	"github.com/pterm/pterm"
 )
 
-// TestMain disables the styling of pterm once for the whole package: pterm keeps it in package-level
-// variables, so the tests must not toggle it.
+// TestMain switches the colour of the output off once for the whole package: the environment is process-wide,
+// so the tests must not toggle it.
 func TestMain(m *testing.M) {
-	pterm.DisableStyling()
-	pterm.DisableColor()
+	if err := os.Setenv("NO_COLOR", "1"); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+
 	m.Run()
 }

@@ -3,10 +3,11 @@ package linter_test
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
+	"os"
 	"testing"
 
-	"github.com/pterm/pterm"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -22,8 +23,10 @@ const (
 )
 
 func TestMain(m *testing.M) {
-	pterm.DisableStyling()
-	pterm.DisableColor()
+	if err := os.Setenv("NO_COLOR", "1"); err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
 
 	m.Run()
 }
@@ -44,7 +47,7 @@ func TestCmdLint(t *testing.T) {
 			name:    "missing configuration file location",
 			args:    []string{formatJSON},
 			wantErr: assert.Error,
-			expectedStderr: "ERROR: impossible to find config file in the default locations [./,/semaphore/,/etc/opt/se" +
+			expectedStderr: "  ERROR   impossible to find config file in the default locations [./,/semaphore/,/etc/opt/se" +
 				"maphore/,/goff/,/etc/opt/goff/]\n",
 			expectedErrString: wantInvalid,
 		},
@@ -52,7 +55,7 @@ func TestCmdLint(t *testing.T) {
 			name:    "invalid configuration",
 			args:    []string{invalidJSON, formatJSON},
 			wantErr: assert.Error,
-			expectedStderr: "ERROR: testdata/invalid.json: could not parse file (json): decoding the flags: " +
+			expectedStderr: "  ERROR   testdata/invalid.json: could not parse file (json): decoding the flags: " +
 				"jsontext: invalid character ':' after top-level value after offset 11\n",
 			expectedErrString: wantInvalid,
 		},
@@ -60,7 +63,7 @@ func TestCmdLint(t *testing.T) {
 			name:    "a name written twice",
 			args:    []string{"testdata/duplicate.yaml", formatYAML},
 			wantErr: assert.Error,
-			expectedStderr: "ERROR: testdata/duplicate.yaml: invalid flag flag: duplicate name in field " +
+			expectedStderr: "  ERROR   testdata/duplicate.yaml: invalid flag flag: duplicate name in field " +
 				"flag.defaultRule (repeated at line 7)\n",
 			expectedErrString: wantInvalid,
 		},
@@ -68,13 +71,13 @@ func TestCmdLint(t *testing.T) {
 			name:           "valid configuration",
 			args:           []string{validYAMLPath, formatYAML},
 			wantErr:        assert.NoError,
-			expectedStdout: "INFO: Valid Semaphore configuration\n",
+			expectedStdout: "  INFO    Valid Semaphore configuration\n",
 		},
 		{
 			name:           "valid configuration with short -f=yaml",
 			args:           []string{validYAMLPath, "-f=yaml"},
 			wantErr:        assert.NoError,
-			expectedStdout: "INFO: Valid Semaphore configuration\n",
+			expectedStdout: "  INFO    Valid Semaphore configuration\n",
 		},
 		{
 			name:              "unknown flag returns usage error",
@@ -98,14 +101,14 @@ func TestCmdLint(t *testing.T) {
 			err := linter.Run(tt.args, &helper.Streams{Stdout: &stdout, Stderr: &stderr})
 			tt.wantErr(t, err)
 
-			assert.Equal(t, tt.expectedStderr, pterm.RemoveColorFromString(stderr.String()))
+			assert.Equal(t, tt.expectedStderr, stderr.String())
 
 			if tt.expectedStdout != "" {
-				assert.Equal(t, tt.expectedStdout, pterm.RemoveColorFromString(stdout.String()))
+				assert.Equal(t, tt.expectedStdout, stdout.String())
 			}
 
 			if tt.wantStdoutHas != "" {
-				assert.Contains(t, pterm.RemoveColorFromString(stdout.String()), tt.wantStdoutHas)
+				assert.Contains(t, stdout.String(), tt.wantStdoutHas)
 			}
 
 			if tt.expectedErrString != "" {

@@ -5,7 +5,6 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/pterm/pterm"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -74,7 +73,7 @@ func TestGenerateCmd(t *testing.T) {
 			}
 
 			if tt.expectedOut != "" {
-				assert.Contains(t, pterm.RemoveColorFromString(stdout.String()), tt.expectedOut)
+				assert.Contains(t, stdout.String(), tt.expectedOut)
 			}
 
 			assert.Empty(t, stderr.String())
