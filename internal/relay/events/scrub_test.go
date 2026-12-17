@@ -151,13 +151,13 @@ func TestNewExporterDef(t *testing.T) {
 				secrets = []string{token}
 			}
 
-			def := events.NewExporterDef(
-				"a",
-				"file",
-				"v1",
-				echoExporter{err: tt.err},
-				nil,
-				exporter.Config{
+			def := events.NewExporterDef(events.ExporterDefParams{
+				Name:     "a",
+				Kind:     "file",
+				Identity: "v1",
+				Exporter: echoExporter{err: tt.err},
+				Closer:   nil,
+				Config: exporter.Config{
 					Exporter:         nil,
 					Now:              nil,
 					FlushInterval:    0,
@@ -167,7 +167,8 @@ func TestNewExporterDef(t *testing.T) {
 					MaxFlushBackoff:  0,
 					RetryMaxElapsed:  0,
 				},
-				secrets...)
+				Secrets: secrets,
+			})
 
 			err := def.Config.Exporter.Export(context.Background(), nil)
 			require.Error(t, err)
@@ -181,16 +182,24 @@ func TestNewExporterDef(t *testing.T) {
 func TestNewExporterDef_PrintsNothing(t *testing.T) {
 	t.Parallel()
 
-	def := events.NewExporterDef("a", "file", "v1", echoExporter{}, nil, exporter.Config{
-		Exporter:         nil,
-		Now:              nil,
-		FlushInterval:    0,
-		MaxEventInMemory: 0,
-		MaxQueuedEvents:  0,
-		MaxBytes:         0,
-		MaxFlushBackoff:  0,
-		RetryMaxElapsed:  0,
-	}, "a-secret-of-some-length")
+	def := events.NewExporterDef(events.ExporterDefParams{
+		Name:     "a",
+		Kind:     "file",
+		Identity: "v1",
+		Exporter: echoExporter{},
+		Closer:   nil,
+		Config: exporter.Config{
+			Exporter:         nil,
+			Now:              nil,
+			FlushInterval:    0,
+			MaxEventInMemory: 0,
+			MaxQueuedEvents:  0,
+			MaxBytes:         0,
+			MaxFlushBackoff:  0,
+			RetryMaxElapsed:  0,
+		},
+		Secrets: []string{"a-secret-of-some-length"},
+	})
 
 	for _, format := range []string{"%v", "%+v", "%#v", "%s"} {
 		assert.Equal(t, redacted, fmt.Sprintf(format, def.Config.Exporter), format)
@@ -284,8 +293,13 @@ func TestDispatcher_FailingExporterIsScrubbedInTheLog(t *testing.T) {
 			require.NoError(t, disp.Start(context.Background()))
 
 			_, err := disp.Apply(context.Background(), []events.ExporterDef{
-				events.NewExporterDef("a", "webhook", "v1", sink, nil,
-					exporter.Config{
+				events.NewExporterDef(events.ExporterDefParams{
+					Name:     "a",
+					Kind:     "webhook",
+					Identity: "v1",
+					Exporter: sink,
+					Closer:   nil,
+					Config: exporter.Config{
 						FlushInterval:    time.Hour,
 						MaxEventInMemory: 1,
 						Exporter:         nil,
@@ -294,7 +308,9 @@ func TestDispatcher_FailingExporterIsScrubbedInTheLog(t *testing.T) {
 						MaxBytes:         0,
 						MaxFlushBackoff:  0,
 						RetryMaxElapsed:  0,
-					}, tt.secrets...),
+					},
+					Secrets: tt.secrets,
+				}),
 			})
 			require.NoError(t, err)
 

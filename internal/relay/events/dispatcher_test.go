@@ -319,21 +319,35 @@ func TestDispatcher_SlowExporterWithTheEngineManager(t *testing.T) {
 
 	_, err := disp.Apply(context.Background(), []events.ExporterDef{
 		// the engine store of the slow exporter holds 1000 events: the rest overflows
-		events.NewExporterDef("a-slow", "file", "v1", slow, nil, exporter.Config{
-			FlushInterval: time.Hour, MaxEventInMemory: 100, MaxQueuedEvents: 1000,
-			Exporter:        nil,
-			Now:             nil,
-			MaxBytes:        0,
-			MaxFlushBackoff: 0,
-			RetryMaxElapsed: 0,
+		events.NewExporterDef(events.ExporterDefParams{
+			Name:     "a-slow",
+			Kind:     "file",
+			Identity: "v1",
+			Exporter: slow,
+			Closer:   nil,
+			Config: exporter.Config{
+				FlushInterval: time.Hour, MaxEventInMemory: 100, MaxQueuedEvents: 1000,
+				Exporter:        nil,
+				Now:             nil,
+				MaxBytes:        0,
+				MaxFlushBackoff: 0,
+				RetryMaxElapsed: 0,
+			},
 		}),
-		events.NewExporterDef("b-fast", "file", "v1", fast, nil, exporter.Config{
-			FlushInterval: time.Hour, MaxEventInMemory: 1000, MaxQueuedEvents: burst,
-			Exporter:        nil,
-			Now:             nil,
-			MaxBytes:        0,
-			MaxFlushBackoff: 0,
-			RetryMaxElapsed: 0,
+		events.NewExporterDef(events.ExporterDefParams{
+			Name:     "b-fast",
+			Kind:     "file",
+			Identity: "v1",
+			Exporter: fast,
+			Closer:   nil,
+			Config: exporter.Config{
+				FlushInterval: time.Hour, MaxEventInMemory: 1000, MaxQueuedEvents: burst,
+				Exporter:        nil,
+				Now:             nil,
+				MaxBytes:        0,
+				MaxFlushBackoff: 0,
+				RetryMaxElapsed: 0,
+			},
 		}),
 	})
 	require.NoError(t, err)

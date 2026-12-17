@@ -40,13 +40,20 @@ func TestDispatcher_InitialBackoffAboveTheMaximumIsCapped(t *testing.T) {
 			})
 			require.NoError(t, disp.Start(context.Background()))
 
-			expDef := events.NewExporterDef("a", kindFile, "v1", sink, nil, exporter.Config{
-				MaxBytes: 0, FlushInterval: time.Hour, MaxEventInMemory: 1000,
-				Exporter:        nil,
-				Now:             nil,
-				MaxQueuedEvents: 0,
-				MaxFlushBackoff: 0,
-				RetryMaxElapsed: 0,
+			expDef := events.NewExporterDef(events.ExporterDefParams{
+				Name:     "a",
+				Kind:     kindFile,
+				Identity: "v1",
+				Exporter: sink,
+				Closer:   nil,
+				Config: exporter.Config{
+					MaxBytes: 0, FlushInterval: time.Hour, MaxEventInMemory: 1000,
+					Exporter:        nil,
+					Now:             nil,
+					MaxQueuedEvents: 0,
+					MaxFlushBackoff: 0,
+					RetryMaxElapsed: 0,
+				},
 			})
 			expDef.Pipeline = events.Pipeline{Retry: events.RetryPolicy{
 				MaxAttempts: 4, InitialBackoff: tt.initial, MaxBackoff: 100 * time.Millisecond,

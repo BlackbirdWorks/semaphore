@@ -53,13 +53,13 @@ func TestExporterPanicIsRecoveredByTheEngineManager(t *testing.T) {
 
 	_, err := disp.Apply(context.Background(), []events.ExporterDef{
 		// one event is enough to start a flush
-		events.NewExporterDef(
-			"a",
-			"file",
-			"v1",
-			sink,
-			nil,
-			exporter.Config{
+		events.NewExporterDef(events.ExporterDefParams{
+			Name:     "a",
+			Kind:     "file",
+			Identity: "v1",
+			Exporter: sink,
+			Closer:   nil,
+			Config: exporter.Config{
 				FlushInterval:    time.Hour,
 				MaxEventInMemory: 1,
 				Exporter:         nil,
@@ -69,7 +69,7 @@ func TestExporterPanicIsRecoveredByTheEngineManager(t *testing.T) {
 				MaxFlushBackoff:  0,
 				RetryMaxElapsed:  0,
 			},
-		),
+		}),
 	})
 	require.NoError(t, err)
 
@@ -260,12 +260,13 @@ func runFlushDuration(t *testing.T, ctl *clocktest.Control) {
 	require.NoError(t, disp.Start(context.Background()))
 
 	_, err := disp.Apply(context.Background(), []events.ExporterDef{
-		events.NewExporterDef(
-			"a",
-			"file",
-			"v1",
-			sink, nil,
-			exporter.Config{
+		events.NewExporterDef(events.ExporterDefParams{
+			Name:     "a",
+			Kind:     "file",
+			Identity: "v1",
+			Exporter: sink,
+			Closer:   nil,
+			Config: exporter.Config{
 				FlushInterval:    time.Hour,
 				MaxEventInMemory: 1000,
 				Exporter:         nil,
@@ -275,7 +276,7 @@ func runFlushDuration(t *testing.T, ctl *clocktest.Control) {
 				MaxFlushBackoff:  0,
 				RetryMaxElapsed:  0,
 			},
-		),
+		}),
 	})
 	require.NoError(t, err)
 

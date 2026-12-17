@@ -259,16 +259,24 @@ func (b Builder) exporter(
 
 	pipe := PipelineOf(exp)
 
-	def := NewExporterDef(name, exp.Kind, id.String(), built.Exporter, built.closer, exporter.Config{
-		Exporter:         nil,
-		FlushInterval:    flushInterval(exp),
-		MaxEventInMemory: maxEventInMemory(exp),
-		MaxQueuedEvents:  0, // the default of the manager
-		MaxBytes:         pipe.MaxBytes,
-		MaxFlushBackoff:  0, // set by the dispatcher, with its clock
-		RetryMaxElapsed:  pipe.Retry.MaxElapsed,
-		Now:              nil,
-	}, id.secrets...)
+	def := NewExporterDef(ExporterDefParams{
+		Name:     name,
+		Kind:     exp.Kind,
+		Identity: id.String(),
+		Exporter: built.Exporter,
+		Closer:   built.closer,
+		Config: exporter.Config{
+			Exporter:         nil,
+			FlushInterval:    flushInterval(exp),
+			MaxEventInMemory: maxEventInMemory(exp),
+			MaxQueuedEvents:  0, // the default of the manager
+			MaxBytes:         pipe.MaxBytes,
+			MaxFlushBackoff:  0, // set by the dispatcher, with its clock
+			RetryMaxElapsed:  pipe.Retry.MaxElapsed,
+			Now:              nil,
+		},
+		Secrets: id.secrets,
+	})
 	def.Pipeline = pipe
 
 	if wrapper := def.wrapper(); wrapper != nil {
@@ -285,6 +293,21 @@ func (b Builder) exporter(
 	return def, nil
 }
 
+// ExporterDefParams is what [NewExporterDef] builds a definition from.
+type ExporterDefParams struct {
+	// Name, Kind and Identity name the exporter in the configuration, the kind of its backend, and the identity that a
+	// reload compares.
+	Name, Kind, Identity string
+	// Exporter is the engine exporter to wrap.
+	Exporter exporter.Exporter
+	// Closer is what the definition closes once its manager stopped (nil when the exporter holds no client).
+	Closer io.Closer
+	// Config is the configuration of the manager of the exporter; its Exporter is replaced by the wrapper.
+	Config exporter.Config
+	// Secrets are the values that are hidden from the errors of the exporter.
+	Secrets []string
+}
+
 // NewExporterDef wraps an engine exporter in a definition the dispatcher can run: the exporter of cfg is
 // replaced by a wrapper that counts what it exports and hides the secrets from its errors: the error message of
 // a failed export shows [bootstrap.RedactedValue] in place of each secret, in the forms it can take (raw, escaped
@@ -295,9 +318,9 @@ func (b Builder) exporter(
 // closer is what the definition closes once its manager stopped and flushed the exporter: the exporter itself when it
 // holds a client (a producer, a connection), or nil when it holds none. The dispatcher does not look at the exporter
 // to find out, so a caller whose exporter has a Close method passes it here, or the exporter is never closed.
-func NewExporterDef(
-	name, kind, identity string, exp exporter.Exporter, closer io.Closer, cfg exporter.Config, secrets ...string,
-) ExporterDef {
+func NewExporterDef(p ExporterDefParams) ExporterDef {
+	name, kind, identity := p.Name, p.Kind, p.Identity
+	exp, closer, cfg, secrets := p.Exporter, p.Closer, p.Config, p.Secrets
 	counter := &countingExporter{
 		inner: exp, instance: &instanceStats{}, name: &nameStats{}, secrets: scrubForms(secrets),
 	}
