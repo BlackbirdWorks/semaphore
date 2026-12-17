@@ -154,7 +154,9 @@ const maxReplyText = 512
 // replyText is the first bytes of the answer of the remote as one line: a control character and a run of spaces
 // become one space.
 func replyText(body io.Reader) string {
-	text, _ := io.ReadAll(io.LimitReader(body, maxReplyText))
+	var text bytes.Buffer
+
+	_, _ = io.CopyN(&text, body, maxReplyText)
 
 	return strings.Join(strings.Fields(strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {
@@ -162,5 +164,5 @@ func replyText(body io.Reader) string {
 		}
 
 		return r
-	}, string(text))), " ")
+	}, text.String())), " ")
 }

@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
-	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
@@ -16,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
 
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/secret"
 )
 
@@ -114,7 +114,7 @@ func TestSealedEncoders(t *testing.T) {
 			slog.Any("secret", value), slog.Any("nested", whole), slog.Any("pointer", &value))
 	}
 
-	asJSON, err := jsonv2.Marshal(whole)
+	asJSON, err := jsonv2.Marshal(whole, jsonkit.Wire())
 	require.NoError(t, err)
 
 	asYAML, err := yaml.Marshal(whole)
@@ -176,7 +176,7 @@ func TestSealedEncoders(t *testing.T) {
 func mustJSON(t *testing.T, value any) string {
 	t.Helper()
 
-	out, err := jsonv2.Marshal(value)
+	out, err := jsonv2.Marshal(value, jsonkit.Wire())
 	require.NoError(t, err)
 
 	return string(out)
@@ -255,7 +255,7 @@ func TestSealedAsMapKeyCollides(t *testing.T) {
 				byKey[secret.New(canary()+key)] = i
 			}
 
-			raw, err := jsonv2.Marshal(byKey, jsontext.AllowDuplicateNames(true))
+			raw, err := jsonv2.Marshal(byKey, jsonkit.Wire())
 			require.NoError(t, err)
 
 			encoded := string(raw)
