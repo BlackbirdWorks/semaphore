@@ -79,6 +79,22 @@ func TestExporter_RefusalCarriesTheAnswer(t *testing.T) {
 			name: "a long reply is cut", reply: strings.Repeat("a", 2000),
 			want: "response: " + strings.Repeat("a", 512), wantNone: strings.Repeat("a", 513),
 		},
+		{
+			name:     "a two byte character split by the limit is dropped",
+			reply:    strings.Repeat("a", 511) + "\u00e9" + "b",
+			want:     "response: " + strings.Repeat("a", 511),
+			wantNone: "\ufffd",
+		},
+		{
+			name:     "a three byte character split by the limit is dropped",
+			reply:    strings.Repeat("a", 510) + "\u65e5" + "b",
+			want:     "response: " + strings.Repeat("a", 510),
+			wantNone: "\ufffd",
+		},
+		{
+			name: "a character that ends at the limit is kept", reply: strings.Repeat("a", 510) + "\u00e9" + "b",
+			want: "response: " + strings.Repeat("a", 510) + "\u00e9", wantNone: "\u00e9b",
+		},
 	}
 
 	for _, tcase := range tests {

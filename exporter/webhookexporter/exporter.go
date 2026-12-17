@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
@@ -164,5 +165,23 @@ func replyText(body io.Reader) string {
 		}
 
 		return r
-	}, text.String())), " ")
+	}, string(wholeRunes(text.Bytes())))), " ")
+}
+
+// wholeRunes cuts a character that the limit split off the end of data, so that the text has no replacement character
+// that the remote did not send.
+func wholeRunes(data []byte) []byte {
+	for i := 1; i <= min(utf8.UTFMax, len(data)); i++ {
+		if !utf8.RuneStart(data[len(data)-i]) {
+			continue
+		}
+
+		if !utf8.FullRune(data[len(data)-i:]) {
+			return data[:len(data)-i]
+		}
+
+		break
+	}
+
+	return data
 }

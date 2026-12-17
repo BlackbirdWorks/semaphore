@@ -27,12 +27,13 @@ func Pool(pem []byte) (*x509.CertPool, error) {
 // IsCertError reports whether err is a failed check of the certificate of the peer: an unknown authority, a name the
 // certificate does not cover, or an invalid certificate (expired, not yet valid, wrong usage).
 func IsCertError(err error) bool {
-	var (
-		verify  *tls.CertificateVerificationError
-		unknown x509.UnknownAuthorityError
-		host    x509.HostnameError
-		invalid x509.CertificateInvalidError
-	)
+	return isAs[*tls.CertificateVerificationError](err) || isAs[x509.UnknownAuthorityError](err) ||
+		isAs[x509.HostnameError](err) || isAs[x509.CertificateInvalidError](err)
+}
 
-	return errors.As(err, &verify) || errors.As(err, &unknown) || errors.As(err, &host) || errors.As(err, &invalid)
+// isAs reports whether err, or an error that it wraps, is an E.
+func isAs[E error](err error) bool {
+	_, ok := errors.AsType[E](err)
+
+	return ok
 }

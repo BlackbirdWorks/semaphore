@@ -524,8 +524,10 @@ func (run *importRun) stage(ctx context.Context) (int64, StageResult, error) {
 	run.stageSent = true
 
 	for try := range tries {
-		added, result, err = run.store.StageAdd(
-			ctx, run.keys.Lock, run.keys.Tmp, run.token, run.batch, run.opts.TempTTL, run.opts.LockTTL, !run.staged)
+		added, result, err = run.store.StageAdd(ctx, &Stage{
+			Lock: run.keys.Lock, Tmp: run.keys.Tmp, Token: run.token, Members: run.batch,
+			TTL: run.opts.TempTTL, LockTTL: run.opts.LockTTL, First: !run.staged,
+		})
 		if err == nil || ctx.Err() != nil || try == tries-1 {
 			break
 		}
