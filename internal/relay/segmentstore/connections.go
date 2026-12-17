@@ -30,6 +30,7 @@ const DefaultRetryInterval = time.Second
 var (
 	// errDialRunning is the answer of an attempt that finds the dialer call of the previous attempt still running.
 	errDialRunning = errors.New("the previous dialer call has not returned")
+	errNoExistence = errors.New("the segment store cannot tell whether a segment is loaded")
 	// ErrNotConnected is the error of a lookup on a connection that is not connected yet: the lookups stay Unknown
 	// and the segments answer STORE_ERROR until the connection is up.
 	ErrNotConnected = errors.New("the segment store is not connected")
@@ -395,6 +396,9 @@ type lazyBinding struct {
 	conn  *connection
 	inner atomic.Pointer[segmentruntime.Binding]
 	defs  []segmentruntime.BoundDefinition
+	// bindMu makes the first bind of the client the only one: callers that arrive together bind once, and no
+	// provider is built and thrown away.
+	bindMu sync.Mutex
 }
 
 // The binding states every capability that a store of a connection can have: the compiler checks that it has each.
@@ -405,6 +409,10 @@ var (
 	_ segment.Sizer          = (*lazyBinding)(nil)
 	_ segment.MetaWatcher    = (*lazyBinding)(nil)
 	_ segment.Initializer    = (*lazyBinding)(nil)
+
+	_ segment.Existencer         = (*lazyBinding)(nil)
+	_ segment.AtomicExistencer   = (*lazyBinding)(nil)
+	_ segment.AcceleratorChecker = (*lazyBinding)(nil)
 )
 
 // Contains implements [segment.Provider].
@@ -529,10 +537,101 @@ func (l *lazyBinding) Members(ctx context.Context, name string) iter.Seq2[string
 }
 
 // Capabilities implements [segment.Provider]: the binding reports the health of the store behind it and forwards its
-// Init, which the relay runs once off the request path (see [lazyBinding.Init]). It does not stop the store: the
-// connection owns it.
+// Init, which the relay runs once off the request path (see [lazyBinding.Init]). It forwards the optional abilities of
+// the store too: the accelerator check when the connection has a cache in front of the store (known from the plan, so
+// the runtime sees it before the client is up), and the existence checks once the store is bound (the runtime asks
+// for them after a lookup, which binds). It does not stop the store: the connection owns it.
 func (l *lazyBinding) Capabilities() segment.Capabilities {
-	return segment.Capabilities{Initializer: l, Health: l, Reconnect: l}
+	caps := segment.Capabilities{Initializer: l, Health: l, Reconnect: l}
+
+	if l.conn.accelerator != nil && l.conn.accelerator().Configured {
+		caps.Accelerator = l
+	}
+
+	if b := l.inner.Load(); b != nil && b.Provider != nil {
+		inner := b.Provider.Capabilities()
+
+		if inner.Existencer != nil {
+			caps.Existencer = l
+		}
+
+		if inner.Atomic != nil {
+			caps.Atomic = l
+		}
+	}
+
+	return caps
+}
+
+// Exists implements [segment.Existencer] by asking the store behind the binding.
+func (l *lazyBinding) Exists(ctx context.Context, names []string) ([]segment.State, error) {
+	b, err := l.get(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	existencer := l.innerCapabilities(b).Existencer
+	if existencer == nil {
+		return nil, errNoExistence
+	}
+
+	states, err := existencer.Exists(ctx, names)
+	l.conn.observe(ctx, err)
+
+	if err != nil {
+		return nil, fmt.Errorf("the segment existence check: %w", err)
+	}
+
+	return states, nil
+}
+
+// AtomicExistence implements [segment.AtomicExistencer]: what the store behind the binding says, false before it is bound.
+func (l *lazyBinding) AtomicExistence() bool {
+	b := l.inner.Load()
+	if b == nil {
+		return false
+	}
+
+	atomic := l.innerCapabilities(b).Atomic
+
+	return atomic != nil && atomic.AtomicExistence()
+}
+
+// NeedsAcceleratorCheck implements [segment.AcceleratorChecker]: what the store behind the binding says. Before it is
+// bound, a connection that is up needs a check (the check binds it); one that is not up needs none.
+func (l *lazyBinding) NeedsAcceleratorCheck() bool {
+	b := l.inner.Load()
+	if b == nil {
+		return l.conn.handle.Load() != nil
+	}
+
+	checker := l.innerCapabilities(b).Accelerator
+
+	return checker != nil && checker.NeedsAcceleratorCheck()
+}
+
+// CheckAccelerator implements [segment.AcceleratorChecker]: one check on the store behind the binding.
+func (l *lazyBinding) CheckAccelerator(ctx context.Context) string {
+	b, err := l.get(ctx)
+	if err != nil {
+		return segment.AcceleratorIdle
+	}
+
+	checker := l.innerCapabilities(b).Accelerator
+	if checker == nil {
+		return segment.AcceleratorIdle
+	}
+
+	return checker.CheckAccelerator(ctx)
+}
+
+// innerCapabilities are the capabilities of the provider of b, none when it has no provider.
+func (*lazyBinding) innerCapabilities(b *segmentruntime.Binding) segment.Capabilities {
+	if b.Provider == nil {
+		return segment.Capabilities{}
+	}
+
+	return b.Provider.Capabilities()
 }
 
 // Reconnects implements [segment.ReconnectReporter]: the counts of the store behind the binding, zero for a binding
@@ -831,14 +930,21 @@ func (l *lazyBinding) get(ctx context.Context) (*segmentruntime.Binding, error) 
 		return nil, l.conn.traceUnreached(ctx, ErrNotConnected)
 	}
 
+	l.bindMu.Lock()
+	defer l.bindMu.Unlock()
+
+	if b := l.inner.Load(); b != nil {
+		return b, nil // another caller bound it while this one waited for the lock
+	}
+
 	b, err := box.h.Bind(l.defs)
 	if err != nil {
 		return nil, fmt.Errorf("bind the segments: %w", err)
 	}
 
-	l.inner.CompareAndSwap(nil, b)
+	l.inner.Store(b)
 
-	return l.inner.Load(), nil
+	return b, nil
 }
 
 // orDuration is d, or def when d is not positive.
