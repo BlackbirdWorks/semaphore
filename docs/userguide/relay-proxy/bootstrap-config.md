@@ -192,6 +192,7 @@ One `api` listener and at most one `ops` listener are allowed. Without an `ops` 
 | `tracing.otlpEndpoint` | string | none | Where to send traces, see [tracing](tracing.md) |
 | `tracing.serviceName` | string | none | Service name of the traces |
 | `tracing.sampler` | string | none | Sampler of the traces |
+| `tracing.skipPaths` | list | none | Request paths that start no trace: exact, or a prefix with a trailing `*`. See [tracing](tracing.md) |
 | `tracing.trustedCaller` | boolean | `false` | Join the trace of the caller. Only behind a gateway you control, see [tracing](tracing.md) |
 
 ## `evaluation`

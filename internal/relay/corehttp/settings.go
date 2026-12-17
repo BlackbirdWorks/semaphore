@@ -52,6 +52,7 @@ func SettingsWithSecrets(cfg *bootstrap.Config, version string, secrets bootstra
 			ServiceName:   cfg.Observability.Tracing.ServiceName,
 			Sampler:       cfg.Observability.Tracing.Sampler,
 			TrustedCaller: cfg.Observability.Tracing.TrustedCaller,
+			SkipPaths:     cfg.Observability.Tracing.SkipPaths,
 		},
 	}
 

@@ -28,6 +28,8 @@ type Settings struct {
 	// TrustedCaller is observability.tracing.trustedCaller: the server spans join the trace of the caller (traceparent,
 	// tracestate, baggage and the right-most X-Forwarded-For entry are believed). Off: the caller is untrusted.
 	TrustedCaller bool
+	// SkipPaths is observability.tracing.skipPaths: the request paths that start no trace (see [tracing.NewPathSet]).
+	SkipPaths []string
 	// SDKDisabled disables OpenTelemetry whatever the endpoint.
 	SDKDisabled bool
 }

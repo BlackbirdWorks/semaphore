@@ -170,6 +170,36 @@ func (s *Server) tracing(extra ...tracing.Option) middleware.Func {
 	}
 }
 
+// notSuppressed is the filter of the server spans: a request that [skipTracing] marked starts no span (the stock
+// filter of the instrumentation passes it through untouched, an incoming traceparent is not read either).
+func notSuppressed(r *http.Request) bool { return !reltracing.Suppressed(r.Context()) }
+
+// skipTracing marks the requests for the paths of observability.tracing.skipPaths: no server span is started for them
+// (see [notSuppressed]) and none below them (see [reltracing.Suppress]: a span started without a recording parent
+// would be the root of a trace of its own). The match is a map lookup and a short prefix list on the cleaned path, as
+// the router sees it; a request that does not match builds nothing. Without entries it is the handler itself.
+func (s *Server) skipTracing(next http.Handler) http.Handler {
+	skip := reltracing.NewPathSet(s.settings.Telemetry.SkipPaths)
+	if skip.Empty() {
+		return next
+	}
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !skip.Match(cleanedPath(r.URL.EscapedPath())) {
+			next.ServeHTTP(w, r)
+
+			return
+		}
+
+		marked := r.WithContext(reltracing.Suppress(r.Context()))
+
+		// the access log reads the route that the mux set on the copy
+		defer func() { copyRequestState(r, marked) }()
+
+		next.ServeHTTP(w, marked)
+	})
+}
+
 func restoreTracingURL(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		orig, ok := r.Context().Value(origURLKey{}).(*url.URL)
@@ -273,9 +303,9 @@ func IsAdminPath(escapedPath string) bool {
 // outermost), so the calls that the handler makes are its children.
 func (s *Server) adminTracing() middleware.Func {
 	return func(next http.Handler) http.Handler {
-		traced := s.tracing()(next)
+		traced := s.tracing(tracing.WithRequestFilter(notSuppressed))(next)
 
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		return s.skipTracing(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if IsAdminPath(r.URL.EscapedPath()) {
 				traced.ServeHTTP(w, r)
 
@@ -283,7 +313,7 @@ func (s *Server) adminTracing() middleware.Func {
 			}
 
 			next.ServeHTTP(w, r)
-		})
+		}))
 	}
 }
 
@@ -292,9 +322,10 @@ func (s *Server) apiChain(mux http.Handler, httpMetrics middleware.Func) http.Ha
 	var chain []middleware.Func
 	if s.tracingEnabled() {
 		// the probes are polled all day: a span each is noise.
-		chain = append(chain, s.tracing(tracing.WithRequestFilter(func(r *http.Request) bool {
-			return !IsHealthPath(r.URL.EscapedPath())
-		})))
+		traced := s.tracing(tracing.WithRequestFilter(func(r *http.Request) bool {
+			return notSuppressed(r) && !IsHealthPath(r.URL.EscapedPath())
+		}))
+		chain = append(chain, func(next http.Handler) http.Handler { return s.skipTracing(traced(next)) })
 	}
 
 	chain = append(chain,

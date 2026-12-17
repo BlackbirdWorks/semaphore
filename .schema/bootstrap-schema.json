@@ -3751,6 +3751,12 @@
                 },
                 "trustedCaller": {
                     "type": "boolean"
+                },
+                "skipPaths": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array"
                 }
             },
             "additionalProperties": false,
