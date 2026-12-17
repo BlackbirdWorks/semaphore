@@ -2,6 +2,7 @@ package tracing
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strings"
 
@@ -74,8 +75,8 @@ func (s *PathSet) Match(path string) bool {
 	return false
 }
 
-// dropped marks the span that [SuppressFilter] holds back, on the span itself: only the filter reads it.
-var dropped = attribute.Bool("semaphore.tracing.suppressed", true)
+// droppedKey marks the span that [SuppressFilter] holds back, on the span itself: only the filter reads it.
+const droppedKey = attribute.Key("semaphore.tracing.suppressed")
 
 // SuppressFilter is the span processor that sits in front of the exporting one: a span that was started below a
 // [Suppress]ed context is not handed on, so it is never exported. It decides on the context of the parent, before and
@@ -94,7 +95,7 @@ func NewSuppressFilter(inner sdktrace.SpanProcessor) *SuppressFilter {
 // OnStart marks the span of a suppressed context and hands the others on.
 func (f *SuppressFilter) OnStart(parent context.Context, span sdktrace.ReadWriteSpan) {
 	if Suppressed(parent) {
-		span.SetAttributes(dropped)
+		span.SetAttributes(droppedKey.Bool(true))
 
 		return
 	}
@@ -104,7 +105,7 @@ func (f *SuppressFilter) OnStart(parent context.Context, span sdktrace.ReadWrite
 
 // OnEnd drops a marked span and hands the others on.
 func (f *SuppressFilter) OnEnd(span sdktrace.ReadOnlySpan) {
-	if slices.Contains(span.Attributes(), dropped) {
+	if slices.Contains(span.Attributes(), droppedKey.Bool(true)) {
 		return
 	}
 
@@ -112,7 +113,21 @@ func (f *SuppressFilter) OnEnd(span sdktrace.ReadOnlySpan) {
 }
 
 // Shutdown shuts the processor behind the filter down.
-func (f *SuppressFilter) Shutdown(ctx context.Context) error { return f.inner.Shutdown(ctx) }
+func (f *SuppressFilter) Shutdown(ctx context.Context) error {
+	err := f.inner.Shutdown(ctx)
+	if err != nil {
+		return fmt.Errorf("shut the span processor down: %w", err)
+	}
+
+	return nil
+}
 
 // ForceFlush flushes the processor behind the filter.
-func (f *SuppressFilter) ForceFlush(ctx context.Context) error { return f.inner.ForceFlush(ctx) }
+func (f *SuppressFilter) ForceFlush(ctx context.Context) error {
+	err := f.inner.ForceFlush(ctx)
+	if err != nil {
+		return fmt.Errorf("flush the span processor: %w", err)
+	}
+
+	return nil
+}

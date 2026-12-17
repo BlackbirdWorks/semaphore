@@ -31,11 +31,13 @@ func TestSuppressedClientsExportNothing(t *testing.T) {
 		"parentbased_always_on": sdktrace.ParentBased(sdktrace.AlwaysSample()),
 	}
 	clients := map[string]func(t *testing.T, ctx context.Context, providers tracing.Providers){
-		"raw tracer": func(_ *testing.T, ctx context.Context, p tracing.Providers) {
-			_, span := p.TracerProvider.Tracer("raw").Start(ctx, "raw")
+		"raw tracer": func(_ *testing.T, ctx context.Context, providers tracing.Providers) {
+			_, span := providers.TracerProvider.Tracer("raw").Start(ctx, "raw")
 			span.End()
 		},
-		"go-redis": func(t *testing.T, ctx context.Context, p tracing.Providers) {
+		"go-redis": func(t *testing.T, ctx context.Context, providers tracing.Providers) {
+			t.Helper()
+
 			rdb := redis.NewClient(&redis.Options{
 				Addr:       "unreachable.invalid:6379",
 				MaxRetries: -1,
@@ -43,20 +45,23 @@ func TestSuppressedClientsExportNothing(t *testing.T) {
 					return nil, net.ErrClosed
 				},
 			})
+
 			t.Cleanup(func() { assert.NoError(t, rdb.Close()) })
-			require.NoError(t, redisotel.InstrumentTracing(rdb, redisotel.WithTracerProvider(p.TracerProvider)))
+			require.NoError(t, redisotel.InstrumentTracing(rdb, redisotel.WithTracerProvider(providers.TracerProvider)))
 
 			assert.Error(t, rdb.Ping(ctx).Err())
 		},
-		"aws sdk": func(_ *testing.T, ctx context.Context, p tracing.Providers) {
-			_, span := smithyoteltracing.Adapt(p.TracerProvider).Tracer("aws").StartSpan(ctx, "GetObject")
+		"aws sdk": func(_ *testing.T, ctx context.Context, providers tracing.Providers) {
+			_, span := smithyoteltracing.Adapt(providers.TracerProvider).Tracer("aws").StartSpan(ctx, "GetObject")
 			span.End()
 		},
-		"http transport": func(t *testing.T, ctx context.Context, p tracing.Providers) {
+		"http transport": func(t *testing.T, ctx context.Context, providers tracing.Providers) {
+			t.Helper()
+
 			req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://example.test/x", http.NoBody)
 			require.NoError(t, err)
 
-			resp, err := p.Transport(&recordingTransport{status: http.StatusOK}).RoundTrip(req)
+			resp, err := providers.Transport(&recordingTransport{status: http.StatusOK}).RoundTrip(req)
 			require.NoError(t, err)
 			require.NoError(t, resp.Body.Close())
 		},
@@ -73,6 +78,7 @@ func TestSuppressedClientsExportNothing(t *testing.T) {
 						sdktrace.WithSampler(sampler),
 						sdktrace.WithSpanProcessor(tracing.NewSuppressFilter(sink)),
 					)
+
 					t.Cleanup(func() { assert.NoError(t, provider.Shutdown(context.WithoutCancel(t.Context()))) })
 
 					ctx := t.Context()
