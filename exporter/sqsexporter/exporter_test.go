@@ -1,6 +1,7 @@
 package sqsexporter_test
 
 import (
+	"fmt"
 	jsonv2 "encoding/json/v2"
 	"io"
 	"net/http"
@@ -26,7 +27,7 @@ const (
 	queueX      = "http://sqs.local/queue/x"
 	kindFeature = "feature"
 	emitter     = "GO Feature Flag"
-	sendMessage = "AmazonSQS.SendMessage"
+	sendMessage = "AmazonSQS.SendMessageBatch"
 	keyA        = "AKIDA"
 	regionEU    = "eu-west-1"
 	envProfile  = "AWS_PROFILE"
@@ -53,7 +54,12 @@ var credentialScope = regexp.MustCompile(`Credential=([^/]+)/[^/]+/([^/]+)/`)
 type fakeSQS struct {
 	url  string
 	seen []sentMessage
-	mu   sync.Mutex
+	// calls is the number of entries of each request, in order.
+	calls []int
+	// failOnce is the ids of the entries that the first batch request refuses; senderFault says whose fault it is.
+	failOnce    []string
+	senderFault bool
+	mu          sync.Mutex
 }
 
 func newFakeSQS(tb testing.TB, status int) *fakeSQS {
@@ -64,25 +70,37 @@ func newFakeSQS(tb testing.TB, status int) *fakeSQS {
 		raw, err := io.ReadAll(r.Body)
 		assert.NoError(tb, err)
 
-		var body map[string]any
+		var body struct {
+			Entries []struct {
+				ID                string
+				MessageBody       string
+				MessageAttributes map[string]struct{ StringValue string }
+			}
+			QueueURL string `json:"QueueUrl"`
+		}
 
 		assert.NoError(tb, jsonv2.Unmarshal(raw, &body, jsonkit.Lenient()))
 
-		attributes, _ := body["MessageAttributes"].(map[string]any)
-		emitterAttribute, _ := attributes["emitter"].(map[string]any)
-		messageBody, _ := body["MessageBody"].(string)
-		queueURL, _ := body["QueueUrl"].(string)
-		emitterValue, _ := emitterAttribute["StringValue"].(string)
+		target := r.Header.Get("X-Amz-Target")
+		keyID, region := "", ""
 
-		got := sentMessage{
-			Target: r.Header.Get("X-Amz-Target"), QueueURL: queueURL, Body: messageBody, Emitter: emitterValue,
-		}
 		if match := credentialScope.FindStringSubmatch(r.Header.Get("Authorization")); match != nil {
-			got.KeyID, got.Region = match[1], match[2]
+			keyID, region = match[1], match[2]
 		}
 
 		fake.mu.Lock()
-		fake.seen = append(fake.seen, got)
+		fake.calls = append(fake.calls, len(body.Entries))
+
+		for _, entry := range body.Entries {
+			fake.seen = append(fake.seen, sentMessage{
+				Target: target, KeyID: keyID, Region: region, QueueURL: body.QueueURL, Body: entry.MessageBody,
+				Emitter: entry.MessageAttributes["emitter"].StringValue,
+			})
+		}
+
+		failIDs := fake.failOnce
+		fake.failOnce = nil
+		senderFault := fake.senderFault
 		fake.mu.Unlock()
 
 		w.Header().Set("Content-Type", "application/x-amz-json-1.0")
@@ -90,6 +108,17 @@ func newFakeSQS(tb testing.TB, status int) *fakeSQS {
 
 		if status != http.StatusOK {
 			_, _ = w.Write([]byte(`{"__type":"com.amazonaws.sqs#QueueDoesNotExist","message":"no such queue"}`))
+
+			return
+		}
+
+		if len(failIDs) > 0 {
+			failed := make([]string, 0, len(failIDs))
+			for _, id := range failIDs {
+				failed = append(failed, fmt.Sprintf(`{"Id":%q,"Code":"InternalError","SenderFault":%t,"Message":"no"}`, id, senderFault))
+			}
+
+			_, _ = w.Write([]byte(`{"Failed":[` + strings.Join(failed, ",") + `]}`))
 
 			return
 		}
@@ -192,10 +221,10 @@ func TestExporter_Export(t *testing.T) {
 			name: "the queue refuses the message", queueURL: queueX, region: regionEU, keyID: keyA,
 			status: http.StatusBadRequest, events: []exporter.ExportableEvent{first, second},
 			wantErr: "send SQS message",
-			wantSent: []sentMessage{{
-				Target: sendMessage, KeyID: keyA, Region: regionEU, QueueURL: queueX,
-				Emitter: emitter,
-			}},
+			wantSent: []sentMessage{
+				{Target: sendMessage, KeyID: keyA, Region: regionEU, QueueURL: queueX, Emitter: emitter},
+				{Target: sendMessage, KeyID: keyA, Region: regionEU, QueueURL: queueX, Emitter: emitter},
+			},
 		},
 		{
 			name: "twenty goroutines export at the same time", queueURL: queueX, region: regionEU, keyID: keyA,
@@ -337,4 +366,119 @@ func assertSentMessages(t *testing.T, wantSent []sentMessage, bodyText string, f
 	}
 
 	assert.Equal(t, want, fake.messages())
+}
+
+func manyEvents(n int) []exporter.ExportableEvent {
+	events := make([]exporter.ExportableEvent, n)
+	for i := range events {
+		events[i] = event(fmt.Sprintf("user-%d", i))
+	}
+
+	return events
+}
+
+// The messages go ten to a call, in the order of the events, each with its body and its attribute.
+func TestExporter_Export_BatchesOfTen(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeSQS(t, http.StatusOK)
+	exp := &sqsexporter.Exporter{QueueURL: queueX, AwsConfig: config(fake, regionEU, keyA)}
+	events := manyEvents(25)
+
+	require.NoError(t, exp.Export(t.Context(), events))
+
+	assert.Equal(t, []int{10, 10, 5}, fake.callSizes())
+
+	got := fake.messages()
+	require.Len(t, got, len(events))
+
+	for i, message := range got {
+		assert.Equal(t, body(t, events[i]), message.Body)
+		assert.Equal(t, emitter, message.Emitter)
+	}
+}
+
+// A call holds at most 256 KiB: big messages go in more calls, and none is lost or sent twice.
+func TestExporter_Export_BatchesHold256KiB(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeSQS(t, http.StatusOK)
+	exp := &sqsexporter.Exporter{QueueURL: queueX, AwsConfig: config(fake, regionEU, keyA)}
+
+	big := event("big")
+	big.Value = strings.Repeat("x", 100*1024)
+	events := []exporter.ExportableEvent{big, big, big, big}
+
+	require.NoError(t, exp.Export(t.Context(), events))
+	assert.Equal(t, []int{2, 2}, fake.callSizes())
+}
+
+// A message over 256 KiB is refused by the queue and the export reports it, as it did with one call per message.
+func TestExporter_Export_MessageOverTheLimit(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeSQS(t, http.StatusBadRequest)
+	exp := &sqsexporter.Exporter{QueueURL: queueX, AwsConfig: config(fake, regionEU, keyA)}
+
+	huge := event("huge")
+	huge.Value = strings.Repeat("x", 300*1024)
+
+	require.ErrorContains(t, exp.Export(t.Context(), []exporter.ExportableEvent{event("a"), huge}), "send SQS message")
+	assert.Equal(t, []int{1}, fake.callSizes())
+}
+
+// Entries that the queue refuses without a fault of the sender are sent again alone: the ones that were accepted are
+// not sent twice by this call. A fault of the sender is an error: the caller sends the batch again.
+func TestExporter_Export_PartialFailure(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		senderFault bool
+		wantErr     string
+		wantCalls   []int
+	}{
+		{name: "a failure of the queue is retried alone", wantCalls: []int{3, 1}},
+		{name: "a fault of the sender is reported", senderFault: true, wantErr: "refused", wantCalls: []int{3}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			fake := newFakeSQS(t, http.StatusOK)
+			fake.failOnce, fake.senderFault = []string{"1"}, tt.senderFault
+			exp := &sqsexporter.Exporter{QueueURL: queueX, AwsConfig: config(fake, regionEU, keyA)}
+			events := manyEvents(3)
+
+			err := exp.Export(t.Context(), events)
+			if tt.wantErr != "" {
+				require.ErrorContains(t, err, tt.wantErr)
+			} else {
+				require.NoError(t, err)
+			}
+
+			assert.Equal(t, tt.wantCalls, fake.callSizes())
+
+			if tt.wantErr == "" {
+				got := fake.messages()
+				require.Len(t, got, 4)
+				assert.Equal(t, body(t, events[1]), got[3].Body, "only the refused entry is sent again")
+			}
+		})
+	}
+}
+
+// A queue URL that is missing is reported before the AWS configuration is loaded.
+func TestExporter_Export_QueueURLIsCheckedFirst(t *testing.T) {
+	t.Setenv(envProfile, "profile-that-does-not-exist")
+
+	exp := &sqsexporter.Exporter{}
+	require.ErrorContains(t, exp.Export(t.Context(), manyEvents(1)), "QueueURL is a mandatory parameter")
+}
+
+func (f *fakeSQS) callSizes() []int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return append([]int(nil), f.calls...)
 }
