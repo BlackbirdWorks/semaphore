@@ -655,19 +655,29 @@ func (e *Evaluator) EachFlagState(
 	// one batch for the dynamic segments of all the flags of the request
 	prefetch := set.prefetchFlags(ctx, prepared, keys)
 
-	order := set.sortedKeys()
-	if len(keys) != 0 {
-		order = sortedUnique(keys)
-	}
-
-	// a name that the flag set does not hold has no state: a long list of unknown names asks for no room
-	visit.Expect(min(len(order), len(set.Flags)))
-
 	// one state for the whole request: a state that is passed to an interface method would escape for every flag
 	var state flagstate.FlagState
 
 	// one clock read for the request: every state of the answer carries the same timestamp
 	evaluatedAt := clock.Now()
+
+	if len(keys) == 0 {
+		// the flags of the set in key order, with what each needs already looked up: no table lookup per flag
+		ordered := set.orderedFlags()
+		visit.Expect(len(ordered))
+
+		for i := range ordered {
+			item := &ordered[i]
+			state = evalFlag(&flagCtx, prefetch, item, evaluatedAt, evalCtx)
+			visit.Visit(item.key, &state)
+		}
+
+		return
+	}
+
+	order := sortedUnique(keys)
+	// a name that the flag set does not hold has no state: a long list of unknown names asks for no room
+	visit.Expect(min(len(order), len(set.Flags)))
 
 	for _, key := range order {
 		flag, ok := set.Flag(key)
@@ -675,28 +685,72 @@ func (e *Evaluator) EachFlagState(
 			continue
 		}
 
-		flagCtx.SegmentCatalog = set.SegmentCatalogFor(key)
-
-		flagCtx.Segments = nil
-		if prefetch != nil && set.usesServed(key) {
-			flagCtx.Segments = prefetch
+		item := orderedFlag{
+			key: key, flag: flag, catalog: set.SegmentCatalogFor(key), served: set.usesServed(key),
+			dynamic: set.usesDynamicSegment(key),
 		}
-
-		state = flagstate.FromFlagEvaluationAt(evaluatedAt, key, evalCtx, flagCtx, flag)
-		if set.usesDynamicSegment(key) {
-			state.Metadata = dropCacheableKeys(state.Metadata)
-		}
-
+		state = evalFlag(&flagCtx, prefetch, &item, evaluatedAt, evalCtx)
 		visit.Visit(key, &state)
 	}
+}
+
+// orderedFlag is a flag of a flag set with what the evaluation of a whole flag set looks up for it.
+type orderedFlag struct {
+	flag    *flagdef.InternalFlag
+	catalog *segment.Catalog
+	key     string
+	// served says that the flag uses a served dynamic segment, so the prefetch is given to it.
+	served bool
+	// dynamic says that the flag uses a dynamic segment, so its metadata drops the cacheable keys.
+	dynamic bool
+}
+
+// evalFlag evaluates one flag of a request.
+func evalFlag(
+	flagCtx *flagdef.Context, prefetch *prefetched, item *orderedFlag, evaluatedAt time.Time,
+	evalCtx ffcontext.Context,
+) flagstate.FlagState {
+	flagCtx.SegmentCatalog = item.catalog
+
+	flagCtx.Segments = nil
+	if prefetch != nil && item.served {
+		flagCtx.Segments = prefetch
+	}
+
+	state := flagstate.FromFlagEvaluationAt(evaluatedAt, item.key, evalCtx, *flagCtx, item.flag)
+	if item.dynamic {
+		state.Metadata = dropCacheableKeys(state.Metadata)
+	}
+
+	return state
+}
+
+// build makes the sorted keys and the ordered flags once; the flag set does not change after it is built.
+func (f *FlagSet) build() {
+	f.sortedOnce.Do(func() {
+		f.sorted = slices.Sorted(maps.Keys(f.Flags))
+
+		f.ordered = make([]orderedFlag, len(f.sorted))
+		for i, key := range f.sorted {
+			f.ordered[i] = orderedFlag{
+				key: key, flag: f.Flags[key], catalog: f.SegmentCatalogFor(key), served: f.usesServed(key),
+				dynamic: f.usesDynamicSegment(key),
+			}
+		}
+	})
+}
+
+// orderedFlags returns the flags in ascending key order, made once for the flag set. The slice is shared and READ-ONLY.
+func (f *FlagSet) orderedFlags() []orderedFlag {
+	f.build()
+
+	return f.ordered
 }
 
 // sortedKeys returns the keys of the flags in ascending order, made once for the flag set. The slice is shared and
 // READ-ONLY.
 func (f *FlagSet) sortedKeys() []string {
-	f.sortedOnce.Do(func() {
-		f.sorted = slices.Sorted(maps.Keys(f.Flags))
-	})
+	f.build()
 
 	return f.sorted
 }

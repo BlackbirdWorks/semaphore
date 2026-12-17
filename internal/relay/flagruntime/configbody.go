@@ -17,6 +17,14 @@ type fullConfigTag struct {
 	sum        uint64
 }
 
+// fullConfigBody is the body of the configuration answer that lists every flag of a flag set, with the number of flags
+// in it, and the enrichment it was made for. It is shared by every request and READ-ONLY.
+type fullConfigBody struct {
+	enrichment *enrichment
+	body       []byte
+	count      int
+}
+
 // configEncoding is the stored encoding of the flags of the configuration answer: for each flag the member of the
 // JSON object, `"key":{...}`, as the endpoint writes it (the flag with its default of trackEvents, and the segments
 // its rules use). It is immutable once made.
@@ -111,9 +119,10 @@ func (f *FlagSet) encodeConfigMember(key string, flag *flagdef.InternalFlag) ([]
 // ConfigBody returns the body of the configuration answer for the flags of keys (every flag when empty; a name the
 // flag set does not hold is left out), the same bytes the endpoint encodes from the flags, and the number of flags in
 // it. The flags are not encoded again: each was encoded once for the flag set, and the body is assembled from those
-// pieces and the encoding of the shown enrichment, made once with the evaluator. The slice is new for each call and
-// the caller owns it. It reports false when the pieces could not be made (a flag or the enrichment has no JSON
-// form): the caller then encodes the answer itself.
+// pieces and the encoding of the shown enrichment, made once with the evaluator. The body that lists every flag is made
+// once for the flag set and the enrichment: the slice is shared and READ-ONLY, the caller writes it and never
+// changes it; the body of a list of keys is a new slice. It reports false when the pieces could not be made (a flag or
+// the enrichment has no JSON form): the caller then encodes the answer itself.
 func (e *Evaluator) ConfigBody(set *FlagSet, keys []string) ([]byte, int, bool) {
 	if set == nil {
 		return nil, 0, false
@@ -129,11 +138,25 @@ func (e *Evaluator) ConfigBody(set *FlagSet, keys []string) ([]byte, int, bool) 
 		return nil, 0, false
 	}
 
-	list := set.sortedKeys()
-	if len(keys) > 0 {
-		list = sortedUnique(keys)
+	if len(keys) == 0 {
+		if known := set.fullBody.Load(); known != nil && known.enrichment == enr {
+			return known.body, known.count, true
+		}
+
+		body, count := assembleConfigBody(enc, enr, set.sortedKeys())
+		set.fullBody.Store(&fullConfigBody{enrichment: enr, body: body, count: count})
+
+		return body, count, true
 	}
 
+	body, count := assembleConfigBody(enc, enr, sortedUnique(keys))
+
+	return body, count, true
+}
+
+// assembleConfigBody is the body of the configuration answer for the keys, each once and in ascending order, from the
+// stored encodings of the flags and the shown enrichment, and the number of flags in it.
+func assembleConfigBody(enc *configEncoding, enr *enrichment, list []string) ([]byte, int) {
 	size := len(flagsOpen) + len("}}\n")
 	if len(enr.configuredJSON) > 0 {
 		size += len(enrichmentKey) + len(enr.configuredJSON)
@@ -170,5 +193,5 @@ func (e *Evaluator) ConfigBody(set *FlagSet, keys []string) ([]byte, int, bool) 
 		body = append(body, enr.configuredJSON...)
 	}
 
-	return append(body, "}\n"...), count, true
+	return append(body, "}\n"...), count
 }

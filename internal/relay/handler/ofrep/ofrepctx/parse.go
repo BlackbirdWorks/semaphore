@@ -13,11 +13,12 @@ const (
 	// maxPresize bounds the capacity that a count of separators asks of the top-level map.
 	maxPresize = 64
 
+	// quotedContextKey is the name of the member that Parse reads, as it is written in the body.
+	quotedContextKey = `"context"`
 	trueLiteral      = "true"
 	falseLiteral     = "false"
 	nullLiteral      = "null"
 	targetingKey     = "targetingKey"
-	contextKey       = "context"
 	maxFastNumberLen = 15
 	asciiControl     = 0x20
 	decimalBits      = 64
@@ -33,12 +34,12 @@ func Parse(data []byte) (map[string]any, bool) {
 
 	pos = skipSpace(data, pos+1)
 
-	key, pos, ok := plainString(data, pos)
-	if !ok || key != contextKey {
+	// the name is matched in the body, not read: no string is made for it
+	if len(data)-pos < len(quotedContextKey) || string(data[pos:pos+len(quotedContextKey)]) != quotedContextKey {
 		return nil, false
 	}
 
-	pos = skipSpace(data, pos)
+	pos = skipSpace(data, pos+len(quotedContextKey))
 	if pos >= len(data) || data[pos] != ':' {
 		return nil, false
 	}
@@ -127,12 +128,14 @@ func object(data []byte, pos, size, depth int) (map[string]any, int, bool) {
 			return nil, 0, false
 		}
 
-		// a duplicate name is the standard decoder's to read
-		if _, dup := out[member.key]; dup {
-			return nil, 0, false
-		}
+		// a duplicate name is the standard decoder's to read: the store does not grow for a name that is held
+		held := len(out)
 
 		out[member.key] = member.val
+
+		if len(out) == held {
+			return nil, 0, false
+		}
 
 		pos = skipSpace(data, next)
 		if pos >= len(data) {

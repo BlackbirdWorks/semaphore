@@ -451,12 +451,43 @@ func TestEvaluator_ConfigBody(t *testing.T) {
 			again, _, _ := tt.eval.ConfigBody(tt.set, tt.keys)
 			assert.Equal(t, string(body), string(again), "the same bytes for the same request")
 
-			if len(body) > 0 {
+			if len(body) > 0 && len(tt.keys) > 0 {
 				body[0] = 'X'
 
 				changed, _, _ := tt.eval.ConfigBody(tt.set, tt.keys)
-				assert.Equal(t, byte('{'), changed[0], "the caller owns the slice: changing it changes nothing stored")
+				assert.Equal(t, byte('{'), changed[0], "the caller owns the slice of a list of keys")
 			}
 		})
 	}
+}
+
+// The body that lists every flag is made once for a flag set and an enrichment: the same slice answers the next
+// request, another enrichment gets its own body, and another flag set never shares it.
+func TestEvaluator_ConfigBodyOfEveryFlagIsMadeOnce(t *testing.T) {
+	t.Parallel()
+
+	run := configRuntime(t, useFlagsYAML+preTagExtraFlagYAML, cleanFlagYAML)
+	set := run.FlagSets["a"]
+	clean := run.FlagSets[cleanSetName]
+
+	plain := flagruntime.NewEvaluator(newService(t), nil)
+	enriched := flagruntime.NewEvaluator(newService(t), &flagruntime.EvaluatorConfig{
+		EvaluationContextEnrichment: map[string]any{regionKey: "eu"},
+	})
+
+	first, _, built := plain.ConfigBody(set, nil)
+	require.True(t, built)
+
+	second, _, _ := plain.ConfigBody(set, nil)
+	assert.Same(t, &first[0], &second[0], "the next request gets the stored body")
+
+	other, _, _ := plain.ConfigBody(clean, nil)
+	assert.NotSame(t, &first[0], &other[0], "a flag set has its own body")
+
+	shown, _, _ := enriched.ConfigBody(clean, nil)
+	assert.Contains(t, string(shown), regionKey)
+	assert.NotContains(t, string(other), regionKey)
+
+	again, _, _ := plain.ConfigBody(clean, nil)
+	assert.Equal(t, string(other), string(again), "the enrichment of another evaluator did not leak into the body")
 }

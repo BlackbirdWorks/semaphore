@@ -35,12 +35,12 @@ type EvaluateCtrl struct {
 	metrics        *metric.Metrics
 	tracing        tracing.Providers
 	// memo remembers the tags of the bulk answers whose inputs decide their body; nil when it is off.
-	memo        *tagMemo
-	eventStream EventStream
+	memo *tagMemo
 	// jsonType is the value of the Content-Type header of an answer, made once by [NewOFREPEvaluate]: the header map of
 	// a response takes the slice as it is (nothing writes into it), where Set would allocate one for each answer. Every
 	// controller comes from the constructor (the fields are not exported, and the zero value has no resolver).
-	jsonType []string
+	jsonType    []string
+	eventStream EventStream
 	// legacyMetadataOnly drops MetadataCacheable, LegacyMetadataCacheable is always sent.
 	legacyMetadataOnly bool
 }
@@ -128,7 +128,7 @@ func (h *EvaluateCtrl) Evaluate(w http.ResponseWriter, r *http.Request) error {
 	ctx, span := h.tracing.StartSpan(r.Context(), "flagEvaluation")
 	defer span.End()
 
-	flagset, httpErr := helper.RequestFlagSet(ctx, h.flagsetManager, helper.APIKey(r))
+	flagset, httpErr := helper.RequestFlagSetOf(r, h.flagsetManager)
 	if httpErr != nil {
 		return fmt.Errorf("getting the flag set of the evaluation: %w", flagSetError(httpErr))
 	}
@@ -206,7 +206,7 @@ func (h *EvaluateCtrl) BulkEvaluate(w http.ResponseWriter, r *http.Request) erro
 	ctx, span := h.tracing.StartSpan(r.Context(), "AllFlagsState")
 	defer span.End()
 
-	flagset, httpErr := helper.RequestFlagSet(ctx, h.flagsetManager, helper.APIKey(r))
+	flagset, httpErr := helper.RequestFlagSetOf(r, h.flagsetManager)
 	if httpErr != nil {
 		return fmt.Errorf("getting the flag set of the bulk evaluation: %w", flagSetError(httpErr))
 	}
@@ -419,9 +419,11 @@ func (h *EvaluateCtrl) noteBulk(
 		countUsageList(flagset, flagList)
 	}
 
-	span.SetAttributes(
-		attribute.Int("AllFlagsState.numberEvaluation", len(response.Flags)),
-	)
+	if span.IsRecording() {
+		span.SetAttributes(
+			attribute.Int("AllFlagsState.numberEvaluation", len(response.Flags)),
+		)
+	}
 
 	if h.eventStream.IsEnabled() {
 		response.EventStreams = h.buildEventStreams(r)
@@ -457,14 +459,17 @@ func (h *EvaluateCtrl) bulkItem(
 		variant = flagdef.VariationSDKDefault
 	}
 
+	metadata, relay := h.bulkMetadata(val)
+
 	return model.OFREPFlagBulkEvaluateSuccessResponse{
 		Key:          key,
 		Value:        helper.EncodedOr(enc, key, val.VariationType, val.Reason, ofrepValue(val.Reason, val.Value)),
 		Reason:       ofrepBulkReason(val.Reason),
 		Variant:      variant,
-		Metadata:     h.bulkMetadata(val),
+		Metadata:     metadata,
 		ErrorCode:    val.ErrorCode,
 		ErrorDetails: val.ErrorDetails,
+		Relay:        relay,
 	}
 }
 
@@ -568,21 +573,14 @@ const ofrepSSEPath = "/stream/v1/sse/flag/change"
 // and contains the API key of the caller, so the provider can connect without extra credentials.
 // This URL is sensitive, it must never be logged.
 func (h *EvaluateCtrl) buildEventStreams(r *http.Request) []model.OFREPEventStream {
-	baseURL := h.eventStream.baseURL
-
-	parsedURL, err := url.Parse(baseURL)
-	if err != nil {
-		return nil
-	}
-
-	parsedURL = parsedURL.JoinPath(ofrepSSEPath)
-	if apiKey := helper.APIKey(r); apiKey != "" {
-		parsedURL.RawQuery = url.Values{"apiKey": []string{apiKey}}.Encode()
+	apiKey := helper.APIKey(r)
+	if apiKey == "" {
+		return h.eventStream.defaultStreams
 	}
 
 	return []model.OFREPEventStream{{
 		Type:               "sse",
-		URL:                parsedURL.String(),
+		URL:                h.eventStream.sseURL + "?" + url.Values{"apiKey": []string{apiKey}}.Encode(),
 		InactivityDelaySec: h.eventStream.inactivityDelaySec,
 	}}
 }
@@ -708,18 +706,44 @@ func writeJSON(w http.ResponseWriter, code int, v any) error {
 
 // bulkMetadata is the metadata of a flag of a bulk evaluation: the metadata of the evaluation, and the segment
 // status when the lookups were not healthy, unless the Semaphore metadata is disabled. The metadata of the flag is
-// not changed.
-func (h *EvaluateCtrl) bulkMetadata(val *flagstate.FlagState) map[string]any {
-	if h.legacyMetadataOnly {
-		return documentMetadata(val.Metadata, false)
+// not changed. A flag with no metadata of its own to write beyond the name of the rule gets the keys of the relay as
+// the fields of a [model.RelayMetadata]: no map is built.
+func (h *EvaluateCtrl) bulkMetadata(val *flagstate.FlagState) (map[string]any, model.RelayMetadata) {
+	metadata := val.Metadata
+	defaultRule, status := h.bulkKeys(val)
+
+	if defaultRule || status != model.SegmentStatusNone {
+		name, relayOnly := relayKeysOnly(metadata)
+		if relayOnly {
+			return nil, model.RelayMetadata{
+				EvaluatedRuleName: name, DefaultRule: defaultRule, SegmentStatus: status,
+			}
+		}
+
+		metadata = withBulkKeys(val, defaultRule)
 	}
 
-	metadata := val.MetadataWithStatus()
+	return documentMetadata(metadata, false), model.RelayMetadata{}
+}
 
-	if val.Reason == flagdef.ReasonDefault {
-		// the map of a state can be shared by its flag: the key goes into a copy
+// bulkKeys is what a bulk answer adds to the metadata of a flag: whether the default rule answered after the
+// targeting rules, and the status of the segment lookups when they were not healthy. It adds nothing when the Semaphore
+// metadata is disabled.
+func (h *EvaluateCtrl) bulkKeys(val *flagstate.FlagState) (bool, model.SegmentStatus) {
+	if h.legacyMetadataOnly {
+		return false, model.SegmentStatusNone
+	}
+
+	return val.Reason == flagdef.ReasonDefault, reportedStatus(val.SegmentStatus)
+}
+
+// withBulkKeys is the metadata of a state with the keys of a bulk answer: the map of a state can be shared by its flag,
+// so the keys go into a copy.
+func withBulkKeys(val *flagstate.FlagState, defaultRule bool) map[string]any {
+	metadata := val.MetadataWithStatus()
+	if defaultRule {
 		metadata = flagstate.WithDefaultRule(metadata)
 	}
 
-	return documentMetadata(metadata, false)
+	return metadata
 }

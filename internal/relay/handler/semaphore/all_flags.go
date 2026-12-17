@@ -59,7 +59,7 @@ func (h *AllFlags) Handler(w http.ResponseWriter, r *http.Request) error {
 	ctx, span := h.tracing.StartSpan(r.Context(), "AllFlagsState")
 	defer span.End()
 
-	flagset, httpErr := helper.RequestFlagSet(ctx, h.flagsetManager, helper.APIKey(r))
+	flagset, httpErr := helper.RequestFlagSetOf(r, h.flagsetManager)
 	if httpErr != nil {
 		return fmt.Errorf("getting the flag set of all flags: %w", httpErr)
 	}
@@ -85,10 +85,12 @@ func (h *AllFlags) Handler(w http.ResponseWriter, r *http.Request) error {
 		}
 	}
 
-	span.SetAttributes(
-		attribute.Bool("AllFlagsState.valid", allFlags.IsValid()),
-		attribute.Int("AllFlagsState.numberEvaluation", len(allFlags.GetFlags())),
-	)
+	if span.IsRecording() {
+		span.SetAttributes(
+			attribute.Bool("AllFlagsState.valid", allFlags.IsValid()),
+			attribute.Int("AllFlagsState.numberEvaluation", len(allFlags.GetFlags())),
+		)
+	}
 
 	// the encodings that the flag set made when it was loaded, in place of the values of the states (the states are
 	// the request's own: the flags are not touched)
