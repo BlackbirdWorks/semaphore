@@ -1,6 +1,7 @@
 package corehttp_test
 
 import (
+	"bytes"
 	"context"
 	"io"
 	"net/http"
@@ -31,7 +32,9 @@ const (
 // otlpReceiver is a collector: it decodes what the exporter of the relay sends on /v1/traces.
 type otlpReceiver struct {
 	requests []*collectorpb.ExportTraceServiceRequest
-	mu       sync.Mutex
+	// all is every span that arrived, whatever take returned: the check of the orphans reads it after the shutdown
+	all []*tracepb.Span
+	mu  sync.Mutex
 }
 
 func startOTLPReceiver(t *testing.T) (*otlpReceiver, string) {
@@ -80,6 +83,7 @@ func (o *otlpReceiver) take() (map[string]string, []*tracepb.Span) {
 	}
 
 	o.requests = nil
+	o.all = append(o.all, spans...)
 
 	return resource, spans
 }
@@ -169,6 +173,9 @@ func TestOTLPSpanChain(t *testing.T) {
 			service := opentelemetry.NewOtelService()
 			require.NoError(t, service.Init(t.Context(), settings))
 
+			// runs after the shutdown below and after the close of the rig (cleanups run last to first): the background
+			// loops are stopped, so each of their spans is ended and flushed
+			t.Cleanup(func() { assertNoOrphan(t, received) })
 			t.Cleanup(
 				func() { assert.NoError(t, service.TracerProvider().Shutdown(context.WithoutCancel(t.Context()))) },
 			)
@@ -248,17 +255,59 @@ func sendChainRequest(
 	return resource, requestOnly(spans)
 }
 
-// requestOnly drops the spans of the background work (the polls and the checks that run while the test waits).
+// requestOnly keeps the trace of the request, the one of its server span. The background work (the start-up probe, the
+// polls) has traces of its own, with client spans below a background root: they arrive when they end, so they may be in
+// the batch or not, whatever the timing.
 func requestOnly(spans []*tracepb.Span) []*tracepb.Span {
+	var trace []byte
+
+	for _, span := range spans {
+		if span.GetKind() == tracepb.Span_SPAN_KIND_SERVER {
+			trace = span.GetTraceId()
+		}
+	}
+
 	var out []*tracepb.Span
 
 	for _, span := range spans {
-		if spanAttribute(span, "semaphore.work") != "background" {
+		if bytes.Equal(span.GetTraceId(), trace) {
 			out = append(out, span)
 		}
 	}
 
 	return out
+}
+
+// assertNoOrphan reads every span the receiver got, after the shutdown flushed them all: each has its parent in the
+// receiver, or is a root, or is the child of the remote caller; each background trace starts at a background root.
+func assertNoOrphan(t *testing.T, received *otlpReceiver) {
+	t.Helper()
+
+	received.mu.Lock()
+	defer received.mu.Unlock()
+
+	all := received.all
+	for _, request := range received.requests {
+		for _, rs := range request.GetResourceSpans() {
+			for _, scope := range rs.GetScopeSpans() {
+				all = append(all, scope.GetSpans()...)
+			}
+		}
+	}
+
+	ids := map[string]bool{}
+	for _, span := range all {
+		ids[string(span.GetSpanId())] = true
+	}
+
+	for _, span := range all {
+		parent := span.GetParentSpanId()
+		if len(parent) == 0 || hexOf(parent) == chainCallerSpan {
+			continue
+		}
+
+		assert.True(t, ids[string(parent)], "orphan span "+span.GetName()+" of trace "+hexOf(span.GetTraceId()))
+	}
 }
 
 // assertChain checks the spans that one request exported: one trace, a server span that is the root (the child of the
