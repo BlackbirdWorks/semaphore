@@ -4,7 +4,6 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"github.com/blackbirdworks/semaphore/modules/core/flagdef/internal/nikunjycache"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/rules/parser"
 )
@@ -13,7 +12,7 @@ import (
 // or the evaluator of the nikunjy query. A Rule keeps the one of its query (Rule.Resolved) once its flag is validated,
 // so evaluating the rule looks nothing up by the text of the query, and the rules that share a text share it.
 //
-// It is derived data, like Rule.QueryHash: it is never read from or written to a configuration. It is exported only
+// It is derived data: it is never read from or written to a configuration. It is exported only
 // because the notifier compares flags with cmp.Equal, which rejects unexported fields. It is immutable but for the
 // evaluator, which is set at most once, and safe for concurrent use: the evaluator compiles its rule once and keeps no
 // state per evaluation.
@@ -82,16 +81,6 @@ func compileQuery(raw string) (*ResolvedQuery, error) {
 	}
 
 	return compiled, segErr
-}
-
-// ruleAccess is how the cache of the nikunjy evaluators reads a rule.
-func ruleAccess() nikunjycache.Access[Rule] {
-	return nikunjycache.Access[Rule]{
-		Enabled:   func(r *Rule) bool { return !r.IsDisable() },
-		Query:     func(r *Rule) *string { return r.Query },
-		Hash:      func(r *Rule) *uint64 { return &r.QueryHash },
-		IsNikunjy: func(raw string) bool { return queryFormatOf(raw) == NikunjyQueryFormat },
-	}
 }
 
 // Equal makes the notifier ignore the resolved query: it is derived from Rule.Query, which is compared.

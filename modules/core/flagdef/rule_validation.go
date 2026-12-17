@@ -7,8 +7,6 @@ import (
 	"strings"
 
 	"github.com/diegoholiveira/jsonlogic/v3"
-
-	"github.com/blackbirdworks/semaphore/rules/parser"
 )
 
 const (
@@ -42,20 +40,17 @@ var (
 
 // IsValid is checking if the rule is valid.
 func (r *Rule) IsValid(svc *Service, defaultRule bool, variations map[string]*any) error {
-	_, err := r.validate(svc, defaultRule, variations, nil)
+	_, err := r.validate(svc, defaultRule, variations)
 
 	return err
 }
 
-// validate is IsValid. It also returns the evaluator that validated the nikunjy query of the
-// rule, so that the caller does not have to look the query up again. It is nil if the rule has
-// no nikunjy query to validate.
-//
-// known is the evaluator of a nikunjy query that was validated already: the query is not
-// validated again.
+// validate is IsValid. It also returns the resolved query of a nikunjy query, with the evaluator that validated it, so
+// that the caller does not look the query up again and keeps it alive until a rule points to it. It is nil if the rule
+// has no nikunjy query to validate.
 func (r *Rule) validate(
-	svc *Service, defaultRule bool, variations map[string]*any, known *parser.Evaluator,
-) (*parser.Evaluator, error) {
+	svc *Service, defaultRule bool, variations map[string]*any,
+) (*ResolvedQuery, error) {
 	if !defaultRule && r.IsDisable() {
 		//nolint:nilnil // a nil evaluator means the rule has no nikunjy query to validate (documented on validate)
 		return nil, nil
@@ -65,14 +60,9 @@ func (r *Rule) validate(
 		return nil, errImpossibleToReturnValue
 	}
 
-	evaluator := known
-	if evaluator == nil {
-		var queryErr error
-
-		evaluator, queryErr = r.validateQuery(svc, defaultRule)
-		if queryErr != nil {
-			return nil, queryErr
-		}
+	resolved, queryErr := r.validateQuery(svc, defaultRule)
+	if queryErr != nil {
+		return nil, queryErr
 	}
 
 	err := r.validateOnError()
@@ -95,7 +85,7 @@ func (r *Rule) validate(
 		return nil, err
 	}
 
-	return evaluator, nil
+	return resolved, nil
 }
 
 // validatePercentages validates the percentage configuration of the rule.
@@ -213,8 +203,8 @@ func (r *Rule) validateVariationResult(variations map[string]*any) error {
 }
 
 // validateQuery validates the query configuration of the rule: that the query is not empty and that its format is
-// valid, JSONLogic or Nikunjy. It also returns the evaluator of a nikunjy query.
-func (r *Rule) validateQuery(svc *Service, defaultRule bool) (*parser.Evaluator, error) {
+// valid, JSONLogic or Nikunjy. It also returns the resolved query of a nikunjy query.
+func (r *Rule) validateQuery(svc *Service, defaultRule bool) (*ResolvedQuery, error) {
 	if defaultRule {
 		if r.Query != nil && hasSegmentTerm(r.GetQuery()) {
 			return nil, errSegmentInDefaultRule
@@ -242,6 +232,6 @@ func (r *Rule) validateQuery(svc *Service, defaultRule bool) (*parser.Evaluator,
 
 		return nil, nil //nolint:nilnil // a nil evaluator means the query is JSONLogic, not nikunjy
 	default:
-		return svc.nikunjy.Validate(r.GetTrimmedQuery()) //nolint:wrapcheck // Validate reports "invalid query: ..."
+		return svc.validateNikunjy(r.GetQuery())
 	}
 }

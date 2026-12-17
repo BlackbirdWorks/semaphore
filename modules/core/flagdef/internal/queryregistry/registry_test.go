@@ -1,7 +1,10 @@
 package queryregistry_test
 
 import (
+	"fmt"
+	"math/rand/v2"
 	"runtime"
+	"sync"
 	"testing"
 	"time"
 
@@ -12,258 +15,222 @@ import (
 )
 
 const (
-	betaQuery   = `plan eq "pro" and segment("beta")`
-	otherQuery  = `segment("other")`
-	thirdQuery  = `segment("third")`
-	reject      = "reject"
-	waitTimeout = 10 * time.Second
-	waitTick    = 10 * time.Millisecond
+	waitTimeout = 30 * time.Second
+	waitTick    = 5 * time.Millisecond
+
+	modelSteps   = 5000
+	modelTexts   = 40
+	workers      = 16
+	workerRounds = 400
 )
 
-type rule struct {
-	query    *string
-	disabled bool
-}
+type resolved struct{ raw string }
 
-type compiled struct{ raw string }
-
-// recorder compiles the queries, and keeps the texts it was asked to compile.
-type recorder struct{ texts []string }
-
-func (r *recorder) compile(raw string) (*compiled, bool) {
-	r.texts = append(r.texts, raw)
-
-	return &compiled{raw: raw}, raw != reject
-}
-
-func queryOf(r *rule) (string, bool) {
-	if r.disabled || r.query == nil {
-		return "", false
+// intern is how a caller uses the registry: look the text up, else build the value and intern it.
+func intern(registry *queryregistry.Registry[resolved], raw string) *resolved {
+	if v, ok := registry.Load(raw); ok {
+		return v
 	}
 
-	return *r.query, true
+	return registry.Intern(raw, &resolved{raw: raw})
 }
 
-func rulesOf(queries ...string) *[]rule {
-	rules := make([]rule, 0, len(queries))
-	for i := range queries {
-		rules = append(rules, rule{query: &queries[i]})
-	}
-
-	return &rules
-}
-
-// loadedOf is, for each query, whether the registry has it, which also checks the compiled form it gives.
-func loadedOf(tb testing.TB, registry *queryregistry.Registry[compiled], queries ...string) map[string]bool {
-	tb.Helper()
-
-	out := make(map[string]bool, len(queries))
-
-	for _, query := range queries {
-		got, ok := registry.Load(query)
-		if ok {
-			assert.Equal(tb, query, got.raw)
-		}
-
-		out[query] = ok
-	}
-
-	return out
-}
-
-// eventually collects the garbage until the condition holds.
-func eventually(t *testing.T, condition func() bool, msg string) {
+// collected runs the garbage collector until the registry holds want entries: the cleanups of the values that nothing
+// holds have run by then.
+func collected(t *testing.T, registry *queryregistry.Registry[resolved], want int) {
 	t.Helper()
+
 	require.Eventually(t, func() bool {
 		runtime.GC()
 
-		return condition()
-	}, waitTimeout, waitTick, msg)
+		return registry.Len() == want
+	}, waitTimeout, waitTick, "the registry must drop the values that nothing holds")
 }
 
-func TestRetain(t *testing.T) {
+func TestRegistry_Intern(t *testing.T) {
 	t.Parallel()
 
-	disabled, noQuery := rule{query: new(betaQuery), disabled: true}, rule{}
-
 	tests := []struct {
-		rules        *[]rule
-		wantLoaded   map[string]bool
-		name         string
-		wantCompiled []string
-		wantLen      int
+		name     string
+		first    string
+		second   string
+		wantSame bool
 	}{
-		{
-			name:  "the queries of the rules are compiled and kept",
-			rules: rulesOf(betaQuery, otherQuery),
-			wantCompiled: []string{
-				betaQuery,
-				otherQuery,
-			},
-			wantLoaded: map[string]bool{betaQuery: true, otherQuery: true},
-			wantLen:    2,
-		},
-		{
-			name:         "a query that two rules share is compiled for each rule, kept once",
-			rules:        rulesOf(betaQuery, betaQuery),
-			wantCompiled: []string{betaQuery, betaQuery},
-			wantLoaded:   map[string]bool{betaQuery: true},
-			wantLen:      1,
-		},
-		{
-			name:         "a rule that is left out is not compiled",
-			rules:        &[]rule{disabled, noQuery, {query: new(otherQuery)}},
-			wantCompiled: []string{otherQuery},
-			wantLoaded:   map[string]bool{betaQuery: false, otherQuery: true},
-			wantLen:      1,
-		},
-		{
-			name: "a query that compile does not keep is not kept", rules: rulesOf(reject, betaQuery),
-			wantCompiled: []string{reject, betaQuery}, wantLoaded: map[string]bool{reject: false, betaQuery: true},
-			wantLen: 1,
-		},
-		{name: "no rules", rules: nil, wantLoaded: map[string]bool{betaQuery: false}},
+		{name: "one text gives one value", first: "a", second: "a", wantSame: true},
+		{name: "two texts give two values", first: "a", second: "b"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			var (
-				registry queryregistry.Registry[compiled]
-				rec      recorder
-			)
+			var registry queryregistry.Registry[resolved]
 
-			queryregistry.Retain(&registry, tt.rules, queryOf, rec.compile)
+			first, second := intern(&registry, tt.first), intern(&registry, tt.second)
 
-			assert.Equal(t, tt.wantCompiled, rec.texts)
-
-			queries := make([]string, 0, len(tt.wantLoaded))
-			for query := range tt.wantLoaded {
-				queries = append(queries, query)
-			}
-
-			assert.Equal(t, tt.wantLoaded, loadedOf(t, &registry, queries...))
-			assert.Equal(t, tt.wantLen, registry.Len())
-			runtime.KeepAlive(tt.rules)
+			assert.Equal(t, tt.wantSame, first == second)
+			assert.Equal(t, tt.first, first.raw)
+			assert.Equal(t, tt.second, second.raw)
+			assert.Equal(t, 2-btoi(tt.wantSame), registry.Len())
+			runtime.KeepAlive(first)
+			runtime.KeepAlive(second)
+			collected(t, &registry, 0)
 		})
 	}
 }
 
-// lists is retained, then the lists at the positions of dropped are collected. The first query of each list is
-// only in that list.
-func TestRegistry_ReleasesWithItsLists(t *testing.T) {
+// A value that two callers built at once is kept once: both get the first one.
+func TestRegistry_Intern_BuiltTwice(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		wantLoaded map[string]bool
-		name       string
-		lists      [][]string
-		dropped    []int
-	}{
-		{
-			name:  "a query of a collected list is released, the one of a kept list stays",
-			lists: [][]string{{"a1", betaQuery}, {"b1", otherQuery}}, dropped: []int{0},
-			wantLoaded: map[string]bool{"a1": false, betaQuery: false, "b1": true, otherQuery: true},
-		},
-		{
-			name:  "a query that two lists share stays until both are collected",
-			lists: [][]string{{"a1", betaQuery}, {"b1", betaQuery}}, dropped: []int{0},
-			wantLoaded: map[string]bool{"a1": false, "b1": true, betaQuery: true},
-		},
-		{
-			name:  "a query that two lists share is released with the last one",
-			lists: [][]string{{"a1", betaQuery}, {"b1", betaQuery}}, dropped: []int{0, 1},
-			wantLoaded: map[string]bool{"a1": false, "b1": false, betaQuery: false},
-		},
-		{
-			name:  "a query that a list holds twice is released with the list",
-			lists: [][]string{{"a1", thirdQuery, thirdQuery}}, dropped: []int{0},
-			wantLoaded: map[string]bool{"a1": false, thirdQuery: false},
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
+	var registry queryregistry.Registry[resolved]
 
-			var (
-				registry queryregistry.Registry[compiled]
-				rec      recorder
-			)
+	first := registry.Intern("a", &resolved{raw: "a"})
+	second := registry.Intern("a", &resolved{raw: "a"})
 
-			owners := make([]*[]rule, len(tt.lists))
-			queries := make([]string, 0, len(tt.wantLoaded))
-
-			for i, list := range tt.lists {
-				owners[i] = rulesOf(list...)
-				queryregistry.Retain(&registry, owners[i], queryOf, rec.compile)
-			}
-
-			for query := range tt.wantLoaded {
-				queries = append(queries, query)
-			}
-
-			for _, i := range tt.dropped {
-				owners[i] = nil
-			}
-
-			// A release drops the texts of a list one after the other while Load takes no lock, so the first text
-			// gone does not mean the others are: wait for the whole expected state.
-			eventually(t, func() bool {
-				for _, query := range queries {
-					_, ok := registry.Load(query)
-					if ok != tt.wantLoaded[query] {
-						return false
-					}
-				}
-
-				return true
-			}, "the queries of a collected list must be released")
-
-			assert.Equal(t, tt.wantLoaded, loadedOf(t, &registry, queries...))
-			runtime.KeepAlive(owners)
-		})
-	}
+	assert.Same(t, first, second)
+	assert.Equal(t, 1, registry.Len())
+	runtime.KeepAlive(first)
 }
 
-func TestRegistry_Reset(t *testing.T) {
+func btoi(b bool) int {
+	if b {
+		return 1
+	}
+
+	return 0
+}
+
+func TestRegistry_Release(t *testing.T) {
+	t.Parallel()
+
+	var registry queryregistry.Registry[resolved]
+
+	held := intern(&registry, "kept")
+	_ = intern(&registry, "dropped")
+
+	collected(t, &registry, 1)
+
+	got, ok := registry.Load("kept")
+	assert.True(t, ok)
+	assert.Same(t, held, got)
+
+	_, ok = registry.Load("dropped")
+	assert.False(t, ok, "a value that nothing holds is gone")
+
+	again := intern(&registry, "dropped")
+	assert.Equal(t, "dropped", again.raw, "a text that was released is interned anew")
+	assert.Equal(t, 2, registry.Len())
+
+	assert.Equal(t, 1, registry.Count(func(v *resolved) bool { return v.raw == "kept" }))
+
+	registry.Reset()
+	assert.Zero(t, registry.Len())
+	assert.Equal(t, "kept", held.raw, "a value that a rule holds stays valid after a reset")
+
+	runtime.KeepAlive(held)
+	runtime.KeepAlive(again)
+}
+
+// A text that a live holder has always resolves to the same value, and a text that nobody holds goes away, over
+// thousands of seeded steps against a model of what is held.
+func TestRegistry_Model(t *testing.T) {
+	t.Parallel()
+
+	var registry queryregistry.Registry[resolved]
+
+	rng := rand.New(rand.NewPCG(7, 11))
+	held := map[string]*resolved{}
+
+	for step := range modelSteps {
+		raw := fmt.Sprintf("query-%d", rng.IntN(modelTexts))
+
+		switch rng.IntN(4) {
+		case 0, 1: // intern
+			got := intern(&registry, raw)
+			if want, ok := held[raw]; ok {
+				require.Same(t, want, got, "step %d: a held text resolves to its value", step)
+			} else {
+				held[raw] = got
+			}
+
+			require.Equal(t, raw, got.raw)
+		case 2: // release
+			delete(held, raw)
+		default: // lookup
+			got, ok := registry.Load(raw)
+			if want, isHeld := held[raw]; isHeld {
+				require.True(t, ok, "step %d: a held text is found", step)
+				require.Same(t, want, got)
+			} else if ok {
+				require.Equal(t, raw, got.raw)
+			}
+		}
+
+		if step%1000 == 999 {
+			collected(t, &registry, len(held))
+
+			for text, want := range held {
+				got, ok := registry.Load(text)
+				require.True(t, ok)
+				require.Same(t, want, got)
+			}
+		}
+	}
+
+	runtime.KeepAlive(held)
+}
+
+// Sixteen goroutines intern, hold and release overlapping texts while the garbage collector runs: a held text keeps
+// one value, and nothing is left once all of them let go.
+func TestRegistry_Concurrent(t *testing.T) {
 	t.Parallel()
 
 	var (
-		registry queryregistry.Registry[compiled]
-		rec      recorder
+		registry queryregistry.Registry[resolved]
+		wg       sync.WaitGroup
 	)
 
-	before := rulesOf(betaQuery)
-	queryregistry.Retain(&registry, before, queryOf, rec.compile)
-	require.Equal(t, map[string]bool{betaQuery: true}, loadedOf(t, &registry, betaQuery))
-
-	registry.Reset()
-	assert.Equal(t, map[string]bool{betaQuery: false}, loadedOf(t, &registry, betaQuery), "a reset drops everything")
-	assert.Zero(t, registry.Len())
-
-	// the same query is retained again, by a list of the new epoch
-	after := rulesOf(betaQuery)
-	queryregistry.Retain(&registry, after, queryOf, rec.compile)
-
-	// the cleanup of the list of the earlier epoch must not release what the new list retained
-	sentinel := make(chan struct{})
-	collected := func() {
-		runtime.AddCleanup(new(compiled), func(done chan struct{}) { close(done) }, sentinel)
+	for worker := range workers {
+		wg.Go(func() { work(t, &registry, uint64(worker)) })
 	}
-	collected()
 
-	before = nil
+	wg.Wait()
+	collected(t, &registry, 0)
+}
 
-	eventually(t, func() bool {
-		select {
-		case <-sentinel:
-			return true
+// work interns, holds and releases texts at random, and checks that a held text keeps its value.
+func work(t *testing.T, registry *queryregistry.Registry[resolved], seed uint64) {
+	t.Helper()
+
+	rng := rand.New(rand.NewPCG(seed, 3))
+	held := map[string]*resolved{}
+
+	for round := range workerRounds {
+		raw := fmt.Sprintf("query-%d", rng.IntN(modelTexts))
+		want, isHeld := held[raw]
+
+		switch rng.IntN(5) {
+		case 0, 1:
+			got := intern(registry, raw)
+			if isHeld {
+				assert.Same(t, want, got)
+			}
+
+			held[raw] = got
+		case 2:
+			delete(held, raw)
+		case 3:
+			if isHeld {
+				got, found := registry.Load(raw)
+				assert.True(t, found)
+				assert.Same(t, want, got)
+			}
 		default:
-			return false
+			if round%20 == 0 {
+				runtime.GC()
+			}
 		}
-	}, "the cleanups run")
+	}
 
-	assert.Equal(t, map[string]bool{betaQuery: true}, loadedOf(t, &registry, betaQuery))
-	runtime.KeepAlive(after)
-	runtime.KeepAlive(before)
+	runtime.KeepAlive(held)
 }

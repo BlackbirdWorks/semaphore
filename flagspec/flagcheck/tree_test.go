@@ -129,7 +129,6 @@ func TestDecoded_Check_LeavesTheFlagsAsDecoded(t *testing.T) {
 				if def.Rules != nil {
 					for i, rule := range *def.Rules {
 						assert.Nil(t, rule.Resolved, "%s rule %d keeps a query compiled by the check", name, i)
-						assert.Zero(t, rule.QueryHash, "%s rule %d keeps a hash made by the check", name, i)
 					}
 				}
 

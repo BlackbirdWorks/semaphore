@@ -7,7 +7,7 @@ import (
 
 // SameDefinition reports whether the two flags say the same: every field of the flag, of its rules and of its scheduled
 // steps that a configuration sets is deeply equal. The data that validating a flag derives from its queries
-// (Rule.Resolved and Rule.QueryHash) is left out: it belongs to the Service that validated the flag, and follows
+// (Rule.Resolved) is left out: it belongs to the Service that validated the flag, and follows
 // from Rule.Query. Two flags that were not validated by the same Service say the same when their definitions are
 // equal.
 //
@@ -77,7 +77,7 @@ func sameRules(left, right *[]Rule) bool {
 	return true
 }
 
-// sameRule compares the fields of the rules but Resolved and QueryHash.
+// sameRule compares the fields of the rules but Resolved.
 func sameRule(left, right *Rule) bool {
 	if left == nil || right == nil {
 		return left == right
