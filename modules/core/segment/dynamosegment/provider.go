@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -23,41 +24,39 @@ type segmentConfig struct {
 	// missing is what a set segment that has no item means for this segment, never empty.
 	missing     MissingKey
 	metaVersion bool
+	// wrongSeen is true while the item of the set is reported as of the wrong type, see reportWrongType.
+	wrongSeen atomic.Bool
 }
 
 // Provider is a [segment.Provider] over a DynamoDB table. It is safe for concurrent use.
 type Provider struct {
-	client     Client
-	accel      Client
-	accelStats *Accelerator
 	observer   Observer
+	accel      Client
+	client     Client
+	failed     map[string]error
 	names      map[string]string
 	segs       map[string]*segmentConfig
-	failed     map[string]error
+	afterStop  func(func()) (unhook func() bool)
 	meta       map[string]metaEntry
 	window     map[string]time.Time
-	cancels    map[uint64]context.CancelFunc
 	jitter     func() float64
 	wait       func(ctx context.Context, d time.Duration) error
 	now        func() time.Time
-	wrongSeen  map[string]bool
 	tokens     map[string]string
-	table      string
+	stop       context.CancelFunc
+	accelStats *Accelerator
 	projection string
+	table      string
 	inflight   ctxwait.Group
 	maxID      int
 	timeout    time.Duration
 	interval   time.Duration
 	windowLen  time.Duration
 	lookupWait time.Duration
-	callSeq    uint64
 	admitMu    sync.Mutex
 	metaMu     sync.Mutex
-	statusMu   sync.Mutex
 	closed     atomic.Bool
-	lastFail   Class
-	swept      bool
-	ready      bool
+	status     atomic.Uint32
 	consistent bool
 }
 
@@ -95,10 +94,8 @@ func New(client Client, opts *Options) (*Provider, error) {
 		segs:       make(map[string]*segmentConfig, len(opts.Segments)),
 		meta:       map[string]metaEntry{},
 		failed:     map[string]error{},
-		cancels:    map[uint64]context.CancelFunc{},
 		window:     map[string]time.Time{},
 		tokens:     map[string]string{},
-		wrongSeen:  map[string]bool{},
 		now:        opts.Now,
 		wait:       opts.Wait,
 		jitter:     opts.Jitter,
@@ -106,7 +103,12 @@ func New(client Client, opts *Options) (*Provider, error) {
 		accel:      opts.Accelerated,
 	}
 
+	stopCtx, stop := context.WithCancel(context.Background())
+	prov.stop = stop
+	prov.afterStop = func(fn func()) func() bool { return context.AfterFunc(stopCtx, fn) }
+
 	prov.windowLen = prov.interval
+
 	if prov.accel != nil {
 		prov.accel = daxReads{Client: prov.accel}
 		prov.windowLen = AcceleratedWindow(prov.interval, opts.AcceleratedItemTTL)
@@ -207,9 +209,8 @@ func (p *Provider) AcceleratorStatus() segment.AcceleratorStatus {
 
 // Status returns a snapshot of the health of the provider.
 func (p *Provider) Status() Status {
-	p.statusMu.Lock()
-	out := Status{LastFailure: p.lastFail, Ready: p.ready, Closed: p.closed.Load(), Accelerated: p.accel != nil}
-	p.statusMu.Unlock()
+	last, ready := unpackStatus(p.status.Load())
+	out := Status{LastFailure: last, Ready: ready, Closed: p.closed.Load(), Accelerated: p.accel != nil}
 
 	if p.accelStats != nil {
 		out.AcceleratorFailure, out.AcceleratorReady = p.accelStats.outcome()
@@ -280,13 +281,7 @@ func (p *Provider) Shutdown(ctx context.Context) error {
 		err = fmt.Errorf("dynamodb segment: shutdown: %w", ctx.Err())
 	}
 
-	p.statusMu.Lock()
-	for _, cancel := range p.cancels {
-		cancel()
-	}
-
-	p.swept = true
-	p.statusMu.Unlock()
+	p.stop() // every call context ends, now and for a call that starts later
 
 	return err
 }
@@ -316,21 +311,12 @@ func (p *Provider) callContext(ctx context.Context) (context.Context, context.Ca
 func (p *Provider) boundedContext(ctx context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
 	callCtx, cancel := context.WithTimeout(ctx, timeout)
 
-	p.statusMu.Lock()
-	p.callSeq++
-	seq := p.callSeq
-	p.cancels[seq] = cancel
-
-	if p.swept {
-		cancel() // Shutdown gave up waiting before this call registered: it ends at once
-	}
-
-	p.statusMu.Unlock()
+	// the call context ends when Shutdown gives up waiting, also when that was before the call began; the
+	// registration goes with the call
+	unhook := p.afterStop(cancel)
 
 	return callCtx, func() {
-		p.statusMu.Lock()
-		delete(p.cancels, seq)
-		p.statusMu.Unlock()
+		unhook()
 		cancel()
 	}
 }
@@ -351,15 +337,28 @@ func (p *Provider) record(failure Class) {
 		return
 	}
 
-	p.statusMu.Lock()
-	defer p.statusMu.Unlock()
+	for {
+		old := p.status.Load()
+		_, ready := unpackStatus(old)
 
-	p.lastFail = failure
-
-	if failure == ClassNone {
-		p.ready = true
+		next := packStatus(failure, ready || failure == ClassNone)
+		if next == old || p.status.CompareAndSwap(old, next) {
+			return
+		}
 	}
 }
+
+// packStatus packs the last failure and the ready flag in one word, so that Status reads the two as one.
+func packStatus(last Class, ready bool) uint32 {
+	word := uint32(last) << 1
+	if ready {
+		word |= 1
+	}
+
+	return word
+}
+
+func unpackStatus(word uint32) (Class, bool) { return Class(word >> 1 & math.MaxUint8), word&1 == 1 }
 
 var errNoSegment = errors.New("dynamodb segment: not configured")
 

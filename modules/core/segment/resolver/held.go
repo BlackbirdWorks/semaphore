@@ -238,7 +238,7 @@ func (r *Resolver) readWhole(
 			return nil
 		}
 
-		var builder segment.MemberSetBuilder
+		builder := segment.NewMemberSetBuilder(size)
 
 		for id, readErr := range source.Members(ctx, sst.name) {
 			switch {

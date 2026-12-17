@@ -287,6 +287,42 @@ func TestNewSendsOneTransactionForEachSlot(t *testing.T) {
 	}
 }
 
+func TestProvider_Contains_MixedLayoutsAreOneTransactionOnOneRoundTrip(t *testing.T) {
+	t.Parallel()
+
+	for _, size := range []int{1, 3, 10} {
+		t.Run(strconv.Itoa(size), func(t *testing.T) {
+			t.Parallel()
+
+			srv := loaded(t)
+			srv.setKey(flagPrefix + idAlice)
+
+			client, err := valkey.NewClient(*srv.clientOption())
+			require.NoError(t, err)
+			t.Cleanup(client.Close)
+
+			rec := &recorder{Client: client, mode: valkey.ClientModeStandalone}
+			prov, err := valkeysegment.New(rec, atomicOptions(nil))
+			require.NoError(t, err)
+
+			segs := []string{segBeta, segFlags, segGhost}
+			lookups := make([]segment.Lookup, size)
+
+			for i := range lookups {
+				lookups[i] = lk(segs[i%len(segs)], idAlice)
+			}
+
+			require.NoError(t, prov.Contains(context.Background(), lookups))
+
+			require.Len(t, rec.names, 1, "one DoMulti")
+			assert.True(t, strings.HasPrefix(rec.names[0], "MULTI "), rec.names[0])
+			assert.True(t, strings.HasSuffix(rec.names[0], " EXEC"), rec.names[0])
+			assert.Equal(t, 1, strings.Count(rec.names[0], "MULTI"), "one MULTI")
+			assert.Equal(t, 1, strings.Count(rec.names[0], "EXEC"), "one EXEC")
+		})
+	}
+}
+
 func TestDialDefaultsAtomicByReplicaReads(t *testing.T) {
 	t.Parallel()
 

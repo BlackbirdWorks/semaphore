@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -405,8 +406,6 @@ func (p *Provider) Contains(ctx context.Context, lookups []segment.Lookup) error
 func (p *Provider) plan(lookups []segment.Lookup, obs *Observation) []step {
 	var steps []step
 
-	open := map[*segmentConfig]int{} // the last members step of a segment, by index
-
 	for i := range lookups {
 		cfg := p.segs[lookups[i].Segment]
 		if cfg == nil {
@@ -427,10 +426,9 @@ func (p *Provider) plan(lookups []segment.Lookup, obs *Observation) []step {
 			continue
 		}
 
-		pos, ok := open[cfg]
-		if !ok || len(steps[pos].idx) >= MaxIDsPerCommand {
+		pos := lastStepOf(steps, cfg)
+		if pos < 0 || len(steps[pos].idx) >= MaxIDsPerCommand {
 			pos = len(steps)
-			open[cfg] = pos
 			steps = append(steps, step{cfg: cfg, kind: kindMembers})
 		}
 
@@ -455,6 +453,28 @@ func (p *Provider) plan(lookups []segment.Lookup, obs *Observation) []step {
 	}
 
 	return withKeys
+}
+
+// lastStepOf is the index of the last step of cfg, or -1: the last members step of a segment, as a segment of the
+// set layout has no other kind of step. The lookups of a segment are mostly next to each other, so the scan is short.
+func lastStepOf(steps []step, cfg *segmentConfig) int {
+	for i, each := range slices.Backward(steps) {
+		if each.cfg == cfg {
+			return i
+		}
+	}
+
+	return -1
+}
+
+// loneFor is loneOf(steps) for the calls that need it: only a transaction on a cluster splits its commands by it, see
+// [Provider.do]. Any other call gets nil and builds nothing.
+func (p *Provider) loneFor(steps []step, tx bool) []bool {
+	if !tx || !p.cluster {
+		return nil
+	}
+
+	return loneOf(steps)
 }
 
 // loneOf marks the steps whose command needs no transaction, see [Provider.do].
@@ -508,7 +528,7 @@ func (p *Provider) lookup(
 	p.startRetryTx(ctx)
 
 	wasTx := p.tx.Load()
-	replies, trips := p.do(callCtx, cmds, loneOf(steps), wasTx)
+	replies, trips := p.do(callCtx, cmds, p.loneFor(steps, wasTx), wasTx)
 
 	// a user that may not run MULTI or EXEC, when Atomic was not set: the call runs again without a transaction, so
 	// that no evaluation fails for it (a command is sent once: the commands are built again)
@@ -517,7 +537,7 @@ func (p *Provider) lookup(
 
 		var again int
 
-		replies, again = p.do(callCtx, p.commands(lookups, steps), loneOf(steps), false)
+		replies, again = p.do(callCtx, p.commands(lookups, steps), nil, false)
 		trips += again
 	}
 

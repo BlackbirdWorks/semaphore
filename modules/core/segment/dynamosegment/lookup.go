@@ -125,12 +125,12 @@ func (p *Provider) answer(
 			if found && held.idsBad {
 				wrong++
 
-				p.reportWrongType(ctx, each.name, true, each.fast)
+				p.reportWrongType(ctx, each, true)
 
 				continue
 			}
 
-			p.reportWrongType(ctx, each.name, false, each.fast)
+			p.reportWrongType(ctx, each, false)
 		}
 
 		state := stateOf(each, res)
@@ -166,28 +166,19 @@ func (p *Provider) answer(
 
 // reportWrongType logs once for each segment, while it lasts, that the item of the set has an ids that is not a String
 // Set: not on each evaluation. An item that reads well ends the report, so that a new fault is reported again.
-func (p *Provider) reportWrongType(ctx context.Context, name string, wrong, fast bool) {
-	p.metaMu.Lock()
-	reported := p.wrongSeen[name]
+func (*Provider) reportWrongType(ctx context.Context, each *slot, wrong bool) {
+	if each.cfg.wrongSeen.Load() == wrong {
+		return // the common call: nothing to report, nothing written
+	}
 
-	switch {
-	case wrong && !reported:
-		p.wrongSeen[name] = true
-	case !wrong && reported:
-		delete(p.wrongSeen, name)
-	default:
-		p.metaMu.Unlock()
-
+	// the flag of the segment flips once for the calls that race on it: one of them logs
+	if !each.cfg.wrongSeen.CompareAndSwap(!wrong, wrong) || !wrong {
 		return
 	}
 
-	p.metaMu.Unlock()
-
-	if wrong {
-		logctx.From(ctx).LogAttrs(ctx, slog.LevelWarn,
-			"dynamodb segment: the attribute ids of the set item is not a String Set; its lookups are unknown",
-			slog.String("segment", name), slog.String("client", clientName(fast)))
-	}
+	logctx.From(ctx).LogAttrs(ctx, slog.LevelWarn,
+		"dynamodb segment: the attribute ids of the set item is not a String Set; its lookups are unknown",
+		slog.String("segment", each.name), slog.String("client", clientName(each.fast)))
 }
 
 // stateOf is the answer for a lookup whose item was read (or found absent). A member item of the keys layout is
