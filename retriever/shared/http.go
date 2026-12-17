@@ -94,7 +94,10 @@ func Fetch(ctx context.Context, req *Request) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("fetch HTTP flag file: %w", err)
 	}
-	defer func() { _ = resp.Body.Close() }()
+	defer func() {
+		httpclient.Drain(resp.Body)
+		_ = resp.Body.Close()
+	}()
 
 	if resp.StatusCode >= http.StatusBadRequest {
 		return nil, fmt.Errorf("%w %s failed with code %d", errRequestTo, urlredact.RedactURL(req.URL), resp.StatusCode)

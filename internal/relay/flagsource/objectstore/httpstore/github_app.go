@@ -22,6 +22,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
+	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
@@ -103,11 +104,10 @@ func NewGitHubAppTokens(
 	return &GitHubAppTokens{key: key, now: now, address: address, appID: appID}, nil
 }
 
-// tokenFlight is the exchange that is in progress. done is closed when it ended; err is its result; started is the
-// elapsed time at which it began.
+// tokenFlight is the exchange that is in progress. done is closed when it ended; started is the elapsed time at which
+// it began.
 type tokenFlight struct {
 	started time.Time
-	err     error
 	done    chan struct{}
 }
 
@@ -267,7 +267,6 @@ func (t *GitHubAppTokens) run(
 		t.lastErr = nil
 	}
 
-	flight.err = err
 	t.flight = nil
 
 	close(flight.done)
@@ -301,7 +300,10 @@ func (t *GitHubAppTokens) exchange(
 		return grant{}, fmt.Errorf("%w", storekit.TransportFailure(err))
 	}
 
-	defer func() { _ = resp.Body.Close() }()
+	defer func() {
+		httpclient.Drain(resp.Body)
+		_ = resp.Body.Close()
+	}()
 
 	if resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusOK {
 		return grant{}, exchangeStatus(resp, hadToken, now)
@@ -345,7 +347,10 @@ func notAToken() error {
 // accept reads the answer of the exchange. The error text never holds the body. An answer without an expiry is
 // refused: GitHub always sends one.
 func accept(body io.Reader, now time.Time) (grant, error) {
-	var answer map[string]any
+	var answer struct {
+		Token     string `json:"token"`
+		ExpiresAt string `json:"expires_at"`
+	}
 
 	raw, err := boundedio.Read(body, appMaxBody)
 	if err != nil || jsonkit.Unmarshal(raw, &answer) != nil {
@@ -353,10 +358,9 @@ func accept(body io.Reader, now time.Time) (grant, error) {
 	}
 
 	// the keys are the ones of the GitHub answer
-	token, _ := answer["token"].(string)
-	expiresText, _ := answer["expires_at"].(string)
+	token := answer.Token
 
-	expires, err := time.Parse(time.RFC3339, expiresText)
+	expires, err := time.Parse(time.RFC3339, answer.ExpiresAt)
 	if err != nil || token == "" || !expires.After(now) || storekit.CheckHTTPHeaderValue(token) != nil ||
 		strings.TrimSpace(token) != token {
 		return grant{}, notAToken()
