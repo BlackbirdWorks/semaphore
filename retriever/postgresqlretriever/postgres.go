@@ -20,27 +20,58 @@ type poolEntry struct {
 // retriever without a registry gets one of its own, and shares nothing.
 type PoolRegistry struct {
 	pools map[string]*poolEntry
-	mu    sync.Mutex
+	// creating holds the pools that are being opened: the opening runs without mu, so a slow database blocks the
+	// calls for its own URI only.
+	creating map[string]*poolOpening
+	mu       sync.Mutex
+}
+
+// poolOpening is the opening of one pool, awaited by the calls for the same URI.
+type poolOpening struct {
+	done chan struct{}
 }
 
 // NewPoolRegistry creates an empty registry.
 func NewPoolRegistry() *PoolRegistry {
-	return &PoolRegistry{pools: make(map[string]*poolEntry)}
+	return &PoolRegistry{pools: make(map[string]*poolEntry), creating: make(map[string]*poolOpening)}
 }
 
-// GetPool returns a pool for a given URI, creating it if needed.
+// GetPool returns a pool for a given URI, creating it if needed. The lock is not held while the pool is opened: a call
+// for another URI does not wait, and a call for the same URI waits for the opening or for its own context.
 func (p *PoolRegistry) GetPool(ctx context.Context, uri string) (*pgxpool.Pool, error) {
-	p.mu.Lock()
-	defer p.mu.Unlock()
+	for {
+		p.mu.Lock()
 
-	// If already exists, bump refCount
-	if entry, ok := p.pools[uri]; ok {
-		entry.refCount++
+		// If already exists, bump refCount
+		if entry, ok := p.pools[uri]; ok {
+			entry.refCount++
+			p.mu.Unlock()
 
-		return entry.pool, nil
+			return entry.pool, nil
+		}
+
+		if opening, ok := p.creating[uri]; ok {
+			p.mu.Unlock()
+
+			select {
+			case <-opening.done:
+				// the pool is there now, or the opening failed and this call opens it
+				continue
+			case <-ctx.Done():
+				return nil, fmt.Errorf("waiting for the PostgreSQL pool: %w", ctx.Err())
+			}
+		}
+
+		opening := &poolOpening{done: make(chan struct{})}
+		p.creating[uri] = opening
+		p.mu.Unlock()
+
+		return p.open(ctx, uri, opening)
 	}
+}
 
-	// Create a new pool
+// openPool creates a pool and checks that the database answers.
+func openPool(ctx context.Context, uri string) (*pgxpool.Pool, error) {
 	pool, err := pgxpool.New(ctx, uri)
 	if err != nil {
 		return nil, fmt.Errorf("creating the PostgreSQL pool: %w", err)
@@ -51,11 +82,6 @@ func (p *PoolRegistry) GetPool(ctx context.Context, uri string) (*pgxpool.Pool, 
 		pool.Close()
 
 		return nil, fmt.Errorf("ping postgres pool: %w", pingErr)
-	}
-
-	p.pools[uri] = &poolEntry{
-		pool:     pool,
-		refCount: 1,
 	}
 
 	return pool, nil
@@ -76,4 +102,21 @@ func (p *PoolRegistry) ReleasePool(_ context.Context, uri string) {
 		entry.pool.Close()
 		delete(p.pools, uri)
 	}
+}
+
+// open creates the pool for the call that owns the opening and wakes the calls that wait for it.
+func (p *PoolRegistry) open(ctx context.Context, uri string, opening *poolOpening) (*pgxpool.Pool, error) {
+	pool, err := openPool(ctx, uri)
+
+	p.mu.Lock()
+	delete(p.creating, uri)
+
+	if err == nil {
+		p.pools[uri] = &poolEntry{pool: pool, refCount: 1}
+	}
+
+	p.mu.Unlock()
+	close(opening.done)
+
+	return pool, err
 }

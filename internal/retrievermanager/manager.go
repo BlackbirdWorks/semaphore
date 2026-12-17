@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"maps"
 	"os"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -60,6 +61,8 @@ type Manager struct {
 	managed          []retriever.Managed
 	onErrorRetriever []retriever.Retriever
 	config           ManagerConfig
+	// errorMu guards onErrorRetriever: a poll and a forced refresh can run at the same time.
+	errorMu sync.Mutex
 	// pollingWg is done when the polling goroutine started by Init has returned.
 	pollingWg sync.WaitGroup
 	// stopPollingOnce guarantees that we close the background updater only once,
@@ -287,17 +290,21 @@ func (m *Manager) ForceRefresh(ctx context.Context) bool {
 // initRetrievers is a helper function to initialize the retrievers.
 // A retriever that fails to initialize is appended to the onErrorRetriever slice.
 func (m *Manager) initRetrievers(ctx context.Context, retrieversToInit []retriever.Managed) error {
-	m.onErrorRetriever = make([]retriever.Retriever, 0)
+	failed := make([]retriever.Retriever, 0)
 
 	var initErrs []error
 
 	for _, managed := range retrieversToInit {
 		err := managed.Init(ctx, m.config.Name)
 		if err != nil {
-			m.onErrorRetriever = append(m.onErrorRetriever, managed.Source)
+			failed = append(failed, managed.Source)
 			initErrs = append(initErrs, fmt.Errorf("retriever %T: %w", managed.Source, err))
 		}
 	}
+
+	m.errorMu.Lock()
+	m.onErrorRetriever = failed
+	m.errorMu.Unlock()
 
 	if len(initErrs) > 0 {
 		return fmt.Errorf("%w: %w", errErrorWhileInitializingThe, errors.Join(initErrs...))
@@ -306,10 +313,18 @@ func (m *Manager) initRetrievers(ctx context.Context, retrieversToInit []retriev
 	return nil
 }
 
+// failedRetrievers returns the retrievers that failed to initialize.
+func (m *Manager) failedRetrievers() []retriever.Retriever {
+	m.errorMu.Lock()
+	defer m.errorMu.Unlock()
+
+	return slices.Clone(m.onErrorRetriever)
+}
+
 // retrieveFlagsAndUpdateCache is a function that will retrieve the flags from the retrievers and update the cache.
 func (m *Manager) retrieveFlagsAndUpdateCache(ctx context.Context, isInit bool) error {
-	if len(m.onErrorRetriever) > 0 {
-		_ = m.initRetrievers(ctx, adaptAll(m.onErrorRetriever))
+	if failed := m.failedRetrievers(); len(failed) > 0 {
+		_ = m.initRetrievers(ctx, adaptAll(failed))
 	}
 
 	newFlags, err := retrieve(ctx, m.managed, m.config.FileFormat, isInit)
@@ -406,67 +421,62 @@ func (p persistentFile) Retrieve(context.Context) ([]byte, error) {
 // retrieve is a function that will retrieve the flags from all the retrievers in parallel.
 // On a refresh (isInit false) an empty read is refused with ErrEmptyContent; on the first load it keeps
 // meaning "no flags".
+// When one retriever fails, the context of the others is cancelled and retrieve returns once all of them have returned:
+// no retriever of a failed call keeps running after it.
 func retrieve(
 	ctx context.Context, retrievers []retriever.Managed, fileFormat string, isInit bool,
 ) (map[string]dto.DTO, error) {
+	if len(retrievers) == 1 {
+		// one retriever: no goroutine, no channel and no copy of its flags
+		result := retrieveOne(ctx, retrievers[0], 0, fileFormat, isInit)
+		if result.Error != nil {
+			return nil, result.Error
+		}
+
+		if result.Value == nil {
+			return map[string]dto.DTO{}, nil
+		}
+
+		return result.Value, nil
+	}
+
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
 	// resultsChan is the channel that will receive all the results.
-	// It has room for one result per retriever: we return on the first error without waiting for the
-	// other retrievers, which must still be able to send their result and return.
+	// It has room for one result per retriever, so that a retriever never waits to send its result.
 	resultsChan := make(chan retrieveResult, len(retrievers))
 
 	var wg sync.WaitGroup
 
 	for index, r := range retrievers {
 		// Launching GO routines to retrieve all files in parallel.
-		wg.Go(func() {
-			// a panic of a retriever is the error of its result: the call returns it, the application goes on
-			defer func() { failRetrieve(ctx, resultsChan, index, recover()) }()
-
-			// If the retriever is not ready, we ignore it
-			if !r.Ready() {
-				resultsChan <- retrieveResult{Error: nil, Value: map[string]dto.DTO{}, Index: index}
-
-				return
-			}
-
-			rawValue, err := r.Source.Retrieve(ctx)
-			if err != nil {
-				resultsChan <- retrieveResult{Error: err, Value: nil, Index: index}
-
-				return
-			}
-
-			if !isInit && len(bytes.TrimSpace(rawValue)) == 0 {
-				resultsChan <- retrieveResult{Error: retriever.ErrEmptyContent, Value: nil, Index: index}
-
-				return
-			}
-
-			convertedFlag, err := dto.ConvertToFlagStruct(rawValue, r.OutputFormat(fileFormat))
-			if err == nil && !isInit && convertedFlag == nil {
-				// No document at all (comments, `---`, `null`): not the explicit `{}`.
-				err = retriever.ErrEmptyContent
-			}
-
-			resultsChan <- retrieveResult{Error: err, Value: convertedFlag, Index: index}
-		})
+		wg.Go(func() { resultsChan <- retrieveOne(ctx, r, index, fileFormat, isInit) })
 	}
-
-	// Launching a goroutine that will wait until the waiting group is complete.
-	// It closes the channel when ready
-	go func() {
-		wg.Wait()
-		close(resultsChan)
-	}()
 
 	retrieversResults := make([]map[string]dto.DTO, len(retrievers))
 
-	for v := range resultsChan {
-		if v.Error != nil {
-			return nil, v.Error
+	var firstErr error
+
+	for range retrievers {
+		res := <-resultsChan
+		if res.Error != nil {
+			if firstErr == nil {
+				firstErr = res.Error
+				// the others have no use for what they are reading: stop them, then wait for them
+				cancel()
+			}
+
+			continue
 		}
 
-		retrieversResults[v.Index] = v.Value
+		retrieversResults[res.Index] = res.Value
+	}
+
+	wg.Wait()
+
+	if firstErr != nil {
+		return nil, firstErr
 	}
 
 	// merge all the flags
@@ -478,19 +488,60 @@ func retrieve(
 	return newFlags, nil
 }
 
+// retrieveOne reads one retriever and converts what it returned. A panic of the retriever is the error of its result:
+// the call returns it, the application goes on.
+func retrieveOne(
+	ctx context.Context, r retriever.Managed, index int, fileFormat string, isInit bool,
+) retrieveResult {
+	var result retrieveResult
+
+	func() {
+		defer func() {
+			if recovered := recover(); recovered != nil {
+				panicguard.Report(ctx, "retrieve the flags", recovered)
+
+				result = retrieveResult{
+					Error: fmt.Errorf("retrieve the flags: %w", panicguard.ErrPanic), Index: index,
+				}
+			}
+		}()
+
+		result = readOne(ctx, r, index, fileFormat, isInit)
+	}()
+
+	return result
+}
+
+// readOne reads one retriever and converts what it returned.
+func readOne(
+	ctx context.Context, r retriever.Managed, index int, fileFormat string, isInit bool,
+) retrieveResult {
+	// If the retriever is not ready, we ignore it
+	if !r.Ready() {
+		return retrieveResult{Error: nil, Value: map[string]dto.DTO{}, Index: index}
+	}
+
+	rawValue, err := r.Source.Retrieve(ctx)
+	if err != nil {
+		return retrieveResult{Error: err, Value: nil, Index: index}
+	}
+
+	if !isInit && len(bytes.TrimSpace(rawValue)) == 0 {
+		return retrieveResult{Error: retriever.ErrEmptyContent, Value: nil, Index: index}
+	}
+
+	convertedFlag, err := dto.ConvertToFlagStruct(rawValue, r.OutputFormat(fileFormat))
+	if err == nil && !isInit && convertedFlag == nil {
+		// No document at all (comments, `---`, `null`): not the explicit `{}`.
+		err = retriever.ErrEmptyContent
+	}
+
+	return retrieveResult{Error: err, Value: convertedFlag, Index: index}
+}
+
 // retrieveResult is the result of one retriever of a call to all of them.
 type retrieveResult struct {
 	Error error
 	Value map[string]dto.DTO
 	Index int
-}
-
-// failRetrieve is called by the deferred function of the goroutine of a retriever with what recover returned: a panic
-// becomes the error of its result.
-func failRetrieve(ctx context.Context, out chan<- retrieveResult, index int, recovered any) {
-	if v := recovered; v != nil {
-		panicguard.Report(ctx, "retrieve the flags", v)
-
-		out <- retrieveResult{Error: fmt.Errorf("retrieve the flags: %w", panicguard.ErrPanic), Index: index}
-	}
 }

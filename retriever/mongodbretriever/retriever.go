@@ -145,6 +145,13 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 		}
 	}
 
+	// A cursor that stops on an error ends the loop like one that is exhausted: without this check a failed getMore
+	// would hand on the flags read so far as if they were all of them.
+	err = cursor.Err()
+	if err != nil {
+		return nil, fmt.Errorf("iterate MongoDB documents: %w", err)
+	}
+
 	flags, err := jsonv2.Marshal(ffDocs, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("marshal MongoDB flags: %w", err)

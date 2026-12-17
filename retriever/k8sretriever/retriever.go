@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes"
@@ -21,6 +22,8 @@ type Retriever struct {
 	Namespace     string
 	ConfigMapName string
 	Key           string
+	// mu guards client; it is never held across a call to the cluster.
+	mu sync.Mutex
 }
 
 // Retrieve is the function in charge of fetching the flag configuration.
@@ -30,7 +33,11 @@ func (s *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 		return nil, fmt.Errorf("unable to create client, error: %w", clientErr)
 	}
 
-	configMap, err := s.client.CoreV1().
+	s.mu.Lock()
+	client := s.client
+	s.mu.Unlock()
+
+	configMap, err := client.CoreV1().
 		ConfigMaps(s.Namespace).
 		Get(ctx, s.ConfigMapName, metav1.GetOptions{})
 	if err != nil {
@@ -51,8 +58,19 @@ func (s *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 	return []byte(content), nil
 }
 
-// ensureClient creates the Kubernetes client of the retriever when it is not already set.
+// SetClient sets the Kubernetes client to use instead of the one built from ClientConfig.
+func (s *Retriever) SetClient(client kubernetes.Interface) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.client = client
+}
+
+// ensureClient returns the Kubernetes client of the retriever, creating it when it is not already set.
 func (s *Retriever) ensureClient() error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
 	if s.client != nil {
 		return nil
 	}
