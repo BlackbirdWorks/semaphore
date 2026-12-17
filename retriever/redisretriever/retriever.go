@@ -154,8 +154,9 @@ func (*Retriever) OutputFormat() string {
 	return "json"
 }
 
-// readFlags reads the values of the keys in one pipeline (a pipeline, not MGET: the keys may live in different slots
-// of a cluster) and returns the flag documents by name without the prefix.
+// readFlags reads the values of the keys in one pipeline, one round trip for any number of keys, and returns the flag
+// documents by name without the prefix. MGET would also do on a single node; a pipeline keeps the error of each key,
+// so the error names the key that failed.
 func (r *Retriever) readFlags(
 	ctx context.Context, client *redis.Client, keys []string,
 ) (map[string]jsontext.Value, error) {

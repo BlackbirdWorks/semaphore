@@ -1,6 +1,7 @@
 package redisretriever_test
 
 import (
+	"bytes"
 	"context"
 	jsonv2 "encoding/json/v2"
 	"fmt"
@@ -22,6 +23,8 @@ import (
 // countingDialer counts the connections that the client opens and closes, and the writes it makes.
 type countingDialer struct {
 	opened, closed, writes atomic.Int64
+	// beforeGet runs once, before the first write that holds a GET command, with the connection it goes to.
+	beforeGet atomic.Pointer[func(net.Conn)]
 }
 
 func (d *countingDialer) dial(ctx context.Context, network, addr string) (net.Conn, error) {
@@ -44,6 +47,13 @@ type countedConn struct {
 
 func (c *countedConn) Write(p []byte) (int, error) {
 	c.dialer.writes.Add(1)
+
+	if bytes.Contains(bytes.ToUpper(p), []byte("GET")) {
+		hook := c.dialer.beforeGet.Swap(nil)
+		if hook != nil {
+			(*hook)(c.Conn)
+		}
+	}
 
 	n, err := c.Conn.Write(p)
 	if err != nil {
@@ -132,6 +142,76 @@ func TestRetriever_RetrieveReadsAllKeysInOneRoundTrip(t *testing.T) {
 	// one SCAN per page of the fake (ScanPage keys), then one pipeline for all the GET commands
 	pages := (flags + valkeyfake.ScanPage) / valkeyfake.ScanPage
 	assert.Equal(t, int64(pages+1), dialer.writes.Load()-writesBefore)
+}
+
+// A key that is deleted between the listing and the read is the error that the GET of main gave: the key is named,
+// and the cause is redis.Nil.
+func TestRetriever_KeyDeletedBetweenListingAndReading(t *testing.T) {
+	t.Parallel()
+
+	// the fake has no DEL: the key expires, by the clock of the fake, between the SCAN and the GET
+	var offset atomic.Int64
+
+	store := valkeyfake.Start(t, func() time.Time { return time.Now().Add(time.Duration(offset.Load())) })
+	ctx := context.Background()
+	seed := redis.NewClient(&redis.Options{Addr: store.Addr(), Protocol: 2})
+
+	t.Cleanup(func() { _ = seed.Close() })
+	require.NoError(t, seed.Set(ctx, "goff:a", `{"x":1}`, 0).Err())
+	require.NoError(t, seed.Set(ctx, "goff:b", `{"x":2}`, time.Minute).Err())
+
+	dialer := &countingDialer{}
+	r := &redisretriever.Retriever{
+		Prefix: "goff:", Options: &redis.Options{Addr: store.Addr(), Dialer: dialer.dial, Protocol: 2},
+	}
+
+	require.NoError(t, r.Init(ctx, nil))
+	t.Cleanup(func() { _ = r.Shutdown(ctx) })
+
+	hook := func(net.Conn) { offset.Store(int64(time.Hour)) }
+	dialer.beforeGet.Store(&hook)
+
+	_, err := r.Retrieve(ctx)
+	require.ErrorIs(t, err, redis.Nil)
+	assert.ErrorContains(t, err, "error retrieving flag 'goff:b'")
+
+	got, err := r.Retrieve(ctx)
+	require.NoError(t, err, "the next call lists the keys again")
+	assert.JSONEq(t, `{"a":{"x":1}}`, string(got))
+}
+
+// A connection that closes while the pipeline is written is an error of the call, and the client works at the next.
+func TestRetriever_ConnectionClosedMidPipeline(t *testing.T) {
+	t.Parallel()
+
+	store := newStore(t)
+	ctx := context.Background()
+	seed := redis.NewClient(&redis.Options{Addr: store.Addr(), Protocol: 2})
+
+	t.Cleanup(func() { _ = seed.Close() })
+	require.NoError(t, seed.Set(ctx, "goff:a", `{"x":1}`, 0).Err())
+
+	dialer := &countingDialer{}
+	r := &redisretriever.Retriever{
+		Prefix: "goff:",
+		Options: &redis.Options{
+			Addr: store.Addr(), Dialer: dialer.dial, Protocol: 2, MaxRetries: -1,
+		},
+	}
+
+	require.NoError(t, r.Init(ctx, nil))
+	t.Cleanup(func() { _ = r.Shutdown(ctx) })
+
+	hook := func(conn net.Conn) { _ = conn.Close() }
+	dialer.beforeGet.Store(&hook)
+
+	_, err := r.Retrieve(ctx)
+	require.Error(t, err)
+	assert.ErrorContains(t, err, "error retrieving flag 'goff:a'")
+
+	got, err := r.Retrieve(ctx)
+	require.NoError(t, err, "the client dials a new connection")
+	assert.JSONEq(t, `{"a":{"x":1}}`, string(got))
 }
 
 func TestRetriever_ShutdownDuringRetrieve(t *testing.T) {
