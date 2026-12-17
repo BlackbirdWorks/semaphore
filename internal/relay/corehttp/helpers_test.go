@@ -24,6 +24,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/relay/api"
+	"github.com/blackbirdworks/semaphore/internal/relay/api/opentelemetry"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/corehttp"
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
@@ -424,45 +425,28 @@ func newV2(tb testing.TB) *v2 {
 // v2Options shape a v2 rig: a cache directory, and a cold start (nothing is written, so the first poll finds no
 // manifest). dir is the store directory; empty makes a new one.
 type v2Options struct {
-	// logger receives the logs of the core; nil discards them.
-	logger *slog.Logger
-	// tracer, when set, is the tracer provider of the relay: the core builds its clients with it and the server traces
-	// the requests with it, as the startup wiring does with the provider of the OpenTelemetry service.
-	tracer *sdktrace.TracerProvider
-	// listPanics, when set, makes the listing of every store that can list panic with panicMarker while it holds true.
-	listPanics *atomic.Bool
-	// usage adds an exporter of event type usage to the file, and drives its windows: nil adds none.
-	usage *usageOptions
-	// beforeSwap vetoes a candidate runtime (a rejected round); nil lets every candidate through.
-	beforeSwap func(*flagruntime.Runtime) error
-	// secrets resolve the fromEnv and fromFile references of the file; the zero value resolves none.
-	secrets bootstrap.LoadOptions
-	// extra is more top-level sections of the bootstrap file.
-	extra string
-	// connections are more connections of the bootstrap file, as indented lines of its connections block.
-	connections string
-	dir         string
-	// moreSources are more sources of flagSets, one line each, listed after the one of the rig.
-	moreSources string
-	// flags is the content of the flags object of the first generation; empty keeps flagsYAML.
-	flags string
-	// flagsExt is the extension of the flag files: yaml (the default), json or toml. The flags are to be in that format.
-	flagsExt string
-	cacheDir string
-	// streamOpts are the options of the change streams (a cap, a reconnect window, a jitter source).
-	streamOpts  []stream.Option
-	cold        bool
-	noAdminKeys bool
-	// noExporters leaves the exporters section out: no event of an evaluation has a place to go.
-	noExporters bool
-	// down makes the store directory unreadable: every pass fails, as a store that is down does.
-	down bool
-	// raw hands the flags to the engine as the content of a generation, without the checks that the flag data runs
-	// on a flag file. The value fixtures need it: they hold what the checks refuse (binary values, a duplicate key,
-	// values that the flag check rejects), and the answers for them are part of what the relay must not change.
-	raw bool
-	// bulkNames makes the metric of the bulk evaluations count by flag name.
-	bulkNames bool
+	tracer        *sdktrace.TracerProvider
+	otel          *opentelemetry.OtelService
+	logger        *slog.Logger
+	listPanics    *atomic.Bool
+	usage         *usageOptions
+	beforeSwap    func(*flagruntime.Runtime) error
+	secrets       bootstrap.LoadOptions
+	dir           string
+	cacheDir      string
+	connections   string
+	extra         string
+	moreSources   string
+	flags         string
+	flagsExt      string
+	streamOpts    []stream.Option
+	trustedCaller bool
+	cold          bool
+	noAdminKeys   bool
+	noExporters   bool
+	down          bool
+	raw           bool
+	bulkNames     bool
 }
 
 // usageOptions drive the usage windows of a rig: the clock of the instants (nil is the clock of the package) and the
@@ -636,6 +620,11 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 		serverOpts = append(serverOpts, api.WithTracing(opts.tracer, deps.Tracing.Propagator))
 	}
 
+	if opts.otel != nil {
+		deps.Tracing = opts.otel.Providers()
+		serverOpts = append(serverOpts, api.WithTracing(opts.otel.TracerProvider(), deps.Tracing.Propagator))
+	}
+
 	ctx, cancel := context.WithCancel(tb.Context())
 
 	core, err := relaycore.New(ctx, cfg, deps)
@@ -668,7 +657,13 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 	rig.ready = corehttp.NewReadiness(core, corehttp.WaitForSegmentStores(cfg.EffectiveWaitForStores()))
 
 	srv, err := corehttp.New(rig.source, &corehttp.Config{
-		Settings: &api.Settings{MonitoringPort: opsPort}, Streams: rig.streams, Metrics: metrics, Readiness: rig.ready,
+		Settings: &api.Settings{
+			MonitoringPort: opsPort,
+			Telemetry:      opentelemetry.Settings{TrustedCaller: opts.trustedCaller},
+		},
+		Streams:        rig.streams,
+		Metrics:        metrics,
+		Readiness:      rig.ready,
 		SpanAttributes: cfg.Observability.Tracing.SpanAttributes.Lists(),
 		SpanRefusals:   cfg.Observability.Tracing.SpanAttributes.Refusals(),
 		Usage:          core.Usage(),
