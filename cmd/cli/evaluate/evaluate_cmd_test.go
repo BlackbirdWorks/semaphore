@@ -404,7 +404,7 @@ func TestCmdEvaluate_CheckModeAndValidation(t *testing.T) {
 				formatFlag,
 				protocol.FormatYAML,
 			},
-			wantErr: assert.Error,
+			wantErr:     assert.Error,
 			expectedErr: "initializing the evaluation client: impossible to initialize the retrievers",
 		},
 		{
@@ -489,7 +489,7 @@ func TestCmdEvaluate_Validation(t *testing.T) {
 				formatFlag,
 				protocol.FormatYAML,
 			},
-			wantErr: assert.Error,
+			wantErr:     assert.Error,
 			expectedErr: "initializing the evaluation client: impossible to initialize the retrievers",
 		},
 		{

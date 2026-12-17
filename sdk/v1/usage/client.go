@@ -79,12 +79,12 @@ func WithClock(now func() time.Time) Option { return func(c *config) { c.now = n
 // concurrent use and keeps no per-call state. All query logic lives here, so every adapter answers the same way. The
 // zero Client (and a nil one) is not usable but does not panic: every call returns [ErrNilStore].
 type Client struct {
-	store    Store
-	source   retentions.Source
-	now      func() time.Time
-	told     retentionSet // what the options told: never changes
-	learnMu  sync.Mutex   // one learner at a time
-	learned  atomic.Pointer[retentionSet]
+	store   Store
+	source  retentions.Source
+	now     func() time.Time
+	learned atomic.Pointer[retentionSet]
+	told    retentionSet // what the options told: never changes
+	learnMu sync.Mutex   // one learner at a time
 }
 
 // retentionSet is the retention of each resolution.
@@ -92,16 +92,6 @@ type retentionSet struct {
 	hourly   retention
 	daily    retention
 	lastUsed retention
-}
-
-// current is the retentions in use: the told ones, completed with what the source gave once a read of it worked. A set
-// is never changed after it is published, so a call that holds one reads it without a lock.
-func (c *Client) current() retentionSet {
-	if set := c.learned.Load(); set != nil {
-		return *set
-	}
-
-	return c.told
 }
 
 // New returns a client on the store, which is the adapter that its own package built from the caller's client (for
@@ -117,11 +107,21 @@ func New(backend Store, opts ...Option) *Client {
 	}
 
 	return &Client{
-		store:    backend,
-		now:      cfg.now,
-		told:     retentionSet{hourly: cfg.hourly, daily: cfg.daily, lastUsed: cfg.lastUsed},
-		source:   cfg.source,
+		store:  backend,
+		now:    cfg.now,
+		told:   retentionSet{hourly: cfg.hourly, daily: cfg.daily, lastUsed: cfg.lastUsed},
+		source: cfg.source,
 	}
+}
+
+// current is the retentions in use: the told ones, completed with what the source gave once a read of it worked. A set
+// is never changed after it is published, so a call that holds one reads it without a lock.
+func (c *Client) current() retentionSet {
+	if set := c.learned.Load(); set != nil {
+		return *set
+	}
+
+	return c.told
 }
 
 // ready is the error of a client that cannot work: a nil or zero client, or a nil store.

@@ -42,8 +42,8 @@ func (p *capProvider) CheckAccelerator(context.Context) string {
 // capHandle binds a [capProvider]. The first Bind waits for gate when it is set, so that callers can pile up.
 type capHandle struct {
 	provider *capProvider
-	binds    atomic.Int32
 	gate     chan struct{}
+	binds    atomic.Int32
 }
 
 func (h *capHandle) Bind([]segmentruntime.BoundDefinition) (*segmentruntime.Binding, error) {

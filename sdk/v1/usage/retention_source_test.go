@@ -31,10 +31,10 @@ func TestClient_RetentionSource(t *testing.T) {
 
 	tests := []struct {
 		wantHorizon time.Time
-		wantReads   int64
 		source      *announced
 		name        string
 		opts        []usage.Option
+		wantReads   int64
 	}{
 		{
 			name:        "announced",

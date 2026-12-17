@@ -39,7 +39,7 @@ func (e evaluate) Evaluate(ctx context.Context) (map[string]model.RawVarResult, 
 		return nil, err
 	}
 
-	defer goff.Close()
+	defer goff.CloseWithContext(context.WithoutCancel(ctx))
 
 	listFlags, err := e.getFlagList(ctx, goff)
 	if err != nil {

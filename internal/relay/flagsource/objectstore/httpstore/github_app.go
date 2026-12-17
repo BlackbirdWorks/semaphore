@@ -347,10 +347,7 @@ func notAToken() error {
 // accept reads the answer of the exchange. The error text never holds the body. An answer without an expiry is
 // refused: GitHub always sends one.
 func accept(body io.Reader, now time.Time) (grant, error) {
-	var answer struct {
-		Token     string `json:"token"`
-		ExpiresAt string `json:"expires_at"`
-	}
+	var answer map[string]any
 
 	raw, err := boundedio.Read(body, appMaxBody)
 	if err != nil || jsonkit.Unmarshal(raw, &answer) != nil {
@@ -358,9 +355,10 @@ func accept(body io.Reader, now time.Time) (grant, error) {
 	}
 
 	// the keys are the ones of the GitHub answer
-	token := answer.Token
+	token, _ := answer["token"].(string)
+	expiresText, _ := answer["expires_at"].(string)
 
-	expires, err := time.Parse(time.RFC3339, answer.ExpiresAt)
+	expires, err := time.Parse(time.RFC3339, expiresText)
 	if err != nil || token == "" || !expires.After(now) || storekit.CheckHTTPHeaderValue(token) != nil ||
 		strings.TrimSpace(token) != token {
 		return grant{}, notAToken()

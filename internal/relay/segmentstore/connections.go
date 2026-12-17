@@ -585,16 +585,17 @@ func (l *lazyBinding) Exists(ctx context.Context, names []string) ([]segment.Sta
 	return states, nil
 }
 
-// AtomicExistence implements [segment.AtomicExistencer]: what the store behind the binding says, false before it is bound.
+// AtomicExistence implements [segment.AtomicExistencer]: what the store behind the binding says, false before it
+// is bound.
 func (l *lazyBinding) AtomicExistence() bool {
 	b := l.inner.Load()
 	if b == nil {
 		return false
 	}
 
-	atomic := l.innerCapabilities(b).Atomic
+	checker := l.innerCapabilities(b).Atomic
 
-	return atomic != nil && atomic.AtomicExistence()
+	return checker != nil && checker.AtomicExistence()
 }
 
 // NeedsAcceleratorCheck implements [segment.AcceleratorChecker]: what the store behind the binding says. Before it is
@@ -623,15 +624,6 @@ func (l *lazyBinding) CheckAccelerator(ctx context.Context) string {
 	}
 
 	return checker.CheckAccelerator(ctx)
-}
-
-// innerCapabilities are the capabilities of the provider of b, none when it has no provider.
-func (*lazyBinding) innerCapabilities(b *segmentruntime.Binding) segment.Capabilities {
-	if b.Provider == nil {
-		return segment.Capabilities{}
-	}
-
-	return b.Provider.Capabilities()
 }
 
 // Reconnects implements [segment.ReconnectReporter]: the counts of the store behind the binding, zero for a binding
@@ -697,6 +689,15 @@ func (l *lazyBinding) Health() segment.Health {
 	}
 
 	return segment.Health{Failure: "unavailable"}
+}
+
+// innerCapabilities are the capabilities of the provider of b, none when it has no provider.
+func (*lazyBinding) innerCapabilities(b *segmentruntime.Binding) segment.Capabilities {
+	if b.Provider == nil {
+		return segment.Capabilities{}
+	}
+
+	return b.Provider.Capabilities()
 }
 
 func (c *Connections) connect(ctx context.Context, dials *sync.WaitGroup) {
