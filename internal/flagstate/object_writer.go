@@ -4,6 +4,8 @@ import (
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"fmt"
+	"math"
+	"slices"
 )
 
 // ObjectWriter writes a JSON object to an encoder, key by key, in the order of the calls. It is how a response writes a
@@ -16,12 +18,15 @@ type ObjectWriter struct {
 }
 
 // NewObjectWriter starts an object on the encoder.
-func NewObjectWriter(enc *jsontext.Encoder) *ObjectWriter {
-	w := &ObjectWriter{enc: enc}
+func NewObjectWriter(enc *jsontext.Encoder) ObjectWriter {
+	w := ObjectWriter{enc: enc}
 	w.token(jsontext.BeginObject)
 
 	return w
 }
+
+// Encoder is the encoder that the writer writes to.
+func (w *ObjectWriter) Encoder() *jsontext.Encoder { return w.enc }
 
 // Key writes the name of the next field.
 func (w *ObjectWriter) Key(name string) { w.token(jsontext.String(name)) }
@@ -56,6 +61,78 @@ func (w *ObjectWriter) Any(value any) {
 	err := jsonv2.MarshalEncode(w.enc, value)
 	if err != nil {
 		w.err = fmt.Errorf("encoding a value: %w", err)
+	}
+}
+
+// Map writes a JSON object of the members of m in ascending key order (the order of the stock encoder with
+// Deterministic), a nil map as null. A member of a plain type goes through the token methods; any other value is
+// encoded as [ObjectWriter.Any] does. The stock encoder makes two copies of a map to read it, which is why the common
+// kinds are written here.
+func (w *ObjectWriter) Map(m map[string]any) {
+	if w.err != nil {
+		return
+	}
+
+	if m == nil {
+		w.token(jsontext.Null)
+
+		return
+	}
+
+	var scratch [16]string
+
+	keys := scratch[:0]
+	for key := range m {
+		keys = append(keys, key)
+	}
+
+	slices.Sort(keys)
+	w.token(jsontext.BeginObject)
+
+	for _, key := range keys {
+		w.token(jsontext.String(key))
+		w.Value(m[key])
+	}
+
+	w.token(jsontext.EndObject)
+}
+
+// Value writes a value: the plain kinds and a stored encoding without boxing, any other with the default encoding.
+func (w *ObjectWriter) Value(value any) {
+	switch v := value.(type) {
+	case EncodedValue:
+		if !v.Held() {
+			if w.err == nil {
+				w.err = ErrNoEncoding
+			}
+
+			return
+		}
+
+		w.Raw(v.Raw())
+	case nil:
+		w.token(jsontext.Null)
+	case bool:
+		w.token(jsontext.Bool(v))
+	case string:
+		w.token(jsontext.String(v))
+	case int:
+		w.token(jsontext.Int(int64(v)))
+	case int64:
+		w.token(jsontext.Int(v))
+	case uint64:
+		w.token(jsontext.Uint(v))
+	case float64:
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			// the token form of these is a string: the default encoding refuses them, as it always did
+			w.Any(value)
+
+			return
+		}
+
+		w.token(jsontext.Float(v))
+	default:
+		w.Any(value)
 	}
 }
 

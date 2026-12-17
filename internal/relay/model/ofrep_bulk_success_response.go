@@ -2,7 +2,7 @@ package model
 
 import (
 	"encoding/json/jsontext"
-	"errors"
+	"fmt"
 
 	"github.com/blackbirdworks/semaphore/internal/flagstate"
 )
@@ -36,18 +36,47 @@ type OFREPFlagBulkEvaluateSuccessResponse struct {
 }
 
 // MarshalJSONTo writes the item, see [OFREPEvaluateSuccessResponse.MarshalJSONTo]. It is defined here too because the
-// method of the embedded result would otherwise be promoted and drop the error fields. An item with no stored value
-// is left to the default encoding of its fields.
+// method of the embedded result would otherwise be promoted and drop the error fields.
 func (r *OFREPFlagBulkEvaluateSuccessResponse) MarshalJSONTo(enc *jsontext.Encoder) error {
-	stored, ok := r.Value.(flagstate.EncodedValue)
-	if !ok || !stored.Held() {
-		return errors.ErrUnsupported
+	return writeResult(enc, r.Key, r.Reason, r.Variant, r.Value, r.Metadata, nil, r)
+}
+
+// MarshalJSONTo writes the answer: the items go to the encoder one by one through their own method, where the generic
+// encoder would look each of them up by reflection.
+func (r *OFREPBulkEvaluateSuccessResponse) MarshalJSONTo(enc *jsontext.Encoder) error {
+	w := flagstate.NewObjectWriter(enc)
+	w.Key("flags")
+
+	if r.Flags == nil {
+		w.Value(nil)
+	} else {
+		err := enc.WriteToken(jsontext.BeginArray)
+		if err != nil {
+			return fmt.Errorf("encoding the flags of a bulk answer: %w", err)
+		}
+
+		for i := range r.Flags {
+			err = r.Flags[i].MarshalJSONTo(enc)
+			if err != nil {
+				return err
+			}
+		}
+
+		err = enc.WriteToken(jsontext.EndArray)
+		if err != nil {
+			return fmt.Errorf("encoding the flags of a bulk answer: %w", err)
+		}
 	}
 
-	var metadata any
-	if len(r.Metadata) > 0 {
-		metadata = r.Metadata
+	if len(r.EventStreams) > 0 {
+		w.Key("eventStreams")
+		w.Value(r.EventStreams)
 	}
 
-	return writeResult(enc, r.Key, r.Reason, r.Variant, metadata, stored, r)
+	err := w.End()
+	if err != nil {
+		return fmt.Errorf("encoding a bulk answer: %w", err)
+	}
+
+	return nil
 }

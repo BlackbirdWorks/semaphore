@@ -3,6 +3,8 @@ package model
 import (
 	"errors"
 	"fmt"
+
+	"github.com/blackbirdworks/semaphore/internal/flagstate"
 )
 
 var errUnknownSegmentStatus = errors.New("unknown segment status")
@@ -34,6 +36,48 @@ type RelayMetadata struct {
 
 // Empty reports whether no key is set.
 func (m RelayMetadata) Empty() bool { return m == RelayMetadata{} }
+
+// writeTo writes the keys that are set as a JSON object, in the order of the fields (ascending), as tokens.
+func (m *RelayMetadata) writeTo(w *flagstate.ObjectWriter) error {
+	inner := flagstate.NewObjectWriter(w.Encoder())
+
+	if m.EvaluatedRuleName != "" {
+		inner.Key("evaluatedRuleName")
+		inner.String(m.EvaluatedRuleName)
+	}
+
+	if m.LegacyCacheable {
+		inner.Key("gofeatureflag_cacheable")
+		inner.Bool(true)
+	}
+
+	if m.Cacheable {
+		inner.Key("semaphore_cacheable")
+		inner.Bool(true)
+	}
+
+	if m.DefaultRule {
+		inner.Key("semaphore_defaultRule")
+		inner.Bool(true)
+	}
+
+	if m.SegmentStatus != SegmentStatusNone {
+		name, err := m.SegmentStatus.wireName()
+		if err != nil {
+			return err
+		}
+
+		inner.Key("semaphore_segmentStatus")
+		inner.String(name)
+	}
+
+	err := inner.End()
+	if err != nil {
+		return fmt.Errorf("encoding the metadata of a result: %w", err)
+	}
+
+	return nil
+}
 
 // SegmentStatus is the health of the segment lookups of an answer, for the keys of [RelayMetadata].
 type SegmentStatus uint8
