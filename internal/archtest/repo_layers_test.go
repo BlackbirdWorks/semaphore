@@ -167,6 +167,10 @@ func repositoryRules() []archtest.LayerRule {
 		{Path: "sdk/v1/segments/adapters/redisstore", Layer: layerAdapter, Unit: unitRedisAdmin},
 		{Path: "sdk/v1/segments/adapters/dynamodbstore", Layer: layerAdapter, Unit: unitDynamoWriter},
 
+		// the shared core of the two segment writer adapters (go-redis and valkey-go): it is built on the admin store of
+		// segmentadmin, so it is core code, and it names no client library; approved by the owner
+		{Path: "sdk/v1/segments/adapters/internal/storecore", Layer: layerCore},
+
 		// the public usage family (client, store port, key layout, Valkey adapter, test support): the exporter and the
 		// ops API use it
 		{Path: "sdk/...", Layer: layerSupport},
