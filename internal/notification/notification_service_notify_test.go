@@ -44,6 +44,7 @@ func TestNotificationServiceNotify(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
+
 			logger, logs := slogutil.NewObserver(slog.LevelDebug)
 			mockNotifier := &notifierMock{err: tt.notifierErr}
 			c := notification.NewDispatcher([]notifier.Notifier{mockNotifier})
@@ -53,13 +54,16 @@ func TestNotificationServiceNotify(t *testing.T) {
 
 			assert.Equal(t, tt.wantCalls, mockNotifier.calls.Load())
 
-			var wantLogs []string
+			wantLogs := make([]string, 0, 1)
+
 			if tt.wantLogError {
 				wantLogs = append(wantLogs, "error while calling the notifier")
 			}
 
-			var gotLogs []string
-			for _, entry := range logs.All() {
+			entries := logs.All()
+			gotLogs := make([]string, 0, len(entries))
+
+			for _, entry := range entries {
 				gotLogs = append(gotLogs, entry.Message)
 			}
 

@@ -14,6 +14,12 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 )
 
+// usageFlagKey is the value of a test record that several rows share.
+const usageFlagKey = "my-flag"
+
+// usageTenant is the value of a test record that several rows share.
+const usageTenant = "tenant"
+
 // usageLayout is the documented layout of the instants of a usage record: RFC 3339 in UTC, to the millisecond.
 const usageLayout = "2006-01-02T15:04:05.000Z07:00"
 
@@ -36,7 +42,7 @@ func TestUsageEvent_FormatInJSON_Golden(t *testing.T) {
 
 	got, err := exporter.NewUsageEvent(&exporter.UsageEventParams{
 		FlagSet:     "tenant<1>",
-		Key:         "my-flag",
+		Key:         usageFlagKey,
 		Count:       42,
 		LastUsed:    goldenWindow().Add(42*time.Second + 17*time.Millisecond).In(far),
 		WindowStart: goldenWindow().In(far),
@@ -58,8 +64,8 @@ func TestNewUsageEvent_EachFieldLandsWhereItShould(t *testing.T) {
 	windowEnd := goldenWindow().Add(time.Minute)
 
 	event := exporter.NewUsageEvent(&exporter.UsageEventParams{
-		FlagSet:     "set-1",
-		Key:         "flag-1",
+		FlagSet:     "set-x",
+		Key:         "flag-x",
 		Count:       7,
 		LastUsed:    lastUsed.In(far),
 		WindowStart: windowStart.In(far),
@@ -68,8 +74,8 @@ func TestNewUsageEvent_EachFieldLandsWhereItShould(t *testing.T) {
 
 	assert.Equal(t, &exporter.UsageEvent{
 		Kind:         exporter.UsageKind,
-		FlagSet:      "set-1",
-		Key:          "flag-1",
+		FlagSet:      "set-x",
+		Key:          "flag-x",
 		Count:        7,
 		LastUsed:     stamp(lastUsed),
 		WindowStart:  stamp(windowStart),
@@ -82,8 +88,8 @@ func TestUsageEvent_Accessors(t *testing.T) {
 	t.Parallel()
 
 	event := exporter.NewUsageEvent(&exporter.UsageEventParams{
-		FlagSet:     "tenant",
-		Key:         "my-flag",
+		FlagSet:     usageTenant,
+		Key:         usageFlagKey,
 		Count:       3,
 		LastUsed:    usageWindow(),
 		WindowStart: usageWindow(),
@@ -100,8 +106,8 @@ func TestUsageEvent_FormatInCSV(t *testing.T) {
 	t.Parallel()
 
 	event := exporter.NewUsageEvent(&exporter.UsageEventParams{
-		FlagSet:     "tenant",
-		Key:         "my-flag",
+		FlagSet:     usageTenant,
+		Key:         usageFlagKey,
 		Count:       3,
 		LastUsed:    usageWindow().Add(time.Second),
 		WindowStart: usageWindow(),

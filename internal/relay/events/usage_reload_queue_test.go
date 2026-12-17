@@ -46,7 +46,7 @@ func TestRuntime_UsageRecordQueuedBeforeAReload(t *testing.T) {
 
 			// the workers do not run yet: the record the tick queued waits until the set was replaced
 			require.True(t, rig.runtime.Collect(exporter.NewUsageEvent(&exporter.UsageEventParams{
-				FlagSet:     "tenant",
+				FlagSet:     usageTenant,
 				Key:         "a",
 				Count:       3,
 				LastUsed:    usageEpoch(),

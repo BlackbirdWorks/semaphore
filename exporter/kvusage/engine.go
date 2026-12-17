@@ -421,7 +421,11 @@ func (e *Engine) round(
 		again, failure := e.sendSet(ctx, cfg, client, keys, name, now, state)
 		if again {
 			retry = append(retry, name)
-			first = cmp.Or(first, failure)
+
+			// the first failure of the round is kept
+			if first == nil {
+				first = failure
+			}
 		}
 	}
 

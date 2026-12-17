@@ -206,7 +206,7 @@ exporters:
 	ctx := logctx.With(t.Context(), logger)
 	batch := []exporter.ExportableEvent{exporter.NewUsageEvent(&exporter.UsageEventParams{
 		FlagSet:     "s",
-		Key:         "the-flag",
+		Key:         usageTheFlag,
 		Count:       3,
 		LastUsed:    used,
 		WindowStart: used,

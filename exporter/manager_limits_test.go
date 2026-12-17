@@ -771,7 +771,7 @@ func TestEventSize_OfAUsageRecord(t *testing.T) {
 	t.Parallel()
 
 	event := exporter.NewUsageEvent(&exporter.UsageEventParams{
-		FlagSet:     "tenant",
+		FlagSet:     usageTenant,
 		Key:         "flag-a",
 		Count:       5,
 		LastUsed:    usageWindow(),

@@ -26,6 +26,12 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
+// usageFlagA is the value of a test record that several rows share.
+const usageFlagA = "flag-a"
+
+// usageTenant is the value of a test record that several rows share.
+const usageTenant = "tenant"
+
 const (
 	fakeProject        = "fake-project"
 	datasetsPath       = "POST /projects/fake-project/datasets"
@@ -246,8 +252,8 @@ func usageRecord() *exporter.UsageEvent {
 	start := usageStart()
 
 	return exporter.NewUsageEvent(&exporter.UsageEventParams{
-		FlagSet:     "tenant",
-		Key:         "flag-a",
+		FlagSet:     usageTenant,
+		Key:         usageFlagA,
 		Count:       5,
 		LastUsed:    start.Add(42 * time.Second),
 		WindowStart: start,
@@ -557,7 +563,7 @@ func TestExporter_Export_Usage(t *testing.T) {
 				JSON: map[string]any{
 					rowKind:        "usage",
 					"flag_set":     "tenant",
-					rowKey:         "flag-a",
+					rowKey:         usageFlagA,
 					"count":        float64(5),
 					"last_used":    "2025-06-15T12:00:42.000Z",
 					"window_start": "2025-06-15T12:00:00.000Z",
@@ -800,8 +806,8 @@ func TestExporter_Export_UsageInsertID(t *testing.T) {
 	// the same flag and flag set, a window of the same replica that ends 300 ms later: in the same second as the first
 	from := usageStart().Add(300 * time.Millisecond)
 	later := exporter.NewUsageEvent(&exporter.UsageEventParams{
-		FlagSet:     "tenant",
-		Key:         "flag-a",
+		FlagSet:     usageTenant,
+		Key:         usageFlagA,
 		Count:       7,
 		LastUsed:    from,
 		WindowStart: from,

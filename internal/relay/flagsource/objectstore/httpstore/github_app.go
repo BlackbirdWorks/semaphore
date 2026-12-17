@@ -114,7 +114,9 @@ func NewGitHubAppTokens(cfg GitHubAppConfig, opts ...GitHubAppOption) (*GitHubAp
 		return nil, err
 	}
 
-	address, err := url.Parse(cfg.Endpoint + "/app/installations/" + strconv.FormatInt(cfg.InstallationID, 10) + "/access_tokens")
+	address, err := url.Parse(
+		cfg.Endpoint + "/app/installations/" + strconv.FormatInt(cfg.InstallationID, 10) + "/access_tokens",
+	)
 	if err != nil {
 		return nil, fmt.Errorf("%w: the endpoint is not an address", ErrGitHubAuth)
 	}

@@ -75,7 +75,7 @@ func TestDocker_ValkeyExporter_ReadConnectionIsAReplica(t *testing.T) {
 	require.NoError(t, built[0].Config.Exporter.Export(flushCtx,
 		[]exporter.ExportableEvent{exporter.NewUsageEvent(&exporter.UsageEventParams{
 			FlagSet:     "s",
-			Key:         "the-flag",
+			Key:         usageTheFlag,
 			Count:       3,
 			LastUsed:    used,
 			WindowStart: used,

@@ -51,32 +51,32 @@ type UsageEvent struct {
 
 // UsageEventParams are the values of the record of the use of a flag.
 type UsageEventParams struct {
-	// FlagSet is the name of the flag set the flag belongs to.
-	FlagSet string
-	// Key is the key of the flag that was used.
-	Key string
-	// Count is the number of answers that held the flag in the window.
-	Count int64
 	// LastUsed is the instant of the last answer that held the flag.
 	LastUsed time.Time
 	// WindowStart is the start of the window the count belongs to.
 	WindowStart time.Time
 	// WindowEnd is the end of the window.
 	WindowEnd time.Time
+	// FlagSet is the name of the flag set the flag belongs to.
+	FlagSet string
+	// Key is the key of the flag that was used.
+	Key string
+	// Count is the number of answers that held the flag in the window.
+	Count int64
 }
 
 // NewUsageEvent returns the record of the use of a flag in the window [WindowStart, WindowEnd]. The instants are
 // written in UTC, whatever zone they come in.
-func NewUsageEvent(p *UsageEventParams) *UsageEvent {
+func NewUsageEvent(params *UsageEventParams) *UsageEvent {
 	return &UsageEvent{
 		Kind:         UsageKind,
-		FlagSet:      p.FlagSet,
-		Key:          p.Key,
-		Count:        p.Count,
-		LastUsed:     p.LastUsed.UTC().Format(usageTimeLayout),
-		WindowStart:  p.WindowStart.UTC().Format(usageTimeLayout),
-		WindowEnd:    p.WindowEnd.UTC().Format(usageTimeLayout),
-		CreationDate: p.WindowEnd.Unix(),
+		FlagSet:      params.FlagSet,
+		Key:          params.Key,
+		Count:        params.Count,
+		LastUsed:     params.LastUsed.UTC().Format(usageTimeLayout),
+		WindowStart:  params.WindowStart.UTC().Format(usageTimeLayout),
+		WindowEnd:    params.WindowEnd.UTC().Format(usageTimeLayout),
+		CreationDate: params.WindowEnd.Unix(),
 	}
 }
 

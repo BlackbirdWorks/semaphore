@@ -73,76 +73,72 @@ func RenderLine(level Level, text string, withColor bool) string {
 
 // renderPrefixed does the work of [RenderLine].
 func renderPrefixed(level Level, text string, withColor bool) string {
-	st, ok := styleOf(level)
+	look, ok := styleOf(level)
 	if !ok {
 		return text
 	}
 
 	body := strings.TrimRight(text, "\n")
-	endsWithNewline := body != text
+	lines := strings.Split(body, "\n")
 
-	var out strings.Builder
-
-	for i, line := range strings.Split(body, "\n") {
-		if i == 0 {
-			out.WriteString(paint(st.label, " "+st.text+" ", withColor))
-		} else {
-			out.WriteByte('\n')
-			out.WriteString(paint(st.label, strings.Repeat(" ", labelWidth+2), withColor))
+	for i, line := range lines {
+		label := paint(look.label, " "+look.text+" ", withColor)
+		if i > 0 {
+			label = paint(look.label, strings.Repeat(" ", labelWidth+2), withColor)
 		}
 
-		out.WriteByte(' ')
-		out.WriteString(paint(st.message, line, withColor))
+		lines[i] = label + " " + paint(look.message, line, withColor)
 	}
 
-	if endsWithNewline {
-		out.WriteByte('\n')
+	rendered := strings.Join(lines, "\n")
+	if body != text {
+		rendered += "\n"
 	}
 
-	return out.String()
+	return rendered
 }
 
-// paint wraps s in the SGR codes. Without colour it removes the colour sequences s already holds; with colour it
-// keeps them and restores the codes after each reset inside s.
-func paint(codes, s string, withColor bool) string {
+// paint wraps text in the SGR codes. Without colour it removes the colour sequences text already holds; with colour
+// it keeps them and restores the codes after each reset inside text.
+func paint(codes, text string, withColor bool) string {
 	if !withColor {
-		return stripSGR(s)
+		return stripSGR(text)
 	}
 
-	if s == "" {
-		return s
+	if text == "" {
+		return text
 	}
 
-	return escape + codes + "m" + strings.ReplaceAll(s, reset, reset+escape+codes+"m") + reset
+	return escape + codes + "m" + strings.ReplaceAll(text, reset, reset+escape+codes+"m") + reset
 }
 
 // stripSGR removes the sequences ESC [ digits and semicolons m.
-func stripSGR(s string) string {
-	var out strings.Builder
+func stripSGR(text string) string {
+	out := make([]byte, 0, len(text))
 
-	for i := 0; i < len(s); {
-		if end := sgrEnd(s, i); end > i {
+	for i := 0; i < len(text); {
+		if end := sgrEnd(text, i); end > i {
 			i = end
 
 			continue
 		}
 
-		out.WriteByte(s[i])
+		out = append(out, text[i])
 
 		i++
 	}
 
-	return out.String()
+	return string(out)
 }
 
 // sgrEnd gives the index after the colour sequence that starts at i, or i when there is none.
-func sgrEnd(s string, i int) int {
-	if !strings.HasPrefix(s[i:], escape) {
+func sgrEnd(text string, i int) int {
+	if !strings.HasPrefix(text[i:], escape) {
 		return i
 	}
 
-	for j := i + len(escape); j < len(s); j++ {
-		switch c := s[j]; {
+	for j := i + len(escape); j < len(text); j++ {
+		switch c := text[j]; {
 		case c == 'm':
 			return j + 1
 		case c == ';' || (c >= '0' && c <= '9'):

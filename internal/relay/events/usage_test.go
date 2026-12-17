@@ -24,6 +24,12 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 )
 
+// usageTheFlag is the value of a test record that several rows share.
+const usageTheFlag = "the-flag"
+
+// usageTenant is the value of a test record that several rows share.
+const usageTenant = "tenant"
+
 // usageEpoch() is the start of the first window of the tests: the one static instant of the clock of the package
 // (see TestMain), the other instants of the tests are offsets of it.
 func usageEpoch() time.Time { return clocktest.Instant() }
@@ -112,7 +118,7 @@ func usageLines(tb testing.TB, dir string) []map[string]any {
 // one flag record as the JSON line of the file exporter has it.
 func usageDoc1(key string, count int, last, start, end time.Time) map[string]any {
 	return map[string]any{
-		labelKind: "usage", "flagSet": "tenant", "key": key, "count": float64(count),
+		labelKind: "usage", "flagSet": usageTenant, "key": key, "count": float64(count),
 		"lastUsed":     last.Format("2006-01-02T15:04:05.000Z"),
 		"windowStart":  start.Format("2006-01-02T15:04:05.000Z"),
 		"windowEnd":    end.Format("2006-01-02T15:04:05.000Z"),
@@ -341,7 +347,7 @@ func TestUsageEmitter_Flush(t *testing.T) {
 
 	require.Len(t, taken, 2)
 	assert.Equal(t, exporter.NewUsageEvent(&exporter.UsageEventParams{
-		FlagSet:     "tenant",
+		FlagSet:     usageTenant,
 		Key:         "a",
 		Count:       2,
 		LastUsed:    usageEpoch().Add(70 * time.Second),
@@ -349,7 +355,7 @@ func TestUsageEmitter_Flush(t *testing.T) {
 		WindowEnd:   usageEpoch().Add(2 * time.Minute),
 	}), taken[0], "the count of both windows, from the start of the first")
 	assert.Equal(t, exporter.NewUsageEvent(&exporter.UsageEventParams{
-		FlagSet:     "tenant",
+		FlagSet:     usageTenant,
 		Key:         "b",
 		Count:       1,
 		LastUsed:    usageEpoch().Add(10 * time.Second),

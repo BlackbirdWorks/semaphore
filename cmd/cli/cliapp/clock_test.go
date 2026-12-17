@@ -14,8 +14,10 @@ import (
 func TestMain(m *testing.M) {
 	clocktest.Freeze()
 
-	if err := os.Setenv("NO_COLOR", "1"); err != nil {
-		fmt.Fprintln(os.Stderr, err)
+	err := os.Setenv("NO_COLOR", "1")
+	if err != nil {
+		_, _ = fmt.Fprintln(os.Stderr, err)
+
 		os.Exit(1)
 	}
 

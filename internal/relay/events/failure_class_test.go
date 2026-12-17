@@ -74,7 +74,7 @@ exporters:
 			require.Error(t, defs[0].Config.Exporter.Export(ctx,
 				[]exporter.ExportableEvent{exporter.NewUsageEvent(&exporter.UsageEventParams{
 					FlagSet:     "s",
-					Key:         "the-flag",
+					Key:         usageTheFlag,
 					Count:       3,
 					LastUsed:    used,
 					WindowStart: used,
