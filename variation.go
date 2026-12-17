@@ -302,16 +302,16 @@ func notifyVariation[T model.JSONType](
 			ctx = flagdef.NewEnrichedContext(ctx, enrichment)
 		}
 
-		event := exporter.NewFeatureEvent(
-			ctx,
-			flagKey,
-			result.Value,
-			result.VariationType,
-			result.Failed,
-			result.Version,
-			"SERVER",
-			ctx.ExtractProtectedFields().ExporterMetadata,
-		)
+		event := exporter.NewFeatureEvent(exporter.FeatureEventParams{
+			Context:   ctx,
+			FlagKey:   flagKey,
+			Value:     result.Value,
+			Variation: result.VariationType,
+			Failed:    result.Failed,
+			Version:   result.Version,
+			Source:    "SERVER",
+			Metadata:  ctx.ExtractProtectedFields().ExporterMetadata,
+		})
 		client.enqueueEvent(event)
 	}
 }

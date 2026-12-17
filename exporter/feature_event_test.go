@@ -74,16 +74,16 @@ func TestNewFeatureEvent(t *testing.T) {
 			t.Parallel()
 
 			before := clocktest.Instant().Unix()
-			got := exporter.NewFeatureEvent(
-				tt.args.user,
-				tt.args.flagKey,
-				tt.args.value,
-				tt.args.variation,
-				tt.args.failed,
-				tt.args.version,
-				tt.args.source,
-				tt.args.exporterMetadata,
-			)
+			got := exporter.NewFeatureEvent(exporter.FeatureEventParams{
+				Context:   tt.args.user,
+				FlagKey:   tt.args.flagKey,
+				Value:     tt.args.value,
+				Variation: tt.args.variation,
+				Failed:    tt.args.failed,
+				Version:   tt.args.version,
+				Source:    tt.args.source,
+				Metadata:  tt.args.exporterMetadata,
+			})
 			after := clocktest.Instant().Unix()
 
 			// The creation date is the wall clock at call time: check the window, then compare the rest.

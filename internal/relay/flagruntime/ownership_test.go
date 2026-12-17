@@ -596,8 +596,16 @@ func TestOwnership_SnapshotKeepsTypesAndNils(t *testing.T) {
 			require.Len(t, events, 1)
 
 			event := events[0]
-			original := exporter.NewFeatureEvent(
-				ownedContext(), missingKey, given, res.VariationType, res.Failed, res.Version, "SERVER", nil)
+			original := exporter.NewFeatureEvent(exporter.FeatureEventParams{
+				Context:   ownedContext(),
+				FlagKey:   missingKey,
+				Value:     given,
+				Variation: res.VariationType,
+				Failed:    res.Failed,
+				Version:   res.Version,
+				Source:    "SERVER",
+				Metadata:  nil,
+			})
 
 			// the fixture and the event are what the row says
 			assert.Equal(t, tt.wantKind, valueKind(given), "the kind of the value at the top")

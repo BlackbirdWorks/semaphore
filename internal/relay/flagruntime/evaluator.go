@@ -467,10 +467,16 @@ func notify[T model.JSONType](
 		value = snapshotValue(value)
 	}
 
-	eval.track(exporter.NewFeatureEvent(
-		evalCtx, flagKey, value, res.VariationType, res.Failed, res.Version, "SERVER",
-		evalCtx.ExtractProtectedFields().ExporterMetadata,
-	))
+	eval.track(exporter.NewFeatureEvent(exporter.FeatureEventParams{
+		Context:   evalCtx,
+		FlagKey:   flagKey,
+		Value:     value,
+		Variation: res.VariationType,
+		Failed:    res.Failed,
+		Version:   res.Version,
+		Source:    "SERVER",
+		Metadata:  evalCtx.ExtractProtectedFields().ExporterMetadata,
+	}))
 }
 
 // snapshotValue copies the objects and arrays of a value, deeply, at every level. The containers of a variation are

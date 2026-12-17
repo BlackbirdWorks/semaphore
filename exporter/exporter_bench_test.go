@@ -17,9 +17,16 @@ import (
 )
 
 func benchEvent() *exporter.FeatureEvent {
-	return exporter.NewFeatureEvent(
-		ffcontext.NewEvaluationContext("user-1"),
-		"flag", true, "A", false, "v1", fixtures.SourceServer, nil)
+	return exporter.NewFeatureEvent(exporter.FeatureEventParams{
+		Context:   ffcontext.NewEvaluationContext("user-1"),
+		FlagKey:   "flag",
+		Value:     true,
+		Variation: "A",
+		Failed:    false,
+		Version:   "v1",
+		Source:    fixtures.SourceServer,
+		Metadata:  nil,
+	})
 }
 
 // resetEvery is the number of adds after which BenchmarkEventStoreAdd releases the events.
@@ -183,4 +190,28 @@ func BenchmarkManagerAddEvent(b *testing.B) {
 			})
 		}
 	}
+}
+
+// BenchmarkNewFeatureEvent measures the creation of the event of one evaluation, the work of the evaluation path.
+func BenchmarkNewFeatureEvent(b *testing.B) {
+	b.ReportAllocs()
+
+	evalCtx := ffcontext.NewEvaluationContext("user-1")
+
+	var sink *exporter.FeatureEvent
+
+	for b.Loop() {
+		sink = exporter.NewFeatureEvent(exporter.FeatureEventParams{
+			Context:   evalCtx,
+			FlagKey:   "flag",
+			Value:     true,
+			Variation: "A",
+			Failed:    false,
+			Version:   "v1",
+			Source:    fixtures.SourceServer,
+			Metadata:  nil,
+		})
+	}
+
+	_ = sink
 }
