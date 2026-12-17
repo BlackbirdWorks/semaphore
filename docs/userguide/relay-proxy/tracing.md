@@ -199,8 +199,8 @@ The relay says at the start whether tracing is on (the `OpenTelemetry` line: `en
 3. The receiving agent accepts OTLP. An agent such as the Datadog Agent has to have its OTLP receiver switched on: check this in its own documentation.
 4. The endpoint is reachable from the pod: use the address of the node agent or the collector service, not `localhost`.
 5. TLS matches: an `https` endpoint needs a receiver with TLS, and a plain receiver needs `http`.
-6. The sampler is not 0 (`always_off`, a ratio of 0).
-7. The trace of the caller continues only with `observability.tracing.trustedCaller: true`; otherwise the relay starts its own trace and links it to the caller.
+6. The sampler is not 0 (`always_off`, a ratio of 0). Read `sampler` and `sampler_source` of the `OpenTelemetry` start line: with neither set the sampler is `parentbased_always_on`, which exports every request that has no parent, and every request when `trustedCaller` is off, because the relay then ignores the sampling decision of the caller. With `trustedCaller: true` (`trusted_caller=true` on the line) the relay obeys the decision of the caller: a request that comes with a `traceparent` whose flags are `00` (a load balancer or a gateway that does not sample) is not exported, and no request is exported when the ratio is 0 and the caller sends none. A trusted caller that sends `00` for every request is the usual cause of a relay with no traces: set `sampler: always_on` (the caller's decision is then ignored), or make the caller sample.
+7. The trace of the caller continues only with `observability.tracing.trustedCaller: true`; otherwise the relay starts its own trace and links it to the caller. The `service_name` and `service_name_source` of the line (`bootstrap`, `environment` or `default`) say which name the backend shows: look for that service, `semaphore` unless you set one.
 8. The background passes (flag source reads, segment refreshes) are separate traces by design, not children of a request.
 
 ## Limits
