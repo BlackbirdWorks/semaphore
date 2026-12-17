@@ -19,20 +19,21 @@ func TestNewEnrichedContext_MapsStayIndependent(t *testing.T) {
 	t.Parallel()
 
 	base := ffcontext.NewEvaluationContextBuilder("user").AddCustom("a", 1).AddCustom("shared", "base").Build()
-	enrichment := map[string]any{"env": "prod", "shared": enrichedValue}
+	enrichment := map[string]any{envAttr: prodEnv, "shared": enrichedValue}
 
 	enriched := flagdef.NewEnrichedContext(base, enrichment)
 
-	assert.Equal(t, map[string]any{"a": 1, "env": "prod", "shared": enrichedValue}, enriched.GetCustom())
+	assert.Equal(t, map[string]any{"a": 1, envAttr: prodEnv, "shared": enrichedValue}, enriched.GetCustom())
 
 	// a write through the view reaches neither the context nor the enrichment of the caller
 	enriched.AddCustomAttribute("written", true)
 
 	assert.Equal(t, map[string]any{"a": 1, "shared": "base"}, base.GetCustom())
-	assert.Equal(t, map[string]any{"env": "prod", "shared": enrichedValue}, enrichment)
+	assert.Equal(t, map[string]any{envAttr: prodEnv, "shared": enrichedValue}, enrichment)
 
 	// a write of the caller afterwards is not seen by the view
 	enrichment["late"] = 1
+
 	base.AddCustomAttribute("late", 2)
 
 	assert.NotContains(t, enriched.GetCustom(), "late")

@@ -6,6 +6,7 @@ import (
 	"math"
 	"math/rand/v2"
 	"slices"
+	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -121,7 +122,7 @@ func randomPercentages(rng *rand.Rand) map[string]float64 {
 
 func percentageKeys(rng *rand.Rand) []string {
 	return []string{
-		planUserOne, fixtures.UserKeyOne, fmt.Sprintf("u-%d", rng.Uint32()), fmt.Sprintf("%x", rng.Uint64()),
+		planUserOne, fixtures.UserKeyOne, fmt.Sprintf("u-%d", rng.Uint32()), strconv.FormatUint(rng.Uint64(), 16),
 		"3f1c1a52-8a5e-4c1e-9d0a-2b7f6c2e9a10",
 	}
 }
