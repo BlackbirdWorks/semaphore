@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
@@ -25,6 +26,8 @@ var (
 // Retriever is the interface to fetch the flags from Bitbucket.
 type Retriever struct {
 	rateLimitReset     time.Time
+	// mu guards httpClient and the rate limit state: a poll and a forced refresh can call Retrieve at the same time.
+	mu                 sync.Mutex
 	httpClient         httpclient.HTTPClient
 	RepositorySlug     string
 	FilePath           string
@@ -57,22 +60,28 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 		header.Add("Authorization", "Bearer "+r.BitBucketToken)
 	}
 
-	if (r.rateLimitRemaining <= 0) && clock.Now().Before(r.rateLimitReset) {
-		return nil, fmt.Errorf("%w %s", errRateLimitExceededNext, r.rateLimitReset)
+	r.mu.Lock()
+	rateLimitReset, rateLimitRemaining, httpClient := r.rateLimitReset, r.rateLimitRemaining, r.httpClient
+	r.mu.Unlock()
+
+	if (rateLimitRemaining <= 0) && clock.Now().Before(rateLimitReset) {
+		return nil, fmt.Errorf("%w %s", errRateLimitExceededNext, rateLimitReset)
 	}
 
-	if r.BaseURL == "" {
-		r.BaseURL = "https://api.bitbucket.org"
+	// the configuration is read, never written: the default is no setting of the retriever
+	baseURL := r.BaseURL
+	if baseURL == "" {
+		baseURL = "https://api.bitbucket.org"
 	}
 
 	requestURL := fmt.Sprintf(
 		"%s/2.0/repositories/%s/src/%s/%s",
-		r.BaseURL,
+		baseURL,
 		r.RepositorySlug,
 		branch,
 		r.FilePath)
 
-	resp, err := shared.CallHTTPAPI(ctx, requestURL, http.MethodGet, "", r.Timeout, header, r.httpClient)
+	resp, err := shared.CallHTTPAPI(ctx, requestURL, http.MethodGet, "", r.Timeout, header, httpClient)
 	if err != nil {
 		return nil, fmt.Errorf("fetch Bitbucket file: %w", err)
 	}
@@ -104,12 +113,18 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 
 // SetHTTPClient set the HTTP client to use for the API call if you don't want to use the default one.
 func (r *Retriever) SetHTTPClient(client httpclient.HTTPClient) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
 	r.httpClient = client
 }
 
 // updateRateLimit update the rate limit information from the headers to avoid calling the API if
 // the rate limit is reached.
 func (r *Retriever) updateRateLimit(headers http.Header) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
 	if remaining := headers.Get("X-Ratelimit-Limit"); remaining != "" {
 		remainingInt, err := strconv.Atoi(remaining)
 		if err == nil {
