@@ -941,7 +941,7 @@ func TestCache_Reset(t *testing.T) {
 	runtime.KeepAlive(before)
 }
 
-// The hash of the queries: a different text has a different key, and the key of a text is the same each time it is indexed.
+// The hash of the queries: a different text has a different key, and a text has the same key each time it is indexed.
 func TestIndex_Keys(t *testing.T) {
 	t.Parallel()
 
