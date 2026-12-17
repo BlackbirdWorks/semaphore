@@ -3,8 +3,6 @@ package model
 import (
 	"errors"
 	"fmt"
-
-	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 var errUnknownSegmentStatus = errors.New("unknown segment status")
@@ -71,59 +69,4 @@ func (s SegmentStatus) wireName() (string, error) {
 	}
 
 	return "", fmt.Errorf("%w: %d", errUnknownSegmentStatus, uint8(s))
-}
-
-func appendRelayMetadata(dst []byte, meta *RelayMetadata) ([]byte, error) {
-	dst = append(dst, '{')
-	first := true
-
-	if meta.EvaluatedRuleName != "" {
-		dst = append(dst, `"evaluatedRuleName":`...)
-		dst = jsonkit.AppendString(dst, meta.EvaluatedRuleName)
-		first = false
-	}
-
-	if meta.LegacyCacheable {
-		if !first {
-			dst = append(dst, ',')
-		}
-
-		dst = append(dst, `"gofeatureflag_cacheable":true`...)
-		first = false
-	}
-
-	if meta.Cacheable {
-		if !first {
-			dst = append(dst, ',')
-		}
-
-		dst = append(dst, `"semaphore_cacheable":true`...)
-		first = false
-	}
-
-	if meta.DefaultRule {
-		if !first {
-			dst = append(dst, ',')
-		}
-
-		dst = append(dst, `"semaphore_defaultRule":true`...)
-		first = false
-	}
-
-	if meta.SegmentStatus != SegmentStatusNone {
-		name, err := meta.SegmentStatus.wireName()
-		if err != nil {
-			return nil, err
-		}
-
-		if !first {
-			dst = append(dst, ',')
-		}
-
-		dst = append(dst, `"semaphore_segmentStatus":"`...)
-		dst = append(dst, name...)
-		dst = append(dst, '"')
-	}
-
-	return append(dst, '}'), nil
 }

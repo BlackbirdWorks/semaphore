@@ -22,6 +22,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	coremodel "github.com/blackbirdworks/semaphore/modules/core/model"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
@@ -268,17 +269,20 @@ func (h *EvaluateCtrl) writeSingle(
 	if typed {
 		h.metrics.IncTypedMetadataAnswer()
 
-		line := model.RelayLine{
-			Key: flagKey, Value: value, Reason: reason, Variant: flagValue.VariationType, Metadata: relay,
+		line := model.OFREPEvaluateRelayResponse{
+			Key: flagKey, Value: value, Reason: reason, Variant: flagValue.VariationType,
+		}
+		if !relay.Empty() {
+			line.Metadata = &relay
 		}
 
-		body, err = line.MarshalWireLine()
+		body, err = jsonkit.MarshalWireLine(&line)
 	} else {
 		resp := model.OFREPEvaluateSuccessResponse{
 			Key: flagKey, Value: value, Reason: reason, Variant: flagValue.VariationType, Metadata: metadata,
 		}
 
-		body, err = resp.MarshalWireLine()
+		body, err = jsonkit.MarshalWireLine(&resp)
 	}
 
 	if err != nil {
