@@ -179,6 +179,8 @@ func clientAllowList() []clientAllowed {
 			"the Teams client is built on first use "+
 				"and takes the HTTP client of the notifier (SetHTTPClient), which the relay gives with its Tracing providers",
 		),
+		reasoned("pkgs/httpsettings/httpsettings.go", clientHTTP, 1, "a scratch transport that Check applies the "+
+			"settings to, to validate them; it is never used to send a request"),
 		reasoned("pkgs/tracing/transport.go", clientDefaultHT, 1, "the base of the instrumented transport when the "+
 			"caller gives none: the seam wraps it, it is never used bare"),
 		reasoned(
@@ -213,8 +215,13 @@ func clientRules() []clientRule {
 		{pkg: pkgSarama, name: "NewSyncProducer", kind: clientKafka},
 		{pkg: pkgSarama, name: "NewAsyncProducer", kind: clientKafka},
 		{pkg: pkgSarama, name: "NewClient", kind: clientKafka},
+		{pkg: pkgSarama, name: "NewConsumer", kind: clientKafka},
+		{pkg: pkgSarama, name: "NewConsumerGroup", kind: clientKafka},
+		{pkg: pkgSarama, name: "NewClusterAdmin", kind: clientKafka},
+		{pkg: pkgSarama, name: "NewBroker", kind: clientKafka},
 		{pkg: "cloud.google.com/go/bigquery", name: funcNewClient, kind: clientBigQuery},
 		{pkg: pkgTeams, name: "NewTeamsClient", kind: clientTeams},
+		{pkg: pkgTeams, name: funcNewClient, kind: clientTeams},
 		{pkg: awsConfig, name: "LoadDefaultConfig", kind: clientAWS},
 		{pkg: "github.com/aws/aws-dax-go-v2/dax", name: funcNew, kind: clientAWS},
 		// the clients of the seam that are built without the providers: they carry no instrumentation
@@ -344,8 +351,13 @@ func kindOf(expr ast.Expr, isLit bool, names map[string]string) string {
 func clientsOf(t *testing.T, path string) (map[string]int, []string) {
 	t.Helper()
 
-	file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution)
+	file, err := parser.ParseFile(token.NewFileSet(), path, nil, parser.SkipObjectResolution|parser.ParseComments)
 	require.NoError(t, err)
+
+	// a generated file is no code that anyone writes: the guards of the repository skip it
+	if ast.IsGenerated(file) {
+		return nil, nil
+	}
 
 	return clientsInFile(t, file), aliasedClientImports(file)
 }
@@ -360,11 +372,19 @@ func clientsInFile(t *testing.T, file *ast.File) map[string]int {
 	ast.Inspect(file, func(node ast.Node) bool {
 		var kind string
 
-		switch n := node.(type) {
+		switch typed := node.(type) {
 		case *ast.CompositeLit:
-			kind = kindOf(n.Type, true, names)
+			kind = kindOf(typed.Type, true, names)
 		case *ast.SelectorExpr: // a call, a method value (f := sarama.NewClient) or a stored function: all count
-			kind = kindOf(n, false, names)
+			kind = kindOf(typed, false, names)
+		case *ast.CallExpr: // new(http.Client): a zero value, as a literal is
+			if fun, ok := typed.Fun.(*ast.Ident); ok && fun.Name == "new" && len(typed.Args) == 1 {
+				kind = kindOf(typed.Args[0], true, names)
+			}
+		case *ast.ValueSpec: // var c http.Client: a zero value (a pointer, *http.Client, is a reference)
+			if typed.Type != nil {
+				kind = kindOf(typed.Type, true, names)
+			}
 		}
 
 		if kind != "" {
@@ -580,6 +600,29 @@ func TestClients_Checker(t *testing.T) {
 		{
 			name: "helper as a method value", wantKind: clientDefaultHT, want: 1,
 			src: nethttp + "func f() { g := http.Get; _ = g }",
+		},
+		{
+			name: "new client and new transport", wantKind: clientHTTP, want: 2,
+			src: nethttp + "func f() { _ = new(http.Client); _ = new(http.Transport) }",
+		},
+		{
+			name:     "zero value variables",
+			wantKind: clientHTTP,
+			want:     3,
+			src:      nethttp + "var c http.Client\nfunc f() { var t http.Transport; var d, e http.Client; _, _, _ = t, d, e }",
+		},
+		{
+			name: "a pointer variable is a reference", wantKind: clientHTTP,
+			src: nethttp + "var c *http.Client",
+		},
+		{
+			name: "sarama consumers, admin and broker", wantKind: clientKafka, want: 4,
+			src: sarama + "func f() { sarama.NewConsumer(nil, nil); sarama.NewConsumerGroup(nil, \"\", nil); " +
+				"sarama.NewClusterAdmin(nil, nil); sarama.NewBroker(\"\") }",
+		},
+		{
+			name: "teams older constructor", wantKind: clientTeams, want: 1,
+			src: "import goteamsnotify \"" + teams + "\"\nfunc f() { _ = goteamsnotify.NewClient() }",
 		},
 		{
 			name: "zero client literal", wantKind: clientHTTP, want: 1,

@@ -5,6 +5,7 @@ import (
 	"go/parser"
 	"go/token"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -79,10 +80,8 @@ func jsonV2Params() map[string]int {
 	return map[string]int{"Marshal": 1, "MarshalWrite": 2, "Unmarshal": 2, "UnmarshalRead": 2}
 }
 
-// kitScope is what a file says about pkgs/jsonkit: the name under which it imports the package ("" when it does not),
-// and the names that it binds to a call of one of its functions (opts := jsonkit.Wire()).
+// kitScope is what a file says about pkgs/jsonkit: the name under which it imports the package ("" when it does not).
 type kitScope struct {
-	vars map[string]bool
 	name string
 }
 
@@ -103,10 +102,9 @@ func (k kitScope) isKitCall(expr ast.Expr) bool {
 	return ok && pkg.Name == k.name
 }
 
-// kitScopeOf reads the import of pkgs/jsonkit (under any name but a dot or a blank) and the names bound to a call of
-// it by a short variable declaration, an assignment or a var declaration.
+// kitScopeOf reads the import of pkgs/jsonkit (under any name but a dot or a blank).
 func kitScopeOf(file *ast.File) kitScope {
-	scope := kitScope{vars: map[string]bool{}}
+	scope := kitScope{}
 
 	for _, spec := range file.Imports {
 		if importPath, _ := strconv.Unquote(spec.Path.Value); importPath != jsonkitPath {
@@ -124,16 +122,28 @@ func kitScopeOf(file *ast.File) kitScope {
 		}
 	}
 
+	return scope
+}
+
+// kitBindings adds to vars the names that the statements of body bind to a call of pkgs/jsonkit by a short variable
+// declaration, an assignment or a var declaration. A nested function literal has its own scope: it is not entered.
+func kitBindings(body ast.Node, kit kitScope, vars map[string]bool) {
 	bind := func(names []ast.Expr, values []ast.Expr) {
 		for i, value := range values {
-			if id, ok := names[min(i, len(names)-1)].(*ast.Ident); ok && i < len(names) && scope.isKitCall(value) {
-				scope.vars[id.Name] = true
+			if i >= len(names) {
+				return
+			}
+
+			if id, ok := names[i].(*ast.Ident); ok && kit.isKitCall(value) {
+				vars[id.Name] = true
 			}
 		}
 	}
 
-	ast.Inspect(file, func(node ast.Node) bool {
+	ast.Inspect(body, func(node ast.Node) bool {
 		switch typed := node.(type) {
+		case *ast.FuncLit:
+			return false
 		case *ast.AssignStmt:
 			bind(typed.Lhs, typed.Rhs)
 		case *ast.ValueSpec:
@@ -147,15 +157,36 @@ func kitScopeOf(file *ast.File) kitScope {
 
 		return true
 	})
+}
 
-	return scope
+// scopeOfFunc is the names bound to a kit call inside the function: those of the enclosing scope that its parameters
+// and results do not shadow, plus its own bindings.
+func scopeOfFunc(typ *ast.FuncType, body *ast.BlockStmt, kit kitScope, outer map[string]bool) map[string]bool {
+	vars := maps.Clone(outer)
+
+	for _, list := range []*ast.FieldList{typ.Params, typ.Results} {
+		if list == nil {
+			continue
+		}
+
+		for _, field := range list.List {
+			for _, id := range field.Names {
+				delete(vars, id.Name)
+			}
+		}
+	}
+
+	kitBindings(body, kit, vars)
+
+	return vars
 }
 
 // hasKitOption says whether one of the arguments after the first params ones is an option set of pkgs/jsonkit: a call
 // of one of its functions (jsonkit.Wire(), the package found by its import path, under whatever name the file gives
-// it), or a name that the same file bound to such a call. nil, a call of another package, a name that comes from
-// anywhere else (a parameter, a field), and an option of encoding/json/v2 or jsontext given by hand are not.
-func hasKitOption(args []ast.Expr, params int, kit kitScope) bool {
+// it), or a name that the same function (or the package) bound to such a call. nil, a call of another package, a name
+// that comes from anywhere else (a parameter, a field), and an option of encoding/json/v2 or jsontext given by hand are
+// not.
+func hasKitOption(args []ast.Expr, params int, kit kitScope, vars map[string]bool) bool {
 	if len(args) <= params {
 		return false
 	}
@@ -167,7 +198,7 @@ func hasKitOption(args []ast.Expr, params int, kit kitScope) bool {
 				return true
 			}
 		case *ast.Ident:
-			if kit.vars[typed.Name] {
+			if vars[typed.Name] {
 				return true
 			}
 		}
@@ -186,8 +217,58 @@ func callsWithoutOptions(t *testing.T, path string, src any) []string {
 	file, err := parser.ParseFile(fset, path, src, parser.SkipObjectResolution)
 	require.NoError(t, err)
 
-	names := map[string]bool{}
+	names, found := jsonV2Names(file)
 	kit := kitScopeOf(file)
+
+	// the names bound at package level are seen by every function
+	global := map[string]bool{}
+
+	for _, decl := range file.Decls {
+		if gen, ok := decl.(*ast.GenDecl); ok {
+			kitBindings(gen, kit, global)
+		}
+	}
+
+	check := func(root ast.Node, vars map[string]bool) {
+		ast.Inspect(root, func(node ast.Node) bool {
+			switch typed := node.(type) {
+			case *ast.FuncLit:
+				if typed == root {
+					return true
+				}
+
+				inner := scopeOfFunc(typed.Type, typed.Body, kit, vars)
+				found = append(found, callsIn(fset, typed.Body, names, kit, inner)...)
+
+				return false
+			case *ast.CallExpr:
+				found = append(found, callProblem(fset, typed, names, kit, vars)...)
+			}
+
+			return true
+		})
+	}
+
+	for _, decl := range file.Decls {
+		switch typed := decl.(type) {
+		case *ast.FuncDecl:
+			if typed.Body != nil {
+				check(typed.Body, scopeOfFunc(typed.Type, typed.Body, kit, global))
+			}
+		case *ast.GenDecl:
+			check(typed, global)
+		}
+	}
+
+	return found
+}
+
+// jsonV2Names are the names under which the file imports encoding/json/v2, and the problem of a dot import, which the
+// guard does not follow.
+func jsonV2Names(file *ast.File) (map[string]bool, []string) {
+	names := map[string]bool{}
+
+	var problems []string
 
 	for _, spec := range file.Imports {
 		importPath, _ := strconv.Unquote(spec.Path.Value)
@@ -200,36 +281,60 @@ func callsWithoutOptions(t *testing.T, path string, src any) []string {
 			name = spec.Name.Name
 		}
 
+		if name == "." {
+			problems = append(problems, "dot import of encoding/json/v2: the guard does not follow it")
+		}
+
 		names[name] = true
 	}
 
+	return names, problems
+}
+
+// callsIn is the calls of the body that pass no option, with the names bound in vars.
+func callsIn(
+	fset *token.FileSet, body *ast.BlockStmt, names map[string]bool, kit kitScope, vars map[string]bool,
+) []string {
 	var found []string
 
-	ast.Inspect(file, func(node ast.Node) bool {
-		call, ok := node.(*ast.CallExpr)
-		if !ok {
-			return true
-		}
+	ast.Inspect(body, func(node ast.Node) bool {
+		switch typed := node.(type) {
+		case *ast.FuncLit:
+			inner := scopeOfFunc(typed.Type, typed.Body, kit, vars)
+			found = append(found, callsIn(fset, typed.Body, names, kit, inner)...)
 
-		sel, ok := call.Fun.(*ast.SelectorExpr)
-		if !ok {
-			return true
-		}
-
-		pkg, ok := sel.X.(*ast.Ident)
-		if !ok || !names[pkg.Name] {
-			return true
-		}
-
-		params, known := jsonV2Params()[sel.Sel.Name]
-		if known && !hasKitOption(call.Args, params, kit) {
-			found = append(found, sel.Sel.Name+" at line "+strconv.Itoa(fset.Position(call.Pos()).Line))
+			return false
+		case *ast.CallExpr:
+			found = append(found, callProblem(fset, typed, names, kit, vars)...)
 		}
 
 		return true
 	})
 
 	return found
+}
+
+// callProblem is the problem of one call, as "name at line" (nothing when it passes an option set of pkgs/jsonkit or
+// is no call of a function of encoding/json/v2 that takes options).
+func callProblem(
+	fset *token.FileSet, call *ast.CallExpr, names map[string]bool, kit kitScope, vars map[string]bool,
+) []string {
+	sel, ok := call.Fun.(*ast.SelectorExpr)
+	if !ok {
+		return nil
+	}
+
+	pkg, ok := sel.X.(*ast.Ident)
+	if !ok || !names[pkg.Name] {
+		return nil
+	}
+
+	params, known := jsonV2Params()[sel.Sel.Name]
+	if known && !hasKitOption(call.Args, params, kit, vars) {
+		return []string{sel.Sel.Name + " at line " + strconv.Itoa(fset.Position(call.Pos()).Line)}
+	}
+
+	return nil
 }
 
 // TestJSON_OptionsAreGiven fails for a call of encoding/json/v2 that has no option: the defaults of v2 differ from the
@@ -294,6 +399,7 @@ func TestCallsWithoutOptions(t *testing.T) {
 	const (
 		wantMarshalLine4   = "Marshal at line 4"
 		wantUnmarshalLine4 = "Unmarshal at line 4"
+		wantMarshalLine5   = "Marshal at line 5"
 		head               = "package p\nimport jsonv2 \"encoding/json/v2\"\nimport \"" + jsonkitPath + "\"\n"
 		pkgY               = "package p\nimport jsonv2 \"encoding/json/v2\"\nimport \"x/jsonkit\"\n"
 	)
@@ -316,6 +422,32 @@ func TestCallsWithoutOptions(t *testing.T) {
 		{
 			name: "a variable built from the sets",
 			src:  head + "func f() { opts := jsonkit.Wire(); _, _ = jsonv2.Marshal(1, opts) }",
+		},
+		{
+			name: "a name bound in another function is no binding here",
+			src: head + "func g() { opts := jsonkit.Wire(); _, _ = jsonv2.Marshal(1, opts) }\n" +
+				"func f(opts jsonv2.Options) { _, _ = jsonv2.Marshal(1, opts) }",
+			want: []string{"Marshal at line 5"},
+		},
+		{
+			name: "a parameter shadows a package variable",
+			src:  head + "var opts = jsonkit.Wire()\nfunc f(opts jsonv2.Options) { _, _ = jsonv2.Marshal(1, opts) }",
+			want: []string{wantMarshalLine5},
+		},
+		{
+			name: "a function literal with a parameter of a bound name",
+			src: head + "func f() { opts := jsonkit.Wire(); _, _ = jsonv2.Marshal(1, opts); " +
+				"_ = func(opts jsonv2.Options) { _, _ = jsonv2.Marshal(1, opts) } }",
+			want: []string{wantMarshalLine4},
+		},
+		{
+			name: "a function literal sees the name of its function",
+			src:  head + "func f() { opts := jsonkit.Wire(); _ = func() { _, _ = jsonv2.Marshal(1, opts) } }",
+		},
+		{
+			name: "a dot import",
+			src:  "package p\nimport . \"encoding/json/v2\"\nfunc f() { _, _ = Marshal(1) }",
+			want: []string{"dot import of encoding/json/v2: the guard does not follow it"},
 		},
 		{
 			name: "a package variable built from the sets",

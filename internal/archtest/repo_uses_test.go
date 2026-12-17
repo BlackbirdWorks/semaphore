@@ -153,7 +153,7 @@ func TestImportedUses_Otel(t *testing.T) {
 		},
 		{
 			name: "setting it is another call",
-			src:  "package p\nimport \"go.opentelemetry.io/otel\"\nfunc f() { otel.SetTracerProvider(nil) }",
+			src:  "package p\nimport \"go.opentelemetry.io/otel\"\nfunc f() { otel.SetErrorHandler(nil) }",
 		},
 	}
 
@@ -164,6 +164,17 @@ func TestImportedUses_Otel(t *testing.T) {
 			assert.Equal(t, tt.want, importedUses(t, "p.go", tt.src, otelPath, globalOtelNames()...))
 		})
 	}
+}
+
+func TestImportedUses_OtelSetters(t *testing.T) {
+	t.Parallel()
+
+	src := "package p\nimport \"go.opentelemetry.io/otel\"\nfunc f() { otel.SetTracerProvider(nil); " +
+		"otel.SetMeterProvider(nil); otel.SetTextMapPropagator(nil); otel.SetLogger(nil) }"
+
+	assert.Equal(t,
+		[]string{"otel.SetTracerProvider", "otel.SetMeterProvider", "otel.SetTextMapPropagator"},
+		importedUses(t, "p.go", src, otelPath, setterOtelNames()...))
 }
 
 func TestImportedUses(t *testing.T) {
@@ -222,6 +233,30 @@ func TestGlobalTracer_Repository(t *testing.T) {
 // globalOtelNames are the functions of the otel package that read the process-wide providers and propagator.
 func globalOtelNames() []string {
 	return []string{"GetTracerProvider", "Tracer", "GetMeterProvider", "Meter", "GetTextMapPropagator"}
+}
+
+// setterOtelNames are the functions of the otel package that replace the process-wide providers and propagator.
+func setterOtelNames() []string {
+	return []string{"SetTracerProvider", "SetMeterProvider", "SetTextMapPropagator"}
+}
+
+// TestGlobalOtelSetters_Repository fails when non-test code replaces the process-wide tracer provider, meter provider
+// or propagator anywhere but the one place that installs the providers of the relay (OtelService, in
+// internal/relay/api/opentelemetry/otel.go): a second caller would silently replace the relay's own. The list is
+// exact: a call removed fails it too.
+func TestGlobalOtelSetters_Repository(t *testing.T) {
+	t.Parallel()
+
+	const installer = "internal/relay/api/opentelemetry/otel.go: "
+
+	want := []string{
+		installer + "otel.SetTextMapPropagator", installer + "otel.SetTracerProvider",
+		installer + "otel.SetTracerProvider",
+	}
+
+	assert.Equal(t, want, repositoryUses(t, "", otelPath, setterOtelNames()...),
+		"only OtelService installs the global providers and propagator: give the code the injected tracing.Providers; "+
+			"if a call here went away, lower the list")
 }
 
 const otelhttpPath = "go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp"

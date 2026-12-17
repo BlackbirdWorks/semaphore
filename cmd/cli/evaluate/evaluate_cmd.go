@@ -5,7 +5,6 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
-	"log/slog"
 	"reflect"
 	"strings"
 
@@ -15,7 +14,6 @@ import (
 	retrieverinit "github.com/blackbirdworks/semaphore/cmd/cli/evaluate/retrieverconf/init"
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
-	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
 const (
@@ -246,8 +244,6 @@ func runEvaluate(
 	}
 
 	r := built.Retriever
-	// the logger of the command goes into the context once: the retriever pulls it from there
-	ctx = logctx.With(ctx, slog.Default())
 
 	result, err := Evaluate(ctx, r, flagFormat, flag, evalCtx)
 	if err != nil {

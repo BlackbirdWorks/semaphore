@@ -544,7 +544,7 @@ func (s *OtelService) built() *propagationOnce {
 // env is the function that reads the environment of the service.
 func (s *OtelService) env() func(string) string {
 	if s == nil {
-		return os.Getenv
+		return envReader(nil)
 	}
 
 	return envReader(s.getenv)

@@ -1,6 +1,7 @@
 package archtest_test
 
 import (
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -23,21 +24,23 @@ const (
 	ambientHostname = "host name of the machine"
 	ambientLogger   = "default logger of the process"
 
-	importOS   = "os"
-	importSlog = "log/slog"
+	importOS      = "os"
+	importSlog    = "log/slog"
+	importSyscall = "syscall"
+
+	nameError = "Error"
 
 	fileRelayApp = "cmd/relayproxy/relayapp/relay.go"
 
-	reasonEnvDefault = "the default of an injected getenv or lookup: the process environment is read here only when " +
-		"the caller gives none"
+	reasonEnvDefault = "the fallback of an injected getenv or lookup: the process environment is read here only when " +
+		"the caller gives none (the relay injects its own, see storebuild.GCS and storebuild.ConfigMap)"
 	reasonEnvEdge = "the edge of the program: the process environment is handed down from here"
 	reasonHostDef = "the default of the Hostname field: the name of the machine is read only when the caller sets none"
-	reasonOtelEnv = "two defaults of the getenv of the OpenTelemetry service, and four Setenv or Unsetenv calls that " +
-		"hand the settings to the OpenTelemetry SDK, which reads only the process environment"
+	reasonOtelEnv = "the one default of the getenv of the OpenTelemetry service (envReader), and four Setenv or " +
+		"Unsetenv calls that hand the settings to the OpenTelemetry SDK, which reads only the process environment"
 	reasonCertHost    = "the default of the Hostname function of the certificate config"
 	reasonLogFallback = "logctx.From falls back to the default logger when the context carries none: the one place " +
 		"of that fallback"
-	reasonLogEdge = "the CLI puts the logger of the process into the context of the command once, at its edge"
 )
 
 // ambientSite is a product file that may read an ambient value directly: the references it holds, and why.
@@ -55,7 +58,7 @@ func ambientAllowed() map[[2]string]ambientSite {
 		{"cmd/cli/segment/deps.go", ambientEnv}:                                        {reasonEnvEdge, 1},
 		{"cmd/relayproxy/main.go", ambientEnv}:                                         {reasonEnvEdge, 1},
 		{fileRelayApp, ambientEnv}:                                                     {reasonEnvDefault, 1},
-		{"internal/relay/api/opentelemetry/otel.go", ambientEnv}:                       {reasonOtelEnv, 6},
+		{"internal/relay/api/opentelemetry/otel.go", ambientEnv}:                       {reasonOtelEnv, 5},
 		{"internal/relay/flagsource/objectstore/configmapstore/access.go", ambientEnv}: {reasonEnvDefault, 1},
 		{"internal/relay/flagsource/objectstore/gcsstore/gcsstore.go", ambientEnv}:     {reasonEnvDefault, 1},
 		{fileRelayApp, ambientHostname}:                                                {reasonHostDef, 1},
@@ -66,8 +69,6 @@ func ambientAllowed() map[[2]string]ambientSite {
 		{"notifier/microsoftteamsnotifier/notifier.go", ambientHostname}:               {reasonHostDef, 1},
 		{"notifier/slacknotifier/notifier.go", ambientHostname}:                        {reasonHostDef, 1},
 		{"notifier/webhooknotifier/notifier.go", ambientHostname}:                      {reasonHostDef, 1},
-		{"cmd/cli/evaluate/evaluate_cmd.go", ambientLogger}:                            {reasonLogEdge, 1},
-		{"cmd/cli/helper/print_output.go", ambientLogger}:                              {reasonLogEdge, 1},
 		{"pkgs/logctx/logctx.go", ambientLogger}:                                       {reasonLogFallback, 1},
 	}
 }
@@ -77,9 +78,15 @@ func ambientFuncs() map[string]map[string]string {
 	return map[string]map[string]string{
 		importOS: {
 			"Getenv": ambientEnv, "LookupEnv": ambientEnv, "Setenv": ambientEnv, "Unsetenv": ambientEnv,
-			"Environ": ambientEnv, "Hostname": ambientHostname,
+			"Environ": ambientEnv, "ExpandEnv": ambientEnv, "Clearenv": ambientEnv, "Hostname": ambientHostname,
 		},
-		importSlog: {"Default": ambientLogger},
+		importSyscall: {"Getenv": ambientEnv},
+		// the functions of the package use the default logger, and SetDefault changes it
+		importSlog: {
+			"Default": ambientLogger, "SetDefault": ambientLogger, "Info": ambientLogger, "Warn": ambientLogger,
+			nameError: ambientLogger, "Debug": ambientLogger, "Log": ambientLogger, "LogAttrs": ambientLogger,
+			"With": ambientLogger,
+		},
 	}
 }
 
@@ -110,9 +117,9 @@ func ambientImports(file *ast.File) (map[string]string, []string) {
 
 // ambientReadsIn counts the references to the watched functions in a file, by kind: a call, a method value
 // (f := [os.Getenv]), a function passed as an argument and a package variable (var getenv = [os.Getenv]) all count.
-func ambientReadsIn(file *ast.File) (map[string]int, []string) {
+func ambientReadsIn(fset *token.FileSet, file *ast.File) (map[string][]int, []string) {
 	names, refused := ambientImports(file)
-	counts := map[string]int{}
+	lines := map[string][]int{}
 
 	ast.Inspect(file, func(node ast.Node) bool {
 		sel, ok := node.(*ast.SelectorExpr)
@@ -126,22 +133,22 @@ func ambientReadsIn(file *ast.File) (map[string]int, []string) {
 		}
 
 		if kind, found := ambientFuncs()[names[pkg.Name]][sel.Sel.Name]; found {
-			counts[kind]++
+			lines[kind] = append(lines[kind], fset.Position(sel.Pos()).Line)
 		}
 
 		return true
 	})
 
-	return counts, refused
+	return lines, refused
 }
 
 // ambientReads counts, per file and kind, the ambient reads of the non-test code of root, and lists the aliased
 // imports.
-func ambientReads(t *testing.T, root string) (map[[2]string]int, []string) {
+func ambientReads(t *testing.T, root string) (map[[2]string][]int, []string) {
 	t.Helper()
 
 	skipped := clientSkipped()
-	found := map[[2]string]int{}
+	found := map[[2]string][]int{}
 
 	var refused []string
 
@@ -166,12 +173,19 @@ func ambientReads(t *testing.T, root string) (map[[2]string]int, []string) {
 			return nil
 		}
 
-		file, parseErr := parser.ParseFile(token.NewFileSet(), path, nil, 0)
+		fset := token.NewFileSet()
+
+		file, parseErr := parser.ParseFile(fset, path, nil, parser.ParseComments)
 		require.NoError(t, parseErr)
 
-		counts, bad := ambientReadsIn(file)
-		for kind, count := range counts {
-			found[[2]string{rel, kind}] = count
+		// a generated file is no code that anyone writes: the guards of the repository skip it
+		if ast.IsGenerated(file) {
+			return nil
+		}
+
+		lines, bad := ambientReadsIn(fset, file)
+		for kind, at := range lines {
+			found[[2]string{rel, kind}] = at
 		}
 
 		for _, entryBad := range bad {
@@ -208,9 +222,50 @@ func TestAmbient_Repository(t *testing.T) {
 		want[key] = site.count
 	}
 
-	assert.Equal(t, want, found,
-		"take the value from the caller (an injected getenv or lookup, a Hostname field, the logger of the context); "+
-			"a default at the edge of the program may be listed in ambientAllowed with its reason")
+	for _, problem := range ambientProblems(want, found) {
+		assert.Fail(t, problem)
+	}
+}
+
+// ambientProblems is the difference between the list and what the scan found, one line for each file and kind that
+// differs: for an increase, the line of each read and what to do; for a decrease, where to lower the count.
+func ambientProblems(want map[[2]string]int, found map[[2]string][]int) []string {
+	var problems []string
+
+	keys := map[[2]string]bool{}
+	for key := range want {
+		keys[key] = true
+	}
+
+	for key := range found {
+		keys[key] = true
+	}
+
+	for key := range keys {
+		got, listed := len(found[key]), want[key]
+
+		switch {
+		case got > listed:
+			places := make([]string, 0, got)
+			for _, line := range found[key] {
+				places = append(places, key[0]+":"+strconv.Itoa(line))
+			}
+
+			problems = append(
+				problems,
+				fmt.Sprintf("%s: %d reads of the %s, the list says %d (%s): take the value from "+
+					"the injected getenv or lookup, the Hostname field or the logger of the context", key[0], got, key[1],
+					listed, strings.Join(places, ", ")),
+			)
+		case got < listed:
+			problems = append(problems, fmt.Sprintf("%s: %d reads of the %s, the list says %d: lower the count (or "+
+				"remove the entry when it is 0) in ambientAllowed", key[0], got, key[1], listed))
+		}
+	}
+
+	slices.Sort(problems)
+
+	return problems
 }
 
 // The checker counts every reference, refuses an aliased or dot import, and ignores a shadowing variable.
@@ -244,6 +299,22 @@ func TestAmbient_Checker(t *testing.T) {
 			name: "function value as an argument", wantLogger: 1,
 			src: "import \"log/slog\"\nfunc h(func() *slog.Logger) {}\nfunc f() { h(slog.Default) }",
 		},
+		{
+			name:       "package functions of slog",
+			wantLogger: 8,
+			src: "import \"log/slog\"\nfunc f() { slog.Info(\"\"); slog.Warn(\"\"); slog.Error(\"\"); slog.Debug(\"\"); " +
+				"slog.Log(nil, 0, \"\"); slog.LogAttrs(nil, 0, \"\"); _ = slog.With(); slog.SetDefault(nil) }",
+		},
+		{
+			name: "slog types and constructors",
+			src:  "import \"log/slog\"\nfunc f() { _ = slog.New(nil); _ = slog.LevelInfo }",
+		},
+		{name: "syscall getenv", src: "import \"syscall\"\nfunc f() { _, _ = syscall.Getenv(\"A\") }", wantEnv: 1},
+		{
+			name:    "expand and clear",
+			src:     "import \"os\"\nfunc f() { _ = os.ExpandEnv(\"$A\"); os.Clearenv() }",
+			wantEnv: 2,
+		},
 		{name: "other functions", src: "import \"os\"\nfunc f() { _, _ = os.ReadFile(\"a\"); _ = os.Args }"},
 		{name: "local variable named os", src: "func f() { os := struct{ Getenv func() }{}; os.Getenv() }"},
 		{name: "aliased import", src: "import e \"os\"\nfunc f() { _ = e.Getenv(\"A\") }", wantRefused: 1},
@@ -257,12 +328,41 @@ func TestAmbient_Checker(t *testing.T) {
 			file, err := parser.ParseFile(token.NewFileSet(), "p.go", "package p\n\n"+tcase.src, 0)
 			require.NoError(t, err)
 
-			counts, refused := ambientReadsIn(file)
+			lines, refused := ambientReadsIn(token.NewFileSet(), file)
 
-			assert.Equal(t, tcase.wantEnv, counts[ambientEnv])
-			assert.Equal(t, tcase.wantHost, counts[ambientHostname])
-			assert.Equal(t, tcase.wantLogger, counts[ambientLogger])
+			assert.Len(t, lines[ambientEnv], tcase.wantEnv)
+			assert.Len(t, lines[ambientHostname], tcase.wantHost)
+			assert.Len(t, lines[ambientLogger], tcase.wantLogger)
 			assert.Len(t, refused, tcase.wantRefused)
 		})
 	}
+}
+
+// The message names the file, the kind and the counts, gives the line of every read for an increase, and says where to
+// lower the list for a decrease; a file that matches is not named.
+func TestAmbient_Problems(t *testing.T) {
+	t.Parallel()
+
+	want := map[[2]string]int{
+		{"one.go", ambientEnv}: 1, {"two.go", ambientEnv}: 2, {"three.go", ambientHostname}: 1,
+	}
+	found := map[[2]string][]int{
+		{"one.go", ambientEnv}: {4}, {"two.go", ambientEnv}: {3, 9, 12}, {"four.go", ambientLogger}: {7},
+	}
+
+	got := ambientProblems(want, found)
+
+	wantProblems := []string{
+		"two.go: 3 reads of the environment variable of the process, the list says 2 (two.go:3, two.go:9, " +
+			"two.go:12): take the " +
+			"value from the injected getenv or lookup, the Hostname field or the logger of the context",
+		"three.go: 0 reads of the host name of the machine, the list says 1: lower the count (or remove the entry when it " +
+			"is 0) in ambientAllowed",
+		"four.go: 1 reads of the default logger of the process, the list says 0 (four.go:7): take the value from the " +
+			"injected getenv or lookup, the Hostname field or the logger of the context",
+	}
+
+	slices.Sort(wantProblems)
+
+	assert.Equal(t, wantProblems, got)
 }
