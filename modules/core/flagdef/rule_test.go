@@ -735,10 +735,10 @@ func TestRule_MergeRules(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name         string
 		originalRule flagdef.Rule
 		updatedRule  flagdef.Rule
 		want         flagdef.Rule
+		name         string
 	}{
 		{
 			name: "merge simple rule",
@@ -1004,8 +1004,8 @@ func TestRule_RequiresBucketing(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name     string
 		rule     flagdef.Rule
+		name     string
 		expected bool
 	}{
 		{

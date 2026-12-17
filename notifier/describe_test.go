@@ -817,7 +817,6 @@ func TestDescribeChanges_coversEveryField(t *testing.T) {
 				"Percentages",
 				"ProgressiveRollout",
 				"Query",
-				"QueryHash",
 				"Resolved",
 				"VariationResult",
 			},
