@@ -123,7 +123,7 @@ func TestOS_RestoreDiscardsIrregularFilesWithoutBlocking(t *testing.T) {
 			require.NoError(t, os.Remove(victim))
 			tt.replace(t, victim)
 
-			store, err := statedir.New(statedir.Config{Dir: dir})
+			store, err := statedir.New(t.Context(), statedir.Config{Dir: dir})
 			require.NoError(t, err)
 
 			// no deferred Close: a restore that blocks on a FIFO holds the store, and the test must fail, not hang
@@ -135,7 +135,7 @@ func TestOS_RestoreDiscardsIrregularFilesWithoutBlocking(t *testing.T) {
 			done := make(chan result, 1)
 
 			go func() {
-				restored, restoreErr := store.Hooks().Restore()
+				restored, restoreErr := store.Hooks().Restore(t.Context())
 				done <- result{restored, restoreErr}
 			}()
 
@@ -182,12 +182,12 @@ func TestOS_RoundTripAndModes(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, entries, 2, "no temporary file is left behind")
 
-	store, err := statedir.New(statedir.Config{Dir: dir})
+	store, err := statedir.New(t.Context(), statedir.Config{Dir: dir})
 	require.NoError(t, err)
 
 	defer func() { require.NoError(t, store.Close()) }()
 
-	restored, err := store.Hooks().Restore()
+	restored, err := store.Hooks().Restore(t.Context())
 	require.NoError(t, err)
 	assertRestored(
 		t,
@@ -220,7 +220,7 @@ func TestOS_AcceptsOrRefusesAnExistingDirectoryByItsMode(t *testing.T) {
 			require.NoError(t, os.Mkdir(dir, 0o700))
 			require.NoError(t, os.Chmod(dir, tt.mode))
 
-			store, err := statedir.New(statedir.Config{Dir: dir})
+			store, err := statedir.New(t.Context(), statedir.Config{Dir: dir})
 			require.ErrorIs(t, err, tt.wantErr)
 
 			if store != nil {
@@ -298,7 +298,7 @@ func TestOS_RefusesWhatItCannotOwn(t *testing.T) {
 			root := t.TempDir()
 			dir := tt.prepare(t, root)
 
-			_, err := statedir.New(statedir.Config{Dir: dir})
+			_, err := statedir.New(t.Context(), statedir.Config{Dir: dir})
 			require.ErrorIs(t, err, statedir.ErrUnsafe)
 
 			// nothing was written through the link
@@ -315,15 +315,15 @@ func TestOS_SecondProcessIsRefused(t *testing.T) {
 
 	dir := filepath.Join(t.TempDir(), "state")
 
-	first, err := statedir.New(statedir.Config{Dir: dir})
+	first, err := statedir.New(t.Context(), statedir.Config{Dir: dir})
 	require.NoError(t, err)
 
-	_, err = statedir.New(statedir.Config{Dir: dir})
+	_, err = statedir.New(t.Context(), statedir.Config{Dir: dir})
 	require.ErrorIs(t, err, statedir.ErrLocked)
 
 	require.NoError(t, first.Close())
 
-	second, err := statedir.New(statedir.Config{Dir: dir})
+	second, err := statedir.New(t.Context(), statedir.Config{Dir: dir})
 	require.NoError(t, err, "the lock is released with the directory")
 	require.NoError(t, second.Close())
 }
@@ -495,13 +495,13 @@ func TestOS_AnyWriteThatDoesNotCompleteOpensTheDirectoryAgainByPath(t *testing.T
 			assert.Equal(t, before, treeImage(t, rejected), "the rejected directory is byte-identical")
 			run.close()
 
-			store, err := statedir.New(statedir.Config{Dir: dir})
+			store, err := statedir.New(t.Context(), statedir.Config{Dir: dir})
 			require.ErrorIs(t, err, tt.wantNewErr)
 
 			got := nothingRestored()
 
 			if store != nil {
-				restored, restoreErr := store.Hooks().Restore()
+				restored, restoreErr := store.Hooks().Restore(t.Context())
 				require.NoError(t, restoreErr)
 
 				got = summaryOf(restored)
@@ -533,7 +533,7 @@ func TestOS_AParentThatCannotBeReadDoesNotDisableThePersistence(t *testing.T) {
 
 	dir := filepath.Join(parent, "state")
 
-	store, hooks, reason := statedir.OpenOrDisable(statedir.Config{Dir: dir})
+	store, hooks, reason := statedir.OpenOrDisable(t.Context(), statedir.Config{Dir: dir})
 	require.Empty(t, reason)
 	require.NotNil(t, store)
 
@@ -563,12 +563,12 @@ func TestOS_AParentThatCannotBeReadDoesNotDisableThePersistence(t *testing.T) {
 
 	require.NoError(t, store.Close())
 
-	again, err := statedir.New(statedir.Config{Dir: dir})
+	again, err := statedir.New(t.Context(), statedir.Config{Dir: dir})
 	require.NoError(t, err)
 
 	defer func() { require.NoError(t, again.Close()) }()
 
-	restored, err := again.Hooks().Restore()
+	restored, err := again.Hooks().Restore(t.Context())
 	require.NoError(t, err)
 	assertRestored(t, wantRestored{etag: etagOne, snapshot: snapshotOne, objects: []string{contentAlpha}}, restored)
 }
@@ -723,7 +723,7 @@ func refusalModes() []refusalMode {
 
 			watch := cause.prepare(t, path)
 			before := imagesOf(t, watch)
-			store, err := statedir.New(statedir.Config{Dir: path})
+			store, err := statedir.New(t.Context(), statedir.Config{Dir: path})
 
 			if store != nil {
 				require.NoError(t, store.Close())
@@ -736,7 +736,7 @@ func refusalModes() []refusalMode {
 
 			watch := cause.prepare(t, path)
 			before := imagesOf(t, watch)
-			store, _, reason := statedir.OpenOrDisable(statedir.Config{Dir: path})
+			store, _, reason := statedir.OpenOrDisable(t.Context(), statedir.Config{Dir: path})
 
 			if store != nil {
 				require.NoError(t, store.Close())
@@ -910,14 +910,14 @@ func runLockRace(
 	secondDone := make(chan result, 1)
 
 	go func() {
-		store, err := statedir.New(statedir.Config{FS: first, Dir: dir})
+		store, err := statedir.New(t.Context(), statedir.Config{FS: first, Dir: dir})
 		firstDone <- result{store, err}
 	}()
 
 	await(firstLocked)
 
 	go func() {
-		store, err := statedir.New(statedir.Config{FS: second, Dir: dir})
+		store, err := statedir.New(t.Context(), statedir.Config{FS: second, Dir: dir})
 		secondDone <- result{store, err}
 	}()
 
@@ -976,7 +976,7 @@ func sortedNames(t *testing.T, dir string) []string {
 func assertLockAtPath(t *testing.T, dir string) {
 	t.Helper()
 
-	third, err := statedir.New(statedir.Config{FS: statedir.NewOSFS(), Dir: dir})
+	third, err := statedir.New(t.Context(), statedir.Config{FS: statedir.NewOSFS(), Dir: dir})
 
 	require.ErrorIs(t, err, statedir.ErrLocked, "a third opener is refused while the second holds the directory")
 	assert.Nil(t, third)

@@ -3,8 +3,10 @@ package flagfile
 import (
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"strings"
+	"syscall"
 
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/modules/core/legacy"
@@ -42,6 +44,19 @@ type File struct {
 	Data []byte
 }
 
+// Reader reads flag files through the seams of its fields; the zero value reads the files of the machine and reports
+// nothing.
+type Reader struct {
+	// ReadFile reads a file; nil is [os.ReadFile].
+	ReadFile func(name string) ([]byte, error)
+	// Stat tells whether a file exists; nil is [os.Stat]. A default location is only asked for it after a read
+	// that was refused: a file that exists stops the search, a path that cannot be looked at (a folder before it
+	// cannot be entered) is skipped.
+	Stat func(name string) (fs.FileInfo, error)
+	// Warner receives the use of a legacy file name; nil drops it.
+	Warner *legacy.Warner
+}
+
 // LoadConfigFile reads the flag file at inputFilePath, or the first one found in defaultLocations (the
 // default locations when nil), and parses it. The use of the legacy file name is reported through warner.
 func LoadConfigFile(
@@ -49,7 +64,12 @@ func LoadConfigFile(
 	defaultLocations []string,
 	warner *legacy.Warner,
 ) (map[string]dto.DTO, error) {
-	file, err := Read(inputFilePath, configFormat, defaultLocations, warner)
+	return Reader{Warner: warner}.Load(inputFilePath, configFormat, defaultLocations)
+}
+
+// Load is [LoadConfigFile] through r.
+func (r Reader) Load(inputFilePath, configFormat string, defaultLocations []string) (map[string]dto.DTO, error) {
+	file, err := r.Read(inputFilePath, configFormat, defaultLocations)
 	if err != nil {
 		return nil, err
 	}
@@ -69,6 +89,12 @@ func Read(
 	defaultLocations []string,
 	warner *legacy.Warner,
 ) (File, error) {
+	return Reader{Warner: warner}.Read(inputFilePath, configFormat, defaultLocations)
+}
+
+// Read is [Read] through r. A file is found by reading it: there is no check that comes before the read, so a file
+// that is replaced between the two cannot be read in the other state.
+func (r Reader) Read(inputFilePath, configFormat string, defaultLocations []string) (File, error) {
 	if defaultLocations == nil {
 		defaultLocations = DefaultLocations()
 	}
@@ -82,33 +108,17 @@ func Read(
 	}
 
 	if inputFilePath != "" {
-		_, err := os.Stat(inputFilePath)
-		if err != nil {
+		file, err := r.readConfigFile(inputFilePath, configFormat)
+		if errors.Is(err, fs.ErrNotExist) {
 			return File{}, fmt.Errorf("%w %s", errImpossibleToFindConfig, inputFilePath)
 		}
 
-		return readConfigFile(inputFilePath, configFormat)
+		return file, err
 	}
 
-	for _, location := range defaultLocations {
-		for _, filename := range fileNames {
-			for _, ext := range supportedExtensions {
-				configFile := fmt.Sprintf("%s%s.%s", location, filename, ext)
-
-				_, err := os.Stat(configFile)
-				if err != nil {
-					continue
-				}
-
-				if filename != fileNames[0] {
-					warner.Warn(legacy.KindFlagFile, fmt.Sprintf(
-						"the flag file %s uses the legacy name %s, it is still accepted, rename it to %s.%s",
-						configFile, filename, fileNames[0], ext))
-				}
-
-				return readConfigFile(configFile, ext)
-			}
-		}
+	file, found, err := r.scan(defaultLocations, fileNames, supportedExtensions)
+	if found || err != nil {
+		return file, err
 	}
 
 	return File{}, fmt.Errorf("%w [%s]", errImpossibleToFindConfigFile,
@@ -116,8 +126,78 @@ func Read(
 	)
 }
 
-func readConfigFile(configFile, configFormat string) (File, error) {
-	dat, err := os.ReadFile(configFile)
+// scan reads the first flag file of the locations, in the order of the locations, the names and the extensions.
+func (r Reader) scan(locations, fileNames, extensions []string) (File, bool, error) {
+	for _, location := range locations {
+		for _, filename := range fileNames {
+			for _, ext := range extensions {
+				configFile := fmt.Sprintf("%s%s.%s", location, filename, ext)
+
+				file, skip, err := r.tryDefault(configFile, ext)
+				if skip {
+					continue
+				}
+
+				if err != nil {
+					return File{}, false, err
+				}
+
+				if filename != fileNames[0] {
+					r.Warner.Warn(legacy.KindFlagFile, fmt.Sprintf(
+						"the flag file %s uses the legacy name %s, it is still accepted, rename it to %s.%s",
+						configFile, filename, fileNames[0], ext))
+				}
+
+				return file, true, nil
+			}
+		}
+	}
+
+	return File{}, false, nil
+}
+
+// tryDefault reads a file of a default location. skip is true when the file is not there: it does not exist, a part
+// of its path is a file, or a folder before it cannot be entered.
+func (r Reader) tryDefault(configFile, ext string) (File, bool, error) {
+	file, err := r.readConfigFile(configFile, ext)
+
+	switch {
+	case errors.Is(err, fs.ErrNotExist), errors.Is(err, syscall.ENOTDIR):
+		return File{}, true, nil
+	case errors.Is(err, fs.ErrPermission) && !r.exists(configFile):
+		return File{}, true, nil
+	}
+
+	return file, false, err
+}
+
+// exists tells whether the file can be looked at.
+func (r Reader) exists(name string) bool {
+	stat := r.Stat
+	if stat == nil {
+		stat = os.Stat
+	}
+
+	_, err := stat(name)
+
+	return err == nil
+}
+
+func (r Reader) readFile(name string) ([]byte, error) {
+	if r.ReadFile != nil {
+		return r.ReadFile(name)
+	}
+
+	data, err := os.ReadFile(name)
+	if err != nil {
+		return nil, fmt.Errorf("%w", err)
+	}
+
+	return data, nil
+}
+
+func (r Reader) readConfigFile(configFile, configFormat string) (File, error) {
+	dat, err := r.readFile(configFile)
 	if err != nil {
 		return File{}, fmt.Errorf("read config file %s: %w", configFile, err)
 	}

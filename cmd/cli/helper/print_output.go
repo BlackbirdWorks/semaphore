@@ -94,17 +94,17 @@ func PrintFatal(printer *PrefixPrinter, exit func(int), err error) {
 }
 
 // LegacyWarner returns the Warner of a CLI command: the use of a legacy name is logged once, through
-// the default logger of the process.
-func LegacyWarner() *legacy.Warner {
-	return LegacyWarnerTo(slog.Default)
+// the default logger of the process, with ctx.
+func LegacyWarner(ctx context.Context) *legacy.Warner {
+	return LegacyWarnerTo(ctx, slog.Default)
 }
 
 // LegacyWarnerTo is LegacyWarner with the logger it writes to: logger is called for every warning, so a
 // default logger replaced after the warner was built is still honoured.
-func LegacyWarnerTo(logger func() *slog.Logger) *legacy.Warner {
+func LegacyWarnerTo(ctx context.Context, logger func() *slog.Logger) *legacy.Warner {
 	return legacy.NewWarner(func(kind, message string) {
 		logger().LogAttrs(
-			context.Background(),
+			ctx,
 			slog.LevelWarn,
 			"legacy name used",
 			slog.String("legacyName", kind),

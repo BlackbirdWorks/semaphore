@@ -139,7 +139,7 @@ func TestLegacyWarner(t *testing.T) {
 				},
 			}))
 
-			w := helper.LegacyWarnerTo(func() *slog.Logger { return logger })
+			w := helper.LegacyWarnerTo(t.Context(), func() *slog.Logger { return logger })
 			for _, k := range tt.kinds {
 				w.Warn(k, "legacy name "+k)
 			}

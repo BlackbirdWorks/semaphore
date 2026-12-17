@@ -367,10 +367,11 @@ func start(ctx context.Context, cfg *bootstrap.Config, opts *Options) (*relay, e
 	}
 
 	// OpenTelemetry starts before the core: the clients of the core are built with its providers
-	otelService := startTelemetry(ctx, &settings.Telemetry)
+	getenv := environmentOf(opts)
+	otelService := startTelemetry(ctx, &settings.Telemetry, getenv)
 
 	//nolint:contextcheck // coreDeps builds AfterSwap hooks (Revalidate) without an operation context
-	deps := coreDeps(opts, logger, streams, metrics)
+	deps := coreDeps(opts, logger, streams, metrics, getenv)
 	deps.Tracing = otelService.Providers()
 
 	// the lifetime of the core and of the server ends with their own stop, not with the signal
@@ -835,14 +836,14 @@ func wireStreams(deps *relaycore.Deps, streams *corehttp.Streams) {
 
 // coreDeps are the dependencies of the core that the startup wiring gives it: the logger, the secrets, the streams and
 // the registry of the metrics.
-func coreDeps(opts *Options, logger *slog.Logger, streams *corehttp.Streams, metrics *metric.Metrics) relaycore.Deps {
+func coreDeps(
+	opts *Options, logger *slog.Logger, streams *corehttp.Streams, metrics *metric.Metrics, getenv func(string) string,
+) relaycore.Deps {
 	deps := opts.Deps
 	deps.Logger = logger
 	deps.Secrets = opts.Load
 
-	if deps.Getenv == nil {
-		deps.Getenv = os.Getenv
-	}
+	deps.Getenv = getenv
 
 	// the name of the machine is read once, here, and handed down
 	if deps.Hostname == "" {
@@ -858,16 +859,38 @@ func coreDeps(opts *Options, logger *slog.Logger, streams *corehttp.Streams, met
 	return deps
 }
 
+// environmentOf is the environment that the relay reads for OpenTelemetry: the Getenv of the dependencies when the
+// caller set one, else the lookup of the environment that Main was given (the process reads its own only in main.go),
+// else the variables of the process.
+func environmentOf(opts *Options) func(string) string {
+	switch {
+	case opts.Deps.Getenv != nil:
+		return opts.Deps.Getenv
+	case opts.Load.LookupEnv != nil:
+		lookup := opts.Load.LookupEnv
+
+		return func(name string) string {
+			value, _ := lookup(name)
+
+			return value
+		}
+	default:
+		return os.Getenv
+	}
+}
+
 // startTelemetry starts OpenTelemetry from the settings of the bootstrap file and the OTEL_* variables, and makes its
 // providers the process-wide ones: the startup wiring is the only place that does. A failure is logged and the relay
 // goes on without that signal, as OpenTelemetry is not mandatory.
-func startTelemetry(ctx context.Context, settings *opentelemetry.Settings) *opentelemetry.OtelService {
+func startTelemetry(
+	ctx context.Context, settings *opentelemetry.Settings, getenv func(string) string,
+) *opentelemetry.OtelService {
 	logger := logctx.From(ctx)
 
 	// the endpoint and the sampler of the bootstrap file go to the environment that the SDK reads, once, before Init
-	opentelemetry.ExportEnvironment(os.Getenv, settings)
+	opentelemetry.ExportEnvironment(getenv, settings)
 
-	service := opentelemetry.NewOtelService(opentelemetry.WithGetenv(os.Getenv))
+	service := opentelemetry.NewOtelService(opentelemetry.WithGetenv(getenv))
 	// the start of the relay may end before the service does
 	ctx = context.WithoutCancel(ctx)
 

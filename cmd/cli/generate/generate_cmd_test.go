@@ -63,7 +63,7 @@ func TestGenerateCmd(t *testing.T) {
 
 			var stdout, stderr bytes.Buffer
 
-			err := generate.Run(tt.args, &helper.Streams{Stdout: &stdout, Stderr: &stderr})
+			err := generate.Run(t.Context(), tt.args, &helper.Streams{Stdout: &stdout, Stderr: &stderr})
 
 			if tt.wantErr {
 				require.Error(t, err)

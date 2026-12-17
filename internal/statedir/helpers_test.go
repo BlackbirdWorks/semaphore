@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"log/slog"
 	"maps"
 	"os"
 	"path"
@@ -22,6 +23,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/cachestate"
 	"github.com/blackbirdworks/semaphore/internal/statedir"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
 const (
@@ -108,7 +110,8 @@ type running struct {
 	once   sync.Once
 }
 
-func openStore(tb testing.TB, fsys statedir.FS, cfg statedir.Config) *running {
+// openStore opens a store; a logger, when given, is the one of the context that the store is opened with.
+func openStore(tb testing.TB, fsys statedir.FS, cfg statedir.Config, loggers ...*slog.Logger) *running {
 	tb.Helper()
 
 	cfg.FS = fsys
@@ -116,7 +119,12 @@ func openStore(tb testing.TB, fsys statedir.FS, cfg statedir.Config) *running {
 		cfg.Dir = stateDirName
 	}
 
-	store, err := statedir.New(cfg)
+	openCtx := tb.Context()
+	if len(loggers) > 0 {
+		openCtx = logctx.With(openCtx, loggers[0])
+	}
+
+	store, err := statedir.New(openCtx, cfg)
 	require.NoError(tb, err)
 
 	ctx, cancel := context.WithCancel(tb.Context())
@@ -180,12 +188,12 @@ func restoreOf(
 ) (*cachestate.Restored, cachestate.StateStatus, error) {
 	tb.Helper()
 
-	store, err := statedir.New(statedir.Config{FS: fsys, Dir: stateDirName})
+	store, err := statedir.New(tb.Context(), statedir.Config{FS: fsys, Dir: stateDirName})
 	require.NoError(tb, err)
 
 	defer func() { require.NoError(tb, store.Close()) }()
 
-	restored, err := store.Hooks().Restore()
+	restored, err := store.Hooks().Restore(tb.Context())
 
 	return restored, store.Hooks().StateStatus(), err
 }

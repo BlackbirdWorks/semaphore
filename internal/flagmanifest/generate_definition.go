@@ -7,46 +7,21 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/flagmanifest/model"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
-	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
-// Option configures the generation of the flag definitions.
-type Option func(*options)
-
-type options struct {
-	logger *slog.Logger
-}
-
-// WithLogger sets the logger that receives the warnings and errors about the flags that are
-// ignored. Without it nothing is logged.
-func WithLogger(logger *slog.Logger) Option {
-	return func(o *options) {
-		if logger != nil {
-			o.logger = logger
-		}
-	}
-}
-
-func newOptions(opts []Option) options {
-	o := options{logger: nilguard.Discard()}
-	for _, opt := range opts {
-		opt(&o)
-	}
-
-	return o
-}
-
-// GenerateDefinitionFromFlags builds the flag definitions of the manifest from flags.
-func GenerateDefinitionFromFlags(flags map[string]flagdef.Flag, opts ...Option) (
+// GenerateDefinitionFromFlags builds the flag definitions of the manifest from flags. The flags that are ignored are
+// logged with the logger of ctx.
+func GenerateDefinitionFromFlags(ctx context.Context, flags map[string]flagdef.Flag) (
 	map[string]model.FlagDefinition, error) {
-	logger := newOptions(opts).logger
+	logger := logctx.From(ctx)
 	definitions := make(map[string]model.FlagDefinition)
 
 	for flagName, rawFlag := range flags {
 		internalFlag, ok := rawFlag.(*flagdef.InternalFlag)
 		if !ok || internalFlag == nil {
 			logger.LogAttrs(
-				context.Background(),
+				ctx,
 				slog.LevelError,
 				"unexpected flag type, expected InternalFlag",
 				slog.String("flag", flagName),
@@ -57,7 +32,7 @@ func GenerateDefinitionFromFlags(flags map[string]flagdef.Flag, opts ...Option) 
 
 		if internalFlag.Variations == nil {
 			logger.LogAttrs(
-				context.Background(),
+				ctx,
 				slog.LevelError,
 				"flag ignored: no variations provided",
 				slog.String("flag", flagName),
@@ -80,7 +55,7 @@ func GenerateDefinitionFromFlags(flags map[string]flagdef.Flag, opts ...Option) 
 		defaultValue, ok := (*metadata)["defaultValue"]
 		if !ok {
 			logger.LogAttrs(
-				context.Background(),
+				ctx,
 				slog.LevelWarn,
 				"flag ignored: no default value provided",
 				slog.String("flag", flagName),
@@ -106,7 +81,7 @@ func GenerateDefinitionFromFlags(flags map[string]flagdef.Flag, opts ...Option) 
 }
 
 // GenerateDefinitionFromInternalFlags builds the flag definitions of the manifest from internal flags.
-func GenerateDefinitionFromInternalFlags(flags map[string]flagdef.InternalFlag, opts ...Option) (
+func GenerateDefinitionFromInternalFlags(ctx context.Context, flags map[string]flagdef.InternalFlag) (
 	map[string]model.FlagDefinition, error) {
 	asFlag := make(map[string]flagdef.Flag, len(flags))
 	for name := range flags {
@@ -114,5 +89,5 @@ func GenerateDefinitionFromInternalFlags(flags map[string]flagdef.InternalFlag, 
 		asFlag[name] = &f
 	}
 
-	return GenerateDefinitionFromFlags(asFlag, opts...)
+	return GenerateDefinitionFromFlags(ctx, asFlag)
 }

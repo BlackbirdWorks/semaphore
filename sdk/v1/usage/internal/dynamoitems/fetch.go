@@ -2,7 +2,9 @@ package dynamoitems
 
 import (
 	"context"
+	"crypto/rand"
 	"fmt"
+	"math/big"
 	"strconv"
 	"strings"
 	"sync"
@@ -26,8 +28,11 @@ const (
 	MaxBatchRounds = 6
 	// maxProjected is the most flags of one shard that a read of named keys projects: with more, it reads the whole map.
 	maxProjected = 16
-	// BatchPause is the wait before the first repeat of a chunk; it grows with each round.
+	// BatchPause is the base of the wait before a repeat of a chunk: the wait of repeat n (from 1) is at most
+	// BatchPause*2^(n-1) and at least half of that (see [Reader.Wait]).
 	BatchPause = 25 * time.Millisecond
+	// jitterDivisor makes the lower bound of a wait the half of its ceiling.
+	jitterDivisor = 2
 )
 
 // errPanic is the failure of a call that panicked in the client.
@@ -51,8 +56,32 @@ type Client interface {
 type Reader struct {
 	Client Client
 	// Now is the clock that tells which items have expired.
-	Now   func() time.Time
+	Now func() time.Time
+	// Wait waits d or until ctx ends, between the repeats of a chunk; nil is [Pause]. A test gives one that records d
+	// and returns at once.
+	Wait  func(ctx context.Context, d time.Duration) error
 	Table string
+}
+
+// backoff is the wait before repeat n (from 1) of a chunk: exponential, BatchPause*2^(n-1), with jitter that takes
+// the wait to a point of the upper half of that: it lies in [ceiling/2, ceiling], and the ceilings of the five repeats
+// are 25, 50, 100, 200 and 400 ms. (Before it was n*BatchPause, 25 to 125 ms, with no jitter.)
+func backoff(repeat int) time.Duration {
+	ceiling := BatchPause << (repeat - 1)
+	half := ceiling / jitterDivisor
+
+	return half + spread(half)
+}
+
+// spread is a random duration in [0, limit], from the random source of the operating system (the public module of the
+// usage client imports nothing but the standard library and its own family). A source that fails gives none.
+func spread(limit time.Duration) time.Duration {
+	n, err := rand.Int(rand.Reader, big.NewInt(int64(limit)+1))
+	if err != nil {
+		return 0
+	}
+
+	return time.Duration(n.Int64())
 }
 
 // Instant is the clock reading in whole Unix seconds: an item is live while its "exp" is after it.
@@ -161,7 +190,7 @@ func (s Reader) GetChunk(ctx context.Context, keys []Item, consistent bool, each
 
 	for round := range MaxBatchRounds {
 		if round > 0 {
-			err := Pause(ctx, time.Duration(round)*BatchPause)
+			err := s.wait(ctx, backoff(round))
 			if err != nil {
 				return err
 			}
@@ -196,6 +225,14 @@ func (s Reader) GetChunk(ctx context.Context, keys []Item, consistent bool, each
 	return fmt.Errorf("%w", ErrUnprocessed)
 }
 
+func (s Reader) wait(ctx context.Context, d time.Duration) error {
+	if s.Wait != nil {
+		return s.Wait(ctx, d)
+	}
+
+	return Pause(ctx, d)
+}
+
 // Pause waits d or until the context ends, whichever is first.
 func Pause(ctx context.Context, d time.Duration) error {
 	timer := time.NewTimer(d)
@@ -221,8 +258,23 @@ func ChunksOf(keys []Item) func(yield func([]Item) bool) {
 }
 
 // RunAll runs the tasks, at most [MaxParallel] at once, and returns the first error (the others are cancelled). Every
-// goroutine is over when it returns, on every path; a task that panics is an error of the read, never a crash.
+// goroutine is over when it returns, on every path; a task that panics is an error of the read, never a crash. One
+// task runs in the calling goroutine.
 func RunAll(ctx context.Context, tasks []func(context.Context) error) error {
+	if len(tasks) == 1 {
+		err := wrapContext(ctx)
+		if err != nil {
+			return err
+		}
+
+		err = Guarded(func() error { return tasks[0](ctx) })
+		if err != nil {
+			return err
+		}
+
+		return wrapContext(ctx)
+	}
+
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 

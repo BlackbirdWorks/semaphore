@@ -50,7 +50,7 @@ func TestNewManifest(t *testing.T) {
 				destination = filepath.Join(t.TempDir(), "manifest.json")
 			}
 
-			mfst, err := manifest.NewManifest(tt.config, "", destination)
+			mfst, err := manifest.NewManifest(t.Context(), tt.config, "", destination)
 			if tt.wantErr != "" {
 				require.EqualError(t, err, tt.wantErr)
 
@@ -59,7 +59,7 @@ func TestNewManifest(t *testing.T) {
 
 			require.NoError(t, err)
 
-			_, err = mfst.Generate()
+			_, err = mfst.Generate(t.Context())
 			require.NoError(t, err)
 			want, err := os.ReadFile(tt.wantManifest)
 			require.NoError(t, err)
@@ -68,4 +68,35 @@ func TestNewManifest(t *testing.T) {
 			assert.Equal(t, string(want), string(got))
 		})
 	}
+}
+
+// The manifest is written through the WriteFile seam, with the mode 0600, and the flag file is read through ReadFile.
+func TestManifest_Seams(t *testing.T) {
+	t.Parallel()
+
+	var (
+		path string
+		perm os.FileMode
+		data []byte
+	)
+
+	mfst, err := manifest.NewManifestWith(t.Context(), manifest.Seams{
+		ReadFile: func(string) ([]byte, error) {
+			return []byte("flag-a:\n  variations:\n    on: true\n    off: false\n" +
+				"  metadata:\n    defaultValue: false\n  defaultRule:\n    variation: on\n"), nil
+		},
+		WriteFile: func(p string, d []byte, m os.FileMode) error {
+			path, data, perm = p, d, m
+
+			return nil
+		},
+	}, "/fake/flags.yaml", "yaml", "/out/manifest.json")
+	require.NoError(t, err)
+
+	_, err = mfst.Generate(t.Context())
+	require.NoError(t, err)
+
+	assert.Equal(t, "/out/manifest.json", path)
+	assert.Equal(t, os.FileMode(0o600), perm)
+	assert.Contains(t, string(data), "flag-a")
 }

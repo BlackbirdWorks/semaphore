@@ -340,7 +340,7 @@ func TestStore_SaveOperationOrder(t *testing.T) {
 	probe := &faults{}
 	second := openStore(t, &memFS{disk: disk, faults: probe}, statedirConfig())
 
-	_, err := second.store.Hooks().Restore()
+	_, err := second.store.Hooks().Restore(t.Context())
 	require.NoError(t, err)
 
 	second.saveAndFlush(persistOf(etagB, snapshotB, "b-only", contentShared))
@@ -506,12 +506,12 @@ func TestStore_ASaveNeverRemovesAnObjectTheSnapshotStillNeeds(t *testing.T) {
 			run.close()
 
 			// and the snapshot copy names exactly what is on disk: a restart restores it
-			store, err := statedir.New(statedir.Config{Dir: dir, MaxBytes: tt.budget})
+			store, err := statedir.New(t.Context(), statedir.Config{Dir: dir, MaxBytes: tt.budget})
 			require.NoError(t, err)
 
 			defer func() { require.NoError(t, store.Close()) }()
 
-			restored, err := store.Hooks().Restore()
+			restored, err := store.Hooks().Restore(t.Context())
 			require.NoError(t, err)
 			assert.Zero(t, store.Hooks().StateStatus().DiscardedObjects)
 			assert.Len(t, restored.Objects, len(tt.wantOnDisk))
@@ -709,7 +709,7 @@ func TestStore_ARestartRewritesAnObjectFileThatWentMissing(t *testing.T) {
 
 	second := openStore(t, fsys, statedirConfig())
 
-	restored, err := second.store.Hooks().Restore()
+	restored, err := second.store.Hooks().Restore(t.Context())
 	require.NoError(t, err)
 	assertRestored(t, wantRestored{etag: etagOne, snapshot: snapshotOne, objects: []string{contentAlpha}}, restored)
 	assert.Equal(t, 1, second.store.Hooks().StateStatus().DiscardedObjects)
