@@ -1,4 +1,4 @@
-package storekit
+package storename
 
 import (
 	"strings"

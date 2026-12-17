@@ -26,6 +26,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/connection"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
+	"github.com/blackbirdworks/semaphore/pkgs/secret"
 )
 
 func other(mut func(*connection.S3Spec)) *connection.S3Spec {
@@ -183,7 +184,7 @@ func TestFactory_Reload(t *testing.T) {
 			after: map[string]connection.Spec{
 				"a": other(
 					func(spec *connection.S3Spec) {
-						spec.Credentials.SecretAccessKey = connection.NewSecret(testsecret.Decode("cm90YXRlZA=="))
+						spec.Credentials.SecretAccessKey = secret.New(testsecret.Decode("cm90YXRlZA=="))
 					},
 				),
 			},
@@ -346,8 +347,8 @@ func TestSpec_Validate(t *testing.T) {
 			spec.Credentials = connection.Credentials{
 				Type:            connection.CredentialsAssumeRole,
 				RoleARN:         testRoleARN,
-				AccessKeyID:     connection.NewSecret("a"),
-				SecretAccessKey: connection.NewSecret("b"),
+				AccessKeyID:     secret.New("a"),
+				SecretAccessKey: secret.New("b"),
 			}
 		}), ""},
 		{"assumeRole on the chain", other(func(spec *connection.S3Spec) {
@@ -355,19 +356,19 @@ func TestSpec_Validate(t *testing.T) {
 		}), ""},
 		{"assumeRole with only an access key", other(func(spec *connection.S3Spec) {
 			spec.Credentials = connection.Credentials{
-				Type: connection.CredentialsAssumeRole, RoleARN: testRoleARN, AccessKeyID: connection.NewSecret("a"),
+				Type: connection.CredentialsAssumeRole, RoleARN: testRoleARN, AccessKeyID: secret.New("a"),
 			}
 		}), fieldCreds},
 		{"assumeRole with only a secret key", other(func(spec *connection.S3Spec) {
 			spec.Credentials = connection.Credentials{
 				Type:            connection.CredentialsAssumeRole,
 				RoleARN:         testRoleARN,
-				SecretAccessKey: connection.NewSecret("b"),
+				SecretAccessKey: secret.New("b"),
 			}
 		}), fieldCreds},
 		{"assumeRole with only a session token", other(func(spec *connection.S3Spec) {
 			spec.Credentials = connection.Credentials{
-				Type: connection.CredentialsAssumeRole, RoleARN: testRoleARN, SessionToken: connection.NewSecret("t"),
+				Type: connection.CredentialsAssumeRole, RoleARN: testRoleARN, SessionToken: secret.New("t"),
 			}
 		}), fieldCreds},
 		{"kind is required", &connection.AWSSpec{}, "type"},
@@ -565,9 +566,9 @@ func TestFactory_Credentials(t *testing.T) {
 			name: nameStatic,
 			creds: connection.Credentials{
 				Type:            connection.CredentialsStatic,
-				AccessKeyID:     connection.NewSecret(testsecret.Decode("QUtJRFNUQVRJQw==")),
-				SecretAccessKey: connection.NewSecret("s"),
-				SessionToken:    connection.NewSecret("t"),
+				AccessKeyID:     secret.New(testsecret.Decode("QUtJRFNUQVRJQw==")),
+				SecretAccessKey: secret.New("s"),
+				SessionToken:    secret.New("t"),
 			},
 			wantAccessID: "AKIDSTATIC",
 		},
@@ -575,8 +576,8 @@ func TestFactory_Credentials(t *testing.T) {
 			name: "assumeRole with static source",
 			creds: connection.Credentials{
 				Type:            connection.CredentialsAssumeRole,
-				AccessKeyID:     connection.NewSecret(testsecret.Decode("QUtJRFNSQw==")),
-				SecretAccessKey: connection.NewSecret("s"),
+				AccessKeyID:     secret.New(testsecret.Decode("QUtJRFNSQw==")),
+				SecretAccessKey: secret.New("s"),
 				RoleARN:         testRoleFull,
 				SessionName:     testSession,
 				ExternalID:      "ext-1",
@@ -597,8 +598,8 @@ func TestFactory_Credentials(t *testing.T) {
 			name: "assumeRole without an STS endpoint does not use the connection endpoint",
 			creds: connection.Credentials{
 				Type:            connection.CredentialsAssumeRole,
-				AccessKeyID:     connection.NewSecret(testsecret.Decode("QUtJRFNSQw==")),
-				SecretAccessKey: connection.NewSecret("s"),
+				AccessKeyID:     secret.New(testsecret.Decode("QUtJRFNSQw==")),
+				SecretAccessKey: secret.New("s"),
 				RoleARN:         testRoleFull,
 				SessionName:     testSession,
 			},
@@ -695,12 +696,12 @@ func TestFactory_CredentialsProviderNeverPrints(t *testing.T) {
 	}{
 		{name: "chain", creds: connection.Credentials{}},
 		{name: nameStatic, creds: connection.Credentials{
-			Type: connection.CredentialsStatic, AccessKeyID: connection.NewSecret(sentinel),
-			SecretAccessKey: connection.NewSecret(sentinel), SessionToken: connection.NewSecret(sentinel),
+			Type: connection.CredentialsStatic, AccessKeyID: secret.New(sentinel),
+			SecretAccessKey: secret.New(sentinel), SessionToken: secret.New(sentinel),
 		}},
 		{name: "assumeRole", creds: connection.Credentials{
-			Type: connection.CredentialsAssumeRole, RoleARN: testRoleARN, AccessKeyID: connection.NewSecret(sentinel),
-			SecretAccessKey: connection.NewSecret(sentinel),
+			Type: connection.CredentialsAssumeRole, RoleARN: testRoleARN, AccessKeyID: secret.New(sentinel),
+			SecretAccessKey: secret.New(sentinel),
 		}},
 		{name: nameWebIdentity, creds: connection.Credentials{
 			Type: connection.CredentialsWebIdentity, RoleARN: testRoleARN, TokenFile: "/token",

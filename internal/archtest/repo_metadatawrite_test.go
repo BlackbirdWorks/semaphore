@@ -99,7 +99,6 @@ func readOnlyFuncs() map[string][]string {
 		"fmt":         {"Sprintf", "Errorf"},
 		flagstatePath: {"CopyMetadata"},
 		flagdefPath:   {"CloneMetadata", "CloneSharedMetadata"},
-		jsonkitPath:   {"AppendMap", "EstimateMapBytes", "EstimateValueBytes"},
 		// reads the keys that the operator chose for the span of the evaluation, never writes the map (see the allow
 		// list entry of internal/relay/helper/span.go)
 		helperPath: {"SpanFlagAttributes"},
@@ -113,7 +112,6 @@ func ownPackageDirs() map[string]string {
 		flagstatePath: "internal/flagstate",
 		flagdefPath:   "modules/core/flagdef",
 		helperPath:    "internal/relay/helper",
-		jsonkitPath:   "pkgs/jsonkit",
 	}
 }
 
@@ -373,7 +371,7 @@ func metadataCallKind(
 		return direct
 	}
 
-	if scope.isReadOnlyFunc(name, pkg) || (name == "Any" && writers[pkg]) {
+	if scope.isReadOnlyFunc(name, pkg) || ((name == "Any" || name == "Map") && writers[pkg]) {
 		return ""
 	}
 
@@ -455,13 +453,13 @@ func metadataWriteAllowList() []readAllAllowed {
 		},
 		{
 			File:   "internal/relay/model/ofrep_bulk_success_response.go",
-			Count:  2,
-			Reason: reasonReads + " (writeResult, appendOFREPItem)",
+			Count:  1,
+			Reason: reasonReads + " (writeResult)",
 		},
 		{
 			File:   "internal/relay/model/ofrep_success_response.go",
-			Count:  3,
-			Reason: reasonReads + " (writeResult, estimateOFREPItemBytes, appendOFREPItem)",
+			Count:  2,
+			Reason: reasonReads + " (writeResult, 2)",
 		},
 		{File: "modules/core/flagdef/internal_flag_copy.go", Count: 1, Reason: reasonCopies + " (copyMetadata)"},
 		{

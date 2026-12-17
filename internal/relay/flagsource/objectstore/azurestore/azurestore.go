@@ -132,7 +132,7 @@ func newAzureContainer(
 	cfg *Config,
 	opts *container.ClientOptions,
 ) (*container.Client, error) {
-	if cfg.AccountKey.IsSet() {
+	if !cfg.AccountKey.IsZero() {
 		cred, err := container.NewSharedKeyCredential(cfg.AccountName, cfg.AccountKey.Reveal())
 		if err != nil {
 			// the cause is dropped: it may quote the key

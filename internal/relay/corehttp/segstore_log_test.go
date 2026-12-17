@@ -15,6 +15,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialtest"
 	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 	"github.com/blackbirdworks/semaphore/testhelpers/untrustedtls"
 )
@@ -81,12 +82,7 @@ func lineOf(logs *slogutil.ObservedLogs, message string) map[string]any {
 func TestSegmentStoreCheckLine(t *testing.T) {
 	t.Parallel()
 
-	closed, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-
-	refused := closed.Addr().String()
-
-	require.NoError(t, closed.Close())
+	refused := testhelpers.RefusedAddr(t)
 
 	tests := []storeRow{
 		{name: "working", wantLine: checkPassed},

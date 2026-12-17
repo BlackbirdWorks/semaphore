@@ -19,6 +19,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/secret"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
@@ -200,9 +201,9 @@ func TestNewExporterDef_PrintsNothing(t *testing.T) {
 func TestSeal(t *testing.T) {
 	t.Parallel()
 
-	sealed := events.Seal("a-secret-url")
+	sealed := secret.Seal("a-secret-url")
 
-	require.Equal(t, "a-secret-url", sealed.Unseal())
+	require.Equal(t, "a-secret-url", sealed.Reveal())
 	assert.Equal(t, redacted, sealed.String())
 	assert.Equal(t, redacted, sealed.GoString())
 	assert.Equal(t, redacted, sealed.LogValue().String())

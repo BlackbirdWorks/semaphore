@@ -2,6 +2,7 @@ package httpclient_test
 
 import (
 	"net/http"
+	"strings"
 	"testing"
 	"time"
 
@@ -125,6 +126,33 @@ func TestIdleCloserOf(t *testing.T) {
 			httpclient.IdleCloserOf(tt.build(&closed))()
 
 			assert.Equal(t, tt.wantClosed, closed)
+		})
+	}
+}
+
+func TestDrain(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		size     int
+		wantRead int
+	}{
+		{name: "an empty body"},
+		{name: "a small body", size: 100, wantRead: 100},
+		{name: "a body at the bound", size: httpclient.MaxDrain, wantRead: httpclient.MaxDrain},
+		{name: "a body over the bound", size: httpclient.MaxDrain * 4, wantRead: httpclient.MaxDrain},
+	}
+
+	for _, tcase := range tests {
+		t.Run(tcase.name, func(t *testing.T) {
+			t.Parallel()
+
+			body := strings.NewReader(strings.Repeat("x", tcase.size))
+
+			httpclient.Drain(body)
+
+			assert.Equal(t, tcase.wantRead, tcase.size-body.Len())
 		})
 	}
 }

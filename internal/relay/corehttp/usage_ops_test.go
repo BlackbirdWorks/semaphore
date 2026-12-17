@@ -4,7 +4,6 @@ import (
 	"context"
 	jsonv2 "encoding/json/v2"
 	"fmt"
-	"net"
 	"net/http"
 	"strings"
 	"sync"
@@ -22,6 +21,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
 )
 
@@ -274,12 +274,7 @@ func TestUsageOps_Refusals(t *testing.T) {
 func TestUsageOps_NoStoreAndDown(t *testing.T) {
 	t.Parallel()
 
-	// an address that nothing listens on: the port of a listener that is closed
-	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
-	require.NoError(t, err)
-
-	gone := listener.Addr().String()
-	require.NoError(t, listener.Close())
+	gone := testhelpers.RefusedAddr(t) // refuses for the whole test
 
 	tests := []struct {
 		name       string

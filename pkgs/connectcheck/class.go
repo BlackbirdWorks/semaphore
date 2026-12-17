@@ -3,13 +3,14 @@ package connectcheck
 import (
 	"context"
 	"crypto/tls"
-	"crypto/x509"
 	"errors"
 	"fmt"
 	"net"
 	"strconv"
 	"strings"
 	"syscall"
+
+	"github.com/blackbirdworks/semaphore/pkgs/tlsroots"
 )
 
 // Class is the closed set of failure classes an operator can act on.
@@ -187,21 +188,16 @@ func ClassOf(err error) Class {
 // failure and a timeout. It never reads the text of an error.
 func Classify(err error) Class {
 	var (
-		dns     *net.DNSError
-		verify  *tls.CertificateVerificationError
-		unknown x509.UnknownAuthorityError
-		host    x509.HostnameError
-		invalid x509.CertificateInvalidError
-		record  tls.RecordHeaderError
-		alert   tls.AlertError
-		netErr  net.Error
+		dns    *net.DNSError
+		record tls.RecordHeaderError
+		alert  tls.AlertError
+		netErr net.Error
 	)
 
 	switch {
 	case errors.As(err, &dns):
 		return ClassDNS
-	case errors.As(err, &verify), errors.As(err, &unknown), errors.As(err, &host), errors.As(err, &invalid),
-		errors.As(err, &record), errors.As(err, &alert), isPeerAlert(err):
+	case tlsroots.IsCertError(err), errors.As(err, &record), errors.As(err, &alert), isPeerAlert(err):
 		return ClassTLS
 	case errors.Is(err, syscall.ECONNREFUSED), isWindowsRefused(err):
 		return ClassRefused

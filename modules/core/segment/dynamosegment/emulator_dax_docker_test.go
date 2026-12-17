@@ -17,6 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamoproto"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamosegment"
+	"github.com/blackbirdworks/semaphore/pkgs/secret"
 	"github.com/blackbirdworks/semaphore/testhelpers/gopherstack"
 )
 
@@ -72,8 +73,8 @@ func newDAXEmulator(
 		Region:   gopherstack.Region,
 		Credentials: connection.Credentials{
 			Type:            connection.CredentialsStatic,
-			AccessKeyID:     connection.NewSecret(gopherstack.AccessKey),
-			SecretAccessKey: connection.NewSecret(gopherstack.SecretKey),
+			AccessKeyID:     secret.New(gopherstack.AccessKey),
+			SecretAccessKey: secret.New(gopherstack.SecretKey),
 		},
 	}
 

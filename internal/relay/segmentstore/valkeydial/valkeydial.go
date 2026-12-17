@@ -27,6 +27,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
 	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
 	"github.com/blackbirdworks/semaphore/pkgs/optyaml"
+	"github.com/blackbirdworks/semaphore/pkgs/secret"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -171,9 +172,9 @@ func ClientPolicy() optyaml.Policy {
 // Credentials are the secrets of a valkey connection, read from the files and variables that the connection names.
 type Credentials struct {
 	// Password is the password of the server: empty when the connection names no password.
-	Password bootstrap.ResolvedSecret
+	Password secret.Secret
 	// SentinelPassword is the password of the sentinels: empty when the connection names none.
-	SentinelPassword bootstrap.ResolvedSecret
+	SentinelPassword secret.Secret
 }
 
 // ResolveCredentials reads the secrets of a connection. It is the one place that does: every dial of the connection
@@ -198,19 +199,19 @@ func ResolveCredentials(conn *bootstrap.ValkeyConnection, secrets bootstrap.Load
 }
 
 func resolveSecret(
-	secret bootstrap.Secret, setting string, secrets bootstrap.LoadOptions,
-) (bootstrap.ResolvedSecret, error) {
-	if !secret.IsSet() {
-		return bootstrap.ResolvedSecret{}, nil
+	ref bootstrap.Secret, setting string, secrets bootstrap.LoadOptions,
+) (secret.Secret, error) {
+	if !ref.IsSet() {
+		return secret.Secret{}, nil
 	}
 
-	value, err := secret.Resolve(secrets)
+	value, err := ref.Resolve(secrets)
 	if err != nil {
-		return bootstrap.ResolvedSecret{}, fmt.Errorf("%s: %w", setting, err)
+		return secret.Secret{}, fmt.Errorf("%s: %w", setting, err)
 	}
 
 	if strings.TrimSpace(value.Reveal()) == "" {
-		return bootstrap.ResolvedSecret{},
+		return secret.Secret{},
 			fmt.Errorf("%s: %w: the value is empty", setting, bootstrap.ErrSecretUnresolved)
 	}
 

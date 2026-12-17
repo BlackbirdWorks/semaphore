@@ -12,6 +12,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 	"github.com/blackbirdworks/semaphore/pkgs/spanattr"
+	"github.com/blackbirdworks/semaphore/pkgs/storename"
 	"github.com/blackbirdworks/semaphore/pkgs/validate"
 )
 
@@ -135,8 +136,8 @@ func newRules() *validate.Validator {
 		return kafkaVersionRE.MatchString(field.String())
 	})
 	rules.Message("required_if=Mechanism GSSAPI", "the GSSAPI mechanism needs its settings")
-	rules.Tag("kubenamespace", "expected a Kubernetes namespace name", onName(storekit.ValidKubeNamespace))
-	rules.Tag("kubename", "expected a Kubernetes ConfigMap name", onName(storekit.ValidKubeName))
+	rules.Tag("kubenamespace", "expected a Kubernetes namespace name", onName(storename.ValidKubeNamespace))
+	rules.Tag("kubename", "expected a Kubernetes ConfigMap name", onName(storename.ValidKubeName))
 	rules.Tag("cloudpath", "expected a clean relative path", onName(storekit.ValidCloudPrefix))
 
 	for _, rule := range customRules() {
@@ -425,7 +426,7 @@ func azureRule(conn *AzureBlobStorageConnection, report validate.Report) {
 // dynamoRule checks the table of a dynamodb connection with the table name rule of DynamoDB. A tag of its own would
 // have to be added to the list of the struct-tag linter in .golangci.yml, so the rule is one of the struct.
 func dynamoRule(conn *DynamoDBConnection, report validate.Report) {
-	if conn.Table != "" && !storekit.ValidDynamoTable(conn.Table) {
+	if conn.Table != "" && !storename.ValidDynamoTable(conn.Table) {
 		report("table", tagDynamoTable, "")
 	}
 }

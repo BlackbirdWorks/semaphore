@@ -35,6 +35,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/pkgs/secret"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
@@ -76,8 +77,8 @@ func sqsSpecs(endpoint string) (events.Specs, map[string]connection.Spec) {
 		Endpoint: endpoint, Region: "us-east-1",
 		Credentials: connection.Credentials{
 			Type:            connection.CredentialsStatic,
-			AccessKeyID:     connection.NewSecret(tracedKeyID),
-			SecretAccessKey: connection.NewSecret(tracedSecret()),
+			AccessKeyID:     secret.New(tracedKeyID),
+			SecretAccessKey: secret.New(tracedSecret()),
 		},
 	}}
 }

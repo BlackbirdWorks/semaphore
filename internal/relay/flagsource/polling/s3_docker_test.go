@@ -22,6 +22,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/s3store"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/polling"
+	"github.com/blackbirdworks/semaphore/pkgs/secret"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/testhelpers/gopherstack"
 )
@@ -35,8 +36,8 @@ func s3Spec(endpoint, bucket string) *connection.S3Spec {
 	return &connection.S3Spec{
 		Endpoint: endpoint, Region: gopherstack.Region, Bucket: bucket, PathStyle: true,
 		Credentials: connection.Credentials{
-			Type: connection.CredentialsStatic, AccessKeyID: connection.NewSecret(gopherstack.AccessKey),
-			SecretAccessKey: connection.NewSecret(gopherstack.SecretKey),
+			Type: connection.CredentialsStatic, AccessKeyID: secret.New(gopherstack.AccessKey),
+			SecretAccessKey: secret.New(gopherstack.SecretKey),
 		},
 	}
 }

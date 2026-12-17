@@ -21,6 +21,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
 	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
 	"github.com/blackbirdworks/semaphore/pkgs/optyaml"
+	"github.com/blackbirdworks/semaphore/pkgs/secret"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -74,9 +75,9 @@ type redisHandle struct {
 // Passwords are the resolved passwords of a connection.
 type Passwords struct {
 	// Password is the password of the server: empty when the connection names none.
-	Password bootstrap.ResolvedSecret
+	Password secret.Secret
 	// Sentinel is the password of the sentinels: empty when the connection names none.
-	Sentinel bootstrap.ResolvedSecret
+	Sentinel secret.Secret
 }
 
 // ResolvePasswords reads the passwords that the connection names (an unset one is empty). A secret that the
@@ -99,19 +100,19 @@ func ResolvePasswords(conn *bootstrap.RedisConnection, secrets bootstrap.LoadOpt
 }
 
 func resolveSecret(
-	secret bootstrap.Secret, setting string, secrets bootstrap.LoadOptions,
-) (bootstrap.ResolvedSecret, error) {
-	if !secret.IsSet() {
-		return bootstrap.ResolvedSecret{}, nil
+	ref bootstrap.Secret, setting string, secrets bootstrap.LoadOptions,
+) (secret.Secret, error) {
+	if !ref.IsSet() {
+		return secret.Secret{}, nil
 	}
 
-	value, err := secret.Resolve(secrets)
+	value, err := ref.Resolve(secrets)
 	if err != nil {
-		return bootstrap.ResolvedSecret{}, fmt.Errorf("%s: %w", setting, err)
+		return secret.Secret{}, fmt.Errorf("%s: %w", setting, err)
 	}
 
 	if strings.TrimSpace(value.Reveal()) == "" {
-		return bootstrap.ResolvedSecret{},
+		return secret.Secret{},
 			fmt.Errorf("%s: %w: the value is empty", setting, bootstrap.ErrSecretUnresolved)
 	}
 
@@ -190,7 +191,7 @@ func CheckClient(conn *bootstrap.RedisConnection) error {
 // failover and reads and writes the master only (the replica and routing options stay off, and the client section
 // cannot turn them on). The sentinels and the master share the TLS setting.
 func applySentinel(
-	opts *redis.UniversalOptions, sentinel *bootstrap.StoreSentinel, password bootstrap.ResolvedSecret,
+	opts *redis.UniversalOptions, sentinel *bootstrap.StoreSentinel, password secret.Secret,
 ) {
 	opts.Addrs, opts.MasterName = sentinel.Addresses, sentinel.MasterName
 	opts.SentinelUsername, opts.SentinelPassword = sentinel.Username, password.Reveal()

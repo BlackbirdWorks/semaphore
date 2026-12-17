@@ -628,7 +628,7 @@ func TestBuilder_UsageFileName(t *testing.T) {
 			require.NoError(t, err)
 			require.Len(t, defs, 1)
 
-			switch built := defs[0].Inner.Unseal().(type) {
+			switch built := defs[0].Inner.Reveal().(type) {
 			case *fileexporter.Exporter:
 				assert.Equal(t, tt.wantNamed, built.Filename)
 			case *gcstorageexporter.Exporter:
