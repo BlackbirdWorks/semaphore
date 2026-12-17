@@ -57,18 +57,18 @@ type plan struct {
 }
 
 // ret is the told retention of a granularity.
-func (c *Client) ret(res Granularity) retention {
+func (set retentionSet) ret(res Granularity) retention {
 	if res == Day {
-		return c.current().daily
+		return set.daily
 	}
 
-	return c.current().hourly
+	return set.hourly
 }
 
 // keep is the span that bounds a lookback of a granularity: the told retention, else the longest span of
 // [MaxBuckets] buckets. A client that was told nothing reads what the store has and clamps only to [MaxBuckets].
-func (c *Client) keep(res Granularity) time.Duration {
-	told := c.ret(res)
+func (set retentionSet) keep(res Granularity) time.Duration {
+	told := set.ret(res)
 	if told.known {
 		return told.d
 	}
@@ -78,14 +78,14 @@ func (c *Client) keep(res Granularity) time.Duration {
 
 // bound clamps a period to what can exist for buckets of the granularity: not after now, not before the told
 // retention (and never more than [MaxBuckets] buckets). It reports whether the start was moved.
-func (c *Client) bound(from, until, now time.Time, res Granularity) (time.Time, time.Time, bool) {
+func (set retentionSet) bound(from, until, now time.Time, res Granularity) (time.Time, time.Time, bool) {
 	step := res.Step()
 
 	if open := now.Add(time.Hour).Truncate(time.Hour); until.After(open) {
 		until = open // the end of the hour that holds now
 	}
 
-	lower := now.Add(-min(c.keep(res), MaxBuckets*step)).Truncate(step)
+	lower := now.Add(-min(set.keep(res), MaxBuckets*step)).Truncate(step)
 	clamped := from.Before(lower)
 
 	if clamped {
@@ -103,9 +103,9 @@ func empty(at time.Time, gran Granularity) *plan {
 }
 
 // finish sets partial: a bucket may have expired when the first (oldest) bucket of a segment has.
-func (c *Client) finish(out *plan, now time.Time) *plan {
+func (set retentionSet) finish(out *plan, now time.Time) *plan {
 	for _, seg := range out.segments {
-		if c.ret(seg.res).expired(seg.from.Add(seg.res.Step()), now) {
+		if set.ret(seg.res).expired(seg.from.Add(seg.res.Step()), now) {
 			out.partial = true
 		}
 	}
@@ -115,8 +115,8 @@ func (c *Client) finish(out *plan, now time.Time) *plan {
 
 // widest is the granularity whose retention reaches furthest back among those that are on: a period is cut to what
 // the longer of the two retentions can still hold, and the plan then reads each part from the resolution that has it.
-func (c *Client) widest() Granularity {
-	if !c.current().daily.off() && (c.current().hourly.off() || c.keep(Day) > c.keep(Hour)) {
+func (set retentionSet) widest() Granularity {
+	if !set.daily.off() && (set.hourly.off() || set.keep(Day) > set.keep(Hour)) {
 		return Day
 	}
 
@@ -125,8 +125,8 @@ func (c *Client) widest() Granularity {
 
 // hourlyWhereDailyExpired turns the days of a daily segment whose daily buckets are known to be gone into hourly
 // segments: with a daily retention shorter than the hourly one, the hourly buckets still hold them.
-func (c *Client) hourlyWhereDailyExpired(out *plan, now time.Time) *plan {
-	if !c.current().daily.known || c.current().hourly.off() {
+func (set retentionSet) hourlyWhereDailyExpired(out *plan, now time.Time) *plan {
+	if !set.daily.known || set.hourly.off() {
 		return out
 	}
 
@@ -140,7 +140,7 @@ func (c *Client) hourlyWhereDailyExpired(out *plan, now time.Time) *plan {
 		}
 
 		cut := seg.from
-		for cut.Before(seg.to) && c.current().daily.expired(cut.Add(day), now) {
+		for cut.Before(seg.to) && set.daily.expired(cut.Add(day), now) {
 			cut = cut.Add(day)
 		}
 
@@ -177,50 +177,52 @@ func appendSegment(segs []segment, seg segment) []segment {
 // planTotal chooses the buckets of a total. A period that is not aligned is rounded OUTWARD to whole hours (and to
 // whole days when only daily buckets can answer); whole UTC days are read from daily buckets, the edges from hourly.
 func (c *Client) planTotal(from, until, now time.Time) (*plan, error) {
+	set := c.current() // one snapshot for the whole plan: the learned set may be published meanwhile
+
 	from, until = from.UTC(), until.UTC()
 	if !from.Before(until) {
 		return nil, ErrInvalidPeriod
 	}
 
-	hourly := !c.current().hourly.off() && c.hourlyUsable(from, now)
-	daily := !c.current().daily.off()
+	hourly := !set.hourly.off() && set.hourlyUsable(from, now)
+	daily := !set.daily.off()
 
 	if !hourly && !daily {
 		return nil, ErrResolutionUnavailable
 	}
 
-	res := c.widest()
+	res := set.widest()
 
-	from, until, clamped := c.bound(from, until, now, res)
+	from, until, clamped := set.bound(from, until, now, res)
 	if !from.Before(until) {
 		return empty(earlier(from, until), res), nil
 	}
 
-	out := c.planBounded(from, until, now, hourly, daily)
+	out := set.planBounded(from, until, now, hourly, daily)
 	out.partial = out.partial || clamped
 
 	return out, nil
 }
 
-func (c *Client) planBounded(from, until, now time.Time, hourly, daily bool) *plan {
+func (set retentionSet) planBounded(from, until, now time.Time, hourly, daily bool) *plan {
 	switch {
 	case hourly && daily:
-		return c.finish(c.hourlyWhereDailyExpired(c.mixed(from, until), now), now)
+		return set.finish(set.hourlyWhereDailyExpired(mixed(from, until), now), now)
 	case hourly:
-		return c.finish(single(Hour, from, until), now)
+		return set.finish(single(Hour, from, until), now)
 	}
 
-	return c.finish(single(Day, from, until), now)
+	return set.finish(single(Day, from, until), now)
 }
 
 // hourlyUsable: with a known retention, hourly buckets answer the edges only when the first edge hour is not expired;
 // otherwise the daily buckets answer (a wider period, honestly named).
-func (c *Client) hourlyUsable(from, now time.Time) bool {
-	if !c.current().hourly.known || c.current().daily.off() {
+func (set retentionSet) hourlyUsable(from, now time.Time) bool {
+	if !set.hourly.known || set.daily.off() {
 		return true
 	}
 
-	return !c.current().hourly.expired(from.Truncate(hour).Add(hour), now)
+	return !set.hourly.expired(from.Truncate(hour).Add(hour), now)
 }
 
 func single(res Granularity, from, to time.Time) *plan {
@@ -233,7 +235,7 @@ func single(res Granularity, from, to time.Time) *plan {
 }
 
 // mixed reads whole days from daily buckets and the edges from hourly ones.
-func (*Client) mixed(from, to time.Time) *plan {
+func mixed(from, to time.Time) *plan {
 	start, end := from.Truncate(hour), ceil(to, hour)
 	firstDay, lastDay := ceil(start, day), end.Truncate(day)
 
@@ -263,17 +265,19 @@ func (*Client) mixed(from, to time.Time) *plan {
 // planSeries chooses the buckets of a series: one bucket per point. A whole-set selector limits the series to
 // [MaxWholeSetBuckets].
 func (c *Client) planSeries(from, until, now time.Time, gran Granularity, whole bool) (*plan, error) {
+	set := c.current() // one snapshot for the whole plan: the learned set may be published meanwhile
+
 	from, until = from.UTC(), until.UTC()
 	if !from.Before(until) {
 		return nil, ErrInvalidPeriod
 	}
 
-	res, off := Hour, c.current().hourly.off()
+	res, off := Hour, set.hourly.off()
 
 	switch gran {
 	case Hour:
 	case Day:
-		res, off = Day, c.current().daily.off()
+		res, off = Day, set.daily.off()
 	default:
 		return nil, fmt.Errorf("%w: %d", ErrInvalidGranularity, int(gran))
 	}
@@ -282,12 +286,12 @@ func (c *Client) planSeries(from, until, now time.Time, gran Granularity, whole 
 		return nil, ErrResolutionUnavailable
 	}
 
-	from, until, clamped := c.bound(from, until, now, res)
+	from, until, clamped := set.bound(from, until, now, res)
 	if !from.Before(until) {
 		return empty(earlier(from, until), res), nil
 	}
 
-	out := c.finish(single(res, from, until), now)
+	out := set.finish(single(res, from, until), now)
 	out.partial = out.partial || clamped
 
 	if whole && out.segments[0].count() > MaxWholeSetBuckets {

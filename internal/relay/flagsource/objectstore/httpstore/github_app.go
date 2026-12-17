@@ -377,7 +377,8 @@ type installationToken struct {
 
 // readInstallationToken reads the members "token" and "expires_at" of the GitHub answer and skips the others. It
 // reads tokens, not a tagged struct: the wire name expires_at is not a name the tag rules of this repository accept.
-// A member that is not a string stays empty, a repeated member keeps its last value.
+// A member that is not a string reads as empty, and a repeated member keeps its last value whatever its type, so
+// a repeated member whose last value is not a string leaves it empty.
 func readInstallationToken(raw []byte) (installationToken, error) {
 	dec := jsontext.NewDecoder(
 		bytes.NewReader(raw), jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true),
@@ -397,11 +398,22 @@ func readInstallationToken(raw []byte) (installationToken, error) {
 		}
 
 		target := answer.target(name.String())
-		if target == nil || dec.PeekKind() != '"' {
+		if target == nil {
 			err = dec.SkipValue()
 			if err != nil {
 				return installationToken{}, fmt.Errorf("skipping a member: %w", err)
 			}
+
+			continue
+		}
+
+		if dec.PeekKind() != '"' {
+			err = dec.SkipValue()
+			if err != nil {
+				return installationToken{}, fmt.Errorf("skipping a member: %w", err)
+			}
+
+			*target = ""
 
 			continue
 		}

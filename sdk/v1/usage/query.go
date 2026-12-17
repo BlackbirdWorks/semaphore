@@ -560,9 +560,10 @@ func (c *Client) Horizon(ctx context.Context) (time.Time, error) {
 		return time.Time{}, err
 	}
 
-	if !c.current().lastUsed.known || c.current().lastUsed.d <= 0 {
+	lastUsed := c.current().lastUsed // one read: the learned set may be published meanwhile
+	if !lastUsed.known || lastUsed.d <= 0 {
 		return time.Time{}, nil // unknown, or the writer never prunes
 	}
 
-	return c.nowUTC().Add(-c.current().lastUsed.d), nil
+	return c.nowUTC().Add(-lastUsed.d), nil
 }

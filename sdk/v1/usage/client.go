@@ -2,6 +2,7 @@ package usage
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -83,9 +84,20 @@ type Client struct {
 	source  retentions.Source
 	now     func() time.Time
 	learned atomic.Pointer[retentionSet]
+	flight  *learnFlight // the read of the note that is in progress, nil when none is
 	told    retentionSet // what the options told: never changes
-	learnMu sync.Mutex   // one learner at a time
+	learnMu sync.Mutex   // guards flight
 }
+
+// learnFlight is one read of the note of the writer. done is closed when it ended; every caller that came while it
+// ran waits on it, so a failing source is read once for all of them.
+type learnFlight struct {
+	done chan struct{}
+}
+
+// learnTimeout bounds one read of the note: the read does not belong to the caller that started it, so the context of
+// that caller cannot end it.
+const learnTimeout = 30 * time.Second
 
 // retentionSet is the retention of each resolution.
 type retentionSet struct {
@@ -131,7 +143,7 @@ func (c *Client) ready(ctx context.Context) error {
 	}
 
 	if c.source != nil && c.learned.Load() == nil {
-		c.learnRetentions(ctx)
+		return c.learnRetentions(ctx)
 	}
 
 	return nil
@@ -140,13 +152,48 @@ func (c *Client) ready(ctx context.Context) error {
 // learnRetentions fills the retentions that were not told from the note of the writer. A read that fails, or that
 // finds no note, leaves the client as it was and the next call asks again; the first read that works is the last. The
 // set that it makes is published whole, so a call in use never sees a field change.
-func (c *Client) learnRetentions(ctx context.Context) {
+//
+// One read runs at a time, in its own goroutine, and every caller that comes meanwhile waits for it: a source that
+// fails is read once for all of them, and a source that blocks holds no caller past the end of its own context, whose
+// error is returned.
+func (c *Client) learnRetentions(ctx context.Context) error {
 	c.learnMu.Lock()
-	defer c.learnMu.Unlock()
 
 	if c.learned.Load() != nil {
-		return
+		c.learnMu.Unlock()
+
+		return nil
 	}
+
+	flight := c.flight
+	if flight == nil {
+		flight = &learnFlight{done: make(chan struct{})}
+		c.flight = flight
+
+		go c.readNote(context.WithoutCancel(ctx), flight)
+	}
+
+	c.learnMu.Unlock()
+
+	select {
+	case <-flight.done:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("waiting for the retentions of the writer: %w", ctx.Err())
+	}
+}
+
+// readNote is the read of the flight. It publishes the learned set when the read works, then ends the flight.
+func (c *Client) readNote(ctx context.Context, flight *learnFlight) {
+	defer func() {
+		c.learnMu.Lock()
+		c.flight = nil
+		c.learnMu.Unlock()
+		close(flight.done)
+	}()
+
+	ctx, cancel := context.WithTimeout(ctx, learnTimeout)
+	defer cancel()
 
 	found, ok, err := c.source.Retentions(ctx)
 	if err != nil || !ok {

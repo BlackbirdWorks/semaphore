@@ -428,19 +428,21 @@ func TestGitHubApp_ExchangeAnswerNotAToken(t *testing.T) {
 	t.Parallel()
 
 	bodies := map[string]string{
-		"too large":         `{"token":"` + strings.Repeat("a", 70<<10) + `"}`,
-		"not json":          "<html>" + appBodyMarker + "</html>",
-		"no token":          `{"expires_at":"2099-01-01T00:00:00Z"}`,
-		"no expiry":         `{"token":"x"}`,
-		"expired already":   `{"token":"x","expires_at":"2001-01-01T00:00:00Z"}`,
-		"a header injected": `{"token":"a\r\nX-Evil: 1","expires_at":"2099-01-01T00:00:00Z"}`,
-		"padded":            `{"token":" x","expires_at":"2099-01-01T00:00:00Z"}`,
-		"expiry not a time": `{"token":"x","expires_at":"tomorrow"}`,
-		"expiry not text":   `{"token":"x","expires_at":4102444800}`,
-		"token not text":    `{"token":["x"],"expires_at":"2099-01-01T00:00:00Z"}`,
-		"not an object":     `["token","expires_at"]`,
-		"data after":        `{"token":"x","expires_at":"2099-01-01T00:00:00Z"} {}`,
-		"cut short":         `{"token":"x","expires_at":`,
+		"too large":                      `{"token":"` + strings.Repeat("a", 70<<10) + `"}`,
+		"not json":                       "<html>" + appBodyMarker + "</html>",
+		"no token":                       `{"expires_at":"2099-01-01T00:00:00Z"}`,
+		"no expiry":                      `{"token":"x"}`,
+		"expired already":                `{"token":"x","expires_at":"2001-01-01T00:00:00Z"}`,
+		"a header injected":              `{"token":"a\r\nX-Evil: 1","expires_at":"2099-01-01T00:00:00Z"}`,
+		"padded":                         `{"token":" x","expires_at":"2099-01-01T00:00:00Z"}`,
+		"expiry not a time":              `{"token":"x","expires_at":"tomorrow"}`,
+		"expiry not text":                `{"token":"x","expires_at":4102444800}`,
+		"token not text":                 `{"token":["x"],"expires_at":"2099-01-01T00:00:00Z"}`,
+		"not an object":                  `["token","expires_at"]`,
+		"data after":                     `{"token":"x","expires_at":"2099-01-01T00:00:00Z"} {}`,
+		"cut short":                      `{"token":"x","expires_at":`,
+		"token repeated, last not text":  `{"token":"x","token":5,"expires_at":"2099-01-01T00:00:00Z"}`,
+		"expiry repeated, last not text": `{"token":"x","expires_at":"2099-01-01T00:00:00Z","expires_at":null}`,
 	}
 
 	for name, body := range bodies {

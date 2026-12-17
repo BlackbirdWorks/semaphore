@@ -366,7 +366,6 @@ func (c *Core) registerSegmentSeries(ctx context.Context) {
 	c.segObsRegistered = true
 }
 
-// recordRound counts a round, then follows the live segments of the generation that it applied.
 // afterRound is the hook of the engine at the end of a round: it reports the round, then calls the hook of the
 // caller. The build ends when New returns, and the hook runs for as long as the core does: it reports with the context
 // of Run (see [Core.roundCtx]), the values of the build until Run starts.
@@ -394,6 +393,7 @@ func (c *Core) recordCurrentRound(res *flagruntime.RoundResult) {
 	c.recordRound(*c.roundCtx.Load(), res)
 }
 
+// recordRound counts a round, then follows the live segments of the generation that it applied.
 func (c *Core) recordRound(ctx context.Context, res *flagruntime.RoundResult) {
 	c.reloads.Record(res)
 	c.noteUnknownFields(ctx, res)
