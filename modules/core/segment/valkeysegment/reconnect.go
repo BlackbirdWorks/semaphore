@@ -197,7 +197,8 @@ func (p *Provider) reconnectLoop(ctx context.Context, run *revival, lookups []se
 	for {
 		cmds := p.commands(lookups, steps)
 
-		replies, _ := p.do(reconnectCtx, cmds, loneOf(steps), p.tx.Load())
+		tx := p.tx.Load()
+		replies, _ := p.do(reconnectCtx, cmds, p.loneFor(steps, tx), tx)
 		if !connectionFailed(replies) {
 			return true
 		}
