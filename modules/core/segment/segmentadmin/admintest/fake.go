@@ -375,40 +375,40 @@ func (f *Fake) Unlock(ctx context.Context, lock, last, committed, token string) 
 // StageAdd implements [segmentadmin.Store]: the batch is written only while the lock holds the token, and only the
 // first batch may create the temporary key.
 func (f *Fake) StageAdd(
-	ctx context.Context, lock, tmp, token string, members []string, ttl, lockTTL time.Duration, first bool,
+	ctx context.Context, stage *segmentadmin.Stage,
 ) (int64, segmentadmin.StageResult, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	err := f.enter(ctx, "SADD", tmp)
+	err := f.enter(ctx, "SADD", stage.Tmp)
 	if err != nil {
 		return 0, segmentadmin.Staged, err
 	}
 
-	if f.strs[lock] != token {
+	if f.strs[stage.Lock] != stage.Token {
 		return 0, segmentadmin.StageLockLost, nil
 	}
 
-	set := f.sets[tmp]
-	if set == nil && !first {
+	set := f.sets[stage.Tmp]
+	if set == nil && !stage.First {
 		return 0, segmentadmin.StageTempGone, nil
 	}
 
 	if set == nil {
 		set = map[string]struct{}{}
-		f.sets[tmp] = set
+		f.sets[stage.Tmp] = set
 	}
 
 	var added int64
 
-	for _, member := range members {
+	for _, member := range stage.Members {
 		if _, ok := set[member]; !ok {
 			set[member] = struct{}{}
 			added++
 		}
 	}
 
-	f.ttls[tmp], f.ttls[lock] = ttl, max(f.ttls[lock], lockTTL)
+	f.ttls[stage.Tmp], f.ttls[stage.Lock] = stage.TTL, max(f.ttls[stage.Lock], stage.LockTTL)
 
 	return added, segmentadmin.Staged, f.lose("SADD")
 }

@@ -67,7 +67,7 @@ func TestFake_commit(t *testing.T) {
 			prepare: func(ctx context.Context, store *admintest.Fake) {
 				_, _ = store.Seed(ctx, live, []string{"a"}, 0)
 				_, _ = store.Lock(ctx, lock, token, time.Hour)
-				_, _, _ = store.StageAdd(ctx, lock, tmp, token, []string{"b", "c"}, time.Hour, time.Minute, true)
+				_, _, _ = store.StageAdd(ctx, &segmentadmin.Stage{Lock: lock, Tmp: tmp, Token: token, Members: []string{"b", "c"}, TTL: time.Hour, LockTTL: time.Minute, First: true})
 			},
 			commit: commitOf(2), wantLive: []string{"b", "c"}, wantOld: []string{"a"},
 		},
@@ -92,7 +92,7 @@ func TestFake_commit(t *testing.T) {
 			prepare: func(ctx context.Context, store *admintest.Fake) {
 				_, _ = store.Seed(ctx, live, []string{"a"}, 0)
 				_, _ = store.Lock(ctx, lock, token, time.Hour)
-				_, _, _ = store.StageAdd(ctx, lock, tmp, token, []string{"b"}, time.Hour, time.Minute, true)
+				_, _, _ = store.StageAdd(ctx, &segmentadmin.Stage{Lock: lock, Tmp: tmp, Token: token, Members: []string{"b"}, TTL: time.Hour, LockTTL: time.Minute, First: true})
 			},
 			commit: commitOf(2), wantResult: segmentadmin.CountMismatch, wantLive: []string{"a"},
 		},
@@ -171,11 +171,11 @@ func TestFake_stageAdd(t *testing.T) {
 
 	_, _ = store.Lock(ctx, lock, token, time.Hour)
 
-	added, held, err := store.StageAdd(ctx, lock, tmp, token, []string{"a", "a", "b"}, time.Minute, time.Minute, true)
+	added, held, err := store.StageAdd(ctx, &segmentadmin.Stage{Lock: lock, Tmp: tmp, Token: token, Members: []string{"a", "a", "b"}, TTL: time.Minute, LockTTL: time.Minute, First: true})
 	require.NoError(t, err)
 	assert.Equal(t, []any{int64(2), segmentadmin.Staged, time.Minute}, []any{added, held, store.TTLOf(tmp)})
 
-	added, held, err = store.StageAdd(ctx, lock, tmp, "other", []string{"c"}, time.Minute, time.Minute, true)
+	added, held, err = store.StageAdd(ctx, &segmentadmin.Stage{Lock: lock, Tmp: tmp, Token: "other", Members: []string{"c"}, TTL: time.Minute, LockTTL: time.Minute, First: true})
 	require.NoError(t, err)
 	assert.Equal(
 		t,

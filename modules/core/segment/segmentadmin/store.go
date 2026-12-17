@@ -254,6 +254,20 @@ type Apply struct {
 	Remove bool
 }
 
+// Stage is one batch of members for the temporary key of an import, see [Locker.StageAdd].
+type Stage struct {
+	// Lock is the lock key and Token the token that it must hold: otherwise nothing is written.
+	Lock, Token string
+	// Tmp is the temporary key.
+	Tmp string
+	// Members are the members of the batch.
+	Members []string
+	// TTL is the new expiry of the temporary key and LockTTL the one of the lock.
+	TTL, LockTTL time.Duration
+	// First is true for the first batch, the only one that may create the temporary key.
+	First bool
+}
+
 // Locker is the commands of the lock and of the conditional swap of an import.
 type Locker interface {
 	// Lock takes the lock key with the token for ttl and tells whether it is the run's: it is idempotent by the token,
@@ -271,9 +285,7 @@ type Locker interface {
 	// StageAdd adds members to the temporary key, and refreshes its expiry (ttl) and the one of the lock (lockTTL), if,
 	// and only if, the lock holds the token. Only the first batch (first is true) may create the temporary key; a
 	// later batch that finds it missing writes nothing. A batch can be sent again: the members are a set.
-	StageAdd(
-		ctx context.Context, lock, tmp, token string, members []string, ttl, lockTTL time.Duration, first bool,
-	) (added int64, result StageResult, err error)
+	StageAdd(ctx context.Context, stage *Stage) (added int64, result StageResult, err error)
 	// ApplySet adds the batches to the live set (or removes them), each in one step on the server, if, and only if, the
 	// lock holds the token; held is false when it does not, and nothing was written by the batch that found out. The
 	// batches go out in one pipeline, so a lock that is lost in the middle ends every later batch the same way.
