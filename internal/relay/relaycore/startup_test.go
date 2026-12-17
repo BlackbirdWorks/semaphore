@@ -2,13 +2,18 @@ package relaycore_test
 
 import (
 	"context"
+	"encoding/json"
+	"log/slog"
 	"net/http"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/corehttp"
@@ -40,7 +45,7 @@ func (startupKind) Capabilities() segment.StoreCapabilities {
 }
 
 func (k startupKind) Plan(*bootstrap.Connection, *segmentstore.Env) segmentstore.Plan {
-	return segmentstore.Plan{Dial: func(context.Context) (segmentstore.Handle, error) {
+	return segmentstore.Plan{Endpoint: "127.0.0.1:1", Dial: func(context.Context) (segmentstore.Handle, error) {
 		n := k.dials.Add(1)
 		if k.failFirst < 0 || n <= k.failFirst {
 			return nil, connectcheck.Fail(connectcheck.ClassRefused)
@@ -101,6 +106,8 @@ func TestStartup_GatedConnection(t *testing.T) {
 		segments  bool
 		never     bool
 		skipped   bool
+		// line is a row whose store never answers and that is not gated: the check still logs its failure.
+		line bool
 	}{
 		"wait, store accepts after three dials, first evaluation is a member": {
 			mode: "wait", failFirst: 3, segments: true, want: startupWant{before: waiting, after: ready, value: 1},
@@ -115,6 +122,12 @@ func TestStartup_GatedConnection(t *testing.T) {
 			mode: "skip", failFirst: -1, want: startupWant{before: ready, after: ready, value: 1}, skipped: true,
 		},
 		"fail, store never answers": {mode: "fail", failFirst: -1, segments: true, never: true},
+		"skip, segment bound, store never answers: the check line is still logged": {
+			mode: "skip", failFirst: -1, segments: true, line: true,
+		},
+		"absent, segment bound, store never answers: the check line is still logged": {
+			mode: "", failFirst: -1, segments: true, line: true,
+		},
 	}
 
 	for name, tt := range tests {
@@ -148,6 +161,9 @@ func TestStartup_GatedConnection(t *testing.T) {
 				deps, harness := newBubbleDeps(t, opts)
 				deps.NoConnectionChecks = false
 
+				logs := &syncBuffer{}
+				deps.Logger = slog.New(slog.NewJSONHandler(logs, nil))
+
 				kind := startupKind{
 					source: segmenttest.NewMemorySource(map[string][]string{segBeta: {userID}}), dials: &atomic.Int32{},
 					connected: make(chan struct{}), once: &sync.Once{}, failFirst: tt.failFirst,
@@ -158,7 +174,9 @@ func TestStartup_GatedConnection(t *testing.T) {
 				deps.SegmentWait = gate.wait
 
 				doc := "version: 2\nstartTimeout: 1m\nconnections:\n  " + connName + ": {type: file, path: \"" + dir + "\"}\n" +
-					"  store: {type: redis, addresses: [\"127.0.0.1:1\"], startup: " + tt.mode + "}\n" +
+					"  store: {type: redis, addresses: [\"127.0.0.1:1\"]" + startupKey(
+					tt.mode,
+				) + "}\n" +
 					quietTail(
 						"    - {connection: "+connName+", prefix: flagsets/}\n",
 						"",
@@ -167,16 +185,16 @@ func TestStartup_GatedConnection(t *testing.T) {
 				harness.start(t, parse(t, doc, opts), deps)
 				harness.settle(t)
 
-				if tt.never {
-					assert.ErrorIs(t, <-harness.runDone, relaycore.ErrStartFailed)
-
-					return
-				}
-
 				answer := func() readyAnswer {
 					code, body := corehttp.NewReadiness(harness.core).Ready()
 
 					return readyAnswer{code: code, reason: body.Reason}
+				}
+
+				if tt.never || tt.line {
+					assertEnded(t, tt.never, harness.runDone, func() int { return answer().code }, logs)
+
+					return
 				}
 
 				got := startupWant{before: answer()}
@@ -205,4 +223,66 @@ func TestStartup_GatedConnection(t *testing.T) {
 			})
 		})
 	}
+}
+
+// startupKey is the startup setting of the connection in the file, nothing for an absent one.
+func startupKey(mode string) string {
+	if mode == "" {
+		return ""
+	}
+
+	return ", startup: " + mode
+}
+
+// assertCheckLine asserts the warning of the failed check of the connection: its message and its fields.
+func assertCheckLine(t *testing.T, logs string) {
+	t.Helper()
+
+	for line := range strings.SplitSeq(logs, "\n") {
+		var rec map[string]any
+		if json.Unmarshal([]byte(line), &rec) != nil || rec["msg"] != "connection check failed" {
+			continue
+		}
+
+		assert.Equal(t, "WARN", rec["level"])
+		assert.Equal(t, "store", rec["connection"])
+		assert.Equal(t, "redis", rec["kind"])
+		assert.Equal(t, "127.0.0.1:1", rec["endpoint"])
+		assert.Equal(t, "refused", rec["error"])
+		assert.Contains(t, rec, "cause")
+		assert.Contains(t, rec, "duration")
+
+		return
+	}
+
+	assert.Fail(t, "no connection check failed line", logs)
+}
+
+// assertEnded asserts a row that ends without a readiness change: the start failed on the gated connection (never), or
+// nothing held the start and the failed check was still logged, at its bound, with the same line and fields as without
+// the option.
+func assertEnded(t *testing.T, never bool, runDone <-chan error, code func() int, logs *syncBuffer) {
+	t.Helper()
+
+	if never {
+		assertStartCheckError(t, <-runDone)
+
+		return
+	}
+
+	time.Sleep(time.Hour)
+	synctest.Wait()
+
+	assert.Equal(t, http.StatusOK, code())
+	assertCheckLine(t, logs.String())
+}
+
+// assertStartCheckError asserts the error of a start that failed on a connection: it names the connection.
+func assertStartCheckError(t *testing.T, err error) {
+	t.Helper()
+
+	require.ErrorIs(t, err, relaycore.ErrStartFailed)
+	require.ErrorIs(t, err, connectcheck.ErrStartCheck)
+	require.ErrorContains(t, err, `connection "store" (redis at 127.0.0.1:1)`)
+	assert.ErrorContains(t, err, "error=refused")
 }

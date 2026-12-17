@@ -77,6 +77,13 @@
                 },
                 "accountKey": {
                     "$ref": "#/$defs/Secret"
+                },
+                "startup": {
+                    "type": "string",
+                    "enum": [
+                        "skip"
+                    ],
+                    "description": "Only skip (the default, the same as no setting) is accepted: wait and fail are for valkey and redis."
                 }
             },
             "additionalProperties": false,
@@ -121,6 +128,13 @@
                 },
                 "bitbucketToken": {
                     "$ref": "#/$defs/Secret"
+                },
+                "startup": {
+                    "type": "string",
+                    "enum": [
+                        "skip"
+                    ],
+                    "description": "Only skip (the default, the same as no setting) is accepted: wait and fail are for valkey and redis."
                 }
             },
             "additionalProperties": false,
@@ -517,6 +531,13 @@
                 },
                 "consistentRead": {
                     "type": "boolean"
+                },
+                "startup": {
+                    "type": "string",
+                    "enum": [
+                        "skip"
+                    ],
+                    "description": "Only skip (the default, the same as no setting) is accepted: wait and fail are for valkey and redis."
                 }
             },
             "additionalProperties": false,
@@ -1854,6 +1875,13 @@
                 "path": {
                     "type": "string",
                     "pattern": "\\S"
+                },
+                "startup": {
+                    "type": "string",
+                    "enum": [
+                        "skip"
+                    ],
+                    "description": "Only skip (the default, the same as no setting) is accepted: wait and fail are for valkey and redis."
                 }
             },
             "additionalProperties": false,
@@ -1976,6 +2004,13 @@
                 },
                 "installationId": {
                     "type": "integer"
+                },
+                "startup": {
+                    "type": "string",
+                    "enum": [
+                        "skip"
+                    ],
+                    "description": "Only skip (the default, the same as no setting) is accepted: wait and fail are for valkey and redis."
                 }
             },
             "additionalProperties": false,
@@ -2019,6 +2054,13 @@
                 },
                 "gitlabToken": {
                     "$ref": "#/$defs/Secret"
+                },
+                "startup": {
+                    "type": "string",
+                    "enum": [
+                        "skip"
+                    ],
+                    "description": "Only skip (the default, the same as no setting) is accepted: wait and fail are for valkey and redis."
                 }
             },
             "additionalProperties": false,
@@ -2058,6 +2100,13 @@
                 },
                 "credentialsJson": {
                     "$ref": "#/$defs/Secret"
+                },
+                "startup": {
+                    "type": "string",
+                    "enum": [
+                        "skip"
+                    ],
+                    "description": "Only skip (the default, the same as no setting) is accepted: wait and fail are for valkey and redis."
                 }
             },
             "additionalProperties": false,
@@ -2105,6 +2154,13 @@
                 },
                 "allowCleartext": {
                     "type": "boolean"
+                },
+                "startup": {
+                    "type": "string",
+                    "enum": [
+                        "skip"
+                    ],
+                    "description": "Only skip (the default, the same as no setting) is accepted: wait and fail are for valkey and redis."
                 }
             },
             "additionalProperties": false,
@@ -2505,6 +2561,13 @@
                 },
                 "stream": {
                     "type": "string"
+                },
+                "startup": {
+                    "type": "string",
+                    "enum": [
+                        "skip"
+                    ],
+                    "description": "Only skip (the default, the same as no setting) is accepted: wait and fail are for valkey and redis."
                 }
             },
             "additionalProperties": false,
@@ -2553,6 +2616,13 @@
                 },
                 "context": {
                     "type": "string"
+                },
+                "startup": {
+                    "type": "string",
+                    "enum": [
+                        "skip"
+                    ],
+                    "description": "Only skip (the default, the same as no setting) is accepted: wait and fail are for valkey and redis."
                 }
             },
             "additionalProperties": false,
@@ -2705,6 +2775,13 @@
                 "uri": {
                     "$ref": "#/$defs/Secret",
                     "pattern": "\\S"
+                },
+                "startup": {
+                    "type": "string",
+                    "enum": [
+                        "skip"
+                    ],
+                    "description": "Only skip (the default, the same as no setting) is accepted: wait and fail are for valkey and redis."
                 }
             },
             "additionalProperties": false,
@@ -2921,6 +2998,13 @@
                 "uri": {
                     "$ref": "#/$defs/Secret",
                     "pattern": "\\S"
+                },
+                "startup": {
+                    "type": "string",
+                    "enum": [
+                        "skip"
+                    ],
+                    "description": "Only skip (the default, the same as no setting) is accepted: wait and fail are for valkey and redis."
                 }
             },
             "additionalProperties": false,
@@ -3168,6 +3252,13 @@
                     "enum": [
                         "redshift"
                     ]
+                },
+                "startup": {
+                    "type": "string",
+                    "enum": [
+                        "skip"
+                    ],
+                    "description": "Only skip (the default, the same as no setting) is accepted: wait and fail are for valkey and redis."
                 }
             },
             "additionalProperties": false,
@@ -3254,6 +3345,13 @@
                 },
                 "pathStyle": {
                     "type": "boolean"
+                },
+                "startup": {
+                    "type": "string",
+                    "enum": [
+                        "skip"
+                    ],
+                    "description": "Only skip (the default, the same as no setting) is accepted: wait and fail are for valkey and redis."
                 }
             },
             "additionalProperties": false,
@@ -3295,6 +3393,13 @@
                 },
                 "queueUrl": {
                     "type": "string"
+                },
+                "startup": {
+                    "type": "string",
+                    "enum": [
+                        "skip"
+                    ],
+                    "description": "Only skip (the default, the same as no setting) is accepted: wait and fail are for valkey and redis."
                 }
             },
             "additionalProperties": false,

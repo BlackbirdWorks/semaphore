@@ -76,6 +76,8 @@ type Target struct {
 type Result struct {
 	Name string
 	Kind string
+	// Endpoint is host:port (or the bucket and the region) of the target, never a URL with credentials.
+	Endpoint string
 	// Use is the value of the "use" attribute of the target (flagSource, segments, exporter), empty when it has none.
 	Use      string
 	Result   Verdict
@@ -152,7 +154,7 @@ func one(ctx context.Context, target *Target) Result {
 		slog.String("connection", target.Name), slog.String("kind", target.Kind),
 		slog.String("endpoint", target.Endpoint))
 
-	res := Result{Name: target.Name, Kind: target.Kind, Use: target.use()}
+	res := Result{Name: target.Name, Kind: target.Kind, Endpoint: target.Endpoint, Use: target.use()}
 
 	if target.Check == nil {
 		res.Result = ResultSkipped

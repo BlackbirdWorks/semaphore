@@ -72,7 +72,10 @@ func (g *Gate) Record(res *Result) error {
 	}
 
 	if res.Result == ResultFailed && mode == ModeFail {
-		return fmt.Errorf("connection %q (%s): %w: %s", res.Name, res.Kind, ErrStartCheck, Cause(res.Class))
+		return fmt.Errorf(
+			"connection %q (%s at %s) did not connect, error=%s: %w: %s",
+			res.Name, res.Kind, res.Endpoint, res.Class, ErrStartCheck, Cause(res.Class),
+		)
 	}
 
 	return nil

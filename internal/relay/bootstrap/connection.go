@@ -257,7 +257,19 @@ func (c Connection) MarshalJSON() ([]byte, error) {
 
 // JSONSchema is a oneOf over the members, on the "type" discriminator.
 func (Connection) JSONSchema() *jsonschema.Schema {
-	names := []string{
+	names := connectionDefs()
+	one := make([]*jsonschema.Schema, 0, len(names))
+
+	for _, n := range names {
+		one = append(one, &jsonschema.Schema{Ref: "#/$defs/" + n})
+	}
+
+	return &jsonschema.Schema{OneOf: one}
+}
+
+// connectionDefs are the schema definitions of the members of a connection, in the order of the oneOf.
+func connectionDefs() []string {
+	return []string{
 		defS3Connection,
 		"KinesisConnection",
 		"SQSConnection",
@@ -276,13 +288,6 @@ func (Connection) JSONSchema() *jsonschema.Schema {
 		defPostgreSQL,
 		defDynamoDB,
 	}
-	one := make([]*jsonschema.Schema, 0, len(names))
-
-	for _, n := range names {
-		one = append(one, &jsonschema.Schema{Ref: "#/$defs/" + n})
-	}
-
-	return &jsonschema.Schema{OneOf: one}
 }
 
 // Startup returns the start-up setting of the connection: empty for a connection without one.
