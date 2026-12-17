@@ -90,6 +90,8 @@ type Loader struct {
 	format  atomic.Pointer[string]
 	cache   map[string]cachedFile
 	skipped map[string]struct{}
+	// last is what the last successful Load returned.
+	last    lastResult
 	prefix  string
 	opts    Options
 }
@@ -141,6 +143,7 @@ func Reuse(l *Loader, store Store, opts *Options) *Loader {
 func (l *Loader) Reset() {
 	l.cache = nil
 	l.skipped = nil
+	l.last = lastResult{}
 }
 
 // OutputFormat is the format of the bytes returned by Load: the format of the files found by the
@@ -175,14 +178,12 @@ func (l *Loader) Load(ctx context.Context) ([]byte, error) {
 			slog.String("prefix", l.prefix), slog.String("pattern", l.opts.Pattern))
 	}
 
-	refreshCacheErr := l.refreshCache(ctx, keys, files)
+	changed, refreshCacheErr := l.refreshCache(ctx, keys, files)
 	if refreshCacheErr != nil {
-		return nil, refreshCacheErr
-	}
+		// the cache moved: the result kept does not match it any more
+		l.last = lastResult{}
 
-	merged, err := l.mergeFlags(keys)
-	if err != nil {
-		return nil, err
+		return nil, refreshCacheErr
 	}
 
 	format := "json" // an empty flag set is "{}", valid in JSON
@@ -190,9 +191,39 @@ func (l *Loader) Load(ctx context.Context) ([]byte, error) {
 		format = formatOf(keys[0])
 	}
 
+	// no file was downloaded and the same files are listed: the merge and the encoding would give the same bytes
+	if !changed && l.last.content != nil && l.last.format == format && slices.Equal(l.last.keys, keys) {
+		l.format.Store(&format)
+
+		return l.last.content, nil
+	}
+
+	merged, err := l.mergeFlags(keys)
+	if err != nil {
+		l.last = lastResult{}
+
+		return nil, err
+	}
+
 	l.format.Store(&format)
 
-	return marshalFlags(format, merged)
+	content, err := marshalFlags(format, merged)
+	if err != nil {
+		l.last = lastResult{}
+
+		return nil, err
+	}
+
+	l.last = lastResult{content: content, format: format, keys: keys}
+
+	return content, nil
+}
+
+// lastResult is what the last successful Load returned, and the files it was made from.
+type lastResult struct {
+	content []byte
+	format  string
+	keys    []string
 }
 
 // from returns " from <Provider>" for the error messages, or "" if there is no provider.
@@ -228,7 +259,8 @@ func (l *Loader) locationKey() string {
 // The version cached is the one of the downloaded content, not the listed one: if the file was
 // replaced between the list and the download, the next poll sees a different version and
 // downloads it again.
-func (l *Loader) refreshCache(ctx context.Context, keys []string, files map[string]string) error {
+// It reports whether anything changed: a file was downloaded, or a file left the cache.
+func (l *Loader) refreshCache(ctx context.Context, keys []string, files map[string]string) (bool, error) {
 	working := make(map[string]cachedFile, len(keys))
 	for _, key := range keys {
 		if c, ok := l.cache[key]; ok {
@@ -238,6 +270,8 @@ func (l *Loader) refreshCache(ctx context.Context, keys []string, files map[stri
 
 	defer func() { l.cache = working }()
 
+	changed := len(working) != len(l.cache)
+
 	for _, key := range keys {
 		// an empty version can't tell if the content changed, so it never hits the cache
 		if c, ok := working[key]; ok && c.version != "" && sameVersion(c.version, files[key]) {
@@ -246,13 +280,15 @@ func (l *Loader) refreshCache(ctx context.Context, keys []string, files map[stri
 
 		content, version, err := l.store.Get(ctx, key)
 		if err != nil {
-			return fmt.Errorf("unable to download item%s %q, %w", l.from(), key, err)
+			return true, fmt.Errorf("unable to download item%s %q, %w", l.from(), key, err)
 		}
 
 		flags, err := parseFile(key, content)
 		if err != nil {
-			return err
+			return true, err
 		}
+
+		changed = true
 
 		if version == "" {
 			version = files[key]
@@ -261,13 +297,18 @@ func (l *Loader) refreshCache(ctx context.Context, keys []string, files map[stri
 		working[key] = cachedFile{version: version, flags: flags}
 	}
 
-	return nil
+	return changed, nil
 }
 
 // mergeFlags merges the flags of all the files, a flag defined twice is an error.
 func (l *Loader) mergeFlags(keys []string) (map[string]dto.DTO, error) {
-	merged := make(map[string]dto.DTO)
-	origin := make(map[string]string)
+	total := 0
+	for _, key := range keys {
+		total += len(l.cache[key].flags)
+	}
+
+	merged := make(map[string]dto.DTO, total)
+	origin := make(map[string]string, total)
 
 	for _, key := range keys {
 		for flagKey, flag := range l.cache[key].flags {
