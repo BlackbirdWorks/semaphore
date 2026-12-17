@@ -487,11 +487,13 @@ func (b Builder) remoteExporter(id *identity, exp *bootstrap.Exporter) (builtExp
 			return builtExporter{}, err
 		}
 
-		return builtExporter{Exporter: &gcstorageexporter.Exporter{
+		gcs := &gcstorageexporter.Exporter{
 			Bucket: exp.Bucket, Format: settings.format, Path: exp.Path, Filename: settings.filename,
 			CsvTemplate: settings.csvTemplate, ParquetCompressionCodec: settings.codec, Options: options,
 			Hostname: id.hostname,
-		}}, nil
+		}
+
+		return builtExporter{Exporter: gcs, closer: gcs}, nil
 	case bootstrap.ExporterPubSub:
 		return b.pubsubExporter(id, exp)
 	case bootstrap.ExporterBigQuery:

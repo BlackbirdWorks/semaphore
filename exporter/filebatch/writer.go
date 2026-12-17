@@ -1,6 +1,8 @@
 package filebatch
 
 import (
+	"bufio"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -52,11 +54,36 @@ type Writer struct {
 	// Default: SNAPPY
 	ParquetCompressionCodec string
 	initTemplates           sync.Once
+	// mu serialises writes: a Writer that an exporter keeps between flushes is shared by its concurrent flushes.
+	mu sync.Mutex
 }
 
 // Write saves a collection of events in a new file: the file name comes from the filename template and the file is
 // in OutputDir (the current directory when empty). The Format is set to its default and lower cased.
 func (f *Writer) Write(events []exporter.ExportableEvent) error {
+	_, err := f.WritePath(events)
+
+	return err
+}
+
+// WritePath is Write that also returns the path of the file that it wrote, so a caller does not have to list the
+// directory (which may hold an older file) to find it.
+func (f *Writer) WritePath(events []exporter.ExportableEvent) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return f.writePath(f.OutputDir, events)
+}
+
+// WriteIn is WritePath into dir instead of OutputDir, for a Writer that lives longer than one directory.
+func (f *Writer) WriteIn(dir string, events []exporter.ExportableEvent) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return f.writePath(dir, events)
+}
+
+func (f *Writer) writePath(dir string, events []exporter.ExportableEvent) (string, error) {
 	// Parse the template only once
 	f.initTemplates.Do(func() {
 		defaultCSV := exporter.DefaultCsvTemplate
@@ -89,11 +116,11 @@ func (f *Writer) Write(events []exporter.ExportableEvent) error {
 	// Get the filename
 	filename, err := exporter.ComputeFilename(f.filenameTemplate, f.Format, f.Hostname)
 	if err != nil {
-		return fmt.Errorf("compute export filename: %w", err)
+		return "", fmt.Errorf("compute export filename: %w", err)
 	}
 
 	// Handle empty OutputDir and remove trailing slash
-	outputDir := strings.TrimRight(f.OutputDir, "/")
+	outputDir := strings.TrimRight(dir, "/")
 
 	var filePath string
 	if outputDir == "" {
@@ -103,26 +130,38 @@ func (f *Writer) Write(events []exporter.ExportableEvent) error {
 		//nolint:gosec // G302/G304: the path is chosen by the operator
 		mkdirAllErr := os.MkdirAll(outputDir, 0o755)
 		if mkdirAllErr != nil {
-			return fmt.Errorf("failed to create output directory: %w", mkdirAllErr)
+			return "", fmt.Errorf("failed to create output directory: %w", mkdirAllErr)
 		}
 
 		filePath = filepath.Join(outputDir, filename)
 	}
 
 	if f.Format == "parquet" {
-		return f.writeParquet(filePath, events)
+		return filePath, f.writeParquet(filePath, events)
 	}
 
-	return f.writeFile(filePath, events)
+	return filePath, f.writeFile(filePath, events)
 }
 
-func (f *Writer) writeFile(filePath string, events []exporter.ExportableEvent) error {
+func (f *Writer) writeFile(filePath string, events []exporter.ExportableEvent) (err error) {
 	//nolint:gosec // G302/G304: the path is chosen by the operator
-	file, err := os.OpenFile(filePath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-	if err != nil {
-		return fmt.Errorf("open export file %s: %w", filePath, err)
+	file, openErr := os.OpenFile(filePath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if openErr != nil {
+		return fmt.Errorf("open export file %s: %w", filePath, openErr)
 	}
-	defer func() { _ = file.Close() }()
+
+	out := bufio.NewWriterSize(file, writeBufferSize)
+
+	defer func() {
+		// A failed flush or close means the file on disk is short: report it instead of uploading it.
+		if err == nil {
+			err = errors.Join(flushErr(out), closeErr(file))
+
+			return
+		}
+
+		_ = file.Close()
+	}()
 
 	for _, event := range events {
 		var (
@@ -143,7 +182,7 @@ func (f *Writer) writeFile(filePath string, events []exporter.ExportableEvent) e
 			return fmt.Errorf("impossible to format the event in %s: %w", f.Format, innerErr)
 		}
 
-		_, errWrite := file.Write(line)
+		_, errWrite := out.Write(line)
 		if errWrite != nil {
 			return fmt.Errorf("error while writing the export file: %w", errWrite)
 		}
@@ -152,10 +191,45 @@ func (f *Writer) writeFile(filePath string, events []exporter.ExportableEvent) e
 	return nil
 }
 
+const writeBufferSize = 32 * 1024
+
+func flushErr(out *bufio.Writer) error {
+	err := out.Flush()
+	if err != nil {
+		return fmt.Errorf("flush the export file: %w", err)
+	}
+
+	return nil
+}
+
+func closeErr(file *os.File) error {
+	err := file.Close()
+	if err != nil {
+		return fmt.Errorf("close the export file: %w", err)
+	}
+
+	return nil
+}
+
 func (f *Writer) writeParquet(filePath string, events []exporter.ExportableEvent) error {
-	parquetFeatureEvents := make([]exporter.FeatureEvent, 0)
-	parquetTrackingEvents := make([]exporter.TrackingEvent, 0)
-	parquetUsageEvents := make([]exporter.UsageEvent, 0)
+	var featureCount, trackingCount, usageCount int
+
+	for _, event := range events {
+		switch any(event).(type) {
+		case *exporter.FeatureEvent:
+			featureCount++
+		case *exporter.TrackingEvent:
+			trackingCount++
+		case *exporter.UsageEvent:
+			usageCount++
+		default:
+			// do nothing
+		}
+	}
+
+	parquetFeatureEvents := make([]exporter.FeatureEvent, 0, featureCount)
+	parquetTrackingEvents := make([]exporter.TrackingEvent, 0, trackingCount)
+	parquetUsageEvents := make([]exporter.UsageEvent, 0, usageCount)
 
 	for _, event := range events {
 		switch typedEvent := any(event).(type) {
@@ -188,12 +262,12 @@ func (f *Writer) writeParquet(filePath string, events []exporter.ExportableEvent
 }
 
 // writeParquetFeatureEvent writes the feature events in a parquet file.
-func (f *Writer) writeParquetFeatureEvent(filePath string, events []exporter.FeatureEvent) error {
+func (f *Writer) writeParquetFeatureEvent(filePath string, events []exporter.FeatureEvent) (err error) {
 	fileWriter, err := local.NewLocalFileWriter(filePath)
 	if err != nil {
 		return fmt.Errorf("create parquet file writer: %w", err)
 	}
-	defer func() { _ = fileWriter.Close() }()
+	defer closeParquet(fileWriter, &err)
 
 	pqWriter, err := writer.NewParquetWriter(fileWriter, new(exporter.FeatureEvent), int64(runtime.NumCPU()))
 	if err != nil {
@@ -242,12 +316,12 @@ func (f *Writer) writeParquetUsageEvent(filePath string, events []exporter.Usage
 }
 
 // writeParquetRows writes the rows, whose type has the parquet tags of its columns, in a parquet file.
-func writeParquetRows[T any](batch *Writer, filePath, kind string, rows []T) error {
+func writeParquetRows[T any](batch *Writer, filePath, kind string, rows []T) (err error) {
 	fileWriter, err := local.NewLocalFileWriter(filePath)
 	if err != nil {
 		return fmt.Errorf("create parquet file writer: %w", err)
 	}
-	defer func() { _ = fileWriter.Close() }()
+	defer closeParquet(fileWriter, &err)
 
 	pqWriter, err := writer.NewParquetWriter(fileWriter, new(T), int64(runtime.NumCPU()))
 	if err != nil {
@@ -274,4 +348,13 @@ func writeParquetRows[T any](batch *Writer, filePath, kind string, rows []T) err
 	}
 
 	return nil
+}
+
+// closeParquet closes the parquet file and joins a failure to the error of the write: a file that did not close
+// can be short.
+func closeParquet(file interface{ Close() error }, err *error) {
+	closeFailure := file.Close()
+	if closeFailure != nil {
+		*err = errors.Join(*err, fmt.Errorf("close the parquet file: %w", closeFailure))
+	}
 }

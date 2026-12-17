@@ -7,6 +7,8 @@ import (
 	"log/slog"
 	"os"
 	"path"
+	"path/filepath"
+	"sync"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
@@ -54,6 +56,32 @@ type Exporter struct {
 	// It can be overridden by the user to use a custom URL.
 	// Default: https://<account>.blob.core.windows.net/
 	ServiceURL string
+
+	// mu guards client: it is built by the first flush that can build it and kept for the next ones.
+	mu     sync.Mutex
+	client *azblob.Client
+	// writer is kept between flushes, so the templates are parsed once.
+	writer     filebatch.Writer
+	writerOnce sync.Once
+}
+
+// blobClient returns the kept client; a failed build is not kept, so the next flush tries again.
+func (f *Exporter) blobClient() (*azblob.Client, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if f.client != nil {
+		return f.client, nil
+	}
+
+	client, err := f.initializeAzureClient()
+	if err != nil {
+		return nil, err
+	}
+
+	f.client = client
+
+	return client, nil
 }
 
 // Export writes the events to Azure Blob Storage.
@@ -61,19 +89,17 @@ func (f *Exporter) Export(
 	ctx context.Context,
 	featureEvents []exporter.ExportableEvent,
 ) error {
-	logger := logctx.From(ctx)
-
 	if f.AccountName == "" {
 		return fmt.Errorf("%w %v is invalid", errYouShouldSpecifyAn, f.AccountName)
 	}
 
-	client, err := f.initializeAzureClient()
-	if err != nil {
-		return err
-	}
-
 	if f.Container == "" {
 		return fmt.Errorf("%w %v is invalid", errYouShouldSpecifyA, f.Container)
+	}
+
+	client, err := f.blobClient()
+	if err != nil {
+		return err
 	}
 
 	outputDir, err := os.MkdirTemp("", "semaphore_AzureBlobStorage_export")
@@ -82,46 +108,27 @@ func (f *Exporter) Export(
 	}
 	defer func() { _ = os.RemoveAll(outputDir) }()
 
-	batch := filebatch.Writer{
-		Format:                  f.Format,
-		OutputDir:               outputDir,
-		Filename:                f.Filename,
-		Hostname:                f.Hostname,
-		CsvTemplate:             f.CsvTemplate,
-		ParquetCompressionCodec: f.ParquetCompressionCodec,
-	}
+	f.writerOnce.Do(func() {
+		f.writer = filebatch.Writer{
+			Format:                  f.Format,
+			Filename:                f.Filename,
+			Hostname:                f.Hostname,
+			CsvTemplate:             f.CsvTemplate,
+			ParquetCompressionCodec: f.ParquetCompressionCodec,
+		}
+	})
 
-	err = batch.Write(featureEvents)
+	written, err := f.writer.WriteIn(outputDir, featureEvents)
 	if err != nil {
 		return fmt.Errorf("export events to temp file for Azure: %w", err)
 	}
 
-	files, err := os.ReadDir(outputDir)
+	fileHandle, err := os.Open(path.Clean(written))
 	if err != nil {
-		return fmt.Errorf("read temp dir for Azure export: %w", err)
+		return fmt.Errorf("open the file of the Azure export: %w", err)
 	}
 
-	for _, file := range files {
-		fileName := file.Name()
-
-		fileHandle, openErr := os.Open(path.Clean(outputDir + "/" + fileName))
-		if openErr != nil {
-			logger.ErrorContext(
-				ctx,
-				"[Azure Exporter] impossible to open file",
-				slog.String("file", fileName),
-			)
-
-			continue
-		}
-
-		uploadFileErr := f.uploadFile(ctx, client, fileHandle, fileName)
-		if uploadFileErr != nil {
-			return uploadFileErr
-		}
-	}
-
-	return nil
+	return f.uploadFile(ctx, client, fileHandle, filepath.Base(written))
 }
 
 // IsBulk returns true: events are buffered and written to Azure blob storage in batches, one file per flush.

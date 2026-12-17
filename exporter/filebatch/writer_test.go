@@ -382,3 +382,26 @@ func TestWriter_Write_DefaultsOfTheEventKind(t *testing.T) {
 		})
 	}
 }
+
+// WriteIn returns the file that it wrote, also when the directory holds an older file.
+func TestWriter_WriteIn_ReturnsTheWrittenFile(t *testing.T) {
+	t.Parallel()
+
+	dir := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "a-older.json"), []byte("old\n"), 0o600))
+
+	writer := filebatch.Writer{Filename: "new.json"}
+
+	written, err := writer.WriteIn(dir, featureEvents())
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(dir, "new.json"), written)
+
+	content, err := os.ReadFile(written)
+	require.NoError(t, err)
+	assert.Equal(t, 2, countLines(content))
+
+	again, err := writer.WritePath(featureEvents())
+	require.NoError(t, err)
+	assert.Equal(t, "new.json", again, "without a directory the file is in the current directory")
+	require.NoError(t, os.Remove(again))
+}

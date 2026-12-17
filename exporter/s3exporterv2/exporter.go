@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 
@@ -72,6 +73,9 @@ type Exporter struct {
 	// initMu guards the initialisation, which is retried by the next call until it has succeeded.
 	initMu   sync.Mutex
 	initDone bool
+	// writer is kept between flushes, so the templates are parsed once.
+	writer     filebatch.Writer
+	writerOnce sync.Once
 }
 
 // Export is saving a collection of events in a file.
@@ -100,34 +104,23 @@ func (f *Exporter) Export(
 
 	// We call the File data exporter to get the file in the right format.
 	// Files will be put in the temp directory, so we will be able to upload them to export from there.
-	batch := filebatch.Writer{
-		Format:                  f.Format,
-		OutputDir:               outputDir,
-		Filename:                f.Filename,
-		Hostname:                f.Hostname,
-		CsvTemplate:             f.CsvTemplate,
-		ParquetCompressionCodec: f.ParquetCompressionCodec,
-	}
+	f.writerOnce.Do(func() {
+		f.writer = filebatch.Writer{
+			Format:                  f.Format,
+			Filename:                f.Filename,
+			Hostname:                f.Hostname,
+			CsvTemplate:             f.CsvTemplate,
+			ParquetCompressionCodec: f.ParquetCompressionCodec,
+		}
+	})
 
-	err = batch.Write(events)
+	written, err := f.writer.WriteIn(outputDir, events)
 	if err != nil {
 		return fmt.Errorf("export events to temp file for S3: %w", err)
 	}
 
-	// Upload all the files in the folder to export
-	files, err := os.ReadDir(outputDir)
-	if err != nil {
-		return fmt.Errorf("read temp dir for S3 export: %w", err)
-	}
-
-	for _, file := range files {
-		uploadFileErr := f.uploadFile(ctx, outputDir+"/"+file.Name(), file.Name())
-		if uploadFileErr != nil {
-			return uploadFileErr
-		}
-	}
-
-	return nil
+	// Upload the file that was written
+	return f.uploadFile(ctx, written, filepath.Base(written))
 }
 
 // IsBulk returns true: events are buffered and written to S3 in batches, one file per flush.

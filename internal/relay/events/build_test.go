@@ -141,7 +141,7 @@ func TestBuilder_ExporterKinds(t *testing.T) {
 			want: &logsexporter.Exporter{LogFormat: "{{.Key}}"},
 		},
 		{
-			name: "google storage", wantKind: bootstrap.ExporterGoogleStorage,
+			name: "google storage", wantKind: bootstrap.ExporterGoogleStorage, wantCloser: true,
 			body: "exporters:\n  e: {kind: googleStorage, bucket: b, path: p}\n",
 			want: &gcstorageexporter.Exporter{
 				Bucket: "b", Format: format, Path: "p", Filename: defaults.FileName, CsvTemplate: defaults.CsvFormat,

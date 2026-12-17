@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -537,4 +538,79 @@ func TestGoogleCloudStorage_IsBulk(t *testing.T) {
 
 	exp := gcstorageexporter.Exporter{}
 	assert.True(t, exp.IsBulk(), "exporter is a bulk exporter")
+}
+
+// Sixteen flushes of one exporter at once share the client that the first one built, and Close closes it once.
+func TestGoogleStorage_Export_ConcurrentFlushesShareOneClient(t *testing.T) {
+	t.Parallel()
+
+	var uploads atomic.Int64
+
+	serv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		uploads.Add(1)
+
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"name":"o","bucket":"test"}`))
+	}))
+	t.Cleanup(serv.Close)
+
+	httpclient := http.Client{
+		Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}},
+	}
+
+	gcsExp := &gcstorageexporter.Exporter{
+		Bucket: fixtures.PlaceholderTest,
+		Options: []option.ClientOption{
+			option.WithEndpoint(serv.URL),
+			option.WithoutAuthentication(),
+			option.WithHTTPClient(&httpclient),
+		},
+	}
+
+	const flushes = 16
+
+	var wg sync.WaitGroup
+
+	errs := make([]error, flushes)
+
+	for i := range flushes {
+		wg.Add(1)
+
+		go func() {
+			defer wg.Done()
+
+			errs[i] = gcsExp.Export(logctx.With(context.Background(), slog.Default()), []exporter.ExportableEvent{
+				&exporter.FeatureEvent{Kind: fixtures.KindFeature, Key: fixtures.UserKeyRandom},
+			})
+		}()
+	}
+
+	wg.Wait()
+
+	for _, err := range errs {
+		require.NoError(t, err)
+	}
+
+	assert.EqualValues(t, flushes, uploads.Load())
+	require.NoError(t, gcsExp.Close())
+	require.NoError(t, gcsExp.Close(), "a second Close has nothing to close")
+
+	// a flush after Close builds a client again
+	require.NoError(t, gcsExp.Export(logctx.With(context.Background(), slog.Default()), []exporter.ExportableEvent{
+		&exporter.FeatureEvent{Kind: fixtures.KindFeature, Key: fixtures.UserKeyRandom},
+	}))
+	require.NoError(t, gcsExp.Close())
+}
+
+// A missing bucket is reported before any client is built, so credentials that cannot load do not hide it.
+func TestGoogleStorage_Export_BucketIsCheckedFirst(t *testing.T) {
+	t.Parallel()
+
+	gcsExp := gcstorageexporter.Exporter{
+		Options: []option.ClientOption{option.WithAuthCredentialsJSON(option.ServiceAccount, []byte("not json"))},
+	}
+
+	err := gcsExp.Export(logctx.With(context.Background(), slog.Default()), nil)
+	require.ErrorContains(t, err, "you should specify a bucket")
+	require.NoError(t, gcsExp.Close())
 }
