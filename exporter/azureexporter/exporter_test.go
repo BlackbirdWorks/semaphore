@@ -57,7 +57,7 @@ func flushedEvents(flushes, perFlush int) ([][]exporter.ExportableEvent, []strin
 
 type exportCase struct {
 	wantErr      assert.ErrorAssertionFunc
-	exporter     azureexporter.Exporter
+	exporter     *azureexporter.Exporter
 	name         string
 	wantBlobName string
 	events       []exporter.ExportableEvent
@@ -78,7 +78,7 @@ func TestAzureBlobStorage_Export(t *testing.T) {
 	tests := []exportCase{
 		{
 			name: "4 flushes in one second give 4 blobs",
-			exporter: azureexporter.Exporter{
+			exporter: &azureexporter.Exporter{
 				Container:   containerName,
 				AccountName: azurite.AccountName,
 				AccountKey:  azurite.AccountKey,
@@ -91,7 +91,7 @@ func TestAzureBlobStorage_Export(t *testing.T) {
 		},
 		{
 			name: "Should insert 1 file in the root of the container",
-			exporter: azureexporter.Exporter{
+			exporter: &azureexporter.Exporter{
 				Container:   containerName,
 				AccountName: azurite.AccountName,
 				AccountKey:  azurite.AccountKey,
@@ -116,7 +116,7 @@ func TestAzureBlobStorage_Export(t *testing.T) {
 		},
 		{
 			name: "Should insert 1 file with a path in the container",
-			exporter: azureexporter.Exporter{
+			exporter: &azureexporter.Exporter{
 				Path:        "random/path",
 				Container:   containerName,
 				AccountName: azurite.AccountName,
@@ -142,7 +142,7 @@ func TestAzureBlobStorage_Export(t *testing.T) {
 		},
 		{
 			name: "Should insert 1 file in the root of the container as CSV",
-			exporter: azureexporter.Exporter{
+			exporter: &azureexporter.Exporter{
 				Format:      formatCSV,
 				Container:   containerName,
 				AccountName: azurite.AccountName,
@@ -168,7 +168,7 @@ func TestAzureBlobStorage_Export(t *testing.T) {
 		},
 		{
 			name: "Should insert 1 file with a custom filename",
-			exporter: azureexporter.Exporter{
+			exporter: &azureexporter.Exporter{
 				Filename:    "test-json-{{ .Timestamp}}-{{ .Hostname}}.{{ .Format}}",
 				Container:   containerName,
 				AccountName: azurite.AccountName,
@@ -194,7 +194,7 @@ func TestAzureBlobStorage_Export(t *testing.T) {
 		},
 		{
 			name: "Should error with invalid file name",
-			exporter: azureexporter.Exporter{
+			exporter: &azureexporter.Exporter{
 				Filename:    "{{ .InvalidField}}",
 				Container:   containerName,
 				AccountName: azurite.AccountName,
@@ -219,7 +219,7 @@ func TestAzureBlobStorage_Export(t *testing.T) {
 		},
 		{
 			name: "Should error with invalid csv formatter",
-			exporter: azureexporter.Exporter{
+			exporter: &azureexporter.Exporter{
 				Format:      formatCSV,
 				CsvTemplate: "{{ .Foo}}",
 				Container:   containerName,
@@ -245,7 +245,7 @@ func TestAzureBlobStorage_Export(t *testing.T) {
 		},
 		{
 			name: "Should error with empty container",
-			exporter: azureexporter.Exporter{
+			exporter: &azureexporter.Exporter{
 				Container:   "",
 				AccountName: azurite.AccountName,
 				AccountKey:  azurite.AccountKey,
@@ -269,7 +269,7 @@ func TestAzureBlobStorage_Export(t *testing.T) {
 		},
 		{
 			name:     "Should error with nil container",
-			exporter: azureexporter.Exporter{},
+			exporter: &azureexporter.Exporter{},
 			events: []exporter.ExportableEvent{
 				&exporter.FeatureEvent{
 					Kind:         fixtures.KindFeature,
@@ -289,7 +289,7 @@ func TestAzureBlobStorage_Export(t *testing.T) {
 		},
 		{
 			name: "Should error if no account name provided",
-			exporter: azureexporter.Exporter{
+			exporter: &azureexporter.Exporter{
 				AccountName: "",
 			},
 			events: []exporter.ExportableEvent{
@@ -311,7 +311,7 @@ func TestAzureBlobStorage_Export(t *testing.T) {
 		},
 		{
 			name: "Should error if cred creation fails",
-			exporter: azureexporter.Exporter{
+			exporter: &azureexporter.Exporter{
 				AccountName: "wrong name",
 				AccountKey:  azurite.AccountKey,
 				Container:   containerName,

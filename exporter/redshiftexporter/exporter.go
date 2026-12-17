@@ -223,6 +223,8 @@ type row struct {
 	values []string
 	// size is an upper bound of the size of the row in an INSERT (SQL + parameters).
 	size int
+	// textSize is the size of the SQL text of the row in an INSERT, without the values of its parameters.
+	textSize int
 	// paramSize is the JSON-encoded size of the row parameters.
 	paramSize int
 }
@@ -232,6 +234,8 @@ type chunk struct {
 	rows []row
 	// size is an upper bound of the size of the statement (SQL + parameters).
 	size int
+	// textSize is an upper bound of the size of the SQL text of the statement: what the builder writes.
+	textSize int
 	// paramSize is the JSON-encoded size of the statement parameters.
 	paramSize int
 }
@@ -758,11 +762,7 @@ func prepareRows(columns []column, rows []row, prefixSize int) ([]row, []string)
 			}
 		}
 
-		var params []types.SqlParameter
-
-		_, params, r.size = buildRowValues(columns, r.values, paramIndexUpperBound)
-
-		r.paramSize = paramsSize(params)
+		r.size, r.textSize, r.paramSize = rowCost(columns, r.values)
 		if tooLarge || prefixSize+r.size > maxStatementBytes || r.paramSize > maxBatchParamBytes {
 			skippedKeys = append(skippedKeys, r.key)
 
@@ -838,6 +838,9 @@ func buildBatches(table string, columns []column, rows []row) []batch {
 
 		var sql strings.Builder
 
+		// the text of the statement is no larger than the text of its chunk; the values of the parameters are not in it
+		sql.Grow(rowChunk.textSize)
+
 		_, _ = sql.WriteString(prefix)
 
 		for i, r := range rowChunk.rows {
@@ -866,45 +869,84 @@ func buildBatches(table string, columns []column, rows []row) []batch {
 func chunkRows(rows []row, prefixSize int) []chunk {
 	var chunks []chunk
 
-	start, size, paramSize := 0, prefixSize, 0
+	start, size, textSize, paramSize := 0, prefixSize, prefixSize, 0
 	for i, r := range rows {
 		nbRows := i - start
 		if nbRows > 0 && (nbRows == maxRowsPerStatement || size+len(", ")+r.size > maxStatementBytes ||
 			paramSize+r.paramSize > maxBatchParamBytes) {
-			chunks = append(chunks, chunk{rows: rows[start:i], size: size, paramSize: paramSize})
-			start, size, paramSize = i, prefixSize, 0
+			chunks = append(chunks, chunk{rows: rows[start:i], size: size, textSize: textSize, paramSize: paramSize})
+			start, size, textSize, paramSize = i, prefixSize, prefixSize, 0
 		}
 
 		if i > start {
 			size += len(", ")
+			textSize += len(", ")
 		}
 
 		size += r.size
+		textSize += r.textSize
 		paramSize += r.paramSize
 	}
 
 	if start < len(rows) {
-		chunks = append(chunks, chunk{rows: rows[start:], size: size, paramSize: paramSize})
+		chunks = append(chunks, chunk{rows: rows[start:], size: size, textSize: textSize, paramSize: paramSize})
 	}
 
 	return chunks
 }
 
-// paramsSize returns the size of the parameters as sent to the Data API, JSON-encoded.
-func paramsSize(params []types.SqlParameter) int {
-	size := 0
-	for _, p := range params {
-		size += jsonStringSize(aws.ToString(p.Name)) + jsonStringSize(aws.ToString(p.Value)) + paramOverheadBytes
+// rowCost returns what buildRowValues and paramsSize would return for the row with the parameters numbered from
+// paramIndexUpperBound: its size (SQL fragment + parameters names and values), the size of its SQL text alone and the
+// JSON-encoded size of its parameters, without building either.
+func rowCost(columns []column, values []string) (int, int, int) {
+	var (
+		params  []string
+		sqlSize = len("(") + len(")")
+		names   int
+	)
+
+	for i, col := range columns {
+		if i > 0 {
+			sqlSize += len(", ")
+		}
+
+		value := values[i]
+
+		switch {
+		case col.kind == bigintColumn:
+			sqlSize += len(value)
+		case col.kind == booleanColumn:
+			sqlSize += len(booleanLiteral(value))
+		case value == "":
+			sqlSize += len("''")
+		default:
+			nameSize := len("p") + len(strconv.Itoa(paramIndexUpperBound+len(params)))
+			names += nameSize
+			sqlSize += len(":") + nameSize
+
+			if col.kind == superColumn {
+				sqlSize += len("JSON_PARSE()")
+			}
+
+			params = append(params, value)
+		}
 	}
 
-	return size
-}
-
-func jsonStringSize(s string) int {
+	// the SQL text holds the placeholders with their names (counted in sqlSize), not the values
+	textSize := sqlSize
+	size := sqlSize + names
+	// one encoder for the values of the row: the names are plain ASCII, which JSON writes between two quotes
 	enc := json.NewEncoder()
-	enc.Value.String(s)
 
-	return len(enc.Bytes())
+	for _, value := range params {
+		size += len(value)
+
+		enc.Value.String(value)
+	}
+
+	paramSize := names + len(`""`)*len(params) + len(enc.Bytes()) + paramOverheadBytes*len(params)
+
+	return size, textSize, paramSize
 }
 
 // buildRowValues returns the "(...)" SQL fragment of a row, its parameters and its size

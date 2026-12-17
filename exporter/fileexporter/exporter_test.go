@@ -1097,3 +1097,58 @@ func TestExportWithoutOutputDir(t *testing.T) {
 
 	assert.Positive(t, countFileWithPrefix, "At least one file should have been created")
 }
+
+// TestFile_Export_SettingsChangeBetweenCalls checks that one exporter, whose settings change between calls, names
+// and fills its files as a new exporter with the same settings does.
+func TestFile_Export_SettingsChangeBetweenCalls(t *testing.T) {
+	t.Parallel()
+
+	type step struct {
+		dir, filename, format, csv, codec string
+	}
+
+	steps := []step{
+		{dir: "a", filename: "one.json"},
+		{dir: "b", filename: "two.csv", format: protocol.FormatCSV, csv: "{{ .Key }}\n"},
+		{dir: "b", filename: "three.csv", format: protocol.FormatCSV, csv: "{{ .UserKey }};{{ .Value }}\n"},
+		{dir: "c", filename: "four.parquet", format: parquetName, codec: "GZIP"},
+		{dir: "c", filename: "five.parquet", format: parquetName, codec: "SNAPPY"},
+		{dir: "d", filename: "six.json", format: protocol.FormatJSON},
+	}
+
+	ctx := logctx.With(context.Background(), slog.New(slog.DiscardHandler))
+	events := []exporter.ExportableEvent{&exporter.FeatureEvent{
+		Kind: "feature", ContextKind: "user", Key: fixtures.UserKeyRandom, Source: "SERVER", UserKey: "u1",
+		CreationDate: 1617970547, Variation: "A", Value: "YO", Default: false, Version: "", Metadata: nil,
+	}}
+
+	reuseRoot, freshRoot := t.TempDir(), t.TempDir()
+	reused := &fileexporter.Exporter{}
+
+	for _, entry := range steps {
+		fresh := &fileexporter.Exporter{
+			OutputDir: filepath.Join(freshRoot, entry.dir), Filename: entry.filename, Format: entry.format,
+			CsvTemplate: entry.csv, ParquetCompressionCodec: entry.codec,
+		}
+
+		require.NoError(t, fresh.Export(ctx, events))
+
+		reused.OutputDir = filepath.Join(reuseRoot, entry.dir)
+		reused.Filename, reused.Format = entry.filename, entry.format
+		reused.CsvTemplate, reused.ParquetCompressionCodec = entry.csv, entry.codec
+
+		require.NoError(t, reused.Export(ctx, events))
+	}
+
+	for _, entry := range steps {
+		want, err := os.ReadFile(filepath.Join(freshRoot, entry.dir, entry.filename))
+		require.NoError(t, err)
+
+		got, err := os.ReadFile(filepath.Join(reuseRoot, entry.dir, entry.filename))
+		require.NoError(t, err, "the file has the name of its call")
+
+		if entry.format != parquetName {
+			assert.Equal(t, string(want), string(got), entry.filename)
+		}
+	}
+}
