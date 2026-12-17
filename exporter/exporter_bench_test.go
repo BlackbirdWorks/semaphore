@@ -30,7 +30,7 @@ const resetEvery = 1_000_000
 func resetStore(b *testing.B, store exporter.EventStore[*exporter.FeatureEvent]) {
 	b.Helper()
 
-	err := store.ProcessPendingEvents("c", func(context.Context, []*exporter.FeatureEvent) error {
+	err := store.ProcessPendingEvents(context.Background(), "c", func(context.Context, []*exporter.FeatureEvent) error {
 		return nil
 	})
 	if err != nil {
@@ -111,9 +111,13 @@ func BenchmarkEventStoreFlushCycle(b *testing.B) {
 					store.Add(event)
 				}
 
-				err := store.ProcessPendingEvents("c", func(_ context.Context, _ []*exporter.FeatureEvent) error {
-					return nil
-				})
+				err := store.ProcessPendingEvents(
+					context.Background(),
+					"c",
+					func(_ context.Context, _ []*exporter.FeatureEvent) error {
+						return nil
+					},
+				)
 				if err != nil {
 					require.NoError(b, err)
 				}

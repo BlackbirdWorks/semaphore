@@ -5,6 +5,7 @@ import (
 	"flag"
 	"os"
 	"os/exec"
+	"strconv"
 	"syscall"
 	"testing"
 
@@ -30,10 +31,10 @@ const (
 	modeMultilineSkip = "multiline-skip"
 	// modeExit ends the child with status 0 before the test reports anything.
 	modeExit = "exit"
-	// modeCoverDir fails the child unless it was given the coverage directory that wantCoverDirEnv names.
+	// modeCoverDir fails the child unless it was given a coverage directory other than the one that wantCoverDirEnv names.
 	modeCoverDir = "coverdir"
 
-	// wantCoverDirEnv is the directory that the parent of the fixture was given for its coverage counters.
+	// wantCoverDirEnv is the directory that the parent of the fixture was given for its coverage files.
 	wantCoverDirEnv = "SEMAPHORE_CHILDTEST_COVERDIR"
 )
 
@@ -67,7 +68,17 @@ func TestFixture(t *testing.T) {
 		_, _, _ = syscall.Syscall(syscall.SYS_EXIT_GROUP, 0, 0, 0)
 	case modeCoverDir:
 		got := flag.Lookup("test.gocoverdir").Value.String()
-		require.Equal(t, os.Getenv(wantCoverDirEnv), got, "the child writes its counters where the parent does")
+
+		if os.Getenv(wantCoverDirEnv) == "" {
+			require.Empty(t, got, "a run without coverage gives the child no coverage directory")
+
+			return
+		}
+
+		require.NotEmpty(t, got)
+		require.NotEqual(t, os.Getenv(wantCoverDirEnv), got,
+			"the child writes its coverage files in a directory of its own")
+		require.Equal(t, got, os.Getenv("GOCOVERDIR"))
 	}
 }
 
@@ -79,7 +90,7 @@ func TestRun_ReportsWhatTheChildDid(t *testing.T) {
 	tests := []struct {
 		name string
 		mode string
-		// coverDir is the coverage directory that the process of the parent is given: the child must get the same.
+		// coverDir is the coverage directory that the process of the parent is given: the child must get another.
 		coverDir   string
 		wantOutput []string
 		wantAbsent []string
@@ -148,6 +159,25 @@ func TestRun_ReportsWhatTheChildDid(t *testing.T) {
 			for _, absent := range tt.wantAbsent {
 				assert.NotContains(t, out.String(), absent)
 			}
+		})
+	}
+}
+
+// TestParallelChildren_UnderCoverage starts many children at once. Under coverage they all end together: each must
+// exit 0 and the parent must not lose a coverage file (the children used to share one directory, and their rename of
+// the one meta-data file failed now and then).
+func TestParallelChildren_UnderCoverage(t *testing.T) {
+	t.Parallel()
+
+	if os.Getenv(innerEnv) != "" {
+		return
+	}
+
+	for i := range 32 {
+		t.Run(strconv.Itoa(i), func(t *testing.T) {
+			t.Parallel()
+
+			childtest.Run(t, innerEnv+"=1")
 		})
 	}
 }

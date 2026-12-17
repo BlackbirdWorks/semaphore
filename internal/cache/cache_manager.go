@@ -92,13 +92,19 @@ func (c *Manager) UpdateCache(
 	newCache := NewInMemoryCache(c.service, c.logger)
 	//nolint:contextcheck // InMemoryCache.Init validates flags via flagdef without an operation context
 	newCache.Init(newFlags)
-	newCacheFlags := newCache.All()
-	oldCacheFlags := map[string]flagdef.Flag{}
 
 	c.mutex.Lock()
 	old := c.inMemoryCache.Swap(newCache)
 	c.latestUpdate = clock.Now()
 	c.mutex.Unlock()
+
+	// the copies of the flags are for the notification and for the file: a reload that does neither makes none
+	if !notifyChanges && c.persistentFlagConfigurationFile == "" {
+		return
+	}
+
+	newCacheFlags := newCache.All()
+	oldCacheFlags := map[string]flagdef.Flag{}
 	// collect flags for compare (the old cache is immutable, no lock needed).
 	if old != nil {
 		oldCacheFlags = old.All()

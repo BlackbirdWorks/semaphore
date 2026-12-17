@@ -6,8 +6,10 @@ package childtest
 import (
 	"bytes"
 	"flag"
+	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"regexp"
 	"strings"
 	"testing"
@@ -32,14 +34,26 @@ func Run(t *testing.T, env ...string) {
 	cmd := exec.CommandContext(t.Context(), selfExe)
 	cmd.Args = append(cmd.Args, "-test.run=^"+regexp.QuoteMeta(function)+"$", "-test.v")
 	coverDir := t.TempDir()
+	parentDir := parentCoverDir()
 
-	// a run with coverage gives the child the directory of the parent for its counters: go test merges what the
-	// children wrote into the profile. The child gets no profile file of its own, so it never overwrites the one of
-	// the parent, and the files of parallel children have different names.
-	if dir := parentCoverDir(); dir != "" {
-		coverDir = dir
+	if parentDir != "" {
+		// inside the directory of the parent, so that a rename moves a file of the child
+		var err error
 
-		cmd.Args = append(cmd.Args, "-test.gocoverdir="+dir)
+		coverDir, err = childCoverDir(parentDir)
+		require.NoError(t, err)
+
+		t.Cleanup(func() { _ = os.RemoveAll(coverDir) })
+	}
+
+	// a run with coverage gives the child a directory of its own for its coverage files, and the parent moves them
+	// into its directory when the child has ended: go test merges what the children wrote into the profile. The
+	// directory cannot be shared: every process of a binary writes the same meta-data file (covmeta.<hash>) by a
+	// temporary file and a rename, and two children that end together can lose the temporary file of each other
+	// (the rename fails and the child exits with status 2 after its test passed). The child gets no profile file of
+	// its own, so it never overwrites the one of the parent.
+	if parentDir != "" {
+		cmd.Args = append(cmd.Args, "-test.gocoverdir="+coverDir)
 	}
 
 	cmd.Env = append(append(os.Environ(), env...), "GOCOVERDIR="+coverDir)
@@ -47,7 +61,13 @@ func Run(t *testing.T, env ...string) {
 	var out bytes.Buffer
 
 	cmd.Stdout, cmd.Stderr = &out, &out
-	require.NoError(t, cmd.Run(), out.String())
+	runErr := cmd.Run()
+
+	if parentDir != "" {
+		require.NoError(t, mergeCoverage(coverDir, parentDir), "the coverage of the child is lost")
+	}
+
+	require.NoError(t, runErr, out.String())
 
 	reason, skipped := skipped(out.String(), function)
 	if skipped {
@@ -105,4 +125,42 @@ const continuationIndent = "        "
 func logLine(line string) bool {
 	return strings.HasPrefix(line, "    ") && !strings.HasPrefix(strings.TrimSpace(line), "--- ") &&
 		!strings.HasPrefix(strings.TrimSpace(line), "=== ")
+}
+
+// childCoverDir makes the directory of a child inside the coverage directory of the parent.
+func childCoverDir(parent string) (string, error) {
+	dir, err := os.MkdirTemp(parent, "tmp.child.")
+	if err != nil {
+		return "", fmt.Errorf("making the coverage directory of the child: %w", err)
+	}
+
+	return dir, nil
+}
+
+// mergeCoverage moves the coverage files that a child wrote in from into its parent directory (from is a directory
+// inside it, so a rename is a move and go test never sees a part of a file): the counter files (covcounters.*) have a
+// name that no other process has, the meta-data file (covmeta.*) has the same name and the same content in every
+// process of the binary, so the file of another child (or of the parent) with the same name is replaced by an
+// identical one.
+func mergeCoverage(from, parent string) error {
+	entries, err := os.ReadDir(from)
+	if err != nil {
+		return fmt.Errorf("reading the coverage directory of the child: %w", err)
+	}
+
+	for _, entry := range entries {
+		name := entry.Name()
+		isCoverage := strings.HasPrefix(name, "covcounters.") || strings.HasPrefix(name, "covmeta.")
+
+		if entry.IsDir() || !isCoverage {
+			continue
+		}
+
+		err = os.Rename(filepath.Join(from, name), filepath.Join(parent, name))
+		if err != nil {
+			return fmt.Errorf("moving coverage file %s: %w", name, err)
+		}
+	}
+
+	return nil
 }

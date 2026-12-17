@@ -449,8 +449,12 @@ func (g *Client) runEventWorker(ctx context.Context) {
 
 			drain()
 			g.queueGuarded(ctx, batch)
+			// the events are the exporters' now: do not pin them until the next burst
+			clear(batch)
 		case <-g.eventWorkerStop:
 			for {
+				clear(batch)
+
 				batch = batch[:0]
 
 				drain()
