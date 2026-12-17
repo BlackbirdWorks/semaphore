@@ -39,9 +39,9 @@ type Config struct {
 	// that size (see EventSize), whatever their count and the flush interval, and hands them over in batches of at
 	// most that size (an event larger than it goes alone). Zero: no byte limit.
 	//
-	// MaxBytes only works with the event store of the manager (NewManager): it needs the batch reading and the size
-	// of the events (ProcessPendingBatches, SetSizer), which the concrete store has and the EventStore interface does
-	// not. A store of your own that does not implement them ignores MaxBytes and hands the events over in one batch.
+	// The event store of the manager (NewManager) gets a sizer when any exporter sets MaxBytes, and the batches come
+	// from its ProcessPendingBatches, a method of BatchProcessor, which every EventStore has. A store of your own
+	// that sets no sizer sees every event as zero bytes, so it hands the events over in one batch.
 	MaxBytes int64
 	// MaxFlushBackoff is the longest pause between the flushes that the event count triggers while the exporter keeps
 	// failing: the pause starts at one second, doubles with each failed flush up to this value, and the first
