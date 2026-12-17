@@ -20,6 +20,9 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
+// ErrClosed is returned by a flush that comes after Close: the exporter builds no client again.
+var ErrClosed = errors.New("the BigQuery exporter is closed")
+
 var (
 	errBigqueryExporterReceivedMixed = errors.New("bigquery exporter received mixed event types")
 )
@@ -93,6 +96,7 @@ type Exporter struct {
 	instanceOnce      sync.Once
 	initMu            sync.Mutex
 	AutoMigrate       bool
+	closed            bool
 }
 
 // Export streams events to the configured BigQuery table.
@@ -123,13 +127,14 @@ func (*Exporter) IsBulk() bool {
 }
 
 // Close closes the BigQuery client of the exporter. It does nothing for an exporter that never exported, and it can
-// be called more than once. It must not run at the same time as Export, and the exporter must not be used after it:
-// the relay calls it after the final flush.
+// be called more than once. A flush after Close returns [ErrClosed] and builds no client. It must not run at the same
+// time as Export: the relay calls it after the final flush.
 func (e *Exporter) Close() error {
 	e.initMu.Lock()
 	client := e.client
 	e.client = nil
 	e.ensured = nil
+	e.closed = true
 	e.initMu.Unlock()
 
 	if client == nil {
@@ -156,6 +161,10 @@ func (e *Exporter) tableName(eventType string) string {
 func (e *Exporter) initClient(ctx context.Context) error {
 	e.initMu.Lock()
 	defer e.initMu.Unlock()
+
+	if e.closed {
+		return ErrClosed
+	}
 
 	if e.client != nil {
 		return nil

@@ -298,3 +298,63 @@ func TestExporter_UploadLogsAreDebugAndMinimal(t *testing.T) {
 		})
 	}
 }
+
+// 16 first flushes at once: every flush uploads its own blob, and under -race the client is built once under the lock.
+func TestExporter_ExportFakeConcurrentFirstFlushes(t *testing.T) {
+	t.Parallel()
+
+	sink := &blobSink{blobs: map[string]string{}}
+	srv := httptest.NewServer(sink)
+	t.Cleanup(srv.Close)
+
+	exp := &azureexporter.Exporter{
+		Container: "c1", AccountName: cloudfake.AzureAccount, AccountKey: cloudfake.AzureKey(),
+		ServiceURL: (&cloudfake.Azure{}).Endpoint(srv.URL),
+	}
+
+	const flushes = 16
+
+	errs := make([]error, flushes)
+
+	var wg sync.WaitGroup
+
+	for i := range flushes {
+		wg.Go(func() {
+			errs[i] = exp.Export(logctx.With(context.Background(), slog.Default()), oneEvent())
+		})
+	}
+
+	wg.Wait()
+
+	for _, err := range errs {
+		require.NoError(t, err)
+	}
+
+	sink.mu.Lock()
+	defer sink.mu.Unlock()
+
+	assert.Len(t, sink.blobs, flushes)
+}
+
+// A client that cannot be built is not kept: the third flush builds it, once the key is right.
+func TestExporter_ExportFakeInitFailsTwiceThenWorks(t *testing.T) {
+	t.Parallel()
+
+	sink := &blobSink{blobs: map[string]string{}}
+	srv := httptest.NewServer(sink)
+	t.Cleanup(srv.Close)
+
+	exp := &azureexporter.Exporter{
+		Container: "c1", AccountName: cloudfake.AzureAccount, AccountKey: "%%%not-base64",
+		ServiceURL: (&cloudfake.Azure{}).Endpoint(srv.URL),
+	}
+	ctx := logctx.With(context.Background(), slog.Default())
+
+	for range 2 {
+		require.Error(t, exp.Export(ctx, oneEvent()))
+	}
+
+	exp.AccountKey = cloudfake.AzureKey()
+
+	require.NoError(t, exp.Export(ctx, oneEvent()))
+}

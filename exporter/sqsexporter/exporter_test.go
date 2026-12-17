@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/credentials"
@@ -52,14 +53,55 @@ var credentialScope = regexp.MustCompile(`Credential=([^/]+)/[^/]+/([^/]+)/`)
 
 // fakeSQS is an SQS endpoint: it answers every SendMessage with the status, and keeps the requests.
 type fakeSQS struct {
-	url  string
-	seen []sentMessage
-	// calls is the number of entries of each request, in order.
-	calls []int
-	// failOnce is the ids of the entries that the first batch request refuses; senderFault says whose fault it is.
+	url         string
+	refuseOnce  string
+	seen        []sentMessage
+	calls       []int
 	failOnce    []string
-	senderFault bool
+	accepted    []string
+	maxBytes    int
 	mu          sync.Mutex
+	senderFault bool
+}
+
+// requestEntry is an entry of a batch request.
+type requestEntry struct {
+	MessageAttributes map[string]struct{ StringValue string }
+	ID                string
+	MessageBody       string
+}
+
+// decide says which entries of a request the queue refuses, whether that is the fault of the sender, and whether it
+// refuses the whole request as too long; it keeps the bodies that the queue takes in. The caller holds the lock.
+func (f *fakeSQS) decide(entries []requestEntry) ([]string, bool, bool) {
+	total := 0
+	refuse := ""
+
+	for _, entry := range entries {
+		total += len(entry.MessageBody)
+
+		if f.refuseOnce != "" && strings.Contains(entry.MessageBody, f.refuseOnce) {
+			f.refuseOnce, refuse = "", entry.ID
+		}
+	}
+
+	tooBig := f.maxBytes > 0 && total > f.maxBytes
+	failIDs, senderFault := f.failOnce, f.senderFault
+	f.failOnce = nil
+
+	if refuse != "" {
+		failIDs, senderFault = []string{refuse}, true
+	}
+
+	if !tooBig {
+		for _, entry := range entries {
+			if !slices.Contains(failIDs, entry.ID) {
+				f.accepted = append(f.accepted, entry.MessageBody)
+			}
+		}
+	}
+
+	return failIDs, senderFault, tooBig
 }
 
 func newFakeSQS(tb testing.TB, status int) *fakeSQS {
@@ -72,11 +114,7 @@ func newFakeSQS(tb testing.TB, status int) *fakeSQS {
 
 		var body struct {
 			QueueURL string
-			Entries  []struct {
-				MessageAttributes map[string]struct{ StringValue string }
-				ID                string
-				MessageBody       string
-			}
+			Entries  []requestEntry
 		}
 
 		assert.NoError(tb, jsonv2.Unmarshal(raw, &body, jsonkit.Lenient()))
@@ -98,10 +136,16 @@ func newFakeSQS(tb testing.TB, status int) *fakeSQS {
 			})
 		}
 
-		failIDs := fake.failOnce
-		fake.failOnce = nil
-		senderFault := fake.senderFault
+		failIDs, senderFault, tooBig := fake.decide(body.Entries)
 		fake.mu.Unlock()
+
+		if tooBig {
+			w.Header().Set("Content-Type", "application/x-amz-json-1.0")
+			w.WriteHeader(http.StatusBadRequest)
+			_, _ = w.Write([]byte(`{"__type":"com.amazonaws.sqs#BatchRequestTooLong","message":"too long"}`))
+
+			return
+		}
 
 		w.Header().Set("Content-Type", "application/x-amz-json-1.0")
 		w.WriteHeader(status)
@@ -488,7 +532,10 @@ func TestExporter_Export_PartialFailure(t *testing.T) {
 
 			fake := newFakeSQS(t, http.StatusOK)
 			fake.failOnce, fake.senderFault = []string{"1"}, tt.senderFault
-			exp := &sqsexporter.Exporter{QueueURL: queueX, AwsConfig: config(fake, regionEU, keyA)}
+			exp := &sqsexporter.Exporter{
+				QueueURL: queueX, AwsConfig: config(fake, regionEU, keyA),
+				BaseBackoff: time.Nanosecond, MaxBackoff: time.Nanosecond,
+			}
 			events := manyEvents(3)
 
 			err := exp.Export(t.Context(), events)
@@ -531,4 +578,11 @@ func (f *fakeSQS) callSizes() []int {
 	defer f.mu.Unlock()
 
 	return append([]int(nil), f.calls...)
+}
+
+func (f *fakeSQS) acceptedBodies() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return append([]string(nil), f.accepted...)
 }

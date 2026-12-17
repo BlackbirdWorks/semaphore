@@ -591,10 +591,44 @@ func TestGoogleStorage_Export_ConcurrentFlushesShareOneClient(t *testing.T) {
 	require.NoError(t, gcsExp.Close())
 	require.NoError(t, gcsExp.Close(), "a second Close has nothing to close")
 
-	// a flush after Close builds a client again
-	require.NoError(t, gcsExp.Export(logctx.With(context.Background(), slog.Default()), []exporter.ExportableEvent{
-		flushEvent(),
+	// a flush after Close builds nothing: no client is left that nothing closes
+	err := gcsExp.Export(logctx.With(context.Background(), slog.Default()), []exporter.ExportableEvent{flushEvent()})
+	require.ErrorIs(t, err, gcstorageexporter.ErrClosed)
+	assert.EqualValues(t, flushes, uploads.Load(), "the flush after Close uploaded nothing")
+	require.NoError(t, gcsExp.Close())
+}
+
+// A client that cannot be built is not kept: the third flush builds it, once the options are right.
+func TestGoogleStorage_Export_InitFailsTwiceThenWorks(t *testing.T) {
+	t.Parallel()
+
+	var uploads atomic.Int64
+
+	serv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		uploads.Add(1)
+
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"name":"o","bucket":"test"}`))
 	}))
+	t.Cleanup(serv.Close)
+
+	httpclient := http.Client{Transport: &http.Transport{TLSClientConfig: &tls.Config{InsecureSkipVerify: true}}}
+	bad := []option.ClientOption{option.WithAuthCredentialsJSON(option.ServiceAccount, []byte("not json"))}
+	good := []option.ClientOption{
+		option.WithEndpoint(serv.URL), option.WithoutAuthentication(), option.WithHTTPClient(&httpclient),
+	}
+
+	gcsExp := &gcstorageexporter.Exporter{Bucket: fixtures.PlaceholderTest, Options: bad}
+	ctx := logctx.With(context.Background(), slog.Default())
+
+	for range 2 {
+		require.ErrorContains(t, gcsExp.Export(ctx, []exporter.ExportableEvent{flushEvent()}), "create GCS client")
+	}
+
+	gcsExp.Options = good
+
+	require.NoError(t, gcsExp.Export(ctx, []exporter.ExportableEvent{flushEvent()}))
+	assert.EqualValues(t, 1, uploads.Load())
 	require.NoError(t, gcsExp.Close())
 }
 

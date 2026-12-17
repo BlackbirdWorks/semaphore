@@ -17,6 +17,9 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter/filebatch"
 )
 
+// ErrClosed is returned by a flush that comes after Close: the exporter builds no client again.
+var ErrClosed = errors.New("the GCS exporter is closed")
+
 var (
 	//nolint:staticcheck,revive // ST1005: the text is observable
 	errYouShouldSpecifyA = errors.New(
@@ -40,13 +43,16 @@ type Exporter struct {
 	writer                  filebatch.Writer
 	writerOnce              sync.Once
 	mu                      sync.Mutex
+	closed                  bool
 }
 
-// Close closes the Google Cloud Storage client that the flushes kept. A flush after Close builds a new one.
+// Close closes the Google Cloud Storage client that the flushes kept. A flush after Close returns [ErrClosed] and
+// builds no client; Close can be called more than once.
 func (f *Exporter) Close() error {
 	f.mu.Lock()
 	client := f.client
 	f.client = nil
+	f.closed = true
 	f.mu.Unlock()
 
 	if client == nil {
@@ -116,6 +122,10 @@ func (f *Exporter) Export(
 func (f *Exporter) storageClient(ctx context.Context) (*storage.Client, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+
+	if f.closed {
+		return nil, ErrClosed
+	}
 
 	if f.client != nil {
 		return f.client, nil

@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"sync"
+	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/config"
@@ -16,7 +17,10 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/pkgs/awsbody"
+	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
+	"github.com/blackbirdworks/semaphore/pkgs/jitter"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/poller"
 )
 
 var (
@@ -35,8 +39,13 @@ type Exporter struct {
 	emitterAttrs     map[string]types.MessageAttributeValue
 	QueueURL         string
 	SQSClientOptions []func(*sqs.Options)
-	initMu           sync.Mutex
-	initDone         bool
+	// BaseBackoff is the pause before the first new try of the entries that SQS refused without a fault of the
+	// sender; it doubles with each try up to MaxBackoff, spread by jitter. Default: 100ms.
+	BaseBackoff time.Duration
+	// MaxBackoff caps the pause between two tries. Default: 2s.
+	MaxBackoff time.Duration
+	initMu     sync.Mutex
+	initDone   bool
 }
 
 const (
@@ -46,6 +55,11 @@ const (
 	// maxBatchAttempts is the number of times the entries of one call that SQS refused are sent again, as long as the
 	// refusal is no fault of the sender.
 	maxBatchAttempts = 3
+
+	defaultBaseBackoff = 100 * time.Millisecond
+	defaultMaxBackoff  = 2 * time.Second
+	// backoffFloor is the share of the pause that the jitter never takes away.
+	backoffFloor = 0.5
 )
 
 // attributesSize is the size that the one attribute of a message counts for in the limit of a call: its name, its type
@@ -164,7 +178,26 @@ func (f *Exporter) sendBatch(
 		}
 
 		pending = retry
+
+		waitErr := ctxwait.Sleep(ctx, f.backoff(attempt))
+		if waitErr != nil {
+			return fmt.Errorf("%w: %d messages failed, retry interrupted: %w", errMessageRefused, len(retry), waitErr)
+		}
 	}
+}
+
+// backoff is the pause after the given number of tries (1 is the first).
+func (f *Exporter) backoff(attempt int) time.Duration {
+	base, ceiling := f.BaseBackoff, f.MaxBackoff
+	if base <= 0 {
+		base = defaultBaseBackoff
+	}
+
+	if ceiling <= 0 {
+		ceiling = defaultMaxBackoff
+	}
+
+	return poller.Backoff{Base: base, Max: max(base, ceiling), Floor: backoffFloor, Rand: jitter.Fraction}.Wait(attempt)
 }
 
 // initialize loads the configuration when none was given and builds the SQS service; it is retried by the next call

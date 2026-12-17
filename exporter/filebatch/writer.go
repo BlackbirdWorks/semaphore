@@ -85,7 +85,8 @@ func (f *Writer) WriteIn(dir string, events []exporter.ExportableEvent) (string,
 }
 
 func (f *Writer) writeInto(dir string, events []exporter.ExportableEvent) (string, error) {
-	// Parse the template only once
+	// Parse the templates once, from the first event: the relay gives an exporter one kind of event only
+	// (internal/relay/events/managed.go: kindOf(event) == m.eventType), so the defaults of that kind hold for every flush.
 	f.initTemplates.Do(func() {
 		defaultCSV := exporter.DefaultCsvTemplate
 		defaultName := exporter.DefaultFilenameTemplate
