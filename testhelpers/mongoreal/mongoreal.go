@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
@@ -24,6 +25,9 @@ const (
 	Image = "mongo:9"
 
 	replicaSetName = "rs0"
+
+	primaryTimeout = time.Minute
+	primaryPoll    = 100 * time.Millisecond
 )
 
 // Server is a MongoDB server in a container, started without authentication.
@@ -45,7 +49,10 @@ func Start(tb testing.TB, prefix string, replicaSet bool) *Server {
 	}
 
 	if replicaSet {
-		opts = append(opts, mongodb.WithReplicaSet(replicaSetName))
+		// Not mongodb.WithReplicaSet: its hook runs mongosh in the container right after the start, while the image
+		// entrypoint still chowns /data/db, and mongosh's lock file under /data/db/.mongodb vanishes mid-chown (exit 1).
+		// The set is initiated below from this process instead.
+		opts = append(opts, testcontainers.WithCmdArgs("--replSet", replicaSetName))
 	}
 
 	ctr, err := mongodb.Run(tb.Context(), Image, opts...)
@@ -61,7 +68,35 @@ func Start(tb testing.TB, prefix string, replicaSet bool) *Server {
 	require.NoError(tb, err)
 	tb.Cleanup(func() { _ = admin.Disconnect(context.WithoutCancel(tb.Context())) })
 
+	if replicaSet {
+		address, ipErr := ctr.ContainerIP(tb.Context())
+		require.NoError(tb, ipErr)
+
+		initiateReplicaSet(tb, admin, address)
+	}
+
 	return &Server{Admin: admin, URI: uri}
+}
+
+// initiateReplicaSet makes the server a single-node replica set whose member is at address, and returns once it is the
+// writable primary.
+func initiateReplicaSet(tb testing.TB, admin *mongo.Client, address string) {
+	tb.Helper()
+
+	adminDB := admin.Database("admin")
+	config := bson.D{
+		{Key: "_id", Value: replicaSetName},
+		{Key: "members", Value: bson.A{bson.D{{Key: "_id", Value: 0}, {Key: "host", Value: address + ":27017"}}}},
+	}
+	require.NoError(tb, adminDB.RunCommand(tb.Context(), bson.D{{Key: "replSetInitiate", Value: config}}).Err())
+
+	require.Eventually(tb, func() bool {
+		var hello struct {
+			Primary bool `bson:"isWritablePrimary"`
+		}
+
+		return adminDB.RunCommand(tb.Context(), bson.D{{Key: "hello", Value: 1}}).Decode(&hello) == nil && hello.Primary
+	}, primaryTimeout, primaryPoll, "replica set primary")
 }
 
 // Version is the version of the server.
