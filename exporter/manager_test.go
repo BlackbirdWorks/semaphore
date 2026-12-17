@@ -19,7 +19,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/thejerf/slogassert"
 
 	"github.com/blackbirdworks/semaphore"
 	"github.com/blackbirdworks/semaphore/exporter"
@@ -267,8 +266,7 @@ func TestDataExporterManager_exporterReturnError(t *testing.T) {
 	defer func() { _ = file.Close() }()
 	defer func() { _ = os.Remove(file.Name()) }()
 
-	handler := slogassert.New(t, slog.LevelInfo, nil)
-	logger := slog.New(handler)
+	logger, logs := slogutil.NewObserver(slog.LevelInfo)
 
 	mgr := exporter.NewManager[*exporter.FeatureEvent](dataExporterMock,
 		exporter.DefaultExporterCleanQueueInterval, logger)
@@ -300,19 +298,24 @@ func TestDataExporterManager_exporterReturnError(t *testing.T) {
 	}
 	// check that the first 100 events are exported
 	assert.Equal(t, want[:100], mockExporter.GetExportedEvents()[:100])
-	handler.AssertPrecise(slogassert.LogMessageMatch{
-		Message: "error while exporting the pending events",
-		Level:   slog.LevelError,
-		Attrs: map[string]any{
-			"component": "exporter",
-			"error": func(value any) bool {
-				err, ok := value.(error)
 
-				return ok && errors.Is(err, errRandom)
-			},
-		},
-		AllAttrsMatch: true,
-	})
+	entries := logs.All()
+	require.Len(t, entries, 1, logs.Dump())
+	assert.Equal(t, "error while exporting the pending events", entries[0].Message)
+	assert.Equal(t, slog.LevelError, entries[0].Level)
+	require.Len(t, entries[0].Attrs, 2, logs.Dump())
+
+	for _, attr := range entries[0].Attrs {
+		switch attr.Key {
+		case "component":
+			assert.Equal(t, "exporter", attr.Value.Resolve().Any())
+		case "error":
+			err, ok := attr.Value.Resolve().Any().(error)
+			assert.True(t, ok && errors.Is(err, errRandom), "the error attribute wraps errRandom: %v", attr.Value)
+		default:
+			assert.Failf(t, "unexpected attribute", "%s", attr.Key)
+		}
+	}
 }
 
 func TestDataExporterManager_nonBulkExporter(t *testing.T) {
