@@ -179,6 +179,9 @@ const (
 
 // Core is the assembled relay core.
 type Core struct {
+	// roundCtx is the context that the report of a round runs with: the values of the build until Run starts, the
+	// values of the context of Run after it, and never a cancellation (a round ends after the context of its build).
+	roundCtx atomic.Pointer[context.Context]
 	tracing tracing.Providers
 	// startDeadline is the one deadline of the start, shared by every flag source and segment store: each applies it to
 	// its first request, and nothing holds it after the start. Zero is none.

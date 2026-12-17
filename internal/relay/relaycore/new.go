@@ -161,8 +161,13 @@ func (c *Core) assemble(ctx context.Context, cfg *bootstrap.Config, deps *Deps) 
 	)
 	engineHooks := deps.Hooks
 	afterRound := engineHooks.AfterRound
+
+	// the build ends when New returns: the hook runs for as long as the core does, with the context of Run
+	buildCtx := context.WithoutCancel(ctx)
+	c.roundCtx.Store(&buildCtx)
+
 	engineHooks.AfterRound = func(res flagruntime.RoundResult) {
-		c.recordRound(ctx, &res)
+		c.recordRound(*c.roundCtx.Load(), &res)
 		c.reloads.RecordRejected(&res, c.holder.Load().Status.Objects)
 
 		if c.writer != nil {
