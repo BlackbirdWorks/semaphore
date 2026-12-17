@@ -171,20 +171,23 @@ func (c *Cache) Put(key string, state segment.State, now time.Time) {
 		return
 	}
 
-	evicted := len(shd.m) >= shd.max
-	if evicted {
-		oldest := shd.tail.prev
-		oldest.unlink()
-		delete(shd.m, oldest.key)
+	// a full shard gives the node of its least recently used entry to the new one: no allocation in steady state
+	if len(shd.m) >= shd.max {
+		ent := shd.tail.prev
+		ent.unlink()
+		delete(shd.m, ent.key)
+
+		ent.key, ent.state, ent.expires, ent.gen = key, state, now.Add(ttl), cur
+		shd.m[key] = ent
+		shd.pushFront(ent)
+
+		return
 	}
 
 	ent := &entry{key: key, state: state, expires: now.Add(ttl), gen: cur}
 	shd.m[key] = ent
 	shd.pushFront(ent)
-
-	if !evicted {
-		c.entries.Add(1)
-	}
+	c.entries.Add(1)
 }
 
 // Clear drops every entry.
