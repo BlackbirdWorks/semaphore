@@ -1,16 +1,15 @@
 package semaphore
 
 import (
-	"bytes"
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
-	"io"
+	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/blackbirdworks/semaphore/exporter"
-	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // DefaultCollectorMaxEvents is the default largest number of events in one request of the data collector. An official
@@ -54,68 +53,44 @@ type collectedEvent struct {
 // sourceProviderCache is the source of an event that has none.
 const sourceProviderCache = "PROVIDER_CACHE"
 
-// featureWire is a feature event as it is sent: the creation date is read as a number whose fraction is cut off.
-type featureWire struct {
-	exporter.FeatureEvent
-
-	CreationDate float64 `json:"creationDate"`
-}
-
-// trackingWire is a tracking event as it is sent.
-type trackingWire struct {
-	exporter.TrackingEvent
-
-	CreationDate float64 `json:"creationDate"`
-}
-
-// probe is the two members of an element that tell its kind and its flag. Their values are read as they are, so that
-// a wrong type in them is no error here.
-type probe struct {
-	Kind jsontext.Value `json:"kind"`
-	Key  jsontext.Value `json:"key"`
-}
-
 // errEventsNotArray is the error of an events value that is neither null nor an array, when the decoder has none.
 var errEventsNotArray = errors.New("events must be an array")
 
-// notArray returns the error the decoder gives for a value that is read as a list of objects.
-func notArray(data []byte) error {
-	var list []map[string]any
-
-	err := jsonv2.Unmarshal(data, &list, jsonkit.Lenient())
-	if err != nil {
-		return fmt.Errorf("%w", err)
-	}
-
-	return errEventsNotArray
-}
-
-// UnmarshalJSON decodes a JSON array of objects, and refuses an array of more than the limit. The array has been
-// checked to be valid JSON by the decoder that calls it.
-func (b *Events) UnmarshalJSON(data []byte) error {
+// UnmarshalJSONFrom reads a JSON array of objects straight from the stream of the request body, and refuses an array
+// of more than the limit.
+func (b *Events) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	b.items, b.present = nil, false
-
-	dec := jsontext.NewDecoder(bytes.NewReader(data), jsonkit.Lenient())
 
 	kind := dec.PeekKind()
 	if kind == 'n' {
+		_, err := dec.ReadToken()
+		if err != nil {
+			return asIs(err)
+		}
+
 		return nil
 	}
 
 	if kind != '[' {
-		return notArray(data)
+		var list []eventObject
+
+		err := jsonv2.UnmarshalDecode(dec, &list)
+		if err != nil {
+			return asIs(err)
+		}
+
+		return errEventsNotArray
 	}
 
 	_, err := dec.ReadToken()
 	if err != nil {
-		return fmt.Errorf("read events: %w", err)
+		return asIs(err)
 	}
 
-	opts := jsonkit.Lenient()
-	// the members "kind" and "key" are read by their exact name; a name written twice is read, the last wins
-	probing := jsonv2.JoinOptions(jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true))
-
-	var items []collectedEvent
+	var (
+		items  []collectedEvent
+		fields eventFields
+	)
 
 	for dec.PeekKind() != ']' {
 		// the limit is checked before the element is read: an array over the limit stops at its first element past it,
@@ -124,18 +99,28 @@ func (b *Events) UnmarshalJSON(data []byte) error {
 			return &tooManyEventsError{limit: b.limit}
 		}
 
-		// the element is taken whole first: a decode that fails on one field leaves the decoder inside the element
-		raw, readErr := dec.ReadValue()
-		if readErr != nil {
-			return fmt.Errorf("read event: %w", readErr)
-		}
-
-		event, eventErr := decodeEvent(raw, opts, probing)
+		event, eventErr := readEvent(dec, &fields)
 		if eventErr != nil {
+			// a fault of the text is the decoder's own, with its place; a refusal of the element names the element
+			if _, syntax := errors.AsType[*jsontext.SyntacticError](eventErr); syntax {
+				return asIs(eventErr)
+			}
+
 			return fmt.Errorf("event %d: %w", len(items), eventErr)
 		}
 
+		// the list doubles: the count is not known before the array is read, and append grows a long list by a fourth
+		if len(items) == cap(items) {
+			items = slices.Grow(items, max(len(items), minEvents))
+		}
+
 		items = append(items, event)
+	}
+
+	// the closing bracket
+	_, err = dec.ReadToken()
+	if err != nil {
+		return asIs(err)
 	}
 
 	b.items, b.present = items, true
@@ -143,97 +128,465 @@ func (b *Events) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// decodeEvent reads one element. The member "kind" (exact case) tells which struct to read the element into, with the
-// library's own matching of names; the struct has the one value of each field, so its kind must be the probed one and
-// the flag key of a valid event is the key of the struct. The probed key only serves an element that is invalid and is
-// never exported. An element that is not an
-// object refuses the request, and so does a number out of range of a float64, as the decoder of GO Feature Flag does. A
-// field of the wrong type makes the event invalid (no feature, no tracking), which the handler counts.
-func decodeEvent(raw jsontext.Value, opts, probing jsonv2.Options) (collectedEvent, error) {
-	var (
-		event collectedEvent
-		found probe
-	)
+// asIs returns err unchanged: v2 passes the syntax error of the decoder on as it is, and words the others with the Go
+// type and the path of the value, so the text a client reads is the one of the library.
+func asIs(err error) error { return err }
 
-	err := jsonv2.Unmarshal(raw, &found, probing)
-	if err != nil {
-		return event, fmt.Errorf("%w", err)
-	}
+// minEvents is the number of events the list of a request has room for at first.
+const minEvents = 64
 
-	var kind string
+// eventObject is the Go type that names an element which is not an object, in the message of the decoder.
+type eventObject struct{}
 
-	_ = jsonv2.Unmarshal(found.Kind, &kind, opts)
-	_ = jsonv2.Unmarshal(found.Key, &event.flagKey, opts)
-	event.isTracking = kind == "tracking"
-
-	if event.isTracking {
-		var wire trackingWire
-
-		err = jsonv2.Unmarshal(raw, &wire, opts)
-		if err != nil {
-			return event, refuseNumbers(raw)
-		}
-
-		// the kind of the struct is the one that is exported: when it is not the probed one, the element is invalid
-		if wire.Kind != kind {
-			return event, nil
-		}
-
-		if date, ok := wholeDate(wire.CreationDate); ok {
-			wire.TrackingEvent.CreationDate, event.millis = formatCreationDate(date)
-			event.tracking = &wire.TrackingEvent
-		}
-
-		return event, nil
-	}
-
-	var wire featureWire
-
-	err = jsonv2.Unmarshal(raw, &wire, opts)
-	if err != nil {
-		return event, refuseNumbers(raw)
-	}
-
-	if wire.Kind != kind {
-		return event, nil
-	}
-
-	// the key that is checked is the key that is exported
-	event.flagKey = wire.FeatureEvent.Key
-
-	if wire.Source == "" {
-		wire.Source = sourceProviderCache
-	}
-
-	wire.FeatureEvent.CreationDate, event.millis = formatCreationDate(int64(wire.CreationDate))
-	event.feature = &wire.FeatureEvent
-
-	return event, nil
+// eventFields holds the members of one element, whatever its kind: the members of a feature event and of a tracking
+// event do not share a name with a different meaning, so one set of fields reads both. A member is matched by its
+// name as the library matches the name of a field (the exact name first, then without case, dashes and underscores);
+// a name that is written again, in any spelling, is read again and the last one wins, for the key and the kind as for
+// any other member, but a member of the wrong type makes the event invalid whatever comes after it. The event that is
+// built from these fields is the only place the flag key is taken from.
+type eventFields struct {
+	metadata, evaluationContext, tracking map[string]any
+	value                                 any
+	kind, contextKind, userKey, key       string
+	variation, version, source            string
+	creationDate                          float64
+	isDefault                             bool
+	// wrong has a bit for each member whose last value is of the wrong type.
+	wrong uint32
 }
 
-// refuseNumbers is called for an element that did not fit its struct, which makes the event invalid. A number out of
-// range of a float64 anywhere in such an element still refuses the request, as the decoder of GO Feature Flag does:
-// it is looked for with a token loop, which only an element that is already wrong pays for.
-func refuseNumbers(raw jsontext.Value) error {
-	dec := jsontext.NewDecoder(bytes.NewReader(raw), jsonkit.Lenient())
+// The bits of the members in wrong, and the members of each kind of event.
+const (
+	bitKind uint32 = 1 << iota
+	bitContextKind
+	bitUserKey
+	bitKey
+	bitCreationDate
+	bitVariation
+	bitVersion
+	bitSource
+	bitDefault
+	bitMetadata
+	bitEvaluationContext
+	bitTrackingDetails
+
+	wrongCommon  = bitKind | bitContextKind | bitUserKey | bitKey | bitCreationDate
+	wrongFeature = bitVariation | bitVersion | bitSource | bitDefault | bitMetadata
+	wrongTracked = bitEvaluationContext | bitTrackingDetails
+)
+
+// kindTracking is the kind of a tracking event.
+const kindTracking = "tracking"
+
+// readEvent reads one element from the stream. The decoder does all the lexing, the checking of the text and the
+// decoding of strings; a member of the wrong type makes the event invalid (no feature, no tracking), which the handler
+// counts, and the rest of the element is still read. An element that is not an object refuses the request, and so does
+// a number out of range of a float64, as the decoder of GO Feature Flag does.
+func readEvent(dec *jsontext.Decoder, fields *eventFields) (collectedEvent, error) {
+	var event collectedEvent
+
+	kind := dec.PeekKind()
+
+	if kind == 'n' {
+		// null is the empty element, as the library reads null into a struct
+		_, err := dec.ReadToken()
+		if err != nil {
+			return event, asIs(err)
+		}
+
+		*fields = eventFields{}
+
+		return fields.build(), nil
+	}
+
+	if kind != '{' {
+		var none eventObject
+
+		err := jsonv2.UnmarshalDecode(dec, &none)
+		if err != nil {
+			return event, asIs(err)
+		}
+
+		return event, nil
+	}
+
+	// the fields are one value for the whole request: each element starts from the empty ones
+	*fields = eventFields{}
+
+	_, err := dec.ReadToken()
+	if err != nil {
+		return event, asIs(err)
+	}
+
+	for dec.PeekKind() != '}' {
+		name, nameErr := dec.ReadToken()
+		if nameErr != nil {
+			return event, asIs(nameErr)
+		}
+
+		err = fields.readMember(dec, name.String())
+		if err != nil {
+			return event, err
+		}
+	}
+
+	_, err = dec.ReadToken()
+	if err != nil {
+		return event, asIs(err)
+	}
+
+	return fields.build(), nil
+}
+
+// readMember reads the value of the member with the given name.
+func (f *eventFields) readMember(dec *jsontext.Decoder, name string) error {
+	handled, err := f.readCommon(dec, name)
+	if !handled {
+		handled, err = f.readFeature(dec, name)
+	}
+
+	if !handled {
+		handled, err = f.readTracking(dec, name)
+	}
+
+	if handled {
+		return err
+	}
+
+	// a name of another case, or with dashes or underscores, is the member it spells, as the library matches the names
+	// of a struct; a name that no member has is skipped
+	known := foldedMember(name)
+	if known != "" {
+		return f.readMember(dec, known)
+	}
+
+	return skipChecked(dec)
+}
+
+// readCommon reads a member that both kinds of event have, and says whether the name is one.
+func (f *eventFields) readCommon(dec *jsontext.Decoder, name string) (bool, error) {
+	switch name {
+	case "kind":
+		return true, readKnown(dec, &f.kind, &f.wrong, bitKind)
+	case "contextKind":
+		return true, readKnown(dec, &f.contextKind, &f.wrong, bitContextKind)
+	case "userKey":
+		return true, readString(dec, &f.userKey, &f.wrong, bitUserKey)
+	case "key":
+		return true, readString(dec, &f.key, &f.wrong, bitKey)
+	case "creationDate":
+		return true, readNumber(dec, &f.creationDate, &f.wrong, bitCreationDate)
+	default:
+		return false, nil
+	}
+}
+
+// readFeature reads a member of a feature event, and says whether the name is one.
+func (f *eventFields) readFeature(dec *jsontext.Decoder, name string) (bool, error) {
+	var err error
+
+	switch name {
+	case "variation":
+		err = readString(dec, &f.variation, &f.wrong, bitVariation)
+	case "version":
+		err = readString(dec, &f.version, &f.wrong, bitVersion)
+	case "source":
+		err = readKnown(dec, &f.source, &f.wrong, bitSource)
+	case "default":
+		err = readBool(dec, &f.isDefault, &f.wrong, bitDefault)
+	case "metadata":
+		f.metadata, err = readMap(dec, &f.wrong, bitMetadata)
+	case "value":
+		f.value = nil
+		err = asIs(jsonv2.UnmarshalDecode(dec, &f.value))
+	default:
+		return false, nil
+	}
+
+	return true, err
+}
+
+// readTracking reads a member of a tracking event, and says whether the name is one.
+func (f *eventFields) readTracking(dec *jsontext.Decoder, name string) (bool, error) {
+	var err error
+
+	switch name {
+	case "evaluationContext":
+		f.evaluationContext, err = readMap(dec, &f.wrong, bitEvaluationContext)
+	case "trackingEventDetails":
+		f.tracking, err = readMap(dec, &f.wrong, bitTrackingDetails)
+	default:
+		return false, nil
+	}
+
+	return true, err
+}
+
+// memberNames are the names of the members that an element reads.
+func memberNames() []string {
+	return []string{
+		"kind",
+		"contextKind",
+		"userKey",
+		"key",
+		"creationDate",
+		"variation",
+		"version",
+		"source",
+		"default",
+		"metadata",
+		"value",
+		"evaluationContext",
+		"trackingEventDetails",
+	}
+}
+
+// foldedMember returns the member that the name spells when case, dashes and underscores are left out, the matching
+// of names of encoding/json/v2 with MatchCaseInsensitiveNames, or "" when it spells none. The name was already tried
+// as it is.
+func foldedMember(name string) string {
+	folded := strings.Map(func(r rune) rune {
+		if r == '_' || r == '-' {
+			return -1
+		}
+
+		return r
+	}, name)
+
+	for _, member := range memberNames() {
+		if member != name && strings.EqualFold(folded, member) {
+			return member
+		}
+	}
+
+	return ""
+}
+
+// build makes the event of the fields. The kind of the fields tells which event it is, and the flag key of a valid
+// event is the key of the fields, the one that is exported.
+func (f *eventFields) build() collectedEvent {
+	event := collectedEvent{flagKey: f.key, isTracking: f.kind == kindTracking}
+
+	if f.wrong&wrongCommon != 0 {
+		return event
+	}
+
+	if event.isTracking {
+		if f.wrong&wrongTracked != 0 {
+			return event
+		}
+
+		date, ok := wholeDate(f.creationDate)
+		if !ok {
+			return event
+		}
+
+		seconds, millis := formatCreationDate(date)
+		event.millis = millis
+		event.tracking = &exporter.TrackingEvent{
+			Kind: f.kind, ContextKind: f.contextKind, UserKey: f.userKey, CreationDate: seconds, Key: f.key,
+			EvaluationContext: f.evaluationContext, TrackingDetails: f.tracking,
+		}
+
+		return event
+	}
+
+	if f.wrong&wrongFeature != 0 {
+		return event
+	}
+
+	source := f.source
+	if source == "" {
+		source = sourceProviderCache
+	}
+
+	seconds, millis := formatCreationDate(int64(f.creationDate))
+	event.millis = millis
+	event.feature = &exporter.FeatureEvent{
+		Kind: f.kind, ContextKind: f.contextKind, UserKey: f.userKey, CreationDate: seconds, Key: f.key,
+		Variation: f.variation, Value: f.value, Default: f.isDefault, Version: f.version, Source: source,
+		Metadata: f.metadata,
+	}
+
+	return event
+}
+
+// readString reads a string member; null is the empty string, and any other kind marks the group as wrong.
+func readString(dec *jsontext.Decoder, dst *string, wrong *uint32, bit uint32) error {
+	kind := dec.PeekKind()
+
+	if kind == '"' {
+		token, err := dec.ReadToken()
+		if err != nil {
+			return asIs(err)
+		}
+
+		*wrong &^= bit
+		*dst = token.String()
+
+		return nil
+	}
+
+	return readOther(dec, kind, wrong, bit, func() { *dst = "" })
+}
+
+// readOther reads a value that is not the kind a member takes: null resets the member, any other kind marks the group
+// of the member as wrong.
+func readOther(dec *jsontext.Decoder, kind jsontext.Kind, wrong *uint32, bit uint32, reset func()) error {
+	if kind == 'n' {
+		*wrong &^= bit
+
+		reset()
+
+		return readNull(dec)
+	}
+
+	*wrong |= bit
+
+	return skipChecked(dec)
+}
+
+// readKnown is [readString] for a member that has a few values in every request ("kind", "contextKind" and "source"):
+// the text of a value that is one of them is the constant, not a new string for each event.
+func readKnown(dec *jsontext.Decoder, dst *string, wrong *uint32, bit uint32) error {
+	if dec.PeekKind() != '"' {
+		return readString(dec, dst, wrong, bit)
+	}
+
+	token, err := dec.ReadToken()
+	if err != nil {
+		return asIs(err)
+	}
+
+	*wrong &^= bit
+
+	switch token.String() {
+	case "feature":
+		*dst = "feature"
+	case kindTracking:
+		*dst = kindTracking
+	case "user":
+		*dst = "user"
+	case "anonymousUser":
+		*dst = "anonymousUser"
+	case "SERVER":
+		*dst = "SERVER"
+	case sourceProviderCache:
+		*dst = sourceProviderCache
+	default:
+		*dst = token.String()
+	}
+
+	return nil
+}
+
+// readBool reads a bool member; null is false.
+func readBool(dec *jsontext.Decoder, dst *bool, wrong *uint32, bit uint32) error {
+	kind := dec.PeekKind()
+
+	if kind == 't' || kind == 'f' {
+		token, err := dec.ReadToken()
+		if err != nil {
+			return asIs(err)
+		}
+
+		*wrong &^= bit
+		*dst = token.Bool()
+
+		return nil
+	}
+
+	return readOther(dec, kind, wrong, bit, func() { *dst = false })
+}
+
+// readNumber reads a number member; null is zero. A number out of range of a float64 refuses the request.
+func readNumber(dec *jsontext.Decoder, dst *float64, wrong *uint32, bit uint32) error {
+	kind := dec.PeekKind()
+
+	if kind == '0' {
+		token, err := dec.ReadToken()
+		if err != nil {
+			return asIs(err)
+		}
+
+		number, err := token.Float()
+		if err != nil {
+			return errNumberRange
+		}
+
+		*wrong &^= bit
+		*dst = number
+
+		return nil
+	}
+
+	return readOther(dec, kind, wrong, bit, func() { *dst = 0 })
+}
+
+// readMap reads an object member into a map; null is no map. A repeated member replaces the earlier one.
+func readMap(dec *jsontext.Decoder, wrong *uint32, bit uint32) (map[string]any, error) {
+	kind := dec.PeekKind()
+
+	if kind == '{' {
+		var object map[string]any
+
+		err := jsonv2.UnmarshalDecode(dec, &object)
+		if err != nil {
+			return nil, asIs(err)
+		}
+
+		*wrong &^= bit
+
+		return object, nil
+	}
+
+	return nil, readOther(dec, kind, wrong, bit, func() {})
+}
+
+// readNull reads a null.
+func readNull(dec *jsontext.Decoder) error {
+	_, err := dec.ReadToken()
+	if err != nil {
+		return asIs(err)
+	}
+
+	return nil
+}
+
+// errNumberRange is the refusal of a number out of range of a float64.
+var errNumberRange = fmt.Errorf("a number is out of range of a float64: %w", strconv.ErrRange)
+
+// skipChecked reads over a value that no field takes: a member of the wrong type, or one that no field names. A number
+// out of range of a float64 in it still refuses the request, as the decoder of GO Feature Flag does: it is looked for
+// with the tokens, which only a member that is not read into a field pays for.
+func skipChecked(dec *jsontext.Decoder) error {
+	depth := 0
 
 	for {
 		token, err := dec.ReadToken()
-		if errors.Is(err, io.EOF) {
-			return nil
-		}
-
 		if err != nil {
-			return fmt.Errorf("read event: %w", err)
+			return asIs(err)
 		}
 
-		if token.Kind() != '0' {
-			continue
+		kind := token.Kind()
+
+		if kind == '{' || kind == '[' {
+			depth++
 		}
 
-		_, parseErr := strconv.ParseFloat(token.String(), 64)
-		if errors.Is(parseErr, strconv.ErrRange) {
-			return fmt.Errorf("a number is out of range of a float64: %w", strconv.ErrRange)
+		if kind == '}' || kind == ']' {
+			depth--
+		}
+
+		if kind == '0' {
+			_, err = token.Float()
+			if err != nil {
+				return errNumberRange
+			}
+		}
+
+		if depth == 0 {
+			return nil
 		}
 	}
 }

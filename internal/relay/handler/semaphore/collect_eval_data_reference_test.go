@@ -15,7 +15,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/go-viper/mapstructure/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -29,9 +28,9 @@ import (
 )
 
 // The reference collector is the way events were read before they were read straight into their types: the whole
-// array becomes one map per event, and mapstructure (feature events) or a round trip through JSON (tracking events)
-// makes the typed event. The fuzz target below holds the collector to it for any body: same answer, same events,
-// same types of the values. It is a copy for the test only, nothing in production calls it.
+// array becomes one map per event, and a round trip through JSON makes the typed event. The fuzz target below holds
+// the collector to it for any body: same answer, same events, same types of the values. It is a copy for the test
+// only, nothing in production calls it.
 
 // hostileSeedSize is the size of the bodies of the hostile shapes that seed the fuzz target.
 const hostileSeedSize = 64 << 10
@@ -151,9 +150,10 @@ func readPlainObject(dec *jsontext.Decoder, event bool) (any, error) {
 		key := name.String()
 
 		if event && !namesEventField(key) {
-			err = dec.SkipValue()
+			// the member is not kept, but a number out of range of a float64 in it refuses the request
+			_, err = readPlain(dec)
 			if err != nil {
-				return nil, fmt.Errorf("read value: %w", err)
+				return nil, err
 			}
 
 			continue
@@ -263,12 +263,28 @@ func referenceMillis(input int64) int {
 func referenceFeature(
 	event map[string]any, meta exporter.FeatureEventMetadata,
 ) (*exporter.FeatureEvent, int, error) {
-	var featureEv exporter.FeatureEvent
+	// a null member sets nothing, and the creation date is read as a number whose fraction is cut off
+	present := maps.Clone(event)
+	maps.DeleteFunc(present, func(_ string, value any) bool { return value == nil })
 
-	err := mapstructure.Decode(event, &featureEv)
+	marshalled, err := jsonv2.Marshal(present, jsonkit.Wire())
 	if err != nil {
-		return nil, 0, fmt.Errorf("decode feature event: %w", err)
+		return nil, 0, fmt.Errorf("marshal feature event: %w", err)
 	}
+
+	var wire struct {
+		exporter.FeatureEvent
+
+		CreationDate float64 `json:"creationDate"`
+	}
+
+	err = jsonv2.Unmarshal(marshalled, &wire, jsonkit.Lenient())
+	if err != nil {
+		return nil, 0, fmt.Errorf("unmarshal feature event: %w", err)
+	}
+
+	featureEv := wire.FeatureEvent
+	featureEv.CreationDate = int64(wire.CreationDate)
 
 	if featureEv.Source == "" {
 		featureEv.Source = "PROVIDER_CACHE"
@@ -711,7 +727,7 @@ func TestCollectEvalData_PublicScope(t *testing.T) {
 }
 
 // A member written twice with names that differ in case is one value for the whole element: the flag key that the
-// public filter checks is the flag key that is exported, and an element whose kind is read two ways is invalid.
+// public filter checks is the flag key that is exported, and so is its kind: the last spelling of a member wins.
 func TestCollectEvalData_OneReadingOfKeyAndKind(t *testing.T) {
 	t.Parallel()
 
@@ -738,8 +754,9 @@ func TestCollectEvalData_OneReadingOfKeyAndKind(t *testing.T) {
 			wantKeys: []string{publicKey}, wantIngested: 1,
 		},
 		{
-			name:  "kind then KIND, a feature that says tracking is invalid",
-			event: `{"kind":"feature","KIND":"tracking","key":"` + publicKey + `"}`,
+			name:        "kind then KIND, the last is the kind: a tracking event",
+			event:       `{"kind":"feature","KIND":"tracking","key":"` + publicKey + `"}`,
+			wantTracked: []string{"tracking"}, wantIngested: 1,
 		},
 		{
 			name:     "KIND then kind, a feature that says feature is read as one kind",
@@ -747,12 +764,13 @@ func TestCollectEvalData_OneReadingOfKeyAndKind(t *testing.T) {
 			wantKeys: []string{publicKey}, wantIngested: 1,
 		},
 		{
-			name:  "kind then Kind of two features",
-			event: `{"kind":"feature","Kind":"other","key":"` + publicKey + `"}`,
+			name:     "kind then Kind of two features, the last is the kind",
+			event:    `{"kind":"feature","Kind":"other","key":"` + publicKey + `"}`,
+			wantKeys: []string{publicKey}, wantIngested: 1,
 		},
 		{
-			name:  "tracking: kind then KIND is invalid",
-			event: `{"kind":"tracking","KIND":"feature","key":"clicked","creationDate":1}`,
+			name:  "tracking: kind then KIND, the last is the kind: a feature event of a private flag, refused",
+			event: `{"kind":"tracking","KIND":"feature","key":"clicked","creationDate":1}`, wantDropped: 1,
 		},
 		{
 			name:        "tracking: KIND then kind is one kind",
