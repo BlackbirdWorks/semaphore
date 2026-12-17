@@ -13,6 +13,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/connection"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
+	"github.com/blackbirdworks/semaphore/pkgs/secret"
 )
 
 // TestFactory_STSClientsHideWriteToOfRequestBodies pins that the STS client of an assumeRole and of a webIdentity
@@ -33,10 +34,10 @@ func TestFactory_STSClientsHideWriteToOfRequestBodies(t *testing.T) {
 			Type:        connection.CredentialsAssumeRole,
 			RoleARN:     testRoleARN,
 			STSEndpoint: testSTSEndpoint,
-			AccessKeyID: connection.NewSecret(
+			AccessKeyID: secret.New(
 				testsecret.Decode("QUtJRFNSQw=="),
 			),
-			SecretAccessKey: connection.NewSecret(testsecret.Decode("c3Jj")),
+			SecretAccessKey: secret.New(testsecret.Decode("c3Jj")),
 		}},
 		{name: nameWebIdentity, response: webIdentityXML, creds: connection.Credentials{
 			Type: connection.CredentialsWebIdentity, RoleARN: testRoleARN, TokenFile: tokenFile,

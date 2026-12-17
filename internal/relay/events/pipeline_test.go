@@ -89,7 +89,7 @@ func (m *storeManager) QueueEvents(batch []exporter.ExportableEvent) {
 
 func (*storeManager) Start() {}
 
-func (m *storeManager) Stop(context.Context) error {
+func (m *storeManager) Stop(ctx context.Context) error {
 	store := exporter.NewEventStoreWithLimit[exporter.ExportableEvent](time.Hour, 0, nil)
 	defer store.Stop()
 
@@ -112,12 +112,12 @@ func (m *storeManager) Stop(context.Context) error {
 
 	batches, ok := store.(batchStore)
 	if ok && m.cfg.MaxBytes > 0 {
-		_ = batches.ProcessPendingBatches("c", m.cfg.MaxBytes, export)
+		_ = batches.ProcessPendingBatches(ctx, "c", m.cfg.MaxBytes, export)
 
 		return nil
 	}
 
-	_ = store.ProcessPendingEvents("c", export)
+	_ = store.ProcessPendingEvents(ctx, "c", export)
 
 	return nil
 }
@@ -128,7 +128,8 @@ type sizeSetter interface {
 
 type batchStore interface {
 	ProcessPendingBatches(
-		consumerID string, maxBytes int64, process func(context.Context, []exporter.ExportableEvent) error,
+		ctx context.Context, consumerID string, maxBytes int64,
+		process func(context.Context, []exporter.ExportableEvent) error,
 	) error
 }
 

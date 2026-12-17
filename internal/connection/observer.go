@@ -149,12 +149,12 @@ func classifyFailure(status int, err error) string {
 }
 
 func isThrottleCode(err error) bool {
-	var apiErr smithy.APIError
-	if !errors.As(err, &apiErr) {
+	apiErr, ok := errors.AsType[smithy.APIError](err)
+	if !ok {
 		return false
 	}
 
-	_, ok := retry.DefaultThrottleErrorCodes[apiErr.ErrorCode()]
+	_, throttled := retry.DefaultThrottleErrorCodes[apiErr.ErrorCode()]
 
-	return ok
+	return throttled
 }

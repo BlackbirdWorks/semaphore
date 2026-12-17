@@ -281,7 +281,7 @@ func sizedStore(tb testing.TB, limit int64) exporter.EventStore[*exporter.Featur
 
 type batchProcessor interface {
 	ProcessPendingBatches(
-		consumerID string, maxBytes int64, process func(context.Context, []*exporter.FeatureEvent) error,
+		ctx context.Context, consumerID string, maxBytes int64, process func(context.Context, []*exporter.FeatureEvent) error,
 	) error
 	PendingBytes(consumerID string) int64
 }
@@ -294,7 +294,7 @@ func runBatches(batches batchProcessor, maxBytes int64, failOn int) ([]int, []st
 	call := 0
 
 	err := batches.ProcessPendingBatches(
-		"c",
+		context.Background(), "c",
 		maxBytes,
 		func(_ context.Context, batch []*exporter.FeatureEvent) error {
 			call++

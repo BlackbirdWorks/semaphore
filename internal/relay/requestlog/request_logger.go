@@ -172,6 +172,12 @@ func redactAPIKey(uri string) string {
 		return uri
 	}
 
+	// a key that is named apiKey, or percent-encoded into it, has "apiKey" or a "%" in the query: any other query
+	// is logged as it is, nothing is built.
+	if !strings.Contains(query, "apiKey") && !strings.Contains(query, "%") {
+		return uri
+	}
+
 	params := strings.Split(query, "&")
 	for i, p := range params {
 		key, _, _ := strings.Cut(p, "=")

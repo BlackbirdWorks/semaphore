@@ -2,9 +2,9 @@ package retrievermanager
 
 import (
 	"context"
-	"math/rand/v2"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/pkgs/jitter"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
 )
 
@@ -65,15 +65,15 @@ func newBackgroundUpdater(pollingInterval time.Duration, useJitter bool, newTick
 		// we accept a deviation of maximum 10% of the polling interval
 		maxJitter := float64(pollingInterval) * jitterFraction
 
-		jitter := time.Duration(0)
+		jitterDelay := time.Duration(0)
 		if int64(maxJitter) > 0 {
-			jitter = time.Duration(rand.Int64N(int64(maxJitter))) //nolint:gosec // jitter, not security sensitive
+			jitterDelay = time.Duration(jitter.Fraction() * maxJitter)
 		}
 
-		if jitter%2 == 0 {
-			tickerDuration = pollingInterval + jitter
+		if jitterDelay%2 == 0 {
+			tickerDuration = pollingInterval + jitterDelay
 		} else {
-			tickerDuration = pollingInterval - jitter
+			tickerDuration = pollingInterval - jitterDelay
 		}
 	}
 

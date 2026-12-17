@@ -190,9 +190,9 @@ func tagMatches(t reflect.Type, node *yaml.Node) bool {
 }
 
 func isYAMLTypeError(err error) bool {
-	var te *yaml.TypeError
+	_, ok := errors.AsType[*yaml.TypeError](err)
 
-	return errors.As(err, &te)
+	return ok
 }
 
 func kindName(t reflect.Type) string {

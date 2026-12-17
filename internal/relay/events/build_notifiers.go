@@ -14,6 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/notifier/microsoftteamsnotifier"
 	"github.com/blackbirdworks/semaphore/notifier/slacknotifier"
 	"github.com/blackbirdworks/semaphore/notifier/webhooknotifier"
+	"github.com/blackbirdworks/semaphore/pkgs/secret"
 )
 
 // builtNotifier is the notifier a builder made: a struct, so that the builders return a concrete type.
@@ -24,7 +25,7 @@ type builtNotifier struct {
 // NotifierDef is a notifier built from its spec, not started yet.
 type NotifierDef struct {
 	// Notifier is the engine notifier. It is sealed: it holds the secrets of the entry in clear.
-	Notifier Sealed[notifier.Notifier]
+	Notifier secret.Of[notifier.Notifier]
 	// Name is the name of the entry in the notifiers section.
 	Name string
 	// Kind is the kind of the notifier.
@@ -127,7 +128,7 @@ func (b Builder) webhookNotifier(id *identity, spec *bootstrap.Notifier) (builtN
 		return builtNotifier{}, err
 	}
 
-	secret, err := b.secret(id, "secret", spec.Secret)
+	signingKey, err := b.secret(id, "secret", spec.Secret)
 	if err != nil {
 		return builtNotifier{}, err
 	}
@@ -137,7 +138,7 @@ func (b Builder) webhookNotifier(id *identity, spec *bootstrap.Notifier) (builtN
 		return builtNotifier{}, err
 	}
 
-	hook := &webhooknotifier.Notifier{EndpointURL: endpoint, Secret: secret, Meta: spec.Meta, Headers: headers}
+	hook := &webhooknotifier.Notifier{EndpointURL: endpoint, Secret: signingKey, Meta: spec.Meta, Headers: headers}
 	if client := b.webhookClient(); client != nil {
 		hook.HTTPClient = client
 	}
@@ -147,7 +148,7 @@ func (b Builder) webhookNotifier(id *identity, spec *bootstrap.Notifier) (builtN
 
 // NewNotifierDef wraps an engine notifier in a definition [Notifications] can run.
 func NewNotifierDef(name, kind, identity string, notif notifier.Notifier) NotifierDef {
-	return NotifierDef{Name: name, Kind: kind, Identity: identity, Notifier: Seal(notif)}
+	return NotifierDef{Name: name, Kind: kind, Identity: identity, Notifier: secret.Seal(notif)}
 }
 
 // String implements [fmt.Stringer]: the name, the kind and the identity, never the notifier.

@@ -33,6 +33,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/mongoclient"
+	"github.com/blackbirdworks/semaphore/pkgs/storename"
 )
 
 const (
@@ -271,7 +272,7 @@ func (h *handle) optionsOf(def *segmentruntime.BoundDefinition) (segmentOptions,
 		collection = def.Name
 	}
 
-	if !storekit.ValidMongoCollection(h.database, collection) {
+	if !storename.ValidMongoCollection(h.database, collection) {
 		return segmentOptions{}, fmt.Errorf("segment %q: %w", def.Name, ErrCollection)
 	}
 
@@ -281,7 +282,7 @@ func (h *handle) optionsOf(def *segmentruntime.BoundDefinition) (segmentOptions,
 	}
 
 	versions, id, found := strings.Cut(def.VersionKey, versionSep)
-	if !found || id == "" || !storekit.ValidMongoCollection(h.database, versions) {
+	if !found || id == "" || !storename.ValidMongoCollection(h.database, versions) {
 		return segmentOptions{}, fmt.Errorf("segment %q: %w", def.Name, ErrVersionKey)
 	}
 

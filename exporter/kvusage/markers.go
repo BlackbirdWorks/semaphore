@@ -270,6 +270,8 @@ func (e *Engine) closeAttempt(name string) {
 	defer e.mu.Unlock()
 
 	if held := e.markers[name]; len(held) > 1 {
+		// the closed attempt keeps its records (UsageEvent pointers) alive while the backing array does
+		held[0] = attempt{}
 		e.markers[name] = held[1:]
 
 		return

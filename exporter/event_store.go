@@ -1,11 +1,12 @@
 package exporter
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"math"
-	"sort"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -119,6 +120,7 @@ type EventStore[T ExportableEvent] interface {
 	// ProcessPendingEvents is processing all the available item in the Event store for this consumer
 	// with the process events function in parameter,
 	ProcessPendingEvents(
+		ctx context.Context,
 		consumerID string,
 		processEventsFunc func(context.Context, []T) error,
 	) error
@@ -153,7 +155,7 @@ type BatchProcessor[T ExportableEvent] interface {
 	// ProcessPendingBatches is ProcessPendingEvents for batches of at most maxBytes (an event larger than that is
 	// a batch of its own). A store that cannot cut batches passes all the pending events at once.
 	ProcessPendingBatches(
-		consumerID string, maxBytes int64, processEventsFunc func(context.Context, []T) error,
+		ctx context.Context, consumerID string, maxBytes int64, processEventsFunc func(context.Context, []T) error,
 	) error
 }
 
@@ -229,7 +231,7 @@ func (e *memoryEventStore[T]) SetConsumerLimit(consumerID string, limit int64) {
 // ProcessPendingEvents is processing all the available item in the Event store for this consumer
 // with the process events function in parameter,.
 func (e *memoryEventStore[T]) ProcessPendingEvents(
-	consumerID string, processEventsFunc func(context.Context, []T) error) error {
+	ctx context.Context, consumerID string, processEventsFunc func(context.Context, []T) error) error {
 	e.mutex.RLock()
 	currentConsumer, err := e.getConsumer(consumerID)
 	e.mutex.RUnlock()
@@ -249,7 +251,7 @@ func (e *memoryEventStore[T]) ProcessPendingEvents(
 		return nil
 	}
 
-	processEventsFuncErr := processEventsFunc(context.Background(), eventList.Events)
+	processEventsFuncErr := processEventsFunc(ctx, eventList.Events)
 	if processEventsFuncErr != nil {
 		return processEventsFuncErr
 	}
@@ -373,9 +375,7 @@ func (e *memoryEventStore[T]) PendingBytes(consumerID string) int64 {
 		return 0
 	}
 
-	start := sort.Search(len(e.events), func(i int) bool {
-		return e.events[i].Offset > currentConsumer.Offset
-	})
+	start := e.firstAfter(currentConsumer.Offset)
 	if start == len(e.events) {
 		return 0
 	}
@@ -388,7 +388,7 @@ func (e *memoryEventStore[T]) PendingBytes(consumerID string) int64 {
 // the events before it consumed and the ones from it on pending. The context of every call carries the number
 // of the flush (see FlushID).
 func (e *memoryEventStore[T]) ProcessPendingBatches(
-	consumerID string, maxBytes int64, processEventsFunc func(context.Context, []T) error,
+	ctx context.Context, consumerID string, maxBytes int64, processEventsFunc func(context.Context, []T) error,
 ) error {
 	e.mutex.RLock()
 	currentConsumer, err := e.getConsumer(consumerID)
@@ -401,7 +401,7 @@ func (e *memoryEventStore[T]) ProcessPendingBatches(
 	currentConsumer.mutex.Lock()
 	defer currentConsumer.mutex.Unlock()
 
-	ctx := withFlushID(context.Background(), e.flushSeq.Add(1))
+	ctx = withFlushID(ctx, e.flushSeq.Add(1))
 
 	defer func() {
 		e.mutex.Lock()
@@ -448,9 +448,7 @@ func (e *memoryEventStore[T]) nextBatch(currentConsumer *consumer, maxBytes, upT
 	e.mutex.Lock()
 	defer e.mutex.Unlock()
 
-	start := sort.Search(len(e.events), func(i int) bool {
-		return e.events[i].Offset > currentConsumer.Offset
-	})
+	start := e.firstAfter(currentConsumer.Offset)
 	if start == len(e.events) || e.events[start].Offset > upTo {
 		return nil, 0
 	}
@@ -584,9 +582,7 @@ func (e *memoryEventStore[T]) DroppedEvents() int64 {
 // WARNING: please call this function only in a function that has locked the mutex first.
 func (e *memoryEventStore[T]) fetchPendingEvents(currentConsumer *consumer) *EventList[T] {
 	// the offsets are strictly increasing: find the first pending event with a binary search.
-	start := sort.Search(len(e.events), func(i int) bool {
-		return e.events[i].Offset > currentConsumer.Offset
-	})
+	start := e.firstAfter(currentConsumer.Offset)
 
 	events := make([]T, 0, len(e.events)-start)
 	for _, event := range e.events[start:] {
@@ -661,10 +657,10 @@ func (e *memoryEventStore[T]) cleanQueueLocked() {
 		return
 	}
 
-	i := sort.Search(len(e.events), func(i int) bool {
-		return e.events[i].Offset >= consumerMinOffset
+	i, found := slices.BinarySearchFunc(e.events, consumerMinOffset, func(item EventStoreItem[T], offset int64) int {
+		return cmp.Compare(item.Offset, offset)
 	})
-	if i == len(e.events) || e.events[i].Offset != consumerMinOffset {
+	if !found {
 		return
 	}
 
@@ -712,4 +708,19 @@ func (e *memoryEventStore[T]) Stop() {
 	})
 
 	e.cleaner.Wait()
+}
+
+// firstAfter returns the index of the first event whose offset is above offset, len(e.events) when there is none. The
+// offsets are strictly increasing. The caller holds the mutex.
+func (e *memoryEventStore[T]) firstAfter(offset int64) int {
+	// no event ever compares equal, so the search returns the insertion point after offset
+	start, _ := slices.BinarySearchFunc(e.events, offset, func(item EventStoreItem[T], offset int64) int {
+		if item.Offset > offset {
+			return 1
+		}
+
+		return -1
+	})
+
+	return start
 }

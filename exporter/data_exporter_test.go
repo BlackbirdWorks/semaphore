@@ -241,12 +241,16 @@ func (*stopStore) AddWhileRoom(data []*exporter.FeatureEvent) int { return len(d
 func (*stopStore) DroppedEvents() int64                           { return 0 }
 
 func (s *stopStore) ProcessPendingBatches(
-	consumerID string, _ int64, process func(context.Context, []*exporter.FeatureEvent) error,
+	ctx context.Context, consumerID string, _ int64, process func(context.Context, []*exporter.FeatureEvent) error,
 ) error {
-	return s.ProcessPendingEvents(consumerID, process)
+	return s.ProcessPendingEvents(ctx, consumerID, process)
 }
 
-func (s *stopStore) ProcessPendingEvents(string, func(context.Context, []*exporter.FeatureEvent) error) error {
+func (s *stopStore) ProcessPendingEvents(
+	context.Context,
+	string,
+	func(context.Context, []*exporter.FeatureEvent) error,
+) error {
 	s.record("process")
 
 	return nil
@@ -482,5 +486,48 @@ func featureEvent() *exporter.FeatureEvent {
 	return &exporter.FeatureEvent{
 		Kind: fixtures.KindFeature, ContextKind: "", UserKey: "", CreationDate: 0, Key: "", Variation: "", Value: nil,
 		Default: false, Version: "", Source: "", Metadata: nil,
+	}
+}
+
+type ctxKey struct{}
+
+// valueExporter records the value that the context of the flush carries when the exporter is called.
+type valueExporter struct {
+	got atomic.Pointer[string]
+}
+
+func (v *valueExporter) Export(ctx context.Context, _ []exporter.ExportableEvent) error {
+	got := fmt.Sprint(ctx.Value(ctxKey{}))
+	v.got.Store(&got)
+
+	return nil
+}
+
+func (*valueExporter) IsBulk() bool { return true }
+
+func TestDataExporter_FlushKeepsTheValuesOfItsContext(t *testing.T) {
+	t.Parallel()
+
+	for name, maxBytes := range map[string]int64{"events": 0, "batches": 1 << 20} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			exp := &valueExporter{}
+			store := exporter.NewEventStore[*exporter.FeatureEvent](time.Hour)
+			consumer := exporter.NewDataExporter[*exporter.FeatureEvent](
+				exporter.Config{
+					Exporter: exp, Now: nil, FlushInterval: 0, MaxEventInMemory: 0, MaxQueuedEvents: 0,
+					MaxBytes: maxBytes, MaxFlushBackoff: 0, RetryMaxElapsed: 0,
+				}, "consumer", store, slog.New(slog.DiscardHandler),
+			)
+
+			store.AddConsumer("consumer")
+			store.Add(featureEvent())
+
+			ctx := context.WithValue(t.Context(), ctxKey{}, "request-scoped")
+			require.NoError(t, consumer.FlushQueue(ctx))
+			require.NotNil(t, exp.got.Load())
+			assert.Equal(t, "request-scoped", *exp.got.Load())
+		})
 	}
 }

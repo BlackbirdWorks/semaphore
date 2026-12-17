@@ -54,7 +54,7 @@ func TestWebhookKinds_ClientSpanIsHostOnly(t *testing.T) {
 
 		diff := notifier.DiffCache{Added: map[string]flagdef.Flag{"f": &flagdef.InternalFlag{}}}
 
-		return built[0].Notifier.Unseal().Notify(ctx, diff)
+		return built[0].Notifier.Reveal().Notify(ctx, diff)
 	}
 
 	tests := []struct {

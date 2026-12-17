@@ -373,7 +373,7 @@ func TestDataExporter_FlushQueue_DeadlineBeforeCallerDeadline(t *testing.T) {
 		},
 		{
 			name: "the caller deadline is first", caller: exporter.MinFlushDeadline - time.Second, wantWarn: 0,
-			wantErr: context.Canceled,
+			wantErr: context.DeadlineExceeded,
 		},
 	}
 

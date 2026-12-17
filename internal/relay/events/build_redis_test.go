@@ -69,7 +69,7 @@ func TestBuilder_RedisExporter(t *testing.T) {
 			require.NoError(t, err)
 			require.Len(t, built, 1)
 
-			got, ok := built[0].Inner.Unseal().(*redisexporter.Exporter)
+			got, ok := built[0].Inner.Reveal().(*redisexporter.Exporter)
 			require.True(t, ok)
 
 			assert.Equal(t, tt.wantPrefix, got.KeyPrefix)
@@ -358,7 +358,7 @@ exporters:
 
 	t.Cleanup(func() { assert.NoError(t, built[0].Closer.Close()) })
 
-	exp, ok := built[0].Inner.Unseal().(*redisexporter.Exporter)
+	exp, ok := built[0].Inner.Reveal().(*redisexporter.Exporter)
 	require.True(t, ok)
 
 	client, err := exp.Dial()
@@ -420,7 +420,7 @@ func TestBuilder_RedisExporter_NoRetries(t *testing.T) {
 
 			t.Cleanup(func() { assert.NoError(t, built[0].Closer.Close()) })
 
-			exp, ok := built[0].Inner.Unseal().(*redisexporter.Exporter)
+			exp, ok := built[0].Inner.Reveal().(*redisexporter.Exporter)
 			require.True(t, ok)
 
 			client, err := exp.Dial()

@@ -20,6 +20,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/connection"
 	"github.com/blackbirdworks/semaphore/pkgs/awsnotmodified"
+	"github.com/blackbirdworks/semaphore/pkgs/secret"
 	"github.com/blackbirdworks/semaphore/testhelpers/gopherstack"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
@@ -87,8 +88,8 @@ func s3Conn(endpoint, bucket, keyID string) *connection.S3Spec {
 		Endpoint: endpoint,
 		Region:   gopherstack.Region,
 		Credentials: connection.Credentials{
-			Type: connection.CredentialsStatic, AccessKeyID: connection.NewSecret(keyID),
-			SecretAccessKey: connection.NewSecret(gopherstack.SecretKey),
+			Type: connection.CredentialsStatic, AccessKeyID: secret.New(keyID),
+			SecretAccessKey: secret.New(gopherstack.SecretKey),
 		},
 		Bucket:    bucket,
 		PathStyle: true,

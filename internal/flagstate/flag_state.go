@@ -43,8 +43,16 @@ func WithSegmentStatus(metadata map[string]any, status segment.Status) map[strin
 		return metadata
 	}
 
-	metadata = CopyMetadata(metadata, 1)
-	metadata[MetadataSegmentStatus] = statusValue(status)
+	return SetSegmentStatus(CopyMetadata(metadata, 1), status)
+}
+
+// SetSegmentStatus writes the MetadataSegmentStatus key of an evaluation whose segment lookups were not healthy into
+// metadata, a map that belongs to the caller (a copy, see [CopyMetadata]), and returns it. A healthy evaluation leaves
+// it as it is.
+func SetSegmentStatus(metadata map[string]any, status segment.Status) map[string]any {
+	if status.Reported() {
+		metadata[MetadataSegmentStatus] = statusValue(status)
+	}
 
 	return metadata
 }

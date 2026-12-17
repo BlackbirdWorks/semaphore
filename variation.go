@@ -419,8 +419,7 @@ func (g *Client) startEventWorker(ctx context.Context) {
 	// per event): a few workers keep up with an evaluation rate of millions per second.
 	workers := max(1, min(maxWorkers, runtime.GOMAXPROCS(0)/workersDivisor))
 	for range workers {
-		g.evalExporterWg.Add(1)
-		go g.runEventWorker(logCtx)
+		g.evalExporterWg.Go(func() { g.runEventWorker(logCtx) })
 	}
 }
 
@@ -431,8 +430,6 @@ const eventBatchSize = 256
 // then drains what is left in the queue. The events that are already waiting are handed over
 // together, which takes the lock of the exporter's store once per batch instead of once per event.
 func (g *Client) runEventWorker(ctx context.Context) {
-	defer g.evalExporterWg.Done()
-
 	batch := make([]*exporter.FeatureEvent, 0, eventBatchSize)
 	drain := func() {
 		for len(batch) < eventBatchSize {
@@ -452,8 +449,12 @@ func (g *Client) runEventWorker(ctx context.Context) {
 
 			drain()
 			g.queueGuarded(ctx, batch)
+			// the events are the exporters' now: do not pin them until the next burst
+			clear(batch)
 		case <-g.eventWorkerStop:
 			for {
+				clear(batch)
+
 				batch = batch[:0]
 
 				drain()

@@ -13,6 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/connection"
 	"github.com/blackbirdworks/semaphore/internal/relay/adaptermetric"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/s3store"
+	"github.com/blackbirdworks/semaphore/pkgs/secret"
 	"github.com/blackbirdworks/semaphore/testhelpers/gopherstack"
 )
 
@@ -67,8 +68,8 @@ func TestS3Store_RequestBudget_Emulator(t *testing.T) {
 	require.NoError(t, fac.Set(s3Conn, &connection.S3Spec{
 		Endpoint: srv.Endpoint, Region: gopherstack.Region, Bucket: bucket, PathStyle: true,
 		Credentials: connection.Credentials{
-			Type: connection.CredentialsStatic, AccessKeyID: connection.NewSecret(gopherstack.AccessKey),
-			SecretAccessKey: connection.NewSecret(gopherstack.SecretKey),
+			Type: connection.CredentialsStatic, AccessKeyID: secret.New(gopherstack.AccessKey),
+			SecretAccessKey: secret.New(gopherstack.SecretKey),
 		},
 	}))
 
