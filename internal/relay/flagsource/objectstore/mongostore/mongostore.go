@@ -21,6 +21,7 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/mongoclient"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
+	"github.com/blackbirdworks/semaphore/pkgs/storename"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -193,7 +194,7 @@ type dialed struct {
 // connect checks the setting and makes the client, with its options and its request timeout.
 func connect(cfg *Config) (dialed, error) {
 	switch {
-	case !storekit.ValidMongoDatabase(cfg.Database):
+	case !storename.ValidMongoDatabase(cfg.Database):
 		return dialed{}, fmt.Errorf(
 			"%w: the database is not a valid MongoDB database name",
 			objectstore.ErrInvalidConfig,
@@ -299,5 +300,5 @@ func (d dialerFunc) DialContext(ctx context.Context, network, address string) (n
 func (s *Store) CollectionOf(key string) (string, bool) {
 	name, found := strings.CutSuffix(key, KeySuffix)
 
-	return name, found && storekit.ValidMongoCollection(s.name, name)
+	return name, found && storename.ValidMongoCollection(s.name, name)
 }

@@ -1,4 +1,4 @@
-package storekit
+package storename
 
 const (
 	// MinDynamoTable is the shortest table name DynamoDB accepts, in bytes.
