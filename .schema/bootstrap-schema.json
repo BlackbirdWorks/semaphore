@@ -3030,6 +3030,14 @@
                 "timeouts": {
                     "$ref": "#/$defs/RedisTimeouts"
                 },
+                "startup": {
+                    "type": "string",
+                    "enum": [
+                        "wait",
+                        "fail",
+                        ""
+                    ]
+                },
                 "client": {
                     "type": "object",
                     "description": "Any other option of the client library of the connection (valkey-go ClientOption for valkey, go-redis UniversalOptions for redis), by the name the library gives it, written as in Go (MaxFlushDelay) or in lowerCamel form (maxFlushDelay). Durations are strings such as 5s. The decoding is strict: an unknown key, a wrong type and a field that YAML cannot carry are errors, and the keys of the connection that have a setting of its own, with every credential, are refused. The keys are not listed here: they are the fields of the options struct of the pinned library version. A different behaviour is a second connection."
@@ -3716,6 +3724,14 @@
                 },
                 "timeouts": {
                     "$ref": "#/$defs/ValkeyTimeouts"
+                },
+                "startup": {
+                    "type": "string",
+                    "enum": [
+                        "wait",
+                        "fail",
+                        ""
+                    ]
                 },
                 "client": {
                     "type": "object",

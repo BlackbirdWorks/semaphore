@@ -94,6 +94,7 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `connections.<name>.sentinel.masterName` | string | yes |  | restart | matches `^\S+$` |  |
 | `connections.<name>.sentinel.password` | secret |  |  | restart |  |  |
 | `connections.<name>.sentinel.username` | string |  |  | restart |  |  |
+| `connections.<name>.startup` | string |  |  | restart | one of `wait`, `fail` | Only for `redis`, `valkey`. |
 | `connections.<name>.timeouts.read` | duration |  |  | restart |  |  |
 | `connections.<name>.timeouts.write` | duration |  |  | restart |  |  |
 | `connections.<name>.tls.enable` | boolean |  |  | restart |  |  |

@@ -296,6 +296,13 @@ func (w *walker) walkStruct(path string, node *yaml.Node, t reflect.Type) {
 			continue
 		}
 
+		if !ok && keyNode.Value == "startup" && isConnectionPath(path) {
+			w.failf(child, keyNode.Line, ErrUnknownKey,
+				"startup: not supported for connections of this type: only valkey and redis connections take it")
+
+			continue
+		}
+
 		w.pos[child] = keyNode.Line
 
 		if seen[keyNode.Value] {
@@ -538,4 +545,11 @@ func rootMapping(doc *yaml.Node) (*yaml.Node, error) {
 	}
 
 	return root, nil
+}
+
+// isConnectionPath tells the path of one entry of the connections section, such as connections.store.
+func isConnectionPath(path string) bool {
+	rest, ok := strings.CutPrefix(path, "connections.")
+
+	return ok && rest != "" && !strings.Contains(rest, ".")
 }

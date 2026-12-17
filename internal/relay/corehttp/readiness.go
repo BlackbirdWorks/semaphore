@@ -24,6 +24,8 @@ const (
 	// ReasonWaitingForSegmentStores: a generation is applied, and a segment store that it needs has no outcome of its
 	// first dial yet (connected or failed). The wait ends at the latest at the dial bound of the connection.
 	ReasonWaitingForSegmentStores = "waiting-for-segment-stores"
+	// ReasonWaitingForConnections: a connection that says startup: wait or fail has not finished its start-up check.
+	ReasonWaitingForConnections = "waiting-for-connections"
 	// ReasonShuttingDown: the relay stops.
 	ReasonShuttingDown = "shutting-down"
 )
@@ -46,6 +48,7 @@ func Reasons() []string {
 		ReasonWaitingForFlagSets,
 		ReasonFlagSourceUnread,
 		ReasonWaitingForSegmentStores,
+		ReasonWaitingForConnections,
 		ReasonShuttingDown,
 	}
 }
@@ -124,6 +127,10 @@ func (r *Readiness) Ready() (int, model.ReadyResponse) {
 		// built late) goes on dialling in the background under its connect timeout, and its problem is in /info
 		if !r.noStoreWait && !status.FlagSources.Data.StartTimedOut && awaitingFirstDial(status.Segments.Stores) {
 			return http.StatusServiceUnavailable, notReady(ReasonWaitingForSegmentStores)
+		}
+
+		if status.StartWaiting {
+			return http.StatusServiceUnavailable, notReady(ReasonWaitingForConnections)
 		}
 
 		r.everReady.Store(true)

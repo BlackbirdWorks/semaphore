@@ -32,6 +32,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
+	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
@@ -293,6 +294,10 @@ func (c *Core) assembleEvents(ctx context.Context, cfg *bootstrap.Config, deps *
 	}
 
 	c.connChecks = oneCheckForEachUse(cfg, c.connChecks)
+
+	if !deps.NoConnectionChecks {
+		c.startGate, c.connChecks = connectcheck.NewGate(c.connChecks, startupModes(cfg), startTimeoutOf(cfg))
+	}
 
 	c.eval = flagruntime.NewEvaluator(c.svc, &flagruntime.EvaluatorConfig{
 		EvaluationContextEnrichment: cfg.Evaluation.ContextEnrichment,
@@ -612,4 +617,20 @@ func elapsedClock(deps *Deps) func() time.Time {
 	}
 
 	return clock.Mono
+}
+
+// startupModes are the connections of the file that ask the start to wait for their check (startup: wait or fail).
+func startupModes(cfg *bootstrap.Config) map[string]connectcheck.Mode {
+	modes := map[string]connectcheck.Mode{}
+
+	for name := range cfg.Connections {
+		switch cfg.Connections[name].Startup() {
+		case bootstrap.StartupWait:
+			modes[name] = connectcheck.ModeWait
+		case bootstrap.StartupFail:
+			modes[name] = connectcheck.ModeFail
+		}
+	}
+
+	return modes
 }

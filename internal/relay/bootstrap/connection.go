@@ -396,3 +396,28 @@ func (c *CloudConnection) maxRequests() *int {
 
 	return nil
 }
+
+// Startup is what the start of the relay does with a connection that has a start-up check: wait for it, or fail
+// when it does not pass. Absent, the start does not wait: the check only reports.
+type Startup string
+
+// The values of [Startup].
+const (
+	// StartupWait holds the readiness until the start-up check of the connection passed, or until the startTimeout
+	// ran out (then the relay logs a warning and becomes ready anyway).
+	StartupWait Startup = "wait"
+	// StartupFail is like [StartupWait], and the start fails when the check did not pass.
+	StartupFail Startup = "fail"
+)
+
+// Startup returns the start-up setting of the connection: empty for a connection without one.
+func (c Connection) Startup() Startup {
+	switch {
+	case c.Valkey != nil:
+		return c.Valkey.Startup
+	case c.Redis != nil:
+		return c.Redis.Startup
+	}
+
+	return ""
+}

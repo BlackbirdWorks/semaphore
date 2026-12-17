@@ -89,6 +89,9 @@ connections:
       secretAccessKey: {fromEnv: AWS_SECRET_ACCESS_KEY}
 ```
 
+A `valkey` or `redis` connection also takes `startup: wait` or `startup: fail`: the relay is not ready before the
+connection answered, see [probes](probes-and-metrics.md). Any other type refuses the key.
+
 ## `flags`
 
 Which to use: `flags` for one flag set, public or with a few keys, that you list in this file. `flagSets` when each team

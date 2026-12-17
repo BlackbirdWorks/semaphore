@@ -199,6 +199,9 @@ Clients in the cluster use `http://semaphore` as the base URL, with the key of t
 | Liveness | `/livez` | 200 while the process serves. It never depends on a source |
 
 - Use `/readyz`, not `/startupz`, to hold traffic back until the first load.
+- A segment store that needs time to become routeable (a Valkey Global Datastore): set `startup: wait` on its
+  connection, and the pod is ready only after the store answered (or `startTimeout` passed). `startup: fail` restarts the
+  pod instead. See [probes](probes-and-metrics.md).
 - The pod does not become ready until every flag source has been read once. A source that fails its first read (a wrong
   bucket name, access denied, the bucket unreachable) keeps `/readyz` at 503 `flag-source-unread`. The usual cause is IAM.
   - The log has one `ERROR` line, `a flag source cannot be read and has never been read`, with the source and the cause.

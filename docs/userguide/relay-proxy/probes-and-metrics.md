@@ -12,7 +12,7 @@ curl -s http://localhost:1031/readyz
 | Path | Answers 200 | Answers 503 |
 |---|---|---|
 | `/livez` | While the process serves. It never depends on a source | Never |
-| `/readyz` | Ready. `state` is `empty`, `serving` or `degraded` | `reason` is `starting`, `waiting-for-flag-sets`, `flag-source-unread`, `waiting-for-segment-stores` or `shutting-down` |
+| `/readyz` | Ready. `state` is `empty`, `serving` or `degraded` | `reason` is `starting`, `waiting-for-flag-sets`, `flag-source-unread`, `waiting-for-segment-stores`, `waiting-for-connections` or `shutting-down` |
 | `/startupz` | The bootstrap file is applied (a source may not have answered yet) | `reason` is `starting` |
 | `/health` | `{"initialized": true}` | Never |
 
@@ -101,3 +101,20 @@ is the number of flag sets that have a connected client.
 - `/readyz` and `/startupz` show fixed words only. Read `/info` for the sources a start still waits for.
 
 Next: [tracing](tracing.md) and [run, reload and stop](run-reload-stop.md).
+
+## Wait for a connection before ready
+
+A Valkey or Redis connection can hold `/readyz` until its start-up check passed:
+
+```yaml
+connections:
+  segments:
+    type: valkey
+    addresses: ["valkey.example.com:6379"]
+    startup: wait   # or fail
+```
+
+- Unset (the default): the relay does not wait for the check.
+- `wait`: `/readyz` says `waiting-for-connections` until the check passed, or until `startTimeout` ran out. Then the relay logs one `connection check failed` warning and becomes ready anyway.
+- `fail`: the same wait, and the relay exits with status 1 when the check did not pass.
+- A permanent error (`auth`, `tls`) ends the wait at once.
