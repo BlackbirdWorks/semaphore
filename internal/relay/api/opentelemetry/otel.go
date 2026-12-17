@@ -315,7 +315,7 @@ func (s *OtelService) Install(ctx context.Context) {
 		return
 	}
 
-	otel.SetTracerProvider(s.otelTraceProvider)
+	otel.SetTracerProvider(tracing.Wrap(s.otelTraceProvider))
 	otel.SetTextMapPropagator(s.built().propagator)
 }
 
