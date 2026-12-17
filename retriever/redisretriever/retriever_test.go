@@ -37,7 +37,7 @@ func Test_Redis_Retrieve(t *testing.T) {
 		{
 			name:        "flags with prefix",
 			flagsToLoad: []string{flag1Json, "flag2.json"},
-			prefix:      "goff:",
+			prefix:      goffPrefix,
 			wantErr:     assert.NoError,
 		},
 		{
