@@ -92,14 +92,6 @@ type Rule struct {
 	// Resolved is the evaluator and the compiled form of Query that the validation of the flag keeps, so that
 	// evaluating the rule looks nothing up by the text of the query. Derived data, see [ResolvedQuery].
 	Resolved *ResolvedQuery `json:"-" jsonschema:"-" toml:"-" yaml:"-"`
-
-	// QueryHash is the hash of Query that InternalFlag.IsValid computes once, when the flag is
-	// loaded, to find the evaluator of the query without hashing it for every evaluation.
-	// It is derived data: it is never read from or written to a configuration. It is exported
-	// only because the notifier compares flags with cmp.Equal, which rejects unexported
-	// fields. The hash is seeded by the Service that computed it and only leads to the evaluator of that Service, so it
-	// never leaves the process and the comparison of flags leaves it out, as it does Resolved.
-	QueryHash uint64 `json:"-" jsonschema:"-" toml:"-" yaml:"-"`
 }
 
 // RequiresBucketing checks if this rule requires a bucketing key for evaluation.
@@ -374,7 +366,7 @@ func evaluateRule(compiled *ResolvedQuery, queryCtx *queryContext) (success bool
 	case JSONLogicQueryFormat:
 		return evaluateJSONLogicQuery(compiled, queryCtx, query)
 	default:
-		evaluator, err := queryCtx.svc.nikunjy.Get(query)
+		evaluator, err := queryCtx.svc.evaluatorOf(compiled)
 		if err != nil {
 			if attrs, admitted := queryCtx.failureAttrs(query, errorClassAttr(err)); admitted {
 				queryCtx.svc.logger.ErrorContext(
@@ -522,7 +514,6 @@ func (r *Rule) MergeRules(updatedRule Rule) {
 
 	if updatedRule.Query != nil {
 		r.Query = updatedRule.Query
-		r.QueryHash = 0
 		r.Resolved = nil
 	}
 
@@ -715,24 +706,12 @@ func (r *Rule) evaluateOutcome(key, flagName string, queryCtx *queryContext) (st
 	return "", errErrorInTheConfiguration
 }
 
-// evaluateQuery evaluates the query of the rule. A nikunjy query that was validated with its
-// rule has its evaluator found by the hash that validation saved in the rule, which does not
-// read the query. Any other query is read through the compiled query cache.
+// evaluateQuery evaluates the query of the rule. A rule that was validated holds its resolved query, which is
+// evaluated without any lookup; any other query is read through the compiled query memo.
 func (r *Rule) evaluateQuery(queryCtx *queryContext) bool {
-	// a query that was resolved with the rule is evaluated without any lookup; a replaced query is not the resolved one
+	// a replaced query is not the resolved one
 	if res := r.Resolved; res != nil && r.Query != nil && res.raw == *r.Query {
 		return r.evaluateResolved(res, queryCtx)
-	}
-
-	if r.QueryHash != 0 { // the rule was validated
-		raw := r.GetQuery()
-		if ev := queryCtx.svc.nikunjy.Lookup(r.QueryHash, raw); ev != nil {
-			if ev.HasSegments() {
-				return r.evaluateNikunjySegments(ev, raw, queryCtx)
-			}
-
-			return evaluateNikunjy(ev, raw, queryCtx)
-		}
 	}
 
 	compiled := queryCtx.svc.compiledQuery(r.GetQuery())

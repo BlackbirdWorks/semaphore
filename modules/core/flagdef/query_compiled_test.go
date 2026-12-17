@@ -2,7 +2,6 @@ package flagdef_test
 
 import (
 	"bytes"
-	jsonv2 "encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"runtime"
@@ -12,7 +11,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/google/go-cmp/cmp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -1055,7 +1053,7 @@ func TestRule_Evaluate_ValidatedQueryThatWasChanged(t *testing.T) {
 			wantMatches: user0000001, wantNoMatch: userRepl,
 		},
 		{
-			name: "merging a query resets the hash",
+			name: "merging a query resets the resolved query",
 			mutate: func(r *flagdef.Rule) *flagdef.Rule {
 				q := listB
 				r.MergeRules(flagdef.Rule{Query: &q})
@@ -1063,16 +1061,6 @@ func TestRule_Evaluate_ValidatedQueryThatWasChanged(t *testing.T) {
 				return r
 			},
 			wantMatches: userRepl, wantNoMatch: user0000001,
-		},
-		{
-			name: "hash that is not the one of any query",
-			mutate: func(r *flagdef.Rule) *flagdef.Rule {
-				c := *r
-				c.QueryHash = 12345
-
-				return &c
-			},
-			wantMatches: user0000001, wantNoMatch: userRepl,
 		},
 		{
 			name: "rule that was not validated",
@@ -1088,7 +1076,7 @@ func TestRule_Evaluate_ValidatedQueryThatWasChanged(t *testing.T) {
 
 			svc := flagdef.NewService()
 			flg := validatedFlag(t, svc, listA)
-			require.NotZero(t, (*flg.Rules)[0].QueryHash)
+			require.NotNil(t, (*flg.Rules)[0].Resolved)
 
 			r := tt.mutate(&(*flg.Rules)[0])
 
@@ -1099,69 +1087,14 @@ func TestRule_Evaluate_ValidatedQueryThatWasChanged(t *testing.T) {
 	}
 }
 
-// A rule is given a key by validation when its query is a nikunjy query of at least 1024 bytes; the key is never
-// serialized and never makes two flags differ.
-func TestRule_QueryHash(t *testing.T) {
-	t.Parallel()
-
-	long := idList(200, -1, "")
-	justUnder := `key eq "` + strings.Repeat("a", 1024-len(`key eq ""`)-1) + `"`
-	exactly := `key eq "` + strings.Repeat("a", 1024-len(`key eq ""`)) + `"`
-
-	tests := []struct {
-		name  string
-		query string
-		// wantHash is whether validation saves a key in the rule
-		wantHash bool
-	}{
-		{name: "short query", query: `key eq "a"`},
-		{name: "query just under the length", query: justUnder},
-		{name: "query of the length", query: exactly, wantHash: true},
-		{name: "long query", query: long, wantHash: true},
-		{name: "long jsonlogic query", query: `{"in": [{"var": "key"}, ` + long[len("key in "):] + `]}`},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			svc := flagdef.NewService()
-			flg := validatedFlag(t, svc, tt.query)
-			again := validatedFlag(t, svc, strings.Clone(tt.query))
-			rule := &(*flg.Rules)[0]
-
-			assert.Equal(t, tt.wantHash, rule.QueryHash != 0)
-			assert.Equal(t, rule.QueryHash, (*again.Rules)[0].QueryHash, "two loads of one text have one key")
-
-			asJSON, err := jsonv2.Marshal(flg, jsonkit.Wire())
-			require.NoError(t, err)
-			assert.NotContains(t, strings.ToLower(string(asJSON)), "hash")
-
-			var decoded flagdef.InternalFlag
-			require.NoError(
-				t,
-				jsonv2.Unmarshal(
-					[]byte(`{"targeting":[{"query":"key eq \"a\"","variation":"on","queryHash":7}]}`),
-					&decoded, jsonkit.Lenient(),
-				),
-			)
-			assert.Zero(t, (*decoded.Rules)[0].QueryHash, "a key is never read from a configuration")
-
-			assert.True(t, cmp.Equal(flg, again), "two loads of the same flag are the same flag")
-			assert.False(t, cmp.Equal(flg, validatedFlag(t, svc, tt.query+" ")))
-			runtime.KeepAlive(flg)
-			runtime.KeepAlive(again)
-		})
-	}
-}
-
-func TestInternalFlag_IsValid_InvalidQueryHasNoKey(t *testing.T) {
+func TestInternalFlag_IsValid_InvalidQueryIsNotResolved(t *testing.T) {
 	t.Parallel()
 
 	svc := flagdef.NewService()
 	flg := newFlagWithQueries(idList(200, -1, "") + ` and`)
 
 	require.Error(t, flg.IsValid(svc))
-	assert.Zero(t, (*flg.Rules)[0].QueryHash, "an invalid flag must not index its queries")
+	assert.Nil(t, (*flg.Rules)[0].Resolved, "an invalid flag must not resolve its queries")
 }
 
 // Two long lists that differ by one id, in several flags and different rule positions, are evaluated with their own
