@@ -11,25 +11,28 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
 
-const enrichedValue = "enriched"
+const (
+	enrichedValue = "enriched"
+	sharedAttr    = "shared"
+)
 
 // The enriched view owns its merged map: the context and the enrichment of the caller stay as they were, in both
 // directions.
 func TestNewEnrichedContext_MapsStayIndependent(t *testing.T) {
 	t.Parallel()
 
-	base := ffcontext.NewEvaluationContextBuilder("user").AddCustom("a", 1).AddCustom("shared", "base").Build()
-	enrichment := map[string]any{envAttr: prodEnv, "shared": enrichedValue}
+	base := ffcontext.NewEvaluationContextBuilder("user").AddCustom("a", 1).AddCustom(sharedAttr, "base").Build()
+	enrichment := map[string]any{envAttr: prodEnv, sharedAttr: enrichedValue}
 
 	enriched := flagdef.NewEnrichedContext(base, enrichment)
 
-	assert.Equal(t, map[string]any{"a": 1, envAttr: prodEnv, "shared": enrichedValue}, enriched.GetCustom())
+	assert.Equal(t, map[string]any{"a": 1, envAttr: prodEnv, sharedAttr: enrichedValue}, enriched.GetCustom())
 
 	// a write through the view reaches neither the context nor the enrichment of the caller
 	enriched.AddCustomAttribute("written", true)
 
-	assert.Equal(t, map[string]any{"a": 1, "shared": "base"}, base.GetCustom())
-	assert.Equal(t, map[string]any{envAttr: prodEnv, "shared": enrichedValue}, enrichment)
+	assert.Equal(t, map[string]any{"a": 1, sharedAttr: "base"}, base.GetCustom())
+	assert.Equal(t, map[string]any{envAttr: prodEnv, sharedAttr: enrichedValue}, enrichment)
 
 	// a write of the caller afterwards is not seen by the view
 	enrichment["late"] = 1
