@@ -3,7 +3,6 @@ package discordnotifier_test
 import (
 	"embed"
 	"net/http"
-	"os"
 	"strings"
 	"testing"
 
@@ -56,16 +55,19 @@ func TestNotifier_Notify_Golden(t *testing.T) {
 
 	sink := httpsink.New(t, http.StatusOK)
 
-	c := discordnotifier.Notifier{DiscordWebhookURL: sink.URL}
+	c := discordnotifier.Notifier{DiscordWebhookURL: sink.URL, Hostname: testHostname}
 
 	require.NoError(t, c.Notify(t.Context(), diff))
 
 	reqs := sink.Requests()
 	require.Len(t, reqs, 1)
 
-	hostname, _ := os.Hostname()
+	hostname := testHostname
 	body := strings.ReplaceAll(reqs[0].Body, hostname, "{{hostname}}")
 
 	fixture.Assert(t, goldenFS, "json_golden/body.json", body)
 	fixture.Assert(t, goldenFS, "json_golden/signature.txt", reqs[0].Header.Get("X-Hub-Signature-256"))
 }
+
+// testHostname is the machine name that the notifiers under test are given.
+const testHostname = "test-host"

@@ -302,7 +302,7 @@ func checkNotify(t *testing.T, tt *notifyCase) {
 		target = httpsink.Unreachable(t) + strings.TrimPrefix(target, targetUnreachable)
 	}
 
-	c := slacknotifier.Notifier{SlackWebhookURL: target}
+	c := slacknotifier.Notifier{SlackWebhookURL: target, Hostname: testHostname}
 
 	err := c.Notify(t.Context(), tt.args.diff)
 	if tt.expected.err {
@@ -330,7 +330,7 @@ func checkNotify(t *testing.T, tt *notifyCase) {
 	assert.Equal(t, tt.expected.signature, reqs[0].Header.Get("X-Hub-Signature-256"))
 
 	if tt.expected.bodyPath != "" {
-		hostname, _ := os.Hostname()
+		hostname := testHostname
 		content, readErr := os.ReadFile(tt.expected.bodyPath)
 		require.NoError(t, readErr)
 		assert.JSONEq(t, strings.ReplaceAll(string(content), "{{hostname}}", hostname), reqs[0].Body)

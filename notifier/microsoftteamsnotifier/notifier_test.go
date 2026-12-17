@@ -181,7 +181,7 @@ func TestNotifier_Notify(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			n := &microsoftteamsnotifier.Notifier{MicrosoftTeamsWebhookURL: tt.webhookURL}
+			n := &microsoftteamsnotifier.Notifier{MicrosoftTeamsWebhookURL: tt.webhookURL, Hostname: testHostname}
 			if tt.roundTripper != nil {
 				n.HTTPClient = &http.Client{Transport: tt.roundTripper}
 			}
@@ -201,7 +201,7 @@ func TestNotifier_Notify(t *testing.T) {
 				return
 			}
 
-			hostname, _ := os.Hostname()
+			hostname := testHostname
 			wantBody, err := os.ReadFile(tt.want)
 			require.NoError(t, err)
 			assert.JSONEq(
@@ -273,3 +273,6 @@ func TestNotifier_Notify_NoSecretPathInErrors(t *testing.T) {
 	assert.Contains(t, err.Error(), "https://hooks.webhook.office.com")
 	assert.NotContains(t, err.Error(), "/workflows")
 }
+
+// testHostname is the machine name that the notifiers under test are given.
+const testHostname = "test-host"

@@ -37,6 +37,8 @@ func SpecsFrom(cfg *bootstrap.Config) Specs {
 type Builder struct {
 	// Factory gives the AWS clients and configurations of the connections. It is required for the AWS kinds.
 	Factory *connection.Factory
+	// Hostname is the name of the machine that the notifiers put in their messages and metadata.
+	Hostname string
 	// Now is the clock of the exporters that expire data on a store (the valkey exporter); nil is [clock.Now].
 	Now func() time.Time
 	// PostgresReader makes the pool that the usage reader of a postgresql exporter reads through; nil makes a pool on

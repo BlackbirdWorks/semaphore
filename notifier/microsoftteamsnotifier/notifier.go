@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
-	"os"
 	"slices"
 	"strings"
 
@@ -28,6 +27,9 @@ type Notifier struct {
 	// transport (a proxy, a certificate store) or, in a test, serve the webhook without a network.
 	HTTPClient               *http.Client
 	MicrosoftTeamsWebhookURL string
+	// Hostname is the name of the machine that the message tells the changes were seen on; the relay gives it once
+	// at its start.
+	Hostname string
 }
 
 // Notify is the notifying all the changes to the notifier.
@@ -36,7 +38,7 @@ func (c *Notifier) Notify(ctx context.Context, diff notifier.DiffCache) error {
 		return errNoWebhookURL
 	}
 
-	msgText := convertToMicrosoftTeamsMessage(diff)
+	msgText := convertToMicrosoftTeamsMessage(diff, c.Hostname)
 
 	msg, err := adaptivecard.NewSimpleMessage(msgText, "Semaphore", true)
 	if err != nil {
@@ -61,9 +63,7 @@ func (c *Notifier) Notify(ctx context.Context, diff notifier.DiffCache) error {
 	return nil
 }
 
-func convertToMicrosoftTeamsMessage(diffCache notifier.DiffCache) string {
-	hostname, _ := os.Hostname()
-
+func convertToMicrosoftTeamsMessage(diffCache notifier.DiffCache, hostname string) string {
 	var msgText strings.Builder
 	fmt.Fprintf(&msgText, "Changes detected in your feature flag file on: **%s**", hostname)
 

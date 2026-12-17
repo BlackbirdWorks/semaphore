@@ -9,7 +9,6 @@ import (
 	"maps"
 	"net/http"
 	"net/url"
-	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -52,7 +51,10 @@ type Notifier struct {
 	// scheme and the host of the URL only (its path is the secret).
 	HTTPClient      httpclient.HTTPClient
 	SlackWebhookURL string
-	init            sync.Once
+	// Hostname is the name of the machine that the message tells the changes were seen on; the relay gives it once
+	// at its start.
+	Hostname string
+	init     sync.Once
 }
 
 // Notify is the notifying all the changes to the notifier.
@@ -74,7 +76,7 @@ func (c *Notifier) Notify(ctx context.Context, diff notifier.DiffCache) error {
 		return fmt.Errorf("error: (Slack Notifier) invalid SlackWebhookURL: %w", urlredact.RedactSecretPathError(err))
 	}
 
-	reqBody := convertToSlackMessage(diff)
+	reqBody := convertToSlackMessage(diff, c.Hostname)
 
 	payload, err := jsonv2.Marshal(reqBody, jsonkit.Wire())
 	if err != nil {
@@ -109,8 +111,7 @@ func (c *Notifier) Notify(ctx context.Context, diff notifier.DiffCache) error {
 	return nil
 }
 
-func convertToSlackMessage(diffCache notifier.DiffCache) slackMessage {
-	hostname, _ := os.Hostname()
+func convertToSlackMessage(diffCache notifier.DiffCache, hostname string) slackMessage {
 	attachments := convertDeletedFlagsToSlackMessage(diffCache)
 	attachments = append(attachments, convertUpdatedFlagsToSlackMessage(diffCache)...)
 	attachments = append(attachments, convertAddedFlagsToSlackMessage(diffCache)...)
