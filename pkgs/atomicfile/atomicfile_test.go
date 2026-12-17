@@ -1,15 +1,21 @@
 package atomicfile_test
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
+	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/pkgs/atomicfile"
 )
+
+const outName = "out"
 
 func names(t *testing.T, dir string) []string {
 	t.Helper()
@@ -46,7 +52,7 @@ func TestWrite(t *testing.T) {
 		assert.Equal(t, []string{"out.json"}, names(t, dir))
 	})
 
-	t.Run("an existing file is replaced and takes the mode", func(t *testing.T) {
+	t.Run("an existing file is replaced and keeps its mode", func(t *testing.T) {
 		t.Parallel()
 
 		dir := t.TempDir()
@@ -60,14 +66,15 @@ func TestWrite(t *testing.T) {
 
 		info, err := os.Stat(path)
 		require.NoError(t, err)
-		assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+		assert.Equal(t, os.FileMode(0o644), info.Mode().Perm())
+		assert.Equal(t, []string{"out.json"}, names(t, dir))
 	})
 
 	t.Run("a failure leaves the target and no temporary file", func(t *testing.T) {
 		t.Parallel()
 
 		dir := t.TempDir()
-		path := filepath.Join(dir, "out")
+		path := filepath.Join(dir, outName)
 		require.NoError(t, os.Mkdir(path, 0o700)) // a directory cannot be replaced by a file
 
 		err := atomicfile.Write(path, []byte("new"), 0o600)
@@ -76,32 +83,104 @@ func TestWrite(t *testing.T) {
 		info, statErr := os.Stat(path)
 		require.NoError(t, statErr)
 		assert.True(t, info.IsDir())
-		assert.Equal(t, []string{"out"}, names(t, dir))
+		assert.Equal(t, []string{outName}, names(t, dir))
 	})
 
 	t.Run("a missing directory is an error", func(t *testing.T) {
 		t.Parallel()
 
-		err := atomicfile.Write(filepath.Join(t.TempDir(), "missing", "out"), []byte("x"), 0o600)
+		err := atomicfile.Write(filepath.Join(t.TempDir(), "missing", outName), []byte("x"), 0o600)
 		require.ErrorIs(t, err, os.ErrNotExist)
 	})
 
-	t.Run("a symbolic link is replaced, not written through", func(t *testing.T) {
+	t.Run("a symbolic link is written through and stays a link", func(t *testing.T) {
 		t.Parallel()
 
 		dir := t.TempDir()
-		target := filepath.Join(dir, "target")
+		target := filepath.Join(dir, "real")
 		link := filepath.Join(dir, "link")
 
-		require.NoError(t, os.WriteFile(target, []byte("old"), 0o600))
+		require.NoError(t, os.WriteFile(target, []byte("old"), 0o644))
 		require.NoError(t, os.Symlink(target, link))
 		require.NoError(t, atomicfile.Write(link, []byte("new"), 0o600))
 
 		got, _ := os.ReadFile(target)
-		assert.Equal(t, "old", string(got), "the file the link pointed to is untouched")
+		assert.Equal(t, "new", string(got), "the file the link points to is replaced")
 
 		info, err := os.Lstat(link)
 		require.NoError(t, err)
-		assert.True(t, info.Mode().IsRegular(), "the link is now a regular file")
+		assert.NotZero(t, info.Mode()&os.ModeSymlink, "the link is still a link")
+		assert.Len(t, names(t, dir), 2)
+	})
+
+	t.Run("a writable file in a directory that cannot take a new file is written in place", func(t *testing.T) {
+		t.Parallel()
+
+		if os.Geteuid() == 0 {
+			t.Skip("root writes to a read-only directory")
+		}
+
+		dir := t.TempDir()
+		path := filepath.Join(dir, outName)
+		require.NoError(t, os.WriteFile(path, []byte("old"), 0o644))
+		require.NoError(t, os.Chmod(dir, 0o500))
+		t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+
+		require.NoError(t, atomicfile.Write(path, []byte("new"), 0o600))
+
+		got, _ := os.ReadFile(path)
+		assert.Equal(t, "new", string(got))
+
+		missing := atomicfile.Write(filepath.Join(dir, "none"), []byte("x"), 0o600)
+		require.ErrorIs(t, missing, os.ErrPermission, "a new file in that directory is still refused")
+	})
+
+	t.Run("a temporary file of a killed writer is removed after an hour, a younger one stays", func(t *testing.T) {
+		t.Parallel()
+
+		dir := t.TempDir()
+		path := filepath.Join(dir, outName)
+		stale := filepath.Join(dir, ".out.tmp-123-0123abcd")
+		fresh := filepath.Join(dir, ".out.tmp-124-4567cdef")
+		other := filepath.Join(dir, ".other.tmp-123-0123abcd")
+		wider := filepath.Join(dir, ".out.tmp-notours")
+
+		old := time.Now().Add(-2 * time.Hour)
+
+		for _, name := range []string{stale, fresh, other, wider} {
+			require.NoError(t, os.WriteFile(name, []byte("x"), 0o600))
+		}
+
+		for _, name := range []string{stale, other, wider} {
+			require.NoError(t, os.Chtimes(name, old, old))
+		}
+
+		require.NoError(t, atomicfile.Write(path, []byte("new"), 0o600))
+
+		assert.ElementsMatch(t, []string{outName, filepath.Base(fresh), filepath.Base(other), filepath.Base(wider)},
+			names(t, dir))
+	})
+
+	t.Run("concurrent writers leave one complete output and no temporary file", func(t *testing.T) {
+		t.Parallel()
+
+		dir := t.TempDir()
+		path := filepath.Join(dir, outName)
+		first, second := []byte(strings.Repeat("a", 1<<16)), []byte(strings.Repeat("b", 1<<16))
+
+		for range 20 {
+			var wg sync.WaitGroup
+
+			for _, data := range [][]byte{first, second} {
+				wg.Go(func() { assert.NoError(t, atomicfile.Write(path, data, 0o600)) })
+			}
+
+			wg.Wait()
+
+			got, err := os.ReadFile(path)
+			require.NoError(t, err)
+			assert.True(t, bytes.Equal(got, first) || bytes.Equal(got, second), "one complete output")
+			assert.Equal(t, []string{outName}, names(t, dir))
+		}
 	})
 }

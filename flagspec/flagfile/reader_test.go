@@ -21,6 +21,7 @@ func TestReader_Read(t *testing.T) {
 	tests := []struct {
 		wantErrIs  error
 		files      map[string]error
+		unlooked   map[string]bool
 		name       string
 		path       string
 		wantPath   string
@@ -46,8 +47,8 @@ func TestReader_Read(t *testing.T) {
 		},
 		{
 			name:     "the first default location",
-			files:    map[string]error{"/b/flags.semaphore.json": nil},
-			wantPath: "/b/flags.semaphore.json",
+			files:    map[string]error{pathBJSON: nil},
+			wantPath: pathBJSON,
 		},
 		{
 			name: "the legacy name is reported", files: map[string]error{"/a/flags.goff.yml": nil},
@@ -55,9 +56,21 @@ func TestReader_Read(t *testing.T) {
 		},
 		{
 			name:      "a default file that cannot be read stops the search",
-			files:     map[string]error{"/a/flags.semaphore.yaml": denied},
+			files:     map[string]error{pathAYAML: denied},
 			wantErr:   "read config file /a/flags.semaphore.yaml: ",
 			wantErrIs: fs.ErrPermission,
+		},
+		{
+			name:     "a default location that cannot be entered is skipped",
+			files:    map[string]error{pathAYAML: denied, pathBJSON: nil},
+			unlooked: map[string]bool{pathAYAML: true},
+			wantPath: pathBJSON,
+		},
+		{
+			name:     "no file after locations that cannot be entered lists the locations",
+			files:    map[string]error{pathAYAML: denied, "/b/flags.semaphore.yaml": denied},
+			unlooked: map[string]bool{pathAYAML: true, "/b/flags.semaphore.yaml": true},
+			wantErr:  "impossible to find config file in the default locations [/a/,/b/]",
 		},
 		{
 			name:    "nothing in the locations",
@@ -80,6 +93,13 @@ func TestReader_Read(t *testing.T) {
 					}
 
 					return []byte("data"), err
+				},
+				Stat: func(name string) (fs.FileInfo, error) {
+					if tt.unlooked[name] {
+						return nil, &fs.PathError{Op: "stat", Path: name, Err: fs.ErrPermission}
+					}
+
+					return os.Stat(".")
 				},
 				Warner: legacy.NewWarner(func(kind, _ string) { warned = append(warned, kind) }),
 			}
@@ -113,5 +133,10 @@ func TestRead_Directory(t *testing.T) {
 	require.Error(t, err)
 	assert.NotErrorIs(t, err, os.ErrNotExist)
 }
+
+const (
+	pathBJSON = "/b/flags.semaphore.json"
+	pathAYAML = "/a/flags.semaphore.yaml"
+)
 
 const inFlags = "/in/flags.yaml"

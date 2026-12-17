@@ -319,22 +319,23 @@ func (c *Core) releaseAll(ctx context.Context) {
 
 	_ = c.factory.Replace(map[string]connection.Spec{})
 
-	waitErr := c.factory.Wait(ctx)
-	if waitErr != nil {
-		c.log.LogAttrs(ctx, slog.LevelError, "wait for the DAX client builds", slog.Any("error", waitErr))
-	}
-
 	if c.svc != nil {
 		c.svc.Close()
 	}
 
-	// last: it waits for the dialer calls that ignore their context, and what it waits for takes the budget of the
-	// steps after it
+	// it waits for the dialer calls that ignore their context, so only the wait for the DAX builds comes after it
 	if c.segs != nil {
 		err := c.segs.Shutdown(ctx)
 		if err != nil {
 			c.log.LogAttrs(ctx, slog.LevelError, "close the segment stores", slog.Any("error", err))
 		}
+	}
+
+	// the very last step: a DAX client build that hangs can only use what is left of the bound, never the time of
+	// the steps above (a client that arrives later is closed by the factory itself)
+	waitErr := c.factory.Wait(ctx)
+	if waitErr != nil {
+		c.log.LogAttrs(ctx, slog.LevelError, "wait for the DAX client builds", slog.Any("error", waitErr))
 	}
 }
 

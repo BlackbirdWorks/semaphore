@@ -49,6 +49,10 @@ type File struct {
 type Reader struct {
 	// ReadFile reads a file; nil is [os.ReadFile].
 	ReadFile func(name string) ([]byte, error)
+	// Stat tells whether a file exists; nil is [os.Stat]. A default location is only asked for it after a read
+	// that was refused: a file that exists stops the search, a path that cannot be looked at (a folder before it
+	// cannot be entered) is skipped.
+	Stat func(name string) (fs.FileInfo, error)
 	// Warner receives the use of a legacy file name; nil drops it.
 	Warner *legacy.Warner
 }
@@ -129,9 +133,9 @@ func (r Reader) scan(locations, fileNames, extensions []string) (File, bool, err
 			for _, ext := range extensions {
 				configFile := fmt.Sprintf("%s%s.%s", location, filename, ext)
 
-				file, err := r.readConfigFile(configFile, ext)
-				if errors.Is(err, fs.ErrNotExist) || errors.Is(err, syscall.ENOTDIR) {
-					continue // no file there, or a part of the path is a file
+				file, skip, err := r.tryDefault(configFile, ext)
+				if skip {
+					continue
 				}
 
 				if err != nil {
@@ -150,6 +154,33 @@ func (r Reader) scan(locations, fileNames, extensions []string) (File, bool, err
 	}
 
 	return File{}, false, nil
+}
+
+// tryDefault reads a file of a default location. skip is true when the file is not there: it does not exist, a part
+// of its path is a file, or a folder before it cannot be entered.
+func (r Reader) tryDefault(configFile, ext string) (File, bool, error) {
+	file, err := r.readConfigFile(configFile, ext)
+
+	switch {
+	case errors.Is(err, fs.ErrNotExist), errors.Is(err, syscall.ENOTDIR):
+		return File{}, true, nil
+	case errors.Is(err, fs.ErrPermission) && !r.exists(configFile):
+		return File{}, true, nil
+	}
+
+	return file, false, err
+}
+
+// exists tells whether the file can be looked at.
+func (r Reader) exists(name string) bool {
+	stat := r.Stat
+	if stat == nil {
+		stat = os.Stat
+	}
+
+	_, err := stat(name)
+
+	return err == nil
 }
 
 func (r Reader) readFile(name string) ([]byte, error) {
