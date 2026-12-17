@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
@@ -207,7 +208,7 @@ func TestComputeFilename(t *testing.T) {
 			seen := map[string]struct{}{}
 
 			for range tt.calls {
-				got, err := exporter.ComputeFilename(tt.args.template, tt.args.format)
+				got, err := exporter.ComputeFilename(tt.args.template, tt.args.format, "")
 				if !tt.wantErr(
 					t,
 					err,
@@ -389,4 +390,30 @@ func TestDefaultTemplatesFor(t *testing.T) {
 
 	assert.True(t, strings.HasPrefix(exporter.DefaultUsageFilenameTemplate, "flag-usage-"))
 	assert.NotEqual(t, exporter.DefaultFilenameTemplate, exporter.DefaultUsageFilenameTemplate)
+}
+
+// ComputeFilename writes the host name it is given, and the name of the machine when it is empty.
+func TestComputeFilename_Hostname(t *testing.T) {
+	t.Parallel()
+
+	machine, _ := os.Hostname()
+
+	tests := []struct {
+		name     string
+		hostname string
+		want     string
+	}{
+		{name: "the given host name", hostname: "relay-7", want: "relay-7"},
+		{name: "the name of the machine when empty", hostname: "", want: machine},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := exporter.ComputeFilename(
+				template.Must(template.New("n").Parse("h-{{ .Hostname}}")), "json", tt.hostname)
+			require.NoError(t, err)
+			assert.Equal(t, "h-"+tt.want, got)
+		})
+	}
 }

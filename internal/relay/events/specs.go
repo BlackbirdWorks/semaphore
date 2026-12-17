@@ -59,6 +59,8 @@ type Builder struct {
 // build count of the connection. Two builds with the same identity are interchangeable.
 type identity struct {
 	sum hash.Hash
+	// hostname is the name of the machine that the exporter writes in its file names and metadata.
+	hostname string
 	// secrets are the resolved secret values, to hide them from the errors of the exporter.
 	secrets []string
 }

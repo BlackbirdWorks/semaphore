@@ -136,3 +136,60 @@ func TestManager_ForceRefresh_ErrorDoesNotLeakGoroutines(t *testing.T) {
 		})
 	}
 }
+
+// TestManager_PollingCycleLeavesNoGoroutine checks that creating, polling and shutting down a manager again and again
+// leaves no goroutine behind, whether the polling was stopped once or twice. The goroutines are counted by pprof label,
+// so only the ones started by the test are looked at.
+func TestManager_PollingCycleLeavesNoGoroutine(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		cycles     int
+		stopTwice  bool
+		withJitter bool
+	}{
+		{name: "one cycle", cycles: 1},
+		{name: "many cycles", cycles: 25},
+		{name: "many cycles, stopped twice", cycles: 25, stopTwice: true},
+		{name: "many cycles with jitter", cycles: 25, withJitter: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			label := t.Name()
+
+			type cycle struct {
+				manager *retrievermanager.Manager
+				r       *countingRetriever
+			}
+
+			cycles := make([]cycle, tt.cycles)
+			for i := range cycles {
+				r := newCountingRetriever()
+				cycles[i] = cycle{manager: newPollingManager(t, r, tt.withJitter, newManualTicker().New), r: r}
+			}
+
+			pprof.Do(t.Context(), pprof.Labels("leakcheck", label), func(ctx context.Context) {
+				for _, one := range cycles {
+					require.NoError(t, one.manager.Init(ctx))
+
+					<-one.r.retrieved // the retrieval of Init
+
+					if tt.stopTwice {
+						one.manager.StopPolling()
+					}
+
+					require.NoError(t, one.manager.Shutdown(ctx))
+				}
+			})
+
+			assert.Eventually(t, func() bool {
+				runtime.Gosched()
+
+				return goroutinesLabeled("leakcheck", label) == 0
+			}, 30*time.Second, time.Millisecond, "the polling goroutines must all return")
+		})
+	}
+}

@@ -53,6 +53,9 @@ type Exporter struct {
 	HTTPClient httpclient.HTTPClient
 	// Meta information that you want to send to your webhook (not mandatory)
 	Meta map[string]string
+	// Hostname is the value of the hostname entry of Meta when Meta has none; empty is the name of the machine, as the
+	// operating system gives it. The relay gives the one it read once at its start.
+	Hostname string
 	// Headers (optional) the list of Headers to send to the endpoint
 	Headers map[string][]string
 	// EndpointURL of your webhook
@@ -86,7 +89,11 @@ func (f *Exporter) Export(
 		}
 		// if no hostname provided we return the hostname of the current machine
 		if _, ok := f.Meta["hostname"]; !ok {
-			hostname, _ := os.Hostname()
+			hostname := f.Hostname
+			if hostname == "" {
+				hostname, _ = os.Hostname()
+			}
+
 			f.Meta["hostname"] = hostname
 		}
 	})

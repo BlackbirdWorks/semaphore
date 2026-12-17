@@ -45,10 +45,17 @@ func TestDispatcher_DefaultClockRetryBudgetFollowsElapsedTime(t *testing.T) {
 		disp := newDispatcher(t, &events.DispatcherConfig{})
 		require.NoError(t, disp.Start(context.Background()))
 
-		def := events.NewExporterDef("a", kindFile, "v1", sink, nil, exporter.Config{
-			FlushInterval: time.Hour, MaxEventInMemory: 1000, Exporter: nil, Now: nil,
-			MaxQueuedEvents: 0, MaxBytes: 0, MaxFlushBackoff: 0,
-			RetryMaxElapsed: 0,
+		def := events.NewExporterDef(&events.ExporterDefParams{
+			Name:     "a",
+			Kind:     kindFile,
+			Identity: "v1",
+			Exporter: sink,
+			Closer:   nil,
+			Config: exporter.Config{
+				FlushInterval: time.Hour, MaxEventInMemory: 1000, Exporter: nil, Now: nil,
+				MaxQueuedEvents: 0, MaxBytes: 0, MaxFlushBackoff: 0,
+				RetryMaxElapsed: 0,
+			},
 		})
 		def.Pipeline = events.Pipeline{Retry: events.RetryPolicy{
 			Drop: true, MaxAttempts: 5, InitialBackoff: time.Millisecond, MaxBackoff: time.Millisecond,

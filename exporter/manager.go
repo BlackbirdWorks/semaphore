@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
-	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -93,43 +92,50 @@ type exportManager[T ExportableEvent] struct {
 	// dropSignal wakes up reportDrops, which writes the warning outside of the callers.
 	dropSignal chan struct{}
 	stopCh     chan struct{}
-	eventStore *EventStore[T]
+	eventStore EventStore[T]
 	flushEnded chan struct{}
 	logger     *slog.Logger
-	// background flushes (QueueEvent), one goroutine at most per consumer
-	flushRunning []atomic.Bool
 	// flushes joins the goroutines of the background flushes, and workers the others (the loops of the consumers
 	// and the drop reporter): Stop waits for both within its context.
 	flushes ctxwait.Group
 	workers ctxwait.Group
-	// flushThresholds is, per consumer, the number of pending events that triggers a flush: its
-	// MaxEventInMemory, capped by its queue limit (a threshold above the limit could never be reached).
-	flushThresholds []int64
-	// maxBytes is, per consumer, the size of pending events that triggers a flush (0: no limit); the store keeps
-	// the sizes.
-	maxBytes   []int64
-	flushAgain []atomic.Bool
-	// flushStalled[i] is set when a handoff gave up waiting for the running flush of the consumer i,
-	// until that flush ends: the next handoffs do not wait for it again.
-	flushStalled []atomic.Bool
-	// nextFlushAfter (unix nano), per consumer, is the time before which the "pending events
-	// reached MaxEventInMemory" trigger does not retry a flush that has just failed.
-	nextFlushAfter []atomic.Int64
-	// flushFailures counts the failed flushes in a row of each consumer; maxFlushBackoff and clocks are its settings.
-	flushFailures   []atomic.Int64
-	maxFlushBackoff []time.Duration
-	clocks          []func() time.Time
-	// clockBases is, per consumer, the first reading of its clock: the pause is kept as the time elapsed since it,
-	// which Go measures with the monotonic clock when the reading has one, so a step of the wall clock does not
-	// shorten or stretch the pause.
-	clockBases []time.Time
-	consumers  []*DataExporter[T]
-	stopMu     sync.RWMutex
+	// slots holds, per consumer, its exporter and its flush state: it is indexed, never copied (the slots hold
+	// atomics).
+	slots  []consumerSlot[T]
+	stopMu sync.RWMutex
 	// flushEnded is closed (and replaced) each time a background flush round ends, see waitForRoom.
 	flushEndedMu sync.Mutex
 	stopped      bool
 	// flushWaitBudget is the longest a handoff waits for a flush to make room.
 	flushWaitBudget time.Duration
+}
+
+// consumerSlot is what the manager keeps for one consumer: its exporter and the state of its flushes. A slot holds
+// atomics: it is reached by its index in the manager, never copied.
+type consumerSlot[T ExportableEvent] struct {
+	exporter *DataExporter[T]
+	clock    func() time.Time
+	// clockBase is the first reading of the clock: the pause is kept as the time elapsed since it, which Go measures
+	// with the monotonic clock when the reading has one, so a step of the wall clock does not shorten or stretch the
+	// pause.
+	clockBase time.Time
+	// flushThreshold is the number of pending events that triggers a flush: the MaxEventInMemory of the consumer,
+	// capped by its queue limit (a threshold above the limit could never be reached).
+	flushThreshold int64
+	// maxBytes is the size of pending events that triggers a flush (0: no limit); the store keeps the sizes.
+	maxBytes int64
+	// nextFlushAfter (nanoseconds since clockBase) is the time before which the "pending events reached
+	// MaxEventInMemory" trigger does not retry a flush that has just failed.
+	nextFlushAfter atomic.Int64
+	// flushFailures counts the failed flushes in a row; maxFlushBackoff and clock are the settings of the pause.
+	flushFailures   atomic.Int64
+	maxFlushBackoff time.Duration
+	// flushRunning is set while a background flush (QueueEvent) of the consumer runs, one goroutine at most.
+	flushRunning atomic.Bool
+	flushAgain   atomic.Bool
+	// flushStalled is set when a handoff gave up waiting for the running flush of the consumer, until that flush
+	// ends: the next handoffs do not wait for it again.
+	flushStalled atomic.Bool
 }
 
 // flushWaitBudget is the longest a handoff waits for the flush of a consumer to make room in the
@@ -194,41 +200,31 @@ func NewManager[T ExportableEvent](exporters []Config,
 
 	evStore := NewEventStoreWithLimit[T](exporterCleanQueueInterval, maxQueued, mgr.onDrop)
 
-	consumers := make([]*DataExporter[T], len(exporters))
+	mgr.slots = make([]consumerSlot[T], len(exporters))
 	for index, exporter := range exporters {
 		consumerID := strconv.Itoa(index)
-		exp := NewDataExporter(exporter, consumerID, evStore, logger)
-		consumers[index] = exp
+		slot := &mgr.slots[index]
+		slot.exporter = NewDataExporter(exporter, consumerID, evStore, logger)
+		slot.flushThreshold = min(slot.exporter.GetMaxEventInMemory(), limits[index])
+		slot.maxBytes = max(exporter.MaxBytes, 0)
 
 		evStore.AddConsumer(consumerID)
 		// the store is sized for the most demanding consumer: the others keep their own limit.
 		evStore.SetConsumerLimit(consumerID, limits[index])
 	}
 
-	mgr.consumers = consumers
-	mgr.eventStore = &evStore
+	mgr.eventStore = evStore
 
-	mgr.flushThresholds = make([]int64, len(consumers))
-	for idx, consumer := range consumers {
-		mgr.flushThresholds[idx] = min(consumer.GetMaxEventInMemory(), limits[idx])
-	}
+	for i := range mgr.slots {
+		if mgr.slots[i].maxBytes > 0 {
+			evStore.SetSizer(func(event T) int { return EventSize(event) })
 
-	mgr.maxBytes = make([]int64, len(consumers))
-
-	for idx, exporter := range exporters {
-		mgr.maxBytes[idx] = max(exporter.MaxBytes, 0)
-	}
-
-	if slices.ContainsFunc(mgr.maxBytes, func(limit int64) bool { return limit > 0 }) {
-		evStore.SetSizer(func(event T) int { return EventSize(event) })
+			break
+		}
 	}
 
 	mgr.initSettings(exporters, opts)
 
-	mgr.flushRunning = make([]atomic.Bool, len(consumers))
-	mgr.flushAgain = make([]atomic.Bool, len(consumers))
-
-	mgr.flushStalled = make([]atomic.Bool, len(consumers))
 	mgr.workers.Go(mgr.reportDrops)
 
 	return mgr
@@ -243,21 +239,16 @@ func (m *exportManager[T]) initSettings(exporters []Config, opts []ManagerOption
 
 	m.flushWaitBudget = settings.flushWaitBudget
 
-	m.nextFlushAfter = make([]atomic.Int64, len(exporters))
-	m.flushFailures = make([]atomic.Int64, len(exporters))
-	m.maxFlushBackoff = make([]time.Duration, len(exporters))
-	m.clocks = make([]func() time.Time, len(exporters))
-	m.clockBases = make([]time.Time, len(exporters))
-
 	for idx := range exporters {
-		m.maxFlushBackoff[idx] = exporters[idx].MaxFlushBackoff
+		slot := &m.slots[idx]
+		slot.maxFlushBackoff = exporters[idx].MaxFlushBackoff
 
-		m.clocks[idx] = clock.Mono
+		slot.clock = clock.Mono
 		if exporters[idx].Now != nil {
-			m.clocks[idx] = exporters[idx].Now
+			slot.clock = exporters[idx].Now
 		}
 
-		m.clockBases[idx] = m.clocks[idx]()
+		slot.clockBase = slot.clock()
 	}
 }
 
@@ -300,7 +291,7 @@ func (m *exportManager[T]) reportDrops() {
 
 // DroppedEvents returns the number of events dropped because the queue was full.
 func (m *exportManager[T]) DroppedEvents() int64 {
-	return (*m.eventStore).DroppedEvents()
+	return m.eventStore.DroppedEvents()
 }
 
 // QueueEvents is AddEvent for several events and for the callers that must not wait for the
@@ -322,7 +313,7 @@ func (m *exportManager[T]) AddEvent(event T) {
 }
 
 func (m *exportManager[T]) addEvents(events []T, async bool) {
-	store := *m.eventStore
+	store := m.eventStore
 	if async {
 		m.addEventsWaiting(store, events)
 
@@ -345,9 +336,8 @@ func (*exportManager[T]) addAll(store EventStore[T], events []T) {
 func (m *exportManager[T]) addEventsWaiting(
 	store EventStore[T], events []T,
 ) {
-	// The wait budget and the flush back-off below measure real elapsed time (they pace goroutines
-	// and tickers), so they use the real clock rather than clock.Now.
-	deadline := time.Now().Add(m.flushWaitBudget)
+	// the wait budget is measured on the monotonic clock of the program
+	started := clock.Start()
 
 	rest := events
 	for len(rest) > 0 {
@@ -360,7 +350,7 @@ func (m *exportManager[T]) addEventsWaiting(
 			continue
 		}
 
-		if !m.waitForRoom(store, deadline) {
+		if !m.waitForRoom(store, started) {
 			// the flush we would have waited for may have ended since the last attempt.
 			if added = store.AddWhileRoom(rest); added == 0 {
 				break
@@ -380,8 +370,8 @@ func (m *exportManager[T]) addEventsWaiting(
 
 // waitForRoom waits for the end of the running flush of the consumer with the most pending events.
 // It returns false when there is nothing worth waiting for (no flush running, the consumer is
-// backing off or stalled, the manager is stopping) or when the deadline is reached.
-func (m *exportManager[T]) waitForRoom(store EventStore[T], deadline time.Time) bool {
+// backing off or stalled, the manager is stopping) or when the wait budget is used.
+func (m *exportManager[T]) waitForRoom(store EventStore[T], started clock.Mark) bool {
 	m.flushEndedMu.Lock()
 	ended := m.flushEnded
 	m.flushEndedMu.Unlock()
@@ -393,11 +383,11 @@ func (m *exportManager[T]) waitForRoom(store EventStore[T], deadline time.Time) 
 
 	markStalled := func() {
 		for _, i := range waitFor {
-			m.flushStalled[i].Store(true)
+			m.slots[i].flushStalled.Store(true)
 		}
 	}
 
-	remaining := time.Until(deadline)
+	remaining := m.flushWaitBudget - clock.Since(started)
 	if remaining <= 0 {
 		markStalled()
 
@@ -422,11 +412,11 @@ func (m *exportManager[T]) waitForRoom(store EventStore[T], deadline time.Time) 
 // consumersToWaitFor returns the indexes of the consumers that hold the most pending events and are flushing
 // without being stalled or backing off: the room is made by them.
 func (m *exportManager[T]) consumersToWaitFor(store EventStore[T]) []int {
-	counts := make([]int64, len(m.consumers))
+	counts := make([]int64, len(m.slots))
 	most := int64(-1)
 
-	for i, c := range m.consumers {
-		count, err := store.GetPendingEventCount(c.GetConsumerID())
+	for i := range m.slots {
+		count, err := store.GetPendingEventCount(m.slots[i].exporter.GetConsumerID())
 		if err != nil {
 			count = -1
 		}
@@ -438,7 +428,7 @@ func (m *exportManager[T]) consumersToWaitFor(store EventStore[T]) []int {
 	var waitFor []int
 
 	for i, count := range counts {
-		if count == most && most >= 0 && m.flushRunning[i].Load() && !m.flushStalled[i].Load() &&
+		if count == most && most >= 0 && m.slots[i].flushRunning.Load() && !m.slots[i].flushStalled.Load() &&
 			!m.paused(i) {
 			waitFor = append(waitFor, i)
 		}
@@ -449,7 +439,7 @@ func (m *exportManager[T]) consumersToWaitFor(store EventStore[T]) []int {
 
 // signalFlushEnded wakes up the handoffs waiting in waitForRoom.
 func (m *exportManager[T]) signalFlushEnded(i int) {
-	m.flushStalled[i].Store(false)
+	m.slots[i].flushStalled.Store(false)
 	m.flushEndedMu.Lock()
 	close(m.flushEnded)
 	m.flushEnded = make(chan struct{})
@@ -458,7 +448,8 @@ func (m *exportManager[T]) signalFlushEnded(i int) {
 
 // triggerFlushes flushes the consumers that have reached their flush condition.
 func (m *exportManager[T]) triggerFlushes(store EventStore[T], async bool) {
-	for i, consumer := range m.consumers {
+	for i := range m.slots {
+		consumer := m.slots[i].exporter
 		if !consumer.IsBulk() {
 			m.flush(i, async, false)
 
@@ -481,7 +472,7 @@ func (m *exportManager[T]) triggerFlushes(store EventStore[T], async bool) {
 			continue
 		}
 
-		if count >= m.flushThresholds[i] || m.bytesReached(store, i, consumer.GetConsumerID()) {
+		if count >= m.slots[i].flushThreshold || m.bytesReached(store, i, consumer.GetConsumerID()) {
 			m.flush(i, async, true)
 		}
 	}
@@ -489,11 +480,11 @@ func (m *exportManager[T]) triggerFlushes(store EventStore[T], async bool) {
 
 // bytesReached says whether the events pending for the consumer reached its byte limit.
 func (m *exportManager[T]) bytesReached(store EventStore[T], i int, consumerID string) bool {
-	if m.maxBytes[i] <= 0 {
+	if m.slots[i].maxBytes <= 0 {
 		return false
 	}
 
-	return store.PendingBytes(consumerID) >= m.maxBytes[i]
+	return store.PendingBytes(consumerID) >= m.slots[i].maxBytes
 }
 
 // flush flushes the consumer, now or (async) in the background goroutine of the consumer.
@@ -511,15 +502,15 @@ func (m *exportManager[T]) flush(i int, async, checkProgress bool) {
 		return
 	}
 
-	m.flushAgain[i].Store(true)
+	m.slots[i].flushAgain.Store(true)
 
-	if !m.flushRunning[i].CompareAndSwap(false, true) {
+	if !m.slots[i].flushRunning.CompareAndSwap(false, true) {
 		return // the running goroutine will see flushAgain
 	}
 
 	m.flushes.Go(func() {
 		for {
-			for m.flushAgain[i].Swap(false) {
+			for m.slots[i].flushAgain.Swap(false) {
 				// a flush requested while the previous one was running was requested before that
 				// one failed: it must not bypass the backoff that failure has just set.
 				if checkProgress && m.paused(i) {
@@ -530,10 +521,10 @@ func (m *exportManager[T]) flush(i int, async, checkProgress bool) {
 				m.signalFlushEnded(i)
 			}
 
-			m.flushRunning[i].Store(false)
+			m.slots[i].flushRunning.Store(false)
 			m.signalFlushEnded(i)
 
-			if !m.flushAgain[i].Load() || !m.flushRunning[i].CompareAndSwap(false, true) {
+			if !m.slots[i].flushAgain.Load() || !m.slots[i].flushRunning.CompareAndSwap(false, true) {
 				return
 			}
 		}
@@ -544,7 +535,7 @@ func (m *exportManager[T]) flush(i int, async, checkProgress bool) {
 // triggered by the event count) and the flush fails, the next flush triggered by the event count is
 // delayed by flushRetryBackoff; a successful flush lifts the delay.
 func (m *exportManager[T]) flushNow(i int, checkProgress bool) {
-	consumer := m.consumers[i]
+	consumer := m.slots[i].exporter
 
 	// no caller waits for the flush (the hook of an evaluation, a background goroutine): the abort of Stop ends it
 	// a panic that escapes the flush (the exporter is guarded already, the event store is not) is a failed flush
@@ -559,26 +550,26 @@ func (m *exportManager[T]) flushNow(i int, checkProgress bool) {
 
 	if err != nil {
 		if checkProgress {
-			m.nextFlushAfter[i].Store(m.pauseUntil(i))
+			m.slots[i].nextFlushAfter.Store(m.pauseUntil(i))
 		}
 
 		return
 	}
 
-	m.nextFlushAfter[i].Store(0)
-	m.flushFailures[i].Store(0)
+	m.slots[i].nextFlushAfter.Store(0)
+	m.slots[i].flushFailures.Store(0)
 }
 
 // paused says whether the pause after a failed flush of the consumer is still running.
 func (m *exportManager[T]) paused(i int) bool {
-	until := m.nextFlushAfter[i].Load()
+	until := m.slots[i].nextFlushAfter.Load()
 
 	return until != 0 && m.sinceBase(i) < until
 }
 
 // sinceBase is the time (nanoseconds) the clock of the consumer has run since its first reading.
 func (m *exportManager[T]) sinceBase(i int) int64 {
-	return int64(m.clocks[i]().Sub(m.clockBases[i]))
+	return int64(m.slots[i].clock().Sub(m.slots[i].clockBase))
 }
 
 // pauseUntil is the time (nanoseconds since the first reading of the clock) the event-count trigger stays paused
@@ -597,8 +588,8 @@ func (m *exportManager[T]) pauseUntil(i int) int64 {
 // flushPause is the pause after a failed flush of the consumer: one second, doubled with each failed flush in a row
 // up to the MaxFlushBackoff of the consumer.
 func (m *exportManager[T]) flushPause(i int) time.Duration {
-	failures := m.flushFailures[i].Add(1)
-	limit := m.maxFlushBackoff[i]
+	failures := m.slots[i].flushFailures.Add(1)
+	limit := m.slots[i].maxFlushBackoff
 
 	pause := flushRetryBackoff
 	for ; failures > 1 && pause < limit; failures-- {
@@ -616,8 +607,8 @@ func (m *exportManager[T]) flushPause(i int) time.Duration {
 }
 
 func (m *exportManager[T]) Start() {
-	for _, consumer := range m.consumers {
-		m.workers.Go(consumer.Start)
+	for i := range m.slots {
+		m.workers.Go(m.slots[i].exporter.Start)
 	}
 }
 
@@ -642,8 +633,8 @@ func (m *exportManager[T]) Stop(ctx context.Context) error {
 	}
 
 	// a consumer whose stop runs with a context that ended cancels its flushes: the ones above too
-	for _, consumer := range m.consumers {
-		err = consumer.Stop(ctx)
+	for i := range m.slots {
+		err = m.slots[i].exporter.Stop(ctx)
 		if err != nil {
 			errs = append(errs, err)
 		}
@@ -651,7 +642,7 @@ func (m *exportManager[T]) Stop(ctx context.Context) error {
 	// The consumers have flushed everything they had, nobody will read from the store anymore,
 	// so we stop its periodic cleaning goroutine to avoid leaking it (and the events it retains)
 	// for the lifetime of the process.
-	(*m.eventStore).Stop()
+	m.eventStore.Stop()
 
 	err = m.workers.Wait(ctx)
 	if err != nil {
@@ -669,8 +660,8 @@ func (m *exportManager[T]) Stop(ctx context.Context) error {
 func (m *exportManager[T]) pending() int64 {
 	var total int64
 
-	for _, consumer := range m.consumers {
-		count, err := (*m.eventStore).GetPendingEventCount(consumer.GetConsumerID())
+	for i := range m.slots {
+		count, err := m.eventStore.GetPendingEventCount(m.slots[i].exporter.GetConsumerID())
 		if err == nil {
 			total += count
 		}

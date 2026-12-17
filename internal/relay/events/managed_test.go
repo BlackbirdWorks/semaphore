@@ -237,15 +237,22 @@ func TestDispatcher_ExporterCloseFollowsTheFinalFlush(t *testing.T) {
 			require.NoError(t, disp.Start(context.Background()))
 
 			exp, closer := tt.exporter(log)
-			def := events.NewExporterDef("a", "file", "v1", exp, closer, exporter.Config{
-				Exporter:         nil,
-				Now:              nil,
-				FlushInterval:    0,
-				MaxEventInMemory: 0,
-				MaxQueuedEvents:  0,
-				MaxBytes:         0,
-				MaxFlushBackoff:  0,
-				RetryMaxElapsed:  0,
+			def := events.NewExporterDef(&events.ExporterDefParams{
+				Name:     "a",
+				Kind:     kindFile,
+				Identity: "v1",
+				Exporter: exp,
+				Closer:   closer,
+				Config: exporter.Config{
+					Exporter:         nil,
+					Now:              nil,
+					FlushInterval:    0,
+					MaxEventInMemory: 0,
+					MaxQueuedEvents:  0,
+					MaxBytes:         0,
+					MaxFlushBackoff:  0,
+					RetryMaxElapsed:  0,
+				},
 			})
 
 			_, err := disp.Apply(context.Background(), []events.ExporterDef{def})

@@ -38,8 +38,16 @@ func (p *loggerProbe) Export(ctx context.Context, _ []exporter.ExportableEvent) 
 }
 
 func probeEvent() *exporter.FeatureEvent {
-	return exporter.NewFeatureEvent(
-		ffcontext.NewEvaluationContext("user"), "flag", "value", "variation", false, "", "SERVER", nil)
+	return exporter.NewFeatureEvent(&exporter.FeatureEventParams{
+		Context:   ffcontext.NewEvaluationContext("user"),
+		FlagKey:   benchFlagKey,
+		Value:     "value",
+		Variation: "variation",
+		Failed:    false,
+		Version:   "",
+		Source:    "SERVER",
+		Metadata:  nil,
+	})
 }
 
 // The exporter gets, through its context, a child of the service logger that carries its type, on every path that

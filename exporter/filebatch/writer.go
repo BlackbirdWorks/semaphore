@@ -36,6 +36,9 @@ type Writer struct {
 	// same millisecond get the same name with a chance of about 1 in 10^12 (see exporter.ComputeFilename).
 	// Default: "flag-variation-{{ .Hostname}}-{{ .Timestamp}}.{{ .Format}}"
 	Filename string
+	// Hostname is the name of the machine that {{ .Hostname}} stands for; empty is the name that the operating
+	// system gives the machine. The relay gives the one it read once at its start.
+	Hostname string
 	// CsvTemplate is used if your output format is CSV.
 	// This field will be ignored if you are using another format than CSV.
 	// You can decide which fields you want in your CSV line with a go-template syntax,
@@ -84,7 +87,7 @@ func (f *Writer) Write(events []exporter.ExportableEvent) error {
 	f.Format = strings.ToLower(f.Format)
 
 	// Get the filename
-	filename, err := exporter.ComputeFilename(f.filenameTemplate, f.Format)
+	filename, err := exporter.ComputeFilename(f.filenameTemplate, f.Format, f.Hostname)
 	if err != nil {
 		return fmt.Errorf("compute export filename: %w", err)
 	}

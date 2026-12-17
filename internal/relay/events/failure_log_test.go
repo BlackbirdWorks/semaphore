@@ -89,9 +89,16 @@ func TestExporter_FailureLog(t *testing.T) {
 			disp := newDispatcher(t, &events.DispatcherConfig{NewManager: storeManagers()})
 			require.NoError(t, disp.Start(context.Background()))
 
-			expDef := events.NewExporterDef("a", kindFile, "v1", sink, nil, exporter.Config{
-				Exporter: nil, Now: nil, FlushInterval: 0, MaxEventInMemory: 0, MaxQueuedEvents: 0, MaxBytes: 0,
-				MaxFlushBackoff: 0, RetryMaxElapsed: 0,
+			expDef := events.NewExporterDef(&events.ExporterDefParams{
+				Name:     "a",
+				Kind:     kindFile,
+				Identity: "v1",
+				Exporter: sink,
+				Closer:   nil,
+				Config: exporter.Config{
+					Exporter: nil, Now: nil, FlushInterval: 0, MaxEventInMemory: 0, MaxQueuedEvents: 0, MaxBytes: 0,
+					MaxFlushBackoff: 0, RetryMaxElapsed: 0,
+				},
 			})
 			expDef.Pipeline = events.Pipeline{Retry: tt.retry}
 
@@ -282,9 +289,16 @@ func TestExporter_FailureLogText(t *testing.T) {
 			disp := newDispatcher(t, &events.DispatcherConfig{NewManager: storeManagers(), Now: now})
 			require.NoError(t, disp.Start(context.Background()))
 
-			expDef := events.NewExporterDef("a", kindFile, "v1", sink, nil, exporter.Config{
-				Exporter: nil, Now: nil, FlushInterval: 0, MaxEventInMemory: 0, MaxQueuedEvents: 0, MaxBytes: 0,
-				MaxFlushBackoff: 0, RetryMaxElapsed: 0,
+			expDef := events.NewExporterDef(&events.ExporterDefParams{
+				Name:     "a",
+				Kind:     kindFile,
+				Identity: "v1",
+				Exporter: sink,
+				Closer:   nil,
+				Config: exporter.Config{
+					Exporter: nil, Now: nil, FlushInterval: 0, MaxEventInMemory: 0, MaxQueuedEvents: 0, MaxBytes: 0,
+					MaxFlushBackoff: 0, RetryMaxElapsed: 0,
+				},
 			})
 			expDef.Pipeline = events.Pipeline{Retry: events.RetryPolicy{MaxAttempts: 1, Drop: tt.drop}}
 

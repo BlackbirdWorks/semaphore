@@ -69,7 +69,6 @@ type DataExporter[T ExportableEvent] struct {
 	eventStore EventStore[T]
 	logger     *slog.Logger
 	daemonChan chan struct{}
-	ticker     *time.Ticker
 	consumerID string
 	// flights are the flushes in progress: Stop cancels them when its context ends.
 	flights flights
@@ -109,7 +108,6 @@ func NewDataExporter[T ExportableEvent](exporter Config, consumerID string,
 		logger:     logctx.Component(nilguard.LoggerOrDiscard(logger), componentExporter),
 		exporter:   exporter,
 		daemonChan: make(chan struct{}),
-		ticker:     time.NewTicker(exporter.FlushInterval),
 	}
 }
 
@@ -133,6 +131,10 @@ func (d *DataExporter[T]) Start() {
 	d.running.Store(true)
 	d.mu.Unlock()
 
+	// the ticker belongs to the loop: a consumer that is never started holds none
+	ticker := time.NewTicker(d.exporter.FlushInterval)
+	defer ticker.Stop()
+
 	defer func() {
 		d.running.Store(false)
 		d.worker.Done()
@@ -140,7 +142,7 @@ func (d *DataExporter[T]) Start() {
 
 	for {
 		select {
-		case <-d.ticker.C:
+		case <-ticker.C:
 			// a tick that was buffered before Stop must not start a flush after it
 			select {
 			case <-d.daemonChan:
@@ -174,7 +176,6 @@ func (d *DataExporter[T]) Stop(ctx context.Context) error {
 		d.stopped = true
 		d.mu.Unlock()
 
-		d.ticker.Stop()
 		close(d.daemonChan)
 	})
 

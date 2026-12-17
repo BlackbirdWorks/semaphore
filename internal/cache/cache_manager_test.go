@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -954,6 +955,26 @@ func TestCacheManagerPersist(t *testing.T) {
 				assert.ErrorIs(t, err, os.ErrNotExist)
 			},
 		},
+		{
+			// the temporary file would have a name longer than the file system allows: the write fails before the
+			// target is touched
+			name:        "a failed write leaves the old content and no other file",
+			fileInDir:   func(dir string) string { return filepath.Join(dir, strings.Repeat("a", 250)) },
+			existing:    true,
+			flags:       persistFlags,
+			wantMessage: "Error while writing flags to file",
+			wantContent: func(t *testing.T, path string) {
+				t.Helper()
+
+				b, err := os.ReadFile(path)
+				require.NoError(t, err)
+				assert.Equal(t, sentinel, string(b))
+
+				entries, err := os.ReadDir(filepath.Dir(path))
+				require.NoError(t, err)
+				assert.Len(t, entries, 1)
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -987,4 +1008,52 @@ func TestCacheManagerReadsAfterClose(t *testing.T) {
 	require.ErrorContains(t, err, "before the initialisation")
 	_, err = m.GetFlag("f")
 	assert.ErrorContains(t, err, "before the initialisation")
+}
+
+// A reader of the persistent file sees a whole file at every moment of the writes, and the file keeps its mode.
+func TestCacheManagerPersistReaderNeverSeesAPartialFile(t *testing.T) {
+	t.Parallel()
+
+	const rounds = 30
+
+	path := filepath.Join(t.TempDir(), persistYaml)
+	require.NoError(t, os.WriteFile(path, []byte("{}\n"), 0o640))
+
+	manager := cache.New(notification.NewDispatcher([]notifier.Notifier{}), path, nil)
+
+	var (
+		stop     atomic.Bool
+		readers  sync.WaitGroup
+		partials atomic.Int64
+	)
+
+	readers.Go(func() {
+		for !stop.Load() {
+			b, err := os.ReadFile(path)
+			parsed := map[string]dto.DTO{}
+
+			if err != nil || yaml.Unmarshal(b, &parsed) != nil {
+				partials.Add(1)
+			}
+		}
+	})
+
+	for i := range rounds {
+		flags := map[string]dto.DTO{}
+		for j := range 200 {
+			flags["flag-"+strconv.Itoa(i)+"-"+strconv.Itoa(j)] = persistFlags(t)["f"]
+		}
+
+		manager.UpdateCache(t.Context(), flags, false)
+	}
+
+	manager.Close() // waits for the persistence goroutines
+	stop.Store(true)
+	readers.Wait()
+
+	assert.Zero(t, partials.Load(), "a read saw a missing or partial file")
+
+	info, err := os.Stat(path)
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o640), info.Mode().Perm())
 }
