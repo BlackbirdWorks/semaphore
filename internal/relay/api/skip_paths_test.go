@@ -122,6 +122,15 @@ func TestServer_SkipTracePaths(t *testing.T) {
 		{name: "prefix", skip: []string{"/v1/*"}, path: v1Allflags},
 		{name: "prefix does not match its parent", skip: []string{"/v1/*"}, path: "/v1", wantSpans: true},
 		{name: "a doubled slash is the cleaned path", skip: []string{"/"}, path: "//"},
+		// the router sees an encoded slash as data of its segment: one segment, no route of /v1/ below it
+		{name: "encoded slash is not a separator for a prefix", skip: []string{"/v1/*"}, path: "/v1%2Fallflags", wantSpans: true},
+		{name: "encoded slash is not a separator for an exact", skip: []string{v1Allflags}, path: "/v1%2fallflags", wantSpans: true},
+		{name: "encoded slash alone is a segment, not the root", skip: []string{"/"}, path: "/%2F", wantSpans: true},
+		{name: "an encoded letter is the letter", skip: []string{v1Allflags}, path: "/v%31/%61llflags"},
+		{name: "dot segments are cleaned", skip: []string{v1Allflags}, path: "/v1/./allflags"},
+		{name: "dot dot segments are cleaned", skip: []string{v1Allflags}, path: "/a/../v1/allflags"},
+		{name: "trailing slash is another path", skip: []string{v1Allflags}, path: v1Allflags + "/", wantSpans: true},
+		{name: "trailing slash and a prefix", skip: []string{"/v1/*"}, path: v1Allflags + "/"},
 		{name: "wins over a trusted caller", skip: []string{"/"}, path: "/", trusted: true},
 		{
 			name:      "a trusted caller joins on other paths",

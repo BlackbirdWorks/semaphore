@@ -259,12 +259,20 @@ func cleanedPath(escapedPath string) string {
 		return cleaned
 	}
 
-	decoded, err := url.PathUnescape(cleaned)
-	if err != nil {
-		return cleaned
+	segments := strings.Split(cleaned, "/")
+
+	for i, segment := range segments {
+		decoded, err := url.PathUnescape(segment)
+		if err != nil {
+			return cleaned
+		}
+
+		// the mux decodes a segment and keeps an encoded slash as data of it: "/internal%2Fx" is one segment, not
+		// "/internal/x", so the slash stays escaped
+		segments[i] = strings.ReplaceAll(decoded, "/", "%2F")
 	}
 
-	return decoded
+	return strings.Join(segments, "/")
 }
 
 // IsHealthPath reports whether the escaped path of a request is one of the health and probe endpoints, as the router
