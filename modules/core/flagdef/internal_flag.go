@@ -396,6 +396,7 @@ func (f *InternalFlag) IsValid(svc *Service) error {
 	}
 
 	f.resolveRules(svc, evaluators)
+	f.buildPercentagePlans()
 	f.buildOutcomeMetadata()
 
 	// The queries are parsed now: index them to evaluate the rules without hashing them.
@@ -643,6 +644,7 @@ func (f *InternalFlag) applyScheduledRolloutSteps(svc *Service, evaluationDate t
 		if err == nil {
 			// the rules that a step added or changed are resolved once, with the flag that is shared
 			built.resolveRules(svc, nil)
+			built.buildPercentagePlans()
 			built.buildOutcomeMetadata()
 		}
 

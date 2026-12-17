@@ -172,7 +172,7 @@ func TestInternalFlag_SameDefinition_CoversEveryField(t *testing.T) {
 		{
 			name: "rule", typ: reflect.TypeFor[flagdef.Rule](),
 			want: []string{
-				"Disable", "Name", "OnError", "Percentages", "ProgressiveRollout", "Query", "QueryHash", "Resolved",
+				"Disable", "Name", "OnError", "Percentages", "ProgressiveRollout", "Query", "QueryHash", "Resolved", "plan",
 				"VariationResult",
 			},
 		},
