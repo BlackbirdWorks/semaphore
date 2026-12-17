@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"net/http"
 	"net/url"
 	"os"
@@ -45,6 +46,7 @@ var (
 	errGithubAppTokenResponse              = errors.New("github app: token response contained no token")
 	errGithubAppTokenResponseContained     = errors.New("github app: token response contained no expires_at")
 	errGithubAppFailedTo                   = errors.New("github app: failed to decode PEM block from private key")
+	errGithubAppNotRSA                     = errors.New("github app: the private key is not an RSA key")
 	errRateLimitExceededNext               = errors.New("rate limit exceeded. Next call will be after")
 	errFilepathMustNotContain              = errors.New("filepath must not contain '..'")
 	errRepositorySlugMustNot               = errors.New("repository slug must not contain '..'")
@@ -55,7 +57,17 @@ type Retriever struct {
 	rateLimitReset time.Time
 	tokenExpiresAt time.Time
 	// httpClient is the http.Client if you want to override it.
-	httpClient     httpclient.HTTPClient
+	httpClient httpclient.HTTPClient
+	// minting is the call that mints the installation token now; the calls that need the token wait for it. It is
+	// set and cleared with mu held, and the call runs without mu.
+	minting *tokenMint
+	// parsedKey is the parsed App key. It is valid for the key file it was read from, as stamped by keyStamp: a file
+	// that changed is read again. Shutdown and a refused token mint drop it.
+	parsedKey *rsa.PrivateKey
+	// keyStamp is the size and modification time of PrivateKeyFile when parsedKey was read.
+	keyStamp fileStamp
+	// FS is where PrivateKeyFile is read from; nil is the operating system.
+	FS             fs.FS
 	Branch         string // default is main
 	FilePath       string
 	GithubToken    string
@@ -78,9 +90,23 @@ type Retriever struct {
 	// PrivateKey (PEM string) or PrivateKeyFile (path to a PEM file).
 	// Mutually exclusive with GithubToken / AuthToken.
 	AppID int64
-	// mu guards the rate limit fields and the cached installation token,
-	// so concurrent Retrieve calls mint the token only once.
+	// mu guards the rate limit fields, the cached installation token, the status and the parsed key: a Retrieve holds
+	// it only while it reads or writes them, never across a request or a file read.
 	mu sync.Mutex
+}
+
+// fileStamp identifies a version of a file: a file with another size or modification time is another version.
+type fileStamp struct {
+	modTime time.Time
+	size    int64
+}
+
+// tokenMint is one call to the installation token endpoint, shared by the calls that wait for it.
+type tokenMint struct {
+	done      chan struct{}
+	err       error
+	expiresAt time.Time
+	token     string
 }
 
 // installationTokenResponse is the JSON body returned by the access_tokens endpoint.
@@ -91,31 +117,42 @@ type installationTokenResponse struct {
 
 // Init validates the authentication configuration.
 func (r *Retriever) Init(_ context.Context, _ *string) error {
-	r.status = retriever.RetrieverNotReady
+	r.setStatus(retriever.RetrieverNotReady)
 
 	err := r.validateAppAuth()
 	if err != nil {
-		r.status = retriever.RetrieverError
+		r.setStatus(retriever.RetrieverError)
 
 		return err
 	}
 
-	r.status = retriever.RetrieverReady
+	r.setStatus(retriever.RetrieverReady)
 
 	return nil
 }
 
 // Shutdown drops the cached installation token and sets the status as not ready.
 func (r *Retriever) Shutdown(_ context.Context) error {
+	r.mu.Lock()
+	r.parsedKey = nil
+	r.mu.Unlock()
+
 	r.invalidateCachedToken()
-	r.status = retriever.RetrieverNotReady
+	r.setStatus(retriever.RetrieverNotReady)
 
 	return nil
 }
 
 // Status is the function returning the internal state of the retriever.
 func (r *Retriever) Status() retriever.Status {
-	if r == nil || r.status == "" {
+	if r == nil {
+		return retriever.RetrieverNotReady
+	}
+
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if r.status == "" {
 		return retriever.RetrieverNotReady
 	}
 
@@ -178,7 +215,17 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 // SetHTTPClient is here if you want to override the default [http.Client] we are using.
 // It is also used for the tests.
 func (r *Retriever) SetHTTPClient(client httpclient.HTTPClient) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
 	r.httpClient = client
+}
+
+func (r *Retriever) setStatus(status retriever.Status) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.status = status
 }
 
 // fetchWithRetry fetches the URL. On a 401 with App auth, the cached token may have just expired: it is
@@ -229,6 +276,10 @@ func (r *Retriever) validateAppAuth() error {
 
 // fetch calls the contents API with the given token and records the rate limit headers.
 func (r *Retriever) fetch(ctx context.Context, contentsURL, token string) (*http.Response, error) {
+	r.mu.Lock()
+	client := r.httpClient
+	r.mu.Unlock()
+
 	resp, err := shared.CallHTTPAPI(
 		ctx,
 		contentsURL,
@@ -236,7 +287,7 @@ func (r *Retriever) fetch(ctx context.Context, contentsURL, token string) (*http
 		"",
 		r.Timeout,
 		r.buildHeaders(token),
-		r.httpClient,
+		client,
 	)
 	if err != nil {
 		return nil, fmt.Errorf("fetch GitHub contents: %w", err)
@@ -260,23 +311,75 @@ func (r *Retriever) resolveToken(ctx context.Context) (string, error) {
 		return r.GithubToken, nil
 	}
 
-	r.mu.Lock()
-	defer r.mu.Unlock()
+	for {
+		r.mu.Lock()
 
-	// Refresh ~5 minutes before expiry so we never send an about-to-expire token.
-	if r.cachedToken != "" && clock.Now().Before(r.tokenExpiresAt.Add(-5*time.Minute)) {
-		return r.cachedToken, nil
+		// Refresh ~5 minutes before expiry so we never send an about-to-expire token.
+		if r.cachedToken != "" && clock.Now().Before(r.tokenExpiresAt.Add(-5*time.Minute)) {
+			token := r.cachedToken
+			r.mu.Unlock()
+
+			return token, nil
+		}
+
+		if running := r.minting; running != nil {
+			// one call mints, the others wait for it: the lock is not held while the endpoint answers
+			r.mu.Unlock()
+
+			token, retry, err := awaitMint(ctx, running)
+			if retry {
+				continue
+			}
+
+			return token, err
+		}
+
+		mint := &tokenMint{done: make(chan struct{})}
+		r.minting = mint
+		r.mu.Unlock()
+
+		return r.mint(ctx, mint)
+	}
+}
+
+// awaitMint waits for the call that mints the token. It tells to try again when that call was cancelled and this one
+// was not.
+func awaitMint(ctx context.Context, running *tokenMint) (string, bool, error) {
+	select {
+	case <-running.done:
+	case <-ctx.Done():
+		return "", false, fmt.Errorf("github app: waiting for the installation token: %w", ctx.Err())
 	}
 
+	if running.err == nil {
+		return running.token, false, nil
+	}
+
+	cancelled := errors.Is(running.err, context.Canceled) || errors.Is(running.err, context.DeadlineExceeded)
+
+	return "", cancelled && ctx.Err() == nil, running.err
+}
+
+// mint calls the endpoint for the call that owns the mint, stores the token and wakes the calls that wait.
+func (r *Retriever) mint(ctx context.Context, mint *tokenMint) (string, error) {
 	token, expiresAt, err := r.mintInstallationToken(ctx)
 	if err != nil {
-		return "", fmt.Errorf("github app: failed to mint installation token: %w", err)
+		err = fmt.Errorf("github app: failed to mint installation token: %w", err)
 	}
 
-	r.cachedToken = token
-	r.tokenExpiresAt = expiresAt
+	r.mu.Lock()
 
-	return token, nil
+	if err == nil {
+		r.cachedToken = token
+		r.tokenExpiresAt = expiresAt
+	}
+
+	mint.token, mint.expiresAt, mint.err = token, expiresAt, err
+	r.minting = nil
+	r.mu.Unlock()
+	close(mint.done)
+
+	return token, err
 }
 
 // invalidateCachedToken clears the cached installation token so the next call to
@@ -292,28 +395,62 @@ func (r *Retriever) invalidateCachedToken() {
 // mintInstallationToken signs a JWT, exchanges it for an installation token, and
 // returns the token string and its expiry time.
 func (r *Retriever) mintInstallationToken(ctx context.Context) (string, time.Time, error) {
+	grant, err := r.mintOnce(ctx)
+	if err != nil && r.PrivateKeyFile != "" &&
+		(grant.status == http.StatusUnauthorized || grant.status == http.StatusForbidden) {
+		// GitHub refused the JWT: the key file may have been replaced without a change of size or time that shows.
+		// Read it again, once.
+		r.dropParsedKey()
+
+		grant, err = r.mintOnce(ctx)
+	}
+
+	return grant.token, grant.expiresAt, err
+}
+
+// tokenGrant is the answer of one exchange: the token and its expiry, and the HTTP status of the answer (0 when there
+// was none).
+type tokenGrant struct {
+	expiresAt time.Time
+	token     string
+	status    int
+}
+
+// dropParsedKey makes the next mint read the key again.
+func (r *Retriever) dropParsedKey() {
+	r.mu.Lock()
+	r.parsedKey = nil
+	r.mu.Unlock()
+}
+
+// mintOnce is one exchange of a JWT for a token.
+func (r *Retriever) mintOnce(ctx context.Context) (tokenGrant, error) {
 	key, err := r.loadPrivateKey()
 	if err != nil {
-		return "", time.Time{}, err
+		return tokenGrant{}, err
 	}
 
 	jwt, err := signAppJWT(r.AppID, key)
 	if err != nil {
-		return "", time.Time{}, err
+		return tokenGrant{}, err
 	}
 
 	parsedURL, err := r.apiURL("app", "installations", strconv.FormatInt(r.InstallationID, 10), "access_tokens")
 	if err != nil {
-		return "", time.Time{}, err
+		return tokenGrant{}, err
 	}
 
 	// access_tokens answers in JSON, not in the raw format used for file contents.
 	header := r.buildHeaders(jwt)
 	header.Set("Accept", "application/vnd.github+json")
 
-	resp, err := shared.CallHTTPAPI(ctx, parsedURL.String(), http.MethodPost, "", r.Timeout, header, r.httpClient)
+	r.mu.Lock()
+	client := r.httpClient
+	r.mu.Unlock()
+
+	resp, err := shared.CallHTTPAPI(ctx, parsedURL.String(), http.MethodPost, "", r.Timeout, header, client)
 	if err != nil {
-		return "", time.Time{}, fmt.Errorf("request GitHub access token: %w", err)
+		return tokenGrant{}, fmt.Errorf("request GitHub access token: %w", err)
 	}
 	defer func() {
 		httpclient.Drain(resp.Body)
@@ -324,43 +461,62 @@ func (r *Retriever) mintInstallationToken(ctx context.Context) (string, time.Tim
 		// GitHub explains the failure in the body (bad app id, suspended installation, clock skew...).
 		msg, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodyBytes))
 
-		return "", time.Time{}, fmt.Errorf("%w %d for installation %d: %s", errGithubAppAccessTokens,
-			resp.StatusCode, r.InstallationID, strings.TrimSpace(string(msg)),
+		return tokenGrant{status: resp.StatusCode}, fmt.Errorf("%w %d for installation %d: %s",
+			errGithubAppAccessTokens, resp.StatusCode, r.InstallationID, strings.TrimSpace(string(msg)),
 		)
 	}
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return "", time.Time{}, fmt.Errorf("read GitHub access token response: %w", err)
+		return tokenGrant{}, fmt.Errorf("read GitHub access token response: %w", err)
 	}
 
 	var result installationTokenResponse
 
 	unmarshalErr := jsonv2.Unmarshal(body, &result, jsonkit.Lenient())
 	if unmarshalErr != nil {
-		return "", time.Time{}, fmt.Errorf("github app: failed to parse token response: %w", unmarshalErr)
+		return tokenGrant{}, fmt.Errorf("github app: failed to parse token response: %w", unmarshalErr)
 	}
 
 	if result.Token == "" {
-		return "", time.Time{}, errGithubAppTokenResponse
+		return tokenGrant{}, errGithubAppTokenResponse
 	}
 
 	if result.ExpiresAt.IsZero() {
-		return "", time.Time{}, errGithubAppTokenResponseContained
+		return tokenGrant{}, errGithubAppTokenResponseContained
 	}
 
-	return result.Token, result.ExpiresAt, nil
+	return tokenGrant{token: result.Token, expiresAt: result.ExpiresAt, status: resp.StatusCode}, nil
 }
 
-// loadPrivateKey returns the RSA private key from PrivateKeyFile (preferred) or PrivateKey.
+// loadPrivateKey returns the RSA private key from PrivateKeyFile (preferred) or PrivateKey: PKCS#1 or PKCS#8. The
+// key is parsed once and kept while the key file keeps its size and modification time, so a key that is rotated
+// in place is used at the next mint; the file is read without the lock.
 func (r *Retriever) loadPrivateKey() (*rsa.PrivateKey, error) {
 	var (
 		pemBytes []byte
+		stamp    fileStamp
 		err      error
 	)
 
 	if r.PrivateKeyFile != "" {
-		pemBytes, err = os.ReadFile(r.PrivateKeyFile)
+		stamp, err = r.statKeyFile()
+		if err != nil {
+			return nil, fmt.Errorf("github app: failed to read private key file %s: %w", r.PrivateKeyFile, err)
+		}
+	}
+
+	r.mu.Lock()
+	key := r.parsedKey
+	keyStamp := r.keyStamp
+	r.mu.Unlock()
+
+	if key != nil && keyStamp == stamp {
+		return key, nil
+	}
+
+	if r.PrivateKeyFile != "" {
+		pemBytes, err = r.readKeyFile()
 		if err != nil {
 			return nil, fmt.Errorf("github app: failed to read private key file %s: %w", r.PrivateKeyFile, err)
 		}
@@ -373,12 +529,57 @@ func (r *Retriever) loadPrivateKey() (*rsa.PrivateKey, error) {
 		return nil, errGithubAppFailedTo
 	}
 
-	key, err := x509.ParsePKCS1PrivateKey(block.Bytes)
+	key, err = parseRSAKey(block.Bytes)
 	if err != nil {
+		return nil, err
+	}
+
+	r.mu.Lock()
+	r.parsedKey = key
+	r.keyStamp = stamp
+	r.mu.Unlock()
+
+	return key, nil
+}
+
+// statKeyFile returns the size and modification time of PrivateKeyFile, through the FS of the retriever.
+func (r *Retriever) statKeyFile() (fileStamp, error) {
+	var (
+		info fs.FileInfo
+		err  error
+	)
+
+	if r.FS != nil {
+		info, err = fs.Stat(r.FS, r.PrivateKeyFile)
+	} else {
+		info, err = os.Stat(r.PrivateKeyFile)
+	}
+
+	if err != nil {
+		return fileStamp{}, fmt.Errorf("stat the file: %w", err)
+	}
+
+	return fileStamp{size: info.Size(), modTime: info.ModTime()}, nil
+}
+
+// parseRSAKey parses a PKCS#1 key, or a PKCS#8 key that holds an RSA key.
+func parseRSAKey(der []byte) (*rsa.PrivateKey, error) {
+	key, err := x509.ParsePKCS1PrivateKey(der)
+	if err == nil {
+		return key, nil
+	}
+
+	parsed, pkcs8Err := x509.ParsePKCS8PrivateKey(der)
+	if pkcs8Err != nil {
 		return nil, fmt.Errorf("github app: failed to parse RSA private key: %w", err)
 	}
 
-	return key, nil
+	rsaKey, ok := parsed.(*rsa.PrivateKey)
+	if !ok {
+		return nil, fmt.Errorf("%w: %T", errGithubAppNotRSA, parsed)
+	}
+
+	return rsaKey, nil
 }
 
 // buildHeaders constructs the HTTP headers for the GitHub API request.
@@ -486,3 +687,22 @@ func (r *Retriever) updateRateLimit(headers http.Header) {
 
 // compile-time check of the interface implemented by the type.
 var _ retriever.InitializableRetriever = (*Retriever)(nil)
+
+// readKeyFile reads PrivateKeyFile from the FS of the retriever, or from the operating system when it has none.
+func (r *Retriever) readKeyFile() ([]byte, error) {
+	if r.FS != nil {
+		content, err := shared.ReadFile(r.FS, r.PrivateKeyFile)
+		if err != nil {
+			return nil, fmt.Errorf("read from the FS: %w", err)
+		}
+
+		return content, nil
+	}
+
+	content, err := os.ReadFile(r.PrivateKeyFile)
+	if err != nil {
+		return nil, fmt.Errorf("read the file: %w", err)
+	}
+
+	return content, nil
+}
