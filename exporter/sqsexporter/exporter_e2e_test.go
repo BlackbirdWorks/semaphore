@@ -290,8 +290,9 @@ func TestE2E_Export_FifoQueue(t *testing.T) {
 	})
 	require.NoError(t, err)
 	// The exporter sets neither MessageGroupId nor deduplication id: AWS rejects such messages on a
-	// FIFO queue (MissingParameter), so FIFO queues are not supported by this exporter.
+	// FIFO queue, so FIFO queues are not supported by this exporter. The batch call reports it for the entry, with the
+	// code of the service, as a sender fault: the exporter gives up at once and the error keeps code and message.
 	e := &sqsexporter.Exporter{QueueURL: aws.ToString(out.QueueUrl), AwsConfig: &cfg}
 	require.ErrorContains(t, e.Export(logctx.With(context.Background(), slog.New(slog.DiscardHandler)), events(1)),
-		"InvalidParameterValue: The request must contain the parameter MessageGroupId.")
+		"refused: InvalidParameterValue.MissingMessageGroupID: The request must contain the parameter MessageGroupId.")
 }

@@ -20,6 +20,9 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
+// ErrClosed is returned by a flush that comes after Close: the exporter builds no client again.
+var ErrClosed = errors.New("the BigQuery exporter is closed")
+
 var (
 	errBigqueryExporterReceivedMixed = errors.New("bigquery exporter received mixed event types")
 )
@@ -82,30 +85,18 @@ func (r rowSaver) Save() (map[string]bigquery.Value, string, error) {
 
 // Exporter streams events to Google BigQuery.
 type Exporter struct {
-	// client is the initialized BigQuery client.
-	client  bigQueryClient
-	initErr error
-	// ProjectID is the ID of the GCP project containing the BigQuery dataset.
-	ProjectID string
-	// DatasetID is the BigQuery dataset receiving the events.
-	DatasetID string
-	// TableName is the table receiving events for this exporter instance.
-	// Default: feature_flag_evaluations
-	TableName string
-	// instance is the random id of this exporter, part of the insert id of its usage rows (see usageInsertID). It is
-	// not written to a row.
-	instance string
-	// GoogleCredentials is an optional Google credentials JSON.
-	// If empty, Application Default Credentials are used.
+	client            bigQueryClient
+	ensured           map[string]struct{}
+	ProjectID         string
+	DatasetID         string
+	TableName         string
+	instance          string
 	GoogleCredentials []byte
-	// ClientOptions are more options of the BigQuery client, applied after the credentials: a custom endpoint, a
-	// transport. Empty by default.
-	ClientOptions []option.ClientOption
-	initOnce      sync.Once
-	// instanceOnce makes instance at the first use of the exporter.
-	instanceOnce sync.Once
-	// AutoMigrate creates the dataset and tables with the expected schema if they do not exist.
-	AutoMigrate bool
+	ClientOptions     []option.ClientOption
+	instanceOnce      sync.Once
+	initMu            sync.Mutex
+	AutoMigrate       bool
+	closed            bool
 }
 
 // Export streams events to the configured BigQuery table.
@@ -113,6 +104,10 @@ func (e *Exporter) Export(
 	ctx context.Context,
 	events []exporter.ExportableEvent,
 ) error {
+	if e.isClosed() {
+		return ErrClosed
+	}
+
 	batch, err := e.buildRows(events)
 	if err != nil {
 		return err
@@ -136,17 +131,29 @@ func (*Exporter) IsBulk() bool {
 }
 
 // Close closes the BigQuery client of the exporter. It does nothing for an exporter that never exported, and it can
-// be called more than once. It must not run at the same time as Export, and the exporter must not be used after it:
-// the relay calls it after the final flush.
+// be called more than once. A flush after Close returns [ErrClosed] and builds no client. It must not run at the same
+// time as Export: the relay calls it after the final flush.
 func (e *Exporter) Close() error {
+	e.initMu.Lock()
 	client := e.client
 	e.client = nil
+	e.ensured = nil
+	e.closed = true
+	e.initMu.Unlock()
 
 	if client == nil {
 		return nil
 	}
 
 	return errors.Join(client.Close())
+}
+
+// isClosed reports whether Close was called.
+func (e *Exporter) isClosed() bool {
+	e.initMu.Lock()
+	defer e.initMu.Unlock()
+
+	return e.closed
 }
 
 // tableName is the table of the events of the type: the one that is set, else the default table of the type (the usage
@@ -162,30 +169,81 @@ func (e *Exporter) tableName(eventType string) string {
 	}
 }
 
+// initClient returns the client, built by the first call that can build it.
 func (e *Exporter) initClient(ctx context.Context) error {
-	e.initOnce.Do(func() {
-		var opts []option.ClientOption
-		if len(e.GoogleCredentials) > 0 {
-			opts = append(
-				opts,
-				option.WithAuthCredentialsJSON(googlecreds.Type(e.GoogleCredentials), e.GoogleCredentials),
-			)
-		}
+	e.initMu.Lock()
+	defer e.initMu.Unlock()
 
-		opts = append(opts, e.ClientOptions...)
+	if e.closed {
+		return ErrClosed
+	}
 
-		client, err := newBigQueryClient(ctx, e.ProjectID, opts...)
-		if err != nil {
-			// not stored: a nil *realBigQueryClient in the interface is not a nil client, Close would call it
-			e.initErr = err
+	if e.client != nil {
+		return nil
+	}
 
-			return
-		}
+	var opts []option.ClientOption
+	if len(e.GoogleCredentials) > 0 {
+		opts = append(
+			opts,
+			option.WithAuthCredentialsJSON(googlecreds.Type(e.GoogleCredentials), e.GoogleCredentials),
+		)
+	}
 
-		e.client = client
-	})
+	opts = append(opts, e.ClientOptions...)
 
-	return e.initErr
+	client, err := newBigQueryClient(ctx, e.ProjectID, opts...)
+	if err != nil {
+		// not stored: a nil *realBigQueryClient in the interface is not a nil client, Close would call it
+		return err
+	}
+
+	e.client = client
+
+	return nil
+}
+
+// ensureTable makes sure of the table once: the next flush of a table that is made sure of does no call.
+func (e *Exporter) ensureTable(ctx context.Context, table string, schema bigquery.Schema) error {
+	e.initMu.Lock()
+	defer e.initMu.Unlock()
+
+	if _, done := e.ensured[table]; done {
+		return nil
+	}
+
+	err := e.client.EnsureTable(ctx, e.DatasetID, table, schema)
+	if err != nil {
+		return fmt.Errorf("ensure BigQuery table: %w", err)
+	}
+
+	if e.ensured == nil {
+		e.ensured = make(map[string]struct{})
+	}
+
+	e.ensured[table] = struct{}{}
+
+	return nil
+}
+
+// put inserts the rows with the client of the exporter, which the lock hands over for the call.
+func (e *Exporter) put(ctx context.Context, table string, rows []rowSaver) error {
+	e.initMu.Lock()
+	client := e.client
+	e.initMu.Unlock()
+
+	err := client.Put(ctx, e.DatasetID, table, rows)
+	if err != nil {
+		return fmt.Errorf("put rows: %w", err)
+	}
+
+	return nil
+}
+
+func (e *Exporter) forgetTable(table string) {
+	e.initMu.Lock()
+	delete(e.ensured, table)
+	e.initMu.Unlock()
 }
 
 // rowBatch is the rows of the events of one type, with the schema and the type.
@@ -266,9 +324,9 @@ func (e *Exporter) exportRows(
 	rows []rowSaver,
 ) error {
 	if e.AutoMigrate {
-		err := e.client.EnsureTable(ctx, e.DatasetID, table, schema)
+		err := e.ensureTable(ctx, table, schema)
 		if err != nil {
-			return fmt.Errorf("ensure BigQuery table: %w", err)
+			return err
 		}
 	}
 
@@ -276,8 +334,11 @@ func (e *Exporter) exportRows(
 	for start := 0; start < len(rows); start += maxRowsPerInsert {
 		end := min(start+maxRowsPerInsert, len(rows))
 
-		err := e.client.Put(ctx, e.DatasetID, table, rows[start:end])
+		err := e.put(ctx, table, rows[start:end])
 		if err != nil {
+			// the table may be gone: the next flush makes sure of it again
+			e.forgetTable(table)
+
 			return fmt.Errorf("insert rows into BigQuery: %w", err)
 		}
 	}
