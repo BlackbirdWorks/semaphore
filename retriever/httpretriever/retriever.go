@@ -261,7 +261,7 @@ func (r *Retriever) rootCAs() (*x509.CertPool, error) {
 // readFile reads a certificate file from the FS of the retriever, or from the operating system when it has none.
 func (r *Retriever) readFile(path string) ([]byte, error) {
 	if r.FS != nil {
-		content, err := fs.ReadFile(r.FS, path)
+		content, err := shared.ReadFile(r.FS, path)
 		if err != nil {
 			return nil, fmt.Errorf("reading %s: %w", path, err)
 		}

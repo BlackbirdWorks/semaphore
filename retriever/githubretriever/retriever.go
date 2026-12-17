@@ -621,7 +621,7 @@ var _ retriever.InitializableRetriever = (*Retriever)(nil)
 // readKeyFile reads PrivateKeyFile from the FS of the retriever, or from the operating system when it has none.
 func (r *Retriever) readKeyFile() ([]byte, error) {
 	if r.FS != nil {
-		content, err := fs.ReadFile(r.FS, r.PrivateKeyFile)
+		content, err := shared.ReadFile(r.FS, r.PrivateKeyFile)
 		if err != nil {
 			return nil, fmt.Errorf("read from the FS: %w", err)
 		}
