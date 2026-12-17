@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
-	"slices"
 	"time"
 
 	"github.com/diegoholiveira/jsonlogic/v3"
@@ -93,6 +92,10 @@ type Rule struct {
 	// evaluating the rule looks nothing up by the text of the query. Derived data, see [ResolvedQuery].
 	Resolved *ResolvedQuery `json:"-" jsonschema:"-" toml:"-" yaml:"-"`
 
+	// plan is the percentage rollout computed once from Percentages (see percentagePlan). Derived data: it is built
+	// before the flag is published, never written afterwards, and ignored by SameDefinition.
+	plan *percentagePlan
+
 	// QueryHash is the hash of Query that InternalFlag.IsValid computes once, when the flag is
 	// loaded, to find the evaluator of the query without hashing it for every evaluation.
 	// It is derived data: it is never read from or written to a configuration. It is exported
@@ -100,10 +103,6 @@ type Rule struct {
 	// fields. The hash is seeded by the Service that computed it and only leads to the evaluator of that Service, so it
 	// never leaves the process and the comparison of flags leaves it out, as it does Resolved.
 	QueryHash uint64 `json:"-" jsonschema:"-" toml:"-" yaml:"-"`
-
-	// plan is the percentage rollout computed once from Percentages (see percentagePlan). Derived data: it is built
-	// before the flag is published, never written afterwards, and ignored by SameDefinition.
-	plan *percentagePlan
 }
 
 // RequiresBucketing checks if this rule requires a bucketing key for evaluation.
@@ -453,10 +452,7 @@ func (r *Rule) EvaluatePercentageRollout(key, flagName string) (string, error) {
 	}
 
 	// no current plan: the rule was not validated, or its percentages were replaced after the plan was built
-	plan := newPercentagePlan(&map[string]float64{})
-	if r.Percentages != nil {
-		plan = newPercentagePlan(r.Percentages)
-	}
+	plan := r.newPercentagePlan()
 
 	return plan.variation(evalcore.BuildHash(flagName, key, plan.modulus))
 }
@@ -483,33 +479,6 @@ func (r *Rule) IsDynamic() bool {
 	}
 
 	return true
-}
-
-func variationFromBuckets(percentage map[string]float64, names []string, hash uint32) (string, error) {
-	start := float64(0)
-	last := ""
-
-	for _, name := range slices.Backward(names) {
-		pct := percentage[name]
-
-		end := start + (pct * PercentageMultiplier)
-		if uint32(start) <= hash && uint32(end) > hash {
-			return name, nil
-		}
-
-		if pct > 0 {
-			last = name
-		}
-
-		start = end
-	}
-
-	if last != "" {
-		// the hash is beyond the end of the last bucket: rounding of the modulus, the last bucket takes it.
-		return last, nil
-	}
-
-	return "", errImpossibleToFindThe
 }
 
 // MergeRules is merging 2 rules.

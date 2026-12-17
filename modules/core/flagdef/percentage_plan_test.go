@@ -27,7 +27,7 @@ var errOracleNoVariation = errors.New("impossible to find the variation")
 
 // oracleVariation is the percentage rollout as it was computed from the percentages on every evaluation, before the
 // plan: kept here as the reference the plan must agree with.
-func oracleVariation(percentage map[string]float64, key, flagName string) (string, error) {
+func oracleVariation(percentage map[string]float64, key string) (string, error) {
 	var buf [16]string
 
 	names := buf[:0]
@@ -42,7 +42,7 @@ func oracleVariation(percentage map[string]float64, key, flagName string) (strin
 		sum += percentage[name]
 	}
 
-	hash := evalcore.BuildHash(flagName, key, uint32(sum*flagdef.PercentageMultiplier))
+	hash := evalcore.BuildHash(planFlagName, key, uint32(sum*flagdef.PercentageMultiplier))
 
 	start := float64(0)
 	last := ""
@@ -85,7 +85,15 @@ func oracleIsDynamic(r *flagdef.Rule) bool {
 		(r.Percentages != nil && len(r.GetPercentages()) > 0 && !hasPercentage100)
 }
 
-var planVariationNames = []string{"A", "B", "C", "D", "E", "F"}
+const (
+	planUserOne   = "user-1"
+	planEmpty     = "empty"
+	planProgress  = "progressive"
+	planVariantsN = 6
+)
+
+// planVariationNames are the variations that the random percentages share out.
+func planVariationNames() []string { return []string{"A", "B", "C", "D", "E", "F"} }
 
 // randomPercentages draws a set of percentages, with the edge values that move a bucket bound.
 func randomPercentages(rng *rand.Rand) map[string]float64 {
@@ -94,10 +102,10 @@ func randomPercentages(rng *rand.Rand) map[string]float64 {
 		math.SmallestNonzeroFloat64, 1e-300, 142.857142857, 1000,
 	}
 
-	count := rng.IntN(len(planVariationNames)) + 1
+	count := rng.IntN(planVariantsN) + 1
 	out := make(map[string]float64, count)
 
-	for _, name := range planVariationNames[:count] {
+	for _, name := range planVariationNames()[:count] {
 		switch rng.IntN(3) {
 		case 0:
 			out[name] = edges[rng.IntN(len(edges))]
@@ -113,18 +121,26 @@ func randomPercentages(rng *rand.Rand) map[string]float64 {
 
 func percentageKeys(rng *rand.Rand) []string {
 	return []string{
-		"user-1", fixtures.UserKeyOne, fmt.Sprintf("u-%d", rng.Uint32()), fmt.Sprintf("%x", rng.Uint64()),
+		planUserOne, fixtures.UserKeyOne, fmt.Sprintf("u-%d", rng.Uint32()), fmt.Sprintf("%x", rng.Uint64()),
 		"3f1c1a52-8a5e-4c1e-9d0a-2b7f6c2e9a10",
 	}
 }
 
-func planVariations() *map[string]*any {
+func planVariations() map[string]*any {
 	variations := map[string]*any{}
-	for _, name := range planVariationNames {
+	for _, name := range planVariationNames() {
 		variations[name] = new(any(name))
 	}
 
-	return &variations
+	return variations
+}
+
+// withPlanVariations sets the variations of the random percentages on the flag.
+func withPlanVariations(flg *flagdef.InternalFlag) *flagdef.InternalFlag {
+	variations := planVariations()
+	flg.Variations = &variations
+
+	return flg
 }
 
 // The plan gives the variation that the computation from the percentages gives, for 20,000 random sets (sums below
@@ -143,10 +159,7 @@ func TestPercentagePlan_SameAsComputingFromThePercentages(t *testing.T) {
 		percentages := randomPercentages(rng)
 		keys := percentageKeys(rng)
 
-		flg := &flagdef.InternalFlag{
-			Variations:  planVariations(),
-			DefaultRule: &flagdef.Rule{Percentages: &percentages},
-		}
+		flg := withPlanVariations(&flagdef.InternalFlag{DefaultRule: &flagdef.Rule{Percentages: &percentages}})
 		planned := flg.IsValid(svc) == nil
 
 		if planned {
@@ -157,7 +170,7 @@ func TestPercentagePlan_SameAsComputingFromThePercentages(t *testing.T) {
 		bare := flagdef.Rule{Percentages: &percentages}
 
 		for _, key := range keys {
-			want, wantErr := oracleVariation(percentages, key, planFlagName)
+			want, wantErr := oracleVariation(percentages, key)
 
 			for _, rule := range []*flagdef.Rule{&bare, flg.DefaultRule} {
 				got, err := rule.EvaluatePercentageRollout(key, planFlagName)
@@ -182,10 +195,10 @@ func TestPercentagePlan_EmptyAndSingleBucket(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name        string
 		percentages map[string]float64
+		name        string
 	}{
-		{name: "empty", percentages: map[string]float64{}},
+		{name: planEmpty, percentages: map[string]float64{}},
 		{name: "one bucket", percentages: map[string]float64{"A": 100}},
 		{name: "one bucket below 100", percentages: map[string]float64{"A": 37.5}},
 		{name: "one zero bucket", percentages: map[string]float64{"A": 0}},
@@ -198,7 +211,7 @@ func TestPercentagePlan_EmptyAndSingleBucket(t *testing.T) {
 			rule := flagdef.Rule{Percentages: &tt.percentages}
 
 			for _, key := range []string{"k1", "k2", "k3", "k4", "k5"} {
-				want, wantErr := oracleVariation(tt.percentages, key, planFlagName)
+				want, wantErr := oracleVariation(tt.percentages, key)
 				got, err := rule.EvaluatePercentageRollout(key, planFlagName)
 
 				if wantErr != nil {
@@ -225,11 +238,11 @@ func TestRule_IsDynamic_ShortCircuits(t *testing.T) {
 	full := map[string]float64{"A": 100, "B": 0}
 
 	tests := []struct {
-		name string
 		rule flagdef.Rule
+		name string
 	}{
 		{name: "fixed variation", rule: flagdef.Rule{VariationResult: new("A")}},
-		{name: "progressive", rule: flagdef.Rule{ProgressiveRollout: progressive}},
+		{name: planProgress, rule: flagdef.Rule{ProgressiveRollout: progressive}},
 		{name: "progressive with percentages", rule: flagdef.Rule{ProgressiveRollout: progressive, Percentages: &half}},
 		{name: "empty percentages", rule: flagdef.Rule{Percentages: &empty}},
 		{name: "split", rule: flagdef.Rule{Percentages: &half}},
@@ -254,10 +267,7 @@ func TestPercentagePlan_NotReusedAfterPercentagesChange(t *testing.T) {
 
 	for range 300 {
 		first, second := randomPercentages(rng), randomPercentages(rng)
-		flg := &flagdef.InternalFlag{
-			Variations:  planVariations(),
-			DefaultRule: &flagdef.Rule{Percentages: &first},
-		}
+		flg := withPlanVariations(&flagdef.InternalFlag{DefaultRule: &flagdef.Rule{Percentages: &first}})
 
 		if flg.IsValid(svc) != nil {
 			continue
@@ -274,7 +284,7 @@ func TestPercentagePlan_NotReusedAfterPercentagesChange(t *testing.T) {
 		merged.MergeRules(flagdef.Rule{Percentages: &second})
 
 		for _, key := range percentageKeys(rng) {
-			want, wantErr := oracleVariation(second, key, planFlagName)
+			want, wantErr := oracleVariation(second, key)
 			got, err := rule.EvaluatePercentageRollout(key, planFlagName)
 
 			if wantErr != nil {
@@ -286,7 +296,7 @@ func TestPercentagePlan_NotReusedAfterPercentagesChange(t *testing.T) {
 			require.NoError(t, err)
 			require.Equal(t, want, got, "replaced: %v then %v", first, second)
 
-			wantMerged, mergedErr := oracleVariation(*merged.Percentages, key, planFlagName)
+			wantMerged, mergedErr := oracleVariation(*merged.Percentages, key)
 			gotMerged, err := merged.EvaluatePercentageRollout(key, planFlagName)
 
 			if mergedErr != nil {
@@ -317,7 +327,7 @@ func TestPercentagePlan_ScheduledStepsFollowTheirPercentages(t *testing.T) {
 		for i := range stages {
 			stages[i] = randomPercentages(rng)
 			// a step must name every variation, so that the merge replaces the whole set
-			for _, name := range planVariationNames {
+			for _, name := range planVariationNames() {
 				if _, ok := stages[i][name]; !ok {
 					stages[i][name] = 0
 				}
@@ -332,14 +342,14 @@ func TestPercentagePlan_ScheduledStepsFollowTheirPercentages(t *testing.T) {
 		flg := stagedFlag(base, func(stage int) flagdef.Rule {
 			return flagdef.Rule{Percentages: &stages[stage-1]}
 		})
-		flg.Variations = planVariations()
+		withPlanVariations(flg)
 
 		for _, due := range []int{3, 1, 2, 3, 1} {
 			for _, key := range percentageKeys(rng) {
 				ctx := atDate(ffcontext.NewEvaluationContext(key), base.Add(time.Duration(due)*time.Hour+time.Minute))
 				_, details := flg.Value(planFlagName, ctx, flagdef.Context{Service: svc})
 
-				want, err := oracleVariation(stages[due-1], key, planFlagName)
+				want, err := oracleVariation(stages[due-1], key)
 				require.NoError(t, err)
 				require.Equal(t, want, details.Variant, "due %d %v key %q", due, stages[due-1], key)
 
@@ -363,15 +373,14 @@ func TestPercentagePlan_ConcurrentEvaluationIsRaceFree(t *testing.T) {
 	other := map[string]float64{"A": 10, "B": 90}
 	base := clocktest.Instant()
 
-	flg := &flagdef.InternalFlag{
-		Variations:  planVariations(),
+	flg := withPlanVariations(&flagdef.InternalFlag{
 		Rules:       &[]flagdef.Rule{{Name: new("r"), Query: new(`group eq "x"`), Percentages: &other}},
 		DefaultRule: &flagdef.Rule{Percentages: &half},
-	}
+	})
 	require.NoError(t, flg.IsValid(svc))
 
 	scheduled := stagedFlag(base, func(int) flagdef.Rule { return flagdef.Rule{Percentages: &other} })
-	scheduled.Variations = planVariations()
+	withPlanVariations(scheduled)
 	require.NoError(t, scheduled.IsValid(svc))
 
 	var wg sync.WaitGroup
@@ -386,7 +395,7 @@ func TestPercentagePlan_ConcurrentEvaluationIsRaceFree(t *testing.T) {
 				)
 
 				_, details := flg.Value(planFlagName, ctx, flagdef.Context{Service: svc})
-				want, _ := oracleVariation(other, key, planFlagName)
+				want, _ := oracleVariation(other, key)
 				assert.Equal(t, want, details.Variant)
 
 				_, details = scheduled.Value(planFlagName, ctx, flagdef.Context{Service: svc})
@@ -409,14 +418,13 @@ func TestSameDefinition_IgnoresThePercentagePlan(t *testing.T) {
 	newFlag := func() *flagdef.InternalFlag {
 		percentages := map[string]float64{"A": 70, "B": 30}
 
-		return &flagdef.InternalFlag{
-			Variations:  planVariations(),
+		return withPlanVariations(&flagdef.InternalFlag{
 			DefaultRule: &flagdef.Rule{Percentages: &percentages},
 			Scheduled: &[]flagdef.ScheduledStep{{
 				Date:  flagspec.UTCPtr(clocktest.Instant()),
 				Rules: &[]flagdef.Rule{{Name: new("s"), Percentages: &map[string]float64{"A": 1, "B": 99}}},
 			}},
-		}
+		})
 	}
 
 	planned, bare := newFlag(), newFlag()

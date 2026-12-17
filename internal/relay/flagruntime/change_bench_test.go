@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
@@ -24,8 +26,7 @@ func BenchmarkChange(b *testing.B) {
 	for b.Loop() {
 		set := &flagruntime.FlagSet{Flags: flags}
 
-		if _, err := set.Change(); err != nil {
-			b.Fatal(err)
-		}
+		_, err := set.Change()
+		require.NoError(b, err)
 	}
 }

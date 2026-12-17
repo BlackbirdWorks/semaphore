@@ -121,15 +121,15 @@ func TestHashBytes_MatchesFNV1a(t *testing.T) {
 	t.Parallel()
 
 	inputs := []string{"", "a", "flagNameUserKey", "héllo wörld", strings.Repeat(`{"k":"v"}`, 100)}
-	for _, in := range inputs {
-		t.Run(in[:min(len(in), 8)], func(t *testing.T) {
+	for _, input := range inputs {
+		t.Run(input[:min(len(input), 8)], func(t *testing.T) {
 			t.Parallel()
 
 			oracle := fnv.New32a()
-			_, _ = oracle.Write([]byte(in))
+			_, _ = oracle.Write([]byte(input))
 
-			assert.Equal(t, oracle.Sum32(), evalcore.Hash(in))
-			assert.Equal(t, oracle.Sum32(), evalcore.HashBytes([]byte(in)))
+			assert.Equal(t, oracle.Sum32(), evalcore.Hash(input))
+			assert.Equal(t, oracle.Sum32(), evalcore.HashBytes([]byte(input)))
 		})
 	}
 }

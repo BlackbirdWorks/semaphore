@@ -38,18 +38,16 @@ func BenchmarkInternalFlagValue_PercentageValidated(b *testing.B) {
 	svc := flagdef.NewService()
 
 	for _, tt := range []struct {
-		name        string
 		percentages map[string]float64
+		name        string
 	}{
 		{name: "2 variations", percentages: map[string]float64{"a": 50, "b": 50}},
 		{name: "5 variations", percentages: map[string]float64{"a": 20, "b": 20, "c": 20, "d": 20, "e": 20}},
 	} {
-		flg := &flagdef.InternalFlag{
-			Variations: &map[string]*any{
-				"a": new(any("a")), "b": new(any("b")), "c": new(any("c")), "d": new(any("d")), "e": new(any("e")),
-			},
-			DefaultRule: &flagdef.Rule{Percentages: &tt.percentages},
+		variations := map[string]*any{
+			"a": new(any("a")), "b": new(any("b")), "c": new(any("c")), "d": new(any("d")), "e": new(any("e")),
 		}
+		flg := &flagdef.InternalFlag{Variations: &variations, DefaultRule: &flagdef.Rule{Percentages: &tt.percentages}}
 		require.NoError(b, flg.IsValid(svc))
 
 		ctx := ffcontext.NewEvaluationContext("3f1c1a52-8a5e-4c1e-9d0a-2b7f6c2e9a10")

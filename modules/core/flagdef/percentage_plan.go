@@ -13,10 +13,10 @@ import (
 // percentages ([Rule.percentagePlan]): a rule whose percentages were replaced (a scheduled step, a merge, a copy that
 // edits them) falls back to the computation from the percentages.
 type percentagePlan struct {
+	// last is the last variation that has a share: it takes a hash that is beyond the end of the last bucket.
+	last    string
 	source  *map[string]float64
 	buckets []percentageBucket
-	// last is the last variation that has a share: it takes a hash that is beyond the end of the last bucket.
-	last string
 	// modulus is the legacy hash modulus: the sum of the percentages, scaled and truncated.
 	modulus uint32
 }
@@ -27,10 +27,13 @@ type percentageBucket struct {
 	low, high uint32
 }
 
-// newPercentagePlan builds the plan of the percentages, which must not be nil. The buckets are in the order the
-// computation from the percentages walks them: the names sorted, last to first.
-func newPercentagePlan(source *map[string]float64) *percentagePlan {
-	percentage := *source
+// newPercentagePlan builds the plan of the percentages of the rule (none is the empty set). The buckets are in the
+// order the computation from the percentages walks them: the names sorted, last to first.
+func (r *Rule) newPercentagePlan() *percentagePlan {
+	var percentage map[string]float64
+	if r.Percentages != nil {
+		percentage = *r.Percentages
+	}
 
 	names := make([]string, 0, len(percentage))
 	for name := range percentage {
@@ -45,7 +48,7 @@ func newPercentagePlan(source *map[string]float64) *percentagePlan {
 	}
 
 	plan := &percentagePlan{
-		source:  source,
+		source:  r.Percentages,
 		buckets: make([]percentageBucket, 0, len(names)),
 		modulus: uint32(sum * PercentageMultiplier),
 	}
@@ -104,7 +107,7 @@ func (r *Rule) buildPercentagePlan() {
 	}
 
 	if r.percentagePlan() == nil {
-		r.plan = newPercentagePlan(r.Percentages)
+		r.plan = r.newPercentagePlan()
 	}
 }
 

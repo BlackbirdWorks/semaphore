@@ -154,6 +154,9 @@ func TestInternalFlag_SameDefinition_Validated(t *testing.T) {
 }
 
 // SameDefinition reads every field of the flag: this fails when a field is added, until it is compared and listed.
+// planField is the derived percentage plan of a rule, which SameDefinition does not read.
+const planField = "plan"
+
 func TestInternalFlag_SameDefinition_CoversEveryField(t *testing.T) {
 	t.Parallel()
 
@@ -172,7 +175,7 @@ func TestInternalFlag_SameDefinition_CoversEveryField(t *testing.T) {
 		{
 			name: "rule", typ: reflect.TypeFor[flagdef.Rule](),
 			want: []string{
-				"Disable", "Name", "OnError", "Percentages", "ProgressiveRollout", "Query", "QueryHash", "Resolved", "plan",
+				"Disable", "Name", "OnError", "Percentages", "ProgressiveRollout", "Query", "QueryHash", "Resolved", planField,
 				"VariationResult",
 			},
 		},
