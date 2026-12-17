@@ -270,7 +270,7 @@ func (h *EvaluateCtrl) writeSingle(
 		h.metrics.IncTypedMetadataAnswer()
 
 		line := model.OFREPEvaluateRelayResponse{
-			Key: flagKey, Value: value, Reason: reason, Variant: flagValue.VariationType,
+			Key: flagKey, Value: value, Reason: reason, Variant: flagValue.VariationType, Metadata: nil,
 		}
 		if !relay.Empty() {
 			line.Metadata = &relay
