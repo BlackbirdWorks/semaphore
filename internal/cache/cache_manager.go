@@ -3,8 +3,10 @@ package cache
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"os"
+	"path/filepath"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -195,7 +197,7 @@ func (c *Manager) persist(ctx context.Context, oldCache, newCache map[string]fla
 	logger := logctx.From(ctx)
 
 	_, statErr := os.Stat(c.persistentFlagConfigurationFile)
-	if !os.IsNotExist(statErr) && cmp.Equal(oldCache, newCache) {
+	if !errors.Is(statErr, os.ErrNotExist) && cmp.Equal(oldCache, newCache) {
 		logger.LogAttrs(ctx, slog.LevelDebug, "No change in the cache, skipping the persist")
 
 		return
@@ -209,7 +211,7 @@ func (c *Manager) persist(ctx context.Context, oldCache, newCache map[string]fla
 		return
 	}
 
-	err = os.WriteFile(c.persistentFlagConfigurationFile, data, 0o600)
+	err = writeFileAtomic(c.persistentFlagConfigurationFile, data, 0o600)
 	if err != nil {
 		logger.LogAttrs(ctx, slog.LevelError, "Error while writing flags to file",
 			slogkit.Err(err))
@@ -223,4 +225,47 @@ func (c *Manager) persist(ctx context.Context, oldCache, newCache map[string]fla
 		"Flags cache persisted to file",
 		slog.String("file", c.persistentFlagConfigurationFile),
 	)
+}
+
+// writeFileAtomic writes the data to a temporary file in the directory of the target and renames it over the target:
+// a reader sees the old file or the new one, never a part of it, and a failed write leaves the old file. The target
+// keeps the permissions it has; a new one gets perm.
+func writeFileAtomic(path string, data []byte, perm os.FileMode) (err error) {
+	if info, statErr := os.Stat(path); statErr == nil {
+		perm = info.Mode().Perm()
+	}
+
+	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp-*")
+	if err != nil {
+		return fmt.Errorf("create the temporary file: %w", err)
+	}
+
+	defer func() {
+		if err != nil {
+			_ = tmp.Close()
+			_ = os.Remove(tmp.Name())
+		}
+	}()
+
+	_, err = tmp.Write(data)
+	if err != nil {
+		return fmt.Errorf("write the temporary file: %w", err)
+	}
+
+	err = tmp.Chmod(perm)
+	if err != nil {
+		return fmt.Errorf("set the mode of the temporary file: %w", err)
+	}
+
+	err = tmp.Close()
+	if err != nil {
+		return fmt.Errorf("close the temporary file: %w", err)
+	}
+
+	err = os.Rename(tmp.Name(), path)
+	if err != nil {
+		return fmt.Errorf("replace the file: %w", err)
+	}
+
+	return nil
 }
