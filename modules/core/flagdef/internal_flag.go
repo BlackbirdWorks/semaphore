@@ -562,7 +562,8 @@ func (f *InternalFlag) isCacheable() bool {
 func (f *InternalFlag) selectVariation(
 	svc *Service, flagName, key string, ctx ffcontext.Context, flagCtx *Context,
 ) (variationSelection, error) {
-	hasRule := len(f.GetRules()) != 0
+	rules := f.GetRules()
+	hasRule := len(rules) != 0
 	// Shared by all the rules below: the context is converted to a map at most once.
 	queryCtx := &queryContext{
 		svc: svc, ctx: ctx, segments: flagCtx.Segments, requestContext: flagCtx.RequestContext,
@@ -570,7 +571,9 @@ func (f *InternalFlag) selectVariation(
 	}
 	// Check all targeting in order, the first to match will be the one used.
 	if hasRule {
-		for ruleIndex, target := range f.GetRules() {
+		for ruleIndex := range rules {
+			target := &rules[ruleIndex]
+
 			variationName, err := target.evaluateWith(key, queryCtx, flagName, false)
 			if err != nil {
 				// the targeting does not apply
@@ -587,7 +590,7 @@ func (f *InternalFlag) selectVariation(
 				name:          variationName,
 				reason:        reason,
 				ruleIndex:     f.ruleIndexPtr(ruleIndex),
-				ruleName:      f.GetRules()[ruleIndex].Name,
+				ruleName:      target.Name,
 				segmentStatus: queryCtx.segmentStatus,
 				cacheable: f.isCacheable() && target.ProgressiveRollout == nil &&
 					queryCtx.segmentStatus == segment.StatusNone,
@@ -818,8 +821,8 @@ func (f *InternalFlag) validateRules(svc *Service, known []nikunjycache.KnownQue
 
 // rulesRequireBucketing checks if any of the rules require bucketing.
 func (*InternalFlag) rulesRequireBucketing(rules []Rule) bool {
-	for _, rule := range rules {
-		if rule.RequiresBucketing() {
+	for i := range rules {
+		if rules[i].RequiresBucketing() {
 			return true
 		}
 	}
