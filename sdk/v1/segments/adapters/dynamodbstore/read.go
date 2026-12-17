@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
@@ -201,14 +202,15 @@ func (s *Store) existing(ctx context.Context, name string, ids []string) (map[st
 
 func (s *Store) getChunk(ctx context.Context, name string, ids []string, present map[string]struct{}) error {
 	keys := make([]map[string]types.AttributeValue, 0, len(ids))
+	prefix := dynamoproto.MetaPK(name) + "#" // built once: the start of the key of every member item
 
 	for _, id := range ids {
-		partition, err := dynamoproto.MemberPK(name, id)
+		err := dynamoproto.CheckID(id)
 		if err != nil {
 			return fmt.Errorf("member id: %w", err)
 		}
 
-		keys = append(keys, keyOf(partition, dynamoproto.SKMember))
+		keys = append(keys, keyOf(prefix+id, dynamoproto.SKMember))
 	}
 
 	request := map[string]types.KeysAndAttributes{s.table: {
@@ -224,7 +226,7 @@ func (s *Store) getChunk(ctx context.Context, name string, ids []string, present
 
 		for _, item := range out.Responses[s.table] {
 			if pk, ok := item[dynamoproto.AttrPK].(*types.AttributeValueMemberS); ok {
-				if id, isMember := dynamoproto.IDOf(name, pk.Value); isMember {
+				if id, isMember := strings.CutPrefix(pk.Value, prefix); isMember {
 					present[id] = struct{}{}
 				}
 			}
@@ -235,6 +237,10 @@ func (s *Store) getChunk(ctx context.Context, name string, ids []string, present
 		}
 
 		request = out.UnprocessedKeys
+
+		if try == maxUnprocessedTries-1 {
+			break // the last try: no pause before the error
+		}
 
 		err = segseam.Wait(ctx, unprocessedDelay<<try)
 		if err != nil {
