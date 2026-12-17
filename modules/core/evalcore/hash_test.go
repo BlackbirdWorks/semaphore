@@ -1,6 +1,8 @@
 package evalcore_test
 
 import (
+	"hash/fnv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -111,6 +113,23 @@ func TestBuildHash(t *testing.T) {
 
 			got := evalcore.BuildHash(tt.args.flagKey, tt.args.bucketingKey, tt.args.maxPercentage)
 			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestHashBytes_MatchesFNV1a(t *testing.T) {
+	t.Parallel()
+
+	inputs := []string{"", "a", "flagNameUserKey", "héllo wörld", strings.Repeat(`{"k":"v"}`, 100)}
+	for _, input := range inputs {
+		t.Run(input[:min(len(input), 8)], func(t *testing.T) {
+			t.Parallel()
+
+			oracle := fnv.New32a()
+			_, _ = oracle.Write([]byte(input))
+
+			assert.Equal(t, oracle.Sum32(), evalcore.Hash(input))
+			assert.Equal(t, oracle.Sum32(), evalcore.HashBytes([]byte(input)))
 		})
 	}
 }

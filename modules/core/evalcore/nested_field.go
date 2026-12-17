@@ -13,11 +13,13 @@ func GetNestedFieldValue(ctx map[string]any, bucketingKey string) (any, error) {
 		return nil, &internalerror.NestedKeyNotFoundError{Key: bucketingKey}
 	}
 
-	parts := strings.Split(bucketingKey, ".")
-
 	var current any = ctx
 
-	for _, part := range parts {
+	for rest, more := bucketingKey, true; more; {
+		var part string
+
+		part, rest, more = strings.Cut(rest, ".")
+
 		m, ok := current.(map[string]any)
 		if !ok {
 			return nil, &internalerror.NestedKeyNotFoundError{Key: bucketingKey}
