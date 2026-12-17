@@ -29,7 +29,7 @@ const (
 	// inEvents is the start of the message about an event that is not an object, and intoMap its end: encoding/json/v2
 	// names the array of the events, then the value, and the position of the value in the array.
 	inEvents = "array into Go semaphore.Events within \"/events\": "
-	intoMap  = " into Go map[string]jsontext.Value"
+	intoMap  = " into Go semaphore.probe"
 	// ofList is the end of the message of a value that is not an array.
 	ofList = " into Go []map[string]interface {}"
 	// tooManyPrefix is the start of the message of a request over the limit.

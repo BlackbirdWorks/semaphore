@@ -10,6 +10,7 @@ import (
 	"log/slog"
 	"maps"
 	"math/rand/v2"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -68,7 +69,20 @@ type plainValue struct{ value any }
 // UnmarshalJSON reads the value in one pass over its tokens: a method on every level of the nesting would make the
 // decoder scan the rest of the value once per level, which is the square of the depth for a deep body.
 func (p *plainValue) UnmarshalJSON(data []byte) error {
-	value, err := readPlain(jsontext.NewDecoder(bytes.NewReader(data), jsonkit.Lenient()))
+	dec := jsontext.NewDecoder(bytes.NewReader(data), jsonkit.Lenient())
+
+	var (
+		value any
+		err   error
+	)
+
+	// the value is an event when it is an object: the members no event field names are not read
+	if dec.PeekKind() == jsontext.KindBeginObject {
+		value, err = readPlainObject(dec, true)
+	} else {
+		value, err = readPlain(dec)
+	}
+
 	if err != nil {
 		return err
 	}
@@ -82,7 +96,7 @@ func (p *plainValue) UnmarshalJSON(data []byte) error {
 func readPlain(dec *jsontext.Decoder) (any, error) {
 	kind := dec.PeekKind()
 	if kind == jsontext.KindBeginObject {
-		return readPlainObject(dec)
+		return readPlainObject(dec, false)
 	}
 
 	if kind == jsontext.KindBeginArray {
@@ -104,7 +118,24 @@ func readPlain(dec *jsontext.Decoder) (any, error) {
 	return scalar, nil
 }
 
-func readPlainObject(dec *jsontext.Decoder) (any, error) {
+// namesEventField says that the name is the name of a field of a feature or a tracking event, the collector matching
+// names without case.
+func namesEventField(name string) bool {
+	events := []reflect.Type{reflect.TypeFor[exporter.FeatureEvent](), reflect.TypeFor[exporter.TrackingEvent]()}
+
+	for _, event := range events {
+		for field := range event.Fields() {
+			tag, _, _ := strings.Cut(field.Tag.Get("json"), ",")
+			if strings.EqualFold(tag, name) {
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
+func readPlainObject(dec *jsontext.Decoder, event bool) (any, error) {
 	_, _ = dec.ReadToken()
 
 	object := map[string]any{}
@@ -117,6 +148,15 @@ func readPlainObject(dec *jsontext.Decoder) (any, error) {
 
 		// the token is valid until the next read
 		key := name.String()
+
+		if event && !namesEventField(key) {
+			err = dec.SkipValue()
+			if err != nil {
+				return nil, fmt.Errorf("read value: %w", err)
+			}
+
+			continue
+		}
 
 		member, err := readPlain(dec)
 		if err != nil {

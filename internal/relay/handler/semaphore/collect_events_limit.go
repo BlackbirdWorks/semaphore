@@ -68,6 +68,13 @@ type trackingWire struct {
 	CreationDate float64 `json:"creationDate"`
 }
 
+// probe is the two members of an element that tell its kind and its flag. Their values are read as they are, so that
+// a wrong type in them is no error here.
+type probe struct {
+	Kind jsontext.Value `json:"kind"`
+	Key  jsontext.Value `json:"key"`
+}
+
 // errEventsNotArray is the error of an events value that is neither null nor an array, when the decoder has none.
 var errEventsNotArray = errors.New("events must be an array")
 
@@ -99,26 +106,31 @@ func (b *Events) UnmarshalJSON(data []byte) error {
 		return notArray(data)
 	}
 
-	// the elements are counted before any is decoded: an array over the limit costs a pass over its tokens only
-	count, err := countEvents(data, b.limit)
-	if err != nil {
-		return err
-	}
-
-	_, err = dec.ReadToken()
+	_, err := dec.ReadToken()
 	if err != nil {
 		return fmt.Errorf("read events: %w", err)
 	}
 
-	items := make([]collectedEvent, 0, count)
+	opts := jsonkit.Lenient()
+	// the members "kind" and "key" are read by their exact name; a name written twice is read, the last wins
+	probing := jsonv2.JoinOptions(jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true))
+
+	var items []collectedEvent
 
 	for dec.PeekKind() != ']' {
+		// the limit is checked before the element is read: an array over the limit stops at its first element past it,
+		// and nothing of it is kept
+		if len(items) >= b.limit {
+			return &tooManyEventsError{limit: b.limit}
+		}
+
+		// the element is taken whole first: a decode that fails on one field leaves the decoder inside the element
 		raw, readErr := dec.ReadValue()
 		if readErr != nil {
 			return fmt.Errorf("read event: %w", readErr)
 		}
 
-		event, eventErr := decodeEvent(raw)
+		event, eventErr := decodeEvent(raw, opts, probing)
 		if eventErr != nil {
 			return fmt.Errorf("event %d: %w", len(items), eventErr)
 		}
@@ -131,69 +143,38 @@ func (b *Events) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// countEvents returns the number of elements of the array, and refuses one of more than limit: it stops at the first
-// element past the limit.
-func countEvents(data []byte, limit int) (int, error) {
-	dec := jsontext.NewDecoder(bytes.NewReader(data), jsonkit.Lenient())
-
-	_, err := dec.ReadToken()
-	if err != nil {
-		return 0, fmt.Errorf("read events: %w", err)
-	}
-
-	count := 0
-
-	for dec.PeekKind() != ']' {
-		if count >= limit {
-			return 0, &tooManyEventsError{limit: limit}
-		}
-
-		err = dec.SkipValue()
-		if err != nil {
-			return 0, fmt.Errorf("read event: %w", err)
-		}
-
-		count++
-	}
-
-	return count, nil
-}
-
-// decodeEvent reads one element. The members are read first without their values being read: that refuses an element
-// that is not an object, and gives the kind and the flag key (the last of a key that is written twice). A number out of
-// range anywhere in the element refuses the request, as the decoder of GO Feature Flag does. A field of the wrong type
-// makes the event invalid (no feature, no tracking), which the handler counts.
-func decodeEvent(raw jsontext.Value) (collectedEvent, error) {
+// decodeEvent reads one element. The kind and the flag key come from the members "kind" and "key" (exact case), then
+// the element is read into the struct of its kind with the library's own matching of names. An element that is not an
+// object refuses the request, and so does a number out of range of a float64, as the decoder of GO Feature Flag does. A
+// field of the wrong type makes the event invalid (no feature, no tracking), which the handler counts.
+func decodeEvent(raw jsontext.Value, opts, probing jsonv2.Options) (collectedEvent, error) {
 	var (
-		event   collectedEvent
-		members map[string]jsontext.Value
+		event collectedEvent
+		found probe
 	)
 
-	err := jsonv2.Unmarshal(raw, &members, jsonkit.Wire())
+	err := jsonv2.Unmarshal(raw, &found, probing)
 	if err != nil {
 		return event, fmt.Errorf("%w", err)
 	}
 
-	err = checkNumbers(raw)
-	if err != nil {
-		return event, err
-	}
-
 	var kind string
 
-	_ = jsonv2.Unmarshal(members["kind"], &kind, jsonkit.Wire())
-	_ = jsonv2.Unmarshal(members["key"], &event.flagKey, jsonkit.Wire())
+	_ = jsonv2.Unmarshal(found.Kind, &kind, opts)
+	_ = jsonv2.Unmarshal(found.Key, &event.flagKey, opts)
 	event.isTracking = kind == "tracking"
 
 	if event.isTracking {
 		var wire trackingWire
 
-		if jsonv2.Unmarshal(raw, &wire, jsonkit.Lenient()) == nil {
-			tracking := wire.TrackingEvent
-			if date, ok := wholeDate(wire.CreationDate); ok {
-				tracking.CreationDate, event.millis = formatCreationDate(date)
-				event.tracking = &tracking
-			}
+		err = jsonv2.Unmarshal(raw, &wire, opts)
+		if err != nil {
+			return event, refuseNumbers(raw)
+		}
+
+		if date, ok := wholeDate(wire.CreationDate); ok {
+			wire.TrackingEvent.CreationDate, event.millis = formatCreationDate(date)
+			event.tracking = &wire.TrackingEvent
 		}
 
 		return event, nil
@@ -201,24 +182,25 @@ func decodeEvent(raw jsontext.Value) (collectedEvent, error) {
 
 	var wire featureWire
 
-	if jsonv2.Unmarshal(raw, &wire, jsonkit.Lenient()) == nil {
-		feature := wire.FeatureEvent
-		if feature.Source == "" {
-			feature.Source = sourceProviderCache
-		}
-
-		feature.CreationDate, event.millis = formatCreationDate(int64(wire.CreationDate))
-		event.feature = &feature
+	err = jsonv2.Unmarshal(raw, &wire, opts)
+	if err != nil {
+		return event, refuseNumbers(raw)
 	}
+
+	if wire.Source == "" {
+		wire.Source = sourceProviderCache
+	}
+
+	wire.FeatureEvent.CreationDate, event.millis = formatCreationDate(int64(wire.CreationDate))
+	event.feature = &wire.FeatureEvent
 
 	return event, nil
 }
 
-// maxWholeDate is 2^63, the first float64 that is no int64.
-const maxWholeDate = 1 << 63
-
-// checkNumbers refuses a value that has a number a float64 cannot hold.
-func checkNumbers(raw jsontext.Value) error {
+// refuseNumbers is called for an element that did not fit its struct, which makes the event invalid. A number out of
+// range of a float64 anywhere in such an element still refuses the request, as the decoder of GO Feature Flag does:
+// it is looked for with a token loop, which only an element that is already wrong pays for.
+func refuseNumbers(raw jsontext.Value) error {
 	dec := jsontext.NewDecoder(bytes.NewReader(raw), jsonkit.Lenient())
 
 	for {
@@ -241,6 +223,9 @@ func checkNumbers(raw jsontext.Value) error {
 		}
 	}
 }
+
+// maxWholeDate is 2^63, the first float64 that is no int64.
+const maxWholeDate = 1 << 63
 
 // wholeDate converts a creation date of a tracking event, which must be a whole number.
 func wholeDate(number float64) (int64, bool) {
