@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"math/rand"
+	"runtime"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -1229,4 +1230,103 @@ func Test_EventStore_CleanQueueWaitsForAllConsumers(t *testing.T) {
 			assert.Equal(t, tt.wantAfterGet, store.GetTotalEventCount())
 		})
 	}
+}
+
+// Sixteen producers and four consumers on one sized, limited store: every event is delivered to its consumer at most
+// once and in order, the sizes add up, and the race detector sees no race between Add, AddAll, AddWhileRoom and the
+// consumers.
+func TestEventStore_ConcurrentProducersAndConsumers(t *testing.T) {
+	t.Parallel()
+
+	const (
+		producers = 16
+		consumers = 4
+		perWorker = 200
+	)
+
+	store := exporter.NewEventStoreWithLimit[*exporter.FeatureEvent](time.Hour, 0, nil)
+	store.SetSizer(func(event *exporter.FeatureEvent) int { return exporter.EventSize(event) })
+
+	names := make([]string, consumers)
+	for i := range names {
+		names[i] = fmt.Sprint("consumer-", i)
+		store.AddConsumer(names[i])
+	}
+
+	var (
+		produced sync.WaitGroup
+		consumed sync.WaitGroup
+		done     atomic.Bool
+	)
+
+	counts := make([]int, consumers)
+	orderOK := make([]bool, consumers)
+
+	for c, name := range names {
+		orderOK[c] = true
+
+		consumed.Go(func() {
+			next := make(map[int]int, producers)
+
+			for {
+				stop := done.Load()
+				got := 0
+
+				err := store.ProcessPendingEvents(
+					context.Background(), name, func(_ context.Context, events []*exporter.FeatureEvent) error {
+						for _, event := range events {
+							var p, i int
+
+							_, scanErr := fmt.Sscanf(event.Key, "%d-%d", &p, &i)
+							orderOK[c] = orderOK[c] && scanErr == nil && i >= next[p]
+							next[p] = i + 1
+						}
+
+						got = len(events)
+
+						return nil
+					})
+				if err != nil {
+					orderOK[c] = false
+				}
+
+				counts[c] += got
+
+				if stop && got == 0 {
+					return
+				}
+			}
+		})
+	}
+
+	for p := range producers {
+		produced.Go(func() {
+			for i := range perWorker {
+				event := &exporter.FeatureEvent{Kind: "feature", Key: fmt.Sprintf("%d-%d", p, i)}
+
+				switch i % 3 {
+				case 0:
+					store.Add(event)
+				case 1:
+					store.AddAll([]*exporter.FeatureEvent{event})
+				default:
+					for store.AddWhileRoom([]*exporter.FeatureEvent{event}) == 0 {
+						runtime.Gosched()
+					}
+				}
+			}
+		})
+	}
+
+	produced.Wait()
+	done.Store(true)
+	consumed.Wait()
+
+	for c := range names {
+		assert.Equal(t, producers*perWorker, counts[c], "every event reaches every consumer once")
+		assert.True(t, orderOK[c], "the events of one producer keep their order")
+	}
+
+	assert.Zero(t, store.DroppedEvents())
+	assert.Zero(t, store.PendingBytes(names[0]))
 }

@@ -286,7 +286,17 @@ func (e *memoryEventStore[T]) GetPendingEventCount(consumerID string) (int64, er
 // Add is adding item of type T in the Event store.
 // If the store has a limit and is full, the event is dropped and counted (see NewEventStoreWithLimit).
 func (e *memoryEventStore[T]) Add(data T) {
-	e.AddAll([]T{data})
+	size, sized := 0, e.sizer != nil
+	if sized {
+		size = e.sizer(data)
+	}
+
+	e.mutex.Lock()
+	dropped := e.admitLocked(data, size, sized)
+	dropped += e.enforceConsumerLimitsLocked()
+	e.mutex.Unlock()
+
+	e.countDropped(dropped)
 }
 
 // AddAll adds several events with a single lock acquisition (see Add for the drop policy).
@@ -297,29 +307,42 @@ func (e *memoryEventStore[T]) AddAll(data []T) {
 
 	e.mutex.Lock()
 	for i, item := range data {
-		if e.maxEvents > 0 && int64(len(e.events)) >= e.maxEvents {
-			// the events consumed by everybody but not cleaned yet do not count: release them first.
-			e.cleanQueueLocked()
+		size, sized := 0, sizes != nil
+		if sized {
+			size = sizes[i]
 		}
 
-		if e.maxEvents > 0 && int64(len(e.events)) >= e.maxEvents {
-			// a consumer that is behind the others must not make the others lose events: it
-			// gives up its oldest pending event instead (counted as a drop).
-			dropped += e.evictLaggardsLocked()
-			if int64(len(e.events)) >= e.maxEvents {
-				dropped++
-
-				continue
-			}
-		}
-
-		e.appendLocked(item, sizes, i)
+		dropped += e.admitLocked(item, size, sized)
 	}
 
 	dropped += e.enforceConsumerLimitsLocked()
 	e.mutex.Unlock()
 
 	e.countDropped(dropped)
+}
+
+// admitLocked adds the event as AddAll does, or drops it when the store is full, and returns the number of drops.
+// WARNING: please call this function only in a function that has locked the mutex first.
+func (e *memoryEventStore[T]) admitLocked(item T, size int, sized bool) int64 {
+	var dropped int64
+
+	if e.maxEvents > 0 && int64(len(e.events)) >= e.maxEvents {
+		// the events consumed by everybody but not cleaned yet do not count: release them first.
+		e.cleanQueueLocked()
+	}
+
+	if e.maxEvents > 0 && int64(len(e.events)) >= e.maxEvents {
+		// a consumer that is behind the others must not make the others lose events: it
+		// gives up its oldest pending event instead (counted as a drop).
+		dropped += e.evictLaggardsLocked()
+		if int64(len(e.events)) >= e.maxEvents {
+			return dropped + 1
+		}
+	}
+
+	e.appendLocked(item, size, sized)
+
+	return dropped
 }
 
 // countDropped adds the drops to the total and tells the owner of the store. The mutex is not held.
@@ -348,12 +371,12 @@ func (e *memoryEventStore[T]) sizesOf(data []T) []int {
 
 // appendLocked stores one event with the next offset and its size.
 // WARNING: please call this function only in a function that has locked the mutex first.
-func (e *memoryEventStore[T]) appendLocked(item T, sizes []int, index int) {
+func (e *memoryEventStore[T]) appendLocked(item T, size int, sized bool) {
 	e.lastOffset++
 
 	entry := EventStoreItem[T]{Offset: e.lastOffset, Data: item}
-	if sizes != nil {
-		entry.Size = sizes[index]
+	if sized {
+		entry.Size = size
 		e.totalBytes += int64(entry.Size)
 		entry.Cum = e.totalBytes
 	}
@@ -499,10 +522,45 @@ func (e *memoryEventStore[T]) enforceConsumerLimitsLocked() int64 {
 // consumer is at its own limit). It lets a caller that may wait give a consumer the time to
 // export what it has before deciding to drop (see AddAll for the drop policy).
 func (e *memoryEventStore[T]) AddWhileRoom(data []T) int {
+	if e.sizer == nil {
+		e.mutex.Lock()
+		defer e.mutex.Unlock()
+
+		room := e.roomLocked(len(data))
+		for _, d := range data[:max(room, 0)] {
+			e.appendLocked(d, 0, false)
+		}
+
+		return max(room, 0)
+	}
+
+	// the sizes are computed outside of the lock, for the events that fit: a concurrent add may take part of the
+	// room meanwhile, then fewer events are added (the caller asks again for the rest)
+	e.mutex.Lock()
+	room := e.roomLocked(len(data))
+	e.mutex.Unlock()
+
+	if room <= 0 {
+		return 0
+	}
+
+	sizes := e.sizesOf(data[:room])
+
 	e.mutex.Lock()
 	defer e.mutex.Unlock()
 
-	room := int64(len(data))
+	room = min(room, e.roomLocked(room))
+	for i, d := range data[:max(room, 0)] {
+		e.appendLocked(d, sizes[i], true)
+	}
+
+	return max(room, 0)
+}
+
+// roomLocked is the number of events, at most want, that the store and its consumers have room for.
+// WARNING: please call this function only in a function that has locked the mutex first.
+func (e *memoryEventStore[T]) roomLocked(want int) int {
+	room := int64(want)
 	if e.maxEvents > 0 && int64(len(e.events)) >= e.maxEvents {
 		e.cleanQueueLocked()
 	}
@@ -515,16 +573,6 @@ func (e *memoryEventStore[T]) AddWhileRoom(data []T) int {
 		if c.limit > 0 {
 			room = min(room, c.limit-(e.lastOffset-c.Offset))
 		}
-	}
-
-	if room <= 0 {
-		return 0
-	}
-
-	sizes := e.sizesOf(data[:room])
-
-	for i, d := range data[:room] {
-		e.appendLocked(d, sizes, i)
 	}
 
 	return int(room)
@@ -635,6 +683,9 @@ func (e *memoryEventStore[T]) CleanQueue() {
 	e.purgeQueue()
 }
 
+// minRetainedCapacity is the capacity of the array of an empty store that is kept; a bigger one is released.
+const minRetainedCapacity = 1024
+
 // cleanQueueLocked is purgeQueue for a caller that holds the mutex.
 func (e *memoryEventStore[T]) cleanQueueLocked() {
 	if len(e.events) == 0 {
@@ -666,6 +717,14 @@ func (e *memoryEventStore[T]) cleanQueueLocked() {
 
 	removed := i + 1
 	remaining := len(e.events) - removed
+	if remaining == 0 && cap(e.events) <= minRetainedCapacity {
+		// everything is consumed: keep the array for the next events instead of walking forward in it
+		clear(e.events)
+		e.events = e.events[:0]
+
+		return
+	}
+
 	// A plain reslice keeps the whole backing array (and the removed events it references)
 	// alive, so we release the removed events and copy the rest in a right-sized array when
 	// more than half of the array is waste.
