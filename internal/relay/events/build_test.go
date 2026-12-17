@@ -9,6 +9,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"google.golang.org/api/option"
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/azureexporter"
@@ -271,6 +272,40 @@ func TestBuilder_GoogleCredentialsBecomeAClientOption(t *testing.T) {
 		inner[*pubsubexporterv2.Exporter](t, &built[1]).Options,
 		1,
 	)
+}
+
+// The kind of the credentials decides how the client reads them: a credential file of another kind than a service
+// account (workload identity federation, an authorized user) is not read as one.
+func TestBuilder_GoogleCredentialsKeepTheirType(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		creds string
+		want  option.CredentialsType
+	}{
+		{name: "service account", creds: `{"type":"service_account"}`, want: option.ServiceAccount},
+		{name: "workload identity federation", creds: `{"type":"external_account"}`, want: option.ExternalAccount},
+		{name: "authorized user", creds: `{"type":"authorized_user"}`, want: option.AuthorizedUser},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			body := connections + "exporters:\n  gcs: {kind: googleStorage, bucket: b, googleCredentials: {fromEnv: CREDS}}\n" +
+				"  ps: {kind: pubsub, projectId: p, topic: t, googleCredentials: {fromEnv: CREDS}}\n"
+			cfg, opts := parseDoc(t, body, map[string]string{"CREDS": tt.creds})
+
+			built, err := events.Builder{Secrets: opts}.Exporters(context.Background(), events.SpecsFrom(cfg))
+			require.NoError(t, err)
+			require.Len(t, built, 2)
+
+			want := []option.ClientOption{option.WithAuthCredentialsJSON(tt.want, []byte(tt.creds))}
+			assert.Equal(t, want, inner[*gcstorageexporter.Exporter](t, &built[0]).Options)
+			assert.Equal(t, want, inner[*pubsubexporterv2.Exporter](t, &built[1]).Options)
+		})
+	}
 }
 
 func TestBuilder_AWSExportersTakeTheirClientFromTheFactory(t *testing.T) {

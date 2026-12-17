@@ -59,7 +59,7 @@ func runInitRetrieverTests(t *testing.T, tests []initRetrieverCase) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := initretriever.Retriever(tt.conf, tt.opts...)
+			got, err := initretriever.Retriever(t.Context(), tt.conf, tt.opts...)
 			tt.wantErr(t, err)
 
 			if err == nil {
@@ -605,7 +605,7 @@ func TestRetriever_Environment(t *testing.T) {
 				t.Setenv(key, strings.ReplaceAll(value, "{dir}", dir))
 			}
 
-			_, err := initretriever.Retriever(tt.conf)
+			_, err := initretriever.Retriever(t.Context(), tt.conf)
 
 			require.ErrorContains(t, err, tt.wantErr)
 		})

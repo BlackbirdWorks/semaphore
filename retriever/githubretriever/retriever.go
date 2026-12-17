@@ -157,7 +157,10 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 		return nil, err
 	}
 
-	defer func() { _ = resp.Body.Close() }()
+	defer func() {
+		httpclient.Drain(resp.Body)
+		_ = resp.Body.Close()
+	}()
 
 	checkResponseErrorErr := r.checkResponseError(resp, requestURL)
 	if checkResponseErrorErr != nil {
@@ -188,6 +191,7 @@ func (r *Retriever) fetchWithRetry(ctx context.Context, requestURL, token string
 	}
 
 	if resp.StatusCode == http.StatusUnauthorized && r.isAppAuth() {
+		httpclient.Drain(resp.Body)
 		_ = resp.Body.Close()
 
 		r.invalidateCachedToken()
@@ -311,7 +315,10 @@ func (r *Retriever) mintInstallationToken(ctx context.Context) (string, time.Tim
 	if err != nil {
 		return "", time.Time{}, fmt.Errorf("request GitHub access token: %w", err)
 	}
-	defer func() { _ = resp.Body.Close() }()
+	defer func() {
+		httpclient.Drain(resp.Body)
+		_ = resp.Body.Close()
+	}()
 
 	if resp.StatusCode != http.StatusCreated {
 		// GitHub explains the failure in the body (bad app id, suspended installation, clock skew...).

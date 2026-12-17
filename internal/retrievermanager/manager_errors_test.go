@@ -178,7 +178,11 @@ func TestManagerInitFailsWhenARetrieverCannotInitialise(t *testing.T) {
 	t.Parallel()
 
 	m := newErrorManager(&initFailingRetriever{}, retrievermanager.ManagerConfig{FileFormat: protocol.FormatJSON})
-	assert.ErrorContains(t, m.Init(context.Background()), "error while initializing the retrievers")
+	err := m.Init(context.Background())
+	require.ErrorContains(t, err, "error while initializing the retrievers")
+	// the cause and the retriever that failed are in the error, and errors.Is reaches the cause.
+	require.ErrorIs(t, err, errNo)
+	assert.ErrorContains(t, err, "retriever *retrievermanager_test.initFailingRetriever: no")
 }
 
 type initFailingRetriever struct{ countingRetriever }
