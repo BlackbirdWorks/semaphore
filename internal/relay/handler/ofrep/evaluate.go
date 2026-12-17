@@ -710,24 +710,40 @@ func writeJSON(w http.ResponseWriter, code int, v any) error {
 // the fields of a [model.RelayMetadata]: no map is built.
 func (h *EvaluateCtrl) bulkMetadata(val *flagstate.FlagState) (map[string]any, model.RelayMetadata) {
 	metadata := val.Metadata
+	defaultRule, status := h.bulkKeys(val)
 
-	if !h.legacyMetadataOnly {
-		defaultRule := val.Reason == flagdef.ReasonDefault
-		status := reportedStatus(val.SegmentStatus)
-
-		if defaultRule || status != model.SegmentStatusNone {
-			if name, relayOnly := relayKeysOnly(metadata); relayOnly {
-				return nil, model.RelayMetadata{EvaluatedRuleName: name, DefaultRule: defaultRule, SegmentStatus: status}
-			}
-
-			metadata = val.MetadataWithStatus()
-
-			if defaultRule {
-				// the map of a state can be shared by its flag: the key goes into a copy
-				metadata = flagstate.WithDefaultRule(metadata)
+	if defaultRule || status != model.SegmentStatusNone {
+		name, relayOnly := relayKeysOnly(metadata)
+		if relayOnly {
+			return nil, model.RelayMetadata{
+				EvaluatedRuleName: name, DefaultRule: defaultRule, SegmentStatus: status,
 			}
 		}
+
+		metadata = withBulkKeys(val, defaultRule)
 	}
 
 	return documentMetadata(metadata, false), model.RelayMetadata{}
+}
+
+// bulkKeys is what a bulk answer adds to the metadata of a flag: whether the default rule answered after the
+// targeting rules, and the status of the segment lookups when they were not healthy. It adds nothing when the Semaphore
+// metadata is disabled.
+func (h *EvaluateCtrl) bulkKeys(val *flagstate.FlagState) (bool, model.SegmentStatus) {
+	if h.legacyMetadataOnly {
+		return false, model.SegmentStatusNone
+	}
+
+	return val.Reason == flagdef.ReasonDefault, reportedStatus(val.SegmentStatus)
+}
+
+// withBulkKeys is the metadata of a state with the keys of a bulk answer: the map of a state can be shared by its flag,
+// so the keys go into a copy.
+func withBulkKeys(val *flagstate.FlagState, defaultRule bool) map[string]any {
+	metadata := val.MetadataWithStatus()
+	if defaultRule {
+		metadata = flagstate.WithDefaultRule(metadata)
+	}
+
+	return metadata
 }
