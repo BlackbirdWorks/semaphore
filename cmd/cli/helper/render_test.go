@@ -107,8 +107,11 @@ func TestRenderLine(t *testing.T) {
 			want:  "  INFO    red",
 		},
 		{
-			name: "colour in the text is kept and restored", level: helper.InfoLevel, text: "\x1b[31mred\x1b[0m!", withColor: true,
-			want: "\x1b[30;46m  INFO   \x1b[0m \x1b[96m\x1b[31mred\x1b[0m\x1b[96m!\x1b[0m",
+			name:      "colour in the text is kept and restored",
+			level:     helper.InfoLevel,
+			text:      "\x1b[31mred\x1b[0m!",
+			withColor: true,
+			want:      "\x1b[30;46m  INFO   \x1b[0m \x1b[96m\x1b[31mred\x1b[0m\x1b[96m!\x1b[0m",
 		},
 		{name: "unfinished sequence stays", level: helper.InfoLevel, text: "\x1b[3x", want: "  INFO    \x1b[3x"},
 	}
