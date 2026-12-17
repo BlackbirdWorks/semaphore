@@ -160,19 +160,7 @@ func (c *Core) assemble(ctx context.Context, cfg *bootstrap.Config, deps *Deps) 
 		flagdef.WithSpanRefusals(cfg.Observability.Tracing.SpanAttributes.Refusals()),
 	)
 	engineHooks := deps.Hooks
-	afterRound := engineHooks.AfterRound
-	engineHooks.AfterRound = func(res flagruntime.RoundResult) {
-		c.recordRound(ctx, &res)
-		c.reloads.RecordRejected(&res, c.holder.Load().Status.Objects)
-
-		if c.writer != nil {
-			c.writer.Decided(&res, c.holder.Load().Status.Objects)
-		}
-
-		if afterRound != nil {
-			afterRound(res)
-		}
-	}
+	engineHooks.AfterRound = c.afterRound(ctx, engineHooks.AfterRound)
 
 	c.engine, err = c.newEngine(ctx, cfg, deps, engineHooks)
 	if err != nil {
@@ -376,6 +364,33 @@ func (c *Core) registerSegmentSeries(ctx context.Context) {
 	}
 
 	c.segObsRegistered = true
+}
+
+// afterRound is the hook of the engine at the end of a round: it reports the round, then calls the hook of the
+// caller. The build ends when New returns, and the hook runs for as long as the core does: it reports with the context
+// of Run (see [Core.roundCtx]), the values of the build until Run starts.
+func (c *Core) afterRound(build context.Context, next func(flagruntime.RoundResult)) func(flagruntime.RoundResult) {
+	started := context.WithoutCancel(build)
+	c.roundCtx.Store(&started)
+	c.record = c.recordCurrentRound // called through the field: the hook has no context of its own to pass
+
+	return func(res flagruntime.RoundResult) {
+		c.record(&res)
+		c.reloads.RecordRejected(&res, c.holder.Load().Status.Objects)
+
+		if c.writer != nil {
+			c.writer.Decided(&res, c.holder.Load().Status.Objects)
+		}
+
+		if next != nil {
+			next(res)
+		}
+	}
+}
+
+// recordCurrentRound records a round with the context that [Core.roundCtx] holds: the hook of the engine has none.
+func (c *Core) recordCurrentRound(res *flagruntime.RoundResult) {
+	c.recordRound(*c.roundCtx.Load(), res)
 }
 
 // recordRound counts a round, then follows the live segments of the generation that it applied.

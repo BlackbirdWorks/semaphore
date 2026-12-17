@@ -439,7 +439,8 @@ func (w *watcher) read(ctx context.Context, changes *mongo.ChangeStream) outcome
 	streamCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	restart := w.restartOnGrowth(streamCtx, cancel)
+	restart, joinGrowth := w.restartOnGrowth(streamCtx, cancel)
+	defer joinGrowth()
 
 	for empty := 0; ; {
 		if changes.TryNext(streamCtx) {
@@ -465,6 +466,8 @@ func (w *watcher) read(ctx context.Context, changes *mongo.ChangeStream) outcome
 		}
 	}
 
+	joinGrowth() // the watcher of the growth is over: it can neither set restart nor take the signal after this
+
 	if restart.Load() && ctx.Err() == nil {
 		out.restart = true
 
@@ -483,20 +486,29 @@ func (w *watcher) read(ctx context.Context, changes *mongo.ChangeStream) outcome
 }
 
 // restartOnGrowth ends the stream (it cancels its context) when the store reads a collection that the pipeline of the
-// stream does not name, and tells that it did.
-func (w *watcher) restartOnGrowth(ctx context.Context, cancel context.CancelFunc) *atomic.Bool {
-	var restart atomic.Bool
+// stream does not name, and tells that it did. The returned function stops the watcher and waits until it has
+// returned; it may be called more than once.
+func (w *watcher) restartOnGrowth(ctx context.Context, cancel context.CancelFunc) (*atomic.Bool, func()) {
+	var (
+		restart atomic.Bool
+		wg      sync.WaitGroup
+	)
 
-	go func() {
+	watchCtx, stopWatch := context.WithCancel(ctx)
+
+	wg.Go(func() {
 		select {
 		case <-w.store.grown:
 			restart.Store(true)
 			cancel()
-		case <-ctx.Done():
+		case <-watchCtx.Done():
 		}
-	}()
+	})
 
-	return &restart
+	return &restart, func() {
+		stopWatch()
+		wg.Wait()
+	}
 }
 
 // healthy records that the stream lives: the failures and the outage that came before it are over.

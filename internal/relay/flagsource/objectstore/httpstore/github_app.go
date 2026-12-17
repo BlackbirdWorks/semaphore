@@ -1,9 +1,11 @@
 package httpstore
 
 import (
+	"bytes"
 	"context"
 	"crypto/rsa"
 	"crypto/x509"
+	"encoding/json/jsontext"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -22,7 +24,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
-	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
@@ -103,11 +105,10 @@ func NewGitHubAppTokens(
 	return &GitHubAppTokens{key: key, now: now, address: address, appID: appID}, nil
 }
 
-// tokenFlight is the exchange that is in progress. done is closed when it ended; err is its result; started is the
-// elapsed time at which it began.
+// tokenFlight is the exchange that is in progress. done is closed when it ended; started is the elapsed time at which
+// it began.
 type tokenFlight struct {
 	started time.Time
-	err     error
 	done    chan struct{}
 }
 
@@ -256,7 +257,9 @@ func (t *GitHubAppTokens) run(
 	t.mu.Lock()
 	defer t.mu.Unlock()
 
-	t.next = flight.started.Add(appRetryDelay)
+	// the interval starts when the exchange ends, drain of its body included: a slow body must not use it up, or the
+	// waiters of this flight would start another exchange instead of receiving its answer
+	t.next = t.elapsed().Add(appRetryDelay)
 
 	if err != nil {
 		t.lastErr = err
@@ -267,7 +270,6 @@ func (t *GitHubAppTokens) run(
 		t.lastErr = nil
 	}
 
-	flight.err = err
 	t.flight = nil
 
 	close(flight.done)
@@ -301,7 +303,10 @@ func (t *GitHubAppTokens) exchange(
 		return grant{}, fmt.Errorf("%w", storekit.TransportFailure(err))
 	}
 
-	defer func() { _ = resp.Body.Close() }()
+	defer func() {
+		httpclient.Drain(resp.Body)
+		_ = resp.Body.Close()
+	}()
 
 	if resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusOK {
 		return grant{}, exchangeStatus(resp, hadToken, now)
@@ -345,18 +350,19 @@ func notAToken() error {
 // accept reads the answer of the exchange. The error text never holds the body. An answer without an expiry is
 // refused: GitHub always sends one.
 func accept(body io.Reader, now time.Time) (grant, error) {
-	var answer map[string]any
-
 	raw, err := boundedio.Read(body, appMaxBody)
-	if err != nil || jsonkit.Unmarshal(raw, &answer) != nil {
+	if err != nil {
 		return grant{}, notAToken()
 	}
 
-	// the keys are the ones of the GitHub answer
-	token, _ := answer["token"].(string)
-	expiresText, _ := answer["expires_at"].(string)
+	answer, err := readInstallationToken(raw)
+	if err != nil {
+		return grant{}, notAToken()
+	}
 
-	expires, err := time.Parse(time.RFC3339, expiresText)
+	token := answer.token
+
+	expires, err := time.Parse(time.RFC3339, answer.expiresAt)
 	if err != nil || token == "" || !expires.After(now) || storekit.CheckHTTPHeaderValue(token) != nil ||
 		strings.TrimSpace(token) != token {
 		return grant{}, notAToken()
@@ -364,3 +370,87 @@ func accept(body io.Reader, now time.Time) (grant, error) {
 
 	return grant{token: storekit.NewSecret(token), expires: expires}, nil
 }
+
+// installationToken holds the two members of the GitHub answer that the exchange uses.
+type installationToken struct {
+	token     string
+	expiresAt string
+}
+
+// readInstallationToken reads the members "token" and "expires_at" of the GitHub answer and skips the others. It
+// reads tokens, not a tagged struct: the wire name expires_at is not a name the tag rules of this repository accept.
+// A member that is not a string reads as empty, and a repeated member keeps its last value whatever its type, so
+// a repeated member whose last value is not a string leaves it empty.
+func readInstallationToken(raw []byte) (installationToken, error) {
+	dec := jsontext.NewDecoder(
+		bytes.NewReader(raw), jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true),
+	)
+
+	var answer installationToken
+
+	open, err := dec.ReadToken()
+	if err != nil || open.Kind() != '{' {
+		return installationToken{}, errNotAnObject
+	}
+
+	for dec.PeekKind() != '}' {
+		name, nameErr := dec.ReadToken()
+		if nameErr != nil {
+			return installationToken{}, fmt.Errorf("reading a member name: %w", nameErr)
+		}
+
+		target := answer.target(name.String())
+		if target == nil {
+			err = dec.SkipValue()
+			if err != nil {
+				return installationToken{}, fmt.Errorf("skipping a member: %w", err)
+			}
+
+			continue
+		}
+
+		if dec.PeekKind() != '"' {
+			err = dec.SkipValue()
+			if err != nil {
+				return installationToken{}, fmt.Errorf("skipping a member: %w", err)
+			}
+
+			*target = ""
+
+			continue
+		}
+
+		value, valueErr := dec.ReadToken()
+		if valueErr != nil {
+			return installationToken{}, fmt.Errorf("reading a member: %w", valueErr)
+		}
+
+		*target = value.String()
+	}
+
+	_, err = dec.ReadToken() // the closing brace
+	if err != nil {
+		return installationToken{}, fmt.Errorf("reading the end of the object: %w", err)
+	}
+
+	_, err = dec.ReadToken()
+	if !errors.Is(err, io.EOF) {
+		return installationToken{}, errNotAnObject
+	}
+
+	return answer, nil
+}
+
+// target is the field that holds the member of that name, nil for a member the exchange does not use.
+func (a *installationToken) target(name string) *string {
+	switch name {
+	case "token":
+		return &a.token
+	case "expires_at":
+		return &a.expiresAt
+	default:
+		return nil
+	}
+}
+
+var errNotAnObject = errors.New("the answer is not one JSON object")

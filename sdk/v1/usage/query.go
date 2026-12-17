@@ -367,7 +367,7 @@ func (c *Client) FlagsHourly(ctx context.Context, sel ...Selector) ([]FlagSeries
 		return nil, err
 	}
 
-	return c.retained(ctx, Hour, c.hourly, DefaultHourlyRetention, sel)
+	return c.retained(ctx, Hour, c.current().hourly, DefaultHourlyRetention, sel)
 }
 
 // FlagsDaily is every daily bucket that the retention keeps, up to the current day.
@@ -380,7 +380,7 @@ func (c *Client) FlagsDaily(ctx context.Context, sel ...Selector) ([]FlagSeries,
 		return nil, err
 	}
 
-	return c.retained(ctx, Day, c.daily, DefaultDailyRetention, sel)
+	return c.retained(ctx, Day, c.current().daily, DefaultDailyRetention, sel)
 }
 
 func (c *Client) retained(
@@ -389,11 +389,6 @@ func (c *Client) retained(
 	keep := fallback
 	if told.known {
 		keep = told.d
-	}
-
-	err := c.ready(ctx)
-	if err != nil {
-		return nil, err
 	}
 
 	now := c.nowUTC()
@@ -560,9 +555,10 @@ func (c *Client) Horizon(ctx context.Context) (time.Time, error) {
 		return time.Time{}, err
 	}
 
-	if !c.lastUsed.known || c.lastUsed.d <= 0 {
+	lastUsed := c.current().lastUsed // one read: the learned set may be published meanwhile
+	if !lastUsed.known || lastUsed.d <= 0 {
 		return time.Time{}, nil // unknown, or the writer never prunes
 	}
 
-	return c.nowUTC().Add(-c.lastUsed.d), nil
+	return c.nowUTC().Add(-lastUsed.d), nil
 }

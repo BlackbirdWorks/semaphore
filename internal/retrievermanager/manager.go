@@ -288,19 +288,19 @@ func (m *Manager) ForceRefresh(ctx context.Context) bool {
 // A retriever that fails to initialize is appended to the onErrorRetriever slice.
 func (m *Manager) initRetrievers(ctx context.Context, retrieversToInit []retriever.Managed) error {
 	m.onErrorRetriever = make([]retriever.Retriever, 0)
+
+	var initErrs []error
+
 	for _, managed := range retrieversToInit {
-		if managed.Init(ctx, m.config.Name) != nil {
+		err := managed.Init(ctx, m.config.Name)
+		if err != nil {
 			m.onErrorRetriever = append(m.onErrorRetriever, managed.Source)
+			initErrs = append(initErrs, fmt.Errorf("retriever %T: %w", managed.Source, err))
 		}
 	}
 
-	return m.checkInitializationErrors()
-}
-
-// checkInitializationErrors returns an error if any retrievers failed to initialize.
-func (m *Manager) checkInitializationErrors() error {
-	if len(m.onErrorRetriever) > 0 {
-		return fmt.Errorf("%w: %v", errErrorWhileInitializingThe, m.onErrorRetriever)
+	if len(initErrs) > 0 {
+		return fmt.Errorf("%w: %w", errErrorWhileInitializingThe, errors.Join(initErrs...))
 	}
 
 	return nil

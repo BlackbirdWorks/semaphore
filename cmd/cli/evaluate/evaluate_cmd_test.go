@@ -405,7 +405,9 @@ func TestCmdEvaluate_CheckModeAndValidation(t *testing.T) {
 				protocol.FormatYAML,
 			},
 			wantErr: assert.Error,
-			expectedErr: "impossible to init retriever: connecting to MongoDB: error parsing uri: " +
+			expectedErr: "initializing the evaluation client: impossible to initialize the retrievers, " +
+				"please check your configuration: error while initializing the retrievers: " +
+				"retriever *mongodbretriever.Retriever: connecting to MongoDB: error parsing uri: " +
 				"invalid connection string",
 		},
 		{
@@ -460,6 +462,19 @@ func TestCmdEvaluate_Validation(t *testing.T) {
 
 	runCmdEvaluateTests(t, []cmdEvaluateCase{
 		{
+			name: "should refuse an invalid evaluation context before it reads the retriever",
+			args: []string{
+				kindFlag,
+				"file",
+				pathFlag,
+				"testdata/this-file-does-not-exist.yaml",
+				ctxFlag,
+				"{not json",
+			},
+			wantErr:     assert.Error,
+			expectedErr: "parsing the evaluation context",
+		},
+		{
 			name: "should return an initialization error if postgres uri is invalid",
 			args: []string{
 				kindFlag,
@@ -478,8 +493,10 @@ func TestCmdEvaluate_Validation(t *testing.T) {
 				protocol.FormatYAML,
 			},
 			wantErr: assert.Error,
-			expectedErr: "impossible to init retriever: creating the PostgreSQL pool: cannot parse `inv4lid`: " +
-				"failed to parse as keyword/value (invalid keyword/value)",
+			expectedErr: "initializing the evaluation client: impossible to initialize the retrievers, " +
+				"please check your configuration: error while initializing the retrievers: " +
+				"retriever *postgresqlretriever.Retriever: creating the PostgreSQL pool: " +
+				"cannot parse `inv4lid`: failed to parse as keyword/value (invalid keyword/value)",
 		},
 		{
 			name: "should return RetrieverConfError with CLI-friendly message when required property is missing",

@@ -2,7 +2,9 @@ package usage
 
 import (
 	"context"
+	"fmt"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/retentions"
@@ -78,13 +80,30 @@ func WithClock(now func() time.Time) Option { return func(c *config) { c.now = n
 // concurrent use and keeps no per-call state. All query logic lives here, so every adapter answers the same way. The
 // zero Client (and a nil one) is not usable but does not panic: every call returns [ErrNilStore].
 type Client struct {
-	store    Store
-	source   retentions.Source
-	now      func() time.Time
+	store   Store
+	source  retentions.Source
+	now     func() time.Time
+	learned atomic.Pointer[retentionSet]
+	flight  *learnFlight // the read of the note that is in progress, nil when none is
+	told    retentionSet // what the options told: never changes
+	learnMu sync.Mutex   // guards flight
+}
+
+// learnFlight is one read of the note of the writer. done is closed when it ended; every caller that came while it
+// ran waits on it, so a failing source is read once for all of them.
+type learnFlight struct {
+	done chan struct{}
+}
+
+// learnTimeout bounds one read of the note: the read does not belong to the caller that started it, so the context of
+// that caller cannot end it.
+const learnTimeout = 30 * time.Second
+
+// retentionSet is the retention of each resolution.
+type retentionSet struct {
 	hourly   retention
 	daily    retention
 	lastUsed retention
-	learn    sync.Once
 }
 
 // New returns a client on the store, which is the adapter that its own package built from the caller's client (for
@@ -100,13 +119,21 @@ func New(backend Store, opts ...Option) *Client {
 	}
 
 	return &Client{
-		store:    backend,
-		now:      cfg.now,
-		hourly:   cfg.hourly,
-		daily:    cfg.daily,
-		lastUsed: cfg.lastUsed,
-		source:   cfg.source,
+		store:  backend,
+		now:    cfg.now,
+		told:   retentionSet{hourly: cfg.hourly, daily: cfg.daily, lastUsed: cfg.lastUsed},
+		source: cfg.source,
 	}
+}
+
+// current is the retentions in use: the told ones, completed with what the source gave once a read of it worked. A set
+// is never changed after it is published, so a call that holds one reads it without a lock.
+func (c *Client) current() retentionSet {
+	if set := c.learned.Load(); set != nil {
+		return *set
+	}
+
+	return c.told
 }
 
 // ready is the error of a client that cannot work: a nil or zero client, or a nil store.
@@ -115,29 +142,76 @@ func (c *Client) ready(ctx context.Context) error {
 		return ErrNilStore
 	}
 
-	if c.source != nil {
-		c.learn.Do(func() { c.learnRetentions(ctx) })
+	if c.source != nil && c.learned.Load() == nil {
+		return c.learnRetentions(ctx)
 	}
 
 	return nil
 }
 
-// learnRetentions fills the retentions that were not told from the note of the writer. It runs once, so a client that
-// is in use never changes a field.
-func (c *Client) learnRetentions(ctx context.Context) {
+// learnRetentions fills the retentions that were not told from the note of the writer. A read that fails, or that
+// finds no note, leaves the client as it was and the next call asks again; the first read that works is the last. The
+// set that it makes is published whole, so a call in use never sees a field change.
+//
+// One read runs at a time, in its own goroutine, and every caller that comes meanwhile waits for it: a source that
+// fails is read once for all of them, and a source that blocks holds no caller past the end of its own context, whose
+// error is returned.
+func (c *Client) learnRetentions(ctx context.Context) error {
+	c.learnMu.Lock()
+
+	if c.learned.Load() != nil {
+		c.learnMu.Unlock()
+
+		return nil
+	}
+
+	flight := c.flight
+	if flight == nil {
+		flight = &learnFlight{done: make(chan struct{})}
+		c.flight = flight
+
+		go c.readNote(context.WithoutCancel(ctx), flight)
+	}
+
+	c.learnMu.Unlock()
+
+	select {
+	case <-flight.done:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("waiting for the retentions of the writer: %w", ctx.Err())
+	}
+}
+
+// readNote is the read of the flight. It publishes the learned set when the read works, then ends the flight.
+func (c *Client) readNote(ctx context.Context, flight *learnFlight) {
+	defer func() {
+		c.learnMu.Lock()
+		c.flight = nil
+		c.learnMu.Unlock()
+		close(flight.done)
+	}()
+
+	ctx, cancel := context.WithTimeout(ctx, learnTimeout)
+	defer cancel()
+
 	found, ok, err := c.source.Retentions(ctx)
 	if err != nil || !ok {
 		return
 	}
 
-	for _, set := range []struct {
+	set := c.told
+
+	for _, fill := range []struct {
 		told *retention
 		d    time.Duration
-	}{{&c.hourly, found.Hourly}, {&c.daily, found.Daily}, {&c.lastUsed, found.LastUsed}} {
-		if !set.told.known {
-			*set.told = retention{d: set.d, known: true}
+	}{{&set.hourly, found.Hourly}, {&set.daily, found.Daily}, {&set.lastUsed, found.LastUsed}} {
+		if !fill.told.known {
+			*fill.told = retention{d: fill.d, known: true}
 		}
 	}
+
+	c.learned.Store(&set)
 }
 
 // nowUTC reads the clock once.

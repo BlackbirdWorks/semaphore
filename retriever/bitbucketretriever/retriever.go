@@ -76,7 +76,10 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("fetch Bitbucket file: %w", err)
 	}
-	defer func() { _ = resp.Body.Close() }()
+	defer func() {
+		httpclient.Drain(resp.Body)
+		_ = resp.Body.Close()
+	}()
 
 	r.updateRateLimit(resp.Header)
 

@@ -89,7 +89,7 @@ func NewWithContext(ctx context.Context, given *Config) (*Client, error) {
 	}
 
 	retrieverManager, err := initializeRetrieverManager(ctx, &config, client.evaluationService)
-	if err != nil && (client.retrieverManager == nil || !config.StartWithRetrieverError) {
+	if err != nil && (retrieverManager == nil || !config.StartWithRetrieverError) {
 		return nil, err
 	}
 

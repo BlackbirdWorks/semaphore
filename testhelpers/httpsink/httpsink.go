@@ -39,14 +39,25 @@ func New(tb testing.TB, status int) *Sink {
 	tb.Helper()
 
 	sink := &Sink{}
-	// Not httptest.NewServer: its Close drops the idle connections of http.DefaultTransport, which parallel tests
-	// share, and a request of another test that runs at that moment fails with "CloseIdleConnections called".
+	sink.URL = Serve(tb, sink.handler(status))
+
+	return sink
+}
+
+// Serve starts an endpoint with the handler, stops it with the test and returns its URL.
+//
+// It is not httptest.NewServer: the Close of that one drops the idle connections of [http.DefaultTransport], which
+// parallel tests share, and a request of another test that runs at that moment fails with
+// "CloseIdleConnections called".
+func Serve(tb testing.TB, handler http.Handler) string {
+	tb.Helper()
+
 	var lc net.ListenConfig
 
 	listener, err := lc.Listen(context.Background(), "tcp", "127.0.0.1:0")
 	require.NoError(tb, err)
 
-	server := &http.Server{ReadHeaderTimeout: time.Minute, Handler: sink.handler(status)}
+	server := &http.Server{ReadHeaderTimeout: time.Minute, Handler: handler}
 
 	done := make(chan struct{})
 
@@ -62,9 +73,7 @@ func New(tb testing.TB, status int) *Sink {
 		<-done
 	})
 
-	sink.URL = "http://" + listener.Addr().String()
-
-	return sink
+	return "http://" + listener.Addr().String()
 }
 
 // Requests returns the requests received so far, oldest first.

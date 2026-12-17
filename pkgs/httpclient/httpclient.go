@@ -59,16 +59,35 @@ func IdleCloserOf(base http.RoundTripper) func() {
 // MaxDrain is the most that [Drain] reads from a body that the caller did not read to the end.
 const MaxDrain = 64 << 10
 
-// Drain reads what is left of body, up to [MaxDrain] bytes. A client reuses its connection only when the body was read
-// to the end before the close, and the bound keeps a peer that never stops sending from holding the caller: past it the
-// close drops the connection. Call it before closing the body of every answer:
+// MaxDrainTime is the longest that [Drain] waits for a body that the caller did not read to the end.
+const MaxDrainTime = 250 * time.Millisecond
+
+// Drain reads what is left of body, up to [MaxDrain] bytes and for at most [MaxDrainTime]. A client reuses its
+// connection only when the body was read to the end before the close; the two bounds keep a peer that never stops
+// sending, or that sends a byte at a time, from holding the caller: past either one Drain returns and the close drops
+// the connection. Call it before closing the body of every answer:
 //
 //	defer func() {
 //		httpclient.Drain(resp.Body)
 //		_ = resp.Body.Close()
 //	}()
 //
-// The close stays at the call site, where the linter that looks for an unclosed body can see it.
+// The close stays at the call site, where the linter that looks for an unclosed body can see it, and it is also what
+// ends a read that Drain left behind at the time bound: the read stops at once when the body is closed.
 func Drain(body io.Reader) {
-	_, _ = io.CopyN(io.Discard, body, MaxDrain)
+	done := make(chan struct{})
+
+	go func() {
+		defer close(done)
+
+		_, _ = io.CopyN(io.Discard, body, MaxDrain)
+	}()
+
+	timer := time.NewTimer(MaxDrainTime)
+	defer timer.Stop()
+
+	select {
+	case <-done:
+	case <-timer.C:
+	}
 }
