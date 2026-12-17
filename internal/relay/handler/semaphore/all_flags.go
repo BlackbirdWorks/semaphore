@@ -59,7 +59,7 @@ func (h *AllFlags) Handler(w http.ResponseWriter, r *http.Request) error {
 	ctx, span := h.tracing.StartSpan(r.Context(), "AllFlagsState")
 	defer span.End()
 
-	flagset, httpErr := helper.RequestFlagSet(ctx, h.flagsetManager, helper.APIKey(r))
+	flagset, httpErr := helper.RequestFlagSetOf(r, h.flagsetManager)
 	if httpErr != nil {
 		return fmt.Errorf("getting the flag set of all flags: %w", httpErr)
 	}

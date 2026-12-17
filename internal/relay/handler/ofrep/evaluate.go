@@ -128,7 +128,7 @@ func (h *EvaluateCtrl) Evaluate(w http.ResponseWriter, r *http.Request) error {
 	ctx, span := h.tracing.StartSpan(r.Context(), "flagEvaluation")
 	defer span.End()
 
-	flagset, httpErr := helper.RequestFlagSet(ctx, h.flagsetManager, helper.APIKey(r))
+	flagset, httpErr := helper.RequestFlagSetOf(r, h.flagsetManager)
 	if httpErr != nil {
 		return fmt.Errorf("getting the flag set of the evaluation: %w", flagSetError(httpErr))
 	}
@@ -206,7 +206,7 @@ func (h *EvaluateCtrl) BulkEvaluate(w http.ResponseWriter, r *http.Request) erro
 	ctx, span := h.tracing.StartSpan(r.Context(), "AllFlagsState")
 	defer span.End()
 
-	flagset, httpErr := helper.RequestFlagSet(ctx, h.flagsetManager, helper.APIKey(r))
+	flagset, httpErr := helper.RequestFlagSetOf(r, h.flagsetManager)
 	if httpErr != nil {
 		return fmt.Errorf("getting the flag set of the bulk evaluation: %w", flagSetError(httpErr))
 	}
