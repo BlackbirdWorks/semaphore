@@ -268,7 +268,9 @@ func (h *FlagConfigurationAPICtrl) Handle(
 
 	// the flags are encoded once for the flag set: the body is assembled from those encodings
 	if out, listed, built := storedConfiguration(flagset, reqBody.Flags); built {
-		span.SetAttributes(attribute.Int("flagConfiguration.configurationSize", listed))
+		if span.IsRecording() {
+			span.SetAttributes(attribute.Int("flagConfiguration.configurationSize", listed))
+		}
 
 		return out, nil
 	}
@@ -307,7 +309,9 @@ func (h *FlagConfigurationAPICtrl) Handle(
 		flags = withSegments(flags, user)
 	}
 
-	span.SetAttributes(attribute.Int("flagConfiguration.configurationSize", len(flags)))
+	if span.IsRecording() {
+		span.SetAttributes(attribute.Int("flagConfiguration.configurationSize", len(flags)))
+	}
 
 	return encodedConfiguration(flagset, flags), nil
 }

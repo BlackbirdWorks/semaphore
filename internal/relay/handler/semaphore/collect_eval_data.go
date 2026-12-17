@@ -105,7 +105,9 @@ func (h *CollectEvalData) Handle(ctx context.Context, input *CollectEvalDataInpu
 		)
 	}
 
-	span.SetAttributes(attribute.Int("collectEventData.eventCollectionSize", len(events)))
+	if span.IsRecording() {
+		span.SetAttributes(attribute.Int("collectEventData.eventCollectionSize", len(events)))
+	}
 
 	// The flag set is looked up after the body is read, not taken from the authentication: the events are
 	// acknowledged to the flag set, which must not have been closed by a reload while the body was received.
@@ -162,10 +164,12 @@ func (h *CollectEvalData) Handle(ctx context.Context, input *CollectEvalDataInpu
 			slog.Int("creationDateInMilliseconds", millis))
 	}
 
-	span.SetAttributes(attribute.Int("collectEventData.trackingCollectionSize", counterTracking))
-	span.SetAttributes(
-		attribute.Int("collectEventData.evaluationCollectionSize", counterEvaluation),
-	)
+	if span.IsRecording() {
+		span.SetAttributes(
+			attribute.Int("collectEventData.trackingCollectionSize", counterTracking),
+			attribute.Int("collectEventData.evaluationCollectionSize", counterEvaluation),
+		)
+	}
 	h.metrics.IncCollectEvalData(float64(len(events)))
 
 	filter.report()

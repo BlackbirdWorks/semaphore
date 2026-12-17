@@ -419,9 +419,11 @@ func (h *EvaluateCtrl) noteBulk(
 		countUsageList(flagset, flagList)
 	}
 
-	span.SetAttributes(
-		attribute.Int("AllFlagsState.numberEvaluation", len(response.Flags)),
-	)
+	if span.IsRecording() {
+		span.SetAttributes(
+			attribute.Int("AllFlagsState.numberEvaluation", len(response.Flags)),
+		)
+	}
 
 	if h.eventStream.IsEnabled() {
 		response.EventStreams = h.buildEventStreams(r)
