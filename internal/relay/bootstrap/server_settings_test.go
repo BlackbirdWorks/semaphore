@@ -167,6 +167,13 @@ func TestServerSettings(t *testing.T) {
 			wantErr: "a query or a fragment is not allowed",
 		},
 		{
+			name: "a stream URL with the SSE stream off",
+			doc: settingsBase + "server:\n  streams: {sse: false}\n" +
+				"  ofrepEventStream: {baseUrl: \"https://flags.example.com\"}\n",
+			wantErr: "server.ofrepEventStream.baseUrl (line 8): invalid value: must not be set while " +
+				"server.streams.sse is false",
+		},
+		{
 			name:    "a negative inactivity delay",
 			doc:     settingsBase + "server:\n  ofrepEventStream: {inactivityDelaySec: -1}\n",
 			wantErr: "server.ofrepEventStream.inactivityDelaySec (line 7): invalid value: expected zero or more seconds",

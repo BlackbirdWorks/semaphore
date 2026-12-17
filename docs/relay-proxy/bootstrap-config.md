@@ -207,6 +207,8 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 | `server.ops.pprof.enabled` | boolean | `false` | needs a listener with the role `ops` |
 | `server.ofrepEventStream.baseUrl` | string | none (off) | absolute `http` or `https` URL, no credentials, query or fragment |
 | `server.ofrepEventStream.inactivityDelaySec` | integer | `0` (not advertised) | zero or more |
+| `server.streams.sse` | boolean | `true` | `false` serves no SSE change stream; `server.ofrepEventStream.baseUrl` must then be unset |
+| `server.streams.websocket` | boolean | `true` | `false` serves no WebSocket change stream and no `/ws/v1/flag/change` alias |
 | `server.streams.maxConnections` | integer | `10000` | `0` turns the cap off; see [Change stream limits](stream-limits.md) |
 | `server.streams.reconnectMin` | duration | `1s` | `0s` up to `reconnectMax` |
 | `server.streams.reconnectMax` | duration | `15s` | `0s` turns the reconnect hint off, at most `10m` |

@@ -3659,6 +3659,12 @@
         },
         "Streams": {
             "properties": {
+                "sse": {
+                    "type": "boolean"
+                },
+                "websocket": {
+                    "type": "boolean"
+                },
                 "maxConnections": {
                     "type": "integer",
                     "minimum": 0,

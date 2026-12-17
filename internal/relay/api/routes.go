@@ -248,10 +248,6 @@ func (s *Server) addClientRoutes(routes *routeSet) {
 		WithLogEnabled(s.logger.Enabled)
 	cFlagChangeAPI := semaphore.NewAPIFlagChange(s.flagSets(), s.services.Metrics)
 	cFlagConfiguration := semaphore.NewAPIFlagConfiguration(s.flagSets(), s.services.Metrics, traced)
-	cWsFlagChange := semaphore.NewWsFlagChange(
-		s.services.WebsocketService, s.flagSets(), semaphore.WithPingInterval(s.settings.WebsocketPingInterval))
-	cSSEFlagChange := semaphore.NewSSEFlagChange(s.services.SSEService, s.flagSets()).WithLogEnabled(s.logger.Enabled)
-
 	// /v1: the evaluation API
 	op := optionalKey(userAuth, operationAllFlags(api))
 	routes.raw(op, "/v1/allflags", helper.Handle(cAllFlags.Handler, debug), userAuth.HTTP())
@@ -294,30 +290,48 @@ func (s *Server) addClientRoutes(routes *routeSet) {
 	routes.raw(optionalKey(userAuth, operationOFREPEval(api)), "/ofrep/v1/evaluate/flags/{flagKey}",
 		helper.Handle(cFlagEvalOFREP.Evaluate, debug), userAuth.HTTP())
 
-	// /stream/v1: the streams of flag changes, and the legacy websocket alias
+	s.addStreamRoutes(routes, userAuth)
+}
+
+// addStreamRoutes registers the streams of flag changes that are on: the SSE, the websocket and its legacy alias. A
+// stream that is off has no route and no handler.
+func (s *Server) addStreamRoutes(routes *routeSet, userAuth middleware.KeyAuth) {
+	api := routes.api
+	debug := s.settings.Debug
 	authorize := middleware.StreamAuthorizer(s.keys, s.flagSets(), debug)
-	routes.raw(
-		optionalKey(userAuth, operationWebsocket(api, false)),
-		"/stream/v1/ws/flag/change",
-		helper.Handle(cWsFlagChange.Handler, debug),
-		authorize,
-		middleware.StreamLimiter(s.services.StreamLimiter, stream.TransportWebsocket),
-	)
-	routes.raw(
-		optionalKey(userAuth, operationSSE(api)),
-		"/stream/v1/sse/flag/change",
-		helper.Handle(cSSEFlagChange.Handler, debug),
-		authorize,
-		middleware.StreamLimiter(s.services.StreamLimiter, stream.TransportSSE),
-	)
-	routes.raw(
-		optionalKey(userAuth, operationWebsocket(api, true)),
-		"/ws/v1/flag/change",
-		helper.Handle(cWsFlagChange.LegacyHandler, debug),
-		authorize,
-		middleware.StreamLimiter(s.services.StreamLimiter, stream.TransportWebsocket),
-		middleware.DeprecatedAlias("/stream/v1/ws/flag/change"),
-	)
+
+	if !s.settings.DisableWebsocket {
+		cWsFlagChange := semaphore.NewWsFlagChange(
+			s.services.WebsocketService, s.flagSets(), semaphore.WithPingInterval(s.settings.WebsocketPingInterval))
+
+		routes.raw(
+			optionalKey(userAuth, operationWebsocket(api, false)),
+			"/stream/v1/ws/flag/change",
+			helper.Handle(cWsFlagChange.Handler, debug),
+			authorize,
+			middleware.StreamLimiter(s.services.StreamLimiter, stream.TransportWebsocket),
+		)
+		routes.raw(
+			optionalKey(userAuth, operationWebsocket(api, true)),
+			"/ws/v1/flag/change",
+			helper.Handle(cWsFlagChange.LegacyHandler, debug),
+			authorize,
+			middleware.StreamLimiter(s.services.StreamLimiter, stream.TransportWebsocket),
+			middleware.DeprecatedAlias("/stream/v1/ws/flag/change"),
+		)
+	}
+
+	if !s.settings.DisableSSE {
+		cSSEFlagChange := semaphore.NewSSEFlagChange(s.services.SSEService, s.flagSets()).WithLogEnabled(s.logger.Enabled)
+
+		routes.raw(
+			optionalKey(userAuth, operationSSE(api)),
+			"/stream/v1/sse/flag/change",
+			helper.Handle(cSSEFlagChange.Handler, debug),
+			authorize,
+			middleware.StreamLimiter(s.services.StreamLimiter, stream.TransportSSE),
+		)
+	}
 }
 
 // addOpsRoutes registers the endpoints of the ops listener: the admin API (behind the admin key), the manifest for

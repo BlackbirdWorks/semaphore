@@ -341,6 +341,8 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `server.streams.maxConnections` | integer |  | `10000` | restart | at least 0 |  |
 | `server.streams.reconnectMax` | duration |  | `15s` | restart |  |  |
 | `server.streams.reconnectMin` | duration |  | `1s` | restart |  |  |
+| `server.streams.sse` | boolean |  |  | restart |  |  |
+| `server.streams.websocket` | boolean |  |  | restart |  |  |
 | `server.unixSocketMode` | string |  | `0660` | restart |  |  |
 | `server.unixSocketPath` | string |  |  | restart |  |  |
 | `server.validateFlags` | object |  |  | restart |  |  |

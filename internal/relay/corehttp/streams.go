@@ -60,22 +60,42 @@ type Streams struct {
 	publicClosed atomic.Bool
 }
 
-// NewStreams returns the streams on the stream package services, built with its options. The workers carry the
-// profiler labels of labels, so that what started them can find them (a leak test lists them by label).
-func NewStreams(labels context.Context, opts ...stream.Option) *Streams {
-	limiter := stream.NewLimiter(opts...)
-
-	return NewStreamsWith(&StreamsConfig{
-		Labels: labels,
-		// both services count in the limiter the events that a client skipped because it had a newer state
-		Websocket: stream.NewWebsocketBroker(append(slices.Clone(opts), stream.WithLimiter(limiter))...),
-		// the SSE service counts in the limiter what the metrics of the streams report
-		SSE:     stream.NewSSEBroker(append(slices.Clone(opts), stream.WithLimiter(limiter))...),
-		Limiter: limiter,
-	})
+// Transports say which change streams a relay serves.
+type Transports struct {
+	SSE, Websocket bool
 }
 
-// NewStreamsWith returns the streams on the given services and starts the workers. Call [Streams.Close] to stop them.
+// AllTransports serves both change streams.
+var AllTransports = Transports{SSE: true, Websocket: true}
+
+// NewStreams returns the streams of both transports on the stream package services, built with its options. The
+// workers carry the profiler labels of labels, so that what started them can find them (a leak test lists them by
+// label).
+func NewStreams(labels context.Context, opts ...stream.Option) *Streams {
+	return NewStreamsFor(labels, AllTransports, opts...)
+}
+
+// NewStreamsFor is [NewStreams] for the transports that are on: a transport that is off gets no service, no worker
+// and no queue.
+func NewStreamsFor(labels context.Context, on Transports, opts ...stream.Option) *Streams {
+	limiter := stream.NewLimiter(opts...)
+	cfg := &StreamsConfig{Labels: labels, Limiter: limiter}
+
+	if on.Websocket {
+		// both services count in the limiter the events that a client skipped because it had a newer state
+		cfg.Websocket = stream.NewWebsocketBroker(append(slices.Clone(opts), stream.WithLimiter(limiter))...)
+	}
+
+	if on.SSE {
+		// the SSE service counts in the limiter what the metrics of the streams report
+		cfg.SSE = stream.NewSSEBroker(append(slices.Clone(opts), stream.WithLimiter(limiter))...)
+	}
+
+	return NewStreamsWith(cfg)
+}
+
+// NewStreamsWith returns the streams on the given services and starts the workers. A nil service is a transport that
+// is off. Call [Streams.Close] to stop them.
 func NewStreamsWith(cfg *StreamsConfig) *Streams {
 	var baseLog *slog.Logger
 	if cfg.Labels != nil {
@@ -92,6 +112,18 @@ func NewStreamsWith(cfg *StreamsConfig) *Streams {
 		out.limiter = stream.NewLimiter()
 	}
 
+	if cfg.Websocket != nil {
+		out.startWebsocket(cfg)
+	}
+
+	if cfg.SSE != nil {
+		out.startSSE(cfg)
+	}
+
+	return out
+}
+
+func (out *Streams) startWebsocket(cfg *StreamsConfig) {
 	out.reaper = startReaper(cfg.Labels, cfg.Label+"/reaper")
 	out.lane[0] = startLane(cfg.Labels, cfg.Label+"/websocket", func(change *flagruntime.Change) {
 		// a change of a setting of the relay that no client reads (the span attributes of a flag) is not told
@@ -106,6 +138,9 @@ func NewStreamsWith(cfg *StreamsConfig) *Streams {
 	}, func(flagSet string) {
 		out.reaper.offer(out.ws.DisconnectFlagSet(flagSet))
 	})
+}
+
+func (out *Streams) startSSE(cfg *StreamsConfig) {
 	out.lane[1] = startLane(cfg.Labels, cfg.Label+"/sse", func(change *flagruntime.Change) {
 		if _, relayOnly := clientVisible(change); relayOnly {
 			return
@@ -126,8 +161,6 @@ func NewStreamsWith(cfg *StreamsConfig) *Streams {
 	}, func(flagSet string) {
 		out.sse.DisconnectFlagSet(flagSet)
 	})
-
-	return out
 }
 
 // Limiter is the cap of the open streams: the server takes a slot from it for every stream.
@@ -167,19 +200,24 @@ func (s *Streams) Revalidate(current *flagruntime.Runtime) {
 	if keep == "" {
 		// what waits for the clients without a key is dropped with them: nothing queued before the withdrawal can
 		// reach a client that connects after the public flags are back
-		for _, l := range s.lane {
+		for _, l := range s.lanes() {
 			l.discard(flagruntime.PublicName)
 		}
 	}
 
 	ctx := logctx.With(context.Background(), s.log)
 
-	_ = panicguard.Call(ctx, "corehttp revalidate websocket anonymous", func() {
-		s.ws.DisconnectAnonymous(keep)
-	})
-	_ = panicguard.Call(ctx, "corehttp revalidate sse anonymous", func() {
-		s.sse.DisconnectAnonymous(keep)
-	})
+	if s.ws != nil {
+		_ = panicguard.Call(ctx, "corehttp revalidate websocket anonymous", func() {
+			s.ws.DisconnectAnonymous(keep)
+		})
+	}
+
+	if s.sse != nil {
+		_ = panicguard.Call(ctx, "corehttp revalidate sse anonymous", func() {
+			s.sse.DisconnectAnonymous(keep)
+		})
+	}
 
 	routes := func(yield func(string, string) bool) {
 		for key, set := range current.ByKey {
@@ -189,12 +227,30 @@ func (s *Streams) Revalidate(current *flagruntime.Runtime) {
 		}
 	}
 
-	_ = panicguard.Call(ctx, "corehttp revalidate sse revoked", func() {
-		s.sse.DisconnectRevoked(routes)
-	})
-	_ = panicguard.Call(ctx, "corehttp revalidate websocket revoked", func() {
-		s.reaper.offer(s.ws.DisconnectRevoked(routes))
-	})
+	if s.sse != nil {
+		_ = panicguard.Call(ctx, "corehttp revalidate sse revoked", func() {
+			s.sse.DisconnectRevoked(routes)
+		})
+	}
+
+	if s.ws != nil {
+		_ = panicguard.Call(ctx, "corehttp revalidate websocket revoked", func() {
+			s.reaper.offer(s.ws.DisconnectRevoked(routes))
+		})
+	}
+}
+
+// lanes are the queues of the transports that are on.
+func (s *Streams) lanes() []*lane {
+	out := make([]*lane, 0, len(s.lane))
+
+	for _, l := range s.lane {
+		if l != nil {
+			out = append(out, l)
+		}
+	}
+
+	return out
 }
 
 // ClientCounts are the clients connected to each stream service.
@@ -204,7 +260,17 @@ type ClientCounts struct {
 
 // Connected is the number of clients connected to each stream service.
 func (s *Streams) Connected() ClientCounts {
-	return ClientCounts{Websocket: s.ws.Connections(), SSE: s.sse.Connections()}
+	var counts ClientCounts
+
+	if s.ws != nil {
+		counts.Websocket = s.ws.Connections()
+	}
+
+	if s.sse != nil {
+		counts.SSE = s.sse.Connections()
+	}
+
+	return counts
 }
 
 // Broadcast queues the change of a flag set for the clients connected to it and returns at once. A change that
@@ -216,18 +282,35 @@ func (s *Streams) Broadcast(change flagruntime.Change) {
 		return
 	}
 
-	for _, l := range s.lane {
+	for _, l := range s.lanes() {
 		l.offer(&change)
 	}
 }
 
 // WebsocketStats returns the counters of the broadcast to the websocket clients: writes, timeouts, slow clients closed.
-func (s *Streams) WebsocketStats() stream.WebsocketStats { return s.ws.Stats() }
+// It is the zero value when the websocket is off.
+func (s *Streams) WebsocketStats() stream.WebsocketStats {
+	if s.ws == nil {
+		return stream.WebsocketStats{}
+	}
+
+	return s.ws.Stats()
+}
 
 // Dropped returns the number of flag set changes that a service lost because its send panicked. The queues never drop
 // a change for being full: a flag set waits as one merged entry.
 func (s *Streams) Dropped() DropCounts {
-	return DropCounts{Websocket: s.lane[0].dropped.Load(), SSE: s.lane[1].dropped.Load()}
+	var drops DropCounts
+
+	if s.lane[0] != nil {
+		drops.Websocket = s.lane[0].dropped.Load()
+	}
+
+	if s.lane[1] != nil {
+		drops.SSE = s.lane[1].dropped.Load()
+	}
+
+	return drops
 }
 
 // DropCounts are the flag set changes that a stream service lost to a panic in its send, by service.
@@ -242,17 +325,26 @@ type DropCounts struct {
 // within ctx, and the clients that do not take them are closed with the rest. A service that did not finish closing
 // within ctx is named in the error.
 func (s *Streams) Close(ctx context.Context) error {
-	for _, l := range s.lane {
+	lanes := s.lanes()
+	dones := make([]chan struct{}, 0, len(lanes)+1)
+
+	for _, l := range lanes {
 		l.close()
+
+		dones = append(dones, l.done)
 	}
 
-	s.reaper.close()
+	if s.reaper != nil {
+		s.reaper.close()
+
+		dones = append(dones, s.reaper.done)
+	}
 
 	var errs []error
 
 	stopped := true
 
-	for _, done := range []chan struct{}{s.lane[0].done, s.lane[1].done, s.reaper.done} {
+	for _, done := range dones {
 		select {
 		case <-done:
 		case <-ctx.Done():
@@ -266,18 +358,26 @@ func (s *Streams) Close(ctx context.Context) error {
 		}
 	}
 
-	if stopped {
+	if stopped && s.ws != nil {
 		// the changes that the workers handed over reach the clients that take them, within the budget of ctx; a
 		// client that does not is closed by the service with the rest
 		_ = s.ws.WaitIdle(ctx)
 	}
 
-	return errors.Join(append(errs, s.sse.Close(ctx), s.ws.Close(ctx))...)
+	if s.sse != nil {
+		errs = append(errs, s.sse.Close(ctx))
+	}
+
+	if s.ws != nil {
+		errs = append(errs, s.ws.Close(ctx))
+	}
+
+	return errors.Join(errs...)
 }
 
 // AwaitStarted returns once the two workers entered their run loops, or when ctx ends first.
 func (s *Streams) AwaitStarted(ctx context.Context) error {
-	for _, l := range s.lane {
+	for _, l := range s.lanes() {
 		select {
 		case <-l.started:
 		case <-ctx.Done():
