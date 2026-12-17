@@ -143,8 +143,10 @@ func (b *Events) UnmarshalJSON(data []byte) error {
 	return nil
 }
 
-// decodeEvent reads one element. The kind and the flag key come from the members "kind" and "key" (exact case), then
-// the element is read into the struct of its kind with the library's own matching of names. An element that is not an
+// decodeEvent reads one element. The member "kind" (exact case) tells which struct to read the element into, with the
+// library's own matching of names; the struct has the one value of each field, so its kind must be the probed one and
+// the flag key of a valid event is the key of the struct. The probed key only serves an element that is invalid and is
+// never exported. An element that is not an
 // object refuses the request, and so does a number out of range of a float64, as the decoder of GO Feature Flag does. A
 // field of the wrong type makes the event invalid (no feature, no tracking), which the handler counts.
 func decodeEvent(raw jsontext.Value, opts, probing jsonv2.Options) (collectedEvent, error) {
@@ -172,6 +174,11 @@ func decodeEvent(raw jsontext.Value, opts, probing jsonv2.Options) (collectedEve
 			return event, refuseNumbers(raw)
 		}
 
+		// the kind of the struct is the one that is exported: when it is not the probed one, the element is invalid
+		if wire.Kind != kind {
+			return event, nil
+		}
+
 		if date, ok := wholeDate(wire.CreationDate); ok {
 			wire.TrackingEvent.CreationDate, event.millis = formatCreationDate(date)
 			event.tracking = &wire.TrackingEvent
@@ -186,6 +193,13 @@ func decodeEvent(raw jsontext.Value, opts, probing jsonv2.Options) (collectedEve
 	if err != nil {
 		return event, refuseNumbers(raw)
 	}
+
+	if wire.Kind != kind {
+		return event, nil
+	}
+
+	// the key that is checked is the key that is exported
+	event.flagKey = wire.FeatureEvent.Key
 
 	if wire.Source == "" {
 		wire.Source = sourceProviderCache

@@ -39,6 +39,7 @@ const hostileSeedSize = 64 << 10
 // keyField and defaultField are the names of two fields of an event that the generator and the filter name.
 const (
 	kindField              = "kind"
+	trackingKind           = "tracking"
 	userKeyField           = "userKey"
 	keyField               = "key"
 	defaultField           = "default"
@@ -355,7 +356,7 @@ func referenceOne(body []byte, told bool) (string, string) {
 	notIngested, dropped, invalid, millis := 0, 0, 0, 0
 
 	for _, event := range request.Events.items {
-		if event[kindField] == "tracking" {
+		if event[kindField] == trackingKind {
 			tracked, inMillis, err := referenceTracking(event)
 
 			switch {
@@ -505,6 +506,9 @@ func FuzzCollectEvalData_Handle(f *testing.F) {
 		f.Add([]byte(generatedBody(rng)))
 	}
 
+	f.Add([]byte(`{"events":[]}garbage`))
+	f.Add([]byte(`{"events":[{"key":"pub"`))
+	f.Add([]byte(`{"events":[{"kind":"feature","key":"pub","KEY":"private"}]}`))
 	f.Add(caseVariantBody(64))
 	f.Add(caseVariantRefusedBody(64))
 	f.Add(caseVariantCountedBody(64))
@@ -552,7 +556,7 @@ func assertAgreesWithReference(t *testing.T, body []byte) {
 	t.Helper()
 
 	gotText, gotCounted := describeCollect(t, body), describeCounters(t, body)
-	if hasCaseVariants(body) || hasExactDuplicates(body) {
+	if hasCaseVariants(body) || hasExactDuplicates(body) || hasKindOrKeySpelledOtherwise(body) {
 		// which of two keys that differ only in their case wins, and what a key written twice makes (the decoder merges
 		// the values), is the rule of each decoder: only that the collector answers is held
 		return
@@ -602,23 +606,30 @@ func TestCollectEvalData_CaseVariantKeys(t *testing.T) {
 type publicFlagSet struct {
 	service.FlagSet
 
-	flags    map[string]struct{}
-	accepted int
-	dropped  int
-	tracked  int
-	public   bool
+	flags map[string]struct{}
+	// keys are the flag keys of the feature events the flag set took, trackedKinds the kinds of its tracking events
+	keys         []string
+	trackedKinds []string
+	accepted     int
+	dropped      int
+	tracked      int
+	public       bool
 	// full is a queue that refuses the tracking events.
 	full bool
 }
 
-func (p *publicFlagSet) CollectTrackingEventData(*exporter.TrackingEvent) { p.tracked++ }
+func (p *publicFlagSet) CollectTrackingEventData(event *exporter.TrackingEvent) {
+	p.tracked++
+	p.trackedKinds = append(p.trackedKinds, event.Kind)
+}
 
-func (p *publicFlagSet) AcceptTrackingEventData(*exporter.TrackingEvent) bool {
+func (p *publicFlagSet) AcceptTrackingEventData(event *exporter.TrackingEvent) bool {
 	if p.full {
 		return false
 	}
 
 	p.tracked++
+	p.trackedKinds = append(p.trackedKinds, event.Kind)
 
 	return true
 }
@@ -633,13 +644,16 @@ func (p *publicFlagSet) HasFlag(key string) bool {
 
 func (p *publicFlagSet) DropNotPublic(count int) { p.dropped += count }
 
-func (p *publicFlagSet) AcceptEventData(*exporter.FeatureEvent) bool {
-	p.accepted++
+func (p *publicFlagSet) AcceptEventData(event *exporter.FeatureEvent) bool {
+	p.CollectEventData(event)
 
 	return true
 }
 
-func (p *publicFlagSet) CollectEventData(*exporter.FeatureEvent) { p.accepted++ }
+func (p *publicFlagSet) CollectEventData(event *exporter.FeatureEvent) {
+	p.accepted++
+	p.keys = append(p.keys, event.Key)
+}
 
 type publicResolver struct {
 	service.FlagSetResolver
@@ -691,6 +705,87 @@ func TestCollectEvalData_PublicScope(t *testing.T) {
 
 			assert.Equal(t, tt.wantIngested, out.Body.IngestedContentCount)
 			assert.Equal(t, tt.wantAccepted, set.accepted)
+			assert.Equal(t, tt.wantDropped, set.dropped)
+		})
+	}
+}
+
+// A member written twice with names that differ in case is one value for the whole element: the flag key that the
+// public filter checks is the flag key that is exported, and an element whose kind is read two ways is invalid.
+func TestCollectEvalData_OneReadingOfKeyAndKind(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		event        string
+		wantKeys     []string
+		wantTracked  []string
+		wantIngested int
+		wantDropped  int
+	}{
+		{
+			name:  "key then KEY, the last is exported and refused",
+			event: `{"kind":"feature","key":"` + publicKey + `","KEY":"private"}`, wantDropped: 1,
+		},
+		{
+			name:     "KEY then key, the last is exported and kept",
+			event:    `{"kind":"feature","KEY":"private","key":"` + publicKey + `"}`,
+			wantKeys: []string{publicKey}, wantIngested: 1,
+		},
+		{
+			name:     "key then Key, both of the public flag",
+			event:    `{"kind":"feature","key":"` + publicKey + `","Key":"` + publicKey + `"}`,
+			wantKeys: []string{publicKey}, wantIngested: 1,
+		},
+		{
+			name:  "kind then KIND, a feature that says tracking is invalid",
+			event: `{"kind":"feature","KIND":"tracking","key":"` + publicKey + `"}`,
+		},
+		{
+			name:     "KIND then kind, a feature that says feature is read as one kind",
+			event:    `{"KIND":"tracking","kind":"feature","key":"` + publicKey + `"}`,
+			wantKeys: []string{publicKey}, wantIngested: 1,
+		},
+		{
+			name:  "kind then Kind of two features",
+			event: `{"kind":"feature","Kind":"other","key":"` + publicKey + `"}`,
+		},
+		{
+			name:  "tracking: kind then KIND is invalid",
+			event: `{"kind":"tracking","KIND":"feature","key":"clicked","creationDate":1}`,
+		},
+		{
+			name:        "tracking: KIND then kind is one kind",
+			event:       `{"KIND":"feature","kind":"tracking","key":"clicked","creationDate":1}`,
+			wantTracked: []string{trackingKind}, wantIngested: 1,
+		},
+		{
+			name:        "tracking: key then KEY is exported as the last",
+			event:       `{"kind":"tracking","key":"a","KEY":"b","creationDate":1}`,
+			wantTracked: []string{trackingKind}, wantIngested: 1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			set := &publicFlagSet{flags: map[string]struct{}{publicKey: {}}, public: true}
+			ctrl := semaphore.NewCollectEvalData(
+				publicResolver{set: set},
+				&metric.Metrics{},
+				semaphore.DefaultCollectorMaxEvents,
+			)
+
+			out, err := ctrl.Handle(context.Background(), &semaphore.CollectEvalDataInput{
+				Request: semaphore.NewRequest("", protocol.MIMEApplicationJSON),
+				RawBody: []byte(`{"events":[` + tt.event + `]}`),
+			})
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.wantKeys, set.keys)
+			assert.Equal(t, tt.wantTracked, set.trackedKinds)
+			assert.Equal(t, tt.wantIngested, out.Body.IngestedContentCount)
 			assert.Equal(t, tt.wantDropped, set.dropped)
 		})
 	}
@@ -855,7 +950,42 @@ func answerClass(answer string) string {
 	return out.String()
 }
 
-// hasExactDuplicates says that an object of the body has a key written twice.
+// hasKindOrKeySpelledOtherwise says that an event of the body names its kind or its flag key with another case than
+// "kind" or "key". The reference takes the struct from the member of any case and the kind and the flag key it checks
+// from the exact name, so that one element can be a feature that says it is tracking, or an event of a flag that is
+// not the one the filter checked: the collector reads one value of each, the struct's, and makes a kind that
+// disagrees invalid.
+func hasKindOrKeySpelledOtherwise(body []byte) bool {
+	var request CollectEvalDataRequest
+
+	if jsonv2.Unmarshal(body, &request, jsonkit.Lenient()) != nil {
+		return false
+	}
+
+	for _, event := range request.Events.items {
+		for key := range event {
+			if spelledOtherwise(key, kindField) || spelledOtherwise(key, keyField) {
+				return true
+			}
+		}
+	}
+
+	return false
+}
+
+// spelledOtherwise says that a member name is the field name for the decoder (which ignores case, hyphens and
+// underscores) but not exactly.
+func spelledOtherwise(member, field string) bool {
+	folded := strings.NewReplacer("-", "", "_", "").Replace(member)
+
+	return member != field && strings.EqualFold(folded, field)
+}
+
+// hasExactDuplicates says that the body is valid JSON only when a name written twice is allowed. A malformed body
+// (truncated, trailing data) is not one: it stays in the comparison.
 func hasExactDuplicates(body []byte) bool {
-	return !jsontext.Value(body).IsValid()
+	invalidUTF8 := jsontext.AllowInvalidUTF8(true)
+
+	return jsontext.Value(body).IsValid(jsontext.AllowDuplicateNames(true), invalidUTF8) &&
+		!jsontext.Value(body).IsValid(invalidUTF8)
 }
