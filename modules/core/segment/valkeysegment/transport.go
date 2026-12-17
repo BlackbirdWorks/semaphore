@@ -44,9 +44,22 @@ func (p *Provider) commands(lookups []segment.Lookup, steps []step) []valkey.Com
 // other slots. There the commands of the lone kind go in one plain DoMulti (valkey-go sends it to each node as it
 // did before the transaction), and the other commands go in a transaction for each slot, a DoMulti each. The groups
 // run at once, at most MaxClusterConcurrency at a time.
-func (p *Provider) do(ctx context.Context, cmds []valkey.Completed, lone []bool, tx bool) ([]reply, int) {
-	groups := p.groupsOf(cmds, lone, tx)
+func (p *Provider) do(ctx context.Context, cmds []valkey.Completed, lone []bool, useTx bool) ([]reply, int) {
 	out := make([]reply, len(cmds))
+
+	// one group, on the caller's goroutine: no worker, no WaitGroup. DoMulti gets the caller's context as it did in a
+	// worker, and a panic goes up to lookup, which answers every lookup Unknown
+	if !useTx || !p.cluster {
+		if useTx {
+			p.transaction(ctx, cmds, allOf(len(cmds)), out)
+		} else {
+			p.plain(ctx, cmds, allOf(len(cmds)), out)
+		}
+
+		return out, 1
+	}
+
+	groups := p.groupsOf(cmds, lone)
 	panics := make([]any, len(groups))
 
 	// at most MaxClusterConcurrency workers take the groups in turn: a call with many slots never opens one
@@ -76,19 +89,12 @@ type group struct {
 	tx  bool
 }
 
-// groupsOf splits the commands into the DoMulti calls of do. A group with a transaction goes to the primary as a
+// groupsOf splits the commands of a transaction on a cluster into the DoMulti calls of do (any other call is one
+// DoMulti, which do sends on the caller's goroutine). A group with a transaction goes to the primary as a
 // whole, also with replica reads: valkey-go (v1.0.80, cluster.go _pickMulti) sends a batch with MULTI, which has no
 // key slot, to one node and leaves the replica choice to the batches without it.
 // TestTransactionGoesToThePrimaryAsAWhole fails if an upgrade changes that.
-func (p *Provider) groupsOf(cmds []valkey.Completed, lone []bool, tx bool) []group {
-	if !tx {
-		return []group{{idx: allOf(len(cmds))}}
-	}
-
-	if !p.cluster {
-		return []group{{idx: allOf(len(cmds)), tx: true}}
-	}
-
+func (*Provider) groupsOf(cmds []valkey.Completed, lone []bool) []group {
 	var plain, inTx []int
 
 	for i := range cmds {

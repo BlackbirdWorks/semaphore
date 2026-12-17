@@ -33,13 +33,15 @@ type Observers struct {
 	// reconnects reads the counts of the background reconnects by connection name; nil until the connections exist.
 	reconnects atomic.Pointer[func() map[string]segment.Reconnects]
 	named      *named
-	conns      map[string]*ConnObserver
-	mu         sync.Mutex
+	// desc is built once: a scrape and a registration read it, never write it.
+	desc  descs
+	conns map[string]*ConnObserver
+	mu    sync.Mutex
 }
 
 // New returns observers with the options.
 func New(opts Options) *Observers {
-	obs := &Observers{conns: map[string]*ConnObserver{}}
+	obs := &Observers{conns: map[string]*ConnObserver{}, desc: newDescs()}
 
 	if opts.PerSegment {
 		limit := opts.MaxSegments

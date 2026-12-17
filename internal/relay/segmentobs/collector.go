@@ -74,7 +74,7 @@ func newDescs() descs {
 
 // Describe implements [prometheus.Collector].
 func (o *Observers) Describe(out chan<- *prometheus.Desc) {
-	desc := newDescs()
+	desc := &o.desc
 	out <- desc.lookups
 
 	out <- desc.duration
@@ -100,7 +100,7 @@ func (o *Observers) Describe(out chan<- *prometheus.Desc) {
 
 // Collect implements [prometheus.Collector].
 func (o *Observers) Collect(out chan<- prometheus.Metric) {
-	desc := newDescs()
+	desc := &o.desc
 	counter := func(d *prometheus.Desc, v uint64, labels ...string) {
 		out <- prometheus.MustNewConstMetric(d, prometheus.CounterValue, float64(v), labels...)
 	}
@@ -119,8 +119,8 @@ func (o *Observers) Collect(out chan<- prometheus.Metric) {
 		sendHistogram(out, desc.duration, read)
 	}
 
-	o.collectAccelerators(out, &desc)
-	o.collectReconnects(out, &desc)
+	o.collectAccelerators(out, desc)
+	o.collectReconnects(out, desc)
 
 	if o.named == nil {
 		return

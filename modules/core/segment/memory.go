@@ -9,7 +9,6 @@ import (
 	"io"
 	"iter"
 	"maps"
-	"strings"
 )
 
 // AbsentVersion is the version token that a store gives a segment it does not hold: no stored value can be equal to
@@ -56,6 +55,16 @@ func (s *MemberSet) All() iter.Seq[string] {
 // The zero value is ready to use.
 type MemberSetBuilder struct {
 	set map[string]struct{}
+}
+
+// NewMemberSetBuilder returns a builder with room for size members, for a caller that knows the count (a negative size
+// is no room).
+func NewMemberSetBuilder(size int) MemberSetBuilder {
+	if size <= 0 {
+		return MemberSetBuilder{}
+	}
+
+	return MemberSetBuilder{set: make(map[string]struct{}, size)}
 }
 
 // Add adds a member and reports whether it was new.
@@ -204,10 +213,12 @@ func ReadMemberSet(r io.Reader, limits Limits) (*MemberSet, error) {
 			first = false
 		}
 
-		member := strings.TrimSpace(string(line))
-		if member == "" {
+		trimmed := bytes.TrimSpace(line) // before the conversion: a blank line costs no string
+		if len(trimmed) == 0 {
 			continue
 		}
+
+		member := string(trimmed)
 
 		if len(member) > maxMemberLen {
 			return nil, ErrMemberTooLong

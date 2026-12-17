@@ -104,37 +104,59 @@ func isInformational(name string) bool {
 
 // itemOf reads an item of a response: the ids of its set, and its string and number attributes.
 func itemOf(attrs map[string]types.AttributeValue) item {
-	out := item{raw: dynamoproto.Raw{S: map[string]string{}, N: map[string]string{}}}
+	var out item
 
 	for name, val := range attrs {
 		if name == dynamoproto.AttrIDs {
-			switch typed := val.(type) {
-			case *types.AttributeValueMemberSS:
-				out.ids = typed.Value
-			case *types.AttributeValueMemberNULL:
-				// NULL is absent: a writer or a hand edit may store it for an emptied set
-			default:
-				out.bad, out.idsBad = true, true
-			}
+			out.takeIDs(val)
 
 			continue
 		}
 
-		switch typed := val.(type) {
-		case *types.AttributeValueMemberS:
-			out.raw.S[name] = typed.Value
-		case *types.AttributeValueMemberN:
-			out.raw.N[name] = typed.Value
-		default:
-			if isInformational(name) {
-				out.ignored = append(out.ignored, name)
-			} else {
-				out.bad = true
-			}
-		}
+		out.takeAttr(name, val)
 	}
 
 	return out
+}
+
+// takeIDs reads the ids attribute: a String Set, or NULL for an emptied set.
+func (it *item) takeIDs(val types.AttributeValue) {
+	switch typed := val.(type) {
+	case *types.AttributeValueMemberSS:
+		it.ids = typed.Value
+	case *types.AttributeValueMemberNULL:
+		// NULL is absent: a writer or a hand edit may store it for an emptied set
+	default:
+		it.bad, it.idsBad = true, true
+	}
+}
+
+// takeAttr keeps a string or number attribute in the raw item. The maps are made by the first attribute of their kind.
+func (it *item) takeAttr(name string, val types.AttributeValue) {
+	switch typed := val.(type) {
+	case *types.AttributeValueMemberS:
+		if name == dynamoproto.AttrPK || name == dynamoproto.AttrSK {
+			return // the key of the item is kept apart (itemKey): nothing reads these two from the raw item
+		}
+
+		if it.raw.S == nil {
+			it.raw.S = map[string]string{}
+		}
+
+		it.raw.S[name] = typed.Value
+	case *types.AttributeValueMemberN:
+		if it.raw.N == nil {
+			it.raw.N = map[string]string{}
+		}
+
+		it.raw.N[name] = typed.Value
+	default:
+		if isInformational(name) {
+			it.ignored = append(it.ignored, name)
+		} else {
+			it.bad = true
+		}
+	}
 }
 
 // fetched is the outcome of the reads of one call.
@@ -193,39 +215,39 @@ func (p *Provider) fetchKeys(
 func (p *Provider) fetchFrom(
 	call context.Context, client Client, classify classifier, keys []itemKey, consistent bool,
 ) fetched {
+	if len(keys) <= dynamoproto.MaxBatchKeys {
+		return p.fetchChunk(call, client, classify, keys, consistent) // one chunk: nothing to merge
+	}
+
 	out := fetched{items: map[itemKey]item{}, failed: map[itemKey]struct{}{}}
 
 	chunks := slices.Collect(slices.Chunk(keys, dynamoproto.MaxBatchKeys))
 	results := make([]fetched, len(chunks))
 
-	if len(chunks) == 1 {
-		results[0] = p.fetchChunk(call, client, classify, chunks[0], consistent)
-	} else {
-		var (
-			wait sync.WaitGroup
-			next atomic.Int64
-		)
+	var (
+		wait sync.WaitGroup
+		next atomic.Int64
+	)
 
-		for range min(MaxParallelChunks, len(chunks)) {
-			wait.Go(func() {
-				for {
-					i := int(next.Add(1)) - 1
-					if i >= len(chunks) {
-						return
-					}
-
-					err := panicguard.Call(call, "dynamodb segment read", func() {
-						results[i] = p.fetchChunk(call, client, classify, chunks[i], consistent)
-					})
-					if err != nil {
-						results[i] = lost(chunks[i], ClassUnavailable)
-					}
+	for range min(MaxParallelChunks, len(chunks)) {
+		wait.Go(func() {
+			for {
+				i := int(next.Add(1)) - 1
+				if i >= len(chunks) {
+					return
 				}
-			})
-		}
 
-		wait.Wait()
+				err := panicguard.Call(call, "dynamodb segment read", func() {
+					results[i] = p.fetchChunk(call, client, classify, chunks[i], consistent)
+				})
+				if err != nil {
+					results[i] = lost(chunks[i], ClassUnavailable)
+				}
+			}
+		})
 	}
+
+	wait.Wait()
 
 	for i := range results {
 		out.merge(&results[i])

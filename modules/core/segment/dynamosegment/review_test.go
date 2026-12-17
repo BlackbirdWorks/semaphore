@@ -3,6 +3,7 @@ package dynamosegment_test
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"log/slog"
 	"strconv"
 	"strings"
@@ -583,3 +584,78 @@ func TestProvider_Contains_MalformedThenFailedRetry(t *testing.T) {
 
 // noWait is the wait of the tests that do not look at the backoff.
 func noWait(context.Context, time.Duration) error { return nil }
+
+// syncBuffer is a log sink that many goroutines write at once.
+type syncBuffer struct {
+	buf bytes.Buffer
+	mu  sync.Mutex
+}
+
+func (s *syncBuffer) Write(data []byte) (int, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	n, err := s.buf.Write(data)
+	if err != nil {
+		return n, fmt.Errorf("log sink: %w", err)
+	}
+
+	return n, nil
+}
+
+func (s *syncBuffer) count(text string) int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return strings.Count(s.buf.String(), text)
+}
+
+// 32 callers look up a segment whose item is of the wrong type while Status is read, and then while the provider is
+// stopped: the fault is logged once (not once for each caller, not never), and nothing races (run with -race).
+func TestProvider_Contains_ConcurrentLookupsStatusAndShutdown(t *testing.T) {
+	t.Parallel()
+
+	const callers = 32
+
+	fake := newFake()
+	setItem(fake, &types.AttributeValueMemberS{Value: memAlice})
+
+	prov, _ := newProvider(t, fake, &dynamosegment.Options{
+		Segments: map[string]dynamosegment.SegmentOptions{segGamma: {Layout: dynamosegment.LayoutSet}},
+	})
+
+	var out syncBuffer
+
+	ctx := logctx.With(t.Context(), slog.New(slog.NewTextHandler(&out, nil)))
+
+	run := func(stop func()) {
+		var wg sync.WaitGroup
+
+		start := make(chan struct{})
+
+		for range callers {
+			wg.Go(func() {
+				<-start
+
+				_ = prov.Contains(ctx, []segment.Lookup{{Segment: segGamma, ID: memAlice}})
+				_ = prov.Status()
+			})
+		}
+
+		wg.Go(func() {
+			<-start
+
+			stop()
+		})
+
+		close(start)
+		wg.Wait()
+	}
+
+	run(func() { _ = prov.Status() })
+	assert.Equal(t, 1, out.count("not a String Set"), "reported once for the segment, however many callers")
+
+	run(func() { assert.NoError(t, prov.Shutdown(ctx)) })
+	assert.Equal(t, 1, out.count("not a String Set"), "a stopped provider reports nothing new")
+	assert.True(t, prov.Status().Closed)
+}

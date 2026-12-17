@@ -708,6 +708,7 @@ func (f *Factory) newHTTPClient(com *Common, roots *x509.CertPool, section clien
 		DialContext:           (&net.Dialer{Timeout: connect, KeepAlive: dialKeepAlive}).DialContext,
 		ForceAttemptHTTP2:     true,
 		MaxIdleConns:          maxIdleConns,
+		MaxIdleConnsPerHost:   maxIdleConns, // unset it is 2: concurrent calls to one AWS endpoint would close and redial
 		IdleConnTimeout:       idleConnTimeout,
 		TLSHandshakeTimeout:   tlsHandshakeTimeout,
 		ExpectContinueTimeout: time.Second,
