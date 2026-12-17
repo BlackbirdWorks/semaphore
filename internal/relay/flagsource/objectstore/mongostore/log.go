@@ -112,8 +112,7 @@ func (s *Store) settleRefused(ctx context.Context, state *fileState, file string
 // failureClass names the class of a failed statement the way the package classifies its errors: a fixed text, never the
 // text of the driver, which names hosts.
 func failureClass(ctx context.Context, err error) string {
-	var failure *objectstore.FetchError
-	if errors.As(classify(ctx, err), &failure) && failure.Err != nil {
+	if failure, ok := errors.AsType[*objectstore.FetchError](classify(ctx, err)); ok && failure.Err != nil {
 		return failure.Err.Error()
 	}
 
