@@ -26,13 +26,17 @@ func TestConnection_Startup(t *testing.T) {
 			doc: head + "    type: redis\n    addresses: [\"a:1\"]\n    startup: fail\n", want: bootstrap.StartupFail,
 		},
 		"valkey absent": {doc: head + "    type: valkey\n    addresses: [\"a:1\"]\n"},
+		"valkey skip": {
+			doc: head + "    type: valkey\n    addresses: [\"a:1\"]\n    startup: skip\n", want: bootstrap.StartupSkip,
+		},
+		"s3 skip loads": {doc: head + "    type: s3\n    bucket: b\n    region: eu-west-1\n    startup: skip\n"},
 		"bad value": {
-			doc:         head + "    type: valkey\n    addresses: [\"a:1\"]\n    startup: skip\n",
+			doc:         head + "    type: valkey\n    addresses: [\"a:1\"]\n    startup: later\n",
 			wantErrText: "startup",
 		},
 		"unsupported kind": {
 			doc:         head + "    type: s3\n    bucket: b\n    region: eu-west-1\n    startup: wait\n",
-			wantErrText: "startup: not supported for connections of this type",
+			wantErrText: "startup: wait and fail are not supported for connections of this type",
 		},
 	}
 

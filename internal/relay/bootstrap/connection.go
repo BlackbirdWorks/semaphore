@@ -420,4 +420,7 @@ const (
 	StartupWait Startup = "wait"
 	// StartupFail is like [StartupWait], and the start fails when the check did not pass.
 	StartupFail Startup = "fail"
+	// StartupSkip is the default, and the same as no setting: the relay does not wait, and the start-up check of the
+	// connection only reports. It is accepted on every type of connection.
+	StartupSkip Startup = "skip"
 )

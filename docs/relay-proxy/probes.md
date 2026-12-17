@@ -51,7 +51,7 @@ curl -s http://localhost:1031/readyz
   at most `timeouts.connect` of the connection (5 seconds when unset), and never beyond `startTimeout`. A store that is down counts as an outcome: it
   does not keep the relay out of rotation, and its segments answer by their failure policy. Set
   `segments.waitForStores: false` in the [bootstrap file](bootstrap-config.md#segments) to skip the wait.
-- A valkey or redis connection with `startup: wait` or `startup: fail` holds `/readyz` at `waiting-for-connections` until its start-up check passed or `startTimeout` ran out (`wait`: one warning, then ready; `fail`: the relay exits with status 1).
+- `startup: skip` (the default, accepted on every connection type) does not wait: the start-up check only logs its line. A valkey or redis connection with `startup: wait` or `startup: fail` holds `/readyz` at `waiting-for-connections` until its start-up check passed or `startTimeout` ran out (`wait`: one warning, then ready; `fail`: the relay exits with status 1).
 - Once ready the relay stays ready through any later bucket outage and serves the last known good content.
   Staleness shows in `/info` and the metrics, never in `/readyz`.
 - A relay with zero flag sets is ready (`empty`). A stale or missing object, a rejected flag, a degraded or pending

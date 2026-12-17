@@ -629,6 +629,8 @@ func startupModes(cfg *bootstrap.Config) map[string]connectcheck.Mode {
 			modes[name] = connectcheck.ModeWait
 		case bootstrap.StartupFail:
 			modes[name] = connectcheck.ModeFail
+		case bootstrap.StartupSkip:
+			// the default: no gate, the check only reports
 		}
 	}
 

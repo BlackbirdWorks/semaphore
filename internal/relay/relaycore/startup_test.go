@@ -100,6 +100,7 @@ func TestStartup_GatedConnection(t *testing.T) {
 		failFirst int32
 		segments  bool
 		never     bool
+		skipped   bool
 	}{
 		"wait, store accepts after three dials, first evaluation is a member": {
 			mode: "wait", failFirst: 3, segments: true, want: startupWant{before: waiting, after: ready, value: 1},
@@ -109,6 +110,9 @@ func TestStartup_GatedConnection(t *testing.T) {
 		},
 		"wait, nothing binds the connection, store reachable: ready at once": {
 			mode: "wait", want: startupWant{before: ready, after: ready, value: 1},
+		},
+		"skip, store never answers: ready, nothing held": {
+			mode: "skip", failFirst: -1, want: startupWant{before: ready, after: ready, value: 1}, skipped: true,
 		},
 		"fail, store never answers": {mode: "fail", failFirst: -1, segments: true, never: true},
 	}
@@ -176,6 +180,15 @@ func TestStartup_GatedConnection(t *testing.T) {
 				}
 
 				got := startupWant{before: answer()}
+
+				if tt.skipped {
+					// nothing waits for the store, which never connects
+					got.after = got.before
+					got.value, _ = harness.value("key-one")
+					assert.Equal(t, tt.want, got)
+
+					return
+				}
 
 				<-kind.connected
 

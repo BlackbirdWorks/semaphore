@@ -284,7 +284,7 @@ func (w *walker) walkStruct(path string, node *yaml.Node, t reflect.Type) {
 			continue
 		}
 
-		if w.refuseKey(path, keyNode, ok) {
+		if w.refuseKey(path, keyNode, valNode, ok) {
 			continue
 		}
 
@@ -540,7 +540,7 @@ func isConnectionPath(path string) bool {
 }
 
 // refuseKey reports a key that is gone or that its place does not take, and says whether it did.
-func (w *walker) refuseKey(path string, keyNode *yaml.Node, known bool) bool {
+func (w *walker) refuseKey(path string, keyNode, valNode *yaml.Node, known bool) bool {
 	child := join(path, keyNode.Value)
 
 	switch {
@@ -555,8 +555,19 @@ func (w *walker) refuseKey(path string, keyNode *yaml.Node, known bool) bool {
 			keyNode.Value,
 		)
 	case keyNode.Value == keyStartup && isConnectionPath(path):
-		w.failf(child, keyNode.Line, ErrUnknownKey,
-			"startup: not supported for connections of this type: only valkey and redis connections take it")
+		// skip changes nothing, so every type takes it; the other values need a start-up check that waits
+		if valNode.Kind == yaml.ScalarNode && valNode.Value == string(StartupSkip) {
+			w.pos[child] = keyNode.Line
+
+			return true
+		}
+
+		w.failf(
+			child,
+			keyNode.Line,
+			ErrUnknownKey,
+			"startup: wait and fail are not supported for connections of this type: only valkey and redis connections take them",
+		)
 	default:
 		return false
 	}

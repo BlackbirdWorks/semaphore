@@ -36,8 +36,8 @@ type RedisConnection struct {
 
 	TLS      *StoreTLS      `json:"tls,omitzero"      validate:"omitempty" yaml:"tls,omitempty"`
 	Timeouts *RedisTimeouts `json:"timeouts,omitzero" validate:"omitempty" yaml:"timeouts,omitempty"`
-	// Startup says what the start does with this connection: wait or fail (see [Startup]). Unset changes nothing.
-	Startup Startup `json:"startup,omitempty" validate:"omitempty,oneof=wait fail" yaml:"startup,omitempty"`
+	// Startup says what the start does with this connection: wait, fail or skip (see [Startup]). Unset is skip.
+	Startup Startup `json:"startup,omitempty" validate:"omitempty,oneof=wait fail skip" yaml:"startup,omitempty"`
 	// Client sets any other option of the go-redis client (`UniversalOptions`) of this connection, by the name go-redis
 	// gives it (MinIdleConns or minIdleConns). The decoding is strict and typed. A key that has a setting of its own
 	// above (addresses, sentinel, db, cluster, username, password, tls, poolSize, maxRetries, timeouts) is refused, and
@@ -93,8 +93,8 @@ type ValkeyConnection struct {
 
 	TLS      *StoreTLS       `json:"tls,omitzero"      validate:"omitempty" yaml:"tls,omitempty"`
 	Timeouts *ValkeyTimeouts `json:"timeouts,omitzero" validate:"omitempty" yaml:"timeouts,omitempty"`
-	// Startup says what the start does with this connection: wait or fail (see [Startup]). Unset changes nothing.
-	Startup Startup `json:"startup,omitempty" validate:"omitempty,oneof=wait fail" yaml:"startup,omitempty"`
+	// Startup says what the start does with this connection: wait, fail or skip (see [Startup]). Unset is skip.
+	Startup Startup `json:"startup,omitempty" validate:"omitempty,oneof=wait fail skip" yaml:"startup,omitempty"`
 	// Client sets any other option of the valkey-go client (`ClientOption`) of this connection, by the name valkey-go
 	// gives it (MaxFlushDelay or maxFlushDelay). The decoding is strict and typed. A key that has a setting of its own
 	// above (addresses, sentinel, username, password, tls, pipelining, blockingPipeline, retry, forceSingleClient,

@@ -111,7 +111,7 @@ connections:
   segments:
     type: valkey
     addresses: ["valkey.example.com:6379"]
-    startup: wait   # or fail
+    startup: wait   # or fail; skip (the default) does not wait
 ```
 
 - Unset (the default): the relay does not wait for the check.
