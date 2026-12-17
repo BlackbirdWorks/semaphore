@@ -80,9 +80,7 @@
                 },
                 "startup": {
                     "type": "string",
-                    "enum": [
-                        "skip"
-                    ],
+                    "const": "skip",
                     "description": "Only skip (the default, the same as no setting) is accepted: wait and fail are for valkey and redis."
                 }
             },
@@ -131,9 +129,7 @@
                 },
                 "startup": {
                     "type": "string",
-                    "enum": [
-                        "skip"
-                    ],
+                    "const": "skip",
                     "description": "Only skip (the default, the same as no setting) is accepted: wait and fail are for valkey and redis."
                 }
             },
@@ -534,9 +530,7 @@
                 },
                 "startup": {
                     "type": "string",
-                    "enum": [
-                        "skip"
-                    ],
+                    "const": "skip",
                     "description": "Only skip (the default, the same as no setting) is accepted: wait and fail are for valkey and redis."
                 }
             },
@@ -1878,9 +1872,7 @@
                 },
                 "startup": {
                     "type": "string",
-                    "enum": [
-                        "skip"
-                    ],
+                    "const": "skip",
                     "description": "Only skip (the default, the same as no setting) is accepted: wait and fail are for valkey and redis."
                 }
             },
@@ -2007,9 +1999,7 @@
                 },
                 "startup": {
                     "type": "string",
-                    "enum": [
-                        "skip"
-                    ],
+                    "const": "skip",
                     "description": "Only skip (the default, the same as no setting) is accepted: wait and fail are for valkey and redis."
                 }
             },
@@ -2057,9 +2047,7 @@
                 },
                 "startup": {
                     "type": "string",
-                    "enum": [
-                        "skip"
-                    ],
+                    "const": "skip",
                     "description": "Only skip (the default, the same as no setting) is accepted: wait and fail are for valkey and redis."
                 }
             },
@@ -2103,9 +2091,7 @@
                 },
                 "startup": {
                     "type": "string",
-                    "enum": [
-                        "skip"
-                    ],
+                    "const": "skip",
                     "description": "Only skip (the default, the same as no setting) is accepted: wait and fail are for valkey and redis."
                 }
             },
@@ -2157,9 +2143,7 @@
                 },
                 "startup": {
                     "type": "string",
-                    "enum": [
-                        "skip"
-                    ],
+                    "const": "skip",
                     "description": "Only skip (the default, the same as no setting) is accepted: wait and fail are for valkey and redis."
                 }
             },
@@ -2564,9 +2548,7 @@
                 },
                 "startup": {
                     "type": "string",
-                    "enum": [
-                        "skip"
-                    ],
+                    "const": "skip",
                     "description": "Only skip (the default, the same as no setting) is accepted: wait and fail are for valkey and redis."
                 }
             },
@@ -2619,9 +2601,7 @@
                 },
                 "startup": {
                     "type": "string",
-                    "enum": [
-                        "skip"
-                    ],
+                    "const": "skip",
                     "description": "Only skip (the default, the same as no setting) is accepted: wait and fail are for valkey and redis."
                 }
             },
@@ -2778,9 +2758,7 @@
                 },
                 "startup": {
                     "type": "string",
-                    "enum": [
-                        "skip"
-                    ],
+                    "const": "skip",
                     "description": "Only skip (the default, the same as no setting) is accepted: wait and fail are for valkey and redis."
                 }
             },
@@ -3001,9 +2979,7 @@
                 },
                 "startup": {
                     "type": "string",
-                    "enum": [
-                        "skip"
-                    ],
+                    "const": "skip",
                     "description": "Only skip (the default, the same as no setting) is accepted: wait and fail are for valkey and redis."
                 }
             },
@@ -3255,9 +3231,7 @@
                 },
                 "startup": {
                     "type": "string",
-                    "enum": [
-                        "skip"
-                    ],
+                    "const": "skip",
                     "description": "Only skip (the default, the same as no setting) is accepted: wait and fail are for valkey and redis."
                 }
             },
@@ -3348,9 +3322,7 @@
                 },
                 "startup": {
                     "type": "string",
-                    "enum": [
-                        "skip"
-                    ],
+                    "const": "skip",
                     "description": "Only skip (the default, the same as no setting) is accepted: wait and fail are for valkey and redis."
                 }
             },
@@ -3396,9 +3368,7 @@
                 },
                 "startup": {
                     "type": "string",
-                    "enum": [
-                        "skip"
-                    ],
+                    "const": "skip",
                     "description": "Only skip (the default, the same as no setting) is accepted: wait and fail are for valkey and redis."
                 }
             },

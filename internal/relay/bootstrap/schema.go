@@ -227,7 +227,7 @@ func addStartupSkip(root *jsonschema.Schema) {
 
 		def.Properties.Set(keyStartup, &jsonschema.Schema{
 			Type:        "string",
-			Enum:        []any{string(StartupSkip)},
+			Const:       string(StartupSkip),
 			Description: "Only skip (the default, the same as no setting) is accepted: wait and fail are for valkey and redis.",
 		})
 	}

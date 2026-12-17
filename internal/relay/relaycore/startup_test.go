@@ -2,7 +2,7 @@ package relaycore_test
 
 import (
 	"context"
-	"encoding/json"
+	jsonv2 "encoding/json/v2"
 	"log/slog"
 	"net/http"
 	"strings"
@@ -23,6 +23,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // userID is the member of the segment.
@@ -240,7 +241,7 @@ func assertCheckLine(t *testing.T, logs string) {
 
 	for line := range strings.SplitSeq(logs, "\n") {
 		var rec map[string]any
-		if json.Unmarshal([]byte(line), &rec) != nil || rec["msg"] != "connection check failed" {
+		if jsonv2.Unmarshal([]byte(line), &rec, jsonkit.Lenient()) != nil || rec["msg"] != "connection check failed" {
 			continue
 		}
 

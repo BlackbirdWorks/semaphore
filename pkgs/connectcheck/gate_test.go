@@ -53,17 +53,27 @@ func TestGate(t *testing.T) {
 		"fail, never reachable: error of the start": {
 			modes: map[string]connectcheck.Mode{storeName: connectcheck.ModeFail}, failWith: refused,
 			bound: time.Millisecond, want: &gateWant{
-				warnings: 1, attempts: -1,
-				errs: []string{`connection "store" (valkey): the start-up check did not pass: ` +
-					connectcheck.Cause(connectcheck.ClassTimeout)},
+				warnings: 1,
+				attempts: -1,
+				errs: []string{
+					`connection "store" (valkey at db:6379) did not connect, error=timeout: the start-up check did not pass: ` +
+						connectcheck.Cause(
+							connectcheck.ClassTimeout,
+						),
+				},
 			},
 		},
 		"fail, permanent class: error of the start at once": {
 			modes: map[string]connectcheck.Mode{storeName: connectcheck.ModeFail}, failWith: auth,
 			bound: time.Minute, want: &gateWant{
-				warnings: 1, attempts: 1,
-				errs: []string{`connection "store" (valkey): the start-up check did not pass: ` +
-					connectcheck.Cause(connectcheck.ClassAuth)},
+				warnings: 1,
+				attempts: 1,
+				errs: []string{
+					`connection "store" (valkey at db:6379) did not connect, error=auth: the start-up check did not pass: ` +
+						connectcheck.Cause(
+							connectcheck.ClassAuth,
+						),
+				},
 			},
 		},
 		"fail, reachable: starts": {
@@ -79,7 +89,7 @@ func TestGate(t *testing.T) {
 			var tries atomic.Int32
 
 			target := connectcheck.Target{
-				Name: storeName, Kind: kindValkey, RetryEvery: time.Nanosecond,
+				Name: storeName, Kind: kindValkey, Endpoint: "db:6379", RetryEvery: time.Nanosecond,
 				Check: func(ctx context.Context) error {
 					n := tries.Add(1)
 					if tt.okAfter > 0 && n >= tt.okAfter {
