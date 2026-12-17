@@ -574,14 +574,28 @@ func TestGCSStore_UnusableKeyQuotesNothing(t *testing.T) {
 
 // TestNewGCSStore_UniverseDomainVariable: with no endpoint the library builds the host from the variable and the token
 // goes to it, so the store refuses to start; with an endpoint the host is the endpoint and the variable is harmless.
-// It sets an environment variable, so it cannot run in parallel.
 func TestNewGCSStore_UniverseDomainVariable(t *testing.T) {
-	t.Setenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", "attacker.example")
+	t.Parallel()
 
-	_, err := gcsstore.New(t.Context(), &gcsstore.Config{Bucket: "b"})
+	_, err := gcsstore.New(t.Context(), &gcsstore.Config{
+		Bucket: "b",
+		Getenv: func(name string) string {
+			if name == "GOOGLE_CLOUD_UNIVERSE_DOMAIN" {
+				return "attacker.example"
+			}
+
+			return ""
+		},
+	})
 
 	require.ErrorIs(t, err, gcsstore.ErrCloudUniverseEnv)
 	require.ErrorIs(t, err, objectstore.ErrInvalidConfig)
+}
+
+// TestNewGCSStore_UniverseDomainVariableWithEndpoint: with an endpoint the host is the endpoint and the variable the
+// library reads is harmless. It sets an environment variable, so it cannot run in parallel.
+func TestNewGCSStore_UniverseDomainVariableWithEndpoint(t *testing.T) {
+	t.Setenv("GOOGLE_CLOUD_UNIVERSE_DOMAIN", "attacker.example")
 
 	store := gcsStoreOn(
 		t,
@@ -666,14 +680,20 @@ func (c *capture) release() {
 
 // TestNewGCSStore_EmulatorHostVariable: the library would send every request to the host of the variable, with no
 // credentials and no check of its address, so the store refuses to start while it is set. It sets an environment
-// variable, so it cannot run in parallel.
+// variable.
 func TestNewGCSStore_EmulatorHostVariable(t *testing.T) {
-	t.Setenv("STORAGE_EMULATOR_HOST", "attacker.example:80")
+	t.Parallel()
 
 	for _, endpoint := range []string{"", loopback} {
 		_, err := gcsstore.New(
 			t.Context(),
-			&gcsstore.Config{Bucket: "b", Endpoint: endpoint},
+			&gcsstore.Config{Bucket: "b", Endpoint: endpoint, Getenv: func(name string) string {
+				if name == "STORAGE_EMULATOR_HOST" {
+					return "attacker.example:80"
+				}
+
+				return ""
+			}},
 		)
 
 		require.ErrorIs(t, err, gcsstore.ErrCloudEmulatorEnv)

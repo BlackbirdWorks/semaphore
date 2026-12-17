@@ -35,6 +35,10 @@ type Config struct {
 	// the transport built from Endpoint and Client. When set, Client transport settings are neither applied nor
 	// validated; the tracing wrapper and credential transport still stay around it.
 	RoundTripper http.RoundTripper
+	// Getenv reads the variables that move the requests of the library (STORAGE_EMULATOR_HOST and the universe
+	// domain) for the check at the start; nil is the variables of the process. The library itself reads the
+	// variables of the process.
+	Getenv func(string) string
 	// Bucket is the bucket of the objects.
 	Bucket string
 	// Prefix is put before every key, with a slash between: a key of the flag set file is read at <prefix>/<key>. Empty
@@ -116,7 +120,7 @@ func New(ctx context.Context, cfg *Config) (*Store, error) {
 		return nil, fmt.Errorf("%w", err)
 	}
 
-	err = checkGoogleEnvironment(cfg.Endpoint)
+	err = checkGoogleEnvironment(cfg.Getenv, cfg.Endpoint)
 	if err != nil {
 		return nil, err
 	}
@@ -198,12 +202,16 @@ func New(ctx context.Context, cfg *Config) (*Store, error) {
 
 // checkGoogleEnvironment refuses the variables that move the requests of the library to a host that the setting does
 // not name.
-func checkGoogleEnvironment(endpoint string) error {
-	if os.Getenv("STORAGE_EMULATOR_HOST") != "" {
+func checkGoogleEnvironment(getenv func(string) string, endpoint string) error {
+	if getenv == nil {
+		getenv = os.Getenv
+	}
+
+	if getenv("STORAGE_EMULATOR_HOST") != "" {
 		return ErrCloudEmulatorEnv
 	}
 
-	universe := os.Getenv(universeDomainEnv)
+	universe := getenv(universeDomainEnv)
 	if endpoint == "" && universe != "" && universe != defaultUniverseDomain {
 		return ErrCloudUniverseEnv
 	}
