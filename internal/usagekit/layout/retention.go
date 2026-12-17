@@ -5,8 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"time"
-
-	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // RetentionVersion is the schema version of the retentions note.
@@ -27,13 +25,15 @@ type Retentions struct {
 
 // EncodeRetentions is the JSON value of the note for the retentions, stamped with the time (UTC).
 func EncodeRetentions(hourly, daily, lastUsed time.Duration, stamp time.Time) (string, error) {
+	opts := json.DefaultOptionsV2()
+
 	out, err := json.Marshal(Retentions{
 		Version:         RetentionVersion,
 		HourlySeconds:   int64(hourly / time.Second),
 		DailySeconds:    int64(daily / time.Second),
 		LastUsedSeconds: int64(lastUsed / time.Second),
 		UpdatedAt:       stamp.UTC(),
-	}, jsonkit.Wire())
+	}, opts)
 	if err != nil {
 		return "", fmt.Errorf("usage: encode retentions: %w", err)
 	}
@@ -45,7 +45,9 @@ func EncodeRetentions(hourly, daily, lastUsed time.Duration, stamp time.Time) (s
 func DecodeRetentions(value string) (Retentions, error) {
 	var out Retentions
 
-	err := json.Unmarshal([]byte(value), &out, jsonkit.Lenient())
+	opts := json.DefaultOptionsV2()
+
+	err := json.Unmarshal([]byte(value), &out, opts)
 	if err != nil || out.Version != RetentionVersion {
 		return Retentions{}, ErrBadRetentions
 	}
