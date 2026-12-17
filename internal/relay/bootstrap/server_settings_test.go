@@ -78,6 +78,17 @@ func TestServerSettings(t *testing.T) {
 			wantErr: "server.streams.reconnectMin (line 7): invalid value: expected at most server.streams.reconnectMax",
 		},
 		{
+			name:    "one stream off and a bad window is still refused",
+			doc:     settingsBase + "server:\n  streams: {sse: false, reconnectMin: 20s, reconnectMax: 5s}\n",
+			wantErr: "server.streams.reconnectMin (line 7): invalid value: expected at most server.streams.reconnectMax",
+		},
+		{
+			name:       "both streams off: the other settings have no effect and are not refused",
+			wantMax:    bootstrap.DefaultMaxStreams,
+			wantWindow: "20s-5s",
+			doc: settingsBase + "server:\n  streams: {sse: false, websocket: false, reconnectMin: 20s, reconnectMax: 5s}\n",
+		},
+		{
 			name:    "an unknown key under streams",
 			doc:     settingsBase + "server:\n  streams: {maxConnection: 5}\n",
 			wantErr: bootstrap.ErrUnknownKey.Error(),
