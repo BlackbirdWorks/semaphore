@@ -200,6 +200,21 @@ func (s *Store) existing(ctx context.Context, name string, ids []string) (map[st
 	return present, nil
 }
 
+// noteMembers adds to present the ids of the member items among the items read: the ones whose partition key starts
+// with prefix.
+func noteMembers(items []map[string]types.AttributeValue, prefix string, present map[string]struct{}) {
+	for _, item := range items {
+		pk, ok := item[dynamoproto.AttrPK].(*types.AttributeValueMemberS)
+		if !ok {
+			continue
+		}
+
+		if id, isMember := strings.CutPrefix(pk.Value, prefix); isMember {
+			present[id] = struct{}{}
+		}
+	}
+}
+
 func (s *Store) getChunk(ctx context.Context, name string, ids []string, present map[string]struct{}) error {
 	keys := make([]map[string]types.AttributeValue, 0, len(ids))
 	prefix := dynamoproto.MetaPK(name) + "#" // built once: the start of the key of every member item
@@ -224,13 +239,7 @@ func (s *Store) getChunk(ctx context.Context, name string, ids []string, present
 			return fmt.Errorf("BatchGetItem: %w", err)
 		}
 
-		for _, item := range out.Responses[s.table] {
-			if pk, ok := item[dynamoproto.AttrPK].(*types.AttributeValueMemberS); ok {
-				if id, isMember := strings.CutPrefix(pk.Value, prefix); isMember {
-					present[id] = struct{}{}
-				}
-			}
-		}
+		noteMembers(out.Responses[s.table], prefix, present)
 
 		if len(out.UnprocessedKeys) == 0 {
 			return nil

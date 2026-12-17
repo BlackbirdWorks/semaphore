@@ -35,8 +35,8 @@ type Observers struct {
 	named      *named
 	// desc is built once: a scrape and a registration read it, never write it.
 	desc  descs
-	conns      map[string]*ConnObserver
-	mu         sync.Mutex
+	conns map[string]*ConnObserver
+	mu    sync.Mutex
 }
 
 // New returns observers with the options.

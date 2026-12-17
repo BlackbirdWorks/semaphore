@@ -1311,12 +1311,12 @@ func TestFactory_DefaultHTTPClientKeepsIdleConnectionsPerHost(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}))
 	srv.Config.ConnState = func(_ net.Conn, state http.ConnState) {
-		switch state {
-		case http.StateNew:
+		if state == http.StateNew {
 			accepted.Add(1)
-		case http.StateIdle:
+		}
+
+		if state == http.StateIdle {
 			idle <- struct{}{}
-		default:
 		}
 	}
 	srv.Start()
@@ -1333,21 +1333,20 @@ func TestFactory_DefaultHTTPClientKeepsIdleConnectionsPerHost(t *testing.T) {
 	for range rounds {
 		var wg sync.WaitGroup
 
+		failures := make(chan error, callers)
+
 		for range callers {
 			wg.Go(func() {
-				req, reqErr := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL, http.NoBody)
-				if !assert.NoError(t, reqErr) {
-					return
-				}
-
-				resp, doErr := cfg.HTTPClient.Do(req)
-				if assert.NoError(t, doErr) {
-					assert.NoError(t, resp.Body.Close())
-				}
+				failures <- getAndClose(t.Context(), cfg.HTTPClient, srv.URL)
 			})
 		}
 
 		wg.Wait()
+		close(failures)
+
+		for failure := range failures {
+			require.NoError(t, failure)
+		}
 
 		for range callers {
 			<-idle // the server has the connection back, waiting for a next request
@@ -1356,4 +1355,24 @@ func TestFactory_DefaultHTTPClientKeepsIdleConnectionsPerHost(t *testing.T) {
 
 	t.Logf("connections: %d", accepted.Load())
 	assert.Less(t, int(accepted.Load()), 2*callers, "connections of 5 rounds of 32 requests")
+}
+
+// getAndClose sends a GET with the client and closes the body of the response.
+func getAndClose(ctx context.Context, client aws.HTTPClient, target string) error {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, target, http.NoBody)
+	if err != nil {
+		return fmt.Errorf("request: %w", err)
+	}
+
+	resp, err := client.Do(req)
+	if err != nil {
+		return fmt.Errorf("get: %w", err)
+	}
+
+	err = resp.Body.Close()
+	if err != nil {
+		return fmt.Errorf("close: %w", err)
+	}
+
+	return nil
 }

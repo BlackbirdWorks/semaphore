@@ -3,6 +3,7 @@ package dynamosegment_test
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"log/slog"
 	"strconv"
 	"strings"
@@ -594,7 +595,12 @@ func (s *syncBuffer) Write(data []byte) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	return s.buf.Write(data)
+	n, err := s.buf.Write(data)
+	if err != nil {
+		return n, fmt.Errorf("log sink: %w", err)
+	}
+
+	return n, nil
 }
 
 func (s *syncBuffer) count(text string) int {

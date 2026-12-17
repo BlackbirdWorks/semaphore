@@ -13,17 +13,17 @@ import (
 // BenchmarkReadMemberSet reads a file of 20000 members, with a blank line and a padded line after every fourth. It
 // reports; it asserts nothing.
 func BenchmarkReadMemberSet(b *testing.B) {
-	var file strings.Builder
+	lines := make([]string, 0, 30000)
 
 	for i := range 20000 {
-		file.WriteString("member-" + strconv.Itoa(i) + "\r\n")
+		lines = append(lines, "member-"+strconv.Itoa(i)+"\r")
 
 		if i%4 == 0 {
-			file.WriteString("   \r\n  padded-" + strconv.Itoa(i) + "  \n")
+			lines = append(lines, "   \r", "  padded-"+strconv.Itoa(i)+"  ")
 		}
 	}
 
-	text := file.String()
+	text := strings.Join(lines, "\n")
 
 	b.ReportAllocs()
 

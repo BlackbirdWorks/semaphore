@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -457,8 +458,8 @@ func (p *Provider) plan(lookups []segment.Lookup, obs *Observation) []step {
 // lastStepOf is the index of the last step of cfg, or -1: the last members step of a segment, as a segment of the
 // set layout has no other kind of step. The lookups of a segment are mostly next to each other, so the scan is short.
 func lastStepOf(steps []step, cfg *segmentConfig) int {
-	for i := len(steps) - 1; i >= 0; i-- {
-		if steps[i].cfg == cfg {
+	for i, each := range slices.Backward(steps) {
+		if each.cfg == cfg {
 			return i
 		}
 	}

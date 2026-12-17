@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -29,21 +30,23 @@ type segmentConfig struct {
 
 // Provider is a [segment.Provider] over a DynamoDB table. It is safe for concurrent use.
 type Provider struct {
-	client     Client
-	accel      Client
-	accelStats *Accelerator
 	observer   Observer
+	accel      Client
+	client     Client
+	failed     map[string]error
 	names      map[string]string
 	segs       map[string]*segmentConfig
-	failed     map[string]error
+	afterStop  func(func()) (unhook func() bool)
 	meta       map[string]metaEntry
 	window     map[string]time.Time
 	jitter     func() float64
 	wait       func(ctx context.Context, d time.Duration) error
 	now        func() time.Time
 	tokens     map[string]string
-	table      string
+	stop       context.CancelFunc
+	accelStats *Accelerator
 	projection string
+	table      string
 	inflight   ctxwait.Group
 	maxID      int
 	timeout    time.Duration
@@ -53,11 +56,7 @@ type Provider struct {
 	admitMu    sync.Mutex
 	metaMu     sync.Mutex
 	closed     atomic.Bool
-	// stopCtx ends when Shutdown gives up waiting: every call context hangs off it, see boundedContext.
-	stopCtx context.Context
-	stop    context.CancelFunc
-	// status is the last outcome of a call and whether any call worked, packed in one word: see record.
-	status atomic.Uint32
+	status     atomic.Uint32
 	consistent bool
 }
 
@@ -104,8 +103,12 @@ func New(client Client, opts *Options) (*Provider, error) {
 		accel:      opts.Accelerated,
 	}
 
-	prov.stopCtx, prov.stop = context.WithCancel(context.Background())
+	stopCtx, stop := context.WithCancel(context.Background())
+	prov.stop = stop
+	prov.afterStop = func(fn func()) func() bool { return context.AfterFunc(stopCtx, fn) }
+
 	prov.windowLen = prov.interval
+
 	if prov.accel != nil {
 		prov.accel = daxReads{Client: prov.accel}
 		prov.windowLen = AcceleratedWindow(prov.interval, opts.AcceleratedItemTTL)
@@ -308,13 +311,9 @@ func (p *Provider) callContext(ctx context.Context) (context.Context, context.Ca
 func (p *Provider) boundedContext(ctx context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
 	callCtx, cancel := context.WithTimeout(ctx, timeout)
 
-	if p.stopCtx.Err() != nil {
-		cancel() // Shutdown gave up waiting before this call began: it ends at once
-		return callCtx, cancel
-	}
-
-	// the call context ends when Shutdown gives up waiting; the registration goes with the call
-	unhook := context.AfterFunc(p.stopCtx, cancel)
+	// the call context ends when Shutdown gives up waiting, also when that was before the call began; the
+	// registration goes with the call
+	unhook := p.afterStop(cancel)
 
 	return callCtx, func() {
 		unhook()
@@ -359,7 +358,7 @@ func packStatus(last Class, ready bool) uint32 {
 	return word
 }
 
-func unpackStatus(word uint32) (Class, bool) { return Class(word >> 1), word&1 == 1 }
+func unpackStatus(word uint32) (Class, bool) { return Class(word >> 1 & math.MaxUint8), word&1 == 1 }
 
 var errNoSegment = errors.New("dynamodb segment: not configured")
 

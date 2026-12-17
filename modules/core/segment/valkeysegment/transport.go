@@ -44,13 +44,13 @@ func (p *Provider) commands(lookups []segment.Lookup, steps []step) []valkey.Com
 // other slots. There the commands of the lone kind go in one plain DoMulti (valkey-go sends it to each node as it
 // did before the transaction), and the other commands go in a transaction for each slot, a DoMulti each. The groups
 // run at once, at most MaxClusterConcurrency at a time.
-func (p *Provider) do(ctx context.Context, cmds []valkey.Completed, lone []bool, tx bool) ([]reply, int) {
+func (p *Provider) do(ctx context.Context, cmds []valkey.Completed, lone []bool, useTx bool) ([]reply, int) {
 	out := make([]reply, len(cmds))
 
 	// one group, on the caller's goroutine: no worker, no WaitGroup. DoMulti gets the caller's context as it did in a
 	// worker, and a panic goes up to lookup, which answers every lookup Unknown
-	if !tx || !p.cluster {
-		if tx {
+	if !useTx || !p.cluster {
+		if useTx {
 			p.transaction(ctx, cmds, allOf(len(cmds)), out)
 		} else {
 			p.plain(ctx, cmds, allOf(len(cmds)), out)

@@ -108,45 +108,55 @@ func itemOf(attrs map[string]types.AttributeValue) item {
 
 	for name, val := range attrs {
 		if name == dynamoproto.AttrIDs {
-			switch typed := val.(type) {
-			case *types.AttributeValueMemberSS:
-				out.ids = typed.Value
-			case *types.AttributeValueMemberNULL:
-				// NULL is absent: a writer or a hand edit may store it for an emptied set
-			default:
-				out.bad, out.idsBad = true, true
-			}
+			out.takeIDs(val)
 
 			continue
 		}
 
-		switch typed := val.(type) {
-		case *types.AttributeValueMemberS:
-			if name == dynamoproto.AttrPK || name == dynamoproto.AttrSK {
-				continue // the key of the item is kept apart (itemKey): nothing reads these two from the raw item
-			}
-
-			if out.raw.S == nil {
-				out.raw.S = map[string]string{}
-			}
-
-			out.raw.S[name] = typed.Value
-		case *types.AttributeValueMemberN:
-			if out.raw.N == nil {
-				out.raw.N = map[string]string{}
-			}
-
-			out.raw.N[name] = typed.Value
-		default:
-			if isInformational(name) {
-				out.ignored = append(out.ignored, name)
-			} else {
-				out.bad = true
-			}
-		}
+		out.takeAttr(name, val)
 	}
 
 	return out
+}
+
+// takeIDs reads the ids attribute: a String Set, or NULL for an emptied set.
+func (it *item) takeIDs(val types.AttributeValue) {
+	switch typed := val.(type) {
+	case *types.AttributeValueMemberSS:
+		it.ids = typed.Value
+	case *types.AttributeValueMemberNULL:
+		// NULL is absent: a writer or a hand edit may store it for an emptied set
+	default:
+		it.bad, it.idsBad = true, true
+	}
+}
+
+// takeAttr keeps a string or number attribute in the raw item. The maps are made by the first attribute of their kind.
+func (it *item) takeAttr(name string, val types.AttributeValue) {
+	switch typed := val.(type) {
+	case *types.AttributeValueMemberS:
+		if name == dynamoproto.AttrPK || name == dynamoproto.AttrSK {
+			return // the key of the item is kept apart (itemKey): nothing reads these two from the raw item
+		}
+
+		if it.raw.S == nil {
+			it.raw.S = map[string]string{}
+		}
+
+		it.raw.S[name] = typed.Value
+	case *types.AttributeValueMemberN:
+		if it.raw.N == nil {
+			it.raw.N = map[string]string{}
+		}
+
+		it.raw.N[name] = typed.Value
+	default:
+		if isInformational(name) {
+			it.ignored = append(it.ignored, name)
+		} else {
+			it.bad = true
+		}
+	}
 }
 
 // fetched is the outcome of the reads of one call.
