@@ -613,6 +613,9 @@ func (s *SSEBroker) begin(ctx context.Context, observer *sseObserver, start *res
 	return catchUp.wire()
 }
 
+// heartbeatFrame is the comment that keeps a quiet stream open.
+const heartbeatFrame = ": heartbeat\n\n"
+
 // deliver writes what waits for the client and reports whether the client still takes writes.
 func (s *SSEBroker) deliver(w frameSink, observer *sseObserver) bool {
 	event, heartbeat, dropped := observer.take()
@@ -629,17 +632,12 @@ func (s *SSEBroker) deliver(w frameSink, observer *sseObserver) bool {
 		return true
 	}
 
-	var frame string
-
-	if event != nil {
-		frame = event.wire
+	// an event and a heartbeat are two writes of one flush: no string is built for the pair
+	if event != nil && !w.writeFrame(event.wire) {
+		return false
 	}
 
-	if heartbeat {
-		frame += ": heartbeat\n\n"
-	}
-
-	if !w.writeFrame(frame) {
+	if heartbeat && !w.writeFrame(heartbeatFrame) {
 		return false
 	}
 
@@ -650,7 +648,14 @@ func (s *SSEBroker) deliver(w frameSink, observer *sseObserver) bool {
 
 // writeFrame writes frames to the client and reports whether the write was taken.
 func (w *streamWriter) writeFrame(frame string) bool {
-	_, err := w.Write([]byte(frame))
+	if !w.arm() {
+		return false
+	}
+
+	defer w.disarm()
+
+	// the string goes to the response as it is: a conversion to bytes would be one copy of the frame for each client
+	_, err := io.WriteString(w.ResponseWriter, frame)
 
 	return err == nil
 }

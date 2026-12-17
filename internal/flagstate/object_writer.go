@@ -147,9 +147,30 @@ func (w *ObjectWriter) plain(value any) {
 		}
 
 		w.token(jsontext.Float(typed))
+	case map[string]any:
+		w.Map(typed)
+	case []any:
+		w.list(typed)
 	default:
 		w.Any(value)
 	}
+}
+
+// list writes a list of values; a nil list is null, as the default encoding of the wire options writes it.
+func (w *ObjectWriter) list(items []any) {
+	if items == nil {
+		w.token(jsontext.Null)
+
+		return
+	}
+
+	w.token(jsontext.BeginArray)
+
+	for _, item := range items {
+		w.Value(item)
+	}
+
+	w.token(jsontext.EndArray)
 }
 
 func (w *ObjectWriter) token(t jsontext.Token) {

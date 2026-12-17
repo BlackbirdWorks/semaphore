@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
-	"strconv"
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
@@ -277,10 +276,12 @@ func formatCreationDate(input int64) (int64, int) {
 		// if we receive a timestamp in milliseconds, we convert it to seconds
 		// but since it is totally possible to have a timestamp in seconds that is bigger than 9999999999
 		// we will accept timestamp up to 9999999999 (2286-11-20 18:46:39 +0100 CET)
-		converted, _ := strconv.ParseInt(
-			strconv.FormatInt(input, 10)[:10], 10, 64)
+		// the first ten digits of the number are what is left when the last digits are cut one by one
+		for input > maxCreationDateSeconds {
+			input /= 10
+		}
 
-		return converted, 1
+		return input, 1
 	}
 
 	return input, 0
