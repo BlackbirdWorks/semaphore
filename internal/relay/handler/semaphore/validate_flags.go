@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/dustin/go-humanize"
 	"go.opentelemetry.io/otel/attribute"
 
 	"github.com/blackbirdworks/semaphore/flagspec/flagcheck"
@@ -16,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
+	"github.com/blackbirdworks/semaphore/pkgs/bytesize"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
@@ -212,7 +212,7 @@ func (h *ValidateFlags) validate(w http.ResponseWriter, r *http.Request) (string
 func tooLargeMessage(maxSize int64, format string) string {
 	// limits are validated as non-negative, the conversion cannot overflow.
 	//nolint:gosec // G115: limits are validated as non-negative, so uint64(maxSize) cannot overflow
-	size := humanize.IBytes(uint64(maxSize))
+	size := bytesize.FormatIEC(uint64(maxSize))
 
 	return fmt.Sprintf("request body too large (max %s for %s)", size, format)
 }
