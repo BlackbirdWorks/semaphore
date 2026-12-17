@@ -273,11 +273,10 @@ func reloadRows() []definitionRow {
 			},
 		},
 		{
-			name: "a long nikunjy query, which validation gives a key (QueryHash): the text is compared too",
+			name: "a long nikunjy query, the text is compared whatever its length",
 			old:  definitionFlag(partVars, partDefault, ruleLines(queryRule("r", longQuery("pro"), "b"))),
 			next: definitionFlag(partVars, partDefault, ruleLines(queryRule("r", longQuery("free"), "b"))),
 			check: func(a *assert.Assertions, svc *flagdef.Service, f *flagdef.InternalFlag) {
-				a.NotZero(firstRule(f).QueryHash, "the query is long enough to have a key")
 				a.Equal("b", variantFor(svc, f, "free"))
 			},
 		},
@@ -341,7 +340,7 @@ progressiveRollout:
 
 // derivedFields are the fields that a configuration never sets: SameDefinition leaves them out.
 func derivedFields() []string {
-	return []string{"Rule.QueryHash", "Rule.Resolved", "Rule.plan", "InternalFlag.outcomes"}
+	return []string{"Rule.Resolved", "Rule.plan", "InternalFlag.outcomes"}
 }
 
 // everyField lists the fields of the flag, of its rules and of its scheduled steps as "Type.Field".

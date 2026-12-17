@@ -184,3 +184,44 @@ func (c *customContext) AddCustomAttribute(n string, v any) {
 func (*customContext) ExtractProtectedFields() ffcontext.ContextSpecifics {
 	return ffcontext.ContextSpecifics{}
 }
+
+// An update of a cache validates a new flag value that shares its rules with the flag that is published: the
+// validation of rules that are resolved already must not write into them while readers copy and evaluate them.
+func TestInternalFlag_IsValid_DoesNotWriteTheResolvedRulesItShares(t *testing.T) {
+	t.Parallel()
+
+	svc := flagdef.NewService()
+	targetFlag := &flagdef.InternalFlag{
+		Variations: &map[string]*any{
+			"A": new(any(true)),
+			"B": new(any(false)),
+		},
+		DefaultRule: &flagdef.Rule{VariationResult: new("B")},
+		Rules: &[]flagdef.Rule{
+			{Query: new(`plan eq "free"`), VariationResult: new("A")},
+			{Query: new(`not (plan eq "pro")`), VariationResult: new("A")},
+		},
+	}
+	require.NoError(t, targetFlag.IsValid(svc))
+
+	var wg sync.WaitGroup
+	for range 8 {
+		wg.Go(func() {
+			for range 200 {
+				update := *targetFlag
+				update.Rules = targetFlag.Rules
+				assert.NoError(t, update.IsValid(svc))
+			}
+		})
+		wg.Go(func() {
+			for range 200 {
+				flagCopy := targetFlag.DeepCopy()
+				ctx := ffcontext.NewEvaluationContext(fixtures.ContextKindUser)
+				_, d := flagCopy.Value(fixtures.FlagKeyBare, ctx, flagdef.Context{Service: svc})
+				assert.Empty(t, d.ErrorCode)
+			}
+		})
+	}
+
+	wg.Wait()
+}

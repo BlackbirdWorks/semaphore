@@ -11,12 +11,10 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/evalcore"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
-	"github.com/blackbirdworks/semaphore/modules/core/flagdef/internal/nikunjycache"
 	"github.com/blackbirdworks/semaphore/modules/core/internalerror"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/spanattr"
-	"github.com/blackbirdworks/semaphore/rules/parser"
 )
 
 var (
@@ -365,11 +363,6 @@ func (f *InternalFlag) IsValid(svc *Service) error {
 		return err
 	}
 
-	// Retained before the rules are validated, so the parses made by the validation
-	// stay cached even if a previous configuration's rules are collected meanwhile.
-	known := nikunjycache.Known(svc.nikunjy, ruleAccess(), f.Rules)
-	ruleQueries := nikunjycache.Retain(svc.nikunjy, ruleAccess(), f.Rules, known)
-
 	const isDefaultRule = true
 	// Validate rules
 	err = f.GetDefaultRule().IsValid(svc, isDefaultRule, f.GetVariations())
@@ -377,7 +370,7 @@ func (f *InternalFlag) IsValid(svc *Service) error {
 		return wrapSegmentError(err, "defaultRule")
 	}
 
-	evaluators, err := f.validateRules(svc, known)
+	held, err := f.validateRules(svc)
 	if err != nil {
 		return err
 	}
@@ -387,20 +380,16 @@ func (f *InternalFlag) IsValid(svc *Service) error {
 		return err
 	}
 
-	svc.retainQueries(f.Rules)
+	f.resolveRules(svc, held)
 
 	if f.Scheduled != nil {
 		for i := range *f.Scheduled {
-			svc.retainQueries((*f.Scheduled)[i].Rules)
+			(*f.Scheduled)[i].resolveRules(svc, nil)
 		}
 	}
 
-	f.resolveRules(svc, evaluators)
 	f.buildPercentagePlans()
 	f.buildOutcomeMetadata()
-
-	// The queries are parsed now: index them to evaluate the rules without hashing them.
-	nikunjycache.Index(svc.nikunjy, ruleAccess(), f.Rules, ruleQueries, evaluators)
 
 	return nil
 }
@@ -710,11 +699,10 @@ func (f *InternalFlag) deepCopyViaJSON() (*InternalFlag, error) {
 		return nil, fmt.Errorf("decoding the flag for the deep copy: %w", unmarshalErr)
 	}
 
-	// the json copy loses the hash of the queries (see Rule.QueryHash): the rules have the
-	// same queries as the ones of f at this point, so the hashes are still right.
+	// the json copy loses the resolved queries: the rules have the same queries as the ones of f at this point, so
+	// they are still right.
 	if f.Rules != nil && flagCopy.Rules != nil && len(*f.Rules) == len(*flagCopy.Rules) {
 		for i := range *f.Rules {
-			(*flagCopy.Rules)[i].QueryHash = (*f.Rules)[i].QueryHash
 			(*flagCopy.Rules)[i].Resolved = (*f.Rules)[i].Resolved
 		}
 	}
@@ -783,32 +771,26 @@ func (f *InternalFlag) isExperimentationOver(evaluationDate time.Time) bool {
 			(f.Experimentation.End != nil && evaluationDate.After(f.Experimentation.End.Time)))
 }
 
-// validateRules validates the rules (not the default one) and returns the evaluator of their nikunjy
-// queries, known being the evaluators that were validated before (nil if there is none).
-func (f *InternalFlag) validateRules(svc *Service, known []nikunjycache.KnownQuery) ([]*parser.Evaluator, error) {
+// validateRules validates the rules (not the default one) and returns the resolved query of their nikunjy queries,
+// which the caller holds until the rules point to them.
+func (f *InternalFlag) validateRules(svc *Service) ([]*ResolvedQuery, error) {
 	const isDefaultRule = false
 
 	ruleNames := map[string]any{}
 	rules := f.GetRules()
 
-	evaluators := make([]*parser.Evaluator, len(rules))
+	held := make([]*ResolvedQuery, len(rules))
 	for i := range rules {
 		rule := &rules[i]
 
-		var (
-			err            error
-			knownEvaluator *parser.Evaluator
-		)
-		if known != nil {
-			knownEvaluator = known[i].Evaluator
-		}
+		var err error
 
-		evaluators[i], err = rule.validate(svc, isDefaultRule, f.GetVariations(), knownEvaluator)
+		held[i], err = rule.validate(svc, isDefaultRule, f.GetVariations())
 		if err != nil {
 			return nil, wrapSegmentError(err, ruleLabel(i, rule))
 		}
 
-		svc.warnUndefinedSegments(rule, i, evaluators[i])
+		svc.warnUndefinedSegments(rule, i, evaluatorOfResolved(held[i]))
 
 		// Check if we have duplicated rule name
 		if _, ok := ruleNames[rule.GetName()]; ok && rule.GetName() != "" {
@@ -818,7 +800,7 @@ func (f *InternalFlag) validateRules(svc *Service, known []nikunjycache.KnownQue
 		}
 	}
 
-	return evaluators, nil
+	return held, nil
 }
 
 // rulesRequireBucketing checks if any of the rules require bucketing.

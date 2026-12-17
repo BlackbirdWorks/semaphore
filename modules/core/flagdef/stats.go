@@ -43,10 +43,10 @@ func (s *Service) Stats() Stats {
 
 	return Stats{
 		QueriesCompiled:  s.compilations.Load(),
-		QueriesParsed:    s.nikunjy.Parsed(),
+		QueriesParsed:    s.parsed.Load(),
 		CompiledQueries:  s.compiledLen(),
 		ValidatedQueries: s.queries.Len(),
-		ParsedQueries:    s.nikunjy.Len(),
+		ParsedQueries:    s.parsedLen(),
 		ScheduledFlags:   s.scheduled.Len(),
 	}
 }
@@ -82,4 +82,20 @@ func (s *Service) KeepsQueryOf(rule *Rule) bool {
 	kept, ok := s.queries.Load(*rule.Query)
 
 	return ok && kept == rule.Resolved
+}
+
+// parsedLen is the number of resolved queries that hold a parsed nikunjy evaluator: the ones of the validated rules and
+// the memoized ones of the rules that were not validated.
+func (s *Service) parsedLen() int {
+	count := s.queries.Count(func(q *ResolvedQuery) bool { return q.evaluator.Load() != nil })
+
+	s.compiled.Range(func(_, v any) bool {
+		if q, ok := v.(*ResolvedQuery); ok && q.evaluator.Load() != nil {
+			count++
+		}
+
+		return true
+	})
+
+	return count
 }
