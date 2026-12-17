@@ -106,8 +106,6 @@ func parse(query string) (request, bool) {
 func unquote(name string) string { return strings.ReplaceAll(name, `""`, `"`) }
 
 func (s *Server) accept() {
-	defer s.wg.Done()
-
 	for {
 		conn, err := s.listener.Accept()
 		if err != nil {
