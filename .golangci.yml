@@ -491,33 +491,45 @@ linters:
             - "${base-path}/rules/**"
           allow:
             - $gostd
-            - github.com/blackbirdworks/semaphore/pkgs
+            - github.com/blackbirdworks/semaphore/pkgs/
             - github.com/blackbirdworks/semaphore/flagspec$
-            - github.com/blackbirdworks/semaphore/internal/segbridge
-            - github.com/blackbirdworks/semaphore/internal/segseam
+            - github.com/blackbirdworks/semaphore/internal/segbridge$
+            - github.com/blackbirdworks/semaphore/internal/segseam$
             - github.com/blackbirdworks/semaphore/modules/core/segment$
-            - github.com/blackbirdworks/semaphore/modules/core/clock
-            - github.com/blackbirdworks/semaphore/modules/core/dto
-            - github.com/blackbirdworks/semaphore/modules/core/evalcore
-            - github.com/blackbirdworks/semaphore/modules/core/evaluation
-            - github.com/blackbirdworks/semaphore/modules/core/ffcontext
-            - github.com/blackbirdworks/semaphore/modules/core/flagdef
-            - github.com/blackbirdworks/semaphore/modules/core/internalerror
-            - github.com/blackbirdworks/semaphore/modules/core/legacy
-            - github.com/blackbirdworks/semaphore/modules/core/model
-            - github.com/blackbirdworks/semaphore/rules
-            - gopkg.in/yaml.v3
-            - github.com/pelletier/go-toml/v2
-            - github.com/antlr4-go/antlr/v4
-            - github.com/diegoholiveira/jsonlogic/v3
-            - github.com/blang/semver/v4
-            - github.com/google/go-cmp
-            - github.com/stretchr/testify
-            - github.com/blackbirdworks/semaphore/testhelpers
-            - github.com/blackbirdworks/semaphore/modules/core/testhelpers
-            - github.com/blackbirdworks/semaphore/internal/testsecret
-            - github.com/blackbirdworks/semaphore/internal/jsoncompat
-            - github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest
+            - github.com/blackbirdworks/semaphore/modules/core/clock$
+            - github.com/blackbirdworks/semaphore/modules/core/dto$
+            - github.com/blackbirdworks/semaphore/modules/core/dto/
+            - github.com/blackbirdworks/semaphore/modules/core/evalcore$
+            - github.com/blackbirdworks/semaphore/modules/core/evaluation$
+            - github.com/blackbirdworks/semaphore/modules/core/ffcontext$
+            - github.com/blackbirdworks/semaphore/modules/core/flagdef$
+            - github.com/blackbirdworks/semaphore/modules/core/flagdef/
+            - github.com/blackbirdworks/semaphore/modules/core/internalerror$
+            - github.com/blackbirdworks/semaphore/modules/core/legacy$
+            - github.com/blackbirdworks/semaphore/modules/core/model$
+            - github.com/blackbirdworks/semaphore/rules$
+            - github.com/blackbirdworks/semaphore/rules/
+            - gopkg.in/yaml.v3$
+            - gopkg.in/yaml.v3/
+            - github.com/pelletier/go-toml/v2$
+            - github.com/pelletier/go-toml/v2/
+            - github.com/antlr4-go/antlr/v4$
+            - github.com/antlr4-go/antlr/v4/
+            - github.com/diegoholiveira/jsonlogic/v3$
+            - github.com/diegoholiveira/jsonlogic/v3/
+            - github.com/blang/semver/v4$
+            - github.com/blang/semver/v4/
+            - github.com/google/go-cmp$
+            - github.com/google/go-cmp/
+            - github.com/stretchr/testify$
+            - github.com/stretchr/testify/
+            - github.com/blackbirdworks/semaphore/testhelpers$
+            - github.com/blackbirdworks/semaphore/testhelpers/
+            - github.com/blackbirdworks/semaphore/modules/core/testhelpers/
+            - github.com/blackbirdworks/semaphore/internal/testsecret$
+            - github.com/blackbirdworks/semaphore/internal/jsoncompat$
+            - github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest$
+            - github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest/
         "ports import pkgs, domain and ports only":
           # Closed: a new package is refused until it is added to the allow list.
           files:
@@ -528,24 +540,29 @@ linters:
             - "${base-path}/internal/relay/flagsource/*.go"
             - "${base-path}/internal/relay/flagsource/objectstore/*.go"
           allow:
-            - gopkg.in/yaml.v3
-            - github.com/r3labs/diff/v3
+            - gopkg.in/yaml.v3$
+            - gopkg.in/yaml.v3/
+            - github.com/r3labs/diff/v3$
+            - github.com/r3labs/diff/v3/
             - $gostd
-            - github.com/blackbirdworks/semaphore/pkgs
+            - github.com/blackbirdworks/semaphore/pkgs/
             - github.com/blackbirdworks/semaphore/flagspec$
-            - github.com/blackbirdworks/semaphore/internal/segbridge
-            - github.com/blackbirdworks/semaphore/internal/segseam
+            - github.com/blackbirdworks/semaphore/internal/segbridge$
+            - github.com/blackbirdworks/semaphore/internal/segseam$
             - github.com/blackbirdworks/semaphore/modules/core/segment$
-            - github.com/blackbirdworks/semaphore/modules/core/clock
-            - github.com/blackbirdworks/semaphore/modules/core/dto
-            - github.com/blackbirdworks/semaphore/modules/core/evalcore
-            - github.com/blackbirdworks/semaphore/modules/core/evaluation
-            - github.com/blackbirdworks/semaphore/modules/core/ffcontext
-            - github.com/blackbirdworks/semaphore/modules/core/flagdef
-            - github.com/blackbirdworks/semaphore/modules/core/internalerror
-            - github.com/blackbirdworks/semaphore/modules/core/legacy
-            - github.com/blackbirdworks/semaphore/modules/core/model
-            - github.com/blackbirdworks/semaphore/rules
+            - github.com/blackbirdworks/semaphore/modules/core/clock$
+            - github.com/blackbirdworks/semaphore/modules/core/dto$
+            - github.com/blackbirdworks/semaphore/modules/core/dto/
+            - github.com/blackbirdworks/semaphore/modules/core/evalcore$
+            - github.com/blackbirdworks/semaphore/modules/core/evaluation$
+            - github.com/blackbirdworks/semaphore/modules/core/ffcontext$
+            - github.com/blackbirdworks/semaphore/modules/core/flagdef$
+            - github.com/blackbirdworks/semaphore/modules/core/flagdef/
+            - github.com/blackbirdworks/semaphore/modules/core/internalerror$
+            - github.com/blackbirdworks/semaphore/modules/core/legacy$
+            - github.com/blackbirdworks/semaphore/modules/core/model$
+            - github.com/blackbirdworks/semaphore/rules$
+            - github.com/blackbirdworks/semaphore/rules/
             - github.com/blackbirdworks/semaphore/retriever$
             - github.com/blackbirdworks/semaphore/exporter$
             - github.com/blackbirdworks/semaphore/notifier$
@@ -598,36 +615,50 @@ linters:
             - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/
             - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/
             - pkg: github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/flagsource/polling
-            - pkg: github.com/blackbirdworks/semaphore/internal/connection
-            - pkg: github.com/blackbirdworks/semaphore/internal/eventaccel
-            - pkg: github.com/blackbirdworks/semaphore/internal/statedir
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/events/kafka
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/api
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/handler
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/tlscert
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/flagsource/polling$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/flagsource/polling/
+            - pkg: github.com/blackbirdworks/semaphore/internal/connection$
+            - pkg: github.com/blackbirdworks/semaphore/internal/connection/
+            - pkg: github.com/blackbirdworks/semaphore/internal/eventaccel$
+            - pkg: github.com/blackbirdworks/semaphore/internal/eventaccel/
+            - pkg: github.com/blackbirdworks/semaphore/internal/statedir$
+            - pkg: github.com/blackbirdworks/semaphore/internal/statedir/
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/events/kafka$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/events/kafka/
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/api$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/api/
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/handler$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/handler/
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/tlscert$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/tlscert/
             - pkg: github.com/blackbirdworks/semaphore/cmd/
             - pkg: github.com/blackbirdworks/semaphore/examples/
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/adaptermetric
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/corehttp
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/relaycore
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/storebuild
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/adaptermetric$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/adaptermetric/
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/corehttp$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/corehttp/
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/relaycore$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/relaycore/
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/storebuild$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/storebuild/
             - pkg: github.com/blackbirdworks/semaphore/internal/relay/events$
           allow:
-            - github.com/blackbirdworks/semaphore/exporter/kvusage
-            - github.com/blackbirdworks/semaphore/exporter/usagefold
-            - github.com/blackbirdworks/semaphore/exporter/filebatch
-            - github.com/blackbirdworks/semaphore/retriever/shared
-            - github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit
-            - github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/ratelimit
-            - github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialkit
-            - github.com/blackbirdworks/semaphore/modules/core/segment/resolver
-            - github.com/blackbirdworks/semaphore/modules/core/segment/snapshot
+            - github.com/blackbirdworks/semaphore/exporter/kvusage$
+            - github.com/blackbirdworks/semaphore/exporter/usagefold$
+            - github.com/blackbirdworks/semaphore/exporter/filebatch$
+            - github.com/blackbirdworks/semaphore/retriever/shared$
+            - github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit$
+            - github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/
+            - github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/ratelimit$
+            - github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialkit$
+            - github.com/blackbirdworks/semaphore/modules/core/segment/resolver$
+            - github.com/blackbirdworks/semaphore/modules/core/segment/resolver/
+            - github.com/blackbirdworks/semaphore/modules/core/segment/snapshot$
             - github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin$
-            - github.com/blackbirdworks/semaphore/modules/core/segment/segmentcall
-            - github.com/blackbirdworks/semaphore/modules/core/segment/redisproto
-            - github.com/blackbirdworks/semaphore/modules/core/segment/dynamoproto
-            - github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/internal/storecore
+            - github.com/blackbirdworks/semaphore/modules/core/segment/segmentcall$
+            - github.com/blackbirdworks/semaphore/modules/core/segment/redisproto$
+            - github.com/blackbirdworks/semaphore/modules/core/segment/dynamoproto$
+            - github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/internal/storecore$
         "adapters import no other adapter and no app":
           # Closed for retrievers, exporters, notifiers and object stores: the deny prefix is the directory, so a new
           # adapter is covered without an edit. The support packages that adapters share are the allow list: a new
@@ -656,35 +687,55 @@ linters:
             - pkg: github.com/blackbirdworks/semaphore/internal/eventaccel/sqsqueue$
             - pkg: github.com/blackbirdworks/semaphore/internal/statedir$
             - pkg: github.com/blackbirdworks/semaphore/internal/relay/events/kafka$
-            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/redissegment
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/redisdial
-            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/redisadmin
-            - pkg: github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/redisstore
-            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/valkeydial
-            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/valkeyadmin
-            - pkg: github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/valkeystore
-            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/dynamosegment
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dynamodial
-            - pkg: github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/dynamodbstore
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/mongodial
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/api
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/handler
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/tlscert
+            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/redissegment$
+            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/redissegment/
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/redisdial$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/redisdial/
+            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/redisadmin$
+            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/redisadmin/
+            - pkg: github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/redisstore$
+            - pkg: github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/redisstore/
+            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment$
+            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment/
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/valkeydial$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/valkeydial/
+            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/valkeyadmin$
+            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/valkeyadmin/
+            - pkg: github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/valkeystore$
+            - pkg: github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/valkeystore/
+            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/dynamosegment$
+            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/dynamosegment/
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dynamodial$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dynamodial/
+            - pkg: github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/dynamodbstore$
+            - pkg: github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/dynamodbstore/
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/mongodial$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/mongodial/
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/api$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/api/
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/handler$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/handler/
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/tlscert$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/tlscert/
             - pkg: github.com/blackbirdworks/semaphore/cmd/
             - pkg: github.com/blackbirdworks/semaphore/examples/
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/adaptermetric
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/corehttp
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/relaycore
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/storebuild
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/adaptermetric$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/adaptermetric/
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/corehttp$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/corehttp/
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/relaycore$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/relaycore/
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/storebuild$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/storebuild/
             - pkg: github.com/blackbirdworks/semaphore/internal/relay/events$
           allow:
-            - github.com/blackbirdworks/semaphore/retriever/shared
-            - github.com/blackbirdworks/semaphore/exporter/kvusage
-            - github.com/blackbirdworks/semaphore/exporter/usagefold
-            - github.com/blackbirdworks/semaphore/exporter/filebatch
-            - github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit
-            - github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/ratelimit
+            - github.com/blackbirdworks/semaphore/retriever/shared$
+            - github.com/blackbirdworks/semaphore/exporter/kvusage$
+            - github.com/blackbirdworks/semaphore/exporter/usagefold$
+            - github.com/blackbirdworks/semaphore/exporter/filebatch$
+            - github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit$
+            - github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/
+            - github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/ratelimit$
         "relay HTTP side imports no adapter and no app":
           # The handlers, the API and the TLS certificates are one unit and may import each other. Same closed and edit
           # rules as "adapters import no other adapter and no app".
@@ -704,32 +755,49 @@ linters:
             - pkg: github.com/blackbirdworks/semaphore/internal/eventaccel/sqsqueue$
             - pkg: github.com/blackbirdworks/semaphore/internal/statedir$
             - pkg: github.com/blackbirdworks/semaphore/internal/relay/events/kafka$
-            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/redissegment
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/redisdial
-            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/redisadmin
-            - pkg: github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/redisstore
-            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/valkeydial
-            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/valkeyadmin
-            - pkg: github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/valkeystore
-            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/dynamosegment
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dynamodial
-            - pkg: github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/dynamodbstore
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/mongodial
+            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/redissegment$
+            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/redissegment/
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/redisdial$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/redisdial/
+            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/redisadmin$
+            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/redisadmin/
+            - pkg: github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/redisstore$
+            - pkg: github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/redisstore/
+            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment$
+            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment/
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/valkeydial$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/valkeydial/
+            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/valkeyadmin$
+            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/valkeyadmin/
+            - pkg: github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/valkeystore$
+            - pkg: github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/valkeystore/
+            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/dynamosegment$
+            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/dynamosegment/
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dynamodial$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dynamodial/
+            - pkg: github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/dynamodbstore$
+            - pkg: github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/dynamodbstore/
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/mongodial$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/mongodial/
             - pkg: github.com/blackbirdworks/semaphore/cmd/
             - pkg: github.com/blackbirdworks/semaphore/examples/
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/adaptermetric
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/corehttp
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/relaycore
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/storebuild
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/adaptermetric$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/adaptermetric/
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/corehttp$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/corehttp/
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/relaycore$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/relaycore/
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/storebuild$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/storebuild/
             - pkg: github.com/blackbirdworks/semaphore/internal/relay/events$
           allow:
-            - github.com/blackbirdworks/semaphore/retriever/shared
-            - github.com/blackbirdworks/semaphore/exporter/kvusage
-            - github.com/blackbirdworks/semaphore/exporter/usagefold
-            - github.com/blackbirdworks/semaphore/exporter/filebatch
-            - github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit
-            - github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/ratelimit
+            - github.com/blackbirdworks/semaphore/retriever/shared$
+            - github.com/blackbirdworks/semaphore/exporter/kvusage$
+            - github.com/blackbirdworks/semaphore/exporter/usagefold$
+            - github.com/blackbirdworks/semaphore/exporter/filebatch$
+            - github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit$
+            - github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/
+            - github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/ratelimit$
         "redis segment adapters import no other adapter":
           # The provider, its dial package, its admin store and its writer adapter of one technology are one unit. Closed
           # for the other adapter families (directory prefixes); the segment adapters of the other technologies are named
@@ -751,31 +819,47 @@ linters:
             - pkg: github.com/blackbirdworks/semaphore/internal/eventaccel/sqsqueue$
             - pkg: github.com/blackbirdworks/semaphore/internal/statedir$
             - pkg: github.com/blackbirdworks/semaphore/internal/relay/events/kafka$
-            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/valkeydial
-            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/valkeyadmin
-            - pkg: github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/valkeystore
-            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/dynamosegment
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dynamodial
-            - pkg: github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/dynamodbstore
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/mongodial
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/api
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/handler
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/tlscert
+            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment$
+            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment/
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/valkeydial$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/valkeydial/
+            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/valkeyadmin$
+            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/valkeyadmin/
+            - pkg: github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/valkeystore$
+            - pkg: github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/valkeystore/
+            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/dynamosegment$
+            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/dynamosegment/
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dynamodial$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dynamodial/
+            - pkg: github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/dynamodbstore$
+            - pkg: github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/dynamodbstore/
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/mongodial$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/mongodial/
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/api$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/api/
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/handler$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/handler/
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/tlscert$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/tlscert/
             - pkg: github.com/blackbirdworks/semaphore/cmd/
             - pkg: github.com/blackbirdworks/semaphore/examples/
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/adaptermetric
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/corehttp
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/relaycore
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/storebuild
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/adaptermetric$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/adaptermetric/
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/corehttp$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/corehttp/
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/relaycore$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/relaycore/
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/storebuild$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/storebuild/
             - pkg: github.com/blackbirdworks/semaphore/internal/relay/events$
           allow:
-            - github.com/blackbirdworks/semaphore/retriever/shared
-            - github.com/blackbirdworks/semaphore/exporter/kvusage
-            - github.com/blackbirdworks/semaphore/exporter/usagefold
-            - github.com/blackbirdworks/semaphore/exporter/filebatch
-            - github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit
-            - github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/ratelimit
+            - github.com/blackbirdworks/semaphore/retriever/shared$
+            - github.com/blackbirdworks/semaphore/exporter/kvusage$
+            - github.com/blackbirdworks/semaphore/exporter/usagefold$
+            - github.com/blackbirdworks/semaphore/exporter/filebatch$
+            - github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit$
+            - github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/
+            - github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/ratelimit$
         "valkey segment adapters import no other adapter":
           # The provider, its dial package, its admin store and its writer adapter of one technology are one unit. Closed
           # for the other adapter families (directory prefixes); the segment adapters of the other technologies are named
@@ -797,31 +881,47 @@ linters:
             - pkg: github.com/blackbirdworks/semaphore/internal/eventaccel/sqsqueue$
             - pkg: github.com/blackbirdworks/semaphore/internal/statedir$
             - pkg: github.com/blackbirdworks/semaphore/internal/relay/events/kafka$
-            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/redissegment
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/redisdial
-            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/redisadmin
-            - pkg: github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/redisstore
-            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/dynamosegment
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dynamodial
-            - pkg: github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/dynamodbstore
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/mongodial
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/api
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/handler
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/tlscert
+            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/redissegment$
+            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/redissegment/
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/redisdial$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/redisdial/
+            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/redisadmin$
+            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/redisadmin/
+            - pkg: github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/redisstore$
+            - pkg: github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/redisstore/
+            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/dynamosegment$
+            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/dynamosegment/
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dynamodial$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dynamodial/
+            - pkg: github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/dynamodbstore$
+            - pkg: github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/dynamodbstore/
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/mongodial$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/mongodial/
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/api$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/api/
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/handler$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/handler/
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/tlscert$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/tlscert/
             - pkg: github.com/blackbirdworks/semaphore/cmd/
             - pkg: github.com/blackbirdworks/semaphore/examples/
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/adaptermetric
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/corehttp
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/relaycore
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/storebuild
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/adaptermetric$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/adaptermetric/
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/corehttp$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/corehttp/
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/relaycore$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/relaycore/
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/storebuild$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/storebuild/
             - pkg: github.com/blackbirdworks/semaphore/internal/relay/events$
           allow:
-            - github.com/blackbirdworks/semaphore/retriever/shared
-            - github.com/blackbirdworks/semaphore/exporter/kvusage
-            - github.com/blackbirdworks/semaphore/exporter/usagefold
-            - github.com/blackbirdworks/semaphore/exporter/filebatch
-            - github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit
-            - github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/ratelimit
+            - github.com/blackbirdworks/semaphore/retriever/shared$
+            - github.com/blackbirdworks/semaphore/exporter/kvusage$
+            - github.com/blackbirdworks/semaphore/exporter/usagefold$
+            - github.com/blackbirdworks/semaphore/exporter/filebatch$
+            - github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit$
+            - github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/
+            - github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/ratelimit$
         "dynamodb segment adapters import no other adapter":
           # The provider, its dial package, its admin store and its writer adapter of one technology are one unit. Closed
           # for the other adapter families (directory prefixes); the segment adapters of the other technologies are named
@@ -842,32 +942,49 @@ linters:
             - pkg: github.com/blackbirdworks/semaphore/internal/eventaccel/sqsqueue$
             - pkg: github.com/blackbirdworks/semaphore/internal/statedir$
             - pkg: github.com/blackbirdworks/semaphore/internal/relay/events/kafka$
-            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/redissegment
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/redisdial
-            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/redisadmin
-            - pkg: github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/redisstore
-            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/valkeydial
-            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/valkeyadmin
-            - pkg: github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/valkeystore
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/mongodial
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/api
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/handler
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/tlscert
+            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/redissegment$
+            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/redissegment/
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/redisdial$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/redisdial/
+            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/redisadmin$
+            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/redisadmin/
+            - pkg: github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/redisstore$
+            - pkg: github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/redisstore/
+            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment$
+            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment/
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/valkeydial$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/valkeydial/
+            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/valkeyadmin$
+            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/valkeyadmin/
+            - pkg: github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/valkeystore$
+            - pkg: github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/valkeystore/
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/mongodial$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/mongodial/
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/api$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/api/
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/handler$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/handler/
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/tlscert$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/tlscert/
             - pkg: github.com/blackbirdworks/semaphore/cmd/
             - pkg: github.com/blackbirdworks/semaphore/examples/
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/adaptermetric
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/corehttp
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/relaycore
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/storebuild
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/adaptermetric$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/adaptermetric/
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/corehttp$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/corehttp/
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/relaycore$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/relaycore/
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/storebuild$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/storebuild/
             - pkg: github.com/blackbirdworks/semaphore/internal/relay/events$
           allow:
-            - github.com/blackbirdworks/semaphore/retriever/shared
-            - github.com/blackbirdworks/semaphore/exporter/kvusage
-            - github.com/blackbirdworks/semaphore/exporter/usagefold
-            - github.com/blackbirdworks/semaphore/exporter/filebatch
-            - github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit
-            - github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/ratelimit
+            - github.com/blackbirdworks/semaphore/retriever/shared$
+            - github.com/blackbirdworks/semaphore/exporter/kvusage$
+            - github.com/blackbirdworks/semaphore/exporter/usagefold$
+            - github.com/blackbirdworks/semaphore/exporter/filebatch$
+            - github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit$
+            - github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/
+            - github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/ratelimit$
         "support imports pkgs, domain and ports only":
           # The packages that several adapters share. Of this module they import pkgs, domain, ports and each other, and
           # any other package of the module is denied (closed). A new support package needs the file glob here and an
@@ -890,38 +1007,43 @@ linters:
           deny:
             - pkg: github.com/blackbirdworks/semaphore/
           allow:
-            - github.com/blackbirdworks/semaphore/pkgs
+            - github.com/blackbirdworks/semaphore/pkgs/
             - github.com/blackbirdworks/semaphore/flagspec$
-            - github.com/blackbirdworks/semaphore/internal/segbridge
-            - github.com/blackbirdworks/semaphore/internal/segseam
+            - github.com/blackbirdworks/semaphore/internal/segbridge$
+            - github.com/blackbirdworks/semaphore/internal/segseam$
             - github.com/blackbirdworks/semaphore/modules/core/segment$
-            - github.com/blackbirdworks/semaphore/modules/core/clock
-            - github.com/blackbirdworks/semaphore/modules/core/dto
-            - github.com/blackbirdworks/semaphore/modules/core/evalcore
-            - github.com/blackbirdworks/semaphore/modules/core/evaluation
-            - github.com/blackbirdworks/semaphore/modules/core/ffcontext
-            - github.com/blackbirdworks/semaphore/modules/core/flagdef
-            - github.com/blackbirdworks/semaphore/modules/core/internalerror
-            - github.com/blackbirdworks/semaphore/modules/core/legacy
-            - github.com/blackbirdworks/semaphore/modules/core/model
-            - github.com/blackbirdworks/semaphore/rules
+            - github.com/blackbirdworks/semaphore/modules/core/clock$
+            - github.com/blackbirdworks/semaphore/modules/core/dto$
+            - github.com/blackbirdworks/semaphore/modules/core/dto/
+            - github.com/blackbirdworks/semaphore/modules/core/evalcore$
+            - github.com/blackbirdworks/semaphore/modules/core/evaluation$
+            - github.com/blackbirdworks/semaphore/modules/core/ffcontext$
+            - github.com/blackbirdworks/semaphore/modules/core/flagdef$
+            - github.com/blackbirdworks/semaphore/modules/core/flagdef/
+            - github.com/blackbirdworks/semaphore/modules/core/internalerror$
+            - github.com/blackbirdworks/semaphore/modules/core/legacy$
+            - github.com/blackbirdworks/semaphore/modules/core/model$
+            - github.com/blackbirdworks/semaphore/rules$
+            - github.com/blackbirdworks/semaphore/rules/
             - github.com/blackbirdworks/semaphore/retriever$
             - github.com/blackbirdworks/semaphore/exporter$
             - github.com/blackbirdworks/semaphore/notifier$
             - github.com/blackbirdworks/semaphore/internal/relay/flagsource$
             - github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore$
-            - github.com/blackbirdworks/semaphore/exporter/kvusage
-            - github.com/blackbirdworks/semaphore/exporter/usagefold
-            - github.com/blackbirdworks/semaphore/exporter/filebatch
-            - github.com/blackbirdworks/semaphore/retriever/shared
-            - github.com/blackbirdworks/semaphore/internal/usagekit
-            - github.com/blackbirdworks/semaphore/internal/relay/requestlog
-            - github.com/blackbirdworks/semaphore/internal/connection/internal
-            - github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit
-            - github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/ratelimit
-            - github.com/blackbirdworks/semaphore/modules/core/segment/redisproto
-            - github.com/blackbirdworks/semaphore/modules/core/segment/dynamoproto
-            - github.com/blackbirdworks/semaphore/sdk/v1/usage
+            - github.com/blackbirdworks/semaphore/exporter/kvusage$
+            - github.com/blackbirdworks/semaphore/exporter/usagefold$
+            - github.com/blackbirdworks/semaphore/exporter/filebatch$
+            - github.com/blackbirdworks/semaphore/retriever/shared$
+            - github.com/blackbirdworks/semaphore/internal/usagekit/
+            - github.com/blackbirdworks/semaphore/internal/relay/requestlog$
+            - github.com/blackbirdworks/semaphore/internal/connection/internal/
+            - github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit$
+            - github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/
+            - github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/ratelimit$
+            - github.com/blackbirdworks/semaphore/modules/core/segment/redisproto$
+            - github.com/blackbirdworks/semaphore/modules/core/segment/dynamoproto$
+            - github.com/blackbirdworks/semaphore/sdk/v1/usage$
+            - github.com/blackbirdworks/semaphore/sdk/v1/usage/
         "non-test code imports no test support":
           # The doubles, fixtures and tools may be imported by test files only. Test support packages are not checked
           # (their own files import each other). Needs an edit per new test support package: it is added to the deny list
@@ -943,20 +1065,34 @@ linters:
             - "!${base-path}/sdk/v1/segments/segmentstest/**"
             - "!${base-path}/sdk/v1/usage/usagetest/**"
           deny:
-            - pkg: github.com/blackbirdworks/semaphore/testhelpers
-            - pkg: github.com/blackbirdworks/semaphore/modules/core/testhelpers
-            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest
-            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/admintest
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialtest
-            - pkg: github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storetest
-            - pkg: github.com/blackbirdworks/semaphore/internal/testsecret
-            - pkg: github.com/blackbirdworks/semaphore/internal/fleet
-            - pkg: github.com/blackbirdworks/semaphore/internal/loadtest
-            - pkg: github.com/blackbirdworks/semaphore/internal/testproxy
-            - pkg: github.com/blackbirdworks/semaphore/internal/docstest
-            - pkg: github.com/blackbirdworks/semaphore/internal/jsoncompat
-            - pkg: github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest
-            - pkg: github.com/blackbirdworks/semaphore/sdk/v1/usage/usagetest
+            - pkg: github.com/blackbirdworks/semaphore/testhelpers$
+            - pkg: github.com/blackbirdworks/semaphore/testhelpers/
+            - pkg: github.com/blackbirdworks/semaphore/modules/core/testhelpers$
+            - pkg: github.com/blackbirdworks/semaphore/modules/core/testhelpers/
+            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest$
+            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest/
+            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/admintest$
+            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/admintest/
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialtest$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialtest/
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storetest$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storetest/
+            - pkg: github.com/blackbirdworks/semaphore/internal/testsecret$
+            - pkg: github.com/blackbirdworks/semaphore/internal/testsecret/
+            - pkg: github.com/blackbirdworks/semaphore/internal/fleet$
+            - pkg: github.com/blackbirdworks/semaphore/internal/fleet/
+            - pkg: github.com/blackbirdworks/semaphore/internal/loadtest$
+            - pkg: github.com/blackbirdworks/semaphore/internal/loadtest/
+            - pkg: github.com/blackbirdworks/semaphore/internal/testproxy$
+            - pkg: github.com/blackbirdworks/semaphore/internal/testproxy/
+            - pkg: github.com/blackbirdworks/semaphore/internal/docstest$
+            - pkg: github.com/blackbirdworks/semaphore/internal/docstest/
+            - pkg: github.com/blackbirdworks/semaphore/internal/jsoncompat$
+            - pkg: github.com/blackbirdworks/semaphore/internal/jsoncompat/
+            - pkg: github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest$
+            - pkg: github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest/
+            - pkg: github.com/blackbirdworks/semaphore/sdk/v1/usage/usagetest$
+            - pkg: github.com/blackbirdworks/semaphore/sdk/v1/usage/usagetest/
         "exporter names no flag source":
           # An exporter writes events; it never reads a flag set source. Closed: every package below flagsource.
           files:
@@ -979,7 +1115,8 @@ linters:
           files:
             - "${base-path}/modules/core/segment/dynamosegment/**"
           deny:
-            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/redisproto
+            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/redisproto$
+            - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/redisproto/
               desc: The DynamoDB segment provider has its own protocol package (dynamoproto)
 
 

@@ -87,10 +87,14 @@ The linter enforces what it can say (`depguard`, config in `.golangci.yml`, one 
   (non-test code, everywhere including `pkgs/boundedio`), `time.NewTicker`/`time.Tick`, the `net/http` default client,
   transport and `Get`/`Post`, `sync.Pool`, and `testing` Fatal/Error.
 
-An exception is a `//nolint:depguard // reason` or `//nolint:forbidigo // reason` at the site. Capability discovery,
+There is no `//nolint` for these rules: fix the import (move the code, or add the package to the right list as the
+checklist below says). Capability discovery,
 wrappers, the logger parameter and the JSON option set are checked in review.
 
 ### Closed rules and rules that need an edit
+
+Entries are exact: `pkg$` is one package, `pkg/` is the tree below it, and a prefix with neither would also match a
+package that only starts with the same letters (`internal/connectionx`). Write both where both are meant.
 
 The adapter rules use `list-mode: lax`: a denied prefix, and the packages that may still be imported as longer allow
 entries. A rule is closed when a new package is covered without an edit.
@@ -106,7 +110,10 @@ entries. A rule is closed when a new package is covered without an edit.
 
 ### Checklist: adding a package
 
-1. A new adapter below `exporter/`, `retriever/`, `notifier/` or the object store directory: nothing to edit.
+1. A new adapter below `exporter/`, `retriever/`, `notifier/` or the object store directory: nothing to edit. The one
+   exception is an adapter with a sub-package of its own that has non-test code: the adapter rules deny that import like
+   any other adapter, so add one allow line to "adapters import no other adapter and no app", for example
+   `github.com/blackbirdworks/semaphore/exporter/fileexporter/subx$` (and `.../subx/` if it has packages below it).
 2. A new shared package of those directories (like `kvusage` or `storekit`): add it to the allow lists of "core names no
    adapter and no app", "adapters import no other adapter and no app", "relay HTTP side ...", the three segment rules and,
    if other packages may import it, to the file globs and the allow list of "support imports ...".
