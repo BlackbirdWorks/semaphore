@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/blackbirdworks/semaphore/modules/core/evalcore"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/model"
@@ -50,20 +51,7 @@ func evaluateFlag[T model.JSONType](
 	owned bool) (model.VariationResult[T], error) {
 	flagValue, resolutionDetails := targetFlag.Value(flagKey, evaluationCtx, flagCtx)
 
-	var convertedValue any
-
-	switch value := flagValue.(type) {
-	case float64:
-		// this part ensures that we convert float64 value into int if we call IntVariation on a float64 value. The zero
-		// value, not the default, is asked: an untyped evaluation (T is any) keeps the float whatever the default is.
-		if _, isInt := any(*new(T)).(int); isInt {
-			convertedValue = int(value)
-		} else {
-			convertedValue = value
-		}
-	default:
-		convertedValue = value
-	}
+	convertedValue := convertNumber[T](flagValue)
 
 	var typedValue T
 
@@ -110,4 +98,22 @@ func evaluateFlag[T model.JSONType](
 		// built for the answer; false for the map that the flag shares with all its answers
 		MetadataOwned: metadata != nil && (owned || !resolutionDetails.MetadataShared),
 	}, nil
+}
+
+// convertNumber is value as the number type that T asks for, when value is a number of another type: a TOML file gives
+// int64, a YAML one int and float64, a JSON one float64, and a flag reads as an int or a float64 whichever it is. The
+// zero value, not the default, is asked: an untyped evaluation (T is any) keeps the number as it is.
+func convertNumber[T model.JSONType](value any) any {
+	switch any(*new(T)).(type) {
+	case int:
+		if number, ok := evalcore.AsInt(value); ok {
+			return number
+		}
+	case float64:
+		if number, ok := evalcore.AsFloat(value); ok {
+			return number
+		}
+	}
+
+	return value
 }

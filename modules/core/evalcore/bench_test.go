@@ -97,6 +97,20 @@ func BenchmarkConvertEvaluationCtxFromRequest(b *testing.B) {
 	}
 }
 
+// BenchmarkConvertEvaluationCtxFromRequest_Nested is the conversion of a context with a map and a list inside it, as a
+// request decoded it: every iteration gets fresh floats.
+func BenchmarkConvertEvaluationCtxFromRequest_Nested(b *testing.B) {
+	b.ReportAllocs()
+
+	for b.Loop() {
+		custom := map[string]any{
+			userKey: map[string]any{tierKey: 300.0, "label": "a"},
+			"teams": []any{map[string]any{"id": 700.0}, 1.5},
+		}
+		_ = evalcore.ConvertEvaluationCtxFromRequest("user-1", custom)
+	}
+}
+
 func BenchmarkStrTrim(b *testing.B) {
 	tests := []struct {
 		name  string
