@@ -6,8 +6,9 @@ import "github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 // ffcontext.EvaluationContext.
 //
 // The map is ADOPTED, not copied: it is the attribute map of the returned context, and a number that is a whole
-// number is replaced by an int in it, in the maps inside it as well (down to [maxConvertDepth] levels). The caller gives the map up: it is request memory that nobody else holds, and
-// it is not read or written by the caller once the context is built (a read of it sees the converted numbers).
+// number is replaced by an int in it, in the maps inside it as well (down to
+// [maxConvertDepth] levels). The caller gives the map up: it is request memory that nobody else holds, and it is not
+// read or written by the caller once the context is built (a read of it sees the converted numbers).
 func ConvertEvaluationCtxFromRequest(
 	targetingKey string,
 	custom map[string]any,

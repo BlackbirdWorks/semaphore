@@ -10,23 +10,25 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
 
-// An attribute added to an enriched view is read by IsAnonymous and ExtractProtectedFields, as one of the enrichment is.
+// An attribute added to an enriched view is read by IsAnonymous and ExtractProtectedFields, as one of the enrichment
+// is.
 func TestEnrichedContext_AddCustomAttribute(t *testing.T) {
 	t.Parallel()
 
-	at := time.Date(2030, time.January, 1, 0, 0, 0, 0, time.UTC)
+	date := time.Date(2030, time.January, 1, 0, 0, 0, 0, time.UTC)
+	protected := ffcontext.ContextSpecifics{CurrentDateTime: &date}
 
 	tests := []struct {
+		value         any
 		name          string
 		attribute     string
-		value         any
 		wantAnonymous bool
 		wantDate      bool
 	}{
-		{name: "anonymous", attribute: "anonymous", value: true, wantAnonymous: true},
-		{name: "protected fields", attribute: ffcontext.ReservedKey, value: map[string]any{"currentDateTime": at}, wantDate: true},
-		{name: "legacy protected fields", attribute: ffcontext.LegacyReservedKey, value: map[string]any{"currentDateTime": at}, wantDate: true},
-		{name: "another attribute", attribute: "plan", value: "pro"},
+		{name: "anonymous", attribute: anonymousAttr, value: true, wantAnonymous: true},
+		{name: "protected fields", attribute: ffcontext.ReservedKey, value: protected, wantDate: true},
+		{name: "legacy protected fields", attribute: ffcontext.LegacyReservedKey, value: protected, wantDate: true},
+		{name: "another attribute", attribute: planAttr, value: proPlan},
 	}
 
 	for _, tt := range tests {

@@ -729,7 +729,7 @@ func (r *Rule) getVariationFromProgressiveRollout(
 	}
 
 	// The ramp never leaves [0, 100]: whatever the steps hold, the conversion below is of a number in range.
-	currentPercentage = min(max(currentPercentage, 0), 100*PercentageMultiplier)
+	currentPercentage = min(max(currentPercentage, 0), maxProgressivePercentage*PercentageMultiplier)
 
 	// The percentage represents how many users get the END variation
 	// Users with hash < currentPercentage get END variation

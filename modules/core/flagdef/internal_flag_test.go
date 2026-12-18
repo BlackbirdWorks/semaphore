@@ -2468,6 +2468,8 @@ func TestInternalFlag_GetVariationValue(t *testing.T) {
 	}
 }
 
+const errAllSameType = "all variations should have the same type"
+
 func TestInternalFlag_IsValid(t *testing.T) {
 	t.Parallel()
 
@@ -2496,7 +2498,7 @@ func TestInternalFlag_IsValid(t *testing.T) {
 					fixtures.IssueLink:        httpsIssueLinkGOFF,
 				},
 			},
-			errorMsg: "all variations should have the same type",
+			errorMsg: errAllSameType,
 			wantErr:  assert.Error,
 		},
 		{
@@ -2510,7 +2512,7 @@ func TestInternalFlag_IsValid(t *testing.T) {
 					VariationResult: new("A"),
 				},
 			},
-			errorMsg: "all variations should have the same type",
+			errorMsg: errAllSameType,
 			wantErr:  assert.Error,
 		},
 		{
@@ -3159,7 +3161,7 @@ func TestInternalFlag_IsValid_DeterministicError(t *testing.T) {
 				"c": nil,
 				"d": new(any(12)),
 			},
-			wantErr: "all variations should have the same type",
+			wantErr: errAllSameType,
 		},
 		{
 			name: "first nil variation in sorted order is reported",

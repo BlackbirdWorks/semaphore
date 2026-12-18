@@ -68,10 +68,10 @@ func TestEvaluate_NumberKinds(t *testing.T) {
 	}
 
 	tests := []struct {
-		name      string
 		value     any
-		wantInt   int
+		name      string
 		wantFloat float64
+		wantInt   int
 	}{
 		{name: "int", value: 7, wantInt: 7, wantFloat: 7},
 		{name: "int64", value: int64(7), wantInt: 7, wantFloat: 7},

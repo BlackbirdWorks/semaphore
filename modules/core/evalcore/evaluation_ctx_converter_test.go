@@ -14,6 +14,7 @@ const (
 	companyName   = "company_name"
 	contextUUID   = "2323f37b-eef7-4bbc-856f-7d16c67de3ae"
 	goFeatureFlag = "go feature flag"
+	bigKey        = "big"
 )
 
 func Test_ConvertEvaluationCtxFromReq(t *testing.T) {
@@ -90,14 +91,14 @@ func Test_ConvertEvaluationCtxFromReq(t *testing.T) {
 			fields: fields{
 				Key: contextUUID,
 				Custom: map[string]any{
-					"big":  0x1p63,
-					"nest": map[string]any{"big": 0x1p63},
+					bigKey: 0x1p63,
+					"nest": map[string]any{bigKey: 0x1p63},
 				},
 			},
 			want: ffcontext.
 				NewEvaluationContextBuilder(contextUUID).
-				AddCustom("big", 0x1p63).
-				AddCustom("nest", map[string]any{"big": 0x1p63}).
+				AddCustom(bigKey, 0x1p63).
+				AddCustom("nest", map[string]any{bigKey: 0x1p63}).
 				Build(),
 		},
 	}
