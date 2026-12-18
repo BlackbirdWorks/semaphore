@@ -239,3 +239,24 @@ func TestFlagSources_PostgreSQLConnections(t *testing.T) {
 		})
 	}
 }
+
+// Every invalid column name is reported, in the same order every time: flagName, flagset, config.
+func TestPostgreSQLConnection_ColumnErrorsInOrder(t *testing.T) {
+	t.Parallel()
+
+	doc := pgDocHead + pgBody + "    columns: {flagName: \"a\\0b\", flagset: \"a\\0b\", config: \"a\\0b\"}\n"
+
+	_, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{})
+	require.ErrorIs(t, err, bootstrap.ErrInvalidValue)
+
+	text := err.Error()
+	flagName := strings.Index(text, "columns.flagName")
+	flagset := strings.Index(text, "columns.flagset")
+	config := strings.Index(text, "columns.config")
+
+	require.NotEqual(t, -1, flagName)
+	require.NotEqual(t, -1, flagset)
+	require.NotEqual(t, -1, config)
+	assert.Less(t, flagName, flagset)
+	assert.Less(t, flagset, config)
+}
