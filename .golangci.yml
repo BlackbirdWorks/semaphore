@@ -677,6 +677,7 @@ linters:
             - "${base-path}/internal/statedir/**"
             - "${base-path}/internal/relay/flagsource/polling/**"
             - "${base-path}/internal/relay/events/kafka/**"
+            - "${base-path}/internal/relay/segmentstore/mongodial/**"
           deny:
             - pkg: github.com/blackbirdworks/semaphore/exporter/
             - pkg: github.com/blackbirdworks/semaphore/retriever/
@@ -1005,6 +1006,7 @@ linters:
             - "${base-path}/modules/core/segment/redisproto/**"
             - "${base-path}/modules/core/segment/dynamoproto/**"
           deny:
+            - pkg: github.com/blackbirdworks/semaphore$
             - pkg: github.com/blackbirdworks/semaphore/
           allow:
             - github.com/blackbirdworks/semaphore/pkgs/
@@ -1098,6 +1100,7 @@ linters:
           files:
             - "${base-path}/exporter/**"
           deny:
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/flagsource$
             - pkg: github.com/blackbirdworks/semaphore/internal/relay/flagsource/
               desc: An exporter never imports a flag source package, the two are separate adapters
         "core names no sdk":
@@ -1466,7 +1469,7 @@ linters:
       # for io.ReadAll and the global otel tracer read non-test code only (tests call io.ReadAll on their own servers'
       # answers and assert the global tracer state), and forbidigo has no path filter of its own. This is the only scope
       # entry: it hides no finding of any other rule (the text pattern matches only these two messages).
-      - path: '_test\.go'
+      - path: '_test\.go$'
         linters:
           - forbidigo
         text: 'never io\.ReadAll|never from the global otel tracer'
