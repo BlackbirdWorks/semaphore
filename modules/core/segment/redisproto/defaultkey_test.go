@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 )
 
@@ -17,13 +18,13 @@ func TestDefaultKey(t *testing.T) {
 	tests := []struct {
 		name   string
 		prefix string
-		layout redisproto.Layout
+		layout segment.Layout
 		want   string
 	}{
-		{name: "set with the default prefix", layout: redisproto.LayoutSet, want: "semaphore:segment:{vip}"},
+		{name: "set with the default prefix", layout: segment.LayoutSet, want: "semaphore:segment:{vip}"},
 		{name: "empty layout is a set", prefix: "p:", want: "p:{vip}"},
-		{name: layoutKeys, prefix: "p:", layout: redisproto.LayoutKeys, want: "p:vip:"},
-		{name: "keys with the default prefix", layout: redisproto.LayoutKeys, want: "semaphore:segment:vip:"},
+		{name: layoutKeys, prefix: "p:", layout: segment.LayoutKeys, want: "p:vip:"},
+		{name: "keys with the default prefix", layout: segment.LayoutKeys, want: "semaphore:segment:vip:"},
 	}
 
 	for _, tt := range tests {

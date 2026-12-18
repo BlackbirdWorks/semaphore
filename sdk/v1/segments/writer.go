@@ -397,7 +397,7 @@ func (w *Writer) segmentOf(def *Definition) (*segment, error) {
 
 	key := def.Key
 	if key == "" {
-		key = redisproto.DefaultKey(w.cfg.prefix, def.Name, redisproto.Layout(layout))
+		key = redisproto.DefaultKey(w.cfg.prefix, def.Name, layout)
 	}
 
 	metaKey := redisproto.MetaKey(w.cfg.prefix, def.Name)

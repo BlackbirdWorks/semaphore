@@ -13,6 +13,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
@@ -213,7 +214,7 @@ func (s *Store) Replace(ctx context.Context, ref *store.Ref, rep *store.Replacem
 	next, stop := iter.Pull(rep.IDs)
 	defer stop()
 
-	target := &segmentadmin.Target{Name: ref.Name, Key: ref.Key, Layout: redisproto.LayoutSet}
+	target := &segmentadmin.Target{Name: ref.Name, Key: ref.Key, Layout: segment.LayoutSet}
 
 	report, err := segmentadmin.Import(ctx, s.backend, target, &pulled{next: next}, &segmentadmin.ImportOptions{
 		Token:      rep.Token,

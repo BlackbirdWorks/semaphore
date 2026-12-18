@@ -9,7 +9,7 @@ import (
 	"github.com/aws/smithy-go"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
-	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentcall"
 )
 
 var (
@@ -50,7 +50,7 @@ var (
 
 // answeredError is the class of a failure in which the store answered with an error: the store works (see
 // [segment.IsStoreAnswered]).
-type answeredError struct{ redisproto.AnsweredError }
+type answeredError struct{ segmentcall.AnsweredError }
 
 // LookupError is the error of a call that could not answer all its lookups. It holds the class and the counts only.
 type LookupError struct {
@@ -173,14 +173,14 @@ func markUnreachable(err error) error {
 }
 
 // readingOf says what the error of the client is: an answer of the service that refuses the request is a reply.
-func readingOf(err error) redisproto.Reading {
+func readingOf(err error) segmentcall.Reading {
 	if _, unreachable := errors.AsType[*unreachableError](err); unreachable {
-		return redisproto.Reading{}
+		return segmentcall.Reading{}
 	}
 
 	api, ok := errors.AsType[smithy.APIError](err)
 
-	return redisproto.Reading{Reply: ok && !throttled(api.ErrorCode())}
+	return segmentcall.Reading{Reply: ok && !throttled(api.ErrorCode())}
 }
 
 // segmentMissing tells the error of a segment that does not exist.

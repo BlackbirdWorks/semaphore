@@ -8,6 +8,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentcall"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/replycode"
 )
 
@@ -309,7 +310,7 @@ func (p *Provider) askExists(ctx context.Context, names []string, out []segment.
 	if ctxErr != nil {
 		return &LookupError{
 			Class:          ClassCanceled,
-			CallerDeadline: redisproto.CallerDeadline(ctxErr),
+			CallerDeadline: segmentcall.CallerDeadline(ctxErr),
 			Failed:         asked,
 			Total:          len(names),
 		}

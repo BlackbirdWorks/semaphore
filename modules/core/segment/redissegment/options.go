@@ -11,23 +11,23 @@ import (
 // The layouts, the keys and the limits of package redisproto, which the two Redis-protocol providers share.
 type (
 	// Layout is how the members of a segment are stored.
-	Layout = redisproto.Layout
+	Layout = segment.Layout
 	// MissingKey is what a lookup of a set segment becomes when the key of the set does not exist.
-	MissingKey = redisproto.MissingKey
+	MissingKey = segment.MissingKey
 	// SegmentOptions says where the members of one segment are.
 	SegmentOptions = redisproto.SegmentOptions
 )
 
 const (
 	// LayoutSet stores the members in one set (SMISMEMBER).
-	LayoutSet = redisproto.LayoutSet
+	LayoutSet = segment.LayoutSet
 	// LayoutKeys stores one key per member (EXISTS).
-	LayoutKeys = redisproto.LayoutKeys
+	LayoutKeys = segment.LayoutKeys
 
 	// MissingUnknown answers Unknown for a missing set key.
-	MissingUnknown = redisproto.MissingUnknown
+	MissingUnknown = segment.MissingUnknown
 	// MissingNotMember answers NotMember for a missing set key. It is the default.
-	MissingNotMember = redisproto.MissingNotMember
+	MissingNotMember = segment.MissingNotMember
 
 	// DefaultTimeout is the per-call timeout when Options.Timeout is zero.
 	DefaultTimeout = redisproto.DefaultTimeout

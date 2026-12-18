@@ -6,41 +6,42 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamoproto"
-	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentcall"
 )
 
-// The observability types are the ones of package redisproto, which the Redis providers share too, so one metrics
+// The observability types are the ones of package segmentcall, which the Redis providers share too, so one metrics
 // wiring serves all of them.
 type (
 	// Class is the kind of failure of a call.
-	Class = redisproto.Class
+	Class = segmentcall.Class
 	// Observation describes one call of Contains.
-	Observation = redisproto.Observation
+	Observation = segmentcall.Observation
 	// Observer receives one Observation per call of Contains that reached the provider.
-	Observer = redisproto.Observer
+	Observer = segmentcall.Observer
 	// Counters is an Observer that counts with atomics.
-	Counters = redisproto.Counters
+	Counters = segmentcall.Counters
 	// MissingKey is what a lookup of a segment with no metadata item and no member becomes.
-	MissingKey = redisproto.MissingKey
+	MissingKey = segment.MissingKey
 	// Layout is how the members of a segment are stored.
-	Layout = redisproto.Layout
+	Layout = segment.Layout
 )
 
-// The classes and the missing key modes, as in package redisproto.
+// The classes and the missing key modes, as in package segmentcall.
 const (
-	ClassNone        = redisproto.ClassNone
-	ClassCanceled    = redisproto.ClassCanceled
-	ClassTimeout     = redisproto.ClassTimeout
-	ClassUnavailable = redisproto.ClassUnavailable
-	ClassServer      = redisproto.ClassServer
-	ClassProtocol    = redisproto.ClassProtocol
+	ClassNone        = segmentcall.ClassNone
+	ClassCanceled    = segmentcall.ClassCanceled
+	ClassTimeout     = segmentcall.ClassTimeout
+	ClassUnavailable = segmentcall.ClassUnavailable
+	ClassServer      = segmentcall.ClassServer
+	ClassProtocol    = segmentcall.ClassProtocol
 
-	LayoutSet  = redisproto.LayoutSet
-	LayoutKeys = redisproto.LayoutKeys
+	LayoutSet  = segment.LayoutSet
+	LayoutKeys = segment.LayoutKeys
 
-	MissingUnknown   = redisproto.MissingUnknown
-	MissingNotMember = redisproto.MissingNotMember
+	MissingUnknown   = segment.MissingUnknown
+	MissingNotMember = segment.MissingNotMember
 )
 
 const (

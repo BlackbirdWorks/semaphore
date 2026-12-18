@@ -9,6 +9,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentcall"
 )
 
 // result accumulates the outcome of the commands of one call.
@@ -165,14 +166,14 @@ func (r *result) cmdErr(cmd *redis.Cmd, shape int) error {
 	return nil
 }
 
-// classify gives the class of an error of the call by the rule of [redisproto.Classify].
+// classify gives the class of an error of the call by the rule of [segmentcall.Classify].
 func (r *result) classify(err error) Class {
 	_, isReply := errors.AsType[redis.Error](err)
 
-	call := redisproto.CallOf(r.ctx, r.callCtx, r.closed)
-	class := redisproto.Classify(err, call, redisproto.Reading{Protocol: errors.Is(err, ErrProtocol), Reply: isReply})
+	call := segmentcall.CallOf(r.ctx, r.callCtx, r.closed)
+	class := segmentcall.Classify(err, call, segmentcall.Reading{Protocol: errors.Is(err, ErrProtocol), Reply: isReply})
 
-	if class == ClassCanceled && call.Caller == nil && call.CallerBound && redisproto.DeadlineError(err, call) {
+	if class == ClassCanceled && call.Caller == nil && call.CallerBound && segmentcall.DeadlineError(err, call) {
 		r.deadlineRace = true
 	}
 
@@ -182,7 +183,7 @@ func (r *result) classify(err error) Class {
 // callerDeadline tells that the call ended as a class of the caller (ClassCanceled) because its deadline passed. The
 // end of the budget of the relay is not the deadline of the caller.
 func (r *result) callerDeadline() bool {
-	return r.class == ClassCanceled && (redisproto.CallerDeadline(redisproto.CallerErr(r.ctx)) || r.deadlineRace)
+	return r.class == ClassCanceled && (segmentcall.CallerDeadline(segmentcall.CallerErr(r.ctx)) || r.deadlineRace)
 }
 
 // sentinel is the sentinel of the error of a failed class; a ClassCanceled call says whether the caller's deadline
@@ -193,7 +194,7 @@ func (r *result) sentinel(class Class) error {
 			return ErrCallerDeadline
 		}
 
-		return contextSentinel(redisproto.CallerErr(r.ctx))
+		return contextSentinel(segmentcall.CallerErr(r.ctx))
 	}
 
 	return (&LookupError{Class: class}).Unwrap()

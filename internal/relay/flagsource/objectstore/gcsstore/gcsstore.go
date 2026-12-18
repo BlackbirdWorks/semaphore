@@ -315,6 +315,10 @@ func closeIdle(t *http.Transport) {
 	}
 }
 
+// CloseIdleConnections closes the idle connections of the transport the store built; a transport supplied in
+// [Config].RoundTripper is the caller's and is left alone.
+func (s *Store) CloseIdleConnections() { closeIdle(s.transport) }
+
 // Close releases the client and closes the idle connections of its transport.
 func (s *Store) Close(context.Context) error {
 	closeIdle(s.transport)

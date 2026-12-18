@@ -11,7 +11,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
-	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentcall"
 )
 
 const (
@@ -225,7 +225,7 @@ func (p *Provider) holdBack(ctx context.Context, cmds []valkey.Completed) (time.
 
 	// the caller left: the call says so. The end of the budget of the relay is no caller: it is a timeout.
 	ctxErr := ctx.Err()
-	if ctxErr != nil && (!segment.IsBudget(ctx) || !redisproto.CallerDeadline(ctxErr)) {
+	if ctxErr != nil && (!segment.IsBudget(ctx) || !segmentcall.CallerDeadline(ctxErr)) {
 		return p.timeout, heldNot
 	}
 

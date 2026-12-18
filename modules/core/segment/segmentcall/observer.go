@@ -1,4 +1,4 @@
-package redisproto
+package segmentcall
 
 import (
 	"sync/atomic"
