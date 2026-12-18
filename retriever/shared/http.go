@@ -4,15 +4,20 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"strings"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/flagspec"
+	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
 	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 )
+
+// MaxBodyBytes is the largest body or file that a retriever reads: the size of one object of a flag set file store
+// ([flagspec.DefaultMaxObjectBytes], 16 MiB). A longer one is an error that matches [boundedio.ErrTooLarge].
+const MaxBodyBytes int64 = flagspec.DefaultMaxObjectBytes
 
 const (
 	// defaultHTTPTimeout is the timeout of the HTTP requests when none is configured.
@@ -103,7 +108,7 @@ func Fetch(ctx context.Context, req *Request) ([]byte, error) {
 		return nil, fmt.Errorf("%w %s failed with code %d", errRequestTo, urlredact.RedactURL(req.URL), resp.StatusCode)
 	}
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := boundedio.Read(resp.Body, MaxBodyBytes)
 	if err != nil {
 		return nil, fmt.Errorf("read HTTP response body: %w", err)
 	}

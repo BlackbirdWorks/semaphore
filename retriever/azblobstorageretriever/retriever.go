@@ -4,12 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
 
+	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
 	"github.com/blackbirdworks/semaphore/retriever"
+	"github.com/blackbirdworks/semaphore/retriever/shared"
 )
 
 var (
@@ -132,7 +133,7 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 	retryReader := fileStream.NewRetryReader(ctx, nil)
 	defer func() { _ = retryReader.Close() }()
 
-	body, err := io.ReadAll(retryReader)
+	body, err := boundedio.Read(retryReader, shared.MaxBodyBytes)
 	if err != nil {
 		return nil,
 			fmt.Errorf(

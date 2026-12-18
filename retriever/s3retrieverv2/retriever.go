@@ -14,8 +14,10 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 
 	"github.com/blackbirdworks/semaphore/internal/folderloader"
+	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/retriever"
+	"github.com/blackbirdworks/semaphore/retriever/shared"
 )
 
 var (
@@ -182,7 +184,7 @@ func (s *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 
 // downloadObject fetches the content of a single object, with the ETag of the downloaded version.
 func downloadObject(ctx context.Context, d DownloaderAPI, bucket, key string) ([]byte, string, error) {
-	writerAt := types.NewWriteAtBuffer([]byte{})
+	writerAt := &limitedBuffer{buf: types.NewWriteAtBuffer([]byte{}), limit: shared.MaxBodyBytes}
 
 	out, err := d.DownloadObject(ctx, &transfermanager.DownloadObjectInput{
 		Bucket:   aws.String(bucket),
@@ -193,7 +195,28 @@ func downloadObject(ctx context.Context, d DownloaderAPI, bucket, key string) ([
 		return nil, "", fmt.Errorf("S3 downloader: %w", err)
 	}
 
-	return writerAt.Bytes(), aws.ToString(out.ETag), nil
+	return writerAt.buf.Bytes(), aws.ToString(out.ETag), nil
+}
+
+// limitedBuffer is the buffer that the downloader writes the object into, which refuses a byte at or past limit: an
+// object longer than limit is a [boundedio.LimitError], the error that the other retrievers give for a long body.
+type limitedBuffer struct {
+	buf   *types.WriteAtBuffer
+	limit int64
+}
+
+// WriteAt writes p at off, unless the write ends past the limit.
+func (b *limitedBuffer) WriteAt(p []byte, off int64) (int, error) {
+	if off >= 0 && off > b.limit-int64(len(p)) {
+		return 0, &boundedio.LimitError{Limit: b.limit}
+	}
+
+	n, err := b.buf.WriteAt(p, off)
+	if err != nil {
+		return n, fmt.Errorf("write the downloaded object: %w", err)
+	}
+
+	return n, nil
 }
 
 // OutputFormat declares the format of the bytes returned by Retrieve.

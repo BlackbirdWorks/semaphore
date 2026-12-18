@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
 	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
@@ -30,6 +31,8 @@ import (
 const (
 	// maxErrorBodyBytes is how much of an error response is read to build the error message.
 	maxErrorBodyBytes = 512
+	// maxTokenBodyBytes is the largest answer to the request of an installation access token.
+	maxTokenBodyBytes = 64 << 10
 )
 
 var errRequestTo = errors.New("request to")
@@ -204,7 +207,7 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 		return nil, checkResponseErrorErr
 	}
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := boundedio.Read(resp.Body, shared.MaxBodyBytes)
 	if err != nil {
 		return nil, fmt.Errorf("read GitHub response body: %w", err)
 	}
@@ -466,7 +469,7 @@ func (r *Retriever) mintOnce(ctx context.Context) (tokenGrant, error) {
 		)
 	}
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := boundedio.Read(resp.Body, maxTokenBodyBytes)
 	if err != nil {
 		return tokenGrant{}, fmt.Errorf("read GitHub access token response: %w", err)
 	}
@@ -699,7 +702,7 @@ func (r *Retriever) readKeyFile() ([]byte, error) {
 		return content, nil
 	}
 
-	content, err := os.ReadFile(r.PrivateKeyFile)
+	content, err := shared.ReadFile(nil, r.PrivateKeyFile)
 	if err != nil {
 		return nil, fmt.Errorf("read the file: %w", err)
 	}
