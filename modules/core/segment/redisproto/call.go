@@ -38,3 +38,20 @@ func CallOf(ctx, callCtx context.Context, closed bool) Call {
 
 	return call
 }
+
+// CallerDeadlineOf tells whether the deadline of the caller has ended the call: its context says so, or the deadline
+// passed before the context reported it (see [CallOf], which classifies that window as the caller's). The end of a
+// budget of the relay is never the caller's.
+func CallerDeadlineOf(ctx context.Context) bool {
+	if err := CallerErr(ctx); err != nil {
+		return CallerDeadline(err)
+	}
+
+	if segment.IsBudget(ctx) {
+		return false
+	}
+
+	deadline, ok := ctx.Deadline()
+
+	return ok && !time.Now().Before(deadline)
+}

@@ -30,6 +30,11 @@ func TestProvider_BudgetOwner(t *testing.T) {
 			return prov.Contains(ctx, []segment.Lookup{{Segment: segBeta, ID: memAlice}})
 		}},
 		{name: "init", call: func(ctx context.Context, prov *dynamosegment.Provider) error { return prov.Init(ctx) }},
+		{name: "version", call: func(ctx context.Context, prov *dynamosegment.Provider) error {
+			_, err := prov.Version(ctx, segBeta)
+
+			return err
+		}},
 	}
 
 	owners := []struct {
@@ -63,6 +68,16 @@ func TestProvider_BudgetOwner(t *testing.T) {
 				return budget, func() { cancel(); stop() }
 			},
 		},
+		{
+			name: "cancel of the caller", wantFailure: dynamosegment.ClassNone,
+			wantCause: context.Canceled, wantNot: dynamosegment.ErrTimeout,
+			wrap: func(ctx context.Context) (context.Context, context.CancelFunc) {
+				caller, cancel := context.WithCancel(ctx)
+				cancel()
+
+				return caller, cancel
+			},
+		},
 	}
 
 	for _, entry := range entries {
@@ -71,7 +86,9 @@ func TestProvider_BudgetOwner(t *testing.T) {
 				t.Parallel()
 
 				fake := newFake()
-				prov, _ := newProvider(t, fake, &dynamosegment.Options{Segments: keysOnly(segBeta)})
+				prov, _ := newProvider(t, fake, &dynamosegment.Options{
+					Segments: map[string]dynamosegment.SegmentOptions{segBeta: {VersionKey: "ver"}},
+				})
 
 				fake.Hang()
 				t.Cleanup(fake.Release)
@@ -87,6 +104,34 @@ func TestProvider_BudgetOwner(t *testing.T) {
 			})
 		}
 	}
+}
+
+// pastDeadline is the context of a caller whose deadline has passed while its Err() still reports nothing: the window
+// in which the socket and the context of the caller end at one instant and the client reports the socket first.
+type pastDeadline struct {
+	context.Context //nolint:containedctx // a test context
+
+	at time.Time
+}
+
+func (c pastDeadline) Deadline() (time.Time, bool) { return c.at, true }
+
+// A deadline of the caller that passed before its context says so is the caller's, whichever error the client
+// reports first: a network timeout is no timeout of the store.
+func TestProvider_Contains_CallerDeadlineBeforeItsContext(t *testing.T) {
+	t.Parallel()
+
+	fake := newFake()
+	fake.failBatch = networkError{timeout: true}
+
+	prov, _ := newProvider(t, fake, &dynamosegment.Options{Segments: keysOnly(segBeta)})
+
+	ctx := pastDeadline{Context: context.Background(), at: time.Now().Add(-time.Second)}
+	err := prov.Contains(ctx, []segment.Lookup{{Segment: segBeta, ID: memAlice}})
+
+	require.ErrorIs(t, err, dynamosegment.ErrCallerDeadline)
+	require.NotErrorIs(t, err, dynamosegment.ErrTimeout)
+	assert.Equal(t, dynamosegment.ClassNone, prov.Status().LastFailure, "not a fault of the store")
 }
 
 // A call whose first round brought a malformed item and unprocessed keys, and whose second round ended in a failure of
