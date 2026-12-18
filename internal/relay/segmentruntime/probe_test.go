@@ -423,3 +423,40 @@ func TestRunVersions_AcceleratorCheckDoesNotHoldBackThePass(t *testing.T) {
 
 	assert.Len(t, binder.checks, 1, "the check that is held is not started again")
 }
+
+// A check of the cache that is held is the work of that check: the connection has nothing else due, so the passes of
+// the next ticks do not start again just because the deadline of the check has not moved yet. In a minute of ticks (one
+// second each) no pass starts but those that the other work of the binding calls for.
+func TestRunVersions_AHeldAcceleratorCheckStartsNoPassesOfItsOwn(t *testing.T) {
+	t.Parallel()
+
+	const ticks = 60
+
+	binder := &accelBinder{
+		script: []string{segment.AcceleratorOK}, tick: new(atomic.Int32),
+		reached: make(chan struct{}), release: make(chan struct{}),
+	}
+
+	rig := startLoggedRig(t.Context(), t, lookupDoc, tracing.Providers{},
+		func(source *segmenttest.MemorySource) segmentruntime.Binder {
+			binder.source = source
+
+			return binder
+		}, plainLogger)
+
+	rig.source.Set(audienceSegmentName, []string{memberAlice})
+
+	binder.tick.Add(1)
+	rig.tick.step(t, 1)
+	<-binder.reached
+
+	before := rig.tick.passes(connAudiences)
+
+	binder.tick.Add(ticks)
+	rig.tick.step(t, ticks)
+
+	assert.Less(t, rig.tick.passes(connAudiences)-before, 3, "passes started while the check is held, in a minute")
+
+	close(binder.release)
+	rig.tick.joined(t, 0)
+}
