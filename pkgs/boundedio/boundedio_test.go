@@ -400,6 +400,7 @@ func TestReadSized_SameAsRead(t *testing.T) {
 
 				if wantErr != nil && !boundedio.TooLarge(wantErr) {
 					require.EqualError(t, gotErr, wantErr.Error())
+					require.ErrorIs(t, gotErr, errors.Unwrap(wantErr))
 				}
 			})
 		}
