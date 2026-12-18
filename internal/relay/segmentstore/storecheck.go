@@ -35,26 +35,97 @@ const maxNamedSegments = 5
 type storeCheck struct {
 	failedAt clock.Mark
 	err      error
+	// probeErr is the last retryable failure of the Init of the provider, nil after a pass.
+	probeErr error
 	done     chan struct{}
 	segments map[string]struct{}
 	dialErr  error
 	failed   atomic.Int64
 	dials    atomic.Int32
+	state    atomic.Int32
+	mu       sync.Mutex
 	// checking is true from the moment the start check of the connection is built until it wrote its line: the check
 	// is still retrying the failure, so the state lines stay quiet.
 	checking atomic.Bool
-	once     sync.Once
-	mu       sync.Mutex
-	state    atomic.Int32
+	// final is true once the outcome cannot change: a pass, or a failure that waiting does not cure. A retryable
+	// failure is not final: the next Init of the store replaces it.
+	final bool
+	// signalled is true while done is closed and the outcome has not been taken by a check yet.
+	signalled bool
 }
 
-// resolve records the first outcome of the check, once.
+// resolve records the outcome of the check: a pass or a failure that waiting does not cure is final and the first one
+// wins. Use [storeCheck.retryable] for a failure that a later attempt may replace.
 func (k *storeCheck) resolve(err error) {
-	k.once.Do(func() {
-		k.err = err
+	k.record(err, true)
+}
+
+// retryable records the failure of an attempt that the next attempt may replace: the check takes it once, then waits
+// for the outcome of a new attempt.
+func (k *storeCheck) retryable(err error) {
+	k.record(err, false)
+}
+
+func (k *storeCheck) record(err error, final bool) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+
+	if k.final {
+		return
+	}
+
+	k.err = err
+	k.final = final
+
+	if final {
+		k.probeErr = nil
+	} else {
+		k.probeErr = err
+	}
+
+	if !k.signalled {
+		k.signalled = true
 
 		close(k.done)
-	})
+	}
+}
+
+// outcome is the recorded outcome and whether there is one.
+func (k *storeCheck) outcome() (bool, error) {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+
+	return k.signalled, k.err
+}
+
+// wait is the channel that a check waits on: closed when there is an outcome to take.
+func (k *storeCheck) wait() <-chan struct{} {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+
+	return k.done
+}
+
+// take returns the outcome and, when it is not final, arms the channel again so that the next check waits for a
+// new attempt.
+func (k *storeCheck) take() error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+
+	if !k.final && k.signalled {
+		k.signalled = false
+		k.done = make(chan struct{})
+	}
+
+	return k.err
+}
+
+// lastProbe is the last retryable failure of the Init of the provider, nil when it passed or never failed.
+func (k *storeCheck) lastProbe() error {
+	k.mu.Lock()
+	defer k.mu.Unlock()
+
+	return k.probeErr
 }
 
 func (k *storeCheck) noteBound(defs []segmentruntime.BoundDefinition) {
@@ -117,31 +188,40 @@ func (c *Connections) CheckTargets() []connectcheck.Target {
 
 				return []slog.Attr{slog.String("segments", names), slog.Int("segmentsBound", total)}
 			},
-			Check: func(ctx context.Context) error {
-				select {
-				case <-conn.check.done:
-					return conn.check.err
-				case <-ctx.Done():
-					if !conn.needed.Load() {
-						return connectcheck.ErrNotUsed
-					}
-
-					if conn.handle.Load() != nil {
-						return nil // connected, and no provider has an Init to run (snapshots only)
-					}
-
-					last := conn.check.lastDial()
-					if last != nil {
-						return last // the bound ended while the dials kept failing: the class of the last one
-					}
-
-					return fmt.Errorf("segment store check: %w", ctx.Err())
-				}
-			},
+			Check: conn.runCheck,
 		})
 	}
 
 	return out
+}
+
+// runCheck is one try of the start check: the outcome of the first dial and of the Init of the provider, taken when
+// there is one, else what the connection shows when the bound of the try ends.
+func (c *connection) runCheck(ctx context.Context) error {
+	select {
+	case <-c.check.wait():
+		return c.check.take()
+	case <-ctx.Done():
+		if !c.needed.Load() {
+			return connectcheck.ErrNotUsed
+		}
+
+		probe := c.check.lastProbe()
+		if probe != nil {
+			return probe // the Init failed and no later attempt passed before the bound ended
+		}
+
+		if c.handle.Load() != nil {
+			return nil // connected, and no provider has an Init to run (snapshots only)
+		}
+
+		last := c.check.lastDial()
+		if last != nil {
+			return last // the bound ended while the dials kept failing: the class of the last one
+		}
+
+		return fmt.Errorf("segment store check: %w", ctx.Err())
+	}
 }
 
 // dialFailed tells the check that a dial failed: the class is the one the dialer tagged (refused, dns, tls, auth,
@@ -194,12 +274,25 @@ func (c *connection) probed(err error) {
 	}
 
 	if c.initClass != nil && !errors.Is(err, dialkit.ErrCredentials) {
-		c.check.resolve(connectcheck.Fail(c.initClass(err)))
+		c.probeFailed(connectcheck.Fail(c.initClass(err)))
 
 		return
 	}
 
-	c.check.resolve(failure(err))
+	c.probeFailed(failure(err))
+}
+
+// probeFailed records the failure of the Init of the provider. A startup: wait connection is probed again by the
+// next poll for every class but auth and tls, so a failure that waiting cures is not final: a later pass replaces it.
+// Any other connection keeps its first outcome.
+func (c *connection) probeFailed(err error) {
+	if !c.gated || !connectcheck.WaitCuresGated(connectcheck.ClassOf(err)) {
+		c.check.resolve(err)
+
+		return
+	}
+
+	c.check.retryable(err)
 }
 
 func failure(err error) error {

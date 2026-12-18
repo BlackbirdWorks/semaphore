@@ -192,6 +192,10 @@ func one(ctx context.Context, target *Target) Result {
 
 	select {
 	case err = <-done:
+		if checkCtx.Err() != nil && errors.Is(err, checkCtx.Err()) {
+			// the check ended on the bound itself: the same precedence as the exit below, whichever is seen first
+			err = boundCause(err, lastError(&last), target)
+		}
 	case <-checkCtx.Done():
 		err = boundCause(checkCtx.Err(), lastError(&last), target)
 	}
