@@ -1,6 +1,7 @@
 package webhooknotifier
 
 import (
+	"maps"
 	"bytes"
 	"context"
 	jsonv2 "encoding/json/v2"
@@ -99,7 +100,9 @@ type Notifier struct {
 	// Hostname is the value of the "hostname" key of Meta when Meta has none; the relay gives it once at its start.
 	// Empty is the name that the operating system gives to the machine.
 	Hostname string
-	init     sync.Once
+	// meta is Meta with the hostname: the map of the caller is only read.
+	meta map[string]string
+	init sync.Once
 }
 
 // Notify is the notifying all the changes to the notifier.
@@ -118,7 +121,7 @@ func (c *Notifier) Notify(ctx context.Context, diff notifier.DiffCache) error {
 
 	// Create request body
 	reqBody := webhookReqBody{
-		Meta:  c.Meta,
+		Meta:  c.meta,
 		Flags: diff,
 	}
 
@@ -158,27 +161,33 @@ func (c *Notifier) setup() {
 		c.HTTPClient = httpclient.DefaultHTTPClient()
 	}
 
-	if c.Meta == nil {
-		c.Meta = make(map[string]string)
+	// the map of the caller is only read: the request carries a copy
+	c.meta = maps.Clone(c.Meta)
+	if c.meta == nil {
+		c.meta = make(map[string]string)
 	}
 
 	// if no hostname provided we return the hostname of the current machine
-	if _, ok := c.Meta[hostnameKey]; !ok {
+	if _, ok := c.meta[hostnameKey]; !ok {
 		hostname := c.Hostname
 		if hostname == "" {
 			hostname, _ = os.Hostname()
 		}
 
-		c.Meta[hostnameKey] = hostname
+		c.meta[hostnameKey] = hostname
 	}
 }
 
 // requestHeaders returns the headers of one request. Notifications can overlap, so each request needs its own
 // headers and signature.
 func (c *Notifier) requestHeaders(payload []byte) http.Header {
-	headers := http.Header(c.Headers).Clone()
-	if headers == nil {
-		headers = make(http.Header)
+	// a name that is not canonical ("content-type") is made canonical, so that the two never go out side by side
+	headers := make(http.Header, len(c.Headers)+2)
+
+	for name, values := range c.Headers {
+		for _, value := range values {
+			headers.Add(name, value)
+		}
 	}
 
 	headers.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)

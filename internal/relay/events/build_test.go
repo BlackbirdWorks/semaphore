@@ -132,6 +132,16 @@ func TestBuilder_ExporterKinds(t *testing.T) {
 			},
 		},
 		{
+			name:     "webhook header names are canonical",
+			wantKind: bootstrap.ExporterWebhook,
+			body: "exporters:\n  e: {kind: webhook, endpointUrl: {fromEnv: URL}, secret: {fromEnv: SECRET},\n" +
+				"        headers: {x-a: {fromEnv: HDR}}}\n",
+			want: &webhookexporter.Exporter{
+				EndpointURL: hookURL, Secret: secretValue(),
+				Headers: map[string][]string{"X-A": {headerValue}},
+			},
+		},
+		{
 			name: "log with defaults", wantKind: bootstrap.ExporterLog,
 			body: "exporters:\n  e: {kind: log}\n",
 			want: &logsexporter.Exporter{LogFormat: defaults.LogFormat},
@@ -636,6 +646,16 @@ func TestBuilder_NotifierKinds(t *testing.T) {
 				"        headers: {X-A: {fromEnv: HDR}}, meta: {env: prod}}\n",
 			want: &webhooknotifier.Notifier{
 				EndpointURL: hookURL, Secret: secretValue(), Meta: map[string]string{"env": "prod"},
+				Headers: map[string][]string{"X-A": {headerValue}},
+			},
+		},
+		{
+			name:     "webhook notifier header names are canonical",
+			wantKind: bootstrap.NotifierWebhook,
+			body: "notifiers:\n  n: {kind: webhook, endpointUrl: {fromEnv: URL}, secret: {fromEnv: SECRET},\n" +
+				"        headers: {x-a: {fromEnv: HDR}}}\n",
+			want: &webhooknotifier.Notifier{
+				EndpointURL: hookURL, Secret: secretValue(),
 				Headers: map[string][]string{"X-A": {headerValue}},
 			},
 		},

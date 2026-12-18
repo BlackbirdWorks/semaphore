@@ -129,7 +129,7 @@ func (b Builder) headers(id *identity, headers map[string]bootstrap.Secret) (map
 		return nil, nil //nolint:nilnil // no header is not an error
 	}
 
-	out := make(map[string][]string, len(headers))
+	out := make(http.Header, len(headers))
 
 	for _, name := range slices.Sorted(maps.Keys(headers)) {
 		value, err := b.secret(id, "headers."+name, headers[name])
@@ -137,7 +137,7 @@ func (b Builder) headers(id *identity, headers map[string]bootstrap.Secret) (map
 			return nil, err
 		}
 
-		out[name] = []string{value}
+		out.Add(name, value)
 	}
 
 	return out, nil

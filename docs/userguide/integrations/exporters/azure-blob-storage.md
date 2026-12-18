@@ -33,7 +33,7 @@ event, as on the [file exporter page](file.md#what-arrives). `format: csv` and `
 | `container` | string | required | The container |
 | `accountName` | string | required | The storage account |
 | `accountKey` | secret | the default Azure credential | The key of the account |
-| `path` | string | none | A prefix for the blob names |
+| `path` | string | none | A prefix for the blob names; slashes at its start and end are ignored |
 | `format` | string | `json` | `json`, `csv` or `parquet` |
 | `filename` | string | see [exporters](README.md#files-and-tables) | Go template of the blob name |
 | `csvTemplate` | string | see [file](file.md#what-arrives) | Go template of a CSV line |

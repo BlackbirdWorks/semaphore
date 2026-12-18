@@ -46,7 +46,7 @@ made with the secret as key. Check it on your side before you trust a request.
 | `kind` | string | required | `webhook` |
 | `endpointUrl` | secret | required | The URL; `fromEnv`, `fromEnvB64` or `fromFile` |
 | `secret` | secret | none | The key of the signature |
-| `headers` | map of secrets | none | More request headers |
+| `headers` | map of secrets | none | More request headers; names are sent in their canonical form, and the relay's own `Content-Type` and `X-Hub-Signature-256` replace a header of the same name |
 | `meta` | map of strings | none | Sent as `meta` in the body, next to `hostname` |
 
 The exporter also takes the [settings every exporter takes](README.md#settings-every-exporter-takes).
