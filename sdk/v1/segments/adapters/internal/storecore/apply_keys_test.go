@@ -2,6 +2,7 @@ package storecore_test
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -121,13 +122,23 @@ type keyRecorder struct {
 func (k *keyRecorder) SetKeys(ctx context.Context, keys []string) (int64, error) {
 	k.created = append(k.created, keys...)
 
-	return k.backend.SetKeys(ctx, keys)
+	changed, err := k.backend.SetKeys(ctx, keys)
+	if err != nil {
+		return changed, fmt.Errorf("set keys: %w", err)
+	}
+
+	return changed, nil
 }
 
 func (k *keyRecorder) Unlink(ctx context.Context, keys ...string) (int64, bool, error) {
 	k.removed = append(k.removed, keys...)
 
-	return k.backend.Unlink(ctx, keys...)
+	removed, hadKeys, err := k.backend.Unlink(ctx, keys...)
+	if err != nil {
+		return removed, hadKeys, fmt.Errorf("unlink keys: %w", err)
+	}
+
+	return removed, hadKeys, nil
 }
 
 // TestStore_applyKeys_order: the member keys reach the backend as the key prefix and each id, batch after batch, in

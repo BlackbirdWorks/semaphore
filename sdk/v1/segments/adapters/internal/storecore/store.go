@@ -156,7 +156,7 @@ func (s *Store) Contains(ctx context.Context, ref *store.Ref, ids []string) ([]b
 
 	out, err := s.backend.Lookup(ctx, ref.Key, ids, keys)
 	if err != nil {
-		return nil, err // the backend's error already says which command failed
+		return nil, fmt.Errorf("look up the ids: %w", err)
 	}
 
 	if len(out) != len(ids) {
@@ -457,7 +457,7 @@ func (s *Store) put(ctx context.Context, ref *store.Ref, ids []string, remove bo
 
 	changed, err := s.backend.Put(ctx, ref.Key, ids, remove)
 	if err != nil {
-		return 0, err // the backend's error already says which command failed
+		return 0, fmt.Errorf("write the ids: %w", err)
 	}
 
 	return changed, nil
