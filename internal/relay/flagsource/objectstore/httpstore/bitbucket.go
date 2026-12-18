@@ -4,7 +4,6 @@ import (
 	"bytes"
 	jsonv2 "encoding/json/v2"
 	"errors"
-	"fmt"
 	"net/url"
 	"strings"
 	"time"
@@ -59,7 +58,7 @@ type BitbucketConfig struct {
 // not followed, so the token never leaves the endpoint.
 func (cfg *BitbucketConfig) StoreConfig() (*Config, error) {
 	if !storekit.ValidRepositorySlug(cfg.RepositorySlug) {
-		return nil, fmt.Errorf("%w", ErrBitbucketSlug)
+		return nil, ErrBitbucketSlug
 	}
 
 	workspace, repo, _ := strings.Cut(cfg.RepositorySlug, "/")

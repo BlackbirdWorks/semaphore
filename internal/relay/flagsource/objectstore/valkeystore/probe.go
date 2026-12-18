@@ -3,7 +3,6 @@ package valkeystore
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strconv"
 	"strings"
 
@@ -147,10 +146,10 @@ var errRoleRefused = errors.New("valkey: ROLE is refused")
 // refusal is the error of a command the server refused: that of ROLE when the probe asked for it and the text names it.
 func refusal(text string, withRole bool) error {
 	if withRole && strings.Contains(strings.ToLower(text), "'role'") {
-		return fmt.Errorf("%w", errRoleRefused)
+		return errRoleRefused
 	}
 
-	return fmt.Errorf("%w", keysync.ErrRefused)
+	return keysync.ErrRefused
 }
 
 // unknownRole tells whether the server does not know ROLE (a renamed or disabled command: the transaction is discarded
@@ -170,7 +169,7 @@ func nestedFailure(replies []valkey.ValkeyMessage, withRole bool) error {
 		}
 
 		if isWrongType(reply.Error()) {
-			return fmt.Errorf("%w", keysync.ErrWrongType)
+			return keysync.ErrWrongType
 		}
 	}
 

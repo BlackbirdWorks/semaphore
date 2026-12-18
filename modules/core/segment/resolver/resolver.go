@@ -453,7 +453,7 @@ func (r *Resolver) Exists(ctx context.Context, names []string) ([]segment.State,
 
 		states, existsErr = existencer.Exists(ctx, names)
 
-		return existsErr //nolint:wrapcheck // wrapped below
+		return existsErr
 	})
 	if err != nil {
 		return nil, wrapStore(err) // nothing a store that failed or panicked set is trusted

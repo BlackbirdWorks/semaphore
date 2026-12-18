@@ -238,13 +238,13 @@ func awaitFlight(ctx context.Context, flt *flight) (flightVerdict, error) {
 			return flightAnswered, nil // the answer came together with the end of the context
 		}
 
-		return callerGone, fmt.Errorf("%w", ctx.Err())
+		return callerGone, ctx.Err()
 	case <-flt.call.ctx.Done():
 		if isDone(flt) {
 			return flightAnswered, nil
 		}
 
-		return flightTimedOut, fmt.Errorf("%w", flt.call.ctx.Err())
+		return flightTimedOut, flt.call.ctx.Err()
 	}
 }
 

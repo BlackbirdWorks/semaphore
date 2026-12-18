@@ -288,7 +288,7 @@ func run(ctx context.Context, database Database, collection string, ops []mongo.
 	}
 
 	if len(repeat) > 0 {
-		return fmt.Errorf("%w", err)
+		return err
 	}
 
 	return nil
@@ -311,7 +311,7 @@ func (refusedAllError) Error() string {
 func settle(err error, ops []mongo.WriteModel, lost *drops) ([]mongo.WriteModel, error) {
 	exc, isBulk := errors.AsType[mongo.BulkWriteException](err)
 	if !isBulk || exc.WriteConcernError != nil || len(exc.WriteErrors) == 0 {
-		return nil, fmt.Errorf("%w", err)
+		return nil, err
 	}
 
 	var (
@@ -321,7 +321,7 @@ func settle(err error, ops []mongo.WriteModel, lost *drops) ([]mongo.WriteModel,
 
 	for _, failure := range exc.WriteErrors {
 		if failure.Index < 0 || failure.Index >= len(ops) {
-			return nil, fmt.Errorf("%w", err)
+			return nil, err
 		}
 
 		switch {
@@ -330,7 +330,7 @@ func settle(err error, ops []mongo.WriteModel, lost *drops) ([]mongo.WriteModel,
 		case permanent(failure.Code):
 			codes = append(codes, failure.Code)
 		default:
-			return nil, fmt.Errorf("%w", err)
+			return nil, err
 		}
 	}
 

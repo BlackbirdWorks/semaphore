@@ -114,7 +114,7 @@ func (p *probe) Version(ctx context.Context, name string) (string, error) {
 		return "", failure
 	}
 
-	return p.inner.Version(ctx, name) //nolint:wrapcheck // a transparent wrapper
+	return p.inner.Version(ctx, name)
 }
 
 func (p *probe) Members(ctx context.Context, name string) iter.Seq2[string, error] {

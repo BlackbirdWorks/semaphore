@@ -39,7 +39,7 @@ func Read(r io.Reader, limit int64) ([]byte, error) {
 	}
 
 	if err != nil {
-		return nil, fmt.Errorf("%w", err)
+		return nil, err
 	}
 
 	return data, nil
@@ -100,7 +100,7 @@ func fill(r io.Reader, buf []byte, filled int) (int, bool, error) {
 				return filled, true, nil
 			}
 
-			return filled, true, fmt.Errorf("%w", err)
+			return filled, true, err
 		}
 	}
 
@@ -131,7 +131,7 @@ func readAfterFull(r io.Reader, buf []byte, limit int64) ([]byte, error) {
 			case io.EOF:
 				return buf, nil
 			default:
-				return nil, fmt.Errorf("%w", err)
+				return nil, err
 			}
 		}
 
@@ -173,7 +173,7 @@ func wrapRead(err error) error {
 		return nil
 	}
 
-	return fmt.Errorf("%w", err)
+	return err
 }
 
 // LimitBody makes the body of the request fail after limit bytes with a [*http.MaxBytesError], and tells the server
@@ -193,7 +193,7 @@ func ReadBody(w http.ResponseWriter, body io.ReadCloser, limit int64) ([]byte, e
 			return nil, &LimitError{Limit: limit}
 		}
 
-		return nil, fmt.Errorf("%w", err)
+		return nil, err
 	}
 
 	return data, nil

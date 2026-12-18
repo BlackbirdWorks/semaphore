@@ -36,7 +36,7 @@ const maxCodeLength = 64
 // server error may.
 func classify(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
-		return fmt.Errorf("%w", storekit.EndedFailure(ctx))
+		return storekit.EndedFailure(ctx)
 	}
 
 	if _, missing := errors.AsType[*types.ResourceNotFoundException](err); missing {

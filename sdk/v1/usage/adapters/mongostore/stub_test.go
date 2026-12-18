@@ -177,5 +177,5 @@ func passed(err error) error {
 		return nil
 	}
 
-	return fmt.Errorf("%w", err)
+	return err
 }

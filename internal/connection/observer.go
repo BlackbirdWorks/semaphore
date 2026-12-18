@@ -79,7 +79,7 @@ func observerOption(name string, obs RequestObserver) func(*middleware.Stack) er
 
 				obs.Observe(name, operationLabel(middleware.GetOperationName(ctx)), classify(status, err))
 
-				return out, meta, err //nolint:wrapcheck // the SDK error goes back to the SDK unchanged
+				return out, meta, err
 			}), middleware.Before)
 	}
 }

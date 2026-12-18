@@ -138,7 +138,7 @@ func New(ctx context.Context, cfg *Config, setters ...Option) (*Store, error) {
 
 	err := storekit.CheckCloudSetting(cfg.Bucket, cfg.Prefix, cfg.Endpoint, cfg.RequestTimeout)
 	if err != nil {
-		return nil, fmt.Errorf("%w", err)
+		return nil, err
 	}
 
 	err = checkGoogleEnvironment(settings.getenv, cfg.Endpoint)
@@ -298,7 +298,7 @@ func transportOf(cfg *Config) (*http.Transport, http.RoundTripper, error) {
 	// the address of the endpoint is not in the options of the transport: it takes the credentials only
 	base, err := storekit.NewCloudTransportWith(cfg.Endpoint, cfg.Client)
 	if err != nil {
-		return nil, nil, fmt.Errorf("%w", err)
+		return nil, nil, err
 	}
 
 	return base, base, nil
@@ -371,10 +371,10 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 	body, err := storekit.ReadBody(reader, length, max(req.Limit, 0))
 	if err != nil {
 		if ctx.Err() != nil {
-			return objectstore.Object{}, fmt.Errorf("%w", storekit.EndedFailure(ctx))
+			return objectstore.Object{}, storekit.EndedFailure(ctx)
 		}
 
-		return objectstore.Object{}, fmt.Errorf("%w", storekit.WithoutAddress(err))
+		return objectstore.Object{}, storekit.WithoutAddress(err)
 	}
 
 	return objectstore.Object{
@@ -431,12 +431,12 @@ func missingBucket(apiErr *googleapi.Error) bool {
 // classifyGCS maps the error of a read to the results of [objectstore.ObjectStore].
 func classifyGCS(ctx context.Context, err error, conditional bool) error {
 	if ctx.Err() != nil {
-		return fmt.Errorf("%w", storekit.EndedFailure(ctx))
+		return storekit.EndedFailure(ctx)
 	}
 
 	apiErr, isAPI := errors.AsType[*googleapi.Error](err)
 	if !isAPI {
-		return fmt.Errorf("%w", storekit.TransportFailure(err))
+		return storekit.TransportFailure(err)
 	}
 
 	if apiErr.Code == http.StatusNotModified {
@@ -453,5 +453,5 @@ func classifyGCS(ctx context.Context, err error, conditional bool) error {
 
 	wait := storekit.RetryAfter(apiErr.Header.Get("Retry-After"), storekit.MaxCloudRetryAfter)
 
-	return fmt.Errorf("%w", storekit.StatusResult(apiErr.Code, wait, false))
+	return storekit.StatusResult(apiErr.Code, wait, false)
 }

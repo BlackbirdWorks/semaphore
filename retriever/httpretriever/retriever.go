@@ -132,7 +132,7 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 	})
 	if err != nil {
 		// Fetch names what failed: the text of the error stays the one of the retriever before the split
-		return nil, fmt.Errorf("%w", err)
+		return nil, err
 	}
 
 	return body, nil

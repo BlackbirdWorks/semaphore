@@ -668,17 +668,17 @@ func TestStore_ReadTimeout(t *testing.T) {
 		"a counts read": func(ctx context.Context, reader *postgresstore.Store) error {
 			_, err := reader.Counts(ctx, flagSetName, store.Hour, hourStart(1), hourStart(2), nil)
 
-			return fmt.Errorf("%w", err)
+			return err
 		},
 		"a last used read": func(ctx context.Context, reader *postgresstore.Store) error {
 			_, err := reader.LastUsed(ctx, flagSetName, nil)
 
-			return fmt.Errorf("%w", err)
+			return err
 		},
 		"a scan read": func(ctx context.Context, reader *postgresstore.Store) error {
 			_, err := reader.Scan(ctx, flagSetName, at(), store.Page{})
 
-			return fmt.Errorf("%w", err)
+			return err
 		},
 	}
 

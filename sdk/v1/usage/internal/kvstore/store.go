@@ -215,7 +215,7 @@ func (r *Store) scanAll(ctx context.Context, names []string, visit func(i int, c
 
 		err := r.cmds.HScanWindow(ctx, window, func(i int, counts map[string]int64) { visit(from+i, counts) })
 		if err != nil {
-			return fmt.Errorf("%w", err)
+			return err
 		}
 	}
 

@@ -136,7 +136,7 @@ func (f *hookFile) Read(buf []byte) (int, error) {
 			return read, io.EOF
 		}
 
-		return read, fmt.Errorf("%w", err)
+		return read, err
 	}
 
 	got, callErr := f.File.Read(buf)
@@ -146,7 +146,7 @@ func (f *hookFile) Read(buf []byte) (int, error) {
 
 	if callErr != nil {
 		// No prefix: the tests assert the text of the error of the file as the reader of the product reports it.
-		return got, fmt.Errorf("%w", callErr)
+		return got, callErr
 	}
 
 	return got, nil

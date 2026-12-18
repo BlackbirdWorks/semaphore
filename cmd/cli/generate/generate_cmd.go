@@ -59,5 +59,5 @@ func Run(ctx context.Context, args []string, streams *helper.Streams) error {
 
 	kctx.BindTo(ctx, (*context.Context)(nil))
 
-	return kctx.Run(streams) //nolint:wrapcheck // subcommand Run returns user-facing error
+	return kctx.Run(streams)
 }

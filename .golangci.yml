@@ -771,6 +771,13 @@ linters:
         - mu
         - id
 
+    wrapcheck:
+      # Pass-through returns are accepted: owner's decision, issue 591.
+      # A glob that matches every package path, so an error from any other package
+      # may be returned as it is.
+      ignore-package-globs:
+        - "*"
+
   exclusions:
     # Log a warning if an exclusion rule is unused.
     warn-unused: true

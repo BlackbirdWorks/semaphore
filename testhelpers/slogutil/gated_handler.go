@@ -50,7 +50,7 @@ func (g *GatedHandler) Handle(ctx context.Context, r slog.Record) error {
 		<-g.gate
 	}
 
-	return g.inner.Handle(ctx, r) //nolint:wrapcheck // transparent test handler wrapper
+	return g.inner.Handle(ctx, r)
 }
 
 // WithAttrs implements [slog.Handler].

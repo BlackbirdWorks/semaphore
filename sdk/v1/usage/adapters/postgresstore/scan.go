@@ -2,7 +2,6 @@ package postgresstore
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -58,7 +57,7 @@ func (s *Store) Scan(ctx context.Context, flagSet string, before time.Time, page
 
 		scanErr := rows.Scan(&flag, &secs)
 		if scanErr != nil {
-			return fmt.Errorf("%w", scanErr)
+			return scanErr
 		}
 
 		entries = append(entries, store.KeyLastUsed{Key: flag, At: time.Unix(secs, 0).UTC(), Seen: true})

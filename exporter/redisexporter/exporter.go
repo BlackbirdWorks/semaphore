@@ -104,7 +104,7 @@ func (*Exporter) IsBulk() bool { return true }
 func (e *Exporter) Close() error {
 	err := e.engine().Close()
 	if err != nil {
-		return fmt.Errorf("%w", err)
+		return err
 	}
 
 	return nil
@@ -114,7 +114,7 @@ func (e *Exporter) Close() error {
 func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent) error {
 	err := e.engine().Export(ctx, e.config(), events)
 	if err != nil {
-		return fmt.Errorf("%w", err)
+		return err
 	}
 
 	return nil
@@ -378,8 +378,8 @@ func classifyErr(err error) error {
 	}
 
 	if reply, ok := errors.AsType[redis.Error](err); ok {
-		return fmt.Errorf("%w", kvusage.NewReplyError(reply.Error()))
+		return kvusage.NewReplyError(reply.Error())
 	}
 
-	return fmt.Errorf("%w", err)
+	return err
 }

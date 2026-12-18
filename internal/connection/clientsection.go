@@ -122,7 +122,7 @@ func decodeClient(kind string, raw map[string]any) (clientSection, error) {
 
 	err := optyaml.Decode(&section.settings, rest, ClientPolicy(kind))
 	if err != nil {
-		return clientSection{}, fmt.Errorf("%w", err)
+		return clientSection{}, err
 	}
 
 	switch section.settings.RetryMode {
@@ -134,7 +134,7 @@ func decodeClient(kind string, raw map[string]any) (clientSection, error) {
 
 	err = httpsettings.Check(section.http, transportTyped(), "client."+httpKey)
 	if err != nil {
-		return clientSection{}, fmt.Errorf("%w", err)
+		return clientSection{}, err
 	}
 
 	return section, nil
@@ -145,7 +145,7 @@ func decodeClient(kind string, raw map[string]any) (clientSection, error) {
 func (s clientSection) transport(transport *http.Transport) error {
 	err := httpsettings.Apply(transport, s.http, transportTyped(), "client."+httpKey)
 	if err != nil {
-		return fmt.Errorf("%w", err)
+		return err
 	}
 
 	return nil

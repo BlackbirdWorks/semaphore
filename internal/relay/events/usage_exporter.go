@@ -150,6 +150,6 @@ func DialWithin[C interface{ Close() }](ctx context.Context, dial func() (C, err
 			}
 		}()
 
-		return Dialed[C]{Err: fmt.Errorf("%w", context.Cause(ctx))}
+		return Dialed[C]{Err: context.Cause(ctx)}
 	}
 }

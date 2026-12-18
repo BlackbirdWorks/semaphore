@@ -2,7 +2,6 @@ package relaycore
 
 import (
 	"context"
-	"fmt"
 	"maps"
 	"net"
 	"net/http"
@@ -178,7 +177,7 @@ func addCloudStore(ctx context.Context, name string, conn *bootstrap.CloudConnec
 			conn, set.opts, set.providers, set.now, storebuild.WithRoundTripper(set.trip),
 		)
 		if err != nil {
-			return fmt.Errorf("%w", err)
+			return err
 		}
 
 		set.built.stores[name] = store
@@ -187,14 +186,14 @@ func addCloudStore(ctx context.Context, name string, conn *bootstrap.CloudConnec
 			ctx, conn.Google, set.opts, set.providers, set.getenv, storebuild.WithRoundTripper(set.trip),
 		)
 		if err != nil {
-			return fmt.Errorf("%w", err)
+			return err
 		}
 
 		set.built.stores[name], set.built.listers[name] = store, store
 	case conn.AzureBlobStorage() != nil:
 		store, err := storebuild.Azure(conn.Azure, set.opts, set.providers, storebuild.WithRoundTripper(set.trip))
 		if err != nil {
-			return fmt.Errorf("%w", err)
+			return err
 		}
 
 		set.built.stores[name], set.built.listers[name] = store, store
@@ -203,7 +202,7 @@ func addCloudStore(ctx context.Context, name string, conn *bootstrap.CloudConnec
 			conn.ConfigMap, set.opts, set.providers, set.getenv, storebuild.WithRoundTripper(set.trip),
 		)
 		if err != nil {
-			return fmt.Errorf("%w", err)
+			return err
 		}
 
 		set.built.stores[name] = store
@@ -277,14 +276,14 @@ func addDatabaseStore(
 	case conn.PostgreSQL() != nil:
 		store, err := storebuild.PostgreSQL(ctx, conn.Postgres, set.opts, set.providers)
 		if err != nil {
-			return true, fmt.Errorf("%w", err)
+			return true, err
 		}
 
 		set.built.stores[name], set.built.incremental[name] = store, store
 	case conn.DynamoDB() != nil:
 		store, err := storebuild.DynamoDB(set.factory, name, conn.Dynamo, logctx.From(ctx))
 		if err != nil {
-			return true, fmt.Errorf("%w", err)
+			return true, err
 		}
 
 		set.built.stores[name], set.built.incremental[name] = store, store
@@ -293,7 +292,7 @@ func addDatabaseStore(
 			ctx, conn.Mongo, set.opts, set.providers, storebuild.WithMongoDialer(set.mongoDial),
 		)
 		if err != nil {
-			return true, fmt.Errorf("%w", err)
+			return true, err
 		}
 
 		set.built.stores[name], set.built.mongos[name], set.built.incremental[name] = store, store, store

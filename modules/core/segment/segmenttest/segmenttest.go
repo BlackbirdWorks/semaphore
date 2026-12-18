@@ -695,7 +695,7 @@ func (f *faultProvider) Contains(ctx context.Context, lookups []segment.Lookup) 
 		case <-ctx.Done():
 			resetStates(lookups)
 
-			return ctx.Err() //nolint:wrapcheck // the context error is the failure
+			return ctx.Err()
 		}
 	}
 
@@ -706,7 +706,7 @@ func (f *faultProvider) Contains(ctx context.Context, lookups []segment.Lookup) 
 	}
 
 	if len(failSeg) == 0 {
-		return f.inner.Contains(ctx, lookups) //nolint:wrapcheck // the provider's own result
+		return f.inner.Contains(ctx, lookups)
 	}
 
 	var (

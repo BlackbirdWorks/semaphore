@@ -144,7 +144,7 @@ func (s *session) swap(
 			if setErr != nil {
 				markErr = setErr
 
-				return fmt.Errorf("%w", setErr)
+				return setErr
 			}
 
 			marked = true
@@ -170,14 +170,14 @@ func (s *session) swap(
 		}
 
 		if err != nil {
-			return rep, fmt.Errorf("%w", err)
+			return rep, err
 		}
 
 		return rep, nil
 	}
 
 	if err != nil {
-		return rep, fmt.Errorf("%w", err) // swapped, not finished: the mark stays for the next call
+		return rep, err // swapped, not finished: the mark stays for the next call
 	}
 
 	recorded, adopted, err := segmentpending.RecordAdopted(

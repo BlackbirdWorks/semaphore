@@ -154,7 +154,7 @@ func (r *Reader) Get(ctx context.Context, req objectstore.GetRequest, prefix str
 		return err
 	})
 	if err != nil {
-		return objectstore.Object{}, fmt.Errorf("%w", err)
+		return objectstore.Object{}, err
 	}
 
 	return obj, nil
@@ -672,7 +672,7 @@ func (r *Reader) file(file string, set *deltaset.Set, changed bool, limit int64)
 		delete(r.cache, file)
 
 		if errors.Is(err, objectstore.ErrTooLarge) {
-			return nil, "", fmt.Errorf("%w", objectstore.ErrTooLarge)
+			return nil, "", objectstore.ErrTooLarge
 		}
 
 		return nil, "", err

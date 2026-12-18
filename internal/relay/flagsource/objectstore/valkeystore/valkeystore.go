@@ -101,7 +101,7 @@ func New(cfg *Config) (*Store, error) {
 
 	store.reader, err = keysync.NewReader("valkey", source{store: store}, cfg.Timing)
 	if err != nil {
-		return nil, fmt.Errorf("%w", err)
+		return nil, err
 	}
 
 	return store, nil

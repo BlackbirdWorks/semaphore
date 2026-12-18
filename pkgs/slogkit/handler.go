@@ -215,7 +215,7 @@ func (h *handler) Handle(ctx context.Context, r slog.Record) error {
 		h.core.pool.Put(bufPtr)
 	}
 
-	return err //nolint:wrapcheck // the error of the writer is returned as is
+	return err
 }
 
 // appendTrace adds the trace and span IDs of the span that ctx carries, so that every line logged with the context of
