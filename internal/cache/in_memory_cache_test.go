@@ -14,6 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
+	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
 func TestAll(t *testing.T) {
@@ -259,4 +260,49 @@ func TestInit_LogsAnInvalidFlagThroughTheLoggerOfTheContext(t *testing.T) {
 	assert.Empty(t, memory.Flags)
 	assert.Contains(t, logs.String(), "[cache] invalid configuration for flag")
 	assert.Contains(t, logs.String(), "key=bad-flag")
+}
+
+// The line of an invalid flag carries the attributes of the logger of the context; a context without a logger gives the
+// default logger and does not panic.
+func TestInit_InvalidFlagLogsWithTheAttributesOfTheContext(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		withLogger bool
+	}{
+		{name: "the context carries a logger", withLogger: true},
+		{name: "the context carries no logger"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			flags, err := dto.ConvertToFlagStruct([]byte("bad-flag: {}\n"), protocol.FormatYAML)
+			require.NoError(t, err)
+
+			logger, logs := slogutil.NewObserver(slog.LevelDebug)
+			ctx := t.Context()
+
+			if tt.withLogger {
+				ctx = logctx.With(ctx, logger.With(slog.String("probe", "cache")))
+			}
+
+			memory := cache.NewInMemoryCache(flagdef.NewService())
+			memory.Init(ctx, flags)
+
+			assert.Empty(t, memory.Flags)
+
+			if !tt.withLogger {
+				assert.Zero(t, logs.Len())
+
+				return
+			}
+
+			entries := logs.FilterMessage("[cache] invalid configuration for flag").All()
+			require.Len(t, entries, 1, logs.Dump())
+			assert.Equal(t, "cache", entries[0].ContextMap()["probe"])
+		})
+	}
 }

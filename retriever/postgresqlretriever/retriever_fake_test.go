@@ -268,3 +268,48 @@ func TestRetriever_ShutdownBesideRetrieve(t *testing.T) {
 
 	wg.Wait()
 }
+
+// The line of an Init goes to the logger of the context of the call, with the attributes that logger carries; a
+// context without a logger logs to the default logger and does not panic.
+func TestRetriever_Init_LogsThroughTheContext(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		withLogger bool
+	}{
+		{name: "the context carries a logger", withLogger: true},
+		{name: "the context carries no logger"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := pgfake.New(t)
+			r := postgresqlretriever.Retriever{URI: uriOf(srv), Table: "flags"}
+
+			logger, logs := slogutil.NewObserver(slog.LevelDebug)
+			ctx := t.Context()
+
+			if tt.withLogger {
+				ctx = logctx.With(ctx, logger.With(slog.String("probe", "postgres")))
+			}
+
+			flagset := "fs"
+
+			require.NoError(t, r.Init(ctx, &flagset))
+			t.Cleanup(func() { assert.NoError(t, r.Shutdown(context.Background())) })
+
+			if !tt.withLogger {
+				assert.Zero(t, logs.Len())
+
+				return
+			}
+
+			entries := logs.FilterMessage("Initializing PostgreSQL retriever").All()
+			require.Len(t, entries, 1, logs.Dump())
+			assert.Equal(t, "postgres", entries[0].ContextMap()["probe"])
+		})
+	}
+}

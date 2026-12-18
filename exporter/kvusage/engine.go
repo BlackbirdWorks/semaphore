@@ -78,6 +78,7 @@ func (c *clientConn) Exec(ctx context.Context, txs [][]Op) []TxResult {
 // markers to resolve lost EXEC answers.
 type Engine struct {
 	client        *clientConn
+	dialing       *dialCall
 	written       map[*exporter.UsageEvent]struct{}
 	slow          map[string]struct{}
 	fails         map[string]failRun
@@ -239,69 +240,103 @@ func maxRemembered(cfg *Config) int {
 	return cfg.MaxRemembered
 }
 
+// dialCall is the one dial in flight: the callers that come meanwhile wait on done.
+type dialCall struct {
+	err  error
+	done chan struct{}
+}
+
 // open returns the client, made when there is none. The lock is held to read and to set the client, never while the
-// dial runs: a slow server must not hold [Engine.Close]. When Close came during the dial, or another flush made a
-// client first, the client made here is closed and the other result is used.
-func (e *Engine) open(cfg *Config) (*clientConn, error) {
-	e.mu.Lock()
+// dial runs: a slow server must not hold [Engine.Close]. One dial is in flight at a time: the other flushes wait for
+// its result (or for their context), so no second connection is opened. When Close came during the dial, the client
+// made is closed and never stored.
+func (e *Engine) open(ctx context.Context, cfg *Config) (*clientConn, error) {
+	for {
+		e.mu.Lock()
 
-	if e.closed {
+		if e.closed {
+			e.mu.Unlock()
+
+			return nil, cfg.ErrClosed
+		}
+
+		if e.client != nil {
+			client := e.client
+			e.mu.Unlock()
+
+			return client, nil
+		}
+
+		call := e.dialing
+		owner := call == nil
+
+		if owner {
+			call = &dialCall{done: make(chan struct{})}
+			e.dialing = call
+		}
+
 		e.mu.Unlock()
 
-		return nil, cfg.ErrClosed
+		if owner {
+			return e.dialOne(call, cfg)
+		}
+
+		select {
+		case <-call.done:
+		case <-ctx.Done():
+			return nil, fmt.Errorf("%s: connect: %w", cfg.ErrorPrefix, context.Cause(ctx))
+		}
+
+		if call.err != nil {
+			return nil, call.err
+		}
 	}
+}
 
-	if e.client != nil {
-		client := e.client
-		e.mu.Unlock()
-
-		return client, nil
-	}
-
-	e.mu.Unlock()
-
+// dialOne dials as the one dialer, then wakes the flushes that wait for the dial.
+func (e *Engine) dialOne(call *dialCall, cfg *Config) (*clientConn, error) {
 	client, err := cfg.Dial()
-	if err != nil {
-		return nil, fmt.Errorf("%s: connect: %w", cfg.ErrorPrefix, err)
+
+	var wrapped *clientConn
+	if err == nil {
+		wrapped = &clientConn{Client: client, trips: &e.roundTrips, sequential: cfg.SequentialExec}
 	}
 
-	wrapped := &clientConn{Client: client, trips: &e.roundTrips, sequential: cfg.SequentialExec}
-
 	e.mu.Lock()
+	e.dialing = nil
 
-	var (
-		keep    *clientConn
-		loseErr error
-	)
+	closed := e.closed
 
 	switch {
-	case e.closed:
-		loseErr = cfg.ErrClosed
-	case e.client != nil:
-		keep = e.client
-	default:
+	case err != nil:
+		call.err = fmt.Errorf("%s: connect: %w", cfg.ErrorPrefix, err)
+	case !closed:
 		e.errPrefix = cfg.ErrorPrefix
 		e.client = wrapped
 		e.checkRole = true
 		e.announce.Store(cfg.Announce != nil)
-
-		keep = wrapped
 	}
 
 	e.mu.Unlock()
+	close(call.done)
 
-	if keep != wrapped {
+	switch {
+	case call.err != nil:
+		return nil, call.err
+	case closed:
 		_ = client.Close()
+
+		return nil, cfg.ErrClosed
 	}
 
-	return keep, loseErr
+	return wrapped, nil
 }
 
 func (e *Engine) flush(
 	ctx context.Context, cfg *Config, keys layout.Layout, events []exporter.ExportableEvent, batch usagefold.Batch,
 	now time.Time,
 ) (map[string]struct{}, map[string]struct{}, error) {
-	client, err := e.open(cfg)
+	client, err := e.open(ctx, cfg)
 	if err != nil {
 		return nil, nil, err
 	}

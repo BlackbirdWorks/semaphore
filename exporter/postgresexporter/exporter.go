@@ -50,6 +50,7 @@ const componentExporter = "exporter"
 type Exporter struct {
 	lastPrune   time.Time
 	client      Querier
+	dialing     *dialCall
 	Dial        func() (Querier, error)
 	Now         func() time.Time
 	TablePrefix string
@@ -112,7 +113,7 @@ func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent
 		return nil
 	}
 
-	return e.connect(func(client Querier) error {
+	return e.connect(ctx, func(client Querier) error {
 		stmts, skipped := names.upserts(batch)
 		e.noteSkipped(ctx, skipped)
 
@@ -129,61 +130,89 @@ func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent
 	})
 }
 
-// connect runs use with the client, made when there is none. The lock is held to read and to set the client, never
-// while the dial runs: a slow database must not hold [Exporter.Close]. When Close came during the dial, or another
-// flush made a client first, the client made here is closed and the other result is used.
-func (e *Exporter) connect(use func(Querier) error) error {
-	e.mu.Lock()
+// dialCall is the one dial in flight: the callers that come meanwhile wait on done.
+type dialCall struct {
+	err  error
+	done chan struct{}
+}
 
-	if e.closed {
+// connect runs use with the client, made when there is none. The lock is held to read and to set the client, never
+// while the dial runs: a slow database must not hold [Exporter.Close]. One dial is in flight at a time: the other
+// flushes wait for its result (or for their context), so no second connection is opened. When Close came during the
+// dial, the client made is closed and never stored.
+func (e *Exporter) connect(ctx context.Context, use func(Querier) error) error {
+	for {
+		e.mu.Lock()
+
+		if e.closed {
+			e.mu.Unlock()
+
+			return ErrClosed
+		}
+
+		if e.client != nil {
+			client := e.client
+			e.mu.Unlock()
+
+			return use(client)
+		}
+
+		call := e.dialing
+		owner := call == nil
+
+		if owner {
+			call = &dialCall{done: make(chan struct{})}
+			e.dialing = call
+		}
+
 		e.mu.Unlock()
+
+		if owner {
+			return e.dialAndUse(call, use)
+		}
+
+		select {
+		case <-call.done:
+		case <-ctx.Done():
+			return fmt.Errorf("postgresexporter: connect: %w", context.Cause(ctx))
+		}
+
+		if call.err != nil {
+			return call.err
+		}
+	}
+}
+
+// dialAndUse dials as the one dialer, then wakes the flushes that wait for the dial.
+func (e *Exporter) dialAndUse(call *dialCall, use func(Querier) error) error {
+	made, err := e.Dial()
+
+	e.mu.Lock()
+	e.dialing = nil
+
+	closed := e.closed
+
+	switch {
+	case err != nil:
+		// the error of the dial may quote the connection string: only its class is kept
+		call.err = fmt.Errorf("postgresexporter: connect: %w", errorClass(err))
+	case !closed:
+		e.client = made
+	}
+
+	e.mu.Unlock()
+	close(call.done)
+
+	switch {
+	case call.err != nil:
+		return call.err
+	case closed:
+		made.Close()
 
 		return ErrClosed
 	}
 
-	if e.client != nil {
-		client := e.client
-		e.mu.Unlock()
-
-		return use(client)
-	}
-
-	e.mu.Unlock()
-
-	made, err := e.Dial()
-	if err != nil {
-		// the error of the dial may quote the connection string: only its class is kept
-		return fmt.Errorf("postgresexporter: connect: %w", errorClass(err))
-	}
-
-	e.mu.Lock()
-
-	var (
-		keep    Querier
-		loseErr error
-	)
-
-	switch {
-	case e.closed:
-		loseErr = ErrClosed
-	case e.client != nil:
-		keep = e.client
-	default:
-		e.client = made
-		keep = made
-	}
-
-	e.mu.Unlock()
-
-	if keep != made {
-		made.Close()
-	}
-
-	if loseErr != nil {
-		return loseErr
-	}
-
-	return use(keep)
+	return use(made)
 }
 
 func (e *Exporter) flushTimeout() time.Duration {

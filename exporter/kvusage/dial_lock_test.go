@@ -70,7 +70,9 @@ func TestEngine_CloseDoesNotWaitForTheDial(t *testing.T) {
 	assert.Equal(t, 1, first.closes, "the client the dial made after Close is closed, once")
 }
 
-func TestEngine_TwoFlushesDialAtOnceKeepOneClient(t *testing.T) {
+// One dial is in flight at a time: a flush that comes meanwhile waits for it and uses its client, so no second
+// connection is opened; a flush whose context ends meanwhile leaves.
+func TestEngine_SecondFlushWaitsForTheDialInFlight(t *testing.T) {
 	t.Parallel()
 
 	now := time.Date(2099, 6, 15, 12, 0, 0, 0, time.UTC)
@@ -80,17 +82,24 @@ func TestEngine_TwoFlushesDialAtOnceKeepOneClient(t *testing.T) {
 	cfg.Dial = dial
 
 	eng := kvusage.New()
-	flushed := make(chan error, 1)
+	flushed := make(chan error, 2)
 
 	go func() { flushed <- eng.Export(t.Context(), cfg, asEvents(usageAt(now, "s", "a", 1))) }()
 
 	<-dialing
 
-	// the second flush is not held by the first one that dials
-	require.NoError(t, eng.Export(t.Context(), cfg, asEvents(usageAt(now, "s", "a", 1))))
+	// a flush with a context that ended leaves at once, with the dial still in flight
+	ended, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	require.ErrorIs(t, eng.Export(ended, cfg, asEvents(usageAt(now, "s", "a", 1))), context.Canceled)
+
+	go func() { flushed <- eng.Export(t.Context(), cfg, asEvents(usageAt(now, "s", "a", 1))) }()
+
 	close(release)
 	require.NoError(t, <-flushed)
+	require.NoError(t, <-flushed)
 
-	assert.Equal(t, 1, first.closes, "the client that lost the race is closed")
+	assert.Zero(t, first.closes, "the one client stays open")
 	assert.Zero(t, second.closes)
 }

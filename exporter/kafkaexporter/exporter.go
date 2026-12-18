@@ -48,6 +48,7 @@ type Exporter struct {
 	// can continue the trace. The zero value (tracing off) adds no span and no header.
 	Tracing tracing.Providers
 	sender  sarama.SyncProducerContext
+	dialing *dialCall
 	// Format is the output format for the message value.
 	// The only available format right now is JSON, and this field provided for future usage.
 	// Default: JSON
@@ -57,7 +58,7 @@ type Exporter struct {
 	Settings Settings
 	// sending is held for reading by every send in flight; Close takes it for writing, so it waits for them.
 	sending sync.RWMutex
-	// mu guards sender and closed.
+	// mu guards sender, dialing and closed.
 	mu sync.Mutex
 	// closed is set when Close began: Export refuses to start.
 	closed bool
@@ -73,7 +74,7 @@ func (e *Exporter) Export(
 	ctx context.Context,
 	events []exporter.ExportableEvent,
 ) error {
-	err := e.ensureProducer()
+	err := e.ensureProducer(ctx)
 	if err != nil {
 		return fmt.Errorf("writer: %w", err)
 	}
@@ -214,25 +215,71 @@ func (e *Exporter) send(ctx context.Context, messages []*sarama.ProducerMessage)
 	return nil
 }
 
-// ensureProducer creates the producer at the first use; it refuses once Close began.
-func (e *Exporter) ensureProducer() error {
-	e.mu.Lock()
-	defer e.mu.Unlock()
-
-	if e.closed {
-		return ErrClosed
-	}
-
-	if e.sender != nil {
-		return nil
-	}
-
-	return e.initializeProducer()
+// dialCall is the one dial in flight: the callers that come meanwhile wait on done.
+type dialCall struct {
+	err  error
+	done chan struct{}
 }
 
-// initializeProducer runs only once and creates a new producer. If the config is not populated a new
-// one will be created with sensible defaults.
-func (e *Exporter) initializeProducer() error {
+// ensureProducer creates the producer at the first use; it refuses once Close began. The lock is held to read and to
+// set the producer, never while the dial runs: a broker that does not answer must not hold [Exporter.Close]. One dial
+// is in flight at a time: the other callers wait for its result (or for their context). When Close came during the
+// dial, the producer made is closed and never stored.
+func (e *Exporter) ensureProducer(ctx context.Context) error {
+	for {
+		e.mu.Lock()
+
+		if e.closed {
+			e.mu.Unlock()
+
+			return ErrClosed
+		}
+
+		if e.sender != nil {
+			e.mu.Unlock()
+
+			return nil
+		}
+
+		call := e.dialing
+		owner := call == nil
+
+		var prepErr error
+
+		if owner {
+			prepErr = e.prepare()
+			if prepErr == nil {
+				call = &dialCall{done: make(chan struct{})}
+				e.dialing = call
+			}
+		}
+
+		addresses, config := e.Settings.Addresses, e.Settings.Config
+
+		e.mu.Unlock()
+
+		if prepErr != nil {
+			return prepErr
+		}
+
+		if owner {
+			return e.dialProducer(call, addresses, config)
+		}
+
+		select {
+		case <-call.done:
+		case <-ctx.Done():
+			return fmt.Errorf("producer: %w", context.Cause(ctx))
+		}
+
+		if call.err != nil {
+			return call.err
+		}
+	}
+}
+
+// prepare fills the configuration of the producer and checks it. The lock is held.
+func (e *Exporter) prepare() error {
 	if e.Settings.Config == nil {
 		e.Settings.Config = sarama.NewConfig()
 		e.Settings.Producer.Return.Successes = true // Needs to be true for sync producers
@@ -243,21 +290,48 @@ func (e *Exporter) initializeProducer() error {
 		return fmt.Errorf("invalid configuration: %w", validateErr)
 	}
 
-	producer, err := sarama.NewSyncProducer(e.Settings.Addresses, e.Settings.Config)
-	if err != nil {
-		return fmt.Errorf("producer: %w", err)
+	return nil
+}
+
+// dialProducer dials as the one dialer, then wakes the callers that wait for the dial.
+func (e *Exporter) dialProducer(call *dialCall, addresses []string, config *sarama.Config) error {
+	producer, err := sarama.NewSyncProducer(addresses, config)
+
+	var sender sarama.SyncProducerContext
+
+	switch {
+	case err != nil:
+		err = fmt.Errorf("producer: %w", err)
+	default:
+		var ok bool
+
+		sender, ok = producer.(sarama.SyncProducerContext)
+		if !ok {
+			_ = producer.Close()
+
+			err = errNoContext
+		}
 	}
 
-	sender, ok := producer.(sarama.SyncProducerContext)
-	if !ok {
+	e.mu.Lock()
+	e.dialing = nil
+
+	closed := e.closed
+	if err == nil && !closed {
+		e.sender = sender
+	}
+
+	call.err = err
+	e.mu.Unlock()
+	close(call.done)
+
+	if err == nil && closed {
 		_ = producer.Close()
 
-		return errNoContext
+		return ErrClosed
 	}
 
-	e.sender = sender
-
-	return nil
+	return err
 }
 
 // formatMessage returns the event encoded in the selected format. Will always use JSON for now.

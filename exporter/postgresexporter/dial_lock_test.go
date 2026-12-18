@@ -70,25 +70,36 @@ func TestExporter_CloseDoesNotWaitForTheDial(t *testing.T) {
 	assert.Equal(t, []string{kindClose}, first.kinds())
 }
 
-func TestExporter_TwoFlushesDialAtOnceKeepOneClient(t *testing.T) {
+// One dial is in flight at a time: a flush that comes meanwhile waits for it and uses its client, so no second
+// connection is opened; a flush whose context ends meanwhile leaves.
+func TestExporter_SecondFlushWaitsForTheDialInFlight(t *testing.T) {
 	t.Parallel()
 
 	first, second := &stub{}, &stub{}
 	dial, dialing, release := gatedDial(first, second)
 	exp := &postgresexporter.Exporter{Dial: dial, Now: now, TablePrefix: "p", HourlyRetention: time.Hour}
 	events := []exporter.ExportableEvent{usageEvent("a", "f", 1, now().Add(-time.Second))}
-	flushed := make(chan error, 1)
+	flushed := make(chan error, 2)
 
 	go func() { flushed <- exp.Export(t.Context(), events) }()
 
 	<-dialing
 
-	// the second flush is not held by the first one that dials
-	require.NoError(t, exp.Export(t.Context(), events))
+	// a flush with a context that ended leaves at once, with the dial still in flight
+	ended, cancel := context.WithCancel(t.Context())
+	cancel()
+
+	require.ErrorIs(t, exp.Export(ended, events), context.Canceled)
+
+	go func() { flushed <- exp.Export(t.Context(), events) }()
+
 	close(release)
 	require.NoError(t, <-flushed)
+	require.NoError(t, <-flushed)
 
-	assert.Equal(t, []string{kindClose}, first.kinds(), "the client that lost the race is closed")
-	assert.True(t, slices.Contains(second.kinds(), kindCommit), "the first client to be set is used")
-	assert.NotContains(t, second.kinds(), kindClose)
+	commits := slices.DeleteFunc(first.kinds(), func(kind string) bool { return kind != kindCommit })
+	// the first flush commits its rows and the delete of expired rows (due at the first flush), the second its rows
+	assert.Len(t, commits, 3, "both flushes use the one client")
+	assert.NotContains(t, first.kinds(), kindClose)
+	assert.Empty(t, second.kinds(), "no second connection is opened")
 }

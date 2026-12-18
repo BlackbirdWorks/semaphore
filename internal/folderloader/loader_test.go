@@ -22,6 +22,7 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
+	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
 const (
@@ -1100,6 +1101,51 @@ func TestReuse(t *testing.T) {
 			_, err = got.Load(t.Context())
 			require.NoError(t, err)
 			assert.Equal(t, 2, store.calls(fixtures.FileAYAML)+store.calls("g/a.yaml"))
+		})
+	}
+}
+
+// The warning of a load goes to the logger of the context of the call, with the attributes that logger carries; a
+// context without a logger gives the default logger and does not panic.
+func TestLoader_Load_LogsThroughTheContext(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		withLogger bool
+	}{
+		{name: "the context carries a logger", withLogger: true},
+		{name: "the context carries no logger"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store := &fakeStore{}
+			store.put(readmeFile, fixtures.BodyHello)
+
+			logger, logs := slogutil.NewObserver(slog.LevelDebug)
+			ctx := t.Context()
+
+			if tt.withLogger {
+				ctx = logctx.With(ctx, logger.With(slog.String("probe", "loader")))
+			}
+
+			_, err := folderloader.New(store, &folderloader.Options{
+				Prefix: "f/", Location: "probe-bucket", Pattern: "", LocationKey: "", Provider: "", Recursive: false,
+			}).Load(ctx)
+			require.NoError(t, err)
+
+			if !tt.withLogger {
+				assert.Zero(t, logs.Len())
+
+				return
+			}
+
+			entries := logs.FilterMessageSnippet("no supported file matches the prefix").All()
+			require.Len(t, entries, 1, logs.Dump())
+			assert.Equal(t, "loader", entries[0].ContextMap()["probe"])
 		})
 	}
 }

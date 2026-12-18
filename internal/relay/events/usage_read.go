@@ -141,9 +141,8 @@ func (l *lazyReader) open(request context.Context, wait *opening) {
 	res := l.callOpen(request)
 	store, closer, err := res.store, res.closer, res.err
 
-	defer close(wait.done)
-
-	// the store that nobody will read closes after the lock is released: it waits for the network
+	// the store that nobody will read closes after the lock is released and the waiters are released: it waits for
+	// the network
 	var orphan io.Closer
 
 	l.mu.Lock()
@@ -171,6 +170,7 @@ func (l *lazyReader) open(request context.Context, wait *opening) {
 	}
 
 	l.mu.Unlock()
+	close(wait.done)
 
 	if orphan != nil {
 		_ = orphan.Close()
