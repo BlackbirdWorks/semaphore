@@ -1,7 +1,6 @@
 package semaphore_test
 
 import (
-	"fmt"
 	"testing"
 	"time"
 
@@ -56,23 +55,26 @@ func TestFlagsFromCacheOnANilClient(t *testing.T) {
 	var client *semaphore.Client
 
 	tests := []struct {
-		call func() error
+		call func(t *testing.T)
 		name string
 	}{
-		{name: "read only", call: func() error {
+		{name: "read only", call: func(t *testing.T) {
+			t.Helper()
+
 			_, err := client.FlagsFromCacheReadOnly()
-
-			return describe("flags from cache read only", err)
+			require.Error(t, err)
 		}},
-		{name: "with context", call: func() error {
+		{name: "with context", call: func(t *testing.T) {
+			t.Helper()
+
 			_, err := client.FlagsFromCacheWithContext(t.Context())
-
-			return describe("flags from cache with context", err)
+			require.Error(t, err)
 		}},
-		{name: "copy", call: func() error {
-			_, err := client.FlagsFromCache()
+		{name: "copy", call: func(t *testing.T) {
+			t.Helper()
 
-			return describe("flags from cache", err)
+			_, err := client.FlagsFromCache()
+			require.Error(t, err)
 		}},
 	}
 
@@ -80,19 +82,7 @@ func TestFlagsFromCacheOnANilClient(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			var err error
-
-			require.NotPanics(t, func() { err = tt.call() })
-			require.Error(t, err)
+			require.NotPanics(t, func() { tt.call(t) })
 		})
 	}
-}
-
-// describe names the call that failed, and keeps a call that did not fail as no error.
-func describe(call string, err error) error {
-	if err == nil {
-		return nil
-	}
-
-	return fmt.Errorf("%s: %w", call, err)
 }
