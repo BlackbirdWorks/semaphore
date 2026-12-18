@@ -802,6 +802,26 @@ func BenchmarkInternalFlagValue_NoQuery(b *testing.B) {
 	}
 }
 
+// BenchmarkInternalFlagValue_ScheduledNotDue evaluates a flag whose scheduled steps are all in the future.
+func BenchmarkInternalFlagValue_ScheduledNotDue(b *testing.B) {
+	svc := flagdef.NewService()
+	flg := newSmallFlag(0, "")
+	flg.Scheduled = &[]flagdef.ScheduledStep{{
+		Date:        flagspec.UTCPtr(time.Now().Add(24 * time.Hour)),
+		DefaultRule: &flagdef.Rule{VariationResult: new("on")},
+	}}
+	require.NoError(b, flg.IsValid(svc))
+
+	ctx := ffcontext.NewEvaluationContext(fixtures.UserKeyOne)
+
+	b.ReportAllocs()
+	b.ResetTimer()
+
+	for range b.N {
+		flg.Value(fixtures.FlagKeyBare, ctx, flagdef.Context{Service: svc})
+	}
+}
+
 func BenchmarkInternalFlagValue_JSONLogic(b *testing.B) {
 	svc := flagdef.NewService()
 	flg := newSmallFlag(0, `{"and": [{"==": [{"var": "key"}, "user-1"]}, {"==": [{"var": "plan"}, "pro"]}]}`)

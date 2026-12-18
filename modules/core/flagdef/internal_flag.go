@@ -165,9 +165,11 @@ func (f *InternalFlag) Value(
 
 	metadata, shared, aliased := answerMetadataOf(f, flag, variationSelection.ruleIndex, ruleName)
 
-	if flag != f {
-		// flag is a memoized (shared, read-only) flag built from the scheduled rollout steps: the rule name is shared
-		// with it, and the caller owns the value it receives, as it did when the flag was copied at each evaluation.
+	if flag != f || f.Scheduled != nil {
+		// a flag with scheduled steps is evaluated as a memoized (shared, read-only) flag built from the steps that are
+		// due, or as the flag itself when none is: the rule name is shared with it, and the caller owns the value it
+		// receives, as it did when the flag was copied at each evaluation (the callers rely on it, see
+		// flagruntime.sharesFlagValue).
 		if ruleName != nil {
 			name := *ruleName
 			ruleName = &name
@@ -627,6 +629,12 @@ func (f *InternalFlag) applyScheduledRolloutSteps(svc *Service, evaluationDate t
 		if isStepDue(&(*f.Scheduled)[i], evaluationDate) {
 			due++
 		}
+	}
+
+	if due == 0 {
+		// no step is due: the flag is served as it is, as a flag with no steps is. The callers only read the result
+		// (it is shared by the evaluations, see above), so the flag is not copied and memoized for the count of 0.
+		return f, nil
 	}
 
 	return svc.scheduled.Get(f.Scheduled, due, func() (*InternalFlag, error) {
