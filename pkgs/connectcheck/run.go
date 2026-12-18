@@ -54,8 +54,9 @@ type Target struct {
 	// Started (optional) is called by [Start], before the first try and before anything uses the connection: the state
 	// lines of the connection wait.
 	Started func()
-	// Settled (optional) is called once the line of the target is written. Until then the lines that tell the state
-	// changes of the same connection stay quiet: the check is still retrying the failure.
+	// Settled (optional) is called once the line of the target is written, or when ctx ended the check and no line is
+	// written. Until then the lines that tell the state changes of the same connection stay quiet: the check is
+	// still retrying the failure.
 	Settled func()
 	// Name is the name in the bootstrap file, Kind its type.
 	Name string
@@ -188,21 +189,16 @@ func one(ctx context.Context, target *Target) Result {
 		done <- retry(checkCtx, target, &tries, &last)
 	}()
 
-	var err error
-
-	select {
-	case err = <-done:
-		if checkCtx.Err() != nil && errors.Is(err, checkCtx.Err()) {
-			// the check ended on the bound itself: the same precedence as the exit below, whichever is seen first
-			err = boundCause(err, lastError(&last), target)
-		}
-	case <-checkCtx.Done():
-		err = boundCause(checkCtx.Err(), lastError(&last), target)
-	}
+	bounded, err, recordedFailure := await(checkCtx, target, done, &last)
 
 	res.Duration = time.Since(start).Round(time.Millisecond)
 
 	if ctx.Err() != nil {
+		// no line is written, but a target that Start marked is settled all the same
+		if target.Settled != nil {
+			target.Settled()
+		}
+
 		return res
 	}
 
@@ -223,12 +219,42 @@ func one(ctx context.Context, target *Target) Result {
 	}
 
 	return conclude(ctx, &res, &outcome{
-		err: err, bound: checkCtx.Err() != nil && last.Load() == nil && !recorded(target), attrs: base,
+		err: err, bound: bounded && last.Load() == nil && recordedFailure == nil, attrs: base,
 	})
 }
 
-// recorded reports whether the target holds a failure of its own (Target.Last), which the bound does not replace.
-func recorded(target *Target) bool { return target.Last != nil && target.Last() != nil }
+// await waits for the check to end, or for its bound, and tells whether the bound ended it, with the error of the check
+// and the failure that the target holds (Target.Last, nil when none). The bound that ends the check first gives the
+// cause that [boundCause] picks. The failure of the target is read once, so that what decides the cause and what
+// decides the result are the same value.
+func await(
+	checkCtx context.Context, target *Target, done <-chan error, last *atomic.Pointer[error],
+) (bool, error, error) {
+	var (
+		err     error
+		bounded bool // the bound ended the check before it ended itself
+	)
+
+	select {
+	case err = <-done:
+		// the check ended on the bound itself: the same precedence as the exit below, whichever is seen first
+		bounded = checkCtx.Err() != nil && errors.Is(err, checkCtx.Err())
+	case <-checkCtx.Done():
+		err, bounded = checkCtx.Err(), true
+	}
+
+	// the target keeps retrying until its check returns
+	var recordedFailure error
+	if checkCtx.Err() != nil && target.Last != nil {
+		recordedFailure = target.Last()
+	}
+
+	if bounded {
+		err = boundCause(err, lastError(last), recordedFailure)
+	}
+
+	return bounded, err, recordedFailure
+}
 
 // lastError is the failure that last holds, nil when none.
 func lastError(last *atomic.Pointer[error]) error {
@@ -241,12 +267,12 @@ func lastError(last *atomic.Pointer[error]) error {
 
 // boundCause is the error of a check whose bound ended before it did: the last failure tells more than the bound (a
 // refused address stays refused, a store that is still loading stays loading).
-func boundCause(bound, last error, target *Target) error {
+func boundCause(bound, last, targetLast error) error {
 	switch {
 	case last != nil && ClassOf(last) != ClassOther:
 		return last
-	case target.Last != nil && target.Last() != nil:
-		return target.Last()
+	case targetLast != nil:
+		return targetLast
 	case last != nil:
 		return last
 	}

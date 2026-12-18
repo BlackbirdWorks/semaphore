@@ -239,3 +239,36 @@ func TestFlagSources_PostgreSQLConnections(t *testing.T) {
 		})
 	}
 }
+
+// Every invalid column name is reported, in the same order every time: flagName, flagset, config. The document is
+// parsed many times: the order of a range over a small map is a rotation chosen at random for each loop, so one parse
+// would pass about three times in four with the old code, and this many fail it every time.
+func TestPostgreSQLConnection_ColumnErrorsInOrder(t *testing.T) {
+	t.Parallel()
+
+	const parses = 300
+
+	doc := pgDocHead + pgBody + "    columns: {flagName: \"a\\0b\", flagset: \"a\\0b\", config: \"a\\0b\"}\n"
+
+	parse := func() string {
+		_, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{})
+		require.ErrorIs(t, err, bootstrap.ErrInvalidValue)
+
+		return err.Error()
+	}
+
+	first := parse()
+	flagName := strings.Index(first, "columns.flagName")
+	flagset := strings.Index(first, "columns.flagset")
+	config := strings.Index(first, "columns.config")
+
+	require.NotEqual(t, -1, flagName)
+	require.NotEqual(t, -1, flagset)
+	require.NotEqual(t, -1, config)
+	assert.Less(t, flagName, flagset)
+	assert.Less(t, flagset, config)
+
+	for range parses {
+		require.Equal(t, first, parse())
+	}
+}

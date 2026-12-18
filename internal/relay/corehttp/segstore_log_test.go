@@ -174,6 +174,14 @@ func TestSegmentStoreStateLines(t *testing.T) {
 		}
 	})
 
+	// the first lookup must meet a connected store: a lookup that comes first is answered "not connected" at once and
+	// writes no line, and the first answer then comes from a later lookup
+	require.Eventually(t, func() bool {
+		stores := rig.core.Status().Segments.Stores
+
+		return len(stores) == 1 && stores[0].State == storeConnected
+	}, waitBound, 20*time.Millisecond)
+
 	ofrepValue(t, rig, "one-flag", "alice")
 	assert.Len(t, logs.FilterMessage("a segment store answered its first lookup").All(), 1)
 

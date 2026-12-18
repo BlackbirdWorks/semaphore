@@ -218,13 +218,61 @@ func (d *decoder) inRange(goPath, path string, num int64, isDuration bool) bool 
 		return true
 	}
 
+	d.outOfRange(bound, path, isDuration)
+
+	return false
+}
+
+// outOfRange records that a number is outside the range of its field; the message names the range, never the value.
+func (d *decoder) outOfRange(bound Range, path string, isDuration bool) {
 	if isDuration {
 		d.failf(path, "expected a duration from %s to %s", time.Duration(bound.Min), time.Duration(bound.Max))
 	} else {
 		d.failf(path, "expected an integer from %d to %d", bound.Min, bound.Max)
 	}
+}
+
+// inFloatRange checks a float against the range of its field, when it has one.
+func (d *decoder) inFloatRange(goPath, path string, num float64) bool {
+	bound, bounded := d.policy.Bounds[goPath]
+	if !bounded || (compareFloatInt(num, bound.Min) >= 0 && compareFloatInt(num, bound.Max) <= 0) {
+		return true
+	}
+
+	d.failf(path, "expected a number from %d to %d", bound.Min, bound.Max)
 
 	return false
+}
+
+// compareFloatInt orders num against i exactly: -1, 0 or 1. Converting i to a float would round it, so a bound that a
+// float cannot hold (math.MaxInt64 is 2^63 as a float) would admit a value outside the range. num is not NaN.
+func compareFloatInt(num float64, i int64) int {
+	const twoTo63 = float64(1 << 63)
+
+	switch {
+	case num >= twoTo63:
+		return 1
+	case num < -twoTo63:
+		return -1
+	}
+
+	whole := math.Trunc(num)
+
+	switch asInt := int64(whole); {
+	case asInt < i:
+		return -1
+	case asInt > i:
+		return 1
+	}
+
+	switch frac := num - whole; {
+	case frac < 0:
+		return -1
+	case frac > 0:
+		return 1
+	}
+
+	return 0
 }
 
 func (d *decoder) slice(target reflect.Value, given any, path, goPath string, depth int) {
@@ -289,14 +337,66 @@ func (d *decoder) scalar(target reflect.Value, given any, path, goPath string) {
 
 		return
 	case t.Kind() == reflect.Float32 || t.Kind() == reflect.Float64:
-		if f, ok := asFloat(given); ok && !math.IsInf(f, 0) && !math.IsNaN(f) && !target.OverflowFloat(f) {
-			target.SetFloat(f)
-
+		if d.float(target, given, path, goPath) {
 			return
 		}
 	}
 
 	d.failf(path, "expected %s", describe(t))
+}
+
+// float sets a float field; it tells whether the value was a number that fits the field (a number outside its range
+// is an error already recorded).
+func (d *decoder) float(target reflect.Value, given any, path, goPath string) bool {
+	num, ok := asFloat(given)
+	if !ok || math.IsInf(num, 0) || math.IsNaN(num) || target.OverflowFloat(num) {
+		return false
+	}
+
+	// the field stores the rounded value, and that is the one that the range must hold
+	stored := num
+	if target.Kind() == reflect.Float32 {
+		stored = float64(float32(num))
+	}
+
+	// an integer is held to the range as the integer that it is: as a float it may round into the range
+	if d.integerInRange(goPath, path, given) && d.inFloatRange(goPath, path, num) &&
+		d.inFloatRange(goPath, path, stored) {
+		target.SetFloat(num)
+	}
+
+	return true
+}
+
+// integerInRange checks an integer input against the range of its float field in integer space, before it is rounded to
+// a float: 2^53+1 is above a maximum of 2^53 although it rounds to 2^53. A float input, and a field with no range,
+// pass. A uint64 above every int64 is above every range.
+func (d *decoder) integerInRange(goPath, path string, given any) bool {
+	bound, bounded := d.policy.Bounds[goPath]
+	if !bounded {
+		return true
+	}
+
+	var inside bool
+
+	switch num := given.(type) {
+	case uint64:
+		inside = false
+		if num <= math.MaxInt64 {
+			inside = int64(num) >= bound.Min && int64(num) <= bound.Max
+		}
+	case int, int64:
+		whole, _ := asInt64(num)
+		inside = whole >= bound.Min && whole <= bound.Max
+	default:
+		return true
+	}
+
+	if !inside {
+		d.failf(path, "expected a number from %d to %d", bound.Min, bound.Max)
+	}
+
+	return inside
 }
 
 func (d *decoder) integer(target reflect.Value, given any, path, goPath string) {
@@ -313,21 +413,23 @@ func (d *decoder) integer(target reflect.Value, given any, path, goPath string) 
 }
 
 func (d *decoder) unsigned(target reflect.Value, given any, path, goPath string) {
-	num, ok := asInt64(given)
-	if big, isBig := given.(uint64); isBig {
-		if target.OverflowUint(big) {
+	if big, isBig := given.(uint64); isBig && big > math.MaxInt64 {
+		// above every range (a range is made of int64): only a field with no range takes it
+		bound, bounded := d.policy.Bounds[goPath]
+
+		switch {
+		case target.OverflowUint(big):
 			d.failf(path, "expected %s", describe(target.Type()))
-
-			return
-		}
-
-		if d.inRange(goPath, path, math.MaxInt64, false) {
+		case bounded:
+			d.outOfRange(bound, path, false)
+		default:
 			target.SetUint(big)
 		}
 
 		return
 	}
 
+	num, ok := asInt64(given)
 	if !ok || num < 0 || target.OverflowUint(uint64(num)) {
 		d.failf(path, "expected %s", describe(target.Type()))
 
@@ -357,6 +459,10 @@ func asInt64(given any) (int64, bool) {
 func asFloat(given any) (float64, bool) {
 	if f, ok := given.(float64); ok {
 		return f, true
+	}
+
+	if big, isBig := given.(uint64); isBig {
+		return float64(big), true
 	}
 
 	num, ok := asInt64(given)

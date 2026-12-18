@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"math"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/pkgs/jitter"
@@ -47,12 +48,13 @@ func NewTicker(interval time.Duration) (<-chan time.Time, func()) {
 
 // Config configures [Run].
 type Config struct {
-	Wake        <-chan struct{}
-	Wait        Waiter
-	Rand        func() float64
-	Ticks       <-chan time.Time
-	Backoff     Backoff
-	Interval    time.Duration
+	Wake     <-chan struct{}
+	Wait     Waiter
+	Rand     func() float64
+	Ticks    <-chan time.Time
+	Backoff  Backoff
+	Interval time.Duration
+	// Spread is the share of Interval that a wait varies by; a value that is NaN, infinite or negative is no spread.
 	Spread      float64
 	MinWait     time.Duration
 	StartSpread time.Duration
@@ -183,11 +185,16 @@ func next(cfg *Config, rnd func() float64, failures int) time.Duration {
 	interval := float64(cfg.Interval)
 	wait := interval
 
-	if cfg.Spread > 0 {
-		wait = interval * (1 + cfg.Spread*(2*jitter.Clamp(rnd())-1))
+	spread := cfg.Spread
+	if math.IsNaN(spread) || math.IsInf(spread, 0) || spread < 0 {
+		spread = 0 // a spread that is no number, infinite or negative is none
 	}
 
-	upper := time.Duration(interval * (1 + cfg.Spread))
+	if spread > 0 {
+		wait = interval * (1 + spread*(2*jitter.Clamp(rnd())-1))
+	}
 
-	return min(max(time.Duration(wait), cfg.MinWait), max(upper, cfg.MinWait))
+	upper := fromFloat(interval * (1 + spread))
+
+	return min(max(fromFloat(wait), cfg.MinWait), max(upper, cfg.MinWait))
 }
