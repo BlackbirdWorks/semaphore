@@ -134,21 +134,22 @@ func (m *Manager) StartPolling(ctx context.Context) {
 	// method with its own context)
 	ctx = logctx.With(ctx, m.logger)
 
-	// the loop ends with the updater (StopPolling), not with ctx: ctx only bounds the retrievals
+	// the loop ends with the updater (StopPolling), not with ctx; the retrievals run on the context of the loop, so
+	// that StopPolling ends one that is slow and a startup context that ends does not end the polls after it
 	loopCtx, release := m.bgUpdater.loopContext(ctx)
 	defer release()
 
 	cfg := poller.Config{Ticks: m.bgUpdater.ticks}
 
-	err := poller.Run(loopCtx, &cfg, func(context.Context) error {
+	err := poller.Run(loopCtx, &cfg, func(passCtx context.Context) error {
 		if m.paused.Load() {
 			return nil
 		}
 
-		err := m.retrieveFlagsAndUpdateCache(ctx, false)
+		err := m.retrieveFlagsAndUpdateCache(passCtx, false)
 		if err != nil {
 			m.logger.ErrorContext(
-				ctx,
+				passCtx,
 				"Error while updating the cache.",
 				slog.Any(errorLiteral, err),
 			)
@@ -190,6 +191,9 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 	// persistent flag configuration file after Close() returned.
 	m.StopPolling()
 
+	// the cache is closed whether or not a retriever shuts down: its notifications and its persistence end with it
+	defer m.cacheManager.Close()
+
 	onErrorRetriever := make([]retriever.Retriever, 0)
 
 	for _, managed := range m.managed {
@@ -202,8 +206,6 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 	if len(onErrorRetriever) > 0 {
 		return fmt.Errorf("%w: %v", errErrorWhileShuttingDown, onErrorRetriever)
 	}
-
-	m.cacheManager.Close()
 
 	return nil
 }

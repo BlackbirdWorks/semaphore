@@ -102,6 +102,21 @@ func (g *Group) Forget(key string) {
 	delete(g.members, key)
 }
 
+// Current is the set the group holds for key, or nil when it holds none (the key was never read, or it was dropped by
+// [Group.Forget] or [Group.Retain]). A pass that still runs on a dropped set compares it with Current to know that it
+// is an orphan, whose results the adapter must not keep.
+func (g *Group) Current(key string) *Set {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+
+	mem, ok := g.members[key]
+	if !ok {
+		return nil
+	}
+
+	return mem.set
+}
+
 // Retain drops the sets of every key not in keys. An adapter calls it after every listing of files.
 func (g *Group) Retain(keys []string) {
 	g.mu.Lock()

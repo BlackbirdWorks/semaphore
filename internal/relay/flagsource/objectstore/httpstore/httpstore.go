@@ -37,6 +37,8 @@ var (
 	ErrHTTPKeyRefused = errors.New("objectstore: http key refused")
 	// ErrHTTPAuth is the cause of a 401 or 403 answer.
 	ErrHTTPAuth = errors.New("objectstore: http access refused")
+	// errUnauthorized is the cause of a 401 answer: an [ErrHTTPAuth] that the store can tell from a 403.
+	errUnauthorized = &unauthorizedError{}
 	// ErrHTTPStatus is the cause of an answer with a status the store does not map to a result of its own.
 	ErrHTTPStatus = errors.New("objectstore: unexpected http status")
 	// ErrHTTPEncoding is the cause of an answer with a Content-Encoding other than identity: the store asks for
@@ -125,6 +127,10 @@ type Config struct {
 	// an [objectstore.FetchError] for a failure that tells the reader how to treat it; any other error counts as a
 	// retryable one. The value is a secret: it must never be in an error text. Nil means no such header.
 	Authorize func(ctx context.Context, client *http.Client) (string, error) `json:"-" yaml:"-"`
+	// Reject is told the Authorization value of a request that the server refused with a 401, so that the credential
+	// source can drop it (an installation token that was revoked early). The store then calls Authorize once more
+	// and, when that returns another value, repeats the request once with it. Nil means a 401 is only an error.
+	Reject func(authorization string) `json:"-" yaml:"-"`
 	// Now is the clock of the wait after a throttling answer (see [Store]); nil means [clock.Now] for the dates the
 	// server sends and [clock.Mono] for the wait itself. A clock that is set is read for both (a test drives one).
 	Now func() time.Time `json:"-" yaml:"-"`
@@ -244,6 +250,8 @@ type Store struct {
 	transport      *http.Transport
 	headers        map[string]string
 	authorize      func(ctx context.Context, client *http.Client) (string, error)
+	reject         func(authorization string)
+	denied         error // the last 401 that dropped the credential, while no new credential could be had; under mu
 	now            func() time.Time
 	client         *http.Client
 	origin         string
@@ -345,6 +353,7 @@ func New(cfg *Config) (*Store, error) {
 		},
 		headers:        headers,
 		authorize:      cfg.Authorize,
+		reject:         cfg.Reject,
 		base:           strings.TrimRight(base.EscapedPath(), "/"),
 		origin:         base.Scheme + "://" + base.Host,
 		maxRetry:       positiveOr(cfg.MaxRetryAfter, storekit.MaxHTTPRetryAfter),
@@ -459,6 +468,13 @@ func checkHeaders(in HTTPHeaders) (map[string]string, error) {
 	return out, nil
 }
 
+// unauthorizedError is the 401 form of [ErrHTTPAuth]: it prints and matches as it does.
+type unauthorizedError struct{}
+
+func (*unauthorizedError) Error() string { return ErrHTTPAuth.Error() }
+
+func (*unauthorizedError) Unwrap() error { return ErrHTTPAuth }
+
 // ValidHTTPKey reports whether key is a clean relative slash path of at most [MaxHTTPKeyBytes] bytes.
 func ValidHTTPKey(key string) bool { return len(key) <= MaxHTTPKeyBytes && storekit.ValidKey(key) }
 
@@ -494,10 +510,14 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 		httpReq.Header.Set(name, value)
 	}
 
+	auth := ""
+
 	if s.authorize != nil {
-		auth, authErr := s.authorize(ctx, s.client)
+		var authErr error
+
+		auth, authErr = s.authorize(ctx, s.client)
 		if authErr != nil {
-			return objectstore.Object{}, asFetchError(authErr)
+			return objectstore.Object{}, s.authFailure(authErr)
 		}
 
 		httpReq.Header.Set("Authorization", auth)
@@ -507,11 +527,7 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 	httpReq.Header.Set("Accept-Encoding", encodingNone)
 	httpReq.Header.Set("User-Agent", storekit.UserAgent)
 
-	obj, err := s.fetch(httpReq, req.ETag, max(req.Limit, 0))
-	if errors.Is(err, errValidatorMoved) {
-		// the answer came from another address than the validator did: ask again, without a condition
-		obj, err = s.fetch(httpReq, "", max(req.Limit, 0))
-	}
+	obj, err := s.fetchWithRetry(ctx, httpReq, auth, req)
 
 	if errors.Is(err, ErrHTTPDirectory) {
 		return objectstore.Object{}, &objectstore.FetchError{
@@ -520,6 +536,82 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 	}
 
 	return obj, err
+}
+
+// fetchWithRetry is the fetch, repeated once after a 401 when the credential source gives another credential, and
+// the memory of the last 401 that dropped the credential.
+func (s *Store) fetchWithRetry(
+	ctx context.Context, httpReq *http.Request, auth string, req objectstore.GetRequest,
+) (objectstore.Object, error) {
+	obj, err := s.fetchAgain(httpReq, req.ETag, max(req.Limit, 0))
+	drops := s.reject != nil && auth != ""
+
+	if drops && errors.Is(err, errUnauthorized) {
+		obj, err = s.retryRefused(ctx, httpReq, auth, req, err)
+	}
+
+	s.remember(err, drops)
+
+	return obj, err
+}
+
+// authFailure is the error of a read that has no credential. While the source pauses its exchanges after a 401 dropped
+// the credential, the answer is that 401: what the server said is more useful than "not due yet", and a source that
+// answers 401 for another reason than a revoked token keeps saying so.
+func (s *Store) authFailure(authErr error) error {
+	if errors.Is(authErr, ErrGitHubAppExchangePaused) {
+		s.mu.Lock()
+		denied := s.denied
+		s.mu.Unlock()
+
+		if denied != nil {
+			return denied
+		}
+	}
+
+	return asFetchError(authErr)
+}
+
+// remember keeps the 401 of a read that had a credential to drop, and forgets it after any other answer.
+func (s *Store) remember(err error, dropsCredential bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if dropsCredential && errors.Is(err, errUnauthorized) {
+		s.denied = err
+	} else {
+		s.denied = nil
+	}
+}
+
+// fetchAgain is one fetch, repeated without a condition when the answer came from another address than the validator
+// did.
+func (s *Store) fetchAgain(httpReq *http.Request, held string, limit int64) (objectstore.Object, error) {
+	obj, err := s.fetch(httpReq, held, limit)
+	if errors.Is(err, errValidatorMoved) {
+		return s.fetch(httpReq, "", limit)
+	}
+
+	return obj, err
+}
+
+// retryRefused is called after a 401: it tells the credential source that auth was refused, asks it for the
+// credential once more and, when that is another value, repeats the request once with it. When the source has no
+// other value to give (it paces its exchanges), the 401 is the answer.
+func (s *Store) retryRefused(
+	ctx context.Context, httpReq *http.Request, auth string, req objectstore.GetRequest, refused error,
+) (objectstore.Object, error) {
+	s.reject(auth)
+
+	fresh, err := s.authorize(ctx, s.client)
+	if err != nil || fresh == auth {
+		return objectstore.Object{}, refused
+	}
+
+	httpReq = httpReq.Clone(ctx)
+	httpReq.Header.Set("Authorization", fresh)
+
+	return s.fetchAgain(httpReq, req.ETag, max(req.Limit, 0))
 }
 
 // asFetchError keeps a fetch error and makes a retryable one of any other error.
@@ -768,7 +860,9 @@ func (s *Store) failure(resp *http.Response, wait time.Duration) (objectstore.Ob
 			Throttled:  true,
 			RetryAfter: wait,
 		}
-	case status == http.StatusUnauthorized, status == http.StatusForbidden:
+	case status == http.StatusUnauthorized:
+		return objectstore.Object{}, &objectstore.FetchError{Err: errUnauthorized, Reason: objectstore.ReasonDenied}
+	case status == http.StatusForbidden:
 		return objectstore.Object{}, &objectstore.FetchError{Err: ErrHTTPAuth, Reason: objectstore.ReasonDenied}
 	case status == http.StatusTooManyRequests:
 		return objectstore.Object{}, &objectstore.FetchError{
