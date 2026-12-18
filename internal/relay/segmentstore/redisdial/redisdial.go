@@ -465,9 +465,12 @@ func serverReplied(err error) bool {
 // sentinel into one error when it cannot find the master (a wrong sentinel login or master name among them, which are
 // replies of a server), so such an error is a store that cannot be reached, never the reply of a data node.
 func joinedFailure(err error) bool {
-	var joined interface{ Unwrap() []error }
+	_, ok := errors.AsType[interface {
+		error
+		Unwrap() []error
+	}](err)
 
-	return errors.As(err, &joined)
+	return ok
 }
 
 // Bind implements [segmentstore.Handle].

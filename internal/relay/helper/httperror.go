@@ -101,13 +101,18 @@ var (
 	ErrNotFound     = StatusError(http.StatusNotFound)
 )
 
+// StatusCoder is an error that carries the HTTP status to answer with.
+type StatusCoder interface {
+	error
+	StatusCode() int
+}
+
 // ErrorResponse returns the status code and the body to send to the client for err: the status of the error
 // when it has one (500 otherwise) and its message. exposeError adds the wrapped error to the body.
 func ErrorResponse(err error, exposeError bool) (int, ErrorBody) {
 	code := http.StatusInternalServerError
 
-	var sc interface{ StatusCode() int }
-	if errors.As(err, &sc) {
+	if sc, ok := errors.AsType[StatusCoder](err); ok {
 		if c := sc.StatusCode(); c != 0 {
 			code = c
 		}

@@ -187,8 +187,6 @@ func ClassOf(err error) Class {
 // Classify reads the typed errors of the standard library: a name that did not resolve, a refused connection, a TLS
 // failure and a timeout. It never reads the text of an error.
 func Classify(err error) Class {
-	var netErr net.Error
-
 	switch {
 	case isAs[*net.DNSError](err):
 		return ClassDNS
@@ -196,11 +194,18 @@ func Classify(err error) Class {
 		return ClassTLS
 	case errors.Is(err, syscall.ECONNREFUSED), isWindowsRefused(err):
 		return ClassRefused
-	case errors.Is(err, context.DeadlineExceeded), errors.As(err, &netErr) && netErr.Timeout():
+	case errors.Is(err, context.DeadlineExceeded), isNetTimeout(err):
 		return ClassTimeout
 	}
 
 	return ClassOther
+}
+
+// isNetTimeout reports whether err, or an error that it wraps, is a [net.Error] that timed out.
+func isNetTimeout(err error) bool {
+	netErr, ok := errors.AsType[net.Error](err)
+
+	return ok && netErr.Timeout()
 }
 
 // isAs reports whether err, or an error that it wraps, is an E.
