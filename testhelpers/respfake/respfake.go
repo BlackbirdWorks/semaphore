@@ -29,6 +29,7 @@ type Server struct {
 	// Addr is the address that the server listens on.
 	Addr string
 
+	byCommand map[string]string
 	passwords []string
 	conns     []net.Conn
 	mu        sync.Mutex
@@ -48,11 +49,25 @@ func Serve(tb testing.TB, hello, reply string) string {
 func ServeRecording(tb testing.TB, hello, reply string) *Server {
 	tb.Helper()
 
+	return serve(tb, hello, reply, nil)
+}
+
+// ServeByCommand is [Serve] with a reply of its own for each command named in replies (names in upper case, such as
+// ZRANK): a pipeline of different commands gets a different reply for each. Every other command gets reply.
+func ServeByCommand(tb testing.TB, hello, reply string, replies map[string]string) string {
+	tb.Helper()
+
+	return serve(tb, hello, reply, replies).Addr
+}
+
+func serve(tb testing.TB, hello, reply string, byCommand map[string]string) *Server {
+	tb.Helper()
+
 	listener, err := (&net.ListenConfig{}).Listen(tb.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(tb, err)
 	tb.Cleanup(func() { assert.NoError(tb, listener.Close()) })
 
-	srv := &Server{Addr: listener.Addr().String()}
+	srv := &Server{Addr: listener.Addr().String(), byCommand: byCommand}
 
 	go func() {
 		for {
@@ -111,7 +126,12 @@ func (s *Server) serveConn(conn net.Conn, hello, reply string) {
 
 		answer := reply
 
-		switch strings.ToUpper(words[0]) {
+		name := strings.ToUpper(words[0])
+		if own, is := s.byCommand[name]; is {
+			answer = own
+		}
+
+		switch name {
 		case "HELLO":
 			answer = hello
 
