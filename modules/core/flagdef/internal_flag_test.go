@@ -2537,6 +2537,33 @@ func TestInternalFlag_IsValid(t *testing.T) {
 			wantErr:  assert.Error,
 		},
 		{
+			name: "int64 (a TOML integer) mixed with a string is refused",
+			fields: internalFlagValidFields{
+				Variations: &map[string]*any{
+					"A": new(any(int64(1))),
+					"B": new(any("hello")),
+				},
+				DefaultRule: &flagdef.Rule{
+					VariationResult: new("A"),
+				},
+			},
+			errorMsg: "all variations should have the same type",
+			wantErr:  assert.Error,
+		},
+		{
+			name: "int64 and float64 are both numbers",
+			fields: internalFlagValidFields{
+				Variations: &map[string]*any{
+					"A": new(any(int64(1))),
+					"B": new(any(2.5)),
+				},
+				DefaultRule: &flagdef.Rule{
+					VariationResult: new("A"),
+				},
+			},
+			wantErr: assert.NoError,
+		},
+		{
 			name: "different types in variation int/float should be ok",
 			fields: internalFlagValidFields{
 				Variations: &map[string]*any{

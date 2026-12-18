@@ -220,6 +220,7 @@ func selectEvaluationReason(
 // validateVariationTypes checks that all the variations have a value and the same type.
 func validateVariationTypes(variations map[string]*any) error {
 	expectedVarType := ""
+	typeKnown := false
 
 	for _, name := range slices.Sorted(maps.Keys(variations)) {
 		value := variations[name]
@@ -234,8 +235,9 @@ func validateVariationTypes(variations map[string]*any) error {
 
 		currentType := evalcore.JSONTypeExtractor(*value)
 
-		if expectedVarType == "" {
+		if !typeKnown {
 			expectedVarType = currentType
+			typeKnown = true
 
 			continue
 		}
