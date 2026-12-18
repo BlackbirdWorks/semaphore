@@ -158,7 +158,9 @@ type queryContext struct {
 	prepared           *PreparedContext
 	parsedEvalCtxAsMap map[string]any
 	// attrs is what the nikunjy queries and the segment lookups read: the attributes of ctx where they are.
-	attrs *attributeSource
+	attrs parser.Source
+	// attrsSet says that attrs was read.
+	attrsSet bool
 	// typed holds the decoded JSON form of the typed objects of the context that the evaluation read, see
 	// typedAttribute.
 	typed                map[string]typedObject
@@ -187,9 +189,9 @@ func (q *queryContext) mapOnce() map[string]any {
 			return q.parsedEvalCtxAsMap
 		}
 
-		if q.attrs != nil {
+		if q.attrsSet && q.attrs.Reserved {
 			// from the parts that the queries read, so the context is read once whatever the formats of the queries
-			q.parsedEvalCtxAsMap = evalcore.AttributeMap(q.attrs.custom, q.attrs.key, q.attrs.anonymous)
+			q.parsedEvalCtxAsMap = evalcore.AttributeMap(q.attrs.Attrs, q.attrs.Key, q.attrs.Anonymous)
 
 			return q.parsedEvalCtxAsMap
 		}
@@ -200,63 +202,26 @@ func (q *queryContext) mapOnce() map[string]any {
 	return q.parsedEvalCtxAsMap
 }
 
-// attributeSource is the attribute map of the queries (see [evalcore.ContextToMap]) read where it is: the custom
-// attributes of the context, with the names that the map sets on top of them. Nothing is copied. The attributes are
-// read only, as the map was, so every rule of the flag, and every flag of a prepared request, may read it.
-type attributeSource struct {
-	custom    map[string]any
-	keyBox    any
-	key       string
-	anonymous bool
-	keyBoxed  bool
-	// direct says custom already is the map of the queries, names included.
-	direct bool
-}
-
-// Attribute returns what the map of [evalcore.ContextToMap] holds for the name: the targeting key under "key" and
-// "targetingKey", the anonymous status (a bool, false for an attribute of another type) under "anonymous", and the
-// custom attribute of any other name.
-func (s *attributeSource) Attribute(name string) any {
-	if s.direct {
-		return s.custom[name]
+// source returns the attributes of the context for the queries, read in place on first use: the custom attributes of
+// the context, with the names that [evalcore.ContextToMap] sets on top of them. Nothing is copied. The attributes are
+// read only, as the map was, so every rule of the flag, and every flag of a prepared request, may read them.
+func (q *queryContext) source() parser.Source {
+	if q.attrsSet {
+		return q.attrs
 	}
 
-	switch name {
-	case "anonymous":
-		return s.anonymous
-	case "key", "targetingKey":
-		if !s.keyBoxed {
-			s.keyBox, s.keyBoxed = s.key, true
-		}
+	q.attrsSet = true
 
-		return s.keyBox
+	switch {
+	case q.prepared != nil:
+		// the map of the request is shared by its flags
+		q.attrs = q.prepared.querySource()
+	case q.parsedEvalCtxAsMap != nil:
+		// the map is built already: read it, the context is not read again
+		q.attrs = parser.MapSource(q.parsedEvalCtxAsMap)
 	default:
-		return s.custom[name]
-	}
-}
-
-// source returns the attributes of the context for the queries, read in place on first use.
-func (q *queryContext) source() *attributeSource {
-	if q.attrs == nil {
-		if q.prepared != nil {
-			// the map of the request is shared by its flags: so is its source
-			q.attrs = q.prepared.querySource()
-
-			return q.attrs
-		}
-
-		if q.parsedEvalCtxAsMap != nil {
-			// the map is built already: read it, the context is not read again
-			q.attrs = &attributeSource{
-				custom: q.parsedEvalCtxAsMap, key: "", anonymous: false, keyBox: nil, keyBoxed: false, direct: true,
-			}
-
-			return q.attrs
-		}
-
-		q.attrs = &attributeSource{
-			custom: q.ctx.GetCustom(), key: q.ctx.GetKey(), anonymous: q.ctx.IsAnonymous(), keyBox: nil,
-			keyBoxed: false, direct: false,
+		q.attrs = parser.Source{
+			Attrs: q.ctx.GetCustom(), Key: q.ctx.GetKey(), Anonymous: q.ctx.IsAnonymous(), Reserved: true,
 		}
 	}
 

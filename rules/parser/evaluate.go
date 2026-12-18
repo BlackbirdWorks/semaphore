@@ -16,17 +16,35 @@ var (
 )
 
 // Source is the top level of the attributes that a rule reads: Attribute returns the value of a name, nil when there is
-// none. A nested value is a map[string]any. A Source is only read, and must be safe for the concurrent calls that
-// the caller makes.
-type Source interface {
-	Attribute(name string) any
+// none. A nested value is a map[string]any. A Source is a value, so an evaluation holds it on its stack with no
+// interface call; it is only read, and Attrs is shared by the concurrent calls that the caller makes.
+type Source struct {
+	// Attrs is the map that a name is read from.
+	Attrs map[string]any
+	// Key is what "key" and "targetingKey" are, when Reserved.
+	Key string
+	// Anonymous is what "anonymous" is, when Reserved.
+	Anonymous bool
+	// Reserved says that "key", "targetingKey" and "anonymous" are Key and Anonymous, not what Attrs holds.
+	Reserved bool
 }
 
 // MapSource is the Source of a map.
-type MapSource map[string]any
+func MapSource(m map[string]any) Source { return Source{Attrs: m} }
 
-// Attribute returns the value of name in the map.
-func (m MapSource) Attribute(name string) any { return m[name] }
+// Attribute returns the value of name.
+func (s Source) Attribute(name string) any {
+	if s.Reserved {
+		switch name {
+		case "anonymous":
+			return s.Anonymous
+		case "key", "targetingKey":
+			return s.Key
+		}
+	}
+
+	return s.Attrs[name]
+}
 
 // Evaluator evaluates a single parsed rule against attribute maps.
 //
