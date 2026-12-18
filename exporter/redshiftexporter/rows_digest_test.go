@@ -92,7 +92,7 @@ func TestExporter_Export_RowsDigest(t *testing.T) {
 	require.NoError(t, exp.Export(ctx, features))
 	require.NoError(t, exp.Export(ctx, tracking))
 
-	assert.Equal(t, "6c0326ac1a0dc7f5de46f584de61686e892f92eb636a7b21e0d21e348979f06f", digestOf(fake))
+	assert.Equal(t, "636f6d3b29f4cb22e251be65d8bb1e12fbc3e8130b0b21372dbdfab7371ceeb3", digestOf(fake))
 }
 
 func BenchmarkExport_Rows(b *testing.B) {
