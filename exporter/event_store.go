@@ -748,7 +748,7 @@ func (e *memoryEventStore[T]) cleanQueueLocked() {
 
 // periodicCleanQueue periodically cleans the queue.
 func (e *memoryEventStore[T]) periodicCleanQueue() {
-	ticker := time.NewTicker(e.cleanQueueInterval) //nolint:forbidigo // loop with its own stop path and a variable interval, not a plain scheduled poll
+	ticker := time.NewTicker(e.cleanQueueInterval) //nolint:forbidigo // own stop path, variable interval
 	defer ticker.Stop()
 
 	for {

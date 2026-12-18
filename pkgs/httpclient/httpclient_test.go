@@ -17,7 +17,7 @@ import (
 func TestNewHTTPClient(t *testing.T) {
 	t.Parallel()
 
-	defaultTransport, ok := http.DefaultTransport.(*http.Transport) //nolint:forbidigo // test talks to a local test server, no timeout policy needed
+	defaultTransport, ok := http.DefaultTransport.(*http.Transport) //nolint:forbidigo // local test server
 	require.True(t, ok)
 
 	transport := defaultTransport.Clone()

@@ -67,7 +67,7 @@ func TestReloadLoad_P99IsFlatDuringReloads(t *testing.T) {
 	var reloads int
 
 	disturb := func(ctx context.Context, windows *loadtest.Windows) error {
-		ticker := time.NewTicker(reloadEvery) //nolint:forbidigo // test helper that polls a condition, not a product loop
+		ticker := time.NewTicker(reloadEvery) //nolint:forbidigo // test loop, not a product poll
 		defer ticker.Stop()
 
 		for {

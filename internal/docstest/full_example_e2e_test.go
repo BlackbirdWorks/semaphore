@@ -36,7 +36,7 @@ func ready(ctx context.Context, url string) bool {
 		return false
 	}
 
-	resp, err := http.DefaultClient.Do(req) //nolint:forbidigo // test talks to a local test server, no timeout policy needed
+	resp, err := http.DefaultClient.Do(req) //nolint:forbidigo // local test server
 	if err != nil {
 		return false
 	}
@@ -83,7 +83,7 @@ func startExampleRelay(t *testing.T) string {
 	readyCtx, stop := context.WithTimeout(t.Context(), exampleReadyWait)
 	defer stop()
 
-	ticker := time.NewTicker(exampleReadyTick) //nolint:forbidigo // test helper that polls a condition, not a product loop
+	ticker := time.NewTicker(exampleReadyTick) //nolint:forbidigo // test loop, not a product poll
 	defer ticker.Stop()
 
 	for !ready(readyCtx, "http://"+ops+"/readyz") {

@@ -376,7 +376,7 @@ func readStatus(ctx context.Context, url string) (int, error) {
 
 	req.Header.Set(xAPIKey, adminKey)
 
-	resp, err := http.DefaultClient.Do(req) //nolint:forbidigo // test talks to a local test server, no timeout policy needed
+	resp, err := http.DefaultClient.Do(req) //nolint:forbidigo // local test server
 	if err != nil {
 		return 0, fmt.Errorf("reading: %w", err)
 	}

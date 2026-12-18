@@ -1104,7 +1104,7 @@ func goroutinesBack(t *testing.T, baseline int) {
 	deadline := time.NewTimer(30 * time.Second)
 	defer deadline.Stop()
 
-	tick := time.NewTicker(100 * time.Millisecond) //nolint:forbidigo // test helper that polls a condition, not a product loop
+	tick := time.NewTicker(100 * time.Millisecond) //nolint:forbidigo // test loop, not a product poll
 	defer tick.Stop()
 
 	for runtime.NumGoroutine() > baseline {

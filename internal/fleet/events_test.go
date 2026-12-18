@@ -285,7 +285,7 @@ func (d *eventDriver) pace(ctx context.Context) {
 		return
 	}
 
-	ticker := time.NewTicker(paceTick) //nolint:forbidigo // test helper that polls a condition, not a product loop
+	ticker := time.NewTicker(paceTick) //nolint:forbidigo // test loop, not a product poll
 	defer ticker.Stop()
 
 	for !d.ready() {

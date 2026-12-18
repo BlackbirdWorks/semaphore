@@ -74,7 +74,7 @@ func (e extrasEnv) publish(t *testing.T, file, wantString string) {
 		req.Header.Set("X-Api-Key", extrasAccess(e.set))
 		req.Header.Set("Content-Type", "application/json")
 
-		resp, doErr := http.DefaultClient.Do(req)
+		resp, doErr := http.DefaultClient.Do(req) //nolint:forbidigo // local test server
 		if doErr != nil {
 			return false
 		}

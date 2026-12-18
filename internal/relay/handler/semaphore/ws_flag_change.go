@@ -305,7 +305,7 @@ func (f *WSFlagChange) pingPongLoop(ctx context.Context, conn *threadSafeConn) {
 		pingInterval = defaultPingInterval
 	}
 	// Create a ticker to send pings at regular intervals
-	ticker := time.NewTicker(pingInterval) //nolint:forbidigo // loop with its own stop path and a variable interval, not a plain scheduled poll
+	ticker := time.NewTicker(pingInterval) //nolint:forbidigo // own stop path, variable interval
 	defer ticker.Stop()
 
 	for {

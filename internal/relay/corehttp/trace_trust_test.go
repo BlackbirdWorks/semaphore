@@ -122,8 +122,9 @@ func newTrustRig(t *testing.T, opts *trustRigOptions) *trustRig {
 	metrics, err := metric.NewMetrics()
 	require.NoError(t, err)
 
+	base := http.DefaultTransport //nolint:forbidigo // local test server
 	source := &callingSource{
-		Source: rig.core, client: providers.HTTPClient(waitBound, http.DefaultTransport), downstream: down.URL, //nolint:forbidigo // test talks to a local test server, no timeout policy needed
+		Source: rig.core, client: providers.HTTPClient(waitBound, base), downstream: down.URL,
 	}
 
 	srv, err := corehttp.New(source, &corehttp.Config{

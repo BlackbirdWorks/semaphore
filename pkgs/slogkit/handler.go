@@ -72,7 +72,7 @@ type core struct {
 	// pool is the one sync.Pool that non-test code may have: it holds a log-line buffer of at most
 	// maxPooledBuffer bytes that Handle takes and returns inside itself. What stays in it until the next line
 	// overwrites it is the last log line, which is already in the log: no request body or evaluation context is.
-	pool sync.Pool //nolint:forbidigo // the slog handler buffers are returned only after the record is written, nothing can hold them
+	pool sync.Pool //nolint:forbidigo // buffers are not held after Put
 	// sites caches the call site (a string) of each program counter (a uintptr), see callSite.
 	sites  sync.Map
 	level  slog.LevelVar
