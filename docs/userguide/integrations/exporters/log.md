@@ -21,7 +21,7 @@ exporters:
 ## What arrives
 
 For each event the relay logs one line at level `info`, with the message `feature event` (`usage record` for usage
-records) and the text made by `logFormat` in the attribute `event`:
+records, `tracking event` for tracking events) and the text made by `logFormat` in the attribute `event`:
 
 ```text
 [2021-04-09T12:15:47Z] user="u1", flag="new-checkout", value="true"

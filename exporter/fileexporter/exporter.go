@@ -48,16 +48,15 @@ func (f *Exporter) Export(
 	_ context.Context,
 	events []exporter.ExportableEvent,
 ) error {
-	// The writer parses the templates on its first batch only, as the exporter always did.
-	f.writer.Format = f.Format
-	f.writer.OutputDir = f.OutputDir
-	f.writer.Filename = f.Filename
-	f.writer.Hostname = f.Hostname
-	f.writer.CsvTemplate = f.CsvTemplate
-	f.writer.ParquetCompressionCodec = f.ParquetCompressionCodec
-
-	err := f.writer.Write(events)
-	f.Format = f.writer.Format
+	// The settings go to the writer under its lock: concurrent exports share it, and the fields of the exporter are
+	// only read.
+	_, err := f.writer.WriteInWith(f.OutputDir, &filebatch.Settings{
+		Format:                  f.Format,
+		Filename:                f.Filename,
+		Hostname:                f.Hostname,
+		CsvTemplate:             f.CsvTemplate,
+		ParquetCompressionCodec: f.ParquetCompressionCodec,
+	}, events)
 
 	if err != nil {
 		// the writer names what failed: the text of the error stays the one of the exporter before the split

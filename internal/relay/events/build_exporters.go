@@ -55,7 +55,7 @@ const (
 	// The defaults of a tracking exporter: the fields a tracking event has. Upstream GO Feature Flag has no tracking
 	// default (its default CSV template reads the feature fields and fails on a tracking event); these keep the
 	// leading fields of the feature defaults.
-	defaultTrackingLogFormat = "[{{ .FormattedDate}}] user=\"{{ .UserKey}}\", event=\"{{ .Key}}\""
+	defaultTrackingLogFormat = exporter.DefaultTrackingLogFormat
 	defaultTrackingCSV       = exporter.DefaultTrackingCsvTemplate
 
 	// The defaults of a usage exporter: the fields a usage record has.
