@@ -440,6 +440,12 @@ func (p *Provider) plan(lookups []segment.Lookup, obs *Observation) []step {
 		return steps
 	}
 
+	if !slices.ContainsFunc(steps, func(each step) bool {
+		return each.kind == kindMembers && each.cfg.missing == MissingUnknown
+	}) {
+		return steps
+	}
+
 	withKeys := make([]step, 0, len(steps)*stepsPerSet)
 
 	// the key check comes first: a set that is created between the two commands is then Unknown or answered by
