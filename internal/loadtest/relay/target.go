@@ -257,7 +257,10 @@ func (t *Target) Eval(worker, i int) error {
 		return nil
 	}
 
-	body, _ := boundedio.Read(resp.Body, maxResponseBytes)
+	body, err := boundedio.Read(resp.Body, maxResponseBytes)
+	if err != nil {
+		return fmt.Errorf("read relay response body: %w", err)
+	}
 
 	return checkResponse(t.endpoint, body)
 }

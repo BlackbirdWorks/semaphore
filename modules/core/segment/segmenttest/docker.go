@@ -146,7 +146,8 @@ func StartCluster(tb testing.TB) *Server {
 	code, out, err := node.Exec(ctx, append(create, "--cluster-yes"))
 	require.NoError(tb, err)
 
-	body, _ := boundedio.Read(out, maxOutput)
+	body, err := boundedio.Read(out, maxOutput)
+	require.NoError(tb, err)
 	require.Zero(tb, code, string(body))
 
 	AwaitClusterReady(tb, ports, func(cmd []string) (string, error) {
