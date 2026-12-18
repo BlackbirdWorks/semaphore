@@ -49,10 +49,16 @@ func TestStore_Scan_cursorPrunedBetweenScoreAndRank(t *testing.T) {
 			reader, err := valkeystore.New(client)
 			require.NoError(t, err)
 
-			_, err = reader.Scan(t.Context(), "s", time.Unix(100, 0), store.Page{
+			page, err := reader.Scan(t.Context(), "s", time.Unix(100, 0), store.Page{
 				Limit: 5, Cursor: store.EncodeCursor("s", cursorAt, "f"),
 			})
-			assert.NotErrorIs(t, err, store.ErrUnexpectedReply)
+			require.NoError(t, err)
+
+			// the member is gone (Held false): the search starts at the first rank, no guard entry is read before
+			// it, and an empty page ends the scan; a probe that still counted the member as held would read a
+			// guard that is not there and report the scan as moved
+			assert.Empty(t, page.Keys)
+			assert.Empty(t, page.Next)
 		})
 	}
 }

@@ -132,6 +132,10 @@ func StoreCases() []StoreCase {
 			Want: "added=3 held=true removed=1 held=true card=2 foreign=0 held=false", Run: caseApply,
 		},
 		{
+			Name: "a run of no batches still proves the lock: held for the holder, lost for another",
+			Want: "held=true changed=0 other=false changed=0 card=0", Run: caseApplyEmpty,
+		},
+		{
 			Name: "the metadata counts its version and keeps the members",
 			Want: "1 2 3 members=3 then=false layout=set mode=lookup missing=false", Run: caseMeta,
 		},
@@ -724,6 +728,31 @@ func caseApply(ctx context.Context, tb testing.TB, store *Subject) string {
 
 	return fmt.Sprintf("added=%d held=%t removed=%d held=%t card=%d foreign=%d held=%t",
 		added, ok1, removed, ok2, card, foreign, ok3)
+}
+
+func caseApplyEmpty(ctx context.Context, tb testing.TB, store *Subject) string {
+	tb.Helper()
+
+	locked, err := store.Lock(ctx, lockKey, runToken, time.Hour)
+	require.NoError(tb, err)
+	require.True(tb, locked)
+
+	apply := &segmentadmin.Apply{Lock: lockKey, Token: runToken, Key: liveKey, TTL: time.Hour}
+
+	changed, held, err := store.ApplySet(ctx, apply)
+	require.NoError(tb, err)
+
+	got := fmt.Sprintf("held=%t changed=%d", held, changed)
+
+	apply.Token = "other"
+
+	changed, held, err = store.ApplySet(ctx, apply)
+	require.NoError(tb, err)
+
+	card, err := store.SCard(ctx, liveKey)
+	require.NoError(tb, err)
+
+	return fmt.Sprintf("%s other=%t changed=%d card=%d", got, held, changed, card)
 }
 
 func caseMeta(ctx context.Context, tb testing.TB, store *Subject) string {
