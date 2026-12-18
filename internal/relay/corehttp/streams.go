@@ -478,7 +478,13 @@ func (l *lane) next() (*flagruntime.Change, bool) {
 	}
 
 	name := l.order[0]
+	l.order[0] = "" // the slot is no longer part of the queue: it must not hold the name
 	l.order = l.order[1:]
+
+	if len(l.order) == 0 {
+		l.order = nil // the array that the queue walked through is not kept for the next change
+	}
+
 	change := l.pending[name]
 	delete(l.pending, name)
 

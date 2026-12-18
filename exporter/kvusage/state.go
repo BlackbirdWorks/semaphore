@@ -271,6 +271,9 @@ func (e *Engine) pruneAttempts(held map[*exporter.UsageEvent]struct{}) {
 			}
 		}
 
+		// the attempts that were dropped stay in the backing array behind the kept ones: they must not hold their records
+		clear(atts[len(kept):])
+
 		if len(kept) == 0 {
 			delete(e.markers, name)
 
