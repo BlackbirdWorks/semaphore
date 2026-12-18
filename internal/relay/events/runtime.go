@@ -70,8 +70,10 @@ type Runtime struct {
 	hostname string
 	// checks are the startup checks of the exporters of the first reload, set before the runtime runs.
 	checks []connectcheck.Target
-	// reloadMu serialises the reloads.
+	// reloadMu serialises the reloads, and guards checks and shut.
 	reloadMu sync.Mutex
+	// shut is set, under reloadMu, when the shutdown starts: no reload after it turns the ledger on or opens a reader.
+	shut bool
 }
 
 // NewRuntime returns a runtime with no exporter and no notifier.
@@ -143,11 +145,31 @@ func (r *Runtime) Reload(
 		return ReloadReport{}, err
 	}
 
-	if r.checks == nil {
-		r.checks = checkTargets(expDefs)
-	}
+	r.keepChecks(expDefs)
 
 	return r.Apply(ctx, expDefs, notDefs)
+}
+
+// keepChecks keeps the checks of the exporters of the first reload.
+func (r *Runtime) keepChecks(defs []ExporterDef) {
+	r.reloadMu.Lock()
+	defer r.reloadMu.Unlock()
+
+	if r.checks == nil {
+		r.checks = checkTargets(defs)
+	}
+}
+
+// stopUsage ends the usage window and closes the readers, in one step with the flag that no reload can undo them:
+// a reload that comes after finds the runtime closed.
+func (r *Runtime) stopUsage() {
+	r.reloadMu.Lock()
+	defer r.reloadMu.Unlock()
+
+	r.shut = true
+
+	r.endUsage()
+	r.closeReaders()
 }
 
 // Shutdown shuts down the notification worker and the dispatcher within the deadline of ctx.
@@ -160,8 +182,7 @@ func (r *Runtime) Shutdown(
 
 	var wg sync.WaitGroup
 
-	r.endUsage()
-	r.closeReaders()
+	r.stopUsage()
 
 	wg.Go(func() { notErr = r.Notifications.Shutdown(ctx) })
 
@@ -182,8 +203,7 @@ func (r *Runtime) DrainEvents(ctx context.Context) (ShutdownReport, error) {
 
 	var wg sync.WaitGroup
 
-	r.endUsage()
-	r.closeReaders()
+	r.stopUsage()
 
 	wg.Go(func() { notErr = r.Notifications.Shutdown(ctx) })
 
@@ -283,7 +303,7 @@ func (r *Runtime) swapBoth(ctx context.Context, expDefs []ExporterDef, notDefs [
 	r.Notifications.lifecycle.Lock()
 	defer r.Notifications.lifecycle.Unlock()
 
-	if r.Dispatcher.closed.Load() || r.Notifications.closed {
+	if r.shut || r.Dispatcher.closed.Load() || r.Notifications.closed {
 		return nil, ErrClosed
 	}
 
