@@ -5,6 +5,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"fmt"
 	"sync"
+	"time"
 
 	"cloud.google.com/go/pubsub/v2"
 	"google.golang.org/api/option"
@@ -100,6 +101,19 @@ func (e *Exporter) Close() error {
 	return nil
 }
 
+// defaultConstructionBound limits the construction of the client when the flush has no deadline of its own.
+const defaultConstructionBound = 30 * time.Second
+
+// constructionBound is the time left to the flush, or defaultConstructionBound when it has no deadline.
+func constructionBound(ctx context.Context) time.Duration {
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		return defaultConstructionBound
+	}
+
+	return max(time.Until(deadline), 0)
+}
+
 // getPublisher returns the publisher, creating it with its client on the first call.
 func (e *Exporter) getPublisher(ctx context.Context) (*pubsub.Publisher, error) {
 	e.mu.Lock()
@@ -117,7 +131,14 @@ func (e *Exporter) getPublisher(ctx context.Context) (*pubsub.Publisher, error) 
 
 // initPublisher inits PubSub publisher according to the provided configuration.
 func (e *Exporter) initPublisher(ctx context.Context) error {
-	client, err := pubsub.NewClient(ctx, e.ProjectID, e.Options...)
+	// The client outlives the flush that builds it: it keeps the values of the context, not its cancellation. Only
+	// the construction is bounded (a blocking dial, grpc.WithBlock, must not hold e.mu for ever): with the pinned
+	// libraries the built client does not keep this context (token fetches use the context of each call, the
+	// connection pool is not tied to the dial context), so it is cancelled when NewClient returns.
+	buildCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), constructionBound(ctx))
+	defer cancel()
+
+	client, err := pubsub.NewClient(buildCtx, e.ProjectID, e.Options...)
 	if err != nil {
 		return fmt.Errorf("create pubsub client: %w", err)
 	}

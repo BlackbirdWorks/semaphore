@@ -75,8 +75,10 @@ type nameStats struct {
 	drain    atomic.Uint64
 	failures atomic.Uint64
 	// blocked and exhausted count the events dropped by the block deadline and by the spent retry.
-	blocked    atomic.Uint64
-	exhausted  atomic.Uint64
+	blocked   atomic.Uint64
+	exhausted atomic.Uint64
+	// skipped counts the events the exporter skipped as it delivered the rest of their batch.
+	skipped    atomic.Uint64
 	flushes    atomic.Uint64
 	flushNanos atomic.Int64
 	// mu guards the fold of the drops of a finished manager into mgrDropped, against a reader that adds the
@@ -98,6 +100,7 @@ type instanceStats struct {
 	// blocked and exhausted are the drops of the block deadline and of the spent retry.
 	blocked   atomic.Uint64
 	exhausted atomic.Uint64
+	skipped   atomic.Uint64
 }
 
 // countingExporter wraps an exporter to count what it exports, to hide its secrets from its errors, and to keep a
@@ -162,7 +165,8 @@ func (c *countingExporter) Export(ctx context.Context, events []exporter.Exporta
 // attempt makes one call of the exporter and counts it.
 func (c *countingExporter) attempt(ctx context.Context, events []exporter.ExportableEvent) error {
 	start := clock.Start()
-	err := c.call(ctx, events)
+	skips := &exporter.SkipCounter{}
+	err := c.call(exporter.WithSkipCounter(ctx, skips), events)
 	elapsed := clock.Since(start)
 
 	stats := c.name
@@ -196,9 +200,13 @@ func (c *countingExporter) attempt(ctx context.Context, events []exporter.Export
 			slog.Int("events", len(events)), slog.Duration("duration", elapsed.Round(time.Millisecond)))
 	}
 
-	count := uint64(len(events))
+	// the events the exporter skipped are not exported: they are counted as dropped (reason skipped)
+	skipped := min(uint64(max(skips.Count(), 0)), uint64(len(events)))
+	count := uint64(len(events)) - skipped
 	c.instance.exported.Add(count)
 	stats.exported.Add(count)
+	c.instance.skipped.Add(skipped)
+	stats.skipped.Add(skipped)
 
 	return nil
 }

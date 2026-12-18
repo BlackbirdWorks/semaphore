@@ -185,7 +185,19 @@ func TestFeatureEvent_MarshalInterface(t *testing.T) {
 				Source:       "",
 				Metadata:     nil,
 			},
-			wantErr: true,
+			want: &exporter.FeatureEvent{
+				Kind:         fixtures.KindFeature,
+				ContextKind:  fixtures.UserKeyAnonymous,
+				UserKey:      fixtures.UserKeyABCD,
+				CreationDate: 1617970547,
+				Key:          fixtures.UserKeyRandom,
+				Variation:    fixtures.VariationDefault,
+				Value:        "null",
+				Default:      false,
+				Version:      "",
+				Source:       "",
+				Metadata:     nil,
+			},
 		},
 	}
 	for _, tt := range tests {

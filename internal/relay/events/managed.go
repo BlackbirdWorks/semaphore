@@ -436,7 +436,8 @@ func (m *managed) managerDropped() uint64 {
 // while events move, never negative.
 func (m *managed) queueHeld() (uint64, uint64) {
 	taken := m.instance.taken.Load()
-	exported, exhausted := m.instance.exported.Load(), m.instance.exhausted.Load()
+	exported := m.instance.exported.Load()
+	exhausted := m.instance.exhausted.Load() + m.instance.skipped.Load()
 	dropped := m.managerDropped()
 
 	if gone := exported + exhausted + dropped; taken > gone {
@@ -449,7 +450,7 @@ func (m *managed) queueHeld() (uint64, uint64) {
 // pending is what was handed to the instance and is neither exported nor dropped.
 func (m *managed) pending() uint64 {
 	gone := m.instance.exported.Load() + m.instance.handoff.Load() + m.managerDropped() +
-		m.instance.blocked.Load() + m.instance.exhausted.Load()
+		m.instance.blocked.Load() + m.instance.exhausted.Load() + m.instance.skipped.Load()
 	handed := m.instance.handed.Load()
 
 	if handed < gone {
