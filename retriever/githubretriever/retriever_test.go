@@ -335,8 +335,8 @@ func Test_github_Retrieve_InvalidBaseURLDoesNotLeak(t *testing.T) {
 	baseURL := "https://user:" + testsecret.Decode("U0VDUkVUTUFSS0VS") + "@github.example.com:bad/?token=SECRETMARKER"
 	h := githubretriever.Retriever{
 		BaseURL:        baseURL,
-		FilePath:       "flags.yaml",
-		RepositorySlug: "org/repo",
+		FilePath:       flagsFile,
+		RepositorySlug: repoSlug,
 	}
 	_, err := h.Retrieve(context.Background())
 	require.Error(t, err)
@@ -371,7 +371,7 @@ func Test_github_Retrieve_ErrorRedactsTheURL(t *testing.T) {
 			t.Parallel()
 
 			ret := githubretriever.Retriever{
-				BaseURL: tt.baseURL, FilePath: "refused.yaml", RepositorySlug: "org/repo", Branch: "main",
+				BaseURL: tt.baseURL, FilePath: "refused.yaml", RepositorySlug: repoSlug, Branch: "main",
 			}
 			ret.SetHTTPClient(&mock.HTTP{RateLimit: true, EndRatelimit: clocktest.Instant().Add(time.Hour)})
 

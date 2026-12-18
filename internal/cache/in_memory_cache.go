@@ -8,6 +8,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
@@ -21,27 +22,25 @@ var _ Cache = (*InMemoryCache)(nil)
 type InMemoryCache struct {
 	// Flags are the flags by key. A flag of the map is shared by every reader: it must be treated
 	// as read-only once it is in the map.
-	Flags  map[string]*flagdef.InternalFlag
-	Logger *slog.Logger
+	Flags map[string]*flagdef.InternalFlag
 	// Service validates the flags that are added, and keeps the parses of their queries.
 	Service *flagdef.Service
 }
 
 // NewInMemoryCache creates an empty cache, which validates its flags with svc.
-func NewInMemoryCache(svc *flagdef.Service, logger *slog.Logger) *InMemoryCache {
+func NewInMemoryCache(svc *flagdef.Service) *InMemoryCache {
 	return &InMemoryCache{
 		Flags:   map[string]*flagdef.InternalFlag{},
-		Logger:  logger,
 		Service: svc,
 	}
 }
 
 // Copy returns a copy of the cache that holds the same flags.
-func (fc *InMemoryCache) Copy() *InMemoryCache {
-	inMemoryCache := NewInMemoryCache(fc.Service, fc.Logger)
+func (fc *InMemoryCache) Copy(ctx context.Context) *InMemoryCache {
+	inMemoryCache := NewInMemoryCache(fc.Service)
 	for k, v := range fc.Flags {
-		flagCopy := *v
-		inMemoryCache.addFlag(k, &flagCopy)
+		// the copy is deep, so it shares no rules or variations; IsValid (in addFlag) builds its precomputed state again
+		inMemoryCache.addFlag(ctx, k, v.DeepCopy())
 	}
 
 	return inMemoryCache
@@ -60,16 +59,16 @@ func (fc *InMemoryCache) All() map[string]flagdef.Flag {
 }
 
 // Init replaces the cached flags with the given flags.
-func (fc *InMemoryCache) Init(flags map[string]dto.DTO) {
+func (fc *InMemoryCache) Init(ctx context.Context, flags map[string]dto.DTO) {
 	cache := make(map[string]*flagdef.InternalFlag, len(flags))
 	for key, flagDto := range flags {
 		flagToAdd := flagDto.Convert()
 
-		err := flagToAdd.IsValid(fc.Service)
+		err := flagToAdd.IsValidContext(ctx, fc.Service)
 		if err == nil {
 			cache[key] = &flagToAdd
 		} else {
-			fc.Logger.LogAttrs(context.Background(), slog.LevelError, "[cache] invalid configuration for flag",
+			logctx.From(ctx).LogAttrs(ctx, slog.LevelError, "[cache] invalid configuration for flag",
 				slog.String("key", key), slogkit.Err(err))
 		}
 	}
@@ -77,12 +76,12 @@ func (fc *InMemoryCache) Init(flags map[string]dto.DTO) {
 	fc.Flags = cache
 }
 
-func (fc *InMemoryCache) addFlag(key string, value *flagdef.InternalFlag) {
-	err := value.IsValid(fc.Service)
+func (fc *InMemoryCache) addFlag(ctx context.Context, key string, value *flagdef.InternalFlag) {
+	err := value.IsValidContext(ctx, fc.Service)
 	if err == nil {
 		fc.Flags[key] = value
 	} else {
-		fc.Logger.LogAttrs(context.Background(), slog.LevelError, "[cache] invalid configuration for flag",
+		logctx.From(ctx).LogAttrs(ctx, slog.LevelError, "[cache] invalid configuration for flag",
 			slog.String("key", key), slogkit.Err(err))
 	}
 }

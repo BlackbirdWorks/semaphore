@@ -237,7 +237,10 @@ func (m *S3PrefixMock) DownloadObject(
 		return nil, fmt.Errorf("%w: %s", errNoSuchKey, key)
 	}
 
-	_, _ = input.WriterAt.WriteAt(content, 0)
+	_, writeErr := input.WriterAt.WriteAt(content, 0)
+	if writeErr != nil {
+		return nil, fmt.Errorf("write the object %s: %w", key, writeErr)
+	}
 
 	out := &transfermanager.DownloadObjectOutput{}
 	if !m.NoETag {

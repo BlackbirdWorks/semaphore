@@ -101,7 +101,7 @@ func TestRetriever_Retrieve_Server(t *testing.T) {
 			t.Cleanup(srv.Close)
 
 			ret := bitbucketretriever.Retriever{
-				RepositorySlug: "ws/repo", FilePath: "flags.yaml", BaseURL: srv.URL, Timeout: time.Minute,
+				RepositorySlug: "ws/repo", FilePath: flagsFile, BaseURL: srv.URL, Timeout: time.Minute,
 			}
 
 			for i, want := range []string{tt.wantFirst, tt.wantSecond} {
