@@ -31,7 +31,7 @@ client, err := semaphore.New(&semaphore.Config{
 | `Notifiers` | list | none | Called when flags change |
 | `DisableNotifierOnInit` | bool | `false` | No notifier call for the first load |
 | `StartWithRetrieverError` | bool | `false` | Start even if the first read fails. Defaults are served until flags load |
-| `PersistentFlagConfigurationFile` | string | none | A file that keeps the last flags to start with when the sources are down. It can be old |
+| `PersistentFlagConfigurationFile` | string | none | A file that keeps the last flags to start with when the sources are down. It can be old. It is always written and read as YAML, whatever the format of the sources |
 | `Offline` | bool | `false` | No reads, no exports, no notifications. Defaults are served |
 | `LeveledLogger` | `*slog.Logger` | none | Library logs. None means no logs |
 | `Name` | `*string` | none | Name of this client |
