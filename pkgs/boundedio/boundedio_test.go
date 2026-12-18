@@ -89,6 +89,43 @@ func TestRead(t *testing.T) {
 	}
 }
 
+func TestReadPrefix(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		input   io.Reader
+		failure error
+		name    string
+		want    string
+		limit   int64
+	}{
+		{name: "below the limit", input: strings.NewReader(textABC), limit: 4, want: textABC},
+		{name: nameAtLimit, input: strings.NewReader(atLimit), limit: 4, want: atLimit},
+		{name: nameOver, input: strings.NewReader(textABCDE), limit: 4, want: atLimit},
+		{name: "zero limit", input: strings.NewReader("a"), limit: 0},
+		{
+			name: "read error after some bytes", input: io.MultiReader(strings.NewReader("ab"), failing{}), limit: 4,
+			want: "ab", failure: errBroken,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := boundedio.ReadPrefix(tt.input, tt.limit)
+
+			if tt.failure != nil {
+				require.ErrorIs(t, err, tt.failure)
+			} else {
+				require.NoError(t, err)
+			}
+
+			assert.Equal(t, tt.want, string(got))
+		})
+	}
+}
+
 func TestReadBody(t *testing.T) {
 	t.Parallel()
 

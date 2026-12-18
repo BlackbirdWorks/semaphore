@@ -12,6 +12,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/internal/loadtest"
+	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -20,6 +21,10 @@ const (
 	clientTimeout  = 30 * time.Second
 	connsPerWorker = 2
 )
+
+// maxResponseBytes bounds the relay answer that the load generator reads: the size of the largest body the relay
+// collector accepts (16 MiB), a bulk answer for the flags of a test set is far smaller.
+const maxResponseBytes = 16 << 20
 
 var errChooseFlagWithTracking = errors.New("choose a flag with tracking on")
 
@@ -252,7 +257,10 @@ func (t *Target) Eval(worker, i int) error {
 		return nil
 	}
 
-	body, _ := io.ReadAll(resp.Body)
+	body, err := boundedio.Read(resp.Body, maxResponseBytes)
+	if err != nil {
+		return fmt.Errorf("read relay response body: %w", err)
+	}
 
 	return checkResponse(t.endpoint, body)
 }
@@ -285,7 +293,7 @@ func (t *Target) countFlagsPerCall() (int, error) {
 
 	defer func() { _ = resp.Body.Close() }()
 
-	body, err := io.ReadAll(resp.Body)
+	body, err := boundedio.Read(resp.Body, maxResponseBytes)
 	if err != nil {
 		return 0, fmt.Errorf("read relay response body: %w", err)
 	}
