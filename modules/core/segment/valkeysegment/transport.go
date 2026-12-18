@@ -24,13 +24,6 @@ func (p *Provider) commands(lookups []segment.Lookup, steps []step) []valkey.Com
 	for _, each := range steps {
 		switch each.kind {
 		case kindMembers:
-			if len(each.idx) == 1 {
-				// the one id goes straight to the command: no slice of ids
-				cmds = append(cmds, builder.Smismember().Key(each.cfg.key).Member(lookups[each.idx[0]].ID).Build())
-
-				continue
-			}
-
 			cmds = append(cmds, builder.Smismember().Key(each.cfg.key).Member(idsOf(lookups, each.idx)...).Build())
 		case kindSetExists:
 			cmds = append(cmds, builder.Exists().Key(each.cfg.key).Build())
@@ -127,13 +120,9 @@ func (*Provider) groupsOf(cmds []valkey.Completed, lone []bool) []group {
 
 // plain sends the commands at idx in one DoMulti, with no transaction, and sets their replies in out.
 func (p *Provider) plain(ctx context.Context, cmds []valkey.Completed, idx []int, out []reply) {
-	// the commands at idx are all of them (idx is in order, without a repeat): they go as they are
-	batch := cmds
-	if len(idx) != len(cmds) {
-		batch = make([]valkey.Completed, len(idx))
-		for n, i := range idx {
-			batch[n] = cmds[i]
-		}
+	batch := make([]valkey.Completed, len(idx))
+	for n, i := range idx {
+		batch[n] = cmds[i]
 	}
 
 	results := p.client.DoMulti(ctx, batch...)
@@ -383,13 +372,6 @@ func bySlot(cmds []valkey.Completed, idx []int) [][]int {
 
 // forEachBounded calls visit for each index below count, from at most limit goroutines, and waits for them.
 func forEachBounded(limit, count int, visit func(int)) {
-	if count == 1 {
-		// one item: on the caller's goroutine, with no worker and no WaitGroup; visit guards against a panic itself
-		visit(0)
-
-		return
-	}
-
 	var (
 		wg   sync.WaitGroup
 		next atomic.Int64
