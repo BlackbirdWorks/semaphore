@@ -25,7 +25,7 @@ func TestEnrichedContext_AddCustomAttribute(t *testing.T) {
 		wantAnonymous bool
 		wantDate      bool
 	}{
-		{name: "anonymous", attribute: anonymousAttr, value: true, wantAnonymous: true},
+		{name: "anonymous attribute", attribute: anonymousAttr, value: true, wantAnonymous: true},
 		{name: "protected fields", attribute: ffcontext.ReservedKey, value: protected, wantDate: true},
 		{name: "legacy protected fields", attribute: ffcontext.LegacyReservedKey, value: protected, wantDate: true},
 		{name: "another attribute", attribute: planAttr, value: proPlan},
