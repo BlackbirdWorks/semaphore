@@ -43,6 +43,16 @@ func TestEvaluate_ExpectedTypeOnlyChangesInt(t *testing.T) {
 		assert.Equal(t, 7, got.Value)
 	})
 
+	t.Run("int of a number no int holds is a type mismatch with the default", func(t *testing.T) {
+		t.Parallel()
+
+		got, err := evaluation.Evaluate[int](numberFlag(1e30), "f", evalCtx, flagCtx, 42)
+		require.Error(t, err)
+		assert.Equal(t, 42, got.Value)
+		assert.Equal(t, flagdef.ErrorCodeTypeMismatch, got.ErrorCode)
+		assert.Equal(t, flagdef.ReasonError, got.Reason)
+	})
+
 	t.Run("untyped keeps the float even with an int default", func(t *testing.T) {
 		t.Parallel()
 
