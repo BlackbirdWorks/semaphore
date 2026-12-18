@@ -1,12 +1,12 @@
 package cache_test
 
 import (
-	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -112,15 +112,18 @@ func TestCacheManagerPersistNeverWritesOlderAfterNewer(t *testing.T) {
 			write := func(_ string, data []byte, _ os.FileMode) error {
 				var flags map[string]dto.DTO
 
-				assert.NoError(t, yaml.Unmarshal(data, &flags))
+				err := yaml.Unmarshal(data, &flags)
+				if err != nil {
+					return err
+				}
 
-				var n int
+				snapshot := 0
 
 				for key := range flags {
-					idx, convErr := strconv.Atoi(strings.TrimPrefix(key, "f-"))
-					assert.NoError(t, convErr)
-
-					n = idx
+					snapshot, err = strconv.Atoi(strings.TrimPrefix(key, "f-"))
+					if err != nil {
+						return err
+					}
 				}
 
 				// the first write holds the persist mutex until the others are queued behind it
@@ -130,11 +133,12 @@ func TestCacheManagerPersistNeverWritesOlderAfterNewer(t *testing.T) {
 				})
 
 				mu.Lock()
-				written = append(written, n)
+
+				written = append(written, snapshot)
 				mu.Unlock()
 
-				if tt.failFrom != 0 && n >= tt.failFrom {
-					return errors.New("disk full")
+				if tt.failFrom != 0 && snapshot >= tt.failFrom {
+					return syscall.ENOSPC
 				}
 
 				return nil
