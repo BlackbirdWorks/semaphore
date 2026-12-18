@@ -75,24 +75,24 @@ func TestSource_ProcessSegmentsSource(t *testing.T) {
 
 	tests := []struct {
 		attrs  map[string]any
-		states []parser.SegmentState
 		name   string
 		rule   string
+		states []parser.SegmentState
 		want   parser.Match
 	}{
 		{
 			name: "member", rule: ruleSegmentS, want: parser.MatchYes,
-			attrs: map[string]any{attrTargetingKey: "k"},
+			attrs:  map[string]any{attrTargetingKey: "k"},
 			states: []parser.SegmentState{parser.SegmentMember},
 		},
 		{
 			name: "not member", rule: ruleSegmentS, want: parser.MatchNo,
-			attrs: map[string]any{attrTargetingKey: "k"},
+			attrs:  map[string]any{attrTargetingKey: "k"},
 			states: []parser.SegmentState{parser.SegmentNotMember},
 		},
 		{
 			name: "unknown", rule: ruleSegmentS, want: parser.MatchUnknown,
-			attrs: map[string]any{attrTargetingKey: "k"},
+			attrs:  map[string]any{attrTargetingKey: "k"},
 			states: []parser.SegmentState{parser.SegmentUnknown},
 		},
 	}
@@ -243,7 +243,10 @@ func TestSource_RulesInTurnReadTheSameKey(t *testing.T) {
 			name: "miss then hit", rules: []string{`key eq "other"`, ruleKeyK1, ruleKeyK1},
 			want: []bool{false, true, true},
 		},
-		{name: "a rule that reads no key between", rules: []string{`plan eq "pro"`, ruleKeyK1}, want: []bool{true, true}},
+		{
+			name: "a rule that reads no key between", rules: []string{`plan eq "pro"`, ruleKeyK1},
+			want: []bool{true, true},
+		},
 	}
 
 	for _, tt := range tests {
