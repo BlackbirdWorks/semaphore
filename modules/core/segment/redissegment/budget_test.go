@@ -160,8 +160,8 @@ func TestProvider_Version_ShutdownDuringTheCall(t *testing.T) {
 	var prov *redissegment.Provider
 
 	store := &fakeStore{values: map[string]string{}}
-	store.exec = func(context.Context) error {
-		go func() { _ = prov.Shutdown(context.Background()) }()
+	store.exec = func(ctx context.Context) error {
+		go func() { _ = prov.Shutdown(ctx) }()
 
 		for !prov.Status().Closed {
 			runtime.Gosched()
@@ -178,5 +178,5 @@ func TestProvider_Version_ShutdownDuringTheCall(t *testing.T) {
 	_, err := prov.Version(t.Context(), segBeta)
 
 	require.Error(t, err)
-	assert.Equal(t, redissegment.ClassNone, prov.Status().LastFailure, "a call that the shutdown ended is no store fault")
+	assert.Equal(t, redissegment.ClassNone, prov.Status().LastFailure, "the shutdown ended the call: no store fault")
 }

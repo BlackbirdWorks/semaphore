@@ -43,7 +43,8 @@ func CallOf(ctx, callCtx context.Context, closed bool) Call {
 // passed before the context reported it (see [CallOf], which classifies that window as the caller's). The end of a
 // budget of the relay is never the caller's.
 func CallerDeadlineOf(ctx context.Context) bool {
-	if err := CallerErr(ctx); err != nil {
+	err := CallerErr(ctx)
+	if err != nil {
 		return CallerDeadline(err)
 	}
 
