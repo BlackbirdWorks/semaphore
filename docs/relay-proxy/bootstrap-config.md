@@ -52,6 +52,7 @@ every key below it. The table is the one the relay reads, and a test compares th
 | `server.validateFlags` | restart | `server.validateFlags` |
 | `server.collector` | restart | `server.collector` |
 | `server.hideBanner` | restart | `server.hideBanner` |
+| `server.inProcessEvaluation` | restart | `server.inProcessEvaluation` |
 | `connections` | restart | `connections` |
 | `cacheDir` | restart | `cacheDir` |
 | `startTimeout` | restart | `startTimeout` |
@@ -204,6 +205,7 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 | `server.shutdown.drainDelay` | duration | `0s` (no delay) | `0s` to `10m` |
 | `server.shutdown.timeout` | duration | `15s` | positive, at most `10m` |
 | `server.hideBanner` | boolean | `false` | keeps the banner out of the standard output at start |
+| `server.inProcessEvaluation` | boolean | `false` | serves `POST /v1/flag/configuration`, which the in-process providers of GO Feature Flag read; it is not part of OFREP, so without it the route is not there |
 | `server.ops.pprof.enabled` | boolean | `false` | needs a listener with the role `ops` |
 | `server.ofrepEventStream.baseUrl` | string | none (off) | absolute `http` or `https` URL, no credentials, query or fragment |
 | `server.ofrepEventStream.inactivityDelaySec` | integer | `0` (not advertised) | zero or more |

@@ -3831,7 +3831,7 @@
     },
     "/v1/flag/configuration": {
       "post": {
-        "description": "Making a **POST** request to the URL `/v1/flag/configuration` will give you the list of\nthe flags to use them for local evaluation in your provider.\n\nThe key is optional when a flag set file has no API keys (the public flags): a request without a key is then served by those flags. Without such a flag set every request needs a key. A wrong key is always refused.",
+        "description": "Making a **POST** request to the URL `/v1/flag/configuration` will give you the list of\nthe flags to use them for local evaluation in your provider.\n\nThe endpoint is not part of OFREP: the relay serves it only when `server.inProcessEvaluation` is true. The body is limited to 1 MiB.\n\nThe key is optional when a flag set file has no API keys (the public flags): a request without a key is then served by those flags. Without such a flag set every request needs a key. A wrong key is always refused.",
         "operationId": "flagConfiguration",
         "parameters": [
           {

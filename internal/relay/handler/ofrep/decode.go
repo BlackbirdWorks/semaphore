@@ -27,9 +27,15 @@ func bindOFREPRequest(w http.ResponseWriter, r *http.Request) (model.OFREPEvalFl
 	return decodeOFREPRequest(data)
 }
 
+// bodyTooLarge is the error of a body over the limit, the same for a declared length and for a chunked body (whose
+// length is not known): both name the limit only.
+func bodyTooLarge() error {
+	return fmt.Errorf("%w: the limit is %d", ErrBodyTooLarge, MaxBodyBytes)
+}
+
 func readOFREPBody(w http.ResponseWriter, r *http.Request) ([]byte, error) {
 	if r.ContentLength > MaxBodyBytes {
-		return nil, fmt.Errorf("%w: %d bytes, the limit is %d", ErrBodyTooLarge, r.ContentLength, MaxBodyBytes)
+		return nil, bodyTooLarge()
 	}
 
 	if !helper.IsJSON(r.Header.Get(protocol.HeaderContentType)) {
@@ -46,7 +52,7 @@ func readOFREPBody(w http.ResponseWriter, r *http.Request) ([]byte, error) {
 	data, err := boundedio.ReadSized(r.Body, r.ContentLength, MaxBodyBytes)
 	if err != nil {
 		if boundedio.TooLarge(err) {
-			return nil, fmt.Errorf("%w: the limit is %d", ErrBodyTooLarge, MaxBodyBytes)
+			return nil, bodyTooLarge()
 		}
 
 		if _, ok := errors.AsType[helper.StatusCoder](err); ok {

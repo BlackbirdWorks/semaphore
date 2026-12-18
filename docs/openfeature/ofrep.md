@@ -141,5 +141,5 @@ The OFREP context maps directly to the OpenFeature evaluation context. See [eval
 
 ## Not available through OFREP
 
-- **In-process evaluation**: Language-specific in-process providers are not supported; only the Go module evaluates flags in-process.
+- **In-process evaluation**: Language-specific in-process providers are not supported; only the Go module evaluates flags in-process. The in-process providers of GO Feature Flag read `POST /v1/flag/configuration`, which the relay proxy serves only when `server.inProcessEvaluation: true` is set (it is off by default).
 - **Flag usage events**: The relay proxy generates flag-usage events at evaluation time; see [flag usage tracking](../tracking/flag-usage-tracking.md).

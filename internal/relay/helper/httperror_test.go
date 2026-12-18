@@ -188,7 +188,7 @@ func TestBindBody(t *testing.T) {
 
 			var got payload
 
-			err := helper.BindBody(req, &got)
+			err := helper.BindBody(httptest.NewRecorder(), req, &got)
 			if tt.wantCode == 0 {
 				require.NoError(t, err)
 				assert.Equal(t, tt.want, got)

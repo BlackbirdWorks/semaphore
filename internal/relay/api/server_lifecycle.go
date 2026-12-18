@@ -127,19 +127,17 @@ func (s *Server) startUnixSocketServer(ctx context.Context) {
 
 	s.logOpsListener(ctx)
 
-	// Start the ops server if an ops port is configured
-	if s.isMonitoringPortConfigured() {
-		var wg sync.WaitGroup
-
-		wg.Go(func() { s.startMonitoringServer(ctx, monitoringOpts) })
-		defer wg.Wait()
-	}
+	// the listeners share one context: the failure of either ends the other
+	ctx, stopServing := s.startOpsServer(ctx, monitoringOpts)
+	defer stopServing()
 
 	listener, err := ListenUnix(ctx, socketPath, mode)
 	if err != nil {
 		s.logger.LogAttrs(ctx, slogkit.LevelFatal, "Error creating Unix listener",
 			slog.String("path", socketPath), slogkit.Err(err))
 		s.exit()
+
+		return
 	}
 
 	defer func() {
@@ -187,12 +185,8 @@ func (s *Server) startAsHTTPServer(ctx context.Context) {
 
 	s.logOpsListener(ctx)
 
-	if s.isMonitoringPortConfigured() {
-		var wg sync.WaitGroup
-
-		wg.Go(func() { s.startMonitoringServer(ctx, monitoringOpts) })
-		defer wg.Wait()
-	}
+	ctx, stopServing := s.startOpsServer(ctx, monitoringOpts)
+	defer stopServing()
 
 	address := net.JoinHostPort(s.settings.Host, strconv.Itoa(s.settings.Port))
 	s.logger.LogAttrs(ctx, slog.LevelInfo,
@@ -209,6 +203,29 @@ func (s *Server) startAsHTTPServer(ctx context.Context) {
 	if err != nil {
 		s.logger.LogAttrs(ctx, slogkit.LevelFatal, "Error starting relay proxy", slogkit.Err(err))
 		s.exit()
+	}
+}
+
+// startOpsServer starts the ops server when an ops port is configured. It returns a context that the main listener
+// serves with and a stop function: the failure of either listener, or the stop function, cancels that context, so that
+// the other listener ends and the caller does not wait for ever. The stop function waits for the ops server.
+func (s *Server) startOpsServer(ctx context.Context, opts serveOptions) (context.Context, func()) {
+	serveCtx, cancelServe := context.WithCancel(ctx)
+	if !s.isMonitoringPortConfigured() {
+		return serveCtx, cancelServe
+	}
+
+	var wg sync.WaitGroup
+
+	wg.Go(func() {
+		defer cancelServe()
+
+		s.startMonitoringServer(serveCtx, opts)
+	})
+
+	return serveCtx, func() {
+		cancelServe()
+		wg.Wait()
 	}
 }
 

@@ -1,7 +1,9 @@
 # Relay on port 1031 for the provider tests. The flags are the files of the file store in ./store (a flag set file whose
 # API key is authorized_token, and its flag file); flags.yaml is the source of store/flags/integration.yaml.
+# inProcessEvaluation is on: the GO Feature Flag providers read /v1/flag/configuration.
 version: 2
 server:
+  inProcessEvaluation: true
   listeners:
     - {name: api, address: ":1031"}
     - {name: ops, address: ":2031", role: ops}

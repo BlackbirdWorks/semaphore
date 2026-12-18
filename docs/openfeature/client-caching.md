@@ -76,6 +76,8 @@ An `ETag` is strong and in double quotes: treat it as opaque. A request that car
 | `POST /v1/flag/configuration` | yes | what the answer is made of: the definitions of the flags of the request (the client evaluates in process), the segments their rules use, and the enrichment the answer shows (not the environment name); it does not change with `Last-Modified` or with a flag the request does not list |
 | `POST /v1/feature/{flag_key}/eval`, `POST /v1/allflags` | no | not applicable |
 
+`POST /v1/flag/configuration` is served only when `server.inProcessEvaluation: true` is set; the in-process GO Feature Flag providers need it.
+
 The tag of the bulk evaluation follows what the client receives, not what the store holds. A change in a flag file that does
 not alter the answer for this context (another flag, a rule that matches another user) keeps the tag, so the client gets
 `304` and keeps its cache. The details are in [ETag on the bulk evaluation](ofrep.md#etag-on-the-bulk-evaluation). Because

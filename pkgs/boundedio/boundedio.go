@@ -180,14 +180,34 @@ func wrapRead(err error) error {
 // to close the connection after the answer. Use it before a decoder that reads the body as a stream; [TooLarge]
 // recognises the error it returns.
 func LimitBody(w http.ResponseWriter, r *http.Request, limit int64) {
-	r.Body = http.MaxBytesReader(w, r.Body, limit)
+	r.Body = http.MaxBytesReader(serverWriter(w), r.Body, limit)
+}
+
+// serverWriter returns the writer of the server below the wrappers of w. The standard library asks the writer it is
+// given, by type assertion and not through Unwrap, to close the connection once the limit is hit, so a wrapping
+// writer would never get the request. A wrapper is followed through its Unwrap method, like [http.ResponseController]
+// does; a writer without Unwrap is returned as it is.
+func serverWriter(w http.ResponseWriter) http.ResponseWriter {
+	for {
+		inner, ok := w.(interface{ Unwrap() http.ResponseWriter })
+		if !ok {
+			return w
+		}
+
+		next := inner.Unwrap()
+		if next == nil {
+			return w
+		}
+
+		w = next
+	}
 }
 
 // ReadBody reads the body of a request within limit, like [Read], and has the server close the connection when the
 // body is longer (see [http.MaxBytesReader]). A body that is too large is a [*LimitError]; any other error is the
 // error of the read.
 func ReadBody(w http.ResponseWriter, body io.ReadCloser, limit int64) ([]byte, error) {
-	data, err := io.ReadAll(http.MaxBytesReader(w, body, limit))
+	data, err := io.ReadAll(http.MaxBytesReader(serverWriter(w), body, limit))
 	if err != nil {
 		if TooLarge(err) {
 			return nil, &LimitError{Limit: limit}
