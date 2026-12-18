@@ -259,7 +259,7 @@ func (p *Provider) initFailed(ctx context.Context, res *result, class Class, com
 	if class == ClassServer && command != "" {
 		if cause != nil {
 			return fmt.Errorf("%w: the command %s is not available: %w", ErrInit, command,
-				ReplyError(replycode.Of(cause.Error())))
+				replyCodeOf(cause))
 		}
 
 		return fmt.Errorf("%w: the command %s is not available: %w", ErrInit, command, ErrServer)
@@ -421,4 +421,15 @@ func (p *Provider) checksKey(key string) bool {
 // probePlan splits the cap of MaxInitProbes between the probes of Init, see [redisproto.PlanProbes].
 func (p *Provider) probePlan() ([]string, []string, []redisproto.SnapshotProbe) {
 	return redisproto.PlanProbes(p.probeSets, p.probeKeys, placements(p.segs))
+}
+
+// replyCodeOf is the [ReplyError] of an error reply of the store, found through any wrap of the step that failed: the
+// code word is the first word of the reply itself, not of the text of the wrapping error.
+func replyCodeOf(err error) ReplyError {
+	reply, ok := errorReplyOf(err)
+	if !ok {
+		return ReplyError(replycode.Fallback)
+	}
+
+	return ReplyError(replycode.Of(reply.Error()))
 }
