@@ -2,12 +2,14 @@ package filebatch
 
 import (
 	"bufio"
+	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"runtime"
+	"slices"
 	"strings"
 	"sync"
 	"text/template"
@@ -18,6 +20,7 @@ import (
 	"github.com/xitongsys/parquet-go/writer"
 
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // Writer writes a batch of evaluation events to one file of a directory in the format of its fields: the part of the
@@ -208,9 +211,9 @@ func (f *Writer) writeInto(dir string, events []exporter.ExportableEvent) (strin
 	return filePath, f.writeFile(filePath, templates.csv, events)
 }
 
-// ErrMixedKinds is the error of a CSV batch with the default template that holds events of two kinds: write each
-// kind to its own exporter, or set csvTemplate.
-var ErrMixedKinds = errors.New("a CSV batch with the default template mixes kinds of events")
+// ErrMixedKinds is the error of a Parquet batch, or a CSV batch with the default template, that holds events of two
+// kinds: write each kind to its own exporter (or, for CSV, set csvTemplate).
+var ErrMixedKinds = errors.New("a batch of this format mixes kinds of events")
 
 // mixedKinds is an error when the batch holds events of two kinds: their default CSV templates have other columns, so
 // one file of both would have lines of different shapes. A template of the user is applied to every kind and is not
@@ -354,6 +357,23 @@ func (f *Writer) writeParquet(filePath string, events []exporter.ExportableEvent
 		}
 	}
 
+	// one file has one schema: a batch of two kinds would lose the events of all but one of them
+	var kinds []string
+
+	for kind, count := range map[string]int{
+		"usage": len(parquetUsageEvents), "tracking": len(parquetTrackingEvents), "feature": len(parquetFeatureEvents),
+	} {
+		if count > 0 {
+			kinds = append(kinds, kind)
+		}
+	}
+
+	if len(kinds) > 1 {
+		slices.Sort(kinds)
+
+		return fmt.Errorf("%w: %s events and %s events", ErrMixedKinds, kinds[0], kinds[1])
+	}
+
 	if len(parquetUsageEvents) > 0 {
 		return f.writeParquetUsageEvent(filePath, parquetUsageEvents)
 	}
@@ -420,6 +440,11 @@ func (f *Writer) encodeParquetFeatureEvents(fileWriter source.ParquetFile, event
 
 		event.Value = eventValue
 
+		event.Metadata, convertValueForParquetErr = stringValues(event.Metadata)
+		if convertValueForParquetErr != nil {
+			return fmt.Errorf("convert event metadata for parquet: %w", convertValueForParquetErr)
+		}
+
 		convertValueForParquetErr = pqWriter.Write(event)
 		if convertValueForParquetErr != nil {
 			return fmt.Errorf("error while writing the parquet export file: %w", convertValueForParquetErr)
@@ -434,8 +459,50 @@ func (f *Writer) encodeParquetFeatureEvents(fileWriter source.ParquetFile, event
 	return nil
 }
 
+// stringValues is a copy of the map whose values are all strings, as the parquet columns of the maps are: a string
+// stays as it is, any other value (a number, a boolean, a list, nothing) is its JSON text. The map of the caller is not
+// changed. Without this the parquet library writes the text of a Go reflection (such as "<bool Value>") instead.
+func stringValues(values map[string]any) (map[string]any, error) {
+	if values == nil {
+		return values, nil
+	}
+
+	converted := make(map[string]any, len(values))
+
+	for key, value := range values {
+		if text, ok := value.(string); ok {
+			converted[key] = text
+
+			continue
+		}
+
+		encoded, err := jsonv2.Marshal(value, jsonkit.Wire())
+		if err != nil {
+			return nil, fmt.Errorf("encode the value of %q: %w", key, err)
+		}
+
+		converted[key] = string(encoded)
+	}
+
+	return converted, nil
+}
+
 // writeParquetTrackingEvent writes the tracking events in a parquet file.
 func (f *Writer) writeParquetTrackingEvent(filePath string, events []exporter.TrackingEvent) error {
+	for i := range events {
+		var err error
+
+		events[i].EvaluationContext, err = stringValues(events[i].EvaluationContext)
+		if err != nil {
+			return fmt.Errorf("convert tracking evaluation context for parquet: %w", err)
+		}
+
+		events[i].TrackingDetails, err = stringValues(events[i].TrackingDetails)
+		if err != nil {
+			return fmt.Errorf("convert tracking details for parquet: %w", err)
+		}
+	}
+
 	return writeParquetRows(f, filePath, "tracking", events)
 }
 
