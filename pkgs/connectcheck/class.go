@@ -249,5 +249,6 @@ func isWindowsRefused(err error) bool {
 func isPeerAlert(err error) bool {
 	opErr, ok := errors.AsType[*net.OpError](err)
 
-	return ok && strings.HasPrefix(opErr.Err.Error(), "remote error: tls:")
+	// an OpError may carry no cause
+	return ok && opErr.Err != nil && strings.HasPrefix(opErr.Err.Error(), "remote error: tls:")
 }
