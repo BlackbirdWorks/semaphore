@@ -112,6 +112,57 @@ func TestWrap(t *testing.T) {
 	}
 }
 
+// TestWrap_ClockStepsBack: a clock that steps backward neither takes tokens away nor refuses requests the bucket
+// still has room for, and the bucket refills from the new time.
+func TestWrap_ClockStepsBack(t *testing.T) {
+	t.Parallel()
+
+	start := time.Date(2025, 6, 15, 12, 0, 0, 0, time.UTC)
+
+	tests := []struct {
+		name        string
+		step        time.Duration
+		wantRefused int
+	}{
+		{name: "one second back", step: -time.Second, wantRefused: 0},
+		{name: "an hour back", step: -time.Hour, wantRefused: 0},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			now := start
+			inner := &store{}
+			limited, _ := ratelimit.Wrap("c", 5, inner, nil, func() time.Time { return now })
+
+			// two of the five tokens are used, three are left
+			for range 2 {
+				_, err := limited.Get(t.Context(), objectstore.GetRequest{Key: "k"})
+				require.NoError(t, err)
+			}
+
+			now = now.Add(tt.step)
+
+			for range 3 {
+				_, err := limited.Get(t.Context(), objectstore.GetRequest{Key: "k"})
+				require.NoError(t, err)
+			}
+
+			assert.EqualValues(t, tt.wantRefused, limited.Refused())
+
+			// the bucket is empty now, and refills from the stepped-back time
+			_, err := limited.Get(t.Context(), objectstore.GetRequest{Key: "k"})
+			require.ErrorIs(t, err, ratelimit.ErrRateLimited)
+
+			now = now.Add(time.Second)
+
+			_, err = limited.Get(t.Context(), objectstore.GetRequest{Key: "k"})
+			require.NoError(t, err)
+		})
+	}
+}
+
 func TestLister_Head(t *testing.T) {
 	t.Parallel()
 
