@@ -928,6 +928,7 @@ func TestEventStore_ProcessPendingBatchesFailedFlushEnforcesLimit(t *testing.T) 
 	)
 	require.NoError(t, retryErr)
 	assert.Equal(t, []string{"d0", "d1", "d2", "d3"}, retried)
+	requireAccounted(t, store, "c", 2*limit, int64(len(retried)))
 }
 
 var (

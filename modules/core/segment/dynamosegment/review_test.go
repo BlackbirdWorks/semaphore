@@ -561,7 +561,8 @@ func TestProvider_Members_RecordsRecovery(t *testing.T) {
 	assert.Equal(t, segment.Health{Ready: true}, prov.Health())
 }
 
-// A malformed response in one round and a failure in the next: the key that was never answered is Unknown, not absent.
+// A malformed response in one round and a failure in the next: the key that was never answered is Unknown, not absent,
+// and the call ends as the more severe class of the two (the timeout of the round, not the malformed response).
 func TestProvider_Contains_MalformedThenFailedRetry(t *testing.T) {
 	t.Parallel()
 
@@ -578,7 +579,7 @@ func TestProvider_Contains_MalformedThenFailedRetry(t *testing.T) {
 
 	err := prov.Contains(t.Context(), lookups)
 
-	require.ErrorIs(t, err, dynamosegment.ErrProtocol)
+	require.ErrorIs(t, err, dynamosegment.ErrTimeout)
 	assert.Equal(t, []segment.State{segment.Unknown, segment.Unknown}, states(lookups))
 }
 

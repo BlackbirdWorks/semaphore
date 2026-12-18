@@ -21,6 +21,8 @@ type result struct {
 	failed    int
 	class     Class
 	closed    bool // the provider was shut down when the call ended
+	// deadlineRace: the call ended as ClassCanceled by the deadline of the caller before its context reported it
+	deadlineRace bool
 }
 
 // isMalformed tells whether err is a parse or protocol error: not a transport, context or connection error and not
@@ -167,21 +169,31 @@ func (r *result) cmdErr(cmd *redis.Cmd, shape int) error {
 func (r *result) classify(err error) Class {
 	_, isReply := errors.AsType[redis.Error](err)
 
-	return redisproto.Classify(err,
-		redisproto.Call{Caller: r.ctx.Err(), Timer: r.callCtx.Err(), Closed: r.closed},
-		redisproto.Reading{Protocol: errors.Is(err, ErrProtocol), Reply: isReply})
+	call := redisproto.CallOf(r.ctx, r.callCtx, r.closed)
+	class := redisproto.Classify(err, call, redisproto.Reading{Protocol: errors.Is(err, ErrProtocol), Reply: isReply})
+
+	if class == ClassCanceled && call.Caller == nil && call.CallerBound && redisproto.DeadlineError(err, call) {
+		r.deadlineRace = true
+	}
+
+	return class
 }
 
-// callerDeadline tells that the call ended as a class of the caller (ClassCanceled) because its deadline passed.
+// callerDeadline tells that the call ended as a class of the caller (ClassCanceled) because its deadline passed. The
+// end of the budget of the relay is not the deadline of the caller.
 func (r *result) callerDeadline() bool {
-	return r.class == ClassCanceled && redisproto.CallerDeadline(r.ctx.Err())
+	return r.class == ClassCanceled && (redisproto.CallerDeadline(redisproto.CallerErr(r.ctx)) || r.deadlineRace)
 }
 
 // sentinel is the sentinel of the error of a failed class; a ClassCanceled call says whether the caller's deadline
 // passed.
 func (r *result) sentinel(class Class) error {
 	if class == ClassCanceled {
-		return contextSentinel(r.ctx.Err())
+		if r.deadlineRace {
+			return ErrCallerDeadline
+		}
+
+		return contextSentinel(redisproto.CallerErr(r.ctx))
 	}
 
 	return (&LookupError{Class: class}).Unwrap()

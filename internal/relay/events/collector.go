@@ -169,6 +169,7 @@ func (c *Collector) collectExporter(
 	counter(c.exporterDrops, exp.Dropped.Drain, exp.Name, exp.Kind, ReasonDrain)
 	counter(c.exporterDrops, exp.Dropped.BlockTimeout, exp.Name, exp.Kind, ReasonBlockTimeout)
 	counter(c.exporterDrops, exp.Dropped.RetryExhausted, exp.Name, exp.Kind, ReasonRetryExhausted)
+	counter(c.exporterDrops, exp.Dropped.Skipped, exp.Name, exp.Kind, ReasonSkipped)
 	counter(c.failures, exp.FlushFailures, exp.Name, exp.Kind)
 
 	readOnly := 0.0

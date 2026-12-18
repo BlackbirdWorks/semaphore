@@ -135,7 +135,7 @@ When a drain is cut, what still waits is counted as dropped at once; the context
 | `semaphore_usage_records_total` | `result` (`queued`, `deferred`); the usage window records of the flags, see [probes and metrics](../userguide/relay-proxy/probes-and-metrics.md#metrics) |
 | `semaphore_usage_flags_pending` | |
 | `semaphore_exporter_queued_events`, `semaphore_exporter_waiting_events`, `semaphore_exporter_enqueued_events_total`, `semaphore_exporter_exported_events_total`, `semaphore_exporter_flush_failures_total`, `semaphore_exporter_flush_duration_seconds` | `exporter`, `kind` |
-| `semaphore_exporter_dropped_events_total` | `exporter`, `kind`, `reason` (`overflow`, `drain`, `block_timeout`, `retry_exhausted`) |
+| `semaphore_exporter_dropped_events_total` | `exporter`, `kind`, `reason` (`overflow`, `drain`, `block_timeout`, `retry_exhausted`, `skipped`) |
 | `semaphore_exporter_read_only` | `exporter`, `kind` (`1` while the destination of the exporter is read-only, `0` otherwise and for the kinds that cannot tell; only the valkey and redis usage exporters tell) |
 | `semaphore_exporter_usage_lost_total` | `exporter`, `kind` (usage increments lost for good: refused by the store for good, or sent and never confirmed; alert on any increase; only the valkey and redis usage exporters tell, others show `0`; a count that was sent and never confirmed may be in the store, so the number is the most that is missing) |
 | `semaphore_exporter_state` | `exporter`, `kind`, `state` (`running`, `draining`, `stopped`, `cut`) |
