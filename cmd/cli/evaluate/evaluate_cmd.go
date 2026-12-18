@@ -5,6 +5,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
+	"math"
 	"reflect"
 	"strings"
 
@@ -181,7 +182,23 @@ func Run(ctx context.Context, args []string, streams *helper.Streams) error {
 	return kctx.Run(streams)
 }
 
+// timeoutMillis is the --timeout flag, which counts seconds, in the milliseconds that a retriever configuration counts.
+func timeoutMillis(seconds int64) (int64, error) {
+	const millisPerSecond = 1000
+
+	if seconds < 0 || seconds > math.MaxInt64/millisPerSecond {
+		return 0, fmt.Errorf("%w: the timeout must be from 0 to %d seconds", helper.ErrUsage, math.MaxInt64/millisPerSecond)
+	}
+
+	return seconds * millisPerSecond, nil
+}
+
 func runEvaluateCmd(ctx context.Context, streams *helper.Streams, flags *Cmd) error {
+	timeout, err := timeoutMillis(flags.Timeout)
+	if err != nil {
+		return err
+	}
+
 	parsedHeaders := parseHTTPHeaders(flags.Headers)
 	parsedColumns := parsePostgresColumns(flags.Columns)
 
@@ -195,7 +212,7 @@ func runEvaluateCmd(ctx context.Context, streams *helper.Streams, flags *Cmd) er
 		Bucket:         flags.Bucket,
 		Item:           flags.Item,
 		URL:            flags.URL,
-		Timeout:        flags.Timeout,
+		Timeout:        timeout,
 		HTTPMethod:     flags.Method,
 		HTTPBody:       flags.Body,
 		HTTPHeaders:    parsedHeaders,
@@ -213,7 +230,7 @@ func runEvaluateCmd(ctx context.Context, streams *helper.Streams, flags *Cmd) er
 		Columns:        parsedColumns,
 	}
 
-	err := retrieverConf.IsValid()
+	err = retrieverConf.IsValid()
 	if err != nil {
 		if rcErr, ok := errors.AsType[*retrieverconf.Error](err); ok {
 			return cliMessageError(rcErr.CliErrorMessage())
