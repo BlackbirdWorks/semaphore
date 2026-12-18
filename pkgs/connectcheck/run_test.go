@@ -27,6 +27,8 @@ const (
 	kindValkey = "valkey"
 	endpoint   = "h:1"
 	warnLevel  = "level=WARN"
+	classOther = "error=other"
+	notPassed  = "check passed"
 )
 
 // testError is an error with a text that the test builds.
@@ -118,7 +120,7 @@ func TestRunOutcomes(t *testing.T) {
 		},
 		"panic": {
 			check: func(context.Context) error { panic(secret) },
-			want:  `error=other`,
+			want:  classOther,
 		},
 		"skipped": {
 			check: nil,
@@ -294,7 +296,17 @@ func TestRunRetriesUntilTheBound(t *testing.T) {
 		wantNot  string
 		failures int32
 		tries    int32
+		// skip is a check of a connection that does not wait at start-up: only refused, dns and timeout are tried again
+		skip bool
 	}{
+		"skip: LOADING ends at once": {
+			failure: loading, failures: -1, tries: 1, skip: true,
+			want: classOther, wantNot: notPassed,
+		},
+		"skip: reset ends at once": {
+			failure: reset, failures: -1, tries: 1, skip: true,
+			want: classOther, wantNot: notPassed,
+		},
 		"reset, then ok inside the bound": {
 			failure: reset, failures: 3, tries: 4,
 			want: `level=INFO msg="connection check passed"`, wantNot: warnLevel,
@@ -305,15 +317,15 @@ func TestRunRetriesUntilTheBound(t *testing.T) {
 		},
 		"wrong password: ends at once": {
 			failure: func() error { return connectcheck.Fail(connectcheck.ClassAuth) }, failures: -1, tries: 1,
-			want: `error=auth`, wantNot: "check passed",
+			want: `error=auth`, wantNot: notPassed,
 		},
 		"certificate refused: ends at once": {
 			failure: func() error { return connectcheck.Fail(connectcheck.ClassTLS) }, failures: -1, tries: 1,
-			want: `error=tls`, wantNot: "check passed",
+			want: `error=tls`, wantNot: notPassed,
 		},
 		"reset for ever: the bound ends it with the last cause": {
 			failure: reset, failures: -1, tries: -1,
-			want: `error=other`, wantNot: "error=timeout",
+			want: classOther, wantNot: "error=timeout",
 		},
 		"LOADING for ever: the bound ends it with the last cause": {
 			failure: loading, failures: -1, tries: -1,
@@ -332,6 +344,7 @@ func TestRunRetriesUntilTheBound(t *testing.T) {
 
 				connectcheck.Run(logged(buf), []connectcheck.Target{{
 					Name: "c", Kind: kindValkey, Endpoint: endpoint, Bound: time.Minute, RetryEvery: time.Second,
+					Gated: !tt.skip,
 					Check: func(context.Context) error {
 						if n := tries.Add(1); tt.failures < 0 || n <= tt.failures {
 							return tt.failure()

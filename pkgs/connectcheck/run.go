@@ -67,9 +67,13 @@ type Target struct {
 	Attrs []slog.Attr
 	// Bound is the longest the check may take: the connect timeout of the connection, [DefaultBound] when zero.
 	Bound time.Duration
-	// RetryEvery is the pause before a new try of a check that failed with a class that waiting can cure (all but auth
-	// and tls): [DefaultRetryEvery] when zero. Only one line is written, when the check passes or its bound ends.
+	// RetryEvery is the pause before a new try of a check that failed with a class that waiting can cure (see
+	// [WaitCures], and [WaitCuresGated] when Gated): [DefaultRetryEvery] when zero. Only one line is written, when the
+	// check passes or its bound ends.
 	RetryEvery time.Duration
+	// Gated is true for the check of a connection that says startup: wait ([NewGate] sets it): the check is retried
+	// for every failure but auth and tls ([WaitCuresGated]). Any other check keeps [WaitCures].
+	Gated bool
 }
 
 // Result is the outcome of one check.
@@ -260,7 +264,7 @@ func retry(ctx context.Context, target *Target, tries *atomic.Int32, last *atomi
 			return FailBecause(ClassOther, panicErr)
 		}
 
-		if err == nil || !WaitCures(ClassOf(err)) {
+		if err == nil || !target.waitCures(ClassOf(err)) {
 			return err
 		}
 
@@ -281,11 +285,27 @@ func retry(ctx context.Context, target *Target, tries *atomic.Int32, last *atomi
 	}
 }
 
-// WaitCures is true for every class that waiting can cure: a store that is not routeable yet (refused, dns, timeout) or
-// that is still starting (a reset, LOADING, CLUSTERDOWN, any other answer). Only a refused login and a failed TLS
-// verification are permanent: waiting does not cure them.
+// WaitCures is true for the classes of a store that is not routeable yet (refused, dns, timeout): waiting can cure
+// them. It is the rule of a connection that does not wait at start-up (startup: skip), whose failure is logged as soon
+// as it is known to be of another class.
 func WaitCures(class Class) bool {
+	return slices.Contains([]Class{ClassRefused, ClassDNS, ClassTimeout}, class)
+}
+
+// WaitCuresGated is the rule of the gated start-up wait of a startup: wait connection: every class that waiting can
+// cure, so a store that is still starting (a reset, LOADING, CLUSTERDOWN, any other answer) is waited for. Only a
+// refused login and a failed TLS verification are permanent.
+func WaitCuresGated(class Class) bool {
 	return !slices.Contains([]Class{ClassAuth, ClassTLS}, class)
+}
+
+// waitCures is the rule of the target: the gated one for a gated target.
+func (t *Target) waitCures(class Class) bool {
+	if t.Gated {
+		return WaitCuresGated(class)
+	}
+
+	return WaitCures(class)
 }
 
 // outcome is what a check ended with.

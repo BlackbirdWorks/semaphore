@@ -35,6 +35,7 @@ func NewGate(targets []Target, names map[string]bool, bound time.Duration) (*Gat
 		gate.gated[targets[i].Name] = true
 		gate.left[targets[i].Name]++
 		out[i].Bound = bound
+		out[i].Gated = true
 	}
 
 	return gate, out
