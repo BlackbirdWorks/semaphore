@@ -30,7 +30,6 @@ import (
 )
 
 func main() {
-	// Mirrors openfeature/provider_tests/go-integration-tests/ofrep_test.go.
 	provider := ofrep.NewProvider("http://localhost:1031")
 
 	if err := openfeature.SetProviderAndWait(provider); err != nil {

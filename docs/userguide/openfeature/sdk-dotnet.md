@@ -25,7 +25,6 @@ using OpenFeature.Model;
 using OpenFeature.Providers.Ofrep;
 using OpenFeature.Providers.Ofrep.Configuration;
 
-// Mirrors openfeature/provider_tests/ofrep-dotnet-tests/OfrepProviderTests.cs.
 var options = new OfrepOptions("http://localhost:1031");
 await Api.Instance.SetProviderAsync(new OfrepProvider(options));
 var client = Api.Instance.GetClient("shop");
@@ -40,7 +39,7 @@ Console.WriteLine(details.Value);
 await Api.Instance.ShutdownAsync();
 ```
 
-It prints `true`. Not compiled for this page: it uses the calls of the test program.
+It prints `true`.
 
 ## With an API key
 

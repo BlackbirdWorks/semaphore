@@ -19,13 +19,17 @@ static_boolean:
 ## Evaluate a flag
 
 ```python
+import time
+
 from openfeature import api
 from openfeature.contrib.provider.ofrep import OFREPProvider
 from openfeature.evaluation_context import EvaluationContext
+from openfeature.provider import ProviderStatus
 
-# Mirrors openfeature/provider_tests/ofrep-python/test_ofrep_provider.py.
 api.set_provider(OFREPProvider("http://localhost:1031"))
 client = api.get_client()
+while client.get_provider_status() != ProviderStatus.READY:
+    time.sleep(0.1)
 
 context = EvaluationContext(targeting_key="user-123", attributes={"plan": "pro"})
 details = client.get_boolean_details("static_boolean", False, context)
@@ -48,7 +52,7 @@ A flag set without API keys is public and needs no key, see [public flag sets](.
 
 ## Good to know
 
-- The provider answers only once its status is `READY`; `api.set_provider` returns before that.
+- Evaluate only once the client reports `ProviderStatus.READY`, as the snippet waits for. Before that the SDK answers the default value.
 - The provider evaluates one flag per call over OFREP. It sends no bulk request and opens no change stream.
 - Caching and `ETag` are for the browser provider, see [client caching](client-caching.md).
 

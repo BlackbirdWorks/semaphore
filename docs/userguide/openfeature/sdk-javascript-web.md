@@ -18,11 +18,12 @@ static_boolean:
 
 ## Evaluate a flag
 
+The code is an ES module for a browser app with a bundler or a `<script type="module">`.
+
 ```javascript
 import { OpenFeature } from '@openfeature/web-sdk';
 import { OFREPWebProvider } from '@openfeature/ofrep-web-provider';
 
-// Mirrors openfeature/provider_tests/ofrep-js-web/provider.test.js.
 const provider = new OFREPWebProvider({ baseUrl: 'http://localhost:1031' });
 await OpenFeature.setContext({ targetingKey: 'user-123', plan: 'pro' });
 await OpenFeature.setProviderAndWait(provider);
@@ -33,7 +34,7 @@ console.log(details.value);
 await OpenFeature.clearProviders();
 ```
 
-It prints `true`. Not run for this page: the snippet uses the calls of the test program.
+It prints `true`.
 
 ## With an API key
 

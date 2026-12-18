@@ -19,18 +19,23 @@ static_boolean:
 ## Evaluate a flag
 
 ```javascript
-import { OpenFeature } from '@openfeature/server-sdk';
-import { OFREPProvider } from '@openfeature/ofrep-provider';
+const { OpenFeature } = require('@openfeature/server-sdk');
+const { OFREPProvider } = require('@openfeature/ofrep-provider');
 
-// Mirrors openfeature/provider_tests/ofrep-js-server/provider.test.js.
-await OpenFeature.setProviderAndWait(new OFREPProvider({ baseUrl: 'http://localhost:1031' }));
-const client = OpenFeature.getClient();
+async function main() {
+  await OpenFeature.setProviderAndWait(new OFREPProvider({ baseUrl: 'http://localhost:1031' }));
+  const client = OpenFeature.getClient();
 
-const details = await client.getBooleanDetails('static_boolean', false, { targetingKey: 'user-123', plan: 'pro' });
+  const details = await client.getBooleanDetails('static_boolean', false, { targetingKey: 'user-123', plan: 'pro' });
 
-console.log(details.value);
-await OpenFeature.close();
+  console.log(details.value);
+  await OpenFeature.close();
+}
+
+main();
 ```
+
+Save it as `main.js` and run `node main.js`.
 
 It prints `true`.
 

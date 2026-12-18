@@ -201,13 +201,14 @@ func Classify(err error) Class {
 	return ClassOther
 }
 
-// isAs reports whether err, or an error that it wraps, is an E.
+// isNetTimeout reports whether err, or an error that it wraps, is a [net.Error] that timed out.
 func isNetTimeout(err error) bool {
 	netErr, ok := errors.AsType[net.Error](err)
 
 	return ok && netErr.Timeout()
 }
 
+// isAs reports whether err, or an error that it wraps, is an E.
 func isAs[E error](err error) bool {
 	_, ok := errors.AsType[E](err)
 

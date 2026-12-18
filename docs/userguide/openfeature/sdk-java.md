@@ -1,6 +1,6 @@
 # OpenFeature Java SDK
 
-Uses `dev.openfeature.contrib.providers:ofrep` 0.0.2 with `dev.openfeature:sdk` 1.23.0. The provider talks to the relay over OFREP.
+Uses `dev.openfeature.contrib.providers:ofrep` 0.0.2 with `dev.openfeature:sdk` 1.23.0. Guava is for the header map of the API key section. The provider talks to the relay over OFREP.
 
 ```xml
 <dependency>
@@ -12,6 +12,11 @@ Uses `dev.openfeature.contrib.providers:ofrep` 0.0.2 with `dev.openfeature:sdk` 
   <groupId>dev.openfeature.contrib.providers</groupId>
   <artifactId>ofrep</artifactId>
   <version>0.0.2</version>
+</dependency>
+<dependency>
+  <groupId>com.google.guava</groupId>
+  <artifactId>guava</artifactId>
+  <version>33.8.0-jre</version>
 </dependency>
 ```
 
@@ -40,7 +45,6 @@ import java.util.Map;
 
 public class Main {
     public static void main(String[] args) throws Exception {
-        // Mirrors openfeature/provider_tests/ofrep-java-tests/.../OfrepProviderTest.java.
         OpenFeatureAPI.getInstance().setProviderAndWait(OfrepProvider.constructProvider(OfrepProviderOptions.builder()
                 .baseUrl("http://localhost:1031")
                 .build()));
@@ -55,11 +59,11 @@ public class Main {
 }
 ```
 
-It prints `true`. Not compiled for this page: it uses the calls of the test program.
+It prints `true`.
 
 ## With an API key
 
-Add the key as a header of the provider options. The map values are lists (`ImmutableMap` and `ImmutableList` are from Guava).
+Add the key as a header of the provider options. The option takes a Guava `ImmutableMap` of `ImmutableList` values (`com.google.common.collect`).
 
 ```java
 OfrepProviderOptions.builder()
