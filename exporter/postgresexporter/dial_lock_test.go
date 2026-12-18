@@ -106,9 +106,9 @@ func TestExporter_SecondFlushWaitsForTheDialInFlight(t *testing.T) {
 	assert.Empty(t, second.kinds(), "no second connection is opened")
 }
 
-// Of the flushes that find the delete of expired rows due at the same time, one runs it: the check and the claim are one
-// step. The flush that holds the claim stays in its delete until the others have finished, so every other flush is
-// past its check while the delete is still running.
+// Of the flushes that find the delete of expired rows due at the same time, one runs it: the check and the claim
+// are one step. The flush that holds the claim stays in its delete until the others have finished, so every other
+// flush is past its check while the delete is still running.
 func TestExporter_ConcurrentFlushesRunOneDelete(t *testing.T) {
 	t.Parallel()
 

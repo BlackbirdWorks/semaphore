@@ -71,9 +71,9 @@ type stub struct {
 	afterCommit func()
 	beforeExec  func()
 	// onPrune runs when a delete of expired rows starts (its first statement), before the statement is answered.
-	onPrune     func()
-	calls       []call
-	mu          sync.Mutex
+	onPrune func()
+	calls   []call
+	mu      sync.Mutex
 }
 
 func (s *stub) Begin(ctx context.Context) (postgresexporter.Tx, error) {
