@@ -67,7 +67,7 @@ type Exporter struct {
 	// LastUsedRetention is how long after its last use a flag stays in the "last use" set; zero never prunes it.
 	LastUsedRetention time.Duration
 	// Timeout bounds the calls of one flush, all of them together, provided the client returned by [Exporter.Dial] has
-	// ContextTimeoutEnabled set. Zero means [storekit.DefaultCloudRequestTimeout].
+	// ContextTimeoutEnabled set. Zero means [cloudtimeout.Default].
 	Timeout time.Duration
 	// MaxRemembered sets the drop threshold for records remembered as written; zero takes [DefaultMaxRemembered]. When a
 	// failed flush leaves more than that, flag sets that failed three flushes in a row over at least a minute are dropped

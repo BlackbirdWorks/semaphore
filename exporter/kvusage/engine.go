@@ -12,9 +12,9 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/usagefold"
-	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/usagekit/layout"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/pkgs/cloudtimeout"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
@@ -225,7 +225,7 @@ func clockNow(now func() time.Time) time.Time {
 
 func flushTimeout(cfg *Config) time.Duration {
 	if cfg.Timeout <= 0 {
-		return storekit.DefaultCloudRequestTimeout
+		return cloudtimeout.Default
 	}
 
 	return cfg.Timeout

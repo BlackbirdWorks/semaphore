@@ -15,9 +15,9 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
 	"github.com/blackbirdworks/semaphore/internal/connection"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
-	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/relay/storebuild"
 	"github.com/blackbirdworks/semaphore/internal/usagekit/dynamoschema"
+	"github.com/blackbirdworks/semaphore/pkgs/cloudtimeout"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbrollup"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
@@ -112,7 +112,7 @@ func connectFactory(
 // requestTimeout is the request timeout of the connection, or the default of the cloud stores.
 func requestTimeout(t *bootstrap.Timeouts) time.Duration {
 	if t == nil || t.Request == nil {
-		return storekit.DefaultCloudRequestTimeout
+		return cloudtimeout.Default
 	}
 
 	return time.Duration(*t.Request)

@@ -20,6 +20,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/pkgs/cloudtimeout"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
@@ -50,7 +51,7 @@ type Config struct {
 	// (application default credentials) when there is no Endpoint, and none with one.
 	CredentialsJSON storekit.Secret
 	// RequestTimeout bounds one Get from the request to the last byte of the body. Zero means
-	// [storekit.DefaultCloudRequestTimeout].
+	// [cloudtimeout.Default].
 	RequestTimeout time.Duration
 }
 
@@ -213,7 +214,7 @@ func New(ctx context.Context, cfg *Config, setters ...Option) (*Store, error) {
 
 	timeout := cfg.RequestTimeout
 	if timeout == 0 {
-		timeout = storekit.DefaultCloudRequestTimeout
+		timeout = cloudtimeout.Default
 	}
 
 	return &Store{

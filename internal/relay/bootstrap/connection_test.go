@@ -14,6 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
+	"github.com/blackbirdworks/semaphore/pkgs/cloudtimeout"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -447,7 +448,7 @@ func TestCloudConnection_Defaults(t *testing.T) {
 
 	assert.Equal(t, 30*time.Second, time.Duration(*gcsConn.Timeouts.Request))
 	assert.Equal(t, 30*time.Second, time.Duration(*azConn.Timeouts.Request))
-	assert.Equal(t, storekit.DefaultCloudRequestTimeout, time.Duration(*gcsConn.Timeouts.Request))
+	assert.Equal(t, cloudtimeout.Default, time.Duration(*gcsConn.Timeouts.Request))
 	assert.Empty(t, gcsConn.Prefix)
 	assert.Empty(t, gcsConn.Endpoint)
 	assert.False(t, gcsConn.CredentialsJSON.IsSet())

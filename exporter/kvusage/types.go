@@ -5,7 +5,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/replycode"
+	"github.com/blackbirdworks/semaphore/pkgs/replycode"
 )
 
 // DefaultMaxRemembered caps the memory of written records of a failed flush. Over it, a flag set that failed

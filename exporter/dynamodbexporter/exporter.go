@@ -11,9 +11,9 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/usagefold"
-	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/usagekit/dynamoschema"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/pkgs/cloudtimeout"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
@@ -101,7 +101,7 @@ type Exporter struct {
 	RetryInterval     time.Duration
 	DailyRetention    time.Duration
 	LastUsedRetention time.Duration
-	// Timeout bounds the calls of one flush, all of them together. Zero means [storekit.DefaultCloudRequestTimeout].
+	// Timeout bounds the calls of one flush, all of them together. Zero means [cloudtimeout.Default].
 	Timeout time.Duration
 	// droppedTotal is the number of items dropped since the start (it is in the log record, there is no stat).
 	droppedTotal    int
@@ -391,7 +391,7 @@ func (e *Exporter) flush(ctx context.Context, table string, now time.Time, final
 
 func (e *Exporter) timeout() time.Duration {
 	if e.Timeout <= 0 {
-		return storekit.DefaultCloudRequestTimeout
+		return cloudtimeout.Default
 	}
 
 	return e.Timeout

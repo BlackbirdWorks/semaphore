@@ -12,7 +12,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter/kvusage"
 	"github.com/blackbirdworks/semaphore/internal/usagekit/layout"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/replycode"
+	"github.com/blackbirdworks/semaphore/pkgs/replycode"
 )
 
 // Errors of the exporter. A record that cannot be exported fails with [usagefold.ErrUnsupportedEvent] or
@@ -58,7 +58,7 @@ type Exporter struct {
 	// LastUsedRetention is how long after its last use a flag stays in the "last use" set; zero never prunes it. It
 	// is independent of the bucket retentions: "unused for 90 days" needs more than the buckets keep.
 	LastUsedRetention time.Duration
-	// Timeout bounds the calls of one flush, all of them together. Zero means [storekit.DefaultCloudRequestTimeout].
+	// Timeout bounds the calls of one flush, all of them together. Zero means [cloudtimeout.Default].
 	Timeout time.Duration
 	// MaxRemembered sets the drop threshold for records remembered as written; zero takes [DefaultMaxRemembered]. When a
 	// failed flush leaves more than that, flag sets that failed three flushes in a row over at least a minute are dropped

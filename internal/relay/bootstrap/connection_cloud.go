@@ -3,9 +3,9 @@ package bootstrap
 import (
 	"reflect"
 
-	"gopkg.in/yaml.v3"
+	"github.com/blackbirdworks/semaphore/pkgs/cloudtimeout"
 
-	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"gopkg.in/yaml.v3"
 )
 
 // CloudTimeouts are the timeouts of a googleStorage or azureBlobStorage connection.
@@ -243,7 +243,7 @@ func (t *CloudTimeouts) applyDefaults() *CloudTimeouts {
 		t = &CloudTimeouts{}
 	}
 
-	t.Request = orDefault(t.Request, Duration(storekit.DefaultCloudRequestTimeout))
+	t.Request = orDefault(t.Request, Duration(cloudtimeout.Default))
 
 	return t
 }
