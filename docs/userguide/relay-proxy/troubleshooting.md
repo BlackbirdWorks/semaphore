@@ -12,6 +12,8 @@ Start with `/readyz` and `/info` (on the `ops` listener). The logs hold the text
 | A request without a key gets `401` | No flag set is public | Add a flag set with no `apiKeys`, see [public flag sets](public-flag-sets.md) |
 | An ops path answers `404` | The relay has no `ops` listener | Add a listener with `role: ops` |
 | First requests after a deploy get the default segment answers | The store was not routeable yet when the relay became ready | Set `startup: wait` on the Valkey or Redis connection, see [probes](probes-and-metrics.md) |
+| `/readyz`, `/livez` and `/startupz` answer 503 `waiting-for-connections`, then the relay exits with status 1 | A connection with `startup: wait` did not answer inside `startTimeout`. The `ERROR` line names the connection, its kind, its address and the cause | Fix the address, the route or the credentials as the `error` class says (table below), or raise `startTimeout`. TLS turned on against a plain-text server shows as `timeout`, so it fails at `startTimeout`, not at once. In Kubernetes the `startupProbe` on `/startupz` must cover `startTimeout` plus a margin, see [probes](probes-and-metrics.md) |
+| The file is refused with `startup: fail is gone` | `fail` was removed | Write `startup: wait`: it does the same |
 | `/readyz` stays at `waiting-for-flag-sets` | A source does not answer | Check the connection and its network. A listing that does not answer holds `/readyz` until `startTimeout`; then the relay exits with status 1 and the log names the source. A file that does not answer holds the flag set until `startTimeout`, and it shows as `timeout` in `/info` |
 | `/readyz` stays at `flag-source-unread` | A flag source failed its first read, usually access denied (IAM) or a wrong bucket | Read the `ERROR` log line `a flag source cannot be read and has never been read`: it names the source and the cause. Fix the policy, the credentials or the bucket name. The pod becomes ready as soon as the source is read once; after `startTimeout` the relay exits with status 1 and Kubernetes restarts it. A very large first load that needs longer than `startTimeout` exits the same way: raise `startTimeout` |
 | A file shows `timeout` in `/info` | The store takes longer to read the file than the relay waits for it (at least 5 s, at most 30 s, the same for every file; only the first pass at the start has no such bound: it uses the start deadline instead). The read goes on and the file is applied when it ends, up to the `timeouts.request` of the connection | Check the store and the size of the file. `flagSources.slowReads` in the `/info` answer of the ops port counts the reads that still run (absent when none) |
@@ -22,7 +24,15 @@ Start with `/readyz` and `/info` (on the `ops` listener). The logs hold the text
 
 ## The connection check at start
 
-Right after the start the relay checks each S3, Valkey and Redis connection of the bootstrap file that something uses, and writes one line for it. A store that is not routeable yet (`refused`, `dns`, `timeout`) is tried again quietly until the bound of the check ends: the line comes once, with `attempts` (the number of tries), `passed` when a try worked and `failed` when the bound ended; the state lines of the same connection wait for it. A connection that nothing uses is skipped: its line is at `DEBUG` and counts in the summary. The check runs in the background: the relay does not wait for it, a failed check never stops it and never changes `/readyz`, and the line is not repeated (a store that comes back is picked up by the normal reads).
+Right after the start the relay checks each S3, Valkey and Redis connection of the bootstrap file that something uses, and each Valkey or Redis connection with `startup: wait` even when nothing uses it yet, and writes one line for it:
+
+- The line comes once, with `attempts` (the number of tries). It says `passed` when a try worked and `failed` when the bound ended. The state lines of the same connection wait for it.
+- A connection that nothing uses is skipped, unless it has `startup: wait`: that one is dialled and checked anyway. A skipped line is at `DEBUG` and counts in the summary.
+- With `startup: skip` (the default) the check runs in the background. The relay does not wait for it, and a failed check never stops it and never changes `/readyz`.
+- With `skip` only a refused connection, a DNS failure and a timeout are tried again quietly until the bound of the check ends. Any other failure (a reset, `LOADING`) ends the check after one try.
+- With `startup: wait` (Valkey and Redis) every failure that waiting can cure is tried again until `startTimeout`: anything but `auth` and `tls`, so a reset and `LOADING` too.
+- With `wait` the check holds the start until it passes and fails the start when it does not. See [probes](probes-and-metrics.md).
+- The line is not repeated: a store that comes back is picked up by the normal reads.
 
 ```text
 level=INFO msg="connection check passed" connection=control kind=s3 endpoint="s3://acme-flags (eu-west-1)" attempts=1 duration=2ms

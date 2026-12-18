@@ -341,7 +341,7 @@ func listenerServer(t *testing.T, opsPort int, logger *slog.Logger) api.Server {
 		Metrics:          metrics,
 		WebsocketService: stream.NewWebsocketBroker(),
 		MonitoringService: &probeService{
-			mock.MockMonitoringService{HealthResponse: model.HealthResponse{Initialized: true}},
+			HealthResponse: model.HealthResponse{Initialized: true},
 		},
 	}, logger)
 }
@@ -385,7 +385,7 @@ func routesServer(t *testing.T, conf opsConfig) api.Server {
 
 	var monitoring service.Monitoring = okMonitoring{}
 	if conf.probes {
-		monitoring = &probeService{mock.MockMonitoringService{HealthResponse: model.HealthResponse{Initialized: true}}}
+		monitoring = &probeService{HealthResponse: model.HealthResponse{Initialized: true}}
 	}
 
 	cfg := testConfig(t)
@@ -777,7 +777,7 @@ func listenerServerTraced(t *testing.T, provider *sdktrace.TracerProvider) api.S
 	return newTestServer(t, conf, &service.Services{
 		Metrics: metrics,
 		MonitoringService: &probeService{
-			mock.MockMonitoringService{HealthResponse: model.HealthResponse{Initialized: true}},
+			HealthResponse: model.HealthResponse{Initialized: true},
 		},
 	}, newTestLogger(t).Slog, api.WithTracing(provider, propagation.TraceContext{}))
 }

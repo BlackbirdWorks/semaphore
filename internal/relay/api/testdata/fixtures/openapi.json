@@ -2981,7 +2981,7 @@
     },
     "/livez": {
       "get": {
-        "description": "200 `{\"live\": true}` while the process serves. It never depends on the flag sources or any flag set. Served by the relay runtime. No API key.",
+        "description": "200 `{\"live\": true}` while the process serves. It never depends on the flag sources or any flag set. The one exception is a connection that says `startup: wait`: until its start-up check passes the answer is 503 `{\"live\": false, \"reason\": \"waiting-for-connections\"}`, and the start fails when it does not pass inside startTimeout. Served by the relay runtime. No API key.",
         "operationId": "livez",
         "responses": {
           "200": {
@@ -2993,6 +2993,16 @@
               }
             },
             "description": "OK"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object"
+                }
+              }
+            },
+            "description": "Not live: {\"live\": false, \"reason\": \"waiting-for-connections\"}"
           }
         },
         "summary": "Liveness",
@@ -3342,7 +3352,7 @@
                 }
               }
             },
-            "description": "Not ready: {\"ready\": false, \"reason\": \"starting|waiting-for-flag-sets|flag-source-unread|waiting-for-segment-stores|shutting-down\"}"
+            "description": "Not ready: {\"ready\": false, \"reason\": \"starting|waiting-for-flag-sets|flag-source-unread|waiting-for-segment-stores|waiting-for-connections|shutting-down\"}"
           }
         },
         "summary": "Readiness",
@@ -3353,7 +3363,7 @@
     },
     "/startupz": {
       "get": {
-        "description": "200 once the first bootstrap round has ended, else 503 `{\"ready\": false, \"reason\": \"starting\"}`. Served by the relay runtime. No API key.",
+        "description": "200 once the first bootstrap round has ended and no connection that says `startup: wait` is awaited, else 503 `{\"ready\": false, \"reason\": \"starting\"}` (`waiting-for-connections` while such a connection is awaited). Served by the relay runtime. No API key.",
         "operationId": "startupz",
         "responses": {
           "200": {
@@ -3374,7 +3384,7 @@
                 }
               }
             },
-            "description": "Not ready: {\"ready\": false, \"reason\": \"starting\"}"
+            "description": "Not ready: {\"ready\": false, \"reason\": \"starting|waiting-for-connections\"}"
           }
         },
         "summary": "Startup",

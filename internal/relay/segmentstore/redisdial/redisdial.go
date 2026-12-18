@@ -368,7 +368,7 @@ func dial(
 				return nil, fmt.Errorf("probe the redis store: %s: %w", setting, bootstrap.ErrSecretUnresolved)
 			}
 
-			return nil, fmt.Errorf("probe the redis store: %w", dialkit.DialClass(err, redissegment.ErrUnavailable))
+			return nil, fmt.Errorf("probe the redis store: %w", dialError(err))
 		}
 
 		return &redisHandle{
@@ -379,6 +379,18 @@ func dial(
 			timeout: dialkit.LookupTimeout(conn.LookupTimeout),
 		}, nil
 	}
+}
+
+// dialError reduces the error of a failed probe to its class: the sentinel of an unavailable store, and a TLS failure
+// that the typed errors identify (a certificate that was not verified, a plain-text peer, an alert) keeps that class
+// for the connection check. go-redis wraps the dial error with %w, so the typed error is found through its pool error.
+func dialError(err error) error {
+	sentinel := dialkit.DialClass(err, redissegment.ErrUnavailable)
+	if connectcheck.Classify(err) == connectcheck.ClassTLS {
+		return connectcheck.Wrap(sentinel, connectcheck.ClassTLS)
+	}
+
+	return sentinel
 }
 
 // Client is the go-redis client of a connection.

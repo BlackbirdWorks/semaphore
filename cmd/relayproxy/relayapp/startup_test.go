@@ -191,9 +191,9 @@ func TestE2E_RelayStartTimeoutWithAnUnreadSourceExitsWithStatusOne(t *testing.T)
 	assert.Contains(t, logs, "the core stopped: the start failed")
 }
 
-// A connection with startup: fail whose store never answers ends the start with status 1, and ONE error line names the
+// A connection with startup: wait whose store never answers ends the start with status 1, and ONE error line names the
 // connection, its kind and endpoint and the class of the failure, never the password.
-func TestE2E_RelayStartupFailNamesTheConnection(t *testing.T) {
+func TestE2E_RelayStartupWaitNamesTheConnection(t *testing.T) {
 	t.Parallel()
 
 	control := httpfake.New(httpfake.ETag)
@@ -206,7 +206,7 @@ func TestE2E_RelayStartupFailNamesTheConnection(t *testing.T) {
 
 	password := string(raw)
 
-	remote.connection += "  audiences: {type: valkey, addresses: [\"127.0.0.1:1\"], startup: fail, password: {fromEnv: " +
+	remote.connection += "  audiences: {type: valkey, addresses: [\"127.0.0.1:1\"], startup: wait, password: {fromEnv: " +
 		passwordEnv + "}}\n"
 
 	rig := startRelay(t, &rigOptions{

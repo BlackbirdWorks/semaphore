@@ -81,7 +81,7 @@
                 "startup": {
                     "type": "string",
                     "const": "skip",
-                    "description": "Only skip (the default, the same as no setting) is accepted: wait and fail are for valkey and redis."
+                    "description": "Only skip (the default, the same as no setting) is accepted: wait is for valkey and redis."
                 }
             },
             "additionalProperties": false,
@@ -130,7 +130,7 @@
                 "startup": {
                     "type": "string",
                     "const": "skip",
-                    "description": "Only skip (the default, the same as no setting) is accepted: wait and fail are for valkey and redis."
+                    "description": "Only skip (the default, the same as no setting) is accepted: wait is for valkey and redis."
                 }
             },
             "additionalProperties": false,
@@ -531,7 +531,7 @@
                 "startup": {
                     "type": "string",
                     "const": "skip",
-                    "description": "Only skip (the default, the same as no setting) is accepted: wait and fail are for valkey and redis."
+                    "description": "Only skip (the default, the same as no setting) is accepted: wait is for valkey and redis."
                 }
             },
             "additionalProperties": false,
@@ -1873,7 +1873,7 @@
                 "startup": {
                     "type": "string",
                     "const": "skip",
-                    "description": "Only skip (the default, the same as no setting) is accepted: wait and fail are for valkey and redis."
+                    "description": "Only skip (the default, the same as no setting) is accepted: wait is for valkey and redis."
                 }
             },
             "additionalProperties": false,
@@ -2000,7 +2000,7 @@
                 "startup": {
                     "type": "string",
                     "const": "skip",
-                    "description": "Only skip (the default, the same as no setting) is accepted: wait and fail are for valkey and redis."
+                    "description": "Only skip (the default, the same as no setting) is accepted: wait is for valkey and redis."
                 }
             },
             "additionalProperties": false,
@@ -2048,7 +2048,7 @@
                 "startup": {
                     "type": "string",
                     "const": "skip",
-                    "description": "Only skip (the default, the same as no setting) is accepted: wait and fail are for valkey and redis."
+                    "description": "Only skip (the default, the same as no setting) is accepted: wait is for valkey and redis."
                 }
             },
             "additionalProperties": false,
@@ -2092,7 +2092,7 @@
                 "startup": {
                     "type": "string",
                     "const": "skip",
-                    "description": "Only skip (the default, the same as no setting) is accepted: wait and fail are for valkey and redis."
+                    "description": "Only skip (the default, the same as no setting) is accepted: wait is for valkey and redis."
                 }
             },
             "additionalProperties": false,
@@ -2144,7 +2144,7 @@
                 "startup": {
                     "type": "string",
                     "const": "skip",
-                    "description": "Only skip (the default, the same as no setting) is accepted: wait and fail are for valkey and redis."
+                    "description": "Only skip (the default, the same as no setting) is accepted: wait is for valkey and redis."
                 }
             },
             "additionalProperties": false,
@@ -2549,7 +2549,7 @@
                 "startup": {
                     "type": "string",
                     "const": "skip",
-                    "description": "Only skip (the default, the same as no setting) is accepted: wait and fail are for valkey and redis."
+                    "description": "Only skip (the default, the same as no setting) is accepted: wait is for valkey and redis."
                 }
             },
             "additionalProperties": false,
@@ -2602,7 +2602,7 @@
                 "startup": {
                     "type": "string",
                     "const": "skip",
-                    "description": "Only skip (the default, the same as no setting) is accepted: wait and fail are for valkey and redis."
+                    "description": "Only skip (the default, the same as no setting) is accepted: wait is for valkey and redis."
                 }
             },
             "additionalProperties": false,
@@ -2759,7 +2759,7 @@
                 "startup": {
                     "type": "string",
                     "const": "skip",
-                    "description": "Only skip (the default, the same as no setting) is accepted: wait and fail are for valkey and redis."
+                    "description": "Only skip (the default, the same as no setting) is accepted: wait is for valkey and redis."
                 }
             },
             "additionalProperties": false,
@@ -3001,7 +3001,7 @@
                 "startup": {
                     "type": "string",
                     "const": "skip",
-                    "description": "Only skip (the default, the same as no setting) is accepted: wait and fail are for valkey and redis."
+                    "description": "Only skip (the default, the same as no setting) is accepted: wait is for valkey and redis."
                 }
             },
             "additionalProperties": false,
@@ -3115,7 +3115,6 @@
                     "type": "string",
                     "enum": [
                         "wait",
-                        "fail",
                         "skip",
                         ""
                     ]
@@ -3253,7 +3252,7 @@
                 "startup": {
                     "type": "string",
                     "const": "skip",
-                    "description": "Only skip (the default, the same as no setting) is accepted: wait and fail are for valkey and redis."
+                    "description": "Only skip (the default, the same as no setting) is accepted: wait is for valkey and redis."
                 }
             },
             "additionalProperties": false,
@@ -3344,7 +3343,7 @@
                 "startup": {
                     "type": "string",
                     "const": "skip",
-                    "description": "Only skip (the default, the same as no setting) is accepted: wait and fail are for valkey and redis."
+                    "description": "Only skip (the default, the same as no setting) is accepted: wait is for valkey and redis."
                 }
             },
             "additionalProperties": false,
@@ -3390,7 +3389,7 @@
                 "startup": {
                     "type": "string",
                     "const": "skip",
-                    "description": "Only skip (the default, the same as no setting) is accepted: wait and fail are for valkey and redis."
+                    "description": "Only skip (the default, the same as no setting) is accepted: wait is for valkey and redis."
                 }
             },
             "additionalProperties": false,
@@ -3838,7 +3837,6 @@
                     "type": "string",
                     "enum": [
                         "wait",
-                        "fail",
                         "skip",
                         ""
                     ]
