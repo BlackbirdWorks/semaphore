@@ -3,6 +3,7 @@ package connection
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -79,7 +80,7 @@ func observerOption(name string, obs RequestObserver) func(*middleware.Stack) er
 
 				obs.Observe(name, operationLabel(middleware.GetOperationName(ctx)), classify(status, err))
 
-				return out, meta, err
+				return out, meta, fmt.Errorf("call operation: %w", err)
 			}), middleware.Before)
 	}
 }

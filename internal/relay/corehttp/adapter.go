@@ -359,7 +359,7 @@ func (a *Adapter) lookup(apiKey string) (*view, error) {
 
 		set, route := current.Route(apiKey)
 		if route == flagruntime.RouteAdmin {
-			return nil, service.NewAdminKeyError(errFlagSetNotFound.Error())
+			return nil, fmt.Errorf("find flag set: %w", service.NewAdminKeyError(errFlagSetNotFound.Error()))
 		}
 
 		if route != flagruntime.RouteFlagSet && route != flagruntime.RoutePending {
@@ -426,7 +426,7 @@ func (v *view) RawVariation(
 ) (model.RawVarResult, error) {
 	res, err := v.adapter.eval.RawVariation(ctx, v.set, flagKey, evalCtx, defaultValue)
 
-	return res, err
+	return res, fmt.Errorf("evaluate flag: %w", err)
 }
 
 // GetFlagStates evaluates the listed flags.

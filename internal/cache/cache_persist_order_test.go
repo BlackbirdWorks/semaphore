@@ -1,6 +1,7 @@
 package cache_test
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -114,7 +115,7 @@ func TestCacheManagerPersistNeverWritesOlderAfterNewer(t *testing.T) {
 
 				err := yaml.Unmarshal(data, &flags)
 				if err != nil {
-					return err
+					return fmt.Errorf("decode written flags: %w", err)
 				}
 
 				snapshot := 0
@@ -122,7 +123,7 @@ func TestCacheManagerPersistNeverWritesOlderAfterNewer(t *testing.T) {
 				for key := range flags {
 					snapshot, err = strconv.Atoi(strings.TrimPrefix(key, "f-"))
 					if err != nil {
-						return err
+						return fmt.Errorf("read snapshot number: %w", err)
 					}
 				}
 

@@ -6,6 +6,7 @@ package segmentpending
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/blackbirdworks/semaphore/internal/segbridge"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
@@ -37,7 +38,7 @@ func MarkPending(ctx context.Context, w *segments.Writer, name, token string) (M
 	use(w, func(a access) { mark, err = a.MarkPending(ctx, name, token) })
 
 	if err != nil {
-		return mark, err
+		return mark, fmt.Errorf("mark segment pending: %w", err)
 	}
 
 	return mark, nil
@@ -83,7 +84,7 @@ func RecordAdopted(
 	use(w, func(a access) { rep, adopted, err = a.Record(ctx, name, mark, keyWritten) })
 
 	if err != nil {
-		return rep, adopted, err
+		return rep, adopted, fmt.Errorf("record adopted keys: %w", err)
 	}
 
 	return rep, adopted, nil
@@ -97,7 +98,7 @@ func Unmark(ctx context.Context, w *segments.Writer, name string, mark Mark) err
 	use(w, func(a access) { err = a.Unmark(ctx, name, mark) })
 
 	if err != nil {
-		return err
+		return fmt.Errorf("unmark segment: %w", err)
 	}
 
 	return nil

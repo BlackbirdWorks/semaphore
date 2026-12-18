@@ -3,6 +3,7 @@ package dynamoschema
 import (
 	"context"
 	"errors"
+	"fmt"
 	"regexp"
 
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
@@ -52,5 +53,5 @@ func Reduce(err error) error {
 		return store.ErrUnexpectedReply
 	}
 
-	return store.Replied(code)
+	return fmt.Errorf("reply of the store: %w", store.Replied(code))
 }

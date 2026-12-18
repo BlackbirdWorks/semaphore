@@ -61,9 +61,9 @@ func pingClass(ctx context.Context, res pingResult) error {
 	case res.err == nil:
 		return nil
 	case ctx.Err() != nil:
-		return ctx.Err()
+		return fmt.Errorf("open ended: %w", ctx.Err())
 	case res.replied:
-		return store.Replied(replycode.Of(res.replyText)) // the text is that of the reply error
+		return fmt.Errorf("read reply: %w", store.Replied(replycode.Of(res.replyText))) // the text is that of the reply error
 	}
 
 	return store.ErrUnavailable

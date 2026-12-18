@@ -154,7 +154,7 @@ func (r *Reader) Get(ctx context.Context, req objectstore.GetRequest, prefix str
 		return err
 	})
 	if err != nil {
-		return objectstore.Object{}, err
+		return objectstore.Object{}, fmt.Errorf("read object: %w", err)
 	}
 
 	return obj, nil

@@ -3,6 +3,7 @@ package mongoschema
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strconv"
 
 	"go.mongodb.org/mongo-driver/v2/mongo"
@@ -48,7 +49,7 @@ func replyCode(code int) error {
 		return store.ErrUnexpectedReply
 	}
 
-	return store.Replied(strconv.Itoa(code))
+	return fmt.Errorf("reply of the store: %w", store.Replied(strconv.Itoa(code)))
 }
 
 func isServerSelection(err error) bool {

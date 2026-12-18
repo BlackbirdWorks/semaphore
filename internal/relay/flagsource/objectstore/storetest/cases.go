@@ -71,7 +71,16 @@ func (m *manualDeadline) Err() error {
 	case <-m.done:
 		return context.DeadlineExceeded
 	default:
-		return m.Context.Err()
+		// a context answers with context.Canceled or context.DeadlineExceeded themselves, not wrapped
+		if errors.Is(m.Context.Err(), context.Canceled) {
+			return context.Canceled
+		}
+
+		if m.Context.Err() != nil {
+			return context.DeadlineExceeded
+		}
+
+		return nil
 	}
 }
 

@@ -111,7 +111,7 @@ func (h *AllFlags) Handler(w http.ResponseWriter, r *http.Request) error {
 	//nolint:gosec // G705: application/json body emitted by jsonkit wire encoder
 	_, werr = w.Write(body)
 	if werr != nil {
-		return helper.ResponseSent(fmt.Errorf("writing the response of all flags: %w", werr))
+		return fmt.Errorf("writing the response of all flags: %w", helper.ResponseSent(werr))
 	}
 
 	return nil

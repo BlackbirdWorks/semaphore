@@ -350,7 +350,7 @@ func (f *Factory) startDAX(ctx context.Context, cfg *aws.Config, spec *AWSSpec) 
 		dial = func(conf *dax.Config) (DAXBackend, error) {
 			inner, err := dax.New(*conf)
 			if err != nil {
-				return nil, err // the build names it below
+				return nil, fmt.Errorf("create dax client: %w", err) // the build names it below
 			}
 
 			return inner, nil

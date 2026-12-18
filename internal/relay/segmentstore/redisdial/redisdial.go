@@ -368,7 +368,7 @@ func dial(
 				return nil, fmt.Errorf("probe the redis store: %s: %w", setting, bootstrap.ErrSecretUnresolved)
 			}
 
-			return nil, fmt.Errorf("probe the redis store: %w", dialError(err))
+			return nil, dialError(err)
 		}
 
 		return &redisHandle{
@@ -387,10 +387,10 @@ func dial(
 func dialError(err error) error {
 	sentinel := dialkit.DialClass(err, redissegment.ErrUnavailable)
 	if connectcheck.Classify(err) == connectcheck.ClassTLS {
-		return connectcheck.Wrap(sentinel, connectcheck.ClassTLS)
+		return fmt.Errorf("probe the redis store: %w", connectcheck.Wrap(sentinel, connectcheck.ClassTLS))
 	}
 
-	return sentinel
+	return fmt.Errorf("probe the redis store: %w", sentinel)
 }
 
 // Client is the go-redis client of a connection.

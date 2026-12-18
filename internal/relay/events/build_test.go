@@ -1035,7 +1035,7 @@ func TestBuilder_HeaderSetTwiceNamesTheHeader(t *testing.T) {
 			build: func(b events.Builder, specs events.Specs) error {
 				_, err := b.Exporters(context.Background(), specs)
 
-				return err
+				return fmt.Errorf("build exporters: %w", err)
 			},
 		},
 		{
@@ -1045,7 +1045,7 @@ func TestBuilder_HeaderSetTwiceNamesTheHeader(t *testing.T) {
 			build: func(b events.Builder, specs events.Specs) error {
 				_, err := b.Notifiers(context.Background(), specs)
 
-				return err
+				return fmt.Errorf("build notifiers: %w", err)
 			},
 		},
 	}
