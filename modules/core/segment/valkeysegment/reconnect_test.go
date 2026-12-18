@@ -560,6 +560,7 @@ func TestProvider_Shutdown_AFailingCallInFlightStartsNoReconnect(t *testing.T) {
 				require.NoError(t, prov.Contains(t.Context(), lookups))
 
 				rig.srv.Fail() // the first failure of the streak
+
 				_ = prov.Contains(t.Context(), lookups)
 
 				rig.srv.Heal()

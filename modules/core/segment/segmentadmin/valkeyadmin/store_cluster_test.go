@@ -353,7 +353,7 @@ func TestStore_EachKey_emptyRole(t *testing.T) {
 
 			require.ErrorIs(t, err, segmentadmin.ErrStore)
 			require.ErrorContains(t, err, "ROLE")
-			assert.NotErrorIs(t, err, panicguard.ErrPanic)
+			require.NotErrorIs(t, err, panicguard.ErrPanic)
 			assert.Zero(t, calls)
 		})
 	}

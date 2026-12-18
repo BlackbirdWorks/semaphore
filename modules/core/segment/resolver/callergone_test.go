@@ -46,14 +46,13 @@ func (s *modeStore) Contains(ctx context.Context, lookups []segment.Lookup) erro
 	return nil
 }
 
-// joinerObserver records what the observer says of the call that joined the calls of others (the only one that
+// joinerObserver records the reason of each segment for the call that joined the calls of others (the only one that
 // coalesced lookups).
 type joinerObserver struct {
 	*resolver.Counters
 
 	reasons map[string]resolver.Reason
 	mu      sync.Mutex
-	failed  bool
 }
 
 func (o *joinerObserver) ObserveSegment(seg resolver.SegmentObservation) {
@@ -69,17 +68,56 @@ func (o *joinerObserver) ObserveSegment(seg resolver.SegmentObservation) {
 	o.reasons[seg.Segment] = seg.Failure
 }
 
-func (o *joinerObserver) ObserveCall(call resolver.CallObservation) {
-	o.Counters.ObserveCall(call)
+// leave runs a caller whose lookups join the calls of other callers, one for each name, and leaves while the call of
+// segHeld still waits, after the others ended. It returns the observer of the segments.
+func leave(t *testing.T, order []string) (*joinerObserver, *resolver.Counters) {
+	t.Helper()
 
-	if call.Coalesced == 0 {
-		return
+	store := &modeStore{gates: map[string]chan struct{}{}}
+	for _, name := range []string{segHeld, segLeft, segBroken} {
+		store.gates[name] = make(chan struct{})
 	}
 
-	o.mu.Lock()
-	defer o.mu.Unlock()
+	counters := &resolver.Counters{}
+	obs := &joinerObserver{Counters: counters, reasons: map[string]resolver.Reason{}}
+	res := newResolver(t, store, &resolver.Options{Observer: obs})
 
-	o.failed = call.Failed
+	// other callers have a call to the store in flight for each segment; the caller of the test joins them
+	var wg sync.WaitGroup
+
+	for _, name := range order {
+		wg.Go(func() { _ = res.Contains(t.Context(), []segment.Lookup{lk(name, idAlice)}) })
+	}
+
+	synctest.Wait()
+
+	lookups := make([]segment.Lookup, len(order))
+	for i, name := range order {
+		lookups[i] = lk(name, idAlice)
+	}
+
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+
+	flight, err := res.Begin(ctx, lookups)
+	require.NoError(t, err)
+	require.NotNil(t, flight)
+
+	for _, name := range order {
+		if name != segHeld {
+			close(store.gates[name]) // the call of the segment ends
+		}
+	}
+
+	synctest.Wait()
+
+	cancel() // the caller leaves, while the call of segHeld still waits
+
+	require.ErrorIs(t, flight.Wait(ctx), resolver.ErrWaiting)
+	close(store.gates[segHeld])
+	wg.Wait()
+
+	return obs, counters
 }
 
 // A caller that leaves while the others of its lookups are waiting keeps what happened to the lookups that were done:
@@ -90,10 +128,10 @@ func TestACallerThatLeavesCountsOnlyTheFailuresOfTheStore(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		wantReasons map[string]resolver.Reason
 		name        string
 		order       []string
-		wantReasons map[string]resolver.Reason
-		wantFailed  bool
+		wantFailed  uint64
 	}{
 		{
 			name:        "cancelled before the lookup the caller leaves",
@@ -108,19 +146,19 @@ func TestACallerThatLeavesCountsOnlyTheFailuresOfTheStore(t *testing.T) {
 		{
 			name:        "failed before the lookup the caller leaves",
 			order:       []string{segBroken, segHeld},
-			wantFailed:  true,
+			wantFailed:  2, // the call that failed, and the one that joined it
 			wantReasons: map[string]resolver.Reason{segBroken: resolver.ReasonStore, segHeld: resolver.ReasonWaiting},
 		},
 		{
 			name:        "failed after the lookup the caller leaves",
 			order:       []string{segHeld, segBroken},
-			wantFailed:  true,
+			wantFailed:  2, // the call that failed, and the one that joined it
 			wantReasons: map[string]resolver.Reason{segBroken: resolver.ReasonStore, segHeld: resolver.ReasonWaiting},
 		},
 		{
-			name:        "cancelled and failed",
-			order:       []string{segLeft, segHeld, segBroken},
-			wantFailed:  true,
+			name:       "cancelled and failed",
+			order:      []string{segLeft, segHeld, segBroken},
+			wantFailed: 2, // the call that failed, and the one that joined it
 			wantReasons: map[string]resolver.Reason{
 				segLeft: resolver.ReasonWaiting, segBroken: resolver.ReasonStore, segHeld: resolver.ReasonWaiting,
 			},
@@ -131,53 +169,12 @@ func TestACallerThatLeavesCountsOnlyTheFailuresOfTheStore(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
-				store := &modeStore{gates: map[string]chan struct{}{}}
-				for _, name := range []string{segHeld, segLeft, segBroken} {
-					store.gates[name] = make(chan struct{})
-				}
-
-				obs := &joinerObserver{Counters: &resolver.Counters{}, reasons: map[string]resolver.Reason{}}
-				res := newResolver(t, store, &resolver.Options{Observer: obs})
-
-				// other callers have a call to the store in flight for each segment; the caller of the test joins them
-				var wg sync.WaitGroup
-
-				for _, name := range tt.order {
-					wg.Go(func() { _ = res.Contains(t.Context(), []segment.Lookup{lk(name, idAlice)}) })
-				}
-
-				synctest.Wait()
-
-				lookups := make([]segment.Lookup, len(tt.order))
-				for i, name := range tt.order {
-					lookups[i] = lk(name, idAlice)
-				}
-
-				ctx, cancel := context.WithCancel(t.Context())
-				defer cancel()
-
-				flight, err := res.Begin(ctx, lookups)
-				require.NoError(t, err)
-				require.NotNil(t, flight)
-
-				for _, name := range tt.order {
-					if name != segHeld {
-						close(store.gates[name]) // the call of the segment ends
-					}
-				}
-
-				synctest.Wait()
-
-				cancel() // the caller leaves, while the call of segHeld still waits
-
-				require.ErrorIs(t, flight.Wait(ctx), resolver.ErrWaiting)
-				close(store.gates[segHeld])
-				wg.Wait()
+				obs, counters := leave(t, tt.order)
 
 				obs.mu.Lock()
 				defer obs.mu.Unlock()
 
-				assert.Equal(t, tt.wantFailed, obs.failed)
+				assert.Equal(t, tt.wantFailed, counters.Snapshot().Failed)
 				assert.Equal(t, tt.wantReasons, obs.reasons)
 			})
 		})
