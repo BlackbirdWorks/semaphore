@@ -49,7 +49,7 @@ func (f *fakeClient) B() valkey.Builder {
 	return valkey.Builder{}
 }
 
-func (f *fakeClient) Mode() valkey.ClientMode { return f.inner.Mode() }
+func (*fakeClient) Mode() valkey.ClientMode { return valkey.ClientModeStandalone }
 
 func (f *fakeClient) DoMulti(ctx context.Context, cmds ...valkey.Completed) []valkey.ValkeyResult {
 	if f.panics {
