@@ -3,7 +3,6 @@ package semaphore
 import (
 	"errors"
 	"log/slog"
-	"sync"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
@@ -19,6 +18,7 @@ const (
 
 var (
 	errNoRetrieverInThe = errors.New("no retriever in the configuration, impossible to get the flags")
+	errNilConfig        = errors.New("the configuration is nil")
 )
 
 // Config is the configuration of semaphore.
@@ -29,8 +29,6 @@ type Config struct {
 	// internalLogger is the logger used by the library everywhere
 	// this logger is a superset of the logging system to be able to migrate easily to slog.
 	internalLogger *slog.Logger
-	// offlineMutex is a mutex to protect the Offline field.
-	offlineMutex *sync.RWMutex
 	// LeveledLogger (optional) logger use by the library
 	// Default: No log
 	LeveledLogger *slog.Logger
@@ -123,9 +121,6 @@ type Config struct {
 // Initialize assigns defaults to the configuration.
 func (c *Config) Initialize() {
 	c.PollingInterval = adjustPollingInterval(c.PollingInterval)
-	if c.offlineMutex == nil {
-		c.offlineMutex = &sync.RWMutex{}
-	}
 
 	// initialize internal logger
 	c.internalLogger = nilguard.LoggerOrDiscard(c.LeveledLogger)
@@ -182,27 +177,14 @@ func (c *Config) GetDataExporters() []DataExporter {
 	return dataExporters
 }
 
-// SetOffline set Semaphore in offline mode.
+// SetOffline set Semaphore in offline mode. It is not safe to call from several goroutines at once: the Client of a
+// configuration has its own methods for that, and keeps its own state.
 func (c *Config) SetOffline(control bool) {
-	if c.offlineMutex == nil {
-		c.offlineMutex = &sync.RWMutex{}
-	}
-
-	c.offlineMutex.Lock()
-	defer c.offlineMutex.Unlock()
-
 	c.Offline = control
 }
 
-// IsOffline return if the Semaphore is in offline mode.
+// IsOffline return if the Semaphore is in offline mode. See [Config.SetOffline] for the use from several goroutines.
 func (c *Config) IsOffline() bool {
-	if c.offlineMutex == nil {
-		c.offlineMutex = &sync.RWMutex{}
-	}
-
-	c.offlineMutex.RLock()
-	defer c.offlineMutex.RUnlock()
-
 	return c.Offline
 }
 

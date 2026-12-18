@@ -296,6 +296,11 @@ func notifyVariation[T model.JSONType](
 	result model.VariationResult[T],
 ) {
 	if result.TrackEvents && client.featureEventDataExporter != nil {
+		// an evaluation without a context is evaluated with an empty one (see InternalFlag.Value): its event too
+		if ctx == nil {
+			ctx = ffcontext.NewEvaluationContext("")
+		}
+
 		// the event describes the context as it was evaluated: with the configured enrichment
 		// (only what the event reads is worth merging: the exporter metadata and the anonymous status).
 		if enrichment := client.evaluationEnrichment(); changesEventFields(enrichment) {

@@ -85,6 +85,9 @@ flagSets:
 - When a renewal fails, the relay keeps using the token that is still valid and tries again after 10 seconds. When the
   token has expired and the exchange still fails, the read fails like any other store outage: the flag sets keep the
   flags they served and the relay tries again at the next poll.
+- When GitHub answers a read with `401` (the token was revoked before it ended), the relay drops that token and asks
+  for a new one, then repeats the read once. Inside the 10 seconds after the last exchange it does not ask: that
+  read fails, and the next one after the pause gets a new token.
 - A first exchange that GitHub answers with `403` and a rate limit (no request left, or a `Retry-After`) is a retryable
   error, not a refusal.
 - A first exchange that GitHub refuses (`401`, `403`, `404` or `422`: a wrong key, App ID or installation ID) is
