@@ -307,7 +307,18 @@ func (q *queryContext) lookupSegments(lookups []segment.Lookup) segment.Status {
 	err := ctx.Err()
 	ended := err != nil
 
-	if !ended || q.answersWhenEnded() {
+	call := !ended
+
+	if ended {
+		var capsErr error
+
+		call, capsErr = q.answersWhenEnded()
+		if capsErr != nil {
+			err = capsErr // a provider that panicked in Capabilities is a failure of the provider, like the other panics
+		}
+	}
+
+	if call {
 		stale, err = q.callProvider(ctx, lookups)
 	}
 
@@ -349,9 +360,22 @@ func (q *queryContext) lookupSegments(lookups []segment.Lookup) segment.Status {
 	return status
 }
 
-// answersWhenEnded reports whether the provider answers from memory when the context of the request has ended.
-func (q *queryContext) answersWhenEnded() bool {
-	return q.segments != nil && q.segments.Capabilities().AnswersFromMemory
+// answersWhenEnded reports whether the provider answers from memory when the context of the request has ended. A panic
+// of Capabilities is an error, like the panic of any other method of the provider.
+func (q *queryContext) answersWhenEnded() (bool, error) {
+	if q.segments == nil {
+		return false, nil
+	}
+
+	var answers bool
+
+	err := guardProvider(func() error {
+		answers = q.segments.Capabilities().AnswersFromMemory
+
+		return nil
+	})
+
+	return answers && err == nil, err
 }
 
 // sanitize makes every state that is not one of the three constants Unknown.
@@ -366,32 +390,43 @@ func sanitize(lookups []segment.Lookup) {
 // errProviderPanic is the error of a provider that panicked.
 var errProviderPanic = errors.New("the segment provider panicked")
 
-// callProvider calls the provider, a panic being an error. Only the type of the panic value is reported: it can
-// hold identifiers.
-func (q *queryContext) callProvider(ctx context.Context, lookups []segment.Lookup) (bool, error) {
-	var (
-		stale bool
-		err   error
-	)
+// guardProvider runs a call of the provider, a panic being an error. Only the type of the panic value is reported: it
+// can hold identifiers.
+func guardProvider(work func() error) error {
+	var err error
 
 	func() {
 		defer func() {
 			if rec := recover(); rec != nil {
-				stale, err = false, fmt.Errorf("%w: %T", errProviderPanic, rec)
+				err = fmt.Errorf("%w: %T", errProviderPanic, rec)
 			}
 		}()
 
+		err = work()
+	}()
+
+	return err
+}
+
+// callProvider calls the provider, a panic being an error.
+func (q *queryContext) callProvider(ctx context.Context, lookups []segment.Lookup) (bool, error) {
+	var stale bool
+
+	err := guardProvider(func() error {
 		callErr := q.segments.Contains(ctx, lookups)
 		if callErr != nil {
-			err = fmt.Errorf("the segment provider failed: %w", callErr)
-
-			return
+			return fmt.Errorf("the segment provider failed: %w", callErr)
 		}
 
 		// Stale is part of the provider: a panic here is a provider that panicked, and is not trusted
 		reporter := q.segments.Capabilities().Stale
 		stale = reporter != nil && reporter.Stale()
-	}()
+
+		return nil
+	})
+	if err != nil {
+		stale = false
+	}
 
 	return stale, err
 }
