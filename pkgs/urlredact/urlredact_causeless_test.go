@@ -30,8 +30,9 @@ func (timeoutError) Error() string     { return "timed" }
 func (e timeoutError) Timeout() bool   { return e.timeout }
 func (e timeoutError) Temporary() bool { return e.temporary }
 
-// An error without a URL goes back as it is, and an error with one that holds a [net.OpError] without a cause (whose
-// text can not be read) is reduced without reading that text. Logging each of them writes a line.
+// A tree that holds a [net.OpError] without a cause (whose text can not be read, nor the text of a parent that does not
+// cache it) is replaced as a whole by [urlredact.ErrUnreadable]: no text of it is read and nothing of it stays
+// reachable. Logging each of them writes a line.
 func TestRedactURLError_ErrorWithoutACause(t *testing.T) {
 	t.Parallel()
 
@@ -39,12 +40,14 @@ func TestRedactURLError_ErrorWithoutACause(t *testing.T) {
 	rawURL := "https://user:" + password + "@h.example/a?sig=" + password
 
 	tests := []struct {
-		err      error
-		name     string
-		wantSame bool
+		err  error
+		name string
 	}{
-		{name: "a wrapper over it, no URL", err: fmt.Errorf(dialOp+": %w", &net.OpError{Op: dialOp}), wantSame: true},
-		{name: "it alone", err: &net.OpError{Op: dialOp}, wantSame: true},
+		{name: "a wrapper over it, no URL", err: fmt.Errorf(dialOp+": %w", &net.OpError{Op: dialOp})},
+		{name: "it alone", err: &net.OpError{Op: dialOp}},
+		{name: "a wrapper with the URL over it", err: fmt.Errorf("fetch %s: %w", rawURL, &net.OpError{Op: dialOp})},
+		{name: "a join of a URL text error and it", err: joined(errors.New("fetch "+rawURL), &net.OpError{})},
+		{name: "a lazy wrapper over it", err: &wrapped{err: &net.OpError{Op: dialOp}}},
 		{name: "a URL error over it", err: &url.Error{Op: get, URL: rawURL, Err: &net.OpError{Op: dialOp}}},
 		{
 			name: "a wrapper of a URL error over it",
@@ -60,17 +63,19 @@ func TestRedactURLError_ErrorWithoutACause(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			var got error
+			var (
+				got, gotPath error
+				text         string
+			)
 
 			require.NotPanics(t, func() { got = urlredact.RedactURLError(tt.err) })
-			require.NotPanics(t, func() { _ = urlredact.ErrorText(tt.err) })
+			require.NotPanics(t, func() { gotPath = urlredact.RedactSecretPathError(tt.err) })
+			require.NotPanics(t, func() { text = urlredact.ErrorText(tt.err) })
 
-			if tt.wantSame {
-				assert.Same(t, tt.err, got)
-			} else {
-				assert.NotContains(t, urlredact.ErrorText(tt.err), password)
-				assert.NotContains(t, fmt.Sprintf("%v %+v %#v", got, got, got), password)
-			}
+			require.ErrorIs(t, got, urlredact.ErrUnreadable)
+			require.ErrorIs(t, gotPath, urlredact.ErrUnreadable)
+			assert.Equal(t, urlredact.ErrUnreadable.Error(), text)
+			assert.NotContains(t, fmt.Sprintf("%v %+v %#v", got, got, got), password)
 
 			for _, format := range []string{protocol.FormatJSON, "logfmt"} {
 				var out bytes.Buffer

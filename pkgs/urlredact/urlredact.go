@@ -9,9 +9,10 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/errtree"
 )
 
-// causelessText is the text that stands for an error whose own text can not be read: it holds a [net.OpError] without a
-// cause, whose Error method dereferences the nil cause.
-const causelessText = "an error without a cause"
+// ErrUnreadable replaces a whole error tree that holds a [net.OpError] without a cause: its Error method dereferences
+// the nil cause, and so does the Error method of any parent that does not cache its text, so no text of such a tree is
+// read.
+var ErrUnreadable = errors.New("an error whose text can not be read (a net.OpError without a cause)")
 
 var (
 	errInvalidURL              = errors.New("invalid URL")
@@ -40,8 +41,8 @@ var schemeStart = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.\-]*://`)
 // replacing node has Timeout and Temporary exactly when the node it replaces has them, and answers as it does. A
 // replaced node is not reachable: [errors.Is] with the original [*url.Error] that held a URL with a secret is false,
 // and neither is [errors.As] for a replaced node or for a typed error above it (only the safe nodes below stay
-// reachable, sentinels included). An error with no URL to reduce is returned as it is, and so is an error whose text
-// can not be read ([net.OpError] without a cause).
+// reachable, sentinels included). An error with no URL to reduce is returned as it is. A tree that holds a
+// [net.OpError] without a cause anywhere is replaced as a whole by [ErrUnreadable]: none of its text is read.
 func RedactURLError(err error) error {
 	return redactError(err, false)
 }
@@ -53,12 +54,7 @@ func ErrorText(err error) string {
 		return ""
 	}
 
-	cleaned := RedactURLError(err)
-	if errtree.Causeless(cleaned) {
-		return causelessText
-	}
-
-	return cleaned.Error()
+	return RedactURLError(err).Error()
 }
 
 // RedactSecretPathError is [RedactURLError] for a kind whose URL path is the secret: only the scheme and the host of
@@ -68,6 +64,10 @@ func RedactSecretPathError(err error) error {
 }
 
 func redactError(err error, hostOnly bool) error {
+	if errtree.Causeless(err) {
+		return ErrUnreadable
+	}
+
 	if !mayHoldURL(err) {
 		return err
 	}
@@ -79,7 +79,7 @@ func redactError(err error, hostOnly bool) error {
 
 // mayHoldURL is the first check, as cheap as it can be: an error has nothing to reduce when no node of its tree is a
 // [*url.Error] and no node whose text can be read quotes a URL. Every node is asked, not only the top one: a wrapper
-// may show a text of its own and hide a cause that quotes a URL. The text of a node that can not be read is not read.
+// may show a text of its own and hide a cause that quotes a URL.
 func mayHoldURL(err error) bool {
 	if err == nil {
 		return false
@@ -90,7 +90,7 @@ func mayHoldURL(err error) bool {
 	}
 
 	return errtree.Any(err, func(node error) bool {
-		return !errtree.Causeless(node) && strings.Contains(node.Error(), "://")
+		return strings.Contains(node.Error(), "://")
 	})
 }
 
@@ -114,16 +114,6 @@ func clean(err error, hostOnly bool) (bool, error) {
 	for i, kid := range kids {
 		changed[i], cleaned[i] = clean(kid, hostOnly)
 		anyChanged = anyChanged || changed[i]
-	}
-
-	if errtree.Causeless(err) {
-		// the text of err can not be read: it stays as it is, unless a node under it was replaced, and then it is
-		// replaced as well, with a text that shows nothing of the tree
-		if !anyChanged {
-			return false, err
-		}
-
-		return true, newTextError(err, causelessText, cleaned, multi)
 	}
 
 	msg := err.Error()
@@ -189,7 +179,7 @@ func cleanURLError(urlErr *url.Error, hostOnly bool) (bool, error) {
 	causeChanged, cause := clean(urlErr.Err, hostOnly)
 
 	// the redirect target is quoted, possibly without a scheme.
-	if urlErr.Err != nil && !errtree.Causeless(urlErr.Err) && strings.Contains(urlErr.Err.Error(), "Location header") {
+	if urlErr.Err != nil && strings.Contains(urlErr.Err.Error(), "Location header") {
 		cause, causeChanged = errInvalidLocationHeaderIn, true
 	}
 
