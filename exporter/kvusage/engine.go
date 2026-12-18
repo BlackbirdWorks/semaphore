@@ -284,6 +284,7 @@ func (e *Engine) open(cfg *Config) (*clientConn, error) {
 		e.client = wrapped
 		e.checkRole = true
 		e.announce.Store(cfg.Announce != nil)
+
 		keep = wrapped
 	}
 

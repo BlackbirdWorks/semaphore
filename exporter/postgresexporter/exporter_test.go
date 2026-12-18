@@ -286,7 +286,7 @@ func TestExporter_Export_Setup(t *testing.T) {
 			wantErr: usagefold.ErrBadRecord,
 		},
 		{
-			name: "after close", mutate: func(e *postgresexporter.Exporter) { require.NoError(t, e.Close()) },
+			name: "after close", mutate: func(e *postgresexporter.Exporter) { e.Close() },
 			wantErr: postgresexporter.ErrClosed,
 		},
 	}
@@ -322,13 +322,13 @@ func TestExporter_Close(t *testing.T) {
 	conn := &stub{}
 	exp := newExporter(conn, &dials, newClock(now()))
 
-	require.NoError(t, exp.Close(), "close before any client was made")
+	exp.Close() // before any client was made
 	assert.True(t, exp.IsBulk())
 
 	exp = newExporter(conn, &dials, newClock(now()))
 	require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{usageEvent("a", "f", 1, now())}))
-	require.NoError(t, exp.Close())
-	require.NoError(t, exp.Close(), "a second close")
+	exp.Close()
+	exp.Close() // a second close does nothing
 
 	assert.Equal(t, 1, strings.Count(strings.Join(conn.kinds(), " "), "close"), "the client is closed once")
 }
@@ -485,7 +485,7 @@ func TestNewQuerier(t *testing.T) {
 	require.ErrorIs(t, err, store.ErrUnavailable)
 	assert.NotContains(t, err.Error(), "127.0.0.1")
 	assert.NotContains(t, err.Error(), "5432")
-	require.NoError(t, exp.Close(), "closing closes the pool")
+	exp.Close() // closing closes the pool
 }
 
 // TestSchemaInGuide: the statements that the guide tells the operator to run are the ones the tests create the tables

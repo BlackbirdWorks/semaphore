@@ -61,6 +61,7 @@ func TestEncodeRetentions_Bytes(t *testing.T) {
 	value, err := layout.EncodeRetentions(time.Hour, 24*time.Hour, 0, stamp)
 	require.NoError(t, err)
 	// the order of the members is part of the note: other replicas compare the text
-	assert.Equal(t, `{"updatedAt":"2099-06-15T11:00:00Z","hourlySeconds":3600,"dailySeconds":86400,`+
-		`"lastUsedSeconds":0,"version":1}`, value)
+	want := `{"updatedAt":"2099-06-15T11:00:00Z","hourlySeconds":3600,"dailySeconds":86400,` +
+		`"lastUsedSeconds":0,"version":1}`
+	assert.Equal(t, want, value)
 }

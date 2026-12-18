@@ -14,12 +14,12 @@ import (
 
 // gatedDial gives a Dial whose first call tells it is running and blocks until release is closed; the calls after the
 // first answer at once with second.
-func gatedDial(first, second kvusage.Client) (dial func() (kvusage.Client, error), dialing, release chan struct{}) {
-	dialing, release = make(chan struct{}), make(chan struct{})
+func gatedDial(first, second kvusage.Client) (func() (kvusage.Client, error), chan struct{}, chan struct{}) {
+	dialing, release := make(chan struct{}), make(chan struct{})
 
 	var calls atomic.Int32
 
-	dial = func() (kvusage.Client, error) {
+	dial := func() (kvusage.Client, error) {
 		if calls.Add(1) == 1 {
 			close(dialing)
 			<-release

@@ -28,6 +28,8 @@ const (
 	connControl       = "control"
 	textExp           = "1e3"
 	textTrue          = "true"
+	nameANumber       = "a number"
+	nameEmpty         = "empty"
 	textDate          = "2026-01-01"
 	keyFloat          = "float"
 	resultOK          = "ok 2"

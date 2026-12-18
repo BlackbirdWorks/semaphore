@@ -96,7 +96,7 @@ func (d *databases) storeOn(t *testing.T, lastUsedRetention time.Duration) (*pos
 	}
 
 	// the pool is closed by the cleanup of openPool, after the exporter: the exporter must not close it first
-	t.Cleanup(func() { assert.NoError(t, exp.Close()) })
+	t.Cleanup(exp.Close)
 
 	reader, err := postgresstore.New(pool.Query, postgresstore.WithNow(readNow))
 	require.NoError(t, err)
@@ -173,7 +173,7 @@ func TestStore_RealServer_Expiry(t *testing.T) {
 		HourlyRetention: time.Hour, DailyRetention: 2 * time.Hour, LastUsedRetention: 3 * time.Hour,
 	}
 
-	t.Cleanup(func() { assert.NoError(t, exp.Close()) })
+	t.Cleanup(exp.Close)
 
 	reader, err := postgresstore.New(pool.Query, postgresstore.WithNow(clock.Now))
 	require.NoError(t, err)

@@ -22,7 +22,7 @@ var _ Cache = (*InMemoryCache)(nil)
 type InMemoryCache struct {
 	// Flags are the flags by key. A flag of the map is shared by every reader: it must be treated
 	// as read-only once it is in the map.
-	Flags  map[string]*flagdef.InternalFlag
+	Flags map[string]*flagdef.InternalFlag
 	// Service validates the flags that are added, and keeps the parses of their queries.
 	Service *flagdef.Service
 }

@@ -6,11 +6,13 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/cache"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
@@ -220,42 +222,41 @@ func TestCopy(t *testing.T) {
 func TestCopy_SharesNothingWithTheCache(t *testing.T) {
 	t.Parallel()
 
-	c := cache.NewInMemoryCache(flagdef.NewService())
-	c.Init(t.Context(), map[string]dto.DTO{
-		fixtures.PlaceholderTest: {
-			Variations: &map[string]*any{
-				fixtures.VariationTrue:    new(any(fixtures.TrueLiteral)),
-				fixtures.VariationFalse:   new(any(fixtures.FalseLiteral)),
-				fixtures.VariationDefault: new(any(fixtures.FlagsetDefault)),
-			},
-			DefaultRule: &flagdef.Rule{
-				Name:        new(fixtures.RuleDefault),
-				Percentages: &map[string]float64{fixtures.VariationTrue: 40, fixtures.VariationFalse: 60},
-			},
-		},
-	})
+	flags, err := dto.ConvertToFlagStruct([]byte(`my-flag:
+  variations: {on: true, off: false}
+  defaultRule:
+    percentage: {on: 40, off: 60}
+`), protocol.FormatYAML)
+	require.NoError(t, err)
 
-	got := c.Copy(t.Context())
+	memory := cache.NewInMemoryCache(flagdef.NewService())
+	memory.Init(t.Context(), flags)
 
-	want := c.Flags[fixtures.PlaceholderTest]
-	have := got.Flags[fixtures.PlaceholderTest]
+	got := memory.Copy(t.Context())
+
+	want := memory.Flags["my-flag"]
+	have := got.Flags["my-flag"]
+	require.NotNil(t, have)
 	assert.NotSame(t, want, have)
 	assert.NotSame(t, want.Variations, have.Variations)
 	assert.NotSame(t, want.DefaultRule, have.DefaultRule)
-	assert.NotSame(t, (*want.Variations)[fixtures.VariationTrue], (*have.Variations)[fixtures.VariationTrue])
+	assert.NotSame(t, (*want.Variations)["on"], (*have.Variations)["on"])
 	assert.Equal(t, *want.Variations, *have.Variations)
 }
 
 func TestInit_LogsAnInvalidFlagThroughTheLoggerOfTheContext(t *testing.T) {
 	t.Parallel()
 
+	flags, err := dto.ConvertToFlagStruct([]byte("bad-flag: {}\n"), protocol.FormatYAML)
+	require.NoError(t, err)
+
 	logs := &bytes.Buffer{}
 	ctx := logctx.With(t.Context(), slog.New(slog.NewTextHandler(logs, nil)))
 
-	c := cache.NewInMemoryCache(flagdef.NewService())
-	c.Init(ctx, map[string]dto.DTO{"bad-flag": {}})
+	memory := cache.NewInMemoryCache(flagdef.NewService())
+	memory.Init(ctx, flags)
 
-	assert.Empty(t, c.Flags)
+	assert.Empty(t, memory.Flags)
 	assert.Contains(t, logs.String(), "[cache] invalid configuration for flag")
 	assert.Contains(t, logs.String(), "key=bad-flag")
 }

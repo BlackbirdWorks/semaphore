@@ -23,21 +23,21 @@ func TestUTCTime_UnmarshalJSON_Forms(t *testing.T) {
 		wantErr bool
 	}{
 		{name: "zulu", data: `"2026-01-02T03:04:05Z"`, want: utcZulu},
-		{name: "offset", data: `"2026-01-02T03:04:05+02:00"`, want: "2026-01-02T01:04:05Z"},
+		{name: "offset", data: `"2026-01-02T03:04:05+02:00"`, want: utcOffsetZulu},
 		{name: "negative offset", data: `"2026-01-02T03:04:05-05:30"`, want: "2026-01-02T08:34:05Z"},
 		{name: "no zone is UTC", data: `"2026-01-02T03:04:05"`, want: utcZulu},
 		{name: "space separator", data: `"2026-01-02 03:04:05"`, want: utcZulu},
-		{name: "day only", data: `"2026-01-02"`, want: "2026-01-02T00:00:00Z"},
+		{name: "day only", data: `"2026-01-02"`, want: utcDayMidnight},
 		{name: "fractional seconds", data: `"2026-01-02T03:04:05.25Z"`, want: "2026-01-02T03:04:05.25Z"},
 		{name: "fractional seconds without a zone", data: `"2026-01-02T03:04:05.5"`, want: "2026-01-02T03:04:05.5Z"},
 		{name: "lower case t and z", data: `"2026-01-02t03:04:05z"`, wantErr: true},
 		{name: "escaped colon", data: `"2026-01-02T03:04:05Z"`, want: utcZulu},
 		{name: "surrounding space", data: " \"2026-01-02T03:04:05Z\"\n", want: utcZulu},
-		{name: "a number", data: `1767323045`, wantErr: true},
-		{name: "null", data: `null`, wantErr: true},
+		{name: nameANumber, data: `1767323045`, wantErr: true},
+		{name: textNull, data: `null`, wantErr: true},
 		{name: "an object", data: `{`, wantErr: true},
 		{name: "a text that is no date", data: `"yesterday"`, wantErr: true},
-		{name: "empty", data: ``, wantErr: true},
+		{name: nameEmpty, data: ``, wantErr: true},
 		{name: "unterminated", data: `"2026-01-02`, wantErr: true},
 	}
 

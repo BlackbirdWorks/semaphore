@@ -16,12 +16,12 @@ import (
 
 // gatedDial returns a Dial whose first call tells it is running and blocks until release is closed. The calls after
 // the first answer at once with a second stub.
-func gatedDial(first, second *stub) (dial func() (postgresexporter.Querier, error), dialing, release chan struct{}) {
-	dialing, release = make(chan struct{}), make(chan struct{})
+func gatedDial(first, second *stub) (func() (postgresexporter.Querier, error), chan struct{}, chan struct{}) {
+	dialing, release := make(chan struct{}), make(chan struct{})
 
 	var calls atomic.Int32
 
-	dial = func() (postgresexporter.Querier, error) {
+	dial := func() (postgresexporter.Querier, error) {
 		if calls.Add(1) == 1 {
 			close(dialing)
 			<-release
@@ -52,13 +52,12 @@ func TestExporter_CloseDoesNotWaitForTheDial(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 
-	closed := make(chan error, 1)
+	closed := make(chan struct{})
 
-	go func() { closed <- exp.Close() }()
+	go func() { exp.Close(); close(closed) }()
 
 	select {
-	case err := <-closed:
-		require.NoError(t, err)
+	case <-closed:
 	case <-ctx.Done():
 		close(release)
 		require.FailNow(t, "Close waited for the dial")

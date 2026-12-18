@@ -70,8 +70,8 @@ type Exporter struct {
 // IsBulk reports true: the records are written once for each flush.
 func (*Exporter) IsBulk() bool { return true }
 
-// Close closes the client, if one was made. Exports after it fail with [ErrClosed].
-func (e *Exporter) Close() error {
+// Close closes the client, if one was made. Exports after it fail with [ErrClosed]; a second Close does nothing.
+func (e *Exporter) Close() {
 	e.mu.Lock()
 
 	e.closed = true
@@ -85,8 +85,6 @@ func (e *Exporter) Close() error {
 	if client != nil {
 		client.Close()
 	}
-
-	return nil
 }
 
 // Export writes the records in one transaction, then deletes the expired rows when the last delete is an hour old.
@@ -114,43 +112,40 @@ func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent
 		return nil
 	}
 
-	client, err := e.connect()
-	if err != nil {
-		return err
-	}
+	return e.connect(func(client Querier) error {
+		stmts, skipped := names.upserts(batch)
+		e.noteSkipped(ctx, skipped)
 
-	stmts, skipped := names.upserts(batch)
-	e.noteSkipped(ctx, skipped)
-
-	if len(stmts) > 0 {
-		err = boundedWith(ctx, client, e.flushTimeout(), stmts)
-		if err != nil {
-			return fmt.Errorf("%w: %w", ErrWrite, errorClass(err))
+		if len(stmts) > 0 {
+			writeErr := boundedWith(ctx, client, e.flushTimeout(), stmts)
+			if writeErr != nil {
+				return fmt.Errorf("%w: %w", ErrWrite, errorClass(writeErr))
+			}
 		}
-	}
 
-	e.prune(ctx, client, names, now)
+		e.prune(ctx, client, names, now)
 
-	return nil
+		return nil
+	})
 }
 
-// connect returns the client, made when there is none. The lock is held to read and to set the client, never while
-// the dial runs: a slow database must not hold [Exporter.Close]. When Close came during the dial, or another flush
-// made a client first, the client made here is closed and the other result is used.
-func (e *Exporter) connect() (Querier, error) {
+// connect runs use with the client, made when there is none. The lock is held to read and to set the client, never
+// while the dial runs: a slow database must not hold [Exporter.Close]. When Close came during the dial, or another
+// flush made a client first, the client made here is closed and the other result is used.
+func (e *Exporter) connect(use func(Querier) error) error {
 	e.mu.Lock()
 
 	if e.closed {
 		e.mu.Unlock()
 
-		return nil, ErrClosed
+		return ErrClosed
 	}
 
 	if e.client != nil {
 		client := e.client
 		e.mu.Unlock()
 
-		return client, nil
+		return use(client)
 	}
 
 	e.mu.Unlock()
@@ -158,7 +153,7 @@ func (e *Exporter) connect() (Querier, error) {
 	made, err := e.Dial()
 	if err != nil {
 		// the error of the dial may quote the connection string: only its class is kept
-		return nil, fmt.Errorf("postgresexporter: connect: %w", errorClass(err))
+		return fmt.Errorf("postgresexporter: connect: %w", errorClass(err))
 	}
 
 	e.mu.Lock()
@@ -184,7 +179,11 @@ func (e *Exporter) connect() (Querier, error) {
 		made.Close()
 	}
 
-	return keep, loseErr
+	if loseErr != nil {
+		return loseErr
+	}
+
+	return use(keep)
 }
 
 func (e *Exporter) flushTimeout() time.Duration {

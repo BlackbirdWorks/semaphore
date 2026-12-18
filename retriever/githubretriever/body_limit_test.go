@@ -12,6 +12,12 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/mock"
 )
 
+// flagsFile is the path of the flag file the tests of this package ask for.
+const (
+	flagsFile = "flags.yaml"
+	repoSlug  = "org/repo"
+)
+
 // TestRetriever_Retrieve_BodyLimit is the answer to a body at the limit of [shared.MaxBodyBytes] and to one byte more.
 func TestRetriever_Retrieve_BodyLimit(t *testing.T) {
 	t.Parallel()
@@ -30,7 +36,7 @@ func TestRetriever_Retrieve_BodyLimit(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			ret := githubretriever.Retriever{RepositorySlug: "org/repo", FilePath: "flags.yaml"}
+			ret := githubretriever.Retriever{RepositorySlug: repoSlug, FilePath: flagsFile}
 			ret.SetHTTPClient(mock.BodyHTTP{Size: tt.size})
 
 			got, err := ret.Retrieve(t.Context())

@@ -47,7 +47,7 @@ func TestWithStop(t *testing.T) {
 				synctest.Wait()
 				tt.end(stop, cancelParent, cancel)
 
-				assert.Error(t, <-done, "the wait ends at once")
+				require.Error(t, <-done, "the wait ends at once")
 				assert.Error(t, ctx.Err())
 			})
 		})
