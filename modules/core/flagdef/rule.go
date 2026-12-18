@@ -714,18 +714,22 @@ func (r *Rule) getVariationFromProgressiveRollout(
 	}
 
 	endPercentage *= PercentageMultiplier
-	nbSec := r.ProgressiveRollout.End.Date.Unix() - r.ProgressiveRollout.Initial.Date.Unix()
+	// The durations are exact: a ramp that starts and ends inside one second (isValid only asks for the end after the
+	// beginning) has a total above zero, where whole seconds would divide by zero.
+	total := r.ProgressiveRollout.End.Date.Sub(r.ProgressiveRollout.Initial.Date.Time).Seconds()
 	percentage := endPercentage - initialPercentage
-	percentPerSec := percentage / float64(nbSec)
 
 	var currentPercentage float64
 	// Cap the percentage at endPercentage if evaluation date is at or after end date
 	if !evaluationDate.Before(r.ProgressiveRollout.End.Date.Time) {
 		currentPercentage = endPercentage
 	} else {
-		c := evaluationDate.Unix() - r.ProgressiveRollout.Initial.Date.Unix()
-		currentPercentage = float64(c)*percentPerSec + initialPercentage
+		elapsed := evaluationDate.Sub(r.ProgressiveRollout.Initial.Date.Time).Seconds()
+		currentPercentage = elapsed*(percentage/total) + initialPercentage
 	}
+
+	// The ramp never leaves [0, 100]: whatever the steps hold, the conversion below is of a number in range.
+	currentPercentage = min(max(currentPercentage, 0), 100*PercentageMultiplier)
 
 	// The percentage represents how many users get the END variation
 	// Users with hash < currentPercentage get END variation
