@@ -299,6 +299,10 @@ func (s *Store) knows(file string, set *deltaset.Set) func(key string, listed in
 		s.mu.Lock()
 		defer s.mu.Unlock()
 
+		if !s.current(file, set) {
+			return false // an orphaned pass: the marks are those of the set the file has now, so read the item
+		}
+
 		at, bad := s.unreadable[file][key]
 
 		return bad && at == listed

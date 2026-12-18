@@ -251,6 +251,7 @@ type Store struct {
 	headers        map[string]string
 	authorize      func(ctx context.Context, client *http.Client) (string, error)
 	reject         func(authorization string)
+	denied         error // the last 401 that dropped the credential, while no new credential could be had; under mu
 	now            func() time.Time
 	client         *http.Client
 	origin         string
@@ -516,7 +517,7 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 
 		auth, authErr = s.authorize(ctx, s.client)
 		if authErr != nil {
-			return objectstore.Object{}, asFetchError(authErr)
+			return objectstore.Object{}, s.authFailure(authErr)
 		}
 
 		httpReq.Header.Set("Authorization", auth)
@@ -531,6 +532,8 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 		obj, err = s.retryRefused(ctx, httpReq, auth, req, err)
 	}
 
+	s.remember(err, auth != "" && s.reject != nil)
+
 	if errors.Is(err, ErrHTTPDirectory) {
 		return objectstore.Object{}, &objectstore.FetchError{
 			Err: fmt.Errorf("%w: %q", ErrHTTPDirectory, req.Key), Reason: objectstore.ReasonDenied,
@@ -538,6 +541,35 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 	}
 
 	return obj, err
+}
+
+// authFailure is the error of a read that has no credential. While the source pauses its exchanges after a 401 dropped
+// the credential, the answer is that 401: what the server said is more useful than "not due yet", and a source that
+// answers 401 for another reason than a revoked token keeps saying so.
+func (s *Store) authFailure(authErr error) error {
+	if errors.Is(authErr, ErrGitHubAppExchangePaused) {
+		s.mu.Lock()
+		denied := s.denied
+		s.mu.Unlock()
+
+		if denied != nil {
+			return denied
+		}
+	}
+
+	return asFetchError(authErr)
+}
+
+// remember keeps the 401 of a read that had a credential to drop, and forgets it after any other answer.
+func (s *Store) remember(err error, dropsCredential bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if dropsCredential && errors.Is(err, errUnauthorized) {
+		s.denied = err
+	} else {
+		s.denied = nil
+	}
 }
 
 // fetchAgain is one fetch, repeated without a condition when the answer came from another address than the validator

@@ -79,14 +79,22 @@ func (s *Store) where(file string) []slog.Attr {
 
 // reportLeftOut logs what a full read left out of the file, once when it appears or when the count changes.
 func (s *Store) reportLeftOut(ctx context.Context, file string, set *deltaset.Set, notFlag int) {
+	s.mu.Lock()
+
 	if !s.current(file, set) {
+		s.mu.Unlock()
+
 		return // an orphaned pass: the file has a set of its own now
 	}
+
+	change := s.leftOut.Observe(file, notFlag, 0)
+
+	s.mu.Unlock()
 
 	logger := logctx.From(ctx)
 	where := s.where(file)
 
-	switch s.leftOut.Observe(file, notFlag, 0) {
+	switch change {
 	case storekit.LeftOutSame:
 	case storekit.LeftOutCleared:
 		logger.LogAttrs(ctx, slog.LevelInfo, "dynamodb file: no items are left out any more", where...)

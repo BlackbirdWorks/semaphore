@@ -262,6 +262,53 @@ func TestGitHubApp_RevokedInstallationToken(t *testing.T) {
 	}
 }
 
+// TestGitHubApp_DeniedInsideThePause: a source that answers 401 to every request, not for a revoked token, keeps
+// saying that it denies the read: the reads inside the pause between two exchanges return the denial, not the pause.
+// GitHub is called once for the exchange and once for the refused read, however many reads follow.
+func TestGitHubApp_DeniedInsideThePause(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		reads        int
+		wantRequests int
+	}{
+		{name: "one read in the pause", reads: 1, wantRequests: 2},
+		{name: "two reads in the pause", reads: 2, wantRequests: 2},
+		{name: "twenty reads in the pause", reads: 20, wantRequests: 2},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			env := startApp(t, "", nil)
+
+			_, err := env.get(t.Context())
+			require.NoError(t, err)
+
+			// every later request is refused, with any token
+			env.fake.RequireToken(appToken(1000))
+			env.clock.Advance(time.Second)
+
+			for range tt.reads {
+				_, err = env.get(t.Context())
+				require.ErrorIs(t, err, httpstore.ErrHTTPAuth)
+				require.NotErrorIs(t, err, httpstore.ErrGitHubAppExchange)
+
+				var fetch *objectstore.FetchError
+
+				require.ErrorAs(t, err, &fetch)
+				assert.Equal(t, objectstore.ReasonDenied, fetch.Reason)
+				assert.NotContains(t, err.Error(), appToken(1))
+			}
+
+			assert.Len(t, env.fake.Exchanges(), 1, "one exchange for the whole pause")
+			assert.Len(t, env.fake.Requests(), tt.wantRequests, "the refused read is the only one that reached the server")
+		})
+	}
+}
+
 func TestGitHubApp_JWT(t *testing.T) {
 	t.Parallel()
 
