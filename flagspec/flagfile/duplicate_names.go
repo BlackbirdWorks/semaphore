@@ -190,11 +190,13 @@ func yamlDuplicates(data []byte) []FlagError {
 	return yamlWalk(doc.Content[0], nil, nil)
 }
 
+// yamlWalk lists the repeated keys under node. path is one buffer for the whole walk: a name is pushed before the
+// walk of what it holds and popped after, and the path of an error is a copy of it.
 func yamlWalk(node *yaml.Node, path []string, out []FlagError) []FlagError {
 	switch node.Kind {
 	case yaml.SequenceNode:
 		for i, item := range node.Content {
-			out = yamlWalk(item, append(slices.Clone(path), strconv.Itoa(i)), out)
+			out = yamlWalk(item, append(path, strconv.Itoa(i)), out)
 		}
 	case yaml.MappingNode:
 		seen := make(map[string]bool, len(node.Content)/pairSize)
@@ -205,18 +207,19 @@ func yamlWalk(node *yaml.Node, path []string, out []FlagError) []FlagError {
 				continue
 			}
 
-			here := append(slices.Clone(path), key.Value)
+			path = append(path, key.Value)
 
 			// the YAML reader compares the text of the keys, not their tags: 1 and "1" are the same key. The keys that
 			// are null (~, null) are not compared as one: the reader takes them as they are written
 			id := key.Value
 
 			if seen[id] {
-				out = append(out, duplicateError(here, key.Line, 0))
+				out = append(out, duplicateError(slices.Clone(path), key.Line, 0))
 			}
 
 			seen[id] = true
-			out = yamlWalk(value, here, out)
+			out = yamlWalk(value, path, out)
+			path = path[:len(path)-1]
 		}
 	case yaml.DocumentNode, yaml.ScalarNode, yaml.AliasNode:
 	}

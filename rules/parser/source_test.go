@@ -10,63 +10,49 @@ import (
 )
 
 const (
+	customValue        = "custom"
 	rulePlanPro        = `plan eq "pro"`
 	rulePlanAndSegment = `plan eq "pro" and targetingKey in segment("s")`
 	planFree           = "free"
+	ruleKeyK1          = `key eq "k1"`
 )
-
-// layeredSource is a Source that is not a map: it answers a name from its own values first, then from the base.
-type layeredSource struct {
-	top  map[string]any
-	base map[string]any
-}
-
-func (s layeredSource) Attribute(name string) any {
-	if value, ok := s.top[name]; ok {
-		return value
-	}
-
-	return s.base[name]
-}
 
 func TestSource_ProcessSource(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		source parser.Source
 		name   string
 		rule   string
+		source parser.Source
 		want   bool
 	}{
 		{
 			name: "map source hit", rule: rulePlanPro, want: true,
-			source: parser.MapSource{attrPlan: planPro},
+			source: parser.Source{Attrs: map[string]any{attrPlan: planPro}},
 		},
 		{
 			name: "map source miss", rule: rulePlanPro, want: false,
-			source: parser.MapSource{attrPlan: planFree},
+			source: parser.Source{Attrs: map[string]any{attrPlan: planFree}},
 		},
 		{
 			name: "nil map source", rule: rulePlanPro, want: false,
-			source: parser.MapSource(nil),
+			source: parser.Source{},
 		},
 		{
 			name: "layered source reads the top first", rule: `plan eq "pro" and age gt 18`, want: true,
-			source: layeredSource{
-				top: map[string]any{attrPlan: planPro}, base: map[string]any{attrAge: 30, attrPlan: "x"},
-			},
+			source: parser.Source{Attrs: map[string]any{attrPlan: planPro, attrAge: 30}},
 		},
 		{
-			name: "layered source falls to the base", rule: rulePlanPro, want: true,
-			source: layeredSource{top: map[string]any{}, base: map[string]any{attrPlan: planPro}},
+			name: "map source of one name", rule: rulePlanPro, want: true,
+			source: parser.Source{Attrs: map[string]any{attrPlan: planPro}},
 		},
 		{
 			name: "nested map is read from the first segment", rule: `user.plan eq "pro"`, want: true,
-			source: layeredSource{top: map[string]any{attrUser: map[string]any{attrPlan: planPro}}},
+			source: parser.Source{Attrs: map[string]any{attrUser: map[string]any{attrPlan: planPro}}},
 		},
 		{
 			name: "int and float compare equal", rule: `age eq 30`, want: true,
-			source: parser.MapSource{attrAge: 30.0},
+			source: parser.Source{Attrs: map[string]any{attrAge: 30.0}},
 		},
 	}
 
@@ -77,7 +63,7 @@ func TestSource_ProcessSource(t *testing.T) {
 			eval, err := parser.NewEvaluator(tt.rule)
 			require.NoError(t, err)
 
-			got, err := eval.ProcessSource(tt.source)
+			got, err := eval.ProcessSource(&tt.source)
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, got)
 		})
@@ -88,7 +74,7 @@ func TestSource_ProcessSegmentsSource(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		source parser.Source
+		attrs  map[string]any
 		name   string
 		rule   string
 		states []parser.SegmentState
@@ -96,17 +82,17 @@ func TestSource_ProcessSegmentsSource(t *testing.T) {
 	}{
 		{
 			name: "member", rule: ruleSegmentS, want: parser.MatchYes,
-			source: layeredSource{top: map[string]any{attrTargetingKey: "k"}},
+			attrs:  map[string]any{attrTargetingKey: "k"},
 			states: []parser.SegmentState{parser.SegmentMember},
 		},
 		{
 			name: "not member", rule: ruleSegmentS, want: parser.MatchNo,
-			source: parser.MapSource{attrTargetingKey: "k"},
+			attrs:  map[string]any{attrTargetingKey: "k"},
 			states: []parser.SegmentState{parser.SegmentNotMember},
 		},
 		{
 			name: "unknown", rule: ruleSegmentS, want: parser.MatchUnknown,
-			source: parser.MapSource{attrTargetingKey: "k"},
+			attrs:  map[string]any{attrTargetingKey: "k"},
 			states: []parser.SegmentState{parser.SegmentUnknown},
 		},
 	}
@@ -115,15 +101,17 @@ func TestSource_ProcessSegmentsSource(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
+			source := parser.MapSource(tt.attrs)
+
 			eval, err := parser.NewEvaluator(tt.rule)
 			require.NoError(t, err)
 
-			got, err := eval.ProcessSegmentsSource(tt.source, tt.states)
+			got, err := eval.ProcessSegmentsSource(&source, tt.states)
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, got)
 
 			// the map form of the same attributes gives the same answer
-			if items, ok := tt.source.(parser.MapSource); ok {
+			if items := tt.attrs; items != nil {
 				again, mapErr := eval.ProcessSegments(items, tt.states)
 				require.NoError(t, mapErr)
 				assert.Equal(t, tt.want, again)
@@ -136,27 +124,27 @@ func TestSource_ProcessUntilSegmentSource(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		source      parser.Source
 		name        string
 		rule        string
+		source      parser.Source
 		wantMatch   bool
 		wantReached bool
 	}{
 		{
 			name: "no segment term: decided", rule: rulePlanPro, wantMatch: true, wantReached: false,
-			source: layeredSource{top: map[string]any{attrPlan: planPro}},
+			source: parser.Source{Attrs: map[string]any{attrPlan: planPro}},
 		},
 		{
 			name: "no segment term: false", rule: rulePlanPro, wantMatch: false, wantReached: false,
-			source: parser.MapSource{attrPlan: planFree},
+			source: parser.Source{Attrs: map[string]any{attrPlan: planFree}},
 		},
 		{
 			name: "segment term reached", rule: ruleSegmentS, wantMatch: false, wantReached: true,
-			source: parser.MapSource{attrTargetingKey: "k"},
+			source: parser.Source{Attrs: map[string]any{attrTargetingKey: "k"}},
 		},
 		{
 			name: "segment term skipped by an earlier false", rule: rulePlanAndSegment,
-			wantMatch: false, wantReached: false, source: parser.MapSource{attrPlan: planFree},
+			wantMatch: false, wantReached: false, source: parser.Source{Attrs: map[string]any{attrPlan: planFree}},
 		},
 	}
 
@@ -167,7 +155,7 @@ func TestSource_ProcessUntilSegmentSource(t *testing.T) {
 			eval, err := parser.NewEvaluator(tt.rule)
 			require.NoError(t, err)
 
-			match, reached, err := eval.ProcessUntilSegmentSource(tt.source)
+			match, reached, err := eval.ProcessUntilSegmentSource(&tt.source)
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantReached, reached)
 
@@ -175,7 +163,7 @@ func TestSource_ProcessUntilSegmentSource(t *testing.T) {
 				assert.Equal(t, tt.wantMatch, match)
 			}
 
-			if items, ok := tt.source.(parser.MapSource); ok {
+			if items := tt.source.Attrs; items != nil {
 				match2, reached2, mapErr := eval.ProcessUntilSegment(items)
 				require.NoError(t, mapErr)
 				assert.Equal(t, reached, reached2)
@@ -197,11 +185,86 @@ func TestSource_ProcessDebugReadsAMap(t *testing.T) {
 	assert.Nil(t, debug)
 }
 
-func TestMapSource_Attribute(t *testing.T) {
+func TestSource_Attribute(t *testing.T) {
 	t.Parallel()
 
-	source := parser.MapSource{attrPlan: planPro}
+	tests := []struct {
+		want   any
+		name   string
+		attr   string
+		source parser.Source
+	}{
+		{name: "map hit", source: parser.MapSource(map[string]any{attrPlan: planPro}), attr: attrPlan, want: planPro},
+		{name: "map miss", source: parser.MapSource(map[string]any{attrPlan: planPro}), attr: "missing", want: nil},
+		{name: "nil map", source: parser.Source{}, attr: attrPlan, want: nil},
+		{
+			name: "reserved key", attr: attrKey, want: "k1",
+			source: parser.Source{Attrs: map[string]any{attrKey: customValue}, Key: "k1", Reserved: true},
+		},
+		{
+			name: "reserved targetingKey", attr: attrTargetingKey, want: "k1",
+			source: parser.Source{Key: "k1", Reserved: true},
+		},
+		{
+			name: "reserved anonymous", attr: "anonymous", want: true,
+			source: parser.Source{Anonymous: true, Reserved: true},
+		},
+		{
+			name: "reserved other name reads the map", attr: attrPlan, want: planPro,
+			source: parser.Source{Attrs: map[string]any{attrPlan: planPro}, Key: "k1", Reserved: true},
+		},
+		{
+			name: "not reserved: key is read from the map", attr: attrKey, want: customValue,
+			source: parser.Source{Attrs: map[string]any{attrKey: customValue}, Key: "k1"},
+		},
+	}
 
-	assert.Equal(t, planPro, source.Attribute(attrPlan))
-	assert.Nil(t, source.Attribute("missing"))
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, tt.source.Attribute(tt.attr))
+		})
+	}
+}
+
+// TestSource_RulesInTurnReadTheSameKey evaluates several rules over one Source, as the rules of a flag are: each reads
+// the key, whether or not an earlier rule did.
+func TestSource_RulesInTurnReadTheSameKey(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		rules []string
+		want  []bool
+	}{
+		{name: "key then targetingKey", rules: []string{ruleKeyK1, `targetingKey eq "k1"`}, want: []bool{true, true}},
+		{
+			name: "miss then hit", rules: []string{`key eq "other"`, ruleKeyK1, ruleKeyK1},
+			want: []bool{false, true, true},
+		},
+		{
+			name: "a rule that reads no key between", rules: []string{`plan eq "pro"`, ruleKeyK1},
+			want: []bool{true, true},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			source := parser.Source{
+				Attrs: map[string]any{attrPlan: planPro}, Key: "k1", Reserved: true,
+			}
+
+			for i, rule := range tt.rules {
+				eval, err := parser.NewEvaluator(rule)
+				require.NoError(t, err)
+
+				got, err := eval.ProcessSource(&source)
+				require.NoError(t, err)
+				assert.Equal(t, tt.want[i], got, rule)
+			}
+		})
+	}
 }

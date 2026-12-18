@@ -158,7 +158,7 @@ type queryContext struct {
 	prepared           *PreparedContext
 	parsedEvalCtxAsMap map[string]any
 	// attrs is what the nikunjy queries and the segment lookups read: the attributes of ctx where they are.
-	attrs *attributeSource
+	attrs parser.Source
 	// typed holds the decoded JSON form of the typed objects of the context that the evaluation read, see
 	// typedAttribute.
 	typed                map[string]typedObject
@@ -187,9 +187,9 @@ func (q *queryContext) mapOnce() map[string]any {
 			return q.parsedEvalCtxAsMap
 		}
 
-		if q.attrs != nil {
+		if q.attrs.Reserved {
 			// from the parts that the queries read, so the context is read once whatever the formats of the queries
-			q.parsedEvalCtxAsMap = evalcore.AttributeMap(q.attrs.custom, q.attrs.key, q.attrs.anonymous)
+			q.parsedEvalCtxAsMap = evalcore.AttributeMap(q.attrs.Attrs, q.attrs.Key, q.attrs.Anonymous)
 
 			return q.parsedEvalCtxAsMap
 		}
@@ -200,67 +200,33 @@ func (q *queryContext) mapOnce() map[string]any {
 	return q.parsedEvalCtxAsMap
 }
 
-// attributeSource is the attribute map of the queries (see [evalcore.ContextToMap]) read where it is: the custom
-// attributes of the context, with the names that the map sets on top of them. Nothing is copied. The attributes are
-// read only, as the map was, so every rule of the flag, and every flag of a prepared request, may read it.
-type attributeSource struct {
-	custom    map[string]any
-	keyBox    any
-	key       string
-	anonymous bool
-	keyBoxed  bool
-	// direct says custom already is the map of the queries, names included.
-	direct bool
+// attrsRead says that attrs was set by source: it is reserved, or it holds a map (the context may have no attributes).
+func (q *queryContext) attrsRead() bool {
+	return q.attrs.Reserved || q.attrs.Attrs != nil
 }
 
-// Attribute returns what the map of [evalcore.ContextToMap] holds for the name: the targeting key under "key" and
-// "targetingKey", the anonymous status (a bool, false for an attribute of another type) under "anonymous", and the
-// custom attribute of any other name.
-func (s *attributeSource) Attribute(name string) any {
-	if s.direct {
-		return s.custom[name]
+// source returns the attributes of the context for the queries, read in place on first use: the custom attributes of
+// the context, with the names that [evalcore.ContextToMap] sets on top of them. Nothing is copied. The attributes are
+// read only, as the map was, so every rule of the flag, and every flag of a prepared request, may read them.
+func (q *queryContext) source() *parser.Source {
+	if q.attrsRead() {
+		return &q.attrs
 	}
 
-	switch name {
-	case "anonymous":
-		return s.anonymous
-	case "key", "targetingKey":
-		if !s.keyBoxed {
-			s.keyBox, s.keyBoxed = s.key, true
-		}
-
-		return s.keyBox
+	switch {
+	case q.prepared != nil:
+		// the map of the request is shared by its flags
+		q.attrs = q.prepared.querySource()
+	case q.parsedEvalCtxAsMap != nil:
+		// the map is built already: read it, the context is not read again
+		q.attrs = parser.MapSource(q.parsedEvalCtxAsMap)
 	default:
-		return s.custom[name]
-	}
-}
-
-// source returns the attributes of the context for the queries, read in place on first use.
-func (q *queryContext) source() *attributeSource {
-	if q.attrs == nil {
-		if q.prepared != nil {
-			// the map of the request is shared by its flags: so is its source
-			q.attrs = q.prepared.querySource()
-
-			return q.attrs
-		}
-
-		if q.parsedEvalCtxAsMap != nil {
-			// the map is built already: read it, the context is not read again
-			q.attrs = &attributeSource{
-				custom: q.parsedEvalCtxAsMap, key: "", anonymous: false, keyBox: nil, keyBoxed: false, direct: true,
-			}
-
-			return q.attrs
-		}
-
-		q.attrs = &attributeSource{
-			custom: q.ctx.GetCustom(), key: q.ctx.GetKey(), anonymous: q.ctx.IsAnonymous(), keyBox: nil,
-			keyBoxed: false, direct: false,
+		q.attrs = parser.Source{
+			Attrs: q.ctx.GetCustom(), Key: q.ctx.GetKey(), Anonymous: q.ctx.IsAnonymous(), Reserved: true,
 		}
 	}
 
-	return q.attrs
+	return &q.attrs
 }
 
 func (q *queryContext) jsonOnce() ([]byte, error) {
@@ -277,12 +243,28 @@ func (q *queryContext) jsonOnce() ([]byte, error) {
 	return q.parsedEvalCtxAsBytes, nil
 }
 
+// jsonData is the context in its JSON form when it has only JSON-like values: shared with the flags of a prepared
+// request, built in one pass from the parts of the context when it is not prepared.
+func (q *queryContext) jsonData() (any, bool) {
+	if q.prepared != nil {
+		return q.prepared.jsonData()
+	}
+
+	// the parts that the queries read are the ones that are converted, so the context is read once
+	src := q.source()
+	if !src.Reserved {
+		return asJSONData(src.Attrs, 0)
+	}
+
+	return asJSONAttributes(src.Attrs, src.Key, src.Anonymous)
+}
+
 // dataOnce is the context decoded from its JSON form, which is the only shape JsonLogic accepts.
 func (q *queryContext) dataOnce() (any, error) {
 	if q.parsedEvalCtxAsData == nil {
 		// Common case: the context only has JSON-like values, so what the encoding would
 		// produce is built directly (the result is the same, without marshalling and parsing).
-		if data, ok := asJSONData(q.mapOnce(), 0); ok {
+		if data, ok := q.jsonData(); ok {
 			q.parsedEvalCtxAsData = data
 
 			return data, nil
@@ -769,18 +751,19 @@ func MergeSetOfRules(initialRules, updates []Rule) *[]Rule {
 		}
 	}
 
-	mergedUpdates := make([]string, 0)
+	// the names of the rules that an update edited, so that the update is not added as well
+	mergedUpdates := make(map[string]struct{}, len(modified))
 
 	for index, rule := range collection {
 		if update, ok := modified[rule.GetName()]; ok {
 			rule.MergeRules(update)
 			collection[index] = rule
-			mergedUpdates = append(mergedUpdates, rule.GetName())
+			mergedUpdates[rule.GetName()] = struct{}{}
 		}
 	}
 
 	for _, update := range updates {
-		if !evalcore.Contains(mergedUpdates, update.GetName()) {
+		if _, merged := mergedUpdates[update.GetName()]; !merged {
 			// The rule is edited by the following updates (see MergeRules): it must not share its
 			// percentages and progressive rollout with the update, which is read by every evaluation.
 			collection = append(collection, cloneRuleForMerge(update))
