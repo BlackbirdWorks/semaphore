@@ -70,6 +70,8 @@ type redisHandle struct {
 	prefix  string
 	timeout time.Duration
 	script  bool
+	// sentinel is a connection through sentinels: the client is a failover client.
+	sentinel bool
 }
 
 // Passwords are the resolved passwords of a connection.
@@ -372,11 +374,12 @@ func dial(
 		}
 
 		return &redisHandle{
-			client:  client.UniversalClient,
-			prefix:  conn.KeyPrefix,
-			atomic:  conn.Atomic,
-			script:  conn.Script,
-			timeout: dialkit.LookupTimeout(conn.LookupTimeout),
+			client:   client.UniversalClient,
+			prefix:   conn.KeyPrefix,
+			atomic:   conn.Atomic,
+			script:   conn.Script,
+			sentinel: conn.Sentinel.IsSet(),
+			timeout:  dialkit.LookupTimeout(conn.LookupTimeout),
 		}, nil
 	}
 }
@@ -498,13 +501,20 @@ func (h *redisHandle) Bind(
 		}
 	}
 
-	prov, err := redissegment.New(h.client, &redissegment.Options{
+	opts := &redissegment.Options{
 		Segments:  segs,
 		KeyPrefix: h.prefix,
 		Atomic:    h.atomic,
 		Script:    h.script,
 		Timeout:   h.timeout,
-	})
+	}
+	if h.sentinel {
+		opts.Deployment = redissegment.DeploymentSentinel
+	}
+
+	opts.Describe(h.client)
+
+	prov, err := redissegment.New(h.client, opts)
 	if err != nil {
 		return nil, fmt.Errorf("redis provider: %w", err)
 	}

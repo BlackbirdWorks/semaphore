@@ -26,7 +26,8 @@ const rounds = 2
 type clientConn struct {
 	Client
 
-	trips *atomic.Int64
+	announcer Announcer // the client as an Announcer, nil when it was dialled with Dial
+	trips     *atomic.Int64
 	// sequential is set for a client that sends the transactions of one call one after the other: each is a trip.
 	sequential bool
 }
@@ -251,16 +252,28 @@ func (e *Engine) open(cfg *Config) (*clientConn, error) {
 		return e.client, nil
 	}
 
-	client, err := cfg.Dial()
+	var (
+		client    Client
+		announcer Announcer
+		err       error
+	)
+
+	if cfg.DialAnnouncer != nil {
+		announcer, err = cfg.DialAnnouncer()
+		client = announcer
+	} else {
+		client, err = cfg.Dial()
+	}
+
 	if err != nil {
 		return nil, fmt.Errorf("%s: connect: %w", cfg.ErrorPrefix, err)
 	}
 
-	wrapped := &clientConn{Client: client, trips: &e.roundTrips, sequential: cfg.SequentialExec}
+	wrapped := &clientConn{Client: client, announcer: announcer, trips: &e.roundTrips, sequential: cfg.SequentialExec}
 	e.errPrefix = cfg.ErrorPrefix
 	e.client = wrapped
 	e.checkRole = true
-	e.announce.Store(cfg.Announce != nil)
+	e.announce.Store(cfg.Announce != nil && announcer != nil)
 
 	return wrapped, nil
 }
@@ -282,7 +295,7 @@ func (e *Engine) flush(
 		return nil, nil, err
 	}
 
-	e.announceOnce(ctx, cfg, client.Client)
+	e.announceOnce(ctx, cfg, client.announcer)
 
 	var (
 		state   = newFlushState(events, batch)
@@ -344,7 +357,7 @@ func (e *Engine) prepare(ctx context.Context, cfg *Config, client Client) error 
 // announceOnce sends the announcement of a new connection (see [Config.Announce]). A failure is logged once for the
 // connection and never fails the flush. It is not counted in [Engine.RoundTrips]: it is one command at the start of a
 // connection, not part of a flush.
-func (e *Engine) announceOnce(ctx context.Context, cfg *Config, client Client) {
+func (e *Engine) announceOnce(ctx context.Context, cfg *Config, client Announcer) {
 	if !e.announce.CompareAndSwap(true, false) {
 		return
 	}

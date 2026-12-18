@@ -58,7 +58,7 @@ func TestNewRequiresContextTimeoutOfAGoRedisClient(t *testing.T) {
 			},
 		},
 		{
-			name:   "a client that does not expose its options",
+			name:   "a client whose timeouts are not reported",
 			client: func() redissegment.Client { return &fakeStore{} },
 		},
 	}
@@ -67,7 +67,11 @@ func TestNewRequiresContextTimeoutOfAGoRedisClient(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			prov, err := redissegment.New(tt.client(), &redissegment.Options{MissingKey: redissegment.MissingUnknown})
+			client := tt.client()
+
+			prov, err := redissegment.New(
+				client, &redissegment.Options{MissingKey: redissegment.MissingUnknown, Sockets: socketsOf(client)},
+			)
 
 			if tt.wantErr {
 				require.ErrorIs(t, err, redissegment.ErrContextTimeoutDisabled)
@@ -547,7 +551,9 @@ func TestNewSocketTimeoutsOfBothClientKinds(t *testing.T) {
 					client, wantErr = clust, tt.wantClustErr
 				}
 
-				_, err := redissegment.New(client, &redissegment.Options{MissingKey: redissegment.MissingUnknown})
+				_, err := redissegment.New(
+					client, &redissegment.Options{MissingKey: redissegment.MissingUnknown, Sockets: socketsOf(client)},
+				)
 
 				if wantErr {
 					require.ErrorIs(t, err, redissegment.ErrSocketDeadlineDisabled)
@@ -989,7 +995,9 @@ func TestNewSocketTimeoutBounds(t *testing.T) {
 
 					t.Cleanup(func() { _ = client.Close() })
 
-					_, err = redissegment.New(client, &redissegment.Options{MissingKey: redissegment.MissingUnknown})
+					_, err = redissegment.New(
+						client, &redissegment.Options{MissingKey: redissegment.MissingUnknown, Sockets: socketsOf(client)},
+					)
 				case kindCluster:
 					client := redis.NewClusterClient(&redis.ClusterOptions{
 						Addrs: []string{addr}, ContextTimeoutEnabled: true, ReadTimeout: tt.read,
@@ -998,7 +1006,9 @@ func TestNewSocketTimeoutBounds(t *testing.T) {
 
 					t.Cleanup(func() { _ = client.Close() })
 
-					_, err = redissegment.New(client, &redissegment.Options{MissingKey: redissegment.MissingUnknown})
+					_, err = redissegment.New(
+						client, &redissegment.Options{MissingKey: redissegment.MissingUnknown, Sockets: socketsOf(client)},
+					)
 				default:
 					var prov *redissegment.Provider
 
@@ -1021,5 +1031,82 @@ func TestNewSocketTimeoutBounds(t *testing.T) {
 				assert.Contains(t, err.Error(), tt.wantName)
 			})
 		}
+	}
+}
+
+// TestOptionsDescribe: the deployment, the finder of the primary and the timeouts that Describe takes from each kind of
+// client that go-redis makes.
+func TestOptionsDescribe(t *testing.T) {
+	t.Parallel()
+
+	const addr = "127.0.0.1:1" // never dialed: go-redis connects on the first command
+
+	tests := []struct {
+		client         func() redis.UniversalClient
+		name           string
+		before         redissegment.Deployment
+		wantDeployment redissegment.Deployment
+		wantSockets    redissegment.SocketTimeouts
+		wantPrimaries  bool
+	}{
+		{
+			name: "a node client is standalone",
+			client: func() redis.UniversalClient {
+				return redis.NewClient(&redis.Options{
+					Addr: addr, ContextTimeoutEnabled: true, ReadTimeout: time.Second, WriteTimeout: 2 * time.Second,
+					DialTimeout: 3 * time.Second,
+				})
+			},
+			wantDeployment: redissegment.DeploymentStandalone,
+			wantSockets: redissegment.SocketTimeouts{
+				ContextTimeoutEnabled: true, Read: time.Second, Write: 2 * time.Second, Dial: 3 * time.Second,
+			},
+		},
+		{
+			name: "a failover client keeps the sentinel deployment of the caller",
+			client: func() redis.UniversalClient {
+				return redis.NewFailoverClient(&redis.FailoverOptions{
+					MasterName: "primary", SentinelAddrs: []string{addr}, ReadTimeout: time.Second,
+					WriteTimeout: time.Second, DialTimeout: time.Second,
+				})
+			},
+			before:         redissegment.DeploymentSentinel,
+			wantDeployment: redissegment.DeploymentSentinel,
+			wantSockets: redissegment.SocketTimeouts{
+				Read: time.Second, Write: time.Second, Dial: time.Second,
+			},
+		},
+		{
+			name: "a cluster client is a cluster and finds the primary of a key",
+			client: func() redis.UniversalClient {
+				return redis.NewClusterClient(&redis.ClusterOptions{
+					Addrs: []string{addr}, ContextTimeoutEnabled: true, ReadTimeout: time.Second,
+					WriteTimeout: time.Second, DialTimeout: time.Second,
+				})
+			},
+			wantDeployment: redissegment.DeploymentCluster,
+			wantPrimaries:  true,
+			wantSockets: redissegment.SocketTimeouts{
+				ContextTimeoutEnabled: true, Read: time.Second, Write: time.Second, Dial: time.Second,
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			client := tt.client()
+
+			t.Cleanup(func() { _ = client.Close() })
+
+			opts := redissegment.Options{Deployment: tt.before}
+			opts.Describe(client)
+
+			assert.Equal(t, tt.wantDeployment, opts.Deployment)
+			assert.Equal(t, tt.wantPrimaries, opts.Primaries != nil)
+			require.NotNil(t, opts.Sockets)
+			assert.Equal(t, tt.wantSockets, *opts.Sockets)
+		})
 	}
 }

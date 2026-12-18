@@ -421,6 +421,11 @@ func (c *fakeCluster) Pipeline() redis.Pipeliner { //nolint:ireturn // the Clien
 	return c.store.Pipeline()
 }
 
+// TxPipelined is the transaction of the store: the cluster fake has no routing of its own for it.
+func (c *fakeCluster) TxPipelined(ctx context.Context, fn func(redis.Pipeliner) error) ([]redis.Cmder, error) {
+	return c.store.TxPipelined(ctx, fn)
+}
+
 func (c *fakeCluster) MasterForKey(_ context.Context, key string) (*redis.Client, error) {
 	c.primaryCalls.Add(1)
 	c.keys = append(c.keys, key)
@@ -450,7 +455,9 @@ func TestEverySnapshotReadGoesToThePrimaryOfItsKey(t *testing.T) {
 
 	cluster, hits := newFakeCluster(store)
 
-	prov, err := redissegment.New(cluster, &redissegment.Options{Segments: segs})
+	prov, err := redissegment.New(cluster, &redissegment.Options{
+		Segments: segs, Deployment: redissegment.DeploymentCluster, Primaries: cluster,
+	})
 	require.NoError(t, err)
 
 	token, err := prov.Version(context.Background(), snapAlpha)
@@ -734,7 +741,9 @@ func TestAPrimaryThatCannotBeFoundFailsTheReadAndTheHealth(t *testing.T) {
 	cluster, hits := newFakeCluster(store)
 	cluster.err = serverError{msg: "ERR no node"}
 
-	prov, err := redissegment.New(cluster, &redissegment.Options{Segments: segs})
+	prov, err := redissegment.New(cluster, &redissegment.Options{
+		Segments: segs, Deployment: redissegment.DeploymentCluster, Primaries: cluster,
+	})
 	require.NoError(t, err)
 
 	_, err = prov.Version(context.Background(), snapAlpha)
@@ -829,7 +838,9 @@ func TestSnapshotReadsAfterShutdownNeverReachTheStore(t *testing.T) {
 	store, segs := snapStore(0)
 	cluster, hits := newFakeCluster(store)
 
-	prov, err := redissegment.New(cluster, &redissegment.Options{Segments: segs})
+	prov, err := redissegment.New(cluster, &redissegment.Options{
+		Segments: segs, Deployment: redissegment.DeploymentCluster, Primaries: cluster,
+	})
 	require.NoError(t, err)
 	require.NoError(t, prov.Shutdown(context.Background()))
 
@@ -904,7 +915,7 @@ func TestStartupProbesOfASnapshotGoToThePrimary(t *testing.T) {
 	store, _ := snapStore(0)
 	cluster, hits := newFakeCluster(store)
 
-	prov, err := redissegment.New(cluster, &redissegment.Options{Segments: map[string]redissegment.SegmentOptions{
+	prov, err := redissegment.New(cluster, &redissegment.Options{Deployment: redissegment.DeploymentCluster, Primaries: cluster, Segments: map[string]redissegment.SegmentOptions{
 		snapAlpha: {Key: snapSetKey, VersionKey: snapVerKey, Snapshot: true},
 	}})
 	require.NoError(t, err)

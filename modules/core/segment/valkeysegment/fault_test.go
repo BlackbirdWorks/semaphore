@@ -49,6 +49,8 @@ func (f *fakeClient) B() valkey.Builder {
 	return valkey.Builder{}
 }
 
+func (f *fakeClient) Mode() valkey.ClientMode { return f.inner.Mode() }
+
 func (f *fakeClient) DoMulti(ctx context.Context, cmds ...valkey.Completed) []valkey.ValkeyResult {
 	if f.panics {
 		panic("client bug")

@@ -30,6 +30,8 @@ import (
 type Client interface {
 	B() valkey.Builder
 	DoMulti(ctx context.Context, multi ...valkey.Completed) []valkey.ValkeyResult
+	// Mode is how the client is deployed: a cluster client sends each set in a transaction of its own.
+	Mode() valkey.ClientMode
 }
 
 type segmentConfig struct {
@@ -168,9 +170,7 @@ func New(client Client, opts *Options) (*Provider, error) {
 	prov.metaSegs = metaNames(prov.segs)
 	prov.probeSets, prov.probeKeys = redisproto.ProbeKeys(placements(prov.segs))
 
-	if moded, ok := client.(interface{ Mode() valkey.ClientMode }); ok {
-		prov.cluster = moded.Mode() == valkey.ClientModeCluster
-	}
+	prov.cluster = client.Mode() == valkey.ClientModeCluster
 
 	return prov, nil
 }

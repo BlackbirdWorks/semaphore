@@ -315,16 +315,6 @@ const (
 	existsGhostKey = "exists semaphore:segment:{ghost}"
 )
 
-// pipelineOnly is a client without transactions: only the Pipeline method.
-type pipelineOnly struct{ redissegment.Client }
-
-// clusterStore is a fake store that reports the options of a cluster client.
-type clusterStore struct{ *fakeStore }
-
-func (clusterStore) Options() *redis.ClusterOptions {
-	return &redis.ClusterOptions{ContextTimeoutEnabled: true}
-}
-
 var errClientPanic = errors.New("client panic")
 
 func atomicData() *fakeStore {
@@ -377,11 +367,6 @@ func TestProviderAtomicExistence(t *testing.T) {
 			opts: redissegment.Options{MissingKey: redissegment.MissingNotMember, Script: true},
 		},
 		{
-			name:   "a client without transactions cannot do it",
-			opts:   redissegment.Options{MissingKey: unknown},
-			client: func(store *fakeStore) redissegment.Client { return pipelineOnly{Client: store} },
-		},
-		{
 			name: "one segment that says unknown is enough",
 			opts: redissegment.Options{Segments: map[string]redissegment.SegmentOptions{
 				"a": {MissingKey: redissegment.MissingNotMember}, "b": {MissingKey: unknown},
@@ -395,12 +380,6 @@ func TestProviderAtomicExistence(t *testing.T) {
 					"a": {MissingKey: redissegment.MissingNotMember}, "b": {Layout: redissegment.LayoutKeys},
 				},
 			},
-		},
-		{
-			name:       "a client without transactions can run the script",
-			opts:       redissegment.Options{MissingKey: unknown, Script: true},
-			client:     func(store *fakeStore) redissegment.Client { return pipelineOnly{Client: store} },
-			wantAtomic: true,
 		},
 	}
 
@@ -454,18 +433,21 @@ func TestContainsAtomicCheck(t *testing.T) {
 			wantTx: 1,
 		},
 		{
-			name: "atomic false: no transaction", store: atomicData(),
-			opts:       redissegment.Options{MissingKey: unknown, Atomic: new(false), Segments: twoSegments()},
-			lookups:    []segment.Lookup{lk(segBeta, idAlice)},
-			wantStates: []segment.State{segment.Member},
+			name: "a sentinel deployment is one transaction for the whole call", store: atomicData(),
+			opts: redissegment.Options{
+				MissingKey: unknown, Segments: twoSegments(), Deployment: redissegment.DeploymentSentinel,
+			},
+			lookups:    []segment.Lookup{lk(segBeta, idAlice), lk(segChurned, carolID), lk(segBeta, carolID)},
+			wantStates: []segment.State{segment.Member, segment.Member, segment.NotMember},
 			wantPipelines: [][]string{{
-				"smismember " + keyBeta + " alice", "exists " + keyBeta,
+				"smismember " + keyBeta + " alice carol", "exists " + keyBeta,
+				"smismember " + keyChurned + " carol", "exists " + keyChurned,
 			}},
+			wantTx: 1,
 		},
 		{
-			name: "a client without transactions gets the two commands in one pipeline", store: atomicData(),
-			wrap:       func(store *fakeStore) redissegment.Client { return pipelineOnly{Client: store} },
-			opts:       redissegment.Options{MissingKey: unknown, Segments: twoSegments()},
+			name: "atomic false: no transaction", store: atomicData(),
+			opts:       redissegment.Options{MissingKey: unknown, Atomic: new(false), Segments: twoSegments()},
 			lookups:    []segment.Lookup{lk(segBeta, idAlice)},
 			wantStates: []segment.State{segment.Member},
 			wantPipelines: [][]string{{
@@ -566,7 +548,9 @@ func TestContainsAtomicCheckOnACluster(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			prov, err := redissegment.New(clusterStore{fakeStore: tt.store}, &tt.opts)
+			tt.opts.Deployment = redissegment.DeploymentCluster
+
+			prov, err := redissegment.New(tt.store, &tt.opts)
 			require.NoError(t, err)
 
 			require.NoError(t, prov.Contains(context.Background(), tt.lookups))
@@ -586,7 +570,7 @@ func TestContainsAtomicCheckFailures(t *testing.T) {
 	tests := []struct {
 		wantSentry error
 		store      *fakeStore
-		wrap       func(store *fakeStore) redissegment.Client
+		cluster    bool
 		name       string
 		wantStates []segment.State
 		wantClass  redissegment.Class
@@ -602,7 +586,7 @@ func TestContainsAtomicCheckFailures(t *testing.T) {
 			name: "a store that refuses MULTI on a cluster fails the lookups of the call", store: &fakeStore{
 				sets: map[string]map[string]bool{keyBeta: {idAlice: true}}, noTx: true,
 			},
-			wrap:       func(store *fakeStore) redissegment.Client { return clusterStore{fakeStore: store} },
+			cluster:    true,
 			wantSentry: redissegment.ErrServer, wantClass: redissegment.ClassServer,
 			wantStates: []segment.State{segment.Unknown, segment.Unknown},
 		},
@@ -611,7 +595,7 @@ func TestContainsAtomicCheckFailures(t *testing.T) {
 				sets: map[string]map[string]bool{keyBeta: {idAlice: true}},
 				exec: func(context.Context) error { panic(errBoom) },
 			},
-			wrap:       func(store *fakeStore) redissegment.Client { return clusterStore{fakeStore: store} },
+			cluster:    true,
 			wantSentry: redissegment.ErrUnavailable, wantClass: redissegment.ClassUnavailable,
 			wantStates: []segment.State{segment.Unknown, segment.Unknown},
 		},
@@ -621,13 +605,15 @@ func TestContainsAtomicCheckFailures(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			var client redissegment.Client = tt.store
-			if tt.wrap != nil {
-				client = tt.wrap(tt.store)
+			deployment := redissegment.DeploymentStandalone
+			if tt.cluster {
+				deployment = redissegment.DeploymentCluster
 			}
 
 			prov, err := redissegment.New(
-				client, &redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: segs},
+				tt.store, &redissegment.Options{
+					MissingKey: redissegment.MissingUnknown, Segments: segs, Deployment: deployment,
+				},
 			)
 			require.NoError(t, err)
 

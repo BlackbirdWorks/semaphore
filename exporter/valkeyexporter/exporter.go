@@ -126,7 +126,7 @@ func (e *Exporter) config() *kvusage.Config {
 
 	return &kvusage.Config{
 		Announce: e.announce,
-		Dial: func() (kvusage.Client, error) {
+		DialAnnouncer: func() (kvusage.Announcer, error) {
 			client, err := dial()
 			if err != nil {
 				return nil, err
@@ -152,7 +152,7 @@ func (e *Exporter) config() *kvusage.Config {
 
 // announce writes the retentions note (see [layout.Layout.RetentionKey]) on a new connection, so that a reader learns
 // them from the store. It is one SET of one key outside the flush, and it runs once for each connection.
-func (e *Exporter) announce(ctx context.Context, conn kvusage.Client) error {
+func (e *Exporter) announce(ctx context.Context, conn kvusage.Announcer) error {
 	keys, err := layout.New(e.KeyPrefix)
 	if err != nil {
 		return err

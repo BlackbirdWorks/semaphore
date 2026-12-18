@@ -27,6 +27,18 @@ func (benchClient) Pipeline() redis.Pipeliner { //nolint:ireturn // the Client i
 	return &benchPipe{}
 }
 
+// TxPipelined runs fn on a pipeline and executes it, as go-redis does inside MULTI and EXEC.
+func (c benchClient) TxPipelined(ctx context.Context, fn func(redis.Pipeliner) error) ([]redis.Cmder, error) {
+	pipe := c.Pipeline()
+
+	err := fn(pipe)
+	if err != nil {
+		return nil, err
+	}
+
+	return pipe.Exec(ctx)
+}
+
 type benchPipe struct {
 	redis.Pipeliner
 

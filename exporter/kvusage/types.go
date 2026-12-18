@@ -125,9 +125,6 @@ type Client interface {
 	Close() error
 	Probe(ctx context.Context) error
 	Get(ctx context.Context, key string) (value string, found bool, err error)
-	// Set writes value to key, replacing what the key holds. The engine uses it for the retentions note of
-	// [Config.Announce].
-	Set(ctx context.Context, key, value string) error
 	// Replica asks the store for its role (ROLE) and reports whether it is a replica. A client that cannot tell
 	// (a cluster client: the role depends on the node) reports false with no error.
 	Replica(ctx context.Context) (bool, error)
@@ -136,11 +133,22 @@ type Client interface {
 	Exec(ctx context.Context, txs [][]Op) []TxResult
 }
 
+// Announcer is a [Client] that can also write one key. A store whose exporter announces on a new connection (see
+// [Config.Announce]) dials one.
+type Announcer interface {
+	Client
+	// Set writes value to key, replacing what the key holds.
+	Set(ctx context.Context, key, value string) error
+}
+
 // Config configures one flush call on [Engine].
 type Config struct {
-	Dial                   func() (Client, error)
+	// Dial makes the client. It is nil when DialAnnouncer is set.
+	Dial func() (Client, error)
+	// DialAnnouncer makes a client that can announce. It is set with Announce, and replaces Dial.
+	DialAnnouncer          func() (Announcer, error)
 	Now                    func() time.Time
-	Announce               func(ctx context.Context, client Client) error
+	Announce               func(ctx context.Context, client Announcer) error
 	ErrClosed              error
 	ErrUnavailable         error
 	ErrBatch               error

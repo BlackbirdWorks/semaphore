@@ -265,16 +265,6 @@ func (c redisClient) Get(ctx context.Context, key string) (string, bool, error) 
 	return "", false, classifyErr(err)
 }
 
-// Set writes value to key.
-func (c redisClient) Set(ctx context.Context, key, value string) error {
-	err := c.client.Set(ctx, key, value, 0).Err()
-	if err != nil {
-		return classifyErr(err)
-	}
-
-	return nil
-}
-
 // Exec sends the transactions one after the other, each in its own round trip.
 func (c redisClient) Exec(ctx context.Context, txs [][]kvusage.Op) []kvusage.TxResult {
 	out := make([]kvusage.TxResult, len(txs))
