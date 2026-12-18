@@ -183,7 +183,10 @@ func RequireVersioner(segmentName, kind string, store *StoreCapabilities) error 
 // set: the store itself works. An error says so with a method StoreAnswered() bool that returns true; the failure
 // classes of the stores that the relay serves for a key of the wrong type or a reply of the wrong shape do.
 func IsStoreAnswered(err error) bool {
-	var answered interface{ StoreAnswered() bool }
+	answered, ok := errors.AsType[interface {
+		error
+		StoreAnswered() bool
+	}](err)
 
-	return errors.As(err, &answered) && answered.StoreAnswered()
+	return ok && answered.StoreAnswered()
 }

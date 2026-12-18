@@ -10,7 +10,10 @@ import (
 
 // coder is what an error of the AWS SDK that carries an answer of the service offers (the smithy API error has this
 // method too): the package matches it by method, so that it imports nothing of the SDK.
-type coder interface{ ErrorCode() string }
+type coder interface {
+	error
+	ErrorCode() string
+}
 
 // codeRE bounds what is reported of an error code: a short token, as the service names them. Anything else is not
 // reported.
@@ -19,9 +22,8 @@ var codeRE = regexp.MustCompile(`^[A-Za-z][A-Za-z0-9_.]{0,63}$`)
 // ErrorCode is the error code of the answer of the service in the error; false when the error is no answer of the
 // service (no route, a refused connection, the end of a context).
 func ErrorCode(err error) (string, bool) {
-	var api coder
-
-	if !errors.As(err, &api) {
+	api, ok := errors.AsType[coder](err)
+	if !ok {
 		return "", false
 	}
 

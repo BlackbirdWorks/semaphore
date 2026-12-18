@@ -106,8 +106,10 @@ var (
 func ErrorResponse(err error, exposeError bool) (int, ErrorBody) {
 	code := http.StatusInternalServerError
 
-	var sc interface{ StatusCode() int }
-	if errors.As(err, &sc) {
+	if sc, ok := errors.AsType[interface {
+		error
+		StatusCode() int
+	}](err); ok {
 		if c := sc.StatusCode(); c != 0 {
 			code = c
 		}
