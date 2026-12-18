@@ -34,7 +34,9 @@ A tracking exporter has its own default (`{{ .Kind}};{{ .ContextKind}};{{ .UserK
 a usage exporter too. An exporter receives one `eventType`, so each file holds one kind of line. In a batch that mixes
 kinds, the default CSV template is refused with an error that names the two kinds; a `csvTemplate` that you set is
 applied to every event.
-`format: parquet` writes a Parquet file.
+`format: parquet` writes a Parquet file. The values of the metadata, evaluation context and tracking details maps are
+written as text (a number or boolean as its JSON text). A batch that mixes kinds is refused with an error that names
+the two kinds.
 
 ## Options
 

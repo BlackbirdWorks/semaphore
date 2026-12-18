@@ -23,6 +23,9 @@ const (
 	// ReasonPanic: a batch was lost because a worker of the dispatcher panicked while it offered the batch to the
 	// exporters (the events already offered to an exporter are counted by it too, so this is an upper bound).
 	ReasonPanic = "panic"
+	// ReasonSkipped: the exporter delivered the rest of the batch and skipped the event, which it can never deliver (a
+	// message over the size limit of the destination, an event that cannot be encoded).
+	ReasonSkipped = "skipped"
 )
 
 // Component states.
@@ -66,12 +69,14 @@ type Drops struct {
 	// [ReasonRetryExhausted].
 	BlockTimeout   uint64 `json:"blockTimeout"`
 	RetryExhausted uint64 `json:"retryExhausted"`
+	// Skipped is the events an exporter skipped as it delivered the rest of their batch, see [ReasonSkipped].
+	Skipped uint64 `json:"skipped"`
 }
 
 // Total is the sum of every reason.
-func (d Drops) Total() uint64 {
+func (d *Drops) Total() uint64 {
 	return d.QueueFull + d.Shutdown + d.NoExporter + d.Overflow + d.Drain + d.NotPublic + d.Panic + d.BlockTimeout +
-		d.RetryExhausted
+		d.RetryExhausted + d.Skipped
 }
 
 // QueueStatus is the state of the event channel.

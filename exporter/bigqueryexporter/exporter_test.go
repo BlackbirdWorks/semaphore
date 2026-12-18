@@ -32,6 +32,9 @@ const usageFlagA = "flag-a"
 // usageTenant is the value of a test record that several rows share.
 const usageTenant = "tenant"
 
+// maskedInsertID stands for the insert id of a feature or tracking row, which holds the random id of the exporter.
+const maskedInsertID = "<insert-id>"
+
 const (
 	fakeProject        = "fake-project"
 	datasetsPath       = "POST /projects/fake-project/datasets"
@@ -261,7 +264,8 @@ func usageRecord() *exporter.UsageEvent {
 	})
 }
 
-// maskInstance replaces the random instance id in the insert id of usage rows, which a test can not know.
+// maskInstance replaces the insert ids of the rows, which hold the random instance id of the exporter and that a test
+// can not know: TestExporter_Export_FeatureInsertID checks them.
 func maskInstance(batches [][]sentRow) [][]sentRow {
 	masked := make([][]sentRow, len(batches))
 
@@ -271,6 +275,8 @@ func maskInstance(batches [][]sentRow) [][]sentRow {
 		for col, row := range batch {
 			if row.JSON[rowKind] == "usage" {
 				row.InsertID = "<usage-id>"
+			} else {
+				row.InsertID = maskedInsertID
 			}
 
 			masked[i][col] = row
@@ -341,7 +347,7 @@ func TestExporter_Export(t *testing.T) {
 			name: "a feature event", events: []exporter.ExportableEvent{feature}, table: featureTable, status: ok,
 			wantLines: []string{insertFeature},
 			wantRows: map[string][][]sentRow{insertFeature: {{{
-				InsertID: "flag-key|user-key|1617970547",
+				InsertID: maskedInsertID,
 				JSON: map[string]any{
 					"kind":          fixtures.KindFeature,
 					"context_kind":  fixtures.ContextKindUser,
@@ -361,7 +367,7 @@ func TestExporter_Export(t *testing.T) {
 			name: "a tracking event", events: []exporter.ExportableEvent{tracking}, table: trackingTable, status: ok,
 			wantLines: []string{insertTracking},
 			wantRows: map[string][][]sentRow{insertTracking: {{{
-				InsertID: "checkout|user-key|1617970547",
+				InsertID: maskedInsertID,
 				JSON: map[string]any{
 					"kind":               fixtures.KindTracking,
 					"context_kind":       fixtures.ContextKindUser,
@@ -509,7 +515,7 @@ func TestExporter_Export(t *testing.T) {
 			assert.Equal(t, tt.wantLines, append([]string(nil), fake.lines()...))
 
 			for line, want := range tt.wantRows {
-				assert.Equal(t, want, fake.rows(t, line))
+				assert.Equal(t, want, maskInstance(fake.rows(t, line)))
 			}
 
 			for line, want := range tt.wantRowCounts {
