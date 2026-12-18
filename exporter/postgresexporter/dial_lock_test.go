@@ -2,11 +2,13 @@ package postgresexporter_test
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -56,7 +58,7 @@ func TestExporter_CloseDoesNotWaitForTheDial(t *testing.T) {
 
 	closed := make(chan struct{})
 
-	go func() { exp.Close(); close(closed) }()
+	go func() { _ = exp.Close(); close(closed) }()
 
 	select {
 	case <-closed:
@@ -170,4 +172,57 @@ func TestExporter_ConcurrentFlushesRunOneDelete(t *testing.T) {
 			assert.Equal(t, tt.want, deletes, "deletes of expired rows")
 		})
 	}
+}
+
+var errDialPanic = errors.New("the dial panicked")
+
+// A dial that panics settles its reservation, and the panic goes on to its caller: the flush that waited for the dial
+// gets an error at once (not when its own context ends), and the next flush dials again.
+func TestExporter_PanickingDialSettlesTheReservation(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		second := &stub{}
+		dialing, release := make(chan struct{}), make(chan struct{})
+
+		var calls atomic.Int32
+
+		dial := func() (postgresexporter.Querier, error) {
+			if calls.Add(1) == 1 {
+				close(dialing)
+				<-release
+
+				panic(errDialPanic)
+			}
+
+			return second, nil
+		}
+
+		exp := &postgresexporter.Exporter{Dial: dial, Now: now, TablePrefix: "p", HourlyRetention: time.Hour}
+		events := []exporter.ExportableEvent{usageEvent("a", "f", 1, now().Add(-time.Second))}
+		panicked := make(chan any, 1)
+
+		go func() {
+			defer func() { panicked <- recover() }()
+
+			_ = exp.Export(t.Context(), events)
+		}()
+
+		<-dialing
+
+		waited := make(chan error, 1)
+
+		go func() { waited <- exp.Export(t.Context(), events) }()
+
+		// the waiter is parked behind the dial before the dial panics
+		synctest.Wait()
+		close(release)
+
+		assert.Equal(t, errDialPanic, <-panicked, "the panic reaches the caller of the dial")
+		require.Error(t, <-waited)
+
+		require.NoError(t, exp.Export(t.Context(), events), "the next flush dials again")
+		assert.EqualValues(t, 2, calls.Load())
+		require.NoError(t, exp.Close())
+	})
 }

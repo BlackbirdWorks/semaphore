@@ -102,6 +102,23 @@ func TestReader_GetChunkStopsWithItsContext(t *testing.T) {
 	assert.Equal(t, 1, client.calls)
 }
 
+// A context cancelled with a cause of its own still gives context.Canceled from the retry wait, as it always did.
+func TestReader_GetChunkWaitKeepsTheContextErrorWithACause(t *testing.T) {
+	t.Parallel()
+
+	errCause := errors.New("shutting down")
+
+	ctx, cancel := context.WithCancelCause(t.Context())
+	defer cancel(nil)
+
+	client := &unprocessedClient{onCall: func(int) { cancel(errCause) }}
+	reader := dynamoitems.Reader{Client: client, Table: table}
+
+	err := reader.GetChunk(ctx, oneKey(), true, func(dynamoitems.Item) {})
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Equal(t, 1, client.calls)
+}
+
 // goroutineOf is the stack of the goroutine that calls it.
 func goroutineOf() string {
 	buf := make([]byte, 1<<14)

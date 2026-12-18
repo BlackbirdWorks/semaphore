@@ -2,8 +2,10 @@ package kvusage_test
 
 import (
 	"context"
+	"errors"
 	"sync/atomic"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -102,4 +104,59 @@ func TestEngine_SecondFlushWaitsForTheDialInFlight(t *testing.T) {
 
 	assert.Zero(t, first.closes, "the one client stays open")
 	assert.Zero(t, second.closes)
+}
+
+var errDialPanic = errors.New("the dial panicked")
+
+// A dial that panics settles its reservation, and the panic goes on to its caller: the flush that waited for the dial
+// gets an error at once (not when its own context ends), and the next flush dials again.
+func TestEngine_PanickingDialSettlesTheReservation(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		now := time.Date(2099, 6, 15, 12, 0, 0, 0, time.UTC)
+		second := newFakeClient()
+		cfg := testConfig(second, now)
+		dialing, release := make(chan struct{}), make(chan struct{})
+
+		var calls atomic.Int32
+
+		cfg.Dial = func() (kvusage.Client, error) {
+			if calls.Add(1) == 1 {
+				close(dialing)
+				<-release
+
+				panic(errDialPanic)
+			}
+
+			return second, nil
+		}
+
+		eng := kvusage.New()
+		events := asEvents(usageAt(now, "s", "a", 1))
+		panicked := make(chan any, 1)
+
+		go func() {
+			defer func() { panicked <- recover() }()
+
+			_ = eng.Export(t.Context(), cfg, events)
+		}()
+
+		<-dialing
+
+		waited := make(chan error, 1)
+
+		go func() { waited <- eng.Export(t.Context(), cfg, events) }()
+
+		// the waiter is parked behind the dial before the dial panics
+		synctest.Wait()
+		close(release)
+
+		assert.Equal(t, errDialPanic, <-panicked, "the panic reaches the caller of the dial")
+		require.Error(t, <-waited)
+
+		require.NoError(t, eng.Export(t.Context(), cfg, events), "the next flush dials again")
+		assert.EqualValues(t, 2, calls.Load())
+		require.NoError(t, eng.Close())
+	})
 }

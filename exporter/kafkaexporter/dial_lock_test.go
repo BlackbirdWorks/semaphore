@@ -23,22 +23,36 @@ func TestExporter_Close_DoesNotWaitForTheDial(t *testing.T) {
 	require.NoError(t, err)
 
 	accepted := make(chan net.Conn, 16)
+	quit, exited := make(chan struct{}), make(chan struct{})
 
 	go func() {
+		defer close(exited)
+
 		for {
 			conn, acceptErr := listener.Accept()
 			if acceptErr != nil {
 				return
 			}
 
-			accepted <- conn
+			select {
+			case accepted <- conn:
+			case <-quit:
+				_ = conn.Close()
+
+				return
+			}
 		}
 	}()
 
 	var held sync.WaitGroup
 
 	t.Cleanup(func() {
+		// the loop ends before the channel closes: nothing sends on a closed channel
+		close(quit)
+
 		_ = listener.Close()
+
+		<-exited
 
 		close(accepted)
 
@@ -70,6 +84,7 @@ func TestExporter_Close_DoesNotWaitForTheDial(t *testing.T) {
 
 	select {
 	case conn = <-accepted:
+		t.Cleanup(func() { _ = conn.Close() })
 	case <-ctx.Done():
 		require.FailNow(t, "the producer did not dial")
 	}

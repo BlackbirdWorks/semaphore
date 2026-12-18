@@ -116,7 +116,7 @@ func newPoolExporter(t *testing.T, uri string, clock *testClock) *postgresexport
 		Now: clock.Now, HourlyRetention: time.Hour, DailyRetention: 2 * time.Hour, LastUsedRetention: 3 * time.Hour,
 	}
 
-	t.Cleanup(exp.Close)
+	t.Cleanup(func() { assert.NoError(t, exp.Close()) })
 
 	return exp
 }

@@ -836,9 +836,9 @@ func (r *Roller) putChunk(ctx context.Context, run *counters, items []item) erro
 
 	for round := range dynamoitems.MaxBatchRounds {
 		if round > 0 {
-			err := ctxwait.Sleep(ctx, time.Duration(round)*dynamoitems.BatchPause)
-			if err != nil {
-				return wrapped(err)
+			if ctxwait.Sleep(ctx, time.Duration(round)*dynamoitems.BatchPause) != nil {
+				// the context error, as before: [context.Cause] of a custom cause would hide context.Canceled
+				return wrapped(ctx.Err())
 			}
 		}
 

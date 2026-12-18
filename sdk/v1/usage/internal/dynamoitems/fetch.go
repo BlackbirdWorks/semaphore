@@ -58,8 +58,8 @@ type Reader struct {
 	Client Client
 	// Now is the clock that tells which items have expired.
 	Now func() time.Time
-	// Wait waits d or until ctx ends, between the repeats of a chunk; nil is [Pause]. A test gives one that records d
-	// and returns at once.
+	// Wait waits d or until ctx ends, between the repeats of a chunk; nil is [ctxwait.Sleep]. A test gives one that
+	// records d and returns at once.
 	Wait  func(ctx context.Context, d time.Duration) error
 	Table string
 }
@@ -231,7 +231,12 @@ func (s Reader) wait(ctx context.Context, d time.Duration) error {
 		return s.Wait(ctx, d)
 	}
 
-	return ctxwait.Sleep(ctx, d)
+	if ctxwait.Sleep(ctx, d) != nil {
+		// the context error, as before: [context.Cause] of a custom cause would hide context.Canceled
+		return ctx.Err()
+	}
+
+	return nil
 }
 
 // ChunksOf splits the keys into the chunks of one call.

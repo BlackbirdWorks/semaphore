@@ -107,12 +107,8 @@ func (b Builder) postgresExporter(
 
 	return builtExporter{
 		Exporter: built,
-		closer: closeFunc(func() error {
-			built.Close()
-
-			return nil
-		}),
-		usage: ret.source(openPostgresStore(readerPool, prefix, b.Now, readTimeout), b.Now, b.tracing()),
+		closer:   built,
+		usage:    ret.source(openPostgresStore(readerPool, prefix, b.Now, readTimeout), b.Now, b.tracing()),
 	}, nil
 }
 

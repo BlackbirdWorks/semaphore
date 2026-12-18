@@ -241,6 +241,9 @@ func maxRemembered(cfg *Config) int {
 	return cfg.MaxRemembered
 }
 
+// errDialAborted is what the flushes that wait for a dial get when the dial ended without a result (a panic).
+var errDialAborted = errors.New("the dial did not finish")
+
 // dialCall is the one dial in flight: the callers that come meanwhile wait on done.
 type dialCall struct {
 	err  error
@@ -302,12 +305,30 @@ func (e *Engine) dialOne(call *dialCall, cfg *Config) (*clientConn, error) {
 		err       error
 	)
 
+	// The reservation is settled on every exit of the dial: when the dial panics, the panic goes on, and the flushes
+	// that wait get an error, so the next flush dials again.
+	completed := false
+
+	defer func() {
+		if completed {
+			return
+		}
+
+		e.mu.Lock()
+		e.dialing = nil
+		call.err = fmt.Errorf("%s: connect: %w", cfg.ErrorPrefix, errDialAborted)
+		e.mu.Unlock()
+		close(call.done)
+	}()
+
 	if cfg.DialAnnouncer != nil {
 		announcer, err = cfg.DialAnnouncer()
 		client = announcer
 	} else {
 		client, err = cfg.Dial()
 	}
+
+	completed = true
 
 	var wrapped *clientConn
 	if err == nil {

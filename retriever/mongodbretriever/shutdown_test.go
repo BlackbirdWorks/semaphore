@@ -57,9 +57,34 @@ func silentServer(t *testing.T) (string, chan net.Conn) {
 	require.NoError(t, err)
 
 	accepted := make(chan net.Conn, 64)
+	stop, exited := make(chan struct{}), make(chan struct{})
+
+	go func() {
+		defer close(exited)
+
+		for {
+			conn, acceptErr := listener.Accept()
+			if acceptErr != nil {
+				return
+			}
+
+			select {
+			case accepted <- conn:
+			case <-stop:
+				_ = conn.Close()
+
+				return
+			}
+		}
+	}()
 
 	t.Cleanup(func() {
+		// the loop ends first, then what it accepted is closed: no connection is left behind
+		close(stop)
+
 		_ = listener.Close()
+
+		<-exited
 
 		for {
 			select {
@@ -70,17 +95,6 @@ func silentServer(t *testing.T) (string, chan net.Conn) {
 			}
 		}
 	})
-
-	go func() {
-		for {
-			conn, acceptErr := listener.Accept()
-			if acceptErr != nil {
-				return
-			}
-
-			accepted <- conn
-		}
-	}()
 
 	return listener.Addr().String(), accepted
 }

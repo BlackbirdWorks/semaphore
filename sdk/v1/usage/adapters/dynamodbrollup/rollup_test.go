@@ -469,6 +469,30 @@ func TestRoller_RollUp_WriteFailures(t *testing.T) {
 	}
 }
 
+// A context cancelled with a cause of its own, during the wait between the repeats of a write, still gives
+// context.Canceled.
+func TestRoller_RollUp_CancelCauseDuringRepeatWait(t *testing.T) {
+	t.Parallel()
+
+	errCause := errors.New("shutting down")
+
+	ctx, cancel := context.WithCancelCause(t.Context())
+	defer cancel(nil)
+
+	w := newRollWorld()
+	w.packed(t, store.Hour, "w1", map[string]int64{rollFlag: 3})
+	w.advanceTo(dynamoschema.FirstPassAt(rollEnd()).Add(time.Minute))
+
+	answer := func(in *dynamodb.BatchWriteItemInput) (*dynamodb.BatchWriteItemOutput, error) {
+		cancel(errCause)
+
+		return &dynamodb.BatchWriteItemOutput{UnprocessedItems: in.RequestItems}, nil
+	}
+
+	_, err := w.roller(t, batchFault{Client: w.client, answer: answer}).RollUp(ctx, w.window())
+	require.ErrorIs(t, err, context.Canceled)
+}
+
 // markerOf is the marker of the bucket of the rows.
 func markerOf(t *testing.T, roller *dynamodbrollup.Roller) dynamodbrollup.Marker {
 	t.Helper()

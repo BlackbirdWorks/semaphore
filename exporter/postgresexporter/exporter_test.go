@@ -5,6 +5,7 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"strings"
@@ -32,6 +33,9 @@ import (
 var fixturesFS embed.FS
 
 const insertStatement = "INSERT"
+
+// the exporter stays an io.Closer, as its Close returned an error before
+var _ io.Closer = (*postgresexporter.Exporter)(nil)
 
 var (
 	errDial    = errors.New("dial refused")
@@ -286,7 +290,7 @@ func TestExporter_Export_Setup(t *testing.T) {
 			wantErr: usagefold.ErrBadRecord,
 		},
 		{
-			name: "after close", mutate: func(e *postgresexporter.Exporter) { e.Close() },
+			name: "after close", mutate: func(e *postgresexporter.Exporter) { require.NoError(t, e.Close()) },
 			wantErr: postgresexporter.ErrClosed,
 		},
 	}
@@ -322,13 +326,13 @@ func TestExporter_Close(t *testing.T) {
 	conn := &stub{}
 	exp := newExporter(conn, &dials, newClock(now()))
 
-	exp.Close() // before any client was made
+	require.NoError(t, exp.Close(), "close before any client was made")
 	assert.True(t, exp.IsBulk())
 
 	exp = newExporter(conn, &dials, newClock(now()))
 	require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{usageEvent("a", "f", 1, now())}))
-	exp.Close()
-	exp.Close() // a second close does nothing
+	require.NoError(t, exp.Close())
+	require.NoError(t, exp.Close(), "a second close")
 
 	assert.Equal(t, 1, strings.Count(strings.Join(conn.kinds(), " "), "close"), "the client is closed once")
 }
@@ -485,7 +489,7 @@ func TestNewQuerier(t *testing.T) {
 	require.ErrorIs(t, err, store.ErrUnavailable)
 	assert.NotContains(t, err.Error(), "127.0.0.1")
 	assert.NotContains(t, err.Error(), "5432")
-	exp.Close() // closing closes the pool
+	require.NoError(t, exp.Close(), "closing closes the pool")
 }
 
 // TestSchemaInGuide: the statements that the guide tells the operator to run are the ones the tests create the tables

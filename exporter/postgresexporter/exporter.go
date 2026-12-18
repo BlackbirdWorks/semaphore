@@ -72,8 +72,9 @@ type Exporter struct {
 // IsBulk reports true: the records are written once for each flush.
 func (*Exporter) IsBulk() bool { return true }
 
-// Close closes the client, if one was made. Exports after it fail with [ErrClosed]; a second Close does nothing.
-func (e *Exporter) Close() {
+// Close closes the client, if one was made. Exports after it fail with [ErrClosed]; a second Close does nothing. It
+// returns nil.
+func (e *Exporter) Close() error {
 	e.mu.Lock()
 
 	e.closed = true
@@ -87,6 +88,8 @@ func (e *Exporter) Close() {
 	if client != nil {
 		client.Close()
 	}
+
+	return nil
 }
 
 // Export writes the records in one transaction, then deletes the expired rows when the last delete is an hour old.
@@ -130,6 +133,9 @@ func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent
 		return nil
 	})
 }
+
+// errDialAborted is what the flushes that wait for a dial get when the dial ended without a result (a panic).
+var errDialAborted = errors.New("postgresexporter: the dial did not finish")
 
 // dialCall is the one dial in flight: the callers that come meanwhile wait on done.
 type dialCall struct {
@@ -186,7 +192,24 @@ func (e *Exporter) connect(ctx context.Context, use func(Querier) error) error {
 
 // dialAndUse dials as the one dialer, then wakes the flushes that wait for the dial.
 func (e *Exporter) dialAndUse(call *dialCall, use func(Querier) error) error {
+	// The reservation is settled on every exit of the dial: when the dial panics, the panic goes on, and the flushes
+	// that wait get an error, so the next flush dials again.
+	completed := false
+
+	defer func() {
+		if completed {
+			return
+		}
+
+		e.mu.Lock()
+		e.dialing = nil
+		call.err = errDialAborted
+		e.mu.Unlock()
+		close(call.done)
+	}()
+
 	made, err := e.Dial()
+	completed = true
 
 	e.mu.Lock()
 	e.dialing = nil
