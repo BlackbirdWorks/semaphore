@@ -43,6 +43,7 @@ func TestEvaluateCtrl_BulkEvaluate_Wire(t *testing.T) {
 
 			require.NoError(t, json.Unmarshal([]byte(first.body), &decoded, jsonkit.Lenient()))
 			require.Len(t, decoded.EventStreams, 1)
+
 			wantURL := streamURL + "/stream/v1/sse/flag/change?apiKey=" + url.QueryEscape(key)
 			assert.Equal(t, wantURL, decoded.EventStreams[0].URL)
 
