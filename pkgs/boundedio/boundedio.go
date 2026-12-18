@@ -27,7 +27,8 @@ func (e *LimitError) Error() string {
 func (*LimitError) Is(target error) bool { return target == ErrTooLarge }
 
 // Read reads r to its end and returns what it read. It reads at most limit bytes: a stream with one byte more is a
-// [*LimitError], and nothing is returned. A read error is returned as it is.
+// [*LimitError], and nothing is returned. A read error is returned wrapped with "read stream:", so [errors.Is] and
+// [errors.As] find the error of the reader.
 func Read(r io.Reader, limit int64) ([]byte, error) {
 	window := limit
 	if window < math.MaxInt64 {
@@ -101,7 +102,7 @@ func fill(r io.Reader, buf []byte, filled int) (int, bool, error) {
 				return filled, true, nil
 			}
 
-			return filled, true, err
+			return filled, true, readFailure(err)
 		}
 	}
 
@@ -132,18 +133,21 @@ func readAfterFull(r io.Reader, buf []byte, limit int64) ([]byte, error) {
 			case io.EOF:
 				return buf, nil
 			default:
-				return nil, err
+				return nil, readFailure(err)
 			}
 		}
 
 		buf = append(buf, probe[0])
-		failure, more := err, false
+		var failure error
+
+		more := false
 
 		switch err {
 		case nil:
 			more = true
 		case io.EOF:
-			failure = nil
+		default:
+			failure = readFailure(err)
 		}
 
 		return readMore(r, buf, failure, more, limit)
@@ -170,16 +174,14 @@ func readMore(r io.Reader, buf []byte, failure error, more bool, limit int64) ([
 		return nil, &LimitError{Limit: limit}
 	}
 
-	return finishSized(buf, wrapRead(failure))
+	return finishSized(buf, failure)
 }
 
-// wrapRead wraps the error of a read, and keeps nil.
-func wrapRead(err error) error {
-	if err == nil {
-		return nil
-	}
-
-	return err
+// readFailure wraps err, the non-nil error of a read of the stream, with the words that say what failed. The error of
+// the reader stays in the chain: [errors.Is] and [errors.As] find it. A bare [io.EOF] is the end of the stream and is
+// never wrapped: the callers turn it into the end of the data.
+func readFailure(err error) error {
+	return fmt.Errorf("read stream: %w", err)
 }
 
 // LimitBody makes the body of the request fail after limit bytes with a [*http.MaxBytesError], and tells the server
@@ -239,7 +241,7 @@ func TooLarge(err error) bool {
 
 // ReadPrefix reads at most limit bytes of r and returns them. Unlike [Read] it is not an error when the stream has
 // more: the rest is not read and the prefix is returned (an error answer that is quoted in a message and cut). A read
-// error is returned with the bytes read before it.
+// error is returned wrapped with "read stream:", with the bytes read before it.
 func ReadPrefix(r io.Reader, limit int64) ([]byte, error) {
 	return drain(io.LimitReader(r, limit))
 }
@@ -251,6 +253,10 @@ func drain(r io.Reader) ([]byte, error) {
 	var buf bytes.Buffer
 
 	_, err := buf.ReadFrom(r)
+	if err != nil {
+		err = readFailure(err)
+	}
+
 	if buf.Len() == 0 {
 		return []byte{}, err
 	}
