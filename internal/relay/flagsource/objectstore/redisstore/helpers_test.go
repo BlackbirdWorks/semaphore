@@ -48,12 +48,17 @@ const (
 	replyReadOnly = "-READONLY You can't write against a read only replica.\r\n"
 )
 
+// connBound is the dial and read bound of the test client. It only ends a hang: a test that asserts a timeout sets its
+// own short bound. A loopback read must never fail on it, even when the CI runner starves the process: a 16 MiB value
+// that a loaded runner reads in over a second turned a page into "cannot be reached" under a 1 s bound.
+const connBound = 30 * time.Second
+
 // clientOn is a go-redis client of the address with no retry of its own, so that every test sees one command for one
 // call.
 func clientOn(address string, mod func(*redis.UniversalOptions)) *redis.Client {
 	opts := &redis.UniversalOptions{
 		Addrs: []string{address}, ContextTimeoutEnabled: true, MaxRetries: -1, DisableIdentity: true,
-		ReadTimeout: time.Second, DialTimeout: time.Second,
+		ReadTimeout: connBound, DialTimeout: connBound,
 	}
 	if mod != nil {
 		mod(opts)
