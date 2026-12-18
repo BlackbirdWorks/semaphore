@@ -77,8 +77,9 @@ func redactError(err error, hostOnly bool) error {
 	return cleaned
 }
 
-// mayHoldURL is the first check, as cheap as it can be: an error whose text quotes no URL and that has no [*url.Error]
-// in its tree has nothing to reduce. The text of an error that can not be read is not read.
+// mayHoldURL is the first check, as cheap as it can be: an error has nothing to reduce when no node of its tree is a
+// [*url.Error] and no node whose text can be read quotes a URL. Every node is asked, not only the top one: a wrapper
+// may show a text of its own and hide a cause that quotes a URL. The text of a node that can not be read is not read.
 func mayHoldURL(err error) bool {
 	if err == nil {
 		return false
@@ -88,7 +89,9 @@ func mayHoldURL(err error) bool {
 		return true
 	}
 
-	return !errtree.Causeless(err) && strings.Contains(err.Error(), "://")
+	return errtree.Any(err, func(node error) bool {
+		return !errtree.Causeless(node) && strings.Contains(node.Error(), "://")
+	})
 }
 
 // clean returns err with the whole tree of it made safe, and whether it replaced anything. A node that holds no URL to

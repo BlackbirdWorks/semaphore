@@ -247,16 +247,19 @@ func (c valkeyClient) Exec(ctx context.Context, txs [][]kvusage.Op) []kvusage.Tx
 		total += len(ops) + multiExecOverhead
 	}
 
+	// The commands are pinned: valkey-go puts a command back in its pool once its own reply came, while the writer of a
+	// connection that is cut can still be reading the commands of the same call (race detector, see the
+	// connection-cut rows). A pinned command is never handed out again.
 	cmds := make([]valkey.Completed, 0, total)
 
 	for _, ops := range txs {
-		cmds = append(cmds, c.client.B().Multi().Build())
+		cmds = append(cmds, c.client.B().Multi().Build().Pin())
 
 		for i := range ops {
-			cmds = append(cmds, c.buildOp(&ops[i]))
+			cmds = append(cmds, c.buildOp(&ops[i]).Pin())
 		}
 
-		cmds = append(cmds, c.client.B().Exec().Build())
+		cmds = append(cmds, c.client.B().Exec().Build().Pin())
 	}
 
 	replies := c.client.DoMulti(ctx, cmds...)
