@@ -89,10 +89,16 @@ connections:
       secretAccessKey: {fromEnv: AWS_SECRET_ACCESS_KEY}
 ```
 
-`startup` is `wait`, `fail` or `skip`. `skip` is the default and works on every type: the relay does not wait, and the
-start-up check of the connection only logs its line. A `valkey` or `redis` connection can take `startup: wait` or
-`startup: fail`: the relay is not ready before the connection answered, see [probes](probes-and-metrics.md). Such a connection is dialled at the start, whether or not
-a segment or exporter uses it yet. Any other type refuses `wait` and `fail`.
+`startup` is `wait` or `skip`:
+
+- `skip` is the default and works on every type. The relay does not wait, and the start-up check of the connection only logs its line.
+- Only a `valkey` or `redis` connection takes `wait`. Any other type refuses it.
+- With `wait` the relay is not ready, not live and not started before the connection answered. See [probes](probes-and-metrics.md).
+- A failure that waiting can cure (a reset, `LOADING`, a refused connection) is tried again until `startTimeout`.
+- A refused login or a failed TLS verification fails the start at once.
+- When the connection did not answer inside `startTimeout`, the start fails (exit status 1).
+- The wait holds for every exporter and segment store that uses the connection. The connection is dialled at the start, whether or not a segment or exporter uses it yet.
+- The old value `fail` is gone: the file is refused. Write `wait` instead, which does the same.
 
 ## `flags`
 

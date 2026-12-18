@@ -401,7 +401,7 @@ server:
 in every stage below. The shutdown has three stages, in this order:
 
 1. **New traffic drains.** `/readyz` (on the `api` listener and on the `ops` listener) answers 503 `shutting-down` and
-   `/livez` keeps answering 200 until the process exits. The relay keeps serving for the drain delay
+   `/livez` keeps answering 200 until the process exits (its only 503 is the wait for a `startup: wait` connection at the start). The relay keeps serving for the drain delay
    (`server.shutdown.drainDelay`, or `SEMAPHORE_SHUTDOWN_DRAIN_DELAY`, `0s` by default), so that load balancers and
    Kubernetes stop sending traffic. Then the change streams close, so that their clients reconnect elsewhere, and the
    HTTP servers stop gracefully: the requests in flight finish. The timeout (`server.shutdown.timeout`, or
@@ -639,7 +639,7 @@ Every type takes `type`. Settings shared by the AWS types (`s3`, `kinesis`, `sqs
 | Key | Type | Default | Allowed |
 |---|---|---|---|
 | `type` | string | required | `s3`, `kinesis`, `sqs`, `redshift`, `file`, `http`, `github`, `gitlab`, `bitbucket`, `googleStorage`, `azureBlobStorage`, `kubernetesConfigMap`, `mongodb`, `postgresql`, `dynamodb`, `redis`, `valkey` |
-| `startup` | string | `skip` | `skip`, `wait`, `fail`; `skip` does not wait (the connection check still runs and logs its line); `wait` and `fail` are for `valkey` and `redis` only: `/readyz` waits until the check passed or `startTimeout` ran out, then `wait` warns once and goes ready and `fail` exits with status 1, see [probes](probes.md#readiness-rules) |
+| `startup` | string | `skip` | `skip`, `wait`; `skip` does not wait (the connection check still runs and logs its line); `wait` is for `valkey` and `redis` only: `/readyz`, `/livez` and `/startupz` answer 503 until the check passed (a failure that waiting can cure is tried again; a refused login or a failed TLS verification ends the start at once), and the relay exits with status 1 when it did not pass inside `startTimeout` (`fail` is gone: use `wait`), see [probes](probes.md#readiness-rules) |
 | `endpoint` | string | none (the SDK endpoint) | an `http` or `https` URL without credentials, for emulators |
 | `region` | string | required for `s3` and `dynamodb` | non-blank; never read from the environment or the shared config files |
 | `caBundleFile` | string | none (the system roots) | a PEM file of certificate authorities trusted in addition, for TLS emulators and private stores |
