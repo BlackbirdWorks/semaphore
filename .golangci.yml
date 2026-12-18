@@ -224,6 +224,16 @@ linters:
         # (continues, replaces Error).
         - pattern: '^(testing\.(T|B|F|TB)\.(Fatal|Fatalf|Error|Errorf)|\*testing\.(T|B|F)\.(Fatal|Fatalf|Error|Errorf))$'
           msg: use testify require (instead of Fatal) or assert (instead of Error)
+        # Scheduled loops are pkgs/poller, the net/http defaults carry no timeouts and no repository settings.
+        - pattern: '^time\.(NewTicker|Tick)$'
+          pkg: '^time$'
+          msg: use pkgs/poller for a loop on a schedule
+        - pattern: '^http\.(DefaultClient|DefaultTransport|Get|Post|Head|PostForm)$'
+          pkg: '^net/http$'
+          msg: build a client with pkgs/httpclient, the net/http defaults have no timeouts
+        - pattern: '^sync\.Pool$'
+          pkg: '^sync$'
+          msg: allocate, a pool is only for an object that nothing can hold after it is given back (pkgs/slogkit)
       analyze-types: true
 
     cyclop:

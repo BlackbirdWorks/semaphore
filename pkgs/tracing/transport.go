@@ -39,7 +39,7 @@ func (p Providers) Transport(base http.RoundTripper, opts ...TransportOption) ht
 	}
 
 	if base == nil {
-		base = http.DefaultTransport
+		base = http.DefaultTransport //nolint:forbidigo // the base transport of the tracing wrapper when the caller gives none
 	}
 
 	var cfg transportConfig

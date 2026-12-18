@@ -180,7 +180,7 @@ func Run(ctx context.Context, t Target, options *Options, out io.Writer) Report 
 
 	ticks := opts.Ticks
 	if ticks == nil {
-		ticker := time.NewTicker(opts.Interval)
+		ticker := time.NewTicker(opts.Interval) //nolint:forbidigo // test helper that polls a condition, not a product loop
 		defer ticker.Stop()
 
 		ticks = ticker.C
@@ -296,7 +296,7 @@ func watchdog(
 	start := time.Now()
 
 	if heapTicks == nil {
-		ticker := time.NewTicker(heapPollInterval)
+		ticker := time.NewTicker(heapPollInterval) //nolint:forbidigo // test helper that polls a condition, not a product loop
 		defer ticker.Stop()
 
 		heapTicks = ticker.C

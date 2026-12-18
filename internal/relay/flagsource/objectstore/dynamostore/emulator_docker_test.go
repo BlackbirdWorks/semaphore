@@ -52,7 +52,7 @@ func newEmulatorEnvWith(t *testing.T, index bool) *emulatorEnv {
 
 	srv := gopherstack.Connect(t)
 	cfg := srv.MustAwsConfig(t)
-	spy := &spyTransport{next: http.DefaultTransport}
+	spy := &spyTransport{next: http.DefaultTransport} //nolint:forbidigo // test talks to a local test server, no timeout policy needed
 
 	env := &emulatorEnv{
 		admin: dynamodb.NewFromConfig(cfg),

@@ -165,7 +165,7 @@ func (r *Retriever) ensureHTTPClient() error {
 		}
 
 		if base == nil {
-			base = http.DefaultTransport
+			base = http.DefaultTransport //nolint:forbidigo // the base transport that the wrapper decorates when no client is configured
 		}
 
 		defaultTransport, ok := base.(*http.Transport)

@@ -29,7 +29,7 @@ func Wait(bound time.Duration, match func(stack string) bool) []string {
 	deadline := time.NewTimer(bound)
 	defer deadline.Stop()
 
-	tick := time.NewTicker(pollEvery)
+	tick := time.NewTicker(pollEvery) //nolint:forbidigo // test helper that polls a condition, not a product loop
 	defer tick.Stop()
 
 	for {

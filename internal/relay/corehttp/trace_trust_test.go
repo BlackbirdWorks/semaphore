@@ -123,7 +123,7 @@ func newTrustRig(t *testing.T, opts *trustRigOptions) *trustRig {
 	require.NoError(t, err)
 
 	source := &callingSource{
-		Source: rig.core, client: providers.HTTPClient(waitBound, http.DefaultTransport), downstream: down.URL,
+		Source: rig.core, client: providers.HTTPClient(waitBound, http.DefaultTransport), downstream: down.URL, //nolint:forbidigo // test talks to a local test server, no timeout policy needed
 	}
 
 	srv, err := corehttp.New(source, &corehttp.Config{

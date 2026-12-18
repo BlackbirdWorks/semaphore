@@ -132,7 +132,7 @@ func (d *DataExporter[T]) Start() {
 	d.mu.Unlock()
 
 	// the ticker belongs to the loop: a consumer that is never started holds none
-	ticker := time.NewTicker(d.exporter.FlushInterval)
+	ticker := time.NewTicker(d.exporter.FlushInterval) //nolint:forbidigo // loop with its own stop path and a variable interval, not a plain scheduled poll
 	defer ticker.Stop()
 
 	defer func() {

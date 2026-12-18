@@ -583,7 +583,7 @@ func TestServer_Date(t *testing.T) {
 
 		req.Header.Set("X-Amz-Target", scanTarget)
 
-		resp, err := http.DefaultClient.Do(req)
+		resp, err := http.DefaultClient.Do(req) //nolint:forbidigo // test talks to a local test server, no timeout policy needed
 		require.NoError(t, err)
 
 		defer func() { _ = resp.Body.Close() }()

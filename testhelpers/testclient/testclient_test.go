@@ -22,8 +22,8 @@ func TestNew_OwnTransport(t *testing.T) {
 	first, second := testclient.New(t), testclient.New(t)
 
 	assert.NotSame(t, first, second)
-	assert.NotSame(t, http.DefaultClient, first)
-	assert.NotSame(t, http.DefaultTransport, first.Transport)
+	assert.NotSame(t, http.DefaultClient, first) //nolint:forbidigo // test talks to a local test server, no timeout policy needed
+	assert.NotSame(t, http.DefaultTransport, first.Transport) //nolint:forbidigo // test talks to a local test server, no timeout policy needed
 	assert.NotSame(t, first.Transport, second.Transport)
 
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL, http.NoBody)
