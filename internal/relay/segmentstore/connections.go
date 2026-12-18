@@ -682,7 +682,7 @@ func (l *lazyBinding) Init(ctx context.Context) error {
 // Health implements [segment.HealthReporter].
 func (l *lazyBinding) Health() segment.Health {
 	if b := l.inner.Load(); b != nil {
-		if reporter := b.Provider.Capabilities().Health; reporter != nil {
+		if reporter := l.innerCapabilities(b).Health; reporter != nil {
 			return reporter.Health()
 		}
 

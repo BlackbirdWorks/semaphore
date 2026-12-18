@@ -494,6 +494,7 @@ func (h *redisHandle) Bind(
 		segs[def.Name] = redissegment.SegmentOptions{
 			Layout: redissegment.Layout(def.Layout), Key: def.Key, VersionKey: def.VersionKey,
 			MissingKey: redissegment.MissingKey(def.Missing),
+			Snapshot:   def.Mode.Effective() == segment.ModeSnapshot,
 		}
 	}
 
