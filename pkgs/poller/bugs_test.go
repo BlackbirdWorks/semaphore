@@ -48,7 +48,7 @@ func TestBackoffWait_Range(t *testing.T) {
 		},
 		{
 			name:     "a NaN draw is the lowest draw",
-			backoff:  poller.Backoff{Base: time.Second, Floor: 0.5, Rand: func() float64 { return math.NaN() }},
+			backoff:  poller.Backoff{Base: time.Second, Floor: 0.5, Rand: math.NaN},
 			failures: 1, want: 500 * time.Millisecond,
 		},
 		{

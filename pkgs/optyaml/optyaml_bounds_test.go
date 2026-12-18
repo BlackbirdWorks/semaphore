@@ -10,9 +10,15 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/optyaml"
 )
 
+const (
+	keyHuge  = "huge"
+	keyShare = "share"
+	keySmall = "small"
+)
+
 type wide struct {
-	Big   uint64
-	Ratio float64
+	Huge  uint64
+	Share float64
 	Small float32
 }
 
@@ -22,11 +28,11 @@ func TestDecode_UnsignedAndFloatBounds(t *testing.T) {
 	t.Parallel()
 
 	bounded := optyaml.Policy{Bounds: map[string]optyaml.Range{
-		"Big":   {Min: 1, Max: 256},
-		"Ratio": {Min: 0, Max: 1},
+		"Huge":  {Min: 1, Max: 256},
+		"Share": {Min: 0, Max: 1},
 		"Small": {Min: -2, Max: 2},
 	}}
-	maxBound := optyaml.Policy{Bounds: map[string]optyaml.Range{"Big": {Min: 0, Max: math.MaxInt64}}}
+	maxBound := optyaml.Policy{Bounds: map[string]optyaml.Range{"Huge": {Min: 0, Max: math.MaxInt64}}}
 
 	tests := []struct {
 		raw     map[string]any
@@ -35,43 +41,68 @@ func TestDecode_UnsignedAndFloatBounds(t *testing.T) {
 		wantErr string
 		want    wide
 	}{
-		{name: "a small uint64 inside the range", raw: map[string]any{"big": uint64(5)}, policy: bounded, want: wide{Big: 5}},
-		{name: "uint64 at the minimum", raw: map[string]any{"big": uint64(1)}, policy: bounded, want: wide{Big: 1}},
-		{name: "uint64 at the maximum", raw: map[string]any{"big": uint64(256)}, policy: bounded, want: wide{Big: 256}},
 		{
-			name: "uint64 below", raw: map[string]any{"big": uint64(0)}, policy: bounded,
-			wantErr: "big: invalid client setting: expected an integer from 1 to 256",
+			name:   "a small uint64 inside the range",
+			raw:    map[string]any{keyHuge: uint64(5)},
+			policy: bounded,
+			want:   wide{Huge: 5},
+		},
+		{name: "uint64 at the minimum", raw: map[string]any{keyHuge: uint64(1)}, policy: bounded, want: wide{Huge: 1}},
+		{
+			name:   "uint64 at the maximum",
+			raw:    map[string]any{keyHuge: uint64(256)},
+			policy: bounded,
+			want:   wide{Huge: 256},
 		},
 		{
-			name: "uint64 above", raw: map[string]any{"big": uint64(257)}, policy: bounded,
+			name: "uint64 below", raw: map[string]any{keyHuge: uint64(0)}, policy: bounded,
+			wantErr: "huge: invalid client setting: expected an integer from 1 to 256",
+		},
+		{
+			name: "uint64 above", raw: map[string]any{keyHuge: uint64(257)}, policy: bounded,
 			wantErr: "expected an integer from 1 to 256",
 		},
-		{name: "an int inside the range", raw: map[string]any{"big": 5}, policy: bounded, want: wide{Big: 5}},
+		{name: "an int inside the range", raw: map[string]any{keyHuge: 5}, policy: bounded, want: wide{Huge: 5}},
 		{
-			name: "uint64 above int64 with the widest bound", raw: map[string]any{"big": uint64(1) << 63},
+			name: "uint64 above int64 with the widest bound", raw: map[string]any{keyHuge: uint64(1) << 63},
 			policy: maxBound, wantErr: "expected an integer from 0 to 9223372036854775807",
 		},
 		{
-			name: "uint64 above int64 with a bound", raw: map[string]any{"big": uint64(math.MaxUint64)},
+			name: "uint64 above int64 with a bound", raw: map[string]any{keyHuge: uint64(math.MaxUint64)},
 			policy: bounded, wantErr: "expected an integer from 1 to 256",
 		},
 		{
-			name: "uint64 above int64 with no bound", raw: map[string]any{"big": uint64(1) << 63},
-			want: wide{Big: 1 << 63},
+			name: "uint64 above int64 with no bound", raw: map[string]any{keyHuge: uint64(1) << 63},
+			want: wide{Huge: 1 << 63},
 		},
-		{name: "a small uint64 with no bound", raw: map[string]any{"big": uint64(5)}, want: wide{Big: 5}},
-		{name: "float inside", raw: map[string]any{"ratio": 0.5}, policy: bounded, want: wide{Ratio: 0.5}},
-		{name: "float at the minimum", raw: map[string]any{"ratio": 0.0}, policy: bounded, want: wide{}},
-		{name: "float at the maximum", raw: map[string]any{"ratio": 1.0}, policy: bounded, want: wide{Ratio: 1}},
+		{name: "a small uint64 with no bound", raw: map[string]any{keyHuge: uint64(5)}, want: wide{Huge: 5}},
+		{name: "float inside", raw: map[string]any{keyShare: 0.5}, policy: bounded, want: wide{Share: 0.5}},
+		{name: "float at the minimum", raw: map[string]any{keyShare: 0.0}, policy: bounded, want: wide{}},
+		{name: "float at the maximum", raw: map[string]any{keyShare: 1.0}, policy: bounded, want: wide{Share: 1}},
 		{
-			name: "float above", raw: map[string]any{"ratio": 1.5}, policy: bounded,
-			wantErr: "ratio: invalid client setting: expected a number from 0 to 1",
+			name: "float above", raw: map[string]any{keyShare: 1.5}, policy: bounded,
+			wantErr: "share: invalid client setting: expected a number from 0 to 1",
 		},
-		{name: "float below", raw: map[string]any{"ratio": -0.5}, policy: bounded, wantErr: "expected a number from 0 to 1"},
-		{name: "an int above for a float", raw: map[string]any{"ratio": 2}, policy: bounded, wantErr: "expected a number from 0 to 1"},
-		{name: "float32 inside", raw: map[string]any{"small": -1.5}, policy: bounded, want: wide{Small: -1.5}},
-		{name: "float32 above", raw: map[string]any{"small": 2.5}, policy: bounded, wantErr: "expected a number from -2 to 2"},
-		{name: "float with no bound", raw: map[string]any{"ratio": 1e9}, want: wide{Ratio: 1e9}},
+		{
+			name:    "float below",
+			raw:     map[string]any{keyShare: -0.5},
+			policy:  bounded,
+			wantErr: "expected a number from 0 to 1",
+		},
+		{
+			name:    "an int above for a float",
+			raw:     map[string]any{keyShare: 2},
+			policy:  bounded,
+			wantErr: "expected a number from 0 to 1",
+		},
+		{name: "float32 inside", raw: map[string]any{keySmall: -1.5}, policy: bounded, want: wide{Small: -1.5}},
+		{
+			name:    "float32 above",
+			raw:     map[string]any{keySmall: 2.5},
+			policy:  bounded,
+			wantErr: "expected a number from -2 to 2",
+		},
+		{name: "float with no bound", raw: map[string]any{keyShare: 1e9}, want: wide{Share: 1e9}},
 	}
 
 	for _, tt := range tests {

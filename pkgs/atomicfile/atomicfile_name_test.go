@@ -26,7 +26,7 @@ func TestWrite_TempNameCutOnCharacters(t *testing.T) {
 		kept string
 	}{
 		{name: "two-byte characters", base: "a" + strings.Repeat("é", 60), kept: "a" + strings.Repeat("é", 49)},
-		{name: "three-byte characters", base: strings.Repeat("日", 40), kept: strings.Repeat("日", 33)},
+		{name: "three-byte characters", base: strings.Repeat("€", 40), kept: strings.Repeat("€", 33)},
 		{name: "four-byte characters", base: strings.Repeat("\U0001F600", 30), kept: strings.Repeat("\U0001F600", 25)},
 		{name: "an ascii name", base: strings.Repeat("a", 120), kept: strings.Repeat("a", 100)},
 	}

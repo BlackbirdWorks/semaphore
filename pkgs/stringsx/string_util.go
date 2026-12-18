@@ -15,7 +15,8 @@ func StringToArray(item []string) []string {
 }
 
 // TruncateRunes returns text when it has at most limit characters, and otherwise its first limit-1 characters and an
-// ellipsis, so that the result has limit characters (none for a limit of zero or less). The cut is on characters, never inside one.
+// ellipsis, so that the result has limit characters (none for a limit of zero or less). The cut is on characters,
+// never inside one.
 func TruncateRunes(text string, limit int) string {
 	if limit <= 0 {
 		return ""

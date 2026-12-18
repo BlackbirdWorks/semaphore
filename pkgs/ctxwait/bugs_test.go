@@ -20,10 +20,10 @@ func TestWithTimeoutUnboundNoTime(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		wantCause   error
 		name        string
 		timeout     time.Duration
 		parentEnded bool
-		wantCause   error
 	}{
 		{name: "zero timeout, live parent", timeout: 0, wantCause: context.DeadlineExceeded},
 		{name: "negative timeout, live parent", timeout: -time.Second, wantCause: context.DeadlineExceeded},

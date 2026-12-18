@@ -189,29 +189,7 @@ func one(ctx context.Context, target *Target) Result {
 		done <- retry(checkCtx, target, &tries, &last)
 	}()
 
-	var (
-		err     error
-		bounded bool // the bound ended the check before it ended itself
-	)
-
-	select {
-	case err = <-done:
-		// the check ended on the bound itself: the same precedence as the exit below, whichever is seen first
-		bounded = checkCtx.Err() != nil && errors.Is(err, checkCtx.Err())
-	case <-checkCtx.Done():
-		err, bounded = checkCtx.Err(), true
-	}
-
-	// the target keeps retrying until its check returns: its failure is read once, so that what decides the cause and
-	// what decides the result are the same value
-	var recordedFailure error
-	if checkCtx.Err() != nil && target.Last != nil {
-		recordedFailure = target.Last()
-	}
-
-	if bounded {
-		err = boundCause(err, lastError(&last), recordedFailure)
-	}
+	err, recordedFailure := await(checkCtx, target, done, &last)
 
 	res.Duration = time.Since(start).Round(time.Millisecond)
 
@@ -243,6 +221,38 @@ func one(ctx context.Context, target *Target) Result {
 	return conclude(ctx, &res, &outcome{
 		err: err, bound: checkCtx.Err() != nil && last.Load() == nil && recordedFailure == nil, attrs: base,
 	})
+}
+
+// await waits for the check to end, or for its bound, and gives the error of the check and the failure that the target
+// holds (Target.Last, nil when none). The bound that ends the check first gives the cause that [boundCause] picks. The
+// failure of the target is read once, so that what decides the cause and what decides the result are the same value.
+func await(
+	checkCtx context.Context, target *Target, done <-chan error, last *atomic.Pointer[error],
+) (error, error) {
+	var (
+		err     error
+		bounded bool // the bound ended the check before it ended itself
+	)
+
+	select {
+	case err = <-done:
+		// the check ended on the bound itself: the same precedence as the exit below, whichever is seen first
+		bounded = checkCtx.Err() != nil && errors.Is(err, checkCtx.Err())
+	case <-checkCtx.Done():
+		err, bounded = checkCtx.Err(), true
+	}
+
+	// the target keeps retrying until its check returns
+	var recordedFailure error
+	if checkCtx.Err() != nil && target.Last != nil {
+		recordedFailure = target.Last()
+	}
+
+	if bounded {
+		err = boundCause(err, lastError(last), recordedFailure)
+	}
+
+	return err, recordedFailure
 }
 
 // lastError is the failure that last holds, nil when none.

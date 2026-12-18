@@ -187,7 +187,9 @@ func timeoutMillis(seconds int64) (int64, error) {
 	const millisPerSecond = 1000
 
 	if seconds < 0 || seconds > math.MaxInt64/millisPerSecond {
-		return 0, fmt.Errorf("%w: the timeout must be from 0 to %d seconds", helper.ErrUsage, math.MaxInt64/millisPerSecond)
+		return 0, fmt.Errorf(
+			"%w: the timeout must be from 0 to %d seconds", helper.ErrUsage, math.MaxInt64/millisPerSecond,
+		)
 	}
 
 	return seconds * millisPerSecond, nil

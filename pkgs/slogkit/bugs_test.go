@@ -14,6 +14,8 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
+const msgOnly = `"msg":"m"}`
+
 // Attributes given to With under a group: an empty attribute is dropped, an inline group is inlined, as log/slog does.
 func TestWithGroupAttrsShapes(t *testing.T) {
 	t.Parallel()
@@ -23,15 +25,14 @@ func TestWithGroupAttrsShapes(t *testing.T) {
 		format string
 		want   string
 		with   []slog.Attr
-		wantNo string
 	}{
 		{
 			name: "empty attr json", format: protocol.FormatJSON, with: []slog.Attr{{}},
-			want: `"msg":"m"}`,
+			want: msgOnly,
 		},
 		{
 			name: "nil error json", format: protocol.FormatJSON, with: []slog.Attr{slogkit.Err(nil)},
-			want: `"msg":"m"}`,
+			want: msgOnly,
 		},
 		{
 			name: "empty attr logfmt", format: logfmt, with: []slog.Attr{{}},
@@ -54,13 +55,13 @@ func TestWithGroupAttrsShapes(t *testing.T) {
 		},
 		{
 			name: "named group with an empty child", format: protocol.FormatJSON,
-			with: []slog.Attr{slog.Group("x", slog.Attr{}, slog.Int("a", 1))},
+			with: []slog.Attr{{Key: "x", Value: slog.GroupValue(slog.Attr{}, slog.Int("a", 1))}},
 			want: `"msg":"m","g.x.a":1}`,
 		},
 		{
 			name: "empty named group", format: protocol.FormatJSON,
 			with: []slog.Attr{slog.Group("x")},
-			want: `"msg":"m"}`,
+			want: msgOnly,
 		},
 		{
 			name: "plain attr stays", format: protocol.FormatJSON,

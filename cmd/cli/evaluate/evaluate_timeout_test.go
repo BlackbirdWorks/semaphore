@@ -25,7 +25,7 @@ func TestCmdEvaluate_TimeoutIsSeconds(t *testing.T) {
 	t.Cleanup(srv.Close)
 
 	args := []string{
-		kindFlag, "http", "--url", srv.URL + "/file", flagFlag, fixtures.FlagKeyTest, ctxFlag, targetingKeyUser123,
+		"--kind=http", "--url=" + srv.URL + "/file", flagFlag, fixtures.FlagKeyTest, ctxFlag, targetingKeyUser123,
 		"--timeout", "1",
 	}
 
@@ -56,7 +56,7 @@ func TestCmdEvaluate_TimeoutRefused(t *testing.T) {
 			t.Parallel()
 
 			args := []string{
-				kindFlag, "http", "--url", "http://127.0.0.1:1/x", flagFlag, fixtures.FlagKeyTest, "--timeout=" + tt.timeout,
+				"--kind=http", "--url=http://127.0.0.1:1/x", flagFlag, fixtures.FlagKeyTest, "--timeout=" + tt.timeout,
 			}
 
 			var stdOut, stdErr bytes.Buffer

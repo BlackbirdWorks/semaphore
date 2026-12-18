@@ -15,7 +15,9 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
 )
 
-// A *net.OpError may carry no cause: it is no TLS alert, and reading it must not panic.
+const opConnect = "connect"
+
+// A [net.OpError] may carry no cause: it is no TLS alert, and reading it must not panic.
 func TestClassify_OpErrorWithoutCause(t *testing.T) {
 	t.Parallel()
 
@@ -23,12 +25,24 @@ func TestClassify_OpErrorWithoutCause(t *testing.T) {
 		err       error
 		wantClass connectcheck.Class
 	}{
-		"no cause":          {err: &net.OpError{Op: "dial", Net: "tcp"}, wantClass: connectcheck.ClassOther},
-		"wrapped, no cause": {err: errors.Join(errClosing, &net.OpError{Op: "read"}), wantClass: connectcheck.ClassOther},
-		"a peer alert":      {err: &net.OpError{Op: "remote error", Err: testError("remote error: tls: bad certificate")}, wantClass: connectcheck.ClassTLS},
-		"another cause":     {err: &net.OpError{Op: "dial", Err: testError("boom")}, wantClass: connectcheck.ClassOther},
-		"a nil error":       {err: nil, wantClass: connectcheck.ClassOther},
-		"a refused dial":    {err: &net.OpError{Op: "dial", Err: syscall.ECONNREFUSED}, wantClass: connectcheck.ClassRefused},
+		"no cause": {err: &net.OpError{Op: opConnect, Net: "tcp"}, wantClass: connectcheck.ClassOther},
+		"wrapped, no cause": {
+			err:       errors.Join(errClosing, &net.OpError{Op: "read"}),
+			wantClass: connectcheck.ClassOther,
+		},
+		"a peer alert": {
+			err:       &net.OpError{Op: "remote error", Err: testError("remote error: tls: bad certificate")},
+			wantClass: connectcheck.ClassTLS,
+		},
+		"another cause": {
+			err:       &net.OpError{Op: opConnect, Err: testError("boom")},
+			wantClass: connectcheck.ClassOther,
+		},
+		"a nil error": {err: nil, wantClass: connectcheck.ClassOther},
+		"a refused dial": {
+			err:       &net.OpError{Op: opConnect, Err: syscall.ECONNREFUSED},
+			wantClass: connectcheck.ClassRefused,
+		},
 	}
 
 	for name, tt := range tests {

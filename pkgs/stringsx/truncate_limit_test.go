@@ -17,8 +17,8 @@ func TestTruncateRunes_NoRoom(t *testing.T) {
 		text  string
 		limit int
 	}{
-		{name: "zero", text: "abc", limit: 0},
-		{name: "negative", text: "abc", limit: -1},
+		{name: "zero", text: "xyz", limit: 0},
+		{name: "negative", text: "xyz", limit: -1},
 		{name: "very negative", text: "ééé", limit: -1 << 31},
 		{name: "empty text, zero", text: "", limit: 0},
 		{name: "empty text, negative", text: "", limit: -3},

@@ -58,25 +58,30 @@ func multiplier(unit string) (uint64, bool) {
 	return mult, true
 }
 
+// numberEnd is the byte offset where the number of text ends (the digits, points and commas at its start), and whether
+// the number has a comma. Only ASCII digits count, so that every character of the number is one byte.
+func numberEnd(text string) (int, bool) {
+	end, hasComma := 0, false
+
+	for end < len(text) {
+		char := text[end]
+		if (char < '0' || char > '9') && char != '.' && char != ',' {
+			break
+		}
+
+		hasComma = hasComma || char == ','
+		end++
+	}
+
+	return end, hasComma
+}
+
 // Parse reads a number, with a fraction or commas that group the digits, followed by an optional unit: b, k, m, g,
 // t, p or e, each with an optional i (powers of 1024) and an optional b, in any case and after optional spaces. A
 // unit without the letter i counts powers of 1000: "1KB" is 1000 bytes, "1KiB" is 1024. A number without a unit is a
 // number of bytes. A fraction is cut to whole bytes.
 func Parse(text string) (uint64, error) {
-	lastDigit := 0
-	hasComma := false
-
-	for _, r := range text {
-		if (r < '0' || r > '9') && r != '.' && r != ',' {
-			break
-		}
-
-		if r == ',' {
-			hasComma = true
-		}
-
-		lastDigit++ // every character of the number is one byte: an ASCII digit, a point or a comma
-	}
+	lastDigit, hasComma := numberEnd(text)
 
 	num := text[:lastDigit]
 	if hasComma {

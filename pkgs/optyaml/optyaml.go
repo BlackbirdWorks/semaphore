@@ -306,16 +306,27 @@ func (d *decoder) scalar(target reflect.Value, given any, path, goPath string) {
 
 		return
 	case t.Kind() == reflect.Float32 || t.Kind() == reflect.Float64:
-		if f, ok := asFloat(given); ok && !math.IsInf(f, 0) && !math.IsNaN(f) && !target.OverflowFloat(f) {
-			if d.inFloatRange(goPath, path, f) {
-				target.SetFloat(f)
-			}
-
+		if d.float(target, given, path, goPath) {
 			return
 		}
 	}
 
 	d.failf(path, "expected %s", describe(t))
+}
+
+// float sets a float field; it tells whether the value was a number that fits the field (a number outside its range
+// is an error already recorded).
+func (d *decoder) float(target reflect.Value, given any, path, goPath string) bool {
+	num, ok := asFloat(given)
+	if !ok || math.IsInf(num, 0) || math.IsNaN(num) || target.OverflowFloat(num) {
+		return false
+	}
+
+	if d.inFloatRange(goPath, path, num) {
+		target.SetFloat(num)
+	}
+
+	return true
 }
 
 func (d *decoder) integer(target reflect.Value, given any, path, goPath string) {

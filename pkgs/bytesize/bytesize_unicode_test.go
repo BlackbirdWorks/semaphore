@@ -33,7 +33,7 @@ func TestParse_NonASCIIDigits(t *testing.T) {
 			_, err := bytesize.Parse(tt.text)
 
 			require.ErrorIs(t, err, bytesize.ErrInvalid)
-			assert.ErrorContains(t, err, tt.wantMsg)
+			require.ErrorContains(t, err, tt.wantMsg)
 			assert.True(t, utf8.ValidString(err.Error()))
 		})
 	}
