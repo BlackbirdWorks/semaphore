@@ -527,18 +527,30 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 	httpReq.Header.Set("Accept-Encoding", encodingNone)
 	httpReq.Header.Set("User-Agent", storekit.UserAgent)
 
-	obj, err := s.fetchAgain(httpReq, req.ETag, max(req.Limit, 0))
-	if errors.Is(err, errUnauthorized) && s.reject != nil && auth != "" {
-		obj, err = s.retryRefused(ctx, httpReq, auth, req, err)
-	}
-
-	s.remember(err, auth != "" && s.reject != nil)
+	obj, err := s.fetchWithRetry(ctx, httpReq, auth, req)
 
 	if errors.Is(err, ErrHTTPDirectory) {
 		return objectstore.Object{}, &objectstore.FetchError{
 			Err: fmt.Errorf("%w: %q", ErrHTTPDirectory, req.Key), Reason: objectstore.ReasonDenied,
 		}
 	}
+
+	return obj, err
+}
+
+// fetchWithRetry is the fetch, repeated once after a 401 when the credential source gives another credential, and
+// the memory of the last 401 that dropped the credential.
+func (s *Store) fetchWithRetry(
+	ctx context.Context, httpReq *http.Request, auth string, req objectstore.GetRequest,
+) (objectstore.Object, error) {
+	obj, err := s.fetchAgain(httpReq, req.ETag, max(req.Limit, 0))
+	drops := s.reject != nil && auth != ""
+
+	if drops && errors.Is(err, errUnauthorized) {
+		obj, err = s.retryRefused(ctx, httpReq, auth, req, err)
+	}
+
+	s.remember(err, drops)
 
 	return obj, err
 }

@@ -304,7 +304,7 @@ func TestGitHubApp_DeniedInsideThePause(t *testing.T) {
 			}
 
 			assert.Len(t, env.fake.Exchanges(), 1, "one exchange for the whole pause")
-			assert.Len(t, env.fake.Requests(), tt.wantRequests, "the refused read is the only one that reached the server")
+			assert.Len(t, env.fake.Requests(), tt.wantRequests, "only the refused read reached the server")
 		})
 	}
 }
