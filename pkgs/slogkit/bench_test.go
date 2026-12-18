@@ -104,20 +104,38 @@ func BenchmarkHandler_CallerParallel(b *testing.B) {
 	})
 }
 
+// benchValuer is a LogValuer that resolves to a string.
+type benchValuer struct{}
+
+func (benchValuer) LogValue() slog.Value { return slog.StringValue("resolved") }
+
 // BenchmarkHandler_Values measures the records that need more than the basic kinds: the trace IDs of a span, a list of
 // strings in logfmt, and a struct.
 func BenchmarkHandler_Values(b *testing.B) {
 	tests := []struct {
-		attr   slog.Attr
 		name   string
 		format string
+		attrs  []slog.Attr
 		traced bool
 	}{
-		{name: "trace", format: protocol.FormatJSON, traced: true, attr: slog.Int("status", 200)},
+		{name: "trace", format: protocol.FormatJSON, traced: true, attrs: []slog.Attr{slog.Int("status", 200)}},
+		{name: "trace/five attrs", format: protocol.FormatJSON, traced: true, attrs: []slog.Attr{
+			slog.String("a", "1"), slog.Int("b", 2), slog.String("c", "3"), slog.Int("d", 4), slog.Bool("e", true),
+		}},
 		{name: "strings/logfmt", format: logfmt,
-			attr: slog.Any("list", []string{"a", "b", "c"})},
+			attrs: []slog.Attr{slog.Any("list", []string{"a", "b", "c"})}},
 		{name: "struct", format: protocol.FormatJSON,
-			attr: slog.Any("conn", connection{Name: "x", N: 2})},
+			attrs: []slog.Attr{slog.Any("conn", connection{Name: "x", N: 2})}},
+		{name: "trace/valuer", format: protocol.FormatJSON, traced: true, attrs: []slog.Attr{
+			slog.Any("a", benchValuer{}), slog.Any("b", benchValuer{}),
+		}},
+		{name: "group/long keys", format: protocol.FormatJSON, attrs: []slog.Attr{
+			slog.Group("request_group_with_a_long_name", slog.Int("attribute_with_a_long_key_name", 1),
+				slog.Int("another_attribute_with_a_long_key", 2)),
+		}},
+		{name: "group", format: protocol.FormatJSON, attrs: []slog.Attr{
+			slog.Group("req", slog.String("method", "GET"), slog.Int("status", 200), slog.Bool("ok", true)),
+		}},
 	}
 	for _, tt := range tests {
 		b.Run(tt.name, func(b *testing.B) {
@@ -132,7 +150,7 @@ func BenchmarkHandler_Values(b *testing.B) {
 
 			for b.Loop() {
 				rec := slog.NewRecord(time.Time{}, slog.LevelInfo, "request", 0)
-				rec.AddAttrs(tt.attr)
+				rec.AddAttrs(tt.attrs...)
 
 				require.NoError(b, handler.Handle(ctx, rec))
 			}

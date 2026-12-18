@@ -211,16 +211,28 @@ func (h *handler) Handle(ctx context.Context, r slog.Record) error {
 	buf = appendString(buf, isJSON, r.Message)
 
 	for _, a := range h.attrs {
-		buf = h.core.appendAttr(buf, isJSON, "", a)
+		buf = h.core.appendAttr(buf, isJSON, "", a, nil)
+	}
+
+	// the trace IDs are added after the attributes, unless the record has them: the attributes are walked once, and the
+	// walk tells whether a top-level one is the trace ID, so a value that resolves is resolved once
+	spanCtx := h.spanContext(ctx)
+	traceSeen := false
+	seen := &traceSeen
+
+	if !spanCtx.IsValid() || h.prefix != "" {
+		seen = nil
 	}
 
 	r.Attrs(func(a slog.Attr) bool {
-		buf = h.core.appendAttr(buf, isJSON, h.prefix, a)
+		buf = h.core.appendAttr(buf, isJSON, h.prefix, a, seen)
 
 		return true
 	})
 
-	buf = h.appendTrace(ctx, buf, isJSON, &r)
+	if spanCtx.IsValid() && !traceSeen {
+		buf = appendTraceIDs(buf, isJSON, spanCtx)
+	}
 
 	if isJSON {
 		buf = append(buf, '}')
@@ -240,33 +252,19 @@ func (h *handler) Handle(ctx context.Context, r slog.Record) error {
 	return err
 }
 
-// appendTrace adds the trace and span IDs of the span that ctx carries, so that every line logged with the context of
-// a span (a request, a background pass) has them. A line that has them already (the logger of a request) gets none.
-func (h *handler) appendTrace(ctx context.Context, buf []byte, isJSON bool, r *slog.Record) []byte {
+// spanContext returns the span context whose IDs the line gets: the one of ctx, and none for a logger that has the IDs
+// already (the logger of a request) or a call without a context.
+func (h *handler) spanContext(ctx context.Context) trace.SpanContext {
 	if h.hasTrace || ctx == nil {
-		return buf
+		return trace.SpanContext{}
 	}
 
-	spanCtx := trace.SpanContextFromContext(ctx)
-	if !spanCtx.IsValid() {
-		return buf
-	}
+	return trace.SpanContextFromContext(ctx)
+}
 
-	// the attributes of the record are under the groups of the logger: only top-level ones are the IDs
-	found := false
-
-	if h.prefix == "" {
-		r.Attrs(func(a slog.Attr) bool {
-			found = hasKey([]slog.Attr{a}, TraceIDKey)
-
-			return !found
-		})
-	}
-
-	if found {
-		return buf
-	}
-
+// appendTraceIDs adds the trace and span IDs of the span, so that every line logged with the context of a span (a
+// request, a background pass) has them.
+func appendTraceIDs(buf []byte, isJSON bool, spanCtx trace.SpanContext) []byte {
 	traceID, spanID := spanCtx.TraceID(), spanCtx.SpanID()
 	buf = appendHexAttr(buf, isJSON, TraceIDKey, traceID[:])
 
@@ -354,6 +352,23 @@ func (c *core) callSite(callerPC uintptr) string {
 	return site
 }
 
+// appendPrefixedKey is appendKey of prefix+key, with no string made for the two.
+func appendPrefixedKey(buf []byte, isJSON bool, prefix, key string) []byte {
+	if isJSON {
+		buf = append(buf, ',', '"')
+		buf = appendEscaped(buf, prefix)
+		buf = appendEscaped(buf, key)
+
+		return append(buf, '"', ':')
+	}
+
+	buf = append(buf, ' ')
+	buf = appendEscaped(buf, prefix)
+	buf = appendEscaped(buf, key)
+
+	return append(buf, '=')
+}
+
 func appendKey(buf []byte, isJSON bool, key string) []byte {
 	if isJSON {
 		buf = append(buf, ',', '"')
@@ -368,7 +383,13 @@ func appendKey(buf []byte, isJSON bool, key string) []byte {
 	return append(buf, '=')
 }
 
-func (c *core) appendAttr(buf []byte, isJSON bool, prefix string, attr slog.Attr) []byte {
+// appendAttr adds the attribute, a group with its keys under prefix. Where traceSeen is not nil, it is set when the
+// attribute, or an attribute of a group without a key, has the key of the trace ID at the top level.
+func (c *core) appendAttr(buf []byte, isJSON bool, prefix string, attr slog.Attr, traceSeen *bool) []byte {
+	if traceSeen != nil && attr.Key == TraceIDKey {
+		*traceSeen = true
+	}
+
 	attr.Value = attr.Value.Resolve()
 	if attr.Equal(slog.Attr{}) {
 		return buf
@@ -384,18 +405,19 @@ func (c *core) appendAttr(buf []byte, isJSON bool, prefix string, attr slog.Attr
 			prefix += attr.Key + "."
 		}
 
+		if attr.Key != "" {
+			// the attributes of a group with a key are under it: none of them is at the top level
+			traceSeen = nil
+		}
+
 		for _, ga := range group {
-			buf = c.appendAttr(buf, isJSON, prefix, ga)
+			buf = c.appendAttr(buf, isJSON, prefix, ga, traceSeen)
 		}
 
 		return buf
 	}
 
-	if prefix == "" {
-		buf = appendKey(buf, isJSON, attr.Key)
-	} else {
-		buf = appendKey(buf, isJSON, prefix+attr.Key)
-	}
+	buf = appendPrefixedKey(buf, isJSON, prefix, attr.Key)
 
 	return c.appendValue(buf, isJSON, attr.Value)
 }

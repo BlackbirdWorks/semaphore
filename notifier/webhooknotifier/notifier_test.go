@@ -19,6 +19,7 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/signer"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 	"github.com/blackbirdworks/semaphore/testhelpers/httpsink"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
 const (
@@ -82,6 +83,7 @@ func runWebhookCase(t *testing.T, tt *webhookNotifierCase) {
 	sink := httpsink.New(t, tt.args.statusCode)
 	original := http.Header(tt.args.headers).Clone()
 	whNotifier := webhooknotifier.Notifier{
+		HTTPClient:  testclient.New(t),
 		EndpointURL: resolveTarget(t, tt.args.url, sink),
 		Secret:      tt.fields.Secret,
 		Headers:     tt.args.headers,

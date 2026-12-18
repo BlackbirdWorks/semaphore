@@ -40,3 +40,28 @@ func BenchmarkReadSized(b *testing.B) {
 		})
 	}
 }
+
+// BenchmarkReadSizedOverLimit reads a body that is longer than the limit, with the declared length equal to the limit
+// (the probe byte shows the excess) and one byte under it (the buffer of the declared size ends past the limit).
+func BenchmarkReadSizedOverLimit(b *testing.B) {
+	const limit = 1000
+
+	body := []byte(strings.Repeat("x", 1500))
+
+	for _, testCase := range []struct {
+		name string
+		size int64
+	}{
+		{"declared at the limit", limit},
+		{"declared under the limit", limit - 1},
+	} {
+		b.Run(testCase.name, func(b *testing.B) {
+			b.ReportAllocs()
+
+			for b.Loop() {
+				_, err := boundedio.ReadSized(bytes.NewReader(body), testCase.size, limit)
+				require.ErrorIs(b, err, boundedio.ErrTooLarge)
+			}
+		})
+	}
+}
