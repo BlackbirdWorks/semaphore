@@ -24,7 +24,7 @@ func randomText(rng *rand.Rand) string {
 	case 1:
 		return fmt.Sprintf("user-%d", rng.IntN(1000))
 	case 2:
-		return "x'); DROP TABLE t; -- \"quoted\" \\ back\n\t\x00 üß日本語😀 :p1 JSON_PARSE(:p2)"
+		return "x'); DROP TABLE t; -- \"quoted\" \\ back\n\t\x00 üßΩ😀 :p1 JSON_PARSE(:p2)"
 	default:
 		return strings.Repeat("ab'\"", rng.IntN(40))
 	}
@@ -36,29 +36,30 @@ func digestOf(fake *fakeRedshift) string {
 
 	for _, batch := range fake.batches() {
 		for _, sql := range batch.Sqls {
-			fmt.Fprintf(sum, "sql %d %s\n", len(sql), sql)
+			_, _ = fmt.Fprintf(sum, "sql %d %s\n", len(sql), sql)
 		}
 
 		for _, param := range batch.Parameters {
-			fmt.Fprintf(sum, "param %s %d %s\n", param.Name, len(param.Value), param.Value)
+			_, _ = fmt.Fprintf(sum, "param %s %d %s\n", param.Name, len(param.Value), param.Value)
 		}
 
-		fmt.Fprintf(sum, "end %d\n", len(batch.Sqls))
+		_, _ = fmt.Fprintf(sum, "end %d\n", len(batch.Sqls))
 	}
 
 	return hex.EncodeToString(sum.Sum(nil))
 }
 
 // randomEvents are n seeded random feature events, and the same number of tracking events.
-func randomEvents(n int) (features, tracking []exporter.ExportableEvent) {
+func randomEvents(n int) ([]exporter.ExportableEvent, []exporter.ExportableEvent) {
 	rng := rand.New(rand.NewPCG(3, 5))
-	features = make([]exporter.ExportableEvent, 0, n)
-	tracking = make([]exporter.ExportableEvent, 0, n)
+	features := make([]exporter.ExportableEvent, 0, n)
+	tracking := make([]exporter.ExportableEvent, 0, n)
 
 	for i := range n {
 		tracking = append(tracking, &exporter.TrackingEvent{
 			Key: randomText(rng), Kind: randomText(rng), ContextKind: randomText(rng), UserKey: randomText(rng),
-			CreationDate: rng.Int64N(1 << 40), TrackingDetails: map[string]any{"a": randomText(rng)},
+			CreationDate: rng.Int64N(1 << 40), EvaluationContext: nil,
+			TrackingDetails: map[string]any{"a": randomText(rng)},
 		})
 
 		event := newFeatureEvent(i)
@@ -103,8 +104,8 @@ func BenchmarkExport_Rows(b *testing.B) {
 	b.ReportAllocs()
 
 	for b.Loop() {
-		if err := exp.Export(ctx, events); err != nil {
-			b.Fatal(err)
-		}
+		err := exp.Export(ctx, events)
+
+		require.NoError(b, err)
 	}
 }

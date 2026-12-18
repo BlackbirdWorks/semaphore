@@ -35,6 +35,7 @@ func (s *Store) List(ctx context.Context, req objectstore.ListRequest) (objectst
 	}
 
 	names, next := storekit.ListPage(storekit.ListNames(scanned, s.virtual, &req), &req)
+
 	entries, err := s.describeAll(ctx, names)
 	if err != nil {
 		return objectstore.ListPage{}, err
@@ -85,14 +86,14 @@ func (s *Store) describeAll(ctx context.Context, names []string) ([]objectstore.
 	return entries, nil
 }
 
-// describeKeys is the entries of the keys that exist and hold a string. For each batch of keys (at most 1000, one DoMulti each, so one
-// batch of lengths and one of values is never unbounded) the lengths are asked first (STRLEN): a key longer than a
-// flag file may be is marked oversize and not read, and the others are read with GETRANGE key 0 <most a flag file may
-// be>, so the server sends at most one byte more than that for a key. A value that grew in between is [ErrChanged]: the
-// batch is asked again, as for a read.
+// describeKeys is the entries of the keys that exist and hold a string. For each batch of keys (at most 1000, one
+// DoMulti each, so one batch of lengths and one of values is never unbounded) the lengths are asked first (STRLEN): a
+// key longer than a flag file may be is marked oversize and not read, and the others are read with GETRANGE key 0
+// <most a flag file may be>, so the server sends at most one byte more than that for a key. A value that grew in
+// between is [ErrChanged]: the batch is asked again, as for a read.
 func (s *Store) describeKeys(ctx context.Context, keys []string) (map[string]objectstore.ListEntry, error) {
 	if len(keys) == 0 {
-		return nil, nil
+		return map[string]objectstore.ListEntry{}, nil
 	}
 
 	client, err := s.conn(ctx)
@@ -111,7 +112,7 @@ func (s *Store) describeKeys(ctx context.Context, keys []string) (map[string]obj
 			func() error {
 				var readErr error
 
-				part, readErr = s.describeBatch(ctx, client, batch)
+				part, readErr = describeBatch(ctx, client, batch)
 
 				return readErr
 			})
@@ -130,7 +131,7 @@ func (s *Store) describeKeys(ctx context.Context, keys []string) (map[string]obj
 }
 
 // describeBatch is one attempt at the entries of a batch of keys.
-func (s *Store) describeBatch(
+func describeBatch(
 	ctx context.Context, client valkey.Client, batch []string,
 ) (map[string]objectstore.ListEntry, error) {
 	sizes, err := lengths(ctx, client, batch)

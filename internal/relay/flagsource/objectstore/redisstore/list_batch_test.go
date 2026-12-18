@@ -13,6 +13,9 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialtest"
 )
 
+// keySetsA is the first key of the tests of a listing.
+const keySetsA = "sets/a.yaml"
+
 // runsOf is the number of runs of equal reads in the commands of a listing: the lengths of a batch are one run, the
 // values of it another. A key read alone is two runs, so a listing that asks for each key in turn has two runs for
 // each key.
@@ -34,8 +37,8 @@ func runsOf(stub *dialtest.Stub) int {
 	return runs
 }
 
-// A page is at most one batch of 1000 keys ([objectstore.MaxPage]). A listing reads a batch of keys with one batch of lengths and one batch of values, and gives the same entries, in
-// the same order, as a read of each key alone.
+// A page is at most one batch of 1000 keys ([objectstore.MaxPage]). A listing reads a batch of keys with one batch of
+// lengths and one batch of values, and gives the same entries, in the same order, as a read of each key alone.
 func TestRedisStore_List_Batches(t *testing.T) {
 	t.Parallel()
 
@@ -63,12 +66,16 @@ func TestRedisStore_List_Batches(t *testing.T) {
 
 				stub.Put(key, value)
 
-				want = append(want, objectstore.ListEntry{Key: key, Marker: hashHex(value), Size: int64(len(value))})
+				entry := objectstore.ListEntry{Key: key, Marker: hashHex(value), Size: int64(len(value))}
+
+				want = append(want, entry)
 			}
 
 			store := storeOn(t, stub.Address(), nil, nil)
 
-			page, err := store.List(t.Context(), objectstore.ListRequest{Prefix: prefixSets, Limit: objectstore.MaxPage})
+			request := objectstore.ListRequest{Prefix: prefixSets, Limit: objectstore.MaxPage}
+
+			page, err := store.List(t.Context(), request)
 			require.NoError(t, err)
 
 			assert.Equal(t, want[:min(len(want), objectstore.MaxPage)], page.Entries, "a page is at most one batch")
@@ -83,7 +90,7 @@ func TestRedisStore_List_MixedKeys(t *testing.T) {
 	t.Parallel()
 
 	stub := dialtest.StartStub(t, nil, nil)
-	stub.Put("sets/a.yaml", "x: 1\n")
+	stub.Put(keySetsA, "x: 1\n")
 	stub.Put("sets/big.yaml", strings.Repeat("y", int(flagspec.DefaultMaxObjectBytes)+1))
 	stub.Put("sets/empty.yaml", "")
 	stub.Put("sets/gone.yaml", "x: 2\n")
@@ -97,7 +104,7 @@ func TestRedisStore_List_MixedKeys(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, []objectstore.ListEntry{
-		{Key: "sets/a.yaml", Marker: hashHex("x: 1\n"), Size: 5},
+		{Key: keySetsA, Marker: hashHex("x: 1\n"), Size: 5},
 		{Key: "sets/big.yaml", Marker: "oversize", Size: flagspec.DefaultMaxObjectBytes + 1},
 		{Key: "sets/empty.yaml", Marker: hashHex(""), Size: 0},
 		{Key: "sets/z.yaml", Marker: hashHex("x: 3\n"), Size: 5},
@@ -108,12 +115,12 @@ func TestRedisStore_List_MixedKeys(t *testing.T) {
 	}
 }
 
-// One command of the batch that fails fails the page, as the read of that key alone did.
+// A command of the batch that is refused makes the page fail, as the read of that key alone did.
 func TestRedisStore_List_ACommandFails(t *testing.T) {
 	t.Parallel()
 
 	stub := dialtest.StartStub(t, nil, nil)
-	stub.Put("sets/a.yaml", "x: 1\n")
+	stub.Put(keySetsA, "x: 1\n")
 	stub.Put("sets/b.yaml", "x: 2\n")
 	stub.Put("sets/c.yaml", "x: 3\n")
 	stub.FailKey("sets/b.yaml", replyNoPerm)
@@ -133,7 +140,7 @@ func TestRedisStore_List_CancelledContext(t *testing.T) {
 	t.Parallel()
 
 	stub := dialtest.StartStub(t, nil, nil)
-	stub.Put("sets/a.yaml", "x: 1\n")
+	stub.Put(keySetsA, "x: 1\n")
 
 	store := storeOn(t, stub.Address(), nil, nil)
 

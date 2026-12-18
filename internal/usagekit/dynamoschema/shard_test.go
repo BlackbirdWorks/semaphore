@@ -39,7 +39,7 @@ func randomKey(rng *rand.Rand, class int) string {
 
 		return string(raw)
 	default:
-		return randomFrom(rng, "üß日本語😀#%/ .:", 1+rng.IntN(30))
+		return randomFrom(rng, "üßΩ😀#%/ .:", 1+rng.IntN(30))
 	}
 }
 
@@ -49,7 +49,7 @@ func randomFrom(rng *rand.Rand, alphabet string, n int) string {
 	var out strings.Builder
 
 	for range n {
-		out.WriteRune(letters[rng.IntN(len(letters))])
+		_, _ = out.WriteRune(letters[rng.IntN(len(letters))])
 	}
 
 	return out.String()

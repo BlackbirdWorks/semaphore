@@ -135,9 +135,9 @@ type answer struct {
 	ok    bool
 }
 
-// fetch is the GETRANGE of each key that holds a string (up to the byte that endOf gives for its length), in one batch; the values that exist go to visit in the order
-// of the keys, after every answer was checked. An empty reply is a key that is gone or a value that is empty: one more
-// batch (EXISTS, then GETRANGE again) tells which.
+// fetch is the GETRANGE of each key that holds a string, up to the byte that endOf gives for its length, in one batch;
+// the values that exist go to visit in the order of the keys, after every answer was checked. An empty reply is a key
+// that is gone or a value that is empty: one more batch (EXISTS, then GETRANGE again) tells which.
 func fetch(
 	ctx context.Context, client valkey.Client, keys []string, sizes []int64, endOf func(size int64) int64,
 	visit func(key string, value []byte) error,
