@@ -38,7 +38,7 @@ func (p *Provider) failure(ctx, callCtx context.Context, err error) error {
 	class := p.classifierFor(ctx, callCtx)(err)
 	p.record(class)
 
-	return fmt.Errorf("dynamodb segment: %w", sentinelOf(class, redisproto.CallerDeadline(ctx.Err())))
+	return fmt.Errorf("dynamodb segment: %w", sentinelOf(class, redisproto.CallerDeadline(redisproto.CallerErr(ctx))))
 }
 
 // Version implements [segment.Versioner]. A definition with an explicit version item (version.key) reads the attribute
@@ -90,7 +90,7 @@ func (p *Provider) Version(ctx context.Context, name string) (string, error) {
 		class := failureClass(res.class)
 
 		return "", fmt.Errorf(
-			"dynamodb segment: version of %q: %w", name, sentinelOf(class, redisproto.CallerDeadline(ctx.Err())),
+			"dynamodb segment: version of %q: %w", name, sentinelOf(class, redisproto.CallerDeadline(redisproto.CallerErr(ctx))),
 		)
 	}
 

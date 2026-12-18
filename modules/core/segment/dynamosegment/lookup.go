@@ -159,7 +159,7 @@ func (p *Provider) answer(
 	}
 
 	return &LookupError{
-		Class: obs.Failure, CallerDeadline: obs.Failure == ClassCanceled && redisproto.CallerDeadline(ctx.Err()),
+		Class: obs.Failure, CallerDeadline: obs.Failure == ClassCanceled && redisproto.CallerDeadline(redisproto.CallerErr(ctx)),
 		Failed: unanswered + wrong, Total: len(lookups),
 	}
 }
