@@ -27,21 +27,21 @@ func startTurnProxy(t *testing.T, target string) *turnProxy {
 
 	var lc net.ListenConfig
 
-	ln, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
+	listener, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 
-	proxy := &turnProxy{ln: ln}
+	proxy := &turnProxy{ln: listener}
 
 	var wg sync.WaitGroup
 
 	t.Cleanup(func() {
-		require.NoError(t, ln.Close())
+		require.NoError(t, listener.Close())
 		wg.Wait()
 	})
 
 	wg.Go(func() {
 		for {
-			client, acceptErr := ln.Accept()
+			client, acceptErr := listener.Accept()
 			if acceptErr != nil {
 				return
 			}
@@ -76,50 +76,38 @@ func (p *turnProxy) serve(t *testing.T, client net.Conn, target string) {
 	var pair sync.WaitGroup
 
 	pair.Go(func() {
-		defer func() { _ = server.Close() }()
-
-		buf := make([]byte, 64*1024)
-
-		for {
-			n, readErr := client.Read(buf)
-			if n > 0 {
-				if serverSpoke.Swap(false) {
-					p.turns.Add(1)
-				}
-
-				if _, writeErr := server.Write(buf[:n]); writeErr != nil {
-					return
-				}
+		pump(client, server, func() {
+			if serverSpoke.Swap(false) {
+				p.turns.Add(1)
 			}
-
-			if readErr != nil {
-				return
-			}
-		}
+		})
 	})
-
-	pair.Go(func() {
-		defer func() { _ = client.Close() }()
-
-		buf := make([]byte, 64*1024)
-
-		for {
-			n, readErr := server.Read(buf)
-			if n > 0 {
-				serverSpoke.Store(true)
-
-				if _, writeErr := client.Write(buf[:n]); writeErr != nil {
-					return
-				}
-			}
-
-			if readErr != nil {
-				return
-			}
-		}
-	})
+	pair.Go(func() { pump(server, client, func() { serverSpoke.Store(true) }) })
 
 	pair.Wait()
+}
+
+// pump copies from one connection to the other, calls seen for each chunk, and closes both at the end.
+func pump(from, to net.Conn, seen func()) {
+	defer func() { _ = to.Close() }()
+
+	buf := make([]byte, 64*1024)
+
+	for {
+		count, readErr := from.Read(buf)
+		if count > 0 {
+			seen()
+
+			_, writeErr := to.Write(buf[:count])
+			if writeErr != nil {
+				return
+			}
+		}
+
+		if readErr != nil {
+			return
+		}
+	}
 }
 
 // The turns of a client for a page do not grow with the number of keys: the connection (its handshake), the scan, one
@@ -152,7 +140,9 @@ func TestValkeyStore_List_TurnsDoNotGrowWithTheKeys(t *testing.T) {
 			proxy := startTurnProxy(t, stub.Address())
 			store := storeOn(t, proxy.address(), nil, nil)
 
-			page, err := store.List(t.Context(), objectstore.ListRequest{Prefix: prefixSets, Limit: objectstore.MaxPage})
+			request := objectstore.ListRequest{Prefix: prefixSets, Limit: objectstore.MaxPage}
+
+			page, err := store.List(t.Context(), request)
 			require.NoError(t, err)
 			require.Len(t, page.Entries, tt.keys)
 
