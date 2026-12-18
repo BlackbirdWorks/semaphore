@@ -14,6 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/notifier/webhooknotifier"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/httpsink"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
 const (
@@ -49,9 +50,14 @@ func TestNotifier_Notify_MachineName(t *testing.T) {
 			t.Parallel()
 
 			sink := httpsink.New(t, http.StatusOK)
-			c := webhooknotifier.Notifier{EndpointURL: sink.URL, Hostname: tt.hostname, Meta: tt.meta}
+			hook := webhooknotifier.Notifier{
+				HTTPClient:  testclient.New(t),
+				EndpointURL: sink.URL,
+				Hostname:    tt.hostname,
+				Meta:        tt.meta,
+			}
 
-			require.NoError(t, c.Notify(t.Context(), diff))
+			require.NoError(t, hook.Notify(t.Context(), diff))
 
 			reqs := sink.Requests()
 			require.Len(t, reqs, 1)

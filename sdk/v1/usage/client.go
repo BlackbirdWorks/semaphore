@@ -149,6 +149,11 @@ func (c *Client) readyFor(ctx context.Context, n int) error {
 	}
 
 	if n > 0 && c.source != nil && c.learned.Load() == nil {
+		if c.told.hourly.known && c.told.daily.known && c.told.lastUsed.known {
+			// every retention was told, and a told one wins over the announced one: the note has nothing to add
+			return check(ctx)
+		}
+
 		return c.learnRetentions(ctx)
 	}
 

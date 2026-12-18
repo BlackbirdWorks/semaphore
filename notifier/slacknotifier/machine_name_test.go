@@ -12,6 +12,7 @@ import (
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/notifier/slacknotifier"
 	"github.com/blackbirdworks/semaphore/testhelpers/httpsink"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
 func TestNotifier_Notify_MachineName(t *testing.T) {
@@ -37,7 +38,7 @@ func TestNotifier_Notify_MachineName(t *testing.T) {
 			t.Parallel()
 
 			sink := httpsink.New(t, http.StatusOK)
-			c := slacknotifier.Notifier{SlackWebhookURL: sink.URL, Hostname: tt.hostname}
+			c := slacknotifier.Notifier{HTTPClient: testclient.New(t), SlackWebhookURL: sink.URL, Hostname: tt.hostname}
 
 			require.NoError(t, c.Notify(t.Context(), diff))
 

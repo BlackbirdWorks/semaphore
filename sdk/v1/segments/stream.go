@@ -688,15 +688,24 @@ func (r *run) countedIDs(
 	}
 }
 
-// yieldCounted counts a batch against the live segment and yields its ids; false stops the sequence.
+// yieldCounted counts a batch against the live segment and yields its ids, each once and in the order they came first;
+// false stops the sequence.
 func (r *run) yieldCounted(
 	ctx context.Context, batch []string, failed *inputFailure, stop context.CancelFunc, counts *swapCounts,
 	yield func(string) bool,
 ) bool {
-	uniq := slices.Clone(batch)
-	slices.Sort(uniq)
+	uniq := make([]string, 0, len(batch))
+	seen := make(map[string]struct{}, len(batch))
 
-	uniq = slices.Compact(uniq)
+	for _, id := range batch {
+		if _, dup := seen[id]; dup {
+			continue
+		}
+
+		seen[id] = struct{}{}
+		uniq = append(uniq, id)
+	}
+
 	r.rep.Duplicates += int64(len(batch) - len(uniq))
 
 	found, err := r.writer.store.Contains(ctx, &r.seg.ref, uniq)
@@ -720,7 +729,7 @@ func (r *run) yieldCounted(
 		}
 	}
 
-	return !slices.ContainsFunc(batch, func(id string) bool { return !yield(id) })
+	return !slices.ContainsFunc(uniq, func(id string) bool { return !yield(id) })
 }
 
 // inputFailure holds the error that ended an input.
