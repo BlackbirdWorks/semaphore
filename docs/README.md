@@ -52,6 +52,7 @@ Plain-Markdown documentation for the relay proxy and the Go engine.
 
 ## Using it from applications
 - [OpenFeature SDKs with OFREP](openfeature/ofrep.md)
+- SDK pages: [Go](openfeature/sdk-go.md), [Java](openfeature/sdk-java.md), [.NET](openfeature/sdk-dotnet.md), [JavaScript server](openfeature/sdk-javascript.md), [JavaScript web](openfeature/sdk-javascript-web.md), [Python](openfeature/sdk-python.md)
 - [Caching flag results in an SDK](openfeature/client-caching.md) (the cacheable marker, `ETag`, the change stream and polling)
 - [Flag usage tracking](tracking/flag-usage-tracking.md) and [tracking API](tracking/tracking-api.md)
 

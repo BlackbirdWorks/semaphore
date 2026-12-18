@@ -272,6 +272,12 @@ export default withMermaid({
         collapsed: false,
         items: [
           { text: 'OFREP', link: '/openfeature/ofrep' },
+          { text: 'Go', link: '/openfeature/sdk-go' },
+          { text: 'Java', link: '/openfeature/sdk-java' },
+          { text: '.NET', link: '/openfeature/sdk-dotnet' },
+          { text: 'JavaScript (server)', link: '/openfeature/sdk-javascript' },
+          { text: 'JavaScript (web)', link: '/openfeature/sdk-javascript-web' },
+          { text: 'Python', link: '/openfeature/sdk-python' },
           { text: 'Caching in an SDK', link: '/openfeature/client-caching' },
         ],
       },

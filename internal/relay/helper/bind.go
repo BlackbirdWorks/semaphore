@@ -77,8 +77,7 @@ func BindRawBody(contentType string, raw []byte, target any) error {
 
 // wrapBindError keeps the status of an error that has one and makes any other failure to read the body a 400.
 func wrapBindError(err error) error {
-	var sc interface{ StatusCode() int }
-	if errors.As(err, &sc) {
+	if _, ok := errors.AsType[StatusCoder](err); ok {
 		return err
 	}
 

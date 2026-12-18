@@ -12,36 +12,17 @@ A flag set without API keys is public and needs no key: see [public flag sets](.
 
 ## From an SDK
 
-JavaScript, server side (`npm install @openfeature/server-sdk @openfeature/ofrep-provider`):
+One page per language, each with the provider package, an install command and a complete program:
 
-```javascript
-import { OpenFeature } from '@openfeature/server-sdk';
-import { OFREPProvider } from '@openfeature/ofrep-provider';
-
-await OpenFeature.setProviderAndWait(
-  new OFREPProvider({
-    baseUrl: 'http://localhost:1031',
-    headers: [['X-API-Key', '<your-api-key>']], // only when the flag set has API keys
-  }),
-);
-const enabled = await OpenFeature.getClient().getBooleanValue('new-checkout', false, { targetingKey: 'user-123' });
-```
-
-Python (`pip install openfeature-sdk openfeature-provider-ofrep`):
-
-```python
-from openfeature import api
-from openfeature.contrib.provider.ofrep import OFREPProvider
-from openfeature.evaluation_context import EvaluationContext
-
-api.set_provider(OFREPProvider("http://localhost:1031", headers_factory=lambda: {"X-API-Key": "<your-api-key>"}))
-client = api.get_client()
-enabled = client.get_boolean_value("new-checkout", False, EvaluationContext(targeting_key="user-123"))
-```
+- [Go](sdk-go.md)
+- [Java](sdk-java.md)
+- [.NET](sdk-dotnet.md)
+- [JavaScript, server side](sdk-javascript.md)
+- [JavaScript, browser](sdk-javascript-web.md)
+- [Python](sdk-python.md)
 
 For other languages use the OFREP provider listed in the [OpenFeature ecosystem](https://openfeature.dev/ecosystem).
-The browser provider (`@openfeature/ofrep-web-provider`) uses the bulk call below and the change stream, see
-[client caching](client-caching.md).
+The browser provider uses the bulk call below and the change stream, see [client caching](client-caching.md).
 
 ## With curl
 
