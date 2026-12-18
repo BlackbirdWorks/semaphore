@@ -48,9 +48,10 @@ func TestMongoDBRetriever_ShutdownWithoutInit(t *testing.T) {
 	}
 }
 
-// Shutdown waits for the disconnection without holding the lock: a server that accepts and never answers keeps the
-// disconnection waiting, and meanwhile Status answers. The disconnection can end at once on a loaded machine, so this
-// guards a Status that hangs for good, not the time it waits.
+// Shutdown waits for the disconnection without holding the lock. A load balanced client has no monitor, so the
+// retrieve goes straight to a connection attempt against a server that accepts and never answers. With a connect
+// timeout of zero the driver does not cancel that attempt when the pool closes, so the disconnection waits until the
+// server lets go of the connection. While it waits, Status must answer; then the test releases the server.
 func TestMongoDBRetriever_Shutdown_DoesNotHoldStatus(t *testing.T) {
 	t.Parallel()
 
@@ -84,29 +85,27 @@ func TestMongoDBRetriever_Shutdown_DoesNotHoldStatus(t *testing.T) {
 	}()
 
 	r := &mongodbretriever.Retriever{
-		URI:        "mongodb://" + listener.Addr().String() + "/?connectTimeoutMS=1000&serverSelectionTimeoutMS=5000",
+		URI: "mongodb://" + listener.Addr().String() +
+			"/?loadBalanced=true&connectTimeoutMS=0&serverSelectionTimeoutMS=60000",
 		Database:   "db",
 		Collection: "flags",
 	}
 
 	require.NoError(t, r.Init(logctx.With(t.Context(), slog.New(slog.DiscardHandler)), nil))
 
-	// the retrieve holds an operation in flight, so that the disconnection has something to wait for
-	opCtx, stopOp := context.WithCancel(t.Context())
-	defer stopOp()
+	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
+	defer cancel()
 
+	// the retrieve holds a connection attempt open, so that the disconnection has something to wait for
 	retrieving := make(chan struct{})
 
 	go func() {
 		defer close(retrieving)
 
-		_, _ = r.Retrieve(opCtx)
+		_, _ = r.Retrieve(ctx)
 	}()
 
-	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
-	defer cancel()
-
-	// the server holds a connection that it never answers: the disconnection has something to wait for
+	// the server has seen the connection and does not answer it
 	select {
 	case conn := <-accepted:
 		accepted <- conn
@@ -117,9 +116,9 @@ func TestMongoDBRetriever_Shutdown_DoesNotHoldStatus(t *testing.T) {
 	shutdown := make(chan struct{})
 
 	go func() {
-		_ = r.Shutdown(ctx)
+		defer close(shutdown)
 
-		close(shutdown)
+		_ = r.Shutdown(ctx)
 	}()
 
 	// Status turns to not ready as soon as Shutdown dropped the connection, whatever the disconnection does
@@ -139,7 +138,21 @@ func TestMongoDBRetriever_Shutdown_DoesNotHoldStatus(t *testing.T) {
 		require.Fail(t, "Status waits for the disconnection")
 	}
 
+	select {
+	case <-shutdown:
+		require.Fail(t, "the disconnection ended before it was released")
+	default:
+	}
+
+	// release the server: the connection attempt fails and the disconnection ends
+	select {
+	case conn := <-accepted:
+		_ = conn.Close()
+	case <-ctx.Done():
+		require.Fail(t, "the connection is gone")
+	}
+
 	<-shutdown
-	stopOp()
+	cancel()
 	<-retrieving
 }

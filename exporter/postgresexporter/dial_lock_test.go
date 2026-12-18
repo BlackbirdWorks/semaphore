@@ -98,8 +98,10 @@ func TestExporter_SecondFlushWaitsForTheDialInFlight(t *testing.T) {
 	require.NoError(t, <-flushed)
 
 	commits := slices.DeleteFunc(first.kinds(), func(kind string) bool { return kind != kindCommit })
-	// the first flush commits its rows and the delete of expired rows (due at the first flush), the second its rows
-	assert.Len(t, commits, 3, "both flushes use the one client")
+	// each flush commits its rows, and the delete of expired rows runs once or twice: both flushes may find it due
+	// while the other has not finished it yet
+	assert.GreaterOrEqual(t, len(commits), 3, "both flushes use the one client")
+	assert.LessOrEqual(t, len(commits), 4, "both flushes use the one client")
 	assert.NotContains(t, first.kinds(), kindClose)
 	assert.Empty(t, second.kinds(), "no second connection is opened")
 }
