@@ -14,9 +14,12 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
 
+// lockToken is the token of the lease the tests take.
+const lockToken = "tok"
+
 // batchesOf cuts n numbered ids in batches of size.
 func batchesOf(n, size int) [][]string {
-	var out [][]string
+	out := make([][]string, 0, n/size+1)
 
 	for start := 0; start < n; start += size {
 		batch := make([]string, 0, size)
@@ -55,12 +58,12 @@ func TestStore_applyKeys_keys(t *testing.T) {
 			core := storecore.New(back)
 			ref := &store.Ref{Name: "s", Key: segKey, Layout: store.LayoutKeys}
 
-			held, lockErr := core.Lock(t.Context(), ref, "tok", time.Minute)
+			held, lockErr := core.Lock(t.Context(), ref, lockToken, time.Minute)
 			require.NoError(t, lockErr)
 			require.True(t, held)
 
 			changed, held, err := core.Apply(
-				t.Context(), ref, &store.Change{Token: "tok", TTL: time.Minute, Batches: tt.batches})
+				t.Context(), ref, &store.Change{Token: lockToken, TTL: time.Minute, Batches: tt.batches})
 			require.NoError(t, err)
 			assert.True(t, held)
 			assert.Equal(t, tt.wantTotal, changed)
@@ -94,14 +97,14 @@ func BenchmarkStore_applyKeys(b *testing.B) {
 	ref := &store.Ref{Name: "s", Key: segKey, Layout: store.LayoutKeys}
 	batches := batchesOf(5000, 100)
 
-	held, err := core.Lock(b.Context(), ref, "tok", time.Hour)
+	held, err := core.Lock(b.Context(), ref, lockToken, time.Hour)
 	require.NoError(b, err)
 	require.True(b, held)
 
 	b.ReportAllocs()
 
 	for b.Loop() {
-		_, _, err = core.Apply(b.Context(), ref, &store.Change{Token: "tok", TTL: time.Hour, Batches: batches})
+		_, _, err = core.Apply(b.Context(), ref, &store.Change{Token: lockToken, TTL: time.Hour, Batches: batches})
 		require.NoError(b, err)
 	}
 }

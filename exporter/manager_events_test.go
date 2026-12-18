@@ -16,11 +16,34 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 )
 
+// managerConfig is the config of an exporter that flushes at the threshold and never by its ticker.
+func managerConfig(exp exporter.Exporter, threshold int64) exporter.Config {
+	return exporter.Config{
+		Exporter:         exp,
+		FlushInterval:    time.Hour,
+		MaxEventInMemory: threshold,
+		Now:              nil,
+		MaxQueuedEvents:  0,
+		MaxBytes:         0,
+		MaxFlushBackoff:  0,
+		RetryMaxElapsed:  0,
+	}
+}
+
+// eventOf is a feature event of the user with the key.
+func eventOf(user, key string) *exporter.FeatureEvent {
+	event := benchEvent()
+	event.UserKey = user
+	event.Key = key
+
+	return event
+}
+
 // keepingExporter keeps the very slice it is given, as an exporter may, and a copy of what the slice held then.
 type keepingExporter struct {
-	mu    sync.Mutex
 	kept  [][]exporter.ExportableEvent
 	saved [][]string
+	mu    sync.Mutex
 }
 
 func (*keepingExporter) IsBulk() bool { return true }
@@ -63,15 +86,14 @@ func TestManager_AddEvent_keepsEveryEvent(t *testing.T) {
 
 			exp := &keepingExporter{}
 			mgr := exporter.NewManager[exporter.ExportableEvent](
-				[]exporter.Config{{Exporter: exp, FlushInterval: time.Hour, MaxEventInMemory: tt.threshold}},
-				time.Hour, nil)
+				[]exporter.Config{managerConfig(exp, tt.threshold)}, time.Hour, nil)
 
 			var wg sync.WaitGroup
 
 			for producer := range tt.producers {
 				wg.Go(func() {
 					for seq := range tt.perEach {
-						mgr.AddEvent(&exporter.FeatureEvent{UserKey: "p" + strconv.Itoa(producer), Key: strconv.Itoa(seq)})
+						mgr.AddEvent(eventOf("p"+strconv.Itoa(producer), strconv.Itoa(seq)))
 					}
 				})
 			}
@@ -116,10 +138,10 @@ func TestManager_AddEvent_keepsEveryEvent(t *testing.T) {
 
 // reorderingExporter reverses the slice it is given in place, keeps it, and fails its first call.
 type reorderingExporter struct {
-	mu     sync.Mutex
-	failed bool
 	kept   [][]exporter.ExportableEvent
 	seen   [][]string
+	mu     sync.Mutex
+	failed bool
 }
 
 func (*reorderingExporter) IsBulk() bool { return true }
@@ -179,10 +201,10 @@ func TestManager_Export_mayReorderItsBatch(t *testing.T) {
 
 			exp := &reorderingExporter{}
 			mgr := exporter.NewManager[exporter.ExportableEvent](
-				[]exporter.Config{{Exporter: exp, FlushInterval: time.Hour, MaxEventInMemory: 3}}, time.Hour, nil)
+				[]exporter.Config{managerConfig(exp, 3)}, time.Hour, nil)
 
 			for _, key := range tt.add {
-				mgr.AddEvent(&exporter.FeatureEvent{UserKey: "u", Key: key})
+				mgr.AddEvent(eventOf("u", key))
 			}
 
 			require.NoError(t, mgr.Stop(context.Background()))

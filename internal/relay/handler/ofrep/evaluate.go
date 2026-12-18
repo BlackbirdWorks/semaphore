@@ -40,7 +40,7 @@ type EvaluateCtrl struct {
 	// jsonType is the value of the Content-Type header of an answer, made once by [NewOFREPEvaluate]: the header map of
 	// a response takes the slice as it is (nothing writes into it), where Set would allocate one for each answer. Every
 	// controller comes from the constructor (the fields are not exported, and the zero value has no resolver).
-	jsonType    []string
+	jsonType []string
 	// sseURLKeyPrefix is the SSE URL followed by the start of its query, made once by [NewOFREPEvaluate].
 	sseURLKeyPrefix string
 	eventStream     EventStream

@@ -51,11 +51,13 @@ func TestWriter_SetStream_wireIDs(t *testing.T) {
 		},
 		{
 			name: "repeat in a batch", input: []string{"a", "a", "b", "c", "c", "c"}, batch: 6,
-			wantMembers: []string{"a", "b", "c"}, wantSent: []string{"a", "b", "c"}, want: [4]int64{3, 0, 3, 6},
+			wantMembers: []string{"a", "b", "c"}, wantSent: []string{"a", "b", "c"},
+			want: [4]int64{3, 0, 3, 6},
 		},
 		{
 			name: "repeat in two batches stays", input: []string{"a", "b", "a", "b"}, batch: 2,
-			wantMembers: []string{"a", "b"}, wantSent: []string{"a", "b", "a", "b"}, want: [4]int64{4, 0, 0, 4},
+			wantMembers: []string{"a", "b"}, wantSent: []string{"a", "b", "a", "b"},
+			want: [4]int64{4, 0, 0, 4},
 		},
 	}
 

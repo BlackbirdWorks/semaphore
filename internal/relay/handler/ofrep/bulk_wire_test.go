@@ -1,15 +1,16 @@
 package ofrep_test
 
 import (
-	"encoding/json"
+	"encoding/json/v2"
 	"net/http"
 	"net/url"
-	"sort"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
 
@@ -18,7 +19,7 @@ import (
 func TestEvaluateCtrl_BulkEvaluate_Wire(t *testing.T) {
 	t.Parallel()
 
-	keys := []string{"plain", "a+b&c=d", "with space", "100%", "kéy/世", "q?x=1#f", "semi;colon"}
+	keys := []string{"simple", "a+b&c=d", "with space", "100%", "kéy/世", "q?x=1#f", "semi;colon"}
 
 	for _, key := range keys {
 		t.Run(key, func(t *testing.T) {
@@ -40,7 +41,7 @@ func TestEvaluateCtrl_BulkEvaluate_Wire(t *testing.T) {
 				} `json:"eventStreams"`
 			}
 
-			require.NoError(t, json.Unmarshal([]byte(first.body), &decoded))
+			require.NoError(t, json.Unmarshal([]byte(first.body), &decoded, jsonkit.Lenient()))
 			require.Len(t, decoded.EventStreams, 1)
 			assert.Equal(t, streamURL+"/stream/v1/sse/flag/change?apiKey="+url.QueryEscape(key), decoded.EventStreams[0].URL)
 
@@ -59,7 +60,7 @@ func headerNames(header http.Header) []string {
 		names = append(names, name)
 	}
 
-	sort.Strings(names)
+	slices.Sort(names)
 
 	return names
 }

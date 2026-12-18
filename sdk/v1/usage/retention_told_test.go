@@ -58,7 +58,8 @@ func TestClient_RetentionSource_allTold(t *testing.T) {
 func TestClient_RetentionSource_allToldWins(t *testing.T) {
 	t.Parallel()
 
-	source := &announced{found: true, note: usage.Retentions{Hourly: time.Minute, Daily: time.Minute, LastUsed: time.Minute}}
+	note := usage.Retentions{Hourly: time.Minute, Daily: time.Minute, LastUsed: time.Minute}
+	source := &announced{found: true, note: note}
 	with := newRig(usage.WithRetentionSource(source), usage.WithHourlyRetention(time.Hour),
 		usage.WithDailyRetention(48*time.Hour), usage.WithLastUsedRetention(24*time.Hour))
 
