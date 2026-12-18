@@ -1,6 +1,7 @@
 package boundedio
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -33,7 +34,7 @@ func Read(r io.Reader, limit int64) ([]byte, error) {
 		window++
 	}
 
-	data, err := io.ReadAll(io.LimitReader(r, window))
+	data, err := drain(io.LimitReader(r, window))
 	if int64(len(data)) > limit {
 		return nil, &LimitError{Limit: limit}
 	}
@@ -89,7 +90,7 @@ func readRest(r io.Reader, buf []byte, limit int64) ([]byte, error) {
 }
 
 // fill reads r into buf from filled on until buf is full (ended is false) or the stream ended. The end is a nil error
-// at [io.EOF] itself, as for [io.ReadAll], and the wrapped error of the read for any other.
+// at [io.EOF] itself, as [drain] does, and the wrapped error of the read for any other.
 func fill(r io.Reader, buf []byte, filled int) (int, bool, error) {
 	for filled < len(buf) {
 		got, err := r.Read(buf[filled:])
@@ -161,7 +162,7 @@ func readMore(r io.Reader, buf []byte, failure error, more bool, limit int64) ([
 	if more {
 		var rest []byte
 
-		rest, failure = io.ReadAll(io.LimitReader(r, limit-int64(len(buf))+1))
+		rest, failure = drain(io.LimitReader(r, limit-int64(len(buf))+1))
 		buf = append(buf, rest...)
 	}
 
@@ -212,7 +213,7 @@ func serverWriter(w http.ResponseWriter) http.ResponseWriter {
 // body is longer (see [http.MaxBytesReader]). A body that is too large is a [*LimitError]; any other error is the
 // error of the read.
 func ReadBody(w http.ResponseWriter, body io.ReadCloser, limit int64) ([]byte, error) {
-	data, err := io.ReadAll(http.MaxBytesReader(serverWriter(w), body, limit))
+	data, err := drain(http.MaxBytesReader(serverWriter(w), body, limit))
 	if err != nil {
 		if TooLarge(err) {
 			return nil, &LimitError{Limit: limit}
@@ -234,4 +235,25 @@ func TooLarge(err error) bool {
 	_, ok := errors.AsType[*http.MaxBytesError](err)
 
 	return ok
+}
+
+// ReadPrefix reads at most limit bytes of r and returns them. Unlike [Read] it is not an error when the stream has
+// more: the rest is not read and the prefix is returned (an error answer that is quoted in a message and cut). A read
+// error is returned with the bytes read before it.
+func ReadPrefix(r io.Reader, limit int64) ([]byte, error) {
+	return drain(io.LimitReader(r, limit))
+}
+
+// drain reads r to its end. The end of the stream is not an error; any other read error is returned with the bytes read
+// before it. The result is never nil. It is the one place that reads a stream without a limit of its own: every caller
+// wraps r in a limit first.
+func drain(r io.Reader) ([]byte, error) {
+	var buf bytes.Buffer
+
+	_, err := buf.ReadFrom(r)
+	if buf.Len() == 0 {
+		return []byte{}, err
+	}
+
+	return buf.Bytes(), err
 }

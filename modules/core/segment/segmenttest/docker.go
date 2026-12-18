@@ -6,7 +6,6 @@ import (
 	"context"
 	"crypto/tls"
 	"fmt"
-	"io"
 	"net"
 	"strconv"
 	"strings"
@@ -19,6 +18,8 @@ import (
 	testcontainerredis "github.com/testcontainers/testcontainers-go/modules/redis"
 	"github.com/testcontainers/testcontainers-go/wait"
 	"github.com/valkey-io/valkey-go"
+
+	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
 )
 
 // Images of the servers that the docker tests start.
@@ -145,7 +146,8 @@ func StartCluster(tb testing.TB) *Server {
 	code, out, err := node.Exec(ctx, append(create, "--cluster-yes"))
 	require.NoError(tb, err)
 
-	body, _ := io.ReadAll(out)
+	body, err := boundedio.Read(out, maxOutput)
+	require.NoError(tb, err)
 	require.Zero(tb, code, string(body))
 
 	AwaitClusterReady(tb, ports, func(cmd []string) (string, error) {
@@ -154,7 +156,7 @@ func StartCluster(tb testing.TB) *Server {
 			return "", fmt.Errorf("cluster info: %w", execErr)
 		}
 
-		buf, readErr := io.ReadAll(reply)
+		buf, readErr := boundedio.Read(reply, maxOutput)
 		if readErr != nil {
 			return "", fmt.Errorf("cluster info: %w", readErr)
 		}

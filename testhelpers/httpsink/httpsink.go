@@ -4,14 +4,18 @@ package httpsink
 
 import (
 	"context"
-	"io"
+	"fmt"
 	"net"
 	"net/http"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
 )
 
 // unreachableURL points at a port nothing listens on: ports below 1024 are never handed out as the ephemeral port of
@@ -31,7 +35,10 @@ type Request struct {
 type Sink struct {
 	URL      string
 	requests []Request
-	mu       sync.Mutex
+	failures []error
+	// inspected is set by Failures: a test that reads the failures has seen them, so the sink does not fail it.
+	inspected atomic.Bool
+	mu        sync.Mutex
 }
 
 // New starts an endpoint that answers every request with the status.
@@ -39,6 +46,15 @@ func New(tb testing.TB, status int) *Sink {
 	tb.Helper()
 
 	sink := &Sink{}
+
+	// Registered before Serve: cleanups run in reverse order, so the server shuts down (and a handler that still reads
+	// a body ends, recording its refusal) before this check reads the failures.
+	tb.Cleanup(func() {
+		if !sink.inspected.Load() {
+			assert.Empty(tb, sink.Failures(), "the sink refused a request that a test did not expect")
+		}
+	})
+
 	sink.URL = Serve(tb, sink.handler(status))
 
 	return sink
@@ -84,10 +100,40 @@ func (s *Sink) Requests() []Request {
 	return append([]Request(nil), s.requests...)
 }
 
+// Failures returns the requests that the sink refused: a body over the limit, or a body that could not be read. Such a
+// request is answered with 413 or 400 and is not in [Sink.Requests]. A test that does not call Failures fails when the
+// sink refused a request, so a body that was cut is never taken for an empty one.
+func (s *Sink) Failures() []error {
+	s.inspected.Store(true)
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return append([]error(nil), s.failures...)
+}
+
+// maxRequestBytes bounds the request body that the sink keeps (the size of a relay request body limit).
+const maxRequestBytes = 1 << 20
+
 // handler answers every request with the status and keeps what it received.
 func (s *Sink) handler(status int) http.Handler {
 	return http.HandlerFunc(func(writer http.ResponseWriter, req *http.Request) {
-		body, _ := io.ReadAll(req.Body)
+		body, err := boundedio.Read(req.Body, maxRequestBytes)
+		if err != nil {
+			s.mu.Lock()
+			s.failures = append(s.failures,
+				fmt.Errorf("%s %s: read the request body: %w", req.Method, req.URL.Path, err))
+			s.mu.Unlock()
+
+			code := http.StatusBadRequest
+			if boundedio.TooLarge(err) {
+				code = http.StatusRequestEntityTooLarge
+			}
+
+			writer.WriteHeader(code)
+
+			return
+		}
 
 		s.mu.Lock()
 		s.requests = append(s.requests, Request{

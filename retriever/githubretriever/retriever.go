@@ -8,7 +8,6 @@ import (
 	"encoding/pem"
 	"errors"
 	"fmt"
-	"io"
 	"io/fs"
 	"net/http"
 	"net/url"
@@ -462,7 +461,7 @@ func (r *Retriever) mintOnce(ctx context.Context) (tokenGrant, error) {
 
 	if resp.StatusCode != http.StatusCreated {
 		// GitHub explains the failure in the body (bad app id, suspended installation, clock skew...).
-		msg, _ := io.ReadAll(io.LimitReader(resp.Body, maxErrorBodyBytes))
+		msg, _ := boundedio.ReadPrefix(resp.Body, maxErrorBodyBytes)
 
 		return tokenGrant{status: resp.StatusCode}, fmt.Errorf("%w %d for installation %d: %s",
 			errGithubAppAccessTokens, resp.StatusCode, r.InstallationID, strings.TrimSpace(string(msg)),
