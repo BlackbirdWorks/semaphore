@@ -372,6 +372,13 @@ func bySlot(cmds []valkey.Completed, idx []int) [][]int {
 
 // forEachBounded calls visit for each index below count, from at most limit goroutines, and waits for them.
 func forEachBounded(limit, count int, visit func(int)) {
+	if count == 1 {
+		// one item: on the caller's goroutine, with no worker and no WaitGroup; visit guards against a panic itself
+		visit(0)
+
+		return
+	}
+
 	var (
 		wg   sync.WaitGroup
 		next atomic.Int64

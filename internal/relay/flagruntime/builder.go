@@ -219,7 +219,22 @@ func (st *stage) delDoc(name string) {
 // work). A generation that changed a flag-set document, or added or removed any object, also walks every entry
 // of the documents (O(entries + keys)), reusing the flag sets that did not change by pointer. A no-op
 // generation allocates a few small values only.
+//
+// The Runtime of the result has its key index. The [Engine] does not look at it (it routes with the keys it derives
+// itself), so it builds the candidate without it.
 func (b *Builder) Build(ctx context.Context, content *Content) (*Built, error) {
+	built, err := b.buildUnindexed(ctx, content)
+	if err != nil {
+		return nil, err
+	}
+
+	built.Runtime.indexKeys()
+
+	return built, nil
+}
+
+// buildUnindexed is [Builder.Build] without the key index of the Runtime.
+func (b *Builder) buildUnindexed(ctx context.Context, content *Content) (*Built, error) {
 	if content == nil {
 		return nil, fmt.Errorf("%w: nil content", ErrInvalidContent)
 	}
@@ -513,8 +528,6 @@ func (st *stage) finish(content *Content, next *state, namesVersion uint64) {
 			Generation: content.Generation,
 		},
 	}
-
-	st.built.Runtime.indexKeys()
 
 	slices.SortFunc(st.built.Rebuilt, func(left, right Rebuilt) int { return cmp.Compare(left.Name, right.Name) })
 	st.built.Stats.Rebuilt = len(st.built.Rebuilt)
