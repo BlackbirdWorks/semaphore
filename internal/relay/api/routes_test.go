@@ -733,17 +733,9 @@ func initialized() model.HealthResponse { return model.HealthResponse{Initialize
 // probeService is a monitoring service that serves the probes.
 type probeService struct {
 	mock.MockMonitoringService
+
 	// notLive makes the service answer 503 on the liveness probe, as a relay that waits for a connection does.
 	notLive bool
-}
-
-// live answers /livez: 503 with the reason when notLive.
-func (p *probeService) live() (int, model.LiveResponse) {
-	if p.notLive {
-		return http.StatusServiceUnavailable, model.LiveResponse{Live: false, Reason: "waiting-for-connections"}
-	}
-
-	return http.StatusOK, model.LiveResponse{Live: true, Reason: ""}
 }
 
 // Probes says that the service serves the probes itself.
@@ -765,6 +757,15 @@ func (*probeService) Started() (int, model.ReadyResponse) {
 		State:  "",
 		Reason: "",
 	}
+}
+
+// live answers /livez: 503 with the reason when notLive.
+func (p *probeService) live() (int, model.LiveResponse) {
+	if p.notLive {
+		return http.StatusServiceUnavailable, model.LiveResponse{Live: false, Reason: "waiting-for-connections"}
+	}
+
+	return http.StatusOK, model.LiveResponse{Live: true, Reason: ""}
 }
 
 // TestProbeRoutes pins that the probes are served by the ops listener, and only on a monitoring service that

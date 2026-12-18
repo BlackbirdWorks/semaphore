@@ -448,7 +448,7 @@ func (s *Server) addProbeRoutes(routes *routeSet) {
 
 	routes.HandleFunc("GET /livez", func(w http.ResponseWriter, _ *http.Request) {
 		if probes.Live == nil {
-			writeProbe(w, http.StatusOK, model.LiveResponse{Live: true})
+			writeProbe(w, http.StatusOK, model.LiveResponse{Live: true, Reason: ""})
 
 			return
 		}

@@ -9,6 +9,9 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 )
 
+// wantFailGone is the refusal of the retired value fail.
+const wantFailGone = "startup: fail is gone: use startup: wait"
+
 func TestConnection_Startup(t *testing.T) {
 	t.Parallel()
 
@@ -27,15 +30,15 @@ func TestConnection_Startup(t *testing.T) {
 		},
 		"redis fail is gone": {
 			doc:         head + "    type: redis\n    addresses: [\"a:1\"]\n    startup: fail\n",
-			wantErrText: "startup: fail is gone: use startup: wait",
+			wantErrText: wantFailGone,
 		},
 		"valkey fail is gone": {
 			doc:         head + "    type: valkey\n    addresses: [\"a:1\"]\n    startup: fail\n",
-			wantErrText: "startup: fail is gone: use startup: wait",
+			wantErrText: wantFailGone,
 		},
 		"s3 fail is gone": {
 			doc:         head + "    type: s3\n    bucket: b\n    region: eu-west-1\n    startup: fail\n",
-			wantErrText: "startup: fail is gone: use startup: wait",
+			wantErrText: wantFailGone,
 		},
 		"valkey absent": {doc: head + "    type: valkey\n    addresses: [\"a:1\"]\n"},
 		"valkey skip": {

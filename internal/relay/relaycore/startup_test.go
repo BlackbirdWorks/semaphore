@@ -117,17 +117,17 @@ func TestStartup_GatedConnection(t *testing.T) {
 		line bool
 	}{
 		"wait, store accepts after three dials, first evaluation is a member": {
-			mode: "wait", failFirst: 3, segments: true, want: startupWant{before: waiting, after: ready, value: 1},
+			mode: modeWait, failFirst: 3, segments: true, want: startupWant{before: waiting, after: ready, value: 1},
 		},
 		"wait, nothing binds the connection, store reachable: ready at once": {
-			mode: "wait", want: startupWant{before: ready, after: ready, value: 1},
+			mode: modeWait, want: startupWant{before: ready, after: ready, value: 1},
 		},
 		"skip, store never answers: ready, nothing held": {
 			mode: "skip", failFirst: -1, want: startupWant{before: ready, after: ready, value: 1}, skipped: true,
 		},
-		"wait, store never answers: the start fails": {mode: "wait", failFirst: -1, segments: true, never: true},
+		"wait, store never answers: the start fails": {mode: modeWait, failFirst: -1, segments: true, never: true},
 		"wait, no segment binds the connection, store never answers: the start fails": {
-			mode: "wait", failFirst: -1, never: true,
+			mode: modeWait, failFirst: -1, never: true,
 		},
 		"skip, segment bound, store never answers: the check line is still logged": {
 			mode: "skip", failFirst: -1, segments: true, line: true,
@@ -233,6 +233,9 @@ func TestStartup_GatedConnection(t *testing.T) {
 		})
 	}
 }
+
+// modeWait is the startup setting that holds the start.
+const modeWait = "wait"
 
 // startupKey is the startup setting of the connection in the file, nothing for an absent one.
 func startupKey(mode string) string {
