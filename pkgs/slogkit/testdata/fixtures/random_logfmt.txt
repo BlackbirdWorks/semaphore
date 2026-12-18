@@ -1,0 +1,150 @@
+ts=1767323045.6789012 level=error msg="record 0 tab\tx" h.q\"uote.q\"uote=9.661780549 h.q\"uote.k=v=15804684772796021604 h.q\"uote.b=true h.q\"uote.q\"uote=8018345083805891536 h.k=v="ctl\u0001x"
+ts=1767323045.6799011 level=error msg="record 1 back\\slash" h.h.b=5806774872390698005 h.h.k=v=7976300061533417277 h.h.n.dot.bad�key="{\"k\":\"ctl\\u0001x\"}" h.h.n.dot.bad�key=25 h.h.n.dot.é=0 h.h.n.dot.long_key_name=7 h.h.span_id="tab\tx" trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
+ts=1767323045.680901 level=error msg="record 2 ctl\u0001x" g.h.long_key_name=9457997251457746446 g.h.é=true g.h.k ey=5918187985187672257 g.h.a=14915724532288038398 g.h.ctl\u0001key=false g.h.a=47 trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
+ts=1767323045.6819012 level=debug msg="record 3 ctl\u0001x" =é日😀 n.dot=9567932617477364390 k ey=11831029773269454337 k=v="nl\nx" span_id=782 k ey=811 span_id=false trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
+ts=1767323045.6829011 level=error msg="record 4 a=b" h.trace_id.é=false h.trace_id.bad�key=4620381687444277677 h.trace_id.n.dot=1000000000000000000000 h.trace_id.k ey=-362
+ts=1767323045.683901 level=fatal msg="record 5 quote\"d" h.span_id="tab\tx" h.q\"uote=null h.n.dot=https://example.com/p h.a.n.dot=-767 h.a.k ey=true h.a.=1000000000000000000000 h.a.=4535767152099713648 trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
+ts=1767323045.6849012 level=info msg="record 6 tab\tx" h.long_key_name=false h.trace_id="with space" trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
+ts=1767323045.6859014 level=warn msg="record 7 a=b" =1000000000000000000000
+ts=1767323045.6869013 level=fatal msg="record 8 quote\"d" g.b=7835902778250651206 g.trace_id.long_key_name=945 g.=6.507397189 g.k ey=true g.k=v="ctl\u0001x" trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
+ts=1767323045.6879013 level=warn msg="record 9 plain" long_key_name=1018382724359738341 bad�key=6.892697584 k ey=10544435509733516792
+ts=1767323045.6889012 level=debug msg="record 10 https://example.com/p?q=1" h.bad�key=-294 h.long_key_name=-393 h.k ey="ctl\u0001x" h.long_key_name=7253215714213755708
+ts=1767323045.6899014 level=info msg="record 11 a=b" a=-184 é=526 n.dot=0.1
+ts=1767323045.6909013 level=error msg="record 12 with space"
+ts=1767323045.6919012 level=debug msg="record 13 a=b" h.h.long_key_name=7 h.h.a=-2.5 h.h.a=2735046317882955535 h.h.q\"uote=true h.h.a.=1000000000000000000000 h.h.a.q\"uote=plain
+ts=1767323045.6929011 level=info msg="record 14 bad�byte" ctl\u0001key=7 long_key_name="a=b" k ey=12379468928969951041
+ts=1767323045.6939013 level=error msg="record 15 a=b" long_key_name=7 bad�key=967
+ts=1767323045.6949012 level=debug msg="record 16 a=b" =16256766437748105403 n.dot=NaN
+ts=1767323045.6959012 level=warn msg="record 17 é日😀" trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
+ts=1767323045.696901 level=info msg="record 18 quote\"d" trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
+ts=1767323045.6979012 level=fatal msg="record 19 quote\"d" b= a=3450170941947576537 k=v=+Inf
+ts=1767323045.6989012 level=warn msg="record 20 bad�byte" trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
+ts=1767323045.699901 level=fatal msg="record 21 tab\tx" =-311 k ey=NaN g.a=0.1 g.a=975 g.ctl\u0001key=https://example.com/p g.ctl\u0001key=119 trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
+ts=1767323045.700901 level=warn msg="record 22 plain" long_key_name.bad�key.long_key_name="https://example.com/p?q=1" long_key_name.bad�key.="bad�byte" long_key_name.bad�key.k ey=true long_key_name.q\"uote="tab\tx" long_key_name.span_id=-2.5 long_key_name.span_id=false n.dot=10312820431092116497 n.dot=é日😀 é="nl\nx"
+ts=1767323045.7019012 level=warn msg="record 23 tab\tx" g.é=624 g.ctl\u0001key= g.a=false g.k ey=4641573290503813131 g.k=v=637
+ts=1767323045.7029014 level=warn msg="record 24 nl\nx" k ey=-451 long_key_name=true long_key_name=7 trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
+ts=1767323045.7039013 level=error msg="record 25 bad�byte" trunc�= é=true q\"uote=6888429981631400468 trunc�=-132 trace_id=0.1 b=2013209860723129150 trunc�=+Inf
+ts=1767323045.7049012 level=debug msg="record 26 é日😀" long_key_name=7 bad�key=1000000000000000000000 span_id=0.1 trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
+ts=1767323045.7059014 level=error msg="record 27 a=b" trace_id=0.1 a="a=b" é=-10
+ts=1767323045.7069013 level=error msg="record 28 tab\tx" b=-188
+ts=1767323045.7079012 level=error msg="record 29 tab\tx" b=12876634022958215040 b=473 trunc�=8625045450262683844 k=v.k ey="bad�byte" k=v.ctl\u0001key=13049012450916739004 k=v.trace_id=14608693356565156531
+ts=1767323045.7089012 level=debug msg="record 30 bad�byte" k ey=0 a="with space" q\"uote.a=-407 q\"uote.span_id=14526964169105283905 q\"uote=false trace_id=-728 ctl\u0001key="{\"k\":\"nl\\nx\"}"
+ts=1767323045.7099013 level=warn msg="record 31 plain" g.g.q\"uote=1000000000000000000000
+ts=1767323045.7109013 level=error msg="record 32 quote\"d" b="tab\tx" q\"uote=false n.dot=7 é="{\"k\":\"tab\\tx\"}" a=55 bad�key.q\"uote="https://example.com/p?q=1" ctl\u0001key="bad�byte" a=+Inf n.dot=12672315118351653345 trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
+ts=1767323045.7119012 level=warn msg="record 33 " long_key_name=1000000000000000000000 k=v=354 trace_id="get \"https://example.com/p\": random failure: plain" =+Inf
+ts=1767323045.712901 level=fatal msg="record 34 https://example.com/p?q=1" a.=807 bad�key=-169
+ts=1767323045.7139013 level=error msg="record 35 tab\tx" g.bad�key=271 g.a="nl\nx" g.ctl\u0001key=false g.bad�key=16376262870529397186
+ts=1767323045.7149012 level=info msg="record 36 https://example.com/p?q=1" a=7 é.n.dot=-2.5 long_key_name.trace_id="tab\tx" long_key_name.= long_key_name.trace_id=0.1 long_key_name.trace_id.ctl\u0001key=false trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
+ts=1767323045.7159011 level=error msg="record 37 with space" a=0.1 long_key_name=0 bad�key=false k ey=null ="{\"k\":\"plain\"}" k=v=false
+ts=1767323045.716901 level=warn msg="record 38 back\\slash"
+ts=1767323045.7179012 level=fatal msg="record 39 " g.é=3.627581256 g.b.ctl\u0001key="back\\slash" g.b.a=false g.b.trunc�="https://example.com/p?q=1" g.b.trunc�=304 g.trunc�=true
+ts=1767323045.7189012 level=error msg="record 40 quote\"d" g.a="ctl\u0001x" g.a=1000000000000000000000 g.trunc�="nl\nx" g.trace_id=false
+ts=1767323045.719901 level=error msg="record 41 bad�byte" trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
+ts=1767323045.720901 level=info msg="record 42 plain" span_id=false bad�key.trunc�="https://example.com/p?q=1" trunc�.é="with space" trunc�.b=+Inf trunc�.q\"uote="nl\nx" trunc�.ctl\u0001key=plain trace_id= n.dot.b=7 long_key_name="https://example.com/p?q=1" bad�key=7
+ts=1767323045.7219014 level=info msg="record 43 bad�byte" q\"uote.k ey=true q\"uote.span_id.q\"uote=NaN q\"uote.span_id.a=76 a="quote\"d"
+ts=1767323045.7229013 level=error msg="record 44 plain" ctl\u0001key=1000000000000000000000 q\"uote=1000000000000000000000 é=true span_id=16996895910072510242
+ts=1767323045.7239013 level=warn msg="record 45 a=b" trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
+ts=1767323045.7249012 level=error msg="record 46 é日😀"
+ts=1767323045.7259014 level=fatal msg="record 47 é日😀" ctl\u0001key=3000062661464465662 trunc�=é日😀 ctl\u0001key="with space" trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
+ts=1767323045.7269013 level=info msg="record 48 tab\tx" h.=-678 h.ctl\u0001key=7 trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
+ts=1767323045.7279012 level=debug msg="record 49 tab\tx"
+ts=1767323045.7289011 level=fatal msg="record 50 nl\nx" trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
+ts=1767323045.7299013 level=debug msg="record 51 é日😀" trunc�=641 a=567
+ts=1767323045.7309012 level=info msg="record 52 " b=1000000000000000000000 bad�key=null ctl\u0001key=7 trace_id=-2.5
+ts=1767323045.7319012 level=fatal msg="record 53 " a=876 a=3276010857142171933 =-2.5 n.dot=1000000000000000000000 trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
+ts=1767323045.732901 level=info msg="record 54 back\\slash" g.a=é日😀 g.a=+Inf g.long_key_name=false trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
+ts=1767323045.7339013 level=info msg="record 55 quote\"d" g.h.k=v=true g.h.a=13049276416068526356 trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
+ts=1767323045.7349012 level=debug msg="record 56 with space" q\"uote=false k ey=7564901761394810757 a=997 long_key_name=false k=v=https://example.com/p
+ts=1767323045.735901 level=warn msg="record 57 " n.dot="with space" trace_id=3896327390564115799 trace_id=4504668175532274463 ="get \"https://example.com/p\": random failure: nl\nx"
+ts=1767323045.736901 level=error msg="record 58 with space" n.dot="with space" trace_id=-2.5 k ey=null
+ts=1767323045.7379012 level=info msg="record 59 quote\"d" long_key_name="https://example.com/p?q=1" é= é="a=b" k=v=false trunc�=0.1 trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
+ts=1767323045.7389011 level=fatal msg="record 60 back\\slash" b="bad�byte" =-2.5 n.dot=false g.long_key_name=true g.b=7 g.bad�key=false
+ts=1767323045.739901 level=debug msg="record 61 bad�byte" h.="bad�byte"
+ts=1767323045.7409012 level=info msg="record 62 é日😀" é=12662673572113279926 trace_id="{\"k\":\"ctl\\u0001x\"}" k=v="quote\"d"
+ts=1767323045.7419014 level=info msg="record 63 nl\nx"
+ts=1767323045.7429013 level=info msg="record 64 nl\nx" trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
+ts=1767323045.7439013 level=error msg="record 65 with space" é=true k=v=17 q\"uote=243350423860742039
+ts=1767323045.7449012 level=debug msg="record 66 bad�byte" a=854 q\"uote=1000000000000000000000 trunc�.bad�key=24 trace_id=0.1 k ey.long_key_name.a="quote\"d" k ey.long_key_name.long_key_name=-35 k ey.k ey=1000000000000000000000 k ey.long_key_name=true a=-725 ctl\u0001key=547
+ts=1767323045.7459013 level=fatal msg="record 67 back\\slash"
+ts=1767323045.7469013 level=debug msg="record 68 é日😀" a="nl\nx" a=7.546065876 trace_id=844 a="bad�byte"
+ts=1767323045.7479012 level=debug msg="record 69 tab\tx" long_key_name=true trunc�=é日😀 a=NaN trace_id="https://example.com/p?q=1"
+ts=1767323045.7489011 level=fatal msg="record 70 quote\"d" h.long_key_name=7 trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
+ts=1767323045.7499013 level=fatal msg="record 71 tab\tx"
+ts=1767323045.7509012 level=fatal msg="record 72 nl\nx"
+ts=1767323045.7519011 level=fatal msg="record 73 https://example.com/p?q=1" q\"uote=69425865422103930 span_id="get \"https://example.com/p\": random failure: plain" trace_id.=plain trace_id.trunc�=null trace_id.a=79 k ey=886 g.=-592 g.span_id=550 g.trunc�=0 g.ctl\u0001key=2092038039700002896 g.span_id=7
+ts=1767323045.752901 level=debug msg="record 74 back\\slash" a=+Inf k=v=0 a=930692670954938891 trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
+ts=1767323045.7539012 level=info msg="record 75 bad�byte" =-693 trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
+ts=1767323045.7549012 level=error msg="record 76 ctl\u0001x" trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
+ts=1767323045.755901 level=warn msg="record 77 back\\slash" h.é=+Inf h.long_key_name=168620804556338142 h.n.dot=true trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
+ts=1767323045.756901 level=error msg="record 78 with space" é="get \"https://example.com/p\": random failure: https://example.com/p" span_id.long_key_name="tab\tx" span_id.k=v=11514180175357516095 span_id.trunc�= b="{\"k\":\"plain\"}" a=1767323799.8119633 long_key_name=0.582051736
+ts=1767323045.7579014 level=fatal msg="record 79 quote\"d" ctl\u0001key=6612033941167377427 =-681 trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
+ts=1767323045.7589014 level=fatal msg="record 80 nl\nx" q\"uote=-2.5 k ey.trace_id.k=v="a=b" k ey.b=true k ey.trunc�=7 k ey.k=v=0 trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
+ts=1767323045.7599013 level=info msg="record 81 ctl\u0001x" g.g.b=6418891442680524357 g.g.ctl\u0001key="nl\nx" g.g.k=v="bad�byte" g.g.n.dot=9.717523683 trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
+ts=1767323045.7609012 level=debug msg="record 82 tab\tx" h.n.dot=0.1 h.=é日😀 h.a=true
+ts=1767323045.7619014 level=warn msg="record 83 bad�byte" é=false ctl\u0001key=3640918726060130514 a=null
+ts=1767323045.7629013 level=debug msg="record 84 tab\tx" a=344 q\"uote=-2.5 trace_id=true
+ts=1767323045.7639012 level=warn msg="record 85 bad�byte" k=v=28 ctl\u0001key=false a.ctl\u0001key=false a.bad�key=true bad�key="bad�byte" b=9543933665552498186 ctl\u0001key=+Inf a=373 span_id.q\"uote=7 span_id.b=+Inf span_id.n.dot=85 bad�key=6040579912939037094 trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
+ts=1767323045.7649012 level=fatal msg="record 86 nl\nx" ctl\u0001key=false bad�key=true ctl\u0001key=-2.5 span_id=1767323559.5650818 é=+Inf ctl\u0001key="nl\nx"
+ts=1767323045.7659013 level=info msg="record 87 a=b" trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
+ts=1767323045.7669013 level=fatal msg="record 88 plain" h.k ey=5624221086633870317 h.a="bad�byte" h.bad�key=8.942765793
+ts=1767323045.7679012 level=info msg="record 89 ctl\u0001x" g.k=v="quote\"d" g.k=v=508
+ts=1767323045.768901 level=warn msg="record 90 a=b" é="with space" n.dot=0.1 n.dot=273 long_key_name=109 ="bad�byte,a=b" long_key_name=é日😀
+ts=1767323045.7699013 level=debug msg="record 91 back\\slash" k=v=-241 trunc�=7 a=7 ctl\u0001key=https://example.com/p a="{\"k\":\"with space\"}" é=1000000000000000000000
+ts=1767323045.7709012 level=error msg="record 92 tab\tx" a="{\"k\":\"back\\\\slash\"}" =5851299972010096344 b=plain trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
+ts=1767323045.7719011 level=error msg="record 93 é日😀" b=2.214306721 span_id=false q\"uote=16617626399918655709 q\"uote=975 trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
+ts=1767323045.772901 level=debug msg="record 94 back\\slash" a=false =7 trunc�=NaN a=plain h.a=420 h.trunc�=false h.span_id="get \"https://example.com/p\": random failure: é日😀"
+ts=1767323045.7739012 level=fatal msg="record 95 nl\nx" trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
+ts=1767323045.7749012 level=error msg="record 96 with space" g.h.k ey=é日😀 g.h.b=7 g.h.b=17363324326797166369
+ts=1767323045.775901 level=warn msg="record 97 bad�byte" h.span_id=0 h.a=10809511280334013390
+ts=1767323045.776901 level=info msg="record 98 nl\nx" h.trunc�=7
+ts=1767323045.7779014 level=debug msg="record 99 plain" h.h.q\"uote=
+ts=1767323045.7789013 level=debug msg="record 100 tab\tx" a="{\"k\":\"nl\\nx\"}" = trace_id=-260 b=false bad�key=https://example.com/p bad�key=0.1 n.dot=0
+ts=1767323045.7799013 level=debug msg="record 101 nl\nx" long_key_name.trace_id="a=b" long_key_name.bad�key=1294008287199495828 long_key_name.long_key_name=2.023884383 long_key_name.ctl\u0001key=1767323563.098741 k=v=é日😀 k=v="https://example.com/p?q=1" b.q\"uote=é日😀 b.k ey.trace_id="quote\"d" b.trace_id=https://example.com/p b.span_id=-968
+ts=1767323045.7809012 level=warn msg="record 102 with space" h.trace_id="get \"https://example.com/p\": random failure: plain" h.a=true h.=NaN
+ts=1767323045.7819014 level=warn msg="record 103 with space"
+ts=1767323045.7829013 level=info msg="record 104 bad�byte" bad�key=true g.n.dot.k=v=true g.bad�key=1000000000000000000000 g.ctl\u0001key=815630764459837562 trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
+ts=1767323045.7839012 level=fatal msg="record 105 nl\nx" h.span_id=494 h.="get \"https://example.com/p\": random failure: " h.a="quote\"d" trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
+ts=1767323045.7849011 level=info msg="record 106 https://example.com/p?q=1" q\"uote=0.1 span_id="ctl\u0001x" é=é日😀 k=v.trace_id=é日😀 k=v.a=181 k=v.b=true k=v.k=v=true
+ts=1767323045.7859013 level=fatal msg="record 107 ctl\u0001x" é=2744347699391578707 long_key_name=14496148991857219675
+ts=1767323045.7869012 level=error msg="record 108 quote\"d" trace_id.a=159 trace_id.long_key_name=2863441389729832747 trace_id.trunc�=true
+ts=1767323045.7879012 level=info msg="record 109 é日😀" k=v="https://example.com/p?q=1" =3911493785128312793 k=v=4436050858874752052 span_id="bad�byte"
+ts=1767323045.788901 level=debug msg="record 110 with space" a=-41 k ey=null trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
+ts=1767323045.7899013 level=warn msg="record 111 tab\tx" a=-2.5 trunc�=7
+ts=1767323045.7909012 level=debug msg="record 112 nl\nx" a=null n.dot=-2.5 k=v=-2.5 trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
+ts=1767323045.791901 level=warn msg="record 113 quote\"d" é=0 q\"uote=1054136655075870256 trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
+ts=1767323045.792901 level=info msg="record 114 plain"
+ts=1767323045.7939012 level=error msg="record 115 " g.span_id=true g.trace_id=11874615947849154781 g.trace_id=true g.bad�key="nl\nx"
+ts=1767323045.7949011 level=info msg="record 116 é日😀" q\"uote=true n.dot.k=v=365 n.dot.é=-761 é.trace_id=true é.k=v="get \"https://example.com/p\": random failure: nl\nx" é.b.k=v="back\\slash" é.b.k ey=15142288843500654043 é.b.n.dot=-2.5
+ts=1767323045.7959013 level=warn msg="record 117 plain" b.k ey=4498187786360777958 b.n.dot=7807628739201735230 b.span_id=-568 ctl\u0001key=+Inf n.dot="with space" b=NaN é=false
+ts=1767323045.7969012 level=warn msg="record 118 quote\"d"
+ts=1767323045.7979014 level=info msg="record 119 quote\"d" =0.1 a="ctl\u0001x" trunc�=14701160492876603438
+ts=1767323045.7989013 level=fatal msg="record 120 tab\tx" n.dot=-862 trunc�=13255263312538920937 q\"uote.ctl\u0001key="nl\nx" q\"uote.=958 é=false trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
+ts=1767323045.7999012 level=error msg="record 121 tab\tx" long_key_name=true ="nl\nx" q\"uote="nl\nx" span_id=plain trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
+ts=1767323045.8009012 level=debug msg="record 122 with space" g.a=492 g.="nl\nx" g.long_key_name.a=false g.long_key_name=NaN g.b=-18 g.ctl\u0001key=false g.n.dot=true trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
+ts=1767323045.8019013 level=warn msg="record 123 bad�byte" q\"uote=-2.5 =true q\"uote=-16 =7
+ts=1767323045.8029013 level=fatal msg="record 124 é日😀" q\"uote="get \"https://example.com/p\": random failure: a=b" a=143
+ts=1767323045.8039012 level=fatal msg="record 125 nl\nx" g.="quote\"d" g.span_id=https://example.com/p g.é=-227 g.é="nl\nx" g.g.ctl\u0001key="with space"
+ts=1767323045.8049011 level=debug msg="record 126 ctl\u0001x" é=18
+ts=1767323045.8059013 level=fatal msg="record 127 tab\tx" h.long_key_name.a=-882 h.="nl\nx" h.h.a="ctl\u0001x" h.h.é=false h.h.bad�key=true h.h.trunc�=true trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
+ts=1767323045.8069012 level=error msg="record 128 nl\nx" h.ctl\u0001key=+Inf trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
+ts=1767323045.8079011 level=debug msg="record 129 ctl\u0001x" q\"uote=-73 a=7252214665704046756 b=7 trace_id=5734242376067387553 k=v=7 ctl\u0001key="https://example.com/p?q=1" =é日😀 trunc�="{\"k\":\"a=b\"}" q\"uote=-549 n.dot=false long_key_name=667
+ts=1767323045.808901 level=debug msg="record 130 quote\"d"
+ts=1767323045.8099012 level=error msg="record 131 back\\slash" h.trace_id=10
+ts=1767323045.8109012 level=info msg="record 132 https://example.com/p?q=1" long_key_name=é日😀 q\"uote="nl\nx" a.k=v=8043337561824245966 a.b=plain a.k ey=false q\"uote=-924
+ts=1767323045.811901 level=fatal msg="record 133 bad�byte" k ey=https://example.com/p trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
+ts=1767323045.812901 level=debug msg="record 134 bad�byte" trace_id=false bad�key="back\\slash" a="{\"k\":\"back\\\\slash\"}" a="tab\tx" trunc�=0.1 span_id=1000000000000000000000 b=NaN a=-109 trunc�=7 trunc�=true
+ts=1767323045.8139014 level=warn msg="record 135 quote\"d" g.a.span_id="a=b" g.a.span_id="https://example.com/p?q=1" g.a.b=true g.a.trunc�=5688195077817983539 g.é=-560 g.g.n.dot=+Inf g.g.é.a=7 g.g.é.k=v.k=v=true g.g.é.k=v.trunc�=false g.g.é.k=v.a=false g.g.é.="{\"k\":\"ctl\\u0001x\"}" g.g.é.n.dot=510 g.g.q\"uote=false g.g.long_key_name=-567 trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
+ts=1767323045.8149014 level=debug msg="record 136 a=b" h.k=v=-341 h.a=é日😀 h.q\"uote=3863247618290216618 h.k=v=null trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
+ts=1767323045.8159013 level=warn msg="record 137 with space"
+ts=1767323045.8169012 level=debug msg="record 138 " trunc�="tab\tx" n.dot=15394752826229931898 trunc�=https://example.com/p a=4654191746306831288 a=112 =0.1 k ey.a=-612 k ey.long_key_name=750 k ey.b.a=0 k ey.b.a="ctl\u0001x" k ey.trace_id=false k=v=6680425512858748122 b.trunc�=-699 b.long_key_name="é日😀,a=b,bad�byte" b.long_key_name=0 b.n.dot=null
+ts=1767323045.8179014 level=error msg="record 139 plain" long_key_name=16401064433239812855 trunc�=-790 = n.dot=false a= trunc�="quote\"d" b="https://example.com/p?q=1" é="tab\tx" a="tab\tx" ctl\u0001key.trunc�=18224400237360379873 ctl\u0001key.k ey=-783 ctl\u0001key.ctl\u0001key=false ctl\u0001key.long_key_name.k ey=false ctl\u0001key.long_key_name.b=null ctl\u0001key.long_key_name.q\"uote=0.1 ctl\u0001key.long_key_name.a=true =-2.5 long_key_name=plain trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
+ts=1767323045.8189013 level=debug msg="record 140 bad�byte" h.h.b=4277045148521558547 h.h.bad�key=https://example.com/p h.h.k ey=plain trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
+ts=1767323045.8199012 level=debug msg="record 141 a=b" =NaN
+ts=1767323045.8209012 level=fatal msg="record 142 ctl\u0001x" bad�key=é日😀 n.dot="a=b"
+ts=1767323045.8219013 level=error msg="record 143 nl\nx" ctl\u0001key=null trace_id=7.806527305 n.dot=694 trace_id=7854201486800767060 a=159 ctl\u0001key=plain
+ts=1767323045.8229012 level=info msg="record 144 back\\slash" q\"uote=https://example.com/p a=5256671164980065580 trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
+ts=1767323045.8239012 level=fatal msg="record 145 é日😀" h.g.trunc�="bad�byte" h.g.b=+Inf h.g.k ey.long_key_name=1767323521.3904521 h.g.k ey.a="ctl\u0001x" h.g.long_key_name=false h.g.a=true h.g.k=v=6163143355130197082
+ts=1767323045.824901 level=debug msg="record 146 tab\tx" g.g.a=false trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
+ts=1767323045.8259013 level=warn msg="record 147 é日😀" h.bad�key=7 h.trace_id=7.334048882 h.é=https://example.com/p h.b=true
+ts=1767323045.8269012 level=fatal msg="record 148 with space" trunc�.span_id.k ey=-745 trunc�.q\"uote.=2745003373225302316 trunc�.q\"uote.n.dot=false trunc�.q\"uote.a=-135 trunc�.q\"uote.=253 trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
+ts=1767323045.8279011 level=warn msg="record 149 https://example.com/p?q=1" h.a=-724 trace_id=0102030405060708090a0b0c0d0e0f10 span_id=0102030405060708
