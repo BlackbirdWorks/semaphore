@@ -29,16 +29,16 @@ func BenchmarkStringCase(b *testing.B) {
 		eval, err := parser.NewEvaluator(tt.rule)
 		require.NoError(b, err)
 
-		in := input
+		attrs := input
 		if tt.name == "sw_long" {
-			in = long
+			attrs = long
 		}
 
 		b.Run(tt.name, func(b *testing.B) {
 			b.ReportAllocs()
 
 			for range b.N {
-				_, _ = eval.Process(in)
+				_, _ = eval.Process(attrs)
 			}
 		})
 	}

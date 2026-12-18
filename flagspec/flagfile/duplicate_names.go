@@ -207,18 +207,19 @@ func yamlWalk(node *yaml.Node, path []string, out []FlagError) []FlagError {
 				continue
 			}
 
-			here := append(path, key.Value)
+			path = append(path, key.Value)
 
 			// the YAML reader compares the text of the keys, not their tags: 1 and "1" are the same key. The keys that
 			// are null (~, null) are not compared as one: the reader takes them as they are written
 			id := key.Value
 
 			if seen[id] {
-				out = append(out, duplicateError(slices.Clone(here), key.Line, 0))
+				out = append(out, duplicateError(slices.Clone(path), key.Line, 0))
 			}
 
 			seen[id] = true
-			out = yamlWalk(value, here, out)
+			out = yamlWalk(value, path, out)
+			path = path[:len(path)-1]
 		}
 	case yaml.DocumentNode, yaml.ScalarNode, yaml.AliasNode:
 	}

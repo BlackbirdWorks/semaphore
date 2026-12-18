@@ -10,6 +10,7 @@ import (
 )
 
 const (
+	customValue        = "custom"
 	rulePlanPro        = `plan eq "pro"`
 	rulePlanAndSegment = `plan eq "pro" and targetingKey in segment("s")`
 	planFree           = "free"
@@ -19,9 +20,9 @@ func TestSource_ProcessSource(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		source parser.Source
 		name   string
 		rule   string
+		source parser.Source
 		want   bool
 	}{
 		{
@@ -72,10 +73,10 @@ func TestSource_ProcessSegmentsSource(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		source parser.Source
 		name   string
 		rule   string
 		states []parser.SegmentState
+		source parser.Source
 		want   parser.Match
 	}{
 		{
@@ -120,9 +121,9 @@ func TestSource_ProcessUntilSegmentSource(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		source      parser.Source
 		name        string
 		rule        string
+		source      parser.Source
 		wantMatch   bool
 		wantReached bool
 	}{
@@ -185,17 +186,17 @@ func TestSource_Attribute(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name   string
-		source parser.Source
-		attr   string
 		want   any
+		name   string
+		attr   string
+		source parser.Source
 	}{
 		{name: "map hit", source: parser.MapSource(map[string]any{attrPlan: planPro}), attr: attrPlan, want: planPro},
 		{name: "map miss", source: parser.MapSource(map[string]any{attrPlan: planPro}), attr: "missing", want: nil},
 		{name: "nil map", source: parser.Source{}, attr: attrPlan, want: nil},
 		{
-			name: "reserved key", attr: "key", want: "k1",
-			source: parser.Source{Attrs: map[string]any{"key": "custom"}, Key: "k1", Reserved: true},
+			name: "reserved key", attr: attrKey, want: "k1",
+			source: parser.Source{Attrs: map[string]any{attrKey: customValue}, Key: "k1", Reserved: true},
 		},
 		{
 			name: "reserved targetingKey", attr: attrTargetingKey, want: "k1",
@@ -210,8 +211,8 @@ func TestSource_Attribute(t *testing.T) {
 			source: parser.Source{Attrs: map[string]any{attrPlan: planPro}, Key: "k1", Reserved: true},
 		},
 		{
-			name: "not reserved: key is read from the map", attr: "key", want: "custom",
-			source: parser.Source{Attrs: map[string]any{"key": "custom"}, Key: "k1"},
+			name: "not reserved: key is read from the map", attr: attrKey, want: customValue,
+			source: parser.Source{Attrs: map[string]any{attrKey: customValue}, Key: "k1"},
 		},
 	}
 

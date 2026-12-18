@@ -74,7 +74,9 @@ func BenchmarkRequestContext_JSONLogicFlags(b *testing.B) {
 		flags[i] = &flagdef.InternalFlag{
 			Variations: &map[string]*any{"on": new(any(true)), variantOff: new(any(false))},
 			Rules: &[]flagdef.Rule{{
-				Query:           new(`{"and": [{"==": [{"var": "group"}, "group-` + strconv.Itoa(i) + `"]}, {"==": [{"var": "plan"}, "pro"]}]}`),
+				Query: new(`{"and": [{"==": [{"var": "group"}, "group-` + strconv.Itoa(i) +
+					`"]}, {"==": [{"var": "plan"}, "pro"]}]}`),
+
 				VariationResult: new("on"),
 			}},
 			DefaultRule: &flagdef.Rule{VariationResult: new(variantOff)},

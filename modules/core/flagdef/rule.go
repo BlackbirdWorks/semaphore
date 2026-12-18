@@ -159,8 +159,6 @@ type queryContext struct {
 	parsedEvalCtxAsMap map[string]any
 	// attrs is what the nikunjy queries and the segment lookups read: the attributes of ctx where they are.
 	attrs parser.Source
-	// attrsSet says that attrs was read.
-	attrsSet bool
 	// typed holds the decoded JSON form of the typed objects of the context that the evaluation read, see
 	// typedAttribute.
 	typed                map[string]typedObject
@@ -189,7 +187,7 @@ func (q *queryContext) mapOnce() map[string]any {
 			return q.parsedEvalCtxAsMap
 		}
 
-		if q.attrsSet && q.attrs.Reserved {
+		if q.attrs.Reserved {
 			// from the parts that the queries read, so the context is read once whatever the formats of the queries
 			q.parsedEvalCtxAsMap = evalcore.AttributeMap(q.attrs.Attrs, q.attrs.Key, q.attrs.Anonymous)
 
@@ -202,15 +200,18 @@ func (q *queryContext) mapOnce() map[string]any {
 	return q.parsedEvalCtxAsMap
 }
 
+// attrsRead says that attrs was set by source: it is reserved, or it holds a map (the context may have no attributes).
+func (q *queryContext) attrsRead() bool {
+	return q.attrs.Reserved || q.attrs.Attrs != nil
+}
+
 // source returns the attributes of the context for the queries, read in place on first use: the custom attributes of
 // the context, with the names that [evalcore.ContextToMap] sets on top of them. Nothing is copied. The attributes are
 // read only, as the map was, so every rule of the flag, and every flag of a prepared request, may read them.
 func (q *queryContext) source() parser.Source {
-	if q.attrsSet {
+	if q.attrsRead() {
 		return q.attrs
 	}
-
-	q.attrsSet = true
 
 	switch {
 	case q.prepared != nil:

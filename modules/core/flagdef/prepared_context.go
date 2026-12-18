@@ -40,11 +40,11 @@ type PreparedContext struct {
 	// base is the context of the caller, or the view of it with the enrichment merged in.
 	base  ffcontext.Context
 	attrs map[string]any
+	// over is the private copy of the attributes made by the writes, nil until the first write.
+	over atomic.Pointer[overlayContext]
 	// json is the JSON form of attrs for the JsonLogic queries, made at the first use. A write makes a new snapshot,
 	// which has its own: this one only ever belongs to the attributes of base.
 	json jsonDataMemo
-	// over is the private copy of the attributes made by the writes, nil until the first write.
-	over atomic.Pointer[overlayContext]
 	// writing serialises the writers.
 	writing sync.Mutex
 	once    sync.Once

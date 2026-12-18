@@ -447,7 +447,7 @@ func TestDuplicateNames_YAMLPathsAreIndependent(t *testing.T) {
 	errs := flagfile.DuplicateNames([]byte(body), formatYAML)
 	require.Len(t, errs, 5)
 
-	var paths [][]string
+	paths := make([][]string, 0, len(errs))
 
 	for _, flagErr := range errs {
 		var dup *flagfile.DuplicateNameError
@@ -458,10 +458,12 @@ func TestDuplicateNames_YAMLPathsAreIndependent(t *testing.T) {
 	}
 
 	assert.Equal(t, [][]string{
-		{"flag", "a", "0", "b", "c", "0", "d"},
-		{"flag", "a", "0", "b", "c", "1", "e"},
-		{"flag", "a", "0", "b", "f"},
-		{"flag", "a", "1", "g"},
-		{"flag", "h"},
+		{flagKey, "a", "0", "b", "c", "0", "d"},
+		{flagKey, "a", "0", "b", "c", "1", "e"},
+		{flagKey, "a", "0", "b", "f"},
+		{flagKey, "a", "1", "g"},
+		{flagKey, "h"},
 	}, paths)
 }
+
+const flagKey = "flag"

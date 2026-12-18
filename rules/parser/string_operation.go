@@ -11,6 +11,7 @@ import (
 // StringOperation compares string operands.
 type StringOperation struct {
 	NullOperation
+
 	// rhsASCII is set by the compiler when the string literal on the right of the comparison is ASCII: the operation
 	// does not scan it on every call.
 	rhsASCII bool
@@ -274,18 +275,18 @@ func (o *StringOperation) asciiCompare(left, right Operand) (int, bool) {
 	n := min(len(lhs), len(rhs))
 
 	for i := range n {
-		lc, rc := lhs[i], rhs[i]
-		if lc >= utf8.RuneSelf || rc >= utf8.RuneSelf {
+		leftByte, rightByte := lhs[i], rhs[i]
+		if leftByte >= utf8.RuneSelf || rightByte >= utf8.RuneSelf {
 			return 0, false
 		}
 
-		lc = lowerASCII(lc)
+		leftByte = lowerASCII(leftByte)
 		if foldRight {
-			rc = lowerASCII(rc)
+			rightByte = lowerASCII(rightByte)
 		}
 
-		if lc != rc {
-			return int(lc) - int(rc), true
+		if leftByte != rightByte {
+			return int(leftByte) - int(rightByte), true
 		}
 	}
 

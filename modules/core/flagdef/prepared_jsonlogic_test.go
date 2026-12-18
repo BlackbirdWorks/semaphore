@@ -16,12 +16,12 @@ func jsonLogicOnOff(t *testing.T, svc *flagdef.Service) *flagdef.InternalFlag {
 	t.Helper()
 
 	flg := &flagdef.InternalFlag{
-		Variations: &map[string]*any{"on": new(any(true)), "off": new(any(false))},
+		Variations: &map[string]*any{"on": new(any(true)), variantOff: new(any(false))},
 		Rules: &[]flagdef.Rule{
 			{Name: new("plan"), Query: new(jsonlogicPlanPro), VariationResult: new("on")},
 			{Name: new("key"), Query: new(`{"==": [{"var": "targetingKey"}, "user-pro"]}`), VariationResult: new("on")},
 		},
-		DefaultRule: &flagdef.Rule{VariationResult: new("off")},
+		DefaultRule: &flagdef.Rule{VariationResult: new(variantOff)},
 	}
 	require.NoError(t, flg.IsValid(svc))
 

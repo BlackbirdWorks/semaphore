@@ -15,13 +15,9 @@ import (
 const nameAttr = "name"
 
 // oldStringMatch is the implementation before the ASCII fast path: the oracle.
-func oldStringMatch(opName, left, right string, foldRight bool) bool {
+func oldStringMatch(opName, left, right string) bool {
 	low := strings.ToLower(left)
-	r := right
-
-	if foldRight {
-		r = strings.ToLower(right)
-	}
+	r := strings.ToLower(right)
 
 	switch opName {
 	case "eq":
@@ -43,6 +39,16 @@ func oldStringMatch(opName, left, right string, foldRight bool) bool {
 	default:
 		return strings.HasSuffix(low, r)
 	}
+}
+
+// runStringOp runs the operation of the name on the operands.
+func runStringOp(oper *parser.StringOperation, opName, left, right string) (bool, error) {
+	run := map[string]func(l, r parser.Operand) (bool, error){
+		"eq": oper.EQ, "ne": oper.NE, "sw": oper.SW, "ew": oper.EW, "co": oper.CO,
+		"gt": oper.GT, "lt": oper.LT, "ge": oper.GE, "le": oper.LE,
+	}
+
+	return run[opName](left, right)
 }
 
 func stringOracleSamples() []string {
@@ -77,33 +83,10 @@ func TestStringOperationASCIIFastPathMatchesOldImplementation(t *testing.T) {
 					continue
 				}
 
-				var got bool
-
-				var err error
-
-				switch opName {
-				case "eq":
-					got, err = oper.EQ(left, right)
-				case "ne":
-					got, err = oper.NE(left, right)
-				case "sw":
-					got, err = oper.SW(left, right)
-				case "co":
-					got, err = oper.CO(left, right)
-				case "gt":
-					got, err = oper.GT(left, right)
-				case "lt":
-					got, err = oper.LT(left, right)
-				case "ge":
-					got, err = oper.GE(left, right)
-				case "le":
-					got, err = oper.LE(left, right)
-				default:
-					got, err = oper.EW(left, right)
-				}
+				got, err := runStringOp(&oper, opName, left, right)
 
 				require.NoError(t, err)
-				require.Equal(t, oldStringMatch(opName, left, right, true), got, "%s %q %q", opName, left, right)
+				require.Equal(t, oldStringMatch(opName, left, right), got, "%s %q %q", opName, left, right)
 			}
 		}
 	}
@@ -129,7 +112,7 @@ func TestStringOperationASCIIFastPathCompiledRules(t *testing.T) {
 			for _, left := range lefts {
 				got, procErr := eval.Process(map[string]any{nameAttr: left})
 				require.NoError(t, procErr)
-				assert.Equal(t, oldStringMatch(opName, left, lit, true), got, "%s %q %q", opName, left, lit)
+				assert.Equal(t, oldStringMatch(opName, left, lit), got, "%s %q %q", opName, left, lit)
 			}
 		}
 	}
@@ -143,17 +126,17 @@ func TestStringOperationASCIIFastPathRandomPairs(t *testing.T) {
 	random := rand.New(rand.NewPCG(7, 11))
 
 	build := func() string {
-		var sb strings.Builder
+		var builder strings.Builder
 
 		for range random.IntN(7) {
-			sb.WriteString(pieces[random.IntN(len(pieces))])
+			_, _ = builder.WriteString(pieces[random.IntN(len(pieces))])
 		}
 
 		if random.IntN(40) == 0 {
-			sb.WriteString(strings.Repeat("aB", 150))
+			_, _ = builder.WriteString(strings.Repeat("aB", 150))
 		}
 
-		return sb.String()
+		return builder.String()
 	}
 
 	type pair struct{ left, right string }
@@ -175,25 +158,27 @@ func TestStringOperationASCIIFastPathRandomPairs(t *testing.T) {
 
 	var oper parser.StringOperation
 
-	ops := map[string]func(l, r parser.Operand) (bool, error){
-		"eq": oper.EQ, "ne": oper.NE, "sw": oper.SW, "ew": oper.EW, "co": oper.CO,
-		"gt": oper.GT, "lt": oper.LT, "ge": oper.GE, "le": oper.LE,
-	}
+	ops := []string{"eq", "ne", "sw", "ew", "co", "gt", "lt", "ge", "le"}
 
-	for opName, run := range ops {
-		for _, p := range pairs {
-			got, err := run(p.left, p.right)
+	for _, opName := range ops {
+		for _, pair := range pairs {
+			got, err := runStringOp(&oper, opName, pair.left, pair.right)
 			require.NoError(t, err)
-			require.Equal(t, oldStringMatch(opName, p.left, p.right, true), got, "%s %q %q", opName, p.left, p.right)
+			require.Equal(
+				t, oldStringMatch(opName, pair.left, pair.right), got, "%s %q %q", opName, pair.left, pair.right,
+			)
 
-			eval, err := parser.NewEvaluator(nameAttr + " " + opName + " " + strconv.Quote(p.right))
+			eval, err := parser.NewEvaluator(nameAttr + " " + opName + " " + strconv.Quote(pair.right))
 			if err != nil {
 				continue // a literal that the grammar refuses (invalid UTF-8, a quote)
 			}
 
-			compiled, err := eval.Process(map[string]any{nameAttr: p.left})
+			compiled, err := eval.Process(map[string]any{nameAttr: pair.left})
 			require.NoError(t, err)
-			require.Equal(t, oldStringMatch(opName, p.left, p.right, true), compiled, "compiled %s %q %q", opName, p.left, p.right)
+			require.Equal(
+				t, oldStringMatch(opName, pair.left, pair.right), compiled,
+				"compiled %s %q %q", opName, pair.left, pair.right,
+			)
 		}
 	}
 }

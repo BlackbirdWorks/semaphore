@@ -18,8 +18,8 @@ func TestInternalFlag_ScheduledStepsNotDue(t *testing.T) {
 	now := fixedNow()
 
 	tests := []struct {
-		name     string
 		stepAt   time.Time
+		name     string
 		wantSame bool
 		wantBase bool
 	}{
@@ -35,12 +35,13 @@ func TestInternalFlag_ScheduledStepsNotDue(t *testing.T) {
 			svc := flagdef.NewService()
 			flg := &flagdef.InternalFlag{
 				Variations: &map[string]*any{
-					"base": new(any(map[string]any{"k": []any{1}})), "step": new(any(map[string]any{"k": []any{2}})),
+					"before-step": new(any(map[string]any{"k": []any{1}})),
+					"after-step":  new(any(map[string]any{"k": []any{2}})),
 				},
-				DefaultRule: &flagdef.Rule{VariationResult: new("base")},
+				DefaultRule: &flagdef.Rule{VariationResult: new("before-step")},
 				Scheduled: &[]flagdef.ScheduledStep{{
 					Date:        flagspec.UTCPtr(tt.stepAt),
-					DefaultRule: &flagdef.Rule{VariationResult: new("step")},
+					DefaultRule: &flagdef.Rule{VariationResult: new("after-step")},
 				}},
 			}
 			require.NoError(t, flg.IsValid(svc))
@@ -55,7 +56,7 @@ func TestInternalFlag_ScheduledStepsNotDue(t *testing.T) {
 			// the value belongs to the caller: writing into it changes nothing for the next evaluation
 			for range 2 {
 				value, details := flg.Value("flag", ctx, flagCtx)
-				assert.Equal(t, tt.wantBase, details.Variant == "base")
+				assert.Equal(t, tt.wantBase, details.Variant == "before-step")
 
 				object, _ := value.(map[string]any)
 				require.NotNil(t, object)

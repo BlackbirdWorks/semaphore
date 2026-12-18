@@ -165,7 +165,7 @@ func (f *InternalFlag) Value(
 
 	metadata, shared, aliased := answerMetadataOf(f, flag, variationSelection.ruleIndex, ruleName)
 
-	if flag != f || f.Scheduled != nil {
+	if f.servesOwnedCopy(flag) {
 		// a flag with scheduled steps is evaluated as a memoized (shared, read-only) flag built from the steps that are
 		// due, or as the flag itself when none is: the rule name is shared with it, and the caller owns the value it
 		// receives, as it did when the flag was copied at each evaluation (the callers rely on it, see
@@ -610,6 +610,13 @@ func (f *InternalFlag) selectVariation(
 		cacheable: f.isCacheable() && f.GetDefaultRule().ProgressiveRollout == nil &&
 			queryCtx.segmentStatus == segment.StatusNone,
 	}, nil
+}
+
+// servesOwnedCopy says that the value of an evaluation of f on flag (what applyScheduledRolloutSteps returned) must be
+// copied for the caller: f has scheduled steps, so its callers take the value as already copied, whether flag is the
+// flag of the steps that are due or f itself.
+func (f *InternalFlag) servesOwnedCopy(flag *InternalFlag) bool {
+	return flag != f || f.Scheduled != nil
 }
 
 // applyScheduledRolloutSteps is checking if the flag has a scheduled rollout configured.
