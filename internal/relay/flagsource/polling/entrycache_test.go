@@ -1,6 +1,7 @@
 package polling_test
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -9,18 +10,9 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
 )
 
-// seen is what an event says, in a form that two sources can be compared by.
-type seen struct {
-	Failed int
-	Kind   flagsource.Kind
-	Reason flagsource.Reason
-	Bytes  string
-	Marker string
-	Files  []string
-}
-
-func seenOf(events []flagsource.Event) map[string]seen {
-	out := map[string]seen{}
+// seenOf is what each event says, one line for each flag set file, in a form that two sources can be compared by.
+func seenOf(events []flagsource.Event) map[string]string {
+	out := map[string]string{}
 
 	for i := range events {
 		event := &events[i]
@@ -33,10 +25,10 @@ func seenOf(events []flagsource.Event) map[string]seen {
 			files = append(files, file.Ref.String()+"="+string(file.Bytes)+"@"+file.Marker)
 		}
 
-		out[event.Set.String()] = seen{
-			Kind: event.Kind, Reason: event.Reason, Bytes: string(event.Bytes), Marker: event.Marker, Files: files,
-			Failed: len(event.Failed),
-		}
+		out[event.Set.String()] = fmt.Sprintf(
+			"kind=%d reason=%s marker=%s failed=%d bytes=%s files=%q",
+			event.Kind, event.Reason, event.Marker, len(event.Failed), event.Bytes, files,
+		)
 	}
 
 	return out
