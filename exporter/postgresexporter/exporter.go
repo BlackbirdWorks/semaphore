@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"sync"
 	"time"
@@ -71,6 +72,9 @@ type Exporter struct {
 
 // IsBulk reports true: the records are written once for each flush.
 func (*Exporter) IsBulk() bool { return true }
+
+// The exporter closes as an [io.Closer]: callers hold it as one, so the signature of Close is part of the API.
+var _ io.Closer = (*Exporter)(nil)
 
 // Close closes the client, if one was made. Exports after it fail with [ErrClosed]; a second Close does nothing. It
 // returns nil.

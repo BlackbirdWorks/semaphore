@@ -34,7 +34,7 @@ var fixturesFS embed.FS
 
 const insertStatement = "INSERT"
 
-// the exporter stays an io.Closer, as its Close returned an error before
+// the exporter stays an [io.Closer], as its Close returned an error before
 var _ io.Closer = (*postgresexporter.Exporter)(nil)
 
 var (

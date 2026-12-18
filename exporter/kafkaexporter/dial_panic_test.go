@@ -2,7 +2,6 @@ package kafkaexporter_test
 
 import (
 	"context"
-	"crypto/tls"
 	"errors"
 	"net"
 	"sync/atomic"
@@ -17,53 +16,41 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter/kafkaexporter"
 )
 
-var errLoggerPanic = errors.New("the logger panicked")
+var errStrategyPanic = errors.New("the balance strategy panicked")
 
-// panicLogger is a [sarama.StdLogger] that panics at one of its calls, after it told that the call came and waited for
-// release (when they are set). The validation of a configuration that holds a TLS setting without TLS writes one line
-// to it, and the producer validates the configuration twice: once when the exporter prepares it (two lines), once when the
-// client of the producer is made (the third line).
-type panicLogger struct {
+// panicStrategy is a balance strategy whose validation hook panics at one of its calls, after it told that the call
+// came and waited for release (when they are set). The validation of a producer configuration asks every strategy of
+// Consumer.Group.Rebalance.GroupStrategies which protocols it supports, once for each validation: the exporter
+// validates the configuration when it prepares it (under its lock), and the client of the producer validates it
+// again when the dial makes it.
+type panicStrategy struct {
+	sarama.BalanceStrategy
+
 	reached chan struct{}
 	release chan struct{}
-	calls   atomic.Int32
+	calls   *atomic.Int32
 	panicAt int32
 }
 
-func (l *panicLogger) hit() {
-	if l.calls.Add(1) != l.panicAt {
-		return
+func (s panicStrategy) SupportedProtocols() []sarama.RebalanceProtocol {
+	if s.calls.Add(1) != s.panicAt {
+		return []sarama.RebalanceProtocol{sarama.RebalanceProtocolEager}
 	}
 
-	if l.reached != nil {
-		close(l.reached)
+	if s.reached != nil {
+		close(s.reached)
 	}
 
-	if l.release != nil {
-		<-l.release
+	if s.release != nil {
+		<-s.release
 	}
 
-	panic(errLoggerPanic)
+	panic(errStrategyPanic)
 }
 
-func (l *panicLogger) Print(...any)          { l.hit() }
-func (l *panicLogger) Printf(string, ...any) { l.hit() }
-func (l *panicLogger) Println(...any)        { l.hit() }
-
-// useLogger installs the logger for the test and puts the old one back. The logger is a variable of the process, so
-// a test that calls it must not be parallel.
-func useLogger(t *testing.T, l sarama.StdLogger) {
-	t.Helper()
-
-	previous := sarama.Logger
-	sarama.Logger = l
-
-	t.Cleanup(func() { sarama.Logger = previous })
-}
-
-// refusedConfig is a producer configuration that makes the validation write a line to the logger, aimed at an
-// address that refuses the connection at once.
-func refusedConfig(t *testing.T) (*sarama.Config, string) {
+// refusingConfig is a producer configuration with the strategy, aimed at an address that refuses the connection at
+// once.
+func refusingConfig(t *testing.T, strategy panicStrategy) (*sarama.Config, string) {
 	t.Helper()
 
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
@@ -75,22 +62,23 @@ func refusedConfig(t *testing.T) (*sarama.Config, string) {
 	config := sarama.NewConfig()
 	config.Producer.Return.Successes = true
 	config.Metadata.Retry.Max = 0
-	config.Net.TLS.Config = &tls.Config{MinVersion: tls.VersionTLS12} // not enabled: the validation says so
+	config.Consumer.Group.Rebalance.GroupStrategies = []sarama.BalanceStrategy{strategy}
 
 	return config, addr
 }
 
-// A dial that panics (here through the logger, which the client of the producer calls) settles its reservation, and
-// the panic goes on to its caller: the flush that waited for the dial gets an error at once (not when its own context
-// ends), and the next flush dials again. Not parallel: the logger of sarama is a variable of the process.
+// A dial that panics (here through the strategy, which the client of the producer asks when it validates the
+// configuration) settles its reservation, and the panic goes on to its caller: the flush that waited for the dial
+// gets an error at once (not when its own context ends), and the next flush dials again.
 func TestExporter_PanickingDialSettlesTheReservation(t *testing.T) {
+	t.Parallel()
+
 	synctest.Test(t, func(t *testing.T) {
-		// the channels of the logger are made in the bubble: a wait on them is a durable wait
-		logger := &panicLogger{panicAt: 3, reached: make(chan struct{}), release: make(chan struct{})}
-		useLogger(t, logger)
-
-		config, addr := refusedConfig(t)
-
+		// the channels are made in the bubble: a wait on them is a durable wait
+		strategy := panicStrategy{
+			calls: &atomic.Int32{}, panicAt: 2, reached: make(chan struct{}), release: make(chan struct{}),
+		}
+		config, addr := refusingConfig(t, strategy)
 		exp := &kafkaexporter.Exporter{Settings: kafkaexporter.Settings{
 			Topic: mockTopic, Addresses: []string{addr}, Config: config,
 		}}
@@ -102,7 +90,7 @@ func TestExporter_PanickingDialSettlesTheReservation(t *testing.T) {
 			_ = exp.Export(t.Context(), oneEvent())
 		}()
 
-		<-logger.reached
+		<-strategy.reached
 
 		waited := make(chan error, 1)
 
@@ -110,38 +98,36 @@ func TestExporter_PanickingDialSettlesTheReservation(t *testing.T) {
 
 		// the waiter is parked behind the dial before the dial panics
 		synctest.Wait()
-		close(logger.release)
+		close(strategy.release)
 
-		assert.Equal(t, errLoggerPanic, <-panicked, "the panic reaches the caller of the dial")
+		assert.Equal(t, errStrategyPanic, <-panicked, "the panic reaches the caller of the dial")
 
 		waitErr := <-waited
 		require.Error(t, waitErr)
-		assert.NotErrorIs(t, waitErr, context.Canceled)
-		assert.NotErrorIs(t, waitErr, context.DeadlineExceeded)
+		require.NotErrorIs(t, waitErr, context.Canceled)
+		require.NotErrorIs(t, waitErr, context.DeadlineExceeded)
 
 		// the next flush dials again: it ends with the refusal of the address, not with a wait
 		next := exp.Export(t.Context(), oneEvent())
 		require.Error(t, next)
-		assert.NotErrorIs(t, next, kafkaexporter.ErrClosed)
+		require.NotErrorIs(t, next, kafkaexporter.ErrClosed)
 		assert.NotContains(t, next.Error(), "did not finish")
 
 		require.NoError(t, exp.Close())
 	})
 }
 
-// A preparation that panics under the lock of the exporter (here through the logger, which the validation of the
-// configuration calls) does not keep the lock: Close returns, and the next flush goes on. Not parallel, for the same
-// reason as above.
+// A preparation that panics under the lock of the exporter (here through the strategy, which the validation of the
+// configuration asks) does not keep the lock: Close returns, and the exporter is closed.
 func TestExporter_PanickingPreparationReleasesTheLock(t *testing.T) {
-	useLogger(t, &panicLogger{panicAt: 1})
+	t.Parallel()
 
-	config, addr := refusedConfig(t)
-
+	config, addr := refusingConfig(t, panicStrategy{calls: &atomic.Int32{}, panicAt: 1})
 	exp := &kafkaexporter.Exporter{Settings: kafkaexporter.Settings{
 		Topic: mockTopic, Addresses: []string{addr}, Config: config,
 	}}
 
-	require.PanicsWithValue(t, errLoggerPanic, func() { _ = exp.Export(t.Context(), oneEvent()) })
+	require.PanicsWithValue(t, errStrategyPanic, func() { _ = exp.Export(t.Context(), oneEvent()) })
 
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()

@@ -31,6 +31,7 @@ const (
 )
 
 var errWrite = errors.New("write refused")
+var errCancelCause = errors.New("shutting down")
 
 func rollHour() time.Time { return time.Date(2099, 6, 15, 10, 0, 0, 0, time.UTC) }
 
@@ -470,11 +471,9 @@ func TestRoller_RollUp_WriteFailures(t *testing.T) {
 }
 
 // A context cancelled with a cause of its own, during the wait between the repeats of a write, still gives
-// context.Canceled.
+// [context.Canceled].
 func TestRoller_RollUp_CancelCauseDuringRepeatWait(t *testing.T) {
 	t.Parallel()
-
-	errCause := errors.New("shutting down")
 
 	ctx, cancel := context.WithCancelCause(t.Context())
 	defer cancel(nil)
@@ -484,7 +483,7 @@ func TestRoller_RollUp_CancelCauseDuringRepeatWait(t *testing.T) {
 	w.advanceTo(dynamoschema.FirstPassAt(rollEnd()).Add(time.Minute))
 
 	answer := func(in *dynamodb.BatchWriteItemInput) (*dynamodb.BatchWriteItemOutput, error) {
-		cancel(errCause)
+		cancel(errCancelCause)
 
 		return &dynamodb.BatchWriteItemOutput{UnprocessedItems: in.RequestItems}, nil
 	}
