@@ -117,7 +117,6 @@ func (p *Provider) noteTokenLocked(name, token string) {
 
 	if !seen || old != token {
 		p.window[name] = p.now().Add(p.windowLen)
-		p.windows.Store(int64(len(p.window)))
 	}
 }
 
@@ -131,10 +130,6 @@ func (p *Provider) noteToken(name, token string) {
 
 // inWindow reports whether a segment of names is inside its consistent window now. A window that has ended is dropped.
 func (p *Provider) inWindow(names []string) bool {
-	if p.windows.Load() == 0 {
-		return false
-	}
-
 	p.metaMu.Lock()
 	defer p.metaMu.Unlock()
 
@@ -151,7 +146,6 @@ func (p *Provider) inWindow(names []string) bool {
 			inside = true
 		} else {
 			delete(p.window, name)
-			p.windows.Store(int64(len(p.window)))
 		}
 	}
 

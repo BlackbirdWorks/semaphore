@@ -48,9 +48,6 @@ type Provider struct {
 	projection string
 	table      string
 	inflight   ctxwait.Group
-	// windows is the number of segments with a consistent window held in window; it is written with metaMu held, and
-	// read without it so that a call with no window open takes no lock.
-	windows atomic.Int64
 	maxID      int
 	timeout    time.Duration
 	interval   time.Duration
