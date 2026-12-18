@@ -340,7 +340,8 @@ func classifyAzure(ctx context.Context, err error, withVersion bool, exchange *a
 	status, code, header := answer.status, answer.code, answer.wait
 
 	if status == 0 {
-		return fmt.Errorf("azure read: %w", storekit.TransportFailure(err)) // no answer: the network, a timeout, the credentials
+		// no answer: the network, a timeout, the credentials
+		return fmt.Errorf("azure read: %w", storekit.TransportFailure(err))
 	}
 
 	switch {

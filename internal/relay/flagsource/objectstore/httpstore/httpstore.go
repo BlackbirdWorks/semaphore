@@ -725,7 +725,9 @@ func (s *Store) fetch(httpReq *http.Request, held string, limit int64) (objectst
 
 	resp, err := s.client.Do(httpReq)
 	if err != nil {
-		return objectstore.Object{}, fmt.Errorf("send request: %w", storekit.TransportFailure(urlredact.RedactURLError(err)))
+		return objectstore.Object{}, fmt.Errorf(
+			"send request: %w", storekit.TransportFailure(urlredact.RedactURLError(err)),
+		)
 	}
 
 	defer func() {
