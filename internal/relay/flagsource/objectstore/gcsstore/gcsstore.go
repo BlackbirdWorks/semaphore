@@ -115,8 +115,9 @@ type options struct {
 	getenv func(string) string
 }
 
-// WithGetenv makes the check at the start read STORAGE_EMULATOR_HOST and the universe domain through getenv; nil
-// is the variables of the process. The library itself always reads the variables of the process.
+// WithGetenv makes the check at the start read STORAGE_EMULATOR_HOST and the universe domain through getenv as well
+// as through the variables of the process. The library itself always reads the variables of the process, so the check
+// always reads them too: an injected reader can add a refusal and can never remove one.
 func WithGetenv(getenv func(string) string) Option {
 	return func(o *options) { o.getenv = getenv }
 }
@@ -224,17 +225,20 @@ func New(ctx context.Context, cfg *Config, setters ...Option) (*Store, error) {
 // checkGoogleEnvironment refuses the variables that move the requests of the library to a host that the setting does
 // not name.
 func checkGoogleEnvironment(getenv func(string) string, endpoint string) error {
-	if getenv == nil {
-		getenv = os.Getenv
+	readers := []func(string) string{os.Getenv}
+	if getenv != nil {
+		readers = append(readers, getenv)
 	}
 
-	if getenv("STORAGE_EMULATOR_HOST") != "" {
-		return ErrCloudEmulatorEnv
-	}
+	for _, read := range readers {
+		if read("STORAGE_EMULATOR_HOST") != "" {
+			return ErrCloudEmulatorEnv
+		}
 
-	universe := getenv(universeDomainEnv)
-	if endpoint == "" && universe != "" && universe != defaultUniverseDomain {
-		return ErrCloudUniverseEnv
+		universe := read(universeDomainEnv)
+		if endpoint == "" && universe != "" && universe != defaultUniverseDomain {
+			return ErrCloudUniverseEnv
+		}
 	}
 
 	return nil

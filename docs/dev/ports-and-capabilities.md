@@ -57,7 +57,8 @@ the client of every store, each once, in the given order.
 - An assertion of a value of type `any` to an interface of this module: `store.(segment.Provider)`. A function that
   takes `any` to look for capabilities is the same defect one step earlier: pass a typed value that states them
   (`segment.StoreCapabilities`, built by the adapter).
-- A wrapper that embeds `NoLifecycle` (or another no-op default) instead of forwarding every method of the port.
+- A wrapper that embeds `NoLifecycle` (or another no-op default) without being a non-owning wrapper as described
+  above: an owning wrapper forwards every method of the port.
 
 Not a defect: `context.Value` results, library interfaces (`http.Flusher`), concrete types (`err.(*FetchError)`),
 `errors.As` targets, and a standard-library or third-party contract (for example `Unwrap() []error` of joined errors).

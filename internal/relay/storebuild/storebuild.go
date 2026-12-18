@@ -351,8 +351,9 @@ func resolveCredential(secret bootstrap.Secret, opts bootstrap.LoadOptions) (sto
 }
 
 // GCS builds the store of a googleStorage connection. ctx is used for the lookup of ambient credentials. getenv is
-// the environment that the check of the store at the start reads (STORAGE_EMULATOR_HOST, the universe domain); nil is
-// the variables of the process.
+// an environment that the check of the store at the start reads (STORAGE_EMULATOR_HOST, the universe domain) in
+// addition to the variables of the process, which the storage library reads whatever getenv is; nil is the process
+// only.
 func GCS(
 	ctx context.Context,
 	conn *bootstrap.GoogleStorageConnection,

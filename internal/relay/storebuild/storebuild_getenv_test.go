@@ -38,22 +38,23 @@ func TestGCS_InjectedEnvironment(t *testing.T) {
 	)
 	require.ErrorIs(t, err, gcsstore.ErrCloudEmulatorEnv)
 
-	// the process names an emulator and the injected environment does not: built
+	// the process names an emulator and the injected environment does not: still refused, the library reads the
+	// process and would send the requests to that host
 	t.Setenv(envEmulatorHost, "localhost:1")
 
-	store, err := storebuild.GCS(
+	_, err = storebuild.GCS(
 		t.Context(), conn, bootstrap.LoadOptions{}, tracing.Providers{}, environmentOf(nil),
 	)
-	require.NoError(t, err)
-	require.NoError(t, store.Close(t.Context()))
+	require.ErrorIs(t, err, gcsstore.ErrCloudEmulatorEnv)
 
 	// with no injection the process environment is read, as before
 	_, err = storebuild.GCS(t.Context(), conn, bootstrap.LoadOptions{}, tracing.Providers{}, nil)
 	require.ErrorIs(t, err, gcsstore.ErrCloudEmulatorEnv)
 }
 
-// The ConfigMap store finds the cluster by the service address of the getenv that the relay gives it. The pod has no
-// service account files here, so an address found ends in ErrServiceAccount and none in ErrNotInCluster.
+// The ConfigMap store finds the cluster by the service address of the getenv that the relay gives it. An address found
+// builds the store, or ends in ErrServiceAccount where the pod has no service account files; none ends in
+// ErrNotInCluster.
 func TestConfigMap_InjectedEnvironment(t *testing.T) {
 	cfg, err := bootstrap.Parse([]byte(cmDocHead), nil, bootstrap.LoadOptions{})
 	require.NoError(t, err)
@@ -62,8 +63,7 @@ func TestConfigMap_InjectedEnvironment(t *testing.T) {
 	inCluster := map[string]string{envServiceHost: "10.0.0.1", envServicePort: "443"}
 
 	// the injected environment has the address and the process does not
-	_, err = storebuild.ConfigMap(conn, bootstrap.LoadOptions{}, tracing.Providers{}, environmentOf(inCluster))
-	require.ErrorIs(t, err, configmapstore.ErrServiceAccount)
+	assertFoundCluster(t, conn, environmentOf(inCluster))
 
 	// the process has the address and the injected environment does not
 	t.Setenv(envServiceHost, "10.0.0.1")
@@ -73,6 +73,20 @@ func TestConfigMap_InjectedEnvironment(t *testing.T) {
 	require.ErrorIs(t, err, configmapstore.ErrNotInCluster)
 
 	// with no injection the process environment is read, as before
-	_, err = storebuild.ConfigMap(conn, bootstrap.LoadOptions{}, tracing.Providers{}, nil)
+	assertFoundCluster(t, conn, nil)
+}
+
+// assertFoundCluster checks that the cluster was found through getenv: the store is built (a pod with service account
+// files) or the build ends in ErrServiceAccount (none), and never in ErrNotInCluster.
+func assertFoundCluster(t *testing.T, conn *bootstrap.KubernetesConfigMapConnection, getenv func(string) string) {
+	t.Helper()
+
+	store, err := storebuild.ConfigMap(conn, bootstrap.LoadOptions{}, tracing.Providers{}, getenv)
+	if err == nil {
+		require.NoError(t, store.Close(t.Context()))
+
+		return
+	}
+
 	require.ErrorIs(t, err, configmapstore.ErrServiceAccount)
 }

@@ -86,13 +86,14 @@ const (
 )
 
 // assertSpans checks that the request is traced, with the span of its handler and the trace of a trusted caller, or
-// that nothing at all was started.
+// that no span of it was exported.
 func (r *skipRow) assertSpans(t *testing.T, recorder *tracetest.SpanRecorder) {
 	t.Helper()
 
 	if !r.wantSpans {
+		// the recorder sits behind the suppression filter, which drops the start and the end of a suppressed span, so
+		// the ended spans are the ones that an exporter would get
 		assert.Empty(t, recorder.Ended(), "no span at all: no server span and no span of a handler")
-		assert.Empty(t, recorder.Started(), "no span was even started")
 
 		return
 	}
