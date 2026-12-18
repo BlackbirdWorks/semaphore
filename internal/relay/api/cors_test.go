@@ -59,7 +59,7 @@ func corsServer(t *testing.T, opsPort int, limiter *stream.Limiter) *api.Server 
 		SSEService:    sse,
 		StreamLimiter: limiter,
 		MonitoringService: &probeService{
-			MockMonitoringService: mock.MockMonitoringService{HealthResponse: model.HealthResponse{Initialized: true}},
+			HealthResponse: model.HealthResponse{Initialized: true},
 		},
 	}, newTestLogger(t).Slog)
 

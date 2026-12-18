@@ -780,14 +780,14 @@ func TestProbeRoutes(t *testing.T) {
 		wantCode int
 	}{
 		{
-			&probeService{MockMonitoringService: mock.MockMonitoringService{HealthResponse: initialized()}},
+			&probeService{HealthResponse: initialized()},
 			"livez with probes",
 			livezPath,
 			`{"live":true}`,
 			http.StatusOK,
 		},
 		{
-			&probeService{MockMonitoringService: mock.MockMonitoringService{HealthResponse: initialized()}, notLive: true},
+			&probeService{HealthResponse: initialized(), notLive: true},
 			"livez while a connection is awaited",
 			livezPath,
 			`{"live":false,"reason":"waiting-for-connections"}`,
@@ -795,7 +795,7 @@ func TestProbeRoutes(t *testing.T) {
 		},
 		{
 			&probeService{
-				MockMonitoringService: mock.MockMonitoringService{HealthResponse: initialized()},
+				HealthResponse: initialized(),
 			},
 			"readyz with probes",
 			readyzPath,
@@ -803,14 +803,14 @@ func TestProbeRoutes(t *testing.T) {
 			http.StatusServiceUnavailable,
 		},
 		{
-			&probeService{MockMonitoringService: mock.MockMonitoringService{HealthResponse: initialized()}},
+			&probeService{HealthResponse: initialized()},
 			"startupz with probes",
 			startupzPath,
 			`{"ready":true}`,
 			http.StatusOK,
 		},
 		{
-			&probeService{MockMonitoringService: mock.MockMonitoringService{HealthResponse: initialized()}},
+			&probeService{HealthResponse: initialized()},
 			"health with probes",
 			healthPath,
 			`{"initialized":true}`,
