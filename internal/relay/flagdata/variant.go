@@ -471,7 +471,7 @@ func redactDecode(decode *flagspec.DecodeError) error {
 func claimsOf(ref flagsource.Ref, body []byte) (*flagsource.SetFile, *setClaims, error) {
 	file, err := flagsource.DecodeSetFile(body)
 	if err != nil {
-		return nil, nil, fmt.Errorf("decode flag set file: %w", err)
+		return nil, nil, problemf("%s", err)
 	}
 
 	name := cmp.Or(file.Name, strings.TrimSuffix(path.Base(ref.Key), path.Ext(ref.Key)))

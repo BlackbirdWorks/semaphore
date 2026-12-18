@@ -126,7 +126,7 @@ func TestReduce(t *testing.T) {
 			name:     "a reply",
 			err:      mongo.CommandError{Code: 13, Message: "secret"},
 			wantIs:   store.ErrReplied,
-			wantText: "usage: store replied 13",
+			wantText: "reply of the store: usage: store replied 13",
 		},
 		{name: "a reply with a negative code", err: mongo.CommandError{Code: -1}, wantIs: store.ErrUnexpectedReply},
 		{name: "a reply with a huge code", err: mongo.CommandError{Code: 2_000_000}, wantIs: store.ErrUnexpectedReply},

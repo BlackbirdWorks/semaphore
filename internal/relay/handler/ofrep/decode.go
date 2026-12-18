@@ -12,6 +12,15 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
 
+// answerError is an error of reading the request whose text is the errorDetails of the OFREP answer: the text of
+// the inner error is the text clients receive (pinned by the answer fixtures), so it is not prefixed. It keeps the
+// inner error for [errors.Is] and [errors.As].
+type answerError struct{ err error }
+
+func (e answerError) Error() string { return e.err.Error() }
+
+func (e answerError) Unwrap() error { return e.err }
+
 // bindOFREPRequest reads and decodes the body of a request. It returns the request by value: the fast path builds it
 // with no heap block of its own, only the fallback decoder needs an addressable one.
 func bindOFREPRequest(w http.ResponseWriter, r *http.Request) (model.OFREPEvalFlagRequest, error) {
@@ -39,10 +48,10 @@ func readOFREPBody(w http.ResponseWriter, r *http.Request) ([]byte, error) {
 	}
 
 	if !helper.IsJSON(r.Header.Get(protocol.HeaderContentType)) {
-		return nil, fmt.Errorf("check content type: %w", helper.NewHTTPError(
+		return nil, answerError{helper.NewHTTPError(
 			http.StatusUnsupportedMediaType,
 			http.StatusText(http.StatusUnsupportedMediaType),
-		))
+		)}
 	}
 
 	if r.ContentLength < 0 {
@@ -56,10 +65,10 @@ func readOFREPBody(w http.ResponseWriter, r *http.Request) ([]byte, error) {
 		}
 
 		if _, ok := errors.AsType[helper.StatusCoder](err); ok {
-			return nil, fmt.Errorf("read body: %w", err)
+			return nil, answerError{err}
 		}
 
-		return nil, fmt.Errorf("read body: %w", helper.WrapHTTPError(http.StatusBadRequest, err))
+		return nil, answerError{helper.WrapHTTPError(http.StatusBadRequest, err)}
 	}
 
 	return data, nil
@@ -76,7 +85,7 @@ func decodeOFREPRequest(data []byte) (model.OFREPEvalFlagRequest, error) {
 
 	err := helper.DecodeJSON(data, &decoded)
 	if err != nil {
-		return model.OFREPEvalFlagRequest{}, fmt.Errorf("decode request: %w", err)
+		return model.OFREPEvalFlagRequest{}, answerError{err}
 	}
 
 	return decoded, nil

@@ -359,7 +359,7 @@ func (a *Adapter) lookup(apiKey string) (*view, error) {
 
 		set, route := current.Route(apiKey)
 		if route == flagruntime.RouteAdmin {
-			return nil, fmt.Errorf("find flag set: %w", service.NewAdminKeyError(errFlagSetNotFound.Error()))
+			return nil, adminKeyAnswer{service.NewAdminKeyError(errFlagSetNotFound.Error())}
 		}
 
 		if route != flagruntime.RouteFlagSet && route != flagruntime.RoutePending {
@@ -681,3 +681,11 @@ var (
 	_ service.FlagCounter      = (*view)(nil)
 	_ service.SpanAttributer   = (*view)(nil)
 )
+
+// adminKeyAnswer is the error of a flag set lookup with an admin key. Its text is the message of the answer (pinned
+// by the fixtures), so it is not prefixed; it keeps the inner error for [errors.Is] with [service.ErrAdminKey].
+type adminKeyAnswer struct{ err error }
+
+func (e adminKeyAnswer) Error() string { return e.err.Error() }
+
+func (e adminKeyAnswer) Unwrap() error { return e.err }
