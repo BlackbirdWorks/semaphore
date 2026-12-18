@@ -20,6 +20,7 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 	"github.com/blackbirdworks/semaphore/testhelpers/httpsink"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
 const (
@@ -78,9 +79,13 @@ func runDiscordNotifyCases(t *testing.T, tests []discordNotifyCase) {
 				target = httpsink.Unreachable(t) + strings.TrimPrefix(target, targetUnreachable)
 			}
 
-			c := discordnotifier.Notifier{DiscordWebhookURL: target, Hostname: testHostname}
+			hook := discordnotifier.Notifier{
+				HTTPClient:        testclient.New(t),
+				DiscordWebhookURL: target,
+				Hostname:          testHostname,
+			}
 
-			err := c.Notify(t.Context(), tt.args.diff)
+			err := hook.Notify(t.Context(), tt.args.diff)
 
 			if tt.expected.err {
 				require.Error(t, err)

@@ -154,6 +154,11 @@ func readAfterFull(r io.Reader, buf []byte, limit int64) ([]byte, error) {
 // byte. With more, the stream has not ended and the rest is read within limit. More than limit bytes is a
 // [*LimitError] before any read error, and an error that came with the byte is not lost.
 func readMore(r io.Reader, buf []byte, failure error, more bool, limit int64) ([]byte, error) {
+	// a buffer that is past limit already is the answer, whatever else the stream holds
+	if int64(len(buf)) > limit {
+		return nil, &LimitError{Limit: limit}
+	}
+
 	if more {
 		var rest []byte
 

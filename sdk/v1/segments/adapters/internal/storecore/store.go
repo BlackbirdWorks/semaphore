@@ -504,7 +504,12 @@ func (s *Store) applyKeys(ctx context.Context, ref *store.Ref, change *store.Cha
 		return 0, false, err
 	}
 
-	var keys []string
+	count := 0
+	for _, batch := range change.Batches {
+		count += len(batch)
+	}
+
+	keys := make([]string, 0, count)
 
 	for _, batch := range change.Batches {
 		for _, id := range batch {

@@ -466,7 +466,7 @@ func TestStore_backendFailures(t *testing.T) {
 			back := newBackend()
 			core := storecore.New(back)
 			ref := &store.Ref{Name: "s", Key: segKey, Layout: tt.layout}
-			lease := &store.Lease{Ref: ref, Token: "tok", TTL: time.Minute}
+			lease := &store.Lease{Ref: ref, Token: lockToken, TTL: time.Minute}
 
 			held, err := core.Lock(t.Context(), ref, lease.Token, time.Minute)
 			require.NoError(t, err)
@@ -507,11 +507,11 @@ func TestStore_applyWithoutMembersChecksTheLock(t *testing.T) {
 	core := storecore.New(newBackend())
 	ref := &store.Ref{Name: "s", Key: segKey, Layout: store.LayoutKeys}
 
-	held, err := core.Lock(t.Context(), ref, "tok", time.Minute)
+	held, err := core.Lock(t.Context(), ref, lockToken, time.Minute)
 	require.NoError(t, err)
 	require.True(t, held)
 
-	_, held, err = core.Apply(t.Context(), ref, &store.Change{Token: "tok", TTL: time.Minute})
+	_, held, err = core.Apply(t.Context(), ref, &store.Change{Token: lockToken, TTL: time.Minute})
 	require.NoError(t, err)
 	assert.True(t, held)
 

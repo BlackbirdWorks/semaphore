@@ -13,6 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 	"github.com/blackbirdworks/semaphore/testhelpers/httpsink"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
 //go:embed testdata/fixtures
@@ -25,6 +26,7 @@ func TestExporter_Export_Golden(t *testing.T) {
 	sink := httpsink.New(t, http.StatusOK)
 
 	exp := &webhookexporter.Exporter{
+		HTTPClient:  testclient.New(t),
 		EndpointURL: sink.URL,
 		Secret:      testsecret.Decode("czNjcmV0"),
 		Meta:        map[string]string{hostnameKey: "h<1>", "a": "&"},
