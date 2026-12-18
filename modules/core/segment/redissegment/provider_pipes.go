@@ -106,6 +106,14 @@ func (ps *pipes) exec(ctx context.Context) {
 		return
 	}
 
+	if only, at := ps.onlyBatch(); only != nil {
+		// one batch: on the caller's goroutine, with no worker, channel or WaitGroup. A panic goes up to lookup, which
+		// answers every lookup Unknown, as it does from the worker; the error is joined as it is for many batches.
+		ps.err = errors.Join(ps.run(ctx, only, at > 0).err)
+
+		return
+	}
+
 	all := append([][]*redis.Cmd{ps.main}, ps.sets...)
 	errs := make([]error, len(all))
 	panics := make([]any, len(all))
@@ -137,6 +145,35 @@ func (ps *pipes) exec(ctx context.Context) {
 	}
 
 	ps.err = errors.Join(errs...)
+}
+
+// onlyBatch is the one batch with commands, and its position (0 is the main one), or nil when there are none or
+// several.
+func (ps *pipes) onlyBatch() ([]*redis.Cmd, int) {
+	var (
+		only []*redis.Cmd
+		at   int
+		n    int
+	)
+
+	if len(ps.main) > 0 {
+		only, at, n = ps.main, 0, 1
+	}
+
+	for i, cmds := range ps.sets {
+		if len(cmds) == 0 {
+			continue
+		}
+
+		only, at = cmds, i+1
+		n++
+	}
+
+	if n != 1 {
+		return nil, 0
+	}
+
+	return only, at
 }
 
 // queue adds the commands of the plan to the pipelines.
