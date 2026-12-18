@@ -80,6 +80,19 @@ func (c *fakeClient) Replica(context.Context) (bool, error) {
 	return false, nil
 }
 
+func (c *fakeClient) Set(_ context.Context, key, value string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if c.kv == nil {
+		c.kv = map[string]string{}
+	}
+
+	c.kv[key] = value
+
+	return nil
+}
+
 func (c *fakeClient) Get(_ context.Context, key string) (string, bool, error) {
 	if c.getFn != nil {
 		return c.getFn(key)

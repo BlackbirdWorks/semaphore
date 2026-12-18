@@ -125,6 +125,9 @@ type Client interface {
 	Close() error
 	Probe(ctx context.Context) error
 	Get(ctx context.Context, key string) (value string, found bool, err error)
+	// Set writes value to key, replacing what the key holds. The engine uses it for the retentions note of
+	// [Config.Announce].
+	Set(ctx context.Context, key, value string) error
 	// Replica asks the store for its role (ROLE) and reports whether it is a replica. A client that cannot tell
 	// (a cluster client: the role depends on the node) reports false with no error.
 	Replica(ctx context.Context) (bool, error)

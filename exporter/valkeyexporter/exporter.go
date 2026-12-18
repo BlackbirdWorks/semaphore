@@ -153,13 +153,6 @@ func (e *Exporter) config() *kvusage.Config {
 // announce writes the retentions note (see [layout.Layout.RetentionKey]) on a new connection, so that a reader learns
 // them from the store. It is one SET of one key outside the flush, and it runs once for each connection.
 func (e *Exporter) announce(ctx context.Context, conn kvusage.Client) error {
-	vc, ok := conn.(valkeyClient)
-	if !ok {
-		return nil
-	}
-
-	client := vc.client
-
 	keys, err := layout.New(e.KeyPrefix)
 	if err != nil {
 		return err
@@ -175,7 +168,12 @@ func (e *Exporter) announce(ctx context.Context, conn kvusage.Client) error {
 		return err
 	}
 
-	err = client.Do(ctx, client.B().Set().Key(keys.RetentionKey()).Value(note).Build()).Error()
+	return conn.Set(ctx, keys.RetentionKey(), note)
+}
+
+// Set writes value to key.
+func (c valkeyClient) Set(ctx context.Context, key, value string) error {
+	err := c.client.Do(ctx, c.client.B().Set().Key(key).Value(value).Build()).Error()
 	if err != nil {
 		return classifyErr(err)
 	}
