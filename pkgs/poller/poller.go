@@ -38,7 +38,9 @@ func Wait(ctx context.Context, d time.Duration, wake <-chan struct{}) error {
 // NewTicker returns the channel of a [time.Ticker] and the function that stops it: the default source of a caller that
 // keeps a seam for [Config.Ticks].
 func NewTicker(interval time.Duration) (<-chan time.Time, func()) {
-	ticker := time.NewTicker(interval) //nolint:forbidigo // pkgs/poller owns the ticker
+	// This is the one place that builds the ticker for the pkgs/poller seam (Config.Ticks), so the rule that sends
+	// callers here cannot apply.
+	ticker := time.NewTicker(interval) //nolint:forbidigo // reason in the comment above
 
 	return ticker.C, ticker.Stop
 }

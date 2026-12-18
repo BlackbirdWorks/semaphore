@@ -29,7 +29,9 @@ func Wait(bound time.Duration, match func(stack string) bool) []string {
 	deadline := time.NewTimer(bound)
 	defer deadline.Stop()
 
-	tick := time.NewTicker(pollEvery) //nolint:forbidigo // test loop, not a product poll
+	// Test helper that re-checks goroutine stacks every pollEvery until its own deadline timer fires; there is no
+	// source to poll, so pkgs/poller.Run adds nothing.
+	tick := time.NewTicker(pollEvery) //nolint:forbidigo // reason in the comment above
 	defer tick.Stop()
 
 	for {

@@ -136,7 +136,8 @@ func TestAccelerator_Run_Tracing(t *testing.T) {
 
 			// the loop runs in a context that carries the span of a request: its turns are still roots
 			providers := tracing.New(provider, nil, nil)
-			requestCtx, request := providers.Start(t.Context(), "test", "request", trace.SpanKindServer)
+			requestCtx, request := providers.Tracer().
+				Start(t.Context(), "request", trace.WithSpanKind(trace.SpanKindServer))
 			ctx, cancel := context.WithCancel(requestCtx)
 			done := make(chan error, 1)
 

@@ -1104,7 +1104,9 @@ func goroutinesBack(t *testing.T, baseline int) {
 	deadline := time.NewTimer(30 * time.Second)
 	defer deadline.Stop()
 
-	tick := time.NewTicker(100 * time.Millisecond) //nolint:forbidigo // test loop, not a product poll
+	// E2e test checks the goroutine count every 100ms until a deadline; it polls no flag source, so pkgs/poller.Run
+	// (jitter, backoff) is not wanted.
+	tick := time.NewTicker(100 * time.Millisecond) //nolint:forbidigo // reason in the comment above
 	defer tick.Stop()
 
 	for runtime.NumGoroutine() > baseline {

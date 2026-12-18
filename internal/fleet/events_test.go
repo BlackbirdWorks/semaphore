@@ -285,7 +285,9 @@ func (d *eventDriver) pace(ctx context.Context) {
 		return
 	}
 
-	ticker := time.NewTicker(paceTick) //nolint:forbidigo // test loop, not a product poll
+	// Test waits for d.ready on a fixed paceTick; it polls no flag source, so pkgs/poller.Run (jitter, backoff) is
+	// not wanted.
+	ticker := time.NewTicker(paceTick) //nolint:forbidigo // reason in the comment above
 	defer ticker.Stop()
 
 	for !d.ready() {

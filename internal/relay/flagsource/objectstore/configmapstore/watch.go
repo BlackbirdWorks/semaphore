@@ -336,7 +336,9 @@ func (w *watcher) guardedStream(ctx context.Context) outcome {
 func (w *watcher) stream(ctx context.Context) outcome {
 	store := w.store
 
-	ctx, span := store.tracing.Background(ctx, tracing.ComponentFlagSource, "kubernetes watch")
+	spanName, spanOpts := tracing.Background(tracing.ComponentFlagSource, "kubernetes watch")
+
+	ctx, span := store.tracing.Tracer().Start(ctx, spanName, spanOpts...)
 	defer span.End()
 
 	ctx, cancel := context.WithCancel(ctx)

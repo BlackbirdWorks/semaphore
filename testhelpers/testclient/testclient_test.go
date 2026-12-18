@@ -22,8 +22,10 @@ func TestNew_OwnTransport(t *testing.T) {
 	first, second := testclient.New(t), testclient.New(t)
 
 	assert.NotSame(t, first, second)
-	assert.NotSame(t, http.DefaultClient, first)              //nolint:forbidigo // asserts it is not the default
-	assert.NotSame(t, http.DefaultTransport, first.Transport) //nolint:forbidigo // asserts it is not the default
+	// The test asserts that the client of testclient is not the stock net/http default, so it must name the default.
+	assert.NotSame(t, http.DefaultClient, first) //nolint:forbidigo // reason in the comment above
+	// The test asserts that the client of testclient is not the stock net/http default, so it must name the default.
+	assert.NotSame(t, http.DefaultTransport, first.Transport) //nolint:forbidigo // reason in the comment above
 	assert.NotSame(t, first.Transport, second.Transport)
 
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL, http.NoBody)

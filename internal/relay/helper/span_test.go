@@ -58,16 +58,13 @@ type plainSet struct{ service.FlagSet }
 
 func (*plainSet) Capabilities() service.FlagSetCapabilities { return service.FlagSetCapabilities{} }
 
-func spanOf(t *testing.T, sampler sdktrace.Sampler) (tracing.Span, *tracetest.InMemoryExporter) {
+func providersOf(t *testing.T, sampler sdktrace.Sampler) (tracing.Providers, *tracetest.InMemoryExporter) {
 	t.Helper()
 
 	exporter := tracetest.NewInMemoryExporter()
 	provider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter), sdktrace.WithSampler(sampler))
-	providers := tracing.New(provider, nil, nil)
 
-	_, span := providers.StartSpan(t.Context(), "evaluation")
-
-	return span, exporter
+	return tracing.New(provider, nil, nil), exporter
 }
 
 func newRequest(t *testing.T) *http.Request {
@@ -108,7 +105,8 @@ func TestSpanFlagAttributes(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			span, exporter := spanOf(t, sdktrace.AlwaysSample())
+			providers, exporter := providersOf(t, sdktrace.AlwaysSample())
+			_, span := providers.Tracer().Start(t.Context(), "evaluation")
 
 			helper.SpanFlagAttributes(span, tt.flagset, spanFlagKey, newRequest(t), map[string]any{spanTeamKey: "core"})
 			span.End()
@@ -123,7 +121,8 @@ func TestSpanFlagAttributes(t *testing.T) {
 func TestSpanRequestHeaders(t *testing.T) {
 	t.Parallel()
 
-	span, exporter := spanOf(t, sdktrace.AlwaysSample())
+	providers, exporter := providersOf(t, sdktrace.AlwaysSample())
+	_, span := providers.Tracer().Start(t.Context(), "evaluation")
 
 	helper.SpanRequestHeaders(span, newSpanned(), newRequest(t))
 	helper.SpanRequestHeaders(span, &plainSet{}, newRequest(t))
@@ -141,7 +140,8 @@ func TestSpanRequestHeaders(t *testing.T) {
 func TestSpanHelpers_NotRecording(t *testing.T) {
 	t.Parallel()
 
-	span, exporter := spanOf(t, sdktrace.NeverSample())
+	providers, exporter := providersOf(t, sdktrace.NeverSample())
+	_, span := providers.Tracer().Start(t.Context(), "evaluation")
 	set := newSpanned()
 
 	helper.SpanFlagAttributes(span, set, spanFlagKey, newRequest(t), map[string]any{spanTeamKey: "core"})
@@ -154,7 +154,10 @@ func TestSpanHelpers_NotRecording(t *testing.T) {
 	assert.Empty(t, exporter.GetSpans())
 
 	// the same calls on a recording span do ask: the counters tell the two cases apart
-	recording, _ := spanOf(t, sdktrace.AlwaysSample())
+	recordingProviders, _ := providersOf(t, sdktrace.AlwaysSample())
+
+	_, recording := recordingProviders.Tracer().Start(t.Context(), "evaluation")
+	defer recording.End()
 
 	helper.SpanFlagAttributes(recording, set, spanFlagKey, newRequest(t), nil)
 	helper.SpanRequestHeaders(recording, set, newRequest(t))

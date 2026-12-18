@@ -134,7 +134,7 @@ func (*Exporter) IsBulk() bool {
 
 // sendSpan is the producer span of one send; the zero value (tracing off) does nothing.
 type sendSpan struct {
-	span tracing.Span
+	span trace.Span
 }
 
 // startSend starts the producer span of a send, a child of the span of ctx, and injects the trace context (never
@@ -146,7 +146,8 @@ func (e *Exporter) startSend(ctx context.Context, messages []*sarama.ProducerMes
 		return ctx, sendSpan{}
 	}
 
-	ctx, span := providers.Start(ctx, scopeName, operationSend+" "+e.Settings.Topic, trace.SpanKindProducer)
+	ctx, span := providers.TracerFor(scopeName).
+		Start(ctx, operationSend+" "+e.Settings.Topic, trace.WithSpanKind(trace.SpanKindProducer))
 	if span.IsRecording() {
 		span.SetAttributes(
 			semconv.MessagingSystemKafka,
@@ -176,6 +177,10 @@ func (e *Exporter) startSend(ctx context.Context, messages []*sarama.ProducerMes
 // did not complete before its deadline passed (the flush deadline included) failed. A send cut because the relay
 // stops (the context was cancelled, no deadline) is not an error of the send: the status stays unset.
 func (s sendSpan) finish(ctx context.Context, err error) {
+	if s.span == nil {
+		return
+	}
+
 	if err != nil && !tracing.CutByShutdown(ctx) {
 		s.span.SetStatus(codes.Error, "send failed")
 	}

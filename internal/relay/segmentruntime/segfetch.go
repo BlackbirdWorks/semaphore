@@ -12,7 +12,6 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
-	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 // Fetch answers the lookups in one batch like [View.Contains]. When the relay exports traces the batch runs inside a
@@ -25,7 +24,7 @@ func (v *View) Fetch(ctx context.Context, lookups []segment.Lookup) error {
 	// the evaluation (or the bulk evaluation) is the span that tells whether the store was asked
 	evaluation := trace.SpanFromContext(ctx)
 
-	ctx, span := v.tracing.StartSpan(ctx, spanName)
+	ctx, span := v.tracing.Tracer().Start(ctx, spanName)
 	defer span.End()
 
 	var tally resolver.Tally
@@ -44,7 +43,7 @@ const spanName = "segmentLookups"
 // counts, never a segment, an identifier or the text of an error. A batch that a deadline ended has the result
 // "timeout" and the status description "timeout": the bound of the connection, the deadline of the call, the own
 // timeout of the store client, or the deadline of the context of the caller (the label does not tell which one).
-func describeSpan(span tracing.Span, view *View, lookups []segment.Lookup, err error) {
+func describeSpan(span trace.Span, view *View, lookups []segment.Lookup, err error) {
 	if !span.IsRecording() {
 		return
 	}

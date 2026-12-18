@@ -165,7 +165,9 @@ func (r *Retriever) ensureHTTPClient() error {
 		}
 
 		if base == nil {
-			base = http.DefaultTransport //nolint:forbidigo // base transport when none is set
+			// The stock transport is cloned just below to add the TLS settings; pkgs/httpclient builds clients, not a
+			// bare transport.
+			base = http.DefaultTransport //nolint:forbidigo // reason in the comment above
 		}
 
 		defaultTransport, ok := base.(*http.Transport)

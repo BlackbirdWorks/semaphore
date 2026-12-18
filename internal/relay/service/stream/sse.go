@@ -685,7 +685,9 @@ func (s *SSEBroker) trackStream(streamID string, delta int) {
 // sendHeartbeats periodically sends an SSE comment on every stream with connected clients,
 // so that proxies and load balancers do not close the connections while no flag changes.
 func (s *SSEBroker) sendHeartbeats(interval time.Duration) {
-	ticker := time.NewTicker(interval) //nolint:forbidigo // own stop path, variable interval
+	// SSE heartbeat must fire at exactly interval and ends when s.done closes; pkgs/poller.Run adds jitter and
+	// failure backoff and ends only on a context.
+	ticker := time.NewTicker(interval) //nolint:forbidigo // reason in the comment above
 	defer ticker.Stop()
 
 	for {
