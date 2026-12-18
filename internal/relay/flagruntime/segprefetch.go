@@ -3,9 +3,12 @@ package flagruntime
 import (
 	"context"
 
+	"go.opentelemetry.io/otel/trace"
+
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 )
 
 // lookupKey identifies one membership question.
@@ -243,6 +246,11 @@ func (f *FlagSet) prefetchMerged(
 		for _, key := range keys {
 			add(key)
 		}
+	}
+
+	// the batches of the views are one evaluation: the span of the evaluation tells the counts of all of them
+	if len(batches) > 1 && trace.SpanFromContext(ctx).IsRecording() {
+		ctx = resolver.WithTally(ctx, &resolver.Tally{})
 	}
 
 	out := prefetches{byView: make(map[*segmentruntime.View]*prefetched, len(batches))}

@@ -7,6 +7,8 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/flagstate"
@@ -15,6 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 // keyBinder binds a definition to the source that its key names: every flag set has a store of its own.
@@ -38,6 +41,15 @@ func (v *stateVisitor) Visit(key string, state *flagstate.FlagState) { v.got[key
 // publicSegmentsRig builds count flag sets without keys. Flag set n holds the flag "aud-n" that tests the lookup
 // segment "audience" of its own store, where only "user-n" is a member: the same segment name in every flag set.
 func publicSegmentsRig(t *testing.T, count int) (*flagruntime.FlagSet, []*segmenttest.MemorySource) {
+	t.Helper()
+
+	return publicSegmentsRigWith(t, count, &segmentruntime.Env{})
+}
+
+// publicSegmentsRigWith is publicSegmentsRig with the settings of env (its binder is the one of the rig).
+func publicSegmentsRigWith(
+	t *testing.T, count int, env *segmentruntime.Env,
+) (*flagruntime.FlagSet, []*segmenttest.MemorySource) {
 	t.Helper()
 
 	var (
@@ -67,7 +79,9 @@ func publicSegmentsRig(t *testing.T, count int) (*flagruntime.FlagSet, []*segmen
 
 	objects[setsName] = setsObj(t, sets...)
 
-	built := buildAndCommit(t, viewBuilder(t, keyBinder{sources: bySet}), content(1, objects))
+	env.Binder = keyBinder{sources: bySet}
+
+	built := buildAndCommit(t, viewBuilderWith(t, env), content(1, objects))
 	set, route := built.Runtime.Route("")
 	require.Equal(t, flagruntime.RouteFlagSet, route)
 
@@ -200,5 +214,43 @@ func TestPublicLookupSegments(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// The span of an evaluation that asks the stores of several flag sets tells the total: the calls of every store, not
+// those of the last one that was asked.
+func TestPublicLookupSegmentsSpanCountsAllStores(t *testing.T) {
+	t.Parallel()
+
+	for _, count := range []int{1, 2, 3} {
+		t.Run(fmt.Sprintf("%d flag sets", count), func(t *testing.T) {
+			t.Parallel()
+
+			recorder := tracetest.NewSpanRecorder()
+			provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+			set, _ := publicSegmentsRigWith(t, count, &segmentruntime.Env{
+				Traced: true, Tracing: tracing.New(provider, nil, nil),
+			})
+
+			ctx, evaluation := provider.Tracer("test").Start(t.Context(), "evaluation")
+			flagruntime.NewEvaluator(newService(t), nil).
+				AllFlagsState(ctx, set, ffcontext.NewEvaluationContext("user-0"))
+			evaluation.End()
+
+			got := map[string]int64{}
+
+			for _, span := range recorder.Ended() {
+				if span.Name() != "evaluation" {
+					continue
+				}
+
+				for _, kv := range span.Attributes() {
+					got[string(kv.Key)] = kv.Value.AsInt64()
+				}
+			}
+
+			assert.Equal(t, int64(count), got["semaphore.segment.store_calls"])
+			assert.Equal(t, int64(count), got["semaphore.segment.store_lookups"])
+		})
 	}
 }
