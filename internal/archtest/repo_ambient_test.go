@@ -54,6 +54,7 @@ type ambientSite struct {
 func ambientAllowed() map[[2]string]ambientSite {
 	return map[[2]string]ambientSite{
 		{"cmd/cli/config/config.go", ambientEnv}:                                       {reasonEnvEdge, 1},
+		{"cmd/cli/helper/print_output.go", ambientEnv}:                                 {reasonEnvEdge, 2},
 		{"cmd/cli/main.go", ambientEnv}:                                                {reasonEnvEdge, 1},
 		{"cmd/cli/segment/deps.go", ambientEnv}:                                        {reasonEnvEdge, 1},
 		{"cmd/relayproxy/main.go", ambientEnv}:                                         {reasonEnvEdge, 1},
@@ -162,7 +163,7 @@ func ambientReads(t *testing.T, root string) (map[[2]string][]int, []string) {
 
 		if entry.IsDir() {
 			hidden := strings.HasPrefix(entry.Name(), ".") && rel != "."
-			if hidden || slices.Contains(skipped, rel) || entry.Name() == dirVendor {
+			if hidden || slices.Contains(skipped, rel) {
 				return filepath.SkipDir
 			}
 

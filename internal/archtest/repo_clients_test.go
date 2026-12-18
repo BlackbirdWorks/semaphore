@@ -451,7 +451,7 @@ func scanClients(t *testing.T, root string) (map[[2]string]int, []string) {
 
 		if entry.IsDir() {
 			hidden := strings.HasPrefix(entry.Name(), ".") && rel != "."
-			if hidden || slices.Contains(skipped, rel) || entry.Name() == dirVendor {
+			if hidden || slices.Contains(skipped, rel) {
 				return filepath.SkipDir
 			}
 
