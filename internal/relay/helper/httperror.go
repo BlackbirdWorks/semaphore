@@ -143,6 +143,12 @@ func ErrorResponse(err error, exposeError bool) (int, ErrorBody) {
 // [Handle] must not write an error body behind it.
 var errResponseSent = errors.New("the response is sent")
 
+// ResponseSent wraps the error of a write that failed after the status of the response was sent: [Handle] then sends
+// nothing behind it (a second status, a second body). The error is kept for the access log.
+func ResponseSent(err error) error {
+	return fmt.Errorf("%w: %w", errResponseSent, err)
+}
+
 // WriteJSON sends v as the JSON body of the response, with the status code. The body is encoded before the status is
 // sent: a body that cannot be encoded is answered with 500 and the generic error body (the error is returned too), not
 // with the status of the success that the caller meant and an empty body.

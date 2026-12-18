@@ -48,7 +48,7 @@ func (h *FlagEval) Handler(w http.ResponseWriter, r *http.Request) error {
 
 	reqBody := new(model.EvalFlagRequest)
 
-	err := helper.BindBody(r, reqBody)
+	err := helper.BindBody(w, r, reqBody)
 	if err != nil {
 		return fmt.Errorf("reading the request of the flag evaluation: %w", err)
 	}
