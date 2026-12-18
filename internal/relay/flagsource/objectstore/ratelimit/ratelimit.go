@@ -40,7 +40,11 @@ func (l *limiter) take() error {
 	defer l.mu.Unlock()
 
 	at := l.now()
-	l.tokens = min(l.rate, l.tokens+at.Sub(l.last).Seconds()*l.rate)
+	// a clock that steps backward adds nothing and takes nothing; the bucket refills from the new time
+	if elapsed := at.Sub(l.last); elapsed > 0 {
+		l.tokens = min(l.rate, l.tokens+elapsed.Seconds()*l.rate)
+	}
+
 	l.last = at
 
 	if l.tokens < 1 {
