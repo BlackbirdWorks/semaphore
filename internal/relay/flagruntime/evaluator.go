@@ -699,10 +699,10 @@ func (e *Evaluator) EachFlagState(
 type orderedFlag struct {
 	flag    *flagdef.InternalFlag
 	catalog *segment.Catalog
-	key     string
 	// served is the view of the dynamic segments that the flag uses, nil for none: the prefetch of that view is given
 	// to the flag.
 	served *segmentruntime.View
+	key    string
 	// dynamic says that the flag uses a dynamic segment, so its metadata drops the cacheable keys.
 	dynamic bool
 }

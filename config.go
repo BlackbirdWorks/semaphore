@@ -3,7 +3,6 @@ package semaphore
 import (
 	"errors"
 	"log/slog"
-	"sync"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
@@ -30,8 +29,6 @@ type Config struct {
 	// internalLogger is the logger used by the library everywhere
 	// this logger is a superset of the logging system to be able to migrate easily to slog.
 	internalLogger *slog.Logger
-	// offlineMutex is a mutex to protect the Offline field.
-	offlineMutex *sync.RWMutex
 	// LeveledLogger (optional) logger use by the library
 	// Default: No log
 	LeveledLogger *slog.Logger
@@ -124,7 +121,6 @@ type Config struct {
 // Initialize assigns defaults to the configuration.
 func (c *Config) Initialize() {
 	c.PollingInterval = adjustPollingInterval(c.PollingInterval)
-	c.offlineLock()
 
 	// initialize internal logger
 	c.internalLogger = nilguard.LoggerOrDiscard(c.LeveledLogger)
@@ -181,37 +177,14 @@ func (c *Config) GetDataExporters() []DataExporter {
 	return dataExporters
 }
 
-// offlineInit guards the creation of the offline lock of a Config: the lock is made by the first call that needs it,
-// and two calls at once must not each make one.
-var offlineInit sync.Mutex
-
-// offlineLock returns the lock of the Offline field, made when there is none.
-func (c *Config) offlineLock() *sync.RWMutex {
-	offlineInit.Lock()
-	defer offlineInit.Unlock()
-
-	if c.offlineMutex == nil {
-		c.offlineMutex = &sync.RWMutex{}
-	}
-
-	return c.offlineMutex
-}
-
-// SetOffline set Semaphore in offline mode.
+// SetOffline set Semaphore in offline mode. It is not safe to call from several goroutines at once: the Client of a
+// configuration has its own methods for that, and keeps its own state.
 func (c *Config) SetOffline(control bool) {
-	lock := c.offlineLock()
-	lock.Lock()
-	defer lock.Unlock()
-
 	c.Offline = control
 }
 
-// IsOffline return if the Semaphore is in offline mode.
+// IsOffline return if the Semaphore is in offline mode. See [Config.SetOffline] for the use from several goroutines.
 func (c *Config) IsOffline() bool {
-	lock := c.offlineLock()
-	lock.RLock()
-	defer lock.RUnlock()
-
 	return c.Offline
 }
 

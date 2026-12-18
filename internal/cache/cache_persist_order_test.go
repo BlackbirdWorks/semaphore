@@ -34,7 +34,7 @@ func TestCacheManagerPersistKeepsTheNewestReload(t *testing.T) {
 			t.Parallel()
 
 			path := filepath.Join(t.TempDir(), persistYaml)
-			m := cache.New(notification.NewDispatcher([]notifier.Notifier{}), path, nil)
+			mgr := cache.New(notification.NewDispatcher([]notifier.Notifier{}), path, nil)
 
 			base := persistFlags(t)
 			last := ""
@@ -47,10 +47,10 @@ func TestCacheManagerPersistKeepsTheNewestReload(t *testing.T) {
 
 				last = "f-" + strconv.Itoa(i)
 
-				m.UpdateCache(t.Context(), flags, false)
+				mgr.UpdateCache(t.Context(), flags, false)
 			}
 
-			m.Close() // waits for every persist
+			mgr.Close() // waits for every persist
 
 			data, err := os.ReadFile(path)
 			require.NoError(t, err)
@@ -68,11 +68,11 @@ func TestCacheManagerPersistKeepsTheNewestReload(t *testing.T) {
 func TestCacheManagerUpdateWithoutNotificationService(t *testing.T) {
 	t.Parallel()
 
-	m := cache.New(nil, "", nil)
+	mgr := cache.New(nil, "", nil)
 
-	assert.NotPanics(t, func() { m.UpdateCache(t.Context(), persistFlags(t), true) })
+	assert.NotPanics(t, func() { mgr.UpdateCache(t.Context(), persistFlags(t), true) })
 
-	_, err := m.GetFlag("f")
+	_, err := mgr.GetFlag("f")
 	require.NoError(t, err)
-	m.Close()
+	mgr.Close()
 }

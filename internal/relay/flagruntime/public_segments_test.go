@@ -18,7 +18,9 @@ import (
 )
 
 // keyBinder binds a definition to the source that its key names: every flag set has a store of its own.
-type keyBinder struct{ sources map[string]*segmenttest.MemorySource }
+type keyBinder struct {
+	sources map[string]*segmenttest.MemorySource
+}
 
 func (b keyBinder) Bind(_ string, defs []segmentruntime.BoundDefinition) (*segmentruntime.Binding, error) {
 	source := b.sources[defs[0].Key]
@@ -39,14 +41,14 @@ func publicSegmentsRig(t *testing.T, count int) (*flagruntime.FlagSet, []*segmen
 	t.Helper()
 
 	var (
-		sources []*segmenttest.MemorySource
+		sources = make([]*segmenttest.MemorySource, 0, count)
 		bySet   = map[string]*segmenttest.MemorySource{}
-		in      = objs{}
-		sets    []flagspec.FlagSet
+		objects = objs{}
+		sets    = make([]flagspec.FlagSet, 0, count)
 	)
 
-	for n := range count {
-		id := strconv.Itoa(n)
+	for idx := range count {
+		id := strconv.Itoa(idx)
 		source := segmenttest.NewMemorySource(map[string][]string{"audience": {"user-" + id}})
 		sources = append(sources, source)
 		bySet["k"+id] = source
@@ -56,117 +58,147 @@ func publicSegmentsRig(t *testing.T, count int) (*flagruntime.FlagSet, []*segmen
 			"  defaultRule: {name: default, variation: off}\n", id)
 		doc := lookupDoc + "    key: k" + id + "\n    lru: {enabled: false}\n"
 
-		in["f"+id] = obj(flagruntime.KindFlags, []byte(flags))
-		in["s"+id] = segObj(doc)
+		objects["f"+id] = obj(flagruntime.KindFlags, []byte(flags))
+		objects["s"+id] = segObj(doc)
 		sets = append(sets, flagspec.FlagSet{
 			Name: "pub-" + id, Sources: src("f" + id), SegmentSources: []string{"s" + id},
 		})
 	}
 
-	in[setsName] = setsObj(t, sets...)
+	objects[setsName] = setsObj(t, sets...)
 
-	built := buildAndCommit(t, viewBuilder(t, keyBinder{sources: bySet}), content(1, in))
+	built := buildAndCommit(t, viewBuilder(t, keyBinder{sources: bySet}), content(1, objects))
 	set, route := built.Runtime.Route("")
 	require.Equal(t, flagruntime.RouteFlagSet, route)
 
 	return set, sources
 }
 
+func aud(idx int) string { return "aud-" + strconv.Itoa(idx) }
+
+func audKeys(count int) []string {
+	keys := make([]string, 0, count)
+	for idx := range count {
+		keys = append(keys, aud(idx))
+	}
+
+	return keys
+}
+
+func valuesOf(states flagstate.AllFlags) map[string]any {
+	out := map[string]any{}
+	for key, state := range states.GetFlags() {
+		out[key] = state.Value
+	}
+
+	return out
+}
+
+// publicPath evaluates the flags of a public flag set for a user.
+type publicPath struct {
+	run  func(t *testing.T, eval *flagruntime.Evaluator, set *flagruntime.FlagSet, user string, count int) map[string]any
+	name string
+}
+
+func publicPaths() []publicPath {
+	return []publicPath{
+		{
+			name: "single",
+			run: func(t *testing.T, eval *flagruntime.Evaluator, set *flagruntime.FlagSet, user string, count int,
+			) map[string]any {
+				t.Helper()
+
+				out := map[string]any{}
+
+				for _, key := range audKeys(count) {
+					got, err := eval.BoolVariationDetails(
+						t.Context(),
+						set,
+						key,
+						ffcontext.NewEvaluationContext(user),
+						false,
+					)
+					require.NoError(t, err)
+					assert.Equal(t, segment.StatusHealthy, got.SegmentStatus, key)
+
+					out[key] = got.Value
+				}
+
+				return out
+			},
+		},
+		{
+			name: "all flags",
+			run: func(t *testing.T, eval *flagruntime.Evaluator, set *flagruntime.FlagSet, user string, _ int,
+			) map[string]any {
+				t.Helper()
+
+				return valuesOf(eval.AllFlagsState(t.Context(), set, ffcontext.NewEvaluationContext(user)))
+			},
+		},
+		{
+			name: "named flags",
+			run: func(t *testing.T, eval *flagruntime.Evaluator, set *flagruntime.FlagSet, user string, count int,
+			) map[string]any {
+				t.Helper()
+
+				return valuesOf(
+					eval.GetFlagStates(t.Context(), set, ffcontext.NewEvaluationContext(user), audKeys(count)),
+				)
+			},
+		},
+		{
+			name: "each flag",
+			run: func(t *testing.T, eval *flagruntime.Evaluator, set *flagruntime.FlagSet, user string, _ int,
+			) map[string]any {
+				t.Helper()
+
+				visitor := &stateVisitor{got: map[string]any{}}
+				eval.EachFlagState(t.Context(), set, ffcontext.NewEvaluationContext(user), nil, visitor)
+
+				return visitor.got
+			},
+		},
+	}
+}
+
+func callTotals(sources []*segmenttest.MemorySource) int {
+	total := 0
+	for _, source := range sources {
+		total += source.Calls(segmenttest.OpContains)
+	}
+
+	return total
+}
+
 // A flag of a flag set without keys that uses a lookup segment asks the store of its own flag set, however many flag
 // sets without keys there are, on a single evaluation, a list of flags and all flags; the same segment name of another
-// flag set never answers for it, and one evaluation is one round trip.
+// flag set never answers for it, and one evaluation is one round trip for each flag set.
 func TestPublicLookupSegments(t *testing.T) {
 	t.Parallel()
 
 	eval := flagruntime.NewEvaluator(newService(t), nil)
 
-	paths := map[string]func(t *testing.T, set *flagruntime.FlagSet, user string, count int) map[string]any{
-		"single": func(t *testing.T, set *flagruntime.FlagSet, user string, count int) map[string]any {
-			t.Helper()
-
-			out := map[string]any{}
-
-			for n := range count {
-				key := "aud-" + strconv.Itoa(n)
-				got, err := eval.BoolVariationDetails(t.Context(), set, key, ffcontext.NewEvaluationContext(user), false)
-				require.NoError(t, err)
-				assert.Equal(t, segment.StatusHealthy, got.SegmentStatus, key)
-
-				out[key] = got.Value
-			}
-
-			return out
-		},
-		"all flags": func(t *testing.T, set *flagruntime.FlagSet, user string, _ int) map[string]any {
-			out := map[string]any{}
-			states := eval.AllFlagsState(t.Context(), set, ffcontext.NewEvaluationContext(user))
-
-			for key, state := range states.GetFlags() {
-				out[key] = state.Value
-			}
-
-			return out
-		},
-		"named flags": func(t *testing.T, set *flagruntime.FlagSet, user string, count int) map[string]any {
-			out := map[string]any{}
-			keys := make([]string, 0, count)
-
-			for n := range count {
-				keys = append(keys, "aud-"+strconv.Itoa(n))
-			}
-
-			states := eval.GetFlagStates(t.Context(), set, ffcontext.NewEvaluationContext(user), keys)
-			for key, state := range states.GetFlags() {
-				out[key] = state.Value
-			}
-
-			return out
-		},
-		"each flag": func(t *testing.T, set *flagruntime.FlagSet, user string, _ int) map[string]any {
-			visitor := &stateVisitor{got: map[string]any{}}
-			eval.EachFlagState(t.Context(), set, ffcontext.NewEvaluationContext(user), nil, visitor)
-
-			return visitor.got
-		},
-	}
-
 	for _, count := range []int{1, 2, 3} {
-		for name, run := range paths {
-			t.Run(fmt.Sprintf("%s with %d flag sets", name, count), func(t *testing.T) {
+		for _, path := range publicPaths() {
+			t.Run(fmt.Sprintf("%s with %d flag sets", path.name, count), func(t *testing.T) {
 				t.Parallel()
 
 				set, sources := publicSegmentsRig(t, count)
 
-				for n := range count {
-					user := "user-" + strconv.Itoa(n)
+				for idx := range count {
 					before := callTotals(sources)
-					got := run(t, set, user, count)
+					got := path.run(t, eval, set, "user-"+strconv.Itoa(idx), count)
 
 					require.Len(t, got, count)
 
-					for m := range count {
-						assert.Equal(t, m == n, got["aud-"+strconv.Itoa(m)], "%s asked about %s", "aud-"+strconv.Itoa(m), user)
+					for other := range count {
+						assert.Equal(t, other == idx, got[aud(other)], "%s asked about user-%d", aud(other), idx)
 					}
 
-					after := callTotals(sources)
-					calls := 0
-
-					for i := range after {
-						calls += after[i] - before[i]
-					}
-
-					assert.Equal(t, count, calls, "one round trip for each flag set that holds a flag asked")
+					assert.Equal(t, count, callTotals(sources)-before, "one round trip for each flag set")
 				}
 			})
 		}
 	}
-}
-
-func callTotals(sources []*segmenttest.MemorySource) []int {
-	out := make([]int, len(sources))
-	for i, source := range sources {
-		out[i] = source.Calls(segmenttest.OpContains)
-	}
-
-	return out
 }

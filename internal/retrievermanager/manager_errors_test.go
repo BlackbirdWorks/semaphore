@@ -72,12 +72,18 @@ func TestManagerInit_FirstRetrieverError(t *testing.T) {
 		{name: "starts without flags when the retriever error is tolerated", startAnyway: true},
 		{name: "serves the persisted flags", withFile: true, persisted: new(persistedFlags), wantFlag: true},
 		{
-			name: "serves the persisted flags when the retrievers are JSON", withFile: true, persisted: new(persistedFlags),
-			format: protocol.FormatJSON, wantFlag: true,
+			name:      "serves the persisted flags when the retrievers are JSON",
+			withFile:  true,
+			persisted: new(persistedFlags),
+			format:    protocol.FormatJSON,
+			wantFlag:  true,
 		},
 		{
-			name: "serves the persisted flags when the retrievers are TOML", withFile: true, persisted: new(persistedFlags),
-			format: protocol.FormatTOML, wantFlag: true,
+			name:      "serves the persisted flags when the retrievers are TOML",
+			withFile:  true,
+			persisted: new(persistedFlags),
+			format:    protocol.FormatTOML,
+			wantFlag:  true,
 		},
 		{
 			name:     "missing persistent file fails",

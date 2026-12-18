@@ -62,13 +62,21 @@ func TestFlagsFromCacheOnANilClient(t *testing.T) {
 		call func() error
 		name string
 	}{
-		{name: "read only", call: func() error { _, err := client.FlagsFromCacheReadOnly(); return err }},
+		{name: "read only", call: func() error {
+			_, err := client.FlagsFromCacheReadOnly()
+
+			return err
+		}},
 		{name: "with context", call: func() error {
 			_, err := client.FlagsFromCacheWithContext(t.Context())
 
 			return err
 		}},
-		{name: "copy", call: func() error { _, err := client.FlagsFromCache(); return err }},
+		{name: "copy", call: func() error {
+			_, err := client.FlagsFromCache()
+
+			return err
+		}},
 	}
 
 	for _, tt := range tests {
@@ -80,6 +88,4 @@ func TestFlagsFromCacheOnANilClient(t *testing.T) {
 			require.NotPanics(t, func() { err = tt.call() })
 			require.Error(t, err)
 		})
-	}
-
-}
+	}}

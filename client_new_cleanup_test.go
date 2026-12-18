@@ -11,15 +11,17 @@ import (
 
 	"github.com/blackbirdworks/semaphore"
 	"github.com/blackbirdworks/semaphore/notifier"
+	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/retriever"
 )
 
 // lifecycleRetriever counts its Init and Shutdown calls, and fails where it is told to.
 type lifecycleRetriever struct {
-	inits     atomic.Int32
-	shutdowns atomic.Int32
-	failInit  bool
-	failRead  bool
+	shutdownErr error
+	inits       atomic.Int32
+	shutdowns   atomic.Int32
+	failInit    bool
+	failRead    bool
 }
 
 func (r *lifecycleRetriever) Retrieve(context.Context) ([]byte, error) {
@@ -30,7 +32,7 @@ func (r *lifecycleRetriever) Retrieve(context.Context) ([]byte, error) {
 	return []byte("f:\n  variations: {A: true, B: false}\n  defaultRule: {variation: A}\n"), nil
 }
 
-func (*lifecycleRetriever) OutputFormat() string { return "yaml" }
+func (*lifecycleRetriever) OutputFormat() string { return protocol.FormatYAML }
 
 func (r *lifecycleRetriever) Init(context.Context, *string) error {
 	r.inits.Add(1)
@@ -45,7 +47,7 @@ func (r *lifecycleRetriever) Init(context.Context, *string) error {
 func (r *lifecycleRetriever) Shutdown(context.Context) error {
 	r.shutdowns.Add(1)
 
-	return nil
+	return r.shutdownErr
 }
 
 func (*lifecycleRetriever) Status() retriever.Status { return retriever.RetrieverReady }
@@ -116,26 +118,33 @@ func TestNew_LeavesTheNotifiersOfTheCaller(t *testing.T) {
 	assert.Nil(t, notifiers[:2][1], "the spare capacity of the caller is not written")
 }
 
-// The offline flag of a configuration is safe to use from several goroutines, even before Initialize ran.
-func TestConfigOfflineIsRaceFree(t *testing.T) {
+// The offline mode of a client is safe to use from several goroutines.
+func TestClientOfflineIsRaceFree(t *testing.T) {
 	t.Parallel()
 
-	var (
-		cfg semaphore.Config
-		wg  sync.WaitGroup
-	)
+	client, err := semaphore.New(&semaphore.Config{Retriever: &lifecycleRetriever{}})
+	require.NoError(t, err)
 
-	for i := range 8 {
+	defer client.Close()
+
+	var wg sync.WaitGroup
+
+	for idx := range 8 {
 		wg.Go(func() {
-			if i%2 == 0 {
-				cfg.SetOffline(i%4 == 0)
+			if idx%2 == 0 {
+				client.SetOffline(idx%4 == 0)
 
 				return
 			}
 
-			_ = cfg.IsOffline()
+			_ = client.IsOffline()
 		})
 	}
 
 	wg.Wait()
+
+	client.SetOffline(true)
+	assert.True(t, client.IsOffline())
+	client.SetOffline(false)
+	assert.False(t, client.IsOffline())
 }
