@@ -208,13 +208,14 @@ func (e *Exporter) Export(
 			return fmt.Errorf("format: %w", formatMessageErr)
 		}
 
-		if len(formattedEvent) >= Mb {
-			logger.ErrorContext(ctx, "format: Event is too large, skipping", slog.Int("size", len(formattedEvent)))
+		partitionKey := e.Settings.PartitionKey(ctx, event)
+
+		// a record is its data and its partition key: 1 MiB at most together
+		if recordSize := len(formattedEvent) + len(partitionKey); recordSize > Mb {
+			logger.ErrorContext(ctx, "format: Event is too large, skipping", slog.Int("size", recordSize))
 
 			continue
 		}
-
-		partitionKey := e.Settings.PartitionKey(ctx, event)
 
 		records = append(records, types.PutRecordsRequestEntry{
 			Data:            formattedEvent,

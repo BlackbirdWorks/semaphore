@@ -1,9 +1,11 @@
 package sqsexporter_test
 
 import (
+	"bytes"
 	jsonv2 "encoding/json/v2"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"regexp"
@@ -21,6 +23,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/sqsexporter"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
@@ -309,7 +312,6 @@ func TestExporter_Export(t *testing.T) {
 		{
 			name: "an event that cannot be encoded", queueURL: queueX, region: regionEU, keyID: keyA,
 			status: http.StatusOK, events: []exporter.ExportableEvent{&unencodableEvent{}},
-			wantErr: "marshal SQS event",
 		},
 	}
 	for _, tt := range tests {
@@ -607,14 +609,14 @@ func TestExporter_Export_MessageSizes(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name    string
-		size    int
-		wantErr bool
+		name     string
+		size     int
+		wantSkip string
 	}{
 		{name: "255 KiB", size: 255 * 1024},
 		{name: "300 KiB", size: 300 * 1024},
 		{name: "1 MiB minus 1 KiB", size: 1024*1024 - 1024},
-		{name: "just over 1 MiB", size: 1024*1024 + 1, wantErr: true},
+		{name: "just over 1 MiB", size: 1024*1024 + 1, wantSkip: "event=1"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -624,16 +626,24 @@ func TestExporter_Export_MessageSizes(t *testing.T) {
 			exp := &sqsexporter.Exporter{QueueURL: queueX, AwsConfig: config(fake, regionEU, keyA)}
 			events := []exporter.ExportableEvent{event("a"), sizedEvent("big", tt.size), event("b")}
 
-			err := exp.Export(t.Context(), events)
-			if tt.wantErr {
-				require.ErrorContains(t, err, "event 1 of the flush")
+			var logs bytes.Buffer
+
+			ctx := logctx.With(t.Context(), slog.New(slog.NewTextHandler(&logs, nil)))
+
+			// the events that can be sent are sent, so the call succeeds: an error would make the caller send them
+			// again at every flush
+			require.NoError(t, exp.Export(ctx, events))
+
+			if tt.wantSkip != "" {
 				assert.Equal(t, []string{body(t, events[0]), body(t, events[2])}, fake.acceptedBodies())
+				assert.Contains(t, logs.String(), tt.wantSkip)
+				assert.NotContains(t, logs.String(), "xxxx", "the payload is not logged")
 
 				return
 			}
 
-			require.NoError(t, err)
 			assert.Len(t, fake.acceptedBodies(), 3)
+			assert.Empty(t, logs.String())
 		})
 	}
 }
@@ -659,8 +669,8 @@ func TestExporter_Export_ChunksStayUnderTheLimit(t *testing.T) {
 	}
 }
 
-// [good, good, bad, good]: main sent the first two one by one and stopped at the bad one (2 messages). Now the fourth
-// is sent too (3), and the error names the place of the bad one, not its content.
+// [good, good, bad, good]: the three good ones are sent and the call succeeds; the log names the place of the bad one,
+// not its content.
 func TestExporter_Export_UnencodableEventInTheMiddle(t *testing.T) {
 	t.Parallel()
 
@@ -668,10 +678,13 @@ func TestExporter_Export_UnencodableEventInTheMiddle(t *testing.T) {
 	exp := &sqsexporter.Exporter{QueueURL: queueX, AwsConfig: config(fake, regionEU, keyA)}
 	events := []exporter.ExportableEvent{event("a"), event("b"), &unencodableEvent{}, event("c")}
 
-	err := exp.Export(t.Context(), events)
-	require.ErrorContains(t, err, "event 2 of the flush")
-	require.ErrorIs(t, err, assert.AnError)
+	var logs bytes.Buffer
+
+	ctx := logctx.With(t.Context(), slog.New(slog.NewTextHandler(&logs, nil)))
+
+	require.NoError(t, exp.Export(ctx, events))
 	assert.Equal(t, []string{body(t, events[0]), body(t, events[1]), body(t, events[3])}, fake.acceptedBodies())
+	assert.Contains(t, logs.String(), "event=2")
 }
 
 func (f *fakeSQS) requestBytes() []int {

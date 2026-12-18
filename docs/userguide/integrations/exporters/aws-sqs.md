@@ -51,6 +51,7 @@ The default `chain` uses the environment of the relay. Give its identity `sqs:Se
 
 - A batch that fails half way is sent again whole: the queue can receive a message twice, so make the consumer
   tolerate duplicates.
+- An event that cannot be encoded, or a message over 1 MiB, is skipped and logged (its place in the flush and its size, not its content); the other events are sent and the flush succeeds.
 - A standard queue does not keep the order of the events.
 
 Next: [AWS Redshift](aws-redshift.md).

@@ -5,8 +5,8 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
-	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -15,6 +15,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/exporter/sqsexporter"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
 func sum(values []int) int {
@@ -119,11 +120,9 @@ func TestExporter_Export_RetryWaitsAndStopsWithContext(t *testing.T) {
 	assert.Equal(t, []int{3}, fake.callSizes(), "no second call before the pause is over")
 }
 
-// A message over 1 MiB in a flush of five can never be sent. Main sent one call per message: the events before it
-// were in, it was refused, the events after it were never sent, and the caller sent the flush again each time. Now
-// every other event is sent, then the export names the oversize one (its place and size, not its content). A second
-// call, as the caller makes, sends the others again (at least once) and gives the same error: the same loop as on main
-// with the same events resent, plus the events after the poison one, which main never delivered.
+// A message over 1 MiB in a flush of five can never be sent. Every other event is sent and the export succeeds, so a
+// second flush of new events does not send them again; the log names the place and size of the oversize one, not its
+// content. Main returned an error after the send, and the caller sent the whole flush again each time.
 func TestExporter_Export_OversizeMessageInFlushOfFive(t *testing.T) {
 	t.Parallel()
 
@@ -137,14 +136,13 @@ func TestExporter_Export_OversizeMessageInFlushOfFive(t *testing.T) {
 	exp := &sqsexporter.Exporter{QueueURL: queueX, AwsConfig: config(fake, regionEU, keyA)}
 	others := []string{body(t, events[0]), body(t, events[1]), body(t, events[3]), body(t, events[4])}
 
-	err := exp.Export(t.Context(), events)
-	require.ErrorContains(t, err, "event 2 of the flush")
-	require.ErrorContains(t, err, "1 events are over the 1048576 bytes")
-	assert.NotContains(t, err.Error(), "huge")
+	var logs bytes.Buffer
+
+	ctx := logctx.With(t.Context(), slog.New(slog.NewTextHandler(&logs, nil)))
+
+	require.NoError(t, exp.Export(ctx, events))
+	assert.Contains(t, logs.String(), "event=2 size=")
+	assert.NotContains(t, logs.String(), "huge")
 	assert.Equal(t, []int{4}, fake.callSizes())
 	assert.Equal(t, others, fake.acceptedBodies())
-
-	require.ErrorContains(t, exp.Export(t.Context(), events), "event 2 of the flush")
-	assert.Equal(t, []int{4, 4}, fake.callSizes())
-	assert.Equal(t, append(slices.Clone(others), others...), fake.acceptedBodies())
 }
