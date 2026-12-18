@@ -54,6 +54,10 @@ func (s *Store) Apply(ctx context.Context, ref *store.Ref, change *store.Change)
 		return 0, false, err
 	}
 
+	if len(change.Batches) == 0 { // nothing to write: the lock is still proven, so a lost lock is found out
+		return s.proveLock(ctx, name, change)
+	}
+
 	var total int64
 
 	for _, batch := range change.Batches {
@@ -66,6 +70,13 @@ func (s *Store) Apply(ctx context.Context, ref *store.Ref, change *store.Change)
 	}
 
 	return total, true, nil
+}
+
+// proveLock renews the lock for a call that has nothing to write: held is false when the lock is not the token's.
+func (s *Store) proveLock(ctx context.Context, name string, change *store.Change) (int64, bool, error) {
+	held, err := s.extend(ctx, name, change.Token, change.TTL)
+
+	return 0, held, err
 }
 
 // precheck refuses, before the first write of the call, an add to a set segment whose item would then be too large:
@@ -293,6 +304,10 @@ func (s *Store) applyKeys(
 		item[dynamoproto.AttrSeg] = segAttr
 		item[dynamoproto.AttrMID] = str(id)
 		requests = append(requests, types.WriteRequest{PutRequest: &types.PutRequest{Item: item}})
+	}
+
+	if len(requests) == 0 { // nothing to write: the lock is still proven, so a lost lock is found out
+		return s.proveLock(ctx, name, change)
 	}
 
 	var done int64

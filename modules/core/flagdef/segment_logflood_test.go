@@ -21,6 +21,7 @@ import (
 const (
 	logNikunjyError   = "error while evaluating the nikunjy query"
 	logJSONLogicError = "error while evaluating the jsonlogic query"
+	logSegmentFailed  = "segment lookup failed"
 )
 
 // leavingProvider is a store that the client leaves during the call: the request ends while the call runs, and the call
@@ -91,11 +92,11 @@ func TestQueryContext_SegmentFailures_AreBoundedByTheBudget(t *testing.T) {
 	}{
 		{
 			name: "the store is down (rules)", query: nikunjyInclude, provider: failingProvider{},
-			wantLog: "segment lookup failed",
+			wantLog: logSegmentFailed,
 		},
 		{
 			name: "the store is down (jsonlogic)", query: jsonInclude, provider: failingProvider{},
-			wantLog: "segment lookup failed",
+			wantLog: logSegmentFailed,
 		},
 		{
 			name:     "rules: an invalid operation in another term",
@@ -112,8 +113,12 @@ func TestQueryContext_SegmentFailures_AreBoundedByTheBudget(t *testing.T) {
 			wantLog:  logJSONLogicError,
 		},
 		{
+			name: "rules: a provider that panics outside its calls", query: nikunjyInclude,
+			provider: panicCapsProvider{}, reqCtx: ended, wantLog: logSegmentFailed,
+		},
+		{
 			name: "jsonlogic: a provider that panics outside its calls", query: jsonInclude,
-			provider: panicCapsProvider{}, reqCtx: ended, wantLog: "panic recovered while evaluating query",
+			provider: panicCapsProvider{}, reqCtx: ended, wantLog: logSegmentFailed,
 		},
 	}
 

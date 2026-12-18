@@ -279,9 +279,9 @@ func (c commands) ZProbe(ctx context.Context, key, member string, score int64) (
 		out.Held, out.Score = true, int64(current)
 
 		if out.Score == score {
-			out.Rank, err = res[1].AsInt64()
+			err = readRank(ctx, &out, res[1])
 			if err != nil {
-				return out, reduce(ctx, err)
+				return out, err
 			}
 		}
 	}
@@ -297,6 +297,24 @@ func (c commands) ZProbe(ctx context.Context, key, member string, score int64) (
 	}
 
 	return out, nil
+}
+
+// readRank reads the ZRANK of the probe. A nil is a member that a prune removed between ZSCORE and ZRANK: it is gone.
+func readRank(ctx context.Context, out *kvstore.Probe, reply valkey.ValkeyResult) error {
+	rank, err := reply.AsInt64()
+	if valkey.IsValkeyNil(err) {
+		out.Held, out.Score = false, 0
+
+		return nil
+	}
+
+	if err != nil {
+		return reduce(ctx, err)
+	}
+
+	out.Rank = rank
+
+	return nil
 }
 
 // ZRange reads the entries of the ranks first to last (both included).

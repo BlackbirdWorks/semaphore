@@ -254,6 +254,16 @@ type Apply struct {
 	Remove bool
 }
 
+// Steps are the batches that a store sends, one step each: without a batch one empty step, so that the step that proves
+// and renews the lock runs also when there is nothing to write.
+func (a *Apply) Steps() [][]string {
+	if len(a.Batches) == 0 {
+		return [][]string{nil}
+	}
+
+	return a.Batches
+}
+
 // Locker is the commands of the lock and of the conditional swap of an import.
 type Locker interface {
 	// Lock takes the lock key with the token for ttl and tells whether it is the run's: it is idempotent by the token,
