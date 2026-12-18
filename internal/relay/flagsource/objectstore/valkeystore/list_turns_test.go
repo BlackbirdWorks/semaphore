@@ -87,18 +87,18 @@ func (p *turnProxy) serve(t *testing.T, client net.Conn, target string) {
 	pair.Wait()
 }
 
-// pump copies from one connection to the other, calls seen for each chunk, and closes both at the end.
-func pump(from, to net.Conn, seen func()) {
-	defer func() { _ = to.Close() }()
+// pump copies from the source connection to the destination, calls seen for each chunk, and closes the destination at the end.
+func pump(source, dest net.Conn, seen func()) {
+	defer func() { _ = dest.Close() }()
 
 	buf := make([]byte, 64*1024)
 
 	for {
-		count, readErr := from.Read(buf)
+		count, readErr := source.Read(buf)
 		if count > 0 {
 			seen()
 
-			_, writeErr := to.Write(buf[:count])
+			_, writeErr := dest.Write(buf[:count])
 			if writeErr != nil {
 				return
 			}
