@@ -221,7 +221,7 @@ func TestServer_EndlessAndStall(t *testing.T) {
 
 	srv.StallFrom(2)
 
-	ctx, cancel := context.WithTimeout(t.Context(), 100*time.Millisecond)
+	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
 
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, srv.URL(), strings.NewReader(tableBody))
@@ -230,12 +230,16 @@ func TestServer_EndlessAndStall(t *testing.T) {
 	req.Header.Set("X-Amz-Target", scanTarget)
 
 	resp, err := testclient.New(t).Do(req)
-	require.NoError(t, err, "the headers come at once")
+	require.NoError(t, err, "the headers come")
 
 	defer func() { _ = resp.Body.Close() }()
 
+	// the stall window starts when the headers are here, so a slow start of the request cannot end it
+	giveUp := time.AfterFunc(100*time.Millisecond, cancel)
+	defer giveUp.Stop()
+
 	_, err = io.ReadAll(resp.Body)
-	require.ErrorIs(t, err, context.DeadlineExceeded, "the body is held until the client gives up")
+	require.ErrorIs(t, err, context.Canceled, "the body is held until the client gives up")
 }
 
 // A request that the transport sends has its body, also when the caller closes the body at once; a request with no
