@@ -208,9 +208,9 @@ func (q *queryContext) attrsRead() bool {
 // source returns the attributes of the context for the queries, read in place on first use: the custom attributes of
 // the context, with the names that [evalcore.ContextToMap] sets on top of them. Nothing is copied. The attributes are
 // read only, as the map was, so every rule of the flag, and every flag of a prepared request, may read them.
-func (q *queryContext) source() parser.Source {
+func (q *queryContext) source() *parser.Source {
 	if q.attrsRead() {
-		return q.attrs
+		return &q.attrs
 	}
 
 	switch {
@@ -226,7 +226,7 @@ func (q *queryContext) source() parser.Source {
 		}
 	}
 
-	return q.attrs
+	return &q.attrs
 }
 
 func (q *queryContext) jsonOnce() ([]byte, error) {

@@ -62,7 +62,7 @@ func TestSource_ProcessSource(t *testing.T) {
 			eval, err := parser.NewEvaluator(tt.rule)
 			require.NoError(t, err)
 
-			got, err := eval.ProcessSource(tt.source)
+			got, err := eval.ProcessSource(&tt.source)
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, got)
 		})
@@ -103,7 +103,7 @@ func TestSource_ProcessSegmentsSource(t *testing.T) {
 			eval, err := parser.NewEvaluator(tt.rule)
 			require.NoError(t, err)
 
-			got, err := eval.ProcessSegmentsSource(tt.source, tt.states)
+			got, err := eval.ProcessSegmentsSource(&tt.source, tt.states)
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, got)
 
@@ -152,7 +152,7 @@ func TestSource_ProcessUntilSegmentSource(t *testing.T) {
 			eval, err := parser.NewEvaluator(tt.rule)
 			require.NoError(t, err)
 
-			match, reached, err := eval.ProcessUntilSegmentSource(tt.source)
+			match, reached, err := eval.ProcessUntilSegmentSource(&tt.source)
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantReached, reached)
 
@@ -221,6 +221,41 @@ func TestSource_Attribute(t *testing.T) {
 			t.Parallel()
 
 			assert.Equal(t, tt.want, tt.source.Attribute(tt.attr))
+		})
+	}
+}
+
+// TestSource_RulesInTurnReadTheSameKey evaluates several rules over one Source, as the rules of a flag are: each reads
+// the key, whether or not an earlier rule did.
+func TestSource_RulesInTurnReadTheSameKey(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		rules []string
+		want  []bool
+	}{
+		{name: "key then targetingKey", rules: []string{`key eq "k1"`, `targetingKey eq "k1"`}, want: []bool{true, true}},
+		{name: "miss then hit", rules: []string{`key eq "other"`, `key eq "k1"`, `key eq "k1"`}, want: []bool{false, true, true}},
+		{name: "a rule that reads no key between", rules: []string{`plan eq "pro"`, `key eq "k1"`}, want: []bool{true, true}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			source := parser.Source{
+				Attrs: map[string]any{attrPlan: planPro}, Key: "k1", Reserved: true,
+			}
+
+			for i, rule := range tt.rules {
+				eval, err := parser.NewEvaluator(rule)
+				require.NoError(t, err)
+
+				got, err := eval.ProcessSource(&source)
+				require.NoError(t, err)
+				assert.Equal(t, tt.want[i], got, rule)
+			}
 		})
 	}
 }
