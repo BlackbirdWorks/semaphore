@@ -31,7 +31,12 @@ func TestBindBody_TooLargeIsTheSameForEveryLength(t *testing.T) {
 	post := func(t *testing.T, length int64) (int, string, bool) {
 		t.Helper()
 
-		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, server.URL, io.NopCloser(strings.NewReader(oversized)))
+		req, err := http.NewRequestWithContext(
+			t.Context(),
+			http.MethodPost,
+			server.URL,
+			io.NopCloser(strings.NewReader(oversized)),
+		)
 		require.NoError(t, err)
 
 		req.ContentLength = length
@@ -56,7 +61,7 @@ func TestBindBody_TooLargeIsTheSameForEveryLength(t *testing.T) {
 		// length is the content length of the request, -1 for a chunked body
 		length int64
 	}{
-		{name: "chunked", length: -1},
+		{name: "unknown length", length: -1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

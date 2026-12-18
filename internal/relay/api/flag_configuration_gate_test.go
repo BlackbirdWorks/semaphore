@@ -14,7 +14,8 @@ import (
 )
 
 // POST /v1/flag/configuration is the endpoint of the in-process providers of GO Feature Flag, not of OFREP: it is not
-// served unless server.inProcessEvaluation is on, and then its body is bounded like the other bodies (the served answer is tested by the end to end tests of corehttp).
+// served unless server.inProcessEvaluation is on, and then its body is bounded like the other bodies.
+// The served answer is tested by the end to end tests of corehttp.
 func TestFlagConfiguration_Gate(t *testing.T) {
 	t.Parallel()
 
@@ -63,4 +64,3 @@ func TestFlagConfiguration_Gate(t *testing.T) {
 		})
 	}
 }
-

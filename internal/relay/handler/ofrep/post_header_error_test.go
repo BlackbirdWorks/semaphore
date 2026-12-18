@@ -47,6 +47,8 @@ func TestEvaluateCtrl_WriteFailureAfterTheHeader(t *testing.T) {
 		{
 			name: "bulk evaluation with a tag",
 			handle: func(t *testing.T) func(http.ResponseWriter, *http.Request) error {
+				t.Helper()
+
 				return newRelay(t, relayConfig{}).ctrl.BulkEvaluate
 			},
 		},
@@ -55,10 +57,14 @@ func TestEvaluateCtrl_WriteFailureAfterTheHeader(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/ofrep/v1/evaluate/flags/"+goldenFlagKey,
-				strings.NewReader(goldenBody))
+			req := httptest.NewRequestWithContext(
+				t.Context(),
+				http.MethodPost,
+				"/ofrep/v1/evaluate/flags/"+goldenFlagKey,
+				strings.NewReader(goldenBody),
+			)
 			req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
-						req.SetPathValue("flagKey", goldenFlagKey)
+			req.SetPathValue("flagKey", goldenFlagKey)
 
 			if strings.HasPrefix(tt.name, "bulk") {
 				req = httptest.NewRequestWithContext(t.Context(), http.MethodPost, bulkPath, strings.NewReader(vipBody))

@@ -30,6 +30,6 @@ func (w *FailingWriter) WriteHeader(code int) {
 }
 
 // Write fails.
-func (w *FailingWriter) Write([]byte) (int, error) { return 0, ErrWriteFailed }
+func (*FailingWriter) Write([]byte) (int, error) { return 0, ErrWriteFailed }
 
 var _ http.ResponseWriter = (*FailingWriter)(nil)

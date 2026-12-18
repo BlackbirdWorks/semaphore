@@ -335,7 +335,6 @@ type relayRig struct {
 	stdout     *bytes.Buffer
 	stderr     *syncBuffer
 	timeoutFor chan time.Duration
-	inProcess  bool
 	// windowFor and windowEnd are the window of the exporter drain when the rig takes it over (exporterWindow).
 	windowFor chan time.Duration
 	windowEnd chan context.CancelFunc
@@ -363,8 +362,6 @@ type rigOptions struct {
 	reads        chan string
 	drainWait    func(ctx context.Context, delay time.Duration) error
 	onDraining   func(ctx context.Context)
-	// inProcess turns server.inProcessEvaluation on (POST /v1/flag/configuration).
-	inProcess bool
 	// onTimeout runs when the shutdown starts the timeout of the stop: the drain is over, the servers still serve.
 	onTimeout func()
 	// remote runs the relay on a cloud store instead of the directory.
@@ -393,6 +390,8 @@ type rigOptions struct {
 	// that is down.
 	storeDown   bool
 	listenFails bool
+	// inProcess turns server.inProcessEvaluation on (POST /v1/flag/configuration).
+	inProcess bool
 	// noOps starts the relay without an ops listener (the rig opens one otherwise).
 	noOps      bool
 	watchDrain bool
@@ -440,9 +439,14 @@ func startRelay(t *testing.T, ropts *rigOptions) *relayRig {
 	}
 
 	rig.storeDown = ropts.storeDown
-	rig.inProcess = ropts.inProcess
 	rig.plain = ropts.plain
-	rig.writeConfig(ropts.extra)
+
+	extra := ropts.extra
+	if ropts.inProcess {
+		extra = withInProcessEvaluation(extra)
+	}
+
+	rig.writeConfig(extra)
 
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
@@ -502,14 +506,14 @@ func startRelay(t *testing.T, ropts *rigOptions) *relayRig {
 			return shutdown, cancelShutdown
 		},
 		DrainWait: ropts.drainWait,
-		WithTimeout: func(parent context.Context, d time.Duration) (context.Context, context.CancelFunc) {
+		WithTimeout: func(parent context.Context, bound time.Duration) (context.Context, context.CancelFunc) {
 			bounded, endTimeout := context.WithCancel(parent)
 
 			if ropts.onTimeout != nil {
 				ropts.onTimeout()
 			}
 
-			rig.timeoutFor <- d
+			rig.timeoutFor <- bound
 
 			rig.timeoutEnd <- endTimeout
 
@@ -607,10 +611,6 @@ func (r *relayRig) writeConfig(extra string) {
 	dir := r.store.dir
 	if r.storeDown {
 		dir = filepath.Join(dir, "gone")
-	}
-
-	if r.inProcess {
-		extra = withInProcessEvaluation(extra)
 	}
 
 	doc := bootstrapDoc(dir, extra)

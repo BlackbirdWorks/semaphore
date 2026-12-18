@@ -49,7 +49,6 @@ func TestShutdownRefusesNewStreamsWithoutADrainDelay(t *testing.T) {
 
 	assert.Equal(t, http.StatusServiceUnavailable, <-statuses, "a new stream is refused while the relay shuts down")
 
-
 	assert.Equal(t, 0, rig.awaitCode())
 }
 

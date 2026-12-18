@@ -65,7 +65,7 @@ func Test_ListenerFailureReturns(t *testing.T) {
 		},
 		{
 			name:        "tcp port bound, ops listener running",
-			wantMessage: "Error starting relay proxy",
+			wantMessage: msgStartFailed,
 			setup: func(t *testing.T, conf *testConf) []api.Option {
 				t.Helper()
 
@@ -127,4 +127,3 @@ func Test_ListenerFailureReturns(t *testing.T) {
 		})
 	}
 }
-

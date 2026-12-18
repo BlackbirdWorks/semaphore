@@ -657,7 +657,7 @@ func TestSettingsFrom_InProcessEvaluation(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cfg := listeners(bootstrap.Listener{Name: roleAPI, Address: ":1031", Role: bootstrap.RoleAPI})
+			cfg := listeners(bootstrap.Listener{Name: roleAPI, Address: ":1032", Role: bootstrap.RoleAPI})
 			cfg.Server.InProcessEvaluation = tt.on
 
 			got, err := corehttp.SettingsFrom(&cfg, "v")
