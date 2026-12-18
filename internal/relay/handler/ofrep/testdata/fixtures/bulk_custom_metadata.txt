@@ -1,0 +1,12 @@
+## plain
+{"flags":[{"key":"empty","value":true,"reason":"STATIC","variant":"on"},{"key":"invalid","value":true,"reason":"STATIC","variant":"on","metadata":{"team":"core"}},{"key":"named","value":true,"reason":"STATIC","variant":"on","metadata":{"evaluatedRuleName":"vip","team":"core"}},{"key":"three","value":true,"reason":"STATIC","variant":"on","metadata":{"beta":true,"team":"core","tier":3}}]}
+
+## default-rule
+{"flags":[{"key":"empty","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"semaphore_defaultRule":true}},{"key":"invalid","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"semaphore_defaultRule":true,"team":"core"}},{"key":"named","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"vip","semaphore_defaultRule":true,"team":"core"}},{"key":"three","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"beta":true,"semaphore_defaultRule":true,"team":"core","tier":3}}]}
+
+## status
+{"flags":[{"key":"empty","value":true,"reason":"STATIC","variant":"on","metadata":{"semaphore_segmentStatus":"STALE"}},{"key":"invalid","value":true,"reason":"STATIC","variant":"on","metadata":{"semaphore_segmentStatus":"STALE","team":"core"}},{"key":"named","value":true,"reason":"STATIC","variant":"on","metadata":{"evaluatedRuleName":"vip","semaphore_segmentStatus":"STALE","team":"core"}},{"key":"three","value":true,"reason":"STATIC","variant":"on","metadata":{"beta":true,"semaphore_segmentStatus":"STALE","team":"core","tier":3}}]}
+
+## default-rule-and-status
+{"flags":[{"key":"empty","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"semaphore_defaultRule":true,"semaphore_segmentStatus":"STALE"}},{"key":"invalid","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"semaphore_defaultRule":true,"semaphore_segmentStatus":"STALE","team":"core"}},{"key":"named","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"evaluatedRuleName":"vip","semaphore_defaultRule":true,"semaphore_segmentStatus":"STALE","team":"core"}},{"key":"three","value":true,"reason":"TARGETING_MATCH","variant":"on","metadata":{"beta":true,"semaphore_defaultRule":true,"semaphore_segmentStatus":"STALE","team":"core","tier":3}}]}
+

@@ -713,6 +713,7 @@ func writeJSON(w http.ResponseWriter, code int, v any) error {
 // the fields of a [model.RelayMetadata]: no map is built.
 func (h *EvaluateCtrl) bulkMetadata(val *flagstate.FlagState) (map[string]any, model.RelayMetadata) {
 	metadata := val.Metadata
+	owned := false
 	defaultRule, status := h.bulkKeys(val)
 
 	if defaultRule || status != model.SegmentStatusNone {
@@ -724,9 +725,10 @@ func (h *EvaluateCtrl) bulkMetadata(val *flagstate.FlagState) (map[string]any, m
 		}
 
 		metadata = withBulkKeys(val, defaultRule)
+		owned = true
 	}
 
-	return documentMetadata(metadata, false), model.RelayMetadata{}
+	return documentMetadata(metadata, owned), model.RelayMetadata{}
 }
 
 // bulkKeys is what a bulk answer adds to the metadata of a flag: whether the default rule answered after the
@@ -740,12 +742,17 @@ func (h *EvaluateCtrl) bulkKeys(val *flagstate.FlagState) (bool, model.SegmentSt
 	return val.Reason == flagdef.ReasonDefault, reportedStatus(val.SegmentStatus)
 }
 
-// withBulkKeys is the metadata of a state with the keys of a bulk answer: the map of a state can be shared by its flag,
-// so the keys go into a copy.
+// bulkKeyCount is the number of keys that a bulk answer can add to the metadata of a flag.
+const bulkKeyCount = 2
+
+// withBulkKeys is the metadata of a state with the keys of a bulk answer, in one copy: the map of a state can be
+// shared by its flag, so the keys go into a copy that belongs to the answer, made once whatever keys it adds.
 func withBulkKeys(val *flagstate.FlagState, defaultRule bool) map[string]any {
-	metadata := val.MetadataWithStatus()
+	metadata := flagstate.CopyMetadata(val.Metadata, bulkKeyCount)
+	metadata = flagstate.SetSegmentStatus(metadata, val.SegmentStatus)
+
 	if defaultRule {
-		metadata = flagstate.WithDefaultRule(metadata)
+		metadata[flagstate.MetadataDefaultRule] = true
 	}
 
 	return metadata
