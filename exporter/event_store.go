@@ -487,6 +487,9 @@ func (e *memoryEventStore[T]) ProcessPendingBatches(
 		if processErr != nil {
 			e.mutex.Lock()
 			lost := e.failedBatchLostLocked(currentConsumer, prevOffset)
+			// the batch is out of flight in the same locked block that counts what it lost: an Add in between
+			// would move the offset past events that are neither counted dropped nor pending
+			currentConsumer.inFlight = minOffset
 			e.mutex.Unlock()
 
 			e.countDropped(lost)

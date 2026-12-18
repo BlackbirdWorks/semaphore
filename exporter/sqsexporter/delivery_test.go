@@ -3,6 +3,7 @@ package sqsexporter_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -182,4 +183,34 @@ func TestExporter_Export_SkippedEventIsReported(t *testing.T) {
 	assert.Equal(t, want, fake.acceptedBodies())
 	assert.Equal(t, int64(1), skips.Count())
 	assert.Equal(t, 1, strings.Count(logs.String(), "skipping"))
+}
+
+// leakyEvent is an event whose own encoder fails with an error that holds the content of the event.
+type leakyEvent struct{ exporter.FeatureEvent }
+
+func (leakyEvent) MarshalJSON() ([]byte, error) { return nil, errLeak }
+
+const leakMarker = "event-content-marker"
+
+var errLeak = errors.New(leakMarker)
+
+// The log line of a skipped event names its place and the type of the error, never the error text, which can hold
+// the content of the event; the event is still counted skipped.
+func TestExporter_Export_SkipLogHoldsNoEventContent(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeSQS(t, http.StatusOK)
+	exp := &sqsexporter.Exporter{QueueURL: queueX, AwsConfig: config(fake, regionEU, keyA)}
+
+	var logs bytes.Buffer
+
+	skips := &exporter.SkipCounter{}
+	ctx := exporter.WithSkipCounter(logctx.With(t.Context(), slog.New(slog.NewTextHandler(&logs, nil))), skips)
+
+	require.NoError(t, exp.Export(ctx, []exporter.ExportableEvent{event("a"), &leakyEvent{}, event("b")}))
+
+	assert.NotContains(t, logs.String(), leakMarker)
+	assert.Contains(t, logs.String(), "event=1")
+	assert.Contains(t, logs.String(), "reason=encode")
+	assert.Equal(t, int64(1), skips.Count())
 }

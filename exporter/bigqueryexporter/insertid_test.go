@@ -29,9 +29,10 @@ func sameSecond(key, user string) *exporter.FeatureEvent {
 	return event
 }
 
-// An id is never longer than the 128 characters BigQuery takes, whatever the key. The same batch exported again
-// (a retry after a failure) has the same ids, so BigQuery can drop the rows it took; two events that look alike in
-// one batch, or two different batches, have different ids.
+// An id is never longer than the 128 characters BigQuery takes, whatever the key. The same batch exported again by the
+// same exporter (a retry after a failure) has the same ids, so BigQuery can drop the rows it took. Two events that
+// look alike in ONE batch have different ids; in two different batches they have the same id (an event has no finer
+// time than the second, and the exporter gets no offset), so BigQuery may drop the second.
 func TestExporter_Export_FeatureInsertID(t *testing.T) {
 	t.Parallel()
 
@@ -64,6 +65,13 @@ func TestExporter_Export_FeatureInsertID(t *testing.T) {
 			second:     []exporter.ExportableEvent{sameSecond("g", "u"), sameSecond("f", "v")},
 			wantRows:   3,
 			wantUnique: 3,
+		},
+		{
+			name:       "same key, user and second in two batches share an id",
+			first:      []exporter.ExportableEvent{sameSecond("f", "u")},
+			second:     []exporter.ExportableEvent{sameSecond("f", "u")},
+			wantRows:   2,
+			wantUnique: 1,
 		},
 		{
 			name: "long keys",

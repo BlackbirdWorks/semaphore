@@ -22,7 +22,6 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
-	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
 var (
@@ -98,9 +97,11 @@ func (f *Exporter) Export(
 		messageBody, err := jsonv2.Marshal(event, jsonkit.Wire())
 		if err != nil {
 			// an event that cannot be sent is skipped, not reported as an error: the others were delivered, and an
-			// error would make the caller send them again at every flush
+			// error would make the caller send them again at every flush. The error text of an encoder can hold
+			// the content of the event (a MarshalJSON of its own): only its type is logged.
 			logger.ErrorContext(ctx, "SQS event cannot be encoded, skipping",
-				slog.Int("event", position), slogkit.Err(err))
+				slog.Int("event", position), slog.String("reason", "encode"),
+				slog.String("errorType", fmt.Sprintf("%T", err)))
 			exporter.ReportSkipped(ctx, 1)
 
 			continue

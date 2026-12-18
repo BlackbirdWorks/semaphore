@@ -56,8 +56,12 @@ create tables and datasets.
 ## Limits
 
 - A batch is sent in inserts of at most 10000 rows.
-- A failed batch is tried again; a row can be inserted twice. Every row has its own insert id (64 characters), so two
-  evaluations of one flag by one user in the same second both arrive. The ids are stable across a retry of the same
-  batch, so BigQuery can drop the rows it already took.
+- A failed batch is tried again; a row can be inserted twice. Every row has an insert id (64 characters) that BigQuery
+  uses for best-effort de-duplication (about a minute).
+  - Within one batch, two evaluations of one flag by one user in the same second get different ids and both arrive.
+  - A retry of a batch by the same relay process has the same ids, so BigQuery can drop the rows it already took. A
+    retry by another process, or after a restart, has other ids.
+  - Two evaluations of one flag by one user in the same second that are in two different batches share an id, and
+    BigQuery may drop the second.
 
 Next: [Azure Blob Storage](azure-blob-storage.md).

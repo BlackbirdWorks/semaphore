@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"strconv"
 	"sync"
+	"time"
 
 	"cloud.google.com/go/bigquery"
 	"google.golang.org/api/googleapi"
@@ -20,6 +21,9 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/googlecreds"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
+
+// constructionBound limits the construction of the client when the flush has no deadline of its own.
+const constructionBound = 30 * time.Second
 
 // ErrClosed is returned by a flush that comes after Close: the exporter builds no client again.
 var ErrClosed = errors.New("the BigQuery exporter is closed")
@@ -194,8 +198,18 @@ func (e *Exporter) initClient(ctx context.Context) (*realBigQueryClient, error) 
 
 	opts = append(opts, e.ClientOptions...)
 
-	// the client outlives the flush that builds it: it keeps the values of the context, not its cancellation
-	client, err := newBigQueryClient(context.WithoutCancel(ctx), e.ProjectID, opts...)
+	// The client outlives the flush that builds it: it keeps the values of the context, not its cancellation. Only the
+	// construction is bounded (to the time left to the flush, else 30 s), so that a blocking dial does not hold initMu
+	// for ever; with the pinned libraries the built client does not keep this context.
+	bound := constructionBound
+	if deadline, ok := ctx.Deadline(); ok {
+		bound = max(time.Until(deadline), 0)
+	}
+
+	buildCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), bound)
+	defer cancel()
+
+	client, err := newBigQueryClient(buildCtx, e.ProjectID, opts...)
 	if err != nil {
 		// not stored: a nil *realBigQueryClient in the interface is not a nil client, Close would call it
 		return nil, err
@@ -382,8 +396,12 @@ type rowPlace struct {
 // lately, so a retry of a request that it already took does not make duplicates. An evaluation has no identity of its
 // own (its date is in seconds, so the same flag and user can be evaluated twice in one second): the id is made of the
 // exporter, the key, the user and the date, and the number of the event among those of the same key, user and date in
-// its batch. The store hands a failed batch back with the same events in the same order, so the ids of a retry are
-// the ones of the first try. Each field goes into a SHA-256 sum behind its length, and the id is its hex form: always
+// its batch. The store hands a failed batch back with the same events in the same order, so the ids of a retry by this
+// exporter are the ones of the first try. Scope: an event has nothing finer than the second and the store gives the
+// exporter no offset, so two events with the same key, user and second in two different batches share an id, and
+// BigQuery may drop the second (its de-duplication is best effort, about a minute). The instance id is random for each
+// process: a retry by another process, or after a restart, has other ids.
+// Each field goes into a SHA-256 sum behind its length, and the id is its hex form: always
 // 64 characters (BigQuery allows 128), however long the key and the user are.
 func insertID(event exporter.ExportableEvent, place rowPlace) string {
 	sum := sha256.New()
