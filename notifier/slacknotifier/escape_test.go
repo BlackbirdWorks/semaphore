@@ -11,6 +11,7 @@ import (
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/notifier/slacknotifier"
 	"github.com/blackbirdworks/semaphore/testhelpers/httpsink"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
 // What an operator or an author of a flag controls (the hostname, the key of a flag, the name that updated it) reaches
@@ -66,7 +67,11 @@ func TestNotifier_Notify_EscapesTitlesAndHostname(t *testing.T) {
 			t.Parallel()
 
 			sink := httpsink.New(t, 200)
-			hook := slacknotifier.Notifier{SlackWebhookURL: sink.URL, Hostname: tt.hostname}
+			hook := slacknotifier.Notifier{
+				HTTPClient:      testclient.New(t),
+				SlackWebhookURL: sink.URL,
+				Hostname:        tt.hostname,
+			}
 
 			if hook.Hostname == "" {
 				hook.Hostname = "host"

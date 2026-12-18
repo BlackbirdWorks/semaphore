@@ -16,6 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/notifier/webhooknotifier"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/pkgs/signer"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
 // received is what the endpoint saw of a request that is still in flight.
@@ -49,7 +50,12 @@ func TestNotifier_Notify_concurrent(t *testing.T) {
 			t.Parallel()
 
 			endpoint := newBlockingEndpoint(t)
-			whNotifier := webhooknotifier.Notifier{EndpointURL: endpoint.url, Secret: testSecret(), Headers: tt.headers}
+			whNotifier := webhooknotifier.Notifier{
+				HTTPClient:  testclient.New(t),
+				EndpointURL: endpoint.url,
+				Secret:      testSecret(),
+				Headers:     tt.headers,
+			}
 			results := make(chan error, 2)
 
 			// Keep both requests in flight; the second notification must not change the first request.

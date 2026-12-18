@@ -13,6 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/notifier/slacknotifier"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 	"github.com/blackbirdworks/semaphore/testhelpers/httpsink"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
 //go:embed testdata/fixtures
@@ -55,7 +56,7 @@ func TestNotifier_Notify_Golden(t *testing.T) {
 
 	sink := httpsink.New(t, http.StatusOK)
 
-	c := slacknotifier.Notifier{SlackWebhookURL: sink.URL, Hostname: testHostname}
+	c := slacknotifier.Notifier{HTTPClient: testclient.New(t), SlackWebhookURL: sink.URL, Hostname: testHostname}
 
 	require.NoError(t, c.Notify(t.Context(), diff))
 

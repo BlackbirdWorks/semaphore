@@ -4,7 +4,6 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
-	"runtime"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -16,6 +15,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
+	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
@@ -25,8 +25,8 @@ import (
 func wsFleet(tb testing.TB, clients int, opts ...semaphore.WSOption) (*stream.WebsocketBroker, *atomic.Int64) {
 	tb.Helper()
 
-	service := stream.NewWebsocketBroker()
-	ctrl := semaphore.NewWsFlagChange(service, newDefaultFlagsetMgr(), opts...)
+	broker := stream.NewWebsocketBroker()
+	ctrl := semaphore.NewWsFlagChange(broker, newDefaultFlagsetMgr(), opts...)
 	mux := http.NewServeMux()
 	mux.Handle(getWsV1Route, helper.Handle(ctrl.Handler, false))
 
@@ -65,13 +65,13 @@ func wsFleet(tb testing.TB, clients int, opts ...semaphore.WSOption) (*stream.We
 
 		readers.Wait()
 		server.Close()
-		_ = service.Close(context.Background())
-		_ = service.WaitForCleanup(cleanupContext(tb))
+		_ = broker.Close(context.Background())
+		_ = broker.WaitForCleanup(cleanupContext(tb))
 	})
 
-	require.Eventually(tb, func() bool { return service.Connections() == clients }, 30*time.Second, time.Millisecond)
+	require.Eventually(tb, func() bool { return broker.Connections() == clients }, 30*time.Second, time.Millisecond)
 
-	return service, received
+	return broker, received
 }
 
 // Many broadcasters write to many connections while the ping loops write too: no connection is written by two writers
@@ -85,23 +85,22 @@ func TestWSFlagChange_BroadcastersShareConnections(t *testing.T) {
 		broadcastsEach = 20
 	)
 
-	service, received := wsFleet(t, clients, semaphore.WithPingInterval(time.Millisecond))
+	broker, received := wsFleet(t, clients, semaphore.WithPingInterval(time.Millisecond))
 	diff := notifier.DiffCache{}
 
-	// a client is registered before it takes a broadcast: broadcast until every client has read one
-	bound := time.Now().Add(30 * time.Second)
-	for received.Load() < clients {
-		require.True(t, time.Now().Before(bound), "every client receives a message")
-		service.BroadcastFlagChanges(fixtures.FlagsetDefault, diff)
-		runtime.Gosched()
-	}
+	// a registered client is held until its handler took the baseline, and a client with a full queue is closed (a
+	// diff cannot be skipped): one broadcast fills no queue, and the writers are idle when every client took it
+	broker.BroadcastFlagChanges(fixtures.FlagsetDefault, diff)
+	require.NoError(t, broker.WaitIdle(t.Context()))
+	require.Eventually(t, func() bool { return received.Load() == clients }, 30*time.Second, time.Millisecond,
+		"every client receives a message")
 
 	var wg sync.WaitGroup
 
 	for range broadcasters {
 		wg.Go(func() {
 			for range broadcastsEach {
-				service.BroadcastFlagChanges(fixtures.FlagsetDefault, diff)
+				broker.BroadcastFlagChanges(fixtures.FlagsetDefault, diff)
 			}
 		})
 	}
@@ -109,4 +108,66 @@ func TestWSFlagChange_BroadcastersShareConnections(t *testing.T) {
 	wg.Wait()
 
 	require.Positive(t, received.Load(), "the clients read messages")
+}
+
+// heldFlagsetMgr holds the handler in its read of the baseline: FlagSet blocks until release is closed.
+type heldFlagsetMgr struct {
+	*mockFlagsetManagerSSE
+
+	entered chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+//nolint:ireturn // the seam of the HTTP layer: the mocks are implementations
+func (m *heldFlagsetMgr) FlagSet(key string) (service.FlagSet, error) {
+	m.once.Do(func() { close(m.entered) })
+	<-m.release
+
+	return m.mockFlagsetManagerSSE.FlagSet(key)
+}
+
+// A client is registered before its handler took the baseline, and the service holds what is broadcast to it until
+// then. A diff cannot be skipped, so a client that has WebsocketQueueDepth messages waiting is closed: a burst of
+// broadcasts in that window closes a healthy client, as a slow one. A test that must reach every client broadcasts
+// once, not in a loop.
+func TestWSFlagChange_HeldClientOverflowIsClosed(t *testing.T) {
+	t.Parallel()
+
+	mgr := &heldFlagsetMgr{
+		mockFlagsetManagerSSE: newDefaultFlagsetMgr(),
+		entered:               make(chan struct{}),
+		release:               make(chan struct{}),
+	}
+
+	broker := stream.NewWebsocketBroker()
+	ctrl := semaphore.NewWsFlagChange(broker, mgr)
+	mux := http.NewServeMux()
+	mux.Handle(getWsV1Route, helper.Handle(ctrl.Handler, false))
+
+	server := httptest.NewServer(mux)
+	t.Cleanup(server.Close)
+	t.Cleanup(func() { _ = broker.Close(context.Background()) })
+
+	url := "ws" + strings.TrimPrefix(server.URL, fixtures.KindHTTP) + fixtures.WebsocketFlagChangePath
+
+	conn, resp, err := websocket.DefaultDialer.DialContext(t.Context(), url, nil)
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+
+	t.Cleanup(func() { _ = conn.Close() })
+
+	<-mgr.entered
+	require.Equal(t, 1, broker.Connections())
+
+	for range stream.WebsocketQueueDepth + 1 {
+		broker.BroadcastFlagChanges(fixtures.FlagsetDefault, notifier.DiffCache{})
+	}
+
+	require.Equal(t, uint64(1), broker.Stats().QueueFull)
+
+	close(mgr.release)
+
+	_, _, err = conn.ReadMessage()
+	require.Error(t, err)
 }
