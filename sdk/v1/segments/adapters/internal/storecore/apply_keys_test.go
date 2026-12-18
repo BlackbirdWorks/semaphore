@@ -1,6 +1,7 @@
 package storecore_test
 
 import (
+	"context"
 	"slices"
 	"strconv"
 	"strings"
@@ -106,5 +107,77 @@ func BenchmarkStore_applyKeys(b *testing.B) {
 	for b.Loop() {
 		_, _, err = core.Apply(b.Context(), ref, &store.Change{Token: lockToken, TTL: time.Hour, Batches: batches})
 		require.NoError(b, err)
+	}
+}
+
+// keyRecorder is a backend that records the member keys of every write, in the order they were asked.
+type keyRecorder struct {
+	*backend
+	created []string
+	removed []string
+}
+
+func (k *keyRecorder) SetKeys(ctx context.Context, keys []string) (int64, error) {
+	k.created = append(k.created, keys...)
+
+	return k.backend.SetKeys(ctx, keys)
+}
+
+func (k *keyRecorder) Unlink(ctx context.Context, keys ...string) (int64, bool, error) {
+	k.removed = append(k.removed, keys...)
+
+	return k.backend.Unlink(ctx, keys...)
+}
+
+// TestStore_applyKeys_order: the member keys reach the backend as the key prefix and each id, batch after batch, in
+// the order of the change (the same sequence the writes had before the keys were preallocated), for adds and removes.
+func TestStore_applyKeys_order(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		batches [][]string
+		remove  bool
+	}{
+		{name: "unsorted ids", batches: [][]string{{"z", "b"}, {}, {"a", "m", "b"}}},
+		{name: "many batches", batches: batchesOf(1500, 11)},
+		{name: "unsorted ids removed", batches: [][]string{{"z", "b"}, {"a"}}, remove: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			back := &keyRecorder{backend: newBackend()}
+			core := storecore.New(back)
+			ref := &store.Ref{Name: "s", Key: segKey, Layout: store.LayoutKeys}
+
+			held, lockErr := core.Lock(t.Context(), ref, lockToken, time.Minute)
+			require.NoError(t, lockErr)
+			require.True(t, held)
+
+			_, held, err := core.Apply(t.Context(), ref,
+				&store.Change{Token: lockToken, TTL: time.Minute, Batches: tt.batches, Remove: tt.remove})
+			require.NoError(t, err)
+			assert.True(t, held)
+
+			var want []string
+
+			for _, batch := range tt.batches {
+				for _, id := range batch {
+					want = append(want, segKey+id)
+				}
+			}
+
+			if tt.remove {
+				assert.Equal(t, want, back.removed)
+				assert.Empty(t, back.created)
+
+				return
+			}
+
+			assert.Equal(t, want, back.created)
+			assert.Empty(t, back.removed)
+		})
 	}
 }

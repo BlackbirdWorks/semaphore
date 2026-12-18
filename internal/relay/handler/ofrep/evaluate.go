@@ -38,7 +38,9 @@ type EvaluateCtrl struct {
 	// memo remembers the tags of the bulk answers whose inputs decide their body; nil when it is off.
 	memo *tagMemo
 	// jsonType is the value of the Content-Type header of an answer, made once by [NewOFREPEvaluate]: the header map of
-	// a response takes the slice as it is (nothing writes into it), where Set would allocate one for each answer. Every
+	// a response takes the slice as it is (nothing writes into it), where Set would allocate one for each answer. It has
+	// the capacity of its length, so Header().Add on a response appends into a new array and never into this one;
+	// only a write at index 0 would reach it, and nothing in the chain does that. Every
 	// controller comes from the constructor (the fields are not exported, and the zero value has no resolver).
 	jsonType []string
 	// sseURLKeyPrefix is the SSE URL followed by the start of its query, made once by [NewOFREPEvaluate].

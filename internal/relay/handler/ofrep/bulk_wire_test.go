@@ -66,3 +66,47 @@ func headerNames(header http.Header) []string {
 
 	return names
 }
+
+// TestEvaluateCtrl_BulkEvaluate_sharedContentType: the Content-Type value that every answer of a controller shares is
+// not changed by code that appends to the header of one answer, so the next answer has exactly one value.
+func TestEvaluateCtrl_BulkEvaluate_sharedContentType(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		cfg  relayConfig
+		body string
+	}{
+		{name: "with the memo", body: vipBody},
+		{name: "without the memo", cfg: relayConfig{memo: -1}, body: vipBody},
+		{name: "another body", body: sizeBody},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			subject := newRelay(t, tt.cfg)
+			req := baseRequest().with(withBody(tt.body))
+			want := []string{protocol.MIMEApplicationJSON}
+
+			first := subject.send(t, req)
+			require.Equal(t, http.StatusOK, first.status)
+			assert.Equal(t, want, first.header[protocol.HeaderContentType])
+
+			// what a middleware or a writer of a later stage may do to the header of this answer
+			first.header.Add(protocol.HeaderContentType, "text/plain")
+			first.header.Add("Etag", "extra")
+
+			assert.Equal(t, []string{protocol.MIMEApplicationJSON, "text/plain"}, first.header[protocol.HeaderContentType])
+
+			second := subject.send(t, req)
+			require.Equal(t, http.StatusOK, second.status)
+			assert.Equal(t, want, second.header[protocol.HeaderContentType])
+			assert.Len(t, second.header["Etag"], 1)
+
+			third := subject.send(t, req.with(withAPIKey("another-key")))
+			assert.Equal(t, want, third.header[protocol.HeaderContentType])
+		})
+	}
+}

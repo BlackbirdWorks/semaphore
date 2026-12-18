@@ -379,7 +379,9 @@ func (d *DataExporter[T]) sendEvents(ctx context.Context, events []T) error {
 
 // exportableOf is the events as the exporter takes them. A batch that already is a slice of [ExportableEvent] (every
 // manager of the relay) is handed over as it is: the event store makes a slice for each batch and does not read it
-// after the export, so nothing else holds it. Any other batch is copied.
+// after the export, so nothing else holds it. Any other batch is copied. The slice belongs to the exporter after the
+// call: it may keep it and reorder it, so the caller builds a fresh one for every call and every retry and does not
+// read it again.
 func exportableOf[T ExportableEvent](events []T) []ExportableEvent {
 	if same, ok := any(events).([]ExportableEvent); ok {
 		return same
