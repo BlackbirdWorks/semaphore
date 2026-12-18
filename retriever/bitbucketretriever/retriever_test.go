@@ -192,7 +192,7 @@ func Test_bitbucket_Retrieve_ErrorRedactsTheURL(t *testing.T) {
 		{
 			name:    "user info in the base URL",
 			baseURL: "https://user:" + secret + "@bitbucket.example.com",
-			wantContains: "request to https://bitbucket.example.com/2.0/repositories/org/repo/src/main/flags.yaml " +
+			wantContains: "request to https://bitbucket.example.com/2.0/repositories/org/repo/src/main/refused.yaml " +
 				"failed with code 429",
 		},
 	}
@@ -202,7 +202,7 @@ func Test_bitbucket_Retrieve_ErrorRedactsTheURL(t *testing.T) {
 			t.Parallel()
 
 			ret := bitbucketretriever.Retriever{
-				BaseURL: tt.baseURL, FilePath: "flags.yaml", RepositorySlug: "org/repo", Branch: "main",
+				BaseURL: tt.baseURL, FilePath: "refused.yaml", RepositorySlug: "org/repo",
 			}
 			ret.SetHTTPClient(&mock.HTTP{RateLimit: true, EndRatelimit: clocktest.Instant().Add(time.Hour)})
 

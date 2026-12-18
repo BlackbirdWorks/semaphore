@@ -2,9 +2,9 @@ package gitlabretriever_test
 
 import (
 	"context"
-	"sync"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -308,14 +308,18 @@ func Test_gitlab_RetrieveLeavesTheBaseURLAlone(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name         string
-		baseURL      string
-		wantRequest  string
-		wantBaseURL  string
+		name        string
+		baseURL     string
+		wantRequest string
+		wantBaseURL string
 	}{
 		{name: "no base URL", wantRequest: "https://gitlab.com/api/v4/projects/", wantBaseURL: ""},
-		{name: "a base URL", baseURL: "https://gitlab.example.com", wantRequest: "https://gitlab.example.com/api/v4/projects/",
-			wantBaseURL: "https://gitlab.example.com"},
+		{
+			name:        "a base URL",
+			baseURL:     "https://gitlab.example.com",
+			wantRequest: "https://gitlab.example.com/api/v4/projects/",
+			wantBaseURL: "https://gitlab.example.com",
+		},
 	}
 
 	for _, tt := range tests {

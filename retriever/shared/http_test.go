@@ -132,8 +132,8 @@ func TestCallHTTPAPI_DoesNotWriteTheHeaderOfTheCaller(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name   string
 		header http.Header
+		name   string
 	}{
 		{name: "one header", header: http.Header{"Authorization": {"Bearer x"}}},
 		{name: "two headers", header: http.Header{"Authorization": {"Bearer x"}, "Accept": {"text/plain"}}},

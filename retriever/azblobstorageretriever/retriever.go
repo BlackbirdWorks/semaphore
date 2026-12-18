@@ -48,13 +48,6 @@ type Retriever struct {
 	mu sync.RWMutex
 }
 
-func (r *Retriever) setStatus(status retriever.Status) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	r.status = status
-}
-
 // Init is initializing the retriever to start fetching the flags configuration.
 func (r *Retriever) Init(_ context.Context, _ *string) error {
 	if r.AccountName == "" {
@@ -170,6 +163,13 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 	}
 
 	return body, nil
+}
+
+func (r *Retriever) setStatus(status retriever.Status) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.status = status
 }
 
 // compile-time check of the interface implemented by the type.

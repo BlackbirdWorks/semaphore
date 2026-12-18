@@ -2,10 +2,10 @@ package postgresqlretriever_test
 
 import (
 	"context"
-	"sync"
 	"fmt"
 	"log/slog"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"

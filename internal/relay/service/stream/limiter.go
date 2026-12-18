@@ -110,12 +110,12 @@ type Limiter struct {
 	resumeStateErrors atomic.Uint64
 	// startWriteErrors counts the SSE streams whose first frame could not be written.
 	startWriteErrors atomic.Uint64
-	total             atomic.Int64
-	max               int64
-	reconnectMin      time.Duration
-	reconnectMax      time.Duration
-	mu                sync.Mutex
-	draining          atomic.Bool
+	total            atomic.Int64
+	max              int64
+	reconnectMin     time.Duration
+	reconnectMax     time.Duration
+	mu               sync.Mutex
+	draining         atomic.Bool
 }
 
 // NewLimiter returns the limiter that the options describe: [WithMaxStreams], [WithReconnectWindow], [WithJitter]

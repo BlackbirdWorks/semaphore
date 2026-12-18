@@ -358,7 +358,7 @@ func Test_github_Retrieve_ErrorRedactsTheURL(t *testing.T) {
 		{
 			name:         "user info in the base URL",
 			baseURL:      "https://user:" + secret + "@github.example.com",
-			wantContains: "request to https://github.example.com/repos/org/repo/contents/flags.yaml failed with code 429",
+			wantContains: "request to https://github.example.com/repos/org/repo/contents/refused.yaml failed with code 429",
 		},
 	}
 
@@ -367,7 +367,7 @@ func Test_github_Retrieve_ErrorRedactsTheURL(t *testing.T) {
 			t.Parallel()
 
 			ret := githubretriever.Retriever{
-				BaseURL: tt.baseURL, FilePath: "flags.yaml", RepositorySlug: "org/repo", Branch: "main",
+				BaseURL: tt.baseURL, FilePath: "refused.yaml", RepositorySlug: "org/repo", Branch: "main",
 			}
 			ret.SetHTTPClient(&mock.HTTP{RateLimit: true, EndRatelimit: clocktest.Instant().Add(time.Hour)})
 

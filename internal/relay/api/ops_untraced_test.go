@@ -22,9 +22,9 @@ func TestOpsRequestsWithoutAServerSpanExportNoSpan(t *testing.T) {
 		name string
 		path string
 	}{
-		{name: "manifest", path: openfeatureV0Manifest},
-		{name: "readyz", path: readyzPath},
-		{name: "info", path: info},
+		{name: "ops manifest", path: openfeatureV0Manifest},
+		{name: "ops readiness probe", path: readyzPath},
+		{name: "ops info", path: info},
 	}
 
 	for _, tt := range tests {

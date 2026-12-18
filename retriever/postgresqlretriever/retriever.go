@@ -67,14 +67,6 @@ type session struct {
 	flagset     string
 }
 
-// session returns the state of the retriever now; its pool is nil before Init and after Shutdown.
-func (r *Retriever) session() session {
-	r.mu.RLock()
-	defer r.mu.RUnlock()
-
-	return session{logger: r.logger, pool: r.pool, columnNames: r.columnNames, flagset: flagsetName(r.flagset)}
-}
-
 // Init connects to PostgreSQL and prepares the retriever for the flagset.
 func (r *Retriever) Init(ctx context.Context, flagset *string) error {
 	logger := logctx.From(ctx)
@@ -111,13 +103,6 @@ func (r *Retriever) Init(ctx context.Context, flagset *string) error {
 	r.setStatus(retriever.RetrieverReady)
 
 	return nil
-}
-
-func (r *Retriever) setStatus(status retriever.Status) {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	r.status = status
 }
 
 // Status returns the current status of the retriever.
@@ -232,6 +217,21 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 // so the manager can pick the JSON parser regardless of the global FileFormat.
 func (*Retriever) OutputFormat() string {
 	return "json"
+}
+
+// session returns the state of the retriever now; its pool is nil before Init and after Shutdown.
+func (r *Retriever) session() session {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	return session{logger: r.logger, pool: r.pool, columnNames: r.columnNames, flagset: flagsetName(r.flagset)}
+}
+
+func (r *Retriever) setStatus(status retriever.Status) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.status = status
 }
 
 // buildQuery constructs the SQL query and arguments based on whether a flagset is specified.

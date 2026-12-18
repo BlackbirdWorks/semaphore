@@ -27,8 +27,8 @@ func TestRetriever_ShutdownClosesTheIdleConnectionsOfItsTLSTransport(t *testing.
 	serverCert := newCertificate(t, "localhost", x509.ExtKeyUsageServerAuth)
 
 	tests := []struct {
-		name string
 		base *http.Transport
+		name string
 	}{
 		{name: "the stock transport as base"},
 		{name: "a base transport that was set", base: &http.Transport{}},
