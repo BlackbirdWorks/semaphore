@@ -213,7 +213,7 @@ func sent(steps []step) int {
 func flag(res valkey.ValkeyResult) (bool, error) {
 	val, err := res.ToInt64() // an integer reply only: AsInt64 would also read a bulk string
 	if err != nil {
-		return false, err //nolint:wrapcheck // valkey.IsValkeyErr type-asserts the error: it must stay unwrapped
+		return false, err
 	}
 
 	return flagValue(val)
@@ -223,7 +223,7 @@ func flag(res valkey.ValkeyResult) (bool, error) {
 func parseMembers(res valkey.ValkeyResult, want int) ([]int64, error) {
 	msg, err := res.ToMessage()
 	if err != nil {
-		return nil, err //nolint:wrapcheck // valkey.IsValkeyErr type-asserts the error: it must stay unwrapped
+		return nil, err
 	}
 
 	return membersOf(msg, want)

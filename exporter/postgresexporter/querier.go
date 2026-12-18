@@ -2,7 +2,6 @@ package postgresexporter
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 )
@@ -36,7 +35,7 @@ func NewQuerier(pool *pgxpool.Pool) PoolQuerier { return PoolQuerier{pool: pool}
 func (p PoolQuerier) Begin(ctx context.Context) (Tx, error) {
 	txn, err := p.pool.Begin(ctx)
 	if err != nil {
-		return Tx{}, fmt.Errorf("%w", err)
+		return Tx{}, err
 	}
 
 	return Tx{
@@ -59,5 +58,5 @@ func wrapped(err error) error {
 		return nil
 	}
 
-	return fmt.Errorf("%w", err)
+	return err
 }

@@ -252,7 +252,7 @@ func (w *streamWriter) Write(data []byte) (int, error) {
 
 	defer w.disarm()
 
-	return w.ResponseWriter.Write(data) //nolint:wrapcheck // the writer of the response, errors are the client's
+	return w.ResponseWriter.Write(data)
 }
 
 func (w *streamWriter) Flush() {

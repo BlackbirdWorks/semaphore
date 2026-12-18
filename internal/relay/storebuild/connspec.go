@@ -139,7 +139,7 @@ func resolveValue(s bootstrap.Secret, opts bootstrap.LoadOptions) (string, error
 
 	r, err := s.Resolve(opts)
 	if err != nil {
-		return "", fmt.Errorf("%w", err)
+		return "", err
 	}
 
 	return r.Reveal(), nil

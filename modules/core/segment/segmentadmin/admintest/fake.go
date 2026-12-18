@@ -636,7 +636,7 @@ func (f *Fake) EachKey(ctx context.Context, prefix string, visit func(keys []str
 
 	panicErr := panicguard.Call(ctx, "visit of keys", func() { eachErr = eachPage(pages, visit) })
 	if panicErr != nil {
-		return fmt.Errorf("%w", panicErr)
+		return panicErr
 	}
 
 	return eachErr

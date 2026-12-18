@@ -234,7 +234,7 @@ func (r *Events) UnmarshalJSON(data []byte) error {
 }
 
 func referenceNamed(err error) error {
-	return fmt.Errorf("%w", err)
+	return err
 }
 
 // referenceCreationDate returns the date in seconds.

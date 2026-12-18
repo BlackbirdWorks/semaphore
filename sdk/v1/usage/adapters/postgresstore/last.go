@@ -2,7 +2,6 @@ package postgresstore
 
 import (
 	"context"
-	"fmt"
 	"maps"
 	"slices"
 	"time"
@@ -62,7 +61,7 @@ func (s *Store) fillLast(ctx context.Context, seen map[string]time.Time, flagSet
 
 		err := rows.Scan(&flag, &secs)
 		if err != nil {
-			return fmt.Errorf("%w", err)
+			return err
 		}
 
 		seen[flag] = time.Unix(secs, 0).UTC()

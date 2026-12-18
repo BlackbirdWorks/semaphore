@@ -31,10 +31,10 @@ func reduce(ctx context.Context, err error) error {
 
 	reply, replied := errors.AsType[redis.Error](err)
 	if !replied {
-		return fmt.Errorf("%w", kvstore.Reduce(ctx, err, false, ""))
+		return kvstore.Reduce(ctx, err, false, "")
 	}
 
-	return fmt.Errorf("%w", kvstore.Reduce(ctx, err, true, reply.Error()))
+	return kvstore.Reduce(ctx, err, true, reply.Error())
 }
 
 // HMGet reads the named flags of each bucket in one pipeline.
@@ -95,7 +95,7 @@ func (c commands) HMGet(ctx context.Context, keys, flags []string) ([]map[string
 func exec(ctx context.Context, pipe redis.Pipeliner) error {
 	err := ctx.Err()
 	if err != nil {
-		return fmt.Errorf("%w", err)
+		return err
 	}
 
 	_, err = pipe.Exec(ctx)
@@ -270,7 +270,7 @@ func (c commands) ZScanAll(ctx context.Context, key string, visit func(string, i
 	for {
 		err := ctx.Err()
 		if err != nil {
-			return fmt.Errorf("%w", err)
+			return err
 		}
 
 		elems, next, scanErr := c.client.ZScan(ctx, key, cursor, "", kvstore.ScanCount).Result()
@@ -302,7 +302,7 @@ func (c commands) ZScanAll(ctx context.Context, key string, visit func(string, i
 func (c commands) ZRangeByScore(ctx context.Context, key string, end int64, want int) ([]kvstore.Member, error) {
 	err := ctx.Err()
 	if err != nil {
-		return nil, fmt.Errorf("%w", err)
+		return nil, err
 	}
 
 	scores, err := c.client.ZRangeByScoreWithScores(ctx, key, &redis.ZRangeBy{
@@ -380,7 +380,7 @@ func (c commands) ZProbe(ctx context.Context, key, member string, score int64) (
 func (c commands) ZRange(ctx context.Context, key string, first, last int64) ([]kvstore.Member, error) {
 	err := ctx.Err()
 	if err != nil {
-		return nil, fmt.Errorf("%w", err)
+		return nil, err
 	}
 
 	scores, err := c.client.ZRangeWithScores(ctx, key, first, last).Result()

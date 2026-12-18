@@ -852,7 +852,7 @@ func (r *Roller) putChunk(ctx context.Context, run *counters, items []item) erro
 		}
 
 		if out == nil {
-			return fmt.Errorf("%w", store.ErrUnexpectedReply)
+			return store.ErrUnexpectedReply
 		}
 
 		left := out.UnprocessedItems[r.items.Table]
@@ -866,7 +866,7 @@ func (r *Roller) putChunk(ctx context.Context, run *counters, items []item) erro
 		}
 	}
 
-	return fmt.Errorf("%w", dynamoitems.ErrUnprocessed)
+	return dynamoitems.ErrUnprocessed
 }
 
 func wrap(op string, err error) error {
@@ -879,5 +879,5 @@ func wrapped(err error) error {
 		return nil
 	}
 
-	return fmt.Errorf("%w", err)
+	return err
 }

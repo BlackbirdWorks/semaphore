@@ -2,7 +2,6 @@ package httpstore
 
 import (
 	"errors"
-	"fmt"
 	"net/url"
 	"strings"
 	"time"
@@ -59,7 +58,7 @@ type GitLabConfig struct {
 // another origin is not followed, so the token never leaves the endpoint.
 func (cfg *GitLabConfig) StoreConfig() (*Config, error) {
 	if !storekit.ValidProjectSlug(cfg.RepositorySlug) {
-		return nil, fmt.Errorf("%w", ErrGitLabSlug)
+		return nil, ErrGitLabSlug
 	}
 
 	branch := cfg.Branch

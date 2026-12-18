@@ -67,7 +67,7 @@ func (HelpFlag) BeforeReset(ctx *kong.Context) error {
 func DecodeString(ctx *kong.DecodeContext, target reflect.Value) error {
 	token, err := ctx.Scan.PopValue("string")
 	if err != nil {
-		return err //nolint:wrapcheck // Kong caller wraps with flag name and handleParseError adds ErrUsage
+		return err
 	}
 
 	val := token.String()
@@ -88,7 +88,7 @@ func Parse(parser *kong.Kong, args []string) (*kong.Context, bool, error) {
 	}
 
 	if err != nil {
-		return nil, false, fmt.Errorf("%w", err)
+		return nil, false, err
 	}
 
 	return kctx, false, nil

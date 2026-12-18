@@ -627,7 +627,6 @@ func (f *InternalFlag) applyScheduledRolloutSteps(svc *Service, evaluationDate t
 		}
 	}
 
-	//nolint:wrapcheck // the error is the one of the build above, returned as it is
 	return svc.scheduled.Get(f.Scheduled, due, func() (*InternalFlag, error) {
 		built, err := f.buildScheduledFlag(evaluationDate)
 		if err == nil {

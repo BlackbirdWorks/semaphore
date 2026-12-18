@@ -2,7 +2,6 @@ package fileexporter
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/filebatch"
@@ -62,7 +61,7 @@ func (f *Exporter) Export(
 
 	if err != nil {
 		// the writer names what failed: the text of the error stays the one of the exporter before the split
-		return fmt.Errorf("%w", err)
+		return err
 	}
 
 	return nil

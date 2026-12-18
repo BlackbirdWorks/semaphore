@@ -348,12 +348,12 @@ func hashOf(value []byte) string {
 // classify maps the error of a request to the results of [objectstore.ObjectStore]. No result holds an address.
 func classify(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
-		return fmt.Errorf("%w", storekit.EndedFailure(ctx))
+		return storekit.EndedFailure(ctx)
 	}
 
 	status, isStatus := errors.AsType[*apierrors.StatusError](err)
 	if !isStatus {
-		return fmt.Errorf("%w", storekit.TransportFailure(err))
+		return storekit.TransportFailure(err)
 	}
 
 	if status.Status().Code == http.StatusNotFound {
@@ -369,7 +369,7 @@ func classify(ctx context.Context, err error) error {
 		wait = min(time.Duration(max(seconds, 0))*time.Second, storekit.MaxCloudRetryAfter)
 	}
 
-	return fmt.Errorf("%w", storekit.StatusResult(int(status.Status().Code), wait, false))
+	return storekit.StatusResult(int(status.Status().Code), wait, false)
 }
 
 // answerCap bounds the body of a successful answer to [maxAnswerBytes]: client-go reads it whole.

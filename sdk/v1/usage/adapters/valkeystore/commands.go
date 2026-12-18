@@ -26,10 +26,10 @@ func reduce(ctx context.Context, err error) error {
 
 	reply, replied := valkey.IsValkeyErr(err)
 	if !replied {
-		return fmt.Errorf("%w", kvstore.Reduce(ctx, err, false, ""))
+		return kvstore.Reduce(ctx, err, false, "")
 	}
 
-	return fmt.Errorf("%w", kvstore.Reduce(ctx, err, true, reply.Error()))
+	return kvstore.Reduce(ctx, err, true, reply.Error())
 }
 
 // HMGet reads the named flags of each bucket in one pipeline.

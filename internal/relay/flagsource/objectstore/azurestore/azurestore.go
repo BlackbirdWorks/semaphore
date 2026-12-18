@@ -71,7 +71,7 @@ var _ objectstore.ObjectStore = (*Store)(nil)
 func New(cfg *Config) (*Store, error) {
 	err := storekit.CheckCloudSetting(cfg.Container, cfg.Prefix, cfg.Endpoint, cfg.RequestTimeout)
 	if err != nil {
-		return nil, fmt.Errorf("%w", err)
+		return nil, err
 	}
 
 	if strings.TrimSpace(cfg.AccountName) == "" {
@@ -85,7 +85,7 @@ func New(cfg *Config) (*Store, error) {
 
 	transport, err := storekit.NewCloudTransportWith(endpoint, cfg.Client)
 	if err != nil {
-		return nil, fmt.Errorf("%w", err)
+		return nil, err
 	}
 
 	var base http.RoundTripper = transport
@@ -236,10 +236,10 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 	body, err := storekit.ReadBody(resp.Body, resp.ContentLength, max(req.Limit, 0))
 	if err != nil {
 		if ctx.Err() != nil {
-			return objectstore.Object{}, fmt.Errorf("%w", storekit.EndedFailure(ctx))
+			return objectstore.Object{}, storekit.EndedFailure(ctx)
 		}
 
-		return objectstore.Object{}, fmt.Errorf("%w", storekit.WithoutAddress(err))
+		return objectstore.Object{}, storekit.WithoutAddress(err)
 	}
 
 	return objectstore.Object{
@@ -332,14 +332,14 @@ func (t *azureTransport) Do(req *http.Request) (*http.Response, error) {
 // classifyAzure maps the error of a read to the results of [objectstore.ObjectStore].
 func classifyAzure(ctx context.Context, err error, withVersion bool, exchange *azureExchange) error {
 	if ctx.Err() != nil {
-		return fmt.Errorf("%w", storekit.EndedFailure(ctx))
+		return storekit.EndedFailure(ctx)
 	}
 
 	answer := exchange.seen()
 	status, code, header := answer.status, answer.code, answer.wait
 
 	if status == 0 {
-		return fmt.Errorf("%w", storekit.TransportFailure(err)) // no answer: the network, a timeout, the credentials
+		return storekit.TransportFailure(err) // no answer: the network, a timeout, the credentials
 	}
 
 	switch {
@@ -351,10 +351,8 @@ func classifyAzure(ctx context.Context, err error, withVersion bool, exchange *a
 
 	throttled := bloberror.Code(code) == bloberror.ServerBusy || bloberror.Code(code) == bloberror.OperationTimedOut
 
-	return fmt.Errorf(
-		"%w",
-		storekit.StatusResult(status, storekit.RetryAfter(header, storekit.MaxCloudRetryAfter), throttled),
-	)
+	return storekit.StatusResult(status, storekit.RetryAfter(header, storekit.MaxCloudRetryAfter), throttled)
+
 }
 
 // valueOrZero is the time a pointer holds, zero for none.

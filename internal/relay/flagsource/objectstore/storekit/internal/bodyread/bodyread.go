@@ -36,7 +36,7 @@ func Read(body io.Reader, contentLength *int64, limit int64) ([]byte, error) {
 
 	read, err := io.ReadFull(body, buf)
 	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
-		return nil, err //nolint:wrapcheck // the caller classifies it
+		return nil, err
 	}
 
 	if int64(read) < *contentLength {
@@ -55,7 +55,7 @@ func readUnknownLength(body io.Reader, limit int64) ([]byte, error) {
 			return nil, ErrTooLarge
 		}
 
-		return nil, err //nolint:wrapcheck // the caller classifies it
+		return nil, err
 	}
 
 	return rightSize(data), nil

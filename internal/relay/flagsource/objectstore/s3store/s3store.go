@@ -3,7 +3,6 @@ package s3store
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"strconv"
 	"time"
@@ -85,7 +84,7 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 
 	buf, err := storekit.ReadBody(out.Body, out.ContentLength, limit)
 	if err != nil {
-		return objectstore.Object{}, fmt.Errorf("%w", err)
+		return objectstore.Object{}, err
 	}
 
 	etag := aws.ToString(out.ETag)
@@ -229,7 +228,7 @@ func (s *Store) List(ctx context.Context, req objectstore.ListRequest) (objectst
 
 		err = storekit.CheckNextToken(req.Token, page.Next)
 		if err != nil {
-			return objectstore.ListPage{}, fmt.Errorf("%w", err)
+			return objectstore.ListPage{}, err
 		}
 	}
 

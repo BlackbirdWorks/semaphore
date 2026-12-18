@@ -66,7 +66,7 @@ func Run(args []string, streams *helper.Streams) error {
 		return fmt.Errorf("%w: %w", helper.ErrUsage, err)
 	}
 
-	return kctx.Run(streams) //nolint:wrapcheck // Cmd.Run returns package sentinel or nil
+	return kctx.Run(streams)
 }
 
 func runLint(streams *helper.Streams, inputFile, format string) error {

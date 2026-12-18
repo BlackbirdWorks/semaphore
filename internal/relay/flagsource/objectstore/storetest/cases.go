@@ -71,7 +71,7 @@ func (m *manualDeadline) Err() error {
 	case <-m.done:
 		return context.DeadlineExceeded
 	default:
-		return m.Context.Err() //nolint:wrapcheck // the error of the wrapped context, as it is
+		return m.Context.Err()
 	}
 }
 

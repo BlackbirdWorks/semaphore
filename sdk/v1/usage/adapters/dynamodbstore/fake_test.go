@@ -589,7 +589,7 @@ func passed(err error) error {
 		return nil
 	}
 
-	return fmt.Errorf("%w", err)
+	return err
 }
 
 // queryRows is the items of the key condition of the query, in key order, after its start key.

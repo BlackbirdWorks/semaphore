@@ -98,7 +98,7 @@ func startBefore(start item, end string) bool {
 func position(flagSet, cursor string) (item, error) {
 	at, flag, err := store.ParseCursor(flagSet, cursor)
 	if err != nil {
-		return nil, fmt.Errorf("%w", err)
+		return nil, err
 	}
 
 	gsk, ok := dynamoschema.LastGSK(at, flag)
@@ -161,7 +161,7 @@ func (s *Store) collect(
 	for range maxRounds {
 		err := ctx.Err()
 		if err != nil {
-			return nil, fmt.Errorf("%w", err)
+			return nil, err
 		}
 
 		var out *dynamodb.QueryOutput
@@ -181,7 +181,7 @@ func (s *Store) collect(
 		}
 
 		if out == nil {
-			return nil, fmt.Errorf("%w", store.ErrUnexpectedReply)
+			return nil, store.ErrUnexpectedReply
 		}
 
 		for _, held := range out.Items {
@@ -205,5 +205,5 @@ func (s *Store) collect(
 		fetch = max(limit+1-len(entries), min(fetch*roundGrowth, maxRound))
 	}
 
-	return nil, fmt.Errorf("%w", errRounds)
+	return nil, errRounds
 }

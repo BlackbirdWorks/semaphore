@@ -69,10 +69,10 @@ func firstError(data []byte, err error) error {
 
 	syntaxErr := jsonv2.Unmarshal(data, &doc, jsonkit.Lenient())
 	if syntaxErr != nil {
-		return fmt.Errorf("%w", syntaxErr)
+		return syntaxErr
 	}
 
-	return fmt.Errorf("%w", err)
+	return err
 }
 
 // decodeJSONFlagsReplacing reads a file that repeats a name, and takes each flag whole from its last place.
@@ -89,7 +89,7 @@ func decodeJSONFlagsReplacing(data []byte) (map[string]DTO, error) {
 	for dec.PeekKind() == jsontext.KindString {
 		name, nameErr := dec.ReadToken()
 		if nameErr != nil {
-			return nil, fmt.Errorf("%w", nameErr)
+			return nil, nameErr
 		}
 
 		key := name.String() // a token is void after the next call of the decoder
@@ -106,14 +106,14 @@ func decodeJSONFlagsReplacing(data []byte) (map[string]DTO, error) {
 
 	_, err = dec.ReadToken() // the closing brace
 	if err != nil {
-		return nil, fmt.Errorf("%w", err)
+		return nil, err
 	}
 
 	// nothing but white space may follow the object
 	_, err = dec.ReadValue()
 	if !errors.Is(err, io.EOF) {
 		if err != nil {
-			return nil, fmt.Errorf("%w", err)
+			return nil, err
 		}
 
 		return nil, errTrailingData

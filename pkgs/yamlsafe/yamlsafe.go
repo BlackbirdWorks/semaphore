@@ -50,7 +50,7 @@ func guard(read func() error) error {
 		return result
 	}
 
-	return fmt.Errorf("%w", result)
+	return result
 }
 
 // panicSite is the first frame of the stack of the panic that is not of the runtime, of this package or of the

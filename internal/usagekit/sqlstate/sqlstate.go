@@ -7,7 +7,6 @@ package sqlstate
 import (
 	"context"
 	"errors"
-	"fmt"
 
 	"github.com/jackc/pgx/v5/pgconn"
 
@@ -40,7 +39,7 @@ func Reduce(err error) error {
 		return store.ErrUnexpectedReply
 	}
 
-	return fmt.Errorf("%w", store.Replied(server.Code)) // the text is that of the reply error
+	return store.Replied(server.Code) // the text is that of the reply error
 }
 
 // IsUndefinedTable reports whether the error is the answer of the server for a table that does not exist.

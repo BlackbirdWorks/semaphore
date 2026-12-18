@@ -265,7 +265,7 @@ func (c *countingReader) Read(buf []byte) (int, error) {
 	}
 
 	if err != nil {
-		return got, err //nolint:wrapcheck // the reader of the caller: io.EOF must stay io.EOF
+		return got, err
 	}
 
 	return got, nil

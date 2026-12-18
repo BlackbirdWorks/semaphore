@@ -131,7 +131,7 @@ func render(date *flagspec.UTCTime) string {
 func decodeSite(site dateSite, literal string) (dto.DTO, error) {
 	flags, err := dto.ConvertToFlagStruct([]byte(site.doc(literal)), formatTOML)
 	if err != nil {
-		return dto.DTO{}, fmt.Errorf("%w", err)
+		return dto.DTO{}, err
 	}
 
 	return flags["f"], nil

@@ -3,7 +3,6 @@ package redisstore
 import (
 	"context"
 	"errors"
-	"fmt"
 	"strconv"
 	"strings"
 
@@ -97,7 +96,7 @@ func failureOf(ctx context.Context, execErr error, cmds []redis.Cmder, withRole 
 		}
 
 		if replied && isWrongType(err) {
-			return fmt.Errorf("%w", keysync.ErrWrongType)
+			return keysync.ErrWrongType
 		}
 	}
 
@@ -110,10 +109,10 @@ var errRoleRefused = errors.New("redis: ROLE is refused")
 // refusal is the error of a command the server refused: that of ROLE when the probe asked for it and the text names it.
 func refusal(text string, withRole bool) error {
 	if withRole && strings.Contains(strings.ToLower(text), "'role'") {
-		return fmt.Errorf("%w", errRoleRefused)
+		return errRoleRefused
 	}
 
-	return fmt.Errorf("%w", keysync.ErrRefused)
+	return keysync.ErrRefused
 }
 
 // unknownRole tells whether the server does not know ROLE (a renamed or disabled command: the transaction is discarded

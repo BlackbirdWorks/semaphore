@@ -33,10 +33,10 @@ func readOFREPBody(w http.ResponseWriter, r *http.Request) ([]byte, error) {
 	}
 
 	if !helper.IsJSON(r.Header.Get(protocol.HeaderContentType)) {
-		return nil, fmt.Errorf(
-			"%w",
-			helper.NewHTTPError(http.StatusUnsupportedMediaType, http.StatusText(http.StatusUnsupportedMediaType)),
-		)
+		return nil,
+
+			helper.NewHTTPError(http.StatusUnsupportedMediaType, http.StatusText(http.StatusUnsupportedMediaType))
+
 	}
 
 	if r.ContentLength < 0 {
@@ -51,10 +51,10 @@ func readOFREPBody(w http.ResponseWriter, r *http.Request) ([]byte, error) {
 
 		var sc interface{ StatusCode() int }
 		if errors.As(err, &sc) {
-			return nil, fmt.Errorf("%w", err)
+			return nil, err
 		}
 
-		return nil, fmt.Errorf("%w", helper.WrapHTTPError(http.StatusBadRequest, err))
+		return nil, helper.WrapHTTPError(http.StatusBadRequest, err)
 	}
 
 	return data, nil
@@ -71,7 +71,7 @@ func decodeOFREPRequest(data []byte) (model.OFREPEvalFlagRequest, error) {
 
 	err := helper.DecodeJSON(data, &decoded)
 	if err != nil {
-		return model.OFREPEvalFlagRequest{}, fmt.Errorf("%w", err)
+		return model.OFREPEvalFlagRequest{}, err
 	}
 
 	return decoded, nil

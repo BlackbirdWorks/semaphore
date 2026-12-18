@@ -3,7 +3,6 @@ package httpstore
 import (
 	"context"
 	"errors"
-	"fmt"
 	"net/http"
 	"net/url"
 	"strings"
@@ -67,7 +66,7 @@ type GitHubConfig struct {
 // endpoint.
 func (cfg *GitHubConfig) StoreConfig() (*Config, error) {
 	if !storekit.ValidRepositorySlug(cfg.RepositorySlug) {
-		return nil, fmt.Errorf("%w", ErrGitHubSlug)
+		return nil, ErrGitHubSlug
 	}
 
 	owner, repo, _ := strings.Cut(cfg.RepositorySlug, "/")

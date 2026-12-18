@@ -269,7 +269,7 @@ func (d *Dispatcher) WaitDrains(ctx context.Context) ([]DrainResult, error) {
 		select {
 		case <-inst.finished:
 		case <-ctx.Done():
-			return nil, ctx.Err() //nolint:wrapcheck // the context error says it
+			return nil, ctx.Err()
 		}
 
 		res := DrainResult{Name: inst.def.Name, Kind: inst.def.Kind}
