@@ -40,6 +40,9 @@ func WithTally(ctx context.Context, tally *Tally) context.Context {
 	return context.WithValue(ctx, tallyKey{}, tally)
 }
 
+// TallyFromContext returns the tally that [WithTally] put in ctx, nil when there is none.
+func TallyFromContext(ctx context.Context) *Tally { return tallyOf(ctx) }
+
 func tallyOf(ctx context.Context) *Tally {
 	tally, _ := ctx.Value(tallyKey{}).(*Tally)
 
