@@ -73,13 +73,15 @@ func (*Exporter) IsBulk() bool { return true }
 // Close closes the client, if one was made. Exports after it fail with [ErrClosed].
 func (e *Exporter) Close() error {
 	e.mu.Lock()
-	defer e.mu.Unlock()
 
 	e.closed = true
 
 	client := e.client
 	e.client = nil
 
+	e.mu.Unlock()
+
+	// the client closes without the lock: Close waits for the connections in use, and Export must not wait for it
 	if client != nil {
 		client.Close()
 	}
@@ -112,11 +114,7 @@ func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent
 		return nil
 	}
 
-	e.mu.Lock()
-	err = e.open()
-	client := e.client
-	e.mu.Unlock()
-
+	client, err := e.connect()
 	if err != nil {
 		return err
 	}
@@ -136,25 +134,57 @@ func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent
 	return nil
 }
 
-// open makes the client when there is none; the caller holds the lock.
-func (e *Exporter) open() error {
+// connect returns the client, made when there is none. The lock is held to read and to set the client, never while
+// the dial runs: a slow database must not hold [Exporter.Close]. When Close came during the dial, or another flush
+// made a client first, the client made here is closed and the other result is used.
+func (e *Exporter) connect() (Querier, error) {
+	e.mu.Lock()
+
 	if e.closed {
-		return ErrClosed
+		e.mu.Unlock()
+
+		return nil, ErrClosed
 	}
 
 	if e.client != nil {
-		return nil
+		client := e.client
+		e.mu.Unlock()
+
+		return client, nil
 	}
 
-	client, err := e.Dial()
+	e.mu.Unlock()
+
+	made, err := e.Dial()
 	if err != nil {
 		// the error of the dial may quote the connection string: only its class is kept
-		return fmt.Errorf("postgresexporter: connect: %w", errorClass(err))
+		return nil, fmt.Errorf("postgresexporter: connect: %w", errorClass(err))
 	}
 
-	e.client = client
+	e.mu.Lock()
 
-	return nil
+	var (
+		keep    Querier
+		loseErr error
+	)
+
+	switch {
+	case e.closed:
+		loseErr = ErrClosed
+	case e.client != nil:
+		keep = e.client
+	default:
+		e.client = made
+		keep = made
+	}
+
+	e.mu.Unlock()
+
+	if keep != made {
+		made.Close()
+	}
+
+	return keep, loseErr
 }
 
 func (e *Exporter) flushTimeout() time.Duration {

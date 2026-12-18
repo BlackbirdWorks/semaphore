@@ -90,18 +90,27 @@ func openPool(ctx context.Context, uri string) (*pgxpool.Pool, error) {
 // ReleasePool decreases refCount and closes/removes when it hits zero.
 func (p *PoolRegistry) ReleasePool(_ context.Context, uri string) {
 	p.mu.Lock()
-	defer p.mu.Unlock()
 
 	entry, ok := p.pools[uri]
 	if !ok {
+		p.mu.Unlock()
+
 		return // nothing to do
 	}
 
 	entry.refCount--
-	if entry.refCount <= 0 {
-		entry.pool.Close()
-		delete(p.pools, uri)
+	if entry.refCount > 0 {
+		p.mu.Unlock()
+
+		return
 	}
+
+	// the entry leaves the registry under the lock; the pool closes after it, because Close waits for the connections
+	// in use and must not hold the calls for the other URIs. A call that asks for this URI meanwhile opens a new pool.
+	delete(p.pools, uri)
+	p.mu.Unlock()
+
+	entry.pool.Close()
 }
 
 // open creates the pool for the call that owns the opening and wakes the calls that wait for it.

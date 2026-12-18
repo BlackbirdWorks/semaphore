@@ -40,8 +40,8 @@ func NewInMemoryCache(svc *flagdef.Service, logger *slog.Logger) *InMemoryCache 
 func (fc *InMemoryCache) Copy() *InMemoryCache {
 	inMemoryCache := NewInMemoryCache(fc.Service, fc.Logger)
 	for k, v := range fc.Flags {
-		flagCopy := *v
-		inMemoryCache.addFlag(k, &flagCopy)
+		// the copy is deep, so it shares no rules or variations; IsValid (in addFlag) builds its precomputed state again
+		inMemoryCache.addFlag(k, v.DeepCopy())
 	}
 
 	return inMemoryCache

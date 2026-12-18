@@ -15,6 +15,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
 
 	"github.com/blackbirdworks/semaphore/internal/usagekit/dynamoschema"
+	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
@@ -230,20 +231,7 @@ func (s Reader) wait(ctx context.Context, d time.Duration) error {
 		return s.Wait(ctx, d)
 	}
 
-	return Pause(ctx, d)
-}
-
-// Pause waits d or until the context ends, whichever is first.
-func Pause(ctx context.Context, d time.Duration) error {
-	timer := time.NewTimer(d)
-	defer timer.Stop()
-
-	select {
-	case <-timer.C:
-		return nil
-	case <-ctx.Done():
-		return ctx.Err()
-	}
+	return ctxwait.Sleep(ctx, d)
 }
 
 // ChunksOf splits the keys into the chunks of one call.

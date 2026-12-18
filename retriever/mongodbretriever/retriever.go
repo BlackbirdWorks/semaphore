@@ -80,20 +80,20 @@ func (r *Retriever) Status() retriever.Status {
 // Shutdown disconnects the retriever from Mongodb instance.
 func (r *Retriever) Shutdown(ctx context.Context) error {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 
-	if r.dbClient == nil {
-		r.status = retriever.RetrieverNotReady
-
-		return nil
-	}
-
-	err := r.dbClient.Disconnect(ctx)
+	client := r.dbClient
 	// the client is dropped whatever the outcome of the disconnection: the retriever can not be used anymore
 	r.dbClient = nil
 	r.dbConnection = nil
 	r.status = retriever.RetrieverNotReady
+	r.mu.Unlock()
 
+	if client == nil {
+		return nil
+	}
+
+	// the disconnection runs without the lock: it waits for the network, and Status and Retrieve must not wait for it
+	err := client.Disconnect(ctx)
 	if err != nil {
 		return fmt.Errorf("disconnect MongoDB: %w", err)
 	}

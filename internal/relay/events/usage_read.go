@@ -141,10 +141,12 @@ func (l *lazyReader) open(request context.Context, wait *opening) {
 	res := l.callOpen(request)
 	store, closer, err := res.store, res.closer, res.err
 
-	l.mu.Lock()
-	defer l.mu.Unlock()
-
 	defer close(wait.done)
+
+	// the store that nobody will read closes after the lock is released: it waits for the network
+	var orphan io.Closer
+
+	l.mu.Lock()
 
 	l.opening = nil
 
@@ -153,10 +155,7 @@ func (l *lazyReader) open(request context.Context, wait *opening) {
 		wait.err = fmt.Errorf("%w: %w", usage.ErrStore, err)
 	case l.closed:
 		// the reader left while the store opened: nobody will read it
-		if closer != nil {
-			_ = closer.Close()
-		}
-
+		orphan = closer
 		wait.err = fmt.Errorf("%w: %w", usage.ErrStore, ErrUsageReaderClosed)
 	default:
 		opts := []usage.Option{
@@ -169,6 +168,12 @@ func (l *lazyReader) open(request context.Context, wait *opening) {
 		}
 
 		l.closer, l.reader = closer, usage.New(store, opts...)
+	}
+
+	l.mu.Unlock()
+
+	if orphan != nil {
+		_ = orphan.Close()
 	}
 }
 
@@ -289,15 +294,16 @@ func (l *lazyReader) safeOpen(ctx context.Context, out *openResult) {
 // closed by the open. Reads after it fail with [ErrUsageReaderClosed] and never open again.
 func (l *lazyReader) close() {
 	l.mu.Lock()
-	defer l.mu.Unlock()
 
 	l.closed = true
-
-	if l.closer != nil {
-		_ = l.closer.Close()
-	}
-
+	closer := l.closer
 	l.closer, l.reader = nil, nil
+	l.mu.Unlock()
+
+	// the store closes without the lock: it waits for the network, and a read must not wait for it
+	if closer != nil {
+		_ = closer.Close()
+	}
 }
 
 // usageReaders are the readers of the exporters of one generation, in the order of their names.

@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/model"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
@@ -413,6 +414,7 @@ func (g *Client) startEventWorker(ctx context.Context) {
 
 	g.eventQueue = make(chan *exporter.FeatureEvent, size)
 	g.eventWorkerStop = make(chan struct{})
+	g.eventWorkerStopCtx, g.eventWorkerStopCancel = context.WithCancel(context.Background())
 
 	g.dropSignal = make(chan struct{}, 1)
 	// the workers outlive the initialization: they keep the values of ctx but not its cancellation
@@ -531,12 +533,7 @@ func (g *Client) reportDrops(ctx context.Context) {
 			logCtx, "the exporters are not keeping up, evaluation events are dropped (drop-newest)",
 			slog.Int64("totalDroppedEvents", g.droppedEvents.Load()))
 
-		timer := time.NewTimer(dropLogInterval)
-		select {
-		case <-timer.C:
-		case <-g.eventWorkerStop:
-			timer.Stop()
-
+		if ctxwait.Sleep(g.eventWorkerStopCtx, dropLogInterval) != nil {
 			return
 		}
 	}

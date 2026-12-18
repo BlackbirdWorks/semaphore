@@ -239,17 +239,26 @@ func maxRemembered(cfg *Config) int {
 	return cfg.MaxRemembered
 }
 
+// open returns the client, made when there is none. The lock is held to read and to set the client, never while the
+// dial runs: a slow server must not hold [Engine.Close]. When Close came during the dial, or another flush made a
+// client first, the client made here is closed and the other result is used.
 func (e *Engine) open(cfg *Config) (*clientConn, error) {
 	e.mu.Lock()
-	defer e.mu.Unlock()
 
 	if e.closed {
+		e.mu.Unlock()
+
 		return nil, cfg.ErrClosed
 	}
 
 	if e.client != nil {
-		return e.client, nil
+		client := e.client
+		e.mu.Unlock()
+
+		return client, nil
 	}
+
+	e.mu.Unlock()
 
 	client, err := cfg.Dial()
 	if err != nil {
@@ -257,12 +266,34 @@ func (e *Engine) open(cfg *Config) (*clientConn, error) {
 	}
 
 	wrapped := &clientConn{Client: client, trips: &e.roundTrips, sequential: cfg.SequentialExec}
-	e.errPrefix = cfg.ErrorPrefix
-	e.client = wrapped
-	e.checkRole = true
-	e.announce.Store(cfg.Announce != nil)
 
-	return wrapped, nil
+	e.mu.Lock()
+
+	var (
+		keep    *clientConn
+		loseErr error
+	)
+
+	switch {
+	case e.closed:
+		loseErr = cfg.ErrClosed
+	case e.client != nil:
+		keep = e.client
+	default:
+		e.errPrefix = cfg.ErrorPrefix
+		e.client = wrapped
+		e.checkRole = true
+		e.announce.Store(cfg.Announce != nil)
+		keep = wrapped
+	}
+
+	e.mu.Unlock()
+
+	if keep != wrapped {
+		_ = client.Close()
+	}
+
+	return keep, loseErr
 }
 
 func (e *Engine) flush(

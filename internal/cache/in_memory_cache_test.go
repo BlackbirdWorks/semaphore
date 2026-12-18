@@ -213,3 +213,32 @@ func TestCopy(t *testing.T) {
 		})
 	}
 }
+
+func TestCopy_SharesNothingWithTheCache(t *testing.T) {
+	t.Parallel()
+
+	c := cache.NewInMemoryCache(flagdef.NewService(), nil)
+	c.Init(map[string]dto.DTO{
+		fixtures.PlaceholderTest: {
+			Variations: &map[string]*any{
+				fixtures.VariationTrue:    new(any(fixtures.TrueLiteral)),
+				fixtures.VariationFalse:   new(any(fixtures.FalseLiteral)),
+				fixtures.VariationDefault: new(any(fixtures.FlagsetDefault)),
+			},
+			DefaultRule: &flagdef.Rule{
+				Name:        new(fixtures.RuleDefault),
+				Percentages: &map[string]float64{fixtures.VariationTrue: 40, fixtures.VariationFalse: 60},
+			},
+		},
+	})
+
+	got := c.Copy()
+
+	want := c.Flags[fixtures.PlaceholderTest]
+	have := got.Flags[fixtures.PlaceholderTest]
+	assert.NotSame(t, want, have)
+	assert.NotSame(t, want.Variations, have.Variations)
+	assert.NotSame(t, want.DefaultRule, have.DefaultRule)
+	assert.NotSame(t, (*want.Variations)[fixtures.VariationTrue], (*have.Variations)[fixtures.VariationTrue])
+	assert.Equal(t, *want.Variations, *have.Variations)
+}
