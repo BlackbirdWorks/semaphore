@@ -162,9 +162,9 @@ func nameYAMLFailure(data []byte, err error) error {
 	return NameYAMLFlags(&root, err)
 }
 
-// sameTextError is an error of the decoder with its own text. The text of a decode error reaches the clients of the relay
-// (the reason of a rejected flag set and the answers of the admin API), where it must stay what the decoder says, as
-// GO Feature Flag shows it. It matches the error that it holds for [errors.Is] and [errors.As].
+// sameTextError is an error of the decoder with its own text. The text of a decode error reaches the clients of the
+// relay (the reason of a rejected flag set and the answers of the admin API), where it must stay what the decoder
+// says, as GO Feature Flag shows it. It matches the error that it holds for [errors.Is] and [errors.As].
 type sameTextError struct{ err error }
 
 // Error implements error.

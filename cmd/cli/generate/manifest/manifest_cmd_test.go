@@ -77,10 +77,10 @@ func TestManifestCmd(t *testing.T) {
 			expectedError: "unsupported value: NaN",
 		},
 		{
-			name:          "should error if the manifest cannot be written",
-			args:          []string{flagConfigValid},
-			destination:   "/does/not/exist/manifest.json",
-			assertError:   assert.Error,
+			name:        "should error if the manifest cannot be written",
+			args:        []string{flagConfigValid},
+			destination: "/does/not/exist/manifest.json",
+			assertError: assert.Error,
 			expectedError: "writing the flag manifest: write in place: open /does/not/exist/manifest.json: " +
 				"no such file or directory",
 		},
