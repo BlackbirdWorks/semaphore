@@ -23,6 +23,8 @@ var (
 type Source struct {
 	// Attrs is the map that a name is read from.
 	Attrs map[string]any
+	// keyBox is Key as a value of any, made by the first read of the key.
+	keyBox any
 	// Key is what "key" and "targetingKey" are, when Reserved.
 	Key string
 	// Anonymous is what "anonymous" is, when Reserved.
@@ -30,18 +32,11 @@ type Source struct {
 	// Reserved says that "key", "targetingKey" and "anonymous" are Key and Anonymous, not what Attrs holds.
 	Reserved bool
 
-	// keyBox is Key as a value of any, made by the first read of the key.
-	keyBox   any
 	keyBoxed bool
 }
 
 // MapSource is the Source of a map.
 func MapSource(m map[string]any) Source { return Source{Attrs: m} }
-
-// keepKeyBox keeps the box of the key that the evaluation made in its copy of the Source, for the next evaluation.
-func (s *Source) keepKeyBox(st *evalState) {
-	s.keyBox, s.keyBoxed = st.src.keyBox, st.src.keyBoxed
-}
 
 // Attribute returns the value of name.
 func (s *Source) Attribute(name string) any {
@@ -59,6 +54,11 @@ func (s *Source) Attribute(name string) any {
 	}
 
 	return s.Attrs[name]
+}
+
+// keepKeyBox keeps the box of the key that the evaluation made in its copy of the Source, for the next evaluation.
+func (s *Source) keepKeyBox(st *evalState) {
+	s.keyBox, s.keyBoxed = st.src.keyBox, st.src.keyBoxed
 }
 
 // Evaluator evaluates a single parsed rule against attribute maps.
@@ -162,6 +162,7 @@ func (e *Evaluator) ProcessUntilSegmentSource(src *Source) (match, reached bool,
 
 	state := evalState{src: *src}
 	defer src.keepKeyBox(&state)
+
 	state.stack.Reserve(e.spill)
 
 	result := e.root.evalToSegment(&state)
@@ -212,6 +213,7 @@ func (e *Evaluator) ProcessSegmentsSource(src *Source, states []SegmentState) (r
 
 	state := evalState{src: *src}
 	defer src.keepKeyBox(&state)
+
 	state.stack.Reserve(e.spill)
 
 	result := e.root.evalMatch(&state, states)

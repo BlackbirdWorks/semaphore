@@ -14,6 +14,7 @@ const (
 	rulePlanPro        = `plan eq "pro"`
 	rulePlanAndSegment = `plan eq "pro" and targetingKey in segment("s")`
 	planFree           = "free"
+	ruleKeyK1          = `key eq "k1"`
 )
 
 func TestSource_ProcessSource(t *testing.T) {
@@ -73,10 +74,10 @@ func TestSource_ProcessSegmentsSource(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		source parser.Source
+		states []parser.SegmentState
 		name   string
 		rule   string
-		states []parser.SegmentState
-		source parser.Source
 		want   parser.Match
 	}{
 		{

@@ -12,6 +12,11 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
 
+const (
+	variationBefore = "before-step"
+	mutatedValue    = "mutated"
+)
+
 func TestInternalFlag_ScheduledStepsNotDue(t *testing.T) {
 	t.Parallel()
 
@@ -35,10 +40,10 @@ func TestInternalFlag_ScheduledStepsNotDue(t *testing.T) {
 			svc := flagdef.NewService()
 			flg := &flagdef.InternalFlag{
 				Variations: &map[string]*any{
-					"before-step": new(any(map[string]any{"k": []any{1}})),
+					variationBefore: new(any(map[string]any{"k": []any{1}})),
 					"after-step":  new(any(map[string]any{"k": []any{2}})),
 				},
-				DefaultRule: &flagdef.Rule{VariationResult: new("before-step")},
+				DefaultRule: &flagdef.Rule{VariationResult: new(variationBefore)},
 				Scheduled: &[]flagdef.ScheduledStep{{
 					Date:        flagspec.UTCPtr(tt.stepAt),
 					DefaultRule: &flagdef.Rule{VariationResult: new("after-step")},
@@ -56,14 +61,14 @@ func TestInternalFlag_ScheduledStepsNotDue(t *testing.T) {
 			// the value belongs to the caller: writing into it changes nothing for the next evaluation
 			for range 2 {
 				value, details := flg.Value("flag", ctx, flagCtx)
-				assert.Equal(t, tt.wantBase, details.Variant == "before-step")
+				assert.Equal(t, tt.wantBase, details.Variant == variationBefore)
 
 				object, _ := value.(map[string]any)
 				require.NotNil(t, object)
 
 				list, _ := object["k"].([]any)
 				require.Len(t, list, 1)
-				list[0] = "mutated"
+				list[0] = mutatedValue
 				object["added"] = true
 			}
 		})
@@ -76,20 +81,20 @@ func scheduledNotDueFlag(t *testing.T, svc *flagdef.Service) *flagdef.InternalFl
 
 	flg := &flagdef.InternalFlag{
 		Metadata: &map[string]any{
-			"owner": "team",
-			"tags":  []any{"a", "b"},
+			ownerKey: "team",
+			tagsName:  []any{"a", "b"},
 			"links": map[string]any{"doc": []any{"x"}},
 		},
 		Variations: &map[string]*any{
-			"before-step": new(any(map[string]any{"k": []any{1}})),
+			variationBefore: new(any(map[string]any{"k": []any{1}})),
 			"after-step":  new(any(map[string]any{"k": []any{2}})),
 		},
 		Rules: &[]flagdef.Rule{{
 			Name:            new("rule-one"),
 			Query:           new(`key eq "user"`),
-			VariationResult: new("before-step"),
+			VariationResult: new(variationBefore),
 		}},
-		DefaultRule: &flagdef.Rule{VariationResult: new("before-step")},
+		DefaultRule: &flagdef.Rule{VariationResult: new(variationBefore)},
 		Scheduled: &[]flagdef.ScheduledStep{{
 			Date:        flagspec.UTCPtr(fixedNow().Add(time.Hour)),
 			DefaultRule: &flagdef.Rule{VariationResult: new("after-step")},
@@ -100,8 +105,8 @@ func scheduledNotDueFlag(t *testing.T, svc *flagdef.Service) *flagdef.InternalFl
 	return flg
 }
 
-// TestInternalFlag_ScheduledStepsNotDueIsNotCorruptedByTheCaller changes everything that a caller reaches in the answer
-// of a flag with a step that is not due, then evaluates again: the answer is what a flag that was never evaluated gives.
+// TestInternalFlag_ScheduledStepsNotDueIsNotCorruptedByTheCaller changes everything that a caller reaches in the
+// answer of a flag with a step that is not due, then evaluates again: the answer is what a fresh flag gives.
 func TestInternalFlag_ScheduledStepsNotDueIsNotCorruptedByTheCaller(t *testing.T) {
 	t.Parallel()
 
@@ -118,26 +123,26 @@ func TestInternalFlag_ScheduledStepsNotDueIsNotCorruptedByTheCaller(t *testing.T
 
 		list, _ := object["k"].([]any)
 		require.Len(t, list, 1)
-		list[0] = "mutated"
+		list[0] = mutatedValue
 		object["added"] = true
 
 		require.NotNil(t, details.RuleName)
-		*details.RuleName = "mutated"
+		*details.RuleName = mutatedValue
 
 		owned := details.OwnedMetadata()
-		owned["owner"] = "mutated"
+		owned[ownerKey] = mutatedValue
 		owned["added"] = true
 
-		tags, _ := owned["tags"].([]any)
+		tags, _ := owned[tagsName].([]any)
 		require.Len(t, tags, 2)
-		tags[0] = "mutated"
+		tags[0] = mutatedValue
 
 		links, _ := owned["links"].(map[string]any)
 		require.NotNil(t, links)
 
 		doc, _ := links["doc"].([]any)
 		require.Len(t, doc, 1)
-		doc[0] = "mutated"
+		doc[0] = mutatedValue
 		links["added"] = true
 	}
 
