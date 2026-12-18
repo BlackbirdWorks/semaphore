@@ -76,34 +76,7 @@ func TestEventStore_InFlightBatchIsAccountedOnce(t *testing.T) {
 				store.Add(bytesEvent(fmt.Sprintf("a%d", i)))
 			}
 
-			var delivered int
-
-			during := false
-			process := func(_ context.Context, batch []*exporter.FeatureEvent) error {
-				if !during {
-					during = true
-
-					for i := range tt.during {
-						store.Add(bytesEvent(fmt.Sprintf("d%d", i)))
-					}
-				}
-
-				if tt.fail {
-					return errBoom
-				}
-
-				delivered += len(batch)
-
-				return nil
-			}
-
-			var err error
-			if tt.batched {
-				err = store.ProcessPendingBatches(context.Background(), "c", tt.maxBytes, process)
-			} else {
-				err = store.ProcessPendingEvents(context.Background(), "c", process)
-			}
-
+			delivered, err := exportWithEventsDuring(store, tt.batched, tt.fail, tt.maxBytes, tt.during)
 			if tt.fail {
 				require.ErrorIs(t, err, errBoom)
 			} else {
@@ -122,4 +95,40 @@ func TestEventStore_InFlightBatchIsAccountedOnce(t *testing.T) {
 				"every event is delivered, dropped or pending, once")
 		})
 	}
+}
+
+// exportWithEventsDuring exports the pending events of the consumer "c" (in batches of at most maxBytes when batched)
+// and adds the events given while the first batch is out. The export fails when fail is set. It returns the number
+// of events that the exporter took and the error of the export.
+func exportWithEventsDuring(
+	store exporter.EventStore[*exporter.FeatureEvent], batched, fail bool, maxBytes int64, during int,
+) (int, error) {
+	delivered, added := 0, false
+
+	process := func(_ context.Context, batch []*exporter.FeatureEvent) error {
+		if !added {
+			added = true
+
+			for i := range during {
+				store.Add(bytesEvent(fmt.Sprintf("d%d", i)))
+			}
+		}
+
+		if fail {
+			return errBoom
+		}
+
+		delivered += len(batch)
+
+		return nil
+	}
+
+	var err error
+	if batched {
+		err = store.ProcessPendingBatches(context.Background(), "c", maxBytes, process)
+	} else {
+		err = store.ProcessPendingEvents(context.Background(), "c", process)
+	}
+
+	return delivered, err
 }

@@ -357,21 +357,9 @@ func (f *Writer) writeParquet(filePath string, events []exporter.ExportableEvent
 		}
 	}
 
-	// one file has one schema: a batch of two kinds would lose the events of all but one of them
-	var kinds []string
-
-	for kind, count := range map[string]int{
-		"usage": len(parquetUsageEvents), "tracking": len(parquetTrackingEvents), "feature": len(parquetFeatureEvents),
-	} {
-		if count > 0 {
-			kinds = append(kinds, kind)
-		}
-	}
-
-	if len(kinds) > 1 {
-		slices.Sort(kinds)
-
-		return fmt.Errorf("%w: %s events and %s events", ErrMixedKinds, kinds[0], kinds[1])
+	mixed := mixedParquetKinds(len(parquetUsageEvents), len(parquetTrackingEvents), len(parquetFeatureEvents))
+	if mixed != nil {
+		return mixed
 	}
 
 	if len(parquetUsageEvents) > 0 {
@@ -383,6 +371,26 @@ func (f *Writer) writeParquet(filePath string, events []exporter.ExportableEvent
 	}
 
 	return f.writeParquetFeatureEvent(filePath, parquetFeatureEvents)
+}
+
+// mixedParquetKinds is an error when the events of more than one kind are to go in one Parquet file: a file has one
+// schema, so a batch of two kinds would lose the events of all but one of them.
+func mixedParquetKinds(usage, tracking, feature int) error {
+	var kinds []string
+
+	for kind, count := range map[string]int{"usage": usage, "tracking": tracking, "feature": feature} {
+		if count > 0 {
+			kinds = append(kinds, kind)
+		}
+	}
+
+	if len(kinds) <= 1 {
+		return nil
+	}
+
+	slices.Sort(kinds)
+
+	return fmt.Errorf("%w: %s events and %s events", ErrMixedKinds, kinds[0], kinds[1])
 }
 
 // countKinds counts the events of each built-in type, to size the slices of the parquet rows.
@@ -463,10 +471,6 @@ func (f *Writer) encodeParquetFeatureEvents(fileWriter source.ParquetFile, event
 // stays as it is, any other value (a number, a boolean, a list, nothing) is its JSON text. The map of the caller is not
 // changed. Without this the parquet library writes the text of a Go reflection (such as "<bool Value>") instead.
 func stringValues(values map[string]any) (map[string]any, error) {
-	if values == nil {
-		return values, nil
-	}
-
 	converted := make(map[string]any, len(values))
 
 	for key, value := range values {

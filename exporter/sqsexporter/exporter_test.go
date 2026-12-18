@@ -610,8 +610,8 @@ func TestExporter_Export_MessageSizes(t *testing.T) {
 
 	tests := []struct {
 		name     string
-		size     int
 		wantSkip string
+		size     int
 	}{
 		{name: "255 KiB", size: 255 * 1024},
 		{name: "300 KiB", size: 300 * 1024},

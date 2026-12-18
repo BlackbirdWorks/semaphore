@@ -2,14 +2,14 @@ package bigqueryexporter_test
 
 import (
 	"context"
-	"net/http/httptest"
-	"sync"
-	"sync/atomic"
-	"time"
 	"log/slog"
 	"net/http"
+	"net/http/httptest"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -37,8 +37,8 @@ func TestExporter_Export_FeatureInsertID(t *testing.T) {
 	long := strings.Repeat("k", 2000)
 
 	tests := []struct {
-		name       string
-		batches    [][]exporter.ExportableEvent
+		name     string
+		batches  [][]exporter.ExportableEvent
 		wantRows int
 	}{
 		{
@@ -52,8 +52,10 @@ func TestExporter_Export_FeatureInsertID(t *testing.T) {
 			wantRows: 2,
 		},
 		{
-			name:     "long keys",
-			batches:  [][]exporter.ExportableEvent{{sameSecond(long, long), sameSecond(long, long), sameSecond("f", long)}},
+			name: "long keys",
+			batches: [][]exporter.ExportableEvent{
+				{sameSecond(long, long), sameSecond(long, long), sameSecond("f", long)},
+			},
 			wantRows: 3,
 		},
 	}
@@ -162,8 +164,7 @@ func TestExporter_Export_CloseDuringTheCallToBigQuery(t *testing.T) {
 	close(closed)
 
 	// the flushes end, with an error or not, but they do not panic
-	<-flushed
-	<-other
+	assert.Len(t, []error{<-flushed, <-other}, 2)
 
 	require.ErrorIs(t, exp.Export(ctx, []exporter.ExportableEvent{sameSecond("f", "u")}), bigqueryexporter.ErrClosed)
 }

@@ -13,16 +13,18 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter/filebatch"
 )
 
+const (
+	outFile = "out.parquet"
+)
+
 // featureRow and trackingRow read back the columns of the maps of the events as text.
 type featureRow struct {
-	Key      string            `parquet:"name=key, type=BYTE_ARRAY, convertedtype=UTF8"`
-	Metadata map[string]string `parquet:"name=metadata, type=MAP, keytype=BYTE_ARRAY, keyconvertedtype=UTF8, valuetype=BYTE_ARRAY, valueconvertedtype=UTF8"`
+	Metadata map[string]string `parquet:"name=metadata, type=MAP,keytype=BYTE_ARRAY,valuetype=BYTE_ARRAY"`
 }
 
 type trackingRow struct {
-	Key               string            `parquet:"name=key, type=BYTE_ARRAY, convertedtype=UTF8"`
-	EvaluationContext map[string]string `parquet:"name=evaluationContext, type=MAP, keytype=BYTE_ARRAY, keyconvertedtype=UTF8, valuetype=BYTE_ARRAY, valueconvertedtype=UTF8"`
-	TrackingDetails   map[string]string `parquet:"name=trackingEventDetails, type=MAP, keytype=BYTE_ARRAY, keyconvertedtype=UTF8, valuetype=BYTE_ARRAY, valueconvertedtype=UTF8"`
+	Context map[string]string `parquet:"name=evaluationContext, type=MAP,keytype=BYTE_ARRAY,valuetype=BYTE_ARRAY"`
+	Details map[string]string `parquet:"name=trackingEventDetails, type=MAP,keytype=BYTE_ARRAY,valuetype=BYTE_ARRAY"`
 }
 
 func readRows[T any](t *testing.T, path string) []T {
@@ -44,58 +46,63 @@ func readRows[T any](t *testing.T, path string) []T {
 	return got
 }
 
+// mixedValues is a map with a value of each kind that a column of text does not take as it is, and mixedText is what
+// the file holds for it.
+func mixedValues() map[string]any {
+	return map[string]any{
+		"flag": true, "count": 7, "ratio": 1.5, "missing": nil, "name": "text", "list": []any{"a", 2},
+	}
+}
+
+func mixedText() map[string]string {
+	return map[string]string{
+		"flag": "true", "count": "7", "ratio": "1.5", "missing": "null", "name": "text", "list": `["a",2]`,
+	}
+}
+
 // The values of the maps of an event that are not strings are written as their JSON text, not as the text of a Go
 // reflection, and the map of the caller is left as it was.
 func TestWriter_Write_ParquetMapValues(t *testing.T) {
 	t.Parallel()
 
-	wantText := map[string]string{
-		"flag": "true", "count": "7", "ratio": "1.5", "missing": "null", "name": "text", "list": `["a",2]`,
-	}
-
 	t.Run("feature metadata", func(t *testing.T) {
 		t.Parallel()
 
-		metadata := map[string]any{
-			"flag": true, "count": 7, "ratio": 1.5, "missing": nil, "name": "text", "list": []any{"a", 2},
-		}
+		metadata := mixedValues()
 		event := &exporter.FeatureEvent{
-			Kind: kindFeature, Key: randomKey, Value: "v", Metadata: metadata,
+			Kind: kindFeature, ContextKind: "", UserKey: "", CreationDate: 0, Key: randomKey, Variation: "",
+			Value: "v", Default: false, Version: "", Source: "", Metadata: metadata,
 		}
 		dir := t.TempDir()
-		w := filebatch.Writer{OutputDir: dir, Filename: "out.parquet", Format: formatParquet}
+		w := filebatch.Writer{OutputDir: dir, Filename: outFile, Format: formatParquet}
 
 		require.NoError(t, w.Write([]exporter.ExportableEvent{event}))
 
-		got := readRows[featureRow](t, filepath.Join(dir, "out.parquet"))
+		got := readRows[featureRow](t, filepath.Join(dir, outFile))
 		require.Len(t, got, 1)
-		assert.Equal(t, wantText, got[0].Metadata)
-		assert.Equal(t, true, metadata["flag"], "the map of the caller is not changed")
-		assert.Equal(t, 7, metadata["count"])
+		assert.Equal(t, mixedText(), got[0].Metadata)
+		assert.Equal(t, mixedValues(), metadata, "the map of the caller is not changed")
 	})
 
 	t.Run("tracking context and details", func(t *testing.T) {
 		t.Parallel()
 
-		evaluationContext := map[string]any{"flag": true, "count": 7, "ratio": 1.5, "missing": nil, "name": "text"}
-		details := map[string]any{"list": []any{"a", 2}, "flag": true}
+		evaluationContext, details := mixedValues(), mixedValues()
 		event := &exporter.TrackingEvent{
-			Kind: kindTracking, Key: randomKey, EvaluationContext: evaluationContext, TrackingDetails: details,
+			Kind: kindTracking, ContextKind: "", UserKey: "", CreationDate: 0, Key: randomKey,
+			EvaluationContext: evaluationContext, TrackingDetails: details,
 		}
 		dir := t.TempDir()
-		w := filebatch.Writer{OutputDir: dir, Filename: "out.parquet", Format: formatParquet}
+		w := filebatch.Writer{OutputDir: dir, Filename: outFile, Format: formatParquet}
 
 		require.NoError(t, w.Write([]exporter.ExportableEvent{event}))
 
-		got := readRows[trackingRow](t, filepath.Join(dir, "out.parquet"))
+		got := readRows[trackingRow](t, filepath.Join(dir, outFile))
 		require.Len(t, got, 1)
-		assert.Equal(t,
-			map[string]string{"flag": "true", "count": "7", "ratio": "1.5", "missing": "null", "name": "text"},
-			got[0].EvaluationContext,
-		)
-		assert.Equal(t, map[string]string{"list": `["a",2]`, "flag": "true"}, got[0].TrackingDetails)
-		assert.Equal(t, true, evaluationContext["flag"], "the map of the caller is not changed")
-		assert.Equal(t, true, details["flag"])
+		assert.Equal(t, mixedText(), got[0].Context)
+		assert.Equal(t, mixedText(), got[0].Details)
+		assert.Equal(t, mixedValues(), evaluationContext, "the map of the caller is not changed")
+		assert.Equal(t, mixedValues(), details)
 	})
 }
 
@@ -108,9 +115,21 @@ func TestWriter_Write_ParquetMixedKinds(t *testing.T) {
 		events []exporter.ExportableEvent
 		want   []string
 	}{
-		{name: "feature and tracking", events: append(featureEvents(), trackingEvents()...), want: []string{"feature", "tracking"}},
-		{name: "usage and feature", events: append(usageEvents(), featureEvents()...), want: []string{"feature", "usage"}},
-		{name: "usage and tracking", events: append(trackingEvents(), usageEvents()...), want: []string{"tracking", "usage"}},
+		{
+			name:   "feature and tracking",
+			events: append(featureEvents(), trackingEvents()...),
+			want:   []string{kindFeature, "tracking"},
+		},
+		{
+			name:   "usage and feature",
+			events: append(usageEvents(), featureEvents()...),
+			want:   []string{kindFeature, kindUsage},
+		},
+		{
+			name:   "usage and tracking",
+			events: append(trackingEvents(), usageEvents()...),
+			want:   []string{"tracking", kindUsage},
+		},
 	}
 
 	for _, tt := range tests {
@@ -118,7 +137,7 @@ func TestWriter_Write_ParquetMixedKinds(t *testing.T) {
 			t.Parallel()
 
 			dir := t.TempDir()
-			w := filebatch.Writer{OutputDir: dir, Filename: "out.parquet", Format: formatParquet}
+			w := filebatch.Writer{OutputDir: dir, Filename: outFile, Format: formatParquet}
 
 			err := w.Write(tt.events)
 			require.ErrorIs(t, err, filebatch.ErrMixedKinds)
@@ -127,7 +146,7 @@ func TestWriter_Write_ParquetMixedKinds(t *testing.T) {
 				assert.Contains(t, err.Error(), kind)
 			}
 
-			assert.NoFileExists(t, filepath.Join(dir, "out.parquet"))
+			assert.NoFileExists(t, filepath.Join(dir, outFile))
 		})
 	}
 }

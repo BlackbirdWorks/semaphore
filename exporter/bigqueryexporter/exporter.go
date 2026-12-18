@@ -87,7 +87,7 @@ func (r rowSaver) Save() (map[string]bigquery.Value, string, error) {
 
 // Exporter streams events to Google BigQuery.
 type Exporter struct {
-	client            bigQueryClient
+	client            *realBigQueryClient
 	ensured           map[string]struct{}
 	ProjectID         string
 	DatasetID         string
@@ -95,8 +95,8 @@ type Exporter struct {
 	instance          string
 	GoogleCredentials []byte
 	ClientOptions     []option.ClientOption
-	instanceOnce      sync.Once
 	batches           atomic.Uint64
+	instanceOnce      sync.Once
 	initMu            sync.Mutex
 	AutoMigrate       bool
 	closed            bool
@@ -174,7 +174,7 @@ func (e *Exporter) tableName(eventType string) string {
 
 // initClient returns the client, built by the first call that can build it. A flush works with the client it got, so
 // a Close that comes meanwhile does not take it from under the flush.
-func (e *Exporter) initClient(ctx context.Context) (bigQueryClient, error) {
+func (e *Exporter) initClient(ctx context.Context) (*realBigQueryClient, error) {
 	e.initMu.Lock()
 	defer e.initMu.Unlock()
 
@@ -209,7 +209,9 @@ func (e *Exporter) initClient(ctx context.Context) (bigQueryClient, error) {
 
 // ensureTable makes sure of the table once: the next flush of a table that is made sure of does no call. The lock is
 // not held during the call to BigQuery, so a Close or another flush does not wait for it.
-func (e *Exporter) ensureTable(ctx context.Context, client bigQueryClient, table string, schema bigquery.Schema) error {
+func (e *Exporter) ensureTable(
+	ctx context.Context, client bigQueryClient, table string, schema bigquery.Schema,
+) error {
 	e.initMu.Lock()
 	_, done := e.ensured[table]
 	e.initMu.Unlock()
@@ -270,7 +272,9 @@ func (e *Exporter) buildRows(events []exporter.ExportableEvent) (rowBatch, error
 	batchNumber := e.batches.Add(1)
 
 	for position, event := range events {
-		row, rowType, err := e.buildRow(event, rowPlace{instance: e.instanceID(), batch: batchNumber, position: position})
+		place := rowPlace{instance: e.instanceID(), batch: batchNumber, position: position}
+
+		row, rowType, err := e.buildRow(event, place)
 		if err != nil {
 			return rowBatch{}, err
 		}
@@ -297,7 +301,7 @@ func (e *Exporter) buildRows(events []exporter.ExportableEvent) (rowBatch, error
 // buildRow converts a single exportable event into a BigQuery row and reports
 // the event type it belongs to. The returned event type is empty for events
 // this exporter does not handle.
-func (e *Exporter) buildRow(event exporter.ExportableEvent, place rowPlace) (rowSaver, string, error) {
+func (*Exporter) buildRow(event exporter.ExportableEvent, place rowPlace) (rowSaver, string, error) {
 	switch evt := event.(type) {
 	case *exporter.FeatureEvent:
 		row, err := featureEventRow(evt, place)

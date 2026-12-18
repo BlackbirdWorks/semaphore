@@ -32,6 +32,9 @@ const usageFlagA = "flag-a"
 // usageTenant is the value of a test record that several rows share.
 const usageTenant = "tenant"
 
+// maskedInsertID stands for the insert id of a feature or tracking row, which holds the random id of the exporter.
+const maskedInsertID = "<insert-id>"
+
 const (
 	fakeProject        = "fake-project"
 	datasetsPath       = "POST /projects/fake-project/datasets"
@@ -273,7 +276,7 @@ func maskInstance(batches [][]sentRow) [][]sentRow {
 			if row.JSON[rowKind] == "usage" {
 				row.InsertID = "<usage-id>"
 			} else {
-				row.InsertID = "<insert-id>"
+				row.InsertID = maskedInsertID
 			}
 
 			masked[i][col] = row
@@ -344,7 +347,7 @@ func TestExporter_Export(t *testing.T) {
 			name: "a feature event", events: []exporter.ExportableEvent{feature}, table: featureTable, status: ok,
 			wantLines: []string{insertFeature},
 			wantRows: map[string][][]sentRow{insertFeature: {{{
-				InsertID: "<insert-id>",
+				InsertID: maskedInsertID,
 				JSON: map[string]any{
 					"kind":          fixtures.KindFeature,
 					"context_kind":  fixtures.ContextKindUser,
@@ -364,7 +367,7 @@ func TestExporter_Export(t *testing.T) {
 			name: "a tracking event", events: []exporter.ExportableEvent{tracking}, table: trackingTable, status: ok,
 			wantLines: []string{insertTracking},
 			wantRows: map[string][][]sentRow{insertTracking: {{{
-				InsertID: "<insert-id>",
+				InsertID: maskedInsertID,
 				JSON: map[string]any{
 					"kind":               fixtures.KindTracking,
 					"context_kind":       fixtures.ContextKindUser,

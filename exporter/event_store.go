@@ -293,7 +293,7 @@ func (e *memoryEventStore[T]) ProcessPendingEvents(
 // the limit moved the offset past the batch while it was out (it spares the events in flight, not the offset), the
 // events after prevOffset up to the end of the batch are gone, and the caller counts them as dropped.
 // WARNING: please call this function only in a function that has locked the mutex first.
-func (e *memoryEventStore[T]) failedBatchLostLocked(currentConsumer *consumer, prevOffset int64) int64 {
+func (*memoryEventStore[T]) failedBatchLostLocked(currentConsumer *consumer, prevOffset int64) int64 {
 	return max(min(currentConsumer.Offset, currentConsumer.inFlight)-prevOffset, 0)
 }
 
@@ -648,21 +648,21 @@ func (e *memoryEventStore[T]) evictLaggardsLocked() int64 {
 
 	moved := false
 
-	for _, c := range e.consumers {
+	for _, laggard := range e.consumers {
 		// the oldest event of a batch that is being exported is not given up: it stays until the batch ends
-		if c.Offset != lowest || c.Offset >= oldest {
+		if laggard.Offset != lowest || laggard.Offset >= oldest {
 			continue
 		}
 
 		switch {
-		case oldest > c.inFlight:
-			c.Offset = oldest
+		case oldest > laggard.inFlight:
+			laggard.Offset = oldest
 			evicted++
 			moved = true
-		case c.pullsAll:
+		case laggard.pullsAll:
 			// the consumer exports all its backlog in one call: sparing it would pin the whole store behind a stuck
 			// exporter. The event is not counted now: the call settles it (delivered, or counted when it fails).
-			c.Offset = oldest
+			laggard.Offset = oldest
 			moved = true
 		}
 	}

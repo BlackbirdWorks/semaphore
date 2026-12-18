@@ -438,8 +438,8 @@ func TestWriter_Write_ReusedWriterKeepsTheDefaultsOfEachKind(t *testing.T) {
 		events func() []exporter.ExportableEvent
 		prefix string
 	}{
-		{"feature", featureEvents, prefixVariation},
-		{"usage", usageEvents, "flag-usage-"},
+		{kindFeature, featureEvents, prefixVariation},
+		{kindUsage, usageEvents, "flag-usage-"},
 		{"feature again", featureEvents, prefixVariation},
 	}
 
