@@ -74,11 +74,12 @@ var (
 	// ErrNilClient is returned when the client is nil.
 	ErrNilClient = errors.New("redis segment: nil client")
 
-	errNegativeTimeout = errors.New("timeout must not be negative")
-	errNegativeMaxID   = errors.New("max id bytes must not be negative")
-	errInvalidName     = errors.New("invalid segment name")
-	errInvalidLayout   = errors.New("invalid layout: want set or keys")
-	errInvalidMissing  = errors.New("invalid missingKey: want unknown or notMember")
+	errNegativeTimeout     = errors.New("timeout must not be negative")
+	errNegativeMaxID       = errors.New("max id bytes must not be negative")
+	errDeploymentPrimaries = errors.New("the cluster deployment and the finder of the primary go together")
+	errInvalidName         = errors.New("invalid segment name")
+	errInvalidLayout       = errors.New("invalid layout: want set or keys")
+	errInvalidMissing      = errors.New("invalid missingKey: want unknown or notMember")
 )
 
 // LookupError is returned by Contains when at least one lookup could not be answered. It holds the class of the

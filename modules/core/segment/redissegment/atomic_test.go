@@ -548,7 +548,7 @@ func TestContainsAtomicCheckOnACluster(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			tt.opts.Deployment = redissegment.DeploymentCluster
+			tt.opts.Deployment, tt.opts.Primaries = redissegment.DeploymentCluster, noPrimaries{}
 
 			prov, err := redissegment.New(tt.store, &tt.opts)
 			require.NoError(t, err)
@@ -605,14 +605,15 @@ func TestContainsAtomicCheckFailures(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			deployment := redissegment.DeploymentStandalone
+			deployment, primaries := redissegment.DeploymentStandalone, redissegment.PrimaryFinder(nil)
 			if tt.cluster {
-				deployment = redissegment.DeploymentCluster
+				deployment, primaries = redissegment.DeploymentCluster, noPrimaries{}
 			}
 
 			prov, err := redissegment.New(
 				tt.store, &redissegment.Options{
-					MissingKey: redissegment.MissingUnknown, Segments: segs, Deployment: deployment,
+					MissingKey: redissegment.MissingUnknown, Segments: segs,
+					Deployment: deployment, Primaries: primaries,
 				},
 			)
 			require.NoError(t, err)
@@ -1138,4 +1139,13 @@ func TestDocumentedDefaults(t *testing.T) {
 			})
 		})
 	}
+}
+
+var errNoPrimaries = errors.New("no primaries in this test")
+
+// noPrimaries is the finder of a cluster whose primaries are never asked: these rows read no snapshot.
+type noPrimaries struct{}
+
+func (noPrimaries) MasterForKey(context.Context, string) (*redis.Client, error) {
+	return nil, errNoPrimaries
 }

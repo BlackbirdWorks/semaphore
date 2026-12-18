@@ -1120,3 +1120,110 @@ func TestUniversal_Describe(t *testing.T) {
 		})
 	}
 }
+
+// TestNewUniversal_SameKindAsGoRedis: for each combination of settings that decides the kind, the client of
+// NewUniversal is of the same go-redis type as the client of redis.NewUniversalClient.
+func TestNewUniversal_SameKindAsGoRedis(t *testing.T) {
+	t.Parallel()
+
+	const (
+		first  = "127.0.0.1:1" // never dialed: go-redis connects on the first command
+		second = "127.0.0.1:2"
+	)
+
+	tests := []struct {
+		opts *redis.UniversalOptions
+		name string
+	}{
+		{name: "no address", opts: &redis.UniversalOptions{}},
+		{name: "one address", opts: &redis.UniversalOptions{Addrs: []string{first}}},
+		{name: "two addresses", opts: &redis.UniversalOptions{Addrs: []string{first, second}}},
+		{name: "cluster mode, one address", opts: &redis.UniversalOptions{Addrs: []string{first}, IsClusterMode: true}},
+		{name: "cluster mode, no address", opts: &redis.UniversalOptions{IsClusterMode: true}},
+		{name: "master name", opts: &redis.UniversalOptions{Addrs: []string{first}, MasterName: "m"}},
+		{
+			name: "master name, two addresses",
+			opts: &redis.UniversalOptions{Addrs: []string{first, second}, MasterName: "m"},
+		},
+		{
+			name: "master name, cluster mode",
+			opts: &redis.UniversalOptions{Addrs: []string{first}, MasterName: "m", IsClusterMode: true},
+		},
+		{
+			name: "master name, route by latency",
+			opts: &redis.UniversalOptions{Addrs: []string{first}, MasterName: "m", RouteByLatency: true},
+		},
+		{
+			name: "master name, route randomly",
+			opts: &redis.UniversalOptions{Addrs: []string{first}, MasterName: "m", RouteRandomly: true},
+		},
+		{
+			name: "route randomly, no master name",
+			opts: &redis.UniversalOptions{Addrs: []string{first}, RouteRandomly: true},
+		},
+		{
+			name: "route by latency, two addresses",
+			opts: &redis.UniversalOptions{Addrs: []string{first, second}, RouteByLatency: true},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			wantOpts, gotOpts := *tt.opts, *tt.opts
+			want := redis.NewUniversalClient(&wantOpts)
+			got := redissegment.NewUniversal(&gotOpts)
+
+			t.Cleanup(func() { _ = want.Close(); _ = got.Close() })
+
+			assert.Equal(t, fmt.Sprintf("%T", want), fmt.Sprintf("%T", got.UniversalClient))
+			// the settings of a cluster client are the ones go-redis builds for it
+			assert.Equal(t, strings.Contains(fmt.Sprintf("%T", want), "ClusterClient"), got.Cluster() != nil)
+		})
+	}
+}
+
+// TestNewDeploymentAndPrimariesAgree: a provider for a cluster needs the finder of the primary, and a finder of the
+// primary means a cluster. A half-stated cluster is refused and not run as one server.
+func TestNewDeploymentAndPrimariesAgree(t *testing.T) {
+	t.Parallel()
+
+	const addr = "127.0.0.1:1"
+
+	tests := []struct {
+		settings *redis.UniversalOptions
+		mutate   func(*redissegment.Options)
+		name     string
+	}{
+		{
+			name:     "cluster deployment without primaries",
+			settings: &redis.UniversalOptions{Addrs: []string{addr, addr}},
+			mutate:   func(o *redissegment.Options) { o.Primaries = nil },
+		},
+		{
+			name:     "primaries without the cluster deployment",
+			settings: &redis.UniversalOptions{Addrs: []string{addr, addr}},
+			mutate:   func(o *redissegment.Options) { o.Deployment = redissegment.DeploymentStandalone },
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			tt.settings.ContextTimeoutEnabled = true
+			client := redissegment.NewUniversal(tt.settings)
+
+			t.Cleanup(func() { _ = client.Close() })
+
+			var opts redissegment.Options
+
+			client.Describe(&opts)
+			tt.mutate(&opts)
+
+			_, err := redissegment.New(client, &opts)
+			require.ErrorIs(t, err, redissegment.ErrInvalidOptions)
+		})
+	}
+}

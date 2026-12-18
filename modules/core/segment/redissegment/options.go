@@ -126,11 +126,15 @@ type Options struct {
 	// Deployment is how the client is deployed. Zero means DeploymentStandalone. New cannot tell a cluster client from
 	// a node client, so a caller that makes its own cluster client must set DeploymentCluster and Primaries: left at
 	// the zero value, the provider sends the commands of one server and a cluster answers a call with several keys with
-	// a cross-slot error. [Dial] and [Universal.Describe] set both.
+	// a cross-slot error. [Dial] and [Universal.Describe] set both, and New refuses one without the other.
 	Deployment Deployment
 }
 
 func (o *Options) validate() error {
+	if (o.Deployment == DeploymentCluster) != (o.Primaries != nil) {
+		return fmt.Errorf("%w: %w", ErrInvalidOptions, errDeploymentPrimaries)
+	}
+
 	if o.Timeout < 0 {
 		return fmt.Errorf("%w: %w", ErrInvalidOptions, errNegativeTimeout)
 	}
