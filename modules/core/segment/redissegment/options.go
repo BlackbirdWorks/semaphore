@@ -1,8 +1,11 @@
 package redissegment
 
 import (
+	"context"
 	"fmt"
 	"time"
+
+	"github.com/redis/go-redis/v9"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
@@ -11,23 +14,23 @@ import (
 // The layouts, the keys and the limits of package redisproto, which the two Redis-protocol providers share.
 type (
 	// Layout is how the members of a segment are stored.
-	Layout = redisproto.Layout
+	Layout = segment.Layout
 	// MissingKey is what a lookup of a set segment becomes when the key of the set does not exist.
-	MissingKey = redisproto.MissingKey
+	MissingKey = segment.MissingKey
 	// SegmentOptions says where the members of one segment are.
 	SegmentOptions = redisproto.SegmentOptions
 )
 
 const (
 	// LayoutSet stores the members in one set (SMISMEMBER).
-	LayoutSet = redisproto.LayoutSet
+	LayoutSet = segment.LayoutSet
 	// LayoutKeys stores one key per member (EXISTS).
-	LayoutKeys = redisproto.LayoutKeys
+	LayoutKeys = segment.LayoutKeys
 
 	// MissingUnknown answers Unknown for a missing set key.
-	MissingUnknown = redisproto.MissingUnknown
+	MissingUnknown = segment.MissingUnknown
 	// MissingNotMember answers NotMember for a missing set key. It is the default.
-	MissingNotMember = redisproto.MissingNotMember
+	MissingNotMember = segment.MissingNotMember
 
 	// DefaultTimeout is the per-call timeout when Options.Timeout is zero.
 	DefaultTimeout = redisproto.DefaultTimeout
@@ -54,8 +57,44 @@ func DefaultKey(prefix, name string, layout Layout) string {
 // [redisproto.MinSocketTimeout]).
 const MinSocketTimeout = redisproto.MinSocketTimeout
 
+// Deployment is how the Redis servers behind the client are deployed. The zero value means that the caller did not
+// state it: New refuses it, as it cannot tell a cluster client from a node client.
+type Deployment uint8
+
+const (
+	_ Deployment = iota
+	// DeploymentStandalone is one server.
+	DeploymentStandalone
+	// DeploymentSentinel is a failover set that go-redis reaches through sentinels. The provider treats it as one
+	// server: the client follows the primary.
+	DeploymentSentinel
+	// DeploymentCluster is a cluster: a transaction is one key, so each set is a transaction of its own.
+	DeploymentCluster
+)
+
+// PrimaryFinder is what a cluster client of go-redis gives to find the primary of a key.
+type PrimaryFinder interface {
+	MasterForKey(ctx context.Context, key string) (*redis.Client, error)
+}
+
+// SocketTimeouts are the timeouts that a go-redis client reports for its connections, as [Options.Sockets] checks them.
+type SocketTimeouts struct {
+	// ContextTimeoutEnabled is the setting of the client of the same name.
+	ContextTimeoutEnabled bool
+	// Read, Write and Dial are the timeouts of the client, as the client reports them.
+	Read, Write, Dial time.Duration
+}
+
 // Options configures a Provider.
 type Options struct {
+	// Primaries (optional) finds the primary of a key. With it, every read of a snapshot goes to the primary of the
+	// slot of its key, as a cluster client may route a read to a replica. Set it for DeploymentCluster, with the
+	// cluster client.
+	Primaries PrimaryFinder
+	// Sockets (optional) is what the client reports of its timeouts. With it, New refuses a client that ignores the
+	// deadline of the context or has a socket timeout that is negative or too short, see [MinSocketTimeout]. Nil
+	// means no check: the caller made the client.
+	Sockets *SocketTimeouts
 	// Segments maps a segment name to where its members are. A lookup of a segment that is not here stays Unknown:
 	// a flag can never choose a key.
 	Segments map[string]SegmentOptions
@@ -68,8 +107,8 @@ type Options struct {
 	// answered as a non-member, which matches no state of the set, and the resolver may cache the answer. The check
 	// applies only to MissingUnknown (MissingNotMember has no key check) and to the set layout. It needs the
 	// MULTI and EXEC commands (an ACL user needs +multi +exec); on a cluster each set is a transaction of its
-	// own, so a call with several sets is one round trip for each set, at most eight at the same time. A client
-	// without a TxPipelined method gets no check: [Provider.AtomicExistence] says so.
+	// own, so a call with several sets is one round trip for each set, at most eight at the same time. Without
+	// the check [Provider.AtomicExistence] says so.
 	Atomic *bool
 	// KeyPrefix is the default prefix of the keys. Empty means DefaultKeyPrefix.
 	KeyPrefix string
@@ -86,9 +125,31 @@ type Options struct {
 	// a cluster call is still one pipeline. It needs the permission to run the script commands. It has no effect
 	// when Atomic is false or MissingKey is not MissingUnknown (no existence check is sent then).
 	Script bool
+	// Deployment is how the client is deployed, and it must be set: New refuses the zero value with ErrInvalidOptions,
+	// as it cannot tell a cluster client from a node client. A caller that makes its own cluster client sets
+	// DeploymentCluster and Primaries; any other client sets DeploymentStandalone or DeploymentSentinel. [Dial] and
+	// [Universal.Describe] set it, and New refuses DeploymentCluster without Primaries and Primaries without it.
+	Deployment Deployment
+}
+
+func (o *Options) validateDeployment() error {
+	if o.Deployment < DeploymentStandalone || o.Deployment > DeploymentCluster {
+		return fmt.Errorf("%w: %w", ErrInvalidOptions, errDeploymentUnset)
+	}
+
+	if (o.Deployment == DeploymentCluster) != (o.Primaries != nil) {
+		return fmt.Errorf("%w: %w", ErrInvalidOptions, errDeploymentPrimaries)
+	}
+
+	return nil
 }
 
 func (o *Options) validate() error {
+	err := o.validateDeployment()
+	if err != nil {
+		return err
+	}
+
 	if o.Timeout < 0 {
 		return fmt.Errorf("%w: %w", ErrInvalidOptions, errNegativeTimeout)
 	}

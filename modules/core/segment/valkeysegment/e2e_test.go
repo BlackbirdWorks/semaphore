@@ -854,7 +854,8 @@ func loadProviders() []loadProvider {
 				prov, err := redissegment.Dial(
 					&redis.UniversalOptions{Addrs: []string{srv.address}},
 					&redissegment.Options{
-						Timeout: timeout,
+						Deployment: redissegment.DeploymentStandalone,
+						Timeout:    timeout,
 						Segments: map[string]redissegment.SegmentOptions{
 							segBeta: {Key: keyBeta}, segFlags: {Layout: redissegment.LayoutKeys, Key: flagPrefix},
 						},

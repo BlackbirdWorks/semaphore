@@ -160,6 +160,7 @@ func TestSegmentsThatDifferInMissingKeyAreOnePipeline(t *testing.T) {
 			counts := countMix(every)
 
 			opts := tt.opts
+			opts.Deployment = redissegment.DeploymentStandalone
 			opts.Segments = rig.segs
 
 			prov, err := redissegment.New(store, &opts)

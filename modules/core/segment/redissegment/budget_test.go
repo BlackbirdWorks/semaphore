@@ -96,6 +96,7 @@ func TestProvider_Contains_BudgetOwner(t *testing.T) {
 				store := &fakeStore{sets: map[string]map[string]bool{keyBeta: {idAlice: true}}}
 				backend := newFaultBackend(store)
 				prov := newProvider(t, store, &redissegment.Options{
+					Deployment: redissegment.DeploymentStandalone,
 					MissingKey: redissegment.MissingUnknown, Timeout: time.Minute,
 					Segments: map[string]redissegment.SegmentOptions{segBeta: {VersionKey: keyBeta + ":version"}},
 				})
@@ -141,6 +142,7 @@ func TestProvider_Contains_CallerDeadlineBeforeItsContext(t *testing.T) {
 		exec: func(context.Context) error { return timeoutError{} },
 	}
 	prov := newProvider(t, store, &redissegment.Options{
+		Deployment: redissegment.DeploymentStandalone,
 		MissingKey: redissegment.MissingUnknown, Segments: twoSegments(), Timeout: time.Minute,
 	})
 
@@ -171,6 +173,7 @@ func TestProvider_Version_ShutdownDuringTheCall(t *testing.T) {
 	}
 
 	prov = newProvider(t, store, &redissegment.Options{
+		Deployment: redissegment.DeploymentStandalone,
 		MissingKey: redissegment.MissingUnknown, Timeout: time.Minute,
 		Segments: map[string]redissegment.SegmentOptions{segBeta: {VersionKey: keyBeta + ":version"}},
 	})

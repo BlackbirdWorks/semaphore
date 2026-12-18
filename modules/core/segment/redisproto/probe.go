@@ -4,6 +4,8 @@ import (
 	"maps"
 	"slices"
 	"strings"
+
+	"github.com/blackbirdworks/semaphore/modules/core/segment"
 )
 
 // MaxInitProbes is the most namespaces that Init probes, the set and the keys layouts together: a provider with
@@ -49,7 +51,7 @@ func ProbeKeys(segs map[string]SegmentOptions) ([]string, []string) {
 				continue // the same key under two rules is probed once
 			}
 
-			if cfg.Layout == LayoutKeys {
+			if cfg.Layout == segment.LayoutKeys {
 				members = append(members, probe)
 			} else {
 				sets = append(sets, probe)
@@ -63,8 +65,8 @@ func ProbeKeys(segs map[string]SegmentOptions) ([]string, []string) {
 // probeOf is the namespace of a segment, the key that Init probes for it, and its class: the layout, and for a set the
 // rule for a missing key (only a set that says unknown has its key checked).
 func probeOf(cfg *SegmentOptions) (string, string, string) {
-	if cfg.Layout == LayoutKeys {
-		return cfg.Key, cfg.Key + ProbeID, string(LayoutKeys)
+	if cfg.Layout == segment.LayoutKeys {
+		return cfg.Key, cfg.Key + ProbeID, string(segment.LayoutKeys)
 	}
 
 	namespace := cfg.Key
@@ -100,7 +102,7 @@ func SnapshotProbes(segs map[string]SegmentOptions, budget int) []SnapshotProbe 
 			continue
 		}
 
-		if cfg.Layout == LayoutSet {
+		if cfg.Layout == segment.LayoutSet {
 			add(SnapshotProbe{Name: CommandSScan, Key: cfg.Key})
 		}
 
@@ -123,7 +125,7 @@ func PlanProbes(
 	rules := map[string]bool{}
 
 	for _, cfg := range segs {
-		if cfg.Layout != LayoutKeys {
+		if cfg.Layout != segment.LayoutKeys {
 			rules[string(cfg.MissingKey)] = true
 		}
 	}

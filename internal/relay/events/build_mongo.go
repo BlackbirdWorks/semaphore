@@ -10,8 +10,8 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter/mongoexporter"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/mongostore"
-	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/relay/storebuild"
+	"github.com/blackbirdworks/semaphore/pkgs/cloudtimeout"
 	"github.com/blackbirdworks/semaphore/pkgs/storename"
 )
 
@@ -88,7 +88,7 @@ func (b Builder) mongoExporter(
 	}
 
 	// a read waits at most as long as a write: the request timeout of the connection, or the default of the writer
-	readTimeout := cmp.Or(requestTimeout(mongoConn.Timeouts), storekit.DefaultCloudRequestTimeout)
+	readTimeout := cmp.Or(requestTimeout(mongoConn.Timeouts), cloudtimeout.Default)
 
 	built := &mongoexporter.Exporter{
 		Dial: func() (mongoexporter.Database, error) {

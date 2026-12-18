@@ -6,6 +6,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
+	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 )
 
@@ -33,10 +34,10 @@ func FuzzDefaultKey(f *testing.F) {
 			t.Skip()
 		}
 
-		setLeft := redisproto.DefaultKey(prefix, left, redisproto.LayoutSet)
-		setRight := redisproto.DefaultKey(prefix, right, redisproto.LayoutSet)
-		keysLeft := redisproto.DefaultKey(prefix, left, redisproto.LayoutKeys)
-		keysRight := redisproto.DefaultKey(prefix, right, redisproto.LayoutKeys)
+		setLeft := redisproto.DefaultKey(prefix, left, segment.LayoutSet)
+		setRight := redisproto.DefaultKey(prefix, right, segment.LayoutSet)
+		keysLeft := redisproto.DefaultKey(prefix, left, segment.LayoutKeys)
+		keysRight := redisproto.DefaultKey(prefix, right, segment.LayoutKeys)
 
 		assert.Equal(t, left == right, setLeft == setRight, "set keys of %q and %q", left, right)
 		assert.NotEqual(t, setLeft, keysLeft, "a set key and a keys prefix are the same for %q", left)

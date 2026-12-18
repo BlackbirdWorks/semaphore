@@ -12,8 +12,8 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/usagefold"
-	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/pkgs/cloudtimeout"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
@@ -72,7 +72,7 @@ type Exporter struct {
 	DailyRetention    time.Duration
 	LastUsedRetention time.Duration
 	// Timeout bounds the database calls of one flush, the check of the indexes included. Zero means
-	// [storekit.DefaultCloudRequestTimeout].
+	// [cloudtimeout.Default].
 	Timeout time.Duration
 	// CloseTimeout bounds the wait of Close for the client to disconnect (the driver can take as long as its connect
 	// timeout on a server that does not answer, or as long as its heartbeat interval when the monitor misses the
@@ -176,7 +176,7 @@ func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent
 
 func (e *Exporter) timeout() time.Duration {
 	if e.Timeout <= 0 {
-		return storekit.DefaultCloudRequestTimeout
+		return cloudtimeout.Default
 	}
 
 	return e.Timeout

@@ -7,10 +7,10 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
-	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/pkgs/cloudtimeout"
+	"github.com/blackbirdworks/semaphore/pkgs/replycode"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/redisstore"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/replycode"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
@@ -37,7 +37,7 @@ func openRedisStore(dialer func() (redis.UniversalClient, error), keyPrefix stri
 		usageStore, err := redisstore.New(
 			reader.client,
 			redisstore.WithKeyPrefix(keyPrefix),
-			redisstore.WithReadTimeout(storekit.DefaultCloudRequestTimeout),
+			redisstore.WithReadTimeout(cloudtimeout.Default),
 		)
 		if err != nil {
 			reader.Close()

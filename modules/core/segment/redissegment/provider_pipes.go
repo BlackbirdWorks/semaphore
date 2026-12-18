@@ -16,7 +16,7 @@ import (
 // The commands are built first and added to a pipeline, or to a transaction, when the call runs.
 type pipes struct {
 	client Client
-	tx     txClient
+	tx     Client
 	err    error          // the error of exec, as the client gave it
 	main   []*redis.Cmd   // the commands of the one pipeline, or the ones that are not a set segment
 	sets   [][]*redis.Cmd // the commands of each set segment that is a transaction of its own

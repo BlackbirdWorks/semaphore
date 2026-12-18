@@ -10,8 +10,8 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter/valkeyexporter"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
-	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/valkeydial"
+	"github.com/blackbirdworks/semaphore/pkgs/cloudtimeout"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/valkeystore"
 )
@@ -139,7 +139,7 @@ func openValkeyStore(dialer func() (valkey.Client, error), keyPrefix string) ope
 		store, err := valkeystore.New(
 			client,
 			valkeystore.WithKeyPrefix(keyPrefix),
-			valkeystore.WithReadTimeout(storekit.DefaultCloudRequestTimeout),
+			valkeystore.WithReadTimeout(cloudtimeout.Default),
 		)
 		if err != nil {
 			client.Close()

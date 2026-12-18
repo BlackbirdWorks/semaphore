@@ -5,7 +5,7 @@ import (
 	"errors"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/replycode"
+	"github.com/blackbirdworks/semaphore/pkgs/replycode"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 

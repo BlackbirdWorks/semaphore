@@ -231,7 +231,10 @@ func e2eProvider(t *testing.T, srv *server, opts *redissegment.Options) *redisse
 	t.Helper()
 
 	if opts == nil {
-		opts = &redissegment.Options{MissingKey: redissegment.MissingUnknown}
+		opts = &redissegment.Options{
+			Deployment: redissegment.DeploymentStandalone,
+			MissingKey: redissegment.MissingUnknown,
+		}
 	}
 
 	if opts.Timeout == 0 {
@@ -286,6 +289,7 @@ func e2eContains(t *testing.T, image string) {
 			name:    "missing key is unknown",
 			lookups: []segment.Lookup{lk(segGhost, idAlice)},
 			opts: &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: redissegment.MissingUnknown,
 				Segments:   map[string]redissegment.SegmentOptions{segGhost: {}},
 			},
@@ -295,6 +299,7 @@ func e2eContains(t *testing.T, image string) {
 			name:    "missing key is not member on request",
 			lookups: []segment.Lookup{lk(segGhost, idAlice)},
 			opts: &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: redissegment.MissingNotMember,
 				Segments:   map[string]redissegment.SegmentOptions{segGhost: {}},
 			},
@@ -337,7 +342,11 @@ func TestE2EOneRoundTrip(t *testing.T) {
 		lookups[i] = lk(segBeta, "id"+strconv.Itoa(i))
 	}
 
-	prov := e2eProvider(t, srv, &redissegment.Options{MissingKey: redissegment.MissingUnknown})
+	prov := e2eProvider(
+		t,
+		srv,
+		&redissegment.Options{Deployment: redissegment.DeploymentStandalone, MissingKey: redissegment.MissingUnknown},
+	)
 
 	// a new connection sends its handshake in pipelines: warm the pool with one call before counting
 	require.NoError(t, prov.Contains(ctx, []segment.Lookup{lk(segBeta, "warm")}))
@@ -371,7 +380,11 @@ func TestE2EServerStopped(t *testing.T) {
 	prov := e2eProvider(
 		t,
 		srv,
-		&redissegment.Options{MissingKey: redissegment.MissingUnknown, Timeout: 2 * time.Second},
+		&redissegment.Options{
+			Deployment: redissegment.DeploymentStandalone,
+			MissingKey: redissegment.MissingUnknown,
+			Timeout:    2 * time.Second,
+		},
 	)
 	before := []segment.Lookup{lk(segBeta, idAlice)}
 	require.NoError(t, prov.Contains(ctx, before))
@@ -445,6 +458,7 @@ func TestE2ETimeout(t *testing.T) {
 	t.Cleanup(func() { _ = client.Close() })
 
 	prov, err := redissegment.New(client, &redissegment.Options{
+		Deployment: redissegment.DeploymentStandalone,
 		MissingKey: redissegment.MissingUnknown,
 		Timeout:    50 * time.Millisecond,
 		Segments:   map[string]redissegment.SegmentOptions{segBeta: {}},
@@ -471,7 +485,11 @@ func TestE2ESwapWhileLookups(t *testing.T) {
 	prov := e2eProvider(
 		t,
 		srv,
-		&redissegment.Options{MissingKey: redissegment.MissingUnknown, Timeout: 5 * time.Second},
+		&redissegment.Options{
+			Deployment: redissegment.DeploymentStandalone,
+			MissingKey: redissegment.MissingUnknown,
+			Timeout:    5 * time.Second,
+		},
 	)
 
 	const swaps = 100
@@ -558,6 +576,7 @@ func TestE2EEngine(t *testing.T) {
 	require.NoError(t, srv.client.SAdd(ctx, "semaphore:segment:{blocked}", "mallory").Err())
 
 	provider, err := redissegment.New(srv.client, &redissegment.Options{
+		Deployment: redissegment.DeploymentStandalone,
 		MissingKey: redissegment.MissingUnknown,
 		Timeout:    2 * time.Second,
 		Segments: map[string]redissegment.SegmentOptions{
@@ -704,6 +723,7 @@ func TestE2ECallEndings(t *testing.T) {
 			require.NoError(t, srv.client.SAdd(context.Background(), "semaphore:segment:{beta}", idAlice).Err())
 
 			prov := e2eProvider(t, srv, &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: redissegment.MissingUnknown, Observer: counters, Timeout: tt.timeout,
 			})
 
@@ -927,12 +947,13 @@ func TestE2ECluster(t *testing.T) {
 			{name: modeScript, script: true},
 		} {
 			atomicTx := mode.name
-			prov, err := redissegment.New(
-				client,
-				&redissegment.Options{
-					MissingKey: redissegment.MissingUnknown, Segments: segs, Atomic: mode.atomic, Script: mode.script,
-				},
-			)
+			opts := &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
+				MissingKey: redissegment.MissingUnknown, Segments: segs, Atomic: mode.atomic, Script: mode.script,
+			}
+			opts.Deployment, opts.Primaries = redissegment.DeploymentCluster, client
+
+			prov, err := redissegment.New(client, opts)
 			require.NoError(t, err)
 
 			lookups := []segment.Lookup{
@@ -958,11 +979,15 @@ func TestE2ECluster(t *testing.T) {
 		t.Parallel()
 
 		live := "semaphore:segment:{swap}"
-		prov, err := redissegment.New(client, &redissegment.Options{
+		opts := &redissegment.Options{
+			Deployment: redissegment.DeploymentStandalone,
 			MissingKey: redissegment.MissingUnknown,
 			Script:     true, Timeout: 5 * time.Second,
 			Segments: map[string]redissegment.SegmentOptions{"swap": {}},
-		})
+		}
+		opts.Deployment, opts.Primaries = redissegment.DeploymentCluster, client
+
+		prov, err := redissegment.New(client, opts)
 		require.NoError(t, err)
 
 		require.NoError(t, client.SAdd(ctx, live, "stable").Err())
@@ -1013,7 +1038,10 @@ func newSnapEnv(tb testing.TB, srv *server, id int64) *snapEnv {
 		segs[name] = redissegment.SegmentOptions{Key: env.setKey(name), VersionKey: env.prefix + name + ":version"}
 	}
 
-	prov, err := redissegment.New(srv.client, &redissegment.Options{Segments: segs, Timeout: 5 * time.Second})
+	prov, err := redissegment.New(
+		srv.client,
+		&redissegment.Options{Deployment: redissegment.DeploymentStandalone, Segments: segs, Timeout: 5 * time.Second},
+	)
 	require.NoError(tb, err)
 
 	env.prov = prov
@@ -1151,7 +1179,14 @@ func TestInitRefusesAUserWithoutTheSnapshotCommands(t *testing.T) {
 
 				t.Cleanup(func() { _ = client.Close() })
 
-				prov, err := redissegment.New(client, &redissegment.Options{Segments: segs, Timeout: 5 * time.Second})
+				prov, err := redissegment.New(
+					client,
+					&redissegment.Options{
+						Deployment: redissegment.DeploymentStandalone,
+						Segments:   segs,
+						Timeout:    5 * time.Second,
+					},
+				)
 				require.NoError(t, err)
 
 				err = prov.Init(ctx)

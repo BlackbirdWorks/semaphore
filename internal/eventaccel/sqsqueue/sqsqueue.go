@@ -1,4 +1,6 @@
-package eventaccel
+// Package sqsqueue is the adapter of the event accelerator for an AWS SQS queue: it reads the notifications of the
+// queue and deletes them once the accelerator has handled them.
+package sqsqueue
 
 import (
 	"context"
@@ -9,6 +11,8 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	"github.com/aws/aws-sdk-go-v2/service/sqs/types"
+
+	"github.com/blackbirdworks/semaphore/internal/eventaccel"
 )
 
 const (
@@ -20,10 +24,10 @@ const (
 )
 
 // ErrDeleteFailed is the error of a delete that the queue answered but did not do for some of the messages.
-var ErrDeleteFailed = errors.New("eventaccel: the queue did not delete some messages")
+var ErrDeleteFailed = errors.New("sqsqueue: the queue did not delete some messages")
 
-// SQS is the part of the SQS client that the queue uses; the client of the SDK is one.
-type SQS interface {
+// Client is the part of the SQS client that the queue uses; the client of the SDK is one.
+type Client interface {
 	ReceiveMessage(
 		ctx context.Context, in *sqs.ReceiveMessageInput, opts ...func(*sqs.Options),
 	) (*sqs.ReceiveMessageOutput, error)
@@ -32,21 +36,21 @@ type SQS interface {
 	) (*sqs.DeleteMessageBatchOutput, error)
 }
 
-// SQSQueue is a [Queue] on an SQS queue.
-type SQSQueue struct {
-	client SQS
+// Queue is a [eventaccel.Queue] on an SQS queue.
+type Queue struct {
+	client Client
 	url    string
 }
 
-var _ Queue = (*SQSQueue)(nil)
+var _ eventaccel.Queue = (*Queue)(nil)
 
-// NewSQSQueue returns the queue at queueURL, read with client.
-func NewSQSQueue(client SQS, queueURL string) *SQSQueue {
-	return &SQSQueue{client: client, url: queueURL}
+// New returns the queue at queueURL, read with client.
+func New(client Client, queueURL string) *Queue {
+	return &Queue{client: client, url: queueURL}
 }
 
 // Receive long polls the queue for up to ten messages.
-func (q *SQSQueue) Receive(ctx context.Context) ([]Message, error) {
+func (q *Queue) Receive(ctx context.Context) ([]eventaccel.Message, error) {
 	out, err := q.client.ReceiveMessage(ctx, &sqs.ReceiveMessageInput{
 		QueueUrl: aws.String(q.url), MaxNumberOfMessages: batchSize, WaitTimeSeconds: longPollSeconds,
 	})
@@ -54,9 +58,9 @@ func (q *SQSQueue) Receive(ctx context.Context) ([]Message, error) {
 		return nil, fmt.Errorf("receive from the queue: %w", err)
 	}
 
-	messages := make([]Message, 0, len(out.Messages))
+	messages := make([]eventaccel.Message, 0, len(out.Messages))
 	for i := range out.Messages {
-		messages = append(messages, Message{
+		messages = append(messages, eventaccel.Message{
 			Body: aws.ToString(out.Messages[i].Body), Handle: aws.ToString(out.Messages[i].ReceiptHandle),
 		})
 	}
@@ -65,7 +69,7 @@ func (q *SQSQueue) Receive(ctx context.Context) ([]Message, error) {
 }
 
 // Delete removes the messages from the queue.
-func (q *SQSQueue) Delete(ctx context.Context, messages []Message) error {
+func (q *Queue) Delete(ctx context.Context, messages []eventaccel.Message) error {
 	entries := make([]types.DeleteMessageBatchRequestEntry, 0, len(messages))
 	for i := range messages {
 		entries = append(entries, types.DeleteMessageBatchRequestEntry{

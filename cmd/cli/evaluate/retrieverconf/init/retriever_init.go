@@ -50,7 +50,7 @@ func wrapFactoryContext[T retriever.Retriever](
 }
 
 // factoryFor returns the factory function of a retriever kind.
-func factoryFor(kind retrieverconf.RetrieverKind) (retrieverFactory, bool) {
+func factoryFor(kind retrieverconf.RetrieverKind, opts *options) (retrieverFactory, bool) {
 	factories := map[retrieverconf.RetrieverKind]retrieverFactory{
 		retrieverconf.GitHubRetriever:        wrapFactory(createGitHubRetriever),
 		retrieverconf.GitlabRetriever:        wrapFactory(createGitlabRetriever),
@@ -63,12 +63,21 @@ func factoryFor(kind retrieverconf.RetrieverKind) (retrieverFactory, bool) {
 		retrieverconf.MongoDBRetriever:       wrapFactory(createMongoDBRetriever),
 		retrieverconf.RedisRetriever:         wrapFactory(createRedisRetriever),
 		retrieverconf.AzBlobStorageRetriever: wrapFactory(createAzBlobStorageRetriever),
-		retrieverconf.PostgreSQLRetriever:    wrapFactory(createPostgreSQLRetriever),
+		retrieverconf.PostgreSQLRetriever:    postgresFactory(opts.postgresPools),
 	}
 
 	factory, ok := factories[kind]
 
 	return factory, ok
+}
+
+// postgresFactory is the factory of the PostgreSQL retriever that shares the pools, when there are any.
+func postgresFactory(pools *postgresqlretriever.PoolRegistry) retrieverFactory {
+	return wrapFactory(
+		func(c *retrieverconf.RetrieverConf, timeout time.Duration) (*postgresqlretriever.Retriever, error) {
+			return createPostgreSQLRetriever(c, timeout, pools)
+		},
+	)
 }
 
 // Option customizes InitRetriever.
@@ -104,7 +113,7 @@ func Retriever(
 		retrieverTimeout = time.Duration(conf.Timeout) * time.Millisecond
 	}
 
-	factory, exists := factoryFor(conf.Kind)
+	factory, exists := factoryFor(conf.Kind, &parsedOpts)
 	if !exists {
 		return Built{}, fmt.Errorf("%w \"%s\" is not supported", errInvalidRetrieverKind, conf.Kind)
 	}
@@ -112,10 +121,6 @@ func Retriever(
 	r, err := factory(ctx, conf, retrieverTimeout)
 	if err != nil {
 		return Built{}, err
-	}
-
-	if pg, ok := r.(*postgresqlretriever.Retriever); ok && parsedOpts.postgresPools != nil {
-		pg.Pools = parsedOpts.postgresPools
 	}
 
 	return Built{Retriever: r}, nil
@@ -273,7 +278,7 @@ func createAzBlobStorageRetriever(
 }
 
 func createPostgreSQLRetriever(
-	c *retrieverconf.RetrieverConf, _ time.Duration,
+	c *retrieverconf.RetrieverConf, _ time.Duration, pools *postgresqlretriever.PoolRegistry,
 ) (*postgresqlretriever.Retriever, error) {
-	return &postgresqlretriever.Retriever{URI: c.URI, Table: c.Table, Columns: c.Columns}, nil
+	return &postgresqlretriever.Retriever{URI: c.URI, Table: c.Table, Columns: c.Columns, Pools: pools}, nil
 }

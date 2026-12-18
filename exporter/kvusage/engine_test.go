@@ -80,6 +80,19 @@ func (c *fakeClient) Replica(context.Context) (bool, error) {
 	return false, nil
 }
 
+func (c *fakeClient) Set(_ context.Context, key, value string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+
+	if c.kv == nil {
+		c.kv = map[string]string{}
+	}
+
+	c.kv[key] = value
+
+	return nil
+}
+
 func (c *fakeClient) Get(_ context.Context, key string) (string, bool, error) {
 	if c.getFn != nil {
 		return c.getFn(key)
@@ -359,5 +372,60 @@ func wirePartialExec(client *fakeClient, execFn func([]kvusage.Op) kvusage.TxRes
 		}
 
 		return res
+	}
+}
+
+// TestEngine_Export_Announce: a client dialled with DialAnnouncer is announced on its first flush, and
+// a client dialled with Dial is not announced.
+func TestEngine_Export_Announce(t *testing.T) {
+	t.Parallel()
+
+	now := time.Date(2099, 6, 15, 12, 0, 0, 0, time.UTC)
+
+	tests := []struct {
+		name          string
+		wantKey       string
+		announcerDial bool
+	}{
+		{name: "dialled as an announcer", announcerDial: true, wantKey: "note"},
+		{name: "dialled as a plain client"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			client := newFakeClient()
+			cfg := testConfig(client, now)
+			cfg.Announce = func(ctx context.Context, conn kvusage.Announcer) error {
+				return conn.Set(ctx, "note", "retentions")
+			}
+
+			if tt.announcerDial {
+				cfg.DialAnnouncer = func() (kvusage.Announcer, error) { return client, nil }
+				cfg.Dial = nil
+			}
+
+			eng := kvusage.New()
+			events := []exporter.ExportableEvent{
+				exporter.NewUsageEvent(&exporter.UsageEventParams{
+					FlagSet: "s", Key: "a", Count: 1, LastUsed: now, WindowStart: now,
+				}),
+			}
+
+			require.NoError(t, eng.Export(t.Context(), cfg, events))
+			require.NoError(t, eng.Export(t.Context(), cfg, events))
+
+			client.mu.Lock()
+			defer client.mu.Unlock()
+
+			if tt.wantKey == "" {
+				assert.NotContains(t, client.kv, "note")
+
+				return
+			}
+
+			assert.Equal(t, "retentions", client.kv[tt.wantKey])
+		})
 	}
 }
