@@ -24,8 +24,8 @@ func TestStore_Scan_cursorPrunedBetweenScoreAndRank(t *testing.T) {
 	)
 
 	tests := []struct {
-		name    string
 		replies map[string]string
+		name    string
 	}{
 		{
 			name: "score still there, rank gone",

@@ -11,6 +11,19 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 )
 
+// the names of the calls of the client that the tests tell apart.
+const (
+	apiFlagsFrom     = "FlagsFrom"
+	apiFlagsBetween  = "FlagsBetween"
+	apiSeriesBetween = "SeriesBetween"
+	apiFlagsHourly   = "FlagsHourly"
+	apiFlagsDaily    = "FlagsDaily"
+	apiLastUsed      = "LastUsed"
+	apiUnusedSince   = "UnusedSince"
+	apiNeverUsed     = "NeverUsed"
+	apiHorizon       = "Horizon"
+)
+
 // TestClient_RetentionSource_reads: how many times a call asks the source of the retentions (a store read). A call
 // that cannot go on asks no one, a call with nothing selected makes no store call, and a call reads the note once.
 func TestClient_RetentionSource_reads(t *testing.T) {
@@ -28,47 +41,47 @@ func TestClient_RetentionSource_reads(t *testing.T) {
 	}
 
 	calls := map[string]func(ctx context.Context, c *usage.Client, sel []usage.Flag) error{
-		"FlagsBetween": func(ctx context.Context, c *usage.Client, sel []usage.Flag) error {
+		apiFlagsBetween: func(ctx context.Context, c *usage.Client, sel []usage.Flag) error {
 			_, err := c.FlagsBetween(ctx, at(15, 0, 0), at(16, 0, 0), selectors(sel)...)
 
 			return failed(err)
 		},
-		"FlagsFrom": func(ctx context.Context, c *usage.Client, sel []usage.Flag) error {
+		apiFlagsFrom: func(ctx context.Context, c *usage.Client, sel []usage.Flag) error {
 			_, err := c.FlagsFrom(ctx, at(15, 0, 0), selectors(sel)...)
 
 			return failed(err)
 		},
-		"SeriesBetween": func(ctx context.Context, c *usage.Client, sel []usage.Flag) error {
+		apiSeriesBetween: func(ctx context.Context, c *usage.Client, sel []usage.Flag) error {
 			_, err := c.SeriesBetween(ctx, at(15, 0, 0), at(16, 0, 0), usage.Hour, selectors(sel)...)
 
 			return failed(err)
 		},
-		"FlagsHourly": func(ctx context.Context, c *usage.Client, sel []usage.Flag) error {
+		apiFlagsHourly: func(ctx context.Context, c *usage.Client, sel []usage.Flag) error {
 			_, err := c.FlagsHourly(ctx, selectors(sel)...)
 
 			return failed(err)
 		},
-		"FlagsDaily": func(ctx context.Context, c *usage.Client, sel []usage.Flag) error {
+		apiFlagsDaily: func(ctx context.Context, c *usage.Client, sel []usage.Flag) error {
 			_, err := c.FlagsDaily(ctx, selectors(sel)...)
 
 			return failed(err)
 		},
-		"LastUsed": func(ctx context.Context, c *usage.Client, sel []usage.Flag) error {
+		apiLastUsed: func(ctx context.Context, c *usage.Client, sel []usage.Flag) error {
 			_, err := c.LastUsed(ctx, selectors(sel)...)
 
 			return failed(err)
 		},
-		"NeverUsed": func(ctx context.Context, c *usage.Client, sel []usage.Flag) error {
+		apiNeverUsed: func(ctx context.Context, c *usage.Client, sel []usage.Flag) error {
 			_, err := c.NeverUsed(ctx, sel...)
 
 			return failed(err)
 		},
-		"UnusedSince": func(ctx context.Context, c *usage.Client, _ []usage.Flag) error {
+		apiUnusedSince: func(ctx context.Context, c *usage.Client, _ []usage.Flag) error {
 			_, err := c.UnusedSince(ctx, usage.FlagSet{Name: "a"}, at(16, 0, 0), usage.Page{})
 
 			return failed(err)
 		},
-		"Horizon": func(ctx context.Context, c *usage.Client, _ []usage.Flag) error {
+		apiHorizon: func(ctx context.Context, c *usage.Client, _ []usage.Flag) error {
 			_, err := c.Horizon(ctx)
 
 			return failed(err)
@@ -76,15 +89,15 @@ func TestClient_RetentionSource_reads(t *testing.T) {
 	}
 
 	type row struct {
+		wantErr   error
 		name      string
 		call      string
 		sel       []usage.Flag
-		cancelled bool
 		wantReads int64
-		wantErr   error
+		cancelled bool
 	}
 
-	var tests []row
+	tests := make([]row, 0, len(calls)+12)
 
 	for call := range calls {
 		tests = append(tests, row{
@@ -93,12 +106,12 @@ func TestClient_RetentionSource_reads(t *testing.T) {
 	}
 
 	for _, call := range []string{
-		"FlagsBetween", "FlagsFrom", "SeriesBetween", "FlagsHourly", "FlagsDaily", "LastUsed", "NeverUsed",
+		apiFlagsBetween, apiFlagsFrom, apiSeriesBetween, apiFlagsHourly, apiFlagsDaily, apiLastUsed, apiNeverUsed,
 	} {
 		tests = append(tests, row{name: call + " with nothing selected", call: call})
 	}
 
-	for _, call := range []string{"FlagsBetween", "LastUsed", "NeverUsed", "UnusedSince", "Horizon"} {
+	for _, call := range []string{apiFlagsBetween, apiLastUsed, apiNeverUsed, apiUnusedSince, apiHorizon} {
 		tests = append(tests, row{name: call + " reads the note once", call: call, sel: one, wantReads: 1})
 	}
 
@@ -108,7 +121,7 @@ func TestClient_RetentionSource_reads(t *testing.T) {
 
 			synctest.Test(t, func(t *testing.T) {
 				source := &announced{} // no note: asked again by the next call
-				rig := newRig(usage.WithRetentionSource(source))
+				fixture := newRig(usage.WithRetentionSource(source))
 
 				ctx, cancel := context.WithCancel(t.Context())
 				defer cancel()
@@ -117,7 +130,8 @@ func TestClient_RetentionSource_reads(t *testing.T) {
 					cancel()
 				}
 
-				err := calls[tt.call](ctx, rig.client, tt.sel)
+				err := calls[tt.call](ctx, fixture.client, tt.sel)
+
 				synctest.Wait() // a read that a call left running has ended
 
 				if tt.wantErr != nil {

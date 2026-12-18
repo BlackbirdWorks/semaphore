@@ -4,9 +4,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/valkey-io/valkey-go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/valkeystore"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
@@ -24,8 +24,8 @@ func TestStore_Scan_cursorPrunedBetweenScoreAndRank(t *testing.T) {
 	)
 
 	tests := []struct {
-		name    string
 		replies map[string]string
+		name    string
 	}{
 		{
 			name: "score still there, rank gone",
@@ -40,7 +40,7 @@ func TestStore_Scan_cursorPrunedBetweenScoreAndRank(t *testing.T) {
 			t.Parallel()
 
 			client, err := valkey.NewClient(valkey.ClientOption{
-				InitAddress: []string{respfake.ServeByCommand(t, respfake.HelloRESP3, "*0\r\n", tt.replies)},
+				InitAddress:  []string{respfake.ServeByCommand(t, respfake.HelloRESP3, "*0\r\n", tt.replies)},
 				DisableCache: true, DisableRetry: true, ForceSingleClient: true, DisableAutoPipelining: true,
 			})
 			require.NoError(t, err)

@@ -407,11 +407,11 @@ func (c *Client) LastUsed(ctx context.Context, sel ...Selector) ([]FlagLastUsed,
 		return nil, notReady
 	}
 
-	return c.lastUsed(ctx, sel)
+	return c.lastUsedOf(ctx, sel)
 }
 
-// lastUsed is [Client.LastUsed] for a client that is ready.
-func (c *Client) lastUsed(ctx context.Context, sel []Selector) ([]FlagLastUsed, error) {
+// lastUsedOf is [Client.LastUsed] for a client that is ready.
+func (c *Client) lastUsedOf(ctx context.Context, sel []Selector) ([]FlagLastUsed, error) {
 	if len(sel) == 0 {
 		return []FlagLastUsed{}, check(ctx)
 	}
@@ -498,7 +498,7 @@ func (c *Client) UnusedSince(ctx context.Context, flagSet FlagSet, since time.Ti
 		return FlagPage{}, storeErr(err)
 	}
 
-	horizon, err := c.horizon(ctx) // the client is ready: the note is not read a second time
+	horizon, err := c.horizonOf(ctx) // the client is ready: the note is not read a second time
 	if err != nil {
 		return FlagPage{}, err
 	}
@@ -527,7 +527,7 @@ func (c *Client) NeverUsed(ctx context.Context, known ...Flag) ([]Flag, error) {
 		sel[i] = flag
 	}
 
-	seen, err := c.lastUsed(ctx, sel)
+	seen, err := c.lastUsedOf(ctx, sel)
 	if err != nil {
 		return nil, err
 	}
@@ -555,11 +555,11 @@ func (c *Client) Horizon(ctx context.Context) (time.Time, error) {
 		return time.Time{}, err
 	}
 
-	return c.horizon(ctx)
+	return c.horizonOf(ctx)
 }
 
-// horizon is [Client.Horizon] for a client that is ready.
-func (c *Client) horizon(ctx context.Context) (time.Time, error) {
+// horizonOf is [Client.Horizon] for a client that is ready.
+func (c *Client) horizonOf(ctx context.Context) (time.Time, error) {
 	err := check(ctx)
 	if err != nil {
 		return time.Time{}, err

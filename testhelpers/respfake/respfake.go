@@ -49,7 +49,7 @@ func Serve(tb testing.TB, hello, reply string) string {
 func ServeRecording(tb testing.TB, hello, reply string) *Server {
 	tb.Helper()
 
-	return serve(tb, hello, reply, nil)
+	return listen(tb, hello, reply, nil)
 }
 
 // ServeByCommand is [Serve] with a reply of its own for each command named in replies (names in upper case, such as
@@ -57,10 +57,10 @@ func ServeRecording(tb testing.TB, hello, reply string) *Server {
 func ServeByCommand(tb testing.TB, hello, reply string, replies map[string]string) string {
 	tb.Helper()
 
-	return serve(tb, hello, reply, replies).Addr
+	return listen(tb, hello, reply, replies).Addr
 }
 
-func serve(tb testing.TB, hello, reply string, byCommand map[string]string) *Server {
+func listen(tb testing.TB, hello, reply string, byCommand map[string]string) *Server {
 	tb.Helper()
 
 	listener, err := (&net.ListenConfig{}).Listen(tb.Context(), "tcp", "127.0.0.1:0")

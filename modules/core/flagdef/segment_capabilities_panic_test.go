@@ -7,9 +7,9 @@ import (
 
 	"github.com/stretchr/testify/assert"
 
+	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
-	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 )
 
 // capabilitiesPanicProvider answers every lookup with Member and panics when it is asked for its capabilities.
@@ -36,9 +36,9 @@ func TestSegmentCapabilitiesPanic(t *testing.T) {
 
 	tests := []struct {
 		name      string
-		ended     bool
 		query     string
 		wantCalls int64
+		ended     bool
 	}{
 		{name: "nikunjy, request ended", query: nikunjyInclude, ended: true},
 		{name: "json, request ended", query: jsonInclude, ended: true},

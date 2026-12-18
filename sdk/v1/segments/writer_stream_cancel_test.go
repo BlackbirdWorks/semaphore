@@ -52,8 +52,8 @@ func TestWriter_AddStream_callerCancelAfterWrite(t *testing.T) {
 		segment string
 		remove  bool
 	}{
-		{name: "add", segment: segVIP},
-		{name: "remove", segment: segVIP, remove: true},
+		{name: "the stream adds", segment: segVIP},
+		{name: "the stream removes", segment: segVIP, remove: true},
 	}
 
 	for _, tt := range tests {
@@ -84,7 +84,7 @@ func TestWriter_AddStream_callerCancelAfterWrite(t *testing.T) {
 
 			require.ErrorIs(t, err, segments.ErrPartial)
 			require.ErrorIs(t, err, context.Canceled)
-			assert.NotErrorIs(t, err, segments.ErrNotAnnounced)
+			require.NotErrorIs(t, err, segments.ErrNotAnnounced)
 			assert.NotEmpty(t, rep.Announced)
 			assert.Equal(t, 1, announces(mem))
 			assert.False(t, mem.Held(refOf(tt.segment)))

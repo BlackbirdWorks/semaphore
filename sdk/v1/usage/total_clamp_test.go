@@ -18,8 +18,8 @@ import (
 type reads struct {
 	usage.Store
 
-	mu    sync.Mutex
 	calls []read
+	mu    sync.Mutex
 }
 
 type read struct {
@@ -51,11 +51,11 @@ func TestClient_FlagsBetween_clampsBeforeChoosingResolution(t *testing.T) {
 	week := 7 * 24 * time.Hour
 
 	tests := []struct {
-		name           string
-		opts           []usage.Option
 		from           time.Time
 		wantFrom       time.Time
 		wantNoDayBelow time.Time // no daily bucket before it is read
+		name           string
+		opts           []usage.Option
 	}{
 		{
 			name:     "hourly only, from before the retention",
@@ -64,15 +64,19 @@ func TestClient_FlagsBetween_clampsBeforeChoosingResolution(t *testing.T) {
 			wantFrom: now().Truncate(time.Hour).Add(-week),
 		},
 		{
-			name:           "hourly kept longer than daily, from before the hourly retention",
-			opts:           []usage.Option{usage.WithHourlyRetention(30 * 24 * time.Hour), usage.WithDailyRetention(week)},
+			name: "hourly kept longer than daily, from before the hourly retention",
+			opts: []usage.Option{
+				usage.WithHourlyRetention(30 * 24 * time.Hour), usage.WithDailyRetention(week),
+			},
 			from:           year1,
 			wantFrom:       now().Truncate(time.Hour).Add(-30 * 24 * time.Hour),
 			wantNoDayBelow: now().Truncate(24 * time.Hour).Add(-week),
 		},
 		{
-			name:           "hourly kept longer than daily, from between the two",
-			opts:           []usage.Option{usage.WithHourlyRetention(30 * 24 * time.Hour), usage.WithDailyRetention(week)},
+			name: "hourly kept longer than daily, from between the two",
+			opts: []usage.Option{
+				usage.WithHourlyRetention(30 * 24 * time.Hour), usage.WithDailyRetention(week),
+			},
 			from:           now().Add(-20 * 24 * time.Hour),
 			wantFrom:       now().Add(-20 * 24 * time.Hour).Truncate(time.Hour),
 			wantNoDayBelow: now().Truncate(24 * time.Hour).Add(-week),
@@ -96,7 +100,8 @@ func TestClient_FlagsBetween_clampsBeforeChoosingResolution(t *testing.T) {
 
 			for _, call := range rec.calls {
 				if call.res == usage.Day && !tt.wantNoDayBelow.IsZero() {
-					assert.False(t, call.from.Before(tt.wantNoDayBelow), "a daily read from %s is past the daily retention", call.from)
+					assert.False(t, call.from.Before(tt.wantNoDayBelow),
+						"a daily read from %s is past the daily retention", call.from)
 				}
 			}
 		})

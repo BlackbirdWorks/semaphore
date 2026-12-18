@@ -304,19 +304,8 @@ func (q *queryContext) lookupSegments(lookups []segment.Lookup) segment.Status {
 
 	var stale bool
 
-	err := ctx.Err()
-	ended := err != nil
-
-	call := !ended
-
-	if ended {
-		var capsErr error
-
-		call, capsErr = q.answersWhenEnded()
-		if capsErr != nil {
-			err = capsErr // a provider that panicked in Capabilities is a failure of the provider, like the other panics
-		}
-	}
+	call, err := q.mayCall(ctx)
+	ended := ctx.Err() != nil
 
 	if call {
 		stale, err = q.callProvider(ctx, lookups)
@@ -358,6 +347,23 @@ func (q *queryContext) lookupSegments(lookups []segment.Lookup) segment.Status {
 	}
 
 	return status
+}
+
+// mayCall reports whether the provider is called: always while the request lives, after its end only for a provider
+// that answers from memory. The error is the end of the request, or the panic of Capabilities (a failure of the
+// provider, like the other panics).
+func (q *queryContext) mayCall(ctx context.Context) (bool, error) {
+	err := ctx.Err()
+	if err == nil {
+		return true, nil
+	}
+
+	answers, capsErr := q.answersWhenEnded()
+	if capsErr != nil {
+		return false, capsErr
+	}
+
+	return answers, err
 }
 
 // answersWhenEnded reports whether the provider answers from memory when the context of the request has ended. A panic
