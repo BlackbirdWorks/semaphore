@@ -77,10 +77,12 @@ type Store struct {
 	mu      sync.Mutex
 }
 
-// assembled is the last flag file the store built for a file.
+// assembled is the last flag file the store built for a file. owner is the set it was built from: a file that came
+// back after Retain has another set, and never serves the file of the old one.
 type assembled struct {
-	etag string
-	body []byte
+	owner *deltaset.Set
+	etag  string
+	body  []byte
 }
 
 // Option adjusts a [Store].
@@ -342,7 +344,7 @@ func (s *Store) read(ctx context.Context, set *deltaset.Set, file string, rdr *r
 			res := set.Delta(readOf(got, rdr.clock))
 			if res.Outcome == deltaset.Committed {
 				s.logIndex(ctx, file, res.Transitions)
-				s.reportUnreadable(ctx, file, got, false)
+				s.reportUnreadable(ctx, file, set, got, false)
 
 				return res, nil
 			}
@@ -355,9 +357,9 @@ func (s *Store) read(ctx context.Context, set *deltaset.Set, file string, rdr *r
 	}
 
 	res := set.Full(readOf(got, rdr.clock))
-	s.reportLeftOut(ctx, file, got.notFlag)
-	s.reportUnreadable(ctx, file, got, true)
-	s.reportEmpty(ctx, file, got)
+	s.reportLeftOut(ctx, file, set, got.notFlag)
+	s.reportUnreadable(ctx, file, set, got, true)
+	s.reportEmpty(ctx, file, set, got)
 
 	return res, nil
 }
@@ -392,25 +394,34 @@ func (s *Store) answer(
 	return objectstore.Object{Bytes: body, ETag: etag, Modified: set.Modified()}, nil
 }
 
+// current reports whether set is the set the store holds for file. A pass on a set that Retain dropped (an orphan)
+// finishes with its own answer and leaves nothing in the store: the file may have come back with a set of its own.
+func (s *Store) current(file string, set *deltaset.Set) bool { return s.group.Current(file) == set }
+
 func (s *Store) file(file string, set *deltaset.Set, changed bool) ([]byte, string, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
 	held, ok := s.cache[file]
-	if ok && !changed {
+	if ok && !changed && held.owner == set {
 		return held.body, held.etag, nil
 	}
 
 	body, err := assemble(set.Live())
 	if err != nil {
-		delete(s.cache, file)
+		if s.current(file, set) {
+			delete(s.cache, file)
+		}
 
 		return nil, "", err
 	}
 
 	sum := sha256.Sum256(body)
-	held = assembled{body: body, etag: hex.EncodeToString(sum[:])}
-	s.cache[file] = held
+	held = assembled{owner: set, body: body, etag: hex.EncodeToString(sum[:])}
+
+	if s.current(file, set) {
+		s.cache[file] = held
+	}
 
 	return held.body, held.etag, nil
 }

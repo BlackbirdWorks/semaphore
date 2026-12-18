@@ -11,6 +11,7 @@ import (
 	"net/http"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -73,6 +74,7 @@ type spyTransport struct {
 	ended     int
 	reads     int
 	rewrites  int
+	gate      atomic.Pointer[answerGate]
 	mu        sync.Mutex
 	boom      bool
 	stripDate bool
@@ -139,7 +141,34 @@ func (s *spyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 		return nil, fmt.Errorf("round trip: %w", err)
 	}
 
-	return s.observe(resp, kind, strings.Contains(string(body), "ExclusiveStartKey")), nil
+	answered := s.observe(resp, kind, strings.Contains(string(body), "ExclusiveStartKey"))
+
+	if gate := s.gate.Swap(nil); gate != nil {
+		// the table was read; the caller gets the answer when the test lets it
+		close(gate.reached)
+
+		select {
+		case <-gate.release:
+		case <-req.Context().Done():
+		}
+	}
+
+	return answered, nil
+}
+
+// answerGate holds the answer of one call after the table was read: reached is closed when the answer is held, and
+// the test closes release to let it through.
+type answerGate struct {
+	reached chan struct{}
+	release chan struct{}
+}
+
+// holdNextAnswer holds the answer of the next call that reaches the table (and of no other).
+func (s *spyTransport) holdNextAnswer() *answerGate {
+	gate := &answerGate{reached: make(chan struct{}), release: make(chan struct{})}
+	s.gate.Store(gate)
+
+	return gate
 }
 
 func (s *spyTransport) arm(f *fault) {

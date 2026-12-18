@@ -78,7 +78,11 @@ func (s *Store) where(file string) []slog.Attr {
 }
 
 // reportLeftOut logs what a full read left out of the file, once when it appears or when the count changes.
-func (s *Store) reportLeftOut(ctx context.Context, file string, notFlag int) {
+func (s *Store) reportLeftOut(ctx context.Context, file string, set *deltaset.Set, notFlag int) {
+	if !s.current(file, set) {
+		return // an orphaned pass: the file has a set of its own now
+	}
+
 	logger := logctx.From(ctx)
 	where := s.where(file)
 
@@ -119,8 +123,14 @@ func (s *Store) logIndex(ctx context.Context, file string, trans deltaset.Transi
 // A tombstone read by a delta is an item that reads well, so a deleted unreadable item leaves the count at once; one
 // removed from the table with no tombstone leaves it at the next full read. The count is logged, never a key or a
 // definition.
-func (s *Store) reportUnreadable(ctx context.Context, file string, got harvest, full bool) {
+func (s *Store) reportUnreadable(ctx context.Context, file string, set *deltaset.Set, got harvest, full bool) {
 	s.mu.Lock()
+
+	if !s.current(file, set) {
+		s.mu.Unlock()
+
+		return // an orphaned pass: the file has a set of its own now
+	}
 
 	held := s.unreadable[file]
 	if full || held == nil {
@@ -158,10 +168,17 @@ func (s *Store) reportUnreadable(ctx context.Context, file string, got harvest, 
 // reportEmpty logs a file whose full read found no item at all, once, and the first read that finds items again. An
 // empty partition is an empty file, which is what a flag source key of the old layout (a table name) turns into after
 // an upgrade.
-func (s *Store) reportEmpty(ctx context.Context, file string, got harvest) {
+func (s *Store) reportEmpty(ctx context.Context, file string, set *deltaset.Set, got harvest) {
 	none := len(got.items) == 0 && got.notFlag == 0
 
 	s.mu.Lock()
+
+	if !s.current(file, set) {
+		s.mu.Unlock()
+
+		return // an orphaned pass: the file has a set of its own now
+	}
+
 	was := s.empty[file]
 	s.empty[file] = none
 	s.mu.Unlock()
