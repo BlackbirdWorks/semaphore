@@ -338,3 +338,30 @@ func TestGroup_ForgetRetainStats(t *testing.T) {
 		return nil
 	}))
 }
+
+// TestGroup_Current: Current is the set of a key the group holds, and nil for a key it holds none for: never read,
+// forgotten or retained away. A key that comes back has a new set, so a pass on the old one is told apart.
+func TestGroup_Current(t *testing.T) {
+	t.Parallel()
+
+	group := newGroup(t)
+	assert.Nil(t, group.Current("a"), "never read")
+
+	var first *deltaset.Set
+
+	require.NoError(t, group.Pass(t.Context(), "a", func(set *deltaset.Set) error {
+		first = set
+
+		return nil
+	}))
+	assert.Same(t, first, group.Current("a"))
+
+	group.Retain(nil)
+	assert.Nil(t, group.Current("a"), "retained away")
+
+	require.NoError(t, group.Pass(t.Context(), "a", func(*deltaset.Set) error { return nil }))
+	assert.NotSame(t, first, group.Current("a"), "a key that came back has a set of its own")
+
+	group.Forget("a")
+	assert.Nil(t, group.Current("a"), "forgotten")
+}

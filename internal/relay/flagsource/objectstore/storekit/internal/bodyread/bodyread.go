@@ -20,11 +20,13 @@ const spareDivisor = 4
 // and returns a buffer of exactly the size of the body (its capacity is its length), so that a body much smaller
 // than the limit does not keep a limit-sized buffer. It never returns more than limit bytes.
 //
+// A negative content length (net/http reports -1 for an unknown one) is read as no content length.
+//
 // A body longer than limit is [ErrTooLarge], whatever else the same read returned: the answer does not depend on a
 // transfer error that came after the extra byte. A body that ends before its content length is
 // [io.ErrUnexpectedEOF]; any other transfer error is returned as it is.
 func Read(body io.Reader, contentLength *int64, limit int64) ([]byte, error) {
-	if contentLength == nil {
+	if contentLength == nil || *contentLength < 0 {
 		return readUnknownLength(body, limit)
 	}
 

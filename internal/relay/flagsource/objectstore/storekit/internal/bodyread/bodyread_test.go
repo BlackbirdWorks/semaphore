@@ -93,6 +93,14 @@ func TestRead(t *testing.T) {
 			want: "1234", wantRead: 4,
 		},
 		{
+			name: "negative content length (unknown length): read as unknown", limit: 4, length: new(int64(-1)),
+			steps: []bodyStep{{data: "1234"}}, want: "1234", wantRead: 4,
+		},
+		{
+			name: "negative content length, over the limit", limit: 4, length: new(int64(-1)),
+			steps: []bodyStep{{data: "12345"}}, wantErr: bodyread.ErrTooLarge, wantRead: 5,
+		},
+		{
 			name: "content length over the limit: nothing is read", limit: 3, length: new(int64(4)),
 			steps: []bodyStep{{data: "1234"}}, wantErr: bodyread.ErrTooLarge,
 		},
