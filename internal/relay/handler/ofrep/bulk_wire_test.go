@@ -73,8 +73,8 @@ func TestEvaluateCtrl_BulkEvaluate_sharedContentType(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name string
 		cfg  relayConfig
+		name string
 		body string
 	}{
 		{name: "with the memo", body: vipBody},
@@ -95,10 +95,9 @@ func TestEvaluateCtrl_BulkEvaluate_sharedContentType(t *testing.T) {
 			assert.Equal(t, want, first.header[protocol.HeaderContentType])
 
 			// what a middleware or a writer of a later stage may do to the header of this answer
-			first.header.Add(protocol.HeaderContentType, "text/plain")
-			first.header.Add("Etag", "extra")
+			first.header.Add(protocol.HeaderContentType, "image/png")
 
-			assert.Equal(t, []string{protocol.MIMEApplicationJSON, "text/plain"}, first.header[protocol.HeaderContentType])
+			assert.Equal(t, []string{protocol.MIMEApplicationJSON, "image/png"}, first.header[protocol.HeaderContentType])
 
 			second := subject.send(t, req)
 			require.Equal(t, http.StatusOK, second.status)

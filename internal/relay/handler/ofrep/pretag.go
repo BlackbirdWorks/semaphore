@@ -89,8 +89,8 @@ func (h *EvaluateCtrl) bulkKey(
 // it once, by its canonical key, as the server stores it.
 const ifNoneMatchHeader = "If-None-Match"
 
-// canonicalETag is the key of the ETag header as [http.Header.Set] spells it (textproto.CanonicalMIMEHeaderKey("ETag")),
-// so that the header map is written directly and the key is not canonicalized for every answer.
+// canonicalETag is the key of the ETag header as [http.Header.Set] spells it (the canonical MIME header key of
+// "ETag"), so that the header map is written directly and the key is not canonicalized for every answer.
 const canonicalETag = "Etag"
 
 // answerNotModified answers 304 when the request carries the tag that the memo holds for the key, and reports it.
@@ -144,6 +144,7 @@ func (h *EvaluateCtrl) writeTagged(
 	}
 
 	header[protocol.HeaderContentType] = h.jsonType
+
 	w.WriteHeader(http.StatusOK)
 
 	_, err = w.Write(body)

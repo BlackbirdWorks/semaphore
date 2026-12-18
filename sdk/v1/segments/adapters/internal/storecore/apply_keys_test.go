@@ -113,6 +113,7 @@ func BenchmarkStore_applyKeys(b *testing.B) {
 // keyRecorder is a backend that records the member keys of every write, in the order they were asked.
 type keyRecorder struct {
 	*backend
+
 	created []string
 	removed []string
 }
