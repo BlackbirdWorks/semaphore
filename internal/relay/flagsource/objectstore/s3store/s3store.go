@@ -85,7 +85,7 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 
 	buf, err := storekit.ReadBody(out.Body, out.ContentLength, limit)
 	if err != nil {
-		return objectstore.Object{}, fmt.Errorf("read object body: %w", err)
+		return objectstore.Object{}, fmt.Errorf("s3 object: %w", err)
 	}
 
 	etag := aws.ToString(out.ETag)

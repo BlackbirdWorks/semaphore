@@ -58,7 +58,7 @@ func (s *Store) virtualFile(
 			return objectstore.Object{}, classify(ctx, err)
 		}
 
-		return objectstore.Object{}, fmt.Errorf("read key: %w", err)
+		return objectstore.Object{}, fmt.Errorf("flag file: %w", err)
 	}
 
 	return obj, nil

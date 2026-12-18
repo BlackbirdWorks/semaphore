@@ -350,7 +350,7 @@ func fileFailure(ctx context.Context, err error) error {
 	case errors.Is(err, objectstore.ErrTooLarge):
 		return err
 	case ctx.Err() != nil && errors.Is(err, ctx.Err()):
-		return fmt.Errorf("file read: %w", storekit.Interrupted(err))
+		return fmt.Errorf("file store: %w", storekit.Interrupted(err))
 	}
 
 	return classifyFileError(err)

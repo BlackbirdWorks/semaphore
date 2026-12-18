@@ -240,7 +240,7 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 			return objectstore.Object{}, fmt.Errorf("read blob: %w", storekit.EndedFailure(ctx))
 		}
 
-		return objectstore.Object{}, fmt.Errorf("read blob body: %w", storekit.WithoutAddress(err))
+		return objectstore.Object{}, fmt.Errorf("azure blob: %w", storekit.WithoutAddress(err))
 	}
 
 	return objectstore.Object{
