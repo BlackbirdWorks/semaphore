@@ -90,6 +90,18 @@ func TestExporter_ExportFake(t *testing.T) {
 			wantBlobCount: 1,
 		},
 		{
+			name:          "slashes around the path make no empty segment",
+			exporter:      &azureexporter.Exporter{Container: "c1", Path: "/random/path/"},
+			wantBlobName:  "^c1/random/path/flag-variation-" + hostname + "-[0-9]*\\.json$",
+			wantBlobCount: 1,
+		},
+		{
+			name:          "a path of slashes only is the root",
+			exporter:      &azureexporter.Exporter{Container: "c1", Path: "//"},
+			wantBlobName:  "^c1/flag-variation-" + hostname + "-[0-9]*\\.json$",
+			wantBlobCount: 1,
+		},
+		{
 			name:          "csv format gives a csv blob",
 			exporter:      &azureexporter.Exporter{Container: "c1", Format: formatCSV},
 			wantBlobName:  "^c1/flag-variation-" + hostname + "-[0-9]*\\.csv$",

@@ -8,6 +8,7 @@ import (
 	"os"
 	"path"
 	"path/filepath"
+	"strings"
 	"sync"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
@@ -165,8 +166,8 @@ func (f *Exporter) uploadFile(
 
 	// prepend the path
 	source := fileName
-	if f.Path != "" {
-		source = f.Path + "/" + fileName
+	if dir := strings.Trim(f.Path, "/"); dir != "" {
+		source = dir + "/" + fileName
 	}
 
 	_, err := client.UploadFile(ctx, f.Container, source, fileHandle, nil)
