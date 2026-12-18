@@ -81,7 +81,7 @@ func TestManager_StopPolling_EndsARetrievalInFlight(t *testing.T) {
 
 		manager.StopPolling()
 
-		assert.ErrorIs(t, <-r.seen, context.Canceled, "the retrieval was ended by the stop")
+		require.ErrorIs(t, <-r.seen, context.Canceled, "the retrieval was ended by the stop")
 		require.NoError(t, manager.Shutdown(t.Context()))
 	})
 }

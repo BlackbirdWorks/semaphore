@@ -39,13 +39,13 @@ func (l *limiter) take() error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	at := l.now()
+	current := l.now()
 	// a clock that steps backward adds nothing and takes nothing; the bucket refills from the new time
-	if elapsed := at.Sub(l.last); elapsed > 0 {
+	if elapsed := current.Sub(l.last); elapsed > 0 {
 		l.tokens = min(l.rate, l.tokens+elapsed.Seconds()*l.rate)
 	}
 
-	l.last = at
+	l.last = current
 
 	if l.tokens < 1 {
 		l.refused.Add(1)

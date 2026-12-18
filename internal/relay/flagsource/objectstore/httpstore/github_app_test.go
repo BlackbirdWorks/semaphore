@@ -1137,8 +1137,8 @@ func TestStore_Reject(t *testing.T) {
 
 	tests := []struct {
 		name         string
-		renews       bool
 		wantRequests int
+		renews       bool
 		wantErr      bool
 	}{
 		{name: "a new credential: repeated once", renews: true, wantRequests: 2},

@@ -191,19 +191,20 @@ func (*initFailingRetriever) Init(context.Context, *string) error { return errNo
 func (*initFailingRetriever) Shutdown(context.Context) error      { return nil }
 func (*initFailingRetriever) Status() retriever.Status            { return retriever.RetrieverNotReady }
 
-// TestManagerShutdown_ClosesTheCacheWhenARetrieverFails: a retriever that cannot be shut down is reported, and the cache
-// manager is closed all the same.
+// TestManagerShutdown_ClosesTheCacheWhenARetrieverFails: a retriever that cannot be shut down is reported, and
+// the cache manager is closed all the same.
 func TestManagerShutdown_ClosesTheCacheWhenARetrieverFails(t *testing.T) {
 	t.Parallel()
 
-	m := newErrorManager(&shutdownFailingRetriever{}, retrievermanager.ManagerConfig{FileFormat: protocol.FormatJSON})
-	require.NoError(t, m.Init(context.Background()))
+	conf := retrievermanager.ManagerConfig{FileFormat: protocol.FormatJSON}
+	manager := newErrorManager(&shutdownFailingRetriever{}, conf)
+	require.NoError(t, manager.Init(context.Background()))
 
-	_, err := m.GetFlagsFromCache(context.Background())
+	_, err := manager.GetFlagsFromCache(context.Background())
 	require.NoError(t, err)
 
-	require.ErrorContains(t, m.Shutdown(context.Background()), "error while shutting down the retrievers")
+	require.ErrorContains(t, manager.Shutdown(context.Background()), "error while shutting down the retrievers")
 
-	_, err = m.GetFlagsFromCache(context.Background())
+	_, err = manager.GetFlagsFromCache(context.Background())
 	assert.Error(t, err, "the cache was closed")
 }

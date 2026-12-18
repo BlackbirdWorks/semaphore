@@ -64,6 +64,7 @@ type fault struct {
 type spyTransport struct {
 	next      http.RoundTripper
 	fault     *fault
+	gate      atomic.Pointer[answerGate]
 	cancel    context.CancelFunc
 	cursor    string
 	lastKey   jsontext.Value
@@ -74,7 +75,6 @@ type spyTransport struct {
 	ended     int
 	reads     int
 	rewrites  int
-	gate      atomic.Pointer[answerGate]
 	mu        sync.Mutex
 	boom      bool
 	stripDate bool
