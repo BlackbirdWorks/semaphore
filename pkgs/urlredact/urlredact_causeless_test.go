@@ -46,7 +46,7 @@ func TestRedactURLError_ErrorWithoutACause(t *testing.T) {
 		{name: "a wrapper over it, no URL", err: fmt.Errorf(dialOp+": %w", &net.OpError{Op: dialOp})},
 		{name: "it alone", err: &net.OpError{Op: dialOp}},
 		{name: "a wrapper with the URL over it", err: fmt.Errorf("fetch %s: %w", rawURL, &net.OpError{Op: dialOp})},
-		{name: "a join of a URL text error and it", err: joined(errors.New("fetch "+rawURL), &net.OpError{})},
+		{name: "a join of a URL text error and it", err: joined(plainError("fetch "+rawURL), &net.OpError{})},
 		{name: "a lazy wrapper over it", err: &wrapped{err: &net.OpError{Op: dialOp}}},
 		{name: "a URL error over it", err: &url.Error{Op: get, URL: rawURL, Err: &net.OpError{Op: dialOp}}},
 		{
@@ -163,6 +163,10 @@ func TestRedactURLError_TypedErrorAboveAURLIsReplaced(t *testing.T) {
 	assert.False(t, found)
 	require.ErrorIs(t, got, io.EOF)
 }
+
+type plainError string
+
+func (e plainError) Error() string { return string(e) }
 
 type wrapped struct{ err error }
 
