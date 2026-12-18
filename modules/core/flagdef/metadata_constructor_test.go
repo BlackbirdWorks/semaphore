@@ -138,7 +138,7 @@ func TestInternalFlag_ScheduledSteps_ReturnedDetailsAreNotShared(t *testing.T) {
 
 	metadata := func() *map[string]any {
 		return &map[string]any{
-			"release": map[string]any{ownerKey: "team", tagsName: []any{"a", map[string]any{"k": "v"}}},
+			"release": map[string]any{ownerKey: teamPlan, tagsName: []any{"a", map[string]any{"k": "v"}}},
 		}
 	}
 

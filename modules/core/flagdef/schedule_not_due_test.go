@@ -41,7 +41,7 @@ func TestInternalFlag_ScheduledStepsNotDue(t *testing.T) {
 			flg := &flagdef.InternalFlag{
 				Variations: &map[string]*any{
 					variationBefore: new(any(map[string]any{"k": []any{1}})),
-					"after-step":  new(any(map[string]any{"k": []any{2}})),
+					"after-step":    new(any(map[string]any{"k": []any{2}})),
 				},
 				DefaultRule: &flagdef.Rule{VariationResult: new(variationBefore)},
 				Scheduled: &[]flagdef.ScheduledStep{{
@@ -81,13 +81,13 @@ func scheduledNotDueFlag(t *testing.T, svc *flagdef.Service) *flagdef.InternalFl
 
 	flg := &flagdef.InternalFlag{
 		Metadata: &map[string]any{
-			ownerKey: "team",
-			tagsName:  []any{"a", "b"},
-			"links": map[string]any{"doc": []any{"x"}},
+			ownerKey: teamPlan,
+			tagsName: []any{"a", "b"},
+			"links":  map[string]any{"doc": []any{"x"}},
 		},
 		Variations: &map[string]*any{
 			variationBefore: new(any(map[string]any{"k": []any{1}})),
-			"after-step":  new(any(map[string]any{"k": []any{2}})),
+			"after-step":    new(any(map[string]any{"k": []any{2}})),
 		},
 		Rules: &[]flagdef.Rule{{
 			Name:            new("rule-one"),

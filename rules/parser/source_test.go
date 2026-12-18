@@ -74,7 +74,7 @@ func TestSource_ProcessSegmentsSource(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		source parser.Source
+		attrs  map[string]any
 		states []parser.SegmentState
 		name   string
 		rule   string
@@ -82,17 +82,17 @@ func TestSource_ProcessSegmentsSource(t *testing.T) {
 	}{
 		{
 			name: "member", rule: ruleSegmentS, want: parser.MatchYes,
-			source: parser.Source{Attrs: map[string]any{attrTargetingKey: "k"}},
+			attrs: map[string]any{attrTargetingKey: "k"},
 			states: []parser.SegmentState{parser.SegmentMember},
 		},
 		{
 			name: "not member", rule: ruleSegmentS, want: parser.MatchNo,
-			source: parser.Source{Attrs: map[string]any{attrTargetingKey: "k"}},
+			attrs: map[string]any{attrTargetingKey: "k"},
 			states: []parser.SegmentState{parser.SegmentNotMember},
 		},
 		{
 			name: "unknown", rule: ruleSegmentS, want: parser.MatchUnknown,
-			source: parser.Source{Attrs: map[string]any{attrTargetingKey: "k"}},
+			attrs: map[string]any{attrTargetingKey: "k"},
 			states: []parser.SegmentState{parser.SegmentUnknown},
 		},
 	}
@@ -101,15 +101,17 @@ func TestSource_ProcessSegmentsSource(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
+			source := parser.MapSource(tt.attrs)
+
 			eval, err := parser.NewEvaluator(tt.rule)
 			require.NoError(t, err)
 
-			got, err := eval.ProcessSegmentsSource(&tt.source, tt.states)
+			got, err := eval.ProcessSegmentsSource(&source, tt.states)
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, got)
 
 			// the map form of the same attributes gives the same answer
-			if items := tt.source.Attrs; items != nil {
+			if items := tt.attrs; items != nil {
 				again, mapErr := eval.ProcessSegments(items, tt.states)
 				require.NoError(t, mapErr)
 				assert.Equal(t, tt.want, again)
@@ -236,9 +238,12 @@ func TestSource_RulesInTurnReadTheSameKey(t *testing.T) {
 		rules []string
 		want  []bool
 	}{
-		{name: "key then targetingKey", rules: []string{`key eq "k1"`, `targetingKey eq "k1"`}, want: []bool{true, true}},
-		{name: "miss then hit", rules: []string{`key eq "other"`, `key eq "k1"`, `key eq "k1"`}, want: []bool{false, true, true}},
-		{name: "a rule that reads no key between", rules: []string{`plan eq "pro"`, `key eq "k1"`}, want: []bool{true, true}},
+		{name: "key then targetingKey", rules: []string{ruleKeyK1, `targetingKey eq "k1"`}, want: []bool{true, true}},
+		{
+			name: "miss then hit", rules: []string{`key eq "other"`, ruleKeyK1, ruleKeyK1},
+			want: []bool{false, true, true},
+		},
+		{name: "a rule that reads no key between", rules: []string{`plan eq "pro"`, ruleKeyK1}, want: []bool{true, true}},
 	}
 
 	for _, tt := range tests {
