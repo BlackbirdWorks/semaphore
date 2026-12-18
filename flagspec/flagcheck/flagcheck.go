@@ -31,6 +31,7 @@ import (
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/flagspec/flagfile"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
+	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/stringsx"
 	"github.com/blackbirdworks/semaphore/rules/parser"
 )
@@ -157,10 +158,33 @@ func rulesCopied(flags map[string]dto.DTO) map[string]dto.DTO {
 			def.DefaultRule = &rule
 		}
 
+		if def.Scheduled != nil {
+			def.Scheduled = stepsCopied(*def.Scheduled)
+		}
+
 		out[name] = def
 	}
 
 	return out
+}
+
+// stepsCopied gives scheduled steps whose rules are copies, as [rulesCopied] does for the rules of the flag itself.
+func stepsCopied(steps []flagdef.ScheduledStep) *[]flagdef.ScheduledStep {
+	out := slices.Clone(steps)
+
+	for i := range out {
+		if out[i].Rules != nil {
+			rules := slices.Clone(*out[i].Rules)
+			out[i].Rules = &rules
+		}
+
+		if out[i].DefaultRule != nil {
+			rule := *out[i].DefaultRule
+			out[i].DefaultRule = &rule
+		}
+	}
+
+	return &out
 }
 
 // problemsOf validates every flag with the engine and gathers what it rejects.
