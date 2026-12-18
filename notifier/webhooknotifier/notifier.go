@@ -1,12 +1,12 @@
 package webhooknotifier
 
 import (
-	"maps"
 	"bytes"
 	"context"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"os"
@@ -97,12 +97,12 @@ type Notifier struct {
 	EndpointURL string
 	// Optional: Secret used to sign your request body.
 	Secret string
+	// hostMeta is Meta with the hostname: the map of the caller is only read.
+	hostMeta map[string]string
 	// Hostname is the value of the "hostname" key of Meta when Meta has none; the relay gives it once at its start.
 	// Empty is the name that the operating system gives to the machine.
 	Hostname string
-	// meta is Meta with the hostname: the map of the caller is only read.
-	meta map[string]string
-	init sync.Once
+	init     sync.Once
 }
 
 // Notify is the notifying all the changes to the notifier.
@@ -121,7 +121,7 @@ func (c *Notifier) Notify(ctx context.Context, diff notifier.DiffCache) error {
 
 	// Create request body
 	reqBody := webhookReqBody{
-		Meta:  c.meta,
+		Meta:  c.hostMeta,
 		Flags: diff,
 	}
 
@@ -162,19 +162,19 @@ func (c *Notifier) setup() {
 	}
 
 	// the map of the caller is only read: the request carries a copy
-	c.meta = maps.Clone(c.Meta)
-	if c.meta == nil {
-		c.meta = make(map[string]string)
+	c.hostMeta = maps.Clone(c.Meta)
+	if c.hostMeta == nil {
+		c.hostMeta = make(map[string]string)
 	}
 
 	// if no hostname provided we return the hostname of the current machine
-	if _, ok := c.meta[hostnameKey]; !ok {
+	if _, ok := c.hostMeta[hostnameKey]; !ok {
 		hostname := c.Hostname
 		if hostname == "" {
 			hostname, _ = os.Hostname()
 		}
 
-		c.meta[hostnameKey] = hostname
+		c.hostMeta[hostnameKey] = hostname
 	}
 }
 
@@ -182,7 +182,7 @@ func (c *Notifier) setup() {
 // headers and signature.
 func (c *Notifier) requestHeaders(payload []byte) http.Header {
 	// a name that is not canonical ("content-type") is made canonical, so that the two never go out side by side
-	headers := make(http.Header, len(c.Headers)+2)
+	headers := make(http.Header, len(c.Headers))
 
 	for name, values := range c.Headers {
 		for _, value := range values {

@@ -150,28 +150,6 @@ func (r *Runtime) Reload(
 	return r.Apply(ctx, expDefs, notDefs)
 }
 
-// keepChecks keeps the checks of the exporters of the first reload.
-func (r *Runtime) keepChecks(defs []ExporterDef) {
-	r.reloadMu.Lock()
-	defer r.reloadMu.Unlock()
-
-	if r.checks == nil {
-		r.checks = checkTargets(defs)
-	}
-}
-
-// stopUsage ends the usage window and closes the readers, in one step with the flag that no reload can undo them:
-// a reload that comes after finds the runtime closed.
-func (r *Runtime) stopUsage() {
-	r.reloadMu.Lock()
-	defer r.reloadMu.Unlock()
-
-	r.shut = true
-
-	r.endUsage()
-	r.closeReaders()
-}
-
 // Shutdown shuts down the notification worker and the dispatcher within the deadline of ctx.
 func (r *Runtime) Shutdown(
 	ctx context.Context,
@@ -367,4 +345,26 @@ func (r *Runtime) syncUsage(defs []ExporterDef) {
 	}
 
 	r.usage.SetWindow(window)
+}
+
+// keepChecks keeps the checks of the exporters of the first reload.
+func (r *Runtime) keepChecks(defs []ExporterDef) {
+	r.reloadMu.Lock()
+	defer r.reloadMu.Unlock()
+
+	if r.checks == nil {
+		r.checks = checkTargets(defs)
+	}
+}
+
+// stopUsage ends the usage window and closes the readers, in one step with the flag that no reload can undo them:
+// a reload that comes after finds the runtime closed.
+func (r *Runtime) stopUsage() {
+	r.reloadMu.Lock()
+	defer r.reloadMu.Unlock()
+
+	r.shut = true
+
+	r.endUsage()
+	r.closeReaders()
 }

@@ -18,6 +18,8 @@ import (
 func TestNotifier_Notify_EscapesTitlesAndHostname(t *testing.T) {
 	t.Parallel()
 
+	const hereKey = "<!here>"
+
 	const hostile = "<!channel> & <https://example.test|click>"
 
 	const escaped = "&lt;!channel&gt; &amp; &lt;https://example.test|click&gt;"
@@ -41,12 +43,12 @@ func TestNotifier_Notify_EscapesTitlesAndHostname(t *testing.T) {
 		},
 		{
 			name:       "key of a deleted flag",
-			diff:       notifier.DiffCache{Deleted: map[string]flagdef.Flag{"<!here>": &flagdef.InternalFlag{}}},
+			diff:       notifier.DiffCache{Deleted: map[string]flagdef.Flag{hereKey: &flagdef.InternalFlag{}}},
 			wantTitles: []string{"❌ Flag \"&lt;!here&gt;\" deleted"},
 		},
 		{
 			name: "key and updater of an added flag",
-			diff: notifier.DiffCache{Added: map[string]flagdef.Flag{"<!here>": flagBy(hostile)}},
+			diff: notifier.DiffCache{Added: map[string]flagdef.Flag{hereKey: flagBy(hostile)}},
 			wantTitles: []string{
 				"🆕 Flag \"&lt;!here&gt;\" created",
 			},
@@ -54,7 +56,7 @@ func TestNotifier_Notify_EscapesTitlesAndHostname(t *testing.T) {
 		{
 			name: "key and updater of an updated flag",
 			diff: notifier.DiffCache{Updated: map[string]notifier.DiffUpdated{
-				"<!here>": {Before: &flagdef.InternalFlag{}, After: flagBy(hostile)},
+				hereKey: {Before: &flagdef.InternalFlag{}, After: flagBy(hostile)},
 			}},
 			wantTitles: []string{"✏️ Flag \"&lt;!here&gt;\" updated"},
 		},
@@ -64,13 +66,13 @@ func TestNotifier_Notify_EscapesTitlesAndHostname(t *testing.T) {
 			t.Parallel()
 
 			sink := httpsink.New(t, 200)
-			c := slacknotifier.Notifier{SlackWebhookURL: sink.URL, Hostname: tt.hostname}
+			hook := slacknotifier.Notifier{SlackWebhookURL: sink.URL, Hostname: tt.hostname}
 
-			if c.Hostname == "" {
-				c.Hostname = "host"
+			if hook.Hostname == "" {
+				hook.Hostname = "host"
 			}
 
-			require.NoError(t, c.Notify(t.Context(), tt.diff))
+			require.NoError(t, hook.Notify(t.Context(), tt.diff))
 
 			reqs := sink.Requests()
 			require.Len(t, reqs, 1)

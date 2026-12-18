@@ -128,7 +128,7 @@ func TestBuilder_ExporterKinds(t *testing.T) {
 				"        headers: {X-A: {fromEnv: HDR}}, meta: {env: prod}}\n",
 			want: &webhookexporter.Exporter{
 				EndpointURL: hookURL, Secret: secretValue(), Meta: map[string]string{"env": "prod"},
-				Headers: map[string][]string{"X-A": {headerValue}},
+				Headers: map[string][]string{headerXA: {headerValue}},
 			},
 		},
 		{
@@ -138,7 +138,7 @@ func TestBuilder_ExporterKinds(t *testing.T) {
 				"        headers: {x-a: {fromEnv: HDR}}}\n",
 			want: &webhookexporter.Exporter{
 				EndpointURL: hookURL, Secret: secretValue(),
-				Headers: map[string][]string{"X-A": {headerValue}},
+				Headers: map[string][]string{headerXA: {headerValue}},
 			},
 		},
 		{
@@ -646,7 +646,7 @@ func TestBuilder_NotifierKinds(t *testing.T) {
 				"        headers: {X-A: {fromEnv: HDR}}, meta: {env: prod}}\n",
 			want: &webhooknotifier.Notifier{
 				EndpointURL: hookURL, Secret: secretValue(), Meta: map[string]string{"env": "prod"},
-				Headers: map[string][]string{"X-A": {headerValue}},
+				Headers: map[string][]string{headerXA: {headerValue}},
 			},
 		},
 		{
@@ -656,7 +656,7 @@ func TestBuilder_NotifierKinds(t *testing.T) {
 				"        headers: {x-a: {fromEnv: HDR}}}\n",
 			want: &webhooknotifier.Notifier{
 				EndpointURL: hookURL, Secret: secretValue(),
-				Headers: map[string][]string{"X-A": {headerValue}},
+				Headers: map[string][]string{headerXA: {headerValue}},
 			},
 		},
 	}
@@ -1000,3 +1000,5 @@ func TestBuilder_TemplatesAreCheckedStatically(t *testing.T) {
 		})
 	}
 }
+
+const headerXA = "X-A"

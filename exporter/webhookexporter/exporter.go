@@ -1,13 +1,13 @@
 package webhookexporter
 
 import (
-	"maps"
 	"bytes"
 	"context"
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"strings"
@@ -61,11 +61,11 @@ type Exporter struct {
 	Headers map[string][]string
 	// EndpointURL of your webhook
 	EndpointURL string
+	// hostMeta is Meta with the hostname: the map of the caller is only read.
+	hostMeta map[string]string
 	// Secret used to sign your request body.
 	Secret string
-	// meta is Meta with the hostname: the map of the caller is only read.
-	meta map[string]string
-	init sync.Once
+	init   sync.Once
 }
 
 // webhookPayload contains the body of the webhook.
@@ -87,23 +87,23 @@ func (f *Exporter) Export(
 			f.HTTPClient = httpclient.DefaultHTTPClient()
 		}
 
-		f.meta = maps.Clone(f.Meta)
-		if f.meta == nil {
-			f.meta = make(map[string]string)
+		f.hostMeta = maps.Clone(f.Meta)
+		if f.hostMeta == nil {
+			f.hostMeta = make(map[string]string)
 		}
 		// if no hostname provided we return the hostname of the current machine
-		if _, ok := f.meta["hostname"]; !ok {
+		if _, ok := f.hostMeta["hostname"]; !ok {
 			hostname := f.Hostname
 			if hostname == "" {
 				hostname, _ = os.Hostname()
 			}
 
-			f.meta["hostname"] = hostname
+			f.hostMeta["hostname"] = hostname
 		}
 	})
 
 	body := webhookPayload{
-		Meta:   f.meta,
+		Meta:   f.hostMeta,
 		Events: events,
 	}
 

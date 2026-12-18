@@ -22,7 +22,10 @@ func TestExporter_Export_Concurrent(t *testing.T) {
 	for range 8 {
 		wg.Go(func() {
 			err := exp.Export(t.Context(), []exporter.ExportableEvent{
-				&exporter.FeatureEvent{Kind: "feature", UserKey: "u", Key: "f", Value: true},
+				&exporter.FeatureEvent{
+					Kind: "feature", ContextKind: "anonymousUser", UserKey: "u", CreationDate: 1, Key: "f",
+					Variation: "v", Value: true, Default: false, Version: "", Source: "", Metadata: nil,
+				},
 			})
 			assert.NoError(t, err)
 		})

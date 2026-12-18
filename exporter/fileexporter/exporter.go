@@ -57,7 +57,6 @@ func (f *Exporter) Export(
 		CsvTemplate:             f.CsvTemplate,
 		ParquetCompressionCodec: f.ParquetCompressionCodec,
 	}, events)
-
 	if err != nil {
 		// the writer names what failed: the text of the error stays the one of the exporter before the split
 		return err

@@ -87,12 +87,15 @@ func TestNotifications_CutRunEndsStopped(t *testing.T) {
 	for range 200 {
 		held := newCtxNotifier()
 
-		notes, changes := startNotifications(t, &events.NotificationsConfig{QueueSize: 8, DrainTimeout: time.Nanosecond})
+		notes, changes := startNotifications(
+			t, &events.NotificationsConfig{QueueSize: 8, DrainTimeout: time.Nanosecond},
+		)
 
 		_, err := notes.Apply(context.Background(), []events.NotifierDef{ndef("n", "v1", held)})
 		require.NoError(t, err)
 
 		changes <- change("set", 1)
+
 		await(t, held.entered, "the notifier to take the change")
 
 		_, err = notes.Apply(context.Background(), nil)

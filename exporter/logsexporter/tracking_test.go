@@ -38,11 +38,14 @@ func TestExporter_Export_Tracking(t *testing.T) {
 			exp := &logsexporter.Exporter{LogFormat: tt.logFormat}
 
 			err := exp.Export(logctx.With(t.Context(), logger), []exporter.ExportableEvent{
-				&exporter.TrackingEvent{Kind: "tracking", UserKey: "u1", CreationDate: 1617970547, Key: "checkout"},
+				&exporter.TrackingEvent{
+					Kind: "tracking", ContextKind: "user", UserKey: "u1", CreationDate: 1617970547, Key: "checkout",
+					EvaluationContext: nil, TrackingDetails: nil,
+				},
 			})
 			require.NoError(t, err)
 
-			var got []string
+			got := make([]string, 0, len(tt.wantLogs))
 
 			for _, entry := range logs.FilterMessage("tracking event").All() {
 				text, isText := entry.ContextMap()["event"].(string)
