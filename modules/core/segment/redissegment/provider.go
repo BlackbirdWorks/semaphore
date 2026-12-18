@@ -131,7 +131,7 @@ func placements(segs map[string]*segmentConfig) map[string]redisproto.SegmentOpt
 
 // New returns a Provider that reads through client. The caller owns the client and closes it. A go-redis client
 // must have ContextTimeoutEnabled set (Dial does it): New fails with ErrContextTimeoutDisabled when Options.Sockets
-// reports a client that has not.
+// reports a client that has not. Options.Deployment says how the client is deployed: see there for a cluster client.
 func New(client Client, opts *Options) (*Provider, error) {
 	if client == nil {
 		return nil, ErrNilClient
@@ -225,19 +225,14 @@ func Dial(redisOpts *redis.UniversalOptions, opts *Options) (*Provider, error) {
 	// without it go-redis reads the socket under its own timeouts and not under the deadline of the call
 	owned.ContextTimeoutEnabled = true
 
-	client := redis.NewUniversalClient(&owned)
+	client := NewUniversal(&owned)
 
 	own := Options{}
 	if opts != nil {
 		own = *opts
 	}
 
-	own.Deployment = DeploymentStandalone
-	if owned.MasterName != "" {
-		own.Deployment = DeploymentSentinel
-	}
-
-	own.Describe(client)
+	client.Describe(&own)
 
 	prov, err := New(client, &own)
 	if err != nil {
@@ -249,32 +244,6 @@ func Dial(redisOpts *redis.UniversalOptions, opts *Options) (*Provider, error) {
 	prov.closer = client.Close
 
 	return prov, nil
-}
-
-// Describe fills Deployment, Primaries and Sockets of the options from the client that go-redis made, for a caller that
-// built the client from its own settings. [redis.NewUniversalClient] decides the type of the client from the settings
-// and gives it back as an interface, so the type is read here and nowhere else. A cluster client is DeploymentCluster,
-// with itself as the finder of the primary. A node client keeps the Deployment that the caller set (DeploymentSentinel
-// for a failover client), else it is DeploymentStandalone. Sockets is what the client reports of its timeouts.
-func (o *Options) Describe(client redis.UniversalClient) {
-	switch typed := client.(type) {
-	case *redis.ClusterClient:
-		opts := typed.Options()
-
-		o.Deployment, o.Primaries = DeploymentCluster, typed
-		o.Sockets = &SocketTimeouts{
-			ContextTimeoutEnabled: opts.ContextTimeoutEnabled, Read: opts.ReadTimeout, Write: opts.WriteTimeout,
-			Dial: opts.DialTimeout,
-		}
-	case *redis.Client:
-		opts := typed.Options()
-
-		o.Primaries = nil
-		o.Sockets = &SocketTimeouts{
-			ContextTimeoutEnabled: opts.ContextTimeoutEnabled, Read: opts.ReadTimeout, Write: opts.WriteTimeout,
-			Dial: opts.DialTimeout,
-		}
-	}
 }
 
 // Close closes the client when the provider owns it (see Dial) and does nothing otherwise. It is safe to call more

@@ -930,7 +930,7 @@ func TestE2ECluster(t *testing.T) {
 			opts := &redissegment.Options{
 				MissingKey: redissegment.MissingUnknown, Segments: segs, Atomic: mode.atomic, Script: mode.script,
 			}
-			opts.Describe(client)
+			opts.Deployment, opts.Primaries = redissegment.DeploymentCluster, client
 
 			prov, err := redissegment.New(client, opts)
 			require.NoError(t, err)
@@ -963,7 +963,7 @@ func TestE2ECluster(t *testing.T) {
 			Script:     true, Timeout: 5 * time.Second,
 			Segments: map[string]redissegment.SegmentOptions{"swap": {}},
 		}
-		opts.Describe(client)
+		opts.Deployment, opts.Primaries = redissegment.DeploymentCluster, client
 
 		prov, err := redissegment.New(client, opts)
 		require.NoError(t, err)

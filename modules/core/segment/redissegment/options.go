@@ -123,7 +123,10 @@ type Options struct {
 	// a cluster call is still one pipeline. It needs the permission to run the script commands. It has no effect
 	// when Atomic is false or MissingKey is not MissingUnknown (no existence check is sent then).
 	Script bool
-	// Deployment is how the client is deployed. Zero means DeploymentStandalone.
+	// Deployment is how the client is deployed. Zero means DeploymentStandalone. New cannot tell a cluster client from
+	// a node client, so a caller that makes its own cluster client must set DeploymentCluster and Primaries: left at
+	// the zero value, the provider sends the commands of one server and a cluster answers a call with several keys with
+	// a cross-slot error. [Dial] and [Universal.Describe] set both.
 	Deployment Deployment
 }
 

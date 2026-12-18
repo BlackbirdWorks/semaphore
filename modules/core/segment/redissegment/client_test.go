@@ -1042,61 +1042,56 @@ func TestNewSocketTimeoutBounds(t *testing.T) {
 	}
 }
 
-// TestOptionsDescribe: the deployment, the finder of the primary and the timeouts that Describe takes from each kind of
-// client that go-redis makes.
-func TestOptionsDescribe(t *testing.T) {
+// TestUniversal_Describe: the deployment, the finder of the primary and the timeouts that Describe takes from each
+// kind of client that NewUniversal makes from the settings, by the same choice as redis.NewUniversalClient.
+func TestUniversal_Describe(t *testing.T) {
 	t.Parallel()
 
 	const addr = "127.0.0.1:1" // never dialed: go-redis connects on the first command
 
+	timeouts := redis.UniversalOptions{
+		ContextTimeoutEnabled: true, ReadTimeout: time.Second, WriteTimeout: 2 * time.Second,
+		DialTimeout: 3 * time.Second,
+	}
+
 	tests := []struct {
-		client         func() redis.UniversalClient
+		opts           func(*redis.UniversalOptions)
 		name           string
-		wantSockets    redissegment.SocketTimeouts
-		before         redissegment.Deployment
 		wantDeployment redissegment.Deployment
 		wantPrimaries  bool
 	}{
 		{
-			name: "a node client is standalone",
-			client: func() redis.UniversalClient {
-				return redis.NewClient(&redis.Options{
-					Addr: addr, ContextTimeoutEnabled: true, ReadTimeout: time.Second, WriteTimeout: 2 * time.Second,
-					DialTimeout: 3 * time.Second,
-				})
-			},
+			name: "one address is standalone",
+			opts: func(o *redis.UniversalOptions) { o.Addrs = []string{addr} },
+
 			wantDeployment: redissegment.DeploymentStandalone,
-			wantSockets: redissegment.SocketTimeouts{
-				ContextTimeoutEnabled: true, Read: time.Second, Write: 2 * time.Second, Dial: 3 * time.Second,
-			},
 		},
 		{
-			name: "a failover client keeps the sentinel deployment of the caller",
-			client: func() redis.UniversalClient {
-				return redis.NewFailoverClient(&redis.FailoverOptions{
-					MasterName: "primary", SentinelAddrs: []string{addr}, ReadTimeout: time.Second,
-					WriteTimeout: time.Second, DialTimeout: time.Second,
-				})
+			name: "a master name is sentinel",
+			opts: func(o *redis.UniversalOptions) {
+				o.Addrs, o.MasterName = []string{addr}, "primary"
 			},
-			before:         redissegment.DeploymentSentinel,
 			wantDeployment: redissegment.DeploymentSentinel,
-			wantSockets: redissegment.SocketTimeouts{
-				Read: time.Second, Write: time.Second, Dial: time.Second,
-			},
 		},
 		{
-			name: "a cluster client is a cluster and finds the primary of a key",
-			client: func() redis.UniversalClient {
-				return redis.NewClusterClient(&redis.ClusterOptions{
-					Addrs: []string{addr}, ContextTimeoutEnabled: true, ReadTimeout: time.Second,
-					WriteTimeout: time.Second, DialTimeout: time.Second,
-				})
+			name:           "several addresses are a cluster",
+			opts:           func(o *redis.UniversalOptions) { o.Addrs = []string{addr, "127.0.0.1:2"} },
+			wantDeployment: redissegment.DeploymentCluster,
+			wantPrimaries:  true,
+		},
+		{
+			name:           "the cluster mode with one address is a cluster",
+			opts:           func(o *redis.UniversalOptions) { o.Addrs, o.IsClusterMode = []string{addr}, true },
+			wantDeployment: redissegment.DeploymentCluster,
+			wantPrimaries:  true,
+		},
+		{
+			name: "sentinels in the cluster mode are a cluster",
+			opts: func(o *redis.UniversalOptions) {
+				o.Addrs, o.MasterName, o.RouteRandomly = []string{addr}, "primary", true
 			},
 			wantDeployment: redissegment.DeploymentCluster,
 			wantPrimaries:  true,
-			wantSockets: redissegment.SocketTimeouts{
-				ContextTimeoutEnabled: true, Read: time.Second, Write: time.Second, Dial: time.Second,
-			},
 		},
 	}
 
@@ -1104,17 +1099,24 @@ func TestOptionsDescribe(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			client := tt.client()
+			settings := timeouts
+			tt.opts(&settings)
+
+			client := redissegment.NewUniversal(&settings)
 
 			t.Cleanup(func() { _ = client.Close() })
 
-			opts := redissegment.Options{Deployment: tt.before}
-			opts.Describe(client)
+			var opts redissegment.Options
+
+			client.Describe(&opts)
 
 			assert.Equal(t, tt.wantDeployment, opts.Deployment)
 			assert.Equal(t, tt.wantPrimaries, opts.Primaries != nil)
+			assert.Equal(t, tt.wantPrimaries, client.Cluster() != nil)
 			require.NotNil(t, opts.Sockets)
-			assert.Equal(t, tt.wantSockets, *opts.Sockets)
+			assert.Equal(t, redissegment.SocketTimeouts{
+				ContextTimeoutEnabled: true, Read: time.Second, Write: 2 * time.Second, Dial: 3 * time.Second,
+			}, *opts.Sockets)
 		})
 	}
 }

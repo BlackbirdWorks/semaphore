@@ -65,13 +65,11 @@ func (Kind) Plan(conn *bootstrap.Connection, env *segmentstore.Env) segmentstore
 
 // redisHandle is a go-redis client shared by every generation.
 type redisHandle struct {
-	client  redis.UniversalClient
+	client  *redissegment.Universal
 	atomic  *bool
 	prefix  string
 	timeout time.Duration
 	script  bool
-	// sentinel is a connection through sentinels: the client is a failover client.
-	sentinel bool
 }
 
 // Passwords are the resolved passwords of a connection.
@@ -374,12 +372,11 @@ func dial(
 		}
 
 		return &redisHandle{
-			client:   client.UniversalClient,
-			prefix:   conn.KeyPrefix,
-			atomic:   conn.Atomic,
-			script:   conn.Script,
-			sentinel: conn.Sentinel.IsSet(),
-			timeout:  dialkit.LookupTimeout(conn.LookupTimeout),
+			client:  client.Universal,
+			prefix:  conn.KeyPrefix,
+			atomic:  conn.Atomic,
+			script:  conn.Script,
+			timeout: dialkit.LookupTimeout(conn.LookupTimeout),
 		}, nil
 	}
 }
@@ -398,9 +395,7 @@ func dialError(err error) error {
 
 // Client is the go-redis client of a connection.
 type Client struct {
-	redis.UniversalClient
-
-	cluster *redis.ClusterClient
+	*redissegment.Universal
 }
 
 // NewClient builds the go-redis client of a connection, with the tracing hook when the providers are enabled. It
@@ -437,12 +432,10 @@ func NewClient(
 }
 
 func instrument(opts *redis.UniversalOptions, providers tracing.Providers) (*Client, error) {
-	universal := redis.NewUniversalClient(opts)
-	cluster, _ := universal.(*redis.ClusterClient)
-	client := &Client{UniversalClient: universal, cluster: cluster}
+	client := &Client{Universal: redissegment.NewUniversal(opts)}
 
 	if providers.Enabled() {
-		err := redisotel.InstrumentTracing(universal, redisTracing(providers)...)
+		err := redisotel.InstrumentTracing(client.UniversalClient, redisTracing(providers)...)
 		if err != nil {
 			_ = client.Close()
 
@@ -454,8 +447,6 @@ func instrument(opts *redis.UniversalOptions, providers tracing.Providers) (*Cli
 }
 
 // Cluster is the same client as a cluster client, nil for a single server: what scans every master of a cluster.
-func (c *Client) Cluster() *redis.ClusterClient { return c.cluster }
-
 // redisTracing are the options of the tracing hook of go-redis: a client span for each command and pipeline, a child of
 // the span of the context of the call. The statement is not recorded (go-redis records the whole command, the values of
 // the members included), and neither is the source line of the caller.
@@ -508,11 +499,7 @@ func (h *redisHandle) Bind(
 		Script:    h.script,
 		Timeout:   h.timeout,
 	}
-	if h.sentinel {
-		opts.Deployment = redissegment.DeploymentSentinel
-	}
-
-	opts.Describe(h.client)
+	h.client.Describe(opts)
 
 	prov, err := redissegment.New(h.client, opts)
 	if err != nil {
