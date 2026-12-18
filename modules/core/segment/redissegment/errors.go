@@ -9,7 +9,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentcall"
 )
 
-// The types, the classes and the layouts of package segmentcall, which the two Redis-protocol providers share. They
+// The types and the classes of package segmentcall, which the two Redis-protocol providers share. They
 // are aliases, so a value is the same type in redissegment and in valkeysegment.
 type (
 	// Class is the kind of failure of a call.
