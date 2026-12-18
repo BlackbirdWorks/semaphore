@@ -6,7 +6,6 @@ package segmentpending
 
 import (
 	"context"
-	"fmt"
 
 	"github.com/blackbirdworks/semaphore/internal/segbridge"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
@@ -38,7 +37,7 @@ func MarkPending(ctx context.Context, w *segments.Writer, name, token string) (M
 	use(w, func(a access) { mark, err = a.MarkPending(ctx, name, token) })
 
 	if err != nil {
-		return mark, fmt.Errorf("mark segment pending: %w", err)
+		return mark, callError{err}
 	}
 
 	return mark, nil
@@ -84,7 +83,7 @@ func RecordAdopted(
 	use(w, func(a access) { rep, adopted, err = a.Record(ctx, name, mark, keyWritten) })
 
 	if err != nil {
-		return rep, adopted, fmt.Errorf("record adopted keys: %w", err)
+		return rep, adopted, callError{err}
 	}
 
 	return rep, adopted, nil
@@ -98,7 +97,7 @@ func Unmark(ctx context.Context, w *segments.Writer, name string, mark Mark) err
 	use(w, func(a access) { err = a.Unmark(ctx, name, mark) })
 
 	if err != nil {
-		return fmt.Errorf("unmark segment: %w", err)
+		return callError{err}
 	}
 
 	return nil
@@ -116,3 +115,12 @@ func BeforeWrite(w *segments.Writer, step func(ctx context.Context) error) segme
 
 	return opt
 }
+
+// callError is the error of a call of the writer. Its text is the text of the writer error, which the command line
+// prints and its output fixtures pin, so it is not prefixed; the writer error stays reachable for [errors.Is] and
+// [errors.As].
+type callError struct{ err error }
+
+func (e callError) Error() string { return e.err.Error() }
+
+func (e callError) Unwrap() error { return e.err }
