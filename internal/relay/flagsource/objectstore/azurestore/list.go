@@ -89,7 +89,7 @@ func (s *Store) List(ctx context.Context, req objectstore.ListRequest) (objectst
 	if next != "" {
 		err = storekit.CheckNextToken(req.Token, next)
 		if err != nil {
-			return objectstore.ListPage{}, err
+			return objectstore.ListPage{}, fmt.Errorf("list blobs: %w", err)
 		}
 	}
 

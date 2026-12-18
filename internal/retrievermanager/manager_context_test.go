@@ -2,6 +2,7 @@ package retrievermanager_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"testing/synctest"
 	"time"
@@ -26,7 +27,7 @@ func (r *ctxRetriever) Retrieve(ctx context.Context) ([]byte, error) {
 		case <-ctx.Done():
 			r.seen <- ctx.Err()
 
-			return nil, ctx.Err()
+			return nil, fmt.Errorf("retrieve: %w", ctx.Err())
 		case <-r.release:
 		}
 	}

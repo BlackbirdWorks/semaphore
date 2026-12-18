@@ -308,7 +308,8 @@ func TestFlagSourcesRepository_BuildFailureNamesTheConnection(t *testing.T) {
 			require.EqualError(
 				t,
 				err,
-				"connections.repo: "+kind.tokenSetting+": secret cannot be resolved: environment variable "+
+				"connections.repo: build repository store: "+kind.tokenSetting+": resolve secret: "+
+					"secret cannot be resolved: environment variable "+
 					kind.tokenEnv+" is not set",
 			)
 		})

@@ -143,10 +143,10 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 	})
 	if err != nil {
 		if ctx.Err() != nil && errors.Is(err, ctx.Err()) {
-			return objectstore.Object{}, storekit.EndedFailure(ctx)
+			return objectstore.Object{}, fmt.Errorf("read document: %w", storekit.EndedFailure(ctx))
 		}
 
-		return objectstore.Object{}, err
+		return objectstore.Object{}, fmt.Errorf("read document: %w", err)
 	}
 
 	return obj, nil

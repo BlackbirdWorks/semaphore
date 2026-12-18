@@ -3,6 +3,7 @@ package postgresstore
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"strings"
 
@@ -29,7 +30,7 @@ const (
 // driver: it names the host and the user of the URI.
 func classify(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
-		return storekit.EndedFailure(ctx)
+		return fmt.Errorf("postgresql read: %w", storekit.EndedFailure(ctx))
 	}
 
 	if state, isServer := serverState(err); isServer {

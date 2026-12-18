@@ -419,7 +419,7 @@ type persistentFile struct{ path string }
 func (p persistentFile) Retrieve(context.Context) ([]byte, error) {
 	content, err := shared.ReadFile(nil, p.path)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read persisted file: %w", err)
 	}
 
 	return content, nil

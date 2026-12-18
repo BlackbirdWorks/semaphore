@@ -3,6 +3,7 @@ package valkeystore
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
@@ -57,7 +58,7 @@ func (s *Store) virtualFile(
 			return objectstore.Object{}, classify(ctx, err)
 		}
 
-		return objectstore.Object{}, err
+		return objectstore.Object{}, fmt.Errorf("read key: %w", err)
 	}
 
 	return obj, nil

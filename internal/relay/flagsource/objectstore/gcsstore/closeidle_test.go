@@ -2,6 +2,7 @@ package gcsstore_test
 
 import (
 	"context"
+	"fmt"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -23,7 +24,12 @@ type countingTransport struct {
 }
 
 func (c *countingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
-	return c.inner.RoundTrip(r)
+	resp, err := c.inner.RoundTrip(r)
+	if err != nil {
+		return nil, fmt.Errorf("round trip: %w", err)
+	}
+
+	return resp, nil
 }
 
 func (c *countingTransport) CloseIdleConnections() { c.closed <- struct{}{} }

@@ -303,7 +303,7 @@ func (h *EvaluateCtrl) writeSingle(
 
 	_, err = w.Write(body)
 	if err != nil {
-		return helper.ResponseSent(fmt.Errorf("writing the OFREP response: %w", err))
+		return fmt.Errorf("writing the OFREP response: %w", helper.ResponseSent(err))
 	}
 
 	return nil

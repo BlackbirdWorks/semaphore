@@ -157,7 +157,7 @@ func New(root string, opts ...Option) (*Store, error) {
 func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
 	err := ctx.Err()
 	if err != nil {
-		return objectstore.Object{}, storekit.Interrupted(err)
+		return objectstore.Object{}, fmt.Errorf("read file: %w", storekit.Interrupted(err))
 	}
 
 	if !storekit.ValidKey(req.Key) {
@@ -275,7 +275,7 @@ func hashFile(ctx context.Context, file io.Reader, limit int64) ([sha256.Size]by
 	for {
 		ctxErr := ctx.Err()
 		if ctxErr != nil {
-			return sum, ctxErr
+			return sum, fmt.Errorf("hash file: %w", ctxErr)
 		}
 
 		want := int64(len(chunk))
@@ -298,7 +298,7 @@ func hashFile(ctx context.Context, file io.Reader, limit int64) ([sha256.Size]by
 		}
 
 		if err != nil {
-			return sum, err
+			return sum, fmt.Errorf("hash file: %w", err)
 		}
 	}
 }
@@ -311,7 +311,7 @@ func readBounded(ctx context.Context, src io.Reader, size, limit int64) ([]byte,
 	for {
 		ctxErr := ctx.Err()
 		if ctxErr != nil {
-			return nil, ctxErr
+			return nil, fmt.Errorf("read file: %w", ctxErr)
 		}
 
 		if len(buf) == cap(buf) {
@@ -339,7 +339,7 @@ func readBounded(ctx context.Context, src io.Reader, size, limit int64) ([]byte,
 		}
 
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("read file: %w", err)
 		}
 	}
 }
@@ -350,7 +350,7 @@ func fileFailure(ctx context.Context, err error) error {
 	case errors.Is(err, objectstore.ErrTooLarge):
 		return err
 	case ctx.Err() != nil && errors.Is(err, ctx.Err()):
-		return storekit.Interrupted(err)
+		return fmt.Errorf("file read: %w", storekit.Interrupted(err))
 	}
 
 	return classifyFileError(err)

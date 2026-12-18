@@ -3,6 +3,7 @@ package bodyread
 
 import (
 	"errors"
+	"fmt"
 	"io"
 	"slices"
 
@@ -38,7 +39,7 @@ func Read(body io.Reader, contentLength *int64, limit int64) ([]byte, error) {
 
 	read, err := io.ReadFull(body, buf)
 	if err != nil && !errors.Is(err, io.ErrUnexpectedEOF) && !errors.Is(err, io.EOF) {
-		return nil, err
+		return nil, fmt.Errorf("read body: %w", err)
 	}
 
 	if int64(read) < *contentLength {
@@ -57,7 +58,7 @@ func readUnknownLength(body io.Reader, limit int64) ([]byte, error) {
 			return nil, ErrTooLarge
 		}
 
-		return nil, err
+		return nil, fmt.Errorf("read unsized body: %w", err)
 	}
 
 	return rightSize(data), nil
