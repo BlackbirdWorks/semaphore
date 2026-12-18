@@ -28,7 +28,7 @@ func shapeFlag(shape, query string) *flagdef.InternalFlag {
 	now := clocktest.Instant()
 	rule := flagdef.Rule{Name: new("r"), Query: new(query), VariationResult: new(variantOn)}
 	flag := onOffFlag()
-	flag.Metadata = &map[string]any{"segmentOwner": "team", "tags": []any{"a", "b"}}
+	flag.Metadata = &map[string]any{"segmentOwner": teamPlan, tagsName: []any{"a", "b"}}
 
 	switch shape {
 	case "variation":

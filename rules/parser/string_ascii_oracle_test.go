@@ -1,6 +1,8 @@
 package parser_test
 
 import (
+	"math/rand/v2"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -13,13 +15,9 @@ import (
 const nameAttr = "name"
 
 // oldStringMatch is the implementation before the ASCII fast path: the oracle.
-func oldStringMatch(opName, left, right string, foldRight bool) bool {
+func oldStringMatch(opName, left, right string) bool {
 	low := strings.ToLower(left)
-	r := right
-
-	if foldRight {
-		r = strings.ToLower(right)
-	}
+	r := strings.ToLower(right)
 
 	switch opName {
 	case "eq":
@@ -28,9 +26,29 @@ func oldStringMatch(opName, left, right string, foldRight bool) bool {
 		return low != r
 	case "sw":
 		return strings.HasPrefix(low, r)
+	case "co":
+		return strings.Contains(low, r)
+	case "gt":
+		return low > r
+	case "lt":
+		return low < r
+	case "ge":
+		return low >= r
+	case "le":
+		return low <= r
 	default:
 		return strings.HasSuffix(low, r)
 	}
+}
+
+// runStringOp runs the operation of the name on the operands.
+func runStringOp(oper *parser.StringOperation, opName, left, right string) (bool, error) {
+	run := map[string]func(l, r parser.Operand) (bool, error){
+		"eq": oper.EQ, "ne": oper.NE, "sw": oper.SW, "ew": oper.EW, "co": oper.CO,
+		"gt": oper.GT, "lt": oper.LT, "ge": oper.GE, "le": oper.LE,
+	}
+
+	return run[opName](left, right)
 }
 
 func stringOracleSamples() []string {
@@ -45,7 +63,7 @@ func stringOracleSamples() []string {
 func TestStringOperationASCIIFastPathMatchesOldImplementation(t *testing.T) {
 	t.Parallel()
 
-	ops := []string{"eq", "ne", "sw", "ew"}
+	ops := []string{"eq", "ne", "sw", "ew", "co", "gt", "lt", "ge", "le"}
 	samples := stringOracleSamples()
 
 	// every string of up to two pieces of a mixed alphabet, ASCII, Unicode folding corners and invalid UTF-8
@@ -65,23 +83,10 @@ func TestStringOperationASCIIFastPathMatchesOldImplementation(t *testing.T) {
 					continue
 				}
 
-				var got bool
-
-				var err error
-
-				switch opName {
-				case "eq":
-					got, err = oper.EQ(left, right)
-				case "ne":
-					got, err = oper.NE(left, right)
-				case "sw":
-					got, err = oper.SW(left, right)
-				default:
-					got, err = oper.EW(left, right)
-				}
+				got, err := runStringOp(&oper, opName, left, right)
 
 				require.NoError(t, err)
-				require.Equal(t, oldStringMatch(opName, left, right, true), got, "%s %q %q", opName, left, right)
+				require.Equal(t, oldStringMatch(opName, left, right), got, "%s %q %q", opName, left, right)
 			}
 		}
 	}
@@ -99,7 +104,7 @@ func TestStringOperationASCIIFastPathCompiledRules(t *testing.T) {
 	literals := []string{"alice", "ALICE", "Alice-User", "straße", "ſ", "k", "K", "i", "İ", "é", "ß", "ab"}
 	lefts := stringOracleSamples()[:40]
 
-	for _, opName := range []string{"eq", "ne", "sw", "ew"} {
+	for _, opName := range []string{"eq", "ne", "sw", "ew", "co", "gt", "lt", "ge", "le"} {
 		for _, lit := range literals {
 			eval, err := parser.NewEvaluator(nameAttr + " " + opName + ` "` + lit + `"`)
 			require.NoError(t, err)
@@ -107,8 +112,73 @@ func TestStringOperationASCIIFastPathCompiledRules(t *testing.T) {
 			for _, left := range lefts {
 				got, procErr := eval.Process(map[string]any{nameAttr: left})
 				require.NoError(t, procErr)
-				assert.Equal(t, oldStringMatch(opName, left, lit, true), got, "%s %q %q", opName, left, lit)
+				assert.Equal(t, oldStringMatch(opName, left, lit), got, "%s %q %q", opName, left, lit)
 			}
+		}
+	}
+}
+
+func TestStringOperationASCIIFastPathRandomPairs(t *testing.T) {
+	t.Parallel()
+
+	// ASCII of both cases, the bytes that fold or end an ASCII run, multi-byte runes and invalid UTF-8
+	pieces := []string{"a", "B", "c", "Z", "k", "K", "\u212a", "é", "İ", "ß", "\xff", "\xc3", "0", "-", " ", "ab", "AB"}
+	random := rand.New(rand.NewPCG(7, 11))
+
+	build := func() string {
+		var builder strings.Builder
+
+		for range random.IntN(7) {
+			_, _ = builder.WriteString(pieces[random.IntN(len(pieces))])
+		}
+
+		if random.IntN(40) == 0 {
+			_, _ = builder.WriteString(strings.Repeat("aB", 150))
+		}
+
+		return builder.String()
+	}
+
+	type pair struct{ left, right string }
+
+	pairs := make([]pair, 0, 2000)
+
+	for range 2000 {
+		left := build()
+		right := build()
+
+		if random.IntN(3) == 0 && len(left) > 1 {
+			// a window of the left: the right then matches part of it
+			start := random.IntN(len(left))
+			right = left[start:]
+		}
+
+		pairs = append(pairs, pair{left: left, right: right})
+	}
+
+	var oper parser.StringOperation
+
+	ops := []string{"eq", "ne", "sw", "ew", "co", "gt", "lt", "ge", "le"}
+
+	for _, opName := range ops {
+		for _, pair := range pairs {
+			got, err := runStringOp(&oper, opName, pair.left, pair.right)
+			require.NoError(t, err)
+			require.Equal(
+				t, oldStringMatch(opName, pair.left, pair.right), got, "%s %q %q", opName, pair.left, pair.right,
+			)
+
+			eval, err := parser.NewEvaluator(nameAttr + " " + opName + " " + strconv.Quote(pair.right))
+			if err != nil {
+				continue // a literal that the grammar refuses (invalid UTF-8, a quote)
+			}
+
+			compiled, err := eval.Process(map[string]any{nameAttr: pair.left})
+			require.NoError(t, err)
+			require.Equal(
+				t, oldStringMatch(opName, pair.left, pair.right), compiled,
+				"compiled %s %q %q", opName, pair.left, pair.right,
+			)
 		}
 	}
 }

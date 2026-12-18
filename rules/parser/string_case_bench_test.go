@@ -1,6 +1,7 @@
 package parser_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -11,6 +12,7 @@ import (
 // BenchmarkStringCase measures the case-insensitive string operations on an attribute with upper-case ASCII.
 func BenchmarkStringCase(b *testing.B) {
 	input := map[string]any{nameAttr: "Alice-Example-USER"}
+	long := map[string]any{nameAttr: "Alice" + strings.Repeat("-Example-USER", 8000)}
 
 	for _, tt := range []struct{ name, rule string }{
 		{"eq", `name eq "alice-example-user"`},
@@ -18,15 +20,25 @@ func BenchmarkStringCase(b *testing.B) {
 		{"sw", `name sw "alice"`},
 		{"ew", `name ew "user"`},
 		{"co", `name co "example"`},
+		{"gt", `name gt "alice"`},
+		{"lt", `name lt "alice"`},
+		{"ge", `name ge "alice"`},
+		{"le", `name le "alice"`},
+		{"sw_long", `name sw "alice"`},
 	} {
 		eval, err := parser.NewEvaluator(tt.rule)
 		require.NoError(b, err)
+
+		attrs := input
+		if tt.name == "sw_long" {
+			attrs = long
+		}
 
 		b.Run(tt.name, func(b *testing.B) {
 			b.ReportAllocs()
 
 			for range b.N {
-				_, _ = eval.Process(input)
+				_, _ = eval.Process(attrs)
 			}
 		})
 	}

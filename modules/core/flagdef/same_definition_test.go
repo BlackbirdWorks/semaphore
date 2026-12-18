@@ -42,7 +42,7 @@ func baseDefinition() *flagdef.InternalFlag {
 		TrackEvents: new(true),
 		Disable:     new(false),
 		Version:     new("v1"),
-		Metadata:    &map[string]any{"owner": "squad"},
+		Metadata:    &map[string]any{ownerKey: "squad"},
 		SpanAttributes: &spanattr.AttributeLists{
 			RequestHeaders: []string{hdrTenantName},
 			FlagMetadata:   []string{"owner"},
