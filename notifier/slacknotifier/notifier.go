@@ -115,7 +115,7 @@ func convertToSlackMessage(diffCache notifier.DiffCache, hostname string) slackM
 	attachments = append(attachments, convertUpdatedFlagsToSlackMessage(diffCache)...)
 	attachments = append(attachments, convertAddedFlagsToSlackMessage(diffCache)...)
 	res := slackMessage{
-		Text:        fmt.Sprintf("Changes detected in your feature flag file on: *%s*", hostname),
+		Text:        fmt.Sprintf("Changes detected in your feature flag file on: *%s*", escapeSlack(hostname)),
 		Attachments: attachments,
 	}
 
@@ -126,7 +126,7 @@ func convertDeletedFlagsToSlackMessage(diffCache notifier.DiffCache) []attachmen
 	attachments := make([]attachment, 0, len(diffCache.Deleted))
 	for _, key := range slices.Sorted(maps.Keys(diffCache.Deleted)) {
 		attachment := attachment{
-			Title:  fmt.Sprintf("❌ Flag %q deleted", key),
+			Title:  escapeSlack(fmt.Sprintf("❌ Flag %q deleted", key)),
 			Color:  colorDeleted,
 			Footer: slackFooter,
 		}
@@ -141,7 +141,7 @@ func convertUpdatedFlagsToSlackMessage(diffCache notifier.DiffCache) []attachmen
 	for _, key := range slices.Sorted(maps.Keys(diffCache.Updated)) {
 		value := diffCache.Updated[key]
 		attachment := attachment{
-			Title:    fmt.Sprintf("✏️ Flag %q updated%s", key, notifier.UpdatedBySuffix(value.After)),
+			Title:    escapeSlack(fmt.Sprintf("✏️ Flag %q updated%s", key, notifier.UpdatedBySuffix(value.After))),
 			Color:    colorUpdated,
 			Footer:   slackFooter,
 			MrkdwnIn: []string{"text"},
@@ -149,7 +149,7 @@ func convertUpdatedFlagsToSlackMessage(diffCache notifier.DiffCache) []attachmen
 
 		changes, err := notifier.DescribeChanges(value.Before, value.After)
 		if err != nil {
-			attachment.Text = fmt.Sprintf("%s: %s", notifier.ChangesUnavailable, err.Error())
+			attachment.Text = escapeSlack(fmt.Sprintf("%s: %s", notifier.ChangesUnavailable, err.Error()))
 		} else {
 			attachment.Text = escapeSlack(notifier.ChangeList(changes, "• ", 0))
 		}
@@ -165,7 +165,7 @@ func convertAddedFlagsToSlackMessage(diff notifier.DiffCache) []attachment {
 	for _, key := range slices.Sorted(maps.Keys(diff.Added)) {
 		value := diff.Added[key]
 		attachment := attachment{
-			Title:  fmt.Sprintf("🆕 Flag %q created%s", key, notifier.UpdatedBySuffix(value)),
+			Title:  escapeSlack(fmt.Sprintf("🆕 Flag %q created%s", key, notifier.UpdatedBySuffix(value))),
 			Color:  colorAdded,
 			Footer: slackFooter,
 		}

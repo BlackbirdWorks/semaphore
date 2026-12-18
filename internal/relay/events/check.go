@@ -71,6 +71,9 @@ func checkTargets(defs []ExporterDef) []connectcheck.Target {
 // CheckTargets returns the startup checks of the exporters that the last reload built, as targets of
 // [connectcheck.Run].
 func (r *Runtime) CheckTargets() []connectcheck.Target {
+	r.reloadMu.Lock()
+	defer r.reloadMu.Unlock()
+
 	return r.checks
 }
 

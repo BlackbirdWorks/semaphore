@@ -123,21 +123,31 @@ func (b Builder) secret(id *identity, label string, s bootstrap.Secret) (string,
 	return value, nil
 }
 
-// headers resolves a header map, one value per name, in the order of the names.
+// headers resolves a header map, one value per name, in the order of the names. Two names that differ only in case
+// are one header set twice: that is a settings error.
 func (b Builder) headers(id *identity, headers map[string]bootstrap.Secret) (map[string][]string, error) {
 	if len(headers) == 0 {
 		return nil, nil //nolint:nilnil // no header is not an error
 	}
 
-	out := make(map[string][]string, len(headers))
+	out := make(http.Header, len(headers))
+	spelled := make(map[string]string, len(headers))
 
 	for _, name := range slices.Sorted(maps.Keys(headers)) {
+		canonical := http.CanonicalHeaderKey(name)
+		if other, dup := spelled[canonical]; dup {
+			return nil, settingsError("headers", fmt.Sprintf("name %q is set twice (%q and %q differ only in case)",
+				canonical, other, name))
+		}
+
+		spelled[canonical] = name
+
 		value, err := b.secret(id, "headers."+name, headers[name])
 		if err != nil {
 			return nil, err
 		}
 
-		out[name] = []string{value}
+		out.Add(name, value)
 	}
 
 	return out, nil

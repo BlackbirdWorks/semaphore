@@ -21,7 +21,8 @@ type Exporter struct {
 	// LogFormat is the template configuration of the output format of your log.
 	// You can use all the key from the exporter.FeatureEvent + a key called FormattedDate that represent the date with
 	// the RFC 3339 Format
-	// Default: [{{ .FormattedDate}}] user="{{ .UserKey}}", flag="{{ .Key}}", value="{{ .Value}}"
+	// Default: [{{ .FormattedDate}}] user="{{ .UserKey}}", flag="{{ .Key}}", value="{{ .Value}}" (for a tracking event:
+	// [{{ .FormattedDate}}] user="{{ .UserKey}}", event="{{ .Key}}")
 	LogFormat     string
 	initTemplates sync.Once
 }
@@ -41,8 +42,11 @@ func (f *Exporter) Export(
 	f.initTemplates.Do(func() {
 		defaultFormat := defaultLoggerFormat
 
-		if len(events) > 0 && isUsage(events[0]) {
+		switch {
+		case isUsage(events[0]):
 			defaultFormat = exporter.DefaultUsageLogFormat
+		case isTracking(events[0]):
+			defaultFormat = exporter.DefaultTrackingLogFormat
 		}
 
 		f.logTemplate = exporter.ParseTemplate("logFormat", f.LogFormat, defaultFormat)
@@ -60,6 +64,12 @@ func (f *Exporter) Export(
 			continue
 		}
 
+		if isTracking(event) {
+			logger.InfoContext(ctx, "tracking event", slog.String("event", string(log)))
+
+			continue
+		}
+
 		logger.InfoContext(ctx, "feature event", slog.String("event", string(log)))
 	}
 
@@ -69,6 +79,13 @@ func (f *Exporter) Export(
 // IsBulk returns false: this exporter sends each event on its own as a log line, it does not batch events.
 func (*Exporter) IsBulk() bool {
 	return false
+}
+
+// isTracking says whether the event is a tracking event.
+func isTracking(event exporter.ExportableEvent) bool {
+	_, ok := event.(*exporter.TrackingEvent)
+
+	return ok
 }
 
 // isUsage says whether the event is a usage record.
