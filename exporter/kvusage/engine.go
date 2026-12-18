@@ -311,7 +311,9 @@ func (e *Engine) dialOne(call *dialCall, cfg *Config) (*clientConn, error) {
 
 	var wrapped *clientConn
 	if err == nil {
-		wrapped = &clientConn{Client: client, announcer: announcer, trips: &e.roundTrips, sequential: cfg.SequentialExec}
+		wrapped = &clientConn{
+			Client: client, announcer: announcer, trips: &e.roundTrips, sequential: cfg.SequentialExec,
+		}
 	}
 
 	e.mu.Lock()
