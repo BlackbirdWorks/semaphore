@@ -1946,43 +1946,6 @@ func TestInternalFlag_Value_EnrichmentAndMissingKeys(t *testing.T) {
 			},
 		},
 		{
-			name: "Should return sdk default value when we have an error in the deep copy",
-			flag: flagdef.InternalFlag{
-				Experimentation: &flagdef.ExperimentationRollout{
-					Start: flagspec.UTCPtr(fixedNow().Add(-15 * time.Second)),
-					End:   flagspec.UTCPtr(fixedNow().Add(-5 * time.Second)),
-				},
-				Metadata: &map[string]any{
-					fixtures.DescriptionField: make(chan int),
-					fixtures.IssueLink:        httpsIssueLinkGOFF,
-				},
-				Scheduled: &[]flagdef.ScheduledStep{
-					{
-						Date: flagspec.UTCPtr(fixedNow().Add(-10 * time.Second)),
-						Experimentation: &flagdef.ExperimentationRollout{
-							Start: flagspec.UTCPtr(fixedNow().Add(-5 * time.Second)),
-							End:   flagspec.UTCPtr(fixedNow().Add(5 * time.Second)),
-						},
-					},
-				},
-			},
-			args: internalFlagValueArgs{
-				flagName: fixtures.FlagKeyMy,
-				user:     ffcontext.NewEvaluationContext(fixtures.UserKeyUser),
-				flagContext: flagdef.Context{Service: flagdef.NewService(),
-					DefaultSdkValue: defaultSdk,
-				},
-			},
-			want: defaultSdk,
-			want1: flagdef.ResolutionDetails{
-				Variant:   sdkDefault,
-				Reason:    flagdef.ReasonError,
-				ErrorCode: flagdef.ErrorCodeGeneral,
-				ErrorMessage: "encoding the flag for the deep copy: json: cannot marshal from Go chan int " +
-					"within \"/metadata/description\"",
-			},
-		},
-		{
 			name: "Empty targeting key for static flag should succeed",
 			flag: flagdef.InternalFlag{
 				Variations: &map[string]*any{
@@ -2505,6 +2468,8 @@ func TestInternalFlag_GetVariationValue(t *testing.T) {
 	}
 }
 
+const errAllSameType = "all variations should have the same type"
+
 func TestInternalFlag_IsValid(t *testing.T) {
 	t.Parallel()
 
@@ -2533,8 +2498,35 @@ func TestInternalFlag_IsValid(t *testing.T) {
 					fixtures.IssueLink:        httpsIssueLinkGOFF,
 				},
 			},
-			errorMsg: "all variations should have the same type",
+			errorMsg: errAllSameType,
 			wantErr:  assert.Error,
+		},
+		{
+			name: "int64 (a TOML integer) mixed with a string is refused",
+			fields: internalFlagValidFields{
+				Variations: &map[string]*any{
+					"A": new(any(int64(1))),
+					"B": new(any("hello")),
+				},
+				DefaultRule: &flagdef.Rule{
+					VariationResult: new("A"),
+				},
+			},
+			errorMsg: errAllSameType,
+			wantErr:  assert.Error,
+		},
+		{
+			name: "int64 and float64 are both numbers",
+			fields: internalFlagValidFields{
+				Variations: &map[string]*any{
+					"A": new(any(int64(1))),
+					"B": new(any(2.5)),
+				},
+				DefaultRule: &flagdef.Rule{
+					VariationResult: new("A"),
+				},
+			},
+			wantErr: assert.NoError,
 		},
 		{
 			name: "different types in variation int/float should be ok",
@@ -3169,7 +3161,7 @@ func TestInternalFlag_IsValid_DeterministicError(t *testing.T) {
 				"c": nil,
 				"d": new(any(12)),
 			},
-			wantErr: "all variations should have the same type",
+			wantErr: errAllSameType,
 		},
 		{
 			name: "first nil variation in sorted order is reported",

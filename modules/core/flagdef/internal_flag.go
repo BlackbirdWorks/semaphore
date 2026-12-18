@@ -220,6 +220,7 @@ func selectEvaluationReason(
 // validateVariationTypes checks that all the variations have a value and the same type.
 func validateVariationTypes(variations map[string]*any) error {
 	expectedVarType := ""
+	typeKnown := false
 
 	for _, name := range slices.Sorted(maps.Keys(variations)) {
 		value := variations[name]
@@ -234,8 +235,9 @@ func validateVariationTypes(variations map[string]*any) error {
 
 		currentType := evalcore.JSONTypeExtractor(*value)
 
-		if expectedVarType == "" {
+		if !typeKnown {
 			expectedVarType = currentType
+			typeKnown = true
 
 			continue
 		}
@@ -628,15 +630,14 @@ func (f *InternalFlag) applyScheduledRolloutSteps(svc *Service, evaluationDate t
 	}
 
 	return svc.scheduled.Get(f.Scheduled, due, func() (*InternalFlag, error) {
-		built, err := f.buildScheduledFlag(evaluationDate)
-		if err == nil {
-			// the rules that a step added or changed are resolved once, with the flag that is shared
-			built.resolveRules(svc, nil)
-			built.buildPercentagePlans()
-			built.buildOutcomeMetadata()
-		}
+		built := f.buildScheduledFlag(evaluationDate)
 
-		return built, err
+		// the rules that a step added or changed are resolved once, with the flag that is shared
+		built.resolveRules(svc, nil)
+		built.buildPercentagePlans()
+		built.buildOutcomeMetadata()
+
+		return built, nil
 	})
 }
 
@@ -645,7 +646,7 @@ func isStepDue(step *ScheduledStep, evaluationDate time.Time) bool {
 }
 
 // buildScheduledFlag applies the due steps on a deep copy of the flag.
-func (f *InternalFlag) buildScheduledFlag(evaluationDate time.Time) (*InternalFlag, error) {
+func (f *InternalFlag) buildScheduledFlag(evaluationDate time.Time) *InternalFlag {
 	dueSteps := make([]ScheduledStep, 0, len(*f.Scheduled))
 	for _, step := range *f.Scheduled {
 		if isStepDue(&step, evaluationDate) {
@@ -653,10 +654,7 @@ func (f *InternalFlag) buildScheduledFlag(evaluationDate time.Time) (*InternalFl
 		}
 	}
 
-	flagCopy, err := f.deepCopyViaJSON()
-	if err != nil {
-		return &InternalFlag{}, err
-	}
+	flagCopy := f.DeepCopy()
 
 	// We apply the steps in chronological order (oldest first) so that, when
 	// several steps edit the same rule/field, the most recent step always wins
@@ -680,33 +678,7 @@ func (f *InternalFlag) buildScheduledFlag(evaluationDate time.Time) (*InternalFl
 		flagCopy.applyScheduledStep(&steps)
 	}
 
-	return flagCopy, nil
-}
-
-// deepCopyViaJSON copies the flag through its JSON form, so that modifying the copy never modifies the original flag.
-// The deep copy is done to fix this issue https://github.com/thomaspoignant/go-feature-flag/issues/2256
-func (f *InternalFlag) deepCopyViaJSON() (*InternalFlag, error) {
-	data, err := jsonkit.Marshal(f)
-	if err != nil {
-		return nil, fmt.Errorf("encoding the flag for the deep copy: %w", err)
-	}
-
-	var flagCopy *InternalFlag
-
-	unmarshalErr := jsonkit.Unmarshal(data, &flagCopy)
-	if unmarshalErr != nil {
-		return nil, fmt.Errorf("decoding the flag for the deep copy: %w", unmarshalErr)
-	}
-
-	// the json copy loses the resolved queries: the rules have the same queries as the ones of f at this point, so
-	// they are still right.
-	if f.Rules != nil && flagCopy.Rules != nil && len(*f.Rules) == len(*flagCopy.Rules) {
-		for i := range *f.Rules {
-			(*flagCopy.Rules)[i].Resolved = (*f.Rules)[i].Resolved
-		}
-	}
-
-	return flagCopy, nil
+	return flagCopy
 }
 
 // checkStepsSpanAttributes refuses a scheduled step that sets span attributes: a step cannot change them, so the key
