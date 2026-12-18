@@ -46,10 +46,13 @@ type Manager struct {
 	persistentFlagConfigurationFile string
 	// persistWg tracks the in-flight PersistCache goroutines.
 	persistWg sync.WaitGroup
-	// persistMutex serializes the writes of the persistent file; persistedSeq is the sequence of the last snapshot that
-	// was written, so that an older snapshot never replaces a newer one.
+	// persistMutex serializes the writes of the persistent file; attemptedSeq is the sequence of the newest snapshot
+	// whose write was started, so that an older snapshot never replaces a newer one, whether the newer write succeeded
+	// or failed.
 	persistMutex sync.Mutex
-	persistedSeq uint64
+	attemptedSeq uint64
+	// writeFile writes the persistent file.
+	writeFile FileWriter
 	// seq numbers the snapshots of the cache in the order they replaced each other; it is read and written under mutex.
 	seq uint64
 	// service validates the flags that are loaded, and owns the parses of their queries.
@@ -63,6 +66,14 @@ type Option func(*Manager)
 // By default the manager creates a Service of its own.
 func WithService(svc *flagdef.Service) Option {
 	return func(m *Manager) { m.service = svc }
+}
+
+// FileWriter replaces the content of the file at path with data; perm is the mode of a file that does not exist yet.
+type FileWriter func(path string, data []byte, perm os.FileMode) error
+
+// WithFileWriter makes the manager write its persistent file with write instead of an atomic replace on disk.
+func WithFileWriter(write FileWriter) Option {
+	return func(m *Manager) { m.writeFile = write }
 }
 
 // New returns a cache manager configured with the given options.
@@ -82,6 +93,10 @@ func New(
 	}
 	for _, opt := range opts {
 		opt(mgr)
+	}
+
+	if mgr.writeFile == nil {
+		mgr.writeFile = writeFileAtomic
 	}
 
 	if mgr.service == nil {
@@ -231,11 +246,15 @@ func (c *Manager) persist(ctx context.Context, seq uint64, oldCache, newCache ma
 	c.persistMutex.Lock()
 	defer c.persistMutex.Unlock()
 
-	if seq < c.persistedSeq {
+	// a snapshot is written only when no newer one was attempted: the file never goes back to an older state, and a
+	// failed write of the newest snapshot leaves the previous file, which the next reload replaces
+	if seq < c.attemptedSeq {
 		logger.LogAttrs(ctx, slog.LevelDebug, "A newer cache was persisted already, skipping the persist")
 
 		return
 	}
+
+	c.attemptedSeq = seq
 
 	_, statErr := os.Stat(c.persistentFlagConfigurationFile)
 	if !errors.Is(statErr, os.ErrNotExist) && cmp.Equal(oldCache, newCache) {
@@ -252,15 +271,13 @@ func (c *Manager) persist(ctx context.Context, seq uint64, oldCache, newCache ma
 		return
 	}
 
-	err = writeFileAtomic(c.persistentFlagConfigurationFile, data, persistedFileMode)
+	err = c.writeFile(c.persistentFlagConfigurationFile, data, persistedFileMode)
 	if err != nil {
 		logger.LogAttrs(ctx, slog.LevelError, "Error while writing flags to file",
 			slogkit.Err(err))
 
 		return
 	}
-
-	c.persistedSeq = seq
 
 	logger.LogAttrs(
 		ctx,

@@ -1,9 +1,12 @@
 package cache_test
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strconv"
+	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -13,6 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/cache"
 	"github.com/blackbirdworks/semaphore/internal/notification"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
+	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
 )
 
@@ -75,4 +79,90 @@ func TestCacheManagerUpdateWithoutNotificationService(t *testing.T) {
 	_, err := mgr.GetFlag("f")
 	require.NoError(t, err)
 	mgr.Close()
+}
+
+// The persistent file never goes back to an older snapshot: once a snapshot was attempted, no older one is written,
+// whether the attempt succeeded or failed. A failed attempt of the newest snapshot leaves the previous file.
+func TestCacheManagerPersistNeverWritesOlderAfterNewer(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// failFrom is the first snapshot whose write fails (0: none fails).
+		failFrom int
+	}{
+		{name: "newest write succeeds", failFrom: 0},
+		{name: "newest write fails", failFrom: 3},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var (
+				mu      sync.Mutex
+				written []int
+			)
+
+			entered := make(chan struct{})
+			release := make(chan struct{})
+
+			var once sync.Once
+
+			write := func(_ string, data []byte, _ os.FileMode) error {
+				var flags map[string]dto.DTO
+
+				assert.NoError(t, yaml.Unmarshal(data, &flags))
+
+				var n int
+
+				for key := range flags {
+					idx, convErr := strconv.Atoi(strings.TrimPrefix(key, "f-"))
+					assert.NoError(t, convErr)
+
+					n = idx
+				}
+
+				// the first write holds the persist mutex until the others are queued behind it
+				once.Do(func() {
+					close(entered)
+					<-release
+				})
+
+				mu.Lock()
+				written = append(written, n)
+				mu.Unlock()
+
+				if tt.failFrom != 0 && n >= tt.failFrom {
+					return errors.New("disk full")
+				}
+
+				return nil
+			}
+
+			mgr := cache.New(nil, filepath.Join(t.TempDir(), persistYaml), nil, cache.WithFileWriter(write))
+			base := persistFlags(t)
+
+			snapshot := func(i int) map[string]flagdef.Flag {
+				flags := map[string]dto.DTO{"f-" + strconv.Itoa(i): base["f"]}
+				cm := cache.NewInMemoryCache(flagdef.NewService(), nil)
+				cm.Init(flags)
+
+				return cm.All()
+			}
+
+			mgr.PersistCache(t.Context(), nil, snapshot(1))
+			<-entered
+			mgr.PersistCache(t.Context(), nil, snapshot(2))
+			mgr.PersistCache(t.Context(), nil, snapshot(3))
+			close(release)
+			mgr.Close() // waits for every persist
+
+			mu.Lock()
+			defer mu.Unlock()
+
+			assert.IsIncreasing(t, written, "no older snapshot is written after a newer one")
+			assert.Equal(t, 3, written[len(written)-1], "the newest snapshot is the last one attempted")
+		})
+	}
 }
