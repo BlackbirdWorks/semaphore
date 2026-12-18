@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"os"
 	"strings"
@@ -60,6 +61,8 @@ type Exporter struct {
 	Headers map[string][]string
 	// EndpointURL of your webhook
 	EndpointURL string
+	// hostMeta is Meta with the hostname: the map of the caller is only read.
+	hostMeta map[string]string
 	// Secret used to sign your request body.
 	Secret string
 	init   sync.Once
@@ -84,22 +87,23 @@ func (f *Exporter) Export(
 			f.HTTPClient = httpclient.DefaultHTTPClient()
 		}
 
-		if f.Meta == nil {
-			f.Meta = make(map[string]string)
+		f.hostMeta = maps.Clone(f.Meta)
+		if f.hostMeta == nil {
+			f.hostMeta = make(map[string]string)
 		}
 		// if no hostname provided we return the hostname of the current machine
-		if _, ok := f.Meta["hostname"]; !ok {
+		if _, ok := f.hostMeta["hostname"]; !ok {
 			hostname := f.Hostname
 			if hostname == "" {
 				hostname, _ = os.Hostname()
 			}
 
-			f.Meta["hostname"] = hostname
+			f.hostMeta["hostname"] = hostname
 		}
 	})
 
 	body := webhookPayload{
-		Meta:   f.Meta,
+		Meta:   f.hostMeta,
 		Events: events,
 	}
 
@@ -109,16 +113,20 @@ func (f *Exporter) Export(
 	}
 
 	// the headers of this request only: exports can overlap, and the configured map is never written.
-	headers := http.Header(f.Headers).Clone()
-	if headers == nil {
-		headers = http.Header{}
+	// A name that is not canonical ("content-type") is made canonical, so that the two never go out side by side.
+	headers := http.Header{}
+
+	for name, values := range f.Headers {
+		for _, value := range values {
+			headers.Add(name, value)
+		}
 	}
 
-	headers["Content-Type"] = []string{"application/json"}
+	headers.Set("Content-Type", "application/json")
 
 	// if a secret is provided, we sign the body and add this signature as a header.
 	if f.Secret != "" {
-		headers["X-Hub-Signature-256"] = []string{signer.Sign(payload, []byte(f.Secret))}
+		headers.Set("X-Hub-Signature-256", signer.Sign(payload, []byte(f.Secret)))
 	}
 
 	// a *bytes.Reader gives the request its length and a body that can be sent again.
