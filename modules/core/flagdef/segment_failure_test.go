@@ -1004,22 +1004,22 @@ func TestSegmentEvaluationErrorsDoNotMatch(t *testing.T) {
 			name:     "nikunjy: an invalid operation in another term",
 			query:    `plan gt true and targetingKey in segment("beta")`,
 			provider: segment.NewMemoryProvider(map[string][]string{segBeta: {keyAlice}}),
-			attrs:    map[string]any{"plan": planPro},
-			wantLog:  "error while evaluating the nikunjy query",
+			attrs:    map[string]any{planAttr: planPro},
+			wantLog:  logNikunjyError,
 		},
 		{
 			name: "jsonlogic: a leaf that fails when it is applied",
 			query: `{"and": [{"inSegment": [{"var": "targetingKey"}, "beta"]}, ` +
 				`{"map": [{"var": "targetingKey"}, {"var": ""}]}]}`,
 			provider: segment.NewMemoryProvider(map[string][]string{segBeta: {keyAlice}}),
-			wantLog:  "error while evaluating the jsonlogic query",
+			wantLog:  logJSONLogicError,
 		},
 		{
 			name:     "jsonlogic: a context the library cannot read",
 			query:    `{"and": [{"inSegment": [{"var": "targetingKey"}, "beta"]}, {"==": [{"var": "ch"}, 1]}]}`,
 			provider: segment.NewMemoryProvider(map[string][]string{segBeta: {keyAlice}}),
 			attrs:    map[string]any{"ch": make(chan int)},
-			wantLog:  "error while evaluating the jsonlogic query",
+			wantLog:  logJSONLogicError,
 		},
 	}
 
