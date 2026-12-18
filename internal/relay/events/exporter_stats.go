@@ -234,7 +234,7 @@ func (c *countingExporter) call(
 
 	err = c.inner.Export(ctx, events)
 	if err != nil {
-		return fmt.Errorf("export events: %w", err)
+		return fmt.Errorf("run the exporter: %w", err)
 	}
 
 	return nil
