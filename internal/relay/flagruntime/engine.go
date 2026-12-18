@@ -631,7 +631,7 @@ func (e *Engine) planContent(ctx context.Context, content *Content) contentPlan 
 
 	// a panic while the content is built (a parser, a compiler, the OnParse hook) is caught by [Engine.guardedRound]: the
 	// content is rejected, the runtime that serves stays
-	built, err := e.builder.Build(ctx, content)
+	built, err := e.builder.build(ctx, content)
 	if err != nil {
 		return e.reject(content.Generation, CodeBuildFailed, err)
 	}

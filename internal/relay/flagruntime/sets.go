@@ -30,16 +30,18 @@ func (st *stage) incrementalPass(ctx context.Context) (*state, error) {
 	// a segments object that changed (same names, other members): the flag sets that list it as a source
 	// (a set whose entry is invalid, frozen or placeholder, stays as it is: it is built only when every one of its
 	// sources resolves, and what resolves is decided by the documents, which an incremental pass does not change)
-	for setName, held := range st.prev.sets {
-		if held.frozen {
-			continue
-		}
+	if len(st.chSegs) > 0 {
+		for setName, held := range st.prev.sets {
+			if held.frozen {
+				continue
+			}
 
-		for _, source := range held.spec.segSources {
-			if slices.Contains(st.chSegs, source) {
-				affected[setName] = struct{}{}
+			for _, source := range held.spec.segSources {
+				if slices.Contains(st.chSegs, source) {
+					affected[setName] = struct{}{}
 
-				break
+					break
+				}
 			}
 		}
 	}
