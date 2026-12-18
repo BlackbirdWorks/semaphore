@@ -317,7 +317,7 @@ func (r *Resolver) existsCall(
 
 		answers, existsErr = existencer.Exists(callCtx, names)
 
-		return existsErr //nolint:wrapcheck // only its being nil is looked at
+		return existsErr
 	})
 
 	if late := r.disarm(state, stop, fired); late {

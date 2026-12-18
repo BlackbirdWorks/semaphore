@@ -221,7 +221,7 @@ func (t *GitHubAppTokens) Authorize(ctx context.Context, client *http.Client) (s
 		select {
 		case <-flight.done:
 		case <-ctx.Done():
-			return "", fmt.Errorf("%w", storekit.Interrupted(ctx.Err()))
+			return "", storekit.Interrupted(ctx.Err())
 		}
 	}
 }
@@ -324,7 +324,7 @@ func (t *GitHubAppTokens) exchange(
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return grant{}, fmt.Errorf("%w", storekit.TransportFailure(err))
+		return grant{}, storekit.TransportFailure(err)
 	}
 
 	defer func() {

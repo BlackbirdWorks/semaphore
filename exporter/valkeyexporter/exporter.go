@@ -3,7 +3,6 @@ package valkeyexporter
 import (
 	"context"
 	"errors"
-	"fmt"
 	"sync"
 	"time"
 
@@ -98,7 +97,7 @@ func (*Exporter) IsBulk() bool { return true }
 func (e *Exporter) Close() error {
 	err := e.engine().Close()
 	if err != nil {
-		return fmt.Errorf("%w", err)
+		return err
 	}
 
 	return nil
@@ -108,7 +107,7 @@ func (e *Exporter) Close() error {
 func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent) error {
 	err := e.engine().Export(ctx, e.config(), events)
 	if err != nil {
-		return fmt.Errorf("%w", err)
+		return err
 	}
 
 	return nil
@@ -163,7 +162,7 @@ func (e *Exporter) announce(ctx context.Context, conn kvusage.Client) error {
 
 	keys, err := layout.New(e.KeyPrefix)
 	if err != nil {
-		return fmt.Errorf("%w", err)
+		return err
 	}
 
 	now := e.Now
@@ -173,7 +172,7 @@ func (e *Exporter) announce(ctx context.Context, conn kvusage.Client) error {
 
 	note, err := layout.EncodeRetentions(e.HourlyRetention, e.DailyRetention, e.LastUsedRetention, now())
 	if err != nil {
-		return fmt.Errorf("%w", err)
+		return err
 	}
 
 	err = client.Do(ctx, client.B().Set().Key(keys.RetentionKey()).Value(note).Build()).Error()
@@ -377,7 +376,7 @@ func classifyReply(reply answer) error {
 
 	if _, ok := valkey.IsValkeyErr(err); ok {
 		if raw, _ := reply.ToString(); raw != "" {
-			return fmt.Errorf("%w", kvusage.NewReplyError(raw))
+			return kvusage.NewReplyError(raw)
 		}
 	}
 
@@ -390,8 +389,8 @@ func classifyErr(err error) error {
 	}
 
 	if _, ok := valkey.IsValkeyErr(err); ok {
-		return fmt.Errorf("%w", kvusage.NewServerError(replycode.Of(err.Error()), err.Error()))
+		return kvusage.NewServerError(replycode.Of(err.Error()), err.Error())
 	}
 
-	return fmt.Errorf("%w", err)
+	return err
 }

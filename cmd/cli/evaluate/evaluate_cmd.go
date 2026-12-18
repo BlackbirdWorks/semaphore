@@ -180,7 +180,7 @@ func Run(ctx context.Context, args []string, streams *helper.Streams) error {
 
 	kctx.BindTo(ctx, (*context.Context)(nil))
 
-	return kctx.Run(streams) //nolint:wrapcheck // Cmd.Run returns user-facing error
+	return kctx.Run(streams)
 }
 
 func runEvaluateCmd(ctx context.Context, streams *helper.Streams, flags *Cmd) error {

@@ -2,7 +2,6 @@ package mongoexporter
 
 import (
 	"context"
-	"fmt"
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/mongo"
@@ -71,5 +70,5 @@ func wrapped(err error) error {
 		return nil
 	}
 
-	return fmt.Errorf("%w", err)
+	return err
 }

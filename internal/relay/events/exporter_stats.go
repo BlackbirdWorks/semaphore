@@ -224,7 +224,7 @@ func (c *countingExporter) call(
 		err = fmt.Errorf("%w: %T", ErrExporterPanicked, rec)
 	}()
 
-	return c.inner.Export(ctx, events) //nolint:wrapcheck // transparent: scrub and the manager report it
+	return c.inner.Export(ctx, events)
 }
 
 // redactedError is an error whose message hides the secrets of the exporter. It still unwraps to the cause, so

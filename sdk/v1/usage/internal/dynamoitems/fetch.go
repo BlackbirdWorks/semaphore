@@ -88,7 +88,7 @@ func spread(limit time.Duration) time.Duration {
 func (s Reader) Instant() int64 { return s.Now().UTC().Unix() }
 
 // Reduced is the class of the error of the client.
-func Reduced(err error) error { return fmt.Errorf("%w", dynamoschema.Reduce(err)) }
+func Reduced(err error) error { return dynamoschema.Reduce(err) }
 
 // Item is one DynamoDB item.
 type Item = map[string]types.AttributeValue
@@ -99,7 +99,7 @@ func (s Reader) QueryAll(ctx context.Context, input *dynamodb.QueryInput, each f
 	for {
 		err := ctx.Err()
 		if err != nil {
-			return fmt.Errorf("%w", err)
+			return err
 		}
 
 		out, err := s.Client.Query(ctx, input)
@@ -108,7 +108,7 @@ func (s Reader) QueryAll(ctx context.Context, input *dynamodb.QueryInput, each f
 		}
 
 		if out == nil {
-			return fmt.Errorf("%w", store.ErrUnexpectedReply)
+			return store.ErrUnexpectedReply
 		}
 
 		for _, held := range out.Items {
@@ -209,7 +209,7 @@ func (s Reader) GetChunk(ctx context.Context, keys []Item, consistent bool, each
 		}
 
 		if out == nil {
-			return fmt.Errorf("%w", store.ErrUnexpectedReply)
+			return store.ErrUnexpectedReply
 		}
 
 		for _, held := range out.Responses[s.Table] {
@@ -222,7 +222,7 @@ func (s Reader) GetChunk(ctx context.Context, keys []Item, consistent bool, each
 		}
 	}
 
-	return fmt.Errorf("%w", ErrUnprocessed)
+	return ErrUnprocessed
 }
 
 func (s Reader) wait(ctx context.Context, d time.Duration) error {
@@ -242,7 +242,7 @@ func Pause(ctx context.Context, d time.Duration) error {
 	case <-timer.C:
 		return nil
 	case <-ctx.Done():
-		return fmt.Errorf("%w", ctx.Err())
+		return ctx.Err()
 	}
 }
 
@@ -336,7 +336,7 @@ func Guarded(call func() error) (err error) {
 func wrapContext(ctx context.Context) error {
 	err := ctx.Err()
 	if err != nil {
-		return fmt.Errorf("%w", err)
+		return err
 	}
 
 	return nil

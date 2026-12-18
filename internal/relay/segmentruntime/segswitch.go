@@ -2,7 +2,6 @@ package segmentruntime
 
 import (
 	"context"
-	"fmt"
 	"iter"
 	"sync/atomic"
 
@@ -26,7 +25,7 @@ func newSwitchSource(src segment.SnapshotSource) *switchSource {
 func (s *switchSource) Version(ctx context.Context, name string) (string, error) {
 	version, err := (*s.cur.Load()).Version(ctx, name)
 	if err != nil {
-		return "", fmt.Errorf("%w", err)
+		return "", err
 	}
 
 	return version, nil

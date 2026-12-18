@@ -3,7 +3,6 @@ package dto
 import (
 	"bytes"
 	"errors"
-	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -50,7 +49,7 @@ func decodeTOML(data []byte) (map[string]DTO, error) {
 
 	err := dec.Decode(&out)
 	if err != nil {
-		return out, fmt.Errorf("%w", err)
+		return out, err
 	}
 
 	return out, nil
@@ -91,7 +90,7 @@ func wrapTOML(data []byte, err error) error {
 			return NamedFlagError(flag, err)
 		}
 
-		return fmt.Errorf("%w", err)
+		return err
 	}
 
 	decodeErr, isDecode := errors.AsType[*toml.DecodeError](err)
@@ -103,7 +102,7 @@ func wrapTOML(data []byte, err error) error {
 		}
 	}
 
-	return fmt.Errorf("%w", err)
+	return err
 }
 
 // tomlDateFlag is the flag that holds the value that is written as raw, when one flag does: the library gives no

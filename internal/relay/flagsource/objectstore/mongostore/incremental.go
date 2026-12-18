@@ -304,7 +304,7 @@ func (s *Store) delta(
 
 		return attempt{}, nil
 	case errors.Is(err, objectstore.ErrTooLarge):
-		return attempt{}, fmt.Errorf("%w", err)
+		return attempt{}, err
 	case indexRefused(err):
 		s.settleIndexGone(ctx, state, collection)
 

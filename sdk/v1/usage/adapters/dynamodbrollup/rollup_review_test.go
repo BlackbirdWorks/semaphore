@@ -43,7 +43,7 @@ func (r *refusing) Query(
 ) (*dynamodb.QueryOutput, error) {
 	r.note(ctx)
 
-	return r.Client.Query(ctx, input, opts...) //nolint:wrapcheck // a test double
+	return r.Client.Query(ctx, input, opts...)
 }
 
 func (r *refusing) BatchWriteItem(
@@ -60,7 +60,7 @@ func (r *refusing) BatchWriteItem(
 		return nil, answer{code: r.code}
 	}
 
-	return r.Client.BatchWriteItem(ctx, input, opts...) //nolint:wrapcheck // a test double
+	return r.Client.BatchWriteItem(ctx, input, opts...)
 }
 
 func (r *refusing) note(ctx context.Context) {

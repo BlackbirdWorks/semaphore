@@ -70,7 +70,7 @@ func (v ValidateCmd) Run(parent *Cmd, streams *helper.Streams, deps *Deps) error
 		runValidate(streams.Stdout, v.File, parent.Output, deps),
 	)
 	if err != nil {
-		return fmt.Errorf("%w", err)
+		return err
 	}
 
 	return nil
@@ -100,7 +100,7 @@ func (p PrintCmd) Run(parent *Cmd, streams *helper.Streams, deps *Deps) error {
 
 	repErr := helper.ReportJSONError(streams.Stdout, parent.Output == outputJSON, nil, err)
 	if repErr != nil {
-		return fmt.Errorf("%w", repErr)
+		return repErr
 	}
 
 	return nil
@@ -134,7 +134,7 @@ func Run(args []string, streams *helper.Streams, deps Deps) error {
 			return fmt.Errorf("trace config help: %w", traceErr)
 		}
 
-		return traceCtx.PrintUsage(false) //nolint:wrapcheck // PrintUsage writes directly to stdout
+		return traceCtx.PrintUsage(false)
 	}
 
 	kctx, exited, err := helper.Parse(parser, args)
@@ -146,7 +146,6 @@ func Run(args []string, streams *helper.Streams, deps Deps) error {
 		return handleParseError(err, args, streams)
 	}
 
-	//nolint:wrapcheck // subcommand Run already formats and wraps its error
 	return kctx.Run(&runner.Cmd, streams, &deps)
 }
 
@@ -157,7 +156,7 @@ func handleParseError(err error, args []string, streams *helper.Streams) error {
 	}
 
 	if parseErr.Context.Selected() == nil && helper.IsMissingSubcommand(parseErr) {
-		return parseErr.Context.PrintUsage(false) //nolint:wrapcheck // PrintUsage writes directly to stdout
+		return parseErr.Context.PrintUsage(false)
 	}
 
 	val, found := helper.ScanOutputFlag(parseErr.Context.Flags(), args)
@@ -169,7 +168,7 @@ func handleParseError(err error, args []string, streams *helper.Streams) error {
 		fmt.Errorf("%w: %w", helper.ErrUsage, err),
 	)
 	if repErr != nil {
-		return fmt.Errorf("%w", repErr)
+		return repErr
 	}
 
 	return nil
@@ -296,5 +295,5 @@ func runPrint(w io.Writer, file, output string, deps *Deps) error {
 		return writeJSON(w, cfg)
 	}
 
-	return cfg.Print(w) //nolint:wrapcheck // Print wraps its own errors
+	return cfg.Print(w)
 }

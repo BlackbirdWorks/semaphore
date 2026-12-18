@@ -2,7 +2,6 @@ package tracing
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 	"net/url"
 	"time"
@@ -120,7 +119,7 @@ func (t *redactedTransport) RoundTrip(req *http.Request) (*http.Response, error)
 	}
 
 	if err != nil {
-		return resp, fmt.Errorf("%w", err)
+		return resp, err
 	}
 
 	return resp, nil

@@ -269,7 +269,7 @@ var _ objectstore.ObjectStore = (*Store)(nil)
 func New(cfg *Config) (*Store, error) {
 	base, err := storekit.ParseBaseURL(cfg.BaseURL, cfg.AllowCleartext)
 	if err != nil {
-		return nil, fmt.Errorf("%w", err)
+		return nil, err
 	}
 
 	headers, err := checkHeaders(cfg.Headers)
@@ -440,7 +440,7 @@ func checkHeaders(in HTTPHeaders) (map[string]string, error) {
 	for name, value := range in {
 		err := storekit.CheckHTTPHeaderName(name)
 		if err != nil {
-			return nil, fmt.Errorf("%w", err)
+			return nil, err
 		}
 
 		err = storekit.CheckHTTPHeaderValue(value)
@@ -466,7 +466,7 @@ func ValidHTTPKey(key string) bool { return len(key) <= MaxHTTPKeyBytes && store
 func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
 	err := ctx.Err()
 	if err != nil {
-		return objectstore.Object{}, fmt.Errorf("%w", storekit.Interrupted(err))
+		return objectstore.Object{}, storekit.Interrupted(err)
 	}
 
 	if !ValidHTTPKey(req.Key) {
@@ -633,7 +633,7 @@ func (s *Store) fetch(httpReq *http.Request, held string, limit int64) (objectst
 
 	resp, err := s.client.Do(httpReq)
 	if err != nil {
-		return objectstore.Object{}, fmt.Errorf("%w", storekit.TransportFailure(urlredact.RedactURLError(err)))
+		return objectstore.Object{}, storekit.TransportFailure(urlredact.RedactURLError(err))
 	}
 
 	defer func() {
@@ -908,7 +908,7 @@ func readOK(
 
 	body, err := storekit.ReadBody(resp.Body, length, limit)
 	if err != nil {
-		return objectstore.Object{}, fmt.Errorf("%w", err)
+		return objectstore.Object{}, err
 	}
 
 	if isListing(listing, body) {

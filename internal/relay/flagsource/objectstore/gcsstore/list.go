@@ -2,7 +2,6 @@ package gcsstore
 
 import (
 	"context"
-	"fmt"
 	"strconv"
 
 	"cloud.google.com/go/storage"
@@ -82,7 +81,7 @@ func (s *Store) List(ctx context.Context, req objectstore.ListRequest) (objectst
 	if next != "" {
 		err = storekit.CheckNextToken(req.Token, next)
 		if err != nil {
-			return objectstore.ListPage{}, fmt.Errorf("%w", err)
+			return objectstore.ListPage{}, err
 		}
 	}
 

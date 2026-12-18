@@ -471,7 +471,7 @@ func redactDecode(decode *flagspec.DecodeError) error {
 func claimsOf(ref flagsource.Ref, body []byte) (*flagsource.SetFile, *setClaims, error) {
 	file, err := flagsource.DecodeSetFile(body)
 	if err != nil {
-		return nil, nil, fmt.Errorf("%w", err)
+		return nil, nil, err
 	}
 
 	name := cmp.Or(file.Name, strings.TrimSuffix(path.Base(ref.Key), path.Ext(ref.Key)))
@@ -767,7 +767,7 @@ func documentOf(objs []builtObj) *flagspec.Document {
 
 // problemf is a problem of the content of a flag set file, in the words of the change source.
 func problemf(format string, args ...any) error {
-	return fmt.Errorf("%w", flagsource.Problemf(format, args...))
+	return flagsource.Problemf(format, args...)
 }
 
 // newest is the latest modification time that the store reported for the flag set file and the files it names: the

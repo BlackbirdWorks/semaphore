@@ -169,7 +169,7 @@ func (n *Notifications) WaitDrains(ctx context.Context) error {
 		select {
 		case <-run.finished:
 		case <-ctx.Done():
-			return ctx.Err() //nolint:wrapcheck // the context error says it
+			return ctx.Err()
 		}
 	}
 

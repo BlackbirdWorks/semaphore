@@ -340,7 +340,7 @@ func resolveCredential(secret bootstrap.Secret, opts bootstrap.LoadOptions) (sto
 
 	value, err := secret.Resolve(opts)
 	if err != nil {
-		return storekit.Secret{}, fmt.Errorf("%w", err)
+		return storekit.Secret{}, err
 	}
 
 	if strings.TrimSpace(value.Reveal()) == "" {

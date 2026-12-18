@@ -208,7 +208,7 @@ func (s *Store) run(
 	}
 
 	if cursor == nil {
-		return fmt.Errorf("%w", store.ErrUnexpectedReply)
+		return store.ErrUnexpectedReply
 	}
 
 	defer func() {
@@ -221,7 +221,7 @@ func (s *Store) run(
 	for cursor.Next(ctx) {
 		err = decode(cursor)
 		if err != nil {
-			return fmt.Errorf("%w", store.ErrUnexpectedReply)
+			return store.ErrUnexpectedReply
 		}
 	}
 
@@ -234,7 +234,7 @@ func (s *Store) run(
 }
 
 // reduced is the class of the error of the driver, as the exporter reduces it.
-func reduced(err error) error { return fmt.Errorf("%w", mongoschema.Reduce(err)) }
+func reduced(err error) error { return mongoschema.Reduce(err) }
 
 func wrap(op string, err error) error {
 	return fmt.Errorf("usage mongostore adapter: %s: %w", op, err)
