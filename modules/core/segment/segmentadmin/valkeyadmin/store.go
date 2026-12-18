@@ -703,6 +703,10 @@ func (s *Store) masters(ctx context.Context) ([]masterNode, error) {
 			return nil, storeErr("ROLE", err)
 		}
 
+		if len(role) == 0 {
+			return nil, storeErr("ROLE", errBadReply)
+		}
+
 		if name, _ := role[0].ToString(); name == "master" {
 			nodes = append(nodes, masterNode{name: addr, client: node})
 		}

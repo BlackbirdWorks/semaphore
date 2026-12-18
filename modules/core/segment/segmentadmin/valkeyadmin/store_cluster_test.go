@@ -320,3 +320,41 @@ func secretValue(t *testing.T) string {
 
 	return string(raw)
 }
+
+// TestStore_EachKey_emptyRole: a node that answers ROLE with an empty array is a store error that names ROLE, not a
+// panic, and nothing is scanned.
+func TestStore_EachKey_emptyRole(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		empty []int
+	}{
+		{name: "the first node", empty: []int{0}},
+		{name: "every node", empty: []int{0, 1, 2}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store, nodes := clusterStore(t, [][]string{{keyA}, {keyB}, {keyC}})
+
+			for _, i := range tt.empty {
+				nodes[i].EmptyRole()
+			}
+
+			calls := 0
+			err := store.EachKey(t.Context(), "p:", func([]string) error {
+				calls++
+
+				return nil
+			})
+
+			require.ErrorIs(t, err, segmentadmin.ErrStore)
+			require.ErrorContains(t, err, "ROLE")
+			assert.NotErrorIs(t, err, panicguard.ErrPanic)
+			assert.Zero(t, calls)
+		})
+	}
+}

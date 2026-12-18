@@ -516,3 +516,75 @@ func TestProvider_Contains_ReconnectsAreOneAtATimeAndAGapApart(t *testing.T) {
 		require.NoError(t, prov.Shutdown(context.Background()))
 	})
 }
+
+// A lookup that was in flight when Shutdown began and then fails for a store that does not answer starts no reconnect:
+// after Shutdown nothing is opened again, and Shutdown returns without a goroutine left behind.
+func TestProvider_Shutdown_AFailingCallInFlightStartsNoReconnect(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		owned bool
+	}{
+		{name: "dial", owned: true},
+		{name: "new"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				rig := newReconnectRig(t, time.Millisecond)
+				opts := baseOptions(nil)
+				opts.Timeout = 10 * time.Millisecond
+				opts.ConnectTimeout = time.Hour
+
+				var prov *valkeysegment.Provider
+
+				if tt.owned {
+					var err error
+
+					prov, err = valkeysegment.Dial(rig.clientOpt, opts)
+					require.NoError(t, err)
+				} else {
+					client, err := valkey.NewClient(valkeysegment.ClientOption(rig.clientOpt, opts))
+					require.NoError(t, err)
+
+					defer client.Close()
+
+					prov, err = valkeysegment.New(client, opts)
+					require.NoError(t, err)
+				}
+
+				lookups := []segment.Lookup{lk(segBeta, idAlice)}
+				require.NoError(t, prov.Contains(t.Context(), lookups))
+
+				rig.srv.Fail() // the first failure of the streak
+				_ = prov.Contains(t.Context(), lookups)
+
+				rig.srv.Heal()
+
+				entered := rig.srv.Hang() // the second one will be a call that the store never answers
+				called := make(chan error, 1)
+
+				go func() { called <- prov.Contains(t.Context(), lookups) }()
+
+				<-entered
+
+				shut := make(chan error, 1)
+
+				go func() { shut <- prov.Shutdown(context.Background()) }()
+
+				synctest.Wait() // Shutdown has begun and waits for the call in flight
+
+				time.Sleep(time.Second) // the call ends at its timeout, after Shutdown began
+
+				rig.srv.Release()
+
+				require.Error(t, <-called)
+				require.NoError(t, <-shut)
+				assert.Zero(t, prov.Reconnects().Started, "no reconnect starts after Shutdown began")
+			})
+		})
+	}
+}

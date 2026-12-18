@@ -38,6 +38,14 @@ func (s *Stub) FailScan() {
 	s.scanFails = true
 }
 
+// EmptyRole makes the server answer every ROLE with an empty array, which a real server never does.
+func (s *Stub) EmptyRole() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.emptyRole = true
+}
+
 // HoldScan makes the server hold every SCAN until the test ends: the command waits, and its client may give up.
 func (s *Stub) HoldScan(t *testing.T) {
 	t.Helper()
