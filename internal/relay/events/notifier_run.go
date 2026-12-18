@@ -211,8 +211,9 @@ func (r *notifierRun) wait(ctx context.Context) bool {
 		return true
 	case <-ctx.Done():
 		r.abandonOnce.Do(func() { close(r.abandon) })
+		// only a draining run is cut: one whose loop ended meanwhile stays stopped
+		r.state.CompareAndSwap(stateDraining, stateCut)
 		r.cancelCalls()
-		r.state.Store(stateCut)
 		r.dropQueued()
 
 		return false
