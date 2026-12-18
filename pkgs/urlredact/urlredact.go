@@ -36,11 +36,12 @@ var schemeStart = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.\-]*://`)
 // along every branch of a join. A node whose text holds such a URL is replaced by a node with the reduced text (a
 // [*url.Error] by a copy with the reduced URL; a URL that can not be parsed is [RedactedURL], and the cause of the
 // parse error is dropped, because it quotes the unparsable input). Every other node stays, so [errors.Is] still finds
-// sentinels (io.EOF, [context.DeadlineExceeded]) and [errors.As] the typed errors that do not carry such a URL; the
-// replacing node answers Timeout and Temporary as the node it replaces. A replaced node is not reachable: [errors.Is]
-// with the original [*url.Error] that held a URL with a secret is false, and neither is [errors.As] for a replaced node
-// or for a typed error above it (only the safe nodes below stay reachable, sentinels included). An error with no URL to
-// reduce is returned as it is, and so is an error whose text can not be read ([net.OpError] without a cause).
+// sentinels (io.EOF, [context.DeadlineExceeded]) and [errors.As] the typed errors that do not carry such a URL; a
+// replacing node has Timeout and Temporary exactly when the node it replaces has them, and answers as it does. A
+// replaced node is not reachable: [errors.Is] with the original [*url.Error] that held a URL with a secret is false,
+// and neither is [errors.As] for a replaced node or for a typed error above it (only the safe nodes below stay
+// reachable, sentinels included). An error with no URL to reduce is returned as it is, and so is an error whose text
+// can not be read ([net.OpError] without a cause).
 func RedactURLError(err error) error {
 	return redactError(err, false)
 }
@@ -321,22 +322,15 @@ func isURLEnd(char byte) bool {
 	return false
 }
 
-// reducedError is the text of an error that replaces one whose text held a URL, and the answers of the replaced error
-// to Timeout and Temporary, taken when it was replaced: the check of those methods is made on the immediate cause only,
-// and does not follow Unwrap.
+// reducedError is the text of an error that replaces one whose text held a URL. It has no Timeout and no Temporary:
+// those methods would hide the ones of an error under it from [errors.As].
 type reducedError struct {
-	text      string
-	timeout   bool
-	temporary bool
+	text string
 }
 
 func (e *reducedError) Error() string { return e.text }
 
 func (e *reducedError) GoString() string { return e.text }
-
-func (e *reducedError) Timeout() bool { return e.timeout }
-
-func (e *reducedError) Temporary() bool { return e.temporary }
 
 // textError is an error with the reduced text of the error it replaces, that wraps the safe error under it: [errors.Is]
 // and [errors.As] still reach it.
@@ -357,38 +351,69 @@ type joinTextError struct {
 
 func (e *joinTextError) Unwrap() []error { return e.errs }
 
-type timeouter interface {
-	error
-	Timeout() bool
+// netTextError is [textError] for an error that is a [net.Error] itself: it answers Timeout and Temporary as the
+// replaced error did, taken when it was replaced.
+type netTextError struct {
+	textError
+
+	timeout   bool
+	temporary bool
 }
 
-type temporaryError interface {
+func (e *netTextError) Timeout() bool { return e.timeout }
+
+func (e *netTextError) Temporary() bool { return e.temporary }
+
+// netJoinTextError is [netTextError] for an error that wraps many.
+type netJoinTextError struct {
+	joinTextError
+
+	timeout   bool
+	temporary bool
+}
+
+func (e *netJoinTextError) Timeout() bool { return e.timeout }
+
+func (e *netJoinTextError) Temporary() bool { return e.temporary }
+
+type netError interface {
 	error
+	Timeout() bool
 	Temporary() bool
 }
 
-// newTextError replaces orig by an error with text, over the safe errors kids that orig wrapped.
+// newTextError replaces orig by an error with text, over the safe errors kids that orig wrapped. The node has Timeout
+// and Temporary exactly when orig has them.
 func newTextError(orig error, text string, kids []error, multi bool) error {
 	base := &reducedError{text: text}
 
 	var node any = orig // the node itself is asked, not the chain under it
 
-	if timeout, ok := node.(timeouter); ok {
-		base.timeout = timeout.Timeout()
-	}
-
-	if temporary, ok := node.(temporaryError); ok {
-		base.temporary = temporary.Temporary()
-	}
+	asked, isNet := node.(netError)
 
 	switch {
+	case multi && isNet:
+		node := &netJoinTextError{timeout: asked.Timeout(), temporary: asked.Temporary()}
+		node.reducedError, node.errs = base, kids
+
+		return node
 	case multi:
 		return &joinTextError{reducedError: base, errs: kids}
-	case len(kids) == 1:
-		return &textError{reducedError: base, err: kids[0]}
 	}
 
-	return &textError{reducedError: base}
+	plain := textError{reducedError: base}
+	if len(kids) == 1 {
+		plain.err = kids[0]
+	}
+
+	if isNet {
+		node := &netTextError{timeout: asked.Timeout(), temporary: asked.Temporary()}
+		node.reducedError, node.err = plain.reducedError, plain.err
+
+		return node
+	}
+
+	return &plain
 }
 
 // WithoutSecrets returns a copy of u that is safe to record: the user info, the query string and the fragment are

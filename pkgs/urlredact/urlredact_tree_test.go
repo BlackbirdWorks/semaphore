@@ -179,8 +179,9 @@ func TestRedactURLError_KeepsTimeoutAndTemporary(t *testing.T) {
 			wantTimeout: true,
 		},
 		{
-			name: "a wrapper of a url.Error over a deadline answers as the wrapper does: no",
-			err:  fmt.Errorf("call: %w", &url.Error{Op: get, URL: rawURL, Err: os.ErrDeadlineExceeded}),
+			name:        "a wrapper of a url.Error over a deadline",
+			err:         fmt.Errorf("call: %w", &url.Error{Op: get, URL: rawURL, Err: os.ErrDeadlineExceeded}),
+			wantTimeout: true,
 		},
 		{name: "a url.Error over EOF", err: &url.Error{Op: get, URL: rawURL, Err: io.EOF}},
 	}
