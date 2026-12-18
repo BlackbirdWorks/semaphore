@@ -83,5 +83,34 @@ func (b Backoff) Wait(failures int) time.Duration {
 		return delay
 	}
 
-	return time.Duration(float64(delay) * (b.Floor + (1-b.Floor)*jitter.Clamp(b.Rand())))
+	if math.IsNaN(b.Floor) {
+		return delay
+	}
+
+	share := b.Floor + (1-b.Floor)*jitter.Clamp(b.Rand())
+
+	return scale(delay, min(max(share, 0), 1))
+}
+
+// scale is delay times factor, never above delay and never negative: a result that rounds up to 2^63 (the float of
+// [math.MaxInt64]) is the largest duration, not an overflow. A factor of 1 or more keeps the delay.
+func scale(delay time.Duration, factor float64) time.Duration {
+	if factor >= 1 {
+		return delay
+	}
+
+	return fromFloat(float64(delay) * factor)
+}
+
+// fromFloat converts a duration in nanoseconds, checking the range in float space before the conversion: a NaN or a
+// value at or below zero is zero, and a value at or above 2^63 is the largest duration.
+func fromFloat(nanos float64) time.Duration {
+	switch {
+	case math.IsNaN(nanos) || nanos <= 0:
+		return 0
+	case nanos >= float64(math.MaxInt64):
+		return time.Duration(math.MaxInt64)
+	}
+
+	return time.Duration(nanos)
 }

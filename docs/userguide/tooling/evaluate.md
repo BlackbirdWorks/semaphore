@@ -62,6 +62,8 @@ Each other kind has its own options:
 | `azureBlobStorage` | `--container`, `--object`, `--account-name`, `--account-key` |
 | `postgresql` | `--uri`, `--table`, `--column` (repeatable) |
 
+`--timeout` counts whole seconds (`--timeout 5` is five seconds); without it the call is bounded at 10 seconds.
+
 ## Limits
 
 - Pass secrets with care: `--auth-token` and `--account-key` show in the process list.

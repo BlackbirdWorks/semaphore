@@ -417,7 +417,7 @@ func TestWithGroupAndGroupAttrs(t *testing.T) {
 			name: "empty group and empty name are dropped", format: protocol.FormatJSON,
 			logger: func(l *slog.Logger) *slog.Logger { return l.WithGroup("").With() },
 			attrs:  []slog.Attr{slog.Group("g"), {}},
-			want:   `"msg":"m"}`,
+			want:   msgOnly,
 		},
 	}
 	for _, tt := range tests {

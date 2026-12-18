@@ -10,6 +10,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/blackbirdworks/semaphore/pkgs/errtree"
 	"github.com/blackbirdworks/semaphore/pkgs/tlsroots"
 )
 
@@ -100,8 +101,7 @@ func Describe(raw error) string {
 		return ""
 	}
 
-	word, _, _ := strings.Cut(raw.Error(), " ")
-	if namedReplyCode(word) {
+	if word := replyWord(raw); namedReplyCode(word) {
 		return "reply " + word
 	}
 
@@ -123,18 +123,44 @@ func Describe(raw error) string {
 	return fmt.Sprintf("error type %T", root)
 }
 
+// causelessText is the text that stands for an error whose own text can not be read.
+const causelessText = "an error without a cause"
+
+// text is the text of err, [causelessText] when err holds a [net.OpError] without a cause anywhere in its tree: the
+// Error method of such an error dereferences its nil cause, and so does the one of every error that holds it. Every
+// text of a foreign error that this package reads comes through here.
+func text(err error) string {
+	if errtree.Causeless(err) {
+		return causelessText
+	}
+
+	return err.Error()
+}
+
+// replyWord is the first word of the text of raw, "" when the text is not safe to read (see [text]): such an error
+// says what it is by its type ([Describe]).
+func replyWord(raw error) string {
+	if errtree.Causeless(raw) {
+		return ""
+	}
+
+	word, _, _ := strings.Cut(raw.Error(), " ")
+
+	return word
+}
+
 // fixedTextError is a failure of a client whose text is fixed: a sentinel of the library, never an address or a secret.
 type fixedTextError struct {
 	err  error
 	text string
 }
 
-func (f *fixedTextError) Error() string { return f.err.Error() }
+func (f *fixedTextError) Error() string { return text(f.err) }
 func (f *fixedTextError) Unwrap() error { return f.err }
 
 // Fixed marks err as a sentinel of a client whose text is fixed: [Describe] then tells its text, not only its Go type.
 // The caller names only errors that hold no address and no secret.
-func Fixed(err error) error { return &fixedTextError{err: err, text: err.Error()} }
+func Fixed(err error) error { return &fixedTextError{err: err, text: text(err)} }
 
 // Detail is the description that the failure carries ([Describe]), empty when it has none.
 func Detail(err error) string {
@@ -162,7 +188,7 @@ type tagged struct {
 	class    Class
 }
 
-func (t *tagged) Error() string { return t.sentinel.Error() }
+func (t *tagged) Error() string { return text(t.sentinel) }
 func (t *tagged) Unwrap() error { return t.sentinel }
 
 // Wrap returns err with class attached: [errors.Is] still matches what err wraps and its text is unchanged, so a caller
@@ -247,7 +273,11 @@ func isWindowsRefused(err error) bool {
 // isPeerAlert tells a fatal TLS alert that the peer sent: Go keeps its type private ("remote error: tls: ..."), and a
 // TCP dial shows it inside a [net.OpError] and not as a [tls.AlertError] (which is the type of QUIC alerts).
 func isPeerAlert(err error) bool {
-	opErr, ok := errors.AsType[*net.OpError](err)
+	return errtree.Any(err, func(node error) bool {
+		opErr, ok := errtree.OpError(node)
 
-	return ok && strings.HasPrefix(opErr.Err.Error(), "remote error: tls:")
+		// an OpError may carry no cause, and its cause may hold one
+		return ok && opErr != nil && opErr.Err != nil && !errtree.Causeless(opErr.Err) &&
+			strings.HasPrefix(opErr.Err.Error(), "remote error: tls:")
+	})
 }
