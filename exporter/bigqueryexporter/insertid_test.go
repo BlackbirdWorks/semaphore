@@ -29,34 +29,49 @@ func sameSecond(key, user string) *exporter.FeatureEvent {
 	return event
 }
 
-// Two evaluations of one flag by one user in the same second are two rows with two ids (BigQuery drops the second
-// row of an id it has seen), and an id is never longer than the 128 characters BigQuery takes, whatever the key.
+// An id is never longer than the 128 characters BigQuery takes, whatever the key. The same batch exported again
+// (a retry after a failure) has the same ids, so BigQuery can drop the rows it took; two events that look alike in
+// one batch, or two different batches, have different ids.
 func TestExporter_Export_FeatureInsertID(t *testing.T) {
 	t.Parallel()
 
 	long := strings.Repeat("k", 2000)
 
 	tests := []struct {
-		name     string
-		batches  [][]exporter.ExportableEvent
-		wantRows int
+		name string
+		// first and second are the batches exported one after the other
+		first      []exporter.ExportableEvent
+		second     []exporter.ExportableEvent
+		wantRows   int
+		wantUnique int
 	}{
 		{
-			name:     "same flag and user twice in a batch",
-			batches:  [][]exporter.ExportableEvent{{sameSecond("f", "u"), sameSecond("f", "u")}},
-			wantRows: 2,
+			name:       "same batch exported twice has the same ids",
+			first:      []exporter.ExportableEvent{sameSecond("f", "u"), sameSecond("f", "u"), sameSecond("g", "u")},
+			second:     []exporter.ExportableEvent{sameSecond("f", "u"), sameSecond("f", "u"), sameSecond("g", "u")},
+			wantRows:   6,
+			wantUnique: 3,
 		},
 		{
-			name:     "same flag and user in two flushes of the same second",
-			batches:  [][]exporter.ExportableEvent{{sameSecond("f", "u")}, {sameSecond("f", "u")}},
-			wantRows: 2,
+			name:       "same flag and user twice in a batch",
+			first:      []exporter.ExportableEvent{sameSecond("f", "u"), sameSecond("f", "u")},
+			wantRows:   2,
+			wantUnique: 2,
+		},
+		{
+			name:       "two batches with different events",
+			first:      []exporter.ExportableEvent{sameSecond("f", "u")},
+			second:     []exporter.ExportableEvent{sameSecond("g", "u"), sameSecond("f", "v")},
+			wantRows:   3,
+			wantUnique: 3,
 		},
 		{
 			name: "long keys",
-			batches: [][]exporter.ExportableEvent{
-				{sameSecond(long, long), sameSecond(long, long), sameSecond("f", long)},
+			first: []exporter.ExportableEvent{
+				sameSecond(long, long), sameSecond(long, long), sameSecond("f", long),
 			},
-			wantRows: 3,
+			wantRows:   3,
+			wantUnique: 3,
 		},
 	}
 
@@ -71,8 +86,10 @@ func TestExporter_Export_FeatureInsertID(t *testing.T) {
 			}
 			ctx := logctx.With(context.Background(), slog.New(slog.DiscardHandler))
 
-			for _, batch := range tt.batches {
-				require.NoError(t, exp.Export(ctx, batch))
+			require.NoError(t, exp.Export(ctx, tt.first))
+
+			if tt.second != nil {
+				require.NoError(t, exp.Export(ctx, tt.second))
 			}
 
 			require.NoError(t, exp.Close())
@@ -84,13 +101,13 @@ func TestExporter_Export_FeatureInsertID(t *testing.T) {
 				for _, row := range batch {
 					rows++
 
-					assert.LessOrEqual(t, len(row.InsertID), 128)
+					assert.Len(t, row.InsertID, 64)
 					ids[row.InsertID] = struct{}{}
 				}
 			}
 
 			assert.Equal(t, tt.wantRows, rows)
-			assert.Len(t, ids, tt.wantRows, "every row has an id of its own")
+			assert.Len(t, ids, tt.wantUnique)
 		})
 	}
 }
@@ -167,4 +184,28 @@ func TestExporter_Export_CloseDuringTheCallToBigQuery(t *testing.T) {
 	assert.Len(t, []error{<-flushed, <-other}, 2)
 
 	require.ErrorIs(t, exp.Export(ctx, []exporter.ExportableEvent{sameSecond("f", "u")}), bigqueryexporter.ErrClosed)
+}
+
+// The client is built by the first flush and used by the next ones: a context that is cancelled after the first
+// flush does not stop the second, which has a context of its own.
+func TestExporter_Export_ClientOutlivesTheFirstFlush(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeBigQuery(t, statuses{dataset: http.StatusOK, table: http.StatusOK, insert: http.StatusOK})
+	exp := &bigqueryexporter.Exporter{
+		ProjectID: fakeProject, DatasetID: fixtures.FakeDataset, TableName: featureTable,
+		ClientOptions: []option.ClientOption{option.WithEndpoint(fake.url), option.WithoutAuthentication()},
+	}
+
+	first, cancel := context.WithCancel(logctx.With(context.Background(), slog.New(slog.DiscardHandler)))
+
+	require.NoError(t, exp.Export(first, []exporter.ExportableEvent{sameSecond("f", "u")}))
+	cancel()
+
+	second := logctx.With(context.Background(), slog.New(slog.DiscardHandler))
+
+	require.NoError(t, exp.Export(second, []exporter.ExportableEvent{sameSecond("g", "u")}))
+	require.NoError(t, exp.Close())
+
+	assert.Len(t, fake.rows(t, insertFeature), 2)
 }

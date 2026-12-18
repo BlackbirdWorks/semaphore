@@ -3,7 +3,6 @@ package exporter
 import (
 	"bytes"
 	jsonv2 "encoding/json/v2"
-	"errors"
 	"fmt"
 	"text/template"
 	"time"
@@ -11,10 +10,6 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
-)
-
-var (
-	errNoValueToConvert = errors.New("no value to convert, returning empty string")
 )
 
 // FeatureEventMetadata holds the metadata attached to a feature event.
@@ -151,12 +146,9 @@ func (f *FeatureEvent) FormatInJSON() ([]byte, error) {
 	return b, nil
 }
 
-// ConvertValueForParquet converts the value of the event to a string to be stored in a parquet file.
+// ConvertValueForParquet converts the value of the event to a string to be stored in a parquet file: its JSON text. A
+// nil value (a client can send a value of null) is the text null.
 func (f *FeatureEvent) ConvertValueForParquet() (string, error) {
-	if f.Value == nil {
-		return "", errNoValueToConvert
-	}
-
 	b, err := jsonv2.Marshal(f.Value, jsonkit.Wire())
 	if err != nil {
 		return "", fmt.Errorf("marshal feature event value for parquet: %w", err)

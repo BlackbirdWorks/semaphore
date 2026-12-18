@@ -11,7 +11,6 @@ import (
 	"net/http"
 	"strconv"
 	"sync"
-	"sync/atomic"
 
 	"cloud.google.com/go/bigquery"
 	"google.golang.org/api/googleapi"
@@ -95,7 +94,6 @@ type Exporter struct {
 	instance          string
 	GoogleCredentials []byte
 	ClientOptions     []option.ClientOption
-	batches           atomic.Uint64
 	instanceOnce      sync.Once
 	initMu            sync.Mutex
 	AutoMigrate       bool
@@ -196,7 +194,8 @@ func (e *Exporter) initClient(ctx context.Context) (*realBigQueryClient, error) 
 
 	opts = append(opts, e.ClientOptions...)
 
-	client, err := newBigQueryClient(ctx, e.ProjectID, opts...)
+	// the client outlives the flush that builds it: it keeps the values of the context, not its cancellation
+	client, err := newBigQueryClient(context.WithoutCancel(ctx), e.ProjectID, opts...)
 	if err != nil {
 		// not stored: a nil *realBigQueryClient in the interface is not a nil client, Close would call it
 		return nil, err
@@ -269,10 +268,12 @@ func (e *Exporter) buildRows(events []exporter.ExportableEvent) (rowBatch, error
 	rows := make([]rowSaver, 0, len(events))
 	eventType := ""
 
-	batchNumber := e.batches.Add(1)
+	seen := make(map[evaluationKey]int)
 
-	for position, event := range events {
-		place := rowPlace{instance: e.instanceID(), batch: batchNumber, position: position}
+	for _, event := range events {
+		key := evaluationKey{flag: event.GetKey(), user: event.GetUserKey(), date: event.GetCreationDate()}
+		place := rowPlace{instance: e.instanceID(), occurrence: seen[key]}
+		seen[key]++
 
 		row, rowType, err := e.buildRow(event, place)
 		if err != nil {
@@ -363,25 +364,32 @@ func (e *Exporter) exportRows(
 	return nil
 }
 
-// rowPlace says where a row comes from: the exporter, the flush and the place of the event in it.
+// evaluationKey is what the id of a row is made of besides the exporter: the flag, the user and the date.
+type evaluationKey struct {
+	flag string
+	user string
+	date int64
+}
+
+// rowPlace says where a row comes from: the exporter, and how many events of the same flag, user and second come
+// before it in the same batch (0 for the first).
 type rowPlace struct {
-	instance string
-	batch    uint64
-	position int
+	instance   string
+	occurrence int
 }
 
 // insertID builds the best-effort de-duplication ID of a row: BigQuery drops the rows that have an id it has seen
 // lately, so a retry of a request that it already took does not make duplicates. An evaluation has no identity of its
 // own (its date is in seconds, so the same flag and user can be evaluated twice in one second): the id is made of the
-// exporter, the flush and the place of the event in it, with the key, the user and the date. Each field goes into a
-// SHA-256 sum behind its length, and the id is its hex form: always 64 characters (BigQuery allows 128), however long
-// the key and the user are. The id is the same for every retry of one request of rows (it is made when the rows are
-// built); a flush that is sent again as a whole makes new ids, and the rows it repeats are duplicates, not losses.
+// exporter, the key, the user and the date, and the number of the event among those of the same key, user and date in
+// its batch. The store hands a failed batch back with the same events in the same order, so the ids of a retry are
+// the ones of the first try. Each field goes into a SHA-256 sum behind its length, and the id is its hex form: always
+// 64 characters (BigQuery allows 128), however long the key and the user are.
 func insertID(event exporter.ExportableEvent, place rowPlace) string {
 	sum := sha256.New()
 
 	for _, field := range []string{
-		place.instance, strconv.FormatUint(place.batch, 10), strconv.Itoa(place.position),
+		place.instance, strconv.Itoa(place.occurrence),
 		event.GetKey(), event.GetUserKey(), strconv.FormatInt(event.GetCreationDate(), 10),
 	} {
 		_, _ = fmt.Fprintf(sum, "%d:%s", len(field), field)

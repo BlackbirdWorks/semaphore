@@ -117,7 +117,8 @@ func (e *Exporter) getPublisher(ctx context.Context) (*pubsub.Publisher, error) 
 
 // initPublisher inits PubSub publisher according to the provided configuration.
 func (e *Exporter) initPublisher(ctx context.Context) error {
-	client, err := pubsub.NewClient(ctx, e.ProjectID, e.Options...)
+	// the client outlives the flush that builds it: it keeps the values of the context, not its cancellation
+	client, err := pubsub.NewClient(context.WithoutCancel(ctx), e.ProjectID, e.Options...)
 	if err != nil {
 		return fmt.Errorf("create pubsub client: %w", err)
 	}

@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/sqsexporter"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
@@ -145,4 +146,40 @@ func TestExporter_Export_OversizeMessageInFlushOfFive(t *testing.T) {
 	assert.NotContains(t, logs.String(), "huge")
 	assert.Equal(t, []int{4}, fake.callSizes())
 	assert.Equal(t, others, fake.acceptedBodies())
+}
+
+// An event that is skipped is reported to the caller once, in the flush that had it; the other nine are delivered
+// once each over five flushes, and there is one log line.
+func TestExporter_Export_SkippedEventIsReported(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeSQS(t, http.StatusOK)
+	all := manyEvents(10)
+
+	huge := event("huge")
+	huge.Value = strings.Repeat("x", 1024*1024+1)
+	all[3] = huge
+
+	exp := &sqsexporter.Exporter{QueueURL: queueX, AwsConfig: config(fake, regionEU, keyA)}
+
+	var logs bytes.Buffer
+
+	skips := &exporter.SkipCounter{}
+	ctx := exporter.WithSkipCounter(logctx.With(t.Context(), slog.New(slog.NewTextHandler(&logs, nil))), skips)
+
+	for i := 0; i < len(all); i += 2 {
+		require.NoError(t, exp.Export(ctx, all[i:i+2]))
+	}
+
+	want := make([]string, 0, 9)
+
+	for i, evt := range all {
+		if i != 3 {
+			want = append(want, body(t, evt))
+		}
+	}
+
+	assert.Equal(t, want, fake.acceptedBodies())
+	assert.Equal(t, int64(1), skips.Count())
+	assert.Equal(t, 1, strings.Count(logs.String(), "skipping"))
 }

@@ -117,3 +117,36 @@ func TestExporter_Export_RecordSizeCountsThePartitionKey(t *testing.T) {
 		})
 	}
 }
+
+// An event that is skipped as too large is reported to the caller once, in the flush that had it; the other records
+// of the flushes go once each, and there is one log line.
+func TestExporter_Export_SkippedEventIsReported(t *testing.T) {
+	t.Parallel()
+
+	fake := newFakeKinesis(t, acceptAll)
+	logs := &lockedBuffer{}
+	exp := &kinesisexporter.Exporter{
+		AwsConfig: connection(fake),
+		Settings:  kinesisexporter.NewSettings(kinesisexporter.WithStreamName(testStream)),
+	}
+
+	skips := &exporter.SkipCounter{}
+	ctx := exporter.WithSkipCounter(logctx.With(t.Context(), slog.New(slog.NewTextHandler(logs, nil))), skips)
+
+	all := newEvents(10)
+	all[3] = eventOfSize(t, megabyte+1)
+
+	// five flushes of two events
+	for i := 0; i < len(all); i += 2 {
+		require.NoError(t, exp.Export(ctx, all[i:i+2]))
+	}
+
+	sent := 0
+	for _, c := range fake.all() {
+		sent += len(c.data)
+	}
+
+	assert.Equal(t, 9, sent)
+	assert.Equal(t, int64(1), skips.Count())
+	assert.Equal(t, 1, strings.Count(logs.String(), "Event is too large"))
+}

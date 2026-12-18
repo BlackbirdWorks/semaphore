@@ -331,3 +331,30 @@ func TestExporter_Close(t *testing.T) {
 		})
 	}
 }
+
+// The client is built by the first flush and used by the next ones: a context that is cancelled after the first
+// flush does not stop the second, which has a context of its own. The server sees both messages.
+func TestExporter_Export_ClientOutlivesTheFirstFlush(t *testing.T) {
+	t.Parallel()
+
+	server := newTestServer(context.Background(), t, "fake-project", "fake-topic")
+	exp := &pubsubexporterv2.Exporter{
+		ProjectID: "fake-project", Topic: "fake-topic",
+		Options: []option.ClientOption{option.WithGRPCConn(dial(t, server))},
+	}
+
+	t.Cleanup(func() { _ = exp.Close() })
+
+	events := []exporter.ExportableEvent{&exporter.FeatureEvent{
+		Kind: fixtures.KindFeature, ContextKind: "", UserKey: "", CreationDate: 0, Key: "k", Variation: "",
+		Value: nil, Default: false, Version: "", Source: "", Metadata: nil,
+	}}
+
+	first, cancel := context.WithCancel(logctx.With(context.Background(), slog.Default()))
+
+	require.NoError(t, exp.Export(first, events))
+	cancel()
+
+	require.NoError(t, exp.Export(logctx.With(context.Background(), slog.Default()), events))
+	assert.Len(t, server.Messages(), 2)
+}

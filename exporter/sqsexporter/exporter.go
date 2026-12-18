@@ -101,6 +101,7 @@ func (f *Exporter) Export(
 			// error would make the caller send them again at every flush
 			logger.ErrorContext(ctx, "SQS event cannot be encoded, skipping",
 				slog.Int("event", position), slogkit.Err(err))
+			exporter.ReportSkipped(ctx, 1)
 
 			continue
 		}
@@ -109,6 +110,7 @@ func (f *Exporter) Export(
 		if messageSize > maxBytes {
 			logger.ErrorContext(ctx, "SQS event is over the size of a message, skipping",
 				slog.Int("event", position), slog.Int("size", messageSize), slog.Int("limit", maxBytes))
+			exporter.ReportSkipped(ctx, 1)
 
 			continue
 		}

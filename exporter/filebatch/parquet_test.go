@@ -150,3 +150,31 @@ func TestWriter_Write_ParquetMixedKinds(t *testing.T) {
 		})
 	}
 }
+
+// valueRow reads back the key and the value column of a feature event.
+type valueRow struct {
+	Key   string `parquet:"name=key, type=BYTE_ARRAY, convertedtype=UTF8"`
+	Value string `parquet:"name=value, type=BYTE_ARRAY, convertedtype=UTF8"`
+}
+
+// An event with a nil value (a client can send null) is written as the text null, and the events around it are
+// written too: it does not fail the batch.
+func TestWriter_Write_ParquetNilValue(t *testing.T) {
+	t.Parallel()
+
+	feature := func(key string, value any) exporter.ExportableEvent {
+		return &exporter.FeatureEvent{
+			Kind: kindFeature, ContextKind: "", UserKey: "", CreationDate: 0, Key: key, Variation: "",
+			Value: value, Default: false, Version: "", Source: "", Metadata: nil,
+		}
+	}
+
+	dir := t.TempDir()
+	w := filebatch.Writer{OutputDir: dir, Filename: outFile, Format: formatParquet}
+
+	require.NoError(t, w.Write([]exporter.ExportableEvent{feature("a", true), feature("b", nil), feature("c", 3)}))
+
+	assert.Equal(t,
+		[]valueRow{{Key: "a", Value: "true"}, {Key: "b", Value: "null"}, {Key: "c", Value: "3"}},
+		readRows[valueRow](t, filepath.Join(dir, outFile)))
+}

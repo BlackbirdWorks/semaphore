@@ -5,7 +5,7 @@ For people who work on the relay proxy. These details were removed from the user
 ## Events and exporters
 
 - Every event is exported or counted. Per exporter: events handed = exported + `overflow` + `block_timeout` +
-  `retry_exhausted` + `drain` + still queued.
+  `retry_exhausted` + `skipped` + `drain` + still queued.
 
 ## Flag data
 

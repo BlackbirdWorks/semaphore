@@ -290,23 +290,6 @@ func TestWriter_Write_Errors(t *testing.T) {
 			events: featureEvents(),
 		},
 		{
-			name: "parquet feature event without a value",
-			set:  settings{OutputDir: t.TempDir(), Format: formatParquet},
-			events: []exporter.ExportableEvent{&exporter.FeatureEvent{
-				Kind:         kindFeature,
-				ContextKind:  "",
-				UserKey:      "",
-				CreationDate: 0,
-				Key:          "",
-				Variation:    "",
-				Value:        nil,
-				Default:      false,
-				Version:      "",
-				Source:       "",
-				Metadata:     nil,
-			}},
-		},
-		{
 			name:   "parquet usage file in a missing directory",
 			set:    settings{Format: formatParquet, Filename: filepath.Join(t.TempDir(), "missing", "f.parquet")},
 			events: usageEvents(),
