@@ -309,7 +309,9 @@ func (m *exportManager[T]) QueueEvents(events []T) {
 }
 
 func (m *exportManager[T]) AddEvent(event T) {
-	m.addEvents([]T{event}, false)
+	store := m.eventStore
+	store.Add(event)
+	m.triggerFlushes(store, false)
 }
 
 func (m *exportManager[T]) addEvents(events []T, async bool) {

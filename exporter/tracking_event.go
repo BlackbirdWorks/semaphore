@@ -5,7 +5,6 @@ import (
 	jsonv2 "encoding/json/v2"
 	"fmt"
 	"text/template"
-	"time"
 
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
@@ -61,14 +60,7 @@ func (f *TrackingEvent) GetCreationDate() int64 {
 func (f *TrackingEvent) FormatInCSV(csvTemplate *template.Template) ([]byte, error) {
 	var buf bytes.Buffer
 
-	err := csvTemplate.Execute(&buf, struct {
-		TrackingEvent
-
-		FormattedDate string
-	}{
-		TrackingEvent: *f,
-		FormattedDate: time.Unix(f.GetCreationDate(), 0).UTC().Format(time.RFC3339),
-	})
+	err := csvTemplate.Execute(&buf, trackingEventCSV{TrackingEvent: f})
 	if err != nil {
 		return nil, fmt.Errorf("format tracking event CSV: %w", err)
 	}

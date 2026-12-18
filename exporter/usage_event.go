@@ -94,14 +94,7 @@ func (u *UsageEvent) GetCreationDate() int64 { return u.CreationDate }
 func (u *UsageEvent) FormatInCSV(csvTemplate *template.Template) ([]byte, error) {
 	var buf bytes.Buffer
 
-	err := csvTemplate.Execute(&buf, struct {
-		*UsageEvent
-
-		FormattedDate string
-	}{
-		UsageEvent:    u,
-		FormattedDate: time.Unix(u.GetCreationDate(), 0).UTC().Format(time.RFC3339),
-	})
+	err := csvTemplate.Execute(&buf, usageEventCSV{UsageEvent: u})
 	if err != nil {
 		return nil, fmt.Errorf("format usage event CSV: %w", err)
 	}

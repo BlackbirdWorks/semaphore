@@ -583,7 +583,7 @@ func (h *EvaluateCtrl) buildEventStreams(r *http.Request) []model.OFREPEventStre
 
 	return []model.OFREPEventStream{{
 		Type:               "sse",
-		URL:                h.eventStream.sseURL + "?" + url.Values{"apiKey": []string{apiKey}}.Encode(),
+		URL:                h.eventStream.sseURLKeyPrefix + url.QueryEscape(apiKey),
 		InactivityDelaySec: h.eventStream.inactivityDelaySec,
 	}}
 }

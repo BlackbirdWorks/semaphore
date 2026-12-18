@@ -354,10 +354,7 @@ func (d *DataExporter[T]) sendEvents(ctx context.Context, events []T) error {
 		return nil
 	}
 
-	exportableEvents := make([]ExportableEvent, len(events))
-	for i, event := range events {
-		exportableEvents[i] = ExportableEvent(event)
-	}
+	exportableEvents := exportableOf(events)
 
 	// a panic of the exporter is an error of the export, which the event store treats as any other failed export (the
 	// events are kept or dropped as it defines, the flush backs off), so the periodic flush and the count trigger go on.
@@ -378,4 +375,20 @@ func (d *DataExporter[T]) sendEvents(ctx context.Context, events []T) error {
 	}
 
 	return nil
+}
+
+// exportableOf is the events as the exporter takes them. A batch that already is a slice of [ExportableEvent] (every
+// manager of the relay) is handed over as it is: the event store makes a slice for each batch and does not read it
+// after the export, so nothing else holds it. Any other batch is copied.
+func exportableOf[T ExportableEvent](events []T) []ExportableEvent {
+	if same, ok := any(events).([]ExportableEvent); ok {
+		return same
+	}
+
+	out := make([]ExportableEvent, len(events))
+	for i, event := range events {
+		out[i] = ExportableEvent(event)
+	}
+
+	return out
 }

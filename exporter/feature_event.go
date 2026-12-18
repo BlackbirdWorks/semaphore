@@ -5,7 +5,6 @@ import (
 	jsonv2 "encoding/json/v2"
 	"fmt"
 	"text/template"
-	"time"
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
@@ -119,14 +118,7 @@ func (f *FeatureEvent) GetCreationDate() int64 {
 func (f *FeatureEvent) FormatInCSV(csvTemplate *template.Template) ([]byte, error) {
 	var buf bytes.Buffer
 
-	err := csvTemplate.Execute(&buf, struct {
-		FeatureEvent
-
-		FormattedDate string
-	}{
-		FeatureEvent:  *f,
-		FormattedDate: time.Unix(f.GetCreationDate(), 0).UTC().Format(time.RFC3339),
-	})
+	err := csvTemplate.Execute(&buf, featureEventCSV{FeatureEvent: f})
 	if err != nil {
 		return nil, fmt.Errorf("format feature event CSV: %w", err)
 	}
