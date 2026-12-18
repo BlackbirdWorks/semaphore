@@ -67,6 +67,8 @@ A valid key of a flag set that is not available gets:
 | `/v1/flag/configuration` | `200` with an empty flag list |
 | `/v1/flag/change` | `200` with the hash of the empty set |
 
+`/v1/flag/configuration` exists only when `server.inProcessEvaluation: true` is set, for the in-process GO Feature Flag providers that read it; by default it answers `404` like any route that is not defined.
+
 ## Rotate an API key
 
 A flag set lists all its keys in `apiKeys`, so a rotation does not fail a request when you wait for every replica:

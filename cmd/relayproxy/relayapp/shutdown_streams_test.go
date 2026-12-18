@@ -1,8 +1,10 @@
 package relayapp_test
 
 import (
+	"context"
 	"net/http"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -52,8 +54,9 @@ func TestShutdownRefusesNewStreamsWithoutADrainDelay(t *testing.T) {
 	assert.Equal(t, 0, rig.awaitCode())
 }
 
-// A start that fails after the streams were built closes them with a context that is alive: no stream worker is
-// left running when the start returns.
+// A start that fails after the streams were built (the core refuses the admin keys) closes them with a context that is
+// alive: no stream worker is left running when the start returns, and the close is not reported as a stream that
+// did not stop.
 func TestStartFailureJoinsTheStreams(t *testing.T) {
 	t.Parallel()
 
@@ -62,4 +65,45 @@ func TestStartFailureJoinsTheStreams(t *testing.T) {
 	assert.Equal(t, 1, rig.awaitCode())
 	require.Contains(t, rig.stderr.String(), "auth.adminKeys")
 	assert.Zero(t, goroutinesRunning(rig.label, "(*lane).run"), "the stream workers were joined")
+	assert.NotContains(t, rig.stderr.String(), "the streams did not stop", "the close had a live bound")
+}
+
+// An open stream gets the same end with and without a drain delay: the delay only spreads out the wait, it changes
+// nothing in what the client is told.
+func TestShutdownClosesAnOpenStreamTheSameWithAndWithoutADrainDelay(t *testing.T) {
+	t.Parallel()
+
+	for _, tt := range []struct {
+		name  string
+		extra string
+	}{
+		{name: "no drain delay", extra: "server:\n  shutdown: {drainDelay: 0s}\n"},
+		{name: "drain delay", extra: "server:\n  shutdown: {drainDelay: 5s}\n"},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			rig := startRelay(t, &rigOptions{
+				extra: tt.extra,
+				// the delay passes at once: only what the client sees is compared
+				drainWait: func(context.Context, time.Duration) error { return nil },
+			})
+			rig.awaitGeneration(1)
+
+			client := dialResume(t, rig.client, rig.url, tenantKey, "")
+			client.awaitConnected(t)
+
+			rig.cancel()
+			assert.Equal(t, bootstrap.DefaultShutdownTimeout, rig.awaitTimeout())
+
+			var seen []wireEvent
+
+			for got := range client.events {
+				seen = append(seen, got)
+			}
+
+			assert.Empty(t, seen, "the stream ends with the server: no event, no frame, after the connection comment")
+			assert.Equal(t, 0, rig.awaitCode())
+		})
+	}
 }

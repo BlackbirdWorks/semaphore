@@ -349,6 +349,20 @@ type relay struct {
 // startFailureCloseBound bounds the close of the streams of a start that failed.
 const startFailureCloseBound = time.Second
 
+// closeStreamsOfFailedStart closes the streams of a start that failed with a context that is alive (a cancelled one
+// would not wait for their workers), within [startFailureCloseBound]. Streams that do not stop in time are named in
+// one warning for the whole set: they end by themselves when their delivery returns.
+func closeStreamsOfFailedStart(ctx context.Context, streams *corehttp.Streams) {
+	closeCtx, endClose := context.WithTimeout(context.WithoutCancel(ctx), startFailureCloseBound)
+	defer endClose()
+
+	err := streams.Close(closeCtx)
+	if err != nil {
+		logctx.From(ctx).LogAttrs(ctx, slog.LevelWarn, "the streams did not stop before the bound of a failed start",
+			slog.Duration("bound", startFailureCloseBound), slogkit.Err(err))
+	}
+}
+
 // start builds the core, the streams and the server from the file and starts them. The core and the server run until
 // [relay.wait] stops them. It owns nothing when it returns an error.
 func start(ctx context.Context, cfg *bootstrap.Config, opts *Options) (*relay, error) {
@@ -384,11 +398,8 @@ func start(ctx context.Context, cfg *bootstrap.Config, opts *Options) (*relay, e
 	if err != nil {
 		cancel()
 
-		// the streams close first, with a context that is alive: a cancelled one would not wait for their workers
-		closeCtx, endClose := context.WithTimeout(context.WithoutCancel(ctx), startFailureCloseBound)
-		_ = streams.Close(closeCtx)
-
-		endClose()
+		// the streams close first, then the telemetry
+		closeStreamsOfFailedStart(ctx, streams)
 
 		stopTelemetry(ctx, otelService)
 
