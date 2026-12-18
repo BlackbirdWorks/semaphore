@@ -375,12 +375,16 @@ func (l *ledger) absorbLast(set, flag string, fold *usagefold.Set) bool {
 		l.last[key] = held
 	}
 
-	if !held.dirty || used >= held.at {
+	switch {
+	case !held.everWritten && !held.dirty, used > held.at:
+		// a first use, or a newer one: the time never moves backwards, a late record leaves what was written alone
 		held.at = used
 		held.expire = fold.LastExpireAt
+		held.dirty = true
+	case used == held.at && fold.LastExpireAt.After(held.expire):
+		held.expire = fold.LastExpireAt
+		held.dirty = true
 	}
-
-	held.dirty = true
 
 	return true
 }
