@@ -170,3 +170,81 @@ func TestCacheManagerPersistNeverWritesOlderAfterNewer(t *testing.T) {
 		})
 	}
 }
+
+// An unchanged reload skips the write only when its flags are what the file holds: a reload identical to the one
+// before it still writes when the file holds older flags, or when the write of that reload failed.
+func TestCacheManagerPersistComparesWithTheLastWrittenFile(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		// persists are the (old, new) snapshots persisted one after the other.
+		persists [][2]int
+		// fileHolds is the snapshot in the file before the persists.
+		fileHolds int
+		want      int
+		// failFirst makes the first write fail.
+		failFirst bool
+	}{
+		{name: "identical reload over an older file", fileHolds: 1, persists: [][2]int{{2, 2}}, want: 2},
+		{
+			name: "reload then identical reload over an older file", fileHolds: 1,
+			persists: [][2]int{{1, 2}, {2, 2}}, want: 2,
+		},
+		{
+			name: "identical reload retries a failed write", fileHolds: 1,
+			persists: [][2]int{{1, 2}, {2, 2}}, failFirst: true, want: 2,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			path := filepath.Join(t.TempDir(), persistYaml)
+			base := persistFlags(t)
+
+			snapshot := func(i int) map[string]flagdef.Flag {
+				cm := cache.NewInMemoryCache(flagdef.NewService(), nil)
+				cm.Init(map[string]dto.DTO{"f-" + strconv.Itoa(i): base["f"]})
+
+				return cm.All()
+			}
+
+			var failed sync.Once
+
+			write := func(target string, data []byte, perm os.FileMode) error {
+				fail := false
+
+				if tt.failFirst {
+					failed.Do(func() { fail = true })
+				}
+
+				if fail {
+					return syscall.ENOSPC
+				}
+
+				return os.WriteFile(target, data, perm)
+			}
+
+			data, err := yaml.Marshal(snapshot(tt.fileHolds))
+			require.NoError(t, err)
+			require.NoError(t, os.WriteFile(path, data, 0o600))
+
+			mgr := cache.New(nil, path, nil, cache.WithFileWriter(write))
+
+			for _, p := range tt.persists {
+				mgr.PersistCache(t.Context(), snapshot(p[0]), snapshot(p[1]))
+				mgr.Close() // waits for the persist
+			}
+
+			got, err := os.ReadFile(path)
+			require.NoError(t, err)
+
+			written := map[string]dto.DTO{}
+			require.NoError(t, yaml.Unmarshal(got, &written))
+			assert.Contains(t, written, "f-"+strconv.Itoa(tt.want))
+			assert.Len(t, written, 1)
+		})
+	}
+}
