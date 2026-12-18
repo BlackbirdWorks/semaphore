@@ -56,6 +56,7 @@ create tables and datasets.
 ## Limits
 
 - A batch is sent in inserts of at most 10000 rows.
-- A failed batch is tried again; a row can be inserted twice.
+- A failed batch is tried again; a row can be inserted twice. Every row has its own insert id (64 characters), so two
+  evaluations of one flag by one user in the same second both arrive.
 
 Next: [Azure Blob Storage](azure-blob-storage.md).

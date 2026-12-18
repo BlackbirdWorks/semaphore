@@ -1,0 +1,169 @@
+package bigqueryexporter_test
+
+import (
+	"context"
+	"net/http/httptest"
+	"sync"
+	"sync/atomic"
+	"time"
+	"log/slog"
+	"net/http"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"google.golang.org/api/option"
+
+	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/exporter/bigqueryexporter"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
+)
+
+// sameSecond is an evaluation of a flag by a user, as the next one of the same flag and user in the same second.
+func sameSecond(key, user string) *exporter.FeatureEvent {
+	event := featureWith("v")
+	event.Key, event.UserKey, event.CreationDate = key, user, 1617970547
+
+	return event
+}
+
+// Two evaluations of one flag by one user in the same second are two rows with two ids (BigQuery drops the second
+// row of an id it has seen), and an id is never longer than the 128 characters BigQuery takes, whatever the key.
+func TestExporter_Export_FeatureInsertID(t *testing.T) {
+	t.Parallel()
+
+	long := strings.Repeat("k", 2000)
+
+	tests := []struct {
+		name       string
+		batches    [][]exporter.ExportableEvent
+		wantRows int
+	}{
+		{
+			name:     "same flag and user twice in a batch",
+			batches:  [][]exporter.ExportableEvent{{sameSecond("f", "u"), sameSecond("f", "u")}},
+			wantRows: 2,
+		},
+		{
+			name:     "same flag and user in two flushes of the same second",
+			batches:  [][]exporter.ExportableEvent{{sameSecond("f", "u")}, {sameSecond("f", "u")}},
+			wantRows: 2,
+		},
+		{
+			name:     "long keys",
+			batches:  [][]exporter.ExportableEvent{{sameSecond(long, long), sameSecond(long, long), sameSecond("f", long)}},
+			wantRows: 3,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			fake := newFakeBigQuery(t, statuses{dataset: http.StatusOK, table: http.StatusOK, insert: http.StatusOK})
+			exp := &bigqueryexporter.Exporter{
+				ProjectID: fakeProject, DatasetID: fixtures.FakeDataset, TableName: featureTable,
+				ClientOptions: []option.ClientOption{option.WithEndpoint(fake.url), option.WithoutAuthentication()},
+			}
+			ctx := logctx.With(context.Background(), slog.New(slog.DiscardHandler))
+
+			for _, batch := range tt.batches {
+				require.NoError(t, exp.Export(ctx, batch))
+			}
+
+			require.NoError(t, exp.Close())
+
+			ids := map[string]struct{}{}
+			rows := 0
+
+			for _, batch := range fake.rows(t, insertFeature) {
+				for _, row := range batch {
+					rows++
+
+					assert.LessOrEqual(t, len(row.InsertID), 128)
+					ids[row.InsertID] = struct{}{}
+				}
+			}
+
+			assert.Equal(t, tt.wantRows, rows)
+			assert.Len(t, ids, tt.wantRows, "every row has an id of its own")
+		})
+	}
+}
+
+// Close does not wait for the call to BigQuery of a flush, and a flush that Close meets in the middle ends without a
+// panic. The first call to BigQuery (the dataset of the table) is held until Close has returned, and another flush
+// is not stopped by it either.
+func TestExporter_Export_CloseDuringTheCallToBigQuery(t *testing.T) {
+	t.Parallel()
+
+	const wait = 10 * time.Second
+
+	var (
+		firstSeen   = make(chan struct{})
+		closed      = make(chan struct{})
+		secondSeen  = make(chan struct{})
+		datasetOnce sync.Once
+		tablesSeen  atomic.Int64
+	)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+
+		if strings.HasSuffix(r.URL.Path, "/datasets") {
+			first := false
+
+			datasetOnce.Do(func() { first = true })
+
+			if first {
+				close(firstSeen)
+				// the flush stays in this call until Close has returned
+				select {
+				case <-closed:
+				case <-time.After(wait):
+				}
+			} else {
+				close(secondSeen)
+			}
+		}
+
+		tablesSeen.Add(1)
+
+		_, _ = w.Write([]byte("{}"))
+	}))
+	t.Cleanup(srv.Close)
+
+	exp := &bigqueryexporter.Exporter{
+		ProjectID: fakeProject, DatasetID: fixtures.FakeDataset, TableName: featureTable, AutoMigrate: true,
+		ClientOptions: []option.ClientOption{option.WithEndpoint(srv.URL), option.WithoutAuthentication()},
+	}
+	ctx := logctx.With(context.Background(), slog.New(slog.DiscardHandler))
+
+	flushed := make(chan error, 1)
+
+	go func() { flushed <- exp.Export(ctx, []exporter.ExportableEvent{sameSecond("f", "u")}) }()
+
+	<-firstSeen
+
+	// another flush reaches BigQuery while the first one is still in its call
+	other := make(chan error, 1)
+
+	go func() { other <- exp.Export(ctx, []exporter.ExportableEvent{sameSecond("g", "u")}) }()
+
+	select {
+	case <-secondSeen:
+	case <-time.After(wait):
+		assert.Fail(t, "a second flush did not reach BigQuery while the first one was in its call")
+	}
+
+	require.NoError(t, exp.Close())
+	close(closed)
+
+	// the flushes end, with an error or not, but they do not panic
+	<-flushed
+	<-other
+
+	require.ErrorIs(t, exp.Export(ctx, []exporter.ExportableEvent{sameSecond("f", "u")}), bigqueryexporter.ErrClosed)
+}
