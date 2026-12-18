@@ -436,6 +436,29 @@ func TestRuleEvaluate_ProgressiveRollout(t *testing.T) {
 			want:    variationB,
 		},
 		{
+			name: "Progressive rollout inside one second serves the initial percentage",
+			rule: flagdef.Rule{
+				Name: new(fixtures.RuleOne),
+				ProgressiveRollout: &flagdef.ProgressiveRollout{
+					Initial: &flagdef.ProgressiveRolloutStep{
+						Variation:  new(variationB),
+						Percentage: new(float64(100)),
+						Date:       flagspec.UTCPtr(fixedNow()),
+					},
+					End: &flagdef.ProgressiveRolloutStep{
+						Variation:  new(variationC),
+						Percentage: new(float64(100)),
+						Date:       flagspec.UTCPtr(fixedNow().Add(500 * time.Millisecond)),
+					},
+				},
+			},
+			args: ruleEvaluateArgs{
+				user: ffcontext.NewEvaluationContext("userKey"),
+			},
+			wantErr: assert.NoError,
+			want:    variationC,
+		},
+		{
 			name: "Progressive rollout in the ramp serve end variation",
 			rule: flagdef.Rule{
 				Name: new(fixtures.RuleOne),

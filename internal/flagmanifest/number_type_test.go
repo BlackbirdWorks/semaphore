@@ -57,6 +57,14 @@ func TestFlagTypeFromVariations(t *testing.T) {
 			expectErr: false,
 		},
 		{
+			name: "single int64 type (a TOML integer)",
+			variations: map[string]*any{
+				fixtures.VarOne: new(any(int64(42))),
+			},
+			expected:  model.FlagTypeInteger,
+			expectErr: false,
+		},
+		{
 			name: "single float type",
 			variations: map[string]*any{
 				fixtures.VarOne: func() *any {

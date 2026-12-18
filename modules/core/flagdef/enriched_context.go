@@ -46,6 +46,16 @@ func (e *EnrichedContext) GetCustom() map[string]any { return e.merged.GetCustom
 // AddCustomAttribute adds the attribute to the enriched view only.
 func (e *EnrichedContext) AddCustomAttribute(name string, value any) {
 	e.merged.AddCustomAttribute(name, value)
+
+	// the two answers that read the merged attributes only when the enrichment holds their key: a key that is added
+	// afterwards counts too
+	if name == anonymous {
+		e.hasAnonymous = true
+	}
+
+	if name == ffcontext.ReservedKey || name == ffcontext.LegacyReservedKey {
+		e.hasProtected = true
+	}
 }
 
 // ExtractProtectedFields reads the protected fields where the enrichment can have set them.

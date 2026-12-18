@@ -614,6 +614,27 @@ func TestRule_validateProgressiveRollout_ErrorsAndDefaults(t *testing.T) {
 			wantErrMsg: "invalid percentage: initial step percentage has a negative or non-finite percentage (-50)",
 		},
 		{
+			name: "progressive rollout with initial percentage above 100 should fail",
+			rule: flagdef.Rule{
+				Query: new(keyEqTest),
+				ProgressiveRollout: &flagdef.ProgressiveRollout{
+					Initial: &flagdef.ProgressiveRolloutStep{
+						Variation:  new(variationA),
+						Percentage: new(float64(150)),
+						Date:       flagspec.UTCPtr(fixedNow().Add(1 * time.Hour)),
+					},
+					End: &flagdef.ProgressiveRolloutStep{
+						Variation:  new(variationB),
+						Percentage: new(float64(200)),
+						Date:       flagspec.UTCPtr(fixedNow().Add(2 * time.Hour)),
+					},
+				},
+			},
+			variations: variations,
+			wantErr:    assert.Error,
+			wantErrMsg: "invalid percentage: initial step percentage is above 100 (150)",
+		},
+		{
 			name: "progressive rollout with NaN initial percentage should fail",
 			rule: flagdef.Rule{
 				Query: new(keyEqTest),

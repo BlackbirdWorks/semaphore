@@ -279,7 +279,7 @@ func TestOwnership_TypedResultIsNotTheValueOfTheEvent(t *testing.T) {
 
 				return res
 			},
-			want:   map[string]any{"k": []any{float64(3)}},
+			want:   map[string]any{"k": []any{3}},
 			change: "k",
 		},
 		{

@@ -714,18 +714,22 @@ func (r *Rule) getVariationFromProgressiveRollout(
 	}
 
 	endPercentage *= PercentageMultiplier
-	nbSec := r.ProgressiveRollout.End.Date.Unix() - r.ProgressiveRollout.Initial.Date.Unix()
+	// The durations are exact: a ramp that starts and ends inside one second (isValid only asks for the end after the
+	// beginning) has a total above zero, where whole seconds would divide by zero.
+	total := r.ProgressiveRollout.End.Date.Sub(r.ProgressiveRollout.Initial.Date.Time).Seconds()
 	percentage := endPercentage - initialPercentage
-	percentPerSec := percentage / float64(nbSec)
 
 	var currentPercentage float64
 	// Cap the percentage at endPercentage if evaluation date is at or after end date
 	if !evaluationDate.Before(r.ProgressiveRollout.End.Date.Time) {
 		currentPercentage = endPercentage
 	} else {
-		c := evaluationDate.Unix() - r.ProgressiveRollout.Initial.Date.Unix()
-		currentPercentage = float64(c)*percentPerSec + initialPercentage
+		elapsed := evaluationDate.Sub(r.ProgressiveRollout.Initial.Date.Time).Seconds()
+		currentPercentage = elapsed*(percentage/total) + initialPercentage
 	}
+
+	// The ramp never leaves [0, 100]: whatever the steps hold, the conversion below is of a number in range.
+	currentPercentage = min(max(currentPercentage, 0), maxProgressivePercentage*PercentageMultiplier)
 
 	// The percentage represents how many users get the END variation
 	// Users with hash < currentPercentage get END variation
@@ -759,17 +763,17 @@ func MergeSetOfRules(initialRules, updates []Rule) *[]Rule {
 	modified := make(map[string]Rule, 0)
 
 	for _, update := range updates {
-		ruleName := update.Name
-		if ruleName != nil {
-			modified[update.GetName()] = update
+		// an update with no name, or an empty one, names no rule: it is added, it never edits one
+		if name := update.GetName(); name != "" {
+			modified[name] = update
 		}
 	}
 
 	mergedUpdates := make([]string, 0)
 
 	for index, rule := range collection {
-		if _, ok := modified[rule.GetName()]; ok {
-			rule.MergeRules(modified[rule.GetName()])
+		if update, ok := modified[rule.GetName()]; ok {
+			rule.MergeRules(update)
 			collection[index] = rule
 			mergedUpdates = append(mergedUpdates, rule.GetName())
 		}
