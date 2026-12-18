@@ -157,8 +157,12 @@ func (r *run) endStream(ctx context.Context, runErr error) error {
 		return runErr
 	}
 
+	// the caller's context may be the failure (a cancel): the last lock is taken on a context of its own, bounded
+	fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishTimeout)
+	defer cancel()
+
 	if runErr != nil && r.out.sent {
-		err := r.locked(ctx, func(ctx context.Context) error { return r.partial(ctx, runErr) })
+		err := r.locked(fctx, func(ctx context.Context) error { return r.partial(ctx, runErr) })
 		if err != nil && !errors.Is(err, ErrPartial) {
 			return fmt.Errorf("%w: %w: %w", ErrPartial, runErr, errors.Join(ErrNotAnnounced, err))
 		}
@@ -166,7 +170,7 @@ func (r *run) endStream(ctx context.Context, runErr error) error {
 		return err
 	}
 
-	err := r.locked(ctx, r.complete) // nothing was written: the mark is dropped, nothing is announced
+	err := r.locked(fctx, r.complete) // nothing was written: the mark is dropped, nothing is announced
 
 	if runErr != nil {
 		return runErr
