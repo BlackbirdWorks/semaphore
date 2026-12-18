@@ -927,12 +927,12 @@ func TestE2ECluster(t *testing.T) {
 			{name: modeScript, script: true},
 		} {
 			atomicTx := mode.name
-			prov, err := redissegment.New(
-				client,
-				&redissegment.Options{
-					MissingKey: redissegment.MissingUnknown, Segments: segs, Atomic: mode.atomic, Script: mode.script,
-				},
-			)
+			opts := &redissegment.Options{
+				MissingKey: redissegment.MissingUnknown, Segments: segs, Atomic: mode.atomic, Script: mode.script,
+			}
+			opts.Describe(client)
+
+			prov, err := redissegment.New(client, opts)
 			require.NoError(t, err)
 
 			lookups := []segment.Lookup{
@@ -958,11 +958,14 @@ func TestE2ECluster(t *testing.T) {
 		t.Parallel()
 
 		live := "semaphore:segment:{swap}"
-		prov, err := redissegment.New(client, &redissegment.Options{
+		opts := &redissegment.Options{
 			MissingKey: redissegment.MissingUnknown,
 			Script:     true, Timeout: 5 * time.Second,
 			Segments: map[string]redissegment.SegmentOptions{"swap": {}},
-		})
+		}
+		opts.Describe(client)
+
+		prov, err := redissegment.New(client, opts)
 		require.NoError(t, err)
 
 		require.NoError(t, client.SAdd(ctx, live, "stable").Err())
