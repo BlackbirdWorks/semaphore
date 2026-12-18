@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"time"
 
@@ -316,8 +317,11 @@ func (r *Resolver) existsCall(
 		var existsErr error
 
 		answers, existsErr = existencer.Exists(callCtx, names)
+		if existsErr != nil {
+			return fmt.Errorf("check existence: %w", existsErr)
+		}
 
-		return existsErr
+		return nil
 	})
 
 	if late := r.disarm(state, stop, fired); late {

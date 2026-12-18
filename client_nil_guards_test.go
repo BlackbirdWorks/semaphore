@@ -1,6 +1,7 @@
 package semaphore_test
 
 import (
+	"fmt"
 	"testing"
 	"time"
 
@@ -17,18 +18,14 @@ func TestVariationWithoutContextRecordsItsEvent(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		call func(client *semaphore.Client) error
+		call func(client *semaphore.Client)
 		name string
 	}{
-		{name: "bool", call: func(c *semaphore.Client) error {
-			_, err := c.BoolVariation(fixtures.FlagKeyTest, nil, false)
-
-			return err
+		{name: "bool", call: func(c *semaphore.Client) {
+			_, _ = c.BoolVariation(fixtures.FlagKeyTest, nil, false)
 		}},
-		{name: "bool details", call: func(c *semaphore.Client) error {
-			_, err := c.BoolVariationDetails(fixtures.FlagKeyTest, nil, false)
-
-			return err
+		{name: "bool details", call: func(c *semaphore.Client) {
+			_, _ = c.BoolVariationDetails(fixtures.FlagKeyTest, nil, false)
 		}},
 	}
 
@@ -44,7 +41,7 @@ func TestVariationWithoutContextRecordsItsEvent(t *testing.T) {
 			})
 			require.NoError(t, err)
 
-			assert.NotPanics(t, func() { _ = tt.call(client) })
+			assert.NotPanics(t, func() { tt.call(client) })
 
 			client.Close()
 			assert.Equal(t, int64(1), exp.events.Load())
@@ -65,17 +62,17 @@ func TestFlagsFromCacheOnANilClient(t *testing.T) {
 		{name: "read only", call: func() error {
 			_, err := client.FlagsFromCacheReadOnly()
 
-			return err
+			return describe("flags from cache read only", err)
 		}},
 		{name: "with context", call: func() error {
 			_, err := client.FlagsFromCacheWithContext(t.Context())
 
-			return err
+			return describe("flags from cache with context", err)
 		}},
 		{name: "copy", call: func() error {
 			_, err := client.FlagsFromCache()
 
-			return err
+			return describe("flags from cache", err)
 		}},
 	}
 
@@ -89,4 +86,13 @@ func TestFlagsFromCacheOnANilClient(t *testing.T) {
 			require.Error(t, err)
 		})
 	}
+}
+
+// describe names the call that failed, and keeps a call that did not fail as no error.
+func describe(call string, err error) error {
+	if err == nil {
+		return nil
+	}
+
+	return fmt.Errorf("%s: %w", call, err)
 }

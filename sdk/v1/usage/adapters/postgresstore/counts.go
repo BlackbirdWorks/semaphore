@@ -2,6 +2,7 @@ package postgresstore
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"slices"
 	"time"
@@ -81,7 +82,7 @@ func (s *Store) fillCounts(
 
 		err := rows.Scan(&flag, &start, &count)
 		if err != nil {
-			return err
+			return fmt.Errorf("scan row: %w", err)
 		}
 
 		pos := int(start.Sub(from) / step)

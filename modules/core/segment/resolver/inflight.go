@@ -111,7 +111,7 @@ func waitFor(ctx context.Context, lookups []segment.Lookup, pend []pending, accs
 			continue
 		}
 
-		verdict, cause := awaitFlight(ctx, pnd.flt)
+		verdict := awaitFlight(ctx, pnd.flt)
 
 		switch verdict {
 		case flightAnswered:
@@ -123,13 +123,13 @@ func waitFor(ctx context.Context, lookups []segment.Lookup, pend []pending, accs
 
 			accs.of(pnd.sst.name).mark(ReasonTimeout)
 
-			waitErrs = append(waitErrs, fmt.Errorf("%w: %w", ErrWaiting, cause))
+			waitErrs = append(waitErrs, fmt.Errorf("%w: %w", ErrWaiting, pnd.flt.call.ctx.Err()))
 		case callerGone:
 			accs.gone = true
 
 			accs.of(pnd.sst.name).mark(ReasonWaiting)
 
-			waitErrs = append(waitErrs, fmt.Errorf("%w: %w", ErrWaiting, cause))
+			waitErrs = append(waitErrs, fmt.Errorf("%w: %w", ErrWaiting, ctx.Err()))
 
 			// the caller is gone: what is already known of the others is kept, and so are the causes, whatever the order
 			if pnd.flt.call.ctx.Err() != nil {
@@ -239,27 +239,28 @@ const (
 	callerGone
 )
 
-// awaitFlight waits for a flight, and tells how the wait ended and, when it did not end with an answer, why.
-func awaitFlight(ctx context.Context, flt *flight) (flightVerdict, error) {
+// awaitFlight waits for a flight, and tells how the wait ended: a flight that timed out ended with the context of its
+// call, a caller that is gone with its own context.
+func awaitFlight(ctx context.Context, flt *flight) flightVerdict {
 	if isDone(flt) {
-		return flightAnswered, nil
+		return flightAnswered
 	}
 
 	select {
 	case <-flt.done:
-		return flightAnswered, nil
+		return flightAnswered
 	case <-ctx.Done():
 		if isDone(flt) {
-			return flightAnswered, nil // the answer came together with the end of the context
+			return flightAnswered // the answer came together with the end of the context
 		}
 
-		return callerGone, ctx.Err()
+		return callerGone
 	case <-flt.call.ctx.Done():
 		if isDone(flt) {
-			return flightAnswered, nil
+			return flightAnswered
 		}
 
-		return flightTimedOut, flt.call.ctx.Err()
+		return flightTimedOut
 	}
 }
 

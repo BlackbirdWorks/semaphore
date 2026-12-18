@@ -2,6 +2,7 @@ package dynamodbrollup_test
 
 import (
 	"context"
+	"fmt"
 	"strconv"
 	"sync"
 	"testing"
@@ -43,7 +44,12 @@ func (r *refusing) Query(
 ) (*dynamodb.QueryOutput, error) {
 	r.note(ctx)
 
-	return r.Client.Query(ctx, input, opts...)
+	out, err := r.Client.Query(ctx, input, opts...)
+	if err != nil {
+		return out, fmt.Errorf("query: %w", err)
+	}
+
+	return out, nil
 }
 
 func (r *refusing) BatchWriteItem(
@@ -60,7 +66,12 @@ func (r *refusing) BatchWriteItem(
 		return nil, answer{code: r.code}
 	}
 
-	return r.Client.BatchWriteItem(ctx, input, opts...)
+	out, err := r.Client.BatchWriteItem(ctx, input, opts...)
+	if err != nil {
+		return out, fmt.Errorf("batch write item: %w", err)
+	}
+
+	return out, nil
 }
 
 func (r *refusing) note(ctx context.Context) {

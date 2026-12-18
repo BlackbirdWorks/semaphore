@@ -3,6 +3,7 @@ package dto
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
 	"strings"
@@ -49,7 +50,7 @@ func decodeTOML(data []byte) (map[string]DTO, error) {
 
 	err := dec.Decode(&out)
 	if err != nil {
-		return out, err
+		return out, fmt.Errorf("decode toml: %w", err)
 	}
 
 	return out, nil

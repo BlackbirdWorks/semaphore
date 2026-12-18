@@ -70,7 +70,7 @@ func (v ValidateCmd) Run(parent *Cmd, streams *helper.Streams, deps *Deps) error
 		runValidate(streams.Stdout, v.File, parent.Output, deps),
 	)
 	if err != nil {
-		return err
+		return &helper.ExitError{Err: err, Code: helper.ExitCodeOf(err)} // keeps the report as it is
 	}
 
 	return nil
@@ -100,7 +100,7 @@ func (p PrintCmd) Run(parent *Cmd, streams *helper.Streams, deps *Deps) error {
 
 	repErr := helper.ReportJSONError(streams.Stdout, parent.Output == outputJSON, nil, err)
 	if repErr != nil {
-		return repErr
+		return &helper.ExitError{Err: repErr, Code: helper.ExitCodeOf(repErr)} // keeps the report as it is
 	}
 
 	return nil
@@ -134,7 +134,12 @@ func Run(args []string, streams *helper.Streams, deps Deps) error {
 			return fmt.Errorf("trace config help: %w", traceErr)
 		}
 
-		return traceCtx.PrintUsage(false)
+		printErr := traceCtx.PrintUsage(false)
+		if printErr != nil {
+			return fmt.Errorf("print config help: %w", printErr)
+		}
+
+		return nil
 	}
 
 	kctx, exited, err := helper.Parse(parser, args)
@@ -146,7 +151,12 @@ func Run(args []string, streams *helper.Streams, deps Deps) error {
 		return handleParseError(err, args, streams)
 	}
 
-	return kctx.Run(&runner.Cmd, streams, &deps)
+	err = kctx.Run(&runner.Cmd, streams, &deps)
+	if err != nil {
+		return &helper.ExitError{Err: err, Code: helper.ExitCodeOf(err)} // keeps the text of the command
+	}
+
+	return nil
 }
 
 func handleParseError(err error, args []string, streams *helper.Streams) error {
@@ -156,7 +166,12 @@ func handleParseError(err error, args []string, streams *helper.Streams) error {
 	}
 
 	if parseErr.Context.Selected() == nil && helper.IsMissingSubcommand(parseErr) {
-		return parseErr.Context.PrintUsage(false)
+		printErr := parseErr.Context.PrintUsage(false)
+		if printErr != nil {
+			return fmt.Errorf("print config help: %w", printErr)
+		}
+
+		return nil
 	}
 
 	val, found := helper.ScanOutputFlag(parseErr.Context.Flags(), args)
@@ -168,7 +183,7 @@ func handleParseError(err error, args []string, streams *helper.Streams) error {
 		fmt.Errorf("%w: %w", helper.ErrUsage, err),
 	)
 	if repErr != nil {
-		return repErr
+		return &helper.ExitError{Err: repErr, Code: helper.ExitCodeOf(repErr)} // keeps the report as it is
 	}
 
 	return nil
@@ -295,5 +310,10 @@ func runPrint(w io.Writer, file, output string, deps *Deps) error {
 		return writeJSON(w, cfg)
 	}
 
-	return cfg.Print(w)
+	err = cfg.Print(w)
+	if err != nil {
+		return fmt.Errorf("print config: %w", err)
+	}
+
+	return nil
 }

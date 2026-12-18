@@ -67,7 +67,7 @@ var errBadReply = errors.New("unexpected reply")
 
 // storeErr classes an error of a store command (see [segmentadmin.StoreErr]); the text is the one of the class.
 func storeErr(command string, err error) error {
-	return segmentadmin.StoreErr(command, err)
+	return fmt.Errorf("valkey admin: %w", segmentadmin.StoreErr(command, err))
 }
 
 // Close implements [segmentadmin.Store].
@@ -443,7 +443,7 @@ func guarded(ctx context.Context, visit func(keys []string) error) func(keys []s
 
 		panicErr := panicguard.Call(ctx, "visit of keys", func() { visitErr = visit(keys) })
 		if panicErr != nil {
-			return panicErr
+			return fmt.Errorf("visit keys: %w", panicErr)
 		}
 
 		return visitErr
@@ -456,7 +456,7 @@ func guardedCall(ctx context.Context, name string, call func() error) error {
 
 	panicErr := panicguard.Call(ctx, name, func() { callErr = call() })
 	if panicErr != nil {
-		return panicErr
+		return fmt.Errorf("valkey admin call: %w", panicErr)
 	}
 
 	return callErr

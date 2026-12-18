@@ -323,7 +323,7 @@ func wrapErr(err error) error {
 	case errors.Is(err, segmentadmin.ErrSwapUnknown):
 		code = helper.ExitUnknown
 	case errors.Is(err, segmentadmin.ErrReadOnly) && !changed(err) && !hasHint(err):
-		return helper.WithExitCode(&readOnlyError{err: err}, helper.ExitTransport)
+		return &helper.ExitError{Err: &readOnlyError{err: err}, Code: helper.ExitTransport}
 	case errors.Is(err, segmentadmin.ErrStore), errors.Is(err, segments.ErrNotAnnounced),
 		errors.Is(err, segments.ErrMetaNotWritten), errors.Is(err, segments.ErrMetaUnreadable),
 		errors.Is(err, segments.ErrNotMarked),
@@ -333,7 +333,7 @@ func wrapErr(err error) error {
 		return err
 	}
 
-	return helper.WithExitCode(err, code)
+	return &helper.ExitError{Err: err, Code: code}
 }
 
 // readOnlyError is the failure of a write against a read-only endpoint, in one line for the operator. The cause stays

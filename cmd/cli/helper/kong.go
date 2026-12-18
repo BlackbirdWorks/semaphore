@@ -67,7 +67,7 @@ func (HelpFlag) BeforeReset(ctx *kong.Context) error {
 func DecodeString(ctx *kong.DecodeContext, target reflect.Value) error {
 	token, err := ctx.Scan.PopValue("string")
 	if err != nil {
-		return err
+		return fmt.Errorf("read string value: %w", err)
 	}
 
 	val := token.String()
@@ -88,7 +88,7 @@ func Parse(parser *kong.Kong, args []string) (*kong.Context, bool, error) {
 	}
 
 	if err != nil {
-		return nil, false, err
+		return nil, false, &ExitError{Err: err, Code: ExitFailure} // keeps the text of kong
 	}
 
 	return kctx, false, nil

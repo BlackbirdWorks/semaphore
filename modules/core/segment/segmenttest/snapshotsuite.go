@@ -3,6 +3,7 @@ package segmenttest
 import (
 	"context"
 	"errors"
+	"fmt"
 	"iter"
 	"strconv"
 	"sync"
@@ -114,7 +115,12 @@ func (p *probe) Version(ctx context.Context, name string) (string, error) {
 		return "", failure
 	}
 
-	return p.inner.Version(ctx, name)
+	version, err := p.inner.Version(ctx, name)
+	if err != nil {
+		return "", fmt.Errorf("inner version: %w", err)
+	}
+
+	return version, nil
 }
 
 func (p *probe) Members(ctx context.Context, name string) iter.Seq2[string, error] {

@@ -264,8 +264,12 @@ func (c *countingReader) Read(buf []byte) (int, error) {
 		return got, ErrMembersTooLarge
 	}
 
+	if errors.Is(err, io.EOF) {
+		return got, io.EOF // a reader ends with the bare io.EOF
+	}
+
 	if err != nil {
-		return got, err
+		return got, fmt.Errorf("read members: %w", err)
 	}
 
 	return got, nil

@@ -69,7 +69,7 @@ func firstError(data []byte, err error) error {
 
 	syntaxErr := jsonv2.Unmarshal(data, &doc, jsonkit.Lenient())
 	if syntaxErr != nil {
-		return syntaxErr
+		return fmt.Errorf("check syntax: %w", syntaxErr)
 	}
 
 	return err
@@ -89,7 +89,7 @@ func decodeJSONFlagsReplacing(data []byte) (map[string]DTO, error) {
 	for dec.PeekKind() == jsontext.KindString {
 		name, nameErr := dec.ReadToken()
 		if nameErr != nil {
-			return nil, nameErr
+			return nil, fmt.Errorf("read flag name: %w", nameErr)
 		}
 
 		key := name.String() // a token is void after the next call of the decoder
@@ -106,14 +106,14 @@ func decodeJSONFlagsReplacing(data []byte) (map[string]DTO, error) {
 
 	_, err = dec.ReadToken() // the closing brace
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read closing brace: %w", err)
 	}
 
 	// nothing but white space may follow the object
 	_, err = dec.ReadValue()
 	if !errors.Is(err, io.EOF) {
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("read after flags: %w", err)
 		}
 
 		return nil, errTrailingData

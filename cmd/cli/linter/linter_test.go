@@ -72,7 +72,7 @@ func TestLinter_Lint(t *testing.T) {
 			},
 			wantErrs: []string{
 				"testdata/invalid.json: could not parse file (json): decoding the flags: " +
-					"jsontext: invalid character ':' after top-level value after offset 11",
+					"check syntax: jsontext: invalid character ':' after top-level value after offset 11",
 			},
 		},
 		{
@@ -92,7 +92,7 @@ func TestLinter_Lint(t *testing.T) {
 				InputFormat: tomlName,
 			},
 			wantErrs: []string{
-				"testdata/invalid.toml: could not parse file (toml): decoding the flags: toml: basic strings cannot have new lines",
+				"testdata/invalid.toml: could not parse file (toml): decoding the flags: decode toml: toml: basic strings cannot have new lines",
 			},
 		},
 		{

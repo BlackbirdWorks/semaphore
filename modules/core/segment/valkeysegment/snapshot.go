@@ -302,7 +302,7 @@ func scanPage(res valkey.ValkeyResult) (uint64, []string, error) {
 // isWrongType reports whether the store answered that the key holds another kind of value, see
 // [redisproto.IsWrongTypeReply].
 func isWrongType(err error) bool {
-	verr, ok := valkey.IsValkeyErr(err)
+	verr, ok := errorReplyOf(err)
 
 	return ok && redisproto.IsWrongTypeReply(verr.Error())
 }

@@ -2,6 +2,7 @@ package mongostore
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -180,7 +181,7 @@ func (s *Store) collect(
 	for {
 		err := ctx.Err()
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("scan rounds: %w", err)
 		}
 
 		read := 0

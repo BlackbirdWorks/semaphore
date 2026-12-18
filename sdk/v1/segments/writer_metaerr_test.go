@@ -52,7 +52,7 @@ func TestWriter_metaReadFailures(t *testing.T) {
 			call: func(w *segments.Writer) error {
 				_, err := w.Bump(instantCtx(t), segVIP)
 
-				return err
+				return wrapCall("bump", err)
 			},
 		},
 		{
@@ -61,7 +61,7 @@ func TestWriter_metaReadFailures(t *testing.T) {
 			call: func(w *segments.Writer) error {
 				_, err := w.Add(instantCtx(t), segVIP, []string{"a"})
 
-				return err
+				return wrapCall("add", err)
 			},
 		},
 		{
@@ -70,7 +70,7 @@ func TestWriter_metaReadFailures(t *testing.T) {
 			call: func(w *segments.Writer) error {
 				_, err := w.Set(instantCtx(t), segVIP, []string{"a"})
 
-				return err
+				return wrapCall("set", err)
 			},
 		},
 		{
@@ -79,7 +79,7 @@ func TestWriter_metaReadFailures(t *testing.T) {
 			call: func(w *segments.Writer) error {
 				_, err := w.Bump(instantCtx(t), segVIP)
 
-				return err
+				return wrapCall("bump", err)
 			},
 		},
 		{
@@ -88,7 +88,7 @@ func TestWriter_metaReadFailures(t *testing.T) {
 			call: func(w *segments.Writer) error {
 				_, err := w.Add(instantCtx(t), segVIP, []string{"a"})
 
-				return err
+				return wrapCall("add", err)
 			},
 		},
 		{
@@ -97,7 +97,7 @@ func TestWriter_metaReadFailures(t *testing.T) {
 			call: func(w *segments.Writer) error {
 				_, err := w.Stat(instantCtx(t), segVIP)
 
-				return err
+				return wrapCall("stat", err)
 			},
 		},
 		{
@@ -105,7 +105,7 @@ func TestWriter_metaReadFailures(t *testing.T) {
 			call: func(w *segments.Writer) error {
 				_, err := w.Stat(instantCtx(t), segVIP)
 
-				return err
+				return wrapCall("stat", err)
 			},
 		},
 	}

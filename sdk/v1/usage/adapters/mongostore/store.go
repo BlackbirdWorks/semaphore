@@ -204,7 +204,7 @@ func (s *Store) run(
 ) error {
 	cursor, err := s.find(ctx, collection, filter, opts)
 	if err != nil {
-		return reduced(err)
+		return reduced("send", err)
 	}
 
 	if cursor == nil {
@@ -227,14 +227,16 @@ func (s *Store) run(
 
 	err = cursor.Err()
 	if err != nil {
-		return reduced(err)
+		return reduced("read", err)
 	}
 
 	return nil
 }
 
 // reduced is the class of the error of the driver, as the exporter reduces it.
-func reduced(err error) error { return mongoschema.Reduce(err) }
+func reduced(step string, err error) error {
+	return fmt.Errorf("%s: %w", step, mongoschema.Reduce(err))
+}
 
 func wrap(op string, err error) error {
 	return fmt.Errorf("usage mongostore adapter: %s: %w", op, err)

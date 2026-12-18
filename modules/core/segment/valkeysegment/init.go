@@ -131,7 +131,7 @@ func probeReply(res valkey.ValkeyResult, name string) error {
 	if name == redisproto.CommandSScan || name == redisproto.CommandGet {
 		err := res.Error()
 		if err != nil && !valkey.IsValkeyNil(err) {
-			return err
+			return fmt.Errorf("probe reply: %w", err)
 		}
 
 		return nil

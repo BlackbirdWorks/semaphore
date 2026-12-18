@@ -367,7 +367,7 @@ func (q *queryContext) mayCall(ctx context.Context) (bool, error) {
 		return false, capsErr
 	}
 
-	return answers, err
+	return answers, fmt.Errorf("request ended: %w", err)
 }
 
 // answersWhenEnded reports whether the provider answers from memory when the context of the request has ended. A panic

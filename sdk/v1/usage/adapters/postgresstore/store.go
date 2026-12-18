@@ -172,7 +172,7 @@ func (s *Store) bound(ctx context.Context) (context.Context, context.CancelFunc)
 func (s *Store) run(ctx context.Context, sql string, args []any, visit func(pgx.Rows) error) error {
 	rows, err := s.query(ctx, sql, args...)
 	if err != nil {
-		return reduced(err)
+		return reduced("send", err)
 	}
 
 	defer rows.Close()
@@ -186,14 +186,16 @@ func (s *Store) run(ctx context.Context, sql string, args []any, visit func(pgx.
 
 	err = rows.Err()
 	if err != nil {
-		return reduced(err)
+		return reduced("read", err)
 	}
 
 	return nil
 }
 
 // reduced is the class of the error of the driver, as the exporter reduces it.
-func reduced(err error) error { return sqlstate.Reduce(err) }
+func reduced(step string, err error) error {
+	return fmt.Errorf("%s: %w", step, sqlstate.Reduce(err))
+}
 
 func wrap(op string, err error) error {
 	return fmt.Errorf("usage postgresstore adapter: %s: %w", op, err)

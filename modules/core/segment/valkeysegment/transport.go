@@ -196,7 +196,7 @@ func (p *Provider) transaction(ctx context.Context, cmds []valkey.Completed, idx
 // isDenied tells whether err is the reply of a store that refuses a command to this user: a permission error (NOPERM)
 // or a command that the server does not know. No other error says anything of the permissions of the user.
 func isDenied(err error) bool {
-	reply, ok := valkey.IsValkeyErr(err)
+	reply, ok := errorReplyOf(err)
 	if !ok {
 		return false
 	}

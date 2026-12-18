@@ -32,8 +32,11 @@ func TestProvider_BudgetOwner(t *testing.T) {
 		{name: "init", call: func(ctx context.Context, prov *dynamosegment.Provider) error { return prov.Init(ctx) }},
 		{name: "version", call: func(ctx context.Context, prov *dynamosegment.Provider) error {
 			_, err := prov.Version(ctx, segBeta)
+			if err != nil {
+				return fmt.Errorf("version: %w", err)
+			}
 
-			return err
+			return nil
 		}},
 	}
 

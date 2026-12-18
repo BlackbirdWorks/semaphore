@@ -190,7 +190,7 @@ func (r Reader) readFile(name string) ([]byte, error) {
 
 	data, err := os.ReadFile(name)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read config file: %w", err)
 	}
 
 	return data, nil

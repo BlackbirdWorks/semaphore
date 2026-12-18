@@ -33,7 +33,7 @@ func TestWriter_emptyInput_storeCalls(t *testing.T) {
 
 				_, err := w.Add(instantCtx(t), name, nil)
 
-				return err
+				return wrapCall("add", err)
 			},
 			wantCalls: []string{lockPlain, "META " + plainMeta, unlockPlain},
 		},
@@ -44,7 +44,7 @@ func TestWriter_emptyInput_storeCalls(t *testing.T) {
 
 				_, err := w.Add(instantCtx(t), name, nil)
 
-				return err
+				return wrapCall("add", err)
 			},
 			wantCalls: []string{"LOCK cats", "META " + catsMeta, "UNLOCK cats"},
 		},
@@ -55,7 +55,7 @@ func TestWriter_emptyInput_storeCalls(t *testing.T) {
 
 				_, err := w.AddStream(instantCtx(t), name, list(nil))
 
-				return err
+				return wrapCall("addstream", err)
 			},
 			wantCalls: []string{
 				lockPlain, "META " + plainMeta, "SETPENDING " + plainMeta, unlockPlain,

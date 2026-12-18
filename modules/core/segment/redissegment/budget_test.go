@@ -2,6 +2,7 @@ package redissegment_test
 
 import (
 	"context"
+	"fmt"
 	"runtime"
 	"testing"
 	"time"
@@ -83,8 +84,11 @@ func TestProvider_Contains_BudgetOwner(t *testing.T) {
 		}},
 		{name: "version", plain: true, call: func(ctx context.Context, prov *redissegment.Provider) error {
 			_, err := prov.Version(ctx, segBeta)
+			if err != nil {
+				return fmt.Errorf("version: %w", err)
+			}
 
-			return err
+			return nil
 		}},
 	}
 

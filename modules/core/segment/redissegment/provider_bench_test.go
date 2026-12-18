@@ -36,7 +36,12 @@ func (c benchClient) TxPipelined(ctx context.Context, fn func(redis.Pipeliner) e
 		return nil, err
 	}
 
-	return pipe.Exec(ctx)
+	cmds, err := pipe.Exec(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("exec pipeline: %w", err)
+	}
+
+	return cmds, nil
 }
 
 type benchPipe struct {

@@ -2,6 +2,7 @@ package kvstore
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
@@ -79,7 +80,7 @@ func (r *Store) Scan(ctx context.Context, flagSet string, before time.Time, page
 func (r *Store) firstEntries(ctx context.Context, lastKey string, end int64, want int) ([]store.KeyLastUsed, error) {
 	members, err := r.cmds.ZRangeByScore(ctx, lastKey, end, want)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read first entries: %w", err)
 	}
 
 	return toEntries(members), nil
@@ -106,7 +107,7 @@ func (r *Store) entriesAfter(
 ) ([]store.KeyLastUsed, error) {
 	second, member, err := store.ParseCursor(flagSet, cursor)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("parse cursor: %w", err)
 	}
 
 	if second >= end {
@@ -138,7 +139,7 @@ func (r *Store) entriesAfter(
 func (r *Store) rankAfter(ctx context.Context, lastKey string, from cursorPos) (int64, error) {
 	probe, err := r.cmds.ZProbe(ctx, lastKey, from.key, from.at)
 	if err != nil {
-		return 0, err
+		return 0, fmt.Errorf("probe rank: %w", err)
 	}
 
 	if probe.Held && probe.Score == from.at {
@@ -156,7 +157,7 @@ func (r *Store) search(ctx context.Context, lastKey string, from cursorPos, low,
 
 		members, err := r.cmds.ZRange(ctx, lastKey, mid, mid)
 		if err != nil {
-			return 0, err
+			return 0, fmt.Errorf("read rank: %w", err)
 		}
 
 		if len(members) == 0 || !from.before(members[0].Score, members[0].Name) {
@@ -184,7 +185,7 @@ func (r *Store) readFrom(
 
 	members, err := r.cmds.ZRange(ctx, lastKey, first, start+int64(want)-1)
 	if err != nil {
-		return nil, false, err
+		return nil, false, fmt.Errorf("read entries: %w", err)
 	}
 
 	if guard {
