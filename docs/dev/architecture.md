@@ -70,6 +70,12 @@ Review enforces these. Fix the code, do not make an exception.
 6. **Instrumented clients.** Every outgoing client is built in its seam, with the OpenTelemetry providers
    See [Telemetry](telemetry.md).
 
+The linter enforces what it can say: `depguard` holds rule 3 (no client library, `pkgs/awsnotmodified` or `pkgs/googlecreds` in the
+core), rule 4 (`encoding/json` v1) and "`pkgs/` imports nothing of the application" (non-test files); `forbidigo` bans
+`time.NewTicker`/`time.Tick`, the `net/http` default client, transport and `Get`/`Post`, and `sync.Pool`. An exception is
+a `//nolint:depguard // reason` or `//nolint:forbidigo // reason` at the site. The other rules (adapters never import each other,
+capability discovery, wrappers, the logger parameter, the JSON option set, bounded reads) are checked in review.
+
 ## Where a new adapter goes
 
 1. Make one package for it below its port (`exporter/fooexporter`, `retriever/barretriever`), or next to the core
