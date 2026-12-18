@@ -321,17 +321,21 @@ func secretValue(t *testing.T) string {
 	return string(raw)
 }
 
-// TestStore_EachKey_emptyRole: a node that answers ROLE with an empty array is a store error that names ROLE, not a
-// panic, and nothing is scanned.
-func TestStore_EachKey_emptyRole(t *testing.T) {
+// TestStore_EachKey_badRole: a node that answers ROLE with an empty array, or with a first element that is no name, is
+// a store error that names ROLE, not a panic and not a node that is skipped: a scan never goes on with part of the
+// shards, and nothing is scanned.
+func TestStore_EachKey_badRole(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name  string
-		empty []int
+		name string
+		bad  func(*admintest.Stub)
+		on   []int
 	}{
-		{name: "the first node", empty: []int{0}},
-		{name: "every node", empty: []int{0, 1, 2}},
+		{name: "empty, the first node", bad: (*admintest.Stub).EmptyRole, on: []int{0}},
+		{name: "empty, every node", bad: (*admintest.Stub).EmptyRole, on: []int{0, 1, 2}},
+		{name: "not a name, the first node", bad: (*admintest.Stub).WrongRole, on: []int{0}},
+		{name: "not a name, every node", bad: (*admintest.Stub).WrongRole, on: []int{0, 1, 2}},
 	}
 
 	for _, tt := range tests {
@@ -340,8 +344,8 @@ func TestStore_EachKey_emptyRole(t *testing.T) {
 
 			store, nodes := clusterStore(t, [][]string{{keyA}, {keyB}, {keyC}})
 
-			for _, i := range tt.empty {
-				nodes[i].EmptyRole()
+			for _, i := range tt.on {
+				tt.bad(nodes[i])
 			}
 
 			calls := 0

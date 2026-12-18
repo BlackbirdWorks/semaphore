@@ -5,7 +5,9 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -588,4 +590,71 @@ func TestProvider_Shutdown_AFailingCallInFlightStartsNoReconnect(t *testing.T) {
 			})
 		})
 	}
+}
+
+// gateWriter is the output of a logger that holds the first line of a reconnect ("opening the lost connection again")
+// until release is closed, and tells when it holds it: the reconnect is then between its start and its first command.
+type gateWriter struct {
+	reached chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
+func (w *gateWriter) Write(line []byte) (int, error) {
+	if strings.Contains(string(line), "opening the lost connection again") {
+		w.once.Do(func() { close(w.reached) })
+		<-w.release
+	}
+
+	return len(line), nil
+}
+
+// A reconnect that has started when Shutdown begins sends no command and opens no connection: it ends at once, counted
+// as a reconnect that did not open the connection, and Shutdown returns. The reconnect is held at its first log line,
+// which comes after it started and before its first command.
+func TestProvider_Shutdown_AReconnectThatHasStartedSendsNothing(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		gate := &gateWriter{reached: make(chan struct{}), release: make(chan struct{})}
+
+		rig := newReconnectRig(t, time.Hour)
+		opts := baseOptions(nil)
+		opts.Timeout = 10 * time.Millisecond
+		opts.ConnectTimeout = time.Hour
+		opts.Logger = slog.New(slog.NewTextHandler(gate, nil))
+
+		prov, err := valkeysegment.Dial(rig.clientOpt, opts)
+		require.NoError(t, err)
+
+		ask := func() {
+			_ = prov.Contains(t.Context(), []segment.Lookup{lk(segBeta, idAlice)})
+		}
+
+		ask()
+		rig.srv.Fail()
+		ask()
+		rig.srv.Heal()
+		rig.slow.Store(true)
+		ask()
+		ask() // the second failure in a row starts the reconnect
+
+		<-gate.reached
+		require.Equal(t, uint64(1), prov.Reconnects().Started)
+
+		shut := make(chan error, 1)
+
+		go func() { shut <- prov.Shutdown(context.Background()) }()
+
+		synctest.Wait() // Shutdown has begun and waits for the reconnect
+
+		dials := rig.dials.Load()
+
+		close(gate.release)
+		require.NoError(t, <-shut)
+
+		assert.Equal(t, dials, rig.dials.Load(), "no connection is opened after Shutdown began")
+
+		want := segment.Reconnects{Started: 1, Failed: 1}
+		assert.Equal(t, want, prov.Reconnects(), "the reconnect ended without a connection")
+	})
 }

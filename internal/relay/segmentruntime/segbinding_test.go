@@ -135,6 +135,7 @@ type ticker struct {
 	ticks   chan struct{}
 	entered chan struct{}
 	ends    chan string
+	freed   chan struct{}
 	starts  map[string]int
 	started atomic.Int32
 	mu      sync.Mutex
@@ -143,12 +144,17 @@ type ticker struct {
 func newTicker() *ticker {
 	return &ticker{
 		ticks: make(chan struct{}), entered: make(chan struct{}, 1), ends: make(chan string, 1024),
-		starts: map[string]int{},
+		freed: make(chan struct{}, 1024), starts: map[string]int{},
 	}
 }
 
 func (k *ticker) onPass(connection string, running bool) {
 	if !running {
+		select {
+		case k.freed <- struct{}{}:
+		default:
+		}
+
 		return
 	}
 
@@ -227,6 +233,43 @@ func (k *ticker) joined(t *testing.T, n int) {
 			require.Fail(t, "a pass did not end")
 		}
 	}
+}
+
+// stepFreed gives the loop ticks one at a time and, after each, waits for every pass that the tick started to free its
+// connection (a check of a cache that is held does not delay that). The loop skips a connection whose pass has not
+// freed it yet, so ticks given together would make the number of passes depend on the scheduling. The passes that ended
+// before the call are not counted. It returns the number of passes that the ticks started.
+func (k *ticker) stepFreed(t *testing.T, connection string, ticks int) int {
+	t.Helper()
+
+	for drained := false; !drained; {
+		select {
+		case <-k.freed:
+		default:
+			drained = true
+		}
+	}
+
+	total := 0
+
+	for range ticks {
+		before := k.passes(connection)
+
+		k.step(t, 1)
+
+		started := k.passes(connection) - before
+		total += started
+
+		for range started {
+			select {
+			case <-k.freed:
+			case <-time.After(5 * time.Second):
+				require.Fail(t, "a pass did not free its connection")
+			}
+		}
+	}
+
+	return total
 }
 
 // passes is the number of passes that the loop started for the connection.

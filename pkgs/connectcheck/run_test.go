@@ -362,6 +362,14 @@ func TestRunRetriesUntilTheBound(t *testing.T) {
 			failure: func() error { return connectcheck.Fail(connectcheck.ClassTLS) }, failures: -1, tries: 1,
 			want: `error=tls`, wantNot: notPassed,
 		},
+		"missing permission: ends at once": {
+			failure: func() error { return connectcheck.Fail(connectcheck.ClassPermission) }, failures: -1, tries: 1,
+			want: `error=permission`, wantNot: notPassed,
+		},
+		"skip: missing permission ends at once": {
+			failure: func() error { return connectcheck.Fail(connectcheck.ClassPermission) }, failures: -1, tries: 1,
+			skip: true, want: `error=permission`, wantNot: notPassed,
+		},
 		"reset for ever: the bound ends it with the last cause": {
 			failure: reset, failures: -1, tries: -1,
 			want: classOther, wantNot: "error=timeout",

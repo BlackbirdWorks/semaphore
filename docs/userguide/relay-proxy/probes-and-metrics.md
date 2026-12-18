@@ -136,8 +136,8 @@ connections:
 
 - It also holds for the exporters and segment stores that use the connection: a pod is never ready before its segment
   store is reachable.
-- Only an error that waiting cannot cure ends the wait at once and fails the start: a refused login (`auth`) or a TLS
-  certificate that does not verify (`tls`). Everything else is tried again until `startTimeout`: a refused connection,
+- Only an error that waiting cannot cure ends the wait at once and fails the start: a refused login (`auth`), a TLS
+  certificate that does not verify (`tls`) or a command that the ACL of the user forbids (`permission`, `NOPERM`). Everything else is tried again until `startTimeout`: a refused connection,
   a reset, a server that answers `LOADING` while it reads its data. The error line names the last cause.
 - TLS turned on against a server that speaks plain text shows as a timeout: it fails at `startTimeout`, not at once.
 - `startup: fail` is gone: a file with it is refused. Write `wait`, which does the same.

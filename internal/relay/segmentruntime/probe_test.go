@@ -450,12 +450,13 @@ func TestRunVersions_AHeldAcceleratorCheckStartsNoPassesOfItsOwn(t *testing.T) {
 	rig.tick.step(t, 1)
 	<-binder.reached
 
-	before := rig.tick.passes(connAudiences)
-
 	binder.tick.Add(ticks)
-	rig.tick.step(t, ticks)
 
-	assert.Less(t, rig.tick.passes(connAudiences)-before, 3, "passes started while the check is held, in a minute")
+	// one tick at a time, each followed by the end of the pass that it started: a tick that meets a pass that still
+	// runs skips the connection, so the number of passes would depend on the scheduling
+	started := rig.tick.stepFreed(t, connAudiences, ticks)
+
+	assert.Less(t, started, 3, "passes started while the check is held, in a minute")
 
 	close(binder.release)
 	rig.tick.joined(t, 0)

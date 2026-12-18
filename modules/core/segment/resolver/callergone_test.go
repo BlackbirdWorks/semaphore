@@ -3,9 +3,11 @@ package resolver_test
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sync"
 	"testing"
 	"testing/synctest"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -16,6 +18,8 @@ import (
 
 const (
 	segHeld   = "held"   // the call waits for it until the caller leaves
+	segHeld2  = "held2"  // the same, after the lookup that the caller leaves: its flight is still waiting
+	segDeaf   = "deaf"   // the store ignores the context of the call: the call is past its deadline and still not done
 	segLeft   = "left"   // the store ended its call because its caller left
 	segBroken = "broken" // the store failed its call
 )
@@ -30,6 +34,12 @@ type modeStore struct {
 
 func (s *modeStore) Contains(ctx context.Context, lookups []segment.Lookup) error {
 	name := lookups[0].Segment
+
+	if name == segDeaf {
+		<-s.gates[name] // a store call that does not honour its context
+
+		return nil
+	}
 
 	select {
 	case <-s.gates[name]:
@@ -68,25 +78,37 @@ func (o *joinerObserver) ObserveSegment(seg resolver.SegmentObservation) {
 	o.reasons[seg.Segment] = seg.Failure
 }
 
+// callTimeout is the deadline of the shared calls of the store in these tests.
+const callTimeout = 2 * time.Second
+
 // leave runs a caller whose lookups join the calls of other callers, one for each name, and leaves while the call of
 // segHeld still waits, after the others ended. It returns the observer of the segments.
 func leave(t *testing.T, order []string) (*joinerObserver, *resolver.Counters) {
 	t.Helper()
 
 	store := &modeStore{gates: map[string]chan struct{}{}}
-	for _, name := range []string{segHeld, segLeft, segBroken} {
+	for _, name := range []string{segHeld, segHeld2, segLeft, segBroken, segDeaf} {
 		store.gates[name] = make(chan struct{})
 	}
 
 	counters := &resolver.Counters{}
 	obs := &joinerObserver{Counters: counters, reasons: map[string]resolver.Reason{}}
-	res := newResolver(t, store, &resolver.Options{Observer: obs})
+	res := newResolver(t, store, &resolver.Options{Observer: obs, CallTimeout: callTimeout})
 
 	// other callers have a call to the store in flight for each segment; the caller of the test joins them
 	var wg sync.WaitGroup
 
+	// the call of the segment that ignores its context starts first, so that it passes its deadline before the others
+	if slices.Contains(order, segDeaf) {
+		wg.Go(func() { _ = res.Contains(t.Context(), []segment.Lookup{lk(segDeaf, idAlice)}) })
+		synctest.Wait()
+		time.Sleep(callTimeout * 4 / 5)
+	}
+
 	for _, name := range order {
-		wg.Go(func() { _ = res.Contains(t.Context(), []segment.Lookup{lk(name, idAlice)}) })
+		if name != segDeaf {
+			wg.Go(func() { _ = res.Contains(t.Context(), []segment.Lookup{lk(name, idAlice)}) })
+		}
 	}
 
 	synctest.Wait()
@@ -104,17 +126,23 @@ func leave(t *testing.T, order []string) (*joinerObserver, *resolver.Counters) {
 	require.NotNil(t, flight)
 
 	for _, name := range order {
-		if name != segHeld {
+		if name != segHeld && name != segHeld2 && name != segDeaf {
 			close(store.gates[name]) // the call of the segment ends
 		}
 	}
 
 	synctest.Wait()
 
-	cancel() // the caller leaves, while the call of segHeld still waits
+	if slices.Contains(order, segDeaf) {
+		time.Sleep(callTimeout / 2) // the call of segDeaf passes its deadline, the call of segHeld has time left
+	}
+
+	cancel() // the caller leaves, while the calls of segHeld (and the ones after it) still wait
 
 	require.ErrorIs(t, flight.Wait(ctx), resolver.ErrWaiting)
 	close(store.gates[segHeld])
+	close(store.gates[segHeld2])
+	close(store.gates[segDeaf])
 	wg.Wait()
 
 	return obs, counters
@@ -154,6 +182,21 @@ func TestACallerThatLeavesCountsOnlyTheFailuresOfTheStore(t *testing.T) {
 			order:       []string{segHeld, segBroken},
 			wantFailed:  2, // the call that failed, and the one that joined it
 			wantReasons: map[string]resolver.Reason{segBroken: resolver.ReasonStore, segHeld: resolver.ReasonWaiting},
+		},
+		{
+			name:  "the next lookup is still waiting",
+			order: []string{segHeld, segHeld2},
+			wantReasons: map[string]resolver.Reason{
+				segHeld: resolver.ReasonWaiting, segHeld2: resolver.ReasonWaiting,
+			},
+		},
+		{
+			name:       "the next lookup is past its own deadline",
+			order:      []string{segHeld, segDeaf},
+			wantFailed: 2, // the call that timed out, and the one that joined it
+			wantReasons: map[string]resolver.Reason{
+				segHeld: resolver.ReasonWaiting, segDeaf: resolver.ReasonTimeout,
+			},
 		},
 		{
 			name:       "cancelled and failed",

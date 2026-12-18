@@ -46,6 +46,15 @@ func (s *Stub) EmptyRole() {
 	s.emptyRole = true
 }
 
+// WrongRole makes the server answer every ROLE with an array whose first element is a number, which a real server
+// never does.
+func (s *Stub) WrongRole() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.wrongRole = true
+}
+
 // HoldScan makes the server hold every SCAN until the test ends: the command waits, and its client may give up.
 func (s *Stub) HoldScan(t *testing.T) {
 	t.Helper()

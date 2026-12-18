@@ -158,8 +158,8 @@ type connection struct {
 	closed          bool
 	// eager is true for a connection that says startup: wait: it is needed from the start.
 	eager bool
-	// gated is true for a connection that says startup: wait (not skip): a failed dial of any class but auth and tls
-	// is dialled again until the start timeout.
+	// gated is true for a connection that says startup: wait (not skip): a failed dial of any class but auth, tls and
+	// permission is dialled again until the start timeout.
 	gated bool
 }
 
