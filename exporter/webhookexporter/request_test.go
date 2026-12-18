@@ -24,7 +24,12 @@ func TestExporter_ConcurrentExportsKeepTheHeaders(t *testing.T) {
 	)
 
 	configured := map[string][]string{"X-Team": {"a"}}
-	hook := &webhookexporter.Exporter{HTTPClient: testclient.New(t), EndpointURL: serverURL, Secret: "k", Headers: configured}
+	hook := &webhookexporter.Exporter{
+		HTTPClient:  testclient.New(t),
+		EndpointURL: serverURL,
+		Secret:      "k",
+		Headers:     configured,
+	}
 
 	var group sync.WaitGroup
 

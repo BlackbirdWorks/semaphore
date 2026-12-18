@@ -16,7 +16,11 @@ func TestExporter_Export_Usage(t *testing.T) {
 	t.Parallel()
 
 	sink := httpsink.New(t, 200)
-	exp := &webhookexporter.Exporter{HTTPClient: testclient.New(t), EndpointURL: sink.URL, Meta: map[string]string{hostnameKey: "relay-1"}}
+	exp := &webhookexporter.Exporter{
+		HTTPClient:  testclient.New(t),
+		EndpointURL: sink.URL,
+		Meta:        map[string]string{hostnameKey: "relay-1"},
+	}
 
 	require.NoError(t, exp.Export(t.Context(), usagefixture.Records()))
 
