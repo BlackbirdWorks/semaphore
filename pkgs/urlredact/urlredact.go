@@ -5,7 +5,13 @@ import (
 	"net/url"
 	"regexp"
 	"strings"
+
+	"github.com/blackbirdworks/semaphore/pkgs/errtree"
 )
+
+// causelessText is the text that stands for an error whose own text can not be read: it holds a [net.OpError] without a
+// cause, whose Error method dereferences the nil cause.
+const causelessText = "an error without a cause"
 
 var (
 	errInvalidURL              = errors.New("invalid URL")
@@ -32,8 +38,9 @@ var schemeStart = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.\-]*://`)
 // parse error is dropped, because it quotes the unparsable input). Every other node stays, so [errors.Is] still finds
 // sentinels (io.EOF, [context.DeadlineExceeded]) and [errors.As] the typed errors that do not carry such a URL; the
 // replacing node answers Timeout and Temporary as the node it replaces. A replaced node is not reachable: [errors.Is]
-// with the original [*url.Error] that held a URL with a secret is false. An error with no URL to reduce is returned as
-// it is.
+// with the original [*url.Error] that held a URL with a secret is false, and neither is [errors.As] for a replaced node
+// or for a typed error above it (only the safe nodes below stay reachable, sentinels included). An error with no URL to
+// reduce is returned as it is, and so is an error whose text can not be read ([net.OpError] without a cause).
 func RedactURLError(err error) error {
 	return redactError(err, false)
 }
@@ -45,7 +52,12 @@ func ErrorText(err error) string {
 		return ""
 	}
 
-	return RedactURLError(err).Error()
+	cleaned := RedactURLError(err)
+	if errtree.Causeless(cleaned) {
+		return causelessText
+	}
+
+	return cleaned.Error()
 }
 
 // RedactSecretPathError is [RedactURLError] for a kind whose URL path is the secret: only the scheme and the host of
@@ -55,9 +67,27 @@ func RedactSecretPathError(err error) error {
 }
 
 func redactError(err error, hostOnly bool) error {
+	if !mayHoldURL(err) {
+		return err
+	}
+
 	_, cleaned := clean(err, hostOnly)
 
 	return cleaned
+}
+
+// mayHoldURL is the first check, as cheap as it can be: an error whose text quotes no URL and that has no [*url.Error]
+// in its tree has nothing to reduce. The text of an error that can not be read is not read.
+func mayHoldURL(err error) bool {
+	if err == nil {
+		return false
+	}
+
+	if _, ok := errors.AsType[*url.Error](err); ok {
+		return true
+	}
+
+	return !errtree.Causeless(err) && strings.Contains(err.Error(), "://")
 }
 
 // clean returns err with the whole tree of it made safe, and whether it replaced anything. A node that holds no URL to
@@ -82,6 +112,16 @@ func clean(err error, hostOnly bool) (bool, error) {
 		anyChanged = anyChanged || changed[i]
 	}
 
+	if errtree.Causeless(err) {
+		// the text of err can not be read: it stays as it is, unless a node under it was replaced, and then it is
+		// replaced as well, with a text that shows nothing of the tree
+		if !anyChanged {
+			return false, err
+		}
+
+		return true, newTextError(err, causelessText, cleaned, multi)
+	}
+
 	msg := err.Error()
 	shown := msg
 
@@ -104,7 +144,7 @@ func clean(err error, hostOnly bool) (bool, error) {
 
 // children are the errors that err wraps, and whether it wraps many (Unwrap() []error).
 func children(err error) ([]error, bool) {
-	if branches, ok := branchesOf(err); ok {
+	if branches, ok := errtree.Branches(err); ok {
 		kids := make([]error, 0, len(branches))
 
 		for _, kid := range branches {
@@ -132,16 +172,6 @@ func urlErrorOf(err any) (*url.Error, bool) {
 	return urlErr, ok
 }
 
-// branchesOf are the errors that err wraps, when it wraps many (Unwrap() []error).
-func branchesOf(err any) ([]error, bool) {
-	multi, ok := err.(interface{ Unwrap() []error })
-	if !ok {
-		return nil, false
-	}
-
-	return multi.Unwrap(), true
-}
-
 func cleanURLError(urlErr *url.Error, hostOnly bool) (bool, error) {
 	if urlErr.Op == "parse" {
 		// The causes of url.Parse quote a part of the raw input (for example `invalid port ":secret" after
@@ -155,7 +185,7 @@ func cleanURLError(urlErr *url.Error, hostOnly bool) (bool, error) {
 	causeChanged, cause := clean(urlErr.Err, hostOnly)
 
 	// the redirect target is quoted, possibly without a scheme.
-	if urlErr.Err != nil && strings.Contains(urlErr.Err.Error(), "Location header") {
+	if urlErr.Err != nil && !errtree.Causeless(urlErr.Err) && strings.Contains(urlErr.Err.Error(), "Location header") {
 		cause, causeChanged = errInvalidLocationHeaderIn, true
 	}
 
@@ -341,11 +371,13 @@ type temporaryError interface {
 func newTextError(orig error, text string, kids []error, multi bool) error {
 	base := &reducedError{text: text}
 
-	if timeout, ok := errors.AsType[timeouter](orig); ok {
+	var node any = orig // the node itself is asked, not the chain under it
+
+	if timeout, ok := node.(timeouter); ok {
 		base.timeout = timeout.Timeout()
 	}
 
-	if temporary, ok := errors.AsType[temporaryError](orig); ok {
+	if temporary, ok := node.(temporaryError); ok {
 		base.temporary = temporary.Temporary()
 	}
 

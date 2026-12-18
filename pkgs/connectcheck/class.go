@@ -6,11 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"net"
-	"slices"
 	"strconv"
 	"strings"
 	"syscall"
 
+	"github.com/blackbirdworks/semaphore/pkgs/errtree"
 	"github.com/blackbirdworks/semaphore/pkgs/tlsroots"
 )
 
@@ -130,7 +130,7 @@ const causelessText = "an error without a cause"
 // Error method of such an error dereferences its nil cause, and so does the one of every error that holds it. Every
 // text of a foreign error that this package reads comes through here.
 func text(err error) string {
-	if causeless(err) {
+	if errtree.Causeless(err) {
 		return causelessText
 	}
 
@@ -140,58 +140,13 @@ func text(err error) string {
 // replyWord is the first word of the text of raw, "" when the text is not safe to read (see [text]): such an error
 // says what it is by its type ([Describe]).
 func replyWord(raw error) string {
-	if causeless(raw) {
+	if errtree.Causeless(raw) {
 		return ""
 	}
 
 	word, _, _ := strings.Cut(raw.Error(), " ")
 
 	return word
-}
-
-// causeless tells whether any error of the tree of err (every branch of [errors.Join] and of a multi-wrap, every cause)
-// is a [net.OpError] without a cause: the one error of the standard library whose text can not be read.
-func causeless(err error) bool {
-	return anyNode(err, func(node error) bool {
-		opErr, ok := opErrorOf(node)
-
-		return ok && (opErr == nil || opErr.Err == nil)
-	})
-}
-
-// anyNode tells whether match is true for any error of the tree of err, err included.
-func anyNode(err error, match func(error) bool) bool {
-	if err == nil {
-		return false
-	}
-
-	if match(err) {
-		return true
-	}
-
-	if branches, ok := branchesOf(err); ok {
-		return slices.ContainsFunc(branches, func(branch error) bool { return anyNode(branch, match) })
-	}
-
-	return anyNode(errors.Unwrap(err), match)
-}
-
-// opErrorOf is err as a [net.OpError], when it is one itself: the walk of a tree looks at each error, where
-// [errors.As] goes down the chain.
-func opErrorOf(err any) (*net.OpError, bool) {
-	opErr, ok := err.(*net.OpError)
-
-	return opErr, ok
-}
-
-// branchesOf are the errors that err wraps, when it wraps many (Unwrap() []error).
-func branchesOf(err any) ([]error, bool) {
-	multi, ok := err.(interface{ Unwrap() []error })
-	if !ok {
-		return nil, false
-	}
-
-	return multi.Unwrap(), true
 }
 
 // fixedTextError is a failure of a client whose text is fixed: a sentinel of the library, never an address or a secret.
@@ -318,11 +273,11 @@ func isWindowsRefused(err error) bool {
 // isPeerAlert tells a fatal TLS alert that the peer sent: Go keeps its type private ("remote error: tls: ..."), and a
 // TCP dial shows it inside a [net.OpError] and not as a [tls.AlertError] (which is the type of QUIC alerts).
 func isPeerAlert(err error) bool {
-	return anyNode(err, func(node error) bool {
-		opErr, ok := opErrorOf(node)
+	return errtree.Any(err, func(node error) bool {
+		opErr, ok := errtree.OpError(node)
 
 		// an OpError may carry no cause, and its cause may hold one
-		return ok && opErr != nil && opErr.Err != nil && !causeless(opErr.Err) &&
+		return ok && opErr != nil && opErr.Err != nil && !errtree.Causeless(opErr.Err) &&
 			strings.HasPrefix(opErr.Err.Error(), "remote error: tls:")
 	})
 }

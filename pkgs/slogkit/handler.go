@@ -446,7 +446,7 @@ func (c *core) appendAny(buf []byte, isJSON bool, val any) []byte {
 	case nil:
 		return append(buf, "null"...)
 	case error:
-		return appendString(buf, isJSON, urlredact.RedactURLError(typed).Error())
+		return appendString(buf, isJSON, urlredact.ErrorText(typed))
 	case *url.URL:
 		if typed == nil {
 			return append(buf, "null"...)
