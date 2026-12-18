@@ -89,7 +89,7 @@ func spread(limit time.Duration) time.Duration {
 func (s Reader) Instant() int64 { return s.Now().UTC().Unix() }
 
 // Reduced is the class of the error of the client.
-func Reduced(err error) error { return dynamoschema.Reduce(err) }
+func Reduced(err error) error { return fmt.Errorf("dynamodb call: %w", dynamoschema.Reduce(err)) }
 
 // Item is one DynamoDB item.
 type Item = map[string]types.AttributeValue
@@ -100,7 +100,7 @@ func (s Reader) QueryAll(ctx context.Context, input *dynamodb.QueryInput, each f
 	for {
 		err := ctx.Err()
 		if err != nil {
-			return err
+			return fmt.Errorf("query ended: %w", err)
 		}
 
 		out, err := s.Client.Query(ctx, input)
@@ -233,7 +233,7 @@ func (s Reader) wait(ctx context.Context, d time.Duration) error {
 
 	if ctxwait.Sleep(ctx, d) != nil {
 		// the context error, as before: [context.Cause] of a custom cause would hide context.Canceled
-		return ctx.Err()
+		return fmt.Errorf("wait ended: %w", ctx.Err())
 	}
 
 	return nil
@@ -329,7 +329,7 @@ func Guarded(call func() error) (err error) {
 func wrapContext(ctx context.Context) error {
 	err := ctx.Err()
 	if err != nil {
-		return err
+		return fmt.Errorf("context ended: %w", err)
 	}
 
 	return nil

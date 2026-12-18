@@ -85,5 +85,10 @@ func Run(ctx context.Context, args []string, streams *helper.Streams) error {
 
 	kctx.BindTo(ctx, (*context.Context)(nil))
 
-	return helper.RunCommand(kctx, streams)
+	err = kctx.Run(streams)
+	if err != nil {
+		return &helper.ExitError{Err: err, Code: helper.ExitCodeOf(err)}
+	}
+
+	return nil
 }

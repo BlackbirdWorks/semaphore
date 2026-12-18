@@ -136,7 +136,12 @@ func Run(args []string, streams *helper.Streams, deps Deps) error {
 		return handleParseError(err, args, streams)
 	}
 
-	return helper.RunCommand(kctx, &runner.Cmd, streams, &deps)
+	err = kctx.Run(&runner.Cmd, streams, &deps)
+	if err != nil {
+		return &helper.ExitError{Err: err, Code: helper.ExitCodeOf(err)}
+	}
+
+	return nil
 }
 
 func handleParseError(err error, args []string, streams *helper.Streams) error {

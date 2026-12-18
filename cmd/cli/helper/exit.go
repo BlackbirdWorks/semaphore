@@ -5,8 +5,6 @@ import (
 	"fmt"
 	"io"
 
-	"github.com/alecthomas/kong"
-
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -27,7 +25,9 @@ const (
 	ExitUnknown = 6
 )
 
-// ExitError is an error that carries the exit code of the process.
+// ExitError is an error that carries the exit code of the process. A command that returns an error of a library
+// (kong, a store client) returns it as an ExitError with the code that the error already asks for ([ExitCodeOf]), so
+// that the text is the text of the error and every failure leaves the command with a code.
 type ExitError struct {
 	// Err is the error to print.
 	Err error
@@ -48,17 +48,6 @@ func WithExitCode(err error, code int) error {
 	}
 
 	return &ExitError{Err: err, Code: code}
-}
-
-// RunCommand runs the command that kctx selected with the bindings and returns its failure with an exit code: the
-// one the command asked for with an [ExitError], else [ExitFailure]. The text of the failure stays as the command wrote it.
-func RunCommand(kctx *kong.Context, bindings ...any) error {
-	err := kctx.Run(bindings...)
-	if err != nil {
-		return &ExitError{Err: err, Code: ExitCodeOf(err)}
-	}
-
-	return nil
 }
 
 // ExitCodeOf returns the exit code that err asks for, [ExitFailure] when it asks for none.

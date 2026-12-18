@@ -651,7 +651,7 @@ func (f *InternalFlag) applyScheduledRolloutSteps(svc *Service, evaluationDate t
 		return f, nil
 	}
 
-	return svc.scheduled.Get(f.Scheduled, due, func() (*InternalFlag, error) {
+	flag, err := svc.scheduled.Get(f.Scheduled, due, func() (*InternalFlag, error) {
 		built := f.buildScheduledFlag(evaluationDate)
 
 		// the rules that a step added or changed are resolved once, with the flag that is shared
@@ -661,6 +661,11 @@ func (f *InternalFlag) applyScheduledRolloutSteps(svc *Service, evaluationDate t
 
 		return built, nil
 	})
+	if err != nil {
+		return nil, fmt.Errorf("build the flag with its due steps: %w", err)
+	}
+
+	return flag, nil
 }
 
 func isStepDue(step *ScheduledStep, evaluationDate time.Time) bool {
