@@ -33,10 +33,7 @@ func readOFREPBody(w http.ResponseWriter, r *http.Request) ([]byte, error) {
 	}
 
 	if !helper.IsJSON(r.Header.Get(protocol.HeaderContentType)) {
-		return nil,
-
-			helper.NewHTTPError(http.StatusUnsupportedMediaType, http.StatusText(http.StatusUnsupportedMediaType))
-
+		return nil, helper.NewHTTPError(http.StatusUnsupportedMediaType, http.StatusText(http.StatusUnsupportedMediaType))
 	}
 
 	if r.ContentLength < 0 {

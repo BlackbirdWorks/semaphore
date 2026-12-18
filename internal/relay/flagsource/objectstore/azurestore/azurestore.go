@@ -352,7 +352,6 @@ func classifyAzure(ctx context.Context, err error, withVersion bool, exchange *a
 	throttled := bloberror.Code(code) == bloberror.ServerBusy || bloberror.Code(code) == bloberror.OperationTimedOut
 
 	return storekit.StatusResult(status, storekit.RetryAfter(header, storekit.MaxCloudRetryAfter), throttled)
-
 }
 
 // valueOrZero is the time a pointer holds, zero for none.
