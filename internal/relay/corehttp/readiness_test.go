@@ -1083,21 +1083,23 @@ func roundCounters(t *testing.T, sources *model.FlagSourceInfo) {
 	sources.Passes, sources.PassesSeen = 0, 0
 }
 
-// TestReadiness_StartWaiting: a connection that says startup: wait or fail holds the readiness until its check ended;
-// without it the relay is ready at once.
+// TestReadiness_StartWaiting: a connection that says startup: wait holds the readiness and the liveness until its
+// check passed; without it the relay is ready and live at once.
 func TestReadiness_StartWaiting(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
 		name     string
 		wantBody string
+		wantLive string
 		wantCode int
 		waiting  bool
 	}{
-		{name: "default: no wait", wantCode: http.StatusOK, wantBody: bodyServing},
+		{name: "default: no wait", wantCode: http.StatusOK, wantBody: bodyServing, wantLive: `{"live":true}`},
 		{
 			name: "check pending", waiting: true, wantCode: http.StatusServiceUnavailable,
 			wantBody: `{"ready":false,"reason":"waiting-for-connections"}`,
+			wantLive: `{"live":false,"reason":"waiting-for-connections"}`,
 		},
 	}
 
@@ -1116,11 +1118,20 @@ func TestReadiness_StartWaiting(t *testing.T) {
 			assert.Equal(t, tt.wantCode, code)
 			assert.JSONEq(t, tt.wantBody, string(got))
 
+			liveCode, live := corehttp.NewReadiness(src).Live()
+			gotLive, err := jsonv2.Marshal(live, jsonkit.Wire())
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantCode, liveCode, "the liveness follows the wait")
+			assert.JSONEq(t, tt.wantLive, string(gotLive))
+
 			status.StartWaiting = false
 			src.set(status)
 
 			code, _ = corehttp.NewReadiness(src).Ready()
 			assert.Equal(t, http.StatusOK, code)
+
+			liveCode, _ = corehttp.NewReadiness(src).Live()
+			assert.Equal(t, http.StatusOK, liveCode)
 		})
 	}
 }

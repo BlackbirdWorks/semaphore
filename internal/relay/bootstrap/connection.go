@@ -414,17 +414,15 @@ func (c *CloudConnection) maxRequests() *int {
 	return nil
 }
 
-// Startup is what the start of the relay does with a connection that has a start-up check: wait for it, or fail
-// when it does not pass. Absent, the start does not wait: the check only reports.
+// Startup is what the start of the relay does with a connection that has a start-up check: wait for it, and fail
+// when it does not pass inside the startTimeout. Absent, the start does not wait: the check only reports.
 type Startup string
 
 // The values of [Startup].
 const (
-	// StartupWait holds the readiness until the start-up check of the connection passed, or until the startTimeout
-	// ran out (then the relay logs a warning and becomes ready anyway).
+	// StartupWait holds the readiness and the liveness until the start-up check of the connection passed. When the
+	// check does not pass inside the startTimeout, the start fails.
 	StartupWait Startup = "wait"
-	// StartupFail is like [StartupWait], and the start fails when the check did not pass.
-	StartupFail Startup = "fail"
 	// StartupSkip is the default, and the same as no setting: the relay does not wait, and the start-up check of the
 	// connection only reports. It is accepted on every type of connection.
 	StartupSkip Startup = "skip"

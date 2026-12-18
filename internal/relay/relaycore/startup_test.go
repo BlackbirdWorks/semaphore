@@ -83,6 +83,8 @@ func (initOK) Init(context.Context) error { return nil }
 type readyAnswer struct {
 	reason string
 	code   int
+	// liveCode is the answer of /livez: it follows the wait of a gated connection.
+	liveCode int
 }
 
 type startupWant struct {
@@ -91,14 +93,18 @@ type startupWant struct {
 	after  readyAnswer
 }
 
-// A connection that says startup: wait or fail holds the readiness (reason waiting-for-connections) until its store
-// answered: wait is ready then, with the real membership at the first evaluation; fail ends the run with
-// ErrStartFailed when no check passes inside startTimeout; a gated connection that no segment uses is dialled at once.
+// A connection that says startup: wait holds the readiness and the liveness (reason waiting-for-connections) until its
+// store answered: the relay is ready and live then, with the real membership at the first evaluation; when no check
+// passes inside startTimeout the run ends with ErrStartFailed and the probes never answer 200; a gated connection that
+// no segment uses is dialled at once.
 func TestStartup_GatedConnection(t *testing.T) {
 	t.Parallel()
 
-	waiting := readyAnswer{code: http.StatusServiceUnavailable, reason: corehttp.ReasonWaitingForConnections}
-	ready := readyAnswer{code: http.StatusOK}
+	waiting := readyAnswer{
+		code: http.StatusServiceUnavailable, reason: corehttp.ReasonWaitingForConnections,
+		liveCode: http.StatusServiceUnavailable,
+	}
+	ready := readyAnswer{code: http.StatusOK, liveCode: http.StatusOK}
 
 	tests := map[string]struct {
 		mode      string
@@ -113,16 +119,16 @@ func TestStartup_GatedConnection(t *testing.T) {
 		"wait, store accepts after three dials, first evaluation is a member": {
 			mode: "wait", failFirst: 3, segments: true, want: startupWant{before: waiting, after: ready, value: 1},
 		},
-		"fail, store accepts after three dials": {
-			mode: "fail", failFirst: 3, segments: true, want: startupWant{before: waiting, after: ready, value: 1},
-		},
 		"wait, nothing binds the connection, store reachable: ready at once": {
 			mode: "wait", want: startupWant{before: ready, after: ready, value: 1},
 		},
 		"skip, store never answers: ready, nothing held": {
 			mode: "skip", failFirst: -1, want: startupWant{before: ready, after: ready, value: 1}, skipped: true,
 		},
-		"fail, store never answers": {mode: "fail", failFirst: -1, segments: true, never: true},
+		"wait, store never answers: the start fails": {mode: "wait", failFirst: -1, segments: true, never: true},
+		"wait, no segment binds the connection, store never answers: the start fails": {
+			mode: "wait", failFirst: -1, never: true,
+		},
 		"skip, segment bound, store never answers: the check line is still logged": {
 			mode: "skip", failFirst: -1, segments: true, line: true,
 		},
@@ -187,13 +193,15 @@ func TestStartup_GatedConnection(t *testing.T) {
 				harness.settle(t)
 
 				answer := func() readyAnswer {
-					code, body := corehttp.NewReadiness(harness.core).Ready()
+					probes := corehttp.NewReadiness(harness.core)
+					code, body := probes.Ready()
+					liveCode, _ := probes.Live()
 
-					return readyAnswer{code: code, reason: body.Reason}
+					return readyAnswer{code: code, reason: body.Reason, liveCode: liveCode}
 				}
 
 				if tt.never || tt.line {
-					assertEnded(t, tt.never, harness.runDone, func() int { return answer().code }, logs)
+					assertEnded(t, tt.never, harness.runDone, answer, logs)
 
 					return
 				}
@@ -262,11 +270,20 @@ func assertCheckLine(t *testing.T, logs string) {
 // assertEnded asserts a row that ends without a readiness change: the start failed on the gated connection (never), or
 // nothing held the start and the failed check was still logged, at its bound, with the same line and fields as without
 // the option.
-func assertEnded(t *testing.T, never bool, runDone <-chan error, code func() int, logs *syncBuffer) {
+func assertEnded(t *testing.T, never bool, runDone <-chan error, answer func() readyAnswer, logs *syncBuffer) {
 	t.Helper()
 
 	if never {
+		// while the check retries the probes are not 200; after the start failed they still are not
+		held := answer()
+		assert.Equal(t, http.StatusServiceUnavailable, held.code)
+		assert.Equal(t, http.StatusServiceUnavailable, held.liveCode)
+
 		assertStartCheckError(t, <-runDone)
+
+		ended := answer()
+		assert.Equal(t, http.StatusServiceUnavailable, ended.code, "the ready probe is never 200")
+		assert.Equal(t, http.StatusServiceUnavailable, ended.liveCode, "the live probe is never 200")
 
 		return
 	}
@@ -274,7 +291,8 @@ func assertEnded(t *testing.T, never bool, runDone <-chan error, code func() int
 	time.Sleep(time.Hour)
 	synctest.Wait()
 
-	assert.Equal(t, http.StatusOK, code())
+	assert.Equal(t, http.StatusOK, answer().code)
+	assert.Equal(t, http.StatusOK, answer().liveCode)
 	assertCheckLine(t, logs.String())
 }
 

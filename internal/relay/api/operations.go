@@ -450,8 +450,11 @@ func probeOperation(id, path, summary, description, reasons string) *huma.Operat
 func operationLivez() *huma.Operation {
 	op := probeOperation("livez", "/livez", "Liveness",
 		"200 `{\"live\": true}` while the process serves. It never depends on the flag sources or any flag set. "+
-			"Served by the relay runtime. No API key.", "")
-	delete(op.Responses, statusKey(http.StatusServiceUnavailable))
+			"The one exception is a connection that says `startup: wait`: until its start-up check passes the answer is "+
+			"503 `{\"live\": false, \"reason\": \"waiting-for-connections\"}`, and the start fails when it does not pass "+
+			"inside startTimeout. Served by the relay runtime. No API key.", "waiting-for-connections")
+	op.Responses[statusKey(http.StatusServiceUnavailable)].Description =
+		"Not live: {\"live\": false, \"reason\": \"waiting-for-connections\"}"
 
 	return op
 }
@@ -461,7 +464,7 @@ func operationReadyz() *huma.Operation {
 		"200 `{\"ready\": true, \"state\": \"empty|serving|degraded\"}` when the relay is able to serve, else 503 "+
 			"with a reason. Once ready the relay stays ready until shutdown. The body holds fixed words only: see /info on "+
 			"the ops listener for what the relay waits for. Served by the relay runtime. No API key.",
-		"starting|waiting-for-flag-sets|flag-source-unread|waiting-for-segment-stores|shutting-down")
+		"starting|waiting-for-flag-sets|flag-source-unread|waiting-for-segment-stores|waiting-for-connections|shutting-down")
 }
 
 func operationStartupz() *huma.Operation {

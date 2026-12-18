@@ -22,8 +22,20 @@ func TestConnection_Startup(t *testing.T) {
 		"valkey wait": {
 			doc: head + "    type: valkey\n    addresses: [\"a:1\"]\n    startup: wait\n", want: bootstrap.StartupWait,
 		},
-		"redis fail": {
-			doc: head + "    type: redis\n    addresses: [\"a:1\"]\n    startup: fail\n", want: bootstrap.StartupFail,
+		"redis wait": {
+			doc: head + "    type: redis\n    addresses: [\"a:1\"]\n    startup: wait\n", want: bootstrap.StartupWait,
+		},
+		"redis fail is gone": {
+			doc:         head + "    type: redis\n    addresses: [\"a:1\"]\n    startup: fail\n",
+			wantErrText: "startup: fail is gone: use startup: wait",
+		},
+		"valkey fail is gone": {
+			doc:         head + "    type: valkey\n    addresses: [\"a:1\"]\n    startup: fail\n",
+			wantErrText: "startup: fail is gone: use startup: wait",
+		},
+		"s3 fail is gone": {
+			doc:         head + "    type: s3\n    bucket: b\n    region: eu-west-1\n    startup: fail\n",
+			wantErrText: "startup: fail is gone: use startup: wait",
 		},
 		"valkey absent": {doc: head + "    type: valkey\n    addresses: [\"a:1\"]\n"},
 		"valkey skip": {
@@ -36,7 +48,7 @@ func TestConnection_Startup(t *testing.T) {
 		},
 		"unsupported kind": {
 			doc:         head + "    type: s3\n    bucket: b\n    region: eu-west-1\n    startup: wait\n",
-			wantErrText: "startup: wait and fail are not supported for connections of this type",
+			wantErrText: "startup: wait is not supported for connections of this type",
 		},
 	}
 

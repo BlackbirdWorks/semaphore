@@ -40,7 +40,7 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `connections.<name>.retry` | object |  |  | restart |  | Only for `dynamodb`, `kinesis`, `redis`, `redshift`, `s3`, `sqs`, `valkey`. |
 | `connections.<name>.retry.maxAttempts` | integer |  | `3` | restart | at least 1; at most 20 |  |
 | `connections.<name>.retry.maxBackoff` | duration |  | `20s` | restart |  |  |
-| `connections.<name>.startup` | string |  |  | restart | one of `wait`, `fail`, `skip` | Only skip (the default, the same as no setting) is accepted: wait and fail are for valkey and redis. Only for `azureBlobStorage`, `bitbucket`, `dynamodb`, `file`, `github`, `gitlab`, `googleStorage`, `http`, `kinesis`, `kubernetesConfigMap`, `mongodb`, `postgresql`, `redis`, `redshift`, `s3`, `sqs`, `valkey`. |
+| `connections.<name>.startup` | string |  |  | restart | one of `wait`, `skip` | Only skip (the default, the same as no setting) is accepted: wait is for valkey and redis. Only for `azureBlobStorage`, `bitbucket`, `dynamodb`, `file`, `github`, `gitlab`, `googleStorage`, `http`, `kinesis`, `kubernetesConfigMap`, `mongodb`, `postgresql`, `redis`, `redshift`, `s3`, `sqs`, `valkey`. |
 | `connections.<name>.timeouts` | object |  |  | restart |  | Only for `azureBlobStorage`, `bitbucket`, `dynamodb`, `github`, `gitlab`, `googleStorage`, `http`, `kinesis`, `kubernetesConfigMap`, `mongodb`, `postgresql`, `redis`, `redshift`, `s3`, `sqs`, `valkey`. |
 | `connections.<name>.timeouts.connect` | duration |  | `10s` | restart |  |  |
 | `connections.<name>.timeouts.request` | duration |  | `30s` | restart |  |  |

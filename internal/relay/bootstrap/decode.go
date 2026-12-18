@@ -544,6 +544,15 @@ func (w *walker) refuseKey(path string, keyNode, valNode *yaml.Node, known bool)
 	child := join(path, keyNode.Value)
 
 	switch {
+	case keyNode.Value == keyStartup && isConnectionPath(path) && valNode.Kind == yaml.ScalarNode &&
+		valNode.Value == retiredStartupFail:
+		w.failf(
+			child,
+			keyNode.Line,
+			ErrInvalidValue,
+			"startup: fail is gone: use startup: wait, which fails the start when the connection is not reachable "+
+				"inside startTimeout",
+		)
 	case known:
 		return false
 	case path == "flagSets" && keyNode.Value == "startTimeout":
@@ -566,7 +575,7 @@ func (w *walker) refuseKey(path string, keyNode, valNode *yaml.Node, known bool)
 			child,
 			keyNode.Line,
 			ErrUnknownKey,
-			"startup: wait and fail are not supported for connections of this type: only valkey and redis connections take them",
+			"startup: wait is not supported for connections of this type: only valkey and redis connections take it",
 		)
 	default:
 		return false
@@ -574,6 +583,9 @@ func (w *walker) refuseKey(path string, keyNode, valNode *yaml.Node, known bool)
 
 	return true
 }
+
+// retiredStartupFail is the value of startup that the file does not take any more: wait does what it did.
+const retiredStartupFail = "fail"
 
 // keyStartup is the key of the start-up setting of a connection.
 const keyStartup = "startup"

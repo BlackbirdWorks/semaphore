@@ -156,7 +156,7 @@ func TestOpsListener_CrossSiteRefusalIsCountedAndLoggedAndTheMainPortIgnoresIt(t
 	srv := newTestServer(t, conf, &service.Services{
 		Metrics: metrics,
 		MonitoringService: &probeService{
-			mock.MockMonitoringService{HealthResponse: model.HealthResponse{Initialized: true}},
+			MockMonitoringService: mock.MockMonitoringService{HealthResponse: model.HealthResponse{Initialized: true}},
 		},
 	}, logger)
 

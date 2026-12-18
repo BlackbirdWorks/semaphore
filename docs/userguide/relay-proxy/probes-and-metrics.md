@@ -11,7 +11,7 @@ curl -s http://localhost:1031/readyz
 
 | Path | Answers 200 | Answers 503 |
 |---|---|---|
-| `/livez` | While the process serves. It never depends on a source | Never |
+| `/livez` | While the process serves. It never depends on a source | Only while a `startup: wait` connection has not answered: `reason` is `waiting-for-connections` |
 | `/readyz` | Ready. `state` is `empty`, `serving` or `degraded` | `reason` is `starting`, `waiting-for-flag-sets`, `flag-source-unread`, `waiting-for-segment-stores`, `waiting-for-connections` or `shutting-down` |
 | `/startupz` | The bootstrap file is applied (a source may not have answered yet) | `reason` is `starting` |
 | `/health` | `{"initialized": true}` | Never |
@@ -104,17 +104,40 @@ Next: [tracing](tracing.md) and [run, reload and stop](run-reload-stop.md).
 
 ## Wait for a connection before ready
 
-A Valkey or Redis connection can hold `/readyz` until its start-up check passed:
+A Valkey or Redis connection can hold the relay until its start-up check passed:
 
 ```yaml
+startTimeout: 60s
 connections:
   segments:
     type: valkey
     addresses: ["valkey.example.com:6379"]
-    startup: wait   # or fail; skip (the default) does not wait
+    startup: wait   # skip (the default) does not wait
 ```
 
-- Unset (the default): the relay does not wait for the check.
-- `wait`: `/readyz` says `waiting-for-connections` until the check passed, or until `startTimeout` ran out. Then the relay logs one `connection check failed` warning and becomes ready anyway.
-- `fail`: the same wait, and the relay exits with status 1 when the check did not pass.
-- A permanent error (`auth`, `tls`) ends the wait at once.
+- Unset or `skip` (the default): the relay does not wait for the check, it only logs the result.
+- `wait`: the relay retries the check until it passes or `startTimeout` ends. Meanwhile `/readyz` and `/livez` answer
+  503 `waiting-for-connections`. When the check passes the relay goes on as usual. When `startTimeout` ends first, the
+  start fails: the relay exits with status 1 and one error line names the connection, its kind, its address and the
+  cause. The password never shows in it:
+
+  ```text
+  level=ERROR msg="the core stopped" error="start failed: connection \"segments\" (valkey at valkey.example.com:6379) did not connect, error=timeout: the start-up check did not pass: no answer within the bound: check the route to the address, the firewall and the connect timeout"
+  ```
+
+- It also holds for the exporters and segment stores that use the connection: a pod is never ready before its segment
+  store is reachable.
+- A permanent error (`auth`, `tls`) ends the wait at once, and the start fails.
+- `startup: fail` is gone: a file with it is refused. Write `wait`, which does the same.
+
+A `/livez` that answers 503 for a long wait makes Kubernetes restart the pod. Add a `startupProbe` that covers
+`startTimeout`: the liveness probe starts only after it passed. Point it at `/readyz`, not `/startupz`: `/startupz` can
+answer 200 while the connection is still awaited. `periodSeconds` times `failureThreshold` must be above `startTimeout`.
+For `startTimeout: 60s`:
+
+```yaml
+startupProbe:
+  httpGet: {path: /readyz, port: 1031}
+  periodSeconds: 2
+  failureThreshold: 40   # 80 s, above startTimeout
+```

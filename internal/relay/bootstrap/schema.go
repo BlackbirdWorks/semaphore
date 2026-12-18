@@ -218,7 +218,7 @@ const (
 	minClusterAddresses = 2
 )
 
-// addStartupSkip lists startup on the connection types that refuse wait and fail: they accept skip (the default) or
+// addStartupSkip lists startup on the connection types that refuse wait: they accept skip (the default) or
 // nothing, as the loader does.
 func addStartupSkip(root *jsonschema.Schema) {
 	for _, name := range connectionDefs() {
@@ -230,7 +230,7 @@ func addStartupSkip(root *jsonschema.Schema) {
 		def.Properties.Set(keyStartup, &jsonschema.Schema{
 			Type:        "string",
 			Const:       string(StartupSkip),
-			Description: "Only skip (the default, the same as no setting) is accepted: wait and fail are for valkey and redis.",
+			Description: "Only skip (the default, the same as no setting) is accepted: wait is for valkey and redis.",
 		})
 	}
 }

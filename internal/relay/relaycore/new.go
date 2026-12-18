@@ -284,7 +284,7 @@ func (c *Core) assembleEvents(ctx context.Context, cfg *bootstrap.Config, deps *
 	c.connChecks = oneCheckForEachUse(cfg, c.connChecks)
 
 	if !deps.NoConnectionChecks {
-		c.startGate, c.connChecks = connectcheck.NewGate(c.connChecks, startupModes(cfg), startTimeoutOf(cfg))
+		c.startGate, c.connChecks = connectcheck.NewGate(c.connChecks, startupWaits(cfg), startTimeoutOf(cfg))
 	}
 
 	c.eval = flagruntime.NewEvaluator(c.svc, &flagruntime.EvaluatorConfig{
@@ -634,20 +634,15 @@ func elapsedClock(deps *Deps) func() time.Time {
 	return clock.Mono
 }
 
-// startupModes are the connections of the file that ask the start to wait for their check (startup: wait or fail).
-func startupModes(cfg *bootstrap.Config) map[string]connectcheck.Mode {
-	modes := map[string]connectcheck.Mode{}
+// startupWaits are the connections of the file that ask the start to wait for their check (startup: wait).
+func startupWaits(cfg *bootstrap.Config) map[string]bool {
+	waits := map[string]bool{}
 
 	for name := range cfg.Connections {
-		switch cfg.Connections[name].Startup() {
-		case bootstrap.StartupWait:
-			modes[name] = connectcheck.ModeWait
-		case bootstrap.StartupFail:
-			modes[name] = connectcheck.ModeFail
-		case bootstrap.StartupSkip:
-			// the default: no gate, the check only reports
+		if cfg.Connections[name].Startup() == bootstrap.StartupWait {
+			waits[name] = true
 		}
 	}
 
-	return modes
+	return waits
 }

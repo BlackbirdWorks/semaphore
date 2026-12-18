@@ -156,7 +156,7 @@ type connection struct {
 	// metaForUncached is true when the store has a cache of its own (see [Plan.MetaForUncached]).
 	metaForUncached bool
 	closed          bool
-	// eager is true for a connection that says startup: wait or fail: it is needed from the start.
+	// eager is true for a connection that says startup: wait: it is needed from the start.
 	eager bool
 }
 
