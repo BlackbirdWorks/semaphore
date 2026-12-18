@@ -750,18 +750,19 @@ func MergeSetOfRules(initialRules, updates []Rule) *[]Rule {
 		}
 	}
 
-	mergedUpdates := make([]string, 0)
+	// the names of the rules that an update edited, so that the update is not added as well
+	mergedUpdates := make(map[string]struct{}, len(modified))
 
 	for index, rule := range collection {
 		if update, ok := modified[rule.GetName()]; ok {
 			rule.MergeRules(update)
 			collection[index] = rule
-			mergedUpdates = append(mergedUpdates, rule.GetName())
+			mergedUpdates[rule.GetName()] = struct{}{}
 		}
 	}
 
 	for _, update := range updates {
-		if !evalcore.Contains(mergedUpdates, update.GetName()) {
+		if _, merged := mergedUpdates[update.GetName()]; !merged {
 			// The rule is edited by the following updates (see MergeRules): it must not share its
 			// percentages and progressive rollout with the update, which is read by every evaluation.
 			collection = append(collection, cloneRuleForMerge(update))
