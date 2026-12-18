@@ -88,5 +88,5 @@ func TestFlagsFromCacheOnANilClient(t *testing.T) {
 			require.NotPanics(t, func() { err = tt.call() })
 			require.Error(t, err)
 		})
-	
+	}
 }
