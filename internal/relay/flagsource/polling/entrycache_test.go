@@ -11,31 +11,31 @@ import (
 
 // seen is what an event says, in a form that two sources can be compared by.
 type seen struct {
-	Files  []string
+	Failed int
 	Kind   flagsource.Kind
 	Reason flagsource.Reason
 	Bytes  string
 	Marker string
-	Failed int
+	Files  []string
 }
 
 func seenOf(events []flagsource.Event) map[string]seen {
 	out := map[string]seen{}
 
 	for i := range events {
-		ev := &events[i]
-		if ev.Kind == flagsource.KindPass {
+		event := &events[i]
+		if event.Kind == flagsource.KindPass {
 			continue
 		}
 
-		files := make([]string, 0, len(ev.Files))
-		for _, file := range ev.Files {
+		files := make([]string, 0, len(event.Files))
+		for _, file := range event.Files {
 			files = append(files, file.Ref.String()+"="+string(file.Bytes)+"@"+file.Marker)
 		}
 
-		out[ev.Set.String()] = seen{
-			Kind: ev.Kind, Reason: ev.Reason, Bytes: string(ev.Bytes), Marker: ev.Marker, Files: files,
-			Failed: len(ev.Failed),
+		out[event.Set.String()] = seen{
+			Kind: event.Kind, Reason: event.Reason, Bytes: string(event.Bytes), Marker: event.Marker, Files: files,
+			Failed: len(event.Failed),
 		}
 	}
 

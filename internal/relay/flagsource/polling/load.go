@@ -38,6 +38,8 @@ type entry struct {
 	problem *problem
 	set     *flagsource.SetFile
 	setErr  error
+	// modified is the modification time that the store reported with the content; zero when it did not say.
+	modified time.Time
 	// digest is the digest of the body, and set and setErr its decoding as a flag set file: the work of the first pass
 	// that asks (see [entry.ident] and [entry.setFile]). The entry never changes, so every later pass that holds it
 	// again has both for free.
@@ -45,8 +47,6 @@ type entry struct {
 	listMarker string
 	etag       string
 	body       []byte
-	// modified is the modification time that the store reported with the content; zero when it did not say.
-	modified   time.Time
 	digestOnce sync.Once
 	setOnce    sync.Once
 	// missing tells that the object does not exist; skipped, that this was known without asking for it.
