@@ -10,6 +10,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/webhookexporter"
 	"github.com/blackbirdworks/semaphore/testhelpers/httpsink"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
 // A header named in lower case (as a configuration file can name it) never goes out next to the canonical one the
@@ -27,6 +28,7 @@ func TestExporter_HeadersCanonicalAndMetaKept(t *testing.T) {
 
 	meta := map[string]string{"team": "a"}
 	hook := &webhookexporter.Exporter{
+		HTTPClient:  testclient.New(t),
 		EndpointURL: url,
 		Secret:      "k",
 		Meta:        meta,

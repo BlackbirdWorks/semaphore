@@ -12,6 +12,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/webhookexporter"
 	"github.com/blackbirdworks/semaphore/testhelpers/httpsink"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
 // Concurrent exports each build their own headers: the configured map is not written and the exports do not race.
@@ -23,7 +24,7 @@ func TestExporter_ConcurrentExportsKeepTheHeaders(t *testing.T) {
 	)
 
 	configured := map[string][]string{"X-Team": {"a"}}
-	hook := &webhookexporter.Exporter{EndpointURL: serverURL, Secret: "k", Headers: configured}
+	hook := &webhookexporter.Exporter{HTTPClient: testclient.New(t), EndpointURL: serverURL, Secret: "k", Headers: configured}
 
 	var group sync.WaitGroup
 
@@ -53,7 +54,7 @@ func TestExporter_RequestHasContentLength(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 	}))
 
-	hook := &webhookexporter.Exporter{EndpointURL: serverURL}
+	hook := &webhookexporter.Exporter{HTTPClient: testclient.New(t), EndpointURL: serverURL}
 	require.NoError(t, hook.Export(t.Context(), []exporter.ExportableEvent{}))
 
 	assert.Positive(t, length)
@@ -104,7 +105,7 @@ func TestExporter_RefusalCarriesTheAnswer(t *testing.T) {
 				_, _ = w.Write([]byte(tcase.reply))
 			}))
 
-			hook := &webhookexporter.Exporter{EndpointURL: serverURL}
+			hook := &webhookexporter.Exporter{HTTPClient: testclient.New(t), EndpointURL: serverURL}
 			err := hook.Export(t.Context(), []exporter.ExportableEvent{})
 
 			require.Error(t, err)
