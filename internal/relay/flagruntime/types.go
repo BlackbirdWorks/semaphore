@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
@@ -83,6 +84,10 @@ type FlagSet struct {
 	// flagCatalogs is, for the merged public flag set of several sources, the catalog of the flag set that each flag
 	// comes from: a segment name is looked up in the namespace of the flag set of the flag, never in a merged one.
 	flagCatalogs map[string]*segment.Catalog
+	// flagViews is, for the merged public flag set of several sources, the view of the flag set that each flag comes
+	// from, for the flags that use a served dynamic segment: the memberships of a flag are asked of the store of its
+	// own flag set, never of another one that has a segment of the same name.
+	flagViews map[string]*segmentruntime.View
 	// enc is the encoded variation values of the flags of the set, made when the flags were loaded; read only.
 	enc encodings
 	// flagSigs is, for each flag of the set that uses segments, a hash of the segments it uses (members included). Two

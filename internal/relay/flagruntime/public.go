@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 )
@@ -109,6 +110,8 @@ func mergePublic(names []string, sources []*FlagSet) (*FlagSet, error) {
 	catalogs := map[string]*segment.Catalog{}
 	sigs := map[string]uint64{}
 	uses := map[string]segUse{}
+	terms := map[string][]segment.Term{}
+	views := map[string]*segmentruntime.View{}
 	enc := encodings{}
 	pending := 0
 
@@ -126,6 +129,11 @@ func mergePublic(names []string, sources []*FlagSet) (*FlagSet, error) {
 			}
 
 			noteSegments(catalogs, sigs, uses, source, key)
+
+			if flagTerms, ok := source.dynTerms[key]; ok && source.Segments != nil && source.Segments.View != nil {
+				terms[key] = flagTerms
+				views[key] = source.Segments.View
+			}
 		}
 
 		fset.Hash = fset.Hash*publicHashFactor + source.Hash
@@ -143,6 +151,10 @@ func mergePublic(names []string, sources []*FlagSet) (*FlagSet, error) {
 	fset.Flags = flags
 	fset.enc = enc
 	fset.setSegmentTables(catalogs, sigs, uses)
+
+	if len(terms) > 0 {
+		fset.dynTerms, fset.flagViews = terms, views
+	}
 
 	if pending == len(sources) {
 		fset.State = StatePending

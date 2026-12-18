@@ -11,6 +11,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/internal/flagstate"
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/evaluation"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
@@ -587,8 +588,8 @@ func (e *Evaluator) GetFlagStates(
 			flagCtx.SegmentCatalog = set.SegmentCatalogFor(key)
 
 			flagCtx.Segments = nil
-			if prefetch != nil && set.usesServed(key) {
-				flagCtx.Segments = prefetch
+			if provider := prefetch.of(set.servedView(key)); provider != nil {
+				flagCtx.Segments = provider
 			}
 
 			addState(&states, evaluatedAt, key, evalCtx, flagCtx, flag, set.usesDynamicSegment(key))
@@ -605,8 +606,8 @@ func (e *Evaluator) GetFlagStates(
 		flagCtx.SegmentCatalog = set.SegmentCatalogFor(key)
 
 		flagCtx.Segments = nil
-		if prefetch != nil && set.usesServed(key) {
-			flagCtx.Segments = prefetch
+		if provider := prefetch.of(set.servedView(key)); provider != nil {
+			flagCtx.Segments = provider
 		}
 
 		addState(&states, evaluatedAt, key, evalCtx, flagCtx, flag, set.usesDynamicSegment(key))
@@ -686,7 +687,7 @@ func (e *Evaluator) EachFlagState(
 		}
 
 		item := orderedFlag{
-			key: key, flag: flag, catalog: set.SegmentCatalogFor(key), served: set.usesServed(key),
+			key: key, flag: flag, catalog: set.SegmentCatalogFor(key), served: set.servedView(key),
 			dynamic: set.usesDynamicSegment(key),
 		}
 		state = evalFlag(&flagCtx, prefetch, &item, evaluatedAt, evalCtx)
@@ -699,22 +700,23 @@ type orderedFlag struct {
 	flag    *flagdef.InternalFlag
 	catalog *segment.Catalog
 	key     string
-	// served says that the flag uses a served dynamic segment, so the prefetch is given to it.
-	served bool
+	// served is the view of the dynamic segments that the flag uses, nil for none: the prefetch of that view is given
+	// to the flag.
+	served *segmentruntime.View
 	// dynamic says that the flag uses a dynamic segment, so its metadata drops the cacheable keys.
 	dynamic bool
 }
 
 // evalFlag evaluates one flag of a request.
 func evalFlag(
-	flagCtx *flagdef.Context, prefetch *prefetched, item *orderedFlag, evaluatedAt time.Time,
+	flagCtx *flagdef.Context, prefetch prefetches, item *orderedFlag, evaluatedAt time.Time,
 	evalCtx ffcontext.Context,
 ) flagstate.FlagState {
 	flagCtx.SegmentCatalog = item.catalog
 
 	flagCtx.Segments = nil
-	if prefetch != nil && item.served {
-		flagCtx.Segments = prefetch
+	if provider := prefetch.of(item.served); provider != nil {
+		flagCtx.Segments = provider
 	}
 
 	state := flagstate.FromFlagEvaluationAt(evaluatedAt, item.key, evalCtx, *flagCtx, item.flag)
@@ -733,7 +735,7 @@ func (f *FlagSet) build() {
 		f.ordered = make([]orderedFlag, len(f.sorted))
 		for i, key := range f.sorted {
 			f.ordered[i] = orderedFlag{
-				key: key, flag: f.Flags[key], catalog: f.SegmentCatalogFor(key), served: f.usesServed(key),
+				key: key, flag: f.Flags[key], catalog: f.SegmentCatalogFor(key), served: f.servedView(key),
 				dynamic: f.usesDynamicSegment(key),
 			}
 		}
