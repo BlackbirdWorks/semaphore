@@ -44,12 +44,15 @@ func SettingsWithSecrets(cfg *bootstrap.Config, version string, secrets bootstra
 		ValidateFlags:            validateFlagsLimits(&cfg.Server.ValidateFlags),
 		CollectorMaxBodyBytes:    collectorMaxBodyBytes(&cfg.Server.Collector),
 		CollectorMaxEvents:       collectorMaxEvents(&cfg.Server.Collector),
+		DisableSSE:               !cfg.Server.Streams.SSEOn(),
+		DisableWebsocket:         !cfg.Server.Streams.WebsocketOn(),
 		Telemetry: opentelemetry.Settings{
 			Version:       version,
 			OTLPEndpoint:  cfg.Observability.Tracing.OTLPEndpoint,
 			ServiceName:   cfg.Observability.Tracing.ServiceName,
 			Sampler:       cfg.Observability.Tracing.Sampler,
 			TrustedCaller: cfg.Observability.Tracing.TrustedCaller,
+			SkipPaths:     cfg.Observability.Tracing.SkipPaths,
 		},
 	}
 

@@ -56,7 +56,7 @@ const (
 	// default (its default CSV template reads the feature fields and fails on a tracking event); these keep the
 	// leading fields of the feature defaults.
 	defaultTrackingLogFormat = "[{{ .FormattedDate}}] user=\"{{ .UserKey}}\", event=\"{{ .Key}}\""
-	defaultTrackingCSV       = "{{ .Kind}};{{ .ContextKind}};{{ .UserKey}};{{ .CreationDate}};{{ .Key}}\n"
+	defaultTrackingCSV       = exporter.DefaultTrackingCsvTemplate
 
 	// The defaults of a usage exporter: the fields a usage record has.
 	defaultUsageLogFormat = exporter.DefaultUsageLogFormat

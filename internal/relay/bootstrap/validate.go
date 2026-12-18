@@ -353,6 +353,13 @@ func (v *validator) address(path, address string, idx int, seen map[string]int) 
 
 func (v *validator) observability() {
 	v.tagged("observability", &v.cfg.Observability)
+
+	for i, entry := range v.cfg.Observability.Tracing.SkipPaths {
+		if !strings.HasPrefix(entry, "/") {
+			v.failf(fmt.Sprintf("observability.tracing.skipPaths[%d]", i), ErrInvalidValue,
+				"expected a path that starts with /, an entry ending in * is a prefix")
+		}
+	}
 }
 
 // httpURL checks an http or https URL. It never accepts credentials in the URL, because the URL is printed.

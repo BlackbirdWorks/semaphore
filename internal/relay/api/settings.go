@@ -82,6 +82,10 @@ type Settings struct {
 	// CollectorMaxEvents is the largest number of events in one request of the data collector; zero is
 	// [semaphore.DefaultCollectorMaxEvents].
 	CollectorMaxEvents int
+	// DisableSSE leaves the SSE change stream out: no route, no document entry and no service.
+	DisableSSE bool
+	// DisableWebsocket leaves the websocket change stream and its legacy alias out, the same way.
+	DisableWebsocket bool
 	// WebsocketPingInterval is the period of the keep-alive pings of the websocket change stream; zero or less is the
 	// default of one second. Tests that need a stream no ping can reach set an hour.
 	WebsocketPingInterval time.Duration

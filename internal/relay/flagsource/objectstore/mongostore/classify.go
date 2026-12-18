@@ -4,11 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"strings"
 
 	"go.mongodb.org/mongo-driver/v2/mongo"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/mongoclient"
 )
 
@@ -26,6 +29,8 @@ func classify(ctx context.Context, err error) error {
 		return &objectstore.FetchError{Err: ErrSecondary, Reason: objectstore.ReasonError, Retryable: true}
 	}
 
+	logShape(ctx, err)
+
 	if mongoclient.Refused(err) {
 		return &objectstore.FetchError{Err: ErrAccessRefused, Reason: objectstore.ReasonDenied}
 	}
@@ -37,4 +42,21 @@ func classify(ctx context.Context, err error) error {
 	}
 
 	return &objectstore.FetchError{Err: ErrUnavailable, Reason: objectstore.ReasonError, Retryable: true}
+}
+
+// logShape logs, at DEBUG, the Go types of the chain of a failed command: no text of the driver, which names hosts. It
+// shows how the driver wrapped a failure that the class does not tell apart (a login refused or a lost network).
+func logShape(ctx context.Context, err error) {
+	logger := logctx.From(ctx)
+	if !logger.Enabled(ctx, slog.LevelDebug) {
+		return
+	}
+
+	var chain []string
+
+	for cause := err; cause != nil; cause = errors.Unwrap(cause) {
+		chain = append(chain, fmt.Sprintf("%T", cause))
+	}
+
+	logger.LogAttrs(ctx, slog.LevelDebug, "mongodb command failed", slog.String("chain", strings.Join(chain, " > ")))
 }

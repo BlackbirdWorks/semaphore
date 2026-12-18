@@ -56,6 +56,8 @@ func (p Providers) Transport(base http.RoundTripper, opts ...TransportOption) ht
 	otelOpts := []otelhttp.Option{
 		otelhttp.WithTracerProvider(p.TracerProvider),
 		otelhttp.WithPropagators(propagator),
+		// a request that starts no trace makes no client span either: it would be a root
+		otelhttp.WithFilter(func(r *http.Request) bool { return !Suppressed(r.Context()) }),
 	}
 
 	if p.MeterProvider != nil {

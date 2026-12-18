@@ -30,6 +30,10 @@ it holds one JSON object for each event:
 
 With `format: csv` each event is a line made by `csvTemplate`; the default is
 `{{ .Kind}};{{ .ContextKind}};{{ .UserKey}};{{ .CreationDate}};{{ .Key}};{{ .Variation}};{{ .Value}};{{ .Default}};{{ .Source}}`.
+A tracking exporter has its own default (`{{ .Kind}};{{ .ContextKind}};{{ .UserKey}};{{ .CreationDate}};{{ .Key}}`) and
+a usage exporter too. An exporter receives one `eventType`, so each file holds one kind of line. In a batch that mixes
+kinds, the default CSV template is refused with an error that names the two kinds; a `csvTemplate` that you set is
+applied to every event.
 `format: parquet` writes a Parquet file.
 
 ## Options

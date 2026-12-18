@@ -99,6 +99,13 @@ func (v *validator) serverSettings() {
 
 	v.eventStream(&server.OFREPEventStream)
 	v.streams(&server.Streams)
+
+	if !server.Streams.SSEOn() && server.OFREPEventStream.BaseURL != "" {
+		v.failf(pathStreamURL, ErrInvalidValue,
+			"must not be set while server.streams.sse is false: the answers would point clients at a stream that "+
+				"is not served")
+	}
+
 	v.collector(&server.Collector)
 }
 
@@ -111,6 +118,11 @@ func (v *validator) collector(collector *Collector) {
 
 // streams checks the limits of the change streams.
 func (v *validator) streams(streams *Streams) {
+	// with both streams off the other settings have no effect (the start log says so): they are not refused
+	if streams.NoneOn() {
+		return
+	}
+
 	if streams.MaxConnections != nil && *streams.MaxConnections < 0 {
 		v.failf(pathStreamsMax, ErrInvalidValue, "expected zero (no cap) or more")
 	}

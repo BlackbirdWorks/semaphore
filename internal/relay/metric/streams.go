@@ -21,15 +21,24 @@ type Streams struct {
 	capacity     *prometheus.Desc
 	resumeErrors *prometheus.Desc
 	stale        *prometheus.Desc
+	transports   []stream.Transport
 }
 
 var _ prometheus.Collector = (*Streams)(nil)
 
 // NewStreams registers the collector of the streams on reg. stats is called at every scrape and must not block
-// ([stream.Limiter.Stats] does not).
-func NewStreams(reg prometheus.Registerer, stats func() stream.Stats) (*Streams, error) {
+// ([stream.Limiter.Stats] does not). The series are those of the transports given; none given means both.
+func NewStreams(
+	reg prometheus.Registerer,
+	stats func() stream.Stats,
+	transports ...stream.Transport,
+) (*Streams, error) {
+	if len(transports) == 0 {
+		transports = []stream.Transport{stream.TransportSSE, stream.TransportWebsocket}
+	}
+
 	collector := &Streams{
-		stats: stats,
+		stats: stats, transports: transports,
 		open: prometheus.NewDesc(prometheus.BuildFQName(SubSystem, "streams", "open"),
 			"Change streams open on this replica, by transport (sse, websocket).", []string{labelTransport}, nil),
 		refused: prometheus.NewDesc(prometheus.BuildFQName(SubSystem, "streams", "refused_total"),
@@ -76,7 +85,7 @@ func (s *Streams) Collect(metrics chan<- prometheus.Metric) {
 
 	metrics <- prometheus.MustNewConstMetric(s.resumeErrors, prometheus.CounterValue, float64(stats.ResumeStateErrors))
 
-	for _, transport := range []stream.Transport{stream.TransportSSE, stream.TransportWebsocket} {
+	for _, transport := range s.transports {
 		metrics <- prometheus.MustNewConstMetric(
 			s.open,
 			prometheus.GaugeValue,

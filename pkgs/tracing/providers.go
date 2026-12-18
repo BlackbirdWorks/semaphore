@@ -97,10 +97,10 @@ func (s Span) SpanContext() trace.SpanContext {
 }
 
 // Start starts a span of the given kind and name, a child of the span of ctx; scope names the instrumentation.
-// When tracing is off it returns ctx and a span that does nothing, without allocating: the arguments are plain
-// values for that reason.
+// When tracing is off, or ctx is [Suppress]ed, it returns ctx and a span that does nothing, without allocating: the
+// arguments are plain values for that reason.
 func (p Providers) Start(ctx context.Context, scope, name string, kind trace.SpanKind) (context.Context, Span) {
-	if p.TracerProvider == nil {
+	if p.TracerProvider == nil || Suppressed(ctx) {
 		return ctx, Span{}
 	}
 

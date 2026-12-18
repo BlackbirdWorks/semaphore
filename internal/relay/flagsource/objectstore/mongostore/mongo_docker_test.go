@@ -250,19 +250,27 @@ func scenarioWrongLogin(t *testing.T, server *realMongo, _ string) {
 		"wrong password": userURI(server.host, "reader", "wrong-"+rootPassword(), database),
 		"unknown user":   userURI(server.host, "nobody-"+rootPassword(), "x", database),
 	} {
-		_, err := read(t.Context(), storeOn(t, uri, nil), "login.json", "")
-		assertDenied(t, err)
+		logger, logs := capturedLogger()
+		withLogger := func(cfg *mongostore.Config) { cfg.Logger = logger }
+		_, err := read(t.Context(), storeOn(t, uri, withLogger), "login.json", "")
+
+		if !assertDenied(t, err) {
+			t.Logf("%s: the shape of the failure that the class does not call denied: %s", name, logs.String())
+		}
+
 		assert.NotContains(t, err.Error(), rootPassword(), name)
 		assert.NotContains(t, err.Error(), server.host, name)
 	}
 }
 
 // assertDenied checks a failed read that a retry does not fix.
-func assertDenied(t *testing.T, err error) {
+func assertDenied(t *testing.T, err error) bool {
 	t.Helper()
 
 	fetch, ok := errors.AsType[*objectstore.FetchError](err)
 	require.True(t, ok, "%T %v", err, err)
-	assert.Equal(t, objectstore.ReasonDenied, fetch.Reason)
-	assert.False(t, fetch.Retryable)
+
+	reason := assert.Equal(t, objectstore.ReasonDenied, fetch.Reason)
+
+	return assert.False(t, fetch.Retryable) && reason
 }

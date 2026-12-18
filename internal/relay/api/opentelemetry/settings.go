@@ -23,6 +23,9 @@ type Settings struct {
 	JaegerSamplerManagerHostPort string
 	// JaegerSamplerRefreshInterval is the refresh interval of the jaeger_remote sampler as a duration string.
 	JaegerSamplerRefreshInterval string
+	// SkipPaths is observability.tracing.skipPaths: the request paths that start no trace (an exact path, or a prefix
+	// when the entry ends in *). Empty: every request is traced.
+	SkipPaths []string
 	// JaegerSamplerMaxOperations is the maximum of operations of the jaeger_remote sampler, 0 for the default.
 	JaegerSamplerMaxOperations int
 	// TrustedCaller is observability.tracing.trustedCaller: the server spans join the trace of the caller (traceparent,

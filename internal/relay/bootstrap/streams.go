@@ -3,6 +3,12 @@ package bootstrap
 // Streams limits the change streams (SSE and the legacy WebSocket) of a replica and spreads the reconnections of their
 // clients.
 type Streams struct {
+	// SSE serves the SSE change stream, /stream/v1/sse/flag/change. Default true. Off, the path is not served at all
+	// and nothing runs for it; server.ofrepEventStream.baseUrl must then be unset.
+	SSE *bool `json:"sse,omitempty" validate:"-" yaml:"sse,omitempty"`
+	// Websocket serves the WebSocket change stream, /stream/v1/ws/flag/change, and its old alias
+	// /ws/v1/flag/change. Default true. Off, neither path is served and nothing runs for them.
+	Websocket *bool `json:"websocket,omitempty" validate:"-" yaml:"websocket,omitempty"`
 	// MaxConnections is the most open change streams of the replica; a stream over it is refused with 503 and a
 	// Retry-After. Default 10000; 0 turns the cap off.
 	MaxConnections *int `json:"maxConnections,omitempty" validate:"-" yaml:"maxConnections,omitempty"`
@@ -12,3 +18,12 @@ type Streams struct {
 	// ReconnectMax is the upper end of the window. Default 15s, at most 10m; 0s sends no hint.
 	ReconnectMax *Delay `json:"reconnectMax,omitempty" validate:"-" yaml:"reconnectMax,omitempty"`
 }
+
+// SSEOn says if the SSE change stream is served: it is unless sse is false.
+func (s *Streams) SSEOn() bool { return s.SSE == nil || *s.SSE }
+
+// WebsocketOn says if the WebSocket change stream is served: it is unless websocket is false.
+func (s *Streams) WebsocketOn() bool { return s.Websocket == nil || *s.Websocket }
+
+// NoneOn says that both change streams are off, so that the other settings of the block have no effect.
+func (s *Streams) NoneOn() bool { return !s.SSEOn() && !s.WebsocketOn() }
