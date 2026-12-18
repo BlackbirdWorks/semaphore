@@ -2,7 +2,6 @@ package dynamoschema
 
 import (
 	"fmt"
-	"hash/fnv"
 	"maps"
 	"slices"
 	"strconv"
@@ -97,11 +96,32 @@ func escape(name string) string {
 // [Shards]. The writer of a counter and the reader use this one function, and its values are part of the stored
 // format: changing it makes the stored counters unreachable.
 func Shard(flag string) string {
-	hash := fnv.New32a()
-	_, _ = hash.Write([]byte(flag))
+	const (
+		offset = 2166136261 // the FNV-1a offset basis (32 bits)
+		prime  = 16777619   // the FNV-1a prime (32 bits)
+	)
 
-	return shardName(int(hash.Sum32() % Shards))
+	hash := uint32(offset)
+
+	for i := range len(flag) {
+		hash = (hash ^ uint32(flag[i])) * prime
+	}
+
+	at := hash % Shards * shardWidth
+
+	return hexPairs[at : at+shardWidth]
 }
+
+// hexPairs is the name of every shard, one after the other: Shard gives a part of it, with no allocation.
+const hexPairs = "" +
+	"000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f" +
+	"202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f" +
+	"404142434445464748494a4b4c4d4e4f505152535455565758595a5b5c5d5e5f" +
+	"606162636465666768696a6b6c6d6e6f707172737475767778797a7b7c7d7e7f" +
+	"808182838485868788898a8b8c8d8e8f909192939495969798999a9b9c9d9e9f" +
+	"a0a1a2a3a4a5a6a7a8a9aaabacadaeafb0b1b2b3b4b5b6b7b8b9babbbcbdbebf" +
+	"c0c1c2c3c4c5c6c7c8c9cacbcccdcecfd0d1d2d3d4d5d6d7d8d9dadbdcdddedf" +
+	"e0e1e2e3e4e5e6e7e8e9eaebecedeeeff0f1f2f3f4f5f6f7f8f9fafbfcfdfeff"
 
 // ShardNames is every shard, in order: a read of a whole flag set queries each of them.
 func ShardNames() []string {

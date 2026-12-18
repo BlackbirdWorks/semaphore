@@ -81,7 +81,11 @@ func (s *Store) readBatch(
 		return 0, objectstore.ErrTooLarge
 	}
 
-	return s.fetch(ctx, batch, sizes, room-planned, visit)
+	// a value may be longer than planned by its share of the room that the lengths left: the bytes of a read stay
+	// within the limit, and a value that changed a little is read whole
+	share := (room - planned) / max(int64(len(sizes)-countOf(sizes, notString)), 1)
+
+	return s.fetch(ctx, batch, sizes, func(size int64) int64 { return size + share }, visit)
 }
 
 // lengths is the STRLEN of each key in one pipeline; [notString] for a key that holds no string.
@@ -142,20 +146,16 @@ type answer struct {
 	ok    bool
 }
 
-// fetch is the GETRANGE of each key that holds a string, in one pipeline; the values that exist go to visit in the
-// order of the keys, after every answer was checked. An empty reply is a key that is gone or a value that is empty:
-// one more pipeline (EXISTS, then GETRANGE again) tells which.
+// fetch is the GETRANGE of each key that holds a string, up to the byte that endOf gives for its length, in one
+// pipeline; the values that exist go to visit in the order of the keys, after every answer was checked. An empty reply
+// is a key that is gone or a value that is empty: one more pipeline (EXISTS, then GETRANGE again) tells which.
 func (s *Store) fetch(
-	ctx context.Context, keys []string, sizes []int64, spare int64, visit func(key string, value []byte) error,
+	ctx context.Context, keys []string, sizes []int64, endOf func(size int64) int64,
+	visit func(key string, value []byte) error,
 ) (int64, error) {
-	count := int64(len(sizes) - countOf(sizes, notString))
-	if count == 0 {
+	if len(sizes) == countOf(sizes, notString) {
 		return 0, nil
 	}
-
-	// a value may be longer than planned by its share of the room that the lengths left: the bytes of a read stay
-	// within the limit, and a value that changed a little is read whole
-	share := spare / count
 
 	pipe := s.client.Pipeline()
 	asked := make([]pending, 0, len(keys))
@@ -164,7 +164,7 @@ func (s *Store) fetch(
 		if sizes[i] != notString {
 			asked = append(
 				asked,
-				pending{key: key, size: sizes[i] + share, cmd: pipe.GetRange(ctx, key, 0, sizes[i]+share)},
+				pending{key: key, size: endOf(sizes[i]), cmd: pipe.GetRange(ctx, key, 0, endOf(sizes[i]))},
 			)
 		}
 	}

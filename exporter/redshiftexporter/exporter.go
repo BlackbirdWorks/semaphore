@@ -847,10 +847,7 @@ func buildBatches(table string, columns []column, rows []row) []batch {
 				_, _ = sql.WriteString(", ")
 			}
 
-			values, params, _ := buildRowValues(columns, r.values, len(b.params))
-			_, _ = sql.WriteString(values)
-
-			b.params = append(b.params, params...)
+			b.params = writeRow(&sql, b.params, columns, r.values)
 		}
 
 		b.sqls = append(b.sqls, sql.String())
@@ -894,7 +891,7 @@ func chunkRows(rows []row, prefixSize int) []chunk {
 	return chunks
 }
 
-// rowCost returns what buildRowValues and paramsSize would return for the row with the parameters numbered from
+// rowCost returns what writeRow and paramsSize would return for the row with the parameters numbered from
 // paramIndexUpperBound: its size (SQL fragment + parameters names and values), the size of its SQL text alone and the
 // JSON-encoded size of its parameters, without building either.
 func rowCost(columns []column, values []string) (int, int, int) {
@@ -948,41 +945,49 @@ func rowCost(columns []column, values []string) (int, int, int) {
 	return size, textSize, paramSize
 }
 
-// buildRowValues returns the "(...)" SQL fragment of a row, its parameters and its size
-// (SQL fragment + parameters names and values).
-func buildRowValues(columns []column, values []string, firstParam int) (string, []types.SqlParameter, int) {
-	placeholders := make([]string, 0, len(columns))
-	params := make([]types.SqlParameter, 0, len(columns))
-	size := 0
+// writeRow writes the "(...)" SQL fragment of a row into sql and appends its parameters to params, numbered from the
+// length of params; it returns the parameters.
+func writeRow(
+	sql *strings.Builder, params []types.SqlParameter, columns []column, values []string,
+) []types.SqlParameter {
+	_ = sql.WriteByte('(')
 
 	for i, col := range columns {
+		if i > 0 {
+			_, _ = sql.WriteString(", ")
+		}
+
 		value := values[i]
+
 		switch {
 		case col.kind == bigintColumn:
 			// The value has been formatted from an int64 by strconv, it is safe to inline.
-			placeholders = append(placeholders, value)
+			_, _ = sql.WriteString(value)
 		case col.kind == booleanColumn:
-			placeholders = append(placeholders, booleanLiteral(value))
+			_, _ = sql.WriteString(booleanLiteral(value))
 		case value == "":
 			// The Redshift Data API rejects empty parameter values, we use an empty literal instead.
-			placeholders = append(placeholders, "''")
+			_, _ = sql.WriteString("''")
 		default:
-			name := "p" + strconv.Itoa(firstParam+len(params))
+			name := "p" + strconv.Itoa(len(params))
 			params = append(params, types.SqlParameter{Name: aws.String(name), Value: aws.String(value)})
-			size += len(name) + len(value)
 
-			placeholder := ":" + name
 			if col.kind == superColumn {
-				placeholder = "JSON_PARSE(" + placeholder + ")"
+				_, _ = sql.WriteString("JSON_PARSE(:")
+				_, _ = sql.WriteString(name)
+				_ = sql.WriteByte(')')
+
+				continue
 			}
 
-			placeholders = append(placeholders, placeholder)
+			_ = sql.WriteByte(':')
+			_, _ = sql.WriteString(name)
 		}
 	}
 
-	sql := "(" + strings.Join(placeholders, ", ") + ")"
+	_ = sql.WriteByte(')')
 
-	return sql, params, size + len(sql)
+	return params
 }
 
 func booleanLiteral(value string) string {
