@@ -3,6 +3,7 @@ package mock
 import (
 	"context"
 	"errors"
+	"slices"
 
 	"github.com/blackbirdworks/semaphore/exporter"
 )
@@ -38,7 +39,8 @@ func (e *implMockEventStore[T]) ProcessPendingEvents(ctx context.Context, consum
 		return errError
 	}
 
-	err := processFunc(ctx, e.store)
+	// the callee owns the slice it is given (see exporter.EventStore): a copy, so that it cannot change the store
+	err := processFunc(ctx, slices.Clone(e.store))
 	if err != nil {
 		return err
 	}

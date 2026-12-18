@@ -118,7 +118,9 @@ type EventStore[T ExportableEvent] interface {
 	GetTotalEventCount() int64
 
 	// ProcessPendingEvents is processing all the available item in the Event store for this consumer
-	// with the process events function in parameter,
+	// with the process events function in parameter. The slice handed to the function is made for this call and
+	// shared with nobody (neither the store nor another call): the function, and the exporter behind it, may keep it
+	// and reorder it. A failed call hands the same events again in a new slice, in their order.
 	ProcessPendingEvents(
 		ctx context.Context,
 		consumerID string,
@@ -153,7 +155,8 @@ type BatchProcessor[T ExportableEvent] interface {
 	PendingBytes(consumerID string) int64
 
 	// ProcessPendingBatches is ProcessPendingEvents for batches of at most maxBytes (an event larger than that is
-	// a batch of its own). A store that cannot cut batches passes all the pending events at once.
+	// a batch of its own). A store that cannot cut batches passes all the pending events at once. As for
+	// ProcessPendingEvents, the slice of each call is made for it and shared with nobody.
 	ProcessPendingBatches(
 		ctx context.Context, consumerID string, maxBytes int64, processEventsFunc func(context.Context, []T) error,
 	) error
