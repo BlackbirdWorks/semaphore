@@ -49,55 +49,16 @@ One exception: a wrapper that does not own the store it wraps embeds `NoLifecycl
 An owner that stops using several stores calls `objectstore.ReleaseStores`: the idle connections of every store, then
 the client of every store, each once, in the given order.
 
-## The check
-
-`internal/archtest` type-checks the non-test, non-generated Go files of the module (several builds, see the limits
-below) and runs as a Go test (`go test ./internal/archtest`, part of `go test ./...`). It fails for:
+## What review rejects
 
 - An inline interface assertion or type switch case: `x.(interface{ Close() error })`.
 - An assertion or type switch case to an interface on a value whose static type is an interface of this module (a
-  port): `store.(io.Closer)`.
-  - Also through a conversion to `any` or `interface{}`, with or without parentheses: `any(store).(io.Closer)`.
-  - Also through a type parameter that a port constrains (`func f[P Port](p P) { any(p).(io.Closer) }`), and an
-    assertion of a port to a type parameter (`any(store).(T)`).
-- An assertion or type switch case of a value of type `any` to an interface of this module: `store.(segment.Provider)`.
-  A function that takes `any` to look for capabilities is the same defect one step earlier: pass a typed value that
-  states them (`segment.StoreCapabilities`, built by the adapter). Not found: `context.Value` results, library interfaces
-  (`http.Flusher`), concrete types, `errors.As` targets.
+  port): `store.(io.Closer)`, also through a conversion to `any` or through a type parameter that a port constrains.
+- An assertion of a value of type `any` to an interface of this module: `store.(segment.Provider)`. A function that
+  takes `any` to look for capabilities is the same defect one step earlier: pass a typed value that states them
+  (`segment.StoreCapabilities`, built by the adapter).
+- A wrapper that embeds `NoLifecycle` (or another no-op default) instead of forwarding every method of the port.
 
-The allow-list is data in `internal/archtest/repo_test.go`: file, function, asserted type, group, reason. It holds
-only the group `kept`: a standard-library or third-party contract (for example `Unwrap() []error` of joined errors, or
-the go-redis client types), or an optional capability of a port that user code implements. Say which in the reason. An entry that
-matches no assertion fails the test, so remove the entry with the assertion.
-- An assertion that is not listed fails with the file, the line and what to do. Do not add an entry to hide a
-  capability of a port: add the method to the port.
-- An entry allows `Count` assertions of its type in its function (default 1). The count is exact, in both directions:
-  - More sites than the count: the extra site fails, so a function cannot gain a second assertion unnoticed.
-  - Fewer sites than the count: the entry fails ("too high"), so lower the count or remove the entry.
-
-Assertions to a concrete type (`err.(*FetchError)`), and from `any` or from a standard-library interface to a
-standard-library interface (`http.ResponseWriter` to `http.Flusher`), are not flagged.
-
-### Limits of the check
-
-- A port handed to a helper that takes `any` and asserts there is not found: `func helper(v any) bool { _, ok :=
-  v.(io.Closer); ... }` called as `helper(port)`. The helper alone is an assertion from `any` to a standard-library
-  interface, which the rule leaves out. Review rejects it.
-- The default build (`docker` and `bench` tags, the machine's operating system, no cgo) is type-checked in full, from
-  source: every package of the listing is parsed and checked in this process, the packages of the module with their
-  function bodies and all others without (nothing is compiled, so the cost does not depend on the build cache).
-- A file that the default build does not see is only parsed, never type-checked. These builds are listed, one `go list`
-  each: `GOOS=windows` with `docker,bench`, `GOOS=js GOARCH=wasm`, no tags, `race`, `race,docker,bench` and `pgo`.
-  - Such a file is flagged for an assertion to an inline interface, and for an assertion to a name that is an
-    interface declared in the module (in the same package, or in a module package that the file imports).
-  - The value that is asserted is not looked at. An assertion of a port to a standard-library or third-party interface
-    (`port.(io.Closer)`) in such a file is not found; neither is one through a type alias or a dot import.
-  - Review is the guard for those files. Keep platform and tag files small and free of assertions.
-  - A file for another operating system or tag, or a combination of tags that none of these builds, is not checked.
-- A site that several scans see is reported once, by its position.
-- A wrapper that embeds `NoLifecycle` (or another no-op default) instead of forwarding passes the check: it finds
-  assertions, not missing forwards. Review is the guard; the one allowed case is above.
-- The allow-list names a type by package name and type name (`capabilities.Cap`). Two interfaces with the same package
-  name and type name asserted in one function of one file cannot be told apart. This needs a contrived layout.
-- A file with `import "C"` is not listed with `CGO_ENABLED=0` and so is not scanned. The module has none; keep it so.
-- Type switches and assertions in test files are not checked: tests may use them.
+Not a defect: `context.Value` results, library interfaces (`http.Flusher`), concrete types (`err.(*FetchError)`),
+`errors.As` targets, and a standard-library or third-party contract (for example `Unwrap() []error` of joined errors).
+Keep platform and tag files small and free of assertions.

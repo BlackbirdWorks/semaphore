@@ -69,7 +69,7 @@ type core struct {
 	out io.Writer
 	// urls is the marshalers of the URLs inside a logged struct, built once.
 	urls *jsonv2.Marshalers
-	// pool is the one sync.Pool that non-test code may have (internal/archtest): it holds a log-line buffer of at most
+	// pool is the one sync.Pool that non-test code may have: it holds a log-line buffer of at most
 	// maxPooledBuffer bytes that Handle takes and returns inside itself. What stays in it until the next line
 	// overwrites it is the last log line, which is already in the log: no request body or evaluation context is.
 	pool sync.Pool
