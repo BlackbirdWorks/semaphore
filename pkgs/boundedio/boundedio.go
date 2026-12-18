@@ -138,6 +138,7 @@ func readAfterFull(r io.Reader, buf []byte, limit int64) ([]byte, error) {
 		}
 
 		buf = append(buf, probe[0])
+
 		var failure error
 
 		more := false
