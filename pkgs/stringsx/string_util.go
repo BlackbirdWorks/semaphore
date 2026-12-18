@@ -3,6 +3,7 @@ package stringsx
 import (
 	"strings"
 	"unicode"
+	"unicode/utf8"
 )
 
 // StringToArray is a helper function to convert a slice of strings.
@@ -23,12 +24,36 @@ func TruncateRunes(text string, limit int) string {
 		return ""
 	}
 
-	runes := []rune(text)
-	if len(runes) <= limit {
+	// a text of at most limit bytes has at most limit characters
+	if len(text) <= limit {
 		return text
 	}
 
-	return string(runes[:limit-1]) + "…"
+	count, cut := 0, 0
+	clean := true
+
+	for i, r := range text {
+		if count == limit-1 {
+			cut = i
+		}
+
+		count++
+
+		if count > limit {
+			if clean {
+				return text[:cut] + "…"
+			}
+
+			// an invalid byte is shown as U+FFFD, as the conversion to characters makes it
+			return string([]rune(text[:cut])) + "…"
+		}
+
+		if r == utf8.RuneError {
+			clean = false
+		}
+	}
+
+	return text
 }
 
 // SingleLine makes text fit for a message: control characters become spaces, runs of white space become one space, and
