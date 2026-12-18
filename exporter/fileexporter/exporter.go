@@ -2,6 +2,7 @@ package fileexporter
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/filebatch"
@@ -58,8 +59,7 @@ func (f *Exporter) Export(
 		ParquetCompressionCodec: f.ParquetCompressionCodec,
 	}, events)
 	if err != nil {
-		// the writer names what failed: the text of the error stays the one of the exporter before the split
-		return err
+		return fmt.Errorf("write batch file: %w", err)
 	}
 
 	return nil

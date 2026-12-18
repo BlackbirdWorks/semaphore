@@ -138,8 +138,7 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 		Client: client, Header: r.Header, URL: r.URL, Method: r.Method, Body: r.Body, Timeout: r.Timeout,
 	})
 	if err != nil {
-		// Fetch names what failed: the text of the error stays the one of the retriever before the split
-		return nil, err
+		return nil, fmt.Errorf("http retriever: %w", err)
 	}
 
 	return body, nil

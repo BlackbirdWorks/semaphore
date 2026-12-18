@@ -2,6 +2,7 @@ package fileretriever
 
 import (
 	"context"
+	"fmt"
 	"io/fs"
 
 	"github.com/blackbirdworks/semaphore/retriever/shared"
@@ -27,7 +28,7 @@ type Retriever struct {
 func (r *Retriever) Retrieve(_ context.Context) ([]byte, error) {
 	content, err := shared.ReadFile(r.FS, r.Path)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("file retriever: %w", err)
 	}
 
 	return content, nil
