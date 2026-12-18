@@ -184,10 +184,7 @@ func (c *Client) planTotal(from, until, now time.Time) (*plan, error) {
 		return nil, ErrInvalidPeriod
 	}
 
-	hourly := !set.hourly.off() && set.hourlyUsable(from, now)
-	daily := !set.daily.off()
-
-	if !hourly && !daily {
+	if set.hourly.off() && set.daily.off() {
 		return nil, ErrResolutionUnavailable
 	}
 
@@ -197,6 +194,10 @@ func (c *Client) planTotal(from, until, now time.Time) (*plan, error) {
 	if !from.Before(until) {
 		return empty(earlier(from, until), res), nil
 	}
+
+	// the resolution is chosen for the clamped start: the first hour that can still exist is what hourlyUsable asks about
+	hourly := !set.hourly.off() && set.hourlyUsable(from, now)
+	daily := !set.daily.off()
 
 	out := set.planBounded(from, until, now, hourly, daily)
 	out.partial = out.partial || clamped

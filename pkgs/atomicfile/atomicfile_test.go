@@ -4,10 +4,8 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
-	"runtime"
 	"strings"
 	"sync"
-	"syscall"
 	"testing"
 	"time"
 
@@ -141,26 +139,7 @@ func TestWrite(t *testing.T) {
 	t.Run("a FIFO is fed and stays a FIFO", func(t *testing.T) {
 		t.Parallel()
 
-		if runtime.GOOS != "linux" {
-			t.Skip("FIFO test runs on Linux")
-		}
-
-		path := filepath.Join(t.TempDir(), "pipe")
-		require.NoError(t, syscall.Mkfifo(path, 0o600))
-
-		read := make(chan []byte, 1)
-
-		go func() {
-			got, _ := os.ReadFile(path)
-			read <- got
-		}()
-
-		require.NoError(t, atomicfile.Write(path, []byte("fed"), 0o600))
-		assert.Equal(t, "fed", string(<-read))
-
-		info, err := os.Lstat(path)
-		require.NoError(t, err)
-		assert.NotZero(t, info.Mode()&os.ModeNamedPipe)
+		fifoIsFed(t)
 	})
 
 	t.Run("a dangling link keeps the link and creates its target", func(t *testing.T) {

@@ -357,6 +357,11 @@ func (c commands) ZProbe(ctx context.Context, key, member string, score int64) (
 
 		if out.Score == score {
 			out.Rank, err = rank.Result()
+
+			if errors.Is(err, redis.Nil) { // pruned between ZSCORE and ZRANK: the member is gone
+				out.Held, out.Score, err = false, 0, nil
+			}
+
 			if err != nil {
 				return out, reduce(ctx, err)
 			}

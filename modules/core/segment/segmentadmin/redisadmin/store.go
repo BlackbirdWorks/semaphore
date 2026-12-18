@@ -517,9 +517,11 @@ func (s *Store) Fields(ctx context.Context, key string) ([]segmentadmin.Field, b
 // server does not know yet is sent whole (NOSCRIPT means the command did not run), which also makes the server keep it.
 func (s *Store) ApplySet(ctx context.Context, apply *segmentadmin.Apply) (int64, bool, error) {
 	keys := []string{apply.Lock, apply.Key}
-	args := make([][]any, len(apply.Batches))
 
-	for i, batch := range apply.Batches {
+	batches := apply.Steps()
+	args := make([][]any, len(batches))
+
+	for i, batch := range batches {
 		args[i] = append(
 			[]any{apply.Token, apply.TTL.Milliseconds(), segmentadmin.ScriptVerb(apply.Remove)}, toAny(batch)...)
 	}
