@@ -481,7 +481,7 @@ func (f *debugFacts) build() *NestedError {
 
 // strictApply is the operation of the term made as a caller of the package makes it, whose errors are complete.
 func (n *compareNode) strictApply() func(Operand, Operand) (bool, error) {
-	return applyForKind(n.opKind, false, n.opType)
+	return applyForKind(n.opKind, false, n.opType, false)
 }
 
 // copyOperand copies compiled IN lists before they are exposed through a
@@ -805,7 +805,8 @@ func compileValue(target *compareNode, v IValueContext, src *sourceText) bool {
 		target.opKind = kindNull
 	}
 
-	target.apply = applyForKind(target.opKind, true, target.opType)
+	literal, _ := target.folded.(string)
+	target.apply = applyForKind(target.opKind, true, target.opType, isASCII(literal))
 
 	return isVersion
 }
@@ -824,14 +825,14 @@ const (
 
 // applyForKind is applyFor for the operation of a kind. The compiler asks for compiled operations, see
 // [NullOperation].
-func applyForKind(kind operationKind, compiled bool, opType int) func(Operand, Operand) (bool, error) {
+func applyForKind(kind operationKind, compiled bool, opType int, rhsASCII bool) func(Operand, Operand) (bool, error) {
 	base := NullOperation{compiled: compiled}
 
 	switch kind {
 	case kindBool:
 		return applyFor(&BoolOperation{NullOperation: base}, opType)
 	case kindString:
-		return applyFor(&StringOperation{NullOperation: base}, opType)
+		return applyFor(&StringOperation{NullOperation: base, rhsASCII: rhsASCII}, opType)
 	case kindFloat:
 		return applyFor(&FloatOperation{NullOperation: base}, opType)
 	case kindVersion:

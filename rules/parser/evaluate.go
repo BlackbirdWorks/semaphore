@@ -16,17 +16,50 @@ var (
 )
 
 // Source is the top level of the attributes that a rule reads: Attribute returns the value of a name, nil when there is
-// none. A nested value is a map[string]any. A Source is only read, and must be safe for the concurrent calls that
-// the caller makes.
-type Source interface {
-	Attribute(name string) any
+// none. A nested value is a map[string]any. A Source is a concrete struct, so an evaluation reads it with no interface
+// call and no heap allocation for it. Its methods take a pointer: the targeting key is boxed on its first read, and the
+// box is kept for the other rules that read it. A Source is therefore used by one caller at a time (Attrs is only read,
+// and may be shared by the Sources of concurrent callers).
+type Source struct {
+	// Attrs is the map that a name is read from.
+	Attrs map[string]any
+	// keyBox is Key as a value of any, made by the first read of the key.
+	keyBox any
+	// Key is what "key" and "targetingKey" are, when Reserved.
+	Key string
+	// Anonymous is what "anonymous" is, when Reserved.
+	Anonymous bool
+	// Reserved says that "key", "targetingKey" and "anonymous" are Key and Anonymous, not what Attrs holds.
+	Reserved bool
+
+	keyBoxed bool
 }
 
 // MapSource is the Source of a map.
-type MapSource map[string]any
+func MapSource(m map[string]any) Source { return Source{Attrs: m} }
 
-// Attribute returns the value of name in the map.
-func (m MapSource) Attribute(name string) any { return m[name] }
+// Attribute returns the value of name.
+func (s *Source) Attribute(name string) any {
+	if s.Reserved {
+		switch name {
+		case "anonymous":
+			return s.Anonymous
+		case "key", "targetingKey":
+			if !s.keyBoxed {
+				s.keyBox, s.keyBoxed = s.Key, true
+			}
+
+			return s.keyBox
+		}
+	}
+
+	return s.Attrs[name]
+}
+
+// keepKeyBox keeps the box of the key that the evaluation made in its copy of the Source, for the next evaluation.
+func (s *Source) keepKeyBox(st *evalState) {
+	s.keyBox, s.keyBoxed = st.src.keyBox, st.src.keyBoxed
+}
 
 // Evaluator evaluates a single parsed rule against attribute maps.
 //
@@ -106,13 +139,15 @@ func (e *Evaluator) SegmentTerms() []SegmentTerm {
 // reached is false. When it returns reached false the rule is decided without
 // any membership, and match and err are what Process returns for a rule without segment terms.
 func (e *Evaluator) ProcessUntilSegment(items map[string]any) (bool, bool, error) {
-	return e.ProcessUntilSegmentSource(MapSource(items))
+	src := MapSource(items)
+
+	return e.ProcessUntilSegmentSource(&src)
 }
 
 // ProcessUntilSegmentSource is ProcessUntilSegment over a Source.
 //
 //nolint:nonamedreturns // recover sets the result
-func (e *Evaluator) ProcessUntilSegmentSource(src Source) (match, reached bool, retErr error) {
+func (e *Evaluator) ProcessUntilSegmentSource(src *Source) (match, reached bool, retErr error) {
 	defer func() {
 		info := recover()
 		if info != nil {
@@ -125,7 +160,9 @@ func (e *Evaluator) ProcessUntilSegmentSource(src Source) (match, reached bool, 
 		return false, false, errInvalidRule2
 	}
 
-	state := evalState{src: src}
+	state := evalState{src: *src}
+	defer src.keepKeyBox(&state)
+
 	state.stack.Reserve(e.spill)
 
 	result := e.root.evalToSegment(&state)
@@ -149,13 +186,15 @@ func (e *Evaluator) ProcessUntilSegmentSource(src Source) (match, reached bool, 
 // earlier term, and an error of such an operand is the error of the rule. Like Process, it is safe for concurrent
 // use and it never modifies items or states.
 func (e *Evaluator) ProcessSegments(items map[string]any, states []SegmentState) (Match, error) {
-	return e.ProcessSegmentsSource(MapSource(items), states)
+	src := MapSource(items)
+
+	return e.ProcessSegmentsSource(&src, states)
 }
 
 // ProcessSegmentsSource is ProcessSegments over a Source.
 //
 //nolint:nonamedreturns // recover sets the result
-func (e *Evaluator) ProcessSegmentsSource(src Source, states []SegmentState) (ret Match, retErr error) {
+func (e *Evaluator) ProcessSegmentsSource(src *Source, states []SegmentState) (ret Match, retErr error) {
 	defer func() {
 		info := recover()
 		if info != nil {
@@ -172,7 +211,9 @@ func (e *Evaluator) ProcessSegmentsSource(src Source, states []SegmentState) (re
 		return MatchUnknown, errInvalidRule2
 	}
 
-	state := evalState{src: src}
+	state := evalState{src: *src}
+	defer src.keepKeyBox(&state)
+
 	state.stack.Reserve(e.spill)
 
 	result := e.root.evalMatch(&state, states)
@@ -265,12 +306,15 @@ func stoppable(action func() error) error {
 // Process evaluates items against the rule. It builds no debug error: a term whose attribute is missing or has
 // the wrong type is false, and the evaluation makes no allocation for it. Use [Evaluator.ProcessDebug] to know why.
 func (e *Evaluator) Process(items map[string]any) (bool, error) {
-	return e.ProcessSource(MapSource(items))
+	src := MapSource(items)
+
+	return e.ProcessSource(&src)
 }
 
 // ProcessSource is Process over a Source: the attributes are read where they are, with no map built for the call.
-func (e *Evaluator) ProcessSource(src Source) (bool, error) {
-	st := evalState{src: src}
+func (e *Evaluator) ProcessSource(src *Source) (bool, error) {
+	st := evalState{src: *src}
+	defer src.keepKeyBox(&st)
 
 	return e.run(&st)
 }
@@ -283,7 +327,8 @@ func (e *Evaluator) ProcessSource(src Source) (bool, error) {
 //
 // The results are the match, the debug error and the error of the evaluation, in that order.
 func (e *Evaluator) ProcessDebug(items map[string]any) (bool, *NestedError, error) {
-	st := evalState{src: MapSource(items)}
+	src := MapSource(items)
+	st := evalState{src: src}
 	match, err := e.run(&st)
 
 	return match, st.debug.build(), err

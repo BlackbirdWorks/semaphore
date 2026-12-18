@@ -421,3 +421,49 @@ func TestDuplicateNames_ValidFixtures(t *testing.T) {
 		})
 	}
 }
+
+// The path of an error is its own: later errors, and the walk that goes on, do not change it.
+func TestDuplicateNames_YAMLPathsAreIndependent(t *testing.T) {
+	t.Parallel()
+
+	body := `flag:
+  a:
+    - b:
+        c:
+          - d: 1
+            d: 2
+          - e: 1
+            e: 2
+        f: 1
+        f: 2
+    - g: 1
+      g: 2
+  h:
+    - 1
+  h:
+    - 2
+`
+
+	errs := flagfile.DuplicateNames([]byte(body), formatYAML)
+	require.Len(t, errs, 5)
+
+	paths := make([][]string, 0, len(errs))
+
+	for _, flagErr := range errs {
+		var dup *flagfile.DuplicateNameError
+
+		require.ErrorAs(t, flagErr.Err, &dup)
+
+		paths = append(paths, dup.Path)
+	}
+
+	assert.Equal(t, [][]string{
+		{flagKey, "a", "0", "b", "c", "0", "d"},
+		{flagKey, "a", "0", "b", "c", "1", "e"},
+		{flagKey, "a", "0", "b", "f"},
+		{flagKey, "a", "1", "g"},
+		{flagKey, "h"},
+	}, paths)
+}
+
+const flagKey = "flag"
