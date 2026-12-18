@@ -19,7 +19,7 @@ import (
 func TestEvaluateCtrl_BulkEvaluate_Wire(t *testing.T) {
 	t.Parallel()
 
-	keys := []string{"simple", "a+b&c=d", "with space", "100%", "kéy/世", "q?x=1#f", "semi;colon"}
+	keys := []string{"simple", "a+b&c=d", "with space", "100%", "k\u00e9y/\u4e16", "q?x=1#f", "semi;colon"}
 
 	for _, key := range keys {
 		t.Run(key, func(t *testing.T) {
@@ -43,7 +43,8 @@ func TestEvaluateCtrl_BulkEvaluate_Wire(t *testing.T) {
 
 			require.NoError(t, json.Unmarshal([]byte(first.body), &decoded, jsonkit.Lenient()))
 			require.Len(t, decoded.EventStreams, 1)
-			assert.Equal(t, streamURL+"/stream/v1/sse/flag/change?apiKey="+url.QueryEscape(key), decoded.EventStreams[0].URL)
+			wantURL := streamURL + "/stream/v1/sse/flag/change?apiKey=" + url.QueryEscape(key)
+			assert.Equal(t, wantURL, decoded.EventStreams[0].URL)
 
 			again := subject.send(t, req.with(withMatch(first.header["Etag"][0])))
 			assert.Equal(t, http.StatusNotModified, again.status)

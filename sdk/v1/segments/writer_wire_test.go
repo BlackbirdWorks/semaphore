@@ -44,7 +44,10 @@ func TestWriter_SetStream_wireIDs(t *testing.T) {
 		want        [4]int64 // Added, Unchanged, Duplicates, Accepted
 		batch       int
 	}{
-		{name: "one id", input: []string{"a"}, batch: 4, wantMembers: []string{"a"}, wantSent: []string{"a"}, want: [4]int64{1, 0, 0, 1}},
+		{
+			name: "one id", input: []string{"a"}, batch: 4, wantMembers: []string{"a"}, wantSent: []string{"a"},
+			want: [4]int64{1, 0, 0, 1},
+		},
 		{
 			name: "no repeat", input: []string{"c", "a", "b"}, batch: 4, wantMembers: []string{"a", "b", "c"},
 			wantSent: []string{"c", "a", "b"}, want: [4]int64{3, 0, 0, 3},
