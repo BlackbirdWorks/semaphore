@@ -583,25 +583,25 @@ func TestRetriever_Shutdown(t *testing.T) {
 
 	r := cfg{Prefix: "f/"}.build()
 	logs := &bytes.Buffer{}
-	logger := slog.New(slog.NewTextHandler(logs, nil))
+	ctx := logctx.With(t.Context(), slog.New(slog.NewTextHandler(logs, nil)))
 
 	r.SetDownloader(mockS3)
 	r.SetLister(mockS3)
-	require.NoError(t, r.Init(logctx.With(t.Context(), logger), nil))
-	_, err := r.Retrieve(t.Context())
+	require.NoError(t, r.Init(ctx, nil))
+	_, err := r.Retrieve(ctx)
 	require.NoError(t, err)
 
 	require.NoError(t, r.Shutdown(t.Context()))
 	assert.Equal(t, retriever.RetrieverNotReady, r.Status())
-	_, err = r.Retrieve(t.Context())
+	_, err = r.Retrieve(ctx)
 	require.ErrorContains(t, err, "downloader is not initialized")
 	assert.Equal(t, retriever.RetrieverError, r.Status())
 
 	// Shutdown clears the skipped files, so a new Init warns again about them.
 	r.SetDownloader(mockS3)
 	r.SetLister(mockS3)
-	require.NoError(t, r.Init(logctx.With(t.Context(), logger), nil))
-	_, err = r.Retrieve(t.Context())
+	require.NoError(t, r.Init(ctx, nil))
+	_, err = r.Retrieve(ctx)
 	require.NoError(t, err)
 	assert.Equal(t, 2, strings.Count(logs.String(), "key=f/readme.txt"))
 	assert.Contains(t, logs.String(), "file skipped")

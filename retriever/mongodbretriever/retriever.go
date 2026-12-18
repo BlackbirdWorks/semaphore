@@ -5,7 +5,6 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
-	"log/slog"
 	"sync"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -25,7 +24,6 @@ var (
 type Retriever struct {
 	dbConnection *mongo.Database
 	dbClient     *mongo.Client
-	logger       *slog.Logger
 	// MongoDB connection URI
 	URI string
 	// Mongodb database where flags collection is
@@ -42,7 +40,6 @@ func (r *Retriever) Init(ctx context.Context, _ *string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	r.logger = logctx.From(ctx)
 	if r.dbConnection == nil {
 		r.status = retriever.RetrieverNotReady
 
@@ -138,10 +135,10 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 			if str, isString := val.(string); isString {
 				ffDocs[str] = doc
 			} else {
-				r.logger.ErrorContext(ctx, "flag key does not have a string as value")
+				logctx.From(ctx).ErrorContext(ctx, "flag key does not have a string as value")
 			}
 		} else {
-			r.logger.ErrorContext(ctx, "no 'flag' entry found")
+			logctx.From(ctx).ErrorContext(ctx, "no 'flag' entry found")
 		}
 	}
 

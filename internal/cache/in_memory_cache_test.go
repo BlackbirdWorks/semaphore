@@ -1,6 +1,8 @@
 package cache_test
 
 import (
+	"bytes"
+	"log/slog"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -8,6 +10,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/cache"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
@@ -155,8 +158,8 @@ func TestAll(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			c := cache.NewInMemoryCache(flagdef.NewService(), nil)
-			c.Init(tt.param)
+			c := cache.NewInMemoryCache(flagdef.NewService())
+			c.Init(t.Context(), tt.param)
 			assert.Equal(t, tt.want, c.All())
 		})
 	}
@@ -206,9 +209,9 @@ func TestCopy(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			c := cache.NewInMemoryCache(flagdef.NewService(), nil)
-			c.Init(tt.param)
-			got := c.Copy()
+			c := cache.NewInMemoryCache(flagdef.NewService())
+			c.Init(t.Context(), tt.param)
+			got := c.Copy(t.Context())
 			assert.Equal(t, tt.wantEqual, assert.ObjectsAreEqual(c, got))
 		})
 	}
@@ -217,8 +220,8 @@ func TestCopy(t *testing.T) {
 func TestCopy_SharesNothingWithTheCache(t *testing.T) {
 	t.Parallel()
 
-	c := cache.NewInMemoryCache(flagdef.NewService(), nil)
-	c.Init(map[string]dto.DTO{
+	c := cache.NewInMemoryCache(flagdef.NewService())
+	c.Init(t.Context(), map[string]dto.DTO{
 		fixtures.PlaceholderTest: {
 			Variations: &map[string]*any{
 				fixtures.VariationTrue:    new(any(fixtures.TrueLiteral)),
@@ -232,7 +235,7 @@ func TestCopy_SharesNothingWithTheCache(t *testing.T) {
 		},
 	})
 
-	got := c.Copy()
+	got := c.Copy(t.Context())
 
 	want := c.Flags[fixtures.PlaceholderTest]
 	have := got.Flags[fixtures.PlaceholderTest]
@@ -241,4 +244,18 @@ func TestCopy_SharesNothingWithTheCache(t *testing.T) {
 	assert.NotSame(t, want.DefaultRule, have.DefaultRule)
 	assert.NotSame(t, (*want.Variations)[fixtures.VariationTrue], (*have.Variations)[fixtures.VariationTrue])
 	assert.Equal(t, *want.Variations, *have.Variations)
+}
+
+func TestInit_LogsAnInvalidFlagThroughTheLoggerOfTheContext(t *testing.T) {
+	t.Parallel()
+
+	logs := &bytes.Buffer{}
+	ctx := logctx.With(t.Context(), slog.New(slog.NewTextHandler(logs, nil)))
+
+	c := cache.NewInMemoryCache(flagdef.NewService())
+	c.Init(ctx, map[string]dto.DTO{"bad-flag": {}})
+
+	assert.Empty(t, c.Flags)
+	assert.Contains(t, logs.String(), "[cache] invalid configuration for flag")
+	assert.Contains(t, logs.String(), "key=bad-flag")
 }

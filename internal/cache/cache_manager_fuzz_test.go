@@ -1,6 +1,7 @@
 package cache_test
 
 import (
+	"context"
 	"log/slog"
 	"math"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/cache"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
 
@@ -44,7 +46,7 @@ func FuzzConvertToFlagStruct(f *testing.F) {
   experimentation: {start: 2026-01-01T00:00:00Z, end: 2026-03-01T00:00:00Z}
 `), uint8(0))
 
-	logger := slog.New(slog.DiscardHandler)
+	ctx := logctx.With(context.Background(), slog.New(slog.DiscardHandler))
 
 	f.Fuzz(func(_ *testing.T, data []byte, format uint8) {
 		flags, err := dto.ConvertToFlagStruct(data, formats[int(format)%len(formats)])
@@ -52,7 +54,7 @@ func FuzzConvertToFlagStruct(f *testing.F) {
 			return
 		}
 
-		cache.NewInMemoryCache(flagdef.NewService(), logger).Init(flags)
+		cache.NewInMemoryCache(flagdef.NewService()).Init(ctx, flags)
 	})
 }
 

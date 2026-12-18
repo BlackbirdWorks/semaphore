@@ -19,6 +19,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/folderloader"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
@@ -187,7 +188,6 @@ func (f *fakeStore) version(content string) string {
 // options is the loader configuration of a test that reads one prefix: every other setting is its zero value.
 func options(prefix string) folderloader.Options {
 	return folderloader.Options{
-		Logger:      nil,
 		Prefix:      prefix,
 		Pattern:     "",
 		Location:    "",
@@ -277,7 +277,6 @@ func folderListingCases() []loadCase {
 				s.put(fixtures.FlagsBYAML, yamlB)
 			},
 			opts: folderloader.Options{
-				Logger:      nil,
 				Prefix:      "",
 				Pattern:     "",
 				Location:    "",
@@ -297,7 +296,6 @@ func folderListingCases() []loadCase {
 			opts: folderloader.Options{
 				Prefix:      "/",
 				Recursive:   true,
-				Logger:      nil,
 				Pattern:     "",
 				Location:    "",
 				LocationKey: "",
@@ -316,7 +314,6 @@ func folderListingCases() []loadCase {
 			opts: folderloader.Options{
 				Prefix:      fixtures.FlagsDirSlash,
 				Recursive:   true,
-				Logger:      nil,
 				Pattern:     "",
 				Location:    "",
 				LocationKey: "",
@@ -336,7 +333,6 @@ func folderListingCases() []loadCase {
 				Prefix:      fixtures.FlagsDirSlash,
 				Pattern:     fixtures.YAMLGlob,
 				Recursive:   true,
-				Logger:      nil,
 				Location:    "",
 				LocationKey: "",
 				Provider:    "",
@@ -559,7 +555,6 @@ func cacheAndVersionCases() []loadCase {
 			opts: folderloader.Options{
 				Prefix:      "f/",
 				Location:    "my-bucket",
-				Logger:      nil,
 				Pattern:     "",
 				LocationKey: "",
 				Provider:    "",
@@ -573,7 +568,6 @@ func cacheAndVersionCases() []loadCase {
 			opts: folderloader.Options{
 				Prefix:      "f/",
 				Location:    "my-bucket",
-				Logger:      nil,
 				Pattern:     "",
 				LocationKey: "",
 				Provider:    "",
@@ -750,7 +744,7 @@ func runLoadCase(t *testing.T, testCase *loadCase) {
 	testCase.setup(store)
 
 	logs := &bytes.Buffer{}
-	testCase.opts.Logger = slog.New(slog.NewTextHandler(logs, nil))
+	ctx := logctx.With(t.Context(), slog.New(slog.NewTextHandler(logs, nil)))
 	ldr := folderloader.New(store, &testCase.opts)
 
 	for i := range testCase.steps {
@@ -759,7 +753,7 @@ func runLoadCase(t *testing.T, testCase *loadCase) {
 			currStep.mutate(store)
 		}
 
-		got, err := ldr.Load(t.Context())
+		got, err := ldr.Load(ctx)
 		if currStep.wantErr != "" {
 			require.ErrorContains(t, err, currStep.wantErr, fixtures.StepFormat, i)
 		} else {
@@ -870,7 +864,6 @@ func TestLoader_Load_Provider(t *testing.T) {
 			opts: folderloader.Options{
 				Prefix:      "f/",
 				Location:    "loc",
-				Logger:      nil,
 				Pattern:     "",
 				LocationKey: "",
 				Provider:    "",
@@ -885,7 +878,6 @@ func TestLoader_Load_Provider(t *testing.T) {
 			name: "provider wording",
 			opts: folderloader.Options{
 				Prefix: "f/", Location: "loc", Provider: "S3", LocationKey: "bucket",
-				Logger:    nil,
 				Pattern:   "",
 				Recursive: false,
 			},
@@ -899,18 +891,18 @@ func TestLoader_Load_Provider(t *testing.T) {
 			t.Parallel()
 
 			logs := &bytes.Buffer{}
-			tt.opts.Logger = slog.New(slog.NewTextHandler(logs, nil))
+			ctx := logctx.With(t.Context(), slog.New(slog.NewTextHandler(logs, nil)))
 
 			ls := &fakeStore{listErr: errBoom}
-			_, err := folderloader.New(ls, &tt.opts).Load(t.Context())
+			_, err := folderloader.New(ls, &tt.opts).Load(ctx)
 			require.ErrorContains(t, err, tt.wantList)
 
 			gs := &fakeStore{getErr: errKaboom}
 			gs.put(fixtures.FileAYAML, yamlA)
-			_, err = folderloader.New(gs, &tt.opts).Load(t.Context())
+			_, err = folderloader.New(gs, &tt.opts).Load(ctx)
 			require.ErrorContains(t, err, tt.wantGet)
 
-			_, err = folderloader.New(&fakeStore{}, &tt.opts).Load(t.Context())
+			_, err = folderloader.New(&fakeStore{}, &tt.opts).Load(ctx)
 			require.NoError(t, err)
 
 			for _, w := range tt.wantLogs {
@@ -947,7 +939,6 @@ func TestLoader_Load_StorePrefix(t *testing.T) {
 			loader := folderloader.New(store, &folderloader.Options{
 				Prefix:      tt.prefix,
 				Recursive:   tt.recursive,
-				Logger:      nil,
 				Pattern:     "",
 				Location:    "",
 				LocationKey: "",
@@ -990,7 +981,6 @@ func TestLoader_OutputFormat(t *testing.T) {
 			loader := folderloader.New(store, &folderloader.Options{
 				Prefix:      "f/",
 				Pattern:     tt.pattern,
-				Logger:      nil,
 				Location:    "",
 				LocationKey: "",
 				Provider:    "",
@@ -1012,10 +1002,9 @@ func TestLoader_Reset(t *testing.T) {
 	store.put(readmeFile, fixtures.BodyHello)
 
 	logs := &bytes.Buffer{}
-	logger := slog.New(slog.NewTextHandler(logs, nil))
+	ctx := logctx.With(t.Context(), slog.New(slog.NewTextHandler(logs, nil)))
 	ldr := folderloader.New(store, &folderloader.Options{
 		Prefix:      "f/",
-		Logger:      logger,
 		Pattern:     "",
 		Location:    "",
 		LocationKey: "",
@@ -1024,7 +1013,7 @@ func TestLoader_Reset(t *testing.T) {
 	})
 
 	for range 2 {
-		_, err := ldr.Load(t.Context())
+		_, err := ldr.Load(ctx)
 		require.NoError(t, err)
 	}
 
@@ -1033,7 +1022,7 @@ func TestLoader_Reset(t *testing.T) {
 
 	// Reset drops the cache and the skipped files: all is downloaded and reported again.
 	ldr.Reset()
-	_, err := ldr.Load(t.Context())
+	_, err := ldr.Load(ctx)
 	require.NoError(t, err)
 	assert.Equal(t, 2, store.calls(fixtures.FileAYAML))
 	assert.Equal(t, 2, strings.Count(logs.String(), keyReadmeFile))
@@ -1042,12 +1031,10 @@ func TestLoader_Reset(t *testing.T) {
 func TestReuse(t *testing.T) {
 	t.Parallel()
 
-	logger := slog.New(slog.DiscardHandler)
 	base := folderloader.Options{
 		Prefix:      "f/",
 		Pattern:     "a.*",
 		Recursive:   true,
-		Logger:      logger,
 		Location:    "b",
 		LocationKey: "",
 		Provider:    "",
@@ -1076,14 +1063,6 @@ func TestReuse(t *testing.T) {
 
 			return o
 		}},
-		{
-			name: "logger changed",
-			opts: func(o folderloader.Options) folderloader.Options {
-				o.Logger = slog.New(slog.DiscardHandler)
-
-				return o
-			},
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

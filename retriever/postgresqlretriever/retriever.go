@@ -45,7 +45,6 @@ type Retriever struct {
 	// connections (the flag sets of a relay proxy) are given the same registry; when nil, the retriever
 	// creates one of its own at Init.
 	Pools       *PoolRegistry
-	logger      *slog.Logger
 	columnNames map[string]string
 	pool        *pgxpool.Pool
 	flagset     *string
@@ -58,8 +57,6 @@ type Retriever struct {
 func (r *Retriever) Init(ctx context.Context, flagset *string) error {
 	r.status = retriever.RetrieverNotReady
 
-	r.logger = logctx.From(ctx)
-
 	r.columnNames = r.getColumnNames()
 	r.flagset = flagset
 
@@ -68,7 +65,7 @@ func (r *Retriever) Init(ctx context.Context, flagset *string) error {
 	}
 
 	if r.pool == nil {
-		r.logger.InfoContext(ctx, "Initializing PostgreSQL retriever")
+		logctx.From(ctx).InfoContext(ctx, "Initializing PostgreSQL retriever")
 
 		pool, err := r.Pools.GetPool(ctx, r.URI)
 		if err != nil {
@@ -121,7 +118,7 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 		args = []any{r.getFlagset()}
 	}
 
-	r.logger.DebugContext(ctx, "Executing PostgreSQL query")
+	logctx.From(ctx).DebugContext(ctx, "Executing PostgreSQL query")
 
 	rows, err := r.pool.Query(ctx, query, args...)
 	if err != nil {
@@ -140,7 +137,7 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 
 		scanErr := rows.Scan(&flagName, &configData)
 		if scanErr != nil {
-			r.logger.ErrorContext(ctx, "Failed to scan row", slog.Any("error", scanErr))
+			logctx.From(ctx).ErrorContext(ctx, "Failed to scan row", slog.Any("error", scanErr))
 
 			continue
 		}
@@ -148,7 +145,7 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 		// A document that every decoder reads the same is handed on as it is; any other one is rebuilt as before.
 		config, unmarshalErr := shared.FlagDocument(configData, true)
 		if unmarshalErr != nil {
-			r.logger.ErrorContext(ctx, "Failed to unmarshal config data",
+			logctx.From(ctx).ErrorContext(ctx, "Failed to unmarshal config data",
 				slog.Any("error", unmarshalErr), slog.String("flagName", flagName))
 
 			continue
@@ -174,7 +171,7 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 		return nil, fmt.Errorf("failed to marshal flag configurations: %w", err)
 	}
 
-	r.logger.DebugContext(ctx, "Retrieved flags from PostgreSQL", slog.Int("count", len(flagConfigs)))
+	logctx.From(ctx).DebugContext(ctx, "Retrieved flags from PostgreSQL", slog.Int("count", len(flagConfigs)))
 
 	return result, nil
 }

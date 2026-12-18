@@ -149,8 +149,8 @@ func TestCacheManagerPersistNeverWritesOlderAfterNewer(t *testing.T) {
 
 			snapshot := func(i int) map[string]flagdef.Flag {
 				flags := map[string]dto.DTO{"f-" + strconv.Itoa(i): base["f"]}
-				cm := cache.NewInMemoryCache(flagdef.NewService(), nil)
-				cm.Init(flags)
+				cm := cache.NewInMemoryCache(flagdef.NewService())
+				cm.Init(t.Context(), flags)
 
 				return cm.All()
 			}
@@ -205,8 +205,8 @@ func TestCacheManagerPersistComparesWithTheLastWrittenFile(t *testing.T) {
 			base := persistFlags(t)
 
 			snapshot := func(i int) map[string]flagdef.Flag {
-				cm := cache.NewInMemoryCache(flagdef.NewService(), nil)
-				cm.Init(map[string]dto.DTO{"f-" + strconv.Itoa(i): base["f"]})
+				cm := cache.NewInMemoryCache(flagdef.NewService())
+				cm.Init(t.Context(), map[string]dto.DTO{"f-" + strconv.Itoa(i): base["f"]})
 
 				return cm.All()
 			}
