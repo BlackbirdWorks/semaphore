@@ -19,6 +19,7 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 	"github.com/blackbirdworks/semaphore/testhelpers/httpsink"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
 const (
@@ -302,7 +303,7 @@ func checkNotify(t *testing.T, tt *notifyCase) {
 		target = httpsink.Unreachable(t) + strings.TrimPrefix(target, targetUnreachable)
 	}
 
-	c := slacknotifier.Notifier{SlackWebhookURL: target, Hostname: testHostname}
+	c := slacknotifier.Notifier{HTTPClient: testclient.New(t), SlackWebhookURL: target, Hostname: testHostname}
 
 	err := c.Notify(t.Context(), tt.args.diff)
 	if tt.expected.err {

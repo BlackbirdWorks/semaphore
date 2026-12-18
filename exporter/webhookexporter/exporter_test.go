@@ -16,6 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 	"github.com/blackbirdworks/semaphore/testhelpers/httpsink"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
 const (
@@ -81,6 +82,7 @@ func runWebhookExportCase(t *testing.T, tt *webhookExportCase) {
 	}
 
 	webhookExp := &webhookexporter.Exporter{
+		HTTPClient:  testclient.New(t),
 		EndpointURL: endpoint,
 		Secret:      tt.fields.Secret,
 		Meta:        tt.fields.Meta,

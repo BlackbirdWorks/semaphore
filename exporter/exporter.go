@@ -16,5 +16,7 @@ type Exporter interface {
 	// and true if we collect the data to send them in bulk.
 	IsBulk() bool
 	// Export sends the events to the destination. The logger of the exporter is in ctx: logctx.From(ctx).
+	// The slice belongs to the exporter after the call: it may keep it and reorder it. The caller builds a fresh slice
+	// for every call and for every retry, and does not read it again.
 	Export(ctx context.Context, events []ExportableEvent) error
 }
