@@ -11,6 +11,10 @@ import (
 
 // keysOf is the distinct keys of the slots, sorted.
 func keysOf(slots []slot) []itemKey {
+	if len(slots) == 1 {
+		return []itemKey{slots[0].key}
+	}
+
 	distinct := make(map[itemKey]struct{}, len(slots))
 	for i := range slots {
 		distinct[slots[i].key] = struct{}{}
@@ -70,6 +74,7 @@ func (p *Provider) windowed(names []string) map[string]bool {
 		until, open := p.window[name]
 		if open && !now.Before(until) {
 			delete(p.window, name)
+			p.windows.Store(int64(len(p.window)))
 
 			open = false
 		}
@@ -89,7 +94,7 @@ func (p *Provider) fetchRouted(ctx, callCtx context.Context, slots []slot, obs *
 	if p.accel == nil {
 		// a segment whose followed version changed lately reads consistently: when one call mixes segments in and out
 		// of their window, the whole call is consistent
-		consistent := p.consistent || p.inWindow(namesOf(slots))
+		consistent := p.consistent || (p.windows.Load() > 0 && p.inWindow(namesOf(slots)))
 		res := p.fetchKeys(callCtx, classify, keysOf(slots), consistent)
 		obs.RoundTrips = res.trips
 
