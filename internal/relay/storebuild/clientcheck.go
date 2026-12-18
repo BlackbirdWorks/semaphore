@@ -126,7 +126,7 @@ func checkPostgresClient(raw map[string]any) error {
 
 	err = postgresstore.CheckSettings(poolCfg, raw)
 	if err != nil {
-		return fmt.Errorf("check postgresql client settings: %w", err)
+		return fmt.Errorf("postgresql pool: %w", err)
 	}
 
 	return nil

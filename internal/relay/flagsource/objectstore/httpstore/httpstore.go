@@ -1004,7 +1004,7 @@ func readOK(
 
 	body, err := storekit.ReadBody(resp.Body, length, limit)
 	if err != nil {
-		return objectstore.Object{}, fmt.Errorf("read response body: %w", err)
+		return objectstore.Object{}, fmt.Errorf("http response: %w", err)
 	}
 
 	if isListing(listing, body) {

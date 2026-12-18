@@ -383,7 +383,7 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 			return objectstore.Object{}, fmt.Errorf("read object: %w", storekit.EndedFailure(ctx))
 		}
 
-		return objectstore.Object{}, fmt.Errorf("read object body: %w", storekit.WithoutAddress(err))
+		return objectstore.Object{}, fmt.Errorf("gcs object: %w", storekit.WithoutAddress(err))
 	}
 
 	return objectstore.Object{
