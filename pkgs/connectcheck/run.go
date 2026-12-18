@@ -72,7 +72,7 @@ type Target struct {
 	// check passes or its bound ends.
 	RetryEvery time.Duration
 	// Gated is true for the check of a connection that says startup: wait ([NewGate] sets it): the check is retried
-	// for every failure but auth and tls ([WaitCuresGated]). Any other check keeps [WaitCures].
+	// for every failure but auth, tls and permission ([WaitCuresGated]). Any other check keeps [WaitCures].
 	Gated bool
 }
 
@@ -300,10 +300,11 @@ func WaitCures(class Class) bool {
 }
 
 // WaitCuresGated is the rule of the gated start-up wait of a startup: wait connection: every class that waiting can
-// cure, so a store that is still starting (a reset, LOADING, CLUSTERDOWN, any other answer) is waited for. Only a
-// refused login and a failed TLS verification are permanent.
+// cure, so a store that is still starting (a reset, LOADING, CLUSTERDOWN, any other answer) is waited for. A refused
+// login, a failed TLS verification and a command that the ACL forbids are permanent: waiting does not cure a
+// misconfiguration, so they end the start at once.
 func WaitCuresGated(class Class) bool {
-	return !slices.Contains([]Class{ClassAuth, ClassTLS}, class)
+	return !slices.Contains([]Class{ClassAuth, ClassTLS, ClassPermission}, class)
 }
 
 // waitCures is the rule of the target: the gated one for a gated target.

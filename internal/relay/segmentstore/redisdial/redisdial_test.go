@@ -323,3 +323,48 @@ func TestHandle_LookupOfAHungStoreEndsAsATimeout(t *testing.T) {
 		})
 	}
 }
+
+// A segment in snapshot mode is probed at start with its SSCAN: a user without that command is found by the check of
+// Init, which names it. A lookup segment is never probed with it.
+func TestHandle_BindChecksTheSnapshotPermissions(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		mode        segment.Mode
+		wantInitErr string
+	}{
+		{name: "snapshot: SSCAN denied fails the check", mode: segment.ModeSnapshot, wantInitErr: "SSCAN"},
+		{name: "lookup: SSCAN is not needed", mode: segment.ModeLookup},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			stub := dialtest.StartStub(t, map[string][]string{segKey: {"alice"}}, nil)
+			stub.FailCommand("SSCAN", noPermReply)
+
+			plan := redisdial.New().Plan(redisConn(t, `addresses: ["`+stub.Address()+`"]`), &segmentstore.Env{})
+
+			handle, err := plan.Dial(t.Context())
+			require.NoError(t, err)
+			t.Cleanup(func() { assert.NoError(t, handle.Close()) })
+
+			binding, err := handle.Bind([]segmentruntime.BoundDefinition{
+				{Name: "audience", Key: segKey, Layout: segment.LayoutSet, Mode: tt.mode},
+			})
+			require.NoError(t, err)
+
+			initErr := binding.Provider.Capabilities().Initializer.Init(t.Context())
+			if tt.wantInitErr != "" {
+				require.ErrorIs(t, initErr, redissegment.ErrInit)
+				assert.Contains(t, initErr.Error(), tt.wantInitErr)
+
+				return
+			}
+
+			require.NoError(t, initErr)
+		})
+	}
+}
