@@ -81,7 +81,8 @@ func TestManifestCmd(t *testing.T) {
 			args:          []string{flagConfigValid},
 			destination:   "/does/not/exist/manifest.json",
 			assertError:   assert.Error,
-			expectedError: "writing the flag manifest: write in place: open /does/not/exist/manifest.json: no such file or directory",
+			expectedError: "writing the flag manifest: write in place: open /does/not/exist/manifest.json: " +
+				"no such file or directory",
 		},
 		{
 			name:        "should error if flag type is invalid",
