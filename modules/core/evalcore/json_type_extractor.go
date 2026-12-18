@@ -11,7 +11,8 @@ func JSONTypeExtractor(variation any) string {
 		return "(bool)"
 	case []any:
 		return "([]interface{})"
-	case map[string]any:
+	// a YAML object with a key that is not a string is a map[any]any: it is an object like the others
+	case map[string]any, map[any]any:
 		return "(map[string]interface{})"
 	}
 

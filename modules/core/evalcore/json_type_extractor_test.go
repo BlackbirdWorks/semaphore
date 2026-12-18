@@ -35,6 +35,8 @@ func Test_JSONTypeExtractor(t *testing.T) {
 		{"bool", true, "(bool)"},
 		{"[]interface", []any{1, "two", 3.0}, "([]interface{})"},
 		{"map", map[string]any{"key1": "value1", "key2": 2}, "(map[string]interface{})"},
+		{"map with keys of any kind (a YAML object with a key that is no string)", map[any]any{1: "one"},
+			"(map[string]interface{})"},
 		{fixtures.NullLiteral, nil, ""},
 	}
 
