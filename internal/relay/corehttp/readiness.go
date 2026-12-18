@@ -24,7 +24,7 @@ const (
 	// ReasonWaitingForSegmentStores: a generation is applied, and a segment store that it needs has no outcome of its
 	// first dial yet (connected or failed). The wait ends at the latest at the dial bound of the connection.
 	ReasonWaitingForSegmentStores = "waiting-for-segment-stores"
-	// ReasonWaitingForConnections: a connection that says startup: wait or fail has not finished its start-up check.
+	// ReasonWaitingForConnections: a connection that says startup: wait has not finished its start-up check.
 	ReasonWaitingForConnections = "waiting-for-connections"
 	// ReasonShuttingDown: the relay stops.
 	ReasonShuttingDown = "shutting-down"
@@ -140,9 +140,25 @@ func (r *Readiness) Ready() (int, model.ReadyResponse) {
 	return http.StatusServiceUnavailable, notReady(ReasonStarting)
 }
 
-// Started answers /startupz: 200 once the bootstrap snapshot is applied, and from then on.
+// Live answers /livez: 200 while the process serves, 503 while a connection that says startup: wait has not passed its
+// start-up check (the start fails when it does not pass inside startTimeout).
+func (r *Readiness) Live() (int, model.LiveResponse) {
+	status := r.src.Status()
+	if status.StartWaiting {
+		return http.StatusServiceUnavailable, model.LiveResponse{Live: false, Reason: ReasonWaitingForConnections}
+	}
+
+	return http.StatusOK, model.LiveResponse{Live: true, Reason: ""}
+}
+
+// Started answers /startupz: 200 once the bootstrap snapshot is applied, and from then on; 503 waiting-for-connections
+// while a connection that says startup: wait has not passed its start-up check (the start is not complete).
 func (r *Readiness) Started() (int, model.ReadyResponse) {
 	status := r.src.Status()
+	if status.StartWaiting {
+		return http.StatusServiceUnavailable, notReady(ReasonWaitingForConnections)
+	}
+
 	if status.Bootstrapped || status.Source.Runtime != nil && status.Source.Runtime.Snapshot > 0 {
 		r.started.Store(true)
 	}

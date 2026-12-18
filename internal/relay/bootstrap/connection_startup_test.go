@@ -9,6 +9,9 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 )
 
+// wantFailGone is the refusal of the retired value fail.
+const wantFailGone = "startup: fail is gone: use startup: wait"
+
 func TestConnection_Startup(t *testing.T) {
 	t.Parallel()
 
@@ -22,8 +25,27 @@ func TestConnection_Startup(t *testing.T) {
 		"valkey wait": {
 			doc: head + "    type: valkey\n    addresses: [\"a:1\"]\n    startup: wait\n", want: bootstrap.StartupWait,
 		},
-		"redis fail": {
-			doc: head + "    type: redis\n    addresses: [\"a:1\"]\n    startup: fail\n", want: bootstrap.StartupFail,
+		"redis wait": {
+			doc: head + "    type: redis\n    addresses: [\"a:1\"]\n    startup: wait\n", want: bootstrap.StartupWait,
+		},
+		"redis fail is gone": {
+			doc:         head + "    type: redis\n    addresses: [\"a:1\"]\n    startup: fail\n",
+			wantErrText: wantFailGone,
+		},
+		"valkey fail is gone": {
+			doc:         head + "    type: valkey\n    addresses: [\"a:1\"]\n    startup: fail\n",
+			wantErrText: wantFailGone,
+		},
+		"s3 fail is gone": {
+			doc:         head + "    type: s3\n    bucket: b\n    region: eu-west-1\n    startup: fail\n",
+			wantErrText: wantFailGone,
+		},
+		"valkey fail through an alias is gone": {
+			doc:         head + "    type: valkey\n    addresses: [&f \"fail\"]\n    startup: *f\n",
+			wantErrText: wantFailGone,
+		},
+		"s3 skip through an alias loads": {
+			doc: head + "    type: s3\n    bucket: &k skip\n    region: eu-west-1\n    startup: *k\n",
 		},
 		"valkey absent": {doc: head + "    type: valkey\n    addresses: [\"a:1\"]\n"},
 		"valkey skip": {
@@ -36,7 +58,7 @@ func TestConnection_Startup(t *testing.T) {
 		},
 		"unsupported kind": {
 			doc:         head + "    type: s3\n    bucket: b\n    region: eu-west-1\n    startup: wait\n",
-			wantErrText: "startup: wait and fail are not supported for connections of this type",
+			wantErrText: "startup: wait is not supported for connections of this type",
 		},
 	}
 

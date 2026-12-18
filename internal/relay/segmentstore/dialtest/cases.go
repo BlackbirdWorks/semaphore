@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialkit"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -313,6 +314,8 @@ func runTLS(t *testing.T, suite Suite) {
 				require.ErrorIs(t, err, tt.wantErr)
 				assert.Nil(t, handle)
 				assert.NotContains(t, err.Error(), Password())
+				// the check tells a certificate that was not verified from any other failure, on every client library
+				assert.Equal(t, connectcheck.ClassTLS, connectcheck.ClassOf(err))
 
 				return
 			}

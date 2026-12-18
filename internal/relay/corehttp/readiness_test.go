@@ -1083,21 +1083,28 @@ func roundCounters(t *testing.T, sources *model.FlagSourceInfo) {
 	sources.Passes, sources.PassesSeen = 0, 0
 }
 
-// TestReadiness_StartWaiting: a connection that says startup: wait or fail holds the readiness until its check ended;
-// without it the relay is ready at once.
+// TestReadiness_StartWaiting: a connection that says startup: wait holds the readiness and the liveness until its
+// check passed; without it the relay is ready and live at once.
 func TestReadiness_StartWaiting(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name     string
-		wantBody string
-		wantCode int
-		waiting  bool
+		name      string
+		wantBody  string
+		wantLive  string
+		wantStart string
+		wantCode  int
+		waiting   bool
 	}{
-		{name: "default: no wait", wantCode: http.StatusOK, wantBody: bodyServing},
+		{
+			name: "default: no wait", wantCode: http.StatusOK, wantBody: bodyServing, wantLive: `{"live":true}`,
+			wantStart: bodyStarted,
+		},
 		{
 			name: "check pending", waiting: true, wantCode: http.StatusServiceUnavailable,
-			wantBody: `{"ready":false,"reason":"waiting-for-connections"}`,
+			wantBody:  `{"ready":false,"reason":"waiting-for-connections"}`,
+			wantLive:  `{"live":false,"reason":"waiting-for-connections"}`,
+			wantStart: `{"ready":false,"reason":"waiting-for-connections"}`,
 		},
 	}
 
@@ -1116,11 +1123,29 @@ func TestReadiness_StartWaiting(t *testing.T) {
 			assert.Equal(t, tt.wantCode, code)
 			assert.JSONEq(t, tt.wantBody, string(got))
 
+			liveCode, live := corehttp.NewReadiness(src).Live()
+			gotLive, err := jsonv2.Marshal(live, jsonkit.Wire())
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantCode, liveCode, "the liveness follows the wait")
+			assert.JSONEq(t, tt.wantLive, string(gotLive))
+
+			startCode, started := corehttp.NewReadiness(src).Started()
+			gotStarted, err := jsonv2.Marshal(started, jsonkit.Wire())
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantCode, startCode, "the start is not complete while a gated connection is waited for")
+			assert.JSONEq(t, tt.wantStart, string(gotStarted))
+
 			status.StartWaiting = false
 			src.set(status)
 
+			startCode, _ = corehttp.NewReadiness(src).Started()
+			assert.Equal(t, http.StatusOK, startCode)
+
 			code, _ = corehttp.NewReadiness(src).Ready()
 			assert.Equal(t, http.StatusOK, code)
+
+			liveCode, _ = corehttp.NewReadiness(src).Live()
+			assert.Equal(t, http.StatusOK, liveCode)
 		})
 	}
 }

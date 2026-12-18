@@ -24,6 +24,9 @@ type Probes struct {
 	Ready func() (int, model.ReadyResponse)
 	// Started answers /startupz: the status code and the body. Nil when the service serves no probe.
 	Started func() (int, model.ReadyResponse)
+	// Live answers /livez: the status code and the body. Nil answers 200 always (a connection that says startup: wait
+	// makes it answer 503 until the connection is reachable).
+	Live func() (int, model.LiveResponse)
 }
 
 // Served reports whether the service serves the probe endpoints.

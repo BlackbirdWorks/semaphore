@@ -18,7 +18,7 @@ import (
 // DefaultBound bounds a check whose connection has no connect timeout of its own.
 const DefaultBound = 5 * time.Second
 
-// DefaultRetryEvery is the pause between two tries of a check that failed because the address is not yet routeable.
+// DefaultRetryEvery is the pause between two tries of a check that failed with a class that waiting can cure.
 const DefaultRetryEvery = 250 * time.Millisecond
 
 // Verdict is what a check came to: one of the Result constants. Its text is what the log and the metric label show.
@@ -67,9 +67,13 @@ type Target struct {
 	Attrs []slog.Attr
 	// Bound is the longest the check may take: the connect timeout of the connection, [DefaultBound] when zero.
 	Bound time.Duration
-	// RetryEvery is the pause before a new try of a check that failed with a class that can pass later (refused, dns,
-	// timeout): [DefaultRetryEvery] when zero. Only one line is written, when the check passes or its bound ends.
+	// RetryEvery is the pause before a new try of a check that failed with a class that waiting can cure (see
+	// [WaitCures], and [WaitCuresGated] when Gated): [DefaultRetryEvery] when zero. Only one line is written, when the
+	// check passes or its bound ends.
 	RetryEvery time.Duration
+	// Gated is true for the check of a connection that says startup: wait ([NewGate] sets it): the check is retried
+	// for every failure but auth and tls ([WaitCuresGated]). Any other check keeps [WaitCures].
+	Gated bool
 }
 
 // Result is the outcome of one check.
@@ -188,14 +192,12 @@ func one(ctx context.Context, target *Target) Result {
 
 	select {
 	case err = <-done:
-	case <-checkCtx.Done():
-		err = checkCtx.Err()
-		// the last failure tells more than the bound: a refused address stays refused
-		if lastErr := last.Load(); lastErr != nil && ClassOf(*lastErr) != ClassOther {
-			err = *lastErr
-		} else if target.Last != nil && target.Last() != nil {
-			err = target.Last()
+		if checkCtx.Err() != nil && errors.Is(err, checkCtx.Err()) {
+			// the check ended on the bound itself: the same precedence as the exit below, whichever is seen first
+			err = boundCause(err, lastError(&last), target)
 		}
+	case <-checkCtx.Done():
+		err = boundCause(checkCtx.Err(), lastError(&last), target)
 	}
 
 	res.Duration = time.Since(start).Round(time.Millisecond)
@@ -220,7 +222,36 @@ func one(ctx context.Context, target *Target) Result {
 		target.Settled()
 	}
 
-	return conclude(ctx, &res, &outcome{err: err, bound: checkCtx.Err() != nil, attrs: base})
+	return conclude(ctx, &res, &outcome{
+		err: err, bound: checkCtx.Err() != nil && last.Load() == nil && !recorded(target), attrs: base,
+	})
+}
+
+// recorded reports whether the target holds a failure of its own (Target.Last), which the bound does not replace.
+func recorded(target *Target) bool { return target.Last != nil && target.Last() != nil }
+
+// lastError is the failure that last holds, nil when none.
+func lastError(last *atomic.Pointer[error]) error {
+	if failed := last.Load(); failed != nil {
+		return *failed
+	}
+
+	return nil
+}
+
+// boundCause is the error of a check whose bound ended before it did: the last failure tells more than the bound (a
+// refused address stays refused, a store that is still loading stays loading).
+func boundCause(bound, last error, target *Target) error {
+	switch {
+	case last != nil && ClassOf(last) != ClassOther:
+		return last
+	case target.Last != nil && target.Last() != nil:
+		return target.Last()
+	case last != nil:
+		return last
+	}
+
+	return bound
 }
 
 // retry runs the check until it passes, fails with a class that no waiting cures, or ctx ends. It writes nothing.
@@ -240,7 +271,16 @@ func retry(ctx context.Context, target *Target, tries *atomic.Int32, last *atomi
 			return FailBecause(ClassOther, panicErr)
 		}
 
-		if err == nil || !WaitCures(ClassOf(err)) {
+		if err == nil || !target.waitCures(ClassOf(err)) {
+			return err
+		}
+
+		if ctx.Err() != nil {
+			// the bound aborted this try: the failure before it is the cause
+			if previous := last.Load(); previous != nil {
+				return *previous
+			}
+
 			return err
 		}
 
@@ -252,9 +292,27 @@ func retry(ctx context.Context, target *Target, tries *atomic.Int32, last *atomi
 	}
 }
 
-// WaitCures is true for the classes of a store that is not routeable yet: waiting can cure them.
+// WaitCures is true for the classes of a store that is not routeable yet (refused, dns, timeout): waiting can cure
+// them. It is the rule of a connection that does not wait at start-up (startup: skip), whose failure is logged as soon
+// as it is known to be of another class.
 func WaitCures(class Class) bool {
 	return slices.Contains([]Class{ClassRefused, ClassDNS, ClassTimeout}, class)
+}
+
+// WaitCuresGated is the rule of the gated start-up wait of a startup: wait connection: every class that waiting can
+// cure, so a store that is still starting (a reset, LOADING, CLUSTERDOWN, any other answer) is waited for. Only a
+// refused login and a failed TLS verification are permanent.
+func WaitCuresGated(class Class) bool {
+	return !slices.Contains([]Class{ClassAuth, ClassTLS}, class)
+}
+
+// waitCures is the rule of the target: the gated one for a gated target.
+func (t *Target) waitCures(class Class) bool {
+	if t.Gated {
+		return WaitCuresGated(class)
+	}
+
+	return WaitCures(class)
 }
 
 // outcome is what a check ended with.

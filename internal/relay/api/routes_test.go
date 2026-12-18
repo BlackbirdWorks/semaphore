@@ -733,11 +733,14 @@ func initialized() model.HealthResponse { return model.HealthResponse{Initialize
 // probeService is a monitoring service that serves the probes.
 type probeService struct {
 	mock.MockMonitoringService
+
+	// notLive makes the service answer 503 on the liveness probe, as a relay that waits for a connection does.
+	notLive bool
 }
 
 // Probes says that the service serves the probes itself.
 func (p *probeService) Probes() service.Probes {
-	return service.Probes{Ready: p.Ready, Started: p.Started}
+	return service.Probes{Ready: p.Ready, Started: p.Started, Live: p.live}
 }
 
 func (*probeService) Ready() (int, model.ReadyResponse) {
@@ -756,6 +759,15 @@ func (*probeService) Started() (int, model.ReadyResponse) {
 	}
 }
 
+// live answers /livez: 503 with the reason when notLive.
+func (p *probeService) live() (int, model.LiveResponse) {
+	if p.notLive {
+		return http.StatusServiceUnavailable, model.LiveResponse{Live: false, Reason: "waiting-for-connections"}
+	}
+
+	return http.StatusOK, model.LiveResponse{Live: true, Reason: ""}
+}
+
 // TestProbeRoutes pins that the probes are served by the ops listener, and only on a monitoring service that
 // implements them, with no key.
 func TestProbeRoutes(t *testing.T) {
@@ -769,15 +781,22 @@ func TestProbeRoutes(t *testing.T) {
 		wantCode int
 	}{
 		{
-			&probeService{mock.MockMonitoringService{HealthResponse: initialized()}},
+			&probeService{HealthResponse: initialized()},
 			"livez with probes",
 			livezPath,
 			`{"live":true}`,
 			http.StatusOK,
 		},
 		{
+			&probeService{HealthResponse: initialized(), notLive: true},
+			"livez while a connection is awaited",
+			livezPath,
+			`{"live":false,"reason":"waiting-for-connections"}`,
+			http.StatusServiceUnavailable,
+		},
+		{
 			&probeService{
-				mock.MockMonitoringService{HealthResponse: initialized()},
+				HealthResponse: initialized(),
 			},
 			"readyz with probes",
 			readyzPath,
@@ -785,14 +804,14 @@ func TestProbeRoutes(t *testing.T) {
 			http.StatusServiceUnavailable,
 		},
 		{
-			&probeService{mock.MockMonitoringService{HealthResponse: initialized()}},
+			&probeService{HealthResponse: initialized()},
 			"startupz with probes",
 			startupzPath,
 			`{"ready":true}`,
 			http.StatusOK,
 		},
 		{
-			&probeService{mock.MockMonitoringService{HealthResponse: initialized()}},
+			&probeService{HealthResponse: initialized()},
 			"health with probes",
 			healthPath,
 			`{"initialized":true}`,
