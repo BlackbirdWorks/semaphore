@@ -226,6 +226,21 @@ func (t *GitHubAppTokens) Authorize(ctx context.Context, client *http.Client) (s
 	}
 }
 
+// Reject is [Config.Reject]: the server refused the Authorization value with a 401, so the installation token it
+// holds was revoked or ended early. The token is dropped, and the next [GitHubAppTokens.Authorize] asks for a new one,
+// no sooner than [appRetryDelay] after the last exchange, so a refusal cannot make the store call GitHub in a loop.
+// A value that is not the current token (another caller already renewed it) changes nothing.
+func (t *GitHubAppTokens) Reject(authorization string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	if t.token.IsZero() || authorization != "Bearer "+t.token.Reveal() {
+		return
+	}
+
+	t.token, t.expires, t.refresh = storekit.Secret{}, time.Time{}, time.Time{}
+}
+
 // date is the current date.
 func (t *GitHubAppTokens) date() time.Time {
 	if t.now != nil {

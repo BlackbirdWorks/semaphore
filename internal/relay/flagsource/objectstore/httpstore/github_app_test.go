@@ -213,6 +213,55 @@ func TestGitHubApp_ExchangesOnceAndReuses(t *testing.T) {
 	}
 }
 
+// TestGitHubApp_RevokedInstallationToken: a 401 on a read drops the cached installation token. When the exchange is
+// due the read gets a new token and repeats once; inside the pause between exchanges the 401 is the answer and the
+// next read, after the pause, works. GitHub is not called more than once per pause.
+func TestGitHubApp_RevokedInstallationToken(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name          string
+		advance       time.Duration
+		wantErr       bool
+		wantExchanges int
+		wantAfter     int
+	}{
+		{name: "exchange due: a new token and one repeat", advance: 11 * time.Second, wantExchanges: 2, wantAfter: 2},
+		{name: "exchange not due: the refusal, then a new token", advance: time.Second, wantErr: true,
+			wantExchanges: 1, wantAfter: 2},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			env := startApp(t, "", nil)
+
+			_, err := env.get(t.Context())
+			require.NoError(t, err)
+
+			// GitHub revokes the token it issued
+			env.fake.RequireToken(appToken(1000))
+			env.clock.Advance(tt.advance)
+
+			_, err = env.get(t.Context())
+			if tt.wantErr {
+				require.ErrorIs(t, err, httpstore.ErrHTTPAuth)
+			} else {
+				require.NoError(t, err)
+			}
+
+			assert.Len(t, env.fake.Exchanges(), tt.wantExchanges)
+
+			env.clock.Advance(11 * time.Second)
+
+			_, err = env.get(t.Context())
+			require.NoError(t, err)
+			assert.Len(t, env.fake.Exchanges(), tt.wantAfter)
+		})
+	}
+}
+
 func TestGitHubApp_JWT(t *testing.T) {
 	t.Parallel()
 
@@ -1079,6 +1128,79 @@ func TestStore_Authorize(t *testing.T) {
 	require.ErrorIs(t, err, errPlanned)
 	assert.True(t, fetch.Retryable)
 	assert.Equal(t, 1, log.count(), "no request without the credential")
+}
+
+// TestStore_Reject: a 401 tells the credential source which value was refused, and the request is repeated once, only
+// when the source returns another value.
+func TestStore_Reject(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		renews       bool
+		wantRequests int
+		wantErr      bool
+	}{
+		{name: "a new credential: repeated once", renews: true, wantRequests: 2},
+		{name: "the same credential: the refusal", renews: false, wantRequests: 1, wantErr: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			log := &httpLog{}
+			srv := httptest.NewServer(logged(log, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if r.Header.Get(headerAuth) != "Bearer new" {
+					w.WriteHeader(http.StatusUnauthorized)
+
+					return
+				}
+
+				_, _ = w.Write([]byte("x"))
+			})))
+			t.Cleanup(srv.Close)
+
+			var (
+				mu       sync.Mutex
+				current  = "Bearer old"
+				rejected []string
+			)
+
+			store, err := httpstore.New(&httpstore.Config{
+				BaseURL: srv.URL,
+				Authorize: func(context.Context, *http.Client) (string, error) {
+					mu.Lock()
+					defer mu.Unlock()
+
+					return current, nil
+				},
+				Reject: func(auth string) {
+					mu.Lock()
+					defer mu.Unlock()
+
+					rejected = append(rejected, auth)
+
+					if tt.renews {
+						current = "Bearer new"
+					}
+				},
+			})
+			require.NoError(t, err)
+
+			t.Cleanup(store.CloseIdleConnections)
+
+			_, err = store.Get(t.Context(), objectstore.GetRequest{Key: "a", Limit: httpLimit})
+			if tt.wantErr {
+				require.ErrorIs(t, err, httpstore.ErrHTTPAuth)
+			} else {
+				require.NoError(t, err)
+			}
+
+			assert.Equal(t, tt.wantRequests, log.count())
+			assert.Equal(t, []string{"Bearer old"}, rejected)
+		})
+	}
 }
 
 // The headers of a store, which carry the credential, print as a count in a log record.
