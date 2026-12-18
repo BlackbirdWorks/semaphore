@@ -52,3 +52,15 @@ func TestLayout_RetentionKey(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "acme:v1:retention", keys.RetentionKey())
 }
+
+func TestEncodeRetentions_Bytes(t *testing.T) {
+	t.Parallel()
+
+	stamp := time.Date(2099, 6, 15, 12, 0, 0, 0, time.FixedZone("x", 3600))
+
+	value, err := layout.EncodeRetentions(time.Hour, 24*time.Hour, 0, stamp)
+	require.NoError(t, err)
+	// the order of the members is part of the note: other replicas compare the text
+	assert.Equal(t, `{"updatedAt":"2099-06-15T11:00:00Z","hourlySeconds":3600,"dailySeconds":86400,`+
+		`"lastUsedSeconds":0,"version":1}`, value)
+}

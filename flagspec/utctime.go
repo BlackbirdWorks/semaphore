@@ -5,6 +5,7 @@ import (
 	"encoding/json/jsontext"
 	"errors"
 	"fmt"
+	"io"
 	"strconv"
 	"strings"
 	"time"
@@ -81,12 +82,28 @@ func (t *UTCTime) UnmarshalText(text []byte) error {
 
 // UnmarshalJSON implements [json.Unmarshaler]: only a string is a date (a number is not an epoch time).
 func (t *UTCTime) UnmarshalJSON(data []byte) error {
-	token, err := jsontext.NewDecoder(bytes.NewReader(data)).ReadToken()
+	// the options of the other readers of this package (and of jsonkit.Lenient, which this package cannot import)
+	dec := jsontext.NewDecoder(
+		bytes.NewReader(data),
+		jsontext.AllowDuplicateNames(true),
+		jsontext.AllowInvalidUTF8(true),
+	)
+
+	token, err := dec.ReadToken()
 	if err != nil || token.Kind() != '"' {
 		return fmt.Errorf("%w: %s: %s", ErrNotADate, data, DateForms)
 	}
 
-	return t.UnmarshalText([]byte(token.String()))
+	// the token is voided by the next read: take its text first
+	text := token.String()
+
+	// a date is one string: a second value after it is no part of the date
+	_, err = dec.ReadToken()
+	if !errors.Is(err, io.EOF) {
+		return fmt.Errorf("%w: %s: %s", ErrNotADate, data, DateForms)
+	}
+
+	return t.UnmarshalText([]byte(text))
 }
 
 // UnmarshalYAML implements [yaml.Unmarshaler]: a scalar, quoted or not, in one of the forms of [DateForms]. A scalar
