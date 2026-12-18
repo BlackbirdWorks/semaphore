@@ -14,7 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialkit"
 	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/replycode"
+	"github.com/blackbirdworks/semaphore/pkgs/replycode"
 )
 
 // Check is the startup check of the connection of an exporter: one round trip through the client and the settings

@@ -148,7 +148,11 @@ func TestAPanickingClientIsRecovered(t *testing.T) {
 	prov := newProvider(
 		t,
 		store,
-		&redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: twoSegments()},
+		&redissegment.Options{
+			Deployment: redissegment.DeploymentStandalone,
+			MissingKey: redissegment.MissingUnknown,
+			Segments:   twoSegments(),
+		},
 	)
 	ctx := boundedCtx(t)
 
@@ -191,7 +195,11 @@ func TestACallAfterShutdownNeverReachesTheStore(t *testing.T) {
 	prov := newProvider(
 		t,
 		store,
-		&redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: twoSegments()},
+		&redissegment.Options{
+			Deployment: redissegment.DeploymentStandalone,
+			MissingKey: redissegment.MissingUnknown,
+			Segments:   twoSegments(),
+		},
 	)
 
 	require.NoError(t, prov.Shutdown(boundedCtx(t)))
@@ -214,7 +222,11 @@ func TestAnEndedContextMakesNoCall(t *testing.T) {
 	prov := newProvider(
 		t,
 		store,
-		&redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: twoSegments()},
+		&redissegment.Options{
+			Deployment: redissegment.DeploymentStandalone,
+			MissingKey: redissegment.MissingUnknown,
+			Segments:   twoSegments(),
+		},
 	)
 	ctx, cancel := context.WithCancel(context.Background())
 
@@ -238,7 +250,11 @@ func TestShutdownWaitsForTheCallsInFlight(t *testing.T) {
 	prov := newProvider(
 		t,
 		store,
-		&redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: twoSegments()},
+		&redissegment.Options{
+			Deployment: redissegment.DeploymentStandalone,
+			MissingKey: redissegment.MissingUnknown,
+			Segments:   twoSegments(),
+		},
 	)
 	lookups := []segment.Lookup{lk(segBeta, idAlice)}
 	containsDone := make(chan error, 1)
@@ -276,7 +292,11 @@ func TestShutdownThatRunsOutOfTimeEndsTheCallsInFlight(t *testing.T) {
 	prov := newProvider(
 		t,
 		store,
-		&redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: twoSegments()},
+		&redissegment.Options{
+			Deployment: redissegment.DeploymentStandalone,
+			MissingKey: redissegment.MissingUnknown,
+			Segments:   twoSegments(),
+		},
 	)
 	lookups := []segment.Lookup{lk(segBeta, idAlice)}
 	containsDone := make(chan error, 1)
@@ -304,7 +324,11 @@ func TestNoOpCallsAfterShutdownAreClosed(t *testing.T) {
 	prov := newProvider(
 		t,
 		store,
-		&redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: twoSegments()},
+		&redissegment.Options{
+			Deployment: redissegment.DeploymentStandalone,
+			MissingKey: redissegment.MissingUnknown,
+			Segments:   twoSegments(),
+		},
 	)
 
 	require.NoError(t, prov.Shutdown(boundedCtx(t)))
@@ -391,7 +415,11 @@ func TestShutdownCallsShareOneWaiter(t *testing.T) {
 	prov := newProvider(
 		t,
 		store,
-		&redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: twoSegments()},
+		&redissegment.Options{
+			Deployment: redissegment.DeploymentStandalone,
+			MissingKey: redissegment.MissingUnknown,
+			Segments:   twoSegments(),
+		},
 	)
 	containsDone := make(chan error, 1)
 

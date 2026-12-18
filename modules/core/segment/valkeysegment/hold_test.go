@@ -50,7 +50,7 @@ func newHoldRig(t *testing.T, maxEntries int, missing valkeysegment.MissingKey, 
 	res, err := resolver.New(rig.prov, &resolver.Options{
 		Now: rig.clk.Now,
 		Segments: map[string]resolver.SegmentOptions{
-			holdSegName: {Hold: true, MaxEntries: maxEntries, Missing: segment.MissingKey(missing)},
+			holdSegName: {Hold: true, MaxEntries: maxEntries, Missing: missing},
 		},
 	})
 	require.NoError(t, err)

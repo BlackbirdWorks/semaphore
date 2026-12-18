@@ -36,7 +36,12 @@ func TestScriptIsLoadedOnceAndThenCalledBySHA(t *testing.T) {
 	prov := newProvider(
 		t,
 		store,
-		&redissegment.Options{MissingKey: redissegment.MissingUnknown, Script: true, Segments: twoSegments()},
+		&redissegment.Options{
+			Deployment: redissegment.DeploymentStandalone,
+			MissingKey: redissegment.MissingUnknown,
+			Script:     true,
+			Segments:   twoSegments(),
+		},
 	)
 	bySHA := "evalsha " + redissegment.ScriptSHA + " 1 " + keyBeta + " alice"
 	full := "eval " + redissegment.Script + " 1 " + keyBeta + " alice"
@@ -87,7 +92,12 @@ func TestInit(t *testing.T) {
 	sha := " " + redissegment.ScriptSHA + " 1 " + setKey + " " + setID
 	roPipe := []string{pingCmd, "eval_ro" + script, "evalsha_ro" + sha}
 	plainPipe := []string{"eval" + script, "evalsha" + sha}
-	atomicOpts := &redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: setSegs, Script: true}
+	atomicOpts := &redissegment.Options{
+		Deployment: redissegment.DeploymentStandalone,
+		MissingKey: redissegment.MissingUnknown,
+		Segments:   setSegs,
+		Script:     true,
+	}
 
 	tests := []struct {
 		wantErr       error
@@ -103,6 +113,7 @@ func TestInit(t *testing.T) {
 			name:  "set layout probes SMISMEMBER and EXISTS of its own key",
 			store: &fakeStore{},
 			opts: &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: redissegment.MissingUnknown,
 				Atomic:     new(false),
 				Segments:   setSegs,
@@ -110,14 +121,20 @@ func TestInit(t *testing.T) {
 			wantPipelines: [][]string{{pingCmd, smis, exists}},
 		},
 		{
-			name: "set layout without the key check probes SMISMEMBER only", store: &fakeStore{},
-			opts:          &redissegment.Options{Segments: setSegs, MissingKey: redissegment.MissingNotMember},
+			name:  "set layout without the key check probes SMISMEMBER only",
+			store: &fakeStore{},
+			opts: &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
+				Segments:   setSegs,
+				MissingKey: redissegment.MissingNotMember,
+			},
 			wantPipelines: [][]string{{pingCmd, smis}},
 		},
 		{
 			name:  "keys layout probes EXISTS under its prefix",
 			store: &fakeStore{},
 			opts: &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: redissegment.MissingUnknown,
 				Atomic:     new(false),
 				Segments:   keySegs,
@@ -128,6 +145,7 @@ func TestInit(t *testing.T) {
 			name:  "both layouts probe both",
 			store: &fakeStore{},
 			opts: &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: redissegment.MissingUnknown,
 				Atomic:     new(false),
 				Segments:   bothSegs,
@@ -138,6 +156,7 @@ func TestInit(t *testing.T) {
 			name:  "the probe is in the configured namespace",
 			store: &fakeStore{},
 			opts: &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: redissegment.MissingUnknown, Atomic: new(false),
 				Segments:  setSegs,
 				KeyPrefix: "audience:",
@@ -165,6 +184,7 @@ func TestInit(t *testing.T) {
 			name:  "atomic without the key check uses SMISMEMBER, so it probes that",
 			store: &fakeStore{},
 			opts: &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
 				Segments:   setSegs,
 				Script:     true,
 				MissingKey: redissegment.MissingNotMember,
@@ -172,15 +192,19 @@ func TestInit(t *testing.T) {
 			wantPipelines: [][]string{{pingCmd, smis}},
 		},
 		{
-			name:          "no segment, nothing to probe but the store",
-			store:         &fakeStore{},
-			opts:          &redissegment.Options{MissingKey: redissegment.MissingUnknown},
+			name:  "no segment, nothing to probe but the store",
+			store: &fakeStore{},
+			opts: &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
+				MissingKey: redissegment.MissingUnknown,
+			},
 			wantPipelines: [][]string{{pingCmd}},
 		},
 		{
 			name:  "set layout without SMISMEMBER",
 			store: denying("smismember"),
 			opts: &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: redissegment.MissingUnknown,
 				Atomic:     new(false),
 				Segments:   setSegs,
@@ -194,6 +218,7 @@ func TestInit(t *testing.T) {
 			name:  "set layout without EXISTS",
 			store: denying("exists"),
 			opts: &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: redissegment.MissingUnknown,
 				Atomic:     new(false),
 				Segments:   setSegs,
@@ -207,6 +232,7 @@ func TestInit(t *testing.T) {
 			name:  "keys layout without EXISTS",
 			store: denying("exists"),
 			opts: &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: redissegment.MissingUnknown,
 				Atomic:     new(false),
 				Segments:   keySegs,
@@ -232,6 +258,7 @@ func TestInit(t *testing.T) {
 			name:  "PING refused by the ACL: the other probes tell that the store answers",
 			store: denying("ping"),
 			opts: &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: redissegment.MissingUnknown,
 				Atomic:     new(false),
 				Segments:   setSegs,
@@ -242,6 +269,7 @@ func TestInit(t *testing.T) {
 			name:  nameStoreDown,
 			store: &fakeStore{exec: func(context.Context) error { return errDial }},
 			opts: &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: redissegment.MissingUnknown,
 				Atomic:     new(false),
 				Segments:   setSegs,
@@ -307,6 +335,7 @@ func TestInitScriptFallbackSharesTheTimeoutOfInit(t *testing.T) {
 		},
 	}
 	prov := newProvider(t, store, &redissegment.Options{
+		Deployment: redissegment.DeploymentStandalone,
 		MissingKey: redissegment.MissingUnknown,
 		Segments:   map[string]redissegment.SegmentOptions{segBeta: {}}, Script: true,
 	})
@@ -328,7 +357,8 @@ func TestInitScriptFallbackProbesTheSetsThatSayUnknown(t *testing.T) {
 
 	store := &fakeStore{unknown: map[string]bool{cmdEvalRO: true}}
 	prov := newProvider(t, store, &redissegment.Options{
-		Script: true,
+		Deployment: redissegment.DeploymentStandalone,
+		Script:     true,
 		Segments: map[string]redissegment.SegmentOptions{
 			"a": {Key: keyAud, MissingKey: redissegment.MissingNotMember},
 			"s": {Key: keyRes, MissingKey: redissegment.MissingUnknown},
@@ -366,16 +396,24 @@ func TestOversizedIDsAreNeverSent(t *testing.T) {
 		wantObserved int
 	}{
 		{
-			name:         "one byte over the default",
-			opts:         &redissegment.Options{Segments: twoSegments(), MissingKey: redissegment.MissingNotMember},
+			name: "one byte over the default",
+			opts: &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
+				Segments:   twoSegments(),
+				MissingKey: redissegment.MissingNotMember,
+			},
 			lookups:      []segment.Lookup{lk(segBeta, long), lk(segBeta, idAlice)},
 			wantStates:   []segment.State{segment.Unknown, segment.Member},
 			wantObserved: 1,
 			wantSent:     []string{cmdBeta + " alice"},
 		},
 		{
-			name:         "exactly the default is looked up",
-			opts:         &redissegment.Options{Segments: twoSegments(), MissingKey: redissegment.MissingNotMember},
+			name: "exactly the default is looked up",
+			opts: &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
+				Segments:   twoSegments(),
+				MissingKey: redissegment.MissingNotMember,
+			},
 			lookups:      []segment.Lookup{lk(segBeta, exact)},
 			wantStates:   []segment.State{segment.NotMember},
 			wantObserved: 0,
@@ -384,7 +422,8 @@ func TestOversizedIDsAreNeverSent(t *testing.T) {
 		{
 			name: "a custom limit",
 			opts: &redissegment.Options{
-				Segments: twoSegments(), MissingKey: redissegment.MissingNotMember, MaxIDBytes: 4,
+				Deployment: redissegment.DeploymentStandalone,
+				Segments:   twoSegments(), MissingKey: redissegment.MissingNotMember, MaxIDBytes: 4,
 			},
 			lookups:      []segment.Lookup{lk(segBeta, "alice"), lk(segBeta, "bob")},
 			wantStates:   []segment.State{segment.Unknown, segment.NotMember},
@@ -394,6 +433,7 @@ func TestOversizedIDsAreNeverSent(t *testing.T) {
 		{
 			name: "the keys layout too",
 			opts: &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: redissegment.MissingUnknown,
 				Segments: map[string]redissegment.SegmentOptions{
 					"f": {Layout: redissegment.LayoutKeys, Key: flagPrefix},
@@ -432,7 +472,11 @@ func TestOversizedIDsAreNeverSent(t *testing.T) {
 
 	_, err := redissegment.New(
 		&fakeStore{},
-		&redissegment.Options{MissingKey: redissegment.MissingUnknown, MaxIDBytes: -1},
+		&redissegment.Options{
+			Deployment: redissegment.DeploymentStandalone,
+			MissingKey: redissegment.MissingUnknown,
+			MaxIDBytes: -1,
+		},
 	)
 	require.ErrorIs(t, err, redissegment.ErrInvalidOptions)
 }
@@ -442,7 +486,7 @@ func TestCloseAndShutdownAreIdempotent(t *testing.T) {
 
 	prov, err := redissegment.Dial(
 		&redis.UniversalOptions{Addrs: []string{unreachableAddr}},
-		&redissegment.Options{MissingKey: redissegment.MissingUnknown},
+		&redissegment.Options{Deployment: redissegment.DeploymentStandalone, MissingKey: redissegment.MissingUnknown},
 	)
 	require.NoError(t, err)
 
@@ -472,9 +516,13 @@ func TestAStateLeftInTheSliceNeverSurvivesAFailure(t *testing.T) {
 		{
 			name:  "an oversized id",
 			store: &fakeStore{},
-			opts:  &redissegment.Options{MissingKey: redissegment.MissingUnknown, MaxIDBytes: 2},
-			id:    idAlice,
-			seg:   segBeta,
+			opts: &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
+				MissingKey: redissegment.MissingUnknown,
+				MaxIDBytes: 2,
+			},
+			id:  idAlice,
+			seg: segBeta,
 		},
 		{name: "a segment that is not configured", store: &fakeStore{}, id: idAlice, seg: segOther},
 	}
@@ -483,7 +531,10 @@ func TestAStateLeftInTheSliceNeverSurvivesAFailure(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			opts := redissegment.Options{MissingKey: redissegment.MissingUnknown}
+			opts := redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
+				MissingKey: redissegment.MissingUnknown,
+			}
 			if tt.opts != nil {
 				opts = *tt.opts
 			}
@@ -530,7 +581,11 @@ func TestALargeSegmentIsSeveralCommandsInOnePipeline(t *testing.T) {
 	prov := newProvider(
 		t,
 		store,
-		&redissegment.Options{Segments: twoSegments(), MissingKey: redissegment.MissingNotMember},
+		&redissegment.Options{
+			Deployment: redissegment.DeploymentStandalone,
+			Segments:   twoSegments(),
+			MissingKey: redissegment.MissingNotMember,
+		},
 	)
 
 	require.NoError(t, prov.Contains(context.Background(), lookups))
@@ -568,7 +623,11 @@ func TestHealth(t *testing.T) {
 	prov := newProvider(
 		t,
 		store,
-		&redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: twoSegments()},
+		&redissegment.Options{
+			Deployment: redissegment.DeploymentStandalone,
+			MissingKey: redissegment.MissingUnknown,
+			Segments:   twoSegments(),
+		},
 	)
 
 	var reporter segment.HealthReporter = prov
@@ -670,7 +729,12 @@ func TestInitProbesEveryNamespace(t *testing.T) {
 		{
 			name:  "two namespaces are both probed",
 			store: &fakeStore{},
-			opts:  &redissegment.Options{MissingKey: redissegment.MissingUnknown, Atomic: new(false), Segments: two},
+			opts: &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
+				MissingKey: redissegment.MissingUnknown,
+				Atomic:     new(false),
+				Segments:   two,
+			},
 			wantPipelines: [][]string{{
 				cmdPing, smis(keyAud), existsAud, smis(keyRes), existsRes,
 			}},
@@ -679,6 +743,7 @@ func TestInitProbesEveryNamespace(t *testing.T) {
 			name:  "segments of one namespace are probed once",
 			store: &fakeStore{},
 			opts: &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: redissegment.MissingUnknown,
 				Atomic:     new(false),
 				Segments:   sameNamespace,
@@ -686,8 +751,14 @@ func TestInitProbesEveryNamespace(t *testing.T) {
 			wantPipelines: [][]string{{cmdPing, smis(keyAud), existsAud}},
 		},
 		{
-			name: "atomic probes the script on each namespace", store: &fakeStore{},
-			opts: &redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: two, Script: true},
+			name:  "atomic probes the script on each namespace",
+			store: &fakeStore{},
+			opts: &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
+				MissingKey: redissegment.MissingUnknown,
+				Segments:   two,
+				Script:     true,
+			},
 			wantPipelines: [][]string{{
 				cmdPing,
 				"eval_ro" + fmt.Sprintf(script, keyAud), "evalsha_ro" + fmt.Sprintf(sha, keyAud),
@@ -695,8 +766,14 @@ func TestInitProbesEveryNamespace(t *testing.T) {
 			}},
 		},
 		{
-			name: "a namespace the client cannot read fails Init", store: denyingKey("restricted:"),
-			opts:    &redissegment.Options{MissingKey: redissegment.MissingUnknown, Atomic: new(false), Segments: two},
+			name:  "a namespace the client cannot read fails Init",
+			store: denyingKey("restricted:"),
+			opts: &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
+				MissingKey: redissegment.MissingUnknown,
+				Atomic:     new(false),
+				Segments:   two,
+			},
 			wantMsg: msgInit + "the command SMISMEMBER is not available: " + msgServer,
 			wantPipelines: [][]string{{
 				cmdPing, smis(keyAud), existsAud, smis(keyRes), existsRes,
@@ -706,6 +783,7 @@ func TestInitProbesEveryNamespace(t *testing.T) {
 			name:  "the cap is shared by the two layouts",
 			store: &fakeStore{},
 			opts: &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: redissegment.MissingUnknown, Atomic: new(false),
 				Segments: mixed,
 			},
@@ -715,6 +793,7 @@ func TestInitProbesEveryNamespace(t *testing.T) {
 			name:  "at most MaxInitProbes namespaces are probed",
 			store: &fakeStore{},
 			opts: &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: redissegment.MissingUnknown, Atomic: new(false),
 				Segments: many,
 			},
@@ -752,7 +831,11 @@ func TestInitChecksTheShapeOfTheReplies(t *testing.T) {
 	}{
 		{
 			name: "SMISMEMBER answers a string",
-			opts: &redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: twoSegments()},
+			opts: &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
+				MissingKey: redissegment.MissingUnknown,
+				Segments:   twoSegments(),
+			},
 			reply: func(args []any) *fakeReply {
 				if args[0] == cmdSMIsMember {
 					return &fakeReply{value: "OK"}
@@ -763,7 +846,11 @@ func TestInitChecksTheShapeOfTheReplies(t *testing.T) {
 		},
 		{
 			name: "SMISMEMBER answers a list of the wrong length",
-			opts: &redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: twoSegments()},
+			opts: &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
+				MissingKey: redissegment.MissingUnknown,
+				Segments:   twoSegments(),
+			},
 			reply: func(args []any) *fakeReply {
 				if args[0] == cmdSMIsMember {
 					return &fakeReply{value: []any{int64(0), int64(0)}}
@@ -774,7 +861,11 @@ func TestInitChecksTheShapeOfTheReplies(t *testing.T) {
 		},
 		{
 			name: "EXISTS answers a string",
-			opts: &redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: twoSegments()},
+			opts: &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
+				MissingKey: redissegment.MissingUnknown,
+				Segments:   twoSegments(),
+			},
 			reply: func(args []any) *fakeReply {
 				if args[0] == cmdExists {
 					return &fakeReply{value: "yes"}
@@ -785,7 +876,12 @@ func TestInitChecksTheShapeOfTheReplies(t *testing.T) {
 		},
 		{
 			name: "the script answers a string",
-			opts: &redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: twoSegments(), Script: true},
+			opts: &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
+				MissingKey: redissegment.MissingUnknown,
+				Segments:   twoSegments(),
+				Script:     true,
+			},
 			reply: func(args []any) *fakeReply {
 				if name, _ := args[0].(string); strings.HasPrefix(name, "eval") {
 					return &fakeReply{value: "OK"}
@@ -831,7 +927,12 @@ func TestAnAtomicSetIsOneScriptWhateverItsSize(t *testing.T) {
 	prov := newProvider(
 		t,
 		store,
-		&redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: twoSegments(), Script: true},
+		&redissegment.Options{
+			Deployment: redissegment.DeploymentStandalone,
+			MissingKey: redissegment.MissingUnknown,
+			Segments:   twoSegments(),
+			Script:     true,
+		},
 	)
 
 	require.NoError(t, prov.Contains(boundedCtx(t), lookups))
@@ -861,7 +962,11 @@ func TestHealthFollowsTheStoreOperationsOnly(t *testing.T) {
 	prov := newProvider(
 		t,
 		store,
-		&redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: twoSegments()},
+		&redissegment.Options{
+			Deployment: redissegment.DeploymentStandalone,
+			MissingKey: redissegment.MissingUnknown,
+			Segments:   twoSegments(),
+		},
 	)
 
 	// a call that reaches no store operation neither makes the provider ready nor clears a failure
@@ -893,7 +998,11 @@ func TestNegativeMaxIDBytesIsNamed(t *testing.T) {
 
 	_, err := redissegment.New(
 		&fakeStore{},
-		&redissegment.Options{MissingKey: redissegment.MissingUnknown, MaxIDBytes: -1},
+		&redissegment.Options{
+			Deployment: redissegment.DeploymentStandalone,
+			MissingKey: redissegment.MissingUnknown,
+			MaxIDBytes: -1,
+		},
 	)
 
 	require.ErrorIs(t, err, redissegment.ErrInvalidOptions)
@@ -926,7 +1035,12 @@ func TestAParseErrorOfTheScriptRetryTrustsNothing(t *testing.T) {
 	prov := newProvider(
 		t,
 		store,
-		&redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: twoSegments(), Script: true},
+		&redissegment.Options{
+			Deployment: redissegment.DeploymentStandalone,
+			MissingKey: redissegment.MissingUnknown,
+			Segments:   twoSegments(),
+			Script:     true,
+		},
 	)
 	lookups := []segment.Lookup{lk(segBeta, idAlice), lk(segChurned, carolID)}
 
@@ -976,6 +1090,7 @@ func generatedKey(t *testing.T, name string) string {
 
 	store := &fakeStore{}
 	prov := newProvider(t, store, &redissegment.Options{
+		Deployment: redissegment.DeploymentStandalone,
 		MissingKey: redissegment.MissingUnknown,
 		Segments:   map[string]redissegment.SegmentOptions{name: {}},
 	})

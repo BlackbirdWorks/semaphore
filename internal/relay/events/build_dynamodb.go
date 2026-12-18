@@ -11,7 +11,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter/dynamodbexporter"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
-	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/pkgs/cloudtimeout"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbrollup"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbstore"
@@ -85,7 +85,7 @@ func (b Builder) dynamoExporter(
 		// call to AWS has the request timeout of the connection as its own deadline
 		written.Roller, err = dynamodbrollup.New(
 			client, dynamodbrollup.WithTable(table), dynamodbrollup.WithNow(b.Now),
-			dynamodbrollup.WithRequestTimeout(cmp.Or(timeout, storekit.DefaultCloudRequestTimeout)),
+			dynamodbrollup.WithRequestTimeout(cmp.Or(timeout, cloudtimeout.Default)),
 		)
 		if err != nil {
 			return builtExporter{}, fmt.Errorf("usage roll-up: %w", err)
@@ -96,7 +96,7 @@ func (b Builder) dynamoExporter(
 		Exporter: written,
 		closer:   written,
 		usage: ret.source(
-			openDynamoStore(client, table, b.Now, cmp.Or(timeout, storekit.DefaultCloudRequestTimeout)),
+			openDynamoStore(client, table, b.Now, cmp.Or(timeout, cloudtimeout.Default)),
 			b.Now, b.tracing(),
 		),
 	}, nil

@@ -258,7 +258,8 @@ func TestProvider_CancelledMidReplyNeverAnswersAnotherCaller(t *testing.T) {
 	t.Cleanup(func() { assert.NoError(t, client.Close()) })
 
 	provider, err := redissegment.New(client, &redissegment.Options{
-		Timeout: clientPatience,
+		Deployment: redissegment.DeploymentStandalone,
+		Timeout:    clientPatience,
 		Segments: map[string]redissegment.SegmentOptions{
 			midReadSegment: {Layout: redissegment.LayoutKeys, Key: midReadPrefix},
 		},

@@ -9,7 +9,7 @@ import (
 	"github.com/redis/go-redis/v9"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/replycode"
+	"github.com/blackbirdworks/semaphore/pkgs/replycode"
 )
 
 // ErrInit is wrapped, with the sentinel of the class, by the error of Init.

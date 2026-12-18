@@ -76,7 +76,7 @@ func TestProviderConforms(t *testing.T) {
 					Timeout:       conformTimeout,
 					LookupTimeout: conformTimeout,
 					Wait:          noWait,
-					MissingKey:    dynamosegment.MissingKey(tt.missing),
+					MissingKey:    tt.missing,
 				})
 				if err != nil {
 					return segmenttest.Fixture{}, fmt.Errorf("new: %w", err)

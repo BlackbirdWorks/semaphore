@@ -18,11 +18,6 @@ var (
 	_ segment.Versioner      = (*Provider)(nil)
 )
 
-// masterFinder is implemented by the cluster client of go-redis: it returns the client of the primary node of a key.
-type masterFinder interface {
-	MasterForKey(ctx context.Context, key string) (*redis.Client, error)
-}
-
 // primaryOf returns the client that serves the key of a snapshot read. A cluster client may route a read to a replica
 // (RouteRandomly, RouteByLatency, ReadOnly), and a scan cursor belongs to one node, so every read of a snapshot goes to
 // the primary of the slot of its key. Any other client is used as it is.
@@ -32,8 +27,8 @@ type masterFinder interface {
 //
 //nolint:ireturn // the Client interface is what the provider sends its commands through
 func (p *Provider) primaryOf(ctx context.Context, key string) (Client, error) {
-	finder, ok := p.client.(masterFinder)
-	if !ok {
+	finder := p.primaries
+	if finder == nil {
 		return p.client, nil
 	}
 

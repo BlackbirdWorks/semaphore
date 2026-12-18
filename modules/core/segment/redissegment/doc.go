@@ -12,7 +12,7 @@
 // the client is recovered and counts as an unavailable store: no answer of that call is kept.
 //
 // A go-redis client passed to [New] must have ContextTimeoutEnabled set, or the socket ignores the deadline of a call:
-// New refuses one that exposes its options and has it off. [Dial] sets it on a copy of the options. Init probes the
+// New refuses one that [Options.Sockets] reports with it off. [Dial] sets it on a copy of the options. Init probes the
 // commands that the configured layouts and mode will use, on keys of the configured namespace.
 //
 // Shutdown stops new calls (Contains, Init and Exists return [ErrClosed]), waits for the calls in flight until its own

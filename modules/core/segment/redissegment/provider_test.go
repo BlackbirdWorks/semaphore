@@ -116,8 +116,12 @@ func TestContainsAnswers(t *testing.T) {
 		wantCommands [][]string
 	}{
 		{
-			name:       "member and not member of one set in one command",
-			opts:       &redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: twoSegments()},
+			name: "member and not member of one set in one command",
+			opts: &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
+				MissingKey: redissegment.MissingUnknown,
+				Segments:   twoSegments(),
+			},
 			lookups:    []segment.Lookup{lk(segBeta, idAlice), lk(segBeta, "zed")},
 			wantStates: []segment.State{segment.Member, segment.NotMember},
 			wantCommands: [][]string{
@@ -126,7 +130,11 @@ func TestContainsAnswers(t *testing.T) {
 		},
 		{
 			name: "two segments interleaved keep their positions",
-			opts: &redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: twoSegments()},
+			opts: &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
+				MissingKey: redissegment.MissingUnknown,
+				Segments:   twoSegments(),
+			},
 			lookups: []segment.Lookup{
 				lk(segBeta, idAlice), lk(segChurned, idAlice), lk(segBeta, "zed"), lk(segChurned, carolID),
 			},
@@ -143,6 +151,7 @@ func TestContainsAnswers(t *testing.T) {
 		{
 			name: "missing key is unknown by default",
 			opts: &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: redissegment.MissingUnknown,
 				Segments:   map[string]redissegment.SegmentOptions{segGhost: {}},
 			},
@@ -155,6 +164,7 @@ func TestContainsAnswers(t *testing.T) {
 		{
 			name: "missing key is not member on request, without the exists command",
 			opts: &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
 				Segments:   map[string]redissegment.SegmentOptions{segGhost: {}},
 				MissingKey: redissegment.MissingNotMember,
 			},
@@ -167,6 +177,7 @@ func TestContainsAnswers(t *testing.T) {
 		{
 			name: "custom key and prefix",
 			opts: &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: redissegment.MissingUnknown,
 				KeyPrefix:  "prov:",
 				Segments: map[string]redissegment.SegmentOptions{
@@ -182,6 +193,7 @@ func TestContainsAnswers(t *testing.T) {
 		{
 			name: "keys layout is one exists per id",
 			opts: &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: redissegment.MissingUnknown,
 				Segments: map[string]redissegment.SegmentOptions{
 					"f": {Layout: redissegment.LayoutKeys, Key: flagPrefix},
@@ -196,6 +208,7 @@ func TestContainsAnswers(t *testing.T) {
 		{
 			name: "keys layout default prefix, empty id is not asked",
 			opts: &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: redissegment.MissingUnknown,
 				Segments:   map[string]redissegment.SegmentOptions{"f": {Layout: redissegment.LayoutKeys}},
 			},
@@ -208,6 +221,7 @@ func TestContainsAnswers(t *testing.T) {
 		{
 			name: "set and keys segments share one pipeline",
 			opts: &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: redissegment.MissingUnknown,
 				Segments: map[string]redissegment.SegmentOptions{
 					segBeta: {}, "f": {Layout: redissegment.LayoutKeys, Key: flagPrefix},
@@ -220,15 +234,23 @@ func TestContainsAnswers(t *testing.T) {
 			},
 		},
 		{
-			name:         "segment that is not configured stays unknown and sends nothing",
-			opts:         &redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: twoSegments()},
+			name: "segment that is not configured stays unknown and sends nothing",
+			opts: &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
+				MissingKey: redissegment.MissingUnknown,
+				Segments:   twoSegments(),
+			},
 			lookups:      []segment.Lookup{lk("other", idAlice)},
 			wantStates:   []segment.State{segment.Unknown},
 			wantCommands: [][]string{},
 		},
 		{
-			name:         "no lookups sends nothing",
-			opts:         &redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: twoSegments()},
+			name: "no lookups sends nothing",
+			opts: &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
+				MissingKey: redissegment.MissingUnknown,
+				Segments:   twoSegments(),
+			},
 			lookups:      []segment.Lookup{},
 			wantStates:   []segment.State{},
 			wantCommands: [][]string{},
@@ -258,7 +280,11 @@ func TestContainsDoesNotChangeSegmentOrID(t *testing.T) {
 	prov := newProvider(
 		t,
 		store,
-		&redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: twoSegments()},
+		&redissegment.Options{
+			Deployment: redissegment.DeploymentStandalone,
+			MissingKey: redissegment.MissingUnknown,
+			Segments:   twoSegments(),
+		},
 	)
 	lookups := []segment.Lookup{lk(segBeta, idAlice), lk(segChurned, "bob")}
 
@@ -301,6 +327,7 @@ func runFailureCases(t *testing.T, tests []failureCase) {
 			defer cancel()
 
 			prov := newProvider(t, tt.store, &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: redissegment.MissingUnknown,
 				Timeout:    tt.timeout,
 				Segments: map[string]redissegment.SegmentOptions{
@@ -606,7 +633,11 @@ func TestContainsCancelMidCall(t *testing.T) {
 	prov := newProvider(
 		t,
 		store,
-		&redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: twoSegments()},
+		&redissegment.Options{
+			Deployment: redissegment.DeploymentStandalone,
+			MissingKey: redissegment.MissingUnknown,
+			Segments:   twoSegments(),
+		},
 	)
 	lookups := []segment.Lookup{lk(segBeta, idAlice)}
 
@@ -623,7 +654,11 @@ func TestErrorMessageHasNoIDsNorKeys(t *testing.T) {
 	prov := newProvider(
 		t,
 		store,
-		&redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: twoSegments()},
+		&redissegment.Options{
+			Deployment: redissegment.DeploymentStandalone,
+			MissingKey: redissegment.MissingUnknown,
+			Segments:   twoSegments(),
+		},
 	)
 
 	err := prov.Contains(context.Background(), []segment.Lookup{lk(segBeta, idAlice)})
@@ -683,6 +718,7 @@ func TestContainsObserver(t *testing.T) {
 			rec := &recorder{}
 			counters := &redissegment.Counters{}
 			prov := newProvider(t, tt.store, &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: redissegment.MissingUnknown,
 				Segments:   twoSegments(),
 				Observer:   multi{rec, counters},
@@ -711,7 +747,15 @@ func TestNoLookupsIsNotObserved(t *testing.T) {
 	t.Parallel()
 
 	rec := &recorder{}
-	prov := newProvider(t, &fakeStore{}, &redissegment.Options{MissingKey: redissegment.MissingUnknown, Observer: rec})
+	prov := newProvider(
+		t,
+		&fakeStore{},
+		&redissegment.Options{
+			Deployment: redissegment.DeploymentStandalone,
+			MissingKey: redissegment.MissingUnknown,
+			Observer:   rec,
+		},
+	)
 
 	require.NoError(t, prov.Contains(context.Background(), nil))
 	assert.Empty(t, rec.all())
@@ -751,7 +795,11 @@ func TestContainsConcurrent(t *testing.T) {
 	prov := newProvider(
 		t,
 		store,
-		&redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: twoSegments()},
+		&redissegment.Options{
+			Deployment: redissegment.DeploymentStandalone,
+			MissingKey: redissegment.MissingUnknown,
+			Segments:   twoSegments(),
+		},
 	)
 
 	const workers = 16
@@ -793,23 +841,42 @@ func TestOptionsValidation(t *testing.T) {
 		{
 			name:   "valid",
 			client: &fakeStore{},
-			opts:   &redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: twoSegments()},
+			opts: &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
+				MissingKey: redissegment.MissingUnknown,
+				Segments:   twoSegments(),
+			},
 		},
 		{name: "nil client", wantErr: redissegment.ErrNilClient},
-		{name: "no options is the defaults", client: &fakeStore{}},
 		{
-			name:    "negative timeout",
+			name:    "no options leave the deployment unstated",
 			client:  &fakeStore{},
-			opts:    &redissegment.Options{MissingKey: redissegment.MissingUnknown, Timeout: -1},
 			wantErr: redissegment.ErrInvalidOptions,
 		},
 		{
-			name: "bad missing key", client: &fakeStore{}, opts: &redissegment.Options{MissingKey: "x"},
+			name: "a stated deployment is the defaults", client: &fakeStore{},
+			opts: &redissegment.Options{Deployment: redissegment.DeploymentStandalone},
+		},
+		{
+			name:   "negative timeout",
+			client: &fakeStore{},
+			opts: &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
+				MissingKey: redissegment.MissingUnknown,
+				Timeout:    -1,
+			},
+			wantErr: redissegment.ErrInvalidOptions,
+		},
+		{
+			name:    "bad missing key",
+			client:  &fakeStore{},
+			opts:    &redissegment.Options{Deployment: redissegment.DeploymentStandalone, MissingKey: "x"},
 			wantErr: redissegment.ErrInvalidOptions,
 		},
 		{
 			name: "bad missing key of a segment", client: &fakeStore{}, opts: &redissegment.Options{
-				Segments: map[string]redissegment.SegmentOptions{"a": {MissingKey: "x"}},
+				Deployment: redissegment.DeploymentStandalone,
+				Segments:   map[string]redissegment.SegmentOptions{"a": {MissingKey: "x"}},
 			},
 			wantErr: redissegment.ErrInvalidOptions,
 		},
@@ -817,6 +884,7 @@ func TestOptionsValidation(t *testing.T) {
 			name:   "bad segment name",
 			client: &fakeStore{},
 			opts: &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: redissegment.MissingUnknown,
 				Segments:   map[string]redissegment.SegmentOptions{"Bad Name": {}},
 			},
@@ -826,6 +894,7 @@ func TestOptionsValidation(t *testing.T) {
 			name:   "bad layout",
 			client: &fakeStore{},
 			opts: &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: redissegment.MissingUnknown,
 				Segments:   map[string]redissegment.SegmentOptions{"a": {Layout: "x"}},
 			},
@@ -856,18 +925,25 @@ func TestOptionsValidation(t *testing.T) {
 func TestDial(t *testing.T) {
 	t.Parallel()
 
-	_, err := redissegment.Dial(nil, &redissegment.Options{MissingKey: redissegment.MissingUnknown})
+	_, err := redissegment.Dial(
+		nil,
+		&redissegment.Options{Deployment: redissegment.DeploymentStandalone, MissingKey: redissegment.MissingUnknown},
+	)
 	require.ErrorIs(t, err, redissegment.ErrNilClient)
 
 	_, err = redissegment.Dial(
 		&redis.UniversalOptions{Addrs: []string{unreachableAddr}},
-		&redissegment.Options{MissingKey: redissegment.MissingUnknown, Timeout: -1},
+		&redissegment.Options{
+			Deployment: redissegment.DeploymentStandalone,
+			MissingKey: redissegment.MissingUnknown,
+			Timeout:    -1,
+		},
 	)
 	require.ErrorIs(t, err, redissegment.ErrInvalidOptions)
 
 	prov, err := redissegment.Dial(
 		&redis.UniversalOptions{Addrs: []string{unreachableAddr}},
-		&redissegment.Options{MissingKey: redissegment.MissingUnknown},
+		&redissegment.Options{Deployment: redissegment.DeploymentStandalone, MissingKey: redissegment.MissingUnknown},
 	)
 	require.NoError(t, err)
 	require.NoError(t, prov.Close())
@@ -1046,7 +1122,11 @@ func fakeStoreFixture(layout redissegment.Layout, data segmenttest.Data) (segmen
 
 	prov, err := redissegment.New(
 		store,
-		&redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: segs},
+		&redissegment.Options{
+			Deployment: redissegment.DeploymentStandalone,
+			MissingKey: redissegment.MissingUnknown,
+			Segments:   segs,
+		},
 	)
 	if err != nil {
 		return segmenttest.Fixture{}, fmt.Errorf("new: %w", err)
@@ -1261,6 +1341,7 @@ func TestCallEndings(t *testing.T) {
 			counters := &redissegment.Counters{}
 			store := &fakeStore{sets: map[string]map[string]bool{keyBeta: {idAlice: true}}, exec: hold.holdCtx}
 			prov := newProvider(t, store, &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: redissegment.MissingUnknown,
 				Segments:   twoSegments(),
 				Observer:   counters,
@@ -1316,6 +1397,7 @@ func TestACancelledCallLeavesTheHealth(t *testing.T) {
 			}
 
 			prov := newProvider(t, store, &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: redissegment.MissingUnknown, Segments: twoSegments(),
 			})
 
