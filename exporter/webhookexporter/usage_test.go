@@ -49,7 +49,12 @@ func TestExporter_Export_Hostname(t *testing.T) {
 			t.Parallel()
 
 			sink := httpsink.New(t, 200)
-			exp := &webhookexporter.Exporter{HTTPClient: testclient.New(t), EndpointURL: sink.URL, Meta: tt.meta, Hostname: tt.host}
+			exp := &webhookexporter.Exporter{
+				HTTPClient:  testclient.New(t),
+				EndpointURL: sink.URL,
+				Meta:        tt.meta,
+				Hostname:    tt.host,
+			}
 
 			require.NoError(t, exp.Export(t.Context(), usagefixture.Records()))
 
