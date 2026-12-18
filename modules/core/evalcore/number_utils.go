@@ -1,8 +1,13 @@
 package evalcore
 
-// IsIntegral returns true if the float is an integer.
+import "math"
+
+// IsIntegral returns true if the float is a whole number that an int holds: the comparison is made in float space, against
+// the exact bounds of int (minus 2^63 up to, not including, 2^63 on a 64-bit platform), so that no platform converts a
+// value out of range (the Go spec leaves the result of that conversion open: amd64 and arm64 differ). NaN and the
+// infinities are not integral.
 func IsIntegral(val float64) bool {
-	return val == float64(int64(val))
+	return val >= float64(math.MinInt) && val < -float64(math.MinInt) && val == math.Trunc(val)
 }
 
 // AsInt is value as an int, when value is a number of any integer or float type (a float loses its fraction).
