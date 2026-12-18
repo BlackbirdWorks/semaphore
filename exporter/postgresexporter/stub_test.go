@@ -70,6 +70,8 @@ type stub struct {
 	panicOn     string
 	afterCommit func()
 	beforeExec  func()
+	// onPrune runs when a delete of expired rows starts (its first statement), before the statement is answered.
+	onPrune     func()
 	calls       []call
 	mu          sync.Mutex
 }
@@ -93,6 +95,10 @@ func (s *stub) Begin(ctx context.Context) (postgresexporter.Tx, error) {
 
 			if s.beforeExec != nil {
 				s.beforeExec()
+			}
+
+			if s.onPrune != nil && strings.Contains(sql, "set_config('statement_timeout'") {
+				s.onPrune()
 			}
 
 			if s.panicOn != "" && strings.Contains(sql, s.panicOn) {

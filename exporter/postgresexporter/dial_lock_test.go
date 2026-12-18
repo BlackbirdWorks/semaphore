@@ -3,6 +3,8 @@ package postgresexporter_test
 import (
 	"context"
 	"slices"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -98,10 +100,74 @@ func TestExporter_SecondFlushWaitsForTheDialInFlight(t *testing.T) {
 	require.NoError(t, <-flushed)
 
 	commits := slices.DeleteFunc(first.kinds(), func(kind string) bool { return kind != kindCommit })
-	// each flush commits its rows, and the delete of expired rows runs once or twice: both flushes may find it due
-	// while the other has not finished it yet
-	assert.GreaterOrEqual(t, len(commits), 3, "both flushes use the one client")
-	assert.LessOrEqual(t, len(commits), 4, "both flushes use the one client")
+	// each flush commits its rows, and the delete of expired rows runs once
+	assert.Len(t, commits, 3, "both flushes use the one client")
 	assert.NotContains(t, first.kinds(), kindClose)
 	assert.Empty(t, second.kinds(), "no second connection is opened")
+}
+
+// Of the flushes that find the delete of expired rows due at the same time, one runs it: the check and the claim are one
+// step. The flush that holds the claim stays in its delete until the others have finished, so every other flush is
+// past its check while the delete is still running.
+func TestExporter_ConcurrentFlushesRunOneDelete(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		flushes int
+		want    int
+	}{
+		{name: "two flushes", flushes: 2, want: 1},
+		{name: "eight flushes", flushes: 8, want: 1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			release := make(chan struct{})
+
+			var unblock sync.Once
+
+			defer unblock.Do(func() { close(release) })
+
+			conn := &stub{onPrune: func() { <-release }}
+			exp := &postgresexporter.Exporter{
+				Dial: func() (postgresexporter.Querier, error) { return conn, nil }, Now: now, TablePrefix: "p",
+				HourlyRetention: time.Hour,
+			}
+			events := []exporter.ExportableEvent{usageEvent("a", "f", 1, now().Add(-time.Second))}
+			errs := make(chan error, tt.flushes)
+
+			for range tt.flushes {
+				go func() { errs <- exp.Export(t.Context(), events) }()
+			}
+
+			ctx, cancel := context.WithTimeout(t.Context(), 30*time.Second)
+			defer cancel()
+
+			// the flushes that did not claim the delete finish while the claimant is still in it
+			for range tt.flushes - 1 {
+				select {
+				case err := <-errs:
+					require.NoError(t, err)
+				case <-ctx.Done():
+					require.FailNow(t, "a flush that did not run the delete waited for the one that did")
+				}
+			}
+
+			unblock.Do(func() { close(release) })
+			require.NoError(t, <-errs)
+
+			deletes := 0
+
+			for _, c := range conn.statements() {
+				if strings.Contains(c.sql, "set_config('statement_timeout'") {
+					deletes++
+				}
+			}
+
+			assert.Equal(t, tt.want, deletes, "deletes of expired rows")
+		})
+	}
 }

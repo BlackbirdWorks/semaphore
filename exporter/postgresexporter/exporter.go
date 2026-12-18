@@ -64,6 +64,7 @@ type Exporter struct {
 	LastUsedRetention time.Duration
 	mu                sync.Mutex
 	closed            bool
+	pruning           bool
 	pruneFailing      bool
 	skipping          bool
 }
@@ -280,13 +281,22 @@ func (e *Exporter) clockNow() time.Time {
 // delete is never returned (the batch would be sent, and counted, again): it is logged when it starts and when it
 // ends, and the next flush tries again.
 func (e *Exporter) prune(ctx context.Context, client Querier, names tables, now time.Time) {
+	// the check and the claim are one step under the lock: of concurrent flushes only one runs the delete that is due
 	e.mu.Lock()
-	due := e.lastPrune.IsZero() || now.Sub(e.lastPrune) >= pruneEvery
+	due := !e.pruning && (e.lastPrune.IsZero() || now.Sub(e.lastPrune) >= pruneEvery)
+	e.pruning = e.pruning || due
 	e.mu.Unlock()
 
 	if !due {
 		return
 	}
+
+	// the claim ends with the delete, whatever its outcome (also a panic of a statement)
+	defer func() {
+		e.mu.Lock()
+		e.pruning = false
+		e.mu.Unlock()
+	}()
 
 	pt := e.pruneTimeout()
 
