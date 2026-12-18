@@ -178,10 +178,10 @@ func readMore(r io.Reader, buf []byte, failure error, more bool, limit int64) ([
 	return finishSized(buf, failure)
 }
 
-// ReadError is the error of a read of the stream that failed for a reason other than the limit. Its text is the text of
-// the reader's own error, byte for byte: answers to clients quote it (a 400 for a body that broke off), and their golden
-// files pin it. [errors.Is] and [errors.As] reach the reader's error through Unwrap. It is built only from a non-nil
-// error, and never from [io.EOF], which is the end of the stream.
+// ReadError is the error of a read of the stream that failed for a reason other than the limit. Its text is the text
+// of the reader's own error, byte for byte: answers to clients quote it (a 400 for a body that broke off), and their
+// golden files pin it. [errors.Is] and [errors.As] reach the reader's error through Unwrap. It is built only from a
+// non-nil error, and never from [io.EOF], which is the end of the stream.
 type ReadError struct {
 	err error
 }
