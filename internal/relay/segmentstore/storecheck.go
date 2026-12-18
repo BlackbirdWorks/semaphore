@@ -145,7 +145,7 @@ func (c *Connections) CheckTargets() []connectcheck.Target {
 }
 
 // dialFailed tells the check that a dial failed: the class is the one the dialer tagged (refused, dns, tls, auth,
-// timeout). A store that is not routeable yet (refused, dns, timeout) is dialled again until the bound of the check
+// timeout). A failure that waiting can cure (all but auth and tls) is dialled again until the bound of the check
 // ends; any other class ends the check at once.
 func (c *connection) dialFailed(err error) {
 	failed := failure(err)

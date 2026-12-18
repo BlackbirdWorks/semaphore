@@ -1089,17 +1089,22 @@ func TestReadiness_StartWaiting(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name     string
-		wantBody string
-		wantLive string
-		wantCode int
-		waiting  bool
+		name      string
+		wantBody  string
+		wantLive  string
+		wantStart string
+		wantCode  int
+		waiting   bool
 	}{
-		{name: "default: no wait", wantCode: http.StatusOK, wantBody: bodyServing, wantLive: `{"live":true}`},
+		{
+			name: "default: no wait", wantCode: http.StatusOK, wantBody: bodyServing, wantLive: `{"live":true}`,
+			wantStart: bodyStarted,
+		},
 		{
 			name: "check pending", waiting: true, wantCode: http.StatusServiceUnavailable,
-			wantBody: `{"ready":false,"reason":"waiting-for-connections"}`,
-			wantLive: `{"live":false,"reason":"waiting-for-connections"}`,
+			wantBody:  `{"ready":false,"reason":"waiting-for-connections"}`,
+			wantLive:  `{"live":false,"reason":"waiting-for-connections"}`,
+			wantStart: `{"ready":false,"reason":"waiting-for-connections"}`,
 		},
 	}
 
@@ -1124,8 +1129,17 @@ func TestReadiness_StartWaiting(t *testing.T) {
 			assert.Equal(t, tt.wantCode, liveCode, "the liveness follows the wait")
 			assert.JSONEq(t, tt.wantLive, string(gotLive))
 
+			startCode, started := corehttp.NewReadiness(src).Started()
+			gotStarted, err := jsonv2.Marshal(started, jsonkit.Wire())
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantCode, startCode, "the start is not complete while a gated connection is waited for")
+			assert.JSONEq(t, tt.wantStart, string(gotStarted))
+
 			status.StartWaiting = false
 			src.set(status)
+
+			startCode, _ = corehttp.NewReadiness(src).Started()
+			assert.Equal(t, http.StatusOK, startCode)
 
 			code, _ = corehttp.NewReadiness(src).Ready()
 			assert.Equal(t, http.StatusOK, code)

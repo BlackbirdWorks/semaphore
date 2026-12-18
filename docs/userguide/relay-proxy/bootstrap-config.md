@@ -91,7 +91,7 @@ connections:
 
 `startup` is `wait` or `skip`. `skip` is the default and works on every type: the relay does not wait, and the
 start-up check of the connection only logs its line. A `valkey` or `redis` connection can take `startup: wait`: the
-relay is neither ready nor live before the connection answered, and the start fails (exit status 1) when it did not
+relay is not ready, not live and not started before the connection answered, and a failure that waiting can cure (a reset, `LOADING`, a refused connection) is tried again until `startTimeout`; a refused login or a failed TLS verification fails the start at once, and the start fails (exit status 1) when it did not
 answer inside `startTimeout`. It holds for every exporter and segment store that uses the connection. Such a connection
 is dialled at the start, whether or not a segment or exporter uses it yet. See [probes](probes-and-metrics.md).
 Any other type refuses `wait`. The old value `fail` is gone: the file is refused, write `wait` instead, which does the

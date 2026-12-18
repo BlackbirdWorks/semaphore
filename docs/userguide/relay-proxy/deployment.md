@@ -194,24 +194,34 @@ Clients in the cluster use `http://semaphore` as the base URL, with the key of t
 
 | Probe | Path | Meaning |
 |---|---|---|
-| Startup | `/startupz` | 200 once the bootstrap file is applied. It does not wait for a source |
+| Startup | `/startupz` | 200 once the bootstrap file is applied. It does not wait for a source. 503 `waiting-for-connections` while a `startup: wait` connection is awaited |
 | Readiness | `/readyz` | 200 when every flag source has been read once. 503 `waiting-for-flag-sets` while a source has not answered yet, 503 `flag-source-unread` when a source failed its first read, 503 `shutting-down` after `SIGTERM` |
 | Liveness | `/livez` | 200 while the process serves. It never depends on a source. The one exception is a `startup: wait` connection that has not answered yet: 503 `waiting-for-connections` |
 
 - Use `/readyz`, not `/startupz`, to hold traffic back until the first load.
+- The three probes by state:
+
+  | State | `/startupz` | `/readyz` | `/livez` |
+  |---|---|---|---|
+  | Starting | 503, then 200 | 503 | 200 |
+  | Waiting for a `startup: wait` connection | 503 | 503 | 503 |
+  | Ready | 200 | 200 | 200 |
+  | Draining | 200 | 503 | 200 |
+
 - A segment store that needs time to become routeable (a Valkey Global Datastore): set `startup: wait` on its
   connection. The pod is ready and live only after the store answered. When it does not answer inside `startTimeout`, the
   relay exits with status 1 and Kubernetes restarts the pod. See [probes](probes-and-metrics.md).
 - While a `startup: wait` connection is awaited, `/livez` answers 503. Without a `startupProbe` that covers the wait,
-  Kubernetes restarts the pod before `startTimeout` ends. The manifest above has one, on `/startupz`: for a wait, point
-  it at `/readyz` and make `periodSeconds` times `failureThreshold` more than `startTimeout`:
+  Kubernetes restarts the pod before `startTimeout` ends. The manifest above has one, on `/startupz`, which answers 503 during the wait.
+  Make `periodSeconds` times `failureThreshold` more than `startTimeout` plus a margin:
 
   ```yaml
   startupProbe:
-    httpGet: {path: /readyz, port: api}
+    httpGet: {path: /startupz, port: api}
     periodSeconds: 2
-    failureThreshold: 40   # 80 s, for startTimeout: 60s
+    failureThreshold: 40   # 80 s, for startTimeout: 60s plus a margin
   ```
+- During the wait the relay already answers evaluation requests (the listener is up); the load balancer keeps traffic away because `/readyz` is 503.
 - The pod does not become ready until every flag source has been read once. A source that fails its first read (a wrong
   bucket name, access denied, the bucket unreachable) keeps `/readyz` at 503 `flag-source-unread`. The usual cause is IAM.
   - The log has one `ERROR` line, `a flag source cannot be read and has never been read`, with the source and the cause.

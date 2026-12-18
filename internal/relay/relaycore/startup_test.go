@@ -36,6 +36,8 @@ type startupKind struct {
 	dials     *atomic.Int32
 	connected chan struct{}
 	once      *sync.Once
+	// failClass is the class of the failed dials: refused when empty.
+	failClass connectcheck.Class
 	failFirst int32
 }
 
@@ -49,6 +51,10 @@ func (k startupKind) Plan(*bootstrap.Connection, *segmentstore.Env) segmentstore
 	return segmentstore.Plan{Endpoint: "127.0.0.1:1", Dial: func(context.Context) (segmentstore.Handle, error) {
 		n := k.dials.Add(1)
 		if k.failFirst < 0 || n <= k.failFirst {
+			if k.failClass != "" {
+				return nil, connectcheck.Fail(k.failClass)
+			}
+
 			return nil, connectcheck.Fail(connectcheck.ClassRefused)
 		}
 
@@ -85,6 +91,8 @@ type readyAnswer struct {
 	code   int
 	// liveCode is the answer of /livez: it follows the wait of a gated connection.
 	liveCode int
+	// startCode is the answer of /startupz: it follows the wait of a gated connection too.
+	startCode int
 }
 
 type startupWant struct {
@@ -102,12 +110,13 @@ func TestStartup_GatedConnection(t *testing.T) {
 
 	waiting := readyAnswer{
 		code: http.StatusServiceUnavailable, reason: corehttp.ReasonWaitingForConnections,
-		liveCode: http.StatusServiceUnavailable,
+		liveCode: http.StatusServiceUnavailable, startCode: http.StatusServiceUnavailable,
 	}
-	ready := readyAnswer{code: http.StatusOK, liveCode: http.StatusOK}
+	ready := readyAnswer{code: http.StatusOK, liveCode: http.StatusOK, startCode: http.StatusOK}
 
 	tests := map[string]struct {
 		mode      string
+		failClass connectcheck.Class
 		want      startupWant
 		failFirst int32
 		segments  bool
@@ -118,6 +127,13 @@ func TestStartup_GatedConnection(t *testing.T) {
 	}{
 		"wait, store accepts after three dials, first evaluation is a member": {
 			mode: modeWait, failFirst: 3, segments: true, want: startupWant{before: waiting, after: ready, value: 1},
+		},
+		"wait, store resets three dials, then accepts: the start succeeds": {
+			mode: modeWait, failFirst: 3, failClass: connectcheck.ClassOther, segments: true,
+			want: startupWant{before: waiting, after: ready, value: 1},
+		},
+		"wait, store refuses the password: the start fails": {
+			mode: modeWait, failFirst: -1, failClass: connectcheck.ClassAuth, segments: true, never: true,
 		},
 		"wait, nothing binds the connection, store reachable: ready at once": {
 			mode: modeWait, want: startupWant{before: ready, after: ready, value: 1},
@@ -172,8 +188,14 @@ func TestStartup_GatedConnection(t *testing.T) {
 				deps.Logger = slog.New(slog.NewJSONHandler(logs, nil))
 
 				kind := startupKind{
-					source: segmenttest.NewMemorySource(map[string][]string{segBeta: {userID}}), dials: &atomic.Int32{},
-					connected: make(chan struct{}), once: &sync.Once{}, failFirst: tt.failFirst,
+					source: segmenttest.NewMemorySource(map[string][]string{segBeta: {userID}}),
+					dials:  &atomic.Int32{},
+					connected: make(
+						chan struct{},
+					),
+					once:      &sync.Once{},
+					failFirst: tt.failFirst,
+					failClass: tt.failClass,
 				}
 				deps.SegmentKinds = []segmentstore.Kind{kind}
 
@@ -196,12 +218,13 @@ func TestStartup_GatedConnection(t *testing.T) {
 					probes := corehttp.NewReadiness(harness.core)
 					code, body := probes.Ready()
 					liveCode, _ := probes.Live()
+					startCode, _ := probes.Started()
 
-					return readyAnswer{code: code, reason: body.Reason, liveCode: liveCode}
+					return readyAnswer{code: code, reason: body.Reason, liveCode: liveCode, startCode: startCode}
 				}
 
 				if tt.never || tt.line {
-					assertEnded(t, tt.never, harness.runDone, answer, logs)
+					assertEnded(t, tt.never, failedClass(tt.failClass), harness.runDone, answer, logs)
 
 					return
 				}
@@ -270,10 +293,26 @@ func assertCheckLine(t *testing.T, logs string) {
 	assert.Fail(t, "no connection check failed line", logs)
 }
 
+// failedClass is the class of the failed dials of a row: refused when the row names none.
+func failedClass(class connectcheck.Class) connectcheck.Class {
+	if class == "" {
+		return connectcheck.ClassRefused
+	}
+
+	return class
+}
+
 // assertEnded asserts a row that ends without a readiness change: the start failed on the gated connection (never), or
 // nothing held the start and the failed check was still logged, at its bound, with the same line and fields as without
 // the option.
-func assertEnded(t *testing.T, never bool, runDone <-chan error, answer func() readyAnswer, logs *syncBuffer) {
+func assertEnded(
+	t *testing.T,
+	never bool,
+	wantClass connectcheck.Class,
+	runDone <-chan error,
+	answer func() readyAnswer,
+	logs *syncBuffer,
+) {
 	t.Helper()
 
 	if never {
@@ -281,12 +320,14 @@ func assertEnded(t *testing.T, never bool, runDone <-chan error, answer func() r
 		held := answer()
 		assert.Equal(t, http.StatusServiceUnavailable, held.code)
 		assert.Equal(t, http.StatusServiceUnavailable, held.liveCode)
+		assert.Equal(t, http.StatusServiceUnavailable, held.startCode)
 
-		assertStartCheckError(t, <-runDone)
+		assertStartCheckError(t, <-runDone, wantClass)
 
 		ended := answer()
 		assert.Equal(t, http.StatusServiceUnavailable, ended.code, "the ready probe is never 200")
 		assert.Equal(t, http.StatusServiceUnavailable, ended.liveCode, "the live probe is never 200")
+		assert.Equal(t, http.StatusServiceUnavailable, ended.startCode, "the startup probe is never 200")
 
 		return
 	}
@@ -300,11 +341,11 @@ func assertEnded(t *testing.T, never bool, runDone <-chan error, answer func() r
 }
 
 // assertStartCheckError asserts the error of a start that failed on a connection: it names the connection.
-func assertStartCheckError(t *testing.T, err error) {
+func assertStartCheckError(t *testing.T, err error, class connectcheck.Class) {
 	t.Helper()
 
 	require.ErrorIs(t, err, relaycore.ErrStartFailed)
 	require.ErrorIs(t, err, connectcheck.ErrStartCheck)
 	require.ErrorContains(t, err, `connection "store" (redis at 127.0.0.1:1)`)
-	assert.ErrorContains(t, err, "error=refused")
+	assert.ErrorContains(t, err, "error="+string(class))
 }

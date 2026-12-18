@@ -10,8 +10,10 @@ import (
 	"net"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"testing"
+	"testing/synctest"
 	"time"
 
 	"github.com/stretchr/testify/assert"
@@ -21,7 +23,11 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
-const kindValkey = "valkey"
+const (
+	kindValkey = "valkey"
+	endpoint   = "h:1"
+	warnLevel  = "level=WARN"
+)
 
 // testError is an error with a text that the test builds.
 type testError string
@@ -127,7 +133,7 @@ func TestRunOutcomes(t *testing.T) {
 			buf := &syncBuffer{}
 			connectcheck.Run(logged(buf), []connectcheck.Target{
 				{
-					Name: "c", Kind: kindValkey, Endpoint: "h:1", Check: tt.check,
+					Name: "c", Kind: kindValkey, Endpoint: endpoint, Check: tt.check,
 					Bound: 50 * time.Millisecond, RetryEvery: time.Millisecond,
 				},
 			}, nil)
@@ -154,7 +160,7 @@ func TestRunSettlesBeforeItLogs(t *testing.T) {
 		"a store that connects at the fifth try": {
 			refusals: 4,
 			want:     `level=INFO msg="connection check passed" connection=c kind=valkey endpoint=h:1 attempts=5`,
-			wantNot:  "level=WARN",
+			wantNot:  warnLevel,
 		},
 		"a store that never connects": {
 			refusals: -1,
@@ -174,7 +180,7 @@ func TestRunSettlesBeforeItLogs(t *testing.T) {
 			)
 
 			connectcheck.Run(logged(buf), []connectcheck.Target{{
-				Name: "c", Kind: kindValkey, Endpoint: "h:1", Bound: 100 * time.Millisecond,
+				Name: "c", Kind: kindValkey, Endpoint: endpoint, Bound: 100 * time.Millisecond,
 				RetryEvery: time.Millisecond,
 				Settled:    func() { settled++ },
 				Check: func(context.Context) error {
@@ -269,4 +275,83 @@ func mustDecode(t *testing.T, s string) []byte {
 	require.NoError(t, err)
 
 	return out
+}
+
+// A failure that waiting can cure (a reset, LOADING, any other answer of a store that is still starting) is tried again
+// until the bound; only a refused login and a failed TLS verification end the check at once. A check that ends at its
+// bound tells the last cause, not a timeout.
+func TestRunRetriesUntilTheBound(t *testing.T) {
+	t.Parallel()
+
+	reset := func() error { return &net.OpError{Op: "read", Err: syscall.ECONNRESET} }
+	loading := func() error {
+		return connectcheck.FailBecause(connectcheck.ClassOther, testError("LOADING Valkey is loading the dataset"))
+	}
+
+	tests := map[string]struct {
+		failure  func() error
+		want     string
+		wantNot  string
+		failures int32
+		tries    int32
+	}{
+		"reset, then ok inside the bound": {
+			failure: reset, failures: 3, tries: 4,
+			want: `level=INFO msg="connection check passed"`, wantNot: warnLevel,
+		},
+		"LOADING, then ok inside the bound": {
+			failure: loading, failures: 3, tries: 4,
+			want: `level=INFO msg="connection check passed"`, wantNot: warnLevel,
+		},
+		"wrong password: ends at once": {
+			failure: func() error { return connectcheck.Fail(connectcheck.ClassAuth) }, failures: -1, tries: 1,
+			want: `error=auth`, wantNot: "check passed",
+		},
+		"certificate refused: ends at once": {
+			failure: func() error { return connectcheck.Fail(connectcheck.ClassTLS) }, failures: -1, tries: 1,
+			want: `error=tls`, wantNot: "check passed",
+		},
+		"reset for ever: the bound ends it with the last cause": {
+			failure: reset, failures: -1, tries: -1,
+			want: `error=other`, wantNot: "error=timeout",
+		},
+		"LOADING for ever: the bound ends it with the last cause": {
+			failure: loading, failures: -1, tries: -1,
+			want: `error=other cause="the check failed (reply LOADING)"`, wantNot: "error=timeout",
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				var (
+					buf   = &syncBuffer{}
+					tries atomic.Int32
+				)
+
+				connectcheck.Run(logged(buf), []connectcheck.Target{{
+					Name: "c", Kind: kindValkey, Endpoint: endpoint, Bound: time.Minute, RetryEvery: time.Second,
+					Check: func(context.Context) error {
+						if n := tries.Add(1); tt.failures < 0 || n <= tt.failures {
+							return tt.failure()
+						}
+
+						return nil
+					},
+				}}, nil)
+
+				out := buf.String()
+				assert.Contains(t, out, tt.want)
+				assert.NotContains(t, out, tt.wantNot)
+				assert.Equal(t, 1, strings.Count(out, "connection=c"), "one result line")
+
+				if tt.tries > 0 {
+					assert.Equal(t, tt.tries, tries.Load())
+				} else {
+					assert.Greater(t, tries.Load(), int32(1), "tried again until the bound")
+				}
+			})
+		})
+	}
 }

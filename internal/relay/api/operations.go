@@ -469,9 +469,15 @@ func operationReadyz() *huma.Operation {
 }
 
 func operationStartupz() *huma.Operation {
-	return probeOperation("startupz", "/startupz", "Startup",
-		"200 once the first bootstrap round has ended, else 503 `{\"ready\": false, \"reason\": \"starting\"}`. "+
-			"Served by the relay runtime. No API key.", "starting")
+	return probeOperation(
+		"startupz",
+		"/startupz",
+		"Startup",
+		"200 once the first bootstrap round has ended and no connection that says `startup: wait` is awaited, else 503 "+
+			"`{\"ready\": false, \"reason\": \"starting\"}` (`waiting-for-connections` while such a connection is "+
+			"awaited). Served by the relay runtime. No API key.",
+		"starting|waiting-for-connections",
+	)
 }
 
 func operationPprof() *huma.Operation {

@@ -151,9 +151,14 @@ func (r *Readiness) Live() (int, model.LiveResponse) {
 	return http.StatusOK, model.LiveResponse{Live: true, Reason: ""}
 }
 
-// Started answers /startupz: 200 once the bootstrap snapshot is applied, and from then on.
+// Started answers /startupz: 200 once the bootstrap snapshot is applied, and from then on; 503 waiting-for-connections
+// while a connection that says startup: wait has not passed its start-up check (the start is not complete).
 func (r *Readiness) Started() (int, model.ReadyResponse) {
 	status := r.src.Status()
+	if status.StartWaiting {
+		return http.StatusServiceUnavailable, notReady(ReasonWaitingForConnections)
+	}
+
 	if status.Bootstrapped || status.Source.Runtime != nil && status.Source.Runtime.Snapshot > 0 {
 		r.started.Store(true)
 	}

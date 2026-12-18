@@ -13,9 +13,9 @@ curl -s http://localhost:1031/readyz
 
 | Endpoint | 200 | 503 |
 | --- | --- | --- |
-| `/livez` | `{"live": true}` while the process serves. Never depends on the bucket | never |
+| `/livez` | `{"live": true}` while the process serves. Never depends on the bucket | `{"live": false, "reason": "waiting-for-connections"}` only while a `startup: wait` connection has not passed its check |
 | `/readyz` | `{"ready": true, "state": "empty"}` (or `serving`, `degraded`) | `{"ready": false, "reason": "starting"}` (or `waiting-for-flag-sets`, `flag-source-unread`, `waiting-for-segment-stores`, `waiting-for-connections`, `shutting-down`) |
-| `/startupz` | `{"ready": true}` once the first bootstrap round has ended | `{"ready": false, "reason": "starting"}` |
+| `/startupz` | `{"ready": true}` once the first bootstrap round has ended and no `startup: wait` connection is awaited | `{"ready": false, "reason": "starting"}` (or `waiting-for-connections` while a `startup: wait` connection is awaited) |
 | `/health` | `{"initialized": true}`, always | never |
 | `/info` | The status of the relay, with a `config` section | never |
 
@@ -51,7 +51,7 @@ curl -s http://localhost:1031/readyz
   at most `timeouts.connect` of the connection (5 seconds when unset), and never beyond `startTimeout`. A store that is down counts as an outcome: it
   does not keep the relay out of rotation, and its segments answer by their failure policy. Set
   `segments.waitForStores: false` in the [bootstrap file](bootstrap-config.md#segments) to skip the wait.
-- `startup: skip` (the default, accepted on every connection type) does not wait: the start-up check only logs its line. A valkey or redis connection with `startup: wait` holds `/readyz` and `/livez` at 503 `waiting-for-connections` until its start-up check passed; when it did not pass inside `startTimeout` the relay exits with status 1 (`startup: fail` is gone: use `wait`).
+- `startup: skip` (the default, accepted on every connection type) does not wait: the start-up check only logs its line. A valkey or redis connection with `startup: wait` holds `/readyz`, `/livez` and `/startupz` at 503 `waiting-for-connections` until its start-up check passed (the check is tried again after every failure that waiting can cure: a refused connection, DNS, a timeout, a reset, `LOADING`, `CLUSTERDOWN` and any other answer; only a refused login and a failed TLS verification end the start at once, and the error names the last cause); when it did not pass inside `startTimeout` the relay exits with status 1 (`startup: fail` is gone: use `wait`).
 - Once ready the relay stays ready through any later bucket outage and serves the last known good content.
   Staleness shows in `/info` and the metrics, never in `/readyz`.
 - A relay with zero flag sets is ready (`empty`). A stale or missing object, a rejected flag, a degraded or pending
@@ -187,17 +187,20 @@ readinessProbe:
 
 What each probe is for:
 
-- `startupProbe` on `/startupz` is up as soon as the bootstrap file is applied. It does not wait for the sources: a
-  source that is never read ends the process itself at `startTimeout` (exit status 1).
+- `startupProbe` on `/startupz` is up as soon as the bootstrap file is applied and no `startup: wait` connection is
+  awaited. It does not wait for the sources: a source that is never read ends the process itself at `startTimeout`
+  (exit status 1). During a `startup: wait` it answers 503 like `/livez`, so `periodSeconds` times `failureThreshold`
+  must cover `startTimeout` plus a margin (`2 s` times `60` is `120 s`, enough for `startTimeout: 60s`).
 - `readinessProbe` on `/readyz` keeps a pod out of the Service until every flag source has been read once. At
   `startTimeout` (`1m`) the relay exits instead, counted from the moment the relay is built (after the bootstrap file is loaded, so the
   time to load it is not in it). The first dial of a segment store is bound by the same deadline; one that starts after
   it does not hold `/readyz`. The engine's first round can add a little.
-- `livenessProbe` on `/livez` never depends on a source.
+- `livenessProbe` on `/livez` never depends on a source. Its only 503 is the wait for a `startup: wait` connection, which the
+  startup probe covers.
 
 To keep the probes off the client port, define an `ops` listener and use its port (1032 here) in the same places.
 
-Use `/livez` for liveness: it never fails because the bucket is down, so a storage outage does not restart the
+Use `/livez` for liveness: it never fails because a bucket is down, so a storage outage does not restart the
 relay.
 
 ## Shutdown in Kubernetes
