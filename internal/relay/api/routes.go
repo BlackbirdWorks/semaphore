@@ -247,7 +247,6 @@ func (s *Server) addClientRoutes(routes *routeSet) {
 		s.flagSets(), s.services.Metrics, collectorEventLimit(s.settings.CollectorMaxEvents), traced).
 		WithLogEnabled(s.logger.Enabled)
 	cFlagChangeAPI := semaphore.NewAPIFlagChange(s.flagSets(), s.services.Metrics)
-	cFlagConfiguration := semaphore.NewAPIFlagConfiguration(s.flagSets(), s.services.Metrics, traced)
 	// /v1: the evaluation API
 	op := optionalKey(userAuth, operationAllFlags(api))
 	routes.raw(op, "/v1/allflags", helper.Handle(cAllFlags.Handler, debug), userAuth.HTTP())
@@ -268,17 +267,9 @@ func (s *Server) addClientRoutes(routes *routeSet) {
 		userAuth.HumaValidated(etag.Policy{}),
 	)
 
-	// the configuration is read through a POST (GO Feature Flag answers 304 to it): this route, and no other, names
-	// POST for the validator, so no other route can answer 304 to a POST
-	// the option list is a constant that the library accepts, so the error cannot happen; were it to, the zero policy
-	// (GET and HEAD) would answer the POST with a full body and never a 304, and TestConditionalRoutes_* would fail
-	readPOST, _ := etag.NewPolicy(etag.WithMethods(http.MethodPost))
-
-	configuration := optionalKey(userAuth, operationFlagConfiguration())
-	semaphore.BodyOpts(configuration, s.readTimeout, 0)
-	register(routes, configuration, cFlagConfiguration.Handle, userAuth.HumaValidated(readPOST))
-	setRequestBody(api, configuration.OperationID, jsonBody(api,
-		"List of flags to get the configuration from.", false, semaphore.FlagConfigurationRequest{}))
+	if s.settings.InProcessEvaluation {
+		s.addFlagConfigurationRoute(routes, userAuth, traced)
+	}
 
 	// /ofrep/v1: OpenFeature Remote Evaluation Protocol
 	routes.raw(
@@ -507,7 +498,9 @@ func OpenAPIJSON() ([]byte, error) {
 }
 
 // documentedSettings are the settings of the server that describes every endpoint.
-func documentedSettings() Settings { return Settings{Pprof: true, Swagger: true} }
+func documentedSettings() Settings {
+	return Settings{Pprof: true, Swagger: true, InProcessEvaluation: true}
+}
 
 // collectorLimit is the largest body of the data collector: the setting, or the default when it is not set.
 func collectorLimit(configured int64) int64 {
@@ -562,4 +555,23 @@ func (s *Server) addUsageRoutes(routes *routeSet, adminAuth middleware.KeyAuth) 
 	register(routes, operationUsageFlag(), read.Flag, adminAuth.Huma())
 	register(routes, operationUsageLast(), read.Last, adminAuth.Huma())
 	register(routes, operationUsageUnused(), read.Unused, adminAuth.Huma())
+}
+
+// addFlagConfigurationRoute registers POST /v1/flag/configuration, which the in-process providers of GO Feature Flag
+// read: it is not part of OFREP, so the route exists only when server.inProcessEvaluation is on. The body is bounded
+// like the other bodies of the API.
+func (s *Server) addFlagConfigurationRoute(routes *routeSet, userAuth middleware.KeyAuth, traced semaphore.Option) {
+	cFlagConfiguration := semaphore.NewAPIFlagConfiguration(s.flagSets(), s.services.Metrics, traced)
+
+	// the configuration is read through a POST (GO Feature Flag answers 304 to it): this route, and no other, names
+	// POST for the validator, so no other route can answer 304 to a POST
+	// the option list is a constant that the library accepts, so the error cannot happen; were it to, the zero policy
+	// (GET and HEAD) would answer the POST with a full body and never a 304, and TestConditionalRoutes_* would fail
+	readPOST, _ := etag.NewPolicy(etag.WithMethods(http.MethodPost))
+
+	configuration := optionalKey(userAuth, operationFlagConfiguration())
+	semaphore.BodyOpts(configuration, s.readTimeout, helper.MaxBodyBytes)
+	register(routes, configuration, cFlagConfiguration.Handle, userAuth.HumaValidated(readPOST))
+	setRequestBody(routes.api, configuration.OperationID, jsonBody(routes.api,
+		"List of flags to get the configuration from.", false, semaphore.FlagConfigurationRequest{}))
 }

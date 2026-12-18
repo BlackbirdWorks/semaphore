@@ -48,7 +48,7 @@ func TestBindBody_ReadFailure(t *testing.T) {
 
 			var target struct{}
 
-			err := helper.BindBody(req, &target)
+			err := helper.BindBody(httptest.NewRecorder(), req, &target)
 
 			var httpErr *helper.HTTPError
 			require.ErrorAs(t, err, &httpErr)
@@ -107,7 +107,7 @@ func TestBindBody_Limit(t *testing.T) {
 
 			var target struct{ A int }
 
-			err := helper.BindBody(req, &target)
+			err := helper.BindBody(httptest.NewRecorder(), req, &target)
 			if tt.wantStatus == 0 {
 				require.NoError(t, err)
 				assert.Equal(t, 1, target.A)
@@ -131,7 +131,7 @@ func TestBindBody_Limit(t *testing.T) {
 
 		var target struct{}
 
-		err := helper.BindBody(req, &target)
+		err := helper.BindBody(httptest.NewRecorder(), req, &target)
 
 		var httpErr *helper.HTTPError
 		require.ErrorAs(t, err, &httpErr)

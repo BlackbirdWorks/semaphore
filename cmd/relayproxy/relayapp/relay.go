@@ -346,6 +346,23 @@ type relay struct {
 	drainDelay  time.Duration
 }
 
+// startFailureCloseBound bounds the close of the streams of a start that failed.
+const startFailureCloseBound = time.Second
+
+// closeStreamsOfFailedStart closes the streams of a start that failed with a context that is alive (a cancelled one
+// would not wait for their workers), within [startFailureCloseBound]. Streams that do not stop in time are named in
+// one warning for the whole set: they end by themselves when their delivery returns.
+func closeStreamsOfFailedStart(ctx context.Context, streams *corehttp.Streams) {
+	closeCtx, endClose := context.WithTimeout(context.WithoutCancel(ctx), startFailureCloseBound)
+	defer endClose()
+
+	err := streams.Close(closeCtx)
+	if err != nil {
+		logctx.From(ctx).LogAttrs(ctx, slog.LevelWarn, "the streams did not stop before the bound of a failed start",
+			slog.Duration("bound", startFailureCloseBound), slogkit.Err(err))
+	}
+}
+
 // start builds the core, the streams and the server from the file and starts them. The core and the server run until
 // [relay.wait] stops them. It owns nothing when it returns an error.
 func start(ctx context.Context, cfg *bootstrap.Config, opts *Options) (*relay, error) {
@@ -381,9 +398,10 @@ func start(ctx context.Context, cfg *bootstrap.Config, opts *Options) (*relay, e
 	if err != nil {
 		cancel()
 
-		stopTelemetry(ctx, otelService)
+		// the streams close first, then the telemetry
+		closeStreamsOfFailedStart(ctx, streams)
 
-		_ = streams.Close(runCtx)
+		stopTelemetry(ctx, otelService)
 
 		return nil, fmt.Errorf("core: %w", err)
 	}
@@ -709,7 +727,10 @@ func (r *relay) reload(ctx context.Context, load func() (*bootstrap.Config, erro
 // drain keeps serving for the drain delay: it ends early when ctx ends (the second signal).
 func (r *relay) drain(ctx context.Context) {
 	if r.drainDelay <= 0 || ctx.Err() != nil {
-		return // no delay, or the shutdown is already a hard stop
+		// no delay, or the shutdown is already a hard stop: new streams are refused all the same
+		_ = r.streams.Drain(ctx, 0, nil)
+
+		return
 	}
 
 	r.log.LogAttrs(ctx, slog.LevelInfo, "shutdown: draining, still serving", slog.Duration("drainDelay", r.drainDelay))

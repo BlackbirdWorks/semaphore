@@ -4,6 +4,7 @@
 # exporters write their batches to @DIR@/features and @DIR@/tracking, which the tests read.
 version: 2
 server:
+  inProcessEvaluation: true
   listeners:
     - {name: api, address: ":1033"}
     - {name: ops, address: ":2033", role: ops}

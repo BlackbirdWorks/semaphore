@@ -576,7 +576,9 @@ func operationFlagConfiguration() *huma.Operation {
 		Summary: "Endpoint to poll if you want to get the configuration of the flags.",
 		Tags:    []string{tagEvaluation}, Security: securityAll(),
 		Description: "Making a **POST** request to the URL `/v1/flag/configuration` will give you the list of\n" +
-			"the flags to use them for local evaluation in your provider.",
+			"the flags to use them for local evaluation in your provider.\n\n" +
+			"The endpoint is not part of OFREP: the relay serves it only when `server.inProcessEvaluation` is true. " +
+			"The body is limited to 1 MiB.",
 		Responses: map[string]*huma.Response{statusKey(http.StatusNotModified): notModified()},
 		Errors:    []int{http.StatusInternalServerError},
 	}
