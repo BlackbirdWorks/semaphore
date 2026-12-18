@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"fmt"
 	"math/rand/v2"
+	"strconv"
 	"testing"
 	"text/template"
 	"time"
@@ -132,6 +133,16 @@ func TestFormatInCSV_identicalToCopy(t *testing.T) {
 
 					want, wantErr := referenceCSV(tmpl, reference)
 					got, err := event.FormatInCSV(tmpl)
+
+					if name == "method" && kind.name != "usage" {
+						// the copy of the event could not call the methods of the event (they have a pointer receiver),
+						// which the template check of the relay accepts: they now work, with the answer of the event
+						require.NoError(t, err, "event %d", i)
+						assert.Equal(t, event.GetKey()+";"+event.GetUserKey()+";"+strconv.FormatInt(event.GetCreationDate(), 10)+
+							";"+formattedDate(event.GetCreationDate()), string(got), "event %d", i)
+
+						continue
+					}
 
 					if wantErr != nil {
 						require.Error(t, err, "event %d", i)
