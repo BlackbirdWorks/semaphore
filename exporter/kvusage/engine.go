@@ -1,6 +1,7 @@
 package kvusage
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -295,7 +296,7 @@ func (e *Engine) flush(
 		var failed error
 
 		pending, failed = e.round(ctx, cfg, client, keys, pending, now, &state)
-		first = cmpErr(first, failed)
+		first = cmp.Or(first, failed)
 	}
 
 	e.noteDropped(ctx, state.lost)
@@ -420,7 +421,11 @@ func (e *Engine) round(
 		again, failure := e.sendSet(ctx, cfg, client, keys, name, now, state)
 		if again {
 			retry = append(retry, name)
-			first = cmpErr(first, failure)
+
+			// the first failure of the round is kept
+			if first == nil {
+				first = failure
+			}
 		}
 	}
 
@@ -551,14 +556,6 @@ func newFlushState(events []exporter.ExportableEvent, batch usagefold.Batch) flu
 	}
 
 	return state
-}
-
-func cmpErr(first, next error) error {
-	if first != nil {
-		return first
-	}
-
-	return next
 }
 
 // IsContextErr reports whether err is cancellation or deadline exceeded, useful for tests or adapters.

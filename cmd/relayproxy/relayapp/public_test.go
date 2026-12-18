@@ -5,6 +5,7 @@ import (
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"fmt"
+	"maps"
 	"net"
 	"net/http"
 	"slices"
@@ -44,10 +45,7 @@ func keysOf(t *testing.T, body, path string) []string {
 	var inner map[string]jsontext.Value
 	require.NoError(t, jsonv2.Unmarshal(doc[path], &inner, jsonkit.Lenient()))
 
-	keys := make([]string, 0, len(inner))
-	for key := range inner {
-		keys = append(keys, key)
-	}
+	keys := slices.AppendSeq(make([]string, 0, len(inner)), maps.Keys(inner))
 
 	slices.Sort(keys)
 

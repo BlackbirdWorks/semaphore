@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"math/rand/v2"
 	"slices"
 	"strings"
@@ -20,7 +21,6 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/kinesis/types"
 
 	"github.com/blackbirdworks/semaphore/exporter"
-	"github.com/blackbirdworks/semaphore/pkgs/awsbody"
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
@@ -342,12 +342,7 @@ func distinctCodes(failures []types.PutRecordsResultEntry) string {
 		set[code] = struct{}{}
 	}
 
-	codes := make([]string, 0, len(set))
-	for c := range set {
-		codes = append(codes, c)
-	}
-
-	slices.Sort(codes)
+	codes := slices.Sorted(maps.Keys(set))
 
 	return strings.Join(codes, ", ")
 }
@@ -397,7 +392,7 @@ func (e *Exporter) initializeProducer(ctx context.Context) error {
 	}
 
 	if e.client == nil {
-		e.client = kinesis.NewFromConfig(awsbody.Config(e.AwsConfig), e.KinesisOptions...)
+		e.client = kinesis.NewFromConfig(*e.AwsConfig, e.KinesisOptions...)
 	}
 
 	e.initDone = true

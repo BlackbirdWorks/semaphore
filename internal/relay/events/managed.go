@@ -1,6 +1,7 @@
 package events
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -108,7 +109,7 @@ func newManaged(
 		after:       sizes.after,
 		now:         sizes.now,
 		pipe:        def.Pipeline,
-		drain:       cmpOr(def.Pipeline.DrainTimeout, sizes.drain),
+		drain:       cmp.Or(def.Pipeline.DrainTimeout, sizes.drain),
 		def:         *def,
 		mgr:         mgr,
 		name:        entry,
@@ -204,15 +205,6 @@ type limits struct {
 // defaultMaxFlushBackoff is the longest pause between the flushes of a failing exporter when the retry has no
 // maximum backoff.
 const defaultMaxFlushBackoff = 30 * time.Second
-
-// cmpOr returns value, or def when value is zero.
-func cmpOr(value, def time.Duration) time.Duration {
-	if value != 0 {
-		return value
-	}
-
-	return def
-}
 
 // dropOverflow counts an event lost because the hand-off was full.
 func (m *managed) dropOverflow() {

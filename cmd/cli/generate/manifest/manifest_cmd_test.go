@@ -3,12 +3,12 @@ package manifest_test
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
 	"testing"
 
-	"github.com/pterm/pterm"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -17,14 +17,18 @@ import (
 )
 
 const (
-	infoManifestHasBeenCreated = "INFO: 🎉 Manifest has been created\n"
+	infoManifestHasBeenCreated = "  INFO    🎉 Manifest has been created\n"
 	flagConfigValid            = "--config=testdata/input/flag.goff.yaml"
 	flagManifestDest           = "--flag_manifest_destination"
 )
 
 func TestMain(m *testing.M) {
-	pterm.DisableStyling()
-	pterm.DisableColor()
+	err := os.Setenv("NO_COLOR", "1")
+	if err != nil {
+		_, _ = fmt.Fprintln(os.Stderr, err)
+
+		os.Exit(1)
+	}
 
 	m.Run()
 }
@@ -54,7 +58,7 @@ func TestManifestCmd(t *testing.T) {
 			args:             []string{"--config=testdata/input/flag-no-default.yaml"},
 			expectedManifest: "testdata/output/flag-no-default.json",
 			wantStdout:       infoManifestHasBeenCreated,
-			wantStderr:       "WARNING: flag ignored: no default value provided flag=test-flag\n",
+			wantStderr:       " WARNING  flag ignored: no default value provided flag=test-flag\n",
 			assertError:      assert.NoError,
 		},
 		{
@@ -62,7 +66,7 @@ func TestManifestCmd(t *testing.T) {
 			args:             []string{"--config=testdata/input/flag-no-variations.yaml"},
 			expectedManifest: "testdata/output/flag-no-variations.json",
 			wantStdout:       infoManifestHasBeenCreated,
-			wantStderr:       "ERROR: flag ignored: no variations provided flag=empty-flag\n",
+			wantStderr:       "  ERROR   flag ignored: no variations provided flag=empty-flag\n",
 			assertError:      assert.NoError,
 		},
 		{
@@ -124,8 +128,8 @@ func TestManifestCmd(t *testing.T) {
 				require.ErrorContains(t, err, tt.expectedError)
 			}
 
-			assert.Equal(t, tt.wantStdout, pterm.RemoveColorFromString(stdout.String()), "stdout is not expected")
-			assert.Equal(t, tt.wantStderr, pterm.RemoveColorFromString(stderr.String()), "stderr is not expected")
+			assert.Equal(t, tt.wantStdout, stdout.String(), "stdout is not expected")
+			assert.Equal(t, tt.wantStderr, stderr.String(), "stderr is not expected")
 
 			if tt.expectedManifest != "" {
 				wantManifest, readFileErr := os.ReadFile(tt.expectedManifest)

@@ -1,6 +1,7 @@
 package events
 
 import (
+	"cmp"
 	"context"
 	"log/slog"
 	"maps"
@@ -244,7 +245,7 @@ func (d *Dispatcher) launch(ctx context.Context, def *ExporterDef) *managed {
 	// the pause between the flushes of a failing exporter grows up to the longest retry wait, on the dispatcher clock
 	mgrCfg := def.Config
 	mgrCfg.Now = d.cfg.Now
-	mgrCfg.MaxFlushBackoff = cmpOr(def.Pipeline.Retry.MaxBackoff, defaultMaxFlushBackoff)
+	mgrCfg.MaxFlushBackoff = cmp.Or(def.Pipeline.Retry.MaxBackoff, defaultMaxFlushBackoff)
 
 	mgr := d.cfg.NewManager(def.Name, mgrCfg, d.cfg.Logger.With(slog.String("exporter", def.Name)))
 	mgr.Start()

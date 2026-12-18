@@ -357,7 +357,14 @@ func TestFormatEventInJSON(t *testing.T) {
 func TestDefaultTemplatesFor(t *testing.T) {
 	t.Parallel()
 
-	usage := exporter.NewUsageEvent("set", "flag", 1, time.Time{}, time.Time{}, time.Time{})
+	usage := exporter.NewUsageEvent(&exporter.UsageEventParams{
+		FlagSet:     "set",
+		Key:         "flag",
+		Count:       1,
+		LastUsed:    time.Time{},
+		WindowStart: time.Time{},
+		WindowEnd:   time.Time{},
+	})
 
 	tests := []struct {
 		event        exporter.ExportableEvent

@@ -1,6 +1,7 @@
 package stream
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"log/slog"
@@ -332,7 +333,7 @@ func (l *Limiter) Drain(
 	}
 	l.mu.Unlock()
 
-	slices.SortFunc(order, func(a, b scheduled) int { return int(a.at - b.at) })
+	slices.SortFunc(order, func(a, b scheduled) int { return cmp.Compare(a.at, b.at) })
 
 	var elapsed time.Duration
 

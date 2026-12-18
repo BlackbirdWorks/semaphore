@@ -22,7 +22,6 @@ import (
 	"github.com/aws/smithy-go/encoding/json"
 
 	"github.com/blackbirdworks/semaphore/exporter"
-	"github.com/blackbirdworks/semaphore/pkgs/awsbody"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
@@ -356,7 +355,7 @@ func (e *Exporter) initClient(ctx context.Context) error {
 			e.AwsConfig = &cfg
 		}
 
-		e.client = redshiftdata.NewFromConfig(awsbody.Config(e.AwsConfig), e.RedshiftOptions...)
+		e.client = redshiftdata.NewFromConfig(*e.AwsConfig, e.RedshiftOptions...)
 	}
 
 	e.initDone = true

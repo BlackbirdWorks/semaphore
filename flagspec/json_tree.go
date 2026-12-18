@@ -2,6 +2,7 @@ package flagspec
 
 import (
 	"bytes"
+	"cmp"
 	"crypto/sha256"
 	"encoding/json/jsontext"
 	"errors"
@@ -184,16 +185,7 @@ func decodeMappingChunks(root *yaml.Node, out any) error {
 }
 
 func sortFlagEntries(entries []FlagEntry) {
-	slices.SortFunc(entries, func(a, b FlagEntry) int {
-		switch {
-		case a.Name < b.Name:
-			return -1
-		case a.Name > b.Name:
-			return 1
-		default:
-			return 0
-		}
-	})
+	slices.SortFunc(entries, func(a, b FlagEntry) int { return cmp.Compare(a.Name, b.Name) })
 }
 
 func (t *FlagsTree) readJSONEntries(entries []FlagEntry) (Flags, []int, error) {

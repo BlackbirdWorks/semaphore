@@ -1,4 +1,4 @@
-package awsbody_test
+package awsanswer
 
 import (
 	"bytes"
@@ -9,10 +9,10 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 )
 
-func s3Scenario() scenario {
-	return scenario{
-		name: "S3 PutObject", protocol: "application/xml", response: "<PutObjectResult/>",
-		call: func(ctx context.Context, cfg aws.Config, body []byte) error {
+func s3Scenario() Scenario {
+	return Scenario{
+		Name: "S3 PutObject", Protocol: "application/xml", Response: "<PutObjectResult/>",
+		Call: func(ctx context.Context, cfg aws.Config, body []byte) error {
 			client := s3.NewFromConfig(cfg, func(opts *s3.Options) { opts.UsePathStyle = true })
 
 			_, err := client.PutObject(ctx, &s3.PutObjectInput{

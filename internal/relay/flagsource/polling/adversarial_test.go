@@ -3,6 +3,7 @@ package polling_test
 import (
 	"context"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"os"
 	"path"
@@ -339,10 +340,7 @@ func (s *advStore) ids() []int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	out := make([]int, 0, len(s.pending))
-	for id := range s.pending {
-		out = append(out, id)
-	}
+	out := slices.AppendSeq(make([]int, 0, len(s.pending)), maps.Keys(s.pending))
 
 	slices.Sort(out)
 

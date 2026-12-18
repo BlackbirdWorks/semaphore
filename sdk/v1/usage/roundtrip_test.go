@@ -23,7 +23,14 @@ const (
 )
 
 func rec(set, key string, count int64, used time.Time) *exporter.UsageEvent {
-	return exporter.NewUsageEvent(set, key, count, used, used.Add(-time.Minute), used)
+	return exporter.NewUsageEvent(&exporter.UsageEventParams{
+		FlagSet:     set,
+		Key:         key,
+		Count:       count,
+		LastUsed:    used,
+		WindowStart: used.Add(-time.Minute),
+		WindowEnd:   used,
+	})
 }
 
 func roundTripRecords() []*exporter.UsageEvent {

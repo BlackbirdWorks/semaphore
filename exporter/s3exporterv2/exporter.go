@@ -17,7 +17,6 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/filebatch"
-	"github.com/blackbirdworks/semaphore/pkgs/awsbody"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 )
@@ -114,7 +113,7 @@ func (f *Exporter) initializeUploader(ctx context.Context) error {
 		f.AwsConfig = &cfg
 	}
 
-	client := s3.NewFromConfig(awsbody.Config(f.AwsConfig), f.S3ClientOptions...)
+	client := s3.NewFromConfig(*f.AwsConfig, f.S3ClientOptions...)
 	f.s3Uploader = transfermanager.New(client)
 	f.initDone = true
 

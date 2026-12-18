@@ -72,7 +72,14 @@ exporters:
 			ctx := logctx.With(t.Context(), logger)
 
 			require.Error(t, defs[0].Config.Exporter.Export(ctx,
-				[]exporter.ExportableEvent{exporter.NewUsageEvent("s", "the-flag", 3, used, used, used)}))
+				[]exporter.ExportableEvent{exporter.NewUsageEvent(&exporter.UsageEventParams{
+					FlagSet:     "s",
+					Key:         usageTheFlag,
+					Count:       3,
+					LastUsed:    used,
+					WindowStart: used,
+					WindowEnd:   used,
+				})}))
 
 			lines := logs.FilterMessageSnippet("kept for the next flush").All()
 			require.Len(t, lines, 1)

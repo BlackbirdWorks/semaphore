@@ -16,11 +16,9 @@ import (
 	"strings"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/pkgs/validate"
 )
-
-// nameRE is the rule for every name: connections, exporters, notifiers and listeners.
-var nameRE = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
 
 var (
 	envNameRE   = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
@@ -94,8 +92,8 @@ func (v *validator) name(path, name string) {
 	switch {
 	case name == "default":
 		v.failf(path, ErrReservedName, "%q is reserved", name)
-	case !nameRE.MatchString(name):
-		v.failf(path, ErrInvalidName, "names match %s", nameRE.String())
+	case !flagspec.ValidName(name):
+		v.failf(path, ErrInvalidName, "names match %s", flagspec.NamePattern)
 	}
 }
 

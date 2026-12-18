@@ -2,6 +2,7 @@ package events_test
 
 import (
 	"context"
+	"maps"
 	"slices"
 	"testing"
 	"time"
@@ -126,10 +127,7 @@ func TestCollector(t *testing.T) {
 		"semaphore_notifier_changes_total", "semaphore_notifier_queued_changes",
 	}
 
-	names := make([]string, 0, len(metrics))
-	for name := range metrics {
-		names = append(names, name)
-	}
+	names := slices.AppendSeq(make([]string, 0, len(metrics)), maps.Keys(metrics))
 
 	slices.Sort(names)
 	assert.Equal(t, wantNames, names)

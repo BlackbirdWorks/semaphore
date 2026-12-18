@@ -3,6 +3,7 @@ package dto
 import (
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -147,12 +148,7 @@ func messageLine(msg string) (int, string, bool) {
 
 // render lists the messages of the first flags of the file, each with its flag, and the number of the other flags.
 func (o *flagOwners) render(msgs []namedMessage, flags map[int]struct{}) []string {
-	order := make([]int, 0, len(flags))
-	for index := range flags {
-		order = append(order, index)
-	}
-
-	slices.Sort(order)
+	order := slices.Sorted(maps.Keys(flags))
 
 	shown := map[int]struct{}{}
 	for _, index := range order[:min(len(order), maxNamedFlags)] {

@@ -23,7 +23,14 @@ var errLost = errors.New("connection lost")
 func usageAt(now time.Time, flagSet, key string, count int64) *exporter.UsageEvent {
 	used := now.Add(-time.Minute)
 
-	return exporter.NewUsageEvent(flagSet, key, count, used, used, used)
+	return exporter.NewUsageEvent(&exporter.UsageEventParams{
+		FlagSet:     flagSet,
+		Key:         key,
+		Count:       count,
+		LastUsed:    used,
+		WindowStart: used,
+		WindowEnd:   used,
+	})
 }
 
 func asEvents(records ...*exporter.UsageEvent) []exporter.ExportableEvent {
@@ -943,7 +950,14 @@ func TestEngine_Export_Edges(t *testing.T) {
 		used := time.Now().UTC().Add(-time.Minute)
 
 		require.NoError(t, kvusage.New().Export(t.Context(), cfg,
-			asEvents(exporter.NewUsageEvent("s", "a", 1, used, used, used))))
+			asEvents(exporter.NewUsageEvent(&exporter.UsageEventParams{
+				FlagSet:     "s",
+				Key:         "a",
+				Count:       1,
+				LastUsed:    used,
+				WindowStart: used,
+				WindowEnd:   used,
+			}))))
 		assert.NotEmpty(t, client.hashes)
 	})
 

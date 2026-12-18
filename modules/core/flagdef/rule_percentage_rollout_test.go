@@ -2,6 +2,7 @@ package flagdef_test
 
 import (
 	"fmt"
+	"maps"
 	"slices"
 	"testing"
 
@@ -28,12 +29,7 @@ func legacyEvaluate(percentages map[string]float64, sumOrder []string, key, flag
 
 	hash := evalcore.BuildHash(flagName, key, uint32(sum*flagdef.PercentageMultiplier))
 
-	names := make([]string, 0, len(percentages))
-	for n := range percentages {
-		names = append(names, n)
-	}
-
-	slices.Sort(names)
+	names := slices.Sorted(maps.Keys(percentages))
 
 	start := 0.0
 	for _, name := range slices.Backward(names) {
@@ -70,10 +66,7 @@ func permutations(names []string) [][]string {
 func assertRolloutMatchesLegacy(t *testing.T, r *flagdef.Rule, percentages map[string]float64) {
 	t.Helper()
 
-	names := make([]string, 0, len(percentages))
-	for n := range percentages {
-		names = append(names, n)
-	}
+	names := slices.AppendSeq(make([]string, 0, len(percentages)), maps.Keys(percentages))
 
 	slices.Sort(names)
 	orders := permutations(names)

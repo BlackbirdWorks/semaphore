@@ -33,7 +33,14 @@ func (c *testClock) Now() time.Time { return time.Unix(0, c.ns.Load()).UTC() }
 func (c *testClock) Advance(d time.Duration) { c.ns.Add(int64(d)) }
 
 func usageEvent(set, flag string, count int64, lastUsed time.Time) *exporter.UsageEvent {
-	return exporter.NewUsageEvent(set, flag, count, lastUsed, lastUsed.Add(-time.Minute), lastUsed)
+	return exporter.NewUsageEvent(&exporter.UsageEventParams{
+		FlagSet:     set,
+		Key:         flag,
+		Count:       count,
+		LastUsed:    lastUsed,
+		WindowStart: lastUsed.Add(-time.Minute),
+		WindowEnd:   lastUsed,
+	})
 }
 
 // The kinds of a [call].

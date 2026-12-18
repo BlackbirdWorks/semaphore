@@ -3,7 +3,6 @@ package flagdata
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"regexp"
 )
 
 // Names of the virtual connection and of the channel of the objects of a generation.
@@ -15,9 +14,6 @@ const (
 	// Channel is the channel of every generation.
 	Channel = "computed"
 )
-
-// nameRE is the rule for the name of a flag set and of an object.
-var nameRE = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
 
 // objectName is the name of a flag or segments object: stable, valid, and different for different content at one
 // location, so that two flag sets that hold two versions of a file never share a name.
