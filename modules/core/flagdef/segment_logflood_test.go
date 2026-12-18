@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -62,15 +63,27 @@ func TestQueryContext_LookupSegments_RequestEndsDuringTheCall(t *testing.T) {
 	}
 }
 
+// panicCapsProvider is a provider whose Capabilities panics: the one method of a provider that no call recovers.
+type panicCapsProvider struct{}
+
+func (panicCapsProvider) Contains(context.Context, []segment.Lookup) error { return nil }
+
+func (panicCapsProvider) Capabilities() segment.Capabilities { panic("capabilities crashed") }
+
 // A store that fails, and a query that cannot be evaluated, are logged within the budget of failures of the Service:
-// a caller or a down store cannot fill the log with one line for each evaluation.
+// a caller or a down store cannot fill the log with one line for each evaluation. The clock is pinned, so no row
+// depends on the time the loop takes; the rows share it and run one after the other.
 func TestQueryContext_SegmentFailures_AreBoundedByTheBudget(t *testing.T) {
 	t.Parallel()
 
 	const evaluations = 100
 
+	ended, end := context.WithCancel(context.Background())
+	end()
+
 	tests := []struct {
 		provider segment.Provider
+		reqCtx   context.Context //nolint:containedctx // the request context of the evaluation
 		attrs    map[string]any
 		name     string
 		query    string
@@ -98,30 +111,91 @@ func TestQueryContext_SegmentFailures_AreBoundedByTheBudget(t *testing.T) {
 			provider: segment.NewMemoryProvider(map[string][]string{segBeta: {keyAlice}}),
 			wantLog:  logJSONLogicError,
 		},
+		{
+			name: "jsonlogic: a provider that panics outside its calls", query: jsonInclude,
+			provider: panicCapsProvider{}, reqCtx: ended, wantLog: "panic recovered while evaluating query",
+		},
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
+	clocktest.Isolated(t, func(t *testing.T, control *clocktest.Control) {
+		t.Helper()
 
+		for _, tt := range tests {
 			var buf syncBuffer
 
 			svc := flagdef.NewService(flagdef.WithLogger(slog.New(slog.NewTextHandler(&buf, nil))))
 			flag := onOffFlag(queryRule("r", tt.query))
-			require.NoError(t, flag.IsValid(svc))
+			require.NoError(t, flag.IsValid(svc), tt.name)
 
 			builder := ffcontext.NewEvaluationContextBuilder(keyAlice)
 			for key, value := range tt.attrs {
 				builder.AddCustom(key, value)
 			}
 
-			for range evaluations {
-				_, _ = flag.Value("f", builder.Build(), flagdef.Context{Service: svc, Segments: tt.provider})
+			evaluate := func(count int) {
+				for range count {
+					_, _ = flag.Value("f", builder.Build(),
+						flagdef.Context{Service: svc, Segments: tt.provider, RequestContext: tt.reqCtx})
+				}
 			}
 
-			assert.Equal(t, 5, strings.Count(buf.String(), tt.wantLog), "the budget of one second")
-		})
+			evaluate(evaluations)
+
+			assert.Equal(t, 5, strings.Count(buf.String(), tt.wantLog), "%s: the budget of one second", tt.name)
+
+			control.StepElapsed(time.Second)
+			evaluate(1)
+
+			assert.Equal(t, 6, strings.Count(buf.String(), tt.wantLog), "%s: the next second", tt.name)
+			assert.Contains(t, buf.String(), "suppressed=95", tt.name)
+		}
+	})
+}
+
+// The window of the budget opens at the first failure it admits and lasts one second of elapsed time: 999 ms is the
+// same window, 1000 ms a new one, and every failure is either logged or counted in the line that opens the next window.
+func TestQueryContext_FailureBudget_Windows(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name           string
+		first          int
+		step           time.Duration
+		second         int
+		wantLines      int
+		wantSuppressed int
+	}{
+		{name: "999 ms stays in the window", first: 8, step: 999 * time.Millisecond, second: 3, wantLines: 5},
+		{name: "1000 ms opens a new window", first: 8, step: time.Second, second: 3, wantLines: 8, wantSuppressed: 3},
+		{
+			name: "a thousand in one window and one in the next", first: 1000, step: time.Second, second: 1,
+			wantLines: 6, wantSuppressed: 995,
+		},
 	}
+
+	clocktest.Isolated(t, func(t *testing.T, control *clocktest.Control) {
+		t.Helper()
+
+		for _, tt := range tests {
+			logs := &lockedLog{}
+			svc := flagdef.NewService(flagdef.WithLogger(slog.New(slog.NewJSONHandler(logs, nil))))
+
+			_ = failures(svc, logs, tt.first)
+
+			control.StepElapsed(tt.step)
+
+			lines := failures(svc, logs, tt.second)
+
+			require.Len(t, lines, tt.wantLines, tt.name)
+
+			if tt.wantSuppressed > 0 {
+				assert.Contains(t, logs.String(), `"suppressed":`+strconv.Itoa(tt.wantSuppressed), tt.name)
+
+				// nothing is lost: what was logged and what the lines say was left out make the failures
+				assert.Equal(t, tt.first+tt.second, len(lines)+tt.wantSuppressed, tt.name)
+			}
+		}
+	})
 }
 
 // The second of the budget is elapsed time: a system clock that is set back does not mute the log until the date
