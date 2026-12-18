@@ -83,3 +83,67 @@ func TestPoolRegistry_SlowOpeningBlocksOnlyItsOwnURI(t *testing.T) {
 	registry.ReleasePool(t.Context(), uriOf(slow))
 	assert.NotNil(t, registry)
 }
+
+// The last release of a URI closes its pool, and the close waits for the connections in use. Meanwhile a call for
+// another URI does not wait for it (the lock is not held across the close), and the release ends when the connection
+// comes back.
+func TestPoolRegistry_ReleaseWaitsForConnectionsWithoutHoldingOtherURIs(t *testing.T) {
+	t.Parallel()
+
+	busy, healthy := pgfake.New(t), pgfake.New(t)
+	registry := postgresqlretriever.NewPoolRegistry()
+
+	pool, err := registry.GetPool(t.Context(), uriOf(busy))
+	require.NoError(t, err)
+
+	conn, err := pool.Acquire(t.Context())
+	require.NoError(t, err)
+
+	released := make(chan struct{})
+
+	go func() {
+		defer close(released)
+
+		registry.ReleasePool(t.Context(), uriOf(busy))
+	}()
+
+	bound := time.After(30 * time.Second) // only the bound of a failing run
+
+	// the pool refuses new connections once its close began: the release is inside the close from here on
+	for {
+		extra, acquireErr := pool.Acquire(t.Context())
+		if acquireErr != nil {
+			break
+		}
+
+		extra.Release()
+	}
+
+	other := make(chan error, 1)
+
+	go func() {
+		_, getErr := registry.GetPool(t.Context(), uriOf(healthy))
+		if getErr == nil {
+			registry.ReleasePool(t.Context(), uriOf(healthy))
+		}
+
+		other <- getErr
+	}()
+
+	select {
+	case getErr := <-other:
+		require.NoError(t, getErr)
+	case <-bound:
+		conn.Release() // lets the failing run end
+		require.FailNow(t, "a call for another database waited for the close of a pool")
+	}
+
+	select {
+	case <-released:
+		require.FailNow(t, "the pool closed with a connection in use")
+	default:
+	}
+
+	conn.Release()
+	<-released
+}

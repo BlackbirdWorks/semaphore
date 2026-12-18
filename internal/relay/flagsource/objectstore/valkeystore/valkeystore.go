@@ -112,15 +112,20 @@ func New(cfg *Config) (*Store, error) {
 func (*Store) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte("ValkeyStore{}")) }
 
 // Close closes the client, when one was made.
+//
+// The client closes without the lock: its Close waits for the commands in flight, and a read must not wait for it.
 func (s *Store) Close(context.Context) error {
 	s.mu.Lock()
-	defer s.mu.Unlock()
 
 	s.closed = true
 
-	if s.client != nil {
-		s.client.Close()
-		s.client = nil
+	client := s.client
+	s.client = nil
+
+	s.mu.Unlock()
+
+	if client != nil {
+		client.Close()
 	}
 
 	return nil
@@ -261,23 +266,29 @@ func (s *Store) makeClient(ctx context.Context, call *dialCall) {
 	}
 
 	s.mu.Lock()
-	defer s.mu.Unlock()
 
 	s.dialing = nil
+
+	loser := false
 
 	switch {
 	case err != nil:
 		call.err = err
 	case s.closed:
-		client.Close()
-
+		loser = true
 		call.err = ErrUnavailable
 	default:
 		s.client = client
 		call.client = client
 	}
 
+	s.mu.Unlock()
 	close(call.done)
+
+	// the client of a store that closed meanwhile closes without the lock, after the waiters were released
+	if loser {
+		client.Close()
+	}
 }
 
 // connection is the client of the store, as a value that a read passes on.

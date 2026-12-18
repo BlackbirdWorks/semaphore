@@ -169,7 +169,7 @@ func (r *Rule) validateStepSegments(svc *Service, isDefault bool) error {
 
 // warnUndefinedSegments logs a warning for each segment of the rule that the Service does not define: it matches
 // nobody. Nothing is logged when the Service has no segment definitions at all.
-func (s *Service) warnUndefinedSegments(rule *Rule, index int, ev *parser.Evaluator) {
+func (s *Service) warnUndefinedSegments(ctx context.Context, rule *Rule, index int, ev *parser.Evaluator) {
 	if s.segments == nil {
 		return
 	}
@@ -177,7 +177,7 @@ func (s *Service) warnUndefinedSegments(rule *Rule, index int, ev *parser.Evalua
 	for _, term := range s.queryTerms(rule, ev) {
 		if !s.segments.Has(term.Name) {
 			s.logger.LogAttrs(
-				context.Background(),
+				ctx,
 				slog.LevelWarn,
 				"the rule uses a segment that is not defined: it matches nobody",
 				slog.String("rule", ruleLabel(index, rule)),

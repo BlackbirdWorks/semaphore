@@ -130,7 +130,7 @@ func TestValidateSegments(t *testing.T) {
 		{
 			name: "a bad missingKey",
 			segments: []flagspec.SegmentDefinition{
-				dynamic(func(s *flagspec.SegmentDefinition) { s.MissingKey = "empty" }),
+				dynamic(func(s *flagspec.SegmentDefinition) { s.MissingKey = nameEmpty }),
 			},
 			wantPath: "segments[0].missingKey",
 			wantText: "is not notMember or unknown",

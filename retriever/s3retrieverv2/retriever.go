@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"sync"
 	"sync/atomic"
 
@@ -15,9 +14,10 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 
 	"github.com/blackbirdworks/semaphore/internal/folderloader"
-	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/retriever"
+	"github.com/blackbirdworks/semaphore/retriever/shared"
 )
 
 var (
@@ -50,7 +50,6 @@ type Retriever struct {
 	// loader is the folder mode engine, set by Init (nil in single file mode). It is atomic so
 	// that OutputFormat can read it without waiting for a Retrieve holding mu.
 	loader atomic.Pointer[folderloader.Loader]
-	logger *slog.Logger
 	// status is read by Status without the mutex: a Retrieve holds it for the whole download.
 	status atomic.Pointer[statusValue]
 	// Pattern is an optional glob (see path.Match) matched against the file name only (the last
@@ -84,12 +83,11 @@ type Retriever struct {
 
 // Init is initializing the retriever to start fetching the flags configuration.
 // Calling it again keeps the cache of the folder mode only if the folder settings (Bucket, Prefix,
-// Pattern, Recursive) and the logger are unchanged, otherwise it starts clean.
+// Pattern, Recursive) are unchanged, otherwise it starts clean.
 // The S3 clients are only built once: AwsConfig and S3ClientOptions changed after a first Init
 // are ignored until Shutdown.
 func (s *Retriever) Init(ctx context.Context, _ *string) error {
 	ctx = nilguard.ContextOrBackground(ctx)
-	logger := logctx.From(ctx)
 
 	s.status.Store(&statusValue{retriever.RetrieverNotReady})
 
@@ -103,12 +101,10 @@ func (s *Retriever) Init(ctx context.Context, _ *string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	s.logger = logger
-
 	s.mode = singleFileMode
 	if s.Item == "" {
 		s.mode = folderMode
-		s.initLoader(logger)
+		s.initLoader()
 	} else {
 		s.loader.Store(nil)
 	}
@@ -188,7 +184,7 @@ func (s *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 
 // downloadObject fetches the content of a single object, with the ETag of the downloaded version.
 func downloadObject(ctx context.Context, d DownloaderAPI, bucket, key string) ([]byte, string, error) {
-	writerAt := types.NewWriteAtBuffer([]byte{})
+	writerAt := &limitedBuffer{buf: types.NewWriteAtBuffer([]byte{}), limit: shared.MaxBodyBytes}
 
 	out, err := d.DownloadObject(ctx, &transfermanager.DownloadObjectInput{
 		Bucket:   aws.String(bucket),
@@ -199,7 +195,28 @@ func downloadObject(ctx context.Context, d DownloaderAPI, bucket, key string) ([
 		return nil, "", fmt.Errorf("S3 downloader: %w", err)
 	}
 
-	return writerAt.Bytes(), aws.ToString(out.ETag), nil
+	return writerAt.buf.Bytes(), aws.ToString(out.ETag), nil
+}
+
+// limitedBuffer is the buffer that the downloader writes the object into, which refuses a byte at or past limit: an
+// object longer than limit is a [boundedio.LimitError], the error that the other retrievers give for a long body.
+type limitedBuffer struct {
+	buf   *types.WriteAtBuffer
+	limit int64
+}
+
+// WriteAt writes p at off, unless the write ends past the limit.
+func (b *limitedBuffer) WriteAt(p []byte, off int64) (int, error) {
+	if off >= 0 && off > b.limit-int64(len(p)) {
+		return 0, &boundedio.LimitError{Limit: b.limit}
+	}
+
+	n, err := b.buf.WriteAt(p, off)
+	if err != nil {
+		return n, fmt.Errorf("write the downloaded object: %w", err)
+	}
+
+	return n, nil
 }
 
 // OutputFormat declares the format of the bytes returned by Retrieve.
@@ -233,10 +250,10 @@ func (s *Retriever) SetLister(lister ListerAPI) {
 
 // initLoader creates the folder loader, or keeps the current one if the settings did not change.
 // The caller must hold s.mu.
-func (s *Retriever) initLoader(logger *slog.Logger) {
+func (s *Retriever) initLoader() {
 	s.loader.Store(folderloader.Reuse(s.loader.Load(), &s3Store{r: s}, &folderloader.Options{
 		Prefix: s.Prefix, Pattern: s.Pattern, Recursive: s.Recursive,
-		Logger: logger, Location: s.Bucket, LocationKey: "bucket", Provider: "S3",
+		Location: s.Bucket, LocationKey: "bucket", Provider: "S3",
 	}))
 }
 

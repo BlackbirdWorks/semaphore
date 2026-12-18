@@ -19,6 +19,7 @@ import (
 const table = "usage"
 
 var errTask = errors.New("task failed")
+var errCancelCause = errors.New("shutting down")
 
 // unprocessedClient answers every BatchGetItem with the keys it was sent as unprocessed, and counts the calls.
 type unprocessedClient struct {
@@ -95,6 +96,21 @@ func TestReader_GetChunkStopsWithItsContext(t *testing.T) {
 	defer cancel()
 
 	client := &unprocessedClient{onCall: func(int) { cancel() }}
+	reader := dynamoitems.Reader{Client: client, Table: table}
+
+	err := reader.GetChunk(ctx, oneKey(), true, func(dynamoitems.Item) {})
+	require.ErrorIs(t, err, context.Canceled)
+	assert.Equal(t, 1, client.calls)
+}
+
+// A context cancelled with a cause of its own still gives [context.Canceled] from the retry wait, as it always did.
+func TestReader_GetChunkWaitKeepsTheContextErrorWithACause(t *testing.T) {
+	t.Parallel()
+
+	ctx, cancel := context.WithCancelCause(t.Context())
+	defer cancel(nil)
+
+	client := &unprocessedClient{onCall: func(int) { cancel(errCancelCause) }}
 	reader := dynamoitems.Reader{Client: client, Table: table}
 
 	err := reader.GetChunk(ctx, oneKey(), true, func(dynamoitems.Item) {})

@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io"
 	"net/http"
 	"sync"
 
@@ -12,7 +11,9 @@ import (
 	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
 
+	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
 	"github.com/blackbirdworks/semaphore/retriever"
+	"github.com/blackbirdworks/semaphore/retriever/shared"
 )
 
 // Retriever is a configuration struct for a Google Cloud Storage retriever.
@@ -98,7 +99,7 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 	}
 
 	// Read all contents from the Reader.
-	content, err := io.ReadAll(reader)
+	content, err := boundedio.Read(reader, shared.MaxBodyBytes)
 	if err != nil {
 		return nil,
 			fmt.Errorf(

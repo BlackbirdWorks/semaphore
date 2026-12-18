@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
-	"os"
 	"sync"
 	"time"
 
@@ -282,7 +281,7 @@ func (r *Retriever) readFile(path string) ([]byte, error) {
 		return content, nil
 	}
 
-	content, err := os.ReadFile(path)
+	content, err := shared.ReadFile(nil, path)
 	if err != nil {
 		return nil, fmt.Errorf("reading %s: %w", path, err)
 	}

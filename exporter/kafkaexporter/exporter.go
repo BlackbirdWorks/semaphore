@@ -31,6 +31,9 @@ var ErrClosed = errors.New("kafka exporter is closed")
 
 var errNoContext = errors.New("the sarama producer takes no context")
 
+// errDialAborted is what the callers that wait for a dial get when the dial ended without a result (a panic).
+var errDialAborted = errors.New("producer: the dial did not finish")
+
 var _ exporter.Exporter = &Exporter{}
 
 // Settings contains Kafka-specific configurations needed for message creation.
@@ -48,6 +51,7 @@ type Exporter struct {
 	// can continue the trace. The zero value (tracing off) adds no span and no header.
 	Tracing tracing.Providers
 	sender  sarama.SyncProducerContext
+	dialing *dialCall
 	// Format is the output format for the message value.
 	// The only available format right now is JSON, and this field provided for future usage.
 	// Default: JSON
@@ -57,7 +61,7 @@ type Exporter struct {
 	Settings Settings
 	// sending is held for reading by every send in flight; Close takes it for writing, so it waits for them.
 	sending sync.RWMutex
-	// mu guards sender and closed.
+	// mu guards sender, dialing and closed.
 	mu sync.Mutex
 	// closed is set when Close began: Export refuses to start.
 	closed bool
@@ -73,7 +77,7 @@ func (e *Exporter) Export(
 	ctx context.Context,
 	events []exporter.ExportableEvent,
 ) error {
-	err := e.ensureProducer()
+	err := e.ensureProducer(ctx)
 	if err != nil {
 		return fmt.Errorf("writer: %w", err)
 	}
@@ -214,25 +218,85 @@ func (e *Exporter) send(ctx context.Context, messages []*sarama.ProducerMessage)
 	return nil
 }
 
-// ensureProducer creates the producer at the first use; it refuses once Close began.
-func (e *Exporter) ensureProducer() error {
+// dialCall is the one dial in flight: the callers that come meanwhile wait on done.
+type dialCall struct {
+	err  error
+	done chan struct{}
+}
+
+// ensureProducer creates the producer at the first use; it refuses once Close began. The lock is held to read and to
+// set the producer, never while the dial runs: a broker that does not answer must not hold [Exporter.Close]. One dial
+// is in flight at a time: the other callers wait for its result (or for their context). When Close came during the
+// dial, the producer made is closed and never stored.
+func (e *Exporter) ensureProducer(ctx context.Context) error {
+	for {
+		step := e.claim()
+
+		switch {
+		case step.err != nil:
+			return step.err
+		case step.ready:
+			return nil
+		case step.owner:
+			return e.dialProducer(step.call, step.addresses, step.config)
+		}
+
+		select {
+		case <-step.call.done:
+		case <-ctx.Done():
+			return fmt.Errorf("producer: %w", context.Cause(ctx))
+		}
+
+		if step.call.err != nil {
+			return step.call.err
+		}
+	}
+}
+
+// claimed is what one locked step of [Exporter.ensureProducer] found: an error, a ready producer, or the dial in
+// flight (owned by the caller when owner is set, with what the dial needs).
+type claimed struct {
+	err       error
+	call      *dialCall
+	config    *sarama.Config
+	addresses []string
+	ready     bool
+	owner     bool
+}
+
+// claim is the step of ensureProducer that holds the lock: it reads the state, and makes the dial reservation when
+// there is none. The lock is released on every exit, a panic of the preparation included.
+func (e *Exporter) claim() claimed {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
-	if e.closed {
-		return ErrClosed
+	switch {
+	case e.closed:
+		return claimed{err: ErrClosed}
+	case e.sender != nil:
+		return claimed{ready: true}
 	}
 
-	if e.sender != nil {
-		return nil
+	step := claimed{call: e.dialing}
+	step.owner = step.call == nil
+
+	if step.owner {
+		step.err = e.prepare()
+		if step.err != nil {
+			return step
+		}
+
+		step.call = &dialCall{done: make(chan struct{})}
+		e.dialing = step.call
 	}
 
-	return e.initializeProducer()
+	step.addresses, step.config = e.Settings.Addresses, e.Settings.Config
+
+	return step
 }
 
-// initializeProducer runs only once and creates a new producer. If the config is not populated a new
-// one will be created with sensible defaults.
-func (e *Exporter) initializeProducer() error {
+// prepare fills the configuration of the producer and checks it. The lock is held.
+func (e *Exporter) prepare() error {
 	if e.Settings.Config == nil {
 		e.Settings.Config = sarama.NewConfig()
 		e.Settings.Producer.Return.Successes = true // Needs to be true for sync producers
@@ -243,21 +307,65 @@ func (e *Exporter) initializeProducer() error {
 		return fmt.Errorf("invalid configuration: %w", validateErr)
 	}
 
-	producer, err := sarama.NewSyncProducer(e.Settings.Addresses, e.Settings.Config)
-	if err != nil {
-		return fmt.Errorf("producer: %w", err)
+	return nil
+}
+
+// dialProducer dials as the one dialer, then wakes the callers that wait for the dial.
+func (e *Exporter) dialProducer(call *dialCall, addresses []string, config *sarama.Config) error {
+	// The reservation is settled on every exit of the dial: when the dial panics, the panic goes on, and the callers
+	// that wait get an error, so the next caller dials again.
+	completed := false
+
+	defer func() {
+		if completed {
+			return
+		}
+
+		e.mu.Lock()
+		e.dialing = nil
+		call.err = errDialAborted
+		e.mu.Unlock()
+		close(call.done)
+	}()
+
+	producer, err := sarama.NewSyncProducer(addresses, config)
+	completed = true
+
+	var sender sarama.SyncProducerContext
+
+	switch {
+	case err != nil:
+		err = fmt.Errorf("producer: %w", err)
+	default:
+		var ok bool
+
+		sender, ok = producer.(sarama.SyncProducerContext)
+		if !ok {
+			_ = producer.Close()
+
+			err = errNoContext
+		}
 	}
 
-	sender, ok := producer.(sarama.SyncProducerContext)
-	if !ok {
+	e.mu.Lock()
+	e.dialing = nil
+
+	closed := e.closed
+	if err == nil && !closed {
+		e.sender = sender
+	}
+
+	call.err = err
+	e.mu.Unlock()
+	close(call.done)
+
+	if err == nil && closed {
 		_ = producer.Close()
 
-		return errNoContext
+		return ErrClosed
 	}
 
-	e.sender = sender
-
-	return nil
+	return err
 }
 
 // formatMessage returns the event encoded in the selected format. Will always use JSON for now.

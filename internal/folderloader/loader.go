@@ -22,7 +22,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
-	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
 var (
@@ -56,8 +56,6 @@ type Store interface {
 
 // Options are the settings of a Loader.
 type Options struct {
-	// Logger is used for the warnings, nothing is logged when it is nil.
-	Logger *slog.Logger
 	// Prefix is the folder to load. Leading "/" are trimmed and a trailing "/" is added if missing.
 	// "" and "/" are the root.
 	Prefix string
@@ -84,8 +82,6 @@ type cachedFile struct {
 // A Loader is not safe for concurrent use: the caller must serialize the calls.
 type Loader struct {
 	store Store
-	// logger is the logger of the options, or one that discards everything.
-	logger *slog.Logger
 	// format is the format of the last Load, read by OutputFormat.
 	format  atomic.Pointer[string]
 	cache   map[string]cachedFile
@@ -99,7 +95,7 @@ type Loader struct {
 // New creates a Loader reading the files from store.
 func New(store Store, opts *Options) *Loader {
 	return &Loader{
-		store: store, opts: *opts, prefix: normalizePrefix(opts.Prefix), logger: nilguard.LoggerOrDiscard(opts.Logger),
+		store: store, opts: *opts, prefix: normalizePrefix(opts.Prefix),
 	}
 }
 
@@ -173,7 +169,7 @@ func (l *Loader) Load(ctx context.Context) ([]byte, error) {
 	}
 
 	if len(keys) == 0 {
-		l.logger.LogAttrs(ctx, slog.LevelWarn, "no supported file matches the prefix, the flag set is empty",
+		logctx.From(ctx).LogAttrs(ctx, slog.LevelWarn, "no supported file matches the prefix, the flag set is empty",
 			slog.String("loader", l.logPrefix()), slog.String(l.locationKey(), l.opts.Location),
 			slog.String("prefix", l.prefix), slog.String("pattern", l.opts.Pattern))
 	}
@@ -389,7 +385,7 @@ func (l *Loader) warnSkipped(ctx context.Context, skipped map[string]struct{}) {
 	slices.Sort(newKeys)
 
 	for _, key := range newKeys {
-		l.logger.LogAttrs(ctx, slog.LevelWarn,
+		logctx.From(ctx).LogAttrs(ctx, slog.LevelWarn,
 			"file skipped because of its unsupported extension (supported: .json, .yaml, .yml, .toml)",
 			slog.String("loader", l.logPrefix()), slog.String(l.locationKey(), l.opts.Location),
 			slog.String("key", key))

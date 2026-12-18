@@ -46,14 +46,13 @@ type Retriever struct {
 	// connections (the flag sets of a relay proxy) are given the same registry; when nil, the retriever
 	// creates one of its own at Init.
 	Pools       *PoolRegistry
-	logger      *slog.Logger
 	columnNames map[string]string
 	pool        *pgxpool.Pool
 	flagset     *string
 	URI         string
 	Table       string
 	status      retriever.Status
-	// mu guards Pools, logger, columnNames, pool, flagset and status: Init, Shutdown and Status run beside a Retrieve.
+	// mu guards Pools, columnNames, pool, flagset and status: Init, Shutdown and Status run beside a Retrieve.
 	// It is never held across a call to the database.
 	mu sync.RWMutex
 }
@@ -61,7 +60,6 @@ type Retriever struct {
 // session is what a Retrieve reads of the retriever: a copy of the fields that Init and Shutdown write, taken at once,
 // so that a Shutdown that comes meanwhile does not take the pool or the settings from under the query.
 type session struct {
-	logger      *slog.Logger
 	pool        *pgxpool.Pool
 	columnNames map[string]string
 	flagset     string
@@ -69,12 +67,10 @@ type session struct {
 
 // Init connects to PostgreSQL and prepares the retriever for the flagset.
 func (r *Retriever) Init(ctx context.Context, flagset *string) error {
-	logger := logctx.From(ctx)
 	columnNames := r.getColumnNames()
 
 	r.mu.Lock()
 	r.status = retriever.RetrieverNotReady
-	r.logger = logger
 	r.columnNames = columnNames
 	r.flagset = flagset
 
@@ -86,7 +82,7 @@ func (r *Retriever) Init(ctx context.Context, flagset *string) error {
 	r.mu.Unlock()
 
 	if !havePool {
-		logger.InfoContext(ctx, "Initializing PostgreSQL retriever")
+		logctx.From(ctx).InfoContext(ctx, "Initializing PostgreSQL retriever")
 
 		pool, err := pools.GetPool(ctx, r.URI)
 		if err != nil {
@@ -144,8 +140,6 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 		return nil, errDatabaseConnectionPoolIs
 	}
 
-	logger := state.logger
-
 	// Build the query using the configured table and column names
 	query := r.buildQuery(state)
 
@@ -155,7 +149,7 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 		args = []any{state.flagset}
 	}
 
-	logger.DebugContext(ctx, "Executing PostgreSQL query")
+	logctx.From(ctx).DebugContext(ctx, "Executing PostgreSQL query")
 
 	rows, err := state.pool.Query(ctx, query, args...)
 	if err != nil {
@@ -174,7 +168,7 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 
 		scanErr := rows.Scan(&flagName, &configData)
 		if scanErr != nil {
-			logger.ErrorContext(ctx, "Failed to scan row", slog.Any("error", scanErr))
+			logctx.From(ctx).ErrorContext(ctx, "Failed to scan row", slog.Any("error", scanErr))
 
 			continue
 		}
@@ -182,7 +176,7 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 		// A document that every decoder reads the same is handed on as it is; any other one is rebuilt as before.
 		config, unmarshalErr := shared.FlagDocument(configData, true)
 		if unmarshalErr != nil {
-			logger.ErrorContext(ctx, "Failed to unmarshal config data",
+			logctx.From(ctx).ErrorContext(ctx, "Failed to unmarshal config data",
 				slog.Any("error", unmarshalErr), slog.String("flagName", flagName))
 
 			continue
@@ -208,7 +202,7 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 		return nil, fmt.Errorf("failed to marshal flag configurations: %w", err)
 	}
 
-	logger.DebugContext(ctx, "Retrieved flags from PostgreSQL", slog.Int("count", len(flagConfigs)))
+	logctx.From(ctx).DebugContext(ctx, "Retrieved flags from PostgreSQL", slog.Int("count", len(flagConfigs)))
 
 	return result, nil
 }
@@ -224,7 +218,7 @@ func (r *Retriever) session() session {
 	r.mu.RLock()
 	defer r.mu.RUnlock()
 
-	return session{logger: r.logger, pool: r.pool, columnNames: r.columnNames, flagset: flagsetName(r.flagset)}
+	return session{pool: r.pool, columnNames: r.columnNames, flagset: flagsetName(r.flagset)}
 }
 
 func (r *Retriever) setStatus(status retriever.Status) {
