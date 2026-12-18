@@ -4,7 +4,9 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 
+	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -14,6 +16,12 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialtest"
 )
+
+// patient is the client setting of the rows that read a value of 16 MiB more than once. The bound of the test client
+// (one second, which also ends a read that a test cancels) is no part of what they assert, and a starved CI runner
+// needs more than that to move the value: the socket timed out and the page ended as "cannot be reached" instead of
+// [redisstore.ErrChanged].
+func patient(opts *redis.UniversalOptions) { opts.ReadTimeout = time.Minute }
 
 // grown is a value that is longer than a flag file may be.
 func grown() string { return strings.Repeat("g", int(flagspec.DefaultMaxObjectBytes)+1) }
@@ -64,7 +72,7 @@ func TestRedisStore_List_ValueGrowsBetweenTheBatches(t *testing.T) {
 				}
 			})
 
-			store := storeOn(t, stub.Address(), nil, nil)
+			store := storeOn(t, stub.Address(), patient, nil)
 
 			page, err := store.List(t.Context(), objectstore.ListRequest{Prefix: prefixSets})
 			require.NoError(t, err)
@@ -102,7 +110,7 @@ func TestRedisStore_List_ValueKeepsChanging(t *testing.T) {
 			stub.Before("STRLEN", func() { stub.Put(keySetsA, "x: 1\n") })
 			stub.Before("GETRANGE", func() { stub.Put(keySetsA, grown()) })
 
-			store := storeOn(t, stub.Address(), nil, func(cfg *redisstore.Config) { cfg.Retry = tt.retry })
+			store := storeOn(t, stub.Address(), patient, func(cfg *redisstore.Config) { cfg.Retry = tt.retry })
 
 			page, err := store.List(t.Context(), objectstore.ListRequest{Prefix: prefixSets})
 
