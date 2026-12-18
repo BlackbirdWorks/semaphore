@@ -30,7 +30,7 @@ func Reduce(ctx context.Context, err error, replied bool, replyText string) erro
 		return err
 	case replied:
 		// the text is that of the reply error
-		return fmt.Errorf("server reply: %w", store.Replied(replycode.Of(replyText)))
+		return sameTextError{store.Replied(replycode.Of(replyText))}
 	}
 
 	return store.ErrUnavailable
@@ -51,3 +51,13 @@ func ended(ctx context.Context) error {
 
 	return nil
 }
+
+// sameTextError is the class error with its own text: the text of a class is what the users of the store read, and
+// the code word of the reply is all of it.
+type sameTextError struct{ err error }
+
+// Error implements error.
+func (e sameTextError) Error() string { return e.err.Error() }
+
+// Unwrap returns the class error.
+func (e sameTextError) Unwrap() error { return e.err }
