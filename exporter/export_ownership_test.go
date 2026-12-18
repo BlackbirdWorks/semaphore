@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 	"github.com/blackbirdworks/semaphore/testhelpers/mock"
 )
 
@@ -48,32 +49,24 @@ func (r *reversingExporter) Export(_ context.Context, events []exporter.Exportab
 	return nil
 }
 
+func memoryStore() exporter.EventStore[exporter.ExportableEvent] {
+	return exporter.NewEventStore[exporter.ExportableEvent](time.Hour)
+}
+
 // TestExportedSliceIsTheExporters: whatever the store, an exporter that reorders its batch and fails once gets the
 // same events in the same order on the retry.
 func TestExportedSliceIsTheExporters(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name     string
 		store    func() exporter.EventStore[exporter.ExportableEvent]
+		name     string
 		maxBytes int64
 	}{
-		{"mock store", mock.NewEventStore[exporter.ExportableEvent], 0},
-		{"mock store in batches", mock.NewEventStore[exporter.ExportableEvent], 1 << 20},
-		{
-			"memory store",
-			func() exporter.EventStore[exporter.ExportableEvent] {
-				return exporter.NewEventStore[exporter.ExportableEvent](time.Hour)
-			},
-			0,
-		},
-		{
-			"memory store in batches",
-			func() exporter.EventStore[exporter.ExportableEvent] {
-				return exporter.NewEventStore[exporter.ExportableEvent](time.Hour)
-			},
-			1 << 20,
-		},
+		{mock.NewEventStore[exporter.ExportableEvent], "mock store", 0},
+		{mock.NewEventStore[exporter.ExportableEvent], "mock store in batches", 1 << 20},
+		{memoryStore, "memory store", 0},
+		{memoryStore, "memory store in batches", 1 << 20},
 	}
 
 	for _, tt := range tests {
@@ -84,7 +77,7 @@ func TestExportedSliceIsTheExporters(t *testing.T) {
 			t.Cleanup(store.Stop)
 
 			rev := &reversingExporter{}
-			de := exporter.NewDataExporter[exporter.ExportableEvent](exporter.Config{
+			dataExporter := exporter.NewDataExporter[exporter.ExportableEvent](exporter.Config{
 				Exporter:         rev,
 				MaxBytes:         tt.maxBytes,
 				Now:              nil,
@@ -98,11 +91,23 @@ func TestExportedSliceIsTheExporters(t *testing.T) {
 			store.AddConsumer("reverse")
 
 			for _, key := range []string{"a", "b", "c"} {
-				store.Add(&exporter.FeatureEvent{Key: key})
+				store.Add(&exporter.FeatureEvent{
+					Kind:         fixtures.KindFeature,
+					ContextKind:  "",
+					UserKey:      "",
+					CreationDate: 0,
+					Key:          key,
+					Variation:    "",
+					Value:        nil,
+					Default:      false,
+					Version:      "",
+					Source:       "",
+					Metadata:     nil,
+				})
 			}
 
-			require.Error(t, de.FlushQueue(t.Context()))
-			require.NoError(t, de.FlushQueue(t.Context()))
+			require.Error(t, dataExporter.FlushQueue(t.Context()))
+			require.NoError(t, dataExporter.FlushQueue(t.Context()))
 
 			rev.mu.Lock()
 			defer rev.mu.Unlock()
