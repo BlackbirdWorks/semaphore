@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"sync"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -52,42 +53,83 @@ type Retriever struct {
 	URI         string
 	Table       string
 	status      retriever.Status
+	// mu guards Pools, logger, columnNames, pool, flagset and status: Init, Shutdown and Status run beside a Retrieve.
+	// It is never held across a call to the database.
+	mu sync.RWMutex
+}
+
+// session is what a Retrieve reads of the retriever: a copy of the fields that Init and Shutdown write, taken at once,
+// so that a Shutdown that comes meanwhile does not take the pool or the settings from under the query.
+type session struct {
+	logger      *slog.Logger
+	pool        *pgxpool.Pool
+	columnNames map[string]string
+	flagset     string
+}
+
+// session returns the state of the retriever now; its pool is nil before Init and after Shutdown.
+func (r *Retriever) session() session {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	return session{logger: r.logger, pool: r.pool, columnNames: r.columnNames, flagset: flagsetName(r.flagset)}
 }
 
 // Init connects to PostgreSQL and prepares the retriever for the flagset.
 func (r *Retriever) Init(ctx context.Context, flagset *string) error {
+	logger := logctx.From(ctx)
+	columnNames := r.getColumnNames()
+
+	r.mu.Lock()
 	r.status = retriever.RetrieverNotReady
-
-	r.logger = logctx.From(ctx)
-
-	r.columnNames = r.getColumnNames()
+	r.logger = logger
+	r.columnNames = columnNames
 	r.flagset = flagset
 
 	if r.Pools == nil {
 		r.Pools = NewPoolRegistry()
 	}
 
-	if r.pool == nil {
-		r.logger.InfoContext(ctx, "Initializing PostgreSQL retriever")
+	pools, havePool := r.Pools, r.pool != nil
+	r.mu.Unlock()
 
-		pool, err := r.Pools.GetPool(ctx, r.URI)
+	if !havePool {
+		logger.InfoContext(ctx, "Initializing PostgreSQL retriever")
+
+		pool, err := pools.GetPool(ctx, r.URI)
 		if err != nil {
-			r.status = retriever.RetrieverError
+			r.setStatus(retriever.RetrieverError)
 
 			return err
 		}
 
+		r.mu.Lock()
 		r.pool = pool
+		r.mu.Unlock()
 	}
 
-	r.status = retriever.RetrieverReady
+	r.setStatus(retriever.RetrieverReady)
 
 	return nil
 }
 
+func (r *Retriever) setStatus(status retriever.Status) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.status = status
+}
+
 // Status returns the current status of the retriever.
 func (r *Retriever) Status() retriever.Status {
-	if r == nil || r.status == "" {
+	if r == nil {
+		return retriever.RetrieverNotReady
+	}
+
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	if r.status == "" {
 		return retriever.RetrieverNotReady
 	}
 
@@ -96,34 +138,41 @@ func (r *Retriever) Status() retriever.Status {
 
 // Shutdown closes the database connection.
 func (r *Retriever) Shutdown(ctx context.Context) error {
-	if r.pool != nil {
-		r.Pools.ReleasePool(ctx, r.URI)
-		r.pool = nil
-	}
-
+	r.mu.Lock()
+	pools, hadPool := r.Pools, r.pool != nil
+	r.pool = nil
 	r.status = retriever.RetrieverNotReady
+	r.mu.Unlock()
+
+	// a query that runs meanwhile holds its own pointer: the pool closes under it with an error, never a nil
+	if hadPool {
+		pools.ReleasePool(ctx, r.URI)
+	}
 
 	return nil
 }
 
 // Retrieve fetches flag configuration from PostgreSQL.
 func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
-	if r.pool == nil {
+	state := r.session()
+	if state.pool == nil {
 		return nil, errDatabaseConnectionPoolIs
 	}
 
+	logger := state.logger
+
 	// Build the query using the configured table and column names
-	query := r.buildQuery()
+	query := r.buildQuery(state)
 
 	// Build the arguments for the query
 	args := []any{}
-	if r.getFlagset() != "" {
-		args = []any{r.getFlagset()}
+	if state.flagset != "" {
+		args = []any{state.flagset}
 	}
 
-	r.logger.DebugContext(ctx, "Executing PostgreSQL query")
+	logger.DebugContext(ctx, "Executing PostgreSQL query")
 
-	rows, err := r.pool.Query(ctx, query, args...)
+	rows, err := state.pool.Query(ctx, query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to execute query: %w", err)
 	}
@@ -140,7 +189,7 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 
 		scanErr := rows.Scan(&flagName, &configData)
 		if scanErr != nil {
-			r.logger.ErrorContext(ctx, "Failed to scan row", slog.Any("error", scanErr))
+			logger.ErrorContext(ctx, "Failed to scan row", slog.Any("error", scanErr))
 
 			continue
 		}
@@ -148,7 +197,7 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 		// A document that every decoder reads the same is handed on as it is; any other one is rebuilt as before.
 		config, unmarshalErr := shared.FlagDocument(configData, true)
 		if unmarshalErr != nil {
-			r.logger.ErrorContext(ctx, "Failed to unmarshal config data",
+			logger.ErrorContext(ctx, "Failed to unmarshal config data",
 				slog.Any("error", unmarshalErr), slog.String("flagName", flagName))
 
 			continue
@@ -174,7 +223,7 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 		return nil, fmt.Errorf("failed to marshal flag configurations: %w", err)
 	}
 
-	r.logger.DebugContext(ctx, "Retrieved flags from PostgreSQL", slog.Int("count", len(flagConfigs)))
+	logger.DebugContext(ctx, "Retrieved flags from PostgreSQL", slog.Int("count", len(flagConfigs)))
 
 	return result, nil
 }
@@ -187,15 +236,15 @@ func (*Retriever) OutputFormat() string {
 
 // buildQuery constructs the SQL query and arguments based on whether a flagset is specified.
 // It uses pgx.Identifier to safely quote identifiers and prevent SQL injection.
-func (r *Retriever) buildQuery() string {
+func (r *Retriever) buildQuery(state session) string {
 	var query string
 
-	flagNameCol := pgx.Identifier{r.columnNames[flagNameColumn]}.Sanitize()
-	configCol := pgx.Identifier{r.columnNames[configKey]}.Sanitize()
+	flagNameCol := pgx.Identifier{state.columnNames[flagNameColumn]}.Sanitize()
+	configCol := pgx.Identifier{state.columnNames[configKey]}.Sanitize()
 	tableCol := pgx.Identifier{r.Table}.Sanitize()
-	flagsetCol := pgx.Identifier{r.columnNames[flagsetKey]}.Sanitize()
+	flagsetCol := pgx.Identifier{state.columnNames[flagsetKey]}.Sanitize()
 
-	if r.getFlagset() != "" {
+	if state.flagset != "" {
 		query = fmt.Sprintf("SELECT %s, %s FROM %s WHERE %s = $1 ORDER BY %s",
 			flagNameCol, configCol, tableCol, flagsetCol, flagNameCol)
 	} else {
@@ -222,9 +271,10 @@ func (r *Retriever) getColumnNames() map[string]string {
 	return columns
 }
 
-func (r *Retriever) getFlagset() string {
-	if r.flagset != nil && *r.flagset != "" && *r.flagset != stringsx.DefaultFlagSetName {
-		return *r.flagset
+// flagsetName is the flag set to filter on: empty for none and for the default one.
+func flagsetName(flagset *string) string {
+	if flagset != nil && *flagset != "" && *flagset != stringsx.DefaultFlagSetName {
+		return *flagset
 	}
 
 	return ""

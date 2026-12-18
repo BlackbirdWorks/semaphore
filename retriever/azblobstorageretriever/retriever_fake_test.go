@@ -2,6 +2,7 @@ package azblobstorageretriever_test
 
 import (
 	"context"
+	"sync"
 	"net/http"
 	"net/http/httptest"
 	"sync/atomic"
@@ -110,29 +111,29 @@ func TestRetriever_Init(t *testing.T) {
 
 	tests := []struct {
 		name       string
-		retriever  azblobstorageretriever.Retriever
+		retriever  *azblobstorageretriever.Retriever
 		wantErr    string
 		wantStatus retriever.Status
 	}{
 		{
 			name:       "a shared key gives a ready retriever",
-			retriever:  azblobstorageretriever.Retriever{AccountName: account, AccountKey: cloudfake.AzureKey()},
+			retriever:  &azblobstorageretriever.Retriever{AccountName: account, AccountKey: cloudfake.AzureKey()},
 			wantStatus: retriever.RetrieverReady,
 		},
 		{
 			name:       "no key uses the default credential chain",
-			retriever:  azblobstorageretriever.Retriever{AccountName: account},
+			retriever:  &azblobstorageretriever.Retriever{AccountName: account},
 			wantStatus: retriever.RetrieverReady,
 		},
 		{
 			name:       "no account name is refused",
-			retriever:  azblobstorageretriever.Retriever{AccountKey: cloudfake.AzureKey()},
+			retriever:  &azblobstorageretriever.Retriever{AccountKey: cloudfake.AzureKey()},
 			wantErr:    "\"AccountName\" cannot be empty",
 			wantStatus: "",
 		},
 		{
 			name:       "a key that is not base64 is refused",
-			retriever:  azblobstorageretriever.Retriever{AccountName: account, AccountKey: "%%%"},
+			retriever:  &azblobstorageretriever.Retriever{AccountName: account, AccountKey: "%%%"},
 			wantErr:    "create Azure shared key credential",
 			wantStatus: retriever.RetrieverError,
 		},
@@ -204,4 +205,37 @@ func TestRetriever_Shutdown(t *testing.T) {
 
 	assert.Equal(t, retriever.RetrieverError, r.Status(), "a retriever that was shut down cannot retrieve")
 	assert.ErrorContains(t, err, "client is not initialized")
+}
+
+// A Shutdown beside a Retrieve and a Status neither races with them nor leaves the Retrieve with a nil client: it
+// gets the blob or the error of a retriever that is not initialised.
+func TestRetriever_ShutdownBesideRetrieve(t *testing.T) {
+	t.Parallel()
+
+	serviceURL := newFake(t)
+	r := azblobstorageretriever.Retriever{
+		Container: cloudfake.AzureContainer, Object: blobName, AccountName: cloudfake.AzureAccount,
+		AccountKey: cloudfake.AzureKey(), ServiceURL: serviceURL,
+	}
+
+	require.NoError(t, r.Init(context.Background(), nil))
+
+	var wg sync.WaitGroup
+
+	wg.Go(func() {
+		body, err := r.Retrieve(context.Background())
+		if err != nil {
+			assert.ErrorContains(t, err, "client is not initialized")
+
+			return
+		}
+
+		assert.Equal(t, fakeFlags, string(body))
+	})
+
+	wg.Go(func() { assert.NoError(t, r.Shutdown(context.Background())) })
+
+	wg.Go(func() { _ = r.Status() })
+
+	wg.Wait()
 }

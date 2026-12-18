@@ -2,6 +2,7 @@ package postgresqlretriever_test
 
 import (
 	"context"
+	"sync"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -243,4 +244,27 @@ func TestRetriever_DebugLogsOmitSQLAndArgs(t *testing.T) {
 
 func fakePassword() string {
 	return testsecret.Decode("cmVhZGVyLXB3")
+}
+
+// A Shutdown beside a Retrieve and a Status neither races with them nor takes the pool from under the query: the
+// Retrieve gets the flags, the error of a closed pool, or the error of a retriever that is not initialised.
+func TestRetriever_ShutdownBesideRetrieve(t *testing.T) {
+	t.Parallel()
+
+	srv := pgfake.New(t)
+	srv.Set("", fakeTable, pgfake.JSON("a", `{}`))
+
+	r := postgresqlretriever.Retriever{URI: uriOf(srv), Table: fakeTable}
+
+	require.NoError(t, r.Init(context.Background(), nil))
+
+	var wg sync.WaitGroup
+
+	wg.Go(func() { _, _ = r.Retrieve(context.Background()) })
+
+	wg.Go(func() { assert.NoError(t, r.Shutdown(context.Background())) })
+
+	wg.Go(func() { _ = r.Status() })
+
+	wg.Wait()
 }
