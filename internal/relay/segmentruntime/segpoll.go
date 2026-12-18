@@ -308,7 +308,7 @@ func (r *passRunner) start(
 // the wrong type, a set over the limit) is a line of its own, once for the set and the class. The failure of a store
 // that is down is detail: the connection writes its one line (see report).
 func (r *passRunner) reportErrors(ctx context.Context, all []*segBinding, errs []error) {
-	down := connectionDown(all)
+	down := connectionDown(ctx, all)
 
 	for _, reported := range errs {
 		err := withoutPass(reported)
@@ -340,7 +340,7 @@ func (r *passRunner) reportErrors(ctx context.Context, all []*segBinding, errs [
 // pass is hung. Only the loop calls it, from the current bindings, so the state is committed in one place and in order;
 // the result of a pass is seen at the next tick.
 func (r *passRunner) report(ctx context.Context, name string, bindings []*segBinding) {
-	down := r.hung[name] || connectionDown(bindings)
+	down := r.hung[name] || connectionDown(ctx, bindings)
 
 	if down == r.down[name] {
 		return
