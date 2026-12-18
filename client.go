@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -42,9 +43,11 @@ type Client struct {
 	// droppedEvents counts the evaluation events dropped because eventQueue was full.
 	droppedEvents atomic.Int64
 	// setOfflineMu makes the two steps of SetOffline (the offline flag and the pause of the polling) one step: two
-	// concurrent calls never leave the flag of one and the pause of the other. It is taken before the lock of the
-	// offline flag and before nothing else; SetPaused takes no lock.
-	setOfflineMu   sync.Mutex
+	// concurrent calls never leave the flag of one and the pause of the other. It is taken before nothing else;
+	// SetPaused takes no lock.
+	setOfflineMu sync.Mutex
+	// offline is the offline mode of the client, read by every evaluation and set by SetOffline.
+	offline        atomic.Bool
 	eventAdmission sync.RWMutex
 	closeOnce      sync.Once
 	enrichmentOnce sync.Once
@@ -68,6 +71,10 @@ func New(config *Config) (*Client, error) {
 func NewWithContext(ctx context.Context, given *Config) (*Client, error) {
 	ctx = nilguard.ContextOrBackground(ctx)
 
+	if given == nil {
+		return nil, errNilConfig
+	}
+
 	config := *given
 	config.Initialize()
 
@@ -90,6 +97,11 @@ func NewWithContext(ctx context.Context, given *Config) (*Client, error) {
 
 	retrieverManager, err := initializeRetrieverManager(ctx, &config, client.evaluationService)
 	if err != nil && (retrieverManager == nil || !config.StartWithRetrieverError) {
+		if retrieverManager != nil {
+			// the retrievers that started are released: the client that was refused is not there to close them
+			_ = retrieverManager.Shutdown(ctx)
+		}
+
 		return nil, err
 	}
 
@@ -104,8 +116,8 @@ func NewWithContext(ctx context.Context, given *Config) (*Client, error) {
 
 // initializeNotificationService is a function that will initialize the notification service with the notifiers.
 func initializeNotificationService(config *Config) *notification.Dispatcher {
-	notifiers := config.Notifiers
-	notifiers = append(notifiers, &notification.LogNotifier{})
+	// a copy: appending to the slice of the caller would write into its spare capacity
+	notifiers := append(slices.Clone(config.Notifiers), &notification.LogNotifier{})
 
 	return notification.NewDispatcher(notifiers)
 }
@@ -297,13 +309,13 @@ func (g *Client) SetOffline(control bool) {
 	g.setOfflineMu.Lock()
 	defer g.setOfflineMu.Unlock()
 
-	g.config.SetOffline(control)
+	g.offline.Store(control)
 	g.retrieverManager.SetPaused(control)
 }
 
 // IsOffline allows knowing if the feature flag is in offline mode. A client created offline is always offline.
 func (g *Client) IsOffline() bool {
-	return g.retrieverManager == nil || g.config.IsOffline()
+	return g.retrieverManager == nil || g.offline.Load()
 }
 
 // PollingInterval is the polling interval between two refreshes of the cache.

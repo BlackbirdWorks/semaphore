@@ -27,9 +27,13 @@ func (v *View) Fetch(ctx context.Context, lookups []segment.Lookup) error {
 	ctx, span := v.tracing.Tracer().Start(ctx, spanName)
 	defer span.End()
 
-	var tally resolver.Tally
+	// a tally the caller put in ctx adds up the batches of several views: the evaluation then tells the total
+	tally := resolver.TallyFromContext(ctx)
+	if tally == nil {
+		tally = &resolver.Tally{}
+	}
 
-	err := v.Contains(resolver.WithTally(ctx, &tally), lookups)
+	err := v.Contains(resolver.WithTally(ctx, tally), lookups)
 	describeSpan(span, v, lookups, err)
 	describeStore(evaluation, tally.Counts(), err)
 

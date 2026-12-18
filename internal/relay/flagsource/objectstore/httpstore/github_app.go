@@ -58,6 +58,10 @@ var (
 	// ErrGitHubAppExchange is the cause of a failed exchange of the App JWT for an installation token. The text holds
 	// the status of the answer, never its body.
 	ErrGitHubAppExchange = errors.New("objectstore: the github app installation token could not be obtained")
+	// ErrGitHubAppExchangePaused is the cause of a read that has no token while the pause between two exchanges
+	// lasts. It also matches [ErrGitHubAppExchange]. A store that holds the last refusal of the server answers with
+	// that refusal instead.
+	ErrGitHubAppExchangePaused = errors.New("objectstore: the next exchange of the github app token is not due yet")
 )
 
 // GitHubAppTokens signs the JWT of a GitHub App, exchanges it for an installation token and renews the token in
@@ -226,6 +230,21 @@ func (t *GitHubAppTokens) Authorize(ctx context.Context, client *http.Client) (s
 	}
 }
 
+// Reject is [Config.Reject]: the server refused the Authorization value with a 401, so the installation token it
+// holds was revoked or ended early. The token is dropped, and the next [GitHubAppTokens.Authorize] asks for a new one,
+// no sooner than [appRetryDelay] after the last exchange, so a refusal cannot make the store call GitHub in a loop.
+// A value that is not the current token (another caller already renewed it) changes nothing.
+func (t *GitHubAppTokens) Reject(authorization string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+
+	if t.token.IsZero() || authorization != "Bearer "+t.token.Reveal() {
+		return
+	}
+
+	t.token, t.expires, t.refresh = storekit.Secret{}, time.Time{}, time.Time{}
+}
+
 // date is the current date.
 func (t *GitHubAppTokens) date() time.Time {
 	if t.now != nil {
@@ -254,7 +273,9 @@ func (t *GitHubAppTokens) withoutExchange(now time.Time) (string, error) {
 		return "", t.lastErr
 	default:
 		return "", &objectstore.FetchError{
-			Err:    fmt.Errorf("%w: the token ended and the next exchange is not due yet", ErrGitHubAppExchange),
+			Err: fmt.Errorf(
+				"%w: the token ended and the next exchange is not due yet: %w", ErrGitHubAppExchange,
+				ErrGitHubAppExchangePaused),
 			Reason: objectstore.ReasonError, Retryable: true,
 		}
 	}

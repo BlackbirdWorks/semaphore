@@ -1,9 +1,7 @@
 package httpstore
 
 import (
-	"context"
 	"errors"
-	"net/http"
 	"net/url"
 	"strings"
 	"time"
@@ -89,21 +87,20 @@ func (cfg *GitHubConfig) StoreConfig() (*Config, error) {
 		headers["Authorization"] = "Bearer " + cfg.Token.Reveal()
 	}
 
-	var authorize func(context.Context, *http.Client) (string, error)
+	var tokens *GitHubAppTokens
 
 	if cfg.AppID != 0 || cfg.InstallationID != 0 || !cfg.AppPrivateKey.IsZero() {
 		var err error
 
-		authorize, err = cfg.appAuthorizer(strings.TrimRight(endpoint, "/"))
+		tokens, err = cfg.appAuthorizer(strings.TrimRight(endpoint, "/"))
 		if err != nil {
 			return nil, err
 		}
 	}
 
-	return &Config{
+	out := &Config{
 		Tracing:          cfg.Tracing,
 		Headers:          headers,
-		Authorize:        authorize,
 		BaseURL:          base,
 		Accept:           ghRawMedia,
 		Query:            url.Values{"ref": {branch}}.Encode(),
@@ -117,12 +114,18 @@ func (cfg *GitHubConfig) StoreConfig() (*Config, error) {
 		RequestTimeout: cfg.RequestTimeout,
 		MinTLSVersion:  cfg.MinTLSVersion,
 		MaxRedirects:   -1,
-	}, nil
+	}
+
+	if tokens != nil {
+		out.Authorize, out.Reject = tokens.Authorize, tokens.Reject
+	}
+
+	return out, nil
 }
 
 // appAuthorizer checks that the token is not set next to the App settings, and that the App settings are whole. It
 // returns the source of the installation tokens.
-func (cfg *GitHubConfig) appAuthorizer(endpoint string) (func(context.Context, *http.Client) (string, error), error) {
+func (cfg *GitHubConfig) appAuthorizer(endpoint string) (*GitHubAppTokens, error) {
 	if !cfg.Token.IsZero() {
 		return nil, ErrGitHubAuth
 	}
@@ -137,5 +140,5 @@ func (cfg *GitHubConfig) appAuthorizer(endpoint string) (func(context.Context, *
 		return nil, err
 	}
 
-	return tokens.Authorize, nil
+	return tokens, nil
 }

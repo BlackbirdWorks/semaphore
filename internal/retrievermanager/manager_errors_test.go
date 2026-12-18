@@ -1,6 +1,7 @@
 package retrievermanager_test
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"log/slog"
@@ -61,6 +62,7 @@ func TestManagerInit_FirstRetrieverError(t *testing.T) {
 	tests := []struct {
 		persisted   *string // content of the persistent flag configuration file, nil when there is none
 		name        string
+		format      string // the format of the retrievers: the persistent file is YAML whatever it is
 		wantErr     string
 		withFile    bool
 		startAnyway bool
@@ -69,6 +71,20 @@ func TestManagerInit_FirstRetrieverError(t *testing.T) {
 		{name: "no persistent file and no tolerance fails", wantErr: "impossible to retrieve the flags"},
 		{name: "starts without flags when the retriever error is tolerated", startAnyway: true},
 		{name: "serves the persisted flags", withFile: true, persisted: new(persistedFlags), wantFlag: true},
+		{
+			name:      "serves the persisted flags when the retrievers are JSON",
+			withFile:  true,
+			persisted: new(persistedFlags),
+			format:    protocol.FormatJSON,
+			wantFlag:  true,
+		},
+		{
+			name:      "serves the persisted flags when the retrievers are TOML",
+			withFile:  true,
+			persisted: new(persistedFlags),
+			format:    protocol.FormatTOML,
+			wantFlag:  true,
+		},
 		{
 			name:     "missing persistent file fails",
 			withFile: true,
@@ -83,7 +99,7 @@ func TestManagerInit_FirstRetrieverError(t *testing.T) {
 			t.Parallel()
 
 			conf := retrievermanager.ManagerConfig{
-				FileFormat:              protocol.FormatYAML,
+				FileFormat:              cmp.Or(tt.format, protocol.FormatYAML),
 				StartWithRetrieverError: tt.startAnyway,
 			}
 			if tt.withFile {
@@ -190,3 +206,21 @@ type initFailingRetriever struct{ countingRetriever }
 func (*initFailingRetriever) Init(context.Context, *string) error { return errNo }
 func (*initFailingRetriever) Shutdown(context.Context) error      { return nil }
 func (*initFailingRetriever) Status() retriever.Status            { return retriever.RetrieverNotReady }
+
+// TestManagerShutdown_ClosesTheCacheWhenARetrieverFails: a retriever that cannot be shut down is reported, and
+// the cache manager is closed all the same.
+func TestManagerShutdown_ClosesTheCacheWhenARetrieverFails(t *testing.T) {
+	t.Parallel()
+
+	conf := retrievermanager.ManagerConfig{FileFormat: protocol.FormatJSON}
+	manager := newErrorManager(&shutdownFailingRetriever{}, conf)
+	require.NoError(t, manager.Init(context.Background()))
+
+	_, err := manager.GetFlagsFromCache(context.Background())
+	require.NoError(t, err)
+
+	require.ErrorContains(t, manager.Shutdown(context.Background()), "error while shutting down the retrievers")
+
+	_, err = manager.GetFlagsFromCache(context.Background())
+	assert.Error(t, err, "the cache was closed")
+}
