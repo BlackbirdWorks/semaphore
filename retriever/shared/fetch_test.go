@@ -78,7 +78,7 @@ func TestFetch(t *testing.T) {
 		{
 			name:    "body that cannot be read",
 			req:     shared.Request{URL: "https://flags.example.com/f", Client: bodyClient{body: brokenBody{}}},
-			wantErr: "read HTTP response body: unexpected EOF",
+			wantErr: "read HTTP response body: read stream: unexpected EOF",
 		},
 	}
 
