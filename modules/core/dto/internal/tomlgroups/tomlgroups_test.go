@@ -36,7 +36,7 @@ func wholeTOML(data []byte) (map[string]dto.DTO, error) {
 
 	err := dec.Decode(&out)
 	if err != nil {
-		return out, fmt.Errorf("decode toml: %w", err)
+		return out, err
 	}
 
 	return out, nil
