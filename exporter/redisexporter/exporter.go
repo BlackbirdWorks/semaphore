@@ -104,7 +104,7 @@ func (*Exporter) IsBulk() bool { return true }
 func (e *Exporter) Close() error {
 	err := e.engine().Close()
 	if err != nil {
-		return err
+		return fmt.Errorf("close usage engine: %w", err)
 	}
 
 	return nil
@@ -114,7 +114,7 @@ func (e *Exporter) Close() error {
 func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent) error {
 	err := e.engine().Export(ctx, e.config(), events)
 	if err != nil {
-		return err
+		return fmt.Errorf("write usage records: %w", err)
 	}
 
 	return nil
@@ -378,7 +378,7 @@ func classifyErr(err error) error {
 	}
 
 	if reply, ok := errors.AsType[redis.Error](err); ok {
-		return kvusage.NewReplyError(reply.Error())
+		return fmt.Errorf("server reply: %w", kvusage.NewReplyError(reply.Error()))
 	}
 
 	return err

@@ -3,6 +3,7 @@ package mongoexporter
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strconv"
 
 	"github.com/blackbirdworks/semaphore/internal/usagekit/mongoschema"
@@ -18,8 +19,8 @@ func errorClass(err error) error {
 
 	if refused, ok := errors.AsType[refusedAllError](err); ok && !errors.Is(err, context.Canceled) &&
 		!errors.Is(err, context.DeadlineExceeded) {
-		return store.Replied(strconv.Itoa(refused.code))
+		return fmt.Errorf("bulk refused: %w", store.Replied(strconv.Itoa(refused.code)))
 	}
 
-	return mongoschema.Reduce(err)
+	return fmt.Errorf("mongo call: %w", mongoschema.Reduce(err))
 }

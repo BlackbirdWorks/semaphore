@@ -2,6 +2,7 @@ package slogutil
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"strings"
 	"sync"
@@ -50,7 +51,12 @@ func (g *GatedHandler) Handle(ctx context.Context, r slog.Record) error {
 		<-g.gate
 	}
 
-	return g.inner.Handle(ctx, r)
+	err := g.inner.Handle(ctx, r)
+	if err != nil {
+		return fmt.Errorf("inner handler: %w", err)
+	}
+
+	return nil
 }
 
 // WithAttrs implements [slog.Handler].

@@ -130,5 +130,9 @@ func exportWithEventsDuring(
 		err = store.ProcessPendingEvents(context.Background(), "c", process)
 	}
 
-	return delivered, err
+	if err != nil {
+		return delivered, fmt.Errorf("process pending events: %w", err)
+	}
+
+	return delivered, nil
 }

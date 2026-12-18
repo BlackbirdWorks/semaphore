@@ -136,7 +136,7 @@ func (f *hookFile) Read(buf []byte) (int, error) {
 			return read, io.EOF
 		}
 
-		return read, err
+		return read, fmt.Errorf("read limited file: %w", err)
 	}
 
 	got, callErr := f.File.Read(buf)
@@ -145,8 +145,7 @@ func (f *hookFile) Read(buf []byte) (int, error) {
 	}
 
 	if callErr != nil {
-		// No prefix: the tests assert the text of the error of the file as the reader of the product reports it.
-		return got, callErr
+		return got, fmt.Errorf("read file: %w", callErr)
 	}
 
 	return got, nil
@@ -174,7 +173,7 @@ func TestRetriever_Retrieve_Stability(t *testing.T) {
 				_ = os.WriteFile(path, []byte("flag-a: {}\n"), 0o600)
 			},
 			wantErr:    fileretriever.ErrUnstable,
-			wantErrMsg: errUnstableMsg,
+			wantErrMsg: "file retriever: " + errUnstableMsg,
 		},
 		{
 			name: "rewrite in place with the same size and a new modification time",
@@ -182,13 +181,13 @@ func TestRetriever_Retrieve_Stability(t *testing.T) {
 				_ = os.Chtimes(path, time.Unix(2_000_000_000, 0), time.Unix(2_000_000_000, 0))
 			},
 			wantErr:    fileretriever.ErrUnstable,
-			wantErrMsg: errUnstableMsg,
+			wantErrMsg: "file retriever: " + errUnstableMsg,
 		},
 		{
 			name:       "fewer bytes read than the size of the file",
 			limit:      5,
 			wantErr:    fileretriever.ErrUnstable,
-			wantErrMsg: errUnstableMsg,
+			wantErrMsg: "file retriever: " + errUnstableMsg,
 		},
 	}
 

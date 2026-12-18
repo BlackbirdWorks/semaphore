@@ -264,13 +264,13 @@ func TestExporter_Export_Rejected(t *testing.T) {
 	}{
 		{
 			name:     "a feature event",
-			wantText: "valkeyexporter: only usage records are exported: *exporter.FeatureEvent",
+			wantText: "write usage records: valkeyexporter: only usage records are exported: *exporter.FeatureEvent",
 			events:   []exporter.ExportableEvent{new(exporter.FeatureEvent)},
 			wantErr:  usagefold.ErrUnsupportedEvent,
 		},
 		{
 			name:     "an unreadable lastUsed",
-			wantText: `valkeyexporter: unreadable usage record: lastUsed "yesterday"`,
+			wantText: `write usage records: valkeyexporter: unreadable usage record: lastUsed "yesterday"`,
 			events: []exporter.ExportableEvent{
 				&exporter.UsageEvent{Kind: "usage", FlagSet: "s", Key: "f", Count: 1, LastUsed: "yesterday"},
 			},

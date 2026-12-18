@@ -288,7 +288,7 @@ func run(ctx context.Context, database Database, collection string, ops []mongo.
 	}
 
 	if len(repeat) > 0 {
-		return err
+		return fmt.Errorf("repeat bulk write: %w", err)
 	}
 
 	return nil
