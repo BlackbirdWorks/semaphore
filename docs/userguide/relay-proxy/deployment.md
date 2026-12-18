@@ -211,9 +211,10 @@ Clients in the cluster use `http://semaphore` as the base URL, with the key of t
 - A segment store that needs time to become routeable (a Valkey Global Datastore): set `startup: wait` on its
   connection. The pod is ready and live only after the store answered. When it does not answer inside `startTimeout`, the
   relay exits with status 1 and Kubernetes restarts the pod. See [probes](probes-and-metrics.md).
-- While a `startup: wait` connection is awaited, `/livez` answers 503. Without a `startupProbe` that covers the wait,
-  Kubernetes restarts the pod before `startTimeout` ends. The manifest above has one, on `/startupz`, which answers 503 during the wait.
-  Make `periodSeconds` times `failureThreshold` more than `startTimeout` plus a margin:
+- While a `startup: wait` connection is awaited, `/livez` answers 503.
+  - Without a `startupProbe` that covers the wait, Kubernetes restarts the pod before `startTimeout` ends.
+  - The manifest above has one, on `/startupz`, which answers 503 during the wait.
+  - Make `periodSeconds` times `failureThreshold` more than `startTimeout` plus a margin:
 
   ```yaml
   startupProbe:

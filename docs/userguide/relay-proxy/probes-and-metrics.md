@@ -20,7 +20,7 @@ curl -s http://localhost:1031/readyz
 | State | `/startupz` | `/readyz` | `/livez` |
 |---|---|---|---|
 | Starting | 503 `starting`, then 200 once the bootstrap file is applied | 503 | 200 |
-| Waiting for a `startup: wait` connection | 503 `waiting-for-connections` | 503 `waiting-for-connections` | 503 `waiting-for-connections` |
+| Waiting for a `startup: wait` connection | 503 `waiting-for-connections` | 503 `waiting-for-connections`, or `starting`, `waiting-for-flag-sets` or `flag-source-unread` until every flag source has been read | 503 `waiting-for-connections` |
 | Ready | 200 | 200 | 200 |
 | Draining after `SIGTERM` | 200 | 503 `shutting-down` | 200 |
 
@@ -125,8 +125,8 @@ connections:
 ```
 
 - Unset or `skip` (the default): the relay does not wait for the check, it only logs the result.
-- `wait`: the relay retries the check until it passes or `startTimeout` ends. Meanwhile `/readyz`, `/livez` and `/startupz`
-  answer 503 `waiting-for-connections`. When the check passes the relay goes on as usual. When `startTimeout` ends first, the
+- `wait`: the relay retries the check until it passes or `startTimeout` ends. Meanwhile `/livez` and `/startupz` answer 503
+  `waiting-for-connections`. `/readyz` answers 503 too, with the same reason once every flag source has been read. When the check passes the relay goes on as usual. When `startTimeout` ends first, the
   start fails: the relay exits with status 1 and one error line names the connection, its kind, its address and the
   cause. The password never shows in it:
 

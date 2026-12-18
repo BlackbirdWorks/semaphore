@@ -219,9 +219,12 @@ func one(ctx context.Context, target *Target) Result {
 	}
 
 	return conclude(ctx, &res, &outcome{
-		err: err, bound: checkCtx.Err() != nil && last.Load() == nil, attrs: base,
+		err: err, bound: checkCtx.Err() != nil && last.Load() == nil && !recorded(target), attrs: base,
 	})
 }
+
+// recorded reports whether the target holds a failure of its own (Target.Last), which the bound does not replace.
+func recorded(target *Target) bool { return target.Last != nil && target.Last() != nil }
 
 // lastError is the failure that last holds, nil when none.
 func lastError(last *atomic.Pointer[error]) error {

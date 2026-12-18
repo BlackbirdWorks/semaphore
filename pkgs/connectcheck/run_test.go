@@ -227,6 +227,45 @@ func TestRunHangPastBound(t *testing.T) {
 	assert.Contains(t, buf.String(), "error=timeout")
 }
 
+// A failure that the target recorded itself (Target.Last) is not turned into a timeout when the bound ends.
+func TestRunKeepsTheFailureOfTheTarget(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]struct {
+		last      func() error
+		wantClass connectcheck.Class
+	}{
+		"a recorded failure of another class stays": {
+			last:      func() error { return connectcheck.FailBecause(connectcheck.ClassOther, errClosing) },
+			wantClass: connectcheck.ClassOther,
+		},
+		"no recorded failure is a timeout": {
+			last:      func() error { return nil },
+			wantClass: connectcheck.ClassTimeout,
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			var got []*connectcheck.Result
+
+			connectcheck.Run(logged(&syncBuffer{}), []connectcheck.Target{{
+				Name: "c", Kind: kindValkey, Endpoint: endpoint, Bound: 20 * time.Millisecond, Last: tt.last,
+				Check: func(ctx context.Context) error {
+					<-ctx.Done()
+
+					return ctx.Err()
+				},
+			}}, func(r *connectcheck.Result) { got = append(got, r) })
+
+			require.Len(t, got, 1)
+			assert.Equal(t, tt.wantClass, got[0].Class)
+		})
+	}
+}
+
 func TestRunShutdownIsPromptAndSilent(t *testing.T) {
 	t.Parallel()
 

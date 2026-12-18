@@ -24,7 +24,15 @@ Start with `/readyz` and `/info` (on the `ops` listener). The logs hold the text
 
 ## The connection check at start
 
-Right after the start the relay checks each S3, Valkey and Redis connection of the bootstrap file that something uses, and writes one line for it. A failure that waiting can cure (anything but `auth` and `tls`: a refused connection, a reset, `LOADING`) is tried again quietly until the bound of the check ends: the line comes once, with `attempts` (the number of tries), `passed` when a try worked and `failed` when the bound ended; the state lines of the same connection wait for it. A connection that nothing uses is skipped: its line is at `DEBUG` and counts in the summary. The check runs in the background: with `startup: skip` (the default) the relay does not wait for it, a failed check never stops it and never changes `/readyz`; a connection with `startup: wait` holds the start until the check passes and fails the start when it does not, see [probes](probes-and-metrics.md); the line is not repeated (a store that comes back is picked up by the normal reads).
+Right after the start the relay checks each S3, Valkey and Redis connection of the bootstrap file that something uses, and writes one line for it:
+
+- The line comes once, with `attempts` (the number of tries). It says `passed` when a try worked and `failed` when the bound ended. The state lines of the same connection wait for it.
+- A connection that nothing uses is skipped. Its line is at `DEBUG` and counts in the summary.
+- With `startup: skip` (the default) the check runs in the background. The relay does not wait for it, and a failed check never stops it and never changes `/readyz`.
+- With `skip` only a refused connection, a DNS failure and a timeout are tried again quietly until the bound of the check ends. Any other failure (a reset, `LOADING`) ends the check after one try.
+- With `startup: wait` (Valkey and Redis) every failure that waiting can cure is tried again until `startTimeout`: anything but `auth` and `tls`, so a reset and `LOADING` too.
+- With `wait` the check holds the start until it passes and fails the start when it does not. See [probes](probes-and-metrics.md).
+- The line is not repeated: a store that comes back is picked up by the normal reads.
 
 ```text
 level=INFO msg="connection check passed" connection=control kind=s3 endpoint="s3://acme-flags (eu-west-1)" attempts=1 duration=2ms

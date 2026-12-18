@@ -40,6 +40,13 @@ func TestConnection_Startup(t *testing.T) {
 			doc:         head + "    type: s3\n    bucket: b\n    region: eu-west-1\n    startup: fail\n",
 			wantErrText: wantFailGone,
 		},
+		"valkey fail through an alias is gone": {
+			doc:         head + "    type: valkey\n    addresses: [&f \"fail\"]\n    startup: *f\n",
+			wantErrText: wantFailGone,
+		},
+		"s3 skip through an alias loads": {
+			doc: head + "    type: s3\n    bucket: &k skip\n    region: eu-west-1\n    startup: *k\n",
+		},
 		"valkey absent": {doc: head + "    type: valkey\n    addresses: [\"a:1\"]\n"},
 		"valkey skip": {
 			doc: head + "    type: valkey\n    addresses: [\"a:1\"]\n    startup: skip\n", want: bootstrap.StartupSkip,
