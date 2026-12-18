@@ -25,8 +25,6 @@ type EventStream struct {
 	baseURL string
 	// sseURL is the URL of the flag-change endpoint under the base URL, without a query, made once.
 	sseURL string
-	// sseURLKeyPrefix is sseURL followed by the start of the query that carries the API key, made once.
-	sseURLKeyPrefix string
 	// defaultStreams is the advertised list of a caller that has no API key, made once; it is shared and READ-ONLY.
 	defaultStreams     []model.OFREPEventStream
 	inactivityDelaySec int
@@ -61,7 +59,7 @@ func NewEventStream(baseURL string, inactivityDelaySec int) (EventStream, error)
 	sseURL := parsedURL.JoinPath(ofrepSSEPath).String()
 
 	return EventStream{
-		baseURL: baseURL, sseURL: sseURL, sseURLKeyPrefix: sseURL + "?apiKey=", inactivityDelaySec: inactivityDelaySec,
+		baseURL: baseURL, sseURL: sseURL, inactivityDelaySec: inactivityDelaySec,
 		defaultStreams: []model.OFREPEventStream{{Type: "sse", URL: sseURL, InactivityDelaySec: inactivityDelaySec}},
 	}, nil
 }

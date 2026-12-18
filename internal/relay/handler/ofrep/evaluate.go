@@ -41,7 +41,9 @@ type EvaluateCtrl struct {
 	// a response takes the slice as it is (nothing writes into it), where Set would allocate one for each answer. Every
 	// controller comes from the constructor (the fields are not exported, and the zero value has no resolver).
 	jsonType    []string
-	eventStream EventStream
+	// sseURLKeyPrefix is the SSE URL followed by the start of its query, made once by [NewOFREPEvaluate].
+	sseURLKeyPrefix string
+	eventStream     EventStream
 	// legacyMetadataOnly drops MetadataCacheable, LegacyMetadataCacheable is always sent.
 	legacyMetadataOnly bool
 }
@@ -92,6 +94,8 @@ func NewOFREPEvaluate(
 	for _, opt := range opts {
 		opt(&ctrl)
 	}
+
+	ctrl.sseURLKeyPrefix = eventStream.sseURL + "?apiKey="
 
 	return ctrl
 }
@@ -583,7 +587,7 @@ func (h *EvaluateCtrl) buildEventStreams(r *http.Request) []model.OFREPEventStre
 
 	return []model.OFREPEventStream{{
 		Type:               "sse",
-		URL:                h.eventStream.sseURLKeyPrefix + url.QueryEscape(apiKey),
+		URL:                h.sseURLKeyPrefix + url.QueryEscape(apiKey),
 		InactivityDelaySec: h.eventStream.inactivityDelaySec,
 	}}
 }

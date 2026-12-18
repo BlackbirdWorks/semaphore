@@ -100,7 +100,7 @@ func (h *EvaluateCtrl) answerNotModified(w http.ResponseWriter, held []string, k
 		return false
 	}
 
-	w.Header()["Etag"] = []string{tag}
+	w.Header().Set("ETag", tag)
 	w.WriteHeader(http.StatusNotModified)
 
 	return true
@@ -131,7 +131,7 @@ func (h *EvaluateCtrl) writeTagged(
 	}
 
 	header := w.Header()
-	header["Etag"] = []string{tag}
+	header.Set("ETag", tag)
 
 	if etag.MatchesAny(held, tag) {
 		w.WriteHeader(http.StatusNotModified)
@@ -139,7 +139,7 @@ func (h *EvaluateCtrl) writeTagged(
 		return nil
 	}
 
-	header[protocol.HeaderContentType] = h.jsonType
+	header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
 	w.WriteHeader(http.StatusOK)
 
 	_, err = w.Write(body)

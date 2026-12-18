@@ -40,21 +40,22 @@ func TestWriter_SetStream_wireIDs(t *testing.T) {
 		name        string
 		input       []string
 		wantMembers []string
+		wantSent    []string
 		want        [4]int64 // Added, Unchanged, Duplicates, Accepted
 		batch       int
 	}{
-		{name: "one id", input: []string{"a"}, batch: 4, wantMembers: []string{"a"}, want: [4]int64{1, 0, 0, 1}},
+		{name: "one id", input: []string{"a"}, batch: 4, wantMembers: []string{"a"}, wantSent: []string{"a"}, want: [4]int64{1, 0, 0, 1}},
 		{
 			name: "no repeat", input: []string{"c", "a", "b"}, batch: 4, wantMembers: []string{"a", "b", "c"},
-			want: [4]int64{3, 0, 0, 3},
+			wantSent: []string{"c", "a", "b"}, want: [4]int64{3, 0, 0, 3},
 		},
 		{
 			name: "repeat in a batch", input: []string{"a", "a", "b", "c", "c", "c"}, batch: 6,
-			wantMembers: []string{"a", "b", "c"}, want: [4]int64{3, 0, 3, 6},
+			wantMembers: []string{"a", "b", "c"}, wantSent: []string{"a", "b", "c"}, want: [4]int64{3, 0, 3, 6},
 		},
 		{
 			name: "repeat in two batches stays", input: []string{"a", "b", "a", "b"}, batch: 2,
-			wantMembers: []string{"a", "b"}, want: [4]int64{4, 0, 0, 4},
+			wantMembers: []string{"a", "b"}, wantSent: []string{"a", "b", "a", "b"}, want: [4]int64{4, 0, 0, 4},
 		},
 	}
 
@@ -70,16 +71,7 @@ func TestWriter_SetStream_wireIDs(t *testing.T) {
 			assert.Equal(t, tt.want, [4]int64{rep.Added, rep.Unchanged, rep.Duplicates, rep.Accepted})
 			assert.Equal(t, tt.wantMembers, backend.Members(refOf(segVIP)))
 
-			sorted := slices.Clone(backend.sent)
-			slices.Sort(sorted)
-
-			if tt.name == "repeat in two batches stays" {
-				assert.Len(t, backend.sent, 4, "an id that two batches name is sent twice")
-
-				return
-			}
-
-			assert.Equal(t, tt.wantMembers, sorted, "each id of the list is sent once")
+			assert.Equal(t, tt.wantSent, backend.sent, "the ids on the wire, in the order they came first")
 		})
 	}
 }
