@@ -662,11 +662,28 @@ func (*Retriever) checkResponseError(resp *http.Response, rawURL string) error {
 			}
 		}
 
-		return fmt.Errorf("%w %s failed with code %d. GitHub Headers: %v",
-			errRequestTo, rawURL, resp.StatusCode, ghHeaders)
+		return fmt.Errorf("%w %s failed with code %d%s. GitHub Headers: %v",
+			errRequestTo, urlredact.RedactURL(rawURL), resp.StatusCode, refText(rawURL), ghHeaders)
 	}
 
 	return nil
+}
+
+// refText names the branch, tag or commit of a request in an error, as ` for ref "main"`, or nothing without one. The
+// URL is shown without its query (which can carry a credential), but the ref is not a secret and an operator needs it
+// to tell a missing ref from a missing file.
+func refText(rawURL string) string {
+	parsed, err := url.Parse(rawURL)
+	if err != nil {
+		return ""
+	}
+
+	ref := parsed.Query().Get("ref")
+	if ref == "" {
+		return ""
+	}
+
+	return fmt.Sprintf(" for ref %q", ref)
 }
 
 func (r *Retriever) updateRateLimit(headers http.Header) {

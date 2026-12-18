@@ -21,6 +21,10 @@ const refusedHelp = "Change streams refused with 503 and a Retry-After, by trans
 const resumeErrorsHelp = "SSE streams that resumed with a Last-Event-ID while the state of their flag set could " +
 	"not be read: they connected and got no catch-up."
 
+// startErrorsHelp is the help text of semaphore_streams_start_write_errors_total.
+const startErrorsHelp = "SSE streams that ended because their first frame could not be written (the client was " +
+	"gone or revoked)."
+
 // staleHelp is the help text of semaphore_streams_stale_events_total.
 const staleHelp = "Change events that a stream did not write to a client, by transport (sse, websocket), because the " +
 	"client already had a newer state: it connected at one, or a newer event was queued for it. A client always ends " +
@@ -53,6 +57,9 @@ semaphore_streams_refused_total{reason="draining",transport="websocket"} 0
 # HELP semaphore_streams_resume_state_errors_total ` + resumeErrorsHelp + `
 # TYPE semaphore_streams_resume_state_errors_total counter
 semaphore_streams_resume_state_errors_total 0
+# HELP semaphore_streams_start_write_errors_total ` + startErrorsHelp + `
+# TYPE semaphore_streams_start_write_errors_total counter
+semaphore_streams_start_write_errors_total 0
 # HELP semaphore_streams_stale_events_total ` + staleHelp + `
 # TYPE semaphore_streams_stale_events_total counter
 semaphore_streams_stale_events_total{transport="sse"} 0
@@ -63,7 +70,7 @@ semaphore_streams_stale_events_total{transport="websocket"} 0
 			name: "open and refused streams",
 			stats: stream.Stats{
 				Max: 100, Open: [2]int64{7, 3},
-				Refused: [2][2]uint64{{5, 1}, {2, 0}}, ResumeStateErrors: 4,
+				Refused: [2][2]uint64{{5, 1}, {2, 0}}, ResumeStateErrors: 4, StartWriteErrors: 2,
 				Stale: [2]uint64{9, 2},
 			},
 			want: `
@@ -83,6 +90,9 @@ semaphore_streams_refused_total{reason="draining",transport="websocket"} 0
 # HELP semaphore_streams_resume_state_errors_total ` + resumeErrorsHelp + `
 # TYPE semaphore_streams_resume_state_errors_total counter
 semaphore_streams_resume_state_errors_total 4
+# HELP semaphore_streams_start_write_errors_total ` + startErrorsHelp + `
+# TYPE semaphore_streams_start_write_errors_total counter
+semaphore_streams_start_write_errors_total 2
 # HELP semaphore_streams_stale_events_total ` + staleHelp + `
 # TYPE semaphore_streams_stale_events_total counter
 semaphore_streams_stale_events_total{transport="sse"} 9
@@ -156,4 +166,27 @@ func TestNewWebsocketBroadcast(t *testing.T) {
 
 	_, err = metric.NewWebsocketBroadcast(reg, func() stream.WebsocketStats { return stats })
 	require.Error(t, err, "a second registration is refused")
+}
+
+// The series of SSE exist only when SSE is served: a replica with the websocket stream alone exposes none of them.
+func TestNewStreamsWebsocketOnlyHasNoSSESeries(t *testing.T) {
+	t.Parallel()
+
+	reg := prometheus.NewRegistry()
+	_, err := metric.NewStreams(reg, func() stream.Stats {
+		return stream.Stats{ResumeStateErrors: 3, StartWriteErrors: 1}
+	}, stream.TransportWebsocket)
+	require.NoError(t, err)
+
+	families, err := reg.Gather()
+	require.NoError(t, err)
+
+	names := make([]string, 0, len(families))
+	for _, family := range families {
+		names = append(names, family.GetName())
+	}
+
+	assert.NotContains(t, names, "semaphore_streams_resume_state_errors_total")
+	assert.NotContains(t, names, "semaphore_streams_start_write_errors_total")
+	assert.Contains(t, names, "semaphore_streams_open")
 }

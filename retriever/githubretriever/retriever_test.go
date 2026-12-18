@@ -104,7 +104,7 @@ func Test_github_Retrieve(t *testing.T) {
 				filePath:       fixtures.FlagConfigYAMLPath,
 			},
 			errMsg: "request to https://api.github.com/repos/thomaspoignant/go-feature-flag/contents/testdata/flag-config." +
-				"yaml?ref=main failed with code 429. GitHub Headers: map[X-Content-Type-Options:nosniff " +
+				"yaml failed with code 429 for ref \"main\". GitHub Headers: map[X-Content-Type-Options:nosniff " +
 				"X-Frame-Options:deny X-Github-Media-Type:github.v3; format=json X-Github-Request-Id:F82" +
 				"D:37B98C:232EF263:235C93BD:6650BDC6 X-Ratelimit-Limit:60 X-Ratelimit-Remaining:0 X-Rate" +
 				"limit-Reset:" + strconv.FormatInt(
@@ -342,4 +342,44 @@ func Test_github_Retrieve_InvalidBaseURLDoesNotLeak(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), invalidBaseURL)
 	assert.NotContains(t, err.Error(), "SECRETMARKER")
+}
+
+// The error of a refused request names the URL without the user info of the base URL and without the query, and names
+// the ref on its own.
+func Test_github_Retrieve_ErrorRedactsTheURL(t *testing.T) {
+	t.Parallel()
+
+	secret := testsecret.Decode("U0VDUkVUTUFSS0VS")
+
+	const wantRefused = "request to https://github.example.com/repos/org/repo/contents/refused.yaml " +
+		`failed with code 429 for ref "main"`
+
+	tests := []struct {
+		name         string
+		baseURL      string
+		wantContains string
+	}{
+		{
+			name:         "user info in the base URL",
+			baseURL:      "https://user:" + secret + "@github.example.com",
+			wantContains: wantRefused,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			ret := githubretriever.Retriever{
+				BaseURL: tt.baseURL, FilePath: "refused.yaml", RepositorySlug: "org/repo", Branch: "main",
+			}
+			ret.SetHTTPClient(&mock.HTTP{RateLimit: true, EndRatelimit: clocktest.Instant().Add(time.Hour)})
+
+			_, err := ret.Retrieve(context.Background())
+			require.Error(t, err)
+			assert.NotContains(t, err.Error(), secret)
+			assert.NotContains(t, err.Error(), "?ref=")
+			assert.Contains(t, err.Error(), tt.wantContains)
+		})
+	}
 }

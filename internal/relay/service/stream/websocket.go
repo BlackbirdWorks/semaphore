@@ -1032,7 +1032,8 @@ func (w *WebsocketBroker) serve(client *wsClient) bool {
 	client.mu.Lock()
 	client.writing = false
 	gone := client.dead
-	again := (client.size > 0 || client.closeRequested) && !gone
+	// a failed write ends the client: it is closed by settle, or by whoever retired it, never left scheduled
+	again := err == nil && (client.size > 0 || client.closeRequested) && !gone
 
 	if !again {
 		client.scheduled = false

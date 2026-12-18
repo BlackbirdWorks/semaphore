@@ -112,7 +112,9 @@ at, and never of an older one. A late event of an older state is not sent.
 - `semaphore_streams_resume_state_errors_total` counts the SSE streams that resumed with a `Last-Event-ID` while the
   relay could not read the state of their flag set. The stream connects and the client gets no catch-up event, so it may
   miss a change until the next one; it is logged as a warning that carries no stream name, no key and no error text. A rising rate means
-  flag set lookups are failing.
+  flag set lookups are failing. It and the series below exist only when `server.streams.sse` is on.
+- `semaphore_streams_start_write_errors_total` counts the SSE streams that ended because their first frame could not
+  be written: the client was gone or its key was revoked at that moment.
 - The log has at most one line a minute about refusals and at most one line a minute about resumed streams whose state
   could not be read; each line has the count since its previous line. No key is ever in them.
 

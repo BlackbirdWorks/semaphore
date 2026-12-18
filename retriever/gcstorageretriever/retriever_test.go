@@ -2,6 +2,7 @@ package gcstorageretriever_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"net/http"
@@ -124,6 +125,13 @@ func TestRetriever_Retrieve(t *testing.T) {
 			fields:  fields{Bucket: bucketName, Object: fixtures.FlagConfigFile},
 			wantErr: true, wantErrContains: "open GCS object reader",
 		},
+		{
+			name: "a download that breaks names the object and then the bucket", download: "break",
+			storage: storageConfig{bucket: bucketName, files: bucketFiles},
+			fields:  fields{Bucket: bucketName, Object: fixtures.FlagConfigFile},
+			wantErr: true, wantErrContains: "unable to read from GCP Object " + fixtures.FlagConfigFile +
+				" in Bucket " + bucketName + ",",
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -194,7 +202,7 @@ func assertRetrieved(
 }
 
 // downloadFault leaves the requests for the attributes of an object alone, and refuses ("refuse") the download of
-// its content.
+// its content, or breaks ("break") the body of the download after one byte.
 type downloadFault struct {
 	base http.RoundTripper
 	mode string
@@ -214,5 +222,20 @@ func (d downloadFault) RoundTrip(req *http.Request) (*http.Response, error) {
 		return got, fmt.Errorf("round trip: %w", err)
 	}
 
+	if isDownload && d.mode == "break" {
+		_ = got.Body.Close()
+		got.Body = io.NopCloser(io.MultiReader(strings.NewReader("x"), errReader{}))
+		got.ContentLength = -1
+		got.Header.Del("Content-Length")
+		got.Header.Del("X-Goog-Hash")
+	}
+
 	return got, nil
 }
+
+var errBrokenBody = errors.New("the body broke")
+
+// errReader fails every read: the connection of a download that broke.
+type errReader struct{}
+
+func (errReader) Read([]byte) (int, error) { return 0, errBrokenBody }
