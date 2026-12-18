@@ -70,11 +70,11 @@ Review enforces these. Fix the code, do not make an exception.
 6. **Instrumented clients.** Every outgoing client is built in its seam, with the OpenTelemetry providers
    See [Telemetry](telemetry.md).
 
-The linter enforces what it can say: `depguard` holds rule 3 (no client library, `pkgs/awsnotmodified` or `pkgs/googlecreds` in the
-core), rule 4 (`encoding/json` v1) and "`pkgs/` imports nothing of the application" (non-test files); `forbidigo` bans
-`time.NewTicker`/`time.Tick`, the `net/http` default client, transport and `Get`/`Post`, and `sync.Pool`. An exception is
+The linter enforces what it can say: `depguard` holds rule 1 for the core (domain and ports list what they may import, the core names no adapter and no app; adapters never importing each other is checked in review), rule 3 (no client library, `pkgs/awsnotmodified`, `pkgs/googlecreds` or `pkgs/mongoclient` in the
+core, no AWS SDK in `internal/eventaccel`), rule 4 (`encoding/json` v1) and "`pkgs/` imports nothing of the application" (non-test files); `forbidigo` bans
+`io.ReadAll` and `otel.GetTracerProvider`/`otel.Tracer` (non-test code), `time.NewTicker`/`time.Tick`, the `net/http` default client, transport and `Get`/`Post`, and `sync.Pool`. An exception is
 a `//nolint:depguard // reason` or `//nolint:forbidigo // reason` at the site. The other rules (adapters never import each other,
-capability discovery, wrappers, the logger parameter, the JSON option set, bounded reads) are checked in review.
+capability discovery, wrappers, the logger parameter, the JSON option set) are checked in review.
 
 ## Where a new adapter goes
 

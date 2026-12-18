@@ -2,12 +2,13 @@ package gopherstack
 
 import (
 	"bytes"
-	"io"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
 	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
 )
 
 // S3Client returns an S3 client on the emulator.
@@ -36,6 +37,9 @@ func (s *Server) PutObject(tb testing.TB, bucket, key string, content []byte) {
 	require.NoError(tb, err)
 }
 
+// maxObjectBytes bounds an object that GetObject reads back (the size of a flag set file limit).
+const maxObjectBytes = 16 << 20
+
 // GetObject downloads bucket/key.
 func (s *Server) GetObject(tb testing.TB, bucket, key string) []byte {
 	tb.Helper()
@@ -46,7 +50,7 @@ func (s *Server) GetObject(tb testing.TB, bucket, key string) []byte {
 
 	defer func() { _ = out.Body.Close() }()
 
-	b, err := io.ReadAll(out.Body)
+	b, err := boundedio.Read(out.Body, maxObjectBytes)
 	require.NoError(tb, err)
 
 	return b

@@ -105,6 +105,8 @@ jobs:
       # The relay binary must carry cmd/relayproxy/default.pgo (go version -m shows -pgo=). No GOFLAGS override here: the
       # check builds the relay the plain way, and fails on a binary built without the profile.
       - run: task pgo-check
+      # Build and vet every package for macOS and Windows (both tag sets), as a contributor on those systems does.
+      - run: task build-cross
 
   # Smoke-test the FIPS variant so a dependency that breaks under GOFIPS140
   # is caught here rather than at release time.

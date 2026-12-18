@@ -4,7 +4,6 @@ package httpsink
 
 import (
 	"context"
-	"io"
 	"net"
 	"net/http"
 	"sync"
@@ -12,6 +11,8 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
 )
 
 // unreachableURL points at a port nothing listens on: ports below 1024 are never handed out as the ephemeral port of
@@ -84,10 +85,13 @@ func (s *Sink) Requests() []Request {
 	return append([]Request(nil), s.requests...)
 }
 
+// maxRequestBytes bounds the request body that the sink keeps (the size of a relay request body limit).
+const maxRequestBytes = 1 << 20
+
 // handler answers every request with the status and keeps what it received.
 func (s *Sink) handler(status int) http.Handler {
 	return http.HandlerFunc(func(writer http.ResponseWriter, req *http.Request) {
-		body, _ := io.ReadAll(req.Body)
+		body, _ := boundedio.Read(req.Body, maxRequestBytes)
 
 		s.mu.Lock()
 		s.requests = append(s.requests, Request{

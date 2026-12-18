@@ -230,3 +230,10 @@ func TooLarge(err error) bool {
 
 	return ok
 }
+
+// ReadPrefix reads at most limit bytes of r and returns them. Unlike [Read] it is not an error when the stream has
+// more: the rest is not read and the prefix is returned (an error answer that is quoted in a message and cut). A read
+// error is returned with the bytes read before it.
+func ReadPrefix(r io.Reader, limit int64) ([]byte, error) {
+	return io.ReadAll(io.LimitReader(r, limit))
+}
