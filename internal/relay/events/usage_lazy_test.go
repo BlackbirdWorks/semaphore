@@ -405,3 +405,60 @@ func TestRuntime_UsageReader_OpenContextHoldsNoRequestLogger(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotSame(t, logger, <-seen)
 }
+
+// gateCloser is a closer that waits for its gate, as the close of a store waits for the network.
+type gateCloser struct {
+	gate    chan struct{}
+	closing chan struct{}
+}
+
+func (c *gateCloser) Close() error {
+	close(c.closing)
+	<-c.gate
+
+	return nil
+}
+
+// The store that opened for a reader that left is closed after the waiting request was answered: the request leaves
+// with the closed error while the close of the store still waits. With the close before the answer the request waits
+// for it (a bounded failure here).
+func TestRuntime_UsageReader_OrphanStoreCloseDoesNotHoldWaiters(t *testing.T) {
+	t.Parallel()
+
+	started, release := make(chan struct{}), make(chan struct{})
+	closer := &gateCloser{gate: make(chan struct{}), closing: make(chan struct{})}
+
+	runtime := lazyRuntime(t, lazyDef("a", func(context.Context) (usage.Store, io.Closer, error) {
+		close(started)
+		<-release
+
+		return nil, closer, nil
+	}))
+
+	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
+	defer cancel()
+
+	pending := readAsync(ctx, runtime)
+
+	<-started
+
+	_, err := runtime.Apply(context.Background(), nil, nil)
+	require.NoError(t, err)
+
+	close(release)
+
+	select {
+	case got := <-pending:
+		require.ErrorIs(t, got.err, events.ErrUsageReaderClosed)
+	case <-ctx.Done():
+		require.Fail(t, "the waiting request waits for the close of the orphan store")
+	}
+
+	select {
+	case <-closer.closing:
+	case <-ctx.Done():
+		require.Fail(t, "the orphan store was not closed")
+	}
+
+	close(closer.gate)
+}

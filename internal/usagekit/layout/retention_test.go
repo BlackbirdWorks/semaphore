@@ -52,3 +52,47 @@ func TestLayout_RetentionKey(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "acme:v1:retention", keys.RetentionKey())
 }
+
+func TestEncodeRetentions_Bytes(t *testing.T) {
+	t.Parallel()
+
+	stamp := time.Date(2099, 6, 15, 12, 0, 0, 0, time.FixedZone("x", 3600))
+
+	value, err := layout.EncodeRetentions(time.Hour, 24*time.Hour, 0, stamp)
+	require.NoError(t, err)
+	// the order of the members is part of the note: other replicas compare the text
+	want := `{"updatedAt":"2099-06-15T11:00:00Z","hourlySeconds":3600,"dailySeconds":86400,` +
+		`"lastUsedSeconds":0,"version":1}`
+	assert.Equal(t, want, value)
+}
+
+// The note is read as every other JSON input of the relay is (pkgs/jsonkit): a repeated member takes its last
+// value and a name in another case fills its field. The note that main refused for either is read now; only the
+// canonical names are ever written, so no stored note reads differently.
+func TestDecodeRetentions_NameRules(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		value string
+		want  int64
+	}{
+		{name: "canonical names", value: `{"version":1,"hourlySeconds":7}`, want: 7},
+		{
+			name:  "repeated name, the last value wins",
+			value: `{"version":1,"hourlySeconds":3,"hourlySeconds":7}`,
+			want:  7,
+		},
+		{name: "name in another case", value: `{"Version":1,"HourlySeconds":7}`, want: 7},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got, err := layout.DecodeRetentions(tt.value)
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got.HourlySeconds)
+		})
+	}
+}

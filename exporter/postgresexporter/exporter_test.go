@@ -5,6 +5,7 @@ import (
 	"embed"
 	"errors"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"strings"
@@ -32,6 +33,9 @@ import (
 var fixturesFS embed.FS
 
 const insertStatement = "INSERT"
+
+// The exporter stays an [io.Closer], as its Close returned an error before.
+var _ io.Closer = (*postgresexporter.Exporter)(nil)
 
 var (
 	errDial    = errors.New("dial refused")

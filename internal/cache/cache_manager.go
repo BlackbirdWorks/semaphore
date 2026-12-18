@@ -106,7 +106,7 @@ func New(
 		mgr.service = flagdef.NewService()
 	}
 
-	mgr.inMemoryCache.Store(NewInMemoryCache(mgr.service, logger))
+	mgr.inMemoryCache.Store(NewInMemoryCache(mgr.service))
 
 	return mgr
 }
@@ -117,9 +117,11 @@ func (c *Manager) UpdateCache(
 	newFlags map[string]dto.DTO,
 	notifyChanges bool,
 ) {
-	newCache := NewInMemoryCache(c.service, c.logger)
-	//nolint:contextcheck // InMemoryCache.Init validates flags via flagdef without an operation context
-	newCache.Init(newFlags)
+	// the logger of the caller's context is kept; the manager's own logger serves a context that carries none
+	ctx = c.withLogger(ctx)
+
+	newCache := NewInMemoryCache(c.service)
+	newCache.Init(ctx, newFlags)
 
 	c.mutex.Lock()
 	old := c.inMemoryCache.Swap(newCache)
@@ -229,6 +231,15 @@ func (c *Manager) PersistCache(ctx context.Context, _, newCache map[string]flagd
 	c.persistAsync(ctx, seq, newCache)
 }
 
+// withLogger returns ctx when it carries a logger, else ctx with the logger of the manager.
+func (c *Manager) withLogger(ctx context.Context) context.Context {
+	if _, ok := logctx.Lookup(ctx); ok {
+		return ctx
+	}
+
+	return logctx.With(ctx, c.logger)
+}
+
 // persistAsync writes the snapshot numbered seq in a goroutine.
 func (c *Manager) persistAsync(ctx context.Context, seq uint64, newCache map[string]flagdef.Flag) {
 	c.persistWg.Go(func() {
@@ -237,7 +248,7 @@ func (c *Manager) persistAsync(ctx context.Context, seq uint64, newCache map[str
 		// the persist is background work: it keeps the logger and the values of the caller, not its span, so that no
 		// record of it carries the trace of the poll that caused it
 		detached := trace.ContextWithSpanContext(context.WithoutCancel(ctx), trace.SpanContext{})
-		guarded := logctx.With(detached, c.logger)
+		guarded := c.withLogger(detached)
 		_ = panicguard.Call(guarded, "persist the flag cache", func() { c.persist(guarded, seq, newCache) })
 	})
 }

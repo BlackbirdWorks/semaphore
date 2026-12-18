@@ -21,6 +21,7 @@ import (
 	"github.com/blackbirdworks/semaphore/retriever/s3retrieverv2"
 	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
+	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
 const (
@@ -583,25 +584,25 @@ func TestRetriever_Shutdown(t *testing.T) {
 
 	r := cfg{Prefix: "f/"}.build()
 	logs := &bytes.Buffer{}
-	logger := slog.New(slog.NewTextHandler(logs, nil))
+	ctx := logctx.With(t.Context(), slog.New(slog.NewTextHandler(logs, nil)))
 
 	r.SetDownloader(mockS3)
 	r.SetLister(mockS3)
-	require.NoError(t, r.Init(logctx.With(t.Context(), logger), nil))
-	_, err := r.Retrieve(t.Context())
+	require.NoError(t, r.Init(ctx, nil))
+	_, err := r.Retrieve(ctx)
 	require.NoError(t, err)
 
 	require.NoError(t, r.Shutdown(t.Context()))
 	assert.Equal(t, retriever.RetrieverNotReady, r.Status())
-	_, err = r.Retrieve(t.Context())
+	_, err = r.Retrieve(ctx)
 	require.ErrorContains(t, err, "downloader is not initialized")
 	assert.Equal(t, retriever.RetrieverError, r.Status())
 
 	// Shutdown clears the skipped files, so a new Init warns again about them.
 	r.SetDownloader(mockS3)
 	r.SetLister(mockS3)
-	require.NoError(t, r.Init(logctx.With(t.Context(), logger), nil))
-	_, err = r.Retrieve(t.Context())
+	require.NoError(t, r.Init(ctx, nil))
+	_, err = r.Retrieve(ctx)
 	require.NoError(t, err)
 	assert.Equal(t, 2, strings.Count(logs.String(), "key=f/readme.txt"))
 	assert.Contains(t, logs.String(), "file skipped")
@@ -739,6 +740,55 @@ func TestRetriever_OutputFormat(t *testing.T) {
 			r.SetLister(m)
 			require.NoError(t, r.Init(logctx.With(t.Context(), slog.New(slog.DiscardHandler)), nil))
 			assert.Equal(t, tt.want, r.OutputFormat())
+		})
+	}
+}
+
+// The warning of a retrieve goes to the logger of the context of the call, with the attributes that logger carries; a
+// context without a logger gives the default logger and does not panic.
+func TestRetriever_Retrieve_LogsThroughTheContext(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		withLogger bool
+	}{
+		{name: "the context carries a logger", withLogger: true},
+		{name: "the context carries no logger"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			mockS3 := &testhelpers.S3PrefixMock{}
+			mockS3.Put("f/readme.txt", "hello")
+
+			r := cfg{Prefix: "f/"}.build()
+			r.SetDownloader(mockS3)
+			r.SetLister(mockS3)
+
+			logger, logs := slogutil.NewObserver(slog.LevelDebug)
+			ctx := t.Context()
+
+			if tt.withLogger {
+				ctx = logctx.With(ctx, logger.With(slog.String("probe", "s3")))
+			}
+
+			require.NoError(t, r.Init(ctx, nil))
+
+			_, err := r.Retrieve(ctx)
+			require.NoError(t, err)
+
+			if !tt.withLogger {
+				assert.Zero(t, logs.Len())
+
+				return
+			}
+
+			entries := logs.FilterMessageSnippet("no supported file matches the prefix").All()
+			require.Len(t, entries, 1, logs.Dump())
+			assert.Equal(t, "s3", entries[0].ContextMap()["probe"])
 		})
 	}
 }

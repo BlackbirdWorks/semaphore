@@ -141,7 +141,7 @@ func TestUnmarshalSegments_LRUJSON(t *testing.T) {
 		},
 		{name: "a word", lru: `"off"`, wantErr: true},
 		{name: "a boolean", lru: `false`, wantErr: true},
-		{name: "a number", lru: `1`, wantErr: true},
+		{name: nameANumber, lru: `1`, wantErr: true},
 		{name: "an unknown key", lru: `{"ttl":"5m","bogus":1}`, wantErr: true},
 	}
 
@@ -178,7 +178,7 @@ func TestSegmentLRU_Disabled(t *testing.T) {
 		want bool
 	}{
 		{name: "nil"},
-		{name: "empty", lru: &flagspec.SegmentLRU{}},
+		{name: nameEmpty, lru: &flagspec.SegmentLRU{}},
 		{name: "enabled", lru: &flagspec.SegmentLRU{Enabled: new(true)}},
 		{name: wantDisabled, lru: &flagspec.SegmentLRU{Enabled: new(false)}, want: true},
 		{
