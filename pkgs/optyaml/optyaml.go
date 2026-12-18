@@ -218,11 +218,28 @@ func (d *decoder) inRange(goPath, path string, num int64, isDuration bool) bool 
 		return true
 	}
 
+	d.outOfRange(bound, path, isDuration)
+
+	return false
+}
+
+// outOfRange records that a number is outside the range of its field; the message names the range, never the value.
+func (d *decoder) outOfRange(bound Range, path string, isDuration bool) {
 	if isDuration {
 		d.failf(path, "expected a duration from %s to %s", time.Duration(bound.Min), time.Duration(bound.Max))
 	} else {
 		d.failf(path, "expected an integer from %d to %d", bound.Min, bound.Max)
 	}
+}
+
+// inFloatRange checks a float against the range of its field, when it has one.
+func (d *decoder) inFloatRange(goPath, path string, num float64) bool {
+	bound, bounded := d.policy.Bounds[goPath]
+	if !bounded || (num >= float64(bound.Min) && num <= float64(bound.Max)) {
+		return true
+	}
+
+	d.failf(path, "expected a number from %d to %d", bound.Min, bound.Max)
 
 	return false
 }
@@ -290,7 +307,9 @@ func (d *decoder) scalar(target reflect.Value, given any, path, goPath string) {
 		return
 	case t.Kind() == reflect.Float32 || t.Kind() == reflect.Float64:
 		if f, ok := asFloat(given); ok && !math.IsInf(f, 0) && !math.IsNaN(f) && !target.OverflowFloat(f) {
-			target.SetFloat(f)
+			if d.inFloatRange(goPath, path, f) {
+				target.SetFloat(f)
+			}
 
 			return
 		}
@@ -313,21 +332,23 @@ func (d *decoder) integer(target reflect.Value, given any, path, goPath string) 
 }
 
 func (d *decoder) unsigned(target reflect.Value, given any, path, goPath string) {
-	num, ok := asInt64(given)
-	if big, isBig := given.(uint64); isBig {
-		if target.OverflowUint(big) {
+	if big, isBig := given.(uint64); isBig && big > math.MaxInt64 {
+		// above every range (a range is made of int64): only a field with no range takes it
+		bound, bounded := d.policy.Bounds[goPath]
+
+		switch {
+		case target.OverflowUint(big):
 			d.failf(path, "expected %s", describe(target.Type()))
-
-			return
-		}
-
-		if d.inRange(goPath, path, math.MaxInt64, false) {
+		case bounded:
+			d.outOfRange(bound, path, false)
+		default:
 			target.SetUint(big)
 		}
 
 		return
 	}
 
+	num, ok := asInt64(given)
 	if !ok || num < 0 || target.OverflowUint(uint64(num)) {
 		d.failf(path, "expected %s", describe(target.Type()))
 
