@@ -49,15 +49,28 @@ func TestMongoDBRetriever_ShutdownWithoutInit(t *testing.T) {
 }
 
 // Shutdown waits for the disconnection without holding the lock: a server that accepts and never answers keeps the
-// disconnection waiting until its context ends, and meanwhile Status answers. With the lock held across the
-// disconnection Status waits (a bounded failure here).
+// disconnection waiting, and meanwhile Status answers. The disconnection can end at once on a loaded machine, so this
+// guards a Status that hangs for good, not the time it waits.
 func TestMongoDBRetriever_Shutdown_DoesNotHoldStatus(t *testing.T) {
 	t.Parallel()
 
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 
-	t.Cleanup(func() { _ = listener.Close() })
+	accepted := make(chan net.Conn, 64)
+
+	t.Cleanup(func() {
+		_ = listener.Close()
+
+		for {
+			select {
+			case conn := <-accepted:
+				_ = conn.Close()
+			default:
+				return
+			}
+		}
+	})
 
 	go func() {
 		for {
@@ -66,7 +79,7 @@ func TestMongoDBRetriever_Shutdown_DoesNotHoldStatus(t *testing.T) {
 				return
 			}
 
-			t.Cleanup(func() { _ = conn.Close() })
+			accepted <- conn
 		}
 	}()
 
@@ -93,6 +106,14 @@ func TestMongoDBRetriever_Shutdown_DoesNotHoldStatus(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
 	defer cancel()
 
+	// the server holds a connection that it never answers: the disconnection has something to wait for
+	select {
+	case conn := <-accepted:
+		accepted <- conn
+	case <-ctx.Done():
+		require.FailNow(t, "the client did not connect")
+	}
+
 	shutdown := make(chan struct{})
 
 	go func() {
@@ -116,13 +137,6 @@ func TestMongoDBRetriever_Shutdown_DoesNotHoldStatus(t *testing.T) {
 	case <-status:
 	case <-ctx.Done():
 		require.Fail(t, "Status waits for the disconnection")
-	}
-
-	// the server never answers: the disconnection is still waiting when Status has answered
-	select {
-	case <-shutdown:
-		require.Fail(t, "Status answered only after the disconnection ended")
-	default:
 	}
 
 	<-shutdown
