@@ -72,10 +72,10 @@ type View struct {
 	// tracing are the providers of that span; not enabled means the global tracer provider of the process.
 	tracing tracing.Providers
 	byName  map[string]*viewGroup
-	groups  []*viewGroup
 	// lookups is the one group that serves lookup segments, nil when two or more groups serve them or none: a view with
 	// snapshot groups beside it still asks one resolver.
 	lookups *viewGroup
+	groups  []*viewGroup
 	// traced is true when the relay exports traces: only then is the lookup step a span.
 	traced bool
 }

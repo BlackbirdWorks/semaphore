@@ -36,23 +36,23 @@ func problemf(reason flagsource.Reason, format string, args ...any) *problem {
 // between them. The object is read again until a listing says the marker of the bytes held.
 type entry struct {
 	problem *problem
-	// modified is the modification time that the store reported with the content; zero when it did not say.
-	modified   time.Time
+	set     *flagsource.SetFile
+	setErr  error
+	// digest is the digest of the body, and set and setErr its decoding as a flag set file: the work of the first pass
+	// that asks (see [entry.ident] and [entry.setFile]). The entry never changes, so every later pass that holds it
+	// again has both for free.
+	digest     string
 	listMarker string
 	etag       string
 	body       []byte
+	// modified is the modification time that the store reported with the content; zero when it did not say.
+	modified   time.Time
+	digestOnce sync.Once
+	setOnce    sync.Once
 	// missing tells that the object does not exist; skipped, that this was known without asking for it.
 	transient bool
 	missing   bool
 	skipped   bool
-
-	// digestOnce and setOnce make the digest of the body and its decoding as a flag set file the work of the first
-	// pass that asks: the entry never changes, so every later pass that holds it again has both for free.
-	digestOnce sync.Once
-	setOnce    sync.Once
-	digest     string
-	set        *flagsource.SetFile
-	setErr     error
 }
 
 // ident is what identifies the content of the entry in the signature of a state (see [identOf]); the digest of a

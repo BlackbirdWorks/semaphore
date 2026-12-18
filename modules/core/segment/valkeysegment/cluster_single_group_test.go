@@ -57,29 +57,34 @@ func TestProvider_Contains_ClusterWithOneGroupAnswersAsStandalone(t *testing.T) 
 			t.Parallel()
 
 			var (
-				got    [2][]segment.State
-				errs   [2]error
+				got  [2][]segment.State
+				errs [2]error
 			)
 
-			for n, mode := range []valkey.ClientMode{valkey.ClientModeStandalone, valkey.ClientModeCluster} {
+			for side, mode := range []valkey.ClientMode{valkey.ClientModeStandalone, valkey.ClientModeCluster} {
 				srv := loaded(t)
 
 				client, err := valkey.NewClient(*srv.clientOption())
 				require.NoError(t, err)
 				t.Cleanup(client.Close)
 
-				prov, err := valkeysegment.New(&modeClient{Client: client, mode: mode, panics: tt.panics}, atomicOptions(nil))
+				prov, err := valkeysegment.New(
+					&modeClient{Client: client, mode: mode, panics: tt.panics}, atomicOptions(nil),
+				)
 				require.NoError(t, err)
 
 				lookups := append([]segment.Lookup(nil), tt.lookups...)
+
 				ctx, cancel := context.WithCancel(context.Background())
 				if tt.ended {
 					cancel()
 				}
 
-				errs[n] = prov.Contains(ctx, lookups)
+				errs[side] = prov.Contains(ctx, lookups)
+
 				cancel()
-				got[n] = states(lookups)
+
+				got[side] = states(lookups)
 			}
 
 			assert.Equal(t, got[0], got[1])

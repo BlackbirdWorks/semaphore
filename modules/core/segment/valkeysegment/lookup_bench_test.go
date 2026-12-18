@@ -82,9 +82,11 @@ func BenchmarkEvaluationOneLookup(b *testing.B) {
 
 			if layout == valkeysegment.LayoutKeys {
 				segs["seg"] = valkeysegment.SegmentOptions{Layout: layout, Key: "k:seg:"}
+
 				srv.setKey("k:seg:" + idAlice)
 			} else {
 				segs["seg"] = valkeysegment.SegmentOptions{Key: "s:{seg}"}
+
 				srv.setMembers("s:{seg}", idAlice)
 			}
 

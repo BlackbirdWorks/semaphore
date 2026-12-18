@@ -223,7 +223,7 @@ func (st *stage) delDoc(name string) {
 // The Runtime of the result has its key index. The [Engine] does not look at it (it routes with the keys it derives
 // itself), so it builds the candidate without it.
 func (b *Builder) Build(ctx context.Context, content *Content) (*Built, error) {
-	built, err := b.build(ctx, content)
+	built, err := b.buildUnindexed(ctx, content)
 	if err != nil {
 		return nil, err
 	}
@@ -233,8 +233,8 @@ func (b *Builder) Build(ctx context.Context, content *Content) (*Built, error) {
 	return built, nil
 }
 
-// build is [Builder.Build] without the key index of the Runtime.
-func (b *Builder) build(ctx context.Context, content *Content) (*Built, error) {
+// buildUnindexed is [Builder.Build] without the key index of the Runtime.
+func (b *Builder) buildUnindexed(ctx context.Context, content *Content) (*Built, error) {
 	if content == nil {
 		return nil, fmt.Errorf("%w: nil content", ErrInvalidContent)
 	}

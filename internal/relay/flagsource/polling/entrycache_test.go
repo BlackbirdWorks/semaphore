@@ -11,18 +11,19 @@ import (
 
 // seen is what an event says, in a form that two sources can be compared by.
 type seen struct {
+	Files  []string
 	Kind   flagsource.Kind
 	Reason flagsource.Reason
 	Bytes  string
 	Marker string
-	Files  []string
 	Failed int
 }
 
 func seenOf(events []flagsource.Event) map[string]seen {
 	out := map[string]seen{}
 
-	for _, ev := range events {
+	for i := range events {
+		ev := &events[i]
 		if ev.Kind == flagsource.KindPass {
 			continue
 		}
@@ -71,7 +72,9 @@ func TestSource_Poll_CachedAnswersEqualFreshAnswers(t *testing.T) {
 		{"it is fixed", func(m *memStore) { m.put(setsPrefix+"b.yaml", setA) }, []string{setsPrefix + "b.yaml"}},
 	}
 
-	store := newMemStore(map[string]string{setsPrefix + "a.yaml": setA, setsPrefix + "b.yaml": setA, fileA: flagFile(1)})
+	store := newMemStore(map[string]string{
+		setsPrefix + "a.yaml": setA, setsPrefix + "b.yaml": setA, fileA: flagFile(1),
+	})
 	cached := newSource(t, store, nil)
 
 	for _, step := range steps {

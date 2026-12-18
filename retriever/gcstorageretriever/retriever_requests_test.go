@@ -115,7 +115,8 @@ func TestRetriever_ObjectGoneAfterARead(t *testing.T) {
 	_, err = retriever.Retrieve(ctx)
 	require.Error(t, err, "a context that ended")
 
-	require.NoError(t, mocked.Server.Client().Bucket(bucket).Object(fixtures.FlagConfigFile).Delete(context.Background()))
+	gone := mocked.Server.Client().Bucket(bucket).Object(fixtures.FlagConfigFile)
+	require.NoError(t, gone.Delete(context.Background()))
 
 	got, err := retriever.Retrieve(context.Background())
 	require.Error(t, err)

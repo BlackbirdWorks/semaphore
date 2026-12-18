@@ -20,7 +20,7 @@ func BenchmarkSource_Poll_Unchanged(b *testing.B) {
 
 	for i := range sets {
 		flagKey := fmt.Sprintf("flags/f%d.yaml", i)
-		files[flagKey] = flagFile(i) + strings.Repeat("# padding padding padding padding\n", 300)
+		files[flagKey] = flagFile(i) + strings.Repeat("# padding of the flag file, one line\n", 300)
 		files[fmt.Sprintf("%ss%d.yaml", setsPrefix, i)] = fmt.Sprintf(
 			"apiKeys: [k%da, k%db, k%dc]\nflags:\n  - {key: %s}\n", i, i, i, flagKey,
 		)

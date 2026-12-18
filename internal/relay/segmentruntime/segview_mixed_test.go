@@ -3,6 +3,7 @@ package segmentruntime_test
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -31,7 +32,7 @@ func mixedView(tb testing.TB, snapshot bool, binder segmentruntime.Binder) *segm
 	}
 
 	for k := range 2 {
-		_, _ = doc.WriteString(fmt.Sprintf("  - name: s%d\n    connection: c0\n    mode: lookup\n", k))
+		_, _ = fmt.Fprintf(&doc, "  - name: s%d\n    connection: c0\n    mode: lookup\n", k)
 	}
 
 	if snapshot {
@@ -56,9 +57,9 @@ func TestView_Contains_SnapshotGroupBesideOneLookupGroup(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		fail    error
 		name    string
 		lookups []segment.Lookup
-		fail    error
 	}{
 		{name: "one lookup", lookups: []segment.Lookup{{Segment: "s0", ID: "u1"}}},
 		{name: "many, on both segments", lookups: []segment.Lookup{
@@ -83,15 +84,15 @@ func TestView_Contains_SnapshotGroupBesideOneLookupGroup(t *testing.T) {
 				errs   [2]error
 			)
 
-			for n, snapshot := range []bool{false, true} {
+			for side, snapshot := range []bool{false, true} {
 				binder := &multiBinder{stores: newStores(2, 0), bound: time.Second}
 				binder.stores["c0"].fail = tt.fail
 
 				view := mixedView(t, snapshot, binder)
-				lookups := append([]segment.Lookup(nil), tt.lookups...)
+				lookups := slices.Clone(tt.lookups)
 
-				errs[n] = view.Contains(context.Background(), lookups)
-				states[n], trips[n] = statesOf(lookups), binder.stores["c0"].trips.Load()
+				errs[side] = view.Contains(context.Background(), lookups)
+				states[side], trips[side] = statesOf(lookups), binder.stores["c0"].trips.Load()
 
 				assert.Zero(t, binder.stores["c1"].trips.Load(), "the snapshot connection is never asked")
 			}
