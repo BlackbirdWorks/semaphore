@@ -171,16 +171,6 @@ func (e *Exporter) announce(ctx context.Context, conn kvusage.Client) error {
 	return conn.Set(ctx, keys.RetentionKey(), note)
 }
 
-// Set writes value to key.
-func (c valkeyClient) Set(ctx context.Context, key, value string) error {
-	err := c.client.Do(ctx, c.client.B().Set().Key(key).Value(value).Build()).Error()
-	if err != nil {
-		return classifyErr(err)
-	}
-
-	return nil
-}
-
 type valkeyClient struct{ client valkey.Client }
 
 func (c valkeyClient) Close() error {
@@ -221,6 +211,16 @@ func (c valkeyClient) Replica(ctx context.Context) (bool, error) {
 
 // replicaRole tells whether the first word of the answer of ROLE names a replica ("slave" is the historical word).
 func replicaRole(role string) bool { return role == "slave" || role == "replica" }
+
+// Set writes value to key.
+func (c valkeyClient) Set(ctx context.Context, key, value string) error {
+	err := c.client.Do(ctx, c.client.B().Set().Key(key).Value(value).Build()).Error()
+	if err != nil {
+		return classifyErr(err)
+	}
+
+	return nil
+}
 
 func (c valkeyClient) Get(ctx context.Context, key string) (string, bool, error) {
 	held, err := c.client.Do(ctx, c.client.B().Get().Key(key).Build()).ToString()

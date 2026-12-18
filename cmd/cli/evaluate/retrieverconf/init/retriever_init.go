@@ -63,14 +63,21 @@ func factoryFor(kind retrieverconf.RetrieverKind, opts *options) (retrieverFacto
 		retrieverconf.MongoDBRetriever:       wrapFactory(createMongoDBRetriever),
 		retrieverconf.RedisRetriever:         wrapFactory(createRedisRetriever),
 		retrieverconf.AzBlobStorageRetriever: wrapFactory(createAzBlobStorageRetriever),
-		retrieverconf.PostgreSQLRetriever: wrapFactory(func(c *retrieverconf.RetrieverConf, timeout time.Duration) (*postgresqlretriever.Retriever, error) {
-			return createPostgreSQLRetriever(c, timeout, opts.postgresPools)
-		}),
+		retrieverconf.PostgreSQLRetriever:    postgresFactory(opts.postgresPools),
 	}
 
 	factory, ok := factories[kind]
 
 	return factory, ok
+}
+
+// postgresFactory is the factory of the PostgreSQL retriever that shares the pools, when there are any.
+func postgresFactory(pools *postgresqlretriever.PoolRegistry) retrieverFactory {
+	return wrapFactory(
+		func(c *retrieverconf.RetrieverConf, timeout time.Duration) (*postgresqlretriever.Retriever, error) {
+			return createPostgreSQLRetriever(c, timeout, pools)
+		},
+	)
 }
 
 // Option customizes InitRetriever.

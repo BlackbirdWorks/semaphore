@@ -8,7 +8,8 @@ import (
 
 // DefaultKey is the key of a segment whose definition names none: <prefix>{<name>} for a set (the name is a hash tag,
 // so a temporary key with the same tag lands in the same cluster slot and RENAME works) and <prefix><name>: for the
-// keys layout. The layout is [segment.Layout] or a string type with the same values. An empty prefix means [DefaultKeyPrefix]. The providers and the tools that write members use it.
+// keys layout. The layout is [segment.Layout] or a string type with the same values. An empty prefix means
+// [DefaultKeyPrefix]. The providers and the tools that write members use it.
 func DefaultKey[L ~string](prefix, name string, layout L) string {
 	if prefix == "" {
 		prefix = DefaultKeyPrefix

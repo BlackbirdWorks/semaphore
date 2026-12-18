@@ -3,9 +3,9 @@ package bootstrap
 import (
 	"reflect"
 
-	"github.com/blackbirdworks/semaphore/pkgs/cloudtimeout"
-
 	"gopkg.in/yaml.v3"
+
+	"github.com/blackbirdworks/semaphore/pkgs/cloudtimeout"
 )
 
 // CloudTimeouts are the timeouts of a googleStorage or azureBlobStorage connection.

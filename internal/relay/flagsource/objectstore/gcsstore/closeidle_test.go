@@ -66,14 +66,14 @@ func TestStore_CloseIdleConnections(t *testing.T) {
 		srv := httptest.NewServer(cloudfake.NewGCS(""))
 		t.Cleanup(srv.Close)
 
-		rt := &countingTransport{inner: srv.Client().Transport, closed: make(chan struct{}, 4)}
+		transport := &countingTransport{inner: srv.Client().Transport, closed: make(chan struct{}, 4)}
 		store, err := gcsstore.New(t.Context(), &gcsstore.Config{
-			Bucket: gcsBucket, Endpoint: cloudfake.NewGCS("").Endpoint(srv.URL), RoundTripper: rt,
+			Bucket: gcsBucket, Endpoint: cloudfake.NewGCS("").Endpoint(srv.URL), RoundTripper: transport,
 		})
 		require.NoError(t, err)
 
 		store.CloseIdleConnections()
-		assert.Empty(t, rt.closed)
+		assert.Empty(t, transport.closed)
 		require.NoError(t, store.Close(context.Background()))
 	})
 }

@@ -1,3 +1,6 @@
+// Package segmentcall is what every segment provider shares about one call to its store: the failure classes and the
+// rule that classifies an error, the observation of a call and the counters that count it. It names no store and no
+// client library, so the Redis-protocol providers and the DynamoDB provider use the same classes and the same metrics.
 package segmentcall
 
 import (
