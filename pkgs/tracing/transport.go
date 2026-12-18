@@ -111,7 +111,7 @@ func (t *redactedTransport) RoundTrip(req *http.Request) (*http.Response, error)
 	shown := req.Clone(context.WithValue(req.Context(), callKey{}, call))
 	shown.URL = urlredact.WithoutSecrets(req.URL)
 
-	if t.secretPath {
+	if t.secretPath && shown.URL != nil {
 		shown.URL.Path, shown.URL.RawPath, shown.URL.Opaque = "", "", ""
 	}
 

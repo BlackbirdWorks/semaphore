@@ -13,7 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamoproto"
-	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentcall"
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/jitter"
 )
@@ -324,7 +324,7 @@ func (p *Provider) boundedContext(ctx context.Context, timeout time.Duration) (c
 // classifierFor returns the classifier of a call: the contexts of the call say who ended it.
 func (p *Provider) classifierFor(ctx, callCtx context.Context) classifier {
 	return func(err error) Class {
-		return redisproto.Classify(err, redisproto.CallOf(ctx, callCtx, p.closed.Load()), readingOf(err))
+		return segmentcall.Classify(err, segmentcall.CallOf(ctx, callCtx, p.closed.Load()), readingOf(err))
 	}
 }
 

@@ -58,7 +58,7 @@ func TestNewRequiresContextTimeoutOfAGoRedisClient(t *testing.T) {
 			},
 		},
 		{
-			name:   "a client that does not expose its options",
+			name:   "a client whose timeouts are not reported",
 			client: func() redissegment.Client { return &fakeStore{} },
 		},
 	}
@@ -67,7 +67,14 @@ func TestNewRequiresContextTimeoutOfAGoRedisClient(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			prov, err := redissegment.New(tt.client(), &redissegment.Options{MissingKey: redissegment.MissingUnknown})
+			client := tt.client()
+
+			prov, err := redissegment.New(
+				client, &redissegment.Options{
+					Deployment: redissegment.DeploymentStandalone,
+					MissingKey: redissegment.MissingUnknown, Sockets: socketsOf(client),
+				},
+			)
 
 			if tt.wantErr {
 				require.ErrorIs(t, err, redissegment.ErrContextTimeoutDisabled)
@@ -178,6 +185,7 @@ func dialLoopback(t *testing.T, addr string, timeout time.Duration) *redissegmen
 		ReadTimeout:     time.Hour,
 		MaxRetries:      -1,
 	}, &redissegment.Options{
+		Deployment: redissegment.DeploymentStandalone,
 		MissingKey: redissegment.MissingUnknown, Atomic: new(false),
 		Timeout: timeout,
 		Segments: map[string]redissegment.SegmentOptions{
@@ -227,6 +235,7 @@ func TestAClientEndsACallAtItsDeadlineOnTheSocket(t *testing.T) {
 	prov, err := redissegment.New(
 		client,
 		&redissegment.Options{
+			Deployment: redissegment.DeploymentStandalone,
 			MissingKey: redissegment.MissingUnknown, Atomic: new(false),
 			Timeout:  50 * time.Millisecond,
 			Segments: map[string]redissegment.SegmentOptions{segBeta: {}},
@@ -485,7 +494,13 @@ func TestDialRefusesDisabledSocketDeadlines(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			prov, err := redissegment.Dial(&tt.opts, &redissegment.Options{MissingKey: redissegment.MissingUnknown})
+			prov, err := redissegment.Dial(
+				&tt.opts,
+				&redissegment.Options{
+					Deployment: redissegment.DeploymentStandalone,
+					MissingKey: redissegment.MissingUnknown,
+				},
+			)
 
 			require.ErrorIs(t, err, redissegment.ErrSocketDeadlineDisabled)
 			require.ErrorIs(t, err, redissegment.ErrInvalidOptions)
@@ -547,7 +562,12 @@ func TestNewSocketTimeoutsOfBothClientKinds(t *testing.T) {
 					client, wantErr = clust, tt.wantClustErr
 				}
 
-				_, err := redissegment.New(client, &redissegment.Options{MissingKey: redissegment.MissingUnknown})
+				_, err := redissegment.New(
+					client, &redissegment.Options{
+						Deployment: redissegment.DeploymentStandalone,
+						MissingKey: redissegment.MissingUnknown, Sockets: socketsOf(client),
+					},
+				)
 
 				if wantErr {
 					require.ErrorIs(t, err, redissegment.ErrSocketDeadlineDisabled)
@@ -657,6 +677,7 @@ func TestAnExtraReplyIsAnErrorNotAPanic(t *testing.T) {
 
 	prov, err := redissegment.Dial(&redis.UniversalOptions{Addrs: []string{listener.Addr().String()}, MaxRetries: -1},
 		&redissegment.Options{
+			Deployment: redissegment.DeploymentStandalone,
 			Timeout:    time.Second,
 			MissingKey: redissegment.MissingNotMember,
 			Segments:   map[string]redissegment.SegmentOptions{segBeta: {}},
@@ -989,7 +1010,12 @@ func TestNewSocketTimeoutBounds(t *testing.T) {
 
 					t.Cleanup(func() { _ = client.Close() })
 
-					_, err = redissegment.New(client, &redissegment.Options{MissingKey: redissegment.MissingUnknown})
+					_, err = redissegment.New(
+						client, &redissegment.Options{
+							Deployment: redissegment.DeploymentStandalone,
+							MissingKey: redissegment.MissingUnknown, Sockets: socketsOf(client),
+						},
+					)
 				case kindCluster:
 					client := redis.NewClusterClient(&redis.ClusterOptions{
 						Addrs: []string{addr}, ContextTimeoutEnabled: true, ReadTimeout: tt.read,
@@ -998,13 +1024,18 @@ func TestNewSocketTimeoutBounds(t *testing.T) {
 
 					t.Cleanup(func() { _ = client.Close() })
 
-					_, err = redissegment.New(client, &redissegment.Options{MissingKey: redissegment.MissingUnknown})
+					_, err = redissegment.New(
+						client, &redissegment.Options{
+							Deployment: redissegment.DeploymentStandalone,
+							MissingKey: redissegment.MissingUnknown, Sockets: socketsOf(client),
+						},
+					)
 				default:
 					var prov *redissegment.Provider
 
 					prov, err = redissegment.Dial(&redis.UniversalOptions{
 						Addrs: []string{addr}, ReadTimeout: tt.read, WriteTimeout: tt.write, DialTimeout: tt.dial,
-					}, &redissegment.Options{MissingKey: redissegment.MissingUnknown})
+					}, &redissegment.Options{Deployment: redissegment.DeploymentStandalone, MissingKey: redissegment.MissingUnknown})
 					if prov != nil {
 						t.Cleanup(func() { assert.NoError(t, prov.Close()) })
 					}
@@ -1022,4 +1053,239 @@ func TestNewSocketTimeoutBounds(t *testing.T) {
 			})
 		}
 	}
+}
+
+// TestUniversal_Describe: the deployment, the finder of the primary and the timeouts that Describe takes from each
+// kind of client that NewUniversal makes from the settings, by the same choice as redis.NewUniversalClient.
+func TestUniversal_Describe(t *testing.T) {
+	t.Parallel()
+
+	const addr = "127.0.0.1:1" // never dialed: go-redis connects on the first command
+
+	timeouts := redis.UniversalOptions{
+		ContextTimeoutEnabled: true, ReadTimeout: time.Second, WriteTimeout: 2 * time.Second,
+		DialTimeout: 3 * time.Second,
+	}
+
+	tests := []struct {
+		opts           func(*redis.UniversalOptions)
+		name           string
+		wantDeployment redissegment.Deployment
+		wantPrimaries  bool
+	}{
+		{
+			name: "one address is standalone",
+			opts: func(o *redis.UniversalOptions) { o.Addrs = []string{addr} },
+
+			wantDeployment: redissegment.DeploymentStandalone,
+		},
+		{
+			name: "a master name is sentinel",
+			opts: func(o *redis.UniversalOptions) {
+				o.Addrs, o.MasterName = []string{addr}, "primary"
+			},
+			wantDeployment: redissegment.DeploymentSentinel,
+		},
+		{
+			name:           "several addresses are a cluster",
+			opts:           func(o *redis.UniversalOptions) { o.Addrs = []string{addr, "127.0.0.1:2"} },
+			wantDeployment: redissegment.DeploymentCluster,
+			wantPrimaries:  true,
+		},
+		{
+			name:           "the cluster mode with one address is a cluster",
+			opts:           func(o *redis.UniversalOptions) { o.Addrs, o.IsClusterMode = []string{addr}, true },
+			wantDeployment: redissegment.DeploymentCluster,
+			wantPrimaries:  true,
+		},
+		{
+			name: "sentinels in the cluster mode are a cluster",
+			opts: func(o *redis.UniversalOptions) {
+				o.Addrs, o.MasterName, o.RouteRandomly = []string{addr}, "primary", true
+			},
+			wantDeployment: redissegment.DeploymentCluster,
+			wantPrimaries:  true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			settings := timeouts
+			tt.opts(&settings)
+
+			client := redissegment.NewUniversal(&settings)
+
+			t.Cleanup(func() { _ = client.Close() })
+
+			var opts redissegment.Options
+
+			client.Describe(&opts)
+
+			assert.Equal(t, tt.wantDeployment, opts.Deployment)
+			assert.Equal(t, tt.wantPrimaries, opts.Primaries != nil)
+			assert.Equal(t, tt.wantPrimaries, client.Cluster() != nil)
+			require.NotNil(t, opts.Sockets)
+			assert.Equal(t, redissegment.SocketTimeouts{
+				ContextTimeoutEnabled: true, Read: time.Second, Write: 2 * time.Second, Dial: 3 * time.Second,
+			}, *opts.Sockets)
+		})
+	}
+}
+
+// TestNewUniversal_SameKindAsGoRedis: for each combination of settings that decides the kind, the client of
+// NewUniversal is of the same go-redis type as the client of redis.NewUniversalClient.
+func TestNewUniversal_SameKindAsGoRedis(t *testing.T) {
+	t.Parallel()
+
+	const (
+		first  = "127.0.0.1:1" // never dialed: go-redis connects on the first command
+		second = "127.0.0.1:2"
+	)
+
+	tests := []struct {
+		opts *redis.UniversalOptions
+		name string
+	}{
+		{name: "no address", opts: &redis.UniversalOptions{}},
+		{name: "one address", opts: &redis.UniversalOptions{Addrs: []string{first}}},
+		{name: "two addresses", opts: &redis.UniversalOptions{Addrs: []string{first, second}}},
+		{name: "cluster mode, one address", opts: &redis.UniversalOptions{Addrs: []string{first}, IsClusterMode: true}},
+		{name: "cluster mode, no address", opts: &redis.UniversalOptions{IsClusterMode: true}},
+		{name: "master name", opts: &redis.UniversalOptions{Addrs: []string{first}, MasterName: "m"}},
+		{
+			name: "master name, two addresses",
+			opts: &redis.UniversalOptions{Addrs: []string{first, second}, MasterName: "m"},
+		},
+		{
+			name: "master name, cluster mode",
+			opts: &redis.UniversalOptions{Addrs: []string{first}, MasterName: "m", IsClusterMode: true},
+		},
+		{
+			name: "master name, route by latency",
+			opts: &redis.UniversalOptions{Addrs: []string{first}, MasterName: "m", RouteByLatency: true},
+		},
+		{
+			name: "master name, route randomly",
+			opts: &redis.UniversalOptions{Addrs: []string{first}, MasterName: "m", RouteRandomly: true},
+		},
+		{
+			name: "route randomly, no master name",
+			opts: &redis.UniversalOptions{Addrs: []string{first}, RouteRandomly: true},
+		},
+		{
+			name: "route by latency, two addresses",
+			opts: &redis.UniversalOptions{Addrs: []string{first, second}, RouteByLatency: true},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			wantOpts, gotOpts := *tt.opts, *tt.opts
+			want := redis.NewUniversalClient(&wantOpts)
+			got := redissegment.NewUniversal(&gotOpts)
+
+			t.Cleanup(func() { _ = want.Close(); _ = got.Close() })
+
+			assert.Equal(t, fmt.Sprintf("%T", want), fmt.Sprintf("%T", got.UniversalClient))
+			// the settings of a cluster client are the ones go-redis builds for it
+			assert.Equal(t, strings.Contains(fmt.Sprintf("%T", want), "ClusterClient"), got.Cluster() != nil)
+		})
+	}
+}
+
+// TestNewDeploymentAndPrimariesAgree: a provider for a cluster needs the finder of the primary, and a finder of the
+// primary means a cluster. A half-stated cluster is refused and not run as one server.
+func TestNewDeploymentAndPrimariesAgree(t *testing.T) {
+	t.Parallel()
+
+	const addr = "127.0.0.1:1"
+
+	tests := []struct {
+		settings *redis.UniversalOptions
+		mutate   func(*redissegment.Options)
+		name     string
+	}{
+		{
+			name:     "cluster deployment without primaries",
+			settings: &redis.UniversalOptions{Addrs: []string{addr, addr}},
+			mutate:   func(o *redissegment.Options) { o.Primaries = nil },
+		},
+		{
+			name:     "primaries without the cluster deployment",
+			settings: &redis.UniversalOptions{Addrs: []string{addr, addr}},
+			mutate:   func(o *redissegment.Options) { o.Deployment = redissegment.DeploymentStandalone },
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			tt.settings.ContextTimeoutEnabled = true
+			client := redissegment.NewUniversal(tt.settings)
+
+			t.Cleanup(func() { _ = client.Close() })
+
+			var opts redissegment.Options
+
+			client.Describe(&opts)
+			tt.mutate(&opts)
+
+			_, err := redissegment.New(client, &opts)
+			require.ErrorIs(t, err, redissegment.ErrInvalidOptions)
+		})
+	}
+}
+
+// TestNewDeploymentMustBeStated: New cannot tell a cluster client from a node client, so a zero Deployment is refused
+// and each stated one is accepted.
+func TestNewDeploymentMustBeStated(t *testing.T) {
+	t.Parallel()
+
+	const addr = "127.0.0.1:1"
+
+	tests := []struct {
+		name    string
+		opts    redissegment.Options
+		wantErr bool
+	}{
+		{name: "unstated", opts: redissegment.Options{}, wantErr: true},
+		{name: "standalone", opts: redissegment.Options{Deployment: redissegment.DeploymentStandalone}},
+		{name: "sentinel", opts: redissegment.Options{Deployment: redissegment.DeploymentSentinel}},
+		{
+			name: "cluster",
+			opts: redissegment.Options{Deployment: redissegment.DeploymentCluster, Primaries: stubPrimaries{}},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			client := redis.NewClient(&redis.Options{Addr: addr, ContextTimeoutEnabled: true})
+
+			t.Cleanup(func() { _ = client.Close() })
+
+			prov, err := redissegment.New(client, &tt.opts)
+			if tt.wantErr {
+				require.ErrorIs(t, err, redissegment.ErrInvalidOptions)
+				assert.Nil(t, prov)
+
+				return
+			}
+
+			require.NoError(t, err)
+			require.NoError(t, prov.Shutdown(t.Context()))
+		})
+	}
+}
+
+type stubPrimaries struct{}
+
+func (stubPrimaries) MasterForKey(context.Context, string) (*redis.Client, error) {
+	return nil, context.Canceled
 }

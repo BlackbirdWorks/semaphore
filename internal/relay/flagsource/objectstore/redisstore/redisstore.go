@@ -13,6 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/keysync"
+	"github.com/blackbirdworks/semaphore/pkgs/cloudtimeout"
 )
 
 // FlagFile is a virtual flag file: the keys under Prefix are the flags of one flag file named Key, one flag for each
@@ -36,7 +37,7 @@ type Config struct {
 	// sets in [deltaset.CountMode].
 	Timing deltaset.Config
 	// RequestTimeout bounds one Get or List, every command of it together. Zero means
-	// [storekit.DefaultCloudRequestTimeout].
+	// [cloudtimeout.Default].
 	RequestTimeout time.Duration
 	// Backoff is the pause between two attempts of a batch. Zero means none; the most is [storekit.MaxRereadBackoff].
 	// The pause ends at once when the read is cancelled or runs out of time.
@@ -96,7 +97,7 @@ func New(cfg *Config) (*Store, error) {
 
 	timeout := cfg.RequestTimeout
 	if timeout == 0 {
-		timeout = storekit.DefaultCloudRequestTimeout
+		timeout = cloudtimeout.Default
 	}
 
 	store := &Store{

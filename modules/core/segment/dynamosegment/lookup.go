@@ -7,7 +7,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamoproto"
-	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentcall"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
@@ -75,7 +75,7 @@ func (p *Provider) lookup(ctx context.Context, lookups []segment.Lookup, obs *Ob
 		obs.Unknown = len(lookups) - obs.Answered
 		obs.Failure = ClassCanceled
 
-		return &LookupError{Class: obs.Failure, CallerDeadline: redisproto.CallerDeadline(ctxErr),
+		return &LookupError{Class: obs.Failure, CallerDeadline: segmentcall.CallerDeadline(ctxErr),
 			Failed: len(slots), Total: len(lookups)}
 	}
 
@@ -160,7 +160,7 @@ func (p *Provider) answer(
 
 	return &LookupError{
 		Class:          obs.Failure,
-		CallerDeadline: obs.Failure == ClassCanceled && redisproto.CallerDeadlineOf(ctx),
+		CallerDeadline: obs.Failure == ClassCanceled && segmentcall.CallerDeadlineOf(ctx),
 		Failed:         unanswered + wrong,
 		Total:          len(lookups),
 	}

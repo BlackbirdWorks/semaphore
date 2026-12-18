@@ -127,7 +127,7 @@ type handle struct {
 func layoutOf(def *segmentruntime.BoundDefinition) dynamosegment.Layout {
 	switch {
 	case def.Layout != "":
-		return dynamosegment.Layout(def.Layout)
+		return def.Layout
 	case def.Mode.Effective() == segment.ModeSnapshot:
 		return dynamosegment.LayoutSet
 	}
@@ -146,7 +146,7 @@ func (h *handle) Bind(
 		segs[defs[i].Name] = dynamosegment.SegmentOptions{
 			Layout: layoutOf(&defs[i]), VersionKey: defs[i].VersionKey,
 			MetaVersion: defs[i].MetaVersion || h.accelerated && defs[i].NoVersion,
-			MissingKey:  dynamosegment.MissingKey(defs[i].Missing),
+			MissingKey:  defs[i].Missing,
 		}
 	}
 

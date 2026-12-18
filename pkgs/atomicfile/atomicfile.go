@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // staleAfter is the age from which a temporary file of an earlier write is taken for a leftover of a killed process
@@ -125,8 +126,20 @@ func writeInPlace(path string, data []byte, perm fs.FileMode) error {
 
 // tempPrefix is the start of the names of the temporary files of a target.
 // The part of the base name that it holds is cut to [maxBase] bytes, so that the name fits the limit of the file
-// system.
-func tempPrefix(base string) string { return "." + base[:min(len(base), maxBase)] + ".tmp-" }
+// system, and never inside a character: a name that is not valid UTF-8 is refused by some file systems.
+func tempPrefix(base string) string {
+	cut := min(len(base), maxBase)
+	for cut > 0 && cut < len(base) && !utf8.RuneStart(base[cut]) {
+		cut--
+	}
+
+	return "." + base[:cut] + ".tmp-"
+}
+
+// legacyTempPrefix is the start of the temporary names that earlier versions gave: the base name cut at [maxBase]
+// bytes, even inside a character. Files of that name that a killed process left are still to be removed, so the
+// cleanup knows both; only a name cut inside a character differs from [tempPrefix].
+func legacyTempPrefix(base string) string { return "." + base[:min(len(base), maxBase)] + ".tmp-" }
 
 // maxBase is the most bytes of the target name that a temporary name holds.
 const maxBase = 100
@@ -176,10 +189,14 @@ func removeStale(fresh *os.File, dir, base string) {
 		return
 	}
 
-	prefix, own := tempPrefix(base), filepath.Base(fresh.Name())
+	prefix, legacy, own := tempPrefix(base), legacyTempPrefix(base), filepath.Base(fresh.Name())
 
 	for _, entry := range entries {
 		rest, ok := strings.CutPrefix(entry.Name(), prefix)
+		if !ok {
+			rest, ok = strings.CutPrefix(entry.Name(), legacy)
+		}
+
 		if !ok || !tempSuffix.MatchString(rest) || !entry.Type().IsRegular() || entry.Name() == own {
 			continue
 		}

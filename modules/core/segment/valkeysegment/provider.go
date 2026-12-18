@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentcall"
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
@@ -29,6 +30,8 @@ import (
 type Client interface {
 	B() valkey.Builder
 	DoMulti(ctx context.Context, multi ...valkey.Completed) []valkey.ValkeyResult
+	// Mode is how the client is deployed: a cluster client sends each set in a transaction of its own.
+	Mode() valkey.ClientMode
 }
 
 type segmentConfig struct {
@@ -167,9 +170,7 @@ func New(client Client, opts *Options) (*Provider, error) {
 	prov.metaSegs = metaNames(prov.segs)
 	prov.probeSets, prov.probeKeys = redisproto.ProbeKeys(placements(prov.segs))
 
-	if moded, ok := client.(interface{ Mode() valkey.ClientMode }); ok {
-		prov.cluster = moded.Mode() == valkey.ClientModeCluster
-	}
+	prov.cluster = client.Mode() == valkey.ClientModeCluster
 
 	return prov, nil
 }
@@ -516,7 +517,7 @@ func (p *Provider) lookup(
 		obs.Unknown = len(lookups)
 		obs.Failure = ClassCanceled
 
-		return &LookupError{Class: obs.Failure, CallerDeadline: redisproto.CallerDeadline(ctxErr),
+		return &LookupError{Class: obs.Failure, CallerDeadline: segmentcall.CallerDeadline(ctxErr),
 			Failed: len(lookups), Total: len(lookups)}
 	}
 

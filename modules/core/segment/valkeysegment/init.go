@@ -8,7 +8,8 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/replycode"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentcall"
+	"github.com/blackbirdworks/semaphore/pkgs/replycode"
 )
 
 // Init checks that the store answers (a PING under the timeout of the provider; a user that has no PING permission
@@ -309,7 +310,7 @@ func (p *Provider) askExists(ctx context.Context, names []string, out []segment.
 	if ctxErr != nil {
 		return &LookupError{
 			Class:          ClassCanceled,
-			CallerDeadline: redisproto.CallerDeadline(ctxErr),
+			CallerDeadline: segmentcall.CallerDeadline(ctxErr),
 			Failed:         asked,
 			Total:          len(names),
 		}

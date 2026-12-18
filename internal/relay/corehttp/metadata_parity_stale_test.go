@@ -12,6 +12,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialtest"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 )
 
@@ -67,7 +68,7 @@ func TestMetadataParity_SegmentStale(t *testing.T) {
 		redisproto.MetaFieldVersion:   "1",
 		redisproto.MetaFieldUpdatedAt: clock.Now().UTC().Format(time.RFC3339Nano),
 		redisproto.MetaFieldMembers:   "1",
-		redisproto.MetaFieldLayout:    string(redisproto.LayoutSet),
+		redisproto.MetaFieldLayout:    string(segment.LayoutSet),
 		redisproto.MetaFieldMode:      "snapshot",
 	}
 
@@ -108,7 +109,7 @@ func TestMetadataParity_SegmentStale(t *testing.T) {
 
 			stub := dialtest.StartStub(t, map[string][]string{
 				"aud": {staleMember},
-				redisproto.DefaultKey("", staleSegment, redisproto.LayoutSet): {staleMember},
+				redisproto.DefaultKey("", staleSegment, segment.LayoutSet): {staleMember},
 			}, map[string]string{staleVersion: "1"})
 
 			if tt.arrange != nil {

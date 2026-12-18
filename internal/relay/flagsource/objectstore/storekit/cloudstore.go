@@ -35,8 +35,6 @@ const (
 	// MaxCloudKeyBytes is the longest key (prefix included) the stores of Google Cloud Storage and Azure Blob
 	// Storage read: both services allow 1024.
 	MaxCloudKeyBytes = 1024
-	// DefaultCloudRequestTimeout bounds one Get of a cloud store, from the request to the last byte.
-	DefaultCloudRequestTimeout = 30 * time.Second
 	// MaxCloudRequestTimeout is the largest request timeout of a cloud store.
 	MaxCloudRequestTimeout = MaxHTTPTimeout
 	// MaxCloudRetryAfter bounds the Retry-After the stores pass on to the reader.

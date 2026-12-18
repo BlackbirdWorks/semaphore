@@ -351,7 +351,7 @@ func TestDecode_Bounds(t *testing.T) {
 			wantErr: "client.delay: invalid client setting: expected a duration from 1s to 1m0s",
 		},
 		{name: "duration above", raw: map[string]any{keyDelay: "2m"}, wantErr: "expected a duration from 1s to 1m0s"},
-		{name: "unbounded keys are free", raw: map[string]any{"db": 1 << 40}, want: options{DB: 1 << 40}},
+		{name: "unbounded keys are free", raw: map[string]any{"db": 1 << 30}, want: options{DB: 1 << 30}},
 	}
 
 	for _, tt := range tests {

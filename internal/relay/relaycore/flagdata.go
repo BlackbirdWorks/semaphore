@@ -13,6 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/cachestate"
 	"github.com/blackbirdworks/semaphore/internal/eventaccel"
+	"github.com/blackbirdworks/semaphore/internal/eventaccel/sqsqueue"
 	"github.com/blackbirdworks/semaphore/internal/relay/adaptermetric"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagdata"
@@ -302,7 +303,7 @@ func (c *Core) assembleAccelerator(ctx context.Context, cfg *bootstrap.Config, d
 	}
 
 	accelCfg := &eventaccel.Config{
-		Queue:  eventaccel.NewSQSQueue(queue, queueConn.SQS.QueueURL),
+		Queue:  sqsqueue.New(queue, queueConn.SQS.QueueURL),
 		Poller: c.src, Logger: c.log, Jitter: c.jitter, Watches: watches, Tracing: deps.Tracing,
 	}
 

@@ -13,7 +13,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/segseam"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
-	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
+	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
 )
@@ -52,8 +52,8 @@ type Target struct {
 	Name string
 	// Key is the key of the set, or the prefix of the member keys.
 	Key string
-	// Layout is redisproto.LayoutSet (or empty) or redisproto.LayoutKeys.
-	Layout redisproto.Layout
+	// Layout is segment.LayoutSet (or empty) or segment.LayoutKeys.
+	Layout segment.Layout
 	// MetaKey is the key of the metadata hash of the segment (see [redisproto.MetaKey]). The fingerprint of a source
 	// counts only for the version that the hash had when it was recorded (see [FingerprintStamp]); empty means that the
 	// segment has no metadata (the version is then zero for ever).
@@ -211,7 +211,7 @@ func Import(ctx context.Context, store Store, target *Target, src Source, opts *
 		return nil, err
 	}
 
-	if target.Layout == redisproto.LayoutKeys {
+	if target.Layout == segment.LayoutKeys {
 		return nil, ErrKeysLayout
 	}
 

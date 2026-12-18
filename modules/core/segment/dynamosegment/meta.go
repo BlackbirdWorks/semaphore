@@ -9,7 +9,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamoproto"
-	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentcall"
 )
 
 var _ segment.MetaWatcher = (*Provider)(nil)
@@ -164,7 +164,7 @@ func (p *Provider) readMeta(
 	// the metadata is always read consistently: one small request for each interval, and a version that was seen never
 	// goes back to an older one between two reads
 	res := p.fetchKeys(call, classify, keys, true)
-	errs := p.applyMeta(names, &res, redisproto.CallerDeadlineOf(ctx))
+	errs := p.applyMeta(names, &res, segmentcall.CallerDeadlineOf(ctx))
 
 	return res, errs
 }
@@ -235,7 +235,7 @@ func (p *Provider) probe(ctx context.Context) error {
 	if _, failed := res.failed[key]; failed {
 		return fmt.Errorf(
 			"dynamodb segment: %w",
-			sentinelOf(failureClass(res.class), redisproto.CallerDeadlineOf(ctx)),
+			sentinelOf(failureClass(res.class), segmentcall.CallerDeadlineOf(ctx)),
 		)
 	}
 

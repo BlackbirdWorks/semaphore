@@ -116,7 +116,7 @@ func (h *handler) WithAttrs(attrs []slog.Attr) slog.Handler {
 
 	merged = append(merged, h.attrs...)
 	for _, a := range attrs {
-		merged = append(merged, prefixAttr(h.prefix, a))
+		merged = appendPrefixed(merged, h.prefix, a)
 	}
 
 	return &handler{
@@ -144,15 +144,37 @@ func hasKey(attrs []slog.Attr, key string) bool {
 	return false
 }
 
-// prefixAttr gives the key of an attribute added under a group its dotted name.
-func prefixAttr(prefix string, attr slog.Attr) slog.Attr {
+// appendPrefixed adds an attribute given under a group to attrs, with its dotted name, as log/slog does: an empty
+// attribute and a group with no attribute are dropped, and the attributes of a group with no key are inlined (each
+// gets the prefix), never given the prefix as a key of their own.
+func appendPrefixed(attrs []slog.Attr, prefix string, attr slog.Attr) []slog.Attr {
 	if prefix == "" {
-		return attr
+		return append(attrs, attr)
+	}
+
+	attr.Value = attr.Value.Resolve()
+	if attr.Equal(slog.Attr{}) {
+		return attrs
+	}
+
+	if attr.Value.Kind() == slog.KindGroup {
+		group := attr.Value.Group()
+		if len(group) == 0 {
+			return attrs
+		}
+
+		if attr.Key == "" {
+			for _, inner := range group {
+				attrs = appendPrefixed(attrs, prefix, inner)
+			}
+
+			return attrs
+		}
 	}
 
 	attr.Key = prefix + attr.Key
 
-	return attr
+	return append(attrs, attr)
 }
 
 func (h *handler) WithGroup(name string) slog.Handler {
@@ -424,7 +446,7 @@ func (c *core) appendAny(buf []byte, isJSON bool, val any) []byte {
 	case nil:
 		return append(buf, "null"...)
 	case error:
-		return appendString(buf, isJSON, urlredact.RedactURLError(typed).Error())
+		return appendString(buf, isJSON, urlredact.ErrorText(typed))
 	case *url.URL:
 		if typed == nil {
 			return append(buf, "null"...)
@@ -491,7 +513,7 @@ func appendString(buf []byte, isJSON bool, str string) []byte {
 	quote := false
 
 	for _, r := range str {
-		if r <= ' ' || r == '=' || r == '"' || r == utf8.RuneError {
+		if r <= ' ' || r == '=' || r == '"' || r == '\\' || r == utf8.RuneError {
 			quote = true
 
 			break

@@ -28,6 +28,7 @@ func TestObservation_DurationIgnoresASteppedSystemClock(t *testing.T) {
 
 			return errDial
 		}}, &redissegment.Options{
+			Deployment: redissegment.DeploymentStandalone,
 			MissingKey: redissegment.MissingUnknown,
 			Segments:   twoSegments(),
 			Observer:   rec,

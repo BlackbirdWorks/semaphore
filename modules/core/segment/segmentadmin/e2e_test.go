@@ -1292,7 +1292,14 @@ func makers() []backendMaker {
 
 		client := redis.NewUniversalClient(opts)
 		_, redisSegs := providerSegments(segs)
-		prov, err := redissegment.New(client, &redissegment.Options{Segments: redisSegs, Timeout: lookupTimeout})
+		prov, err := redissegment.New(
+			client,
+			&redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
+				Segments:   redisSegs,
+				Timeout:    lookupTimeout,
+			},
+		)
 		require.NoError(tb, err)
 
 		adminStore := redisadmin.New(client)

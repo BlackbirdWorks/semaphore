@@ -18,6 +18,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/dynamokey"
+	"github.com/blackbirdworks/semaphore/pkgs/cloudtimeout"
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
@@ -106,7 +107,7 @@ func WithTable(name string) Option {
 
 // WithRequestTimeout bounds each call of a read (a page of a Query, a BatchGetItem) with all the attempts of the
 // SDK. The read as a whole has a deadline of [overallFactor] times that, and the context of the caller. Zero or less
-// keeps [storekit.DefaultCloudRequestTimeout].
+// keeps [cloudtimeout.Default].
 func WithRequestTimeout(timeout time.Duration) Option {
 	return func(c *config) {
 		if timeout > 0 {
@@ -140,7 +141,7 @@ var _ objectstore.ObjectStore = (*Store)(nil)
 func New(provider Provider, connectionName string, logger *slog.Logger, opts ...Option) (*Store, error) {
 	cfg := config{
 		table:   dynamokey.DefaultTable,
-		timeout: storekit.DefaultCloudRequestTimeout,
+		timeout: cloudtimeout.Default,
 		backoff: defaultBackoff,
 	}
 	for _, opt := range opts {

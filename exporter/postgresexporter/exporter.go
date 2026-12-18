@@ -10,8 +10,8 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/usagefold"
-	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/pkgs/cloudtimeout"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
@@ -54,7 +54,7 @@ type Exporter struct {
 	Dial        func() (Querier, error)
 	Now         func() time.Time
 	TablePrefix string
-	// Timeout bounds the database calls of one flush. Zero means [storekit.DefaultCloudRequestTimeout].
+	// Timeout bounds the database calls of one flush. Zero means [cloudtimeout.Default].
 	Timeout time.Duration
 	// PruneTimeout bounds one delete of expired rows, both its context deadline and PostgreSQL's statement_timeout.
 	// Zero uses the smaller of 10 seconds and Timeout.
@@ -221,7 +221,7 @@ func (e *Exporter) flushTimeout() time.Duration {
 		return e.Timeout
 	}
 
-	return storekit.DefaultCloudRequestTimeout
+	return cloudtimeout.Default
 }
 
 func (e *Exporter) pruneTimeout() time.Duration {

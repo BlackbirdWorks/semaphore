@@ -338,6 +338,16 @@ func runCases3() []runCase {
 			wantErr: segment.ErrNoInput, wantCode: helper.ExitFailure,
 		},
 		{
+			name: "add with ids and --from is refused", preload: []string{"a"}, stdin: "b\n",
+			args:    append([]string{cmdAdd, "c", flagFrom, "-"}, common(segVIP)...),
+			wantErr: helper.ErrUsage, wantMembers: []string{"a"},
+		},
+		{
+			name: "remove with ids and --from is refused", preload: []string{"a"}, stdin: "a\n",
+			args:    append([]string{cmdRemove, "a", flagFrom, "-"}, common(segVIP)...),
+			wantErr: helper.ErrUsage, wantMembers: []string{"a"},
+		},
+		{
 			name: cmdStat, args: append([]string{cmdStat}, common(segVIP)...), preload: []string{"a", "b"},
 			wantOut: []string{"exists: true", "members: 2", "version: none"}, wantMembers: []string{"a", "b"},
 		},

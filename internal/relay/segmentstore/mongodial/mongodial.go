@@ -26,11 +26,11 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
-	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialkit"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/pkgs/cloudtimeout"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/mongoclient"
 	"github.com/blackbirdworks/semaphore/pkgs/storename"
@@ -101,7 +101,7 @@ func (Kind) Plan(conn *bootstrap.Connection, env *segmentstore.Env) segmentstore
 
 func requestTimeout(cfg *bootstrap.MongoDBConnection) time.Duration {
 	if cfg.Timeouts == nil || cfg.Timeouts.Request == nil || *cfg.Timeouts.Request <= 0 {
-		return storekit.DefaultCloudRequestTimeout
+		return cloudtimeout.Default
 	}
 
 	return time.Duration(*cfg.Timeouts.Request)

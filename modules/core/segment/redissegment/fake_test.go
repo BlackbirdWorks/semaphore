@@ -371,3 +371,25 @@ func (f *fakeStore) sscan(key string, args []any) any {
 
 	return []any{next, items}
 }
+
+// socketsOf reports the timeouts of a go-redis client, as the caller that made the client does: nil for a double.
+func socketsOf(client redissegment.Client) *redissegment.SocketTimeouts {
+	switch typed := client.(type) {
+	case *redis.Client:
+		opts := typed.Options()
+
+		return &redissegment.SocketTimeouts{
+			ContextTimeoutEnabled: opts.ContextTimeoutEnabled, Read: opts.ReadTimeout, Write: opts.WriteTimeout,
+			Dial: opts.DialTimeout,
+		}
+	case *redis.ClusterClient:
+		opts := typed.Options()
+
+		return &redissegment.SocketTimeouts{
+			ContextTimeoutEnabled: opts.ContextTimeoutEnabled, Read: opts.ReadTimeout, Write: opts.WriteTimeout,
+			Dial: opts.DialTimeout,
+		}
+	}
+
+	return nil
+}

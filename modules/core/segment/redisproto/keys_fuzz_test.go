@@ -20,11 +20,11 @@ type storedKey struct {
 func (k storedKey) text(prefix string) string {
 	switch k.kind % 3 {
 	case 0:
-		return redisproto.DefaultKey(prefix, k.name, redisproto.LayoutSet)
+		return redisproto.DefaultKey(prefix, k.name, segment.LayoutSet)
 	case 1:
 		return redisproto.MetaKey(prefix, k.name)
 	default:
-		return redisproto.DefaultKey(prefix, k.name, redisproto.LayoutKeys) + k.member
+		return redisproto.DefaultKey(prefix, k.name, segment.LayoutKeys) + k.member
 	}
 }
 

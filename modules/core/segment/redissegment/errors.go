@@ -6,36 +6,36 @@ import (
 	"fmt"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
-	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentcall"
 )
 
-// The types, the classes and the layouts of package redisproto, which the two Redis-protocol providers share. They
+// The types and the classes of package segmentcall, which the two Redis-protocol providers share. They
 // are aliases, so a value is the same type in redissegment and in valkeysegment.
 type (
 	// Class is the kind of failure of a call.
-	Class = redisproto.Class
+	Class = segmentcall.Class
 	// Observation describes one call of Contains.
-	Observation = redisproto.Observation
+	Observation = segmentcall.Observation
 	// Observer receives one Observation per call of Contains.
-	Observer = redisproto.Observer
+	Observer = segmentcall.Observer
 	// Stats is a snapshot of the counters of [Counters].
-	Stats = redisproto.Stats
+	Stats = segmentcall.Stats
 	// Counters is an [Observer] that counts with atomics.
-	Counters = redisproto.Counters
+	Counters = segmentcall.Counters
 )
 
 // The failure classes.
 const (
-	ClassNone        = redisproto.ClassNone
-	ClassCanceled    = redisproto.ClassCanceled
-	ClassTimeout     = redisproto.ClassTimeout
-	ClassUnavailable = redisproto.ClassUnavailable
-	ClassServer      = redisproto.ClassServer
-	ClassProtocol    = redisproto.ClassProtocol
+	ClassNone        = segmentcall.ClassNone
+	ClassCanceled    = segmentcall.ClassCanceled
+	ClassTimeout     = segmentcall.ClassTimeout
+	ClassUnavailable = segmentcall.ClassUnavailable
+	ClassServer      = segmentcall.ClassServer
+	ClassProtocol    = segmentcall.ClassProtocol
 )
 
 // Classes lists the failure classes, ClassNone excluded.
-func Classes() []Class { return redisproto.Classes() }
+func Classes() []Class { return segmentcall.Classes() }
 
 var (
 	// ErrCanceled is wrapped by a LookupError of ClassCanceled: the caller left. It matches [context.Canceled].
@@ -74,11 +74,13 @@ var (
 	// ErrNilClient is returned when the client is nil.
 	ErrNilClient = errors.New("redis segment: nil client")
 
-	errNegativeTimeout = errors.New("timeout must not be negative")
-	errNegativeMaxID   = errors.New("max id bytes must not be negative")
-	errInvalidName     = errors.New("invalid segment name")
-	errInvalidLayout   = errors.New("invalid layout: want set or keys")
-	errInvalidMissing  = errors.New("invalid missingKey: want unknown or notMember")
+	errNegativeTimeout     = errors.New("timeout must not be negative")
+	errNegativeMaxID       = errors.New("max id bytes must not be negative")
+	errDeploymentPrimaries = errors.New("the cluster deployment and the finder of the primary go together")
+	errDeploymentUnset     = errors.New("the deployment of the client must be stated")
+	errInvalidName         = errors.New("invalid segment name")
+	errInvalidLayout       = errors.New("invalid layout: want set or keys")
+	errInvalidMissing      = errors.New("invalid missingKey: want unknown or notMember")
 )
 
 // LookupError is returned by Contains when at least one lookup could not be answered. It holds the class of the
@@ -125,11 +127,11 @@ func (e *LookupError) Unwrap() error {
 
 // answeredError is the class of a failure in which the store answered with an error about one set: the store works
 // (see [segment.IsStoreAnswered]).
-type answeredError struct{ redisproto.AnsweredError }
+type answeredError struct{ segmentcall.AnsweredError }
 
 // contextSentinel is the sentinel of a context that ended: the deadline of the caller or a cancel.
 func contextSentinel(ctxErr error) error {
-	if redisproto.CallerDeadline(ctxErr) {
+	if segmentcall.CallerDeadline(ctxErr) {
 		return ErrCallerDeadline
 	}
 

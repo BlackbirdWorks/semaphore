@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
@@ -268,7 +269,7 @@ func plant(ctx context.Context, t *testing.T, backend store.Store, ref *store.Re
 
 	own := *ref // the key of the segment as the writer derives it
 	if own.Key == "" {
-		own.Key = redisproto.DefaultKey("", ref.Name, redisproto.Layout(ref.Layout))
+		own.Key = redisproto.DefaultKey("", ref.Name, segment.Layout(ref.Layout))
 	}
 
 	ref = &own

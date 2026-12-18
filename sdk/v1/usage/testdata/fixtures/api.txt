@@ -334,12 +334,6 @@ var (
 	ErrScanMoved	= "github.com/blackbirdworks/semaphore/sdk/v1/usage/store".ErrScanMoved
 )
 
-## sdk/v1/usage/replycode
-const (
-	Fallback = "ERR"
-)
-func Of(text string) string
-
 ## sdk/v1/usage/retentions
 type Note struct {
 	Hourly, Daily, LastUsed "time".Duration

@@ -12,9 +12,9 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/usagefold"
-	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/usagekit/layout"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/pkgs/cloudtimeout"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
@@ -26,7 +26,8 @@ const rounds = 2
 type clientConn struct {
 	Client
 
-	trips *atomic.Int64
+	announcer Announcer // the client as an Announcer, nil when it was dialled with Dial
+	trips     *atomic.Int64
 	// sequential is set for a client that sends the transactions of one call one after the other: each is a trip.
 	sequential bool
 }
@@ -226,7 +227,7 @@ func clockNow(now func() time.Time) time.Time {
 
 func flushTimeout(cfg *Config) time.Duration {
 	if cfg.Timeout <= 0 {
-		return storekit.DefaultCloudRequestTimeout
+		return cloudtimeout.Default
 	}
 
 	return cfg.Timeout
@@ -295,11 +296,22 @@ func (e *Engine) open(ctx context.Context, cfg *Config) (*clientConn, error) {
 
 // dialOne dials as the one dialer, then wakes the flushes that wait for the dial.
 func (e *Engine) dialOne(call *dialCall, cfg *Config) (*clientConn, error) {
-	client, err := cfg.Dial()
+	var (
+		client    Client
+		announcer Announcer
+		err       error
+	)
+
+	if cfg.DialAnnouncer != nil {
+		announcer, err = cfg.DialAnnouncer()
+		client = announcer
+	} else {
+		client, err = cfg.Dial()
+	}
 
 	var wrapped *clientConn
 	if err == nil {
-		wrapped = &clientConn{Client: client, trips: &e.roundTrips, sequential: cfg.SequentialExec}
+		wrapped = &clientConn{Client: client, announcer: announcer, trips: &e.roundTrips, sequential: cfg.SequentialExec}
 	}
 
 	e.mu.Lock()
@@ -314,7 +326,7 @@ func (e *Engine) dialOne(call *dialCall, cfg *Config) (*clientConn, error) {
 		e.errPrefix = cfg.ErrorPrefix
 		e.client = wrapped
 		e.checkRole = true
-		e.announce.Store(cfg.Announce != nil)
+		e.announce.Store(cfg.Announce != nil && announcer != nil)
 	}
 
 	e.mu.Unlock()
@@ -349,7 +361,7 @@ func (e *Engine) flush(
 		return nil, nil, err
 	}
 
-	e.announceOnce(ctx, cfg, client.Client)
+	e.announceOnce(ctx, cfg, client.announcer)
 
 	var (
 		state   = newFlushState(events, batch)
@@ -411,7 +423,7 @@ func (e *Engine) prepare(ctx context.Context, cfg *Config, client Client) error 
 // announceOnce sends the announcement of a new connection (see [Config.Announce]). A failure is logged once for the
 // connection and never fails the flush. It is not counted in [Engine.RoundTrips]: it is one command at the start of a
 // connection, not part of a flush.
-func (e *Engine) announceOnce(ctx context.Context, cfg *Config, client Client) {
+func (e *Engine) announceOnce(ctx context.Context, cfg *Config, client Announcer) {
 	if !e.announce.CompareAndSwap(true, false) {
 		return
 	}

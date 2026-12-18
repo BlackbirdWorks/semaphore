@@ -23,14 +23,26 @@ import (
 // with the background ping) closes the connection, about one and a half times that timeout.
 func WithTimeoutUnbound(parent context.Context, timeout time.Duration) (context.Context, context.CancelFunc) {
 	ctx, cancel := context.WithCancelCause(context.WithoutCancel(parent))
-	timer := time.AfterFunc(timeout, func() { cancel(context.DeadlineExceeded) })
-	stopParent := context.AfterFunc(parent, func() { cancel(context.Cause(parent)) })
 
-	// a parent that has ended already ends the context before it is returned: AfterFunc runs its function on a
-	// goroutine of its own, and a call that starts at once must not run against a context that is not ended yet
-	if parent.Err() != nil {
+	// a parent that has ended, or a timeout that is over, ends the context before it is returned, with no timer:
+	// AfterFunc runs its function on a goroutine of its own, and a call that starts at once must not run against a
+	// context that is not ended yet (nor against a cause that a timer and the parent race for)
+	switch {
+	case parent.Err() != nil:
 		cancel(context.Cause(parent))
+
+		return ctx, func() { cancel(context.Canceled) }
+	case timeout <= 0:
+		cancel(context.DeadlineExceeded)
+
+		return ctx, func() { cancel(context.Canceled) }
 	}
+
+	timer := time.AfterFunc(timeout, func() { cancel(context.DeadlineExceeded) })
+	stopParent := context.AfterFunc(parent, func() {
+		timer.Stop()
+		cancel(context.Cause(parent))
+	})
 
 	return ctx, func() {
 		stopParent()

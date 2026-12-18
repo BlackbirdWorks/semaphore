@@ -11,6 +11,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentcall"
 )
 
 // result accumulates the outcome of the commands of one call.
@@ -61,17 +62,17 @@ func isTransportErr(err error) bool {
 	return redisproto.IsTransportErr(err, valkey.ErrClosing, valkey.ErrNoAddr, valkey.ErrNoSlot)
 }
 
-// classify gives the class of an error of the call by the rule of [redisproto.Classify].
+// classify gives the class of an error of the call by the rule of [segmentcall.Classify].
 func (r *result) classify(err error) Class {
 	_, isReply := valkey.IsValkeyErr(err)
 
 	// the socket reports the deadline of the caller at that instant at the earliest: an error before it (the timeout of
 	// the connection, which can be shorter) is the store's, however the deadlines are ordered
 	bound := r.callerBound && !time.Now().Before(r.callerDl)
-	call := redisproto.Call{Caller: r.callerErr(), Timer: r.callCtx.Err(), Closed: r.closed, CallerBound: bound}
-	class := redisproto.Classify(err, call, redisproto.Reading{Protocol: isMalformed(err), Reply: isReply})
+	call := segmentcall.Call{Caller: r.callerErr(), Timer: r.callCtx.Err(), Closed: r.closed, CallerBound: bound}
+	class := segmentcall.Classify(err, call, segmentcall.Reading{Protocol: isMalformed(err), Reply: isReply})
 
-	if class == ClassCanceled && call.Caller == nil && bound && redisproto.DeadlineError(err, call) {
+	if class == ClassCanceled && call.Caller == nil && bound && segmentcall.DeadlineError(err, call) {
 		r.deadlineRace = true
 	}
 
@@ -82,7 +83,7 @@ func (r *result) classify(err error) Class {
 // [result.fail]) ended as a class of the caller (ClassCanceled) because its deadline passed. Lookups and Init ask
 // it the same way, with the class they decided.
 func (r *result) callerDeadline(class Class) bool {
-	return class == ClassCanceled && (redisproto.CallerDeadline(r.callerErr()) || r.deadlineRace)
+	return class == ClassCanceled && (segmentcall.CallerDeadline(r.callerErr()) || r.deadlineRace)
 }
 
 // callerErr is the error of the context of the caller. The end of the budget of the relay is not one: the relay

@@ -265,6 +265,10 @@ func input(
 ) (*inputSource, func(), error) {
 	closer := func() {}
 
+	if from != "" && len(ids) > 0 {
+		return nil, closer, fmt.Errorf("%w: give the ids as arguments or with --from, not both", helper.ErrUsage)
+	}
+
 	switch {
 	case from == "-":
 		return newReader(segmentadmin.WithContext(ctx, deps.Stdin), opts, closer)

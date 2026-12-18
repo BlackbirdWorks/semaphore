@@ -221,10 +221,22 @@ func TestNewClient(t *testing.T) {
 		body        string
 		wantErr     string
 		wantCluster bool
+		// wantDeployment is what the client tells the segment provider: from the settings, with no look at its type
+		wantDeployment redissegment.Deployment
 	}{
-		{name: "one address", body: `addresses: ["a:1"]`},
-		{name: "several addresses", body: `addresses: ["a:1", "b:2"]`, wantCluster: true},
-		{name: "a configuration endpoint", body: `addresses: ["a:1"], cluster: true`, wantCluster: true},
+		{name: "one address", body: `addresses: ["a:1"]`, wantDeployment: redissegment.DeploymentStandalone},
+		{
+			name: "several addresses", body: `addresses: ["a:1", "b:2"]`, wantCluster: true,
+			wantDeployment: redissegment.DeploymentCluster,
+		},
+		{
+			name: "a configuration endpoint", body: `addresses: ["a:1"], cluster: true`, wantCluster: true,
+			wantDeployment: redissegment.DeploymentCluster,
+		},
+		{
+			name: "sentinels", body: `sentinel: {masterName: m, addresses: ["s:1"]}`,
+			wantDeployment: redissegment.DeploymentSentinel,
+		},
 		{
 			name: "a password that is not set",
 			body: `addresses: ["a:1"], password: {fromEnv: NOT_SET}`,
@@ -260,6 +272,13 @@ func TestNewClient(t *testing.T) {
 			require.NoError(t, err)
 			require.NoError(t, client.Close())
 			assert.Equal(t, tt.wantCluster, client.Cluster() != nil)
+
+			var described redissegment.Options
+
+			client.Describe(&described)
+			assert.Equal(t, tt.wantDeployment, described.Deployment)
+			assert.Equal(t, tt.wantCluster, described.Primaries != nil)
+			require.NotNil(t, described.Sockets)
 		})
 	}
 }
