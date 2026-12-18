@@ -5,6 +5,7 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"strconv"
 	"sync"
@@ -19,6 +20,7 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/jitter"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
 )
 
@@ -89,19 +91,27 @@ func (f *Exporter) Export(
 	entries := make([]types.SendMessageBatchRequestEntry, 0, min(len(events), maxEntriesPerBatch))
 	size := 0
 
-	var skipped skippedEvents
+	logger := logctx.From(ctx)
 
 	for position, event := range events {
 		messageBody, err := jsonv2.Marshal(event, jsonkit.Wire())
 		if err != nil {
-			skipped.encodeFailed(position, err)
+			// an event that cannot be sent is skipped, not reported as an error: the others were delivered, and an
+			// error would make the caller send them again at every flush. The error text of an encoder can hold
+			// the content of the event (a MarshalJSON of its own): only its type is logged.
+			logger.ErrorContext(ctx, "SQS event cannot be encoded, skipping",
+				slog.Int("event", position), slog.String("reason", "encode"),
+				slog.String("errorType", fmt.Sprintf("%T", err)))
+			exporter.ReportSkipped(ctx, 1)
 
 			continue
 		}
 
 		messageSize := len(messageBody) + attributesSize
 		if messageSize > maxBytes {
-			skipped.tooBig(position, messageSize)
+			logger.ErrorContext(ctx, "SQS event is over the size of a message, skipping",
+				slog.Int("event", position), slog.Int("size", messageSize), slog.Int("limit", maxBytes))
+			exporter.ReportSkipped(ctx, 1)
 
 			continue
 		}
@@ -131,56 +141,7 @@ func (f *Exporter) Export(
 		}
 	}
 
-	return skipped.err()
-}
-
-// oversizeEvent is an event that is too big for any SQS message: its place in the flush and its size.
-type oversizeEvent struct {
-	position int
-	size     int
-}
-
-// skippedEvents are the events that no request can carry. Export sends the others, then reports these: the place of
-// each, never its content.
-type skippedEvents struct {
-	encodeErr  error
-	oversize   []oversizeEvent
-	encodePos  int
-	encodeSeen bool
-}
-
-// encodeFailed keeps the first event that could not be encoded.
-func (s *skippedEvents) encodeFailed(position int, err error) {
-	if !s.encodeSeen {
-		s.encodeErr, s.encodePos, s.encodeSeen = err, position, true
-	}
-}
-
-// tooBig keeps an event over the limit of a message.
-func (s *skippedEvents) tooBig(position, size int) {
-	s.oversize = append(s.oversize, oversizeEvent{position: position, size: size})
-}
-
-// err is the error that names the skipped events, or nil.
-func (s *skippedEvents) err() error {
-	var failures []error
-
-	if s.encodeSeen {
-		failures = append(failures, fmt.Errorf(
-			"marshal SQS event: event %d of the flush cannot be encoded, the other events were sent: %w",
-			s.encodePos, s.encodeErr,
-		))
-	}
-
-	if len(s.oversize) > 0 {
-		failures = append(failures, fmt.Errorf(
-			"%w: %d events are over the %d bytes of a message, the first is event %d of the flush with %d bytes; "+
-				"the other events were sent",
-			errMessageRefused, len(s.oversize), maxBytes, s.oversize[0].position, s.oversize[0].size,
-		))
-	}
-
-	return errors.Join(failures...)
+	return nil
 }
 
 // IsBulk returns false: this exporter sends each event on its own as a SQS message, it does not batch events.

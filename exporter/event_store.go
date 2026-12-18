@@ -203,6 +203,9 @@ type consumer struct {
 	// inFlight is the offset of the last event of the batch being exported (minOffset when none): those events are
 	// delivered, so the limit does not count them as given up.
 	inFlight int64
+	// pullsAll is set while the batch in flight is the whole backlog of the consumer (ProcessPendingEvents): it
+	// cannot be spared by a full store, which would stay full for as long as that call lasts.
+	pullsAll bool
 	mutex    sync.Mutex
 }
 
@@ -243,23 +246,55 @@ func (e *memoryEventStore[T]) ProcessPendingEvents(
 	currentConsumer.mutex.Lock()
 	defer currentConsumer.mutex.Unlock()
 
-	e.mutex.RLock()
+	// the events handed over are in flight until the call settles: the limit does not give them up meanwhile
+	e.mutex.Lock()
 	eventList := e.fetchPendingEvents(currentConsumer)
-	e.mutex.RUnlock()
 
 	if len(eventList.Events) == 0 {
+		e.mutex.Unlock()
+
 		return nil
 	}
 
+	currentConsumer.inFlight = eventList.NewOffset
+	currentConsumer.pullsAll = true
+	e.mutex.Unlock()
+
 	processEventsFuncErr := processEventsFunc(ctx, eventList.Events)
+
+	e.mutex.Lock()
+
+	var (
+		settleErr error
+		dropped   int64
+	)
+
+	if processEventsFuncErr != nil {
+		dropped = e.failedBatchLostLocked(currentConsumer, eventList.InitialOffset)
+	} else {
+		settleErr = e.updateConsumerOffset(currentConsumer, eventList.NewOffset)
+	}
+
+	currentConsumer.inFlight = minOffset
+	currentConsumer.pullsAll = false
+	dropped += e.enforceConsumerLimitsLocked()
+	e.mutex.Unlock()
+
+	e.countDropped(dropped)
+
 	if processEventsFuncErr != nil {
 		return processEventsFuncErr
 	}
 
-	e.mutex.Lock()
-	defer e.mutex.Unlock()
+	return settleErr
+}
 
-	return e.updateConsumerOffset(currentConsumer, eventList.NewOffset)
+// failedBatchLostLocked is the number of events of the batch that just failed that the consumer will not retry: when
+// the limit moved the offset past the batch while it was out (it spares the events in flight, not the offset), the
+// events after prevOffset up to the end of the batch are gone, and the caller counts them as dropped.
+// WARNING: please call this function only in a function that has locked the mutex first.
+func (*memoryEventStore[T]) failedBatchLostLocked(currentConsumer *consumer, prevOffset int64) int64 {
+	return max(min(currentConsumer.Offset, currentConsumer.inFlight)-prevOffset, 0)
 }
 
 // GetTotalEventCount returns the total number of events in the store.
@@ -443,13 +478,22 @@ func (e *memoryEventStore[T]) ProcessPendingBatches(
 
 	// the events added while the batches go out wait for the next flush
 	for {
-		batch, last := e.nextBatch(currentConsumer, maxBytes, upTo)
+		batch, prevOffset, last := e.nextBatch(currentConsumer, maxBytes, upTo)
 		if len(batch) == 0 {
 			return nil
 		}
 
 		processErr := processEventsFunc(ctx, batch)
 		if processErr != nil {
+			e.mutex.Lock()
+			lost := e.failedBatchLostLocked(currentConsumer, prevOffset)
+			// the batch is out of flight in the same locked block that counts what it lost: an Add in between
+			// would move the offset past events that are neither counted dropped nor pending
+			currentConsumer.inFlight = minOffset
+			e.mutex.Unlock()
+
+			e.countDropped(lost)
+
 			return processErr
 		}
 
@@ -465,15 +509,15 @@ func (e *memoryEventStore[T]) ProcessPendingBatches(
 }
 
 // nextBatch reads, under the lock, the events after the current offset of the consumer (the limit of the consumer
-// may have moved it since the last batch) up to maxBytes, and marks them in flight. It returns the events and the
-// offset of the last one.
-func (e *memoryEventStore[T]) nextBatch(currentConsumer *consumer, maxBytes, upTo int64) ([]T, int64) {
+// may have moved it since the last batch) up to maxBytes, and marks them in flight. It returns the events, the offset
+// of the consumer before them and the offset of the last one.
+func (e *memoryEventStore[T]) nextBatch(currentConsumer *consumer, maxBytes, upTo int64) ([]T, int64, int64) {
 	e.mutex.Lock()
 	defer e.mutex.Unlock()
 
 	start := e.firstAfter(currentConsumer.Offset)
 	if start == len(e.events) || e.events[start].Offset > upTo {
-		return nil, 0
+		return nil, 0, 0
 	}
 
 	end, size := start+1, int64(e.events[start].Size)
@@ -490,7 +534,7 @@ func (e *memoryEventStore[T]) nextBatch(currentConsumer *consumer, maxBytes, upT
 	last := e.events[end-1].Offset
 	currentConsumer.inFlight = last
 
-	return batch, last
+	return batch, currentConsumer.Offset, last
 }
 
 // enforceConsumerLimitsLocked makes the consumers that have more pending events than their own
@@ -605,15 +649,28 @@ func (e *memoryEventStore[T]) evictLaggardsLocked() int64 {
 
 	var evicted int64
 
-	for _, c := range e.consumers {
+	moved := false
+
+	for _, laggard := range e.consumers {
 		// the oldest event of a batch that is being exported is not given up: it stays until the batch ends
-		if c.Offset == lowest && c.Offset < oldest && oldest > c.inFlight {
-			c.Offset = oldest
+		if laggard.Offset != lowest || laggard.Offset >= oldest {
+			continue
+		}
+
+		switch {
+		case oldest > laggard.inFlight:
+			laggard.Offset = oldest
 			evicted++
+			moved = true
+		case laggard.pullsAll:
+			// the consumer exports all its backlog in one call: sparing it would pin the whole store behind a stuck
+			// exporter. The event is not counted now: the call settles it (delivered, or counted when it fails).
+			laggard.Offset = oldest
+			moved = true
 		}
 	}
 
-	if evicted == 0 {
+	if !moved {
 		return 0
 	}
 

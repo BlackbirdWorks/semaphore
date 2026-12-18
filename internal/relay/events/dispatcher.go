@@ -380,7 +380,7 @@ func (e *nameEntry) status(running []*managed) ExporterStatus {
 	read := e.readLocked(running)
 	held, overflow, exported, drain := read.held, read.overflow, read.exported, read.drain
 
-	blocked, exhausted := stats.blocked.Load(), stats.exhausted.Load()
+	blocked, exhausted, skipped := stats.blocked.Load(), stats.exhausted.Load(), stats.skipped.Load()
 	// last: everything that leaves Queued was read before
 	handed := stats.handed.Load()
 
@@ -388,7 +388,7 @@ func (e *nameEntry) status(running []*managed) ExporterStatus {
 		Name:      e.name,
 		LastError: stats.last.get(),
 		Dropped: Drops{
-			Overflow: overflow, Drain: drain, BlockTimeout: blocked, RetryExhausted: exhausted,
+			Overflow: overflow, Drain: drain, BlockTimeout: blocked, RetryExhausted: exhausted, Skipped: skipped,
 		},
 		Handed:        handed,
 		Exported:      exported,
@@ -397,7 +397,7 @@ func (e *nameEntry) status(running []*managed) ExporterStatus {
 		FlushSeconds:  float64(stats.flushNanos.Load()) / 1e9, //nolint:mnd // nanoseconds per second
 	}
 
-	if gone := exported + overflow + drain + blocked + exhausted; handed > gone {
+	if gone := exported + overflow + drain + blocked + exhausted + skipped; handed > gone {
 		queued := handed - gone
 		status.Queued = queued
 		status.Waiting = queued - min(held, queued)

@@ -30,6 +30,9 @@ const DefaultUsageCsvTemplate = "{{ .Kind}};{{ .FlagSet}};{{ .Key}};{{ .Count}};
 const DefaultUsageLogFormat = "[{{ .FormattedDate}}] flagSet=\"{{ .FlagSet}}\", flag=\"{{ .Key}}\", " +
 	"count={{ .Count}}, lastUsed=\"{{ .LastUsed}}\""
 
+// DefaultTrackingLogFormat is the log template for a tracking event.
+const DefaultTrackingLogFormat = "[{{ .FormattedDate}}] user=\"{{ .UserKey}}\", event=\"{{ .Key}}\""
+
 // DefaultCsvTemplateFor returns the default CSV template for the kind of event: usage records and tracking events have
 // their own (the fields that the evaluation template names do not exist on them), every other event the one of the
 // evaluation events.

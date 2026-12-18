@@ -689,7 +689,8 @@ func TestDispatcher_RetryWhileRunning(t *testing.T) {
 
 			assert.Equal(t, tt.wantCalls, sink.calls.Load())
 			assert.Len(t, tim.recorded(), tt.wantWaits)
-			assert.Zero(t, statusOf(t, new(disp.Status()), "a").Dropped.Total())
+			got := statusOf(t, new(disp.Status()), "a")
+			assert.Zero(t, got.Dropped.Total())
 		})
 	}
 }
@@ -1038,6 +1039,7 @@ func TestNewCollector_PipelineReasons(t *testing.T) {
 			wantValue: 9,
 		},
 		{name: "overflow", drops: events.Drops{Overflow: 3}, reason: events.ReasonOverflow, wantValue: 3},
+		{name: "skipped", drops: events.Drops{Skipped: 4}, reason: events.ReasonSkipped, wantValue: 4},
 	}
 
 	for _, tt := range tests {
@@ -1072,8 +1074,8 @@ func TestDrops_Total(t *testing.T) {
 		{name: "none", want: 0},
 		{name: "every reason", drops: events.Drops{
 			QueueFull: 1, Shutdown: 2, NoExporter: 3, Overflow: 4, Drain: 5, NotPublic: 6, BlockTimeout: 7,
-			RetryExhausted: 8,
-		}, want: 36},
+			RetryExhausted: 8, Skipped: 9,
+		}, want: 45},
 	}
 
 	for _, tt := range tests {

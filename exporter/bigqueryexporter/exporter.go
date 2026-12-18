@@ -9,7 +9,9 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"strconv"
 	"sync"
+	"time"
 
 	"cloud.google.com/go/bigquery"
 	"google.golang.org/api/googleapi"
@@ -19,6 +21,9 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/googlecreds"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
+
+// constructionBound limits the construction of the client when the flush has no deadline of its own.
+const constructionBound = 30 * time.Second
 
 // ErrClosed is returned by a flush that comes after Close: the exporter builds no client again.
 var ErrClosed = errors.New("the BigQuery exporter is closed")
@@ -85,7 +90,7 @@ func (r rowSaver) Save() (map[string]bigquery.Value, string, error) {
 
 // Exporter streams events to Google BigQuery.
 type Exporter struct {
-	client            bigQueryClient
+	client            *realBigQueryClient
 	ensured           map[string]struct{}
 	ProjectID         string
 	DatasetID         string
@@ -117,12 +122,12 @@ func (e *Exporter) Export(
 		return nil
 	}
 
-	initClientErr := e.initClient(ctx)
+	client, initClientErr := e.initClient(ctx)
 	if initClientErr != nil {
 		return initClientErr
 	}
 
-	return e.exportRows(ctx, e.tableName(batch.eventType), batch.schema, batch.rows)
+	return e.exportRows(ctx, client, e.tableName(batch.eventType), batch.schema, batch.rows)
 }
 
 // IsBulk returns true because BigQuery rows are flushed in batches.
@@ -169,17 +174,18 @@ func (e *Exporter) tableName(eventType string) string {
 	}
 }
 
-// initClient returns the client, built by the first call that can build it.
-func (e *Exporter) initClient(ctx context.Context) error {
+// initClient returns the client, built by the first call that can build it. A flush works with the client it got, so
+// a Close that comes meanwhile does not take it from under the flush.
+func (e *Exporter) initClient(ctx context.Context) (*realBigQueryClient, error) {
 	e.initMu.Lock()
 	defer e.initMu.Unlock()
 
 	if e.closed {
-		return ErrClosed
+		return nil, ErrClosed
 	}
 
 	if e.client != nil {
-		return nil
+		return e.client, nil
 	}
 
 	var opts []option.ClientOption
@@ -192,29 +198,52 @@ func (e *Exporter) initClient(ctx context.Context) error {
 
 	opts = append(opts, e.ClientOptions...)
 
-	client, err := newBigQueryClient(ctx, e.ProjectID, opts...)
+	// The client outlives the flush that builds it: it keeps the values of the context, not its cancellation. Only the
+	// construction is bounded (to the time left to the flush, else 30 s), so that a blocking dial does not hold initMu
+	// for ever; with the pinned libraries the built client does not keep this context.
+	bound := constructionBound
+	if deadline, ok := ctx.Deadline(); ok {
+		bound = max(time.Until(deadline), 0)
+	}
+
+	buildCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), bound)
+	defer cancel()
+
+	client, err := newBigQueryClient(buildCtx, e.ProjectID, opts...)
 	if err != nil {
 		// not stored: a nil *realBigQueryClient in the interface is not a nil client, Close would call it
-		return err
+		return nil, err
 	}
 
 	e.client = client
 
-	return nil
+	return client, nil
 }
 
-// ensureTable makes sure of the table once: the next flush of a table that is made sure of does no call.
-func (e *Exporter) ensureTable(ctx context.Context, table string, schema bigquery.Schema) error {
+// ensureTable makes sure of the table once: the next flush of a table that is made sure of does no call. The lock is
+// not held during the call to BigQuery, so a Close or another flush does not wait for it.
+func (e *Exporter) ensureTable(
+	ctx context.Context, client bigQueryClient, table string, schema bigquery.Schema,
+) error {
 	e.initMu.Lock()
-	defer e.initMu.Unlock()
+	_, done := e.ensured[table]
+	e.initMu.Unlock()
 
-	if _, done := e.ensured[table]; done {
+	if done {
 		return nil
 	}
 
-	err := e.client.EnsureTable(ctx, e.DatasetID, table, schema)
+	err := client.EnsureTable(ctx, e.DatasetID, table, schema)
 	if err != nil {
 		return fmt.Errorf("ensure BigQuery table: %w", err)
+	}
+
+	e.initMu.Lock()
+	defer e.initMu.Unlock()
+
+	// an exporter that was closed meanwhile keeps no state
+	if e.closed {
+		return nil
 	}
 
 	if e.ensured == nil {
@@ -226,12 +255,8 @@ func (e *Exporter) ensureTable(ctx context.Context, table string, schema bigquer
 	return nil
 }
 
-// put inserts the rows with the client of the exporter, which the lock hands over for the call.
-func (e *Exporter) put(ctx context.Context, table string, rows []rowSaver) error {
-	e.initMu.Lock()
-	client := e.client
-	e.initMu.Unlock()
-
+// put inserts the rows with the client of the flush.
+func (e *Exporter) put(ctx context.Context, client bigQueryClient, table string, rows []rowSaver) error {
 	err := client.Put(ctx, e.DatasetID, table, rows)
 	if err != nil {
 		return fmt.Errorf("put rows: %w", err)
@@ -257,8 +282,14 @@ func (e *Exporter) buildRows(events []exporter.ExportableEvent) (rowBatch, error
 	rows := make([]rowSaver, 0, len(events))
 	eventType := ""
 
+	seen := make(map[evaluationKey]int)
+
 	for _, event := range events {
-		row, rowType, err := e.buildRow(event)
+		key := evaluationKey{flag: event.GetKey(), user: event.GetUserKey(), date: event.GetCreationDate()}
+		place := rowPlace{instance: e.instanceID(), occurrence: seen[key]}
+		seen[key]++
+
+		row, rowType, err := e.buildRow(event, place)
 		if err != nil {
 			return rowBatch{}, err
 		}
@@ -285,18 +316,18 @@ func (e *Exporter) buildRows(events []exporter.ExportableEvent) (rowBatch, error
 // buildRow converts a single exportable event into a BigQuery row and reports
 // the event type it belongs to. The returned event type is empty for events
 // this exporter does not handle.
-func (e *Exporter) buildRow(event exporter.ExportableEvent) (rowSaver, string, error) {
+func (*Exporter) buildRow(event exporter.ExportableEvent, place rowPlace) (rowSaver, string, error) {
 	switch evt := event.(type) {
 	case *exporter.FeatureEvent:
-		row, err := featureEventRow(evt)
+		row, err := featureEventRow(evt, place)
 
 		return row, featureEventType, err
 	case *exporter.TrackingEvent:
-		row, err := trackingEventRow(evt)
+		row, err := trackingEventRow(evt, place)
 
 		return row, trackingEventType, err
 	case *exporter.UsageEvent:
-		return usageEventRow(evt, e.instanceID()), usageEventType, nil
+		return usageEventRow(evt, place.instance), usageEventType, nil
 	default:
 		return rowSaver{}, "", nil
 	}
@@ -319,12 +350,13 @@ func schemaForEventType(eventType string) bigquery.Schema {
 
 func (e *Exporter) exportRows(
 	ctx context.Context,
+	client bigQueryClient,
 	table string,
 	schema bigquery.Schema,
 	rows []rowSaver,
 ) error {
 	if e.AutoMigrate {
-		err := e.ensureTable(ctx, table, schema)
+		err := e.ensureTable(ctx, client, table, schema)
 		if err != nil {
 			return err
 		}
@@ -334,7 +366,7 @@ func (e *Exporter) exportRows(
 	for start := 0; start < len(rows); start += maxRowsPerInsert {
 		end := min(start+maxRowsPerInsert, len(rows))
 
-		err := e.put(ctx, table, rows[start:end])
+		err := e.put(ctx, client, table, rows[start:end])
 		if err != nil {
 			// the table may be gone: the next flush makes sure of it again
 			e.forgetTable(table)
@@ -346,10 +378,42 @@ func (e *Exporter) exportRows(
 	return nil
 }
 
-// insertID builds a deterministic best-effort de-duplication ID for a row so
-// that BigQuery drops duplicates when Put retries an already-accepted request.
-func insertID(event exporter.ExportableEvent) string {
-	return fmt.Sprintf("%s|%s|%d", event.GetKey(), event.GetUserKey(), event.GetCreationDate())
+// evaluationKey is what the id of a row is made of besides the exporter: the flag, the user and the date.
+type evaluationKey struct {
+	flag string
+	user string
+	date int64
+}
+
+// rowPlace says where a row comes from: the exporter, and how many events of the same flag, user and second come
+// before it in the same batch (0 for the first).
+type rowPlace struct {
+	instance   string
+	occurrence int
+}
+
+// insertID builds the best-effort de-duplication ID of a row: BigQuery drops the rows that have an id it has seen
+// lately, so a retry of a request that it already took does not make duplicates. An evaluation has no identity of its
+// own (its date is in seconds, so the same flag and user can be evaluated twice in one second): the id is made of the
+// exporter, the key, the user and the date, and the number of the event among those of the same key, user and date in
+// its batch. The store hands a failed batch back with the same events in the same order, so the ids of a retry by this
+// exporter are the ones of the first try. Scope: an event has nothing finer than the second and the store gives the
+// exporter no offset, so two events with the same key, user and second in two different batches share an id, and
+// BigQuery may drop the second (its de-duplication is best effort, about a minute). The instance id is random for each
+// process: a retry by another process, or after a restart, has other ids.
+// Each field goes into a SHA-256 sum behind its length, and the id is its hex form: always
+// 64 characters (BigQuery allows 128), however long the key and the user are.
+func insertID(event exporter.ExportableEvent, place rowPlace) string {
+	sum := sha256.New()
+
+	for _, field := range []string{
+		place.instance, strconv.Itoa(place.occurrence),
+		event.GetKey(), event.GetUserKey(), strconv.FormatInt(event.GetCreationDate(), 10),
+	} {
+		_, _ = fmt.Fprintf(sum, "%d:%s", len(field), field)
+	}
+
+	return hex.EncodeToString(sum.Sum(nil))
 }
 
 // instanceID is the random id of this exporter, made once. It tells the rows of replicas apart: no host name, and
@@ -376,7 +440,7 @@ func usageInsertID(event *exporter.UsageEvent, instance string) string {
 	return hex.EncodeToString(sum.Sum(nil))
 }
 
-func featureEventRow(event *exporter.FeatureEvent) (rowSaver, error) {
+func featureEventRow(event *exporter.FeatureEvent, place rowPlace) (rowSaver, error) {
 	value, err := jsonString(event.Value)
 	if err != nil {
 		return rowSaver{}, err
@@ -401,11 +465,11 @@ func featureEventRow(event *exporter.FeatureEvent) (rowSaver, error) {
 			colSource:       event.Source,
 			colMetadata:     metadata,
 		},
-		insertID: insertID(event),
+		insertID: insertID(event, place),
 	}, nil
 }
 
-func trackingEventRow(event *exporter.TrackingEvent) (rowSaver, error) {
+func trackingEventRow(event *exporter.TrackingEvent, place rowPlace) (rowSaver, error) {
 	trackingDetails, err := jsonString(event.TrackingDetails)
 	if err != nil {
 		return rowSaver{}, err
@@ -426,7 +490,7 @@ func trackingEventRow(event *exporter.TrackingEvent) (rowSaver, error) {
 			colTrackingDetails:   trackingDetails,
 			colEvaluationContext: evaluationContext,
 		},
-		insertID: insertID(event),
+		insertID: insertID(event, place),
 	}, nil
 }
 

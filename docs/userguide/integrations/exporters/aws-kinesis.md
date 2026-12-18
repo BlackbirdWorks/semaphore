@@ -51,6 +51,7 @@ The default `chain` uses the environment of the relay. Give its identity `kinesi
 ## Limits
 
 - A feature event has the partition key `default`, so one shard takes all of them. A usage record has its flag key as the partition key, so the usage records spread over the shards.
+- A record (the JSON of the event plus its partition key) over 1 MiB is skipped and logged; the other events are sent. Each skipped record is counted as dropped with the reason `skipped` (`semaphore_exporter_dropped_events_total`, and `dropped.skipped` in the exporter status), once, however often the flush is tried.
 - A failed send is tried again; a consumer can see an event twice.
 
 Next: [AWS SQS](aws-sqs.md).

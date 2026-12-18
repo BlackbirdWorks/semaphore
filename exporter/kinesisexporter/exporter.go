@@ -208,13 +208,15 @@ func (e *Exporter) Export(
 			return fmt.Errorf("format: %w", formatMessageErr)
 		}
 
-		if len(formattedEvent) >= Mb {
-			logger.ErrorContext(ctx, "format: Event is too large, skipping", slog.Int("size", len(formattedEvent)))
+		partitionKey := e.Settings.PartitionKey(ctx, event)
+
+		// a record is its data and its partition key: 1 MiB at most together
+		if recordSize := len(formattedEvent) + len(partitionKey); recordSize > Mb {
+			logger.ErrorContext(ctx, "format: Event is too large, skipping", slog.Int("size", recordSize))
+			exporter.ReportSkipped(ctx, 1)
 
 			continue
 		}
-
-		partitionKey := e.Settings.PartitionKey(ctx, event)
 
 		records = append(records, types.PutRecordsRequestEntry{
 			Data:            formattedEvent,
@@ -299,7 +301,7 @@ func rejectedRecords(
 	pending []types.PutRecordsRequestEntry,
 	output *kinesis.PutRecordsOutput,
 ) ([]types.PutRecordsRequestEntry, []types.PutRecordsResultEntry) {
-	if len(output.Records) != len(pending) {
+	if output == nil || len(output.Records) != len(pending) {
 		unknown := types.PutRecordsResultEntry{
 			ErrorCode:    aws.String("UnverifiableResponse"),
 			ErrorMessage: aws.String("response does not match the request"),
