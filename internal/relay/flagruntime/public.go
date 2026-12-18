@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 )
@@ -109,6 +110,8 @@ func mergePublic(names []string, sources []*FlagSet) (*FlagSet, error) {
 	catalogs := map[string]*segment.Catalog{}
 	sigs := map[string]uint64{}
 	uses := map[string]segUse{}
+	terms := map[string][]segment.Term{}
+	views := map[string]*segmentruntime.View{}
 	enc := encodings{}
 	pending := 0
 
@@ -126,23 +129,19 @@ func mergePublic(names []string, sources []*FlagSet) (*FlagSet, error) {
 			}
 
 			noteSegments(catalogs, sigs, uses, source, key)
+			noteDynamic(terms, views, source, key)
 		}
 
 		fset.Hash = fset.Hash*publicHashFactor + source.Hash
 		fset.Rejected += source.Rejected
 
-		switch source.State {
-		case StatePending:
-			pending++
-		case StateDegraded:
-			fset.State = StateDegraded
-		case StateServing, StateWithdrawn:
-		}
+		pending += noteState(fset, source)
 	}
 
 	fset.Flags = flags
 	fset.enc = enc
 	fset.setSegmentTables(catalogs, sigs, uses)
+	fset.setDynamicTables(terms, views)
 
 	if pending == len(sources) {
 		fset.State = StatePending
@@ -168,6 +167,39 @@ func (f *FlagSet) setSegmentTables(
 	if len(uses) > 0 {
 		f.uses = uses
 	}
+}
+
+// noteState folds the state of a source into the state of the merged flag set; it returns 1 for a pending source.
+func noteState(fset, source *FlagSet) int {
+	switch source.State {
+	case StatePending:
+		return 1
+	case StateDegraded:
+		fset.State = StateDegraded
+	case StateServing, StateWithdrawn:
+	}
+
+	return 0
+}
+
+// setDynamicTables keeps the terms of the served dynamic segments of the merged flags, and the view of each.
+func (f *FlagSet) setDynamicTables(terms map[string][]segment.Term, views map[string]*segmentruntime.View) {
+	if len(terms) > 0 {
+		f.dynTerms, f.flagViews = terms, views
+	}
+}
+
+// noteDynamic records the terms of the served dynamic segments of a public flag and the view of its flag set.
+func noteDynamic(
+	terms map[string][]segment.Term, views map[string]*segmentruntime.View, source *FlagSet, key string,
+) {
+	flagTerms, ok := source.dynTerms[key]
+	if !ok || source.Segments == nil || source.Segments.View == nil {
+		return
+	}
+
+	terms[key] = flagTerms
+	views[key] = source.Segments.View
 }
 
 // noteSegments records the catalog and the signature of the flag set that a public flag comes from.

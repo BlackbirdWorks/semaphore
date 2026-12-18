@@ -120,7 +120,8 @@ flagSets:
   unknown, the `onError` of the segment applies, and a late reply is dropped, never cached. Do not set it below three
   times the 99th percentile round trip that you measure. `segments.resolver.callTimeout` (default `2s`) is the outer bound.
 - The Valkey user needs `+multi +exec +smismember +exists +scard +sscan +hmget` and `+get` on the member keys of its
-  segments, for the key patterns of your segments. See [dynamic segments](../configure-flags/segments-dynamic.md#limits).
+  segments, for the key patterns of your segments. At start the relay checks that a user can run `SSCAN` and `GET` for each
+  segment in snapshot mode, and names the missing command. See [dynamic segments](../configure-flags/segments-dynamic.md#limits).
 
 Check the file before you start. The command reports the path and line of every error:
 

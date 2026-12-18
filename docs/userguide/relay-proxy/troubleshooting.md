@@ -30,7 +30,7 @@ Right after the start the relay checks each S3, Valkey and Redis connection of t
 - A connection that nothing uses is skipped, unless it has `startup: wait`: that one is dialled and checked anyway. A skipped line is at `DEBUG` and counts in the summary.
 - With `startup: skip` (the default) the check runs in the background. The relay does not wait for it, and a failed check never stops it and never changes `/readyz`.
 - With `skip` only a refused connection, a DNS failure and a timeout are tried again quietly until the bound of the check ends. Any other failure (a reset, `LOADING`) ends the check after one try.
-- With `startup: wait` (Valkey and Redis) every failure that waiting can cure is tried again until `startTimeout`: anything but `auth` and `tls`, so a reset and `LOADING` too.
+- With `startup: wait` (Valkey and Redis) every failure that waiting can cure is tried again until `startTimeout`: anything but `auth`, `tls` and `permission` (a command that the ACL of the user forbids, `NOPERM`), so a reset and `LOADING` too. Those three end the start at once.
 - With `wait` the check holds the start until it passes and fails the start when it does not. See [probes](probes-and-metrics.md).
 - The line is not repeated: a store that comes back is picked up by the normal reads.
 

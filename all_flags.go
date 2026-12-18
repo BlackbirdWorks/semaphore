@@ -92,6 +92,10 @@ func (g *Client) FlagsFromCache() (map[string]flagdef.Flag, error) {
 // It is the cheap way to evaluate every flag again and again, a copy rebuilds the state that
 // is memoized for the scheduled rollouts.
 func (g *Client) FlagsFromCacheReadOnly() (map[string]flagdef.Flag, error) {
+	if g == nil {
+		return nil, errSemaphoreIsNotInitialised
+	}
+
 	res, err := g.retrieverManager.GetFlagsFromCacheReadOnly(context.Background())
 	if err != nil {
 		return res, fmt.Errorf("getting the flags from the cache: %w", err)
@@ -104,6 +108,10 @@ func (g *Client) FlagsFromCacheReadOnly() (map[string]flagdef.Flag, error) {
 // current state when calling this method. If cache hasn't been initialized, an
 // error reporting this is returned. The provided context is used for the operation.
 func (g *Client) FlagsFromCacheWithContext(ctx context.Context) (map[string]flagdef.Flag, error) {
+	if g == nil {
+		return nil, errSemaphoreIsNotInitialised
+	}
+
 	res, err := g.retrieverManager.GetFlagsFromCache(ctx)
 	if err != nil {
 		return res, fmt.Errorf("getting the flags from the cache: %w", err)

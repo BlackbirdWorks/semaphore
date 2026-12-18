@@ -18,6 +18,11 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
 )
 
+const (
+	connWaiting  = "waiting"
+	connSkipping = "skipping"
+)
+
 const retryDoc = `version: 2
 connections:
   waiting: {type: valkey, addresses: ["127.0.0.1:1"], startup: wait}
@@ -25,6 +30,12 @@ connections:
 `
 
 var errLoading = errors.New("LOADING the dataset is being loaded in memory")
+
+// errNoPerm is the failure of an Init whose ACL forbids a command of the start probes of a snapshot segment.
+var (
+	errNoPermReply = errors.New("NOPERM this user has no permissions to run the 'sscan' command")
+	errNoPerm      = connectcheck.FailBecause(connectcheck.ClassPermission, errNoPermReply)
+)
 
 // scriptedProvider answers each Init with the next error of its script (nil passes).
 type scriptedProvider struct {
@@ -127,17 +138,27 @@ func TestConnections_CheckFollowsTheLaterAttemptsOfInit(t *testing.T) {
 		wantFails []bool
 	}{
 		{
-			name: "wait: loading three times, then a pass", conn: "waiting",
+			name: "wait: loading three times, then a pass", conn: connWaiting,
 			script:    []error{errLoading, errLoading, errLoading, nil},
 			wantFails: []bool{true, true, true, false},
 		},
 		{
-			name: "wait: a refused login stays refused", conn: "waiting",
+			name: "wait: a refused login stays refused", conn: connWaiting,
 			script:    []error{dialkit.ErrCredentials, nil},
 			wantFails: []bool{true, true},
 		},
 		{
-			name: "skip: the first outcome stays", conn: "skipping",
+			name: "wait: a missing permission stays failed: waiting does not cure it", conn: connWaiting,
+			script:    []error{errNoPerm, nil},
+			wantFails: []bool{true, true},
+		},
+		{
+			name: "skip: a missing permission is the first outcome", conn: connSkipping,
+			script:    []error{errNoPerm, nil},
+			wantFails: []bool{true, true},
+		},
+		{
+			name: "skip: the first outcome stays", conn: connSkipping,
 			script:    []error{errLoading, nil},
 			wantFails: []bool{true, true},
 		},
@@ -166,7 +187,7 @@ func TestConnections_CheckFollowsTheLaterAttemptsOfInit(t *testing.T) {
 func TestConnections_CheckReportsTheLastFailedInitAtTheBound(t *testing.T) {
 	t.Parallel()
 
-	init, target := retryStore(t, "waiting", []error{errLoading})
+	init, target := retryStore(t, connWaiting, []error{errLoading})
 
 	require.Error(t, init())
 	require.Error(t, target.Check(t.Context())) // taken: the check now waits for a new attempt
@@ -177,4 +198,39 @@ func TestConnections_CheckReportsTheLastFailedInitAtTheBound(t *testing.T) {
 	err := target.Check(bound)
 	require.Error(t, err)
 	assert.NotErrorIs(t, err, connectcheck.ErrNotUsed)
+}
+
+// A startup: wait connection whose ACL forbids a command of the start probes ends its check at once, with the class
+// permission and the command in the error: waiting does not cure a missing permission. The check of a connection that
+// does not wait says the same, and only logs it.
+func TestConnections_CheckEndsAtOnceOnAMissingPermission(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		conn string
+	}{
+		{name: "wait", conn: connWaiting},
+		{name: "skip", conn: connSkipping},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			init, target := retryStore(t, tt.conn, []error{errNoPerm, nil})
+
+			require.Error(t, init())
+
+			err := target.Check(t.Context())
+			require.Error(t, err)
+			assert.Equal(t, connectcheck.ClassPermission, connectcheck.ClassOf(err))
+			assert.NotContains(t, err.Error(), "sscan", "the check keeps the class, never the text of the store")
+			require.NotErrorIs(t, err, connectcheck.ErrNotUsed)
+
+			// the later pass of the Init does not replace the failure: the check had ended
+			require.NoError(t, init())
+			require.Error(t, target.Check(t.Context()))
+		})
+	}
 }

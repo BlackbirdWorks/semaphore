@@ -3,9 +3,12 @@ package flagruntime
 import (
 	"context"
 
+	"go.opentelemetry.io/otel/trace"
+
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 )
 
 // lookupKey identifies one membership question.
@@ -121,36 +124,82 @@ func (b *batch) provider(ctx context.Context) *prefetched {
 	return &prefetched{view: b.view, answers: answers}
 }
 
+// servedView is the view that serves the dynamic segments of a flag, nil for a flag that uses none. A flag of the
+// merged public flag set has the view of the flag set it comes from.
+func (f *FlagSet) servedView(key string) *segmentruntime.View {
+	if f == nil {
+		return nil
+	}
+
+	if _, ok := f.dynTerms[key]; !ok {
+		return nil
+	}
+
+	if f.flagViews != nil {
+		return f.flagViews[key]
+	}
+
+	if f.Segments == nil {
+		return nil
+	}
+
+	return f.Segments.View
+}
+
+// prefetches are the providers of the batches of an evaluation of many flags: one for each view that its flags use.
+// A flag set of one source has one view, so it has one provider and no table.
+type prefetches struct {
+	single *prefetched
+	byView map[*segmentruntime.View]*prefetched
+}
+
+// of returns the provider for a flag served by the view, nil for none.
+func (p prefetches) of(view *segmentruntime.View) *prefetched {
+	if view == nil {
+		return nil
+	}
+
+	if p.byView != nil {
+		return p.byView[view]
+	}
+
+	return p.single
+}
+
 // prefetchFlag returns the provider of the evaluation of one flag; nil for a flag that uses no served dynamic segment.
 func (f *FlagSet) prefetchFlag(
 	ctx context.Context,
 	prepared *flagdef.PreparedContext,
 	key string,
 ) *prefetched {
-	if f == nil || f.Segments == nil || f.Segments.View == nil {
+	view := f.servedView(key)
+	if view == nil {
 		return nil
 	}
 
-	terms, ok := f.dynTerms[key]
-	if !ok {
-		return nil
-	}
-
-	b := batch{view: f.Segments.View, prepared: prepared}
-	b.add(terms)
+	b := batch{view: view, prepared: prepared}
+	b.add(f.dynTerms[key])
 
 	return b.provider(ctx)
 }
 
-// prefetchFlags is prefetchFlag for the flags of an evaluation of many: one batch for all of them. No keys means
-// every flag of the set.
+// prefetchFlags is prefetchFlag for the flags of an evaluation of many: one batch for all of them, one for each view
+// when the flags come from several flag sets. No keys means every flag of the set.
 func (f *FlagSet) prefetchFlags(
 	ctx context.Context,
 	prepared *flagdef.PreparedContext,
 	keys []string,
-) *prefetched {
-	if f == nil || f.Segments == nil || f.Segments.View == nil || len(f.dynTerms) == 0 {
-		return nil
+) prefetches {
+	if f == nil || len(f.dynTerms) == 0 {
+		return prefetches{}
+	}
+
+	if f.flagViews != nil {
+		return f.prefetchMerged(ctx, prepared, keys)
+	}
+
+	if f.Segments == nil || f.Segments.View == nil {
+		return prefetches{}
 	}
 
 	b := batch{view: f.Segments.View, prepared: prepared}
@@ -165,13 +214,49 @@ func (f *FlagSet) prefetchFlags(
 		}
 	}
 
-	return b.provider(ctx)
+	return prefetches{single: b.provider(ctx)}
 }
 
-// usesServed reports whether the flag uses a segment that the view serves: only such a flag gets the prefetched
-// answers, so that a flag has the same status in a bulk evaluation as in a single one.
-func (f *FlagSet) usesServed(key string) bool {
-	_, ok := f.dynTerms[key]
+// prefetchMerged is prefetchFlags for the merged public flag set: the flags are grouped by the view of their flag set.
+func (f *FlagSet) prefetchMerged(
+	ctx context.Context, prepared *flagdef.PreparedContext, keys []string,
+) prefetches {
+	batches := map[*segmentruntime.View]*batch{}
 
-	return ok
+	add := func(key string) {
+		view := f.flagViews[key]
+		if view == nil {
+			return
+		}
+
+		b := batches[view]
+		if b == nil {
+			b = &batch{view: view, prepared: prepared}
+			batches[view] = b
+		}
+
+		b.add(f.dynTerms[key])
+	}
+
+	if len(keys) == 0 {
+		for key := range f.dynTerms {
+			add(key)
+		}
+	} else {
+		for _, key := range keys {
+			add(key)
+		}
+	}
+
+	// the batches of the views are one evaluation: the span of the evaluation tells the counts of all of them
+	if len(batches) > 1 && trace.SpanFromContext(ctx).IsRecording() {
+		ctx = resolver.WithTally(ctx, &resolver.Tally{})
+	}
+
+	out := prefetches{byView: make(map[*segmentruntime.View]*prefetched, len(batches))}
+	for view, b := range batches {
+		out.byView[view] = b.provider(ctx)
+	}
+
+	return out
 }

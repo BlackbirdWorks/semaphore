@@ -69,6 +69,8 @@ type Stub struct {
 	noUnlink     bool
 	refuseUnlink bool
 	scanFails    bool
+	emptyRole    bool
+	wrongRole    bool
 }
 
 // StartStub starts a stub server on a loopback port, closed when the test ends. With noUnlink it answers UNLINK as an
@@ -356,6 +358,14 @@ func (s *Stub) run(name string, args []string) string {
 	case "CLUSTER":
 		return s.cluster(args)
 	case "ROLE":
+		if s.emptyRole {
+			return "*0\r\n"
+		}
+
+		if s.wrongRole {
+			return "*1\r\n:1\r\n" // the first element is a number, not the name of a role
+		}
+
 		if len(s.peers) > 0 {
 			return "*1\r\n" + bulk("master")
 		}

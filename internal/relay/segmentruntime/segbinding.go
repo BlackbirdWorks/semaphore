@@ -667,23 +667,23 @@ const (
 // checkAccelerator checks the cache when it is due, under a root span of its own (an error status when the check
 // finds the cache failing). The pass runs it after the refresh of every binding of the connection and after the
 // connection is free for the next pass, so that a cache that does not answer delays neither; the check is bound by the
-// pull timeout.
-func (b *segBinding) checkAccelerator(ctx context.Context, now time.Time, env *pollEnv) {
+// pull timeout. It reports whether it moved the deadline of the cache.
+func (b *segBinding) checkAccelerator(ctx context.Context, now time.Time, env *pollEnv) bool {
 	if b.accel == nil || b.needsProbe() {
-		return
+		return false
 	}
 
 	// the check runs beside the next pass: one owner takes the whole decision (the deadline, the eligibility, the
 	// check and the next deadline), so an overlapping pass neither starts a second check right after the first set a
 	// future deadline nor replaces the retry wait of a failure
 	if !b.accelRunning.CompareAndSwap(false, true) {
-		return
+		return false
 	}
 
 	defer b.accelRunning.Store(false)
 
 	if now.UnixNano() < b.accelNext.Load() {
-		return
+		return false
 	}
 
 	if !b.accel.NeedsAcceleratorCheck() {
@@ -691,7 +691,7 @@ func (b *segBinding) checkAccelerator(ctx context.Context, now time.Time, env *p
 		b.accelWait.Store(0)
 		b.accelNext.Store(now.Add(acceleratorIdle).UnixNano())
 
-		return
+		return true
 	}
 
 	env.alive()
@@ -721,6 +721,8 @@ func (b *segBinding) checkAccelerator(ctx context.Context, now time.Time, env *p
 
 	// the wait runs from the end of the check, not from the start of the pass: the refresh before it does not use it up
 	b.accelNext.Store(env.now().Add(wait).UnixNano())
+
+	return true
 }
 
 var errAcceleratorFailing = errors.New("the accelerator check failed")
@@ -926,8 +928,11 @@ func (b *segBinding) settle(ctx context.Context, now time.Time, env *pollEnv) {
 		return
 	}
 
-	b.checkAccelerator(ctx, now, env)
-	b.next.Store(b.nextWake(now))
+	// the poll of the binding stored its next wake already: it changes with the deadline of the cache only, and then it
+	// is read at the time the check ended, not at the start of the pass that ran it
+	if b.checkAccelerator(ctx, now, env) {
+		b.next.Store(b.nextWake(env.now()))
+	}
 }
 
 // refreshHeld reads the sets that the resolver holds whole when one is due, under a root span of its own. A failure is
@@ -980,7 +985,8 @@ func (b *segBinding) nextWake(now time.Time) int64 {
 		next = min(next, now.Add(firstPollSpread).UnixNano())
 	}
 
-	if b.accel != nil && !b.needsProbe() {
+	// the deadline of a check that runs is due until it ends, and moves then: a pass for it would find the check running
+	if b.accel != nil && !b.needsProbe() && !b.accelRunning.Load() {
 		next = min(next, b.accelNext.Load())
 	}
 
