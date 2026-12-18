@@ -45,6 +45,33 @@ type entry struct {
 	transient bool
 	missing   bool
 	skipped   bool
+
+	// digestOnce and setOnce make the digest of the body and its decoding as a flag set file the work of the first
+	// pass that asks: the entry never changes, so every later pass that holds it again has both for free.
+	digestOnce sync.Once
+	setOnce    sync.Once
+	digest     string
+	set        *flagsource.SetFile
+	setErr     error
+}
+
+// ident is what identifies the content of the entry in the signature of a state (see [identOf]); the digest of a
+// body is computed once.
+func (e *entry) ident(marker string) string {
+	if len(e.body) == 0 {
+		return identOf(e.body, marker)
+	}
+
+	e.digestOnce.Do(func() { e.digest = identOf(e.body, "") })
+
+	return e.digest
+}
+
+// setFile is the body decoded as a flag set file, decoded once.
+func (e *entry) setFile() (*flagsource.SetFile, error) {
+	e.setOnce.Do(func() { e.set, e.setErr = flagsource.DecodeSetFile(e.body) })
+
+	return e.set, e.setErr
 }
 
 // marker is the version marker of the object: the marker of its listing, or its ETag when it was not listed.
