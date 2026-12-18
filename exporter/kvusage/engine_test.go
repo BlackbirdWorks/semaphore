@@ -384,8 +384,8 @@ func TestEngine_Export_Announce(t *testing.T) {
 
 	tests := []struct {
 		name          string
-		announcerDial bool
 		wantKey       string
+		announcerDial bool
 	}{
 		{name: "dialled as an announcer", announcerDial: true, wantKey: "note"},
 		{name: "dialled as a plain client"},

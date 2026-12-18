@@ -570,10 +570,10 @@ func TestContainsAtomicCheckFailures(t *testing.T) {
 	tests := []struct {
 		wantSentry error
 		store      *fakeStore
-		cluster    bool
 		name       string
 		wantStates []segment.State
 		wantClass  redissegment.Class
+		cluster    bool
 	}{
 		{
 			name: "a store that refuses MULTI fails the lookups of the call", store: &fakeStore{

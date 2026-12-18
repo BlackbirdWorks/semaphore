@@ -85,8 +85,6 @@ type SocketTimeouts struct {
 
 // Options configures a Provider.
 type Options struct {
-	// Deployment is how the client is deployed. Zero means DeploymentStandalone.
-	Deployment Deployment
 	// Primaries (optional) finds the primary of a key. With it, every read of a snapshot goes to the primary of the
 	// slot of its key, as a cluster client may route a read to a replica. Set it for DeploymentCluster, with the
 	// cluster client.
@@ -125,6 +123,8 @@ type Options struct {
 	// a cluster call is still one pipeline. It needs the permission to run the script commands. It has no effect
 	// when Atomic is false or MissingKey is not MissingUnknown (no existence check is sent then).
 	Script bool
+	// Deployment is how the client is deployed. Zero means DeploymentStandalone.
+	Deployment Deployment
 }
 
 func (o *Options) validate() error {

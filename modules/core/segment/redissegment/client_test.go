@@ -70,7 +70,9 @@ func TestNewRequiresContextTimeoutOfAGoRedisClient(t *testing.T) {
 			client := tt.client()
 
 			prov, err := redissegment.New(
-				client, &redissegment.Options{MissingKey: redissegment.MissingUnknown, Sockets: socketsOf(client)},
+				client, &redissegment.Options{
+					MissingKey: redissegment.MissingUnknown, Sockets: socketsOf(client),
+				},
 			)
 
 			if tt.wantErr {
@@ -552,7 +554,9 @@ func TestNewSocketTimeoutsOfBothClientKinds(t *testing.T) {
 				}
 
 				_, err := redissegment.New(
-					client, &redissegment.Options{MissingKey: redissegment.MissingUnknown, Sockets: socketsOf(client)},
+					client, &redissegment.Options{
+						MissingKey: redissegment.MissingUnknown, Sockets: socketsOf(client),
+					},
 				)
 
 				if wantErr {
@@ -996,7 +1000,9 @@ func TestNewSocketTimeoutBounds(t *testing.T) {
 					t.Cleanup(func() { _ = client.Close() })
 
 					_, err = redissegment.New(
-						client, &redissegment.Options{MissingKey: redissegment.MissingUnknown, Sockets: socketsOf(client)},
+						client, &redissegment.Options{
+							MissingKey: redissegment.MissingUnknown, Sockets: socketsOf(client),
+						},
 					)
 				case kindCluster:
 					client := redis.NewClusterClient(&redis.ClusterOptions{
@@ -1007,7 +1013,9 @@ func TestNewSocketTimeoutBounds(t *testing.T) {
 					t.Cleanup(func() { _ = client.Close() })
 
 					_, err = redissegment.New(
-						client, &redissegment.Options{MissingKey: redissegment.MissingUnknown, Sockets: socketsOf(client)},
+						client, &redissegment.Options{
+							MissingKey: redissegment.MissingUnknown, Sockets: socketsOf(client),
+						},
 					)
 				default:
 					var prov *redissegment.Provider
@@ -1044,9 +1052,9 @@ func TestOptionsDescribe(t *testing.T) {
 	tests := []struct {
 		client         func() redis.UniversalClient
 		name           string
+		wantSockets    redissegment.SocketTimeouts
 		before         redissegment.Deployment
 		wantDeployment redissegment.Deployment
-		wantSockets    redissegment.SocketTimeouts
 		wantPrimaries  bool
 	}{
 		{

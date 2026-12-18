@@ -252,10 +252,10 @@ func Dial(redisOpts *redis.UniversalOptions, opts *Options) (*Provider, error) {
 }
 
 // Describe fills Deployment, Primaries and Sockets of the options from the client that go-redis made, for a caller that
-// built the client from its own settings. [redis.NewUniversalClient] decides the type of the client from the settings and
-// gives it back as an interface, so the type is read here and nowhere else. A cluster client is DeploymentCluster, with
-// itself as the finder of the primary. A node client keeps the Deployment that the caller set (DeploymentSentinel for a
-// failover client), else it is DeploymentStandalone. Sockets is what the client reports of its timeouts.
+// built the client from its own settings. [redis.NewUniversalClient] decides the type of the client from the settings
+// and gives it back as an interface, so the type is read here and nowhere else. A cluster client is DeploymentCluster,
+// with itself as the finder of the primary. A node client keeps the Deployment that the caller set (DeploymentSentinel
+// for a failover client), else it is DeploymentStandalone. Sockets is what the client reports of its timeouts.
 func (o *Options) Describe(client redis.UniversalClient) {
 	switch typed := client.(type) {
 	case *redis.ClusterClient:

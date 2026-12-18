@@ -915,9 +915,12 @@ func TestStartupProbesOfASnapshotGoToThePrimary(t *testing.T) {
 	store, _ := snapStore(0)
 	cluster, hits := newFakeCluster(store)
 
-	prov, err := redissegment.New(cluster, &redissegment.Options{Deployment: redissegment.DeploymentCluster, Primaries: cluster, Segments: map[string]redissegment.SegmentOptions{
-		snapAlpha: {Key: snapSetKey, VersionKey: snapVerKey, Snapshot: true},
-	}})
+	prov, err := redissegment.New(cluster, &redissegment.Options{
+		Deployment: redissegment.DeploymentCluster, Primaries: cluster,
+		Segments: map[string]redissegment.SegmentOptions{
+			snapAlpha: {Key: snapSetKey, VersionKey: snapVerKey, Snapshot: true},
+		},
+	})
 	require.NoError(t, err)
 	require.NoError(t, prov.Init(context.Background()))
 
