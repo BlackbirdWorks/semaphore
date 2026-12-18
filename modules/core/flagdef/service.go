@@ -43,12 +43,12 @@ type Service struct {
 	// queries interns the resolved queries that the rules hold (Rule.Resolved): a query lives as long as a rule
 	// holds it.
 	queries queryregistry.Registry[ResolvedQuery]
+	// failures bounds the log lines of the queries that fail, see logFailure.
+	failures failureBudget
 	// parsed counts the nikunjy query texts that were parsed, see [Stats].
 	parsed atomic.Uint64
 	// compilations counts the compiled query texts, see [Stats].
 	compilations atomic.Uint64
-	// failures bounds the log lines of the queries that fail, see logFailure.
-	failures failureBudget
 }
 
 // ServiceOption customizes the Service that NewService creates.

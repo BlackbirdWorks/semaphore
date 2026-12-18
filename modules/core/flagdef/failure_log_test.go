@@ -68,7 +68,7 @@ func TestRule_Evaluate_SaysHowManyFailuresWereLeftOut(t *testing.T) {
 
 		require.Len(t, failures(svc, logs, 8), 5)
 
-		control.StepWall(time.Second)
+		control.StepElapsed(time.Second)
 
 		lines := failures(svc, logs, 1)
 		require.Len(t, lines, 6)
@@ -101,7 +101,7 @@ func TestRule_Evaluate_BoundsTheLogOfFailuresFromManyGoroutines(t *testing.T) {
 
 		require.Len(t, strings.Split(strings.TrimSpace(logs.String()), "\n"), 5)
 
-		control.StepWall(time.Second)
+		control.StepElapsed(time.Second)
 
 		lines := failures(svc, logs, 1)
 		require.Len(t, lines, 6)

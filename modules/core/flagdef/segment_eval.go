@@ -48,8 +48,11 @@ func (r *Rule) evaluateNikunjySegments(evaluator *parser.Evaluator, query string
 
 	match, err := queryCtx.resolveSegments(terms, states, evaluator, nil)
 	if err != nil {
-		queryCtx.svc.logger.LogAttrs(queryCtx.logContext(), slog.LevelError, "error while evaluating the nikunjy query",
-			queryCtx.queryAttr(query), errorClassAttr(err))
+		if attrs, admitted := queryCtx.failureAttrs(query, errorClassAttr(err)); admitted {
+			queryCtx.svc.logger.Log(
+				queryCtx.logContext(), slog.LevelError, "error while evaluating the nikunjy query", attrs...,
+			)
+		}
 
 		return false
 	}
@@ -305,17 +308,18 @@ func (q *queryContext) lookupSegments(lookups []segment.Lookup) segment.Status {
 	var stale bool
 
 	call, err := q.mayCall(ctx)
-	ended := ctx.Err() != nil
 
 	if call {
 		stale, err = q.callProvider(ctx, lookups)
 	}
 
 	if err != nil {
-		// a request that ended is not a failure of the store: the lookups it did not get stay unanswered, with no line
-		// (one for each term of a bulk request would flood the log of a slow store that clients leave)
-		if !ended || !errors.Is(err, ctx.Err()) {
-			q.svc.logger.LogAttrs(ctx, slog.LevelWarn, "segment lookup failed", slog.Any(errorLiteral, err))
+		// a request that ended, also during the call, is not a failure of the store: the lookups it did not get stay
+		// unanswered, with no line (one for each term of a bulk request would flood the log of a slow store that clients
+		// leave). A failure of the store is one line for each failed call, within the budget of the Service.
+		ctxErr := ctx.Err()
+		if ctxErr == nil || !errors.Is(err, ctxErr) {
+			q.logStoreFailure(ctx, err)
 		}
 
 		// whatever the source of the error (the store, or the end of the request during the call), the answers that
@@ -382,6 +386,26 @@ func (q *queryContext) answersWhenEnded() (bool, error) {
 	})
 
 	return answers && err == nil, err
+}
+
+// logStoreFailure logs a failed call to the provider, within the budget of failed queries of the Service. A warning
+// that the handler does not emit does not use the budget: it would mute the errors that follow.
+func (q *queryContext) logStoreFailure(ctx context.Context, err error) {
+	if !q.svc.logger.Enabled(ctx, slog.LevelWarn) {
+		return
+	}
+
+	admitted, left := q.svc.failures.admit()
+	if !admitted {
+		return
+	}
+
+	attrs := []slog.Attr{slog.Any(errorLiteral, err)}
+	if left > 0 {
+		attrs = append(attrs, slog.Int64("suppressed", left))
+	}
+
+	q.svc.logger.LogAttrs(ctx, slog.LevelWarn, "segment lookup failed", attrs...)
 }
 
 // sanitize makes every state that is not one of the three constants Unknown.
