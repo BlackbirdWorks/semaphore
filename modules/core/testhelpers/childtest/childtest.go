@@ -17,8 +17,15 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// selfExe is this test binary, as Linux names it (the tests of semaphore run on Linux).
-const selfExe = "/proc/self/exe"
+// selfExe is the path of this test binary, as the operating system names it.
+func selfExe(tb testing.TB) string {
+	tb.Helper()
+
+	path, err := os.Executable()
+	require.NoError(tb, err)
+
+	return path
+}
 
 // skipReason matches a log line of a test in the verbose output: the file and line, then the text.
 var skipReason = regexp.MustCompile(`^\s+\S+\.go:\d+: ?(.*)$`)
@@ -31,7 +38,7 @@ func Run(t *testing.T, env ...string) {
 
 	function, _, _ := strings.Cut(t.Name(), "/")
 
-	cmd := exec.CommandContext(t.Context(), selfExe)
+	cmd := exec.CommandContext(t.Context(), selfExe(t))
 	cmd.Args = append(cmd.Args, "-test.run=^"+regexp.QuoteMeta(function)+"$", "-test.v")
 	coverDir := t.TempDir()
 	parentDir := parentCoverDir()

@@ -58,6 +58,13 @@ tasks:
       - cd openfeature/provider_tests/go-integration-tests && CGO_ENABLED=0 GO111MODULE=on GOWORK="{{.GOWORK_VAL}}" {{.GOCMD}} build ./...
       - cd examples/full/client && CGO_ENABLED=0 GO111MODULE=on GOWORK="{{.GOWORK_VAL}}" {{.GOCMD}} build ./...
 
+  build-cross:
+    desc: Build and vet every package of the root module for macOS and Windows (both tag sets), as a contributor on those systems would
+    env:
+      GOFLAGS: '{{.GOFLAGS_NOPGO}}'
+    cmds:
+      - for target in darwin/arm64 windows/amd64; do for tags in "" "docker,bench"; do echo "→ $target ${tags:+-tags=$tags}"; GOOS="${target%/*}" GOARCH="${target#*/}" CGO_ENABLED=0 GOWORK="{{.GOWORK_VAL}}" {{.GOCMD}} build ${tags:+-tags=$tags} ./... && GOOS="${target%/*}" GOARCH="${target#*/}" CGO_ENABLED=0 GOWORK="{{.GOWORK_VAL}}" {{.GOCMD}} vet ${tags:+-tags=$tags} ./... || exit 1; done; done
+
   build-relayproxy:
     desc: Build the relay proxy in out/bin/
     deps: [create-out-dir]
