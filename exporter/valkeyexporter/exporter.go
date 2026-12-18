@@ -12,7 +12,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter/kvusage"
 	"github.com/blackbirdworks/semaphore/internal/usagekit/layout"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/replycode"
+	"github.com/blackbirdworks/semaphore/pkgs/replycode"
 )
 
 // Errors of the exporter. A record that cannot be exported fails with [usagefold.ErrUnsupportedEvent] or
@@ -58,7 +58,7 @@ type Exporter struct {
 	// LastUsedRetention is how long after its last use a flag stays in the "last use" set; zero never prunes it. It
 	// is independent of the bucket retentions: "unused for 90 days" needs more than the buckets keep.
 	LastUsedRetention time.Duration
-	// Timeout bounds the calls of one flush, all of them together. Zero means [storekit.DefaultCloudRequestTimeout].
+	// Timeout bounds the calls of one flush, all of them together. Zero means [cloudtimeout.Default].
 	Timeout time.Duration
 	// MaxRemembered sets the drop threshold for records remembered as written; zero takes [DefaultMaxRemembered]. When a
 	// failed flush leaves more than that, flag sets that failed three flushes in a row over at least a minute are dropped
@@ -126,7 +126,7 @@ func (e *Exporter) config() *kvusage.Config {
 
 	return &kvusage.Config{
 		Announce: e.announce,
-		Dial: func() (kvusage.Client, error) {
+		DialAnnouncer: func() (kvusage.Announcer, error) {
 			client, err := dial()
 			if err != nil {
 				return nil, err
@@ -152,14 +152,7 @@ func (e *Exporter) config() *kvusage.Config {
 
 // announce writes the retentions note (see [layout.Layout.RetentionKey]) on a new connection, so that a reader learns
 // them from the store. It is one SET of one key outside the flush, and it runs once for each connection.
-func (e *Exporter) announce(ctx context.Context, conn kvusage.Client) error {
-	vc, ok := conn.(valkeyClient)
-	if !ok {
-		return nil
-	}
-
-	client := vc.client
-
+func (e *Exporter) announce(ctx context.Context, conn kvusage.Announcer) error {
 	keys, err := layout.New(e.KeyPrefix)
 	if err != nil {
 		return err
@@ -175,12 +168,7 @@ func (e *Exporter) announce(ctx context.Context, conn kvusage.Client) error {
 		return err
 	}
 
-	err = client.Do(ctx, client.B().Set().Key(keys.RetentionKey()).Value(note).Build()).Error()
-	if err != nil {
-		return classifyErr(err)
-	}
-
-	return nil
+	return conn.Set(ctx, keys.RetentionKey(), note)
 }
 
 type valkeyClient struct{ client valkey.Client }
@@ -223,6 +211,16 @@ func (c valkeyClient) Replica(ctx context.Context) (bool, error) {
 
 // replicaRole tells whether the first word of the answer of ROLE names a replica ("slave" is the historical word).
 func replicaRole(role string) bool { return role == "slave" || role == "replica" }
+
+// Set writes value to key.
+func (c valkeyClient) Set(ctx context.Context, key, value string) error {
+	err := c.client.Do(ctx, c.client.B().Set().Key(key).Value(value).Build()).Error()
+	if err != nil {
+		return classifyErr(err)
+	}
+
+	return nil
+}
 
 func (c valkeyClient) Get(ctx context.Context, key string) (string, bool, error) {
 	held, err := c.client.Do(ctx, c.client.B().Get().Key(key).Build()).ToString()

@@ -20,6 +20,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/pkgs/cloudtimeout"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
@@ -50,7 +51,7 @@ type Config struct {
 	// (application default credentials) when there is no Endpoint, and none with one.
 	CredentialsJSON storekit.Secret
 	// RequestTimeout bounds one Get from the request to the last byte of the body. Zero means
-	// [storekit.DefaultCloudRequestTimeout].
+	// [cloudtimeout.Default].
 	RequestTimeout time.Duration
 }
 
@@ -213,7 +214,7 @@ func New(ctx context.Context, cfg *Config, setters ...Option) (*Store, error) {
 
 	timeout := cfg.RequestTimeout
 	if timeout == 0 {
-		timeout = storekit.DefaultCloudRequestTimeout
+		timeout = cloudtimeout.Default
 	}
 
 	return &Store{
@@ -314,6 +315,10 @@ func closeIdle(t *http.Transport) {
 		t.CloseIdleConnections()
 	}
 }
+
+// CloseIdleConnections closes the idle connections of the transport the store built; a transport supplied in
+// [Config].RoundTripper is the caller's and is left alone.
+func (s *Store) CloseIdleConnections() { closeIdle(s.transport) }
 
 // Close releases the client and closes the idle connections of its transport.
 func (s *Store) Close(context.Context) error {

@@ -15,6 +15,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/pkgs/cloudtimeout"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -45,7 +46,7 @@ type Config struct {
 	// default Azure credential chain), which need https.
 	AccountKey storekit.Secret
 	// RequestTimeout bounds one Get from the request to the last byte of the body. Zero means
-	// [storekit.DefaultCloudRequestTimeout].
+	// [cloudtimeout.Default].
 	RequestTimeout time.Duration
 }
 
@@ -119,7 +120,7 @@ func New(cfg *Config) (*Store, error) {
 
 	timeout := cfg.RequestTimeout
 	if timeout == 0 {
-		timeout = storekit.DefaultCloudRequestTimeout
+		timeout = cloudtimeout.Default
 	}
 
 	return &Store{

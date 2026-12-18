@@ -17,6 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
+	"github.com/blackbirdworks/semaphore/pkgs/cloudtimeout"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/mongoclient"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
@@ -94,7 +95,7 @@ type Config struct {
 	// value is the default; the mode is always the count compare.
 	Timing deltaset.Config
 	// RequestTimeout bounds one Get from the request to the last document. Zero means
-	// [storekit.DefaultCloudRequestTimeout].
+	// [cloudtimeout.Default].
 	RequestTimeout time.Duration
 	// MinTLSVersion is the lowest TLS version of a TLS connection; zero means TLS 1.2.
 	MinTLSVersion uint16
@@ -210,7 +211,7 @@ func connect(cfg *Config) (dialed, error) {
 
 	timeout := cfg.RequestTimeout
 	if timeout == 0 {
-		timeout = storekit.DefaultCloudRequestTimeout
+		timeout = cloudtimeout.Default
 	}
 
 	opts, err := cfg.clientOptions(timeout)

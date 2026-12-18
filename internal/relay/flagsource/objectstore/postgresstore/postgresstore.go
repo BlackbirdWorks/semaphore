@@ -18,6 +18,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
+	"github.com/blackbirdworks/semaphore/pkgs/cloudtimeout"
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
@@ -112,7 +113,7 @@ type Config struct {
 	Timing deltaset.Config
 	// MinTLSVersion is the lowest TLS version of a TLS connection; zero means TLS 1.2.
 	MinTLSVersion uint16
-	// RequestTimeout bounds one Get from the request to the last row. Zero means [storekit.DefaultCloudRequestTimeout].
+	// RequestTimeout bounds one Get from the request to the last row. Zero means [cloudtimeout.Default].
 	RequestTimeout time.Duration
 }
 
@@ -175,7 +176,7 @@ func New(ctx context.Context, cfg *Config) (*Store, error) {
 
 	timeout := cfg.RequestTimeout
 	if timeout == 0 {
-		timeout = storekit.DefaultCloudRequestTimeout
+		timeout = cloudtimeout.Default
 	}
 
 	timing := cfg.Timing

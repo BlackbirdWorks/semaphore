@@ -15,14 +15,17 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentcall"
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
 // Client is the part of a go-redis client that the provider uses. A [redis.UniversalClient] (a single node, a
-// failover set or a cluster) satisfies it.
+// failover set or a cluster) satisfies it. TxPipelined is the pipeline that go-redis wraps in MULTI and EXEC and runs:
+// the atomic check of a set uses it.
 type Client interface {
 	Pipeline() redis.Pipeliner
+	TxPipelined(ctx context.Context, fn func(redis.Pipeliner) error) ([]redis.Cmder, error)
 }
 
 type segmentConfig struct {
@@ -40,9 +43,10 @@ func (c *segmentConfig) checked() bool { return c.layout == LayoutSet && c.missi
 
 // Provider is a [segment.Provider] over Redis or Valkey through go-redis. It is safe for concurrent use.
 type Provider struct {
-	tx        txClient        // the client's transactions, set when the existence check runs in MULTI/EXEC
+	tx        Client          // the client's transactions, set when the existence check runs in MULTI/EXEC
 	stopCtx   context.Context //nolint:containedctx // ends the calls in flight when Shutdown runs out of time
 	client    Client
+	primaries PrimaryFinder // the primary of a key, nil when the client is not a cluster
 	observer  Observer
 	segs      map[string]*segmentConfig
 	closeDone chan struct{}
@@ -73,19 +77,6 @@ var (
 	_ segment.AtomicExistencer = (*Provider)(nil)
 )
 
-// txClient is the part of a go-redis client that the atomic check needs: a pipeline that go-redis wraps in
-// MULTI and EXEC and runs. A [redis.UniversalClient] has it. A client that has not makes the provider answer
-// [Provider.AtomicExistence] false, and the check is the two commands in one pipeline.
-type txClient interface {
-	TxPipelined(ctx context.Context, fn func(redis.Pipeliner) error) ([]redis.Cmder, error)
-}
-
-// contextTimeout is implemented by the clients of go-redis that expose their options.
-type (
-	nodeOptions    interface{ Options() *redis.Options }
-	clusterOptions interface{ Options() *redis.ClusterOptions }
-)
-
 // checkContextTimeout rejects a go-redis client that ignores the deadline of the context: it would keep a call
 // waiting on the socket past the timeout of the provider. That is a client without ContextTimeoutEnabled, and one
 // whose read or write timeout is negative: go-redis sets no socket deadline for it. A node client normalises the
@@ -93,20 +84,15 @@ type (
 // the value that the client reports. A positive read, write or dial timeout below [MinSocketTimeout] is refused too:
 // go-redis runs its handshake (HELLO and the init pipeline) under the read and write timeouts (initConn in redis.go)
 // and the dial, TLS handshake included, under the dial timeout, so a small value fails the connection on a link with
-// ordinary latency. A client that does not expose its options (a test double) is accepted.
-func checkContextTimeout(client Client) error {
-	enabled, read, write, dial := true, time.Second, time.Second, time.Second
-
-	switch typed := client.(type) {
-	case nodeOptions:
-		opts := typed.Options()
-		enabled, read, write, dial = opts.ContextTimeoutEnabled, opts.ReadTimeout, opts.WriteTimeout, opts.DialTimeout
-	case clusterOptions:
-		opts := typed.Options()
-		enabled, read, write, dial = opts.ContextTimeoutEnabled, opts.ReadTimeout, opts.WriteTimeout, opts.DialTimeout
+// ordinary latency. Without [Options.Sockets] (a client that the caller made, or a test double) it accepts.
+func checkContextTimeout(sockets *SocketTimeouts) error {
+	if sockets == nil {
+		return nil
 	}
 
-	if !enabled {
+	read, write, dial := sockets.Read, sockets.Write, sockets.Dial
+
+	if !sockets.ContextTimeoutEnabled {
 		return fmt.Errorf("%w: %w", ErrInvalidOptions, ErrContextTimeoutDisabled)
 	}
 
@@ -144,8 +130,9 @@ func placements(segs map[string]*segmentConfig) map[string]redisproto.SegmentOpt
 }
 
 // New returns a Provider that reads through client. The caller owns the client and closes it. A go-redis client
-// must have ContextTimeoutEnabled set (Dial does it): New fails with ErrContextTimeoutDisabled when the client
-// exposes its options and it is not.
+// must have ContextTimeoutEnabled set (Dial does it): New fails with ErrContextTimeoutDisabled when Options.Sockets
+// reports a client that has not. Options.Deployment must state how the client is deployed: New refuses it unset, see
+// there for a cluster client.
 func New(client Client, opts *Options) (*Provider, error) {
 	if client == nil {
 		return nil, ErrNilClient
@@ -160,7 +147,7 @@ func New(client Client, opts *Options) (*Provider, error) {
 		return nil, err
 	}
 
-	err = checkContextTimeout(client)
+	err = checkContextTimeout(opts.Sockets)
 	if err != nil {
 		return nil, err
 	}
@@ -180,7 +167,8 @@ func New(client Client, opts *Options) (*Provider, error) {
 		prov.timeout = DefaultTimeout
 	}
 
-	_, prov.cluster = client.(clusterOptions)
+	prov.cluster = opts.Deployment == DeploymentCluster
+	prov.primaries = opts.Primaries
 
 	prov.stopCtx, prov.stopStore = context.WithCancel(context.Background())
 
@@ -209,7 +197,7 @@ func New(client Client, opts *Options) (*Provider, error) {
 	prov.script = script
 
 	if useTx {
-		prov.tx, _ = client.(txClient) // a client without transactions keeps the plain pipeline
+		prov.tx = client
 	}
 
 	prov.probeSets, prov.probeKeys = redisproto.ProbeKeys(placements(prov.segs))
@@ -238,9 +226,16 @@ func Dial(redisOpts *redis.UniversalOptions, opts *Options) (*Provider, error) {
 	// without it go-redis reads the socket under its own timeouts and not under the deadline of the call
 	owned.ContextTimeoutEnabled = true
 
-	client := redis.NewUniversalClient(&owned)
+	client := NewUniversal(&owned)
 
-	prov, err := New(client, opts)
+	own := Options{}
+	if opts != nil {
+		own = *opts
+	}
+
+	client.Describe(&own)
+
+	prov, err := New(client, &own)
 	if err != nil {
 		_ = client.Close()
 
@@ -455,7 +450,7 @@ func (p *Provider) Exists(ctx context.Context, names []string) ([]segment.State,
 	if ctxErr != nil {
 		return out, &LookupError{
 			Class:          ClassCanceled,
-			CallerDeadline: redisproto.CallerDeadline(ctxErr),
+			CallerDeadline: segmentcall.CallerDeadline(ctxErr),
 			Failed:         asked,
 			Total:          len(names),
 		}
@@ -635,7 +630,7 @@ func (p *Provider) lookup(ctx context.Context, lookups []segment.Lookup, scr *pl
 		obs.Unknown = len(lookups)
 		obs.Failure = ClassCanceled
 
-		return &LookupError{Class: obs.Failure, CallerDeadline: redisproto.CallerDeadline(ctxErr),
+		return &LookupError{Class: obs.Failure, CallerDeadline: segmentcall.CallerDeadline(ctxErr),
 			Failed: len(lookups), Total: len(lookups)}
 	}
 

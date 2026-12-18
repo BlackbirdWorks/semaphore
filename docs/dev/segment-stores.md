@@ -105,7 +105,7 @@ Client-side caching is not used: lookups go through `DoMulti`, which valkey-go n
 ### Failures and shutdown
 
 - A transport error keeps the answers that were read; the rest stay unknown with class `unavailable`, `timeout` or
-  `canceled`. One rule serves both providers (`redisproto.Classify`): only the timeout of the provider itself is `timeout`;
+  `canceled`. One rule serves both providers (`segmentcall.Classify`): only the timeout of the provider itself is `timeout`;
   a context of the caller that ended, by a cancel or by its own deadline (or a provider that was shut down), is
   `canceled`, which is no failure of the store. The provider tells them apart by the context of the caller: after the
   call it is ended exactly when the caller cancelled or its deadline passed (a tie is the caller's). The

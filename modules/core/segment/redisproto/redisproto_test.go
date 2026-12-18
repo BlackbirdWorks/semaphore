@@ -2,7 +2,6 @@ package redisproto_test
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"io"
 	"maps"
@@ -12,7 +11,6 @@ import (
 	"strconv"
 	"syscall"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 
@@ -27,110 +25,6 @@ const (
 	versionKeyA = "v:a"
 )
 
-func TestClass(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		want  string
-		class redisproto.Class
-	}{
-		{noneName, redisproto.ClassNone},
-		{"canceled", redisproto.ClassCanceled},
-		{"timeout", redisproto.ClassTimeout},
-		{"unavailable", redisproto.ClassUnavailable},
-		{"server", redisproto.ClassServer},
-		{"protocol", redisproto.ClassProtocol},
-		{"invalid", redisproto.Class(99)},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.want, func(t *testing.T) {
-			t.Parallel()
-
-			assert.Equal(t, tt.want, tt.class.String())
-		})
-	}
-
-	assert.Equal(t, []redisproto.Class{
-		redisproto.ClassCanceled, redisproto.ClassTimeout, redisproto.ClassUnavailable,
-		redisproto.ClassServer, redisproto.ClassProtocol,
-	}, redisproto.Classes())
-}
-
-func TestAnswered(t *testing.T) {
-	t.Parallel()
-
-	err := fmt.Errorf("wrapped: %w", redisproto.AnsweredError("store said no"))
-
-	assert.True(t, segment.IsStoreAnswered(err))
-	assert.EqualError(t, redisproto.AnsweredError("store said no"), "store said no")
-}
-
-func TestCounters(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name string
-		obs  []redisproto.Observation
-		want redisproto.Stats
-	}{
-		{name: noneName, want: redisproto.Stats{Failures: map[string]uint64{}}},
-		{
-			name: "sums and failures",
-			obs: []redisproto.Observation{
-				{
-					Lookups:    3,
-					Answered:   2,
-					Unknown:    1,
-					RoundTrips: 1,
-					Duration:   time.Second,
-					Failure:    redisproto.ClassTimeout,
-				},
-				{Lookups: 2, Answered: 2, Oversized: 1, RoundTrips: 2, Duration: time.Second},
-				{Lookups: 1, Unknown: 1, Failure: redisproto.ClassTimeout},
-			},
-			want: redisproto.Stats{
-				Calls: 3, Lookups: 6, Answered: 4, Unknown: 2, Oversized: 1, RoundTrips: 3,
-				Duration: 2 * time.Second, Failures: map[string]uint64{"timeout": 2},
-			},
-		},
-		{
-			name: "a cancelled call is counted apart from the failures of the store",
-			obs: []redisproto.Observation{
-				{Lookups: 1, Unknown: 1, Failure: redisproto.ClassCanceled},
-				{Lookups: 1, Unknown: 1, Failure: redisproto.ClassCanceled},
-				{Lookups: 1, Unknown: 1, Failure: redisproto.ClassServer},
-			},
-			want: redisproto.Stats{
-				Calls: 3, Lookups: 3, Unknown: 3, Canceled: 2, Failures: map[string]uint64{"server": 1},
-			},
-		},
-		{
-			name: "invalid values are ignored",
-			obs: []redisproto.Observation{
-				{Lookups: -1, Answered: -1, Unknown: -1, Oversized: -1, RoundTrips: -1, Duration: -1, Failure: 99},
-			},
-			want: redisproto.Stats{Calls: 1, Failures: map[string]uint64{}},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			var counters redisproto.Counters
-
-			var observer redisproto.Observer = &counters
-
-			for _, obs := range tt.obs {
-				observer.Observe(obs)
-			}
-
-			assert.Equal(t, tt.want, counters.Snapshot())
-		})
-	}
-}
-
 func TestProbeKeys(t *testing.T) {
 	t.Parallel()
 
@@ -139,7 +33,7 @@ func TestProbeKeys(t *testing.T) {
 	many := map[string]redisproto.SegmentOptions{}
 	for i := range redisproto.MaxInitProbes + 4 {
 		many[fmt.Sprintf("s%02d", i)] = redisproto.SegmentOptions{
-			Layout: redisproto.LayoutSet, Key: fmt.Sprintf("ns%02d:{s}", i),
+			Layout: segment.LayoutSet, Key: fmt.Sprintf("ns%02d:{s}", i),
 		}
 	}
 
@@ -153,18 +47,18 @@ func TestProbeKeys(t *testing.T) {
 		{
 			name: "one probe per namespace, by the first name",
 			segs: map[string]redisproto.SegmentOptions{
-				"b": {Layout: redisproto.LayoutSet, Key: "p:{b}"},
-				"a": {Layout: redisproto.LayoutSet, Key: "p:{a}"},
-				"c": {Layout: redisproto.LayoutSet, Key: "other"},
+				"b": {Layout: segment.LayoutSet, Key: "p:{b}"},
+				"a": {Layout: segment.LayoutSet, Key: "p:{a}"},
+				"c": {Layout: segment.LayoutSet, Key: "other"},
 			},
 			wantSets: []string{"p:{a}", "other"},
 		},
 		{
 			name: "keys layout probes a member key",
 			segs: map[string]redisproto.SegmentOptions{
-				"a": {Layout: redisproto.LayoutKeys, Key: keysNS},
-				"b": {Layout: redisproto.LayoutKeys, Key: keysNS},
-				"c": {Layout: redisproto.LayoutSet, Key: keysNS},
+				"a": {Layout: segment.LayoutKeys, Key: keysNS},
+				"b": {Layout: segment.LayoutKeys, Key: keysNS},
+				"c": {Layout: segment.LayoutSet, Key: keysNS},
 			},
 			wantSets: []string{keysNS},
 			wantKeys: []string{keysNS + redisproto.ProbeID},
@@ -172,8 +66,8 @@ func TestProbeKeys(t *testing.T) {
 		{
 			name: "one key under two rules is probed once",
 			segs: map[string]redisproto.SegmentOptions{
-				"a": {Layout: redisproto.LayoutSet, Key: sharedKey, MissingKey: redisproto.MissingNotMember},
-				"b": {Layout: redisproto.LayoutSet, Key: sharedKey, MissingKey: redisproto.MissingUnknown},
+				"a": {Layout: segment.LayoutSet, Key: sharedKey, MissingKey: segment.MissingNotMember},
+				"b": {Layout: segment.LayoutSet, Key: sharedKey, MissingKey: segment.MissingUnknown},
 			},
 			wantSets: []string{sharedKey},
 		},
@@ -200,7 +94,7 @@ func TestProbeKeys(t *testing.T) {
 func withUnknownLast(segs map[string]redisproto.SegmentOptions) map[string]redisproto.SegmentOptions {
 	out := maps.Clone(segs)
 	out["z"] = redisproto.SegmentOptions{
-		Layout: redisproto.LayoutSet, Key: "last:{z}", MissingKey: redisproto.MissingUnknown,
+		Layout: segment.LayoutSet, Key: "last:{z}", MissingKey: segment.MissingUnknown,
 	}
 
 	return out
@@ -226,11 +120,11 @@ func TestSnapshotProbes(t *testing.T) {
 	t.Parallel()
 
 	segs := map[string]redisproto.SegmentOptions{
-		"a":    {Layout: redisproto.LayoutSet, Key: setKey, VersionKey: versionKeyA, Snapshot: true},
-		"b":    {Layout: redisproto.LayoutSet, Key: setKey, VersionKey: versionKeyA, Snapshot: true},
-		"c":    {Layout: redisproto.LayoutKeys, Key: "k:c:", VersionKey: "v:c", Snapshot: true},
-		"d":    {Layout: redisproto.LayoutSet, Key: "k:d", VersionKey: "v:d"},
-		"last": {Layout: redisproto.LayoutSet, Key: "k:l", Snapshot: true},
+		"a":    {Layout: segment.LayoutSet, Key: setKey, VersionKey: versionKeyA, Snapshot: true},
+		"b":    {Layout: segment.LayoutSet, Key: setKey, VersionKey: versionKeyA, Snapshot: true},
+		"c":    {Layout: segment.LayoutKeys, Key: "k:c:", VersionKey: "v:c", Snapshot: true},
+		"d":    {Layout: segment.LayoutSet, Key: "k:d", VersionKey: "v:d"},
+		"last": {Layout: segment.LayoutSet, Key: "k:l", Snapshot: true},
 	}
 
 	tests := []struct {
@@ -266,9 +160,9 @@ func TestSnapshotProbes(t *testing.T) {
 // withRules adds a set that says unknown and a set that says notMember to the segments.
 func withRules(segs map[string]redisproto.SegmentOptions) map[string]redisproto.SegmentOptions {
 	out := maps.Clone(segs)
-	out["u"] = redisproto.SegmentOptions{Layout: redisproto.LayoutSet, Key: "u", MissingKey: redisproto.MissingUnknown}
+	out["u"] = redisproto.SegmentOptions{Layout: segment.LayoutSet, Key: "u", MissingKey: segment.MissingUnknown}
 	out["n"] = redisproto.SegmentOptions{
-		Layout: redisproto.LayoutSet, Key: "n", MissingKey: redisproto.MissingNotMember,
+		Layout: segment.LayoutSet, Key: "n", MissingKey: segment.MissingNotMember,
 	}
 
 	return out
@@ -280,7 +174,7 @@ func TestPlanProbes(t *testing.T) {
 	snap := map[string]redisproto.SegmentOptions{}
 	for i := range redisproto.MaxInitProbes + 2 {
 		snap[fmt.Sprintf("s%02d", i)] = redisproto.SegmentOptions{
-			Layout: redisproto.LayoutSet, Key: fmt.Sprintf("k%02d", i), Snapshot: true,
+			Layout: segment.LayoutSet, Key: fmt.Sprintf("k%02d", i), Snapshot: true,
 		}
 	}
 
@@ -363,83 +257,4 @@ func TestIsWrongTypeReply(t *testing.T) {
 	assert.True(t, redisproto.IsWrongTypeReply("WRONGTYPE Operation against a key holding the wrong kind of value"))
 	assert.False(t, redisproto.IsWrongTypeReply("LOADING Redis is loading the dataset in memory"))
 	assert.False(t, redisproto.IsWrongTypeReply(""))
-}
-
-var errDial = errors.New("dial refused")
-
-type timeoutError struct{}
-
-func (timeoutError) Error() string { return "i/o timeout" }
-func (timeoutError) Timeout() bool { return true }
-
-func (timeoutError) Temporary() bool { return true }
-
-func TestClassify(t *testing.T) {
-	t.Parallel()
-
-	wrapped := func(err error) error { return fmt.Errorf("client: %w", err) }
-
-	tests := []struct {
-		err     error
-		name    string
-		call    redisproto.Call
-		reading redisproto.Reading
-		want    redisproto.Class
-	}{
-		{name: "the caller cancelled", err: errDial, call: redisproto.Call{Caller: context.Canceled},
-			want: redisproto.ClassCanceled},
-		{name: "the error is a cancel", err: wrapped(context.Canceled), want: redisproto.ClassCanceled},
-		{name: "the context of the call was cancelled", err: errDial, call: redisproto.Call{Timer: context.Canceled},
-			want: redisproto.ClassCanceled},
-		{name: "a cancel wins over a late deadline", err: context.Canceled,
-			call: redisproto.Call{Timer: context.DeadlineExceeded}, want: redisproto.ClassCanceled},
-		{name: "the call deadline passed", err: errDial, call: redisproto.Call{Timer: context.DeadlineExceeded},
-			want: redisproto.ClassTimeout},
-		{name: "the caller deadline passed", err: errDial, call: redisproto.Call{Caller: context.DeadlineExceeded},
-			want: redisproto.ClassCanceled},
-		{name: "the caller deadline and the call deadline passed", err: context.DeadlineExceeded,
-			call: redisproto.Call{Caller: context.DeadlineExceeded, Timer: context.DeadlineExceeded},
-			want: redisproto.ClassCanceled},
-		{name: "the error is a deadline", err: wrapped(context.DeadlineExceeded), want: redisproto.ClassTimeout},
-		{name: "a network timeout", err: timeoutError{}, want: redisproto.ClassTimeout},
-		{name: "a reply of the wrong shape", err: errDial, reading: redisproto.Reading{Protocol: true},
-			call: redisproto.Call{Timer: context.DeadlineExceeded}, want: redisproto.ClassProtocol},
-		{name: "an error reply", err: errDial, reading: redisproto.Reading{Reply: true}, want: redisproto.ClassServer},
-		{name: "a lost connection", err: errDial, want: redisproto.ClassUnavailable},
-		{name: "a lost connection of a provider that was shut down", err: errDial, call: redisproto.Call{Closed: true},
-			want: redisproto.ClassCanceled},
-		{name: "an error reply of a provider that was shut down", err: errDial, call: redisproto.Call{Closed: true},
-			reading: redisproto.Reading{Reply: true}, want: redisproto.ClassServer},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			assert.Equal(t, tt.want, redisproto.Classify(tt.err, tt.call, tt.reading))
-		})
-	}
-}
-
-func TestCallerDeadline(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		err  error
-		name string
-		want bool
-	}{
-		{name: "no error"},
-		{name: "a cancel", err: context.Canceled},
-		{name: "a deadline", err: context.DeadlineExceeded, want: true},
-		{name: "a wrapped deadline", err: fmt.Errorf("x: %w", context.DeadlineExceeded), want: true},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			assert.Equal(t, tt.want, redisproto.CallerDeadline(tt.err))
-		})
-	}
 }

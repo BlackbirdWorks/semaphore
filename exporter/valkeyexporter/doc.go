@@ -49,7 +49,7 @@
 // (a connection that broke, LOADING, BUSY, TRYAGAIN, CLUSTERDOWN, MOVED) is sent again once in the same flush, alone;
 // after a lost answer only when its marker is absent (see below).
 // A flush that still has such sets fails with [ErrBatch]; its manager then sends the whole batch again. The flush is
-// bounded by Timeout (default [storekit.DefaultCloudRequestTimeout]). The sets are sent one after the other under that
+// bounded by Timeout (default [cloudtimeout.Default]). The sets are sent one after the other under that
 // one deadline: a set whose node does not answer uses it up, so the sets after it wait for the next flush, which sends
 // that set last; the flush that first meets such a node is the only one that holds healthy sets back.
 //

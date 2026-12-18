@@ -31,6 +31,7 @@ func TestContainsObservesTheDurationOfTheCall(t *testing.T) {
 			return nil
 		}}
 		prov := newProvider(t, store, &redissegment.Options{
+			Deployment: redissegment.DeploymentStandalone,
 			MissingKey: redissegment.MissingUnknown,
 			Segments:   twoSegments(),
 			Observer:   multi{rec, counters},

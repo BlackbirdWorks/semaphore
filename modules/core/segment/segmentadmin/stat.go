@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
+	"github.com/blackbirdworks/semaphore/modules/core/segment"
 )
 
 // DefaultScanLimit is the most keys that Stat counts of a keys layout segment.
@@ -33,7 +33,7 @@ func Stat(ctx context.Context, store Store, target *Target, scanLimit int) (*Sta
 	out := &Stats{}
 
 	var err error
-	if target.Layout == redisproto.LayoutKeys {
+	if target.Layout == segment.LayoutKeys {
 		err = statKeys(ctx, store, target, scanLimit, out)
 	} else {
 		err = statSet(ctx, store, target, out)
@@ -43,7 +43,7 @@ func Stat(ctx context.Context, store Store, target *Target, scanLimit int) (*Sta
 		return nil, err
 	}
 
-	if target.Layout != redisproto.LayoutKeys {
+	if target.Layout != segment.LayoutKeys {
 		keys, keysErr := ImportKeys(target.Key, "")
 		if keysErr != nil {
 			return nil, keysErr

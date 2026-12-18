@@ -1,7 +1,8 @@
-package eventaccel_test
+package sqsqueue_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
@@ -11,7 +12,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/eventaccel"
+	"github.com/blackbirdworks/semaphore/internal/eventaccel/sqsqueue"
 )
+
+var errQueueDown = errors.New("the queue is down")
 
 const queueURL = "http://queue.example/000000000000/flagset-events"
 
@@ -40,7 +44,7 @@ func (f *fakeSQS) DeleteMessageBatch(
 	return &sqs.DeleteMessageBatchOutput{Failed: f.failed}, f.err
 }
 
-func TestSQSQueue_Receive(t *testing.T) {
+func TestQueue_Receive(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -65,7 +69,7 @@ func TestSQSQueue_Receive(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			messages, err := eventaccel.NewSQSQueue(tt.client, queueURL).Receive(t.Context())
+			messages, err := sqsqueue.New(tt.client, queueURL).Receive(t.Context())
 
 			require.Len(t, tt.client.received, 1)
 			assert.Equal(t, queueURL, aws.ToString(tt.client.received[0].QueueUrl))
@@ -84,7 +88,7 @@ func TestSQSQueue_Receive(t *testing.T) {
 	}
 }
 
-func TestSQSQueue_Delete(t *testing.T) {
+func TestQueue_Delete(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -104,7 +108,7 @@ func TestSQSQueue_Delete(t *testing.T) {
 			name:        "a batch that the queue answered but did not delete is an error",
 			client:      &fakeSQS{failed: []types.BatchResultErrorEntry{{Id: aws.String("1")}}},
 			wantHandles: []string{"1", "2"},
-			wantErr:     eventaccel.ErrDeleteFailed,
+			wantErr:     sqsqueue.ErrDeleteFailed,
 		},
 	}
 
@@ -112,7 +116,7 @@ func TestSQSQueue_Delete(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			err := eventaccel.NewSQSQueue(tt.client, queueURL).Delete(t.Context(),
+			err := sqsqueue.New(tt.client, queueURL).Delete(t.Context(),
 				[]eventaccel.Message{{Body: "a", Handle: "1"}, {Body: "b", Handle: "2"}})
 
 			require.Len(t, tt.client.deleted, 1)

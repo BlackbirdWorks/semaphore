@@ -15,6 +15,7 @@ later, Valkey 7.2 or later: the store needs `SMISMEMBER`):
 
 ```go
 store, err := redissegment.New(redisClient, &redissegment.Options{ // a go-redis client with ContextTimeoutEnabled
+    Deployment: redissegment.DeploymentStandalone, // required: Sentinel or Cluster for those clients
     Segments: map[string]redissegment.SegmentOptions{
         "beta":    {},                                               // set at semaphore:segment:{beta}
         "flagged": {Layout: redissegment.LayoutKeys, Key: "flag:"}, // keys flag:<id>
@@ -30,8 +31,10 @@ provider, err := resolver.New(store, &resolver.Options{
 client, err := semaphore.New(&semaphore.Config{ /* ... */ Segments: catalog, SegmentProvider: provider })
 ```
 
-- `redissegment.New` takes any go-redis client (a single node, a failover set or a cluster). `Dial` builds the client from
-  `redis.UniversalOptions`.
+- `redissegment.New` takes any go-redis client and cannot tell its kind, so `Options.Deployment` is required: `New`
+  refuses an unset one with `ErrInvalidOptions`. Use `DeploymentStandalone`, `DeploymentSentinel` or `DeploymentCluster`.
+  For a cluster client also set `Options.Primaries` to the client (`New` refuses one without the other). `Dial` builds the client from
+  `redis.UniversalOptions` and sets both.
 - The client must have `ContextTimeoutEnabled` set and must not disable its read or write timeout, and none of its read,
   write or dial timeouts may be positive and below 1 s: `New` and `Dial` refuse it with `ErrInvalidOptions`.
 - The resolver is optional: without it every call goes to the store.

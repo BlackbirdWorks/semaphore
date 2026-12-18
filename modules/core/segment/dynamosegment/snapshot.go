@@ -12,7 +12,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamoproto"
-	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentcall"
 )
 
 // Capabilities states what the provider serves, for the check of a definition before any connection is opened: the
@@ -38,7 +38,7 @@ func (p *Provider) failure(ctx, callCtx context.Context, err error) error {
 	class := p.classifierFor(ctx, callCtx)(err)
 	p.record(class)
 
-	return fmt.Errorf("dynamodb segment: %w", sentinelOf(class, redisproto.CallerDeadlineOf(ctx)))
+	return fmt.Errorf("dynamodb segment: %w", sentinelOf(class, segmentcall.CallerDeadlineOf(ctx)))
 }
 
 // Version implements [segment.Versioner]. A definition with an explicit version item (version.key) reads the attribute
@@ -91,7 +91,7 @@ func (p *Provider) Version(ctx context.Context, name string) (string, error) {
 
 		return "", fmt.Errorf(
 			"dynamodb segment: version of %q: %w", name,
-			sentinelOf(class, redisproto.CallerDeadlineOf(ctx)),
+			sentinelOf(class, segmentcall.CallerDeadlineOf(ctx)),
 		)
 	}
 

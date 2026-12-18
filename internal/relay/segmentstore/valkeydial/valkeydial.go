@@ -516,10 +516,10 @@ func (h *valkeyHandle) Bind(
 	segs := make(map[string]valkeysegment.SegmentOptions, len(defs))
 	for _, def := range defs {
 		segs[def.Name] = valkeysegment.SegmentOptions{
-			Layout:     valkeysegment.Layout(def.Layout),
+			Layout:     def.Layout,
 			Key:        def.Key,
 			VersionKey: def.VersionKey, MetaVersion: def.MetaVersion,
-			MissingKey: valkeysegment.MissingKey(def.Missing),
+			MissingKey: def.Missing,
 			Snapshot:   def.Mode.Effective() == segment.ModeSnapshot,
 		}
 	}
