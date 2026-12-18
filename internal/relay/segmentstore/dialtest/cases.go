@@ -205,7 +205,7 @@ func runTraced(t *testing.T, suite Suite) {
 	providers, sink := NewTracing(t)
 	got := serve(t, suite, providers)
 
-	callCtx, parent := providers.Start(t.Context(), "test", "request", trace.SpanKindServer)
+	callCtx, parent := providers.Tracer().Start(t.Context(), "request", trace.WithSpanKind(trace.SpanKindServer))
 	lookups := []segment.Lookup{{Segment: segName, ID: memberAlice}}
 	require.NoError(t, got.binding.Provider.Contains(callCtx, lookups))
 	parent.End()

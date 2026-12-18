@@ -143,7 +143,7 @@ func TestExporterFlushSpan(t *testing.T) {
 
 			// the flush runs in the context of a request that kept it (as a goroutine that captured one would): it is
 			// still a root of its own
-			ctx, request := providers.Start(t.Context(), "test", "request", trace.SpanKindServer)
+			ctx, request := providers.Tracer().Start(t.Context(), "request", trace.WithSpanKind(trace.SpanKindServer))
 			err = exp.Export(logctx.With(ctx, slog.New(slog.DiscardHandler)), []exporter.ExportableEvent{ev(1)})
 
 			request.End()
@@ -353,7 +353,7 @@ func TestExporterFlushSpan_Azure(t *testing.T) {
 
 			// the flush runs in the context of a request that kept it (as a goroutine that captured one would): it is
 			// still a root of its own
-			ctx, request := providers.Start(t.Context(), "test", "request", trace.SpanKindServer)
+			ctx, request := providers.Tracer().Start(t.Context(), "request", trace.WithSpanKind(trace.SpanKindServer))
 			err = exp.Export(logctx.With(ctx, slog.New(slog.DiscardHandler)), []exporter.ExportableEvent{ev(1)})
 
 			request.End()

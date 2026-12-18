@@ -133,9 +133,7 @@ the lookup bound). `redisdial` and `valkeydial` are the two kinds today.
 2. Give the bootstrap file the kind: a field of `bootstrap.Connection` for its settings and a case in
    `Connection.Type()` (`internal/relay/bootstrap`). `Plan` receives the `*bootstrap.Connection`, so this schema
    step is needed, and it is outside the segment store packages.
-3. Add the package to the layer table in `internal/archtest/repo_layers_test.go` (adapter, in the unit of its
-   provider package when it imports it), and its client construction to the client allow-list in
-   `internal/archtest/repo_clients_test.go`.
+3. Build its client in the seam of its provider (see the telemetry page).
 4. Run `dialtest.Run` in the tests of the package (the shared cases: capabilities, plan, refused and served dials,
    tracing, TLS) and add the cases of the kind.
 5. Register it: one more argument to `segmentstore.NewKinds` where the relay builds its stores

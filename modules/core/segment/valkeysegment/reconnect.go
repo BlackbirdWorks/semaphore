@@ -78,7 +78,9 @@ func (p *Provider) reviveAfter(ctx context.Context, lookups []segment.Lookup, fa
 		defer p.endRevival(run)
 
 		// background work: a root span of its own, never a child of the request that started it
-		spanCtx, span := p.tracing.Background(own, tracing.ComponentSegments, "reconnect")
+		spanName, spanOpts := tracing.Background(tracing.ComponentSegments, "reconnect")
+
+		spanCtx, span := p.tracing.Tracer().Start(own, spanName, spanOpts...)
 		defer span.End()
 
 		p.reconnect(spanCtx, run, again)

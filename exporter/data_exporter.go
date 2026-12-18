@@ -132,7 +132,9 @@ func (d *DataExporter[T]) Start() {
 	d.mu.Unlock()
 
 	// the ticker belongs to the loop: a consumer that is never started holds none
-	ticker := time.NewTicker(d.exporter.FlushInterval)
+	// Fixed-period flush loop that ends on the daemonChan that Stop closes and drops a tick buffered before Stop;
+	// pkgs/poller.Run ends only on its context and adds jitter and backoff a flush must not have.
+	ticker := time.NewTicker(d.exporter.FlushInterval) //nolint:forbidigo // reason in the comment above
 	defer ticker.Stop()
 
 	defer func() {

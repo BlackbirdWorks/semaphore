@@ -17,7 +17,8 @@ import (
 func TestNewHTTPClient(t *testing.T) {
 	t.Parallel()
 
-	defaultTransport, ok := http.DefaultTransport.(*http.Transport)
+	// The test clones the stock transport to pass a transport it can compare with the one NewHTTPClient returns.
+	defaultTransport, ok := http.DefaultTransport.(*http.Transport) //nolint:forbidigo // reason in the comment above
 	require.True(t, ok)
 
 	transport := defaultTransport.Clone()

@@ -38,7 +38,7 @@ func TestRunVersions_BackgroundSpans(t *testing.T) {
 	providers := tracing.New(provider, nil, nil)
 
 	// the loop runs in a context that carries the span of a request: its passes are still roots
-	loopCtx, request := providers.Start(t.Context(), "test", "request", trace.SpanKindServer)
+	loopCtx, request := providers.Tracer().Start(t.Context(), "request", trace.WithSpanKind(trace.SpanKindServer))
 	rig := startTracedSnapshotRig(loopCtx, t, audienceDoc(), providers)
 
 	rig.source.Set(audienceSegmentName, []string{memberAlice})
@@ -104,7 +104,7 @@ func TestRunVersions_BackgroundSpans_LogLine(t *testing.T) {
 
 	providers := tracing.New(provider, nil, nil)
 
-	loopCtx, request := providers.Start(t.Context(), "test", "request", trace.SpanKindServer)
+	loopCtx, request := providers.Tracer().Start(t.Context(), "request", trace.WithSpanKind(trace.SpanKindServer))
 	rig := startLoggedRig(loopCtx, t, audienceDoc(), providers, nil, func(w io.Writer) *slog.Logger {
 		service, err := slogkit.New("json", "debug", slogkit.WithWriter(w))
 		require.NoError(t, err)

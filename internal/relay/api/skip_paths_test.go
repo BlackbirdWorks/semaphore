@@ -18,6 +18,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
@@ -41,7 +42,7 @@ func (r *skipRow) serve(t *testing.T) (*tracetest.SpanRecorder, *slogutil.Observ
 	t.Helper()
 
 	recorder := tracetest.NewSpanRecorder()
-	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(tracing.NewSuppressFilter(recorder)))
 
 	t.Cleanup(func() { _ = provider.Shutdown(context.WithoutCancel(t.Context())) })
 
@@ -85,13 +86,14 @@ const (
 )
 
 // assertSpans checks that the request is traced, with the span of its handler and the trace of a trusted caller, or
-// that nothing at all was started.
+// that no span of it was exported.
 func (r *skipRow) assertSpans(t *testing.T, recorder *tracetest.SpanRecorder) {
 	t.Helper()
 
 	if !r.wantSpans {
+		// the recorder sits behind the suppression filter, which drops the start and the end of a suppressed span, so
+		// the ended spans are the ones that an exporter would get
 		assert.Empty(t, recorder.Ended(), "no span at all: no server span and no span of a handler")
-		assert.Empty(t, recorder.Started(), "no span was even started")
 
 		return
 	}

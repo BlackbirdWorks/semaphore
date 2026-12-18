@@ -135,7 +135,9 @@ func TestConfigMapStore_Tracing(t *testing.T) {
 				c.TokenFile = writeFile(t, t.TempDir(), "token", planted)
 			})
 
-			ctx, parent := tracing.New(provider, nil, nil).Start(t.Context(), "test", "parent", trace.SpanKindInternal)
+			ctx, parent := tracing.New(provider, nil, nil).
+				Tracer().
+				Start(t.Context(), "parent", trace.WithSpanKind(trace.SpanKindInternal))
 			_, err := read(ctx, store, keyFlags, "")
 
 			parent.End()

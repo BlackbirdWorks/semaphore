@@ -41,8 +41,8 @@ func newTracing(t *testing.T) (tracing.Providers, *tracetest.SpanRecorder) {
 	return tracing.New(provider, nil, nil), sink
 }
 
-// tracedContext returns a context that carries a parent span and a baggage entry.
-func tracedContext(t *testing.T, providers tracing.Providers) (context.Context, tracing.Span) {
+// baggageContext returns a context that carries a baggage entry.
+func baggageContext(t *testing.T) context.Context {
 	t.Helper()
 
 	member, err := baggage.NewMember(bagTenant, bagValue)
@@ -51,10 +51,7 @@ func tracedContext(t *testing.T, providers tracing.Providers) (context.Context, 
 	bag, err := baggage.New(member)
 	require.NoError(t, err)
 
-	ctx := baggage.ContextWithBaggage(t.Context(), bag)
-	ctx, parent := providers.Start(ctx, "test", "parent", trace.SpanKindInternal)
-
-	return ctx, parent
+	return baggage.ContextWithBaggage(t.Context(), bag)
 }
 
 // spansNamed returns the ended spans of that name, in the order they ended.
@@ -129,7 +126,8 @@ func TestWithTracing_S3(t *testing.T) {
 			t.Parallel()
 
 			providers, sink := newTracing(t)
-			ctx, parent := tracedContext(t, providers)
+			ctx, parent := providers.Tracer().
+				Start(baggageContext(t), "parent", trace.WithSpanKind(trace.SpanKindInternal))
 			transport := newScripted(tt.steps...)
 			rec := &recorder{}
 			fac := connection.New(
@@ -226,7 +224,7 @@ func TestWithTracing_Off(t *testing.T) {
 	t.Parallel()
 
 	providers, sink := newTracing(t)
-	ctx, parent := tracedContext(t, providers)
+	ctx, parent := providers.Tracer().Start(baggageContext(t), "parent", trace.WithSpanKind(trace.SpanKindInternal))
 	_ = providers
 	transport := newScripted(step{status: 200, body: valueHello})
 	fac := connection.New(connection.WithRoundTripper(transport), connection.WithTracing(tracing.Providers{}))
@@ -249,7 +247,7 @@ func TestWithTracing_SQS(t *testing.T) {
 	t.Parallel()
 
 	providers, sink := newTracing(t)
-	ctx, parent := tracedContext(t, providers)
+	ctx, parent := providers.Tracer().Start(baggageContext(t), "parent", trace.WithSpanKind(trace.SpanKindInternal))
 	transport := newScripted(step{
 		status: 200, body: `{"Messages":[]}`, header: http.Header{headerType: {"application/x-amz-json-1.0"}},
 	})
@@ -279,7 +277,7 @@ func TestWithTracing_HeadObject(t *testing.T) {
 	t.Parallel()
 
 	providers, sink := newTracing(t)
-	ctx, parent := tracedContext(t, providers)
+	ctx, parent := providers.Tracer().Start(baggageContext(t), "parent", trace.WithSpanKind(trace.SpanKindInternal))
 	rec := &recorder{}
 	transport := newScripted(step{status: 200})
 	fac := connection.New(

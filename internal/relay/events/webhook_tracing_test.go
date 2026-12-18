@@ -106,11 +106,10 @@ func TestWebhookKinds_ClientSpanIsHostOnly(t *testing.T) {
 			bag, err := baggage.New(member)
 			require.NoError(t, err)
 
-			ctx, span := providers.Start(
+			ctx, span := providers.Tracer().Start(
 				baggage.ContextWithBaggage(t.Context(), bag),
-				"test",
 				"request",
-				trace.SpanKindServer,
+				trace.WithSpanKind(trace.SpanKindServer),
 			)
 			defer span.End()
 

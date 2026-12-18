@@ -179,7 +179,7 @@ func TestConnectionsRedisTracing(t *testing.T) {
 	require.Eventually(t, func() bool { return dialtest.StateOf(conns, "probe") == stateConnected },
 		dialtest.WaitFor, dialtest.Tick)
 
-	callCtx, parent := providers.Start(t.Context(), "test", "request", trace.SpanKindServer)
+	callCtx, parent := providers.Tracer().Start(t.Context(), "request", trace.WithSpanKind(trace.SpanKindServer))
 	lookups := []segment.Lookup{{Segment: segAudience, ID: tracedMember}}
 	require.Error(t, binding.Provider.Contains(callCtx, lookups))
 	parent.End()

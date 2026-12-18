@@ -110,7 +110,7 @@ func TestRedis_Tracing(t *testing.T) {
 	store, err := storebuild.Redis(cfg.Connections["r"].Redis, opts, providers)
 	require.NoError(t, err)
 
-	ctx, parent := providers.Start(t.Context(), "test", "request", trace.SpanKindServer)
+	ctx, parent := providers.Tracer().Start(t.Context(), "request", trace.WithSpanKind(trace.SpanKindServer))
 
 	_, err = store.Get(ctx, objectstore.GetRequest{Key: redisSetKey, Limit: 1 << 20})
 	require.NoError(t, err)

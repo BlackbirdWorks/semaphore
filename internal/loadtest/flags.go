@@ -109,6 +109,22 @@ func ManyFlagsYAML(n int) string {
 	return ManyFlagsYAMLChanged(n, 0)
 }
 
+// ManyFlagsMetadataYAML is [ManyFlagsYAML] with three custom metadata keys on every flag.
+func ManyFlagsMetadataYAML(n int) string {
+	var builder strings.Builder
+
+	for flag := range strings.SplitSeq(ManyFlagsYAML(n), "\n") {
+		_, _ = builder.WriteString(flag)
+		_, _ = builder.WriteString("\n")
+
+		if strings.HasSuffix(flag, ":") && strings.HasPrefix(flag, "flag-") {
+			_, _ = builder.WriteString("  metadata:\n    team: core\n    tier: 3\n    beta: true\n")
+		}
+	}
+
+	return builder.String()
+}
+
 // ManyFlagsYAMLChanged is [ManyFlagsYAML] with the first changed flags edited (they track events): the text of the
 // others is the same as that of the file with none edited, so a reload from one to the other changes only those.
 func ManyFlagsYAMLChanged(n, changed int) string {

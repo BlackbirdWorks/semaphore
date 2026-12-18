@@ -357,7 +357,7 @@ func TestConfigMapStore_Kubeconfig_Traced(t *testing.T) {
 	api.SetKey(nsName, cmName, keyFlags, []byte("flags: [changed]\n"))
 	<-r.events // the stream tells the change, and the pass that it asks for reads
 
-	ctx, parent := providers.Start(t.Context(), "test", "pass", trace.SpanKindInternal)
+	ctx, parent := providers.Tracer().Start(t.Context(), "pass", trace.WithSpanKind(trace.SpanKindInternal))
 	_, err = read(ctx, store, keyFlags, "")
 
 	parent.End()

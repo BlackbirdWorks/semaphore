@@ -139,7 +139,9 @@ func (e *Exporter) rollRound(ctx context.Context) error {
 		return nil
 	}
 
-	ctx, span := e.Tracing.Background(ctx, tracing.ComponentExporter, rollUpOperation)
+	spanName, spanOpts := tracing.Background(tracing.ComponentExporter, rollUpOperation)
+
+	ctx, span := e.Tracing.Tracer().Start(ctx, spanName, spanOpts...)
 	defer span.End()
 
 	now := e.clockNow()

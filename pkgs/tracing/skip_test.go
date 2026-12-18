@@ -1,11 +1,14 @@
 package tracing_test
 
 import (
+	"context"
 	"net/http"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
@@ -59,7 +62,13 @@ func TestSuppress(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			providers, sink, _ := newProviders(t)
+			// the provider of the relay: the filter in front of the processor that records
+			sink := tracetest.NewSpanRecorder()
+			tracer := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(tracing.NewSuppressFilter(sink)))
+
+			t.Cleanup(func() { assert.NoError(t, tracer.Shutdown(context.WithoutCancel(t.Context()))) })
+
+			providers := tracing.New(tracer, nil, nil)
 			base := &recordingTransport{status: http.StatusOK}
 			ctx := t.Context()
 
@@ -69,10 +78,10 @@ func TestSuppress(t *testing.T) {
 
 			assert.Equal(t, tt.suppress, tracing.Suppressed(ctx))
 
-			_, span := providers.StartSpan(ctx, "handler")
+			_, span := providers.Tracer().Start(ctx, "handler")
 			span.End()
 
-			_, span = providers.Start(ctx, "scope", "other", trace.SpanKindInternal)
+			_, span = providers.TracerFor("scope").Start(ctx, "other", trace.WithSpanKind(trace.SpanKindInternal))
 			span.End()
 
 			req, err := http.NewRequestWithContext(ctx, http.MethodGet, "https://example.test/x", http.NoBody)

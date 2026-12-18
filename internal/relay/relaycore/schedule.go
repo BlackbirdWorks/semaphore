@@ -39,8 +39,12 @@ func (c *Core) runSchedule(ctx context.Context) {
 	err := poller.Run(ctx, &cfg, func(ctx context.Context) error {
 		// a tick that finds nothing is not worth a span a second: the root span marks the ticks that queued a change
 		if sets := c.engine.ScheduleTick(c.now()); sets > 0 {
-			pass, span := c.tracing.Background(ctx, tracing.ComponentSchedule, scheduleOperation,
-				trace.WithAttributes(attribute.Int("semaphore.schedule.flagsets", sets)))
+			spanName, spanOpts := tracing.Background(
+				tracing.ComponentSchedule,
+				scheduleOperation,
+				trace.WithAttributes(attribute.Int("semaphore.schedule.flagsets", sets)),
+			)
+			pass, span := c.tracing.Tracer().Start(ctx, spanName, spanOpts...)
 			log.LogAttrs(pass, slog.LevelDebug, "scheduled changes took effect", slog.Int("flagSets", sets))
 			span.End()
 		}

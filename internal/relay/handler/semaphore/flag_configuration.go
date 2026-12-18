@@ -12,6 +12,7 @@ import (
 
 	"github.com/blackbirdworks/huma-middleware/middleware/etag"
 	"go.opentelemetry.io/otel/attribute"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
@@ -224,7 +225,7 @@ func (h *FlagConfigurationAPICtrl) Handle(
 ) (*FlagConfigurationOutput, error) {
 	h.metrics.IncFlagConfigurationCall()
 
-	ctx, span := h.tracing.StartSpan(ctx, "flagConfiguration")
+	ctx, span := h.tracing.Tracer().Start(ctx, "flagConfiguration")
 	defer span.End()
 
 	reqBody := new(FlagConfigurationRequest)
@@ -348,7 +349,7 @@ func encodedConfiguration(flagset service.FlagSet, flags map[string]flagdef.Flag
 }
 
 // noteConfigurationSize adds the number of flags of the answer to the span, when the span records.
-func noteConfigurationSize(span tracing.Span, size int) {
+func noteConfigurationSize(span trace.Span, size int) {
 	if span.IsRecording() {
 		span.SetAttributes(attribute.Int("flagConfiguration.configurationSize", size))
 	}

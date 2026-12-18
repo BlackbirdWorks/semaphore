@@ -303,7 +303,8 @@ func (g *Gate) check(ctx context.Context, next job) {
 	ctx, cancel := context.WithTimeout(logctx.With(ctx, g.logger()), Wait)
 	defer cancel()
 
-	ctx, span := g.tracing.Background(ctx, tracing.ComponentConfigSync, "check", trace.WithLinks(next.causes...))
+	spanName, spanOpts := tracing.Background(tracing.ComponentConfigSync, "check", trace.WithLinks(next.causes...))
+	ctx, span := g.tracing.Tracer().Start(ctx, spanName, spanOpts...)
 
 	rnd := next.rnd
 

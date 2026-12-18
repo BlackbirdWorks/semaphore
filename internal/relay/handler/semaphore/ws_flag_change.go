@@ -305,7 +305,9 @@ func (f *WSFlagChange) pingPongLoop(ctx context.Context, conn *threadSafeConn) {
 		pingInterval = defaultPingInterval
 	}
 	// Create a ticker to send pings at regular intervals
-	ticker := time.NewTicker(pingInterval)
+	// Websocket ping must fire at exactly pingInterval and stop with the request context; pkgs/poller.Run adds jitter
+	// and failure backoff that would break the keepalive period.
+	ticker := time.NewTicker(pingInterval) //nolint:forbidigo // reason in the comment above
 	defer ticker.Stop()
 
 	for {

@@ -180,8 +180,12 @@ func (l *lazyReader) open(request context.Context, wait *opening) {
 func (l *lazyReader) callOpen(request context.Context) openResult {
 	detached := logctx.With(context.WithoutCancel(request), l.logger)
 
-	ctx, span := l.source.Tracing.Background(
-		detached, tracing.ComponentExporter, "usage open", trace.WithLinks(trace.LinkFromContext(request)))
+	spanName, spanOpts := tracing.Background(
+		tracing.ComponentExporter,
+		"usage open",
+		trace.WithLinks(trace.LinkFromContext(request)),
+	)
+	ctx, span := l.source.Tracing.Tracer().Start(detached, spanName, spanOpts...)
 	ctx, cancel := context.WithTimeout(ctx, usageOpenTimeout)
 
 	defer func() {
@@ -228,7 +232,7 @@ func (l *lazyReader) markFailed(class string) bool {
 // reportFailure marks the span of a failed open, and logs the failure when its class is not the one logged last: a
 // store that stays down logs once, not once per request. The class is one of a fixed set; for a panic the type of the
 // panic value is the only thing kept of it.
-func (l *lazyReader) reportFailure(ctx context.Context, span tracing.Span, err error) {
+func (l *lazyReader) reportFailure(ctx context.Context, span trace.Span, err error) {
 	class := openFailureClass(err)
 
 	attrs := []slog.Attr{

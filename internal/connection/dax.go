@@ -158,7 +158,15 @@ func (c *DAXClient) Query(
 // read makes one call of the library as one span: it waits for the build, holds the read lock (Close waits for the
 // call), checks the client before each attempt and retries a closed connection (see [retryDAXRead]).
 func (c *DAXClient) read(ctx context.Context, method string, call func(ctx context.Context) error) error {
-	ctx, span := c.start(ctx, method)
+	ctx, span := c.tracing.TracerFor(daxScope).Start(
+		ctx, "DynamoDB."+method, trace.WithSpanKind(trace.SpanKindClient),
+		trace.WithAttributes(
+			attribute.String("rpc.system", "aws-api"),
+			attribute.String("rpc.service", "DynamoDB"),
+			attribute.String("rpc.method", method),
+			attribute.Bool("dax.accelerated", true),
+		),
+	)
 	defer span.End()
 
 	err := c.waitReady(ctx)
@@ -182,7 +190,7 @@ func (c *DAXClient) read(ctx context.Context, method string, call func(ctx conte
 // the last failure is recorded once, when the span ends. [DAXClient] calls it; the tests reach it through
 // [WithDAXDialer] and a fake cluster.
 func retryDAXRead(
-	ctx context.Context, span reltracing.Span, method string, retries int, usable func() error,
+	ctx context.Context, span trace.Span, method string, retries int, usable func() error,
 	call func(ctx context.Context) error,
 ) error {
 	policy := retryread.Policy{
@@ -277,19 +285,7 @@ func (c *DAXClient) usable() error {
 	return nil
 }
 
-func (c *DAXClient) start(ctx context.Context, method string) (context.Context, reltracing.Span) {
-	ctx, span := c.tracing.Start(ctx, daxScope, "DynamoDB."+method, trace.SpanKindClient)
-	span.SetAttributes(
-		attribute.String("rpc.system", "aws-api"),
-		attribute.String("rpc.service", "DynamoDB"),
-		attribute.String("rpc.method", method),
-		attribute.Bool("dax.accelerated", true),
-	)
-
-	return ctx, span
-}
-
-func endSpan(span reltracing.Span, err error) {
+func endSpan(span trace.Span, err error) {
 	if err != nil {
 		span.RecordError(err)
 		span.SetStatus(codes.Error, "dax call failed")
