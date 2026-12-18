@@ -95,7 +95,7 @@ func BenchmarkContains(b *testing.B) {
 		b.Run(strconv.Itoa(cnt)+"lookups", func(b *testing.B) {
 			prov, err := redissegment.New(
 				benchClient{},
-				&redissegment.Options{Segments: twoSegments()},
+				&redissegment.Options{Deployment: redissegment.DeploymentStandalone, Segments: twoSegments()},
 			)
 			require.NoError(b, err)
 

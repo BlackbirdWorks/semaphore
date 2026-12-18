@@ -77,6 +77,7 @@ var (
 	errNegativeTimeout     = errors.New("timeout must not be negative")
 	errNegativeMaxID       = errors.New("max id bytes must not be negative")
 	errDeploymentPrimaries = errors.New("the cluster deployment and the finder of the primary go together")
+	errDeploymentUnset     = errors.New("the deployment of the client must be stated")
 	errInvalidName         = errors.New("invalid segment name")
 	errInvalidLayout       = errors.New("invalid layout: want set or keys")
 	errInvalidMissing      = errors.New("invalid missingKey: want unknown or notMember")

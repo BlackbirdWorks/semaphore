@@ -97,7 +97,11 @@ func TestE2EConformance(t *testing.T) {
 		{
 			name:   "set layout atomic",
 			layout: redissegment.LayoutSet,
-			opts:   &redissegment.Options{MissingKey: redissegment.MissingUnknown, Script: true},
+			opts: &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
+				MissingKey: redissegment.MissingUnknown,
+				Script:     true,
+			},
 		},
 		{name: nameKeysLayout, layout: redissegment.LayoutKeys},
 	}
@@ -112,7 +116,10 @@ func TestE2EConformance(t *testing.T) {
 				caseSrv.pipelines = &caseSrv.fault.count
 				caseSrv.client = caseSrv.newClient(t, srv.address)
 
-				opts := &redissegment.Options{MissingKey: redissegment.MissingUnknown}
+				opts := &redissegment.Options{
+					Deployment: redissegment.DeploymentStandalone,
+					MissingKey: redissegment.MissingUnknown,
+				}
 
 				if tt.opts != nil {
 					*opts = *tt.opts
@@ -160,10 +167,13 @@ func TestE2EAtomicSetSwapNeverReadsAMissingKey(t *testing.T) {
 
 	require.NoError(t, srv.client.SAdd(ctx, live, "stable").Err())
 
-	prov, err := redissegment.New(srv.client, &redissegment.Options{MissingKey: redissegment.MissingUnknown,
-		Script: true, Timeout: 5 * time.Second,
-		Segments: map[string]redissegment.SegmentOptions{segBeta: {Key: live}},
-	})
+	prov, err := redissegment.New(
+		srv.client,
+		&redissegment.Options{Deployment: redissegment.DeploymentStandalone, MissingKey: redissegment.MissingUnknown,
+			Script: true, Timeout: 5 * time.Second,
+			Segments: map[string]redissegment.SegmentOptions{segBeta: {Key: live}},
+		},
+	)
 	require.NoError(t, err)
 
 	stop := make(chan struct{})
@@ -220,9 +230,17 @@ func TestE2EInitStatusExists(t *testing.T) {
 
 	require.NoError(t, srv.client.SAdd(ctx, "life:{beta}", "alice").Err())
 
-	prov, err := redissegment.New(srv.client, &redissegment.Options{MissingKey: redissegment.MissingUnknown,
-		Segments: map[string]redissegment.SegmentOptions{segBeta: {Key: "life:{beta}"}, segGone: {Key: "life:{gone}"}},
-	})
+	prov, err := redissegment.New(
+		srv.client,
+		&redissegment.Options{
+			Deployment: redissegment.DeploymentStandalone,
+			MissingKey: redissegment.MissingUnknown,
+			Segments: map[string]redissegment.SegmentOptions{
+				segBeta: {Key: "life:{beta}"},
+				segGone: {Key: "life:{gone}"},
+			},
+		},
+	)
 	require.NoError(t, err)
 
 	require.NoError(t, prov.Init(ctx))
@@ -347,10 +365,15 @@ func TestE2EBreakerOpensWithoutDialingAndRecovers(t *testing.T) {
 		proxy := newOutageProxy(t, srv.address)
 		client := srv.newClient(t, proxy.addr())
 
-		inner, err := redissegment.New(client, &redissegment.Options{MissingKey: redissegment.MissingUnknown,
-			Timeout:  2 * time.Second,
-			Segments: map[string]redissegment.SegmentOptions{segBeta: {Key: "breaker:{beta}"}},
-		})
+		inner, err := redissegment.New(
+			client,
+			&redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
+				MissingKey: redissegment.MissingUnknown,
+				Timeout:    2 * time.Second,
+				Segments:   map[string]redissegment.SegmentOptions{segBeta: {Key: "breaker:{beta}"}},
+			},
+		)
 		require.NoError(t, err)
 
 		counters := &resolver.Counters{}
@@ -417,10 +440,13 @@ func TestE2EResolverCachesAndCoalescesOnARealServer(t *testing.T) {
 
 	require.NoError(t, srv.client.SAdd(ctx, "res:{beta}", "alice").Err())
 
-	inner, err := redissegment.New(srv.client, &redissegment.Options{MissingKey: redissegment.MissingUnknown,
-		Timeout:  5 * time.Second,
-		Segments: map[string]redissegment.SegmentOptions{segBeta: {Key: "res:{beta}"}},
-	})
+	inner, err := redissegment.New(
+		srv.client,
+		&redissegment.Options{Deployment: redissegment.DeploymentStandalone, MissingKey: redissegment.MissingUnknown,
+			Timeout:  5 * time.Second,
+			Segments: map[string]redissegment.SegmentOptions{segBeta: {Key: "res:{beta}"}},
+		},
+	)
 	require.NoError(t, err)
 
 	res, err := resolver.New(inner, &resolver.Options{})
@@ -499,10 +525,17 @@ func BenchmarkE2EContains(b *testing.B) {
 		{name: modeScript, script: true},
 	} {
 		b.Run("mode="+mode.name, func(b *testing.B) {
-			prov, err := redissegment.New(srv.client, &redissegment.Options{MissingKey: redissegment.MissingUnknown,
-				Atomic: mode.atomic, Script: mode.script, Timeout: 5 * time.Second,
-				Segments: map[string]redissegment.SegmentOptions{segBeta: {Key: "bench:{beta}"}},
-			})
+			prov, err := redissegment.New(
+				srv.client,
+				&redissegment.Options{
+					Deployment: redissegment.DeploymentStandalone,
+					MissingKey: redissegment.MissingUnknown,
+					Atomic:     mode.atomic,
+					Script:     mode.script,
+					Timeout:    5 * time.Second,
+					Segments:   map[string]redissegment.SegmentOptions{segBeta: {Key: "bench:{beta}"}},
+				},
+			)
 			require.NoError(b, err)
 
 			lookups := []segment.Lookup{lk(segBeta, "id0"), lk(segBeta, "id1"), lk(segBeta, "nope"), lk(segBeta, "id3")}

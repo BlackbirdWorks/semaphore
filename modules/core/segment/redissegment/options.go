@@ -57,12 +57,14 @@ func DefaultKey(prefix, name string, layout Layout) string {
 // [redisproto.MinSocketTimeout]).
 const MinSocketTimeout = redisproto.MinSocketTimeout
 
-// Deployment is how the Redis servers behind the client are deployed. The zero value is Standalone.
+// Deployment is how the Redis servers behind the client are deployed. The zero value means that the caller did not
+// state it: New refuses it, as it cannot tell a cluster client from a node client.
 type Deployment uint8
 
 const (
-	// DeploymentStandalone is one server. It is the default.
-	DeploymentStandalone Deployment = iota
+	_ Deployment = iota
+	// DeploymentStandalone is one server.
+	DeploymentStandalone
 	// DeploymentSentinel is a failover set that go-redis reaches through sentinels. The provider treats it as one
 	// server: the client follows the primary.
 	DeploymentSentinel
@@ -123,16 +125,29 @@ type Options struct {
 	// a cluster call is still one pipeline. It needs the permission to run the script commands. It has no effect
 	// when Atomic is false or MissingKey is not MissingUnknown (no existence check is sent then).
 	Script bool
-	// Deployment is how the client is deployed. Zero means DeploymentStandalone. New cannot tell a cluster client from
-	// a node client, so a caller that makes its own cluster client must set DeploymentCluster and Primaries: left at
-	// the zero value, the provider sends the commands of one server and a cluster answers a call with several keys with
-	// a cross-slot error. [Dial] and [Universal.Describe] set both, and New refuses one without the other.
+	// Deployment is how the client is deployed, and it must be set: New refuses the zero value with ErrInvalidOptions,
+	// as it cannot tell a cluster client from a node client. A caller that makes its own cluster client sets
+	// DeploymentCluster and Primaries; any other client sets DeploymentStandalone or DeploymentSentinel. [Dial] and
+	// [Universal.Describe] set it, and New refuses DeploymentCluster without Primaries and Primaries without it.
 	Deployment Deployment
 }
 
-func (o *Options) validate() error {
+func (o *Options) validateDeployment() error {
+	if o.Deployment < DeploymentStandalone || o.Deployment > DeploymentCluster {
+		return fmt.Errorf("%w: %w", ErrInvalidOptions, errDeploymentUnset)
+	}
+
 	if (o.Deployment == DeploymentCluster) != (o.Primaries != nil) {
 		return fmt.Errorf("%w: %w", ErrInvalidOptions, errDeploymentPrimaries)
+	}
+
+	return nil
+}
+
+func (o *Options) validate() error {
+	err := o.validateDeployment()
+	if err != nil {
+		return err
 	}
 
 	if o.Timeout < 0 {

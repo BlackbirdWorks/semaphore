@@ -47,7 +47,8 @@ func (u *Universal) Cluster() *redis.ClusterClient { return u.cluster }
 // Describe fills Deployment, Primaries and Sockets of the options from the client: a cluster client is
 // DeploymentCluster, with itself as the finder of the primary; a failover node client is DeploymentSentinel; any other
 // is DeploymentStandalone. Sockets is what the client reports of its timeouts. New cannot find out the deployment of a
-// client that it is given, so a caller that makes its own client sets Deployment and Primaries itself.
+// client that it is given and refuses an unset one, so a caller that makes its own client sets Deployment (and
+// Primaries for a cluster) itself.
 func (u *Universal) Describe(dst *Options) {
 	switch {
 	case u.cluster != nil:

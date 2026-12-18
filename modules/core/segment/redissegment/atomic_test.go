@@ -241,38 +241,76 @@ func TestAtomicExistenceOnTheWire(t *testing.T) {
 		wantAtomic     bool
 	}{
 		{
-			name: "default: a set created between the commands is seen whole", create: true, wantAtomic: true,
-			opts:       redissegment.Options{MissingKey: redissegment.MissingUnknown},
-			wantStates: []segment.State{segment.Member, segment.NotMember},
-			wantMulti:  1, wantExists: 1, wantSMIsMember: 1,
+			name:       "default: a set created between the commands is seen whole",
+			create:     true,
+			wantAtomic: true,
+			opts: redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
+				MissingKey: redissegment.MissingUnknown,
+			},
+			wantStates:     []segment.State{segment.Member, segment.NotMember},
+			wantMulti:      1,
+			wantExists:     1,
+			wantSMIsMember: 1,
 		},
 		{
-			name: "atomic true: the same", create: true, wantAtomic: true,
-			opts:       redissegment.Options{MissingKey: redissegment.MissingUnknown, Atomic: new(true)},
-			wantStates: []segment.State{segment.Member, segment.NotMember},
-			wantMulti:  1, wantExists: 1, wantSMIsMember: 1,
+			name:       "atomic true: the same",
+			create:     true,
+			wantAtomic: true,
+			opts: redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
+				MissingKey: redissegment.MissingUnknown,
+				Atomic:     new(true),
+			},
+			wantStates:     []segment.State{segment.Member, segment.NotMember},
+			wantMulti:      1,
+			wantExists:     1,
+			wantSMIsMember: 1,
 		},
 		{
-			name: "default: a set that does not exist is unknown", wantAtomic: true,
-			opts:       redissegment.Options{MissingKey: redissegment.MissingUnknown},
-			wantStates: []segment.State{segment.Unknown, segment.Unknown},
-			wantMulti:  1, wantExists: 1, wantSMIsMember: 1,
+			name:       "default: a set that does not exist is unknown",
+			wantAtomic: true,
+			opts: redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
+				MissingKey: redissegment.MissingUnknown,
+			},
+			wantStates:     []segment.State{segment.Unknown, segment.Unknown},
+			wantMulti:      1,
+			wantExists:     1,
+			wantSMIsMember: 1,
 		},
 		{
-			name: "default: a set that exists is answered", wantAtomic: true, seeded: true,
-			opts:       redissegment.Options{MissingKey: redissegment.MissingUnknown},
-			wantStates: []segment.State{segment.Member, segment.NotMember},
-			wantMulti:  1, wantExists: 1, wantSMIsMember: 1,
+			name:       "default: a set that exists is answered",
+			wantAtomic: true,
+			seeded:     true,
+			opts: redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
+				MissingKey: redissegment.MissingUnknown,
+			},
+			wantStates:     []segment.State{segment.Member, segment.NotMember},
+			wantMulti:      1,
+			wantExists:     1,
+			wantSMIsMember: 1,
 		},
 		{
-			name: "atomic false: a set created between the commands is a wrong non-member", create: true,
-			opts:       redissegment.Options{MissingKey: redissegment.MissingUnknown, Atomic: new(false)},
-			wantStates: []segment.State{segment.NotMember, segment.NotMember},
-			wantExists: 1, wantSMIsMember: 1,
+			name:   "atomic false: a set created between the commands is a wrong non-member",
+			create: true,
+			opts: redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
+				MissingKey: redissegment.MissingUnknown,
+				Atomic:     new(false),
+			},
+			wantStates:     []segment.State{segment.NotMember, segment.NotMember},
+			wantExists:     1,
+			wantSMIsMember: 1,
 		},
 		{
-			name: "missingKey notMember sends no existence check", create: true,
-			opts:           redissegment.Options{MissingKey: redissegment.MissingNotMember},
+			name:   "missingKey notMember sends no existence check",
+			create: true,
+			opts: redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
+				MissingKey: redissegment.MissingNotMember,
+			},
 			wantStates:     []segment.State{segment.NotMember, segment.NotMember},
 			wantSMIsMember: 1,
 		},
@@ -339,43 +377,75 @@ func TestProviderAtomicExistence(t *testing.T) {
 		wantAtomic bool
 	}{
 		{
-			name: "missingKey unknown, default", opts: redissegment.Options{MissingKey: unknown}, wantAtomic: true,
+			name:       "missingKey unknown, default",
+			opts:       redissegment.Options{Deployment: redissegment.DeploymentStandalone, MissingKey: unknown},
+			wantAtomic: true,
 		},
 		{
-			name: "atomic true", opts: redissegment.Options{MissingKey: unknown, Atomic: new(true)}, wantAtomic: true,
+			name: "atomic true",
+			opts: redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
+				MissingKey: unknown,
+				Atomic:     new(true),
+			},
+			wantAtomic: true,
 		},
 		{
-			name: "atomic false", opts: redissegment.Options{MissingKey: unknown, Atomic: new(false)},
+			name: "atomic false",
+			opts: redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
+				MissingKey: unknown,
+				Atomic:     new(false),
+			},
 		},
 		{
-			name: modeScript, opts: redissegment.Options{MissingKey: unknown, Script: true}, wantAtomic: true,
+			name: modeScript,
+			opts: redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
+				MissingKey: unknown,
+				Script:     true,
+			},
+			wantAtomic: true,
 		},
 		{
 			name: "script with atomic false", opts: redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: unknown, Atomic: new(false), Script: true,
 			},
 		},
 		{
 			name: "missingKey notMember has no existence check",
-			opts: redissegment.Options{MissingKey: redissegment.MissingNotMember},
+			opts: redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
+				MissingKey: redissegment.MissingNotMember,
+			},
 		},
 		{
-			name: "missingKey unset is notMember", opts: redissegment.Options{},
+			name: "missingKey unset is notMember",
+			opts: redissegment.Options{Deployment: redissegment.DeploymentStandalone},
 		},
 		{
 			name: "script with missingKey notMember sends no existence check",
-			opts: redissegment.Options{MissingKey: redissegment.MissingNotMember, Script: true},
+			opts: redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
+				MissingKey: redissegment.MissingNotMember,
+				Script:     true,
+			},
 		},
 		{
 			name: "one segment that says unknown is enough",
-			opts: redissegment.Options{Segments: map[string]redissegment.SegmentOptions{
-				"a": {MissingKey: redissegment.MissingNotMember}, "b": {MissingKey: unknown},
-			}},
+			opts: redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
+				Segments: map[string]redissegment.SegmentOptions{
+					"a": {MissingKey: redissegment.MissingNotMember}, "b": {MissingKey: unknown},
+				},
+			},
 			wantAtomic: true,
 		},
 		{
 			name: "no segment says unknown",
 			opts: redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: unknown, Segments: map[string]redissegment.SegmentOptions{
 					"a": {MissingKey: redissegment.MissingNotMember}, "b": {Layout: redissegment.LayoutKeys},
 				},
@@ -422,8 +492,13 @@ func TestContainsAtomicCheck(t *testing.T) {
 		wantTx        int
 	}{
 		{
-			name: "default: one transaction for the whole call", store: atomicData(),
-			opts:       redissegment.Options{MissingKey: unknown, Segments: twoSegments()},
+			name:  "default: one transaction for the whole call",
+			store: atomicData(),
+			opts: redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
+				MissingKey: unknown,
+				Segments:   twoSegments(),
+			},
 			lookups:    []segment.Lookup{lk(segBeta, idAlice), lk(segChurned, carolID), lk(segBeta, carolID)},
 			wantStates: []segment.State{segment.Member, segment.Member, segment.NotMember},
 			wantPipelines: [][]string{{
@@ -446,8 +521,14 @@ func TestContainsAtomicCheck(t *testing.T) {
 			wantTx: 1,
 		},
 		{
-			name: "atomic false: no transaction", store: atomicData(),
-			opts:       redissegment.Options{MissingKey: unknown, Atomic: new(false), Segments: twoSegments()},
+			name:  "atomic false: no transaction",
+			store: atomicData(),
+			opts: redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
+				MissingKey: unknown,
+				Atomic:     new(false),
+				Segments:   twoSegments(),
+			},
 			lookups:    []segment.Lookup{lk(segBeta, idAlice)},
 			wantStates: []segment.State{segment.Member},
 			wantPipelines: [][]string{{
@@ -458,6 +539,7 @@ func TestContainsAtomicCheck(t *testing.T) {
 			name:  "a set that is missing is unknown",
 			store: atomicData(),
 			opts: redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: unknown,
 				Segments:   map[string]redissegment.SegmentOptions{segGhost: {}},
 			},
@@ -469,8 +551,13 @@ func TestContainsAtomicCheck(t *testing.T) {
 			wantTx: 1,
 		},
 		{
-			name: "missingKey notMember sends no transaction", store: atomicData(),
-			opts:       redissegment.Options{MissingKey: redissegment.MissingNotMember, Segments: twoSegments()},
+			name:  "missingKey notMember sends no transaction",
+			store: atomicData(),
+			opts: redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
+				MissingKey: redissegment.MissingNotMember,
+				Segments:   twoSegments(),
+			},
 			lookups:    []segment.Lookup{lk(segBeta, idAlice)},
 			wantStates: []segment.State{segment.Member},
 			wantPipelines: [][]string{{
@@ -518,8 +605,13 @@ func TestContainsAtomicCheckOnACluster(t *testing.T) {
 		wantTx        int
 	}{
 		{
-			name: "default: a transaction for each set, the keys in the plain pipeline", store: atomicData(),
-			opts:    redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: segs},
+			name:  "default: a transaction for each set, the keys in the plain pipeline",
+			store: atomicData(),
+			opts: redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
+				MissingKey: redissegment.MissingUnknown,
+				Segments:   segs,
+			},
 			lookups: []segment.Lookup{lk(segBeta, idAlice), lk(segChurned, carolID), lk("flags", idAlice)},
 			wantStates: []segment.State{
 				segment.Member, segment.Member, segment.Member,
@@ -534,6 +626,7 @@ func TestContainsAtomicCheckOnACluster(t *testing.T) {
 		{
 			name: "atomic false: one pipeline", store: atomicData(),
 			opts: redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: redissegment.MissingUnknown, Atomic: new(false), Segments: segs,
 			},
 			lookups:    []segment.Lookup{lk(segBeta, idAlice), lk("flags", idAlice)},
@@ -641,8 +734,13 @@ func TestInitProbesTheTransaction(t *testing.T) {
 		wantTx        int
 	}{
 		{
-			name: "the default probes MULTI and EXEC on the key of each namespace", store: &fakeStore{},
-			opts: redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: twoSegments()},
+			name:  "the default probes MULTI and EXEC on the key of each namespace",
+			store: &fakeStore{},
+			opts: redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
+				MissingKey: redissegment.MissingUnknown,
+				Segments:   twoSegments(),
+			},
 			wantPipelines: [][]string{
 				{cmdPing, "smismember " + keyBeta + " init-probe", "exists " + keyBeta},
 				{"smismember " + keyBeta + " init-probe", "exists " + keyBeta},
@@ -652,10 +750,13 @@ func TestInitProbesTheTransaction(t *testing.T) {
 		{
 			name:  "segments that differ in the missing key: the check is probed for the sets that say unknown",
 			store: &fakeStore{},
-			opts: redissegment.Options{Segments: map[string]redissegment.SegmentOptions{
-				"a": {Key: keyAud, MissingKey: redissegment.MissingNotMember},
-				"s": {Key: keyRes, MissingKey: redissegment.MissingUnknown},
-			}},
+			opts: redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
+				Segments: map[string]redissegment.SegmentOptions{
+					"a": {Key: keyAud, MissingKey: redissegment.MissingNotMember},
+					"s": {Key: keyRes, MissingKey: redissegment.MissingUnknown},
+				},
+			},
 			wantPipelines: [][]string{
 				{
 					cmdPing, smisAud, smisRes,
@@ -668,10 +769,14 @@ func TestInitProbesTheTransaction(t *testing.T) {
 		{
 			name:  "segments that differ in the missing key: the script is probed for the sets that say unknown",
 			store: &fakeStore{},
-			opts: redissegment.Options{Script: true, Segments: map[string]redissegment.SegmentOptions{
-				"a": {Key: keyAud, MissingKey: redissegment.MissingNotMember},
-				"s": {Key: keyRes, MissingKey: redissegment.MissingUnknown},
-			}},
+			opts: redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
+				Script:     true,
+				Segments: map[string]redissegment.SegmentOptions{
+					"a": {Key: keyAud, MissingKey: redissegment.MissingNotMember},
+					"s": {Key: keyRes, MissingKey: redissegment.MissingUnknown},
+				},
+			},
 			wantPipelines: [][]string{
 				{
 					cmdPing, smisAud,
@@ -683,10 +788,14 @@ func TestInitProbesTheTransaction(t *testing.T) {
 		{
 			name:  "the script probe of a key that a segment reads without checking it adds the plain probe",
 			store: &fakeStore{},
-			opts: redissegment.Options{Script: true, Segments: map[string]redissegment.SegmentOptions{
-				"a": {Key: keyAud, MissingKey: redissegment.MissingNotMember},
-				"b": {Key: keyAud, MissingKey: redissegment.MissingUnknown},
-			}},
+			opts: redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
+				Script:     true,
+				Segments: map[string]redissegment.SegmentOptions{
+					"a": {Key: keyAud, MissingKey: redissegment.MissingNotMember},
+					"b": {Key: keyAud, MissingKey: redissegment.MissingUnknown},
+				},
+			},
 			wantPipelines: [][]string{
 				{
 					cmdPing, smisAud, "eval_ro " + redissegment.Script + " 1 " + keyAud + " init-probe",
@@ -697,13 +806,19 @@ func TestInitProbesTheTransaction(t *testing.T) {
 		{
 			name: "atomic false probes no transaction", store: &fakeStore{},
 			opts: redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: redissegment.MissingUnknown, Atomic: new(false), Segments: twoSegments(),
 			},
 			wantPipelines: [][]string{{cmdPing, "smismember " + keyBeta + " init-probe", "exists " + keyBeta}},
 		},
 		{
-			name: "a store that refuses MULTI fails Init and names the command", store: &fakeStore{noTx: true},
-			opts: redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: twoSegments()},
+			name:  "a store that refuses MULTI fails Init and names the command",
+			store: &fakeStore{noTx: true},
+			opts: redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
+				MissingKey: redissegment.MissingUnknown,
+				Segments:   twoSegments(),
+			},
 			wantMsg: msgInit + "the command MULTI/EXEC is not available: " +
 				msgServer,
 			wantPipelines: [][]string{
@@ -740,7 +855,7 @@ func TestInitProbesTheTransaction(t *testing.T) {
 func TestProvider_CapabilitiesStateTheLifecycle(t *testing.T) {
 	t.Parallel()
 
-	prov, err := redissegment.New(atomicData(), &redissegment.Options{})
+	prov, err := redissegment.New(atomicData(), &redissegment.Options{Deployment: redissegment.DeploymentStandalone})
 	require.NoError(t, err)
 
 	caps := prov.Capabilities()
@@ -770,6 +885,7 @@ func TestAtomicUsesOneScriptForEachSet(t *testing.T) {
 		{
 			name: "atomic is one script that checks the key and the ids (loaded by the first call)",
 			opts: &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: redissegment.MissingUnknown,
 				Script:     true,
 				Segments:   twoSegments(),
@@ -781,6 +897,7 @@ func TestAtomicUsesOneScriptForEachSet(t *testing.T) {
 		{
 			name: "a script for each set in the same pipeline",
 			opts: &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: redissegment.MissingUnknown,
 				Script:     true,
 				Segments:   twoSegments(),
@@ -793,8 +910,12 @@ func TestAtomicUsesOneScriptForEachSet(t *testing.T) {
 			wantStates: []segment.State{segment.Member, segment.Unknown, segment.NotMember},
 		},
 		{
-			name:         "without atomic it is two commands",
-			opts:         &redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: twoSegments()},
+			name: "without atomic it is two commands",
+			opts: &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
+				MissingKey: redissegment.MissingUnknown,
+				Segments:   twoSegments(),
+			},
 			lookups:      []segment.Lookup{lk(segBeta, idAlice)},
 			wantCommands: [][]string{{cmdBeta + " alice", existsBeta}},
 			wantStates:   []segment.State{segment.Member},
@@ -802,7 +923,8 @@ func TestAtomicUsesOneScriptForEachSet(t *testing.T) {
 		{
 			name: "atomic without a key check has nothing to protect",
 			opts: &redissegment.Options{
-				Script: true, MissingKey: redissegment.MissingNotMember, Segments: twoSegments(),
+				Deployment: redissegment.DeploymentStandalone,
+				Script:     true, MissingKey: redissegment.MissingNotMember, Segments: twoSegments(),
 			},
 			lookups:      []segment.Lookup{lk(segBeta, idAlice)},
 			wantCommands: [][]string{{cmdBeta + " alice"}},
@@ -811,6 +933,7 @@ func TestAtomicUsesOneScriptForEachSet(t *testing.T) {
 		{
 			name: "atomic with only a keys segment has nothing to protect",
 			opts: &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: redissegment.MissingUnknown,
 				Script:     true,
 				Segments: map[string]redissegment.SegmentOptions{
@@ -886,7 +1009,12 @@ func TestAtomicScriptReplies(t *testing.T) {
 			prov := newProvider(
 				t,
 				store,
-				&redissegment.Options{MissingKey: redissegment.MissingUnknown, Script: true, Segments: twoSegments()},
+				&redissegment.Options{
+					Deployment: redissegment.DeploymentStandalone,
+					MissingKey: redissegment.MissingUnknown,
+					Script:     true,
+					Segments:   twoSegments(),
+				},
 			)
 			lookups := []segment.Lookup{lk(segBeta, idAlice), lk(segBeta, "zed")}
 
@@ -960,7 +1088,14 @@ func TestInitStatusAndShutdown(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			prov := newProvider(t, tt.store, &redissegment.Options{MissingKey: redissegment.MissingUnknown})
+			prov := newProvider(
+				t,
+				tt.store,
+				&redissegment.Options{
+					Deployment: redissegment.DeploymentStandalone,
+					MissingKey: redissegment.MissingUnknown,
+				},
+			)
 
 			err := prov.Init(context.Background())
 
@@ -999,7 +1134,11 @@ func TestStatusFollowsTheCalls(t *testing.T) {
 	prov := newProvider(
 		t,
 		store,
-		&redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: twoSegments()},
+		&redissegment.Options{
+			Deployment: redissegment.DeploymentStandalone,
+			MissingKey: redissegment.MissingUnknown,
+			Segments:   twoSegments(),
+		},
 	)
 
 	require.NoError(t, prov.Contains(context.Background(), []segment.Lookup{lk(segBeta, idAlice)}))
@@ -1074,7 +1213,11 @@ func TestExists(t *testing.T) {
 			prov := newProvider(
 				t,
 				tt.store,
-				&redissegment.Options{MissingKey: redissegment.MissingUnknown, Segments: segs},
+				&redissegment.Options{
+					Deployment: redissegment.DeploymentStandalone,
+					MissingKey: redissegment.MissingUnknown,
+					Segments:   segs,
+				},
 			)
 
 			got, err := prov.Exists(context.Background(), tt.names)
@@ -1121,6 +1264,7 @@ func TestDocumentedDefaults(t *testing.T) {
 					return nil
 				}}
 				prov := newProvider(t, store, &redissegment.Options{
+					Deployment: redissegment.DeploymentStandalone,
 					MissingKey: redissegment.MissingUnknown,
 					Timeout:    tt.timeout,
 					Segments:   map[string]redissegment.SegmentOptions{"ghost": {}},

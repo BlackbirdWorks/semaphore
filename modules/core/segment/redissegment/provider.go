@@ -131,7 +131,8 @@ func placements(segs map[string]*segmentConfig) map[string]redisproto.SegmentOpt
 
 // New returns a Provider that reads through client. The caller owns the client and closes it. A go-redis client
 // must have ContextTimeoutEnabled set (Dial does it): New fails with ErrContextTimeoutDisabled when Options.Sockets
-// reports a client that has not. Options.Deployment says how the client is deployed: see there for a cluster client.
+// reports a client that has not. Options.Deployment must state how the client is deployed: New refuses it unset, see
+// there for a cluster client.
 func New(client Client, opts *Options) (*Provider, error) {
 	if client == nil {
 		return nil, ErrNilClient

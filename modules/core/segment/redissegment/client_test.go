@@ -71,6 +71,7 @@ func TestNewRequiresContextTimeoutOfAGoRedisClient(t *testing.T) {
 
 			prov, err := redissegment.New(
 				client, &redissegment.Options{
+					Deployment: redissegment.DeploymentStandalone,
 					MissingKey: redissegment.MissingUnknown, Sockets: socketsOf(client),
 				},
 			)
@@ -184,6 +185,7 @@ func dialLoopback(t *testing.T, addr string, timeout time.Duration) *redissegmen
 		ReadTimeout:     time.Hour,
 		MaxRetries:      -1,
 	}, &redissegment.Options{
+		Deployment: redissegment.DeploymentStandalone,
 		MissingKey: redissegment.MissingUnknown, Atomic: new(false),
 		Timeout: timeout,
 		Segments: map[string]redissegment.SegmentOptions{
@@ -233,6 +235,7 @@ func TestAClientEndsACallAtItsDeadlineOnTheSocket(t *testing.T) {
 	prov, err := redissegment.New(
 		client,
 		&redissegment.Options{
+			Deployment: redissegment.DeploymentStandalone,
 			MissingKey: redissegment.MissingUnknown, Atomic: new(false),
 			Timeout:  50 * time.Millisecond,
 			Segments: map[string]redissegment.SegmentOptions{segBeta: {}},
@@ -491,7 +494,13 @@ func TestDialRefusesDisabledSocketDeadlines(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			prov, err := redissegment.Dial(&tt.opts, &redissegment.Options{MissingKey: redissegment.MissingUnknown})
+			prov, err := redissegment.Dial(
+				&tt.opts,
+				&redissegment.Options{
+					Deployment: redissegment.DeploymentStandalone,
+					MissingKey: redissegment.MissingUnknown,
+				},
+			)
 
 			require.ErrorIs(t, err, redissegment.ErrSocketDeadlineDisabled)
 			require.ErrorIs(t, err, redissegment.ErrInvalidOptions)
@@ -555,6 +564,7 @@ func TestNewSocketTimeoutsOfBothClientKinds(t *testing.T) {
 
 				_, err := redissegment.New(
 					client, &redissegment.Options{
+						Deployment: redissegment.DeploymentStandalone,
 						MissingKey: redissegment.MissingUnknown, Sockets: socketsOf(client),
 					},
 				)
@@ -667,6 +677,7 @@ func TestAnExtraReplyIsAnErrorNotAPanic(t *testing.T) {
 
 	prov, err := redissegment.Dial(&redis.UniversalOptions{Addrs: []string{listener.Addr().String()}, MaxRetries: -1},
 		&redissegment.Options{
+			Deployment: redissegment.DeploymentStandalone,
 			Timeout:    time.Second,
 			MissingKey: redissegment.MissingNotMember,
 			Segments:   map[string]redissegment.SegmentOptions{segBeta: {}},
@@ -1001,6 +1012,7 @@ func TestNewSocketTimeoutBounds(t *testing.T) {
 
 					_, err = redissegment.New(
 						client, &redissegment.Options{
+							Deployment: redissegment.DeploymentStandalone,
 							MissingKey: redissegment.MissingUnknown, Sockets: socketsOf(client),
 						},
 					)
@@ -1014,6 +1026,7 @@ func TestNewSocketTimeoutBounds(t *testing.T) {
 
 					_, err = redissegment.New(
 						client, &redissegment.Options{
+							Deployment: redissegment.DeploymentStandalone,
 							MissingKey: redissegment.MissingUnknown, Sockets: socketsOf(client),
 						},
 					)
@@ -1022,7 +1035,7 @@ func TestNewSocketTimeoutBounds(t *testing.T) {
 
 					prov, err = redissegment.Dial(&redis.UniversalOptions{
 						Addrs: []string{addr}, ReadTimeout: tt.read, WriteTimeout: tt.write, DialTimeout: tt.dial,
-					}, &redissegment.Options{MissingKey: redissegment.MissingUnknown})
+					}, &redissegment.Options{Deployment: redissegment.DeploymentStandalone, MissingKey: redissegment.MissingUnknown})
 					if prov != nil {
 						t.Cleanup(func() { assert.NoError(t, prov.Close()) })
 					}
@@ -1226,4 +1239,53 @@ func TestNewDeploymentAndPrimariesAgree(t *testing.T) {
 			require.ErrorIs(t, err, redissegment.ErrInvalidOptions)
 		})
 	}
+}
+
+// TestNewDeploymentMustBeStated: New cannot tell a cluster client from a node client, so a zero Deployment is refused
+// and each stated one is accepted.
+func TestNewDeploymentMustBeStated(t *testing.T) {
+	t.Parallel()
+
+	const addr = "127.0.0.1:1"
+
+	tests := []struct {
+		name    string
+		opts    redissegment.Options
+		wantErr bool
+	}{
+		{name: "unstated", opts: redissegment.Options{}, wantErr: true},
+		{name: "standalone", opts: redissegment.Options{Deployment: redissegment.DeploymentStandalone}},
+		{name: "sentinel", opts: redissegment.Options{Deployment: redissegment.DeploymentSentinel}},
+		{
+			name: "cluster",
+			opts: redissegment.Options{Deployment: redissegment.DeploymentCluster, Primaries: stubPrimaries{}},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			client := redis.NewClient(&redis.Options{Addr: addr, ContextTimeoutEnabled: true})
+
+			t.Cleanup(func() { _ = client.Close() })
+
+			prov, err := redissegment.New(client, &tt.opts)
+			if tt.wantErr {
+				require.ErrorIs(t, err, redissegment.ErrInvalidOptions)
+				assert.Nil(t, prov)
+
+				return
+			}
+
+			require.NoError(t, err)
+			require.NoError(t, prov.Shutdown(t.Context()))
+		})
+	}
+}
+
+type stubPrimaries struct{}
+
+func (stubPrimaries) MasterForKey(context.Context, string) (*redis.Client, error) {
+	return nil, context.Canceled
 }

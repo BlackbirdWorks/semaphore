@@ -75,7 +75,10 @@ func snapProvider(
 ) *redissegment.Provider {
 	t.Helper()
 
-	prov, err := redissegment.New(store, &redissegment.Options{Segments: segs, MissingKey: miss})
+	prov, err := redissegment.New(
+		store,
+		&redissegment.Options{Deployment: redissegment.DeploymentStandalone, Segments: segs, MissingKey: miss},
+	)
 	require.NoError(t, err)
 
 	return prov
@@ -86,7 +89,10 @@ func TestSnapshotSourceSuite(t *testing.T) {
 
 	segmenttest.RunSnapshotSource(t, func() (segmenttest.SnapshotFixture, error) {
 		store, segs := snapStore(0)
-		prov, err := redissegment.New(store, &redissegment.Options{Segments: segs})
+		prov, err := redissegment.New(
+			store,
+			&redissegment.Options{Deployment: redissegment.DeploymentStandalone, Segments: segs},
+		)
 		require.NoError(t, err)
 
 		return segmenttest.SnapshotFixture{Source: prov, Seed: seeder(store), NoEmptySet: true}, nil
@@ -98,7 +104,10 @@ func TestVersionerSuite(t *testing.T) {
 
 	segmenttest.RunVersioner(t, func() (segmenttest.VersionerFixture, error) {
 		store, segs := snapStore(0)
-		prov, err := redissegment.New(store, &redissegment.Options{Segments: segs})
+		prov, err := redissegment.New(
+			store,
+			&redissegment.Options{Deployment: redissegment.DeploymentStandalone, Segments: segs},
+		)
 		require.NoError(t, err)
 
 		return segmenttest.VersionerFixture{Versioner: prov, Seed: seeder(store)}, nil
@@ -704,7 +713,10 @@ func TestInitProbesTheCommandsOfTheSnapshotMode(t *testing.T) {
 				snapAlpha: {Key: snapSetKey, VersionKey: tt.versionKey, Snapshot: tt.snapshot},
 			}
 
-			prov, err := redissegment.New(store, &redissegment.Options{Segments: segs})
+			prov, err := redissegment.New(
+				store,
+				&redissegment.Options{Deployment: redissegment.DeploymentStandalone, Segments: segs},
+			)
 			require.NoError(t, err)
 
 			err = prov.Init(context.Background())
@@ -806,7 +818,10 @@ func TestSnapshotProbesAreDeduplicatedAndCountedInTheCap(t *testing.T) {
 				values: map[string]string{},
 			}
 
-			prov, err := redissegment.New(store, &redissegment.Options{Segments: tt.segs})
+			prov, err := redissegment.New(
+				store,
+				&redissegment.Options{Deployment: redissegment.DeploymentStandalone, Segments: tt.segs},
+			)
 			require.NoError(t, err)
 			require.NoError(t, prov.Init(context.Background()))
 
@@ -942,7 +957,8 @@ func TestSnapshotsThatFillTheCapLeaveTheScriptDetection(t *testing.T) {
 	store := &fakeStore{sets: map[string]map[string]bool{}, keys: map[string]bool{}, values: map[string]string{}}
 
 	prov, err := redissegment.New(store, &redissegment.Options{
-		Segments: segs, Script: true, MissingKey: redissegment.MissingUnknown,
+		Deployment: redissegment.DeploymentStandalone,
+		Segments:   segs, Script: true, MissingKey: redissegment.MissingUnknown,
 	})
 	require.NoError(t, err)
 	require.NoError(t, prov.Init(context.Background()))

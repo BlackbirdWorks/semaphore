@@ -80,7 +80,8 @@ func containsProviders(b *testing.B, srv *e2eServer, opt *valkey.ClientOption) [
 	redisProv, dialErr := redissegment.Dial(
 		&redis.UniversalOptions{Addrs: []string{srv.address}},
 		&redissegment.Options{
-			Segments: map[string]redissegment.SegmentOptions{segBeta: {Key: keyBeta}}, Timeout: e2eTimeout,
+			Deployment: redissegment.DeploymentStandalone,
+			Segments:   map[string]redissegment.SegmentOptions{segBeta: {Key: keyBeta}}, Timeout: e2eTimeout,
 		},
 	)
 	require.NoError(b, dialErr)
