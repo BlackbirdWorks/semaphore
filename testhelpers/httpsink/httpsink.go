@@ -46,13 +46,16 @@ func New(tb testing.TB, status int) *Sink {
 	tb.Helper()
 
 	sink := &Sink{}
-	sink.URL = Serve(tb, sink.handler(status))
 
+	// Registered before Serve: cleanups run in reverse order, so the server shuts down (and a handler that still reads
+	// a body ends, recording its refusal) before this check reads the failures.
 	tb.Cleanup(func() {
 		if !sink.inspected.Load() {
 			assert.Empty(tb, sink.Failures(), "the sink refused a request that a test did not expect")
 		}
 	})
+
+	sink.URL = Serve(tb, sink.handler(status))
 
 	return sink
 }

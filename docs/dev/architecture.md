@@ -110,19 +110,34 @@ entries. A rule is closed when a new package is covered without an edit.
 
 ### Checklist: adding a package
 
-1. A new adapter below `exporter/`, `retriever/`, `notifier/` or the object store directory: nothing to edit. The one
-   exception is an adapter with a sub-package of its own that has non-test code: the adapter rules deny that import like
-   any other adapter, so add one allow line to "adapters import no other adapter and no app", for example
-   `github.com/blackbirdworks/semaphore/exporter/fileexporter/subx$` (and `.../subx/` if it has packages below it).
+1. A new adapter below `exporter/`, `retriever/`, `notifier/` or the object store directory: nothing to edit. If the
+   adapter needs private code of its own, put it under `<adapter>/internal/...` (for example
+   `exporter/fileexporter/internal/subx`): Go itself then refuses an import from any other adapter (the compiler,
+   `go build` and `go vet`, reports "use of internal package ... not allowed"), and the adapter rule has to let only the
+   owner through. Add one allow line to "adapters import no other adapter and no app" that names that `internal/` path,
+   for example `github.com/blackbirdworks/semaphore/exporter/fileexporter/internal/subx$` (and `.../subx/` if it has
+   packages below it). Do not allow a sub-package that is not below `internal/` (such as `exporter/fileexporter/subx`):
+   the allow list is shared by every adapter, so that line would let `webhookexporter` import it too.
 2. A new shared package of those directories (like `kvusage` or `storekit`): add it to the allow lists of "core names no
    adapter and no app", "adapters import no other adapter and no app", "relay HTTP side ...", the three segment rules and,
    if other packages may import it, to the file globs and the allow list of "support imports ...".
 3. A new single adapter (`internal/connection`, `internal/statedir` style): add it to the deny lists of the core, adapter,
-   HTTP and segment rules, and to the file globs of "adapters import no other adapter and no app".
-4. A new core package: add its glob to "core names no adapter and no app" and "core names no client library".
-5. A new domain or port package: add it to the allow lists and the file globs of the domain or ports rule.
-6. A new test support package: add it to "non-test code imports no test support".
-7. A new segment technology: add a rule like the three segment rules and name its packages in the others.
+   HTTP and segment rules (the exact path `pkg$` and, if it has packages below it, `pkg/`), and to the file globs of
+   "adapters import no other adapter and no app".
+4. A new core package: add its glob to the file globs of "core names no adapter and no app" and "core names no client
+   library".
+5. A new domain package: add its glob to the file globs of "domain imports pkgs and domain only" and "core names no
+   client library", and the package (`pkg$`, and `pkg/` if it has packages below it) to every list of a layer that may
+   import it: the allow lists of the domain rule itself, of "ports import pkgs, domain and ports only" and of "support
+   imports pkgs, domain and ports only". Without the consumer entries a legal use in a port or a support package is
+   refused.
+6. A new port package: add its glob to the file globs of "ports import pkgs, domain and ports only" and "core names no
+   client library", and the package to the allow lists of that rule and of "support imports ...". Never add it to the
+   domain allow list: a domain package importing a port stays refused.
+7. A new support package: its glob to "support imports ..." and the package to the allow lists of the rules that let
+   adapters share it (see item 2).
+8. A new test support package: add it to "non-test code imports no test support".
+9. A new segment technology: add a rule like the three segment rules and name its packages in the others.
 
 ### What the linter cannot say
 
