@@ -660,7 +660,7 @@ func (*Retriever) checkResponseError(resp *http.Response, rawURL string) error {
 		}
 
 		return fmt.Errorf("%w %s failed with code %d. GitHub Headers: %v",
-			errRequestTo, rawURL, resp.StatusCode, ghHeaders)
+			errRequestTo, urlredact.RedactURL(rawURL), resp.StatusCode, ghHeaders)
 	}
 
 	return nil
