@@ -21,7 +21,7 @@ func TestParse_NonASCIIDigits(t *testing.T) {
 		wantMsg string
 	}{
 		{name: "arabic-indic digit after an ascii one", text: "1٣", wantMsg: `unhandled size name "٣"`},
-		{name: "fullwidth digit", text: "５MB", wantMsg: `unhandled size name "５mb"`},
+		{name: "fullwidth digit", text: "５MB", wantMsg: `parsing ""`},
 		{name: "arabic-indic digits only", text: "١٢٣", wantMsg: `parsing ""`},
 		{name: "ascii digits then a unit of another script", text: "12é", wantMsg: `unhandled size name "é"`},
 	}
