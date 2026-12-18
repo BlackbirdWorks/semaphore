@@ -7,7 +7,6 @@ import (
 	"math/bits"
 	"strconv"
 	"strings"
-	"unicode"
 )
 
 const (
@@ -68,7 +67,7 @@ func Parse(text string) (uint64, error) {
 	hasComma := false
 
 	for _, r := range text {
-		if !unicode.IsDigit(r) && r != '.' && r != ',' {
+		if (r < '0' || r > '9') && r != '.' && r != ',' {
 			break
 		}
 
@@ -76,7 +75,7 @@ func Parse(text string) (uint64, error) {
 			hasComma = true
 		}
 
-		lastDigit++
+		lastDigit++ // every character of the number is one byte: an ASCII digit, a point or a comma
 	}
 
 	num := text[:lastDigit]

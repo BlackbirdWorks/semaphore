@@ -13,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 )
 
 // staleAfter is the age from which a temporary file of an earlier write is taken for a leftover of a killed process
@@ -125,8 +126,15 @@ func writeInPlace(path string, data []byte, perm fs.FileMode) error {
 
 // tempPrefix is the start of the names of the temporary files of a target.
 // The part of the base name that it holds is cut to [maxBase] bytes, so that the name fits the limit of the file
-// system.
-func tempPrefix(base string) string { return "." + base[:min(len(base), maxBase)] + ".tmp-" }
+// system, and never inside a character: a name that is not valid UTF-8 is refused by some file systems.
+func tempPrefix(base string) string {
+	cut := min(len(base), maxBase)
+	for cut > 0 && cut < len(base) && !utf8.RuneStart(base[cut]) {
+		cut--
+	}
+
+	return "." + base[:cut] + ".tmp-"
+}
 
 // maxBase is the most bytes of the target name that a temporary name holds.
 const maxBase = 100
