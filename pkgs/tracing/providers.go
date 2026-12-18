@@ -50,14 +50,22 @@ type Tracer struct {
 
 // offTracer is the tracer when tracing is off. It embeds the no-op tracer of OpenTelemetry for the interface, and its
 // Start puts nothing in the context (the no-op one allocates a span for it) and returns the span the context already
-// holds, or the shared non-recording span of the SDK when it holds none: a start with tracing off allocates nothing.
+// holds when that span does not record, or the shared non-recording span of OpenTelemetry otherwise: a start with
+// tracing off allocates nothing, and it never hands back a recording span of the caller, so the End, SetStatus,
+// RecordError or SetAttributes of the site cannot end or change the span of the caller.
 type offTracer struct {
 	noop.Tracer
 }
 
-// Start returns ctx unchanged and the span in it; nothing new is started.
+// Start returns ctx unchanged and a span that does not record; nothing new is started.
+//
+//nolint:ireturn // implements trace.Tracer
 func (offTracer) Start(ctx context.Context, _ string, _ ...trace.SpanStartOption) (context.Context, trace.Span) {
-	return ctx, trace.SpanFromContext(ctx)
+	if span := trace.SpanFromContext(ctx); !span.IsRecording() {
+		return ctx, span
+	}
+
+	return ctx, trace.SpanFromContext(context.Background())
 }
 
 // Tracer returns the tracer of the relay, scope [ScopeName]. The caller starts its span the plain way,
