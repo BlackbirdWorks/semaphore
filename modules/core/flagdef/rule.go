@@ -242,12 +242,28 @@ func (q *queryContext) jsonOnce() ([]byte, error) {
 	return q.parsedEvalCtxAsBytes, nil
 }
 
+// jsonData is the context in its JSON form when it has only JSON-like values: shared with the flags of a prepared
+// request, built in one pass from the parts of the context when it is not prepared.
+func (q *queryContext) jsonData() (any, bool) {
+	if q.prepared != nil {
+		return q.prepared.jsonData()
+	}
+
+	// the parts that the queries read are the ones that are converted, so the context is read once
+	src := q.source()
+	if !src.Reserved {
+		return asJSONData(src.Attrs, 0)
+	}
+
+	return asJSONAttributes(src.Attrs, src.Key, src.Anonymous)
+}
+
 // dataOnce is the context decoded from its JSON form, which is the only shape JsonLogic accepts.
 func (q *queryContext) dataOnce() (any, error) {
 	if q.parsedEvalCtxAsData == nil {
 		// Common case: the context only has JSON-like values, so what the encoding would
 		// produce is built directly (the result is the same, without marshalling and parsing).
-		if data, ok := asJSONData(q.mapOnce(), 0); ok {
+		if data, ok := q.jsonData(); ok {
 			q.parsedEvalCtxAsData = data
 
 			return data, nil

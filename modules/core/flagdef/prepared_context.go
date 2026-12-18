@@ -40,6 +40,9 @@ type PreparedContext struct {
 	// base is the context of the caller, or the view of it with the enrichment merged in.
 	base  ffcontext.Context
 	attrs map[string]any
+	// json is the JSON form of attrs for the JsonLogic queries, made at the first use. A write makes a new snapshot,
+	// which has its own: this one only ever belongs to the attributes of base.
+	json jsonDataMemo
 	// over is the private copy of the attributes made by the writes, nil until the first write.
 	over atomic.Pointer[overlayContext]
 	// writing serialises the writers.
@@ -54,6 +57,7 @@ type overlayContext struct {
 	base      ffcontext.Context
 	custom    map[string]any
 	attrs     map[string]any
+	json      jsonDataMemo
 	once      sync.Once
 	anonymous bool
 	protected bool
@@ -248,4 +252,15 @@ func (p *PreparedContext) baseAttributes() map[string]any {
 // while nothing was written to it.
 func (p *PreparedContext) querySource() parser.Source {
 	return parser.MapSource(p.attributes())
+}
+
+// jsonData is the attribute map of the queries in its JSON form, as the JsonLogic queries read it: made once for the
+// attributes that this value holds, and shared, read only, by every flag of the request (a write makes a snapshot with
+// its own). It is false when the attributes have values that only a real JSON round trip can read.
+func (p *PreparedContext) jsonData() (any, bool) {
+	if over := p.over.Load(); over != nil {
+		return over.json.get(over.attributes)
+	}
+
+	return p.json.get(p.baseAttributes)
 }
