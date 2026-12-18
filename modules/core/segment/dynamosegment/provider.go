@@ -324,9 +324,7 @@ func (p *Provider) boundedContext(ctx context.Context, timeout time.Duration) (c
 // classifierFor returns the classifier of a call: the contexts of the call say who ended it.
 func (p *Provider) classifierFor(ctx, callCtx context.Context) classifier {
 	return func(err error) Class {
-		return redisproto.Classify(err, redisproto.Call{
-			Caller: ctx.Err(), Timer: callCtx.Err(), Closed: p.closed.Load(),
-		}, readingOf(err))
+		return redisproto.Classify(err, redisproto.CallOf(ctx, callCtx, p.closed.Load()), readingOf(err))
 	}
 }
 

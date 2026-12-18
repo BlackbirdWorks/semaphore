@@ -101,8 +101,8 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 		return nil,
 			fmt.Errorf(
 				"unable to read from GCP Object %s in Bucket %s, error: %w",
-				r.Bucket,
 				r.Object,
+				r.Bucket,
 				err,
 			)
 	}

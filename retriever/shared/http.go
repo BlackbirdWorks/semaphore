@@ -50,7 +50,9 @@ func CallHTTPAPI(
 
 	// Add header if some are passed
 	if len(header) > 0 {
-		req.Header = header
+		// a copy: a client or a transport that sets a header on the request must not write the map of the caller, which
+		// concurrent calls share
+		req.Header = header.Clone()
 	}
 
 	if httpClient == nil {

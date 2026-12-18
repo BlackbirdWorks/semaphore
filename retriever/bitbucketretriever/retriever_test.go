@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/retriever/bitbucketretriever"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
@@ -173,6 +174,42 @@ func Test_bitbucket_Retrieve(t *testing.T) {
 					)
 				}
 			}
+		})
+	}
+}
+
+// The error of a refused request names the URL without the user info of the base URL.
+func Test_bitbucket_Retrieve_ErrorRedactsTheURL(t *testing.T) {
+	t.Parallel()
+
+	secret := testsecret.Decode("U0VDUkVUTUFSS0VS")
+
+	tests := []struct {
+		name         string
+		baseURL      string
+		wantContains string
+	}{
+		{
+			name:    "user info in the base URL",
+			baseURL: "https://user:" + secret + "@bitbucket.example.com",
+			wantContains: "request to https://bitbucket.example.com/2.0/repositories/org/repo/src/main/refused.yaml " +
+				"failed with code 429",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			ret := bitbucketretriever.Retriever{
+				BaseURL: tt.baseURL, FilePath: "refused.yaml", RepositorySlug: "org/repo",
+			}
+			ret.SetHTTPClient(&mock.HTTP{RateLimit: true, EndRatelimit: clocktest.Instant().Add(time.Hour)})
+
+			_, err := ret.Retrieve(context.Background())
+			require.Error(t, err)
+			assert.NotContains(t, err.Error(), secret)
+			assert.Contains(t, err.Error(), tt.wantContains)
 		})
 	}
 }

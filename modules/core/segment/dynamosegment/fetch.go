@@ -307,7 +307,7 @@ func (p *Provider) fetchChunk(
 			}
 		}
 
-		out.class = max(out.class, ClassProtocol)
+		out.class = worse(out.class, ClassProtocol)
 
 		return out
 	}
@@ -317,7 +317,7 @@ func (p *Provider) fetchChunk(
 	}
 
 	if len(pending) > 0 {
-		out.class = max(out.class, ClassUnavailable)
+		out.class = worse(out.class, ClassUnavailable)
 	}
 
 	return out
@@ -374,7 +374,7 @@ func chunkLost(out *fetched, keys, pending []itemKey, malformed bool, class Clas
 			}
 		}
 
-		failed.class = max(failed.class, ClassProtocol)
+		failed.class = worse(failed.class, ClassProtocol)
 	}
 
 	return failed
