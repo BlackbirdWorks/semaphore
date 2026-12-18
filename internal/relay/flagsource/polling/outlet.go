@@ -75,7 +75,7 @@ func (d *direct) send(ctx context.Context, from *lane, res *passResult) error {
 		return err
 	}
 
-	return deliver(ctx, d.out, &res.end)
+	return from.deliverEnd(ctx, d.out, &res.end)
 }
 
 func (*direct) failed(context.Context, *lane) {}
@@ -167,7 +167,7 @@ func (m *merged) send(ctx context.Context, from *lane, res *passResult) error {
 
 	view := src.view()
 
-	return deliver(ctx, m.out, &view)
+	return from.deliverEnd(ctx, m.out, &view)
 }
 
 // failed marks the place of the lane as incomplete and says it at once by sending the end of a pass: the consumer
@@ -191,7 +191,7 @@ func (m *merged) failed(ctx context.Context, from *lane) {
 	view.failed = true
 
 	end := m.src.view()
-	_ = deliver(ctx, m.out, &end)
+	_ = from.deliverEnd(ctx, m.out, &end)
 }
 
 // sendGone sends the flag set files that were sent and that nothing holds any more, and forgets them. The caller holds
@@ -233,6 +233,21 @@ func deliver(ctx context.Context, out chan<- flagsource.Event, event *flagsource
 	case <-ctx.Done():
 		return fmt.Errorf("send: %w", ctx.Err())
 	}
+}
+
+// deliverEnd sends the end of a pass and counts it in [flagsource.Stats].Reports once the consumer has it: the count is
+// what a caller that asked for a pass waits for, whether the pass worked or failed.
+func (s *Source) deliverEnd(ctx context.Context, out chan<- flagsource.Event, event *flagsource.Event) error {
+	err := deliver(ctx, out, event)
+	if err != nil {
+		return err
+	}
+
+	s.mu.Lock()
+	s.stats.Reports++
+	s.mu.Unlock()
+
+	return nil
 }
 
 // admit decides about the offer of a lane. The caller holds emitMu.
@@ -441,5 +456,5 @@ func (s *Source) retire(ctx context.Context, gone *lane, out *merged) {
 	}
 
 	end := s.view()
-	_ = deliver(ctx, out.out, &end)
+	_ = s.deliverEnd(ctx, out.out, &end)
 }

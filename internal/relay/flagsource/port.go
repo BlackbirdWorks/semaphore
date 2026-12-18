@@ -44,6 +44,10 @@ type Stats struct {
 	// Passes counts the passes that finished, Failures the ones that did not.
 	Passes   uint64 `json:"passes"`
 	Failures uint64 `json:"failures"`
+	// Reports counts the ends of a pass that the source sent to its consumer, the ones of passes that failed too (a
+	// failed pass tells its place as incomplete). A caller that asked for a pass waits for the consumer to handle this
+	// many. It is not published.
+	Reports uint64 `json:"-"`
 	// Disagreements counts the objects whose read, in one pass, did not give the marker of the listing that asked for it
 	// (a write came between the two, the store answers from a replica that is behind, or a "not modified" answer
 	// contradicted the listing): once for each object and pass, however many requests that pass made. Each costs a
