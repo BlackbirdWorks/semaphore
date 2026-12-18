@@ -13,7 +13,6 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
-	"github.com/blackbirdworks/semaphore/internal/relay/requestlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
@@ -96,7 +95,7 @@ func NewStreamsFor(labels context.Context, enabled Transports, opts ...stream.Op
 func NewStreamsWith(cfg *StreamsConfig) *Streams {
 	var baseLog *slog.Logger
 	if cfg.Labels != nil {
-		baseLog = requestlog.From(cfg.Labels)
+		baseLog = logctx.From(cfg.Labels)
 	}
 
 	out := &Streams{

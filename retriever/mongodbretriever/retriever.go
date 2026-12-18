@@ -5,7 +5,6 @@ import (
 	jsonv2 "encoding/json/v2"
 	"errors"
 	"fmt"
-	"log/slog"
 	"sync"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -25,7 +24,6 @@ var (
 type Retriever struct {
 	dbConnection *mongo.Database
 	dbClient     *mongo.Client
-	logger       *slog.Logger
 	// MongoDB connection URI
 	URI string
 	// Mongodb database where flags collection is
@@ -38,11 +36,10 @@ type Retriever struct {
 }
 
 // Init is initializing the retriever to start fetching the flags configuration.
-func (r *Retriever) Init(ctx context.Context, _ *string) error {
+func (r *Retriever) Init(_ context.Context, _ *string) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	r.logger = logctx.From(ctx)
 	if r.dbConnection == nil {
 		r.status = retriever.RetrieverNotReady
 
@@ -80,20 +77,20 @@ func (r *Retriever) Status() retriever.Status {
 // Shutdown disconnects the retriever from Mongodb instance.
 func (r *Retriever) Shutdown(ctx context.Context) error {
 	r.mu.Lock()
-	defer r.mu.Unlock()
 
-	if r.dbClient == nil {
-		r.status = retriever.RetrieverNotReady
-
-		return nil
-	}
-
-	err := r.dbClient.Disconnect(ctx)
+	client := r.dbClient
 	// the client is dropped whatever the outcome of the disconnection: the retriever can not be used anymore
 	r.dbClient = nil
 	r.dbConnection = nil
 	r.status = retriever.RetrieverNotReady
+	r.mu.Unlock()
 
+	if client == nil {
+		return nil
+	}
+
+	// the disconnection runs without the lock: it waits for the network, and Status and Retrieve must not wait for it
+	err := client.Disconnect(ctx)
 	if err != nil {
 		return fmt.Errorf("disconnect MongoDB: %w", err)
 	}
@@ -138,10 +135,10 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 			if str, isString := val.(string); isString {
 				ffDocs[str] = doc
 			} else {
-				r.logger.ErrorContext(ctx, "flag key does not have a string as value")
+				logctx.From(ctx).ErrorContext(ctx, "flag key does not have a string as value")
 			}
 		} else {
-			r.logger.ErrorContext(ctx, "no 'flag' entry found")
+			logctx.From(ctx).ErrorContext(ctx, "no 'flag' entry found")
 		}
 	}
 

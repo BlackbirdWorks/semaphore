@@ -1,17 +1,19 @@
 package gcstorageretriever
 
 import (
-	"bytes"
 	"context"
-	"crypto/md5" //nolint:gosec // md5 is the checksum the GCS API reports, not a security use
+	"errors"
 	"fmt"
-	"io"
+	"net/http"
 	"sync"
 
 	"cloud.google.com/go/storage"
+	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
 
+	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
 	"github.com/blackbirdworks/semaphore/retriever"
+	"github.com/blackbirdworks/semaphore/retriever/shared"
 )
 
 // Retriever is a configuration struct for a Google Cloud Storage retriever.
@@ -29,8 +31,8 @@ type Retriever struct {
 	Options []option.ClientOption
 	// Internal field used to cache the file data.
 	cache []byte
-	// Internal MD5 hash of cache
-	md5 []byte
+	// generation is the generation of the object that cache holds; zero when nothing is held.
+	generation int64
 	// mu guards the fields above; it is never held across a call to the storage service.
 	mu sync.Mutex
 }
@@ -65,38 +67,39 @@ func (r *Retriever) Shutdown(_ context.Context) error {
 	return nil
 }
 
-// Retrieve is the function in charge of fetching the flag configuration.
+// Retrieve is the function in charge of fetching the flag configuration. It is one request: the read carries the
+// generation of the content held, so that an unchanged object answers "not modified" without a body.
 func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 	obj, err := r.handle(ctx)
 	if err != nil {
 		return nil, err
 	}
 
-	// Fetch the metadata of the remote file.
-	attrs, err := obj.Attrs(ctx)
-	if err != nil {
-		return nil, fmt.Errorf("get GCS object attributes: %w", err)
-	}
-
-	// When local and remote hashes match, return cached data.
-	// An object without a checksum (a composite object) is read every time.
 	r.mu.Lock()
-	cached, cachedMD5 := r.cache, r.md5
+	cached, held := r.cache, r.generation
 	r.mu.Unlock()
 
-	if len(cachedMD5) > 0 && bytes.Equal(attrs.MD5, cachedMD5) {
-		return cached, nil
+	if held > 0 {
+		obj = obj.If(storage.Conditions{GenerationNotMatch: held})
 	}
 
-	// When cache is outdated download file and create Reader to read from it.
 	reader, err := obj.NewReader(ctx)
 	if err != nil {
+		if held > 0 && isNotModified(err) {
+			return cached, nil
+		}
+
 		return nil, fmt.Errorf("open GCS object reader: %w", err)
 	}
 	defer func() { _ = reader.Close() }()
 
+	if held > 0 && reader.Attrs.Generation == held {
+		// a server that ignores the precondition: the body is not read
+		return cached, nil
+	}
+
 	// Read all contents from the Reader.
-	content, err := io.ReadAll(reader)
+	content, err := boundedio.Read(reader, shared.MaxBodyBytes)
 	if err != nil {
 		return nil,
 			fmt.Errorf(
@@ -107,15 +110,21 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 			)
 	}
 
-	// Update Cache along with its hash.
-	md5Hash := md5.Sum(content) //nolint:gosec // md5 is the checksum the GCS API reports, not a security use
-
+	// Update the cache along with its generation. A server that gives no generation leaves nothing to compare, so the
+	// object is read again every time.
 	r.mu.Lock()
 	r.cache = content
-	r.md5 = md5Hash[:]
+	r.generation = reader.Attrs.Generation
 	r.mu.Unlock()
 
 	return content, nil
+}
+
+// isNotModified tells that the error is the answer 304 of a conditional read.
+func isNotModified(err error) bool {
+	apiErr, ok := errors.AsType[*googleapi.Error](err)
+
+	return ok && apiErr.Code == http.StatusNotModified
 }
 
 // handle returns the object handle, creating the client on first use.

@@ -35,7 +35,7 @@ func TestRetriever_DrainsTheBodyOfAnErrorStatus(t *testing.T) {
 	t.Parallel()
 
 	body := &closeTracker{Reader: strings.NewReader(strings.Repeat("x", 4096)), leftAtClose: -1}
-	r := &githubretriever.Retriever{RepositorySlug: "o/r", Branch: "main", FilePath: "flags.yaml"}
+	r := &githubretriever.Retriever{RepositorySlug: "o/r", Branch: "main", FilePath: flagsFile}
 	r.SetHTTPClient(trackerClient{body})
 
 	_, err := r.Retrieve(t.Context())

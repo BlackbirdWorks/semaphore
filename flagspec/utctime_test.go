@@ -19,6 +19,9 @@ const (
 	utcNoZone = "2026-01-02T03:04:05"
 	utcDay    = "2026-01-02"
 
+	utcOffsetZulu  = "2026-01-02T01:04:05Z"
+	utcDayMidnight = "2026-01-02T00:00:00Z"
+
 	utcFirstYear = "0000-01-01T00:00:00Z"
 	errNotADate  = "not a date"
 )
@@ -48,13 +51,13 @@ func TestParse(t *testing.T) {
 		wantErr string
 	}{
 		{name: "zulu", text: utcZulu, want: utcZulu},
-		{name: "offset", text: utcOffset, want: "2026-01-02T01:04:05Z"},
+		{name: "offset", text: utcOffset, want: utcOffsetZulu},
 		{name: "fraction and offset", text: "2026-01-02T03:04:05.25-05:30", want: "2026-01-02T08:34:05.25Z"},
 		{name: "no zone", text: utcNoZone, want: utcZulu},
 		{name: "no zone fraction", text: "2026-01-02T03:04:05.123456789", want: "2026-01-02T03:04:05.123456789Z"},
 		{name: "space", text: "2026-01-02 03:04:05", want: utcZulu},
 		{name: "space and zone is refused as before", text: "2026-01-02 03:04:05+01:00", wantErr: errNotADate},
-		{name: "date", text: utcDay, want: "2026-01-02T00:00:00Z"},
+		{name: "date", text: utcDay, want: utcDayMidnight},
 		{name: "epoch", text: "1767323045", wantErr: `not a date: "1767323045"`},
 		{name: "no text", text: "", wantErr: `not a date: ""`},
 		{name: "month 13", text: "2026-13-02", wantErr: `not a date: "2026-13-02"`},
@@ -162,9 +165,9 @@ func TestUTCTime_UnmarshalTOML(t *testing.T) {
 		want    string
 		wantErr string
 	}{
-		{name: "offset date-time", raw: utcOffset, want: "2026-01-02T01:04:05Z"},
+		{name: "offset date-time", raw: utcOffset, want: utcOffsetZulu},
 		{name: "local date-time", raw: utcNoZone, want: utcZulu},
-		{name: "local date", raw: utcDay, want: "2026-01-02T00:00:00Z"},
+		{name: "local date", raw: utcDay, want: utcDayMidnight},
 		{name: "time of day", raw: "12:00:30.5", want: "0000-01-01T12:00:30.5Z"},
 		{name: "basic string", raw: `"2026-01-02 03:04:05"`, want: utcZulu},
 		{name: "lower case t and z", raw: "2026-01-02t03:04:05z", want: utcZulu},
@@ -217,7 +220,7 @@ func TestUTCTime_UnmarshalErrors(t *testing.T) {
 	}
 
 	for name, text := range map[string]string{
-		"a number":       "when: 1767323045",
+		nameANumber:      "when: 1767323045",
 		"a sequence":     "when: [2026-01-02]",
 		"a boolean":      "when: true",
 		"bad text":       "when: yesterday",

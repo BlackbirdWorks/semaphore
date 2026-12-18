@@ -72,6 +72,9 @@ type View struct {
 	// tracing are the providers of that span; not enabled means the global tracer provider of the process.
 	tracing tracing.Providers
 	byName  map[string]*viewGroup
+	// lookups is the one group that serves lookup segments, nil when two or more groups serve them or none: a view with
+	// snapshot groups beside it still asks one resolver.
+	lookups *viewGroup
 	groups  []*viewGroup
 	// traced is true when the relay exports traces: only then is the lookup step a span.
 	traced bool
@@ -286,7 +289,16 @@ func newSegmentView(bindings map[string]*segBinding) (*View, map[string]segment.
 		return nil, nil
 	}
 
+	if only := lookupGroups(view.groups); len(only) == 1 {
+		view.lookups = only[0]
+	}
+
 	return view, live
+}
+
+// lookupGroups is the groups that serve lookup segments.
+func lookupGroups(groups []*viewGroup) []*viewGroup {
+	return slices.DeleteFunc(slices.Clone(groups), func(g *viewGroup) bool { return len(g.lookups) == 0 })
 }
 
 func (g *viewGroup) first() string {
@@ -366,8 +378,8 @@ func (v *View) Contains(ctx context.Context, lookups []segment.Lookup) error {
 		return nil
 	}
 
-	if len(v.groups) == 1 && v.serveAll(lookups) {
-		err := v.groups[0].bind.res.Contains(ctx, lookups)
+	if v.lookups != nil && v.serveAll(lookups) {
+		err := v.lookups.bind.res.Contains(ctx, lookups)
 		if err != nil {
 			return fmt.Errorf("segment lookups: %w", err)
 		}

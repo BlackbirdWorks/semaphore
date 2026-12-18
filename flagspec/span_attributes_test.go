@@ -40,7 +40,7 @@ func TestUnmarshalFlags_SpanAttributesUnknownKey(t *testing.T) {
 		},
 		{name: "an empty block", format: frozenYAML, body: "f:\n  spanAttributes:\n"},
 		{name: "an empty mapping", format: frozenYAML, body: "f:\n  spanAttributes: {}\n"},
-		{name: "null", format: "json", body: `{"f":{"spanAttributes":null}}`},
+		{name: textNull, format: "json", body: `{"f":{"spanAttributes":null}}`},
 		{
 			name: "the keys are case sensitive", format: frozenYAML,
 			body:        "f:\n  spanAttributes:\n    RequestHeaders: [x]\n",

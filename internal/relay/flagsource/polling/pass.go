@@ -254,7 +254,7 @@ func eventOf(unt *unit, files map[string]*entry) (flagsource.Event, string) {
 
 		return event, signature(
 			"u",
-			identOf(unt.ent.body, unt.marker),
+			unt.ent.ident(unt.marker),
 			string(event.Reason),
 			event.Detail,
 			rankText(unt.rank),
@@ -269,7 +269,7 @@ func eventOf(unt *unit, files map[string]*entry) (flagsource.Event, string) {
 		Modified: unt.modified,
 		Rank:     unt.rank,
 	}
-	parts := []string{"s", identOf(unt.ent.body, unt.marker), rankText(unt.rank), timeText(unt.modified)}
+	parts := []string{"s", unt.ent.ident(unt.marker), rankText(unt.rank), timeText(unt.modified)}
 
 	var (
 		firstProblem *flagsource.Event
@@ -308,19 +308,19 @@ func eventOf(unt *unit, files map[string]*entry) (flagsource.Event, string) {
 			event.Files,
 			flagsource.File{Ref: loc.ref, Kind: loc.kind, Marker: ent.marker(), Bytes: ent.body, Modified: modified},
 		)
-		parts = append(parts, loc.ref.String(), identOf(ent.body, ent.marker()), timeText(modified))
+		parts = append(parts, loc.ref.String(), ent.ident(ent.marker()), timeText(modified))
 	}
 
 	if firstProblem != nil && len(event.Files) == 0 {
 		// none of the files could be read: nothing of the flag set file is new
 		if firstProblem.Reason == flagsource.ReasonTimeout {
 			return *firstProblem, signature(
-				"u", identOf(unt.ent.body, unt.marker), string(firstProblem.Reason), firstFile,
+				"u", unt.ent.ident(unt.marker), string(firstProblem.Reason), firstFile,
 			)
 		}
 
 		return *firstProblem, signature(
-			"u", identOf(unt.ent.body, unt.marker), string(firstProblem.Reason), firstProblem.Detail,
+			"u", unt.ent.ident(unt.marker), string(firstProblem.Reason), firstProblem.Detail,
 		)
 	}
 
@@ -612,7 +612,7 @@ func (s *lane) units(
 
 		unt.marker = cmp.Or(unt.marker, ent.etag)
 
-		file, err := flagsource.DecodeSetFile(ent.body)
+		file, err := ent.setFile()
 		if err != nil {
 			// the consumer decodes the file too and reports the problem; the source has nothing to resolve
 			continue

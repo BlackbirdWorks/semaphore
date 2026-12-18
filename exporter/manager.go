@@ -264,10 +264,13 @@ func (m *exportManager[T]) onDrop(_ int64) {
 // reportDrops logs (at most once every dropLogInterval) that events are being dropped. It runs in
 // its own goroutine so that a slow or blocked log sink never delays the callers.
 func (m *exportManager[T]) reportDrops() {
+	stopCtx, cancel := ctxwait.WithStop(context.Background(), m.stopCh)
+	defer cancel()
+
 	for {
 		select {
 		case <-m.dropSignal:
-		case <-m.stopCh:
+		case <-stopCtx.Done():
 			return
 		}
 
@@ -278,12 +281,7 @@ func (m *exportManager[T]) reportDrops() {
 			slog.Int64("totalDroppedEvents", m.DroppedEvents()),
 		)
 
-		timer := time.NewTimer(dropLogInterval)
-		select {
-		case <-timer.C:
-		case <-m.stopCh:
-			timer.Stop()
-
+		if ctxwait.Sleep(stopCtx, dropLogInterval) != nil {
 			return
 		}
 	}
