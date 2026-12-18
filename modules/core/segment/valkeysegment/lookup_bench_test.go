@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
@@ -110,5 +111,27 @@ func BenchmarkEvaluationOneLookup(b *testing.B) {
 				require.NoError(b, res.Contains(context.Background(), lookups))
 			}
 		})
+	}
+}
+
+// BenchmarkContainsCluster is one call of one set lookup on a cluster client: one transaction, so one group. The
+// recorder in front of the client counts what it sends and is the same before and after any change.
+func BenchmarkContainsCluster(b *testing.B) {
+	srv := loaded(b)
+
+	client, err := valkey.NewClient(*srv.clientOption())
+	require.NoError(b, err)
+	b.Cleanup(client.Close)
+
+	prov, err := valkeysegment.New(&recorder{Client: client, mode: valkey.ClientModeCluster}, atomicOptions(nil))
+	require.NoError(b, err)
+
+	lookups := []segment.Lookup{lk(segBeta, idAlice)}
+	ctx := context.Background()
+
+	b.ReportAllocs()
+
+	for b.Loop() {
+		require.NoError(b, prov.Contains(ctx, lookups))
 	}
 }
