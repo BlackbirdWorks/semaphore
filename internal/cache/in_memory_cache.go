@@ -64,7 +64,7 @@ func (fc *InMemoryCache) Init(ctx context.Context, flags map[string]dto.DTO) {
 	for key, flagDto := range flags {
 		flagToAdd := flagDto.Convert()
 
-		err := flagToAdd.IsValid(fc.Service)
+		err := flagToAdd.IsValidContext(ctx, fc.Service)
 		if err == nil {
 			cache[key] = &flagToAdd
 		} else {
@@ -77,7 +77,7 @@ func (fc *InMemoryCache) Init(ctx context.Context, flags map[string]dto.DTO) {
 }
 
 func (fc *InMemoryCache) addFlag(ctx context.Context, key string, value *flagdef.InternalFlag) {
-	err := value.IsValid(fc.Service)
+	err := value.IsValidContext(ctx, fc.Service)
 	if err == nil {
 		fc.Flags[key] = value
 	} else {

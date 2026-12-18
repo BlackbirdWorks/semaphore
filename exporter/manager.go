@@ -92,9 +92,6 @@ type exportManager[T ExportableEvent] struct {
 	// dropSignal wakes up reportDrops, which writes the warning outside of the callers.
 	dropSignal chan struct{}
 	stopCh     chan struct{}
-	// stopCtx ends when stopCh is closed: it bounds the waits that must end with the manager.
-	stopCtx    context.Context
-	stopCancel context.CancelFunc
 	eventStore EventStore[T]
 	flushEnded chan struct{}
 	logger     *slog.Logger
@@ -176,14 +173,10 @@ func NewManager[T ExportableEvent](exporters []Config,
 		exporterCleanQueueInterval = DefaultExporterCleanQueueInterval
 	}
 
-	stopCtx, stopCancel := context.WithCancel(context.Background())
-
 	mgr := &exportManager[T]{
 		logger:     nilguard.LoggerOrDiscard(logger),
 		flushEnded: make(chan struct{}),
 		stopCh:     make(chan struct{}),
-		stopCtx:    stopCtx,
-		stopCancel: stopCancel,
 		dropSignal: make(chan struct{}, 1),
 	}
 
@@ -271,10 +264,13 @@ func (m *exportManager[T]) onDrop(_ int64) {
 // reportDrops logs (at most once every dropLogInterval) that events are being dropped. It runs in
 // its own goroutine so that a slow or blocked log sink never delays the callers.
 func (m *exportManager[T]) reportDrops() {
+	stopCtx, cancel := ctxwait.WithStop(context.Background(), m.stopCh)
+	defer cancel()
+
 	for {
 		select {
 		case <-m.dropSignal:
-		case <-m.stopCh:
+		case <-stopCtx.Done():
 			return
 		}
 
@@ -285,7 +281,7 @@ func (m *exportManager[T]) reportDrops() {
 			slog.Int64("totalDroppedEvents", m.DroppedEvents()),
 		)
 
-		if ctxwait.Sleep(m.stopCtx, dropLogInterval) != nil {
+		if ctxwait.Sleep(stopCtx, dropLogInterval) != nil {
 			return
 		}
 	}
@@ -625,7 +621,6 @@ func (m *exportManager[T]) Stop(ctx context.Context) error {
 
 	if !already {
 		close(m.stopCh)
-		m.stopCancel()
 	}
 
 	var errs []error

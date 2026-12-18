@@ -25,9 +25,6 @@ type Client struct {
 	retrieverManager          *retrievermanager.Manager
 	// eventWorkerStop is closed by Close to ask the worker to drain the queue and exit.
 	eventWorkerStop chan struct{}
-	// eventWorkerStopCtx ends with eventWorkerStop: it bounds the waits that must end with the worker.
-	eventWorkerStopCtx    context.Context
-	eventWorkerStopCancel context.CancelFunc
 	// evaluationService owns the caches of the flag evaluation (parsed queries, scheduled rollouts, ...).
 	// It is created with the client, shared by the cache that validates the flags and by the
 	// evaluations, and released by Close.
@@ -243,7 +240,6 @@ func (g *Client) CloseWithContext(ctx context.Context) {
 
 		if g.eventWorkerStop != nil {
 			close(g.eventWorkerStop)
-			g.eventWorkerStopCancel()
 		}
 	})
 	g.evalExporterWg.Wait()

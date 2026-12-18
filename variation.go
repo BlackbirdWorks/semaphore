@@ -414,7 +414,6 @@ func (g *Client) startEventWorker(ctx context.Context) {
 
 	g.eventQueue = make(chan *exporter.FeatureEvent, size)
 	g.eventWorkerStop = make(chan struct{})
-	g.eventWorkerStopCtx, g.eventWorkerStopCancel = context.WithCancel(context.Background())
 
 	g.dropSignal = make(chan struct{}, 1)
 	// the workers outlive the initialization: they keep the values of ctx but not its cancellation
@@ -522,10 +521,13 @@ func (g *Client) reportDrops(ctx context.Context) {
 	// the warnings outlive the initialization, so they keep the values of ctx but not its cancellation.
 	logCtx := context.WithoutCancel(ctx)
 
+	stopCtx, cancel := ctxwait.WithStop(logCtx, g.eventWorkerStop)
+	defer cancel()
+
 	for {
 		select {
 		case <-g.dropSignal:
-		case <-g.eventWorkerStop:
+		case <-stopCtx.Done():
 			return
 		}
 
@@ -533,7 +535,7 @@ func (g *Client) reportDrops(ctx context.Context) {
 			logCtx, "the exporters are not keeping up, evaluation events are dropped (drop-newest)",
 			slog.Int64("totalDroppedEvents", g.droppedEvents.Load()))
 
-		if ctxwait.Sleep(g.eventWorkerStopCtx, dropLogInterval) != nil {
+		if ctxwait.Sleep(stopCtx, dropLogInterval) != nil {
 			return
 		}
 	}

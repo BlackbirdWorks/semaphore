@@ -1,6 +1,7 @@
 package flagdef
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"iter"
@@ -336,6 +337,12 @@ func anyUnservable(items iter.Seq[any]) error {
 // are garbage collected, so validating the flags of a configuration load is what keeps
 // their queries cached across reloads.
 func (f *InternalFlag) IsValid(svc *Service) error {
+	return f.IsValidContext(context.Background(), svc)
+}
+
+// IsValidContext is [InternalFlag.IsValid] for a caller that has a context: the warnings of the validation are logged
+// with that context.
+func (f *InternalFlag) IsValidContext(ctx context.Context, svc *Service) error {
 	if len(f.GetVariations()) == 0 {
 		return errNoVariationAvailable
 	}
@@ -372,7 +379,7 @@ func (f *InternalFlag) IsValid(svc *Service) error {
 		return wrapSegmentError(err, "defaultRule")
 	}
 
-	held, err := f.validateRules(svc)
+	held, err := f.validateRules(ctx, svc)
 	if err != nil {
 		return err
 	}
@@ -744,7 +751,7 @@ func (f *InternalFlag) isExperimentationOver(evaluationDate time.Time) bool {
 
 // validateRules validates the rules (not the default one) and returns the resolved query of their nikunjy queries,
 // which the caller holds until the rules point to them.
-func (f *InternalFlag) validateRules(svc *Service) ([]*ResolvedQuery, error) {
+func (f *InternalFlag) validateRules(ctx context.Context, svc *Service) ([]*ResolvedQuery, error) {
 	const isDefaultRule = false
 
 	ruleNames := map[string]any{}
@@ -761,7 +768,7 @@ func (f *InternalFlag) validateRules(svc *Service) ([]*ResolvedQuery, error) {
 			return nil, wrapSegmentError(err, ruleLabel(i, rule))
 		}
 
-		svc.warnUndefinedSegments(rule, i, evaluatorOfResolved(held[i]))
+		svc.warnUndefinedSegments(ctx, rule, i, evaluatorOfResolved(held[i]))
 
 		// Check if we have duplicated rule name
 		if _, ok := ruleNames[rule.GetName()]; ok && rule.GetName() != "" {
