@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -763,10 +764,7 @@ func (m *Memory) takeLost(operation string) error {
 }
 
 func (m *Memory) sorted(ref *store.Ref) []string {
-	out := make([]string, 0, len(m.members[ref.Key]))
-	for id := range m.members[ref.Key] {
-		out = append(out, id)
-	}
+	out := slices.AppendSeq(make([]string, 0, len(m.members[ref.Key])), maps.Keys(m.members[ref.Key]))
 
 	slices.Sort(out)
 

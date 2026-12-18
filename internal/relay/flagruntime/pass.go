@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"regexp"
 	"slices"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
@@ -393,12 +392,9 @@ func (st *stage) collectInvalid(
 	}
 }
 
-// nameRule is the rule of a flag set name (the same as the validation of the documents).
-var nameRule = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
-
 // routable says whether the name and every API key of an entry are valid, so its keys can be routed.
 func routable(entry *flagspec.FlagSet) bool {
-	return nameRule.MatchString(entry.Name) && !slices.Contains(entry.APIKeys, "")
+	return flagspec.ValidName(entry.Name) && !slices.Contains(entry.APIKeys, "")
 }
 
 // resolveKeys gives every API key to one flag set. A key held by several flag sets stays with the flag set that

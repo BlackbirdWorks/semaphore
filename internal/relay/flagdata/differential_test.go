@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	jsonv2 "encoding/json/v2"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"path"
@@ -223,12 +224,7 @@ func outcomeOf(t *testing.T, tcase *corpusCase, mode loadMode) outcome {
 func describe(t *testing.T, out, detail *strings.Builder, runtime *flagruntime.Runtime) {
 	t.Helper()
 
-	names := make([]string, 0, len(runtime.Status.Objects))
-	for name := range runtime.Status.Objects {
-		names = append(names, name)
-	}
-
-	slices.Sort(names)
+	names := slices.Sorted(maps.Keys(runtime.Status.Objects))
 
 	for _, name := range names {
 		// the checksum is in the name of a flags object, and the set document is told by its flags
@@ -241,12 +237,7 @@ func describe(t *testing.T, out, detail *strings.Builder, runtime *flagruntime.R
 		_, _ = out.WriteString("object " + string(encoded) + "\n")
 	}
 
-	sets := make([]string, 0, len(runtime.FlagSets))
-	for name := range runtime.FlagSets {
-		sets = append(sets, name)
-	}
-
-	slices.Sort(sets)
+	sets := slices.Sorted(maps.Keys(runtime.FlagSets))
 
 	for _, name := range sets {
 		describeSet(t, out, detail, name, runtime.FlagSets[name])
@@ -259,12 +250,7 @@ func describeSet(t *testing.T, out, detail *strings.Builder, name string, set *f
 
 	fmt.Fprintf(out, "flagset %s flags=%d\n", name, len(set.Flags))
 
-	flags := make([]string, 0, len(set.Flags))
-	for flag := range set.Flags {
-		flags = append(flags, flag)
-	}
-
-	slices.Sort(flags)
+	flags := slices.Sorted(maps.Keys(set.Flags))
 
 	all := sha256.New()
 

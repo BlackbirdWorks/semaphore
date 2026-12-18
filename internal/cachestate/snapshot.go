@@ -1,6 +1,7 @@
 package cachestate
 
 import (
+	"maps"
 	"slices"
 	"time"
 
@@ -63,10 +64,7 @@ type Snapshot struct {
 
 // Names returns the object names in sorted order.
 func (s *Snapshot) Names() []string {
-	names := make([]string, 0, len(s.Objects))
-	for name := range s.Objects {
-		names = append(names, name)
-	}
+	names := slices.AppendSeq(make([]string, 0, len(s.Objects)), maps.Keys(s.Objects))
 
 	slices.Sort(names)
 

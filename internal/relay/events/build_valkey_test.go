@@ -223,7 +223,14 @@ func TestBuilder_ValkeyExporter_UnreachableStore(t *testing.T) {
 	t.Cleanup(func() { assert.NoError(t, built[0].Closer.Close()) })
 
 	used := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
-	record := exporter.NewUsageEvent("s", "f", 1, used, used, used)
+	record := exporter.NewUsageEvent(&exporter.UsageEventParams{
+		FlagSet:     "s",
+		Key:         "f",
+		Count:       1,
+		LastUsed:    used,
+		WindowStart: used,
+		WindowEnd:   used,
+	})
 
 	err = built[0].Config.Exporter.Export(context.Background(), []exporter.ExportableEvent{record})
 	require.Error(t, err)

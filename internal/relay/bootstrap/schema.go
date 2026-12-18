@@ -10,6 +10,7 @@ import (
 
 	"github.com/invopop/jsonschema"
 
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -69,7 +70,7 @@ func restrictNamedMaps(root *jsonschema.Schema) {
 	config := root.Definitions["Config"]
 
 	if name, ok := root.Definitions["Listener"].Properties.Get("name"); ok {
-		name.Pattern = nameRE.String()
+		name.Pattern = flagspec.NamePattern
 	}
 
 	for _, key := range []string{"connections", "exporters", "notifiers"} {
@@ -79,7 +80,7 @@ func restrictNamedMaps(root *jsonschema.Schema) {
 		}
 
 		prop.PropertyNames = &jsonschema.Schema{
-			Pattern: nameRE.String(),
+			Pattern: flagspec.NamePattern,
 			Not:     &jsonschema.Schema{Const: "default"},
 		}
 	}

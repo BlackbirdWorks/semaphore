@@ -238,7 +238,7 @@ func validateStatic(probs *problems, owner entry, path string, seg *SegmentDefin
 }
 
 func validateDynamic(probs *problems, owner entry, path string, seg *SegmentDefinition) {
-	if !validName(seg.Connection) {
+	if !ValidName(seg.Connection) {
 		probs.addf(
 			owner,
 			CodeInvalidName,

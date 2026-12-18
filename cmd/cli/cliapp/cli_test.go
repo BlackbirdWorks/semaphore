@@ -13,7 +13,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pterm/pterm"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -119,7 +118,7 @@ func TestCmdExist(t *testing.T) {
 
 			code := cliapp.Main(t.Context(), tt.args, &stdout, &stderr, noEnv, cliapp.Build{Version: localDevVersion})
 			assert.Equal(t, 0, code, stderr.String())
-			assert.Equal(t, tt.wantOut, pterm.RemoveColorFromString(stdout.String()))
+			assert.Equal(t, tt.wantOut, stdout.String())
 		})
 	}
 }
@@ -212,7 +211,7 @@ func TestConfigCommandsAreRegistered(t *testing.T) {
 			code := cliapp.Main(t.Context(), tt.args, &stdout, &stderr, noEnv, cliapp.Build{Version: localDevVersion})
 			assert.Equal(t, 0, code, stderr.String())
 			assert.Empty(t, stderr.String())
-			assert.Contains(t, pterm.RemoveColorFromString(stdout.String()), tt.wantOut)
+			assert.Contains(t, stdout.String(), tt.wantOut)
 		})
 	}
 }
@@ -286,7 +285,7 @@ func runCLIClean(t *testing.T, extraEnv []string, args ...string) (string, strin
 		require.NoError(t, err)
 	}
 
-	return pterm.RemoveColorFromString(stdout.String()), pterm.RemoveColorFromString(stderr.String()), code
+	return stdout.String(), stderr.String(), code
 }
 
 // jsonDoc is the shape of what the whole-process tests read from stdout.
@@ -564,8 +563,8 @@ func TestMainInjectedStreamsAndErrors(t *testing.T) {
 				noEnv,
 				cliapp.Build{Version: localDevVersion},
 			)
-			cleanOut := pterm.RemoveColorFromString(stdout.String())
-			cleanErr := pterm.RemoveColorFromString(stderr.String())
+			cleanOut := stdout.String()
+			cleanErr := stderr.String()
 
 			assert.Equal(t, tt.wantExit, code)
 			assert.Contains(t, cleanErr, tt.wantStderr)

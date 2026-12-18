@@ -27,7 +27,6 @@ import (
 	"github.com/aws/smithy-go/tracing"
 
 	"github.com/blackbirdworks/semaphore/internal/connection/internal/lease"
-	"github.com/blackbirdworks/semaphore/pkgs/awsbody"
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/tlsroots"
 	reltracing "github.com/blackbirdworks/semaphore/pkgs/tracing"
@@ -503,9 +502,7 @@ func (f *Factory) build(
 		return aws.Config{}, nil, err
 	}
 
-	// every client built from the configuration, the STS clients of assumeRole included, hides WriteTo of its request
-	// bodies: see pkgs/awsbody
-	cfg := awsbody.Config(&aws.Config{Region: com.Region, HTTPClient: choice.client})
+	cfg := aws.Config{Region: com.Region, HTTPClient: choice.client}
 
 	switch {
 	case usesChain(&com.Credentials):

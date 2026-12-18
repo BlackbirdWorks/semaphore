@@ -7,9 +7,10 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/dustin/go-humanize"
 	"github.com/invopop/jsonschema"
 	"gopkg.in/yaml.v3"
+
+	"github.com/blackbirdworks/semaphore/pkgs/bytesize"
 )
 
 // byteSizePattern is the string form of a [ByteSize]: a number and an optional unit, such as "1MiB" or "64KiB".
@@ -34,7 +35,7 @@ func (b *ByteSize) UnmarshalYAML(node *yaml.Node) error {
 		return fmt.Errorf("%w: write it as a string such as \"64KiB\"", ErrInvalidByteSize)
 	}
 
-	size, err := humanize.ParseBytes(node.Value)
+	size, err := bytesize.Parse(node.Value)
 	if err != nil || size > math.MaxInt64 || !byteSizeRE.MatchString(node.Value) {
 		return fmt.Errorf(
 			"%w: expected a size such as \"64KiB\", with a fraction only above the byte",

@@ -100,7 +100,14 @@ func roundTrip(t *testing.T, srv *segmenttest.Server) {
 	t.Helper()
 
 	rec := func(set, key string, count int64, used time.Time) exporter.ExportableEvent {
-		return exporter.NewUsageEvent(set, key, count, used, used.Add(-time.Minute), used)
+		return exporter.NewUsageEvent(&exporter.UsageEventParams{
+			FlagSet:     set,
+			Key:         key,
+			Count:       count,
+			LastUsed:    used,
+			WindowStart: used.Add(-time.Minute),
+			WindowEnd:   used,
+		})
 	}
 
 	exp := &valkeyexporter.Exporter{

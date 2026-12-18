@@ -185,7 +185,14 @@ func TestBuilder_PostgresExporter_UnreachableDatabase(t *testing.T) {
 	t.Cleanup(func() { assert.NoError(t, built[0].Closer.Close()) })
 
 	used := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
-	record := exporter.NewUsageEvent("s", "f", 1, used, used, used)
+	record := exporter.NewUsageEvent(&exporter.UsageEventParams{
+		FlagSet:     "s",
+		Key:         "f",
+		Count:       1,
+		LastUsed:    used,
+		WindowStart: used,
+		WindowEnd:   used,
+	})
 
 	err = built[0].Config.Exporter.Export(t.Context(), []exporter.ExportableEvent{record})
 	require.ErrorIs(t, err, store.ErrUnavailable)
@@ -211,7 +218,14 @@ func TestBuilder_PostgresExporter_BadURI(t *testing.T) {
 	used := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
 
 	err = built[0].Config.Exporter.Export(t.Context(),
-		[]exporter.ExportableEvent{exporter.NewUsageEvent("s", "f", 1, used, used, used)})
+		[]exporter.ExportableEvent{exporter.NewUsageEvent(&exporter.UsageEventParams{
+			FlagSet:     "s",
+			Key:         "f",
+			Count:       1,
+			LastUsed:    used,
+			WindowStart: used,
+			WindowEnd:   used,
+		})})
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), "s3cret-pg-pass")
 }
@@ -313,7 +327,14 @@ func TestBuilder_PostgresExporter_DialsBuildTimeURI(t *testing.T) {
 	used := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
 
 	err = built[0].Config.Exporter.Export(t.Context(),
-		[]exporter.ExportableEvent{exporter.NewUsageEvent("s", "f", 1, used, used, used)})
+		[]exporter.ExportableEvent{exporter.NewUsageEvent(&exporter.UsageEventParams{
+			FlagSet:     "s",
+			Key:         "f",
+			Count:       1,
+			LastUsed:    used,
+			WindowStart: used,
+			WindowEnd:   used,
+		})})
 	require.Error(t, err, "the listener is not a database")
 
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)

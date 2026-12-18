@@ -1,4 +1,7 @@
-package awsbody_test
+// Package awsanswer is a fake AWS endpoint that answers a request before it has read the whole body, and the
+// operations to send to it. It exists to guard one thing: the AWS SDK keeps the connection of a request whose answer
+// arrived before the body was fully sent (aws/smithy-go issue 719, fixed in smithy-go v1.31.2).
+package awsanswer
 
 import (
 	"bytes"
@@ -16,27 +19,23 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
-	"github.com/aws/aws-sdk-go-v2/credentials"
 	"github.com/aws/smithy-go/middleware"
-	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/blackbirdworks/semaphore/pkgs/awsbody"
 )
 
 const (
-	bodySize   = 256 << 10
-	calls      = 3
-	eventually = 10 * time.Second
-	tick       = time.Millisecond
-	region     = "us-east-1"
+	// BodySize is the size of the request body of every scenario.
+	BodySize    = 256 << 10
+	drainBuffer = 32 << 10
+	eventually  = 10 * time.Second
+	tick        = time.Millisecond
 )
 
-// rig is a server that answers a request only after the client has read the last byte of the request body, and a
+// Rig is a server that answers a request only after the client has read the last byte of the request body, and a
 // client whose request body holds back the last read of net/http (the one that looks for more bytes after the body
 // was sent) until the SDK has closed the body, which it does when the response has arrived. That is the order that
 // smithy-go gets with a server that is quicker than the client, made certain.
-type rig struct {
+type Rig struct {
 	server      *httptest.Server
 	gate        atomic.Pointer[gate]
 	connections atomic.Int32
@@ -58,11 +57,12 @@ func (g *gate) bodySent() { g.sendOnce.Do(func() { close(g.sent) }) }
 
 func (g *gate) release() { g.openOnce.Do(func() { close(g.open) }) }
 
-// newRig starts a server that answers every request with status 200, the content type and the body given.
-func newRig(t *testing.T, contentType, response string) *rig {
+// NewRig starts a server that answers every request with status 200, the content type and the body given.
+func NewRig(t *testing.T, contentType, response string) *Rig {
 	t.Helper()
 
-	harness := &rig{}
+	harness := &Rig{}
+	harness.gate.Store(newGate())
 	harness.server = httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		select {
 		case <-harness.gate.Load().sent:
@@ -82,7 +82,14 @@ func newRig(t *testing.T, contentType, response string) *rig {
 			flusher.Flush()
 		}
 
-		_, _ = io.Copy(io.Discard, r.Body)
+		buf := make([]byte, drainBuffer)
+
+		for {
+			_, err := r.Body.Read(buf)
+			if err != nil {
+				break
+			}
+		}
 	}))
 	harness.server.Config.ConnState = func(_ net.Conn, state http.ConnState) {
 		if state == http.StateNew {
@@ -95,8 +102,19 @@ func newRig(t *testing.T, contentType, response string) *rig {
 	return harness
 }
 
-// config is the configuration of a client of the rig, with or without the middleware under test.
-func (rg *rig) config(hardened bool) aws.Config {
+// Connections is the number of connections the clients of the rig have opened.
+func (rg *Rig) Connections() int32 { return rg.connections.Load() }
+
+// WaitIdle waits until the connection of the last call is back in the pool of the transport (a read waits on it).
+func (rg *Rig) WaitIdle(t *testing.T) {
+	t.Helper()
+
+	require.Eventually(t, func() bool { return rg.waitingRead.Load() > 0 }, eventually, tick)
+}
+
+// Apply points the configuration at the rig: its endpoint, a transport that holds back the end of the request body,
+// no retries and the step that opens the gate. Everything else in cfg stays as it is.
+func (rg *Rig) Apply(cfg *aws.Config) {
 	transport := &http.Transport{DialContext: func(ctx context.Context, network, addr string) (net.Conn, error) {
 		var dialer net.Dialer
 
@@ -108,22 +126,12 @@ func (rg *rig) config(hardened bool) aws.Config {
 		return &countedConn{Conn: conn, waiting: &rg.waitingRead}, nil
 	}}
 
-	cfg := aws.Config{
-		Region:       region,
-		Credentials:  credentials.NewStaticCredentialsProvider("id", "secret", ""),
-		HTTPClient:   &http.Client{Transport: &holdingTransport{base: transport, rig: rg}},
-		BaseEndpoint: aws.String(rg.server.URL),
-		Retryer:      func() aws.Retryer { return aws.NopRetryer{} },
-		APIOptions: []func(*middleware.Stack) error{func(stack *middleware.Stack) error {
-			return stack.Deserialize.Add(openGate{rig: rg}, middleware.After)
-		}},
-	}
-
-	if hardened {
-		return awsbody.Config(&cfg)
-	}
-
-	return cfg
+	cfg.HTTPClient = &http.Client{Transport: &holdingTransport{base: transport, rig: rg}}
+	cfg.BaseEndpoint = aws.String(rg.server.URL)
+	cfg.Retryer = func() aws.Retryer { return aws.NopRetryer{} }
+	cfg.APIOptions = append(cfg.APIOptions, func(stack *middleware.Stack) error {
+		return stack.Deserialize.Add(openGate{rig: rg}, middleware.After)
+	})
 }
 
 // passed returns what a read of a wrapped reader returned, as the wrapped reader returned it: [io.EOF] is compared by
@@ -158,7 +166,7 @@ func (c *countedConn) Read(buf []byte) (int, error) {
 // holdingTransport gives the body of each request to a body that holds back the read after the last byte.
 type holdingTransport struct {
 	base *http.Transport
-	rig  *rig
+	rig  *Rig
 }
 
 func (h *holdingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -227,7 +235,7 @@ func (b *holdingWriterTo) WriteTo(w io.Writer) (int64, error) {
 
 // openGate is the step that opens the gate of the attempt when the HTTP client has returned and the SDK has closed
 // the request body (it does that right after the client returns, before it reads the response).
-type openGate struct{ rig *rig }
+type openGate struct{ rig *Rig }
 
 func (openGate) ID() string { return "TestOpenGate" }
 
@@ -247,62 +255,19 @@ func (o openGate) HandleDeserialize(
 	return out, metadata, nil
 }
 
-// scenario sends one request with a body of bodySize bytes to the rig.
-type scenario struct {
-	call     func(ctx context.Context, cfg aws.Config, body []byte) error
-	name     string
-	protocol string
-	response string
+// Scenario sends one request with a body of BodySize bytes to a rig.
+type Scenario struct {
+	Call     func(ctx context.Context, cfg aws.Config, body []byte) error
+	Name     string
+	Protocol string
+	Response string
 }
 
-func scenarios() []scenario {
-	return []scenario{s3Scenario(), sqsScenario(), dynamoScenario(), kinesisScenario()}
+// Scenarios are the four operations whose bodies the SDK sends as a stream: S3 PutObject, SQS SendMessageBatch,
+// DynamoDB PutItem and Kinesis PutRecords.
+func Scenarios() []Scenario {
+	return []Scenario{s3Scenario(), sqsScenario(), dynamoScenario(), kinesisScenario()}
 }
 
-// TestConfig_KeepsTheConnectionWhenTheAnswerComesFirst sends several requests in a row to a server that answers
-// before it has the whole body. With the configuration of awsbody every call succeeds on the one connection; without
-// it net/http takes the closed body for a failed write and closes the connection, so the calls do not share one.
-// The rows without the middleware record the defect of smithy-go: when they fail, the SDK has fixed it, and this
-// package can go.
-func TestConfig_KeepsTheConnectionWhenTheAnswerComesFirst(t *testing.T) {
-	t.Parallel()
-
-	for _, tt := range scenarios() {
-		for _, hardened := range []bool{true, false} {
-			name := tt.name + " without the middleware"
-			if hardened {
-				name = tt.name + " with the middleware"
-			}
-
-			t.Run(name, func(t *testing.T) {
-				t.Parallel()
-
-				harness := newRig(t, tt.protocol, tt.response)
-				cfg := harness.config(hardened)
-				body := bytes.Repeat([]byte("x"), bodySize)
-
-				for range calls {
-					// without the middleware the call may fail with "use of closed network connection", or
-					// finish before the connection is closed: the connections are what is asserted
-					err := tt.call(t.Context(), cfg, body)
-					if hardened {
-						require.NoError(t, err)
-
-						// the connection is back in the pool of the transport when a read waits on it
-						require.Eventually(t, func() bool { return harness.waitingRead.Load() > 0 }, eventually, tick)
-					}
-				}
-
-				if hardened {
-					assert.Equal(t, int32(1), harness.connections.Load(), "one connection for every call")
-
-					return
-				}
-
-				assert.Greater(t, harness.connections.Load(), int32(1),
-					"smithy-go no longer closes the connection without the middleware: the SDK bug is fixed upstream; "+
-						"delete pkgs/awsbody and its call sites")
-			})
-		}
-	}
-}
+// Body is a request body of BodySize bytes.
+func Body() []byte { return bytes.Repeat([]byte("x"), BodySize) }

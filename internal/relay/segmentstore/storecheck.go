@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"slices"
 	"strings"
 	"sync"
@@ -82,12 +83,7 @@ func (k *storeCheck) bound() (string, int) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 
-	names := make([]string, 0, len(k.segments))
-	for name := range k.segments {
-		names = append(names, name)
-	}
-
-	slices.Sort(names)
+	names := slices.Sorted(maps.Keys(k.segments))
 
 	total := len(names)
 	if total > maxNamedSegments {

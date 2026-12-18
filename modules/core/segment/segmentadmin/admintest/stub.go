@@ -535,12 +535,7 @@ const stubPage = 2
 
 // sscan answers the members a page at a time, in order; the cursor is the index of the next member.
 func (s *Stub) sscan(key, cursor string) string {
-	members := make([]string, 0, len(s.sets[key]))
-	for member := range s.sets[key] {
-		members = append(members, member)
-	}
-
-	slices.Sort(members)
+	members := slices.Sorted(maps.Keys(s.sets[key]))
 
 	from, _ := strconv.Atoi(cursor)
 	from = min(from, len(members))
@@ -568,12 +563,7 @@ func (s *Stub) hgetall(key string) string {
 		return errWrongType
 	}
 
-	names := make([]string, 0, len(s.hashes[key]))
-	for name := range s.hashes[key] {
-		names = append(names, name)
-	}
-
-	slices.Sort(names)
+	names := slices.Sorted(maps.Keys(s.hashes[key]))
 
 	var out strings.Builder
 

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -771,10 +772,7 @@ func securityNames(operation *huma.Operation) [][]string {
 	requirements := make([][]string, 0, len(operation.Security))
 
 	for _, requirement := range operation.Security {
-		names := make([]string, 0, len(requirement))
-		for name := range requirement {
-			names = append(names, name)
-		}
+		names := slices.AppendSeq(make([]string, 0, len(requirement)), maps.Keys(requirement))
 
 		slices.Sort(names)
 

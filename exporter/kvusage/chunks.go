@@ -1,6 +1,7 @@
 package kvusage
 
 import (
+	"cmp"
 	"context"
 	"log/slog"
 	"slices"
@@ -218,7 +219,7 @@ func (s *sender) account(ctx context.Context, part *chunk, mark marker, res verd
 	s.state.lost.add(res)
 
 	if res.applied {
-		s.state.outage = cmpErr(s.state.outage, res.err)
+		s.state.outage = cmp.Or(s.state.outage, res.err)
 	}
 
 	if !res.retry {
@@ -228,7 +229,7 @@ func (s *sender) account(ctx context.Context, part *chunk, mark marker, res verd
 
 	if res.retry {
 		s.out.retry = true
-		s.out.err = cmpErr(s.out.err, res.err)
+		s.out.err = cmp.Or(s.out.err, res.err)
 	}
 }
 

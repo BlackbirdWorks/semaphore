@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/pterm/pterm"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -37,7 +36,7 @@ func TestOutput_PrintLines(t *testing.T) {
 					{Text: "Info message", Level: helper.InfoLevel},
 				},
 			},
-			expected: "INFO: Info message\n",
+			expected: "  INFO    Info message\n",
 		},
 		{
 			name: "print warning level line",
@@ -46,7 +45,7 @@ func TestOutput_PrintLines(t *testing.T) {
 					{Text: "Warning message", Level: helper.WarnLevel},
 				},
 			},
-			expected: "WARNING: Warning message\n",
+			expected: " WARNING  Warning message\n",
 		},
 		{
 			name: "print error level line",
@@ -55,7 +54,7 @@ func TestOutput_PrintLines(t *testing.T) {
 					{Text: "Error message", Level: helper.ErrorLevel},
 				},
 			},
-			expected: "ERROR: Error message\n",
+			expected: "  ERROR   Error message\n",
 		},
 		{
 			name: "print default level line",
@@ -90,14 +89,14 @@ func TestPrintFatal(t *testing.T) {
 
 	called := false
 
-	helper.PrintFatal(pterm.Error.WithWriter(&buf), func(code int) {
+	helper.PrintFatal(helper.FatalPrinter(&buf), func(code int) {
 		gotCode = code
 		called = true
 	}, errBoom)
 
 	assert.True(t, called, "the exit function should have been called")
 	assert.Equal(t, 1, gotCode)
-	assert.Equal(t, "ERROR: error executing command: boom\n", buf.String())
+	assert.Equal(t, "  ERROR   error executing command: boom\n", buf.String())
 }
 
 func TestLegacyWarner(t *testing.T) {

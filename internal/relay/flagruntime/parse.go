@@ -128,12 +128,7 @@ func parseRaw(svc *flagdef.Service, obj *Object, maxSteps int) *parsedFlags {
 		return &parsedFlags{err: fmt.Errorf("%w: %w", ErrDecode, err)}
 	}
 
-	names := make([]string, 0, len(raw))
-	for name := range raw {
-		names = append(names, name)
-	}
-
-	slices.Sort(names)
+	names := slices.Sorted(maps.Keys(raw))
 
 	out := &parsedFlags{
 		valid:  make(map[string]*flagdef.InternalFlag, len(raw)),

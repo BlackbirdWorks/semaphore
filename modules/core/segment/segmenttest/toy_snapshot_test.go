@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"maps"
 	"slices"
 	"strconv"
 	"sync"
@@ -110,10 +111,7 @@ func brokenFixture(defect string) segmenttest.SnapshotFixture {
 }
 
 func failedCases(failed map[string][]string) []string {
-	names := make([]string, 0, len(failed))
-	for name := range failed {
-		names = append(names, name)
-	}
+	names := slices.AppendSeq(make([]string, 0, len(failed)), maps.Keys(failed))
 
 	slices.Sort(names)
 

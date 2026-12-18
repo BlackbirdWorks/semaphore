@@ -8,12 +8,12 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/thejerf/slogassert"
 
 	"github.com/blackbirdworks/semaphore/internal/notification"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
 var (
@@ -44,20 +44,30 @@ func TestNotificationServiceNotify(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			handler := slogassert.New(t, slog.LevelDebug, nil)
+
+			logger, logs := slogutil.NewObserver(slog.LevelDebug)
 			mockNotifier := &notifierMock{err: tt.notifierErr}
 			c := notification.NewDispatcher([]notifier.Notifier{mockNotifier})
 
-			c.Notify(logctx.With(t.Context(), slog.New(handler)), tt.oldCache, tt.newCache)
+			c.Notify(logctx.With(t.Context(), logger), tt.oldCache, tt.newCache)
 			c.Close() // waits for the notifier goroutines
 
 			assert.Equal(t, tt.wantCalls, mockNotifier.calls.Load())
 
+			wantLogs := make([]string, 0, 1)
+
 			if tt.wantLogError {
-				handler.AssertMessage("error while calling the notifier")
+				wantLogs = append(wantLogs, "error while calling the notifier")
 			}
 
-			handler.AssertEmpty()
+			entries := logs.All()
+			gotLogs := make([]string, 0, len(entries))
+
+			for _, entry := range entries {
+				gotLogs = append(gotLogs, entry.Message)
+			}
+
+			assert.Equal(t, wantLogs, gotLogs)
 		})
 	}
 }

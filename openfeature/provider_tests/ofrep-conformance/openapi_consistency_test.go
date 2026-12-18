@@ -2,6 +2,7 @@ package ofrepconformance_test
 
 import (
 	jsonv2 "encoding/json/v2"
+	"maps"
 	"net/http"
 	"os"
 	"slices"
@@ -65,10 +66,7 @@ func text(val any) string {
 }
 
 func keysOf(from object) []string {
-	out := make([]string, 0, len(from))
-	for key := range from {
-		out = append(out, key)
-	}
+	out := slices.AppendSeq(make([]string, 0, len(from)), maps.Keys(from))
 
 	slices.Sort(out)
 

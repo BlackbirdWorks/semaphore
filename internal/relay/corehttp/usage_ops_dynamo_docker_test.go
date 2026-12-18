@@ -76,7 +76,14 @@ func opsDynamoUsageTable(tb testing.TB) (string, string) {
 	}
 
 	record := func(flag string, count int64, used time.Time) exporter.ExportableEvent {
-		return exporter.NewUsageEvent(setName, flag, count, used, used.Add(-time.Minute), used)
+		return exporter.NewUsageEvent(&exporter.UsageEventParams{
+			FlagSet:     setName,
+			Key:         flag,
+			Count:       count,
+			LastUsed:    used,
+			WindowStart: used.Add(-time.Minute),
+			WindowEnd:   used,
+		})
 	}
 
 	hour := usageEpoch().Add(-time.Hour)

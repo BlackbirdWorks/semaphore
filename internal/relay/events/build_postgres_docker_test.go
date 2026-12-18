@@ -92,7 +92,14 @@ func TestBuilder_PostgresExporter_Tracing(t *testing.T) {
 	flushCtx := logctx.With(ctx, slog.New(slog.DiscardHandler))
 
 	require.NoError(t, built[0].Config.Exporter.Export(flushCtx,
-		[]exporter.ExportableEvent{exporter.NewUsageEvent("s", "f", 1, used, used, used)}))
+		[]exporter.ExportableEvent{exporter.NewUsageEvent(&exporter.UsageEventParams{
+			FlagSet:     "s",
+			Key:         "f",
+			Count:       1,
+			LastUsed:    used,
+			WindowStart: used,
+			WindowEnd:   used,
+		})}))
 
 	var root sdktrace.ReadOnlySpan
 

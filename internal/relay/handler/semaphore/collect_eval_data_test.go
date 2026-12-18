@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"maps"
 	"math"
 	"math/big"
 	"net/http"
@@ -691,12 +692,7 @@ func dumpMap(out *strings.Builder, entries map[string]any) {
 		return
 	}
 
-	keys := make([]string, 0, len(entries))
-	for key := range entries {
-		keys = append(keys, key)
-	}
-
-	slices.Sort(keys)
+	keys := slices.Sorted(maps.Keys(entries))
 
 	_, _ = out.WriteString("map{")
 

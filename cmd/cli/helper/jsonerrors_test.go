@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/alecthomas/kong"
-	"github.com/pterm/pterm"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -340,7 +339,7 @@ func TestPrintLinesRoutesResultsToStdoutAndDiagnosticsToStderr(t *testing.T) {
 				got, other = other, got
 			}
 
-			assert.Contains(t, pterm.RemoveColorFromString(got), "the line")
+			assert.Contains(t, got, "the line")
 			assert.Empty(t, other)
 		})
 	}

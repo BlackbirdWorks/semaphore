@@ -81,28 +81,52 @@ type GitHubAppTokens struct {
 	mu      sync.Mutex
 }
 
-// NewGitHubAppTokens checks the App settings and returns the source of installation tokens for the API address
-// (the endpoint of the contents API: https://api.github.com or https://host/api/v3). now nil means the clock of the
-// module: dates from [clock.Now] and the pacing of the exchanges from [clock.Mono]; a clock that is set is read for
-// both. Its [GitHubAppTokens.Authorize] is a [Config.Authorize].
-func NewGitHubAppTokens(
-	appID, install int64, privateKey storekit.Secret, endpoint string, now func() time.Time,
-) (*GitHubAppTokens, error) {
-	if appID <= 0 || install <= 0 || privateKey.IsZero() {
+// GitHubAppConfig is what [NewGitHubAppTokens] needs: the App settings and the API address.
+type GitHubAppConfig struct {
+	// Endpoint is the endpoint of the contents API: https://api.github.com or https://host/api/v3.
+	Endpoint string
+	// PrivateKey is the PEM encoded RSA private key of the App.
+	PrivateKey storekit.Secret
+	// AppID is the id of the App.
+	AppID int64
+	// InstallationID is the id of the installation of the App.
+	InstallationID int64
+}
+
+// GitHubAppOption changes an optional setting of [NewGitHubAppTokens].
+type GitHubAppOption func(*GitHubAppTokens)
+
+// WithClock sets the clock of the tokens, read for the dates and for the pacing of the exchanges. A nil clock keeps
+// the clock of the module: dates from [clock.Now] and the pacing of the exchanges from [clock.Mono].
+func WithClock(now func() time.Time) GitHubAppOption {
+	return func(t *GitHubAppTokens) { t.now = now }
+}
+
+// NewGitHubAppTokens checks the App settings and returns the source of installation tokens for the API address of
+// the configuration. Its [GitHubAppTokens.Authorize] is a [Config.Authorize].
+func NewGitHubAppTokens(cfg GitHubAppConfig, opts ...GitHubAppOption) (*GitHubAppTokens, error) {
+	if cfg.AppID <= 0 || cfg.InstallationID <= 0 || cfg.PrivateKey.IsZero() {
 		return nil, ErrGitHubAuth
 	}
 
-	key, err := parseAppKey(privateKey.Reveal())
+	key, err := parseAppKey(cfg.PrivateKey.Reveal())
 	if err != nil {
 		return nil, err
 	}
 
-	address, err := url.Parse(endpoint + "/app/installations/" + strconv.FormatInt(install, 10) + "/access_tokens")
+	address, err := url.Parse(
+		cfg.Endpoint + "/app/installations/" + strconv.FormatInt(cfg.InstallationID, 10) + "/access_tokens",
+	)
 	if err != nil {
 		return nil, fmt.Errorf("%w: the endpoint is not an address", ErrGitHubAuth)
 	}
 
-	return &GitHubAppTokens{key: key, now: now, address: address, appID: appID}, nil
+	tokens := &GitHubAppTokens{key: key, address: address, appID: cfg.AppID}
+	for _, opt := range opts {
+		opt(tokens)
+	}
+
+	return tokens, nil
 }
 
 // tokenFlight is the exchange that is in progress. done is closed when it ended; started is the elapsed time at which

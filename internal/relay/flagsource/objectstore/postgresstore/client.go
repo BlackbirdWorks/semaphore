@@ -49,17 +49,19 @@ const (
 	applicationMax = 63
 )
 
+// The values that the startup parameters of the section take, compiled once.
+var (
+	timeoutValue         = regexp.MustCompile(`^\d{1,9}(ms|s|min|h)?$`)
+	applicationNameValue = regexp.MustCompile(`^[\x20-\x7e]{1,` + strconv.Itoa(applicationMax) + `}$`)
+)
+
 // allowedRuntimeParams are the startup parameters that the section may set, with what each one takes.
 func allowedRuntimeParams() map[string]*regexp.Regexp {
-	timeout := regexp.MustCompile(`^\d{1,9}(ms|s|min|h)?$`)
-
 	return map[string]*regexp.Regexp{
-		"application_name": regexp.MustCompile(
-			`^[\x20-\x7e]{1,` + strconv.Itoa(applicationMax) + `}$`,
-		),
-		"statement_timeout":                   timeout,
-		"lock_timeout":                        timeout,
-		"idle_in_transaction_session_timeout": timeout,
+		"application_name":                    applicationNameValue,
+		"statement_timeout":                   timeoutValue,
+		"lock_timeout":                        timeoutValue,
+		"idle_in_transaction_session_timeout": timeoutValue,
 	}
 }
 

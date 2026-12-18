@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -137,10 +138,7 @@ func (f *Fake) Members(key string) []string {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	out := make([]string, 0, len(f.sets[key]))
-	for member := range f.sets[key] {
-		out = append(out, member)
-	}
+	out := slices.AppendSeq(make([]string, 0, len(f.sets[key])), maps.Keys(f.sets[key]))
 
 	slices.Sort(out)
 
