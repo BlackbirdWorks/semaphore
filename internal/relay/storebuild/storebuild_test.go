@@ -209,7 +209,7 @@ func TestCloudConnection_Stores(t *testing.T) {
 		)
 		require.NoError(t, err)
 
-		return storebuild.GCS(t.Context(), cfg.Connections["g"].Cloud.Google, opts, tracing.Providers{})
+		return storebuild.GCS(t.Context(), cfg.Connections["g"].Cloud.Google, opts, tracing.Providers{}, nil)
 	}
 	azLoad := func(env envMap, files fileMap) (any, error) {
 		opts := options(env, files)
@@ -356,7 +356,7 @@ func TestConfigMap_WithRoundTripper(t *testing.T) {
 	require.NoError(t, err)
 
 	store, err := storebuild.ConfigMap(
-		cfg.Connections["k"].Cloud.ConfigMap, opts, tracing.Providers{}, storebuild.WithRoundTripper(network),
+		cfg.Connections["k"].Cloud.ConfigMap, opts, tracing.Providers{}, nil, storebuild.WithRoundTripper(network),
 	)
 	require.NoError(t, err)
 	t.Cleanup(store.CloseIdleConnections)
@@ -367,7 +367,7 @@ func TestConfigMap_WithRoundTripper(t *testing.T) {
 	assert.NotEmpty(t, network.Requests())
 
 	plain, err := storebuild.ConfigMap(
-		cfg.Connections["k"].Cloud.ConfigMap, opts, tracing.Providers{}, storebuild.WithRoundTripper(nil),
+		cfg.Connections["k"].Cloud.ConfigMap, opts, tracing.Providers{}, nil, storebuild.WithRoundTripper(nil),
 	)
 	require.NoError(t, err)
 	t.Cleanup(plain.CloseIdleConnections)
@@ -415,7 +415,12 @@ func TestGCS_WithRoundTripper(t *testing.T) {
 	require.NoError(t, err)
 
 	store, err := storebuild.GCS(
-		t.Context(), cfg.Connections["g"].Cloud.Google, opts, tracing.Providers{}, storebuild.WithRoundTripper(wire),
+		t.Context(),
+		cfg.Connections["g"].Cloud.Google,
+		opts,
+		tracing.Providers{},
+		nil,
+		storebuild.WithRoundTripper(wire),
 	)
 	require.NoError(t, err)
 	t.Cleanup(func() { assert.NoError(t, store.Close(context.Background())) })
@@ -429,7 +434,12 @@ func TestGCS_WithRoundTripper(t *testing.T) {
 	cfg.Connections["g"].Cloud.Google.Client = map[string]any{"proxy": "x"}
 
 	_, err = storebuild.GCS(
-		t.Context(), cfg.Connections["g"].Cloud.Google, opts, tracing.Providers{}, storebuild.WithRoundTripper(nil),
+		t.Context(),
+		cfg.Connections["g"].Cloud.Google,
+		opts,
+		tracing.Providers{},
+		nil,
+		storebuild.WithRoundTripper(nil),
 	)
 	require.ErrorIs(t, err, objectstore.ErrInvalidConfig)
 	assert.Equal(t, int32(1), wire.calls.Load())

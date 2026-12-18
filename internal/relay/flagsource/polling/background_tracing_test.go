@@ -89,7 +89,7 @@ func TestSource_Poll_TracingApartFromRequests(t *testing.T) {
 
 	src, providers, sink := tracedSource(t)
 
-	ctx, request := providers.Start(t.Context(), "test", "request", trace.SpanKindServer)
+	ctx, request := providers.Tracer().Start(t.Context(), "request", trace.WithSpanKind(trace.SpanKindServer))
 	out := make(chan flagsource.Event, 64)
 
 	require.NoError(t, src.Poll(ctx, out))
@@ -155,7 +155,7 @@ func TestSource_Refresh_TracingLinksTheRequest(t *testing.T) {
 
 	require.NoError(t, src.Refresh(t.Context()))
 
-	ctx, request := providers.Start(t.Context(), "test", "request", trace.SpanKindServer)
+	ctx, request := providers.Tracer().Start(t.Context(), "request", trace.WithSpanKind(trace.SpanKindServer))
 
 	require.NoError(t, src.Refresh(ctx))
 	request.End()
@@ -190,7 +190,7 @@ func TestSource_Poll_TracingLogLine(t *testing.T) {
 		func(store *tracedStore) { store.failList, store.failErr = true, errDown },
 		func(cfg *polling.Config) { cfg.Logger = service.Slog })
 
-	ctx, request := providers.Start(t.Context(), "test", "request", trace.SpanKindServer)
+	ctx, request := providers.Tracer().Start(t.Context(), "request", trace.WithSpanKind(trace.SpanKindServer))
 	require.Error(t, src.Poll(ctx, make(chan flagsource.Event, 8)))
 	request.End()
 

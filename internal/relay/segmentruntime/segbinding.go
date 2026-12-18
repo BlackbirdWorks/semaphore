@@ -696,7 +696,8 @@ func (b *segBinding) checkAccelerator(ctx context.Context, now time.Time, env *p
 
 	env.alive()
 
-	spanCtx, span := b.tracing.Background(ctx, tracing.ComponentSegments, acceleratorOperation)
+	spanName, spanOpts := tracing.Background(tracing.ComponentSegments, acceleratorOperation)
+	spanCtx, span := b.tracing.Tracer().Start(ctx, spanName, spanOpts...)
 	call, cancel := segment.WithBudget(spanCtx, b.pullTimeout)
 	state := b.accel.CheckAccelerator(call)
 
@@ -734,7 +735,8 @@ func (b *segBinding) probe(ctx context.Context, env *pollEnv) []error {
 
 	env.alive()
 
-	spanCtx, span := b.tracing.Background(ctx, tracing.ComponentSegments, probeOperation)
+	spanName, spanOpts := tracing.Background(tracing.ComponentSegments, probeOperation)
+	spanCtx, span := b.tracing.Tracer().Start(ctx, spanName, spanOpts...)
 	pass := span.SpanContext()
 	call, cancel := segment.WithBudget(spanCtx, b.pullTimeout)
 	err := b.initer.Init(call)
@@ -858,7 +860,8 @@ func (b *segBinding) poll(ctx context.Context, now time.Time, env *pollEnv) []er
 	metaRead := false
 
 	if len(b.holders) > 0 && (now.UnixNano() >= b.snapNext.Load() || !b.loaded()) {
-		spanCtx, span := b.tracing.Background(ctx, tracing.ComponentSegments, snapshotOperation)
+		spanName, spanOpts := tracing.Background(tracing.ComponentSegments, snapshotOperation)
+		spanCtx, span := b.tracing.Tracer().Start(ctx, spanName, spanOpts...)
 		pass := span.SpanContext()
 
 		failures := append(b.refreshMeta(spanCtx), b.refreshHolders(spanCtx, env)...)
@@ -876,7 +879,8 @@ func (b *segBinding) poll(ctx context.Context, now time.Time, env *pollEnv) []er
 	if b.versioned && b.res != nil && now.UnixNano() >= b.lookupNext.Load() {
 		env.alive()
 
-		spanCtx, span := b.tracing.Background(ctx, tracing.ComponentSegments, versionOperation)
+		spanName, spanOpts := tracing.Background(tracing.ComponentSegments, versionOperation)
+		spanCtx, span := b.tracing.Tracer().Start(ctx, spanName, spanOpts...)
 		pass := span.SpanContext()
 		// The interval says when the next read is due, not how long this one may take: each read is bound by the call
 		// timeout of the resolver (the one a request lookup gets), and this deadline only ends a pass that a store
@@ -940,7 +944,8 @@ func (b *segBinding) refreshHeld(ctx context.Context, now time.Time, env *pollEn
 
 	env.alive()
 
-	spanCtx, span := b.tracing.Background(ctx, tracing.ComponentSegments, holdOperation)
+	spanName, spanOpts := tracing.Background(tracing.ComponentSegments, holdOperation)
+	spanCtx, span := b.tracing.Tracer().Start(ctx, spanName, spanOpts...)
 	pass := span.SpanContext()
 	call, cancel := segment.WithBudget(spanCtx, b.pullTimeout)
 	err := b.res.RefreshHeld(call, now, b.sizer, b.source)
@@ -1008,7 +1013,7 @@ const (
 
 // endSpan ends a span of the binding: it names the connection (a name of the bootstrap file) and, for a failure, sets
 // the error status with a description that is no text of the error.
-func (b *segBinding) endSpan(ctx context.Context, span tracing.Span, err error) {
+func (b *segBinding) endSpan(ctx context.Context, span trace.Span, err error) {
 	if span.IsRecording() {
 		span.SetAttributes(attribute.String("semaphore.segment.connection", b.connection))
 

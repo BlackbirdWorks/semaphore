@@ -8,6 +8,7 @@ import (
 	"os"
 
 	"github.com/blackbirdworks/semaphore/modules/core/legacy"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
 // Level is the severity of a line of command output.
@@ -94,9 +95,9 @@ func PrintFatal(printer *PrefixPrinter, exit func(int), err error) {
 }
 
 // LegacyWarner returns the Warner of a CLI command: the use of a legacy name is logged once, through
-// the default logger of the process, with ctx.
+// the logger of ctx (the default logger of the process when it carries none).
 func LegacyWarner(ctx context.Context) *legacy.Warner {
-	return LegacyWarnerTo(ctx, slog.Default)
+	return LegacyWarnerTo(ctx, func() *slog.Logger { return logctx.From(ctx) })
 }
 
 // LegacyWarnerTo is LegacyWarner with the logger it writes to: logger is called for every warning, so a

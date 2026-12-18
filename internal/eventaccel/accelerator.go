@@ -354,7 +354,9 @@ func (a *Accelerator) backoff() poller.Backoff {
 // the loop goes on: false when ctx ended during the turn. The turn is a root span of its own, the parent of the receive
 // request, of the handling and of the delete request, so that none of them is an orphan.
 func (a *Accelerator) receiveOnce(ctx context.Context, state *consumer) bool {
-	ctx, span := a.cfg.Tracing.Background(ctx, tracing.ComponentEventQueue, receiveOperation)
+	spanName, spanOpts := tracing.Background(tracing.ComponentEventQueue, receiveOperation)
+
+	ctx, span := a.cfg.Tracing.Tracer().Start(ctx, spanName, spanOpts...)
 	defer span.End()
 
 	messages, err := a.cfg.Queue.Receive(ctx)

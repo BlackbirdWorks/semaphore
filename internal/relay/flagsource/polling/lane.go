@@ -414,7 +414,9 @@ func (s *lane) countForced(ctx context.Context, err error) {
 
 func (s *lane) pass(ctx context.Context, out outlet, causes []trace.Link) error {
 	// a pass is a root span of its own, whatever the context it runs in; a request that asked for it is a link
-	ctx, span := s.cfg.Tracing.Background(ctx, tracing.ComponentFlagSource, passOperation, trace.WithLinks(causes...))
+	spanName, spanOpts := tracing.Background(tracing.ComponentFlagSource, passOperation, trace.WithLinks(causes...))
+
+	ctx, span := s.cfg.Tracing.Tracer().Start(ctx, spanName, spanOpts...)
 	defer span.End()
 
 	res, err := s.readPass(ctx)
@@ -509,7 +511,7 @@ func place(src SourceSpec) string {
 // endPass puts the outcome of a pass on its span: where it looked, what it listed, what changed, and the result. A
 // pass that failed, or that delivered only in part, has the error status; the description is the class of the failure,
 // never its text. It builds nothing when the span records nothing.
-func (s *lane) endPass(ctx context.Context, span tracing.Span, res *passResult, err error) {
+func (s *lane) endPass(ctx context.Context, span trace.Span, res *passResult, err error) {
 	if !span.IsRecording() {
 		return
 	}

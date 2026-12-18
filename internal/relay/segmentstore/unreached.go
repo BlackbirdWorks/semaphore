@@ -9,7 +9,6 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
-	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 // traceUnreached gives a lookup that found no connection the client span that a call of a connected store has: one span
@@ -18,7 +17,7 @@ import (
 // carries no address, user or password. It returns cause with the class attached, so the evaluation span says the same.
 // With tracing off it adds no span; the class is a plain value and the wrapper one small allocation on a failure path.
 func (c *connection) traceUnreached(ctx context.Context, cause error) error {
-	_, span := c.owner.tracing.Start(ctx, tracing.ScopeName, c.kind+" lookup", trace.SpanKindClient)
+	_, span := c.owner.tracing.Tracer().Start(ctx, c.kind+" lookup", trace.WithSpanKind(trace.SpanKindClient))
 	class := c.unreachedClass(ctx, cause)
 	err := connectcheck.Wrap(cause, class)
 

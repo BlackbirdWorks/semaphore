@@ -180,7 +180,8 @@ func Run(ctx context.Context, t Target, options *Options, out io.Writer) Report 
 
 	ticks := opts.Ticks
 	if ticks == nil {
-		ticker := time.NewTicker(opts.Interval)
+		// The soak report windows must close every opts.Interval exactly; pkgs/poller.Run adds jitter and backoff.
+		ticker := time.NewTicker(opts.Interval) //nolint:forbidigo // reason in the comment above
 		defer ticker.Stop()
 
 		ticks = ticker.C
@@ -296,7 +297,8 @@ func watchdog(
 	start := time.Now()
 
 	if heapTicks == nil {
-		ticker := time.NewTicker(heapPollInterval)
+		// The heap watchdog samples at a fixed heapPollInterval; pkgs/poller.Run adds jitter and backoff.
+		ticker := time.NewTicker(heapPollInterval) //nolint:forbidigo // reason in the comment above
 		defer ticker.Stop()
 
 		heapTicks = ticker.C

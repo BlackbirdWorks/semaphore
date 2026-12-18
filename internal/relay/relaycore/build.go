@@ -69,12 +69,11 @@ type builtStores struct {
 // objectStores builds the store of every connection that can hold objects: the S3, file, http, github, gitlab,
 // bitbucket, googleStorage, azureBlobStorage, kubernetesConfigMap, redis, valkey, mongodb, postgresql and dynamodb
 // connections: a flag set file may name any of them, so each has a store (the redis client sends no command before the
-// first read). now is the clock of the wait of a github, gitlab or bitbucket connection after a rate limit answer.
+// first read). deps.Now is the clock of the wait of a github, gitlab or bitbucket connection after a rate limit answer.
 func objectStores(
-	ctx context.Context, factory *connection.Factory, cfg *bootstrap.Config, opts bootstrap.LoadOptions,
-	providers tracing.Providers, now func() time.Time, trip http.RoundTripper,
-	mongoDial func(context.Context, string, string) (net.Conn, error),
+	ctx context.Context, factory *connection.Factory, cfg *bootstrap.Config, deps *Deps,
 ) (*builtStores, error) {
+	opts, providers, trip := deps.Secrets, deps.Tracing, deps.HTTPTransport
 	built := &builtStores{
 		stores:  make(map[string]objectstore.ObjectStore),
 		listers: make(map[string]objectstore.Lister),
@@ -87,7 +86,8 @@ func objectStores(
 		incremental:  make(map[string]incrementalStore),
 	}
 	set := &storeSetting{
-		opts: opts, factory: factory, providers: providers, now: now, built: built, trip: trip, mongoDial: mongoDial,
+		opts: opts, factory: factory, providers: providers, now: deps.Now, built: built,
+		trip: trip, mongoDial: deps.MongoDialer, getenv: deps.Getenv,
 	}
 
 	for _, name := range slices.Sorted(maps.Keys(cfg.Connections)) {
@@ -157,8 +157,10 @@ type storeSetting struct {
 	now       func() time.Time
 	trip      http.RoundTripper
 	mongoDial func(context.Context, string, string) (net.Conn, error)
-	built     *builtStores
-	opts      bootstrap.LoadOptions
+	// getenv is the environment of the relay for the stores that read it; nil is the variables of the process
+	getenv func(string) string
+	built  *builtStores
+	opts   bootstrap.LoadOptions
 }
 
 // addCloudStore builds the store of a github, gitlab, bitbucket, googleStorage, azureBlobStorage, kubernetesConfigMap,
@@ -181,7 +183,7 @@ func addCloudStore(ctx context.Context, name string, conn *bootstrap.CloudConnec
 		set.built.stores[name] = store
 	case conn.GoogleStorage() != nil:
 		store, err := storebuild.GCS(
-			ctx, conn.Google, set.opts, set.providers, storebuild.WithRoundTripper(set.trip),
+			ctx, conn.Google, set.opts, set.providers, set.getenv, storebuild.WithRoundTripper(set.trip),
 		)
 		if err != nil {
 			return err
@@ -197,7 +199,7 @@ func addCloudStore(ctx context.Context, name string, conn *bootstrap.CloudConnec
 		set.built.stores[name], set.built.listers[name] = store, store
 	default:
 		store, err := storebuild.ConfigMap(
-			conn.ConfigMap, set.opts, set.providers, storebuild.WithRoundTripper(set.trip),
+			conn.ConfigMap, set.opts, set.providers, set.getenv, storebuild.WithRoundTripper(set.trip),
 		)
 		if err != nil {
 			return err

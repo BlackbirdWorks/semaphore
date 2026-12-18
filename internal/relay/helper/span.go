@@ -3,15 +3,16 @@ package helper
 import (
 	"net/http"
 
+	"go.opentelemetry.io/otel/trace"
+
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
-	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 // SpanFlagAttributes adds the request headers and the flag metadata keys that the operator chose for the flag to the
 // span of its evaluation. It does nothing for a span that is not recording and for a flag set that has no such
 // settings (the caller has already formatted nothing for the span).
 func SpanFlagAttributes(
-	span tracing.Span, flagset service.FlagSet, flagKey string, r *http.Request, metadata map[string]any,
+	span trace.Span, flagset service.FlagSet, flagKey string, r *http.Request, metadata map[string]any,
 ) {
 	if !span.IsRecording() {
 		return
@@ -27,7 +28,7 @@ func SpanFlagAttributes(
 
 // SpanRequestHeaders adds the request headers that the bootstrap configuration chose to the span of a request that
 // answers many flags: the entries of a flag do not apply there. It does nothing for a span that is not recording.
-func SpanRequestHeaders(span tracing.Span, flagset service.FlagSet, r *http.Request) {
+func SpanRequestHeaders(span trace.Span, flagset service.FlagSet, r *http.Request) {
 	if !span.IsRecording() {
 		return
 	}

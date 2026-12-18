@@ -77,7 +77,8 @@ func TestExporter_Export_SenderFaultCountsOfDeliveries(t *testing.T) {
 type cancelAfterAnswer struct{ cancel context.CancelFunc }
 
 func (c cancelAfterAnswer) RoundTrip(req *http.Request) (*http.Response, error) {
-	resp, err := http.DefaultTransport.RoundTrip(req)
+	// The request goes to a local server on loopback, so the timeouts of pkgs/httpclient add nothing.
+	resp, err := http.DefaultTransport.RoundTrip(req) //nolint:forbidigo // reason in the comment above
 	if err != nil {
 		return nil, fmt.Errorf("round trip: %w", err)
 	}

@@ -748,7 +748,9 @@ func (e *memoryEventStore[T]) cleanQueueLocked() {
 
 // periodicCleanQueue periodically cleans the queue.
 func (e *memoryEventStore[T]) periodicCleanQueue() {
-	ticker := time.NewTicker(e.cleanQueueInterval)
+	// Fixed-period queue purge that ends when Stop closes stopPeriodicCleaning; it polls no source, so the jitter,
+	// backoff and context stop of pkgs/poller.Run do not fit.
+	ticker := time.NewTicker(e.cleanQueueInterval) //nolint:forbidigo // reason in the comment above
 	defer ticker.Stop()
 
 	for {

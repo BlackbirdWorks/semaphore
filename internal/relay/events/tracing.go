@@ -7,6 +7,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
@@ -28,13 +29,15 @@ const (
 // injects the trace context into the headers of the messages. MongoDB calls have no client span: only the flush span
 // covers them. It does nothing when tracing is off.
 type flushSpan struct {
-	span tracing.Span
+	span trace.Span
 }
 
 func (c *countingExporter) startFlush(
 	ctx context.Context, events []exporter.ExportableEvent,
 ) (context.Context, flushSpan) {
-	ctx, span := c.tracing.Background(ctx, tracing.ComponentExporter, flushOperation)
+	spanName, spanOpts := tracing.Background(tracing.ComponentExporter, flushOperation)
+
+	ctx, span := c.tracing.Tracer().Start(ctx, spanName, spanOpts...)
 	if span.IsRecording() {
 		span.SetAttributes(
 			attribute.String(attrExporterName, c.exporterName),

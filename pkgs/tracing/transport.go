@@ -38,7 +38,9 @@ func (p Providers) Transport(base http.RoundTripper, opts ...TransportOption) ht
 	}
 
 	if base == nil {
-		base = http.DefaultTransport
+		// A caller that passes no base gets the stock transport, which this wrapper only wraps and never mutates;
+		// pkgs/httpclient builds clients, not a bare transport.
+		base = http.DefaultTransport //nolint:forbidigo // reason in the comment above
 	}
 
 	var cfg transportConfig

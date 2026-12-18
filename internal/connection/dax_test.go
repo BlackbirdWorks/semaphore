@@ -188,7 +188,7 @@ func TestDAXClient_Tracing(t *testing.T) {
 	t.Parallel()
 
 	providers, sink := newTracing(t)
-	ctx, parent := tracedContext(t, providers)
+	ctx, parent := providers.Tracer().Start(baggageContext(t), "parent", trace.WithSpanKind(trace.SpanKindInternal))
 	fac := connection.New(connection.WithTracing(providers))
 	require.NoError(t, fac.Set("accelerated", daxSpec("dax://"+deadCluster(t))))
 	t.Cleanup(func() { _ = fac.Replace(map[string]connection.Spec{}) })

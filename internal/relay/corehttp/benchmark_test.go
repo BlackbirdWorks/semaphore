@@ -274,7 +274,13 @@ type bulkRoute struct {
 func newBulkRoute(tb testing.TB, flags int) bulkRoute {
 	tb.Helper()
 
-	rig := newV2With(tb, &v2Options{flags: loadtest.ManyFlagsYAML(flags)})
+	return newBulkRouteOf(tb, loadtest.ManyFlagsYAML(flags))
+}
+
+func newBulkRouteOf(tb testing.TB, flagsYAML string) bulkRoute {
+	tb.Helper()
+
+	rig := newV2With(tb, &v2Options{flags: flagsYAML})
 	ctrl := ofrephandler.NewOFREPEvaluate(corehttp.NewAdapter(rig.core), &metric.Metrics{}, ofrephandler.EventStream{})
 	route := bulkRoute{handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		err := ctrl.BulkEvaluate(w, r)
@@ -308,6 +314,23 @@ func (bulkRoute) request(tb testing.TB, ifNoneMatch string) *http.Request {
 	}
 
 	return req
+}
+
+// BenchmarkBulkEvaluateMetadata measures a bulk OFREP evaluation of 1000 flags that all carry three custom metadata
+// keys, the answer of a flag with a key of the relay to add being the one that copies the metadata.
+func BenchmarkBulkEvaluateMetadata(b *testing.B) {
+	route := newBulkRouteOf(b, loadtest.ManyFlagsMetadataYAML(1000))
+	lean := newLeanRequest(b, http.MethodPost, pathBulk, benchBulkBody, "")
+
+	b.ReportAllocs()
+
+	var status int
+
+	for b.Loop() {
+		status = lean.serve(route.handler)
+	}
+
+	require.Equal(b, http.StatusOK, status)
 }
 
 // BenchmarkBulkEvaluate measures a bulk OFREP evaluation of a flag set of 10, 100 and 1000 flags through the handler

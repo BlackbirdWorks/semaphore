@@ -36,7 +36,8 @@ func ready(ctx context.Context, url string) bool {
 		return false
 	}
 
-	resp, err := http.DefaultClient.Do(req)
+	// The request goes to a local server on loopback, so the timeouts of pkgs/httpclient add nothing.
+	resp, err := http.DefaultClient.Do(req) //nolint:forbidigo // reason in the comment above
 	if err != nil {
 		return false
 	}
@@ -83,7 +84,9 @@ func startExampleRelay(t *testing.T) string {
 	readyCtx, stop := context.WithTimeout(t.Context(), exampleReadyWait)
 	defer stop()
 
-	ticker := time.NewTicker(exampleReadyTick)
+	// Test waits for the example relay to answer ready, retrying every exampleReadyTick until a deadline;
+	// pkgs/poller.Run (jitter, backoff) would only slow the wait.
+	ticker := time.NewTicker(exampleReadyTick) //nolint:forbidigo // reason in the comment above
 	defer ticker.Stop()
 
 	for !ready(readyCtx, "http://"+ops+"/readyz") {

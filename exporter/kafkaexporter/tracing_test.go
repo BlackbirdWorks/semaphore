@@ -128,8 +128,10 @@ func TestExporter_Export_Tracing(t *testing.T) {
 			}
 
 			// the flush span of the relay is the parent of the send
-			flushCtx, flush := tracing.New(provider, nil, nil).Background(
-				context.Background(), tracing.ComponentExporter, "flush")
+			spanName, spanOpts := tracing.Background(tracing.ComponentExporter, "flush")
+			flushCtx, flush := tracing.New(provider, nil, nil).
+				Tracer().
+				Start(context.Background(), spanName, spanOpts...)
 
 			rec := &headerRecorder{}
 			cfg := producerConfig(&recorder{})

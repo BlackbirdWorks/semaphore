@@ -13,10 +13,10 @@ import (
 // suppressedKey is the context key of a request that starts no trace.
 type suppressedKey struct{}
 
-// Suppress returns a context that starts no recording span, whoever starts it: the request of a path that the operator
-// asked not to trace has no server span, so a span started below it would be the root of a trace of its own. The
-// provider of the relay has a [SuppressFilter] in front of its exporting processor, which exports no span of a
-// suppressed context, whatever sampler the provider has.
+// Suppress returns a context whose spans are never exported, whoever starts them: the request of a path that the
+// operator asked not to trace has no server span, so a span started below it would be the root of a trace of its
+// own. The provider of the relay has a [SuppressFilter] in front of its exporting processor, which exports no span
+// of a suppressed context, whatever sampler the provider has.
 func Suppress(ctx context.Context) context.Context {
 	return context.WithValue(ctx, suppressedKey{}, true)
 }

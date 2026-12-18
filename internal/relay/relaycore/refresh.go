@@ -66,7 +66,7 @@ func (c *Core) Refresh(ctx context.Context) (RefreshResult, error) {
 	// failed (the pass was delivered, and what it left incomplete is what the status says); a stopped source delivers
 	// nothing more
 	if !errors.Is(passErr, polling.ErrStopped) {
-		err := c.data.Await(ctx, c.src.Stats().Passes)
+		err := c.data.Await(ctx, c.src.Stats().Reports)
 		if err != nil {
 			return RefreshResult{}, fmt.Errorf("refresh: %w", err)
 		}

@@ -122,8 +122,11 @@ func newTrustRig(t *testing.T, opts *trustRigOptions) *trustRig {
 	metrics, err := metric.NewMetrics()
 	require.NoError(t, err)
 
+	// The base transport is wrapped by the span transport under test and only calls a loopback test server, so no
+	// timeout is needed.
+	base := http.DefaultTransport //nolint:forbidigo // reason in the comment above
 	source := &callingSource{
-		Source: rig.core, client: providers.HTTPClient(waitBound, http.DefaultTransport), downstream: down.URL,
+		Source: rig.core, client: providers.HTTPClient(waitBound, base), downstream: down.URL,
 	}
 
 	srv, err := corehttp.New(source, &corehttp.Config{

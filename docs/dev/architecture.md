@@ -53,25 +53,28 @@ domain; the `support` layer of shared helpers sits between ports and core). Noth
 | `app` | The binaries and the builders that choose an adapter for a connection. |
 | `testsupport` | Doubles, conformance suites and tools that run the whole system. |
 
-The table that the tests read is `repositoryRules` in `internal/archtest/repo_layers_test.go`.
-
 ## The rules
 
-Tests in `internal/archtest` enforce these, and they run with `go test ./...`. Each rule has a short test name to
-search for. Where a rule has an allow-list, it only shrinks: fix the code, do not add an entry.
+Review enforces these. Fix the code, do not make an exception.
 
 1. **Import direction.** A package imports only the layers inside its own, and adapters never import each other. A
-   package that is in no layer fails (`TestCheckLayers_Repository`).
+   package belongs to one layer.
 2. **No capability discovery by type assertion.** An optional behaviour of a port is a method of the port, never found
    with `x.(interface{ ... })`. A wrapper forwards every method. See [Ports and capabilities](ports-and-capabilities.md).
 3. **No client library in the core.** `domain`, `ports` and `core` never import a cloud, database or queue SDK
-   (`sdkModules` in the layer test). Only an adapter does.
+   Only an adapter does.
 4. **JSON through `pkgs/jsonkit`.** No file imports `encoding/json` (v1), and every `encoding/json/v2` call passes a
    `jsonkit` option set (`Wire`, `Lenient` or `Strict`).
 5. **Scheduled loops and bounded reads.** A loop on a schedule is `pkgs/poller`, and an untrusted stream is read with
-   `pkgs/boundedio` (allow-lists: `poller_test.go`, `repo_readall_test.go`).
+   `pkgs/boundedio`.
 6. **Instrumented clients.** Every outgoing client is built in its seam, with the OpenTelemetry providers
-   (`TestClients_Repository`). See [Telemetry](telemetry.md).
+   See [Telemetry](telemetry.md).
+
+The linter enforces what it can say: `depguard` holds rule 3 (no client library, `pkgs/awsnotmodified` or `pkgs/googlecreds` in the
+core), rule 4 (`encoding/json` v1) and "`pkgs/` imports nothing of the application" (non-test files); `forbidigo` bans
+`time.NewTicker`/`time.Tick`, the `net/http` default client, transport and `Get`/`Post`, and `sync.Pool`. An exception is
+a `//nolint:depguard // reason` or `//nolint:forbidigo // reason` at the site. The other rules (adapters never import each other,
+capability discovery, wrappers, the logger parameter, the JSON option set, bounded reads) are checked in review.
 
 ## Where a new adapter goes
 
@@ -80,11 +83,10 @@ search for. Where a rule has an allow-list, it only shrinks: fix the code, do no
    never a sibling adapter.
 2. Share nothing with a sibling by importing it. Move shared code to the port package when it names no client library,
    to a `support` package, or to `pkgs/` when it has no application type in its signature.
-3. Add the path to the layer table in `internal/archtest/repo_layers_test.go` as an adapter, and run the conformance
-   suite of the port if it has one.
+3. Run the conformance suite of the port if it has one.
 4. Wire it in the builder of the binary (`internal/relay/events`, `internal/relay/bootstrap`, `cmd/cli/segment`). The
    core never names it.
-5. Run `go test ./internal/archtest/`.
+5. Run `go test ./...`.
 
 Two kinds of adapter have their own steps: a flag store is in [The change source](change-source.md#the-object-store-port-and-its-stores),
 and a segment store kind is in [Segment stores: internals](segment-stores.md#adding-a-segment-store-kind).

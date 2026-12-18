@@ -222,7 +222,9 @@ func (e *Exporter) Close() error {
 		ctx = logctx.With(ctx, logger)
 	}
 
-	ctx, span := e.Tracing.Background(ctx, tracing.ComponentExporter, closeOperation)
+	spanName, spanOpts := tracing.Background(tracing.ComponentExporter, closeOperation)
+
+	ctx, span := e.Tracing.Tracer().Start(ctx, spanName, spanOpts...)
 	defer span.End()
 
 	e.ledgerMu.Lock()
@@ -347,7 +349,9 @@ func (e *Exporter) retryWrites(ctx context.Context) {
 		return
 	}
 
-	ctx, span := e.Tracing.Background(ctx, tracing.ComponentExporter, retryOperation)
+	spanName, spanOpts := tracing.Background(tracing.ComponentExporter, retryOperation)
+
+	ctx, span := e.Tracing.Tracer().Start(ctx, spanName, spanOpts...)
 	defer span.End()
 
 	e.flush(ctx, cmp.Or(e.Table, DefaultTable), now, false)
