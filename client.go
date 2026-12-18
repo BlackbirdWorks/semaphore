@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"slices"
 	"sync"
 	"sync/atomic"
 	"time"
@@ -68,6 +69,10 @@ func New(config *Config) (*Client, error) {
 func NewWithContext(ctx context.Context, given *Config) (*Client, error) {
 	ctx = nilguard.ContextOrBackground(ctx)
 
+	if given == nil {
+		return nil, errNilConfig
+	}
+
 	config := *given
 	config.Initialize()
 
@@ -90,6 +95,11 @@ func NewWithContext(ctx context.Context, given *Config) (*Client, error) {
 
 	retrieverManager, err := initializeRetrieverManager(ctx, &config, client.evaluationService)
 	if err != nil && (retrieverManager == nil || !config.StartWithRetrieverError) {
+		if retrieverManager != nil {
+			// the retrievers that started are released: the client that was refused is not there to close them
+			_ = retrieverManager.Shutdown(ctx)
+		}
+
 		return nil, err
 	}
 
@@ -104,8 +114,8 @@ func NewWithContext(ctx context.Context, given *Config) (*Client, error) {
 
 // initializeNotificationService is a function that will initialize the notification service with the notifiers.
 func initializeNotificationService(config *Config) *notification.Dispatcher {
-	notifiers := config.Notifiers
-	notifiers = append(notifiers, &notification.LogNotifier{})
+	// a copy: appending to the slice of the caller would write into its spare capacity
+	notifiers := append(slices.Clone(config.Notifiers), &notification.LogNotifier{})
 
 	return notification.NewDispatcher(notifiers)
 }
