@@ -226,8 +226,8 @@ func (c *connection) runCheck(ctx context.Context) error {
 
 // dialFailed tells the check that a dial failed: the class is the one the dialer tagged (refused, dns, tls, auth,
 // timeout). A store that is not routeable yet (refused, dns, timeout) is dialled again until the bound of the check
-// ends; any other class ends the check at once. A startup: wait connection is dialled again for every class but auth
-// and tls.
+// ends; any other class ends the check at once. A startup: wait connection is dialled again for every class but auth,
+// tls and permission.
 func (c *connection) dialFailed(err error) {
 	failed := failure(err)
 
@@ -239,7 +239,7 @@ func (c *connection) dialFailed(err error) {
 
 	cures := connectcheck.WaitCures
 	if c.gated {
-		cures = connectcheck.WaitCuresGated // startup: wait keeps dialling through every failure but auth and tls
+		cures = connectcheck.WaitCuresGated // startup: wait keeps dialling through every failure but those
 	}
 
 	if !cures(connectcheck.ClassOf(failed)) {
@@ -283,8 +283,8 @@ func (c *connection) probed(err error) {
 }
 
 // probeFailed records the failure of the Init of the provider. A startup: wait connection is probed again by the
-// next poll for every class but auth and tls, so a failure that waiting cures is not final: a later pass replaces it.
-// Any other connection keeps its first outcome.
+// next poll for every class but auth, tls and permission, so a failure that waiting cures is not final: a later pass
+// replaces it. Any other connection keeps its first outcome.
 func (c *connection) probeFailed(err error) {
 	if !c.gated || !connectcheck.WaitCuresGated(connectcheck.ClassOf(err)) {
 		c.check.resolve(err)

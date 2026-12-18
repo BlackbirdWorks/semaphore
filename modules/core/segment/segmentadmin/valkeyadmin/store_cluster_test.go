@@ -320,3 +320,45 @@ func secretValue(t *testing.T) string {
 
 	return string(raw)
 }
+
+// TestStore_EachKey_badRole: a node that answers ROLE with an empty array, or with a first element that is no name, is
+// a store error that names ROLE, not a panic and not a node that is skipped: a scan never goes on with part of the
+// shards, and nothing is scanned.
+func TestStore_EachKey_badRole(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		bad  func(*admintest.Stub)
+		on   []int
+	}{
+		{name: "empty, the first node", bad: (*admintest.Stub).EmptyRole, on: []int{0}},
+		{name: "empty, every node", bad: (*admintest.Stub).EmptyRole, on: []int{0, 1, 2}},
+		{name: "not a name, the first node", bad: (*admintest.Stub).WrongRole, on: []int{0}},
+		{name: "not a name, every node", bad: (*admintest.Stub).WrongRole, on: []int{0, 1, 2}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store, nodes := clusterStore(t, [][]string{{keyA}, {keyB}, {keyC}})
+
+			for _, i := range tt.on {
+				tt.bad(nodes[i])
+			}
+
+			calls := 0
+			err := store.EachKey(t.Context(), "p:", func([]string) error {
+				calls++
+
+				return nil
+			})
+
+			require.ErrorIs(t, err, segmentadmin.ErrStore)
+			require.ErrorContains(t, err, "ROLE")
+			require.NotErrorIs(t, err, panicguard.ErrPanic)
+			assert.Zero(t, calls)
+		})
+	}
+}

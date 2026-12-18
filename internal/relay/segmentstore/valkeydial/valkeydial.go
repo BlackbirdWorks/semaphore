@@ -520,6 +520,7 @@ func (h *valkeyHandle) Bind(
 			Key:        def.Key,
 			VersionKey: def.VersionKey, MetaVersion: def.MetaVersion,
 			MissingKey: valkeysegment.MissingKey(def.Missing),
+			Snapshot:   def.Mode.Effective() == segment.ModeSnapshot,
 		}
 	}
 

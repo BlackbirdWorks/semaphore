@@ -55,7 +55,7 @@ curl -s http://localhost:1031/readyz
 - A valkey or redis connection with `startup: wait` holds `/livez` and `/startupz` at 503 `waiting-for-connections` until its start-up check passed.
 - `/readyz` gives the same reason once every flag source has been read. Before that it can name `starting`, `waiting-for-flag-sets` or `flag-source-unread`.
 - The check is tried again after every failure that waiting can cure: a refused connection, DNS, a timeout, a reset, `LOADING`, `CLUSTERDOWN` and any other answer.
-- Only a refused login and a failed TLS verification end the start at once. The error names the last cause.
+- Only a refused login, a failed TLS verification and a command that the ACL forbids (`NOPERM`) end the start at once: waiting does not cure them. The error names the last cause.
 - When the check did not pass inside `startTimeout`, the relay exits with status 1.
 - `startup: fail` is gone: use `wait`.
 - Once ready the relay stays ready through any later bucket outage and serves the last known good content.
