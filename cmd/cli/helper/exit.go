@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"io"
 
+	"github.com/alecthomas/kong"
+
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -46,6 +48,17 @@ func WithExitCode(err error, code int) error {
 	}
 
 	return &ExitError{Err: err, Code: code}
+}
+
+// RunCommand runs the command that kctx selected with the bindings and returns its failure with an exit code: the
+// one the command asked for with an [ExitError], else [ExitFailure]. The text of the failure stays as the command wrote it.
+func RunCommand(kctx *kong.Context, bindings ...any) error {
+	err := kctx.Run(bindings...)
+	if err != nil {
+		return &ExitError{Err: err, Code: ExitCodeOf(err)}
+	}
+
+	return nil
 }
 
 // ExitCodeOf returns the exit code that err asks for, [ExitFailure] when it asks for none.

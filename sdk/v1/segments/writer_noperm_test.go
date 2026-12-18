@@ -41,19 +41,13 @@ func TestWriter_noPermission(t *testing.T) {
 		wantWrites int
 	}{
 		{name: "adds", wantWrites: 1, call: func(w *segments.Writer) error {
-			_, err := w.Add(instantCtx(t), segVIP, []string{"a"})
-
-			return wrapCall("add", err)
+			return errOf(w.Add(instantCtx(t), segVIP, []string{"a"}))
 		}},
 		{name: "sets", wantWrites: 1, call: func(w *segments.Writer) error {
-			_, err := w.Set(instantCtx(t), segVIP, []string{"a"})
-
-			return wrapCall("set", err)
+			return errOf(w.Set(instantCtx(t), segVIP, []string{"a"}))
 		}},
 		{name: "bumps", wantWrites: 1, call: func(w *segments.Writer) error {
-			_, err := w.Bump(instantCtx(t), segVIP)
-
-			return wrapCall("bump", err)
+			return errOf(w.Bump(instantCtx(t), segVIP))
 		}},
 	}
 

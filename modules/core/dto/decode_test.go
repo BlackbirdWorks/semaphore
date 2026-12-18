@@ -1,6 +1,7 @@
 package dto_test
 
 import (
+	"encoding/json/jsontext"
 	"errors"
 	"strings"
 	"testing"
@@ -270,4 +271,25 @@ func TestConvertToFlagStruct_NamedErrorsKeepTheirTypes(t *testing.T) {
 
 	_, isTOML := errors.AsType[*toml.DecodeError](err)
 	assert.True(t, isTOML)
+}
+
+// TestConvertToFlagStruct_DecoderErrorsKeepTheirTextAndTypes is the error of a file that does not parse: its text is
+// the decoder text with the usual lead and nothing else, and the error of the decoder is reachable through it.
+func TestConvertToFlagStruct_DecoderErrorsKeepTheirTextAndTypes(t *testing.T) {
+	t.Parallel()
+
+	_, jsonErr := dto.ConvertToFlagStruct([]byte(`{"a": {"variations": `), formatJSON)
+	require.Error(t, jsonErr)
+
+	syntax, isSyntax := errors.AsType[*jsontext.SyntacticError](jsonErr)
+	require.True(t, isSyntax)
+	assert.Equal(t, errPrefix+syntax.Error(), jsonErr.Error())
+
+	_, tomlErr := dto.ConvertToFlagStruct([]byte("[a\nvariations = 1\n"), formatTOML)
+	require.Error(t, tomlErr)
+
+	decode, isDecode := errors.AsType[*toml.DecodeError](tomlErr)
+	require.True(t, isDecode)
+	assert.Equal(t, errPrefix+decode.Error(), tomlErr.Error())
+	require.ErrorIs(t, tomlErr, decode)
 }

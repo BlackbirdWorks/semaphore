@@ -180,12 +180,7 @@ func Run(ctx context.Context, args []string, streams *helper.Streams) error {
 
 	kctx.BindTo(ctx, (*context.Context)(nil))
 
-	err = kctx.Run(streams)
-	if err != nil {
-		return &helper.ExitError{Err: err, Code: helper.ExitCodeOf(err)} // keeps the text of the command
-	}
-
-	return nil
+	return helper.RunCommand(kctx, streams)
 }
 
 // timeoutMillis is the --timeout flag, which counts seconds, in the milliseconds that a retriever configuration counts.

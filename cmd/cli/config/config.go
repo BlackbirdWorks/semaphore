@@ -63,17 +63,7 @@ shape, not resolved. Exit code 0 when valid, 2 when invalid, 1 on another failur
 
 // Run validates the bootstrap file and writes the result to streams.Stdout.
 func (v ValidateCmd) Run(parent *Cmd, streams *helper.Streams, deps *Deps) error {
-	err := helper.ReportJSONError(
-		streams.Stdout,
-		parent.Output == outputJSON,
-		nil,
-		runValidate(streams.Stdout, v.File, parent.Output, deps),
-	)
-	if err != nil {
-		return &helper.ExitError{Err: err, Code: helper.ExitCodeOf(err)} // keeps the report as it is
-	}
-
-	return nil
+	return report(streams, parent.Output == outputJSON, runValidate(streams.Stdout, v.File, parent.Output, deps))
 }
 
 // PrintCmd prints the effective bootstrap configuration with defaults and environment overrides applied.
@@ -98,12 +88,7 @@ func (p PrintCmd) Run(parent *Cmd, streams *helper.Streams, deps *Deps) error {
 		err = runPrint(streams.Stdout, p.File, parent.Output, deps)
 	}
 
-	repErr := helper.ReportJSONError(streams.Stdout, parent.Output == outputJSON, nil, err)
-	if repErr != nil {
-		return &helper.ExitError{Err: repErr, Code: helper.ExitCodeOf(repErr)} // keeps the report as it is
-	}
-
-	return nil
+	return report(streams, parent.Output == outputJSON, err)
 }
 
 // Run parses args against the config command tree and executes the selected subcommand with injected streams and deps.
@@ -151,12 +136,7 @@ func Run(args []string, streams *helper.Streams, deps Deps) error {
 		return handleParseError(err, args, streams)
 	}
 
-	err = kctx.Run(&runner.Cmd, streams, &deps)
-	if err != nil {
-		return &helper.ExitError{Err: err, Code: helper.ExitCodeOf(err)} // keeps the text of the command
-	}
-
-	return nil
+	return helper.RunCommand(kctx, &runner.Cmd, streams, &deps)
 }
 
 func handleParseError(err error, args []string, streams *helper.Streams) error {
@@ -176,14 +156,15 @@ func handleParseError(err error, args []string, streams *helper.Streams) error {
 
 	val, found := helper.ScanOutputFlag(parseErr.Context.Flags(), args)
 
-	repErr := helper.ReportJSONError(
-		streams.Stdout,
-		found && val == outputJSON,
-		nil,
-		fmt.Errorf("%w: %w", helper.ErrUsage, err),
-	)
-	if repErr != nil {
-		return &helper.ExitError{Err: repErr, Code: helper.ExitCodeOf(repErr)} // keeps the report as it is
+	return report(streams, found && val == outputJSON, fmt.Errorf("%w: %w", helper.ErrUsage, err))
+}
+
+// report is the failure of a command as the command returns it: with its exit code, and written as the JSON error
+// object first when asJSON is set (see [helper.ReportJSONError]).
+func report(streams *helper.Streams, asJSON bool, err error) error {
+	reported := helper.ReportJSONError(streams.Stdout, asJSON, nil, err)
+	if reported != nil {
+		return &helper.ExitError{Err: reported, Code: helper.ExitCodeOf(reported)}
 	}
 
 	return nil

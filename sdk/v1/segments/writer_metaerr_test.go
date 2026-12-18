@@ -50,62 +50,48 @@ func TestWriter_metaReadFailures(t *testing.T) {
 			name: "bump with a read that fails", readErr: errServer, wantIs: segments.ErrMetaUnreadable,
 			wantNot: segments.ErrMetaNotWritten,
 			call: func(w *segments.Writer) error {
-				_, err := w.Bump(instantCtx(t), segVIP)
-
-				return wrapCall("bump", err)
+				return errOf(w.Bump(instantCtx(t), segVIP))
 			},
 		},
 		{
 			name: "add with a read that fails", readErr: errServer, wantIs: segments.ErrMetaUnreadable,
 			wantNot: segments.ErrMetaNotWritten,
 			call: func(w *segments.Writer) error {
-				_, err := w.Add(instantCtx(t), segVIP, []string{"a"})
-
-				return wrapCall("add", err)
+				return errOf(w.Add(instantCtx(t), segVIP, []string{"a"}))
 			},
 		},
 		{
 			name: "set with a read that fails", readErr: errServer, wantIs: segments.ErrMetaUnreadable,
 			wantNot: segments.ErrMetaNotWritten,
 			call: func(w *segments.Writer) error {
-				_, err := w.Set(instantCtx(t), segVIP, []string{"a"})
-
-				return wrapCall("set", err)
+				return errOf(w.Set(instantCtx(t), segVIP, []string{"a"}))
 			},
 		},
 		{
 			name: "bump on a key of another type", readErr: wrongType, wantIs: segments.ErrMetaKeyType,
 			wantNot: segments.ErrMetaNotWritten, wantInMsg: vipMeta,
 			call: func(w *segments.Writer) error {
-				_, err := w.Bump(instantCtx(t), segVIP)
-
-				return wrapCall("bump", err)
+				return errOf(w.Bump(instantCtx(t), segVIP))
 			},
 		},
 		{
 			name: "add on a key of another type", readErr: wrongType, wantIs: segments.ErrMetaKeyType,
 			wantNot: segments.ErrMetaUnreadable, wantInMsg: "remove the key by hand",
 			call: func(w *segments.Writer) error {
-				_, err := w.Add(instantCtx(t), segVIP, []string{"a"})
-
-				return wrapCall("add", err)
+				return errOf(w.Add(instantCtx(t), segVIP, []string{"a"}))
 			},
 		},
 		{
 			name: "stat on a key of another type", readErr: wrongType, wantIs: segments.ErrMetaKeyType,
 			wantNot: segments.ErrMetaNotWritten, wantInMsg: vipMeta,
 			call: func(w *segments.Writer) error {
-				_, err := w.Stat(instantCtx(t), segVIP)
-
-				return wrapCall("stat", err)
+				return errOf(w.Stat(instantCtx(t), segVIP))
 			},
 		},
 		{
 			name: "stat with a read that fails", readErr: errServer, wantNot: segments.ErrMetaKeyType,
 			call: func(w *segments.Writer) error {
-				_, err := w.Stat(instantCtx(t), segVIP)
-
-				return wrapCall("stat", err)
+				return errOf(w.Stat(instantCtx(t), segVIP))
 			},
 		},
 	}
