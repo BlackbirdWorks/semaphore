@@ -136,6 +136,11 @@ func tempPrefix(base string) string {
 	return "." + base[:cut] + ".tmp-"
 }
 
+// legacyTempPrefix is the start of the temporary names that earlier versions gave: the base name cut at [maxBase]
+// bytes, even inside a character. Files of that name that a killed process left are still to be removed, so the
+// cleanup knows both; only a name cut inside a character differs from [tempPrefix].
+func legacyTempPrefix(base string) string { return "." + base[:min(len(base), maxBase)] + ".tmp-" }
+
 // maxBase is the most bytes of the target name that a temporary name holds.
 const maxBase = 100
 
@@ -184,10 +189,14 @@ func removeStale(fresh *os.File, dir, base string) {
 		return
 	}
 
-	prefix, own := tempPrefix(base), filepath.Base(fresh.Name())
+	prefix, legacy, own := tempPrefix(base), legacyTempPrefix(base), filepath.Base(fresh.Name())
 
 	for _, entry := range entries {
 		rest, ok := strings.CutPrefix(entry.Name(), prefix)
+		if !ok {
+			rest, ok = strings.CutPrefix(entry.Name(), legacy)
+		}
+
 		if !ok || !tempSuffix.MatchString(rest) || !entry.Type().IsRegular() || entry.Name() == own {
 			continue
 		}

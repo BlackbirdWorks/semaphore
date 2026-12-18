@@ -2,10 +2,7 @@ package evaluate_test
 
 import (
 	"bytes"
-	"net/http"
-	"net/http/httptest"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -15,28 +12,39 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
-// --timeout is in seconds, as its help says: a server that never answers ends the call no sooner than that.
+// --timeout is in seconds, as its help says, and the configuration of the retriever counts milliseconds: check mode
+// prints the configuration that the command builds, so the unit is read without a call and without a wait.
 func TestCmdEvaluate_TimeoutIsSeconds(t *testing.T) {
 	t.Parallel()
 
-	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-		<-r.Context().Done() // never answers: the client gives up
-	}))
-	t.Cleanup(srv.Close)
-
-	args := []string{
-		"--kind=http", "--url=" + srv.URL + "/file", flagFlag, fixtures.FlagKeyTest, ctxFlag, targetingKeyUser123,
-		"--timeout", "1",
+	tests := []struct {
+		name    string
+		timeout string
+		want    string
+	}{
+		{name: "one second", timeout: "1", want: `"Timeout": 1000`},
+		{name: "five seconds", timeout: "5", want: `"Timeout": 5000`},
+		{name: "five thousand seconds", timeout: "5000", want: `"Timeout": 5000000`},
+		{name: "none", timeout: "0", want: `"Timeout": 0`},
 	}
 
-	var stdOut, stdErr bytes.Buffer
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	start := time.Now()
-	err := evaluate.Run(t.Context(), args, &helper.Streams{Stdout: &stdOut, Stderr: &stdErr})
-	elapsed := time.Since(start)
+			args := []string{
+				"--kind=http", "--url=http://127.0.0.1:1/file", flagFlag, fixtures.FlagKeyTest, ctxFlag,
+				targetingKeyUser123, checkModeFlag, "--timeout", tt.timeout,
+			}
 
-	require.Error(t, err)
-	assert.GreaterOrEqual(t, elapsed, time.Second, "one second of timeout is one second, not one millisecond")
+			var stdOut, stdErr bytes.Buffer
+
+			err := evaluate.Run(t.Context(), args, &helper.Streams{Stdout: &stdOut, Stderr: &stdErr})
+
+			require.NoError(t, err)
+			assert.Contains(t, stdOut.String(), tt.want)
+		})
+	}
 }
 
 // A timeout that is negative, or too large to count in milliseconds, is a usage error.

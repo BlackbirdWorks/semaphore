@@ -100,7 +100,7 @@ func Describe(raw error) string {
 		return ""
 	}
 
-	word, _, _ := strings.Cut(raw.Error(), " ")
+	word, _, _ := strings.Cut(safeText(raw), " ")
 	if namedReplyCode(word) {
 		return "reply " + word
 	}
@@ -121,6 +121,20 @@ func Describe(raw error) string {
 	}
 
 	return fmt.Sprintf("error type %T", root)
+}
+
+// safeText is the text of err, or "" when its Error method panics: the text of a [net.OpError] without a cause (and of
+// any error that wraps one) does, and the type of the error is still known.
+func safeText(err error) string {
+	var text string
+
+	func() {
+		defer func() { _ = recover() }()
+
+		text = err.Error()
+	}()
+
+	return text
 }
 
 // fixedTextError is a failure of a client whose text is fixed: a sentinel of the library, never an address or a secret.

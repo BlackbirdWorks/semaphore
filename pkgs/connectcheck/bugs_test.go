@@ -3,6 +3,7 @@ package connectcheck_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"sync/atomic"
 	"syscall"
@@ -15,7 +16,10 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
 )
 
-const opConnect = "connect"
+const (
+	opConnect = "connect"
+	opRead    = "read"
+)
 
 // A [net.OpError] may carry no cause: it is no TLS alert, and reading it must not panic.
 func TestClassify_OpErrorWithoutCause(t *testing.T) {
@@ -27,7 +31,7 @@ func TestClassify_OpErrorWithoutCause(t *testing.T) {
 	}{
 		"no cause": {err: &net.OpError{Op: opConnect, Net: "tcp"}, wantClass: connectcheck.ClassOther},
 		"wrapped, no cause": {
-			err:       errors.Join(errClosing, &net.OpError{Op: "read"}),
+			err:       errors.Join(errClosing, &net.OpError{Op: opRead}),
 			wantClass: connectcheck.ClassOther,
 		},
 		"a peer alert": {
@@ -51,6 +55,42 @@ func TestClassify_OpErrorWithoutCause(t *testing.T) {
 
 			require.NotPanics(t, func() {
 				assert.Equal(t, tt.wantClass, connectcheck.Classify(tt.err))
+			})
+		})
+	}
+}
+
+// Describe reads the text of the error: an [net.OpError] without a cause panics there in the standard library, and
+// the description says the type of the error instead.
+func TestDescribe_OpErrorWithoutCause(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]struct {
+		err  error
+		want string
+	}{
+		"no cause": {err: &net.OpError{Op: opConnect, Net: "tcp"}, want: "error type *net.OpError"},
+		"wrapped, no cause": {
+			err:  fmt.Errorf("dial: %w", &net.OpError{Op: opRead}),
+			want: "error type *net.OpError",
+		},
+		"joined, no cause": {
+			err:  errors.Join(errClosing, &net.OpError{Op: opRead}),
+			want: "error type *errors.joinError",
+		},
+		"a cause": {
+			err:  &net.OpError{Op: opConnect, Err: testError("boom")},
+			want: "error type connectcheck_test.testError",
+		},
+		"a reply": {err: testError("ERR unknown command"), want: "reply ERR"},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			require.NotPanics(t, func() {
+				assert.Equal(t, tt.want, connectcheck.Describe(tt.err))
 			})
 		})
 	}

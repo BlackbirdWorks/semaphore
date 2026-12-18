@@ -324,7 +324,7 @@ func mustDecode(t *testing.T, s string) []byte {
 func TestRunRetriesUntilTheBound(t *testing.T) {
 	t.Parallel()
 
-	reset := func() error { return &net.OpError{Op: "read", Err: syscall.ECONNRESET} }
+	reset := func() error { return &net.OpError{Op: opRead, Err: syscall.ECONNRESET} }
 	loading := func() error {
 		return connectcheck.FailBecause(connectcheck.ClassOther, testError("LOADING Valkey is loading the dataset"))
 	}
