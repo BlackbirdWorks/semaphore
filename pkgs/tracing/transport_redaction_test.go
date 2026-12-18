@@ -427,7 +427,7 @@ func TestProviders_Transport_PropagationHeaders(t *testing.T) {
 
 			withBaggage := baggage.ContextWithBaggage(t.Context(), bag)
 
-			ctx, span := providers.Start(withBaggage, "test", "request", trace.SpanKindServer)
+			ctx, span := providers.Tracer().Start(withBaggage, "request", trace.WithSpanKind(trace.SpanKindServer))
 
 			defer span.End()
 

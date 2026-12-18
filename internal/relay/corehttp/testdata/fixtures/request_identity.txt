@@ -36,7 +36,7 @@ span "POST /v1/data/collector" kind=server parent=- trace=false server.address=e
 == collector panic: 500
 log ERROR "panic recovered" panic=collect: boom stack=<volatile> method=POST request_id=req-identity-1 trace_id=<volatile> span_id=<volatile>
 log ERROR "Server error" remote_ip=192.0.2.1 latency=<volatile> host=example.com request=POST /v1/data/collector status=500 size=67 user_agent=identity-test request_id=req-identity-1 error=error(panic: collect: boom)
-span "collectEventData" kind=internal parent=POST /v1/data/collector trace=false collectEventData.eventCollectionSize=1 status=Unset()
+span "collectEventData" kind=internal parent=POST /v1/data/collector trace=false collectEventData.eventCollectionSize=1 status=Unset() event=exception exception.type=.string exception.message=collect: boom
 span "POST /v1/data/collector" kind=server parent=- trace=false server.address=example.com http.request.method=POST url.scheme=http network.peer.address=192.0.2.1 network.peer.port=<volatile> user_agent.original=identity-test client.address=192.0.2.1 url.path=/v1/data/collector network.protocol.version=1.1 semaphore.work=request http.response.status_code=500 http.route=/v1/data/collector http.request.body.size=193 http.response.body.size=67 status=Error() event=exception exception.type=*recovery.PanicError exception.message=panic: collect: boom exception.stacktrace=<volatile>
 == ops health: 200
 log DEBUG "Success" remote_ip=192.0.2.1 latency=<volatile> host=example.com request=GET /health status=200 size=21 user_agent=identity-test request_id=req-identity-1

@@ -353,8 +353,12 @@ func (w *watcher) stream(ctx context.Context) outcome {
 	store := w.store
 	names := store.takeServed()
 
-	spanCtx, span := store.tracing.Background(ctx, tracing.ComponentFlagSource, "mongodb watch",
-		trace.WithAttributes(attribute.String("server.address", store.hosts)))
+	spanName, spanOpts := tracing.Background(
+		tracing.ComponentFlagSource,
+		"mongodb watch",
+		trace.WithAttributes(attribute.String("server.address", store.hosts)),
+	)
+	spanCtx, span := store.tracing.Tracer().Start(ctx, spanName, spanOpts...)
 
 	// the bound is for the opening of the stream: the stream itself lives until the context of the watch ends
 	openCtx, cancel := context.WithTimeout(spanCtx, store.timeout)

@@ -62,7 +62,7 @@ func TestGate_CheckNow_RunsApartFromTheRequest(t *testing.T) {
 	gate := newGate(t, &clk, newTimers()).WithTelemetry(slogger.Slog, providers)
 
 	// the request: its logger has the request id, its context has its span
-	reqCtx, request := providers.Start(t.Context(), "test", "request", trace.SpanKindServer)
+	reqCtx, request := providers.Tracer().Start(t.Context(), "request", trace.WithSpanKind(trace.SpanKindServer))
 	reqCtx = logctx.With(reqCtx, slogger.Slog.With(slog.String("request_id", "req-42")))
 
 	require.True(t, gate.CheckNow(reqCtx, refresher))

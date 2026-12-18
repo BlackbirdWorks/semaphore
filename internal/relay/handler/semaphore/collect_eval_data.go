@@ -78,7 +78,7 @@ type CollectEvalDataOutput struct {
 
 // Handle is the entry point for the data/collector endpoint.
 func (h *CollectEvalData) Handle(ctx context.Context, input *CollectEvalDataInput) (*CollectEvalDataOutput, error) {
-	ctx, span := h.tracing.StartSpan(ctx, "collectEventData")
+	ctx, span := h.tracing.Tracer().Start(ctx, "collectEventData")
 	defer span.End()
 
 	decoded := CollectEvalDataRequest{Events: Events{limit: h.maxEvents}}

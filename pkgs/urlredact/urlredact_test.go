@@ -52,7 +52,8 @@ func TestRedactURLError(t *testing.T) {
 		t.Context(), http.MethodGet, closedURL+"/path?sig="+testsecret.Decode("U0VDUkVUTUFSS0VS"), http.NoBody)
 	require.NoError(t, reqErr)
 
-	resp, doErr := http.DefaultClient.Do(req)
+	// The request goes to a local server on loopback, so the timeouts of pkgs/httpclient add nothing.
+	resp, doErr := http.DefaultClient.Do(req) //nolint:forbidigo // reason in the comment above
 
 	if resp != nil {
 		require.NoError(t, resp.Body.Close())

@@ -263,7 +263,9 @@ func (p *Provider) startRetryTx(ctx context.Context) {
 
 		// the try is background work: a root span of its own, never a child of the request that claimed it; it ends
 		// before the call is counted as done, so Shutdown sees it ended
-		spanCtx, span := p.tracing.Background(own, tracing.ComponentSegments, "transaction recheck")
+		spanName, spanOpts := tracing.Background(tracing.ComponentSegments, "transaction recheck")
+
+		spanCtx, span := p.tracing.Tracer().Start(own, spanName, spanOpts...)
 		defer span.End()
 
 		p.retryTx(spanCtx)

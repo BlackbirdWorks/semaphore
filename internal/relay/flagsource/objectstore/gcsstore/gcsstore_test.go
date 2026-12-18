@@ -915,7 +915,9 @@ func TestStore_Tracing(t *testing.T) {
 			require.NoError(t, err)
 			t.Cleanup(func() { _ = store.Close(context.Background()) })
 
-			ctx, parent := tracing.New(provider, nil, nil).Start(t.Context(), "test", "parent", trace.SpanKindInternal)
+			ctx, parent := tracing.New(provider, nil, nil).
+				Tracer().
+				Start(t.Context(), "parent", trace.WithSpanKind(trace.SpanKindInternal))
 			_, err = store.Get(ctx, objectstore.GetRequest{Key: keyYAML, Limit: 100})
 
 			parent.End()
@@ -1006,7 +1008,9 @@ func TestStore_TracingWithCredentials(t *testing.T) {
 			require.NoError(t, err)
 			t.Cleanup(func() { _ = store.Close(context.Background()) })
 
-			ctx, parent := tracing.New(provider, nil, nil).Start(t.Context(), "test", "parent", trace.SpanKindInternal)
+			ctx, parent := tracing.New(provider, nil, nil).
+				Tracer().
+				Start(t.Context(), "parent", trace.WithSpanKind(trace.SpanKindInternal))
 			_, err = store.Get(ctx, objectstore.GetRequest{Key: keyYAML, Limit: 100})
 			require.NoError(t, err)
 

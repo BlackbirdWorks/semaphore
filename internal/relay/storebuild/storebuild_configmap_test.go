@@ -49,7 +49,7 @@ func TestConfigMap_Store(t *testing.T) {
 	cfg, err := bootstrap.Parse([]byte(doc), nil, opts)
 	require.NoError(t, err)
 
-	store, err := storebuild.ConfigMap(cfg.Connections["cm"].Cloud.ConfigMap, opts, tracing.Providers{})
+	store, err := storebuild.ConfigMap(cfg.Connections["cm"].Cloud.ConfigMap, opts, tracing.Providers{}, nil)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
 
@@ -83,7 +83,7 @@ func TestConfigMap_StoreFailures(t *testing.T) {
 			cfg, err := bootstrap.Parse([]byte(doc), nil, options(nil, fileMap{caPath: pemText}))
 			require.NoError(t, err)
 
-			store, err := storebuild.ConfigMap(cfg.Connections["cm"].Cloud.ConfigMap, tt.opts, tracing.Providers{})
+			store, err := storebuild.ConfigMap(cfg.Connections["cm"].Cloud.ConfigMap, tt.opts, tracing.Providers{}, nil)
 
 			require.Error(t, err)
 			assert.Nil(t, store)
@@ -124,6 +124,7 @@ func TestConfigMap_StoreKubeconfig(t *testing.T) {
 		cfg.Connections["cm"].Cloud.ConfigMap,
 		bootstrap.LoadOptions{},
 		tracing.Providers{},
+		nil,
 	)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })

@@ -376,7 +376,8 @@ func readStatus(ctx context.Context, url string) (int, error) {
 
 	req.Header.Set(xAPIKey, adminKey)
 
-	resp, err := http.DefaultClient.Do(req)
+	// The request goes to a local server on loopback, so the timeouts of pkgs/httpclient add nothing.
+	resp, err := http.DefaultClient.Do(req) //nolint:forbidigo // reason in the comment above
 	if err != nil {
 		return 0, fmt.Errorf("reading: %w", err)
 	}

@@ -57,7 +57,7 @@ type Output struct {
 // GetManifest returns the flags configured in Semaphore as an OpenFeature flag manifest: the active flags,
 // the archived flags are excluded.
 func (m *Ctrl) GetManifest(ctx context.Context, in *Input) (*Output, error) {
-	ctx, span := m.tracing.StartSpan(ctx, "getManifest")
+	ctx, span := m.tracing.Tracer().Start(ctx, "getManifest")
 	defer span.End()
 
 	flagset, httpErr := helper.RequestFlagSet(ctx, m.flagsetManager, in.APIKey())

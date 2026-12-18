@@ -23,9 +23,10 @@ func TestProviders_Background(t *testing.T) {
 
 		ctx := trace.ContextWithSpan(t.Context(), noop.Span{})
 
-		got, span := tracing.Providers{}.Background(ctx, tracing.ComponentExporter, "flush")
+		spanName, spanOpts := tracing.Background(tracing.ComponentExporter, "flush")
+		got, span := tracing.Providers{}.Tracer().Start(ctx, spanName, spanOpts...)
 
-		assert.Equal(t, ctx, got)
+		assert.Equal(t, trace.SpanContextFromContext(ctx), trace.SpanContextFromContext(got))
 		assert.False(t, span.IsRecording())
 
 		span.End()
@@ -36,12 +37,17 @@ func TestProviders_Background(t *testing.T) {
 
 		providers, sink, _ := newProviders(t)
 
-		reqCtx, request := providers.Start(t.Context(), "test", "request", trace.SpanKindServer)
+		reqCtx, request := providers.Tracer().Start(t.Context(), "request", trace.WithSpanKind(trace.SpanKindServer))
 		link := trace.Link{SpanContext: request.SpanContext()}
 
-		ctx, span := providers.Background(reqCtx, tracing.ComponentFlagSource, "poll",
-			trace.WithLinks(link), trace.WithAttributes(attribute.String("semaphore.extra", "x")))
-		_, child := providers.Start(ctx, "test", "call", trace.SpanKindClient)
+		spanName, spanOpts := tracing.Background(
+			tracing.ComponentFlagSource,
+			"poll",
+			trace.WithLinks(link),
+			trace.WithAttributes(attribute.String("semaphore.extra", "x")),
+		)
+		ctx, span := providers.Tracer().Start(reqCtx, spanName, spanOpts...)
+		_, child := providers.Tracer().Start(ctx, "call", trace.WithSpanKind(trace.SpanKindClient))
 
 		child.End()
 		span.End()

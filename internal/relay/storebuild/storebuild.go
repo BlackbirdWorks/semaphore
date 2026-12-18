@@ -350,12 +350,16 @@ func resolveCredential(secret bootstrap.Secret, opts bootstrap.LoadOptions) (sto
 	return storekit.NewSecret(value.Reveal()), nil
 }
 
-// GCS builds the store of a googleStorage connection. ctx is used for the lookup of ambient credentials.
+// GCS builds the store of a googleStorage connection. ctx is used for the lookup of ambient credentials. getenv is
+// an environment that the check of the store at the start reads (STORAGE_EMULATOR_HOST, the universe domain) in
+// addition to the variables of the process, which the storage library reads whatever getenv is; nil is the process
+// only.
 func GCS(
 	ctx context.Context,
 	conn *bootstrap.GoogleStorageConnection,
 	opts bootstrap.LoadOptions,
 	providers tracing.Providers,
+	getenv func(string) string,
 	over ...Option,
 ) (*gcsstore.Store, error) {
 	creds, err := resolveCredential(conn.CredentialsJSON, opts)
@@ -372,7 +376,7 @@ func GCS(
 		Bucket: conn.Bucket, Prefix: conn.Prefix, Endpoint: conn.Endpoint, CredentialsJSON: creds,
 		RequestTimeout: cloudRequestTimeout(conn.Timeouts), Tracing: providers, Client: conn.Client,
 		RoundTripper: httpCfg.RoundTripper,
-	})
+	}, gcsstore.WithGetenv(getenv))
 	if err != nil {
 		return nil, fmt.Errorf("googleStorage store: %w", err)
 	}
@@ -483,10 +487,12 @@ func Valkey(
 }
 
 // ConfigMap builds the store of a kubernetesConfigMap connection: by a kubeconfig file, an endpoint or the service
-// account of the pod. With the providers enabled its requests, and its watch streams, are traced.
+// account of the pod. With the providers enabled its requests, and its watch streams, are traced. getenv is the
+// environment that the in-cluster access reads (KUBERNETES_SERVICE_HOST and _PORT); nil is the variables of the
+// process.
 func ConfigMap(
 	conn *bootstrap.KubernetesConfigMapConnection, opts bootstrap.LoadOptions, providers tracing.Providers,
-	over ...Option,
+	getenv func(string) string, over ...Option,
 ) (*configmapstore.Store, error) {
 	minTLS, caBundle, err := tlsSetting(conn.TLS, opts)
 	if err != nil {
@@ -502,13 +508,27 @@ func ConfigMap(
 		Tracing: providers, Namespace: conn.Namespace, ConfigMap: conn.ConfigMap, Endpoint: conn.Endpoint,
 		TokenFile: conn.TokenFile, CABundlePEM: caBundle, MinTLSVersion: minTLS,
 		RequestTimeout: cloudRequestTimeout(conn.Timeouts), Kubeconfig: conn.Kubeconfig, KubeContext: conn.Context,
-		RoundTripper: httpCfg.RoundTripper,
+		RoundTripper: httpCfg.RoundTripper, LookupEnv: lookupOf(getenv),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("kubernetesConfigMap store: %w", err)
 	}
 
 	return store, nil
+}
+
+// lookupOf is getenv as a lookup: a variable that is set to the empty string counts as unset. A nil getenv gives a nil
+// lookup, which is the variables of the process.
+func lookupOf(getenv func(string) string) func(string) (string, bool) {
+	if getenv == nil {
+		return nil
+	}
+
+	return func(name string) (string, bool) {
+		value := getenv(name)
+
+		return value, value != ""
+	}
 }
 
 // MongoOption changes the configuration of a MongoDB store when built by [MongoDB].

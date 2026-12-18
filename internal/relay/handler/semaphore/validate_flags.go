@@ -145,7 +145,7 @@ func (h *ValidateFlags) validate(w http.ResponseWriter, r *http.Request) (string
 		)
 	}
 
-	_, span := h.tracing.StartSpan(r.Context(), "validateFlags")
+	_, span := h.tracing.Tracer().Start(r.Context(), "validateFlags")
 	defer span.End()
 
 	flags, err := flagfile.ParseConfig(data, format)

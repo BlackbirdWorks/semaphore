@@ -224,6 +224,16 @@ linters:
         # (continues, replaces Error).
         - pattern: '^(testing\.(T|B|F|TB)\.(Fatal|Fatalf|Error|Errorf)|\*testing\.(T|B|F)\.(Fatal|Fatalf|Error|Errorf))$'
           msg: use testify require (instead of Fatal) or assert (instead of Error)
+        # Scheduled loops are pkgs/poller, the net/http defaults carry no timeouts and no repository settings.
+        - pattern: '^time\.(NewTicker|Tick)$'
+          pkg: '^time$'
+          msg: use pkgs/poller for a loop on a schedule
+        - pattern: '^http\.(DefaultClient|DefaultTransport|Get|Post|Head|PostForm)$'
+          pkg: '^net/http$'
+          msg: build a client with pkgs/httpclient, the net/http defaults have no timeouts
+        - pattern: '^sync\.Pool$'
+          pkg: '^sync$'
+          msg: allocate, a pool is only for an object that nothing can hold after it is given back (pkgs/slogkit)
       analyze-types: true
 
     cyclop:
@@ -320,6 +330,114 @@ linters:
           deny:
             - pkg: log$
               desc: Use log/slog instead, see https://go.dev/blog/slog
+        "encoding/json v1":
+          files:
+            - "$all"
+          deny:
+            - pkg: encoding/json$
+              desc: Use pkgs/jsonkit (encoding/json/v2 behind the repository options), see docs/dev/architecture.md
+        "pkgs knows nothing of the application":
+          files:
+            - "!$test"
+            - "${base-path}/pkgs/**"
+          deny:
+            - pkg: github.com/blackbirdworks/semaphore$
+              desc: pkgs/ is shared code that imports nothing of the application, move the code out of pkgs/ or pass the value in
+            - pkg: github.com/blackbirdworks/semaphore/cmd
+              desc: pkgs/ is shared code that imports nothing of the application, move the code out of pkgs/ or pass the value in
+            - pkg: github.com/blackbirdworks/semaphore/exporter
+              desc: pkgs/ is shared code that imports nothing of the application, move the code out of pkgs/ or pass the value in
+            - pkg: github.com/blackbirdworks/semaphore/flagspec
+              desc: pkgs/ is shared code that imports nothing of the application, move the code out of pkgs/ or pass the value in
+            - pkg: github.com/blackbirdworks/semaphore/internal
+              desc: pkgs/ is shared code that imports nothing of the application, move the code out of pkgs/ or pass the value in
+            - pkg: github.com/blackbirdworks/semaphore/modules
+              desc: pkgs/ is shared code that imports nothing of the application, move the code out of pkgs/ or pass the value in
+            - pkg: github.com/blackbirdworks/semaphore/notifier
+              desc: pkgs/ is shared code that imports nothing of the application, move the code out of pkgs/ or pass the value in
+            - pkg: github.com/blackbirdworks/semaphore/openfeature
+              desc: pkgs/ is shared code that imports nothing of the application, move the code out of pkgs/ or pass the value in
+            - pkg: github.com/blackbirdworks/semaphore/retriever
+              desc: pkgs/ is shared code that imports nothing of the application, move the code out of pkgs/ or pass the value in
+            - pkg: github.com/blackbirdworks/semaphore/rules
+              desc: pkgs/ is shared code that imports nothing of the application, move the code out of pkgs/ or pass the value in
+            - pkg: github.com/blackbirdworks/semaphore/sdk
+              desc: pkgs/ is shared code that imports nothing of the application, move the code out of pkgs/ or pass the value in
+            - pkg: github.com/blackbirdworks/semaphore/testhelpers
+              desc: pkgs/ is shared code that imports nothing of the application, move the code out of pkgs/ or pass the value in
+        "core names no client library":
+          files:
+            - "!$test"
+            - "${base-path}/*.go"
+            - "${base-path}/flagspec/**"
+            - "${base-path}/rules/**"
+            - "${base-path}/internal/segseam/**"
+            - "${base-path}/internal/segbridge/**"
+            - "${base-path}/internal/cache/**"
+            - "${base-path}/internal/cachestate/**"
+            - "${base-path}/internal/retrievermanager/**"
+            - "${base-path}/internal/flagstate/**"
+            - "${base-path}/internal/notification/**"
+            - "${base-path}/internal/folderloader/**"
+            - "${base-path}/internal/schemadoc/**"
+            - "${base-path}/internal/segmentpending/**"
+            - "${base-path}/internal/flagmanifest/**"
+            - "${base-path}/internal/relay/flagsource/*.go"
+            - "${base-path}/internal/relay/flagdata/**"
+            - "${base-path}/internal/relay/flagruntime/**"
+            - "${base-path}/internal/relay/service/**"
+            - "${base-path}/internal/relay/model/**"
+            - "${base-path}/internal/relay/helper/**"
+            - "${base-path}/internal/relay/metric/**"
+            - "${base-path}/internal/relay/configsync/**"
+            - "${base-path}/internal/relay/modeldocs/**"
+            - "${base-path}/internal/relay/segmentobs/**"
+            - "${base-path}/internal/relay/segmentruntime/**"
+            - "${base-path}/internal/relay/segmentstore/*.go"
+            - "${base-path}/internal/relay/segmentstore/dialkit/**"
+            - "${base-path}/internal/relay/flagsource/objectstore/*.go"
+            - "${base-path}/retriever/*.go"
+            - "${base-path}/exporter/*.go"
+            - "${base-path}/notifier/*.go"
+            - "${base-path}/modules/core/clock/**"
+            - "${base-path}/modules/core/dto/**"
+            - "${base-path}/modules/core/evalcore/**"
+            - "${base-path}/modules/core/evaluation/**"
+            - "${base-path}/modules/core/ffcontext/**"
+            - "${base-path}/modules/core/flagdef/**"
+            - "${base-path}/modules/core/internalerror/**"
+            - "${base-path}/modules/core/legacy/**"
+            - "${base-path}/modules/core/model/**"
+            - "${base-path}/modules/core/segment/*.go"
+            - "${base-path}/modules/core/segment/resolver/**"
+            - "${base-path}/modules/core/segment/snapshot/**"
+          deny:
+            - pkg: github.com/redis/go-redis
+              desc: The core names no client library, move the code to an adapter package (docs/dev/architecture.md, Layers)
+            - pkg: github.com/valkey-io/valkey-go
+              desc: The core names no client library, move the code to an adapter package (docs/dev/architecture.md, Layers)
+            - pkg: github.com/aws/
+              desc: The core names no cloud client, move the code to an adapter package (docs/dev/architecture.md, Layers)
+            - pkg: cloud.google.com/go
+              desc: The core names no cloud client, move the code to an adapter package (docs/dev/architecture.md, Layers)
+            - pkg: google.golang.org/api
+              desc: The core names no cloud client, move the code to an adapter package (docs/dev/architecture.md, Layers)
+            - pkg: github.com/Azure/azure-sdk-for-go
+              desc: The core names no cloud client, move the code to an adapter package (docs/dev/architecture.md, Layers)
+            - pkg: github.com/IBM/sarama
+              desc: The core names no queue client, move the code to an adapter package (docs/dev/architecture.md, Layers)
+            - pkg: github.com/jackc/pgx
+              desc: The core names no database client, move the code to an adapter package (docs/dev/architecture.md, Layers)
+            - pkg: go.mongodb.org/mongo-driver
+              desc: The core names no database client, move the code to an adapter package (docs/dev/architecture.md, Layers)
+            - pkg: k8s.io/client-go
+              desc: The core names no cluster client, move the code to an adapter package (docs/dev/architecture.md, Layers)
+            - pkg: github.com/atc0005/go-teams-notify
+              desc: The core names no notifier client, move the code to an adapter package (docs/dev/architecture.md, Layers)
+            - pkg: github.com/blackbirdworks/semaphore/pkgs/awsnotmodified
+              desc: The helper hands an AWS SDK type to its caller, only an adapter uses it
+            - pkg: github.com/blackbirdworks/semaphore/pkgs/googlecreds
+              desc: The helper hands a Google SDK type to its caller, only an adapter uses it
 
     embeddedstructfieldcheck:
       # Checks that sync.Mutex and sync.RWMutex are not used as embedded fields.

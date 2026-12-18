@@ -74,7 +74,8 @@ func (e extrasEnv) publish(t *testing.T, file, wantString string) {
 		req.Header.Set("X-Api-Key", extrasAccess(e.set))
 		req.Header.Set("Content-Type", "application/json")
 
-		resp, doErr := http.DefaultClient.Do(req)
+		// The request goes to a local server on loopback, so the timeouts of pkgs/httpclient add nothing.
+		resp, doErr := http.DefaultClient.Do(req) //nolint:forbidigo // reason in the comment above
 		if doErr != nil {
 			return false
 		}

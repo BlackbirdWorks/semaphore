@@ -81,7 +81,7 @@ func TestWithTracing_DynamoDB(t *testing.T) {
 	t.Parallel()
 
 	providers, sink := newTracing(t)
-	ctx, parent := tracedContext(t, providers)
+	ctx, parent := providers.Tracer().Start(baggageContext(t), "parent", trace.WithSpanKind(trace.SpanKindInternal))
 	transport := newScripted(step{
 		status: 200, body: `{"Items":[],"Count":0}`, header: http.Header{headerType: {jsonAmz}},
 	})

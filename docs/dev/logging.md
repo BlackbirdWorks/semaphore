@@ -3,9 +3,8 @@
 One rule: **a function that takes a context does not take a logger.** The logger is in the context, and the function
 pulls it with `logctx.From(ctx)` (package `pkgs/logctx`), or with `requestlog.From(ctx)` when it is code of
 `internal/relay` that runs in the flow of a request (handlers, helpers, services): the request logger is built by the
-logging middleware the first time it is asked for, and only `requestlog.From` finds it. `internal/archtest` fails for a
-non-test function that takes both a `context.Context` and a `*slog.Logger`, and for a `logctx.From` call in the request
-path packages of the relay.
+logging middleware the first time it is asked for, and only `requestlog.From` finds it. A non-test function does not take both a
+`context.Context` and a `*slog.Logger`, and the request path packages of the relay do not call `logctx.From`.
 
 ```go
 func (s *Store) report(ctx context.Context, table string) {
@@ -83,6 +82,6 @@ for one request is a local value that the garbage collector takes (the body dump
 the buffer of a bulk evaluation, the maps of the targeting queries, the plan of a segment lookup). A pool keeps what it
 was last given until a collection, and the extra allocations are accepted for the safety.
 
-`internal/archtest` fails for a `sync.Pool` in non-test code outside `pkgs/slogkit`; there is no allow-list. The log
+Non-test code has no `sync.Pool` outside `pkgs/slogkit`. The log
 handler is the one exception: its buffer holds one bounded log line (at most 16 KiB), is taken and returned inside a
 single call, and keeps nothing but the last log line until the next one overwrites it, which is already in the log.

@@ -277,7 +277,7 @@ func TestProviders_Transport_Metrics(t *testing.T) {
 	assert.Contains(t, names, "http.client.request.duration")
 }
 
-func TestProviders_Start(t *testing.T) {
+func TestProviders_Tracer(t *testing.T) {
 	t.Parallel()
 
 	t.Run("off returns the context and a span that records nothing", func(t *testing.T) {
@@ -286,9 +286,10 @@ func TestProviders_Start(t *testing.T) {
 		parent := noop.Span{}
 		ctx := trace.ContextWithSpan(t.Context(), parent)
 
-		got, span := tracing.Providers{}.Start(ctx, "scope", "name", trace.SpanKindInternal)
+		got, span := tracing.Providers{}.TracerFor("scope").
+			Start(ctx, "name", trace.WithSpanKind(trace.SpanKindInternal))
 
-		assert.Equal(t, ctx, got)
+		assert.Equal(t, parent.SpanContext(), trace.SpanContextFromContext(got))
 		assert.False(t, span.IsRecording())
 
 		span.End()
@@ -299,8 +300,9 @@ func TestProviders_Start(t *testing.T) {
 
 		providers, sink, _ := newProviders(t)
 
-		ctx, parent := providers.Start(t.Context(), "scope", "parent", trace.SpanKindServer)
-		_, child := providers.Start(ctx, "scope", "child", trace.SpanKindInternal)
+		ctx, parent := providers.TracerFor("scope").
+			Start(t.Context(), "parent", trace.WithSpanKind(trace.SpanKindServer))
+		_, child := providers.TracerFor("scope").Start(ctx, "child", trace.WithSpanKind(trace.SpanKindInternal))
 
 		child.End()
 		parent.End()
@@ -313,13 +315,13 @@ func TestProviders_Start(t *testing.T) {
 	})
 }
 
-func TestProviders_StartSpan(t *testing.T) {
+func TestProviders_DefaultScope(t *testing.T) {
 	t.Parallel()
 
 	t.Run("off starts spans that record nothing", func(t *testing.T) {
 		t.Parallel()
 
-		_, span := tracing.Providers{}.StartSpan(t.Context(), "name")
+		_, span := tracing.Providers{}.Tracer().Start(t.Context(), "name")
 		defer span.End()
 
 		assert.False(t, span.IsRecording())
@@ -330,7 +332,7 @@ func TestProviders_StartSpan(t *testing.T) {
 
 		providers, sink, _ := newProviders(t)
 
-		_, span := providers.StartSpan(t.Context(), "name")
+		_, span := providers.Tracer().Start(t.Context(), "name")
 		span.End()
 
 		ended := sink.Ended()
@@ -411,26 +413,12 @@ func TestProviders_HTTPClient(t *testing.T) {
 func TestSpan_Methods(t *testing.T) {
 	t.Parallel()
 
-	t.Run("a zero span does nothing and has no span context", func(t *testing.T) {
-		t.Parallel()
-
-		var span tracing.Span
-
-		span.SetAttributes(attribute.String("k", "v"))
-		span.SetStatus(codes.Error, "failed")
-		span.RecordError(context.Canceled)
-		span.End()
-
-		assert.False(t, span.IsRecording())
-		assert.False(t, span.SpanContext().IsValid())
-	})
-
 	t.Run("a started span records what it is given", func(t *testing.T) {
 		t.Parallel()
 
 		providers, sink, _ := newProviders(t)
 
-		_, span := providers.Start(t.Context(), "scope", "work", trace.SpanKindInternal)
+		_, span := providers.TracerFor("scope").Start(t.Context(), "work", trace.WithSpanKind(trace.SpanKindInternal))
 
 		assert.True(t, span.IsRecording())
 		assert.True(t, span.SpanContext().IsValid())
