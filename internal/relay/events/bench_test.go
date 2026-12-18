@@ -109,6 +109,7 @@ func BenchmarkCollect(b *testing.B) {
 		b.ResetTimer()
 
 		iterations := 0
+
 		for b.Loop() {
 			disp.Collect(event)
 
