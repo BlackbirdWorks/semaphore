@@ -320,7 +320,14 @@ func (s *Server) adminTracing() middleware.Func {
 				return
 			}
 
-			next.ServeHTTP(w, r)
+			// a span that a handler starts below a request that has no server span would be the root of a trace of its
+			// own (the manifest handler does)
+			marked := r.WithContext(reltracing.Suppress(r.Context()))
+
+			// the access log reads the route that the mux set on the copy
+			defer func() { copyRequestState(r, marked) }()
+
+			next.ServeHTTP(w, marked)
 		}))
 	}
 }

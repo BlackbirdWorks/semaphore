@@ -108,6 +108,8 @@ type Limiter struct {
 	stale [transports]atomic.Uint64
 	// resumeStateErrors counts the resumed streams whose state could not be read (see [WithLimiter]).
 	resumeStateErrors atomic.Uint64
+	// startWriteErrors counts the SSE streams whose first frame could not be written.
+	startWriteErrors atomic.Uint64
 	total             atomic.Int64
 	max               int64
 	reconnectMin      time.Duration
@@ -280,6 +282,8 @@ type Stats struct {
 	// ResumeStateErrors are the resumed SSE streams whose flag set state could not be read: they connected and got no
 	// catch-up.
 	ResumeStateErrors uint64
+	// StartWriteErrors are the SSE streams that ended because their first frame could not be written.
+	StartWriteErrors uint64
 }
 
 // Stats returns the counts now.
@@ -288,6 +292,7 @@ func (l *Limiter) Stats() Stats {
 
 	out.Max = l.max
 	out.ResumeStateErrors = l.resumeStateErrors.Load()
+	out.StartWriteErrors = l.startWriteErrors.Load()
 
 	for t := range transports {
 		out.Open[t] = l.open[t].Load()

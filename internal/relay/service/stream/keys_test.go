@@ -334,7 +334,9 @@ func TestSSEServeKeyedRefusesAKeyRevokedWhileItRegisters(t *testing.T) {
 	svc.ServeKeyed(recorder, req, keyOne, func() bool { return false })
 
 	assert.Zero(t, svc.Connections())
-	assert.Empty(t, recorder.Body.String(), "nothing is served to a key that is not valid anymore")
+	assert.Equal(t, http.StatusUnauthorized, recorder.Code, "the client is told, never an implicit 200")
+	assert.NotContains(t, recorder.Header().Get("Content-Type"), "text/event-stream")
+	assert.NotContains(t, recorder.Body.String(), ": connected", "no stream is started for a key that is not valid anymore")
 }
 
 // A connection that registered with a key is written nothing until it has its baseline (the changes that come meanwhile

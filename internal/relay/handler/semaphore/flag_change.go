@@ -9,7 +9,6 @@ import (
 	"github.com/blackbirdworks/huma-middleware/middleware/etag"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
-	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 )
 
@@ -19,12 +18,11 @@ var ErrNoFlagChange = errors.New("the flag set keeps no hashes of its flags")
 // FlagChangeAPICtrl is the controller of the endpoint to poll to know if the flags changed.
 type FlagChangeAPICtrl struct {
 	flagsetManager service.FlagSetResolver
-	metrics        *metric.Metrics
 }
 
 // NewAPIFlagChange is the constructor of the controller of the flag change endpoint.
-func NewAPIFlagChange(flagsetManager service.FlagSetResolver, metrics *metric.Metrics) *FlagChangeAPICtrl {
-	return &FlagChangeAPICtrl{flagsetManager: flagsetManager, metrics: metrics}
+func NewAPIFlagChange(flagsetManager service.FlagSetResolver) *FlagChangeAPICtrl {
+	return &FlagChangeAPICtrl{flagsetManager: flagsetManager}
 }
 
 // FlagChangeResponse is the response of the flag change endpoint.

@@ -12,7 +12,6 @@ import (
 	"github.com/blackbirdworks/semaphore"
 	controller "github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
-	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
 	"github.com/blackbirdworks/semaphore/pkgs/stringsx"
@@ -106,7 +105,7 @@ func TestPIFlagChange_WithConfigChange(t *testing.T) {
 			writeFlagFile(t, path, content)
 
 			sets, input := newFlagChangeFixture(t, tt.named, path)
-			ctrl := controller.NewAPIFlagChange(sets, &metric.Metrics{})
+			ctrl := controller.NewAPIFlagChange(sets)
 
 			want, err := os.ReadFile(testdataDir + flagChangePath + tt.wantFile)
 			require.NoError(t, err)
@@ -156,7 +155,7 @@ func TestPIFlagChange_WithoutConfigChange(t *testing.T) {
 			writeFlagFile(t, path, content)
 
 			sets, input := newFlagChangeFixture(t, tt.named, path)
-			ctrl := controller.NewAPIFlagChange(sets, &metric.Metrics{})
+			ctrl := controller.NewAPIFlagChange(sets)
 
 			want, err := os.ReadFile(testdataDir + flagChangePath + tt.wantFile)
 			require.NoError(t, err)
@@ -192,7 +191,7 @@ func TestAPIFlagChange_FlagSetWithoutHashesFails(t *testing.T) {
 	sets := mock.NewDefault(t, &cfg).WithWrap(func(engine mock.Engine) service.FlagSet {
 		return plainFlagSet{FlagSet: engine}
 	})
-	ctrl := controller.NewAPIFlagChange(sets, &metric.Metrics{})
+	ctrl := controller.NewAPIFlagChange(sets)
 
 	_, handlerErr := ctrl.Handle(t.Context(), &controller.FlagChangeInput{Request: controller.NewRequest("", "")})
 	require.Error(t, handlerErr)
