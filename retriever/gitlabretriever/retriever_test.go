@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -300,4 +301,61 @@ func Test_gitlab_RetrieveInvalidBaseURLDoesNotLeak(t *testing.T) {
 	_, err := h.Retrieve(context.Background())
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), "SECRETMARKER")
+}
+
+// Retrieve reads the settings of the retriever and never writes them: the default base URL is no setting.
+func Test_gitlab_RetrieveLeavesTheBaseURLAlone(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		baseURL     string
+		wantRequest string
+		wantBaseURL string
+	}{
+		{name: "no base URL", wantRequest: "https://gitlab.com/api/v4/projects/", wantBaseURL: ""},
+		{
+			name:        "a base URL",
+			baseURL:     "https://gitlab.example.com",
+			wantRequest: "https://gitlab.example.com/api/v4/projects/",
+			wantBaseURL: "https://gitlab.example.com",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			client := &mock.HTTP{}
+			ret := gitlabretriever.Retriever{
+				BaseURL: tt.baseURL, FilePath: flagsYaml, RepositorySlug: aaGoFeatureFlags,
+			}
+			ret.SetHTTPClient(client)
+
+			_, err := ret.Retrieve(t.Context())
+			require.NoError(t, err)
+
+			assert.Equal(t, tt.wantBaseURL, ret.BaseURL)
+			assert.True(t, strings.HasPrefix(client.Req.URL.String(), tt.wantRequest), client.Req.URL.String())
+		})
+	}
+}
+
+// A client that is set while a Retrieve runs does not race with it: the race detector sees the two calls.
+func Test_gitlab_RetrieveWhileTheClientIsSet(t *testing.T) {
+	t.Parallel()
+
+	ret := gitlabretriever.Retriever{FilePath: flagsYaml, RepositorySlug: aaGoFeatureFlags}
+	ret.SetHTTPClient(&mock.HTTP{})
+
+	var wg sync.WaitGroup
+
+	wg.Go(func() { ret.SetHTTPClient(&mock.HTTP{}) })
+
+	wg.Go(func() {
+		_, err := ret.Retrieve(t.Context())
+		assert.NoError(t, err)
+	})
+
+	wg.Wait()
 }

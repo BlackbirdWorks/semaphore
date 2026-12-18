@@ -13,6 +13,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
+	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 	"github.com/blackbirdworks/semaphore/retriever/shared"
 )
 
@@ -103,7 +104,7 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 		}
 
 		return nil, fmt.Errorf("%w %s failed with code %d. Bitbucket Headers: %v",
-			errRequestTo, requestURL, resp.StatusCode, bitbucketHeaders)
+			errRequestTo, urlredact.RedactURL(requestURL), resp.StatusCode, bitbucketHeaders)
 	}
 
 	body, err := io.ReadAll(resp.Body)

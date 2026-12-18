@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
@@ -38,6 +39,8 @@ type Retriever struct {
 	// Timeout is the time before we timeout while retrieving the flag file.
 	// default: 10 seconds
 	Timeout time.Duration
+	// mu guards httpClient: Retrieve and SetHTTPClient may run together.
+	mu sync.Mutex
 }
 
 // Retrieve is the function in charge of fetching the flag configuration.
@@ -54,12 +57,14 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 		branch = "main"
 	}
 
-	if r.BaseURL == "" {
-		r.BaseURL = "https://gitlab.com"
+	// the configuration is read, never written: the default is no setting of the retriever
+	baseURL := r.BaseURL
+	if baseURL == "" {
+		baseURL = "https://gitlab.com"
 	}
 
 	path := strings.Join([]string{
-		r.BaseURL, "api/v4/projects",
+		baseURL, "api/v4/projects",
 		escapePathSegment(r.RepositorySlug),
 		"repository/files",
 		escapePathSegment(r.FilePath), "raw"}, "/")
@@ -79,7 +84,10 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 		header.Add("Private-Token", r.GitlabToken)
 	}
 
+	r.mu.Lock()
 	client := r.httpClient
+	r.mu.Unlock()
+
 	if client == nil {
 		client = httpclient.NewHTTPClient(r.Timeout, nil)
 	}
@@ -104,5 +112,8 @@ func escapePathSegment(s string) string {
 // SetHTTPClient is here if you want to override the default [http.Client] we are using.
 // It is also used for the tests.
 func (r *Retriever) SetHTTPClient(client httpclient.HTTPClient) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
 	r.httpClient = client
 }

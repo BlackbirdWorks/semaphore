@@ -115,3 +115,43 @@ func TestCallHTTPAPI_KeepsResponseOnClientError(t *testing.T) {
 	assert.NotContains(t, err.Error(), "SECRETMARKER")
 	require.Same(t, want, resp)
 }
+
+// headerWriterClient is a client that sets a header on the request, as a redirect or an instrumented transport does.
+type headerWriterClient struct{}
+
+func (headerWriterClient) Do(req *http.Request) (*http.Response, error) {
+	req.Header.Set("X-Added-By-Client", "1")
+	req.Header.Del("Authorization")
+
+	return &http.Response{StatusCode: http.StatusOK, Body: http.NoBody, Request: req}, nil
+}
+
+// The header of the caller is not the header of the request: what the client does to the request leaves the map that
+// concurrent calls share as it was.
+func TestCallHTTPAPI_DoesNotWriteTheHeaderOfTheCaller(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		header http.Header
+		name   string
+	}{
+		{name: "one header", header: http.Header{"Authorization": {"Bearer x"}}},
+		{name: "two headers", header: http.Header{"Authorization": {"Bearer x"}, "Accept": {"text/plain"}}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			want := tt.header.Clone()
+
+			resp, err := shared.CallHTTPAPI(
+				t.Context(), "https://flags.example.com/f", http.MethodGet, "", 0, tt.header, headerWriterClient{},
+			)
+			require.NoError(t, err)
+			require.NoError(t, resp.Body.Close())
+
+			assert.Equal(t, want, tt.header)
+		})
+	}
+}

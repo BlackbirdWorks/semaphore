@@ -27,7 +27,7 @@ func TestAzureBlobStorageRetriever(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		retriever azblobstorageretriever.Retriever
+		retriever *azblobstorageretriever.Retriever
 		name      string
 		want      string
 		wantErr   bool
@@ -36,7 +36,7 @@ func TestAzureBlobStorageRetriever(t *testing.T) {
 			name:    "File on Container",
 			want:    "./testdata/flag-config.yaml",
 			wantErr: false,
-			retriever: azblobstorageretriever.Retriever{
+			retriever: &azblobstorageretriever.Retriever{
 				Container:   containerName,
 				AccountName: azurite.AccountName,
 				AccountKey:  azurite.AccountKey,
@@ -45,7 +45,7 @@ func TestAzureBlobStorageRetriever(t *testing.T) {
 		},
 		{
 			name: "File on Container with Context",
-			retriever: azblobstorageretriever.Retriever{
+			retriever: &azblobstorageretriever.Retriever{
 				Container:   containerName,
 				AccountName: azurite.AccountName,
 				AccountKey:  azurite.AccountKey,
@@ -56,7 +56,7 @@ func TestAzureBlobStorageRetriever(t *testing.T) {
 		},
 		{
 			name: "File not on Container",
-			retriever: azblobstorageretriever.Retriever{
+			retriever: &azblobstorageretriever.Retriever{
 				Container:   containerName,
 				AccountName: azurite.AccountName,
 				AccountKey:  azurite.AccountKey,
@@ -66,7 +66,7 @@ func TestAzureBlobStorageRetriever(t *testing.T) {
 		},
 		{
 			name: "Should Err on Empty container",
-			retriever: azblobstorageretriever.Retriever{
+			retriever: &azblobstorageretriever.Retriever{
 				AccountName: azurite.AccountName,
 				AccountKey:  azurite.AccountKey,
 				Object:      "feature-config.csv",

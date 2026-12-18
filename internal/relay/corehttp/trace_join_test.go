@@ -147,7 +147,9 @@ func newJoinRigTuned(t *testing.T, lru string, stores int, mode storeMode, tune 
 
 	out.rig = rig
 
-	if mode == storeUp {
+	// a stalled store connects and stalls only the lookup: a request that finds it still dialing is not answered and makes
+	// no client span
+	if mode == storeUp || mode == storeStalled {
 		awaitStoresConnected(t, rig, stores)
 	}
 

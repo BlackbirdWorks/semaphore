@@ -452,7 +452,7 @@ func newFlagChangeRoute(tb testing.TB, flags int) (*semaphore.FlagChangeAPICtrl,
 	tb.Helper()
 
 	rig := newV2With(tb, &v2Options{flags: loadtest.ManyFlagsYAML(flags)})
-	ctrl := semaphore.NewAPIFlagChange(corehttp.NewAdapter(rig.core), &metric.Metrics{})
+	ctrl := semaphore.NewAPIFlagChange(corehttp.NewAdapter(rig.core))
 	input := &semaphore.FlagChangeInput{Request: semaphore.NewRequest(tenantKey, "")}
 
 	// the first request computes the hashes of the generation

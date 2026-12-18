@@ -417,6 +417,10 @@ func (s *SSEBroker) ServeKeyed(w http.ResponseWriter, r *http.Request, apiKey st
 	}()
 
 	if !stillValid() {
+		// the key was revoked between the check of the request and the registration: the client is told, the stream
+		// does not start
+		http.Error(w, http.StatusText(http.StatusUnauthorized), http.StatusUnauthorized)
+
 		return
 	}
 
@@ -560,7 +564,14 @@ func (s *SSEBroker) stream(w frameSink, r *http.Request, streamID string, start 
 		preamble += "retry: " + strconv.FormatInt(retry.Milliseconds(), 10) + "\n\n"
 	}
 
-	w.writeFrame(preamble + catchUp)
+	if !w.writeFrame(preamble + catchUp) {
+		// the client is gone or was revoked before its first frame: the stream ends here and the failure is counted
+		if s.limiter != nil {
+			s.limiter.startWriteErrors.Add(1)
+		}
+
+		return
+	}
 
 	flush(w)
 

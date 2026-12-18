@@ -2,6 +2,7 @@ package metric
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/prometheus/client_golang/prometheus"
 
@@ -20,6 +21,7 @@ type Streams struct {
 	refused      *prometheus.Desc
 	capacity     *prometheus.Desc
 	resumeErrors *prometheus.Desc
+	startErrors  *prometheus.Desc
 	stale        *prometheus.Desc
 	transports   []stream.Transport
 }
@@ -50,6 +52,9 @@ func NewStreams(
 		resumeErrors: prometheus.NewDesc(prometheus.BuildFQName(SubSystem, "streams", "resume_state_errors_total"),
 			"SSE streams that resumed with a Last-Event-ID while the state of their flag set could not be read: they "+
 				"connected and got no catch-up.", nil, nil),
+		startErrors: prometheus.NewDesc(prometheus.BuildFQName(SubSystem, "streams", "start_write_errors_total"),
+			"SSE streams that ended because their first frame could not be written (the client was gone or revoked).",
+			nil, nil),
 		stale: prometheus.NewDesc(prometheus.BuildFQName(SubSystem, "streams", "stale_events_total"),
 			"Change events that a stream did not write to a client, by transport (sse, websocket), because the client "+
 				"already had a newer state: it connected at one, or a newer event was queued for it. A client always "+
@@ -72,7 +77,12 @@ func (s *Streams) Describe(descs chan<- *prometheus.Desc) {
 
 	descs <- s.capacity
 
-	descs <- s.resumeErrors
+	if s.sseOn() {
+		// the series that belong to SSE only exist when SSE is served
+		descs <- s.resumeErrors
+
+		descs <- s.startErrors
+	}
 
 	descs <- s.stale
 }
@@ -83,7 +93,11 @@ func (s *Streams) Collect(metrics chan<- prometheus.Metric) {
 
 	metrics <- prometheus.MustNewConstMetric(s.capacity, prometheus.GaugeValue, float64(stats.Max))
 
-	metrics <- prometheus.MustNewConstMetric(s.resumeErrors, prometheus.CounterValue, float64(stats.ResumeStateErrors))
+	if s.sseOn() {
+		metrics <- prometheus.MustNewConstMetric(s.resumeErrors, prometheus.CounterValue, float64(stats.ResumeStateErrors))
+
+		metrics <- prometheus.MustNewConstMetric(s.startErrors, prometheus.CounterValue, float64(stats.StartWriteErrors))
+	}
 
 	for _, transport := range s.transports {
 		metrics <- prometheus.MustNewConstMetric(
@@ -106,6 +120,9 @@ func (s *Streams) Collect(metrics chan<- prometheus.Metric) {
 		}
 	}
 }
+
+// sseOn reports whether the collector describes SSE streams.
+func (s *Streams) sseOn() bool { return slices.Contains(s.transports, stream.TransportSSE) }
 
 // WebsocketBroadcast exposes the counters of the broadcast to the websocket clients, read at scrape time: a client
 // that does not keep up is closed (it reconnects), and these series tell how often. The only label is the closed set
