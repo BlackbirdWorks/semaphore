@@ -37,16 +37,14 @@ func (c *connection) traceUnreached(ctx context.Context, cause error) error {
 // unreachedClass is the class of the failure of the first dial when it ended, else timeout: the lookup waited its bound
 // for a dial that has not ended.
 func (c *connection) unreachedClass(ctx context.Context, cause error) connectcheck.Class {
-	select {
-	case <-c.check.done:
-		if c.check.err != nil {
-			return connectcheck.ClassOf(c.check.err)
-		}
-	default:
-		last := c.check.lastDial()
-		if last != nil {
-			return connectcheck.ClassOf(last) // a dial that failed and is tried again
-		}
+	settled, failed := c.check.outcome()
+	last := c.check.lastDial()
+
+	switch {
+	case settled && failed != nil:
+		return connectcheck.ClassOf(failed)
+	case !settled && last != nil:
+		return connectcheck.ClassOf(last) // a dial that failed and is tried again
 	}
 
 	if errors.Is(cause, context.Canceled) && ctx.Err() != nil &&

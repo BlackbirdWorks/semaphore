@@ -2,6 +2,7 @@ package redisstore_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strconv"
 	"testing"
@@ -371,6 +372,11 @@ func TestStore_DeadlinePassesThrough(t *testing.T) {
 			defer cancel()
 
 			err = storeCalls(ctx)[name](reader)
+			if !errors.Is(err, context.DeadlineExceeded) {
+				// a failure-only dump: what the server received, in order, and how the call ended
+				t.Logf("call ended with %v, context: %v; the server logged %q", err, ctx.Err(), server.store.Commands())
+			}
+
 			require.ErrorIs(t, err, context.DeadlineExceeded, "%s of a server that hangs", name)
 		})
 	}

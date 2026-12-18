@@ -156,8 +156,11 @@ type connection struct {
 	// metaForUncached is true when the store has a cache of its own (see [Plan.MetaForUncached]).
 	metaForUncached bool
 	closed          bool
-	// eager is true for a connection that says startup: wait or fail: it is needed from the start.
+	// eager is true for a connection that says startup: wait: it is needed from the start.
 	eager bool
+	// gated is true for a connection that says startup: wait (not skip): a failed dial of any class but auth and tls
+	// is dialled again until the start timeout.
+	gated bool
 }
 
 type handleBox struct{ h Handle }
@@ -229,6 +232,7 @@ func NewConnections(cfg *bootstrap.Config, opts *Options) *Connections {
 				// the operator asked the start to wait for this store: it is dialled now, whether or not a segment
 				// is bound to it yet (the definitions arrive later with the flag files)
 				out.conns[name].eager = true
+				out.conns[name].gated = conn.Startup() == bootstrap.StartupWait
 				out.conns[name].needed.Store(true)
 			}
 		}
