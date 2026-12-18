@@ -194,6 +194,54 @@ func TestExporter_ExportFake(t *testing.T) {
 	}
 }
 
+// The path is a prefix of segments: slashes at its start and end and repeated slashes inside it make no empty segment.
+func TestExporter_ExportFake_PathIsNormalised(t *testing.T) {
+	t.Parallel()
+
+	const blobA = "c1/a/file"
+
+	tests := []struct {
+		name string
+		path string
+		want string
+	}{
+		{name: "empty", path: "", want: "c1/file"},
+		{name: "one slash", path: "/", want: "c1/file"},
+		{name: "one segment", path: "a", want: blobA},
+		{name: "trailing slash", path: "a/", want: blobA},
+		{name: "slashes around", path: "/a/", want: blobA},
+		{name: "repeated slash inside", path: "a//b/", want: "c1/a/b/file"},
+		{name: "repeated slashes everywhere", path: "//a///b//", want: "c1/a/b/file"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			sink := &blobSink{blobs: map[string]string{}}
+			srv := httptest.NewServer(sink)
+			t.Cleanup(srv.Close)
+
+			exp := azureexporter.Exporter{
+				Container: "c1", Path: tt.path, Filename: "file",
+				AccountName: cloudfake.AzureAccount, AccountKey: cloudfake.AzureKey(),
+				ServiceURL: (&cloudfake.Azure{}).Endpoint(srv.URL),
+			}
+
+			require.NoError(t, exp.Export(logctx.With(context.Background(), slog.Default()), oneEvent()))
+
+			sink.mu.Lock()
+			defer sink.mu.Unlock()
+
+			require.Len(t, sink.blobs, 1)
+
+			for name := range sink.blobs {
+				assert.Equal(t, tt.want, name)
+			}
+		})
+	}
+}
+
 func TestExporter_ExportFakeFlushes(t *testing.T) {
 	t.Parallel()
 

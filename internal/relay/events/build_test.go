@@ -441,6 +441,13 @@ func TestBuilder_ExporterErrors(t *testing.T) {
 			body:     "exporters:\n  bad: {kind: webhook, endpointUrl: {fromEnv: URL}}\n",
 		},
 		{
+			name:     "webhook header set twice under different case",
+			wantErr:  events.ErrInvalidSettings,
+			wantName: nameBad,
+			body: "exporters:\n  bad: {kind: webhook, endpointUrl: {fromEnv: URL},\n" +
+				"        headers: {x-a: {fromEnv: HDR}, X-A: {fromEnv: HDR}}}\n",
+		},
+		{
 			name: "google storage without bucket", wantErr: events.ErrInvalidSettings, wantName: nameBad,
 			exporters: exps{nameBad: {Kind: bootstrap.ExporterGoogleStorage}},
 		},
@@ -698,6 +705,12 @@ func TestBuilder_NotifierErrors(t *testing.T) {
 		{
 			name:    "webhook without an endpoint",
 			specs:   map[string]bootstrap.Notifier{"n": {Kind: bootstrap.NotifierWebhook}},
+			wantErr: events.ErrInvalidSettings,
+		},
+		{
+			name: "webhook header set twice under different case",
+			body: "notifiers:\n  n: {kind: webhook, endpointUrl: {fromEnv: URL},\n" +
+				"        headers: {x-a: {fromEnv: HDR}, X-A: {fromEnv: HDR}}}\n",
 			wantErr: events.ErrInvalidSettings,
 		},
 		{
@@ -1002,3 +1015,50 @@ func TestBuilder_TemplatesAreCheckedStatically(t *testing.T) {
 }
 
 const headerXA = "X-A"
+
+// A header set twice under names that differ only in case is refused at build time, and the error names the header.
+func TestBuilder_HeaderSetTwiceNamesTheHeader(t *testing.T) {
+	t.Parallel()
+
+	const headers = "headers: {x-a: {fromEnv: HDR}, X-A: {fromEnv: HDR}}}\n"
+
+	tests := []struct {
+		build func(b events.Builder, specs events.Specs) error
+		name  string
+		body  string
+		want  string
+	}{
+		{
+			name: "webhook exporter",
+			body: "exporters:\n  e: {kind: webhook, endpointUrl: {fromEnv: URL}, " + headers,
+			want: `"X-A"`,
+			build: func(b events.Builder, specs events.Specs) error {
+				_, err := b.Exporters(context.Background(), specs)
+
+				return err
+			},
+		},
+		{
+			name: "webhook notifier",
+			body: "notifiers:\n  n: {kind: webhook, endpointUrl: {fromEnv: URL}, " + headers,
+			want: `"X-A"`,
+			build: func(b events.Builder, specs events.Specs) error {
+				_, err := b.Notifiers(context.Background(), specs)
+
+				return err
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg, opts := parse(t, tt.body)
+
+			err := tt.build(events.Builder{Secrets: opts}, events.SpecsFrom(cfg))
+			require.ErrorIs(t, err, events.ErrInvalidSettings)
+			assert.Contains(t, err.Error(), tt.want)
+		})
+	}
+}

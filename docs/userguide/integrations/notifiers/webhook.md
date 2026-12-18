@@ -55,7 +55,7 @@ made with the secret as key. Check it on your side against the body of each requ
 | `kind` | string | required | `webhook` |
 | `endpointUrl` | secret | required | The URL; `fromEnv`, `fromEnvB64` or `fromFile` |
 | `secret` | secret | none | The key of the signature |
-| `headers` | map of secrets | none | More request headers; names are sent in their canonical form, and the relay's own `Content-Type` and `X-Hub-Signature-256` replace a header of the same name |
+| `headers` | map of secrets | none | More request headers; names are sent in their canonical form (two names that differ only in case, such as `x-a` and `X-A`, are refused as one header set twice), and the relay's own `Content-Type` and `X-Hub-Signature-256` replace a header of the same name |
 | `meta` | map of strings | none | Added to `meta` in the body |
 
 ## Credentials

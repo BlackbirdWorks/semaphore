@@ -164,10 +164,10 @@ func (f *Exporter) uploadFile(
 
 	logger := logctx.From(ctx)
 
-	// prepend the path
+	// prepend the path: empty segments (leading, trailing and repeated slashes) are dropped
 	source := fileName
-	if dir := strings.Trim(f.Path, "/"); dir != "" {
-		source = dir + "/" + fileName
+	if segments := strings.FieldsFunc(f.Path, func(r rune) bool { return r == '/' }); len(segments) > 0 {
+		source = strings.Join(segments, "/") + "/" + fileName
 	}
 
 	_, err := client.UploadFile(ctx, f.Container, source, fileHandle, nil)
