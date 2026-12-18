@@ -161,6 +161,8 @@ When two files claim the same flag set name or API key, the source listed first 
 | `validateFlags.maxTomlBodySize` | size | `64KiB` | The same for TOML |
 | `collector.maxBodySize` | size | `16MiB` | Largest body of `POST /v1/data/collector` |
 | `collector.maxEvents` | integer | `20000` | Most events in one collector request |
+| `streams.sse` | boolean | `true` | `false` switches the SSE change stream off. Not with `ofrepEventStream.baseUrl` |
+| `streams.websocket` | boolean | `true` | `false` switches the WebSocket change stream and its old alias off |
 | `streams.maxConnections` | integer | `10000` | Most open change streams, `0` for no cap |
 | `streams.reconnectMin` | duration | `1s` | Shortest delay a stream tells its client to wait before it reconnects |
 | `streams.reconnectMax` | duration | `15s` | Longest such delay, up to `10m`. `0s` sends no hint |
@@ -190,6 +192,7 @@ One `api` listener and at most one `ops` listener are allowed. Without an `ops` 
 | `tracing.otlpEndpoint` | string | none | Where to send traces, see [tracing](tracing.md) |
 | `tracing.serviceName` | string | none | Service name of the traces |
 | `tracing.sampler` | string | none | Sampler of the traces |
+| `tracing.skipPaths` | list | none | Request paths that start no trace: exact, or a prefix with a trailing `*`. See [tracing](tracing.md) |
 | `tracing.trustedCaller` | boolean | `false` | Join the trace of the caller. Only behind a gateway you control, see [tracing](tracing.md) |
 
 ## `evaluation`

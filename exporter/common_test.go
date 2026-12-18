@@ -382,7 +382,7 @@ func TestDefaultTemplatesFor(t *testing.T) {
 		},
 		{
 			name: "tracking event", event: new(exporter.TrackingEvent),
-			wantCSV: exporter.DefaultCsvTemplate, wantFilename: exporter.DefaultFilenameTemplate,
+			wantCSV: exporter.DefaultTrackingCsvTemplate, wantFilename: exporter.DefaultFilenameTemplate,
 		},
 	}
 

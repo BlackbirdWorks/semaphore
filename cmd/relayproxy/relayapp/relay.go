@@ -555,16 +555,22 @@ func newMetrics(cfg *bootstrap.Config, version string) (*metric.Metrics, error) 
 	return metrics, nil
 }
 
-// newStreams builds the change streams of the file, with their series when there are metrics.
+// newStreams builds the change streams of the file that are on, with their series when there are metrics. A
+// transport that is off has no service, no worker and no series.
 func newStreams(
 	ctx context.Context, cfg *bootstrap.Config, metrics *metric.Metrics,
 ) (*corehttp.Streams, error) {
-	// the workers outlive the start: only their profiler labels come from ctx
-	streams := corehttp.NewStreams(ctx, streamOptions(cfg, logctx.From(ctx))...)
+	conf := &cfg.Server.Streams
+	enabled := corehttp.Transports{SSE: conf.SSEOn(), Websocket: conf.WebsocketOn()}
 
-	if metrics.Enabled() {
-		_, err := metric.NewStreams(metrics.Registry, streams.Limiter().Stats)
-		if err == nil {
+	logStreams(ctx, conf)
+
+	// the workers outlive the start: only their profiler labels come from ctx
+	streams := corehttp.NewStreamsFor(ctx, enabled, streamOptions(cfg, logctx.From(ctx))...)
+
+	if metrics.Enabled() && (enabled.SSE || enabled.Websocket) {
+		_, err := metric.NewStreams(metrics.Registry, streams.Limiter().Stats, transports(enabled)...)
+		if err == nil && enabled.Websocket {
 			_, err = metric.NewWebsocketBroadcast(metrics.Registry, streams.WebsocketStats)
 		}
 
@@ -576,6 +582,40 @@ func newStreams(
 	}
 
 	return streams, nil
+}
+
+// transports lists the transports that are on, for the series of the streams.
+func transports(enabled corehttp.Transports) []stream.Transport {
+	var out []stream.Transport
+
+	if enabled.SSE {
+		out = append(out, stream.TransportSSE)
+	}
+
+	if enabled.Websocket {
+		out = append(out, stream.TransportWebsocket)
+	}
+
+	return out
+}
+
+// logStreams tells which change streams the relay serves, and that the rest of the block has no effect when both are
+// off.
+func logStreams(ctx context.Context, conf *bootstrap.Streams) {
+	log := logctx.From(ctx)
+	attrs := []slog.Attr{slog.Bool("sse", conf.SSEOn()), slog.Bool("websocket", conf.WebsocketOn())}
+
+	if conf.NoneOn() {
+		log.LogAttrs(
+			ctx,
+			slog.LevelInfo,
+			"change streams are off: server.streams.maxConnections, reconnectMin and reconnectMax have no effect",
+			attrs...)
+
+		return
+	}
+
+	log.LogAttrs(ctx, slog.LevelInfo, "change streams", attrs...)
 }
 
 // streamOptions are the options of the change streams: the cap and the reconnect window of the file (with the

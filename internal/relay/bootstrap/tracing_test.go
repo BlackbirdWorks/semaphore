@@ -50,3 +50,50 @@ func TestTracing_TrustedCaller(t *testing.T) {
 		})
 	}
 }
+
+const skipPathsText = "expected a path that starts with /, an entry ending in * is a prefix"
+
+// observability.tracing.skipPaths is empty unless the file lists paths, and each entry starts with a slash.
+func TestTracing_SkipPaths(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		doc     string
+		wantErr string
+		want    []string
+	}{
+		{name: "nothing listed", doc: "version: 2\nobservability: {}\n"},
+		{
+			name: "paths and a prefix",
+			doc:  "version: 2\nobservability: {tracing: {skipPaths: [/, /favicon.ico, /internal/*]}}\n",
+			want: []string{"/", "/favicon.ico", "/internal/*"},
+		},
+		{
+			name:    "an entry without a slash",
+			doc:     "version: 2\nobservability: {tracing: {skipPaths: [/, health]}}\n",
+			wantErr: "observability.tracing.skipPaths[1] (line 2): invalid value: " + skipPathsText,
+		},
+		{
+			name:    "a lone star",
+			doc:     "version: 2\nobservability: {tracing: {skipPaths: ['*']}}\n",
+			wantErr: "observability.tracing.skipPaths[0] (line 2): invalid value: " + skipPathsText,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg, err := bootstrap.Parse([]byte(tt.doc), nil, bootstrap.LoadOptions{})
+			if tt.wantErr != "" {
+				require.EqualError(t, err, tt.wantErr)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, cfg.Observability.Tracing.SkipPaths)
+		})
+	}
+}

@@ -24,6 +24,7 @@ The ratio of the `*traceidratio` samplers is not a key of the file: set it with 
 | `serviceName` | string | none | Left out: `OTEL_SERVICE_NAME`, then `service.name` of `OTEL_RESOURCE_ATTRIBUTES`, then `semaphore`, see [service name](#service-name-and-resource-attributes) |
 | `sampler` | string | none | `always_on`, `always_off`, `traceidratio`, `parentbased_always_on`, `parentbased_always_off`, `parentbased_traceidratio`. Left out: `OTEL_TRACES_SAMPLER`, then `parentbased_always_on` |
 | `trustedCaller` | boolean | `false` | `true` only when a gateway or mesh that you control sets the trace headers and `X-Forwarded-For` and the relay is reachable through it only: the spans then join the caller's trace (`traceparent` is the parent, `tracestate` and `baggage` are taken) and the client address is the right-most `X-Forwarded-For` entry. Off: the `traceparent` of a request is a span link of a new trace, `tracestate` and `baggage` are dropped, and the client address is the connection peer |
+| `skipPaths` | list of strings | none | Request paths that start no trace, see [skip paths](#skip-paths) |
 | `spanAttributes.requestHeaders` | list of strings | none | Request headers to put on evaluation spans as `http.request.header.<lowercase name>` |
 | `spanAttributes.flagMetadata` | list of strings | none | Flag metadata keys to put on single evaluation spans as `flagEvaluation.metadata.<key>` |
 | `spanAttributes.refusedHeaders` | list of strings | none | More header names that may never be put on a span |
@@ -109,6 +110,39 @@ POST /ofrep/v1/evaluate/flags/{flagKey}      (server span, semaphore.work=reques
   `traceparent` of a request is a span link of a new trace: the trace of your gateway then has no relay spans under it,
   and the relay's trace has a link back. If you look for the relay's spans under the span of your gateway, set
   `trustedCaller: true` when the gateway is a proxy you control.
+
+## Skip paths
+
+A load balancer that checks `/` every few seconds gets a `404` from the relay, and every check makes a trace that says
+nothing. List the paths that start no trace:
+
+<!-- full-example -->
+```yaml
+version: 2
+connections:
+  control: {type: file, path: /srv/control}
+flagSets:
+  sources:
+    - {connection: control, prefix: flagsets/}
+observability:
+  tracing:
+    otlpEndpoint: "http://localhost:4318"
+    skipPaths:
+      - /
+      - /favicon.ico
+      - /internal/*
+```
+
+- An entry is an exact path: `/` matches only `/`, not `/v1/allflags`. An entry that ends in `*` matches every path
+  that starts with the text before it, `/internal/*` for example. Nothing more elaborate is read.
+- Each entry starts with `/`. A file with another entry does not start.
+- The list applies to the main and the ops listener. A request for a listed path has no span, and nothing below it makes
+  one. It stays out of the trace even when `trustedCaller` is `true` and the caller sends a `traceparent`.
+- The entry `/*` is accepted and starts no trace for any request: it is what the entry says.
+- The match is on the cleaned request path, without the query string. It is case sensitive. An encoded slash (`%2F`)
+  is not decoded for the match. A prefix entry `/a/*` does not match `/a` itself: list `/a` as well.
+- Only traces change. The access log lines and the request metrics of these paths are the same as before.
+- The default is an empty list. The keys apply at start.
 
 ## Span attributes
 

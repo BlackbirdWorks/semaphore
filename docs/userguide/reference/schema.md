@@ -288,6 +288,7 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `observability.tracing.otlpEndpoint` | string |  |  | restart |  |  |
 | `observability.tracing.sampler` | string |  |  | restart | one of `always_on`, `always_off`, `traceidratio`, `parentbased_always_on`, `parentbased_always_off`, `parentbased_traceidratio` |  |
 | `observability.tracing.serviceName` | string |  |  | restart |  |  |
+| `observability.tracing.skipPaths` | list of string |  |  | restart |  |  |
 | `observability.tracing.spanAttributes` | object |  |  | restart |  |  |
 | `observability.tracing.spanAttributes.flagMetadata` | list of string |  |  | restart |  |  |
 | `observability.tracing.spanAttributes.refusedHeaders` | list of string |  |  | restart |  |  |
@@ -341,6 +342,8 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `server.streams.maxConnections` | integer |  | `10000` | restart | at least 0 |  |
 | `server.streams.reconnectMax` | duration |  | `15s` | restart |  |  |
 | `server.streams.reconnectMin` | duration |  | `1s` | restart |  |  |
+| `server.streams.sse` | boolean |  |  | restart |  |  |
+| `server.streams.websocket` | boolean |  |  | restart |  |  |
 | `server.unixSocketMode` | string |  | `0660` | restart |  |  |
 | `server.unixSocketPath` | string |  |  | restart |  |  |
 | `server.validateFlags` | object |  |  | restart |  |  |

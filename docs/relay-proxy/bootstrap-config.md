@@ -207,6 +207,8 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 | `server.ops.pprof.enabled` | boolean | `false` | needs a listener with the role `ops` |
 | `server.ofrepEventStream.baseUrl` | string | none (off) | absolute `http` or `https` URL, no credentials, query or fragment |
 | `server.ofrepEventStream.inactivityDelaySec` | integer | `0` (not advertised) | zero or more |
+| `server.streams.sse` | boolean | `true` | `false` serves no SSE change stream; `server.ofrepEventStream.baseUrl` must then be unset |
+| `server.streams.websocket` | boolean | `true` | `false` serves no WebSocket change stream and no `/ws/v1/flag/change` alias |
 | `server.streams.maxConnections` | integer | `10000` | `0` turns the cap off; see [Change stream limits](stream-limits.md) |
 | `server.streams.reconnectMin` | duration | `1s` | `0s` up to `reconnectMax` |
 | `server.streams.reconnectMax` | duration | `15s` | `0s` turns the reconnect hint off, at most `10m` |
@@ -448,6 +450,7 @@ stops the relay at the start. See [probes](probes.md#shutdown-in-kubernetes) for
 | `tracing.otlpEndpoint` | string | none | left out: `OTEL_EXPORTER_OTLP_ENDPOINT`. `host:port`, or an `http`/`https` URL, without credentials |
 | `tracing.serviceName` | string | none | left out: `OTEL_SERVICE_NAME`, then `service.name` of `OTEL_RESOURCE_ATTRIBUTES`, then `semaphore` |
 | `tracing.sampler` | string | none | left out: `OTEL_TRACES_SAMPLER`, then `parentbased_always_on`. One of `always_on`, `always_off`, `traceidratio`, `parentbased_always_on`, `parentbased_always_off`, `parentbased_traceidratio` |
+| `tracing.skipPaths` | list of string | none | request paths that start no trace, on both listeners: an exact path (`/` matches only `/`) or a prefix when the entry ends in `*` (`/internal/*`); each entry starts with `/`; access logs and request metrics are not affected, and the list wins over `trustedCaller` |
 | `tracing.trustedCaller` | boolean | `false` | `true` only when a gateway or mesh that you control sets the trace headers and `X-Forwarded-For` and the relay is reachable through it only: the spans then join the caller's trace (`traceparent` is the parent, `tracestate` and `baggage` are taken) and the client address is the right-most `X-Forwarded-For` entry. Off: the `traceparent` of a request is a span link of a new trace, `tracestate` and `baggage` are dropped, and the client address is the connection peer |
 | `tracing.spanAttributes.requestHeaders` | list of string | none | request header names; each goes on the evaluation spans as `http.request.header.<lowercase name>`. These headers are refused at load, as are the names of `refusedHeaders`: `authorization`, `cookie`, `proxy-authorization`, `set-cookie`, `x-access-token`, `x-amz-security-token`, `x-amzn-oidc-data`, `x-api-key`, `x-auth-token`, `x-csrf-token`, `x-forwarded-authorization`, `x-goog-iam-authorization-token`, `x-jwt-assertion`, `x-original-authorization`, `x-vault-token`, `x-xsrf-token` |
 | `tracing.spanAttributes.flagMetadata` | list of string | none | flag metadata keys; each goes on the span of a single flag evaluation as `flagEvaluation.metadata.<key>`. A flag can add to both lists with its own `spanAttributes` |
