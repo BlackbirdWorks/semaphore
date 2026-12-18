@@ -49,8 +49,7 @@ func readOFREPBody(w http.ResponseWriter, r *http.Request) ([]byte, error) {
 			return nil, fmt.Errorf("%w: the limit is %d", ErrBodyTooLarge, MaxBodyBytes)
 		}
 
-		var sc interface{ StatusCode() int }
-		if errors.As(err, &sc) {
+		if _, ok := errors.AsType[helper.StatusCoder](err); ok {
 			return nil, err
 		}
 
