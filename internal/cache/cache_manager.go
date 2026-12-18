@@ -46,6 +46,12 @@ type Manager struct {
 	persistentFlagConfigurationFile string
 	// persistWg tracks the in-flight PersistCache goroutines.
 	persistWg sync.WaitGroup
+	// persistMutex serializes the writes of the persistent file; persistedSeq is the sequence of the last snapshot that
+	// was written, so that an older snapshot never replaces a newer one.
+	persistMutex sync.Mutex
+	persistedSeq uint64
+	// seq numbers the snapshots of the cache in the order they replaced each other; it is read and written under mutex.
+	seq uint64
 	// service validates the flags that are loaded, and owns the parses of their queries.
 	service *flagdef.Service
 }
@@ -100,6 +106,8 @@ func (c *Manager) UpdateCache(
 	c.mutex.Lock()
 	old := c.inMemoryCache.Swap(newCache)
 	c.latestUpdate = clock.Now()
+	c.seq++
+	seq := c.seq
 	c.mutex.Unlock()
 
 	// the copies of the flags are for the notification and for the file: a reload that does neither makes none
@@ -114,13 +122,13 @@ func (c *Manager) UpdateCache(
 		oldCacheFlags = old.All()
 	}
 
-	if notifyChanges {
+	if notifyChanges && c.notificationService != nil {
 		// notify the changes
 		c.notificationService.Notify(ctx, oldCacheFlags, newCacheFlags)
 	}
 	// persist the cache on disk
 	if c.persistentFlagConfigurationFile != "" {
-		c.PersistCache(ctx, oldCacheFlags, newCacheFlags)
+		c.persistAsync(ctx, seq, oldCacheFlags, newCacheFlags)
 	}
 }
 
@@ -195,6 +203,16 @@ func (c *Manager) GetLatestUpdateDate() time.Time {
 //
 // The persistence is done in a goroutine to not block the main thread.
 func (c *Manager) PersistCache(ctx context.Context, oldCache, newCache map[string]flagdef.Flag) {
+	c.mutex.Lock()
+	c.seq++
+	seq := c.seq
+	c.mutex.Unlock()
+
+	c.persistAsync(ctx, seq, oldCache, newCache)
+}
+
+// persistAsync writes the snapshot numbered seq in a goroutine.
+func (c *Manager) persistAsync(ctx context.Context, seq uint64, oldCache, newCache map[string]flagdef.Flag) {
 	c.persistWg.Go(func() {
 		// a panic of the marshalling or of the write ends this persist with a record: the cache in memory serves, the
 		// file keeps its last content, and the next change persists again
@@ -202,13 +220,22 @@ func (c *Manager) PersistCache(ctx context.Context, oldCache, newCache map[strin
 		// record of it carries the trace of the poll that caused it
 		detached := trace.ContextWithSpanContext(context.WithoutCancel(ctx), trace.SpanContext{})
 		guarded := logctx.With(detached, c.logger)
-		_ = panicguard.Call(guarded, "persist the flag cache", func() { c.persist(guarded, oldCache, newCache) })
+		_ = panicguard.Call(guarded, "persist the flag cache", func() { c.persist(guarded, seq, oldCache, newCache) })
 	})
 }
 
 // persist writes the flags to the file of the manager when they changed.
-func (c *Manager) persist(ctx context.Context, oldCache, newCache map[string]flagdef.Flag) {
+func (c *Manager) persist(ctx context.Context, seq uint64, oldCache, newCache map[string]flagdef.Flag) {
 	logger := logctx.From(ctx)
+
+	c.persistMutex.Lock()
+	defer c.persistMutex.Unlock()
+
+	if seq < c.persistedSeq {
+		logger.LogAttrs(ctx, slog.LevelDebug, "A newer cache was persisted already, skipping the persist")
+
+		return
+	}
 
 	_, statErr := os.Stat(c.persistentFlagConfigurationFile)
 	if !errors.Is(statErr, os.ErrNotExist) && cmp.Equal(oldCache, newCache) {
@@ -232,6 +259,8 @@ func (c *Manager) persist(ctx context.Context, oldCache, newCache map[string]fla
 
 		return
 	}
+
+	c.persistedSeq = seq
 
 	logger.LogAttrs(
 		ctx,

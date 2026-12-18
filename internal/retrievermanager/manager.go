@@ -21,6 +21,7 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
+	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/retriever"
 	"github.com/blackbirdworks/semaphore/retriever/shared"
 )
@@ -387,7 +388,7 @@ func (m *Manager) retrievePersistentLocalDisk(ctx context.Context) error {
 			// we found the configuration file on the disk
 			r := persistentFile{path: m.config.PersistentFlagConfigurationFile}
 
-			newFlags, retrieveErr := retrieve(ctx, []retriever.Managed{retriever.Adapt(r)}, m.config.FileFormat, true)
+			newFlags, retrieveErr := retrieve(ctx, []retriever.Managed{retriever.Adapt(r)}, persistentFileFormat, true)
 			if retrieveErr != nil {
 				return retrieveErr
 			}
@@ -403,6 +404,10 @@ func (m *Manager) retrievePersistentLocalDisk(ctx context.Context) error {
 
 	return errNoPersistentFlagAvailable
 }
+
+// persistentFileFormat is the format of the persistent flag configuration file: the cache manager always writes
+// YAML, whatever the format of the retrievers.
+const persistentFileFormat = protocol.FormatYAML
 
 // persistentFile is the retriever of the persistent flag configuration file: it reads the file the way the file
 // retriever does.
