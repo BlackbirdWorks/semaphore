@@ -272,7 +272,9 @@ func (r *Rule) evaluateJSONLogicSegments(compiled *ResolvedQuery, queryCtx *quer
 	defer func() {
 		if rec := recover(); rec != nil {
 			if attrs, admitted := queryCtx.failureAttrs(query, slog.String("panic", valueType(rec))); admitted {
-				queryCtx.svc.logger.Log(queryCtx.logContext(), slog.LevelError, "panic recovered while evaluating query", attrs...)
+				queryCtx.svc.logger.Log(
+					queryCtx.logContext(), slog.LevelError, "panic recovered while evaluating query", attrs...,
+				)
 			}
 
 			success = false
@@ -293,7 +295,9 @@ func (r *Rule) evaluateJSONLogicSegments(compiled *ResolvedQuery, queryCtx *quer
 	match, err := queryCtx.resolveSegments(seg.terms, states, nil, seg.root)
 	if err != nil {
 		if attrs, admitted := queryCtx.failureAttrs(query, errorClassAttr(err)); admitted {
-			queryCtx.svc.logger.Log(queryCtx.logContext(), slog.LevelError, "error while evaluating the jsonlogic query", attrs...)
+			queryCtx.svc.logger.Log(
+				queryCtx.logContext(), slog.LevelError, "error while evaluating the jsonlogic query", attrs...,
+			)
 		}
 
 		return false

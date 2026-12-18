@@ -90,7 +90,8 @@ func (p *Provider) Version(ctx context.Context, name string) (string, error) {
 		class := failureClass(res.class)
 
 		return "", fmt.Errorf(
-			"dynamodb segment: version of %q: %w", name, sentinelOf(class, redisproto.CallerDeadline(redisproto.CallerErr(ctx))),
+			"dynamodb segment: version of %q: %w", name,
+			sentinelOf(class, redisproto.CallerDeadline(redisproto.CallerErr(ctx))),
 		)
 	}
 

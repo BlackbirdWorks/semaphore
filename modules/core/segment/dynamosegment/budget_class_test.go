@@ -122,7 +122,7 @@ func TestProvider_Contains_MalformedThenLostRound(t *testing.T) {
 			t.Parallel()
 
 			fake := newFake()
-			fake.extraItems = []attrs{{"other": &types.AttributeValueMemberS{Value: "x"}}} // malformed in round one
+			fake.extraItems = []attrs{{segOther: &types.AttributeValueMemberS{Value: "x"}}} // malformed in round one
 			fake.leave = []int{1}                                                           // one key left unprocessed
 
 			prov, _ := newProvider(t, fake, &dynamosegment.Options{Segments: keysOnly(segBeta), Wait: tt.wait})

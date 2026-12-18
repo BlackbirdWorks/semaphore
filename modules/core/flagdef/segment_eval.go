@@ -49,7 +49,9 @@ func (r *Rule) evaluateNikunjySegments(evaluator *parser.Evaluator, query string
 	match, err := queryCtx.resolveSegments(terms, states, evaluator, nil)
 	if err != nil {
 		if attrs, admitted := queryCtx.failureAttrs(query, errorClassAttr(err)); admitted {
-			queryCtx.svc.logger.Log(queryCtx.logContext(), slog.LevelError, "error while evaluating the nikunjy query", attrs...)
+			queryCtx.svc.logger.Log(
+				queryCtx.logContext(), slog.LevelError, "error while evaluating the nikunjy query", attrs...,
+			)
 		}
 
 		return false
@@ -316,7 +318,8 @@ func (q *queryContext) lookupSegments(lookups []segment.Lookup) segment.Status {
 		// a request that ended, also during the call, is not a failure of the store: the lookups it did not get stay
 		// unanswered, with no line (one for each term of a bulk request would flood the log of a slow store that clients
 		// leave). A failure of the store is one line for each failed call, within the budget of the Service.
-		if ctxErr := ctx.Err(); ctxErr == nil || !errors.Is(err, ctxErr) {
+		ctxErr := ctx.Err()
+		if ctxErr == nil || !errors.Is(err, ctxErr) {
 			q.logStoreFailure(ctx, err)
 		}
 

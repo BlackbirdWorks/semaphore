@@ -18,10 +18,10 @@ const failureLogBudget = 5
 // meet at the turn of the second. The second is measured on the elapsed-time reading of the clock, so a step of the
 // system clock (back or forward) neither mutes the log until the date catches up nor opens a second early.
 type failureBudget struct {
-	mu      sync.Mutex
 	window  clock.Mark
 	used    int64
 	dropped int64
+	mu      sync.Mutex
 }
 
 // admit reports whether a failure now may be logged, and how many failures the second before left out.

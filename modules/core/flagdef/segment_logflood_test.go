@@ -17,6 +17,11 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 )
 
+const (
+	logNikunjyError   = "error while evaluating the nikunjy query"
+	logJSONLogicError = "error while evaluating the jsonlogic query"
+)
+
 // leavingProvider is a store that the client leaves during the call: the request ends while the call runs, and the call
 // fails with the end of the request.
 type leavingProvider struct {
@@ -83,15 +88,15 @@ func TestQueryContext_SegmentFailures_AreBoundedByTheBudget(t *testing.T) {
 			name:     "rules: an invalid operation in another term",
 			query:    `plan gt true and targetingKey in segment("beta")`,
 			provider: segment.NewMemoryProvider(map[string][]string{segBeta: {keyAlice}}),
-			attrs:    map[string]any{"plan": planPro},
-			wantLog:  "error while evaluating the nikunjy query",
+			attrs:    map[string]any{planAttr: planPro},
+			wantLog:  logNikunjyError,
 		},
 		{
 			name: "jsonlogic: a leaf that fails when it is applied",
 			query: `{"and": [{"inSegment": [{"var": "targetingKey"}, "beta"]}, ` +
 				`{"map": [{"var": "targetingKey"}, {"var": ""}]}]}`,
 			provider: segment.NewMemoryProvider(map[string][]string{segBeta: {keyAlice}}),
-			wantLog:  "error while evaluating the jsonlogic query",
+			wantLog:  logJSONLogicError,
 		},
 	}
 
