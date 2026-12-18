@@ -24,10 +24,19 @@ keys needs none, see [public flag sets](public-flag-sets.md). A wrong key answer
 | `POST /v1/allflags` | Evaluate all flags (legacy API) | Key |
 | `POST /v1/data/collector` | Send evaluation and tracking events to the exporters | Key |
 | `GET /v1/flag/change` | Hash of the current flags, for cheap change detection (legacy API) | Key |
-| `POST /v1/flag/configuration` | The current flag configuration (legacy API) | Key |
+| `POST /v1/flag/configuration` | The current flag configuration, for in-process providers of GO Feature Flag (legacy API, off by default) | Key |
 | `GET /health`, `/livez`, `/readyz`, `/startupz` | Health and probes | None |
 
 The legacy API is the one of the earlier relay proxy that existing clients call. New clients use OFREP.
+
+`POST /v1/flag/configuration` hands the flags with their targeting rules to the in-process providers of GO Feature Flag.
+It is not part of OFREP, so the relay proxy does not serve it unless you turn it on (a request gets the `404` of any
+route that is not there). Its body is at most 1 MiB.
+
+```yaml
+server:
+  inProcessEvaluation: true
+```
 
 An evaluation body is at most 1 MiB. A larger body gets `413` on the relay proxy API and `400` on OFREP.
 

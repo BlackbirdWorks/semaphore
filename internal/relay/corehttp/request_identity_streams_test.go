@@ -53,6 +53,7 @@ func TestRequestIdentity_Streams(t *testing.T) {
 	srv, err := corehttp.New(rig.core, &corehttp.Config{
 		// no keep-alive ping can tick during the test: the close of the websocket always ends the same way
 		Settings: &api.Settings{
+			InProcessEvaluation: true,
 			MonitoringPort:        opsPort,
 			WebsocketPingInterval: time.Hour,
 		},

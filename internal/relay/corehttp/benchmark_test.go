@@ -164,7 +164,8 @@ func (rig *v2) chain(tb testing.TB) (http.Handler, *metric.Metrics) {
 	require.NoError(tb, err)
 
 	srv, err := corehttp.New(rig.core, &corehttp.Config{
-		Settings: &api.Settings{MonitoringPort: opsPort}, Streams: rig.streams, Metrics: metrics, Readiness: rig.ready,
+		Settings: &api.Settings{MonitoringPort: opsPort, InProcessEvaluation: true},
+		Streams:  rig.streams, Metrics: metrics, Readiness: rig.ready,
 		Logger: slog.New(slog.NewJSONHandler(nopWriter{}, &slog.HandlerOptions{Level: slog.LevelInfo})),
 	})
 	require.NoError(tb, err)

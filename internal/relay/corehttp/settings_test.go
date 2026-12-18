@@ -641,3 +641,28 @@ func TestListenerTLS_sourceMatrix(t *testing.T) {
 		}
 	}
 }
+
+// server.inProcessEvaluation reaches the settings of the server, and is off by default.
+func TestSettingsFrom_InProcessEvaluation(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		on   bool
+	}{
+		{name: "default", on: false},
+		{name: "on", on: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg := listeners(bootstrap.Listener{Name: roleAPI, Address: ":1031", Role: bootstrap.RoleAPI})
+			cfg.Server.InProcessEvaluation = tt.on
+
+			got, err := corehttp.SettingsFrom(&cfg, "v")
+			require.NoError(t, err)
+			assert.Equal(t, tt.on, got.InProcessEvaluation)
+		})
+	}
+}

@@ -3525,6 +3525,9 @@
                 "collector": {
                     "$ref": "#/$defs/Collector"
                 },
+                "inProcessEvaluation": {
+                    "type": "boolean"
+                },
                 "hideBanner": {
                     "type": "boolean"
                 }

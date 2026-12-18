@@ -45,7 +45,7 @@ loopback; on a cleartext listener at a network address it does nothing, so keep 
 | `POST /v1/allflags`                     | Relay proxy API: evaluate all flags.                                   |
 | `POST /v1/data/collector`               | Send evaluation events to the configured exporters.                    |
 | `GET /v1/flag/change`                   | Hash of the current flag configuration (cheap change detection).       |
-| `POST /v1/flag/configuration`           | Current flag configuration.                                            |
+| `POST /v1/flag/configuration`           | Current flag configuration (only with `server.inProcessEvaluation: true`). |
 
 The streams of flag changes are on the main listener too, see [Flag change streams](#flag-change-streams).
 

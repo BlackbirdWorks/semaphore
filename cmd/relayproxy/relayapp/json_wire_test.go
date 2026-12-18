@@ -374,7 +374,7 @@ func wireAppliedReloads(t *testing.T, text string) {
 func TestWireGolden_Relay(t *testing.T) {
 	t.Parallel()
 
-	rig := startRelay(t, &rigOptions{extra: "auth:\n  adminKeys: [" + adminKey + "]\n"})
+	rig := startRelay(t, &rigOptions{inProcess: true, extra: "auth:\n  adminKeys: [" + adminKey + "]\n"})
 	rig.awaitGeneration(1)
 
 	rig.store.publishDocs(
@@ -582,7 +582,7 @@ func numberFile(ext string) string {
 func TestWireGolden_Numbers(t *testing.T) {
 	t.Parallel()
 
-	rig := startRelay(t, &rigOptions{extra: "auth:\n  adminKeys: [" + adminKey + "]\n"})
+	rig := startRelay(t, &rigOptions{inProcess: true, extra: "auth:\n  adminKeys: [" + adminKey + "]\n"})
 	rig.awaitGeneration(1)
 
 	rig.store.publishDocs(

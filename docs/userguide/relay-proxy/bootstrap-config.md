@@ -162,6 +162,7 @@ When two files claim the same flag set name or API key, the source listed first 
 | `unixSocketMode` | string | `0660` | Permission bits of the socket file, three or four octal digits |
 | `ops.pprof.enabled` | boolean | `false` | Serve the Go profiler on the `ops` listener |
 | `hideBanner` | boolean | `false` | Keep the banner out of standard output |
+| `inProcessEvaluation` | boolean | `false` | Serve `POST /v1/flag/configuration` for the in-process providers of GO Feature Flag. Off, the route is not there |
 | `validateFlags.maxJsonBodySize` | size | `1MiB` | Largest body of the flag validate call (JSON) |
 | `validateFlags.maxYamlBodySize` | size | `64KiB` | The same for YAML |
 | `validateFlags.maxTomlBodySize` | size | `64KiB` | The same for TOML |

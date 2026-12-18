@@ -335,6 +335,7 @@ type relayRig struct {
 	stdout     *bytes.Buffer
 	stderr     *syncBuffer
 	timeoutFor chan time.Duration
+	inProcess  bool
 	// windowFor and windowEnd are the window of the exporter drain when the rig takes it over (exporterWindow).
 	windowFor chan time.Duration
 	windowEnd chan context.CancelFunc
@@ -362,6 +363,8 @@ type rigOptions struct {
 	reads        chan string
 	drainWait    func(ctx context.Context, delay time.Duration) error
 	onDraining   func(ctx context.Context)
+	// inProcess turns server.inProcessEvaluation on (POST /v1/flag/configuration).
+	inProcess bool
 	// onTimeout runs when the shutdown starts the timeout of the stop: the drain is over, the servers still serve.
 	onTimeout func()
 	// remote runs the relay on a cloud store instead of the directory.
@@ -437,6 +440,7 @@ func startRelay(t *testing.T, ropts *rigOptions) *relayRig {
 	}
 
 	rig.storeDown = ropts.storeDown
+	rig.inProcess = ropts.inProcess
 	rig.plain = ropts.plain
 	rig.writeConfig(ropts.extra)
 
@@ -605,6 +609,10 @@ func (r *relayRig) writeConfig(extra string) {
 		dir = filepath.Join(dir, "gone")
 	}
 
+	if r.inProcess {
+		extra = withInProcessEvaluation(extra)
+	}
+
 	doc := bootstrapDoc(dir, extra)
 
 	if r.store.remote != nil {
@@ -624,6 +632,17 @@ func (r *relayRig) writeConfig(extra string) {
 	}
 
 	require.NoError(r.store.t, os.WriteFile(r.cfgPath, []byte(doc), 0o600))
+}
+
+// withInProcessEvaluation adds server.inProcessEvaluation to the extra part of the bootstrap file.
+func withInProcessEvaluation(extra string) string {
+	const line = "  inProcessEvaluation: true\n"
+
+	if strings.Contains(extra, "server:\n") {
+		return strings.Replace(extra, "server:\n", "server:\n"+line, 1)
+	}
+
+	return "server:\n" + line + extra
 }
 
 // awaitRound waits for the first applied round that satisfies ok.
