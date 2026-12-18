@@ -9,6 +9,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	"github.com/blackbirdworks/semaphore/pkgs/spanattr"
 )
 
 // ChangedBetween says whether a flag is served differently at two dates, and CrossesBoundary whether a date of the flag
@@ -108,4 +109,35 @@ func TestInternalFlag_ChangedBetween(t *testing.T) {
 			assert.Equal(t, tt.wantChanged, changed)
 		})
 	}
+}
+
+// The flag as it is served after a step keeps the types of its values (an integer stays an integer, as the flag file
+// gave it) and its span attributes: the copy that the steps are applied on is a copy, not a round trip through JSON.
+func TestInternalFlag_EffectiveAt_KeepsTypesAndSpanAttributes(t *testing.T) {
+	t.Parallel()
+
+	noon := time.Date(2030, time.January, 1, 12, 0, 0, 0, time.UTC)
+	svc := flagdef.NewService()
+
+	flg := &flagdef.InternalFlag{
+		Variations: &map[string]*any{"A": new(any(1)), "B": new(any(int64(2)))},
+		DefaultRule: &flagdef.Rule{
+			VariationResult: new("A"),
+		},
+		Metadata:       &map[string]any{"limit": 3},
+		SpanAttributes: &spanattr.AttributeLists{RequestHeaders: []string{"X-Team"}},
+		Scheduled: &[]flagdef.ScheduledStep{{
+			Date:        flagspec.UTCPtr(noon),
+			DefaultRule: &flagdef.Rule{VariationResult: new("B")},
+		}},
+	}
+	require.NoError(t, flg.IsValid(svc))
+
+	got, err := flg.EffectiveAt(svc, noon.Add(time.Hour))
+	require.NoError(t, err)
+
+	assert.Equal(t, 1, *(*got.Variations)["A"])
+	assert.Equal(t, int64(2), *(*got.Variations)["B"])
+	assert.Equal(t, 3, (*got.Metadata)["limit"])
+	assert.Equal(t, flg.SpanAttributes, got.SpanAttributes)
 }

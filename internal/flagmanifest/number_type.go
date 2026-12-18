@@ -55,9 +55,9 @@ func collectVariationTypes(variations map[string]*any) map[model.FlagType]any {
 			variationTypes[model.FlagTypeBoolean] = any(nil)
 		case string:
 			variationTypes[model.FlagTypeString] = any(nil)
-		case int:
+		case int, int8, int16, int32, int64, uint, uint8, uint16, uint32, uint64:
 			variationTypes[model.FlagTypeInteger] = any(nil)
-		case float64:
+		case float64, float32:
 			variationTypes[model.FlagTypeFloat] = any(nil)
 		case map[string]any:
 			variationTypes[model.FlagTypeObject] = any(nil)

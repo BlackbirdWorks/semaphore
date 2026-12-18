@@ -142,3 +142,37 @@ func TestDecoded_Check_LeavesTheFlagsAsDecoded(t *testing.T) {
 		})
 	}
 }
+
+// Checking a decoded file leaves no state of the check in its flags: the rules of the scheduled steps, as those of the
+// flag, carry no compiled query, so that the service that serves them resolves them itself.
+func TestDecoded_CheckLeavesScheduledRulesUntouched(t *testing.T) {
+	t.Parallel()
+
+	body := `f:
+  variations: {a: 1, b: 2}
+  defaultRule: {variation: a}
+  targeting:
+    - {name: r, query: 'key eq "x"', variation: b}
+  scheduledRollout:
+    - date: 2030-01-01T00:00:00Z
+      targeting:
+        - {name: s, query: 'key eq "y"', variation: b}
+      defaultRule: {variation: b}
+`
+
+	tree, err := flagspec.ParseFlagsTree([]byte(body))
+	require.NoError(t, err)
+
+	entries, _ := tree.Entries()
+
+	decoded, err := flagcheck.DecodeTree(tree, entries)
+	require.NoError(t, err)
+	require.NoError(t, decoded.Check())
+
+	def := decoded.Flags()["f"]
+	step := (*def.Scheduled)[0]
+
+	assert.Nil(t, (*def.Rules)[0].Resolved)
+	assert.Nil(t, (*step.Rules)[0].Resolved)
+	assert.Nil(t, step.DefaultRule.Resolved)
+}

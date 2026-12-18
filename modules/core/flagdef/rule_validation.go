@@ -138,6 +138,10 @@ func (*Rule) validateSinglePercentage(p float64, errCtx string) error {
 	return nil
 }
 
+// maxProgressivePercentage is the largest percentage that a progressive rollout starts from. An end percentage above
+// it reads as it, as GO Feature Flag does.
+const maxProgressivePercentage = 100
+
 // validateProgressiveRollout validates the progressive rollout configuration of the rule.
 // It checks that the initial percentage is lower than the end percentage, and that
 // both the initial and end variations exist in the provided variations map.
@@ -156,6 +160,11 @@ func (r *Rule) validateProgressiveRollout(variations map[string]*any) error {
 	err := r.validateSinglePercentage(initialPct, "initial step percentage")
 	if err != nil {
 		return err
+	}
+
+	if initialPct > maxProgressivePercentage {
+		return fmt.Errorf("%w: initial step percentage is above %v (%v)", errInvalidPercentage,
+			maxProgressivePercentage, initialPct)
 	}
 
 	endPct := progRollout.End.getPercentage()

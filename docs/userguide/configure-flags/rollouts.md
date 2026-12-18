@@ -58,7 +58,8 @@ progressive-flag:
 | `end.percentage` | number | `100` | Share of users on the end variation when the ramp ends. Set it whenever you set `initial.percentage` |
 
 Before `initial.date` everyone gets the initial variation. After `end.date` the share stays at `end.percentage`. The
-end percentage cannot be lower than the initial one. `0` counts as `100`. A file with
+end percentage cannot be lower than the initial one, and the initial percentage cannot be above `100`. `0` counts as
+`100`, and so does an end percentage above `100`. A file with
 `initial.percentage` and no `end.percentage` is refused.
 
 ## Scheduled
