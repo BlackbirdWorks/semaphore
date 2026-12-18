@@ -763,17 +763,17 @@ func MergeSetOfRules(initialRules, updates []Rule) *[]Rule {
 	modified := make(map[string]Rule, 0)
 
 	for _, update := range updates {
-		ruleName := update.Name
-		if ruleName != nil {
-			modified[update.GetName()] = update
+		// an update with no name, or an empty one, names no rule: it is added, it never edits one
+		if name := update.GetName(); name != "" {
+			modified[name] = update
 		}
 	}
 
 	mergedUpdates := make([]string, 0)
 
 	for index, rule := range collection {
-		if _, ok := modified[rule.GetName()]; ok {
-			rule.MergeRules(modified[rule.GetName()])
+		if update, ok := modified[rule.GetName()]; ok {
+			rule.MergeRules(update)
 			collection[index] = rule
 			mergedUpdates = append(mergedUpdates, rule.GetName())
 		}
