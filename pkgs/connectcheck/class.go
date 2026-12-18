@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -122,9 +123,22 @@ func Describe(raw error) string {
 	return fmt.Sprintf("error type %T", root)
 }
 
-// replyWord is the first word of the text of raw, "" when the text is not safe to read: the Error method of a
-// [net.OpError] without a cause dereferences its nil cause, so the text of it, and of any error that wraps it, is not
-// asked for. Such an error says what it is by its type ([Describe]).
+// causelessText is the text that stands for an error whose own text can not be read.
+const causelessText = "an error without a cause"
+
+// text is the text of err, [causelessText] when err holds a [net.OpError] without a cause anywhere in its tree: the
+// Error method of such an error dereferences its nil cause, and so does the one of every error that holds it. Every
+// text of a foreign error that this package reads comes through here.
+func text(err error) string {
+	if causeless(err) {
+		return causelessText
+	}
+
+	return err.Error()
+}
+
+// replyWord is the first word of the text of raw, "" when the text is not safe to read (see [text]): such an error
+// says what it is by its type ([Describe]).
 func replyWord(raw error) string {
 	if causeless(raw) {
 		return ""
@@ -135,18 +149,49 @@ func replyWord(raw error) string {
 	return word
 }
 
-// causeless tells whether err holds a [net.OpError] with no cause, on the chain of err or on the chain of the cause of
-// another one: the one error of the standard library whose text can not be read.
+// causeless tells whether any error of the tree of err (every branch of [errors.Join] and of a multi-wrap, every cause)
+// is a [net.OpError] without a cause: the one error of the standard library whose text can not be read.
 func causeless(err error) bool {
-	for opErr, ok := errors.AsType[*net.OpError](err); ok; opErr, ok = errors.AsType[*net.OpError](err) {
-		if opErr.Err == nil {
-			return true
-		}
+	return anyNode(err, func(node error) bool {
+		opErr, ok := opErrorOf(node)
 
-		err = opErr.Err
+		return ok && (opErr == nil || opErr.Err == nil)
+	})
+}
+
+// anyNode tells whether match is true for any error of the tree of err, err included.
+func anyNode(err error, match func(error) bool) bool {
+	if err == nil {
+		return false
 	}
 
-	return false
+	if match(err) {
+		return true
+	}
+
+	if branches, ok := branchesOf(err); ok {
+		return slices.ContainsFunc(branches, func(branch error) bool { return anyNode(branch, match) })
+	}
+
+	return anyNode(errors.Unwrap(err), match)
+}
+
+// opErrorOf is err as a [net.OpError], when it is one itself: the walk of a tree looks at each error, where
+// [errors.As] goes down the chain.
+func opErrorOf(err any) (*net.OpError, bool) {
+	opErr, ok := err.(*net.OpError)
+
+	return opErr, ok
+}
+
+// branchesOf are the errors that err wraps, when it wraps many (Unwrap() []error).
+func branchesOf(err any) ([]error, bool) {
+	multi, ok := err.(interface{ Unwrap() []error })
+	if !ok {
+		return nil, false
+	}
+
+	return multi.Unwrap(), true
 }
 
 // fixedTextError is a failure of a client whose text is fixed: a sentinel of the library, never an address or a secret.
@@ -155,12 +200,12 @@ type fixedTextError struct {
 	text string
 }
 
-func (f *fixedTextError) Error() string { return f.err.Error() }
+func (f *fixedTextError) Error() string { return text(f.err) }
 func (f *fixedTextError) Unwrap() error { return f.err }
 
 // Fixed marks err as a sentinel of a client whose text is fixed: [Describe] then tells its text, not only its Go type.
 // The caller names only errors that hold no address and no secret.
-func Fixed(err error) error { return &fixedTextError{err: err, text: err.Error()} }
+func Fixed(err error) error { return &fixedTextError{err: err, text: text(err)} }
 
 // Detail is the description that the failure carries ([Describe]), empty when it has none.
 func Detail(err error) string {
@@ -188,7 +233,7 @@ type tagged struct {
 	class    Class
 }
 
-func (t *tagged) Error() string { return t.sentinel.Error() }
+func (t *tagged) Error() string { return text(t.sentinel) }
 func (t *tagged) Unwrap() error { return t.sentinel }
 
 // Wrap returns err with class attached: [errors.Is] still matches what err wraps and its text is unchanged, so a caller
@@ -273,8 +318,11 @@ func isWindowsRefused(err error) bool {
 // isPeerAlert tells a fatal TLS alert that the peer sent: Go keeps its type private ("remote error: tls: ..."), and a
 // TCP dial shows it inside a [net.OpError] and not as a [tls.AlertError] (which is the type of QUIC alerts).
 func isPeerAlert(err error) bool {
-	opErr, ok := errors.AsType[*net.OpError](err)
+	return anyNode(err, func(node error) bool {
+		opErr, ok := opErrorOf(node)
 
-	// an OpError may carry no cause
-	return ok && opErr.Err != nil && strings.HasPrefix(opErr.Err.Error(), "remote error: tls:")
+		// an OpError may carry no cause, and its cause may hold one
+		return ok && opErr != nil && opErr.Err != nil && !causeless(opErr.Err) &&
+			strings.HasPrefix(opErr.Err.Error(), "remote error: tls:")
+	})
 }

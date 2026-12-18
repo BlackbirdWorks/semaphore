@@ -359,11 +359,44 @@ func (d *decoder) float(target reflect.Value, given any, path, goPath string) bo
 		stored = float64(float32(num))
 	}
 
-	if d.inFloatRange(goPath, path, num) && d.inFloatRange(goPath, path, stored) {
+	// an integer is held to the range as the integer that it is: as a float it may round into the range
+	if d.integerInRange(goPath, path, given) && d.inFloatRange(goPath, path, num) &&
+		d.inFloatRange(goPath, path, stored) {
 		target.SetFloat(num)
 	}
 
 	return true
+}
+
+// integerInRange checks an integer input against the range of its float field in integer space, before it is rounded to
+// a float: 2^53+1 is above a maximum of 2^53 although it rounds to 2^53. A float input, and a field with no range,
+// pass. A uint64 above every int64 is above every range.
+func (d *decoder) integerInRange(goPath, path string, given any) bool {
+	bound, bounded := d.policy.Bounds[goPath]
+	if !bounded {
+		return true
+	}
+
+	var inside bool
+
+	switch num := given.(type) {
+	case uint64:
+		inside = false
+		if num <= math.MaxInt64 {
+			inside = int64(num) >= bound.Min && int64(num) <= bound.Max
+		}
+	case int, int64:
+		whole, _ := asInt64(num)
+		inside = whole >= bound.Min && whole <= bound.Max
+	default:
+		return true
+	}
+
+	if !inside {
+		d.failf(path, "expected a number from %d to %d", bound.Min, bound.Max)
+	}
+
+	return inside
 }
 
 func (d *decoder) integer(target reflect.Value, given any, path, goPath string) {
@@ -426,6 +459,10 @@ func asInt64(given any) (int64, bool) {
 func asFloat(given any) (float64, bool) {
 	if f, ok := given.(float64); ok {
 		return f, true
+	}
+
+	if big, isBig := given.(uint64); isBig {
+		return float64(big), true
 	}
 
 	num, ok := asInt64(given)

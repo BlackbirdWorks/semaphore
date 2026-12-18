@@ -11,10 +11,12 @@ import (
 )
 
 const (
-	goSmall  = "Small"
-	keyHuge  = "huge"
-	keyShare = "share"
-	keySmall = "small"
+	// wantTo2p53 is the message of the range from 0 to 2^53.
+	wantTo2p53 = "expected a number from 0 to 9007199254740992"
+	goSmall    = "Small"
+	keyHuge    = "huge"
+	keyShare   = "share"
+	keySmall   = "small"
 )
 
 type wide struct {
@@ -174,6 +176,30 @@ func TestDecode_FloatBoundsExact(t *testing.T) {
 			name: "a float32 that stays inside", raw: map[string]any{keySmall: 16777218.0},
 			policy: optyaml.Policy{Bounds: map[string]optyaml.Range{goSmall: {Min: 0, Max: 16777219}}},
 			want:   wide{Small: 16777218},
+		},
+		{
+			name: "int64 2^53+1 above a maximum of 2^53", raw: map[string]any{keyShare: int64(1<<53 + 1)},
+			policy: share(0, 1<<53), wantErr: wantTo2p53,
+		},
+		{
+			name: "int 2^53+1 above a maximum of 2^53", raw: map[string]any{keyShare: int(1<<53 + 1)},
+			policy: share(0, 1<<53), wantErr: wantTo2p53,
+		},
+		{
+			name: "int64 2^53 at a maximum of 2^53", raw: map[string]any{keyShare: int64(1 << 53)},
+			policy: share(0, 1<<53), want: wide{Share: 1 << 53},
+		},
+		{
+			name: "uint64 2^53+1 above a maximum of 2^53", raw: map[string]any{keyShare: uint64(1<<53 + 1)},
+			policy: share(0, 1<<53), wantErr: wantTo2p53,
+		},
+		{
+			name: "uint64 above the int64 range with a range", raw: map[string]any{keyShare: uint64(math.MaxInt64) + 2},
+			policy: share(0, math.MaxInt64), wantErr: "expected a number from 0 to 9223372036854775807",
+		},
+		{
+			name: "uint64 above the int64 range with no range", raw: map[string]any{keyShare: uint64(1 << 63)},
+			want: wide{Share: twoTo63},
 		},
 	}
 

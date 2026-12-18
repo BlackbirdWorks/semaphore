@@ -55,9 +55,10 @@ func TestRedactURLError_NestedParseError(t *testing.T) {
 	}
 }
 
-// An outer [url.Error] that wraps another one (not a parse error) keeps the original in the chain, so [errors.Is] finds
-// it, and prints the reduced text.
-func TestRedactURLError_NestedErrorStaysInChain(t *testing.T) {
+// An outer [url.Error] that wraps another one (not a parse error) keeps the safe nodes in the chain (io.EOF), prints
+// the reduced text, and holds a redacted copy of the inner one: the original carries a URL with a secret, so it is not
+// reachable (this reverses the row of an earlier round that expected [errors.Is] to find it).
+func TestRedactURLError_NestedErrorIsReplacedByACopy(t *testing.T) {
 	t.Parallel()
 
 	marker := testsecret.Decode("U0VDUkVUTUFSS0VSLXNpZw==")
@@ -79,7 +80,7 @@ func TestRedactURLError_NestedErrorStaysInChain(t *testing.T) {
 
 			got := urlredact.RedactURLError(tt.err)
 
-			require.ErrorIs(t, got, inner)
+			require.NotErrorIs(t, got, inner)
 			require.ErrorIs(t, got, io.EOF)
 			assert.NotContains(t, got.Error(), marker)
 			assert.NotContains(t, fmt.Sprintf("%v %+v %#v", got, got, got), marker)

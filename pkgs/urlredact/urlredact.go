@@ -23,14 +23,17 @@ var schemeStart = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.\-]*://`)
 
 // RedactURLError reduces every URL in the text of err by the rule of the package (scheme, host and path stay): the URL
 // of a [*url.Error] and the URLs that a plain text error quotes (a wrapped chain, a cause that quotes a redirect
-// target). The operation and the root cause are kept so the error stays actionable, and the chain stays: [errors.Is]
-// and [errors.As] still reach what err wraps. An error with no URL in it is returned as it is.
+// target). The operation and the root cause are kept so the error stays actionable.
 //
-// A URL that can not be parsed is replaced entirely ([RedactedURL]), and the cause of a parse error is dropped, because
-// it quotes the unparsable input. The error that is returned prints the reduced text with every verb, but the original
-// error stays reachable through [errors.Unwrap]: do not print what it unwraps to. That holds for a [*url.Error] that
-// another one wraps as well: the original stays in the chain (so that [errors.Is] finds it), and only the text is
-// reduced. A parse error is the exception: it is replaced, and not kept.
+// The contract, for the error that is returned: its text (with every verb) holds no user info, no secret query value
+// and no raw text of a URL that can not be parsed; and neither does the text of any error that [errors.Unwrap] reaches,
+// along every branch of a join. A node whose text holds such a URL is replaced by a node with the reduced text (a
+// [*url.Error] by a copy with the reduced URL; a URL that can not be parsed is [RedactedURL], and the cause of the
+// parse error is dropped, because it quotes the unparsable input). Every other node stays, so [errors.Is] still finds
+// sentinels (io.EOF, [context.DeadlineExceeded]) and [errors.As] the typed errors that do not carry such a URL; the
+// replacing node answers Timeout and Temporary as the node it replaces. A replaced node is not reachable: [errors.Is]
+// with the original [*url.Error] that held a URL with a secret is false. An error with no URL to reduce is returned as
+// it is.
 func RedactURLError(err error) error {
 	return redactError(err, false)
 }
@@ -52,69 +55,116 @@ func RedactSecretPathError(err error) error {
 }
 
 func redactError(err error, hostOnly bool) error {
-	if err == nil {
-		return nil
-	}
+	_, cleaned := clean(err, hostOnly)
 
-	if urlErr, ok := errors.AsType[*url.Error](err); ok {
-		redacted := reduceURLError(urlErr, hostOnly)
-
-		msg := err.Error()
-		if msg == urlErr.Error() {
-			// the error is the *url.Error itself: its type, with Timeout and Temporary, stays
-			return redacted
-		}
-
-		shown := strings.ReplaceAll(msg, urlErr.Error(), redacted.Error())
-
-		return &textError{text: reduceText(shown, hostOnly), err: err}
-	}
-
-	if msg := err.Error(); strings.Contains(msg, "://") {
-		if reduced := reduceText(msg, hostOnly); reduced != msg {
-			return &textError{text: reduced, err: err}
-		}
-	}
-
-	return err
+	return cleaned
 }
 
-func reduceURLError(urlErr *url.Error, hostOnly bool) error {
+// clean returns err with the whole tree of it made safe, and whether it replaced anything. A node that holds no URL to
+// reduce stays as it is, with the nodes under it; a node whose text holds one is replaced by a node with the reduced
+// text that keeps the safe nodes under it. A [*url.Error] is replaced by a copy with the reduced URL and a safe cause.
+func clean(err error, hostOnly bool) (bool, error) {
+	if err == nil {
+		return false, nil
+	}
+
+	if urlErr, ok := urlErrorOf(err); ok {
+		return cleanURLError(urlErr, hostOnly)
+	}
+
+	kids, multi := children(err)
+	cleaned := make([]error, len(kids))
+	changed := make([]bool, len(kids))
+	anyChanged := false
+
+	for i, kid := range kids {
+		changed[i], cleaned[i] = clean(kid, hostOnly)
+		anyChanged = anyChanged || changed[i]
+	}
+
+	msg := err.Error()
+	shown := msg
+
+	for i, kid := range kids {
+		if changed[i] {
+			shown = strings.ReplaceAll(shown, kid.Error(), cleaned[i].Error())
+		}
+	}
+
+	if strings.Contains(shown, "://") {
+		shown = reduceText(shown, hostOnly)
+	}
+
+	if !anyChanged && shown == msg {
+		return false, err
+	}
+
+	return true, newTextError(err, shown, cleaned, multi)
+}
+
+// children are the errors that err wraps, and whether it wraps many (Unwrap() []error).
+func children(err error) ([]error, bool) {
+	if branches, ok := branchesOf(err); ok {
+		kids := make([]error, 0, len(branches))
+
+		for _, kid := range branches {
+			if kid != nil {
+				kids = append(kids, kid)
+			}
+		}
+
+		return kids, true
+	}
+
+	kid := errors.Unwrap(err)
+	if kid == nil {
+		return nil, false
+	}
+
+	return []error{kid}, false
+}
+
+// urlErrorOf is err as a [*url.Error], when it is one itself: the walk of a tree looks at each error, where
+// [errors.As] goes down the chain.
+func urlErrorOf(err any) (*url.Error, bool) {
+	urlErr, ok := err.(*url.Error)
+
+	return urlErr, ok
+}
+
+// branchesOf are the errors that err wraps, when it wraps many (Unwrap() []error).
+func branchesOf(err any) ([]error, bool) {
+	multi, ok := err.(interface{ Unwrap() []error })
+	if !ok {
+		return nil, false
+	}
+
+	return multi.Unwrap(), true
+}
+
+func cleanURLError(urlErr *url.Error, hostOnly bool) (bool, error) {
 	if urlErr.Op == "parse" {
 		// The causes of url.Parse quote a part of the raw input (for example `invalid port ":secret" after
 		// host` when the password of "https://user:secret" is read as a port), and the input can not be
 		// trusted to be free of credentials. The cause is dropped instead of being pattern matched.
-		return &url.Error{Op: urlErr.Op, URL: RedactedURL, Err: errInvalidURL}
+		redacted := urlErr.URL == RedactedURL && errors.Is(urlErr.Err, errInvalidURL)
+
+		return !redacted, &url.Error{Op: urlErr.Op, URL: RedactedURL, Err: errInvalidURL}
 	}
 
-	cause := urlErr.Err
-	if cause != nil {
-		msg := cause.Error()
+	causeChanged, cause := clean(urlErr.Err, hostOnly)
 
-		nestedErr, nested := errors.AsType[*url.Error](cause)
-
-		switch {
-		case nested:
-			// a *url.Error in the cause (a proxy URL that does not parse, say) is reduced by the same rule, so
-			// a parse error drops what it quotes of the raw input. Any other cause keeps the original in the
-			// chain (as every other text does), so that errors.Is still reaches it: its text is the reduced one.
-			reduced := redactError(cause, hostOnly)
-			if nestedErr.Op == "parse" {
-				cause = reduced
-			} else {
-				cause = &textError{text: reduced.Error(), err: cause}
-			}
-		case strings.Contains(msg, "Location header"):
-			// the redirect target is quoted, possibly without a scheme.
-			cause = errInvalidLocationHeaderIn
-		case strings.Contains(msg, "://"):
-			if reduced := reduceText(msg, hostOnly); reduced != msg {
-				cause = &textError{text: reduced, err: cause}
-			}
-		}
+	// the redirect target is quoted, possibly without a scheme.
+	if urlErr.Err != nil && strings.Contains(urlErr.Err.Error(), "Location header") {
+		cause, causeChanged = errInvalidLocationHeaderIn, true
 	}
 
-	return &url.Error{Op: urlErr.Op, URL: reduceRaw(urlErr.URL, hostOnly), Err: cause}
+	reducedURL := reduceRaw(urlErr.URL, hostOnly)
+	if !causeChanged && reducedURL == urlErr.URL {
+		return false, urlErr
+	}
+
+	return true, &url.Error{Op: urlErr.Op, URL: reducedURL, Err: cause}
 }
 
 // RedactURL returns a URL that is safe to put in an error or a log: the scheme, the host and the path are kept, the
@@ -241,18 +291,73 @@ func isURLEnd(char byte) bool {
 	return false
 }
 
-// textError is an error with the text of the error it wraps reduced. It prints the reduced text with every verb and
-// wraps the original, so [errors.Is] and [errors.As] still work.
-type textError struct {
-	err  error
-	text string
+// reducedError is the text of an error that replaces one whose text held a URL, and the answers of the replaced error
+// to Timeout and Temporary, taken when it was replaced: the check of those methods is made on the immediate cause only,
+// and does not follow Unwrap.
+type reducedError struct {
+	text      string
+	timeout   bool
+	temporary bool
 }
 
-func (e *textError) Error() string { return e.text }
+func (e *reducedError) Error() string { return e.text }
 
-func (e *textError) GoString() string { return e.text }
+func (e *reducedError) GoString() string { return e.text }
+
+func (e *reducedError) Timeout() bool { return e.timeout }
+
+func (e *reducedError) Temporary() bool { return e.temporary }
+
+// textError is an error with the reduced text of the error it replaces, that wraps the safe error under it: [errors.Is]
+// and [errors.As] still reach it.
+type textError struct {
+	*reducedError
+
+	err error
+}
 
 func (e *textError) Unwrap() error { return e.err }
+
+// joinTextError is [textError] for an error that wraps many.
+type joinTextError struct {
+	*reducedError
+
+	errs []error
+}
+
+func (e *joinTextError) Unwrap() []error { return e.errs }
+
+type timeouter interface {
+	error
+	Timeout() bool
+}
+
+type temporaryError interface {
+	error
+	Temporary() bool
+}
+
+// newTextError replaces orig by an error with text, over the safe errors kids that orig wrapped.
+func newTextError(orig error, text string, kids []error, multi bool) error {
+	base := &reducedError{text: text}
+
+	if timeout, ok := errors.AsType[timeouter](orig); ok {
+		base.timeout = timeout.Timeout()
+	}
+
+	if temporary, ok := errors.AsType[temporaryError](orig); ok {
+		base.temporary = temporary.Temporary()
+	}
+
+	switch {
+	case multi:
+		return &joinTextError{reducedError: base, errs: kids}
+	case len(kids) == 1:
+		return &textError{reducedError: base, err: kids[0]}
+	}
+
+	return &textError{reducedError: base}
+}
 
 // WithoutSecrets returns a copy of u that is safe to record: the user info, the query string and the fragment are
 // dropped, the scheme, the host and the path are kept (the rule of the package, and of the client spans). The path of a
