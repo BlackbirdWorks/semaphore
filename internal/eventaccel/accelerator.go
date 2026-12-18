@@ -159,7 +159,6 @@ type Accelerator struct {
 	messages      [3]atomic.Uint64
 	polls         [2]atomic.Uint64
 	receiveErrors atomic.Uint64
-	window        int
 	restarts      atomic.Uint64
 	deleteErrors  atomic.Uint64
 	lastMessage   atomic.Int64
@@ -433,11 +432,9 @@ func (a *Accelerator) handle(message *Message) {
 
 	a.lastMessage.Store(clock.Now().UnixNano())
 
-	// the signal and the state change together: the requester takes both under the same lock
+	// the signal is sent under the lock that the requester holds while it drains the signals of the window
 	a.mu.Lock()
 	defer a.mu.Unlock()
-
-	a.window++
 
 	select {
 	case a.signal <- struct{}{}:
@@ -460,7 +457,6 @@ func (a *Accelerator) request(ctx context.Context) {
 		}
 
 		a.mu.Lock()
-		a.window = 0
 
 		// the notifications that came in the window are in this request: their signal is spent
 		select {
