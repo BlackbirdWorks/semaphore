@@ -218,7 +218,7 @@ func TestSuppressFilter_SameSpanNotedTwice(t *testing.T) {
 			tracer := provider.Tracer("test")
 
 			_, held := tracer.Start(t.Context(), "held")
-			_, plain := tracer.Start(t.Context(), "plain")
+			_, plain := tracer.Start(t.Context(), plainSpans)
 			require.Len(t, capture.started, 2)
 
 			exp := tracetest.NewInMemoryExporter()
@@ -245,9 +245,9 @@ func TestSuppressFilter_SameSpanNotedTwice(t *testing.T) {
 			}
 
 			// the held span is dropped by its first end; a second end of it is not held any more and is exported
-			want := []string{"plain"}
+			want := []string{plainSpans}
 			if tt.ends == 2 {
-				want = []string{"held", "plain"}
+				want = []string{"held", plainSpans}
 			}
 
 			assert.Equal(t, want, names)
