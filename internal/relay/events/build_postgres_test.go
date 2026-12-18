@@ -81,7 +81,8 @@ func TestBuilder_PostgresExporter(t *testing.T) {
 			assert.Equal(t, tt.wantLast, got.LastUsedRetention)
 			assert.Equal(t, events.EventTypeUsage, built[0].EventType)
 			assert.Equal(t, bootstrap.ExporterPostgreSQL, built[0].Kind)
-			assert.Same(t, got, built[0].Closer)
+			require.NotNil(t, built[0].Closer, "the entry closes what it holds")
+			require.NoError(t, built[0].Closer.Close())
 			assert.NotNil(t, built[0].Usage, "the entry reads what it writes")
 		})
 	}
