@@ -407,7 +407,7 @@ func TestExporter_Export_DeleteFailure(t *testing.T) {
 
 	failed := logs.FilterMessageSnippet("could not delete")
 	require.Equal(t, 1, failed.Len())
-	assert.Equal(t, map[string]any{"error": "usage: store unavailable"}, attrs(failed.All()[0]))
+	assert.Equal(t, map[string]any{"error": "postgres call: usage: store unavailable"}, attrs(failed.All()[0]))
 	assert.Equal(t, "exporter", logs.All()[0].ContextMap()["component"])
 
 	conn.mu.Lock()

@@ -211,7 +211,7 @@ func TestExporter_Export_Rejected(t *testing.T) {
 		{
 			name:     "a prefix with a brace",
 			prefix:   "a{b",
-			wantText: "redisexporter: usage: key prefix must not hold a brace",
+			wantText: "write usage records: redisexporter: usage: key prefix must not hold a brace",
 			events:   []exporter.ExportableEvent{usage("s", "f", 1, now())},
 			wantErr:  nil,
 		},
