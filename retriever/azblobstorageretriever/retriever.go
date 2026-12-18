@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"sync"
 
 	"github.com/Azure/azure-sdk-for-go/sdk/azidentity"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob"
@@ -42,6 +43,9 @@ type Retriever struct {
 	// creating, reading, updating, and deleting blobs.
 	client *azblob.Client
 	status retriever.Status
+	// mu guards client and status: Init, Shutdown and Status run beside a Retrieve. It is never held across a call to
+	// the storage service.
+	mu sync.RWMutex
 }
 
 // Init is initializing the retriever to start fetching the flags configuration.
@@ -65,7 +69,7 @@ func (r *Retriever) Init(_ context.Context, _ *string) error {
 
 		cred, err = azidentity.NewDefaultAzureCredential(nil)
 		if err != nil {
-			r.status = retriever.RetrieverError
+			r.setStatus(retriever.RetrieverError)
 
 			return fmt.Errorf("create default Azure credential: %w", err)
 		}
@@ -76,7 +80,7 @@ func (r *Retriever) Init(_ context.Context, _ *string) error {
 
 		cred, err = azblob.NewSharedKeyCredential(r.AccountName, r.AccountKey)
 		if err != nil {
-			r.status = retriever.RetrieverError
+			r.setStatus(retriever.RetrieverError)
 
 			return fmt.Errorf("create Azure shared key credential: %w", err)
 		}
@@ -85,35 +89,50 @@ func (r *Retriever) Init(_ context.Context, _ *string) error {
 	}
 
 	if err != nil {
-		r.status = retriever.RetrieverError
+		r.setStatus(retriever.RetrieverError)
 
 		return fmt.Errorf("create Azure blob client: %w", err)
 	}
 
+	r.mu.Lock()
 	r.client = client
 	r.status = retriever.RetrieverReady
+	r.mu.Unlock()
 
 	return nil
 }
 
 // Shutdown gracefully shutdown the provider and set the status as not ready.
 func (r *Retriever) Shutdown(_ context.Context) error {
+	r.mu.Lock()
 	r.client = nil
 	r.status = retriever.RetrieverNotReady
+	r.mu.Unlock()
 
 	return nil
 }
 
 // Status is the function returning the internal state of the retriever.
 func (r *Retriever) Status() retriever.Status {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
 	return r.status
 }
 
 // Retrieve is the function in charge of fetching the flag configuration.
 func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
-	if r.client == nil {
-		r.status = retriever.RetrieverError
+	// the client is read once: a Shutdown that comes meanwhile does not take it from under the download
+	r.mu.Lock()
+	client := r.client
 
+	if client == nil {
+		r.status = retriever.RetrieverError
+	}
+
+	r.mu.Unlock()
+
+	if client == nil {
 		return nil, errClientIsNotInitialized
 	}
 
@@ -124,7 +143,7 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 		)
 	}
 
-	fileStream, err := r.client.DownloadStream(ctx, r.Container, r.Object, nil)
+	fileStream, err := client.DownloadStream(ctx, r.Container, r.Object, nil)
 	if err != nil {
 		return nil, fmt.Errorf("download Azure blob %s: %w", r.Object, err)
 	}
@@ -144,6 +163,13 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 	}
 
 	return body, nil
+}
+
+func (r *Retriever) setStatus(status retriever.Status) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	r.status = status
 }
 
 // compile-time check of the interface implemented by the type.

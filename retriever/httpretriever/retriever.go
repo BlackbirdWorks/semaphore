@@ -29,6 +29,9 @@ type Retriever struct {
 	httpClient httpclient.HTTPClient
 	// baseTransport is the transport the TLS transport is cloned from (http.DefaultTransport when nil).
 	baseTransport http.RoundTripper
+	// owned is the transport the retriever built for its TLS settings: Shutdown closes its idle connections. It is nil
+	// when the client is the default one or was set by the caller.
+	owned *http.Transport
 	// FS is where the certificate files are read from; nil is the operating system. It lets a test or an embedder
 	// give the files without a disk.
 	FS fs.FS
@@ -92,10 +95,15 @@ var _ retriever.InitializableRetriever = (*Retriever)(nil)
 // Shutdown gracefully shutdown the retriever and set the status as not ready.
 func (r *Retriever) Shutdown(_ context.Context) error {
 	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	r.httpClient = nil
+	owned := r.owned
+	r.httpClient, r.owned = nil, nil
 	r.status = retriever.RetrieverNotReady
+	r.mu.Unlock()
+
+	// a connection that stays idle on a transport that nobody uses anymore is held until its idle timeout
+	if owned != nil {
+		owned.CloseIdleConnections()
+	}
 
 	return nil
 }
@@ -156,7 +164,10 @@ func (r *Retriever) ensureHTTPClient() error {
 		return nil
 	}
 
-	var transport http.RoundTripper
+	var (
+		transport http.RoundTripper
+		owned     *http.Transport
+	)
 
 	if r.ClientCertPath != "" || r.ClientKeyPath != "" || r.CACertPath != "" {
 		tlsConfig, err := r.tlsConfig()
@@ -177,7 +188,7 @@ func (r *Retriever) ensureHTTPClient() error {
 
 		tlsTransport := defaultTransport.Clone()
 		tlsTransport.TLSClientConfig = tlsConfig
-		transport = tlsTransport
+		transport, owned = tlsTransport, tlsTransport
 	}
 
 	built := httpclient.NewHTTPClient(r.Timeout, transport)
@@ -186,7 +197,7 @@ func (r *Retriever) ensureHTTPClient() error {
 	defer r.mu.Unlock()
 
 	if r.httpClient == nil {
-		r.httpClient = built
+		r.httpClient, r.owned = built, owned
 	}
 
 	return nil
