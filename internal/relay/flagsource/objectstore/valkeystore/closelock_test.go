@@ -93,7 +93,11 @@ func TestStore_Close_DoesNotHoldReads(t *testing.T) {
 				client, dialErr := valkey.NewClient(opt)
 				made.Client = client
 
-				return made, fmt.Errorf("dial valkey: %w", dialErr)
+				if dialErr != nil {
+					return made, fmt.Errorf("dial valkey: %w", dialErr)
+				}
+
+				return made, nil
 			}})
 			require.NoError(t, err)
 

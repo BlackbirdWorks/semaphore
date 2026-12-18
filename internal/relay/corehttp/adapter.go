@@ -426,7 +426,11 @@ func (v *view) RawVariation(
 ) (model.RawVarResult, error) {
 	res, err := v.adapter.eval.RawVariation(ctx, v.set, flagKey, evalCtx, defaultValue)
 
-	return res, fmt.Errorf("evaluate flag: %w", err)
+	if err != nil {
+		return res, fmt.Errorf("evaluate flag: %w", err)
+	}
+
+	return res, nil
 }
 
 // GetFlagStates evaluates the listed flags.
