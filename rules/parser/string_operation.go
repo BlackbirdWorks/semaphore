@@ -1,6 +1,7 @@
 package parser
 
 import (
+	"bytes"
 	"fmt"
 	"slices"
 	"strings"
@@ -10,6 +11,9 @@ import (
 // StringOperation compares string operands.
 type StringOperation struct {
 	NullOperation
+	// rhsASCII is set by the compiler when the string literal on the right of the comparison is ASCII: the operation
+	// does not scan it on every call.
+	rhsASCII bool
 }
 
 // EQ reports whether two string operands are equal.
@@ -42,6 +46,10 @@ func (o *StringOperation) NE(left, right Operand) (bool, error) {
 
 // GT reports whether the left string operand sorts after the right one.
 func (o *StringOperation) GT(left, right Operand) (bool, error) {
+	if c, ok := o.asciiCompare(left, right); ok {
+		return c > 0, nil
+	}
+
 	l, r, err := o.get(left, right)
 	if err != nil {
 		return false, err
@@ -52,6 +60,10 @@ func (o *StringOperation) GT(left, right Operand) (bool, error) {
 
 // LT reports whether the left string operand sorts before the right one.
 func (o *StringOperation) LT(left, right Operand) (bool, error) {
+	if c, ok := o.asciiCompare(left, right); ok {
+		return c < 0, nil
+	}
+
 	l, r, err := o.get(left, right)
 	if err != nil {
 		return false, err
@@ -62,6 +74,10 @@ func (o *StringOperation) LT(left, right Operand) (bool, error) {
 
 // GE reports whether the left string operand sorts at or after the right one.
 func (o *StringOperation) GE(left, right Operand) (bool, error) {
+	if c, ok := o.asciiCompare(left, right); ok {
+		return c >= 0, nil
+	}
+
 	l, r, err := o.get(left, right)
 	if err != nil {
 		return false, err
@@ -72,6 +88,10 @@ func (o *StringOperation) GE(left, right Operand) (bool, error) {
 
 // LE reports whether the left string operand sorts at or before the right one.
 func (o *StringOperation) LE(left, right Operand) (bool, error) {
+	if c, ok := o.asciiCompare(left, right); ok {
+		return c <= 0, nil
+	}
+
 	l, r, err := o.get(left, right)
 	if err != nil {
 		return false, err
@@ -82,6 +102,10 @@ func (o *StringOperation) LE(left, right Operand) (bool, error) {
 
 // CO reports whether the left string operand contains the right one.
 func (o *StringOperation) CO(left, right Operand) (bool, error) {
+	if res, ok := o.asciiContains(left, right); ok {
+		return res, nil
+	}
+
 	l, r, err := o.get(left, right)
 	if err != nil {
 		return false, err
@@ -183,25 +207,116 @@ const (
 // ASCII strings: the bytes are folded one by one while they are compared. ok is false when an operand is not an
 // ASCII string (it is not a string, or has a byte of 0x80 or more, valid UTF-8 or not): the caller takes the path
 // of the Unicode case folding then, which also reports the errors of the operands.
+//
+// The Unicode folding maps the runes one by one, and an ASCII byte is a rune of its own whatever surrounds it, which
+// is a rune of one byte again. So SW and EW only need the bytes that they compare to be ASCII: the window of the
+// left operand that is as long as the right one, the start for SW and the end for EW. Anything else of the left
+// operand cannot change those bytes of the folded string.
 func (o *StringOperation) asciiMatch(left, right Operand, kind matchKind) (bool, bool) {
 	lhs, lok := left.(string)
 	rhs, rok := right.(string)
 
-	if !lok || !rok || !isASCII(lhs) || !isASCII(rhs) {
+	if !lok || !rok || !o.rightASCII(rhs) {
 		return false, false
 	}
 
 	switch {
-	case len(lhs) < len(rhs) || kind == matchEqual && len(lhs) != len(rhs):
+	case kind == matchEqual:
+		// the folded left may be as long as the right one whatever its length (the Kelvin sign folds to "k"):
+		// every byte of it is read
+		if !isASCII(lhs) {
+			return false, false
+		}
+
+		if len(lhs) != len(rhs) {
+			return false, true
+		}
+	case len(lhs) < len(rhs):
+		// the folded left is not shorter than the ASCII bytes it starts with, so this is false when it is ASCII
+		if !isASCII(lhs) {
+			return false, false
+		}
+
 		return false, true
 	case kind == matchPrefix:
 		lhs = lhs[:len(rhs)]
-	case kind == matchSuffix:
+	default:
 		lhs = lhs[len(lhs)-len(rhs):]
+	}
+
+	if kind != matchEqual && !isASCII(lhs) {
+		return false, false
 	}
 
 	// the literal of a compiled rule was lower-cased once, when the rule was compiled: only the left folds
 	return foldedEqual(lhs, rhs, !o.compiled), true
+}
+
+// rightASCII reports whether the right operand is ASCII: known when the rule was compiled, else read.
+func (o *StringOperation) rightASCII(rhs string) bool {
+	return o.rhsASCII || isASCII(rhs)
+}
+
+// asciiCompare orders two strings as the lower-cased strings of [StringOperation.get] sort, without the copies, when
+// the bytes that decide the order are ASCII: the result is negative, zero or positive. ok is false when an operand
+// is not a string, or a byte of 0x80 or more comes before the order is known; the caller takes the Unicode path
+// then. Folding keeps ASCII bytes where they are, so the first difference decides, and when one string is the
+// start of the other the longer one is later (a rune never folds to nothing).
+func (o *StringOperation) asciiCompare(left, right Operand) (int, bool) {
+	lhs, lok := left.(string)
+	rhs, rok := right.(string)
+
+	if !lok || !rok {
+		return 0, false
+	}
+
+	foldRight := !o.compiled
+	n := min(len(lhs), len(rhs))
+
+	for i := range n {
+		lc, rc := lhs[i], rhs[i]
+		if lc >= utf8.RuneSelf || rc >= utf8.RuneSelf {
+			return 0, false
+		}
+
+		lc = lowerASCII(lc)
+		if foldRight {
+			rc = lowerASCII(rc)
+		}
+
+		if lc != rc {
+			return int(lc) - int(rc), true
+		}
+	}
+
+	return len(lhs) - len(rhs), true
+}
+
+// containsBuffer is the size of the buffers that [StringOperation.asciiContains] folds into, on the stack.
+const containsBuffer = 256
+
+// asciiContains answers CO for two ASCII strings with no allocation: they are folded into buffers on the stack and
+// searched there. ok is false when an operand is not an ASCII string, or one of them is longer than the buffers;
+// the caller takes the Unicode path then.
+func (o *StringOperation) asciiContains(left, right Operand) (bool, bool) {
+	lhs, lok := left.(string)
+	rhs, rok := right.(string)
+
+	if !lok || !rok || len(lhs) > containsBuffer || len(rhs) > containsBuffer || !o.rightASCII(rhs) || !isASCII(lhs) {
+		return false, false
+	}
+
+	var haystack, needle [containsBuffer]byte
+
+	for i := range len(lhs) {
+		haystack[i] = lowerASCII(lhs[i])
+	}
+
+	for i := range len(rhs) {
+		needle[i] = lowerASCII(rhs[i])
+	}
+
+	return bytes.Contains(haystack[:len(lhs)], needle[:len(rhs)]), true
 }
 
 // foldedEqual compares two ASCII strings of the same length, folding the upper case letters of the left one, and
