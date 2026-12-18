@@ -48,8 +48,9 @@ func (r *Rule) evaluateNikunjySegments(evaluator *parser.Evaluator, query string
 
 	match, err := queryCtx.resolveSegments(terms, states, evaluator, nil)
 	if err != nil {
-		queryCtx.svc.logger.LogAttrs(queryCtx.logContext(), slog.LevelError, "error while evaluating the nikunjy query",
-			queryCtx.queryAttr(query), errorClassAttr(err))
+		if attrs, admitted := queryCtx.failureAttrs(query, errorClassAttr(err)); admitted {
+			queryCtx.svc.logger.Log(queryCtx.logContext(), slog.LevelError, "error while evaluating the nikunjy query", attrs...)
+		}
 
 		return false
 	}
@@ -312,10 +313,11 @@ func (q *queryContext) lookupSegments(lookups []segment.Lookup) segment.Status {
 	}
 
 	if err != nil {
-		// a request that ended is not a failure of the store: the lookups it did not get stay unanswered, with no line
-		// (one for each term of a bulk request would flood the log of a slow store that clients leave)
-		if !ended || !errors.Is(err, ctx.Err()) {
-			q.svc.logger.LogAttrs(ctx, slog.LevelWarn, "segment lookup failed", slog.Any(errorLiteral, err))
+		// a request that ended, also during the call, is not a failure of the store: the lookups it did not get stay
+		// unanswered, with no line (one for each term of a bulk request would flood the log of a slow store that clients
+		// leave). A failure of the store is one line for each failed call, within the budget of the Service.
+		if ctxErr := ctx.Err(); ctxErr == nil || !errors.Is(err, ctxErr) {
+			q.logStoreFailure(ctx, err)
 		}
 
 		// whatever the source of the error (the store, or the end of the request during the call), the answers that
@@ -347,6 +349,21 @@ func (q *queryContext) lookupSegments(lookups []segment.Lookup) segment.Status {
 	}
 
 	return status
+}
+
+// logStoreFailure logs a failed call to the provider, within the budget of failed queries of the Service.
+func (q *queryContext) logStoreFailure(ctx context.Context, err error) {
+	admitted, left := q.svc.failures.admit()
+	if !admitted {
+		return
+	}
+
+	attrs := []slog.Attr{slog.Any(errorLiteral, err)}
+	if left > 0 {
+		attrs = append(attrs, slog.Int64("suppressed", left))
+	}
+
+	q.svc.logger.LogAttrs(ctx, slog.LevelWarn, "segment lookup failed", attrs...)
 }
 
 // answersWhenEnded reports whether the provider answers from memory when the context of the request has ended.

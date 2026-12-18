@@ -15,23 +15,24 @@ const failureLogBudget = 5
 
 // failureBudget admits the first failureLogBudget failures of each second and counts the others. It is touched only
 // by a failing evaluation, never by a successful one; the lock keeps the count of a second exact when goroutines
-// meet at the turn of the second, and a clock that steps back stays in the second it has reached.
+// meet at the turn of the second. The second is measured on the elapsed-time reading of the clock, so a step of the
+// system clock (back or forward) neither mutes the log until the date catches up nor opens a second early.
 type failureBudget struct {
 	mu      sync.Mutex
-	second  int64
+	window  clock.Mark
 	used    int64
 	dropped int64
 }
 
-// admit reports whether the failure at now may be logged, and how many failures the second before left out.
-func (b *failureBudget) admit(now time.Time) (bool, int64) {
+// admit reports whether a failure now may be logged, and how many failures the second before left out.
+func (b *failureBudget) admit() (bool, int64) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
 	var left int64
 
-	if sec := now.Unix(); sec > b.second {
-		b.second = sec
+	if b.window.IsZero() || clock.Since(b.window) >= time.Second {
+		b.window = clock.Start()
 		b.used = 0
 		left = b.dropped
 		b.dropped = 0
@@ -52,7 +53,7 @@ func (b *failureBudget) admit(now time.Time) (bool, int64) {
 // when the Service has used its budget of the second. The line names the flag, the rule and the size of the query,
 // never the query or the context: both are content, see queryAttr.
 func (q *queryContext) failureAttrs(query string, attrs ...any) ([]any, bool) {
-	admitted, left := q.svc.failures.admit(clock.Now())
+	admitted, left := q.svc.failures.admit()
 	if !admitted {
 		return nil, false
 	}
