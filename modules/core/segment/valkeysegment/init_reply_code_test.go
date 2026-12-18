@@ -10,6 +10,8 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
 )
 
+const nameSMIsMember = "SMISMEMBER"
+
 // TestInitKeepsTheCodeOfTheRefusingReply is the class of a refused Init probe: the error matches ErrServer and
 // carries the code word of the reply of the store as a ReplyError, whatever steps the library wrapped around it.
 func TestInitKeepsTheCodeOfTheRefusingReply(t *testing.T) {
@@ -19,22 +21,22 @@ func TestInitKeepsTheCodeOfTheRefusingReply(t *testing.T) {
 		name     string
 		command  string
 		raw      string
-		snapshot bool
 		want     valkeysegment.ReplyError
+		snapshot bool
 	}{
 		{
-			name: "SSCAN NOPERM", command: "sscan", snapshot: true, want: "NOPERM",
+			name: "SSCAN NOPERM", command: nameSScan, snapshot: true, want: "NOPERM",
 			raw: "-NOPERM this user has no permissions to run the 'sscan' command\r\n",
 		},
-		{name: "GET WRONGTYPE", command: "get", snapshot: true, want: "WRONGTYPE",
+		{name: "GET WRONGTYPE", command: nameGet, snapshot: true, want: "WRONGTYPE",
 			raw: "-WRONGTYPE Operation against a key holding the wrong kind of value\r\n"},
-		{name: "GET LOADING", command: "get", snapshot: true, want: "LOADING",
+		{name: "GET LOADING", command: nameGet, snapshot: true, want: "LOADING",
 			raw: "-LOADING the dataset is loading into memory\r\n"},
 		{
-			name: "SMISMEMBER NOPERM", command: "smismember", want: "NOPERM",
+			name: "SMISMEMBER NOPERM", command: nameSMIsMember, want: "NOPERM",
 			raw: "-NOPERM this user has no permissions to run the 'smismember' command\r\n",
 		},
-		{name: "SMISMEMBER MOVED", command: "smismember", want: "MOVED", raw: "-MOVED 3999 127.0.0.1:6381\r\n"},
+		{name: "SMISMEMBER MOVED", command: nameSMIsMember, want: "MOVED", raw: "-MOVED 3999 127.0.0.1:6381\r\n"},
 	}
 
 	for _, tt := range tests {
