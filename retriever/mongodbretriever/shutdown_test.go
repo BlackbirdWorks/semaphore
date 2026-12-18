@@ -48,12 +48,10 @@ func TestMongoDBRetriever_ShutdownWithoutInit(t *testing.T) {
 	}
 }
 
-// Shutdown waits for the disconnection without holding the lock. A load balanced client has no monitor, so the
-// retrieve goes straight to a connection attempt against a server that accepts and never answers. With a connect
-// timeout of zero the driver does not cancel that attempt when the pool closes, so the disconnection waits until the
-// server lets go of the connection. While it waits, Status must answer; then the test releases the server.
-func TestMongoDBRetriever_Shutdown_DoesNotHoldStatus(t *testing.T) {
-	t.Parallel()
+// silentServer listens on a local port, accepts every connection and never answers it. The accepted connections
+// come on the channel; the test closes them when it releases the client.
+func silentServer(t *testing.T) (string, chan net.Conn) {
+	t.Helper()
 
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
@@ -84,8 +82,20 @@ func TestMongoDBRetriever_Shutdown_DoesNotHoldStatus(t *testing.T) {
 		}
 	}()
 
+	return listener.Addr().String(), accepted
+}
+
+// Shutdown waits for the disconnection without holding the lock. A load balanced client has no monitor, so the
+// retrieve goes straight to a connection attempt against a server that accepts and never answers. With a connect
+// timeout of zero the driver does not cancel that attempt when the pool closes, so the disconnection waits until the
+// server lets go of the connection. While it waits, Status must answer; then the test releases the server.
+func TestMongoDBRetriever_Shutdown_DoesNotHoldStatus(t *testing.T) {
+	t.Parallel()
+
+	addr, accepted := silentServer(t)
+
 	r := &mongodbretriever.Retriever{
-		URI: "mongodb://" + listener.Addr().String() +
+		URI: "mongodb://" + addr +
 			"/?loadBalanced=true&connectTimeoutMS=0&serverSelectionTimeoutMS=60000",
 		Database:   "db",
 		Collection: "flags",
