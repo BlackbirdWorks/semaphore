@@ -24,7 +24,7 @@ func IsJSON(contentType string) bool {
 // BindBody decodes the JSON body of the request in target. An empty body leaves target untouched, another
 // content type than JSON is refused with 415, a body of more than [MaxBodyBytes] with 413, and a body that can not be
 // read or decoded with 400.
-func BindBody(r *http.Request, target any) error {
+func BindBody(w http.ResponseWriter, r *http.Request, target any) error {
 	if r.ContentLength == 0 {
 		return nil
 	}
@@ -35,6 +35,12 @@ func BindBody(r *http.Request, target any) error {
 
 	if r.ContentLength > MaxBodyBytes {
 		return WrapHTTPError(http.StatusRequestEntityTooLarge, &boundedio.LimitError{Limit: MaxBodyBytes})
+	}
+
+	// a body of unknown length is cut at the limit by the server, which then closes the connection instead of draining
+	// what is left of the body
+	if r.ContentLength < 0 {
+		boundedio.LimitBody(w, r, MaxBodyBytes)
 	}
 
 	// the body is user content: it is read into memory of this request only, never into a buffer that is reused, and

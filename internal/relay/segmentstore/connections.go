@@ -158,8 +158,8 @@ type connection struct {
 	closed          bool
 	// eager is true for a connection that says startup: wait: it is needed from the start.
 	eager bool
-	// gated is true for a connection that says startup: wait (not skip): a failed dial of any class but auth and tls
-	// is dialled again until the start timeout.
+	// gated is true for a connection that says startup: wait (not skip): a failed dial of any class but auth, tls and
+	// permission is dialled again until the start timeout.
 	gated bool
 }
 
@@ -682,7 +682,7 @@ func (l *lazyBinding) Init(ctx context.Context) error {
 // Health implements [segment.HealthReporter].
 func (l *lazyBinding) Health() segment.Health {
 	if b := l.inner.Load(); b != nil {
-		if reporter := b.Provider.Capabilities().Health; reporter != nil {
+		if reporter := l.innerCapabilities(b).Health; reporter != nil {
 			return reporter.Health()
 		}
 

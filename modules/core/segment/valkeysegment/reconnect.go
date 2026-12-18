@@ -49,6 +49,10 @@ func (p *Provider) reviveAfter(ctx context.Context, lookups []segment.Lookup, fa
 		return
 	}
 
+	if p.closed.Load() {
+		return // a call that was in flight when Shutdown began opens nothing again
+	}
+
 	if p.revive.streak.Add(1) < reviveAfterFailures {
 		return
 	}
@@ -197,6 +201,10 @@ func (p *Provider) reconnectLoop(ctx context.Context, run *revival, lookups []se
 	}
 
 	for {
+		if p.closed.Load() {
+			return false
+		}
+
 		cmds := p.commands(lookups, steps)
 
 		inTx := p.tx.Load()

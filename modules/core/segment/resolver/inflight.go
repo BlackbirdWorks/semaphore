@@ -117,27 +117,7 @@ func waitFor(ctx context.Context, lookups []segment.Lookup, pend []pending, accs
 		case flightAnswered:
 			lookups[pnd.idx].State = pnd.flt.state
 
-			switch {
-			case errors.Is(pnd.flt.err, context.Canceled):
-				// the store ended the call because its caller left (a shutdown): the store did nothing wrong
-				accs.gone = true
-
-				accs.of(pnd.sst.name).mark(ReasonWaiting)
-
-				storeErrs = appendOnce(storeErrs, pnd.flt.err)
-			case pnd.flt.err != nil:
-				accs.storeFault = true
-
-				if isTimeout(pnd.flt.err) {
-					accs.of(pnd.sst.name).mark(ReasonTimeout) // the store gave up at its own deadline
-				} else {
-					accs.of(pnd.sst.name).mark(ReasonStore)
-				}
-
-				storeErrs = appendOnce(storeErrs, pnd.flt.err)
-			case pnd.flt.state == segment.Unknown:
-				accs.of(pnd.sst.name).mark(ReasonUnanswered) // the store replied without an answer for it
-			}
+			storeErrs = accountAnswer(accs, pnd, storeErrs)
 		case flightTimedOut:
 			accs.storeFault = true
 
@@ -158,10 +138,7 @@ func waitFor(ctx context.Context, lookups []segment.Lookup, pend []pending, accs
 				waitErrs = append(waitErrs, fmt.Errorf("%w: %w", ErrWaiting, pnd.flt.call.ctx.Err()))
 			}
 
-			caused := len(waitErrs)
-
-			storeErrs, waitErrs = keepAnswered(lookups, pend[i+1:], storeErrs, waitErrs)
-			accs.storeFault = accs.storeFault || len(storeErrs) > 0 || len(waitErrs) > caused
+			storeErrs, waitErrs = keepAnswered(lookups, pend[i+1:], accs, storeErrs, waitErrs)
 
 			return joinCauses(storeErrs, waitErrs)
 		}
@@ -190,25 +167,63 @@ func joinCauses(storeErrs, waitErrs []error) error {
 	return errors.Join(append(slices.Clone(storeErrs), waitErrs...)...)
 }
 
+// accountAnswer records what the answer of a flight that is done says: a call that the store ended because its caller
+// left is no fault of the store; any other error is one, and a reply without an answer is unanswered. It returns
+// storeErrs with the error of the flight, when it has one.
+func accountAnswer(accs *segAccs, pnd *pending, storeErrs []error) []error {
+	acc := accs.of(pnd.sst.name)
+
+	switch {
+	case errors.Is(pnd.flt.err, context.Canceled):
+		// the store ended the call because its caller left (a shutdown): the store did nothing wrong
+		accs.gone = true
+
+		acc.mark(ReasonWaiting)
+
+		storeErrs = appendOnce(storeErrs, pnd.flt.err)
+	case pnd.flt.err != nil:
+		accs.storeFault = true
+
+		if isTimeout(pnd.flt.err) {
+			acc.mark(ReasonTimeout) // the store gave up at its own deadline
+		} else {
+			acc.mark(ReasonStore)
+		}
+
+		storeErrs = appendOnce(storeErrs, pnd.flt.err)
+	case pnd.flt.state == segment.Unknown:
+		acc.mark(ReasonUnanswered) // the store replied without an answer for it
+	}
+
+	return storeErrs
+}
+
 // keepAnswered sets the lookups whose flights are already done: the caller leaves, and what it has keeps its answer.
-// It returns the errors with the causes of the other flights: the error of a flight that completed with one, and the
-// timeout of a flight that is past its deadline.
-func keepAnswered(lookups []segment.Lookup, rest []pending, storeErrs, waitErrs []error) ([]error, []error) {
+// It accounts them as flights that were waited for are, and returns the errors with the causes of the other flights:
+// the error of a flight that completed with one, and the timeout of a flight that is past its deadline (a fault of
+// the store). A flight that is neither is a lookup that the caller left behind.
+func keepAnswered(
+	lookups []segment.Lookup, rest []pending, accs *segAccs, storeErrs, waitErrs []error,
+) ([]error, []error) {
 	for i := range rest {
-		flt := rest[i].flt
-		if flt == nil {
+		pnd := &rest[i]
+		if pnd.flt == nil {
 			continue
 		}
 
 		switch {
-		case isDone(flt):
-			lookups[rest[i].idx].State = flt.state
+		case isDone(pnd.flt):
+			lookups[pnd.idx].State = pnd.flt.state
 
-			if flt.err != nil {
-				storeErrs = appendOnce(storeErrs, flt.err)
-			}
-		case flt.call.ctx.Err() != nil:
-			waitErrs = append(waitErrs, fmt.Errorf("%w: %w", ErrWaiting, flt.call.ctx.Err()))
+			storeErrs = accountAnswer(accs, pnd, storeErrs)
+		case pnd.flt.call.ctx.Err() != nil:
+			accs.storeFault = true
+
+			accs.of(pnd.sst.name).mark(ReasonTimeout)
+
+			waitErrs = append(waitErrs, fmt.Errorf("%w: %w", ErrWaiting, pnd.flt.call.ctx.Err()))
+		default:
+			accs.of(pnd.sst.name).mark(ReasonWaiting)
 		}
 	}
 

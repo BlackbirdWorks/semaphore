@@ -78,3 +78,49 @@ func TestBindingChecksTheTransactionPermissions(t *testing.T) {
 		})
 	}
 }
+
+// A segment in snapshot mode is probed at start with its SSCAN: a user without that command is found by the check of
+// Init, which names it. A lookup segment is never probed with it.
+func TestBindingChecksTheSnapshotPermissions(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		mode        segment.Mode
+		wantInitErr string
+	}{
+		{name: "snapshot: SSCAN denied fails the check", mode: segment.ModeSnapshot, wantInitErr: "SSCAN"},
+		{name: "lookup: SSCAN is not needed", mode: segment.ModeLookup},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			stub := dialtest.StartStub(t, map[string][]string{segKey: {memberAlice}}, nil)
+			stub.FailCommand("SSCAN", stubNoPerm)
+
+			body := `addresses: ["` + stub.Address() + `"], forceSingleClient: true, lookupTimeout: 1m`
+			plan := valkeydial.New().Plan(valkeyConn(t, body), &segmentstore.Env{})
+
+			handle, err := plan.Dial(t.Context())
+			require.NoError(t, err)
+			t.Cleanup(func() { assert.NoError(t, handle.Close()) })
+
+			binding, err := handle.Bind([]segmentruntime.BoundDefinition{
+				{Name: segAudience, Key: segKey, Layout: segment.LayoutSet, Mode: tt.mode},
+			})
+			require.NoError(t, err)
+
+			initErr := binding.Provider.Capabilities().Initializer.Init(t.Context())
+			if tt.wantInitErr != "" {
+				require.ErrorIs(t, initErr, valkeysegment.ErrInit)
+				assert.Contains(t, initErr.Error(), tt.wantInitErr)
+
+				return
+			}
+
+			require.NoError(t, initErr)
+		})
+	}
+}

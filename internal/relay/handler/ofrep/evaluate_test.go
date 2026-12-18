@@ -980,6 +980,53 @@ func TestEvaluate_BodyLimit(t *testing.T) {
 	}
 }
 
+// A body over the limit is refused with the same status and the same text whether its length is declared or not.
+func TestEvaluate_BodyLimitIsTheSameForEveryLength(t *testing.T) {
+	t.Parallel()
+
+	big := `{"context":{"targetingKey":"u","padding":"` + strings.Repeat("a", ofrep.MaxBodyBytes) + `"}}`
+
+	for _, tt := range []struct {
+		name string
+		path string
+	}{
+		{name: "single", path: ofrepEvaluatePrefix + targetingKeyRule},
+		{name: "bulk", path: ofrepBulkPath},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg := mock.FileConfig(configFlagsLocation)
+			flagsetManager := mock.NewDefault(t, &cfg)
+
+			defer flagsetManager.Close()
+
+			ctrl := ofrep.NewOFREPEvaluate(flagsetManager, &metric.Metrics{}, ofrep.EventStream{})
+			mux := http.NewServeMux()
+			mux.Handle(postOfrepVOneEvaluate, helper.Handle(ctrl.Evaluate, false))
+			mux.Handle("POST /ofrep/v1/evaluate/flags", helper.Handle(ctrl.BulkEvaluate, false))
+
+			send := func(body io.Reader, length int64) *httptest.ResponseRecorder {
+				req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, tt.path, body)
+				req.ContentLength = length
+				req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+
+				rec := httptest.NewRecorder()
+				mux.ServeHTTP(rec, req)
+
+				return rec
+			}
+
+			fixed := send(strings.NewReader(big), int64(len(big)))
+			chunked := send(unknownLengthReader{strings.NewReader(big)}, -1)
+
+			assert.Equal(t, http.StatusBadRequest, fixed.Code)
+			assert.Equal(t, fixed.Code, chunked.Code)
+			assert.Equal(t, fixed.Body.String(), chunked.Body.String())
+		})
+	}
+}
+
 func TestEvaluate_FlagSetFailureStatus(t *testing.T) {
 	t.Parallel()
 

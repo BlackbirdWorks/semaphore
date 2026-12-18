@@ -52,6 +52,7 @@ every key below it. The table is the one the relay reads, and a test compares th
 | `server.validateFlags` | restart | `server.validateFlags` |
 | `server.collector` | restart | `server.collector` |
 | `server.hideBanner` | restart | `server.hideBanner` |
+| `server.inProcessEvaluation` | restart | `server.inProcessEvaluation` |
 | `connections` | restart | `connections` |
 | `cacheDir` | restart | `cacheDir` |
 | `startTimeout` | restart | `startTimeout` |
@@ -204,6 +205,7 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 | `server.shutdown.drainDelay` | duration | `0s` (no delay) | `0s` to `10m` |
 | `server.shutdown.timeout` | duration | `15s` | positive, at most `10m` |
 | `server.hideBanner` | boolean | `false` | keeps the banner out of the standard output at start |
+| `server.inProcessEvaluation` | boolean | `false` | serves `POST /v1/flag/configuration`, which the in-process providers of GO Feature Flag read; it is not part of OFREP, so without it the route is not there |
 | `server.ops.pprof.enabled` | boolean | `false` | needs a listener with the role `ops` |
 | `server.ofrepEventStream.baseUrl` | string | none (off) | absolute `http` or `https` URL, no credentials, query or fragment |
 | `server.ofrepEventStream.inactivityDelaySec` | integer | `0` (not advertised) | zero or more |
@@ -639,7 +641,7 @@ Every type takes `type`. Settings shared by the AWS types (`s3`, `kinesis`, `sqs
 | Key | Type | Default | Allowed |
 |---|---|---|---|
 | `type` | string | required | `s3`, `kinesis`, `sqs`, `redshift`, `file`, `http`, `github`, `gitlab`, `bitbucket`, `googleStorage`, `azureBlobStorage`, `kubernetesConfigMap`, `mongodb`, `postgresql`, `dynamodb`, `redis`, `valkey` |
-| `startup` | string | `skip` | `skip`, `wait`; `skip` does not wait (the connection check still runs and logs its line); `wait` is for `valkey` and `redis` only: `/readyz`, `/livez` and `/startupz` answer 503 until the check passed (a failure that waiting can cure is tried again; a refused login or a failed TLS verification ends the start at once), and the relay exits with status 1 when it did not pass inside `startTimeout` (`fail` is gone: use `wait`), see [probes](probes.md#readiness-rules) |
+| `startup` | string | `skip` | `skip`, `wait`; `skip` does not wait (the connection check still runs and logs its line); `wait` is for `valkey` and `redis` only: `/readyz`, `/livez` and `/startupz` answer 503 until the check passed (a failure that waiting can cure is tried again; a refused login, a failed TLS verification or a command that the ACL forbids ends the start at once), and the relay exits with status 1 when it did not pass inside `startTimeout` (`fail` is gone: use `wait`), see [probes](probes.md#readiness-rules) |
 | `endpoint` | string | none (the SDK endpoint) | an `http` or `https` URL without credentials, for emulators |
 | `region` | string | required for `s3` and `dynamodb` | non-blank; never read from the environment or the shared config files |
 | `caBundleFile` | string | none (the system roots) | a PEM file of certificate authorities trusted in addition, for TLS emulators and private stores |

@@ -2,6 +2,7 @@
 # against it send a valid, an invalid and an empty API key.
 version: 2
 server:
+  inProcessEvaluation: true
   listeners:
     - {name: api, address: ":1032"}
     - {name: ops, address: ":2032", role: ops}

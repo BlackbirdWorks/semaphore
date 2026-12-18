@@ -178,3 +178,37 @@ func TestConnections_BindingBindsOnce(t *testing.T) {
 
 	assert.Equal(t, int32(1), handle.binds.Load())
 }
+
+// snapshotHandle binds a store that serves snapshots only: a binding with a source and no provider of lookups.
+type snapshotHandle struct{}
+
+func (snapshotHandle) Bind([]segmentruntime.BoundDefinition) (*segmentruntime.Binding, error) {
+	return &segmentruntime.Binding{Source: segmenttest.NewMemorySource(nil)}, nil
+}
+
+func (snapshotHandle) Close() error { return nil }
+
+// A store that serves snapshots only (MongoDB) has no provider behind its binding: once it is bound, the health of the
+// connection is read without a panic, and the store is ready.
+func TestConnections_HealthOfASnapshotOnlyBinding(t *testing.T) {
+	t.Parallel()
+
+	conns := segmentstore.NewConnections(parseDoc(t), &segmentstore.Options{
+		Kinds:         testKinds(t),
+		RetryInterval: tick,
+		Dialers: map[string]segmentstore.Dialer{
+			connCache: func(context.Context) (segmentstore.Handle, error) { return snapshotHandle{}, nil },
+		},
+	})
+
+	binding, err := conns.Bind(connCache, []segmentruntime.BoundDefinition{{Name: segAudience}})
+	require.NoError(t, err)
+
+	runConnections(t, conns)
+	require.NoError(t, binding.Provider.Capabilities().Initializer.Init(t.Context()), "binds the store")
+
+	var health segment.Health
+
+	require.NotPanics(t, func() { health = binding.Provider.Capabilities().Health.Health() })
+	assert.True(t, health.Ready)
+}

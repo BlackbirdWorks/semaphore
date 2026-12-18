@@ -40,6 +40,7 @@ import (
 const (
 	acceptFailed    = "accept failed"
 	loopbackAddress = "127.0.0.1"
+	msgStartFailed  = "Error starting relay proxy"
 )
 
 var errAcceptFailed = errors.New(acceptFailed)
@@ -67,7 +68,7 @@ func Test_Listener(t *testing.T) {
 	}{
 		{
 			name:        "api accept fails",
-			wantMessage: "Error starting relay proxy",
+			wantMessage: msgStartFailed,
 			wantCause:   acceptFailed,
 			setup: func(*testing.T, *testConf) []api.Option {
 				return []api.Option{api.WithListener(failingListener{})}
@@ -87,7 +88,7 @@ func Test_Listener(t *testing.T) {
 		},
 		{
 			name:        "api port bound",
-			wantMessage: "Error starting relay proxy",
+			wantMessage: msgStartFailed,
 			wantCause:   "address already in use",
 			setup: func(t *testing.T, conf *testConf) []api.Option {
 				t.Helper()
