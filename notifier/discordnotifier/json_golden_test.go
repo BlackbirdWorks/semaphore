@@ -13,6 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/notifier/discordnotifier"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 	"github.com/blackbirdworks/semaphore/testhelpers/httpsink"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
 //go:embed testdata/fixtures
@@ -55,7 +56,7 @@ func TestNotifier_Notify_Golden(t *testing.T) {
 
 	sink := httpsink.New(t, http.StatusOK)
 
-	c := discordnotifier.Notifier{DiscordWebhookURL: sink.URL, Hostname: testHostname}
+	c := discordnotifier.Notifier{HTTPClient: testclient.New(t), DiscordWebhookURL: sink.URL, Hostname: testHostname}
 
 	require.NoError(t, c.Notify(t.Context(), diff))
 

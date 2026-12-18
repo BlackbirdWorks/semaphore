@@ -14,6 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/notifier/webhooknotifier"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 	"github.com/blackbirdworks/semaphore/testhelpers/httpsink"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
 //go:embed testdata/fixtures
@@ -57,6 +58,7 @@ func TestNotifier_Notify_Golden(t *testing.T) {
 	sink := httpsink.New(t, http.StatusOK)
 
 	hook := webhooknotifier.Notifier{
+		HTTPClient:  testclient.New(t),
 		EndpointURL: sink.URL,
 		Secret:      testsecret.Decode("czNjcmV0"),
 		Meta:        map[string]string{metaHostnameKey: "h<1>", "a": "b"},
