@@ -10,6 +10,11 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
 )
 
+const (
+	lockPlain   = "LOCK plain"
+	unlockPlain = "UNLOCK plain"
+)
+
 // TestWriter_emptyInput_storeCalls: a writer that holds the lock and has nothing to write reads and marks, and never
 // sends a data write (APPLY): the calls of the store are the proof, for both layouts.
 func TestWriter_emptyInput_storeCalls(t *testing.T) {
@@ -30,7 +35,7 @@ func TestWriter_emptyInput_storeCalls(t *testing.T) {
 
 				return err
 			},
-			wantCalls: []string{"LOCK plain", "META " + plainMeta, "UNLOCK plain"},
+			wantCalls: []string{lockPlain, "META " + plainMeta, unlockPlain},
 		},
 		{
 			name: "add of no members, keys layout", segment: segCats,
@@ -53,8 +58,8 @@ func TestWriter_emptyInput_storeCalls(t *testing.T) {
 				return err
 			},
 			wantCalls: []string{
-				"LOCK plain", "META " + plainMeta, "SETPENDING " + plainMeta, "UNLOCK plain",
-				"LOCK plain", "CLEARPENDING " + plainMeta, "UNLOCK plain",
+				lockPlain, "META " + plainMeta, "SETPENDING " + plainMeta, unlockPlain,
+				lockPlain, "CLEARPENDING " + plainMeta, unlockPlain,
 			},
 		},
 	}

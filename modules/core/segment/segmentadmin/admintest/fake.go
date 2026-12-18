@@ -694,12 +694,7 @@ func (f *Fake) ApplySet(ctx context.Context, apply *segmentadmin.Apply) (int64, 
 		held    = true
 	)
 
-	batches := apply.Batches
-	if len(batches) == 0 {
-		batches = [][]string{nil}
-	}
-
-	for _, batch := range batches {
+	for _, batch := range apply.Steps() {
 		err := f.enter(ctx, "APPLY", apply.Key)
 		if err != nil {
 			return changed, held, err

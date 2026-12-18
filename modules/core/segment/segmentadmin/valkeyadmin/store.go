@@ -545,11 +545,7 @@ func (s *Store) Fields(ctx context.Context, key string) ([]segmentadmin.Field, b
 
 // ApplySet implements [segmentadmin.Store].
 func (s *Store) ApplySet(ctx context.Context, apply *segmentadmin.Apply) (int64, bool, error) {
-	batches := apply.Batches
-	if len(batches) == 0 {
-		// no members still runs the script once: it proves the lock and renews it, as the batches do
-		batches = [][]string{nil}
-	}
+	batches := apply.Steps()
 
 	execs := make([]valkey.LuaExec, len(batches))
 	ttl := strconv.FormatInt(apply.TTL.Milliseconds(), 10)

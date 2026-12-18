@@ -517,12 +517,8 @@ func (s *Store) Fields(ctx context.Context, key string) ([]segmentadmin.Field, b
 // server does not know yet is sent whole (NOSCRIPT means the command did not run), which also makes the server keep it.
 func (s *Store) ApplySet(ctx context.Context, apply *segmentadmin.Apply) (int64, bool, error) {
 	keys := []string{apply.Lock, apply.Key}
-	batches := apply.Batches
-	if len(batches) == 0 {
-		// no members still runs the script once: it proves the lock and renews it, as the batches do
-		batches = [][]string{nil}
-	}
 
+	batches := apply.Steps()
 	args := make([][]any, len(batches))
 
 	for i, batch := range batches {

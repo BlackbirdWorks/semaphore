@@ -45,8 +45,11 @@ func TestRunVersions_capabilitiesPanicInPass(t *testing.T) {
 	t.Parallel()
 
 	armed := &atomic.Bool{}
-	rig := startRigWith(t.Context(), t, audienceDoc()+"  - name: lk\n    connection: audiences\n    mode: lookup\n", tracing.Providers{},
-		func(source *segmenttest.MemorySource) segmentruntime.Binder { return bombBinder{source: source, armed: armed} })
+	doc := audienceDoc() + "  - name: lk\n    connection: audiences\n    mode: lookup\n"
+	bind := func(source *segmenttest.MemorySource) segmentruntime.Binder {
+		return bombBinder{source: source, armed: armed}
+	}
+	rig := startRigWith(t.Context(), t, doc, tracing.Providers{}, bind)
 
 	armed.Store(true)
 	rig.source.Fail(segmenttest.OpVersion, errStoreDown)
