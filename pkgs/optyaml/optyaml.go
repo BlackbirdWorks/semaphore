@@ -235,13 +235,44 @@ func (d *decoder) outOfRange(bound Range, path string, isDuration bool) {
 // inFloatRange checks a float against the range of its field, when it has one.
 func (d *decoder) inFloatRange(goPath, path string, num float64) bool {
 	bound, bounded := d.policy.Bounds[goPath]
-	if !bounded || (num >= float64(bound.Min) && num <= float64(bound.Max)) {
+	if !bounded || (compareFloatInt(num, bound.Min) >= 0 && compareFloatInt(num, bound.Max) <= 0) {
 		return true
 	}
 
 	d.failf(path, "expected a number from %d to %d", bound.Min, bound.Max)
 
 	return false
+}
+
+// compareFloatInt orders num against i exactly: -1, 0 or 1. Converting i to a float would round it, so a bound that a
+// float cannot hold (math.MaxInt64 is 2^63 as a float) would admit a value outside the range. num is not NaN.
+func compareFloatInt(num float64, i int64) int {
+	const twoTo63 = float64(1 << 63)
+
+	switch {
+	case num >= twoTo63:
+		return 1
+	case num < -twoTo63:
+		return -1
+	}
+
+	whole := math.Trunc(num)
+
+	switch asInt := int64(whole); {
+	case asInt < i:
+		return -1
+	case asInt > i:
+		return 1
+	}
+
+	switch frac := num - whole; {
+	case frac < 0:
+		return -1
+	case frac > 0:
+		return 1
+	}
+
+	return 0
 }
 
 func (d *decoder) slice(target reflect.Value, given any, path, goPath string, depth int) {
@@ -322,7 +353,13 @@ func (d *decoder) float(target reflect.Value, given any, path, goPath string) bo
 		return false
 	}
 
-	if d.inFloatRange(goPath, path, num) {
+	// the field stores the rounded value, and that is the one that the range must hold
+	stored := num
+	if target.Kind() == reflect.Float32 {
+		stored = float64(float32(num))
+	}
+
+	if d.inFloatRange(goPath, path, num) && d.inFloatRange(goPath, path, stored) {
 		target.SetFloat(num)
 	}
 

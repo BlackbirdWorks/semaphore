@@ -21,6 +21,11 @@ const (
 	opRead    = "read"
 )
 
+const (
+	netTCP      = "tcp"
+	typeOpError = "error type *net.OpError"
+)
+
 // A [net.OpError] may carry no cause: it is no TLS alert, and reading it must not panic.
 func TestClassify_OpErrorWithoutCause(t *testing.T) {
 	t.Parallel()
@@ -29,7 +34,7 @@ func TestClassify_OpErrorWithoutCause(t *testing.T) {
 		err       error
 		wantClass connectcheck.Class
 	}{
-		"no cause": {err: &net.OpError{Op: opConnect, Net: "tcp"}, wantClass: connectcheck.ClassOther},
+		"no cause": {err: &net.OpError{Op: opConnect, Net: netTCP}, wantClass: connectcheck.ClassOther},
 		"wrapped, no cause": {
 			err:       errors.Join(errClosing, &net.OpError{Op: opRead}),
 			wantClass: connectcheck.ClassOther,
@@ -69,10 +74,14 @@ func TestDescribe_OpErrorWithoutCause(t *testing.T) {
 		err  error
 		want string
 	}{
-		"no cause": {err: &net.OpError{Op: opConnect, Net: "tcp"}, want: "error type *net.OpError"},
+		"no cause": {err: &net.OpError{Op: opConnect, Net: netTCP}, want: typeOpError},
 		"wrapped, no cause": {
 			err:  fmt.Errorf("dial: %w", &net.OpError{Op: opRead}),
-			want: "error type *net.OpError",
+			want: typeOpError,
+		},
+		"wrapped twice, no cause": {
+			err:  fmt.Errorf("check: %w", fmt.Errorf("dial: %w", &net.OpError{Op: opRead, Net: netTCP})),
+			want: typeOpError,
 		},
 		"joined, no cause": {
 			err:  errors.Join(errClosing, &net.OpError{Op: opRead}),

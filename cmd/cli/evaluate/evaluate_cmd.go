@@ -8,6 +8,7 @@ import (
 	"math"
 	"reflect"
 	"strings"
+	"time"
 
 	"github.com/alecthomas/kong"
 
@@ -186,10 +187,11 @@ func Run(ctx context.Context, args []string, streams *helper.Streams) error {
 func timeoutMillis(seconds int64) (int64, error) {
 	const millisPerSecond = 1000
 
-	if seconds < 0 || seconds > math.MaxInt64/millisPerSecond {
-		return 0, fmt.Errorf(
-			"%w: the timeout must be from 0 to %d seconds", helper.ErrUsage, math.MaxInt64/millisPerSecond,
-		)
+	// the retriever turns the milliseconds into a time.Duration (nanoseconds) in the end
+	const maxSeconds = math.MaxInt64 / int64(time.Second)
+
+	if seconds < 0 || seconds > maxSeconds {
+		return 0, fmt.Errorf("%w: the timeout must be from 0 to %d seconds", helper.ErrUsage, maxSeconds)
 	}
 
 	return seconds * millisPerSecond, nil

@@ -11,6 +11,7 @@ import (
 )
 
 const (
+	goSmall  = "Small"
 	keyHuge  = "huge"
 	keyShare = "share"
 	keySmall = "small"
@@ -30,7 +31,7 @@ func TestDecode_UnsignedAndFloatBounds(t *testing.T) {
 	bounded := optyaml.Policy{Bounds: map[string]optyaml.Range{
 		"Huge":  {Min: 1, Max: 256},
 		"Share": {Min: 0, Max: 1},
-		"Small": {Min: -2, Max: 2},
+		goSmall: {Min: -2, Max: 2},
 	}}
 	maxBound := optyaml.Policy{Bounds: map[string]optyaml.Range{"Huge": {Min: 0, Max: math.MaxInt64}}}
 
@@ -103,6 +104,77 @@ func TestDecode_UnsignedAndFloatBounds(t *testing.T) {
 			wantErr: "expected a number from -2 to 2",
 		},
 		{name: "float with no bound", raw: map[string]any{keyShare: 1e9}, want: wide{Share: 1e9}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var got wide
+
+			err := optyaml.Decode(&got, tt.raw, tt.policy)
+			if tt.wantErr != "" {
+				require.ErrorIs(t, err, optyaml.ErrSetting)
+				require.ErrorContains(t, err, tt.wantErr)
+				assert.Zero(t, got)
+
+				return
+			}
+
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+// A float is compared with the bounds exactly: an integer bound that a float cannot hold (math.MaxInt64 is 2^63 as a
+// float) does not admit a value outside it, and a float32 field is held to its range as the value it stores.
+func TestDecode_FloatBoundsExact(t *testing.T) {
+	t.Parallel()
+
+	const twoTo63 = float64(1 << 63)
+
+	share := func(minimum, maximum int64) optyaml.Policy {
+		return optyaml.Policy{Bounds: map[string]optyaml.Range{"Share": {Min: minimum, Max: maximum}}}
+	}
+
+	tests := []struct {
+		raw     map[string]any
+		policy  optyaml.Policy
+		name    string
+		wantErr string
+		want    wide
+	}{
+		{
+			name: "2^63 above the largest int64", raw: map[string]any{keyShare: twoTo63},
+			policy: share(0, math.MaxInt64), wantErr: "expected a number from 0 to 9223372036854775807",
+		},
+		{
+			name: "below 2^63 at the largest int64", raw: map[string]any{keyShare: float64(1 << 62)},
+			policy: share(0, math.MaxInt64), want: wide{Share: float64(1 << 62)},
+		},
+		{
+			name: "-2^63 at the smallest int64", raw: map[string]any{keyShare: -twoTo63},
+			policy: share(math.MinInt64, 0), want: wide{Share: -twoTo63},
+		},
+		{
+			name: "-2^63 below a minimum that a float rounds down", raw: map[string]any{keyShare: -twoTo63},
+			policy: share(math.MinInt64+1, 0), wantErr: "expected a number from -9223372036854775807 to 0",
+		},
+		{
+			name: "a fraction below the minimum", raw: map[string]any{keyShare: 0.5},
+			policy: share(1, 3), wantErr: "expected a number from 1 to 3",
+		},
+		{
+			name: "a float32 that rounds above the maximum", raw: map[string]any{keySmall: 16777219.0},
+			policy:  optyaml.Policy{Bounds: map[string]optyaml.Range{goSmall: {Min: 0, Max: 16777219}}},
+			wantErr: "expected a number from 0 to 16777219",
+		},
+		{
+			name: "a float32 that stays inside", raw: map[string]any{keySmall: 16777218.0},
+			policy: optyaml.Policy{Bounds: map[string]optyaml.Range{goSmall: {Min: 0, Max: 16777219}}},
+			want:   wide{Small: 16777218},
+		},
 	}
 
 	for _, tt := range tests {

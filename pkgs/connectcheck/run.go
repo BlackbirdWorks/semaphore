@@ -189,7 +189,7 @@ func one(ctx context.Context, target *Target) Result {
 		done <- retry(checkCtx, target, &tries, &last)
 	}()
 
-	err, recordedFailure := await(checkCtx, target, done, &last)
+	bounded, err, recordedFailure := await(checkCtx, target, done, &last)
 
 	res.Duration = time.Since(start).Round(time.Millisecond)
 
@@ -219,16 +219,17 @@ func one(ctx context.Context, target *Target) Result {
 	}
 
 	return conclude(ctx, &res, &outcome{
-		err: err, bound: checkCtx.Err() != nil && last.Load() == nil && recordedFailure == nil, attrs: base,
+		err: err, bound: bounded && last.Load() == nil && recordedFailure == nil, attrs: base,
 	})
 }
 
-// await waits for the check to end, or for its bound, and gives the error of the check and the failure that the target
-// holds (Target.Last, nil when none). The bound that ends the check first gives the cause that [boundCause] picks. The
-// failure of the target is read once, so that what decides the cause and what decides the result are the same value.
+// await waits for the check to end, or for its bound, and tells whether the bound ended it, with the error of the check
+// and the failure that the target holds (Target.Last, nil when none). The bound that ends the check first gives the
+// cause that [boundCause] picks. The failure of the target is read once, so that what decides the cause and what
+// decides the result are the same value.
 func await(
 	checkCtx context.Context, target *Target, done <-chan error, last *atomic.Pointer[error],
-) (error, error) {
+) (bool, error, error) {
 	var (
 		err     error
 		bounded bool // the bound ended the check before it ended itself
@@ -252,7 +253,7 @@ func await(
 		err = boundCause(err, lastError(last), recordedFailure)
 	}
 
-	return err, recordedFailure
+	return bounded, err, recordedFailure
 }
 
 // lastError is the failure that last holds, nil when none.

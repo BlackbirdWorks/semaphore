@@ -28,7 +28,9 @@ var schemeStart = regexp.MustCompile(`[A-Za-z][A-Za-z0-9+.\-]*://`)
 //
 // A URL that can not be parsed is replaced entirely ([RedactedURL]), and the cause of a parse error is dropped, because
 // it quotes the unparsable input. The error that is returned prints the reduced text with every verb, but the original
-// error stays reachable through [errors.Unwrap]: do not print what it unwraps to.
+// error stays reachable through [errors.Unwrap]: do not print what it unwraps to. That holds for a [*url.Error] that
+// another one wraps as well: the original stays in the chain (so that [errors.Is] finds it), and only the text is
+// reduced. A parse error is the exception: it is replaced, and not kept.
 func RedactURLError(err error) error {
 	return redactError(err, false)
 }
@@ -89,13 +91,19 @@ func reduceURLError(urlErr *url.Error, hostOnly bool) error {
 	if cause != nil {
 		msg := cause.Error()
 
-		_, nested := errors.AsType[*url.Error](cause)
+		nestedErr, nested := errors.AsType[*url.Error](cause)
 
 		switch {
 		case nested:
 			// a *url.Error in the cause (a proxy URL that does not parse, say) is reduced by the same rule, so
-			// a parse error drops what it quotes of the raw input.
-			cause = redactError(cause, hostOnly)
+			// a parse error drops what it quotes of the raw input. Any other cause keeps the original in the
+			// chain (as every other text does), so that errors.Is still reaches it: its text is the reduced one.
+			reduced := redactError(cause, hostOnly)
+			if nestedErr.Op == "parse" {
+				cause = reduced
+			} else {
+				cause = &textError{text: reduced.Error(), err: cause}
+			}
 		case strings.Contains(msg, "Location header"):
 			// the redirect target is quoted, possibly without a scheme.
 			cause = errInvalidLocationHeaderIn

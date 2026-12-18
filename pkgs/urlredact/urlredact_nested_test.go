@@ -2,6 +2,7 @@ package urlredact_test
 
 import (
 	"fmt"
+	"io"
 	"net/url"
 	"testing"
 
@@ -50,6 +51,38 @@ func TestRedactURLError_NestedParseError(t *testing.T) {
 
 			assert.NotContains(t, got.Error(), secret)
 			assert.Contains(t, got.Error(), "h.example")
+		})
+	}
+}
+
+// An outer [url.Error] that wraps another one (not a parse error) keeps the original in the chain, so [errors.Is] finds
+// it, and prints the reduced text.
+func TestRedactURLError_NestedErrorStaysInChain(t *testing.T) {
+	t.Parallel()
+
+	marker := testsecret.Decode("U0VDUkVUTUFSS0VSLXNpZw==")
+	inner := &url.Error{Op: get, URL: "https://h.example/a?sig=" + marker, Err: io.EOF}
+
+	tests := []struct {
+		err  error
+		name string
+	}{
+		{name: "direct", err: &url.Error{Op: post, URL: plainURL, Err: inner}},
+		{name: "wrapped inside the cause", err: &url.Error{
+			Op: post, URL: plainURL, Err: fmt.Errorf("proxy: %w", inner),
+		}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := urlredact.RedactURLError(tt.err)
+
+			require.ErrorIs(t, got, inner)
+			require.ErrorIs(t, got, io.EOF)
+			assert.NotContains(t, got.Error(), marker)
+			assert.NotContains(t, fmt.Sprintf("%v %+v %#v", got, got, got), marker)
 		})
 	}
 }

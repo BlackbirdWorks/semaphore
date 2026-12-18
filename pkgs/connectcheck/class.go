@@ -100,8 +100,7 @@ func Describe(raw error) string {
 		return ""
 	}
 
-	word, _, _ := strings.Cut(safeText(raw), " ")
-	if namedReplyCode(word) {
+	if word := replyWord(raw); namedReplyCode(word) {
 		return "reply " + word
 	}
 
@@ -123,18 +122,31 @@ func Describe(raw error) string {
 	return fmt.Sprintf("error type %T", root)
 }
 
-// safeText is the text of err, or "" when its Error method panics: the text of a [net.OpError] without a cause (and of
-// any error that wraps one) does, and the type of the error is still known.
-func safeText(err error) string {
-	var text string
+// replyWord is the first word of the text of raw, "" when the text is not safe to read: the Error method of a
+// [net.OpError] without a cause dereferences its nil cause, so the text of it, and of any error that wraps it, is not
+// asked for. Such an error says what it is by its type ([Describe]).
+func replyWord(raw error) string {
+	if causeless(raw) {
+		return ""
+	}
 
-	func() {
-		defer func() { _ = recover() }()
+	word, _, _ := strings.Cut(raw.Error(), " ")
 
-		text = err.Error()
-	}()
+	return word
+}
 
-	return text
+// causeless tells whether err holds a [net.OpError] with no cause, on the chain of err or on the chain of the cause of
+// another one: the one error of the standard library whose text can not be read.
+func causeless(err error) bool {
+	for opErr, ok := errors.AsType[*net.OpError](err); ok; opErr, ok = errors.AsType[*net.OpError](err) {
+		if opErr.Err == nil {
+			return true
+		}
+
+		err = opErr.Err
+	}
+
+	return false
 }
 
 // fixedTextError is a failure of a client whose text is fixed: a sentinel of the library, never an address or a secret.

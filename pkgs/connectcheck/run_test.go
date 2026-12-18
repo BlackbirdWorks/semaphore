@@ -415,3 +415,28 @@ func TestRunRetriesUntilTheBound(t *testing.T) {
 		})
 	}
 }
+
+// A check that fails with a class before its bound keeps that class when the report is slow: the clock that passes the
+// bound while the target gives its attributes (After) does not turn the failure of the check into a timeout.
+func TestRun_SlowReportKeepsTheClass(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		buf := &syncBuffer{}
+
+		connectcheck.Run(logged(buf), []connectcheck.Target{{
+			Name: "c", Kind: kindValkey, Endpoint: endpoint, Bound: time.Minute,
+			Check: func(context.Context) error { return connectcheck.Fail(connectcheck.ClassOther) },
+			After: func() []slog.Attr {
+				time.Sleep(2 * time.Minute)
+
+				return nil
+			},
+		}}, nil)
+
+		out := buf.String()
+		assert.Contains(t, out, classOther)
+		assert.NotContains(t, out, "error=timeout")
+		assert.Equal(t, 1, strings.Count(out, "connection=c"), "one result line")
+	})
+}

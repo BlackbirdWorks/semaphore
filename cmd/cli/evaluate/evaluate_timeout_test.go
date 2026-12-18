@@ -26,6 +26,7 @@ func TestCmdEvaluate_TimeoutIsSeconds(t *testing.T) {
 		{name: "five seconds", timeout: "5", want: `"Timeout": 5000`},
 		{name: "five thousand seconds", timeout: "5000", want: `"Timeout": 5000000`},
 		{name: "none", timeout: "0", want: `"Timeout": 0`},
+		{name: "the largest", timeout: "9223372036", want: `"Timeout": 9223372036000`},
 	}
 
 	for _, tt := range tests {
@@ -56,6 +57,7 @@ func TestCmdEvaluate_TimeoutRefused(t *testing.T) {
 		timeout string
 	}{
 		{name: "negative", timeout: "-1"},
+		{name: "one past the largest", timeout: "9223372037"},
 		{name: "too large", timeout: "9223372036854775807"},
 	}
 
