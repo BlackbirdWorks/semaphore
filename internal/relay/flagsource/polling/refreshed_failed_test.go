@@ -2,6 +2,7 @@ package polling_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -14,12 +15,13 @@ import (
 
 // A caller that asked for a pass and waits for the consumer to handle its end counts on [flagsource.Stats].Reports: a
 // pass that failed, whatever the class of the failure, has sent the end that names its place as incomplete when
-// Refresh returns, and has counted it. The failure is counted too.
+// Refresh returns, and Reports is the number of ends that the consumer was given, no more and no fewer. The failure is
+// counted too.
 func TestSource_Refresh_FailedPassIsReported(t *testing.T) {
 	t.Parallel()
 
 	tests := map[string]error{
-		"the place does not exist": &objectstore.FetchError{Err: errNoBucket, Reason: objectstore.ReasonDenied},
+		"the place does not exist": fmt.Errorf("list: %w", objectstore.ErrNotFound),
 		"access is denied":         &objectstore.FetchError{Err: errDown, Reason: objectstore.ReasonDenied},
 		"the request timed out": &objectstore.FetchError{
 			Err: context.DeadlineExceeded, Reason: objectstore.ReasonTimeout, Retryable: true,
@@ -49,7 +51,16 @@ func TestSource_Refresh_FailedPassIsReported(t *testing.T) {
 			after := rig.src.Stats()
 			assert.Greater(t, after.Failures, before.Failures, "the failed pass is counted")
 			assert.Zero(t, after.Passes, "no pass finished")
-			assert.Positive(t, after.Reports, "the end of the failed pass was sent and is counted")
+
+			ends := uint64(1) // the end that the first look sent, read above
+
+			for len(rig.out) > 0 {
+				if (<-rig.out).Kind == flagsource.KindPass {
+					ends++
+				}
+			}
+
+			assert.Equal(t, ends, after.Reports, "Reports is the number of ends of a pass that the consumer was given")
 
 			rig.stop(t)
 		})

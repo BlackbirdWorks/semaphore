@@ -48,6 +48,18 @@ type Tracer struct {
 	trace.Tracer
 }
 
+// offTracer is the tracer when tracing is off. It embeds the no-op tracer of OpenTelemetry for the interface, and its
+// Start puts nothing in the context (the no-op one allocates a span for it) and returns the span the context already
+// holds, or the shared non-recording span of the SDK when it holds none: a start with tracing off allocates nothing.
+type offTracer struct {
+	noop.Tracer
+}
+
+// Start returns ctx unchanged and the span in it; nothing new is started.
+func (offTracer) Start(ctx context.Context, _ string, _ ...trace.SpanStartOption) (context.Context, trace.Span) {
+	return ctx, trace.SpanFromContext(ctx)
+}
+
 // Tracer returns the tracer of the relay, scope [ScopeName]. The caller starts its span the plain way,
 //
 //	ctx, span := providers.Tracer().Start(ctx, "name")
@@ -59,7 +71,7 @@ func (p Providers) Tracer() Tracer { return p.TracerFor(ScopeName) }
 // TracerFor is [Providers.Tracer] with the instrumentation scope scope, for a component that has a scope of its own.
 func (p Providers) TracerFor(scope string) Tracer {
 	if p.TracerProvider == nil {
-		return Tracer{Tracer: noop.NewTracerProvider().Tracer(scope)}
+		return Tracer{Tracer: offTracer{}}
 	}
 
 	return Tracer{Tracer: p.TracerProvider.Tracer(scope)}

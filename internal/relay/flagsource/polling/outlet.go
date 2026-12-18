@@ -236,7 +236,10 @@ func deliver(ctx context.Context, out chan<- flagsource.Event, event *flagsource
 }
 
 // deliverEnd sends the end of a pass and counts it in [flagsource.Stats].Reports once the consumer has it: the count is
-// what a caller that asked for a pass waits for, whether the pass worked or failed.
+// what a caller that asked for a pass waits for, whether the pass worked or failed. The caller holds emitMu, and every
+// end goes out through here, so the sends and the counts happen in one order: a count of N says that N ends were sent,
+// the consumer handles them in that order, and a caller that waits for N ends waits for its own, whichever lane it
+// came from. The consumer counts an end as seen only after it handled it (see Consumer.Await).
 func (s *Source) deliverEnd(ctx context.Context, out chan<- flagsource.Event, event *flagsource.Event) error {
 	err := deliver(ctx, out, event)
 	if err != nil {

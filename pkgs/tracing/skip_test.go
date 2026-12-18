@@ -65,6 +65,7 @@ func TestSuppress(t *testing.T) {
 			// the provider of the relay: the filter in front of the processor that records
 			sink := tracetest.NewSpanRecorder()
 			tracer := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(tracing.NewSuppressFilter(sink)))
+
 			t.Cleanup(func() { assert.NoError(t, tracer.Shutdown(context.WithoutCancel(t.Context()))) })
 
 			providers := tracing.New(tracer, nil, nil)
