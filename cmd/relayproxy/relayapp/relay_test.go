@@ -362,6 +362,8 @@ type rigOptions struct {
 	reads        chan string
 	drainWait    func(ctx context.Context, delay time.Duration) error
 	onDraining   func(ctx context.Context)
+	// onTimeout runs when the shutdown starts the timeout of the stop: the drain is over, the servers still serve.
+	onTimeout func()
 	// remote runs the relay on a cloud store instead of the directory.
 	remote *remoteStore
 	// shareStore makes the relay read the store of another relay of the test (a replica, or the restart of one): the
@@ -498,6 +500,10 @@ func startRelay(t *testing.T, ropts *rigOptions) *relayRig {
 		DrainWait: ropts.drainWait,
 		WithTimeout: func(parent context.Context, d time.Duration) (context.Context, context.CancelFunc) {
 			bounded, endTimeout := context.WithCancel(parent)
+
+			if ropts.onTimeout != nil {
+				ropts.onTimeout()
+			}
 
 			rig.timeoutFor <- d
 

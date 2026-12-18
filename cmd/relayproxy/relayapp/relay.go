@@ -346,6 +346,9 @@ type relay struct {
 	drainDelay  time.Duration
 }
 
+// startFailureCloseBound bounds the close of the streams of a start that failed.
+const startFailureCloseBound = time.Second
+
 // start builds the core, the streams and the server from the file and starts them. The core and the server run until
 // [relay.wait] stops them. It owns nothing when it returns an error.
 func start(ctx context.Context, cfg *bootstrap.Config, opts *Options) (*relay, error) {
@@ -381,9 +384,13 @@ func start(ctx context.Context, cfg *bootstrap.Config, opts *Options) (*relay, e
 	if err != nil {
 		cancel()
 
-		stopTelemetry(ctx, otelService)
+		// the streams close first, with a context that is alive: a cancelled one would not wait for their workers
+		closeCtx, endClose := context.WithTimeout(context.WithoutCancel(ctx), startFailureCloseBound)
+		_ = streams.Close(closeCtx)
 
-		_ = streams.Close(runCtx)
+		endClose()
+
+		stopTelemetry(ctx, otelService)
 
 		return nil, fmt.Errorf("core: %w", err)
 	}
@@ -709,7 +716,10 @@ func (r *relay) reload(ctx context.Context, load func() (*bootstrap.Config, erro
 // drain keeps serving for the drain delay: it ends early when ctx ends (the second signal).
 func (r *relay) drain(ctx context.Context) {
 	if r.drainDelay <= 0 || ctx.Err() != nil {
-		return // no delay, or the shutdown is already a hard stop
+		// no delay, or the shutdown is already a hard stop: new streams are refused all the same
+		_ = r.streams.Drain(ctx, 0, nil)
+
+		return
 	}
 
 	r.log.LogAttrs(ctx, slog.LevelInfo, "shutdown: draining, still serving", slog.Duration("drainDelay", r.drainDelay))
