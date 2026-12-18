@@ -48,3 +48,34 @@ func BenchmarkContains(b *testing.B) {
 		require.NoError(b, prov.Contains(ctx, lookups))
 	}
 }
+
+// BenchmarkContainsOne is one call of one lookup, a member item and a set item, against the in-memory fake of the
+// table. It reports; it asserts nothing.
+func BenchmarkContainsOne(b *testing.B) {
+	for _, layout := range []dynamosegment.Layout{dynamosegment.LayoutKeys, dynamosegment.LayoutSet} {
+		b.Run(string(layout), func(b *testing.B) {
+			fake := newFake()
+
+			if layout == dynamosegment.LayoutSet {
+				fake.set("seg", memAlice, memBob)
+			} else {
+				fake.member("seg", memAlice)
+			}
+
+			prov, err := dynamosegment.New(fake, &dynamosegment.Options{
+				Table: testTable, Segments: map[string]dynamosegment.SegmentOptions{"seg": {Layout: layout}},
+				LookupTimeout: time.Minute, Wait: noWait,
+			})
+			require.NoError(b, err)
+
+			lookups := []segment.Lookup{{Segment: "seg", ID: memAlice}}
+			ctx := context.Background()
+
+			b.ReportAllocs()
+
+			for b.Loop() {
+				require.NoError(b, prov.Contains(ctx, lookups))
+			}
+		})
+	}
+}

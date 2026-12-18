@@ -132,3 +132,33 @@ func containsAnswered(ctx context.Context, b *testing.B, prov *redissegment.Prov
 		}
 	}
 }
+
+// BenchmarkContainsCluster is BenchmarkContains on a cluster with the MULTI/EXEC check: one set segment is one
+// transaction, so the call runs one batch.
+func BenchmarkContainsCluster(b *testing.B) {
+	for _, cnt := range []int{1, 8} {
+		b.Run(strconv.Itoa(cnt)+"lookups", func(b *testing.B) {
+			prov, err := redissegment.New(
+				benchClient{},
+				&redissegment.Options{
+					Deployment: redissegment.DeploymentCluster, Primaries: noPrimaries{}, Segments: twoSegments(),
+					MissingKey: redissegment.MissingUnknown,
+				},
+			)
+			require.NoError(b, err)
+
+			lookups := make([]segment.Lookup, cnt)
+			for i := range lookups {
+				lookups[i] = segment.Lookup{Segment: segBeta, ID: "id" + strconv.Itoa(i)}
+			}
+
+			ctx := context.Background()
+
+			b.ReportAllocs()
+
+			for b.Loop() {
+				containsAnswered(ctx, b, prov, lookups)
+			}
+		})
+	}
+}
