@@ -11,6 +11,28 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
 
+// addSegmentUsers adds to affected the flag sets that list a changed segments object as a source. With no changed
+// segments object no flag set is looked at.
+func (st *stage) addSegmentUsers(affected map[string]struct{}) {
+	if len(st.chSegs) == 0 {
+		return
+	}
+
+	for setName, held := range st.prev.sets {
+		if held.frozen {
+			continue
+		}
+
+		for _, source := range held.spec.segSources {
+			if slices.Contains(st.chSegs, source) {
+				affected[setName] = struct{}{}
+
+				break
+			}
+		}
+	}
+}
+
 // incrementalPass handles a generation that changed flags objects only: the documents and the set of object
 // names are the same, so the entries, keys and sources are the same. Only the flag sets that list a changed
 // object are rebuilt.
@@ -30,19 +52,7 @@ func (st *stage) incrementalPass(ctx context.Context) (*state, error) {
 	// a segments object that changed (same names, other members): the flag sets that list it as a source
 	// (a set whose entry is invalid, frozen or placeholder, stays as it is: it is built only when every one of its
 	// sources resolves, and what resolves is decided by the documents, which an incremental pass does not change)
-	for setName, held := range st.prev.sets {
-		if held.frozen {
-			continue
-		}
-
-		for _, source := range held.spec.segSources {
-			if slices.Contains(st.chSegs, source) {
-				affected[setName] = struct{}{}
-
-				break
-			}
-		}
-	}
+	st.addSegmentUsers(affected)
 
 	if len(affected) == 0 {
 		return &next, nil
