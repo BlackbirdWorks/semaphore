@@ -354,8 +354,13 @@ func (q *queryContext) lookupSegments(lookups []segment.Lookup) segment.Status {
 	return status
 }
 
-// logStoreFailure logs a failed call to the provider, within the budget of failed queries of the Service.
+// logStoreFailure logs a failed call to the provider, within the budget of failed queries of the Service. A warning
+// that the handler does not emit does not use the budget: it would mute the errors that follow.
 func (q *queryContext) logStoreFailure(ctx context.Context, err error) {
+	if !q.svc.logger.Enabled(ctx, slog.LevelWarn) {
+		return
+	}
+
 	admitted, left := q.svc.failures.admit()
 	if !admitted {
 		return

@@ -237,3 +237,39 @@ func TestRule_Evaluate_FailureBudgetIgnoresTheClockSetForward(t *testing.T) {
 		assert.Len(t, failures(svc, logs, 3), 5)
 	})
 }
+
+// Store failures log at warn level. A Service whose handler is enabled at error level only emits none of them, so
+// they do not use the budget of the second: the evaluation error that follows is still logged.
+func TestQueryContext_StoreFailures_DisabledWarningsDoNotUseTheBudget(t *testing.T) {
+	t.Parallel()
+
+	clocktest.Isolated(t, func(t *testing.T, _ *clocktest.Control) {
+		t.Helper()
+
+		var buf syncBuffer
+
+		handler := slog.NewTextHandler(&buf, &slog.HandlerOptions{Level: slog.LevelError})
+		svc := flagdef.NewService(flagdef.WithLogger(slog.New(handler)))
+
+		down := onOffFlag(queryRule("r", nikunjyInclude))
+		require.NoError(t, down.IsValid(svc))
+
+		broken := onOffFlag(queryRule("r", `plan gt true and targetingKey in segment("beta")`))
+		require.NoError(t, broken.IsValid(svc))
+
+		for range 5 {
+			_, _ = down.Value("f", ffcontext.NewEvaluationContext(keyAlice),
+				flagdef.Context{Service: svc, Segments: failingProvider{}})
+		}
+
+		assert.Empty(t, buf.String(), "the warnings are not enabled")
+
+		member := segment.NewMemoryProvider(map[string][]string{segBeta: {keyAlice}})
+		pro := ffcontext.NewEvaluationContextBuilder(keyAlice).AddCustom(planAttr, planPro).Build()
+
+		_, _ = broken.Value("f", pro, flagdef.Context{Service: svc, Segments: member})
+
+		assert.Equal(t, 1, strings.Count(buf.String(), logNikunjyError))
+		assert.NotContains(t, buf.String(), "suppressed")
+	})
+}
