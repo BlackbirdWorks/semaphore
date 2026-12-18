@@ -41,7 +41,7 @@ func NewAllFlags(flagsetManager service.FlagSetResolver, metrics *metric.Metrics
 func (h *AllFlags) Handler(w http.ResponseWriter, r *http.Request) error {
 	reqBody := new(model.AllFlagRequest)
 
-	err := helper.BindBody(r, reqBody)
+	err := helper.BindBody(w, r, reqBody)
 	if err != nil {
 		return fmt.Errorf("reading the request of all flags: %w", err)
 	}
@@ -111,7 +111,7 @@ func (h *AllFlags) Handler(w http.ResponseWriter, r *http.Request) error {
 	//nolint:gosec // G705: application/json body emitted by jsonkit wire encoder
 	_, werr = w.Write(body)
 	if werr != nil {
-		return fmt.Errorf("writing the response of all flags: %w", werr)
+		return helper.ResponseSent(fmt.Errorf("writing the response of all flags: %w", werr))
 	}
 
 	return nil

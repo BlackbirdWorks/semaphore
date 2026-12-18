@@ -362,6 +362,8 @@ type rigOptions struct {
 	reads        chan string
 	drainWait    func(ctx context.Context, delay time.Duration) error
 	onDraining   func(ctx context.Context)
+	// onTimeout runs when the shutdown starts the timeout of the stop: the drain is over, the servers still serve.
+	onTimeout func()
 	// remote runs the relay on a cloud store instead of the directory.
 	remote *remoteStore
 	// shareStore makes the relay read the store of another relay of the test (a replica, or the restart of one): the
@@ -388,6 +390,8 @@ type rigOptions struct {
 	// that is down.
 	storeDown   bool
 	listenFails bool
+	// inProcess turns server.inProcessEvaluation on (POST /v1/flag/configuration).
+	inProcess bool
 	// noOps starts the relay without an ops listener (the rig opens one otherwise).
 	noOps      bool
 	watchDrain bool
@@ -436,7 +440,13 @@ func startRelay(t *testing.T, ropts *rigOptions) *relayRig {
 
 	rig.storeDown = ropts.storeDown
 	rig.plain = ropts.plain
-	rig.writeConfig(ropts.extra)
+
+	extra := ropts.extra
+	if ropts.inProcess {
+		extra = withInProcessEvaluation(extra)
+	}
+
+	rig.writeConfig(extra)
 
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
@@ -496,10 +506,14 @@ func startRelay(t *testing.T, ropts *rigOptions) *relayRig {
 			return shutdown, cancelShutdown
 		},
 		DrainWait: ropts.drainWait,
-		WithTimeout: func(parent context.Context, d time.Duration) (context.Context, context.CancelFunc) {
+		WithTimeout: func(parent context.Context, bound time.Duration) (context.Context, context.CancelFunc) {
 			bounded, endTimeout := context.WithCancel(parent)
 
-			rig.timeoutFor <- d
+			if ropts.onTimeout != nil {
+				ropts.onTimeout()
+			}
+
+			rig.timeoutFor <- bound
 
 			rig.timeoutEnd <- endTimeout
 
@@ -618,6 +632,17 @@ func (r *relayRig) writeConfig(extra string) {
 	}
 
 	require.NoError(r.store.t, os.WriteFile(r.cfgPath, []byte(doc), 0o600))
+}
+
+// withInProcessEvaluation adds server.inProcessEvaluation to the extra part of the bootstrap file.
+func withInProcessEvaluation(extra string) string {
+	const line = "  inProcessEvaluation: true\n"
+
+	if strings.Contains(extra, "server:\n") {
+		return strings.Replace(extra, "server:\n", "server:\n"+line, 1)
+	}
+
+	return "server:\n" + line + extra
 }
 
 // awaitRound waits for the first applied round that satisfies ok.

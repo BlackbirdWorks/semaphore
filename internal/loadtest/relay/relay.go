@@ -366,6 +366,8 @@ func (r *Relay) listen(ready *corehttp.Readiness, opts Options) error {
 	settings := api.Settings{
 		Mode: api.ServerModeHTTP, Host: "127.0.0.1", Port: port, EnableH2C: opts.H2C,
 		MonitoringHost: &opsHost, MonitoringPort: opsPort,
+		// the relay of the load tests serves every client endpoint, the flag configuration among them
+		InProcessEvaluation: true,
 	}
 
 	server, err := corehttp.New(r.core, &corehttp.Config{

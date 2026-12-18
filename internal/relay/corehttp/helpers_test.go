@@ -658,8 +658,9 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 
 	srv, err := corehttp.New(rig.source, &corehttp.Config{
 		Settings: &api.Settings{
-			MonitoringPort: opsPort,
-			Telemetry:      opentelemetry.Settings{TrustedCaller: opts.trustedCaller},
+			InProcessEvaluation: true,
+			MonitoringPort:      opsPort,
+			Telemetry:           opentelemetry.Settings{TrustedCaller: opts.trustedCaller},
 		},
 		Streams:        rig.streams,
 		Metrics:        metrics,

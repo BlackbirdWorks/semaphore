@@ -34,6 +34,7 @@ const (
 	SettingServerValidate     = "server.validateFlags"
 	SettingServerCollector    = "server.collector"
 	SettingServerHideBanner   = "server.hideBanner"
+	SettingServerInProcess    = "server.inProcessEvaluation"
 )
 
 // ResolveAdminKeys reads the admin keys of a bootstrap configuration. The error names an index, never a value.
@@ -109,6 +110,8 @@ func rules() []rule {
 			differs(func(c *bootstrap.Config) any { return c.Server.Collector })),
 		restartRule("server.hideBanner", SettingServerHideBanner,
 			differs(func(c *bootstrap.Config) any { return c.Server.HideBanner })),
+		restartRule("server.inProcessEvaluation", SettingServerInProcess,
+			differs(func(c *bootstrap.Config) any { return c.Server.InProcessEvaluation })),
 		restartRule("connections", SettingConnections, differs(func(c *bootstrap.Config) any { return c.Connections })),
 		restartRule("cacheDir", SettingCacheDir, differs(func(c *bootstrap.Config) string { return c.CacheDir })),
 		restartRule("startTimeout", SettingStartTimeout,

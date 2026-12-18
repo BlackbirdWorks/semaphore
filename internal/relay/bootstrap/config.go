@@ -68,6 +68,9 @@ type Server struct {
 	ValidateFlags ValidateFlags `json:"validateFlags,omitzero" yaml:"validateFlags,omitempty"`
 	// Collector limits the body of the data collector endpoint.
 	Collector Collector `json:"collector,omitzero" yaml:"collector,omitempty"`
+	// InProcessEvaluation serves POST /v1/flag/configuration, which hands the flag configuration, with its targeting
+	// rules, to the in-process providers of GO Feature Flag. It is not part of OFREP. Default false: no route.
+	InProcessEvaluation bool `json:"inProcessEvaluation,omitzero" validate:"-" yaml:"inProcessEvaluation,omitempty"`
 	// HideBanner keeps the banner out of the standard output at start.
 	HideBanner bool `json:"hideBanner,omitzero" validate:"-" yaml:"hideBanner,omitempty"`
 }

@@ -18,6 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/requestlog"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
@@ -470,6 +471,19 @@ func TestRequestLoggerReturnedErrors(t *testing.T) {
 			wantStatus: http.StatusInternalServerError, wantLevel: slog.LevelError,
 			wantMessage: serverErrorMessage, wantErr: true},
 		{
+			// the client went away after the status was sent: the request is a 200 that ended early, not a server error
+			name: "write failed after the header",
+			handler: func(w http.ResponseWriter, r *http.Request) {
+				helper.Handle(func(w http.ResponseWriter, _ *http.Request) error {
+					w.WriteHeader(http.StatusOK)
+
+					return helper.ResponseSent(errBoom)
+				}, false).ServeHTTP(w, r)
+			},
+			wantStatus: http.StatusOK, wantLevel: slog.LevelDebug, wantMessage: fixtures.LogMessageSuccess,
+			wantErr: true,
+		},
+		{
 			name:        "no status is a 200",
 			handler:     func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("x")) },
 			wantStatus:  http.StatusOK,
@@ -496,7 +510,7 @@ func TestRequestLoggerReturnedErrors(t *testing.T) {
 			assert.Equal(t, int64(tt.wantStatus), got[0].ContextMap()[statusKey])
 
 			if tt.wantErr {
-				assert.Equal(t, errBoom.Error(), got[0].ContextMap()["error"])
+				assert.Contains(t, got[0].ContextMap()["error"], errBoom.Error())
 			}
 		})
 	}

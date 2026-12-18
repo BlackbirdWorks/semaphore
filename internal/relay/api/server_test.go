@@ -76,6 +76,8 @@ type testConf struct {
 	// opsURL is the base URL of the ops listener, set by the servers that start one.
 	opsURL   string
 	settings api.Settings
+	// withoutInProcess leaves server.inProcessEvaluation off, as it is by default: every other test server has it on.
+	withoutInProcess bool
 }
 
 // withOps gives conf an ops listener, bound and kept open, and returns the option that serves it and its base URL.
@@ -141,6 +143,8 @@ func newTestServer(
 	}
 
 	all := append([]api.Option{api.WithExit(exit)}, opts...)
+
+	conf.settings.InProcessEvaluation = !conf.withoutInProcess
 
 	svc := *services
 
