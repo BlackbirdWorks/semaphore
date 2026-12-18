@@ -2,6 +2,7 @@ package flagdef
 
 import (
 	"math"
+	"sync"
 	"unicode/utf8"
 
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
@@ -65,6 +66,57 @@ func asJSONData(data any, depth int) (any, bool) {
 	}
 
 	return nil, false
+}
+
+// asJSONAttributes is asJSONData of the map that [evalcore.AttributeMap] makes of the parts of a context, built in one
+// pass: the custom attributes are converted into the result as they are read, and the anonymous status and the
+// targeting key are set on top of them, so the map of the queries is not built and copied.
+func asJSONAttributes(custom map[string]any, key string, anonymous bool) (any, bool) {
+	if !utf8.ValidString(key) {
+		return nil, false
+	}
+
+	out := make(map[string]any, len(custom)+reservedAttributes)
+
+	for name, elem := range custom {
+		if !utf8.ValidString(name) {
+			return nil, false
+		}
+
+		conv, ok := asJSONData(elem, 1)
+		if !ok {
+			return nil, false
+		}
+
+		out[name] = conv
+	}
+
+	out["anonymous"] = anonymous
+	// one box for both entries
+	boxed := any(key)
+	out["key"] = boxed
+	out["targetingKey"] = boxed
+
+	return out, true
+}
+
+// reservedAttributes is the room kept in the map for the names that are not custom attributes.
+const reservedAttributes = 3
+
+// jsonDataMemo is the JSON form of the attribute map of an immutable set of attributes (a prepared context, or one
+// snapshot of it), made at the first use and shared, read only, by every flag that is evaluated with it.
+type jsonDataMemo struct {
+	data any
+	once sync.Once
+	ok   bool
+}
+
+// get returns the JSON form of attrs, which must be the same map at every call, and false when only a real round
+// trip can tell.
+func (m *jsonDataMemo) get(attrs func() map[string]any) (any, bool) {
+	m.once.Do(func() { m.data, m.ok = asJSONData(attrs(), 0) })
+
+	return m.data, m.ok
 }
 
 func asJSONObject(val map[string]any, depth int) (any, bool) {

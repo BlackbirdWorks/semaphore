@@ -194,6 +194,41 @@ func benchMultiRule(b *testing.B, flagKey string, queryOf func(group string) str
 	}
 }
 
+// BenchmarkInternalFlagValue_KeyRules evaluates a flag with 1, 4 and 8 rules that each read the targeting key and do
+// not match: the key is boxed once for the flag, not once per rule.
+func BenchmarkInternalFlagValue_KeyRules(b *testing.B) {
+	for _, count := range []int{1, 4, 8} {
+		b.Run(strconv.Itoa(count)+"-rules", func(b *testing.B) {
+			svc := flagdef.NewService()
+
+			rules := make([]flagdef.Rule, 0, count)
+			for i := range count {
+				rules = append(rules, flagdef.Rule{
+					Query:           new(fmt.Sprintf(`key eq "nomatch-%d"`, i)),
+					VariationResult: new("on"),
+				})
+			}
+
+			flg := flagdef.InternalFlag{
+				Variations: &map[string]*any{
+					"on":                  new(any(true)),
+					fixtures.VariationOff: new(any(false)),
+				},
+				Rules:       &rules,
+				DefaultRule: &flagdef.Rule{VariationResult: new(fixtures.VariationOff)},
+			}
+			ctx := ffcontext.NewEvaluationContext(fixtures.UserKeyOne)
+			flagCtx := flagdef.Context{DefaultSdkValue: false, Service: svc}
+
+			b.ReportAllocs()
+
+			for b.Loop() {
+				_, _ = flg.Value("key-rules", ctx, flagCtx)
+			}
+		})
+	}
+}
+
 // BenchmarkRuleEvaluate_NikunjySimpleParallel evaluates one query from every P at
 // once, the case where concurrent evaluations compete for the cached evaluators.
 func BenchmarkRuleEvaluate_NikunjySimpleParallel(b *testing.B) {
@@ -790,6 +825,26 @@ func BenchmarkInternalFlagValue_SmallQueryParallel(b *testing.B) {
 func BenchmarkInternalFlagValue_NoQuery(b *testing.B) {
 	svc := flagdef.NewService()
 	flg := newSmallFlag(0, "")
+	require.NoError(b, flg.IsValid(svc))
+
+	ctx := ffcontext.NewEvaluationContext(fixtures.UserKeyOne)
+
+	b.ReportAllocs()
+	b.ResetTimer()
+
+	for range b.N {
+		flg.Value(fixtures.FlagKeyBare, ctx, flagdef.Context{Service: svc})
+	}
+}
+
+// BenchmarkInternalFlagValue_ScheduledNotDue evaluates a flag whose scheduled steps are all in the future.
+func BenchmarkInternalFlagValue_ScheduledNotDue(b *testing.B) {
+	svc := flagdef.NewService()
+	flg := newSmallFlag(0, "")
+	flg.Scheduled = &[]flagdef.ScheduledStep{{
+		Date:        flagspec.UTCPtr(time.Now().Add(24 * time.Hour)),
+		DefaultRule: &flagdef.Rule{VariationResult: new("on")},
+	}}
 	require.NoError(b, flg.IsValid(svc))
 
 	ctx := ffcontext.NewEvaluationContext(fixtures.UserKeyOne)

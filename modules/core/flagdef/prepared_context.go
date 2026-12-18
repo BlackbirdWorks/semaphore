@@ -7,6 +7,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/evalcore"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
+	"github.com/blackbirdworks/semaphore/rules/parser"
 )
 
 // PreparedContext is the evaluation context of one request, prepared once for every flag of the request: the
@@ -41,12 +42,12 @@ type PreparedContext struct {
 	attrs map[string]any
 	// over is the private copy of the attributes made by the writes, nil until the first write.
 	over atomic.Pointer[overlayContext]
-	// src is the attribute source of the queries over attrs, made once for every flag of the request.
-	src attributeSource
+	// json is the JSON form of attrs for the JsonLogic queries, made at the first use. A write makes a new snapshot,
+	// which has its own: this one only ever belongs to the attributes of base.
+	json jsonDataMemo
 	// writing serialises the writers.
 	writing sync.Mutex
 	once    sync.Once
-	srcOnce sync.Once
 }
 
 var _ ffcontext.Context = (*PreparedContext)(nil)
@@ -56,6 +57,7 @@ type overlayContext struct {
 	base      ffcontext.Context
 	custom    map[string]any
 	attrs     map[string]any
+	json      jsonDataMemo
 	once      sync.Once
 	anonymous bool
 	protected bool
@@ -246,16 +248,19 @@ func (p *PreparedContext) baseAttributes() map[string]any {
 	return p.attrs
 }
 
-// querySource is the attribute source of the queries over the map of this value: one for every flag of the request
-// while nothing was written to the value, a new one after a write.
-func (p *PreparedContext) querySource() *attributeSource {
+// querySource is the attribute source of the queries over the map of this value, shared by every flag of the request
+// while nothing was written to it.
+func (p *PreparedContext) querySource() parser.Source {
+	return parser.MapSource(p.attributes())
+}
+
+// jsonData is the attribute map of the queries in its JSON form, as the JsonLogic queries read it: made once for the
+// attributes that this value holds, and shared, read only, by every flag of the request (a write makes a snapshot with
+// its own). It is false when the attributes have values that only a real JSON round trip can read.
+func (p *PreparedContext) jsonData() (any, bool) {
 	if over := p.over.Load(); over != nil {
-		return &attributeSource{custom: over.attributes(), direct: true}
+		return over.json.get(over.attributes)
 	}
 
-	p.srcOnce.Do(func() {
-		p.src = attributeSource{custom: p.baseAttributes(), direct: true}
-	})
-
-	return &p.src
+	return p.json.get(p.baseAttributes)
 }

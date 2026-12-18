@@ -57,11 +57,12 @@ func (p *PostgreSQLConnection) validate(val *validator, path string) {
 	val.tagged(path, p)
 
 	if p.Columns != nil {
-		for name, value := range map[string]string{
-			"flagName": p.Columns.FlagName, "flagset": p.Columns.Flagset, "config": p.Columns.Config,
+		// a fixed order: the errors read the same on every run
+		for _, column := range []struct{ name, value string }{
+			{"flagName", p.Columns.FlagName}, {"flagset", p.Columns.Flagset}, {"config", p.Columns.Config},
 		} {
-			if value != "" && !storename.ValidPostgresIdentifier(value) {
-				val.failf(path+".columns."+name, ErrInvalidValue,
+			if column.value != "" && !storename.ValidPostgresIdentifier(column.value) {
+				val.failf(path+".columns."+column.name, ErrInvalidValue,
 					"expected a PostgreSQL name: not empty, no NUL, at most 63 bytes")
 			}
 		}
