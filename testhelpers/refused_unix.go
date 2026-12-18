@@ -18,7 +18,15 @@ import (
 func RefusedAddr(tb testing.TB) string {
 	tb.Helper()
 
-	sock, err := syscall.Socket(syscall.AF_INET, syscall.SOCK_STREAM|syscall.SOCK_CLOEXEC, 0)
+	// SOCK_CLOEXEC does not exist on every unix (macOS): the flag is set under the fork lock, as the standard library does
+	syscall.ForkLock.RLock()
+
+	sock, err := syscall.Socket(syscall.AF_INET, syscall.SOCK_STREAM, 0)
+	if err == nil {
+		syscall.CloseOnExec(sock)
+	}
+
+	syscall.ForkLock.RUnlock()
 	require.NoError(tb, err)
 	tb.Cleanup(func() { _ = syscall.Close(sock) })
 

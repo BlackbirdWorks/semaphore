@@ -21,6 +21,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/snapshot"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -1195,7 +1196,21 @@ func (b *segBinding) holderHealth() (int, int) {
 
 // connectionDown reports whether the store of a connection fails: its lookups fail, or every set that was tried fails
 // to refresh because the store does (and at least one was tried).
-func connectionDown(bindings []*segBinding) bool {
+func connectionDown(ctx context.Context, bindings []*segBinding) bool {
+	// the answer of a store that panics while it is asked for its health is a connection that is down; the pass
+	// goroutines that ask have no other recovery
+	down := true
+
+	perr := panicguard.Call(ctx, "segment connection health", func() { down = connectionFailing(bindings) })
+	if perr != nil {
+		return true
+	}
+
+	return down
+}
+
+// connectionFailing is [connectionDown] without the guard.
+func connectionFailing(bindings []*segBinding) bool {
 	var failing, total int
 
 	for _, b := range bindings {

@@ -545,10 +545,12 @@ func (s *Store) Fields(ctx context.Context, key string) ([]segmentadmin.Field, b
 
 // ApplySet implements [segmentadmin.Store].
 func (s *Store) ApplySet(ctx context.Context, apply *segmentadmin.Apply) (int64, bool, error) {
-	execs := make([]valkey.LuaExec, len(apply.Batches))
+	batches := apply.Steps()
+
+	execs := make([]valkey.LuaExec, len(batches))
 	ttl := strconv.FormatInt(apply.TTL.Milliseconds(), 10)
 
-	for i, batch := range apply.Batches {
+	for i, batch := range batches {
 		args := make([]string, 0, len(batch)+scriptArgs)
 		args = append(args, apply.Token, ttl, segmentadmin.ScriptVerb(apply.Remove))
 		args = append(args, batch...)

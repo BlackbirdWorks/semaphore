@@ -138,11 +138,17 @@ func (c *Client) current() retentionSet {
 
 // ready is the error of a client that cannot work: a nil or zero client, or a nil store.
 func (c *Client) ready(ctx context.Context) error {
+	return c.readyFor(ctx, 1)
+}
+
+// readyFor is [Client.ready] for a call that selects n flags: a call that selects none makes no store call, so it asks
+// no source for the retentions.
+func (c *Client) readyFor(ctx context.Context, n int) error {
 	if c == nil || c.store == nil {
 		return ErrNilStore
 	}
 
-	if c.source != nil && c.learned.Load() == nil {
+	if n > 0 && c.source != nil && c.learned.Load() == nil {
 		return c.learnRetentions(ctx)
 	}
 
@@ -157,6 +163,11 @@ func (c *Client) ready(ctx context.Context) error {
 // fails is read once for all of them, and a source that blocks holds no caller past the end of its own context, whose
 // error is returned.
 func (c *Client) learnRetentions(ctx context.Context) error {
+	err := check(ctx) // a call that has ended starts no read
+	if err != nil {
+		return err
+	}
+
 	c.learnMu.Lock()
 
 	if c.learned.Load() != nil {

@@ -17,9 +17,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// selfExe is this test binary, as Linux names it (the tests of semaphore run on Linux).
-const selfExe = "/proc/self/exe"
-
 // skipReason matches a log line of a test in the verbose output: the file and line, then the text.
 var skipReason = regexp.MustCompile(`^\s+\S+\.go:\d+: ?(.*)$`)
 

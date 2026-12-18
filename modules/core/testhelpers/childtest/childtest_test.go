@@ -6,7 +6,6 @@ import (
 	"os"
 	"os/exec"
 	"strconv"
-	"syscall"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -65,7 +64,7 @@ func TestFixture(t *testing.T) {
 		t.Skip("first line of the reason\nsecond line\nthird line")
 	case modeExit:
 		// exit_group with status 0: the process ends before the test reports anything
-		_, _, _ = syscall.Syscall(syscall.SYS_EXIT_GROUP, 0, 0, 0)
+		exitGroup(t)
 	case modeCoverDir:
 		got := flag.Lookup("test.gocoverdir").Value.String()
 
@@ -131,7 +130,14 @@ func TestRun_ReportsWhatTheChildDid(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cmd := exec.CommandContext(t.Context(), "/proc/self/exe", "-test.run=^TestFixture$", "-test.v")
+			if tt.mode == modeExit && !exitGroupExists {
+				t.Skip("a raw exit_group call exists on Linux only")
+			}
+
+			self, exeErr := os.Executable()
+			require.NoError(t, exeErr)
+
+			cmd := exec.CommandContext(t.Context(), self, "-test.run=^TestFixture$", "-test.v")
 			cmd.Env = append(os.Environ(), outerEnv+"="+tt.mode, "GOCOVERDIR="+t.TempDir())
 
 			// only a binary built with coverage takes the flag: without it the row checks that the child gets none
