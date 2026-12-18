@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace"
@@ -91,9 +92,18 @@ type spanKey struct {
 // provider (OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT=0), and would show on an exported span. The filter holds the ids of the
 // suppressed spans that have started and not ended; OnEnd removes each one, and the SDK ends every span once, so the
 // set holds the suppressed spans in flight and no more (a span that never ends is held by its caller as well).
+//
+// The set is empty almost always, so the filter counts its members in an atomic and takes the lock only when the count
+// is not zero, or when the context of the span is marked: a relay without suppressed requests starts and ends its spans
+// with no lock. The guarantee is the one of a lock around the whole set: a span that is started after OnStart of a
+// suppressed span has returned, on any goroutine, finds that span in the set if it is its parent, and a span whose
+// parent has ended finds nothing. The count is raised under the lock before OnStart of the suppressed span returns,
+// and lowered under the lock after its OnEnd removed the id, so a count of zero read by a span that comes after
+// means that its parent is not in the set.
 type SuppressFilter struct {
 	suppressed map[spanKey]struct{}
 	inner      sdktrace.SpanProcessor
+	inFlight   atomic.Int64
 	mu         sync.Mutex
 }
 
@@ -107,11 +117,22 @@ func keyOf(sc trace.SpanContext) spanKey { return spanKey{trace: sc.TraceID(), s
 // OnStart notes the span of a suppressed context, or of a context that holds a suppressed span that is still in
 // flight, and hands the others on.
 func (f *SuppressFilter) OnStart(parent context.Context, span sdktrace.ReadWriteSpan) {
+	if f.inFlight.Load() == 0 && !Suppressed(parent) {
+		f.inner.OnStart(parent, span)
+
+		return
+	}
+
 	f.mu.Lock()
 
 	_, parentSuppressed := f.suppressed[keyOf(trace.SpanFromContext(parent).SpanContext())]
 	if parentSuppressed || Suppressed(parent) {
-		f.suppressed[keyOf(span.SpanContext())] = struct{}{}
+		key := keyOf(span.SpanContext())
+		if _, held := f.suppressed[key]; !held {
+			f.suppressed[key] = struct{}{}
+			f.inFlight.Add(1)
+		}
+
 		f.mu.Unlock()
 
 		return
@@ -124,12 +145,22 @@ func (f *SuppressFilter) OnStart(parent context.Context, span sdktrace.ReadWrite
 
 // OnEnd drops a span that OnStart noted and hands the others on.
 func (f *SuppressFilter) OnEnd(span sdktrace.ReadOnlySpan) {
+	if f.inFlight.Load() == 0 {
+		f.inner.OnEnd(span)
+
+		return
+	}
+
 	key := keyOf(span.SpanContext())
 
 	f.mu.Lock()
 
 	_, dropped := f.suppressed[key]
-	delete(f.suppressed, key)
+	if dropped {
+		delete(f.suppressed, key)
+		f.inFlight.Add(-1)
+	}
+
 	f.mu.Unlock()
 
 	if dropped {

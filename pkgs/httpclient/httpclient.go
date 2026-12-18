@@ -74,7 +74,13 @@ const MaxDrainTime = 250 * time.Millisecond
 //
 // The close stays at the call site, where the linter that looks for an unclosed body can see it, and it is also what
 // ends a read that Drain left behind at the time bound: the read stops at once when the body is closed.
+//
+// A nil body and [http.NoBody] (the body of a HEAD or a 304 answer) have nothing to read: Drain returns at once.
 func Drain(body io.Reader) {
+	if body == nil || body == http.NoBody {
+		return
+	}
+
 	done := make(chan struct{})
 
 	go func() {
