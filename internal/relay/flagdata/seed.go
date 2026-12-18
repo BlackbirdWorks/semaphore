@@ -40,13 +40,12 @@ func (c *Consumer) Seed(restored *Restored) {
 	}
 
 	c.sum = strings.Trim(restored.ETag, `"`)
+	c.lastGood = restoredVariants(doc, restored.Objects)
 
 	byChecksum := make(map[string][]byte, len(restored.Objects))
 	for _, body := range restored.Objects {
 		byChecksum[flagspec.ChecksumOf(body).Value] = body
 	}
-
-	c.lastGood = restoredVariants(doc, byChecksum)
 
 	objects := make(map[string]flagruntime.Object, len(doc.Objects))
 
@@ -105,7 +104,12 @@ func (c *Consumer) Seed(restored *Restored) {
 // restoredVariants rebuilds the last good version of each flag set file from a restored document, by the name of the
 // object of its flag set document: a flag set file that is not usable in the first pass after a restart keeps what it
 // served before it.
-func restoredVariants(doc *flagspec.Document, byChecksum map[string][]byte) map[string]*variant {
+func restoredVariants(doc *flagspec.Document, objects [][]byte) map[string]*variant {
+	byChecksum := make(map[string][]byte, len(objects))
+	for _, body := range objects {
+		byChecksum[flagspec.ChecksumOf(body).Value] = body
+	}
+
 	byName := map[string]*builtObj{}
 
 	for i := range doc.Objects {

@@ -567,7 +567,7 @@ func (c *Consumer) variantOf(
 	unt.forgetUnnamed(slots)
 
 	for _, slt := range slots {
-		item, sum, prob := c.serve(unt, &slt)
+		item, prob := c.serve(unt, &slt)
 		if prob != nil {
 			problems = append(problems, *prob)
 
@@ -588,7 +588,7 @@ func (c *Consumer) variantOf(
 			continue
 		}
 
-		c.add(vari, &set, item, sum)
+		c.add(vari, &set, item)
 
 		used = append(used, item)
 		good[goodKey(item.Kind, item.Ref)] = *item
@@ -647,19 +647,18 @@ func firstReason(slt *slot, prob *Problem) string {
 }
 
 // serve picks the content to serve for one place: the fresh file when it reads and validates, else the last good
-// content of the file, else nothing. The problem says what is wrong with the fresh file. The checksum is the one of the
-// fresh file that is served, so that [Consumer.add] does not hash it again; it is nil for the last good content.
-func (c *Consumer) serve(unt *unit, slt *slot) (*flagsource.File, *flagspec.Checksum, *Problem) {
+// content of the file, else nothing. The problem says what is wrong with the fresh file.
+func (c *Consumer) serve(unt *unit, slt *slot) (*flagsource.File, *Problem) {
 	file := slt.file
 	last, hadGood := unt.good[goodKey(file.Kind, file.Ref)]
 
-	fallback := func(reason string, kind ProblemKind) (*flagsource.File, *flagspec.Checksum, *Problem) {
+	fallback := func(reason string, kind ProblemKind) (*flagsource.File, *Problem) {
 		prob := fileProblem(unt, file.Kind, file.Ref, reason, kind, hadGood)
 		if hadGood {
-			return &last, nil, prob
+			return &last, prob
 		}
 
-		return nil, nil, prob
+		return nil, prob
 	}
 
 	if slt.problem != nil {
@@ -671,27 +670,18 @@ func (c *Consumer) serve(unt *unit, slt *slot) (*flagsource.File, *flagspec.Chec
 		return fallback("the extension of the key is not usable", ProblemInvalid)
 	}
 
-	sum := flagspec.ChecksumOf(file.Bytes)
-
-	got := c.check(file, format, sum)
+	got := c.check(file, format, flagspec.ChecksumOf(file.Bytes))
 	if got.err != nil {
 		return fallback(got.err.Error(), ProblemInvalid)
 	}
 
-	return file, &sum, nil
+	return file, nil
 }
 
-// add puts one file into the variant. known is the checksum of the bytes of the file when the caller has it already.
-func (c *Consumer) add(vari *variant, set *flagspec.FlagSet, item *flagsource.File, known *flagspec.Checksum) {
+// add puts one file into the variant.
+func (c *Consumer) add(vari *variant, set *flagspec.FlagSet, item *flagsource.File) {
 	format, _ := flagsource.FormatOf(item.Ref.Key, string(item.Kind))
-
-	var sum flagspec.Checksum
-	if known != nil {
-		sum = *known
-	} else {
-		sum = flagspec.ChecksumOf(item.Bytes)
-	}
-
+	sum := flagspec.ChecksumOf(item.Bytes)
 	got := c.check(item, format, sum)
 
 	// the check is kept for the content; its tree goes with the object that this file becomes
