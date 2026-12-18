@@ -97,7 +97,9 @@ func readBatch(
 
 	// a value may be longer than planned by its share of the room that the lengths left: the bytes of a read stay
 	// within the limit, and a value that changed a little is read whole
-	return fetch(ctx, client, batch, sizes, (room-planned)/int64(held), visit)
+	share := (room - planned) / int64(held)
+
+	return fetch(ctx, client, batch, sizes, func(size int64) int64 { return size + share }, visit)
 }
 
 // lengths is the STRLEN of each key in one batch; [notString] for a key that holds no string.
@@ -133,11 +135,11 @@ type answer struct {
 	ok    bool
 }
 
-// fetch is the GETRANGE of each key that holds a string, in one batch; the values that exist go to visit in the order
+// fetch is the GETRANGE of each key that holds a string (up to the byte that endOf gives for its length), in one batch; the values that exist go to visit in the order
 // of the keys, after every answer was checked. An empty reply is a key that is gone or a value that is empty: one more
 // batch (EXISTS, then GETRANGE again) tells which.
 func fetch(
-	ctx context.Context, client valkey.Client, keys []string, sizes []int64, share int64,
+	ctx context.Context, client valkey.Client, keys []string, sizes []int64, endOf func(size int64) int64,
 	visit func(key string, value []byte) error,
 ) (int64, error) {
 	var (
@@ -151,7 +153,7 @@ func fetch(
 			continue
 		}
 
-		end := sizes[i] + share
+		end := endOf(sizes[i])
 
 		asked, ends = append(asked, key), append(ends, end)
 		cmds = append(cmds, client.B().Getrange().Key(key).Start(0).End(end).Build())

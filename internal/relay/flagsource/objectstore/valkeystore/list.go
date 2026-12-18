@@ -3,6 +3,9 @@ package valkeystore
 import (
 	"context"
 	"errors"
+	"maps"
+
+	"github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
@@ -32,22 +35,131 @@ func (s *Store) List(ctx context.Context, req objectstore.ListRequest) (objectst
 	}
 
 	names, next := storekit.ListPage(storekit.ListNames(scanned, s.virtual, &req), &req)
-	page := objectstore.ListPage{Next: next, Entries: make([]objectstore.ListEntry, 0, len(names))}
+	entries, err := s.describeAll(ctx, names)
+	if err != nil {
+		return objectstore.ListPage{}, err
+	}
+
+	return objectstore.ListPage{Next: next, Entries: entries}, nil
+}
+
+// describeAll is the entries of names, in order, for each one that exists: the keys are read in batches (see
+// [Store.describeKeys]) and a virtual flag file one by one, as a Get reads it.
+func (s *Store) describeAll(ctx context.Context, names []string) ([]objectstore.ListEntry, error) {
+	plain := make([]string, 0, len(names))
 
 	for _, name := range names {
+		if _, virtual := s.virtual[name]; !virtual {
+			plain = append(plain, name)
+		}
+	}
+
+	found, err := s.describeKeys(ctx, plain)
+	if err != nil {
+		return nil, err
+	}
+
+	entries := make([]objectstore.ListEntry, 0, len(names))
+
+	for _, name := range names {
+		if _, virtual := s.virtual[name]; !virtual {
+			if entry, ok := found[name]; ok {
+				entries = append(entries, entry)
+			}
+
+			continue
+		}
+
 		entry, descErr := s.describe(ctx, name)
 
 		switch {
 		case errors.Is(descErr, objectstore.ErrNotFound):
 			continue
 		case descErr != nil:
-			return objectstore.ListPage{}, descErr
+			return nil, descErr
 		}
 
-		page.Entries = append(page.Entries, entry)
+		entries = append(entries, entry)
 	}
 
-	return page, nil
+	return entries, nil
+}
+
+// describeKeys is the entries of the keys that exist and hold a string. For each batch of keys (at most 1000, one DoMulti each, so one
+// batch of lengths and one of values is never unbounded) the lengths are asked first (STRLEN): a key longer than a
+// flag file may be is marked oversize and not read, and the others are read with GETRANGE key 0 <most a flag file may
+// be>, so the server sends at most one byte more than that for a key. A value that grew in between is [ErrChanged]: the
+// batch is asked again, as for a read.
+func (s *Store) describeKeys(ctx context.Context, keys []string) (map[string]objectstore.ListEntry, error) {
+	if len(keys) == 0 {
+		return nil, nil
+	}
+
+	client, err := s.conn(ctx)
+	if err != nil {
+		return nil, err
+	}
+
+	found := make(map[string]objectstore.ListEntry, len(keys))
+
+	for start := 0; start < len(keys); start += batchSize {
+		batch := keys[start:min(start+batchSize, len(keys))]
+
+		var part map[string]objectstore.ListEntry
+
+		err = storekit.Reread(ctx, s.retries, s.backoff, func(err error) bool { return errors.Is(err, ErrChanged) },
+			func() error {
+				var readErr error
+
+				part, readErr = s.describeBatch(ctx, client, batch)
+
+				return readErr
+			})
+		if err != nil {
+			if ctx.Err() != nil && errors.Is(err, context.Cause(ctx)) {
+				return nil, classify(ctx, err) // the pause between two attempts ended with the context
+			}
+
+			return nil, exhausted(err)
+		}
+
+		maps.Copy(found, part)
+	}
+
+	return found, nil
+}
+
+// describeBatch is one attempt at the entries of a batch of keys.
+func (s *Store) describeBatch(
+	ctx context.Context, client valkey.Client, batch []string,
+) (map[string]objectstore.ListEntry, error) {
+	sizes, err := lengths(ctx, client, batch)
+	if err != nil {
+		return nil, err
+	}
+
+	part := make(map[string]objectstore.ListEntry, len(batch))
+
+	for i, size := range sizes {
+		if size > flagspec.DefaultMaxObjectBytes {
+			part[batch[i]] = objectstore.ListEntry{
+				Key: batch[i], Marker: oversize, Size: flagspec.DefaultMaxObjectBytes + 1,
+			}
+			sizes[i] = notString
+		}
+	}
+
+	_, err = fetch(ctx, client, batch, sizes, func(int64) int64 { return flagspec.DefaultMaxObjectBytes },
+		func(key string, value []byte) error {
+			part[key] = objectstore.ListEntry{Key: key, Marker: storekit.ValueHash(value), Size: int64(len(value))}
+
+			return nil
+		})
+	if err != nil {
+		return nil, err
+	}
+
+	return part, nil
 }
 
 // describe is the entry of a key: its marker and size come from its value.
