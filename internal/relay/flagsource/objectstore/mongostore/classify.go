@@ -22,7 +22,7 @@ import (
 // the driver: it names the hosts of the URI.
 func classify(ctx context.Context, err error) error {
 	if ctx.Err() != nil {
-		return fmt.Errorf("classify read: %w", storekit.EndedFailure(ctx))
+		return fmt.Errorf("mongodb read: %w", storekit.EndedFailure(ctx))
 	}
 
 	if errors.Is(err, mongoclient.ErrSecondary) {

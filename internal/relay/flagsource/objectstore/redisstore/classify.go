@@ -68,7 +68,7 @@ func classify(ctx context.Context, err error) error {
 	}
 
 	if ctx.Err() != nil {
-		return fmt.Errorf("classify read: %w", storekit.EndedFailure(ctx))
+		return fmt.Errorf("redis read: %w", storekit.EndedFailure(ctx))
 	}
 
 	// The socket deadline of the client is the deadline of the context, and it can fire before the context itself

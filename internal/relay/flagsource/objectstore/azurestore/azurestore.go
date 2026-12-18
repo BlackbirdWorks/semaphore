@@ -333,14 +333,14 @@ func (t *azureTransport) Do(req *http.Request) (*http.Response, error) {
 // classifyAzure maps the error of a read to the results of [objectstore.ObjectStore].
 func classifyAzure(ctx context.Context, err error, withVersion bool, exchange *azureExchange) error {
 	if ctx.Err() != nil {
-		return fmt.Errorf("classify read: %w", storekit.EndedFailure(ctx))
+		return fmt.Errorf("azure read: %w", storekit.EndedFailure(ctx))
 	}
 
 	answer := exchange.seen()
 	status, code, header := answer.status, answer.code, answer.wait
 
 	if status == 0 {
-		return fmt.Errorf("classify read: %w", storekit.TransportFailure(err)) // no answer: the network, a timeout, the credentials
+		return fmt.Errorf("azure read: %w", storekit.TransportFailure(err)) // no answer: the network, a timeout, the credentials
 	}
 
 	switch {
@@ -352,7 +352,7 @@ func classifyAzure(ctx context.Context, err error, withVersion bool, exchange *a
 
 	throttled := bloberror.Code(code) == bloberror.ServerBusy || bloberror.Code(code) == bloberror.OperationTimedOut
 
-	return fmt.Errorf("classify read: %w", storekit.StatusResult(status, storekit.RetryAfter(header, storekit.MaxCloudRetryAfter), throttled))
+	return fmt.Errorf("azure read: %w", storekit.StatusResult(status, storekit.RetryAfter(header, storekit.MaxCloudRetryAfter), throttled))
 }
 
 // valueOrZero is the time a pointer holds, zero for none.

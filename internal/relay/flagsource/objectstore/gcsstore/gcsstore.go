@@ -440,12 +440,12 @@ func missingBucket(apiErr *googleapi.Error) bool {
 // classifyGCS maps the error of a read to the results of [objectstore.ObjectStore].
 func classifyGCS(ctx context.Context, err error, conditional bool) error {
 	if ctx.Err() != nil {
-		return fmt.Errorf("classify read: %w", storekit.EndedFailure(ctx))
+		return fmt.Errorf("gcs read: %w", storekit.EndedFailure(ctx))
 	}
 
 	apiErr, isAPI := errors.AsType[*googleapi.Error](err)
 	if !isAPI {
-		return fmt.Errorf("classify read: %w", storekit.TransportFailure(err))
+		return fmt.Errorf("gcs read: %w", storekit.TransportFailure(err))
 	}
 
 	if apiErr.Code == http.StatusNotModified {
@@ -462,5 +462,5 @@ func classifyGCS(ctx context.Context, err error, conditional bool) error {
 
 	wait := storekit.RetryAfter(apiErr.Header.Get("Retry-After"), storekit.MaxCloudRetryAfter)
 
-	return fmt.Errorf("classify read: %w", storekit.StatusResult(apiErr.Code, wait, false))
+	return fmt.Errorf("gcs read: %w", storekit.StatusResult(apiErr.Code, wait, false))
 }
