@@ -89,7 +89,13 @@ func reduceURLError(urlErr *url.Error, hostOnly bool) error {
 	if cause != nil {
 		msg := cause.Error()
 
+		_, nested := errors.AsType[*url.Error](cause)
+
 		switch {
+		case nested:
+			// a *url.Error in the cause (a proxy URL that does not parse, say) is reduced by the same rule, so
+			// a parse error drops what it quotes of the raw input.
+			cause = redactError(cause, hostOnly)
 		case strings.Contains(msg, "Location header"):
 			// the redirect target is quoted, possibly without a scheme.
 			cause = errInvalidLocationHeaderIn
