@@ -25,7 +25,14 @@ import (
 func now() time.Time { return time.Date(2099, 6, 15, 12, 0, 0, 0, time.UTC) }
 
 func usageEvent(set, flag string, count int64, lastUsed time.Time) *exporter.UsageEvent {
-	return exporter.NewUsageEvent(set, flag, count, lastUsed, lastUsed.Add(-time.Minute), lastUsed)
+	return exporter.NewUsageEvent(&exporter.UsageEventParams{
+		FlagSet:     set,
+		Key:         flag,
+		Count:       count,
+		LastUsed:    lastUsed,
+		WindowStart: lastUsed.Add(-time.Minute),
+		WindowEnd:   lastUsed,
+	})
 }
 
 // callKey names the item of a call: its partition key and sort key.

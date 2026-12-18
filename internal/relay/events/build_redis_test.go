@@ -183,7 +183,14 @@ func TestBuilder_RedisExporter_UnreachableStore(t *testing.T) {
 	t.Cleanup(func() { assert.NoError(t, built[0].Closer.Close()) })
 
 	used := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
-	record := exporter.NewUsageEvent("s", "f", 1, used, used, used)
+	record := exporter.NewUsageEvent(&exporter.UsageEventParams{
+		FlagSet:     "s",
+		Key:         "f",
+		Count:       1,
+		LastUsed:    used,
+		WindowStart: used,
+		WindowEnd:   used,
+	})
 
 	err = built[0].Config.Exporter.Export(context.Background(), []exporter.ExportableEvent{record})
 	require.ErrorIs(t, err, redisexporter.ErrUnavailable)
@@ -239,7 +246,14 @@ func TestBuilder_RedisExporter_EveryConnectionReadsThePassword(t *testing.T) {
 		used := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
 		// the fake answers every command with +OK, which the exporter may reject: only the login is looked at
 		_ = built[0].Config.Exporter.Export(t.Context(),
-			[]exporter.ExportableEvent{exporter.NewUsageEvent("s", "f", 1, used, used, used)})
+			[]exporter.ExportableEvent{exporter.NewUsageEvent(&exporter.UsageEventParams{
+				FlagSet:     "s",
+				Key:         "f",
+				Count:       1,
+				LastUsed:    used,
+				WindowStart: used,
+				WindowEnd:   used,
+			})})
 	}
 
 	// the secret and the server change between the build and the first connection

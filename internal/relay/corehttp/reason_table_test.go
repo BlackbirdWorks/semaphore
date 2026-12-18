@@ -3,6 +3,7 @@ package corehttp_test
 import (
 	jsonv2 "encoding/json/v2"
 	"fmt"
+	"maps"
 	"net/http/httptest"
 	"slices"
 	"strings"
@@ -136,12 +137,7 @@ func (a *answerLine) String() string {
 		variant = a.Variation
 	}
 
-	keys := make([]string, 0, len(a.Metadata))
-	for key := range a.Metadata {
-		keys = append(keys, key)
-	}
-
-	slices.Sort(keys)
+	keys := slices.Sorted(maps.Keys(a.Metadata))
 
 	meta := make([]string, 0, len(keys))
 	for _, key := range keys {

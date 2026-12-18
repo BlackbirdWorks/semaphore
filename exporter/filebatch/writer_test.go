@@ -81,11 +81,25 @@ func trackingEvents() []exporter.ExportableEvent {
 func usageStamp(at time.Time) string { return at.UTC().Format("2006-01-02T15:04:05.000Z07:00") }
 
 func usageEvents() []exporter.ExportableEvent {
-	at := clocktest.Instant()
+	used := clocktest.Instant()
 
 	return []exporter.ExportableEvent{
-		exporter.NewUsageEvent("tenant", "flag-a", 5, at.Add(42*time.Second), at, at.Add(time.Minute)),
-		exporter.NewUsageEvent("tenant", "flag-b", 1, at.Add(3*time.Second), at, at.Add(time.Minute)),
+		exporter.NewUsageEvent(&exporter.UsageEventParams{
+			FlagSet:     "tenant",
+			Key:         "flag-a",
+			Count:       5,
+			LastUsed:    used.Add(42 * time.Second),
+			WindowStart: used,
+			WindowEnd:   used.Add(time.Minute),
+		}),
+		exporter.NewUsageEvent(&exporter.UsageEventParams{
+			FlagSet:     "tenant",
+			Key:         "flag-b",
+			Count:       1,
+			LastUsed:    used.Add(3 * time.Second),
+			WindowStart: used,
+			WindowEnd:   used.Add(time.Minute),
+		}),
 	}
 }
 

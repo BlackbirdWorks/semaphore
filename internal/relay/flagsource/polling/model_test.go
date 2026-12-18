@@ -3,6 +3,7 @@ package polling_test
 import (
 	"context"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"os"
 	"path"
@@ -91,10 +92,7 @@ func (s *tickScheduler) ids() []int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	out := make([]int, 0, len(s.waiting))
-	for id := range s.waiting {
-		out = append(out, id)
-	}
+	out := slices.AppendSeq(make([]int, 0, len(s.waiting)), maps.Keys(s.waiting))
 
 	slices.Sort(out)
 

@@ -182,7 +182,14 @@ func TestBuilder_MongoExporter_UnreachableDatabase(t *testing.T) {
 	used := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
 
 	err = built[0].Config.Exporter.Export(t.Context(),
-		[]exporter.ExportableEvent{exporter.NewUsageEvent("s", "f", 1, used, used, used)})
+		[]exporter.ExportableEvent{exporter.NewUsageEvent(&exporter.UsageEventParams{
+			FlagSet:     "s",
+			Key:         "f",
+			Count:       1,
+			LastUsed:    used,
+			WindowStart: used,
+			WindowEnd:   used,
+		})})
 	// the driver gives up on the server after the request timeout, as the flush does: either one ends it first, and
 	// both are an unavailable server
 	require.ErrorIs(t, err, store.ErrUnavailable)
@@ -209,7 +216,14 @@ func TestBuilder_MongoExporter_BadURI(t *testing.T) {
 	used := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
 
 	err = built[0].Config.Exporter.Export(t.Context(),
-		[]exporter.ExportableEvent{exporter.NewUsageEvent("s", "f", 1, used, used, used)})
+		[]exporter.ExportableEvent{exporter.NewUsageEvent(&exporter.UsageEventParams{
+			FlagSet:     "s",
+			Key:         "f",
+			Count:       1,
+			LastUsed:    used,
+			WindowStart: used,
+			WindowEnd:   used,
+		})})
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), mongoPassword())
 }
@@ -268,7 +282,14 @@ func TestBuilder_MongoExporter_DialsBuildTimeURI(t *testing.T) {
 	used := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
 
 	err = built[0].Config.Exporter.Export(t.Context(),
-		[]exporter.ExportableEvent{exporter.NewUsageEvent("s", "f", 1, used, used, used)})
+		[]exporter.ExportableEvent{exporter.NewUsageEvent(&exporter.UsageEventParams{
+			FlagSet:     "s",
+			Key:         "f",
+			Count:       1,
+			LastUsed:    used,
+			WindowStart: used,
+			WindowEnd:   used,
+		})})
 	require.Error(t, err, "the listener is not a database")
 
 	ctx, cancel := context.WithTimeout(t.Context(), 10*time.Second)
@@ -320,7 +341,14 @@ func TestBuilder_MongoExporter_WriteConcern(t *testing.T) {
 			used := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
 
 			err = built[0].Config.Exporter.Export(t.Context(),
-				[]exporter.ExportableEvent{exporter.NewUsageEvent("s", "f", 1, used, used, used)})
+				[]exporter.ExportableEvent{exporter.NewUsageEvent(&exporter.UsageEventParams{
+					FlagSet:     "s",
+					Key:         "f",
+					Count:       1,
+					LastUsed:    used,
+					WindowStart: used,
+					WindowEnd:   used,
+				})})
 			require.ErrorIs(t, err, tt.wantErr)
 
 			for _, secret := range []string{unreachableHost, mongoPassword(), mongoUser, connDB} {

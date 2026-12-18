@@ -15,7 +15,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/thejerf/slogassert"
 	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/internal/cache"
@@ -27,6 +26,7 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 	"github.com/blackbirdworks/semaphore/testhelpers/mock"
+	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
 const (
@@ -985,14 +985,15 @@ func TestCacheManagerPersist(t *testing.T) {
 				require.NoError(t, os.WriteFile(path, []byte(sentinel), 0o600))
 			}
 
-			handler := slogassert.New(t, slog.LevelDebug, nil)
-			logger := slog.New(handler)
+			logger, logs := slogutil.NewObserver(slog.LevelDebug)
 			m := cache.New(notification.NewDispatcher([]notifier.Notifier{}), path, logger)
 
 			m.UpdateCache(logctx.With(t.Context(), logger), tt.flags(t), false)
 			m.Close() // waits for the persistence goroutine
 
-			handler.AssertMessage(tt.wantMessage)
+			entries := logs.All()
+			require.Len(t, entries, 1, logs.Dump())
+			assert.Equal(t, tt.wantMessage, entries[0].Message)
 			tt.wantContent(t, path)
 		})
 	}

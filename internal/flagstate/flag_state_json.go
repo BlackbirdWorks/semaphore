@@ -3,6 +3,7 @@ package flagstate
 import (
 	"encoding/json/jsontext"
 	"fmt"
+	"maps"
 	"slices"
 )
 
@@ -19,12 +20,7 @@ func (s flagStates) MarshalJSONTo(enc *jsontext.Encoder) error {
 		return fmt.Errorf("writing the flag states: %w", err)
 	}
 
-	keys := make([]string, 0, len(s))
-	for key := range s {
-		keys = append(keys, key)
-	}
-
-	slices.Sort(keys)
+	keys := slices.Sorted(maps.Keys(s))
 
 	for _, key := range keys {
 		err = enc.WriteToken(jsontext.String(key))

@@ -3,6 +3,7 @@ package flagdef_test
 import (
 	"embed"
 	jsonv2 "encoding/json/v2"
+	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -126,12 +127,7 @@ func collectEquivalence(t *testing.T) []equivalenceCase {
 
 		svc := flagdef.NewService()
 
-		keys := make([]string, 0, len(flags))
-		for key := range flags {
-			keys = append(keys, key)
-		}
-
-		slices.Sort(keys)
+		keys := slices.Sorted(maps.Keys(flags))
 
 		for _, key := range keys {
 			flagDTO := flags[key]

@@ -14,6 +14,12 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 )
 
+// usageFlagKey is the value of a test record that several rows share.
+const usageFlagKey = "my-flag"
+
+// usageTenant is the value of a test record that several rows share.
+const usageTenant = "tenant"
+
 // usageLayout is the documented layout of the instants of a usage record: RFC 3339 in UTC, to the millisecond.
 const usageLayout = "2006-01-02T15:04:05.000Z07:00"
 
@@ -34,30 +40,61 @@ func TestUsageEvent_FormatInJSON_Golden(t *testing.T) {
 
 	far := time.FixedZone("far", -(5*3600 + 1800))
 
-	got, err := exporter.NewUsageEvent(
-		"tenant<1>",
-		"my-flag",
-		42,
-		goldenWindow().Add(42*time.Second+17*time.Millisecond).In(far),
-		goldenWindow().In(far),
-		goldenWindow().Add(time.Minute).In(far),
-	).FormatInJSON()
+	got, err := exporter.NewUsageEvent(&exporter.UsageEventParams{
+		FlagSet:     "tenant<1>",
+		Key:         usageFlagKey,
+		Count:       42,
+		LastUsed:    goldenWindow().Add(42*time.Second + 17*time.Millisecond).In(far),
+		WindowStart: goldenWindow().In(far),
+		WindowEnd:   goldenWindow().Add(time.Minute).In(far),
+	}).FormatInJSON()
 	require.NoError(t, err)
 
 	fixture.Assert(t, goldenFS, "json_golden/usage.txt", string(got))
 }
 
+// Each instant lands in its own field: the three are different, so that a swap of two of them is seen. The instants
+// are written in UTC whatever zone they come in, and the creation date is the end of the window.
+func TestNewUsageEvent_EachFieldLandsWhereItShould(t *testing.T) {
+	t.Parallel()
+
+	far := time.FixedZone("far", 7*3600)
+	lastUsed := goldenWindow().Add(42 * time.Second)
+	windowStart := goldenWindow()
+	windowEnd := goldenWindow().Add(time.Minute)
+
+	event := exporter.NewUsageEvent(&exporter.UsageEventParams{
+		FlagSet:     "set-x",
+		Key:         "flag-x",
+		Count:       7,
+		LastUsed:    lastUsed.In(far),
+		WindowStart: windowStart.In(far),
+		WindowEnd:   windowEnd.In(far),
+	})
+
+	assert.Equal(t, &exporter.UsageEvent{
+		Kind:         exporter.UsageKind,
+		FlagSet:      "set-x",
+		Key:          "flag-x",
+		Count:        7,
+		LastUsed:     stamp(lastUsed),
+		WindowStart:  stamp(windowStart),
+		WindowEnd:    stamp(windowEnd),
+		CreationDate: windowEnd.Unix(),
+	}, event)
+}
+
 func TestUsageEvent_Accessors(t *testing.T) {
 	t.Parallel()
 
-	event := exporter.NewUsageEvent(
-		"tenant",
-		"my-flag",
-		3,
-		usageWindow(),
-		usageWindow(),
-		usageWindow().Add(time.Minute),
-	)
+	event := exporter.NewUsageEvent(&exporter.UsageEventParams{
+		FlagSet:     usageTenant,
+		Key:         usageFlagKey,
+		Count:       3,
+		LastUsed:    usageWindow(),
+		WindowStart: usageWindow(),
+		WindowEnd:   usageWindow().Add(time.Minute),
+	})
 
 	assert.Equal(t, "my-flag", event.GetKey())
 	assert.Equal(t, "tenant", event.GetUserKey(), "the flag set is what a sink partitions by")
@@ -68,9 +105,14 @@ func TestUsageEvent_Accessors(t *testing.T) {
 func TestUsageEvent_FormatInCSV(t *testing.T) {
 	t.Parallel()
 
-	event := exporter.NewUsageEvent(
-		"tenant", "my-flag", 3, usageWindow().Add(time.Second), usageWindow(), usageWindow().Add(time.Minute),
-	)
+	event := exporter.NewUsageEvent(&exporter.UsageEventParams{
+		FlagSet:     usageTenant,
+		Key:         usageFlagKey,
+		Count:       3,
+		LastUsed:    usageWindow().Add(time.Second),
+		WindowStart: usageWindow(),
+		WindowEnd:   usageWindow().Add(time.Minute),
+	})
 
 	tests := []struct {
 		name    string

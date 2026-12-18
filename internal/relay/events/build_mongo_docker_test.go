@@ -59,7 +59,14 @@ func TestBuilder_MongoExporter_Real(t *testing.T) {
 
 	for _, def := range built {
 		require.NoError(t, def.Config.Exporter.Export(ctx,
-			[]exporter.ExportableEvent{exporter.NewUsageEvent("s", def.Name, 3, used, used, used)}))
+			[]exporter.ExportableEvent{exporter.NewUsageEvent(&exporter.UsageEventParams{
+				FlagSet:     "s",
+				Key:         def.Name,
+				Count:       3,
+				LastUsed:    used,
+				WindowStart: used,
+				WindowEnd:   used,
+			})}))
 		require.NoError(t, def.Closer.Close())
 	}
 
@@ -158,7 +165,14 @@ func TestBuilder_MongoExporter_CloseDisconnectsTheClient(t *testing.T) {
 
 	used := time.Now().UTC().Add(-time.Minute)
 	require.NoError(t, built[0].Config.Exporter.Export(ctx,
-		[]exporter.ExportableEvent{exporter.NewUsageEvent("s", "f", 1, used, used, used)}))
+		[]exporter.ExportableEvent{exporter.NewUsageEvent(&exporter.UsageEventParams{
+			FlagSet:     "s",
+			Key:         "f",
+			Count:       1,
+			LastUsed:    used,
+			WindowStart: used,
+			WindowEnd:   used,
+		})}))
 
 	during, err := clientConnections(ctx, admin, relayAppName)
 	require.NoError(t, err)
@@ -361,7 +375,14 @@ func TestBuilder_MongoExporter_WriteConcernReal(t *testing.T) {
 
 			used := time.Now().UTC().Add(-time.Minute)
 			exportErr := built[0].Config.Exporter.Export(ctx,
-				[]exporter.ExportableEvent{exporter.NewUsageEvent("s", "f", 1, used, used, used)})
+				[]exporter.ExportableEvent{exporter.NewUsageEvent(&exporter.UsageEventParams{
+					FlagSet:     "s",
+					Key:         "f",
+					Count:       1,
+					LastUsed:    used,
+					WindowStart: used,
+					WindowEnd:   used,
+				})})
 
 			if tt.wantErr != nil {
 				require.ErrorIs(t, exportErr, tt.wantErr)

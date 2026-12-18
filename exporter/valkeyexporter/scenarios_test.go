@@ -61,7 +61,14 @@ func hourStartOf() time.Time { return lastSeenOf().Truncate(time.Hour) }
 func midnightOf() time.Time { return now().Truncate(24 * time.Hour) }
 
 func usage(set, flag string, count int64, lastUsed time.Time) *exporter.UsageEvent {
-	return exporter.NewUsageEvent(set, flag, count, lastUsed, lastUsed.Add(-time.Minute), lastUsed)
+	return exporter.NewUsageEvent(&exporter.UsageEventParams{
+		FlagSet:     set,
+		Key:         flag,
+		Count:       count,
+		LastUsed:    lastUsed,
+		WindowStart: lastUsed.Add(-time.Minute),
+		WindowEnd:   lastUsed,
+	})
 }
 
 // batch is one flush of one exporter instance (one replica, or one exporter entry).
@@ -258,8 +265,14 @@ func orderScenarios() []scenario {
 			name: "a window across an hour and a day boundary goes to the bucket of lastUsed",
 			batches: []batch{std(
 				// a record whose window opened in the previous day and whose last use is after midnight
-				exporter.NewUsageEvent("s", "f", 7,
-					midnight.Add(100*time.Millisecond), midnight.Add(-30*time.Second), midnight.Add(30*time.Second)),
+				exporter.NewUsageEvent(&exporter.UsageEventParams{
+					FlagSet:     "s",
+					Key:         "f",
+					Count:       7,
+					LastUsed:    midnight.Add(100 * time.Millisecond),
+					WindowStart: midnight.Add(-30 * time.Second),
+					WindowEnd:   midnight.Add(30 * time.Second),
+				}),
 				usage("s", "f", 3, midnight.Add(-100*time.Millisecond)),
 			)},
 			want: func(prefix string) map[string]entry {

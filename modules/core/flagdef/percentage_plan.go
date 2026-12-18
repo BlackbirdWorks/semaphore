@@ -1,6 +1,7 @@
 package flagdef
 
 import (
+	"maps"
 	"slices"
 )
 
@@ -35,12 +36,7 @@ func (r *Rule) newPercentagePlan() *percentagePlan {
 		percentage = *r.Percentages
 	}
 
-	names := make([]string, 0, len(percentage))
-	for name := range percentage {
-		names = append(names, name)
-	}
-
-	slices.Sort(names)
+	names := slices.Sorted(maps.Keys(percentage))
 
 	sum := float64(0)
 	for _, name := range slices.Backward(names) {

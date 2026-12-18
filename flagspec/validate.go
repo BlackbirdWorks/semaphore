@@ -3,6 +3,7 @@ package flagspec
 import (
 	"cmp"
 	"encoding/json/jsontext"
+	"maps"
 	"math"
 	"slices"
 	"strconv"
@@ -108,7 +109,7 @@ func Validate(doc *Document, opts ...ValidateOption) error {
 }
 
 func validateDocObject(probs *problems, owner entry, path string, obj *Object) {
-	if !validName(obj.Name) {
+	if !ValidName(obj.Name) {
 		probs.addf(owner, CodeInvalidName, path+".name", "%q does not match ^[a-z][a-z0-9-]{0,62}$", obj.Name)
 	}
 
@@ -251,7 +252,7 @@ func validateFlagSetDocs(
 		owner := entry{kind: EntryFlagSet, name: set.Name, index: i}
 		path := prefix + "flagSets[" + strconv.Itoa(i) + "]"
 
-		if !validName(set.Name) {
+		if !ValidName(set.Name) {
 			probs.addf(owner, CodeInvalidName, path+".name", "%q does not match ^[a-z][a-z0-9-]{0,62}$", set.Name)
 		}
 
@@ -352,12 +353,7 @@ func validateAPIKeys(probs *problems, owner entry, path string, set *FlagSet, ke
 func ValidateFlags(flags Flags) error {
 	var probs problems
 
-	names := make([]string, 0, len(flags))
-	for name := range flags {
-		names = append(names, name)
-	}
-
-	slices.Sort(names)
+	names := slices.Sorted(maps.Keys(flags))
 
 	for _, name := range names {
 		check := flagCheck{probs: &probs, owner: entry{kind: EntryFlag, name: name, index: NoIndex}, variations: nil}
@@ -424,12 +420,7 @@ func (c *flagCheck) step(path string, flagVariations map[string]any, step *Sched
 
 // variationTypes checks that no variation is null and that all have the same JSON type.
 func (c *flagCheck) variationTypes(path string, variations map[string]any) {
-	names := make([]string, 0, len(variations))
-	for name := range variations {
-		names = append(names, name)
-	}
-
-	slices.Sort(names)
+	names := slices.Sorted(maps.Keys(variations))
 
 	expected := ""
 
@@ -578,12 +569,7 @@ func (c *flagCheck) percentages(path string, rule *Rule) {
 		return
 	}
 
-	names := make([]string, 0, len(rule.Percentage))
-	for name := range rule.Percentage {
-		names = append(names, name)
-	}
-
-	slices.Sort(names)
+	names := slices.Sorted(maps.Keys(rule.Percentage))
 
 	total := 0.0
 
@@ -650,8 +636,12 @@ func (c *flagCheck) rolloutStep(path string, step *ProgressiveRolloutStep, parti
 	}
 }
 
-// validName reports whether text matches ^[a-z][a-z0-9-]{0,62}$.
-func validName(text string) bool {
+// NamePattern is the rule for the name of a flag set, a connection, an exporter, a notifier, a listener and an
+// object.
+const NamePattern = "^[a-z][a-z0-9-]{0,62}$"
+
+// ValidName reports whether text matches [NamePattern].
+func ValidName(text string) bool {
 	if text == "" || len(text) > maxNameLen {
 		return false
 	}

@@ -3,6 +3,7 @@ package dynamoschema
 import (
 	"fmt"
 	"hash/fnv"
+	"maps"
 	"slices"
 	"strconv"
 	"strings"
@@ -347,12 +348,7 @@ func EntrySize(flag string, count int64) int {
 // map (an empty one for no flags). A single entry cannot be cut: a flag whose key alone is over [MaxItemBytes] makes a
 // part that is too big, so the caller passes only keys that pass [HoldableFlag] (the roller does).
 func SplitTotals(totals map[string]int64) []map[string]int64 {
-	flags := make([]string, 0, len(totals))
-	for flag := range totals {
-		flags = append(flags, flag)
-	}
-
-	slices.Sort(flags)
+	flags := slices.Sorted(maps.Keys(totals))
 
 	parts := []map[string]int64{{}}
 	size := aggBase

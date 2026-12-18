@@ -209,11 +209,14 @@ func exportRows() []exportCase {
 			cfg: &settings{
 				Workgroup: fixtures.MyWorkgroup, Database: fixtures.DatabaseAnalytics, Secret: secretARN(),
 			},
-			events: []exporter.ExportableEvent{exporter.NewUsageEvent(
-				"tenant", "flag-a", 5, time.Date(2026, time.December, 9, 10, 0, 42, 0, time.UTC),
-				time.Date(2026, time.December, 9, 10, 0, 0, 0, time.UTC),
-				time.Date(2026, time.December, 9, 10, 1, 0, 0, time.UTC),
-			)},
+			events: []exporter.ExportableEvent{exporter.NewUsageEvent(&exporter.UsageEventParams{
+				FlagSet:     "tenant",
+				Key:         "flag-a",
+				Count:       5,
+				LastUsed:    time.Date(2026, time.December, 9, 10, 0, 42, 0, time.UTC),
+				WindowStart: time.Date(2026, time.December, 9, 10, 0, 0, 0, time.UTC),
+				WindowEnd:   time.Date(2026, time.December, 9, 10, 1, 0, 0, time.UTC),
+			})},
 			wantBatches: []wantBatch{{
 				Workgroup: fixtures.MyWorkgroup, Database: fixtures.DatabaseAnalytics, Secret: secretARN(),
 				Sqls: []string{usageInsert + `(:p0, :p1, :p2, 5, :p3, :p4, :p5, 1796810460)`},

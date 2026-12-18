@@ -2,6 +2,7 @@ package parser_test
 
 import (
 	"embed"
+	"maps"
 	"regexp"
 	"slices"
 	"strings"
@@ -58,12 +59,7 @@ func corpusContexts(query string) []map[string]any {
 		set[m[1]] = true
 	}
 
-	names := make([]string, 0, len(set))
-	for name := range set {
-		names = append(names, name)
-	}
-
-	slices.Sort(names)
+	names := slices.Sorted(maps.Keys(set))
 
 	values := corpusValues()
 	contexts := make([]map[string]any, 0, len(values)+10)

@@ -5,8 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
-
-	"github.com/pterm/pterm"
+	"os"
 
 	"github.com/blackbirdworks/semaphore/modules/core/legacy"
 )
@@ -48,29 +47,19 @@ func (o *Output) Add(line string, level Level) Output {
 
 // PrintLines writes the collected lines to stdout and stderr. stdout carries results only: [StatusLevel] and
 // [DefaultLevel] lines go to stdout; every diagnostic ([InfoLevel], [WarnLevel], [ErrorLevel]) goes to stderr.
+// Diagnostic lines carry a coloured label unless the environment opts out of colour (see [ColorEnabled]).
 func (o *Output) PrintLines(stdout, stderr io.Writer) error {
-	for _, line := range o.Lines {
-		var outputText string
+	withColor := ColorEnabled(os.Getenv)
 
+	for _, line := range o.Lines {
 		writer := stdout
 
 		switch line.Level {
-		case StatusLevel:
-			outputText = pterm.Info.Sprint(line.Text)
-		case InfoLevel:
-			outputText = pterm.Info.Sprint(line.Text)
+		case InfoLevel, WarnLevel, ErrorLevel:
 			writer = stderr
-		case WarnLevel:
-			outputText = pterm.Warning.Sprint(line.Text)
-			writer = stderr
-		case ErrorLevel:
-			outputText = pterm.Error.Sprint(line.Text)
-			writer = stderr
-		default:
-			outputText = pterm.Sprint(line.Text)
 		}
 
-		_, err := fmt.Fprintln(writer, outputText)
+		_, err := fmt.Fprintln(writer, RenderLine(line.Level, line.Text, withColor))
 		if err != nil {
 			return fmt.Errorf("write output: %w", err)
 		}
@@ -81,13 +70,25 @@ func (o *Output) PrintLines(stdout, stderr io.Writer) error {
 
 // FatalPrinter returns the printer of the final error line of every command: it writes to stderr, so that stdout
 // carries results only.
-func FatalPrinter(stderr io.Writer) *pterm.PrefixPrinter {
-	return pterm.Error.WithWriter(stderr)
+func FatalPrinter(stderr io.Writer) *PrefixPrinter {
+	return &PrefixPrinter{writer: stderr, color: ColorEnabled(os.Getenv)}
+}
+
+// PrefixPrinter writes error lines with the label of [ErrorLevel] to its writer.
+type PrefixPrinter struct {
+	writer io.Writer
+	color  bool
+}
+
+// Printf formats like [fmt.Sprintf] and writes the result as an [ErrorLevel] line. A trailing newline of the text
+// ends the line: no second one is added.
+func (p *PrefixPrinter) Printf(format string, a ...any) {
+	_, _ = io.WriteString(p.writer, renderPrefixed(ErrorLevel, fmt.Sprintf(format, a...), p.color))
 }
 
 // PrintFatal prints err with printer, then calls exit with the code of the error ([ExitCodeOf]). The printer and
 // the exit function are parameters so that the callers that must not stop the process (tests) can pass their own.
-func PrintFatal(printer *pterm.PrefixPrinter, exit func(int), err error) {
+func PrintFatal(printer *PrefixPrinter, exit func(int), err error) {
 	printer.Printf("error executing command: %v\n", err)
 	exit(ExitCodeOf(err))
 }

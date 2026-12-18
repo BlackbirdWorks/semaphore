@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"testing"
 
-	"github.com/pterm/pterm"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -59,7 +58,7 @@ func TestPrintFatalUsesTheExitCodeOfTheError(t *testing.T) {
 	)
 
 	helper.PrintFatal(
-		pterm.Error.WithWriter(&buf),
+		helper.FatalPrinter(&buf),
 		func(c int) { code = c },
 		helper.WithExitCode(errBoom, helper.ExitConflict),
 	)
@@ -148,7 +147,7 @@ func TestFatalPrinterWritesToStderr(t *testing.T) {
 			printer := helper.FatalPrinter(&stderr)
 			helper.PrintFatal(printer, func(int) {}, tt.err)
 
-			assert.Contains(t, pterm.RemoveColorFromString(stderr.String()), tt.wantStderr)
+			assert.Contains(t, stderr.String(), tt.wantStderr)
 		})
 	}
 }

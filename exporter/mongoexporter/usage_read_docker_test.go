@@ -57,7 +57,14 @@ func (s exporterSeeder) Add(flag usage.Flag, when time.Time, count int64) {
 	defer cancel()
 
 	require.NoError(s.tb, s.exp.Export(ctx, []exporter.ExportableEvent{
-		exporter.NewUsageEvent(flag.FlagSet, flag.Key, count, when, when.Add(-time.Minute), when),
+		exporter.NewUsageEvent(&exporter.UsageEventParams{
+			FlagSet:     flag.FlagSet,
+			Key:         flag.Key,
+			Count:       count,
+			LastUsed:    when,
+			WindowStart: when.Add(-time.Minute),
+			WindowEnd:   when,
+		}),
 	}))
 }
 

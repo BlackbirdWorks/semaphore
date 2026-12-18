@@ -76,14 +76,21 @@ func Records() []exporter.ExportableEvent {
 	start := Start().In(zone)
 
 	return []exporter.ExportableEvent{
-		exporter.NewUsageEvent(
-			"tenant",
-			"my-flag",
-			firstCount,
-			start.Add(firstCount*time.Second+17*time.Millisecond),
-			start,
-			start.Add(time.Minute),
-		),
-		exporter.NewUsageEvent("other", "b-flag", 1, start.Add(otherAfter*time.Second), start, start.Add(time.Minute)),
+		exporter.NewUsageEvent(&exporter.UsageEventParams{
+			FlagSet:     "tenant",
+			Key:         "my-flag",
+			Count:       firstCount,
+			LastUsed:    start.Add(firstCount*time.Second + 17*time.Millisecond),
+			WindowStart: start,
+			WindowEnd:   start.Add(time.Minute),
+		}),
+		exporter.NewUsageEvent(&exporter.UsageEventParams{
+			FlagSet:     "other",
+			Key:         "b-flag",
+			Count:       1,
+			LastUsed:    start.Add(otherAfter * time.Second),
+			WindowStart: start,
+			WindowEnd:   start.Add(time.Minute),
+		}),
 	}
 }

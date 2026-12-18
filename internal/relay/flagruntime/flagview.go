@@ -4,6 +4,7 @@ import (
 	"bytes"
 	jsonv2 "encoding/json/v2"
 	"fmt"
+	"maps"
 	"slices"
 	"strconv"
 	"sync"
@@ -110,12 +111,7 @@ func (f *FlagSet) changeMemo() *changeMemo {
 // computeChange encodes every flag once and hashes the encoding of each flag and of the whole table. The table is
 // the JSON object that [json.Marshal] writes for the map: the keys sorted, each followed by the encoding of its flag.
 func computeChange(flags map[string]*flagdef.InternalFlag, sigs map[string]uint64) *changeMemo {
-	keys := make([]string, 0, len(flags))
-	for key := range flags {
-		keys = append(keys, key)
-	}
-
-	slices.Sort(keys)
+	keys := slices.Sorted(maps.Keys(flags))
 
 	var (
 		table  bytes.Buffer

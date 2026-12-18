@@ -309,8 +309,22 @@ func runExportCase(t *testing.T, spec *exportCase, now, used time.Time) {
 	cfg := testConfig(client, now)
 
 	events := []exporter.ExportableEvent{
-		exporter.NewUsageEvent("s", "a", 5, used, used, used),
-		exporter.NewUsageEvent("s", "b", 7, used, used, used),
+		exporter.NewUsageEvent(&exporter.UsageEventParams{
+			FlagSet:     "s",
+			Key:         "a",
+			Count:       5,
+			LastUsed:    used,
+			WindowStart: used,
+			WindowEnd:   used,
+		}),
+		exporter.NewUsageEvent(&exporter.UsageEventParams{
+			FlagSet:     "s",
+			Key:         "b",
+			Count:       7,
+			LastUsed:    used,
+			WindowStart: used,
+			WindowEnd:   used,
+		}),
 	}
 
 	err := eng.Export(t.Context(), cfg, events)
