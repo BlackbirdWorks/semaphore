@@ -30,7 +30,12 @@ func BenchmarkWSBroadcast(b *testing.B) {
 
 		start := time.Now()
 		for received.Load() < target {
-			require.Less(b, time.Since(start), 30*time.Second, "a broadcast reached every client")
+			// a plain comparison: an assertion call allocates on every spin and the spins would be counted as the
+			// allocations of the broadcast, so the assertion is made only when the wait is over
+			if time.Since(start) >= 30*time.Second {
+				require.Fail(b, "a broadcast did not reach every client")
+			}
+
 			runtime.Gosched()
 		}
 	}
