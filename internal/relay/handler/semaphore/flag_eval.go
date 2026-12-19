@@ -32,6 +32,8 @@ type FlagEval struct {
 	maxBodyBytes int64
 	// exposeErrors keeps the text of an evaluation error that names internal values (a bucketing key path).
 	exposeErrors bool
+	// allowContextDateTime keeps the currentDateTime that a client sends in its context.
+	allowContextDateTime bool
 }
 
 // NewFlagEval initializes the controller for the /v1/feature/{flagKey}/eval endpoint.
@@ -42,6 +44,8 @@ func NewFlagEval(flagsetMngr service.FlagSetResolver, metrics *metric.Metrics, o
 		tracing:      TracingOf(opts),
 		maxBodyBytes: MaxBodyBytesOf(opts),
 		exposeErrors: ExposeErrorsOf(opts),
+
+		allowContextDateTime: AllowContextDateTimeOf(opts),
 	}
 }
 
@@ -63,6 +67,8 @@ func (h *FlagEval) HandlerResolved(w http.ResponseWriter, r *http.Request, resol
 	if err != nil {
 		return fmt.Errorf("reading the request of the flag evaluation: %w", err)
 	}
+
+	stripContextDate(h.allowContextDateTime, &reqBody.AllFlagRequest)
 
 	// validation that we have a reqBody key
 	assertErr := assertRequest(&reqBody.AllFlagRequest)

@@ -73,6 +73,7 @@ Done in this tree:
 - `cmd/relayproxy/testdata/web-provider-playground` (a dev tool built on the upstream npm provider) removed.
 - Credentials of a request (security, #742): one rule reads the key everywhere (`X-API-Key`, else the first `Authorization` value with the `Bearer` scheme, else a value with no scheme). `Authorization` with another scheme (a proxy's `Basic`) is never taken for a key, where upstream takes the first raw value; a token is the text after `Bearer ` as it is (no trimming), where the upstream helper trims. An admin key on a client route and on the streams is refused `401` like an unknown key, where upstream answers a distinct status.
 - Error texts (security, #742): without `server.debug`, an `errorDetails` or a `message` carries no text of the decoder or of a body read (`code=400, message=Bad Request` only) and no bucketing key path (a general error of a bulk or legacy evaluation answers `Error while evaluating the flag: <key>`, as the single OFREP evaluation does), where upstream sends the raw error.
+- Evaluation clock (security, #743): the `currentDateTime` of a request context (`semaphore` or `gofeatureflag` attribute) is removed from OFREP and the legacy evaluation routes unless `server.allowContextDateTime` is true, so a caller cannot open a scheduled rollout early; the server's `evaluationContextEnrichment` can still set it. Upstream honours the client value.
 
 Planned, not done yet:
 

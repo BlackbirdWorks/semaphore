@@ -441,12 +441,15 @@ type v2Options struct {
 	flagsExt      string
 	streamOpts    []stream.Option
 	trustedCaller bool
-	cold          bool
-	noAdminKeys   bool
-	noExporters   bool
-	down          bool
-	raw           bool
-	bulkNames     bool
+	// serverClock leaves the clock of an evaluation to the server: the currentDateTime of a request is removed (the
+	// default of the server); otherwise the rig allows it, as the tests of the schedules send it.
+	serverClock bool
+	cold        bool
+	noAdminKeys bool
+	noExporters bool
+	down        bool
+	raw         bool
+	bulkNames   bool
 }
 
 // usageOptions drive the usage windows of a rig: the clock of the instants (nil is the clock of the package) and the
@@ -659,8 +662,10 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 	srv, err := corehttp.New(rig.source, &corehttp.Config{
 		Settings: &api.Settings{
 			InProcessEvaluation: true,
-			MonitoringPort:      opsPort,
-			Telemetry:           opentelemetry.Settings{TrustedCaller: opts.trustedCaller},
+			// the tests of the schedules send the date of the evaluation, the default of the server drops it
+			AllowContextDateTime: !opts.serverClock,
+			MonitoringPort:       opsPort,
+			Telemetry:            opentelemetry.Settings{TrustedCaller: opts.trustedCaller},
 		},
 		Streams:        rig.streams,
 		Metrics:        metrics,

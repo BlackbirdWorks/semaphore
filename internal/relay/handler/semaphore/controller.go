@@ -24,6 +24,19 @@ type options struct {
 	maxBodyBytes int64
 	// exposeErrors puts the text of the errors that name internal values in the answers (the debug level).
 	exposeErrors bool
+	// allowContextDateTime keeps the currentDateTime that a client sends in its context.
+	allowContextDateTime bool
+}
+
+// WithAllowContextDateTime lets the currentDateTime of the context of a request move the clock of its evaluation. Off
+// by default: a caller must not be able to open a scheduled rollout early.
+func WithAllowContextDateTime(allow bool) Option {
+	return func(o *options) { o.allowContextDateTime = allow }
+}
+
+// AllowContextDateTimeOf applies the options and returns whether they keep the currentDateTime of a request.
+func AllowContextDateTimeOf(opts []Option) bool {
+	return optionsOf(opts).allowContextDateTime
 }
 
 // WithExposeErrors sets whether the answers carry the text of the errors of reading the request and of the evaluation

@@ -3540,6 +3540,9 @@
                 "inProcessEvaluation": {
                     "type": "boolean"
                 },
+                "allowContextDateTime": {
+                    "type": "boolean"
+                },
                 "versionHeader": {
                     "type": "boolean",
                     "default": true

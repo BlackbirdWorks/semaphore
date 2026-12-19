@@ -49,6 +49,8 @@ type EvaluateCtrl struct {
 	eventStream     EventStream
 	// maxBodyBytes is the largest request body, set by [NewOFREPEvaluate].
 	maxBodyBytes int64
+	// allowContextDateTime keeps the currentDateTime that a client sends in its context (server.allowContextDateTime).
+	allowContextDateTime bool
 	// exposeErrors puts the text of the errors of reading a request in the answers (the debug level); off, an answer
 	// holds no text of the decoder, of a read or of a bucketing key path.
 	exposeErrors bool
@@ -84,6 +86,12 @@ func WithBulkTagMemo(size int) Option {
 // code INVALID_CONTEXT (the pinned OFREP document has no 413). Zero or less is [helper.DefaultEvaluationMaxBodyBytes].
 func WithMaxBodyBytes(limit int64) Option {
 	return func(h *EvaluateCtrl) { h.maxBodyBytes = limit }
+}
+
+// WithAllowContextDateTime lets the currentDateTime of the context of a request move the clock of its evaluation. Off
+// by default: a caller must not be able to open a scheduled rollout early.
+func WithAllowContextDateTime(allow bool) Option {
+	return func(h *EvaluateCtrl) { h.allowContextDateTime = allow }
 }
 
 // WithExposeErrors sets whether the answers carry the text of the errors of reading the request and of the
@@ -147,6 +155,8 @@ func (h *EvaluateCtrl) EvaluateResolved(w http.ResponseWriter, r *http.Request, 
 			NewEvaluateError(flagKey, flagdef.ErrorCodeInvalidContext, h.requestErrorDetails(err)),
 		)
 	}
+
+	helper.StripContextDateTime(h.allowContextDateTime, reqBody.Context)
 
 	validateErr := assertOFREPEvaluateRequest(&reqBody)
 	if validateErr != nil {
@@ -230,6 +240,8 @@ func (h *EvaluateCtrl) BulkEvaluateResolved(w http.ResponseWriter, r *http.Reque
 	if err != nil {
 		return writeJSON(w, http.StatusBadRequest, NewOFREPCommonError("INVALID_CONTEXT", h.requestErrorDetails(err)))
 	}
+
+	helper.StripContextDateTime(h.allowContextDateTime, request.Context)
 
 	validateErr := assertOFREPEvaluateRequest(&request)
 	if validateErr != nil {

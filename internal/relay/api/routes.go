@@ -260,9 +260,10 @@ func (s *Server) addClientRoutes(routes *routeSet, userAuth middleware.Resolving
 	providers := s.tracingProviders()
 	traced := semaphore.WithTracing(providers)
 	exposed := semaphore.WithExposeErrors(debug)
+	dateOption := semaphore.WithAllowContextDateTime(s.settings.AllowContextDateTime)
 	bodyLimit := semaphore.WithMaxBodyBytes(s.settings.EvaluationMaxBodyBytes)
-	cAllFlags := semaphore.NewAllFlags(s.flagSets(), s.services.Metrics, traced, bodyLimit)
-	cFlagEval := semaphore.NewFlagEval(s.flagSets(), s.services.Metrics, traced, bodyLimit, exposed)
+	cAllFlags := semaphore.NewAllFlags(s.flagSets(), s.services.Metrics, traced, bodyLimit, dateOption)
+	cFlagEval := semaphore.NewFlagEval(s.flagSets(), s.services.Metrics, traced, bodyLimit, exposed, dateOption)
 	s.configGate = configsync.NewGate().WithTelemetry(s.logger, providers)
 	cFlagEvalOFREP := ofrep.NewOFREPEvaluate(
 		s.flagSets(),
@@ -273,6 +274,7 @@ func (s *Server) addClientRoutes(routes *routeSet, userAuth middleware.Resolving
 		ofrep.WithTracing(providers),
 		ofrep.WithMaxBodyBytes(s.settings.EvaluationMaxBodyBytes),
 		ofrep.WithExposeErrors(debug),
+		ofrep.WithAllowContextDateTime(s.settings.AllowContextDateTime),
 	)
 	cEvalDataCollector := semaphore.NewCollectEvalData(
 		s.flagSets(), s.services.Metrics, collectorEventLimit(s.settings.CollectorMaxEvents), traced).

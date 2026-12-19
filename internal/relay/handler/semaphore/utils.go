@@ -43,3 +43,11 @@ func evaluationContextFromRequest(req *model.AllFlagRequest) (ffcontext.Evaluati
 
 	return evalcore.ConvertEvaluationCtxFromRequest(u.Key, u.Custom), nil
 }
+
+// stripContextDate removes the currentDateTime that the client put in the context of its request, unless the server
+// allows it (see [helper.StripContextDateTime]).
+func stripContextDate(allow bool, req *model.AllFlagRequest) {
+	if req.EvaluationContext != nil {
+		helper.StripContextDateTime(allow, req.EvaluationContext.Custom)
+	}
+}

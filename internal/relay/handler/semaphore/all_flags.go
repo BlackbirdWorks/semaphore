@@ -27,6 +27,8 @@ type AllFlags struct {
 	jsonType []string
 	// maxBodyBytes is the largest request body, zero is the default of [helper.BindBody].
 	maxBodyBytes int64
+	// allowContextDateTime keeps the currentDateTime that a client sends in its context.
+	allowContextDateTime bool
 }
 
 // NewAllFlags initializes the controller for the /v1/allflags endpoint.
@@ -36,7 +38,9 @@ func NewAllFlags(flagsetManager service.FlagSetResolver, metrics *metric.Metrics
 		metrics:        metrics,
 		tracing:        TracingOf(opts),
 		maxBodyBytes:   MaxBodyBytesOf(opts),
-		jsonType:       []string{protocol.MIMEApplicationJSON}[:1:1],
+
+		allowContextDateTime: AllowContextDateTimeOf(opts),
+		jsonType:             []string{protocol.MIMEApplicationJSON}[:1:1],
 	}
 }
 
@@ -53,6 +57,9 @@ func (h *AllFlags) HandlerResolved(w http.ResponseWriter, r *http.Request, resol
 	if err != nil {
 		return fmt.Errorf("reading the request of all flags: %w", err)
 	}
+
+	stripContextDate(h.allowContextDateTime, reqBody)
+
 	// validation that we have a reqBody key
 	assertErr := assertRequest(reqBody)
 	if assertErr != nil {

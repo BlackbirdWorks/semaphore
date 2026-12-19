@@ -73,6 +73,11 @@ type Server struct {
 	// InProcessEvaluation serves POST /v1/flag/configuration, which hands the flag configuration, with its targeting
 	// rules, to the in-process providers of GO Feature Flag. It is not part of OFREP. Default false: no route.
 	InProcessEvaluation bool `json:"inProcessEvaluation,omitzero" validate:"-" yaml:"inProcessEvaluation,omitempty"`
+	// AllowContextDateTime lets a client move the clock of its own evaluation with the currentDateTime of its
+	// context (semaphore.currentDateTime or gofeatureflag.currentDateTime). Default false: the field is removed from
+	// every request context, so a caller cannot open a scheduled rollout early; the evaluation context enrichment of
+	// the server may still set it.
+	AllowContextDateTime bool `json:"allowContextDateTime,omitzero" validate:"-" yaml:"allowContextDateTime,omitempty"`
 	// VersionHeader sends the version of the relay in the response headers X-Semaphore-Version and
 	// X-Gofeatureflag-Version of every answer of every listener. Default true, as GO Feature Flag does; false sends
 	// none.
