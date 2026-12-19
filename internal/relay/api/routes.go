@@ -174,13 +174,10 @@ func (s *Server) userKeyAuth() (middleware.ResolvingKeyAuth, error) {
 		// resolver answers "no flag set" for an empty key otherwise.
 		AllowAnonymous: true,
 		Resolve:        resolve,
-		// the flag set resolved here is the one the handler uses, so a reload in between can not make an
-		// authenticated request fail.
+		// no handler reads a context value of the authentication: the routes hand the flag set over as a parameter
+		// or look it up from the key, so the validator only decides.
 		Validator: func(ctx context.Context, key string) (context.Context, bool) {
-			flagset, ok := resolve(key)
-			if ok && flagset != nil {
-				return helper.WithFlagSet(ctx, flagset), true
-			}
+			_, ok := resolve(key)
 
 			return ctx, ok
 		},
@@ -233,7 +230,7 @@ func (s *Server) initRoutes() error {
 	}
 
 	ops := s.newRouteSet(s.settings.Swagger)
-	s.addOpsRoutes(ops, userAuth.KeyAuth)
+	s.addOpsRoutes(ops, userAuth)
 
 	if s.settings.Swagger {
 		// no server is advertised: the requests of the Swagger UI go to the origin of the page, whatever scheme
@@ -299,11 +296,11 @@ func (s *Server) addClientRoutes(routes *routeSet, userAuth middleware.Resolving
 		routes,
 		optionalKey(userAuth, operationFlagChange()),
 		cFlagChangeAPI.Handle,
-		userAuth.HumaValidated(etag.Policy{}),
+		userAuth.HumaKeyOnlyValidated(etag.Policy{}),
 	)
 
 	if s.settings.InProcessEvaluation {
-		s.addFlagConfigurationRoute(routes, userAuth.KeyAuth, traced, exposed)
+		s.addFlagConfigurationRoute(routes, userAuth, traced, exposed)
 	}
 
 	// /ofrep/v1: OpenFeature Remote Evaluation Protocol
@@ -364,7 +361,7 @@ func (s *Server) addStreamRoutes(routes *routeSet, userAuth middleware.KeyAuth) 
 // addOpsRoutes registers the endpoints of the ops listener: the admin API (behind the admin key), the manifest for
 // the OpenFeature tooling (behind the key of a flag set), the health, the info, the probes, the metrics and, when
 // the setting is on, the profiler.
-func (s *Server) addOpsRoutes(routes *routeSet, userAuth middleware.KeyAuth) {
+func (s *Server) addOpsRoutes(routes *routeSet, userAuth middleware.ResolvingKeyAuth) {
 	api := routes.api
 	adminAuth := s.adminKeyAuth()
 	debug := s.settings.Debug
@@ -384,7 +381,7 @@ func (s *Server) addOpsRoutes(routes *routeSet, userAuth middleware.KeyAuth) {
 	s.addUsageRoutes(routes, adminAuth)
 
 	// /openfeature/v0: the tooling of OpenFeature, not a client SDK call
-	register(routes, optionalKey(userAuth, operationManifest()), cManifest.GetManifest, userAuth.Huma())
+	register(routes, optionalKey(userAuth, operationManifest()), cManifest.GetManifest, userAuth.HumaKeyOnly())
 
 	// the health and the probes are served by both listeners: to serve them on the main listener only, drop this
 	// call (the API document keeps describing them, the main listener registers the operations too).
@@ -520,7 +517,7 @@ func OpenAPI() (*huma.OpenAPI, error) {
 	srv.addHealthRoutes(client)
 
 	ops := srv.newRouteSet(true)
-	srv.addOpsRoutes(ops, userAuth.KeyAuth)
+	srv.addOpsRoutes(ops, userAuth)
 	mergeOpenAPI(ops.api.OpenAPI(), client.api.OpenAPI())
 
 	return ops.api.OpenAPI(), nil
@@ -606,7 +603,7 @@ func (s *Server) addUsageRoutes(routes *routeSet, adminAuth middleware.KeyAuth) 
 // read: it is not part of OFREP, so the route exists only when server.inProcessEvaluation is on. The body is bounded
 // like the other bodies of the API.
 func (s *Server) addFlagConfigurationRoute(
-	routes *routeSet, userAuth middleware.KeyAuth, traced, exposed semaphore.Option,
+	routes *routeSet, userAuth middleware.ResolvingKeyAuth, traced, exposed semaphore.Option,
 ) {
 	cFlagConfiguration := semaphore.NewAPIFlagConfiguration(s.flagSets(), s.services.Metrics, traced, exposed)
 
@@ -618,7 +615,7 @@ func (s *Server) addFlagConfigurationRoute(
 
 	configuration := optionalKey(userAuth, operationFlagConfiguration())
 	semaphore.BodyOpts(configuration, s.readTimeout, helper.MaxBodyBytes)
-	register(routes, configuration, cFlagConfiguration.Handle, userAuth.HumaValidated(readPOST))
+	register(routes, configuration, cFlagConfiguration.Handle, userAuth.HumaKeyOnlyValidated(readPOST))
 	setRequestBody(routes.api, configuration.OperationID, jsonBody(routes.api,
 		"List of flags to get the configuration from.", false, semaphore.FlagConfigurationRequest{}))
 }
