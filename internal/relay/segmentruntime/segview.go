@@ -505,6 +505,7 @@ func (v *View) Contains(ctx context.Context, lookups []segment.Lookup) error {
 
 		for k, i := range calls[pos].idx {
 			lookups[i].State = calls[pos].sub[k].State
+			lookups[i].Absent = calls[pos].sub[k].Absent
 		}
 	}
 
