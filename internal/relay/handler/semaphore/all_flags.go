@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
+	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
@@ -33,6 +34,8 @@ type AllFlags struct {
 	maxBodyBytes int64
 	// allowContextDateTime keeps the currentDateTime that a client sends in its context.
 	allowContextDateTime bool
+	// exposeErrors keeps the text of an evaluation error that names internal values (a bucketing key path).
+	exposeErrors bool
 }
 
 // NewAllFlags initializes the controller for the /v1/allflags endpoint.
@@ -44,6 +47,7 @@ func NewAllFlags(flagsetManager service.FlagSetResolver, metrics *metric.Metrics
 		maxBodyBytes:   MaxBodyBytesOf(opts),
 
 		allowContextDateTime: AllowContextDateTimeOf(opts),
+		exposeErrors:         ExposeErrorsOf(opts),
 		jsonType:             []string{protocol.MIMEApplicationJSON}[:1:1],
 	}
 }
@@ -96,6 +100,7 @@ func (h *AllFlags) HandlerResolved(w http.ResponseWriter, r *http.Request, resol
 		// the flags come in key order and are written as they are evaluated: no table of the states, no sort
 		stream := &allFlagsStream{
 			values: flagset.Capabilities().Values, keepKeys: h.metrics.ShouldCollectBulkMetrics(),
+			exposeErrors: h.exposeErrors,
 		}
 		stream.each = func() { ordered.EachFlagState(ctx, evaluationCtx, flagList, stream) }
 
@@ -113,6 +118,11 @@ func (h *AllFlags) HandlerResolved(w http.ResponseWriter, r *http.Request, resol
 		}
 
 		states := allFlags.GetFlags()
+
+		for key, state := range states {
+			redactEvaluationError(h.exposeErrors, key, state)
+		}
+
 		keys := make([]string, 0, len(states))
 
 		for key := range states {
@@ -206,6 +216,16 @@ type allFlagsStream struct {
 	count    int
 	keepKeys bool
 	valid    bool
+	// exposeErrors keeps the text of an evaluation error that names internal values.
+	exposeErrors bool
+}
+
+// redactEvaluationError puts the fixed text of the single evaluation in the place of the text of a general evaluation
+// error: the path of a bucketing key is internal. The state is the request's own.
+func redactEvaluationError(expose bool, key string, state *flagstate.FlagState) {
+	if !expose && state.ErrorDetails != "" && state.ErrorCode == flagdef.ErrorCodeGeneral {
+		state.ErrorDetails = "Error while evaluating the flag: " + key
+	}
 }
 
 // MarshalJSONTo evaluates the flags and writes the answer.
@@ -237,6 +257,8 @@ func (s *allFlagsStream) Visit(key string, state *flagstate.FlagState) {
 	if s.keepKeys {
 		s.keys = append(s.keys, key)
 	}
+
+	redactEvaluationError(s.exposeErrors, key, state)
 
 	if s.values != nil {
 		spliced := helper.EncodedOr(s.values, key, state.VariationType, state.Reason, state.Value)
