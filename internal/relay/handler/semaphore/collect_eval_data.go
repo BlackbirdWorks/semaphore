@@ -9,6 +9,7 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
@@ -136,22 +137,9 @@ func (h *CollectEvalData) Handle(ctx context.Context, input *CollectEvalDataInpu
 		// long delays on large payloads.
 		select {
 		case <-ctx.Done():
-			// the events before this one were taken: they reach the exporters, as they do one by one
-			handed := staged.hand()
-			counterTracking += handed.tracked
-			counterEvaluation += handed.evaluated
+			counts := [2]int{counterTracking, counterEvaluation}
 
-			err := fmt.Errorf("context cancelled after processing %d/%d events: %w",
-				i, len(events), ctx.Err())
-			span.SetAttributes(
-				attribute.Int("processed_tracking", counterTracking),
-				attribute.Int("processed_evaluation", counterEvaluation),
-				attribute.Int("total_events", len(events)),
-			)
-			span.RecordError(err)
-			span.SetStatus(codes.Error, err.Error())
-
-			return nil, err
+			return nil, abandonCollect(ctx, span, staged, counts, [2]int{i, len(events)})
 		default:
 			// all good, keep going
 		}
@@ -190,6 +178,25 @@ func (h *CollectEvalData) Handle(ctx context.Context, input *CollectEvalDataInpu
 	return &CollectEvalDataOutput{Body: model.CollectEvalDataResponse{
 		IngestedContentCount: len(events) - notIngested,
 	}}, nil
+}
+
+// abandonCollect ends a request whose context ended after done of total events: the events before the one that was
+// reached are taken (the staged ones reach the exporters, as the ones taken one by one did), and the span tells what was
+// processed. counts are the tracking and the evaluation events taken before. It returns the error of the request.
+func abandonCollect(ctx context.Context, span trace.Span, staged *stagedEvents, counts, progress [2]int) error {
+	handed := staged.hand()
+	tracking, evaluation := counts[0]+handed.tracked, counts[1]+handed.evaluated
+
+	err := fmt.Errorf("context cancelled after processing %d/%d events: %w", progress[0], progress[1], ctx.Err())
+	span.SetAttributes(
+		attribute.Int("processed_tracking", tracking),
+		attribute.Int("processed_evaluation", evaluation),
+		attribute.Int("total_events", progress[1]),
+	)
+	span.RecordError(err)
+	span.SetStatus(codes.Error, err.Error())
+
+	return err
 }
 
 // eventCounts is what became of one event: one of tracked, evaluated and refused is 1, or none of them when the event
