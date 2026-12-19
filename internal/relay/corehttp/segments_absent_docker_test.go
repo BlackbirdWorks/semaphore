@@ -23,6 +23,9 @@ const (
 	ruleMatch = "match"
 )
 
+// absentName is the name of the segment of a mode (lk or sn) and an onError: segment names are lower case.
+func absentName(mode, onError string) string { return mode + "-" + strings.ToLower(onError) }
+
 // absentRig is a relay with, for each onError, one lookup segment and one snapshot segment whose keys are absent in the
 // real store, both with missingKey: unknown, and two flags on each (a plain rule, and a rule with onError: match).
 func absentRig(tb testing.TB, kind, address string) *v2 {
@@ -39,7 +42,7 @@ func absentRig(tb testing.TB, kind, address string) *v2 {
 
 	for _, onError := range absentOnErrors() {
 		for _, mode := range []string{"lk", "sn"} {
-			name := mode + "-" + onError
+			name := absentName(mode, onError)
 			_, _ = segs.WriteString("  - name: " + name + "\n    connection: audiences\n    key: absent-" +
 				name + "\n    missingKey: unknown\n    onError: " + onError + "\n")
 
@@ -119,8 +122,8 @@ func TestE2E_AbsentKeyAnswersTheSameInLookupAndSnapshot(t *testing.T) {
 					t.Run(onError+"/"+rule, func(t *testing.T) {
 						t.Parallel()
 
-						lookup := answerOf(t, rig, "lk-"+onError+"-"+rule)
-						snapshot := answerOf(t, rig, "sn-"+onError+"-"+rule)
+						lookup := answerOf(t, rig, absentName("lk", onError)+"-"+rule)
+						snapshot := answerOf(t, rig, absentName("sn", onError)+"-"+rule)
 
 						assert.Equal(t, snapshot, lookup)
 
@@ -147,13 +150,13 @@ func TestE2E_ClosedConnectionIsStillAStoreError(t *testing.T) {
 			proxy := newOutage(t, store.address)
 			rig := absentRig(t, kind, proxy.address())
 
-			awaitEval2(t, rig, "lk-"+unknownKey+"-"+ruleBase, func(b evalBody) bool {
+			awaitEval2(t, rig, absentName("lk", unknownKey)+"-"+ruleBase, func(b evalBody) bool {
 				return !b.Value && b.Metadata[flagruntime.MetadataSegmentStatus] == nil
 			}, "an absent key is healthy while the store answers")
 
 			proxy.setDown(true)
 
-			awaitEval2(t, rig, "lk-"+unknownKey+"-"+ruleBase, isStoreError, "a closed connection is STORE_ERROR")
+			awaitEval2(t, rig, absentName("lk", unknownKey)+"-"+ruleBase, isStoreError, "a closed connection is STORE_ERROR")
 		})
 	}
 }
