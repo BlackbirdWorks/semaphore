@@ -53,6 +53,8 @@ func BenchmarkIdleStreams(b *testing.B) {
 // benchIdle runs one measurement for each iteration: run connects the clients, waits until the server holds them all
 // and returns how many it holds and what closes them.
 func benchIdle(b *testing.B, run func(b *testing.B) (int, func())) {
+	b.Helper()
+
 	b.ReportAllocs()
 
 	for b.Loop() {
@@ -137,21 +139,23 @@ func openIdleSSE(b *testing.B, serverURL string) func() {
 	b.Helper()
 
 	client := &http.Client{Transport: &http.Transport{MaxIdleConns: -1, DisableKeepAlives: true}}
-	bodies := make([]func() error, 0, idleClients)
+	responses := make([]*http.Response, 0, idleClients)
 
 	for range idleClients {
-		req, err := http.NewRequestWithContext(b.Context(), http.MethodGet, serverURL+"/stream/v1/sse/flag/change", http.NoBody)
+		req, err := http.NewRequestWithContext(
+			b.Context(), http.MethodGet, serverURL+"/stream/v1/sse/flag/change", http.NoBody,
+		)
 		require.NoError(b, err)
 
 		resp, err := client.Do(req)
 		require.NoError(b, err)
 
-		bodies = append(bodies, resp.Body.Close)
+		responses = append(responses, resp)
 	}
 
 	return func() {
-		for _, closeBody := range bodies {
-			_ = closeBody()
+		for _, resp := range responses {
+			_ = resp.Body.Close()
 		}
 
 		client.CloseIdleConnections()
