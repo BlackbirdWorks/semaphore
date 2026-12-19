@@ -569,7 +569,7 @@ func (s *SSEBroker) stream(w frameSink, r *http.Request, streamID string, start 
 		preamble += "retry: " + strconv.FormatInt(retry.Milliseconds(), 10) + "\n\n"
 	}
 
-	if !w.send(preamble+catchUp, "") {
+	if !w.writeFrame(preamble + catchUp) {
 		// the client is gone or was revoked before its first frame: the stream ends here and the failure is counted
 		if s.limiter != nil {
 			s.limiter.startWriteErrors.Add(1)
@@ -577,6 +577,8 @@ func (s *SSEBroker) stream(w frameSink, r *http.Request, streamID string, start 
 
 		return
 	}
+
+	flush(w)
 
 	for {
 		select {
@@ -647,22 +649,21 @@ func (s *SSEBroker) deliver(w frameSink, observer *sseObserver) bool {
 	}
 
 	// an event and a heartbeat are two writes of one flush: no string is built for the pair
-	first, second := "", ""
-	if event != nil {
-		first = event.wire
+	if event != nil && !w.writeFrame(event.wire) {
+		return false
 	}
 
-	if heartbeat {
-		second = heartbeatFrame
+	if heartbeat && !w.writeFrame(heartbeatFrame) {
+		return false
 	}
 
-	return w.send(first, second)
+	flush(w)
+
+	return true
 }
 
-// send writes the frames (an empty one is skipped) and flushes them, under one write deadline: the deadline is set once
-// before the first frame and cleared once after the flush, not around every call. It reports whether the client took
-// the frames: false when it was revoked, or when a write failed (nothing is flushed then).
-func (w *streamWriter) send(first, second string) bool {
+// writeFrame writes frames to the client and reports whether the write was taken.
+func (w *streamWriter) writeFrame(frame string) bool {
 	if !w.arm() {
 		return false
 	}
@@ -670,32 +671,21 @@ func (w *streamWriter) send(first, second string) bool {
 	defer w.disarm()
 
 	// the string goes to the response as it is: a conversion to bytes would be one copy of the frame for each client
-	if first != "" && !w.writeString(first) {
-		return false
-	}
-
-	// a client revoked between the two frames gets no more of them
-	if second != "" && (w.revoked != nil && w.revoked.Load() || !w.writeString(second)) {
-		return false
-	}
-
-	_ = w.rc.Flush()
-
-	return true
-}
-
-// writeString writes one frame to the response and reports whether it was taken.
-func (w *streamWriter) writeString(frame string) bool {
 	_, err := io.WriteString(w.ResponseWriter, frame)
 
 	return err == nil
 }
 
+// flush sends what was written to the client.
+func flush(w frameSink) { w.Flush() }
+
 // frameSink is where the frames of a stream are written: the response of the client.
 type frameSink interface {
 	http.ResponseWriter
-	// send writes the frames, flushes them and reports whether the client took them.
-	send(first, second string) bool
+	// writeFrame writes the frames and reports whether the client took them.
+	writeFrame(frame string) bool
+	// Flush sends what was written to the client.
+	Flush()
 }
 
 func (s *SSEBroker) trackStream(streamID string, delta int) {
