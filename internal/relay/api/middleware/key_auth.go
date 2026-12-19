@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -53,6 +54,25 @@ type KeyAuth struct {
 // NewKeyAuth returns the authentication middleware of the configuration.
 func NewKeyAuth(cfg KeyAuthConfig) KeyAuth { return KeyAuth{cfg: cfg} }
 
+// ErrNoResolver is returned by [NewResolvingKeyAuth] for a configuration without a [KeyAuthConfig.Resolve].
+var ErrNoResolver = errors.New("the key authentication has no resolver")
+
+// ResolvingKeyAuth is a [KeyAuth] that has a [KeyAuthConfig.Resolve], so that it can hand the flag set of the key to
+// a handler. The resolver is checked once, when it is built, and not by each request.
+type ResolvingKeyAuth struct {
+	KeyAuth
+}
+
+// NewResolvingKeyAuth returns the authentication middleware of the configuration, or [ErrNoResolver] when the
+// configuration has no Resolve.
+func NewResolvingKeyAuth(cfg KeyAuthConfig) (ResolvingKeyAuth, error) {
+	if cfg.Resolve == nil {
+		return ResolvingKeyAuth{}, ErrNoResolver
+	}
+
+	return ResolvingKeyAuth{KeyAuth{cfg: cfg}}, nil
+}
+
 // AllowsAnonymous reports whether a request without a key reaches the validator: the operations behind this
 // middleware are documented with an optional key.
 func (k KeyAuth) AllowsAnonymous() bool { return k.cfg.AllowAnonymous }
@@ -82,7 +102,7 @@ func (k KeyAuth) HTTP() Func {
 
 // Resolved is the entry point for a handler that takes the flag set of the key as a parameter: the request is not
 // copied to carry it in a context. The flag set is nil when no authentication is needed or the key routes to none.
-func (k KeyAuth) Resolved(
+func (k ResolvingKeyAuth) Resolved(
 	handler func(http.ResponseWriter, *http.Request, service.FlagSet) error, exposeError bool,
 ) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -114,7 +134,7 @@ func (k KeyAuth) Huma() func(huma.Context, func(huma.Context)) { return k.chain(
 
 // HumaKeyOnly is [KeyAuth.Huma] for an operation whose handler does not read what the authentication resolved: the
 // key is checked with [KeyAuthConfig.Resolve] and the request goes on as it is, with no context derived from it.
-func (k KeyAuth) HumaKeyOnly() func(huma.Context, func(huma.Context)) {
+func (k ResolvingKeyAuth) HumaKeyOnly() func(huma.Context, func(huma.Context)) {
 	return func(hctx huma.Context, next func(huma.Context)) {
 		var first [1]string
 
@@ -143,8 +163,8 @@ type resolution struct {
 	refusal string
 }
 
-// resolve is authenticate for [KeyAuth.Resolved].
-func (k KeyAuth) resolve(xAPIKey string, authorization []string) resolution {
+// resolve is authenticate for [ResolvingKeyAuth.Resolved].
+func (k ResolvingKeyAuth) resolve(xAPIKey string, authorization []string) resolution {
 	if k.cfg.Skipper != nil && k.cfg.Skipper() {
 		return resolution{}
 	}

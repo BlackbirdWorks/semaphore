@@ -8,7 +8,6 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/blackbirdworks/semaphore/internal/relay/api/middleware"
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
@@ -55,7 +54,7 @@ func securityOFREP() []map[string][]string {
 // a key through (the public flags): the empty requirement is how OpenAPI says that the security is optional.
 // The operations that the public flags can reach are the ones registered through it, so the document follows
 // the middleware.
-func optionalKey(auth middleware.KeyAuth, operation *huma.Operation) *huma.Operation {
+func optionalKey(auth interface{ AllowsAnonymous() bool }, operation *huma.Operation) *huma.Operation {
 	if !auth.AllowsAnonymous() || slices.ContainsFunc(operation.Security, func(req map[string][]string) bool {
 		return len(req) == 0
 	}) {

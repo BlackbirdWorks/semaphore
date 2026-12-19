@@ -112,7 +112,12 @@ func AuthenticateFlagSet(
 		return ctx, false
 	}
 
-	return context.WithValue(ctx, resolvedFlagSetKey, flagset), true
+	return WithFlagSet(ctx, flagset), true
+}
+
+// WithFlagSet returns the context to give to the handler that carries the flag set that the authentication resolved.
+func WithFlagSet(ctx context.Context, flagset service.FlagSet) context.Context {
+	return context.WithValue(ctx, resolvedFlagSetKey, flagset)
 }
 
 // AuthenticateFlagSetName is AuthenticateFlagSet for the endpoints that only need the name of the flag set.

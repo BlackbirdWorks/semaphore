@@ -763,7 +763,10 @@ func TestKeyAuth_Resolved(t *testing.T) {
 				},
 				Skipper: func() bool { return tt.skip },
 			}
-			auth := middleware.NewKeyAuth(cfg)
+			resolving, err := middleware.NewResolvingKeyAuth(cfg)
+			require.NoError(t, err)
+
+			auth := resolving
 
 			var gotSet service.FlagSet
 
@@ -808,6 +811,37 @@ func TestKeyAuth_Resolved(t *testing.T) {
 			} else {
 				assert.Nil(t, gotSet)
 			}
+		})
+	}
+}
+
+// TestNewResolvingKeyAuth_NoResolver checks that an authentication that can not hand the flag set over is refused
+// when it is built.
+func TestNewResolvingKeyAuth_NoResolver(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		want        error
+		name        string
+		hasResolver bool
+	}{
+		{name: "no resolver", want: middleware.ErrNoResolver},
+		{name: "resolver", hasResolver: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var resolve func(string) (service.FlagSet, bool)
+			if tt.hasResolver {
+				resolve = func(string) (service.FlagSet, bool) { return nil, true }
+			}
+
+			_, err := middleware.NewResolvingKeyAuth(middleware.KeyAuthConfig{
+				Resolve: resolve, Validator: nil, Skipper: nil, AllowAnonymous: false,
+			})
+
+			require.ErrorIs(t, err, tt.want)
 		})
 	}
 }

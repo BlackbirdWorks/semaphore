@@ -650,7 +650,10 @@ func (s *Server) initTelemetry(ctx context.Context) {
 
 	if s.otelService.TracerProvider() != nil || s.otelService.MeterProvider() != nil {
 		//nolint:contextcheck // initRoutes builds static mux/huma handlers not bound to startup ctx
-		s.initRoutes()
+		err = s.initRoutes()
+		if err != nil {
+			s.logger.LogAttrs(ctx, slog.LevelError, "error while rebuilding the routes", slogkit.Err(err))
+		}
 	}
 
 	if s.installGlobalTelemetry {
