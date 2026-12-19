@@ -3,6 +3,7 @@ package middleware_test
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -18,6 +19,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/api/middleware"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
+	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
@@ -32,6 +34,7 @@ const (
 	humaName            = "huma"
 	messageUnauthorized = `{"message":"Unauthorized"}`
 	okTrue              = `{"ok":true}`
+	basicGood           = "Basic good"
 )
 
 // newOK returns a handler that answers a JSON document.
@@ -170,7 +173,7 @@ func TestKeyAuth(t *testing.T) {
 		{
 			name:       "not a bearer",
 			entry:      fixtures.KindHTTP,
-			headers:    map[string]string{protocol.HeaderAuthorization: "Basic good"},
+			headers:    map[string]string{protocol.HeaderAuthorization: basicGood},
 			wantStatus: http.StatusUnauthorized,
 			wantBody:   `{"message":"invalid value in request header"}` + "\n",
 		},
@@ -247,6 +250,7 @@ const badKey = "bad"
 // key that reached it to gotKey.
 func keyAuthHandler(viaHuma, skip bool, gotKey *string) http.Handler {
 	auth := middleware.NewKeyAuth(middleware.KeyAuthConfig{
+		Resolve: nil,
 		Validator: func(ctx context.Context, k string) (context.Context, bool) {
 			return context.WithValue(ctx, key{}, k), k == good || k == plainKey || k == uuidKey()
 		},
@@ -340,7 +344,7 @@ func TestKeyAuth_Anonymous(t *testing.T) {
 		},
 		{
 			name: "an authorization that is not a bearer never falls back to anonymous", entry: fixtures.KindHTTP,
-			allow: true, anonymousOK: true, headers: map[string]string{protocol.HeaderAuthorization: "Basic good"},
+			allow: true, anonymousOK: true, headers: map[string]string{protocol.HeaderAuthorization: basicGood},
 			wantStatus: http.StatusUnauthorized, wantBody: `{"message":"invalid value in request header"}` + "\n",
 		},
 		{
@@ -366,6 +370,7 @@ func TestKeyAuth_Anonymous(t *testing.T) {
 
 			auth := middleware.NewKeyAuth(middleware.KeyAuthConfig{
 				AllowAnonymous: tt.allow,
+				Resolve:        nil,
 				Validator: func(ctx context.Context, k string) (context.Context, bool) {
 					validated = append(validated, k)
 
@@ -591,6 +596,7 @@ func TestKeyAuth_HumaValidated(t *testing.T) {
 				calls, built := 0, 0
 
 				auth := middleware.NewKeyAuth(middleware.KeyAuthConfig{
+					Resolve: nil,
 					Validator: func(ctx context.Context, k string) (context.Context, bool) {
 						// a public flag set: the key-less request is accepted, a wrong key never is
 						return context.WithValue(ctx, key{}, k), k == good || (k == "" && tt.anonymous)
@@ -692,10 +698,150 @@ func TestKeyAuth_AllowsAnonymous(t *testing.T) {
 			t.Parallel()
 
 			auth := middleware.NewKeyAuth(middleware.KeyAuthConfig{
+				Resolve:   nil,
 				Validator: nil, Skipper: nil, AllowAnonymous: tt.anonymous,
 			})
 
 			assert.Equal(t, tt.anonymous, auth.AllowsAnonymous())
+		})
+	}
+}
+
+// bearerOf is the Authorization header of a bearer token.
+func bearerOf(token string) string { return fmt.Sprintf("%s %s", "Bearer", token) }
+
+// resolvedSet is the flag set that the resolver of the tests hands to the handler.
+type resolvedSet struct{ service.FlagSet }
+
+// TestKeyAuth_Resolved checks that the entry that hands the flag set to the handler refuses and accepts exactly as
+// [middleware.KeyAuth.HTTP] does, and that the handler gets the flag set of the key.
+func TestKeyAuth_Resolved(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		headers     map[string]string
+		name        string
+		wantSet     bool
+		allow       bool
+		anonymousOK bool
+		skip        bool
+	}{
+		{name: "x-api-key accepted", headers: map[string]string{headerUpper: good}, wantSet: true},
+		{name: "x-api-key refused", headers: map[string]string{headerUpper: badKey}},
+		{
+			name: "authorization header accepted", wantSet: true,
+			headers: map[string]string{protocol.HeaderAuthorization: bearerOf(good)},
+		},
+		{
+			name:    "authorization header refused",
+			headers: map[string]string{protocol.HeaderAuthorization: bearerOf(badKey)},
+		},
+		{name: "not a bearer", headers: map[string]string{protocol.HeaderAuthorization: basicGood}},
+		{name: "no key"},
+		{name: "no key, anonymous served", allow: true, anonymousOK: true, wantSet: true},
+		{name: "no key, anonymous not served", allow: true},
+		{name: "a wrong key never falls back to anonymous", allow: true, anonymousOK: true,
+			headers: map[string]string{headerUpper: badKey}},
+		{name: "skipped", skip: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			set := resolvedSet{}
+			cfg := middleware.KeyAuthConfig{
+				AllowAnonymous: tt.allow,
+				Validator: func(ctx context.Context, k string) (context.Context, bool) {
+					return ctx, k == good || (k == "" && tt.anonymousOK)
+				},
+				Resolve: func(k string) (service.FlagSet, bool) {
+					if k == good || (k == "" && tt.anonymousOK) {
+						return set, true
+					}
+
+					return nil, false
+				},
+				Skipper: func() bool { return tt.skip },
+			}
+			resolving, err := middleware.NewResolvingKeyAuth(cfg)
+			require.NoError(t, err)
+
+			auth := resolving
+
+			var gotSet service.FlagSet
+
+			resolved := auth.Resolved(func(w http.ResponseWriter, r *http.Request, fs service.FlagSet) error {
+				gotSet = fs
+
+				newOK().ServeHTTP(w, r)
+
+				return nil
+			}, false)
+			plain := auth.HTTP()(newOK())
+
+			newReq := func() *http.Request {
+				req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, doc, nil)
+				for k, v := range tt.headers {
+					req.Header.Set(k, v)
+				}
+
+				return req
+			}
+
+			keyOnly := humaHandler(okDocument, auth.HumaKeyOnly())
+			validated := humaHandler(okDocument, auth.Huma())
+
+			// the huma entry that carries no context refuses and accepts as the one that does
+			wantHuma := serve(validated, newReq())
+			gotHuma := serve(keyOnly, newReq())
+
+			assert.Equal(t, wantHuma.Code, gotHuma.Code)
+			assert.Equal(t, wantHuma.Body.String(), gotHuma.Body.String())
+			assert.Equal(t, wantHuma.Header(), gotHuma.Header())
+
+			want := serve(plain, newReq())
+			got := serve(resolved, newReq())
+
+			assert.Equal(t, want.Code, got.Code)
+			assert.Equal(t, want.Body.String(), got.Body.String())
+			assert.Equal(t, want.Header(), got.Header())
+
+			if tt.wantSet {
+				assert.Equal(t, service.FlagSet(set), gotSet)
+			} else {
+				assert.Nil(t, gotSet)
+			}
+		})
+	}
+}
+
+// TestNewResolvingKeyAuth_NoResolver checks that an authentication that can not hand the flag set over is refused
+// when it is built.
+func TestNewResolvingKeyAuth_NoResolver(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		want        error
+		name        string
+		hasResolver bool
+	}{
+		{name: "no resolver", want: middleware.ErrNoResolver},
+		{name: "resolver", hasResolver: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var resolve func(string) (service.FlagSet, bool)
+			if tt.hasResolver {
+				resolve = func(string) (service.FlagSet, bool) { return nil, true }
+			}
+
+			_, err := middleware.NewResolvingKeyAuth(middleware.KeyAuthConfig{
+				Resolve: resolve, Validator: nil, Skipper: nil, AllowAnonymous: false,
+			})
+
+			require.ErrorIs(t, err, tt.want)
 		})
 	}
 }

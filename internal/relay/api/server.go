@@ -260,7 +260,10 @@ func New(settings *Settings,
 		}
 	}
 
-	srv.initRoutes()
+	err = srv.initRoutes()
+	if err != nil {
+		return Server{}, err
+	}
 
 	return srv, nil
 }

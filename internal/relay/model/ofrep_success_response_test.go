@@ -235,6 +235,7 @@ func TestOFREPResponses_StoredValueSameBytes(t *testing.T) {
 		out := &model.OFREPBulkEvaluateSuccessResponse{
 			Flags:        nil,
 			EventStreams: nil,
+			Source:       nil,
 		}
 		for _, v := range values {
 			out.Flags = append(out.Flags, item(v))

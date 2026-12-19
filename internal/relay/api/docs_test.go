@@ -727,7 +727,7 @@ func TestOpenAPIOptionalKey(t *testing.T) {
 	got := map[string][][]string{}
 	noted := map[string]bool{}
 
-	for _, operation := range openAPIOperations() {
+	for _, operation := range openAPIOperations(t) {
 		if len(operation.Security) == 0 {
 			continue
 		}
@@ -738,7 +738,7 @@ func TestOpenAPIOptionalKey(t *testing.T) {
 
 	assert.Equal(t, want, got, "the security of every operation that has one")
 
-	for _, operation := range openAPIOperations() {
+	for _, operation := range openAPIOperations(t) {
 		for _, param := range operation.Parameters {
 			assert.False(t, param.In == "query" && param.Name == "apiKey",
 				"%s declares the key as a parameter and as a security scheme", operation.OperationID)
@@ -753,10 +753,15 @@ func TestOpenAPIOptionalKey(t *testing.T) {
 }
 
 // openAPIOperations lists every operation of the document.
-func openAPIOperations() []*huma.Operation {
+func openAPIOperations(t *testing.T) []*huma.Operation {
+	t.Helper()
+
+	document, err := api.OpenAPI()
+	require.NoError(t, err)
+
 	var operations []*huma.Operation
 
-	for _, item := range api.OpenAPI().Paths {
+	for _, item := range document.Paths {
 		for _, operation := range []*huma.Operation{item.Get, item.Post, item.Put, item.Delete} {
 			if operation != nil {
 				operations = append(operations, operation)
