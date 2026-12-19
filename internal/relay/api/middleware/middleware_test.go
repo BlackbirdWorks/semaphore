@@ -729,10 +729,10 @@ func TestKeyAuth_Resolved(t *testing.T) {
 		{name: "x-api-key accepted", headers: map[string]string{headerUpper: good}, wantSet: true},
 		{name: "x-api-key refused", headers: map[string]string{headerUpper: badKey}},
 		{
-			name: "bearer accepted", wantSet: true,
+			name: "authorization header accepted", wantSet: true,
 			headers: map[string]string{protocol.HeaderAuthorization: bearerOf(good)},
 		},
-		{name: "bearer refused", headers: map[string]string{protocol.HeaderAuthorization: bearerOf(badKey)}},
+		{name: "authorization header refused", headers: map[string]string{protocol.HeaderAuthorization: bearerOf(badKey)}},
 		{name: "not a bearer", headers: map[string]string{protocol.HeaderAuthorization: basicGood}},
 		{name: "no key"},
 		{name: "no key, anonymous served", allow: true, anonymousOK: true, wantSet: true},
