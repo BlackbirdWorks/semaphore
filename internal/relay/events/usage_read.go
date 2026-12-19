@@ -17,6 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 )
@@ -136,26 +137,45 @@ func (l *lazyReader) get(ctx context.Context) (*usage.Client, error) {
 	}
 }
 
-// open runs the open of the source and publishes the result to the requests that wait for it.
+// open runs the open of the source and publishes the result to the requests that wait for it. The waiters are released
+// by a defer, whatever happens: a panic outside the Open of the source (a tracer provider, a logger) is an error of
+// this open like a panic of Open itself, so that no request waits for ever and the next read tries again.
 func (l *lazyReader) open(request context.Context, wait *opening) {
-	res := l.callOpen(request)
-	store, closer, err := res.store, res.closer, res.err
-
 	// the store that nobody will read closes after the lock is released and the waiters are released: it waits for
 	// the network
 	var orphan io.Closer
 
+	defer func() {
+		close(wait.done)
+
+		if orphan != nil {
+			_ = orphan.Close()
+		}
+	}()
+
+	ctx := logctx.With(context.WithoutCancel(request), l.logger)
+
+	if panicguard.Call(ctx, "usage reader open", func() { orphan = l.publish(l.callOpen(request), wait) }) != nil {
+		l.failOpen(wait)
+	}
+}
+
+// publish stores the result of an open under the lock, which a defer releases, and returns the store that nobody will
+// read, for the caller to close.
+func (l *lazyReader) publish(res openResult, wait *opening) io.Closer {
 	l.mu.Lock()
+	defer l.mu.Unlock()
 
 	l.opening = nil
 
 	switch {
-	case err != nil:
-		wait.err = fmt.Errorf("%w: %w", usage.ErrStore, err)
+	case res.err != nil:
+		wait.err = fmt.Errorf("%w: %w", usage.ErrStore, res.err)
 	case l.closed:
 		// the reader left while the store opened: nobody will read it
-		orphan = closer
 		wait.err = fmt.Errorf("%w: %w", usage.ErrStore, ErrUsageReaderClosed)
+
+		return res.closer
 	default:
 		opts := []usage.Option{
 			usage.WithHourlyRetention(l.source.HourlyRetention),
@@ -166,14 +186,24 @@ func (l *lazyReader) open(request context.Context, wait *opening) {
 			opts = append(opts, usage.WithClock(l.source.Now))
 		}
 
-		l.closer, l.reader = closer, usage.New(store, opts...)
+		l.closer, l.reader = res.closer, usage.New(res.store, opts...)
 	}
 
-	l.mu.Unlock()
-	close(wait.done)
+	return nil
+}
 
-	if orphan != nil {
-		_ = orphan.Close()
+// failOpen ends an open that panicked outside the Open of the source: the waiters get a store error, the next read
+// opens again.
+func (l *lazyReader) failOpen(wait *opening) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	if l.opening == wait {
+		l.opening = nil
+	}
+
+	if l.reader == nil && wait.err == nil {
+		wait.err = fmt.Errorf("%w: %w", usage.ErrStore, ErrUsageOpenPanic)
 	}
 }
 
