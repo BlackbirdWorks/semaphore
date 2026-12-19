@@ -9,6 +9,11 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+const (
+	extYAML = "yaml"
+	extTOML = "toml"
+)
+
 // TestUint64VariationValidationAgreesWithServing: a flag whose variation is an integer at or above the int64 limit is
 // valid and served, or refused by validation and not served: the two answers agree in every format (issue #760).
 // GO Feature Flag reads such an integer in YAML as a uint64 (exact digits), in JSON as a float64, and refuses it in TOML
@@ -31,7 +36,7 @@ func TestUint64VariationValidationAgreesWithServing(t *testing.T) {
 		want map[string]string
 	}{
 		{
-			name: "json", mime: "application/json", ext: "json",
+			name: "json", mime: "application/json", ext: extJSON,
 			build: func(n string) string {
 				return `{"big":{"variations":{"a":` + n + `,"b":1},"defaultRule":{"variation":"a"}},` +
 					`"g":{"variations":{"a":1},"defaultRule":{"variation":"a"}}}`
@@ -39,7 +44,7 @@ func TestUint64VariationValidationAgreesWithServing(t *testing.T) {
 			want: map[string]string{maxUint64: "", aboveInt: "", maxInt64: "9223372036854776000"},
 		},
 		{
-			name: "yaml", mime: "application/yaml", ext: "yaml",
+			name: "yaml", mime: "application/yaml", ext: extYAML,
 			build: func(n string) string {
 				return "big:\n  variations: {a: " + n + ", b: 1}\n  defaultRule: {variation: a}\n" +
 					"g:\n  variations: {a: 1}\n  defaultRule: {variation: a}\n"
@@ -47,7 +52,7 @@ func TestUint64VariationValidationAgreesWithServing(t *testing.T) {
 			want: map[string]string{maxUint64: "", aboveInt: "", maxInt64: maxInt64},
 		},
 		{
-			name: "toml", mime: "application/toml", ext: "toml",
+			name: "toml", mime: "application/toml", ext: extTOML,
 			build: func(n string) string {
 				return "[big.variations]\na = " + n + "\nb = 1\n[big.defaultRule]\nvariation = \"a\"\n" +
 					"[g.variations]\na = 1\n[g.defaultRule]\nvariation = \"a\"\n"
@@ -61,61 +66,70 @@ func TestUint64VariationValidationAgreesWithServing(t *testing.T) {
 			t.Run(format.name+" "+number, func(t *testing.T) {
 				t.Parallel()
 
-				text := format.build(number)
-				rig := startRelay(t, &rigOptions{inProcess: true, extra: "auth:\n  adminKeys: [" + adminKey + "]\n"})
-				rig.awaitGeneration(1)
-
-				vstatus, vbody := doRequest(t, http.MethodPost, rig.opsURL+pathValidate, text,
-					http.Header{headerAPIKey: {adminKey}, headerContentType: {format.mime}})
-
-				rig.store.gen++
-				rig.store.put("flags/"+flagsObject+"."+format.ext, []byte(text))
-				rig.store.put("flagsets/"+tenantSet+".yaml",
-					[]byte("name: "+tenantSet+"\napiKeys: ["+tenantKey+"]\nflags:\n  - {key: flags/"+flagsObject+"."+format.ext+"}\n"))
-
-				// a refused JSON or YAML file makes no generation: the reader ends passes, and the second complete one
-				// tells the problem. A refused TOML file makes one (the flag is dropped).
-				wantServed := format.want[number] != ""
-				switch {
-				case wantServed:
-					rig.poll()
-				case format.ext == "toml":
-					rig.poll()
-
-					for range 2 {
-						require.True(t, sendSignal(rig.sched.release))
-						require.True(t, waitSignal(rig.sched.entered))
-					}
-				default:
-					passWithoutGeneration(t, rig, 2)
-				}
-
-				if !wantServed {
-					rig.awaitPassesHandled(adminKey)
-				}
-
-				headers := http.Header{headerAPIKey: {tenantKey}, headerContentType: {mimeJSON}}
-				status, body := doRequest(t, http.MethodPost, rig.url+pathBulk+"/big",
-					`{"context":{"targetingKey":"u1"}}`, headers)
-
-				valid := vstatus == http.StatusOK
-				served := status == http.StatusOK
-
-				require.Equal(t, valid, served, "validate %d %s; serve %d %s", vstatus, vbody, status, body)
-
-				want := format.want[number]
-				assert.Equal(t, wantServed, served)
-
-				// a refused TOML file is counted in the reload line only (objects.invalid), it is not named
-				if !wantServed && format.ext != "toml" {
-					assert.Contains(t, rig.stderr.String(), "flags/"+flagsObject+"."+format.ext)
-				}
-
-				if want != "" {
-					assert.Contains(t, body, `"value":`+want+",")
-				}
+				checkUint64Row(t, format.mime, format.ext, format.build(number), format.want[number])
 			})
 		}
+	}
+}
+
+// checkUint64Row validates a flag file and serves it, and compares: want is the value served, empty when both refuse.
+func checkUint64Row(t *testing.T, mime, ext, text, want string) {
+	t.Helper()
+
+	rig := startRelay(t, &rigOptions{inProcess: true, extra: "auth:\n  adminKeys: [" + adminKey + "]\n"})
+	rig.awaitGeneration(1)
+
+	vstatus, vbody := doRequest(t, http.MethodPost, rig.opsURL+pathValidate, text,
+		http.Header{headerAPIKey: {adminKey}, headerContentType: {mime}})
+	file := "flags/" + flagsObject + "." + ext
+
+	rig.store.gen++
+	rig.store.put(file, []byte(text))
+	rig.store.put("flagsets/"+tenantSet+".yaml",
+		[]byte("name: "+tenantSet+"\napiKeys: ["+tenantKey+"]\nflags:\n  - {key: "+file+"}\n"))
+
+	wantServed := want != ""
+	settleUint64Row(t, rig, ext, wantServed)
+
+	status, body := doRequest(t, http.MethodPost, rig.url+pathBulk+"/big", `{"context":{"targetingKey":"u1"}}`,
+		http.Header{headerAPIKey: {tenantKey}, headerContentType: {mimeJSON}})
+
+	served := status == http.StatusOK
+
+	require.Equal(t, vstatus == http.StatusOK, served, "validate %d %s; serve %d %s", vstatus, vbody, status, body)
+	assert.Equal(t, wantServed, served)
+
+	// a refused TOML file is counted in the reload line only (objects.invalid), it is not named
+	if !wantServed && ext != extTOML {
+		assert.Contains(t, rig.stderr.String(), file)
+	}
+
+	if wantServed {
+		assert.Contains(t, body, `"value":`+want+",")
+	}
+}
+
+// settleUint64Row lets the reader take the passes that the row needs: a refused JSON or YAML file makes no generation,
+// the second complete pass tells its problem; a refused TOML file makes one (the flag is dropped).
+func settleUint64Row(t *testing.T, rig *relayRig, ext string, served bool) {
+	t.Helper()
+
+	switch {
+	case served:
+		rig.poll()
+	case ext == extTOML:
+		rig.poll()
+
+		for range 2 {
+			require.True(t, sendSignal(rig.sched.release))
+			require.True(t, waitSignal(rig.sched.entered))
+		}
+	default:
+		passWithoutGeneration(t, rig, 2)
+	}
+
+	if !served {
+		rig.awaitPassesHandled(adminKey)
 	}
 }
 
