@@ -156,35 +156,14 @@ func FlagSet(flagsetManager service.FlagSetResolver, apiKey string) (service.Fla
 // flagSetLogKey is the attribute of the logs of a request that carries the name of its flag set, once it is known.
 const flagSetLogKey = "flagset"
 
-// contextKey is the type of the keys of the values the authentication keeps in the context of a request.
+// contextKey is the type of the keys of the values the authentication of a stream keeps in the context of a request.
 type contextKey int
 
-const (
-	resolvedFlagSetKey contextKey = iota
-	resolvedFlagSetNameKey
-)
+// resolvedFlagSetNameKey is the key of the name of the flag set that the stream authentication resolved.
+const resolvedFlagSetNameKey contextKey = iota
 
-// AuthenticateFlagSet resolves the flag set of the API key of the request. It returns the context to give to the
-// handler, which carries the flag set, and false if the key does not route to a flag set.
-// The accepted keys and the routing of the flag sets are one table: authentication and handler use the flag set
-// resolved here, so a reload that swaps the routing in between can not make an authenticated request fail.
-func AuthenticateFlagSet(
-	ctx context.Context, flagsetManager service.FlagSetResolver, apiKey string,
-) (context.Context, bool) {
-	flagset, err := flagsetManager.FlagSet(apiKey)
-	if err != nil {
-		return ctx, false
-	}
-
-	return WithFlagSet(ctx, flagset), true
-}
-
-// WithFlagSet returns the context to give to the handler that carries the flag set that the authentication resolved.
-func WithFlagSet(ctx context.Context, flagset service.FlagSet) context.Context {
-	return context.WithValue(ctx, resolvedFlagSetKey, flagset)
-}
-
-// AuthenticateFlagSetName is AuthenticateFlagSet for the endpoints that only need the name of the flag set.
+// AuthenticateFlagSetName resolves the name of the flag set of the API key of a stream request. It returns the context
+// to give to the handler, which carries the name, and false if the key does not route to a flag set.
 func AuthenticateFlagSetName(
 	ctx context.Context, flagsetManager service.FlagSetResolver, apiKey string,
 ) (context.Context, bool) {
@@ -198,21 +177,7 @@ func AuthenticateFlagSetName(
 	return context.WithValue(ctx, resolvedFlagSetNameKey, name), true
 }
 
-// RequestFlagSet returns the flag set of the request: the one resolved by the authentication when there is one,
-// or else the one of the API key of the request (authentication disabled, default mode).
-//
-//nolint:ireturn // the seam of the HTTP layer: the core adapter and the engine clients of the tests are implementations
-func RequestFlagSet(
-	ctx context.Context, flagsetManager service.FlagSetResolver, apiKey string,
-) (service.FlagSet, *HTTPError) {
-	if flagset, ok := ctx.Value(resolvedFlagSetKey).(service.FlagSet); ok {
-		return flagset, nil
-	}
-
-	return FlagSet(flagsetManager, apiKey)
-}
-
-// RequestFlagSetOf is [RequestFlagSet] for the request itself. The flag set that the authentication resolved and
+// RequestFlagSetOf returns the flag set of the request. The flag set that the authentication resolved and
 // handed to the handler as a parameter (nil for none: authentication off, default mode, a key that routes to none)
 // is the one of the request; the API key is read from its headers only when there is none, so a request that was
 // authenticated does not read it a second time.
@@ -223,10 +188,6 @@ func RequestFlagSetOf(
 ) (service.FlagSet, *HTTPError) {
 	if resolved != nil {
 		return resolved, nil
-	}
-
-	if flagset, ok := r.Context().Value(resolvedFlagSetKey).(service.FlagSet); ok {
-		return flagset, nil
 	}
 
 	return FlagSet(flagsetManager, APIKey(r))

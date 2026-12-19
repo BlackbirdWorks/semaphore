@@ -52,7 +52,7 @@ type FlagChangeOutput struct {
 
 // Handle is the endpoint to poll if you want to know if there is a configuration change in the flags.
 func (h *FlagChangeAPICtrl) Handle(ctx context.Context, in *FlagChangeInput) (*FlagChangeOutput, error) {
-	flagset, httpErr := helper.RequestFlagSet(ctx, h.flagsetManager, in.APIKey())
+	flagset, httpErr := helper.FlagSet(h.flagsetManager, in.APIKey())
 	if httpErr != nil {
 		return nil, fmt.Errorf("getting the flag set of the flag change: %w", httpErr)
 	}
