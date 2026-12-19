@@ -69,7 +69,7 @@ type Bucket struct {
 }
 
 // FlagKeys are the flag keys of the bucket in bytewise order.
-func (b Bucket) FlagKeys() []string { return slices.Sorted(maps.Keys(b.Counts)) }
+func (b Bucket) FlagKeys() []string { return sortedKeys(b.Counts) }
 
 // Set is what one flush writes for one flag set.
 type Set struct {
@@ -90,7 +90,77 @@ func (s *Set) FlagKeys() []string {
 		return nil
 	}
 
-	return slices.Sorted(maps.Keys(s.Last))
+	return sortedKeys(s.Last)
+}
+
+// Partition splits the set into n sets by the part that group gives for each flag key (a number from 0 to n-1; another
+// number drops the key). The part holds the flags of its keys with the counts and last uses that the set holds for
+// them, and the buckets that have a count of one of them: it is the set that [Fold] makes of the records of those
+// flags alone, without reading the records again. A part that holds no flag is nil. A nil set has no parts.
+func (s *Set) Partition(n int, group func(flagKey string) int) []*Set {
+	if s == nil || n <= 0 {
+		return nil
+	}
+
+	parts := make([]*Set, n)
+
+	for key, last := range s.Last {
+		idx := group(key)
+		if idx < 0 || idx >= n {
+			continue
+		}
+
+		if parts[idx] == nil {
+			parts[idx] = &Set{Last: map[string]int64{}, LastExpireAt: s.LastExpireAt}
+		}
+
+		parts[idx].Last[key] = last
+	}
+
+	for idx, part := range parts {
+		if part != nil {
+			part.Hours = partBuckets(s.Hours, idx, group)
+			part.Days = partBuckets(s.Days, idx, group)
+		}
+	}
+
+	return parts
+}
+
+// partBuckets are the buckets with the counts of the keys of one part, in the order of the buckets.
+func partBuckets(buckets []Bucket, idx int, group func(flagKey string) int) []Bucket {
+	var out []Bucket
+
+	for _, held := range buckets {
+		var counts map[string]int64
+
+		for key, count := range held.Counts {
+			if group(key) != idx {
+				continue
+			}
+
+			if counts == nil {
+				counts = map[string]int64{}
+			}
+
+			counts[key] = count
+		}
+
+		if counts != nil {
+			out = append(out, Bucket{Start: held.Start, ExpireAt: held.ExpireAt, Counts: counts})
+		}
+	}
+
+	return out
+}
+
+// sortedKeys are the keys of the map in bytewise order, in one slice of the size of the map.
+func sortedKeys[V any](from map[string]V) []string {
+	keys := make([]string, 0, len(from))
+	keys = slices.AppendSeq(keys, maps.Keys(from))
+	slices.Sort(keys)
+
+	return keys
 }
 
 // Batch is what one flush writes, by flag set name. The caller owns it: the fold keeps no reference to the maps and

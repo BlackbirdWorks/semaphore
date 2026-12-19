@@ -24,8 +24,6 @@ const (
 func buildOps(
 	horizon time.Duration, keys layout.Layout, name string, set *usagefold.Set, now time.Time, mark marker,
 ) []Op {
-	var ops []Op
-
 	cutoff := usagefold.Cutoff(now, horizon)
 
 	// every use is in an hourly and in a daily bucket: the hourly ones name the daily one that holds the same uses
@@ -36,7 +34,17 @@ func buildOps(
 		rollup[hour.Key] = keys.DayBucket(name, hour.Start).Key
 	}
 
-	for _, held := range set.KeyedBuckets(keys, name) {
+	buckets := set.KeyedBuckets(keys, name)
+
+	// one increment for each count and one expiry for each bucket, then the last uses, their expiry or cutoff, and the marker
+	size := len(buckets) + 4
+	for _, held := range buckets {
+		size += len(held.Counts)
+	}
+
+	ops := make([]Op, 0, size)
+
+	for _, held := range buckets {
 		group, hourly := rollup[held.Key]
 		if !hourly {
 			group = held.Key
