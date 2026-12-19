@@ -5,6 +5,7 @@ import (
 	"log/slog"
 	"os"
 	"testing"
+	"text/template"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -158,4 +159,38 @@ func TestLog_IsBulk(t *testing.T) {
 
 	exp := logsexporter.Exporter{}
 	assert.False(t, exp.IsBulk(), "File exporter is not a bulk exporter")
+}
+
+// redactingEvent embeds a feature event and redacts the user key in its own CSV formatting.
+type redactingEvent struct {
+	*exporter.FeatureEvent
+}
+
+func (redactingEvent) FormatInCSV(*template.Template) ([]byte, error) {
+	return []byte("redacted\n"), nil
+}
+
+// TestLog_Export_WrapperKeepsOwnFormatting checks that an event type that embeds a built-in event and overrides
+// FormatInCSV is logged with its own text, not with the formatting of the embedded event.
+func TestLog_Export_WrapperKeepsOwnFormatting(t *testing.T) {
+	t.Parallel()
+
+	event := redactingEvent{FeatureEvent: &exporter.FeatureEvent{
+		Kind: fixtures.KindFeature, ContextKind: fixtures.UserKeyAnonymous, UserKey: "secret-user",
+		CreationDate: 1617970547, Key: fixtures.UserKeyRandom, Variation: fixtures.VariationDefault, Value: "YO",
+		Default: false, Version: "", Source: "", Metadata: nil,
+	}}
+
+	logFile, err := os.CreateTemp(t.TempDir(), "")
+	require.NoError(t, err)
+
+	logger := slog.New(&slogutil.PlainHandler{Writer: logFile})
+	logsExp := &logsexporter.Exporter{}
+
+	require.NoError(t, logsExp.Export(logctx.With(context.Background(), logger), []exporter.ExportableEvent{event}))
+
+	logContent, err := os.ReadFile(logFile.Name())
+	require.NoError(t, err)
+	assert.Contains(t, string(logContent), "redacted")
+	assert.NotContains(t, string(logContent), "secret-user")
 }

@@ -14,6 +14,8 @@ import (
 )
 
 const (
+	wantGuarded   = "x;'-1\n"
+	wantPlain     = "x;-1\n"
 	formulaText   = "=1+1"
 	tmplSemicolon = "{{ .Kind }};{{ .UserKey }};{{ .Key }}\n"
 	tmplComma     = "{{ .Kind }},{{ .UserKey }},{{ .Key }}\n"
@@ -175,6 +177,10 @@ func TestFeatureEvent_FormatInCSV_Numbers(t *testing.T) {
 		{name: "numeric float", value: -2.5, want: "-2.5\n"},
 		{name: "string -1+1", value: "-1+1", want: "'-1+1\n"},
 		{name: "string -1", value: "-1", want: "'-1\n"},
+		{name: "string +5", value: "+5", want: "'+5\n"},
+		{name: "string 1.5", value: "1.5", want: "1.5\n"},
+		{name: "float -1.5", value: -1.5, want: "-1.5\n"},
+		{name: "bool", value: true, want: "true\n"},
 	}
 
 	for _, tt := range tests {
@@ -182,6 +188,43 @@ func TestFeatureEvent_FormatInCSV_Numbers(t *testing.T) {
 			t.Parallel()
 
 			got, err := rowEvent("u", tt.value).FormatInCSV(parsed("{{ .Value }}\n"))
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, string(got))
+		})
+	}
+}
+
+// TestFeatureEvent_FormatInCSV_NumberTypeFromValue checks that the type of the value, not the rendered text, decides
+// whether a number-like cell stays plain, with a custom template: a string "-1" is guarded, the number -1 is not.
+// A printf result is a string by type and is guarded; the row pass (control structure) only has the text.
+func TestFeatureEvent_FormatInCSV_NumberTypeFromValue(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		tmpl  string
+		value any
+		want  string
+	}{
+		{name: "string -1 prefix", tmpl: xValueCell, value: "-1", want: wantGuarded},
+		{name: "number -1 prefix", tmpl: xValueCell, value: -1, want: wantPlain},
+		{name: "string +5 prefix", tmpl: xValueCell, value: "+5", want: "x;'+5\n"},
+		{name: "float -1.5 prefix", tmpl: xValueCell, value: -1.5, want: "x;-1.5\n"},
+		{name: "bool prefix", tmpl: xValueCell, value: false, want: "x;false\n"},
+		{name: "printf of number is a string", tmpl: "x;{{ printf \"%d\" .Value }}\n", value: -1, want: wantGuarded},
+		{name: "pipeline of string", tmpl: "x;{{ .Value | printf \"%v\" }}\n", value: "-1", want: wantGuarded},
+		{name: "index of number", tmpl: "x;{{ index .Metadata \"n\" }}\n", value: nil, want: wantPlain},
+		{name: "row pass text rule", tmpl: "{{ if .Key }}x{{ end }};{{ .Value }}\n", value: "-1", want: wantPlain},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			event := rowEvent("u", tt.value)
+			event.Metadata = exporter.FeatureEventMetadata{"n": -1}
+
+			got, err := event.FormatInCSV(parsed(tt.tmpl))
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, string(got))
 		})

@@ -19,25 +19,27 @@ type ExportableEvent interface {
 	FormatInJSON() ([]byte, error)
 }
 
-// TextFormatter is implemented by the events that render a template with the raw values and no CSV rule: the log
-// exporter prints a free text line, not a CSV row.
-type TextFormatter interface {
-	FormatInText(textTemplate *template.Template) ([]byte, error)
-}
-
-// FormatInText renders the event with the template as free text: through [TextFormatter] when the event has it, else
-// as [ExportableEvent.FormatInCSV] does.
+// FormatInText renders the event with the template as free text, with the raw values and no CSV rule, for the built-in
+// event types only (a type switch on the concrete types: an event type that embeds one of them and overrides
+// [ExportableEvent.FormatInCSV], to redact a field for instance, is not matched and keeps its own formatting). Any
+// other event is rendered by its FormatInCSV.
 func FormatInText(event ExportableEvent, textTemplate *template.Template) ([]byte, error) {
-	if formatter, ok := event.(TextFormatter); ok {
-		text, err := formatter.FormatInText(textTemplate)
-		if err != nil {
-			return nil, fmt.Errorf("format event text: %w", err)
-		}
+	var (
+		text []byte
+		err  error
+	)
 
-		return text, nil
+	switch typed := event.(type) {
+	case *FeatureEvent:
+		text, err = typed.FormatInText(textTemplate)
+	case *UsageEvent:
+		text, err = typed.FormatInText(textTemplate)
+	case *TrackingEvent:
+		text, err = typed.FormatInText(textTemplate)
+	default:
+		text, err = event.FormatInCSV(textTemplate)
 	}
 
-	text, err := event.FormatInCSV(textTemplate)
 	if err != nil {
 		return nil, fmt.Errorf("format event text: %w", err)
 	}

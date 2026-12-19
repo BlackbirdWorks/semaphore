@@ -31,10 +31,8 @@ const (
 	// rowName marks a template that cannot be compiled: it takes the row pass.
 	rowName = "csv#row"
 
-	funcPlain        = "__csv_plain"
-	funcPlainQuoted  = "__csv_plain_quoted"
-	funcComputed     = "__csv_computed"
-	funcComputedQuot = "__csv_computed_quoted"
+	funcCell       = "__csv_cell"
+	funcCellQuoted = "__csv_cell_quoted"
 )
 
 // prepareCSV compiles the template for CSV output, once. It must run before the template is shared: it adds the cell
@@ -55,10 +53,8 @@ func prepareCSV(csvTemplate *template.Template) {
 	}
 
 	csvTemplate.Funcs(template.FuncMap{
-		funcPlain:        func(v any) string { return cellText(v, false, false) },
-		funcPlainQuoted:  func(v any) string { return cellText(v, true, false) },
-		funcComputed:     func(v any) string { return cellText(v, false, true) },
-		funcComputedQuot: func(v any) string { return cellText(v, true, true) },
+		funcCell:       func(v any) string { return cellText(v, false) },
+		funcCellQuoted: func(v any) string { return cellText(v, true) },
 	})
 
 	_, err := csvTemplate.AddParseTree(safeName, tree)
@@ -89,7 +85,7 @@ func wrapActions(nodes []parse.Node) bool {
 		}
 
 		quoted := i > 0 && i+1 < len(nodes) && textEndsWith(nodes[i-1], '"') && textStartsWith(nodes[i+1], '"')
-		name := cellFunc(directField(action.Pipe), quoted)
+		name := cellFunc(quoted)
 
 		cmd := &parse.CommandNode{
 			NodeType: parse.NodeCommand,
@@ -113,33 +109,13 @@ func wrapActions(nodes []parse.Node) bool {
 	return true
 }
 
-// cellFunc names the function for an action: a plain field keeps its text as text, a computed value (a function or a
-// pipeline) also keeps a plain number as it is; a quoted cell only gets the quote doubled.
-func cellFunc(direct, quoted bool) string {
-	switch {
-	case direct && quoted:
-		return funcPlainQuoted
-	case direct:
-		return funcPlain
-	case quoted:
-		return funcComputedQuot
-	default:
-		return funcComputed
-	}
-}
-
-// directField reports whether the pipeline is a single field or variable: {{ .UserKey }}.
-func directField(pipe *parse.PipeNode) bool {
-	if len(pipe.Cmds) != 1 || len(pipe.Cmds[0].Args) != 1 {
-		return false
+// cellFunc names the function for an action: a quoted cell only gets the quote doubled.
+func cellFunc(quoted bool) string {
+	if quoted {
+		return funcCellQuoted
 	}
 
-	switch pipe.Cmds[0].Args[0].(type) {
-	case *parse.FieldNode, *parse.VariableNode, *parse.DotNode:
-		return true
-	default:
-		return false
-	}
+	return funcCell
 }
 
 func textEndsWith(node parse.Node, b byte) bool {
@@ -154,10 +130,12 @@ func textStartsWith(node parse.Node, b byte) bool {
 	return ok && len(text.Text) > 0 && text.Text[0] == b
 }
 
-// cellText is the text of one action as cell content. A number or a boolean stays plain (a numeric -1 is not a
-// formula); a computed value whose text is a plain number does too. Any other text is quoted by [csvfield.Field],
-// or, when the template quotes the cell itself, only made safe inside the quotes.
-func cellText(value any, quoted, computed bool) string {
+// cellText is the text of one action as cell content. The type of the value decides, never its text: a number or a
+// boolean (by its Go type, as the template function or field yields it) stays plain, so a numeric -1 is not a formula;
+// a string, even one that reads like a number ("-1", "+5"), is quoted by [csvfield.Field], or, when the template
+// quotes the cell itself, only made safe inside the quotes. A template author who formats a number into a string
+// (printf "%d") gets the string rule.
+func cellText(value any, quoted bool) string {
 	if value == nil {
 		// what the template prints for a missing value
 		return "<no value>"
@@ -166,10 +144,6 @@ func cellText(value any, quoted, computed bool) string {
 	text := fmt.Sprint(value)
 
 	if isNumberOrBool(reflect.TypeOf(value).Kind()) && (text == "true" || text == "false" || plainNumber(text)) {
-		return text
-	}
-
-	if computed && plainNumber(text) {
 		return text
 	}
 
@@ -424,7 +398,9 @@ func nextCell(row string, pos int) (string, int, bool) {
 	return "", 0, false
 }
 
-// safeCell is [csvfield.Field] for a cell of a custom template, except that a plain number stays as it is.
+// safeCell is [csvfield.Field] for a cell of a custom template, except that a plain number stays as it is. The row
+// pass (a template with a control structure) only has the rendered text, not the type of the value, so here the text
+// rule is all there is.
 func safeCell(cell string) string {
 	if plainNumber(cell) {
 		return cell
