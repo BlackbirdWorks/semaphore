@@ -38,7 +38,7 @@ server:
   inProcessEvaluation: true
 ```
 
-An evaluation body is at most 1 MiB. A larger body gets `413` on the relay proxy API and `400` on OFREP.
+An evaluation body is at most 64 KiB by default (`server.evaluation.maxBodySize`). A larger body gets `413` on the relay proxy API and `400` on OFREP.
 
 A web page of any origin can call the main listener (no cookies are granted). A script can read `ETag` (send it back
 in `If-None-Match` to get a `304` from a bulk evaluation) and `Retry-After` (on a stream the replica refuses with `503`)

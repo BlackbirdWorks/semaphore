@@ -204,7 +204,7 @@ func TestDataExporterManager_defaultFlush(t *testing.T) {
 					Exporter:         tt.mockExporter,
 					Now:              nil,
 					MaxQueuedEvents:  0,
-					MaxBytes:         0,
+					MaxBytes:         -1, // off: the test is about the count trigger
 					MaxFlushBackoff:  0,
 					RetryMaxElapsed:  0,
 				},

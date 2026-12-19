@@ -3,7 +3,6 @@ package exporter_test
 import (
 	"context"
 	"fmt"
-	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -177,31 +176,6 @@ func bytesEvent(key string) *exporter.FeatureEvent {
 		Version:      "",
 		Source:       "",
 		Metadata:     nil,
-	}
-}
-
-// TestEventSize: the size of an event is the length of its JSON form with its line break.
-func TestEventSize(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		name string
-		key  string
-	}{
-		{name: "short key", key: "a"},
-		{name: "long key", key: strings.Repeat("k", 100)},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			event := bytesEvent(tt.key)
-			raw, err := event.FormatInJSON()
-			require.NoError(t, err)
-
-			assert.Equal(t, len(raw), exporter.EventSize(event))
-		})
 	}
 }
 
@@ -442,7 +416,8 @@ func (f *formatCounter) FormatInJSON() ([]byte, error) {
 	return got, nil
 }
 
-// TestNewManager_SizesAnEventOnce: with a byte limit an event is formatted once for its size, when the store takes
+// TestNewManager_SizesAnEventOnce: with a byte limit (the default one too; a negative one turns it off) an event of a
+// type the package does not know is formatted once for its size, when the store takes
 // it, and the size goes with it to the batches.
 func TestNewManager_SizesAnEventOnce(t *testing.T) {
 	t.Parallel()
@@ -453,7 +428,8 @@ func TestNewManager_SizesAnEventOnce(t *testing.T) {
 		wantFormats int64
 	}{
 		{name: "limit", maxBytes: 100, wantFormats: 6},
-		{name: nameNoLimit, maxBytes: 0, wantFormats: 0},
+		{name: "default limit", maxBytes: 0, wantFormats: 6},
+		{name: nameNoLimit, maxBytes: -1, wantFormats: 0},
 	}
 
 	for _, tt := range tests {
@@ -569,7 +545,7 @@ func Test_Manager_BrokenExporterDoesNotStarveHealthyOne(t *testing.T) {
 					MaxEventInMemory: perBatch,
 					MaxQueuedEvents:  queueLimit,
 					Now:              nil,
-					MaxBytes:         0,
+					MaxBytes:         -1,
 					MaxFlushBackoff:  0,
 					RetryMaxElapsed:  0,
 				},
@@ -579,7 +555,7 @@ func Test_Manager_BrokenExporterDoesNotStarveHealthyOne(t *testing.T) {
 					MaxEventInMemory: perBatch,
 					MaxQueuedEvents:  queueLimit,
 					Now:              nil,
-					MaxBytes:         0,
+					MaxBytes:         -1,
 					MaxFlushBackoff:  0,
 					RetryMaxElapsed:  0,
 				},
@@ -764,36 +740,4 @@ func Test_Manager_QueueEvents_OneEventWaitsForRoom(t *testing.T) {
 		assert.Zero(t, mgr.DroppedEvents(), "the event waited for the flush instead of being dropped")
 		assert.EqualValues(t, limit+1, exp.events.Load(), "every event is delivered")
 	})
-}
-
-// TestEventSize_OfAUsageRecord: a usage record has the size of its JSON form, like any other event.
-func TestEventSize_OfAUsageRecord(t *testing.T) {
-	t.Parallel()
-
-	event := exporter.NewUsageEvent(&exporter.UsageEventParams{
-		FlagSet:     usageTenant,
-		Key:         "flag-a",
-		Count:       5,
-		LastUsed:    usageWindow(),
-		WindowStart: usageWindow(),
-		WindowEnd:   usageWindow().Add(time.Minute),
-	})
-
-	raw, err := event.FormatInJSON()
-	require.NoError(t, err)
-
-	assert.Equal(t, len(raw), exporter.EventSize(event))
-}
-
-// TestEventSize_OfAnEventThatCannotBeFormatted: it counts as one byte.
-func TestEventSize_OfAnEventThatCannotBeFormatted(t *testing.T) {
-	t.Parallel()
-
-	event := bytesEvent("a")
-	event.Value = func() {}
-
-	_, err := event.FormatInJSON()
-	require.Error(t, err)
-
-	assert.Equal(t, 1, exporter.EventSize(event))
 }

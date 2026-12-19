@@ -69,6 +69,8 @@ type identitySource struct {
 	mode identityMode
 }
 
+func (s *identitySource) CollectClient(event events.Event) bool { return s.Collect(event) }
+
 func (s *identitySource) Collect(event events.Event) bool {
 	if s.mode == modePanic {
 		panic("collect: boom")
