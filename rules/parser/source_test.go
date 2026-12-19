@@ -268,3 +268,88 @@ func TestSource_RulesInTurnReadTheSameKey(t *testing.T) {
 		})
 	}
 }
+
+// wantNilSourceError is the text of the error that a nil Source gets from the two entry points that recover: the
+// recovered nil dereference, as it has been since the recover was added.
+const wantNilSourceError = `"runtime error: invalid memory address or nil pointer dereference"`
+
+// wantNoRootError is the error of an Evaluator without a rule, which a call gets before it reads the Source.
+const wantNoRootError = "Invalid rule"
+
+// nilSourceResult is what a call with a nil Source gives back.
+type nilSourceResult struct {
+	err     error
+	match   parser.Match
+	reached bool
+}
+
+func TestSource_NilSource(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		call      func(eval *parser.Evaluator, out *nilSourceResult)
+		wantIs    error
+		name      string
+		wantError string
+		noRoot    bool
+	}{
+		{
+			name: "ProcessSegmentsSource wrong number of states first", wantIs: parser.ErrSegmentStates,
+			call: func(eval *parser.Evaluator, out *nilSourceResult) {
+				out.match, out.err = eval.ProcessSegmentsSource(nil, nil)
+			},
+		},
+		{
+			name: "ProcessUntilSegmentSource no root first", noRoot: true, wantError: wantNoRootError,
+			call: func(eval *parser.Evaluator, out *nilSourceResult) {
+				_, out.reached, out.err = eval.ProcessUntilSegmentSource(nil)
+			},
+		},
+		{
+			name: "ProcessSegmentsSource no root first", noRoot: true, wantError: wantNoRootError,
+			call: func(eval *parser.Evaluator, out *nilSourceResult) {
+				out.match, out.err = eval.ProcessSegmentsSource(nil, nil)
+			},
+		},
+		{
+			name: "ProcessUntilSegmentSource", wantError: wantNilSourceError,
+			call: func(eval *parser.Evaluator, out *nilSourceResult) {
+				_, out.reached, out.err = eval.ProcessUntilSegmentSource(nil)
+			},
+		},
+		{
+			name: "ProcessSegmentsSource", wantError: wantNilSourceError,
+			call: func(eval *parser.Evaluator, out *nilSourceResult) {
+				out.match, out.err = eval.ProcessSegmentsSource(nil, []parser.SegmentState{parser.SegmentMember})
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			eval := &parser.Evaluator{}
+
+			if !tt.noRoot {
+				var err error
+
+				eval, err = parser.NewEvaluator(ruleSegmentS)
+				require.NoError(t, err)
+			}
+
+			got := nilSourceResult{match: parser.MatchUnknown}
+
+			require.NotPanics(t, func() { tt.call(eval, &got) })
+
+			if tt.wantIs != nil {
+				require.ErrorIs(t, got.err, tt.wantIs)
+			} else {
+				require.EqualError(t, got.err, tt.wantError)
+			}
+
+			assert.False(t, got.reached)
+			assert.Equal(t, parser.MatchUnknown, got.match)
+		})
+	}
+}
