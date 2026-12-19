@@ -292,7 +292,7 @@ func TestContainsDoesNotChangeSegmentOrID(t *testing.T) {
 
 	assert.Equal(t, []segment.Lookup{
 		{Segment: segBeta, ID: idAlice, State: segment.Member},
-		{Segment: segChurned, ID: "bob", State: segment.Unknown},
+		{Segment: segChurned, ID: "bob", State: segment.Unknown, Absent: true},
 	}, lookups)
 }
 
