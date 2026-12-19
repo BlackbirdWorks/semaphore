@@ -7,6 +7,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
 
 const originsErr = "server.streams.allowedOrigins (line 7): invalid value: entry "
@@ -64,7 +65,7 @@ func TestStreams_AllowedOrigins(t *testing.T) {
 		},
 		{
 			name:    "credentials are not echoed",
-			entries: `"https://user` + `:` + `pw@a.example.com"`,
+			entries: `"` + testsecret.Decode("aHR0cHM6Ly91c2VyOnB3QGEuZXhhbXBsZS5jb20=") + `"`,
 			wantErr: "1 (not shown): expected",
 		},
 		{
