@@ -113,12 +113,14 @@ type evalState struct {
 	debug   debugFacts
 	src     Source
 	stack   attrstack.Stack
-	// leftKey says that the left operand is the targeting key of src, which is not boxed into leftOp until
-	// something reads leftOp (see materialize).
-	leftKey bool
 	// reached is set by the first pass of a rule with segment terms when it reaches a segment term, see evalToSegment.
 	reached bool
 }
+
+// pendingKey is put into leftOp by a key comparison that did not box the key (see evalKey): it says that the left
+// operand is the targeting key of src, which is boxed when something reads leftOp (see materialize). The marker is
+// checked only where a term leaves leftOp as it was, so the paths that assign leftOp have no extra work.
+type pendingKey struct{}
 
 // materialize puts the key into leftOp, when an evaluation left it unboxed: the quirk of a stale left operand that a
 // later term reads is kept as it was.
@@ -126,7 +128,6 @@ type evalState struct {
 //go:noinline
 func (st *evalState) materialize() {
 	st.leftOp = st.src.Attribute("key")
-	st.leftKey = false
 }
 
 func (st *evalState) resolve(path []string) {
@@ -140,7 +141,7 @@ func (st *evalState) resolve(path []string) {
 
 		item := st.stack.Top()
 		if item == nil {
-			if st.leftKey {
+			if _, pending := st.leftOp.(pendingKey); pending {
 				st.materialize()
 			}
 
@@ -152,7 +153,6 @@ func (st *evalState) resolve(path []string) {
 
 	if st.stack.Len() == 0 {
 		st.leftOp = st.src.Attribute(path[last])
-		st.leftKey = false
 
 		return
 	}
@@ -161,7 +161,7 @@ func (st *evalState) resolve(path []string) {
 	st.stack.Pop()
 
 	if item == nil {
-		if st.leftKey {
+		if _, pending := st.leftOp.(pendingKey); pending {
 			st.materialize()
 		}
 
@@ -169,7 +169,6 @@ func (st *evalState) resolve(path []string) {
 	}
 
 	st.leftOp = assertMap(item)[path[last]]
-	st.leftKey = false
 	st.stack.Clear()
 }
 
@@ -346,7 +345,7 @@ func (n *compareNode) evalKey(state *evalState) (bool, bool) {
 
 	result, ok := n.keyOp.compareStrings(n.opType, state.src.Key, literal)
 	if ok {
-		state.leftKey = true
+		state.leftOp = pendingKey{}
 	}
 
 	return result, ok
