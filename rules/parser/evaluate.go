@@ -139,15 +139,29 @@ func (e *Evaluator) SegmentTerms() []SegmentTerm {
 // reached is false. When it returns reached false the rule is decided without
 // any membership, and match and err are what Process returns for a rule without segment terms.
 func (e *Evaluator) ProcessUntilSegment(items map[string]any) (bool, bool, error) {
-	src := MapSource(items)
+	var state evalState
 
-	return e.ProcessUntilSegmentSource(&src)
+	state.src.Attrs = items
+
+	return e.processUntilSegment(&state)
 }
 
 // ProcessUntilSegmentSource is ProcessUntilSegment over a Source.
+func (e *Evaluator) ProcessUntilSegmentSource(src *Source) (bool, bool, error) {
+	var state evalState
+
+	state.src = *src
+
+	match, reached, err := e.processUntilSegment(&state)
+	src.keepKeyBox(&state)
+
+	return match, reached, err
+}
+
+// processUntilSegment is ProcessUntilSegmentSource over the state of the call.
 //
 //nolint:nonamedreturns // recover sets the result
-func (e *Evaluator) ProcessUntilSegmentSource(src *Source) (match, reached bool, retErr error) {
+func (e *Evaluator) processUntilSegment(state *evalState) (match, reached bool, retErr error) {
 	defer func() {
 		info := recover()
 		if info != nil {
@@ -160,12 +174,9 @@ func (e *Evaluator) ProcessUntilSegmentSource(src *Source) (match, reached bool,
 		return false, false, errInvalidRule2
 	}
 
-	state := evalState{src: *src}
-	defer src.keepKeyBox(&state)
-
 	state.stack.Reserve(e.spill)
 
-	result := e.root.evalToSegment(&state)
+	result := e.root.evalToSegment(state)
 
 	// an error met before the first segment term ends the pass: the rule fails as it does without segments, and
 	// nothing is looked up
@@ -186,15 +197,29 @@ func (e *Evaluator) ProcessUntilSegmentSource(src *Source) (match, reached bool,
 // earlier term, and an error of such an operand is the error of the rule. Like Process, it is safe for concurrent
 // use and it never modifies items or states.
 func (e *Evaluator) ProcessSegments(items map[string]any, states []SegmentState) (Match, error) {
-	src := MapSource(items)
+	var state evalState
 
-	return e.ProcessSegmentsSource(&src, states)
+	state.src.Attrs = items
+
+	return e.processSegments(&state, states)
 }
 
 // ProcessSegmentsSource is ProcessSegments over a Source.
+func (e *Evaluator) ProcessSegmentsSource(src *Source, states []SegmentState) (Match, error) {
+	var state evalState
+
+	state.src = *src
+
+	match, err := e.processSegments(&state, states)
+	src.keepKeyBox(&state)
+
+	return match, err
+}
+
+// processSegments is ProcessSegmentsSource over the state of the call.
 //
 //nolint:nonamedreturns // recover sets the result
-func (e *Evaluator) ProcessSegmentsSource(src *Source, states []SegmentState) (ret Match, retErr error) {
+func (e *Evaluator) processSegments(state *evalState, states []SegmentState) (ret Match, retErr error) {
 	defer func() {
 		info := recover()
 		if info != nil {
@@ -211,12 +236,9 @@ func (e *Evaluator) ProcessSegmentsSource(src *Source, states []SegmentState) (r
 		return MatchUnknown, errInvalidRule2
 	}
 
-	state := evalState{src: *src}
-	defer src.keepKeyBox(&state)
-
 	state.stack.Reserve(e.spill)
 
-	result := e.root.evalMatch(&state, states)
+	result := e.root.evalMatch(state, states)
 
 	if state.err != nil {
 		return MatchUnknown, state.err
@@ -306,17 +328,23 @@ func stoppable(action func() error) error {
 // Process evaluates items against the rule. It builds no debug error: a term whose attribute is missing or has
 // the wrong type is false, and the evaluation makes no allocation for it. Use [Evaluator.ProcessDebug] to know why.
 func (e *Evaluator) Process(items map[string]any) (bool, error) {
-	src := MapSource(items)
+	var st evalState
 
-	return e.ProcessSource(&src)
+	st.src.Attrs = items
+
+	return e.run(&st)
 }
 
 // ProcessSource is Process over a Source: the attributes are read where they are, with no map built for the call.
 func (e *Evaluator) ProcessSource(src *Source) (bool, error) {
-	st := evalState{src: *src}
-	defer src.keepKeyBox(&st)
+	var st evalState
 
-	return e.run(&st)
+	st.src = *src
+
+	match, err := e.run(&st)
+	src.keepKeyBox(&st)
+
+	return match, err
 }
 
 // ProcessDebug is Process that also returns the debug error of the call: why the last term that failed did (an
@@ -327,8 +355,10 @@ func (e *Evaluator) ProcessSource(src *Source) (bool, error) {
 //
 // The results are the match, the debug error and the error of the evaluation, in that order.
 func (e *Evaluator) ProcessDebug(items map[string]any) (bool, *NestedError, error) {
-	src := MapSource(items)
-	st := evalState{src: src}
+	var st evalState
+
+	st.src.Attrs = items
+
 	match, err := e.run(&st)
 
 	return match, st.debug.build(), err
