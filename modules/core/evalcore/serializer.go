@@ -7,10 +7,14 @@ import (
 )
 
 const (
-	// AnonymousAttribute, KeyAttribute and TargetingKeyAttribute are the names that [AttributeMap] sets from the
-	// context itself: they replace a custom attribute of the same name.
-	AnonymousAttribute    = "anonymous"
-	KeyAttribute          = "key"
+	// AnonymousAttribute is the name under which [AttributeMap] puts the anonymous status of the context; it replaces a
+	// custom attribute of the same name.
+	AnonymousAttribute = "anonymous"
+	// KeyAttribute is the name under which [AttributeMap] puts the targeting key; it replaces a custom attribute of the
+	// same name.
+	KeyAttribute = "key"
+	// TargetingKeyAttribute is the second name of the targeting key in [AttributeMap]; it replaces a custom attribute of
+	// the same name.
 	TargetingKeyAttribute = "targetingKey"
 
 	// reservedContextKeys is the room kept in the map of a context for the keys that are not custom ones.

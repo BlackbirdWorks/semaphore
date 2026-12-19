@@ -47,8 +47,12 @@ func TestPreparedContext_JSONLogicReservedNamesAreNotCustom(t *testing.T) {
 		{name: "deeply shared value", custom: hostileValue()},
 	}
 
+	reservedNames := []string{
+		evalcore.KeyAttribute, evalcore.TargetingKeyAttribute, evalcore.AnonymousAttribute,
+	}
+
 	for _, tt := range tests {
-		for _, reserved := range []string{evalcore.KeyAttribute, evalcore.TargetingKeyAttribute, evalcore.AnonymousAttribute} {
+		for _, reserved := range reservedNames {
 			t.Run(tt.name+"/"+reserved, func(t *testing.T) {
 				t.Parallel()
 
