@@ -343,13 +343,20 @@ func rememberNotLoaded(res *segmentResult, now time.Time) {
 }
 
 func (r *Resolver) report(
-	ctx context.Context, lookups []segment.Lookup, obs *CallObservation, accs *segAccs, err error, start time.Time, tally *Tally,
+	ctx context.Context,
+	lookups []segment.Lookup,
+	obs *CallObservation,
+	accs *segAccs,
+	err error,
+	start time.Time,
+	tally *Tally,
 ) {
 	for i := range lookups {
 		switch {
 		case lookups[i].State == segment.Unknown && lookups[i].Absent:
 			// a segment that does not exist, with missingKey unknown: the store is healthy, so it is not a failure
 			obs.Absent++
+
 			r.noteAbsent(ctx, lookups[i].Segment, true)
 		case lookups[i].State == segment.Unknown:
 			obs.Unknown++

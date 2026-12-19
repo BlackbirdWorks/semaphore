@@ -148,13 +148,13 @@ func TestE2E_MaxIDBytesReachesTheStoreProvider(t *testing.T) {
 	}
 
 	tests := []struct {
-		name      string
-		kind      string
-		layout    string
-		resolver  string
-		wantValue bool
 		// wantStatus is the reported segment status: nil, as the key is absent, for a healthy answer
 		wantStatus any
+		name       string
+		kind       string
+		layout     string
+		resolver   string
+		wantValue  bool
 	}{
 		{name: "valkey set default", kind: kindValkey, layout: layoutSet, wantValue: false, wantStatus: nil},
 		{name: "valkey set raised", kind: kindValkey, layout: layoutSet, resolver: raisedMaxLine, wantValue: true},

@@ -2,6 +2,7 @@ package resolver_test
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"sync/atomic"
 	"testing"
@@ -15,7 +16,10 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
-const absentRepeats = 1000
+const (
+	absentRepeats = 1000
+	segmentAttr   = "segment"
+)
 
 // switchStore answers from the provider that the test set last.
 type switchStore struct {
@@ -25,7 +29,11 @@ type switchStore struct {
 }
 
 func (s *switchStore) Contains(ctx context.Context, lookups []segment.Lookup) error {
-	return s.current.Load().Contains(ctx, lookups)
+	if err := s.current.Load().Contains(ctx, lookups); err != nil {
+		return fmt.Errorf("switch store: %w", err)
+	}
+
+	return nil
 }
 
 // TestResolver_AbsentSegment: a segment that does not exist and says missingKey unknown is Unknown and Absent (a
@@ -58,7 +66,7 @@ func TestResolver_AbsentSegment(t *testing.T) {
 	entries := logs.All()
 	require.Len(t, entries, 1, logs.Dump())
 	assert.Equal(t, slog.LevelWarn, entries[0].Level)
-	assert.Equal(t, map[string]any{"segment": segBeta}, entries[0].ContextMap())
+	assert.Equal(t, map[string]any{segmentAttr: segBeta}, entries[0].ContextMap())
 
 	store.current.Store(segment.NewMemoryProvider(map[string][]string{segBeta: {"alice"}}))
 
@@ -73,7 +81,7 @@ func TestResolver_AbsentSegment(t *testing.T) {
 	entries = logs.All()
 	require.Len(t, entries, 2, logs.Dump())
 	assert.Equal(t, slog.LevelInfo, entries[1].Level)
-	assert.Equal(t, map[string]any{"segment": segBeta}, entries[1].ContextMap())
+	assert.Equal(t, map[string]any{segmentAttr: segBeta}, entries[1].ContextMap())
 }
 
 // TestResolver_StoreFailureIsNotAbsent: a failed call leaves the lookups Unknown without Absent, so they stay a store

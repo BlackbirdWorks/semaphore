@@ -107,9 +107,9 @@ type segState struct {
 	joined         atomic.Uint64 // the lookups that joined the flight of another caller
 	notLoadedSkips atomic.Uint64 // the lookups not asked because the segment was found not loaded
 	existsBusy     bool          // an existence check of the segment is in flight (under mu)
+	absent         atomic.Bool   // the last answer of the store was "the segment does not exist" (the state change line)
 	followed       bool          // a version was installed for the segment and has not been forgotten (under mu)
 	oversize       OversizeLog   // the line about an id over the limit
-	absent         atomic.Bool   // the last answer of the store was "the segment does not exist" (the state change line)
 }
 
 // NormalizeID returns the key of an id under a normalization: the bytes that the relay looks up and that a writer must
@@ -170,28 +170,28 @@ func (s *segState) normalize(id string) (string, Reason) {
 // Resolver is a [segment.Provider] with a cache, coalescing and a breaker in front of another provider. It is safe
 // for concurrent use.
 type Resolver struct {
-	observer      Observer
-	stopErr       error
-	inner         atomic.Pointer[providerRef]
-	states        atomic.Pointer[map[string]*segState]
-	versionCursor atomic.Pointer[string]
-	stopDone      chan struct{}
-	wg            ctxwait.Group
-	firstStop     *shutdownbound.Bound
-	now           func() time.Time
-	opts          Options
-	maxID         int
-	maxOver       int
-	timeout       time.Duration
-	shutdownGrace time.Duration
-	overdue       atomic.Int64
+	observer       Observer
+	stopErr        error
+	inner          atomic.Pointer[providerRef]
+	states         atomic.Pointer[map[string]*segState]
+	versionCursor  atomic.Pointer[string]
+	stopDone       chan struct{}
+	wg             ctxwait.Group
+	firstStop      *shutdownbound.Bound
+	now            func() time.Time
+	opts           Options
+	maxID          int
+	maxOver        int
+	timeout        time.Duration
+	shutdownGrace  time.Duration
+	overdue        atomic.Int64
+	rawLimit       int
+	admit          sync.RWMutex
+	stopOnce       sync.Once
+	mu             sync.Mutex
+	panicking      atomic.Bool
 	absentSegments atomic.Int32 // the segments whose last answer was "does not exist" (state change lines)
-	rawLimit      int
-	admit         sync.RWMutex
-	stopOnce      sync.Once
-	mu            sync.Mutex
-	panicking     atomic.Bool
-	closed        bool
+	closed         bool
 }
 
 // New returns a Resolver in front of inner.

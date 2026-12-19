@@ -146,10 +146,10 @@ type Stats struct {
 // Counters is an [Observer] that counts with atomics. The zero value is ready to use.
 type Counters struct {
 	calls, lookups, hits, misses, coalesced, shorted, notLoaded, oversized, invalid, absent, unknown, failed atomic.Uint64
-	storeCalls, storeFailed                                                                          atomic.Uint64
-	opened, halfOpened, closed                                                                       atomic.Uint64
-	duration                                                                                         atomic.Int64
-	dist                                                                                             distribution
+	storeCalls, storeFailed                                                                                  atomic.Uint64
+	opened, halfOpened, closed                                                                               atomic.Uint64
+	duration                                                                                                 atomic.Int64
+	dist                                                                                                     distribution
 }
 
 // ObserveCall implements [Observer].
