@@ -81,6 +81,11 @@ func (f *FlagSet) encodeConfigMember(key string, flag *flagdef.InternalFlag) ([]
 		shown = &tracked
 	}
 
+	names, requires := f.SegmentUse(key)
+	if len(names) > 0 {
+		shown = shown.RefusedInProcess(flagdef.SegmentRefusal)
+	}
+
 	keyJSON, err := jsonv2.Marshal(key, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("encoding the flag key %q: %w", key, err)
@@ -91,7 +96,6 @@ func (f *FlagSet) encodeConfigMember(key string, flag *flagdef.InternalFlag) ([]
 		return nil, fmt.Errorf("encoding the flag %q: %w", key, err)
 	}
 
-	names, requires := f.SegmentUse(key)
 	if len(names) > 0 {
 		extra, extraErr := jsonv2.Marshal(
 			segmentsSuffix{Segments: names, RequiresServerEvaluation: requires},

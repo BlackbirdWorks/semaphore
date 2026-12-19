@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
@@ -15,6 +16,9 @@ import (
 type reloadStats struct {
 	setsCreated, setsUpdated, setsDeleted    int
 	flagsCreated, flagsUpdated, flagsDeleted int
+	// inProcessRefused is the number of flags, in the flag sets of the round, that the configuration route serves
+	// disabled to an in-process provider.
+	inProcessRefused int
 }
 
 // tally adds one rebuilt flag set, with the diff that [Engine.enqueue] computed for it, to the counts of the round.
@@ -28,9 +32,25 @@ func (stats *reloadStats) tally(item *Rebuilt, diff *notifier.DiffCache) {
 		stats.setsUpdated++
 	}
 
+	if item.New.State != StateWithdrawn {
+		stats.inProcessRefused += item.New.inProcessRefusedCount()
+	}
+
 	stats.flagsCreated += len(diff.Added)
 	stats.flagsUpdated += len(diff.Updated)
 	stats.flagsDeleted += len(diff.Deleted)
+}
+
+// logInProcessRefused says, once for an applied round, how many flags of the flag sets that round loaded the
+// configuration route serves disabled to an in-process provider (they use segments): a count only, no flag content.
+func (e *Engine) logInProcessRefused(ctx context.Context, stats reloadStats) {
+	if stats.inProcessRefused == 0 {
+		return
+	}
+
+	e.logger.LogAttrs(ctx, slog.LevelWarn,
+		"flags that use segments are served disabled to in-process providers; they are evaluated on the relay only",
+		slog.Int("flags", stats.inProcessRefused), slog.String("metadata", flagdef.MetadataInProcessRefused))
 }
 
 // objectCounts counts the source objects of a status by state, and the flags that were rejected in them.
