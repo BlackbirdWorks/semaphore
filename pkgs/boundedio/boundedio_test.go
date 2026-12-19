@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"testing/iotest"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -41,17 +42,56 @@ type failing struct{}
 
 func (failing) Read([]byte) (int, error) { return 0, errBroken }
 
+// chunkSteps are the sizes where the chunks of the read end: the first chunk holds 512 bytes and each next one is half
+// larger than the one before (256, 384, 576, 864, 1296), so the totals are 512, 768, 1152, 1728, 2592 and 3888.
+var chunkSteps = []int{512, 768, 1152, 1728, 2592, 3888}
+
+type readRow struct {
+	input   io.Reader
+	failure error
+	name    string
+	want    string
+	limit   int64
+	tooBig  bool
+}
+
+// chunkBoundaryRows are the rows of a body exactly at each growth step, one byte under and one byte over it, each read
+// with a limit that the body fits (its size), with a limit that it hits (one byte less) and with a large limit, the
+// stream ending on its own or together with its last bytes.
+func chunkBoundaryRows() []readRow {
+	var rows []readRow
+
+	for _, step := range chunkSteps {
+		for _, size := range []int{step - 1, step, step + 1} {
+			body := strings.Repeat("x", size)
+
+			for _, withEOF := range []bool{false, true} {
+				newInput := func() io.Reader {
+					if withEOF {
+						return iotest.DataErrReader(strings.NewReader(body))
+					}
+
+					return strings.NewReader(body)
+				}
+
+				label := fmt.Sprintf("%d bytes, end with data %t", size, withEOF)
+
+				rows = append(rows,
+					readRow{name: label + ", at the limit", input: newInput(), limit: int64(size), want: body},
+					readRow{name: label + ", one byte over the limit", input: newInput(), limit: int64(size - 1), tooBig: true},
+					readRow{name: label + ", far below the limit", input: newInput(), limit: math.MaxInt32, want: body},
+				)
+			}
+		}
+	}
+
+	return rows
+}
+
 func TestRead(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		input   io.Reader
-		failure error
-		name    string
-		want    string
-		limit   int64
-		tooBig  bool
-	}{
+	tests := []readRow{
 		{name: "empty", input: strings.NewReader(""), limit: 4},
 		{name: "below the limit", input: strings.NewReader(textABC), limit: 4, want: textABC},
 		{name: nameAtLimit, input: strings.NewReader(atLimit), limit: 4, want: atLimit},
@@ -61,6 +101,8 @@ func TestRead(t *testing.T) {
 		{name: "no limit in practice", input: strings.NewReader(textABC), limit: math.MaxInt64, want: textABC},
 		{name: nameReadError, input: failing{}, limit: 4, failure: errBroken},
 	}
+
+	tests = append(tests, chunkBoundaryRows()...)
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
