@@ -143,6 +143,7 @@ type Dispatcher struct {
 	dropDrain      atomic.Uint64
 	dropNotPublic  atomic.Uint64
 	dropPanic      atomic.Uint64
+	dropOversized  atomic.Uint64
 	// inflight counts the collectors between their check of closed and the end of their send.
 	inflight atomic.Int64
 	// mu guards the delivery of a batch (read) against the swap of the set (write).
@@ -186,34 +187,18 @@ func NewDispatcher(config *DispatcherConfig) *Dispatcher {
 
 // Collect hands the event to the exporters. It never blocks, takes no lock and does not allocate. It returns
 // true when the event was queued, and false when it was not: there is no exporter (nothing is counted), the
-// channel is full or the dispatcher is shut down (both are counted as drops). The event must not be changed
+// channel is full, the dispatcher is shut down or a field of the event is over its bound, see [exporter.WithinBounds]
+// (each of these is counted as a drop). The event must not be changed
 // after the call.
 func (d *Dispatcher) Collect(event Event) bool {
-	if d.exportersFor(event).Load() == 0 {
-		return false
-	}
+	return d.admit(event, exporter.WithinBounds)
+}
 
-	d.inflight.Add(1)
-
-	if d.closed.Load() {
-		d.inflight.Add(-1)
-		d.dropShutdown.Add(1)
-
-		return false
-	}
-
-	select {
-	case d.queue <- event:
-		d.inflight.Add(-1)
-		d.accepted.Add(1)
-
-		return true
-	default:
-		d.inflight.Add(-1)
-		d.dropFull.Add(1)
-
-		return false
-	}
+// CollectClient is [Dispatcher.Collect] for an event every field of which a client chose (the events of the data
+// collector): the variation, the version, the source and the value of a feature event are bounded too, see
+// [exporter.WithinClientBounds].
+func (d *Dispatcher) CollectClient(event Event) bool {
+	return d.admit(event, exporter.WithinClientBounds)
 }
 
 // DropNotPublic counts events that were refused before the queue: they came from a caller without an API key and their
@@ -298,6 +283,7 @@ func (d *Dispatcher) Status() Status {
 				Drain:      d.dropDrain.Load(),
 				NotPublic:  d.dropNotPublic.Load(),
 				Panic:      d.dropPanic.Load(),
+				Oversized:  d.dropOversized.Load(),
 			},
 		},
 		Exporters: make([]ExporterStatus, 0, len(names)),
@@ -355,6 +341,7 @@ func (e *nameEntry) readLocked(running []*managed) lockedRead {
 		if inst.name == e && !inst.finalized.Load() {
 			instHeld, instDrops := inst.queueHeld()
 			out.held += instHeld
+			out.heldBytes += uint64(max(inst.mgr.QueuedBytes(), 0))
 			instanceDrops += instDrops
 		}
 	}
@@ -366,7 +353,7 @@ func (e *nameEntry) readLocked(running []*managed) lockedRead {
 }
 
 // lockedRead is what [nameEntry.readLocked] reads.
-type lockedRead struct{ held, overflow, exported, drain uint64 }
+type lockedRead struct{ held, heldBytes, overflow, exported, drain uint64 }
 
 // status returns the cumulative state of the name; running are the instances that may still hold events.
 //
@@ -391,6 +378,7 @@ func (e *nameEntry) status(running []*managed) ExporterStatus {
 		Dropped: Drops{
 			Overflow: overflow, Drain: drain, BlockTimeout: blocked, RetryExhausted: exhausted, Skipped: skipped,
 		},
+		QueuedBytes:   read.heldBytes,
 		Handed:        handed,
 		Exported:      exported,
 		FlushFailures: stats.failures.Load(),
@@ -534,4 +522,39 @@ func (e *nameEntry) usageLost() int64 {
 	}
 
 	return lost
+}
+
+// admit queues the event when the check of its bounds passes.
+func (d *Dispatcher) admit(event Event, within func(exporter.ExportableEvent) bool) bool {
+	if d.exportersFor(event).Load() == 0 {
+		return false
+	}
+
+	if !within(event) {
+		d.dropOversized.Add(1)
+
+		return false
+	}
+
+	d.inflight.Add(1)
+
+	if d.closed.Load() {
+		d.inflight.Add(-1)
+		d.dropShutdown.Add(1)
+
+		return false
+	}
+
+	select {
+	case d.queue <- event:
+		d.inflight.Add(-1)
+		d.accepted.Add(1)
+
+		return true
+	default:
+		d.inflight.Add(-1)
+		d.dropFull.Add(1)
+
+		return false
+	}
 }

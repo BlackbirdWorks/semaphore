@@ -107,6 +107,7 @@ func (v *validator) serverSettings() {
 	}
 
 	v.collector(&server.Collector)
+	v.evaluation(&server.Evaluation)
 }
 
 // collector checks the limits of the data collector.

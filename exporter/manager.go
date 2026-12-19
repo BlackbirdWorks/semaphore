@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -32,6 +33,15 @@ const DefaultQueuedEventsFactor = 4
 // DefaultMinQueuedEvents is the floor of the default limit of queued events.
 const DefaultMinQueuedEvents = 50000
 
+// DefaultMaxBytes is the size of pending events that triggers a flush when [Config.MaxBytes] is zero (8 MiB).
+const DefaultMaxBytes int64 = 8 << 20
+
+// QueuedBytesFactor is the hard limit of the size of the events a manager keeps, as a multiple of the largest
+// MaxBytes of its exporters: the events pending for a flush, plus the batch that is being exported. Events past it are
+// dropped and counted, like the ones past the limit of the count, an event larger than the limit by itself too. It is
+// off when any exporter of the manager has a negative MaxBytes. See [Config.MaxBytes].
+const QueuedBytesFactor = 2
+
 // dropLogInterval is the minimum delay between two warnings about dropped events.
 const dropLogInterval = 10 * time.Second
 
@@ -44,6 +54,9 @@ type Manager[T ExportableEvent] interface {
 	// DroppedEvents is the number of events the manager had to drop because its queue was full (see
 	// Config.MaxQueuedEvents). A manager that drops none embeds [NoDrops].
 	DroppedEvents() int64
+	// QueuedBytes is the size of the events the queue holds and no exporter has taken (see [EventSize]; it is what the
+	// byte budget counts). A manager that does not measure its events embeds [NoDrops].
+	QueuedBytes() int64
 	Start()
 	// Stop stops taking flushes, waits for the flushes in progress and flushes what is queued one last time, all
 	// within ctx, then releases everything the manager started. When ctx ends first it cancels the flushes in
@@ -80,8 +93,12 @@ func AddEach[T ExportableEvent](m interface{ AddEvent(event T) }, events []T) {
 	}
 }
 
-// NoDrops is the default of the method DroppedEvents of [Manager] for a manager that never drops an event. Embed it.
+// NoDrops is the default of the methods DroppedEvents and QueuedBytes of [Manager] for a manager that never drops an
+// event and does not measure its events. Embed it.
 type NoDrops struct{}
+
+// QueuedBytes returns 0.
+func (NoDrops) QueuedBytes() int64 { return 0 }
 
 // DroppedEvents returns 0.
 func (NoDrops) DroppedEvents() int64 { return 0 }
@@ -182,8 +199,21 @@ func NewManager[T ExportableEvent](exporters []Config,
 
 	var maxQueued int64
 
+	// a copy: the caller's configuration keeps its zero, which is the default
+	exporters = slices.Clone(exporters)
 	limits := make([]int64, len(exporters))
-	for idx, exporter := range exporters {
+
+	for idx := range exporters {
+		exporter := &exporters[idx]
+		if exporter.MaxBytes == 0 {
+			exporter.MaxBytes = DefaultMaxBytes
+		}
+
+		if exporter.MaxBytes < 0 {
+			mgr.logger.Warn("the queue byte cap is off: the exporter has a negative MaxBytes",
+				slog.Int("exporter", idx), slog.String("exporterType", fmt.Sprintf("%T", exporter.Exporter)))
+		}
+
 		limit := exporter.MaxQueuedEvents
 		if limit == 0 {
 			maxEvents := exporter.MaxEventInMemory
@@ -198,7 +228,9 @@ func NewManager[T ExportableEvent](exporters []Config,
 		maxQueued = max(maxQueued, limit)
 	}
 
-	evStore := NewEventStoreWithLimit[T](exporterCleanQueueInterval, maxQueued, mgr.onDrop)
+	evStore := NewEventStoreWithByteLimit[T](
+		exporterCleanQueueInterval, maxQueued, queuedBytesLimit(exporters), mgr.onDrop,
+	)
 
 	mgr.slots = make([]consumerSlot[T], len(exporters))
 	for index, exporter := range exporters {
@@ -228,6 +260,23 @@ func NewManager[T ExportableEvent](exporters []Config,
 	mgr.workers.Go(mgr.reportDrops)
 
 	return mgr
+}
+
+// queuedBytesLimit is the hard limit of the size of what the shared store keeps: the largest of the limits of the
+// exporters, or none when an exporter turned its byte limit off (a negative MaxBytes): the store holds what that
+// exporter asks for, whatever a sibling has set. The MaxBytes of the exporters are set already.
+func queuedBytesLimit(exporters []Config) int64 {
+	var limit int64
+
+	for i := range exporters {
+		if exporters[i].MaxBytes < 0 {
+			return 0
+		}
+
+		limit = max(limit, exporters[i].MaxBytes*QueuedBytesFactor)
+	}
+
+	return limit
 }
 
 // initSettings sets up the options of the manager and the pause after a failed flush of each consumer.
@@ -285,6 +334,12 @@ func (m *exportManager[T]) reportDrops() {
 			return
 		}
 	}
+}
+
+// QueuedBytes returns the size of the events the queue holds: the budget the byte limit is measured on, an event held
+// for several exporters counted once.
+func (m *exportManager[T]) QueuedBytes() int64 {
+	return m.eventStore.HeldBytes()
 }
 
 // DroppedEvents returns the number of events dropped because the queue was full.

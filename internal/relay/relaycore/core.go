@@ -125,10 +125,10 @@ type Status struct {
 	Source SourceStatus `json:"source"`
 	// FlagSources is the status of the change source and of the flag data it feeds.
 	FlagSources FlagSourcesStatus `json:"flagSources"`
-	// Events is the status of the exporters and notifiers.
-	Events events.Status `json:"events"`
 	// Segments is the state of the dynamic segments: the stores, the served segments of each flag set, the counters.
 	Segments SegmentsStatus `json:"segments"`
+	// Events is the status of the exporters and notifiers.
+	Events events.Status `json:"events"`
 	// ShuttingDown is true from the first call of [Core.Shutdown].
 	ShuttingDown bool `json:"shuttingDown"`
 	// StartWaiting is true while a connection that says startup: wait has not finished its start-up check.
@@ -317,6 +317,9 @@ func (c *Core) DrainWindow() time.Duration { return c.events.DrainWindow() }
 // It reports whether the event was accepted. The event belongs to the exporters from the call: the caller must not
 // change it afterwards.
 func (c *Core) Collect(event events.Event) bool { return c.events.Collect(event) }
+
+// CollectClient hands an event of the data collector to the exporters: every field of it is the client's.
+func (c *Core) CollectClient(event events.Event) bool { return c.events.CollectClient(event) }
 
 // DropNotPublic counts the events of a caller without a key that were refused: their flag is not a public one.
 func (c *Core) DropNotPublic(count int) { c.events.DropNotPublic(count) }

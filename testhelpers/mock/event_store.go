@@ -93,5 +93,8 @@ func (e *implMockEventStore[T]) AddWhileRoom(data []T) int {
 // DroppedEvents is 0: the store drops nothing.
 func (*implMockEventStore[T]) DroppedEvents() int64 { return 0 }
 
+// HeldBytes is zero: the mock does not measure its events.
+func (*implMockEventStore[T]) HeldBytes() int64 { return 0 }
+
 // CleanQueue does nothing.
 func (*implMockEventStore[T]) CleanQueue() {}

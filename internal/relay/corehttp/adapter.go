@@ -45,6 +45,8 @@ type Source interface {
 	StatusSource
 	// Collect hands a feature event to the exporters.
 	Collect(event events.Event) bool
+	// CollectClient hands an event that a client chose in every field (the data collector) to the exporters.
+	CollectClient(event events.Event) bool
 	// DropNotPublic counts events refused for a flag that is not public.
 	DropNotPublic(count int)
 	// Refresh looks at the sources now.
@@ -57,8 +59,10 @@ type Adapter struct {
 	holder  *flagruntime.Holder
 	eval    *flagruntime.Evaluator
 	collect func(events.Event) bool
-	drop    func(int)
-	refresh func(context.Context) (relaycore.RefreshResult, error)
+	// collectClient is collect for the events of the data collector.
+	collectClient func(events.Event) bool
+	drop          func(int)
+	refresh       func(context.Context) (relaycore.RefreshResult, error)
 	// table is the flag set views of the runtime that was last served: a view is made once per flag set, so
 	// resolving a key does not allocate.
 	table atomic.Pointer[viewTable]
@@ -86,11 +90,12 @@ var (
 // NewAdapter returns the adapter of a core.
 func NewAdapter(src Source) *Adapter {
 	adapter := &Adapter{
-		holder:  src.Holder(),
-		eval:    src.Evaluator(),
-		collect: src.Collect,
-		drop:    src.DropNotPublic,
-		refresh: src.Refresh,
+		holder:        src.Holder(),
+		eval:          src.Evaluator(),
+		collect:       src.Collect,
+		collectClient: src.CollectClient,
+		drop:          src.DropNotPublic,
+		refresh:       src.Refresh,
 	}
 
 	// the views of a runtime are made when it is stored, not by the first request that keys into it: until then the
@@ -503,15 +508,19 @@ func (v *view) GetEvaluationContextEnrichment() map[string]any {
 }
 
 // CollectEventData hands the event to the exporters; a full queue drops it, see [view.AcceptEventData].
-func (v *view) CollectEventData(event *exporter.FeatureEvent) { v.adapter.collect(event) }
+func (v *view) CollectEventData(event *exporter.FeatureEvent) {
+	v.adapter.collectClient(event)
+}
 
 // AcceptEventData hands the event to the exporters and reports whether their queue took it.
-func (v *view) AcceptEventData(event *exporter.FeatureEvent) bool { return v.adapter.collect(event) }
+func (v *view) AcceptEventData(event *exporter.FeatureEvent) bool {
+	return v.adapter.collectClient(event)
+}
 
 // AcceptTrackingEventData hands the event to the exporters of event type tracking and reports whether their queue took
 // it.
 func (v *view) AcceptTrackingEventData(event *exporter.TrackingEvent) bool {
-	return v.adapter.collect(event)
+	return v.adapter.collectClient(event)
 }
 
 // FlagChange returns the hashes of the flags, computed once for the flag set. The map is shared: read it only.
@@ -579,7 +588,9 @@ func (v *view) EncodedValue(flagKey, variation string) flagstate.EncodedValue {
 }
 
 // CollectTrackingEventData hands the event to the exporters of event type tracking; the others never get it.
-func (v *view) CollectTrackingEventData(event *exporter.TrackingEvent) { v.adapter.collect(event) }
+func (v *view) CollectTrackingEventData(event *exporter.TrackingEvent) {
+	v.adapter.collectClient(event)
+}
 
 // ForceRefresh is false: a core follows its flag sources by polling and does not refresh on request.
 func (*view) ForceRefresh() bool { return false }
