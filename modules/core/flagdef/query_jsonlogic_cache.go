@@ -111,10 +111,10 @@ type jsonDataMemo struct {
 	ok   bool
 }
 
-// get returns the JSON form of attrs, which must be the same map at every call, and false when only a real round
-// trip can tell.
-func (m *jsonDataMemo) get(attrs func() map[string]any) (any, bool) {
-	m.once.Do(func() { m.data, m.ok = asJSONData(attrs(), 0) })
+// getFrom returns the JSON form of the parts of a context, which must be the same at every call, converted in one pass
+// without the map of the queries; it is false when only a real round trip can read the values.
+func (m *jsonDataMemo) getFrom(custom map[string]any, key string, anonymous bool) (any, bool) {
+	m.once.Do(func() { m.data, m.ok = asJSONAttributes(custom, key, anonymous) })
 
 	return m.data, m.ok
 }
