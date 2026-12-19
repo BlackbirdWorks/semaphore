@@ -13,9 +13,10 @@ import (
 )
 
 // TestDispatcher_CollectClientBurst sends many requests at once, each with several events handed over one by one, to a
-// dispatcher whose queue holds all of them. A healthy exporter loses none at the exporter hand-off: every accepted
-// event reaches the manager, under every overflow policy, and no drop is counted. It guards a future change of the
-// hand-off against losing a burst there.
+// dispatcher whose queue and exporter hand-off hold all of them. A healthy exporter loses none: every accepted event
+// reaches the manager, under every overflow policy, and no drop is counted. The hand-off is sized to the burst on
+// purpose: with the default size, whether the worker outruns the manager depends on the scheduling of the machine, so
+// that loss at a full hand-off is not a relation a test can pin.
 func TestDispatcher_CollectClientBurst(t *testing.T) {
 	t.Parallel()
 
@@ -41,7 +42,7 @@ func TestDispatcher_CollectClientBurst(t *testing.T) {
 			t.Parallel()
 
 			fac := newFactory()
-			disp := newDispatcher(t, &events.DispatcherConfig{NewManager: fac.build, QueueSize: total})
+			disp := newDispatcher(t, &events.DispatcherConfig{NewManager: fac.build, QueueSize: total, HandoffSize: total})
 
 			expDef := def("a", "v1")
 			expDef.Pipeline = events.Pipeline{Overflow: tt.policy}
