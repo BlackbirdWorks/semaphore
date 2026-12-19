@@ -273,8 +273,8 @@ func TestHandle_Bind(t *testing.T) {
 	tests := []struct {
 		name string
 		body string
-		def  segmentruntime.BoundDefinition
 		want keyOf
+		def  segmentruntime.BoundDefinition
 	}{
 		{
 			name: "a lookup segment is read by its member key",
@@ -451,8 +451,8 @@ func TestKind_Dial_DAX(t *testing.T) {
 		wantDialError error
 		name          string
 		body          string
-		def           segmentruntime.BoundDefinition
 		wantDaxNames  []string
+		def           segmentruntime.BoundDefinition
 		wantPlain     int
 		wantAccel     int
 	}{

@@ -58,8 +58,8 @@ A segment is either a set (default) or one key per member.
 - The default prefix is `semaphore:segment:` (the `keyPrefix` of the connection).
 - A segment that is not defined is never looked up. A flag cannot choose a key.
 - With the `keys` layout an empty id is not looked up (it stays unknown).
-- Members are compared byte for byte. A `snapshot` segment (the default) never changes the id: load the members as the
-  callers send the ids.
+- Members are compared byte for byte. A `snapshot` segment (the default) finds a member stored exactly as the caller
+  sends the id, and also one stored in the normalised form (what the writer SDK and the CLI store).
 - A `lookup` segment can trim and lower the id before the lookup: set `segments.resolver.default.normalize: trimLower`
   (see the [`segments`](../relay-proxy/bootstrap-config.md#segments) section) and load the members trimmed and lowered
   too.

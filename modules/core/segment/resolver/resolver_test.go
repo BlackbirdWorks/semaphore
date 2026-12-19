@@ -165,12 +165,12 @@ func TestContainsCaching(t *testing.T) {
 			wantCalls: [][]string{{callAlice}},
 		},
 		{
-			name: "an id that trims to nothing is not asked",
+			name: "an id that trims to nothing is not asked and is not a member",
 			opts: &resolver.Options{
 				Segments: map[string]resolver.SegmentOptions{segBeta: {Normalize: resolver.NormalizeTrimLower}},
 			},
 			steps: []step{
-				{lookups: []segment.Lookup{lk(segBeta, "  \t")}, wantStates: []segment.State{segment.Unknown}},
+				{lookups: []segment.Lookup{lk(segBeta, "  \t")}, wantStates: []segment.State{segment.NotMember}},
 			},
 			wantCalls: [][]string{},
 		},
