@@ -12,5 +12,7 @@ import (
 func TestRunReadBack_ValkeyServer(t *testing.T) {
 	t.Parallel()
 
-	runValkeyReadBack(t, segmenttest.StartServer(t, segmenttest.ValkeyImage).ValkeyOption())
+	option := segmenttest.StartServer(t, segmenttest.ValkeyImage).ValkeyOption()
+
+	runValkeyReadBack(t, &option)
 }

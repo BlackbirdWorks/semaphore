@@ -35,7 +35,8 @@ func (r *valkeyReadBack) Contains(ctx context.Context, ids ...string) ([]bool, e
 		lookups[i] = segment.Lookup{Segment: r.name, ID: id}
 	}
 
-	if err := r.resolver.Contains(ctx, lookups); err != nil {
+	err := r.resolver.Contains(ctx, lookups)
+	if err != nil {
 		return nil, fmt.Errorf("contains: %w", err)
 	}
 
@@ -77,19 +78,19 @@ func TestRunReadBack_Valkey(t *testing.T) {
 
 	srv := admintest.StartStub(t, false)
 
-	runValkeyReadBack(t, valkey.ClientOption{
-		InitAddress: []string{srv.Addr()}, ForceSingleClient: true, DisableCache: true,
-	})
+	option := valkey.ClientOption{InitAddress: []string{srv.Addr()}, ForceSingleClient: true, DisableCache: true}
+
+	runValkeyReadBack(t, &option)
 }
 
 // runValkeyReadBack runs the rows against the server that the option names.
-func runValkeyReadBack(t *testing.T, option valkey.ClientOption) {
+func runValkeyReadBack(t *testing.T, option *valkey.ClientOption) {
 	t.Helper()
 
 	segmentstest.RunReadBack(t, func(t *testing.T) (store.Store, func(segmentstest.ReadBackSpec) segmentstest.ReadBack) {
 		t.Helper()
 
-		client, err := valkey.NewClient(option)
+		client, err := valkey.NewClient(*option)
 		require.NoError(t, err)
 		t.Cleanup(client.Close)
 

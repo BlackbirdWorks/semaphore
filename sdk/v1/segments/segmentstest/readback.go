@@ -37,33 +37,36 @@ type ReadBack interface {
 // ReadBackRig is a store with a writer side and a relay side. It is called once for each row.
 type ReadBackRig func(t *testing.T) (writerSide store.Store, relaySide func(spec ReadBackSpec) ReadBack)
 
-const readBackMaxID = 8
+const (
+	readBackMaxID = 8
+	readBackAlice = "alice"
+)
 
 type readBackRow struct {
 	name string
 	// seed is written with Set first, then remove with Remove.
 	seed   []string
 	remove []string
-	// empty replaces the members by none, as the last step.
-	empty bool
 
 	// the answers of the relay
 	wantMembers     []string
 	wantFound       []string
 	wantAbsent      []string
 	wantRejectedBig int64
+	// empty replaces the members by none, as the last step.
+	empty bool
 }
 
 func readBackRows() []readBackRow {
 	return []readBackRow{
 		{
 			name: "members written are read back, normalised", seed: []string{" Alice ", "BOB"},
-			wantMembers: []string{"alice", "bob"}, wantFound: []string{"alice", "  ALICE ", "bob"},
+			wantMembers: []string{readBackAlice, "bob"}, wantFound: []string{readBackAlice, "  ALICE ", "bob"},
 			wantAbsent: []string{"carol"},
 		},
 		{
-			name: "a removed member is absent", seed: []string{"alice", "bob"}, remove: []string{"bob"},
-			wantMembers: []string{"alice"}, wantFound: []string{"alice"}, wantAbsent: []string{"bob"},
+			name: "a removed member is absent", seed: []string{readBackAlice, "bob"}, remove: []string{"bob"},
+			wantMembers: []string{readBackAlice}, wantFound: []string{readBackAlice}, wantAbsent: []string{"bob"},
 		},
 		{
 			name: "an over-long id is refused by the one length rule", seed: []string{"ok", "abcdefghi", "  ABCDEFGH  "},
@@ -71,8 +74,8 @@ func readBackRows() []readBackRow {
 			wantAbsent: []string{"abcdefghi", "  ABCDEFGHI  "}, wantRejectedBig: 1,
 		},
 		{
-			name: "an empty set has no member", seed: []string{"alice"}, empty: true,
-			wantMembers: nil, wantAbsent: []string{"alice"},
+			name: "an empty set has no member", seed: []string{readBackAlice}, empty: true,
+			wantMembers: nil, wantAbsent: []string{readBackAlice},
 		},
 	}
 }
@@ -95,15 +98,18 @@ func RunReadBack(t *testing.T, rig ReadBackRig) {
 		{name: "lookup keys", mode: segments.ModeLookup, layout: segments.LayoutKeys},
 	}
 
-	for s, shape := range layouts {
+	for shapeNo, shape := range layouts {
 		t.Run(shape.name, func(t *testing.T) {
 			t.Parallel()
 
-			for i, row := range readBackRows() {
+			rows := readBackRows()
+			for i := range rows {
+				row := &rows[i]
+
 				t.Run(row.name, func(t *testing.T) {
 					t.Parallel()
 
-					runReadBackRow(t, rig, &row, shape.mode, shape.layout, "rb-"+strconv.Itoa(s)+"-"+strconv.Itoa(i))
+					runReadBackRow(t, rig, row, shape.mode, shape.layout, "rb-"+strconv.Itoa(shapeNo)+"-"+strconv.Itoa(i))
 				})
 			}
 		})

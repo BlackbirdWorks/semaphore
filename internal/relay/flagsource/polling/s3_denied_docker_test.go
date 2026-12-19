@@ -29,10 +29,10 @@ import (
 // switchedS3 is a proxy in front of the emulator that answers 403 with an S3 error code while denied is set, and
 // forwards every request while it is not: the credentials or the bucket policy of the emulator side changed.
 type switchedS3 struct {
-	url    string
-	denied atomic.Bool
 	// refusals gets a signal for each request that was refused (full: the signal is dropped).
 	refusals chan struct{}
+	url      string
+	denied   atomic.Bool
 }
 
 func startSwitchedS3(t *testing.T, target, code string) *switchedS3 {
@@ -41,12 +41,12 @@ func startSwitchedS3(t *testing.T, target, code string) *switchedS3 {
 	upstream, err := url.Parse(target)
 	require.NoError(t, err)
 
-	sw := &switchedS3{refusals: make(chan struct{}, 16)}
+	wire := &switchedS3{refusals: make(chan struct{}, 16)}
 	proxy := httputil.NewSingleHostReverseProxy(upstream)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if sw.denied.Load() {
+		if wire.denied.Load() {
 			select {
-			case sw.refusals <- struct{}{}:
+			case wire.refusals <- struct{}{}:
 			default:
 			}
 
@@ -61,24 +61,24 @@ func startSwitchedS3(t *testing.T, target, code string) *switchedS3 {
 	}))
 	t.Cleanup(srv.Close)
 
-	sw.url = srv.URL
+	wire.url = srv.URL
 
-	return sw
+	return wire
 }
 
 // logSink is a log handler target that keeps the text of the lines.
 type logSink struct {
-	mu    sync.Mutex
 	lines []string
+	mu    sync.Mutex
 }
 
-func (l *logSink) Write(p []byte) (int, error) {
+func (l *logSink) Write(line []byte) (int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 
-	l.lines = append(l.lines, string(p))
+	l.lines = append(l.lines, string(line))
 
-	return len(p), nil
+	return len(line), nil
 }
 
 func (l *logSink) snapshot() []string {
@@ -89,7 +89,7 @@ func (l *logSink) snapshot() []string {
 }
 
 // next returns the next event of the stream, or fails the test when the run ended or the safety bound passed.
-func next(t *testing.T, ctx context.Context, events <-chan flagsource.Event) flagsource.Event {
+func next(ctx context.Context, t *testing.T, events <-chan flagsource.Event) flagsource.Event {
 	t.Helper()
 
 	select {
@@ -154,9 +154,9 @@ func TestSource_Run_S3RefusedThenAcceptedLoadsAtTheNextPass(t *testing.T) {
 			go func() { done <- src.Run(ctx, events) }()
 
 			// the first pass ends with the place not listed, never a set; a repeated failure sends no other event
-			ev := next(t, ctx, events)
-			require.Equal(t, flagsource.KindPass, ev.Kind)
-			require.Len(t, ev.Incomplete, 1)
+			first := next(ctx, t, events)
+			require.Equal(t, flagsource.KindPass, first.Kind)
+			require.Len(t, first.Incomplete, 1)
 
 			// and the source asks again by itself: three refused requests are three passes
 			for range 3 {
@@ -171,42 +171,65 @@ func TestSource_Run_S3RefusedThenAcceptedLoadsAtTheNextPass(t *testing.T) {
 
 			wire.denied.Store(false)
 
-			var set flagsource.Event
-
-			for set.Kind != flagsource.KindSet {
-				set = next(t, ctx, events)
-				require.NotEqual(t, flagsource.KindUnreadable, set.Kind)
-			}
-
-			assert.Equal(t, setA, string(set.Bytes))
+			assert.Equal(t, setA, string(untilSet(ctx, t, events).Bytes))
 
 			// the pass that loaded the set ends, and the next one is clean: the failure and its line are cleared
-			for range 2 {
-				for next(t, ctx, events).Kind != flagsource.KindPass {
-				}
-			}
+			untilPasses(ctx, t, events, 2)
 
 			assert.Empty(t, src.Stats().LastError)
 
 			cancel()
 			require.NoError(t, <-done)
 
-			var failed, recovered int
-
-			for _, line := range sink.snapshot() {
-				assert.NotContains(t, line, gopherstack.AccessKey)
-				assert.NotContains(t, line, gopherstack.SecretKey)
-
-				switch {
-				case strings.Contains(line, "the pass failed"):
-					failed++
-				case strings.Contains(line, "flag source recovered"):
-					recovered++
-				}
-			}
+			failed, recovered := countLines(t, sink.snapshot())
 
 			assert.Equal(t, 1, failed, "one warn line for the refusal, not one per pass")
 			assert.Equal(t, 1, recovered, "one info line when it recovers")
 		})
 	}
+}
+
+// untilSet reads events until the flag set arrives; a set that is unreadable fails the test.
+func untilSet(ctx context.Context, t *testing.T, events <-chan flagsource.Event) flagsource.Event {
+	t.Helper()
+
+	for {
+		ev := next(ctx, t, events)
+		require.NotEqual(t, flagsource.KindUnreadable, ev.Kind)
+
+		if ev.Kind == flagsource.KindSet {
+			return ev
+		}
+	}
+}
+
+// untilPasses reads events until count passes have ended.
+func untilPasses(ctx context.Context, t *testing.T, events <-chan flagsource.Event, count int) {
+	t.Helper()
+
+	for ended := 0; ended < count; {
+		if next(ctx, t, events).Kind == flagsource.KindPass {
+			ended++
+		}
+	}
+}
+
+// countLines counts the warn lines of a failed pass and the info lines of a recovery, and checks that no line carries
+// a credential.
+func countLines(t *testing.T, lines []string) (failed, recovered int) {
+	t.Helper()
+
+	for _, line := range lines {
+		assert.NotContains(t, line, gopherstack.AccessKey)
+		assert.NotContains(t, line, gopherstack.SecretKey)
+
+		switch {
+		case strings.Contains(line, "the pass failed"):
+			failed++
+		case strings.Contains(line, "flag source recovered"):
+			recovered++
+		}
+	}
+
+	return failed, recovered
 }
