@@ -42,7 +42,8 @@ func newDescs() descs {
 	return descs{
 		lookups: prometheus.NewDesc(MetricLookups,
 			"Segment membership lookups by connection and how the resolver answered them (hit, miss and coalesced "+
-				"are the cache outcomes; oversized is an id over segments.resolver.maxIdBytes, answered not a member).",
+				"are the cache outcomes; oversized is an id over segments.resolver.maxIdBytes, answered not a member; absent "+
+				"is a segment that does not exist under missingKey unknown, a healthy answer).",
 			[]string{labelConnection, labelResult}, nil),
 		duration: prometheus.NewDesc(MetricDuration,
 			"Duration of the calls of the resolvers of a connection (one call is one batch of lookups).",

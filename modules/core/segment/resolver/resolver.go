@@ -880,6 +880,10 @@ func (r *Resolver) prepare(
 		acc := accs.of(lookups[i].Segment)
 		acc.lookups++
 
+		// the answer of this call only: a Lookup that is reused starts with nothing from the call before
+		lookups[i].State = segment.Unknown
+		lookups[i].Absent = false
+
 		key, reason, tooLong := sst.normalize(lookups[i].ID, r.maxID)
 		if tooLong {
 			lookups[i].State = r.refuseOversized(ctx, sst, obs, acc, len(lookups[i].ID))

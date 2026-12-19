@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -105,4 +106,27 @@ func TestResolver_StoreFailureIsNotAbsent(t *testing.T) {
 	assert.False(t, lookups[0].Absent)
 	assert.Zero(t, rec.Snapshot().Absent)
 	assert.Empty(t, logs.All(), logs.Dump())
+}
+
+// A Lookup that a caller reuses starts every call without the answer of the call before: a stale Absent and a stale
+// State do not survive a call that times out, and the error is returned.
+func TestResolver_ReusedLookupIsClearedByAFailingCall(t *testing.T) {
+	t.Parallel()
+
+	store := deafStore(t)
+	res := newResolver(t, store, &resolver.Options{
+		CallTimeout: time.Nanosecond,
+		MaxOverdue:  100,
+		Segments:    map[string]resolver.SegmentOptions{segBeta: {NoCache: true}},
+	})
+
+	lookups := []segment.Lookup{{Segment: segBeta, ID: "a", State: segment.Member, Absent: true}}
+
+	err := res.Contains(context.Background(), lookups)
+
+	require.ErrorIs(t, err, resolver.ErrWaiting)
+	assert.False(t, lookups[0].Absent, "a stale Absent does not survive a failing call")
+	assert.Equal(t, segment.Unknown, lookups[0].State)
+
+	awaitEntered(t, store.entered, store.gate)
 }
