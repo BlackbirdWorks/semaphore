@@ -46,7 +46,7 @@ serves the admin API, the OpenFeature manifest, `/health`, `/info`, `/metrics`, 
 See [endpoints](endpoints.md) and [probes](probes.md).
 
 - Every request needs a key. A flag set key routes to its flag set.
-- An admin key answers `403` on the OFREP endpoints and `400` on the others.
+- An admin key answers `401` on every client route, as an unknown key does. It opens the admin API only.
 - A key that is both an admin key and a flag set key is neither: it answers `401` and the flag set reports
   `admin-key-collision`.
 - An unknown key or the key of a removed flag set answers `401`. A refusal is cheap and bounded, see
