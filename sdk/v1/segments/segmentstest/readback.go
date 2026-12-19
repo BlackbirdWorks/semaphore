@@ -35,11 +35,15 @@ type ReadBack interface {
 }
 
 // ReadBackRig is a store with a writer side and a relay side. It is called once for each row.
-type ReadBackRig func(t *testing.T) (writerSide store.Store, relaySide func(spec ReadBackSpec) ReadBack)
+type ReadBackRig func(t *testing.T) (writerSide store.Store, relaySide RelaySide)
+
+// RelaySide makes the relay-side reader of one segment.
+type RelaySide func(spec ReadBackSpec) ReadBack
 
 const (
 	readBackMaxID = 8
 	readBackAlice = "alice"
+	readBackBob   = "bob"
 )
 
 type readBackRow struct {
@@ -61,15 +65,16 @@ func readBackRows() []readBackRow {
 	return []readBackRow{
 		{
 			name: "members written are read back, normalised", seed: []string{" Alice ", "BOB"},
-			wantMembers: []string{readBackAlice, "bob"}, wantFound: []string{readBackAlice, "  ALICE ", "bob"},
+			wantMembers: []string{readBackAlice, readBackBob}, wantFound: []string{readBackAlice, "  ALICE ", readBackBob},
 			wantAbsent: []string{"carol"},
 		},
 		{
-			name: "a removed member is absent", seed: []string{readBackAlice, "bob"}, remove: []string{"bob"},
-			wantMembers: []string{readBackAlice}, wantFound: []string{readBackAlice}, wantAbsent: []string{"bob"},
+			name: "a removed member is absent", seed: []string{readBackAlice, readBackBob}, remove: []string{readBackBob},
+			wantMembers: []string{readBackAlice}, wantFound: []string{readBackAlice}, wantAbsent: []string{readBackBob},
 		},
 		{
-			name: "an over-long id is refused by the one length rule", seed: []string{"ok", "abcdefghi", "  ABCDEFGH  "},
+			name:        "an over-long id is refused by the one length rule",
+			seed:        []string{"ok", "abcdefghi", "  ABCDEFGH  "},
 			wantMembers: []string{"abcdefgh", "ok"}, wantFound: []string{"ok", " ABCDEFGH ", "abcdefgh"},
 			wantAbsent: []string{"abcdefghi", "  ABCDEFGHI  "}, wantRejectedBig: 1,
 		},

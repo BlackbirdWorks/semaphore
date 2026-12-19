@@ -87,7 +87,7 @@ func TestRunReadBack_Valkey(t *testing.T) {
 func runValkeyReadBack(t *testing.T, option *valkey.ClientOption) {
 	t.Helper()
 
-	segmentstest.RunReadBack(t, func(t *testing.T) (store.Store, func(segmentstest.ReadBackSpec) segmentstest.ReadBack) {
+	segmentstest.RunReadBack(t, func(t *testing.T) (store.Store, segmentstest.RelaySide) {
 		t.Helper()
 
 		client, err := valkey.NewClient(*option)

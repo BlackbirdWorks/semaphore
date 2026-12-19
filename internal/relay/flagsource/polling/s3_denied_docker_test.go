@@ -216,8 +216,10 @@ func untilPasses(ctx context.Context, t *testing.T, events <-chan flagsource.Eve
 
 // countLines counts the warn lines of a failed pass and the info lines of a recovery, and checks that no line carries
 // a credential.
-func countLines(t *testing.T, lines []string) (failed, recovered int) {
+func countLines(t *testing.T, lines []string) (int, int) {
 	t.Helper()
+
+	var failed, recovered int
 
 	for _, line := range lines {
 		assert.NotContains(t, line, gopherstack.AccessKey)
