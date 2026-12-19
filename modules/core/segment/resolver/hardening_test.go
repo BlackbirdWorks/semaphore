@@ -232,6 +232,21 @@ func TestIDsThatCannotBeLookedUp(t *testing.T) {
 			wantInvalid: 2,
 		},
 		{
+			name:        "trimLower answers white space as not a member and does not send it",
+			opts:        &resolver.Options{Segments: trim},
+			ids:         []string{"  ", "\t", idAlice},
+			wantStates:  []segment.State{segment.NotMember, segment.NotMember, segment.Member},
+			wantCalls:   [][]string{{callAlice}},
+			wantInvalid: 2,
+		},
+		{
+			name:       "without normalisation white space is an id like another",
+			opts:       &resolver.Options{},
+			ids:        []string{"  "},
+			wantStates: []segment.State{segment.NotMember},
+			wantCalls:  [][]string{{"beta:  "}},
+		},
+		{
 			name:       "without normalisation an id that is not UTF-8 is an id like another",
 			opts:       &resolver.Options{},
 			ids:        []string{"\xff"},

@@ -201,18 +201,31 @@ type normalized struct {
 	norm resolver.Normalization
 }
 
-// Answer implements [segment.Live]. It does not allocate for an id that the normalization leaves as it is, and it asks
-// the set a second time only for a miss of an id that the normalization changed.
+// either is a [segment.Live] that can ask for one id in two forms against one held set.
+type either interface {
+	AnswerEither(first, second string) (segment.State, segment.Status)
+}
+
+// Answer implements [segment.Live]. An id that names no member (invalid UTF-8, or empty after the normalization, and
+// the empty id under trimLower) is not a member with a healthy status, whatever the state of the held set: the relay
+// refuses it and the set is not asked. For any other id, a set that can answer both forms ([either], the snapshot
+// holder) answers them from one generation. It does not allocate for an id that the normalization leaves as it is.
 func (n normalized) Answer(id string) (segment.State, segment.Status) {
 	key, ok := resolver.NormalizeID(n.norm, id)
-	if !ok || key == "" && id != "" {
-		_, status := n.live.Answer("")
+	if !ok || key == "" && (id != "" || n.norm == resolver.NormalizeTrimLower) {
+		return segment.NotMember, segment.StatusHealthy
+	}
 
-		return segment.NotMember, status
+	if key == id {
+		return n.live.Answer(id)
+	}
+
+	if both, can := n.live.(either); can {
+		return both.AnswerEither(key, id)
 	}
 
 	state, status := n.live.Answer(key)
-	if state != segment.NotMember || key == id {
+	if state != segment.NotMember {
 		return state, status
 	}
 
