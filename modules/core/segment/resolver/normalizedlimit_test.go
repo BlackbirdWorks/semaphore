@@ -17,7 +17,10 @@ import (
 func TestResolver_LimitCountsTheNormalisedID(t *testing.T) {
 	t.Parallel()
 
-	const limit = 8
+	const (
+		limit  = 8
+		stored8 = "abcdefgh"
+	)
 
 	pad := strings.Repeat(" ", 5*limit)
 	kelvin := "K" // lowers to "k": 3 bytes become 1
@@ -33,11 +36,11 @@ func TestResolver_LimitCountsTheNormalisedID(t *testing.T) {
 	}{
 		{
 			name: "trimLower, padded id at the limit", normalize: resolver.NormalizeTrimLower,
-			stored: "abcdefgh", id: pad + "AbcdefgH" + pad, wantState: segment.Member, wantStoreCalls: 1,
+			stored: stored8, id: pad + "AbcdefgH" + pad, wantState: segment.Member, wantStoreCalls: 1,
 		},
 		{
 			name: "none, the same padded id counts raw", normalize: resolver.NormalizeNone,
-			stored: "abcdefgh", id: pad + "abcdefgh" + pad, wantState: segment.NotMember, wantOversized: 1,
+			stored: stored8, id: pad + stored8 + pad, wantState: segment.NotMember, wantOversized: 1,
 		},
 		{
 			name: "trimLower, multi-byte id at the limit", normalize: resolver.NormalizeTrimLower,
@@ -49,7 +52,7 @@ func TestResolver_LimitCountsTheNormalisedID(t *testing.T) {
 		},
 		{
 			name: "trimLower, one byte over", normalize: resolver.NormalizeTrimLower,
-			stored: "abcdefgh", id: pad + "abcdefghi" + pad, wantState: segment.NotMember, wantOversized: 1,
+			stored: stored8, id: pad + "abcdefghi" + pad, wantState: segment.NotMember, wantOversized: 1,
 		},
 		{
 			name: "trimLower, lowering shrinks the id to the limit", normalize: resolver.NormalizeTrimLower,
@@ -57,7 +60,7 @@ func TestResolver_LimitCountsTheNormalisedID(t *testing.T) {
 		},
 		{
 			name: "trimLower, lowering grows the id over the limit", normalize: resolver.NormalizeTrimLower,
-			stored: "abcdefgh", id: strings.Repeat("Ⱥ", 3), wantState: segment.NotMember, wantOversized: 1,
+			stored: stored8, id: strings.Repeat("Ⱥ", 3), wantState: segment.NotMember, wantOversized: 1,
 		},
 	}
 
@@ -90,21 +93,24 @@ func TestKeyWithin(t *testing.T) {
 	t.Parallel()
 
 	pad := strings.Repeat(" ", 40)
+	lower := resolver.NormalizeTrimLower
 
 	tests := []struct {
 		name        string
-		normalize   resolver.Normalization
 		id          string
-		maxID       int
 		wantKey     string
+		normalize   resolver.Normalization
+		maxID       int
 		wantOK      bool
 		wantTooLong bool
 	}{
-		{name: "padded, trimLower", normalize: resolver.NormalizeTrimLower, id: pad + "Abc" + pad, maxID: 3, wantKey: "abc", wantOK: true},
-		{name: "padded, none", normalize: resolver.NormalizeNone, id: pad + "abc" + pad, maxID: 3, wantOK: true, wantTooLong: true},
-		{name: "padded over the limit", normalize: resolver.NormalizeTrimLower, id: pad + "abcd" + pad, maxID: 3, wantOK: true, wantTooLong: true},
-		{name: "no limit", normalize: resolver.NormalizeTrimLower, id: pad + "Abcd" + pad, wantKey: "abcd", wantOK: true},
-		{name: "invalid UTF-8", normalize: resolver.NormalizeTrimLower, id: "\xff", maxID: 3},
+		{name: "padded, trimLower", normalize: lower, id: pad + "Abc" + pad, maxID: 3, wantKey: "abc", wantOK: true},
+		{name: "padded, none", normalize: resolver.NormalizeNone, id: pad + "abc" + pad, maxID: 3, wantOK: true,
+			wantTooLong: true},
+		{name: "padded over the limit", normalize: lower, id: pad + "abcd" + pad, maxID: 3, wantOK: true,
+			wantTooLong: true},
+		{name: "no limit", normalize: lower, id: pad + "Abcd" + pad, wantKey: "abcd", wantOK: true},
+		{name: "invalid UTF-8", normalize: lower, id: "\xff", maxID: 3},
 	}
 
 	for _, tt := range tests {

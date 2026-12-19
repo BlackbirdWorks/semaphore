@@ -14,8 +14,8 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 )
 
-// TestSnapshotLookup_LimitCountsTheNormalisedID: a snapshot segment applies the rule of the writers (resolver.KeyWithin):
-// the length that counts against maxIdBytes is the normalised one. An id padded with blanks that the writer stores is
+// TestSnapshotLookup_LimitCountsTheNormalisedID: a snapshot segment applies the rule of the writers
+// (resolver.KeyWithin): the length that counts against maxIdBytes is the normalised one. An id padded with blanks that the writer stores is
 // a member; an id over the limit is not a member, healthy, and counted.
 func TestSnapshotLookup_LimitCountsTheNormalisedID(t *testing.T) {
 	t.Parallel()
@@ -24,6 +24,8 @@ func TestSnapshotLookup_LimitCountsTheNormalisedID(t *testing.T) {
 
 	pad := strings.Repeat(" ", 5*limit)
 
+	lower, none := bootstrap.NormalizeTrimLower, bootstrap.NormalizeNone
+
 	tests := []struct {
 		name          string
 		normalize     string
@@ -31,10 +33,14 @@ func TestSnapshotLookup_LimitCountsTheNormalisedID(t *testing.T) {
 		wantState     segment.State
 		wantOversized uint64
 	}{
-		{name: "trimLower, padded id at the limit", normalize: bootstrap.NormalizeTrimLower, id: pad + "AbcdefgH" + pad, wantState: segment.Member},
-		{name: "trimLower, multi-byte id at the limit", normalize: bootstrap.NormalizeTrimLower, id: pad + "ÉÉÉÉ" + pad, wantState: segment.Member},
-		{name: "trimLower, one byte over", normalize: bootstrap.NormalizeTrimLower, id: pad + "abcdefghi" + pad, wantState: segment.NotMember, wantOversized: 1},
-		{name: "none, the raw length counts", normalize: bootstrap.NormalizeNone, id: pad + "abcdefgh" + pad, wantState: segment.NotMember, wantOversized: 1},
+		{name: "trimLower, padded id at the limit", normalize: lower, id: pad + "AbcdefgH" + pad,
+			wantState: segment.Member},
+		{name: "trimLower, multi-byte id at the limit", normalize: lower, id: pad + "ÉÉÉÉ" + pad,
+			wantState: segment.Member},
+		{name: "trimLower, one byte over", normalize: lower, id: pad + "abcdefghi" + pad,
+			wantState: segment.NotMember, wantOversized: 1},
+		{name: "none, the raw length counts", normalize: none, id: pad + "abcdefgh" + pad,
+			wantState: segment.NotMember, wantOversized: 1},
 	}
 
 	for _, tt := range tests {

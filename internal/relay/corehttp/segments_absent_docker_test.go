@@ -16,7 +16,12 @@ import (
 )
 
 // absentOnErrors are the values of onError of a segment.
-var absentOnErrors = []string{"notMember", "member", unknownKey}
+var absentOnErrors = []string{onErrNot, onErrMember, unknownKey}
+
+const (
+	ruleBase  = "base"
+	ruleMatch = "match"
+)
 
 // absentRig is a relay with, for each onError, one lookup segment and one snapshot segment whose keys are absent in the
 // real store, both with missingKey: unknown, and two flags on each (a plain rule, and a rule with onError: match).
@@ -35,8 +40,8 @@ func absentRig(tb testing.TB, kind, address string) *v2 {
 	for _, onError := range absentOnErrors {
 		for _, mode := range []string{"lk", "sn"} {
 			name := mode + "-" + onError
-			_, _ = segs.WriteString("  - name: " + name + "\n    connection: audiences\n    key: absent-" + name +
-				"\n    missingKey: unknown\n    onError: " + onError + "\n")
+			_, _ = segs.WriteString("  - name: " + name + "\n    connection: audiences\n    key: absent-" +
+				name + "\n    missingKey: unknown\n    onError: " + onError + "\n")
 
 			if mode == "lk" {
 				_, _ = segs.WriteString("    mode: lookup\n    lru: {hold: false}\n")
@@ -44,9 +49,9 @@ func absentRig(tb testing.TB, kind, address string) *v2 {
 				_, _ = segs.WriteString("    version: {key: absent-version, interval: 100ms}\n")
 			}
 
-			for _, rule := range []string{"plain", "match"} {
+			for _, rule := range []string{ruleBase, ruleMatch} {
 				ruleOnError := ""
-				if rule == "match" {
+				if rule == ruleMatch {
 					ruleOnError = ", onError: match"
 				}
 
@@ -88,16 +93,16 @@ func answerOf(t *testing.T, rig *v2, flag string) map[string]any {
 
 // The decision of the owner for missingKey: unknown: a key that is absent in the store gives the same answer in a
 // lookup segment and in a snapshot segment, for each onError of the segment and of the rule: value, variant, reason,
-// error code and the segment status are identical, and the status is not STORE_ERROR. On a real Valkey and a real Redis.
+// error code and the segment status are identical, and the status is not STORE_ERROR. On a real Valkey and Redis.
 func TestE2E_AbsentKeyAnswersTheSameInLookupAndSnapshot(t *testing.T) {
 	t.Parallel()
 
-	for _, image := range []struct{ kind, name string }{{kindValkey, "valkey"}, {kindRedis, "redis"}} {
-		t.Run(image.name, func(t *testing.T) {
+	for _, kind := range []string{kindValkey, kindRedis} {
+		t.Run(kind, func(t *testing.T) {
 			t.Parallel()
 
 			store := startValkey(t)
-			rig := absentRig(t, image.kind, store.address)
+			rig := absentRig(t, kind, store.address)
 
 			// a segment whose set is absent counts as read once the relay has asked the store
 			require.EventuallyWithT(t, func(collect *assert.CollectT) {
@@ -110,7 +115,7 @@ func TestE2E_AbsentKeyAnswersTheSameInLookupAndSnapshot(t *testing.T) {
 			}, waitBound, poll)
 
 			for _, onError := range absentOnErrors {
-				for _, rule := range []string{"plain", "match"} {
+				for _, rule := range []string{ruleBase, ruleMatch} {
 					t.Run(onError+"/"+rule, func(t *testing.T) {
 						t.Parallel()
 
@@ -120,7 +125,7 @@ func TestE2E_AbsentKeyAnswersTheSameInLookupAndSnapshot(t *testing.T) {
 						assert.Equal(t, snapshot, lookup)
 
 						meta, _ := lookup["metadata"].(map[string]any)
-						assert.NotEqual(t, "STORE_ERROR", meta[flagruntime.MetadataSegmentStatus], "the store is healthy")
+						assert.NotEqual(t, "STORE_ERROR", meta[flagruntime.MetadataSegmentStatus])
 						assert.NotContains(t, lookup, "errorCode")
 					})
 				}
@@ -134,21 +139,21 @@ func TestE2E_AbsentKeyAnswersTheSameInLookupAndSnapshot(t *testing.T) {
 func TestE2E_ClosedConnectionIsStillAStoreError(t *testing.T) {
 	t.Parallel()
 
-	for _, image := range []struct{ kind, name string }{{kindValkey, "valkey"}, {kindRedis, "redis"}} {
-		t.Run(image.name, func(t *testing.T) {
+	for _, kind := range []string{kindValkey, kindRedis} {
+		t.Run(kind, func(t *testing.T) {
 			t.Parallel()
 
 			store := startValkey(t)
 			proxy := newOutage(t, store.address)
-			rig := absentRig(t, image.kind, proxy.address())
+			rig := absentRig(t, kind, proxy.address())
 
-			awaitEval2(t, rig, "lk-unknown-plain", func(b evalBody) bool {
+			awaitEval2(t, rig, "lk-"+unknownKey+"-"+ruleBase, func(b evalBody) bool {
 				return !b.Value && b.Metadata[flagruntime.MetadataSegmentStatus] == nil
 			}, "an absent key is healthy while the store answers")
 
 			proxy.setDown(true)
 
-			awaitEval2(t, rig, "lk-unknown-plain", isStoreError, "a closed connection is STORE_ERROR")
+			awaitEval2(t, rig, "lk-"+unknownKey+"-"+ruleBase, isStoreError, "a closed connection is STORE_ERROR")
 		})
 	}
 }

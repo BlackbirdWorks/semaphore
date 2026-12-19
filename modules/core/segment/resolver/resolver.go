@@ -122,12 +122,14 @@ func NormalizeID(norm Normalization, id string) (string, bool) {
 const maxShrink = 3
 
 // KeyWithin is [NormalizeID] with the one length rule of the relay and the writers: the length that counts is the
-// length of the NORMALISED key, never of the raw id, and a key longer than maxID bytes can never be stored. tooLong
-// is true for such an id (key is then empty); a maxID of zero or less sets no limit. The work is bounded for hostile
-// input: the white space around the id is trimmed first (one linear pass, a substring, no allocation); a trimmed id
-// longer than maxShrink times maxID cannot lower to a key within the limit and is refused without being lowered; only
-// an id that passes this is lowered, and its key is counted exactly.
-func KeyWithin(norm Normalization, id string, maxID int) (key string, ok, tooLong bool) {
+// length of the NORMALISED key, never of the raw id, and a key longer than maxID bytes can never be stored. It returns
+// the key, ok (false for an id with no key, see [NormalizeID]) and tooLong (true for a key over maxID bytes: the key
+// is then empty). A maxID of zero or less sets no limit.
+//
+// The work is bounded for hostile input: the white space around the id is trimmed first (one linear pass, a
+// substring, no allocation); a trimmed id longer than maxShrink times maxID cannot lower to a key within the limit
+// and is refused without being lowered; only an id that passes this is lowered, and its key is counted exactly.
+func KeyWithin(norm Normalization, id string, maxID int) (string, bool, bool) {
 	if norm != NormalizeTrimLower || isNormalizedASCII(id) {
 		if maxID > 0 && len(id) > maxID {
 			return "", true, true
@@ -145,7 +147,7 @@ func KeyWithin(norm Normalization, id string, maxID int) (key string, ok, tooLon
 		return "", true, true
 	}
 
-	key = strings.ToLower(trimmed)
+	key := strings.ToLower(trimmed)
 
 	if maxID > 0 && len(key) > maxID {
 		return "", true, true
@@ -180,7 +182,7 @@ func isASCIISpace(c byte) bool {
 }
 
 // normalize returns the key of an id, see [KeyWithin]; tooLong is true for a key over maxID bytes.
-func (s *segState) normalize(id string, maxID int) (key string, reason Reason, tooLong bool) {
+func (s *segState) normalize(id string, maxID int) (string, Reason, bool) {
 	key, ok, tooLong := KeyWithin(s.opts.Normalize, id, maxID)
 
 	switch {
@@ -252,7 +254,6 @@ func New(inner segment.Provider, opts *Options) (*Resolver, error) {
 	if res.maxID == 0 {
 		res.maxID = DefaultMaxIDBytes
 	}
-
 
 	if res.maxOver == 0 {
 		res.maxOver = DefaultMaxOverdue
