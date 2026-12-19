@@ -7,6 +7,7 @@ import (
 	"text/template"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/pkgs/csvfield"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -57,20 +58,29 @@ func (f *TrackingEvent) GetCreationDate() int64 {
 	return f.CreationDate
 }
 
-// FormatInCSV returns the tracking event formatted as a CSV line using csvTemplate.
+// FormatInCSV returns the tracking event formatted as a CSV line using csvTemplate. Every value the template prints
+// is made safe as cell content, the text of the template is written as it is (see csv_cell.go).
 func (f *TrackingEvent) FormatInCSV(csvTemplate *template.Template) ([]byte, error) {
-	var buf bytes.Buffer
+	if cellTemplate(csvTemplate) {
+		return f.formatDefaultShape(csvTemplate)
+	}
 
-	err := csvTemplate.Execute(&buf, struct {
-		TrackingEvent
-
-		FormattedDate string
-	}{
-		TrackingEvent: *f,
-		FormattedDate: time.Unix(f.GetCreationDate(), 0).UTC().Format(time.RFC3339),
-	})
+	out, err := renderCSV(csvTemplate, f.templateData())
 	if err != nil {
 		return nil, fmt.Errorf("format tracking event CSV: %w", err)
+	}
+
+	return out, nil
+}
+
+// FormatInText returns the tracking event rendered by the template with the raw values, as it is: no CSV rules apply.
+// The log exporter uses it.
+func (f *TrackingEvent) FormatInText(textTemplate *template.Template) ([]byte, error) {
+	var buf bytes.Buffer
+
+	err := textTemplate.Execute(&buf, f.templateData())
+	if err != nil {
+		return nil, fmt.Errorf("format tracking event: %w", err)
 	}
 
 	return buf.Bytes(), nil
@@ -86,4 +96,43 @@ func (f *TrackingEvent) FormatInJSON() ([]byte, error) {
 	b = append(b, []byte("\n")...)
 
 	return b, nil
+}
+
+// formatDefaultShape renders a template of the shape of the default one (see cellTemplate): every field is its own
+// safe cell. It is the fast form of the general path, with the same result.
+func (f *TrackingEvent) formatDefaultShape(csvTemplate *template.Template) ([]byte, error) {
+	var buf bytes.Buffer
+
+	formattedDate := time.Unix(f.GetCreationDate(), 0).UTC().Format(time.RFC3339)
+
+	err := csvTemplate.Execute(&buf, struct {
+		TrackingEvent
+
+		Kind, ContextKind, UserKey, Key    string
+		EvaluationContext, TrackingDetails any
+		FormattedDate                      string
+	}{
+		TrackingEvent:     *f,
+		Kind:              csvfield.Field(f.Kind),
+		ContextKind:       csvfield.Field(f.ContextKind),
+		UserKey:           csvfield.Field(f.UserKey),
+		Key:               csvfield.Field(f.Key),
+		EvaluationContext: csvCell(f.EvaluationContext),
+		TrackingDetails:   csvCell(f.TrackingDetails),
+		FormattedDate:     formattedDate,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("format tracking event CSV: %w", err)
+	}
+
+	return buf.Bytes(), nil
+}
+
+// templateData is the data of the templates: the event and its FormattedDate.
+func (f *TrackingEvent) templateData() any {
+	return struct {
+		TrackingEvent
+
+		FormattedDate string
+	}{TrackingEvent: *f, FormattedDate: time.Unix(f.GetCreationDate(), 0).UTC().Format(time.RFC3339)}
 }

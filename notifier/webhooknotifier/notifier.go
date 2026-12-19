@@ -148,7 +148,7 @@ func (c *Notifier) Notify(ctx context.Context, diff notifier.DiffCache) error {
 		_ = response.Body.Close()
 	}()
 
-	if response.StatusCode >= http.StatusBadRequest {
+	if response.StatusCode >= http.StatusMultipleChoices {
 		return fmt.Errorf("%w = %d", errErrorWhileCallingWebhook, response.StatusCode)
 	}
 
@@ -158,7 +158,7 @@ func (c *Notifier) Notify(ctx context.Context, diff notifier.DiffCache) error {
 // setup prepares the notifier for its first notification: the HTTP client and the meta data of the request.
 func (c *Notifier) setup() {
 	if c.HTTPClient == nil {
-		c.HTTPClient = httpclient.DefaultHTTPClient()
+		c.HTTPClient = httpclient.NoRedirectClient()
 	}
 
 	// the map of the caller is only read: the request carries a copy

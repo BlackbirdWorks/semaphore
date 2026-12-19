@@ -1,12 +1,20 @@
 package httpclient
 
 import (
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
+	"strings"
 	"time"
 )
 
 var _ HTTPClient = (*http.Client)(nil)
+
+const (
+	schemeHTTPS = "https"
+	schemeHTTP  = "http"
+)
 
 const defaultHTTPTimeout = 10 * time.Second
 
@@ -15,9 +23,74 @@ type HTTPClient interface {
 	Do(req *http.Request) (*http.Response, error)
 }
 
-// DefaultHTTPClient returns an HTTP client with the default timeout.
+// DefaultHTTPClient returns an HTTP client with the default timeout and the [SameOrigin] redirect policy.
 func DefaultHTTPClient() *http.Client {
 	return NewHTTPClient(defaultHTTPTimeout, nil)
+}
+
+// NoRedirectClient returns an HTTP client with the default timeout that follows no redirect: the answer with the
+// redirect status is the result. It is the client of the calls that send a body and a secret to one fixed address (a
+// webhook, a chat notifier): a redirect there is never what the operator configured.
+func NoRedirectClient() *http.Client {
+	client := NewHTTPClient(defaultHTTPTimeout, nil)
+	client.CheckRedirect = NoRedirect
+
+	return client
+}
+
+// ErrRedirectRefused is the error of a redirect that the policy of the client does not follow.
+var ErrRedirectRefused = errors.New("redirect refused")
+
+// MaxRedirects is the most redirects that the [SameOrigin] policy of the default clients follows.
+const MaxRedirects = 5
+
+// NoRedirect is a [http.Client.CheckRedirect] that follows no redirect: the client returns the answer that holds
+// the redirect, with its body open.
+func NoRedirect(*http.Request, []*http.Request) error {
+	return http.ErrUseLastResponse
+}
+
+// SameOrigin is a [http.Client.CheckRedirect] that follows a redirect only to the host of the first request, never from
+// https to http (also in a chain), never to an address with credentials, and at most limit times. The host and the
+// port must be the ones of the first request, with one exception: the upgrade of http on port 80 to https on port
+// 443. So a header with a key, or a signed query, never reaches another host, and a target cannot send the relay to
+// an internal or a link-local address (the case of a cloud metadata service).
+func SameOrigin(limit int) func(*http.Request, []*http.Request) error {
+	return func(req *http.Request, via []*http.Request) error {
+		first, previous := via[0].URL, via[len(via)-1].URL
+
+		switch {
+		case len(via) > limit:
+			return fmt.Errorf("%w: more than %d redirects", ErrRedirectRefused, limit)
+		case req.URL.User != nil:
+			return fmt.Errorf("%w: to an address with credentials", ErrRedirectRefused)
+		case previous.Scheme == schemeHTTPS && req.URL.Scheme != schemeHTTPS:
+			return fmt.Errorf("%w: to a lower scheme", ErrRedirectRefused)
+		case !strings.EqualFold(req.URL.Hostname(), first.Hostname()):
+			return fmt.Errorf("%w: to another host", ErrRedirectRefused)
+		case req.URL.Scheme != first.Scheme || redirectPort(req) != redirectPort(via[0]):
+			upgrade := first.Scheme == schemeHTTP && redirectPort(via[0]) == "80" &&
+				req.URL.Scheme == schemeHTTPS && redirectPort(req) == "443"
+			if !upgrade {
+				return fmt.Errorf("%w: to another origin", ErrRedirectRefused)
+			}
+		}
+
+		return nil
+	}
+}
+
+// redirectPort is the port of the request, the default of its scheme when it names none.
+func redirectPort(req *http.Request) string {
+	if port := req.URL.Port(); port != "" {
+		return port
+	}
+
+	if req.URL.Scheme == schemeHTTPS {
+		return "443"
+	}
+
+	return "80"
 }
 
 // WithTimeout returns an HTTP client with the given timeout.
@@ -25,15 +98,16 @@ func WithTimeout(timeout time.Duration) *http.Client {
 	return NewHTTPClient(timeout, nil)
 }
 
-// NewHTTPClient returns an HTTP client with the given timeout and transport.
+// NewHTTPClient returns an HTTP client with the given timeout and transport, and the [SameOrigin] redirect policy.
 func NewHTTPClient(timeout time.Duration, transport http.RoundTripper) *http.Client {
 	if timeout <= 0 {
 		timeout = defaultHTTPTimeout
 	}
 
 	return &http.Client{
-		Timeout:   timeout,
-		Transport: transport,
+		Timeout:       timeout,
+		Transport:     transport,
+		CheckRedirect: SameOrigin(MaxRedirects),
 	}
 }
 

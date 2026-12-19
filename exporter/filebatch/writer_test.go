@@ -3,6 +3,7 @@ package filebatch_test
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 	"text/template"
@@ -44,6 +45,7 @@ const (
 	formatJSON      = "json"
 	formatCSV       = "csv"
 	formatParquet   = "parquet"
+	sourceServer    = "SERVER"
 	suffixCSV       = ".csv"
 	prefixVariation = "flag-variation-"
 )
@@ -52,14 +54,14 @@ func featureEvents() []exporter.ExportableEvent {
 	return []exporter.ExportableEvent{
 		&exporter.FeatureEvent{
 			Kind: kindFeature, ContextKind: "anonymousUser", UserKey: userABCD, CreationDate: 1617970547,
-			Key: randomKey, Variation: "Default", Value: "YO", Source: "SERVER",
+			Key: randomKey, Variation: "Default", Value: "YO", Source: sourceServer,
 			Default:  false,
 			Version:  "",
 			Metadata: nil,
 		},
 		&exporter.FeatureEvent{
 			Kind: kindFeature, ContextKind: "anonymousUser", UserKey: "efgh", CreationDate: 1617970701,
-			Key: randomKey, Variation: "Default", Value: "YO2", Source: "SERVER",
+			Key: randomKey, Variation: "Default", Value: "YO2", Source: sourceServer,
 			Default:  false,
 			Version:  "",
 			Metadata: nil,
@@ -609,4 +611,101 @@ func TestWriter_Write_ParquetCodecOfTheWriter(t *testing.T) {
 	info, err := os.Stat(path)
 	require.NoError(t, err)
 	assert.Positive(t, info.Size())
+}
+
+// TestWriter_Write_Modes reads back the modes of what the writer creates: the files hold user keys, so neither the
+// directory nor the file is readable by others.
+func TestWriter_Write_Modes(t *testing.T) {
+	t.Parallel()
+
+	if runtime.GOOS == "windows" {
+		t.Skip("no POSIX file modes on this platform")
+	}
+
+	tests := []struct {
+		name         string
+		format       string
+		wantDirMode  os.FileMode
+		wantFileMode os.FileMode
+	}{
+		{name: "json", format: formatJSON, wantDirMode: 0o750, wantFileMode: 0o600},
+		{name: "csv", format: formatCSV, wantDirMode: 0o750, wantFileMode: 0o600},
+		{name: "parquet", format: formatParquet, wantDirMode: 0o750, wantFileMode: 0o600},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := filepath.Join(t.TempDir(), "nested", "out")
+			writer := filebatch.Writer{Format: tt.format, OutputDir: dir, Filename: "modes.out"}
+
+			require.NoError(t, writer.Write(featureEvents()))
+
+			dirInfo, err := os.Stat(dir)
+			require.NoError(t, err)
+			assertModeWithin(t, tt.wantDirMode, dirInfo.Mode().Perm())
+
+			fileInfo, err := os.Stat(filepath.Join(dir, "modes.out"))
+			require.NoError(t, err)
+			assertModeWithin(t, tt.wantFileMode, fileInfo.Mode().Perm())
+		})
+	}
+}
+
+// assertModeWithin checks a mode under any umask: the process umask only removes bits, so the mode has no bit beyond
+// the requested one and keeps every owner bit that the requested mode has (a umask does not take these in practice).
+func assertModeWithin(t *testing.T, want, got os.FileMode) {
+	t.Helper()
+
+	assert.Zero(t, got&^want, "mode %v has a bit beyond the requested %v", got, want)
+	assert.Equal(t, want&0o700, got&0o700, "owner bits of %v", got)
+}
+
+// TestWriter_Write_CSVInjection writes hostile values through the default template: a line stays one line, a cell
+// that a spreadsheet would run as a formula is neutralised, and a cell with a delimiter or a quote is quoted.
+func TestWriter_Write_CSVInjection(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		userKey   string
+		want      string
+		wantLines int
+	}{
+		{name: "plain", userKey: "abcd", want: "feature;user;abcd;1;k;v;YO;false;SERVER\n", wantLines: 1},
+		{name: "equals", userKey: "=1+1", want: "feature;user;'=1+1;1;k;v;YO;false;SERVER\n", wantLines: 1},
+		{name: "plus", userKey: "+1", want: "feature;user;'+1;1;k;v;YO;false;SERVER\n", wantLines: 1},
+		{name: "minus", userKey: "-1", want: "feature;user;'-1;1;k;v;YO;false;SERVER\n", wantLines: 1},
+		{name: "at", userKey: "@SUM(A1)", want: "feature;user;'@SUM(A1);1;k;v;YO;false;SERVER\n", wantLines: 1},
+		{name: "tab", userKey: "\t=1", want: "feature;user;'\t=1;1;k;v;YO;false;SERVER\n", wantLines: 1},
+		{name: "carriage return", userKey: "\r=1", want: "feature;user;' =1;1;k;v;YO;false;SERVER\n", wantLines: 1},
+		{name: "semicolon", userKey: "a;b", want: "feature;user;\"a;b\";1;k;v;YO;false;SERVER\n", wantLines: 1},
+		{name: "quote", userKey: `a"b`, want: "feature;user;\"a\"\"b\";1;k;v;YO;false;SERVER\n", wantLines: 1},
+		{
+			name:      "newline row injection",
+			userKey:   "a\nfeature;user;evil",
+			want:      "feature;user;\"a feature;user;evil\";1;k;v;YO;false;SERVER\n",
+			wantLines: 1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			writer := filebatch.Writer{Format: formatCSV, OutputDir: t.TempDir(), Filename: "inj.csv"}
+			event := &exporter.FeatureEvent{
+				Kind: "feature", ContextKind: "user", UserKey: tt.userKey, CreationDate: 1, Key: "k", Variation: "v",
+				Value: "YO", Source: sourceServer, Default: false, Version: "", Metadata: nil,
+			}
+
+			require.NoError(t, writer.Write([]exporter.ExportableEvent{event}))
+
+			content, err := os.ReadFile(filepath.Join(writer.OutputDir, "inj.csv"))
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, string(content))
+			assert.Equal(t, tt.wantLines, countLines(content))
+		})
+	}
 }

@@ -63,7 +63,7 @@ func (c *Notifier) Notify(ctx context.Context, diff notifier.DiffCache) error {
 	// init the notifier
 	c.init.Do(func() {
 		if c.HTTPClient == nil {
-			c.HTTPClient = httpclient.DefaultHTTPClient()
+			c.HTTPClient = httpclient.NoRedirectClient()
 		}
 	})
 
@@ -99,7 +99,7 @@ func (c *Notifier) Notify(ctx context.Context, diff notifier.DiffCache) error {
 		_ = response.Body.Close()
 	}()
 
-	if response.StatusCode >= http.StatusBadRequest {
+	if response.StatusCode >= http.StatusMultipleChoices {
 		return fmt.Errorf("%w = %d", errErrorDiscordNotifierWebhook,
 			response.StatusCode,
 		)

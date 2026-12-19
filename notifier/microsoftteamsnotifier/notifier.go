@@ -15,6 +15,7 @@ import (
 	"github.com/atc0005/go-teams-notify/v2/adaptivecard"
 
 	"github.com/blackbirdworks/semaphore/notifier"
+	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
 	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 )
 
@@ -70,6 +71,8 @@ func (c *Notifier) client() *goteamsnotify.TeamsClient {
 		c.teamsClient = goteamsnotify.NewTeamsClient()
 		if c.HTTPClient != nil {
 			c.teamsClient.SetHTTPClient(c.HTTPClient)
+		} else {
+			c.teamsClient.SetHTTPClient(httpclient.NoRedirectClient())
 		}
 	}
 

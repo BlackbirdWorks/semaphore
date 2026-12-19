@@ -195,8 +195,7 @@ func (f *Writer) writeInto(dir string, events []exporter.ExportableEvent) (strin
 		filePath = filename
 	} else {
 		// Ensure OutputDir exists or create it
-		//nolint:gosec // G302/G304: the path is chosen by the operator
-		mkdirAllErr := os.MkdirAll(outputDir, 0o755)
+		mkdirAllErr := os.MkdirAll(outputDir, dirMode)
 		if mkdirAllErr != nil {
 			return "", fmt.Errorf("failed to create output directory: %w", mkdirAllErr)
 		}
@@ -248,8 +247,7 @@ func kindName(event exporter.ExportableEvent) string {
 }
 
 func (f *Writer) writeFile(filePath string, csvTemplate *template.Template, events []exporter.ExportableEvent) error {
-	//nolint:gosec // G302/G304: the path is chosen by the operator
-	file, err := os.OpenFile(filePath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	file, err := os.OpenFile(filePath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, fileMode)
 	if err != nil {
 		return fmt.Errorf("open export file %s: %w", filePath, err)
 	}
@@ -319,6 +317,24 @@ func (f *Writer) writeLines(
 
 	return nil
 }
+
+// createParquetFile creates (or truncates) the parquet file with the mode of the other export files: the library
+// helper creates it with the mode 0o666 less the umask, which is readable by every user.
+func createParquetFile(filePath string) (*local.LocalFile, error) {
+	file, err := os.OpenFile(filePath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, fileMode)
+	if err != nil {
+		return nil, fmt.Errorf("create parquet file %s: %w", filePath, err)
+	}
+
+	return &local.LocalFile{FilePath: filePath, File: file}, nil
+}
+
+// dirMode and fileMode are the modes of what the writer creates: the files hold user keys, so only the owner writes
+// them and the group at most reads the directory. A file or directory that exists keeps its mode.
+const (
+	dirMode  = 0o750
+	fileMode = 0o600
+)
 
 const writeBufferSize = 32 * 1024
 
@@ -415,7 +431,7 @@ func countKinds(events []exporter.ExportableEvent) (int, int, int) {
 
 // writeParquetFeatureEvent writes the feature events in a parquet file.
 func (f *Writer) writeParquetFeatureEvent(filePath string, events []exporter.FeatureEvent) error {
-	fileWriter, err := local.NewLocalFileWriter(filePath)
+	fileWriter, err := createParquetFile(filePath)
 	if err != nil {
 		return fmt.Errorf("create parquet file writer: %w", err)
 	}
@@ -517,7 +533,7 @@ func (f *Writer) writeParquetUsageEvent(filePath string, events []exporter.Usage
 
 // writeParquetRows writes the rows, whose type has the parquet tags of its columns, in a parquet file.
 func writeParquetRows[T any](batch *Writer, filePath, kind string, rows []T) error {
-	fileWriter, err := local.NewLocalFileWriter(filePath)
+	fileWriter, err := createParquetFile(filePath)
 	if err != nil {
 		return fmt.Errorf("create parquet file writer: %w", err)
 	}
