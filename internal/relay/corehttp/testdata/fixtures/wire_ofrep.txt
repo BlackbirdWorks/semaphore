@@ -110,25 +110,25 @@ body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=B
 
 ## single over the limit, declared
 status: 400 Bad Request
-header Content-Length: 136
+header Content-Length: 134
 header Content-Type: application/json
 header Vary: Origin
 header X-Content-Type-Options: nosniff
 header X-Gofeatureflag-Version: 
 header X-Semaphore-Version: 
-content length: 136
-body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"the request body is too large: the limit is 1048576\",\"reason\":\"ERROR\",\"key\":\"bool-flag\"}\n"
+content length: 134
+body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"the request body is too large: the limit is 65536\",\"reason\":\"ERROR\",\"key\":\"bool-flag\"}\n"
 
 ## single over the limit, chunked
 status: 400 Bad Request
-header Content-Length: 136
+header Content-Length: 134
 header Content-Type: application/json
 header Vary: Origin
 header X-Content-Type-Options: nosniff
 header X-Gofeatureflag-Version: 
 header X-Semaphore-Version: 
-content length: 136
-body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"the request body is too large: the limit is 1048576\",\"reason\":\"ERROR\",\"key\":\"bool-flag\"}\n"
+content length: 134
+body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"the request body is too large: the limit is 65536\",\"reason\":\"ERROR\",\"key\":\"bool-flag\"}\n"
 
 ## single declared longer than sent
 status: 400 Bad Request
@@ -178,25 +178,25 @@ body: "{\"flags\":[{\"key\":\"bool-flag\",\"value\":false,\"reason\":\"TARGETING
 
 ## bulk over the limit, declared
 status: 400 Bad Request
-header Content-Length: 118
+header Content-Length: 116
 header Content-Type: application/json
 header Vary: Origin
 header X-Content-Type-Options: nosniff
 header X-Gofeatureflag-Version: 
 header X-Semaphore-Version: 
-content length: 118
-body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"the request body is too large: the limit is 1048576\",\"reason\":\"ERROR\"}\n"
+content length: 116
+body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"the request body is too large: the limit is 65536\",\"reason\":\"ERROR\"}\n"
 
 ## bulk over the limit, chunked
 status: 400 Bad Request
-header Content-Length: 118
+header Content-Length: 116
 header Content-Type: application/json
 header Vary: Origin
 header X-Content-Type-Options: nosniff
 header X-Gofeatureflag-Version: 
 header X-Semaphore-Version: 
-content length: 118
-body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"the request body is too large: the limit is 1048576\",\"reason\":\"ERROR\"}\n"
+content length: 116
+body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"the request body is too large: the limit is 65536\",\"reason\":\"ERROR\"}\n"
 
 ## bulk declared longer than sent
 status: 400 Bad Request

@@ -138,7 +138,7 @@ func TestWebsocketQueueFullClosesTheClient(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			svc := stream.NewWebsocketBroker()
+			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -382,7 +382,7 @@ func TestWebsocketCloseMidBroadcast(t *testing.T) {
 func TestWebsocketCloseTakesLateAndWaitingConnections(t *testing.T) {
 	t.Parallel()
 
-	svc := stream.NewWebsocketBroker()
+	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 	waiting := newMockConn()
 	svc.RegisterKeyed(waiting, setA, keyOne)
 
@@ -407,7 +407,7 @@ func TestWebsocketCloseTakesLateAndWaitingConnections(t *testing.T) {
 func TestWebsocketWaitIdle(t *testing.T) {
 	t.Parallel()
 
-	svc := stream.NewWebsocketBroker()
+	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -450,7 +450,7 @@ func TestWebsocketEncodesOncePerBroadcast(t *testing.T) {
 		broadcasts = 3
 	)
 
-	svc := stream.NewWebsocketBroker()
+	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 

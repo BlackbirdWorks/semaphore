@@ -412,7 +412,8 @@ func wireModified() *regexp.Regexp { return regexp.MustCompile(`"lastModified":\
 func TestWireGolden_Streams(t *testing.T) {
 	t.Parallel()
 
-	rig := startRelay(t, &rigOptions{extra: "auth:\n  adminKeys: [" + adminKey + "]\n"})
+	// the golden websocket message carries the definition of the flag: the relay serves definitions (inProcess)
+	rig := startRelay(t, &rigOptions{inProcess: true, extra: "auth:\n  adminKeys: [" + adminKey + "]\n"})
 	rig.awaitGeneration(1)
 
 	sets := []flagspec.FlagSet{{Name: tenantSet, Sources: []string{flagsObject}, APIKeys: []string{tenantKey}}}

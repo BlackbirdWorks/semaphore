@@ -144,7 +144,7 @@ func TestRunStreamSwitches(t *testing.T) {
 				extra = "server:\n  streams:\n" + tt.streams
 			}
 
-			rig := startRelay(t, &rigOptions{extra: extra})
+			rig := startRelay(t, &rigOptions{extra: extra, inProcess: true})
 			rig.awaitGeneration(1)
 
 			tt.assertNothingRuns(t, rig)

@@ -51,6 +51,7 @@ every key below it. The table is the one the relay reads, and a test compares th
 | `server.streams` | restart | `server.streams` |
 | `server.validateFlags` | restart | `server.validateFlags` |
 | `server.collector` | restart | `server.collector` |
+| `server.evaluation` | restart | `server.evaluation` |
 | `server.hideBanner` | restart | `server.hideBanner` |
 | `server.inProcessEvaluation` | restart | `server.inProcessEvaluation` |
 | `connections` | restart | `connections` |
@@ -212,12 +213,16 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 | `server.streams.sse` | boolean | `true` | `false` serves no SSE change stream; `server.ofrepEventStream.baseUrl` must then be unset |
 | `server.streams.websocket` | boolean | `true` | `false` serves no WebSocket change stream and no `/ws/v1/flag/change` alias |
 | `server.streams.maxConnections` | integer | `10000` | `0` turns the cap off; see [Change stream limits](stream-limits.md) |
+| `server.streams.maxConnectionsPerKey` | integer | half of `maxConnections`, at least `1`; `0` (no limit) when `maxConnections` is `0` | most streams one API key may hold; `0` turns the limit off |
+| `server.streams.maxAnonymousConnections` | integer | a quarter of `maxConnections`, at least `1`; `0` (no limit) when `maxConnections` is `0` | most streams all callers without an API key may hold together; `0` turns the limit off |
+| `server.streams.allowedOrigins` | list of strings | none | origins besides the relay's own that may open the WebSocket stream from a browser; each is `scheme://host[:port]` (http or https, no path, no trailing slash) or the single entry `"*"`, which allows all; any other entry is refused at start |
 | `server.streams.reconnectMin` | duration | `1s` | `0s` up to `reconnectMax` |
 | `server.streams.reconnectMax` | duration | `15s` | `0s` turns the reconnect hint off, at most `10m` |
 | `server.validateFlags.maxJsonBodySize` | size | `1MiB` | a size string such as `2MiB`, `64KiB` or `1500B`; `0B` means the default |
 | `server.validateFlags.maxYamlBodySize` | size | `64KiB` | as above |
 | `server.validateFlags.maxTomlBodySize` | size | `64KiB` | as above |
-| `server.collector.maxBodySize` | size | `16MiB` | as above |
+| `server.evaluation.maxBodySize` | size | `64KiB` | the largest body of the evaluation routes (OFREP single and bulk, `/v1/feature/{flagKey}/eval`, `/v1/allflags`); a larger body is not read past the limit and gets a `413` on `/v1/feature/{flagKey}/eval` and `/v1/allflags`, and `400` with the error code `INVALID_CONTEXT` on the OFREP routes (the OFREP document has no `413`); zero, a negative size and a size over `16MiB` are refused |
+| `server.collector.maxBodySize` | size | `16MiB` | a size string such as `32MiB`; `0B` means the default |
 | `server.collector.maxEvents` | integer | `20000` | `0` means the default; a request with more events gets a `413` and nothing of it is queued; a negative value is refused |
 
 - With no listener and no `server.unixSocketPath`, the relay has one `api` listener on `:1031`.
@@ -243,7 +248,7 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 - `server.collector.maxEvents` limits the number of events in one request. A request with more events gets a `413` and
   nothing of it is queued. The default (`20000`) refuses no official provider: it sends at most 10000 pending events, and
   twice that after a failed flush.
-- A change of `server.ops`, `server.ofrepEventStream`, `server.streams`, `server.validateFlags`, `server.collector` or `server.hideBanner` on `SIGHUP` is listed
+- A change of `server.ops`, `server.ofrepEventStream`, `server.streams`, `server.validateFlags`, `server.evaluation`, `server.collector` or `server.hideBanner` on `SIGHUP` is listed
   in `pendingRestart` (`server.ops`, ...) and applies after a restart. The version header is always sent, and there is no
   Swagger UI: the OpenAPI document of the relay is enough.
 

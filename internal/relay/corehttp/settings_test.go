@@ -235,16 +235,18 @@ func TestSettingsFromServerSettings(t *testing.T) {
 	)
 
 	collectorLimit := bootstrap.ByteSize(32 << 20)
+	evaluationLimit := bootstrap.ByteSize(128 << 10)
 	jsonLimit, yamlLimit := bootstrap.ByteSize(2<<20), bootstrap.ByteSize(100*kib)
 	tomlLimit := bootstrap.ByteSize(50 * kib)
 
 	apiOnly := bootstrap.Listener{Name: roleAPI, Address: ":1031", Role: bootstrap.RoleAPI}
 
 	tests := []struct {
-		server     bootstrap.Server
-		name       string
-		wantLimits semaphore.ValidateFlagsLimits
-		wantBody   int64
+		server             bootstrap.Server
+		name               string
+		wantLimits         semaphore.ValidateFlagsLimits
+		wantBody           int64
+		wantEvaluationBody int64
 		// wantEvents is the limit of events per request of the collector, zero for the default of the collector.
 		wantEvents int
 		wantPprof  bool
@@ -285,6 +287,15 @@ func TestSettingsFromServerSettings(t *testing.T) {
 			},
 		},
 		{
+			name: "evaluation body limit set", wantEvaluationBody: 128 << 10,
+			server: bootstrap.Server{
+				Listeners: []bootstrap.Listener{
+					apiOnly,
+				},
+				Evaluation: bootstrap.EvaluationEndpoints{MaxBodySize: &evaluationLimit},
+			},
+		},
+		{
 			name: "collector body limit set", wantBody: 32 << 20,
 			server: bootstrap.Server{
 				Listeners: []bootstrap.Listener{apiOnly}, Collector: bootstrap.Collector{MaxBodySize: &collectorLimit},
@@ -316,6 +327,7 @@ func TestSettingsFromServerSettings(t *testing.T) {
 			assert.Equal(t, tt.wantStream, got.OfrepEventStream.IsEnabled())
 			assert.Equal(t, tt.wantLimits, got.ValidateFlags)
 			assert.Equal(t, tt.wantBody, got.CollectorMaxBodyBytes)
+			assert.Equal(t, tt.wantEvaluationBody, got.EvaluationMaxBodyBytes)
 			assert.Equal(t, tt.wantEvents, got.CollectorMaxEvents)
 		})
 	}
@@ -663,6 +675,31 @@ func TestSettingsFrom_InProcessEvaluation(t *testing.T) {
 			got, err := corehttp.SettingsFrom(&cfg, "v")
 			require.NoError(t, err)
 			assert.Equal(t, tt.on, got.InProcessEvaluation)
+		})
+	}
+}
+
+// server.streams.allowedOrigins reaches the settings of the server; by default there is none (same origin only).
+func TestSettingsFrom_WebsocketAllowedOrigins(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		origins []string
+	}{
+		{name: "no origins listed"},
+		{name: "listed", origins: []string{"https://app.example"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg := listeners(bootstrap.Listener{Name: roleAPI, Address: ":1032", Role: bootstrap.RoleAPI})
+			cfg.Server.Streams.AllowedOrigins = tt.origins
+
+			got, err := corehttp.SettingsFrom(&cfg, "v")
+			require.NoError(t, err)
+			assert.Equal(t, tt.origins, got.WebsocketAllowedOrigins)
 		})
 	}
 }

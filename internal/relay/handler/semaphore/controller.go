@@ -14,24 +14,46 @@ import (
 )
 
 // Option customizes a controller of this package.
-type Option func(*tracing.Providers)
+type Option func(*options)
+
+// options is what the options of a controller choose.
+type options struct {
+	providers tracing.Providers
+	// maxBodyBytes is the largest request body of an evaluation; zero is [helper.DefaultEvaluationMaxBodyBytes].
+	maxBodyBytes int64
+}
+
+// WithMaxBodyBytes sets the largest request body of an evaluation route (a body over it is refused with 413 and is not
+// read past the limit); zero or less is [helper.DefaultEvaluationMaxBodyBytes].
+func WithMaxBodyBytes(limit int64) Option {
+	return func(o *options) { o.maxBodyBytes = limit }
+}
 
 // WithTracing gives a controller the providers its spans are started from (the ones the server was given). Without it
 // the controller starts spans that record nothing: it never reads the global provider of OpenTelemetry.
 func WithTracing(providers tracing.Providers) Option {
-	return func(p *tracing.Providers) { *p = providers }
+	return func(o *options) { o.providers = providers }
 }
 
 // TracingOf applies the options and returns the providers they chose, the zero value (tracing off) by default. A
 // controller of another package that takes these options reads them with it.
 func TracingOf(opts []Option) tracing.Providers {
-	var providers tracing.Providers
+	return optionsOf(opts).providers
+}
+
+// MaxBodyBytesOf applies the options and returns the largest request body they chose, zero by default.
+func MaxBodyBytesOf(opts []Option) int64 {
+	return optionsOf(opts).maxBodyBytes
+}
+
+func optionsOf(opts []Option) options {
+	var chosen options
 
 	for _, opt := range opts {
-		opt(&providers)
+		opt(&chosen)
 	}
 
-	return providers
+	return chosen
 }
 
 // RawHandler is the handler of an endpoint that is served without huma: it reads the request and writes the

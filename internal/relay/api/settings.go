@@ -66,6 +66,9 @@ type Settings struct {
 	UnixSocketMode *fs.FileMode
 	// UnixSocketPath is the path of the socket in the unix socket mode.
 	UnixSocketPath string
+	// WebsocketAllowedOrigins are the origins, besides the relay's own, that may open the websocket change stream from
+	// a browser (see the handler option WithAllowedOrigins).
+	WebsocketAllowedOrigins []string
 	// TLS makes the API listener serve TLS, nil for cleartext. The unix socket never does.
 	TLS *TLS
 	// MonitoringTLS is the same for the monitoring listener.
@@ -76,6 +79,9 @@ type Settings struct {
 	Telemetry opentelemetry.Settings
 	// ValidateFlags are the body size limits of the validate flags endpoint.
 	ValidateFlags semaphore.ValidateFlagsLimits
+	// EvaluationMaxBodyBytes is the largest request body of the evaluation routes (OFREP single and bulk, the eval and
+	// allflags routes of GO Feature Flag); zero is [helper.DefaultEvaluationMaxBodyBytes].
+	EvaluationMaxBodyBytes int64
 	// CollectorMaxBodyBytes is the largest request body of the data collector; zero is
 	// [semaphore.DefaultCollectorMaxBodyBytes].
 	CollectorMaxBodyBytes int64

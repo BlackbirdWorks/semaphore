@@ -935,11 +935,21 @@ func TestDispatcher_NoAttemptAfterTheDrainDeadline(t *testing.T) {
 			_, err := disp.Apply(context.Background(), []events.ExporterDef{expDef})
 			require.NoError(t, err)
 
-			for i := range count {
+			// The first two events reach the byte trigger and leave as the batch in flight. The other four are
+			// collected only once that batch has left the queue: collected earlier they could meet the hard byte
+			// cap of the queue (twice MaxBytes) while the first two are still held, and two of them would be
+			// counted as overflow, not as drain drops.
+			const firstBatch = 2
+
+			for i := range firstBatch {
 				require.True(t, disp.Collect(ev(i)))
 			}
 
 			await(t, sink.entered, "the first batch to be in flight")
+
+			for i := firstBatch; i < count; i++ {
+				require.True(t, disp.Collect(ev(i)))
+			}
 
 			report, err := disp.Shutdown(bounded(t))
 			require.NoError(t, err)

@@ -35,6 +35,10 @@ type Exporter struct {
 
 	Retry *ExporterRetry `json:"retry,omitzero" yaml:"retry,omitempty"`
 
+	// MaxBytes is the size of pending events that triggers a flush, and sets the hard limit of what the exporter keeps
+	// queued: twice that size. Events past the limit are dropped and counted, an event larger than the limit by itself
+	// as well. Default 8MiB; a larger value than 1GiB is refused. A negative value (in the Go API) turns both off for
+	// the exporter and lifts the byte limit of the queue of its manager.
 	MaxBytes *ByteSize `json:"maxBytes,omitempty" validate:"omitempty,max=1073741824" yaml:"maxBytes,omitempty"`
 
 	BlockTimeout *Duration `json:"blockTimeout,omitempty" validate:"omitempty,max=10s" yaml:"blockTimeout,omitempty"`

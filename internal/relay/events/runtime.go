@@ -120,6 +120,9 @@ func (r *Runtime) Start(ctx context.Context, changes <-chan flagruntime.Change) 
 // Collect hands an evaluation event to the exporters, see [Dispatcher.Collect].
 func (r *Runtime) Collect(event Event) bool { return r.Dispatcher.Collect(event) }
 
+// CollectClient hands an event that a client chose in every field to the exporters, see [Dispatcher.CollectClient].
+func (r *Runtime) CollectClient(event Event) bool { return r.Dispatcher.CollectClient(event) }
+
 // DropNotPublic counts events of a caller without a key that were refused for a flag that is not public.
 func (r *Runtime) DropNotPublic(count int) { r.Dispatcher.DropNotPublic(count) }
 

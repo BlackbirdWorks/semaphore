@@ -44,19 +44,53 @@ const (
 	ReasonCap Reason = iota
 	// ReasonDraining is a refusal because the replica is shutting down and does not take new streams.
 	ReasonDraining
+	// ReasonKeyCap is a refusal because the API key of the stream already holds as many streams as one key may.
+	ReasonKeyCap
+	// ReasonAnonymousCap is a refusal because the callers without a key already hold as many streams as they may
+	// together.
+	ReasonAnonymousCap
 )
 
 // reasons is the number of reasons of a refusal.
-const reasons = 2
+const reasons = 4
 
 // String is the label of the reason.
 func (r Reason) String() string {
-	if r == ReasonDraining {
+	switch r {
+	case ReasonDraining:
 		return "draining"
+	case ReasonKeyCap:
+		return "key_cap"
+	case ReasonAnonymousCap:
+		return "anonymous_cap"
+	case ReasonCap:
 	}
 
 	return "cap"
 }
+
+// callerKind tells which share of the cap a stream counts against.
+type callerKind uint8
+
+const (
+	// callerUnscoped counts against the cap of the replica only (no per-caller limit applies).
+	callerUnscoped callerKind = iota
+	callerKeyed
+	callerAnonymous
+)
+
+// Caller is who asks for a stream, for the share of the cap that one caller may hold. The zero value is a caller with
+// no share of its own: only the cap of the replica applies (use it when the relay has no API keys).
+type Caller struct {
+	key  string
+	kind callerKind
+}
+
+// KeyedCaller is a caller that proved the API key. The limiter keeps a keyed hash of the key, never the key.
+func KeyedCaller(key string) Caller { return Caller{kind: callerKeyed, key: key} }
+
+// AnonymousCaller is a caller without a key: all of them share one limit.
+func AnonymousCaller() Caller { return Caller{kind: callerAnonymous} }
 
 // refusalLogEvery is the shortest time between two lines in the log about refused streams.
 const refusalLogEvery = time.Minute
@@ -92,7 +126,9 @@ func (p *logPace) note(elapsed time.Duration) (uint64, bool) {
 // only: it takes no lock and allocates nothing. The zero value is not usable, build it with [NewLimiter].
 type Limiter struct {
 	// base is the elapsed time at which the limiter was made: the pace of the line counts from it.
-	base   time.Time
+	base time.Time
+	// held counts the open streams of each key by its hash; a key with no stream is not in the map. Guarded by mu.
+	held   map[uint64]int64
 	jitter func() float64
 	log    *slog.Logger
 	// slots are the open streams that [Limiter.Drain] can close.
@@ -100,22 +136,29 @@ type Limiter struct {
 	// retryAfter holds the values of the Retry-After header, by number of seconds: built once, shared by the refusals.
 	retryAfter [][]string
 	refused    [transports][reasons]atomic.Uint64
-	open       [transports]atomic.Int64
 	// refusals is the pace of the line about refusals.
 	refusals logPace
 	// stale counts, by transport, the change events that a client did not get because it already had a newer one (see
 	// [Limiter.Stats]).
 	stale [transports]atomic.Uint64
-	// resumeStateErrors counts the resumed streams whose state could not be read (see [WithLimiter]).
-	resumeStateErrors atomic.Uint64
+	open  [transports]atomic.Int64
+	// perKey is the most streams that one key may hold, anonymous the most that all the callers without a key together
+	// may hold; zero is no limit.
+	perKey int64
+	total  atomic.Int64
+	max    int64
 	// startWriteErrors counts the SSE streams whose first frame could not be written.
 	startWriteErrors atomic.Uint64
-	total            atomic.Int64
-	max              int64
-	reconnectMin     time.Duration
-	reconnectMax     time.Duration
-	mu               sync.Mutex
-	draining         atomic.Bool
+	anonymous        int64
+	// resumeStateErrors counts the resumed streams whose state could not be read (see [WithLimiter]).
+	resumeStateErrors atomic.Uint64
+	// anonymousHeld counts the open streams of the callers without a key. Guarded by mu.
+	anonymousHeld int64
+	hasher        keyHasher
+	reconnectMin  time.Duration
+	reconnectMax  time.Duration
+	mu            sync.Mutex
+	draining      atomic.Bool
 }
 
 // NewLimiter returns the limiter that the options describe: [WithMaxStreams], [WithReconnectWindow], [WithJitter]
@@ -131,6 +174,10 @@ func NewLimiter(opts ...Option) *Limiter {
 		base:         clock.Mono(),
 		log:          cfg.log,
 		slots:        map[*Slot]struct{}{},
+		perKey:       int64(cfg.perKeyLimit()),
+		anonymous:    int64(cfg.anonymousLimit()),
+		held:         map[uint64]int64{},
+		hasher:       newKeyHasher(),
 		reconnectMin: cfg.reconnectMin,
 		reconnectMax: cfg.reconnectMax,
 	}
@@ -151,10 +198,13 @@ func NewLimiter(opts ...Option) *Limiter {
 
 // Slot is the place of one open stream. Give it back with [Slot.Release]: it is idempotent.
 type Slot struct {
-	limiter   *Limiter
-	cancel    context.CancelFunc
+	limiter *Limiter
+	cancel  context.CancelFunc
+	// keyID is the hash of the key of a keyed caller.
+	keyID     uint64
 	mu        sync.Mutex
 	transport Transport
+	kind      callerKind
 	released  bool
 	closed    bool
 }
@@ -163,6 +213,13 @@ type Slot struct {
 // many open streams as its cap. ctx is the request, for the log. The count is exact: the cap is checked and the slot is
 // taken under one lock, so that N+1 streams that ask together never get more than N slots.
 func (l *Limiter) Acquire(ctx context.Context, transport Transport) (*Slot, Reason, bool) {
+	return l.AcquireFor(ctx, transport, Caller{})
+}
+
+// AcquireFor is [Limiter.Acquire] for a caller: next to the cap of the replica, one key may hold [WithMaxStreamsPerKey]
+// streams and the callers without a key [WithMaxAnonymousStreams] together, so that one caller can not take every
+// slot. The cap of the replica is checked first: a refusal says which limit it is.
+func (l *Limiter) AcquireFor(ctx context.Context, transport Transport, caller Caller) (*Slot, Reason, bool) {
 	// the cheap refusals first: they read atomics only, take no lock and allocate nothing; the answer is decided
 	// again under the lock below, so a stale read here only sends a stream on to the exact check
 	if l.draining.Load() {
@@ -177,7 +234,10 @@ func (l *Limiter) Acquire(ctx context.Context, transport Transport) (*Slot, Reas
 		return nil, ReasonCap, false
 	}
 
-	slot := &Slot{limiter: l, transport: transport}
+	slot := &Slot{limiter: l, transport: transport, kind: caller.kind}
+	if caller.kind == callerKeyed {
+		slot.keyID = l.hasher.id(caller.key)
+	}
 
 	// the draining flag, the cap and the registration are one critical section, under the lock that the drain takes
 	// its snapshot with: a stream is either refused or in the snapshot, and the count never passes the cap
@@ -196,8 +256,23 @@ func (l *Limiter) Acquire(ctx context.Context, transport Transport) (*Slot, Reas
 		return nil, ReasonCap, false
 	}
 
+	if reason, over := l.overShare(slot); over {
+		l.mu.Unlock()
+		l.refuse(ctx, transport, reason)
+
+		return nil, reason, false
+	}
+
 	l.slots[slot] = struct{}{}
 	l.total.Add(1)
+
+	switch slot.kind {
+	case callerKeyed:
+		l.held[slot.keyID]++
+	case callerAnonymous:
+		l.anonymousHeld++
+	case callerUnscoped:
+	}
 	l.mu.Unlock()
 
 	l.open[transport].Add(1)
@@ -237,6 +312,18 @@ func (s *Slot) Release() {
 	limiter.mu.Lock()
 	delete(limiter.slots, s)
 	limiter.total.Add(-1)
+
+	switch s.kind {
+	case callerKeyed:
+		limiter.held[s.keyID]--
+
+		if limiter.held[s.keyID] <= 0 {
+			delete(limiter.held, s.keyID)
+		}
+	case callerAnonymous:
+		limiter.anonymousHeld--
+	case callerUnscoped:
+	}
 	limiter.mu.Unlock()
 
 	limiter.open[s.transport].Add(-1)
@@ -275,6 +362,12 @@ type Stats struct {
 	Refused [transports][reasons]uint64
 	// Max is the cap, zero for none.
 	Max int64
+	// MaxPerKey is the most streams one API key may hold, MaxAnonymous the most the callers without a key may hold
+	// together; zero for no limit.
+	MaxPerKey, MaxAnonymous int64
+	// Keys is the number of API keys that hold a stream now, Anonymous the streams of callers without a key. Both are
+	// zero when every stream is closed.
+	Keys, Anonymous int64
 	// Stale are the change events that were not written to a client, by transport in the order of [Transport]: the client
 	// already had a newer state (it connected at one, or was told of one), or a newer event took the place of the one
 	// that waited for it. A client always ends on the newest state; this counts the events it skipped.
@@ -291,6 +384,11 @@ func (l *Limiter) Stats() Stats {
 	var out Stats
 
 	out.Max = l.max
+	out.MaxPerKey, out.MaxAnonymous = l.perKey, l.anonymous
+
+	l.mu.Lock()
+	out.Keys, out.Anonymous = int64(len(l.held)), l.anonymousHeld
+	l.mu.Unlock()
 	out.ResumeStateErrors = l.resumeStateErrors.Load()
 	out.StartWriteErrors = l.startWriteErrors.Load()
 
@@ -361,6 +459,19 @@ func (l *Limiter) Drain(
 	return nil
 }
 
+// overShare says if the caller of the slot already holds its share. The caller holds l.mu.
+func (l *Limiter) overShare(slot *Slot) (Reason, bool) {
+	switch slot.kind {
+	case callerKeyed:
+		return ReasonKeyCap, l.perKey > 0 && l.held[slot.keyID] >= l.perKey
+	case callerAnonymous:
+		return ReasonAnonymousCap, l.anonymous > 0 && l.anonymousHeld >= l.anonymous
+	case callerUnscoped:
+	}
+
+	return 0, false
+}
+
 // addStale counts events that a client of the transport did not get because a newer one was. A nil limiter counts
 // nothing.
 func (l *Limiter) addStale(transport Transport, count uint64) {
@@ -381,7 +492,8 @@ func (l *Limiter) refuse(ctx context.Context, transport Transport, reason Reason
 	l.log.LogAttrs(ctx, slog.LevelWarn,
 		"change streams refused: the client is told to come back later (one line per minute at most)",
 		slog.String("reason", reason.String()), slog.Uint64("refused", count),
-		slog.Int64("open", l.total.Load()), slog.Int64("cap", l.max))
+		slog.Int64("open", l.total.Load()), slog.Int64("cap", l.max),
+		slog.Int64("capPerKey", l.perKey), slog.Int64("capAnonymous", l.anonymous))
 }
 
 // reconnectDelay is a delay within the reconnect window.

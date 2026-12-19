@@ -80,7 +80,7 @@ func TestWebsocketNeverWritesAMessageOlderThanTheStateOfTheClient(t *testing.T) 
 			t.Parallel()
 
 			limiter := stream.NewLimiter()
-			svc := stream.NewWebsocketBroker(stream.WithLimiter(limiter))
+			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true), stream.WithLimiter(limiter))
 
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -109,7 +109,7 @@ func TestWebsocketNeverWritesAMessageOlderThanTheStateOfTheClient(t *testing.T) 
 func TestWebsocketBaselineAfterTheMessagesWereQueued(t *testing.T) {
 	t.Parallel()
 
-	svc := stream.NewWebsocketBroker()
+	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -141,7 +141,7 @@ func TestWebsocketBaselineAfterTheMessagesWereQueued(t *testing.T) {
 func TestWebsocketNoOrderKnownMessageQueuedBeforeTheBaselineIsDropped(t *testing.T) {
 	t.Parallel()
 
-	svc := stream.NewWebsocketBroker()
+	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -165,7 +165,7 @@ func TestWebsocketNoOrderKnownMessageQueuedBeforeTheBaselineIsDropped(t *testing
 func TestWebsocketStalledFlagSetDoesNotDelayTheNewestOfAnother(t *testing.T) {
 	t.Parallel()
 
-	svc := stream.NewWebsocketBroker()
+	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -193,7 +193,7 @@ func TestWebsocketStalledFlagSetDoesNotDelayTheNewestOfAnother(t *testing.T) {
 func TestWebsocketKeyedConnectionBaseline(t *testing.T) {
 	t.Parallel()
 
-	svc := stream.NewWebsocketBroker()
+	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 

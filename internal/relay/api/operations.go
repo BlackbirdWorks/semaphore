@@ -387,13 +387,21 @@ func retryLater(api huma.API) *huma.Response {
 }
 
 // operationWebsocket documents GET /stream/v1/ws/flag/change, and its deprecated alias GET /ws/v1/flag/change.
-func operationWebsocket(api huma.API, deprecated bool) *huma.Operation {
+//
+// details tells whether the messages carry the definitions of the flags (the relay serves them with
+// inProcessEvaluation); without it a message names the changed flags only.
+func operationWebsocket(api huma.API, deprecated, details bool) *huma.Operation {
+	changes := "the names of the flags that were added, updated and deleted (no definitions: the relay does not " +
+		"serve them)."
+	if details {
+		changes = "the flags that were added,\nupdated and deleted, with their definitions."
+	}
+
 	operation := &huma.Operation{
 		OperationID: "wsFlagChange", Method: http.MethodGet, Path: "/stream/v1/ws/flag/change",
 		Summary: "Websocket endpoint to be notified about flag changes", Tags: []string{tagStream},
 		Description: "This endpoint is a websocket endpoint to be notified about flag changes;\n" +
-			"every change pushes a notifier.DiffCache message to the client: the flags that were added,\n" +
-			"updated and deleted, with their definitions.",
+			"every change pushes a notifier.DiffCache message to the client: " + changes,
 		Security: securityQuery(),
 		Responses: map[string]*huma.Response{
 			statusKey(http.StatusOK):                  jsonResponse[notifier.DiffCache](api, "Success"),
@@ -409,8 +417,7 @@ func operationWebsocket(api huma.API, deprecated bool) *huma.Operation {
 		operation.Deprecated = true
 		operation.Description = "Deprecated: use /stream/v1/ws/flag/change instead. This endpoint\n" +
 			"is a websocket endpoint to be notified about flag changes; every\n" +
-			"change pushes a notifier.DiffCache message to the client: the flags that were added,\n" +
-			"updated and deleted, with their definitions."
+			"change pushes a notifier.DiffCache message to the client: " + changes
 	}
 
 	return operation

@@ -1,6 +1,8 @@
 package bootstrap
 
 import (
+	"fmt"
+	"net/url"
 	"strings"
 	"time"
 
@@ -50,6 +52,9 @@ const (
 // The paths of the settings of the change streams.
 const (
 	pathStreamsMax = "server.streams.maxConnections"
+	pathStreamsKey = "server.streams.maxConnectionsPerKey"
+	pathStreamsAno = "server.streams.maxAnonymousConnections"
+	pathStreamsOrg = "server.streams.allowedOrigins"
 	pathStreamsMin = "server.streams.reconnectMin"
 	pathStreamsMx  = "server.streams.reconnectMax"
 	// pathCollectorMaxEvents is the path of the limit of events per request of the data collector.
@@ -107,6 +112,7 @@ func (v *validator) serverSettings() {
 	}
 
 	v.collector(&server.Collector)
+	v.evaluation(&server.Evaluation)
 }
 
 // collector checks the limits of the data collector.
@@ -127,6 +133,9 @@ func (v *validator) streams(streams *Streams) {
 		v.failf(pathStreamsMax, ErrInvalidValue, "expected zero (no cap) or more")
 	}
 
+	v.streamShares(streams)
+	v.streamOrigins(streams.AllowedOrigins)
+
 	window := map[string]*Delay{pathStreamsMin: streams.ReconnectMin, pathStreamsMx: streams.ReconnectMax}
 	for _, path := range []string{pathStreamsMin, pathStreamsMx} {
 		if window[path] != nil && time.Duration(*window[path]) > MaxReconnectDelay {
@@ -137,6 +146,65 @@ func (v *validator) streams(streams *Streams) {
 	if streams.ReconnectMin != nil && streams.ReconnectMax != nil && *streams.ReconnectMax > 0 &&
 		*streams.ReconnectMin > *streams.ReconnectMax {
 		v.failf(pathStreamsMin, ErrInvalidValue, "expected at most server.streams.reconnectMax")
+	}
+}
+
+// streamOrigins checks the allowed origins: each is a single "*" or an origin as RFC 6454 writes it,
+// scheme://host[:port] with the scheme http or https and nothing after the host and the port. The check of the Origin
+// header of a browser is a comparison of strings, so an entry with a trailing slash or a path would never match and
+// nothing would say so.
+func (v *validator) streamOrigins(origins []string) {
+	for i, origin := range origins {
+		if reason := originProblem(origin); reason != "" {
+			// an entry with credentials is not echoed
+			shown := fmt.Sprintf("%q", origin)
+			if strings.Contains(origin, "@") {
+				shown = "(not shown)"
+			}
+
+			v.failf(pathStreamsOrg, ErrInvalidValue, "entry %d %s: %s", i+1, shown, reason)
+		}
+	}
+}
+
+// originProblem says what is wrong with an allowed origin, empty when it is valid.
+func originProblem(origin string) string {
+	if origin == "*" {
+		return ""
+	}
+
+	const form = "expected scheme://host[:port] with the scheme http or https, or a single *"
+
+	scheme, rest, found := strings.Cut(origin, "://")
+	if !found || (!strings.EqualFold(scheme, "http") && !strings.EqualFold(scheme, "https")) {
+		return form
+	}
+
+	switch {
+	case rest != "" && strings.HasSuffix(origin, "/") && !strings.Contains(strings.TrimSuffix(rest, "/"), "/"):
+		return "no trailing slash: " + form
+	case strings.ContainsAny(rest, "/?#"):
+		return "no path, query or fragment: " + form
+	case strings.ContainsAny(rest, "@ \t\r\n"):
+		return form
+	}
+
+	parsed, err := url.Parse(origin)
+	if err != nil || parsed.Hostname() == "" {
+		return form
+	}
+
+	return ""
+}
+
+// streamShares checks the limits of one key and of the callers without a key.
+func (v *validator) streamShares(streams *Streams) {
+	if streams.MaxConnectionsPerKey != nil && *streams.MaxConnectionsPerKey < 0 {
+		v.failf(pathStreamsKey, ErrInvalidValue, "expected zero (no limit) or more")
+	}
+
+	if streams.MaxAnonymousConnections != nil && *streams.MaxAnonymousConnections < 0 {
+		v.failf(pathStreamsAno, ErrInvalidValue, "expected zero (no limit) or more")
 	}
 }
 

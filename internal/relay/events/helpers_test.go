@@ -94,13 +94,14 @@ type fakeManager struct {
 	stopGate    chan struct{}
 	entered     chan struct{}
 	// exp is the exporter of the manager: Stop flushes the events to it, like the engine manager does.
-	exp     exporter.Exporter
-	name    string
-	events  []*exporter.FeatureEvent
-	mu      sync.Mutex
-	stops   int
-	starts  int
-	dropped atomic.Int64
+	exp         exporter.Exporter
+	name        string
+	events      []*exporter.FeatureEvent
+	mu          sync.Mutex
+	stops       int
+	starts      int
+	dropped     atomic.Int64
+	queuedBytes atomic.Int64
 }
 
 func (f *fakeManager) AddEvent(event events.Event) {
@@ -174,6 +175,8 @@ func (f *fakeManager) Stop(ctx context.Context) error {
 }
 
 func (f *fakeManager) DroppedEvents() int64 { return f.dropped.Load() }
+
+func (f *fakeManager) QueuedBytes() int64 { return f.queuedBytes.Load() }
 
 // waitFor waits until the manager recorded n more events than it had at the previous call.
 func (f *fakeManager) waitFor(tb testing.TB, n int) {
