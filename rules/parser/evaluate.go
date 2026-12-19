@@ -148,6 +148,10 @@ func (e *Evaluator) ProcessUntilSegment(items map[string]any) (bool, bool, error
 
 // ProcessUntilSegmentSource is ProcessUntilSegment over a Source.
 func (e *Evaluator) ProcessUntilSegmentSource(src *Source) (bool, bool, error) {
+	if src == nil {
+		return false, false, errNilSource
+	}
+
 	var state evalState
 
 	state.src = *src
@@ -173,6 +177,10 @@ func (e *Evaluator) ProcessSegments(items map[string]any, states []SegmentState)
 
 // ProcessSegmentsSource is ProcessSegments over a Source.
 func (e *Evaluator) ProcessSegmentsSource(src *Source, states []SegmentState) (Match, error) {
+	if src == nil {
+		return MatchUnknown, errNilSource
+	}
+
 	var state evalState
 
 	state.src = *src
@@ -422,6 +430,10 @@ func Evaluate(rule string, items map[string]any) bool {
 
 // recoveredPanicError is the error of a panic that the antlr runtime raised, in place of an error.
 type recoveredPanicError struct{ info any }
+
+// errNilSource is what a nil Source gets from the entry points that return the recovered panic of a call: the error
+// that the nil dereference gave there, with the same text, found without the copy of the Source panicking first.
+var errNilSource error = recoveredPanicError{info: "runtime error: invalid memory address or nil pointer dereference"}
 
 func (e recoveredPanicError) Error() string { return fmt.Sprintf("%q", e.info) }
 

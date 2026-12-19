@@ -268,3 +268,53 @@ func TestSource_RulesInTurnReadTheSameKey(t *testing.T) {
 		})
 	}
 }
+
+// wantNilSourceError is the text of the error that a nil Source gets from the two entry points that recover: the
+// recovered nil dereference, as it has been since the recover was added.
+const wantNilSourceError = `"runtime error: invalid memory address or nil pointer dereference"`
+
+func TestSource_NilSource(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		call      func(eval *parser.Evaluator) (bool, parser.Match, error)
+		name      string
+		wantError string
+	}{
+		{
+			name: "ProcessUntilSegmentSource", wantError: wantNilSourceError,
+			call: func(eval *parser.Evaluator) (bool, parser.Match, error) {
+				_, reached, err := eval.ProcessUntilSegmentSource(nil)
+
+				return reached, parser.MatchUnknown, err
+			},
+		},
+		{
+			name: "ProcessSegmentsSource", wantError: wantNilSourceError,
+			call: func(eval *parser.Evaluator) (bool, parser.Match, error) {
+				match, err := eval.ProcessSegmentsSource(nil, []parser.SegmentState{parser.SegmentMember})
+
+				return false, match, err
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			eval, err := parser.NewEvaluator(ruleSegmentS)
+			require.NoError(t, err)
+
+			var (
+				reached bool
+				match   parser.Match
+			)
+
+			require.NotPanics(t, func() { reached, match, err = tt.call(eval) })
+			require.EqualError(t, err, tt.wantError)
+			assert.False(t, reached)
+			assert.Equal(t, parser.MatchUnknown, match)
+		})
+	}
+}
