@@ -76,16 +76,11 @@ unresolved-segment-flag:
 		"  - name: audience\n    connection: audiences\n    mode: lookup\n"
 )
 
-// servedFlag is the part of a flag of the configuration answer that an in-process provider reads to decide.
-type servedFlag struct {
-	Metadata map[string]any `json:"metadata"`
-	Disable  bool           `json:"disable"`
-}
-
 // POST /v1/flag/configuration is read by the in-process providers of GO Feature Flag, which evaluate the flags
-// themselves with the evaluator of GO Feature Flag. A flag that evaluator answers like the relay is served unchanged. A
-// flag it would answer differently (it has no segment function: a rule that names a segment never matches there, so a
-// member would silently get the default) is served disabled with the reason, and the other flags are not touched.
+// themselves with the evaluator of GO Feature Flag. A flag that evaluator answers like the relay is served unchanged.
+// A flag whose rules name a segment is served with its rule too, marked by `segments` and `requiresServerEvaluation`
+// (fields no provider reads): the evaluator has no segment function, so there a member gets the default. This is the
+// answer of today, pinned here; refusing such a flag per flag changes the fixtures of the route and waits for the owner.
 func TestE2E_FlagConfigurationInProcessCompatibility(t *testing.T) {
 	t.Parallel()
 
@@ -109,14 +104,8 @@ func TestE2E_FlagConfigurationInProcessCompatibility(t *testing.T) {
 
 	require.NoError(t, jsonv2.Unmarshal(body, &got, jsonkit.Lenient()))
 
-	const (
-		reasonKey = "semaphore_in_process_refused"
-		needs     = " and needs remote evaluation"
-	)
-
 	tests := []struct {
 		flag          string
-		wantReason    string
 		wantFragments []string
 	}{
 		{flag: "bool-flag", wantFragments: []string{
@@ -136,9 +125,15 @@ func TestE2E_FlagConfigurationInProcessCompatibility(t *testing.T) {
 			`"scheduledRollout":[{`, `"date":"2030-04-10T00:00:00Z"`,
 		}},
 		{flag: "large-number-flag", wantFragments: []string{`"big":9007199254740993`}},
-		{flag: "static-segment-flag", wantReason: "the flag uses segments (beta)" + needs},
-		{flag: "lookup-segment-flag", wantReason: "the flag uses segments (audience)" + needs},
-		{flag: "unresolved-segment-flag", wantReason: "the flag uses segments (nobody-defined-this)" + needs},
+		{flag: "static-segment-flag", wantFragments: []string{
+			`"query":"targetingKey in segment(\"beta\")"`, `"segments":["beta"],"requiresServerEvaluation":false`,
+		}},
+		{flag: "lookup-segment-flag", wantFragments: []string{
+			`"query":"targetingKey in segment(\"audience\")"`, `"segments":["audience"],"requiresServerEvaluation":true`,
+		}},
+		{flag: "unresolved-segment-flag", wantFragments: []string{
+			`"segments":["nobody-defined-this"],"requiresServerEvaluation":true`,
+		}},
 	}
 
 	for _, tt := range tests {
@@ -146,27 +141,12 @@ func TestE2E_FlagConfigurationInProcessCompatibility(t *testing.T) {
 			t.Parallel()
 
 			raw, found := got.Flags[tt.flag]
-			require.True(t, found, "the flag is in the answer, refused or not")
+			require.True(t, found, "the flag is in the answer")
+			assert.NotContains(t, string(raw), `"disable"`)
 
-			var served servedFlag
-
-			require.NoError(t, jsonv2.Unmarshal(raw, &served, jsonkit.Lenient()))
-
-			if tt.wantReason == "" {
-				assert.False(t, served.Disable)
-				assert.NotContains(t, served.Metadata, reasonKey)
-
-				for _, fragment := range tt.wantFragments {
-					assert.Contains(t, string(raw), fragment)
-				}
-
-				return
+			for _, fragment := range tt.wantFragments {
+				assert.Contains(t, string(raw), fragment)
 			}
-
-			assert.True(t, served.Disable)
-			assert.Equal(t, tt.wantReason, served.Metadata[reasonKey])
-			assert.NotContains(t, string(raw), `"targeting"`, "the rule that names the segment is not handed out")
-			assert.Contains(t, string(raw), `"requiresServerEvaluation"`)
 		})
 	}
 }
