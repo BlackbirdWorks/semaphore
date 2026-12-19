@@ -51,7 +51,13 @@ func (r *Resolver) noteAbsent(ctx context.Context, name string, absent bool) {
 	}
 
 	sst := r.state(name)
-	if !sst.absent.CompareAndSwap(!absent, absent) {
+
+	sst.mu.Lock()
+	changed := sst.absent != absent
+	sst.absent = absent
+	sst.mu.Unlock()
+
+	if !changed {
 		return
 	}
 

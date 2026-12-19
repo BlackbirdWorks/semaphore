@@ -29,7 +29,8 @@ type switchStore struct {
 }
 
 func (s *switchStore) Contains(ctx context.Context, lookups []segment.Lookup) error {
-	if err := s.current.Load().Contains(ctx, lookups); err != nil {
+	err := s.current.Load().Contains(ctx, lookups)
+	if err != nil {
 		return fmt.Errorf("switch store: %w", err)
 	}
 

@@ -107,7 +107,7 @@ type segState struct {
 	joined         atomic.Uint64 // the lookups that joined the flight of another caller
 	notLoadedSkips atomic.Uint64 // the lookups not asked because the segment was found not loaded
 	existsBusy     bool          // an existence check of the segment is in flight (under mu)
-	absent         atomic.Bool   // the last answer of the store was "the segment does not exist" (the state change line)
+	absent         bool          // the last answer of the store was "the segment does not exist" (under mu)
 	followed       bool          // a version was installed for the segment and has not been forgotten (under mu)
 	oversize       OversizeLog   // the line about an id over the limit
 }
