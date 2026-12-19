@@ -69,6 +69,12 @@ func (r *run) renewHeld(ctx context.Context) (bool, error) {
 // renews the lock by time, so a step that blocks (a slow input, a run of empty scan pages) does not lose it. A lost
 // lock is [ErrLockLost]: nothing was written yet in a read phase (or the write phase finds out by its own fence).
 func (r *run) keepLock(_ context.Context) error {
+	// the keeper sets both flags with atomics and never clears them: while neither is set there is nothing to record,
+	// so the common call takes no lock
+	if !r.hold.keeper.Unproven() && !r.hold.keeper.Lost() {
+		return nil
+	}
+
 	r.mu.Lock()
 	defer r.mu.Unlock()
 

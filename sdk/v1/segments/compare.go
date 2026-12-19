@@ -253,17 +253,24 @@ func (r *run) readStore(ctx context.Context) error {
 	return nil
 }
 
+// checkEvery is the number of records of a read between two looks at the context and at the lock.
+const checkEvery = 1024
+
 // readInput marks the members that the list names.
 func (r *run) readInput(ctx context.Context, src source) error {
-	for {
-		err := ctx.Err()
-		if err != nil {
-			return fmt.Errorf("stopped: %w", err)
-		}
+	for count := 0; ; count++ {
+		// the context and the lock are looked at on the first record and then on every checkEvery-th: the keeper
+		// watches the lock by time and a source that is slow blocks in Next, so a check for each record adds nothing
+		if count%checkEvery == 0 {
+			err := ctx.Err()
+			if err != nil {
+				return fmt.Errorf("stopped: %w", err)
+			}
 
-		err = r.keepLock(ctx)
-		if err != nil {
-			return err
+			err = r.keepLock(ctx)
+			if err != nil {
+				return err
+			}
 		}
 
 		rec, err := src.Next()
