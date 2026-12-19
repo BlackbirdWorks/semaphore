@@ -286,18 +286,11 @@ func drain(r io.Reader) ([]byte, error) {
 		chunk = chunk[:len(chunk)+got]
 
 		if err != nil {
-			switch err {
-			case io.EOF:
-				err = nil
-			default:
-				err = readFailure(err)
-			}
-
 			if len(full) == 0 {
-				return chunk, err
+				return chunk, endOf(err)
 			}
 
-			return joinChunks(full, chunk, total+len(chunk)), err
+			return joinChunks(full, chunk, total+len(chunk)), endOf(err)
 		}
 
 		if cap(chunk)-len(chunk) < cap(chunk)/spareShare {
@@ -307,6 +300,16 @@ func drain(r io.Reader) ([]byte, error) {
 			next += next / growthDiv
 		}
 	}
+}
+
+// endOf is the result of a read that ended with err: nil for the end of the stream itself, the [*ReadError] for any
+// other.
+func endOf(err error) error {
+	if err == io.EOF {
+		return nil
+	}
+
+	return readFailure(err)
 }
 
 // joinChunks copies the chunks and the last one into one buffer of exactly size bytes.
