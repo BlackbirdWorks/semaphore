@@ -25,7 +25,7 @@ func BenchmarkSSEBroadcastTCP(b *testing.B) {
 
 	svc := stream.NewSSEBroker()
 
-	var subscribed, frames atomic.Int64
+	var subscribed, ready, frames atomic.Int64
 
 	svc.SetOnSubscribe(func(string) { subscribed.Add(1) })
 
@@ -51,12 +51,17 @@ func BenchmarkSSEBroadcastTCP(b *testing.B) {
 			// an event counts when its blank line ("\n" alone) has arrived and it had a data field; the chunk framing of
 			// the response ("\r\n" lines), the heartbeats and the preamble (comments) never count
 			reader := bufio.NewReader(conn)
-			hasData := false
+			hasData, preambleSeen := false, false
 
 			for {
 				line, readErr := reader.ReadString('\n')
 
 				switch {
+				case !preambleSeen && line == ": connected\n":
+					// the handler wrote its response and preamble in one flushed frame: this client is initialised
+					preambleSeen = true
+
+					ready.Add(1)
 				case line == "\n":
 					if hasData {
 						frames.Add(1)
@@ -75,6 +80,9 @@ func BenchmarkSSEBroadcastTCP(b *testing.B) {
 	}
 
 	require.True(b, spinUntil(&subscribed, clients), "the clients connected")
+	// registration alone can precede the handler's first write: the timer starts only once every client has read the
+	// response headers and the preamble
+	require.True(b, spinUntil(&ready, clients), "every client read the response headers and the preamble")
 
 	b.ReportAllocs()
 
