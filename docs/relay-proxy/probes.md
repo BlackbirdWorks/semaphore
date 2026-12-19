@@ -124,9 +124,9 @@ member, key or id. A scrape evaluates no flag.
 | `semaphore_flag_queries_parsed_total` | | Times a nikunjy query text was parsed since the relay started |
 | `semaphore_connection_requests_refused_total` | `connection` | Requests of a connection that were not made because its `maxRequestsPerSecond` was reached. The same count is `requestLimits[].refused` in `/info` |
 | `semaphore_config_summaries_total` | | Status summaries built, one per swapped runtime. A scrape evaluates no flag, so its cost does not grow with the number of flags |
-| `semaphore_segment_lookups_total` | `connection`, `result` (`hit`, `miss`, `coalesced`, `short_circuited`, `unknown`) | Lookups of the `lookup` mode |
+| `semaphore_segment_lookups_total` | `connection`, `result` (`hit`, `miss`, `coalesced`, `short_circuited`, `unknown`, `oversized`, `absent`) | Lookups of the `lookup` mode |
 | `semaphore_segment_lookup_duration_seconds` | `connection` | Histogram of one resolver call |
-| `semaphore_segment_unknown_total` | `connection`, `reason` (`none`, `store`, `circuit_open`, `waiting`, `not_loaded`, `oversized`, `invalid`, `unanswered`, `overdue`, `timeout`) | Lookups that stayed unknown, by why. `timeout` is a store that did not answer in time (alert on it apart from `store`, an answer with an error); `waiting` is a request that left |
+| `semaphore_segment_unknown_total` | `connection`, `reason` (`none`, `store`, `circuit_open`, `waiting`, `not_loaded`, `unanswered`, `overdue`, `timeout`) | Lookups that stayed unknown, by why. `timeout` is a store that did not answer in time (alert on it apart from `store`, an answer with an error); `waiting` is a request that left |
 | `semaphore_segment_store_calls_total`, `semaphore_segment_store_failed_calls_total` | | Calls of the resolvers to the stores (a lookup that the cache answers makes none), and those that failed or did not answer in time. A store that answers an error or not at all moves the failed counter and `reason="store"` or `reason="timeout"`; alert on those, the breaker state and the connection health |
 | `semaphore_segment_breaker_transitions_total` | `to` (`open`, `half_open`, `closed`) | Transitions of the circuit breakers |
 | `semaphore_segment_breaker_state` | `connection`, `state` (`open`, `half_open`) | Segments whose breaker is in that state now |

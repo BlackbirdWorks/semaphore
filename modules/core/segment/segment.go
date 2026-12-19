@@ -76,6 +76,11 @@ type Lookup struct {
 	ID string
 	// State is the answer: Unknown until the provider sets it.
 	State State
+	// Absent is set by the provider together with State Unknown when the store answered that the segment does not
+	// exist and the segment says [MissingUnknown]: the store is healthy, there is no member to find. It is false for
+	// every other Unknown (a failed call, a lookup that was not answered), which stays a store error. The failure
+	// policy of the segment applies to both, as for a snapshot segment whose set is missing.
+	Absent bool
 }
 
 // Provider answers the membership questions of one evaluation.

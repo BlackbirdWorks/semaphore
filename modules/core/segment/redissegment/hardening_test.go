@@ -72,6 +72,42 @@ func denying(names ...string) *fakeStore {
 	}}
 }
 
+// wrongTyping is a store whose key holds a value of another type: the commands named answer WRONGTYPE.
+func wrongTyping(names ...string) *fakeStore {
+	return &fakeStore{reply: func(args []any) *fakeReply {
+		name, _ := args[0].(string)
+
+		if slices.Contains(names, name) {
+			wrong := msgWrongType + " Operation against a key holding the wrong kind of value"
+
+			return &fakeReply{err: serverError{msg: wrong}}
+		}
+
+		return nil
+	}}
+}
+
+// A key that holds a value of another type is told as that, not as a command that is missing; the reply code stays in
+// the error.
+func TestInit_KeyOfAnotherType(t *testing.T) {
+	t.Parallel()
+
+	store := wrongTyping("smismember")
+	prov := newProvider(t, store, &redissegment.Options{
+		Deployment: redissegment.DeploymentStandalone,
+		MissingKey: redissegment.MissingUnknown,
+		Atomic:     new(false),
+		Segments:   map[string]redissegment.SegmentOptions{segBeta: {}},
+	})
+
+	err := prov.Init(context.Background())
+
+	require.ErrorIs(t, err, redissegment.ErrServer)
+	require.ErrorIs(t, err, redissegment.ErrInit)
+	assert.Equal(t, msgInit+"the key holds a value of another type: "+msgServer, err.Error())
+	assert.Equal(t, redissegment.ClassServer, prov.Status().LastFailure)
+}
+
 func TestInit(t *testing.T) {
 	t.Parallel()
 

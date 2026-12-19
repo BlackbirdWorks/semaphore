@@ -122,3 +122,30 @@ func TestRetriever_ObjectGoneAfterARead(t *testing.T) {
 	require.Error(t, err)
 	assert.Nil(t, got)
 }
+
+// What a caller does to the bytes it gets never reaches the next read: not the first answer, and not the answer of a
+// "not modified" read.
+func TestRetriever_TheCallerOwnsTheBytes(t *testing.T) {
+	t.Parallel()
+
+	mocked := testhelpers.NewMockedGCS(t)
+	mocked.WithFiles(t, bucket, map[string]string{fixtures.FlagConfigYAMLPath: fixtures.FlagConfigFile})
+
+	retriever := &gcstorageretriever.Retriever{
+		Bucket: bucket, Object: fixtures.FlagConfigFile,
+		Options: []option.ClientOption{
+			option.WithoutAuthentication(), option.WithHTTPClient(mocked.Server.HTTPClient()),
+		},
+	}
+
+	want, err := os.ReadFile(fixtures.FlagConfigYAMLPath)
+	require.NoError(t, err)
+
+	for _, step := range []string{"the first read", "a not modified read", "another not modified read"} {
+		got, retrieveErr := retriever.Retrieve(context.Background())
+		require.NoError(t, retrieveErr, step)
+		require.Equal(t, string(want), string(got), step)
+
+		clear(got) // the caller writes into what it got
+	}
+}

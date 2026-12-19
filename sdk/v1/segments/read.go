@@ -84,10 +84,10 @@ func (w *Writer) Contains(ctx context.Context, name string, ids ...string) ([]bo
 // refuse an id on a write (a control character, say), so a member that exists is found. The keys that the writer keeps
 // next to the members of a keys layout segment are never members.
 func (w *Writer) lookupKey(seg *segment, id string) (string, bool) {
-	key, ok := resolver.NormalizeID(w.cfg.normalize.resolver(), id)
+	key, ok, tooLong := resolver.KeyWithin(w.cfg.normalize.resolver(), id, w.cfg.maxID)
 
 	switch {
-	case !ok, w.cfg.maxID > 0 && len(key) > w.cfg.maxID:
+	case !ok, tooLong:
 		return "", false
 	case key == "" && seg.ref.Layout == LayoutKeys, seg.reservedMember(key):
 		return "", false

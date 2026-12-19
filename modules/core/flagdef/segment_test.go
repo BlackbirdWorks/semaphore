@@ -304,7 +304,18 @@ func failingEvalCases(cancelled context.Context, t *testing.T) []evalCase {
 			key:         keyAlice,
 			provider:    segment.NewMemoryProvider(nil).WithMissing(segment.MissingUnknown),
 			wantVariant: variantOff,
-			wantStatus:  segment.StatusStoreError,
+			wantStatus:  segment.StatusHealthy,
+		},
+		// the same answer as a snapshot segment whose set is missing: the policy applies, the store is healthy
+		{
+			name:        "segment missing with missingKey unknown, opt-in segment, onError match",
+			query:       nikunjyInclude,
+			key:         keyAlice,
+			provider:    segment.NewMemoryProvider(nil).WithMissing(segment.MissingUnknown),
+			onError:     new("match"),
+			catalog:     optInCatalog(t, segBeta),
+			wantVariant: variantOn,
+			wantStatus:  segment.StatusHealthy,
 		},
 		// cancelled request
 		{

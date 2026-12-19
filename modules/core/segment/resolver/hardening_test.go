@@ -172,7 +172,7 @@ func TestIDsThatCannotBeLookedUp(t *testing.T) {
 			name:          "one byte over the default is not looked up",
 			opts:          &resolver.Options{},
 			ids:           []string{long, idAlice},
-			wantStates:    []segment.State{segment.Unknown, segment.Member},
+			wantStates:    []segment.State{segment.NotMember, segment.Member},
 			wantCalls:     [][]string{{callAlice}},
 			wantOversized: 1,
 		},
@@ -180,7 +180,7 @@ func TestIDsThatCannotBeLookedUp(t *testing.T) {
 			name:          "a raw id far over the limit is not looked up even without normalisation",
 			opts:          &resolver.Options{},
 			ids:           []string{strings.Repeat("a", 3*resolver.DefaultMaxIDBytes)},
-			wantStates:    []segment.State{segment.Unknown},
+			wantStates:    []segment.State{segment.NotMember},
 			wantCalls:     [][]string{},
 			wantOversized: 1,
 		},
@@ -190,7 +190,7 @@ func TestIDsThatCannotBeLookedUp(t *testing.T) {
 			ids: []string{
 				strings.Repeat("\u023a", resolver.DefaultMaxIDBytes/2),
 			}, // 2 bytes each, 3 bytes lowered
-			wantStates:    []segment.State{segment.Unknown},
+			wantStates:    []segment.State{segment.NotMember},
 			wantCalls:     [][]string{},
 			wantOversized: 1,
 		},
@@ -212,7 +212,7 @@ func TestIDsThatCannotBeLookedUp(t *testing.T) {
 			name:          "a custom limit",
 			opts:          &resolver.Options{MaxIDBytes: 4},
 			ids:           []string{idAlice, "bob"},
-			wantStates:    []segment.State{segment.Unknown, segment.NotMember},
+			wantStates:    []segment.State{segment.NotMember, segment.NotMember},
 			wantCalls:     [][]string{{"beta:bob"}},
 			wantOversized: 1,
 		},
@@ -461,13 +461,12 @@ func TestObservationsPerSegment(t *testing.T) {
 		Misses:     2,
 		Coalesced:  1,
 		Oversized:  1,
-		Unknown:    1,
 		StoreCalls: 1,
 		Duration:   calls[1].Duration,
 	}, calls[1])
 	assert.Equal(t, []resolver.SegmentObservation{
 		{Segment: segBeta, Lookups: 1, Hits: 0, Misses: 1},
-		{Segment: segBeta, Lookups: 4, Hits: 1, Misses: 1, Coalesced: 1, Unknown: 1, Failure: resolver.ReasonOversized},
+		{Segment: segBeta, Lookups: 4, Hits: 1, Misses: 1, Coalesced: 1, Failure: resolver.ReasonOversized},
 		{Segment: segGamma, Lookups: 1, Misses: 1},
 	}, segs)
 }

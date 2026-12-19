@@ -138,6 +138,8 @@ func (p *Provider) answer(
 		lookups[each.idx].State = state
 
 		if state == segment.Unknown {
+			lookups[each.idx].Absent = true
+
 			continue
 		}
 

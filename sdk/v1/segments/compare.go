@@ -21,15 +21,15 @@ func (w *Writer) accept(seg *segment, rec *segmentadmin.Record) (string, segment
 		return "", rec.Reason
 	}
 
-	id, ok := resolver.NormalizeID(w.cfg.normalize.resolver(), rec.ID)
+	id, ok, tooLong := resolver.KeyWithin(w.cfg.normalize.resolver(), rec.ID, w.cfg.maxID)
 
 	switch {
 	case !ok:
 		return "", segmentadmin.ReasonInvalid
+	case tooLong:
+		return "", segmentadmin.ReasonTooLong
 	case id == "":
 		return "", segmentadmin.ReasonEmpty
-	case w.cfg.maxID > 0 && len(id) > w.cfg.maxID:
-		return "", segmentadmin.ReasonTooLong
 	case strings.ContainsFunc(id, unicode.IsControl), seg.reservedMember(id):
 		return "", segmentadmin.ReasonInvalid
 	}

@@ -118,6 +118,7 @@ func (o *Observers) Stats() resolver.Stats {
 		out.NotLoaded += total.NotLoaded
 		out.Oversized += total.Oversized
 		out.Invalid += total.Invalid
+		out.Absent += total.Absent
 		out.Unknown += total.Unknown
 		out.Failed += total.Failed
 		out.StoreCalls += total.StoreCalls
