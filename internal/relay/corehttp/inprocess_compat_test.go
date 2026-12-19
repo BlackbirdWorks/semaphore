@@ -1,10 +1,10 @@
 package corehttp_test
 
 import (
-	"strings"
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -164,8 +164,8 @@ func TestE2E_FlagConfigurationInProcessCompatibility(t *testing.T) {
 	}
 }
 
-// The refusal is a property of the configuration route only: the same flag evaluates over OFREP, a member of the segment
-// gets the targeted value, and the log says once per load how many flags the route serves disabled.
+// The refusal is a property of the configuration route only: the same flag evaluates over OFREP (a member of the
+// segment gets the targeted value), and the log says once per load how many flags the route serves disabled.
 func TestE2E_FlagConfigurationInProcessRefusalOFREP(t *testing.T) {
 	t.Parallel()
 

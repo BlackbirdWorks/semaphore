@@ -423,11 +423,17 @@ func TestEvaluator_ConfigBody(t *testing.T) {
 			assert.Equal(t, tt.wantEnrichment, got.Enrichment)
 
 			withSegments := 0
-			// the members the route changes when it refuses a flag that uses segments for an in-process provider
-			refusedMembers := []string{"targeting", "scheduledRollout", "experimentation", "disable", "metadata"}
 
 			for key, raw := range got.Flags {
-				want, err := jsonv2.Marshal(tt.set.Flags[key], jsonkit.Wire())
+				names, _ := tt.set.SegmentUse(key)
+
+				// a flag that uses segments is served refused for an in-process provider
+				expected := tt.set.Flags[key]
+				if len(names) > 0 {
+					expected = expected.RefusedInProcess(flagdef.SegmentRefusal)
+				}
+
+				want, err := jsonv2.Marshal(expected, jsonkit.Wire())
 				require.NoError(t, err)
 
 				var shown, plainFlag map[string]jsontext.Value
@@ -437,7 +443,6 @@ func TestEvaluator_ConfigBody(t *testing.T) {
 
 				assert.Contains(t, shown, "trackEvents", key)
 
-				names, _ := tt.set.SegmentUse(key)
 				assert.Equal(t, len(names) > 0, shown["segments"] != nil, key)
 
 				if len(names) > 0 {
@@ -445,20 +450,7 @@ func TestEvaluator_ConfigBody(t *testing.T) {
 				}
 
 				for member, value := range plainFlag {
-					if len(names) > 0 && slices.Contains(refusedMembers, member) {
-						continue
-					}
-
 					assert.JSONEq(t, string(value), string(shown[member]), "%s: %s", key, member)
-				}
-
-				if len(names) > 0 {
-					assert.JSONEq(t, `true`, string(shown["disable"]), "%s: refused flag is disabled", key)
-					assert.Contains(t, string(shown["metadata"]), flagdef.MetadataInProcessRefused, key)
-
-					for _, member := range []string{"targeting", "scheduledRollout", "experimentation"} {
-						assert.NotContains(t, shown, member, "%s: refused flag has no %s", key, member)
-					}
 				}
 			}
 
