@@ -52,6 +52,13 @@ func TestNumbersBeyondInt64(t *testing.T) {
 			want:   uint64(math.MaxUint64),
 		},
 		{name: "json 2^53+1", format: flagspec.FormatJSON, number: "9007199254740993", want: 9007199254740993},
+		// GO Feature Flag reads an integer beyond 64 bits as the nearest float64 (issue #760)
+		{name: "yaml 2^64", format: flagspec.FormatYAML, number: "18446744073709551616", want: 18446744073709551616.0},
+		{name: "json 2^64", format: flagspec.FormatJSON, number: "18446744073709551616", want: 18446744073709551616.0},
+		{name: "yaml below int64", format: flagspec.FormatYAML, number: "-9223372036854775809", want: -9223372036854775808.0},
+		{name: "json below int64", format: flagspec.FormatJSON, number: "-9223372036854775809", want: -9223372036854775808.0},
+		{name: "yaml 30 digits", format: flagspec.FormatYAML, number: "123456789012345678901234567890", want: 1.2345678901234568e29},
+		{name: "json 30 digits", format: flagspec.FormatJSON, number: "123456789012345678901234567890", want: 1.2345678901234568e29},
 	}
 
 	for _, test := range tests {
@@ -77,7 +84,7 @@ func TestNumbersBeyondInt64(t *testing.T) {
 	}
 }
 
-// TestNumbersOutOfRange holds what stays refused: a number that is no float64 and an integer field beyond 64 bits.
+// TestNumbersOutOfRange holds what stays refused: a number that is no float64 (GO Feature Flag refuses it too).
 func TestNumbersOutOfRange(t *testing.T) {
 	t.Parallel()
 
@@ -88,8 +95,7 @@ func TestNumbersOutOfRange(t *testing.T) {
 		number string
 		want   string
 	}{
-		{name: "digits a float rounds", number: "123456789012345678901234567890", want: "integer out of range"},
-		{name: "digits beyond float64", number: "1" + zeros(400), want: "integer out of range"},
+		{name: "digits beyond float64", number: "1" + zeros(400), want: "number out of range"},
 		{name: "exponent beyond float64", number: "1e999", want: "number out of range"},
 	}
 

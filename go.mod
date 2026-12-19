@@ -28,7 +28,7 @@ require (
 	github.com/blackbirdworks/huma-middleware v0.6.0
 	github.com/blang/semver/v4 v4.0.0
 	github.com/danielgtaylor/huma/v2 v2.41.0
-	github.com/diegoholiveira/jsonlogic/v3 v3.12.1
+	github.com/diegoholiveira/jsonlogic/v3 v3.10.2 // the version GO Feature Flag pins, see UPSTREAM.md
 	github.com/exaring/otelpgx v0.14.0
 	github.com/fsouza/fake-gcs-server v1.56.1
 	github.com/go-logr/logr v1.4.4
