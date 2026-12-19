@@ -35,13 +35,12 @@ var (
 var _ exporter.Exporter = &Exporter{}
 
 const (
-	// Mb is the number of bytes in a megabyte.
-	//nolint:varnamelen // exported constant kept for compatibility
-	Mb = 1024 * 1024
+	// Megabyte is the number of bytes in a megabyte.
+	Megabyte = 1024 * 1024
 
 	// Kinesis PutRecords limits: 500 records and 5 MiB per call.
 	maxRecordsPerCall = 500
-	maxBytesPerCall   = 5 * Mb
+	maxBytesPerCall   = 5 * Megabyte
 
 	maxAttempts        = 3
 	defaultBaseBackoff = 100 * time.Millisecond
@@ -211,7 +210,7 @@ func (e *Exporter) Export(
 		partitionKey := e.Settings.PartitionKey(ctx, event)
 
 		// a record is its data and its partition key: 1 MiB at most together
-		if recordSize := len(formattedEvent) + len(partitionKey); recordSize > Mb {
+		if recordSize := len(formattedEvent) + len(partitionKey); recordSize > Megabyte {
 			logger.ErrorContext(ctx, "format: Event is too large, skipping", slog.Int("size", recordSize))
 			exporter.ReportSkipped(ctx, 1)
 

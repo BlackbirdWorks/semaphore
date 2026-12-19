@@ -100,7 +100,7 @@ func plainDial(ctx context.Context, addr string, dialer *net.Dialer) (net.Conn, 
 
 // seed returns a client for loading the data of a test, closed at the end of it.
 //
-//nolint:ireturn // the valkey-go client is an interface
+//nolint:ireturn // valkey.NewClient returns the valkey.Client interface
 func seed(tb testing.TB, opt *valkey.ClientOption) valkey.Client {
 	tb.Helper()
 

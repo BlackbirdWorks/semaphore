@@ -119,7 +119,7 @@ type heldFlagsetMgr struct {
 	once    sync.Once
 }
 
-//nolint:ireturn // the seam of the HTTP layer: the mocks are implementations
+//nolint:ireturn // implements service.FlagSetResolver
 func (m *heldFlagsetMgr) FlagSet(key string) (service.FlagSet, error) {
 	m.once.Do(func() { close(m.entered) })
 	<-m.release

@@ -395,8 +395,9 @@ func (m *Manager) handleFirstRetrieverError(ctx context.Context, err error) erro
 	case m.config.PersistentFlagConfigurationFile != "":
 		errPersist := m.retrievePersistentLocalDisk(ctx)
 		if errPersist != nil && !m.config.StartWithRetrieverError {
-			//nolint:errorlint // %v on purpose: wrapping the retriever errors would let errors.As callers (the CLI) match them
-			return fmt.Errorf("%w: %v [original error: %v]", errPersistentFile, errPersist, err)
+			// The two errors are written as text, not wrapped: a wrapped retriever error would let errors.As callers
+			// (the CLI) match it.
+			return fmt.Errorf("%w: %s [original error: %s]", errPersistentFile, errPersist.Error(), err.Error())
 		}
 	case !m.config.StartWithRetrieverError:
 		return fmt.Errorf(
