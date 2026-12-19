@@ -9,11 +9,11 @@ import (
 )
 
 const (
-	jsonLogicModule = "github.com/diegoholiveira/jsonlogic/v3"
-	// jsonLogicGOFFVersion is the version GO Feature Flag pins. Newer versions answer arithmetic on a missing,
+	logicModule = "github.com/diegoholiveira/jsonlogic/v3"
+	// goffPinnedVersion is the version GO Feature Flag pins. Newer versions answer arithmetic on a missing,
 	// boolean or non-numeric operand differently (issue #760). Change it only when GO Feature Flag changes its pin;
 	// see the JsonLogic entry in UPSTREAM.md.
-	jsonLogicGOFFVersion = "v3.10.2"
+	goffPinnedVersion = "v3.10.2"
 )
 
 // TestJSONLogicLibraryVersionMatchesGOFF fails when go.mod holds another version of the JsonLogic library than the
@@ -25,16 +25,17 @@ func TestJSONLogicLibraryVersionMatchesGOFF(t *testing.T) {
 	require.True(t, ok, "build information is not available")
 
 	for _, dep := range info.Deps {
-		if dep.Path != jsonLogicModule {
+		if dep.Path != logicModule {
 			continue
 		}
 
-		assert.Equal(t, jsonLogicGOFFVersion, dep.Version,
-			"go.mod holds %s %s, but GO Feature Flag pins %s: answers of JsonLogic rules would differ from GO Feature Flag (see UPSTREAM.md, issue #760); do not raise the version unless GO Feature Flag does",
-			jsonLogicModule, dep.Version, jsonLogicGOFFVersion)
+		assert.Equal(t, goffPinnedVersion, dep.Version,
+			"go.mod holds %s %s, but GO Feature Flag pins %s: JsonLogic answers would differ from GO Feature "+
+				"Flag (see UPSTREAM.md, issue #760); do not raise the version unless GO Feature Flag does",
+			logicModule, dep.Version, goffPinnedVersion)
 
 		return
 	}
 
-	t.Fatalf("%s is not a dependency of this test binary", jsonLogicModule)
+	require.Failf(t, "missing dependency", "%s is not a dependency of this test binary", logicModule)
 }
