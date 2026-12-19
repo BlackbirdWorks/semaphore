@@ -3,6 +3,7 @@ package middleware_test
 import (
 	"bytes"
 	"context"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -707,7 +708,7 @@ func TestKeyAuth_AllowsAnonymous(t *testing.T) {
 }
 
 // bearerOf is the Authorization header of a bearer token.
-func bearerOf(token string) string { return strings.Join([]string{"Bearer", token}, " ") }
+func bearerOf(token string) string { return fmt.Sprintf("%s %s", "Bearer", token) }
 
 // resolvedSet is the flag set that the resolver of the tests hands to the handler.
 type resolvedSet struct{ service.FlagSet }
