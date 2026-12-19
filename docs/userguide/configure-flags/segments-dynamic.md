@@ -384,7 +384,7 @@ Checked against what:
   about 3 bytes of overhead each). A larger segment uses the `keys` layout.
 - An id is 1 to 1,980 bytes of UTF-8 (the limit of a partition key). The relay refuses ids over `segments.resolver.maxIdBytes`
   first, which is 512 by default as for Valkey: raise it, up to 1,980, for longer ids. With `normalize: trimLower`, an id that is empty or white space only,
-  or that is not valid UTF-8, is not a member and costs no call. A longer id is unknown (`onError` applies).
+  or that is not valid UTF-8, is not a member and costs no call. A longer id can never be stored (the writer refuses it), so it is not a member and costs no call, on a `lookup` and a `snapshot` segment alike; `onError` is not reached and the status is healthy. The relay counts it (`semaphore_segment_lookups_total{result="oversized"}`) and writes one warning for each segment each minute, with the segment, the length and the limit but never the id.
 - Read units: a `keys` lookup reads one item of at most 4 KB for each distinct id: 0.5 read unit (1 with
   `consistentRead`). A `set` lookup reads the whole item: 0.5 read unit for each 4 KB of it, so a set of 400 KB costs 50
   units per call. The cache of the relay and the held set keep the calls rare.

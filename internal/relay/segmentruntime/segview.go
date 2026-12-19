@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"slices"
 	"sync"
 	"time"
@@ -12,6 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
+	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
@@ -96,6 +98,9 @@ type Env struct {
 	// Tracing are the providers of the span of the lookups, as values. Not enabled, the span comes from the global
 	// tracer provider (what Traced always did).
 	Tracing tracing.Providers
+	// Logger (optional) writes the line about an id over segments.resolver.maxIdBytes that a snapshot segment refuses
+	// (the lookup segments log through the context of their call).
+	Logger *slog.Logger
 	// Binder gives the providers. Nil means no dynamic segment is served.
 	Binder Binder
 	// Observer (optional) receives what the resolvers do; one value for the process.
@@ -180,7 +185,7 @@ func (e *Env) NewView(names []string, caches map[string]*Cache) (*View, map[stri
 
 	view, live := newSegmentView(bindings)
 	for name, held := range live {
-		live[name] = normalized{live: held, norm: e.tuning(nil).Normalize}
+		live[name] = e.newNormalized(name, held, bindings[name].connection)
 	}
 
 	if view != nil {
@@ -198,7 +203,16 @@ func (e *Env) NewView(names []string, caches map[string]*Cache) (*View, map[stri
 // member, as for a lookup segment.
 type normalized struct {
 	live segment.Live
-	norm resolver.Normalization
+	// observer counts the ids refused for their length; logger writes the line about them; oversize holds the time of
+	// the last line of this segment; name is the segment.
+	observer resolver.Observer
+	logger   *slog.Logger
+	oversize *resolver.OversizeLog
+	name     string
+	norm     resolver.Normalization
+	// maxID is the longest id that is looked up (segments.resolver.maxIdBytes): a longer id can never be stored.
+	maxID    int
+	rawLimit int
 }
 
 // either is a [segment.Live] that can ask for one id in two forms against one held set.
@@ -211,9 +225,17 @@ type either interface {
 // refuses it and the set is not asked. For any other id, a set that can answer both forms ([either], the snapshot
 // holder) answers them from one generation. It does not allocate for an id that the normalization leaves as it is.
 func (n normalized) Answer(id string) (segment.State, segment.Status) {
+	if len(id) > n.rawLimit {
+		return n.oversized(len(id))
+	}
+
 	key, ok := resolver.NormalizeID(n.norm, id)
 	if !ok || key == "" && (id != "" || n.norm == resolver.NormalizeTrimLower) {
 		return segment.NotMember, segment.StatusHealthy
+	}
+
+	if len(key) > n.maxID {
+		return n.oversized(len(key))
 	}
 
 	if key == id {
@@ -230,6 +252,39 @@ func (n normalized) Answer(id string) (segment.State, segment.Status) {
 	}
 
 	return n.live.Answer(id)
+}
+
+// oversized answers an id over the limit: not a member with a healthy status (the writer refuses such an id, so it can
+// never be stored, and the set is not asked), counted by the observer of the connection and noted in the log at most
+// once an interval. The line never carries the id.
+func (n normalized) oversized(length int) (segment.State, segment.Status) {
+	if n.observer != nil {
+		n.observer.ObserveCall(resolver.CallObservation{Lookups: 1, Oversized: 1})
+	}
+
+	if n.oversize.Due() {
+		n.oversize.Write(context.Background(), nilguard.LoggerOrDiscard(n.logger), n.name, length, n.maxID)
+	}
+
+	return segment.NotMember, segment.StatusHealthy
+}
+
+// newNormalized wraps the held set of a snapshot segment of a connection.
+func (e *Env) newNormalized(name string, held segment.Live, connection string) normalized {
+	observer := e.Observer
+	if e.ObserverFor != nil {
+		observer = e.ObserverFor(connection)
+	}
+
+	maxID := e.maxIDBytes()
+	if maxID <= 0 {
+		maxID = resolver.DefaultMaxIDBytes
+	}
+
+	return normalized{
+		live: held, norm: e.tuning(nil).Normalize, observer: observer, logger: e.Logger, oversize: &resolver.OversizeLog{},
+		name: name, maxID: maxID, rawLimit: resolver.RawLimit(maxID),
+	}
 }
 
 func (e *Env) options(connection string) *resolver.Options {

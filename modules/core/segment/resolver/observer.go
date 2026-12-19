@@ -77,9 +77,9 @@ type CallObservation struct {
 	ShortCircuited int
 	// NotLoaded is the number not asked because the segment was recently found not loaded.
 	NotLoaded int
-	// Oversized is the number left Unknown because the id is longer than MaxIDBytes.
+	// Oversized is the number answered "not a member" because the id is longer than MaxIDBytes.
 	Oversized int
-	// Invalid is the number left Unknown because the id is not valid UTF-8 and is normalised.
+	// Invalid is the number answered "not a member" because the id is not valid UTF-8 or trims to nothing, and is normalised.
 	Invalid int
 	// Unknown is the number left Unknown.
 	Unknown int

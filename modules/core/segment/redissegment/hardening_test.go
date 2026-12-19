@@ -72,6 +72,19 @@ func denying(names ...string) *fakeStore {
 	}}
 }
 
+// wrongTyping is a store whose key holds a value of another type: the commands named answer WRONGTYPE.
+func wrongTyping(names ...string) *fakeStore {
+	return &fakeStore{reply: func(args []any) *fakeReply {
+		name, _ := args[0].(string)
+
+		if slices.Contains(names, name) {
+			return &fakeReply{err: serverError{msg: msgWrongType + " Operation against a key holding the wrong kind of value"}}
+		}
+
+		return nil
+	}}
+}
+
 func TestInit(t *testing.T) {
 	t.Parallel()
 
@@ -212,6 +225,20 @@ func TestInit(t *testing.T) {
 			wantErr:       redissegment.ErrServer,
 			wantClass:     redissegment.ClassServer,
 			wantMsg:       msgInit + "the command SMISMEMBER is not available: " + msgServer,
+			wantPipelines: [][]string{{pingCmd, smis, exists}},
+		},
+		{
+			name:  "set layout whose key holds a value of another type",
+			store: wrongTyping("smismember"),
+			opts: &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
+				MissingKey: redissegment.MissingUnknown,
+				Atomic:     new(false),
+				Segments:   setSegs,
+			},
+			wantErr:       redissegment.ErrServer,
+			wantClass:     redissegment.ClassServer,
+			wantMsg:       msgInit + "the key holds a value of another type: " + msgServer,
 			wantPipelines: [][]string{{pingCmd, smis, exists}},
 		},
 		{

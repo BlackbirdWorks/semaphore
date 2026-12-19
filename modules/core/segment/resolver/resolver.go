@@ -19,6 +19,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver/internal/lrucache"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver/internal/shutdownbound"
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
@@ -60,6 +61,17 @@ func (e *StoreError) Unwrap() error { return e.Err }
 // maxRawFactor: a raw id longer than this many times MaxIDBytes is not even normalised.
 const maxRawFactor = 4
 
+// RawLimit is the length above which a raw id is refused before it is normalised, for a limit of maxID bytes of the
+// normalised id: an id that long cannot normalise to a key within the limit in any useful way, and the work of
+// normalising it is not spent.
+func RawLimit(maxID int) int {
+	if maxID > math.MaxInt/maxRawFactor {
+		return math.MaxInt // not overflowing: MaxIDBytes can be as large as an int
+	}
+
+	return maxRawFactor * maxID
+}
+
 // call is the context of one shared call to the store. It does not depend on the context of the caller that
 // started it, so a caller that leaves does not cancel the others; it keeps the values of that context.
 type call struct {
@@ -93,6 +105,7 @@ type segState struct {
 	notLoadedSkips atomic.Uint64 // the lookups not asked because the segment was found not loaded
 	existsBusy     bool          // an existence check of the segment is in flight (under mu)
 	followed       bool          // a version was installed for the segment and has not been forgotten (under mu)
+	oversize       OversizeLog   // the line about an id over the limit
 }
 
 // NormalizeID returns the key of an id under a normalization: the bytes that the relay looks up and that a writer must
@@ -210,10 +223,7 @@ func New(inner segment.Provider, opts *Options) (*Resolver, error) {
 		res.maxID = DefaultMaxIDBytes
 	}
 
-	res.rawLimit = math.MaxInt
-	if res.maxID <= math.MaxInt/maxRawFactor {
-		res.rawLimit = maxRawFactor * res.maxID // not overflowing: MaxIDBytes can be as large as an int
-	}
+	res.rawLimit = RawLimit(res.maxID)
 
 	if res.maxOver == 0 {
 		res.maxOver = DefaultMaxOverdue
@@ -800,23 +810,29 @@ func (r *Resolver) call(ctx context.Context, sub []segment.Lookup) error {
 	)
 }
 
-// refuse counts a lookup that is not sent to the store and gives its state. An id that names no member (invalid) is an
-// answer, not a store failure: the writer refuses such an id, so it can never be stored. An id over the limit stays
-// Unknown.
+// refuse counts a lookup that is not sent to the store and gives its state. An id that names no member (invalid) and an
+// id over the limit are answers, not store failures: the writer refuses both, so neither can ever be stored.
 func refuse(obs *CallObservation, acc *segAcc, reason Reason) segment.State {
 	if reason == ReasonInvalid {
 		obs.Invalid++
-
-		acc.mark(reason)
-
-		return segment.NotMember
+	} else {
+		obs.Oversized++
 	}
-
-	obs.Oversized++
 
 	acc.mark(reason)
 
-	return segment.Unknown
+	return segment.NotMember
+}
+
+// refuseOversized answers a lookup whose id is over the limit: not a member, counted, and noted in the log.
+func (r *Resolver) refuseOversized(
+	ctx context.Context, sst *segState, obs *CallObservation, acc *segAcc, length int,
+) segment.State {
+	if sst.oversize.Due() {
+		sst.oversize.Write(ctx, logctx.From(ctx), sst.name, length, r.maxID)
+	}
+
+	return refuse(obs, acc, ReasonOversized)
 }
 
 // prepare answers what the cache has, and sends the rest to the store: it joins the flights that exist, opens the
@@ -835,7 +851,7 @@ func (r *Resolver) prepare(
 		// a guard before the work of normalising: what the store and the cache see is the normalised id, which is
 		// checked below
 		if len(lookups[i].ID) > r.rawLimit {
-			refuse(obs, acc, ReasonOversized)
+			lookups[i].State = r.refuseOversized(ctx, sst, obs, acc, len(lookups[i].ID))
 
 			continue
 		}
@@ -848,7 +864,7 @@ func (r *Resolver) prepare(
 		}
 
 		if len(key) > r.maxID {
-			refuse(obs, acc, ReasonOversized)
+			lookups[i].State = r.refuseOversized(ctx, sst, obs, acc, len(key))
 
 			continue
 		}

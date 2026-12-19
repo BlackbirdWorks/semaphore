@@ -201,6 +201,10 @@ func (p *Provider) probeSnapshot(ctx context.Context, probes []redisproto.Snapsh
 		cancel()
 		p.record(class)
 
+		if class == ClassServer && isWrongType(err) {
+			return fmt.Errorf("%w: the key holds a value of another type: %w", ErrInit, replyCodeOf(err))
+		}
+
 		if class == ClassServer {
 			return fmt.Errorf(
 				"%w: the command %s is not available: %w", ErrInit, probe.Name, replyCodeOf(err),
@@ -280,6 +284,10 @@ func (p *Provider) initFailure(res *result, checks []initCheck) error {
 
 		class := res.classify(err)
 		p.record(class)
+
+		if class == ClassServer && isWrongType(err) {
+			return fmt.Errorf("%w: the key holds a value of another type: %w", ErrInit, replyCodeOf(err))
+		}
 
 		if class == ClassServer {
 			return fmt.Errorf(

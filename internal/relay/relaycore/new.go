@@ -238,6 +238,7 @@ func (c *Core) newEngine(
 		flagruntime.WithSegmentStores(c.segs),
 		flagruntime.WithSegments(&segmentruntime.Env{
 			Binder:      c.segs,
+			Logger:      logctx.Component(c.log, "segments"),
 			ObserverFor: func(connection string) resolver.Observer { return c.segObs.For(connection) },
 			Resolver:    resolverSettings(cfg),
 			LRU:         lruSettings(cfg),
