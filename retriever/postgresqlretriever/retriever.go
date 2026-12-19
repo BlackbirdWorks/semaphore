@@ -52,6 +52,8 @@ type Retriever struct {
 	URI         string
 	Table       string
 	status      retriever.Status
+	// generation counts the Shutdowns: an Init that opened its pool across one does not keep the pool.
+	generation int
 	// mu guards Pools, columnNames, pool, flagset and status: Init, Shutdown and Status run beside a Retrieve.
 	// It is never held across a call to the database.
 	mu sync.RWMutex
@@ -78,7 +80,7 @@ func (r *Retriever) Init(ctx context.Context, flagset *string) error {
 		r.Pools = NewPoolRegistry()
 	}
 
-	pools, havePool := r.Pools, r.pool != nil
+	pools, havePool, generation := r.Pools, r.pool != nil, r.generation
 	r.mu.Unlock()
 
 	if !havePool {
@@ -92,8 +94,20 @@ func (r *Retriever) Init(ctx context.Context, flagset *string) error {
 		}
 
 		r.mu.Lock()
-		r.pool = pool
+		// a Shutdown that ran while the pool opened, or an Init that stored a pool first, leaves this one unowned: its
+		// reference goes back to the registry, or the pool stays open for good
+		stale := r.pool != nil || r.generation != generation
+		if !stale {
+			r.pool = pool
+		}
+
 		r.mu.Unlock()
+
+		if stale {
+			pools.ReleasePool(ctx, r.URI)
+
+			return nil
+		}
 	}
 
 	r.setStatus(retriever.RetrieverReady)
@@ -122,6 +136,7 @@ func (r *Retriever) Shutdown(ctx context.Context) error {
 	r.mu.Lock()
 	pools, hadPool := r.Pools, r.pool != nil
 	r.pool = nil
+	r.generation++
 	r.status = retriever.RetrieverNotReady
 	r.mu.Unlock()
 
