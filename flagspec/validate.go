@@ -427,12 +427,7 @@ func (c *flagCheck) variationTypes(path string, variations map[string]any) {
 	for _, name := range names {
 		kind := variationType(variations[name])
 		if kind == "" {
-			message := "must have a value of a supported type, not null"
-			if aboveInt64(variations[name]) {
-				message = "an integer above the int64 range is not supported as a variation value"
-			}
-
-			c.probs.addf(c.owner, CodeInvalidValue, path+"."+name, "%s", message)
+			c.probs.addf(c.owner, CodeInvalidValue, path+"."+name, "must have a value of a supported type, not null")
 
 			continue
 		}
@@ -479,20 +474,6 @@ func jsonNumberType(number jsontext.Value) string {
 	}
 
 	return typeNumber
-}
-
-// aboveInt64 reports whether value is an integer above the int64 range, the one number that variationType refuses.
-func aboveInt64(value any) bool {
-	switch typed := value.(type) {
-	case uint:
-		return uint64(typed) > math.MaxInt64
-	case uint64:
-		return typed > math.MaxInt64
-	case jsontext.Value:
-		return jsonNumberType(typed) == "" && isJSONNumber(string(typed)) && !strings.ContainsAny(string(typed), ".eE")
-	}
-
-	return false
 }
 
 // uintType: the engine reads an integer above the int64 range as a type it does not know.

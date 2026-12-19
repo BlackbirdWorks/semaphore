@@ -61,14 +61,6 @@ func (l *Linter) Lint() []error {
 		errs = append(errs, fmt.Errorf("%s: %w", file.Path, rest))
 	}
 
-	// what the loader of the relay refuses and the engine's validation does not see: lint and serving agree
-	if parseErr == nil && len(problems) == 0 {
-		servingErr := flagfile.ServingProblem(file.Data, file.Format)
-		if servingErr != nil {
-			errs = append(errs, fmt.Errorf("%s: %w", file.Path, servingErr))
-		}
-	}
-
 	// the relay refuses a TOML file with two keys of one field that differ only in case: lint says so with its text
 	if parseErr == nil && strings.EqualFold(file.Format, "toml") {
 		keysErr := flagcheck.CheckTOMLKeys(file.Data)
