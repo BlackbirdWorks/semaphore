@@ -647,7 +647,7 @@ func (e *memoryEventStore[T]) AddWhileRoom(data []T) int {
 
 	added := 0
 
-	for i, d := range data[:max(room, 0)] {
+	for i, item := range data[:max(room, 0)] {
 		if e.overBytesLocked(sizes[i]) {
 			e.cleanQueueLocked()
 
@@ -656,7 +656,7 @@ func (e *memoryEventStore[T]) AddWhileRoom(data []T) int {
 			}
 		}
 
-		e.appendLocked(d, sizes[i], true)
+		e.appendLocked(item, sizes[i], true)
 
 		added++
 	}

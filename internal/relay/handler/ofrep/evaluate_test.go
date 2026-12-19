@@ -921,7 +921,10 @@ type unknownLengthReader struct{ io.Reader }
 func TestEvaluate_BodyLimit(t *testing.T) {
 	t.Parallel()
 
-	big := `{"context":{"targetingKey":"u","padding":"` + strings.Repeat("a", int(helper.DefaultEvaluationMaxBodyBytes)) + `"}}`
+	big := `{"context":{"targetingKey":"u","padding":"` + strings.Repeat(
+		"a",
+		int(helper.DefaultEvaluationMaxBodyBytes),
+	) + `"}}`
 	small := `{"context":{"targetingKey":"u"}}`
 
 	tests := []struct {
@@ -933,20 +936,44 @@ func TestEvaluate_BodyLimit(t *testing.T) {
 		contentLength   int64
 		wantStatus      int
 	}{
-		{name: "single, known length over the limit", path: ofrepEvaluatePrefix + targetingKeyRule,
-			body: strings.NewReader(big), contentLength: int64(len(big)),
-			wantStatus: http.StatusRequestEntityTooLarge, wantErrorCode: errInvalidContextCode, wantErrContains: tooLargeText},
-		{name: "single, unknown length over the limit", path: ofrepEvaluatePrefix + targetingKeyRule,
-			body: unknownLengthReader{strings.NewReader(big)}, contentLength: -1,
-			wantStatus: http.StatusRequestEntityTooLarge, wantErrorCode: errInvalidContextCode, wantErrContains: tooLargeText},
+		{
+			name:            "single, known length over the limit",
+			path:            ofrepEvaluatePrefix + targetingKeyRule,
+			body:            strings.NewReader(big),
+			contentLength:   int64(len(big)),
+			wantStatus:      http.StatusRequestEntityTooLarge,
+			wantErrorCode:   errInvalidContextCode,
+			wantErrContains: tooLargeText,
+		},
+		{
+			name:            "single, unknown length over the limit",
+			path:            ofrepEvaluatePrefix + targetingKeyRule,
+			body:            unknownLengthReader{strings.NewReader(big)},
+			contentLength:   -1,
+			wantStatus:      http.StatusRequestEntityTooLarge,
+			wantErrorCode:   errInvalidContextCode,
+			wantErrContains: tooLargeText,
+		},
 		{name: "single, unknown length under the limit", path: ofrepEvaluatePrefix + targetingKeyRule,
 			body: unknownLengthReader{strings.NewReader(small)}, contentLength: -1, wantStatus: http.StatusOK},
-		{name: "bulk, known length over the limit", path: ofrepBulkPath,
-			body: strings.NewReader(big), contentLength: int64(len(big)),
-			wantStatus: http.StatusRequestEntityTooLarge, wantErrorCode: errInvalidContextCode, wantErrContains: tooLargeText},
-		{name: "bulk, unknown length over the limit", path: ofrepBulkPath,
-			body: unknownLengthReader{strings.NewReader(big)}, contentLength: -1,
-			wantStatus: http.StatusRequestEntityTooLarge, wantErrorCode: errInvalidContextCode, wantErrContains: tooLargeText},
+		{
+			name:            "bulk, known length over the limit",
+			path:            ofrepBulkPath,
+			body:            strings.NewReader(big),
+			contentLength:   int64(len(big)),
+			wantStatus:      http.StatusRequestEntityTooLarge,
+			wantErrorCode:   errInvalidContextCode,
+			wantErrContains: tooLargeText,
+		},
+		{
+			name:            "bulk, unknown length over the limit",
+			path:            ofrepBulkPath,
+			body:            unknownLengthReader{strings.NewReader(big)},
+			contentLength:   -1,
+			wantStatus:      http.StatusRequestEntityTooLarge,
+			wantErrorCode:   errInvalidContextCode,
+			wantErrContains: tooLargeText,
+		},
 	}
 
 	for _, tt := range tests {
@@ -984,7 +1011,10 @@ func TestEvaluate_BodyLimit(t *testing.T) {
 func TestEvaluate_BodyLimitIsTheSameForEveryLength(t *testing.T) {
 	t.Parallel()
 
-	big := `{"context":{"targetingKey":"u","padding":"` + strings.Repeat("a", int(helper.DefaultEvaluationMaxBodyBytes)) + `"}}`
+	big := `{"context":{"targetingKey":"u","padding":"` + strings.Repeat(
+		"a",
+		int(helper.DefaultEvaluationMaxBodyBytes),
+	) + `"}}`
 
 	for _, tt := range []struct {
 		name string

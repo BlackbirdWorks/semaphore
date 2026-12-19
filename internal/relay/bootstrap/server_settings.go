@@ -52,8 +52,6 @@ const (
 	pathStreamsMax = "server.streams.maxConnections"
 	pathStreamsMin = "server.streams.reconnectMin"
 	pathStreamsMx  = "server.streams.reconnectMax"
-	// pathEvaluationMaxBodySize is the path of the limit of the body of the evaluation endpoints.
-	pathEvaluationMaxBodySize = "server.evaluation.maxBodySize"
 	// pathCollectorMaxEvents is the path of the limit of events per request of the data collector.
 	pathCollectorMaxEvents = "server.collector.maxEvents"
 )
@@ -66,14 +64,6 @@ type ValidateFlags struct {
 	MaxYAMLBodySize *ByteSize `json:"maxYamlBodySize,omitempty" jsonschema_description:"Largest YAML body. Default 64KiB, applied by the endpoint when unset or zero." validate:"-" yaml:"maxYamlBodySize,omitempty"` //nolint:lll // struct tags can not be wrapped
 	// MaxTOMLBodySize is the largest TOML body. Default 64KiB, applied by the endpoint when unset or zero.
 	MaxTOMLBodySize *ByteSize `json:"maxTomlBodySize,omitempty" jsonschema_description:"Largest TOML body. Default 64KiB, applied by the endpoint when unset or zero." validate:"-" yaml:"maxTomlBodySize,omitempty"` //nolint:lll // struct tags can not be wrapped
-}
-
-// EvaluationEndpoints is the limits of a request of the evaluation endpoints: OFREP single and bulk, POST
-// /v1/feature/{flagKey}/eval and POST /v1/allflags.
-type EvaluationEndpoints struct {
-	// MaxBodySize is the largest request body. Default 64KiB. A body over it is answered 413 and is not read past the
-	// limit. Zero and a negative value are refused.
-	MaxBodySize *ByteSize `json:"maxBodySize,omitempty" validate:"-" yaml:"maxBodySize,omitempty"`
 }
 
 // Collector is the limits of a request of POST /v1/data/collector.
@@ -118,13 +108,6 @@ func (v *validator) serverSettings() {
 
 	v.collector(&server.Collector)
 	v.evaluation(&server.Evaluation)
-}
-
-// evaluation checks the limits of the evaluation endpoints.
-func (v *validator) evaluation(evaluation *EvaluationEndpoints) {
-	if evaluation.MaxBodySize != nil && *evaluation.MaxBodySize <= 0 {
-		v.failf(pathEvaluationMaxBodySize, ErrInvalidValue, "expected a size of at least one byte, such as \"64KiB\"")
-	}
 }
 
 // collector checks the limits of the data collector.

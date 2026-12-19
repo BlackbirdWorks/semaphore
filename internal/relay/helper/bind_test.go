@@ -157,7 +157,12 @@ func TestBindBody_ConfiguredLimit(t *testing.T) {
 		{name: "lowered, at the limit", limit: 100, size: 100, wantRead: true},
 		{name: "lowered, one byte over", limit: 100, size: 101, wantStatus: http.StatusRequestEntityTooLarge},
 		{name: "raised, over the default", limit: 128 << 10, size: 100 << 10, wantRead: true},
-		{name: "raised, one byte over", limit: 128 << 10, size: 128<<10 + 1, wantStatus: http.StatusRequestEntityTooLarge},
+		{
+			name:       "raised, one byte over",
+			limit:      128 << 10,
+			size:       128<<10 + 1,
+			wantStatus: http.StatusRequestEntityTooLarge,
+		},
 		{name: "zero is the default, at it", limit: 0, size: 64 << 10, wantRead: true},
 		{name: "zero is the default, one byte over", limit: 0, size: 64<<10 + 1,
 			wantStatus: http.StatusRequestEntityTooLarge},

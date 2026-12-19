@@ -21,12 +21,12 @@ type AllFlags struct {
 	flagsetManager service.FlagSetResolver
 	metrics        *metric.Metrics
 	tracing        tracing.Providers
-	// maxBodyBytes is the largest request body, zero is the default of [helper.BindBody].
-	maxBodyBytes int64
 	// jsonType is the value of the Content-Type header of an answer, made once by [NewAllFlags]: the header map of a
 	// response takes the slice as it is (nothing writes into it, and its capacity is one, so an Add copies), where Set
 	// would allocate one for each answer. Every controller comes from the constructor.
 	jsonType []string
+	// maxBodyBytes is the largest request body, zero is the default of [helper.BindBody].
+	maxBodyBytes int64
 }
 
 // NewAllFlags initializes the controller for the /v1/allflags endpoint.

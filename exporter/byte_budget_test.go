@@ -2,6 +2,7 @@ package exporter_test
 
 import (
 	"context"
+	"fmt"
 	"strings"
 	"sync"
 	"testing"
@@ -27,7 +28,7 @@ func (h *heldExporter) Export(ctx context.Context, batch []exporter.ExportableEv
 	select {
 	case <-h.release:
 	case <-ctx.Done():
-		return ctx.Err() //nolint:wrapcheck // the context error is the answer
+		return fmt.Errorf("held export: %w", ctx.Err())
 	}
 
 	h.mu.Lock()
@@ -77,7 +78,10 @@ func TestNewManager_ByteBudget(t *testing.T) {
 
 			key := strings.Repeat("k", tt.eventBytes)
 			for range tt.events {
-				mgr.QueueEvents([]exporter.ExportableEvent{&exporter.FeatureEvent{Kind: "feature", UserKey: key}})
+				event := bytesEvent(firstFlagKey)
+				event.UserKey = key
+
+				mgr.QueueEvents([]exporter.ExportableEvent{event})
 			}
 
 			dropped := mgr.DroppedEvents()

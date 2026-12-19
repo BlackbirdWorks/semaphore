@@ -41,10 +41,20 @@ func TestDispatcher_Collect_Oversized(t *testing.T) {
 		wantAccepted  bool
 		wantOversized uint64
 	}{
-		{name: "user key at the limit", wantAccepted: true,
-			event: feature(func(e *exporter.FeatureEvent) { e.UserKey = strings.Repeat("u", exporter.MaxUserKeyBytes) })},
-		{name: "user key one byte over", wantOversized: 1,
-			event: feature(func(e *exporter.FeatureEvent) { e.UserKey = strings.Repeat("u", exporter.MaxUserKeyBytes+1) })},
+		{
+			name:         "user key at the limit",
+			wantAccepted: true,
+			event: feature(
+				func(e *exporter.FeatureEvent) { e.UserKey = strings.Repeat("u", exporter.MaxUserKeyBytes) },
+			),
+		},
+		{
+			name:          "user key one byte over",
+			wantOversized: 1,
+			event: feature(
+				func(e *exporter.FeatureEvent) { e.UserKey = strings.Repeat("u", exporter.MaxUserKeyBytes+1) },
+			),
+		},
 		{name: "user key of 1 MiB", wantOversized: 1,
 			event: feature(func(e *exporter.FeatureEvent) { e.UserKey = strings.Repeat("u", 1<<20) })},
 		{name: "metadata at the key limit", wantAccepted: true,
@@ -61,7 +71,9 @@ func TestDispatcher_Collect_Oversized(t *testing.T) {
 			})},
 		{name: "metadata nested string over", wantOversized: 1,
 			event: feature(func(e *exporter.FeatureEvent) {
-				e.Metadata = map[string]any{"a": map[string]any{"b": strings.Repeat("v", exporter.MaxEventStringBytes+1)}}
+				e.Metadata = map[string]any{
+					"a": map[string]any{"b": strings.Repeat("v", exporter.MaxEventStringBytes+1)},
+				}
 			})},
 		{name: "metadata nested two levels", wantAccepted: true,
 			event: feature(func(e *exporter.FeatureEvent) {

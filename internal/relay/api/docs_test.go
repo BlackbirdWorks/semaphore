@@ -803,14 +803,14 @@ func TestSettings_EvaluationMaxBodyBytes(t *testing.T) {
 	}
 
 	routes := []struct {
+		body func(size int) string
 		name string
 		path string
-		body func(size int) string
 	}{
-		{name: "ofrep single", path: ofrepEvaluateTestFlag, body: ofrepBody},
-		{name: "ofrep bulk", path: "/ofrep/v1/evaluate/flags", body: ofrepBody},
-		{name: "goff eval", path: v1FeatureTest, body: goffBody},
-		{name: "goff allflags", path: v1Allflags, body: goffBody},
+		{name: "OFREP evaluation of one flag", path: ofrepEvaluateTestFlag, body: ofrepBody},
+		{name: "OFREP bulk evaluation", path: "/ofrep/v1/evaluate/flags", body: ofrepBody},
+		{name: "GO Feature Flag eval", path: v1FeatureTest, body: goffBody},
+		{name: "GO Feature Flag allflags", path: v1Allflags, body: goffBody},
 	}
 
 	limits := []struct {
@@ -820,7 +820,12 @@ func TestSettings_EvaluationMaxBodyBytes(t *testing.T) {
 		wantStatus int
 	}{
 		{name: "default limit, at the limit", limit: 0, size: 64 * kib, wantStatus: http.StatusOK},
-		{name: "default limit, one byte over", limit: 0, size: 64*kib + 1, wantStatus: http.StatusRequestEntityTooLarge},
+		{
+			name:       "default limit, one byte over",
+			limit:      0,
+			size:       64*kib + 1,
+			wantStatus: http.StatusRequestEntityTooLarge,
+		},
 		{name: "raised limit, over the default", limit: 128 * kib, size: 100 * kib, wantStatus: http.StatusOK},
 		{name: "raised limit, one byte over", limit: 128 * kib, size: 128*kib + 1,
 			wantStatus: http.StatusRequestEntityTooLarge},

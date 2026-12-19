@@ -30,7 +30,6 @@ func TestServerSettings(t *testing.T) {
 
 	tests := []struct {
 		wantEvents     *bootstrap.EventLimit
-		wantEvaluation int64
 		name           string
 		doc            string
 		wantErr        string
@@ -41,6 +40,7 @@ func TestServerSettings(t *testing.T) {
 		wantYAML       int64
 		wantTOML       int64
 		wantCollector  int64
+		wantEvaluation int64
 		wantMax        int
 		wantPprof      bool
 		wantHide       bool

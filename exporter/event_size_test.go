@@ -1,7 +1,6 @@
 package exporter_test
 
 import (
-	"errors"
 	"strings"
 	"testing"
 	"text/template"
@@ -13,8 +12,8 @@ import (
 
 // plainEvent is an event of a type the package does not know: it is measured by its JSON form.
 type plainEvent struct {
-	json []byte
 	err  error
+	json []byte
 }
 
 func (plainEvent) GetUserKey() string              { return "" }
@@ -47,12 +46,20 @@ func TestEventSize(t *testing.T) {
 	}{
 		{name: "feature user key", base: bytesEvent("a"), wantExtra: extra,
 			grown: feature(func(e *exporter.FeatureEvent) { e.UserKey += strings.Repeat("k", extra) })},
-		{name: "feature metadata string", base: bytesEvent("a"), wantExtra: extra + len("m") + 16,
-			grown: feature(func(e *exporter.FeatureEvent) { e.Metadata = map[string]any{"m": strings.Repeat("k", extra)} })},
-		{name: "tracking details string", base: &exporter.TrackingEvent{}, wantExtra: extra + len("m") + 16,
-			grown: &exporter.TrackingEvent{TrackingDetails: map[string]any{"m": strings.Repeat("k", extra)}}},
-		{name: "usage key", base: &exporter.UsageEvent{}, wantExtra: extra,
-			grown: &exporter.UsageEvent{Key: strings.Repeat("k", extra)}},
+		{
+			name:      "feature metadata string",
+			base:      bytesEvent("a"),
+			wantExtra: extra + len("m") + 16,
+			grown: feature(
+				func(e *exporter.FeatureEvent) { e.Metadata = map[string]any{"m": strings.Repeat("k", extra)} },
+			),
+		},
+		{name: "tracking details string", base: new(exporter.TrackingEvent), wantExtra: extra + len("m") + 16,
+			grown: trackingWith(func(e *exporter.TrackingEvent) {
+				e.TrackingDetails = map[string]any{"m": strings.Repeat("k", extra)}
+			})},
+		{name: "usage key", base: new(exporter.UsageEvent), wantExtra: extra,
+			grown: usageWithKey(strings.Repeat("k", extra))},
 	}
 
 	for _, tt := range tests {
@@ -74,7 +81,7 @@ func TestEventSize_OfAnEventOfAnotherType(t *testing.T) {
 		wantSize int
 	}{
 		{name: "formatted", event: plainEvent{json: []byte(`{"a":1}` + "\n")}, wantSize: 8},
-		{name: "cannot be formatted", event: plainEvent{err: errors.New("no")}, wantSize: 1},
+		{name: "cannot be formatted", event: plainEvent{err: errRandom}, wantSize: 1},
 	}
 
 	for _, tt := range tests {
@@ -84,4 +91,12 @@ func TestEventSize_OfAnEventOfAnotherType(t *testing.T) {
 			assert.Equal(t, tt.wantSize, exporter.EventSize(tt.event))
 		})
 	}
+}
+
+// usageWithKey returns a usage event of the flag key.
+func usageWithKey(key string) *exporter.UsageEvent {
+	event := new(exporter.UsageEvent)
+	event.Key = key
+
+	return event
 }

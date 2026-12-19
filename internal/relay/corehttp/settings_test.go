@@ -289,7 +289,10 @@ func TestSettingsFromServerSettings(t *testing.T) {
 		{
 			name: "evaluation body limit set", wantEvaluationBody: 128 << 10,
 			server: bootstrap.Server{
-				Listeners: []bootstrap.Listener{apiOnly}, Evaluation: bootstrap.EvaluationEndpoints{MaxBodySize: &evaluationLimit},
+				Listeners: []bootstrap.Listener{
+					apiOnly,
+				},
+				Evaluation: bootstrap.EvaluationEndpoints{MaxBodySize: &evaluationLimit},
 			},
 		},
 		{

@@ -119,8 +119,6 @@ type Status struct {
 	Incremental []IncrementalStatus `json:"incremental,omitempty"`
 	// RequestLimits are the connections that have maxRequestsPerSecond, by name, with the requests each refused.
 	RequestLimits []RequestLimitStatus `json:"requestLimits,omitempty"`
-	// Reloads counts the rounds of the engine by outcome since the core was built.
-	Reloads ReloadStats `json:"reloads"`
 	// Source is the status of the engine and the running runtime.
 	Source SourceStatus `json:"source"`
 	// FlagSources is the status of the change source and of the flag data it feeds.
@@ -129,6 +127,8 @@ type Status struct {
 	Events events.Status `json:"events"`
 	// Segments is the state of the dynamic segments: the stores, the served segments of each flag set, the counters.
 	Segments SegmentsStatus `json:"segments"`
+	// Reloads counts the rounds of the engine by outcome since the core was built.
+	Reloads ReloadStats `json:"reloads"`
 	// ShuttingDown is true from the first call of [Core.Shutdown].
 	ShuttingDown bool `json:"shuttingDown"`
 	// StartWaiting is true while a connection that says startup: wait has not finished its start-up check.
