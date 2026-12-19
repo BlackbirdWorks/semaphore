@@ -47,6 +47,12 @@ func TestServer_PanicAnswerHeaders(t *testing.T) {
 		version = "v-test"
 	)
 
+	mainCORS := http.Header{
+		"Access-Control-Allow-Origin":   {"*"},
+		"Access-Control-Expose-Headers": {"ETag, Retry-After"},
+		"Vary":                          {protocol.HeaderOrigin},
+	}
+
 	tests := []struct {
 		// cors is the CORS headers of the listener: the ops listener has none.
 		cors http.Header
@@ -58,20 +64,12 @@ func TestServer_PanicAnswerHeaders(t *testing.T) {
 	}{
 		{
 			name: "main listener", path: streamV1Sse,
-			cors: http.Header{
-				"Access-Control-Allow-Origin":   {"*"},
-				"Access-Control-Expose-Headers": {"ETag, Retry-After"},
-				"Vary":                          {protocol.HeaderOrigin},
-			},
+			cors: mainCORS,
 		},
 		{name: "ops listener", path: healthPath, ops: true},
 		{
 			name: "main listener, version headers off", path: streamV1Sse, noVersion: true,
-			cors: http.Header{
-				"Access-Control-Allow-Origin":   {"*"},
-				"Access-Control-Expose-Headers": {"ETag, Retry-After"},
-				"Vary":                          {protocol.HeaderOrigin},
-			},
+			cors: mainCORS,
 		},
 		{name: "ops listener, version headers off", path: healthPath, ops: true, noVersion: true},
 	}

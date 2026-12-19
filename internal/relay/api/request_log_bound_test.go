@@ -327,7 +327,10 @@ func TestServer_NotFoundLogLevel(t *testing.T) {
 		wantLevel  slog.Level
 	}{
 		{name: "unmatched path", method: http.MethodGet, target: nope, wantStatus: 404, wantLevel: slog.LevelDebug},
-		{name: "unmatched deep path", method: http.MethodGet, target: "/a/b/c?q=1", wantStatus: 404, wantLevel: slog.LevelDebug},
+		{
+			name: "unmatched deep path", method: http.MethodGet, target: "/a/b/c?q=1",
+			wantStatus: 404, wantLevel: slog.LevelDebug,
+		},
 		{
 			name: "unknown flag of a real route", method: http.MethodPost, target: ofrepEvaluateNope,
 			wantStatus: 404, wantLevel: slog.LevelWarn,
