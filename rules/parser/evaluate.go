@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"reflect"
+	"sync"
 
 	"github.com/antlr4-go/antlr/v4"
 
@@ -25,6 +26,9 @@ type Source struct {
 	Attrs map[string]any
 	// keyBox is Key as a value of any, made by the first read of the key.
 	keyBox any
+	// Box, when set, holds the box of Key for every Source that shares it (the flags of one request): the key is boxed
+	// at most once for all of them, by the first that reads it. The Sources that share a Box have the same Key.
+	Box *KeyBox
 	// Key is what "key" and "targetingKey" are, when Reserved.
 	Key string
 	// Anonymous is what "anonymous" is, when Reserved.
@@ -35,22 +39,47 @@ type Source struct {
 	keyBoxed bool
 }
 
+// KeyBox is the key of a request as a value of any, made when the first rule reads it and shared by the Sources that
+// point at it. The zero value is ready to use, and it is safe for concurrent use.
+type KeyBox struct {
+	value any
+	once  sync.Once
+}
+
+func (b *KeyBox) get(key string) any {
+	b.once.Do(func() { b.value = key })
+
+	return b.value
+}
+
 // MapSource is the Source of a map.
 func MapSource(m map[string]any) Source { return Source{Attrs: m} }
 
 // Attribute returns the value of name.
 func (s *Source) Attribute(name string) any {
 	if s.Reserved {
-		switch name {
-		case "anonymous":
-			return s.Anonymous
-		case "key", "targetingKey":
-			if !s.keyBoxed {
-				s.keyBox, s.keyBoxed = s.Key, true
-			}
+		return s.reservedAttribute(name)
+	}
 
-			return s.keyBox
+	return s.Attrs[name]
+}
+
+// reservedAttribute is Attribute of a Source whose key and anonymous flag are reserved names. It is a method of its
+// own so that Attribute stays small enough to be inlined.
+func (s *Source) reservedAttribute(name string) any {
+	switch name {
+	case "anonymous":
+		return s.Anonymous
+	case "key", "targetingKey":
+		if s.Box != nil {
+			return s.Box.get(s.Key)
 		}
+
+		if !s.keyBoxed {
+			s.keyBox, s.keyBoxed = s.Key, true
+		}
+
+		return s.keyBox
 	}
 
 	return s.Attrs[name]

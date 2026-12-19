@@ -214,6 +214,10 @@ func TestSource_Attribute(t *testing.T) {
 			source: parser.Source{Attrs: map[string]any{attrPlan: planPro}, Key: "k1", Reserved: true},
 		},
 		{
+			name: "reserved key through a shared box", attr: attrTargetingKey, want: "k1",
+			source: parser.Source{Key: "k1", Reserved: true, Box: &parser.KeyBox{}},
+		},
+		{
 			name: "not reserved: key is read from the map", attr: attrKey, want: customValue,
 			source: parser.Source{Attrs: map[string]any{attrKey: customValue}, Key: "k1"},
 		},
@@ -266,6 +270,32 @@ func TestSource_RulesInTurnReadTheSameKey(t *testing.T) {
 				assert.Equal(t, tt.want[i], got, rule)
 			}
 		})
+	}
+}
+
+// TestKeyBox_SharedBySources evaluates one rule over Sources that share a KeyBox, at the same time, as the flags of a
+// request are.
+func TestKeyBox_SharedBySources(t *testing.T) {
+	t.Parallel()
+
+	eval, err := parser.NewEvaluator(ruleKeyK1)
+	require.NoError(t, err)
+
+	box := &parser.KeyBox{}
+	results := make(chan bool, 8)
+
+	for range cap(results) {
+		go func() {
+			source := parser.Source{Key: "k1", Reserved: true, Box: box}
+			got, evalErr := eval.ProcessSource(&source)
+			assert.NoError(t, evalErr)
+
+			results <- got
+		}()
+	}
+
+	for range cap(results) {
+		assert.True(t, <-results)
 	}
 }
 

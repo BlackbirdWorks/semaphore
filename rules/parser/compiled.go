@@ -88,6 +88,12 @@ type compareNode struct {
 	valKind valueKind
 	// opKind says which operation apply belongs to, to make the same operation again, see debugFacts.build.
 	opKind operationKind
+
+	// keyOp is the comparison of the targeting key with a string literal by an operator that has an
+	// ASCII answer (the literal is folded): the key is then compared as a string, with no box, see evalKey.
+	// keyOpSet says it is in use; the value is held in the node so that compiling a rule allocates nothing for it.
+	keyOp    StringOperation
+	keyOpSet bool
 }
 
 func newCompareNode(kind nodeKind, path []string) *compareNode {
@@ -111,6 +117,22 @@ type evalState struct {
 	reached bool
 }
 
+// pendingKey is put into leftOp by a key comparison that did not box the key (see evalKey): it says that the left
+// operand is the targeting key of src, which is boxed when something reads leftOp (see materialize). The marker is
+// checked only where a term leaves leftOp as it was, so the paths that assign leftOp have no extra work.
+type pendingKey struct{}
+
+// materialize puts the key into leftOp, when an evaluation left it unboxed: the quirk of a stale left operand that a
+// later term reads is kept as it was.
+//
+// It stays out of line on purpose: inlined into resolve, the Process rows of the parser benchmarks were slower
+// (geomean +5.2%, ProcessParallel +20%, ComplexProcess/miss +13%, 6 alternating rounds, PGO off).
+//
+//go:noinline
+func (st *evalState) materialize() {
+	st.leftOp = st.src.Attribute("key")
+}
+
 func (st *evalState) resolve(path []string) {
 	last := len(path) - 1
 	for _, name := range path[:last] {
@@ -122,6 +144,10 @@ func (st *evalState) resolve(path []string) {
 
 		item := st.stack.Top()
 		if item == nil {
+			if _, pending := st.leftOp.(pendingKey); pending {
+				st.materialize()
+			}
+
 			return
 		}
 
@@ -138,6 +164,10 @@ func (st *evalState) resolve(path []string) {
 	st.stack.Pop()
 
 	if item == nil {
+		if _, pending := st.leftOp.(pendingKey); pending {
+			st.materialize()
+		}
+
 		return
 	}
 
@@ -306,7 +336,31 @@ func appendList[T any](current any, add []T) []T {
 	return append(list, add...)
 }
 
+// evalKey answers a comparison of the targeting key with a string literal without boxing the key, when nothing is
+// pending in the evaluation state and the answer is known from the ASCII bytes. ok is false otherwise: the comparison
+// is then evaluated with the key as a value.
+func (n *compareNode) evalKey(state *evalState) (bool, bool) {
+	if !state.src.Reserved || state.stack.Len() != 0 || state.rightOp != nil || state.err != nil {
+		return false, false
+	}
+
+	literal, _ := n.folded.(string)
+
+	result, ok := n.keyOp.compareStrings(n.opType, state.src.Key, literal)
+	if ok {
+		state.leftOp = pendingKey{}
+	}
+
+	return result, ok
+}
+
 func (n *compareNode) evalCompare(state *evalState) bool {
+	if n.keyOpSet {
+		if result, ok := n.evalKey(state); ok {
+			return result
+		}
+	}
+
 	state.resolve(n.path)
 
 	if n.strSet != nil || n.intSet != nil {
@@ -615,6 +669,8 @@ func compileTree(tree antlr.ParseTree, src *sourceText) *node {
 			ruleVersion := assertString(cmpNode.rightOp)
 			cmpNode.version = compileVersionCompare(ruleVersion, cmpNode.opType)
 		}
+
+		cmpNode.compileKeyOp(isVersion)
 
 		return &cmpNode.node
 	default:
@@ -935,4 +991,25 @@ func (n *compareNode) compileStrings(ctx *ListOfStringsContext, src *sourceText)
 	}
 
 	n.listOp = slices.Clip(strs)
+}
+
+// compileKeyOp sets keyOp for a comparison of the targeting key, see evalKey.
+func (n *compareNode) compileKeyOp(isVersion bool) {
+	if n.opKind != kindString || n.valKind != valueConst || n.folded == nil || isVersion || len(n.path) != 1 {
+		return
+	}
+
+	if n.path[0] != "key" && n.path[0] != "targetingKey" {
+		return
+	}
+
+	literal, _ := n.folded.(string)
+
+	switch n.opType {
+	case JsonQueryParserEQ, JsonQueryParserNE, JsonQueryParserSW, JsonQueryParserEW, JsonQueryParserGT,
+		JsonQueryParserLT, JsonQueryParserGE, JsonQueryParserLE:
+		n.keyOp = StringOperation{rhsASCII: isASCII(literal)}
+		n.keyOp.compiled = true
+		n.keyOpSet = true
+	}
 }

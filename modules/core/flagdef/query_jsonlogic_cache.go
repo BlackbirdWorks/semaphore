@@ -5,6 +5,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
+	"github.com/blackbirdworks/semaphore/modules/core/evalcore"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -83,6 +84,11 @@ func asJSONAttributes(custom map[string]any, key string, anonymous bool) (any, b
 			return nil, false
 		}
 
+		if evalcore.IsReservedAttribute(name) {
+			// replaced below, as [evalcore.AttributeMap] does: its value is never read, so it is not converted
+			continue
+		}
+
 		conv, ok := asJSONData(elem, 1)
 		if !ok {
 			return nil, false
@@ -91,11 +97,11 @@ func asJSONAttributes(custom map[string]any, key string, anonymous bool) (any, b
 		out[name] = conv
 	}
 
-	out["anonymous"] = anonymous
+	out[evalcore.AnonymousAttribute] = anonymous
 	// one box for both entries
 	boxed := any(key)
-	out["key"] = boxed
-	out["targetingKey"] = boxed
+	out[evalcore.KeyAttribute] = boxed
+	out[evalcore.TargetingKeyAttribute] = boxed
 
 	return out, true
 }
@@ -111,10 +117,10 @@ type jsonDataMemo struct {
 	ok   bool
 }
 
-// get returns the JSON form of attrs, which must be the same map at every call, and false when only a real round
-// trip can tell.
-func (m *jsonDataMemo) get(attrs func() map[string]any) (any, bool) {
-	m.once.Do(func() { m.data, m.ok = asJSONData(attrs(), 0) })
+// getFrom returns the JSON form of the parts of a context, which must be the same at every call, converted in one pass
+// without the map of the queries; it is false when only a real round trip can read the values.
+func (m *jsonDataMemo) getFrom(custom map[string]any, key string, anonymous bool) (any, bool) {
+	m.once.Do(func() { m.data, m.ok = asJSONAttributes(custom, key, anonymous) })
 
 	return m.data, m.ok
 }

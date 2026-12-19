@@ -198,16 +198,28 @@ func (c *Manager) AllFlagsReadOnly() (map[string]flagdef.Flag, error) {
 	return current.shared(), nil
 }
 
-// EachFlag returns the cached flags as a sequence, and their number, without copying them into a map: the sequence
-// walks the flags of the cache as they are now. The map is not given out, so a caller cannot change it; the flags are
-// the ones GetFlag returns, shared by every reader, and the caller must only read them.
-func (c *Manager) EachFlag() (iter.Seq2[string, *flagdef.InternalFlag], int, error) {
+// FlagView is the cached flags as they were when it was taken, for a caller that only reads them. It is a small value
+// type, so that walking it with [FlagView.All] makes no closure on the heap.
+type FlagView struct {
+	flags map[string]*flagdef.InternalFlag
+}
+
+// Len is the number of flags of the view.
+func (v FlagView) Len() int { return len(v.flags) }
+
+// All is the flags of the view as a sequence.
+func (v FlagView) All() iter.Seq2[string, *flagdef.InternalFlag] { return maps.All(v.flags) }
+
+// EachFlag returns the cached flags as a view, without copying them into a map: the view walks the flags of the cache
+// as they are now. The map is not given out, so a caller cannot change it; the flags are the ones GetFlag returns,
+// shared by every reader, and the caller must only read them.
+func (c *Manager) EachFlag() (FlagView, error) {
 	current := c.inMemoryCache.Load()
 	if current == nil {
-		return nil, 0, errImpossibleToReadThe
+		return FlagView{}, errImpossibleToReadThe
 	}
 
-	return maps.All(current.Flags), len(current.Flags), nil
+	return FlagView{flags: current.Flags}, nil
 }
 
 // GetLatestUpdateDate returns the time of the last cache update.
