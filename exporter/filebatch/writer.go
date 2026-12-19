@@ -290,28 +290,24 @@ func (f *Writer) writeLines(
 	csvTemplate *template.Template,
 	events []exporter.ExportableEvent,
 ) error {
+	if f.Format != "csv" {
+		err := exporter.WriteJSONLines(out, events)
+		if err != nil {
+			return fmt.Errorf("impossible to format the event in %s: %w", f.Format, err)
+		}
+
+		return nil
+	}
+
 	for _, event := range events {
-		var (
-			line     []byte
-			innerErr error
-		)
-
-		// Convert the line in the right format
-		switch f.Format {
-		case "csv":
-			line, innerErr = event.FormatInCSV(csvTemplate)
-		default:
-			line, innerErr = event.FormatInJSON()
+		line, err := event.FormatInCSV(csvTemplate)
+		if err != nil {
+			return fmt.Errorf("impossible to format the event in %s: %w", f.Format, err)
 		}
 
-		// Handle error and write line into the file
-		if innerErr != nil {
-			return fmt.Errorf("impossible to format the event in %s: %w", f.Format, innerErr)
-		}
-
-		_, errWrite := out.Write(line)
-		if errWrite != nil {
-			return fmt.Errorf("error while writing the export file: %w", errWrite)
+		_, err = out.Write(line)
+		if err != nil {
+			return fmt.Errorf("error while writing the export file: %w", err)
 		}
 	}
 

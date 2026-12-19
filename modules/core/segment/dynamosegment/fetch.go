@@ -172,6 +172,15 @@ type fetched struct {
 	trips int
 }
 
+// fail marks the key as asked and not answered; it makes the map the first time.
+func (f *fetched) fail(key itemKey) {
+	if f.failed == nil {
+		f.failed = map[itemKey]struct{}{}
+	}
+
+	f.failed[key] = struct{}{}
+}
+
 func (f *fetched) merge(other *fetched) {
 	maps.Copy(f.items, other.items)
 
@@ -275,7 +284,8 @@ func lost(keys []itemKey, class Class) fetched {
 func (p *Provider) fetchChunk(
 	call context.Context, client Client, classify classifier, keys []itemKey, consistent bool,
 ) fetched {
-	out := fetched{items: map[itemKey]item{}, failed: map[itemKey]struct{}{}}
+	// failed stays nil until a key fails: a chunk that answers every key (the common one) never allocates it
+	out := fetched{items: make(map[itemKey]item, len(keys))}
 	pending := keys
 	malformed := false
 
@@ -303,7 +313,7 @@ func (p *Provider) fetchChunk(
 	if malformed {
 		for _, key := range keys {
 			if _, answered := out.items[key]; !answered {
-				out.failed[key] = struct{}{}
+				out.fail(key)
 			}
 		}
 
@@ -313,7 +323,7 @@ func (p *Provider) fetchChunk(
 	}
 
 	for _, key := range pending {
-		out.failed[key] = struct{}{}
+		out.fail(key)
 	}
 
 	if len(pending) > 0 {
