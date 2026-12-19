@@ -108,6 +108,9 @@ func (f *FlagSet) changeMemo() *changeMemo {
 	return f.change
 }
 
+// hexBase is the base of the numbers that follow the # of a hashed flag or table.
+const hexBase = 16
+
 // computeChange encodes every flag once and hashes the encoding of each flag and of the whole table. The table is
 // the JSON object that [json.Marshal] writes for the map: the keys sorted, each followed by the encoding of its flag.
 func computeChange(flags map[string]*flagdef.InternalFlag, sigs map[string]uint64) *changeMemo {
@@ -132,11 +135,13 @@ func computeChange(flags map[string]*flagdef.InternalFlag, sigs map[string]uint6
 		flagBuf.Reset()
 		keyBuf.Reset()
 
-		if err := jsonv2.MarshalWrite(&flagBuf, flags[key], jsonkit.Wire()); err != nil {
+		err := jsonv2.MarshalWrite(&flagBuf, flags[key], jsonkit.Wire())
+		if err != nil {
 			return &changeMemo{err: fmt.Errorf("encoding the flag %q: %w", key, err)}
 		}
 
-		if err := jsonv2.MarshalWrite(&keyBuf, key, jsonkit.Wire()); err != nil {
+		err = jsonv2.MarshalWrite(&keyBuf, key, jsonkit.Wire())
+		if err != nil {
 			return &changeMemo{err: fmt.Errorf("encoding the flag key %q: %w", key, err)}
 		}
 
@@ -152,6 +157,7 @@ func computeChange(flags map[string]*flagdef.InternalFlag, sigs map[string]uint6
 
 		flagSum.Reset()
 		flagSum2.Reset()
+
 		_, _ = flagSum.Write(flagJSON)
 		_, _ = flagSum2.Write(flagJSON)
 
@@ -161,7 +167,7 @@ func computeChange(flags map[string]*flagdef.InternalFlag, sigs map[string]uint6
 
 		if sig, ok := sigs[key]; ok {
 			// the flag uses segments: its hash changes with the members of those segments
-			scratch = strconv.AppendUint(append(scratch[:0], '#'), sig, 16)
+			scratch = strconv.AppendUint(append(scratch[:0], '#'), sig, hexBase)
 			_, _ = flagSum.Write(scratch)
 			hashes[key] = flagSum.Sum32()
 			sums[key] = mixUint(sums[key], sig)
@@ -171,7 +177,7 @@ func computeChange(flags map[string]*flagdef.InternalFlag, sigs map[string]uint6
 	_, _ = table.Write([]byte{'}'})
 
 	if len(sigs) > 0 {
-		scratch = strconv.AppendUint(append(scratch[:0], '#'), sigsHash(sigs), 16)
+		scratch = strconv.AppendUint(append(scratch[:0], '#'), sigsHash(sigs), hexBase)
 		_, _ = table.Write(scratch)
 	}
 

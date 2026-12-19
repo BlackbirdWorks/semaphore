@@ -222,9 +222,9 @@ const minIndexedIDs = 16
 // made when its second lookup comes and the set holds at least [minIndexedIDs] ids, so a call of M lookups on a set
 // of N ids costs M + N, not M * N. Nothing is allocated for a call whose sets are small.
 type setIndex struct {
-	multi bool
 	asked map[itemKey]struct{}
 	sets  map[itemKey]map[string]struct{}
+	multi bool
 }
 
 // newSetIndex is the index of a call of these slots. A call of one lookup has no index to make.

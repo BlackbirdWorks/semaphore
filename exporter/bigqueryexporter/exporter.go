@@ -411,6 +411,9 @@ func insertID(event exporter.ExportableEvent, place rowPlace) string {
 	)
 }
 
+// decimal is the base of the lengths in the bytes that an insert id hashes.
+const decimal = 10
+
 // hashFields is the hex SHA-256 sum of the fields, each written as its length, a colon and its text. The bytes go
 // through a scratch buffer on the stack (it grows only for fields that do not fit), so the cost of an id is the
 // string that it returns.
@@ -420,7 +423,7 @@ func hashFields(fields ...string) string {
 	buf := scratch[:0]
 
 	for _, field := range fields {
-		buf = strconv.AppendInt(buf, int64(len(field)), 10)
+		buf = strconv.AppendInt(buf, int64(len(field)), decimal)
 		buf = append(buf, ':')
 		buf = append(buf, field...)
 	}

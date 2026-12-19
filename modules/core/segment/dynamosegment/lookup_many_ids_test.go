@@ -18,13 +18,13 @@ func TestProvider_Contains_ManyIDsOfOneSet(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name  string
-		size  int
 		asked []string
 		want  []segment.State
+		name  string
+		size  int
 	}{
 		{
-			name: "small set", size: 4, asked: []string{"m0", "x", "m3", "m0"},
+			asked: []string{"m0", "x", "m3", "m0"}, name: "small set", size: 4,
 			want: []segment.State{segment.Member, segment.NotMember, segment.Member, segment.Member},
 		},
 		{
@@ -49,17 +49,17 @@ func TestProvider_Contains_ManyIDsOfOneSet(t *testing.T) {
 				ids[i] = "m" + strconv.Itoa(i)
 			}
 
-			fake.set("seg", ids...)
+			fake.set(benchSegment, ids...)
 
 			prov, err := dynamosegment.New(fake, &dynamosegment.Options{
-				Table: testTable, Segments: map[string]dynamosegment.SegmentOptions{"seg": {Layout: dynamosegment.LayoutSet}},
+				Table: testTable, Segments: map[string]dynamosegment.SegmentOptions{benchSegment: {Layout: dynamosegment.LayoutSet}},
 				LookupTimeout: time.Minute, Wait: noWait,
 			})
 			require.NoError(t, err)
 
 			lookups := make([]segment.Lookup, len(tt.asked))
 			for i, id := range tt.asked {
-				lookups[i] = segment.Lookup{Segment: "seg", ID: id}
+				lookups[i] = segment.Lookup{Segment: benchSegment, ID: id}
 			}
 
 			require.NoError(t, prov.Contains(t.Context(), lookups))

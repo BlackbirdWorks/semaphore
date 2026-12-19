@@ -14,6 +14,9 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamosegment"
 )
 
+// benchSegment is the name of the one segment of the single segment benchmarks.
+const benchSegment = "seg"
+
 // BenchmarkContains is one call of ten lookups, five of segments with a member item for each id and five of segments
 // with their ids in one set item, against the in-memory fake of the table (one BatchGetItem). It reports; it asserts
 // nothing.
@@ -23,7 +26,7 @@ func BenchmarkContains(b *testing.B) {
 	lookups := make([]segment.Lookup, 10)
 
 	for i := range lookups {
-		name := "seg" + strconv.Itoa(i)
+		name := benchSegment + strconv.Itoa(i)
 		lookups[i] = segment.Lookup{Segment: name, ID: memAlice}
 
 		if i%2 == 0 {
@@ -57,18 +60,18 @@ func BenchmarkContainsOne(b *testing.B) {
 			fake := newFake()
 
 			if layout == dynamosegment.LayoutSet {
-				fake.set("seg", memAlice, memBob)
+				fake.set(benchSegment, memAlice, memBob)
 			} else {
-				fake.member("seg", memAlice)
+				fake.member(benchSegment, memAlice)
 			}
 
 			prov, err := dynamosegment.New(fake, &dynamosegment.Options{
-				Table: testTable, Segments: map[string]dynamosegment.SegmentOptions{"seg": {Layout: layout}},
+				Table: testTable, Segments: map[string]dynamosegment.SegmentOptions{benchSegment: {Layout: layout}},
 				LookupTimeout: time.Minute, Wait: noWait,
 			})
 			require.NoError(b, err)
 
-			lookups := []segment.Lookup{{Segment: "seg", ID: memAlice}}
+			lookups := []segment.Lookup{{Segment: benchSegment, ID: memAlice}}
 			ctx := context.Background()
 
 			b.ReportAllocs()
@@ -90,17 +93,17 @@ func BenchmarkContainsManyIDs(b *testing.B) {
 		ids[i] = "member-" + strconv.Itoa(i)
 	}
 
-	fake.set("seg", ids...)
+	fake.set(benchSegment, ids...)
 
 	prov, err := dynamosegment.New(fake, &dynamosegment.Options{
-		Table: testTable, Segments: map[string]dynamosegment.SegmentOptions{"seg": {Layout: dynamosegment.LayoutSet}},
+		Table: testTable, Segments: map[string]dynamosegment.SegmentOptions{benchSegment: {Layout: dynamosegment.LayoutSet}},
 		LookupTimeout: time.Minute, Wait: noWait,
 	})
 	require.NoError(b, err)
 
 	lookups := make([]segment.Lookup, 64)
 	for i := range lookups {
-		lookups[i] = segment.Lookup{Segment: "seg", ID: "member-" + strconv.Itoa(990+i%20)}
+		lookups[i] = segment.Lookup{Segment: benchSegment, ID: "member-" + strconv.Itoa(990+i%20)}
 	}
 
 	ctx := context.Background()

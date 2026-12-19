@@ -12,14 +12,20 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter/filebatch"
 )
 
+const (
+	benchContextKind = "anonymousUser"
+	benchVariation   = "Default"
+)
+
 // BenchmarkWriter_Write is one file of 1,000 feature events, in each text format, into a new directory. It reports;
 // it asserts nothing.
 func BenchmarkWriter_Write(b *testing.B) {
 	events := make([]exporter.ExportableEvent, 1000)
 	for i := range events {
 		events[i] = &exporter.FeatureEvent{
-			Kind: kindFeature, ContextKind: "anonymousUser", UserKey: "user-" + strconv.Itoa(i), CreationDate: 1617970547,
-			Key: randomKey, Variation: "Default", Value: "YO", Source: sourceServer,
+			Kind: kindFeature, ContextKind: benchContextKind, UserKey: "user-" + strconv.Itoa(i),
+			CreationDate: 1617970547, Key: randomKey, Variation: benchVariation, Value: "YO", Source: sourceServer,
+			Default: false, Version: "", Metadata: nil,
 		}
 	}
 
