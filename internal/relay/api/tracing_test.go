@@ -155,6 +155,8 @@ func Test_Tracing(t *testing.T) {
 			span := spans[0]
 			assert.Equal(t, tt.wantName, span.Name())
 			assert.Equal(t, trace.SpanKindServer, span.SpanKind())
+			assert.Equal(t, "github.com/blackbirdworks/huma-middleware/middleware/tracing", span.InstrumentationScope().Name,
+				"the server span carries the scope of the middleware")
 
 			callerTrace := "4bf92f3577b34da6a3ce929d0e0e4736"
 			callerSpan := "00f067aa0e0e0e0e"
@@ -720,5 +722,84 @@ func requireNoSecretInLogs(t *testing.T, entries []slogutil.Entry, secret string
 		for key, value := range entry.ContextMap() {
 			assert.NotContains(t, fmt.Sprint(value), secret, "log field %s", key)
 		}
+	}
+}
+
+// Test_TracingSampling checks what the sampler and the incoming traceparent decide: a request without one starts a trace
+// that the ratio sampler decides on, a sampled parent is joined and recorded, an unsampled parent is joined and not
+// recorded, and the trace ID of the parent reaches the context of the handlers (the log lines read it from there, the
+// same context the propagator injects from into an outgoing call) only when the caller is trusted.
+func Test_TracingSampling(t *testing.T) {
+	t.Parallel()
+
+	const (
+		callerTrace      = "4bf92f3577b34da6a3ce929d0e0e4736"
+		sampledParent    = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0e0e0e0e-01"
+		notSampledParent = "00-4bf92f3577b34da6a3ce929d0e0e4736-00f067aa0e0e0e0e-00"
+	)
+
+	tests := []struct {
+		name        string
+		traceparent string
+		ratio       float64
+		trusted     bool
+		wantSpans   int
+		// wantJoined: the trace of the request is the trace of the caller.
+		wantJoined bool
+	}{
+		{name: "no traceparent, ratio 1", ratio: 1, wantSpans: 1},
+		{name: "no traceparent, ratio 0", ratio: 0, wantSpans: 0},
+		{name: "sampled parent, trusted", traceparent: sampledParent, trusted: true, wantSpans: 1, wantJoined: true},
+		{name: "unsampled parent, trusted", traceparent: notSampledParent, trusted: true, wantSpans: 0, wantJoined: true},
+		{name: "sampled parent, untrusted", traceparent: sampledParent, ratio: 1, wantSpans: 1},
+		{name: "unsampled parent, untrusted, ratio 0", traceparent: notSampledParent, ratio: 0, wantSpans: 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			recorder := tracetest.NewSpanRecorder()
+			provider := sdktrace.NewTracerProvider(
+				sdktrace.WithSpanProcessor(recorder),
+				sdktrace.WithSampler(sdktrace.ParentBased(sdktrace.TraceIDRatioBased(tt.ratio))),
+			)
+
+			t.Cleanup(func() { _ = provider.Shutdown(context.WithoutCancel(t.Context())) })
+
+			conf := testConfig(t)
+			conf.settings.Debug = true
+			conf.settings.Telemetry.TrustedCaller = tt.trusted
+
+			var logged bytes.Buffer
+
+			slogger, err := slogkit.New("json", "debug", slogkit.WithWriter(&logged))
+			require.NoError(t, err)
+
+			srv := newTestServer(t, conf, &service.Services{}, slogger.Slog,
+				api.WithTracing(provider, propagation.TraceContext{}))
+
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, nope, nil)
+			if tt.traceparent != "" {
+				req.Header.Set("Traceparent", tt.traceparent)
+			}
+
+			srv.Handler().ServeHTTP(httptest.NewRecorder(), req)
+
+			spans := serverSpans(recorder)
+			require.Len(t, spans, tt.wantSpans)
+
+			var fields map[string]any
+
+			line := strings.Split(strings.TrimSpace(logged.String()), "\n")[0]
+			require.NoError(t, jsonv2.Unmarshal([]byte(line), &fields, jsonkit.Lenient()), line)
+
+			traceID, _ := fields["trace_id"].(string)
+			assert.Len(t, traceID, 32, "the context of the request carries a valid trace ID: %s", line)
+			assert.Equal(t, tt.wantJoined, traceID == callerTrace)
+
+			for _, span := range spans {
+				assert.Equal(t, traceID, span.SpanContext().TraceID().String())
+			}
+		})
 	}
 }
