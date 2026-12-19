@@ -396,7 +396,9 @@ func routesServer(t *testing.T, conf opsConfig) api.Server {
 	cfg.flags = newDefaultFlags(t, nil)
 
 	return newTestServer(t, cfg, &service.Services{
-		Metrics: metrics, WebsocketService: stream.NewWebsocketBroker(stream.WithFlagDetails(true)), MonitoringService: monitoring,
+		Metrics:           metrics,
+		WebsocketService:  stream.NewWebsocketBroker(stream.WithFlagDetails(true)),
+		MonitoringService: monitoring,
 	}, newTestLogger(t).Slog)
 }
 

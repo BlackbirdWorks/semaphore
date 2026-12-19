@@ -129,13 +129,7 @@ func (v *validator) streams(streams *Streams) {
 		v.failf(pathStreamsMax, ErrInvalidValue, "expected zero (no cap) or more")
 	}
 
-	if streams.MaxConnectionsPerKey != nil && *streams.MaxConnectionsPerKey < 0 {
-		v.failf(pathStreamsKey, ErrInvalidValue, "expected zero (no limit) or more")
-	}
-
-	if streams.MaxAnonymousConnections != nil && *streams.MaxAnonymousConnections < 0 {
-		v.failf(pathStreamsAno, ErrInvalidValue, "expected zero (no limit) or more")
-	}
+	v.streamShares(streams)
 
 	window := map[string]*Delay{pathStreamsMin: streams.ReconnectMin, pathStreamsMx: streams.ReconnectMax}
 	for _, path := range []string{pathStreamsMin, pathStreamsMx} {
@@ -147,6 +141,17 @@ func (v *validator) streams(streams *Streams) {
 	if streams.ReconnectMin != nil && streams.ReconnectMax != nil && *streams.ReconnectMax > 0 &&
 		*streams.ReconnectMin > *streams.ReconnectMax {
 		v.failf(pathStreamsMin, ErrInvalidValue, "expected at most server.streams.reconnectMax")
+	}
+}
+
+// streamShares checks the limits of one key and of the callers without a key.
+func (v *validator) streamShares(streams *Streams) {
+	if streams.MaxConnectionsPerKey != nil && *streams.MaxConnectionsPerKey < 0 {
+		v.failf(pathStreamsKey, ErrInvalidValue, "expected zero (no limit) or more")
+	}
+
+	if streams.MaxAnonymousConnections != nil && *streams.MaxAnonymousConnections < 0 {
+		v.failf(pathStreamsAno, ErrInvalidValue, "expected zero (no limit) or more")
 	}
 }
 

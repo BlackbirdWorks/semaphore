@@ -135,10 +135,10 @@ type WSFlagChange struct {
 	websocketService stream.WebsocketService
 	flagsetManager   service.FlagSetResolver
 	upgrader         websocket.Upgrader
-	// pingInterval is the keep-alive ping period; defaults to defaultPingInterval.
-	pingInterval time.Duration
 	// allowedOrigins are the origins besides the one of the relay that may open the stream from a browser.
 	allowedOrigins []string
+	// pingInterval is the keep-alive ping period; defaults to defaultPingInterval.
+	pingInterval time.Duration
 }
 
 // maxReadBytes is the largest message a client may send: none is expected (the stream only writes), so the read of a
@@ -160,25 +160,6 @@ func WithPingInterval(interval time.Duration) WSOption {
 // browser) is always accepted. Without this option only the origin of the relay is.
 func WithAllowedOrigins(origins []string) WSOption {
 	return func(f *WSFlagChange) { f.allowedOrigins = origins }
-}
-
-// checkOrigin accepts a request that is not from a browser (no Origin header), one from the origin of the relay itself
-// and one from an allowed origin.
-func (f *WSFlagChange) checkOrigin(r *http.Request) bool {
-	origin := r.Header.Get("Origin")
-	if origin == "" {
-		return true
-	}
-
-	for _, allowed := range f.allowedOrigins {
-		if allowed == "*" || strings.EqualFold(allowed, origin) {
-			return true
-		}
-	}
-
-	parsed, err := url.Parse(origin)
-
-	return err == nil && strings.EqualFold(parsed.Host, r.Host)
 }
 
 // NewWsFlagChange is the constructor to create a new controller to handle websocket
@@ -316,6 +297,25 @@ func (f *WSFlagChange) Handler(w http.ResponseWriter, r *http.Request) error {
 			return nil
 		}
 	}
+}
+
+// checkOrigin accepts a request that is not from a browser (no Origin header), one from the origin of the relay itself
+// and one from an allowed origin.
+func (f *WSFlagChange) checkOrigin(r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	if origin == "" {
+		return true
+	}
+
+	for _, allowed := range f.allowedOrigins {
+		if allowed == "*" || strings.EqualFold(allowed, origin) {
+			return true
+		}
+	}
+
+	parsed, err := url.Parse(origin)
+
+	return err == nil && strings.EqualFold(parsed.Host, r.Host)
 }
 
 // snapshot is the order of the configuration that the flag set of the key serves now, zero when it is not known.

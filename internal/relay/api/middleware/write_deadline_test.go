@@ -11,34 +11,42 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/api/middleware"
 )
 
-// deadlineWriter records the write deadlines that the handler chain sets through http.ResponseController.
+// deadlineWriter records the write deadlines that the handler chain sets through [http.ResponseController]; it answers
+// err to each of them.
 type deadlineWriter struct {
 	*httptest.ResponseRecorder
+
+	err       error
 	deadlines []time.Time
 }
 
 func (w *deadlineWriter) SetWriteDeadline(deadline time.Time) error {
 	w.deadlines = append(w.deadlines, deadline)
 
-	return nil
+	return w.err
 }
+
+const streamPath = "/stream"
 
 func TestWriteDeadline(t *testing.T) {
 	t.Parallel()
 
-	skipStreams := func(r *http.Request) bool { return r.URL.Path == "/stream" }
+	skipStreams := func(r *http.Request) bool { return r.URL.Path == streamPath }
 
 	tests := []struct {
+		skip         func(*http.Request) bool
 		name         string
 		path         string
 		timeout      time.Duration
-		skip         func(*http.Request) bool
 		wantDeadline bool
 	}{
-		{name: "a response gets a write deadline", path: "/v1/x", timeout: time.Minute, skip: skipStreams, wantDeadline: true},
-		{name: "a stream gets none", path: "/stream", timeout: time.Minute, skip: skipStreams},
+		{
+			name: "a response gets a write deadline", path: "/v1/x", timeout: time.Minute, skip: skipStreams,
+			wantDeadline: true,
+		},
+		{name: "a stream gets none", path: streamPath, timeout: time.Minute, skip: skipStreams},
 		{name: "a timeout of zero sets none", path: "/v1/x", timeout: 0, skip: skipStreams},
-		{name: "no skip function means every request", path: "/stream", timeout: time.Minute, wantDeadline: true},
+		{name: "no skip function means every request", path: streamPath, timeout: time.Minute, wantDeadline: true},
 	}
 
 	for _, tt := range tests {
@@ -46,9 +54,10 @@ func TestWriteDeadline(t *testing.T) {
 			t.Parallel()
 
 			writer := &deadlineWriter{ResponseRecorder: httptest.NewRecorder()}
-			handler := middleware.WriteDeadline(tt.timeout, tt.skip)(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				w.WriteHeader(http.StatusNoContent)
-			}))
+			handler := middleware.WriteDeadline(tt.timeout, tt.skip)(
+				http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+					w.WriteHeader(http.StatusNoContent)
+				}))
 
 			before := time.Now()
 

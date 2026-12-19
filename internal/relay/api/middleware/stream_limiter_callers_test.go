@@ -13,7 +13,15 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
 )
 
+const (
+	keyA = "key-a"
+	keyB = "key-b"
+)
+
 const bodyStreamShare = `{"message":"Too many open streams for this caller, retry later"}` + "\n"
+
+// refusals counts the refusals by reason: the cap of the replica, one key, the callers without a key.
+type refusals struct{ limit, key, anonymous uint64 }
 
 // keySource is the keys of a relay: every key it was given is accepted.
 type keySource struct{ authentication bool }
@@ -29,15 +37,15 @@ func TestStreamLimiter_Callers(t *testing.T) {
 
 	type request struct {
 		key        string
-		wantStatus int
 		wantBody   string
+		wantStatus int
 	}
 
 	tests := []struct {
 		name          string
 		keys          service.APIKeys
 		requests      []request
-		wantRefused   map[stream.Reason]uint64
+		wantRefused   refusals
 		wantKeys      int64
 		wantAnonymous int64
 	}{
@@ -45,11 +53,11 @@ func TestStreamLimiter_Callers(t *testing.T) {
 			name: "a key over its share is refused, another key is served",
 			keys: service.NewAPIKeysFrom(keySource{authentication: true}),
 			requests: []request{
-				{key: "key-a", wantStatus: http.StatusOK},
-				{key: "key-a", wantStatus: http.StatusServiceUnavailable, wantBody: bodyStreamShare},
-				{key: "key-b", wantStatus: http.StatusOK},
+				{key: keyA, wantStatus: http.StatusOK},
+				{key: keyA, wantStatus: http.StatusServiceUnavailable, wantBody: bodyStreamShare},
+				{key: keyB, wantStatus: http.StatusOK},
 			},
-			wantRefused: map[stream.Reason]uint64{stream.ReasonKeyCap: 1},
+			wantRefused: refusals{key: 1},
 			wantKeys:    2,
 		},
 		{
@@ -58,9 +66,9 @@ func TestStreamLimiter_Callers(t *testing.T) {
 			requests: []request{
 				{wantStatus: http.StatusOK},
 				{wantStatus: http.StatusServiceUnavailable, wantBody: bodyStreamShare},
-				{key: "key-a", wantStatus: http.StatusOK},
+				{key: keyA, wantStatus: http.StatusOK},
 			},
-			wantRefused:   map[stream.Reason]uint64{stream.ReasonAnonymousCap: 1},
+			wantRefused:   refusals{anonymous: 1},
 			wantKeys:      1,
 			wantAnonymous: 1,
 		},
@@ -68,12 +76,12 @@ func TestStreamLimiter_Callers(t *testing.T) {
 			name: "without API keys only the cap of the replica applies",
 			keys: service.APIKeys{},
 			requests: []request{
-				{key: "key-a", wantStatus: http.StatusOK},
-				{key: "key-a", wantStatus: http.StatusOK},
+				{key: keyA, wantStatus: http.StatusOK},
+				{key: keyA, wantStatus: http.StatusOK},
 				{wantStatus: http.StatusOK},
 				{wantStatus: http.StatusServiceUnavailable, wantBody: bodyStreamCap},
 			},
-			wantRefused: map[stream.Reason]uint64{stream.ReasonCap: 1},
+			wantRefused: refusals{limit: 1},
 		},
 	}
 
@@ -109,7 +117,7 @@ func TestStreamLimiter_Callers(t *testing.T) {
 			for _, r := range tt.requests {
 				req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/stream", http.NoBody)
 				if r.key != "" {
-					req.Header.Set("X-API-Key", r.key)
+					req.Header.Set("X-Api-Key", r.key)
 				}
 
 				rec := httptest.NewRecorder()
@@ -127,9 +135,11 @@ func TestStreamLimiter_Callers(t *testing.T) {
 			}
 
 			stats := limiter.Stats()
-			for reason, want := range tt.wantRefused {
-				assert.Equal(t, want, stats.Refused[stream.TransportSSE][reason], reason.String())
-			}
+			refused := stats.Refused[stream.TransportSSE]
+			assert.Equal(t, tt.wantRefused, refusals{
+				limit: refused[stream.ReasonCap], key: refused[stream.ReasonKeyCap],
+				anonymous: refused[stream.ReasonAnonymousCap],
+			})
 
 			assert.Equal(t, tt.wantKeys, stats.Keys)
 			assert.Equal(t, tt.wantAnonymous, stats.Anonymous)

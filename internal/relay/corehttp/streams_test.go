@@ -977,12 +977,12 @@ const (
 
 // openStream connects to the SSE endpoint with the key in a header and returns the open response once the server sent
 // its first bytes (the stream is registered then).
-func openStream(t *testing.T, base, header, key string) *http.Response {
+func openStream(t *testing.T, base string) *http.Response {
 	t.Helper()
 
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, base+ssePath, http.NoBody)
 	require.NoError(t, err)
-	req.Header.Set(header, key)
+	req.Header.Set(apiKeyHeader, tenantKey)
 
 	resp, err := testClient(t).Do(req)
 	require.NoError(t, err)
@@ -1136,7 +1136,7 @@ func TestStreams_Limiter(t *testing.T) {
 				return
 			}
 
-			first := openStream(t, server.URL, apiKeyHeader, tenantKey)
+			first := openStream(t, server.URL)
 			assert.Equal(t, 1, rig.streams.Limiter().Open())
 
 			req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+tt.path, http.NoBody)
@@ -1162,7 +1162,7 @@ func TestStreams_Limiter(t *testing.T) {
 			require.NoError(t, first.Body.Close())
 			assert.Eventually(t, func() bool { return rig.streams.Limiter().Open() == 0 }, waitBound, time.Millisecond)
 
-			second := openStream(t, server.URL, apiKeyHeader, tenantKey)
+			second := openStream(t, server.URL)
 			assert.Equal(t, 1, rig.streams.Limiter().Open())
 			require.NoError(t, second.Body.Close())
 		})
@@ -1556,14 +1556,18 @@ func TestStreams_PerKeyShare(t *testing.T) {
 	t.Parallel()
 
 	rig := newV2With(t, &v2Options{streamOpts: []stream.Option{
-		stream.WithMaxStreams(10), stream.WithMaxStreamsPerKey(1), stream.WithReconnectWindow(time.Second, 15*time.Second),
+		stream.WithMaxStreams(
+			10,
+		),
+		stream.WithMaxStreamsPerKey(1),
+		stream.WithReconnectWindow(time.Second, 15*time.Second),
 		stream.WithJitter(func() float64 { return 0.5 }),
 	}})
 	handler, _ := rig.chain(t)
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
 
-	first := openStream(t, server.URL, apiKeyHeader, tenantKey)
+	first := openStream(t, server.URL)
 
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+ssePath, http.NoBody)
 	require.NoError(t, err)
@@ -1578,7 +1582,7 @@ func TestStreams_PerKeyShare(t *testing.T) {
 
 	assert.Equal(t, http.StatusServiceUnavailable, resp.StatusCode)
 	assert.Equal(t, "8", resp.Header.Get("Retry-After"))
-	assert.Equal(t, `{"message":"Too many open streams for this caller, retry later"}`+"\n", string(body))
+	assert.JSONEq(t, `{"message":"Too many open streams for this caller, retry later"}`, string(body))
 
 	stats := rig.streams.Limiter().Stats()
 	assert.Equal(t, uint64(1), stats.Refused[stream.TransportSSE][stream.ReasonKeyCap])
@@ -1588,6 +1592,6 @@ func TestStreams_PerKeyShare(t *testing.T) {
 	require.NoError(t, first.Body.Close())
 	assert.Eventually(t, func() bool { return rig.streams.Limiter().Stats().Keys == 0 }, waitBound, time.Millisecond)
 
-	second := openStream(t, server.URL, apiKeyHeader, tenantKey)
+	second := openStream(t, server.URL)
 	require.NoError(t, second.Body.Close())
 }

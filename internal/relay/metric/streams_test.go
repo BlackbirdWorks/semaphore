@@ -15,9 +15,9 @@ import (
 
 // refusedHelp is the help text of semaphore_streams_refused_total.
 const refusedHelp = "Change streams refused with 503 and a Retry-After, by transport and reason (cap: the replica " +
-	"has as many streams as server.streams.maxConnections, draining: the replica is shutting down, key_cap: one API key holds as many streams as "+
-	"server.streams.maxConnectionsPerKey, anonymous_cap: the callers without a key hold as many as "+
-	"server.streams.maxAnonymousConnections)."
+	"has as many streams as server.streams.maxConnections, draining: the replica is shutting down, key_cap: one API " +
+	"key holds as many streams as server.streams.maxConnectionsPerKey, anonymous_cap: the callers without a key " +
+	"hold as many as server.streams.maxAnonymousConnections)."
 
 // resumeErrorsHelp is the help text of semaphore_streams_resume_state_errors_total.
 const resumeErrorsHelp = "SSE streams that resumed with a Last-Event-ID while the state of their flag set could " +

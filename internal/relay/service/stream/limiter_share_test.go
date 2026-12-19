@@ -9,6 +9,11 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
 )
 
+const (
+	keyA = "key-a"
+	keyB = "key-b"
+)
+
 // callerOf names the callers of a row: a key (by its text), no key, or nobody in particular.
 func callerOf(key string) stream.Caller {
 	switch key {
@@ -31,11 +36,14 @@ func TestLimiter_AcquireFor(t *testing.T) {
 		wantReason  stream.Reason
 	}
 
+	// refusals counts the refusals by reason
+	type refusals struct{ limit, key, anonymous uint64 }
+
 	tests := []struct {
 		name          string
 		opts          []stream.Option
 		asks          []ask
-		wantRefused   map[stream.Reason]uint64
+		wantRefused   refusals
 		wantKeys      int64
 		wantAnonymous int64
 	}{
@@ -44,20 +52,20 @@ func TestLimiter_AcquireFor(t *testing.T) {
 			name: "one key and the anonymous callers leave a stream for another key",
 			opts: []stream.Option{stream.WithMaxStreams(4)},
 			asks: []ask{
-				{key: "key-a", count: 4, wantGranted: 2, wantReason: stream.ReasonKeyCap},
+				{key: keyA, count: 4, wantGranted: 2, wantReason: stream.ReasonKeyCap},
 				{key: "", count: 4, wantGranted: 1, wantReason: stream.ReasonAnonymousCap},
-				{key: "key-b", count: 1, wantGranted: 1},
+				{key: keyB, count: 1, wantGranted: 1},
 			},
-			wantRefused: map[stream.Reason]uint64{stream.ReasonKeyCap: 2, stream.ReasonAnonymousCap: 3},
+			wantRefused: refusals{key: 2, anonymous: 3},
 			wantKeys:    2, wantAnonymous: 1,
 		},
 		{
 			name: "the cap of the replica is the reason when it is reached first",
 			opts: []stream.Option{stream.WithMaxStreams(2), stream.WithMaxStreamsPerKey(2)},
 			asks: []ask{
-				{key: "key-a", count: 3, wantGranted: 2, wantReason: stream.ReasonCap},
+				{key: keyA, count: 3, wantGranted: 2, wantReason: stream.ReasonCap},
 			},
-			wantRefused: map[stream.Reason]uint64{stream.ReasonCap: 1},
+			wantRefused: refusals{limit: 1},
 			wantKeys:    1,
 		},
 		{
@@ -66,7 +74,7 @@ func TestLimiter_AcquireFor(t *testing.T) {
 				stream.WithMaxStreams(6), stream.WithMaxStreamsPerKey(0), stream.WithMaxAnonymousStreams(0),
 			},
 			asks: []ask{
-				{key: "key-a", count: 3, wantGranted: 3},
+				{key: keyA, count: 3, wantGranted: 3},
 				{key: "", count: 3, wantGranted: 3},
 			},
 			wantKeys: 1, wantAnonymous: 3,
@@ -82,10 +90,10 @@ func TestLimiter_AcquireFor(t *testing.T) {
 				stream.WithMaxStreams(100), stream.WithMaxStreamsPerKey(1), stream.WithMaxAnonymousStreams(3),
 			},
 			asks: []ask{
-				{key: "key-a", count: 2, wantGranted: 1, wantReason: stream.ReasonKeyCap},
+				{key: keyA, count: 2, wantGranted: 1, wantReason: stream.ReasonKeyCap},
 				{key: "", count: 4, wantGranted: 3, wantReason: stream.ReasonAnonymousCap},
 			},
-			wantRefused: map[stream.Reason]uint64{stream.ReasonKeyCap: 1, stream.ReasonAnonymousCap: 1},
+			wantRefused: refusals{key: 1, anonymous: 1},
 			wantKeys:    1, wantAnonymous: 3,
 		},
 	}
@@ -96,11 +104,11 @@ func TestLimiter_AcquireFor(t *testing.T) {
 
 			limiter := stream.NewLimiter(tt.opts...)
 
-			for _, a := range tt.asks {
+			for _, step := range tt.asks {
 				granted := 0
 
-				for range a.count {
-					slot, reason, ok := limiter.AcquireFor(t.Context(), stream.TransportSSE, callerOf(a.key))
+				for range step.count {
+					slot, reason, ok := limiter.AcquireFor(t.Context(), stream.TransportSSE, callerOf(step.key))
 					if ok {
 						granted++
 
@@ -109,16 +117,18 @@ func TestLimiter_AcquireFor(t *testing.T) {
 						continue
 					}
 
-					assert.Equal(t, a.wantReason, reason, a.key)
+					assert.Equal(t, step.wantReason, reason, step.key)
 				}
 
-				assert.Equal(t, a.wantGranted, granted, a.key)
+				assert.Equal(t, step.wantGranted, granted, step.key)
 			}
 
 			stats := limiter.Stats()
-			for reason, want := range tt.wantRefused {
-				assert.Equal(t, want, stats.Refused[stream.TransportSSE][reason], reason.String())
-			}
+			refused := stats.Refused[stream.TransportSSE]
+			assert.Equal(t, tt.wantRefused, refusals{
+				limit: refused[stream.ReasonCap], key: refused[stream.ReasonKeyCap],
+				anonymous: refused[stream.ReasonAnonymousCap],
+			})
 
 			assert.Equal(t, tt.wantKeys, stats.Keys)
 			assert.Equal(t, tt.wantAnonymous, stats.Anonymous)
@@ -135,12 +145,20 @@ func TestLimiter_DerivedShares(t *testing.T) {
 		wantPerKey    int64
 		wantAnonymous int64
 	}{
-		{name: "the default cap", wantPerKey: 5000, wantAnonymous: 2500, opts: []stream.Option{stream.WithMaxStreams(10000)}},
-		{name: "a small cap keeps one stream for each", opts: []stream.Option{stream.WithMaxStreams(3)}, wantPerKey: 1, wantAnonymous: 1},
+		{
+			name: "the default cap", wantPerKey: 5000, wantAnonymous: 2500,
+			opts: []stream.Option{stream.WithMaxStreams(10000)},
+		},
+		{
+			name: "a small cap keeps one stream for each", opts: []stream.Option{stream.WithMaxStreams(3)},
+			wantPerKey: 1, wantAnonymous: 1,
+		},
 		{name: "no cap, no share", opts: []stream.Option{stream.WithMaxStreams(0)}},
 		{
-			name: "a set limit is kept", opts: []stream.Option{stream.WithMaxStreams(10), stream.WithMaxStreamsPerKey(9)},
-			wantPerKey: 9, wantAnonymous: 2,
+			name:          "a set limit is kept",
+			opts:          []stream.Option{stream.WithMaxStreams(10), stream.WithMaxStreamsPerKey(9)},
+			wantPerKey:    9,
+			wantAnonymous: 2,
 		},
 	}
 
@@ -162,7 +180,7 @@ func TestLimiter_SharesAreReleased(t *testing.T) {
 
 	limiter := stream.NewLimiter(stream.WithMaxStreams(8))
 	callers := []stream.Caller{
-		stream.KeyedCaller("key-a"), stream.KeyedCaller("key-b"), stream.AnonymousCaller(), {},
+		stream.KeyedCaller(keyA), stream.KeyedCaller(keyB), stream.AnonymousCaller(), {},
 	}
 
 	for i := range 1000 {
@@ -183,6 +201,6 @@ func TestLimiter_SharesAreReleased(t *testing.T) {
 	assert.Zero(t, stats.Open[stream.TransportWebsocket])
 	assert.Zero(t, limiter.Open())
 
-	_, _, ok := limiter.AcquireFor(t.Context(), stream.TransportSSE, stream.KeyedCaller("key-a"))
+	_, _, ok := limiter.AcquireFor(t.Context(), stream.TransportSSE, stream.KeyedCaller(keyA))
 	assert.True(t, ok)
 }

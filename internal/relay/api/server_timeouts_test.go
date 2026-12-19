@@ -64,13 +64,16 @@ func TestServer_IdleTimeout(t *testing.T) {
 			var reused []bool
 
 			get := func() {
-				trace := &httptrace.ClientTrace{GotConn: func(info httptrace.GotConnInfo) { reused = append(reused, info.Reused) }}
+				trace := &httptrace.ClientTrace{
+					GotConn: func(info httptrace.GotConnInfo) { reused = append(reused, info.Reused) },
+				}
 				req, err := http.NewRequestWithContext(httptrace.WithClientTrace(t.Context(), trace),
 					http.MethodGet, base+healthPath, http.NoBody)
 				require.NoError(t, err)
 
 				resp, err := client.Do(req)
 				require.NoError(t, err)
+
 				_, _ = io.Copy(io.Discard, resp.Body)
 				require.NoError(t, resp.Body.Close())
 			}
@@ -106,5 +109,9 @@ func TestServer_ReadHeaderTimeout(t *testing.T) {
 	require.NoError(t, conn.SetReadDeadline(time.Now().Add(10*time.Second)))
 
 	_, readErr := io.Copy(io.Discard, bufio.NewReader(conn))
-	assert.NoError(t, readErr, "the server closes the connection (EOF), the 10 s read deadline of the test did not fire")
+	assert.NoError(
+		t,
+		readErr,
+		"the server closes the connection (EOF), the 10 s read deadline of the test did not fire",
+	)
 }

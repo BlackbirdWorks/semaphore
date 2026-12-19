@@ -241,8 +241,8 @@ func TestSettingsFromServerSettings(t *testing.T) {
 	apiOnly := bootstrap.Listener{Name: roleAPI, Address: ":1031", Role: bootstrap.RoleAPI}
 
 	tests := []struct {
-		server     bootstrap.Server
 		name       string
+		server     bootstrap.Server
 		wantLimits semaphore.ValidateFlagsLimits
 		wantBody   int64
 		// wantEvents is the limit of events per request of the collector, zero for the default of the collector.
@@ -675,7 +675,7 @@ func TestSettingsFrom_WebsocketAllowedOrigins(t *testing.T) {
 		name    string
 		origins []string
 	}{
-		{name: "default"},
+		{name: "no origins listed"},
 		{name: "listed", origins: []string{"https://app.example"}},
 	}
 	for _, tt := range tests {

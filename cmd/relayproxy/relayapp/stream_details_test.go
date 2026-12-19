@@ -15,9 +15,9 @@ func TestRunWebsocketDetailsFollowInProcessEvaluation(t *testing.T) {
 
 	tests := []struct {
 		name          string
-		inProcess     bool
 		wantContains  string
 		wantNotInBody string
+		inProcess     bool
 	}{
 		{name: "in-process evaluation off: names only", wantContains: `"updated":{"f":{}}`, wantNotInBody: `"v":2`},
 		{name: "in-process evaluation on: definitions", inProcess: true, wantContains: `"v":2`},
@@ -32,7 +32,10 @@ func TestRunWebsocketDetailsFollowInProcessEvaluation(t *testing.T) {
 
 			socket := dialWebsocket(t, rig.url, tenantKey)
 
-			rig.store.publishDocs(keyedSets(tenantKey), map[string]string{flagsObject: flagYAML(2), otherFlags: flagYAML(10)})
+			rig.store.publishDocs(
+				keyedSets(tenantKey),
+				map[string]string{flagsObject: flagYAML(2), otherFlags: flagYAML(10)},
+			)
 			rig.poll()
 
 			var msg string

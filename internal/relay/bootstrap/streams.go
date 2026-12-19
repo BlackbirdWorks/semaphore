@@ -18,15 +18,15 @@ type Streams struct {
 	// MaxAnonymousConnections is the most change streams that the callers without an API key (a public flag set) may
 	// hold together. Default: a quarter of maxConnections (at least 1); 0 turns the limit off.
 	MaxAnonymousConnections *int `json:"maxAnonymousConnections,omitempty" validate:"-" yaml:"maxAnonymousConnections,omitempty"` //nolint:lll // struct tags can not be wrapped
-	// AllowedOrigins lists the origins (scheme://host[:port]) that a browser may open the WebSocket change stream from
-	// next to the relay's own origin. A request with no Origin header (a server, a mobile app) is always accepted;
-	// "*" accepts every origin. Default: only the origin of the relay itself.
-	AllowedOrigins []string `json:"allowedOrigins,omitempty" validate:"-" yaml:"allowedOrigins,omitempty"`
 	// ReconnectMin is the lower end of the window of the reconnect delay: every SSE stream tells its client a delay
 	// within the window (the retry field), and a refusal does in its Retry-After. Default 1s.
 	ReconnectMin *Delay `json:"reconnectMin,omitempty" validate:"-" yaml:"reconnectMin,omitempty"`
 	// ReconnectMax is the upper end of the window. Default 15s, at most 10m; 0s sends no hint.
 	ReconnectMax *Delay `json:"reconnectMax,omitempty" validate:"-" yaml:"reconnectMax,omitempty"`
+	// AllowedOrigins lists the origins (scheme://host[:port]) that a browser may open the WebSocket change stream from
+	// next to the relay's own origin. A request with no Origin header (a server, a mobile app) is always accepted;
+	// "*" accepts every origin. Default: only the origin of the relay itself.
+	AllowedOrigins []string `json:"allowedOrigins,omitempty" validate:"-" yaml:"allowedOrigins,omitempty"`
 }
 
 // SSEOn says if the SSE change stream is served: it is unless sse is false.

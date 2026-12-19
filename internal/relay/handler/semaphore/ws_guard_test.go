@@ -16,11 +16,14 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
-// serveWS serves the handler with the options and returns its address and the ws url of the stream.
-func serveWS(t *testing.T, opts ...semaphore.WSOption) (host, url string) {
+const appOrigin = "https://app.example"
+
+// serveWS serves the handler with the options and returns its host and the ws url of the stream.
+func serveWS(t *testing.T, opts ...semaphore.WSOption) (string, string) {
 	t.Helper()
 
 	svc := stream.NewWebsocketBroker()
+
 	t.Cleanup(func() { _ = svc.Close(t.Context()) })
 
 	ctrl := semaphore.NewWsFlagChange(svc, newDefaultFlagsetMgr(), opts...)
@@ -30,6 +33,7 @@ func serveWS(t *testing.T, opts ...semaphore.WSOption) (host, url string) {
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 
+	// the host of the origin of the relay, and the url of the stream
 	return strings.TrimPrefix(srv.URL, fixtures.KindHTTP+"://"),
 		"ws" + strings.TrimPrefix(srv.URL, fixtures.KindHTTP) + fixtures.WebsocketFlagChangePath
 }
@@ -45,20 +49,24 @@ func TestWSFlagChange_Handler_origin(t *testing.T) {
 	}{
 		{name: "no Origin header (not a browser)", wantStatus: http.StatusSwitchingProtocols},
 		{name: "the origin of the relay itself", origin: "same", wantStatus: http.StatusSwitchingProtocols},
-		{name: "another origin is refused by default", origin: "https://evil.example", wantStatus: http.StatusForbidden},
 		{
-			name: "an allowed origin", origin: "https://app.example",
-			opts:       []semaphore.WSOption{semaphore.WithAllowedOrigins([]string{"https://app.example"})},
+			name:       "another origin is refused by default",
+			origin:     "https://evil.example",
+			wantStatus: http.StatusForbidden,
+		},
+		{
+			name: "an allowed origin", origin: appOrigin,
+			opts:       []semaphore.WSOption{semaphore.WithAllowedOrigins([]string{appOrigin})},
 			wantStatus: http.StatusSwitchingProtocols,
 		},
 		{
 			name: "the allowlist is compared without case", origin: "https://APP.example",
-			opts:       []semaphore.WSOption{semaphore.WithAllowedOrigins([]string{"https://app.example"})},
+			opts:       []semaphore.WSOption{semaphore.WithAllowedOrigins([]string{appOrigin})},
 			wantStatus: http.StatusSwitchingProtocols,
 		},
 		{
 			name: "an origin that is not in the allowlist", origin: "https://evil.example",
-			opts:       []semaphore.WSOption{semaphore.WithAllowedOrigins([]string{"https://app.example"})},
+			opts:       []semaphore.WSOption{semaphore.WithAllowedOrigins([]string{appOrigin})},
 			wantStatus: http.StatusForbidden,
 		},
 		{
@@ -129,7 +137,10 @@ func TestWSFlagChange_Handler_readLimit(t *testing.T) {
 
 			require.NoError(t, conn.WriteMessage(websocket.TextMessage, []byte(strings.Repeat("x", tt.size))))
 			// the close frame of the client: the server answers it with the same code when it read the message
-			_ = conn.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""))
+			_ = conn.WriteMessage(
+				websocket.CloseMessage,
+				websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""),
+			)
 
 			for {
 				_, _, readErr := conn.ReadMessage()

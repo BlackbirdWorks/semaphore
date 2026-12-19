@@ -14,7 +14,8 @@ const labelTransport = "transport"
 
 // Streams exposes the open change streams of the replica and the refused ones, read at scrape time: the stream
 // handlers write atomics of the limiter and nothing else. The labels are two closed sets, the transport (sse,
-// websocket) and the reason of a refusal (cap, draining, key_cap, anonymous_cap); there is no label of the key, the flag set or the client.
+// websocket) and the reason of a refusal (cap, draining, key_cap, anonymous_cap); there is no label of the key, the
+// flag set or the client.
 type Streams struct {
 	stats        func() stream.Stats
 	open         *prometheus.Desc
@@ -45,9 +46,9 @@ func NewStreams(
 			"Change streams open on this replica, by transport (sse, websocket).", []string{labelTransport}, nil),
 		refused: prometheus.NewDesc(prometheus.BuildFQName(SubSystem, "streams", "refused_total"),
 			"Change streams refused with 503 and a Retry-After, by transport and reason (cap: the replica has as many "+
-				"streams as server.streams.maxConnections, draining: the replica is shutting down, key_cap: one API key holds as many streams as "+
-				"server.streams.maxConnectionsPerKey, anonymous_cap: the callers without a key hold as many as "+
-				"server.streams.maxAnonymousConnections).",
+				"streams as server.streams.maxConnections, draining: the replica is shutting down, key_cap: one API key "+
+				"holds as many streams as server.streams.maxConnectionsPerKey, anonymous_cap: the callers without a "+
+				"key hold as many as server.streams.maxAnonymousConnections).",
 			[]string{labelTransport, "reason"}, nil),
 		capacity: prometheus.NewDesc(prometheus.BuildFQName(SubSystem, "streams", "max"),
 			"The cap of open change streams of this replica (server.streams.maxConnections), 0 for none.", nil, nil),

@@ -66,6 +66,9 @@ type Settings struct {
 	UnixSocketMode *fs.FileMode
 	// UnixSocketPath is the path of the socket in the unix socket mode.
 	UnixSocketPath string
+	// WebsocketAllowedOrigins are the origins, besides the relay's own, that may open the websocket change stream from
+	// a browser (see the handler option WithAllowedOrigins).
+	WebsocketAllowedOrigins []string
 	// TLS makes the API listener serve TLS, nil for cleartext. The unix socket never does.
 	TLS *TLS
 	// MonitoringTLS is the same for the monitoring listener.
@@ -91,9 +94,6 @@ type Settings struct {
 	// WebsocketPingInterval is the period of the keep-alive pings of the websocket change stream; zero or less is the
 	// default of one second. Tests that need a stream no ping can reach set an hour.
 	WebsocketPingInterval time.Duration
-	// WebsocketAllowedOrigins are the origins, besides the relay's own, that may open the websocket change stream from
-	// a browser (see the handler option WithAllowedOrigins).
-	WebsocketAllowedOrigins []string
 	// Port is the port of the API listener.
 	Port int
 	// MonitoringPort is the port of the dedicated monitoring listener, 0 when the API listener serves the

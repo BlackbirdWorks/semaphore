@@ -78,7 +78,9 @@ func TestServerSettings(t *testing.T) {
 			wantErr: "server.streams.maxAnonymousConnections (line 7): invalid value: expected zero (no limit) or more",
 		},
 		{
-			name: "the limits per key and anonymous, and the allowed origins, are read", wantMax: 500, wantWindow: defaultWindow,
+			name:       "the limits per key and anonymous, and the allowed origins, are read",
+			wantMax:    500,
+			wantWindow: defaultWindow,
 			doc: settingsBase + "server:\n  streams: {maxConnections: 500, maxConnectionsPerKey: 100, " +
 				"maxAnonymousConnections: 0, allowedOrigins: [\"https://app.example\"]}\n",
 		},

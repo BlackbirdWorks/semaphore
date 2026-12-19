@@ -63,9 +63,10 @@ func (r Reason) String() string {
 		return "key_cap"
 	case ReasonAnonymousCap:
 		return "anonymous_cap"
-	default:
-		return "cap"
+	case ReasonCap:
 	}
+
+	return "cap"
 }
 
 // callerKind tells which share of the cap a stream counts against.
@@ -125,7 +126,9 @@ func (p *logPace) note(elapsed time.Duration) (uint64, bool) {
 // only: it takes no lock and allocates nothing. The zero value is not usable, build it with [NewLimiter].
 type Limiter struct {
 	// base is the elapsed time at which the limiter was made: the pace of the line counts from it.
-	base   time.Time
+	base time.Time
+	// held counts the open streams of each key by its hash; a key with no stream is not in the map. Guarded by mu.
+	held   map[uint64]int64
 	jitter func() float64
 	log    *slog.Logger
 	// slots are the open streams that [Limiter.Drain] can close.
@@ -133,30 +136,29 @@ type Limiter struct {
 	// retryAfter holds the values of the Retry-After header, by number of seconds: built once, shared by the refusals.
 	retryAfter [][]string
 	refused    [transports][reasons]atomic.Uint64
-	open       [transports]atomic.Int64
 	// refusals is the pace of the line about refusals.
 	refusals logPace
 	// stale counts, by transport, the change events that a client did not get because it already had a newer one (see
 	// [Limiter.Stats]).
 	stale [transports]atomic.Uint64
-	// resumeStateErrors counts the resumed streams whose state could not be read (see [WithLimiter]).
-	resumeStateErrors atomic.Uint64
+	open  [transports]atomic.Int64
+	// perKey is the most streams that one key may hold, anonymous the most that all the callers without a key together
+	// may hold; zero is no limit.
+	perKey int64
+	total  atomic.Int64
+	max    int64
 	// startWriteErrors counts the SSE streams whose first frame could not be written.
 	startWriteErrors atomic.Uint64
-	total            atomic.Int64
-	max              int64
-	// perKey and anonymous are the most streams that one key, and all the callers without a key together, may hold;
-	// zero is no limit. held counts the open streams of each key by its hash, anonymousHeld those of the callers
-	// without a key; both are guarded by mu, and a key with no stream is not in the map.
-	perKey        int64
-	anonymous     int64
-	held          map[uint64]int64
+	anonymous        int64
+	// resumeStateErrors counts the resumed streams whose state could not be read (see [WithLimiter]).
+	resumeStateErrors atomic.Uint64
+	// anonymousHeld counts the open streams of the callers without a key. Guarded by mu.
 	anonymousHeld int64
 	hasher        keyHasher
-	reconnectMin     time.Duration
-	reconnectMax     time.Duration
-	mu               sync.Mutex
-	draining         atomic.Bool
+	reconnectMin  time.Duration
+	reconnectMax  time.Duration
+	mu            sync.Mutex
+	draining      atomic.Bool
 }
 
 // NewLimiter returns the limiter that the options describe: [WithMaxStreams], [WithReconnectWindow], [WithJitter]
@@ -196,15 +198,15 @@ func NewLimiter(opts ...Option) *Limiter {
 
 // Slot is the place of one open stream. Give it back with [Slot.Release]: it is idempotent.
 type Slot struct {
-	limiter   *Limiter
-	cancel    context.CancelFunc
+	limiter *Limiter
+	cancel  context.CancelFunc
+	// keyID is the hash of the key of a keyed caller.
+	keyID     uint64
 	mu        sync.Mutex
 	transport Transport
 	kind      callerKind
-	// keyID is the hash of the key of a keyed caller.
-	keyID    uint64
-	released bool
-	closed   bool
+	released  bool
+	closed    bool
 }
 
 // Acquire takes a slot for a stream of the transport, or says why it can not: the replica is draining, or it has as
@@ -278,19 +280,6 @@ func (l *Limiter) AcquireFor(ctx context.Context, transport Transport, caller Ca
 	return slot, 0, true
 }
 
-// overShare says if the caller of the slot already holds its share. The caller holds l.mu.
-func (l *Limiter) overShare(slot *Slot) (Reason, bool) {
-	switch slot.kind {
-	case callerKeyed:
-		return ReasonKeyCap, l.perKey > 0 && l.held[slot.keyID] >= l.perKey
-	case callerAnonymous:
-		return ReasonAnonymousCap, l.anonymous > 0 && l.anonymousHeld >= l.anonymous
-	case callerUnscoped:
-	}
-
-	return 0, false
-}
-
 // Bind gives the slot the function that ends its stream: [Limiter.Drain] calls it. When the slot was closed before the
 // bind, it is called at once.
 func (s *Slot) Bind(cancel context.CancelFunc) {
@@ -326,7 +315,9 @@ func (s *Slot) Release() {
 
 	switch s.kind {
 	case callerKeyed:
-		if limiter.held[s.keyID]--; limiter.held[s.keyID] <= 0 {
+		limiter.held[s.keyID]--
+
+		if limiter.held[s.keyID] <= 0 {
 			delete(limiter.held, s.keyID)
 		}
 	case callerAnonymous:
@@ -466,6 +457,19 @@ func (l *Limiter) Drain(
 	}
 
 	return nil
+}
+
+// overShare says if the caller of the slot already holds its share. The caller holds l.mu.
+func (l *Limiter) overShare(slot *Slot) (Reason, bool) {
+	switch slot.kind {
+	case callerKeyed:
+		return ReasonKeyCap, l.perKey > 0 && l.held[slot.keyID] >= l.perKey
+	case callerAnonymous:
+		return ReasonAnonymousCap, l.anonymous > 0 && l.anonymousHeld >= l.anonymous
+	case callerUnscoped:
+	}
+
+	return 0, false
 }
 
 // addStale counts events that a client of the transport did not get because a newer one was. A nil limiter counts

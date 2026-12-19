@@ -12,6 +12,13 @@ import (
 // defaultSSEHeartbeatInterval is the default interval between two SSE heartbeat comments.
 const defaultSSEHeartbeatInterval = 30 * time.Second
 
+// The default shares of the cap: one key may hold half of it, the callers without a key together a quarter, so that
+// the two together never fill it and a third caller always finds a slot.
+const (
+	perKeyDivisor    = 2
+	anonymousDivisor = 4
+)
+
 // defaultWriteTimeout bounds the write of one message to one websocket client: a client that does not take it in
 // that time is closed and removed.
 const defaultWriteTimeout = 10 * time.Second
@@ -57,8 +64,8 @@ func WithMaxStreams(limit int) Option {
 	}
 }
 
-// WithMaxStreamsPerKey sets the most change streams one API key may hold. Zero turns the limit off. Unset, it is half of
-// the cap of [WithMaxStreams] (at least one), so that one key can not take every slot.
+// WithMaxStreamsPerKey sets the most change streams one API key may hold. Zero turns the limit off. Unset, it is half
+// of the cap of [WithMaxStreams] (at least one), so that one key can not take every slot.
 func WithMaxStreamsPerKey(limit int) Option {
 	return func(o *options) {
 		o.perKey = max(limit, 0)
@@ -79,7 +86,7 @@ func (o *options) perKeyLimit() int {
 		return o.perKey
 	}
 
-	return derivedShare(o.maxStreams, 2)
+	return derivedShare(o.maxStreams, perKeyDivisor)
 }
 
 // anonymousLimit is the limit of the callers without a key: the setting, or a quarter of the cap.
@@ -88,7 +95,7 @@ func (o *options) anonymousLimit() int {
 		return o.anonymous
 	}
 
-	return derivedShare(o.maxStreams, 4)
+	return derivedShare(o.maxStreams, anonymousDivisor)
 }
 
 // derivedShare is the part of the cap that a caller gets by default; no cap, no share.
