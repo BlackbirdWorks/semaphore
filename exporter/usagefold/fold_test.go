@@ -280,8 +280,8 @@ func TestSetAndBucket_FlagKeys(t *testing.T) {
 	batch := usagefold.Batch{Sets: map[string]*usagefold.Set{"s": set}}
 
 	assert.Equal(t, want, batch.Sets["s"].FlagKeys(), "a map element")
-	assert.Empty(t, empty.FlagKeys())
-	assert.Empty(t, usagefold.Bucket{}.FlagKeys())
+	assert.Nil(t, empty.FlagKeys(), "no keys: no slice")
+	assert.Nil(t, usagefold.Bucket{}.FlagKeys())
 }
 
 // A nil entry of a batch built by hand is a set with nothing in it, not a panic.

@@ -65,12 +65,13 @@ type statusSource struct {
 	status relaycore.Status
 }
 
-func (s *statusSource) Holder() *flagruntime.Holder     { return s.holder }
-func (*statusSource) Evaluator() *flagruntime.Evaluator { return nil }
-func (s *statusSource) Status() relaycore.Status        { return s.status }
-func (*statusSource) Collect(events.Event) bool         { return false }
-func (*statusSource) CollectClient(events.Event) bool   { return false }
-func (*statusSource) DropNotPublic(int)                 {}
+func (s *statusSource) Holder() *flagruntime.Holder         { return s.holder }
+func (*statusSource) Evaluator() *flagruntime.Evaluator     { return nil }
+func (s *statusSource) Status() relaycore.Status            { return s.status }
+func (*statusSource) Collect(events.Event) bool             { return false }
+func (*statusSource) CollectClient(events.Event) bool       { return false }
+func (*statusSource) CollectClientBatch([]events.Event) int { return 0 }
+func (*statusSource) DropNotPublic(int)                     {}
 func (*statusSource) Refresh(context.Context) (relaycore.RefreshResult, error) {
 	return relaycore.RefreshResult{}, nil
 }

@@ -649,6 +649,30 @@ func (p *publicFlagSet) AcceptTrackingEventData(event *exporter.TrackingEvent) b
 	return true
 }
 
+// AcceptEventBatch takes the events one by one through the single-event methods.
+func (p *publicFlagSet) AcceptEventBatch(batch []exporter.ExportableEvent) int {
+	taken := 0
+
+	for i, event := range batch {
+		var ok bool
+
+		switch event := event.(type) {
+		case *exporter.FeatureEvent:
+			ok = p.AcceptEventData(event)
+		case *exporter.TrackingEvent:
+			ok = p.AcceptTrackingEventData(event)
+		}
+
+		if ok {
+			taken++
+		} else {
+			batch[i] = nil
+		}
+	}
+
+	return taken
+}
+
 func (p *publicFlagSet) IsPublic() bool { return p.public }
 
 func (p *publicFlagSet) HasFlag(key string) bool {

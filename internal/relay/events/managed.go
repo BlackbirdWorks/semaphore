@@ -21,7 +21,9 @@ import (
 //
 // A worker of the dispatcher never waits on a manager: it offers the events to the hand-off of each instance
 // without blocking, and an instance whose hand-off is full drops (and counts) its own events. The manager may
-// wait (the engine manager waits for room in its store) in the goroutine of its instance only.
+// wait (the engine manager waits for room in its store) in the goroutine of its instance only. The one exception is
+// a batch larger than the offer of one chunk (the events of a collector request): the worker waits for room for each
+// chunk while the hand-off keeps draining, see [managed.awaitRoom].
 type managed struct {
 	mgr EventManager
 	// finished is closed when the instance finished closing.
@@ -42,6 +44,8 @@ type managed struct {
 	parked   chan parkedBatch
 	instance *instanceStats
 	logger   *slog.Logger
+	// drained gets a token (never blocking) each time the goroutine of the instance passed a batch to the manager.
+	drained chan struct{}
 	// in is the hand-off: bounded, closed when the instance leaves the set.
 	in       chan Event
 	queue    func([]Event)
@@ -115,6 +119,7 @@ func newManaged(
 		name:        entry,
 		instance:    def.wrapper().instance,
 		in:          make(chan Event, sizes.handoff),
+		drained:     make(chan struct{}, 1),
 		consumed:    make(chan struct{}),
 		finished:    make(chan struct{}),
 		batch:       sizes.batch,
@@ -154,6 +159,11 @@ func (m *managed) run(ctx context.Context) {
 
 		// the batch lives as long as the hand-off: it must not hold the events that it passed on
 		clear(batch)
+
+		select {
+		case m.drained <- struct{}{}:
+		default:
+		}
 	}
 }
 
@@ -265,6 +275,27 @@ func (m *managed) countWanted(events []Event) uint64 {
 	}
 
 	return count
+}
+
+// paceStall is how long a worker that waits for room in a hand-off waits for the goroutine of the instance to take
+// anything: a manager that took nothing in that time is stuck, and the policy of the instance applies to the events
+// that find no room.
+const paceStall = 250 * time.Millisecond
+
+// awaitRoom waits until the hand-off has room for want events, while the goroutine of the instance keeps taking
+// events from it. It returns at once when the instance has left the set, and when the goroutine took nothing for
+// [paceStall]. A burst that is bigger than the hand-off is thus offered at the pace of the manager, as the events one
+// by one reached it, and is not dropped at the hand-off just because the worker is quicker than the manager.
+func (m *managed) awaitRoom(want int) {
+	for cap(m.in)-len(m.in) < min(want, cap(m.in)) {
+		select {
+		case <-m.drained:
+		case <-m.retired:
+			return
+		case <-m.after(paceStall):
+			return
+		}
+	}
 }
 
 // offer hands the events to the instance without blocking, as the overflow policy says: dropNewest drops what does

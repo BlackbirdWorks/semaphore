@@ -71,6 +71,21 @@ type identitySource struct {
 
 func (s *identitySource) CollectClient(event events.Event) bool { return s.Collect(event) }
 
+// CollectClientBatch takes the events one by one through CollectClient: the mode of the source applies to each.
+func (s *identitySource) CollectClientBatch(batch []events.Event) int {
+	taken := 0
+
+	for i, event := range batch {
+		if s.CollectClient(event) {
+			taken++
+		} else {
+			batch[i] = nil
+		}
+	}
+
+	return taken
+}
+
 func (s *identitySource) Collect(event events.Event) bool {
 	if s.mode == modePanic {
 		panic("collect: boom")

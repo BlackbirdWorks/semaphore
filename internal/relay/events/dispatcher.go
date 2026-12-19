@@ -366,7 +366,7 @@ func (d *Dispatcher) deliverNow(event Event) bool {
 		return false
 	}
 
-	d.deliver([]Event{event})
+	d.deliver([]Event{event}, false)
 
 	return true
 }
@@ -498,12 +498,20 @@ func (d *Dispatcher) worker(ctx context.Context) {
 	}
 }
 
-// deliverGuarded is deliver for a worker: a panic is logged and the batch is lost, the worker takes the next one (the
-// relay keeps exporting; the exporters that did not panic got their share before it).
+// deliverGuarded is deliver for a worker, in chunks of at most the batch size: the exporters see the same size of offer
+// whether the events came one by one or as the batches of requests. When the batch is larger than one chunk (the
+// events of a collector request), the worker waits for room in the hand-off of each exporter before each chunk, see
+// [managed.awaitRoom], so that a burst does not fill the hand-off faster than the manager drains it. A panic is logged
+// and the chunk is lost, the worker takes the next one (the relay keeps exporting; the exporters that did not panic got
+// their share before it).
 func (d *Dispatcher) deliverGuarded(ctx context.Context, batch []Event) {
-	if panicguard.Call(ctx, "event dispatcher deliver", func() { d.deliver(batch) }) != nil {
-		// the events that were not offered are lost: they count as dropped, with the reason panic
-		d.dropPanic.Add(uint64(len(batch)))
+	pace := len(batch) > d.cfg.BatchSize
+
+	for chunk := range slices.Chunk(batch, d.cfg.BatchSize) {
+		if panicguard.Call(ctx, "event dispatcher deliver", func() { d.deliver(chunk, pace) }) != nil {
+			// the events that were not offered are lost: they count as dropped, with the reason panic
+			d.dropPanic.Add(uint64(len(chunk)))
+		}
 	}
 }
 
@@ -521,11 +529,12 @@ func (d *Dispatcher) fill(batch []Event) []Event {
 	return batch
 }
 
-// deliver offers the batch to every exporter of the current set, without waiting for any of them. A batch taken
+// deliver offers the batch to every exporter of the current set, without waiting for any of them (but with pace, for
+// the room of its hand-off, see [managed.awaitRoom]). A batch taken
 // while the set is empty (a reload to no exporter), and an event of a type that no exporter of the set takes, are
 // counted as dropped, with the reason no_exporter. An exporter with the block policy that has no room parks its events
 // in a waiting room of its own: no worker waits for it.
-func (d *Dispatcher) deliver(batch []Event) {
+func (d *Dispatcher) deliver(batch []Event, pace bool) {
 	if d.aborted.Load() {
 		d.dropDrain.Add(uint64(len(batch)))
 
@@ -546,6 +555,10 @@ func (d *Dispatcher) deliver(batch []Event) {
 
 	for _, inst := range active {
 		taken[inst.eventType] = true
+
+		if pace {
+			inst.awaitRoom(len(batch))
+		}
 
 		inst.offer(batch)
 	}

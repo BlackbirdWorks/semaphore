@@ -542,12 +542,13 @@ type refreshSource struct {
 	result relaycore.RefreshResult
 }
 
-func (s *refreshSource) Holder() *flagruntime.Holder     { return s.holder }
-func (*refreshSource) Evaluator() *flagruntime.Evaluator { return nil }
-func (*refreshSource) Status() relaycore.Status          { return relaycore.Status{} }
-func (*refreshSource) Collect(events.Event) bool         { return false }
-func (*refreshSource) CollectClient(events.Event) bool   { return false }
-func (*refreshSource) DropNotPublic(int)                 {}
+func (s *refreshSource) Holder() *flagruntime.Holder         { return s.holder }
+func (*refreshSource) Evaluator() *flagruntime.Evaluator     { return nil }
+func (*refreshSource) Status() relaycore.Status              { return relaycore.Status{} }
+func (*refreshSource) Collect(events.Event) bool             { return false }
+func (*refreshSource) CollectClient(events.Event) bool       { return false }
+func (*refreshSource) CollectClientBatch([]events.Event) int { return 0 }
+func (*refreshSource) DropNotPublic(int)                     {}
 func (s *refreshSource) Refresh(context.Context) (relaycore.RefreshResult, error) {
 	return s.result, s.err
 }

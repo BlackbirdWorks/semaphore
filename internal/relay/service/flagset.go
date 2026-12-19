@@ -140,14 +140,9 @@ type EventAcceptor interface {
 	AcceptEventData(event *exporter.FeatureEvent) bool
 	// AcceptTrackingEventData hands a tracking event to the exporters and reports whether it was accepted.
 	AcceptTrackingEventData(event *exporter.TrackingEvent) bool
-}
-
-// BatchEventAcceptor is an [EventAcceptor] that takes the events of one request with one hand-off. It sets every event
-// it did not accept to nil in the slice and returns the number it accepted. The caller does not change the slice
-// afterwards.
-type BatchEventAcceptor interface {
-	EventAcceptor
-	// AcceptEventBatch hands the events (feature and tracking) to the exporters.
+	// AcceptEventBatch hands the events (feature and tracking) of one request to the exporters with one hand-off. It
+	// sets every event it did not accept to nil in the slice and returns the number it accepted. The caller does not
+	// change the slice afterwards.
 	AcceptEventBatch(batch []exporter.ExportableEvent) int
 }
 

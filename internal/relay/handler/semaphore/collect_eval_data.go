@@ -269,22 +269,22 @@ func collectFeature(
 	return eventCounts{evaluated: 1, millis: event.millis}
 }
 
-// stagedEvents are the events of one request that a flag set takes with one hand-off ([service.BatchEventAcceptor]):
+// stagedEvents are the events of one request that a flag set takes with one hand-off ([service.EventAcceptor.AcceptEventBatch]):
 // the request converts them in order, and hands them over once, so that the queue to the exporters is entered once
 // per request and not once per event. A nil value is a flag set that does not take them so: its events go one by one.
 type stagedEvents struct {
-	acceptor service.BatchEventAcceptor
+	acceptor service.EventAcceptor
 	batch    []exporter.ExportableEvent
 }
 
 // newStagedEvents returns the staging of a request of count events, or nil for a flag set without a batch hand-off.
 func newStagedEvents(flagset service.FlagSet, count int) *stagedEvents {
-	batcher, ok := flagset.Capabilities().Events.(service.BatchEventAcceptor)
-	if !ok {
+	acceptor := flagset.Capabilities().Events
+	if acceptor == nil {
 		return nil
 	}
 
-	return &stagedEvents{acceptor: batcher, batch: make([]exporter.ExportableEvent, 0, count)}
+	return &stagedEvents{acceptor: acceptor, batch: make([]exporter.ExportableEvent, 0, count)}
 }
 
 // take converts the event and says what became of it: it is staged for the hand-off, or (without staging) handed to

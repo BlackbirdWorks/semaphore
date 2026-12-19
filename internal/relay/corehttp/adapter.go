@@ -47,6 +47,9 @@ type Source interface {
 	Collect(event events.Event) bool
 	// CollectClient hands an event that a client chose in every field (the data collector) to the exporters.
 	CollectClient(event events.Event) bool
+	// CollectClientBatch hands the events of one request that a client chose in every field to the exporters with one
+	// hand-off. It sets the events it did not take to the zero value in the slice and returns the number it took.
+	CollectClientBatch(batch []events.Event) int
 	// DropNotPublic counts events refused for a flag that is not public.
 	DropNotPublic(count int)
 	// Refresh looks at the sources now.
@@ -61,7 +64,7 @@ type Adapter struct {
 	collect func(events.Event) bool
 	// collectClient is collect for the events of the data collector.
 	collectClient func(events.Event) bool
-	// collectBatch is collectClient for the events of one request with one hand-off, or nil.
+	// collectBatch is collectClient for the events of one request with one hand-off.
 	collectBatch func([]events.Event) int
 	drop         func(int)
 	refresh      func(context.Context) (relaycore.RefreshResult, error)
@@ -96,6 +99,7 @@ func NewAdapter(src Source) *Adapter {
 		eval:          src.Evaluator(),
 		collect:       src.Collect,
 		collectClient: src.CollectClient,
+		collectBatch:  src.CollectClientBatch,
 		drop:          src.DropNotPublic,
 		refresh:       src.Refresh,
 	}
@@ -106,10 +110,6 @@ func NewAdapter(src Source) *Adapter {
 	// store before the registration is the runtime the table is made from, and a store after it reaches the function.
 	// The adapter lives as long as the holder of its core and the holder has no way to unregister, so it is never
 	// released earlier (no code closes an adapter; the adapters of the tests live with their core).
-	if batcher, ok := src.(interface{ CollectClientBatch([]events.Event) int }); ok {
-		adapter.collectBatch = batcher.CollectClientBatch
-	}
-
 	adapter.holder.OnStore(func(stored *flagruntime.Runtime) { adapter.views(stored) })
 	adapter.views(adapter.holder.Load())
 
@@ -523,24 +523,9 @@ func (v *view) AcceptEventData(event *exporter.FeatureEvent) bool {
 	return v.adapter.collectClient(event)
 }
 
-// AcceptEventBatch hands the events of one request to the exporters, see [service.BatchEventAcceptor]. A core without a
-// batch hand-off takes them one by one.
+// AcceptEventBatch hands the events of one request to the exporters, see [service.EventAcceptor].
 func (v *view) AcceptEventBatch(batch []exporter.ExportableEvent) int {
-	if v.adapter.collectBatch != nil {
-		return v.adapter.collectBatch(batch)
-	}
-
-	taken := 0
-
-	for i, event := range batch {
-		if v.adapter.collectClient(event) {
-			taken++
-		} else {
-			batch[i] = nil
-		}
-	}
-
-	return taken
+	return v.adapter.collectBatch(batch)
 }
 
 // AcceptTrackingEventData hands the event to the exporters of event type tracking and reports whether their queue took

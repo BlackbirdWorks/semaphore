@@ -93,8 +93,13 @@ func (s *Set) FlagKeys() []string {
 	return sortedKeys(s.Last)
 }
 
-// sortedKeys are the keys of the map in bytewise order, collected into a slice of the right size from the start.
+// sortedKeys are the keys of the map in bytewise order, collected into a slice of the right size from the start. A map
+// without keys has no slice (nil), as [slices.Sorted] gives.
 func sortedKeys[V any](from map[string]V) []string {
+	if len(from) == 0 {
+		return nil
+	}
+
 	keys := make([]string, 0, len(from))
 	for key := range from {
 		keys = append(keys, key)
