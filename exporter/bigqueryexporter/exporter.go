@@ -282,11 +282,12 @@ func (e *Exporter) buildRows(events []exporter.ExportableEvent) (rowBatch, error
 	rows := make([]rowSaver, 0, len(events))
 	eventType := ""
 
-	seen := make(map[evaluationKey]int)
+	seen := make(map[evaluationKey]int, len(events))
+	instance := e.instanceID()
 
 	for _, event := range events {
 		key := evaluationKey{flag: event.GetKey(), user: event.GetUserKey(), date: event.GetCreationDate()}
-		place := rowPlace{instance: e.instanceID(), occurrence: seen[key]}
+		place := rowPlace{instance: instance, occurrence: seen[key]}
 		seen[key]++
 
 		row, rowType, err := e.buildRow(event, place)
@@ -404,16 +405,29 @@ type rowPlace struct {
 // Each field goes into a SHA-256 sum behind its length, and the id is its hex form: always
 // 64 characters (BigQuery allows 128), however long the key and the user are.
 func insertID(event exporter.ExportableEvent, place rowPlace) string {
-	sum := sha256.New()
-
-	for _, field := range []string{
+	return hashFields(
 		place.instance, strconv.Itoa(place.occurrence),
 		event.GetKey(), event.GetUserKey(), strconv.FormatInt(event.GetCreationDate(), 10),
-	} {
-		_, _ = fmt.Fprintf(sum, "%d:%s", len(field), field)
+	)
+}
+
+// hashFields is the hex SHA-256 sum of the fields, each written as its length, a colon and its text. The bytes go
+// through a scratch buffer on the stack (it grows only for fields that do not fit), so the cost of an id is the
+// string that it returns.
+func hashFields(fields ...string) string {
+	var scratch [256]byte
+
+	buf := scratch[:0]
+
+	for _, field := range fields {
+		buf = strconv.AppendInt(buf, int64(len(field)), 10)
+		buf = append(buf, ':')
+		buf = append(buf, field...)
 	}
 
-	return hex.EncodeToString(sum.Sum(nil))
+	sum := sha256.Sum256(buf)
+
+	return hex.EncodeToString(sum[:])
 }
 
 // instanceID is the random id of this exporter, made once. It tells the rows of replicas apart: no host name, and
@@ -431,13 +445,7 @@ func (e *Exporter) instanceID() string {
 // id is the hex form of the sum: always 64 characters (BigQuery allows 128), however long the flag set and the key are.
 // It is the same on every retry of a record, which is what makes BigQuery drop a repeated insert.
 func usageInsertID(event *exporter.UsageEvent, instance string) string {
-	sum := sha256.New()
-
-	for _, field := range []string{instance, event.WindowStart, event.WindowEnd, event.FlagSet, event.Key} {
-		_, _ = fmt.Fprintf(sum, "%d:%s", len(field), field)
-	}
-
-	return hex.EncodeToString(sum.Sum(nil))
+	return hashFields(instance, event.WindowStart, event.WindowEnd, event.FlagSet, event.Key)
 }
 
 func featureEventRow(event *exporter.FeatureEvent, place rowPlace) (rowSaver, error) {
