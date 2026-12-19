@@ -1,7 +1,7 @@
 package filebatch_test
 
 import (
-	"encoding/json"
+	"encoding/json/jsontext"
 	"os"
 	"strings"
 	"testing"
@@ -90,22 +90,23 @@ func TestWriter_WriteIn_UnencodableEventLeavesNoPartialLine(t *testing.T) {
 	feature := func(key string, value any) *exporter.FeatureEvent {
 		return &exporter.FeatureEvent{
 			Kind: kindFeature, ContextKind: userContext, UserKey: "u-" + key, CreationDate: 1617970547, Key: key,
-			Variation: "on", Value: value, Source: sourceServer,
+			Variation: "on", Value: value, Source: sourceServer, Default: false, Version: "", Metadata: nil,
 		}
 	}
 
 	bigThenChannel := []any{strings.Repeat("x", 1<<20), make(chan int)}
 
 	tests := []struct {
-		name  string
 		event exporter.ExportableEvent
+		name  string
 	}{
 		{name: "feature event", event: feature("bad", bigThenChannel)},
 		{
 			name: "tracking event",
 			event: &exporter.TrackingEvent{
 				Kind: kindTracking, ContextKind: userContext, UserKey: "u", Key: "t", CreationDate: 1617970547,
-				TrackingDetails: map[string]any{"a": strings.Repeat("x", 1<<20), "b": make(chan int)},
+				EvaluationContext: nil,
+				TrackingDetails:   map[string]any{"a": strings.Repeat("x", 1<<20), "b": make(chan int)},
 			},
 		},
 	}
@@ -130,7 +131,7 @@ func TestWriter_WriteIn_UnencodableEventLeavesNoPartialLine(t *testing.T) {
 			require.NoError(t, err)
 
 			for line := range strings.Lines(string(got)) {
-				assert.True(t, json.Valid([]byte(line)), "invalid line of %d bytes", len(line))
+				assert.True(t, jsontext.Value(line).IsValid(), "invalid line of %d bytes", len(line))
 			}
 
 			assert.Contains(t, string(got), `"key":"d"`)
