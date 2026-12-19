@@ -155,11 +155,17 @@ func WithPingInterval(interval time.Duration) WSOption {
 	return func(f *WSFlagChange) { f.pingInterval = interval }
 }
 
-// WithAllowedOrigins lets a browser open the stream from the given origins (scheme://host[:port], compared without
-// case) next to the origin of the relay itself; "*" lets every origin in. A request with no Origin header (not a
+// WithAllowedOrigins lets a browser open the stream from the given origins (scheme://host[:port]) next to the origin
+// of the relay itself; "*" lets every origin in. Scheme and host are compared without case and an explicit default
+// port (:443 for https, :80 for http) is dropped, as a browser never sends one. A request with no Origin header (not a
 // browser) is always accepted. Without this option only the origin of the relay is.
 func WithAllowedOrigins(origins []string) WSOption {
-	return func(f *WSFlagChange) { f.allowedOrigins = origins }
+	return func(f *WSFlagChange) {
+		f.allowedOrigins = make([]string, len(origins))
+		for i, origin := range origins {
+			f.allowedOrigins[i] = normalizeOrigin(origin)
+		}
+	}
 }
 
 // NewWsFlagChange is the constructor to create a new controller to handle websocket
@@ -300,22 +306,71 @@ func (f *WSFlagChange) Handler(w http.ResponseWriter, r *http.Request) error {
 }
 
 // checkOrigin accepts a request that is not from a browser (no Origin header), one from the origin of the relay itself
-// and one from an allowed origin.
+// and one from an allowed origin. The relay knows its own scheme only for a connection that is TLS: then the origin
+// must be https. Behind a TLS-terminating proxy the relay sees plain HTTP (and nothing it trusts says otherwise), so
+// both schemes are taken for the host of the relay; an operator who wants it strict lists the https origin in
+// allowedOrigins.
 func (f *WSFlagChange) checkOrigin(r *http.Request) bool {
 	origin := r.Header.Get("Origin")
 	if origin == "" {
 		return true
 	}
 
+	origin = normalizeOrigin(origin)
+
 	for _, allowed := range f.allowedOrigins {
-		if allowed == "*" || strings.EqualFold(allowed, origin) {
+		if allowed == "*" || allowed == origin {
 			return true
 		}
 	}
 
 	parsed, err := url.Parse(origin)
+	if err != nil || !strings.EqualFold(parsed.Host, normalizeHost(r.Host, r.TLS != nil)) {
+		return false
+	}
 
-	return err == nil && strings.EqualFold(parsed.Host, r.Host)
+	return r.TLS == nil || parsed.Scheme == schemeHTTPS
+}
+
+const (
+	schemeHTTP  = "http"
+	schemeHTTPS = "https"
+)
+
+// normalizeOrigin lower-cases the scheme and the host of an origin and drops the port that is the default of the scheme
+// (a browser never sends it); anything that is not scheme://host[:port] is only lower-cased.
+func normalizeOrigin(origin string) string {
+	parsed, err := url.Parse(origin)
+	if err != nil || parsed.Host == "" || (parsed.Scheme != schemeHTTP && parsed.Scheme != schemeHTTPS) {
+		return strings.ToLower(origin)
+	}
+
+	scheme := strings.ToLower(parsed.Scheme)
+	host := strings.ToLower(parsed.Hostname())
+
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+
+	port := parsed.Port()
+
+	isDefault := (scheme == schemeHTTPS && port == "443") || (scheme == schemeHTTP && port == "80")
+	if port != "" && !isDefault {
+		host += ":" + port
+	}
+
+	return scheme + "://" + host
+}
+
+// normalizeHost is the Host header of the relay as an origin writes it: lower case, without the default port of the
+// scheme of the connection.
+func normalizeHost(host string, tls bool) string {
+	scheme := schemeHTTP
+	if tls {
+		scheme = schemeHTTPS
+	}
+
+	return strings.TrimPrefix(normalizeOrigin(scheme+"://"+host), scheme+"://")
 }
 
 // snapshot is the order of the configuration that the flag set of the key serves now, zero when it is not known.

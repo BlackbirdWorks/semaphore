@@ -297,14 +297,14 @@ func (s *Server) addStreamRoutes(routes *routeSet, userAuth middleware.KeyAuth) 
 			semaphore.WithAllowedOrigins(s.settings.WebsocketAllowedOrigins))
 
 		routes.raw(
-			optionalKey(userAuth, operationWebsocket(api, false)),
+			optionalKey(userAuth, operationWebsocket(api, false, s.settings.InProcessEvaluation)),
 			"/stream/v1/ws/flag/change",
 			helper.Handle(cWsFlagChange.Handler, debug),
 			authorize,
 			middleware.StreamLimiter(s.services.StreamLimiter, stream.TransportWebsocket, s.keys),
 		)
 		routes.raw(
-			optionalKey(userAuth, operationWebsocket(api, true)),
+			optionalKey(userAuth, operationWebsocket(api, true, s.settings.InProcessEvaluation)),
 			"/ws/v1/flag/change",
 			helper.Handle(cWsFlagChange.LegacyHandler, debug),
 			authorize,

@@ -13,10 +13,12 @@ type Streams struct {
 	// Retry-After. Default 10000; 0 turns the cap off.
 	MaxConnections *int `json:"maxConnections,omitempty" validate:"-" yaml:"maxConnections,omitempty"`
 	// MaxConnectionsPerKey is the most change streams one API key may hold; a stream over it is refused with 503 and a
-	// Retry-After while other keys still get theirs. Default: half of maxConnections (at least 1); 0 turns the limit off.
+	// Retry-After while other keys still get theirs. Default: half of maxConnections (at least 1, none when
+	// maxConnections is 0); 0 turns the limit off.
 	MaxConnectionsPerKey *int `json:"maxConnectionsPerKey,omitempty" validate:"-" yaml:"maxConnectionsPerKey,omitempty"`
 	// MaxAnonymousConnections is the most change streams that the callers without an API key (a public flag set) may
-	// hold together. Default: a quarter of maxConnections (at least 1); 0 turns the limit off.
+	// hold together. Default: a quarter of maxConnections (at least 1, none when maxConnections is 0); 0 turns the
+	// limit off.
 	MaxAnonymousConnections *int `json:"maxAnonymousConnections,omitempty" validate:"-" yaml:"maxAnonymousConnections,omitempty"` //nolint:lll // struct tags can not be wrapped
 	// ReconnectMin is the lower end of the window of the reconnect delay: every SSE stream tells its client a delay
 	// within the window (the retry field), and a refusal does in its Retry-After. Default 1s.

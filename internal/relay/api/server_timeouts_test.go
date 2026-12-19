@@ -43,6 +43,11 @@ func TestServer_IdleTimeout(t *testing.T) {
 	}{
 		{name: "the default keeps the connection longer than ReadTimeout", wantReused: true},
 		{
+			name:       "a negative idle timeout keeps the default instead of switching it off",
+			opts:       []api.Option{api.WithIdleTimeout(-time.Second)},
+			wantReused: true,
+		},
+		{
 			name:       "an idle timeout that is short closes it",
 			opts:       []api.Option{api.WithIdleTimeout(50 * time.Millisecond)},
 			wantReused: false,
@@ -87,31 +92,58 @@ func TestServer_IdleTimeout(t *testing.T) {
 	}
 }
 
-// A client that sends the request line and then trickles the headers is cut off after ReadHeaderTimeout.
+// A client that sends the request line and then trickles the headers is cut off after ReadHeaderTimeout. Zero leaves it
+// to ReadTimeout; a negative value keeps the default of 10 seconds, it does not switch the bound off.
 func TestServer_ReadHeaderTimeout(t *testing.T) {
 	t.Parallel()
 
-	base := startWrappedServer(t, testConfig(t), func(ln net.Listener) net.Listener { return ln },
-		api.WithReadHeaderTimeout(150*time.Millisecond))
+	tests := []struct {
+		name        string
+		opts        []api.Option
+		wantAtLeast time.Duration
+	}{
+		{name: "positive", opts: []api.Option{api.WithReadHeaderTimeout(150 * time.Millisecond)}},
+		{
+			name: "zero leaves it to ReadTimeout",
+			opts: []api.Option{api.WithReadTimeout(150 * time.Millisecond), api.WithReadHeaderTimeout(0)},
+		},
+		{
+			name:        "negative keeps the default",
+			opts:        []api.Option{api.WithReadTimeout(-1), api.WithReadHeaderTimeout(-time.Second)},
+			wantAtLeast: 5 * time.Second,
+		},
+	}
 
-	parsed, err := url.Parse(base)
-	require.NoError(t, err)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-	var dialer net.Dialer
+			base := startWrappedServer(t, testConfig(t), func(ln net.Listener) net.Listener { return ln }, tt.opts...)
 
-	conn, err := dialer.DialContext(t.Context(), "tcp", parsed.Host)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = conn.Close() })
+			parsed, err := url.Parse(base)
+			require.NoError(t, err)
 
-	// the headers are never finished: the server answers 408 and closes, or just closes
-	_, err = fmt.Fprintf(conn, "GET %s HTTP/1.1\r\nHost: %s\r\nX-Slow: ", healthPath, parsed.Host)
-	require.NoError(t, err)
-	require.NoError(t, conn.SetReadDeadline(time.Now().Add(10*time.Second)))
+			var dialer net.Dialer
 
-	_, readErr := io.Copy(io.Discard, bufio.NewReader(conn))
-	assert.NoError(
-		t,
-		readErr,
-		"the server closes the connection (EOF), the 10 s read deadline of the test did not fire",
-	)
+			conn, err := dialer.DialContext(t.Context(), "tcp", parsed.Host)
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = conn.Close() })
+
+			// the headers are never finished: the server answers 408 and closes, or just closes
+			_, err = fmt.Fprintf(conn, "GET %s HTTP/1.1\r\nHost: %s\r\nX-Slow: ", healthPath, parsed.Host)
+			require.NoError(t, err)
+			require.NoError(t, conn.SetReadDeadline(time.Now().Add(25*time.Second)))
+
+			start := time.Now()
+			_, readErr := io.Copy(io.Discard, bufio.NewReader(conn))
+			elapsed := time.Since(start)
+
+			require.NoError(
+				t,
+				readErr,
+				"the server closes the connection (EOF), the 25 s read deadline of the test did not fire",
+			)
+			assert.GreaterOrEqual(t, elapsed, tt.wantAtLeast)
+		})
+	}
 }

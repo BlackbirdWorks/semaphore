@@ -97,24 +97,39 @@ func WithReadTimeout(d time.Duration) Option {
 }
 
 // WithReadHeaderTimeout sets how long a client has to send the request line and the headers. The default is 10 seconds.
-// A duration of zero or less leaves it to ReadTimeout.
+// Zero leaves it to ReadTimeout (net/http's rule). A negative duration is not a way to switch it off (net/http would
+// take it as no bound at all): it keeps the default.
 func WithReadHeaderTimeout(d time.Duration) Option {
-	return func(s *Server) { s.readHeaderTimeout = d }
+	return func(s *Server) {
+		if d >= 0 {
+			s.readHeaderTimeout = d
+		}
+	}
 }
 
 // WithIdleTimeout sets how long a kept-alive connection may stay silent between two requests. The default is 120
 // seconds: above the idle timeout of the usual load balancers (60 seconds) and the polling interval of the providers,
-// so a poller keeps its connection. A duration of zero or less falls back to ReadTimeout (net/http's rule).
+// so a poller keeps its connection. Zero falls back to ReadTimeout (net/http's rule). A negative duration is not a way
+// to switch it off (net/http would take it as no bound at all): it keeps the default.
 func WithIdleTimeout(d time.Duration) Option {
-	return func(s *Server) { s.idleTimeout = d }
+	return func(s *Server) {
+		if d >= 0 {
+			s.idleTimeout = d
+		}
+	}
 }
 
 // WithWriteTimeout sets the WriteTimeout of the API listener (the ops listener has none): how long a response that is
 // not a change stream has, counted from the end of the request headers by net/http, so a slow request body and the
-// handler use part of it. The default is 60 seconds. A duration of zero or less sets no deadline. The change streams
+// handler use part of it. The default is 60 seconds. Zero sets no deadline, for an embedder that bounds the writes
+// elsewhere. A negative duration keeps the default (net/http would take it as no deadline too). The change streams
 // (SSE and WebSocket) are not cut by it.
 func WithWriteTimeout(d time.Duration) Option {
-	return func(s *Server) { s.writeTimeout = d }
+	return func(s *Server) {
+		if d >= 0 {
+			s.writeTimeout = d
+		}
+	}
 }
 
 // WithMeterProvider sets the meter provider of the HTTP server metrics of the requests (the metrics that the tracing

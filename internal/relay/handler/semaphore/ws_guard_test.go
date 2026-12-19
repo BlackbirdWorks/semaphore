@@ -1,6 +1,8 @@
 package semaphore_test
 
 import (
+	"crypto/tls"
+	"crypto/x509"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -16,7 +18,12 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
-const appOrigin = "https://app.example"
+const (
+	appOrigin     = "https://app.example"
+	appOriginPort = "https://app.example:8443"
+	schemeHTTPS   = "https"
+	schemeHTTP    = "http"
+)
 
 // serveWS serves the handler with the options and returns its host and the ws url of the stream.
 func serveWS(t *testing.T, opts ...semaphore.WSOption) (string, string) {
@@ -70,6 +77,38 @@ func TestWSFlagChange_Handler_origin(t *testing.T) {
 			wantStatus: http.StatusForbidden,
 		},
 		{
+			name: "an entry with the default port matches the origin a browser sends", origin: appOrigin,
+			opts:       []semaphore.WSOption{semaphore.WithAllowedOrigins([]string{"https://App.example:443"})},
+			wantStatus: http.StatusSwitchingProtocols,
+		},
+		{
+			name:       "an http entry with the default port matches what a browser sends",
+			origin:     "http://app.example",
+			opts:       []semaphore.WSOption{semaphore.WithAllowedOrigins([]string{"http://app.example:80"})},
+			wantStatus: http.StatusSwitchingProtocols,
+		},
+		{
+			name: "an entry with another port matches that port", origin: appOriginPort,
+			opts:       []semaphore.WSOption{semaphore.WithAllowedOrigins([]string{appOriginPort})},
+			wantStatus: http.StatusSwitchingProtocols,
+		},
+		{
+			name: "an entry with another port does not match the default port", origin: appOrigin,
+			opts:       []semaphore.WSOption{semaphore.WithAllowedOrigins([]string{appOriginPort})},
+			wantStatus: http.StatusForbidden,
+		},
+		{
+			name: "an entry without a port does not match another port", origin: appOriginPort,
+			opts:       []semaphore.WSOption{semaphore.WithAllowedOrigins([]string{appOrigin})},
+			wantStatus: http.StatusForbidden,
+		},
+		{
+			name:       "an origin with the default port (not a browser) matches the entry without it",
+			origin:     "https://app.example:443",
+			opts:       []semaphore.WSOption{semaphore.WithAllowedOrigins([]string{appOrigin})},
+			wantStatus: http.StatusSwitchingProtocols,
+		},
+		{
 			name: "a star allows every origin", origin: "https://anything.example",
 			opts:       []semaphore.WSOption{semaphore.WithAllowedOrigins([]string{"*"})},
 			wantStatus: http.StatusSwitchingProtocols,
@@ -93,6 +132,83 @@ func TestWSFlagChange_Handler_origin(t *testing.T) {
 			}
 
 			conn, resp, err := websocket.DefaultDialer.DialContext(t.Context(), url, header)
+			if conn != nil {
+				t.Cleanup(func() { _ = conn.Close() })
+			}
+
+			if resp != nil {
+				require.NoError(t, resp.Body.Close())
+				assert.Equal(t, tt.wantStatus, resp.StatusCode)
+			}
+
+			assert.Equal(t, tt.wantStatus == http.StatusSwitchingProtocols, err == nil)
+		})
+	}
+}
+
+// The scheme of the same-origin check: a relay that serves TLS takes https only, one that serves plain HTTP (behind a
+// proxy that ends TLS, as far as the relay can tell) takes both schemes for its host.
+func TestWSFlagChange_Handler_sameOriginScheme(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		scheme     string // the scheme of the Origin header
+		wantStatus int
+		tls        bool
+		otherHost  bool
+	}{
+		{name: "TLS relay, https origin", tls: true, scheme: schemeHTTPS, wantStatus: http.StatusSwitchingProtocols},
+		{name: "TLS relay, http origin", tls: true, scheme: schemeHTTP, wantStatus: http.StatusForbidden},
+		{
+			name: "TLS relay, other host", tls: true, scheme: schemeHTTPS, otherHost: true,
+			wantStatus: http.StatusForbidden,
+		},
+		{name: "plain relay, http origin", scheme: schemeHTTP, wantStatus: http.StatusSwitchingProtocols},
+		{name: "plain relay, https origin", scheme: schemeHTTPS, wantStatus: http.StatusSwitchingProtocols},
+		{name: "plain relay, other host", scheme: schemeHTTP, otherHost: true, wantStatus: http.StatusForbidden},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			svc := stream.NewWebsocketBroker()
+
+			t.Cleanup(func() { _ = svc.Close(t.Context()) })
+
+			ctrl := semaphore.NewWsFlagChange(svc, newDefaultFlagsetMgr())
+			mux := http.NewServeMux()
+			mux.Handle(getWsV1Route, helper.Handle(ctrl.Handler, false))
+
+			srv := httptest.NewUnstartedServer(mux)
+			if tt.tls {
+				srv.StartTLS()
+			} else {
+				srv.Start()
+			}
+
+			t.Cleanup(srv.Close)
+
+			host := strings.TrimPrefix(strings.TrimPrefix(srv.URL, "https://"), "http://")
+			if tt.otherHost {
+				host = "other." + host
+			}
+
+			header := http.Header{}
+			header.Set("Origin", tt.scheme+"://"+host)
+
+			dialer := &websocket.Dialer{}
+
+			if tt.tls {
+				pool := x509.NewCertPool()
+				pool.AddCert(srv.Certificate())
+				dialer.TLSClientConfig = &tls.Config{RootCAs: pool, MinVersion: tls.VersionTLS12}
+			}
+
+			wsURL := "ws" + strings.TrimPrefix(srv.URL, "http") + fixtures.WebsocketFlagChangePath
+
+			conn, resp, err := dialer.DialContext(t.Context(), wsURL, header)
 			if conn != nil {
 				t.Cleanup(func() { _ = conn.Close() })
 			}

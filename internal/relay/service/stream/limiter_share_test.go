@@ -153,6 +153,14 @@ func TestLimiter_DerivedShares(t *testing.T) {
 			name: "a small cap keeps one stream for each", opts: []stream.Option{stream.WithMaxStreams(3)},
 			wantPerKey: 1, wantAnonymous: 1,
 		},
+		{
+			name: "a cap of one gives one stream to each", opts: []stream.Option{stream.WithMaxStreams(1)},
+			wantPerKey: 1, wantAnonymous: 1,
+		},
+		{
+			name: "a cap of two: one for a key, one for the anonymous", opts: []stream.Option{stream.WithMaxStreams(2)},
+			wantPerKey: 1, wantAnonymous: 1,
+		},
 		{name: "no cap, no share", opts: []stream.Option{stream.WithMaxStreams(0)}},
 		{
 			name:          "a set limit is kept",
