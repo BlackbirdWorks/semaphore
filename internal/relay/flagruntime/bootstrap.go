@@ -36,6 +36,7 @@ const (
 	SettingServerEvaluation   = "server.evaluation"
 	SettingServerHideBanner   = "server.hideBanner"
 	SettingServerInProcess    = "server.inProcessEvaluation"
+	SettingServerVersionHdr   = "server.versionHeader"
 )
 
 // ResolveAdminKeys reads the admin keys of a bootstrap configuration. The error names an index, never a value.
@@ -113,6 +114,8 @@ func rules() []rule {
 			differs(func(c *bootstrap.Config) any { return c.Server.Evaluation })),
 		restartRule("server.hideBanner", SettingServerHideBanner,
 			differs(func(c *bootstrap.Config) any { return c.Server.HideBanner })),
+		restartRule("server.versionHeader", SettingServerVersionHdr,
+			differs(func(c *bootstrap.Config) any { return c.Server.VersionHeaderOn() })),
 		restartRule("server.inProcessEvaluation", SettingServerInProcess,
 			differs(func(c *bootstrap.Config) any { return c.Server.InProcessEvaluation })),
 		restartRule("connections", SettingConnections, differs(func(c *bootstrap.Config) any { return c.Connections })),
