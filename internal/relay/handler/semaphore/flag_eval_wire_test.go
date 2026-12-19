@@ -77,7 +77,7 @@ func TestFlagEval_AnswerEqualsStockEncoding(t *testing.T) {
 		{name: "not a number", value: math.NaN(), wantErr: true},
 		{name: "metadata and details", value: "v", details: "why <x>",
 			wantDetails: "Error while evaluating the flag: any", metadata: map[string]any{
-			"z": "s", "a": 1, "m": map[string]any{"k": []any{big, 1.25}}, "n": nil, "b": false, "u": uint64(5)}},
+				"z": "s", "a": 1, "m": map[string]any{"k": []any{big, 1.25}}, "n": nil, "b": false, "u": uint64(5)}},
 		{name: "empty metadata is left out", value: "v", metadata: map[string]any{}},
 	}
 
@@ -96,7 +96,10 @@ func TestFlagEval_AnswerEqualsStockEncoding(t *testing.T) {
 			set, err := manager.FlagSet("")
 			require.NoError(t, err)
 
-			ctrl := semaphore.NewFlagEval(&mock.Resolver{Set: &answerSet{FlagSet: set, result: result}}, &metric.Metrics{})
+			ctrl := semaphore.NewFlagEval(
+				&mock.Resolver{Set: &answerSet{FlagSet: set, result: result}},
+				&metric.Metrics{},
+			)
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/feature/any/eval",
 				strings.NewReader(evalRequest))
 			req.SetPathValue("flagKey", "any")
