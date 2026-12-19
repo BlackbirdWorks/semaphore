@@ -116,13 +116,11 @@ func (h *CollectEvalData) Handle(ctx context.Context, input *CollectEvalDataInpu
 		return nil, fmt.Errorf("getting the flag set of the evaluation data: %w", httpErr)
 	}
 
-	var counterTracking, counterEvaluation int
-	// notIngested counts the events that did not reach the exporters of a flag set that tells (the v2 core): the
-	// ones that failed conversion and the ones its queue refused.
-	notIngested := 0
-	// invalid counts the events that failed conversion and millis the creation dates that were in milliseconds: the
-	// request logs them once, never one line per event (a caller can send any number of them).
-	invalid, millis := 0, 0
+	// total is what became of the events: refused counts the events that did not reach the exporters of a flag set that
+	// tells (the v2 core), the ones that failed conversion and the ones its queue refused. invalid counts the events
+	// that failed conversion and millis the creation dates that were in milliseconds: the request logs them once, never
+	// one line per event (a caller can send any number of them).
+	var total eventCounts
 	tells := flagset.Capabilities().Events != nil
 
 	// a caller without a key is a caller of the public flags only: its events are for these flags, the others are
@@ -137,37 +135,27 @@ func (h *CollectEvalData) Handle(ctx context.Context, input *CollectEvalDataInpu
 		// long delays on large payloads.
 		select {
 		case <-ctx.Done():
-			counts := [2]int{counterTracking, counterEvaluation}
-
-			return nil, abandonCollect(ctx, span, staged, counts, [2]int{i, len(events)})
+			return nil, abandonCollect(ctx, span, staged, &total, [2]int{i, len(events)})
 		default:
 			// all good, keep going
 		}
 
-		done := staged.take(flagset, filter, &events[i], meta, tells)
-		counterTracking += done.tracked
-		counterEvaluation += done.evaluated
-		notIngested += done.refused
-		invalid += done.invalid
-		millis += done.millis
+		total.add(staged.take(flagset, filter, &events[i], meta, tells))
 	}
 
-	handed := staged.hand()
-	counterTracking += handed.tracked
-	counterEvaluation += handed.evaluated
-	notIngested += handed.refused
+	total.add(staged.hand())
 
-	if (invalid > 0 || millis > 0) && h.logEnabled.On(ctx, slog.LevelDebug) {
+	if (total.invalid > 0 || total.millis > 0) && h.logEnabled.On(ctx, slog.LevelDebug) {
 		requestlog.From(ctx).LogAttrs(ctx, slog.LevelDebug, "events of the collector that were not taken as they were",
 			slog.Int("events", len(events)),
-			slog.Int("invalid", invalid),
-			slog.Int("creationDateInMilliseconds", millis))
+			slog.Int("invalid", total.invalid),
+			slog.Int("creationDateInMilliseconds", total.millis))
 	}
 
 	if span.IsRecording() {
 		span.SetAttributes(
-			attribute.Int("collectEventData.trackingCollectionSize", counterTracking),
-			attribute.Int("collectEventData.evaluationCollectionSize", counterEvaluation),
+			attribute.Int("collectEventData.trackingCollectionSize", total.tracked),
+			attribute.Int("collectEventData.evaluationCollectionSize", total.evaluated),
 		)
 	}
 
@@ -176,21 +164,22 @@ func (h *CollectEvalData) Handle(ctx context.Context, input *CollectEvalDataInpu
 	filter.report()
 
 	return &CollectEvalDataOutput{Body: model.CollectEvalDataResponse{
-		IngestedContentCount: len(events) - notIngested,
+		IngestedContentCount: len(events) - total.refused,
 	}}, nil
 }
 
-// abandonCollect ends a request whose context ended after done of total events: the events before the one that was
-// reached are taken (the staged ones reach the exporters, as the ones taken one by one did), and the span tells what was
-// processed. counts are the tracking and the evaluation events taken before. It returns the error of the request.
-func abandonCollect(ctx context.Context, span trace.Span, staged *stagedEvents, counts, progress [2]int) error {
-	handed := staged.hand()
-	tracking, evaluation := counts[0]+handed.tracked, counts[1]+handed.evaluated
+// abandonCollect ends a request whose context ended after progress[0] of progress[1] events: the events before the
+// one that was reached are taken (the staged ones reach the exporters, as the ones taken one by one did), and the span
+// tells what was processed. total is what became of the events before. It returns the error of the request.
+func abandonCollect(
+	ctx context.Context, span trace.Span, staged *stagedEvents, total *eventCounts, progress [2]int,
+) error {
+	total.add(staged.hand())
 
 	err := fmt.Errorf("context cancelled after processing %d/%d events: %w", progress[0], progress[1], ctx.Err())
 	span.SetAttributes(
-		attribute.Int("processed_tracking", tracking),
-		attribute.Int("processed_evaluation", evaluation),
+		attribute.Int("processed_tracking", total.tracked),
+		attribute.Int("processed_evaluation", total.evaluated),
 		attribute.Int("total_events", progress[1]),
 	)
 	span.RecordError(err)
@@ -204,6 +193,15 @@ func abandonCollect(ctx context.Context, span trace.Span, staged *stagedEvents, 
 // could not be converted, millis is 1 when its creation date was in milliseconds.
 type eventCounts struct {
 	tracked, evaluated, refused, invalid, millis int
+}
+
+// add counts what became of another event.
+func (c *eventCounts) add(other eventCounts) {
+	c.tracked += other.tracked
+	c.evaluated += other.evaluated
+	c.refused += other.refused
+	c.invalid += other.invalid
+	c.millis += other.millis
 }
 
 // collectOne hands one event to the flag set and says what became of it. An event that could not be converted is

@@ -402,6 +402,22 @@ type capped struct {
 
 func (c *capped) CollectClient(event events.Event) bool { return c.Collect(event) }
 
+// CollectClientBatch is the batch hand-off of the embedded core taking the events the way CollectClient does: this
+// source decides what its exporters accept.
+func (c *capped) CollectClientBatch(batch []events.Event) int {
+	taken := 0
+
+	for i, event := range batch {
+		if c.CollectClient(event) {
+			taken++
+		} else {
+			batch[i] = nil
+		}
+	}
+
+	return taken
+}
+
 func (c *capped) Collect(events.Event) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
