@@ -148,9 +148,10 @@ func (v *validator) streams(streams *Streams) {
 	}
 }
 
-// streamOrigins checks the allowed origins: each is a single "*" or an origin as RFC 6454 writes it, scheme://host[:port]
-// with the scheme http or https and nothing after the host and the port. The check of a browser's Origin header is a
-// comparison of strings, so an entry with a trailing slash or a path would never match and nothing would say so.
+// streamOrigins checks the allowed origins: each is a single "*" or an origin as RFC 6454 writes it,
+// scheme://host[:port] with the scheme http or https and nothing after the host and the port. The check of the Origin
+// header of a browser is a comparison of strings, so an entry with a trailing slash or a path would never match and
+// nothing would say so.
 func (v *validator) streamOrigins(origins []string) {
 	for i, origin := range origins {
 		if reason := originProblem(origin); reason != "" {

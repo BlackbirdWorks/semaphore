@@ -2,7 +2,6 @@ package api_test
 
 import (
 	"bufio"
-	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -12,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -22,6 +22,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/api"
 	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
 	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
 // closeWatcher is a listener that tells when a connection that it accepted is closed by the server.
@@ -50,7 +51,8 @@ type watchedCloseConn struct {
 func (c *watchedCloseConn) Close() error {
 	c.once.Do(func() { c.closed <- struct{}{} })
 
-	if err := c.Conn.Close(); err != nil {
+	err := c.Conn.Close()
+	if err != nil {
 		return fmt.Errorf("close: %w", err)
 	}
 
@@ -68,7 +70,7 @@ func bigFlagsConfig(t *testing.T, size int) *testConf {
 	var content strings.Builder
 
 	for _, name := range []string{"big-a", "big-b", "big-c"} {
-		content.WriteString(name + ":\n  variations:\n    on: " + strings.Repeat("x", size) +
+		_, _ = content.WriteString(name + ":\n  variations:\n    on: " + strings.Repeat("x", size) +
 			"\n    off: small\n  defaultRule:\n    variation: on\n")
 	}
 
@@ -85,12 +87,11 @@ const (
 	allFlagsRequest = "POST /v1/allflags HTTP/1.1\r\nHost: relay\r\nContent-Type: application/json\r\n" +
 		"Content-Length: %d\r\n\r\n%s"
 	allFlagsBody = `{"evaluationContext":{"key":"user-1"}}`
-	// the answer is several times the buffers of a loopback socket (the send and the receive buffer reach 4 and 6
-	// MiB)
+	// the answer is larger than the buffers of a loopback socket (the send and the receive buffer reach 4 and 6 MiB).
 	bigAnswerBytes = 15 << 20
-	// the write timeout of the tests: the time that a reader that stops has to wait
+	// the write timeout of the tests: the time that a reader that stops has to wait.
 	shortWriteTimeout = 300 * time.Millisecond
-	// the bound of a wait for an event that must come: only a hang reaches it
+	// the bound of a wait for an event that must come: only a hang reaches it.
 	waitBound = 30 * time.Second
 )
 
@@ -118,11 +119,13 @@ func TestServer_WriteTimeout_slowReader(t *testing.T) {
 		name       string
 		timeout    time.Duration
 		reads      bool
-		wantCut    bool
 		wantLength int
 	}{
-		{name: "a reader that stops is cut off", timeout: shortWriteTimeout, wantCut: true},
-		{name: "a reader that reads gets the whole answer", timeout: time.Minute, reads: true, wantLength: bigAnswerBytes},
+		{name: "a reader that stops is cut off", timeout: shortWriteTimeout},
+		{
+			name: "a reader that reads gets the whole answer", timeout: time.Minute, reads: true,
+			wantLength: bigAnswerBytes,
+		},
 	}
 
 	for _, tt := range tests {
@@ -146,6 +149,8 @@ func TestServer_WriteTimeout_slowReader(t *testing.T) {
 			if tt.reads {
 				resp, readErr := http.ReadResponse(bufio.NewReader(conn), nil)
 				require.NoError(t, readErr)
+
+				defer func() { _ = resp.Body.Close() }()
 
 				n, copyErr := io.Copy(io.Discard, resp.Body)
 				require.NoError(t, copyErr)
@@ -180,7 +185,7 @@ func TestServer_WriteTimeout_streams(t *testing.T) {
 		t.Parallel()
 
 		started := time.Now()
-		resp, err := http.DefaultClient.Do(mustGet(t, base+streamV1Sse))
+		resp, err := testclient.New(t).Do(mustGet(t, base+streamV1Sse))
 		require.NoError(t, err)
 
 		defer func() { _ = resp.Body.Close() }()
@@ -205,9 +210,14 @@ func TestServer_WriteTimeout_streams(t *testing.T) {
 		defer func() { _ = resp.Body.Close() }()
 		defer func() { _ = conn.Close() }()
 
-		ponged := errors.New("pong")
+		var ponged atomic.Bool
 
-		conn.SetPongHandler(func(string) error { return ponged })
+		// the pong ends the read: the read deadline is now
+		conn.SetPongHandler(func(string) error {
+			ponged.Store(true)
+
+			return conn.SetReadDeadline(time.Now())
+		})
 		require.NoError(t, conn.SetReadDeadline(time.Now().Add(waitBound)))
 
 		// the client pings when the timeout is long past: the server answers on the connection that the timeout of
@@ -220,7 +230,8 @@ func TestServer_WriteTimeout_streams(t *testing.T) {
 		for {
 			_, _, readErr := conn.ReadMessage()
 			if readErr != nil {
-				assert.ErrorIs(t, readErr, ponged, "the pong came, the connection was open")
+				require.ErrorIs(t, readErr, os.ErrDeadlineExceeded)
+				assert.True(t, ponged.Load(), "the pong came: the connection was open")
 
 				return
 			}
@@ -239,7 +250,7 @@ func TestServer_WriteTimeout_opsPort(t *testing.T) {
 	startStreamingServer(t, conf, func(ln net.Listener) net.Listener { return ln }, nil,
 		api.WithWriteTimeout(100*time.Millisecond))
 
-	resp, err := http.DefaultClient.Do(mustGet(t, conf.opsURL+"/debug/pprof/trace?seconds=1"))
+	resp, err := testclient.New(t).Do(mustGet(t, conf.opsURL+"/debug/pprof/trace?seconds=1"))
 	require.NoError(t, err)
 
 	defer func() { _ = resp.Body.Close() }()
