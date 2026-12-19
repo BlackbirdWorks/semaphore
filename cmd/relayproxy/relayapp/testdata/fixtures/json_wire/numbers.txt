@@ -890,12 +890,12 @@ Cache-Control:
 ----
 POST /admin/v1/flags/validate
 body sent: "{\"f\":{\"variations\":{\"v\":12345678901234567890},\"defaultRule\":{\"variation\":\"v\"}}}"
-status: 200
+status: 422
 Content-Type: application/json
 Etag: 
 Cache-Control: 
 
-{"version":"","errors":[],"valid":true}
+{"version":"","errors":[{"flag":"f","message":"the relay refuses the file: flagspec: invalid document: f.variations.v: must have a value of a supported type, not null"}],"valid":false}
 
 ----
 POST /admin/v1/flags/validate
