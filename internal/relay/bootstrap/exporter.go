@@ -35,6 +35,9 @@ type Exporter struct {
 
 	Retry *ExporterRetry `json:"retry,omitzero" yaml:"retry,omitempty"`
 
+	// MaxBytes is the size of pending events that triggers a flush, and sets the hard limit of what the exporter keeps
+	// queued: twice that size. Events past the limit are dropped and counted. Default 8MiB; a larger value than 1GiB is
+	// refused.
 	MaxBytes *ByteSize `json:"maxBytes,omitempty" validate:"omitempty,max=1073741824" yaml:"maxBytes,omitempty"`
 
 	BlockTimeout *Duration `json:"blockTimeout,omitempty" validate:"omitempty,max=10s" yaml:"blockTimeout,omitempty"`

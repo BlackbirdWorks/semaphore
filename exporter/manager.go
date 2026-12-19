@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -31,6 +32,14 @@ const DefaultQueuedEventsFactor = 4
 
 // DefaultMinQueuedEvents is the floor of the default limit of queued events.
 const DefaultMinQueuedEvents = 50000
+
+// DefaultMaxBytes is the size of pending events that triggers a flush when [Config.MaxBytes] is zero (8 MiB).
+const DefaultMaxBytes int64 = 8 << 20
+
+// QueuedBytesFactor is the hard limit of the size of the events a manager keeps, as a multiple of the largest
+// MaxBytes of its exporters: the events pending for a flush, plus the batch that is being exported. Events past it are
+// dropped and counted, like the ones past the limit of the count. See [Config.MaxBytes].
+const QueuedBytesFactor = 2
 
 // dropLogInterval is the minimum delay between two warnings about dropped events.
 const dropLogInterval = 10 * time.Second
@@ -180,10 +189,20 @@ func NewManager[T ExportableEvent](exporters []Config,
 		dropSignal: make(chan struct{}, 1),
 	}
 
-	var maxQueued int64
+	var maxQueued, maxQueuedBytes int64
 
+	// a copy: the caller's configuration keeps its zero, which is the default
+	exporters = slices.Clone(exporters)
 	limits := make([]int64, len(exporters))
-	for idx, exporter := range exporters {
+
+	for idx := range exporters {
+		exporter := &exporters[idx]
+		if exporter.MaxBytes == 0 {
+			exporter.MaxBytes = DefaultMaxBytes
+		}
+
+		maxQueuedBytes = max(maxQueuedBytes, exporter.MaxBytes*QueuedBytesFactor)
+
 		limit := exporter.MaxQueuedEvents
 		if limit == 0 {
 			maxEvents := exporter.MaxEventInMemory
@@ -198,7 +217,7 @@ func NewManager[T ExportableEvent](exporters []Config,
 		maxQueued = max(maxQueued, limit)
 	}
 
-	evStore := NewEventStoreWithLimit[T](exporterCleanQueueInterval, maxQueued, mgr.onDrop)
+	evStore := NewEventStoreWithByteLimit[T](exporterCleanQueueInterval, maxQueued, maxQueuedBytes, mgr.onDrop)
 
 	mgr.slots = make([]consumerSlot[T], len(exporters))
 	for index, exporter := range exporters {

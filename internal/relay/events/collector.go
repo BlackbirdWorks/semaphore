@@ -135,6 +135,7 @@ func (c *Collector) Collect(out chan<- prometheus.Metric) {
 	counter(c.dropped, snap.Queue.Dropped.Drain, ReasonDrain)
 	counter(c.dropped, snap.Queue.Dropped.NotPublic, ReasonNotPublic)
 	counter(c.dropped, snap.Queue.Dropped.Panic, ReasonPanic)
+	counter(c.dropped, snap.Queue.Dropped.Oversized, ReasonOversized)
 
 	for i := range snap.Exporters {
 		c.collectExporter(out, &snap.Exporters[i], gauge, counter)

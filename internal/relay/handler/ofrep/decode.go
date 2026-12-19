@@ -23,12 +23,12 @@ func (e answerError) Unwrap() error { return e.err }
 
 // bindOFREPRequest reads and decodes the body of a request. It returns the request by value: the fast path builds it
 // with no heap block of its own, only the fallback decoder needs an addressable one.
-func bindOFREPRequest(w http.ResponseWriter, r *http.Request) (model.OFREPEvalFlagRequest, error) {
+func bindOFREPRequest(w http.ResponseWriter, r *http.Request, limit int64) (model.OFREPEvalFlagRequest, error) {
 	if r.ContentLength == 0 {
 		return model.OFREPEvalFlagRequest{}, nil
 	}
 
-	data, err := readOFREPBody(w, r)
+	data, err := readOFREPBody(w, r, limit)
 	if err != nil {
 		return model.OFREPEvalFlagRequest{}, err
 	}
@@ -36,15 +36,25 @@ func bindOFREPRequest(w http.ResponseWriter, r *http.Request) (model.OFREPEvalFl
 	return decodeOFREPRequest(data)
 }
 
-// bodyTooLarge is the error of a body over the limit, the same for a declared length and for a chunked body (whose
-// length is not known): both name the limit only.
-func bodyTooLarge() error {
-	return fmt.Errorf("%w: the limit is %d", ErrBodyTooLarge, MaxBodyBytes)
+// bindStatus is the status of the answer to a request that could not be read: 413 for a body over the limit, 400 for
+// every other failure. The answer body is the same for both.
+func bindStatus(err error) int {
+	if errors.Is(err, ErrBodyTooLarge) {
+		return http.StatusRequestEntityTooLarge
+	}
+
+	return http.StatusBadRequest
 }
 
-func readOFREPBody(w http.ResponseWriter, r *http.Request) ([]byte, error) {
-	if r.ContentLength > MaxBodyBytes {
-		return nil, bodyTooLarge()
+// bodyTooLarge is the error of a body over the limit, the same for a declared length and for a chunked body (whose
+// length is not known): both name the limit only.
+func bodyTooLarge(limit int64) error {
+	return fmt.Errorf("%w: the limit is %d", ErrBodyTooLarge, limit)
+}
+
+func readOFREPBody(w http.ResponseWriter, r *http.Request, limit int64) ([]byte, error) {
+	if r.ContentLength > limit {
+		return nil, bodyTooLarge(limit)
 	}
 
 	if !helper.IsJSON(r.Header.Get(protocol.HeaderContentType)) {
@@ -55,13 +65,13 @@ func readOFREPBody(w http.ResponseWriter, r *http.Request) ([]byte, error) {
 	}
 
 	if r.ContentLength < 0 {
-		boundedio.LimitBody(w, r, MaxBodyBytes)
+		boundedio.LimitBody(w, r, limit)
 	}
 
-	data, err := boundedio.ReadSized(r.Body, r.ContentLength, MaxBodyBytes)
+	data, err := boundedio.ReadSized(r.Body, r.ContentLength, limit)
 	if err != nil {
 		if boundedio.TooLarge(err) {
-			return nil, bodyTooLarge()
+			return nil, bodyTooLarge(limit)
 		}
 
 		if _, ok := errors.AsType[helper.StatusCoder](err); ok {

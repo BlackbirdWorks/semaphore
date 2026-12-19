@@ -1,34 +1,39 @@
 package exporter
 
-import (
-	jsonv2 "encoding/json/v2"
+// eventOverhead is what an event counts for besides its strings: the names of its fields, its numbers and its
+// punctuation, as the JSON form has them.
+const eventOverhead = 128
 
-	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
-)
+// entryOverhead is what a value of a map or a list counts for besides its strings.
+const entryOverhead = 16
 
-// countWriter counts the bytes that are written to it, and keeps none.
-type countWriter struct{ n int }
-
-func (c *countWriter) Write(p []byte) (int, error) {
-	c.n += len(p)
-
-	return len(p), nil
-}
-
-// EventSize is the size of an event for the byte limit of an exporter: the length of its JSON form, which ends with
-// the line break that separates two events in a file. An event that cannot be formatted counts as one byte.
+// EventSize is the size of an event for the byte limit of an exporter and for the byte budget of its queue: an
+// approximation that is cheap (the length of the strings of the event, plus a constant for the rest), so the store can
+// ask for it for each event it takes. It is not the length of the encoded event: nothing is encoded. An event of
+// another type than the built-in ones is measured by its JSON form. A nil event counts for the constant.
 func EventSize(event ExportableEvent) int {
-	switch event.(type) {
-	case *FeatureEvent, *TrackingEvent, *UsageEvent:
-		// the built-in events are written as their JSON and a line break: count that without keeping the bytes
-		var counter countWriter
-
-		err := jsonv2.MarshalWrite(&counter, event, jsonkit.Wire())
-		if err != nil {
-			return 1
+	switch typed := event.(type) {
+	case *FeatureEvent:
+		if typed == nil {
+			return eventOverhead
 		}
 
-		return counter.n + len("\n")
+		return eventOverhead + len(typed.UserKey) + len(typed.Key) + len(typed.ContextKind) + len(typed.Variation) +
+			len(typed.Version) + len(typed.Source) + valueSize(typed.Value) + mapSize(typed.Metadata)
+	case *TrackingEvent:
+		if typed == nil {
+			return eventOverhead
+		}
+
+		return eventOverhead + len(typed.UserKey) + len(typed.Key) + len(typed.ContextKind) +
+			mapSize(typed.EvaluationContext) + mapSize(typed.TrackingDetails)
+	case *UsageEvent:
+		if typed == nil {
+			return eventOverhead
+		}
+
+		return eventOverhead + len(typed.Kind) + len(typed.FlagSet) + len(typed.Key) + len(typed.LastUsed) +
+			len(typed.WindowStart) + len(typed.WindowEnd)
 	default:
 		raw, err := event.FormatInJSON()
 		if err != nil {
@@ -36,5 +41,54 @@ func EventSize(event ExportableEvent) int {
 		}
 
 		return len(raw)
+	}
+}
+
+func mapSize(entries map[string]any) int {
+	size := 0
+
+	for key, value := range entries {
+		size += entryOverhead + len(key) + valueSize(value)
+	}
+
+	return size
+}
+
+// valueSize is the size of a value of an event. It walks the maps and lists the way [WithinBounds] does, to the same
+// depth: a nested value deeper than that counts as a constant (such an event is dropped before it is queued).
+func valueSize(value any) int {
+	return nestedSize(value, MaxEventNesting)
+}
+
+func nestedSize(value any, depth int) int {
+	switch typed := value.(type) {
+	case string:
+		return len(typed)
+	case map[string]any:
+		if depth <= 0 {
+			return entryOverhead
+		}
+
+		size := 0
+
+		for key, item := range typed {
+			size += entryOverhead + len(key) + nestedSize(item, depth-1)
+		}
+
+		return size
+	case []any:
+		if depth <= 0 {
+			return entryOverhead
+		}
+
+		size := 0
+
+		for _, item := range typed {
+			size += entryOverhead + nestedSize(item, depth-1)
+		}
+
+		return size
+	default:
+		return entryOverhead
 	}
 }

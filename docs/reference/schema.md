@@ -315,6 +315,8 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `server.collector` | object |  |  | restart |  |  |
 | `server.collector.maxBodySize` | size |  |  | restart |  |  |
 | `server.collector.maxEvents` | integer |  |  | restart | at least 0 | Largest number of events in one request of the data collector. Default 20000, applied by the endpoint when unset or zero. A request with more events gets a 413 and nothing of it is queued. |
+| `server.evaluation` | object |  |  | unknown |  |  |
+| `server.evaluation.maxBodySize` | size |  |  | unknown |  |  |
 | `server.hideBanner` | boolean |  |  | restart |  |  |
 | `server.inProcessEvaluation` | boolean |  |  | restart |  |  |
 | `server.listeners` | list of object |  |  | restart |  |  |

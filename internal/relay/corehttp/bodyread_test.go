@@ -75,7 +75,7 @@ func TestServer_BodyRead(t *testing.T) {
 
 	size := strconv.Itoa(len(body))
 	chunked := strconv.FormatInt(int64(len(body)), 16) + "\r\n" + body + "\r\n0\r\n\r\n"
-	over := strconv.Itoa(1<<20 + 1)
+	over := strconv.Itoa(64<<10 + 1)
 
 	tests := []struct {
 		name       string
@@ -91,14 +91,14 @@ func TestServer_BodyRead(t *testing.T) {
 			name: "longer than declared", length: strconv.Itoa(len(body) - 10), sent: body,
 			wantStatus: http.StatusBadRequest,
 		},
-		{name: "declared over the bound", length: over, sent: body, wantStatus: http.StatusBadRequest},
+		{name: "declared over the bound", length: over, sent: body, wantStatus: http.StatusRequestEntityTooLarge},
 		{
-			name: "chunked over the bound", length: lengthChunked, wantStatus: http.StatusBadRequest,
-			sent: strconv.FormatInt(1<<20+1, 16) + "\r\n" + strings.Repeat(" ", 1<<20+1) + "\r\n0\r\n\r\n",
+			name: "chunked over the bound", length: lengthChunked, wantStatus: http.StatusRequestEntityTooLarge,
+			sent: strconv.FormatInt(64<<10+1, 16) + "\r\n" + strings.Repeat(" ", 64<<10+1) + "\r\n0\r\n\r\n",
 		},
 		{
-			name: "declared at the bound", length: strconv.Itoa(1 << 20), wantStatus: http.StatusOK,
-			sent: body + strings.Repeat(" ", 1<<20-len(body)),
+			name: "declared at the bound", length: strconv.Itoa(64 << 10), wantStatus: http.StatusOK,
+			sent: body + strings.Repeat(" ", 64<<10-len(body)),
 		},
 	}
 

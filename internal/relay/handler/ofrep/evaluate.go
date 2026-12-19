@@ -46,6 +46,8 @@ type EvaluateCtrl struct {
 	// sseURLKeyPrefix is the SSE URL followed by the start of its query, made once by [NewOFREPEvaluate].
 	sseURLKeyPrefix string
 	eventStream     EventStream
+	// maxBodyBytes is the largest request body, set by [NewOFREPEvaluate].
+	maxBodyBytes int64
 	// legacyMetadataOnly drops MetadataCacheable, LegacyMetadataCacheable is always sent.
 	legacyMetadataOnly bool
 }
@@ -73,6 +75,12 @@ func WithBulkTagMemo(size int) Option {
 	return func(h *EvaluateCtrl) { h.memo = newTagMemo(size) }
 }
 
+// WithMaxBodyBytes sets the largest request body of an evaluation (single and bulk): a body over it is answered 413 and
+// is not read past the limit. Zero or less is [helper.DefaultEvaluationMaxBodyBytes].
+func WithMaxBodyBytes(limit int64) Option {
+	return func(h *EvaluateCtrl) { h.maxBodyBytes = limit }
+}
+
 // WithLegacyMetadataOnly stops the controller from adding the Semaphore metadata keys
 // (semaphore_cacheable) next to the legacy ones.
 func WithLegacyMetadataOnly(legacyOnly bool) Option {
@@ -97,6 +105,10 @@ func NewOFREPEvaluate(
 		opt(&ctrl)
 	}
 
+	if ctrl.maxBodyBytes <= 0 {
+		ctrl.maxBodyBytes = helper.DefaultEvaluationMaxBodyBytes
+	}
+
 	ctrl.sseURLKeyPrefix = eventStream.sseURL + "?apiKey="
 
 	return ctrl
@@ -110,11 +122,11 @@ func (h *EvaluateCtrl) Evaluate(w http.ResponseWriter, r *http.Request) error {
 			"No key provided in the URL"))
 	}
 
-	reqBody, err := bindOFREPRequest(w, r)
+	reqBody, err := bindOFREPRequest(w, r, h.maxBodyBytes)
 	if err != nil {
 		return writeJSON(
 			w,
-			http.StatusBadRequest,
+			bindStatus(err),
 			NewEvaluateError(flagKey, flagdef.ErrorCodeInvalidContext, err.Error()),
 		)
 	}
@@ -192,9 +204,9 @@ func (h *EvaluateCtrl) Evaluate(w http.ResponseWriter, r *http.Request) error {
 func (h *EvaluateCtrl) BulkEvaluate(w http.ResponseWriter, r *http.Request) error {
 	var request model.OFREPEvalFlagRequest
 
-	request, err := bindOFREPRequest(w, r)
+	request, err := bindOFREPRequest(w, r, h.maxBodyBytes)
 	if err != nil {
-		return writeJSON(w, http.StatusBadRequest, NewOFREPCommonError("INVALID_CONTEXT", err.Error()))
+		return writeJSON(w, bindStatus(err), NewOFREPCommonError("INVALID_CONTEXT", err.Error()))
 	}
 
 	validateErr := assertOFREPEvaluateRequest(&request)
@@ -684,11 +696,7 @@ func countUsageList(flagset service.FlagSet, flagList []string) {
 	}
 }
 
-// MaxBodyBytes is the size of the largest request body of an evaluation. An evaluation context is a few hundred
-// bytes, a bulk request with a list of flag keys a few kilobytes.
-const MaxBodyBytes = helper.MaxBodyBytes
-
-// ErrBodyTooLarge is the error of a request body larger than MaxBodyBytes.
+// ErrBodyTooLarge is the error of a request body larger than the limit of the controller (see [WithMaxBodyBytes]).
 var ErrBodyTooLarge = errors.New("the request body is too large")
 
 // flagSetError turns the failure to find the flag set of a request into the error to send. A key that

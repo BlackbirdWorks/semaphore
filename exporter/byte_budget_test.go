@@ -1,0 +1,96 @@
+package exporter_test
+
+import (
+	"context"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/exporter"
+)
+
+// heldExporter holds every Export call until release is closed, like a slow or failing destination, and keeps what it
+// was given.
+type heldExporter struct {
+	release chan struct{}
+	mu      sync.Mutex
+	got     int
+}
+
+func (*heldExporter) IsBulk() bool { return true }
+
+func (h *heldExporter) Export(ctx context.Context, batch []exporter.ExportableEvent) error {
+	select {
+	case <-h.release:
+	case <-ctx.Done():
+		return ctx.Err() //nolint:wrapcheck // the context error is the answer
+	}
+
+	h.mu.Lock()
+	h.got += len(batch)
+	h.mu.Unlock()
+
+	return nil
+}
+
+// TestNewManager_ByteBudget: an exporter that does not keep up never makes the manager hold more bytes than its
+// budget, whatever the size of the events: the events past it are dropped and counted, and the ones that fit are
+// still exported once the exporter recovers. It runs with no MaxBytes in the configuration: the budget is on by
+// default.
+func TestNewManager_ByteBudget(t *testing.T) {
+	t.Parallel()
+
+	const mib = 1 << 20
+
+	tests := []struct {
+		name          string
+		maxBytes      int64
+		events        int
+		eventBytes    int
+		wantMaxHeld   int64
+		wantMinDroped int64
+	}{
+		{name: "default budget, 1 MiB keys", maxBytes: 0, events: 60, eventBytes: mib,
+			wantMaxHeld: 2 * exporter.DefaultMaxBytes / mib, wantMinDroped: 60 - 2*exporter.DefaultMaxBytes/mib},
+		{name: "own budget, 1 MiB keys", maxBytes: 4 * mib, events: 60, eventBytes: mib,
+			wantMaxHeld: 8, wantMinDroped: 60 - 8},
+		{name: "small events all fit", maxBytes: 0, events: 60, eventBytes: 10, wantMaxHeld: 60, wantMinDroped: 0},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			held := &heldExporter{release: make(chan struct{})}
+			mgr := exporter.NewManager[exporter.ExportableEvent]([]exporter.Config{{
+				Exporter: held, FlushInterval: time.Hour, MaxEventInMemory: 100000, MaxBytes: tt.maxBytes,
+				Now:             nil,
+				MaxQueuedEvents: 0,
+				MaxFlushBackoff: 0,
+				RetryMaxElapsed: 0,
+			}}, 0, nil, exporter.WithFlushWaitBudget(time.Millisecond))
+			mgr.Start()
+
+			key := strings.Repeat("k", tt.eventBytes)
+			for range tt.events {
+				mgr.QueueEvents([]exporter.ExportableEvent{&exporter.FeatureEvent{Kind: "feature", UserKey: key}})
+			}
+
+			dropped := mgr.DroppedEvents()
+
+			close(held.release)
+			require.NoError(t, mgr.Stop(context.Background()))
+
+			held.mu.Lock()
+			defer held.mu.Unlock()
+
+			assert.LessOrEqual(t, int64(held.got), tt.wantMaxHeld, "the exporter was handed no more than the budget")
+			assert.GreaterOrEqual(t, dropped, tt.wantMinDroped, "what did not fit is counted as dropped")
+			assert.Equal(t, int64(tt.events), int64(held.got)+dropped, "every event is exported or counted")
+		})
+	}
+}

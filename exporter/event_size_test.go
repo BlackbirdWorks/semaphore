@@ -1,0 +1,87 @@
+package exporter_test
+
+import (
+	"errors"
+	"strings"
+	"testing"
+	"text/template"
+
+	"github.com/stretchr/testify/assert"
+
+	"github.com/blackbirdworks/semaphore/exporter"
+)
+
+// plainEvent is an event of a type the package does not know: it is measured by its JSON form.
+type plainEvent struct {
+	json []byte
+	err  error
+}
+
+func (plainEvent) GetUserKey() string              { return "" }
+func (plainEvent) GetKey() string                  { return "" }
+func (plainEvent) GetCreationDate() int64          { return 0 }
+func (p plainEvent) FormatInJSON() ([]byte, error) { return p.json, p.err }
+func (plainEvent) FormatInCSV(*template.Template) ([]byte, error) {
+	return nil, nil
+}
+
+// TestEventSize: the size of an event is cheap: its strings by their length plus a constant, so it grows by exactly the
+// bytes of a string that is added, and it is the JSON length only for an event of another type.
+func TestEventSize(t *testing.T) {
+	t.Parallel()
+
+	const extra = 1 << 20
+
+	feature := func(mutate func(*exporter.FeatureEvent)) exporter.ExportableEvent {
+		event := bytesEvent("a")
+		mutate(event)
+
+		return event
+	}
+
+	tests := []struct {
+		base      exporter.ExportableEvent
+		grown     exporter.ExportableEvent
+		name      string
+		wantExtra int
+	}{
+		{name: "feature user key", base: bytesEvent("a"), wantExtra: extra,
+			grown: feature(func(e *exporter.FeatureEvent) { e.UserKey += strings.Repeat("k", extra) })},
+		{name: "feature metadata string", base: bytesEvent("a"), wantExtra: extra + len("m") + 16,
+			grown: feature(func(e *exporter.FeatureEvent) { e.Metadata = map[string]any{"m": strings.Repeat("k", extra)} })},
+		{name: "tracking details string", base: &exporter.TrackingEvent{}, wantExtra: extra + len("m") + 16,
+			grown: &exporter.TrackingEvent{TrackingDetails: map[string]any{"m": strings.Repeat("k", extra)}}},
+		{name: "usage key", base: &exporter.UsageEvent{}, wantExtra: extra,
+			grown: &exporter.UsageEvent{Key: strings.Repeat("k", extra)}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.wantExtra, exporter.EventSize(tt.grown)-exporter.EventSize(tt.base))
+		})
+	}
+}
+
+// TestEventSize_OfAnEventOfAnotherType: it is the length of its JSON form, or one byte when it cannot be formatted.
+func TestEventSize_OfAnEventOfAnotherType(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		event    plainEvent
+		name     string
+		wantSize int
+	}{
+		{name: "formatted", event: plainEvent{json: []byte(`{"a":1}` + "\n")}, wantSize: 8},
+		{name: "cannot be formatted", event: plainEvent{err: errors.New("no")}, wantSize: 1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.wantSize, exporter.EventSize(tt.event))
+		})
+	}
+}

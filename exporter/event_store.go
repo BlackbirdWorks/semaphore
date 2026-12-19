@@ -48,6 +48,9 @@ type memoryEventStore[T ExportableEvent] struct {
 	cleanQueueInterval time.Duration
 	// maxEvents is the hard limit of events kept in the store, 0 means unlimited.
 	maxEvents int64
+	// maxBytes is the hard limit of the size of the events kept in the store (see SetSizer), 0 means unlimited; the
+	// store has no byte limit without a sizer.
+	maxBytes int64
 	// dropped is the number of events rejected because the store was full.
 	dropped atomic.Int64
 	// mutex to protect the events and consumers
@@ -79,8 +82,19 @@ func NewEventStore[T ExportableEvent](cleanQueueInterval time.Duration) EventSto
 func NewEventStoreWithLimit[T ExportableEvent](
 	cleanQueueInterval time.Duration, maxEvents int64, onDrop func(totalDropped int64),
 ) EventStore[T] {
+	return NewEventStoreWithByteLimit[T](cleanQueueInterval, maxEvents, 0, onDrop)
+}
+
+// NewEventStoreWithByteLimit is [NewEventStoreWithLimit] with a hard limit on the size of what the store keeps, as
+// the sizer (see [BatchProcessor.SetSizer]) measures it: an event that would take the events kept to more than
+// maxBytes is dropped (the new one, as for the count) and counted. 0 means no byte limit. An event is always taken
+// by an empty store, whatever its size.
+func NewEventStoreWithByteLimit[T ExportableEvent](
+	cleanQueueInterval time.Duration, maxEvents, maxBytes int64, onDrop func(totalDropped int64),
+) EventStore[T] {
 	store := &memoryEventStore[T]{
 		maxEvents:            maxEvents,
+		maxBytes:             maxBytes,
 		onDrop:               onDrop,
 		events:               make([]EventStoreItem[T], 0),
 		mutex:                sync.RWMutex{},
@@ -378,9 +392,42 @@ func (e *memoryEventStore[T]) admitLocked(item T, size int, sized bool) int64 {
 		}
 	}
 
+	if e.overBytesLocked(size) {
+		// the events consumed by everybody but not cleaned yet do not count: release them first.
+		e.cleanQueueLocked()
+
+		if e.overBytesLocked(size) {
+			return dropped + 1
+		}
+	}
+
 	e.appendLocked(item, size, sized)
 
 	return dropped
+}
+
+// heldBytesLocked is the size of the events in the store, the ones consumed and not cleaned yet included.
+// WARNING: please call this function only in a function that has locked the mutex first.
+func (e *memoryEventStore[T]) heldBytesLocked() int64 {
+	if len(e.events) == 0 {
+		return 0
+	}
+
+	first := e.events[0]
+
+	return e.events[len(e.events)-1].Cum - (first.Cum - int64(first.Size))
+}
+
+// overBytesLocked says whether an event of that size does not fit the byte limit of the store.
+// WARNING: please call this function only in a function that has locked the mutex first.
+func (e *memoryEventStore[T]) overBytesLocked(size int) bool {
+	if e.maxBytes <= 0 || e.sizer == nil {
+		return false
+	}
+
+	held := e.heldBytesLocked()
+
+	return held > 0 && held+int64(size) > e.maxBytes
 }
 
 // countDropped adds the drops to the total and tells the owner of the store. The mutex is not held.
@@ -597,11 +644,24 @@ func (e *memoryEventStore[T]) AddWhileRoom(data []T) int {
 	defer e.mutex.Unlock()
 
 	room = min(room, e.roomLocked(room))
+
+	added := 0
+
 	for i, d := range data[:max(room, 0)] {
+		if e.overBytesLocked(sizes[i]) {
+			e.cleanQueueLocked()
+
+			if e.overBytesLocked(sizes[i]) {
+				break
+			}
+		}
+
 		e.appendLocked(d, sizes[i], true)
+
+		added++
 	}
 
-	return max(room, 0)
+	return added
 }
 
 // roomLocked is the number of events, at most want, that the store and its consumers have room for.

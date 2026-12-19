@@ -29,20 +29,21 @@ func TestServerSettings(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		wantEvents    *bootstrap.EventLimit
-		name          string
-		doc           string
-		wantErr       string
-		wantStreamURL string
-		wantWindow    string
-		wantDelay     int
-		wantJSON      int64
-		wantYAML      int64
-		wantTOML      int64
-		wantCollector int64
-		wantMax       int
-		wantPprof     bool
-		wantHide      bool
+		wantEvents     *bootstrap.EventLimit
+		wantEvaluation int64
+		name           string
+		doc            string
+		wantErr        string
+		wantStreamURL  string
+		wantWindow     string
+		wantDelay      int
+		wantJSON       int64
+		wantYAML       int64
+		wantTOML       int64
+		wantCollector  int64
+		wantMax        int
+		wantPprof      bool
+		wantHide       bool
 	}{
 		{
 			name: "defaults stay unset: the endpoint applies 1MiB, 64KiB and 64KiB", doc: settingsBase,
@@ -135,6 +136,22 @@ func TestServerSettings(t *testing.T) {
 			name:    "a collector event limit that is not a number",
 			doc:     settingsBase + "server:\n  collector: {maxEvents: lots}\n",
 			wantErr: "server.collector.maxEvents",
+		},
+		{
+			name:           "the evaluation body limit is read",
+			doc:            settingsBase + "server:\n  evaluation: {maxBodySize: 128KiB}\n",
+			wantEvaluation: 128 << 10,
+			wantMax:        bootstrap.DefaultMaxStreams, wantWindow: defaultWindow,
+		},
+		{
+			name:    "an evaluation body limit of zero is refused",
+			doc:     settingsBase + "server:\n  evaluation: {maxBodySize: 0B}\n",
+			wantErr: "server.evaluation.maxBodySize (line 7): invalid value: expected a size of at least one byte",
+		},
+		{
+			name:    "a negative evaluation body limit is refused",
+			doc:     settingsBase + "server:\n  evaluation: {maxBodySize: -1KiB}\n",
+			wantErr: "invalid size",
 		},
 		{
 			name: "a collector body limit of zero is the default of the endpoint", doc: settingsBase +
@@ -240,6 +257,7 @@ func TestServerSettings(t *testing.T) {
 			assert.Equal(t, tt.wantYAML, sizeOf(cfg.Server.ValidateFlags.MaxYAMLBodySize))
 			assert.Equal(t, tt.wantTOML, sizeOf(cfg.Server.ValidateFlags.MaxTOMLBodySize))
 			assert.Equal(t, tt.wantCollector, sizeOf(cfg.Server.Collector.MaxBodySize))
+			assert.Equal(t, tt.wantEvaluation, sizeOf(cfg.Server.Evaluation.MaxBodySize))
 			assert.Equal(t, tt.wantEvents, cfg.Server.Collector.MaxEvents)
 		})
 	}

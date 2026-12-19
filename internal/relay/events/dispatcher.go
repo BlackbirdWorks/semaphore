@@ -143,6 +143,7 @@ type Dispatcher struct {
 	dropDrain      atomic.Uint64
 	dropNotPublic  atomic.Uint64
 	dropPanic      atomic.Uint64
+	dropOversized  atomic.Uint64
 	// inflight counts the collectors between their check of closed and the end of their send.
 	inflight atomic.Int64
 	// mu guards the delivery of a batch (read) against the swap of the set (write).
@@ -186,10 +187,17 @@ func NewDispatcher(config *DispatcherConfig) *Dispatcher {
 
 // Collect hands the event to the exporters. It never blocks, takes no lock and does not allocate. It returns
 // true when the event was queued, and false when it was not: there is no exporter (nothing is counted), the
-// channel is full or the dispatcher is shut down (both are counted as drops). The event must not be changed
+// channel is full, the dispatcher is shut down or a field of the event is over its bound, see [exporter.WithinBounds]
+// (each of these is counted as a drop). The event must not be changed
 // after the call.
 func (d *Dispatcher) Collect(event Event) bool {
 	if d.exportersFor(event).Load() == 0 {
+		return false
+	}
+
+	if !exporter.WithinBounds(event) {
+		d.dropOversized.Add(1)
+
 		return false
 	}
 
@@ -298,6 +306,7 @@ func (d *Dispatcher) Status() Status {
 				Drain:      d.dropDrain.Load(),
 				NotPublic:  d.dropNotPublic.Load(),
 				Panic:      d.dropPanic.Load(),
+				Oversized:  d.dropOversized.Load(),
 			},
 		},
 		Exporters: make([]ExporterStatus, 0, len(names)),

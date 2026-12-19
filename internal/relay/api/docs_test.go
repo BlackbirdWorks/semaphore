@@ -781,3 +781,92 @@ func securityNames(operation *huma.Operation) [][]string {
 
 	return requirements
 }
+
+// TestSettings_EvaluationMaxBodyBytes checks the limit of the body of the evaluation routes through the whole chain,
+// for each of the four routes: a body up to the limit is served, one byte over is refused with 413, the setting raises
+// and lowers the limit, and zero is the default of 64 KiB. A body that announces its size over the limit is refused
+// before one byte of it is read.
+func TestSettings_EvaluationMaxBodyBytes(t *testing.T) {
+	t.Parallel()
+
+	const kib = 1 << 10
+
+	ofrepBody := func(size int) string {
+		const head, tail = `{"context":{"targetingKey":"u","p":"`, `"}}`
+
+		return head + strings.Repeat("x", size-len(head)-len(tail)) + tail
+	}
+	goffBody := func(size int) string {
+		const head, tail = `{"evaluationContext":{"key":"u","p":"`, `"}}`
+
+		return head + strings.Repeat("x", size-len(head)-len(tail)) + tail
+	}
+
+	routes := []struct {
+		name string
+		path string
+		body func(size int) string
+	}{
+		{name: "ofrep single", path: ofrepEvaluateTestFlag, body: ofrepBody},
+		{name: "ofrep bulk", path: "/ofrep/v1/evaluate/flags", body: ofrepBody},
+		{name: "goff eval", path: v1FeatureTest, body: goffBody},
+		{name: "goff allflags", path: v1Allflags, body: goffBody},
+	}
+
+	limits := []struct {
+		name       string
+		limit      int64
+		size       int
+		wantStatus int
+	}{
+		{name: "default limit, at the limit", limit: 0, size: 64 * kib, wantStatus: http.StatusOK},
+		{name: "default limit, one byte over", limit: 0, size: 64*kib + 1, wantStatus: http.StatusRequestEntityTooLarge},
+		{name: "raised limit, over the default", limit: 128 * kib, size: 100 * kib, wantStatus: http.StatusOK},
+		{name: "raised limit, one byte over", limit: 128 * kib, size: 128*kib + 1,
+			wantStatus: http.StatusRequestEntityTooLarge},
+		{name: "lowered limit, at the limit", limit: kib, size: kib, wantStatus: http.StatusOK},
+		{name: "lowered limit, one byte over", limit: kib, size: kib + 1, wantStatus: http.StatusRequestEntityTooLarge},
+	}
+
+	for _, route := range routes {
+		for _, tt := range limits {
+			t.Run(route.name+", "+tt.name, func(t *testing.T) {
+				t.Parallel()
+
+				conf := testConfig(t)
+				conf.settings.EvaluationMaxBodyBytes = tt.limit
+				flagsetManager := newDefaultFlags(t, nil)
+				conf.flags = flagsetManager
+				t.Cleanup(flagsetManager.Close)
+
+				metrics, err := metric.NewMetrics()
+				require.NoError(t, err)
+
+				srv := newTestServer(t, conf, &service.Services{Metrics: metrics}, nil)
+				read := &byteCounter{}
+				body := io.TeeReader(strings.NewReader(route.body(tt.size)), read)
+				req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, route.path, body)
+				req.ContentLength = int64(tt.size)
+				req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+
+				rec := httptest.NewRecorder()
+				srv.Handler().ServeHTTP(rec, req)
+
+				assert.Equal(t, tt.wantStatus, rec.Code, rec.Body.String())
+
+				if tt.wantStatus != http.StatusOK {
+					assert.Zero(t, read.n, "an announced body over the limit is not read")
+				}
+			})
+		}
+	}
+}
+
+// byteCounter counts the bytes that are written to it.
+type byteCounter struct{ n int }
+
+func (c *byteCounter) Write(p []byte) (int, error) {
+	c.n += len(p)
+
+	return len(p), nil
+}

@@ -23,6 +23,10 @@ const (
 	// ReasonPanic: a batch was lost because a worker of the dispatcher panicked while it offered the batch to the
 	// exporters (the events already offered to an exporter are counted by it too, so this is an upper bound).
 	ReasonPanic = "panic"
+	// ReasonOversized: a field of the event is over its bound (the user key, a string, the entries of the metadata, see
+	// [exporter.WithinBounds]), so the event is not queued. It is dropped whole: a cut user key would attribute the
+	// usage to another user.
+	ReasonOversized = "oversized"
 	// ReasonSkipped: the exporter delivered the rest of the batch and skipped the event, which it can never deliver (a
 	// message over the size limit of the destination, an event that cannot be encoded).
 	ReasonSkipped = "skipped"
@@ -65,6 +69,8 @@ type Drops struct {
 	Drain      uint64 `json:"drain"`
 	NotPublic  uint64 `json:"notPublic"`
 	Panic      uint64 `json:"panic"`
+	// Oversized is the events refused because a field was over its bound, see [ReasonOversized].
+	Oversized uint64 `json:"oversized"`
 	// BlockTimeout and RetryExhausted are the drops of an exporter, see [ReasonBlockTimeout] and
 	// [ReasonRetryExhausted].
 	BlockTimeout   uint64 `json:"blockTimeout"`
@@ -75,8 +81,8 @@ type Drops struct {
 
 // Total is the sum of every reason.
 func (d *Drops) Total() uint64 {
-	return d.QueueFull + d.Shutdown + d.NoExporter + d.Overflow + d.Drain + d.NotPublic + d.Panic + d.BlockTimeout +
-		d.RetryExhausted + d.Skipped
+	return d.QueueFull + d.Shutdown + d.NoExporter + d.Overflow + d.Drain + d.NotPublic + d.Panic + d.Oversized +
+		d.BlockTimeout + d.RetryExhausted + d.Skipped
 }
 
 // QueueStatus is the state of the event channel.

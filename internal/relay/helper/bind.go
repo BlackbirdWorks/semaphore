@@ -10,9 +10,14 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
 
-// MaxBodyBytes is the largest request body that [BindBody] reads: an evaluation context is a few hundred bytes and a
-// bulk request with a list of flag keys a few kilobytes. A larger body is refused with 413.
+// MaxBodyBytes is the largest request body of the routes that take a flag configuration (1 MiB). A larger body is
+// refused with 413.
 const MaxBodyBytes = 1 << 20
+
+// DefaultEvaluationMaxBodyBytes is the largest request body of the evaluation routes when the bootstrap does not set
+// one (64 KiB): an evaluation context is a few hundred bytes and a bulk request with a list of flag keys a few
+// kilobytes. A larger body is refused with 413 and is not read past the limit.
+const DefaultEvaluationMaxBodyBytes int64 = 64 << 10
 
 // IsJSON reports whether the content type is application/json, whatever its parameters.
 func IsJSON(contentType string) bool {
@@ -22,9 +27,13 @@ func IsJSON(contentType string) bool {
 }
 
 // BindBody decodes the JSON body of the request in target. An empty body leaves target untouched, another
-// content type than JSON is refused with 415, a body of more than [MaxBodyBytes] with 413, and a body that can not be
-// read or decoded with 400.
-func BindBody(w http.ResponseWriter, r *http.Request, target any) error {
+// content type than JSON is refused with 415, a body of more than limit bytes with 413, and a body that can not be
+// read or decoded with 400. A limit that is not positive is [DefaultEvaluationMaxBodyBytes].
+func BindBody(w http.ResponseWriter, r *http.Request, target any, limit int64) error {
+	if limit <= 0 {
+		limit = DefaultEvaluationMaxBodyBytes
+	}
+
 	if r.ContentLength == 0 {
 		return nil
 	}
@@ -33,20 +42,20 @@ func BindBody(w http.ResponseWriter, r *http.Request, target any) error {
 		return NewHTTPError(http.StatusUnsupportedMediaType, http.StatusText(http.StatusUnsupportedMediaType))
 	}
 
-	if r.ContentLength > MaxBodyBytes {
-		return WrapHTTPError(http.StatusRequestEntityTooLarge, &boundedio.LimitError{Limit: MaxBodyBytes})
+	if r.ContentLength > limit {
+		return WrapHTTPError(http.StatusRequestEntityTooLarge, &boundedio.LimitError{Limit: limit})
 	}
 
 	// a body of unknown length is cut at the limit by the server, which then closes the connection instead of draining
 	// what is left of the body
 	if r.ContentLength < 0 {
-		boundedio.LimitBody(w, r, MaxBodyBytes)
+		boundedio.LimitBody(w, r, limit)
 	}
 
 	// the body is user content: it is read into memory of this request only, never into a buffer that is reused, and
-	// never more than MaxBodyBytes of it: a body of unknown length is cut at the limit, and a body of known
+	// never more than the limit of it: a body of unknown length is cut at the limit, and a body of known
 	// length is read into a buffer of that size once data has arrived (the length is never allocated before)
-	data, err := boundedio.ReadSized(r.Body, r.ContentLength, MaxBodyBytes)
+	data, err := boundedio.ReadSized(r.Body, r.ContentLength, limit)
 	if err != nil {
 		if boundedio.TooLarge(err) {
 			return WrapHTTPError(http.StatusRequestEntityTooLarge, err)
