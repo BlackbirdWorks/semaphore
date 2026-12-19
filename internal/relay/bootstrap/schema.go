@@ -192,6 +192,10 @@ func setDurationDefaults(root *jsonschema.Schema) {
 		prop.Description = "The loader also requires at least 1s; the schema cannot express that on a duration string."
 	}
 
+	if prop, ok := root.Definitions["Server"].Properties.Get("versionHeader"); ok {
+		prop.Default = true
+	}
+
 	if prop, ok := root.Definitions[defStreams].Properties.Get("maxConnections"); ok {
 		prop.Default, prop.Minimum = DefaultMaxStreams, "0"
 	}

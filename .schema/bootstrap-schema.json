@@ -3540,6 +3540,10 @@
                 "inProcessEvaluation": {
                     "type": "boolean"
                 },
+                "versionHeader": {
+                    "type": "boolean",
+                    "default": true
+                },
                 "hideBanner": {
                     "type": "boolean"
                 }
