@@ -37,12 +37,19 @@ func TestUint64VariationValidationAgreesWithServing(t *testing.T) {
 		ext  string
 	}{
 		{
-			name: "json", mime: "application/json", ext: extJSON,
+			name: "json",
+			mime: "application/json",
+			ext:  extJSON,
 			build: func(n string) string {
 				return `{"big":{"variations":{"a":` + n + `,"b":1},"defaultRule":{"variation":"a"}},` +
 					`"g":{"variations":{"a":1},"defaultRule":{"variation":"a"}}}`
 			},
-			want: map[string]string{maxUint64: "", aboveInt: "", beyond: "18446744073709552000", maxInt64: "9223372036854776000"},
+			want: map[string]string{
+				maxUint64: "",
+				aboveInt:  "",
+				beyond:    "18446744073709552000",
+				maxInt64:  "9223372036854776000",
+			},
 		},
 		{
 			name: "yaml", mime: "application/yaml", ext: extYAML,
