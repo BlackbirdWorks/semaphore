@@ -910,16 +910,12 @@ func TestFlagsetMode_EvaluationKeysOutsideFlagsets(t *testing.T) {
 		ops bool
 		// keyInQuery is true for the streaming endpoints, which read the key from the apiKey query param.
 		keyInQuery bool
-		// wantAdmin is the status for an admin key when it is not 400: OFREP documents 403 for it.
-		wantAdmin int
 	}{
 		{
 			name: "ofrep single", method: http.MethodPost, path: ofrepEvaluateTestFlag, body: evalBody,
-			wantAdmin: http.StatusForbidden,
 		},
 		{
 			name: "ofrep bulk", method: http.MethodPost, path: fixtures.OFREPEvaluateFlagsPath, body: evalBody,
-			wantAdmin: http.StatusForbidden,
 		},
 		{
 			name: "eval", method: http.MethodPost, path: v1FeatureTest,
@@ -944,13 +940,30 @@ func TestFlagsetMode_EvaluationKeysOutsideFlagsets(t *testing.T) {
 		skipStreams bool
 	}{
 		{name: "flag set", key: flagSetKey, want: http.StatusOK, skipStreams: true},
-		// An admin key authenticates but it is not linked to a flag set: documented 400 (403 for OFREP, see wantAdmin).
-		{name: fixtures.UserAdmin, key: adminKey, want: http.StatusBadRequest},
+		// An admin key is no key of a client route: it gets the answer of an unknown key (checked byte for byte below).
+		{name: fixtures.UserAdmin, key: adminKey, want: http.StatusUnauthorized},
 		{name: "authorizedKeys.evaluation", key: "authorized-evaluation-key", want: http.StatusUnauthorized},
 		{name: "unknown", key: "unknown-key", want: http.StatusUnauthorized},
 		// every flag set has keys, so there is no public flag set a caller without a key could use
 		{name: "no", key: "", want: http.StatusUnauthorized},
 	}
+
+	var answers sync.Map
+
+	// the main port does not tell a right admin key from a wrong one: the answers are the same bytes (compared once
+	// every parallel subtest is done)
+	t.Cleanup(func() {
+		for _, endpoint := range endpoints {
+			if endpoint.ops {
+				continue
+			}
+
+			admin, _ := answers.Load(endpoint.name + "/" + fixtures.UserAdmin)
+			unknown, _ := answers.Load(endpoint.name + "/unknown")
+
+			assert.Equal(t, unknown, admin, "%s: an admin key is answered as an unknown key", endpoint.name)
+		}
+	})
 
 	for _, endpoint := range endpoints {
 		for _, keyCase := range keys {
@@ -970,12 +983,8 @@ func TestFlagsetMode_EvaluationKeysOutsideFlagsets(t *testing.T) {
 					t, endpoint.method, origin+endpoint.path, endpoint.body, keyCase.key, endpoint.keyInQuery,
 				)
 
-				want := keyCase.want
-				if keyCase.key == adminKey && endpoint.wantAdmin != 0 {
-					want = endpoint.wantAdmin
-				}
-
-				assert.Equal(t, want, status, body)
+				assert.Equal(t, keyCase.want, status, body)
+				answers.Store(endpoint.name+"/"+keyCase.name, body)
 			})
 		}
 	}

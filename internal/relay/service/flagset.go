@@ -53,8 +53,8 @@ type FlagSetCollector interface {
 	CollectTrackingEventData(event *exporter.TrackingEvent)
 }
 
-// PublicScope is a [FlagSet] that is the public flag set: a caller without an API key is a caller of the public flags
-// only, so the events it sends are accepted for these flags and no other.
+// PublicScope is a [FlagSet] that knows its flags: the events of a caller are accepted for the flags of its flag set
+// and no other (a caller without an API key is a caller of the public flags only).
 type PublicScope interface {
 	// IsPublic reports that the flag set is the public one.
 	IsPublic() bool

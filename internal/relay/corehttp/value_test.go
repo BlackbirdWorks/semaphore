@@ -694,7 +694,10 @@ type endpoints struct {
 }
 
 func newEndpoints(resolver service.FlagSetResolver) *endpoints {
-	ctrl := ofrephandler.NewOFREPEvaluate(resolver, &metric.Metrics{}, ofrephandler.EventStream{})
+	// these endpoints are read with the date of the evaluation in the context of a request
+	ctrl := ofrephandler.NewOFREPEvaluate(resolver, &metric.Metrics{}, ofrephandler.EventStream{},
+		ofrephandler.WithAllowContextDateTime(true))
+	allowDate := semaphore.WithAllowContextDateTime(true)
 
 	return &endpoints{
 		bulk: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -706,8 +709,8 @@ func newEndpoints(resolver service.FlagSetResolver) *endpoints {
 			}
 		}),
 		one:  ctrl,
-		eval: semaphore.NewFlagEval(resolver, &metric.Metrics{}),
-		all:  semaphore.NewAllFlags(resolver, &metric.Metrics{}),
+		eval: semaphore.NewFlagEval(resolver, &metric.Metrics{}, allowDate),
+		all:  semaphore.NewAllFlags(resolver, &metric.Metrics{}, allowDate),
 	}
 }
 

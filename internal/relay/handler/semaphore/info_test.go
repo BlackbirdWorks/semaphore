@@ -132,7 +132,7 @@ func Test_info_Handler_Error(t *testing.T) {
 		ok := errors.As(res, &httpError)
 		assert.True(t, ok, "Error should be an HTTP error")
 		assert.Equal(t, http.StatusInternalServerError, httpError.Code, "Should return 500 status code")
-		assert.Equal(t, "flagset manager is not initialized", httpError.Message, "Error message should match")
+		assert.Equal(t, "Internal Server Error", httpError.Message, "the message is the status, the cause is for debug")
 	})
 
 	t.Run("monitoring service returns different error", func(t *testing.T) {
@@ -163,6 +163,6 @@ func Test_info_Handler_Error(t *testing.T) {
 		ok := errors.As(res, &httpError)
 		assert.True(t, ok, "Error should be an HTTP error")
 		assert.Equal(t, http.StatusInternalServerError, httpError.Code, "Should return 500 status code")
-		assert.Equal(t, "failed to get flagsets", httpError.Message, "Error message should match")
+		assert.Equal(t, "Internal Server Error", httpError.Message, "the message is the status, the cause is for debug")
 	})
 }

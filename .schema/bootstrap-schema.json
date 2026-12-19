@@ -246,6 +246,15 @@
                 "version"
             ]
         },
+        "ConfigSync": {
+            "properties": {
+                "minInterval": {
+                    "$ref": "#/$defs/Duration"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object"
+        },
         "Connection": {
             "oneOf": [
                 {
@@ -3537,8 +3546,15 @@
                 "collector": {
                     "$ref": "#/$defs/Collector"
                 },
+                "configSync": {
+                    "$ref": "#/$defs/ConfigSync"
+                },
                 "inProcessEvaluation": {
                     "type": "boolean"
+                },
+                "allowContextDateTime": {
+                    "type": "boolean",
+                    "default": true
                 },
                 "versionHeader": {
                     "type": "boolean",

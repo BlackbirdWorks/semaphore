@@ -872,7 +872,7 @@
 
 == invalid {"context":"x"}
 400 application/json etag=
-{"errorCode":"INVALID_CONTEXT","errorDetails":"code=400, message=Bad Request, err=json: cannot unmarshal JSON string into Go map[string]interface {} within \"/context\"","reason":"ERROR","key":"own-meta"}
+{"errorCode":"INVALID_CONTEXT","errorDetails":"code=400, message=Bad Request","reason":"ERROR","key":"own-meta"}
 
 == v1 type mismatch
 200 application/json etag=

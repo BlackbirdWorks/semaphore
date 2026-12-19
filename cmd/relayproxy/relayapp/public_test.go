@@ -5,6 +5,7 @@ import (
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"fmt"
+	"io"
 	"maps"
 	"net"
 	"net/http"
@@ -958,4 +959,51 @@ func TestRunServesTheFlagsSectionWithKeys(t *testing.T) {
 	status, value := rig.evaluate(tenantKey)
 	assert.Equal(t, http.StatusOK, status)
 	assert.InDelta(t, 1, value, 0)
+}
+
+// A client of a public flag set (no key) that was told of a new configuration asks for it with the tag it holds and the
+// flagConfigEtag of the notification: a default relay, whose own poll is far away, checks its flag sources and answers
+// the new flags (as a caller with a key is answered), never a 304 of the old state.
+func TestRunKeylessBulkNamingANewConfigurationIsAnsweredFresh(t *testing.T) {
+	t.Parallel()
+
+	rig := startRelay(t, &rigOptions{})
+	rig.awaitGeneration(1)
+
+	rig.store.publishDocs(publicSets(openSet), map[string]string{flagsObject: flagYAML(1), openObject: flagYAML(100)})
+	rig.poll()
+
+	bulk := func(query string, held string) (int, string, string) {
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, rig.url+anonymousBulkPath+query,
+			strings.NewReader(bulkBody))
+		require.NoError(t, err)
+
+		req.Header.Set(headerContentType, mimeJSON)
+
+		if held != "" {
+			req.Header.Set("If-None-Match", held)
+		}
+
+		resp, err := rig.client.Do(req)
+		require.NoError(t, err)
+
+		defer func() { require.NoError(t, resp.Body.Close()) }()
+
+		data, err := io.ReadAll(resp.Body)
+		require.NoError(t, err)
+
+		return resp.StatusCode, string(data), resp.Header.Get("ETag")
+	}
+
+	status, body, tag := bulk("", "")
+	require.Equal(t, http.StatusOK, status)
+	require.Contains(t, body, `"value":100`)
+	require.NotEmpty(t, tag)
+
+	// the flag file changes; the poll of the relay does not come (the rig releases it on the test's word only)
+	rig.store.publishDocs(publicSets(openSet), map[string]string{flagsObject: flagYAML(1), openObject: flagYAML(101)})
+
+	status, body, _ = bulk("?flagConfigEtag=made-up-new-configuration", tag)
+	assert.Equal(t, http.StatusOK, status, "the new configuration is fetched, not answered with a 304")
+	assert.Contains(t, body, `"value":101`)
 }
