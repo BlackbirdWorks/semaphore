@@ -125,10 +125,16 @@ func TestE2E_FlagConfigurationInProcessCompatibility(t *testing.T) {
 		{flag: stringFlagKey, wantFragments: []string{`"a":"alpha"`, `"b":"beta"`}},
 		{flag: "number-flag", wantFragments: []string{`"float":1.5`, `"int":42`}},
 		{flag: "object-flag", wantFragments: []string{`"cfg":{"name":"semaphore","retries":3}`}},
-		{flag: "query-flag", wantFragments: []string{`"targeting":[{"name":"vip","query":"tier eq \"vip\"","variation":"on"}]`}},
+		{flag: "query-flag", wantFragments: []string{
+			`"targeting":[{"name":"vip","query":"tier eq \"vip\"","variation":"on"}]`,
+		}},
 		{flag: "percentage-flag", wantFragments: []string{`"percentage":{"off":70,"on":30}`}},
-		{flag: "progressive-flag", wantFragments: []string{`"progressiveRollout":{`, `"date":"2030-01-05T05:00:00Z"`}},
-		{flag: "scheduled-flag", wantFragments: []string{`"scheduledRollout":[{`, `"date":"2030-04-10T00:00:00Z"`}},
+		{flag: "progressive-flag", wantFragments: []string{
+			`"progressiveRollout":{`, `"date":"2030-01-05T05:00:00Z"`,
+		}},
+		{flag: "scheduled-flag", wantFragments: []string{
+			`"scheduledRollout":[{`, `"date":"2030-04-10T00:00:00Z"`,
+		}},
 		{flag: "large-number-flag", wantFragments: []string{`"big":9007199254740993`}},
 		{flag: "static-segment-flag", wantReason: "the flag uses segments (beta)" + needs},
 		{flag: "lookup-segment-flag", wantReason: "the flag uses segments (audience)" + needs},

@@ -22,9 +22,9 @@ func TestInternalFlag_RefusedInProcess(t *testing.T) {
 		},
 		{
 			name:     "own metadata is kept",
-			metadata: &map[string]any{ownerKey: "team"},
+			metadata: &map[string]any{ownerKey: teamPlan},
 			wantMetadata: map[string]any{
-				ownerKey: "team", flagdef.MetadataInProcessRefused: "why",
+				ownerKey: teamPlan, flagdef.MetadataInProcessRefused: "why",
 			},
 		},
 	}
