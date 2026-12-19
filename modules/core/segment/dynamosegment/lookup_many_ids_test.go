@@ -39,6 +39,14 @@ func TestProvider_Contains_ManyIDsOfOneSet(t *testing.T) {
 		{
 			name: "large set, one id", size: 200, asked: []string{"m5"}, want: []segment.State{segment.Member},
 		},
+		{name: "large set, asked past the scans that the call makes before its index", size: 200},
+	}
+
+	// the last row asks 40 ids, a member and a non-member in turn, so that the call makes the map of the set
+	last := &tests[len(tests)-1]
+	for i := range 20 {
+		last.asked = append(last.asked, "m"+strconv.Itoa(i*9), "x"+strconv.Itoa(i))
+		last.want = append(last.want, segment.Member, segment.NotMember)
 	}
 
 	for _, tt := range tests {

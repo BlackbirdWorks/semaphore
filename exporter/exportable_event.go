@@ -1,8 +1,13 @@
 package exporter
 
 import (
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"fmt"
+	"io"
 	"text/template"
+
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // ExportableEvent is an event that can be sent to the exporters.
@@ -45,4 +50,50 @@ func FormatInText(event ExportableEvent, textTemplate *template.Template) ([]byt
 	}
 
 	return text, nil
+}
+
+// WriteJSONLines writes the events to out, one line of JSON each: the bytes are the ones of
+// [ExportableEvent.FormatInJSON] for each event, one after the other. When every event is of a built-in type (a type
+// switch on the concrete types: an event type that embeds one of them and overrides FormatInJSON is not matched), one
+// encoder writes them all and no event makes a buffer of its own. A batch with any other event is written from the
+// FormatInJSON of each.
+func WriteJSONLines(out io.Writer, events []ExportableEvent) error {
+	if !allBuiltIn(events) {
+		for _, event := range events {
+			line, err := event.FormatInJSON()
+			if err != nil {
+				return err
+			}
+
+			_, err = out.Write(line)
+			if err != nil {
+				return fmt.Errorf("write event JSON: %w", err)
+			}
+		}
+
+		return nil
+	}
+
+	enc := jsontext.NewEncoder(out, jsonkit.Wire())
+
+	for _, event := range events {
+		err := jsonv2.MarshalEncode(enc, event)
+		if err != nil {
+			return fmt.Errorf("marshal event JSON: %w", err)
+		}
+	}
+
+	return nil
+}
+
+func allBuiltIn(events []ExportableEvent) bool {
+	for _, event := range events {
+		switch event.(type) {
+		case *FeatureEvent, *UsageEvent, *TrackingEvent:
+		default:
+			return false
+		}
+	}
+
+	return true
 }

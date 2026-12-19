@@ -80,7 +80,7 @@ func BenchmarkContainsOne(b *testing.B) {
 	}
 }
 
-// BenchmarkContainsManyIDs is one call of 64 ids asked of one large set item (1,000 ids, every id a member or not
+// BenchmarkContainsManyIDs is one call of 2, 8 and 64 ids asked of one large set item (1,000 ids, every id a member or not
 // in turn), against the in-memory fake of the table. It reports; it asserts nothing.
 func BenchmarkContainsManyIDs(b *testing.B) {
 	fake := newFake()
@@ -98,16 +98,20 @@ func BenchmarkContainsManyIDs(b *testing.B) {
 	})
 	require.NoError(b, err)
 
-	lookups := make([]segment.Lookup, 64)
-	for i := range lookups {
-		lookups[i] = segment.Lookup{Segment: benchSegment, ID: "member-" + strconv.Itoa(990+i%20)}
-	}
-
 	ctx := context.Background()
 
-	b.ReportAllocs()
+	for _, asked := range []int{2, 8, 64} {
+		b.Run("ids="+strconv.Itoa(asked), func(b *testing.B) {
+			lookups := make([]segment.Lookup, asked)
+			for i := range lookups {
+				lookups[i] = segment.Lookup{Segment: benchSegment, ID: "member-" + strconv.Itoa(990+i%20)}
+			}
 
-	for b.Loop() {
-		require.NoError(b, prov.Contains(ctx, lookups))
+			b.ReportAllocs()
+
+			for b.Loop() {
+				require.NoError(b, prov.Contains(ctx, lookups))
+			}
+		})
 	}
 }

@@ -213,23 +213,29 @@ func clientName(fast bool) string {
 	return "table"
 }
 
-// minIndexedIDs is the size of a set from which several lookups of the same set read it through a map: below it a scan
-// of the slice is as fast as a hash, and the map is not worth making.
+// minIndexedIDs is the size of a set from which several lookups of the same set may read it through a map: below it a
+// scan of the slice is as fast as a hash.
 const minIndexedIDs = 16
 
-// setIndex answers the membership of an id in a set item that several lookups of one call ask about, in constant time
-// each. A call of one lookup, a small set, and the first lookup of a set scan the ids as before: the map of a set is
-// made when its second lookup comes and the set holds at least [minIndexedIDs] ids, so a call of M lookups on a set
-// of N ids costs M + N, not M * N. Nothing is allocated for a call whose sets are small.
+// scansBeforeIndex is how many lookups of one set scan its ids before the call makes the map of the set. The map of a
+// set of N ids costs about N hashes and the memory of its keys, so it is made only when the call asks the set so often
+// that the scans cost more: a call that asks a set fewer times allocates no map of it.
+const scansBeforeIndex = 16
+
+// setIndex answers the membership of an id in a set item that many lookups of one call ask about. It lives for one call
+// and is not kept. The first [scansBeforeIndex] lookups of a set scan its ids; the next one makes the map of the set, so
+// a call of M lookups on a set of N ids costs at most 16 N + M and the map exists only for a set that is asked more than
+// that. A small set, and a call of one lookup, never make one. The map of a set takes about 70 bytes per id.
 type setIndex struct {
-	asked map[itemKey]struct{}
+	asked map[itemKey]int
 	sets  map[itemKey]map[string]struct{}
 	multi bool
 }
 
-// newSetIndex is the index of a call of these slots. A call of one lookup has no index to make.
+// newSetIndex is the index of a call of these slots. A call with fewer lookups than [scansBeforeIndex] has no index to
+// make.
 func newSetIndex(slots []slot) *setIndex {
-	return &setIndex{multi: len(slots) > 1}
+	return &setIndex{multi: len(slots) > scansBeforeIndex}
 }
 
 // contains tells whether id is one of ids, the ids of the set item at key.
@@ -240,14 +246,14 @@ func (x *setIndex) contains(key itemKey, ids []string, id string) bool {
 
 	set, ok := x.sets[key]
 	if !ok {
-		if _, again := x.asked[key]; !again {
-			if x.asked == nil {
-				x.asked = map[itemKey]struct{}{}
-			}
+		if x.asked == nil {
+			x.asked = map[itemKey]int{}
+		}
 
-			x.asked[key] = struct{}{}
+		x.asked[key]++
 
-			return slices.Contains(ids, id) // the first lookup of this set
+		if x.asked[key] <= scansBeforeIndex {
+			return slices.Contains(ids, id)
 		}
 
 		if x.sets == nil {
