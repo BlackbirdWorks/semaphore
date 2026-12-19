@@ -783,8 +783,8 @@ func securityNames(operation *huma.Operation) [][]string {
 }
 
 // TestSettings_EvaluationMaxBodyBytes checks the limit of the body of the evaluation routes through the whole chain,
-// for each of the four routes: a body up to the limit is served, one byte over is refused (413; OFREP has no 413 in its document and keeps its 400), the setting raises
-// and lowers the limit, and zero is the default of 64 KiB. A body that announces its size over the limit is refused
+// for each of the four routes: a body up to the limit is served, one byte over is refused (413; OFREP has no 413 in
+// its document and keeps its 400), the setting raises and lowers the limit, and zero is the default of 64 KiB. A body that announces its size over the limit is refused
 // before one byte of it is read.
 func TestSettings_EvaluationMaxBodyBytes(t *testing.T) {
 	t.Parallel()
