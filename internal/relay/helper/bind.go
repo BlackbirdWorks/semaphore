@@ -40,6 +40,11 @@ func BindBody(w http.ResponseWriter, r *http.Request, target any, limit int64) e
 	}
 
 	if !IsJSON(r.Header.Get(protocol.HeaderContentType)) {
+		if r.ContentLength > limit {
+			// the refusal leaves the oversized body unread too
+			CloseUnreadBody(w, r)
+		}
+
 		return NewHTTPError(http.StatusUnsupportedMediaType, http.StatusText(http.StatusUnsupportedMediaType))
 	}
 

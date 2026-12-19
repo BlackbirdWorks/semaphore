@@ -1,6 +1,7 @@
 package helper_test
 
 import (
+	"cmp"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -204,12 +205,17 @@ func TestBindBody_DeclaredOverTheLimitClosesTheConnection(t *testing.T) {
 	const limit = 1024
 
 	tests := []struct {
-		name       string
-		protoMajor int
-		length     int64
-		wantClose  bool
+		name        string
+		contentType string
+		protoMajor  int
+		length      int64
+		wantClose   bool
 	}{
 		{name: "HTTP/1 near the limit", protoMajor: 1, length: limit + 1, wantClose: true},
+		{name: "HTTP/1 not JSON and over the limit", protoMajor: 1, length: limit + 1, contentType: textPlain,
+			wantClose: true},
+		{name: "HTTP/2 not JSON and over the limit", protoMajor: 2, length: limit + 1, contentType: textPlain},
+		{name: "HTTP/1 not JSON and within the limit", protoMajor: 1, length: limit, contentType: textPlain},
 		{name: "HTTP/2 near the limit", protoMajor: 2, length: limit + 1},
 		{name: "HTTP/1 at the limit is read", protoMajor: 1, length: limit},
 	}
@@ -220,7 +226,7 @@ func TestBindBody_DeclaredOverTheLimitClosesTheConnection(t *testing.T) {
 
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", strings.NewReader(`{}`))
 			req.ProtoMajor, req.ContentLength = tt.protoMajor, tt.length
-			req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+			req.Header.Set(protocol.HeaderContentType, cmp.Or(tt.contentType, protocol.MIMEApplicationJSON))
 
 			rec := httptest.NewRecorder()
 

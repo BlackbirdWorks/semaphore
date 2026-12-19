@@ -36,9 +36,10 @@ const (
 // WithinBounds reports whether the fields of the event that a client controls are within the bounds above: the user
 // key, the flag key, the kind, the context kind, the metadata of a feature event, and the key, the kind, the context
 // kind, the evaluation context and the details of a tracking event. The value, variation, version and source of a
-// feature event are operator data here and are not checked (see [WithinClientBounds]). Every string of the checked
-// fields (the user key against [MaxUserKeyBytes], the others against [MaxEventStringBytes]) is measured by its
-// length, a map or a list has at most [MaxEventMapKeys] entries and nests at most [MaxEventNesting] levels. The
+// feature event are operator data here and are not checked (see [WithinClientBounds]), except that the value of an
+// event with Default set is the default value the client sent: it is held to [MaxClientValueBytes]. Every string of
+// the checked fields (the user key against [MaxUserKeyBytes], the others against [MaxEventStringBytes]) is measured
+// by its length, a map or a list has at most [MaxEventMapKeys] entries and nests at most [MaxEventNesting] levels. The
 // cost is that of reading the fields: nothing is encoded and nothing is allocated. An event of another type is within
 // the bounds.
 func WithinBounds(event ExportableEvent) bool {
@@ -85,6 +86,11 @@ func featureWithin(event *FeatureEvent) bool {
 	// variation, the version and the source are read from the flag file and are not
 	if len(event.UserKey) > MaxUserKeyBytes || len(event.Key) > MaxEventStringBytes ||
 		len(event.Kind) > MaxEventStringBytes || len(event.ContextKind) > MaxEventStringBytes {
+		return false
+	}
+
+	// a failed evaluation answers with the default value of the request, which is client data
+	if event.Default && !clientValueWithin(event.Value) {
 		return false
 	}
 

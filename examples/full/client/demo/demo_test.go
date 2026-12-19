@@ -93,9 +93,10 @@ func clientFor(t *testing.T, url, key string) *openfeature.Client {
 func TestPrint(t *testing.T) {
 	t.Parallel()
 
-	closed := httptest.NewServer(relay(""))
-	closedURL := closed.URL
-	closed.Close()
+	// Port 0 is never listened on: a connect to it is refused by construction.
+	// A port freed by a closed test server could be taken by a parallel
+	// subtest's server before this one dials.
+	const closedURL = "http://127.0.0.1:0"
 
 	tests := []struct {
 		name      string
