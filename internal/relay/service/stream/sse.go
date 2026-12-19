@@ -17,6 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
+	"github.com/blackbirdworks/semaphore/pkgs/poller"
 )
 
 // SSEService is the service interface that handles SSE connections.
@@ -73,7 +74,7 @@ type SSEBroker struct {
 	jitter        func() float64
 	anonymous     map[*anonymousClient]struct{}
 	keyed         map[*keyedClient]struct{}
-	done          chan struct{}
+	stop          context.CancelFunc
 	now           func() time.Time
 	base          time.Time // the reading of now when the broker was made: the pace of the warn line counts from it
 	activeStreams map[string]int
@@ -97,6 +98,8 @@ type SSEBroker struct {
 func NewSSEBroker(opts ...Option) *SSEBroker {
 	cfg := newOptions(opts...)
 
+	ctx, cancel := context.WithCancel(logctx.With(context.Background(), cfg.log))
+
 	svc := &SSEBroker{
 		hub:           newSSEHub(),
 		jitter:        cfg.jitter,
@@ -109,12 +112,12 @@ func NewSSEBroker(opts ...Option) *SSEBroker {
 		writeTimeout:  cfg.writeTimeout,
 		now:           cfg.now,
 		base:          cfg.now(),
-		done:          make(chan struct{}),
+		stop:          cancel,
 		log:           cfg.log,
 		limiter:       cfg.limiter,
 	}
 	if interval := cfg.sseHeartbeatInterval; interval > 0 {
-		svc.heartbeats.Go(func() { svc.sendHeartbeats(interval) })
+		svc.heartbeats.Go(func() { svc.sendHeartbeats(ctx, interval) })
 	}
 
 	return svc
@@ -446,7 +449,7 @@ func (s *SSEBroker) SetOnSubscribe(fn func(streamID string)) {
 
 // Close closes all the SSE streams.
 func (s *SSEBroker) Close(ctx context.Context) error {
-	s.closeOnce.Do(func() { close(s.done) })
+	s.closeOnce.Do(func() { s.stop() })
 	s.hub.close()
 
 	err := s.heartbeats.Wait(ctx)
@@ -700,18 +703,15 @@ func (s *SSEBroker) trackStream(streamID string, delta int) {
 
 // sendHeartbeats periodically sends an SSE comment on every stream with connected clients,
 // so that proxies and load balancers do not close the connections while no flag changes.
-func (s *SSEBroker) sendHeartbeats(interval time.Duration) {
-	// SSE heartbeat must fire at exactly interval and ends when s.done closes; pkgs/poller.Run adds jitter and
-	// failure backoff and ends only on a context.
-	ticker := time.NewTicker(interval) //nolint:forbidigo // reason in the comment above
-	defer ticker.Stop()
+func (s *SSEBroker) sendHeartbeats(ctx context.Context, interval time.Duration) {
+	// The heartbeat fires every interval (no jitter, no backoff, first one after an interval) and ends when Close
+	// cancels ctx; a panicking heartbeat is logged and the loop goes on.
+	ticks, stopTicks := poller.NewTicker(interval)
+	defer stopTicks()
 
-	for {
-		select {
-		case <-s.done:
-			return
-		case <-ticker.C:
-			s.hub.heartbeat()
-		}
-	}
+	_ = poller.Run(ctx, &poller.Config{Ticks: ticks}, func(context.Context) error {
+		s.hub.heartbeat()
+
+		return nil
+	})
 }

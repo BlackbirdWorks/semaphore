@@ -19,6 +19,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
+	"github.com/blackbirdworks/semaphore/pkgs/poller"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
@@ -393,45 +394,47 @@ func (f *WSFlagChange) pingPongLoop(ctx context.Context, conn *threadSafeConn) {
 	if pingInterval <= 0 {
 		pingInterval = defaultPingInterval
 	}
-	// Create a ticker to send pings at regular intervals
-	// Websocket ping must fire at exactly pingInterval and stop with the request context; pkgs/poller.Run adds jitter
-	// and failure backoff that would break the keepalive period.
-	ticker := time.NewTicker(pingInterval) //nolint:forbidigo // reason in the comment above
-	defer ticker.Stop()
+	// Websocket ping fires every pingInterval (no jitter, no backoff, first ping after one interval) on the ticker of
+	// pkgs/poller and stops with the request context; a panicking ping is logged and the loop goes on.
+	ticks, stopTicks := poller.NewTicker(pingInterval)
+	defer stopTicks()
 
-	for {
-		select {
-		case <-ticker.C:
-			// a tick that is ready when the request ends must not win against the end of it: the stream is over
-			if ctx.Err() != nil {
-				requestlog.From(ctx).DebugContext(ctx, "stopping ping pong loop")
-
-				return
-			}
-
-			// Send a ping message to the client
-			err := conn.ping()
-			if errors.Is(err, websocket.ErrCloseSent) || (err != nil && ctx.Err() != nil) {
-				// the close handshake finished between the tick and the ping, or the end of the request closed the
-				// connection under the write (it cancels the context before it closes): a clean close, not a failed ping
-				requestlog.From(ctx).DebugContext(ctx, "stopping ping pong loop")
-
-				return
-			}
-
-			if err != nil {
-				requestlog.From(ctx).LogAttrs(ctx, slog.LevelDebug,
-					"closing websocket connection",
-					slogkit.Err(err),
-					slog.Any("connection", conn),
-				)
-
-				return
-			}
-		case <-ctx.Done():
-			requestlog.From(ctx).DebugContext(ctx, "stopping ping pong loop")
-
-			return
-		}
+	err := poller.Run(ctx, &poller.Config{Ticks: ticks}, func(ctx context.Context) error {
+		return f.ping(ctx, conn)
+	})
+	if err != nil {
+		requestlog.From(ctx).DebugContext(ctx, "stopping ping pong loop")
 	}
+}
+
+// ping sends one ping; it returns [poller.ErrStop] when the loop is over.
+func (f *WSFlagChange) ping(ctx context.Context, conn *threadSafeConn) error {
+	// a tick that is ready when the request ends must not win against the end of it: the stream is over
+	if ctx.Err() != nil {
+		requestlog.From(ctx).DebugContext(ctx, "stopping ping pong loop")
+
+		return poller.ErrStop
+	}
+
+	// Send a ping message to the client
+	err := conn.ping()
+	if errors.Is(err, websocket.ErrCloseSent) || (err != nil && ctx.Err() != nil) {
+		// the close handshake finished between the tick and the ping, or the end of the request closed the
+		// connection under the write (it cancels the context before it closes): a clean close, not a failed ping
+		requestlog.From(ctx).DebugContext(ctx, "stopping ping pong loop")
+
+		return poller.ErrStop
+	}
+
+	if err != nil {
+		requestlog.From(ctx).LogAttrs(ctx, slog.LevelDebug,
+			"closing websocket connection",
+			slogkit.Err(err),
+			slog.Any("connection", conn),
+		)
+
+		return poller.ErrStop
+	}
+
+	return nil
 }

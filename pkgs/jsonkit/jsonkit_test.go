@@ -1,7 +1,9 @@
 package jsonkit_test
 
 import (
+	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
+	"errors"
 	"strings"
 	"testing"
 
@@ -189,4 +191,35 @@ func TestDirectFormsGiveTheBytesOfTheSets(t *testing.T) {
 	require.NoError(t, jsonkit.Unmarshal([]byte(`{"KEY":"a","key":"b"}`), &key))
 	assert.Equal(t, "b", key.Key)
 	require.Error(t, jsonkit.Unmarshal([]byte(`{`), &key))
+}
+
+func TestDecoderError(t *testing.T) {
+	t.Parallel()
+
+	var syntax *jsontext.SyntacticError
+
+	err := jsonv2.Unmarshal([]byte(`{"a":`), new(map[string]int))
+	require.Error(t, err)
+
+	tests := []struct {
+		name     string
+		inner    error
+		wantText string
+		wantSyn  bool
+	}{
+		{name: "syntax error keeps its text and its type", inner: err, wantText: err.Error(), wantSyn: true},
+		{name: "plain error keeps its text", inner: assert.AnError, wantText: assert.AnError.Error()},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := &jsonkit.DecoderError{Err: tt.inner}
+
+			assert.Equal(t, tt.wantText, got.Error())
+			require.ErrorIs(t, got, tt.inner)
+			assert.Equal(t, tt.wantSyn, errors.As(got, &syntax))
+		})
+	}
 }

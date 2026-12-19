@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // DefaultCollectorMaxEvents is the default largest number of events in one request of the data collector. An official
@@ -65,7 +66,7 @@ func (b *Events) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	if kind == 'n' {
 		_, err := dec.ReadToken()
 		if err != nil {
-			return asIs(err)
+			return &jsonkit.DecoderError{Err: err}
 		}
 
 		return nil
@@ -76,7 +77,7 @@ func (b *Events) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 
 		err := jsonv2.UnmarshalDecode(dec, &list)
 		if err != nil {
-			return asIs(err)
+			return &jsonkit.DecoderError{Err: err}
 		}
 
 		return errEventsNotArray
@@ -84,7 +85,7 @@ func (b *Events) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 
 	_, err := dec.ReadToken()
 	if err != nil {
-		return asIs(err)
+		return &jsonkit.DecoderError{Err: err}
 	}
 
 	var (
@@ -103,7 +104,7 @@ func (b *Events) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 		if eventErr != nil {
 			// a fault of the text is the decoder's own, with its place; a refusal of the element names the element
 			if _, syntax := errors.AsType[*jsontext.SyntacticError](eventErr); syntax {
-				return asIs(eventErr)
+				return &jsonkit.DecoderError{Err: eventErr}
 			}
 
 			return fmt.Errorf("event %d: %w", len(items), eventErr)
@@ -120,7 +121,7 @@ func (b *Events) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	// the closing bracket
 	_, err = dec.ReadToken()
 	if err != nil {
-		return asIs(err)
+		return &jsonkit.DecoderError{Err: err}
 	}
 
 	b.items, b.present = items, true
@@ -128,9 +129,6 @@ func (b *Events) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	return nil
 }
 
-// asIs returns err unchanged: v2 passes the syntax error of the decoder on as it is, and words the others with the Go
-// type and the path of the value, so the text a client reads is the one of the library.
-func asIs(err error) error { return err }
 
 // minEvents is the number of events the list of a request has room for at first.
 const minEvents = 64
@@ -191,7 +189,7 @@ func readEvent(dec *jsontext.Decoder, fields *eventFields) (collectedEvent, erro
 		// null is the empty element, as the library reads null into a struct
 		_, err := dec.ReadToken()
 		if err != nil {
-			return event, asIs(err)
+			return event, &jsonkit.DecoderError{Err: err}
 		}
 
 		*fields = eventFields{}
@@ -204,7 +202,7 @@ func readEvent(dec *jsontext.Decoder, fields *eventFields) (collectedEvent, erro
 
 		err := jsonv2.UnmarshalDecode(dec, &none)
 		if err != nil {
-			return event, asIs(err)
+			return event, &jsonkit.DecoderError{Err: err}
 		}
 
 		return event, nil
@@ -215,13 +213,13 @@ func readEvent(dec *jsontext.Decoder, fields *eventFields) (collectedEvent, erro
 
 	_, err := dec.ReadToken()
 	if err != nil {
-		return event, asIs(err)
+		return event, &jsonkit.DecoderError{Err: err}
 	}
 
 	for dec.PeekKind() != '}' {
 		name, nameErr := dec.ReadToken()
 		if nameErr != nil {
-			return event, asIs(nameErr)
+			return event, &jsonkit.DecoderError{Err: nameErr}
 		}
 
 		err = fields.readMember(dec, name.String())
@@ -232,7 +230,7 @@ func readEvent(dec *jsontext.Decoder, fields *eventFields) (collectedEvent, erro
 
 	_, err = dec.ReadToken()
 	if err != nil {
-		return event, asIs(err)
+		return event, &jsonkit.DecoderError{Err: err}
 	}
 
 	return fields.build(), nil
@@ -417,7 +415,7 @@ func readString(dec *jsontext.Decoder, dst *string, wrong *uint32, bit uint32) e
 	if kind == '"' {
 		token, err := dec.ReadToken()
 		if err != nil {
-			return asIs(err)
+			return &jsonkit.DecoderError{Err: err}
 		}
 
 		*wrong &^= bit
@@ -454,7 +452,7 @@ func readKnown(dec *jsontext.Decoder, dst *string, wrong *uint32, bit uint32) er
 
 	token, err := dec.ReadToken()
 	if err != nil {
-		return asIs(err)
+		return &jsonkit.DecoderError{Err: err}
 	}
 
 	*wrong &^= bit
@@ -486,7 +484,7 @@ func readBool(dec *jsontext.Decoder, dst *bool, wrong *uint32, bit uint32) error
 	if kind == 't' || kind == 'f' {
 		token, err := dec.ReadToken()
 		if err != nil {
-			return asIs(err)
+			return &jsonkit.DecoderError{Err: err}
 		}
 
 		*wrong &^= bit
@@ -505,7 +503,7 @@ func readNumber(dec *jsontext.Decoder, dst *float64, wrong *uint32, bit uint32) 
 	if kind == '0' {
 		token, err := dec.ReadToken()
 		if err != nil {
-			return asIs(err)
+			return &jsonkit.DecoderError{Err: err}
 		}
 
 		number, err := token.Float()
@@ -531,7 +529,7 @@ func readMap(dec *jsontext.Decoder, wrong *uint32, bit uint32) (map[string]any, 
 
 		err := jsonv2.UnmarshalDecode(dec, &object)
 		if err != nil {
-			return nil, asIs(err)
+			return nil, &jsonkit.DecoderError{Err: err}
 		}
 
 		*wrong &^= bit
@@ -546,7 +544,7 @@ func readMap(dec *jsontext.Decoder, wrong *uint32, bit uint32) (map[string]any, 
 func readNull(dec *jsontext.Decoder) error {
 	_, err := dec.ReadToken()
 	if err != nil {
-		return asIs(err)
+		return &jsonkit.DecoderError{Err: err}
 	}
 
 	return nil
@@ -564,7 +562,7 @@ func skipChecked(dec *jsontext.Decoder) error {
 	for {
 		token, err := dec.ReadToken()
 		if err != nil {
-			return asIs(err)
+			return &jsonkit.DecoderError{Err: err}
 		}
 
 		kind := token.Kind()
@@ -619,26 +617,32 @@ func readValue(dec *jsontext.Decoder) (any, error) {
 	case '"':
 		token, err := dec.ReadToken()
 		if err != nil {
-			return nil, asIs(err)
+			return nil, &jsonkit.DecoderError{Err: err}
 		}
 
 		return token.String(), nil
 	case 't', 'f':
 		token, err := dec.ReadToken()
 		if err != nil {
-			return nil, asIs(err)
+			return nil, &jsonkit.DecoderError{Err: err}
 		}
 
 		return token.Bool(), nil
 	case 'n':
 		_, err := dec.ReadToken()
+		if err != nil {
+			return nil, &jsonkit.DecoderError{Err: err}
+		}
 
-		return nil, asIs(err)
+		return nil, nil
 	}
 
 	var value any
 
 	err := jsonv2.UnmarshalDecode(dec, &value)
+	if err != nil {
+		return value, &jsonkit.DecoderError{Err: err}
+	}
 
-	return value, asIs(err)
+	return value, nil
 }

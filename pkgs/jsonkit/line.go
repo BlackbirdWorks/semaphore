@@ -24,7 +24,16 @@ func Valid(data []byte) bool {
 	return jsontext.Value(data).IsValid(Lenient())
 }
 
-// asIs returns err unchanged. The functions that read and write a value for v2 return the errors of the decoder as
-// they are: v2 passes a syntax error on as it is and words the others with the Go type and the path of the value, so
-// the text that a client reads is the one of v2 and not a second one in front of it.
-func asIs(err error) error { return err }
+// DecoderError is an error of the decoder or the encoder of v2 that is passed on with its own text: v2 passes a syntax
+// error on as it is and words the others with the Go type and the path of the value, so the text that a client reads
+// is the one of v2 and not a second one in front of it. It unwraps to the error of v2, so [errors.As] finds the
+// syntactic and the semantic errors of the package.
+type DecoderError struct {
+	Err error
+}
+
+// Error returns the text of the error of v2.
+func (e *DecoderError) Error() string { return e.Err.Error() }
+
+// Unwrap returns the error of v2.
+func (e *DecoderError) Unwrap() error { return e.Err }

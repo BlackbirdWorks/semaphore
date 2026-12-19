@@ -13,6 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
+	"github.com/blackbirdworks/semaphore/pkgs/poller"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
@@ -70,7 +71,8 @@ func (c Config) FlushDeadline() time.Duration {
 type DataExporter[T ExportableEvent] struct {
 	eventStore EventStore[T]
 	logger     *slog.Logger
-	daemonChan chan struct{}
+	// stopLoop ends the periodic flush loop (under mu: set by Start, called by Stop).
+	stopLoop context.CancelFunc
 	consumerID string
 	// flights are the flushes in progress: Stop cancels them when its context ends.
 	flights flights
@@ -109,7 +111,6 @@ func NewDataExporter[T ExportableEvent](exporter Config, consumerID string,
 		eventStore: eventStore,
 		logger:     logctx.Component(nilguard.LoggerOrDiscard(logger), componentExporter),
 		exporter:   exporter,
-		daemonChan: make(chan struct{}),
 	}
 }
 
@@ -131,37 +132,35 @@ func (d *DataExporter[T]) Start() {
 
 	d.worker.Add()
 	d.running.Store(true)
+
+	loopCtx, stopLoop := context.WithCancel(context.Background())
+	d.stopLoop = stopLoop
 	d.mu.Unlock()
 
+	defer stopLoop()
+
 	// the ticker belongs to the loop: a consumer that is never started holds none
-	// Fixed-period flush loop that ends on the daemonChan that Stop closes and drops a tick buffered before Stop;
-	// pkgs/poller.Run ends only on its context and adds jitter and backoff a flush must not have.
-	ticker := time.NewTicker(d.exporter.FlushInterval) //nolint:forbidigo // reason in the comment above
-	defer ticker.Stop()
+	// Fixed-period flush loop on the ticker of pkgs/poller (no jitter, no backoff, first flush after one interval);
+	// it ends when Stop cancels the loop context, and a panicking flush is logged and the loop goes on.
+	ticks, stopTicks := poller.NewTicker(d.exporter.FlushInterval)
+	defer stopTicks()
 
 	defer func() {
 		d.running.Store(false)
 		d.worker.Done()
 	}()
 
-	for {
-		select {
-		case <-ticker.C:
-			// a tick that was buffered before Stop must not start a flush after it
-			select {
-			case <-d.daemonChan:
-				return
-			default:
-			}
-
-			// the periodic flush has no caller: the abort of Stop cancels it through the flights
-			ctx := logctx.With(context.Background(), d.logger)
-			_ = panicguard.Call(ctx, "exporter periodic flush", func() { d.Flush(ctx) })
-		case <-d.daemonChan:
-			// stop the daemon
-			return
+	_ = poller.Run(loopCtx, &poller.Config{Ticks: ticks}, func(context.Context) error {
+		// a tick that was buffered before Stop must not start a flush after it
+		if loopCtx.Err() != nil {
+			return poller.ErrStop
 		}
-	}
+
+		// the periodic flush has no caller: the abort of Stop cancels it through the flights
+		d.Flush(logctx.With(context.Background(), d.logger))
+
+		return nil
+	})
 }
 
 // Stop stops the ticker, waits for the periodic worker (and the flush it has in flight) to end, then flushes the
@@ -178,9 +177,12 @@ func (d *DataExporter[T]) Stop(ctx context.Context) error {
 	d.stopOnce.Do(func() {
 		d.mu.Lock()
 		d.stopped = true
+		stopLoop := d.stopLoop
 		d.mu.Unlock()
 
-		close(d.daemonChan)
+		if stopLoop != nil {
+			stopLoop()
+		}
 	})
 
 	if d.running.Load() {
