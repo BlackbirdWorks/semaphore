@@ -68,12 +68,6 @@ type node struct {
 type compareNode struct {
 	node
 
-	// keyOp is the comparison of the targeting key with a string literal by an operator that has an
-	// ASCII answer (the literal is folded): the key is then compared as a string, with no box, see evalKey.
-	// keyOpSet says it is in use; the value is held in the node so that compiling a rule allocates nothing for it.
-	keyOp    StringOperation
-	keyOpSet bool
-
 	// folded is the string literal of the rule, lower-cased once when the rule was compiled: the operations compare
 	// the lower-cased operands. rightOp keeps the literal as it is written, which the debug error shows.
 	folded   Operand
@@ -94,6 +88,12 @@ type compareNode struct {
 	valKind valueKind
 	// opKind says which operation apply belongs to, to make the same operation again, see debugFacts.build.
 	opKind operationKind
+
+	// keyOp is the comparison of the targeting key with a string literal by an operator that has an
+	// ASCII answer (the literal is folded): the key is then compared as a string, with no box, see evalKey.
+	// keyOpSet says it is in use; the value is held in the node so that compiling a rule allocates nothing for it.
+	keyOp    StringOperation
+	keyOpSet bool
 }
 
 func newCompareNode(kind nodeKind, path []string) *compareNode {
