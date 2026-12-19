@@ -106,8 +106,6 @@ func (t Target) Behind(set service.ConfigVersioned) bool {
 // with false at once; one whose Run has not started yet keeps the check queued for it.
 type Gate struct {
 	now func() time.Time
-	// interval is the shortest time between two checks, [MinInterval] unless [Gate.WithMinInterval] changed it.
-	interval time.Duration
 	// after is the timer of a slot, see [NewGateWith].
 	after func(time.Duration) <-chan time.Time
 	log   *slog.Logger
@@ -119,10 +117,12 @@ type Gate struct {
 	tracing tracing.Providers
 	last    time.Time
 	// queue holds the claimed rounds that Run has not started yet, under mu.
-	queue   []job
-	mu      sync.Mutex
-	state   runState
-	started bool
+	queue []job
+	// interval is the shortest time between two checks, [MinInterval] unless [Gate.WithMinInterval] changed it.
+	interval time.Duration
+	mu       sync.Mutex
+	state    runState
+	started  bool
 }
 
 // runState is where the gate is in its life: not run yet, running, stopped.
@@ -164,7 +164,13 @@ func NewGate() *Gate { return NewGateWith(clock.Mono, time.After) }
 // NewGateWith returns a gate that reads the time from now and waits for a slot with after (a timer that fires once
 // after the duration): tests give it a clock and timers they drive.
 func NewGateWith(now func() time.Time, after func(time.Duration) <-chan time.Time) *Gate {
-	return &Gate{now: now, interval: MinInterval, after: after, wake: make(chan struct{}, 1), stopped: make(chan struct{})}
+	return &Gate{
+		now:      now,
+		interval: MinInterval,
+		after:    after,
+		wake:     make(chan struct{}, 1),
+		stopped:  make(chan struct{}),
+	}
 }
 
 // Run runs the checks that requests claim, until ctx is done, and returns when the checks in flight have returned. The

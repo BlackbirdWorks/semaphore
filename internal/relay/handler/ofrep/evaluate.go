@@ -51,7 +51,8 @@ type EvaluateCtrl struct {
 	maxBodyBytes int64
 	// allowContextDateTime keeps the currentDateTime that a client sends in its context (server.allowContextDateTime).
 	allowContextDateTime bool
-	// anonymousConfigSync lets a caller of the public flag set start a flag source check (server.configSync.allowAnonymous).
+	// anonymousConfigSync lets a caller of the public flag set start a flag source check
+	// (server.configSync.allowAnonymous).
 	anonymousConfigSync bool
 	// exposeErrors puts the text of the errors of reading a request in the answers (the debug level); off, an answer
 	// holds no text of the decoder, of a read or of a bucketing key path.
@@ -270,7 +271,7 @@ func (h *EvaluateCtrl) BulkEvaluateResolved(w http.ResponseWriter, r *http.Reque
 		return fmt.Errorf("getting the flag set of the bulk evaluation: %w", flagSetError(httpErr))
 	}
 
-	if target, named := configsync.FromRequest(r); named && h.mayCheck(flagset) && h.behind(flagset, target) {
+	if target, named := configsync.FromRequest(r); named && h.behind(flagset, target) {
 		// whatever the check finds, and even when the wait ends first, the request is answered from the runtime the
 		// relay serves now: a key that the new generation removed gets the answer a new request would get
 		h.checkFlagSources(ctx)
@@ -675,10 +676,10 @@ func (h *EvaluateCtrl) mayCheck(flagset service.FlagSet) bool {
 // behind reports whether the flag set serves another configuration than the one the request names (the
 // flagConfigEtag and flagConfigLastModified parameters): a client that was told of a newer configuration must not be
 // answered from an older one.
-func (*EvaluateCtrl) behind(flagset service.FlagSet, target configsync.Target) bool {
+func (h *EvaluateCtrl) behind(flagset service.FlagSet, target configsync.Target) bool {
 	versioned := flagset.Capabilities().Versioned
 
-	return versioned != nil && target.Behind(versioned)
+	return versioned != nil && h.mayCheck(flagset) && target.Behind(versioned)
 }
 
 // checkFlagSources makes the relay check its flag sources, bounded (see [configsync.Wait]) and rate limited (see

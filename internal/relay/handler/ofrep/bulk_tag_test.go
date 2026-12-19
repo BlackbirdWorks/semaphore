@@ -781,10 +781,10 @@ func TestBulkEvaluationAnonymousConfigSync(t *testing.T) {
 
 	tests := []struct {
 		name        string
-		allow       bool
-		public      bool
 		wantValue   string
 		wantRefresh int64
+		allow       bool
+		public      bool
 	}{
 		{name: "the public flag set by default", wantValue: valueOld, public: true},
 		{name: "the public flag set when allowed", allow: true, public: true, wantValue: valueFresh, wantRefresh: 1},

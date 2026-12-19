@@ -96,7 +96,8 @@ func TestServerSettings(t *testing.T) {
 		},
 		{
 			name: "a flag source check interval over the poll interval",
-			doc: "version: 2\nconnections:\n  c: {type: file, path: /x}\nflagSets:\n  pollInterval: 1m\n  sources: [{connection: c}]\n" +
+			doc: "version: 2\nconnections:\n  c: {type: file, path: /x}\n" +
+				"flagSets:\n  pollInterval: 1m\n  sources: [{connection: c}]\n" +
 				"server:\n  configSync: {minInterval: 2m}\n",
 			wantErr: "server.configSync.minInterval",
 		},

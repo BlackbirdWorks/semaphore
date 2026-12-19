@@ -700,7 +700,13 @@ func TestCollectEvalData_PublicScope(t *testing.T) {
 		wantDropped  int
 	}{
 		{name: "the public flag set", public: true, wantIngested: 1, wantAccepted: 1, wantDropped: 2},
-		{name: "a flag set with a key holds its own flags only", public: false, wantIngested: 1, wantAccepted: 1, wantDropped: 2},
+		{
+			name:         "a flag set with a key holds its own flags only",
+			public:       false,
+			wantIngested: 1,
+			wantAccepted: 1,
+			wantDropped:  2,
+		},
 	}
 
 	for _, tt := range tests {
@@ -842,8 +848,13 @@ func TestCollectEvalData_PublicScopeTrackingEvents(t *testing.T) {
 		wantMillis   int
 	}{
 		{
-			name: "the public flag set refuses a tracking event by default", body: `{"meta":{},"events":[` + tracking + `]}`,
-			public: true, wantIngested: 0, wantTracked: 0, wantAccepted: 0, wantDropped: 1,
+			name:         "the public flag set refuses a tracking event by default",
+			body:         `{"meta":{},"events":[` + tracking + `]}`,
+			public:       true,
+			wantIngested: 0,
+			wantTracked:  0,
+			wantAccepted: 0,
+			wantDropped:  1,
 		},
 		{
 			name: "the public flag set when the collector allows it", body: `{"meta":{},"events":[` + tracking + `]}`,
@@ -870,8 +881,18 @@ func TestCollectEvalData_PublicScopeTrackingEvents(t *testing.T) {
 		},
 		{
 			name: "many invalid tracking events log one line and are not ingested",
-			body: `{"meta":{},"events":[` + strings.Repeat(badTracking+",", 49) + badTracking + `]}`, public: true, allow: true,
-			wantIngested: 0, wantTracked: 0, wantAccepted: 0, wantDropped: 0, wantLines: 1, wantInvalid: 50,
+			body: `{"meta":{},"events":[` + strings.Repeat(
+				badTracking+",",
+				49,
+			) + badTracking + `]}`,
+			public:       true,
+			allow:        true,
+			wantIngested: 0,
+			wantTracked:  0,
+			wantAccepted: 0,
+			wantDropped:  0,
+			wantLines:    1,
+			wantInvalid:  50,
 		},
 		{
 			name:         "invalid events of both kinds from a caller with a key log one line",

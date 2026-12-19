@@ -35,9 +35,16 @@ func (failingStates) AllFlagsState(context.Context, ffcontext.Context) flagstate
 		Metadata: nil, SegmentStatus: segment.Status(0),
 	})
 	all.AddFlag("nokey", &flagstate.FlagState{
-		Value: nil, VariationType: "SdkDefault", Timestamp: 0, TrackEvents: false, Failed: true,
-		ErrorCode: flagdef.ErrorCodeTargetingKeyMissing, ErrorDetails: "Error: Empty targeting key", Reason: flagdef.ReasonError,
-		Metadata: nil, SegmentStatus: segment.Status(0),
+		Value:         nil,
+		VariationType: "SdkDefault",
+		Timestamp:     0,
+		TrackEvents:   false,
+		Failed:        true,
+		ErrorCode:     flagdef.ErrorCodeTargetingKeyMissing,
+		ErrorDetails:  "Error: Empty targeting key",
+		Reason:        flagdef.ReasonError,
+		Metadata:      nil,
+		SegmentStatus: segment.Status(0),
 	})
 
 	return all
@@ -52,8 +59,8 @@ func TestAllFlags_GeneralErrorDetails(t *testing.T) {
 
 	tests := []struct {
 		name        string
-		options     []semaphore.Option
 		wantGeneral string
+		options     []semaphore.Option
 	}{
 		{name: "not exposed", wantGeneral: `"errorDetails":"Error while evaluating the flag: general"`},
 		{

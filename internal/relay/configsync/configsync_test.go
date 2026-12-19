@@ -211,7 +211,8 @@ func TestGateWaitsForTheNextSlot(t *testing.T) {
 	assert.EqualValues(t, 2, refresher.calls.Load())
 }
 
-// The interval between two checks is the one the gate was given (server.configSync.minInterval); zero keeps the default.
+// The interval between two checks is the one the gate was given (server.configSync.minInterval); zero keeps the
+// default.
 func TestGateWithMinInterval(t *testing.T) {
 	t.Parallel()
 
