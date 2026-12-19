@@ -128,11 +128,22 @@ func (h *CollectEvalData) Handle(ctx context.Context, input *CollectEvalDataInpu
 	// dropped and counted, and the answer is the same whether a flag exists or not
 	filter := newPublicFilter(flagset)
 
+	// a flag set that takes the events of a request with one hand-off gets them staged in a batch, handed over once
+	var staged *stagedEvents
+	if batcher, ok := flagset.Capabilities().Events.(service.BatchEventAcceptor); ok {
+		staged = &stagedEvents{acceptor: batcher, batch: make([]exporter.ExportableEvent, 0, len(events))}
+	}
+
 	for i := range events {
 		// Check if context is cancelled before processing each event, to avoid
 		// long delays on large payloads.
 		select {
 		case <-ctx.Done():
+			// the events before this one were taken: they reach the exporters, as they do one by one
+			tracked, evaluated, _ := staged.hand()
+			counterTracking += tracked
+			counterEvaluation += evaluated
+
 			err := fmt.Errorf("context cancelled after processing %d/%d events: %w",
 				i, len(events), ctx.Err())
 			span.SetAttributes(
@@ -148,13 +159,24 @@ func (h *CollectEvalData) Handle(ctx context.Context, input *CollectEvalDataInpu
 			// all good, keep going
 		}
 
-		done := collectOne(flagset, filter, &events[i], meta, tells)
+		var done eventCounts
+		if staged != nil {
+			done = staged.stage(filter, &events[i], meta)
+		} else {
+			done = collectOne(flagset, filter, &events[i], meta, tells)
+		}
+
 		counterTracking += done.tracked
 		counterEvaluation += done.evaluated
 		notIngested += done.refused
 		invalid += done.invalid
 		millis += done.millis
 	}
+
+	tracked, evaluated, refused := staged.hand()
+	counterTracking += tracked
+	counterEvaluation += evaluated
+	notIngested += refused
 
 	if (invalid > 0 || millis > 0) && h.logEnabled.On(ctx, slog.LevelDebug) {
 		requestlog.From(ctx).LogAttrs(ctx, slog.LevelDebug, "events of the collector that were not taken as they were",
@@ -248,6 +270,69 @@ func collectFeature(
 	}
 
 	return eventCounts{evaluated: 1, millis: event.millis}
+}
+
+// stagedEvents are the events of one request that a flag set takes with one hand-off ([service.BatchEventAcceptor]): the
+// request converts them in order, and hands them over once, so that the queue to the exporters is entered once per request
+// and not once per event.
+type stagedEvents struct {
+	acceptor service.BatchEventAcceptor
+	batch    []exporter.ExportableEvent
+}
+
+// stage converts the event like [collectOne] does and keeps it for the hand-off. The flag set tells (it accepts events
+// one by one in the same way), so an event that could not be converted counts as not ingested.
+func (st *stagedEvents) stage(filter *publicFilter, event *collectedEvent, meta exporter.FeatureEventMetadata) eventCounts {
+	if event.isTracking {
+		if event.tracking == nil {
+			return eventCounts{refused: 1, invalid: 1}
+		}
+
+		st.batch = append(st.batch, event.tracking)
+
+		return eventCounts{millis: event.millis}
+	}
+
+	if filter.refuses(event.flagKey) {
+		return eventCounts{refused: 1}
+	}
+
+	if event.feature == nil {
+		return eventCounts{refused: 1, invalid: 1}
+	}
+
+	if meta != nil {
+		event.feature.Metadata = meta
+	}
+
+	st.batch = append(st.batch, event.feature)
+
+	return eventCounts{millis: event.millis}
+}
+
+// hand gives the staged events to the flag set and counts what became of them: the ones that were accepted by kind, and
+// the ones that were not. It works on a nil value too, which holds nothing.
+func (st *stagedEvents) hand() (tracked, evaluated, refused int) {
+	if st == nil || len(st.batch) == 0 {
+		return 0, 0, 0
+	}
+
+	st.acceptor.AcceptEventBatch(st.batch)
+
+	for _, event := range st.batch {
+		switch event.(type) {
+		case *exporter.TrackingEvent:
+			tracked++
+		case *exporter.FeatureEvent:
+			evaluated++
+		default:
+			refused++
+		}
+	}
+
+	st.batch = nil // the dispatcher owns the slice from the hand-off
+
+	return tracked, evaluated, refused
 }
 
 func boolToInt(b bool) int {

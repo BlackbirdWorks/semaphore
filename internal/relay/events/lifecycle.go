@@ -415,8 +415,9 @@ func (d *Dispatcher) Shutdown(ctx context.Context) (ShutdownReport, error) {
 	// without workers (never started) the channel still holds its events
 	for {
 		select {
-		case <-d.queue:
-			d.dropShutdown.Add(1)
+		case entry := <-d.queue:
+			d.queued.Add(-int64(entry.count))
+			d.dropShutdown.Add(uint64(entry.count))
 
 			continue
 		default:
@@ -458,7 +459,7 @@ func (d *Dispatcher) Shutdown(ctx context.Context) (ShutdownReport, error) {
 func (d *Dispatcher) abort(ctx context.Context) {
 	if d.aborted.CompareAndSwap(false, true) {
 		d.cfg.Logger.LogAttrs(ctx, slog.LevelWarn, "the shutdown deadline passed: the events still queued are dropped",
-			slog.Int("queued", len(d.queue)))
+			slog.Int64("queued", d.queued.Load()))
 	}
 }
 

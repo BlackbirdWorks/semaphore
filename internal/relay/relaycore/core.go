@@ -321,6 +321,12 @@ func (c *Core) Collect(event events.Event) bool { return c.events.Collect(event)
 // CollectClient hands an event of the data collector to the exporters: every field of it is the client's.
 func (c *Core) CollectClient(event events.Event) bool { return c.events.CollectClient(event) }
 
+// CollectClientBatch is [Core.CollectClient] for the events of one request, with one hand-off for all of them. It sets
+// every event that was not accepted to nil and returns the number that was.
+func (c *Core) CollectClientBatch(batch []events.Event) int {
+	return c.events.CollectClientBatch(batch)
+}
+
 // DropNotPublic counts the events of a caller without a key that were refused: their flag is not a public one.
 func (c *Core) DropNotPublic(count int) { c.events.DropNotPublic(count) }
 

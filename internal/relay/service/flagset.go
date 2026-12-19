@@ -142,6 +142,15 @@ type EventAcceptor interface {
 	AcceptTrackingEventData(event *exporter.TrackingEvent) bool
 }
 
+// BatchEventAcceptor is an [EventAcceptor] that takes the events of one request with one hand-off. It sets every event
+// it did not accept to nil in the slice and returns the number it accepted. The caller does not change the slice
+// afterwards.
+type BatchEventAcceptor interface {
+	EventAcceptor
+	// AcceptEventBatch hands the events (feature and tracking) to the exporters.
+	AcceptEventBatch(batch []exporter.ExportableEvent) int
+}
+
 // FlagChanger is a [FlagSet] that keeps the hashes of its flags: the flag change endpoint answers with them and never
 // encodes a flag itself, so a flag set that does not implement it cannot answer the endpoint. The hashes are computed
 // once for the flag set, by the first call. The returned map is shared: the caller only reads it.

@@ -61,8 +61,10 @@ type Adapter struct {
 	collect func(events.Event) bool
 	// collectClient is collect for the events of the data collector.
 	collectClient func(events.Event) bool
-	drop          func(int)
-	refresh       func(context.Context) (relaycore.RefreshResult, error)
+	// collectBatch is collectClient for the events of one request with one hand-off, or nil.
+	collectBatch func([]events.Event) int
+	drop         func(int)
+	refresh      func(context.Context) (relaycore.RefreshResult, error)
 	// table is the flag set views of the runtime that was last served: a view is made once per flag set, so
 	// resolving a key does not allocate.
 	table atomic.Pointer[viewTable]
@@ -104,6 +106,10 @@ func NewAdapter(src Source) *Adapter {
 	// store before the registration is the runtime the table is made from, and a store after it reaches the function.
 	// The adapter lives as long as the holder of its core and the holder has no way to unregister, so it is never
 	// released earlier (no code closes an adapter; the adapters of the tests live with their core).
+	if batcher, ok := src.(interface{ CollectClientBatch([]events.Event) int }); ok {
+		adapter.collectBatch = batcher.CollectClientBatch
+	}
+
 	adapter.holder.OnStore(func(stored *flagruntime.Runtime) { adapter.views(stored) })
 	adapter.views(adapter.holder.Load())
 
@@ -515,6 +521,26 @@ func (v *view) CollectEventData(event *exporter.FeatureEvent) {
 // AcceptEventData hands the event to the exporters and reports whether their queue took it.
 func (v *view) AcceptEventData(event *exporter.FeatureEvent) bool {
 	return v.adapter.collectClient(event)
+}
+
+// AcceptEventBatch hands the events of one request to the exporters, see [service.BatchEventAcceptor]. A core without a
+// batch hand-off takes them one by one.
+func (v *view) AcceptEventBatch(batch []exporter.ExportableEvent) int {
+	if v.adapter.collectBatch != nil {
+		return v.adapter.collectBatch(batch)
+	}
+
+	taken := 0
+
+	for i, event := range batch {
+		if v.adapter.collectClient(event) {
+			taken++
+		} else {
+			batch[i] = nil
+		}
+	}
+
+	return taken
 }
 
 // AcceptTrackingEventData hands the event to the exporters of event type tracking and reports whether their queue took

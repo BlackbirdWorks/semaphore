@@ -23,6 +23,9 @@ const (
 	DefaultQueueSize = 65536
 	// DefaultBatchSize is the largest batch a worker or an exporter hands over at once.
 	DefaultBatchSize = 256
+
+	// maxKeptBatch is how many batch sizes of room a worker keeps after a large request.
+	maxKeptBatch = 4
 	// DefaultHandoffSize is the capacity of the hand-off of each exporter, in events.
 	DefaultHandoffSize = 16384
 	// DefaultDrainTimeout is the deadline of the drain of a replaced or removed exporter.
@@ -118,8 +121,8 @@ func (c *DispatcherConfig) defaults() {
 // readers race and an exporter would see the events of one user out of order. The worker only moves pointers: a
 // second one measured no gain.
 type Dispatcher struct {
-	// queue is the one bounded event channel.
-	queue chan Event
+	// queue is the one event channel; its bound is counted in events, see queued.
+	queue chan queuedEvents
 	state atomic.Pointer[dispatchState]
 	// names is the table of the exporter names ever used; its entries keep the counters across reloads. It is
 	// replaced (copy on write) under lifecycle, read without a lock.
@@ -149,7 +152,9 @@ type Dispatcher struct {
 	// lifecycle serialises Start, the swap of Apply and Shutdown. It is never held while waiting for a drain.
 	lifecycle sync.Mutex
 	closed    atomic.Bool
-	aborted   atomic.Bool
+	// queued is the number of events the queue holds or has been given room for: the bound of the queue counts events.
+	queued  atomic.Int64
+	aborted atomic.Bool
 	// activeFeature and activeTracking are the numbers of exporters of each event type in the set: with none for the
 	// type of an event, Collect returns at once and the event takes no place in the queue.
 	activeFeature  atomic.Int64
@@ -172,7 +177,7 @@ func NewDispatcher(config *DispatcherConfig) *Dispatcher {
 
 	disp := &Dispatcher{
 		cfg:     cfg,
-		queue:   make(chan Event, cfg.QueueSize),
+		queue:   make(chan queuedEvents, cfg.QueueSize),
 		stop:    make(chan struct{}),
 		started: make(chan struct{}),
 		done:    make(chan struct{}),
@@ -270,7 +275,7 @@ func (d *Dispatcher) Status() Status {
 	out := Status{
 		Queue: QueueStatus{
 			Capacity: cap(d.queue),
-			Length:   len(d.queue),
+			Length:   int(d.queued.Load()),
 			Accepted: d.accepted.Load(),
 			Dropped: Drops{
 				QueueFull:  d.dropFull.Load(),
@@ -408,8 +413,8 @@ func (d *Dispatcher) worker(ctx context.Context) {
 
 	for {
 		select {
-		case event := <-d.queue:
-			batch = append(batch[:0], event)
+		case entry := <-d.queue:
+			batch = d.appendEntry(batch[:0], entry)
 		case <-d.stop:
 			for {
 				batch = d.fill(batch[:0])
@@ -426,6 +431,11 @@ func (d *Dispatcher) worker(ctx context.Context) {
 		batch = d.fill(batch)
 		d.deliverGuarded(ctx, batch)
 		clear(batch)
+
+		// the entry of a large request grew the batch: the worker does not keep that room
+		if cap(batch) > maxKeptBatch*d.cfg.BatchSize {
+			batch = make([]Event, 0, d.cfg.BatchSize)
+		}
 	}
 }
 
@@ -442,8 +452,8 @@ func (d *Dispatcher) deliverGuarded(ctx context.Context, batch []Event) {
 func (d *Dispatcher) fill(batch []Event) []Event {
 	for len(batch) < d.cfg.BatchSize {
 		select {
-		case event := <-d.queue:
-			batch = append(batch, event)
+		case entry := <-d.queue:
+			batch = d.appendEntry(batch, entry)
 		default:
 			return batch
 		}
@@ -520,6 +530,33 @@ func (e *nameEntry) usageLost() int64 {
 	return lost
 }
 
+// queuedEvents is one entry of the queue: one event, or the events of one batch (see [Dispatcher.CollectClientBatch])
+// of which the nil ones were refused. count is the number of events the entry holds, the number the queue bound counts.
+type queuedEvents struct {
+	one   Event
+	many  []Event
+	count int
+}
+
+// reserve takes room for up to want events under the bound of the queue, which counts events, not entries, and returns
+// how many it took.
+func (d *Dispatcher) reserve(want int) int {
+	limit := int64(d.cfg.QueueSize)
+
+	for {
+		held := d.queued.Load()
+
+		take := min(int64(want), limit-held)
+		if take <= 0 {
+			return 0
+		}
+
+		if d.queued.CompareAndSwap(held, held+take) {
+			return int(take)
+		}
+	}
+}
+
 // admit queues the event when the check of its bounds passes.
 func (d *Dispatcher) admit(event Event, within func(exporter.ExportableEvent) bool) bool {
 	if d.exportersFor(event).Load() == 0 {
@@ -541,16 +578,93 @@ func (d *Dispatcher) admit(event Event, within func(exporter.ExportableEvent) bo
 		return false
 	}
 
-	select {
-	case d.queue <- event:
-		d.inflight.Add(-1)
-		d.accepted.Add(1)
-
-		return true
-	default:
+	if d.reserve(1) == 0 {
 		d.inflight.Add(-1)
 		d.dropFull.Add(1)
 
 		return false
 	}
+
+	d.queue <- queuedEvents{one: event, count: 1}
+
+	d.inflight.Add(-1)
+	d.accepted.Add(1)
+
+	return true
+}
+
+// CollectClientBatch is [Dispatcher.CollectClient] for the events of one request: one hand-off to the worker for all of
+// them, in place of one per event. The bound and the counters count events: an event that no exporter takes is not
+// counted, one over its bounds counts as oversized, and when the queue has room for only some of the events the others
+// count as dropped with the reason queue_full, from the end of the batch. It sets every event that was not queued to
+// nil, and returns the number that was. The caller must not change the slice after the call.
+func (d *Dispatcher) CollectClientBatch(batch []Event) int {
+	eligible := 0
+
+	for i, event := range batch {
+		switch {
+		case event == nil, d.exportersFor(event).Load() == 0:
+			batch[i] = nil
+		case !exporter.WithinClientBounds(event):
+			d.dropOversized.Add(1)
+
+			batch[i] = nil
+		default:
+			eligible++
+		}
+	}
+
+	if eligible == 0 {
+		return 0
+	}
+
+	d.inflight.Add(1)
+	defer d.inflight.Add(-1)
+
+	if d.closed.Load() {
+		d.dropShutdown.Add(uint64(eligible))
+		clear(batch)
+
+		return 0
+	}
+
+	take := d.reserve(eligible)
+
+	if refused := eligible - take; refused > 0 {
+		d.dropFull.Add(uint64(refused))
+
+		for i := len(batch) - 1; i >= 0 && refused > 0; i-- {
+			if batch[i] != nil {
+				batch[i] = nil
+				refused--
+			}
+		}
+	}
+
+	if take == 0 {
+		return 0
+	}
+
+	d.queue <- queuedEvents{many: batch, count: take}
+
+	d.accepted.Add(uint64(take))
+
+	return take
+}
+
+// appendEntry appends the events of the entry to the batch and gives back the room it held.
+func (d *Dispatcher) appendEntry(batch []Event, entry queuedEvents) []Event {
+	d.queued.Add(-int64(entry.count))
+
+	if entry.many == nil {
+		return append(batch, entry.one)
+	}
+
+	for _, event := range entry.many {
+		if event != nil {
+			batch = append(batch, event)
+		}
+	}
+
+	return batch
 }
