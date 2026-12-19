@@ -270,6 +270,7 @@ func drain(r io.Reader) ([]byte, error) {
 		firstChunk = 512
 		firstNext  = 256
 		spareShare = 16
+		growthDiv  = 2
 	)
 
 	chunk := make([]byte, 0, firstChunk)
@@ -285,9 +286,10 @@ func drain(r io.Reader) ([]byte, error) {
 		chunk = chunk[:len(chunk)+got]
 
 		if err != nil {
-			if err == io.EOF {
+			switch err {
+			case io.EOF:
 				err = nil
-			} else {
+			default:
 				err = readFailure(err)
 			}
 
@@ -302,7 +304,7 @@ func drain(r io.Reader) ([]byte, error) {
 			full = append(full, chunk)
 			total += len(chunk)
 			chunk = make([]byte, 0, next)
-			next += next / 2
+			next += next / growthDiv
 		}
 	}
 }

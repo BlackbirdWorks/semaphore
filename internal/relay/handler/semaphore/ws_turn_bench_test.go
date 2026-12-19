@@ -7,6 +7,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
@@ -29,9 +31,9 @@ func BenchmarkWSBroadcast(b *testing.B) {
 		start := time.Now()
 		for received.Load() < target {
 			// a plain comparison: an assertion call allocates on every spin and the spins would be counted as the
-			// allocations of the broadcast
+			// allocations of the broadcast, so the assertion is made only when the wait is over
 			if time.Since(start) >= 30*time.Second {
-				b.Fatal("a broadcast did not reach every client")
+				require.Fail(b, "a broadcast did not reach every client")
 			}
 
 			runtime.Gosched()

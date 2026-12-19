@@ -1,5 +1,5 @@
-// Package failwriter is a response writer for tests whose body writes fail after the status was accepted. It is a package
-// of its own so that a test that needs only this writer does not link the heavy test servers of testhelpers.
+// Package failwriter is a response writer for tests whose body writes fail after the status was accepted. It is a
+// package of its own so that a test that needs only this writer does not link the heavy test servers of testhelpers.
 package failwriter
 
 import (
