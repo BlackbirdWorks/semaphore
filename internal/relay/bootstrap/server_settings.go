@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/invopop/jsonschema"
+
+	"github.com/blackbirdworks/semaphore/internal/relay/configsync"
 )
 
 // The paths of the settings of the server that are checked together.
@@ -59,6 +61,8 @@ const (
 	pathStreamsMx  = "server.streams.reconnectMax"
 	// pathCollectorMaxEvents is the path of the limit of events per request of the data collector.
 	pathCollectorMaxEvents = "server.collector.maxEvents"
+	// pathConfigSyncMin is the path of the shortest time between two checks that clients start.
+	pathConfigSyncMin = "server.configSync.minInterval"
 )
 
 // ValidateFlags are the limits of the body of POST /admin/v1/flags/validate, by format.
@@ -112,7 +116,33 @@ func (v *validator) serverSettings() {
 	}
 
 	v.collector(&server.Collector)
+	v.configSync()
 	v.evaluation(&server.Evaluation)
+}
+
+// configSync checks the interval of the checks that clients start: not shorter than a second, not longer than the wait
+// of a request ([configsync.Wait]: a request that joins the next check gives up after it, and nobody would start the
+// check), and not longer than the poll interval of the flag sets (a client that waits longer than the poll would not
+// be served by it).
+func (v *validator) configSync() {
+	minInterval := v.cfg.Server.ConfigSync.MinInterval
+	if minInterval == nil {
+		return
+	}
+
+	if time.Duration(*minInterval) < MinPollInterval {
+		v.failf(pathConfigSyncMin, ErrInvalidValue, "expected at least %s", MinPollInterval)
+	}
+
+	if time.Duration(*minInterval) > configsync.Wait {
+		v.failf(pathConfigSyncMin, ErrInvalidValue, "expected at most %s, the longest a request waits for a check",
+			configsync.Wait)
+	}
+
+	sets := v.cfg.FlagSets
+	if sets != nil && sets.PollInterval != nil && *minInterval > *sets.PollInterval {
+		v.failf(pathConfigSyncMin, ErrInvalidValue, "expected at most flagSets.pollInterval (%s)", sets.PollInterval)
+	}
 }
 
 // collector checks the limits of the data collector.

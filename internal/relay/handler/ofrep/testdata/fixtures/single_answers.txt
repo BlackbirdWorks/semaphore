@@ -721,12 +721,12 @@ body: "{\"errorCode\":\"GENERAL\",\"errorDetails\":\"Error while evaluating the 
 ## refusal/invalid-json
 status: 400
 header Content-Type: application/json
-body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=jsontext: unexpected EOF within \\\"/context\\\" after offset 11\",\"reason\":\"ERROR\",\"key\":\"f\"}\n"
+body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request\",\"reason\":\"ERROR\",\"key\":\"f\"}\n"
 
 ## refusal/wrong-type
 status: 400
 header Content-Type: application/json
-body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=json: cannot unmarshal JSON array into Go map[string]interface {} within \\\"/context\\\"\",\"reason\":\"ERROR\",\"key\":\"f\"}\n"
+body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request\",\"reason\":\"ERROR\",\"key\":\"f\"}\n"
 
 ## refusal/no-context
 status: 400

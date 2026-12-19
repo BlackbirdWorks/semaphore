@@ -35,6 +35,39 @@ func WrapHTTPError(code int, err error) *HTTPError {
 	return &HTTPError{Code: code, Message: http.StatusText(code), err: err}
 }
 
+// WrapHTTPErrorMessage is [WrapHTTPError] with a message of its own: the client always gets the message, and the
+// wrapped error (the text of the decoder, of a network read, of a lookup) only at the debug level.
+func WrapHTTPErrorMessage(code int, message string, err error) *HTTPError {
+	return &HTTPError{Code: code, Message: message, err: err}
+}
+
+// ErrorText is the text of err that a body that carries a free text (an errorDetails) may send. At the debug level it
+// is the whole text of the error. Otherwise it is the text without the error that an [HTTPError] wraps: the code and
+// the message, the same as before the wrapped error was added. An error that is not an HTTPError has no text that is
+// known to be safe, so it gives the text of its status.
+func ErrorText(err error, exposeError bool) string {
+	if exposeError {
+		return err.Error()
+	}
+
+	if httpErr, ok := errors.AsType[*HTTPError](err); ok {
+		if httpErr.err == nil {
+			return err.Error()
+		}
+
+		message := httpErr.Message
+		if message == "" {
+			message = http.StatusText(httpErr.Code)
+		}
+
+		return fmt.Sprintf("code=%d, message=%v", httpErr.Code, message)
+	}
+
+	code, _ := ErrorResponse(err, false)
+
+	return http.StatusText(code)
+}
+
 // WithCause records the error that made the response, for [errors.Is] and [errors.As]: unlike the wrapped error of
 // [WrapHTTPError], it is never sent in the body.
 func (e *HTTPError) WithCause(cause error) *HTTPError {

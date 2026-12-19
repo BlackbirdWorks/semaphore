@@ -84,7 +84,7 @@ func (h *FlagChangeAPICtrl) Handle(ctx context.Context, in *FlagChangeInput) (*F
 		if bodyErr != nil {
 			return nil, fmt.Errorf(
 				"reading the flag change: %w",
-				helper.NewHTTPError(http.StatusInternalServerError, bodyErr.Error()),
+				helper.WrapHTTPError(http.StatusInternalServerError, bodyErr),
 			)
 		}
 
@@ -97,7 +97,7 @@ func (h *FlagChangeAPICtrl) Handle(ctx context.Context, in *FlagChangeInput) (*F
 	if err != nil {
 		return nil, fmt.Errorf(
 			"reading the flag change: %w",
-			helper.NewHTTPError(http.StatusInternalServerError, err.Error()),
+			helper.WrapHTTPError(http.StatusInternalServerError, err),
 		)
 	}
 

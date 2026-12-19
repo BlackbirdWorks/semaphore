@@ -12,6 +12,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -716,10 +717,17 @@ type behindResolver struct {
 	refreshes atomic.Int64
 	// removed makes the check load a generation that grants no flag set to the key
 	removed bool
+	// keep makes the check change nothing: only the count moves (a test that reads the flag set from many goroutines)
+	keep bool
 }
 
 func (b *behindResolver) Refresh(ctx context.Context) (service.RefreshOutcome, error) {
 	b.refreshes.Add(1)
+
+	if b.keep {
+		return service.RefreshOutcome{}, nil
+	}
+
 	b.Set = b.fresh
 
 	if b.removed {
@@ -755,6 +763,102 @@ func newBehindResolver(t *testing.T) *behindResolver {
 		fresh:    versionedSet{FlagSet: freshSet, etag: loadedETag},
 		next:     versionedSet{FlagSet: nextSet, etag: nextETag},
 	}
+}
+
+// anonymousScope marks a flag set as the public one: the flag set of a caller without a key.
+type anonymousScope struct{}
+
+func (anonymousScope) IsPublic() bool          { return true }
+func (anonymousScope) HasFlag(string) bool     { return true }
+func (anonymousScope) DropNotPublic(count int) { _ = count }
+
+// publicVersioned is a versioned flag set that is the public one.
+type publicVersioned struct{ versionedSet }
+
+func (p publicVersioned) Capabilities() service.FlagSetCapabilities {
+	capabilities := p.versionedSet.Capabilities()
+	capabilities.Public = anonymousScope{}
+
+	return capabilities
+}
+
+// A caller without a key (the public flag set) starts the flag source check as a caller with a key does: public flag
+// sets work without a key, so a client that was told of a new configuration is not answered from an old one.
+func TestBulkEvaluationAnonymousConfigSync(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		wantValue   string
+		wantRefresh int64
+		public      bool
+	}{
+		{name: "the public flag set", wantValue: valueFresh, wantRefresh: 1, public: true},
+		{name: "a flag set with a key", wantValue: valueFresh, wantRefresh: 1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			resolver := newBehindResolver(t)
+			if tt.public {
+				served, ok := resolver.Set.(versionedSet)
+				require.True(t, ok)
+
+				resolver.Set = publicVersioned{versionedSet: served}
+			}
+
+			ctrl := ofrep.NewOFREPEvaluate(resolver, &metric.Metrics{}, ofrep.EventStream{}, runningGate(t))
+
+			rec, err := bulkRequest(t, &ctrl, "?flagConfigEtag=made-up")
+			require.NoError(t, err)
+			assert.Contains(t, rec.Body.String(), tt.wantValue)
+			assert.Equal(t, tt.wantRefresh, resolver.refreshes.Load())
+		})
+	}
+}
+
+// Callers that name a new configuration each (keyless, the public flag set) share the one gate: the checks they start
+// are at least the interval apart, however many requests there are.
+func TestBulkEvaluationAnonymousConfigSync_SharedGate(t *testing.T) {
+	t.Parallel()
+
+	const requests = 1000
+
+	resolver := newBehindResolver(t)
+	resolver.keep = true
+
+	served, ok := resolver.Set.(versionedSet)
+	require.True(t, ok)
+
+	resolver.Set = publicVersioned{versionedSet: served}
+
+	gate, elapsed := simulatedGate(t)
+	ctrl := ofrep.NewOFREPEvaluate(resolver, &metric.Metrics{}, ofrep.EventStream{}, ofrep.WithConfigGate(gate))
+
+	var group sync.WaitGroup
+
+	statuses := make([]int, requests)
+
+	for i := range requests {
+		group.Go(func() {
+			rec, _ := bulkRequest(t, &ctrl, "?flagConfigEtag=made-up-"+strconv.Itoa(i))
+			statuses[i] = rec.Code
+		})
+	}
+
+	group.Wait()
+
+	for _, status := range statuses {
+		require.Equal(t, http.StatusOK, status)
+	}
+
+	checks := resolver.refreshes.Load()
+	assert.GreaterOrEqual(t, checks, int64(1))
+	assert.LessOrEqual(t, checks, int64(elapsed()/configsync.MinInterval)+1,
+		"at most one check per interval of the gate, whoever asks")
+	assert.Less(t, checks, int64(requests))
 }
 
 func TestBulkEvaluationNamesAConfiguration(t *testing.T) {

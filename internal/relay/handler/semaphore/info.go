@@ -31,7 +31,7 @@ func (h *Info) Handle(_ context.Context, _ *struct{}) (*InfoOutput, error) {
 	if err != nil {
 		return nil, fmt.Errorf(
 			"getting the information of the relay proxy: %w",
-			helper.NewHTTPError(http.StatusInternalServerError, err.Error()),
+			helper.WrapHTTPError(http.StatusInternalServerError, err),
 		)
 	}
 

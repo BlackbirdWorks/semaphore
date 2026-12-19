@@ -75,7 +75,7 @@ func TestBadKey(t *testing.T) {
 		},
 		{name: "no key reaches the public flags", wantStatus: http.StatusOK},
 		{
-			name: "wrong plain key is refused beside public flags", header: xAPIKey, value: "wrong-key",
+			name: "wrong plain key is refused beside public flags", header: xAPIKey, value: badPlainKey,
 			wantStatus: http.StatusUnauthorized, wantBody: badKeyRefused,
 		},
 		{

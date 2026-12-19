@@ -651,9 +651,9 @@ func TestWebsocketFlagChangeWithFlagsets(t *testing.T) {
 		want   int
 	}{
 		{
-			name:   "key not associated to a flagset",
+			name:   "admin key (no key of a client route)",
 			apiKey: testsecret.Decode("YWRtaW4tYXBpLWtleQ=="),
-			want:   http.StatusBadRequest,
+			want:   http.StatusUnauthorized,
 		},
 		{name: "unknown key", apiKey: testsecret.Decode("dW5rbm93bi1hcGkta2V5"), want: http.StatusUnauthorized},
 	}

@@ -49,6 +49,11 @@ type EvaluateCtrl struct {
 	eventStream     EventStream
 	// maxBodyBytes is the largest request body, set by [NewOFREPEvaluate].
 	maxBodyBytes int64
+	// allowContextDateTime keeps the currentDateTime that a client sends in its context (server.allowContextDateTime).
+	allowContextDateTime bool
+	// exposeErrors puts the text of the errors of reading a request in the answers (the debug level); off, an answer
+	// holds no text of the decoder, of a read or of a bucketing key path.
+	exposeErrors bool
 	// legacyMetadataOnly drops MetadataCacheable, LegacyMetadataCacheable is always sent.
 	legacyMetadataOnly bool
 }
@@ -81,6 +86,19 @@ func WithBulkTagMemo(size int) Option {
 // code INVALID_CONTEXT (the pinned OFREP document has no 413). Zero or less is [helper.DefaultEvaluationMaxBodyBytes].
 func WithMaxBodyBytes(limit int64) Option {
 	return func(h *EvaluateCtrl) { h.maxBodyBytes = limit }
+}
+
+// WithAllowContextDateTime lets the currentDateTime of the context of a request move the clock of its evaluation. Off
+// by default: a caller must not be able to open a scheduled rollout early.
+func WithAllowContextDateTime(allow bool) Option {
+	return func(h *EvaluateCtrl) { h.allowContextDateTime = allow }
+}
+
+// WithExposeErrors sets whether the answers carry the text of the errors of reading the request and of the
+// evaluation (the debug level of the server). It is off by default: the text of a network read or of a bucketing key
+// path is internal.
+func WithExposeErrors(expose bool) Option {
+	return func(h *EvaluateCtrl) { h.exposeErrors = expose }
 }
 
 // WithLegacyMetadataOnly stops the controller from adding the Semaphore metadata keys
@@ -134,9 +152,11 @@ func (h *EvaluateCtrl) EvaluateResolved(w http.ResponseWriter, r *http.Request, 
 		return writeJSON(
 			w,
 			http.StatusBadRequest,
-			NewEvaluateError(flagKey, flagdef.ErrorCodeInvalidContext, err.Error()),
+			NewEvaluateError(flagKey, flagdef.ErrorCodeInvalidContext, h.requestErrorDetails(err)),
 		)
 	}
+
+	helper.StripContextDateTime(h.allowContextDateTime, reqBody.Context)
 
 	validateErr := assertOFREPEvaluateRequest(&reqBody)
 	if validateErr != nil {
@@ -218,8 +238,10 @@ func (h *EvaluateCtrl) BulkEvaluateResolved(w http.ResponseWriter, r *http.Reque
 
 	request, err := bindOFREPRequest(w, r, h.maxBodyBytes)
 	if err != nil {
-		return writeJSON(w, http.StatusBadRequest, NewOFREPCommonError("INVALID_CONTEXT", err.Error()))
+		return writeJSON(w, http.StatusBadRequest, NewOFREPCommonError("INVALID_CONTEXT", h.requestErrorDetails(err)))
 	}
+
+	helper.StripContextDateTime(h.allowContextDateTime, request.Context)
 
 	validateErr := assertOFREPEvaluateRequest(&request)
 	if validateErr != nil {
@@ -239,7 +261,7 @@ func (h *EvaluateCtrl) BulkEvaluateResolved(w http.ResponseWriter, r *http.Reque
 		return fmt.Errorf("getting the flag set of the bulk evaluation: %w", flagSetError(httpErr))
 	}
 
-	if target, named := configsync.FromRequest(r); named && h.behind(flagset, target) {
+	if target, named := configsync.FromRequest(r); named && behind(flagset, target) {
 		// whatever the check finds, and even when the wait ends first, the request is answered from the runtime the
 		// relay serves now: a key that the new generation removed gets the answer a new request would get
 		h.checkFlagSources(ctx)
@@ -539,7 +561,7 @@ func (h *EvaluateCtrl) bulkItem(
 		Variant:      variant,
 		Metadata:     metadata,
 		ErrorCode:    val.ErrorCode,
-		ErrorDetails: val.ErrorDetails,
+		ErrorDetails: h.bulkErrorDetails(key, val),
 		Relay:        relay,
 	}
 }
@@ -632,7 +654,7 @@ func (h *EvaluateCtrl) countBulk(flagset service.FlagSet, keys []string) {
 // behind reports whether the flag set serves another configuration than the one the request names (the
 // flagConfigEtag and flagConfigLastModified parameters): a client that was told of a newer configuration must not be
 // answered from an older one.
-func (*EvaluateCtrl) behind(flagset service.FlagSet, target configsync.Target) bool {
+func behind(flagset service.FlagSet, target configsync.Target) bool {
 	versioned := flagset.Capabilities().Versioned
 
 	return versioned != nil && target.Behind(versioned)
@@ -844,4 +866,20 @@ func withBulkKeys(val *flagstate.FlagState, defaultRule bool) map[string]any {
 	}
 
 	return metadata
+}
+
+// bulkErrorDetails is the errorDetails of an entry of a bulk evaluation: [helper.EvaluationErrorDetails], the one rule
+// of the routes that answer the state of an evaluation.
+func (h *EvaluateCtrl) bulkErrorDetails(key string, val *flagstate.FlagState) string {
+	return helper.EvaluationErrorDetails(h.exposeErrors, val.ErrorCode, val.ErrorDetails, key)
+}
+
+// requestErrorDetails is the errorDetails of a request that could not be read: the text of the error at the debug
+// level, else the text that names no internal value (the limit of a body is one: the client may fix it).
+func (h *EvaluateCtrl) requestErrorDetails(err error) string {
+	if errors.Is(err, ErrBodyTooLarge) {
+		return err.Error()
+	}
+
+	return helper.ErrorText(err, h.exposeErrors)
 }

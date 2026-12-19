@@ -770,6 +770,17 @@ func (r *relayRig) evaluate(key string) (int, any) {
 	return status, out.Value
 }
 
+// adminKnown reports whether the ops listener knows the admin key of the tests: a client route answers an admin key
+// as an unknown key (401), so the admin API is the place to ask.
+func (r *relayRig) adminKnown() bool {
+	r.store.t.Helper()
+
+	status, _ := doRequest(r.store.t, http.MethodPost, r.opsURL+"/admin/v1/flags/validate", `{}`,
+		http.Header{headerAPIKey: {adminKey}, headerContentType: {mimeJSON}})
+
+	return status != http.StatusUnauthorized
+}
+
 func TestRunServesAFileStore(t *testing.T) {
 	t.Parallel()
 
@@ -807,7 +818,8 @@ func TestRunReloadsTheBootstrapFile(t *testing.T) {
 	rig := startRelay(t, &rigOptions{})
 	rig.awaitGeneration(1)
 
-	// the admin key is unknown: 401. After the reload it is known: the evaluation API answers 403 to an admin key.
+	// the admin key is unknown: 401. After the reload the admin API of the ops listener accepts it (a client route
+	// answers 401 either way).
 	status, _ := rig.evaluate(adminKey)
 	assert.Equal(t, http.StatusUnauthorized, status)
 
@@ -815,21 +827,18 @@ func TestRunReloadsTheBootstrapFile(t *testing.T) {
 
 	rig.reload <- struct{}{}
 
-	// every applied round is a chance to see the reload: the answer to the admin key turns from 401 to 403
+	// every applied round is a chance to see the reload: the admin API turns from refusing the key to accepting it
 	timeout := time.After(waitBound)
 
-	for status != http.StatusForbidden {
+	for !rig.adminKnown() {
 		select {
-		case res := <-rig.rounds:
-			if res.Outcome == flagruntime.OutcomeApplied {
-				status, _ = rig.evaluate(adminKey)
-			}
+		case <-rig.rounds:
 		case <-timeout:
 			require.FailNow(t, "the reload of the bootstrap file was not applied")
 		}
 	}
 
-	assert.Equal(t, http.StatusForbidden, status)
+	assert.True(t, rig.adminKnown())
 }
 
 func TestRunShutsDownInOrder(t *testing.T) {
@@ -1163,8 +1172,7 @@ func TestReloadWithAnUnresolvedAdminKeyKeepsTheKeys(t *testing.T) {
 	rig := startRelay(t, &rigOptions{extra: "auth:\n  adminKeys: [" + adminKey + "]\n"})
 	rig.awaitGeneration(1)
 
-	status, _ := rig.evaluate(adminKey)
-	require.Equal(t, http.StatusForbidden, status, "the admin key of the file is known")
+	require.True(t, rig.adminKnown(), "the admin key of the file is known")
 
 	rig.writeConfig("auth:\n  adminKeys: [" + otherAdminKey + ", {fromEnv: ADMIN_MISSING}]\n")
 
@@ -1182,10 +1190,9 @@ func TestReloadWithAnUnresolvedAdminKeyKeepsTheKeys(t *testing.T) {
 			assert.Equal(t, flagruntime.CodeInvalidBootstrap, res.Code)
 			assert.NotContains(t, res.Detail, otherAdminKey)
 
-			status, _ = rig.evaluate(adminKey)
-			assert.Equal(t, http.StatusForbidden, status, "the previous admin key still works")
+			assert.True(t, rig.adminKnown(), "the previous admin key still works")
 
-			status, _ = rig.evaluate(otherAdminKey)
+			status, _ := rig.evaluate(otherAdminKey)
 			assert.Equal(t, http.StatusUnauthorized, status, "the key of the rejected file is not known")
 
 			return

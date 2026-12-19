@@ -30,6 +30,10 @@ type FlagEval struct {
 	tracing     tracing.Providers
 	// maxBodyBytes is the largest request body, zero is the default of [helper.BindBody].
 	maxBodyBytes int64
+	// exposeErrors keeps the text of an evaluation error that names internal values (a bucketing key path).
+	exposeErrors bool
+	// allowContextDateTime keeps the currentDateTime that a client sends in its context.
+	allowContextDateTime bool
 }
 
 // NewFlagEval initializes the controller for the /v1/feature/{flagKey}/eval endpoint.
@@ -39,6 +43,9 @@ func NewFlagEval(flagsetMngr service.FlagSetResolver, metrics *metric.Metrics, o
 		metrics:      metrics,
 		tracing:      TracingOf(opts),
 		maxBodyBytes: MaxBodyBytesOf(opts),
+		exposeErrors: ExposeErrorsOf(opts),
+
+		allowContextDateTime: AllowContextDateTimeOf(opts),
 	}
 }
 
@@ -60,6 +67,8 @@ func (h *FlagEval) HandlerResolved(w http.ResponseWriter, r *http.Request, resol
 	if err != nil {
 		return fmt.Errorf("reading the request of the flag evaluation: %w", err)
 	}
+
+	stripContextDate(h.allowContextDateTime, &reqBody.AllFlagRequest)
 
 	// validation that we have a reqBody key
 	assertErr := assertRequest(&reqBody.AllFlagRequest)
@@ -107,6 +116,10 @@ func (h *FlagEval) HandlerResolved(w http.ResponseWriter, r *http.Request, resol
 	helper.SpanFlagAttributes(span, flagset, flagKey, r, flagValue.Metadata)
 
 	flagValue.Metadata = flagstate.WithSegmentStatus(flagValue.Metadata, flagValue.SegmentStatus)
+
+	// the text of the engine can name the configuration of the flag (the path of a bucketing key): see the function
+	flagValue.ErrorDetails = helper.EvaluationErrorDetails(
+		h.exposeErrors, flagValue.ErrorCode, flagValue.ErrorDetails, flagKey)
 
 	// the encoding of the value that the flag set made when it was loaded, in place of the value (the result is the
 	// request's own copy: the flag is not touched)
