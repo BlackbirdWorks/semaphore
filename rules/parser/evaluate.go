@@ -139,45 +139,27 @@ func (e *Evaluator) SegmentTerms() []SegmentTerm {
 // reached is false. When it returns reached false the rule is decided without
 // any membership, and match and err are what Process returns for a rule without segment terms.
 func (e *Evaluator) ProcessUntilSegment(items map[string]any) (bool, bool, error) {
-	src := MapSource(items)
+	var state evalState
 
-	return e.ProcessUntilSegmentSource(&src)
+	state.src.Attrs = items
+
+	return e.runUntilSegment(&state)
 }
 
 // ProcessUntilSegmentSource is ProcessUntilSegment over a Source.
-//
-//nolint:nonamedreturns // recover sets the result
-func (e *Evaluator) ProcessUntilSegmentSource(src *Source) (match, reached bool, retErr error) {
-	defer func() {
-		info := recover()
-		if info != nil {
-			match, reached = false, false
-			retErr = recoveredPanicError{info: info}
-		}
-	}()
-
-	if e.root == nil {
-		return false, false, errInvalidRule2
+func (e *Evaluator) ProcessUntilSegmentSource(src *Source) (bool, bool, error) {
+	if src == nil {
+		return false, false, e.nilSourceError(nil, false)
 	}
 
-	state := evalState{src: *src}
-	defer src.keepKeyBox(&state)
+	var state evalState
 
-	state.stack.Reserve(e.spill)
+	state.src = *src
 
-	result := e.root.evalToSegment(&state)
+	match, reached, err := e.runUntilSegment(&state)
+	src.keepKeyBox(&state)
 
-	// an error met before the first segment term ends the pass: the rule fails as it does without segments, and
-	// nothing is looked up
-	if state.err != nil {
-		return false, false, state.err
-	}
-
-	if state.reached {
-		return false, true, nil
-	}
-
-	return result, false, nil
+	return match, reached, err
 }
 
 // ProcessSegments is the second pass of a rule with segment terms: states[i] is the membership for
@@ -186,43 +168,27 @@ func (e *Evaluator) ProcessUntilSegmentSource(src *Source) (match, reached bool,
 // earlier term, and an error of such an operand is the error of the rule. Like Process, it is safe for concurrent
 // use and it never modifies items or states.
 func (e *Evaluator) ProcessSegments(items map[string]any, states []SegmentState) (Match, error) {
-	src := MapSource(items)
+	var state evalState
 
-	return e.ProcessSegmentsSource(&src, states)
+	state.src.Attrs = items
+
+	return e.runSegments(&state, states)
 }
 
 // ProcessSegmentsSource is ProcessSegments over a Source.
-//
-//nolint:nonamedreturns // recover sets the result
-func (e *Evaluator) ProcessSegmentsSource(src *Source, states []SegmentState) (ret Match, retErr error) {
-	defer func() {
-		info := recover()
-		if info != nil {
-			retErr = recoveredPanicError{info: info}
-			ret = MatchUnknown
-		}
-	}()
-
-	if len(states) != len(e.terms) {
-		return MatchUnknown, fmt.Errorf("%w: got %d, want %d", ErrSegmentStates, len(states), len(e.terms))
+func (e *Evaluator) ProcessSegmentsSource(src *Source, states []SegmentState) (Match, error) {
+	if src == nil {
+		return MatchUnknown, e.nilSourceError(states, true)
 	}
 
-	if e.root == nil {
-		return MatchUnknown, errInvalidRule2
-	}
+	var state evalState
 
-	state := evalState{src: *src}
-	defer src.keepKeyBox(&state)
+	state.src = *src
 
-	state.stack.Reserve(e.spill)
+	match, err := e.runSegments(&state, states)
+	src.keepKeyBox(&state)
 
-	result := e.root.evalMatch(&state, states)
-
-	if state.err != nil {
-		return MatchUnknown, state.err
-	}
-
-	return result, nil
+	return match, err
 }
 
 type parsedRule struct {
@@ -306,17 +272,23 @@ func stoppable(action func() error) error {
 // Process evaluates items against the rule. It builds no debug error: a term whose attribute is missing or has
 // the wrong type is false, and the evaluation makes no allocation for it. Use [Evaluator.ProcessDebug] to know why.
 func (e *Evaluator) Process(items map[string]any) (bool, error) {
-	src := MapSource(items)
+	var st evalState
 
-	return e.ProcessSource(&src)
+	st.src.Attrs = items
+
+	return e.run(&st)
 }
 
 // ProcessSource is Process over a Source: the attributes are read where they are, with no map built for the call.
 func (e *Evaluator) ProcessSource(src *Source) (bool, error) {
-	st := evalState{src: *src}
-	defer src.keepKeyBox(&st)
+	var st evalState
 
-	return e.run(&st)
+	st.src = *src
+
+	match, err := e.run(&st)
+	src.keepKeyBox(&st)
+
+	return match, err
 }
 
 // ProcessDebug is Process that also returns the debug error of the call: why the last term that failed did (an
@@ -327,11 +299,78 @@ func (e *Evaluator) ProcessSource(src *Source) (bool, error) {
 //
 // The results are the match, the debug error and the error of the evaluation, in that order.
 func (e *Evaluator) ProcessDebug(items map[string]any) (bool, *NestedError, error) {
-	src := MapSource(items)
-	st := evalState{src: src}
-	match, err := e.run(&st)
+	var state evalState
 
-	return match, st.debug.build(), err
+	state.src.Attrs = items
+
+	match, err := e.run(&state)
+
+	return match, state.debug.build(), err
+}
+
+// runUntilSegment is ProcessUntilSegmentSource over the state of the call.
+//
+//nolint:nonamedreturns // recover sets the result
+func (e *Evaluator) runUntilSegment(state *evalState) (match, reached bool, retErr error) {
+	defer func() {
+		info := recover()
+		if info != nil {
+			match, reached = false, false
+			retErr = recoveredPanicError{info: info}
+		}
+	}()
+
+	if e.root == nil {
+		return false, false, errInvalidRule2
+	}
+
+	state.stack.Reserve(e.spill)
+
+	result := e.root.evalToSegment(state)
+
+	// an error met before the first segment term ends the pass: the rule fails as it does without segments, and
+	// nothing is looked up
+	if state.err != nil {
+		return false, false, state.err
+	}
+
+	if state.reached {
+		return false, true, nil
+	}
+
+	return result, false, nil
+}
+
+// runSegments is ProcessSegmentsSource over the state of the call.
+//
+//nolint:nonamedreturns // recover sets the result
+func (e *Evaluator) runSegments(state *evalState, states []SegmentState) (ret Match, retErr error) {
+	defer func() {
+		info := recover()
+		if info != nil {
+			retErr = recoveredPanicError{info: info}
+			ret = MatchUnknown
+		}
+	}()
+
+	err := e.checkSegmentStates(states)
+	if err != nil {
+		return MatchUnknown, err
+	}
+
+	if e.root == nil {
+		return MatchUnknown, errInvalidRule2
+	}
+
+	state.stack.Reserve(e.spill)
+
+	result := e.root.evalMatch(state, states)
+
+	if state.err != nil {
+		return MatchUnknown, state.err
+	}
+
+	return result, nil
 }
 
 // run evaluates the rule with the state st. A call that panics has no debug error.
@@ -392,6 +431,36 @@ func Evaluate(rule string, items map[string]any) bool {
 
 // recoveredPanicError is the error of a panic that the antlr runtime raised, in place of an error.
 type recoveredPanicError struct{ info any }
+
+// checkSegmentStates is the check of the number of states of a second pass.
+func (e *Evaluator) checkSegmentStates(states []SegmentState) error {
+	if len(states) != len(e.terms) {
+		return fmt.Errorf("%w: got %d, want %d", ErrSegmentStates, len(states), len(e.terms))
+	}
+
+	return nil
+}
+
+// nilSourceError is the error of a call with a nil Source: the checks that the call makes before it reads the Source
+// come first (the states of a second pass, then the root), so the error is the one that a call with a Source gets.
+func (e *Evaluator) nilSourceError(states []SegmentState, second bool) error {
+	if second {
+		err := e.checkSegmentStates(states)
+		if err != nil {
+			return err
+		}
+	}
+
+	if e.root == nil {
+		return errInvalidRule2
+	}
+
+	return errNilSource
+}
+
+// errNilSource is what a nil Source gets from the entry points that return the recovered panic of a call: the error
+// that the nil dereference gave there, with the same text, found without the copy of the Source panicking first.
+var errNilSource error = recoveredPanicError{info: "runtime error: invalid memory address or nil pointer dereference"}
 
 func (e recoveredPanicError) Error() string { return fmt.Sprintf("%q", e.info) }
 

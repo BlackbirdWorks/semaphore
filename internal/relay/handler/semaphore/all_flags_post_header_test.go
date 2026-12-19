@@ -15,7 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
-	"github.com/blackbirdworks/semaphore/testhelpers"
+	"github.com/blackbirdworks/semaphore/testhelpers/failwriter"
 )
 
 // A body write that fails after the status was sent ends the response: no second status behind the first.
@@ -31,7 +31,7 @@ func Test_all_flag_Handler_WriteFailureAfterTheHeader(t *testing.T) {
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/allflags", strings.NewReader(string(body)))
 	req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
 
-	w := testhelpers.NewFailingWriter()
+	w := failwriter.New()
 	helper.Handle(ctrl.Handler, false).ServeHTTP(w, req)
 
 	assert.Equal(t, []int{http.StatusOK}, w.Statuses, "one status was written")
