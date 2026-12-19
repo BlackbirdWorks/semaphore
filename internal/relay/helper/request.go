@@ -39,7 +39,25 @@ func BearerToken(value string) (string, bool) {
 
 	token := value[len(protocol.BearerPrefix):]
 
-	return token, strings.TrimSpace(token) != ""
+	return token, isKey(token)
+}
+
+// isKey is the rule every candidate key obeys, whatever header it comes from: it is not empty once the optional
+// whitespace of RFC 9110 (space and horizontal tab) is trimmed, and it holds no control character (below 0x20, which
+// takes the tab, vertical tab and form feed with it, or 0x7F). Letters of any script are fine. A candidate that
+// fails is no key: the caller is keyless, as for a missing header, and the value is never logged.
+func isKey(candidate string) bool {
+	if strings.Trim(candidate, " \t") == "" {
+		return false
+	}
+
+	for i := range len(candidate) {
+		if c := candidate[i]; c < 0x20 || c == 0x7F {
+			return false
+		}
+	}
+
+	return true
 }
 
 // bearerScheme is the scheme word alone.
@@ -48,8 +66,8 @@ const bearerScheme = "Bearer"
 // bareKey reports whether an Authorization value is a key sent without a scheme: it has no whitespace inside (a
 // value such as "Basic <credentials>" names another scheme and is not a key of ours) and is not the bare word Bearer.
 func bareKey(value string) (string, bool) {
-	value = strings.TrimSpace(value)
-	if value == "" || strings.ContainsAny(value, " \t") || strings.EqualFold(value, bearerScheme) {
+	value = strings.Trim(value, " \t")
+	if !isKey(value) || strings.Contains(value, " ") || strings.EqualFold(value, bearerScheme) {
 		return "", false
 	}
 
@@ -62,7 +80,7 @@ func bareKey(value string) (string, bool) {
 // empty value or another scheme, such as a proxy's Basic, before it does not hide it); else the first value that has
 // no scheme. A value with another scheme is never a key.
 func ParseAPIKey(xAPIKey string, authorization []string) (string, KeySource) {
-	if xAPIKey != "" {
+	if isKey(xAPIKey) {
 		return xAPIKey, KeyFromXAPIKey
 	}
 
