@@ -42,7 +42,10 @@ func TestDispatcher_CollectClientBurst(t *testing.T) {
 			t.Parallel()
 
 			fac := newFactory()
-			disp := newDispatcher(t, &events.DispatcherConfig{NewManager: fac.build, QueueSize: total, HandoffSize: total})
+			disp := newDispatcher(
+				t,
+				&events.DispatcherConfig{NewManager: fac.build, QueueSize: total, HandoffSize: total},
+			)
 
 			expDef := def("a", "v1")
 			expDef.Pipeline = events.Pipeline{Overflow: tt.policy}
