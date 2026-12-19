@@ -31,6 +31,8 @@ import (
 type switchedS3 struct {
 	url    string
 	denied atomic.Bool
+	// refusals gets a signal for each request that was refused (full: the signal is dropped).
+	refusals chan struct{}
 }
 
 func startSwitchedS3(t *testing.T, target, code string) *switchedS3 {
@@ -39,10 +41,15 @@ func startSwitchedS3(t *testing.T, target, code string) *switchedS3 {
 	upstream, err := url.Parse(target)
 	require.NoError(t, err)
 
-	sw := &switchedS3{}
+	sw := &switchedS3{refusals: make(chan struct{}, 16)}
 	proxy := httputil.NewSingleHostReverseProxy(upstream)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if sw.denied.Load() {
+			select {
+			case sw.refusals <- struct{}{}:
+			default:
+			}
+
 			w.Header().Set("Content-Type", "application/xml")
 			w.WriteHeader(http.StatusForbidden)
 			_, _ = w.Write([]byte("<Error><Code>" + code + "</Code><Message>refused</Message></Error>"))
@@ -146,11 +153,18 @@ func TestSource_Run_S3RefusedThenAcceptedLoadsAtTheNextPass(t *testing.T) {
 
 			go func() { done <- src.Run(ctx, events) }()
 
-			// two passes end while the refusal lasts: each is a pass event with the place not listed, never a set
-			for range 2 {
-				ev := next(t, ctx, events)
-				require.Equal(t, flagsource.KindPass, ev.Kind)
-				require.Len(t, ev.Incomplete, 1)
+			// the first pass ends with the place not listed, never a set; a repeated failure sends no other event
+			ev := next(t, ctx, events)
+			require.Equal(t, flagsource.KindPass, ev.Kind)
+			require.Len(t, ev.Incomplete, 1)
+
+			// and the source asks again by itself: three refused requests are three passes
+			for range 3 {
+				select {
+				case <-wire.refusals:
+				case <-ctx.Done():
+					require.FailNow(t, "the source did not ask again", ctx.Err().Error())
+				}
 			}
 
 			assert.Contains(t, src.Stats().LastError, "denied")
