@@ -89,6 +89,8 @@ func TestWithinBounds(t *testing.T) {
 		{name: "feature value string within", want: true,
 			event: featureWith(func(e *exporter.FeatureEvent) { e.Value = "v" })},
 		{name: "usage event", want: true, event: new(exporter.UsageEvent)},
+		{name: "feature kind over", event: featureWith(func(e *exporter.FeatureEvent) { e.Kind = long })},
+		{name: "tracking kind over", event: trackingWith(func(e *exporter.TrackingEvent) { e.Kind = long })},
 	}
 
 	for _, tt := range tests {
@@ -98,4 +100,96 @@ func TestWithinBounds(t *testing.T) {
 			assert.Equal(t, tt.want, exporter.WithinBounds(tt.event))
 		})
 	}
+}
+
+// TestWithinClientBounds: for an event every field of which a client chose (the data collector) the variation, the
+// version, the source and the value are bounded as well.
+func TestWithinClientBounds(t *testing.T) {
+	t.Parallel()
+
+	long := strings.Repeat("x", exporter.MaxEventStringBytes+1)
+
+	tests := []struct {
+		event exporter.ExportableEvent
+		name  string
+		want  bool
+	}{
+		{name: "feature within", want: true, event: featureWith(func(e *exporter.FeatureEvent) {
+			e.Variation, e.Version, e.Source, e.Value = "v", "1", "SERVER", map[string]any{"a": "b"}
+		})},
+		{name: "variation over", event: featureWith(func(e *exporter.FeatureEvent) { e.Variation = long })},
+		{name: "version over", event: featureWith(func(e *exporter.FeatureEvent) { e.Version = long })},
+		{name: "source over", event: featureWith(func(e *exporter.FeatureEvent) { e.Source = long })},
+		{name: "value string of 2000 characters", want: true, event: featureWith(func(e *exporter.FeatureEvent) {
+			e.Value = strings.Repeat("x", 2000)
+		})},
+		{name: "value flat object of 100 keys", want: true, event: featureWith(func(e *exporter.FeatureEvent) {
+			e.Value = flatObject(100)
+		})},
+		{name: "value list of 100 strings", want: true, event: featureWith(func(feat *exporter.FeatureEvent) {
+			list := make([]any, 100)
+			for i := range list {
+				list[i] = "item-" + strconv.Itoa(i)
+			}
+
+			feat.Value = list
+		})},
+		{name: "value configuration of 100 keys", want: true, event: featureWith(func(feat *exporter.FeatureEvent) {
+			var value any = flatObject(100)
+			for range 5 {
+				value = map[string]any{"nested": value}
+			}
+
+			feat.Value = value
+		})},
+		{name: "value nested 9 levels", want: true, event: featureWith(func(e *exporter.FeatureEvent) {
+			e.Value = nestedObject(9)
+		})},
+		{name: "value nested 64 levels", want: true, event: featureWith(func(e *exporter.FeatureEvent) {
+			e.Value = nestedObject(exporter.MaxClientValueDepth)
+		})},
+		{name: "value nested 65 levels", event: featureWith(func(e *exporter.FeatureEvent) {
+			e.Value = nestedObject(exporter.MaxClientValueDepth + 1)
+		})},
+		{name: "value of 100 KiB", event: featureWith(func(e *exporter.FeatureEvent) {
+			e.Value = strings.Repeat("x", 100<<10)
+		})},
+		{name: "value of many small entries over the bound", event: featureWith(func(e *exporter.FeatureEvent) {
+			e.Value = flatObject(5000)
+		})},
+		{name: "value nested three levels", want: true, event: featureWith(func(e *exporter.FeatureEvent) {
+			e.Value = map[string]any{"a": []any{map[string]any{"b": "c"}}}
+		})},
+		{name: "kind over", event: featureWith(func(e *exporter.FeatureEvent) { e.Kind = long })},
+		{name: "tracking within", want: true, event: new(exporter.TrackingEvent)},
+		{name: "tracking kind over", event: trackingWith(func(e *exporter.TrackingEvent) { e.Kind = long })},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, exporter.WithinClientBounds(tt.event))
+		})
+	}
+}
+
+// flatObject is a JSON object of n keys with short string values.
+func flatObject(n int) map[string]any {
+	value := make(map[string]any, n)
+	for i := range n {
+		value["key-"+strconv.Itoa(i)] = "value-" + strconv.Itoa(i)
+	}
+
+	return value
+}
+
+// nestedObject is a JSON object nested to the given number of levels.
+func nestedObject(levels int) any {
+	value := any("d")
+	for range levels {
+		value = map[string]any{"a": value}
+	}
+
+	return value
 }

@@ -318,6 +318,9 @@ func (c *Core) DrainWindow() time.Duration { return c.events.DrainWindow() }
 // change it afterwards.
 func (c *Core) Collect(event events.Event) bool { return c.events.Collect(event) }
 
+// CollectClient hands an event of the data collector to the exporters: every field of it is the client's.
+func (c *Core) CollectClient(event events.Event) bool { return c.events.CollectClient(event) }
+
 // DropNotPublic counts the events of a caller without a key that were refused: their flag is not a public one.
 func (c *Core) DropNotPublic(count int) { c.events.DropNotPublic(count) }
 

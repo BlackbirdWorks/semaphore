@@ -1,6 +1,7 @@
 package helper_test
 
 import (
+	"cmp"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -191,6 +192,49 @@ func TestBindBody_ConfiguredLimit(t *testing.T) {
 			require.ErrorAs(t, err, &httpErr)
 			assert.Equal(t, tt.wantStatus, httpErr.Code)
 			assert.Zero(t, target.A)
+		})
+	}
+}
+
+// TestBindBody_DeclaredOverTheLimitClosesTheConnection: a body refused by its declared length is not read, so the
+// connection ends with the answer on HTTP/1 (net/http would otherwise read what it can of the body first and wait for
+// a client that sends none); on HTTP/2 the header is not sent.
+func TestBindBody_DeclaredOverTheLimitClosesTheConnection(t *testing.T) {
+	t.Parallel()
+
+	const limit = 1024
+
+	tests := []struct {
+		name        string
+		contentType string
+		protoMajor  int
+		length      int64
+		wantClose   bool
+	}{
+		{name: "HTTP/1 near the limit", protoMajor: 1, length: limit + 1, wantClose: true},
+		{name: "HTTP/1 not JSON and over the limit", protoMajor: 1, length: limit + 1, contentType: textPlain,
+			wantClose: true},
+		{name: "HTTP/2 not JSON and over the limit", protoMajor: 2, length: limit + 1, contentType: textPlain},
+		{name: "HTTP/1 not JSON and within the limit", protoMajor: 1, length: limit, contentType: textPlain},
+		{name: "HTTP/2 near the limit", protoMajor: 2, length: limit + 1},
+		{name: "HTTP/1 at the limit is read", protoMajor: 1, length: limit},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", strings.NewReader(`{}`))
+			req.ProtoMajor, req.ContentLength = tt.protoMajor, tt.length
+			req.Header.Set(protocol.HeaderContentType, cmp.Or(tt.contentType, protocol.MIMEApplicationJSON))
+
+			rec := httptest.NewRecorder()
+
+			var target map[string]any
+
+			_ = helper.BindBody(rec, req, &target, limit)
+
+			assert.Equal(t, tt.wantClose, rec.Header().Get("Connection") == "close")
 		})
 	}
 }

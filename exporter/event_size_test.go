@@ -58,6 +58,10 @@ func TestEventSize(t *testing.T) {
 			grown: trackingWith(func(e *exporter.TrackingEvent) {
 				e.TrackingDetails = map[string]any{"m": strings.Repeat("k", extra)}
 			})},
+		{name: "feature kind", base: bytesEvent("a"), wantExtra: extra,
+			grown: feature(func(e *exporter.FeatureEvent) { e.Kind += strings.Repeat("k", extra) })},
+		{name: "tracking kind", base: new(exporter.TrackingEvent), wantExtra: extra,
+			grown: trackingWith(func(e *exporter.TrackingEvent) { e.Kind = strings.Repeat("k", extra) })},
 		{name: "usage key", base: new(exporter.UsageEvent), wantExtra: extra,
 			grown: usageWithKey(strings.Repeat("k", extra))},
 	}
@@ -99,4 +103,39 @@ func usageWithKey(key string) *exporter.UsageEvent {
 	event.Key = key
 
 	return event
+}
+
+// TestEventSize_ValueThatHoldsItself: a value of the Go API that contains itself is measured, not walked for ever, and
+// a deep value without a cycle is counted to its end.
+func TestEventSize_ValueThatHoldsItself(t *testing.T) {
+	t.Parallel()
+
+	cyclic := map[string]any{}
+	cyclic["self"] = cyclic
+	cyclic["list"] = []any{cyclic, cyclic}
+
+	deep := any("leaf")
+	for range 100 {
+		deep = map[string]any{"k": deep}
+	}
+
+	tests := []struct {
+		value any
+		name  string
+		min   int
+	}{
+		{name: "map that holds itself", value: cyclic, min: 1},
+		{name: "deep value without a cycle", value: deep, min: 100 * 17},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			event := bytesEvent("a")
+			event.Value = tt.value
+
+			assert.GreaterOrEqual(t, exporter.EventSize(event), tt.min)
+		})
+	}
 }

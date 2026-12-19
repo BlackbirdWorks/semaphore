@@ -218,7 +218,7 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 | `server.validateFlags.maxJsonBodySize` | size | `1MiB` | a size string such as `2MiB`, `64KiB` or `1500B`; `0B` means the default |
 | `server.validateFlags.maxYamlBodySize` | size | `64KiB` | as above |
 | `server.validateFlags.maxTomlBodySize` | size | `64KiB` | as above |
-| `server.evaluation.maxBodySize` | size | `64KiB` | the largest body of the evaluation routes (OFREP single and bulk, `/v1/feature/{flagKey}/eval`, `/v1/allflags`); a larger body gets a `413` and is not read past the limit; zero, a negative size and a size over `16MiB` are refused |
+| `server.evaluation.maxBodySize` | size | `64KiB` | the largest body of the evaluation routes (OFREP single and bulk, `/v1/feature/{flagKey}/eval`, `/v1/allflags`); a larger body is not read past the limit and gets a `413` on `/v1/feature/{flagKey}/eval` and `/v1/allflags`, and `400` with the error code `INVALID_CONTEXT` on the OFREP routes (the OFREP document has no `413`); zero, a negative size and a size over `16MiB` are refused |
 | `server.collector.maxBodySize` | size | `16MiB` | a size string such as `32MiB`; `0B` means the default |
 | `server.collector.maxEvents` | integer | `20000` | `0` means the default; a request with more events gets a `413` and nothing of it is queued; a negative value is refused |
 

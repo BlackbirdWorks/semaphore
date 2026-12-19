@@ -1,6 +1,9 @@
 package exporter
 
-import "math"
+import (
+	"math"
+	"reflect"
+)
 
 // eventOverhead is what an event counts for besides its strings: the names of its fields, its numbers and its
 // punctuation, as the JSON form has them.
@@ -13,7 +16,8 @@ const entryOverhead = 16
 // approximation that is cheap (the length of the strings of the event, plus a constant for the rest), so the store can
 // ask for it for each event it takes. It is not a bound of the encoded event and not a lower bound either: nothing is
 // encoded, so the JSON escaping of a string and the memory overhead of a map are not counted. The value of a feature
-// event is walked to any depth (it is operator data, see [WithinBounds]); the metadata and the details of the
+// event is walked to any depth (it is operator data, see [WithinBounds]; a map or list that holds itself counts as a
+// constant where it comes back); the metadata and the details of the
 // events are bounded. A value of a Go type the relay does not build (a typed slice or map from the Go API) counts as
 // a constant. An event of another type than the built-in ones is measured by its JSON form. A nil event counts for
 // the constant.
@@ -24,14 +28,15 @@ func EventSize(event ExportableEvent) int {
 			return eventOverhead
 		}
 
-		return eventOverhead + len(typed.UserKey) + len(typed.Key) + len(typed.ContextKind) + len(typed.Variation) +
-			len(typed.Version) + len(typed.Source) + nestedSize(typed.Value, math.MaxInt) + mapSize(typed.Metadata)
+		return eventOverhead + len(typed.Kind) + len(typed.UserKey) + len(typed.Key) + len(typed.ContextKind) +
+			len(typed.Variation) + len(typed.Version) + len(typed.Source) + nestedSize(typed.Value, math.MaxInt) +
+			mapSize(typed.Metadata)
 	case *TrackingEvent:
 		if typed == nil {
 			return eventOverhead
 		}
 
-		return eventOverhead + len(typed.UserKey) + len(typed.Key) + len(typed.ContextKind) +
+		return eventOverhead + len(typed.Kind) + len(typed.UserKey) + len(typed.Key) + len(typed.ContextKind) +
 			mapSize(typed.EvaluationContext) + mapSize(typed.TrackingDetails)
 	case *UsageEvent:
 		if typed == nil {
@@ -67,35 +72,94 @@ func valueSize(value any) int {
 	return nestedSize(value, MaxEventNesting)
 }
 
+// cycleCheckLevel is the nesting from which the walk of a value remembers the maps and lists it is inside of: a value
+// of the relay (decoded JSON) is a tree and never reaches it, a value of the Go API can hold itself.
+const cycleCheckLevel = 8
+
+// nestedSize is the size of a value, to depth levels of maps and lists. A map or a list that holds itself counts as a
+// constant where it comes back.
 func nestedSize(value any, depth int) int {
+	var walk walker
+
+	return walk.size(value, depth, 0)
+}
+
+type walker struct {
+	// inside holds the maps and lists the walk is in; it is made only past cycleCheckLevel.
+	inside map[uintptr]struct{}
+	// cut is set when the walk met a map or a list below its depth limit and did not read it.
+	cut bool
+}
+
+func (w *walker) size(value any, depth, level int) int {
 	switch typed := value.(type) {
 	case string:
 		return len(typed)
 	case map[string]any:
 		if depth <= 0 {
+			w.cut = true
+
 			return entryOverhead
 		}
+
+		leave, cyclic := w.enter(reflect.ValueOf(typed).Pointer(), level)
+		if cyclic {
+			return entryOverhead
+		}
+
+		defer leave()
 
 		size := 0
 
 		for key, item := range typed {
-			size += entryOverhead + len(key) + nestedSize(item, depth-1)
+			size += entryOverhead + len(key) + w.size(item, depth-1, level+1)
 		}
 
 		return size
 	case []any:
 		if depth <= 0 {
+			w.cut = true
+
 			return entryOverhead
+		}
+
+		if len(typed) > 0 {
+			leave, cyclic := w.enter(reflect.ValueOf(typed).Pointer(), level)
+			if cyclic {
+				return entryOverhead
+			}
+
+			defer leave()
 		}
 
 		size := 0
 
 		for _, item := range typed {
-			size += entryOverhead + nestedSize(item, depth-1)
+			size += entryOverhead + w.size(item, depth-1, level+1)
 		}
 
 		return size
 	default:
 		return entryOverhead
 	}
+}
+
+// enter notes that the walk goes into the map or list at that address, and says whether it is inside of it already.
+// Below cycleCheckLevel nothing is kept.
+func (w *walker) enter(address uintptr, level int) (func(), bool) {
+	if level < cycleCheckLevel {
+		return func() {}, false
+	}
+
+	if w.inside == nil {
+		w.inside = make(map[uintptr]struct{})
+	}
+
+	if _, again := w.inside[address]; again {
+		return nil, true
+	}
+
+	w.inside[address] = struct{}{}
+
+	return func() { delete(w.inside, address) }, false
 }

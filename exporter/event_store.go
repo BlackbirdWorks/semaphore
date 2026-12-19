@@ -87,8 +87,9 @@ func NewEventStoreWithLimit[T ExportableEvent](
 
 // NewEventStoreWithByteLimit is [NewEventStoreWithLimit] with a hard limit on the size of what the store keeps, as
 // the sizer (see [BatchProcessor.SetSizer]) measures it: an event that would take the events kept to more than
-// maxBytes is dropped (the new one, as for the count) and counted. 0 means no byte limit. An event is always taken
-// by an empty store, whatever its size.
+// maxBytes is dropped (the new one, as for the count) and counted, after the consumers that are behind gave up their
+// oldest events as for the count. 0 means no byte limit. The limit holds for every event: one larger than maxBytes by
+// itself is dropped and counted too, even by an empty store.
 func NewEventStoreWithByteLimit[T ExportableEvent](
 	cleanQueueInterval time.Duration, maxEvents, maxBytes int64, onDrop func(totalDropped int64),
 ) EventStore[T] {
@@ -194,6 +195,11 @@ type QueueKeeper interface {
 
 	// CleanQueue releases the events that every consumer has already processed.
 	CleanQueue()
+
+	// HeldBytes is the size of the events the store holds, the ones every consumer has processed and the store has
+	// not released yet included; an event held for several consumers counts once (0 for a store that does not
+	// measure its events).
+	HeldBytes() int64
 }
 
 var _ EventStore[*FeatureEvent] = (*memoryEventStore[*FeatureEvent])(nil)
@@ -378,6 +384,12 @@ func (e *memoryEventStore[T]) AddAll(data []T) {
 func (e *memoryEventStore[T]) admitLocked(item T, size int, sized bool) int64 {
 	var dropped int64
 
+	// an event larger than the whole limit fits no store, whatever is given up: refuse it before any consumer loses
+	// its backlog for it
+	if e.maxBytes > 0 && e.sizer != nil && int64(size) > e.maxBytes {
+		return 1
+	}
+
 	if e.maxEvents > 0 && int64(len(e.events)) >= e.maxEvents {
 		// the events consumed by everybody but not cleaned yet do not count: release them first.
 		e.cleanQueueLocked()
@@ -392,11 +404,21 @@ func (e *memoryEventStore[T]) admitLocked(item T, size int, sized bool) int64 {
 		}
 	}
 
-	if e.overBytesLocked(size) {
+	for e.overBytesLocked(size) {
 		// the events consumed by everybody but not cleaned yet do not count: release them first.
 		e.cleanQueueLocked()
 
-		if e.overBytesLocked(size) {
+		if !e.overBytesLocked(size) {
+			break
+		}
+
+		// a consumer that is behind the others gives up its oldest pending event, as for the limit of the count, until
+		// the new event fits; when none can give one up (all are at the same offset, or the oldest event is in a batch
+		// being exported), the new event is dropped.
+		before := len(e.events)
+		dropped += e.evictLaggardsLocked()
+
+		if len(e.events) >= before {
 			return dropped + 1
 		}
 	}
@@ -418,16 +440,16 @@ func (e *memoryEventStore[T]) heldBytesLocked() int64 {
 	return e.events[len(e.events)-1].Cum - (first.Cum - int64(first.Size))
 }
 
-// overBytesLocked says whether an event of that size does not fit the byte limit of the store.
+// overBytesLocked says whether an event of that size does not fit the byte limit of the store. The limit holds for
+// every event: an event larger than the whole limit does not fit an empty store either, so it is dropped and counted
+// (the same drop as an event that finds the store full).
 // WARNING: please call this function only in a function that has locked the mutex first.
 func (e *memoryEventStore[T]) overBytesLocked(size int) bool {
 	if e.maxBytes <= 0 || e.sizer == nil {
 		return false
 	}
 
-	held := e.heldBytesLocked()
-
-	return held > 0 && held+int64(size) > e.maxBytes
+	return e.heldBytesLocked()+int64(size) > e.maxBytes
 }
 
 // countDropped adds the drops to the total and tells the owner of the store. The mutex is not held.
@@ -472,6 +494,15 @@ func (e *memoryEventStore[T]) appendLocked(item T, size int, sized bool) {
 // SetSizer makes the store keep the size of each event it is given, so that PendingBytes and
 // ProcessPendingBatches can use it. Call it before the first event is added.
 func (e *memoryEventStore[T]) SetSizer(sizer func(T) int) { e.sizer = sizer }
+
+// HeldBytes is the size of the events the store holds, the ones consumed by everybody and not cleaned yet included: the
+// size the byte limit of the store is measured on (0 without a sizer).
+func (e *memoryEventStore[T]) HeldBytes() int64 {
+	e.mutex.RLock()
+	defer e.mutex.RUnlock()
+
+	return e.heldBytesLocked()
+}
 
 // PendingBytes is the size of the events of the consumer that are not consumed yet.
 func (e *memoryEventStore[T]) PendingBytes(consumerID string) int64 {
@@ -710,6 +741,10 @@ func (e *memoryEventStore[T]) evictLaggardsLocked() int64 {
 
 	oldest := e.events[0].Offset
 
+	if !e.reclaimableLocked(oldest, lowest) {
+		return 0
+	}
+
 	var evicted int64
 
 	moved := false
@@ -740,6 +775,20 @@ func (e *memoryEventStore[T]) evictLaggardsLocked() int64 {
 	e.cleanQueueLocked()
 
 	return evicted
+}
+
+// reclaimableLocked says whether the oldest event of the store can be released by moving the consumers behind it:
+// every one of them must be at the lowest offset and able to give it up. If one can not (a sibling exports it in a
+// batch), skipping it for the others would lose their delivery and free nothing.
+// WARNING: please call this function only in a function that has locked the mutex first.
+func (e *memoryEventStore[T]) reclaimableLocked(oldest, lowest int64) bool {
+	for _, laggard := range e.consumers {
+		if laggard.Offset < oldest && (laggard.Offset != lowest || oldest <= laggard.inFlight && !laggard.pullsAll) {
+			return false
+		}
+	}
+
+	return true
 }
 
 // DroppedEvents returns the number of events dropped because the store was full.

@@ -16,7 +16,8 @@ const MaxBodyBytes = 1 << 20
 
 // DefaultEvaluationMaxBodyBytes is the largest request body of the evaluation routes when the bootstrap does not set
 // one (64 KiB): an evaluation context is a few hundred bytes and a bulk request with a list of flag keys a few
-// kilobytes. A larger body is refused with 413 and is not read past the limit.
+// kilobytes. A larger body is not read past the limit; the GO Feature Flag routes refuse it with 413
+// and the OFREP routes with 400 INVALID_CONTEXT (the OFREP document has no 413).
 const DefaultEvaluationMaxBodyBytes int64 = 64 << 10
 
 // IsJSON reports whether the content type is application/json, whatever its parameters.
@@ -39,10 +40,18 @@ func BindBody(w http.ResponseWriter, r *http.Request, target any, limit int64) e
 	}
 
 	if !IsJSON(r.Header.Get(protocol.HeaderContentType)) {
+		if r.ContentLength > limit {
+			// the refusal leaves the oversized body unread too
+			CloseUnreadBody(w, r)
+		}
+
 		return NewHTTPError(http.StatusUnsupportedMediaType, http.StatusText(http.StatusUnsupportedMediaType))
 	}
 
 	if r.ContentLength > limit {
+		// the body is not read: the connection ends with the answer, the client is not waited for
+		CloseUnreadBody(w, r)
+
 		return WrapHTTPError(http.StatusRequestEntityTooLarge, &boundedio.LimitError{Limit: limit})
 	}
 

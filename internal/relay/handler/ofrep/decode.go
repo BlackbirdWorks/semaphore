@@ -44,6 +44,9 @@ func bodyTooLarge(limit int64) error {
 
 func readOFREPBody(w http.ResponseWriter, r *http.Request, limit int64) ([]byte, error) {
 	if r.ContentLength > limit {
+		// the body is not read: the connection ends with the answer, the client is not waited for
+		helper.CloseUnreadBody(w, r)
+
 		return nil, bodyTooLarge(limit)
 	}
 
