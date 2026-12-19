@@ -1,0 +1,75 @@
+package dynamosegment_test
+
+import (
+	"strconv"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/modules/core/segment"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamosegment"
+)
+
+// TestProvider_Contains_ManyIDsOfOneSet checks that the answers of several ids of one set are the same for a small
+// set (read by a scan) and a large one (read through an index), whatever the order of the ids.
+func TestProvider_Contains_ManyIDsOfOneSet(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		size  int
+		asked []string
+		want  []segment.State
+	}{
+		{
+			name: "small set", size: 4, asked: []string{"m0", "x", "m3", "m0"},
+			want: []segment.State{segment.Member, segment.NotMember, segment.Member, segment.Member},
+		},
+		{
+			name: "large set", size: 200, asked: []string{"m199", "x", "m0", "m100", "m200", "m199"},
+			want: []segment.State{
+				segment.Member, segment.NotMember, segment.Member, segment.Member, segment.NotMember, segment.Member,
+			},
+		},
+		{
+			name: "large set, one id", size: 200, asked: []string{"m5"}, want: []segment.State{segment.Member},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			fake := newFake()
+			ids := make([]string, tt.size)
+
+			for i := range ids {
+				ids[i] = "m" + strconv.Itoa(i)
+			}
+
+			fake.set("seg", ids...)
+
+			prov, err := dynamosegment.New(fake, &dynamosegment.Options{
+				Table: testTable, Segments: map[string]dynamosegment.SegmentOptions{"seg": {Layout: dynamosegment.LayoutSet}},
+				LookupTimeout: time.Minute, Wait: noWait,
+			})
+			require.NoError(t, err)
+
+			lookups := make([]segment.Lookup, len(tt.asked))
+			for i, id := range tt.asked {
+				lookups[i] = segment.Lookup{Segment: "seg", ID: id}
+			}
+
+			require.NoError(t, prov.Contains(t.Context(), lookups))
+
+			got := make([]segment.State, len(lookups))
+			for i := range lookups {
+				got[i] = lookups[i].State
+			}
+
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}

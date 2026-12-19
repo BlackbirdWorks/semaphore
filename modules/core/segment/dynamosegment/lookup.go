@@ -110,6 +110,7 @@ func (p *Provider) answer(
 	ctx context.Context, lookups []segment.Lookup, slots []slot, res *fetched, obs *Observation,
 ) error {
 	unanswered, wrong := 0, 0
+	index := newSetIndex(slots)
 
 	for i := range slots {
 		each := &slots[i]
@@ -133,7 +134,7 @@ func (p *Provider) answer(
 			p.reportWrongType(ctx, each, false)
 		}
 
-		state := stateOf(each, res)
+		state := stateOf(each, res, index)
 		lookups[each.idx].State = state
 
 		if state == segment.Unknown {
@@ -186,7 +187,7 @@ func (*Provider) reportWrongType(ctx context.Context, each *slot, wrong bool) {
 // stateOf is the answer for a lookup whose item was read (or found absent). A member item of the keys layout is
 // there or not. The item of a set that is absent is a segment that does not exist (an empty set has no item): a
 // non-member or Unknown by the missing key setting, as for a set that does not exist in Valkey.
-func stateOf(each *slot, res *fetched) segment.State {
+func stateOf(each *slot, res *fetched, index *setIndex) segment.State {
 	held, found := res.items[each.key]
 
 	switch {
@@ -194,7 +195,7 @@ func stateOf(each *slot, res *fetched) segment.State {
 		return segment.Member
 	case each.cfg.layout == LayoutKeys:
 		return segment.NotMember
-	case found && slices.Contains(held.ids, each.id):
+	case found && index.contains(each.key, held.ids, each.id):
 		return segment.Member
 	case found, each.cfg.missing != MissingUnknown:
 		return segment.NotMember
@@ -210,4 +211,60 @@ func clientName(fast bool) string {
 	}
 
 	return "table"
+}
+
+// minIndexedIDs is the size of a set from which several lookups of the same set read it through a map: below it a scan
+// of the slice is as fast as a hash, and the map is not worth making.
+const minIndexedIDs = 16
+
+// setIndex answers the membership of an id in a set item that several lookups of one call ask about, in constant time
+// each. A lookup of a set that is asked once, or a small set, scans the ids as it did: the map of a set is made the
+// first time that its second lookup comes and the set holds at least [minIndexedIDs] ids, so a call of M lookups on a
+// set of N ids costs M + N, not M * N.
+type setIndex struct {
+	asked map[itemKey]int
+	sets  map[itemKey]map[string]struct{}
+}
+
+// newSetIndex counts the lookups of each set item of the call. A call of one lookup has no index to make.
+func newSetIndex(slots []slot) *setIndex {
+	index := &setIndex{}
+	if len(slots) < 2 {
+		return index
+	}
+
+	index.asked = make(map[itemKey]int, len(slots))
+
+	for i := range slots {
+		if slots[i].cfg.layout == LayoutSet {
+			index.asked[slots[i].key]++
+		}
+	}
+
+	return index
+}
+
+// contains tells whether id is one of ids, the ids of the set item at key.
+func (x *setIndex) contains(key itemKey, ids []string, id string) bool {
+	if x.asked[key] < 2 || len(ids) < minIndexedIDs {
+		return slices.Contains(ids, id)
+	}
+
+	set, ok := x.sets[key]
+	if !ok {
+		if x.sets == nil {
+			x.sets = map[itemKey]map[string]struct{}{}
+		}
+
+		set = make(map[string]struct{}, len(ids))
+		for _, member := range ids {
+			set[member] = struct{}{}
+		}
+
+		x.sets[key] = set
+	}
+
+	_, member := set[id]
+
+	return member
 }

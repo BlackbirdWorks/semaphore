@@ -79,3 +79,35 @@ func BenchmarkContainsOne(b *testing.B) {
 		})
 	}
 }
+
+// BenchmarkContainsManyIDs is one call of 64 ids asked of one large set item (1,000 ids, every id a member or not
+// in turn), against the in-memory fake of the table. It reports; it asserts nothing.
+func BenchmarkContainsManyIDs(b *testing.B) {
+	fake := newFake()
+	ids := make([]string, 1000)
+
+	for i := range ids {
+		ids[i] = "member-" + strconv.Itoa(i)
+	}
+
+	fake.set("seg", ids...)
+
+	prov, err := dynamosegment.New(fake, &dynamosegment.Options{
+		Table: testTable, Segments: map[string]dynamosegment.SegmentOptions{"seg": {Layout: dynamosegment.LayoutSet}},
+		LookupTimeout: time.Minute, Wait: noWait,
+	})
+	require.NoError(b, err)
+
+	lookups := make([]segment.Lookup, 64)
+	for i := range lookups {
+		lookups[i] = segment.Lookup{Segment: "seg", ID: "member-" + strconv.Itoa(990+i%20)}
+	}
+
+	ctx := context.Background()
+
+	b.ReportAllocs()
+
+	for b.Loop() {
+		require.NoError(b, prov.Contains(ctx, lookups))
+	}
+}
