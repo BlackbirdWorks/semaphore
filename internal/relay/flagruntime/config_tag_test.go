@@ -344,6 +344,26 @@ func TestFlagSet_ChangeBody(t *testing.T) {
 // are listed and that the flag set holds, in key order, each with the default of trackEvents and the segments its rules
 // use, then the shown enrichment. It reports false for a flag set that is not there and for an enrichment that has no
 // JSON form.
+// servedMembers is the members of a flag as the configuration route shows them, before the fields it adds: a flag that
+// uses segments (names) is refused for an in-process provider.
+func servedMembers(tb testing.TB, set *flagruntime.FlagSet, key string, names []string) map[string]jsontext.Value {
+	tb.Helper()
+
+	expected := set.Flags[key]
+	if len(names) > 0 {
+		expected = expected.RefusedInProcess(flagdef.SegmentRefusal)
+	}
+
+	want, err := jsonv2.Marshal(expected, jsonkit.Wire())
+	require.NoError(tb, err)
+
+	var members map[string]jsontext.Value
+
+	require.NoError(tb, jsonv2.Unmarshal(want, &members, jsonkit.Lenient()))
+
+	return members
+}
+
 func TestEvaluator_ConfigBody(t *testing.T) {
 	t.Parallel()
 
@@ -427,19 +447,11 @@ func TestEvaluator_ConfigBody(t *testing.T) {
 			for key, raw := range got.Flags {
 				names, _ := tt.set.SegmentUse(key)
 
-				// a flag that uses segments is served refused for an in-process provider
-				expected := tt.set.Flags[key]
-				if len(names) > 0 {
-					expected = expected.RefusedInProcess(flagdef.SegmentRefusal)
-				}
+				plainFlag := servedMembers(t, tt.set, key, names)
 
-				want, err := jsonv2.Marshal(expected, jsonkit.Wire())
-				require.NoError(t, err)
-
-				var shown, plainFlag map[string]jsontext.Value
+				var shown map[string]jsontext.Value
 
 				require.NoError(t, jsonv2.Unmarshal(raw, &shown, jsonkit.Lenient()))
-				require.NoError(t, jsonv2.Unmarshal(want, &plainFlag, jsonkit.Lenient()))
 
 				assert.Contains(t, shown, "trackEvents", key)
 
