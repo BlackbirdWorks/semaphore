@@ -76,8 +76,8 @@ func TestEventSize_OfAnEventOfAnotherType(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		event    plainEvent
 		name     string
+		event    plainEvent
 		wantSize int
 	}{
 		{name: "formatted", event: plainEvent{json: []byte(`{"a":1}` + "\n")}, wantSize: 8},
