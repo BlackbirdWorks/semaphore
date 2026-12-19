@@ -367,6 +367,55 @@ func BenchmarkBulkEvaluate(b *testing.B) {
 	}
 }
 
+// mixFlagsYAML is a flag set of n flags as the OFREP clients of a fleet read it: mostly static boolean flags and a
+// share of percentage rollouts (one flag in ten).
+func mixFlagsYAML(n int) string {
+	var builder strings.Builder
+
+	for i := range n {
+		_, _ = fmt.Fprintf(&builder, "flag-%d:\n  variations:\n    A: true\n    B: false\n", i)
+
+		if i%10 == 9 {
+			_, _ = builder.WriteString("  defaultRule:\n    percentage:\n      A: 30\n      B: 70\n")
+		} else {
+			_, _ = builder.WriteString("  defaultRule:\n    variation: A\n")
+		}
+	}
+
+	return builder.String()
+}
+
+// BenchmarkBulkEvaluateMix measures a bulk OFREP evaluation of a flag set of mostly boolean flags with a share of
+// percentage rollouts, for the whole flag set and for a request that carries its tag.
+func BenchmarkBulkEvaluateMix(b *testing.B) {
+	for _, flags := range []int{100, 1000} {
+		route := newBulkRouteOf(b, mixFlagsYAML(flags))
+
+		for _, tt := range []struct {
+			name        string
+			ifNoneMatch string
+			want        int
+		}{
+			{name: "all", ifNoneMatch: "", want: http.StatusOK},
+			{name: "matching-etag", ifNoneMatch: route.tag, want: http.StatusNotModified},
+		} {
+			b.Run("flags="+strconv.Itoa(flags)+"/"+tt.name, func(b *testing.B) {
+				lean := newLeanRequest(b, http.MethodPost, pathBulk, benchBulkBody, tt.ifNoneMatch)
+
+				b.ReportAllocs()
+
+				var status int
+
+				for b.Loop() {
+					status = lean.serve(route.handler)
+				}
+
+				require.Equal(b, tt.want, status)
+			})
+		}
+	}
+}
+
 const (
 	pathBulk      = "/ofrep/v1/evaluate/flags"
 	etagBenchBody = `{"context":{"targetingKey":"user-1","tier":"vip"}}`
