@@ -630,6 +630,7 @@ func TestWriter_Write_Modes(t *testing.T) {
 	}{
 		{name: "json", format: formatJSON, wantDirMode: 0o750, wantFileMode: 0o600},
 		{name: "csv", format: formatCSV, wantDirMode: 0o750, wantFileMode: 0o600},
+		{name: "parquet", format: formatParquet, wantDirMode: 0o750, wantFileMode: 0o600},
 	}
 
 	for _, tt := range tests {
@@ -643,13 +644,22 @@ func TestWriter_Write_Modes(t *testing.T) {
 
 			dirInfo, err := os.Stat(dir)
 			require.NoError(t, err)
-			assert.Equal(t, tt.wantDirMode, dirInfo.Mode().Perm())
+			assertModeWithin(t, tt.wantDirMode, dirInfo.Mode().Perm())
 
 			fileInfo, err := os.Stat(filepath.Join(dir, "modes.out"))
 			require.NoError(t, err)
-			assert.Equal(t, tt.wantFileMode, fileInfo.Mode().Perm())
+			assertModeWithin(t, tt.wantFileMode, fileInfo.Mode().Perm())
 		})
 	}
+}
+
+// assertModeWithin checks a mode under any umask: the process umask only removes bits, so the mode has no bit beyond
+// the requested one and keeps every owner bit that the requested mode has (a umask does not take these in practice).
+func assertModeWithin(t *testing.T, want, got os.FileMode) {
+	t.Helper()
+
+	assert.Zero(t, got&^want, "mode %v has a bit beyond the requested %v", got, want)
+	assert.Equal(t, want&0o700, got&0o700, "owner bits of %v", got)
 }
 
 // TestWriter_Write_CSVInjection writes hostile values through the default template: a line stays one line, a cell

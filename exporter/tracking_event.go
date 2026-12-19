@@ -7,6 +7,7 @@ import (
 	"text/template"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/pkgs/csvfield"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -57,28 +58,58 @@ func (f *TrackingEvent) GetCreationDate() int64 {
 	return f.CreationDate
 }
 
-// FormatInCSV returns the tracking event formatted as a CSV line using csvTemplate.
+// FormatInCSV returns the tracking event formatted as a CSV line using csvTemplate. A template of the shape of the
+// default one prints each field as its own safe cell; any other template gets the raw values and the row it renders
+// is made safe afterwards (see csv_cell.go).
 func (f *TrackingEvent) FormatInCSV(csvTemplate *template.Template) ([]byte, error) {
 	var buf bytes.Buffer
+
+	formattedDate := time.Unix(f.GetCreationDate(), 0).UTC().Format(time.RFC3339)
+
+	if !cellTemplate(csvTemplate) {
+		text, err := f.FormatInText(csvTemplate)
+		if err != nil {
+			return nil, err
+		}
+
+		return safeRow(text), nil
+	}
 
 	err := csvTemplate.Execute(&buf, struct {
 		TrackingEvent
 
-		Kind, ContextKind, UserKey, Key    any
+		Kind, ContextKind, UserKey, Key    string
 		EvaluationContext, TrackingDetails any
 		FormattedDate                      string
 	}{
 		TrackingEvent:     *f,
-		Kind:              csvCell(f.Kind),
-		ContextKind:       csvCell(f.ContextKind),
-		UserKey:           csvCell(f.UserKey),
-		Key:               csvCell(f.Key),
+		Kind:              csvfield.Field(f.Kind),
+		ContextKind:       csvfield.Field(f.ContextKind),
+		UserKey:           csvfield.Field(f.UserKey),
+		Key:               csvfield.Field(f.Key),
 		EvaluationContext: csvCell(f.EvaluationContext),
 		TrackingDetails:   csvCell(f.TrackingDetails),
-		FormattedDate:     time.Unix(f.GetCreationDate(), 0).UTC().Format(time.RFC3339),
+		FormattedDate:     formattedDate,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("format tracking event CSV: %w", err)
+	}
+
+	return buf.Bytes(), nil
+}
+
+// FormatInText returns the tracking event rendered by the template with the raw values, as it is: no CSV rules apply.
+// The log exporter uses it.
+func (f *TrackingEvent) FormatInText(textTemplate *template.Template) ([]byte, error) {
+	var buf bytes.Buffer
+
+	err := textTemplate.Execute(&buf, struct {
+		TrackingEvent
+
+		FormattedDate string
+	}{TrackingEvent: *f, FormattedDate: time.Unix(f.GetCreationDate(), 0).UTC().Format(time.RFC3339)})
+	if err != nil {
+		return nil, fmt.Errorf("format tracking event: %w", err)
 	}
 
 	return buf.Bytes(), nil

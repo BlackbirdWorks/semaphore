@@ -185,14 +185,14 @@ func TestFormatInCSV_EveryFieldIsSafe(t *testing.T) {
 				}
 			}
 
-			tmpl := template.Must(template.New("t").Parse(strings.Join(names, "|") + "\n"))
+			tmpl := template.Must(template.New("t").Parse(strings.Join(names, ";") + "\n"))
 
 			got, err := event.FormatInCSV(tmpl)
 			require.NoError(t, err)
 
 			assert.Equal(t, 1, strings.Count(string(got), "\n"), "one row: %q", got)
 			assert.NotContains(t, string(got), "\r")
-			assert.NotContains(t, string(got), "|="+"x", "no cell starts a formula")
+			assert.NotContains(t, string(got), ";="+"x", "no cell starts a formula")
 		})
 	}
 }

@@ -9,6 +9,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
+	"github.com/blackbirdworks/semaphore/pkgs/csvfield"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -115,31 +116,61 @@ func (f *FeatureEvent) GetCreationDate() int64 {
 	return f.CreationDate
 }
 
-// FormatInCSV returns the feature event formatted as a CSV line using csvTemplate.
+// FormatInCSV returns the feature event formatted as a CSV line using csvTemplate. A template of the shape of the
+// default one prints each field as its own safe cell; any other template gets the raw values and the row it renders
+// is made safe afterwards (see csv_cell.go).
 func (f *FeatureEvent) FormatInCSV(csvTemplate *template.Template) ([]byte, error) {
 	var buf bytes.Buffer
+
+	formattedDate := time.Unix(f.GetCreationDate(), 0).UTC().Format(time.RFC3339)
+
+	if !cellTemplate(csvTemplate) {
+		text, err := f.FormatInText(csvTemplate)
+		if err != nil {
+			return nil, err
+		}
+
+		return safeRow(text), nil
+	}
 
 	err := csvTemplate.Execute(&buf, struct {
 		FeatureEvent
 
-		Kind, ContextKind, UserKey, Key, Variation, Version, Source any
+		Kind, ContextKind, UserKey, Key, Variation, Version, Source string
 		Value, Metadata                                             any
 		FormattedDate                                               string
 	}{
 		FeatureEvent:  *f,
-		Kind:          csvCell(f.Kind),
-		ContextKind:   csvCell(f.ContextKind),
-		UserKey:       csvCell(f.UserKey),
-		Key:           csvCell(f.Key),
-		Variation:     csvCell(f.Variation),
-		Version:       csvCell(f.Version),
-		Source:        csvCell(f.Source),
+		Kind:          csvfield.Field(f.Kind),
+		ContextKind:   csvfield.Field(f.ContextKind),
+		UserKey:       csvfield.Field(f.UserKey),
+		Key:           csvfield.Field(f.Key),
+		Variation:     csvfield.Field(f.Variation),
+		Version:       csvfield.Field(f.Version),
+		Source:        csvfield.Field(f.Source),
 		Value:         csvCell(f.Value),
 		Metadata:      csvCell(f.Metadata),
-		FormattedDate: time.Unix(f.GetCreationDate(), 0).UTC().Format(time.RFC3339),
+		FormattedDate: formattedDate,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("format feature event CSV: %w", err)
+	}
+
+	return buf.Bytes(), nil
+}
+
+// FormatInText returns the feature event rendered by the template with the raw values, as it is: no CSV rules apply.
+// The log exporter uses it.
+func (f *FeatureEvent) FormatInText(textTemplate *template.Template) ([]byte, error) {
+	var buf bytes.Buffer
+
+	err := textTemplate.Execute(&buf, struct {
+		FeatureEvent
+
+		FormattedDate string
+	}{FeatureEvent: *f, FormattedDate: time.Unix(f.GetCreationDate(), 0).UTC().Format(time.RFC3339)})
+	if err != nil {
+		return nil, fmt.Errorf("format feature event: %w", err)
 	}
 
 	return buf.Bytes(), nil

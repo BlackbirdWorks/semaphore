@@ -318,6 +318,17 @@ func (f *Writer) writeLines(
 	return nil
 }
 
+// createParquetFile creates (or truncates) the parquet file with the mode of the other export files: the library
+// helper creates it with the mode 0o666 less the umask, which is readable by every user.
+func createParquetFile(filePath string) (*local.LocalFile, error) {
+	file, err := os.OpenFile(filePath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, fileMode)
+	if err != nil {
+		return nil, fmt.Errorf("create parquet file %s: %w", filePath, err)
+	}
+
+	return &local.LocalFile{FilePath: filePath, File: file}, nil
+}
+
 // dirMode and fileMode are the modes of what the writer creates: the files hold user keys, so only the owner writes
 // them and the group at most reads the directory. A file or directory that exists keeps its mode.
 const (
@@ -420,7 +431,7 @@ func countKinds(events []exporter.ExportableEvent) (int, int, int) {
 
 // writeParquetFeatureEvent writes the feature events in a parquet file.
 func (f *Writer) writeParquetFeatureEvent(filePath string, events []exporter.FeatureEvent) error {
-	fileWriter, err := local.NewLocalFileWriter(filePath)
+	fileWriter, err := createParquetFile(filePath)
 	if err != nil {
 		return fmt.Errorf("create parquet file writer: %w", err)
 	}
@@ -522,7 +533,7 @@ func (f *Writer) writeParquetUsageEvent(filePath string, events []exporter.Usage
 
 // writeParquetRows writes the rows, whose type has the parquet tags of its columns, in a parquet file.
 func writeParquetRows[T any](batch *Writer, filePath, kind string, rows []T) error {
-	fileWriter, err := local.NewLocalFileWriter(filePath)
+	fileWriter, err := createParquetFile(filePath)
 	if err != nil {
 		return fmt.Errorf("create parquet file writer: %w", err)
 	}
