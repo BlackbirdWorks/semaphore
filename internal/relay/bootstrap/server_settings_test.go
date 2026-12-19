@@ -90,6 +90,17 @@ func TestServerSettings(t *testing.T) {
 			wantErr: "server.collector.maxEvents (line 7): invalid value: expected zero (the default) or more",
 		},
 		{
+			name:    "a flag source check interval under a second",
+			doc:     settingsBase + "server:\n  configSync: {minInterval: 500ms}\n",
+			wantErr: "server.configSync.minInterval (line 7): invalid value: expected at least 1s",
+		},
+		{
+			name: "a flag source check interval over the poll interval",
+			doc: "version: 2\nconnections:\n  c: {type: file, path: /x}\nflagSets:\n  pollInterval: 1m\n  sources: [{connection: c}]\n" +
+				"server:\n  configSync: {minInterval: 2m}\n",
+			wantErr: "server.configSync.minInterval",
+		},
+		{
 			name:    "a collector event limit that is not a number",
 			doc:     settingsBase + "server:\n  collector: {maxEvents: lots}\n",
 			wantErr: "server.collector.maxEvents",

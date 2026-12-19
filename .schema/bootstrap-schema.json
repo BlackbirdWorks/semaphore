@@ -249,6 +249,18 @@
                 "version"
             ]
         },
+        "ConfigSync": {
+            "properties": {
+                "minInterval": {
+                    "$ref": "#/$defs/Duration"
+                },
+                "allowAnonymous": {
+                    "type": "boolean"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object"
+        },
         "Connection": {
             "oneOf": [
                 {
@@ -3539,6 +3551,9 @@
                 },
                 "collector": {
                     "$ref": "#/$defs/Collector"
+                },
+                "configSync": {
+                    "$ref": "#/$defs/ConfigSync"
                 },
                 "inProcessEvaluation": {
                     "type": "boolean"

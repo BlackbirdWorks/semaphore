@@ -757,6 +757,63 @@ func newBehindResolver(t *testing.T) *behindResolver {
 	}
 }
 
+// anonymousScope marks a flag set as the public one: the flag set of a caller without a key.
+type anonymousScope struct{}
+
+func (anonymousScope) IsPublic() bool          { return true }
+func (anonymousScope) HasFlag(string) bool     { return true }
+func (anonymousScope) DropNotPublic(count int) { _ = count }
+
+// publicVersioned is a versioned flag set that is the public one.
+type publicVersioned struct{ versionedSet }
+
+func (p publicVersioned) Capabilities() service.FlagSetCapabilities {
+	capabilities := p.versionedSet.Capabilities()
+	capabilities.Public = anonymousScope{}
+
+	return capabilities
+}
+
+// A caller without a key makes the relay check its flag sources only when server.configSync.allowAnonymous is on:
+// otherwise its parameters are ignored and it is answered from what the relay serves, with no check.
+func TestBulkEvaluationAnonymousConfigSync(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		allow       bool
+		public      bool
+		wantValue   string
+		wantRefresh int64
+	}{
+		{name: "the public flag set by default", wantValue: valueOld, public: true},
+		{name: "the public flag set when allowed", allow: true, public: true, wantValue: valueFresh, wantRefresh: 1},
+		{name: "a flag set with a key by default", wantValue: valueFresh, wantRefresh: 1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			resolver := newBehindResolver(t)
+			if tt.public {
+				served, ok := resolver.Set.(versionedSet)
+				require.True(t, ok)
+
+				resolver.Set = publicVersioned{versionedSet: served}
+			}
+
+			ctrl := ofrep.NewOFREPEvaluate(resolver, &metric.Metrics{}, ofrep.EventStream{}, runningGate(t),
+				ofrep.WithAnonymousConfigSync(tt.allow))
+
+			rec, err := bulkRequest(t, &ctrl, "?flagConfigEtag=made-up")
+			require.NoError(t, err)
+			assert.Contains(t, rec.Body.String(), tt.wantValue)
+			assert.Equal(t, tt.wantRefresh, resolver.refreshes.Load())
+		})
+	}
+}
+
 func TestBulkEvaluationNamesAConfiguration(t *testing.T) {
 	t.Parallel()
 

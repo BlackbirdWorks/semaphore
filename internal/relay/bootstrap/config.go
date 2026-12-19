@@ -70,6 +70,8 @@ type Server struct {
 	Evaluation EvaluationEndpoints `json:"evaluation,omitzero" yaml:"evaluation,omitempty"`
 	// Collector limits the body of the data collector endpoint.
 	Collector Collector `json:"collector,omitzero" yaml:"collector,omitempty"`
+	// ConfigSync limits what a client may ask of the flag sources with the parameters of a change notification.
+	ConfigSync ConfigSync `json:"configSync,omitzero" yaml:"configSync,omitempty"`
 	// InProcessEvaluation serves POST /v1/flag/configuration, which hands the flag configuration, with its targeting
 	// rules, to the in-process providers of GO Feature Flag. It is not part of OFREP. Default false: no route.
 	InProcessEvaluation bool `json:"inProcessEvaluation,omitzero" validate:"-" yaml:"inProcessEvaluation,omitempty"`

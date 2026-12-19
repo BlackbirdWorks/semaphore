@@ -264,13 +264,14 @@ func (s *Server) addClientRoutes(routes *routeSet, userAuth middleware.Resolving
 	bodyLimit := semaphore.WithMaxBodyBytes(s.settings.EvaluationMaxBodyBytes)
 	cAllFlags := semaphore.NewAllFlags(s.flagSets(), s.services.Metrics, traced, bodyLimit, dateOption)
 	cFlagEval := semaphore.NewFlagEval(s.flagSets(), s.services.Metrics, traced, bodyLimit, exposed, dateOption)
-	s.configGate = configsync.NewGate().WithTelemetry(s.logger, providers)
+	s.configGate = configsync.NewGate().WithMinInterval(s.settings.ConfigSyncMinInterval).WithTelemetry(s.logger, providers)
 	cFlagEvalOFREP := ofrep.NewOFREPEvaluate(
 		s.flagSets(),
 		s.services.Metrics,
 		s.settings.OfrepEventStream,
 		ofrep.WithLegacyMetadataOnly(s.settings.DisableSemaphoreMetadata),
 		ofrep.WithConfigGate(s.configGate),
+		ofrep.WithAnonymousConfigSync(s.settings.ConfigSyncAllowAnonymous),
 		ofrep.WithTracing(providers),
 		ofrep.WithMaxBodyBytes(s.settings.EvaluationMaxBodyBytes),
 		ofrep.WithExposeErrors(debug),

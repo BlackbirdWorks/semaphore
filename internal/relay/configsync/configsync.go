@@ -106,6 +106,8 @@ func (t Target) Behind(set service.ConfigVersioned) bool {
 // with false at once; one whose Run has not started yet keeps the check queued for it.
 type Gate struct {
 	now func() time.Time
+	// interval is the shortest time between two checks, [MinInterval] unless [Gate.WithMinInterval] changed it.
+	interval time.Duration
 	// after is the timer of a slot, see [NewGateWith].
 	after func(time.Duration) <-chan time.Time
 	log   *slog.Logger
@@ -162,7 +164,7 @@ func NewGate() *Gate { return NewGateWith(clock.Mono, time.After) }
 // NewGateWith returns a gate that reads the time from now and waits for a slot with after (a timer that fires once
 // after the duration): tests give it a clock and timers they drive.
 func NewGateWith(now func() time.Time, after func(time.Duration) <-chan time.Time) *Gate {
-	return &Gate{now: now, after: after, wake: make(chan struct{}, 1), stopped: make(chan struct{})}
+	return &Gate{now: now, interval: MinInterval, after: after, wake: make(chan struct{}, 1), stopped: make(chan struct{})}
 }
 
 // Run runs the checks that requests claim, until ctx is done, and returns when the checks in flight have returned. The
@@ -210,6 +212,16 @@ func (g *Gate) Run(ctx context.Context) error {
 			return nil
 		}
 	}
+}
+
+// WithMinInterval sets the shortest time between two checks (server.configSync.minInterval); zero or less keeps
+// [MinInterval]. It returns the gate, and is called before the gate runs.
+func (g *Gate) WithMinInterval(interval time.Duration) *Gate {
+	if interval > 0 {
+		g.interval = interval
+	}
+
+	return g
 }
 
 // WithTelemetry gives the gate the service logger and the tracing providers: the checks it starts run apart from the
@@ -351,8 +363,8 @@ func (g *Gate) join() (*round, time.Duration) {
 	}
 
 	slot := now
-	if g.started && g.last.Add(MinInterval).After(now) {
-		slot = g.last.Add(MinInterval)
+	if g.started && g.last.Add(g.interval).After(now) {
+		slot = g.last.Add(g.interval)
 	}
 
 	g.next = &round{at: slot, done: make(chan struct{})}

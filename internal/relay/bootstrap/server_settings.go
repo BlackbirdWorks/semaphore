@@ -59,6 +59,8 @@ const (
 	pathStreamsMx  = "server.streams.reconnectMax"
 	// pathCollectorMaxEvents is the path of the limit of events per request of the data collector.
 	pathCollectorMaxEvents = "server.collector.maxEvents"
+	// pathConfigSyncMin is the path of the shortest time between two checks that clients start.
+	pathConfigSyncMin = "server.configSync.minInterval"
 )
 
 // ValidateFlags are the limits of the body of POST /admin/v1/flags/validate, by format.
@@ -82,6 +84,17 @@ type Collector struct {
 	// a tracking event has no flag key to check against the public flags, so it is refused and counted as not
 	// ingested. The feature events of a caller are always kept to the flags of its own flag set.
 	AllowPublicTracking bool `json:"allowPublicTracking,omitzero" validate:"-" yaml:"allowPublicTracking,omitempty"`
+}
+
+// ConfigSync is what a client may ask of the flag sources: the OFREP bulk evaluation with the flagConfigEtag or
+// flagConfigLastModified of a change notification makes the relay check its flag sources before it answers.
+type ConfigSync struct {
+	// MinInterval is the shortest time between two checks that requests start, for the whole relay. Default 1s; at
+	// least 1s and at most the poll interval of the flag sets.
+	MinInterval *Duration `json:"minInterval,omitempty" validate:"-" yaml:"minInterval,omitempty"`
+	// AllowAnonymous lets a caller without an API key (the public flag set) start a check. Default false: its
+	// parameters are ignored and it is answered from what the relay has.
+	AllowAnonymous bool `json:"allowAnonymous,omitzero" validate:"-" yaml:"allowAnonymous,omitempty"`
 }
 
 // EventLimit is a number of events: the setting of the most events in one request of the data collector.
@@ -116,7 +129,26 @@ func (v *validator) serverSettings() {
 	}
 
 	v.collector(&server.Collector)
+	v.configSync()
 	v.evaluation(&server.Evaluation)
+}
+
+// configSync checks the interval of the checks that clients start: not shorter than a second, and not longer than the
+// poll interval of the flag sets (a client that waits longer than the poll would not be served by it).
+func (v *validator) configSync() {
+	minInterval := v.cfg.Server.ConfigSync.MinInterval
+	if minInterval == nil {
+		return
+	}
+
+	if time.Duration(*minInterval) < MinPollInterval {
+		v.failf(pathConfigSyncMin, ErrInvalidValue, "expected at least %s", MinPollInterval)
+	}
+
+	sets := v.cfg.FlagSets
+	if sets != nil && sets.PollInterval != nil && *minInterval > *sets.PollInterval {
+		v.failf(pathConfigSyncMin, ErrInvalidValue, "expected at most flagSets.pollInterval (%s)", sets.PollInterval)
+	}
 }
 
 // collector checks the limits of the data collector.

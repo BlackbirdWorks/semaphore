@@ -90,6 +90,11 @@ type Settings struct {
 	CollectorMaxEvents int
 	// CollectorAllowPublicTracking lets a caller without an API key send tracking events to the data collector.
 	CollectorAllowPublicTracking bool
+	// ConfigSyncMinInterval is the shortest time between two flag source checks that requests start; zero is
+	// [configsync.MinInterval].
+	ConfigSyncMinInterval time.Duration
+	// ConfigSyncAllowAnonymous lets a caller of the public flag set start such a check.
+	ConfigSyncAllowAnonymous bool
 	// InProcessEvaluation serves POST /v1/flag/configuration; without it the route and its document entry are left out.
 	InProcessEvaluation bool
 	// AllowContextDateTime lets the currentDateTime of a request context move the clock of its evaluation.
