@@ -474,7 +474,8 @@ func ValidateVariationValues(flags Flags) error {
 		check.supportedValues(name+".variations", flag.Variations)
 
 		for i := range flag.ScheduledRollout {
-			check.supportedValues(name+".scheduledRollout["+strconv.Itoa(i)+"].variations", flag.ScheduledRollout[i].Variations)
+			path := name + ".scheduledRollout[" + strconv.Itoa(i) + "].variations"
+			check.supportedValues(path, flag.ScheduledRollout[i].Variations)
 		}
 	}
 
