@@ -226,31 +226,17 @@ func sameStrings(left, right []string) bool {
 }
 
 func sameVariations(left, right *map[string]*any) bool {
-	if left == right {
-		return true
-	}
-
-	if left != nil && right != nil && (*left == nil) == (*right == nil) && len(*left) == len(*right) {
-		equal := true
-
-		for key, one := range *left {
-			other, found := (*right)[key]
-			if !found || !samePlainValue(one, other) {
-				equal = false
-
-				break
-			}
-		}
-
-		if equal {
-			return true
-		}
-	}
-
-	return reflect.DeepEqual(left, right)
+	return sameMapPtr(left, right, samePlainValue)
 }
 
 func sameMetadata(left, right *map[string]any) bool {
+	return sameMapPtr(left, right, plainEqual)
+}
+
+// sameMapPtr is true for the same pointer and for two maps of equal length whose values the typed comparison finds
+// equal one by one; a nil map and an empty map are told apart, as [reflect.DeepEqual] does. Any other answer is the
+// one of DeepEqual.
+func sameMapPtr[M ~map[string]V, V any](left, right *M, same func(V, V) bool) bool {
 	if left == right {
 		return true
 	}
@@ -260,7 +246,7 @@ func sameMetadata(left, right *map[string]any) bool {
 
 		for key, one := range *left {
 			other, found := (*right)[key]
-			if !found || !plainEqual(one, other) {
+			if !found || !same(one, other) {
 				equal = false
 
 				break

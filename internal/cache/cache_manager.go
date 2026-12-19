@@ -154,9 +154,9 @@ func (c *Manager) UpdateCache(
 // changedFlags returns, as deep copies, the flags that the reload deleted, added or changed: the old and the new flags
 // that differ in their definition, the old flags that went away and the new flags that came. A flag of both caches with
 // the same definition is in neither map. The old cache can be nil.
-func changedFlags(old, current *InMemoryCache) (oldFlags, newFlags map[string]flagdef.Flag) {
-	oldFlags = map[string]flagdef.Flag{}
-	newFlags = map[string]flagdef.Flag{}
+func changedFlags(old, current *InMemoryCache) (map[string]flagdef.Flag, map[string]flagdef.Flag) {
+	oldFlags := map[string]flagdef.Flag{}
+	newFlags := map[string]flagdef.Flag{}
 
 	if old != nil {
 		for key, before := range old.Flags {

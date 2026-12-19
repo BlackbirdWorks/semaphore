@@ -80,8 +80,8 @@ func BenchmarkContainsOne(b *testing.B) {
 	}
 }
 
-// BenchmarkContainsManyIDs is one call of 2, 8 and 64 ids asked of one large set item (1,000 ids, every id a member or not
-// in turn), against the in-memory fake of the table. It reports; it asserts nothing.
+// BenchmarkContainsManyIDs is one call of 2, 8 and 64 ids asked of one large set item (1,000 ids, every id a member
+// or not in turn), against the in-memory fake of the table. It reports; it asserts nothing.
 func BenchmarkContainsManyIDs(b *testing.B) {
 	fake := newFake()
 	ids := make([]string, 1000)

@@ -80,9 +80,7 @@ type observedChange struct {
 }
 
 func describeEvent(change flagruntime.Change) string {
-	var out strings.Builder
-
-	out.WriteString(change.FlagSet)
+	parts := []string{change.FlagSet}
 
 	for _, mark := range []struct {
 		sign string
@@ -93,11 +91,11 @@ func describeEvent(change flagruntime.Change) string {
 		{"~", sortedKeys(change.Diff.Updated)},
 	} {
 		for _, key := range mark.keys {
-			out.WriteString(" " + mark.sign + key)
+			parts = append(parts, mark.sign+key)
 		}
 	}
 
-	return out.String()
+	return strings.Join(parts, " ")
 }
 
 // TestEngineReload_DifferentialChangedSets applies one kind of edit at a time to a set of flag files and pins the

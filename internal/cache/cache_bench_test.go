@@ -171,14 +171,15 @@ func BenchmarkUpdateCacheNotify(b *testing.B) {
 	other["flag-7"] = flag
 
 	for _, row := range []struct {
-		name  string
 		flags [2]map[string]dto.DTO
+		name  string
 	}{
-		{"nothing-changed", [2]map[string]dto.DTO{same, same}},
-		{"one-flag-changed", [2]map[string]dto.DTO{same, other}},
+		{[2]map[string]dto.DTO{same, same}, "nothing-changed"},
+		{[2]map[string]dto.DTO{same, other}, "one-flag-changed"},
 	} {
 		b.Run(row.name, func(b *testing.B) {
-			mgr := cache.New(notification.NewDispatcher([]notifier.Notifier{nopNotifier{}}), "", slog.New(slog.DiscardHandler))
+			service := notification.NewDispatcher([]notifier.Notifier{nopNotifier{}})
+			mgr := cache.New(service, "", slog.New(slog.DiscardHandler))
 			b.Cleanup(mgr.Close)
 			mgr.UpdateCache(b.Context(), row.flags[0], false)
 

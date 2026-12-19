@@ -12,6 +12,8 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter/filebatch"
 )
 
+const userContext = "user"
+
 // redacted is an event type that embeds a built-in event and writes its own JSON.
 type redacted struct {
 	*exporter.FeatureEvent
@@ -26,8 +28,8 @@ func TestWriter_WriteIn_JSONLinesAreTheFormatInJSONBytes(t *testing.T) {
 
 	feature := func(key string) *exporter.FeatureEvent {
 		return &exporter.FeatureEvent{
-			Kind: kindFeature, ContextKind: "user", UserKey: "u-" + key, CreationDate: 1617970547, Key: key,
-			Variation: "on", Value: "<&é\" >", Source: sourceServer,
+			Kind: kindFeature, ContextKind: userContext, UserKey: "u-" + key, CreationDate: 1617970547, Key: key,
+			Variation: "on", Value: "<&é\" >", Source: sourceServer, Default: false, Version: "",
 			Metadata: map[string]any{"b": 1.5, "a": []any{"x", nil}},
 		}
 	}
@@ -43,7 +45,7 @@ func TestWriter_WriteIn_JSONLinesAreTheFormatInJSONBytes(t *testing.T) {
 			events: []exporter.ExportableEvent{
 				feature("a"),
 				&exporter.UsageEvent{Kind: "usage", FlagSet: "default", Key: "k", Count: 3},
-				&exporter.TrackingEvent{Kind: "tracking", UserKey: "u", Key: "t", CreationDate: 1617970547},
+				&exporter.TrackingEvent{Kind: kindTracking, UserKey: "u", Key: "t", CreationDate: 1617970547},
 			},
 		},
 		{

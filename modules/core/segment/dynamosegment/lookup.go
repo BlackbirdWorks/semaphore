@@ -222,10 +222,11 @@ const minIndexedIDs = 16
 // that the scans cost more: a call that asks a set fewer times allocates no map of it.
 const scansBeforeIndex = 16
 
-// setIndex answers the membership of an id in a set item that many lookups of one call ask about. It lives for one call
-// and is not kept. The first [scansBeforeIndex] lookups of a set scan its ids; the next one makes the map of the set, so
-// a call of M lookups on a set of N ids costs at most 16 N + M and the map exists only for a set that is asked more than
-// that. A small set, and a call of one lookup, never make one. The map of a set takes about 70 bytes per id.
+// setIndex answers the membership of an id in a set item that many lookups of one call ask about. It lives for one
+// call and is not kept. The first [scansBeforeIndex] lookups of a set scan its ids; the next one makes the map of the
+// set, so a call of M lookups on a set of N ids costs at most 16 N + M, and the map exists only for a set that is asked
+// more than that. A small set, and a call of few lookups, never make one. The map of a set takes about 70 bytes per
+// id.
 type setIndex struct {
 	asked map[itemKey]int
 	sets  map[itemKey]map[string]struct{}

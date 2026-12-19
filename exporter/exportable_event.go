@@ -62,7 +62,7 @@ func WriteJSONLines(out io.Writer, events []ExportableEvent) error {
 		for _, event := range events {
 			line, err := event.FormatInJSON()
 			if err != nil {
-				return err
+				return fmt.Errorf("format event JSON: %w", err)
 			}
 
 			_, err = out.Write(line)

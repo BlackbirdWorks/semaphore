@@ -1,6 +1,7 @@
 package cache_test
 
 import (
+	"bytes"
 	"context"
 	"log/slog"
 	"maps"
@@ -56,12 +57,12 @@ delta:
 
 // recorder is a notifier that keeps what it was told.
 type recorder struct {
-	mu    sync.Mutex
 	diffs []string
+	mu    sync.Mutex
 }
 
 func (r *recorder) Notify(_ context.Context, diff notifier.DiffCache) error {
-	var out strings.Builder
+	var parts []string
 
 	for _, mark := range []struct {
 		sign string
@@ -72,14 +73,14 @@ func (r *recorder) Notify(_ context.Context, diff notifier.DiffCache) error {
 		{"~", slices.Sorted(maps.Keys(diff.Updated))},
 	} {
 		for _, key := range mark.keys {
-			out.WriteString(" " + mark.sign + key)
+			parts = append(parts, mark.sign+key)
 		}
 	}
 
 	r.mu.Lock()
 	defer r.mu.Unlock()
 
-	r.diffs = append(r.diffs, strings.TrimSpace(out.String()))
+	r.diffs = append(r.diffs, strings.Join(parts, " "))
 
 	return nil
 }
@@ -108,6 +109,8 @@ func edited(t *testing.T, old, replacement string) string {
 func TestManager_Reload_DifferentialNotifications(t *testing.T) {
 	t.Parallel()
 
+	const flagAdded = "echo:\n  variations: {on: true}\n  defaultRule:\n    variation: on\n"
+
 	tests := []struct {
 		name         string
 		reloaded     string
@@ -115,15 +118,31 @@ func TestManager_Reload_DifferentialNotifications(t *testing.T) {
 		wantFileSame bool
 	}{
 		{name: "nothing", reloaded: diffBaseYAML, wantFileSame: true},
-		{name: "whitespace and comments only", reloaded: "# more\n\n" + strings.ReplaceAll(diffBaseYAML, ": ", ":   "), wantFileSame: true},
-		{name: "a value", reloaded: edited(t, "    variation: on\nbravo", "    variation: off\nbravo"), wantDiffs: []string{"~alpha"}},
+		{
+			name:         "whitespace and comments only",
+			reloaded:     "# more\n\n" + strings.ReplaceAll(diffBaseYAML, ": ", ":   "),
+			wantFileSame: true,
+		},
+		{
+			name:      "a value",
+			reloaded:  edited(t, "    variation: on\nbravo", "    variation: off\nbravo"),
+			wantDiffs: []string{"~alpha"},
+		},
 		{name: "a rule", reloaded: edited(t, `key eq "u1"`, `key eq "u2"`), wantDiffs: []string{"~bravo"}},
 		{name: "the order of the rules", reloaded: swapRules(t), wantDiffs: []string{"~bravo"}},
-		{name: "metadata only", reloaded: edited(t, "owner: team-a", "owner: team-b"), wantDiffs: []string{"~charlie"}},
-		{name: "a percentage", reloaded: edited(t, "{on: 50, off: 50}", "{on: 60, off: 40}"), wantDiffs: []string{"~charlie"}},
+		{
+			name:      "metadata only",
+			reloaded:  edited(t, "owner: team-a", "owner: team-b"),
+			wantDiffs: []string{"~charlie"},
+		},
+		{
+			name:      "a percentage",
+			reloaded:  edited(t, "{on: 50, off: 50}", "{on: 60, off: 40}"),
+			wantDiffs: []string{"~charlie"},
+		},
 		{name: "a scheduled step", reloaded: edited(t, "2030-01-01", "2031-01-01"), wantDiffs: []string{"~delta"}},
-		{name: "a flag added", reloaded: diffBaseYAML + "echo:\n  variations: {on: true}\n  defaultRule:\n    variation: on\n", wantDiffs: []string{"+echo"}},
-		{name: "a flag removed", reloaded: diffBaseYAML[:strings.Index(diffBaseYAML, "delta:")], wantDiffs: []string{"-delta"}},
+		{name: "a flag added", reloaded: diffBaseYAML + flagAdded, wantDiffs: []string{"+echo"}},
+		{name: "a flag removed", reloaded: withoutDelta(), wantDiffs: []string{"-delta"}},
 		{name: "a flag renamed", reloaded: edited(t, "alpha:", "alpha2:"), wantDiffs: []string{"+alpha2 -alpha"}},
 	}
 
@@ -150,7 +169,7 @@ func TestManager_Reload_DifferentialNotifications(t *testing.T) {
 			require.NoError(t, err)
 
 			assert.Equal(t, tt.wantDiffs, rec.diffs)
-			assert.Equal(t, tt.wantFileSame, string(first) == string(second), "the persistent file")
+			assert.Equal(t, tt.wantFileSame, bytes.Equal(first, second), "the persistent file")
 		})
 	}
 }
@@ -158,9 +177,17 @@ func TestManager_Reload_DifferentialNotifications(t *testing.T) {
 func swapRules(t *testing.T) string {
 	t.Helper()
 
-	return edited(
-		t,
-		"    - name: users\n      query: key eq \"u1\"\n      variation: on\n    - name: others\n      query: key eq \"u9\"\n      variation: off\n",
-		"    - name: others\n      query: key eq \"u9\"\n      variation: off\n    - name: users\n      query: key eq \"u1\"\n      variation: on\n",
+	const (
+		users  = "    - name: users\n      query: key eq \"u1\"\n      variation: on\n"
+		others = "    - name: others\n      query: key eq \"u9\"\n      variation: off\n"
 	)
+
+	return edited(t, users+others, others+users)
+}
+
+// withoutDelta is the base flags without the last flag.
+func withoutDelta() string {
+	head, _, _ := strings.Cut(diffBaseYAML, "delta:")
+
+	return head
 }
