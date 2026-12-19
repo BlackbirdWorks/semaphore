@@ -14,9 +14,6 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamosegment"
 )
 
-// benchSegment is the name of the one segment of the single segment benchmarks.
-const benchSegment = "seg"
-
 // BenchmarkContains is one call of ten lookups, five of segments with a member item for each id and five of segments
 // with their ids in one set item, against the in-memory fake of the table (one BatchGetItem). It reports; it asserts
 // nothing.

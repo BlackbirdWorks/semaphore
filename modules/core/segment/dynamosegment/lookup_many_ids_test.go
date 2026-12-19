@@ -12,6 +12,9 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamosegment"
 )
 
+// benchSegment is the name of the one segment of these tests and of the single segment benchmarks.
+const benchSegment = "seg"
+
 // TestProvider_Contains_ManyIDsOfOneSet checks that the answers of several ids of one set are the same for a small
 // set (read by a scan) and a large one (read through an index), whatever the order of the ids.
 func TestProvider_Contains_ManyIDsOfOneSet(t *testing.T) {
