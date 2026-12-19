@@ -7,6 +7,7 @@ import (
 	"text/template"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/pkgs/csvfield"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -94,12 +95,17 @@ func (u *UsageEvent) GetCreationDate() int64 { return u.CreationDate }
 func (u *UsageEvent) FormatInCSV(csvTemplate *template.Template) ([]byte, error) {
 	var buf bytes.Buffer
 
+	safe := *u
+	safe.Kind, safe.FlagSet, safe.Key = csvfield.Field(u.Kind), csvfield.Field(u.FlagSet), csvfield.Field(u.Key)
+	safe.LastUsed, safe.WindowStart = csvfield.Field(u.LastUsed), csvfield.Field(u.WindowStart)
+	safe.WindowEnd = csvfield.Field(u.WindowEnd)
+
 	err := csvTemplate.Execute(&buf, struct {
 		*UsageEvent
 
 		FormattedDate string
 	}{
-		UsageEvent:    u,
+		UsageEvent:    &safe,
 		FormattedDate: time.Unix(u.GetCreationDate(), 0).UTC().Format(time.RFC3339),
 	})
 	if err != nil {

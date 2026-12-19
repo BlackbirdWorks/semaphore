@@ -9,6 +9,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
+	"github.com/blackbirdworks/semaphore/pkgs/csvfield"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -119,12 +120,23 @@ func (f *FeatureEvent) GetCreationDate() int64 {
 func (f *FeatureEvent) FormatInCSV(csvTemplate *template.Template) ([]byte, error) {
 	var buf bytes.Buffer
 
+	safe := *f
+	field := csvfield.Field
+
+	safe.Kind, safe.ContextKind, safe.UserKey = field(f.Kind), field(f.ContextKind), field(f.UserKey)
+	safe.Key, safe.Variation = field(f.Key), field(f.Variation)
+	safe.Version, safe.Source = field(f.Version), field(f.Source)
+
+	if text, ok := f.Value.(string); ok {
+		safe.Value = field(text)
+	}
+
 	err := csvTemplate.Execute(&buf, struct {
 		FeatureEvent
 
 		FormattedDate string
 	}{
-		FeatureEvent:  *f,
+		FeatureEvent:  safe,
 		FormattedDate: time.Unix(f.GetCreationDate(), 0).UTC().Format(time.RFC3339),
 	})
 	if err != nil {

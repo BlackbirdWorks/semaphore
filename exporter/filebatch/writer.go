@@ -195,8 +195,7 @@ func (f *Writer) writeInto(dir string, events []exporter.ExportableEvent) (strin
 		filePath = filename
 	} else {
 		// Ensure OutputDir exists or create it
-		//nolint:gosec // G302/G304: the path is chosen by the operator
-		mkdirAllErr := os.MkdirAll(outputDir, 0o755)
+		mkdirAllErr := os.MkdirAll(outputDir, dirMode)
 		if mkdirAllErr != nil {
 			return "", fmt.Errorf("failed to create output directory: %w", mkdirAllErr)
 		}
@@ -248,8 +247,7 @@ func kindName(event exporter.ExportableEvent) string {
 }
 
 func (f *Writer) writeFile(filePath string, csvTemplate *template.Template, events []exporter.ExportableEvent) error {
-	//nolint:gosec // G302/G304: the path is chosen by the operator
-	file, err := os.OpenFile(filePath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	file, err := os.OpenFile(filePath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, fileMode)
 	if err != nil {
 		return fmt.Errorf("open export file %s: %w", filePath, err)
 	}
@@ -319,6 +317,13 @@ func (f *Writer) writeLines(
 
 	return nil
 }
+
+// dirMode and fileMode are the modes of what the writer creates: the files hold user keys, so only the owner writes
+// them and the group at most reads the directory. A file or directory that exists keeps its mode.
+const (
+	dirMode  = 0o750
+	fileMode = 0o600
+)
 
 const writeBufferSize = 32 * 1024
 

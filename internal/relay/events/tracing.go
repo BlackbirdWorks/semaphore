@@ -10,6 +10,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -77,7 +78,12 @@ func (b Builder) azureOptions() *azblob.ClientOptions {
 		return nil
 	}
 
-	return &azblob.ClientOptions{Transport: &http.Client{Transport: providers.Transport(nil)}}
+	return &azblob.ClientOptions{
+		Transport: &http.Client{
+			Transport:     providers.Transport(nil),
+			CheckRedirect: httpclient.SameOrigin(httpclient.MaxRedirects),
+		},
+	}
 }
 
 // webhookClient is the HTTP client of the kinds whose URL path is a secret (the chat notifiers, the webhook notifier
@@ -90,5 +96,8 @@ func (b Builder) webhookClient() *http.Client {
 		return nil
 	}
 
-	return providers.HTTPClient(0, b.RoundTripper, tracing.WithSecretPath())
+	client := providers.HTTPClient(0, b.RoundTripper, tracing.WithSecretPath())
+	client.CheckRedirect = httpclient.NoRedirect
+
+	return client
 }

@@ -84,7 +84,7 @@ func (f *Exporter) Export(
 ) error {
 	f.init.Do(func() {
 		if f.HTTPClient == nil {
-			f.HTTPClient = httpclient.DefaultHTTPClient()
+			f.HTTPClient = httpclient.NoRedirectClient()
 		}
 
 		f.hostMeta = maps.Clone(f.Meta)
@@ -148,7 +148,7 @@ func (f *Exporter) Export(
 		_ = response.Body.Close()
 	}()
 
-	if response.StatusCode >= http.StatusBadRequest {
+	if response.StatusCode >= http.StatusMultipleChoices {
 		return fmt.Errorf("%w %d received, response: %s", errErrorWhileCallingThe,
 			response.StatusCode,
 			replyText(response.Body),
