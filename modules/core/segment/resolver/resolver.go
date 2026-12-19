@@ -86,6 +86,9 @@ type flight struct {
 	done  chan struct{}
 	epoch uint64
 	state segment.State
+	// absent is true when the answer is Unknown because the store says the segment does not exist (see
+	// [segment.Lookup.Absent]).
+	absent bool
 }
 
 // segState is what the resolver keeps for one segment.
@@ -106,6 +109,7 @@ type segState struct {
 	existsBusy     bool          // an existence check of the segment is in flight (under mu)
 	followed       bool          // a version was installed for the segment and has not been forgotten (under mu)
 	oversize       OversizeLog   // the line about an id over the limit
+	absent         atomic.Bool   // the last answer of the store was "the segment does not exist" (the state change line)
 }
 
 // NormalizeID returns the key of an id under a normalization: the bytes that the relay looks up and that a writer must
@@ -181,6 +185,7 @@ type Resolver struct {
 	timeout       time.Duration
 	shutdownGrace time.Duration
 	overdue       atomic.Int64
+	absentSegments atomic.Int32 // the segments whose last answer was "does not exist" (state change lines)
 	rawLimit      int
 	admit         sync.RWMutex
 	stopOnce      sync.Once
@@ -337,6 +342,7 @@ type pending struct {
 	state  segment.State // the answer of the cache, when hit is true
 	leader bool
 	hit    bool
+	absent bool // not asked: the store said recently that the segment does not exist
 }
 
 // leader is a lookup that this call sends to the store.
@@ -680,6 +686,7 @@ func (r *Resolver) skip(pnd *pending, now time.Time, obs *CallObservation, acc *
 		sst.notLoadedSkips.Add(1)
 
 		obs.NotLoaded++
+		pnd.absent = sst.opts.Missing.Effective() == segment.MissingUnknown
 
 		acc.mark(ReasonNotLoaded)
 
@@ -906,6 +913,10 @@ func (r *Resolver) prepare(
 	for i := range pend {
 		if pend[i].hit {
 			lookups[pend[i].idx].State = pend[i].state
+		}
+
+		if pend[i].absent {
+			lookups[pend[i].idx].Absent = true
 		}
 	}
 

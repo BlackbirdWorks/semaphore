@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
 // OversizeLogInterval is the least time between two log lines about ids over the limit, for one segment.
@@ -39,4 +40,34 @@ func (*OversizeLog) Write(ctx context.Context, logger *slog.Logger, segmentName 
 		"a segment lookup id is longer than segments.resolver.maxIdBytes: it is not a member of any segment "+
 			"(a longer id can never be stored); this line is written at most once a minute for each segment",
 		slog.String("segment", segmentName), slog.Int("length", length), slog.Int("limit", limit))
+}
+
+// noteAbsent writes the line when the store changes its answer for a segment: a WARN the first time the segment is
+// found missing (the segment says missingKey unknown, so its lookups stay Unknown), an INFO when it is found again.
+// A lookup is one line for a change, not for each lookup. It never carries an id.
+func (r *Resolver) noteAbsent(ctx context.Context, name string, absent bool) {
+	if !absent && r.absentSegments.Load() == 0 {
+		return // no segment is missing: the common case costs one load
+	}
+
+	sst := r.state(name)
+	if !sst.absent.CompareAndSwap(!absent, absent) {
+		return
+	}
+
+	logger := logctx.From(ctx)
+
+	if absent {
+		r.absentSegments.Add(1)
+		logger.LogAttrs(ctx, slog.LevelWarn,
+			"a segment does not exist in the store and says missingKey unknown: its lookups stay unknown and the "+
+				"failure policy (onError) of the segment applies",
+			slog.String("segment", name))
+
+		return
+	}
+
+	r.absentSegments.Add(-1)
+	logger.LogAttrs(ctx, slog.LevelInfo, "a segment that was missing exists in the store again",
+		slog.String("segment", name))
 }

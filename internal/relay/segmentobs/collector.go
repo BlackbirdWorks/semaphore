@@ -113,6 +113,7 @@ func (o *Observers) Collect(out chan<- prometheus.Metric) {
 		counter(desc.lookups, read.stats.ShortCircuited, read.name, "short_circuited")
 		counter(desc.lookups, read.stats.Unknown, read.name, "unknown")
 		counter(desc.lookups, read.stats.Oversized, read.name, "oversized")
+		counter(desc.lookups, read.stats.Absent, read.name, "absent")
 
 		for i, n := range read.dist.Reasons {
 			counter(desc.unknown, n, read.name, resolver.Reason(i).String())

@@ -305,7 +305,8 @@ func (r *result) assign(grp *group, replies []any, check keyCheck, lookups []seg
 			lookups[grp.idx[pos]].State = segment.NotMember
 			r.answered++
 		case check.known:
-			// the key is missing: the segment is not loaded, the lookup stays unknown
+			// the key is missing: the segment is not loaded, the lookup stays unknown and says why
+			lookups[grp.idx[pos]].Absent = true
 		default:
 			r.failed++
 		}

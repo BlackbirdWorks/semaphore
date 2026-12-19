@@ -139,6 +139,8 @@ func (p *MemoryProvider) Contains(ctx context.Context, lookups []Lookup) error {
 		if !ok {
 			if p.missing.Effective() == MissingNotMember {
 				lookups[i].State = NotMember
+			} else {
+				lookups[i].Absent = true
 			}
 
 			continue

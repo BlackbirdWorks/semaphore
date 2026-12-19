@@ -82,6 +82,9 @@ type CallObservation struct {
 	// Invalid is the number answered "not a member" because the id is not valid UTF-8 or trims to nothing, and the
 	// segment normalises its ids.
 	Invalid int
+	// Absent is the number left Unknown because the segment does not exist in the store and says missingKey unknown:
+	// the store is healthy, so these are not counted in Unknown.
+	Absent int
 	// Unknown is the number left Unknown.
 	Unknown int
 	// Duration is the time of the call, read from the clock package.
@@ -130,7 +133,7 @@ type Observer interface {
 // Stats is a snapshot of the counters of [Counters].
 type Stats struct {
 	// Calls .. Failed sum the fields of the observations of the same name.
-	Calls, Lookups, Hits, Misses, Coalesced, ShortCircuited, NotLoaded, Oversized, Invalid, Unknown, Failed uint64
+	Calls, Lookups, Hits, Misses, Coalesced, ShortCircuited, NotLoaded, Oversized, Invalid, Absent, Unknown, Failed uint64
 	// StoreCalls is the number of calls that the resolver made to the store (a lookup that the cache or the flight of
 	// another caller answered makes none), and StoreFailed the number of those that failed.
 	StoreCalls, StoreFailed uint64
@@ -142,7 +145,7 @@ type Stats struct {
 
 // Counters is an [Observer] that counts with atomics. The zero value is ready to use.
 type Counters struct {
-	calls, lookups, hits, misses, coalesced, shorted, notLoaded, oversized, invalid, unknown, failed atomic.Uint64
+	calls, lookups, hits, misses, coalesced, shorted, notLoaded, oversized, invalid, absent, unknown, failed atomic.Uint64
 	storeCalls, storeFailed                                                                          atomic.Uint64
 	opened, halfOpened, closed                                                                       atomic.Uint64
 	duration                                                                                         atomic.Int64
@@ -162,6 +165,7 @@ func (c *Counters) ObserveCall(obs CallObservation) {
 	c.notLoaded.Add(uint64(max(obs.NotLoaded, 0)))
 	c.oversized.Add(uint64(max(obs.Oversized, 0)))
 	c.invalid.Add(uint64(max(obs.Invalid, 0)))
+	c.absent.Add(uint64(max(obs.Absent, 0)))
 	c.unknown.Add(uint64(max(obs.Unknown, 0)))
 	c.duration.Add(int64(max(obs.Duration, 0)))
 	c.dist.buckets[durationBucket(max(obs.Duration, 0))].Add(1)
@@ -202,6 +206,7 @@ func (c *Counters) Snapshot() Stats {
 		NotLoaded:         c.notLoaded.Load(),
 		Oversized:         c.oversized.Load(),
 		Invalid:           c.invalid.Load(),
+		Absent:            c.absent.Load(),
 		Unknown:           c.unknown.Load(),
 		Failed:            c.failed.Load(),
 		StoreCalls:        c.storeCalls.Load(),
