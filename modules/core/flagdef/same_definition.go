@@ -38,7 +38,7 @@ func (f *InternalFlag) compareDefinition(other *InternalFlag, withRelaySettings 
 		return false
 	}
 
-	return sameVariations(f.Variations, other.Variations) &&
+	return sameMapPtr(f.Variations, other.Variations, samePlainValue) &&
 		sameRules(f.Rules, other.Rules) &&
 		ptrEqual(f.BucketingKey, other.BucketingKey) &&
 		sameRule(f.DefaultRule, other.DefaultRule) &&
@@ -53,7 +53,7 @@ func (f *InternalFlag) sameSettings(other *InternalFlag) bool {
 	return ptrEqual(f.TrackEvents, other.TrackEvents) &&
 		ptrEqual(f.Disable, other.Disable) &&
 		ptrEqual(f.Version, other.Version) &&
-		sameMetadata(f.Metadata, other.Metadata)
+		sameMapPtr(f.Metadata, other.Metadata, plainEqual)
 }
 
 // Equal is [InternalFlag.SameDefinition]. It is what cmp.Equal (the comparison of the flags before and after a reload)
@@ -223,14 +223,6 @@ func sameSpanAttributes(left, right *spanattr.AttributeLists) bool {
 // sameStrings is true for two lists that hold the same strings and are both nil or both not nil.
 func sameStrings(left, right []string) bool {
 	return (left == nil) == (right == nil) && slices.Equal(left, right)
-}
-
-func sameVariations(left, right *map[string]*any) bool {
-	return sameMapPtr(left, right, samePlainValue)
-}
-
-func sameMetadata(left, right *map[string]any) bool {
-	return sameMapPtr(left, right, plainEqual)
 }
 
 // sameMapPtr is true for the same pointer and for two maps of equal length whose values the typed comparison finds
