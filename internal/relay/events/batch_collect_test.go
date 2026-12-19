@@ -19,11 +19,11 @@ func TestDispatcher_CollectClientBatch(t *testing.T) {
 
 	tests := []struct {
 		name          string
-		capacity      int
 		batches       []int
 		wantTaken     []int
-		wantQueueFull uint64
+		capacity      int
 		wantLength    int
+		wantQueueFull uint64
 	}{
 		{name: "fits", capacity: 10, batches: []int{4}, wantTaken: []int{4}, wantLength: 4},
 		{name: "exactly full", capacity: 4, batches: []int{4}, wantTaken: []int{4}, wantLength: 4},
@@ -103,10 +103,14 @@ func TestDispatcher_CollectClientBatchRefusals(t *testing.T) {
 		wantTaken     int
 		wantOversized uint64
 	}{
-		{name: "empty", batch: nil},
+		{name: "no events", batch: nil},
 		{name: "oversized in the middle", batch: []events.Event{ev(1), long, ev(2)}, wantTaken: 2, wantOversized: 1},
 		{name: "only oversized", batch: []events.Event{long}, wantOversized: 1},
-		{name: "tracking without a tracking exporter", batch: []events.Event{&exporter.TrackingEvent{}, ev(3)}, wantTaken: 1},
+		{name: "tracking without a tracking exporter", batch: []events.Event{
+			&exporter.TrackingEvent{
+				Kind: events.EventTypeTracking, ContextKind: "", UserKey: "u", CreationDate: 0, Key: "k",
+				EvaluationContext: nil, TrackingDetails: nil,
+			}, ev(3)}, wantTaken: 1},
 	}
 
 	for _, tt := range tests {

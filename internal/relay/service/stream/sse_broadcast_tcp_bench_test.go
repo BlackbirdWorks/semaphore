@@ -38,7 +38,7 @@ func BenchmarkSSEBroadcastTCP(b *testing.B) {
 	})
 
 	for range clients {
-		conn, err := net.Dial("tcp", srv.Listener.Addr().String())
+		conn, err := (&net.Dialer{}).DialContext(b.Context(), "tcp", srv.Listener.Addr().String())
 		require.NoError(b, err)
 
 		b.Cleanup(func() { _ = conn.Close() })
@@ -48,19 +48,19 @@ func BenchmarkSSEBroadcastTCP(b *testing.B) {
 
 		go func() {
 			buf := make([]byte, 4096)
-			tail := []byte{}
+			marker := []byte("data:")
+			pending := []byte{}
 
 			for {
 				n, readErr := conn.Read(buf)
 				if n > 0 {
-					chunk := append(tail, buf[:n]...)
-					frames.Add(int64(bytes.Count(chunk, []byte("data:"))))
+					pending = append(pending, buf[:n]...)
+					frames.Add(int64(bytes.Count(pending, marker)))
 
-					// a marker cut by the end of a read is counted with the next read
-					tail = append(tail[:0], chunk[max(0, len(chunk)-4):]...)
-					if bytes.Contains(tail, []byte("data:")) {
-						tail = tail[:0]
-					}
+					// a marker cut by the end of a read is counted with the next read: only its start is kept
+					keep := min(len(pending), len(marker)-1)
+					tail := bytes.Clone(pending[len(pending)-keep:])
+					pending = append(pending[:0], tail...)
 				}
 
 				if readErr != nil {

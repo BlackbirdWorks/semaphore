@@ -147,14 +147,14 @@ type Dispatcher struct {
 	dropOversized  atomic.Uint64
 	// inflight counts the collectors between their check of closed and the end of their send.
 	inflight atomic.Int64
+	// queued is the number of events the queue holds or has been given room for: the bound of the queue counts events.
+	queued atomic.Int64
 	// mu guards the delivery of a batch (read) against the swap of the set (write).
 	mu sync.RWMutex
 	// lifecycle serialises Start, the swap of Apply and Shutdown. It is never held while waiting for a drain.
 	lifecycle sync.Mutex
 	closed    atomic.Bool
-	// queued is the number of events the queue holds or has been given room for: the bound of the queue counts events.
-	queued  atomic.Int64
-	aborted atomic.Bool
+	aborted   atomic.Bool
 	// activeFeature and activeTracking are the numbers of exporters of each event type in the set: with none for the
 	// type of an event, Collect returns at once and the event takes no place in the queue.
 	activeFeature  atomic.Int64
@@ -202,6 +202,65 @@ func (d *Dispatcher) Collect(event Event) bool {
 // [exporter.WithinClientBounds].
 func (d *Dispatcher) CollectClient(event Event) bool {
 	return d.admit(event, exporter.WithinClientBounds)
+}
+
+// CollectClientBatch is [Dispatcher.CollectClient] for the events of one request: one hand-off to the worker for all of
+// them, in place of one per event. The bound and the counters count events: an event that no exporter takes is not
+// counted, one over its bounds counts as oversized, and when the queue has room for only some of the events the others
+// count as dropped with the reason queue_full, from the end of the batch. It sets every event that was not queued to
+// nil, and returns the number that was. The caller must not change the slice after the call.
+func (d *Dispatcher) CollectClientBatch(batch []Event) int {
+	eligible := 0
+
+	for i, event := range batch {
+		switch {
+		case event == nil, d.exportersFor(event).Load() == 0:
+			batch[i] = nil
+		case !exporter.WithinClientBounds(event):
+			d.dropOversized.Add(1)
+
+			batch[i] = nil
+		default:
+			eligible++
+		}
+	}
+
+	if eligible == 0 {
+		return 0
+	}
+
+	d.inflight.Add(1)
+	defer d.inflight.Add(-1)
+
+	if d.closed.Load() {
+		d.dropShutdown.Add(uint64(eligible))
+		clear(batch)
+
+		return 0
+	}
+
+	take := d.reserve(eligible)
+
+	if refused := eligible - take; refused > 0 {
+		d.dropFull.Add(uint64(refused))
+
+		for i := len(batch) - 1; i >= 0 && refused > 0; i-- {
+			if batch[i] != nil {
+				batch[i] = nil
+				refused--
+			}
+		}
+	}
+
+	if take <= 0 {
+		return 0
+	}
+
+	d.queue <- queuedEvents{many: batch, count: take}
+
+	d.accepted.Add(uint64(take))
+
+	return take
 }
 
 // DropNotPublic counts events that were refused before the queue: they came from a caller without an API key and their
@@ -591,65 +650,6 @@ func (d *Dispatcher) admit(event Event, within func(exporter.ExportableEvent) bo
 	d.accepted.Add(1)
 
 	return true
-}
-
-// CollectClientBatch is [Dispatcher.CollectClient] for the events of one request: one hand-off to the worker for all of
-// them, in place of one per event. The bound and the counters count events: an event that no exporter takes is not
-// counted, one over its bounds counts as oversized, and when the queue has room for only some of the events the others
-// count as dropped with the reason queue_full, from the end of the batch. It sets every event that was not queued to
-// nil, and returns the number that was. The caller must not change the slice after the call.
-func (d *Dispatcher) CollectClientBatch(batch []Event) int {
-	eligible := 0
-
-	for i, event := range batch {
-		switch {
-		case event == nil, d.exportersFor(event).Load() == 0:
-			batch[i] = nil
-		case !exporter.WithinClientBounds(event):
-			d.dropOversized.Add(1)
-
-			batch[i] = nil
-		default:
-			eligible++
-		}
-	}
-
-	if eligible == 0 {
-		return 0
-	}
-
-	d.inflight.Add(1)
-	defer d.inflight.Add(-1)
-
-	if d.closed.Load() {
-		d.dropShutdown.Add(uint64(eligible))
-		clear(batch)
-
-		return 0
-	}
-
-	take := d.reserve(eligible)
-
-	if refused := eligible - take; refused > 0 {
-		d.dropFull.Add(uint64(refused))
-
-		for i := len(batch) - 1; i >= 0 && refused > 0; i-- {
-			if batch[i] != nil {
-				batch[i] = nil
-				refused--
-			}
-		}
-	}
-
-	if take == 0 {
-		return 0
-	}
-
-	d.queue <- queuedEvents{many: batch, count: take}
-
-	d.accepted.Add(uint64(take))
-
-	return take
 }
 
 // appendEntry appends the events of the entry to the batch and gives back the room it held.

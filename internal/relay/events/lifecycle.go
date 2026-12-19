@@ -417,7 +417,7 @@ func (d *Dispatcher) Shutdown(ctx context.Context) (ShutdownReport, error) {
 		select {
 		case entry := <-d.queue:
 			d.queued.Add(-int64(entry.count))
-			d.dropShutdown.Add(uint64(entry.count))
+			d.dropShutdown.Add(uint64(max(entry.count, 0)))
 
 			continue
 		default:

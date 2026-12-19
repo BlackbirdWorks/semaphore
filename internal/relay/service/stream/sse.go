@@ -670,26 +670,25 @@ func (w *streamWriter) send(first, second string) bool {
 	defer w.disarm()
 
 	// the string goes to the response as it is: a conversion to bytes would be one copy of the frame for each client
-	if first != "" {
-		if _, err := io.WriteString(w.ResponseWriter, first); err != nil {
-			return false
-		}
+	if first != "" && !w.writeString(first) {
+		return false
 	}
 
-	if second != "" {
-		// a client revoked between the two frames gets no more of them
-		if w.revoked != nil && w.revoked.Load() {
-			return false
-		}
-
-		if _, err := io.WriteString(w.ResponseWriter, second); err != nil {
-			return false
-		}
+	// a client revoked between the two frames gets no more of them
+	if second != "" && (w.revoked != nil && w.revoked.Load() || !w.writeString(second)) {
+		return false
 	}
 
 	_ = w.rc.Flush()
 
 	return true
+}
+
+// writeString writes one frame to the response and reports whether it was taken.
+func (w *streamWriter) writeString(frame string) bool {
+	_, err := io.WriteString(w.ResponseWriter, frame)
+
+	return err == nil
 }
 
 // frameSink is where the frames of a stream are written: the response of the client.
