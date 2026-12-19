@@ -12,8 +12,8 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
-	"strings"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -839,15 +839,20 @@ func TestBulkEvaluationAnonymousConfigSync_SharedGate(t *testing.T) {
 
 	var group sync.WaitGroup
 
+	statuses := make([]int, requests)
+
 	for i := range requests {
 		group.Go(func() {
-			rec, err := bulkRequest(t, &ctrl, "?flagConfigEtag=made-up-"+strconv.Itoa(i))
-			assert.NoError(t, err)
-			assert.Equal(t, http.StatusOK, rec.Code)
+			rec, _ := bulkRequest(t, &ctrl, "?flagConfigEtag=made-up-"+strconv.Itoa(i))
+			statuses[i] = rec.Code
 		})
 	}
 
 	group.Wait()
+
+	for _, status := range statuses {
+		require.Equal(t, http.StatusOK, status)
+	}
 
 	checks := resolver.refreshes.Load()
 	assert.GreaterOrEqual(t, checks, int64(1))

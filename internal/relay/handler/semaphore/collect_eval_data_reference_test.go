@@ -845,8 +845,8 @@ func TestCollectEvalData_PublicScopeTrackingEvents(t *testing.T) {
 		wantMillis   int
 	}{
 		{
-			name: "the public flag set keeps a tracking event by default", body: `{"meta":{},"events":[` + tracking + `]}`,
-			public: true, wantIngested: 1, wantTracked: 1, wantAccepted: 0, wantDropped: 0,
+			name: "the public flag set keeps a tracking event by default",
+			body: `{"meta":{},"events":[` + tracking + `]}`, public: true, wantIngested: 1, wantTracked: 1, wantAccepted: 0, wantDropped: 0,
 		},
 		{
 			name: "a flag set with a key", body: `{"meta":{},"events":[` + tracking + `]}`, public: false,
