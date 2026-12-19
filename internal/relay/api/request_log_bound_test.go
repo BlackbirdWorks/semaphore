@@ -166,8 +166,9 @@ func TestServer_RefusedRequestLogLineIsBounded(t *testing.T) {
 				srv.Handler().ServeHTTP(rec, req)
 				require.Equal(t, tt.wantStatus, rec.Code)
 
-				// a refused key is logged at the debug level only
-				logged := tt.wantStatus != http.StatusUnauthorized || level == slog.LevelDebug
+				// a refused key and an unknown path are logged at the debug level only
+				logged := (tt.wantStatus != http.StatusUnauthorized && tt.wantStatus != http.StatusNotFound) ||
+					level == slog.LevelDebug
 				assert.Equal(t, tt.wantCut && logged, recordsBounded(t, logs.All()), logs.Dump())
 				labelsBounded(t, metrics.Registry)
 			})

@@ -178,9 +178,8 @@ func Log(ctx context.Context, r *Record) {
 // fallbackRoute is the pattern of the route that answers every request no other route serves.
 const fallbackRoute = "/"
 
-// unmatched says if the route of a request, as the access log reports it, is none (a request before the router) or
-// the fallback route.
-func unmatched(route string) bool { return route == "" || route == fallbackRoute }
+// unmatched says if the route of a request, as the access log reports it, is the fallback route.
+func unmatched(route string) bool { return route == fallbackRoute }
 
 // redactAPIKey masks the apiKey query parameter value so it never reaches the logs.
 // Stream endpoints receive the key as a query param, because browsers can't set websocket headers (#4330).
