@@ -99,14 +99,14 @@ body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=415, message=U
 
 ## single invalid JSON
 status: 400 Bad Request
-header Content-Length: 180
+header Content-Length: 114
 header Content-Type: application/json
 header Vary: Origin
 header X-Content-Type-Options: nosniff
 header X-Gofeatureflag-Version: 
 header X-Semaphore-Version: 
-content length: 180
-body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=jsontext: unexpected EOF within \\\"/context\\\" after offset 11\",\"reason\":\"ERROR\",\"key\":\"bool-flag\"}\n"
+content length: 114
+body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request\",\"reason\":\"ERROR\",\"key\":\"bool-flag\"}\n"
 
 ## single over the limit, declared
 status: 400 Bad Request
@@ -132,25 +132,25 @@ body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"the request body is
 
 ## single declared longer than sent
 status: 400 Bad Request
-header Content-Length: 134
+header Content-Length: 114
 header Content-Type: application/json
 header Vary: Origin
 header X-Content-Type-Options: nosniff
 header X-Gofeatureflag-Version: 
 header X-Semaphore-Version: 
-content length: 134
-body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=unexpected EOF\",\"reason\":\"ERROR\",\"key\":\"bool-flag\"}\n"
+content length: 114
+body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request\",\"reason\":\"ERROR\",\"key\":\"bool-flag\"}\n"
 
 ## single declared shorter than sent
 status: 400 Bad Request
-header Content-Length: 180
+header Content-Length: 114
 header Content-Type: application/json
 header Vary: Origin
 header X-Content-Type-Options: nosniff
 header X-Gofeatureflag-Version: 
 header X-Semaphore-Version: 
-content length: 180
-body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=jsontext: unexpected EOF within \\\"/context\\\" after offset 40\",\"reason\":\"ERROR\",\"key\":\"bool-flag\"}\n"
+content length: 114
+body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request\",\"reason\":\"ERROR\",\"key\":\"bool-flag\"}\n"
 
 ## bulk success
 status: 200 OK
@@ -200,23 +200,23 @@ body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"the request body is
 
 ## bulk declared longer than sent
 status: 400 Bad Request
-header Content-Length: 116
+header Content-Length: 96
 header Content-Type: application/json
 header Vary: Origin
 header X-Content-Type-Options: nosniff
 header X-Gofeatureflag-Version: 
 header X-Semaphore-Version: 
-content length: 116
-body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=unexpected EOF\",\"reason\":\"ERROR\"}\n"
+content length: 96
+body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request\",\"reason\":\"ERROR\"}\n"
 
 ## bulk declared shorter than sent
 status: 400 Bad Request
-header Content-Length: 162
+header Content-Length: 96
 header Content-Type: application/json
 header Vary: Origin
 header X-Content-Type-Options: nosniff
 header X-Gofeatureflag-Version: 
 header X-Semaphore-Version: 
-content length: 162
-body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=jsontext: unexpected EOF within \\\"/context\\\" after offset 40\",\"reason\":\"ERROR\"}\n"
+content length: 96
+body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request\",\"reason\":\"ERROR\"}\n"
 

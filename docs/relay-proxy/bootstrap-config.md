@@ -54,6 +54,8 @@ every key below it. The table is the one the relay reads, and a test compares th
 | `server.evaluation` | restart | `server.evaluation` |
 | `server.hideBanner` | restart | `server.hideBanner` |
 | `server.versionHeader` | restart | `server.versionHeader` |
+| `server.allowContextDateTime` | restart | `server.allowContextDateTime` |
+| `server.configSync` | restart | `server.configSync` |
 | `server.inProcessEvaluation` | restart | `server.inProcessEvaluation` |
 | `connections` | restart | `connections` |
 | `cacheDir` | restart | `cacheDir` |
@@ -208,6 +210,8 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 | `server.shutdown.timeout` | duration | `15s` | positive, at most `10m` |
 | `server.hideBanner` | boolean | `false` | keeps the banner out of the standard output at start |
 | `server.versionHeader` | boolean | `true` | sends `X-Semaphore-Version` and `X-Gofeatureflag-Version` on every answer of every listener; `false` sends none |
+| `server.allowContextDateTime` | boolean | `true` | keeps the `currentDateTime` that a client sends in its evaluation context (`semaphore.currentDateTime`, `gofeatureflag.currentDateTime`), as GO Feature Flag does; `false` removes it, so that a caller of a relay exposed to untrusted callers cannot open a scheduled rollout early; the server's `evaluationContextEnrichment` can still set it |
+| `server.configSync.minInterval` | duration | `1s` | the shortest time between two flag source checks that clients start with `flagConfigEtag` or `flagConfigLastModified`, for the whole relay; at least `1s`, at most `2s` (the longest a request waits for a check) and at most `flagSets.pollInterval` |
 | `server.inProcessEvaluation` | boolean | `false` | serves `POST /v1/flag/configuration`, which the in-process providers of GO Feature Flag read; it is not part of OFREP, so without it the route is not there |
 | `server.ops.pprof.enabled` | boolean | `false` | needs a listener with the role `ops` |
 | `server.ofrepEventStream.baseUrl` | string | none (off) | absolute `http` or `https` URL, no credentials, query or fragment |
@@ -250,7 +254,7 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 - `server.collector.maxEvents` limits the number of events in one request. A request with more events gets a `413` and
   nothing of it is queued. The default (`20000`) refuses no official provider: it sends at most 10000 pending events, and
   twice that after a failed flush.
-- A change of `server.ops`, `server.ofrepEventStream`, `server.streams`, `server.validateFlags`, `server.evaluation`, `server.collector`, `server.hideBanner` or `server.versionHeader` on `SIGHUP` is listed
+- A change of `server.ops`, `server.ofrepEventStream`, `server.streams`, `server.validateFlags`, `server.evaluation`, `server.collector`, `server.hideBanner`, `server.versionHeader`, `server.allowContextDateTime` or `server.configSync` on `SIGHUP` is listed
   in `pendingRestart` (`server.ops`, ...) and applies after a restart. `server.versionHeader: false` stops the version headers on every listener (default true), and there is no
   Swagger UI: the OpenAPI document of the relay is enough.
 

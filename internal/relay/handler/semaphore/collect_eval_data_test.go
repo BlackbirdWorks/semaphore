@@ -223,10 +223,8 @@ func Test_collect_eval_data_Handler_ErrorsAndMetadata(t *testing.T) {
 			want: collectEvalDataWant{
 				handlerErr: true,
 				httpCode:   http.StatusBadRequest,
-				errorMsg: "collectEvalData: invalid input data code=400, message=Bad Request, " +
-					"err=jsontext: invalid character '}' after array element (expecting ',' or ']') within " +
-					"\"/events\" after offset 321",
-				errorCode: http.StatusBadRequest,
+				errorMsg:   "collectEvalData: invalid input data",
+				errorCode:  http.StatusBadRequest,
 			},
 		},
 		{
@@ -565,7 +563,8 @@ func describeCollect(tb testing.TB, body []byte) string {
 				func() []*exporter.TrackingEvent { return s.tracking }, func() int { return s.dropped }
 		}
 
-		ctrl := controller.NewCollectEvalData(publicResolver{set: set}, &metric.Metrics{}, 0)
+		ctrl := controller.NewCollectEvalData(
+			publicResolver{set: set}, &metric.Metrics{}, 0)
 		got, err := ctrl.Handle(tb.Context(), &controller.CollectEvalDataInput{
 			Request: controller.NewRequest("", protocol.MIMEApplicationJSON), RawBody: body,
 		})
@@ -613,7 +612,8 @@ func describeCounters(t *testing.T, body []byte) string {
 		}
 
 		logger, logs := slogutil.NewObserver(slog.LevelDebug)
-		ctrl := controller.NewCollectEvalData(publicResolver{set: set}, &metric.Metrics{}, 0)
+		ctrl := controller.NewCollectEvalData(
+			publicResolver{set: set}, &metric.Metrics{}, 0)
 		_, err := ctrl.Handle(requestContext(t, logger, "req-1"), &controller.CollectEvalDataInput{
 			Request: controller.NewRequest("", protocol.MIMEApplicationJSON), RawBody: body,
 		})

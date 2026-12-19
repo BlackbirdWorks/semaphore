@@ -530,6 +530,22 @@ func TestEngineBootstrapAdminKeysAreLiveAndOthersPendRestart(t *testing.T) {
 			},
 		},
 		{
+			name: "a change of the client clock setting is reported",
+			edits: [][2]string{
+				{socketLine, socketLine + "\n  allowContextDateTime: false"},
+			},
+			wantAdmin:   []string{adminOne},
+			wantPending: []string{flagruntime.SettingServerDateTime},
+		},
+		{
+			name: "a change of the flag source check settings is reported",
+			edits: [][2]string{
+				{socketLine, socketLine + "\n  configSync: {minInterval: 2s}"},
+			},
+			wantAdmin:   []string{adminOne},
+			wantPending: []string{flagruntime.SettingServerConfigSync},
+		},
+		{
 			name: "a change of the collector event limit alone is reported",
 			edits: [][2]string{
 				{socketLine, socketLine + "\n  collector: {maxEvents: 5000}"},
