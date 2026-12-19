@@ -127,8 +127,8 @@ func TestManagerInit_AllRetrieverTypes(t *testing.T) {
 				mockretriever.NewInitializableRetriever(fixtures.FlagsetBare),
 			},
 			startWithRetrieverError: true,
-			// Still errors during initialization phase, StartWithRetrieverError only applies to retrieval phase
-			expectError: true,
+			// the manager starts without the retriever that failed to initialize, and retries it at each poll
+			expectError: false,
 			expectedInitCalls: map[string]bool{
 				standardName:         true,
 				fixtures.FlagsetBare: true,
