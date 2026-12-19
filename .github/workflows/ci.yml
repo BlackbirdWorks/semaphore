@@ -736,6 +736,7 @@ jobs:
     needs:
       - changes
       - build
+      - build-cross
       - build-fips
       - lint
       - modules
