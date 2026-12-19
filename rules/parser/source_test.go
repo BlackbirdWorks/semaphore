@@ -273,28 +273,31 @@ func TestSource_RulesInTurnReadTheSameKey(t *testing.T) {
 // recovered nil dereference, as it has been since the recover was added.
 const wantNilSourceError = `"runtime error: invalid memory address or nil pointer dereference"`
 
+// nilSourceResult is what a call with a nil Source gives back.
+type nilSourceResult struct {
+	err     error
+	match   parser.Match
+	reached bool
+}
+
 func TestSource_NilSource(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		call      func(eval *parser.Evaluator) (bool, parser.Match, error)
+		call      func(eval *parser.Evaluator, out *nilSourceResult)
 		name      string
 		wantError string
 	}{
 		{
 			name: "ProcessUntilSegmentSource", wantError: wantNilSourceError,
-			call: func(eval *parser.Evaluator) (bool, parser.Match, error) {
-				_, reached, err := eval.ProcessUntilSegmentSource(nil)
-
-				return reached, parser.MatchUnknown, err
+			call: func(eval *parser.Evaluator, out *nilSourceResult) {
+				_, out.reached, out.err = eval.ProcessUntilSegmentSource(nil)
 			},
 		},
 		{
 			name: "ProcessSegmentsSource", wantError: wantNilSourceError,
-			call: func(eval *parser.Evaluator) (bool, parser.Match, error) {
-				match, err := eval.ProcessSegmentsSource(nil, []parser.SegmentState{parser.SegmentMember})
-
-				return false, match, err
+			call: func(eval *parser.Evaluator, out *nilSourceResult) {
+				out.match, out.err = eval.ProcessSegmentsSource(nil, []parser.SegmentState{parser.SegmentMember})
 			},
 		},
 	}
@@ -306,15 +309,12 @@ func TestSource_NilSource(t *testing.T) {
 			eval, err := parser.NewEvaluator(ruleSegmentS)
 			require.NoError(t, err)
 
-			var (
-				reached bool
-				match   parser.Match
-			)
+			got := nilSourceResult{match: parser.MatchUnknown}
 
-			require.NotPanics(t, func() { reached, match, err = tt.call(eval) })
-			require.EqualError(t, err, tt.wantError)
-			assert.False(t, reached)
-			assert.Equal(t, parser.MatchUnknown, match)
+			require.NotPanics(t, func() { tt.call(eval, &got) })
+			require.EqualError(t, got.err, tt.wantError)
+			assert.False(t, got.reached)
+			assert.Equal(t, parser.MatchUnknown, got.match)
 		})
 	}
 }
