@@ -117,38 +117,53 @@ func (s *Set) Partition(n int, group func(flagKey string) int) []*Set {
 		parts[idx].Last[key] = last
 	}
 
-	for idx, part := range parts {
-		if part != nil {
-			part.Hours = partBuckets(s.Hours, idx, group)
-			part.Days = partBuckets(s.Days, idx, group)
+	for _, held := range s.Hours {
+		for idx, counts := range partCounts(held, n, group) {
+			if counts == nil {
+				continue
+			}
+
+			if parts[idx] == nil {
+				parts[idx] = &Set{LastExpireAt: s.LastExpireAt}
+			}
+
+			parts[idx].Hours = append(parts[idx].Hours, Bucket{Start: held.Start, ExpireAt: held.ExpireAt, Counts: counts})
+		}
+	}
+
+	for _, held := range s.Days {
+		for idx, counts := range partCounts(held, n, group) {
+			if counts == nil {
+				continue
+			}
+
+			if parts[idx] == nil {
+				parts[idx] = &Set{LastExpireAt: s.LastExpireAt}
+			}
+
+			parts[idx].Days = append(parts[idx].Days, Bucket{Start: held.Start, ExpireAt: held.ExpireAt, Counts: counts})
 		}
 	}
 
 	return parts
 }
 
-// partBuckets are the buckets with the counts of the keys of one part, in the order of the buckets.
-func partBuckets(buckets []Bucket, idx int, group func(flagKey string) int) []Bucket {
-	var out []Bucket
+// partCounts are the counts of the bucket by the part of their key, in one pass over the bucket; a part that the bucket
+// has no count for is nil.
+func partCounts(held Bucket, n int, group func(flagKey string) int) []map[string]int64 {
+	out := make([]map[string]int64, n)
 
-	for _, held := range buckets {
-		var counts map[string]int64
-
-		for key, count := range held.Counts {
-			if group(key) != idx {
-				continue
-			}
-
-			if counts == nil {
-				counts = map[string]int64{}
-			}
-
-			counts[key] = count
+	for key, count := range held.Counts {
+		idx := group(key)
+		if idx < 0 || idx >= n {
+			continue
 		}
 
-		if counts != nil {
-			out = append(out, Bucket{Start: held.Start, ExpireAt: held.ExpireAt, Counts: counts})
+		if out[idx] == nil {
+			out[idx] = map[string]int64{}
 		}
+
+		out[idx][key] = count
 	}
 
 	return out
