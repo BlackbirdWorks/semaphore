@@ -273,6 +273,9 @@ func TestSource_RulesInTurnReadTheSameKey(t *testing.T) {
 // recovered nil dereference, as it has been since the recover was added.
 const wantNilSourceError = `"runtime error: invalid memory address or nil pointer dereference"`
 
+// wantNoRootError is the error of an Evaluator without a rule, which a call gets before it reads the Source.
+const wantNoRootError = "Invalid rule"
+
 // nilSourceResult is what a call with a nil Source gives back.
 type nilSourceResult struct {
 	err     error
@@ -287,7 +290,27 @@ func TestSource_NilSource(t *testing.T) {
 		call      func(eval *parser.Evaluator, out *nilSourceResult)
 		name      string
 		wantError string
+		wantIs    error
+		noRoot    bool
 	}{
+		{
+			name: "ProcessSegmentsSource wrong number of states first", wantIs: parser.ErrSegmentStates,
+			call: func(eval *parser.Evaluator, out *nilSourceResult) {
+				out.match, out.err = eval.ProcessSegmentsSource(nil, nil)
+			},
+		},
+		{
+			name: "ProcessUntilSegmentSource no root first", noRoot: true, wantError: wantNoRootError,
+			call: func(eval *parser.Evaluator, out *nilSourceResult) {
+				_, out.reached, out.err = eval.ProcessUntilSegmentSource(nil)
+			},
+		},
+		{
+			name: "ProcessSegmentsSource no root first", noRoot: true, wantError: wantNoRootError,
+			call: func(eval *parser.Evaluator, out *nilSourceResult) {
+				out.match, out.err = eval.ProcessSegmentsSource(nil, nil)
+			},
+		},
 		{
 			name: "ProcessUntilSegmentSource", wantError: wantNilSourceError,
 			call: func(eval *parser.Evaluator, out *nilSourceResult) {
@@ -306,13 +329,25 @@ func TestSource_NilSource(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			eval, err := parser.NewEvaluator(ruleSegmentS)
-			require.NoError(t, err)
+			eval := &parser.Evaluator{}
+
+			if !tt.noRoot {
+				var err error
+
+				eval, err = parser.NewEvaluator(ruleSegmentS)
+				require.NoError(t, err)
+			}
 
 			got := nilSourceResult{match: parser.MatchUnknown}
 
 			require.NotPanics(t, func() { tt.call(eval, &got) })
-			require.EqualError(t, got.err, tt.wantError)
+
+			if tt.wantIs != nil {
+				require.ErrorIs(t, got.err, tt.wantIs)
+			} else {
+				require.EqualError(t, got.err, tt.wantError)
+			}
+
 			assert.False(t, got.reached)
 			assert.Equal(t, parser.MatchUnknown, got.match)
 		})

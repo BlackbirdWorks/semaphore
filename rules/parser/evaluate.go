@@ -149,7 +149,7 @@ func (e *Evaluator) ProcessUntilSegment(items map[string]any) (bool, bool, error
 // ProcessUntilSegmentSource is ProcessUntilSegment over a Source.
 func (e *Evaluator) ProcessUntilSegmentSource(src *Source) (bool, bool, error) {
 	if src == nil {
-		return false, false, errNilSource
+		return false, false, e.nilSourceError(nil, false)
 	}
 
 	var state evalState
@@ -178,7 +178,7 @@ func (e *Evaluator) ProcessSegments(items map[string]any, states []SegmentState)
 // ProcessSegmentsSource is ProcessSegments over a Source.
 func (e *Evaluator) ProcessSegmentsSource(src *Source, states []SegmentState) (Match, error) {
 	if src == nil {
-		return MatchUnknown, errNilSource
+		return MatchUnknown, e.nilSourceError(states, true)
 	}
 
 	var state evalState
@@ -353,8 +353,8 @@ func (e *Evaluator) runSegments(state *evalState, states []SegmentState) (ret Ma
 		}
 	}()
 
-	if len(states) != len(e.terms) {
-		return MatchUnknown, fmt.Errorf("%w: got %d, want %d", ErrSegmentStates, len(states), len(e.terms))
+	if err := e.checkSegmentStates(states); err != nil {
+		return MatchUnknown, err
 	}
 
 	if e.root == nil {
@@ -430,6 +430,31 @@ func Evaluate(rule string, items map[string]any) bool {
 
 // recoveredPanicError is the error of a panic that the antlr runtime raised, in place of an error.
 type recoveredPanicError struct{ info any }
+
+// checkSegmentStates is the check of the number of states of a second pass.
+func (e *Evaluator) checkSegmentStates(states []SegmentState) error {
+	if len(states) != len(e.terms) {
+		return fmt.Errorf("%w: got %d, want %d", ErrSegmentStates, len(states), len(e.terms))
+	}
+
+	return nil
+}
+
+// nilSourceError is the error of a call with a nil Source: the checks that the call makes before it reads the Source
+// come first (the states of a second pass, then the root), so the error is the one that a call with a Source gets.
+func (e *Evaluator) nilSourceError(states []SegmentState, second bool) error {
+	if second {
+		if err := e.checkSegmentStates(states); err != nil {
+			return err
+		}
+	}
+
+	if e.root == nil {
+		return errInvalidRule2
+	}
+
+	return errNilSource
+}
 
 // errNilSource is what a nil Source gets from the entry points that return the recovered panic of a call: the error
 // that the nil dereference gave there, with the same text, found without the copy of the Source panicking first.
