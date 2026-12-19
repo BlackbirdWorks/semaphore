@@ -125,16 +125,13 @@ func BenchmarkCollect(b *testing.B) {
 	})
 }
 
-// flushSink is an exporter that discards its batches and tells the benchmark that one arrived.
-type flushSink struct{ done chan struct{} }
+// flushSink is an exporter that discards its batches. The benchmark does not wait for a call of it: the batch is
+// finished when the dispatcher counts its events as exported, which is after the flush returned.
+type flushSink struct{}
 
-func (*flushSink) IsBulk() bool { return true }
+func (flushSink) IsBulk() bool { return true }
 
-func (s *flushSink) Export(context.Context, []exporter.ExportableEvent) error {
-	s.done <- struct{}{}
-
-	return nil
-}
+func (flushSink) Export(context.Context, []exporter.ExportableEvent) error { return nil }
 
 // BenchmarkExportBatch measures the flush of one batch of 10,000 events through the pipeline of an exporter: the hand
 // of the events to the exporter and its flush, without a retry (attempts 0) and with the default of the relay (5
@@ -145,7 +142,7 @@ func BenchmarkExportBatch(b *testing.B) {
 
 	for _, attempts := range []int{0, 5} {
 		b.Run(fmt.Sprintf("attempts=%d", attempts), func(b *testing.B) {
-			sink := &flushSink{done: make(chan struct{}, 1)}
+			sink := flushSink{}
 			disp := events.NewDispatcher(&events.DispatcherConfig{QueueSize: 2 * batch})
 			require.NoError(b, disp.Start(context.Background()))
 
@@ -168,6 +165,8 @@ func BenchmarkExportBatch(b *testing.B) {
 			b.ReportAllocs()
 			b.ResetTimer()
 
+			exported := uint64(0)
+
 			for b.Loop() {
 				for _, event := range batchEvents {
 					// the queue holds two batches and the worker drains it: a refusal would leave the flush waiting
@@ -176,7 +175,11 @@ func BenchmarkExportBatch(b *testing.B) {
 					}
 				}
 
-				<-sink.done
+				// the batch is finished when its events are counted as exported, after the flush returned
+				exported += batch
+				for disp.Status().Exporters[0].Exported < exported {
+					runtime.Gosched()
+				}
 			}
 		})
 	}

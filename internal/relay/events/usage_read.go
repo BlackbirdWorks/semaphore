@@ -155,8 +155,25 @@ func (l *lazyReader) open(request context.Context, wait *opening) {
 
 	ctx := logctx.With(context.WithoutCancel(request), l.logger)
 
-	if panicguard.Call(ctx, "usage reader open", func() { orphan = l.publish(l.callOpen(request), wait) }) != nil {
+	// res is filled before any callback around the Open can panic, so that the recovery below still sees the store
+	// that the Open acquired
+	var (
+		res       openResult
+		published bool
+	)
+
+	if panicguard.Call(ctx, "usage reader open", func() {
+		l.callOpen(request, &res)
+
+		orphan = l.publish(res, wait)
+		published = true
+	}) != nil {
 		l.failOpen(wait)
+
+		// a panic before the publication leaves the acquired store with nobody: it closes like any other orphan
+		if !published && res.closer != nil {
+			orphan = res.closer
+		}
 	}
 }
 
@@ -210,9 +227,10 @@ func (l *lazyReader) failOpen(wait *opening) {
 // callOpen runs the Open of the source on a context of its own: the values of the request go (its span is replaced by
 // a root span that links to it, its logger by the logger of the runtime), the cancellation goes, and the open timeout
 // bounds it. A panic of Open is an error of this open, so that the waiting requests are released and the next read
-// tries again. A failed open is logged once, with its class, and marks the span; neither holds the text of the error,
-// which can carry an address.
-func (l *lazyReader) callOpen(request context.Context) openResult {
+// tries again. The result goes to out as soon as Open returns, so that a panic of a later callback (the end of the
+// span, a log line) leaves the acquired store to the caller. A failed open is logged once, with its class, and marks
+// the span; neither holds the text of the error, which can carry an address.
+func (l *lazyReader) callOpen(request context.Context, out *openResult) {
 	detached := logctx.With(context.WithoutCancel(request), l.logger)
 
 	spanName, spanOpts := tracing.Background(
@@ -228,9 +246,7 @@ func (l *lazyReader) callOpen(request context.Context) openResult {
 		span.End()
 	}()
 
-	var out openResult
-
-	l.safeOpen(ctx, &out)
+	l.safeOpen(ctx, out)
 
 	if out.err != nil {
 		l.reportFailure(ctx, span, out.err)
@@ -238,8 +254,6 @@ func (l *lazyReader) callOpen(request context.Context) openResult {
 		l.logger.LogAttrs(ctx, slog.LevelInfo, "the usage store is reachable again",
 			slog.String("exporter", l.name), slog.String("kind", l.kind))
 	}
-
-	return out
 }
 
 // markReachable clears the class of the last logged failure and reports whether there was one.
