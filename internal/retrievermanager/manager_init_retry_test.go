@@ -2,8 +2,11 @@ package retrievermanager_test
 
 import (
 	"context"
+	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -23,6 +26,7 @@ type lateRetriever struct {
 	gate    chan struct{}
 	entered chan struct{}
 	retr    chan struct{}
+	overlap chan struct{}
 	inits   atomic.Int32
 	running atomic.Int32
 	peak    atomic.Int32
@@ -30,16 +34,23 @@ type lateRetriever struct {
 }
 
 func newLateRetriever(gate chan struct{}) *lateRetriever {
-	return &lateRetriever{gate: gate, entered: make(chan struct{}, 64), retr: make(chan struct{}, 64)}
+	return &lateRetriever{
+		gate: gate, entered: make(chan struct{}, 64), retr: make(chan struct{}, 64),
+		overlap: make(chan struct{}, 64),
+	}
 }
 
 func (r *lateRetriever) Init(context.Context, *string) error {
-	n := r.running.Add(1)
+	now := r.running.Add(1)
 	defer r.running.Add(-1)
+
+	if now > 1 {
+		r.overlap <- struct{}{}
+	}
 
 	for {
 		p := r.peak.Load()
-		if n <= p || r.peak.CompareAndSwap(p, n) {
+		if now <= p || r.peak.CompareAndSwap(p, now) {
 			break
 		}
 	}
@@ -139,12 +150,16 @@ func TestManagerInit_RetrieverInitFailure(t *testing.T) {
 }
 
 // Calls that retry the failed Init at the same time run it one after the other, and the retriever is initialized once.
+// The first retry stays inside Init until the test lets it go; the test then waits until every other caller is parked
+// on the lock of the retries (read from the stacks of the goroutines), or a second Init enters the retriever, which
+// the retriever reports. Neither wait depends on a delay.
 func TestManager_ForceRefresh_SerializesInitRetries(t *testing.T) {
 	t.Parallel()
 
 	const callers = 6
 
 	gate := make(chan struct{})
+	release := sync.OnceFunc(func() { close(gate) })
 	r := newLateRetriever(gate)
 	conf := retrievermanager.ManagerConfig{FileFormat: protocol.FormatJSON, StartWithRetrieverError: true}
 	mgr := newErrorManager(r, conf)
@@ -155,16 +170,50 @@ func TestManager_ForceRefresh_SerializesInitRetries(t *testing.T) {
 
 	var wg sync.WaitGroup
 
+	// when the test fails, the Inits that wait on the gate are let go
+	defer wg.Wait()
+	defer release()
+
 	for range callers {
 		wg.Go(func() { mgr.ForceRefresh(t.Context()) })
 	}
 
 	<-r.entered
-	close(gate)
+
+	for parkedOnRetryLock(mgr) < callers-1 {
+		select {
+		case <-r.overlap:
+			require.FailNow(t, "a second Init entered the retriever while the first one was inside")
+		default:
+			runtime.Gosched()
+		}
+	}
+
+	release()
 	wg.Wait()
 
 	assert.Equal(t, int32(1), r.peak.Load(), "no two Inits at once")
 	assert.Equal(t, int32(2), r.inits.Load(), "the failed Init, and one retry for all the callers")
+}
+
+// parkedOnRetryLock counts the goroutines that wait for the lock of the retries of the failed Inits of mgr (the stack
+// shows the receiver, so the other managers of the parallel tests are not counted).
+func parkedOnRetryLock(mgr *retrievermanager.Manager) int {
+	marker := fmt.Sprintf("(*Manager).retryFailedInit(%p", mgr)
+
+	buf := make([]byte, 1<<20)
+	buf = buf[:runtime.Stack(buf, true)]
+
+	parked := 0
+
+	for stack := range strings.SplitSeq(string(buf), "\n\n") {
+		header, _, _ := strings.Cut(stack, "\n")
+		if strings.Contains(header, "sync.Mutex.Lock") && strings.Contains(stack, marker) {
+			parked++
+		}
+	}
+
+	return parked
 }
 
 func timeZero() time.Time { return time.Time{} }

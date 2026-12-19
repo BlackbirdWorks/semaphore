@@ -142,7 +142,7 @@ func (f *InternalFlag) Value(
 	key, keyError := flag.GetBucketingKeyValue(evaluationCtx)
 	if keyError != nil {
 		answer := f.failedAnswer(ErrorCodeTargetingKeyMissing, keyError)
-		f.markEffective(flag, &answer)
+		f.markEffective(flag, evaluationDate, &answer)
 
 		return flagContext.DefaultSdkValue, answer
 	}
@@ -157,7 +157,7 @@ func (f *InternalFlag) Value(
 			Metadata:       metadata,
 			MetadataShared: shared,
 		}
-		f.markEffective(flag, &answer)
+		f.markEffective(flag, evaluationDate, &answer)
 
 		return flagContext.DefaultSdkValue, answer
 	}
@@ -165,7 +165,7 @@ func (f *InternalFlag) Value(
 	variationSelection, err := flag.selectVariation(svc, flagName, key, evaluationCtx, &flagContext)
 	if err != nil {
 		answer := flag.failedAnswer(ErrorFlagConfiguration, err)
-		f.markEffective(flag, &answer)
+		f.markEffective(flag, evaluationDate, &answer)
 
 		return flagContext.DefaultSdkValue, answer
 	}
@@ -200,7 +200,7 @@ func (f *InternalFlag) Value(
 		MetadataAliased: aliased,
 		SegmentStatus:   variationSelection.segmentStatus,
 	}
-	f.markEffective(flag, &answer)
+	f.markEffective(flag, evaluationDate, &answer)
 
 	return value, answer
 }
@@ -403,6 +403,11 @@ func (f *InternalFlag) IsValidContext(ctx context.Context, svc *Service) error {
 		return err
 	}
 
+	err = f.validateScheduledRollouts()
+	if err != nil {
+		return err
+	}
+
 	f.resolveRules(svc, held)
 
 	if f.Scheduled != nil {
@@ -564,23 +569,30 @@ func (f *InternalFlag) GetMetadata() map[string]any {
 	return *f.Metadata
 }
 
-// markEffective records on the answer the trackEvents setting and the version that a scheduled step of f overrode, as
-// they are in flag, the flag after the scheduled steps that are due were applied (f when none is). A caller then does
-// not read them from the unscheduled flag. A setting that no step overrode is left out: the flag has it already, and
-// the answer stays as small as before.
-func (f *InternalFlag) markEffective(flag *InternalFlag, details *ResolutionDetails) {
-	if flag == f {
+// markEffective records on the answer the trackEvents setting and the version that a due scheduled step of f set, as
+// they are in flag, the flag after the due steps were applied (f when none is). A caller then does not read them from
+// the unscheduled flag. A setting that no due step carries is left out: the flag has it already, and the answer stays
+// as small as before.
+func (f *InternalFlag) markEffective(flag *InternalFlag, evaluationDate time.Time, details *ResolutionDetails) {
+	if flag == f || f.Scheduled == nil {
 		return
 	}
 
-	if flag.TrackEvents != f.TrackEvents {
-		details.TrackEvents = flag.IsTrackEvents()
-		details.TrackEventsSet = true
-	}
+	for i := range *f.Scheduled {
+		step := &(*f.Scheduled)[i]
+		if !isStepDue(step, evaluationDate) {
+			continue
+		}
 
-	if flag.Version != f.Version {
-		details.Version = flag.GetVersion()
-		details.VersionSet = true
+		if step.TrackEvents != nil && !details.TrackEventsSet {
+			details.TrackEvents = flag.IsTrackEvents()
+			details.TrackEventsSet = true
+		}
+
+		if step.Version != nil && !details.VersionSet {
+			details.Version = flag.GetVersion()
+			details.VersionSet = true
+		}
 	}
 }
 

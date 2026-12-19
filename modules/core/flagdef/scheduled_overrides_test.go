@@ -127,7 +127,7 @@ func TestInternalFlag_Value_ScheduledPartialRollout(t *testing.T) {
 					},
 				},
 				{
-					Date: flagspec.UTCPtr(past.Add(time.Minute)),
+					Date: flagspec.UTCPtr(past),
 					DefaultRule: &flagdef.Rule{
 						ProgressiveRollout: &flagdef.ProgressiveRollout{
 							Initial: partialRolloutStep(variantOff, 0, past),
@@ -231,6 +231,166 @@ func TestResolutionDetails_Effective(t *testing.T) {
 
 			assert.Equal(t, tt.wantTrackEvents, details.EffectiveTrackEvents(true))
 			assert.Equal(t, tt.wantVersion, details.EffectiveVersion("flag"))
+		})
+	}
+}
+
+func TestInternalFlag_Value_ScheduledSetFlags(t *testing.T) {
+	t.Parallel()
+
+	past := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+
+	tests := []struct {
+		step               flagdef.ScheduledStep
+		baseVersion        *string
+		baseTrackEvents    *bool
+		name               string
+		wantTrackEventsSet bool
+		wantVersionSet     bool
+	}{
+		{
+			name: "step sets only the version", baseVersion: new("v1"), baseTrackEvents: new(true),
+			step:           flagdef.ScheduledStep{Version: new(stepVersion)},
+			wantVersionSet: true,
+		},
+		{
+			name: "step sets only trackEvents", baseVersion: new("v1"), baseTrackEvents: new(true),
+			step:               flagdef.ScheduledStep{TrackEvents: new(false)},
+			wantTrackEventsSet: true,
+		},
+		{
+			name: "step sets neither", baseVersion: new("v1"), baseTrackEvents: new(true),
+			step: flagdef.ScheduledStep{Disable: new(false)},
+		},
+		{
+			name: "base without the fields, step sets both",
+			step: flagdef.ScheduledStep{TrackEvents: new(false), Version: new(stepVersion)}, wantTrackEventsSet: true,
+			wantVersionSet: true,
+		},
+		{name: "base without the fields, step sets neither", step: flagdef.ScheduledStep{Disable: new(false)}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			step := tt.step
+			step.Date = flagspec.UTCPtr(past)
+
+			svc := flagdef.NewService()
+			flg := &flagdef.InternalFlag{
+				Variations:  &map[string]*any{"on": new(any(true))},
+				DefaultRule: &flagdef.Rule{VariationResult: new("on")},
+				Version:     tt.baseVersion,
+				TrackEvents: tt.baseTrackEvents,
+				Scheduled:   &[]flagdef.ScheduledStep{step},
+			}
+			require.NoError(t, flg.IsValid(svc))
+
+			ctx := atFixedNow(ffcontext.NewEvaluationContext("user"))
+			_, details := flg.Value("flag", ctx, flagdef.Context{Service: svc})
+
+			assert.Equal(t, tt.wantTrackEventsSet, details.TrackEventsSet)
+			assert.Equal(t, tt.wantVersionSet, details.VersionSet)
+		})
+	}
+}
+
+func TestInternalFlag_IsValid_ScheduledMergedRollout(t *testing.T) {
+	t.Parallel()
+
+	past := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+	stepDate := flagspec.UTCPtr(past)
+
+	disabledPartial := func(rollout *flagdef.ProgressiveRollout) *[]flagdef.Rule {
+		return &[]flagdef.Rule{{
+			Name: new("r"), Query: new(keyEqAbc), Disable: new(true), ProgressiveRollout: rollout,
+		}}
+	}
+	enableWith := func(rollout *flagdef.ProgressiveRollout) *[]flagdef.Rule {
+		return &[]flagdef.Rule{{Name: new("r"), Disable: new(false), ProgressiveRollout: rollout}}
+	}
+
+	tests := []struct {
+		rules     *[]flagdef.Rule
+		name      string
+		wantErr   string
+		scheduled []flagdef.ScheduledStep
+	}{
+		{
+			name:  "enabled rule left with initial only",
+			rules: disabledPartial(&flagdef.ProgressiveRollout{Initial: partialRolloutStep(variantOff, 0, past)}),
+			scheduled: []flagdef.ScheduledStep{{
+				Date: stepDate, Rules: enableWith(nil),
+			}},
+			wantErr: "scheduledRollout[0]",
+		},
+		{
+			name: "step brings an end without a date",
+			rules: disabledPartial(&flagdef.ProgressiveRollout{
+				Initial: partialRolloutStep(variantOff, 0, past),
+			}),
+			scheduled: []flagdef.ScheduledStep{{
+				Date: stepDate,
+				Rules: enableWith(&flagdef.ProgressiveRollout{
+					End: &flagdef.ProgressiveRolloutStep{Variation: new("on"), Percentage: new(100.0)},
+				}),
+			}},
+			wantErr: "scheduledRollout[0]",
+		},
+		{
+			name: "default rule gets the end only, a step of the same date the initial without a variation",
+			scheduled: []flagdef.ScheduledStep{
+				{Date: stepDate, DefaultRule: &flagdef.Rule{ProgressiveRollout: &flagdef.ProgressiveRollout{
+					End: partialRolloutStep("on", 100, past.Add(time.Hour)),
+				}}},
+				{Date: stepDate, DefaultRule: &flagdef.Rule{
+					ProgressiveRollout: &flagdef.ProgressiveRollout{
+						Initial: &flagdef.ProgressiveRolloutStep{Percentage: new(0.0), Date: stepDate},
+					},
+				}},
+			},
+			wantErr: "scheduledRollout[1]",
+		},
+		{
+			name: "two steps of one date complete the rollout together",
+			scheduled: []flagdef.ScheduledStep{
+				{Date: stepDate, DefaultRule: &flagdef.Rule{ProgressiveRollout: &flagdef.ProgressiveRollout{
+					End: partialRolloutStep("on", 100, past.Add(time.Hour)),
+				}}},
+				{Date: stepDate, DefaultRule: &flagdef.Rule{ProgressiveRollout: &flagdef.ProgressiveRollout{
+					Initial: partialRolloutStep(variantOff, 0, past),
+				}}},
+			},
+		},
+		{
+			name:  "disabled rule stays partial: not evaluated, not refused",
+			rules: disabledPartial(&flagdef.ProgressiveRollout{Initial: partialRolloutStep(variantOff, 0, past)}),
+			scheduled: []flagdef.ScheduledStep{{
+				Date: stepDate, Rules: &[]flagdef.Rule{{Name: new("r"), Query: new(keyEqAbc)}},
+			}},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			flg := &flagdef.InternalFlag{
+				Variations:  &map[string]*any{"on": new(any(true)), variantOff: new(any(false))},
+				Rules:       tt.rules,
+				DefaultRule: &flagdef.Rule{VariationResult: new("on")},
+				Scheduled:   &tt.scheduled,
+			}
+
+			err := flg.IsValid(flagdef.NewService())
+			if tt.wantErr == "" {
+				require.NoError(t, err)
+
+				return
+			}
+
+			require.ErrorContains(t, err, tt.wantErr)
 		})
 	}
 }
