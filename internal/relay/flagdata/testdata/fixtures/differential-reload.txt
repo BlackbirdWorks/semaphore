@@ -1225,12 +1225,11 @@ object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","re
 flagset diff flags=1
   flag "f" 6a578fc5b876504a
 == yaml-key-bool
-generation=1 flagSets=1 flags=1 lastError=""
-invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
-object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-cf2f7ec6","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=1
-  flag "base" d495a294b162ef90
+  flag "true" d495a294b162ef90
 == yaml-key-complex
 generation=1 flagSets=1 flags=1 lastError=""
 invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
@@ -1246,19 +1245,17 @@ object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","re
 flagset diff flags=1
   flag "base" d495a294b162ef90
 == yaml-key-float
-generation=1 flagSets=1 flags=1 lastError=""
-invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
-object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-63360c37","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=1
-  flag "base" d495a294b162ef90
+  flag "1.5" d495a294b162ef90
 == yaml-key-int
-generation=1 flagSets=1 flags=1 lastError=""
-invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
-object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-cdc5f5b3","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=1
-  flag "base" d495a294b162ef90
+  flag "1" d495a294b162ef90
 == yaml-key-int-quoted
 generation=2 flagSets=1 flags=1 lastError=""
 object {"name":"f-e581b5cf82de-291843dc","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
@@ -1267,7 +1264,7 @@ flagset diff flags=1
   flag "1" d495a294b162ef90
 == yaml-key-int-twice
 generation=1 flagSets=1 flags=1 lastError=""
-invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
+invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 4"
 object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=1
@@ -1299,12 +1296,11 @@ object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","re
 flagset diff flags=1
   flag "a b" d495a294b162ef90
 == yaml-key-timestamp
-generation=1 flagSets=1 flags=1 lastError=""
-invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 1"
-object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-88cdc978","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=1
-  flag "base" d495a294b162ef90
+  flag "2025-01-01" d495a294b162ef90
 == yaml-key-unicode
 generation=2 flagSets=1 flags=1 lastError=""
 object {"name":"f-e581b5cf82de-9bb514c9","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
