@@ -78,6 +78,10 @@ type Collector struct {
 	// MaxEvents is the largest number of events in one request. Default 20000, applied by the endpoint when unset or
 	// zero; a negative value is refused.
 	MaxEvents *EventLimit `json:"maxEvents,omitempty" validate:"-" yaml:"maxEvents,omitempty"`
+	// AllowPublicTracking lets a caller without an API key send tracking events (the public flag set). Default false:
+	// a tracking event has no flag key to check against the public flags, so it is refused and counted as not
+	// ingested. The feature events of a caller are always kept to the flags of its own flag set.
+	AllowPublicTracking bool `json:"allowPublicTracking,omitzero" validate:"-" yaml:"allowPublicTracking,omitempty"`
 }
 
 // EventLimit is a number of events: the setting of the most events in one request of the data collector.

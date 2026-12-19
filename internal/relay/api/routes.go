@@ -277,7 +277,8 @@ func (s *Server) addClientRoutes(routes *routeSet, userAuth middleware.Resolving
 		ofrep.WithAllowContextDateTime(s.settings.AllowContextDateTime),
 	)
 	cEvalDataCollector := semaphore.NewCollectEvalData(
-		s.flagSets(), s.services.Metrics, collectorEventLimit(s.settings.CollectorMaxEvents), traced).
+		s.flagSets(), s.services.Metrics, collectorEventLimit(s.settings.CollectorMaxEvents), traced,
+		semaphore.WithAllowPublicTracking(s.settings.CollectorAllowPublicTracking)).
 		WithLogEnabled(s.logger.Enabled)
 	cFlagChangeAPI := semaphore.NewAPIFlagChange(s.flagSets())
 	// /v1: the evaluation API

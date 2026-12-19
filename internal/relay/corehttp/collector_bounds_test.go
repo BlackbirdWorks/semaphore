@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	keyNormal = "normal"
+	keyNormal = "bool-flag"
 	bodyOne   = `{"ingestedContentCount":1}`
 )
 
@@ -26,11 +26,11 @@ func TestCollector_ClientBounds(t *testing.T) {
 	feature := `{"kind":"feature","contextKind":"user","userKey":"u","creationDate":1680246000,` +
 		`"key":%q,"variation":"v","value":true,"default":false,"version":"1","source":%q}`
 	variation := `{"kind":"feature","contextKind":"user","userKey":"u","creationDate":1680246000,` +
-		`"key":"big-variation","variation":%q,"value":true,"default":false,"version":"1","source":"SERVER"}`
+		`"key":"string-flag","variation":%q,"value":true,"default":false,"version":"1","source":"SERVER"}`
 
 	valueEvent := func(value string) string {
 		return `{"kind":"feature","contextKind":"user","userKey":"u","creationDate":1680246000,` +
-			`"key":"big-value","variation":"v","value":` + value + `,"default":false,"version":"1","source":"SERVER"}`
+			`"key":"json-flag","variation":"v","value":` + value + `,"default":false,"version":"1","source":"SERVER"}`
 	}
 
 	nested := func(levels int) string {
@@ -47,7 +47,7 @@ func TestCollector_ClientBounds(t *testing.T) {
 	}{
 		{
 			name:          "source of 4096 bytes",
-			oversized:     fmt.Sprintf(feature, "big-source", long),
+			oversized:     fmt.Sprintf(feature, "number-flag", long),
 			wantKey:       keyNormal,
 			wantBody:      bodyOne,
 			wantStatus:    http.StatusOK,
@@ -126,14 +126,14 @@ func TestCollector_ClientValueKept(t *testing.T) {
 			rig := newV2(t)
 
 			event := `{"kind":"feature","contextKind":"user","userKey":"u","creationDate":1680246000,` +
-				`"key":"big-value","variation":"v","value":` + tt.value + `,"default":false,"version":"1","source":"SERVER"}`
+				`"key":"json-flag","variation":"v","value":` + tt.value + `,"default":false,"version":"1","source":"SERVER"}`
 
 			status, _, answer := do(t, http.MethodPost, rig.url+pathCollector, `{"events":[`+event+`]}`,
 				keyHeader(tenantKey))
 			require.Equal(t, http.StatusOK, status)
 			assert.JSONEq(t, bodyOne, string(answer))
 
-			assert.Equal(t, "big-value", awaitEvent(t, rig).Key, "the event is exported")
+			assert.Equal(t, "json-flag", awaitEvent(t, rig).Key, "the event is exported")
 			assert.Zero(t, rig.core.Status().Events.Queue.Dropped.Oversized, "nothing is counted as oversized")
 		})
 	}

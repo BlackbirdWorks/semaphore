@@ -680,7 +680,8 @@ type publicResolver struct {
 func (r publicResolver) FlagSet(string) (service.FlagSet, error) { return r.set, nil }
 
 // The events of a caller of the public flag set are accepted for its flags only: the others are dropped and counted,
-// and the answer counts only what was ingested. A flag set that is not the public one refuses nothing.
+// and the answer counts only what was ingested. A flag set that a key names is held to its own flags the same way: a
+// caller of one tenant cannot send events for the flags of another to the exporters they share.
 func TestCollectEvalData_PublicScope(t *testing.T) {
 	t.Parallel()
 
@@ -699,7 +700,7 @@ func TestCollectEvalData_PublicScope(t *testing.T) {
 		wantDropped  int
 	}{
 		{name: "the public flag set", public: true, wantIngested: 1, wantAccepted: 1, wantDropped: 2},
-		{name: "a flag set with a key", public: false, wantIngested: 3, wantAccepted: 3, wantDropped: 0},
+		{name: "a flag set with a key holds its own flags only", public: false, wantIngested: 1, wantAccepted: 1, wantDropped: 2},
 	}
 
 	for _, tt := range tests {
@@ -792,6 +793,7 @@ func TestCollectEvalData_OneReadingOfKeyAndKind(t *testing.T) {
 				publicResolver{set: set},
 				&metric.Metrics{},
 				semaphore.DefaultCollectorMaxEvents,
+				semaphore.WithAllowPublicTracking(true),
 			)
 
 			out, err := ctrl.Handle(context.Background(), &semaphore.CollectEvalDataInput{
@@ -808,9 +810,10 @@ func TestCollectEvalData_OneReadingOfKeyAndKind(t *testing.T) {
 	}
 }
 
-// A tracking event has no flag key, so the public filter does not apply to it: a caller without a key (the public flag
-// set) gets its tracking events to the exporters, as a caller with a key does, and they are counted as ingested. The
-// feature events in the same batch are still kept to the public flags.
+// A tracking event has no flag key to check, so a caller without a key (the public flag set) gets its tracking events
+// to the exporters only when server.collector.allowPublicTracking is on: else they are dropped, counted and not
+// ingested. A caller with a key is not held to it. The feature events in the same batch are kept to the flags of the
+// flag set either way.
 func TestCollectEvalData_PublicScopeTrackingEvents(t *testing.T) {
 	t.Parallel()
 
@@ -820,7 +823,7 @@ func TestCollectEvalData_PublicScopeTrackingEvents(t *testing.T) {
 		`"variation":"v","value":true,"default":false}`
 
 	badTracking := `{"kind":"tracking","creationDate":"bad"}`
-	badFeature := `{"kind":"feature","creationDate":"bad","key":"private"}`
+	badFeature := `{"kind":"feature","creationDate":"bad","key":"own"}`
 	millisTracking := `{"kind":"tracking","contextKind":"user","userKey":"u","creationDate":1700000000000,` +
 		`"key":"clicked","evaluationContext":{"targetingKey":"u"},"trackingEventDetails":{"value":1}}`
 
@@ -828,6 +831,7 @@ func TestCollectEvalData_PublicScopeTrackingEvents(t *testing.T) {
 		name         string
 		body         string
 		public       bool
+		allow        bool
 		full         bool
 		wantIngested int
 		wantTracked  int
@@ -838,8 +842,12 @@ func TestCollectEvalData_PublicScopeTrackingEvents(t *testing.T) {
 		wantMillis   int
 	}{
 		{
-			name: "the public flag set", body: `{"meta":{},"events":[` + tracking + `]}`, public: true,
-			wantIngested: 1, wantTracked: 1, wantAccepted: 0, wantDropped: 0,
+			name: "the public flag set refuses a tracking event by default", body: `{"meta":{},"events":[` + tracking + `]}`,
+			public: true, wantIngested: 0, wantTracked: 0, wantAccepted: 0, wantDropped: 1,
+		},
+		{
+			name: "the public flag set when the collector allows it", body: `{"meta":{},"events":[` + tracking + `]}`,
+			public: true, allow: true, wantIngested: 1, wantTracked: 1, wantAccepted: 0, wantDropped: 0,
 		},
 		{
 			name: "a flag set with a key", body: `{"meta":{},"events":[` + tracking + `]}`, public: false,
@@ -847,17 +855,22 @@ func TestCollectEvalData_PublicScopeTrackingEvents(t *testing.T) {
 		},
 		{
 			name: "the public flag set, a tracking event and an event of a private flag",
-			body: `{"meta":{},"events":[` + tracking + `,` + private + `]}`, public: true,
+			body: `{"meta":{},"events":[` + tracking + `,` + private + `]}`, public: true, allow: true,
 			wantIngested: 1, wantTracked: 1, wantAccepted: 0, wantDropped: 1,
 		},
 		{
+			name: "the public flag set, a tracking event and an event of a private flag, by default",
+			body: `{"meta":{},"events":[` + tracking + `,` + private + `]}`, public: true,
+			wantIngested: 0, wantTracked: 0, wantAccepted: 0, wantDropped: 2,
+		},
+		{
 			name: "a full queue refuses the tracking events and they are not ingested",
-			body: `{"meta":{},"events":[` + tracking + `,` + tracking + `]}`, public: true, full: true,
+			body: `{"meta":{},"events":[` + tracking + `,` + tracking + `]}`, public: true, allow: true, full: true,
 			wantIngested: 0, wantTracked: 0, wantAccepted: 0, wantDropped: 0,
 		},
 		{
 			name: "many invalid tracking events log one line and are not ingested",
-			body: `{"meta":{},"events":[` + strings.Repeat(badTracking+",", 49) + badTracking + `]}`, public: true,
+			body: `{"meta":{},"events":[` + strings.Repeat(badTracking+",", 49) + badTracking + `]}`, public: true, allow: true,
 			wantIngested: 0, wantTracked: 0, wantAccepted: 0, wantDropped: 0, wantLines: 1, wantInvalid: 50,
 		},
 		{
@@ -878,6 +891,7 @@ func TestCollectEvalData_PublicScopeTrackingEvents(t *testing.T) {
 				29,
 			) + millisTracking + `]}`,
 			public:       true,
+			allow:        true,
 			wantIngested: 30,
 			wantTracked:  30,
 			wantAccepted: 0,
@@ -891,11 +905,12 @@ func TestCollectEvalData_PublicScopeTrackingEvents(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			set := &publicFlagSet{flags: map[string]struct{}{}, public: tt.public, full: tt.full}
+			set := &publicFlagSet{flags: map[string]struct{}{"own": {}}, public: tt.public, full: tt.full}
 			ctrl := semaphore.NewCollectEvalData(
 				publicResolver{set: set},
 				&metric.Metrics{},
 				semaphore.DefaultCollectorMaxEvents,
+				semaphore.WithAllowPublicTracking(tt.allow),
 			)
 
 			logger, logs := slogutil.NewObserver(slog.LevelDebug)

@@ -54,6 +54,7 @@ every key below it. The table is the one the relay reads, and a test compares th
 | `server.evaluation` | restart | `server.evaluation` |
 | `server.hideBanner` | restart | `server.hideBanner` |
 | `server.versionHeader` | restart | `server.versionHeader` |
+| `server.allowContextDateTime` | restart | `server.allowContextDateTime` |
 | `server.inProcessEvaluation` | restart | `server.inProcessEvaluation` |
 | `connections` | restart | `connections` |
 | `cacheDir` | restart | `cacheDir` |
@@ -208,6 +209,7 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 | `server.shutdown.timeout` | duration | `15s` | positive, at most `10m` |
 | `server.hideBanner` | boolean | `false` | keeps the banner out of the standard output at start |
 | `server.versionHeader` | boolean | `true` | sends `X-Semaphore-Version` and `X-Gofeatureflag-Version` on every answer of every listener; `false` sends none |
+| `server.allowContextDateTime` | boolean | `false` | keeps the `currentDateTime` that a client sends in its evaluation context (`semaphore.currentDateTime`, `gofeatureflag.currentDateTime`); by default it is removed, so a caller cannot open a scheduled rollout early; the server's `evaluationContextEnrichment` can still set it |
 | `server.inProcessEvaluation` | boolean | `false` | serves `POST /v1/flag/configuration`, which the in-process providers of GO Feature Flag read; it is not part of OFREP, so without it the route is not there |
 | `server.ops.pprof.enabled` | boolean | `false` | needs a listener with the role `ops` |
 | `server.ofrepEventStream.baseUrl` | string | none (off) | absolute `http` or `https` URL, no credentials, query or fragment |
@@ -225,6 +227,7 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 | `server.validateFlags.maxTomlBodySize` | size | `64KiB` | as above |
 | `server.evaluation.maxBodySize` | size | `64KiB` | the largest body of the evaluation routes (OFREP single and bulk, `/v1/feature/{flagKey}/eval`, `/v1/allflags`); a larger body is not read past the limit and gets a `413` on `/v1/feature/{flagKey}/eval` and `/v1/allflags`, and `400` with the error code `INVALID_CONTEXT` on the OFREP routes (the OFREP document has no `413`); zero, a negative size and a size over `16MiB` are refused |
 | `server.collector.maxBodySize` | size | `16MiB` | a size string such as `32MiB`; `0B` means the default |
+| `server.collector.allowPublicTracking` | boolean | `false` | lets a caller without an API key send tracking events; by default they are refused and counted as not ingested |
 | `server.collector.maxEvents` | integer | `20000` | `0` means the default; a request with more events gets a `413` and nothing of it is queued; a negative value is refused |
 
 - With no listener and no `server.unixSocketPath`, the relay has one `api` listener on `:1031`.
@@ -250,7 +253,7 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 - `server.collector.maxEvents` limits the number of events in one request. A request with more events gets a `413` and
   nothing of it is queued. The default (`20000`) refuses no official provider: it sends at most 10000 pending events, and
   twice that after a failed flush.
-- A change of `server.ops`, `server.ofrepEventStream`, `server.streams`, `server.validateFlags`, `server.evaluation`, `server.collector`, `server.hideBanner` or `server.versionHeader` on `SIGHUP` is listed
+- A change of `server.ops`, `server.ofrepEventStream`, `server.streams`, `server.validateFlags`, `server.evaluation`, `server.collector`, `server.hideBanner`, `server.versionHeader` or `server.allowContextDateTime` on `SIGHUP` is listed
   in `pendingRestart` (`server.ops`, ...) and applies after a restart. `server.versionHeader: false` stops the version headers on every listener (default true), and there is no
   Swagger UI: the OpenAPI document of the relay is enough.
 
@@ -500,10 +503,10 @@ A flag set file **without `apiKeys`** is public: a request without a key is serv
   evaluation events for them. It sees nothing of the flags of a flag set with a key: they answer as flags that do not
   exist, and an evaluation event for any other flag key is dropped and counted (`semaphore_events_dropped_total` with
   `reason="not_public"`), with the same answer as for any other batch. The admin endpoints need an admin key.
-- **Tracking events without a key:** a caller without a key can send tracking events to `POST /v1/data/collector`, as it can send evaluation events (a request without a key is refused when no flag set is public).
-  - They have no flag key, so nothing is dropped for them, and they go to the exporters of event type `tracking`.
-  - Example: `{"events":[{"kind":"tracking","key":"checkout","userKey":"u1","creationDate":1700000000,"evaluationContext":{},"trackingEventDetails":{}}]}` without an API key is counted in `ingestedContentCount`.
-  - Security: with a public flag set, anyone who can reach the relay can write tracking events to the tracking exporters.
+- **Tracking events without a key:** a caller without a key can send tracking events to `POST /v1/data/collector` only when `server.collector.allowPublicTracking` is `true` (default `false`: they are dropped, counted as `not_public` and not counted in `ingestedContentCount`). A caller with a key is not held to it. The evaluation events of every caller are kept to the flags of its own flag set.
+  - With the setting on, they have no flag key, so nothing is dropped for them, and they go to the exporters of event type `tracking`.
+  - Example (with the setting on): `{"events":[{"kind":"tracking","key":"checkout","userKey":"u1","creationDate":1700000000,"evaluationContext":{},"trackingEventDetails":{}}]}` without an API key is counted in `ingestedContentCount`.
+  - Security: with the setting on and a public flag set, anyone who can reach the relay can write tracking events to the tracking exporters.
     Tracking events share the queue with evaluation events: a full queue drops both, and a dropped event is not counted
     in `ingestedContentCount`. A request is bounded by `server.collector.maxBodySize` (default `16MiB`, a larger body
     gets a `413`), by `server.collector.maxEvents` (default `20000` events, more gets a `413`) and by the read timeout

@@ -162,6 +162,9 @@
                 },
                 "maxEvents": {
                     "$ref": "#/$defs/EventLimit"
+                },
+                "allowPublicTracking": {
+                    "type": "boolean"
                 }
             },
             "additionalProperties": false,

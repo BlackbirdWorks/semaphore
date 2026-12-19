@@ -26,6 +26,20 @@ type options struct {
 	exposeErrors bool
 	// allowContextDateTime keeps the currentDateTime that a client sends in its context.
 	allowContextDateTime bool
+	// allowPublicTracking keeps the tracking events of a caller without a key (server.collector.allowPublicTracking).
+	allowPublicTracking bool
+}
+
+// WithAllowPublicTracking lets a caller without an API key send tracking events to the data collector. Off by
+// default: a tracking event has no flag key to check against the public flags, so the events of anyone would reach the
+// exporters.
+func WithAllowPublicTracking(allow bool) Option {
+	return func(o *options) { o.allowPublicTracking = allow }
+}
+
+// AllowPublicTrackingOf applies the options and returns whether they keep the tracking events of an anonymous caller.
+func AllowPublicTrackingOf(opts []Option) bool {
+	return optionsOf(opts).allowPublicTracking
 }
 
 // WithAllowContextDateTime lets the currentDateTime of the context of a request move the clock of its evaluation. Off
