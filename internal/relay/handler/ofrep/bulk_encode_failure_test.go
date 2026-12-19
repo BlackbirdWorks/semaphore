@@ -10,14 +10,14 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 
-	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/internal/flagstate"
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/ofrep"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
+	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
 
@@ -26,8 +26,8 @@ import (
 type unencodableSet struct {
 	service.FlagSet
 
-	mu    sync.Mutex
 	usage [][]string
+	mu    sync.Mutex
 }
 
 func (s *unencodableSet) Capabilities() service.FlagSetCapabilities {
@@ -40,8 +40,15 @@ func (*unencodableSet) EachFlagState(
 	visit.Expect(1)
 	visit.Visit("f", &flagstate.FlagState{
 		Value:         make(chan int),
-		Reason:        flagdef.ReasonStatic,
+		Timestamp:     0,
 		VariationType: "on",
+		TrackEvents:   false,
+		Failed:        false,
+		ErrorCode:     "",
+		ErrorDetails:  "",
+		Reason:        flagdef.ReasonStatic,
+		Metadata:      nil,
+		SegmentStatus: 0,
 	})
 }
 
