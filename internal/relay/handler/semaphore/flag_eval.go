@@ -117,10 +117,9 @@ func (h *FlagEval) HandlerResolved(w http.ResponseWriter, r *http.Request, resol
 
 	flagValue.Metadata = flagstate.WithSegmentStatus(flagValue.Metadata, flagValue.SegmentStatus)
 
-	// the single OFREP evaluation of the same flag answers this fixed text: the path of a bucketing key is internal
-	if !h.exposeErrors && flagValue.ErrorDetails != "" && flagValue.ErrorCode == flagdef.ErrorCodeGeneral {
-		flagValue.ErrorDetails = "Error while evaluating the flag: " + flagKey
-	}
+	// the text of the engine can name the configuration of the flag (the path of a bucketing key): see the function
+	flagValue.ErrorDetails = helper.EvaluationErrorDetails(
+		h.exposeErrors, flagValue.ErrorCode, flagValue.ErrorDetails, flagKey)
 
 	// the encoding of the value that the flag set made when it was loaded, in place of the value (the result is the
 	// request's own copy: the flag is not touched)

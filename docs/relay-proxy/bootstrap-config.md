@@ -210,8 +210,8 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 | `server.shutdown.timeout` | duration | `15s` | positive, at most `10m` |
 | `server.hideBanner` | boolean | `false` | keeps the banner out of the standard output at start |
 | `server.versionHeader` | boolean | `true` | sends `X-Semaphore-Version` and `X-Gofeatureflag-Version` on every answer of every listener; `false` sends none |
-| `server.allowContextDateTime` | boolean | `false` | keeps the `currentDateTime` that a client sends in its evaluation context (`semaphore.currentDateTime`, `gofeatureflag.currentDateTime`); by default it is removed, so a caller cannot open a scheduled rollout early; the server's `evaluationContextEnrichment` can still set it |
-| `server.configSync.minInterval` | duration | `1s` | the shortest time between two flag source checks that clients start with `flagConfigEtag` or `flagConfigLastModified`, for the whole relay; at least `1s`, at most `flagSets.pollInterval` |
+| `server.allowContextDateTime` | boolean | `true` | keeps the `currentDateTime` that a client sends in its evaluation context (`semaphore.currentDateTime`, `gofeatureflag.currentDateTime`), as GO Feature Flag does; `false` removes it, so that a caller of a relay exposed to untrusted callers cannot open a scheduled rollout early; the server's `evaluationContextEnrichment` can still set it |
+| `server.configSync.minInterval` | duration | `1s` | the shortest time between two flag source checks that clients start with `flagConfigEtag` or `flagConfigLastModified`, for the whole relay; at least `1s`, at most `2s` (the longest a request waits for a check) and at most `flagSets.pollInterval` |
 | `server.inProcessEvaluation` | boolean | `false` | serves `POST /v1/flag/configuration`, which the in-process providers of GO Feature Flag read; it is not part of OFREP, so without it the route is not there |
 | `server.ops.pprof.enabled` | boolean | `false` | needs a listener with the role `ops` |
 | `server.ofrepEventStream.baseUrl` | string | none (off) | absolute `http` or `https` URL, no credentials, query or fragment |

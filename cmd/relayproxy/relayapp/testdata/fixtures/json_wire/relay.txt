@@ -13,10 +13,10 @@ POST /ofrep/v1/evaluate/flags
 body sent: "{\"context\":{\"key\":\"a&b<c>\"}}"
 status: 200
 Content-Type: application/json
-Etag: "1018-41965552d1233d79038450f75b275cafbf609d55"
+Etag: "974-8f5179a6accfbcc1f148dd80293d494f5bcfb99f"
 Cache-Control: 
 
-{"flags":[{"key":"bool-flag","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"alpha":"\u003cb\u003e\u0026amp;","big":12345678901234567890,"flt":1.5,"semaphore_defaultRule":true,"zeta":1}},{"key":"disabled-flag","reason":"DISABLED","variant":"SdkDefault"},{"key":"empty-lists-flag","value":1,"reason":"STATIC","variant":"v"},{"key":"obj-flag","value":{"html":"\u003cscript\u003ealert('x')\u0026\u003c/script\u003e","list":[],"nothing":null,"num":1e+21,"sep":"line\u2028para\u2029","small":0.000001,"text":"","zero":0},"reason":"STATIC","variant":"a"},{"key":"progressive-flag","reason":"ERROR","variant":"","errorCode":"TARGETING_KEY_MISSING","errorDetails":"Error: Empty targeting key"},{"key":"scheduled-flag","reason":"ERROR","variant":"","errorCode":"TARGETING_KEY_MISSING","errorDetails":"Error: Empty targeting key"},{"key":"str-flag","reason":"ERROR","variant":"","errorCode":"TARGETING_KEY_MISSING","errorDetails":"impossible to find bucketingKey in context: nested key not found: team"}]}
+{"flags":[{"key":"bool-flag","value":false,"reason":"TARGETING_MATCH","variant":"off","metadata":{"alpha":"\u003cb\u003e\u0026amp;","big":12345678901234567890,"flt":1.5,"semaphore_defaultRule":true,"zeta":1}},{"key":"disabled-flag","reason":"DISABLED","variant":"SdkDefault"},{"key":"empty-lists-flag","value":1,"reason":"STATIC","variant":"v"},{"key":"obj-flag","value":{"html":"\u003cscript\u003ealert('x')\u0026\u003c/script\u003e","list":[],"nothing":null,"num":1e+21,"sep":"line\u2028para\u2029","small":0.000001,"text":"","zero":0},"reason":"STATIC","variant":"a"},{"key":"progressive-flag","reason":"ERROR","variant":"","errorCode":"TARGETING_KEY_MISSING","errorDetails":"Error: Empty targeting key"},{"key":"scheduled-flag","reason":"ERROR","variant":"","errorCode":"TARGETING_KEY_MISSING","errorDetails":"Error: Empty targeting key"},{"key":"str-flag","reason":"ERROR","variant":"","errorCode":"TARGETING_KEY_MISSING","errorDetails":"Error: Empty targeting key"}]}
 
 ==== ofrep_bulk_not_modified
 POST /ofrep/v1/evaluate/flags
@@ -75,7 +75,7 @@ Content-Type: application/json
 Etag: 
 Cache-Control: 
 
-{"flags":{"bool-flag":{"value":false,"timestamp":1749988800,"variationType":"off","trackEvents":true,"errorCode":"","reason":"DEFAULT","metadata":{"alpha":"\u003cb\u003e\u0026amp;","big":12345678901234567890,"empty":{},"flt":1.5,"mid":[3,["x",null]],"none":[],"zeta":1}},"disabled-flag":{"value":null,"timestamp":1749988800,"variationType":"","trackEvents":true,"errorCode":"","reason":"DISABLED"},"empty-lists-flag":{"value":1,"timestamp":1749988800,"variationType":"v","trackEvents":false,"errorCode":"","reason":"STATIC"},"obj-flag":{"value":{"html":"\u003cscript\u003ealert('x')\u0026\u003c/script\u003e","list":[],"nothing":null,"num":1e+21,"sep":"line\u2028para\u2029","small":0.000001,"text":"","zero":0},"timestamp":1749988800,"variationType":"a","trackEvents":true,"errorCode":"","reason":"STATIC"},"progressive-flag":{"value":true,"timestamp":1749988800,"variationType":"on","trackEvents":true,"errorCode":"","reason":"SPLIT"},"scheduled-flag":{"value":true,"timestamp":1749988800,"variationType":"on","trackEvents":true,"errorCode":"","reason":"DEFAULT"},"str-flag":{"value":null,"timestamp":1749988800,"variationType":"","trackEvents":true,"errorCode":"TARGETING_KEY_MISSING","errorDetails":"impossible to find bucketingKey in context: nested key not found: team","reason":"ERROR"}},"valid":false}
+{"flags":{"bool-flag":{"value":false,"timestamp":1749988800,"variationType":"off","trackEvents":true,"errorCode":"","reason":"DEFAULT","metadata":{"alpha":"\u003cb\u003e\u0026amp;","big":12345678901234567890,"empty":{},"flt":1.5,"mid":[3,["x",null]],"none":[],"zeta":1}},"disabled-flag":{"value":null,"timestamp":1749988800,"variationType":"","trackEvents":true,"errorCode":"","reason":"DISABLED"},"empty-lists-flag":{"value":1,"timestamp":1749988800,"variationType":"v","trackEvents":false,"errorCode":"","reason":"STATIC"},"obj-flag":{"value":{"html":"\u003cscript\u003ealert('x')\u0026\u003c/script\u003e","list":[],"nothing":null,"num":1e+21,"sep":"line\u2028para\u2029","small":0.000001,"text":"","zero":0},"timestamp":1749988800,"variationType":"a","trackEvents":true,"errorCode":"","reason":"STATIC"},"progressive-flag":{"value":true,"timestamp":1749988800,"variationType":"on","trackEvents":true,"errorCode":"","reason":"SPLIT"},"scheduled-flag":{"value":true,"timestamp":1749988800,"variationType":"on","trackEvents":true,"errorCode":"","reason":"DEFAULT"},"str-flag":{"value":null,"timestamp":1749988800,"variationType":"","trackEvents":true,"errorCode":"TARGETING_KEY_MISSING","errorDetails":"Error: Empty targeting key","reason":"ERROR"}},"valid":false}
 
 ==== flag_change
 GET /v1/flag/change
@@ -214,7 +214,7 @@ Content-Type: application/json
 Etag: 
 Cache-Control: 
 
-{"trackEvents":true,"variationType":"SdkDefault","failed":true,"version":"","reason":"ERROR","errorCode":"TARGETING_KEY_MISSING","errorDetails":"impossible to find bucketingKey in context: nested key not found: team","value":"x","cacheable":false}
+{"trackEvents":true,"variationType":"SdkDefault","failed":true,"version":"","reason":"ERROR","errorCode":"TARGETING_KEY_MISSING","errorDetails":"Error: Empty targeting key","value":"x","cacheable":false}
 
 ==== feature_eval_wrong_case
 POST /v1/feature/obj-flag/eval

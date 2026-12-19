@@ -7,6 +7,8 @@ import (
 	"time"
 
 	"github.com/invopop/jsonschema"
+
+	"github.com/blackbirdworks/semaphore/internal/relay/configsync"
 )
 
 // The paths of the settings of the server that are checked together.
@@ -118,8 +120,10 @@ func (v *validator) serverSettings() {
 	v.evaluation(&server.Evaluation)
 }
 
-// configSync checks the interval of the checks that clients start: not shorter than a second, and not longer than the
-// poll interval of the flag sets (a client that waits longer than the poll would not be served by it).
+// configSync checks the interval of the checks that clients start: not shorter than a second, not longer than the wait
+// of a request ([configsync.Wait]: a request that joins the next check gives up after it, and nobody would start the
+// check), and not longer than the poll interval of the flag sets (a client that waits longer than the poll would not
+// be served by it).
 func (v *validator) configSync() {
 	minInterval := v.cfg.Server.ConfigSync.MinInterval
 	if minInterval == nil {
@@ -128,6 +132,11 @@ func (v *validator) configSync() {
 
 	if time.Duration(*minInterval) < MinPollInterval {
 		v.failf(pathConfigSyncMin, ErrInvalidValue, "expected at least %s", MinPollInterval)
+	}
+
+	if time.Duration(*minInterval) > configsync.Wait {
+		v.failf(pathConfigSyncMin, ErrInvalidValue, "expected at most %s, the longest a request waits for a check",
+			configsync.Wait)
 	}
 
 	sets := v.cfg.FlagSets

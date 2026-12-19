@@ -662,7 +662,7 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 	srv, err := corehttp.New(rig.source, &corehttp.Config{
 		Settings: &api.Settings{
 			InProcessEvaluation: true,
-			// the tests of the schedules send the date of the evaluation, the default of the server drops it
+			// the tests of the schedules send the date of the evaluation, the server with the setting off drops it
 			AllowContextDateTime: !opts.serverClock,
 			MonitoringPort:       opsPort,
 			Telemetry:            opentelemetry.Settings{TrustedCaller: opts.trustedCaller},

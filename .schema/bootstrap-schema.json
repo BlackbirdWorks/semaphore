@@ -3553,7 +3553,8 @@
                     "type": "boolean"
                 },
                 "allowContextDateTime": {
-                    "type": "boolean"
+                    "type": "boolean",
+                    "default": true
                 },
                 "versionHeader": {
                     "type": "boolean",

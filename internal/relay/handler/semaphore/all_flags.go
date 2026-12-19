@@ -15,7 +15,6 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
-	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
@@ -220,12 +219,10 @@ type allFlagsStream struct {
 	exposeErrors bool
 }
 
-// redactEvaluationError puts the fixed text of the single evaluation in the place of the text of a general evaluation
-// error: the path of a bucketing key is internal. The state is the request's own.
+// redactEvaluationError puts the text of [helper.EvaluationErrorDetails] in the place of the text of an evaluation
+// error. The state is the request's own.
 func redactEvaluationError(expose bool, key string, state *flagstate.FlagState) {
-	if !expose && state.ErrorDetails != "" && state.ErrorCode == flagdef.ErrorCodeGeneral {
-		state.ErrorDetails = "Error while evaluating the flag: " + key
-	}
+	state.ErrorDetails = helper.EvaluationErrorDetails(expose, state.ErrorCode, state.ErrorDetails, key)
 }
 
 // MarshalJSONTo evaluates the flags and writes the answer.

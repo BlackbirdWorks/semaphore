@@ -119,7 +119,7 @@ func rules() []rule {
 		restartRule("server.versionHeader", SettingServerVersionHdr,
 			differs(func(c *bootstrap.Config) any { return c.Server.VersionHeaderOn() })),
 		restartRule("server.allowContextDateTime", SettingServerDateTime,
-			differs(func(c *bootstrap.Config) any { return c.Server.AllowContextDateTime })),
+			differs(func(c *bootstrap.Config) any { return c.Server.AllowContextDateTimeOn() })),
 		restartRule("server.configSync", SettingServerConfigSync,
 			differs(func(c *bootstrap.Config) any { return c.Server.ConfigSync })),
 		restartRule("server.inProcessEvaluation", SettingServerInProcess,

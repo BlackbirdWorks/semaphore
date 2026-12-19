@@ -868,16 +868,10 @@ func withBulkKeys(val *flagstate.FlagState, defaultRule bool) map[string]any {
 	return metadata
 }
 
-// bulkErrorDetails is the errorDetails of an entry of a bulk evaluation. A general error of the evaluation names what
-// it could not read of the context (the path of a bucketing key): the single evaluation of the same flag answers the
-// fixed text, so the entry does too, unless the errors are exposed (the debug level). The other codes keep their text,
-// which is the one of the protocol (an empty targeting key, a missing flag).
+// bulkErrorDetails is the errorDetails of an entry of a bulk evaluation: [helper.EvaluationErrorDetails], the one rule
+// of the routes that answer the state of an evaluation.
 func (h *EvaluateCtrl) bulkErrorDetails(key string, val *flagstate.FlagState) string {
-	if h.exposeErrors || val.ErrorDetails == "" || val.ErrorCode != flagdef.ErrorCodeGeneral {
-		return val.ErrorDetails
-	}
-
-	return "Error while evaluating the flag: " + key
+	return helper.EvaluationErrorDetails(h.exposeErrors, val.ErrorCode, val.ErrorDetails, key)
 }
 
 // requestErrorDetails is the errorDetails of a request that could not be read: the text of the error at the debug

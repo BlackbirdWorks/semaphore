@@ -532,7 +532,7 @@ func TestEngineBootstrapAdminKeysAreLiveAndOthersPendRestart(t *testing.T) {
 		{
 			name: "a change of the client clock setting is reported",
 			edits: [][2]string{
-				{socketLine, socketLine + "\n  allowContextDateTime: true"},
+				{socketLine, socketLine + "\n  allowContextDateTime: false"},
 			},
 			wantAdmin:   []string{adminOne},
 			wantPending: []string{flagruntime.SettingServerDateTime},

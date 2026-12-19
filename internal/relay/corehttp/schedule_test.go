@@ -505,11 +505,11 @@ func TestSchedule_FlagConfigurationCarriesTheSchedules(t *testing.T) {
 	assert.InDelta(t, 100, ramp["end"]["percentage"], 0)
 }
 
-// A server that does not allow the context date (the default) evaluates at its own clock whatever time the request
+// A server with server.allowContextDateTime: false evaluates at its own clock whatever time the request
 // holds, under the name semaphore and under the legacy name gofeatureflag: a client cannot open a scheduled rollout
 // early or bring back an ended experimentation. The answer to a request with a far date is the answer to a request
 // with none.
-func TestSchedule_ClientDateIsIgnoredByDefault(t *testing.T) {
+func TestSchedule_ClientDateIsIgnoredWhenTheSettingIsOff(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {

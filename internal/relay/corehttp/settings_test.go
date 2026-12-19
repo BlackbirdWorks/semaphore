@@ -733,3 +733,36 @@ func TestSettingsFrom_VersionHeader(t *testing.T) {
 		})
 	}
 }
+
+// A client date in the evaluation context is honoured unless server.allowContextDateTime is false (the behaviour of
+// GO Feature Flag).
+func TestSettingsFromAllowContextDateTime(t *testing.T) {
+	t.Parallel()
+
+	disabled, enabled := false, true
+
+	tests := []struct {
+		value *bool
+		name  string
+		want  bool
+	}{
+		{name: "unset", want: true},
+		{name: "set to yes", value: &enabled, want: true},
+		{name: "set to no", value: &disabled},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg := bootstrap.Config{Server: bootstrap.Server{
+				Listeners:            []bootstrap.Listener{{Name: roleAPI, Address: ":1032", Role: bootstrap.RoleAPI}},
+				AllowContextDateTime: tt.value,
+			}}
+
+			got, err := corehttp.SettingsFrom(&cfg, "v")
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got.AllowContextDateTime)
+		})
+	}
+}

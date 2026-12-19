@@ -95,6 +95,14 @@ func TestServerSettings(t *testing.T) {
 			wantErr: "server.configSync.minInterval (line 7): invalid value: expected at least 1s",
 		},
 		{
+			name: "a flag source check interval over the wait of a request",
+			doc: "version: 2\nconnections:\n  c: {type: file, path: /x}\n" +
+				"flagSets:\n  pollInterval: 1m\n  sources: [{connection: c}]\n" +
+				"server:\n  configSync: {minInterval: 5s}\n",
+			wantErr: "server.configSync.minInterval (line 8): invalid value: expected at most 2s, " +
+				"the longest a request waits for a check",
+		},
+		{
 			name: "a flag source check interval over the poll interval",
 			doc: "version: 2\nconnections:\n  c: {type: file, path: /x}\n" +
 				"flagSets:\n  pollInterval: 1m\n  sources: [{connection: c}]\n" +
