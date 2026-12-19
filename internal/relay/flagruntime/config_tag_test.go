@@ -14,6 +14,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -422,6 +423,8 @@ func TestEvaluator_ConfigBody(t *testing.T) {
 			assert.Equal(t, tt.wantEnrichment, got.Enrichment)
 
 			withSegments := 0
+			// the members the route changes when it refuses a flag that uses segments for an in-process provider
+			refusedMembers := []string{"targeting", "scheduledRollout", "experimentation", "disable", "metadata"}
 
 			for key, raw := range got.Flags {
 				want, err := jsonv2.Marshal(tt.set.Flags[key], jsonkit.Wire())
@@ -442,7 +445,20 @@ func TestEvaluator_ConfigBody(t *testing.T) {
 				}
 
 				for member, value := range plainFlag {
+					if len(names) > 0 && slices.Contains(refusedMembers, member) {
+						continue
+					}
+
 					assert.JSONEq(t, string(value), string(shown[member]), "%s: %s", key, member)
+				}
+
+				if len(names) > 0 {
+					assert.JSONEq(t, `true`, string(shown["disable"]), "%s: refused flag is disabled", key)
+					assert.Contains(t, string(shown["metadata"]), flagdef.MetadataInProcessRefused, key)
+
+					for _, member := range []string{"targeting", "scheduledRollout", "experimentation"} {
+						assert.NotContains(t, shown, member, "%s: refused flag has no %s", key, member)
+					}
 				}
 			}
 

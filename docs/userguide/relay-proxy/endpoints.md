@@ -48,10 +48,11 @@ An in-process provider evaluates the flags itself, with the evaluator of GO Feat
 | Targeting by query | yes |
 | Percentage, progressive and scheduled rollouts | yes |
 | Large integers (digits as the remote path sends them) | yes |
-| Segments (`segment(...)` in a rule), static or dynamic | no |
+| Segments (`segment(...)` in a rule), static, dynamic or unresolved | no (served disabled, reason in metadata) |
 
-- A flag that uses segments is served with its rule, and with `segments` and `requiresServerEvaluation`.
-- The evaluator of the provider has no `segment` function: for that flag a member gets the code default.
+- A flag that uses segments is served disabled, without rules, with `metadata.semaphore_in_process_refused` set to the reason ("the flag uses segments, which an in-process provider cannot evaluate; evaluate it on the relay"). The application gets its code default with the reason `DISABLED`. Every other flag of the flag set is served as usual.
+- The flag keeps `segments` (the names) and `requiresServerEvaluation` (`true` when a segment is dynamic or unresolved), which say why.
+- The relay logs one warning for each applied load with the number of such flags. OFREP and the other evaluation endpoints are not affected: the flag evaluates there as before.
 - Evaluate flags that use segments with a remote provider.
 
 An evaluation body is at most 64 KiB by default (`server.evaluation.maxBodySize`). A larger body gets `413` on the relay proxy API and `400` on OFREP.
