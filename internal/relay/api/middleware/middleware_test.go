@@ -503,11 +503,11 @@ func TestChain(t *testing.T) {
 	}
 }
 
-// TestKeyAuth_HumaValidated checks the authentication and the validator in one middleware against the two middlewares
-// it replaces: [middleware.KeyAuth.Huma] followed by the validator of [etag] gives the same status, headers and body
-// for every request, the handler sees the value of the authentication and the validator in the one context it is
-// given, it is not called for a refused request, and it builds the answer at most once.
-func TestKeyAuth_HumaValidated(t *testing.T) {
+// TestResolvingKeyAuth_HumaKeyOnlyValidated checks the authentication and the validator in one middleware against the
+// two middlewares it replaces: [middleware.ResolvingKeyAuth.HumaKeyOnly] followed by the validator of [etag] gives the
+// same status, headers and body for every request, the handler is not called for a refused request, and it builds the
+// answer at most once.
+func TestResolvingKeyAuth_HumaKeyOnlyValidated(t *testing.T) {
 	t.Parallel()
 
 	const tag = `"v1"`
@@ -519,43 +519,41 @@ func TestKeyAuth_HumaValidated(t *testing.T) {
 		key         string
 		wantBody    string
 		wantETag    string
-		wantKey     string
 		ifNoneMatch []string
 		wantStatus  int
 		wantBuilt   int
 		anonymous   bool
 	}{
 		{
-			name: "accepted", key: good, wantStatus: http.StatusOK, wantBody: body, wantETag: tag, wantKey: good,
+			name: "accepted", key: good, wantStatus: http.StatusOK, wantBody: body, wantETag: tag,
 			wantBuilt: 1,
 		},
 		{
 			name: "accepted and the tag held", key: good, ifNoneMatch: []string{tag},
-			wantStatus: http.StatusNotModified, wantETag: tag, wantKey: good,
+			wantStatus: http.StatusNotModified, wantETag: tag,
 		},
 		{
 			name: "accepted and another tag", key: good, ifNoneMatch: []string{`"v0"`}, wantStatus: http.StatusOK,
-			wantBody: body, wantETag: tag, wantKey: good, wantBuilt: 1,
+			wantBody: body, wantETag: tag, wantBuilt: 1,
 		},
 		{
 			name: "a weak tag", key: good, ifNoneMatch: []string{"W/" + tag}, wantStatus: http.StatusNotModified,
-			wantETag: tag, wantKey: good,
+			wantETag: tag,
 		},
 		{
 			name: "any tag", key: good, ifNoneMatch: []string{"*"}, wantStatus: http.StatusNotModified, wantETag: tag,
-			wantKey: good,
 		},
 		{
 			name: "a malformed condition", key: good, ifNoneMatch: []string{"v1"}, wantStatus: http.StatusOK,
-			wantBody: body, wantETag: tag, wantKey: good, wantBuilt: 1,
+			wantBody: body, wantETag: tag, wantBuilt: 1,
 		},
 		{
 			name: "a list with one match", key: good, ifNoneMatch: []string{`"a", ` + tag + `, "b"`},
-			wantStatus: http.StatusNotModified, wantETag: tag, wantKey: good,
+			wantStatus: http.StatusNotModified, wantETag: tag,
 		},
 		{
 			name: "the match on the second line", key: good, ifNoneMatch: []string{`"a"`, tag},
-			wantStatus: http.StatusNotModified, wantETag: tag, wantKey: good,
+			wantStatus: http.StatusNotModified, wantETag: tag,
 		},
 		{
 			name: "refused", key: badKey, ifNoneMatch: []string{tag}, wantStatus: http.StatusUnauthorized,
@@ -588,27 +586,24 @@ func TestKeyAuth_HumaValidated(t *testing.T) {
 			t.Parallel()
 
 			// run serves the request through the middleware, and reports what the handler saw.
-			run := func(chain func(middleware.KeyAuth) []func(huma.Context, func(huma.Context))) (
-				*httptest.ResponseRecorder, string, int, int,
+			run := func(chain func(middleware.ResolvingKeyAuth) []func(huma.Context, func(huma.Context))) (
+				*httptest.ResponseRecorder, int, int,
 			) {
-				var gotKey string
-
 				calls, built := 0, 0
 
-				auth := middleware.NewKeyAuth(middleware.KeyAuthConfig{
-					Resolve: nil,
-					Validator: func(ctx context.Context, k string) (context.Context, bool) {
+				auth, err := middleware.NewResolvingKeyAuth(middleware.KeyAuthConfig{
+					Resolve: func(k string) (service.FlagSet, bool) {
 						// a public flag set: the key-less request is accepted, a wrong key never is
-						return context.WithValue(ctx, key{}, k), k == good || (k == "" && tt.anonymous)
+						return nil, k == good || (k == "" && tt.anonymous)
 					},
+					Validator:      nil,
 					Skipper:        nil,
 					AllowAnonymous: tt.anonymous,
 				})
+				require.NoError(t, err)
 
 				handler := humaHandler(func(ctx context.Context, _ *struct{}) (*document, error) {
 					calls++
-
-					gotKey, _ = ctx.Value(key{}).(string)
 
 					if etag.Revalidate(ctx, tag) {
 						return &document{Status: http.StatusNotModified}, nil
@@ -632,30 +627,30 @@ func TestKeyAuth_HumaValidated(t *testing.T) {
 					req.Header.Add(protocol.HeaderIfNoneMatch, line)
 				}
 
-				return serve(handler, req), gotKey, calls, built
+				return serve(handler, req), calls, built
 			}
 
-			merged, gotKey, calls, built := run(func(a middleware.KeyAuth) []func(huma.Context, func(huma.Context)) {
-				return []func(huma.Context, func(huma.Context)){a.HumaValidated(etag.Policy{})}
+			merged, calls, built := run(func(a middleware.ResolvingKeyAuth) []func(huma.Context, func(huma.Context)) {
+				return []func(huma.Context, func(huma.Context)){a.HumaKeyOnlyValidated(etag.Policy{})}
 			})
 			validator, err := etag.Validator()
 			require.NoError(t, err)
 
-			old, oldKey, oldCalls, oldBuilt := run(func(a middleware.KeyAuth) []func(huma.Context, func(huma.Context)) {
-				return []func(huma.Context, func(huma.Context)){a.Huma(), validator}
-			})
+			old, oldCalls, oldBuilt := run(
+				func(a middleware.ResolvingKeyAuth) []func(huma.Context, func(huma.Context)) {
+					return []func(huma.Context, func(huma.Context)){a.HumaKeyOnly(), validator}
+				},
+			)
 
 			assert.Equal(t, old.Code, merged.Code)
 			assert.Equal(t, old.Header(), merged.Header())
 			assert.Equal(t, old.Body.String(), merged.Body.String())
-			assert.Equal(t, oldKey, gotKey)
 			assert.Equal(t, oldCalls, calls)
 			assert.Equal(t, oldBuilt, built)
 
 			assert.Equal(t, tt.wantStatus, merged.Code)
 			assert.Equal(t, tt.wantBody, merged.Body.String())
 			assert.Equal(t, tt.wantETag, merged.Header().Get(protocol.HeaderETag))
-			assert.Equal(t, tt.wantKey, gotKey)
 			assert.Equal(t, tt.wantBuilt, built)
 			assert.LessOrEqual(t, built, 1)
 
@@ -843,5 +838,131 @@ func TestNewResolvingKeyAuth_NoResolver(t *testing.T) {
 
 			require.ErrorIs(t, err, tt.want)
 		})
+	}
+}
+
+// observedContext is the huma context that counts how often a header is read through it.
+type observedContext struct {
+	humaContext
+
+	reads *int
+}
+
+// humaContext names the embedded interface: the embedded field of that name would hide its Context method.
+type humaContext = huma.Context
+
+func (o observedContext) Header(name string) string {
+	*o.reads++
+
+	return o.humaContext.Header(name)
+}
+
+func (o observedContext) EachHeader(cb func(name, value string)) {
+	*o.reads++
+
+	o.humaContext.EachHeader(cb)
+}
+
+// TestKeyAuth_HumaEntries checks, for every huma entry, that a request that needs no authentication is given on before
+// any header is read, that a request that does is read, and that the entries that carry no value of the
+// authentication give the handler the very context they received (no copy of the request), plain string keys
+// included.
+func TestKeyAuth_HumaEntries(t *testing.T) {
+	t.Parallel()
+
+	type entry struct {
+		build func(middleware.ResolvingKeyAuth) func(huma.Context, func(huma.Context))
+		name  string
+		// wantSameContext is whether the handler gets the context the entry received.
+		wantSameContext bool
+	}
+
+	entries := []entry{
+		{
+			name:  "Huma",
+			build: func(a middleware.ResolvingKeyAuth) func(huma.Context, func(huma.Context)) { return a.Huma() },
+		},
+		{
+			name:            "HumaKeyOnly",
+			wantSameContext: true,
+			build: func(a middleware.ResolvingKeyAuth) func(huma.Context, func(huma.Context)) {
+				return a.HumaKeyOnly()
+			},
+		},
+		{
+			// the validator of the tag derives the one context the handler sees: the authentication adds none
+			name: "HumaKeyOnlyValidated",
+			build: func(a middleware.ResolvingKeyAuth) func(huma.Context, func(huma.Context)) {
+				return a.HumaKeyOnlyValidated(etag.Policy{})
+			},
+		},
+	}
+
+	tests := []struct {
+		name         string
+		key          string
+		wantStatus   int
+		skip         bool
+		wantNoHeader bool
+	}{
+		{name: "skipped reads no header", key: plainKey, skip: true, wantStatus: http.StatusOK, wantNoHeader: true},
+		{name: "plain string key", key: plainKey, wantStatus: http.StatusOK},
+		{name: "wrong key", key: badKey, wantStatus: http.StatusUnauthorized},
+	}
+
+	for _, ent := range entries {
+		for _, tt := range tests {
+			t.Run(ent.name+"/"+tt.name, func(t *testing.T) {
+				t.Parallel()
+
+				auth, err := middleware.NewResolvingKeyAuth(middleware.KeyAuthConfig{
+					Resolve: func(k string) (service.FlagSet, bool) { return nil, k == plainKey },
+					Validator: func(ctx context.Context, k string) (context.Context, bool) {
+						return context.WithValue(ctx, key{}, k), k == plainKey
+					},
+					Skipper:        func() bool { return tt.skip },
+					AllowAnonymous: false,
+				})
+				require.NoError(t, err)
+
+				reads := 0
+
+				var seen struct {
+					before, after string
+					readsByAuth   int
+				}
+
+				observe := func(hctx huma.Context, next func(huma.Context)) {
+					seen.before = fmt.Sprintf("%p", hctx.Context())
+
+					next(observedContext{humaContext: hctx, reads: &reads})
+				}
+				record := func(hctx huma.Context, next func(huma.Context)) {
+					seen.after = fmt.Sprintf("%p", hctx.Context())
+					seen.readsByAuth = reads
+
+					next(hctx)
+				}
+
+				handler := humaHandler(okDocument, observe, ent.build(auth), record)
+
+				req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, doc, nil)
+				req.Header.Set(helper.XAPIKeyHeader, tt.key)
+
+				rec := serve(handler, req)
+
+				assert.Equal(t, tt.wantStatus, rec.Code)
+
+				if tt.wantNoHeader {
+					assert.Zero(t, seen.readsByAuth, "a header was read for a request that needs no authentication")
+				} else {
+					assert.Positive(t, reads)
+				}
+
+				if tt.wantStatus == http.StatusOK && !tt.skip {
+					assert.Equal(t, ent.wantSameContext, seen.before == seen.after)
+				}
+			})
+		}
 	}
 }

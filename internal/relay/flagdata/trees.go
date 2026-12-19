@@ -13,7 +13,7 @@ const defaultHeldTreeBytes = 4 << 20
 // hold keeps the tree that the validation of a flag file read, under the name of the object that the file becomes, for
 // the builder of the generation of this pass. A tree that would take the trees over [Config.HeldTreeBytes] is dropped.
 func (c *Consumer) hold(name string, tree *flagspec.FlagsTree, decoded *flagruntime.DecodedFlags, size int) {
-	if tree == nil || c.treeBytes+size > c.cfg.HeldTreeBytes {
+	if (tree == nil && decoded == nil) || c.treeBytes+size > c.cfg.HeldTreeBytes {
 		return
 	}
 

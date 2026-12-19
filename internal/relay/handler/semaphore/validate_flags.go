@@ -10,6 +10,7 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/flagspec/flagcheck"
 	"github.com/blackbirdworks/semaphore/flagspec/flagfile"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
@@ -111,6 +112,29 @@ func caseVariantErrors(data []byte, format string) []FlagValidationError {
 	return []FlagValidationError{{Flag: keys.Flag, Message: keys.Error()}}
 }
 
+// loaderErrors is what the loader of the relay refuses in a file that the engine's validation accepted (an integer
+// above int64 in a variation): validation and serving agree. A file with other problems is reported by those first.
+func loaderErrors(data []byte, format string, found int) []FlagValidationError {
+	if found > 0 {
+		return nil
+	}
+
+	err := flagfile.ServingProblem(data, format)
+	if err == nil {
+		return nil
+	}
+
+	// the flag that holds the refused value is named by the problem of the check
+	flag := ""
+
+	invalid, ok := errors.AsType[*flagspec.ValidationError](err)
+	if ok && len(invalid.Problems) > 0 {
+		flag = invalid.Problems[0].Name
+	}
+
+	return []FlagValidationError{{Flag: flag, Message: err.Error()}}
+}
+
 // validate runs the validation and returns the outcome used for the metric alongside the handler error.
 func (h *ValidateFlags) validate(w http.ResponseWriter, r *http.Request) (string, error) {
 	const outcomeError = metric.ValidateFlagsOutcomeError
@@ -182,6 +206,7 @@ func (h *ValidateFlags) validate(w http.ResponseWriter, r *http.Request) (string
 
 	if err == nil {
 		resp.Errors = append(resp.Errors, caseVariantErrors(data, format)...)
+		resp.Errors = append(resp.Errors, loaderErrors(data, format, len(problems))...)
 	}
 
 	span.SetAttributes(
