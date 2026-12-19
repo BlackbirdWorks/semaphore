@@ -109,9 +109,10 @@ func WithIdleTimeout(d time.Duration) Option {
 	return func(s *Server) { s.idleTimeout = d }
 }
 
-// WithWriteTimeout sets how long the API listener has to write a response that is not a change stream, counted from
-// the moment the request is accepted. The default is 60 seconds: the read timeout and as long again to write. A
-// duration of zero or less sets no deadline.
+// WithWriteTimeout sets the WriteTimeout of the API listener (the ops listener has none): how long a response that is
+// not a change stream has, counted from the end of the request headers by net/http, so a slow request body and the
+// handler use part of it. The default is 60 seconds. A duration of zero or less sets no deadline. The change streams
+// (SSE and WebSocket) are not cut by it.
 func WithWriteTimeout(d time.Duration) Option {
 	return func(s *Server) { s.writeTimeout = d }
 }

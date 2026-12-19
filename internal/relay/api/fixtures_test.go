@@ -906,6 +906,16 @@ func startWrappedServer(
 	t *testing.T, conf *testConf, wrap func(net.Listener) net.Listener, opts ...api.Option,
 ) string {
 	t.Helper()
+
+	return startStreamingServer(t, conf, wrap, nil, opts...)
+}
+
+// startStreamingServer is startWrappedServer with options for the SSE broker, and with the flags of conf when it has
+// some.
+func startStreamingServer(
+	t *testing.T, conf *testConf, wrap func(net.Listener) net.Listener, sseOpts []stream.Option, opts ...api.Option,
+) string {
+	t.Helper()
 	listener, port := testhelpers.ListenLocal(t)
 	listener = wrap(listener)
 	conf.settings.Port = port
@@ -920,9 +930,11 @@ func startWrappedServer(
 	require.NoError(t, err)
 
 	wsService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
-	sseService := stream.NewSSEBroker()
-	flagsetManager := newDefaultFlags(t, nil)
-	conf.flags = flagsetManager
+	sseService := stream.NewSSEBroker(sseOpts...)
+
+	if conf.flags == nil {
+		conf.flags = newDefaultFlags(t, nil)
+	}
 
 	srv := newTestServer(t, conf, &service.Services{
 		WebsocketService: wsService,

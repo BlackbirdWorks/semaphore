@@ -85,6 +85,78 @@ func TestServerSettings(t *testing.T) {
 				"maxAnonymousConnections: 0, allowedOrigins: [\"https://app.example\"]}\n",
 		},
 		{
+			name:    "an allowed origin with a trailing slash is refused",
+			doc:     settingsBase + "server:\n  streams: {allowedOrigins: [\"https://app.example.com/\"]}\n",
+			wantErr: "server.streams.allowedOrigins (line 7): invalid value: entry 1 \"https://app.example.com/\": no trailing slash",
+		},
+		{
+			name:    "an allowed origin with a path is refused",
+			doc:     settingsBase + "server:\n  streams: {allowedOrigins: [\"https://app.example.com/app\"]}\n",
+			wantErr: "server.streams.allowedOrigins (line 7): invalid value: entry 1 \"https://app.example.com/app\": no path, query or fragment",
+		},
+		{
+			name:    "an allowed origin with a query is refused",
+			doc:     settingsBase + "server:\n  streams: {allowedOrigins: [\"https://app.example.com?x=1\"]}\n",
+			wantErr: "server.streams.allowedOrigins (line 7): invalid value: entry 1 \"https://app.example.com?x=1\": no path, query or fragment",
+		},
+		{
+			name:    "an allowed origin with a fragment is refused",
+			doc:     settingsBase + "server:\n  streams: {allowedOrigins: [\"https://app.example.com#top\"]}\n",
+			wantErr: "server.streams.allowedOrigins (line 7): invalid value: entry 1 \"https://app.example.com#top\": no path, query or fragment",
+		},
+		{
+			name:    "an allowed origin that is a bare host is refused",
+			doc:     settingsBase + "server:\n  streams: {allowedOrigins: [\"app.example.com\"]}\n",
+			wantErr: "server.streams.allowedOrigins (line 7): invalid value: entry 1 \"app.example.com\": expected scheme://host[:port]",
+		},
+		{
+			name:    "an allowed origin with another scheme is refused",
+			doc:     settingsBase + "server:\n  streams: {allowedOrigins: [\"ftp://app.example.com\"]}\n",
+			wantErr: "server.streams.allowedOrigins (line 7): invalid value: entry 1 \"ftp://app.example.com\": expected scheme://host[:port]",
+		},
+		{
+			name:    "an allowed origin without a host is refused",
+			doc:     settingsBase + "server:\n  streams: {allowedOrigins: [\"https://\"]}\n",
+			wantErr: "server.streams.allowedOrigins (line 7): invalid value: entry 1 \"https://\": expected scheme://host[:port]",
+		},
+		{
+			name:    "an allowed origin with a port that is no number is refused",
+			doc:     settingsBase + "server:\n  streams: {allowedOrigins: [\"https://app.example.com:http\"]}\n",
+			wantErr: "server.streams.allowedOrigins (line 7): invalid value: entry 1 \"https://app.example.com:http\": expected scheme://host[:port]",
+		},
+		{
+			name:    "an allowed origin with credentials is refused and not echoed",
+			doc:     settingsBase + "server:\n  streams: {allowedOrigins: [\"https://user:pw@app.example.com\"]}\n",
+			wantErr: "server.streams.allowedOrigins (line 7): invalid value: entry 1 (not shown): expected scheme://host[:port]",
+		},
+		{
+			name:    "the bad entry is named by its place",
+			doc:     settingsBase + "server:\n  streams: {allowedOrigins: [\"https://ok.example.com\", \"https://app.example.com/\"]}\n",
+			wantErr: "server.streams.allowedOrigins (line 7): invalid value: entry 2 \"https://app.example.com/\": no trailing slash",
+		},
+		{
+			name:    "an empty allowed origin is refused",
+			doc:     settingsBase + "server:\n  streams: {allowedOrigins: [\"\"]}\n",
+			wantErr: "server.streams.allowedOrigins (line 7): invalid value: entry 1 \"\": expected scheme://host[:port]",
+		},
+		{
+			name:    "a star next to an origin is refused as an origin",
+			doc:     settingsBase + "server:\n  streams: {allowedOrigins: [\"*.example.com\"]}\n",
+			wantErr: "server.streams.allowedOrigins (line 7): invalid value: entry 1 \"*.example.com\": expected scheme://host[:port]",
+		},
+		{
+			name:       "a single star, written explicitly, is accepted",
+			wantMax:    bootstrap.DefaultMaxStreams,
+			wantWindow: defaultWindow,
+			doc:        settingsBase + "server:\n  streams: {allowedOrigins: [\"*\"]}\n",
+		},
+		{
+			name:       "origins are accepted: case, a port, a literal IPv6 address",
+			wantMax:    bootstrap.DefaultMaxStreams,
+			wantWindow: defaultWindow,
+			doc:        settingsBase + "server:\n  streams: {allowedOrigins: [\"HTTPS://App.Example.com:8443\", \"http://[::1]:8080\", \"http://localhost\"]}\n",
+		},
+		{
 			name:    "a reconnect window above ten minutes",
 			doc:     settingsBase + "server:\n  streams: {reconnectMax: 11m}\n",
 			wantErr: "server.streams.reconnectMax (line 7): invalid value: expected at most 10m0s",

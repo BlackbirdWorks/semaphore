@@ -23,9 +23,12 @@ type Streams struct {
 	ReconnectMin *Delay `json:"reconnectMin,omitempty" validate:"-" yaml:"reconnectMin,omitempty"`
 	// ReconnectMax is the upper end of the window. Default 15s, at most 10m; 0s sends no hint.
 	ReconnectMax *Delay `json:"reconnectMax,omitempty" validate:"-" yaml:"reconnectMax,omitempty"`
-	// AllowedOrigins lists the origins (scheme://host[:port]) that a browser may open the WebSocket change stream from
-	// next to the relay's own origin. A request with no Origin header (a server, a mobile app) is always accepted;
-	// "*" accepts every origin. Default: only the origin of the relay itself.
+	// AllowedOrigins lists the origins that a browser may open the WebSocket change stream from next to the relay's
+	// own origin. Each entry is an origin as a browser sends it, scheme://host[:port] with the scheme http or https
+	// and no path, query, fragment or trailing slash (the scheme and the host are compared without case); any other
+	// entry is refused at start. A single "*" entry accepts every origin: it is accepted only when written
+	// explicitly, so use it for a public stream that has no cookie or other ambient credential. A request with no
+	// Origin header (a server, a mobile app) is always accepted. Default: only the origin of the relay itself.
 	AllowedOrigins []string `json:"allowedOrigins,omitempty" validate:"-" yaml:"allowedOrigins,omitempty"`
 }
 
