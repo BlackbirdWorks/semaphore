@@ -112,8 +112,9 @@ func TestServer_MiddlewarePanicKeepsServing(t *testing.T) {
 
 	armed.Store(true)
 
-	// a route that does not exist: the access log writes it at the warning level, after the handlers, outside the recovery
-	resp, err := get("/no-such-route")
+	// a route that rejects the request (400, no websocket upgrade): the access log writes it at the warning level,
+	// after the handlers, outside the recovery
+	resp, err := get("/ws/v1/flag/change")
 	if err == nil {
 		_ = resp.Body.Close()
 	}

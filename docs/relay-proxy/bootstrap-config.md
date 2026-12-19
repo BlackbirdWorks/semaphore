@@ -53,6 +53,7 @@ every key below it. The table is the one the relay reads, and a test compares th
 | `server.collector` | restart | `server.collector` |
 | `server.evaluation` | restart | `server.evaluation` |
 | `server.hideBanner` | restart | `server.hideBanner` |
+| `server.versionHeader` | restart | `server.versionHeader` |
 | `server.inProcessEvaluation` | restart | `server.inProcessEvaluation` |
 | `connections` | restart | `connections` |
 | `cacheDir` | restart | `cacheDir` |
@@ -206,6 +207,7 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 | `server.shutdown.drainDelay` | duration | `0s` (no delay) | `0s` to `10m` |
 | `server.shutdown.timeout` | duration | `15s` | positive, at most `10m` |
 | `server.hideBanner` | boolean | `false` | keeps the banner out of the standard output at start |
+| `server.versionHeader` | boolean | `true` | sends `X-Semaphore-Version` and `X-Gofeatureflag-Version` on every answer of every listener; `false` sends none |
 | `server.inProcessEvaluation` | boolean | `false` | serves `POST /v1/flag/configuration`, which the in-process providers of GO Feature Flag read; it is not part of OFREP, so without it the route is not there |
 | `server.ops.pprof.enabled` | boolean | `false` | needs a listener with the role `ops` |
 | `server.ofrepEventStream.baseUrl` | string | none (off) | absolute `http` or `https` URL, no credentials, query or fragment |
@@ -248,8 +250,8 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 - `server.collector.maxEvents` limits the number of events in one request. A request with more events gets a `413` and
   nothing of it is queued. The default (`20000`) refuses no official provider: it sends at most 10000 pending events, and
   twice that after a failed flush.
-- A change of `server.ops`, `server.ofrepEventStream`, `server.streams`, `server.validateFlags`, `server.evaluation`, `server.collector` or `server.hideBanner` on `SIGHUP` is listed
-  in `pendingRestart` (`server.ops`, ...) and applies after a restart. The version header is always sent, and there is no
+- A change of `server.ops`, `server.ofrepEventStream`, `server.streams`, `server.validateFlags`, `server.evaluation`, `server.collector`, `server.hideBanner` or `server.versionHeader` on `SIGHUP` is listed
+  in `pendingRestart` (`server.ops`, ...) and applies after a restart. `server.versionHeader: false` stops the version headers on every listener (default true), and there is no
   Swagger UI: the OpenAPI document of the relay is enough.
 
 ### TLS and HTTP/2
@@ -819,7 +821,7 @@ below. A `queueUrl` is an `http` or `https` URL without credentials.
 |---|---|---|---|
 | `kind` | string | required | `file`, `webhook`, `log`, `s3`, `kinesis`, `googleStorage`, `sqs`, `kafka`, `pubsub`, `bigquery`, `redshift`, `azureBlobStorage`, `opentelemetry`, `valkey` |
 | `meta` | map of string | none | metadata added to every event of the exporter |
-| `flushInterval` | duration | `60s` | positive; time between two flushes of the batch |
+| `flushInterval` | duration | `60s` | `100ms` or more (a smaller value stops the start with an invalid value error at `exporters.<name>.flushInterval`); time between two flushes of the batch |
 | `maxEventInMemory` | integer | `100000` | 1 or more; a batch is flushed when it holds that many events |
 | `eventType` | string | `feature` | `feature` (the evaluation events), `tracking` (the events of the OpenFeature Tracking API) or `usage` (one count per used flag and window, see the exporter pages; every kind takes it except `opentelemetry`, which fails to build); any other value makes the exporter fail to build. An exporter gets the events of its own type only |
 | `format` | string | `json` | `json`, `csv`, `parquet`; see below for the kinds that ignore it |

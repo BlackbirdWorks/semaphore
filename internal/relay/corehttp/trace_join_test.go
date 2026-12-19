@@ -92,6 +92,13 @@ func newJoinRigTuned(t *testing.T, lru string, stores int, mode storeMode, tune 
 
 	out := &joinRig{sink: sink, tracer: provider, release: make(chan struct{})}
 
+	// a row that expects an answer gives the store far more time than a loaded runner can take; only the stalled store
+	// is held by the test (the release channel), and its lookup ends at a short deadline
+	lookupBound := "30s"
+	if mode == storeStalled {
+		lookupBound = "300ms"
+	}
+
 	doc := segHeaderYAML + "  - name: audience\n    connection: audiences\n    mode: lookup\n    key: aud\n" + lru
 
 	var docParts []string
@@ -126,7 +133,7 @@ func newJoinRigTuned(t *testing.T, lru string, stores int, mode storeMode, tune 
 		}
 
 		connParts = append(connParts, "  "+name+": {type: valkey, addresses: [\""+address+
-			"\"], forceSingleClient: true, lookupTimeout: 300ms, timeouts: {connect: 500ms}}\n")
+			"\"], forceSingleClient: true, lookupTimeout: "+lookupBound+", timeouts: {connect: 10s}}\n")
 	}
 
 	conns := strings.Join(connParts, "")

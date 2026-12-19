@@ -149,33 +149,53 @@ func (rs *routeSet) raw(op *huma.Operation, pattern string, h http.Handler, mws 
 	rs.Handle(op.Method+" "+pattern, middleware.Chain(h, mws...))
 }
 
-func (s *Server) userKeyAuth() middleware.KeyAuth {
-	return middleware.NewKeyAuth(middleware.KeyAuthConfig{
+// userKeyAuth is the authentication of the keys of the flag sets. Resolve is the one routing rule of a key; the
+// validator of the huma routes that read the flag set from the context is derived from it.
+func (s *Server) userKeyAuth() (middleware.ResolvingKeyAuth, error) {
+	resolve := func(key string) (service.FlagSet, bool) {
+		manager := s.flagSets()
+		if manager == nil || manager.IsDefaultFlagSet() {
+			return nil, s.keys.KeyExists(key)
+		}
+
+		flagset, err := manager.FlagSet(key)
+		if err == nil {
+			return flagset, true
+		}
+
+		// An admin key is accepted and then refused by the handler, as documented.
+		return nil, s.keys.AdminKeyExists(key)
+	}
+
+	auth, err := middleware.NewResolvingKeyAuth(middleware.KeyAuthConfig{
 		Skipper: func() bool { return !s.keys.AuthenticationEnabled() },
 		// a request without a key is served by the public flags of the runtime, when there are some: the
 		// resolver answers "no flag set" for an empty key otherwise.
 		AllowAnonymous: true,
+		Resolve:        resolve,
+		// the flag set resolved here is the one the handler uses, so a reload in between can not make an
+		// authenticated request fail.
 		Validator: func(ctx context.Context, key string) (context.Context, bool) {
-			manager := s.flagSets()
-			if manager == nil || manager.IsDefaultFlagSet() {
-				return ctx, s.keys.KeyExists(key)
-			}
-			// In flag set mode a key is accepted if it routes to a flag set: the routing is the single
-			// table, and the flag set resolved here is the one the handler uses.
-			// An admin key is accepted and then refused by the handler, as documented.
-			if out, ok := helper.AuthenticateFlagSet(ctx, manager, key); ok {
-				return out, true
+			flagset, ok := resolve(key)
+			if ok && flagset != nil {
+				return helper.WithFlagSet(ctx, flagset), true
 			}
 
-			return ctx, s.keys.AdminKeyExists(key)
+			return ctx, ok
 		},
 	})
+	if err != nil {
+		return middleware.ResolvingKeyAuth{}, fmt.Errorf("the authentication of the user keys: %w", err)
+	}
+
+	return auth, nil
 }
 
 func (s *Server) adminKeyAuth() middleware.KeyAuth {
 	return middleware.NewKeyAuth(middleware.KeyAuthConfig{
 		Skipper:        nil,
 		AllowAnonymous: false,
+		Resolve:        nil,
 		Validator: func(ctx context.Context, key string) (context.Context, bool) {
 			return ctx, s.keys.AdminKeyExists(key)
 		},
@@ -187,9 +207,14 @@ func (s *Server) adminKeyAuth() middleware.KeyAuth {
 // collector. The ops listener, only when there is one, serves everything else (the admin API, the info, the metrics,
 // the profiler, the API documents and the manifest) and the health and the probes too. Without an ops listener the
 // others are not served at all.
-func (s *Server) initRoutes() {
+func (s *Server) initRoutes() error {
+	userAuth, err := s.userKeyAuth()
+	if err != nil {
+		return err
+	}
+
 	client := s.newRouteSet(false)
-	s.addClientRoutes(client)
+	s.addClientRoutes(client, userAuth)
 	s.addHealthRoutes(client)
 
 	if !s.httpMetricsSet {
@@ -203,11 +228,11 @@ func (s *Server) initRoutes() {
 	s.listenerRoutes.Main = client.routes()
 
 	if s.settings.MonitoringPort == 0 {
-		return
+		return nil
 	}
 
 	ops := s.newRouteSet(s.settings.Swagger)
-	s.addOpsRoutes(ops)
+	s.addOpsRoutes(ops, userAuth.KeyAuth)
 
 	if s.settings.Swagger {
 		// no server is advertised: the requests of the Swagger UI go to the origin of the page, whatever scheme
@@ -220,12 +245,13 @@ func (s *Server) initRoutes() {
 
 	s.monitoringHandler = s.monitoringChain(ops, httpMetrics)
 	s.listenerRoutes.Ops = ops.routes()
+
+	return nil
 }
 
 // addClientRoutes registers the endpoints a client SDK calls: the evaluation (GO Feature Flag and OFREP), the data
 // collector and the streams of flag changes.
-func (s *Server) addClientRoutes(routes *routeSet) {
-	userAuth := s.userKeyAuth()
+func (s *Server) addClientRoutes(routes *routeSet, userAuth middleware.ResolvingKeyAuth) {
 	api := routes.api
 	debug := s.settings.Debug
 
@@ -251,13 +277,13 @@ func (s *Server) addClientRoutes(routes *routeSet) {
 	cFlagChangeAPI := semaphore.NewAPIFlagChange(s.flagSets())
 	// /v1: the evaluation API
 	op := optionalKey(userAuth, operationAllFlags(api))
-	routes.raw(op, "/v1/allflags", helper.Handle(cAllFlags.Handler, debug), userAuth.HTTP())
+	routes.raw(op, "/v1/allflags", userAuth.Resolved(cAllFlags.HandlerResolved, debug))
 	op = optionalKey(userAuth, operationFlagEval(api))
-	routes.raw(op, "/v1/feature/{flagKey}/eval", helper.Handle(cFlagEval.Handler, debug), userAuth.HTTP())
+	routes.raw(op, "/v1/feature/{flagKey}/eval", userAuth.Resolved(cFlagEval.HandlerResolved, debug))
 
 	collector := optionalKey(userAuth, operationCollector())
 	semaphore.BodyOpts(collector, s.readTimeout, collectorLimit(s.settings.CollectorMaxBodyBytes))
-	register(routes, collector, cEvalDataCollector.Handle, userAuth.Huma())
+	register(routes, collector, cEvalDataCollector.Handle, userAuth.HumaKeyOnly())
 	setRequestBody(api, collector.OperationID, jsonBody(api,
 		"List of flag evaluation that be passed to the data exporter", true, model.CollectEvalDataRequest{}))
 
@@ -270,20 +296,19 @@ func (s *Server) addClientRoutes(routes *routeSet) {
 	)
 
 	if s.settings.InProcessEvaluation {
-		s.addFlagConfigurationRoute(routes, userAuth, traced)
+		s.addFlagConfigurationRoute(routes, userAuth.KeyAuth, traced)
 	}
 
 	// /ofrep/v1: OpenFeature Remote Evaluation Protocol
 	routes.raw(
 		optionalKey(userAuth, operationOFREPBulk(api)),
 		"/ofrep/v1/evaluate/flags",
-		helper.Handle(cFlagEvalOFREP.BulkEvaluate, debug),
-		userAuth.HTTP(),
+		userAuth.Resolved(cFlagEvalOFREP.BulkEvaluateResolved, debug),
 	)
 	routes.raw(optionalKey(userAuth, operationOFREPEval(api)), "/ofrep/v1/evaluate/flags/{flagKey}",
-		helper.Handle(cFlagEvalOFREP.Evaluate, debug), userAuth.HTTP())
+		userAuth.Resolved(cFlagEvalOFREP.EvaluateResolved, debug))
 
-	s.addStreamRoutes(routes, userAuth)
+	s.addStreamRoutes(routes, userAuth.KeyAuth)
 }
 
 // addStreamRoutes registers the streams of flag changes that are on: the SSE, the websocket and its legacy alias. A
@@ -332,7 +357,7 @@ func (s *Server) addStreamRoutes(routes *routeSet, userAuth middleware.KeyAuth) 
 // addOpsRoutes registers the endpoints of the ops listener: the admin API (behind the admin key), the manifest for
 // the OpenFeature tooling (behind the key of a flag set), the health, the info, the probes, the metrics and, when
 // the setting is on, the profiler.
-func (s *Server) addOpsRoutes(routes *routeSet) {
+func (s *Server) addOpsRoutes(routes *routeSet, userAuth middleware.KeyAuth) {
 	api := routes.api
 	adminAuth := s.adminKeyAuth()
 	debug := s.settings.Debug
@@ -352,7 +377,6 @@ func (s *Server) addOpsRoutes(routes *routeSet) {
 	s.addUsageRoutes(routes, adminAuth)
 
 	// /openfeature/v0: the tooling of OpenFeature, not a client SDK call
-	userAuth := s.userKeyAuth()
 	register(routes, optionalKey(userAuth, operationManifest()), cManifest.GetManifest, userAuth.Huma())
 
 	// the health and the probes are served by both listeners: to serve them on the main listener only, drop this
@@ -475,24 +499,35 @@ func writeProbe(w http.ResponseWriter, code int, body any) {
 }
 
 // OpenAPI returns the OpenAPI document of the relay proxy, generated from the operations it registers.
-func OpenAPI() *huma.OpenAPI {
+func OpenAPI() (*huma.OpenAPI, error) {
 	// a server with all the optional endpoints, on one listener: its router holds every operation.
 	srv := &Server{settings: documentedSettings(), logger: nilguard.Discard()}
+
+	userAuth, err := srv.userKeyAuth()
+	if err != nil {
+		return nil, err
+	}
+
 	client := srv.newRouteSet(false)
-	srv.addClientRoutes(client)
+	srv.addClientRoutes(client, userAuth)
 	srv.addHealthRoutes(client)
 
 	ops := srv.newRouteSet(true)
-	srv.addOpsRoutes(ops)
+	srv.addOpsRoutes(ops, userAuth.KeyAuth)
 	mergeOpenAPI(ops.api.OpenAPI(), client.api.OpenAPI())
 
-	return ops.api.OpenAPI()
+	return ops.api.OpenAPI(), nil
 }
 
 // OpenAPIJSON returns the OpenAPI document as it is committed in the OpenAPI fixture: indented JSON, with a newline at
 // the end.
 func OpenAPIJSON() ([]byte, error) {
-	doc, err := jsonv2.Marshal(OpenAPI(), jsonkit.Indented("  "))
+	document, err := OpenAPI()
+	if err != nil {
+		return nil, err
+	}
+
+	doc, err := jsonv2.Marshal(document, jsonkit.Indented("  "))
 	if err != nil {
 		return nil, fmt.Errorf("impossible to encode the OpenAPI document: %w", err)
 	}

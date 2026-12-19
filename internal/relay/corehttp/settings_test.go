@@ -26,6 +26,7 @@ const (
 )
 
 const (
+	apiAddress   = ":1032"
 	opsAddress   = "127.0.0.1:2"
 	certPEMValue = "cert-pem"
 	tlsCert      = "/c.pem"
@@ -669,7 +670,7 @@ func TestSettingsFrom_InProcessEvaluation(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cfg := listeners(bootstrap.Listener{Name: roleAPI, Address: ":1032", Role: bootstrap.RoleAPI})
+			cfg := listeners(bootstrap.Listener{Name: roleAPI, Address: apiAddress, Role: bootstrap.RoleAPI})
 			cfg.Server.InProcessEvaluation = tt.on
 
 			got, err := corehttp.SettingsFrom(&cfg, "v")
@@ -694,12 +695,41 @@ func TestSettingsFrom_WebsocketAllowedOrigins(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cfg := listeners(bootstrap.Listener{Name: roleAPI, Address: ":1032", Role: bootstrap.RoleAPI})
+			cfg := listeners(bootstrap.Listener{Name: roleAPI, Address: apiAddress, Role: bootstrap.RoleAPI})
 			cfg.Server.Streams.AllowedOrigins = tt.origins
 
 			got, err := corehttp.SettingsFrom(&cfg, "v")
 			require.NoError(t, err)
 			assert.Equal(t, tt.origins, got.WebsocketAllowedOrigins)
+		})
+	}
+}
+
+// server.versionHeader reaches the settings of the server, and is on by default.
+func TestSettingsFrom_VersionHeader(t *testing.T) {
+	t.Parallel()
+
+	enabled, disabled := true, false
+
+	tests := []struct {
+		versionHeader *bool
+		name          string
+		wantDisabled  bool
+	}{
+		{name: "unset"},
+		{name: "enabled", versionHeader: &enabled},
+		{name: "set to false", versionHeader: &disabled, wantDisabled: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg := listeners(bootstrap.Listener{Name: roleAPI, Address: apiAddress, Role: bootstrap.RoleAPI})
+			cfg.Server.VersionHeader = tt.versionHeader
+
+			got, err := corehttp.SettingsFrom(&cfg, "v")
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantDisabled, got.DisableVersionHeader)
 		})
 	}
 }

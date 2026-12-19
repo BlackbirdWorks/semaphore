@@ -47,22 +47,31 @@ func TestServer_PanicAnswerHeaders(t *testing.T) {
 		version = "v-test"
 	)
 
+	mainCORS := http.Header{
+		"Access-Control-Allow-Origin":   {"*"},
+		"Access-Control-Expose-Headers": {"ETag, Retry-After"},
+		"Vary":                          {protocol.HeaderOrigin},
+	}
+
 	tests := []struct {
 		// cors is the CORS headers of the listener: the ops listener has none.
 		cors http.Header
 		name string
 		path string
 		ops  bool
+		// noVersion turns the version headers off (server.versionHeader: false) on every listener.
+		noVersion bool
 	}{
 		{
 			name: "main listener", path: streamV1Sse,
-			cors: http.Header{
-				"Access-Control-Allow-Origin":   {"*"},
-				"Access-Control-Expose-Headers": {"ETag, Retry-After"},
-				"Vary":                          {protocol.HeaderOrigin},
-			},
+			cors: mainCORS,
 		},
 		{name: "ops listener", path: healthPath, ops: true},
+		{
+			name: "main listener, version headers off", path: streamV1Sse, noVersion: true,
+			cors: mainCORS,
+		},
+		{name: "ops listener, version headers off", path: healthPath, ops: true, noVersion: true},
 	}
 
 	for _, tt := range tests {
@@ -77,6 +86,7 @@ func TestServer_PanicAnswerHeaders(t *testing.T) {
 			conf.flags = newDefaultFlags(t, nil)
 			conf.settings.MonitoringPort = 1
 			conf.settings.Version = version
+			conf.settings.DisableVersionHeader = tt.noVersion
 
 			srv := newTestServer(t, conf, &service.Services{
 				Metrics: metrics, MonitoringService: panicMonitoring{}, SSEService: headerSettingStream{},
@@ -121,6 +131,11 @@ func TestServer_PanicAnswerHeaders(t *testing.T) {
 					"X-Gofeatureflag-Version": {version},
 					"X-Semaphore-Version":     {version},
 				}
+				if tt.noVersion {
+					delete(want, "X-Gofeatureflag-Version")
+					delete(want, "X-Semaphore-Version")
+				}
+
 				maps.Copy(want, tt.cors)
 				assert.Equal(t, want, resp.Header)
 			}

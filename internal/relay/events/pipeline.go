@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/exporter"
@@ -149,13 +150,26 @@ func (c *countingExporter) exportBatch(
 	start := c.flushStart(ctx)
 	backoff := c.retryBackoff()
 
+	// The slice of a call belongs to the exporter, which may keep, reorder or empty it (see [exporter.Exporter]), so
+	// what a retry hands over must not be the slice the first attempt gave away. The wrapper keeps a copy of its own
+	// before the first attempt (the only copy; made only when a retry can happen) and gives each retry a copy of that.
+	given := events
+	if retry.MaxAttempts > 1 {
+		events = slices.Clone(events)
+	}
+
 	for attempt := 1; ; attempt++ {
 		// after the drain deadline no attempt starts; one in flight may finish
 		if c.halted() {
 			return errHalted
 		}
 
-		err := c.attempt(ctx, events)
+		send := given
+		if attempt > 1 {
+			send = slices.Clone(events)
+		}
+
+		err := c.attempt(ctx, send)
 		if err == nil {
 			return nil
 		}

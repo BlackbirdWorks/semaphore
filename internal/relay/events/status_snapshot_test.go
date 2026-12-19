@@ -105,7 +105,7 @@ func TestDispatcher_StatusWaitingExplainsQueuedAboveTheLimit(t *testing.T) {
 
 			offered := tt.limit + 1
 			mgr := &limitedManager{gate: newGate(t), limit: tt.limit}
-			disp := newLimitedDispatcher(t, mgr, &events.DispatcherConfig{HandoffSize: 2 * offered, Workers: 1})
+			disp := newLimitedDispatcher(t, mgr, &events.DispatcherConfig{HandoffSize: 2 * offered})
 
 			for i := range offered {
 				require.True(t, disp.Collect(ev(i)))
@@ -162,8 +162,7 @@ func TestDispatcher_StatusIsConsistentInEverySnapshot(t *testing.T) {
 
 			mgr := &limitedManager{limit: tt.limit}
 			disp := newLimitedDispatcher(t, mgr, &events.DispatcherConfig{
-				QueueSize: tt.producers * tt.perProd, Workers: 4,
-			})
+				QueueSize: tt.producers * tt.perProd})
 
 			var (
 				producers sync.WaitGroup
