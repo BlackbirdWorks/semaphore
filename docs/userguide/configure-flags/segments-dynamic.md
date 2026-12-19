@@ -384,7 +384,7 @@ Checked against what:
   about 3 bytes of overhead each). A larger segment uses the `keys` layout.
 - An id is 1 to 1,980 bytes of UTF-8 (the limit of a partition key). The relay refuses ids over `segments.resolver.maxIdBytes`
   first, which is 512 by default as for Valkey: raise it, up to 1,980, for longer ids. With `normalize: trimLower`, an id that is empty or white space only,
-  or that is not valid UTF-8, is not a member and costs no call. A longer id is unknown (`onError` applies).
+  or that is not valid UTF-8, is not a member and costs no call. A longer id can never be stored (the writer refuses it), so it is not a member and costs no call, on a `lookup` and a `snapshot` segment alike; `onError` is not reached and the status is healthy. The relay counts it (`semaphore_segment_lookups_total{result="oversized"}`) and writes one warning for each segment each minute, with the segment, the length and the limit but never the id.
 - Read units: a `keys` lookup reads one item of at most 4 KB for each distinct id: 0.5 read unit (1 with
   `consistentRead`). A `set` lookup reads the whole item: 0.5 read unit for each 4 KB of it, so a set of 400 KB costs 50
   units per call. The cache of the relay and the held set keep the calls rare.
@@ -403,7 +403,7 @@ Checked against what:
 | `key` | string | see below | Redis, Valkey: the key of the set, or the prefix of member keys. MongoDB: the collection. DynamoDB: not allowed, the segment name names the items |
 | `layout` | `set` or `keys` | `set` (DynamoDB: `keys` for `lookup`, `set` for `snapshot`) | Redis, Valkey, DynamoDB: one set, or one key (item) for each member. `keys` needs `mode: lookup` |
 | `mode` | `snapshot` or `lookup` | `snapshot` | `snapshot` keeps the whole set in memory. `lookup` asks the store and caches answers. MongoDB has `snapshot` only |
-| `missingKey` | `notMember` or `unknown` | `notMember` | What a segment that is not in the store means |
+| `missingKey` | `notMember` or `unknown` | `notMember` | What a segment that is not in the store means. With `unknown` the lookup is unknown, on a `lookup` and a `snapshot` segment alike: the store is healthy (the status is not `STORE_ERROR`) and `onError` applies. A `lookup` segment also writes one warning when it is found missing and one line when it is back |
 | `onError` | `notMember`, `member`, `unknown` | `notMember` | What an unanswered lookup becomes |
 | `version.key` | string | none | A version key: a key the writer changes after it changes the members. MongoDB: `<collection>/<id>`, field `version`. DynamoDB: the partition key of an item with sort key `meta`, attribute `version` |
 | `version.value` | string | none | A version written in the definition. Not with `version.key` |

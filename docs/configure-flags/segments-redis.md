@@ -154,6 +154,6 @@ A member is always a member. The `keys` layout cannot tell a missing member from
 - A change of members shows after the next `version.interval`, or after the cache time for a `lookup`
   segment without a version: `ttl` for a member (30 s by default, `lru.ttl` of the segment or `segments.lru.ttl`), `negativeTtl` for an id that was
   not a member (5 s).
-- An id longer than 512 bytes (`segments.resolver.maxIdBytes`) is never looked up: it stays unknown.
+- An id longer than 512 bytes (`segments.resolver.maxIdBytes`) is never looked up: it is not a member (it can never be stored), with a healthy status, and the relay logs one warning each minute for the segment.
 - In the `redis` connection, `timeouts.connect`, `timeouts.read` and `timeouts.write` must be `1s` or more.
 - When the store is down the lookups answer as in [What happens when the store is down](segments-dynamic.md#what-happens-when-the-store-is-down).

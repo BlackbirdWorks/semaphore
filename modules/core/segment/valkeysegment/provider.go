@@ -365,6 +365,7 @@ func (p *Provider) Contains(ctx context.Context, lookups []segment.Lookup) error
 	// a state that the caller left in the slice never survives a failure
 	for i := range lookups {
 		lookups[i].State = segment.Unknown
+		lookups[i].Absent = false
 	}
 
 	if !p.admit() {
@@ -499,6 +500,7 @@ func (p *Provider) lookup(
 
 		for i := range lookups {
 			lookups[i].State = segment.Unknown
+			lookups[i].Absent = false
 		}
 
 		*obs = Observation{Lookups: len(lookups), Unknown: len(lookups), Failure: ClassUnavailable}

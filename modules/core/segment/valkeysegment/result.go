@@ -306,7 +306,8 @@ func (r *result) readMembers(each *step, lookups []segment.Lookup, mem, exists *
 			lookups[each.idx[pos]].State = segment.NotMember
 			r.answered++
 		case known:
-			// the key is missing: the segment is not loaded, the lookup stays unknown
+			// the key is missing: the segment is not loaded, the lookup stays unknown and says why
+			lookups[each.idx[pos]].Absent = true
 		default:
 			r.fail(1, r.classify(exists.err))
 		}

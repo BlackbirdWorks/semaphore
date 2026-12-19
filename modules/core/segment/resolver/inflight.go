@@ -66,7 +66,7 @@ func (r *Resolver) Begin(ctx context.Context, lookups []segment.Lookup) (*Inflig
 	}
 
 	if tally := tallyOf(ctx); r.observer != nil || tally != nil {
-		r.report(lookups, &obs, &accs, err, start, tally)
+		r.report(ctx, lookups, &obs, &accs, err, start, tally)
 	}
 
 	return nil, err
@@ -85,7 +85,7 @@ func (in *Inflight) Wait(ctx context.Context) error {
 	}
 
 	if in.res.observer != nil || in.tally != nil {
-		in.res.report(in.lookups, &in.obs, &in.accs, err, in.start, in.tally)
+		in.res.report(ctx, in.lookups, &in.obs, &in.accs, err, in.start, in.tally)
 	}
 
 	return err
@@ -116,6 +116,7 @@ func waitFor(ctx context.Context, lookups []segment.Lookup, pend []pending, accs
 		switch verdict {
 		case flightAnswered:
 			lookups[pnd.idx].State = pnd.flt.state
+			lookups[pnd.idx].Absent = pnd.flt.absent
 
 			storeErrs = accountAnswer(accs, pnd, storeErrs)
 		case flightTimedOut:
@@ -191,7 +192,7 @@ func accountAnswer(accs *segAccs, pnd *pending, storeErrs []error) []error {
 		}
 
 		storeErrs = appendOnce(storeErrs, pnd.flt.err)
-	case pnd.flt.state == segment.Unknown:
+	case pnd.flt.state == segment.Unknown && !pnd.flt.absent:
 		acc.mark(ReasonUnanswered) // the store replied without an answer for it
 	}
 
@@ -214,6 +215,7 @@ func keepAnswered(
 		switch {
 		case isDone(pnd.flt):
 			lookups[pnd.idx].State = pnd.flt.state
+			lookups[pnd.idx].Absent = pnd.flt.absent
 
 			storeErrs = accountAnswer(accs, pnd, storeErrs)
 		case pnd.flt.call.ctx.Err() != nil:

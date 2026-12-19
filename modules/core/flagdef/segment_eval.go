@@ -345,7 +345,9 @@ func (q *queryContext) lookupSegments(lookups []segment.Lookup) segment.Status {
 			lookups[i].State = segment.Unknown
 		}
 
-		if lookups[i].State == segment.Unknown {
+		if lookups[i].State == segment.Unknown && !lookups[i].Absent {
+			// a segment that does not exist and says missingKey unknown is Unknown with a healthy store, as for a
+			// snapshot segment: the failure policy applies, the status stays healthy
 			status = segment.StatusStoreError
 		}
 	}
