@@ -403,7 +403,7 @@ Checked against what:
 | `key` | string | see below | Redis, Valkey: the key of the set, or the prefix of member keys. MongoDB: the collection. DynamoDB: not allowed, the segment name names the items |
 | `layout` | `set` or `keys` | `set` (DynamoDB: `keys` for `lookup`, `set` for `snapshot`) | Redis, Valkey, DynamoDB: one set, or one key (item) for each member. `keys` needs `mode: lookup` |
 | `mode` | `snapshot` or `lookup` | `snapshot` | `snapshot` keeps the whole set in memory. `lookup` asks the store and caches answers. MongoDB has `snapshot` only |
-| `missingKey` | `notMember` or `unknown` | `notMember` | What a segment that is not in the store means |
+| `missingKey` | `notMember` or `unknown` | `notMember` | What a segment that is not in the store means. With `unknown` the lookup is unknown, on a `lookup` and a `snapshot` segment alike: the store is healthy (the status is not `STORE_ERROR`) and `onError` applies. A `lookup` segment also writes one warning when it is found missing and one line when it is back |
 | `onError` | `notMember`, `member`, `unknown` | `notMember` | What an unanswered lookup becomes |
 | `version.key` | string | none | A version key: a key the writer changes after it changes the members. MongoDB: `<collection>/<id>`, field `version`. DynamoDB: the partition key of an item with sort key `meta`, attribute `version` |
 | `version.value` | string | none | A version written in the definition. Not with `version.key` |

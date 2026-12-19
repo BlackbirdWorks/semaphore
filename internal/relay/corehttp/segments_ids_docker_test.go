@@ -122,8 +122,9 @@ func TestE2E_BlankIDIsNotAMemberOnAHealthyStore(t *testing.T) {
 	}
 }
 
-// segments.resolver.maxIdBytes reaches the store provider: a member of 600 bytes is refused at the default of 512 and
-// served when the limit is raised to 1024, in both layouts and for both stores that speak the protocol.
+// segments.resolver.maxIdBytes reaches the store provider: an id of 600 bytes is not a member (and the status is
+// healthy) at the default of 512, and a member when the limit is raised to 1024, in both layouts and for both stores
+// that speak the protocol.
 func TestE2E_MaxIDBytesReachesTheStoreProvider(t *testing.T) {
 	t.Parallel()
 
@@ -152,15 +153,16 @@ func TestE2E_MaxIDBytesReachesTheStoreProvider(t *testing.T) {
 		layout    string
 		resolver  string
 		wantValue bool
-		wantError bool
+		// wantStatus is the reported segment status: nil, as the key is absent, for a healthy answer
+		wantStatus any
 	}{
-		{name: "valkey set default", kind: kindValkey, layout: layoutSet, wantError: true},
+		{name: "valkey set default", kind: kindValkey, layout: layoutSet, wantValue: false, wantStatus: nil},
 		{name: "valkey set raised", kind: kindValkey, layout: layoutSet, resolver: raisedMaxLine, wantValue: true},
-		{name: "valkey keys default", kind: kindValkey, layout: layoutKeys, wantError: true},
+		{name: "valkey keys default", kind: kindValkey, layout: layoutKeys, wantValue: false, wantStatus: nil},
 		{name: "valkey keys raised", kind: kindValkey, layout: layoutKeys, resolver: raisedMaxLine, wantValue: true},
-		{name: "redis set default", kind: kindRedis, layout: layoutSet, wantError: true},
+		{name: "redis set default", kind: kindRedis, layout: layoutSet, wantValue: false, wantStatus: nil},
 		{name: "redis set raised", kind: kindRedis, layout: layoutSet, resolver: raisedMaxLine, wantValue: true},
-		{name: "redis keys default", kind: kindRedis, layout: layoutKeys, wantError: true},
+		{name: "redis keys default", kind: kindRedis, layout: layoutKeys, wantValue: false, wantStatus: nil},
 		{name: "redis keys raised", kind: kindRedis, layout: layoutKeys, resolver: raisedMaxLine, wantValue: true},
 	}
 
@@ -182,7 +184,7 @@ func TestE2E_MaxIDBytesReachesTheStoreProvider(t *testing.T) {
 			got, err := tryEval(rig, flagDyn, long)
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantValue, got.Value)
-			assert.Equal(t, tt.wantError, got.Metadata[flagruntime.MetadataSegmentStatus] == "STORE_ERROR")
+			assert.Equal(t, tt.wantStatus, got.Metadata[flagruntime.MetadataSegmentStatus])
 		})
 	}
 }
