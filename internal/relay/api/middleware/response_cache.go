@@ -41,16 +41,16 @@ func ProtectedResponses(required func() bool, applies func(*http.Request) bool, 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if applies == nil || applies(r) {
-				h := w.Header()
+				header := w.Header()
 
-				if len(h[varyHeader]) == 0 {
-					h[varyHeader] = vary
+				if len(header[varyHeader]) == 0 {
+					header[varyHeader] = vary
 				} else {
-					h.Add(varyHeader, vary[0])
+					header.Add(varyHeader, vary[0])
 				}
 
 				if required() || carriesCredential(r) {
-					h[cacheControlHeader] = private
+					header[cacheControlHeader] = private
 				}
 			}
 

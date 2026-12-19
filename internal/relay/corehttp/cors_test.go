@@ -79,7 +79,12 @@ func TestCORS_BrowserCallsOfTheRoutes(t *testing.T) {
 			code, header, _ = do(t, http.MethodPost, rig.url+tt.path, tt.body, headers)
 			assert.Equal(t, tt.wantStatus, code)
 			assert.Equal(t, "*", header.Get("Access-Control-Allow-Origin"), "the grant is on every answer")
-			assert.Contains(t, strings.Join(header.Values("Vary"), ", "), "Origin", "a cache keeps one answer per origin")
+			assert.Contains(
+				t,
+				strings.Join(header.Values("Vary"), ", "),
+				"Origin",
+				"a cache keeps one answer per origin",
+			)
 			assert.Equal(t, "nosniff", header.Get("X-Content-Type-Options"))
 		})
 	}

@@ -232,7 +232,7 @@ type keyedClient struct {
 	rc      *http.ResponseController
 	flagset string
 	keyID   uint64
-	revoked  atomic.Bool
+	revoked atomic.Bool
 	// mu guards done: the handler sets it before it returns, and a revocation touches the response only while it is
 	// not set (the server clears the state of a response when its request ends).
 	mu   sync.Mutex

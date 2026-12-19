@@ -49,7 +49,7 @@ func TestServer_PanicAnswerHeaders(t *testing.T) {
 	mainCORS := http.Header{
 		"Access-Control-Allow-Origin":   {"*"},
 		"Access-Control-Expose-Headers": {"ETag, Retry-After"},
-		"Vary":                          {"Authorization, X-API-Key, Origin"},
+		"Vary":                          {varyKeyed},
 	}
 
 	tests := []struct {

@@ -103,17 +103,17 @@ func TestServer_HTTP2AnswerHeaders(t *testing.T) {
 	}{
 		{
 			name: "an evaluation", method: http.MethodPost, path: bulkPath, body: `{"context":{"targetingKey":"u"}}`,
-			headers: evaluation, wantStatus: http.StatusOK, wantAllow: "*", wantVary: "Authorization, X-API-Key, Origin", wantNoSniff: true,
+			headers: evaluation, wantStatus: http.StatusOK, wantAllow: "*", wantVary: varyKeyed, wantNoSniff: true,
 		},
 		{
 			name: "a preflight", method: http.MethodOptions, path: bulkPath, headers: preflight,
 			wantStatus: http.StatusNoContent, wantAllow: "*",
-			wantVary:    "Authorization, X-API-Key, Origin, Access-Control-Request-Method, Access-Control-Request-Headers",
+			wantVary:    varyKeyed + ", Access-Control-Request-Method, Access-Control-Request-Headers",
 			wantNoSniff: true,
 		},
 		{
 			name: "a recovered panic", method: http.MethodGet, path: streamV1Sse, headers: origin,
-			wantStatus: http.StatusInternalServerError, wantAllow: "*", wantVary: "Authorization, X-API-Key, Origin", wantNoSniff: true,
+			wantStatus: http.StatusInternalServerError, wantAllow: "*", wantVary: varyKeyed, wantNoSniff: true,
 		},
 	}
 
