@@ -385,8 +385,8 @@ and 1,872 B per request, now 20 and 1,752 B (time within the noise of a shared m
   decoder returns it by value, only the general decoder needs a heap block).
 - Already done at reload: the metadata of every outcome, so an answer that adds no key shares it (`singleMetadata`).
 - Left, request data: the body buffer, the decoded context map and its boxed strings, the evaluation context, the
-  encoded answer. Left, the router and the chain: the standard multiplexer's path match, the status writers of the panic recovery and of
-  the metrics (a pool for request data is not allowed).
+  encoded answer. Left, the router and the chain: the standard multiplexer's path match, the status writers of the
+  panic recovery and of the metrics (a pool for request data is not allowed).
 - Left, the logging library: the state of the request logger and the logger of the access log record are built by
   `huma-middleware` for every request, also when the line is not written; a check of the level before the build
   belongs in that library.

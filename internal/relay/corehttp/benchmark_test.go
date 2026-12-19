@@ -1167,7 +1167,7 @@ func newHotPath(tb testing.TB) hotPath {
 	return hotPath{resolver: corehttp.NewAdapter(newV2(tb).core)}
 }
 
-func BenchmarkAuthenticateFlagSet(b *testing.B) {
+func BenchmarkKeyedFlagSetLookup(b *testing.B) {
 	path := newHotPath(b)
 
 	b.ReportAllocs()

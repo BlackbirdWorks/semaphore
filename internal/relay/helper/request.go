@@ -2,6 +2,7 @@ package helper
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -151,6 +152,39 @@ func FlagSet(flagsetManager service.FlagSetResolver, apiKey string) (service.Fla
 	}
 
 	return flagset, nil
+}
+
+// The messages of the refusal of a key, the ones the key authentication sends for a key that is not accepted: one for
+// a key of the X-API-Key header, one for a bearer token.
+const (
+	RefusedKeyMessage    = "Unauthorized"
+	RefusedBearerMessage = "authenticating the API key: code=401, message=invalid key"
+)
+
+// AuthenticatedFlagSet is [FlagSet] for a handler behind the key authentication, which accepted the key a moment
+// earlier. A reload can remove the key between the two lookups: the answer is then the refusal that the
+// authentication sends for a key it does not accept (401, no cause in the body), not the 400 of [FlagSet]. source is
+// where the key was read from, it chooses the message of the refusal.
+//
+//nolint:ireturn // the seam of the HTTP layer: the core adapter and the engine clients of the tests are implementations
+func AuthenticatedFlagSet(
+	flagsetManager service.FlagSetResolver, apiKey string, source KeySource,
+) (service.FlagSet, *HTTPError) {
+	flagset, httpErr := FlagSet(flagsetManager, apiKey)
+	if httpErr == nil {
+		return flagset, nil
+	}
+
+	if errors.Is(httpErr, service.ErrFlagSetNotFound) || errors.Is(httpErr, service.ErrAdminKey) {
+		message := RefusedKeyMessage
+		if source == KeyFromBearer {
+			message = RefusedBearerMessage
+		}
+
+		return nil, NewHTTPError(http.StatusUnauthorized, message).WithCause(httpErr)
+	}
+
+	return nil, httpErr
 }
 
 // flagSetLogKey is the attribute of the logs of a request that carries the name of its flag set, once it is known.

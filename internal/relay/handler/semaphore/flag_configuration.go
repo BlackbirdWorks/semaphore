@@ -248,7 +248,7 @@ func (h *FlagConfigurationAPICtrl) Handle(
 		}, nil
 	}
 
-	flagset, httpErr := helper.FlagSet(h.flagsetManager, input.APIKey())
+	flagset, httpErr := helper.AuthenticatedFlagSet(h.flagsetManager, input.APIKey(), input.KeySource())
 	if httpErr != nil {
 		return nil, fmt.Errorf("getting the flag set of the flag configuration: %w", httpErr)
 	}

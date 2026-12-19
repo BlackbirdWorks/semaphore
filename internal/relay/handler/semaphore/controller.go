@@ -95,6 +95,7 @@ type RawHandler interface {
 type Request struct {
 	apiKey      string
 	contentType string
+	source      helper.KeySource
 }
 
 // NewRequest returns the Request of a request with the API key and the content type.
@@ -104,7 +105,7 @@ func NewRequest(apiKey, contentType string) Request {
 
 // Resolve implements huma.Resolver.
 func (r *Request) Resolve(ctx huma.Context) []error {
-	r.apiKey = apiKeyOf(ctx)
+	r.apiKey, r.source = apiKeyOf(ctx)
 	r.contentType = ctx.Header(protocol.HeaderContentType)
 
 	return nil
@@ -112,6 +113,9 @@ func (r *Request) Resolve(ctx huma.Context) []error {
 
 // APIKey returns the API key of the request.
 func (r *Request) APIKey() string { return r.apiKey }
+
+// KeySource returns where the API key of the request was read from.
+func (r *Request) KeySource() helper.KeySource { return r.source }
 
 // ContentType returns the content type of the body of the request.
 func (r *Request) ContentType() string { return r.contentType }
@@ -158,14 +162,12 @@ func (c LevelCheck) On(ctx context.Context, level slog.Level) bool {
 // apiKeyOf reads the API key of a huma request with the one rule of the authentication ([helper.ParseAPIKey]), from
 // all the Authorization headers: the first one holds the bearer token of nearly every request, the others are
 // collected only when it does not.
-func apiKeyOf(ctx huma.Context) string {
+func apiKeyOf(ctx huma.Context) (string, helper.KeySource) {
 	var first [1]string
 
 	first[0] = ctx.Header(protocol.HeaderAuthorization)
 	if _, ok := helper.BearerToken(first[0]); ok {
-		key, _ := helper.ParseAPIKey(ctx.Header(helper.XAPIKeyHeader), first[:])
-
-		return key
+		return helper.ParseAPIKey(ctx.Header(helper.XAPIKeyHeader), first[:])
 	}
 
 	var values []string
@@ -176,7 +178,5 @@ func apiKeyOf(ctx huma.Context) string {
 		}
 	})
 
-	key, _ := helper.ParseAPIKey(ctx.Header(helper.XAPIKeyHeader), values)
-
-	return key
+	return helper.ParseAPIKey(ctx.Header(helper.XAPIKeyHeader), values)
 }

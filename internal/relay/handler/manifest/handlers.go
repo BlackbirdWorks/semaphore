@@ -60,7 +60,7 @@ func (m *Ctrl) GetManifest(ctx context.Context, in *Input) (*Output, error) {
 	ctx, span := m.tracing.Tracer().Start(ctx, "getManifest")
 	defer span.End()
 
-	flagset, httpErr := helper.FlagSet(m.flagsetManager, in.APIKey())
+	flagset, httpErr := helper.AuthenticatedFlagSet(m.flagsetManager, in.APIKey(), in.KeySource())
 	if httpErr != nil {
 		return nil, fmt.Errorf("getting the flag set of the manifest: %w", httpErr)
 	}

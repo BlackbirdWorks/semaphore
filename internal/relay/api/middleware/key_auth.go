@@ -19,9 +19,9 @@ import (
 // error value, no formatted message, no encoder). The messages are part of the API; the tests pin them.
 const (
 	// refusedKey is the refusal of a key sent in X-API-Key that is not accepted.
-	refusedKey = `{"message":"Unauthorized"}` + "\n"
+	refusedKey = `{"message":"` + helper.RefusedKeyMessage + `"}` + "\n"
 	// refusedBearer is the refusal of a bearer token that is not accepted.
-	refusedBearer = `{"message":"authenticating the API key: code=401, message=invalid key"}` + "\n"
+	refusedBearer = `{"message":"` + helper.RefusedBearerMessage + `"}` + "\n"
 	// refusedMissing is the refusal of a request without a key where one is required.
 	refusedMissing = `{"message":"missing value in request header"}` + "\n"
 	// refusedInvalid is the refusal of an Authorization header that holds no bearer token.

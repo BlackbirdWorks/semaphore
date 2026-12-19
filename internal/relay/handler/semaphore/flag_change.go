@@ -37,11 +37,16 @@ type FlagChangeResponse struct {
 // StoredJSON returns the encoded body that the flag set keeps, or nil.
 func (r FlagChangeResponse) StoredJSON() []byte { return r.stored }
 
+// IfNoneMatchHeader is the conditional header of an endpoint that answers 304: it only documents the header, the tag
+// is compared by the etag middleware.
+type IfNoneMatchHeader struct {
+	IfNoneMatch string `doc:"The request will be processed only if ETag doesn't match." header:"If-None-Match"`
+}
+
 // FlagChangeInput is the request of the flag change endpoint.
 type FlagChangeInput struct {
+	IfNoneMatchHeader
 	Request
-
-	IfNoneMatch string `doc:"The request will be processed only if ETag doesn't match." header:"If-None-Match"`
 }
 
 // FlagChangeOutput is the response of the flag change endpoint.
@@ -52,7 +57,7 @@ type FlagChangeOutput struct {
 
 // Handle is the endpoint to poll if you want to know if there is a configuration change in the flags.
 func (h *FlagChangeAPICtrl) Handle(ctx context.Context, in *FlagChangeInput) (*FlagChangeOutput, error) {
-	flagset, httpErr := helper.FlagSet(h.flagsetManager, in.APIKey())
+	flagset, httpErr := helper.AuthenticatedFlagSet(h.flagsetManager, in.APIKey(), in.KeySource())
 	if httpErr != nil {
 		return nil, fmt.Errorf("getting the flag set of the flag change: %w", httpErr)
 	}
