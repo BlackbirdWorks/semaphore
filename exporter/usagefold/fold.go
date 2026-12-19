@@ -69,7 +69,7 @@ type Bucket struct {
 }
 
 // FlagKeys are the flag keys of the bucket in bytewise order.
-func (b Bucket) FlagKeys() []string { return slices.Sorted(maps.Keys(b.Counts)) }
+func (b Bucket) FlagKeys() []string { return sortedKeys(b.Counts) }
 
 // Set is what one flush writes for one flag set.
 type Set struct {
@@ -90,7 +90,24 @@ func (s *Set) FlagKeys() []string {
 		return nil
 	}
 
-	return slices.Sorted(maps.Keys(s.Last))
+	return sortedKeys(s.Last)
+}
+
+// sortedKeys are the keys of the map in bytewise order, collected into a slice of the right size from the start. A map
+// without keys has no slice (nil), as [slices.Sorted] gives.
+func sortedKeys[V any](from map[string]V) []string {
+	if len(from) == 0 {
+		return nil
+	}
+
+	keys := make([]string, 0, len(from))
+	for key := range from {
+		keys = append(keys, key)
+	}
+
+	slices.Sort(keys)
+
+	return keys
 }
 
 // Batch is what one flush writes, by flag set name. The caller owns it: the fold keeps no reference to the maps and

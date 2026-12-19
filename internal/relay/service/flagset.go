@@ -64,6 +64,10 @@ type PublicScope interface {
 	DropNotPublic(count int)
 }
 
+// ErrFlagSetNotFound is what an error of [FlagSetResolver.FlagSet] wraps (errors.Is) when no flag set is linked to the
+// key: it is unknown, or a reload removed it.
+var ErrFlagSetNotFound = errors.New("flagset not found for API key")
+
 // ErrAdminKey is what an error of [FlagSetResolver.FlagSet] wraps (errors.Is) when the key is an admin key: it
 // authenticates, and it is linked to no flag set.
 var ErrAdminKey = errors.New("the key is an admin key")
