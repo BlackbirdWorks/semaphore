@@ -545,7 +545,15 @@ func (m *exportManager[T]) bytesReached(store EventStore[T], i int, consumerID s
 // flush flushes the consumer, now or (async) in the background goroutine of the consumer.
 func (m *exportManager[T]) flush(i int, async, checkProgress bool) {
 	if !async {
-		m.flushNow(i, checkProgress)
+		// a manager that was stopped calls no exporter any more, on this path like on the background one: what an
+		// AddEvent adds after Stop stays in the store, like what QueueEvents adds
+		m.stopMu.RLock()
+		stopped := m.stopped
+		m.stopMu.RUnlock()
+
+		if !stopped {
+			m.flushNow(i, checkProgress)
+		}
 
 		return
 	}

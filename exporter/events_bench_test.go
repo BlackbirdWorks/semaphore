@@ -15,6 +15,10 @@ import (
 // another: it keeps the memory of the benchmark bounded whatever b.N is.
 const addRound = 100_000
 
+// benchMaxBytes is the byte threshold of the managers of these benchmarks: far above what a round holds, so the byte
+// threshold (8 MiB by default, which 100,000 events pass) never starts a flush and only the event count does.
+const benchMaxBytes int64 = 1 << 40
+
 // managerOf is a manager of one exporter that discards its events, flushing at the threshold and queueing up to queued
 // (the threshold of a manager is capped by its queue limit, so the queue must be larger than the threshold for the
 // threshold to be the one that counts). The manager is stopped when the benchmark ends.
@@ -31,7 +35,7 @@ func managerOf(
 			MaxEventInMemory: threshold,
 			Now:              nil,
 			MaxQueuedEvents:  queued,
-			MaxBytes:         0,
+			MaxBytes:         benchMaxBytes,
 			MaxFlushBackoff:  0,
 			RetryMaxElapsed:  0,
 		}},

@@ -819,7 +819,7 @@ below. A `queueUrl` is an `http` or `https` URL without credentials.
 |---|---|---|---|
 | `kind` | string | required | `file`, `webhook`, `log`, `s3`, `kinesis`, `googleStorage`, `sqs`, `kafka`, `pubsub`, `bigquery`, `redshift`, `azureBlobStorage`, `opentelemetry`, `valkey` |
 | `meta` | map of string | none | metadata added to every event of the exporter |
-| `flushInterval` | duration | `60s` | positive; time between two flushes of the batch |
+| `flushInterval` | duration | `60s` | `100ms` or more (a smaller value stops the start with an invalid value error at `exporters.<name>.flushInterval`); time between two flushes of the batch |
 | `maxEventInMemory` | integer | `100000` | 1 or more; a batch is flushed when it holds that many events |
 | `eventType` | string | `feature` | `feature` (the evaluation events), `tracking` (the events of the OpenFeature Tracking API) or `usage` (one count per used flag and window, see the exporter pages; every kind takes it except `opentelemetry`, which fails to build); any other value makes the exporter fail to build. An exporter gets the events of its own type only |
 | `format` | string | `json` | `json`, `csv`, `parquet`; see below for the kinds that ignore it |

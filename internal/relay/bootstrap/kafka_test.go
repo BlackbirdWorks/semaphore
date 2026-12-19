@@ -390,6 +390,14 @@ func TestExporterPipeline(t *testing.T) {
 			wantErr: bootstrap.ErrInvalidValue, wantPath: "exporters.e.blockTimeout",
 		},
 		{
+			name: "flush interval of 1ns", doc: pipelineDoc + "flushInterval: 1ns}\n",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: "exporters.e.flushInterval",
+		},
+		{
+			name: "flush interval below the floor", doc: pipelineDoc + "flushInterval: 99ms}\n",
+			wantErr: bootstrap.ErrInvalidValue, wantPath: "exporters.e.flushInterval",
+		},
+		{
 			name: "drain too long", doc: pipelineDoc + "drainTimeout: 11m}\n",
 			wantErr: bootstrap.ErrInvalidValue, wantPath: "exporters.e.drainTimeout",
 		},
