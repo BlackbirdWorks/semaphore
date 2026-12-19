@@ -217,7 +217,16 @@ func (o *StringOperation) asciiMatch(left, right Operand, kind matchKind) (bool,
 	lhs, lok := left.(string)
 	rhs, rok := right.(string)
 
-	if !lok || !rok || !o.rightASCII(rhs) {
+	if !lok || !rok {
+		return false, false
+	}
+
+	return o.asciiMatchStrings(lhs, rhs, kind)
+}
+
+// asciiMatchStrings is [StringOperation.asciiMatch] for operands that are known to be strings.
+func (o *StringOperation) asciiMatchStrings(lhs, rhs string, kind matchKind) (bool, bool) {
+	if !o.rightASCII(rhs) {
 		return false, false
 	}
 
@@ -271,6 +280,11 @@ func (o *StringOperation) asciiCompare(left, right Operand) (int, bool) {
 		return 0, false
 	}
 
+	return o.asciiCompareStrings(lhs, rhs)
+}
+
+// asciiCompareStrings is [StringOperation.asciiCompare] for operands that are known to be strings.
+func (o *StringOperation) asciiCompareStrings(lhs, rhs string) (int, bool) {
 	foldRight := !o.compiled
 	n := min(len(lhs), len(rhs))
 
@@ -353,4 +367,41 @@ func isASCII(s string) bool {
 	}
 
 	return true
+}
+
+// compareStrings answers the operator opType for two strings without boxing them, when the answer is known from their
+// ASCII bytes: the same answers as the methods of the operators give, which take their ASCII paths first. ok is false
+// when the answer needs the Unicode path, or for an operator that has no such path (IN, CO): the caller then calls
+// the operator with the operands as values.
+func (o *StringOperation) compareStrings(opType int, lhs, rhs string) (bool, bool) {
+	switch opType {
+	case JsonQueryParserEQ:
+		return o.asciiMatchStrings(lhs, rhs, matchEqual)
+	case JsonQueryParserNE:
+		equal, known := o.asciiMatchStrings(lhs, rhs, matchEqual)
+
+		return !equal, known
+	case JsonQueryParserSW:
+		return o.asciiMatchStrings(lhs, rhs, matchPrefix)
+	case JsonQueryParserEW:
+		return o.asciiMatchStrings(lhs, rhs, matchSuffix)
+	case JsonQueryParserGT, JsonQueryParserLT, JsonQueryParserGE, JsonQueryParserLE:
+		order, known := o.asciiCompareStrings(lhs, rhs)
+		if !known {
+			return false, false
+		}
+
+		switch opType {
+		case JsonQueryParserGT:
+			return order > 0, true
+		case JsonQueryParserLT:
+			return order < 0, true
+		case JsonQueryParserGE:
+			return order >= 0, true
+		default:
+			return order <= 0, true
+		}
+	}
+
+	return false, false
 }

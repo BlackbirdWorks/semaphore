@@ -68,6 +68,10 @@ type node struct {
 type compareNode struct {
 	node
 
+	// keyOp is set for a comparison of the targeting key with a string literal by an operator that has an ASCII
+	// answer: the key is then compared as a string, with no box, see evalKey.
+	keyOp *keyCompare
+
 	// folded is the string literal of the rule, lower-cased once when the rule was compiled: the operations compare
 	// the lower-cased operands. rightOp keeps the literal as it is written, which the debug error shows.
 	folded   Operand
@@ -90,6 +94,12 @@ type compareNode struct {
 	opKind operationKind
 }
 
+// keyCompare is the string comparison of the targeting key with the literal of a rule (lower-cased).
+type keyCompare struct {
+	literal string
+	op      StringOperation
+}
+
 func newCompareNode(kind nodeKind, path []string) *compareNode {
 	c := &compareNode{path: path}
 	c.kind = kind
@@ -107,8 +117,20 @@ type evalState struct {
 	debug   debugFacts
 	src     Source
 	stack   attrstack.Stack
+	// leftKey says that the left operand is the targeting key of src, which is not boxed into leftOp until
+	// something reads leftOp (see materialize).
+	leftKey bool
 	// reached is set by the first pass of a rule with segment terms when it reaches a segment term, see evalToSegment.
 	reached bool
+}
+
+// materialize puts the key into leftOp, when an evaluation left it unboxed: the quirk of a stale left operand that a
+// later term reads is kept as it was.
+func (st *evalState) materialize() {
+	if st.leftKey {
+		st.leftOp = st.src.Attribute("key")
+		st.leftKey = false
+	}
 }
 
 func (st *evalState) resolve(path []string) {
@@ -122,6 +144,8 @@ func (st *evalState) resolve(path []string) {
 
 		item := st.stack.Top()
 		if item == nil {
+			st.materialize()
+
 			return
 		}
 
@@ -130,6 +154,7 @@ func (st *evalState) resolve(path []string) {
 
 	if st.stack.Len() == 0 {
 		st.leftOp = st.src.Attribute(path[last])
+		st.leftKey = false
 
 		return
 	}
@@ -138,10 +163,13 @@ func (st *evalState) resolve(path []string) {
 	st.stack.Pop()
 
 	if item == nil {
+		st.materialize()
+
 		return
 	}
 
 	st.leftOp = assertMap(item)[path[last]]
+	st.leftKey = false
 	st.stack.Clear()
 }
 
@@ -306,7 +334,27 @@ func appendList[T any](current any, add []T) []T {
 	return append(list, add...)
 }
 
+// evalKey answers a comparison of the targeting key with a string literal without boxing the key, when nothing is
+// pending in the evaluation state and the answer is known from the ASCII bytes. ok is false otherwise: the comparison
+// is then evaluated with the key as a value.
+func (n *compareNode) evalKey(state *evalState) (bool, bool) {
+	if n.keyOp == nil || !state.src.Reserved || state.stack.Len() != 0 || state.rightOp != nil || state.err != nil {
+		return false, false
+	}
+
+	result, ok := n.keyOp.op.compareStrings(n.opType, state.src.Key, n.keyOp.literal)
+	if ok {
+		state.leftKey = true
+	}
+
+	return result, ok
+}
+
 func (n *compareNode) evalCompare(state *evalState) bool {
+	if result, ok := n.evalKey(state); ok {
+		return result
+	}
+
 	state.resolve(n.path)
 
 	if n.strSet != nil || n.intSet != nil {
@@ -615,6 +663,8 @@ func compileTree(tree antlr.ParseTree, src *sourceText) *node {
 			ruleVersion := assertString(cmpNode.rightOp)
 			cmpNode.version = compileVersionCompare(ruleVersion, cmpNode.opType)
 		}
+
+		cmpNode.compileKeyOp(isVersion)
 
 		return &cmpNode.node
 	default:
@@ -935,4 +985,24 @@ func (n *compareNode) compileStrings(ctx *ListOfStringsContext, src *sourceText)
 	}
 
 	n.listOp = slices.Clip(strs)
+}
+
+// compileKeyOp sets keyOp for a comparison of the targeting key, see evalKey.
+func (n *compareNode) compileKeyOp(isVersion bool) {
+	if n.opKind != kindString || n.valKind != valueConst || n.folded == nil || isVersion || len(n.path) != 1 {
+		return
+	}
+
+	if n.path[0] != "key" && n.path[0] != "targetingKey" {
+		return
+	}
+
+	literal, _ := n.folded.(string)
+
+	switch n.opType {
+	case JsonQueryParserEQ, JsonQueryParserNE, JsonQueryParserSW, JsonQueryParserEW, JsonQueryParserGT,
+		JsonQueryParserLT, JsonQueryParserGE, JsonQueryParserLE:
+		n.keyOp = &keyCompare{op: StringOperation{rhsASCII: isASCII(literal)}, literal: literal}
+		n.keyOp.op.compiled = true
+	}
 }
