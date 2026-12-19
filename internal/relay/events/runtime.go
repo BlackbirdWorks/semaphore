@@ -46,9 +46,8 @@ type RuntimeConfig struct {
 	Builder Builder
 	// Hostname is the name of the machine that the notifiers put in their messages and metadata.
 	Hostname string
-	// QueueSize, Workers and BatchSize size the event channel, the worker pool and its batches.
+	// QueueSize and BatchSize size the event channel and the batches of its one reader.
 	QueueSize int
-	Workers   int
 	BatchSize int
 	// NotifierQueueSize is the queue of changes of each notifier.
 	NotifierQueueSize int
@@ -83,7 +82,7 @@ func NewRuntime(cfg *RuntimeConfig) *Runtime {
 		logger: nilguard.LoggerOrDiscard(cfg.Logger),
 		Dispatcher: NewDispatcher(&DispatcherConfig{
 			Logger: cfg.Logger, NewManager: cfg.NewManager, Builder: cfg.Builder, QueueSize: cfg.QueueSize,
-			Workers: cfg.Workers, BatchSize: cfg.BatchSize, DrainTimeout: cfg.DrainTimeout, After: cfg.After,
+			BatchSize: cfg.BatchSize, DrainTimeout: cfg.DrainTimeout, After: cfg.After,
 			Now: cfg.Now, Rand: cfg.Rand, DrainContext: cfg.ExporterDrainContext,
 		}),
 		Notifications: NewNotifications(&NotificationsConfig{
