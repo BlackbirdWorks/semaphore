@@ -13,6 +13,24 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
+// The spellings of the keys and the names that the tests below use.
+const (
+	tkTrue       = "True"
+	tkLowerTrue  = "true"
+	tkUpperTrue  = "TRUE"
+	tkFalse      = "False"
+	tkYes        = "yes"
+	tkInteger    = "1"
+	tkFloat      = "1.0"
+	tkHex        = "0x10"
+	tkExp        = "1e3"
+	tkDate       = "2026-01-01"
+	tkQuoted     = `"True"`
+	tkDefault    = "Default"
+	tkNull       = "~"
+	tkIntegerCase = "integer"
+)
+
 // evalAnswer is the part of an OFREP answer that these tests read.
 type evalAnswer struct {
 	Value   any    `json:"value"`
@@ -60,9 +78,9 @@ func TestFlagSources_RepositoryExampleFile(t *testing.T) {
 		wantReason  string
 		wantValue   bool
 	}{
-		{"percentage 100 of True", "test-flag", "random-key", "True", "TARGETING_MATCH", true},
-		{"default rule", "test-flag", "other-key", "Default", "TARGETING_MATCH", false},
-		{"second flag default", "test-flag2", "random-key", "Default", "TARGETING_MATCH", false},
+		{"percentage 100 of True", "test-flag", "random-key", tkTrue, reasonTargetMatch, true},
+		{"default rule", "test-flag", "other-key", tkDefault, reasonTargetMatch, false},
+		{"second flag default", "test-flag2", "random-key", tkDefault, reasonTargetMatch, false},
 	}
 
 	for _, tt := range tests {
@@ -89,18 +107,18 @@ func TestFlagSources_TextKeys(t *testing.T) {
 		wantVariant string
 		wantServed  bool
 	}{
-		{"True", "True", "True", true},
-		{"true", "true", "true", true},
-		{"TRUE", "TRUE", "TRUE", true},
-		{"False", "False", "False", true},
-		{"yes", "yes", "yes", true},
-		{"integer", "1", "1", true},
-		{"float", "1.0", "1.0", true},
-		{"hex", "0x10", "0x10", true},
-		{"exponent", "1e3", "1e3", true},
-		{"date", "2026-01-01", "2026-01-01", true},
-		{"quoted", `"True"`, "True", true},
-		{"null", "~", "", false},
+		{"True", tkTrue, tkTrue, true},
+		{"true", tkLowerTrue, tkLowerTrue, true},
+		{"TRUE", tkUpperTrue, tkUpperTrue, true},
+		{"False", tkFalse, tkFalse, true},
+		{"yes", tkYes, tkYes, true},
+		{tkIntegerCase, tkInteger, tkInteger, true},
+		{"float", tkFloat, tkFloat, true},
+		{"hex", tkHex, tkHex, true},
+		{"exponent", tkExp, tkExp, true},
+		{"date", tkDate, tkDate, true},
+		{"quoted", tkQuoted, tkTrue, true},
+		{"null", tkNull, "", false},
 	}
 
 	for _, tt := range tests {

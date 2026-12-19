@@ -567,7 +567,7 @@ type mapEntry struct {
 	line  int
 }
 
-// textKey tells whether a key node is a plain scalar that a string-keyed map takes by its source text, as the YAML library
+// textKey tells whether a key node is a scalar that a string-keyed map takes by its source text, as the YAML library
 // reads GO Feature Flag's string-keyed maps: a boolean (True), a number (1, 1.0, 0x10, 1e3) or a date key is the text
 // as written. A null key, a binary or custom-tagged scalar, and a mapping or list as key are not.
 func textKey(key *yaml.Node) bool {
@@ -583,9 +583,18 @@ func textKey(key *yaml.Node) bool {
 	}
 }
 
+// acceptKey tells whether a key node is a string or a merge key, or, with textKeys, a scalar that [textKey] takes.
+func acceptKey(key *yaml.Node, textKeys bool) bool {
+	if key == nil || key.Kind != yaml.ScalarNode {
+		return false
+	}
+
+	return key.Tag == tagStr || key.Tag == tagMerge || textKeys && textKey(key)
+}
+
 // entries lists the entries of a mapping, rejecting non-string and duplicate keys. With textKeys (the mapping is read
-// into a string-keyed Go map, such as variations, percentage or metadata), a boolean, numeric or date key is taken by its
-// source text; the entries of a free-form value (any) keep to string keys, as such a map cannot be written as JSON.
+// into a string-keyed Go map, such as variations, percentage or metadata), a boolean, numeric or date key is taken by
+// its source text; the entries of a free-form value (any) keep to string keys, as such a map cannot be written as JSON.
 func (w *walker) entries(path *pathElem, node *yaml.Node, textKeys bool) ([]mapEntry, error) {
 	list := make([]mapEntry, 0, len(node.Content)/keyPair)
 
@@ -596,8 +605,7 @@ func (w *walker) entries(path *pathElem, node *yaml.Node, textKeys bool) ([]mapE
 	for i := 0; i+1 < len(node.Content); i += 2 {
 		key := resolve(node.Content[i])
 
-		if key == nil || !(key.Kind == yaml.ScalarNode && (key.Tag == tagStr || key.Tag == tagMerge ||
-			textKeys && textKey(key))) {
+		if !acceptKey(key, textKeys) {
 			return nil, w.fail(path, node.Content[i], "keys must be strings")
 		}
 

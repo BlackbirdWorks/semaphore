@@ -9,6 +9,28 @@ import (
 	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
+// The spellings of the keys that the tests below use.
+const (
+	tkTrue       = "True"
+	tkLowerTrue  = "true"
+	tkUpperTrue  = "TRUE"
+	tkFalse      = "False"
+	tkLowerFalse = "false"
+	tkYes        = "yes"
+	tkNo         = "No"
+	tkOn         = "on"
+	tkOff        = "off"
+	tkY          = "y"
+	tkN          = "n"
+	tkOne        = "1"
+	tkFloat      = "1.0"
+	tkExp        = "1e3"
+	tkOther      = "other"
+	tkQuoted     = `"True"`
+	tkNotString  = "keys must be strings"
+	tkDuplicate  = "duplicate key"
+)
+
 // A YAML key that is a boolean, a number or a date is a name by its source text where the format has a string-keyed map
 // (variations, percentage, metadata), as GO Feature Flag reads it; the scalar of a variation reference is read the same
 // way. The text is kept as written.
@@ -16,14 +38,14 @@ func TestUnmarshalFlags_TextKeys(t *testing.T) {
 	t.Parallel()
 
 	names := []string{
-		"True", "true", "TRUE", "False", "false", "yes", "No", "on", "off", "y", "n",
-		"1", "1.0", "0x10", "1e3", "2026-01-01", `"True"`,
+		tkTrue, tkLowerTrue, tkUpperTrue, tkFalse, tkLowerFalse, tkYes, tkNo, tkOn, tkOff, tkY, tkN,
+		tkOne, tkFloat, "0x10", tkExp, "2026-01-01", tkQuoted,
 	}
 
 	for _, name := range names {
 		want := name
-		if name == `"True"` {
-			want = "True"
+		if name == tkQuoted {
+			want = tkTrue
 		}
 
 		t.Run(name, func(t *testing.T) {
@@ -37,8 +59,8 @@ func TestUnmarshalFlags_TextKeys(t *testing.T) {
 			require.NoError(t, err)
 
 			flag := flags["f"]
-			assert.Equal(t, map[string]any{want: 5, "other": 6}, flag.Variations)
-			assert.Equal(t, map[string]float64{want: 40, "other": 60}, flag.DefaultRule.Percentage)
+			assert.Equal(t, map[string]any{want: 5, tkOther: 6}, flag.Variations)
+			assert.Equal(t, map[string]float64{want: 40, tkOther: 60}, flag.DefaultRule.Percentage)
 			assert.Equal(t, map[string]any{want: "m"}, flag.Metadata)
 			require.Len(t, flag.Targeting, 1)
 			require.NotNil(t, flag.Targeting[0].Variation)
@@ -56,9 +78,9 @@ func TestUnmarshalFlags_TextKeysTopLevel(t *testing.T) {
 
 	flags, _, err := flagspec.UnmarshalFlags([]byte(doc), flagspec.FormatYAML)
 	require.NoError(t, err)
-	assert.Contains(t, flags, "true")
-	assert.Contains(t, flags, "1")
-	assert.Equal(t, map[string]any{"True": true, "False": false}, flags["true"].Variations)
+	assert.Contains(t, flags, tkLowerTrue)
+	assert.Contains(t, flags, tkOne)
+	assert.Equal(t, map[string]any{tkTrue: true, tkFalse: false}, flags[tkLowerTrue].Variations)
 }
 
 // Keys that are no scalar text stay refused, and so does a key that repeats after its text is taken (True and "True"
@@ -71,15 +93,15 @@ func TestUnmarshalFlags_TextKeysRefused(t *testing.T) {
 		doc        string
 		wantReason string
 	}{
-		{"null key", "f:\n  variations:\n    ~: 1\n", "keys must be strings"},
-		{"null word key", "f:\n  variations:\n    null: 1\n", "keys must be strings"},
-		{"list key", "f:\n  variations:\n    ? [a]\n    : 1\n", "keys must be strings"},
-		{"mapping key", "f:\n  variations:\n    ? {a: 1}\n    : 1\n", "keys must be strings"},
-		{"repeat in another spelling", "f:\n  variations:\n    True: 1\n    \"True\": 2\n", "duplicate key"},
-		{"repeat in a percentage", "f:\n  defaultRule:\n    percentage:\n      1: 1\n      \"1\": 2\n", "duplicate key"},
+		{"null key", "f:\n  variations:\n    ~: 1\n", tkNotString},
+		{"null word key", "f:\n  variations:\n    null: 1\n", tkNotString},
+		{"list key", "f:\n  variations:\n    ? [a]\n    : 1\n", tkNotString},
+		{"mapping key", "f:\n  variations:\n    ? {a: 1}\n    : 1\n", tkNotString},
+		{"repeat in another spelling", "f:\n  variations:\n    True: 1\n    \"True\": 2\n", tkDuplicate},
+		{"repeat in a percentage", "f:\n  defaultRule:\n    percentage:\n      1: 1\n      \"1\": 2\n", tkDuplicate},
 		{
 			"free-form value keeps string keys",
-			"f:\n  variations:\n    a:\n      True: 1\n", "keys must be strings",
+			"f:\n  variations:\n    a:\n      True: 1\n", tkNotString,
 		},
 	}
 
