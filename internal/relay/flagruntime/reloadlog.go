@@ -51,7 +51,8 @@ func (e *Engine) logInProcessRefused(ctx context.Context, stats reloadStats) {
 
 	e.logger.LogAttrs(ctx, slog.LevelWarn,
 		"flags that use segments are served disabled to in-process providers; they are evaluated on the relay only",
-		slog.Int("flags_in_reloaded_flag_sets", stats.inProcessRefused), slog.String("metadata", flagdef.MetadataInProcessRefused))
+		slog.Int("flags_in_reloaded_flag_sets", stats.inProcessRefused),
+		slog.String("metadata", flagdef.MetadataInProcessRefused))
 }
 
 // objectCounts counts the source objects of a status by state, and the flags that were rejected in them.

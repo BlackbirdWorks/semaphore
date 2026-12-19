@@ -16,6 +16,8 @@ import (
 )
 
 const (
+	// betaStaticUse is how a flag that uses only the static segment beta shows it on the configuration route
+	betaStaticUse = `"segments":["beta"],"requiresServerEvaluation":false`
 	stringFlagKey     = "string-flag"
 	compatFlagsObject = "flags-compat"
 	compatSegObject   = "people-compat"
@@ -136,13 +138,13 @@ func TestE2E_FlagConfigurationInProcessCompatibility(t *testing.T) {
 		}},
 		{flag: "large-number-flag", wantFragments: []string{`"big":9007199254740993`}},
 		{flag: "static-segment-flag", wantRefused: true, wantFragments: []string{
-			`"segments":["beta"],"requiresServerEvaluation":false`,
+			betaStaticUse,
 		}},
 		{flag: "lookup-segment-flag", wantRefused: true, wantFragments: []string{
 			`"segments":["audience"],"requiresServerEvaluation":true`,
 		}},
 		{flag: "disabled-rule-segment-flag", wantRefused: true, wantFragments: []string{
-			`"segments":["beta"],"requiresServerEvaluation":false`,
+			betaStaticUse,
 		}},
 		{flag: "unresolved-segment-flag", wantRefused: true, wantFragments: []string{
 			`"segments":["nobody-defined-this"],"requiresServerEvaluation":true`,
