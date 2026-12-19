@@ -108,9 +108,6 @@ func (f *FlagSet) changeMemo() *changeMemo {
 	return f.change
 }
 
-// hexBase is the base of the numbers that follow the # of a hashed flag or table.
-const hexBase = 16
-
 // computeChange encodes every flag once and hashes the encoding of each flag and of the whole table. The table is
 // the JSON object that [json.Marshal] writes for the map: the keys sorted, each followed by the encoding of its flag.
 func computeChange(flags map[string]*flagdef.InternalFlag, sigs map[string]uint64) *changeMemo {
