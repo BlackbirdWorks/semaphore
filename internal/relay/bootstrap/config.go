@@ -74,7 +74,7 @@ type Server struct {
 	// VersionHeader sends the version of the relay in the response headers X-Semaphore-Version and
 	// X-Gofeatureflag-Version of every answer of the main listener. Default true, as GO Feature Flag does; false sends
 	// none. The ops listener always sends them.
-	VersionHeader *bool `json:"versionHeader,omitempty" jsonschema:"default=true" yaml:"versionHeader,omitempty"`
+	VersionHeader *bool `json:"versionHeader,omitempty" validate:"-" yaml:"versionHeader,omitempty"`
 	// HideBanner keeps the banner out of the standard output at start.
 	HideBanner bool `json:"hideBanner,omitzero" validate:"-" yaml:"hideBanner,omitempty"`
 }
