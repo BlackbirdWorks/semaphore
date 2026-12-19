@@ -56,7 +56,8 @@ func TestObservers_PerConnectionSeries(t *testing.T) {
 	other := obs.For("other-store")
 
 	audiences.ObserveCall(resolver.CallObservation{
-		Lookups: 5, Hits: 2, Misses: 1, Coalesced: 1, ShortCircuited: 1, Unknown: 2, Duration: 3 * time.Millisecond,
+		Lookups: 5, Hits: 2, Misses: 1, Coalesced: 1, ShortCircuited: 1, Unknown: 2, Oversized: 4,
+		Duration: 3 * time.Millisecond,
 	})
 	audiences.ObserveSegment(resolver.SegmentObservation{
 		Segment: "secret-segment-name", Unknown: 2, Failure: resolver.ReasonCircuitOpen,
@@ -72,6 +73,8 @@ func TestObservers_PerConnectionSeries(t *testing.T) {
 		"semaphore_segment_lookups_total{connection=audiences,result=coalesced}":       1,
 		"semaphore_segment_lookups_total{connection=audiences,result=short_circuited}": 1,
 		"semaphore_segment_lookups_total{connection=audiences,result=unknown}":         2,
+		"semaphore_segment_lookups_total{connection=audiences,result=oversized}":       4,
+		"semaphore_segment_lookups_total{connection=other-store,result=oversized}":     0,
 		"semaphore_segment_lookups_total{connection=other-store,result=hit}":           1,
 		"semaphore_segment_unknown_total{connection=audiences,reason=circuit_open}":    2,
 		"semaphore_segment_unknown_total{connection=audiences,reason=store}":           0,

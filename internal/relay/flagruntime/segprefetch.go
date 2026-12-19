@@ -14,11 +14,18 @@ import (
 // lookupKey identifies one membership question.
 type lookupKey struct{ segment, id string }
 
+// answer is what a fetched lookup came back with: the state, and whether Unknown is the answer of a segment that the
+// store does not have (it keeps the status healthy, see [segment.Lookup.Absent]).
+type answer struct {
+	state  segment.State
+	absent bool
+}
+
 // prefetched is the provider of one evaluation: the memberships that were fetched in one batch before the rules ran.
 // A question that was not fetched (an attribute that the batch could not read) goes to the view, as a lookup does.
 type prefetched struct {
 	view    *segmentruntime.View
-	answers map[lookupKey]segment.State
+	answers map[lookupKey]answer
 }
 
 // Contains implements [segment.Provider].
@@ -29,9 +36,10 @@ func (p *prefetched) Contains(ctx context.Context, lookups []segment.Lookup) err
 	)
 
 	for i := range lookups {
-		state, ok := p.answers[lookupKey{lookups[i].Segment, lookups[i].ID}]
+		got, ok := p.answers[lookupKey{lookups[i].Segment, lookups[i].ID}]
 		if ok {
-			lookups[i].State = state
+			lookups[i].State = got.state
+			lookups[i].Absent = got.absent
 
 			continue
 		}
@@ -50,6 +58,7 @@ func (p *prefetched) Contains(ctx context.Context, lookups []segment.Lookup) err
 
 	for n, i := range idx {
 		lookups[i].State = miss[n].State
+		lookups[i].Absent = miss[n].Absent
 	}
 
 	return nil
@@ -116,9 +125,11 @@ func (b *batch) provider(ctx context.Context) *prefetched {
 	// an error leaves the lookups Unknown, and so STORE_ERROR
 	_ = b.view.Fetch(ctx, b.lookups)
 
-	answers := make(map[lookupKey]segment.State, len(b.lookups))
+	answers := make(map[lookupKey]answer, len(b.lookups))
 	for i := range b.lookups {
-		answers[lookupKey{b.lookups[i].Segment, b.lookups[i].ID}] = b.lookups[i].State
+		answers[lookupKey{b.lookups[i].Segment, b.lookups[i].ID}] = answer{
+			state: b.lookups[i].State, absent: b.lookups[i].Absent,
+		}
 	}
 
 	return &prefetched{view: b.view, answers: answers}

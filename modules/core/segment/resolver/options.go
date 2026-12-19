@@ -29,7 +29,7 @@ const (
 	DefaultCallTimeout     = 2 * time.Second
 	// DefaultMaxOverdue is the number of overdue shared calls from which no new call is started (see Options.MaxOverdue).
 	DefaultMaxOverdue = 8
-	// DefaultMaxIDBytes is the longest id that is looked up: a longer one is left Unknown and never sent to the store.
+	// DefaultMaxIDBytes is the longest id that is looked up: a longer one is not a member and is never sent to the store.
 	DefaultMaxIDBytes = 512
 	// DefaultShutdownGrace is how long the Shutdown of the store may run past the deadline of the first Shutdown of
 	// the resolver (see Options.ShutdownGrace).
@@ -163,8 +163,8 @@ type Options struct {
 	// a threshold checked when a lookup would start a call, not a hard cap: calls that are started together, or just
 	// before the count reaches it, can leave more overdue calls than MaxOverdue. Zero means DefaultMaxOverdue.
 	MaxOverdue int
-	// MaxIDBytes is the longest id, in bytes, that the resolver looks up. A longer id stays Unknown, is not cached
-	// and is not sent to the store. Zero means DefaultMaxIDBytes.
+	// MaxIDBytes is the longest id, in bytes, that the resolver looks up. A longer id is not a member (it can never be
+	// stored), is not cached and is not sent to the store. Zero means DefaultMaxIDBytes.
 	MaxIDBytes int
 	// ShutdownGrace bounds the Shutdown of the store. The context that the resolver passes to it ends ShutdownGrace
 	// after the deadline of the context of the first Shutdown of the resolver (ShutdownGrace after the call when that

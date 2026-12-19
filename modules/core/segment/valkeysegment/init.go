@@ -257,6 +257,11 @@ func (p *Provider) initFailed(ctx context.Context, res *result, class Class, com
 	p.record(class)
 
 	if class == ClassServer && command != "" {
+		if cause != nil && isWrongType(cause) {
+			// the key of a segment holds a value of another type: not a command that is missing
+			return fmt.Errorf("%w: the key holds a value of another type: %w", ErrInit, replyCodeOf(cause))
+		}
+
 		if cause != nil {
 			return fmt.Errorf("%w: the command %s is not available: %w", ErrInit, command,
 				replyCodeOf(cause))

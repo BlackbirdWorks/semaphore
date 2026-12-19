@@ -209,7 +209,7 @@ Prometheus scrapes `/metrics` on the ops listener. Start with these:
 |---|---|
 | `semaphore_flagsource_pass_failures_total` | It rises: a pass over the bucket failed and the previous flags stay served |
 | `semaphore_config_age_seconds` | It keeps growing: nothing was read for longer than your `pollInterval` |
-| `semaphore_segment_unknown_total{connection,reason}` | It rises. `reason="timeout"` is a Valkey that answers too slowly for `lookupTimeout`; `store` is an error; `unanswered` is a missing set with `missingKey: unknown`; `circuit_open` is the breaker holding lookups back |
+| `semaphore_segment_unknown_total{connection,reason}` | It rises. `reason="timeout"` is a Valkey that answers too slowly for `lookupTimeout`; `store` is an error; `unanswered` is a store that replied without an answer (a missing set with `missingKey: unknown` is counted as `result="absent"` in `semaphore_segment_lookups_total`, not here); `circuit_open` is the breaker holding lookups back |
 | `semaphore_segment_reconnects_total{connection,result}` | `failed` rises: after a cut connection the relay reopens it in the background under `timeouts.connect`, and it cannot. Lookups meanwhile end unknown at `lookupTimeout`. In a Valkey Cluster only the lookups for the shard that is reopening wait |
 | `semaphore_requests_total{code}` | `5xx` rises. Labels include `code`, `method` and `url` |
 
@@ -235,8 +235,8 @@ in [probes and metrics](probes-and-metrics.md#metrics).
   `semaphore_segment_reconnects_total{result="failed"}` while the relay cannot reopen). `/readyz` stays `200`. Check
   `addresses`, `tls` and the ACL of the user.
 - A member is not found, and the answer is `false`: a missing key is `notMember` by default, so the rule does not
-  match and nothing is counted. With `missingKey: unknown` the lookup is unanswered (`reason="unanswered"`) and
-  `onError` decides. Check the key and the prefix in the segments file with `semaphore-cli segment stat`.
+  match and nothing is counted. With `missingKey: unknown` the lookup is unanswered (counted as `result="absent"` in
+  `semaphore_segment_lookups_total`) and `onError` decides. Check the key and the prefix in the segments file with `semaphore-cli segment stat`.
 - `401` on every request: the flag set has `apiKeys` and no flag set is public. Send `X-API-Key`, or add a flag set
   without `apiKeys` (see [public flag sets](public-flag-sets.md)). A wrong key is `401` too.
 

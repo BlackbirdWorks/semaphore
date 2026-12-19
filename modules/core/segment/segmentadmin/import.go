@@ -436,16 +436,16 @@ func (run *importRun) accept(rec *Record) (string, Reason) {
 		return "", rec.Reason
 	}
 
-	id, ok := resolver.NormalizeID(run.target.Normalize, rec.ID)
+	id, ok, tooLong := resolver.KeyWithin(run.target.Normalize, rec.ID, run.target.MaxIDBytes)
 	if !ok {
 		return "", ReasonInvalid
 	}
 
 	switch {
+	case tooLong:
+		return "", ReasonTooLong
 	case id == "":
 		return "", ReasonEmpty
-	case run.target.MaxIDBytes > 0 && len(id) > run.target.MaxIDBytes:
-		return "", ReasonTooLong
 	case strings.ContainsFunc(id, unicode.IsControl):
 		return "", ReasonInvalid
 	}

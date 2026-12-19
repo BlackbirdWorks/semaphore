@@ -191,7 +191,7 @@ func (l *Loader) Load(ctx context.Context) ([]byte, error) {
 	if !changed && l.last.content != nil && l.last.format == format && slices.Equal(l.last.keys, keys) {
 		l.format.Store(&format)
 
-		return l.last.content, nil
+		return slices.Clone(l.last.content), nil // a copy: the caller may write into what it gets
 	}
 
 	merged, err := l.mergeFlags(keys)
@@ -210,7 +210,7 @@ func (l *Loader) Load(ctx context.Context) ([]byte, error) {
 		return nil, err
 	}
 
-	l.last = lastResult{content: content, format: format, keys: keys}
+	l.last = lastResult{content: slices.Clone(content), format: format, keys: keys}
 
 	return content, nil
 }

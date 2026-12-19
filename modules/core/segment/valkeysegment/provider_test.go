@@ -743,6 +743,16 @@ func TestInit_Errors(t *testing.T) {
 			want: initWant{smis: 1, exists: 2},
 		},
 		{
+			name: "SMISMEMBER answers WRONGTYPE: the key holds another type",
+			arrange: func(s *stubServer) {
+				s.refuseWith("smismember", "-WRONGTYPE Operation against a key holding the wrong kind of value\r\n")
+			},
+			wantErr: valkeysegment.ErrServer,
+			wantMessage: "valkey segment: init failed: the key holds a value of another type: " +
+				"valkey segment: store returned an error",
+			want: initWant{smis: 1, exists: 2},
+		},
+		{
 			name:        "store down",
 			arrange:     func(s *stubServer) { s.Fail() },
 			wantErr:     valkeysegment.ErrUnavailable,
