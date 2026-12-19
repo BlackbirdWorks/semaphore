@@ -1369,6 +1369,11 @@ func TestInternalFlag_Value_ScheduledRolloutsAndExperimentation(t *testing.T) {
 			want1: flagdef.ResolutionDetails{
 				Variant: flagdef.VariationSDKDefault,
 				Reason:  flagdef.ReasonDisabled,
+				// the step that is due overrides both
+				TrackEvents:    false,
+				TrackEventsSet: true,
+				Version:        fixtures.VersionOneZeroZero,
+				VersionSet:     true,
 				Metadata: map[string]any{
 					fixtures.DescriptionField: thisIsAFlag,
 					fixtures.IssueLink:        httpsIssueLinkGOFF,

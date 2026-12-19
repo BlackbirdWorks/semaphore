@@ -43,6 +43,7 @@ var (
 	errGithubAppAppIDInstallationID = errors.New(
 		"github app: AppID, InstallationID and PrivateKey or PrivateKeyFile are all required",
 	)
+	errMintAborted                         = errors.New("github app: the installation token request was aborted")
 	errMissingMandatoryInformationFilePath = errors.New("missing mandatory information filePath")
 	errGithubAppAccessTokens               = errors.New("github app: access_tokens endpoint returned")
 	errGithubAppTokenResponse              = errors.New("github app: token response contained no token")
@@ -364,6 +365,22 @@ func awaitMint(ctx context.Context, running *tokenMint) (string, bool, error) {
 
 // mint calls the endpoint for the call that owns the mint, stores the token and wakes the calls that wait.
 func (r *Retriever) mint(ctx context.Context, mint *tokenMint) (string, error) {
+	// The reservation is settled on every exit: when the call panics, the panic goes on, and the calls that wait get an
+	// error, so the next call mints again instead of waiting for a mint that never ends.
+	completed := false
+
+	defer func() {
+		if completed {
+			return
+		}
+
+		r.mu.Lock()
+		mint.err = errMintAborted
+		r.minting = nil
+		r.mu.Unlock()
+		close(mint.done)
+	}()
+
 	token, expiresAt, err := r.mintInstallationToken(ctx)
 	if err != nil {
 		err = fmt.Errorf("github app: failed to mint installation token: %w", err)
@@ -379,6 +396,9 @@ func (r *Retriever) mint(ctx context.Context, mint *tokenMint) (string, error) {
 	mint.token, mint.expiresAt, mint.err = token, expiresAt, err
 	r.minting = nil
 	r.mu.Unlock()
+
+	completed = true
+
 	close(mint.done)
 
 	return token, err
