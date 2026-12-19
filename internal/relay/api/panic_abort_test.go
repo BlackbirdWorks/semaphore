@@ -365,7 +365,7 @@ func TestServer_WebsocketPanicAfterUpgrade(t *testing.T) {
 	conf := testConfig(t)
 	conf.flags = newDefaultFlags(t, nil)
 
-	broker := stream.NewWebsocketBroker()
+	broker := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
 	t.Cleanup(func() { _ = broker.Close(context.Background()) })
 
@@ -422,7 +422,7 @@ func TestServer_WebsocketNormalClose(t *testing.T) {
 	conf := testConfig(t)
 	conf.flags = newDefaultFlags(t, nil)
 
-	broker := stream.NewWebsocketBroker()
+	broker := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
 	t.Cleanup(func() { _ = broker.Close(context.Background()) })
 

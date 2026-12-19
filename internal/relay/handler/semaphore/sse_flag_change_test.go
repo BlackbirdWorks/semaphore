@@ -607,7 +607,7 @@ func TestFlagChangeStreamsDropTheChangeOfAnOlderSwap(t *testing.T) {
 	t.Run("websocket", func(t *testing.T) {
 		t.Parallel()
 
-		websocketService := stream.NewWebsocketBroker()
+		websocketService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
 		t.Cleanup(func() { _ = websocketService.Close(context.Background()) })
 

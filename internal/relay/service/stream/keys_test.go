@@ -107,7 +107,7 @@ func TestWebsocketDisconnectRevoked(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			svc := stream.NewWebsocketBroker()
+			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 			conns := map[string]*closableConn{
 				connOne: {}, connTwo: {}, connThree: {}, "anonymous": {}, "unkeyed": {},
 			}
@@ -168,7 +168,7 @@ func boolInt(value bool) int {
 func TestWebsocketDisconnectRevokedWithoutKeyedConnections(t *testing.T) {
 	t.Parallel()
 
-	svc := stream.NewWebsocketBroker()
+	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 	svc.Register(&closableConn{}, setOne)
 
 	read := false
@@ -374,7 +374,7 @@ func TestWebsocketKeyedConnectionReceivesNothingUntilActivated(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			svc := stream.NewWebsocketBroker()
+			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 			conn := &closableConn{}
 			svc.RegisterKeyed(conn, setOne, keyOne)
 
@@ -829,7 +829,7 @@ func TestWebsocketBroker_DisconnectFlagSet(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			svc := stream.NewWebsocketBroker()
+			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 

@@ -656,10 +656,24 @@ func streamOptions(cfg *bootstrap.Config, logger *slog.Logger) []stream.Option {
 		reconnectMax = time.Duration(*streams.ReconnectMax)
 	}
 
-	return []stream.Option{
+	opts := []stream.Option{
 		stream.WithMaxStreams(maxStreams), stream.WithReconnectWindow(reconnectMin, reconnectMax),
 		stream.WithLogger(logger),
+		// the definitions of the flags (targeting rules, variations) go to the clients of a stream only where the relay
+		// already serves them
+		stream.WithFlagDetails(cfg.Server.InProcessEvaluation),
 	}
+
+	// unset, the limits are derived from the cap by the limiter
+	if streams.MaxConnectionsPerKey != nil {
+		opts = append(opts, stream.WithMaxStreamsPerKey(*streams.MaxConnectionsPerKey))
+	}
+
+	if streams.MaxAnonymousConnections != nil {
+		opts = append(opts, stream.WithMaxAnonymousStreams(*streams.MaxAnonymousConnections))
+	}
+
+	return opts
 }
 
 // wait serves until ctx is cancelled (a signal) or the relay failed, applies the reloads meanwhile, then shuts down.
