@@ -167,6 +167,24 @@ func TestLinter_Lint(t *testing.T) {
 			},
 		},
 		{
+			name:   "yaml integer above int64 in a variation, as the loader of the relay refuses it",
+			linter: linter.Linter{InputFile: "testdata/uint64-variation.yaml", InputFormat: yamlName},
+			wantErrs: []string{"testdata/uint64-variation.yaml: the relay refuses the file: flagspec: invalid document: " +
+				"flag.variations.a: must have a value of a supported type, not null"},
+		},
+		{
+			name:   "json integer above int64 in a variation, as the loader of the relay refuses it",
+			linter: linter.Linter{InputFile: "testdata/uint64-variation.json", InputFormat: jsonName},
+			wantErrs: []string{"testdata/uint64-variation.json: the relay refuses the file: flagspec: invalid document: " +
+				"flag.variations.a: must have a value of a supported type, not null"},
+		},
+		{
+			name:   "toml integer above int64 in a variation",
+			linter: linter.Linter{InputFile: "testdata/uint64-variation.toml", InputFormat: tomlName},
+			wantErrs: []string{"testdata/uint64-variation.toml: could not parse file (toml): decoding the flags: " +
+				"flag \"flag\": toml: decimal number is too large to fit in a 64-bit signed integer"},
+		},
+		{
 			name: "invalid file",
 			linter: linter.Linter{
 				InputFile:   "testdata/unknown.yaml",

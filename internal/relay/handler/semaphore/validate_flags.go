@@ -111,6 +111,21 @@ func caseVariantErrors(data []byte, format string) []FlagValidationError {
 	return []FlagValidationError{{Flag: keys.Flag, Message: keys.Error()}}
 }
 
+// loaderErrors is what the loader of the relay refuses in a file that the engine's validation accepted (an integer
+// above int64 in a variation): validation and serving agree. A file with other problems is reported by those first.
+func loaderErrors(data []byte, format string, found int) []FlagValidationError {
+	if found > 0 {
+		return nil
+	}
+
+	err := flagfile.ServingProblem(data, format)
+	if err == nil {
+		return nil
+	}
+
+	return []FlagValidationError{{Message: err.Error()}}
+}
+
 // validate runs the validation and returns the outcome used for the metric alongside the handler error.
 func (h *ValidateFlags) validate(w http.ResponseWriter, r *http.Request) (string, error) {
 	const outcomeError = metric.ValidateFlagsOutcomeError
@@ -182,6 +197,7 @@ func (h *ValidateFlags) validate(w http.ResponseWriter, r *http.Request) (string
 
 	if err == nil {
 		resp.Errors = append(resp.Errors, caseVariantErrors(data, format)...)
+		resp.Errors = append(resp.Errors, loaderErrors(data, format, len(problems))...)
 	}
 
 	span.SetAttributes(

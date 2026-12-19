@@ -8,6 +8,7 @@ import (
 	"strings"
 	"syscall"
 
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/modules/core/legacy"
 )
@@ -212,4 +213,29 @@ func ParseConfig(data []byte, configFormat string) (map[string]dto.DTO, error) {
 	}
 
 	return flags, nil
+}
+
+// ServingProblem is why the relay would refuse a JSON or YAML flag file that the engine's own validation accepts: the
+// loader of the relay reads the file with [flagspec.UnmarshalFlags] and checks it with [flagspec.ValidateFlags]. A file
+// that does not decode is left to [ParseConfig], which says why, and TOML is read by the engine only. The result is nil
+// when the loader accepts the file.
+func ServingProblem(data []byte, configFormat string) error {
+	format := strings.ToLower(configFormat)
+	if format == formatTOML {
+		return nil
+	}
+
+	if format != formatJSON {
+		format = flagspec.FormatYAML
+	}
+
+	flags, _, err := flagspec.UnmarshalFlags(data, format)
+	if err == nil {
+		err = flagspec.ValidateFlags(flags)
+		if err != nil {
+			return fmt.Errorf("the relay refuses the file: %w", err)
+		}
+	}
+
+	return nil
 }
