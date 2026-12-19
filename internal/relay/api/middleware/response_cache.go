@@ -62,5 +62,12 @@ func ProtectedResponses(required func() bool, applies func(*http.Request) bool, 
 // carriesCredential reports whether the request holds a key or a token, in a header or in the query of a stream.
 func carriesCredential(r *http.Request) bool {
 	return len(r.Header[helper.XAPIKeyHeader]) > 0 || len(r.Header[protocol.HeaderAuthorization]) > 0 ||
-		strings.Contains(r.URL.RawQuery, apiKeyQuery)
+		queryCarriesKey(r.URL.RawQuery)
+}
+
+// queryCarriesKey reports whether the query holds a key as the authentication of a stream reads it (the same parser:
+// an encoded name or value is decoded, the first of two parameters counts, an empty value is no key). A request with
+// no query, the common case, costs nothing.
+func queryCarriesKey(rawQuery string) bool {
+	return rawQuery != "" && helper.QueryValue(rawQuery, apiKeyQuery) != ""
 }

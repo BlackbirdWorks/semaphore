@@ -335,6 +335,12 @@ func keyedOpsPath(r *http.Request) bool {
 	return IsAdminPath(r.URL.EscapedPath()) || strings.HasPrefix(r.URL.Path, "/openfeature/")
 }
 
+// keyedMainPath reports whether a request of the main listener is for a route that a key may protect: every route but
+// the health and the probes, which stay plain.
+func keyedMainPath(r *http.Request) bool {
+	return !IsHealthPath(r.URL.EscapedPath())
+}
+
 // adminTracing traces the requests of the admin API of the ops listener, and no other: the probes, the scrapes and the
 // other ops endpoints are noise that would flood the traces. The span is the one of the main chain (same middleware,
 // outermost), so the calls that the handler makes are its children.
@@ -381,8 +387,9 @@ func (s *Server) apiChain(mux http.Handler, httpMetrics middleware.Func) http.Ha
 		cleanpath.Handler(),
 		middleware.VersionHeader(s.settings.Version, s.settings.DisableVersionHeader),
 		nosniff.Handler(),
-		// every answer of the main listener is the answer of a route that a key may protect
-		middleware.ProtectedResponses(s.keys.AuthenticationEnabled, nil, protocol.HeaderOrigin),
+		// every answer of the main listener is the answer of a route that a key may protect, but the health and the probes:
+		// no key protects them, and their answers stay as they were
+		middleware.ProtectedResponses(s.keys.AuthenticationEnabled, keyedMainPath, protocol.HeaderOrigin),
 	)
 	if httpMetrics != nil {
 		chain = append(chain, httpMetrics)

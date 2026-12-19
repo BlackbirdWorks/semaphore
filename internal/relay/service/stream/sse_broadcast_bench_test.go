@@ -90,3 +90,23 @@ func BenchmarkSSEBroadcast(b *testing.B) {
 
 	require.Positive(b, written.Load())
 }
+
+// BenchmarkSSEBroadcastNoClients is the cost of one broadcast of a flag set that no stream client is connected to. It
+// reports; there is no assertion on the numbers.
+func BenchmarkSSEBroadcastNoClients(b *testing.B) {
+	svc := stream.NewSSEBroker()
+
+	b.Cleanup(func() { _ = svc.Close(context.Background()) })
+
+	b.ReportAllocs()
+
+	var snapshot uint64
+
+	for b.Loop() {
+		snapshot++
+
+		require.NoError(b, svc.BroadcastConfigChange("set", stream.ConfigIdentity{
+			ETag: strconv.FormatUint(snapshot, 16), Snapshot: snapshot,
+		}))
+	}
+}

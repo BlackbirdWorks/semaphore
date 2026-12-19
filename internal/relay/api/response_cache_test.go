@@ -157,8 +157,10 @@ func varyTokens(h http.Header) []string {
 // walk is one pass over the routes of a listener with the credential of a request.
 type walk struct {
 	headersOf func(path string) map[string]string
-	// protected, when set, limits the pass to the routes that a key protects
+	// protected are the routes that a key protects (a security entry in the OpenAPI document)
 	protected map[string]bool
+	// only limits the pass to the protected routes
+	only bool
 	base      string
 	patterns  []string
 	// wantStore is whether an answer is "private, no-store"; false: a public answer, with no Cache-Control
@@ -171,13 +173,29 @@ func (w walk) run(t *testing.T) {
 
 	for _, pattern := range w.patterns {
 		_, path := splitPattern(pattern)
-		if w.protected != nil && !w.protected[shape(path)] {
+		if w.only && !w.protected[shape(path)] {
 			continue
 		}
 
 		got := askCache(t, w.base, pattern, flagBody, w.headersOf(path))
 		label := pattern + " -> " + got.status
 		cacheControl := got.header.Get("Cache-Control")
+
+		if api.IsHealthPath(path) {
+			// no key protects the health and the probes (no security entry in the document): their answers are what
+			// they were: no credential header in Vary (the CORS layer adds Origin), and the Cache-Control that the
+			// probe itself sends (no-store for a probe, none for the health)
+			assert.False(t, w.protected[shape(path)], label)
+			assert.NotContains(t, varyTokens(got.header), "authorization", label)
+			assert.NotContains(t, varyTokens(got.header), strings.ToLower(apiKeyHeader), label)
+			assert.NotContains(t, cacheControl, "private", label)
+
+			if path == "/health" {
+				assert.Empty(t, cacheControl, label)
+			}
+
+			continue
+		}
 
 		assert.Contains(t, varyTokens(got.header), "authorization", label)
 		assert.Contains(t, varyTokens(got.header), strings.ToLower(apiKeyHeader), label)
@@ -188,8 +206,6 @@ func (w walk) run(t *testing.T) {
 			assert.Equal(t, "no-cache", cacheControl, label)
 		case w.wantStore:
 			assert.Contains(t, cacheControl, "no-store", label)
-		case slices.Contains([]string{livezPath, "/readyz", "/startupz"}, path):
-			// the probes send no-store whoever asks
 		default:
 			assert.Empty(t, cacheControl, "a public answer stays cacheable: "+label)
 		}
@@ -251,11 +267,11 @@ func TestServer_ProtectedAnswersCarryCacheHeaders(t *testing.T) {
 			}
 
 			main := walk{
-				base: srv.main.URL, patterns: routes.Main, wantStore: tt.wantStore,
+				base: srv.main.URL, patterns: routes.Main, protected: protected, wantStore: tt.wantStore,
 				headersOf: func(string) map[string]string { return tt.client },
 			}
 			ops := walk{
-				base: srv.ops.URL, patterns: routes.Ops, protected: protected, wantStore: true,
+				base: srv.ops.URL, patterns: routes.Ops, protected: protected, only: true, wantStore: true,
 				headersOf: func(path string) map[string]string {
 					if api.IsAdminPath(path) {
 						return tt.admin
