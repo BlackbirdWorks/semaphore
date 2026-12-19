@@ -531,7 +531,7 @@ func runEvents(t *testing.T, sink *eventSink) {
 		v, ok := sink.env[name]
 
 		return v, ok
-	}, &relay.Options{Listen: true, ReadySeconds: readySeconds}, sink.logger)
+	}, &relay.Options{Listen: true, ReadySeconds: readySeconds, AllowPublicTracking: true}, sink.logger)
 	require.NoError(t, err)
 
 	transport := &http.Transport{MaxIdleConnsPerHost: workers}
