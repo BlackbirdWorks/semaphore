@@ -150,13 +150,12 @@ func TestE2E_ClosedConnectionIsStillAStoreError(t *testing.T) {
 			proxy := newOutage(t, store.address)
 			rig := absentRig(t, kind, proxy.address())
 
-			awaitEval2(t, rig, absentName("lk", unknownKey)+"-"+ruleBase, func(b evalBody) bool {
-				return !b.Value && b.Metadata[flagruntime.MetadataSegmentStatus] == nil
-			}, "an absent key is healthy while the store answers")
-
+			// the store is gone before the first lookup: an absent answer would be remembered, a failure is not
 			proxy.setDown(true)
 
-			awaitEval2(t, rig, absentName("lk", unknownKey)+"-"+ruleBase, isStoreError, "a closed connection is STORE_ERROR")
+			flag := absentName("lk", unknownKey) + "-" + ruleBase
+
+			awaitEval2(t, rig, flag, isStoreError, "a closed connection is STORE_ERROR")
 		})
 	}
 }
