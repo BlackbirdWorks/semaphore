@@ -240,7 +240,7 @@ func TestDispatcher_OverflowPolicy(t *testing.T) {
 			tim := newTimers(tt.fired)
 
 			disp := startDispatcher(t, fac, &events.DispatcherConfig{
-				Workers: 1, BatchSize: 1, HandoffSize: 2, After: tim.after,
+				BatchSize: 1, HandoffSize: 2, After: tim.after,
 			})
 
 			expDef := def("a", "v1")
@@ -789,7 +789,7 @@ func TestDispatcher_BlockTimeoutRunsFromThePark(t *testing.T) {
 			t.Cleanup(func() { safeClose(fac.gate) })
 
 			disp := startDispatcher(t, fac, &events.DispatcherConfig{
-				Workers: 1, BatchSize: 1, HandoffSize: 2, After: tim.after, Now: tim.now,
+				BatchSize: 1, HandoffSize: 2, After: tim.after, Now: tim.now,
 			})
 
 			expDef := def("a", "v1")
@@ -1170,7 +1170,7 @@ func TestDispatcher_BlockedSenderLeaves(t *testing.T) {
 	tim := newTimers(false)
 
 	disp := startDispatcher(t, fac, &events.DispatcherConfig{
-		Workers: 1, BatchSize: 1, HandoffSize: 2, After: tim.after,
+		BatchSize: 1, HandoffSize: 2, After: tim.after,
 	})
 
 	expDef := def("a", "v1")
@@ -1391,67 +1391,53 @@ func TestDispatcher_RetryWaitEndsAtTheDrainDeadline(t *testing.T) {
 func TestDispatcher_BlockedExporterDoesNotDelayOthers(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		name    string
-		workers int
-	}{
-		{name: "one worker", workers: 1},
-		{name: "two workers", workers: 2},
+	const count = 150
+
+	gate := make(chan struct{})
+	managers := map[string]*fakeManager{}
+
+	var mu sync.Mutex
+
+	newManager := func(name string, _ exporter.Config, _ *slog.Logger) events.EventManager {
+		mgr := &fakeManager{name: name, signal: make(chan struct{}, 1<<10), entered: make(chan struct{}, 1)}
+		if name == "x" {
+			mgr.gate = gate
+		}
+
+		mu.Lock()
+		managers[name] = mgr
+		mu.Unlock()
+
+		return mgr
 	}
 
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
+	tim := newTimers(false)
+	disp := newDispatcher(t, &events.DispatcherConfig{
+		BatchSize: 1, HandoffSize: 64, After: tim.after, NewManager: newManager,
+	})
+	require.NoError(t, disp.Start(context.Background()))
 
-			const count = 150
+	blocked := def("x", "v1")
+	blocked.Pipeline = events.Pipeline{Overflow: bootstrap.OverflowBlock, BlockTimeout: time.Hour}
 
-			gate := make(chan struct{})
-			managers := map[string]*fakeManager{}
+	healthy := def("y", "v1")
 
-			var mu sync.Mutex
+	_, err := disp.Apply(context.Background(), []events.ExporterDef{blocked, healthy})
+	require.NoError(t, err)
 
-			newManager := func(name string, _ exporter.Config, _ *slog.Logger) events.EventManager {
-				mgr := &fakeManager{name: name, signal: make(chan struct{}, 1<<10), entered: make(chan struct{}, 1)}
-				if name == "x" {
-					mgr.gate = gate
-				}
+	t.Cleanup(func() { safeClose(gate) })
 
-				mu.Lock()
-				managers[name] = mgr
-				mu.Unlock()
-
-				return mgr
-			}
-
-			tim := newTimers(false)
-			disp := newDispatcher(t, &events.DispatcherConfig{
-				Workers: tt.workers, BatchSize: 1, HandoffSize: 64, After: tim.after, NewManager: newManager,
-			})
-			require.NoError(t, disp.Start(context.Background()))
-
-			blocked := def("x", "v1")
-			blocked.Pipeline = events.Pipeline{Overflow: bootstrap.OverflowBlock, BlockTimeout: time.Hour}
-
-			healthy := def("y", "v1")
-
-			_, err := disp.Apply(context.Background(), []events.ExporterDef{blocked, healthy})
-			require.NoError(t, err)
-
-			t.Cleanup(func() { safeClose(gate) })
-
-			for i := range count {
-				require.True(t, disp.Collect(ev(i)))
-			}
-
-			require.Eventually(t, func() bool {
-				return statusOf(t, new(disp.Status()), "y").Handed == count
-			}, wait, time.Millisecond, "the workers handed every event to the exporter that is not blocked")
-
-			status := disp.Status()
-			assert.Zero(t, status.Queue.Dropped.QueueFull, "the shared channel dropped nothing")
-			assert.Equal(t, uint64(count), statusOf(t, &status, "x").Handed, "the blocked exporter has its events too")
-		})
+	for i := range count {
+		require.True(t, disp.Collect(ev(i)))
 	}
+
+	require.Eventually(t, func() bool {
+		return statusOf(t, new(disp.Status()), "y").Handed == count
+	}, wait, time.Millisecond, "the worker handed every event to the exporter that is not blocked")
+
+	status := disp.Status()
+	assert.Zero(t, status.Queue.Dropped.QueueFull, "the shared channel dropped nothing")
+	assert.Equal(t, uint64(count), statusOf(t, &status, "x").Handed, "the blocked exporter has its events too")
 }
 
 // TestDispatcher_ShutdownWithAnExporterThatWaits: a shutdown whose deadline has passed returns although an exporter
@@ -1465,7 +1451,7 @@ func TestDispatcher_ShutdownWithAnExporterThatWaits(t *testing.T) {
 	tim := newTimers(false)
 
 	disp := startDispatcher(t, fac, &events.DispatcherConfig{
-		Workers: 1, BatchSize: 1, HandoffSize: 2, After: tim.after,
+		BatchSize: 1, HandoffSize: 2, After: tim.after,
 	})
 
 	expDef := def("a", "v1")

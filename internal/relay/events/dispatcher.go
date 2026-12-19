@@ -21,8 +21,6 @@ import (
 const (
 	// DefaultQueueSize is the capacity of the shared event channel.
 	DefaultQueueSize = 65536
-	// DefaultWorkers is the number of workers that move the events from the channel to the exporters.
-	DefaultWorkers = 2
 	// DefaultBatchSize is the largest batch a worker or an exporter hands over at once.
 	DefaultBatchSize = 256
 	// DefaultHandoffSize is the capacity of the hand-off of each exporter, in events.
@@ -64,7 +62,6 @@ type DispatcherConfig struct {
 	Rand         func() float64
 	Builder      Builder
 	QueueSize    int
-	Workers      int
 	BatchSize    int
 	HandoffSize  int
 	DrainTimeout time.Duration
@@ -95,10 +92,6 @@ func (c *DispatcherConfig) defaults() {
 		c.QueueSize = DefaultQueueSize
 	}
 
-	if c.Workers <= 0 {
-		c.Workers = DefaultWorkers
-	}
-
 	if c.BatchSize <= 0 {
 		c.BatchSize = DefaultBatchSize
 	}
@@ -112,13 +105,18 @@ func (c *DispatcherConfig) defaults() {
 	}
 }
 
-// Dispatcher owns the one bounded event channel, the fixed pool of workers that hands every event to every
-// exporter, and the exporters. It is safe for concurrent use.
+// Dispatcher owns the one bounded event channel, the one worker that hands every event to every exporter, and the
+// exporters. It is safe for concurrent use.
 //
-// The goroutines of a dispatcher are its workers and one goroutine per exporter: their number does not depend
-// on the number of flag sets. The workers read a batch from the channel and offer it, without blocking, to the
+// The goroutines of a dispatcher are its worker and one goroutine per exporter: their number does not depend
+// on the number of flag sets. The worker reads a batch from the channel and offers it, without blocking, to the
 // hand-off of every exporter of the current set under a read lock; a reload swaps the set under the write lock,
 // so a batch goes entirely to the old set or entirely to the new one.
+//
+// There is one worker on purpose: it is what keeps the order. Every exporter gets the events in the order
+// [Dispatcher.Collect] accepted them (per exporter FIFO); with two readers on the one channel the batches of the
+// readers race and an exporter would see the events of one user out of order. The worker only moves pointers: a
+// second one measured no gain.
 type Dispatcher struct {
 	// queue is the one bounded event channel.
 	queue chan Event
@@ -209,7 +207,7 @@ func (d *Dispatcher) DropNotPublic(count int) {
 	}
 }
 
-// Start starts the workers. The end of the context shuts the dispatcher down like [Dispatcher.Shutdown] with the
+// Start starts the worker. The end of the context shuts the dispatcher down like [Dispatcher.Shutdown] with the
 // drain timeout of the configuration as its deadline.
 func (d *Dispatcher) Start(ctx context.Context) error {
 	d.lifecycle.Lock()
@@ -227,9 +225,7 @@ func (d *Dispatcher) Start(ctx context.Context) error {
 
 	close(d.started)
 
-	for range d.cfg.Workers {
-		d.workers.Go(func() { d.worker(ctx) })
-	}
+	d.workers.Go(func() { d.worker(ctx) })
 
 	// no goroutine waits for the end of the context: the function runs once, when it ends
 	d.unwatch = context.AfterFunc(ctx, func() {

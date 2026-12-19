@@ -570,7 +570,7 @@ func TestDispatcher_ConcurrentCollectDuringReload(t *testing.T) {
 	disp := startDispatcher(
 		t,
 		fac,
-		&events.DispatcherConfig{Workers: 4, BatchSize: 8, QueueSize: collectors * perCollect},
+		&events.DispatcherConfig{BatchSize: 8, QueueSize: collectors * perCollect},
 	)
 
 	_, err := disp.Apply(context.Background(), []events.ExporterDef{def("a", "g0"), def("b", "v1")})
@@ -622,7 +622,7 @@ func TestDispatcher_ShutdownDrainsAndIsIdempotent(t *testing.T) {
 
 	fac := newFactory()
 
-	disp := newDispatcher(t, &events.DispatcherConfig{NewManager: fac.build, Workers: 3})
+	disp := newDispatcher(t, &events.DispatcherConfig{NewManager: fac.build})
 
 	label := labeledRun(t, func(ctx context.Context) {
 		require.NoError(t, disp.Start(ctx))
@@ -631,7 +631,7 @@ func TestDispatcher_ShutdownDrainsAndIsIdempotent(t *testing.T) {
 		require.NoError(t, err)
 	})
 
-	assert.Equal(t, 3+2, labelled(label), "the workers and one goroutine per exporter")
+	assert.Equal(t, 1+2, labelled(label), "the worker and one goroutine per exporter")
 
 	for i := range 50 {
 		require.True(t, disp.Collect(ev(i)))
@@ -760,7 +760,7 @@ func TestDispatcher_CollectDuringShutdown(t *testing.T) {
 	)
 
 	fac := newFactory()
-	disp := startDispatcher(t, fac, &events.DispatcherConfig{Workers: 2, QueueSize: 64})
+	disp := startDispatcher(t, fac, &events.DispatcherConfig{QueueSize: 64})
 
 	_, err := disp.Apply(context.Background(), defs("a"))
 	require.NoError(t, err)

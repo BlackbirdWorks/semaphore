@@ -421,7 +421,9 @@ func (g *Client) startEventWorker(ctx context.Context) {
 
 	go g.reportDrops(ctx)
 	// A single worker adds about 600k events/s to the exporters (one mutex and a copy of the event
-	// per event): a few workers keep up with an evaluation rate of millions per second.
+	// per event): a few workers keep up with an evaluation rate of millions per second. The price is the order: with
+	// several workers on the one queue the events of one user reach an exporter in no fixed order. The library does
+	// not promise the order of the events (the relay does, with one worker, see the events package of the relay).
 	workers := max(1, min(maxWorkers, runtime.GOMAXPROCS(0)/workersDivisor))
 	for range workers {
 		g.evalExporterWg.Go(func() { g.runEventWorker(logCtx) })
