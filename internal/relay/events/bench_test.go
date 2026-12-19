@@ -2,7 +2,9 @@ package events_test
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
+	"runtime"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -121,4 +123,64 @@ func BenchmarkCollect(b *testing.B) {
 		// every measured call took the full-queue path, and only those were counted
 		require.Equal(b, before+uint64(iterations), disp.Status().Queue.Dropped.QueueFull)
 	})
+}
+
+// flushSink is an exporter that discards its batches. The benchmark does not wait for a call of it: the batch is
+// finished when the dispatcher counts its events as exported, which is after the flush returned.
+type flushSink struct{}
+
+func (flushSink) IsBulk() bool { return true }
+
+func (flushSink) Export(context.Context, []exporter.ExportableEvent) error { return nil }
+
+// BenchmarkExportBatch measures the flush of one batch of 10,000 events through the pipeline of an exporter: the hand
+// of the events to the exporter and its flush, without a retry (attempts 0) and with the default of the relay (5
+// attempts), whose wrapper copies the batch before the first attempt. The difference between the two rows is the cost
+// of that copy. It reports only.
+func BenchmarkExportBatch(b *testing.B) {
+	const batch = 10_000
+
+	for _, attempts := range []int{0, 5} {
+		b.Run(fmt.Sprintf("attempts=%d", attempts), func(b *testing.B) {
+			sink := flushSink{}
+			disp := events.NewDispatcher(&events.DispatcherConfig{QueueSize: 2 * batch})
+			require.NoError(b, disp.Start(context.Background()))
+
+			expDef := events.NewExporterDef(&events.ExporterDefParams{
+				Name: "a", Kind: kindFile, Identity: "v1", Exporter: sink,
+				Config: hourlyConfig(batch),
+			})
+			expDef.Pipeline = events.Pipeline{Retry: events.RetryPolicy{MaxAttempts: attempts}}
+
+			_, err := disp.Apply(context.Background(), []events.ExporterDef{expDef})
+			require.NoError(b, err)
+
+			b.Cleanup(func() { _, _ = disp.Shutdown(canceled()) })
+
+			batchEvents := make([]*exporter.FeatureEvent, batch)
+			for i := range batchEvents {
+				batchEvents[i] = ev(i)
+			}
+
+			b.ReportAllocs()
+			b.ResetTimer()
+
+			exported := uint64(0)
+
+			for b.Loop() {
+				for _, event := range batchEvents {
+					// the queue holds two batches and the worker drains it: a refusal would leave the flush waiting
+					for !disp.Collect(event) {
+						runtime.Gosched()
+					}
+				}
+
+				// the batch is finished when its events are counted as exported, after the flush returned
+				exported += batch
+				for disp.Status().Exporters[0].Exported < exported {
+					runtime.Gosched()
+				}
+			}
+		})
+	}
 }

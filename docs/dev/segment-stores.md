@@ -14,7 +14,8 @@ For developers. The user pages are [Segments - dynamic: Redis](../configure-flag
 - Memory of the cache is about segments x `MaxEntries` x (110 bytes + the bytes of the id). For example 20 segments at
   10000 entries with 64 byte ids is about 35 MB. There is no cap across segments.
 - An id longer than `MaxIDBytes` stays unknown and is never sent to the store. With `trimLower`, an id that is not valid
-  UTF-8 stays unknown too. The loader of the members must trim and lower in the same way (`strings.ToLower`): use ASCII
+  UTF-8 is not a member and is not sent to the store. A snapshot segment asks the held set with the normalised id and, on a
+  miss of an id that normalising changed, once more with the id as sent. The loader of the members must trim and lower in the same way (`strings.ToLower`): use ASCII
   ids when you can.
 - When several callers look the same (segment, id) up at once, one of them asks the store and the others wait for its
   answer. A caller whose context ends leaves at once with unknown lookups.

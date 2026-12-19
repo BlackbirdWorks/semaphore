@@ -213,6 +213,9 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 | `server.streams.sse` | boolean | `true` | `false` serves no SSE change stream; `server.ofrepEventStream.baseUrl` must then be unset |
 | `server.streams.websocket` | boolean | `true` | `false` serves no WebSocket change stream and no `/ws/v1/flag/change` alias |
 | `server.streams.maxConnections` | integer | `10000` | `0` turns the cap off; see [Change stream limits](stream-limits.md) |
+| `server.streams.maxConnectionsPerKey` | integer | half of `maxConnections`, at least `1`; `0` (no limit) when `maxConnections` is `0` | most streams one API key may hold; `0` turns the limit off |
+| `server.streams.maxAnonymousConnections` | integer | a quarter of `maxConnections`, at least `1`; `0` (no limit) when `maxConnections` is `0` | most streams all callers without an API key may hold together; `0` turns the limit off |
+| `server.streams.allowedOrigins` | list of strings | none | origins besides the relay's own that may open the WebSocket stream from a browser; each is `scheme://host[:port]` (http or https, no path, no trailing slash) or the single entry `"*"`, which allows all; any other entry is refused at start |
 | `server.streams.reconnectMin` | duration | `1s` | `0s` up to `reconnectMax` |
 | `server.streams.reconnectMax` | duration | `15s` | `0s` turns the reconnect hint off, at most `10m` |
 | `server.validateFlags.maxJsonBodySize` | size | `1MiB` | a size string such as `2MiB`, `64KiB` or `1500B`; `0B` means the default |
@@ -793,7 +796,7 @@ The relay validates this section and serves the `lookup` mode with it (see [Segm
 | `resolver.shutdownGrace` | duration | `5s` | positive |
 | `resolver.maxOverdue` | integer | `8` | 1 or more |
 | `resolver.maxIdBytes` | integer | `512` | 1 or more |
-| `resolver.default.normalize` | string | `none` | `none`, `trimLower`; applies to `lookup` segments only |
+| `resolver.default.normalize` | string | `none` | `none`, `trimLower`; a `lookup` segment asks the store for the normalised id, a `snapshot` segment finds a member stored in the normalised form or exactly as the caller sends it |
 | `lru.ttl` | duration | `30s` | a positive duration such as `30s`; how long a member is cached |
 | `lru.negativeTtl` | duration | `5s` | a positive duration; how long a non-member is cached |
 | `lru.maxEntries` | integer | `10000` | 1 or more |
@@ -816,7 +819,7 @@ below. A `queueUrl` is an `http` or `https` URL without credentials.
 |---|---|---|---|
 | `kind` | string | required | `file`, `webhook`, `log`, `s3`, `kinesis`, `googleStorage`, `sqs`, `kafka`, `pubsub`, `bigquery`, `redshift`, `azureBlobStorage`, `opentelemetry`, `valkey` |
 | `meta` | map of string | none | metadata added to every event of the exporter |
-| `flushInterval` | duration | `60s` | positive; time between two flushes of the batch |
+| `flushInterval` | duration | `60s` | `100ms` or more (a smaller value stops the start with an invalid value error at `exporters.<name>.flushInterval`); time between two flushes of the batch |
 | `maxEventInMemory` | integer | `100000` | 1 or more; a batch is flushed when it holds that many events |
 | `eventType` | string | `feature` | `feature` (the evaluation events), `tracking` (the events of the OpenFeature Tracking API) or `usage` (one count per used flag and window, see the exporter pages; every kind takes it except `opentelemetry`, which fails to build); any other value makes the exporter fail to build. An exporter gets the events of its own type only |
 | `format` | string | `json` | `json`, `csv`, `parquet`; see below for the kinds that ignore it |

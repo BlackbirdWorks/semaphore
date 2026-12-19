@@ -264,12 +264,13 @@ func TestBroadcastFlagChangesPayload(t *testing.T) {
 		options  []stream.Option
 	}{
 		{
-			name:     "includes flag details by default",
+			name:     "includes flag details when enabled",
+			options:  []stream.Option{stream.WithFlagDetails(true)},
 			expected: diff,
 		},
 		{
-			name:    "omits flag details when disabled",
-			options: []stream.Option{stream.WithFlagDetails(false)},
+			// the default: a relay without server.inProcessEvaluation must not tell its clients the targeting rules
+			name: "omits flag details by default",
 			// the bytes of the same message on main, where every client's WriteJSON made them
 			wantWire: `{"deleted":{"deleted-flag":{}},"added":{"added-flag":{}},"updated":{"updated-flag":{}}}` + "\n",
 			// the field order of the wire format: deleted, added, updated
@@ -321,7 +322,7 @@ func TestBroadcastFlagChangesOrderAndIsolation(t *testing.T) {
 		broadcasts = 8
 	)
 
-	svc := stream.NewWebsocketBroker()
+	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -385,7 +386,7 @@ func TestBroadcastFlagChangesPerFlagset(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			svc := stream.NewWebsocketBroker()
+			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -410,7 +411,7 @@ func TestBroadcastFlagChangesPerFlagset(t *testing.T) {
 func TestDeregister(t *testing.T) {
 	t.Parallel()
 
-	svc := stream.NewWebsocketBroker()
+	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -429,7 +430,7 @@ func TestDeregister(t *testing.T) {
 func TestClose(t *testing.T) {
 	t.Parallel()
 
-	svc := stream.NewWebsocketBroker()
+	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 	conn1, conn2 := newMockConn(), newMockConn()
 	svc.Register(conn1, fixtures.FlagsetDefault)
 	svc.Register(conn2, fixtures.FlagsetDefault)
@@ -458,7 +459,7 @@ func TestClose(t *testing.T) {
 func TestBroadcastFlagChangesDeadLock(t *testing.T) {
 	t.Parallel()
 
-	svc := stream.NewWebsocketBroker()
+	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -819,7 +820,7 @@ func TestWebsocketFlagsetsHammer(t *testing.T) {
 		changes  = 20
 	)
 
-	svc := stream.NewWebsocketBroker()
+	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -983,7 +984,7 @@ func TestWebsocketDisconnectAnonymous(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			svc := stream.NewWebsocketBroker()
+			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 			anonA, anonB, keyedA := &closableConn{}, &closableConn{}, &closableConn{}
 
 			svc.RegisterAnonymous(anonA, setA)

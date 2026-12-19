@@ -25,6 +25,21 @@ const gracefulShutdownTimeout = 5 * time.Second
 // slow clients). WithReadTimeout changes it.
 const defaultReadTimeout = 30 * time.Second
 
+// defaultReadHeaderTimeout is how long a client has to send the request line and the headers: a client that trickles
+// them holds a connection and a goroutine (slowloris).
+const defaultReadHeaderTimeout = 10 * time.Second
+
+// defaultWriteTimeout is the WriteTimeout of the API listener: net/http counts it from the end of the request headers,
+// so it bounds the rest of the request body (ReadTimeout allows 30 seconds of it), the handler and the write. A
+// client that does not read its answer is cut off. The streams clear it.
+const defaultWriteTimeout = 60 * time.Second
+
+// defaultIdleTimeout is how long a kept-alive connection may stay silent between two requests. Without it net/http
+// uses ReadTimeout (30 seconds): a client that polls slower than that, and a load balancer that keeps its idle
+// connections longer (60 seconds is the usual default), would open a new connection, and pay a new handshake, for each
+// request. It is above both.
+const defaultIdleTimeout = 120 * time.Second
+
 // StartWithContext starts the server and stops it when ctx is done.
 func (s *Server) StartWithContext(ctx context.Context) {
 	defer close(s.stopped)
@@ -159,7 +174,7 @@ func (s *Server) startUnixSocketServer(ctx context.Context) {
 		slog.String("mode", mode.String()),
 		slog.String("version", s.settings.Version))
 
-	err = s.serve(ctx, s.apiHandler, listener, serveOptions{}, "api")
+	err = s.serve(ctx, s.apiHandler, listener, serveOptions{writeTimeout: s.writeTimeout}, "api")
 	if err != nil {
 		s.logger.LogAttrs(ctx, slogkit.LevelFatal, "Error starting relay proxy as unix socket", slogkit.Err(err))
 		s.exit()
@@ -175,6 +190,8 @@ func (s *Server) startAsHTTPServer(ctx context.Context) {
 
 		return
 	}
+
+	apiOpts.writeTimeout = s.writeTimeout
 
 	monitoringOpts, err := s.monitoringOptions(ctx)
 	if err != nil {
@@ -269,6 +286,9 @@ type serveOptions struct {
 	tls   *tls.Config
 	h2c   bool
 	http2 bool
+	// writeTimeout is the WriteTimeout of the http.Server: net/http sets the write deadline of each request itself,
+	// without a cost per request. Zero or less sets none.
+	writeTimeout time.Duration
 }
 
 // serveOptions reads the certificate of a TLS listener (or generates it) and returns how the listener speaks. A nil
@@ -403,9 +423,15 @@ func (s *Server) serve(
 	srv := &http.Server{
 		Handler:  counter.wrap(h),
 		ErrorLog: slog.NewLogLogger(s.logger.Handler(), slog.LevelError),
-		// ReadTimeout is a defence against slow clients (gosec G112). There is no WriteTimeout: the streams
-		// (SSE, websocket) are long-lived.
-		ReadTimeout: s.readTimeout,
+		// ReadTimeout is a defence against slow clients (gosec G112). WriteTimeout is set on the API listener only
+		// (the ops port serves long pprof profiles). net/http counts it from the end of the request headers and
+		// sets it per request. The streams are long-lived and clear it: the SSE writer arms and clears its own
+		// deadline around every write, and a hijacked WebSocket connection is outside the server's deadlines.
+		ReadTimeout:  s.readTimeout,
+		WriteTimeout: opts.writeTimeout,
+		// the headers come at once from a client that is not an attack
+		ReadHeaderTimeout: s.readHeaderTimeout,
+		IdleTimeout:       s.idleTimeout,
 		// the size of the request line and the headers, the API key of the request included: 1 MiB, the default of
 		// net/http, stated here so that it does not change with the Go version. It also bounds a key that the relay
 		// reads, hashes or compares. The body is not part of it.

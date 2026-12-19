@@ -66,6 +66,9 @@ type Settings struct {
 	UnixSocketMode *fs.FileMode
 	// UnixSocketPath is the path of the socket in the unix socket mode.
 	UnixSocketPath string
+	// WebsocketAllowedOrigins are the origins, besides the relay's own, that may open the websocket change stream from
+	// a browser (see the handler option WithAllowedOrigins).
+	WebsocketAllowedOrigins []string
 	// TLS makes the API listener serve TLS, nil for cleartext. The unix socket never does.
 	TLS *TLS
 	// MonitoringTLS is the same for the monitoring listener.

@@ -80,7 +80,7 @@ func TestCollector(t *testing.T) {
 	t.Parallel()
 
 	fac := newFactory()
-	runtime := newRuntime(t, &events.RuntimeConfig{NewManager: fac.build, QueueSize: 4, Workers: 1, BatchSize: 1})
+	runtime := newRuntime(t, &events.RuntimeConfig{NewManager: fac.build, QueueSize: 4, BatchSize: 1})
 	changes := make(chan flagruntime.Change)
 
 	require.NoError(t, runtime.Start(context.Background(), changes))
@@ -211,7 +211,7 @@ func TestCollector_WaitingIsPartOfQueued(t *testing.T) {
 	const offered = 6
 
 	mgr := &limitedManager{gate: newGate(t), limit: 2}
-	disp := newLimitedDispatcher(t, mgr, &events.DispatcherConfig{HandoffSize: 2 * offered, Workers: 1})
+	disp := newLimitedDispatcher(t, mgr, &events.DispatcherConfig{HandoffSize: 2 * offered})
 
 	// open before the dispatcher shuts down (cleanups run in reverse order): its shutdown never waits on a held worker
 	defer close(mgr.gate)
