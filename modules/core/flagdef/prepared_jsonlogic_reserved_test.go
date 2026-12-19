@@ -6,6 +6,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/modules/core/evalcore"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
@@ -37,22 +38,22 @@ func TestPreparedContext_JSONLogicReservedNamesAreNotCustom(t *testing.T) {
 		custom any
 		name   string
 	}{
-		{name: "string", custom: "other"},
-		{name: "number", custom: 7},
-		{name: "bool", custom: true},
-		{name: "nil", custom: nil},
-		{name: "list", custom: []any{1, "a"}},
-		{name: "map", custom: map[string]any{"a": 1}},
-		{name: "hostile", custom: hostileValue()},
+		{name: "text value", custom: "someone-else"},
+		{name: "integer value", custom: 7},
+		{name: "true value", custom: true},
+		{name: "null value", custom: nil},
+		{name: "array value", custom: []any{1, "a"}},
+		{name: "object value", custom: map[string]any{"a": 1}},
+		{name: "deeply shared value", custom: hostileValue()},
 	}
 
 	for _, tt := range tests {
-		for _, reserved := range []string{"key", "targetingKey", "anonymous"} {
+		for _, reserved := range []string{evalcore.KeyAttribute, evalcore.TargetingKeyAttribute, evalcore.AnonymousAttribute} {
 			t.Run(tt.name+"/"+reserved, func(t *testing.T) {
 				t.Parallel()
 
 				for i := range rules {
-					if reserved == "anonymous" && i == len(rules)-1 {
+					if reserved == evalcore.AnonymousAttribute && i == len(rules)-1 {
 						// a custom "anonymous" is the anonymous status of the context itself
 						continue
 					}
