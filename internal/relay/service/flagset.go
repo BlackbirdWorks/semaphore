@@ -140,10 +140,6 @@ type EventAcceptor interface {
 	AcceptEventData(event *exporter.FeatureEvent) bool
 	// AcceptTrackingEventData hands a tracking event to the exporters and reports whether it was accepted.
 	AcceptTrackingEventData(event *exporter.TrackingEvent) bool
-	// AcceptEventBatch hands the events (feature and tracking) of one request to the exporters with one hand-off. It
-	// sets every event it did not accept to nil in the slice and returns the number it accepted. The caller does not
-	// change the slice afterwards.
-	AcceptEventBatch(batch []exporter.ExportableEvent) int
 }
 
 // FlagChanger is a [FlagSet] that keeps the hashes of its flags: the flag change endpoint answers with them and never

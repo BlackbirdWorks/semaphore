@@ -122,12 +122,6 @@ func (r *Runtime) Collect(event Event) bool { return r.Dispatcher.Collect(event)
 // CollectClient hands an event that a client chose in every field to the exporters, see [Dispatcher.CollectClient].
 func (r *Runtime) CollectClient(event Event) bool { return r.Dispatcher.CollectClient(event) }
 
-// CollectClientBatch hands the events of one request that a client chose in every field to the exporters with one
-// hand-off, see [Dispatcher.CollectClientBatch].
-func (r *Runtime) CollectClientBatch(batch []Event) int {
-	return r.Dispatcher.CollectClientBatch(batch)
-}
-
 // DropNotPublic counts events of a caller without a key that were refused for a flag that is not public.
 func (r *Runtime) DropNotPublic(count int) { r.Dispatcher.DropNotPublic(count) }
 

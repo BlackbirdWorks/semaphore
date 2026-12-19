@@ -402,22 +402,6 @@ type capped struct {
 
 func (c *capped) CollectClient(event events.Event) bool { return c.Collect(event) }
 
-// CollectClientBatch is the batch hand-off of the embedded core taking the events the way CollectClient does: this
-// source decides what its exporters accept.
-func (c *capped) CollectClientBatch(batch []events.Event) int {
-	taken := 0
-
-	for i, event := range batch {
-		if c.CollectClient(event) {
-			taken++
-		} else {
-			batch[i] = nil
-		}
-	}
-
-	return taken
-}
-
 func (c *capped) Collect(events.Event) bool {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -542,13 +526,12 @@ type refreshSource struct {
 	result relaycore.RefreshResult
 }
 
-func (s *refreshSource) Holder() *flagruntime.Holder         { return s.holder }
-func (*refreshSource) Evaluator() *flagruntime.Evaluator     { return nil }
-func (*refreshSource) Status() relaycore.Status              { return relaycore.Status{} }
-func (*refreshSource) Collect(events.Event) bool             { return false }
-func (*refreshSource) CollectClient(events.Event) bool       { return false }
-func (*refreshSource) CollectClientBatch([]events.Event) int { return 0 }
-func (*refreshSource) DropNotPublic(int)                     {}
+func (s *refreshSource) Holder() *flagruntime.Holder     { return s.holder }
+func (*refreshSource) Evaluator() *flagruntime.Evaluator { return nil }
+func (*refreshSource) Status() relaycore.Status          { return relaycore.Status{} }
+func (*refreshSource) Collect(events.Event) bool         { return false }
+func (*refreshSource) CollectClient(events.Event) bool   { return false }
+func (*refreshSource) DropNotPublic(int)                 {}
 func (s *refreshSource) Refresh(context.Context) (relaycore.RefreshResult, error) {
 	return s.result, s.err
 }

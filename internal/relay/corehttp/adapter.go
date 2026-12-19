@@ -47,9 +47,6 @@ type Source interface {
 	Collect(event events.Event) bool
 	// CollectClient hands an event that a client chose in every field (the data collector) to the exporters.
 	CollectClient(event events.Event) bool
-	// CollectClientBatch hands the events of one request that a client chose in every field to the exporters with one
-	// hand-off. It sets the events it did not take to the zero value in the slice and returns the number it took.
-	CollectClientBatch(batch []events.Event) int
 	// DropNotPublic counts events refused for a flag that is not public.
 	DropNotPublic(count int)
 	// Refresh looks at the sources now.
@@ -64,10 +61,8 @@ type Adapter struct {
 	collect func(events.Event) bool
 	// collectClient is collect for the events of the data collector.
 	collectClient func(events.Event) bool
-	// collectBatch is collectClient for the events of one request with one hand-off.
-	collectBatch func([]events.Event) int
-	drop         func(int)
-	refresh      func(context.Context) (relaycore.RefreshResult, error)
+	drop          func(int)
+	refresh       func(context.Context) (relaycore.RefreshResult, error)
 	// table is the flag set views of the runtime that was last served: a view is made once per flag set, so
 	// resolving a key does not allocate.
 	table atomic.Pointer[viewTable]
@@ -99,7 +94,6 @@ func NewAdapter(src Source) *Adapter {
 		eval:          src.Evaluator(),
 		collect:       src.Collect,
 		collectClient: src.CollectClient,
-		collectBatch:  src.CollectClientBatch,
 		drop:          src.DropNotPublic,
 		refresh:       src.Refresh,
 	}
@@ -521,11 +515,6 @@ func (v *view) CollectEventData(event *exporter.FeatureEvent) {
 // AcceptEventData hands the event to the exporters and reports whether their queue took it.
 func (v *view) AcceptEventData(event *exporter.FeatureEvent) bool {
 	return v.adapter.collectClient(event)
-}
-
-// AcceptEventBatch hands the events of one request to the exporters, see [service.EventAcceptor].
-func (v *view) AcceptEventBatch(batch []exporter.ExportableEvent) int {
-	return v.adapter.collectBatch(batch)
 }
 
 // AcceptTrackingEventData hands the event to the exporters of event type tracking and reports whether their queue took

@@ -538,30 +538,6 @@ func (r *toldSet) AcceptTrackingEventData(event *exporter.TrackingEvent) bool {
 	return true
 }
 
-// AcceptEventBatch takes the events one by one through the single-event methods.
-func (r *toldSet) AcceptEventBatch(batch []exporter.ExportableEvent) int {
-	taken := 0
-
-	for i, event := range batch {
-		var ok bool
-
-		switch event := event.(type) {
-		case *exporter.FeatureEvent:
-			ok = r.AcceptEventData(event)
-		case *exporter.TrackingEvent:
-			ok = r.AcceptTrackingEventData(event)
-		}
-
-		if ok {
-			taken++
-		} else {
-			batch[i] = nil
-		}
-	}
-
-	return taken
-}
-
 // describeCollect is what a body does to the collector: the answer, and the events as the exporters get them, with
 // the type of every value. It is run once for a flag set that tells and is public, once for a plain one.
 func describeCollect(tb testing.TB, body []byte) string {

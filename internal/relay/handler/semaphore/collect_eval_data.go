@@ -9,7 +9,6 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
-	"go.opentelemetry.io/otel/trace"
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
@@ -115,12 +114,13 @@ func (h *CollectEvalData) Handle(ctx context.Context, input *CollectEvalDataInpu
 		return nil, fmt.Errorf("getting the flag set of the evaluation data: %w", httpErr)
 	}
 
-	// total is what became of the events: refused counts the events that did not reach the exporters of a flag set that
-	// tells (the v2 core), the ones that failed conversion and the ones its queue refused. invalid counts the events
-	// that failed conversion and millis the creation dates that were in milliseconds: the request logs them once, never
-	// one line per event (a caller can send any number of them).
-	var total eventCounts
-
+	var counterTracking, counterEvaluation int
+	// notIngested counts the events that did not reach the exporters of a flag set that tells (the v2 core): the
+	// ones that failed conversion and the ones its queue refused.
+	notIngested := 0
+	// invalid counts the events that failed conversion and millis the creation dates that were in milliseconds: the
+	// request logs them once, never one line per event (a caller can send any number of them).
+	invalid, millis := 0, 0
 	tells := flagset.Capabilities().Events != nil
 
 	// the events of a caller are for the flags of its own flag set, whether it is the public one (no key) or one
@@ -128,35 +128,45 @@ func (h *CollectEvalData) Handle(ctx context.Context, input *CollectEvalDataInpu
 	// a tracking event has no flag key to check: it is kept, as for the callers with a key
 	filter := newPublicFilter(flagset)
 
-	// a flag set that takes the events of a request with one hand-off gets them staged in a batch, handed over once
-	staged := newStagedEvents(flagset, len(events))
-
 	for i := range events {
 		// Check if context is cancelled before processing each event, to avoid
 		// long delays on large payloads.
 		select {
 		case <-ctx.Done():
-			return nil, abandonCollect(ctx, span, staged, &total, [2]int{i, len(events)})
+			err := fmt.Errorf("context cancelled after processing %d/%d events: %w",
+				i, len(events), ctx.Err())
+			span.SetAttributes(
+				attribute.Int("processed_tracking", counterTracking),
+				attribute.Int("processed_evaluation", counterEvaluation),
+				attribute.Int("total_events", len(events)),
+			)
+			span.RecordError(err)
+			span.SetStatus(codes.Error, err.Error())
+
+			return nil, err
 		default:
 			// all good, keep going
 		}
 
-		total.add(staged.take(flagset, filter, &events[i], meta, tells))
+		done := collectOne(flagset, filter, &events[i], meta, tells)
+		counterTracking += done.tracked
+		counterEvaluation += done.evaluated
+		notIngested += done.refused
+		invalid += done.invalid
+		millis += done.millis
 	}
 
-	total.add(staged.hand())
-
-	if (total.invalid > 0 || total.millis > 0) && h.logEnabled.On(ctx, slog.LevelDebug) {
+	if (invalid > 0 || millis > 0) && h.logEnabled.On(ctx, slog.LevelDebug) {
 		requestlog.From(ctx).LogAttrs(ctx, slog.LevelDebug, "events of the collector that were not taken as they were",
 			slog.Int("events", len(events)),
-			slog.Int("invalid", total.invalid),
-			slog.Int("creationDateInMilliseconds", total.millis))
+			slog.Int("invalid", invalid),
+			slog.Int("creationDateInMilliseconds", millis))
 	}
 
 	if span.IsRecording() {
 		span.SetAttributes(
-			attribute.Int("collectEventData.trackingCollectionSize", total.tracked),
-			attribute.Int("collectEventData.evaluationCollectionSize", total.evaluated),
+			attribute.Int("collectEventData.trackingCollectionSize", counterTracking),
+			attribute.Int("collectEventData.evaluationCollectionSize", counterEvaluation),
 		)
 	}
 
@@ -165,28 +175,8 @@ func (h *CollectEvalData) Handle(ctx context.Context, input *CollectEvalDataInpu
 	filter.report()
 
 	return &CollectEvalDataOutput{Body: model.CollectEvalDataResponse{
-		IngestedContentCount: len(events) - total.refused,
+		IngestedContentCount: len(events) - notIngested,
 	}}, nil
-}
-
-// abandonCollect ends a request whose context ended after progress[0] of progress[1] events: the events before the
-// one that was reached are taken (the staged ones reach the exporters, as the ones taken one by one did), and the span
-// tells what was processed. total is what became of the events before. It returns the error of the request.
-func abandonCollect(
-	ctx context.Context, span trace.Span, staged *stagedEvents, total *eventCounts, progress [2]int,
-) error {
-	total.add(staged.hand())
-
-	err := fmt.Errorf("context cancelled after processing %d/%d events: %w", progress[0], progress[1], ctx.Err())
-	span.SetAttributes(
-		attribute.Int("processed_tracking", total.tracked),
-		attribute.Int("processed_evaluation", total.evaluated),
-		attribute.Int("total_events", progress[1]),
-	)
-	span.RecordError(err)
-	span.SetStatus(codes.Error, err.Error())
-
-	return err
 }
 
 // eventCounts is what became of one event: one of tracked, evaluated and refused is 1, or none of them when the event
@@ -194,15 +184,6 @@ func abandonCollect(
 // could not be converted, millis is 1 when its creation date was in milliseconds.
 type eventCounts struct {
 	tracked, evaluated, refused, invalid, millis int
-}
-
-// add counts what became of another event.
-func (c *eventCounts) add(other eventCounts) {
-	c.tracked += other.tracked
-	c.evaluated += other.evaluated
-	c.refused += other.refused
-	c.invalid += other.invalid
-	c.millis += other.millis
 }
 
 // collectOne hands one event to the flag set and says what became of it. An event that could not be converted is
@@ -267,97 +248,6 @@ func collectFeature(
 	}
 
 	return eventCounts{evaluated: 1, millis: event.millis}
-}
-
-// stagedEvents are the events of one request that a flag set takes with one hand-off
-// ([service.EventAcceptor.AcceptEventBatch]): the request converts them in order, and hands them over once, so that
-// the queue to the exporters is entered once per request and not once per event. A nil value is a flag set without
-// an event acceptor: its events go one by one.
-type stagedEvents struct {
-	acceptor service.EventAcceptor
-	batch    []exporter.ExportableEvent
-}
-
-// newStagedEvents returns the staging of a request of count events, or nil for a flag set without a batch hand-off.
-func newStagedEvents(flagset service.FlagSet, count int) *stagedEvents {
-	acceptor := flagset.Capabilities().Events
-	if acceptor == nil {
-		return nil
-	}
-
-	return &stagedEvents{acceptor: acceptor, batch: make([]exporter.ExportableEvent, 0, count)}
-}
-
-// take converts the event and says what became of it: it is staged for the hand-off, or (without staging) handed to
-// the flag set at once by [collectOne].
-func (st *stagedEvents) take(
-	flagset service.FlagSet, filter *publicFilter, event *collectedEvent,
-	meta exporter.FeatureEventMetadata, tells bool,
-) eventCounts {
-	if st == nil {
-		return collectOne(flagset, filter, event, meta, tells)
-	}
-
-	return st.stage(filter, event, meta)
-}
-
-// stage converts the event like [collectOne] does and keeps it for the hand-off. The flag set tells (it accepts
-// events one by one in the same way), so an event that could not be converted counts as not ingested.
-func (st *stagedEvents) stage(
-	filter *publicFilter, event *collectedEvent, meta exporter.FeatureEventMetadata,
-) eventCounts {
-	if event.isTracking {
-		if event.tracking == nil {
-			return eventCounts{refused: 1, invalid: 1}
-		}
-
-		st.batch = append(st.batch, event.tracking)
-
-		return eventCounts{millis: event.millis}
-	}
-
-	if filter.refuses(event.flagKey) {
-		return eventCounts{refused: 1}
-	}
-
-	if event.feature == nil {
-		return eventCounts{refused: 1, invalid: 1}
-	}
-
-	if meta != nil {
-		event.feature.Metadata = meta
-	}
-
-	st.batch = append(st.batch, event.feature)
-
-	return eventCounts{millis: event.millis}
-}
-
-// hand gives the staged events to the flag set and counts what became of them: tracked and evaluated are the ones it
-// accepted, by kind, refused the ones it did not. It works on a nil value too, which holds nothing.
-func (st *stagedEvents) hand() eventCounts {
-	var out eventCounts
-
-	if st == nil || len(st.batch) == 0 {
-		return out
-	}
-
-	st.acceptor.AcceptEventBatch(st.batch)
-
-	for _, event := range st.batch {
-		switch event.(type) {
-		case *exporter.TrackingEvent:
-			out.tracked++
-		case *exporter.FeatureEvent:
-			out.evaluated++
-		default:
-			out.refused++
-		}
-	}
-
-	st.batch = nil // the dispatcher owns the slice from the hand-off
-
-	return out
 }
 
 func boolToInt(b bool) int {
