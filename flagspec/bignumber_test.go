@@ -53,12 +53,12 @@ func TestNumbersBeyondInt64(t *testing.T) {
 		},
 		{name: "json 2^53+1", format: flagspec.FormatJSON, number: "9007199254740993", want: 9007199254740993},
 		// GO Feature Flag reads an integer beyond 64 bits as the nearest float64 (issue #760)
-		{name: "yaml 2^64", format: flagspec.FormatYAML, number: "18446744073709551616", want: 18446744073709551616.0},
-		{name: "json 2^64", format: flagspec.FormatJSON, number: "18446744073709551616", want: 18446744073709551616.0},
-		{name: "yaml below int64", format: flagspec.FormatYAML, number: "-9223372036854775809", want: -9223372036854775808.0},
-		{name: "json below int64", format: flagspec.FormatJSON, number: "-9223372036854775809", want: -9223372036854775808.0},
-		{name: "yaml 30 digits", format: flagspec.FormatYAML, number: "123456789012345678901234567890", want: 1.2345678901234568e29},
-		{name: "json 30 digits", format: flagspec.FormatJSON, number: "123456789012345678901234567890", want: 1.2345678901234568e29},
+		{name: "yaml 2^64", format: flagspec.FormatYAML, number: aboveUint64, want: 18446744073709551616.0},
+		{name: "json 2^64", format: flagspec.FormatJSON, number: aboveUint64, want: 18446744073709551616.0},
+		{name: "yaml below int64", format: flagspec.FormatYAML, number: belowInt64, want: -9223372036854775808.0},
+		{name: "json below int64", format: flagspec.FormatJSON, number: belowInt64, want: -9223372036854775808.0},
+		{name: "yaml 30 digits", format: flagspec.FormatYAML, number: thirtyDigitsN, want: 1.2345678901234568e29},
+		{name: "json 30 digits", format: flagspec.FormatJSON, number: thirtyDigitsN, want: 1.2345678901234568e29},
 	}
 
 	for _, test := range tests {

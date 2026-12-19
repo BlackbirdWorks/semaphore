@@ -9,6 +9,12 @@ import (
 	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
+const (
+	aboveUint64   = "18446744073709551616"
+	belowInt64    = "-9223372036854775809"
+	thirtyDigitsN = "123456789012345678901234567890"
+)
+
 // TestBigIntegersInEveryPosition reads an integer that no 64 bit type holds in a variation value, in a metadata value
 // and in the percentage of a rule, as GO Feature Flag reads it: the nearest float64, and the other flags of the file
 // load too (issue #760).
@@ -20,9 +26,9 @@ func TestBigIntegersInEveryPosition(t *testing.T) {
 		digits string
 		want   float64
 	}{
-		{"above uint64", "18446744073709551616", 18446744073709551616.0},
-		{"below int64", "-9223372036854775809", -9223372036854775808.0},
-		{"thirty digits", "123456789012345678901234567890", 1.2345678901234568e29},
+		{"above uint64", aboveUint64, 18446744073709551616.0},
+		{"below int64", belowInt64, -9223372036854775808.0},
+		{"thirty digits", thirtyDigitsN, 1.2345678901234568e29},
 	}
 
 	for _, number := range numbers {

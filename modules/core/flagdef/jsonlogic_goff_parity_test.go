@@ -16,9 +16,9 @@ func TestJSONLogicArithmeticMatchesGOFF(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		custom map[string]any
 		name   string
 		query  string
-		custom map[string]any
 		want   bool
 	}{
 		{
