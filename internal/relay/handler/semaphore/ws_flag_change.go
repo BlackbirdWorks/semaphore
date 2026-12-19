@@ -408,7 +408,7 @@ func (f *WSFlagChange) pingPongLoop(ctx context.Context, conn *threadSafeConn) {
 }
 
 // ping sends one ping; it returns [poller.ErrStop] when the loop is over.
-func (f *WSFlagChange) ping(ctx context.Context, conn *threadSafeConn) error {
+func (*WSFlagChange) ping(ctx context.Context, conn *threadSafeConn) error {
 	// a tick that is ready when the request ends must not win against the end of it: the stream is over
 	if ctx.Err() != nil {
 		requestlog.From(ctx).DebugContext(ctx, "stopping ping pong loop")

@@ -31,8 +31,8 @@ const minOffset = int64(math.MinInt64)
 type memoryEventStore[T ExportableEvent] struct {
 	// consumers is a map of consumers with their name as key
 	consumers map[string]*consumer
-	// stopCleaning stops the periodic cleaning goroutine
-	stopCleaning context.CancelFunc
+	// stopPeriodicCleaning is a channel to stop the periodic cleaning goroutine
+	stopPeriodicCleaning chan struct{}
 	// sizer gives the size of an event, for the byte limit of the consumers; nil when no consumer has one.
 	sizer func(T) int
 	// onDrop is called (outside of the lock) with the total number of dropped events, each time
@@ -57,7 +57,7 @@ type memoryEventStore[T ExportableEvent] struct {
 	dropped atomic.Int64
 	// mutex to protect the events and consumers
 	mutex sync.RWMutex
-	// stopOnce guarantees that we stop the cleaning only once, Stop() is reachable
+	// stopOnce guarantees that we close stopPeriodicCleaning only once, Stop() is reachable
 	// from the exporter manager and directly from the tests.
 	stopOnce sync.Once
 	// cleaner joins the goroutine of the periodic cleaning: it only takes the lock of the store, which nobody holds
@@ -95,8 +95,6 @@ func NewEventStoreWithLimit[T ExportableEvent](
 func NewEventStoreWithByteLimit[T ExportableEvent](
 	cleanQueueInterval time.Duration, maxEvents, maxBytes int64, onDrop func(totalDropped int64),
 ) EventStore[T] {
-	ctx, cancel := context.WithCancel(context.Background())
-
 	store := &memoryEventStore[T]{
 		maxEvents:            maxEvents,
 		maxBytes:             maxBytes,
@@ -104,11 +102,11 @@ func NewEventStoreWithByteLimit[T ExportableEvent](
 		events:               make([]EventStoreItem[T], 0),
 		mutex:                sync.RWMutex{},
 		lastOffset:           minOffset,
-		stopCleaning:         cancel,
+		stopPeriodicCleaning: make(chan struct{}),
 		cleanQueueInterval:   cleanQueueInterval,
 		consumers:            make(map[string]*consumer),
 	}
-	store.cleaner.Go(func() { store.periodicCleanQueue(ctx) })
+	store.cleaner.Go(store.periodicCleanQueue)
 
 	return store
 }
@@ -920,13 +918,22 @@ func (e *memoryEventStore[T]) cleanQueueLocked() {
 }
 
 // periodicCleanQueue periodically cleans the queue.
-func (e *memoryEventStore[T]) periodicCleanQueue(ctx context.Context) {
+func (e *memoryEventStore[T]) periodicCleanQueue() {
 	// Fixed-period queue purge on the ticker of pkgs/poller (no jitter, no backoff), first purge after one interval;
-	// it ends when Stop cancels ctx, and a panicking purge is logged and the loop goes on.
+	// it ends when Stop closes stopPeriodicCleaning (the wake of the loop), and a panicking purge is logged and the
+	// loop goes on.
 	ticks, stopTicks := poller.NewTicker(e.cleanQueueInterval)
 	defer stopTicks()
 
-	_ = poller.Run(ctx, &poller.Config{Ticks: ticks}, func(context.Context) error {
+	cfg := &poller.Config{Ticks: ticks, Wake: e.stopPeriodicCleaning}
+
+	_ = poller.Run(context.Background(), cfg, func(context.Context) error {
+		select {
+		case <-e.stopPeriodicCleaning:
+			return poller.ErrStop
+		default:
+		}
+
 		e.purgeQueue()
 
 		return nil
@@ -937,7 +944,7 @@ func (e *memoryEventStore[T]) periodicCleanQueue(ctx context.Context) {
 // It is safe to call it several times.
 func (e *memoryEventStore[T]) Stop() {
 	e.stopOnce.Do(func() {
-		e.stopCleaning()
+		close(e.stopPeriodicCleaning)
 	})
 
 	e.cleaner.Wait()

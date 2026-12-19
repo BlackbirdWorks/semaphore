@@ -74,7 +74,7 @@ type SSEBroker struct {
 	jitter        func() float64
 	anonymous     map[*anonymousClient]struct{}
 	keyed         map[*keyedClient]struct{}
-	stop          context.CancelFunc
+	done          chan struct{}
 	now           func() time.Time
 	base          time.Time // the reading of now when the broker was made: the pace of the warn line counts from it
 	activeStreams map[string]int
@@ -92,13 +92,13 @@ type SSEBroker struct {
 	resumeLine      logPace
 	closeOnce       sync.Once
 	muActiveStreams sync.Mutex
+	// heartbeatInterval is the period of the heartbeat; 0 means there is none.
+	heartbeatInterval time.Duration
 }
 
 // NewSSEBroker creates a new SSEService.
 func NewSSEBroker(opts ...Option) *SSEBroker {
 	cfg := newOptions(opts...)
-
-	ctx, cancel := context.WithCancel(logctx.With(context.Background(), cfg.log))
 
 	svc := &SSEBroker{
 		hub:           newSSEHub(),
@@ -112,12 +112,13 @@ func NewSSEBroker(opts ...Option) *SSEBroker {
 		writeTimeout:  cfg.writeTimeout,
 		now:           cfg.now,
 		base:          cfg.now(),
-		stop:          cancel,
+		done:          make(chan struct{}),
 		log:           cfg.log,
 		limiter:       cfg.limiter,
 	}
 	if interval := cfg.sseHeartbeatInterval; interval > 0 {
-		svc.heartbeats.Go(func() { svc.sendHeartbeats(ctx, interval) })
+		svc.heartbeatInterval = interval
+		svc.heartbeats.Go(svc.sendHeartbeats)
 	}
 
 	return svc
@@ -449,7 +450,7 @@ func (s *SSEBroker) SetOnSubscribe(fn func(streamID string)) {
 
 // Close closes all the SSE streams.
 func (s *SSEBroker) Close(ctx context.Context) error {
-	s.closeOnce.Do(func() { s.stop() })
+	s.closeOnce.Do(func() { close(s.done) })
 	s.hub.close()
 
 	err := s.heartbeats.Wait(ctx)
@@ -703,13 +704,21 @@ func (s *SSEBroker) trackStream(streamID string, delta int) {
 
 // sendHeartbeats periodically sends an SSE comment on every stream with connected clients,
 // so that proxies and load balancers do not close the connections while no flag changes.
-func (s *SSEBroker) sendHeartbeats(ctx context.Context, interval time.Duration) {
+func (s *SSEBroker) sendHeartbeats() {
 	// The heartbeat fires every interval (no jitter, no backoff, first one after an interval) and ends when Close
-	// cancels ctx; a panicking heartbeat is logged and the loop goes on.
-	ticks, stopTicks := poller.NewTicker(interval)
+	// closes s.done (the wake of the loop); a panicking heartbeat is logged and the loop goes on.
+	ticks, stopTicks := poller.NewTicker(s.heartbeatInterval)
 	defer stopTicks()
 
-	_ = poller.Run(ctx, &poller.Config{Ticks: ticks}, func(context.Context) error {
+	ctx := logctx.With(context.Background(), s.log)
+
+	_ = poller.Run(ctx, &poller.Config{Ticks: ticks, Wake: s.done}, func(context.Context) error {
+		select {
+		case <-s.done:
+			return poller.ErrStop
+		default:
+		}
+
 		s.hub.heartbeat()
 
 		return nil

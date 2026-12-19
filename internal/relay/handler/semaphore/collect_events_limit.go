@@ -129,7 +129,6 @@ func (b *Events) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	return nil
 }
 
-
 // minEvents is the number of events the list of a request has room for at first.
 const minEvents = 64
 
@@ -609,7 +608,7 @@ type CollectEvalDataRequest struct {
 	Events Events                        `json:"events"`
 }
 
-// readValue reads the value of a feature event. A string, a boolean and null are read as tokens; a number, an object
+// readValue reads the value of a feature event. A string and a boolean are read as tokens; null, a number, an object
 // and a list go through the default decoding, whose rules for them (the range of a number, the repeated names of an
 // object) are not repeated here.
 func readValue(dec *jsontext.Decoder) (any, error) {
@@ -628,13 +627,6 @@ func readValue(dec *jsontext.Decoder) (any, error) {
 		}
 
 		return token.Bool(), nil
-	case 'n':
-		_, err := dec.ReadToken()
-		if err != nil {
-			return nil, &jsonkit.DecoderError{Err: err}
-		}
-
-		return nil, nil
 	}
 
 	var value any

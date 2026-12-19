@@ -71,8 +71,7 @@ func (c Config) FlushDeadline() time.Duration {
 type DataExporter[T ExportableEvent] struct {
 	eventStore EventStore[T]
 	logger     *slog.Logger
-	// stopLoop ends the periodic flush loop (under mu: set by Start, called by Stop).
-	stopLoop context.CancelFunc
+	daemonChan chan struct{}
 	consumerID string
 	// flights are the flushes in progress: Stop cancels them when its context ends.
 	flights flights
@@ -107,6 +106,7 @@ func NewDataExporter[T ExportableEvent](exporter Config, consumerID string,
 	}
 
 	return &DataExporter[T]{
+		daemonChan: make(chan struct{}),
 		consumerID: consumerID,
 		eventStore: eventStore,
 		logger:     logctx.Component(nilguard.LoggerOrDiscard(logger), componentExporter),
@@ -132,16 +132,11 @@ func (d *DataExporter[T]) Start() {
 
 	d.worker.Add()
 	d.running.Store(true)
-
-	loopCtx, stopLoop := context.WithCancel(context.Background())
-	d.stopLoop = stopLoop
 	d.mu.Unlock()
-
-	defer stopLoop()
 
 	// the ticker belongs to the loop: a consumer that is never started holds none
 	// Fixed-period flush loop on the ticker of pkgs/poller (no jitter, no backoff, first flush after one interval);
-	// it ends when Stop cancels the loop context, and a panicking flush is logged and the loop goes on.
+	// it ends when Stop closes daemonChan (the wake of the loop), and a panicking flush is logged and the loop goes on.
 	ticks, stopTicks := poller.NewTicker(d.exporter.FlushInterval)
 	defer stopTicks()
 
@@ -150,14 +145,18 @@ func (d *DataExporter[T]) Start() {
 		d.worker.Done()
 	}()
 
-	_ = poller.Run(loopCtx, &poller.Config{Ticks: ticks}, func(context.Context) error {
+	cfg := &poller.Config{Ticks: ticks, Wake: d.daemonChan}
+
+	_ = poller.Run(context.Background(), cfg, func(ctx context.Context) error {
 		// a tick that was buffered before Stop must not start a flush after it
-		if loopCtx.Err() != nil {
+		select {
+		case <-d.daemonChan:
 			return poller.ErrStop
+		default:
 		}
 
 		// the periodic flush has no caller: the abort of Stop cancels it through the flights
-		d.Flush(logctx.With(context.Background(), d.logger))
+		d.Flush(logctx.With(ctx, d.logger))
 
 		return nil
 	})
@@ -177,12 +176,9 @@ func (d *DataExporter[T]) Stop(ctx context.Context) error {
 	d.stopOnce.Do(func() {
 		d.mu.Lock()
 		d.stopped = true
-		stopLoop := d.stopLoop
 		d.mu.Unlock()
 
-		if stopLoop != nil {
-			stopLoop()
-		}
+		close(d.daemonChan)
 	})
 
 	if d.running.Load() {
