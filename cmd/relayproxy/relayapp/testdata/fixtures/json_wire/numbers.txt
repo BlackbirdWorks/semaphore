@@ -895,7 +895,7 @@ Content-Type: application/json
 Etag: 
 Cache-Control: 
 
-{"version":"","errors":[{"flag":"","message":"the relay refuses the file: flagspec: invalid document: f.variations.v: must have a value of a supported type, not null"}],"valid":false}
+{"version":"","errors":[{"flag":"f","message":"the relay refuses the file: flagspec: invalid document: f.variations.v: must have a value of a supported type, not null"}],"valid":false}
 
 ----
 POST /admin/v1/flags/validate

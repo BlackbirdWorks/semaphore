@@ -112,6 +112,11 @@ func checkUint64Row(t *testing.T, mime, ext, text, want string) {
 		assert.Contains(t, rig.stderr.String(), file)
 	}
 
+	// the operator is told which flag holds the refused value (a TOML file is refused by its reader, with no flag)
+	if !wantServed && ext != extTOML {
+		assert.Contains(t, vbody, `"flag":"big"`)
+	}
+
 	if wantServed {
 		assert.Contains(t, body, `"value":`+want+",")
 	}

@@ -10,6 +10,7 @@ import (
 
 	"go.opentelemetry.io/otel/attribute"
 
+	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/flagspec/flagcheck"
 	"github.com/blackbirdworks/semaphore/flagspec/flagfile"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
@@ -123,7 +124,15 @@ func loaderErrors(data []byte, format string, found int) []FlagValidationError {
 		return nil
 	}
 
-	return []FlagValidationError{{Message: err.Error()}}
+	// the flag that holds the refused value is named by the problem of the check
+	flag := ""
+
+	invalid, ok := errors.AsType[*flagspec.ValidationError](err)
+	if ok && len(invalid.Problems) > 0 {
+		flag = invalid.Problems[0].Name
+	}
+
+	return []FlagValidationError{{Flag: flag, Message: err.Error()}}
 }
 
 // validate runs the validation and returns the outcome used for the metric alongside the handler error.
