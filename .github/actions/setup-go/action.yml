@@ -14,6 +14,14 @@ inputs:
     required: false
     default: "true"
 
+  rolling-cache:
+    description: >-
+      Name of a rolling cache for the module and build caches. Empty: use the setup-go cache, which is keyed by go.sum
+      only, is saved once per key and then never refreshed. Set: the cache is restored from the newest entry of that
+      name and saved again on every run on main, so it follows the source and holds this job's own compile output.
+    required: false
+    default: ""
+
 runs:
   using: composite
   steps:
@@ -37,11 +45,35 @@ runs:
       with:
         go-version-file: go.mod
         check-latest: true
-        cache: ${{ inputs.cache }}
+        cache: ${{ inputs.cache == 'true' && inputs.rolling-cache == '' }}
         # tools/lint/go.sum pins golangci-lint, which `task lint` builds: its packages join the same cache key.
         cache-dependency-path: |
           go.sum
           tools/lint/go.sum
+
+    - name: Restore the rolling Go caches
+      if: ${{ inputs.rolling-cache != '' && github.ref != 'refs/heads/main' }}
+      uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/go/pkg/mod
+          ${{ env.GOCACHE }}
+        key: go-${{ inputs.rolling-cache }}-${{ runner.os }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+        restore-keys: |
+          go-${{ inputs.rolling-cache }}-${{ runner.os }}-${{ hashFiles('go.sum') }}-
+          go-${{ inputs.rolling-cache }}-${{ runner.os }}-
+
+    - name: Restore and save the rolling Go caches (main saves a fresh entry at the end of the job)
+      if: ${{ inputs.rolling-cache != '' && github.ref == 'refs/heads/main' }}
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      with:
+        path: |
+          ~/go/pkg/mod
+          ${{ env.GOCACHE }}
+        key: go-${{ inputs.rolling-cache }}-${{ runner.os }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+        restore-keys: |
+          go-${{ inputs.rolling-cache }}-${{ runner.os }}-${{ hashFiles('go.sum') }}-
+          go-${{ inputs.rolling-cache }}-${{ runner.os }}-
 
     - name: Install go-task
       shell: bash

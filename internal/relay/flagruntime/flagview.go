@@ -4,12 +4,12 @@ import (
 	"bytes"
 	jsonv2 "encoding/json/v2"
 	"fmt"
+	"hash/fnv"
 	"maps"
 	"slices"
 	"strconv"
 	"sync"
 
-	"github.com/blackbirdworks/semaphore/modules/core/evalcore"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
@@ -114,51 +114,71 @@ func computeChange(flags map[string]*flagdef.InternalFlag, sigs map[string]uint6
 	keys := slices.Sorted(maps.Keys(flags))
 
 	var (
-		table  bytes.Buffer
-		hashes = make(map[string]uint32, len(keys))
-		sums   = make(map[string]uint64, len(keys))
-		plain  = make(map[string]uint64, len(keys))
+		// the table is hashed as it is written: no buffer holds the whole document
+		table    = fnv.New32a()
+		flagSum  = fnv.New32a()
+		flagSum2 = fnv.New64a()
+		flagBuf  bytes.Buffer
+		keyBuf   bytes.Buffer
+		scratch  []byte
+		hashes   = make(map[string]uint32, len(keys))
+		sums     = make(map[string]uint64, len(keys))
+		plain    = make(map[string]uint64, len(keys))
 	)
 
-	_ = table.WriteByte('{')
+	_, _ = table.Write([]byte{'{'})
 
 	for idx, key := range keys {
-		flagJSON, err := jsonv2.Marshal(flags[key], jsonkit.Wire())
+		flagBuf.Reset()
+		keyBuf.Reset()
+
+		err := jsonv2.MarshalWrite(&flagBuf, flags[key], jsonkit.Wire())
 		if err != nil {
 			return &changeMemo{err: fmt.Errorf("encoding the flag %q: %w", key, err)}
 		}
 
-		keyJSON, err := jsonv2.Marshal(key, jsonkit.Wire())
+		err = jsonv2.MarshalWrite(&keyBuf, key, jsonkit.Wire())
 		if err != nil {
 			return &changeMemo{err: fmt.Errorf("encoding the flag key %q: %w", key, err)}
 		}
 
+		flagJSON := flagBuf.Bytes()
+
 		if idx > 0 {
-			_ = table.WriteByte(',')
+			_, _ = table.Write([]byte{','})
 		}
 
-		_, _ = table.Write(keyJSON)
-		_ = table.WriteByte(':')
+		_, _ = table.Write(keyBuf.Bytes())
+		_, _ = table.Write([]byte{':'})
 		_, _ = table.Write(flagJSON)
 
-		hashes[key] = evalcore.HashBytes(flagJSON)
-		sums[key] = hashBytes(flagJSON)
+		flagSum.Reset()
+		flagSum2.Reset()
+
+		_, _ = flagSum.Write(flagJSON)
+		_, _ = flagSum2.Write(flagJSON)
+
+		hashes[key] = flagSum.Sum32()
+		sums[key] = flagSum2.Sum64()
 		plain[key] = sums[key]
 
 		if sig, ok := sigs[key]; ok {
 			// the flag uses segments: its hash changes with the members of those segments
-			hashes[key] = evalcore.Hash(string(flagJSON) + "#" + strconv.FormatUint(sig, 16))
+			scratch = strconv.AppendUint(append(scratch[:0], '#'), sig, hexBase)
+			_, _ = flagSum.Write(scratch)
+			hashes[key] = flagSum.Sum32()
 			sums[key] = mixUint(sums[key], sig)
 		}
 	}
 
-	_ = table.WriteByte('}')
+	_, _ = table.Write([]byte{'}'})
 
 	if len(sigs) > 0 {
-		_, _ = table.WriteString("#" + strconv.FormatUint(sigsHash(sigs), 16))
+		scratch = strconv.AppendUint(append(scratch[:0], '#'), sigsHash(sigs), hexBase)
+		_, _ = table.Write(scratch)
 	}
 
-	change := FlagChange{Hash: evalcore.HashBytes(table.Bytes()), Flags: hashes}
+	change := FlagChange{Hash: table.Sum32(), Flags: hashes}
 
 	return &changeMemo{change: change, sums: sums, plain: plain}
 }

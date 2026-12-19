@@ -130,26 +130,62 @@ func (c *Manager) UpdateCache(
 	seq := c.seq
 	c.mutex.Unlock()
 
-	// the copies of the flags are for the notification and for the file: a reload that does neither makes none
-	if !notifyChanges && c.persistentFlagConfigurationFile == "" {
+	// the notification and the file are the only readers of the reload: a reload that does neither compares and copies
+	// nothing
+	notify := notifyChanges && c.notificationService != nil
+	if !notify && c.persistentFlagConfigurationFile == "" {
 		return
 	}
 
-	newCacheFlags := newCache.All()
-	oldCacheFlags := map[string]flagdef.Flag{}
-	// collect flags for compare (the old cache is immutable, no lock needed).
+	if notify {
+		// the old cache is immutable, so the flags are compared where they are; only the flags that differ are copied,
+		// because a notifier keeps them. The service tells the same diff from the two maps: a flag in both with the
+		// same definition is in neither
+		oldFlags, newFlags := changedFlags(old, newCache)
+
+		c.notificationService.Notify(ctx, oldFlags, newFlags)
+	}
+	// persist the cache on disk: the flags of the new cache are immutable and the file only reads them
+	if c.persistentFlagConfigurationFile != "" {
+		c.persistAsync(ctx, seq, newCache.shared())
+	}
+}
+
+// changedFlags returns, as deep copies, the flags that the reload deleted, added or changed: the old and the new flags
+// that differ in their definition, the old flags that went away and the new flags that came. A flag of both caches with
+// the same definition is in neither map. The old cache can be nil.
+func changedFlags(old, current *InMemoryCache) (map[string]flagdef.Flag, map[string]flagdef.Flag) {
+	oldFlags := map[string]flagdef.Flag{}
+	newFlags := map[string]flagdef.Flag{}
+
 	if old != nil {
-		oldCacheFlags = old.All()
+		for key, before := range old.Flags {
+			after, kept := current.Flags[key]
+			if kept && before.SameDefinition(after) {
+				continue
+			}
+
+			oldFlags[key] = before.DeepCopy()
+
+			if kept {
+				newFlags[key] = after.DeepCopy()
+			}
+		}
 	}
 
-	if notifyChanges && c.notificationService != nil {
-		// notify the changes
-		c.notificationService.Notify(ctx, oldCacheFlags, newCacheFlags)
+	for key, after := range current.Flags {
+		if old == nil {
+			newFlags[key] = after.DeepCopy()
+
+			continue
+		}
+
+		if _, existed := old.Flags[key]; !existed {
+			newFlags[key] = after.DeepCopy()
+		}
 	}
-	// persist the cache on disk
-	if c.persistentFlagConfigurationFile != "" {
-		c.persistAsync(ctx, seq, newCacheFlags)
-	}
+
+	return oldFlags, newFlags
 }
 
 // Close releases the resources of the cache manager.
