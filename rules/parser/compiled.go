@@ -68,9 +68,11 @@ type node struct {
 type compareNode struct {
 	node
 
-	// keyOp is set for a comparison of the targeting key with a string literal by an operator that has an ASCII
-	// answer: the key is then compared as a string, with no box, see evalKey.
-	keyOp *keyCompare
+	// keyOp is the comparison of the targeting key with a string literal by an operator that has an
+	// ASCII answer (the literal is folded): the key is then compared as a string, with no box, see evalKey.
+	// keyOpSet says it is in use; the value is held in the node so that compiling a rule allocates nothing for it.
+	keyOp    StringOperation
+	keyOpSet bool
 
 	// folded is the string literal of the rule, lower-cased once when the rule was compiled: the operations compare
 	// the lower-cased operands. rightOp keeps the literal as it is written, which the debug error shows.
@@ -92,12 +94,6 @@ type compareNode struct {
 	valKind valueKind
 	// opKind says which operation apply belongs to, to make the same operation again, see debugFacts.build.
 	opKind operationKind
-}
-
-// keyCompare is the string comparison of the targeting key with the literal of a rule (lower-cased).
-type keyCompare struct {
-	literal string
-	op      StringOperation
 }
 
 func newCompareNode(kind nodeKind, path []string) *compareNode {
@@ -126,11 +122,11 @@ type evalState struct {
 
 // materialize puts the key into leftOp, when an evaluation left it unboxed: the quirk of a stale left operand that a
 // later term reads is kept as it was.
+//
+//go:noinline
 func (st *evalState) materialize() {
-	if st.leftKey {
-		st.leftOp = st.src.Attribute("key")
-		st.leftKey = false
-	}
+	st.leftOp = st.src.Attribute("key")
+	st.leftKey = false
 }
 
 func (st *evalState) resolve(path []string) {
@@ -144,7 +140,9 @@ func (st *evalState) resolve(path []string) {
 
 		item := st.stack.Top()
 		if item == nil {
-			st.materialize()
+			if st.leftKey {
+				st.materialize()
+			}
 
 			return
 		}
@@ -163,7 +161,9 @@ func (st *evalState) resolve(path []string) {
 	st.stack.Pop()
 
 	if item == nil {
-		st.materialize()
+		if st.leftKey {
+			st.materialize()
+		}
 
 		return
 	}
@@ -338,11 +338,13 @@ func appendList[T any](current any, add []T) []T {
 // pending in the evaluation state and the answer is known from the ASCII bytes. ok is false otherwise: the comparison
 // is then evaluated with the key as a value.
 func (n *compareNode) evalKey(state *evalState) (bool, bool) {
-	if n.keyOp == nil || !state.src.Reserved || state.stack.Len() != 0 || state.rightOp != nil || state.err != nil {
+	if !state.src.Reserved || state.stack.Len() != 0 || state.rightOp != nil || state.err != nil {
 		return false, false
 	}
 
-	result, ok := n.keyOp.op.compareStrings(n.opType, state.src.Key, n.keyOp.literal)
+	literal, _ := n.folded.(string)
+
+	result, ok := n.keyOp.compareStrings(n.opType, state.src.Key, literal)
 	if ok {
 		state.leftKey = true
 	}
@@ -351,8 +353,10 @@ func (n *compareNode) evalKey(state *evalState) (bool, bool) {
 }
 
 func (n *compareNode) evalCompare(state *evalState) bool {
-	if result, ok := n.evalKey(state); ok {
-		return result
+	if n.keyOpSet {
+		if result, ok := n.evalKey(state); ok {
+			return result
+		}
 	}
 
 	state.resolve(n.path)
@@ -1002,7 +1006,8 @@ func (n *compareNode) compileKeyOp(isVersion bool) {
 	switch n.opType {
 	case JsonQueryParserEQ, JsonQueryParserNE, JsonQueryParserSW, JsonQueryParserEW, JsonQueryParserGT,
 		JsonQueryParserLT, JsonQueryParserGE, JsonQueryParserLE:
-		n.keyOp = &keyCompare{op: StringOperation{rhsASCII: isASCII(literal)}, literal: literal}
-		n.keyOp.op.compiled = true
+		n.keyOp = StringOperation{rhsASCII: isASCII(literal)}
+		n.keyOp.compiled = true
+		n.keyOpSet = true
 	}
 }

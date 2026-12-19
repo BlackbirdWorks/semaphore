@@ -58,20 +58,28 @@ func MapSource(m map[string]any) Source { return Source{Attrs: m} }
 // Attribute returns the value of name.
 func (s *Source) Attribute(name string) any {
 	if s.Reserved {
-		switch name {
-		case "anonymous":
-			return s.Anonymous
-		case "key", "targetingKey":
-			if s.Box != nil {
-				return s.Box.get(s.Key)
-			}
+		return s.reservedAttribute(name)
+	}
 
-			if !s.keyBoxed {
-				s.keyBox, s.keyBoxed = s.Key, true
-			}
+	return s.Attrs[name]
+}
 
-			return s.keyBox
+// reservedAttribute is Attribute of a Source whose key and anonymous flag are reserved names. It is a method of its
+// own so that Attribute stays small enough to be inlined.
+func (s *Source) reservedAttribute(name string) any {
+	switch name {
+	case "anonymous":
+		return s.Anonymous
+	case "key", "targetingKey":
+		if s.Box != nil {
+			return s.Box.get(s.Key)
 		}
+
+		if !s.keyBoxed {
+			s.keyBox, s.keyBoxed = s.Key, true
+		}
+
+		return s.keyBox
 	}
 
 	return s.Attrs[name]
