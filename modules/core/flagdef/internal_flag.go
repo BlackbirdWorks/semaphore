@@ -141,24 +141,24 @@ func (f *InternalFlag) Value(
 
 	key, keyError := flag.GetBucketingKeyValue(evaluationCtx)
 	if keyError != nil {
-		return flagContext.DefaultSdkValue, f.failedAnswer(ErrorCodeTargetingKeyMissing, keyError)
+		return flagContext.DefaultSdkValue, f.withEffective(flag, f.failedAnswer(ErrorCodeTargetingKeyMissing, keyError))
 	}
 
 	if flag.IsDisable() || flag.isExperimentationOver(evaluationDate) {
 		metadata, shared := f.baseMetadata()
 
-		return flagContext.DefaultSdkValue, ResolutionDetails{
+		return flagContext.DefaultSdkValue, f.withEffective(flag, ResolutionDetails{
 			Variant:        VariationSDKDefault,
 			Reason:         ReasonDisabled,
 			Cacheable:      f.isCacheable(),
 			Metadata:       metadata,
 			MetadataShared: shared,
-		}
+		})
 	}
 
 	variationSelection, err := flag.selectVariation(svc, flagName, key, evaluationCtx, &flagContext)
 	if err != nil {
-		return flagContext.DefaultSdkValue, flag.failedAnswer(ErrorFlagConfiguration, err)
+		return flagContext.DefaultSdkValue, f.withEffective(flag, flag.failedAnswer(ErrorFlagConfiguration, err))
 	}
 
 	value := flag.GetVariationValue(variationSelection.name)
@@ -179,7 +179,7 @@ func (f *InternalFlag) Value(
 		value = cloneVariationValue(value)
 	}
 
-	return value, ResolutionDetails{
+	return value, f.withEffective(flag, ResolutionDetails{
 		Variant:   variationSelection.name,
 		Reason:    variationSelection.reason,
 		RuleIndex: variationSelection.ruleIndex,
@@ -190,7 +190,29 @@ func (f *InternalFlag) Value(
 		MetadataShared:  shared,
 		MetadataAliased: aliased,
 		SegmentStatus:   variationSelection.segmentStatus,
+	})
+}
+
+// withEffective records on the answer the trackEvents setting and the version that a scheduled step of f overrode, as
+// they are in flag, the flag after the scheduled steps that are due were applied (f when none is). A caller then does
+// not read them from the unscheduled flag. A setting that no step overrode is left out: the flag has it already, and
+// the answer stays as small as before.
+func (f *InternalFlag) withEffective(flag *InternalFlag, d ResolutionDetails) ResolutionDetails {
+	if flag == f {
+		return d
 	}
+
+	if flag.TrackEvents != f.TrackEvents {
+		d.TrackEvents = flag.IsTrackEvents()
+		d.TrackEventsSet = true
+	}
+
+	if flag.Version != f.Version {
+		d.Version = flag.GetVersion()
+		d.VersionSet = true
+	}
+
+	return d
 }
 
 // selectEvaluationReason is choosing which reason has been chosen for the evaluation.

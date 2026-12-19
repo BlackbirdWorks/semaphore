@@ -5,6 +5,9 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/flagspec"
 
 	"github.com/blackbirdworks/semaphore/internal/flagstate"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
@@ -151,6 +154,45 @@ func TestFromFlagEvaluationAt(t *testing.T) {
 				tt.currentFlag,
 			)
 			assert.Equal(t, tt.expected, got)
+		})
+	}
+}
+
+func TestFromFlagEvaluationAt_ScheduledTrackEvents(t *testing.T) {
+	t.Parallel()
+
+	past := time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC)
+	future := time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC)
+
+	tests := []struct {
+		name            string
+		stepAt          time.Time
+		wantTrackEvents bool
+	}{
+		{name: "due step turns trackEvents off", stepAt: past, wantTrackEvents: false},
+		{name: "step not due keeps trackEvents", stepAt: future, wantTrackEvents: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			svc := flagdef.NewService()
+			flg := &flagdef.InternalFlag{
+				Variations:  &map[string]*any{"on": new(any(true))},
+				DefaultRule: &flagdef.Rule{VariationResult: new("on")},
+				TrackEvents: new(true),
+				Scheduled: &[]flagdef.ScheduledStep{{
+					Date:         flagspec.UTCPtr(tt.stepAt),
+					InternalFlag: flagdef.InternalFlag{TrackEvents: new(false)},
+				}},
+			}
+			require.NoError(t, flg.IsValid(svc))
+
+			state := flagstate.FromFlagEvaluationAt(time.Now(), "flag", ffcontext.NewEvaluationContext("user"),
+				flagdef.Context{Service: svc}, flg)
+
+			assert.Equal(t, tt.wantTrackEvents, state.TrackEvents)
 		})
 	}
 }
