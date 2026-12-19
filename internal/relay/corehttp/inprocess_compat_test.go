@@ -14,6 +14,7 @@ import (
 )
 
 const (
+	stringFlagKey     = "string-flag"
 	compatFlagsObject = "flags-compat"
 	compatSegObject   = "people-compat"
 	compatFlagsYAML   = `
@@ -77,8 +78,8 @@ unresolved-segment-flag:
 
 // servedFlag is the part of a flag of the configuration answer that an in-process provider reads to decide.
 type servedFlag struct {
-	Disable  bool           `json:"disable"`
 	Metadata map[string]any `json:"metadata"`
+	Disable  bool           `json:"disable"`
 }
 
 // POST /v1/flag/configuration is read by the in-process providers of GO Feature Flag, which evaluate the flags
@@ -118,8 +119,10 @@ func TestE2E_FlagConfigurationInProcessCompatibility(t *testing.T) {
 		wantReason    string
 		wantFragments []string
 	}{
-		{flag: "bool-flag", wantFragments: []string{`"variations":{"off":false,"on":true}`, `"defaultRule":{"name":"default","variation":"on"}`}},
-		{flag: "string-flag", wantFragments: []string{`"a":"alpha"`, `"b":"beta"`}},
+		{flag: "bool-flag", wantFragments: []string{
+			`"variations":{"off":false,"on":true}`, `"defaultRule":{"name":"default","variation":"on"}`,
+		}},
+		{flag: stringFlagKey, wantFragments: []string{`"a":"alpha"`, `"b":"beta"`}},
 		{flag: "number-flag", wantFragments: []string{`"float":1.5`, `"int":42`}},
 		{flag: "object-flag", wantFragments: []string{`"cfg":{"name":"semaphore","retries":3}`}},
 		{flag: "query-flag", wantFragments: []string{`"targeting":[{"name":"vip","query":"tier eq \"vip\"","variation":"on"}]`}},

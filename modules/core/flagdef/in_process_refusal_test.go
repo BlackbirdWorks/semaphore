@@ -12,9 +12,9 @@ func TestInternalFlag_RefusedInProcess(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name         string
 		metadata     *map[string]any
 		wantMetadata map[string]any
+		name         string
 	}{
 		{
 			name:         "no metadata",
@@ -22,9 +22,9 @@ func TestInternalFlag_RefusedInProcess(t *testing.T) {
 		},
 		{
 			name:     "own metadata is kept",
-			metadata: &map[string]any{"owner": "team"},
+			metadata: &map[string]any{ownerKey: "team"},
 			wantMetadata: map[string]any{
-				"owner": "team", flagdef.MetadataInProcessRefused: "why",
+				ownerKey: "team", flagdef.MetadataInProcessRefused: "why",
 			},
 		},
 	}
@@ -50,5 +50,8 @@ func TestInternalFlag_RefusedInProcess(t *testing.T) {
 func TestSegmentRefusal(t *testing.T) {
 	t.Parallel()
 
-	assert.Equal(t, "the flag uses segments (a, b) and needs remote evaluation", flagdef.SegmentRefusal([]string{"a", "b"}))
+	assert.Equal(t,
+		"the flag uses segments (a, b) and needs remote evaluation",
+		flagdef.SegmentRefusal([]string{"a", "b"}),
+	)
 }
