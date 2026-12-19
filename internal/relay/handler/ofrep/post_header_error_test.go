@@ -15,7 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/model"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
-	"github.com/blackbirdworks/semaphore/testhelpers"
+	"github.com/blackbirdworks/semaphore/testhelpers/failwriter"
 )
 
 // A body write that fails after the status was sent (a write deadline, a broken pipe) ends the response: the handler
@@ -72,7 +72,7 @@ func TestEvaluateCtrl_WriteFailureAfterTheHeader(t *testing.T) {
 				req.Header.Set("X-Api-Key", baseRequest().apiKey)
 			}
 
-			w := testhelpers.NewFailingWriter()
+			w := failwriter.New()
 			helper.Handle(tt.handle(t), false).ServeHTTP(w, req)
 
 			assert.Equal(t, []int{http.StatusOK}, w.Statuses, "one status was written")

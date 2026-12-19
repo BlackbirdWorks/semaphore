@@ -104,6 +104,11 @@ func evaluateFlag[T model.JSONType](
 // int64, a YAML one int and float64, a JSON one float64, and a flag reads as an int or a float64 whichever it is. The
 // zero value, not the default, is asked: an untyped evaluation (T is any) keeps the number as it is.
 func convertNumber[T model.JSONType](value any) any {
+	// a value of the type asked for is returned as it is: converting it would box the number a second time
+	if _, ok := value.(T); ok {
+		return value
+	}
+
 	switch any(*new(T)).(type) {
 	case int:
 		if number, ok := evalcore.AsInt(value); ok {
