@@ -231,9 +231,6 @@ func (h *EvaluateCtrl) BulkEvaluateResolved(w http.ResponseWriter, r *http.Reque
 		return writeJSON(w, http.StatusBadRequest, err)
 	}
 
-	// if no flag is not provided, we evaluate all available flags
-	var response model.OFREPBulkEvaluateSuccessResponse
-
 	ctx, span := h.tracing.Tracer().Start(r.Context(), "AllFlagsState")
 	defer span.End()
 
@@ -271,6 +268,10 @@ func (h *EvaluateCtrl) BulkEvaluateResolved(w http.ResponseWriter, r *http.Reque
 
 		return nil
 	}
+
+	// if no flag is not provided, we evaluate all available flags; the answer of a request that holds the tag is never
+	// built
+	var response model.OFREPBulkEvaluateSuccessResponse
 
 	collect := h.bulkFlags(ctx, flagset, evalCtx, flagList, &response)
 
