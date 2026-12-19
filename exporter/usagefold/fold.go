@@ -111,7 +111,7 @@ func (s *Set) Partition(n int, group func(flagKey string) int) []*Set {
 		}
 
 		if parts[idx] == nil {
-			parts[idx] = &Set{Last: map[string]int64{}, LastExpireAt: s.LastExpireAt}
+			parts[idx] = &Set{Last: make(map[string]int64, len(s.Last)/n+1), LastExpireAt: s.LastExpireAt}
 		}
 
 		parts[idx].Last[key] = last
@@ -160,7 +160,7 @@ func partCounts(held Bucket, n int, group func(flagKey string) int) []map[string
 		}
 
 		if out[idx] == nil {
-			out[idx] = map[string]int64{}
+			out[idx] = make(map[string]int64, len(held.Counts)/n+1)
 		}
 
 		out[idx][key] = count
