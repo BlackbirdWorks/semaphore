@@ -504,3 +504,36 @@ func TestSchedule_FlagConfigurationCarriesTheSchedules(t *testing.T) {
 	assert.Equal(t, "2025-06-15T14:00:00Z", ramp["end"]["date"])
 	assert.InDelta(t, 100, ramp["end"]["percentage"], 0)
 }
+
+// A server with server.allowContextDateTime: false evaluates at its own clock whatever time the request
+// holds, under the name semaphore and under the legacy name gofeatureflag: a client cannot open a scheduled rollout
+// early or bring back an ended experimentation. The answer to a request with a far date is the answer to a request
+// with none.
+func TestSchedule_ClientDateIsIgnoredWhenTheSettingIsOff(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		flag string
+		want string
+	}{
+		{flagStep, valueOldScheduled},
+		{flagRamp, valueOldScheduled},
+		{flagWindow, outcomeDisabled},
+		{flagEnded, outcomeDisabled},
+		{flagStatic, "a"},
+	}
+
+	rig := newV2With(t, &v2Options{flags: scheduleFlags, serverClock: true})
+
+	for _, endpoint := range scheduleEndpoints() {
+		for _, key := range []string{"semaphore", "gofeatureflag"} {
+			for _, tt := range tests {
+				t.Run(endpoint.name+" "+key+" "+tt.flag, func(t *testing.T) {
+					t.Parallel()
+
+					assert.Equal(t, tt.want, endpoint.eval(t, rig, tt.flag, key, instantPlus(1000*time.Hour)))
+				})
+			}
+		}
+	}
+}

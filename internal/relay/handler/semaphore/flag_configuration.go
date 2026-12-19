@@ -27,6 +27,8 @@ type FlagConfigurationAPICtrl struct {
 	flagsetManager service.FlagSetResolver
 	metrics        *metric.Metrics
 	tracing        tracing.Providers
+	// exposeErrors puts the text of a read or decode error in the answer (the debug level).
+	exposeErrors bool
 }
 
 // NewAPIFlagConfiguration returns the controller that serves the flag configuration API.
@@ -37,6 +39,7 @@ func NewAPIFlagConfiguration(
 		flagsetManager: flagsetManager,
 		metrics:        metrics,
 		tracing:        TracingOf(opts),
+		exposeErrors:   ExposeErrorsOf(opts),
 	}
 }
 
@@ -239,7 +242,7 @@ func (h *FlagConfigurationAPICtrl) Handle(
 				Flags:                       nil,
 				EvaluationContextEnrichment: nil,
 				ErrorCode:                   FlagConfigErrorInvalidRequest,
-				ErrorDetails:                fmt.Sprintf("impossible to read request body: %s", err),
+				ErrorDetails:                h.readDetails(err),
 				stored:                      nil,
 			},
 		}, nil
@@ -283,7 +286,7 @@ func (h *FlagConfigurationAPICtrl) Handle(
 				Flags:                       nil,
 				EvaluationContextEnrichment: nil,
 				ErrorCode:                   FlagConfigErrorRetrievingFlags,
-				ErrorDetails:                fmt.Sprintf("impossible to retrieve flag configuration: %s", err),
+				ErrorDetails:                h.retrievalDetails(err),
 				stored:                      nil,
 			},
 		}, nil
@@ -389,4 +392,19 @@ func httpDate(when time.Time) string {
 	}
 
 	return when.UTC().Format(http.TimeFormat)
+}
+
+// retrievalDetails is the errorDetails of a flag configuration that could not be read from the cache: the cause only
+// at the debug level.
+func (h *FlagConfigurationAPICtrl) retrievalDetails(err error) string {
+	if h.exposeErrors {
+		return fmt.Sprintf("impossible to retrieve flag configuration: %s", err)
+	}
+
+	return "impossible to retrieve flag configuration"
+}
+
+// readDetails is the errorDetails of a request body that could not be read: the cause only at the debug level.
+func (h *FlagConfigurationAPICtrl) readDetails(err error) string {
+	return "impossible to read request body: " + helper.ErrorText(err, h.exposeErrors)
 }

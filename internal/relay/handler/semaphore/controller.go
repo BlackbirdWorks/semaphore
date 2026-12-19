@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
+	"strings"
 	"time"
 
 	"github.com/danielgtaylor/huma/v2"
@@ -21,6 +22,33 @@ type options struct {
 	providers tracing.Providers
 	// maxBodyBytes is the largest request body of an evaluation; zero is [helper.DefaultEvaluationMaxBodyBytes].
 	maxBodyBytes int64
+	// exposeErrors puts the text of the errors that name internal values in the answers (the debug level).
+	exposeErrors bool
+	// allowContextDateTime keeps the currentDateTime that a client sends in its context.
+	allowContextDateTime bool
+}
+
+// WithAllowContextDateTime lets the currentDateTime of the context of a request move the clock of its evaluation. Off
+// by default: a caller must not be able to open a scheduled rollout early.
+func WithAllowContextDateTime(allow bool) Option {
+	return func(o *options) { o.allowContextDateTime = allow }
+}
+
+// AllowContextDateTimeOf applies the options and returns whether they keep the currentDateTime of a request.
+func AllowContextDateTimeOf(opts []Option) bool {
+	return optionsOf(opts).allowContextDateTime
+}
+
+// WithExposeErrors sets whether the answers carry the text of the errors of reading the request and of the evaluation
+// (the debug level of the server). It is off by default: the text of a network read or of a bucketing key path is
+// internal.
+func WithExposeErrors(expose bool) Option {
+	return func(o *options) { o.exposeErrors = expose }
+}
+
+// ExposeErrorsOf applies the options and returns whether they expose the text of the errors, false by default.
+func ExposeErrorsOf(opts []Option) bool {
+	return optionsOf(opts).exposeErrors
 }
 
 // WithMaxBodyBytes sets the largest request body of an evaluation route (a body over it is refused with 413 and is not
@@ -76,7 +104,7 @@ func NewRequest(apiKey, contentType string) Request {
 
 // Resolve implements huma.Resolver.
 func (r *Request) Resolve(ctx huma.Context) []error {
-	r.apiKey = helper.APIKeyFromHeaders(ctx.Header)
+	r.apiKey = apiKeyOf(ctx)
 	r.contentType = ctx.Header(protocol.HeaderContentType)
 
 	return nil
@@ -125,4 +153,30 @@ type LevelCheck func(ctx context.Context, level slog.Level) bool
 // On reports whether level is logged.
 func (c LevelCheck) On(ctx context.Context, level slog.Level) bool {
 	return c == nil || c(ctx, level)
+}
+
+// apiKeyOf reads the API key of a huma request with the one rule of the authentication ([helper.ParseAPIKey]), from
+// all the Authorization headers: the first one holds the bearer token of nearly every request, the others are
+// collected only when it does not.
+func apiKeyOf(ctx huma.Context) string {
+	var first [1]string
+
+	first[0] = ctx.Header(protocol.HeaderAuthorization)
+	if _, ok := helper.BearerToken(first[0]); ok {
+		key, _ := helper.ParseAPIKey(ctx.Header(helper.XAPIKeyHeader), first[:])
+
+		return key
+	}
+
+	var values []string
+
+	ctx.EachHeader(func(name, value string) {
+		if strings.EqualFold(name, protocol.HeaderAuthorization) {
+			values = append(values, value)
+		}
+	})
+
+	key, _ := helper.ParseAPIKey(ctx.Header(helper.XAPIKeyHeader), values)
+
+	return key
 }

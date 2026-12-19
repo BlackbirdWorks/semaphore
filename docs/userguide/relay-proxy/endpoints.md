@@ -116,7 +116,7 @@ curl -s -X POST -H "X-API-Key: $SEMAPHORE_ADMIN_KEY" -H 'Content-Type: applicati
 ## Limits
 
 - Without an `ops` listener, ops paths on the main port answer `404`.
-- An admin key does not evaluate flags (it answers `403`), and an API key never opens an admin path.
+- An admin key does not evaluate flags (it answers `401`, as an unknown key does), and an API key never opens an admin path.
 - A flag set key opens one flag set only.
 - Bodies over the limits of `server.validateFlags` and `server.collector` get `413`.
 

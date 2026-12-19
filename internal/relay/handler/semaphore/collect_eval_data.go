@@ -91,9 +91,8 @@ func (h *CollectEvalData) Handle(ctx context.Context, input *CollectEvalDataInpu
 				http.StatusRequestEntityTooLarge, "collectEvalData: "+tooMany.Error()))
 		}
 
-		return nil, fmt.Errorf("binding the evaluation data: %w", helper.NewHTTPError(
-			http.StatusBadRequest,
-			fmt.Sprintf("collectEvalData: invalid input data %v", bindErr)))
+		return nil, fmt.Errorf("binding the evaluation data: %w", helper.WrapHTTPErrorMessage(
+			http.StatusBadRequest, "collectEvalData: invalid input data", bindErr))
 	}
 
 	events, meta := decoded.Events.items, decoded.Meta
@@ -124,8 +123,9 @@ func (h *CollectEvalData) Handle(ctx context.Context, input *CollectEvalDataInpu
 
 	tells := flagset.Capabilities().Events != nil
 
-	// a caller without a key is a caller of the public flags only: its events are for these flags, the others are
-	// dropped and counted, and the answer is the same whether a flag exists or not
+	// the events of a caller are for the flags of its own flag set, whether it is the public one (no key) or one
+	// that its key names: the others are dropped and counted, and the answer is the same whether a flag exists or not.
+	// a tracking event has no flag key to check: it is kept, as for the callers with a key
 	filter := newPublicFilter(flagset)
 
 	// a flag set that takes the events of a request with one hand-off gets them staged in a batch, handed over once
@@ -222,8 +222,8 @@ func collectOne(
 	return collectFeature(flagset, event, meta, tells)
 }
 
-// collectTracking hands a tracking event to the flag set. The caller needs no key of its own: a caller without a key
-// is a caller of the public flag set, and a tracking event has no flag key to check against the public flags. A flag
+// collectTracking hands a tracking event to the flag set. A tracking event has no flag key to check against the flags
+// of the flag set, so it is kept. A flag
 // set that tells counts the event as not ingested when it could not be converted or its queue refused it.
 func collectTracking(flagset service.FlagSet, event *collectedEvent, tells bool) eventCounts {
 	if event.tracking == nil {
@@ -396,23 +396,19 @@ func formatCreationDate(input int64) (int64, int) {
 	return input, 0
 }
 
-// publicFilter keeps the events of a caller without a key to the public flags. The zero value, and the filter of a
-// flag set that is not the public one, refuse nothing.
+// publicFilter keeps the events of a caller to the flags of its own flag set: a feature event for a flag that the flag
+// set does not hold is refused, so a caller cannot send events for the flags of another flag set to the exporters that
+// the flag sets share. A tracking event has no flag key and is not held to it. The zero value refuses nothing.
 type publicFilter struct {
 	scope   service.PublicScope
 	refused int
 }
 
 func newPublicFilter(flagset service.FlagSet) *publicFilter {
-	scope := flagset.Capabilities().Public
-	if scope == nil || !scope.IsPublic() {
-		return &publicFilter{scope: nil, refused: 0}
-	}
-
-	return &publicFilter{scope: scope, refused: 0}
+	return &publicFilter{scope: flagset.Capabilities().Public, refused: 0}
 }
 
-// refuses reports whether the event is for a flag that is not public, and counts it.
+// refuses reports whether the event is for a flag that is not one of the flag set, and counts it.
 func (f *publicFilter) refuses(flagKey string) bool {
 	if f.scope == nil || f.scope.HasFlag(flagKey) {
 		return false
