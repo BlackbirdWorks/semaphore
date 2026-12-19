@@ -198,12 +198,13 @@ func TestSSEServiceCloseEndsEveryStream(t *testing.T) {
 		const clients = 50
 
 		for i := range clients {
-			name := resumeStream
 			if i%2 == 1 {
-				name = stream.AnonymousStreamPrefix + resumeStream
+				bubblePublicClient(t, svc, resumeStream, atSnapshot(etagA, 1), "")
+
+				continue
 			}
 
-			bubbleClient(t, svc, name, atSnapshot(etagA, 1), "")
+			bubbleClient(t, svc, resumeStream, atSnapshot(etagA, 1), "")
 		}
 
 		held := bubbleClient(t, svc, resumeStream, atSnapshot(etagA, 1), "")

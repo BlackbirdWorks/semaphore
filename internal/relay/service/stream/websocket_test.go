@@ -1041,14 +1041,22 @@ func TestSSEDisconnectAnonymous(t *testing.T) {
 
 			svc.SetOnSubscribe(func(id string) { subscribed <- id })
 
-			srv := httptest.NewServer(http.HandlerFunc(svc.ServeHTTP))
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if k := r.URL.Query().Get("key"); k != "" {
+					svc.ServeKeyed(w, r, k, func() bool { return true })
+
+					return
+				}
+
+				svc.ServeHTTP(w, r)
+			}))
 			t.Cleanup(srv.Close)
 
-			connect := func(streamID string) *bufio.Scanner {
+			connect := func(streamID, key string) *bufio.Scanner {
 				req, err := http.NewRequestWithContext(
 					t.Context(),
 					http.MethodGet,
-					srv.URL+"?stream="+streamID,
+					srv.URL+"?stream="+streamID+"&key="+key,
 					http.NoBody,
 				)
 				require.NoError(t, err)
@@ -1060,9 +1068,9 @@ func TestSSEDisconnectAnonymous(t *testing.T) {
 				return bufio.NewScanner(resp.Body)
 			}
 
-			connect(stream.AnonymousStreamPrefix + setA)
-			connect(stream.AnonymousStreamPrefix + setB)
-			keyed := connect(setA)
+			connect(setA, "")
+			connect(setB, "")
+			keyed := connect(setA, keyOne)
 
 			for range 3 {
 				select {
@@ -1137,7 +1145,7 @@ func TestSSEDisconnectAnonymousLeavesNoGoroutine(t *testing.T) {
 
 	for range clients {
 		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet,
-			srv.URL+"?stream="+stream.AnonymousStreamPrefix+setA, http.NoBody)
+			srv.URL+"?stream="+setA, http.NoBody)
 		require.NoError(t, err)
 
 		resp, err := testclient.New(t).Do(req)
