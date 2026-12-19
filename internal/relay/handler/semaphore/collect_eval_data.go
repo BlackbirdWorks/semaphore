@@ -90,9 +90,8 @@ func (h *CollectEvalData) Handle(ctx context.Context, input *CollectEvalDataInpu
 				http.StatusRequestEntityTooLarge, "collectEvalData: "+tooMany.Error()))
 		}
 
-		return nil, fmt.Errorf("binding the evaluation data: %w", helper.NewHTTPError(
-			http.StatusBadRequest,
-			fmt.Sprintf("collectEvalData: invalid input data %v", bindErr)))
+		return nil, fmt.Errorf("binding the evaluation data: %w", helper.WrapHTTPErrorMessage(
+			http.StatusBadRequest, "collectEvalData: invalid input data", bindErr))
 	}
 
 	events, meta := decoded.Events.items, decoded.Meta

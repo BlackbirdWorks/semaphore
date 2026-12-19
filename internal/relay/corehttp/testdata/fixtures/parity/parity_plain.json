@@ -1,40 +1,40 @@
 {
   "contexts": {
-    "[000]": "0e2fab9e4bd42428ba25779049a3386d86bdf60616924ca7547a6d514c14e920",
+    "[000]": "05e6c92acef4c341d272ea27b96404d288adf23c6c32ab375c0c8dd334675a59",
     "[001]": "f74cde7d18946ab4148610e320bb4818e3fb8210737d452aa131000c42a4f251",
     "[002]": "bbb1f6ba6b19fc523e3f63dbe977696482518baa302fda94e94093286c13bd9e",
     "[003]": "2ca9679cd19ae4968018035ee8946a9cb96cc0bce491878bae863def7cead41f",
     "[004]": "2e6192001fd32a3b0f837013c1854ff8029a0547491f2a384a200daf8f480811",
-    "[005]": "fafdb47c573feb2e38f1dbd5cc7c72575353bd3697202be7a4b2f73c95736a63",
+    "[005]": "4baa1b8dcbda4ef12865e96400e316361e91c0a0d52bc2aa17b047c7aad0d0f7",
     "[006]": "5c09d0cb8459c77562fdf57e945160e2442ee3a98374f69af46463e728fdc927",
     "[007]": "4d3c740d9fe34d4a4cd204cd29b9963e45f1f67374c7550ce49843991a4e46e7",
     "[008]": "1e8f5a4c0cf6a7fd9dfd7448f3532d111718f234937846964d4ce65722afd7d6",
     "[009]": "eda1fcfd704d6e67031b7421d36023ede64937424aa5ebcf7aa6d4c10b832520",
     "[010]": "cdcb767fbd7538536caf81f15efda6b978048d685f51782e0e575ba1ff9b0424",
     "[011]": "80c7ed061f374e27374c0abada89a6ae7ff5796d1702ca5572bd418a36a7cb84",
-    "[012]": "ecc047aa16454152419be6ba8dc566ab0f6ea8c29e902bedb5d697ee47f6b66b",
+    "[012]": "935b1b09055fdd6f56fe5210d1c6b12c090cae016414ebcbdd81f062358d5edd",
     "[013]": "6329f95d2acc0fb2b8de62f10b0a7460db4206403bfdf6298fe746956d0229fc",
     "[014]": "d1addd801212580363b1ecb662374ae237448d770b5a3d6cf42b4bcb1b183ce6",
     "[015]": "8bf3eb43d44655c82355984cfad6dcba280c502cf3f9eebdcd9f0e6d02c8987c",
     "[016]": "bfa4b10449927ab5f151de4f72f70f093a206af2386b30d79adc9647ce0f5c9c",
-    "[017]": "d87237d7ae13f92d3111a5977a0df828fdab6fc5cf2e1dffdf36619631442bc8",
+    "[017]": "5782926deb092fd5b8074405486db237fb9111942c79f005c7c0f91069c0d08f",
     "[018]": "3baebcfa4e8c8f0ad1f18a8fd63a83644d9bea1e139c06d92bafab01db6719a4",
     "[019]": "a8756111760f0bda2410c5e5fcbdc0b7bb4fa3426f059fee8b9f4e01c349b263",
-    "[020]": "ab02aeb82d538b7af3cc19e6acde84532ff764a3f5237048e4a1a7b59a820947",
+    "[020]": "bd36aff10daf0d90f53c60526afb060f421c8d344f32f8d9aab03df847b0267f",
     "[021]": "b2984704606e037f05cde7b89116208c00cbb35d45af76014274200f1a5217d2",
     "[022]": "f1c466e07ab83cb4f49ab3332eb7c6459edcc35fb1ea38f83beee385ae3a68b1",
     "[023]": "914248730080c6531d197436d209211a3a3e4bf24c9cb81c00f853f15a2e364a",
-    "[024]": "03bc20aced40ae932b642460652a4fbf7096b94d56ee0b35e9d24bded4c591d3",
+    "[024]": "2a4bd0ac77668c7ee6f3a892111e5e2517750d5194e7adfbde4394d731b6cc6f",
     "[025]": "1fb970ef00c45cb8b6188ed91ffb98a47e7f6254890b9445d3595946ab6efc61",
     "[026]": "c7542438d2b48dbd05dacef591153ef45ca314090736446cf2f4b3cfb82dd76c",
     "[027]": "206f99df677d6a80d7dfa27b3df336f8afd47b08e0d4a46db6749ef2300f0071",
-    "[028]": "a086602fda730fd08266ac5bf0b9745a824558c28a37332ec24d24d416ee1464",
+    "[028]": "2ca164dfc3cca4d7b5b6ba3d95104135c554373ad41a55626e482edff0997eb2",
     "[029]": "b33418450f791434fcab26544c388616eafd019e9b57f818173a534541477ad0",
     "[030]": "80b9ed097b6167e6e3b27441b41604a25008055530b3bd4fa54d35c2e25ae49c",
-    "[031]": "ba3e52f1191f504e0fcf7dbfe4327999ace2e9c3e1a3aa1612a5f9b6bd61f521",
+    "[031]": "a86b62d6c0c3e325a16e78e035b1d9b6cf855b31eb94ca97107474e82493db9a",
     "[032]": "be7b4ed210f82797f7de4bda8b5654787d1f3d945f3f98463f4d08fb996b86b1",
     "[033]": "9218f9e79ae7a69abc3b11fa985efe2d12427745af649782b6a9f8645c34f7d7",
-    "[034]": "ac54dc9e6e890db8847462d8541929f12b895276f69364365a31079c2483af48",
+    "[034]": "f55545816c0677c6014a347ff62ae8e69eafe23aecb42f1c864b4cf0cfe75b5c",
     "[035]": "5c36c9390e9b65f1803a5927c15acd5ca3b6ee2574a13e005aa09a95e10b615e",
     "[036]": "7b87e6e287fa8d02b279ae1185847441e802adf44b1ee7aa7c8a98ee96335cb4",
     "[037]": "ac22ef2906715356223a64caeba89dac1f1f6b5d77d646caa1b8676dff6c9a43",
@@ -43,19 +43,19 @@
     "[040]": "14d8644eb9515d01c9cd37a32aabbb959151ac9af8289d662011dfacbb2a1448",
     "[041]": "d8f2e14dfcb608362b83d708498ea2774e99e3a4d4e313a96e2fc6d111da44ff",
     "[042]": "de66c1c2cb5dc8f740bb2fc343c9d31ad3a95dd86c980681290648118f99204a",
-    "[043]": "c40aee128fcfb746ebe4e9419907eee0e4b7aa1cb000942778a94d97e3b72ff7",
+    "[043]": "a56b94a9a9e8684f9361f626bb2ac5da05a844b321bb20c80394809f0f10ae7d",
     "[044]": "c7ebcda8590b1c051875767f40d6d13fb6eb2cda361b4ce9bd82e4bb13a59038",
-    "[045]": "04b6c82dd16592df006b43f3ee1c542993b8591cdde145aea22e73801a9726c5",
+    "[045]": "2b494e3f956f658d4f591fa3d203ddef670f8b3ed2d4165cd260bd3cede485b7",
     "[046]": "3ff04d98f31e421404e8bda4e03fa2668547a4b9fdfbd4124fe1acc663c17caf",
     "[047]": "68fa7d03ae79ae85797574b4d30341f52f1f31591e85d5fa262ece348d34f04f",
-    "[048]": "e77e8101cd33f7fe5802204d1fae078452cfeacea54a50da27235ea0044a4131",
+    "[048]": "e49ea3317152a2c192ed3f38bcefe0700132b307107c86bed3feb803849811bf",
     "[049]": "201a605feae41e2d34c7b45637715e8dc66840ab1b15069192accdc6a04b51a1",
     "[050]": "09266b8796a400a1c4544f4dd463efaa30bae0caa14f6ab66db9d9e5272f9243",
     "[051]": "dcb0e81460b376ec09e0098311133cbb308c804788a348bbd74fd739c91b0d08",
     "[052]": "b18a7844c2fde638db27f53134da7bae01c71d1bb0c00558f403cfd9c218ad76",
     "[053]": "fd5c6a15dd4c6337af82274952a8c4a184aa646c408e20ad7c813051b3c2c2dd",
     "[054]": "f30e4bbcac1ea22cbac5fbcbd6232baf23533466a500b5c75b2a904c5857fc9e",
-    "[055]": "8586fda4bca8bd29200ce4f3a09369f2603ab0b3cf252fe237bc9776372b8fa3",
+    "[055]": "4e6fe32db2e990206ffa1e95c0ad65ab7334a799f708dea71640060de684b46f",
     "[056]": "1a0734136fe1fa44b60325bb48ee3ac74ec71dfcb23fafa0b0c04315d392b51d",
     "[057]": "f7a5cc10ce3c6a3ad9376f80822f3df4e4afce6215ed38186f4375cb5d55ab1e",
     "[058]": "ed3707586cef5e5a02bb0b07fcfc4ecf9899e6c04f69a0aba73d873af49a77b4",
@@ -65,13 +65,13 @@
     "[062]": "378e6f9eef85701f77ee0374c6eaec9bbd013ca72e0f7da3aa4513d90e82960f",
     "[063]": "6db656966c2d0dba6a718500f0bab925ae12bbcdc8d62f0181cdd8529e13362e",
     "[064]": "3baebcfa4e8c8f0ad1f18a8fd63a83644d9bea1e139c06d92bafab01db6719a4",
-    "[065]": "19889bb90c7fd26b8ccb99ecc155c056015c2229f8e375a50a44e23a7d73c670",
+    "[065]": "35ba4273be1a58f453e864bb39de47be4e629ebf40774e10562deafbeb7a50fa",
     "[066]": "75229e2b1edede45368b1944d8bb695020dcb902e0658ff1bae360efc6a98e75",
     "[067]": "4e49570e12e707a4abffcfe84f4e16cf17e1819ca0cc1ef3a67b30985447fd33",
     "[068]": "874d1ae0b5ee3bf736d3a2243f1c5b9d861f798e2233f3fd06a95784dcb47b43",
     "[069]": "9c7b78d2b280ddf18faf0f8317e6562f9ab9d04053b8a8a4e9425cd46dc73a03",
-    "[070]": "4d48f39345f5424b54cf1de085c327e650b12ff3ad6107534c79070314f52aa6",
-    "[071]": "f874904c7c7ee7f08876fe5f94f91ee95e618b44c72cdd0b0d0adfe380735b27",
+    "[070]": "f79e14f5f5d4475769bda7cbf2207bc0eb21e030d6437864e61bedbe7304449d",
+    "[071]": "375d24d2b353e457bd5b27debeef2d06e436577b10049e43ccf732bcf5b58a88",
     "[072]": "424fc8ed2d36f5bccbba16ad314aa93b9f3746c0e08ef1f49c1d42b4d2063d67",
     "[073]": "b26d5ea1e60701702a69753ca1be878c71b6f7387bbdb59ec7fcae580a77ef12",
     "[074]": "ed35fc554bd419aa1250e486b88a0744ff90ec1f9e4ae0c02d57e1273ea380fa",
@@ -86,9 +86,9 @@
     "[083]": "30402a7476aaf87b207ee052d958e74e701eb89e29b551cd1ff42883348174b2",
     "[084]": "ce102748188cb97d140c0a9aab0bba323bfb0068a7cece963d8d18e1b417a275",
     "[085]": "e35f57852ae0936b73bb092fc35b1042f9c6b41dc7f2bafb7904ff0e30b76fb8",
-    "[086]": "6e2f6d2f996262340b191837ad90f862700a832c7109ed916baaed4ccc308df6",
+    "[086]": "2fdb200abdb747deb843fb3cbc55c82b729b19ed0e016207d07861a785dfa48f",
     "[087]": "686f2428e066d88767725414946cfaf0d3a49410ca444f53142381afc40b12d8",
-    "[088]": "f440229c42c92b3770e73143ed53687c9d323c2e7eb22e2355ca0f4ff8ee517a",
+    "[088]": "f05196e978d1915f8bf0c9e5c44306962663ee83fd3b04bec6f34038bb7d8409",
     "[089]": "a9641968b90337423f168720f3acbb48a1b062ebfe572864916e84294acbaa1b",
     "[090]": "ab34b5c762a70cf404660c3d09df90f37a53ff2c80c16c35a7dedac4d02b5975",
     "[091]": "35bb4af947de0278643bd5c38c239f4529b16862606fd2dabd07d58807340806",
@@ -104,23 +104,23 @@
     "[101]": "12e36d18ed55c67264326ea180b2a777cd558c31c373af3a025a41301a30390f",
     "[102]": "95fa0d30e446f6e659bcb38893afb9bed650d10b2aa21bb31157b483891b93bf",
     "[103]": "04ac2032bb9849c915add092278e3ab4e8ef5f61a4fabbf876ad68428d95d811",
-    "[104]": "7cab72feb2f94853fbcf9c895c359fef36ee919ac4211689bfdada196d1eec30",
+    "[104]": "bed4cc144f72f041acc8288c05b7bab29e4c52699eaa922925fdf3a6a12e8ff8",
     "[105]": "7c7063e2b9f321aa4a8ff988a83b4b0ba8cede5bf023e92a84de07bda2c720ff",
     "[106]": "3cb5a099b7afdda6e248cf1fd74edbf118d47461e0032e42a0b8192029b4038e",
     "[107]": "ce102748188cb97d140c0a9aab0bba323bfb0068a7cece963d8d18e1b417a275",
-    "[108]": "30646f69e49c41013c0fa804352dcc27beaf16637793073dbf42d2205f1a203e",
+    "[108]": "c30e7ea8823f805f1492e357fdf5c5ce7cc03e5e5eade99464529618d60e66e0",
     "[109]": "c7c04278d2fb43b8e43607d48ab61f8d26943417167a51d17bca064be9c22ae1",
-    "[110]": "c10d6bcd2ec8429c7e3babd880067cda21cf7bdfe989e805041bbc16db8304d6",
+    "[110]": "714447498eb72cc4806bd0815973da1e78a4746a0a6938d455b4963b4bfe7a46",
     "[111]": "f883ca0f6535db99f1feeb2614d1e47a74dec7c47f3442aef33e68fae8170691",
     "[112]": "409e9fe508c752463e8325e56b09e9ecb9badcf582911112e0fb2a354a804423",
     "[113]": "27e9d42c5b10d14355582613842353bb20684282d8e6de9995f67d374b5f8fdf",
     "[114]": "6e759e8b0198d88cb19f9005f1ead197cbb1ee35be14d946a81d57f701b271d0",
-    "[115]": "ac3481eaeb736161c084882d3272f643a25b334d2111163db2e588bad4f9d4de",
+    "[115]": "bb9764c3fb9b60834ed83f044fcd678e22bbaeebdf52fa5443547e4ec6888232",
     "[116]": "35cbe245bba04a42552ccb9be828855fcc66dbd84ced05f06635d9603783674e",
     "[117]": "acde5091a32bba8b8ec61b64f9ffd959804d5794a38e7794690db1a8f5a2bc3a",
     "[118]": "7696e6186070e924b03c969e608d56277a98a1a7966b2043257e7ccc6e77c603",
     "[119]": "853f0f05bc2df6795d3716cd7b54e200d353693a257b37d59503b000c91d8fca",
-    "[120]": "e14d118c1905ed59fa0606e252c0e74ae1169fb5191c0993339e4a2aa81516ef",
+    "[120]": "b5d2e0b8c28cc510e2aa528af494c38e57c9a7f11bbb9e84737d460533692ea6",
     "[121]": "1462d33868eb35dcc8843ca424c8ed20a04f0ae5a609bec93856d15d1d2eb6c6",
     "[122]": "347abd620c17406e974f7e9665376d264f229fd6911e635b9c52062d1388abe3",
     "[123]": "b759a9093b7f1a24e48c314ad58b6455fd7d4ee3cc4f2df664cb29fb1da01572",
@@ -129,18 +129,18 @@
     "[126]": "09cb070a40f490148b4940c3db545b8aabc574a85a53d6c5262b2387c366e23b",
     "[127]": "2d208231c3359f893522dbb487cdf062c6cb8801101faa6e642896a107b702dc",
     "[128]": "7db53772c0ef6f99fc1015f86b8cf900448e657c779f61f568370845d72a0978",
-    "[129]": "5c2498679d05e5bfd7bb21db80c60fe30a0927e5f596e2ed979909d592e7d083",
+    "[129]": "94c542aa4246f72f86aa42942bbc3890602444da290e647c8e032f27e2c21a2f",
     "[130]": "36c7cd5ac7325ec1fddb0997c81da89f49a4bc85969cae116c57bd4d90222d08",
-    "[131]": "408132c2f338954472961d4179e2d8bc0f75614dd0f6991068737739c4e8c88b",
-    "[132]": "67dc353c11447aed7f33896d8906ffe726de4524663e60f7846f1e6488e99380",
+    "[131]": "a64929c57afd1df21cc298bca8399f3294db6e590a791394e79cbefee6527bb5",
+    "[132]": "0813cd9fcb848257bcf51756eab27ad46af56cb807ee4031247d9f86014e5e5f",
     "[133]": "95925b0582c71457d997595248fe53781709bda68b93d25cc3b985e5f43f35bf",
-    "[134]": "0837d4c8009bcbf300b93509f407571ea18080c9ddf4919e52fb630ff24c93e4",
+    "[134]": "63a0dd0d6233acc010215c1dacde357c9565b915757f4c3e23054a3a6bb0ae6b",
     "[135]": "9e2b2c114c38fe9ce95b7edfa0634e11c5d006b4ec9054e8dfe67e34d75c13c4",
     "[136]": "a7fc830f0c384c4dc7e318232143af741791388e9f873fce2a14bf308c53e481",
     "[137]": "f3cb7727e71d751fa898189f813bb8ecf80e8798fd00f33a5ea7277933a7d76e",
     "[138]": "34cdb86acd8137c704701dbc3295dc44c6f3b0d46ad4039f23e3459c2c24118b",
-    "[139]": "83bb0477572a2df26b240ff5c55daf516c38dfe0c69fcdd823dc57acbccd09a3",
-    "[140]": "9313cf9cd83f82169348da4aa7c08b53345c1e392b32dfec70afb0723877524d",
+    "[139]": "a0d599ffff32ea735caa3d8f5c9fc36f8771b4ae146aa70623454e277ee0cdc5",
+    "[140]": "81d10d70ed7edc6d4ff4f900058414b0fea1530081cb9c4e08f56963a1922cdd",
     "[141]": "e9f76f2b48ea8dc39d25d66ec3c7d584ce9516c3f95c0f835e7798b4ea5c8c69",
     "[142]": "2e7b13d368cde582172891d4a0a08f1e3127e548554ab883c18b951bda617a47",
     "[143]": "28c0d40a2a587a7f0be2a097608647f49ed6bbf70687797ca038bbcdb930da2c",
@@ -154,37 +154,37 @@
   "bodies": {
     "[000] ofrep bulk": {
       "contentType": "application/json",
-      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=json: cannot unmarshal JSON string into Go float64 within \\\"/context/targetingKey\\\"\",\"reason\":\"ERROR\"}\n",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request\",\"reason\":\"ERROR\"}\n",
       "status": 400
     },
     "[000] ofrep q-big": {
       "contentType": "application/json",
-      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=json: cannot unmarshal JSON string into Go float64 within \\\"/context/targetingKey\\\"\",\"reason\":\"ERROR\",\"key\":\"q-big\"}\n",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request\",\"reason\":\"ERROR\",\"key\":\"q-big\"}\n",
       "status": 400
     },
     "[000] ofrep q-in": {
       "contentType": "application/json",
-      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=json: cannot unmarshal JSON string into Go float64 within \\\"/context/targetingKey\\\"\",\"reason\":\"ERROR\",\"key\":\"q-in\"}\n",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request\",\"reason\":\"ERROR\",\"key\":\"q-in\"}\n",
       "status": 400
     },
     "[000] ofrep q-nest": {
       "contentType": "application/json",
-      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=json: cannot unmarshal JSON string into Go float64 within \\\"/context/targetingKey\\\"\",\"reason\":\"ERROR\",\"key\":\"q-nest\"}\n",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request\",\"reason\":\"ERROR\",\"key\":\"q-nest\"}\n",
       "status": 400
     },
     "[000] ofrep q-num": {
       "contentType": "application/json",
-      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=json: cannot unmarshal JSON string into Go float64 within \\\"/context/targetingKey\\\"\",\"reason\":\"ERROR\",\"key\":\"q-num\"}\n",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request\",\"reason\":\"ERROR\",\"key\":\"q-num\"}\n",
       "status": 400
     },
     "[000] ofrep q-pr": {
       "contentType": "application/json",
-      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=json: cannot unmarshal JSON string into Go float64 within \\\"/context/targetingKey\\\"\",\"reason\":\"ERROR\",\"key\":\"q-pr\"}\n",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request\",\"reason\":\"ERROR\",\"key\":\"q-pr\"}\n",
       "status": 400
     },
     "[000] ofrep q-tier": {
       "contentType": "application/json",
-      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=json: cannot unmarshal JSON string into Go float64 within \\\"/context/targetingKey\\\"\",\"reason\":\"ERROR\",\"key\":\"q-tier\"}\n",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request\",\"reason\":\"ERROR\",\"key\":\"q-tier\"}\n",
       "status": 400
     },
     "[000] v1 q-big": {
@@ -429,32 +429,32 @@
     },
     "[005] ofrep jl-key": {
       "contentType": "application/json",
-      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=json: cannot unmarshal JSON string into Go []interface {} within \\\"/context/opt\\\"\",\"reason\":\"ERROR\",\"key\":\"jl-key\"}\n",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request\",\"reason\":\"ERROR\",\"key\":\"jl-key\"}\n",
       "status": 400
     },
     "[005] ofrep jl-tier": {
       "contentType": "application/json",
-      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=json: cannot unmarshal JSON string into Go []interface {} within \\\"/context/opt\\\"\",\"reason\":\"ERROR\",\"key\":\"jl-tier\"}\n",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request\",\"reason\":\"ERROR\",\"key\":\"jl-tier\"}\n",
       "status": 400
     },
     "[005] ofrep q-anon": {
       "contentType": "application/json",
-      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=json: cannot unmarshal JSON string into Go []interface {} within \\\"/context/opt\\\"\",\"reason\":\"ERROR\",\"key\":\"q-anon\"}\n",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request\",\"reason\":\"ERROR\",\"key\":\"q-anon\"}\n",
       "status": 400
     },
     "[005] ofrep q-bool": {
       "contentType": "application/json",
-      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=json: cannot unmarshal JSON string into Go []interface {} within \\\"/context/opt\\\"\",\"reason\":\"ERROR\",\"key\":\"q-bool\"}\n",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request\",\"reason\":\"ERROR\",\"key\":\"q-bool\"}\n",
       "status": 400
     },
     "[005] ofrep q-str": {
       "contentType": "application/json",
-      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=json: cannot unmarshal JSON string into Go []interface {} within \\\"/context/opt\\\"\",\"reason\":\"ERROR\",\"key\":\"q-str\"}\n",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request\",\"reason\":\"ERROR\",\"key\":\"q-str\"}\n",
       "status": 400
     },
     "[005] ofrep seg-key": {
       "contentType": "application/json",
-      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=json: cannot unmarshal JSON string into Go []interface {} within \\\"/context/opt\\\"\",\"reason\":\"ERROR\",\"key\":\"seg-key\"}\n",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request\",\"reason\":\"ERROR\",\"key\":\"seg-key\"}\n",
       "status": 400
     },
     "[005] v1 jl-key": {
@@ -539,7 +539,7 @@
     },
     "[012] ofrep q-key": {
       "contentType": "application/json",
-      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=json: cannot unmarshal JSON string into Go float64 within \\\"/context/日本\\\"\",\"reason\":\"ERROR\",\"key\":\"q-key\"}\n",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request\",\"reason\":\"ERROR\",\"key\":\"q-key\"}\n",
       "status": 400
     },
     "[012] v1 q-in": {
@@ -604,17 +604,17 @@
     },
     "[017] ofrep pct-key": {
       "contentType": "application/json",
-      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=json: cannot unmarshal JSON object into Go []interface {} within \\\"/context/obj\\\"\",\"reason\":\"ERROR\",\"key\":\"pct-key\"}\n",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request\",\"reason\":\"ERROR\",\"key\":\"pct-key\"}\n",
       "status": 400
     },
     "[017] ofrep seg-attr": {
       "contentType": "application/json",
-      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=json: cannot unmarshal JSON object into Go []interface {} within \\\"/context/obj\\\"\",\"reason\":\"ERROR\",\"key\":\"seg-attr\"}\n",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request\",\"reason\":\"ERROR\",\"key\":\"seg-attr\"}\n",
       "status": 400
     },
     "[017] ofrep seg-json": {
       "contentType": "application/json",
-      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=json: cannot unmarshal JSON object into Go []interface {} within \\\"/context/obj\\\"\",\"reason\":\"ERROR\",\"key\":\"seg-json\"}\n",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request\",\"reason\":\"ERROR\",\"key\":\"seg-json\"}\n",
       "status": 400
     },
     "[017] v1 pct-key": {
@@ -654,17 +654,17 @@
     },
     "[034] ofrep experiment-flag": {
       "contentType": "application/json",
-      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=json: cannot unmarshal JSON boolean into Go string within \\\"/context/on\\\"\",\"reason\":\"ERROR\",\"key\":\"experiment-flag\"}\n",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request\",\"reason\":\"ERROR\",\"key\":\"experiment-flag\"}\n",
       "status": 400
     },
     "[034] ofrep experiment-over-flag": {
       "contentType": "application/json",
-      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=json: cannot unmarshal JSON boolean into Go string within \\\"/context/on\\\"\",\"reason\":\"ERROR\",\"key\":\"experiment-over-flag\"}\n",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request\",\"reason\":\"ERROR\",\"key\":\"experiment-over-flag\"}\n",
       "status": 400
     },
     "[034] ofrep static-flag": {
       "contentType": "application/json",
-      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=json: cannot unmarshal JSON boolean into Go string within \\\"/context/on\\\"\",\"reason\":\"ERROR\",\"key\":\"static-flag\"}\n",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request\",\"reason\":\"ERROR\",\"key\":\"static-flag\"}\n",
       "status": 400
     },
     "[034] v1 experiment-flag": {
@@ -704,17 +704,17 @@
     },
     "[045] ofrep pct-rule": {
       "contentType": "application/json",
-      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=json: cannot unmarshal JSON object into Go string within \\\"/context/tier\\\"\",\"reason\":\"ERROR\",\"key\":\"pct-rule\"}\n",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request\",\"reason\":\"ERROR\",\"key\":\"pct-rule\"}\n",
       "status": 400
     },
     "[045] ofrep progressive-flag": {
       "contentType": "application/json",
-      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=json: cannot unmarshal JSON object into Go string within \\\"/context/tier\\\"\",\"reason\":\"ERROR\",\"key\":\"progressive-flag\"}\n",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request\",\"reason\":\"ERROR\",\"key\":\"progressive-flag\"}\n",
       "status": 400
     },
     "[045] ofrep scheduled-flag": {
       "contentType": "application/json",
-      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=json: cannot unmarshal JSON object into Go string within \\\"/context/tier\\\"\",\"reason\":\"ERROR\",\"key\":\"scheduled-flag\"}\n",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request\",\"reason\":\"ERROR\",\"key\":\"scheduled-flag\"}\n",
       "status": 400
     },
     "[045] v1 pct-rule": {
@@ -734,7 +734,7 @@
     },
     "[048] ofrep pct-attr": {
       "contentType": "application/json",
-      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=json: cannot unmarshal JSON string into Go []interface {} within \\\"/context/tier\\\"\",\"reason\":\"ERROR\",\"key\":\"pct-attr\"}\n",
+      "body": "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request\",\"reason\":\"ERROR\",\"key\":\"pct-attr\"}\n",
       "status": 400
     },
     "[048] v1 pct-attr": {

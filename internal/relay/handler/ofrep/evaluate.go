@@ -49,6 +49,9 @@ type EvaluateCtrl struct {
 	eventStream     EventStream
 	// maxBodyBytes is the largest request body, set by [NewOFREPEvaluate].
 	maxBodyBytes int64
+	// exposeErrors puts the text of the errors of reading a request in the answers (the debug level); off, an answer
+	// holds no text of the decoder, of a read or of a bucketing key path.
+	exposeErrors bool
 	// legacyMetadataOnly drops MetadataCacheable, LegacyMetadataCacheable is always sent.
 	legacyMetadataOnly bool
 }
@@ -81,6 +84,13 @@ func WithBulkTagMemo(size int) Option {
 // code INVALID_CONTEXT (the pinned OFREP document has no 413). Zero or less is [helper.DefaultEvaluationMaxBodyBytes].
 func WithMaxBodyBytes(limit int64) Option {
 	return func(h *EvaluateCtrl) { h.maxBodyBytes = limit }
+}
+
+// WithExposeErrors sets whether the answers carry the text of the errors of reading the request and of the
+// evaluation (the debug level of the server). It is off by default: the text of a network read or of a bucketing key
+// path is internal.
+func WithExposeErrors(expose bool) Option {
+	return func(h *EvaluateCtrl) { h.exposeErrors = expose }
 }
 
 // WithLegacyMetadataOnly stops the controller from adding the Semaphore metadata keys
@@ -134,7 +144,7 @@ func (h *EvaluateCtrl) EvaluateResolved(w http.ResponseWriter, r *http.Request, 
 		return writeJSON(
 			w,
 			http.StatusBadRequest,
-			NewEvaluateError(flagKey, flagdef.ErrorCodeInvalidContext, err.Error()),
+			NewEvaluateError(flagKey, flagdef.ErrorCodeInvalidContext, h.requestErrorDetails(err)),
 		)
 	}
 
@@ -218,7 +228,7 @@ func (h *EvaluateCtrl) BulkEvaluateResolved(w http.ResponseWriter, r *http.Reque
 
 	request, err := bindOFREPRequest(w, r, h.maxBodyBytes)
 	if err != nil {
-		return writeJSON(w, http.StatusBadRequest, NewOFREPCommonError("INVALID_CONTEXT", err.Error()))
+		return writeJSON(w, http.StatusBadRequest, NewOFREPCommonError("INVALID_CONTEXT", h.requestErrorDetails(err)))
 	}
 
 	validateErr := assertOFREPEvaluateRequest(&request)
@@ -539,7 +549,7 @@ func (h *EvaluateCtrl) bulkItem(
 		Variant:      variant,
 		Metadata:     metadata,
 		ErrorCode:    val.ErrorCode,
-		ErrorDetails: val.ErrorDetails,
+		ErrorDetails: h.bulkErrorDetails(key, val),
 		Relay:        relay,
 	}
 }
@@ -844,4 +854,26 @@ func withBulkKeys(val *flagstate.FlagState, defaultRule bool) map[string]any {
 	}
 
 	return metadata
+}
+
+// bulkErrorDetails is the errorDetails of an entry of a bulk evaluation. A general error of the evaluation names what
+// it could not read of the context (the path of a bucketing key): the single evaluation of the same flag answers the
+// fixed text, so the entry does too, unless the errors are exposed (the debug level). The other codes keep their text,
+// which is the one of the protocol (an empty targeting key, a missing flag).
+func (h *EvaluateCtrl) bulkErrorDetails(key string, val *flagstate.FlagState) string {
+	if h.exposeErrors || val.ErrorDetails == "" || val.ErrorCode != flagdef.ErrorCodeGeneral {
+		return val.ErrorDetails
+	}
+
+	return "Error while evaluating the flag: " + key
+}
+
+// requestErrorDetails is the errorDetails of a request that could not be read: the text of the error at the debug
+// level, else the text that names no internal value (the limit of a body is one: the client may fix it).
+func (h *EvaluateCtrl) requestErrorDetails(err error) string {
+	if errors.Is(err, ErrBodyTooLarge) {
+		return err.Error()
+	}
+
+	return helper.ErrorText(err, h.exposeErrors)
 }

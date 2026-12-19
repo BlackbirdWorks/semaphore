@@ -30,6 +30,8 @@ type FlagEval struct {
 	tracing     tracing.Providers
 	// maxBodyBytes is the largest request body, zero is the default of [helper.BindBody].
 	maxBodyBytes int64
+	// exposeErrors keeps the text of an evaluation error that names internal values (a bucketing key path).
+	exposeErrors bool
 }
 
 // NewFlagEval initializes the controller for the /v1/feature/{flagKey}/eval endpoint.
@@ -39,6 +41,7 @@ func NewFlagEval(flagsetMngr service.FlagSetResolver, metrics *metric.Metrics, o
 		metrics:      metrics,
 		tracing:      TracingOf(opts),
 		maxBodyBytes: MaxBodyBytesOf(opts),
+		exposeErrors: ExposeErrorsOf(opts),
 	}
 }
 
@@ -107,6 +110,11 @@ func (h *FlagEval) HandlerResolved(w http.ResponseWriter, r *http.Request, resol
 	helper.SpanFlagAttributes(span, flagset, flagKey, r, flagValue.Metadata)
 
 	flagValue.Metadata = flagstate.WithSegmentStatus(flagValue.Metadata, flagValue.SegmentStatus)
+
+	// the single OFREP evaluation of the same flag answers this fixed text: the path of a bucketing key is internal
+	if !h.exposeErrors && flagValue.ErrorDetails != "" && flagValue.ErrorCode == flagdef.ErrorCodeGeneral {
+		flagValue.ErrorDetails = "Error while evaluating the flag: " + flagKey
+	}
 
 	// the encoding of the value that the flag set made when it was loaded, in place of the value (the result is the
 	// request's own copy: the flag is not touched)

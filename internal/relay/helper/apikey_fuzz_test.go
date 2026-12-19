@@ -22,7 +22,7 @@ const queryQ = "apiKey=q"
 func FuzzAPIKey(f *testing.F) {
 	for _, seed := range [][3]string{
 		{"", "", ""}, {"k", "", ""}, {"", "Bearer k", ""}, {"", "bearer  k ", ""}, {"", "BEARER k", ""}, {"", "Bearer ", ""},
-		{"", "Bearer", ""}, {"", "Basic abc", queryQ}, {"", "Bearer \t", queryQ}, {"x", "Bearer y", queryQ},
+		{"", "Bearer", ""}, {"", basicAbc, queryQ}, {"", "Bearer \t", queryQ}, {"x", "Bearer y", queryQ},
 		{"", "plain", ""}, {"", "Bearer a b", ""}, {"", "Bearer\xff", ""}, {"", "Bear", ""}, {"", "", "apiKey=%zz"},
 		{"", "", "apiKey=a&apiKey=b"}, {" ", "", ""}, {"", "Bearer k", queryQ},
 	} {
@@ -44,22 +44,25 @@ func FuzzAPIKey(f *testing.F) {
 		got := helper.APIKey(req)
 		stream := helper.StreamAPIKey(req)
 
-		bearer := len(authorization) >= len(protocol.BearerPrefix) &&
-			strings.EqualFold(authorization[:len(protocol.BearerPrefix)], protocol.BearerPrefix)
+		bearer := len(authorization) > len(protocol.BearerPrefix) &&
+			strings.EqualFold(authorization[:len(protocol.BearerPrefix)], protocol.BearerPrefix) &&
+			strings.TrimSpace(authorization[len(protocol.BearerPrefix):]) != ""
+		bare := authorization != "" && !strings.ContainsAny(authorization, " \t") &&
+			!strings.EqualFold(authorization, "Bearer")
 
 		switch {
 		case xKey != "":
 			assert.Equal(t, xKey, got)
 			assert.Equal(t, xKey, stream)
 		case bearer:
-			token := strings.TrimSpace(authorization[len(protocol.BearerPrefix):])
+			token := authorization[len(protocol.BearerPrefix):]
 			assert.Equal(t, token, got)
-
-			if token != "" {
-				assert.Equal(t, token, stream)
-			}
+			assert.Equal(t, token, stream)
+		case bare:
+			assert.Equal(t, authorization, got, "an Authorization value without a scheme is the key")
+			assert.Equal(t, queryKey(query), stream, "the stream key is not the apiKey parameter")
 		default:
-			assert.Equal(t, authorization, got, "an Authorization header that is no bearer token is the key")
+			assert.Empty(t, got, "an Authorization value with another scheme is never the key")
 			assert.Equal(t, queryKey(query), stream, "the stream key is not the apiKey parameter")
 		}
 	})

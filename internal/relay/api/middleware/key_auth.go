@@ -239,7 +239,7 @@ func humaCredentials(hctx huma.Context, first *[1]string) (string, []string) {
 	}
 
 	first[0] = hctx.Header(protocol.HeaderAuthorization)
-	if isBearer(first[0]) {
+	if _, ok := helper.BearerToken(first[0]); ok {
 		return "", first[:]
 	}
 
@@ -310,23 +310,18 @@ func (k KeyAuth) authenticate(
 	return out, ""
 }
 
-// bearerToken returns the key of the first Authorization header that holds a bearer token, or the body of the refusal.
+// bearerToken returns the key of the Authorization headers, read by [helper.ParseAPIKey] like every other reader of
+// the key does: the first value with the Bearer scheme. A request whose headers hold no such value is refused, a key
+// without a scheme as well (the authentication takes the Bearer scheme only).
 func bearerToken(values []string) (string, string) {
 	if len(values) == 0 {
 		return "", refusedMissing
 	}
 
-	for _, value := range values {
-		if isBearer(value) {
-			return value[len(protocol.BearerPrefix):], ""
-		}
+	key, source := helper.ParseAPIKey("", values)
+	if source != helper.KeyFromBearer {
+		return "", refusedInvalid
 	}
 
-	return "", refusedInvalid
-}
-
-// isBearer reports whether the value of an Authorization header holds a bearer token.
-func isBearer(value string) bool {
-	return len(value) > len(protocol.BearerPrefix) &&
-		strings.EqualFold(value[:len(protocol.BearerPrefix)], protocol.BearerPrefix)
+	return key, ""
 }

@@ -1,5 +1,5 @@
-status: 403
+status: 401
 Content-Type: application/json
 Vary: Origin
 
-{"message":"the API key does not give access to a flag set"}
+{"message":"Unauthorized"}

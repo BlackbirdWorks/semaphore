@@ -38,12 +38,13 @@ func streamKeyAccepted(
 		return r, keys.KeyExists(apiKey)
 	}
 
-	// An admin key is accepted and then refused by the handler, as documented.
+	// An admin key is no key of a stream: it is refused like an unknown key, so that the main port does not tell a
+	// right admin key from a wrong one.
 	if ctx, ok := helper.AuthenticateFlagSetName(r.Context(), flagsetManager, apiKey); ok {
 		return r.WithContext(ctx), true
 	}
 
-	return r, keys.AdminKeyExists(apiKey)
+	return r, false
 }
 
 // streamRefusal is the body of the refusal of a stream: the error of the status is added at the debug level.

@@ -429,9 +429,8 @@ const noCounters = "invalid=0 millis=0\n"
 const unknownName = "unknown"
 
 // referenceRefusal is the text of the answer to a body that does not decode.
-func referenceRefusal(err error) string {
-	return "collectEvalData: invalid input data code=400, message=Bad Request, err=" +
-		strings.ReplaceAll(err.Error(), "semaphore_test.", "semaphore.")
+func referenceRefusal(_ error) string {
+	return "collectEvalData: invalid input data"
 }
 
 func boolInt(b bool) int {

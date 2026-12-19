@@ -13,44 +13,91 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
 
-// APIKey extracts the API key from the request headers.
-// It checks headers in the following order of precedence:
-// 1. X-API-Key header (raw value)
-// 2. Authorization header (with "Bearer " prefix removed if present)
-// Returns an empty string if no API key is found.
+// KeySource tells where [ParseAPIKey] found the key of a request.
+type KeySource uint8
+
+const (
+	// KeyNone is a request that carries no key.
+	KeyNone KeySource = iota
+	// KeyFromXAPIKey is a key of the X-API-Key header.
+	KeyFromXAPIKey
+	// KeyFromBearer is a token of an Authorization header with the Bearer scheme.
+	KeyFromBearer
+	// KeyFromBare is the value of an Authorization header that has no scheme at all (a key sent as it is). The
+	// authentication refuses it; the lookups of a flag set accept it, as GO Feature Flag does.
+	KeyFromBare
+)
+
+// BearerToken returns the token of an Authorization value with the Bearer scheme (the scheme is case-insensitive,
+// RFC 9110) and whether the value is one. The token is what follows the scheme and its one space, as it is: blanks in
+// front of it make another key, which the authentication refused before and still does. An empty token is not one.
+func BearerToken(value string) (string, bool) {
+	if len(value) <= len(protocol.BearerPrefix) ||
+		!strings.EqualFold(value[:len(protocol.BearerPrefix)], protocol.BearerPrefix) {
+		return "", false
+	}
+
+	token := value[len(protocol.BearerPrefix):]
+
+	return token, strings.TrimSpace(token) != ""
+}
+
+// bearerScheme is the scheme word alone.
+const bearerScheme = "Bearer"
+
+// bareKey reports whether an Authorization value is a key sent without a scheme: it has no whitespace inside (a
+// value such as "Basic <credentials>" names another scheme and is not a key of ours) and is not the bare word Bearer.
+func bareKey(value string) (string, bool) {
+	value = strings.TrimSpace(value)
+	if value == "" || strings.ContainsAny(value, " \t") || strings.EqualFold(value, bearerScheme) {
+		return "", false
+	}
+
+	return value, true
+}
+
+// ParseAPIKey is the one rule that reads the API key of a request, for every route and every layer (the authentication,
+// the handlers, the streams). xAPIKey is the first value of the X-API-Key header and authorization all the values of
+// the Authorization header. The X-API-Key header wins; else the first Authorization value with the Bearer scheme (an
+// empty value or another scheme, such as a proxy's Basic, before it does not hide it); else the first value that has
+// no scheme. A value with another scheme is never a key.
+func ParseAPIKey(xAPIKey string, authorization []string) (string, KeySource) {
+	if xAPIKey != "" {
+		return xAPIKey, KeyFromXAPIKey
+	}
+
+	bare := ""
+
+	for _, value := range authorization {
+		if token, ok := BearerToken(value); ok {
+			return token, KeyFromBearer
+		}
+
+		if bare == "" {
+			bare, _ = bareKey(value)
+		}
+	}
+
+	if bare != "" {
+		return bare, KeyFromBare
+	}
+
+	return "", KeyNone
+}
+
+// APIKey extracts the API key from the request headers with [ParseAPIKey]. It returns an empty string if the request
+// carries none.
 func APIKey(r *http.Request) string {
 	// the headers are read from the map by their canonical names (the constants are canonical), as [http.Header.Get]
 	// does after canonicalising the name: no closure, no second canonicalisation
-	if values := r.Header[XAPIKeyHeader]; len(values) > 0 && values[0] != "" {
-		return values[0]
+	xAPIKey := ""
+	if values := r.Header[XAPIKeyHeader]; len(values) > 0 {
+		xAPIKey = values[0]
 	}
 
-	if values := r.Header[protocol.HeaderAuthorization]; len(values) > 0 {
-		return bearerOrRaw(values[0])
-	}
+	key, _ := ParseAPIKey(xAPIKey, r.Header[protocol.HeaderAuthorization])
 
-	return ""
-}
-
-// bearerOrRaw is the token of an Authorization value that carries a bearer prefix, else the value itself.
-func bearerOrRaw(apiKey string) string {
-	if len(apiKey) >= len(protocol.BearerPrefix) &&
-		strings.EqualFold(apiKey[:len(protocol.BearerPrefix)], protocol.BearerPrefix) {
-		return strings.TrimSpace(apiKey[len(protocol.BearerPrefix):])
-	}
-
-	return apiKey
-}
-
-// APIKeyFromHeaders is APIKey for a source that reads a header by its name.
-func APIKeyFromHeaders(header func(string) string) string {
-	// First, check X-API-Key header (takes precedence)
-	if xAPIKey := header(XAPIKeyHeader); xAPIKey != "" {
-		return xAPIKey
-	}
-
-	// Fall back to Authorization header
-	return bearerOrRaw(header(protocol.HeaderAuthorization))
+	return key
 }
 
 // StreamAPIKey is the API key of a request to a change stream. A client that can set headers sends it in X-API-Key or
@@ -58,15 +105,14 @@ func APIKeyFromHeaders(header func(string) string) string {
 // stays in the apiKey query parameter (the URL the bulk evaluation advertises). The header wins when both are sent; an
 // Authorization header that is not a bearer token (a proxy may add one) is ignored.
 func StreamAPIKey(r *http.Request) string {
-	if xAPIKey := r.Header.Get(XAPIKeyHeader); xAPIKey != "" {
-		return xAPIKey
+	xAPIKey := ""
+	if values := r.Header[XAPIKeyHeader]; len(values) > 0 {
+		xAPIKey = values[0]
 	}
 
-	if auth := r.Header.Get(protocol.HeaderAuthorization); len(auth) >= len(protocol.BearerPrefix) &&
-		strings.EqualFold(auth[:len(protocol.BearerPrefix)], protocol.BearerPrefix) {
-		if token := strings.TrimSpace(auth[len(protocol.BearerPrefix):]); token != "" {
-			return token
-		}
+	if key, source := ParseAPIKey(xAPIKey, r.Header[protocol.HeaderAuthorization]); source == KeyFromXAPIKey ||
+		source == KeyFromBearer {
+		return key
 	}
 
 	return QueryValue(r.URL.RawQuery, "apiKey")

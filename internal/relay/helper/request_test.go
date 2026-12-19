@@ -45,9 +45,9 @@ func TestAPIKey(t *testing.T) {
 			expectedAPIKey: testsecret.Decode("bXktYXBpLWtleS0xMjM="),
 		},
 		{
-			name:           "Bearer token with leading/trailing spaces",
-			authorization:  "Bearer   " + testsecret.Decode("bXktYXBpLWtleS13aXRoLXNwYWNlcw==") + "  ",
-			expectedAPIKey: testsecret.Decode("bXktYXBpLWtleS13aXRoLXNwYWNlcw=="),
+			name:           "Bearer token with leading spaces is another key, the authentication refuses it as well",
+			authorization:  "Bearer   " + testsecret.Decode("bXktYXBpLWtleS13aXRoLXNwYWNlcw=="),
+			expectedAPIKey: "  " + testsecret.Decode("bXktYXBpLWtleS13aXRoLXNwYWNlcw=="),
 		},
 		{name: "bearer prefix is case-insensitive", authorization: "bEaReR key", expectedAPIKey: fixtures.MetadataKey},
 		{
@@ -55,7 +55,7 @@ func TestAPIKey(t *testing.T) {
 			authorization:  testsecret.Decode("cmF3LWtleQ=="),
 			expectedAPIKey: testsecret.Decode("cmF3LWtleQ=="),
 		},
-		{name: "nothing", expectedAPIKey: ""},
+		{name: nameNothing, expectedAPIKey: ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -76,7 +76,10 @@ func TestAPIKey(t *testing.T) {
 }
 
 const (
-	headerKey = "header-key"
+	// basicAbc is the Authorization value of a proxy that adds its own credential.
+	basicAbc    = "Basic abc"
+	nameNothing = "nothing"
+	headerKey   = "header-key"
 )
 
 func TestStreamAPIKey(t *testing.T) {
@@ -119,7 +122,7 @@ func TestStreamAPIKey(t *testing.T) {
 			authorization: "Bearer  ",
 			wantKey:       testsecret.Decode("cXVlcnkta2V5"),
 		},
-		{name: "nothing", url: "/", wantKey: ""},
+		{name: nameNothing, url: "/", wantKey: ""},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -203,45 +206,6 @@ func queryKeyURL() string {
 	return "/?apiKey=" + testsecret.Decode("cXVlcnkta2V5")
 }
 
-// APIKey reads the canonical header names from the map directly: for every shape of the headers it gives what the
-// reader that looks the names up with [http.Header.Get] gives.
-func TestAPIKey_SameAsHeaderGet(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		header http.Header
-		name   string
-	}{
-		{name: "none", header: http.Header{}},
-		{name: "raw lower-case name is not found", header: http.Header{"x-api-key": {"k"}}},
-		{
-			name:   "raw lower-case authorization",
-			header: http.Header{"authorization": {testsecret.Decode("QmVhcmVyIGxvd2Vy")}},
-		},
-		{name: "several values, first wins", header: http.Header{helper.XAPIKeyHeader: {"first", "second"}}},
-		{name: "empty first value falls through", header: http.Header{
-			helper.XAPIKeyHeader: {"", "second"}, protocol.HeaderAuthorization: {"Bearer b"},
-		}},
-		{name: "empty value", header: http.Header{helper.XAPIKeyHeader: {""}}},
-		{name: "empty list", header: http.Header{helper.XAPIKeyHeader: {}, protocol.HeaderAuthorization: {}}},
-		{name: "several authorization values", header: http.Header{protocol.HeaderAuthorization: {"Bearer a", "b"}}},
-		{name: "bearer and nothing", header: http.Header{protocol.HeaderAuthorization: {"Bearer "}}},
-		{name: "mixed-case bearer", header: http.Header{protocol.HeaderAuthorization: {"bEARer  tok  "}}},
-		{name: "short authorization", header: http.Header{protocol.HeaderAuthorization: {"Bear"}}},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/", nil)
-			req.Header = tt.header
-
-			assert.Equal(t, helper.APIKeyFromHeaders(req.Header.Get), helper.APIKey(req))
-		})
-	}
-}
-
 // A request that arrives with the name of the key header in lower case (or in any case) reaches the handler with the
 // canonical name, so the key is read: the server canonicalises the names of the lines it reads.
 func TestAPIKey_RawLowerCaseLineOnTheWire(t *testing.T) {
@@ -263,4 +227,53 @@ func TestAPIKey_RawLowerCaseLineOnTheWire(t *testing.T) {
 	require.NoError(t, err)
 
 	assert.Equal(t, "raw-line-key", <-got)
+}
+
+// ParseAPIKey is the one rule of every reader of the key: the header values that a proxy or a client adds around the
+// key do not hide it and are never taken for it.
+func TestParseAPIKey(t *testing.T) {
+	t.Parallel()
+
+	plain := testsecret.Decode("cGxhaW4ta2V5LTAwMDE=")
+	other := testsecret.Decode("YWRtaW4ta2V5LTAwMDE=")
+
+	tests := []struct {
+		name          string
+		xAPIKey       string
+		wantKey       string
+		authorization []string
+		wantSource    helper.KeySource
+	}{
+		{name: nameNothing, wantSource: helper.KeyNone},
+		{name: "X-API-Key wins", xAPIKey: plain, authorization: []string{"Bearer " + other},
+			wantKey: plain, wantSource: helper.KeyFromXAPIKey},
+		{name: "plain string key as a bearer token", authorization: []string{"Bearer " + plain},
+			wantKey: plain, wantSource: helper.KeyFromBearer},
+		{name: "scheme in any case", authorization: []string{"bEaReR " + plain},
+			wantKey: plain, wantSource: helper.KeyFromBearer},
+		{name: "empty value in front of a bearer token", authorization: []string{"", "Bearer " + other},
+			wantKey: other, wantSource: helper.KeyFromBearer},
+		{name: "proxy Basic in front of a bearer token", authorization: []string{basicAbc, "Bearer " + plain},
+			wantKey: plain, wantSource: helper.KeyFromBearer},
+		{name: "proxy Basic alone is no key", authorization: []string{basicAbc}, wantSource: helper.KeyNone},
+		{name: "the bare word Bearer is no key", authorization: []string{"Bearer"}, wantSource: helper.KeyNone},
+		{name: "blank bearer token is no key", authorization: []string{"Bearer   "}, wantSource: helper.KeyNone},
+		{name: "plain string key without a scheme", authorization: []string{plain},
+			wantKey: plain, wantSource: helper.KeyFromBare},
+		{name: "a bearer token wins over a bare value in front", authorization: []string{plain, "Bearer " + other},
+			wantKey: other, wantSource: helper.KeyFromBearer},
+		{name: "Basic in front of a bare value", authorization: []string{basicAbc, plain},
+			wantKey: plain, wantSource: helper.KeyFromBare},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			key, source := helper.ParseAPIKey(tt.xAPIKey, tt.authorization)
+
+			assert.Equal(t, tt.wantKey, key)
+			assert.Equal(t, tt.wantSource, source)
+		})
+	}
 }

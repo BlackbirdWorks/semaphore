@@ -163,8 +163,9 @@ func (s *Server) userKeyAuth() (middleware.ResolvingKeyAuth, error) {
 			return flagset, true
 		}
 
-		// An admin key is accepted and then refused by the handler, as documented.
-		return nil, s.keys.AdminKeyExists(key)
+		// An admin key is no key of a client route: it is refused here with the answer of an unknown key, so that
+		// the main port does not tell a right admin key from a wrong one.
+		return nil, false
 	}
 
 	auth, err := middleware.NewResolvingKeyAuth(middleware.KeyAuthConfig{
@@ -258,9 +259,10 @@ func (s *Server) addClientRoutes(routes *routeSet, userAuth middleware.Resolving
 	// the controllers
 	providers := s.tracingProviders()
 	traced := semaphore.WithTracing(providers)
+	exposed := semaphore.WithExposeErrors(debug)
 	bodyLimit := semaphore.WithMaxBodyBytes(s.settings.EvaluationMaxBodyBytes)
 	cAllFlags := semaphore.NewAllFlags(s.flagSets(), s.services.Metrics, traced, bodyLimit)
-	cFlagEval := semaphore.NewFlagEval(s.flagSets(), s.services.Metrics, traced, bodyLimit)
+	cFlagEval := semaphore.NewFlagEval(s.flagSets(), s.services.Metrics, traced, bodyLimit, exposed)
 	s.configGate = configsync.NewGate().WithTelemetry(s.logger, providers)
 	cFlagEvalOFREP := ofrep.NewOFREPEvaluate(
 		s.flagSets(),
@@ -270,6 +272,7 @@ func (s *Server) addClientRoutes(routes *routeSet, userAuth middleware.Resolving
 		ofrep.WithConfigGate(s.configGate),
 		ofrep.WithTracing(providers),
 		ofrep.WithMaxBodyBytes(s.settings.EvaluationMaxBodyBytes),
+		ofrep.WithExposeErrors(debug),
 	)
 	cEvalDataCollector := semaphore.NewCollectEvalData(
 		s.flagSets(), s.services.Metrics, collectorEventLimit(s.settings.CollectorMaxEvents), traced).
@@ -296,7 +299,7 @@ func (s *Server) addClientRoutes(routes *routeSet, userAuth middleware.Resolving
 	)
 
 	if s.settings.InProcessEvaluation {
-		s.addFlagConfigurationRoute(routes, userAuth.KeyAuth, traced)
+		s.addFlagConfigurationRoute(routes, userAuth.KeyAuth, traced, exposed)
 	}
 
 	// /ofrep/v1: OpenFeature Remote Evaluation Protocol
@@ -598,8 +601,10 @@ func (s *Server) addUsageRoutes(routes *routeSet, adminAuth middleware.KeyAuth) 
 // addFlagConfigurationRoute registers POST /v1/flag/configuration, which the in-process providers of GO Feature Flag
 // read: it is not part of OFREP, so the route exists only when server.inProcessEvaluation is on. The body is bounded
 // like the other bodies of the API.
-func (s *Server) addFlagConfigurationRoute(routes *routeSet, userAuth middleware.KeyAuth, traced semaphore.Option) {
-	cFlagConfiguration := semaphore.NewAPIFlagConfiguration(s.flagSets(), s.services.Metrics, traced)
+func (s *Server) addFlagConfigurationRoute(
+	routes *routeSet, userAuth middleware.KeyAuth, traced, exposed semaphore.Option,
+) {
+	cFlagConfiguration := semaphore.NewAPIFlagConfiguration(s.flagSets(), s.services.Metrics, traced, exposed)
 
 	// the configuration is read through a POST (GO Feature Flag answers 304 to it): this route, and no other, names
 	// POST for the validator, so no other route can answer 304 to a POST
