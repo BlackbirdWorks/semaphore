@@ -726,6 +726,47 @@ jobs:
       - name: Self-test of the rules
         run: bash .github/ci-scripts/secrets-selftest.sh "$RUNNER_TEMP/gitleaks" .gitleaks.toml
 
+  # Keep the repository Actions cache (10 GB limit) from filling up, so CI and releases are never evicted or blocked.
+  # Runs on main only, after build and build-cross: their cache entries are saved in the post step of the job, so
+  # they exist once those jobs have finished. `ci-ok` does not need this job and a failed delete is only a warning.
+  # Pull requests only restore rolling caches, so there is nothing to clean for them.
+  #  - rolling Go caches (`go-<name>-<os>-<go.sum hash>-<sha>`, one group for each `<name>`): keep the newest entry.
+  #  - CodeQL overlay base databases (`codeql-overlay-base-database-...`, written by the default setup on every push
+  #    to main, one group for each language): keep the newest 3. A pull request analysis uses the base database of a
+  #    recent main commit; a few are enough and the rest (about 110 MB each) is waste.
+  #  - `setup-go-*` entries stay: every job without `rolling-cache` still uses them.
+  cache-cleanup:
+    name: cache cleanup
+    needs: [build, build-cross]
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write # list and delete the cache entries of this repository; this job only
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - name: Delete superseded cache entries
+        run: |
+          gh cache list --ref refs/heads/main --limit 1000 --json id,key,createdAt > caches.json \
+            || { echo "::warning::could not list the caches"; exit 0; }
+          # Group id: the rolling name (`go-<name>`), or the CodeQL key without its trailing `-<sha>-<run>-<n>`.
+          # Keep count: 1 for rolling caches, 3 for CodeQL overlay databases.
+          jq -r '
+            map(select(.key | startswith("go-") or startswith("codeql-overlay-base-database-")))
+            | map(. + {group: (if (.key | startswith("go-")) then (.key | split("-")[:2] | join("-"))
+                               else (.key | sub("-[0-9a-f]{40}-[0-9]+-[0-9]+$"; "")) end)})
+            | group_by(.group)[]
+            | sort_by(.createdAt) | reverse
+            | .[(if (.[0].key | startswith("go-")) then 1 else 3 end):][]
+            | "\(.id)\t\(.key)"' caches.json > stale.tsv
+          echo "stale entries: $(wc -l < stale.tsv)"
+          while IFS=$'\t' read -r id key; do
+            if gh cache delete "$id"; then echo "deleted $key"; else echo "::warning::could not delete $key"; fi
+          done < stale.tsv
+          exit 0
+
   # Single required check for branch protection. `needs` lists every job above;
   # a job skipped by the path filter counts as success, a failed or cancelled
   # one (any matrix leg included) fails the gate. `if: always()` makes the gate
