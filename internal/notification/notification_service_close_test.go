@@ -172,7 +172,7 @@ func TestDispatcher_Close_ContextEnds(t *testing.T) {
 
 		err := svc.Close(ctx)
 		require.ErrorIs(t, err, context.DeadlineExceeded)
-		assert.ErrorContains(t, err, "1 goroutine(s) still running")
+		require.ErrorContains(t, err, "1 goroutine(s) still running")
 
 		close(hook.gate)
 		synctest.Wait()

@@ -180,6 +180,7 @@ func BenchmarkUpdateCacheNotify(b *testing.B) {
 		b.Run(row.name, func(b *testing.B) {
 			service := notification.NewDispatcher([]notifier.Notifier{nopNotifier{}})
 			mgr := cache.New(service, "", slog.New(slog.DiscardHandler))
+
 			b.Cleanup(func() { require.NoError(b, mgr.Close(context.Background())) })
 			mgr.UpdateCache(b.Context(), row.flags[0], false)
 

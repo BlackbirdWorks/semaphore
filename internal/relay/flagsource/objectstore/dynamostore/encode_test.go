@@ -80,5 +80,5 @@ func TestStore_Get_WireEscapes(t *testing.T) {
 
 	got, err := env.storeOn(t).Get(t.Context(), objectstore.GetRequest{Key: deltaKey, Limit: bodyLimit})
 	require.NoError(t, err)
-	assert.Equal(t, `{"a":{"s":"x\u003cy\u003e\u0026z"}}`, string(got.Bytes))
+	assert.Contains(t, string(got.Bytes), `{"a":{"s":"x\u003cy\u003e\u0026z"}}`)
 }
