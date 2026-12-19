@@ -353,7 +353,8 @@ func (e *Evaluator) runSegments(state *evalState, states []SegmentState) (ret Ma
 		}
 	}()
 
-	if err := e.checkSegmentStates(states); err != nil {
+	err := e.checkSegmentStates(states)
+	if err != nil {
 		return MatchUnknown, err
 	}
 
@@ -444,7 +445,8 @@ func (e *Evaluator) checkSegmentStates(states []SegmentState) error {
 // come first (the states of a second pass, then the root), so the error is the one that a call with a Source gets.
 func (e *Evaluator) nilSourceError(states []SegmentState, second bool) error {
 	if second {
-		if err := e.checkSegmentStates(states); err != nil {
+		err := e.checkSegmentStates(states)
+		if err != nil {
 			return err
 		}
 	}

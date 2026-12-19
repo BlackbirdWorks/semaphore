@@ -288,9 +288,9 @@ func TestSource_NilSource(t *testing.T) {
 
 	tests := []struct {
 		call      func(eval *parser.Evaluator, out *nilSourceResult)
+		wantIs    error
 		name      string
 		wantError string
-		wantIs    error
 		noRoot    bool
 	}{
 		{
