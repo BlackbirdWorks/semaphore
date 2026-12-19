@@ -120,6 +120,7 @@ func (h *CollectEvalData) Handle(ctx context.Context, input *CollectEvalDataInpu
 	// tells (the v2 core), the ones that failed conversion and the ones its queue refused. invalid counts the events
 	// that failed conversion and millis the creation dates that were in milliseconds: the request logs them once, never
 	// one line per event (a caller can send any number of them).
+
 	var total eventCounts
 	tells := flagset.Capabilities().Events != nil
 
