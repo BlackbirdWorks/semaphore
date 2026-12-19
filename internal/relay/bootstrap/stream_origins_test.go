@@ -22,7 +22,7 @@ func TestStreams_AllowedOrigins(t *testing.T) {
 		wantErr string
 		want    []string
 	}{
-		{name: "a trailing slash", entries: `"https://app.example.com/"`, wantErr: `1 "https://app.example.com/": no trailing`},
+		{name: "a trailing slash", entries: `"https://a.example.com/"`, wantErr: `1 "https://a.example.com/": no trailing`},
 		{name: "a path", entries: `"https://app.example.com/app"`, wantErr: `1 "https://app.example.com/app": no path`},
 		{name: "a query", entries: `"https://app.example.com?x=1"`, wantErr: `1 "https://app.example.com?x=1": no path`},
 		{name: "a fragment", entries: `"https://app.example.com#top"`, wantErr: `1 "https://app.example.com#top": no path`},
@@ -31,7 +31,11 @@ func TestStreams_AllowedOrigins(t *testing.T) {
 		{name: "no host", entries: `"https://"`, wantErr: `1 "https://": expected scheme://host[:port]`},
 		{name: "a port that is no number", entries: `"https://a.example.com:http"`, wantErr: `1 "https://a.example.com:http"`},
 		{name: "credentials are not echoed", entries: `"https://user:pw@a.example.com"`, wantErr: "1 (not shown): expected"},
-		{name: "the place of the bad entry", entries: `"https://ok.example.com", "https://a.example.com/"`, wantErr: `2 "https://a.example.com/"`},
+		{
+			name:    "the place of the bad entry",
+			entries: `"https://ok.example.com", "https://a.example.com/"`,
+			wantErr: `2 "https://a.example.com/"`,
+		},
 		{name: "an empty entry", entries: `""`, wantErr: `1 "": expected scheme://host[:port]`},
 		{name: "a star with a suffix", entries: `"*.example.com"`, wantErr: `1 "*.example.com": expected`},
 		{name: "a single star", entries: `"*"`, want: []string{"*"}},
