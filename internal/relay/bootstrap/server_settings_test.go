@@ -144,9 +144,25 @@ func TestServerSettings(t *testing.T) {
 			wantMax:        bootstrap.DefaultMaxStreams, wantWindow: defaultWindow,
 		},
 		{
+			name:           "the evaluation body limit at the upper bound is read",
+			doc:            settingsBase + "server:\n  evaluation: {maxBodySize: 16MiB}\n",
+			wantEvaluation: 16 << 20,
+			wantMax:        bootstrap.DefaultMaxStreams, wantWindow: defaultWindow,
+		},
+		{
+			name:    "an evaluation body limit one byte over the upper bound is refused",
+			doc:     settingsBase + "server:\n  evaluation: {maxBodySize: 16777217B}\n",
+			wantErr: "server.evaluation.maxBodySize (line 7): invalid value: expected a size from one byte up to 16MiB",
+		},
+		{
+			name:    "an evaluation body limit of 1TiB is refused",
+			doc:     settingsBase + "server:\n  evaluation: {maxBodySize: 1TiB}\n",
+			wantErr: "server.evaluation.maxBodySize (line 7): invalid value: expected a size from one byte up to 16MiB",
+		},
+		{
 			name:    "an evaluation body limit of zero is refused",
 			doc:     settingsBase + "server:\n  evaluation: {maxBodySize: 0B}\n",
-			wantErr: "server.evaluation.maxBodySize (line 7): invalid value: expected a size of at least one byte",
+			wantErr: "server.evaluation.maxBodySize (line 7): invalid value: expected a size from one byte up to 16MiB",
 		},
 		{
 			name:    "a negative evaluation body limit is refused",

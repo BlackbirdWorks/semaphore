@@ -364,6 +364,7 @@ func (e *nameEntry) readLocked(running []*managed) lockedRead {
 		if inst.name == e && !inst.finalized.Load() {
 			instHeld, instDrops := inst.queueHeld()
 			out.held += instHeld
+			out.heldBytes += uint64(max(inst.mgr.QueuedBytes(), 0))
 			instanceDrops += instDrops
 		}
 	}
@@ -375,7 +376,7 @@ func (e *nameEntry) readLocked(running []*managed) lockedRead {
 }
 
 // lockedRead is what [nameEntry.readLocked] reads.
-type lockedRead struct{ held, overflow, exported, drain uint64 }
+type lockedRead struct{ held, heldBytes, overflow, exported, drain uint64 }
 
 // status returns the cumulative state of the name; running are the instances that may still hold events.
 //
@@ -400,6 +401,7 @@ func (e *nameEntry) status(running []*managed) ExporterStatus {
 		Dropped: Drops{
 			Overflow: overflow, Drain: drain, BlockTimeout: blocked, RetryExhausted: exhausted, Skipped: skipped,
 		},
+		QueuedBytes:   read.heldBytes,
 		Handed:        handed,
 		Exported:      exported,
 		FlushFailures: stats.failures.Load(),

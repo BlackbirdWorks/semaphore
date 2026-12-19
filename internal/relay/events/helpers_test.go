@@ -101,6 +101,7 @@ type fakeManager struct {
 	stops   int
 	starts  int
 	dropped atomic.Int64
+	queuedBytes atomic.Int64
 }
 
 func (f *fakeManager) AddEvent(event events.Event) {
@@ -174,6 +175,8 @@ func (f *fakeManager) Stop(ctx context.Context) error {
 }
 
 func (f *fakeManager) DroppedEvents() int64 { return f.dropped.Load() }
+
+func (f *fakeManager) QueuedBytes() int64 { return f.queuedBytes.Load() }
 
 // waitFor waits until the manager recorded n more events than it had at the previous call.
 func (f *fakeManager) waitFor(tb testing.TB, n int) {

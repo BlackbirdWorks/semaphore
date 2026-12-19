@@ -878,3 +878,58 @@ func (c *byteCounter) Write(p []byte) (int, error) {
 
 	return len(p), nil
 }
+
+// TestSettings_EvaluationMaxBodyBytes_ClosesTheConnection: a body that announces a size over the limit is refused
+// without being read, and the answer says Connection: close, so a client that behaves does not send another request
+// on that connection. A client that keeps writing its body can still see a reset: that is what net/http does with a
+// body it refused unread, and the relay does not read bodies to avoid it. The request is sent as a header only (no
+// body bytes), so the test sees the answer and not a reset.
+func TestSettings_EvaluationMaxBodyBytes_ClosesTheConnection(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		path       string
+		wantStatus int
+	}{
+		{name: "OFREP evaluation of one flag", path: ofrepEvaluateTestFlag, wantStatus: http.StatusBadRequest},
+		{name: "OFREP bulk evaluation", path: "/ofrep/v1/evaluate/flags", wantStatus: http.StatusBadRequest},
+		{name: "GO Feature Flag eval", path: v1FeatureTest, wantStatus: http.StatusRequestEntityTooLarge},
+		{name: "GO Feature Flag allflags", path: v1Allflags, wantStatus: http.StatusRequestEntityTooLarge},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			conf := testConfig(t)
+			flagsetManager := newDefaultFlags(t, nil)
+			conf.flags = flagsetManager
+			t.Cleanup(flagsetManager.Close)
+
+			metrics, err := metric.NewMetrics()
+			require.NoError(t, err)
+
+			relay := newTestServer(t, conf, &service.Services{Metrics: metrics}, nil)
+			srv := httptest.NewServer(relay.Handler())
+			t.Cleanup(srv.Close)
+
+			conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", srv.Listener.Addr().String())
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = conn.Close() })
+			require.NoError(t, conn.SetDeadline(time.Now().Add(10*time.Second)))
+
+			_, err = fmt.Fprintf(conn, "POST %s HTTP/1.1\r\nHost: relay\r\nContent-Type: application/json\r\n"+
+				"Content-Length: %d\r\n\r\n", tt.path, 1<<20)
+			require.NoError(t, err)
+
+			resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+			require.NoError(t, err)
+
+			defer func() { _ = resp.Body.Close() }()
+
+			assert.Equal(t, tt.wantStatus, resp.StatusCode)
+			assert.True(t, resp.Close, "the answer says Connection: close")
+		})
+	}
+}

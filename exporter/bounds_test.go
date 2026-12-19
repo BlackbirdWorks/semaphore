@@ -1,6 +1,7 @@
 package exporter_test
 
 import (
+	"strconv"
 	"strings"
 	"testing"
 
@@ -51,7 +52,25 @@ func TestWithinBounds(t *testing.T) {
 			e.EvaluationContext = map[string]any{"c": make([]any, exporter.MaxEventMapKeys+1)}
 		})},
 		{name: "feature key over", event: featureWith(func(e *exporter.FeatureEvent) { e.Key = long })},
-		{name: "feature value string over", event: featureWith(func(e *exporter.FeatureEvent) { e.Value = long })},
+		// the value, the variation, the version and the source come from the flag file of the operator: the byte budget
+		// of the queue counts them, the bound of the event does not apply
+		{name: "feature value string long", want: true,
+			event: featureWith(func(e *exporter.FeatureEvent) { e.Value = strings.Repeat("x", 100000) })},
+		{name: "feature value nested five levels", want: true, event: featureWith(func(e *exporter.FeatureEvent) {
+			e.Value = map[string]any{"a": map[string]any{"b": []any{map[string]any{"c": []any{long}}}}}
+		})},
+		{name: "feature value of 200 keys", want: true, event: featureWith(func(e *exporter.FeatureEvent) {
+			value := make(map[string]any, 200)
+			for i := range 200 {
+				value[strconv.Itoa(i)] = "v"
+			}
+
+			e.Value = value
+		})},
+		{name: "feature variation long", want: true, event: featureWith(func(e *exporter.FeatureEvent) { e.Variation = long })},
+		{name: "feature version long", want: true, event: featureWith(func(e *exporter.FeatureEvent) { e.Version = long })},
+		{name: "feature source long", want: true, event: featureWith(func(e *exporter.FeatureEvent) { e.Source = long })},
+		{name: "feature context kind over", event: featureWith(func(e *exporter.FeatureEvent) { e.ContextKind = long })},
 		{name: "feature value string within", want: true,
 			event: featureWith(func(e *exporter.FeatureEvent) { e.Value = "v" })},
 		{name: "usage event", want: true, event: new(exporter.UsageEvent)},
