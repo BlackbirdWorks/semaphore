@@ -70,6 +70,11 @@ func TestDispatcher_Collect_Oversized(t *testing.T) {
 					"a": map[string]any{"b": map[string]any{"c": map[string]any{"d": manyKeys(200)}}},
 				}
 			})},
+		// a failed evaluation carries the default value of the request: client data
+		{name: "client default value of 100 KiB", wantOversized: 1,
+			event: feature(func(e *exporter.FeatureEvent) { e.Default, e.Value = true, strings.Repeat("v", 100<<10) })},
+		{name: "client default value small", wantAccepted: true,
+			event: feature(func(e *exporter.FeatureEvent) { e.Default, e.Value = true, "fallback" })},
 		{name: "kind of 4,096 bytes", wantOversized: 1,
 			event: feature(func(e *exporter.FeatureEvent) { e.Kind = strings.Repeat("k", 4096) })},
 		{name: "variation name of 2,000", wantAccepted: true,

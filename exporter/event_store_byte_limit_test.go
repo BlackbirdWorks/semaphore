@@ -106,3 +106,91 @@ func TestEventStoreWithByteLimit_LaggardGivesWay(t *testing.T) {
 	assert.LessOrEqual(t, store.HeldBytes(), 3*one, "an event held for one consumer is counted once")
 	assert.Equal(t, int64(7), store.DroppedEvents(), "the stuck consumer gave up the events that did not fit")
 }
+
+// TestEventStoreWithByteLimit_RefusalLosesNothing: an event that is refused costs no consumer a delivery. An event
+// larger than the whole limit is refused before any lagging consumer gives up its backlog, and an event that finds
+// the oldest event held by a batch in flight is refused without moving a laggard past it (nothing would be freed).
+func TestEventStoreWithByteLimit_RefusalLosesNothing(t *testing.T) {
+	t.Parallel()
+
+	const eventSize = 10
+
+	newStore := func(t *testing.T) exporter.EventStore[*exporter.FeatureEvent] {
+		t.Helper()
+
+		store := exporter.NewEventStoreWithByteLimit[*exporter.FeatureEvent](time.Hour, 0, 3*eventSize, nil)
+		t.Cleanup(store.Stop)
+		store.SetSizer(func(event *exporter.FeatureEvent) int {
+			if event.Key == "huge" {
+				return 4 * eventSize
+			}
+
+			return eventSize
+		})
+
+		return store
+	}
+
+	consumeAll := func(t *testing.T, store exporter.EventStore[*exporter.FeatureEvent], id string) {
+		t.Helper()
+
+		require.NoError(t, store.ProcessPendingEvents(context.Background(), id,
+			func(context.Context, []*exporter.FeatureEvent) error { return nil }))
+		store.CleanQueue()
+	}
+
+	t.Run("event larger than the limit", func(t *testing.T) {
+		t.Parallel()
+
+		store := newStore(t)
+		store.AddConsumer("healthy")
+		store.AddConsumer("stuck")
+
+		store.Add(bytesEvent("a"))
+		store.Add(bytesEvent("b"))
+		consumeAll(t, store, "healthy")
+
+		store.Add(bytesEvent("huge"))
+
+		pending, err := store.GetPendingEventCount("stuck")
+		require.NoError(t, err)
+
+		assert.Equal(t, int64(2), pending, "the backlog of the lagging consumer is intact")
+		assert.Equal(t, int64(1), store.DroppedEvents(), "the event is counted once, as an overflow")
+	})
+
+	t.Run("oldest event held by a batch in flight", func(t *testing.T) {
+		t.Parallel()
+
+		store := newStore(t)
+		store.AddConsumer("healthy")
+		store.AddConsumer("exporting")
+		store.AddConsumer("behind")
+
+		for _, key := range []string{"a", "b", "c"} {
+			store.Add(bytesEvent(key))
+		}
+
+		consumeAll(t, store, "healthy")
+
+		added := false
+
+		err := store.ProcessPendingBatches(context.Background(), "exporting", eventSize,
+			func(context.Context, []*exporter.FeatureEvent) error {
+				if !added {
+					added = true
+
+					store.Add(bytesEvent("d"))
+				}
+
+				return nil
+			})
+		require.NoError(t, err)
+
+		pending, err := store.GetPendingEventCount("behind")
+		require.NoError(t, err)
+
+		assert.Equal(t, int64(3), pending, "the lagging consumer kept its three events")
+		assert.Equal(t, int64(1), store.DroppedEvents(), "only the refused event is lost")
+	})
+}

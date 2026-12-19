@@ -384,6 +384,12 @@ func (e *memoryEventStore[T]) AddAll(data []T) {
 func (e *memoryEventStore[T]) admitLocked(item T, size int, sized bool) int64 {
 	var dropped int64
 
+	// an event larger than the whole limit fits no store, whatever is given up: refuse it before any consumer loses
+	// its backlog for it
+	if e.maxBytes > 0 && e.sizer != nil && int64(size) > e.maxBytes {
+		return 1
+	}
+
 	if e.maxEvents > 0 && int64(len(e.events)) >= e.maxEvents {
 		// the events consumed by everybody but not cleaned yet do not count: release them first.
 		e.cleanQueueLocked()
@@ -735,6 +741,10 @@ func (e *memoryEventStore[T]) evictLaggardsLocked() int64 {
 
 	oldest := e.events[0].Offset
 
+	if !e.reclaimableLocked(oldest, lowest) {
+		return 0
+	}
+
 	var evicted int64
 
 	moved := false
@@ -765,6 +775,20 @@ func (e *memoryEventStore[T]) evictLaggardsLocked() int64 {
 	e.cleanQueueLocked()
 
 	return evicted
+}
+
+// reclaimableLocked says whether the oldest event of the store can be released by moving the consumers behind it:
+// every one of them must be at the lowest offset and able to give it up. If one can not (a sibling exports it in a
+// batch), skipping it for the others would lose their delivery and free nothing.
+// WARNING: please call this function only in a function that has locked the mutex first.
+func (e *memoryEventStore[T]) reclaimableLocked(oldest, lowest int64) bool {
+	for _, laggard := range e.consumers {
+		if laggard.Offset < oldest && (laggard.Offset != lowest || oldest <= laggard.inFlight && !laggard.pullsAll) {
+			return false
+		}
+	}
+
+	return true
 }
 
 // DroppedEvents returns the number of events dropped because the store was full.
