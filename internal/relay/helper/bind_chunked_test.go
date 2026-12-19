@@ -22,7 +22,7 @@ func TestBindBody_TooLargeIsTheSameForEveryLength(t *testing.T) {
 	server := httptest.NewServer(helper.Handle(func(w http.ResponseWriter, r *http.Request) error {
 		var target struct{}
 
-		return helper.BindBody(w, r, &target)
+		return helper.BindBody(w, r, &target, helper.MaxBodyBytes)
 	}, false))
 	t.Cleanup(server.Close)
 

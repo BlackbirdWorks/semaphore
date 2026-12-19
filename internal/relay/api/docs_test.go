@@ -781,3 +781,155 @@ func securityNames(operation *huma.Operation) [][]string {
 
 	return requirements
 }
+
+// TestSettings_EvaluationMaxBodyBytes checks the limit of the body of the evaluation routes through the whole chain,
+// for each of the four routes: a body up to the limit is served, one byte over is refused (413; OFREP has no 413 in
+// its document and keeps its 400), the setting raises and lowers the limit, and zero is the default of 64 KiB. A body
+// that announces its size over the limit is refused before one byte of it is read.
+func TestSettings_EvaluationMaxBodyBytes(t *testing.T) {
+	t.Parallel()
+
+	const kib = 1 << 10
+
+	ofrepBody := func(size int) string {
+		const head, tail = `{"context":{"targetingKey":"u","p":"`, `"}}`
+
+		return head + strings.Repeat("x", size-len(head)-len(tail)) + tail
+	}
+	goffBody := func(size int) string {
+		const head, tail = `{"evaluationContext":{"key":"u","p":"`, `"}}`
+
+		return head + strings.Repeat("x", size-len(head)-len(tail)) + tail
+	}
+
+	// the status of a body over the limit: OFREP has no 413 (its document defines 400 for a request that can not be
+	// read, and the answer keeps that status), the routes of GO Feature Flag answer 413
+	routes := []struct {
+		body     func(size int) string
+		name     string
+		path     string
+		wantOver int
+	}{
+		{name: "OFREP evaluation of one flag", path: ofrepEvaluateTestFlag, body: ofrepBody,
+			wantOver: http.StatusBadRequest},
+		{name: "OFREP bulk evaluation", path: bulkPath, body: ofrepBody,
+			wantOver: http.StatusBadRequest},
+		{name: "GO Feature Flag eval", path: v1FeatureTest, body: goffBody, wantOver: http.StatusRequestEntityTooLarge},
+		{name: "GO Feature Flag allflags", path: v1Allflags, body: goffBody,
+			wantOver: http.StatusRequestEntityTooLarge},
+	}
+
+	limits := []struct {
+		name  string
+		limit int64
+		size  int
+		over  bool
+	}{
+		{name: "default limit, at the limit", limit: 0, size: 64 * kib},
+		{name: "default limit, one byte over", limit: 0, size: 64*kib + 1, over: true},
+		{name: "raised limit, over the default", limit: 128 * kib, size: 100 * kib},
+		{name: "raised limit, one byte over", limit: 128 * kib, size: 128*kib + 1, over: true},
+		{name: "lowered limit, at the limit", limit: kib, size: kib},
+		{name: "lowered limit, one byte over", limit: kib, size: kib + 1, over: true},
+	}
+
+	for _, route := range routes {
+		for _, tt := range limits {
+			t.Run(route.name+", "+tt.name, func(t *testing.T) {
+				t.Parallel()
+
+				conf := testConfig(t)
+				conf.settings.EvaluationMaxBodyBytes = tt.limit
+				flagsetManager := newDefaultFlags(t, nil)
+				conf.flags = flagsetManager
+				t.Cleanup(flagsetManager.Close)
+
+				metrics, err := metric.NewMetrics()
+				require.NoError(t, err)
+
+				srv := newTestServer(t, conf, &service.Services{Metrics: metrics}, nil)
+				read := &byteCounter{}
+				body := io.TeeReader(strings.NewReader(route.body(tt.size)), read)
+				req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, route.path, body)
+				req.ContentLength = int64(tt.size)
+				req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+
+				rec := httptest.NewRecorder()
+				srv.Handler().ServeHTTP(rec, req)
+
+				if !tt.over {
+					assert.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+					return
+				}
+
+				assert.Equal(t, route.wantOver, rec.Code, rec.Body.String())
+				assert.Zero(t, read.n, "an announced body over the limit is not read")
+			})
+		}
+	}
+}
+
+// byteCounter counts the bytes that are written to it.
+type byteCounter struct{ n int }
+
+func (c *byteCounter) Write(p []byte) (int, error) {
+	c.n += len(p)
+
+	return len(p), nil
+}
+
+// TestSettings_EvaluationMaxBodyBytes_ClosesTheConnection: a body that announces a size over the limit is refused
+// without being read, and the answer says Connection: close, so a client that behaves does not send another request
+// on that connection. A client that keeps writing its body can still see a reset: that is what net/http does with a
+// body it refused unread, and the relay does not read bodies to avoid it. The request is sent as a header only (no
+// body bytes), so the test sees the answer and not a reset.
+func TestSettings_EvaluationMaxBodyBytes_ClosesTheConnection(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		path       string
+		wantStatus int
+	}{
+		{name: "OFREP evaluation of one flag", path: ofrepEvaluateTestFlag, wantStatus: http.StatusBadRequest},
+		{name: "OFREP bulk evaluation", path: bulkPath, wantStatus: http.StatusBadRequest},
+		{name: "GO Feature Flag eval", path: v1FeatureTest, wantStatus: http.StatusRequestEntityTooLarge},
+		{name: "GO Feature Flag allflags", path: v1Allflags, wantStatus: http.StatusRequestEntityTooLarge},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			conf := testConfig(t)
+			flagsetManager := newDefaultFlags(t, nil)
+			conf.flags = flagsetManager
+			t.Cleanup(flagsetManager.Close)
+
+			metrics, err := metric.NewMetrics()
+			require.NoError(t, err)
+
+			relay := newTestServer(t, conf, &service.Services{Metrics: metrics}, nil)
+			srv := httptest.NewServer(relay.Handler())
+			t.Cleanup(srv.Close)
+
+			conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", srv.Listener.Addr().String())
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = conn.Close() })
+			require.NoError(t, conn.SetDeadline(time.Now().Add(10*time.Second)))
+
+			_, err = fmt.Fprintf(conn, "POST %s HTTP/1.1\r\nHost: relay\r\nContent-Type: application/json\r\n"+
+				"Content-Length: %d\r\n\r\n", tt.path, 1<<20)
+			require.NoError(t, err)
+
+			resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
+			require.NoError(t, err)
+
+			defer func() { _ = resp.Body.Close() }()
+
+			assert.Equal(t, tt.wantStatus, resp.StatusCode)
+			assert.True(t, resp.Close, "the answer says Connection: close")
+		})
+	}
+}

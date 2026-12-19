@@ -33,6 +33,7 @@ const (
 	SettingServerStreams      = "server.streams"
 	SettingServerValidate     = "server.validateFlags"
 	SettingServerCollector    = "server.collector"
+	SettingServerEvaluation   = "server.evaluation"
 	SettingServerHideBanner   = "server.hideBanner"
 	SettingServerInProcess    = "server.inProcessEvaluation"
 	SettingServerVersionHdr   = "server.versionHeader"
@@ -109,6 +110,8 @@ func rules() []rule {
 			differs(func(c *bootstrap.Config) any { return c.Server.ValidateFlags })),
 		restartRule("server.collector", SettingServerCollector,
 			differs(func(c *bootstrap.Config) any { return c.Server.Collector })),
+		restartRule("server.evaluation", SettingServerEvaluation,
+			differs(func(c *bootstrap.Config) any { return c.Server.Evaluation })),
 		restartRule("server.hideBanner", SettingServerHideBanner,
 			differs(func(c *bootstrap.Config) any { return c.Server.HideBanner })),
 		restartRule("server.versionHeader", SettingServerVersionHdr,

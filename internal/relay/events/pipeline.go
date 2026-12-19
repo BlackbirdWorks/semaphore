@@ -28,7 +28,8 @@ type Pipeline struct {
 	BlockTimeout time.Duration
 	// DrainTimeout is the deadline of the drain of the exporter; zero is the one of the dispatcher.
 	DrainTimeout time.Duration
-	// MaxBytes cuts a batch at that size (see [exporter.EventSize]); zero is no limit.
+	// MaxBytes cuts a batch at that size (see [exporter.EventSize]) and sets the byte limit of the queue (see
+	// [exporter.Config.MaxBytes]); zero is [exporter.DefaultMaxBytes].
 	MaxBytes int64
 }
 

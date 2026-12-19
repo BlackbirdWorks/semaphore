@@ -256,6 +256,8 @@ func (s *stopStore) ProcessPendingEvents(
 	return nil
 }
 
+func (*stopStore) HeldBytes() int64 { return 0 }
+
 func (s *stopStore) CleanQueue() {
 	s.record("clean-start")
 
