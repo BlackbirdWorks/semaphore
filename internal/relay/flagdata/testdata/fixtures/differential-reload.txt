@@ -339,12 +339,11 @@ object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","re
 flagset diff flags=1
   flag "f" 6a578fc5b876504a
 == json-int-max
-generation=1 flagSets=1 flags=1 lastError=""
-invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.json: the object is not a valid document: decode error"
-object {"name":"f-c0f8f4547663-105fc0d0","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-c0f8f4547663-345dffab","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=1
-  flag "base" d495a294b162ef90
+  flag "f" f6138ccd8dd6ffee
 == json-invalid-utf8
 generation=2 flagSets=1 flags=1 lastError=""
 object {"name":"f-c0f8f4547663-5b19dc7a","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
@@ -1408,12 +1407,11 @@ object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","re
 flagset diff flags=1
   flag "base" d495a294b162ef90
 == yaml-number-big-digits
-generation=1 flagSets=1 flags=1 lastError=""
-invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 2"
-object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-c65e1376","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=1
-  flag "base" d495a294b162ef90
+  flag "f" 90929c0dd5bfccfb
 == yaml-number-binary
 generation=2 flagSets=1 flags=1 lastError=""
 object {"name":"f-e581b5cf82de-6b4cc773","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
@@ -1520,12 +1518,11 @@ object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","re
 flagset diff flags=1
   flag "base" d495a294b162ef90
 == yaml-number-int-under
-generation=1 flagSets=1 flags=1 lastError=""
-invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 2"
-object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-14343a7c","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=1
-  flag "base" d495a294b162ef90
+  flag "f" 8ac2a08ff943d5d1
 == yaml-number-metadata-edges
 generation=2 flagSets=1 flags=1 lastError=""
 object {"name":"f-e581b5cf82de-2575a39a","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
@@ -1604,12 +1601,11 @@ object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","re
 flagset diff flags=1
   flag "base" d495a294b162ef90
 == yaml-number-uint-over
-generation=1 flagSets=1 flags=1 lastError=""
-invalid file=src/flagsets/diff.yaml keptPrevious=true reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 2"
-object {"name":"f-e581b5cf82de-f2868585","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+generation=2 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-61331aff","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
 object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
 flagset diff flags=1
-  flag "base" d495a294b162ef90
+  flag "f" 6bb2273585ba8ff2
 == yaml-number-underscore
 generation=2 flagSets=1 flags=1 lastError=""
 object {"name":"f-e581b5cf82de-0acb5bbb","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}

@@ -259,8 +259,11 @@ object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","re
 flagset diff flags=1
   flag "f" 6a578fc5b876504a
 == json-int-max
-generation=1 flagSets=0 flags=0 lastError=""
-invalid file=src/flagsets/diff.yaml keptPrevious=false reason="flags src/flags/c.json: the object is not a valid document: decode error"
+generation=1 flagSets=1 flags=1 lastError=""
+object {"name":"f-c0f8f4547663-345dffab","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" f6138ccd8dd6ffee
 == json-invalid-utf8
 generation=1 flagSets=1 flags=1 lastError=""
 object {"name":"f-c0f8f4547663-5b19dc7a","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
@@ -1075,8 +1078,11 @@ invalid file=src/flagsets/diff.yaml keptPrevious=false reason="flags src/flags/c
 generation=1 flagSets=0 flags=0 lastError=""
 invalid file=src/flagsets/diff.yaml keptPrevious=false reason="flags src/flags/c.yaml: the object is not a valid document: decode error"
 == yaml-number-big-digits
-generation=1 flagSets=0 flags=0 lastError=""
-invalid file=src/flagsets/diff.yaml keptPrevious=false reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 2"
+generation=1 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-c65e1376","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" 90929c0dd5bfccfb
 == yaml-number-binary
 generation=1 flagSets=1 flags=1 lastError=""
 object {"name":"f-e581b5cf82de-6b4cc773","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
@@ -1171,8 +1177,11 @@ flagset diff flags=1
 generation=1 flagSets=0 flags=0 lastError=""
 invalid file=src/flagsets/diff.yaml keptPrevious=false reason="flags src/flags/c.yaml: the object is not valid: 1 problems, first problem: invalid-value, in flags \"f\""
 == yaml-number-int-under
-generation=1 flagSets=0 flags=0 lastError=""
-invalid file=src/flagsets/diff.yaml keptPrevious=false reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 2"
+generation=1 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-14343a7c","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" 8ac2a08ff943d5d1
 == yaml-number-metadata-edges
 generation=1 flagSets=1 flags=1 lastError=""
 object {"name":"f-e581b5cf82de-2575a39a","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
@@ -1231,8 +1240,11 @@ flagset diff flags=1
 generation=1 flagSets=0 flags=0 lastError=""
 invalid file=src/flagsets/diff.yaml keptPrevious=false reason="flags src/flags/c.yaml: the object is not valid: 1 problems, first problem: invalid-value, in flags \"f\""
 == yaml-number-uint-over
-generation=1 flagSets=0 flags=0 lastError=""
-invalid file=src/flagsets/diff.yaml keptPrevious=false reason="flags src/flags/c.yaml: the object is not a valid document: decode error at line 2"
+generation=1 flagSets=1 flags=1 lastError=""
+object {"name":"f-e581b5cf82de-61331aff","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
+object {"name":"s-efcbd90b684e","kind":"flagSets","state":"ok","checksum":"","reason":"","rejected":null,"flags":1}
+flagset diff flags=1
+  flag "f" 6bb2273585ba8ff2
 == yaml-number-underscore
 generation=1 flagSets=1 flags=1 lastError=""
 object {"name":"f-e581b5cf82de-0acb5bbb","kind":"flags","state":"ok","checksum":"","reason":"","rejected":[],"flags":1}
