@@ -600,7 +600,8 @@ func notStringReason(key *yaml.Node) string {
 		return "keys must be strings: this key is a mapping or a list, write a scalar key"
 	}
 
-	return "keys must be strings: the key " + key.Value + " is not a string here, quote it (" + strconv.Quote(key.Value) + ")"
+	return "keys must be strings: the key " + key.Value + " is not a string here, quote it (" +
+		strconv.Quote(key.Value) + ")"
 }
 
 // entries lists the entries of a mapping, rejecting non-string and duplicate keys. With textKeys (the mapping is read

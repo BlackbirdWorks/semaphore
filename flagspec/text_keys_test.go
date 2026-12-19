@@ -93,7 +93,7 @@ func TestUnmarshalFlags_TextKeysRefused(t *testing.T) {
 		doc        string
 		wantReason string
 	}{
-		{"null key", "f:\n  variations:\n    ~: 1\n", tkNotString},
+		{"null tilde key", "f:\n  variations:\n    ~: 1\n", tkNotString},
 		{"null word key", "f:\n  variations:\n    null: 1\n", tkNotString},
 		{"list key", "f:\n  variations:\n    ? [a]\n    : 1\n", tkNotString},
 		{"mapping key", "f:\n  variations:\n    ? {a: 1}\n    : 1\n", tkNotString},
@@ -123,18 +123,20 @@ func TestUnmarshalFlags_TextKeysRefusedMessage(t *testing.T) {
 
 	const head = "f:\n  variations:\n    a: 1\n  defaultRule:\n    variation: a\n"
 
+	const (
+		wantTrue  = `the key True is not a string here, quote it ("True")`
+		wantTilde = `the key ~ is not a string here, quote it ("~")`
+	)
+
 	tests := []struct {
 		name     string
 		doc      string
 		wantText string
 		wantLine string
 	}{
-		{"null key", "f:\n  variations:\n    ~: 1\n", `the key ~ is not a string here, quote it ("~")`, "line 3"},
-		{
-			"key in a free-form value",
-			"f:\n  variations:\n    a:\n      True: 1\n", `the key True is not a string here, quote it ("True")`, "line 4",
-		},
-		{"unknown field at flag level", head + "  True: 1\n", `the key True is not a string here, quote it ("True")`, "line 6"},
+		{"null tilde key", "f:\n  variations:\n    ~: 1\n", wantTilde, "line 3"},
+		{"key in a free-form value", "f:\n  variations:\n    a:\n      True: 1\n", wantTrue, "line 4"},
+		{"unknown field at flag level", head + "  True: 1\n", wantTrue, "line 6"},
 	}
 
 	for _, tt := range tests {
@@ -143,8 +145,8 @@ func TestUnmarshalFlags_TextKeysRefusedMessage(t *testing.T) {
 
 			_, _, err := flagspec.UnmarshalFlags([]byte(tt.doc), flagspec.FormatYAML)
 			require.Error(t, err)
-			assert.ErrorContains(t, err, tt.wantText)
-			assert.ErrorContains(t, err, tt.wantLine)
+			require.ErrorContains(t, err, tt.wantText)
+			require.ErrorContains(t, err, tt.wantLine)
 		})
 	}
 }

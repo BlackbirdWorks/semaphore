@@ -305,8 +305,8 @@ func TestValidate_StrictReaderFailureIsReported(t *testing.T) {
 	t.Parallel()
 
 	const (
-		nullKey = "f:\n  variations: {a: 18446744073709551615}\n  metadata: {~: x}\n  defaultRule: {variation: a}\n"
-		wantText   = "the relay refuses the file"
+		nullKey  = "f:\n  variations: {a: 18446744073709551615}\n  metadata: {~: x}\n  defaultRule: {variation: a}\n"
+		wantText = "the relay refuses the file"
 	)
 
 	doc := agreeDoc{name: "null metadata key", format: extYAML, body: nullKey}
