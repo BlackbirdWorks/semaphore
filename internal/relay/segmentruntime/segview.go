@@ -211,8 +211,7 @@ type normalized struct {
 	name     string
 	norm     resolver.Normalization
 	// maxID is the longest id that is looked up (segments.resolver.maxIdBytes): a longer id can never be stored.
-	maxID    int
-	rawLimit int
+	maxID int
 }
 
 // either is a [segment.Live] that can ask for one id in two forms against one held set.
@@ -225,17 +224,13 @@ type either interface {
 // refuses it and the set is not asked. For any other id, a set that can answer both forms ([either], the snapshot
 // holder) answers them from one generation. It does not allocate for an id that the normalization leaves as it is.
 func (n *normalized) Answer(id string) (segment.State, segment.Status) {
-	if len(id) > n.rawLimit {
+	key, ok, tooLong := resolver.KeyWithin(n.norm, id, n.maxID)
+	if tooLong {
 		return n.oversized(len(id))
 	}
 
-	key, ok := resolver.NormalizeID(n.norm, id)
 	if !ok || key == "" && (id != "" || n.norm == resolver.NormalizeTrimLower) {
 		return segment.NotMember, segment.StatusHealthy
-	}
-
-	if len(key) > n.maxID {
-		return n.oversized(len(key))
 	}
 
 	if key == id {
@@ -283,7 +278,7 @@ func (e *Env) newNormalized(name string, held segment.Live, connection string) *
 
 	return &normalized{
 		live: held, norm: e.tuning(nil).Normalize, observer: observer, logger: e.Logger,
-		oversize: &resolver.OversizeLog{}, name: name, maxID: maxID, rawLimit: resolver.RawLimit(maxID),
+		oversize: &resolver.OversizeLog{}, name: name, maxID: maxID,
 	}
 }
 

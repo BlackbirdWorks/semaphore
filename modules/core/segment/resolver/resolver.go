@@ -58,20 +58,6 @@ func (*StoreError) Error() string { return "resolver: the call to the store fail
 // Unwrap returns the error of the store.
 func (e *StoreError) Unwrap() error { return e.Err }
 
-// maxRawFactor: a raw id longer than this many times MaxIDBytes is not even normalised.
-const maxRawFactor = 4
-
-// RawLimit is the length above which a raw id is refused before it is normalised, for a limit of maxID bytes of the
-// normalised id: an id that long cannot normalise to a key within the limit in any useful way, and the work of
-// normalising it is not spent.
-func RawLimit(maxID int) int {
-	if maxID > math.MaxInt/maxRawFactor {
-		return math.MaxInt // not overflowing: MaxIDBytes can be as large as an int
-	}
-
-	return maxRawFactor * maxID
-}
-
 // call is the context of one shared call to the store. It does not depend on the context of the caller that
 // started it, so a caller that leaves does not cancel the others; it keeps the values of that context.
 type call struct {
@@ -132,6 +118,42 @@ func NormalizeID(norm Normalization, id string) (string, bool) {
 	return strings.ToLower(strings.TrimSpace(id)), true
 }
 
+// maxShrink is the most that lower-casing can shrink the bytes of a valid UTF-8 text (U+212A, 3 bytes, lowers to "k").
+const maxShrink = 3
+
+// KeyWithin is [NormalizeID] with the one length rule of the relay and the writers: the length that counts is the
+// length of the NORMALISED key, never of the raw id, and a key longer than maxID bytes can never be stored. tooLong
+// is true for such an id (key is then empty); a maxID of zero or less sets no limit. The work is bounded for hostile
+// input: the white space around the id is trimmed first (one linear pass, a substring, no allocation); a trimmed id
+// longer than maxShrink times maxID cannot lower to a key within the limit and is refused without being lowered; only
+// an id that passes this is lowered, and its key is counted exactly.
+func KeyWithin(norm Normalization, id string, maxID int) (key string, ok, tooLong bool) {
+	if norm != NormalizeTrimLower || isNormalizedASCII(id) {
+		if maxID > 0 && len(id) > maxID {
+			return "", true, true
+		}
+
+		return id, true, false
+	}
+
+	if !utf8.ValidString(id) {
+		return "", false, false
+	}
+
+	trimmed := strings.TrimSpace(id)
+	if maxID > 0 && len(trimmed) > maxShrink*maxID && maxID <= math.MaxInt/maxShrink {
+		return "", true, true
+	}
+
+	key = strings.ToLower(trimmed)
+
+	if maxID > 0 && len(key) > maxID {
+		return "", true, true
+	}
+
+	return key, true, false
+}
+
 // isNormalizedASCII reports an id that the trimming and lowering leaves as it is and that is valid UTF-8: ASCII only,
 // no upper case letter, no space around it. One pass, no copy.
 func isNormalizedASCII(id string) bool {
@@ -157,14 +179,18 @@ func isASCIISpace(c byte) bool {
 	return c == ' ' || '\t' <= c && c <= '\r'
 }
 
-// normalize returns the key of an id, see [NormalizeID].
-func (s *segState) normalize(id string) (string, Reason) {
-	key, ok := NormalizeID(s.opts.Normalize, id)
-	if !ok || key == "" && id != "" { // an id that trims to nothing names no member: the store is not asked for ""
-		return "", ReasonInvalid
+// normalize returns the key of an id, see [KeyWithin]; tooLong is true for a key over maxID bytes.
+func (s *segState) normalize(id string, maxID int) (key string, reason Reason, tooLong bool) {
+	key, ok, tooLong := KeyWithin(s.opts.Normalize, id, maxID)
+
+	switch {
+	case tooLong:
+		return "", ReasonNone, true
+	case !ok || key == "" && id != "": // an id that trims to nothing names no member: the store is not asked for ""
+		return "", ReasonInvalid, false
 	}
 
-	return key, ReasonNone
+	return key, ReasonNone, false
 }
 
 // Resolver is a [segment.Provider] with a cache, coalescing and a breaker in front of another provider. It is safe
@@ -185,7 +211,6 @@ type Resolver struct {
 	timeout        time.Duration
 	shutdownGrace  time.Duration
 	overdue        atomic.Int64
-	rawLimit       int
 	admit          sync.RWMutex
 	stopOnce       sync.Once
 	mu             sync.Mutex
@@ -228,7 +253,6 @@ func New(inner segment.Provider, opts *Options) (*Resolver, error) {
 		res.maxID = DefaultMaxIDBytes
 	}
 
-	res.rawLimit = RawLimit(res.maxID)
 
 	if res.maxOver == 0 {
 		res.maxOver = DefaultMaxOverdue
@@ -855,23 +879,15 @@ func (r *Resolver) prepare(
 		acc := accs.of(lookups[i].Segment)
 		acc.lookups++
 
-		// a guard before the work of normalising: what the store and the cache see is the normalised id, which is
-		// checked below
-		if len(lookups[i].ID) > r.rawLimit {
+		key, reason, tooLong := sst.normalize(lookups[i].ID, r.maxID)
+		if tooLong {
 			lookups[i].State = r.refuseOversized(ctx, sst, obs, acc, len(lookups[i].ID))
 
 			continue
 		}
 
-		key, reason := sst.normalize(lookups[i].ID)
 		if reason != ReasonNone {
 			lookups[i].State = refuse(obs, acc, reason)
-
-			continue
-		}
-
-		if len(key) > r.maxID {
-			lookups[i].State = r.refuseOversized(ctx, sst, obs, acc, len(key))
 
 			continue
 		}

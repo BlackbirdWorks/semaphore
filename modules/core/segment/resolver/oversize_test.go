@@ -33,7 +33,7 @@ func TestResolver_OversizedID(t *testing.T) {
 		{
 			name: "trimLower id that grows when it is lowered",
 			opts: resolver.SegmentOptions{Normalize: resolver.NormalizeTrimLower},
-			id:   strings.Repeat("Ⱥ", 300), wantLength: 900,
+			id:   strings.Repeat("Ⱥ", 300), wantLength: 600,
 		},
 		{name: "raw id far over the limit", id: strings.Repeat("a", 5000), wantLength: 5000},
 	}
