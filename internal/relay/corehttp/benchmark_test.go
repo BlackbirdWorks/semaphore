@@ -1187,3 +1187,58 @@ func BenchmarkSingleEvaluation(b *testing.B) {
 		path.evaluate(b)
 	}
 }
+
+// BenchmarkAllFlags_Handler measures the version 1 all flags answer through the handler for a flag set of 100 and of
+// 1000 flags whose values are booleans (the common mix), serial and from all the cores. It reports; there is no
+// assertion on the numbers.
+func BenchmarkAllFlags_Handler(b *testing.B) {
+	const allBody = `{"evaluationContext":{"key":"user-1","custom":{"tier":"vip"}}}`
+
+	value := valueKinds()["boolean"]
+
+	for _, flags := range []int{100, 1000} {
+		name := "flags=" + strconv.Itoa(flags)
+
+		b.Run(name+"/serial", func(b *testing.B) {
+			routes := newValueRoutes(b, flags, value)
+			lean := newLeanRequest(b, http.MethodPost, "/v1/allflags", allBody, "")
+
+			b.ReportAllocs()
+
+			for b.Loop() {
+				var err error
+
+				routes.status, err = lean.call(routes.all.Handler)
+				if err != nil {
+					require.NoError(b, err)
+				}
+			}
+
+			require.Equal(b, http.StatusOK, routes.status)
+		})
+
+		b.Run(name+"/parallel", func(b *testing.B) {
+			routes := newValueRoutes(b, flags, value)
+
+			source := requestSource(func() *leanRequest {
+				return newLeanRequest(b, http.MethodPost, "/v1/allflags", allBody, "")
+			})
+
+			var failures atomic.Int64
+
+			b.ReportAllocs()
+			b.ResetTimer()
+			b.RunParallel(func(pb *testing.PB) {
+				lean := source()
+
+				for pb.Next() {
+					err := routes.all.Handler(lean.prepare())
+					if err != nil || lean.sink.status != http.StatusOK {
+						failures.Add(1)
+					}
+				}
+			})
+			require.Zero(b, failures.Load(), "the failed all flags answers")
+		})
+	}
+}

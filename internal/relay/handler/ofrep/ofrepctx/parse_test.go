@@ -10,6 +10,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/ofrep/ofrepctx"
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
+	"github.com/blackbirdworks/semaphore/modules/core/evalcore"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -59,6 +60,27 @@ func seeds() []string {
 		"{\"context\":{\"a\":\"\x01\"}}",
 		`{"context":{"a":"tab	inside"}}`,
 		`{"context":{"a":"a\/b"}}`,
+		`{"context":{"a":-0,"b":-1,"c":10,"d":0,"e":1.0,"f":-0.5,"g":100000000000000,"h":999999999999999}}`,
+		`{"context":{"a":+1}}`,
+		`{"context":{"a":1 2}}`,
+		`{"context":{"a":00}}`,
+		`{"context":{"a":-01}}`,
+		`{"context":{"a":--1}}`,
+		`{"context":{"a":٣}}`,
+		`{"context":{"a":９}}`,
+		`{"context":{"a":9223372036854775807}}`,
+		`{"context":{"a":-9223372036854775808}}`,
+		`{"context":{"a":99999999999999999999}}`,
+		`{"context":{"a":` + strings.Repeat(`9`, 400) + `}}`,
+		`{"context":{"a":"` + strings.Repeat(`x`, 2000) + `","n":7}}`,
+		`{"context":{"a":` + strings.Repeat(`[`, 16) + `1` + strings.Repeat(`]`, 16) + `}}`,
+		`{"context":{"a":` + strings.Repeat(`[`, 17) + `1` + strings.Repeat(`]`, 17) + `}}`,
+		`{"context":{"a":` + strings.Repeat(`[`, 18) + `1` + strings.Repeat(`]`, 18) + `}}`,
+		`{"context":{"a":` + strings.Repeat(`{"b":`, 16) + `1` + strings.Repeat(`}`, 16) + `}}`,
+		`{"context":{"a":` + strings.Repeat(`{"b":`, 17) + `1` + strings.Repeat(`}`, 17) + `}}`,
+		`{"context":{"a":` + strings.Repeat(`{"b":`, 18) + `1` + strings.Repeat(`}`, 18) + `}}`,
+		`{"context":{"a":` + strings.Repeat(`{"b":`, 17) + `[1,2.0,3.5]` + strings.Repeat(`}`, 17) + `}}`,
+		`{"context":{"a":` + strings.Repeat(`{"b":`, 18) + `[1,2.0,3.5]` + strings.Repeat(`}`, 18) + `}}`,
 		`{}`,
 		``,
 		`[]`,
@@ -82,6 +104,14 @@ func reference(data []byte) (map[string]any, error) {
 	return decoded.Context, nil
 }
 
+// settled is the context as the relay holds it: the whole numbers of the decoder's floats are ints, where
+// [evalcore.ConvertEvaluationCtxFromRequest] reaches them. Parse reads them as ints already, for the same levels.
+func settled(ctx map[string]any) map[string]any {
+	evalcore.ConvertEvaluationCtxFromRequest("", ctx)
+
+	return ctx
+}
+
 func TestParse_AgreesWithStandardDecoder(t *testing.T) {
 	t.Parallel()
 
@@ -96,7 +126,10 @@ func TestParse_AgreesWithStandardDecoder(t *testing.T) {
 
 			want, err := reference([]byte(body))
 			require.NoError(t, err)
+
+			want, got = settled(want), settled(got)
 			assert.Equal(t, want, got)
+			assert.Equal(t, fmt.Sprintf("%#v", want), fmt.Sprintf("%#v", got))
 		})
 	}
 }
@@ -114,7 +147,7 @@ func TestParse_Answers(t *testing.T) {
 			name: "scalars",
 			body: ` {"context" : {"targetingKey":"u1","s":"x","n":5,"f":-1.5,"t":true,"o":false,"z":null}} `,
 			want: map[string]any{
-				"targetingKey": "u1", "s": "x", "n": 5.0, "f": -1.5, "t": true, "o": false, "z": nil,
+				"targetingKey": "u1", "s": "x", "n": 5, "f": -1.5, "t": true, "o": false, "z": nil,
 			},
 		},
 		{
@@ -123,14 +156,14 @@ func TestParse_Answers(t *testing.T) {
 			want: map[string]any{
 				"d": map[string]any{
 					"os":   "ios",
-					"deep": map[string]any{"x": []any{1.0, []any{2.0, map[string]any{}}}},
+					"deep": map[string]any{"x": []any{1, []any{2, map[string]any{}}}},
 				},
 				"g":    []any{"a", "b"},
 				"none": []any{},
 				"zero": map[string]any{},
 			},
 		},
-		{name: "empty key", body: `{"context":{"":1}}`, want: map[string]any{"": 1.0}},
+		{name: "empty key", body: `{"context":{"":1}}`, want: map[string]any{"": 1}},
 	}
 
 	for _, tt := range tests {
@@ -200,8 +233,9 @@ func FuzzFlatOFREPContext(f *testing.F) {
 
 		want, err := reference(data)
 		require.NoError(t, err, "Parse answered for a body that the standard decoder rejects: %q", data)
-		assert.Equal(t, want, got, "body: %q", data)
 		// the printed form tells -0 from 0 and one number type from another, which Equal does not
+		want, got = settled(want), settled(got)
+		assert.Equal(t, want, got, "body: %q", data)
 		assert.Equal(t, fmt.Sprintf("%#v", want), fmt.Sprintf("%#v", got), "body: %q", data)
 	})
 }
