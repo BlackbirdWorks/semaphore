@@ -26,11 +26,22 @@ type ResolutionDetails struct {
 	ErrorCode ErrorCode
 	// ErrorMessage gives more information about the error
 	ErrorMessage string
+	// Version is the version of the flag that answered, after the scheduled steps that are due were applied. It is
+	// valid only when VersionSet is true.
+	Version string
 	// SegmentStatus is the health of the segment lookups of the evaluation, StatusNone when no rule looked a
 	// segment up. A value that depended on a segment lookup is never Cacheable.
 	SegmentStatus segment.Status
 	// Cacheable is set to true if an SDK/provider can cache the value locally.
 	Cacheable bool
+	// TrackEvents is the trackEvents setting of the flag that answered, after the scheduled steps that are due were
+	// applied. It is valid only when TrackEventsSet is true.
+	TrackEvents bool
+	// TrackEventsSet is true when TrackEvents holds the effective setting. A zero ResolutionDetails (a mock) leaves it
+	// false, and the caller reads the setting of the flag.
+	TrackEventsSet bool
+	// VersionSet is true when Version holds the effective version, see TrackEventsSet.
+	VersionSet bool
 	// MetadataShared is true when Metadata is the map that the flag shares with all its answers (built when the flag
 	// was validated): it is read-only and holds no object or list, so a caller that hands it out copies it with
 	// [CloneSharedMetadata]. When it is false the map belongs to this answer already.
@@ -52,4 +63,24 @@ func (r *ResolutionDetails) OwnedMetadata() map[string]any {
 	default:
 		return r.Metadata
 	}
+}
+
+// EffectiveTrackEvents returns the trackEvents setting of the answer, or fallback (the setting of the flag) when the
+// answer does not carry one.
+func (r *ResolutionDetails) EffectiveTrackEvents(fallback bool) bool {
+	if r.TrackEventsSet {
+		return r.TrackEvents
+	}
+
+	return fallback
+}
+
+// EffectiveVersion returns the version of the answer, or fallback (the version of the flag) when the answer does not
+// carry one.
+func (r *ResolutionDetails) EffectiveVersion(fallback string) string {
+	if r.VersionSet {
+		return r.Version
+	}
+
+	return fallback
 }

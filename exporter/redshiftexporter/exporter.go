@@ -275,6 +275,7 @@ func (e *Exporter) Export(
 	if len(skippedKeys) > 0 {
 		logger.WarnContext(ctx, "redshift exporter: events skipped because they are too large for Redshift",
 			slog.Int("count", len(skippedKeys)), slog.Any("keys", uniqueKeys(skippedKeys)))
+		exporter.ReportSkipped(ctx, len(skippedKeys))
 	}
 
 	if len(rows) == 0 {
@@ -662,6 +663,7 @@ func buildRows(ctx context.Context, events []exporter.ExportableEvent) ([]row, s
 		logger.WarnContext(ctx, "redshift exporter: events skipped because they cannot be converted to JSON",
 			slog.Int("count", len(skippedKeys)), slog.Any("keys", uniqueKeys(skippedKeys)),
 			slogkit.Err(firstErr))
+		exporter.ReportSkipped(ctx, len(skippedKeys))
 	}
 
 	return rows, eventType, nil

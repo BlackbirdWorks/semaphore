@@ -768,7 +768,13 @@ func TestExporter_Export_Skipped(t *testing.T) {
 			cfg.AutoMigrate = tt.autoCreate
 			logger, logs := textLogger()
 
-			require.NoError(t, cfg.exporter(fake.url).Export(logctx.With(t.Context(), logger), tt.events))
+			skips := new(exporter.SkipCounter)
+			ctx := exporter.WithSkipCounter(logctx.With(t.Context(), logger), skips)
+
+			require.NoError(t, cfg.exporter(fake.url).Export(ctx, tt.events))
+
+			// every event that is not in a row was reported as skipped, so it is not counted as exported
+			assert.Equal(t, int64(len(tt.events)-tt.wantRows), skips.Count())
 
 			batches := fake.batches()
 			if tt.wantRows == 0 {

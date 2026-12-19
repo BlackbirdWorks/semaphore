@@ -530,3 +530,34 @@ func TestCheck_JSONNameWrittenTwiceIsLoaded(t *testing.T) {
 
 	require.NoError(t, flagcheck.Check([]byte(body), "json"))
 }
+
+func TestCheck_ScheduledStepLeavesAnIncompleteRollout(t *testing.T) {
+	t.Parallel()
+
+	const body = base + `
+flag-bad:
+  variations: {on: true, off: false}
+  defaultRule: {variation: off}
+  targeting:
+    - name: r
+      query: 'beta eq true'
+      disable: true
+      progressiveRollout:
+        initial: {variation: off, percentage: 0, date: 2000-01-01T00:00:00Z}
+  scheduledRollout:
+    - date: 2000-01-02T00:00:00Z
+      targeting:
+        - name: r
+          disable: false
+`
+
+	err := flagcheck.Check([]byte(body), formatYAML)
+	require.ErrorIs(t, err, flagcheck.ErrInvalid)
+
+	var checked *flagcheck.Error
+
+	require.ErrorAs(t, err, &checked)
+	require.Len(t, checked.Problems, 1, "the other flag of the file is fine")
+	assert.Equal(t, "flag-bad", checked.Problems[0].Flag)
+	assert.ErrorContains(t, checked.Problems[0].Err, "scheduledRollout[0]")
+}

@@ -478,10 +478,12 @@ func (r *Rule) MergeRules(updatedRule Rule) {
 	if updatedRule.ProgressiveRollout != nil {
 		rollout := r.GetProgressiveRollout()
 		if updatedRule.ProgressiveRollout.Initial != nil {
+			rollout.Initial = copyStep(rollout.Initial)
 			rollout.Initial.mergeStep(updatedRule.ProgressiveRollout.Initial)
 		}
 
 		if updatedRule.ProgressiveRollout.End != nil {
+			rollout.End = copyStep(rollout.End)
 			rollout.End.mergeStep(updatedRule.ProgressiveRollout.End)
 		}
 
@@ -581,6 +583,18 @@ func (r *Rule) IsDisable() bool {
 	}
 
 	return *r.Disable
+}
+
+// copyStep returns a copy of the step that is safe to edit: an empty step for nil (a rollout that sets only one of
+// its two steps), so a merge never reaches a nil step nor edits one that the flag shares.
+func copyStep(step *ProgressiveRolloutStep) *ProgressiveRolloutStep {
+	if step == nil {
+		return &ProgressiveRolloutStep{}
+	}
+
+	c := *step
+
+	return &c
 }
 
 // GetProgressiveRollout returns the progressive rollout configuration of the rule.
