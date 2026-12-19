@@ -180,7 +180,7 @@ func (w walk) run(t *testing.T) {
 		cacheControl := got.header.Get("Cache-Control")
 
 		assert.Contains(t, varyTokens(got.header), "authorization", label)
-		assert.Contains(t, varyTokens(got.header), apiKeyHeaderLower, label)
+		assert.Contains(t, varyTokens(got.header), strings.ToLower(apiKeyHeader), label)
 
 		switch {
 		case path == streamV1Sse && got.code == http.StatusOK:
@@ -195,8 +195,6 @@ func (w walk) run(t *testing.T) {
 		}
 	}
 }
-
-const apiKeyHeaderLower = "x-api-key"
 
 // varyKeyed is the Vary of the answers of the main listener: the credential headers, then the Origin that its CORS
 // layer adds to every answer.
@@ -312,7 +310,7 @@ func TestServer_NotModifiedKeepsTheValidatorAndCarriesCacheHeaders(t *testing.T)
 			assert.Equal(t, etag, second.header.Get("ETag"))
 			assert.Equal(t, privateNoStore, second.header.Get("Cache-Control"))
 			// the CORS layer adds Origin to the answers of the main listener
-			assert.Subset(t, varyTokens(second.header), []string{"authorization", apiKeyHeaderLower})
+			assert.Subset(t, varyTokens(second.header), []string{"authorization", strings.ToLower(apiKeyHeader)})
 		})
 	}
 }
