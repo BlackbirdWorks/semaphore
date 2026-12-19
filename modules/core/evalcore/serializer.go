@@ -7,6 +7,16 @@ import (
 )
 
 const (
+	// AnonymousAttribute is the name under which [AttributeMap] puts the anonymous status of the context; it replaces a
+	// custom attribute of the same name.
+	AnonymousAttribute = "anonymous"
+	// KeyAttribute is the name under which [AttributeMap] puts the targeting key; it replaces a custom attribute of the
+	// same name.
+	KeyAttribute = "key"
+	// TargetingKeyAttribute is the second name of the targeting key in [AttributeMap]; it replaces a custom attribute of
+	// the same name.
+	TargetingKeyAttribute = "targetingKey"
+
 	// reservedContextKeys is the room kept in the map of a context for the keys that are not custom ones.
 	reservedContextKeys = 3
 )
@@ -25,11 +35,17 @@ func AttributeMap(custom map[string]any, targetingKey string, anonymous bool) ma
 
 	// Duplicate the map to keep User un-mutable
 	maps.Copy(userCopy, custom)
-	userCopy["anonymous"] = anonymous
+	userCopy[AnonymousAttribute] = anonymous
 	// one box for both entries
 	key := any(targetingKey)
-	userCopy["key"] = key
-	userCopy["targetingKey"] = key
+	userCopy[KeyAttribute] = key
+	userCopy[TargetingKeyAttribute] = key
 
 	return userCopy
+}
+
+// IsReservedAttribute is true for a name that [AttributeMap] sets from the context, so a custom attribute of that name
+// never reaches a query.
+func IsReservedAttribute(name string) bool {
+	return name == AnonymousAttribute || name == KeyAttribute || name == TargetingKeyAttribute
 }

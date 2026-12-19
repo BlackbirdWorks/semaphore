@@ -299,30 +299,30 @@ func Test_EachFlag_WalksTheLiveFlagsAndGivesOutNoMap(t *testing.T) {
 
 	mgr := cache.New(nil, "", slog.New(slog.DiscardHandler))
 	mgr.Close()
-	_, _, err := mgr.EachFlag()
+	_, err := mgr.EachFlag()
 	require.Error(t, err)
 
 	mgr = cache.New(nil, "", slog.New(slog.DiscardHandler))
 	mgr.UpdateCache(t.Context(), benchFlagsMap(t, 3), false)
 
-	flags, count, err := mgr.EachFlag()
+	flags, err := mgr.EachFlag()
 	require.NoError(t, err)
-	assert.Equal(t, 3, count)
+	assert.Equal(t, 3, flags.Len())
 
 	live, err := mgr.GetFlag(flagOne)
 	require.NoError(t, err)
 
-	seen := maps.Collect(flags)
+	seen := maps.Collect(flags.All())
 
 	require.Len(t, seen, 3)
 	assert.Same(t, live, seen[flagOne])
 
-	again, againCount, err := mgr.EachFlag()
+	again, err := mgr.EachFlag()
 	require.NoError(t, err)
-	assert.Equal(t, 3, againCount)
+	assert.Equal(t, 3, again.Len())
 
-	keys := make([]string, 0, againCount)
-	for key := range again {
+	keys := make([]string, 0, again.Len())
+	for key := range again.All() {
 		keys = append(keys, key)
 	}
 
