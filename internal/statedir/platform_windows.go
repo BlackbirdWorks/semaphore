@@ -11,9 +11,9 @@ import (
 
 // The values of the errors of Windows that the writer tells apart (the numbers of winerror.h).
 const (
-	errorWriteProtect   syscall.Errno = 19
-	errorDiskFull       syscall.Errno = 112
-	errorHandleDiskFull syscall.Errno = 39
+	errWriteProtect   syscall.Errno = 19
+	errDiskFull       syscall.Errno = 112
+	errHandleDiskFull syscall.Errno = 39
 )
 
 // flushDir does nothing on Windows: a directory handle opened for reading cannot be flushed there
@@ -30,10 +30,10 @@ func worldWritable(fs.FileInfo) bool { return false }
 
 // isNoSpace reports a full disk (ERROR_DISK_FULL, ERROR_HANDLE_DISK_FULL) or the errno that Go maps.
 func isNoSpace(err error) bool {
-	return errors.Is(err, syscall.ENOSPC) || errors.Is(err, errorDiskFull) || errors.Is(err, errorHandleDiskFull)
+	return errors.Is(err, syscall.ENOSPC) || errors.Is(err, errDiskFull) || errors.Is(err, errHandleDiskFull)
 }
 
 // isReadOnly reports a write-protected medium (ERROR_WRITE_PROTECT) or the errno that Go maps.
 func isReadOnly(err error) bool {
-	return errors.Is(err, syscall.EROFS) || errors.Is(err, errorWriteProtect)
+	return errors.Is(err, syscall.EROFS) || errors.Is(err, errWriteProtect)
 }

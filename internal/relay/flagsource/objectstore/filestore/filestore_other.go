@@ -8,7 +8,7 @@ import (
 	"syscall"
 )
 
-// openFlags opens read-only. There are no FIFOs to wait on; Windows device names are refused by os.Root.
+// openFlags opens read-only. There are no FIFOs to wait on; Windows device names are refused by [os.Root].
 const openFlags = os.O_RDONLY
 
 // isIrregularOpen reports an open that failed because the file is not an ordinary one.

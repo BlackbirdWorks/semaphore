@@ -9,5 +9,6 @@ const exitGroupExists = false
 
 // exitGroup cannot end the process the way Linux does: the body skips, with the reason.
 func exitGroup(tb testing.TB) {
+	tb.Helper()
 	tb.Skip("a raw exit_group call exists on Linux only")
 }

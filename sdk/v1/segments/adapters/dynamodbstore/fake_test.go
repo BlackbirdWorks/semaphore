@@ -27,6 +27,13 @@ const (
 	denied     = "AccessDeniedException"
 	condFailed = "ConditionalCheckFailed"
 
+	// the operations and the answers that the tests name more than twice.
+	opUpdate       = "UpdateItem"
+	opTransact     = "TransactWriteItems"
+	codeThrottling = "ThrottlingException"
+	modeSnapshot   = "snapshot"
+	pendingSecond  = "second"
+
 	writeLimit = 25
 	triple     = 3
 	pair       = 2
@@ -34,9 +41,9 @@ const (
 )
 
 // fakeDynamo is a deterministic in-memory DynamoDB for the narrow port of the adapter. It reads the condition and
-// update expressions that the adapter writes (attribute_not_exists, =, <, <=, >, >=, AND, OR; SET, ADD, DELETE, REMOVE), keeps
-// a log of the operations, refuses every operation whose IAM action is not allowed, and has the seams that a test
-// needs: an error before an operation, unprocessed items, a page size.
+// update expressions that the adapter writes (attribute_not_exists, =, <, <=, >, >=, AND, OR; SET, ADD, DELETE,
+// REMOVE), keeps a log of the operations, refuses every operation whose IAM action is not allowed, and has the seams
+// that a test needs: an error before an operation, unprocessed items, a page size.
 type fakeDynamo struct {
 	allowed map[string]bool
 	items   map[string]attrs
@@ -78,74 +85,16 @@ func nameOf(names map[string]string, token string) string {
 	return token
 }
 
+// wrapErr names the call that failed; a call that did not fail stays nil.
+func wrapErr(call string, err error) error {
+	if err == nil {
+		return nil
+	}
+
+	return fmt.Errorf("%s: %w", call, err)
+}
+
 func apiErr(code, message string) error { return &smithy.GenericAPIError{Code: code, Message: message} }
-
-// enter logs the operation, checks the context, the allow-list and the before hook.
-func (f *fakeDynamo) enter(ctx context.Context, op string, actions ...string) error {
-	f.mu.Lock()
-	f.calls = append(f.calls, op)
-	nth := f.counts[op]
-	f.counts[op]++
-	hook := f.before
-	f.mu.Unlock()
-
-	err := ctx.Err()
-	if err != nil {
-		return fmt.Errorf("%s: %w", op, err)
-	}
-
-	for _, action := range actions {
-		if f.allowed != nil && !f.allowed["dynamodb:"+action] {
-			return apiErr(denied, "not authorized to perform dynamodb:"+action)
-		}
-	}
-
-	if hook != nil {
-		return hook(op, nth)
-	}
-
-	return nil
-}
-
-// put stores a copy of an item (a test seam for the state that a hand edit leaves).
-func (f *fakeDynamo) put(item attrs) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-
-	f.items[keyText(item)] = maps.Clone(item)
-}
-
-// get returns a copy of an item, nil for none.
-func (f *fakeDynamo) get(partition, sortKey string) attrs {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-
-	return maps.Clone(f.items[partition+"\x00"+sortKey])
-}
-
-// count returns how many items the table holds whose partition key starts with the prefix.
-func (f *fakeDynamo) count(prefix string) int {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-
-	total := 0
-
-	for _, item := range f.items {
-		if strings.HasPrefix(text(item[dynamoproto.AttrPK]), prefix) {
-			total++
-		}
-	}
-
-	return total
-}
-
-// operations returns the log of the operations.
-func (f *fakeDynamo) operations() []string {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-
-	return slices.Clone(f.calls)
-}
 
 func (f *fakeDynamo) GetItem(
 	ctx context.Context, input *dynamodb.GetItemInput, _ ...func(*dynamodb.Options),
@@ -261,7 +210,7 @@ func (f *fakeDynamo) Query(
 func (f *fakeDynamo) UpdateItem(
 	ctx context.Context, input *dynamodb.UpdateItemInput, _ ...func(*dynamodb.Options),
 ) (*dynamodb.UpdateItemOutput, error) {
-	err := f.enter(ctx, "UpdateItem", "UpdateItem")
+	err := f.enter(ctx, opUpdate, opUpdate)
 	if err != nil {
 		return nil, err
 	}
@@ -367,19 +316,7 @@ func pick(item attrs, names []string) attrs {
 func (f *fakeDynamo) BatchWriteItem(
 	ctx context.Context, input *dynamodb.BatchWriteItemInput, _ ...func(*dynamodb.Options),
 ) (*dynamodb.BatchWriteItemOutput, error) {
-	actions := []string{"BatchWriteItem"}
-
-	for _, requests := range input.RequestItems {
-		for _, request := range requests {
-			if request.PutRequest != nil {
-				actions = append(actions, "PutItem")
-			} else {
-				actions = append(actions, "DeleteItem")
-			}
-		}
-	}
-
-	err := f.enter(ctx, "BatchWriteItem", actions...)
+	err := f.enter(ctx, "BatchWriteItem", batchActions(input)...)
 	if err != nil {
 		return nil, err
 	}
@@ -401,43 +338,36 @@ func (f *fakeDynamo) BatchWriteItem(
 			continue
 		}
 
-		for _, request := range requests {
-			if request.PutRequest != nil {
-				if err := checkPut(request.PutRequest.Item); err != nil {
-					return nil, err
-				}
-			}
-		}
-
-		for _, request := range requests {
-			if request.PutRequest != nil {
-				f.items[keyText(request.PutRequest.Item)] = maps.Clone(request.PutRequest.Item)
-			} else {
-				delete(f.items, keyText(request.DeleteRequest.Key))
-			}
+		err = f.writeRequests(requests)
+		if err != nil {
+			return nil, err
 		}
 	}
 
 	return out, nil
 }
 
-func (f *fakeDynamo) TransactWriteItems(
-	ctx context.Context, input *dynamodb.TransactWriteItemsInput, _ ...func(*dynamodb.Options),
-) (*dynamodb.TransactWriteItemsOutput, error) {
-	actions := []string{"TransactWriteItems"}
+// batchActions are the IAM actions that a batch write needs: its own, and one for each request.
+func batchActions(input *dynamodb.BatchWriteItemInput) []string {
+	actions := []string{"BatchWriteItem"}
 
-	for _, one := range input.TransactItems {
-		switch {
-		case one.Put != nil:
-			actions = append(actions, "PutItem")
-		case one.Update != nil:
-			actions = append(actions, "UpdateItem")
-		case one.Delete != nil:
-			actions = append(actions, "DeleteItem")
+	for _, requests := range input.RequestItems {
+		for _, request := range requests {
+			if request.PutRequest != nil {
+				actions = append(actions, "PutItem")
+			} else {
+				actions = append(actions, "DeleteItem")
+			}
 		}
 	}
 
-	err := f.enter(ctx, "TransactWriteItems", actions...)
+	return actions
+}
+
+func (f *fakeDynamo) TransactWriteItems(
+	ctx context.Context, input *dynamodb.TransactWriteItemsInput, _ ...func(*dynamodb.Options),
+) (*dynamodb.TransactWriteItemsOutput, error) {
+	err := f.enter(ctx, opTransact, transactActions(input)...)
 	if err != nil {
 		return nil, err
 	}
@@ -469,32 +399,10 @@ func (f *fakeDynamo) TransactWriteItems(
 		case one.Delete != nil:
 			delete(staged, keyText(one.Delete.Key))
 		case one.Update != nil:
-			item := maps.Clone(staged[keyText(one.Update.Key)])
-			if item == nil {
-				item = maps.Clone(one.Update.Key)
+			stageErr := stageUpdate(staged, input.TransactItems, i)
+			if stageErr != nil {
+				return nil, stageErr
 			}
-
-			_, upErr := update(aws.ToString(one.Update.UpdateExpression), one.Update.ExpressionAttributeNames,
-				one.Update.ExpressionAttributeValues, item)
-			if upErr != nil {
-				return nil, upErr
-			}
-
-			if itemBytes(item) > itemLimit {
-				reasons := make([]types.CancellationReason, len(input.TransactItems))
-				for j := range reasons {
-					reasons[j] = types.CancellationReason{Code: aws.String("None")}
-				}
-
-				reasons[i] = types.CancellationReason{
-					Code:    aws.String("ValidationError"),
-					Message: aws.String("Item size to update has exceeded the maximum allowed size"),
-				}
-
-				return nil, &types.TransactionCanceledException{CancellationReasons: reasons}
-			}
-
-			staged[keyText(one.Update.Key)] = item
 		}
 	}
 
@@ -503,8 +411,149 @@ func (f *fakeDynamo) TransactWriteItems(
 	return &dynamodb.TransactWriteItemsOutput{}, nil
 }
 
+// enter logs the operation, checks the context, the allow-list and the before hook.
+func (f *fakeDynamo) enter(ctx context.Context, operation string, actions ...string) error {
+	f.mu.Lock()
+	f.calls = append(f.calls, operation)
+	nth := f.counts[operation]
+	f.counts[operation]++
+	hook := f.before
+	f.mu.Unlock()
+
+	err := ctx.Err()
+	if err != nil {
+		return fmt.Errorf("%s: %w", operation, err)
+	}
+
+	for _, action := range actions {
+		if f.allowed != nil && !f.allowed["dynamodb:"+action] {
+			return apiErr(denied, "not authorized to perform dynamodb:"+action)
+		}
+	}
+
+	if hook != nil {
+		return hook(operation, nth)
+	}
+
+	return nil
+}
+
+// put stores a copy of an item (a test seam for the state that a hand edit leaves).
+func (f *fakeDynamo) put(item attrs) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.items[keyText(item)] = maps.Clone(item)
+}
+
+// get returns a copy of an item, nil for none.
+func (f *fakeDynamo) get(partition, sortKey string) attrs {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return maps.Clone(f.items[partition+"\x00"+sortKey])
+}
+
+// count returns how many items the table holds whose partition key starts with the prefix.
+func (f *fakeDynamo) count(prefix string) int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	total := 0
+
+	for _, item := range f.items {
+		if strings.HasPrefix(text(item[dynamoproto.AttrPK]), prefix) {
+			total++
+		}
+	}
+
+	return total
+}
+
+// operations returns the log of the operations.
+func (f *fakeDynamo) operations() []string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return slices.Clone(f.calls)
+}
+
+// writeRequests checks every put of one table's batch, then applies the whole batch.
+func (f *fakeDynamo) writeRequests(requests []types.WriteRequest) error {
+	for _, request := range requests {
+		if request.PutRequest != nil {
+			err := checkPut(request.PutRequest.Item)
+			if err != nil {
+				return err
+			}
+		}
+	}
+
+	for _, request := range requests {
+		if request.PutRequest != nil {
+			f.items[keyText(request.PutRequest.Item)] = maps.Clone(request.PutRequest.Item)
+		} else {
+			delete(f.items, keyText(request.DeleteRequest.Key))
+		}
+	}
+
+	return nil
+}
+
+// transactActions are the IAM actions that a transaction needs: its own, and one for each item.
+func transactActions(input *dynamodb.TransactWriteItemsInput) []string {
+	actions := []string{opTransact}
+
+	for _, one := range input.TransactItems {
+		switch {
+		case one.Put != nil:
+			actions = append(actions, "PutItem")
+		case one.Update != nil:
+			actions = append(actions, opUpdate)
+		case one.Delete != nil:
+			actions = append(actions, "DeleteItem")
+		}
+	}
+
+	return actions
+}
+
+// stageUpdate applies the update of item i to the staged table: an item over its size cancels the transaction.
+func stageUpdate(staged map[string]attrs, items []types.TransactWriteItem, i int) error {
+	one := items[i]
+
+	item := maps.Clone(staged[keyText(one.Update.Key)])
+	if item == nil {
+		item = maps.Clone(one.Update.Key)
+	}
+
+	_, err := update(aws.ToString(one.Update.UpdateExpression), one.Update.ExpressionAttributeNames,
+		one.Update.ExpressionAttributeValues, item)
+	if err != nil {
+		return err
+	}
+
+	if itemBytes(item) > itemLimit {
+		reasons := make([]types.CancellationReason, len(items))
+		for j := range reasons {
+			reasons[j] = types.CancellationReason{Code: aws.String("None")}
+		}
+
+		reasons[i] = types.CancellationReason{
+			Code:    aws.String("ValidationError"),
+			Message: aws.String("Item size to update has exceeded the maximum allowed size"),
+		}
+
+		return &types.TransactionCanceledException{CancellationReasons: reasons}
+	}
+
+	staged[keyText(one.Update.Key)] = item
+
+	return nil
+}
+
 // holds evaluates a condition (empty is true) against an item.
-func holds(expr string, names map[string]string, values attrs, item attrs) (bool, error) {
+func holds(expr string, names map[string]string, values, item attrs) (bool, error) {
 	if strings.TrimSpace(expr) == "" {
 		return true, nil
 	}
@@ -529,7 +578,7 @@ func holds(expr string, names map[string]string, values attrs, item attrs) (bool
 	return false, nil
 }
 
-func atomHolds(atom string, names map[string]string, values attrs, item attrs) (bool, error) {
+func atomHolds(atom string, names map[string]string, values, item attrs) (bool, error) {
 	if inner, ok := strings.CutPrefix(atom, "attribute_not_exists("); ok {
 		_, found := item[nameOf(names, strings.TrimSuffix(inner, ")"))]
 
@@ -579,7 +628,7 @@ func atomHolds(atom string, names map[string]string, values attrs, item attrs) (
 var sectionWord = regexp.MustCompile(`\b(SET|ADD|DELETE|REMOVE)\b`)
 
 // update applies an update expression to the item and returns the names of the attributes it touched.
-func update(expr string, names map[string]string, values attrs, item attrs) ([]string, error) {
+func update(expr string, names map[string]string, values, item attrs) ([]string, error) {
 	var touched []string
 
 	spots := sectionWord.FindAllStringIndex(expr, -1)
@@ -605,7 +654,7 @@ func update(expr string, names map[string]string, values attrs, item attrs) ([]s
 	return touched, nil
 }
 
-func clauseApply(word string, parts []string, names map[string]string, values attrs, item attrs) (string, error) {
+func clauseApply(word string, parts []string, names map[string]string, values, item attrs) (string, error) {
 	switch {
 	case word == "REMOVE" && len(parts) == 1:
 		name := nameOf(names, parts[0])
@@ -618,19 +667,7 @@ func clauseApply(word string, parts []string, names map[string]string, values at
 
 		return name, nil
 	case word == "SET" && len(parts) == quad && parts[1] == "=": // name = if_not_exists(name, :v)
-		name := nameOf(names, parts[0])
-		inner := strings.TrimSuffix(strings.TrimPrefix(parts[2]+parts[3], "if_not_exists("), ")")
-		args := strings.Split(inner, ",")
-
-		if !strings.HasPrefix(parts[2], "if_not_exists(") || len(args) != pair || nameOf(names, args[0]) != name {
-			return "", apiErr(validation, "the fake cannot read the update "+word+" "+strings.Join(parts, " "))
-		}
-
-		if _, has := item[name]; !has {
-			item[name] = values[args[1]]
-		}
-
-		return name, nil
+		return setIfNotExists(parts, names, values, item)
 	case (word == "ADD" || word == "DELETE") && len(parts) == pair:
 		name := nameOf(names, parts[0])
 
@@ -638,6 +675,23 @@ func clauseApply(word string, parts []string, names map[string]string, values at
 	}
 
 	return "", apiErr(validation, "the fake cannot read the update "+word+" "+strings.Join(parts, " "))
+}
+
+// setIfNotExists is the clause name = if_not_exists(name, :v) of SET, split at its spaces.
+func setIfNotExists(parts []string, names map[string]string, values, item attrs) (string, error) {
+	name := nameOf(names, parts[0])
+	inner := strings.TrimSuffix(strings.TrimPrefix(parts[2]+parts[3], "if_not_exists("), ")")
+	args := strings.Split(inner, ",")
+
+	if !strings.HasPrefix(parts[2], "if_not_exists(") || len(args) != pair || nameOf(names, args[0]) != name {
+		return "", apiErr(validation, "the fake cannot read the update SET "+strings.Join(parts, " "))
+	}
+
+	if _, has := item[name]; !has {
+		item[name] = values[args[1]]
+	}
+
+	return name, nil
 }
 
 // topLevel splits an update body at the commas that are not inside parentheses.
@@ -724,15 +778,18 @@ func change(word string, item attrs, name string, value types.AttributeValue) er
 	return wrong
 }
 
-func str(value string) types.AttributeValue { return &types.AttributeValueMemberS{Value: value} }
+func str(value string) *types.AttributeValueMemberS {
+	return &types.AttributeValueMemberS{Value: value}
+}
 
-func numberOf(n int64) types.AttributeValue {
+func numberOf(n int64) *types.AttributeValueMemberN {
 	return &types.AttributeValueMemberN{Value: strconv.FormatInt(n, 10)}
 }
 
-// attrsOf builds the key of an item and string attributes: partition, sort key, then name and value pairs.
-func attrsOf(partition, sortKey string, pairs ...string) attrs {
-	item := attrs{dynamoproto.AttrPK: str(partition), dynamoproto.AttrSK: str(sortKey)}
+// metaItem builds an item with the sort key of the metadata, and string attributes: the partition, then name and
+// value pairs.
+func metaItem(partition string, pairs ...string) attrs {
+	item := attrs{dynamoproto.AttrPK: str(partition), dynamoproto.AttrSK: str(dynamoproto.SKMeta)}
 
 	for i := 0; i+1 < len(pairs); i += 2 {
 		item[pairs[i]] = str(pairs[i+1])

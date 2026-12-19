@@ -28,7 +28,7 @@ func Run(t *testing.T, env ...string) {
 
 	function, _, _ := strings.Cut(t.Name(), "/")
 
-	cmd := exec.CommandContext(t.Context(), selfExe)
+	cmd := exec.CommandContext(t.Context(), selfExe())
 	cmd.Args = append(cmd.Args, "-test.run=^"+regexp.QuoteMeta(function)+"$", "-test.v")
 	coverDir := t.TempDir()
 	parentDir := parentCoverDir()
