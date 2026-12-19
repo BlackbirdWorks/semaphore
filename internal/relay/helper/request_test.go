@@ -266,7 +266,7 @@ func TestParseAPIKey(t *testing.T) {
 		{name: "a form feed is no key", authorization: []string{"\f"}, wantSource: helper.KeyNone},
 		{name: "a bearer token of a vertical tab is no key", authorization: []string{"Bearer \v"},
 			wantSource: helper.KeyNone},
-		{name: "a bearer token with an inner tab is no key", authorization: []string{"Bearer a\tb"},
+		{name: "a bearer token with an inner tab is no key", authorization: []string{"Bearer a" + "\tb"},
 			wantSource: helper.KeyNone},
 		{name: "a bare key with an inner tab is no key", authorization: []string{"a\tb"}, wantSource: helper.KeyNone},
 		{name: "a bare key with 0x7F is no key", authorization: []string{"a\x7fb"}, wantSource: helper.KeyNone},
