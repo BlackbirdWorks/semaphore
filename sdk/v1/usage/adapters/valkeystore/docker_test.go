@@ -161,5 +161,5 @@ func roundTrip(t *testing.T, srv *segmenttest.Server) {
 
 // today is the instant at the given hour of the day of now, in UTC.
 func today(hour int) time.Time {
-	return now().Truncate(24*time.Hour).Add(time.Duration(hour) * time.Hour)
+	return now().Truncate(24 * time.Hour).Add(time.Duration(hour) * time.Hour)
 }

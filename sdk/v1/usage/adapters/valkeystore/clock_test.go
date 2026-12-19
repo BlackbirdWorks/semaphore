@@ -13,5 +13,5 @@ func now() time.Time { return time.Date(2099, 6, nowDay, 12, 0, 0, 0, time.UTC) 
 
 // yesterday is the instant at the given hour of the day before the day of now, in UTC.
 func yesterday(hour int) time.Time {
-	return now().Truncate(24*time.Hour).Add(-24*time.Hour + time.Duration(hour)*time.Hour)
+	return now().Truncate(24 * time.Hour).Add(-24*time.Hour + time.Duration(hour)*time.Hour)
 }
