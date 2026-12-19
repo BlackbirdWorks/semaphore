@@ -63,7 +63,7 @@ func TestFeatureEvent_FormatInCSV_NonStringCells(t *testing.T) {
 			want:  "map[a:map[b:x y]]\n",
 		},
 		{name: "slice value", value: []any{semicolonPair, "c\nd"}, tmpl: valueTmpl, want: "\"[a;b c d]\"\n"},
-		{name: "string value formula", value: "=1+1", tmpl: valueTmpl, want: "'=1+1\n"},
+		{name: "string value formula", value: formulaText, tmpl: valueTmpl, want: "'=1+1\n"},
 		{name: "number stays plain", value: -1, tmpl: valueTmpl, want: "-1\n"},
 		{name: "float stays plain", value: -1.5, tmpl: valueTmpl, want: "-1.5\n"},
 		{name: "bool stays plain", value: true, tmpl: valueTmpl, want: "true\n"},

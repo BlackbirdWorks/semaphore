@@ -64,7 +64,8 @@ func DefaultFilenameTemplateFor(event ExportableEvent) string {
 	return DefaultFilenameTemplate
 }
 
-// ParseTemplate is parsing the template given by the config or use the default template.
+// ParseTemplate is parsing the template given by the config or use the default template. The template is also
+// compiled for CSV output (see csv_cell.go), once, so that it is ready to be shared.
 func ParseTemplate(name, templateToParse, defaultTemplate string) *template.Template {
 	if templateToParse == "" {
 		templateToParse = defaultTemplate
@@ -74,6 +75,8 @@ func ParseTemplate(name, templateToParse, defaultTemplate string) *template.Temp
 	if err != nil {
 		t, _ = template.New(name).Parse(defaultTemplate)
 	}
+
+	prepareCSV(t)
 
 	return t
 }

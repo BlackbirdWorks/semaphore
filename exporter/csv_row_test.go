@@ -28,8 +28,8 @@ func rowEvent(userKey string, value any) *exporter.FeatureEvent {
 	}
 }
 
-// TestFeatureEvent_FormatInCSV_Templates checks the two paths of the CSV row: the default shape (every field its own
-// cell) and a custom template (the raw values, then the rendered row made safe).
+// TestFeatureEvent_FormatInCSV_Templates checks the CSV rows of templates compiled per action: the value of each
+// action is made safe as a cell, the text of the template stays as written.
 func TestFeatureEvent_FormatInCSV_Templates(t *testing.T) {
 	t.Parallel()
 
@@ -78,7 +78,7 @@ func TestFeatureEvent_FormatInCSV_Templates(t *testing.T) {
 		{
 			name: "bot example: index into a map, formula", event: &exporter.TrackingEvent{
 				Kind: kindTracking, ContextKind: contextKindUser, UserKey: "u", CreationDate: 1, Key: "k",
-				EvaluationContext: nil, TrackingDetails: map[string]any{detailsKey: "=1+1"},
+				EvaluationContext: nil, TrackingDetails: map[string]any{detailsKey: formulaText},
 			},
 			tmpl: "{{ index .TrackingDetails \"value\" }}\n", want: wantFormula,
 		},
@@ -91,15 +91,15 @@ func TestFeatureEvent_FormatInCSV_Templates(t *testing.T) {
 			tmpl: "{{ slice .UserKey 1 }}\n", want: wantFormula,
 		},
 		{
-			name: "custom: separator in an unquoted cell (documented limit)", event: rowEvent("a;b", "YO"),
-			tmpl: "x{{ .UserKey }};{{ .Key }}\n", want: "xa;b;k\n",
+			name: "custom: separator in an unquoted cell is quoted", event: rowEvent("a;b", "YO"),
+			tmpl: "x{{ .UserKey }};{{ .Key }}\n", want: "x\"a;b\";k\n",
 		},
 		{
 			name: "custom: newline in a value stays inside one row", event: rowEvent("a\nfeature;evil", "YO"),
-			tmpl: "x{{ .UserKey }}\n", want: "xa feature;evil\n",
+			tmpl: "x{{ .UserKey }}\n", want: "x\"a feature;evil\"\n",
 		},
 		{
-			name: "custom: formula after a separator", event: rowEvent("u", "=1+1"),
+			name: "custom: formula after a separator", event: rowEvent("u", formulaText),
 			tmpl: xValueCell, want: "x;'=1+1\n",
 		},
 		{
@@ -115,16 +115,16 @@ func TestFeatureEvent_FormatInCSV_Templates(t *testing.T) {
 			tmpl: "{{ .Key }},{{ .Value }}\n", want: "k,'@SUM(A1)\n",
 		},
 		{
-			name: "custom: unbalanced quote makes the row one cell", event: rowEvent("abc", "YO"),
-			tmpl: "\"{{ .UserKey }};k\n", want: "\"\"\"abc;k\"\n",
+			name: "custom: unbalanced literal quote stays as written", event: rowEvent("abc", "YO"),
+			tmpl: "\"{{ .UserKey }};k\n", want: "\"abc;k\n",
 		},
 		{
-			name: "custom: closing quote followed by text makes the row one cell", event: rowEvent("abc", "YO"),
-			tmpl: "\"{{ .UserKey }}\"x;k\n", want: "\"\"\"abc\"\"x;k\"\n",
+			name: "custom: literal text after the closing quote stays as written", event: rowEvent("abc", "YO"),
+			tmpl: "\"{{ .UserKey }}\"x;k\n", want: "\"abc\"x;k\n",
 		},
 		{
 			name: "custom: carriage return line end", event: rowEvent("u", "YO"),
-			tmpl: "x;{{ .Key }}\r\n", want: "x;k\n",
+			tmpl: "x;{{ .Key }}\r\n", want: "x;k\r\n",
 		},
 		{
 			name: "custom: no line end printed, none added", event: rowEvent("u", "YO"),
@@ -157,8 +157,8 @@ func TestFeatureEvent_FormatInCSV_ReadsBack(t *testing.T) {
 		tmpl string
 		want []string
 	}{
-		{name: "template quotes the cell", tmpl: "\"{{ .UserKey }}\";ok\n", want: []string{"a;b", "ok"}},
-		{name: "default shape quotes it", tmpl: "{{ .UserKey }};{{ .Key }}\n", want: []string{"a;b", "k"}},
+		{name: "template quotes the cell", tmpl: "\"{{ .UserKey }}\";ok\n", want: []string{semicolonPair, "ok"}},
+		{name: "default shape quotes it", tmpl: "{{ .UserKey }};{{ .Key }}\n", want: []string{semicolonPair, "k"}},
 	}
 
 	for _, tt := range tests {
@@ -190,7 +190,7 @@ func BenchmarkFeatureEvent_FormatInCSV(b *testing.B) {
 	}
 
 	for name, text := range templates {
-		tmpl := template.Must(template.New("t").Parse(text))
+		tmpl := exporter.ParseTemplate("t", text, exporter.DefaultCsvTemplate)
 
 		b.Run(name, func(b *testing.B) {
 			b.ReportAllocs()

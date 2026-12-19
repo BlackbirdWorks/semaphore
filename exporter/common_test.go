@@ -81,7 +81,10 @@ func Test_ParseTemplate(t *testing.T) {
 			got := exporter.ParseTemplate(randomName, tt.args.template, tt.args.defaultTemplate)
 
 			if tt.wantErr {
-				assert.Equal(t, defaultT, got, "If template invalid we should use default template")
+				assert.Equal(
+					t, defaultT.Root.String(), got.Root.String(),
+					"If template invalid we should use default template",
+				)
 
 				return
 			}

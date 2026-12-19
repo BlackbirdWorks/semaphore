@@ -91,22 +91,52 @@ func (u *UsageEvent) GetUserKey() string { return u.FlagSet }
 // GetCreationDate returns the end of the window, in seconds.
 func (u *UsageEvent) GetCreationDate() int64 { return u.CreationDate }
 
-// FormatInCSV returns the usage record formatted as a CSV line using csvTemplate. A template of the shape of the
-// default one prints each field as its own safe cell; any other template gets the raw values and the row it renders
-// is made safe afterwards (see csv_cell.go).
+// FormatInCSV returns the usage record formatted as a CSV line using csvTemplate. Every value the template prints
+// is made safe as cell content, the text of the template is written as it is (see csv_cell.go).
 func (u *UsageEvent) FormatInCSV(csvTemplate *template.Template) ([]byte, error) {
+	if cellTemplate(csvTemplate) {
+		return u.formatDefaultShape(csvTemplate)
+	}
+
+	out, err := renderCSV(csvTemplate, u.templateData())
+	if err != nil {
+		return nil, fmt.Errorf("format usage record CSV: %w", err)
+	}
+
+	return out, nil
+}
+
+// FormatInText returns the usage record rendered by the template with the raw values, as it is: no CSV rules apply.
+// The log exporter uses it.
+func (u *UsageEvent) FormatInText(textTemplate *template.Template) ([]byte, error) {
+	var buf bytes.Buffer
+
+	err := textTemplate.Execute(&buf, u.templateData())
+	if err != nil {
+		return nil, fmt.Errorf("format usage record: %w", err)
+	}
+
+	return buf.Bytes(), nil
+}
+
+// FormatInJSON returns the usage record formatted as JSON.
+func (u *UsageEvent) FormatInJSON() ([]byte, error) {
+	b, err := jsonv2.Marshal(u, jsonkit.Wire())
+	if err != nil {
+		return nil, fmt.Errorf("marshal usage event JSON: %w", err)
+	}
+
+	b = append(b, '\n')
+
+	return b, nil
+}
+
+// formatDefaultShape renders a template of the shape of the default one (see cellTemplate): every field is its own
+// safe cell. It is the fast form of the general path, with the same result.
+func (u *UsageEvent) formatDefaultShape(csvTemplate *template.Template) ([]byte, error) {
 	var buf bytes.Buffer
 
 	formattedDate := time.Unix(u.GetCreationDate(), 0).UTC().Format(time.RFC3339)
-
-	if !cellTemplate(csvTemplate) {
-		text, err := u.FormatInText(csvTemplate)
-		if err != nil {
-			return nil, err
-		}
-
-		return safeRow(text), nil
-	}
 
 	err := csvTemplate.Execute(&buf, struct {
 		*UsageEvent
@@ -124,37 +154,17 @@ func (u *UsageEvent) FormatInCSV(csvTemplate *template.Template) ([]byte, error)
 		FormattedDate: formattedDate,
 	})
 	if err != nil {
-		return nil, fmt.Errorf("format usage event CSV: %w", err)
+		return nil, fmt.Errorf("format usage record CSV: %w", err)
 	}
 
 	return buf.Bytes(), nil
 }
 
-// FormatInText returns the usage record rendered by the template with the raw values, as it is: no CSV rules apply.
-// The log exporter uses it.
-func (u *UsageEvent) FormatInText(textTemplate *template.Template) ([]byte, error) {
-	var buf bytes.Buffer
-
-	err := textTemplate.Execute(&buf, struct {
+// templateData is the data of the templates: the event and its FormattedDate.
+func (u *UsageEvent) templateData() any {
+	return struct {
 		*UsageEvent
 
 		FormattedDate string
-	}{UsageEvent: u, FormattedDate: time.Unix(u.GetCreationDate(), 0).UTC().Format(time.RFC3339)})
-	if err != nil {
-		return nil, fmt.Errorf("format usage event: %w", err)
-	}
-
-	return buf.Bytes(), nil
-}
-
-// FormatInJSON returns the usage record formatted as JSON.
-func (u *UsageEvent) FormatInJSON() ([]byte, error) {
-	b, err := jsonv2.Marshal(u, jsonkit.Wire())
-	if err != nil {
-		return nil, fmt.Errorf("marshal usage event JSON: %w", err)
-	}
-
-	b = append(b, '\n')
-
-	return b, nil
+	}{UsageEvent: u, FormattedDate: time.Unix(u.GetCreationDate(), 0).UTC().Format(time.RFC3339)}
 }
