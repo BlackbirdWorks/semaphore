@@ -170,24 +170,31 @@ func TestE2E_TimedOutLookupInBulkAndAllFlags(t *testing.T) {
 			again := keyHeader(tenantKey)
 			again.Set("If-None-Match", tag)
 
-			// The failed attempt starts the dial, so the second attempt should find it ready; a dial that takes more than
-			// two bounds (a dial under load took 740 ms against a bound of 300 ms) needs the third. Five attempts leave
-			// room for a slow runner, and a relay that needs more requests than that to reconnect is a defect.
-			const maxAttempts = 5
-
-			attempts := 0
-			sent := false
-
-			for !sent && attempts < maxAttempts {
-				attempts++
-				sent = repeatSentLookups(t, store, rig.url+tt.path, tt.body, again, tag, bound)
-			}
-
-			require.True(t, sent, "the lookups of a repeat request were not sent again within %d attempts", maxAttempts)
+			repeatUntilSent(t, store, rig.url+tt.path, tt.body, again, tag, bound)
 
 			assert.Len(t, store.held, 4, "one command for each segment, sent together")
 		})
 	}
+}
+
+// repeatUntilSent sends the repeat request until the store has read its lookups. The failed attempt starts the dial,
+// so the second attempt should find it ready; a dial that takes more than two bounds (a dial under load took 740 ms
+// against a bound of 300 ms) needs the third. Five attempts leave room for a slow runner, and a relay that needs more
+// requests than that to reconnect is a defect.
+func repeatUntilSent(
+	t *testing.T, store *hungStore, url, body string, header http.Header, tag string, bound time.Duration,
+) {
+	t.Helper()
+
+	const maxAttempts = 5
+
+	for range maxAttempts {
+		if repeatSentLookups(t, store, url, body, header, tag, bound) {
+			return
+		}
+	}
+
+	require.FailNow(t, "the lookups of a repeat request were not sent again", "attempts: %d", maxAttempts)
 }
 
 // repeatSentLookups sends the repeat request (a client that holds the degraded answer) and says whether the store read
