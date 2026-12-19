@@ -158,39 +158,6 @@ func (e *Evaluator) ProcessUntilSegmentSource(src *Source) (bool, bool, error) {
 	return match, reached, err
 }
 
-// runUntilSegment is ProcessUntilSegmentSource over the state of the call.
-//
-//nolint:nonamedreturns // recover sets the result
-func (e *Evaluator) runUntilSegment(state *evalState) (match, reached bool, retErr error) {
-	defer func() {
-		info := recover()
-		if info != nil {
-			match, reached = false, false
-			retErr = recoveredPanicError{info: info}
-		}
-	}()
-
-	if e.root == nil {
-		return false, false, errInvalidRule2
-	}
-
-	state.stack.Reserve(e.spill)
-
-	result := e.root.evalToSegment(state)
-
-	// an error met before the first segment term ends the pass: the rule fails as it does without segments, and
-	// nothing is looked up
-	if state.err != nil {
-		return false, false, state.err
-	}
-
-	if state.reached {
-		return false, true, nil
-	}
-
-	return result, false, nil
-}
-
 // ProcessSegments is the second pass of a rule with segment terms: states[i] is the membership for
 // SegmentTerms()[i]. It evaluates the whole rule left to right, three-valued: the result is MatchUnknown when it
 // depends on a term whose state is SegmentUnknown. An operand that is reached is evaluated, whatever the state of an
@@ -214,37 +181,6 @@ func (e *Evaluator) ProcessSegmentsSource(src *Source, states []SegmentState) (M
 	src.keepKeyBox(&state)
 
 	return match, err
-}
-
-// runSegments is ProcessSegmentsSource over the state of the call.
-//
-//nolint:nonamedreturns // recover sets the result
-func (e *Evaluator) runSegments(state *evalState, states []SegmentState) (ret Match, retErr error) {
-	defer func() {
-		info := recover()
-		if info != nil {
-			retErr = recoveredPanicError{info: info}
-			ret = MatchUnknown
-		}
-	}()
-
-	if len(states) != len(e.terms) {
-		return MatchUnknown, fmt.Errorf("%w: got %d, want %d", ErrSegmentStates, len(states), len(e.terms))
-	}
-
-	if e.root == nil {
-		return MatchUnknown, errInvalidRule2
-	}
-
-	state.stack.Reserve(e.spill)
-
-	result := e.root.evalMatch(state, states)
-
-	if state.err != nil {
-		return MatchUnknown, state.err
-	}
-
-	return result, nil
 }
 
 type parsedRule struct {
@@ -362,6 +298,70 @@ func (e *Evaluator) ProcessDebug(items map[string]any) (bool, *NestedError, erro
 	match, err := e.run(&state)
 
 	return match, state.debug.build(), err
+}
+
+// runUntilSegment is ProcessUntilSegmentSource over the state of the call.
+//
+//nolint:nonamedreturns // recover sets the result
+func (e *Evaluator) runUntilSegment(state *evalState) (match, reached bool, retErr error) {
+	defer func() {
+		info := recover()
+		if info != nil {
+			match, reached = false, false
+			retErr = recoveredPanicError{info: info}
+		}
+	}()
+
+	if e.root == nil {
+		return false, false, errInvalidRule2
+	}
+
+	state.stack.Reserve(e.spill)
+
+	result := e.root.evalToSegment(state)
+
+	// an error met before the first segment term ends the pass: the rule fails as it does without segments, and
+	// nothing is looked up
+	if state.err != nil {
+		return false, false, state.err
+	}
+
+	if state.reached {
+		return false, true, nil
+	}
+
+	return result, false, nil
+}
+
+// runSegments is ProcessSegmentsSource over the state of the call.
+//
+//nolint:nonamedreturns // recover sets the result
+func (e *Evaluator) runSegments(state *evalState, states []SegmentState) (ret Match, retErr error) {
+	defer func() {
+		info := recover()
+		if info != nil {
+			retErr = recoveredPanicError{info: info}
+			ret = MatchUnknown
+		}
+	}()
+
+	if len(states) != len(e.terms) {
+		return MatchUnknown, fmt.Errorf("%w: got %d, want %d", ErrSegmentStates, len(states), len(e.terms))
+	}
+
+	if e.root == nil {
+		return MatchUnknown, errInvalidRule2
+	}
+
+	state.stack.Reserve(e.spill)
+
+	result := e.root.evalMatch(state, states)
+
+	if state.err != nil {
+		return MatchUnknown, state.err
+	}
+
+	return result, nil
 }
 
 // run evaluates the rule with the state st. A call that panics has no debug error.
