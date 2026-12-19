@@ -119,9 +119,6 @@ function bootstrapText(port, opsPort, store, opts) {
     .replace('address: ":2031"', `address: "127.0.0.1:${opsPort}"`)
     .replace('path: ./openfeature/provider_tests/store', `path: ${store.dir}`)
     .replace('pollInterval: 1s', `pollInterval: ${opts.poll || '1s'}`);
-  // the relays of the sequences have no key: a provider that names a configuration is a caller of the public flag set,
-  // which makes the relay check its flag sources only when the operator allows it (the default does not)
-  text = text.replace('server:\n', 'server:\n  configSync: {allowAnonymous: true}\n');
   if (opts.stream || opts.streamBaseUrl) {
     // the base URL a client is told to open the stream at: the relay itself, or the balancer in front of it
     const baseUrl = opts.streamBaseUrl || `http://127.0.0.1:${port}`;

@@ -51,9 +51,6 @@ type EvaluateCtrl struct {
 	maxBodyBytes int64
 	// allowContextDateTime keeps the currentDateTime that a client sends in its context (server.allowContextDateTime).
 	allowContextDateTime bool
-	// anonymousConfigSync lets a caller of the public flag set start a flag source check
-	// (server.configSync.allowAnonymous).
-	anonymousConfigSync bool
 	// exposeErrors puts the text of the errors of reading a request in the answers (the debug level); off, an answer
 	// holds no text of the decoder, of a read or of a bucketing key path.
 	exposeErrors bool
@@ -89,13 +86,6 @@ func WithBulkTagMemo(size int) Option {
 // code INVALID_CONTEXT (the pinned OFREP document has no 413). Zero or less is [helper.DefaultEvaluationMaxBodyBytes].
 func WithMaxBodyBytes(limit int64) Option {
 	return func(h *EvaluateCtrl) { h.maxBodyBytes = limit }
-}
-
-// WithAnonymousConfigSync lets a caller without an API key (the public flag set) make the relay check its flag sources
-// with the flagConfigEtag and flagConfigLastModified parameters. Off by default: anyone could make the relay poll its
-// flag sources, at the rate of the gate, with a value that never comes.
-func WithAnonymousConfigSync(allow bool) Option {
-	return func(h *EvaluateCtrl) { h.anonymousConfigSync = allow }
 }
 
 // WithAllowContextDateTime lets the currentDateTime of the context of a request move the clock of its evaluation. Off
@@ -661,25 +651,13 @@ func (h *EvaluateCtrl) countBulk(flagset service.FlagSet, keys []string) {
 	}
 }
 
-// mayCheck reports whether the caller may make the relay check its flag sources: a caller of the public flag set (no
-// key) only when server.configSync.allowAnonymous is on.
-func (h *EvaluateCtrl) mayCheck(flagset service.FlagSet) bool {
-	if h.anonymousConfigSync {
-		return true
-	}
-
-	public := flagset.Capabilities().Public
-
-	return public == nil || !public.IsPublic()
-}
-
 // behind reports whether the flag set serves another configuration than the one the request names (the
 // flagConfigEtag and flagConfigLastModified parameters): a client that was told of a newer configuration must not be
 // answered from an older one.
 func (h *EvaluateCtrl) behind(flagset service.FlagSet, target configsync.Target) bool {
 	versioned := flagset.Capabilities().Versioned
 
-	return versioned != nil && h.mayCheck(flagset) && target.Behind(versioned)
+	return versioned != nil && target.Behind(versioned)
 }
 
 // checkFlagSources makes the relay check its flag sources, bounded (see [configsync.Wait]) and rate limited (see

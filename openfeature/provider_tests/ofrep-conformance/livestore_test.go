@@ -143,10 +143,6 @@ func startLiveRelay(t *testing.T, store *liveStore, opts relayOptions) string {
 	interval := bootstrap.Duration(poll)
 	cfg.FlagSets.PollInterval = &interval
 
-	// the relays of the sequences have no key: the providers that name a configuration are callers of the public flag
-	// set, which starts a check of the flag sources only when the operator allows it (the default does not)
-	cfg.Server.ConfigSync.AllowAnonymous = true
-
 	return startRelayFromConfig(t, cfg, load, opts.Stream, store.generation)
 }
 

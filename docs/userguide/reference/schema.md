@@ -314,11 +314,9 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `server` | object |  |  | per key |  |  |
 | `server.allowContextDateTime` | boolean |  |  | restart |  |  |
 | `server.collector` | object |  |  | restart |  |  |
-| `server.collector.allowPublicTracking` | boolean |  |  | restart |  |  |
 | `server.collector.maxBodySize` | size |  |  | restart |  |  |
 | `server.collector.maxEvents` | integer |  |  | restart | at least 0 | Largest number of events in one request of the data collector. Default 20000, applied by the endpoint when unset or zero. A request with more events gets a 413 and nothing of it is queued. |
 | `server.configSync` | object |  |  | restart |  |  |
-| `server.configSync.allowAnonymous` | boolean |  |  | restart |  |  |
 | `server.configSync.minInterval` | duration |  |  | restart |  |  |
 | `server.evaluation` | object |  |  | restart |  |  |
 | `server.evaluation.maxBodySize` | size |  |  | restart |  |  |

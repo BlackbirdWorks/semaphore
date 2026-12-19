@@ -102,6 +102,13 @@ func TestServerSettings(t *testing.T) {
 			wantErr: "server.configSync.minInterval",
 		},
 		{
+			name: "a flag source check interval over the default poll interval of a relay with the plain flags section",
+			doc: "version: 2\nconnections:\n  c: {type: file, path: /x}\n" +
+				"flags:\n  sources:\n    - {connection: c, key: a.yaml}\n" +
+				"server:\n  configSync: {minInterval: 2m}\n",
+			wantErr: "server.configSync.minInterval",
+		},
+		{
 			name:    "a collector event limit that is not a number",
 			doc:     settingsBase + "server:\n  collector: {maxEvents: lots}\n",
 			wantErr: "server.collector.maxEvents",

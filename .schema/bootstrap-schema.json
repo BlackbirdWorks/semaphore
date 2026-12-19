@@ -162,9 +162,6 @@
                 },
                 "maxEvents": {
                     "$ref": "#/$defs/EventLimit"
-                },
-                "allowPublicTracking": {
-                    "type": "boolean"
                 }
             },
             "additionalProperties": false,
@@ -253,9 +250,6 @@
             "properties": {
                 "minInterval": {
                     "$ref": "#/$defs/Duration"
-                },
-                "allowAnonymous": {
-                    "type": "boolean"
                 }
             },
             "additionalProperties": false,

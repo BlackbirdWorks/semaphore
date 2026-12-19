@@ -273,15 +273,13 @@ func (s *Server) addClientRoutes(routes *routeSet, userAuth middleware.Resolving
 		s.settings.OfrepEventStream,
 		ofrep.WithLegacyMetadataOnly(s.settings.DisableSemaphoreMetadata),
 		ofrep.WithConfigGate(s.configGate),
-		ofrep.WithAnonymousConfigSync(s.settings.ConfigSyncAllowAnonymous),
 		ofrep.WithTracing(providers),
 		ofrep.WithMaxBodyBytes(s.settings.EvaluationMaxBodyBytes),
 		ofrep.WithExposeErrors(debug),
 		ofrep.WithAllowContextDateTime(s.settings.AllowContextDateTime),
 	)
 	cEvalDataCollector := semaphore.NewCollectEvalData(
-		s.flagSets(), s.services.Metrics, collectorEventLimit(s.settings.CollectorMaxEvents), traced,
-		semaphore.WithAllowPublicTracking(s.settings.CollectorAllowPublicTracking)).
+		s.flagSets(), s.services.Metrics, collectorEventLimit(s.settings.CollectorMaxEvents), traced).
 		WithLogEnabled(s.logger.Enabled)
 	cFlagChangeAPI := semaphore.NewAPIFlagChange(s.flagSets())
 	// /v1: the evaluation API

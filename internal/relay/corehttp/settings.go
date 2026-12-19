@@ -47,8 +47,6 @@ func SettingsWithSecrets(cfg *bootstrap.Config, version string, secrets bootstra
 		CollectorMaxBodyBytes:    collectorMaxBodyBytes(&cfg.Server.Collector),
 		CollectorMaxEvents:       collectorMaxEvents(&cfg.Server.Collector),
 
-		CollectorAllowPublicTracking: cfg.Server.Collector.AllowPublicTracking,
-		ConfigSyncAllowAnonymous:     cfg.Server.ConfigSync.AllowAnonymous,
 		InProcessEvaluation:          cfg.Server.InProcessEvaluation,
 		AllowContextDateTime:         cfg.Server.AllowContextDateTime,
 		DisableVersionHeader:         !cfg.Server.VersionHeaderOn(),

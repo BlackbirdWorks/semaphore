@@ -69,8 +69,6 @@ type Options struct {
 	FlushIntervalMs int64
 	// MaxEventInMemory is the flush trigger of the exporter (default 100000).
 	MaxEventInMemory int64
-	// AllowPublicTracking lets a caller without a key send tracking events (server.collector.allowPublicTracking).
-	AllowPublicTracking bool
 	// H2C makes the relay proxy accept HTTP/2 over cleartext; only with Listen.
 	H2C bool
 	// Listen enables the real HTTP server on a free loopback port (needed for the soak).
@@ -369,7 +367,7 @@ func (r *Relay) listen(ready *corehttp.Readiness, opts Options) error {
 		Mode: api.ServerModeHTTP, Host: "127.0.0.1", Port: port, EnableH2C: opts.H2C,
 		MonitoringHost: &opsHost, MonitoringPort: opsPort,
 		// the relay of the load tests serves every client endpoint, the flag configuration among them
-		InProcessEvaluation: true, CollectorAllowPublicTracking: opts.AllowPublicTracking,
+		InProcessEvaluation: true,
 	}
 
 	server, err := corehttp.New(r.core, &corehttp.Config{

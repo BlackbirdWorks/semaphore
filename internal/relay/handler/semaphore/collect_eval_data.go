@@ -33,8 +33,6 @@ type CollectEvalData struct {
 	logEnabled LevelCheck
 	// maxEvents is the largest number of events in one request.
 	maxEvents int
-	// publicTracking keeps the tracking events of a caller of the public flag set.
-	publicTracking bool
 }
 
 // NewCollectEvalData initialize the controller for the /data/collector endpoint. A request of more than maxEvents
@@ -54,7 +52,6 @@ func NewCollectEvalData(
 		metrics:        metrics,
 		maxEvents:      maxEvents,
 		tracing:        TracingOf(opts),
-		publicTracking: AllowPublicTrackingOf(opts),
 	}
 }
 
@@ -128,8 +125,8 @@ func (h *CollectEvalData) Handle(ctx context.Context, input *CollectEvalDataInpu
 
 	// the events of a caller are for the flags of its own flag set, whether it is the public one (no key) or one
 	// that its key names: the others are dropped and counted, and the answer is the same whether a flag exists or not.
-	// A tracking event of a caller without a key is dropped too, unless server.collector.allowPublicTracking is on
-	filter := newPublicFilter(flagset, h.publicTracking)
+	// a tracking event has no flag key to check: it is kept, as for the callers with a key
+	filter := newPublicFilter(flagset)
 
 	for i := range events {
 		// Check if context is cancelled before processing each event, to avoid
@@ -196,10 +193,6 @@ func collectOne(
 	meta exporter.FeatureEventMetadata, tells bool,
 ) eventCounts {
 	if event.isTracking {
-		if filter.refusesTracking() {
-			return eventCounts{refused: 1}
-		}
-
 		return collectTracking(flagset, event, tells)
 	}
 
@@ -211,7 +204,7 @@ func collectOne(
 }
 
 // collectTracking hands a tracking event to the flag set. A tracking event has no flag key to check against the flags
-// of the flag set: a caller without a key sends one only when the collector allows it (see [publicFilter]). A flag
+// of the flag set, so it is kept. A flag
 // set that tells counts the event as not ingested when it could not be converted or its queue refused it.
 func collectTracking(flagset service.FlagSet, event *collectedEvent, tells bool) eventCounts {
 	if event.tracking == nil {
@@ -296,39 +289,19 @@ func formatCreationDate(input int64) (int64, int) {
 
 // publicFilter keeps the events of a caller to the flags of its own flag set: a feature event for a flag that the flag
 // set does not hold is refused, so a caller cannot send events for the flags of another flag set to the exporters that
-// the flag sets share. A tracking event of the public flag set (a caller without a key) is refused unless the
-// collector allows it. The zero value refuses nothing.
+// the flag sets share. A tracking event has no flag key and is not held to it. The zero value refuses nothing.
 type publicFilter struct {
-	scope service.PublicScope
-	// noTracking is set when the tracking events of the caller are refused.
-	noTracking bool
-	refused    int
+	scope   service.PublicScope
+	refused int
 }
 
-func newPublicFilter(flagset service.FlagSet, publicTracking bool) *publicFilter {
-	scope := flagset.Capabilities().Public
-	if scope == nil {
-		return &publicFilter{scope: nil, noTracking: false, refused: 0}
-	}
-
-	return &publicFilter{scope: scope, noTracking: scope.IsPublic() && !publicTracking, refused: 0}
+func newPublicFilter(flagset service.FlagSet) *publicFilter {
+	return &publicFilter{scope: flagset.Capabilities().Public, refused: 0}
 }
 
 // refuses reports whether the event is for a flag that is not one of the flag set, and counts it.
 func (f *publicFilter) refuses(flagKey string) bool {
 	if f.scope == nil || f.scope.HasFlag(flagKey) {
-		return false
-	}
-
-	f.refused++
-
-	return true
-}
-
-// refusesTracking reports whether a tracking event is refused (the caller has no key and the collector does not allow
-// it), and counts it.
-func (f *publicFilter) refusesTracking() bool {
-	if !f.noTracking {
 		return false
 	}
 

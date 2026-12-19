@@ -563,10 +563,8 @@ func describeCollect(tb testing.TB, body []byte) string {
 				func() []*exporter.TrackingEvent { return s.tracking }, func() int { return s.dropped }
 		}
 
-		// the recorded answers are those of a collector that lets a caller without a key send tracking events: the
-		// default is held by TestCollectEvalData_PublicScopeTrackingEvents
 		ctrl := controller.NewCollectEvalData(
-			publicResolver{set: set}, &metric.Metrics{}, 0, controller.WithAllowPublicTracking(true))
+			publicResolver{set: set}, &metric.Metrics{}, 0)
 		got, err := ctrl.Handle(tb.Context(), &controller.CollectEvalDataInput{
 			Request: controller.NewRequest("", protocol.MIMEApplicationJSON), RawBody: body,
 		})
@@ -615,7 +613,7 @@ func describeCounters(t *testing.T, body []byte) string {
 
 		logger, logs := slogutil.NewObserver(slog.LevelDebug)
 		ctrl := controller.NewCollectEvalData(
-			publicResolver{set: set}, &metric.Metrics{}, 0, controller.WithAllowPublicTracking(true))
+			publicResolver{set: set}, &metric.Metrics{}, 0)
 		_, err := ctrl.Handle(requestContext(t, logger, "req-1"), &controller.CollectEvalDataInput{
 			Request: controller.NewRequest("", protocol.MIMEApplicationJSON), RawBody: body,
 		})

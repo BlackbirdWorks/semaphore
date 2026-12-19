@@ -540,7 +540,7 @@ func TestEngineBootstrapAdminKeysAreLiveAndOthersPendRestart(t *testing.T) {
 		{
 			name: "a change of the flag source check settings is reported",
 			edits: [][2]string{
-				{socketLine, socketLine + "\n  configSync: {allowAnonymous: true}"},
+				{socketLine, socketLine + "\n  configSync: {minInterval: 2s}"},
 			},
 			wantAdmin:   []string{adminOne},
 			wantPending: []string{flagruntime.SettingServerConfigSync},
