@@ -132,6 +132,15 @@ What the benchmarks of the relay do:
   in 1% of its flags and one that changes in every flag. It reports allocations per operation; the time of a row is
   noise below 5% on a busy machine. No result of it is listed in this page.
 - The engine, the rule engine, the stream fan-out and the load of flags have their own benchmarks in their packages.
+- `BenchmarkSSEBroadcast` (`internal/relay/service/stream`) is one broadcast to 100 stream clients that read nothing.
+  Its writer has a `SetWriteDeadline` like the connection of the server has: without one, every deadline of the broker
+  was answered with a new error and the row measured those (806 allocations and 22.7 KB per broadcast, 98% of them in
+  the error). The baseline is the broker alone: 6 allocations and 276 B per broadcast.
+- `BenchmarkIdleStreams` (`internal/relay/handler/semaphore`, run it with `-benchtime 1x`) holds 1,000 idle websocket
+  and 1,000 idle SSE clients and reports heap, stack and goroutines per client after a garbage collection. Both ends
+  of a connection are in the process, so a figure is the sum of the two. The websocket upgrader keeps a 256 byte write
+  buffer for each connection instead of the 4,096 bytes of the default; a flag change is a prepared message that is
+  written as one frame and a ping has no payload, so neither needs more.
 
 Rules for a benchmark: build the inputs before the timer, call `b.ReportAllocs()`, keep the result, and never call
 `require` in the loop (`require.NoError(b, nil)` costs 150 ns because it calls `b.Helper`, `require.Equal` 350 ns): check
