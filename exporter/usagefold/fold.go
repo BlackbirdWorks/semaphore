@@ -148,7 +148,7 @@ func partOf(parts []*Set, idx int, from *Set) *Set {
 func partCounts(held Bucket, count int, group func(flagKey string) int) []map[string]int64 {
 	out := make([]map[string]int64, count)
 
-	for key, n := range held.Counts {
+	for key, total := range held.Counts {
 		idx := group(key)
 		if idx < 0 || idx >= count {
 			continue
@@ -158,7 +158,7 @@ func partCounts(held Bucket, count int, group func(flagKey string) int) []map[st
 			out[idx] = make(map[string]int64, len(held.Counts)/count+1)
 		}
 
-		out[idx][key] = n
+		out[idx][key] = total
 	}
 
 	return out

@@ -46,9 +46,8 @@ func TestSet_Partition(t *testing.T) {
 	}
 
 	tests := []struct {
-		// wantPrefix is the prefix of the keys of each part
-		wantPrefix []string
 		name       string
+		wantPrefix []string // the prefix of the keys of each part
 		parts      int
 	}{
 		{name: "three parts", parts: 3, wantPrefix: []string{"a", "b", "c"}},
