@@ -51,9 +51,9 @@ func (p *Provider) do(ctx context.Context, cmds []valkey.Completed, lone []bool,
 	// worker, and a panic goes up to lookup, which answers every lookup Unknown
 	if !useTx || !p.cluster {
 		if useTx {
-			p.transaction(ctx, cmds, allOf(len(cmds)), out)
+			p.transaction(ctx, cmds, nil, out)
 		} else {
-			p.plain(ctx, cmds, allOf(len(cmds)), out)
+			p.plain(ctx, cmds, nil, out)
 		}
 
 		return out, 1
@@ -118,11 +118,15 @@ func (*Provider) groupsOf(cmds []valkey.Completed, lone []bool) []group {
 	return groups
 }
 
-// plain sends the commands at idx in one DoMulti, with no transaction, and sets their replies in out.
+// plain sends the commands at idx in one DoMulti, with no transaction, and sets their replies in out. A nil idx is
+// every command, in order: the commands go as they are, with no index and no copy.
 func (p *Provider) plain(ctx context.Context, cmds []valkey.Completed, idx []int, out []reply) {
-	batch := make([]valkey.Completed, len(idx))
-	for n, i := range idx {
-		batch[n] = cmds[i]
+	batch := cmds
+	if idx != nil {
+		batch = make([]valkey.Completed, len(idx))
+		for n, i := range idx {
+			batch[n] = cmds[i]
+		}
 	}
 
 	results := p.client.DoMulti(ctx, batch...)
@@ -132,9 +136,18 @@ func (p *Provider) plain(ctx context.Context, cmds []valkey.Completed, idx []int
 		return
 	}
 
-	for n, i := range idx {
-		out[i] = replyOf(results[n])
+	for n := range batch {
+		out[position(idx, n)] = replyOf(results[n])
 	}
+}
+
+// position is the index in the commands of the n-th command of a group: idx[n], or n for a nil idx (every command).
+func position(idx []int, n int) int {
+	if idx == nil {
+		return n
+	}
+
+	return idx[n]
 }
 
 // transaction sends the commands at idx as MULTI, the commands, EXEC, in one DoMulti, and sets their replies in out.
@@ -143,11 +156,20 @@ func (p *Provider) plain(ctx context.Context, cmds []valkey.Completed, idx []int
 func (p *Provider) transaction(ctx context.Context, cmds []valkey.Completed, idx []int, out []reply) {
 	builder := p.client.B()
 
-	batch := make([]valkey.Completed, 0, len(idx)+txOverhead)
+	size := len(cmds)
+	if idx != nil {
+		size = len(idx)
+	}
+
+	batch := make([]valkey.Completed, 0, size+txOverhead)
 	batch = append(batch, builder.Multi().Build())
 
-	for _, i := range idx {
-		batch = append(batch, cmds[i])
+	if idx == nil {
+		batch = append(batch, cmds...)
+	} else {
+		for _, i := range idx {
+			batch = append(batch, cmds[i])
+		}
 	}
 
 	batch = append(batch, builder.Exec().Build())
@@ -182,14 +204,14 @@ func (p *Provider) transaction(ctx context.Context, cmds []valkey.Completed, idx
 	}
 
 	items, err := exec.ToArray() // a RESP set is read as an array: valkey-go cannot tell them apart
-	if err != nil || len(items) != len(idx) {
+	if err != nil || len(items) != size {
 		p.fillAll(out, idx, ErrProtocol)
 
 		return
 	}
 
-	for n, i := range idx {
-		out[i] = reply{msg: items[n], err: items[n].Error()}
+	for n := range items {
+		out[position(idx, n)] = reply{msg: items[n], err: items[n].Error()}
 	}
 }
 
@@ -329,21 +351,19 @@ func (p *Provider) retryTx(ctx context.Context) {
 // txOverhead is the commands of a transaction that are not the commands of the lookups: MULTI and EXEC.
 const txOverhead = 2
 
-// fillAll sets err as the reply of each command at idx.
+// fillAll sets err as the reply of each command at idx (every command for a nil idx).
 func (*Provider) fillAll(out []reply, idx []int, err error) {
+	if idx == nil {
+		for i := range out {
+			out[i] = reply{err: err}
+		}
+
+		return
+	}
+
 	for _, i := range idx {
 		out[i] = reply{err: err}
 	}
-}
-
-// allOf returns 0 to n-1.
-func allOf(n int) []int {
-	idx := make([]int, n)
-	for i := range idx {
-		idx[i] = i
-	}
-
-	return idx
 }
 
 // bySlot groups the indexes idx of the commands by the hash slot of their key, in the order of the first command of
