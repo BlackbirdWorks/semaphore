@@ -53,6 +53,9 @@ type Manager[T ExportableEvent] interface {
 	// DroppedEvents is the number of events the manager had to drop because its queue was full (see
 	// Config.MaxQueuedEvents). A manager that drops none embeds [NoDrops].
 	DroppedEvents() int64
+	// QueuedBytes is the size of the events the queue holds and no exporter has taken (see [EventSize]; it is what the
+	// byte budget counts). A manager that does not measure its events embeds [NoDrops].
+	QueuedBytes() int64
 	Start()
 	// Stop stops taking flushes, waits for the flushes in progress and flushes what is queued one last time, all
 	// within ctx, then releases everything the manager started. When ctx ends first it cancels the flushes in
@@ -89,8 +92,12 @@ func AddEach[T ExportableEvent](m interface{ AddEvent(event T) }, events []T) {
 	}
 }
 
-// NoDrops is the default of the method DroppedEvents of [Manager] for a manager that never drops an event. Embed it.
+// NoDrops is the default of the methods DroppedEvents and QueuedBytes of [Manager] for a manager that never drops an
+// event and does not measure its events. Embed it.
 type NoDrops struct{}
+
+// QueuedBytes returns 0.
+func (NoDrops) QueuedBytes() int64 { return 0 }
 
 // DroppedEvents returns 0.
 func (NoDrops) DroppedEvents() int64 { return 0 }
@@ -304,6 +311,17 @@ func (m *exportManager[T]) reportDrops() {
 			return
 		}
 	}
+}
+
+// QueuedBytes returns the size of the events the queue holds for its consumers.
+func (m *exportManager[T]) QueuedBytes() int64 {
+	var total int64
+
+	for i := range m.slots {
+		total += m.eventStore.PendingBytes(m.slots[i].exporter.GetConsumerID())
+	}
+
+	return total
 }
 
 // DroppedEvents returns the number of events dropped because the queue was full.

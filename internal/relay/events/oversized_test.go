@@ -57,6 +57,19 @@ func TestDispatcher_Collect_Oversized(t *testing.T) {
 		},
 		{name: "user key of 1 MiB", wantOversized: 1,
 			event: feature(func(e *exporter.FeatureEvent) { e.UserKey = strings.Repeat("u", 1<<20) })},
+		// operator data (the flag file, not the client): never oversized, however large
+		{name: "flag value string of 2,000", wantAccepted: true,
+			event: feature(func(e *exporter.FeatureEvent) { e.Value = strings.Repeat("v", 2000) })},
+		{name: "flag value string of 100,000", wantAccepted: true,
+			event: feature(func(e *exporter.FeatureEvent) { e.Value = strings.Repeat("v", 100000) })},
+		{name: "flag value nested five levels with 200 keys", wantAccepted: true,
+			event: feature(func(e *exporter.FeatureEvent) {
+				e.Value = map[string]any{
+					"a": map[string]any{"b": map[string]any{"c": map[string]any{"d": manyKeys(200)}}},
+				}
+			})},
+		{name: "variation name of 2,000", wantAccepted: true,
+			event: feature(func(e *exporter.FeatureEvent) { e.Variation = strings.Repeat("v", 2000) })},
 		{name: "metadata at the key limit", wantAccepted: true,
 			event: feature(func(e *exporter.FeatureEvent) { e.Metadata = manyKeys(exporter.MaxEventMapKeys) })},
 		{name: "metadata one key over", wantOversized: 1,
@@ -112,4 +125,35 @@ func TestDispatcher_Collect_Oversized(t *testing.T) {
 			assert.Len(t, fac.of("a", 0).got(), wantReceived)
 		})
 	}
+}
+
+// TestDispatcher_Status_QueuedBytes: the bytes the queue of an exporter holds are in the status and in the metric next
+// to the queued events, so an operator sees how near the byte budget is.
+func TestDispatcher_Status_QueuedBytes(t *testing.T) {
+	t.Parallel()
+
+	fac := newFactory()
+	disp := startDispatcher(t, fac, &events.DispatcherConfig{})
+
+	_, err := disp.Apply(context.Background(), defs("a"))
+	require.NoError(t, err)
+
+	fac.of("a", 0).queuedBytes.Store(12345)
+
+	status := disp.Status()
+	require.Len(t, status.Exporters, 1)
+	assert.Equal(t, uint64(12345), status.Exporters[0].QueuedBytes)
+
+	metrics := gather(t, disp)
+	assert.Equal(
+		t,
+		12345,
+		find(t, metrics["semaphore_exporter_queued_bytes"], map[string]string{labelExporter: "a"}).value,
+	)
+
+	fac.of("a", 0).queuedBytes.Store(0)
+	assert.Zero(t, disp.Status().Exporters[0].QueuedBytes)
+
+	_, err = disp.Shutdown(bounded(t))
+	require.NoError(t, err)
 }

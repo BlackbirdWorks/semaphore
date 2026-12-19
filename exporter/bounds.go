@@ -1,9 +1,13 @@
 package exporter
 
 // The bounds of the fields of an event. An evaluation event is built from what a client sends (the evaluation
-// context, its exporter metadata, the events of the data collector), so each field it keeps has a size limit: an event
-// over a limit is not queued (see [WithinBounds]). A cut field is not an option: a cut user key would attribute the
-// usage to another user.
+// context, its exporter metadata, the events of the data collector), so each field a client controls has a size limit:
+// an event over a limit is not queued (see [WithinBounds]). A cut field is not an option: a cut user key would
+// attribute the usage to another user.
+//
+// The fields that come from the flag file of the operator are not bounded: the value of the flag, its variation name,
+// its version and its source. An event is never dropped for them (the evaluation was served, and the usage must be
+// exported); the byte budget of the queue counts their size (see [EventSize]) and bounds what they hold.
 const (
 	// MaxUserKeyBytes is the largest user key of an event, in bytes.
 	MaxUserKeyBytes = 1024
@@ -18,8 +22,11 @@ const (
 	MaxEventNesting = 2
 )
 
-// WithinBounds reports whether the fields of the event are within the bounds above. Every string of the fields (the
-// user key against [MaxUserKeyBytes], the others against [MaxEventStringBytes]) is measured by its length, a map or a
+// WithinBounds reports whether the fields of the event that a client controls are within the bounds above: the user
+// key, the flag key, the context kind, the metadata of a feature event, and the key, the context kind, the evaluation
+// context and the details of a tracking event. The value, variation, version and source of a feature event are
+// operator data and are not checked. Every string of the checked fields (the user key against [MaxUserKeyBytes], the
+// others against [MaxEventStringBytes]) is measured by its length, a map or a
 // list has at most [MaxEventMapKeys] entries and nests at most [MaxEventNesting] levels. The cost is that of reading
 // the fields: nothing is encoded and nothing is allocated. An event of another type is within the bounds.
 func WithinBounds(event ExportableEvent) bool {
@@ -34,14 +41,14 @@ func WithinBounds(event ExportableEvent) bool {
 }
 
 func featureWithin(event *FeatureEvent) bool {
+	// the flag key can be a name the client chose (a flag that does not exist), so it is bounded; the value, the
+	// variation, the version and the source are read from the flag file and are not
 	if len(event.UserKey) > MaxUserKeyBytes || len(event.Key) > MaxEventStringBytes ||
-		len(event.ContextKind) > MaxEventStringBytes || len(event.Variation) > MaxEventStringBytes ||
-		len(event.Version) > MaxEventStringBytes || len(event.Source) > MaxEventStringBytes {
+		len(event.ContextKind) > MaxEventStringBytes {
 		return false
 	}
 
-	return (event.Value == nil || valueWithin(event.Value, MaxEventNesting)) &&
-		(len(event.Metadata) == 0 || mapWithin(event.Metadata, MaxEventNesting))
+	return len(event.Metadata) == 0 || mapWithin(event.Metadata, MaxEventNesting)
 }
 
 func trackingWithin(event *TrackingEvent) bool {

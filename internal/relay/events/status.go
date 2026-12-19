@@ -115,6 +115,9 @@ type ExporterStatus struct {
 	// dropped. It is memory the relay holds. It can be above the limit of the queue of the exporter, because it
 	// counts the events on their way to that queue too (see Waiting).
 	Queued uint64 `json:"queued"`
+	// QueuedBytes is the size of the events the queue of the exporter holds (see [exporter.EventSize]): what its byte
+	// budget counts. It is in the metrics, not in /info.
+	QueuedBytes uint64 `json:"queuedBytes"`
 	// Waiting is the part of Queued that is not in the queue of the exporter yet: the events in the hand-off, in the
 	// waiting room of the block policy and in the batch on its way to the manager. Queued minus Waiting is what the
 	// queue holds (at most its limit). In every snapshot Handed = Exported + Dropped + Queued and Waiting <= Queued.

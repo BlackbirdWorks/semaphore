@@ -1,5 +1,7 @@
 package exporter
 
+import "math"
+
 // eventOverhead is what an event counts for besides its strings: the names of its fields, its numbers and its
 // punctuation, as the JSON form has them.
 const eventOverhead = 128
@@ -9,8 +11,12 @@ const entryOverhead = 16
 
 // EventSize is the size of an event for the byte limit of an exporter and for the byte budget of its queue: an
 // approximation that is cheap (the length of the strings of the event, plus a constant for the rest), so the store can
-// ask for it for each event it takes. It is not the length of the encoded event: nothing is encoded. An event of
-// another type than the built-in ones is measured by its JSON form. A nil event counts for the constant.
+// ask for it for each event it takes. It is not a bound of the encoded event and not a lower bound either: nothing is
+// encoded, so the JSON escaping of a string and the memory overhead of a map are not counted. The value of a feature
+// event is walked to any depth (it is operator data, see [WithinBounds]); the metadata and the details of the
+// events are bounded. A value of a Go type the relay does not build (a typed slice or map from the Go API) counts as
+// a constant. An event of another type than the built-in ones is measured by its JSON form. A nil event counts for
+// the constant.
 func EventSize(event ExportableEvent) int {
 	switch typed := event.(type) {
 	case *FeatureEvent:
@@ -19,7 +25,7 @@ func EventSize(event ExportableEvent) int {
 		}
 
 		return eventOverhead + len(typed.UserKey) + len(typed.Key) + len(typed.ContextKind) + len(typed.Variation) +
-			len(typed.Version) + len(typed.Source) + valueSize(typed.Value) + mapSize(typed.Metadata)
+			len(typed.Version) + len(typed.Source) + nestedSize(typed.Value, math.MaxInt) + mapSize(typed.Metadata)
 	case *TrackingEvent:
 		if typed == nil {
 			return eventOverhead
@@ -54,7 +60,8 @@ func mapSize(entries map[string]any) int {
 	return size
 }
 
-// valueSize is the size of a value of an event. It walks the maps and lists the way [WithinBounds] does, to the same
+// valueSize is the size of a value of a bounded field of an event (the metadata, the context, the details). It
+// walks the maps and lists the way [WithinBounds] does, to the same
 // depth: a nested value deeper than that counts as a constant (such an event is dropped before it is queued).
 func valueSize(value any) int {
 	return nestedSize(value, MaxEventNesting)

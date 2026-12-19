@@ -117,14 +117,23 @@ func TestCollector(t *testing.T) {
 	metrics := gather(t, runtime)
 
 	wantNames := []string{
-		"semaphore_events_accepted_total", "semaphore_events_dropped_total", "semaphore_events_queue_capacity",
-		"semaphore_events_queue_length", "semaphore_exporter_dropped_events_total",
-		"semaphore_exporter_enqueued_events_total", "semaphore_exporter_exported_events_total",
-		"semaphore_exporter_flush_duration_seconds", "semaphore_exporter_flush_failures_total",
-		"semaphore_exporter_queued_events", "semaphore_exporter_read_only", "semaphore_exporter_state",
+		"semaphore_events_accepted_total",
+		"semaphore_events_dropped_total",
+		"semaphore_events_queue_capacity",
+		"semaphore_events_queue_length",
+		"semaphore_exporter_dropped_events_total",
+		"semaphore_exporter_enqueued_events_total",
+		"semaphore_exporter_exported_events_total",
+		"semaphore_exporter_flush_duration_seconds",
+		"semaphore_exporter_flush_failures_total",
+		"semaphore_exporter_queued_bytes",
+		"semaphore_exporter_queued_events",
+		"semaphore_exporter_read_only",
+		"semaphore_exporter_state",
 		"semaphore_exporter_usage_lost_total",
 		"semaphore_exporter_waiting_events",
-		"semaphore_notifier_changes_total", "semaphore_notifier_queued_changes",
+		"semaphore_notifier_changes_total",
+		"semaphore_notifier_queued_changes",
 	}
 
 	names := slices.AppendSeq(make([]string, 0, len(metrics)), maps.Keys(metrics))
