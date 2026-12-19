@@ -125,6 +125,9 @@ type pendingKey struct{}
 // materialize puts the key into leftOp, when an evaluation left it unboxed: the quirk of a stale left operand that a
 // later term reads is kept as it was.
 //
+// It stays out of line on purpose: inlined into resolve, the Process rows of the parser benchmarks were slower
+// (geomean +5.2%, ProcessParallel +20%, ComplexProcess/miss +13%, 6 alternating rounds, PGO off).
+//
 //go:noinline
 func (st *evalState) materialize() {
 	st.leftOp = st.src.Attribute("key")
