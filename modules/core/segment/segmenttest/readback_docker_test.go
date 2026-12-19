@@ -1,0 +1,16 @@
+//go:build docker
+
+package segmenttest_test
+
+import (
+	"testing"
+
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
+)
+
+// The same rows against a real Valkey server.
+func TestRunReadBack_ValkeyServer(t *testing.T) {
+	t.Parallel()
+
+	runValkeyReadBack(t, segmenttest.StartServer(t, segmenttest.ValkeyImage).ValkeyOption())
+}

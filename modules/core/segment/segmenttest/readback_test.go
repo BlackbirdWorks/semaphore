@@ -77,12 +77,19 @@ func TestRunReadBack_Valkey(t *testing.T) {
 
 	srv := admintest.StartStub(t, false)
 
+	runValkeyReadBack(t, valkey.ClientOption{
+		InitAddress: []string{srv.Addr()}, ForceSingleClient: true, DisableCache: true,
+	})
+}
+
+// runValkeyReadBack runs the rows against the server that the option names.
+func runValkeyReadBack(t *testing.T, option valkey.ClientOption) {
+	t.Helper()
+
 	segmentstest.RunReadBack(t, func(t *testing.T) (store.Store, func(segmentstest.ReadBackSpec) segmentstest.ReadBack) {
 		t.Helper()
 
-		client, err := valkey.NewClient(valkey.ClientOption{
-			InitAddress: []string{srv.Addr()}, ForceSingleClient: true, DisableCache: true,
-		})
+		client, err := valkey.NewClient(option)
 		require.NoError(t, err)
 		t.Cleanup(client.Close)
 
