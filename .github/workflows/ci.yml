@@ -83,14 +83,14 @@ jobs:
             echo "docs=false" >> "$GITHUB_OUTPUT"
           fi
 
-  # Two jobs so the FIPS compile (a different toolchain configuration that
-  # shares little of the build cache) runs next to the regular build.
+  # Three jobs so the FIPS compile and the cross builds (each a different toolchain configuration that shares little
+  # of the build cache) run next to the regular build, each with its own rolling Go cache.
   build:
     name: build
     needs: [changes]
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     permissions:
       contents: read
     steps:
@@ -100,12 +100,32 @@ jobs:
           fetch-depth: 1
           persist-credentials: false
       - uses: $/.github/actions/setup-go
+        with:
+          rolling-cache: build
       # All modules, relay proxy, jsonschema generator and cli.
       - run: task build
       # The relay binary must carry cmd/relayproxy/default.pgo (go version -m shows -pgo=). No GOFLAGS override here: the
       # check builds the relay the plain way, and fails on a binary built without the profile.
       - run: task pgo-check
-      # Build and vet every package for macOS and Windows (both tag sets), as a contributor on those systems does.
+
+  # Build and vet every package for macOS and Windows (both tag sets), as a contributor on those systems does.
+  build-cross:
+    name: build (cross)
+    needs: [changes]
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: $/.github/actions/setup-go
+        with:
+          rolling-cache: cross
       - run: task build-cross
 
   # Smoke-test the FIPS variant so a dependency that breaks under GOFIPS140
