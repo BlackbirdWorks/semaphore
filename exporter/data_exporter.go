@@ -37,11 +37,13 @@ type Config struct {
 	MaxQueuedEvents int64
 	// MaxBytes, when above zero, makes the manager flush as soon as the events it holds for the exporter reach
 	// that size (see EventSize), whatever their count and the flush interval, and hands them over in batches of at
-	// most that size (an event larger than it goes alone). Zero: no byte limit.
+	// most that size (an event larger than it goes alone). It also sets the hard limit of the size of what the
+	// manager keeps for the exporter: [QueuedBytesFactor] times MaxBytes, past which events are dropped and counted.
+	// Zero is [DefaultMaxBytes]; a negative value turns both off.
 	//
-	// The event store of the manager (NewManager) gets a sizer when any exporter sets MaxBytes, and the batches come
-	// from its ProcessPendingBatches, a method of BatchProcessor, which every EventStore has. A store of your own
-	// that sets no sizer sees every event as zero bytes, so it hands the events over in one batch.
+	// The event store of the manager (NewManager) gets a sizer when any exporter has a byte limit, and the batches
+	// come from its ProcessPendingBatches, a method of BatchProcessor, which every EventStore has. A store of your
+	// own that sets no sizer sees every event as zero bytes, so it hands the events over in one batch.
 	MaxBytes int64
 	// MaxFlushBackoff is the longest pause between the flushes that the event count triggers while the exporter keeps
 	// failing: the pause starts at one second, doubles with each failed flush up to this value, and the first

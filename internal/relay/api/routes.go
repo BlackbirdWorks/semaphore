@@ -232,8 +232,9 @@ func (s *Server) addClientRoutes(routes *routeSet) {
 	// the controllers
 	providers := s.tracingProviders()
 	traced := semaphore.WithTracing(providers)
-	cAllFlags := semaphore.NewAllFlags(s.flagSets(), s.services.Metrics, traced)
-	cFlagEval := semaphore.NewFlagEval(s.flagSets(), s.services.Metrics, traced)
+	bodyLimit := semaphore.WithMaxBodyBytes(s.settings.EvaluationMaxBodyBytes)
+	cAllFlags := semaphore.NewAllFlags(s.flagSets(), s.services.Metrics, traced, bodyLimit)
+	cFlagEval := semaphore.NewFlagEval(s.flagSets(), s.services.Metrics, traced, bodyLimit)
 	s.configGate = configsync.NewGate().WithTelemetry(s.logger, providers)
 	cFlagEvalOFREP := ofrep.NewOFREPEvaluate(
 		s.flagSets(),
@@ -242,6 +243,7 @@ func (s *Server) addClientRoutes(routes *routeSet) {
 		ofrep.WithLegacyMetadataOnly(s.settings.DisableSemaphoreMetadata),
 		ofrep.WithConfigGate(s.configGate),
 		ofrep.WithTracing(providers),
+		ofrep.WithMaxBodyBytes(s.settings.EvaluationMaxBodyBytes),
 	)
 	cEvalDataCollector := semaphore.NewCollectEvalData(
 		s.flagSets(), s.services.Metrics, collectorEventLimit(s.settings.CollectorMaxEvents), traced).

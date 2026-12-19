@@ -66,6 +66,8 @@ type Server struct {
 	Streams Streams `json:"streams,omitzero" yaml:"streams,omitempty"`
 	// ValidateFlags limits the body of the validate flags endpoint.
 	ValidateFlags ValidateFlags `json:"validateFlags,omitzero" yaml:"validateFlags,omitempty"`
+	// Evaluation limits the body of the evaluation endpoints.
+	Evaluation EvaluationEndpoints `json:"evaluation,omitzero" yaml:"evaluation,omitempty"`
 	// Collector limits the body of the data collector endpoint.
 	Collector Collector `json:"collector,omitzero" yaml:"collector,omitempty"`
 	// InProcessEvaluation serves POST /v1/flag/configuration, which hands the flag configuration, with its targeting

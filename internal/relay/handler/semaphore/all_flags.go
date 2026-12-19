@@ -25,6 +25,8 @@ type AllFlags struct {
 	// response takes the slice as it is (nothing writes into it, and its capacity is one, so an Add copies), where Set
 	// would allocate one for each answer. Every controller comes from the constructor.
 	jsonType []string
+	// maxBodyBytes is the largest request body, zero is the default of [helper.BindBody].
+	maxBodyBytes int64
 }
 
 // NewAllFlags initializes the controller for the /v1/allflags endpoint.
@@ -33,6 +35,7 @@ func NewAllFlags(flagsetManager service.FlagSetResolver, metrics *metric.Metrics
 		flagsetManager: flagsetManager,
 		metrics:        metrics,
 		tracing:        TracingOf(opts),
+		maxBodyBytes:   MaxBodyBytesOf(opts),
 		jsonType:       []string{protocol.MIMEApplicationJSON}[:1:1],
 	}
 }
@@ -41,7 +44,7 @@ func NewAllFlags(flagsetManager service.FlagSetResolver, metrics *metric.Metrics
 func (h *AllFlags) Handler(w http.ResponseWriter, r *http.Request) error {
 	reqBody := new(model.AllFlagRequest)
 
-	err := helper.BindBody(w, r, reqBody)
+	err := helper.BindBody(w, r, reqBody, h.maxBodyBytes)
 	if err != nil {
 		return fmt.Errorf("reading the request of all flags: %w", err)
 	}

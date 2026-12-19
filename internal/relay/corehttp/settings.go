@@ -42,6 +42,7 @@ func SettingsWithSecrets(cfg *bootstrap.Config, version string, secrets bootstra
 		DisableSemaphoreMetadata: cfg.Evaluation.DisableSemaphoreMetadata,
 		Pprof:                    cfg.Server.Ops.Pprof.Enabled,
 		ValidateFlags:            validateFlagsLimits(&cfg.Server.ValidateFlags),
+		EvaluationMaxBodyBytes:   evaluationMaxBodyBytes(&cfg.Server.Evaluation),
 		CollectorMaxBodyBytes:    collectorMaxBodyBytes(&cfg.Server.Collector),
 		CollectorMaxEvents:       collectorMaxEvents(&cfg.Server.Collector),
 		InProcessEvaluation:      cfg.Server.InProcessEvaluation,
@@ -282,6 +283,16 @@ func validateFlagsLimits(file *bootstrap.ValidateFlags) semaphore.ValidateFlagsL
 	}
 
 	return limits
+}
+
+// evaluationMaxBodyBytes returns the limit of the body of the evaluation endpoints; zero when the file does not set it,
+// which the endpoints read as their default.
+func evaluationMaxBodyBytes(file *bootstrap.EvaluationEndpoints) int64 {
+	if file.MaxBodySize == nil {
+		return 0
+	}
+
+	return int64(*file.MaxBodySize)
 }
 
 // collectorMaxBodyBytes returns the limit of the body of the data collector; zero when the file does not set it,

@@ -163,7 +163,7 @@ func goldenRefusals() []goldenRequest {
 		{name: "no-targeting-key", body: `{"context":{"tier":"vip"}}`, contentType: protocol.MIMEApplicationJSON,
 			length: -2},
 		{name: "over-the-limit", body: goldenBody, contentType: protocol.MIMEApplicationJSON,
-			length: ofrep.MaxBodyBytes + 1},
+			length: helper.DefaultEvaluationMaxBodyBytes + 1},
 		{name: "no-flag-key", body: goldenBody, contentType: protocol.MIMEApplicationJSON, length: -2, noKey: true},
 	}
 }

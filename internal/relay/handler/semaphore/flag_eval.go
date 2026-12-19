@@ -28,14 +28,17 @@ type FlagEval struct {
 	flagsetMngr service.FlagSetResolver
 	metrics     *metric.Metrics
 	tracing     tracing.Providers
+	// maxBodyBytes is the largest request body, zero is the default of [helper.BindBody].
+	maxBodyBytes int64
 }
 
 // NewFlagEval initializes the controller for the /v1/feature/{flagKey}/eval endpoint.
 func NewFlagEval(flagsetMngr service.FlagSetResolver, metrics *metric.Metrics, opts ...Option) *FlagEval {
 	return &FlagEval{
-		flagsetMngr: flagsetMngr,
-		metrics:     metrics,
-		tracing:     TracingOf(opts),
+		flagsetMngr:  flagsetMngr,
+		metrics:      metrics,
+		tracing:      TracingOf(opts),
+		maxBodyBytes: MaxBodyBytesOf(opts),
 	}
 }
 
@@ -48,7 +51,7 @@ func (h *FlagEval) Handler(w http.ResponseWriter, r *http.Request) error {
 
 	reqBody := new(model.EvalFlagRequest)
 
-	err := helper.BindBody(w, r, reqBody)
+	err := helper.BindBody(w, r, reqBody, h.maxBodyBytes)
 	if err != nil {
 		return fmt.Errorf("reading the request of the flag evaluation: %w", err)
 	}
