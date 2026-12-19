@@ -1,6 +1,7 @@
 package exporter
 
 import (
+	"bytes"
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"fmt"
@@ -74,12 +75,24 @@ func WriteJSONLines(out io.Writer, events []ExportableEvent) error {
 		return nil
 	}
 
-	enc := jsontext.NewEncoder(out, jsonkit.Wire())
+	// One buffer of the call holds one event at a time and its bytes reach out only once the event is complete: an
+	// event that fails midway leaves no partial line in out.
+	var (
+		buf bytes.Buffer
+		enc = jsontext.NewEncoder(&buf, jsonkit.Wire())
+	)
 
 	for _, event := range events {
+		buf.Reset()
+
 		err := jsonv2.MarshalEncode(enc, event)
 		if err != nil {
 			return fmt.Errorf("marshal event JSON: %w", err)
+		}
+
+		_, err = out.Write(buf.Bytes())
+		if err != nil {
+			return fmt.Errorf("write event JSON: %w", err)
 		}
 	}
 

@@ -1,6 +1,7 @@
 package filebatch_test
 
 import (
+	"encoding/json"
 	"os"
 	"strings"
 	"testing"
@@ -77,6 +78,62 @@ func TestWriter_WriteIn_JSONLinesAreTheFormatInJSONBytes(t *testing.T) {
 			got, err := os.ReadFile(path)
 			require.NoError(t, err)
 			assert.Equal(t, want.String(), string(got))
+		})
+	}
+}
+
+// A batch with an event that does not serialise leaves only complete lines in a file with a fixed name: the next
+// batch appends to it and every line of the file stays valid JSON.
+func TestWriter_WriteIn_UnencodableEventLeavesNoPartialLine(t *testing.T) {
+	t.Parallel()
+
+	feature := func(key string, value any) *exporter.FeatureEvent {
+		return &exporter.FeatureEvent{
+			Kind: kindFeature, ContextKind: userContext, UserKey: "u-" + key, CreationDate: 1617970547, Key: key,
+			Variation: "on", Value: value, Source: sourceServer,
+		}
+	}
+
+	bigThenChannel := []any{strings.Repeat("x", 1<<20), make(chan int)}
+
+	tests := []struct {
+		name  string
+		event exporter.ExportableEvent
+	}{
+		{name: "feature event", event: feature("bad", bigThenChannel)},
+		{
+			name: "tracking event",
+			event: &exporter.TrackingEvent{
+				Kind: kindTracking, ContextKind: userContext, UserKey: "u", Key: "t", CreationDate: 1617970547,
+				TrackingDetails: map[string]any{"a": strings.Repeat("x", 1<<20), "b": make(chan int)},
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			dir := t.TempDir()
+			writer := &filebatch.Writer{Format: formatJSON, OutputDir: t.TempDir(), Filename: "fixed"}
+
+			_, err := writer.WriteIn(
+				dir,
+				[]exporter.ExportableEvent{feature("a", 1), tt.event, feature("c", 2)},
+			)
+			require.Error(t, err)
+
+			path, err := writer.WriteIn(dir, []exporter.ExportableEvent{feature("d", 3)})
+			require.NoError(t, err)
+
+			got, err := os.ReadFile(path)
+			require.NoError(t, err)
+
+			for line := range strings.Lines(string(got)) {
+				assert.True(t, json.Valid([]byte(line)), "invalid line of %d bytes", len(line))
+			}
+
+			assert.Contains(t, string(got), `"key":"d"`)
 		})
 	}
 }
