@@ -143,7 +143,7 @@ func (e *Evaluator) ProcessUntilSegment(items map[string]any) (bool, bool, error
 
 	state.src.Attrs = items
 
-	return e.processUntilSegment(&state)
+	return e.runUntilSegment(&state)
 }
 
 // ProcessUntilSegmentSource is ProcessUntilSegment over a Source.
@@ -152,16 +152,16 @@ func (e *Evaluator) ProcessUntilSegmentSource(src *Source) (bool, bool, error) {
 
 	state.src = *src
 
-	match, reached, err := e.processUntilSegment(&state)
+	match, reached, err := e.runUntilSegment(&state)
 	src.keepKeyBox(&state)
 
 	return match, reached, err
 }
 
-// processUntilSegment is ProcessUntilSegmentSource over the state of the call.
+// runUntilSegment is ProcessUntilSegmentSource over the state of the call.
 //
 //nolint:nonamedreturns // recover sets the result
-func (e *Evaluator) processUntilSegment(state *evalState) (match, reached bool, retErr error) {
+func (e *Evaluator) runUntilSegment(state *evalState) (match, reached bool, retErr error) {
 	defer func() {
 		info := recover()
 		if info != nil {
@@ -201,7 +201,7 @@ func (e *Evaluator) ProcessSegments(items map[string]any, states []SegmentState)
 
 	state.src.Attrs = items
 
-	return e.processSegments(&state, states)
+	return e.runSegments(&state, states)
 }
 
 // ProcessSegmentsSource is ProcessSegments over a Source.
@@ -210,16 +210,16 @@ func (e *Evaluator) ProcessSegmentsSource(src *Source, states []SegmentState) (M
 
 	state.src = *src
 
-	match, err := e.processSegments(&state, states)
+	match, err := e.runSegments(&state, states)
 	src.keepKeyBox(&state)
 
 	return match, err
 }
 
-// processSegments is ProcessSegmentsSource over the state of the call.
+// runSegments is ProcessSegmentsSource over the state of the call.
 //
 //nolint:nonamedreturns // recover sets the result
-func (e *Evaluator) processSegments(state *evalState, states []SegmentState) (ret Match, retErr error) {
+func (e *Evaluator) runSegments(state *evalState, states []SegmentState) (ret Match, retErr error) {
 	defer func() {
 		info := recover()
 		if info != nil {
@@ -355,13 +355,13 @@ func (e *Evaluator) ProcessSource(src *Source) (bool, error) {
 //
 // The results are the match, the debug error and the error of the evaluation, in that order.
 func (e *Evaluator) ProcessDebug(items map[string]any) (bool, *NestedError, error) {
-	var st evalState
+	var state evalState
 
-	st.src.Attrs = items
+	state.src.Attrs = items
 
-	match, err := e.run(&st)
+	match, err := e.run(&state)
 
-	return match, st.debug.build(), err
+	return match, state.debug.build(), err
 }
 
 // run evaluates the rule with the state st. A call that panics has no debug error.
