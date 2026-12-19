@@ -182,6 +182,13 @@ func (h *ValidateFlags) validate(w http.ResponseWriter, r *http.Request) (string
 
 	if err == nil {
 		resp.Errors = append(resp.Errors, caseVariantErrors(data, format)...)
+
+		// what the loader of the relay refuses and the engine's validation does not see (an integer above int64 in a
+		// variation): validation and serving agree
+		servingErr := flagfile.ServingProblem(data, format)
+		if servingErr != nil && len(problems) == 0 {
+			resp.Errors = append(resp.Errors, FlagValidationError{Message: servingErr.Error()})
+		}
 	}
 
 	span.SetAttributes(

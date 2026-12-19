@@ -9,10 +9,11 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
 
-// TestJSONLogicArithmeticMatchesGOFF pins the answers of the JsonLogic library at the version GO Feature Flag
-// pins (v3.10.2): arithmetic on a missing, boolean or non-numeric operand. The want values are what GO Feature
-// Flag answers for the same rule and context (issue #760). A library upgrade must not change them unseen.
-func TestJSONLogicArithmeticMatchesGOFF(t *testing.T) {
+// TestJSONLogicArithmeticOnMissingOperands holds the answers of the JsonLogic library that this tree ships (v3.12.1, the
+// version the main branch of GO Feature Flag uses; its latest release pins the older v3.10.2, which answers some of
+// these rules differently, see UPSTREAM.md): arithmetic on a missing or non-numeric operand, and `in` with a number
+// in a list of strings (issue #760). A library upgrade must not change them unseen.
+func TestJSONLogicArithmeticOnMissingOperands(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -22,36 +23,36 @@ func TestJSONLogicArithmeticMatchesGOFF(t *testing.T) {
 		want   bool
 	}{
 		{
-			name:  "division of a missing attribute does not match",
+			name:  "division of a missing attribute matches",
 			query: `{">":[{"/":[{"var":"opt"},0.5]},-1]}`,
-			want:  false,
+			want:  true,
 		},
 		{
-			name:   "multiplication of a non-numeric string matches",
+			name:   "multiplication of a non-numeric string does not match",
 			query:  `{"<":[{"*":[{"var":"tier"},0.5]},100]}`,
 			custom: map[string]any{"tier": "vip"},
-			want:   true,
+			want:   false,
 		},
 		{
-			name:  "addition with a missing attribute does not match",
+			name:  "addition with a missing attribute matches",
 			query: `{"<":[{"+":[{"var":"missing"},0.5]},1]}`,
-			want:  false,
+			want:  true,
 		},
 		{
-			name:   "addition with a non-numeric string matches",
+			name:   "addition with a non-numeric string does not match",
 			query:  `{">":[{"+":[{"var":"s"},2]},1]}`,
 			custom: map[string]any{"s": "vip"},
-			want:   true,
+			want:   false,
 		},
 		{
-			name:  "max with null does not match",
+			name:  "max with null matches",
 			query: `{"max":[null,1]}`,
-			want:  false,
+			want:  true,
 		},
 		{
-			name:  "in with a number in a list of strings matches",
+			name:  "in with a number in a list of strings does not match",
 			query: `{"in":[0,["a"]]}`,
-			want:  true,
+			want:  false,
 		},
 		{
 			name:   "arithmetic on numbers still matches",
