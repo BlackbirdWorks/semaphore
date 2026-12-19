@@ -95,7 +95,7 @@ func RunReadBack(t *testing.T, rig ReadBackRig) {
 		{name: "lookup keys", mode: segments.ModeLookup, layout: segments.LayoutKeys},
 	}
 
-	for _, shape := range layouts {
+	for s, shape := range layouts {
 		t.Run(shape.name, func(t *testing.T) {
 			t.Parallel()
 
@@ -103,7 +103,7 @@ func RunReadBack(t *testing.T, rig ReadBackRig) {
 				t.Run(row.name, func(t *testing.T) {
 					t.Parallel()
 
-					runReadBackRow(t, rig, &row, shape.mode, shape.layout, "rb-"+strconv.Itoa(i))
+					runReadBackRow(t, rig, &row, shape.mode, shape.layout, "rb-"+strconv.Itoa(s)+"-"+strconv.Itoa(i))
 				})
 			}
 		})
