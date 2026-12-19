@@ -73,6 +73,11 @@ unresolved-segment-flag:
   targeting:
     - {name: members, query: 'targetingKey in segment("nobody-defined-this")', variation: on}
   defaultRule: {name: default, variation: off}
+disabled-rule-segment-flag:
+  variations: {on: true, off: false}
+  targeting:
+    - {name: members, query: 'targetingKey in segment("beta")', variation: on, disable: true}
+  defaultRule: {name: default, variation: off}
 `
 	compatSegmentsYAML = segHeaderYAML + "  - name: beta\n    members: [alice]\n" +
 		"  - name: audience\n    connection: audiences\n    mode: lookup\n"
@@ -80,10 +85,11 @@ unresolved-segment-flag:
 
 // POST /v1/flag/configuration is read by the in-process providers of GO Feature Flag, which evaluate the flags
 // themselves with the evaluator of GO Feature Flag. A flag that evaluator answers like the relay is served unchanged.
-// A flag whose rules name a segment is served with its rule too, marked by `segments` and `requiresServerEvaluation`
-// (fields no provider reads): the evaluator has no segment function, so there a member gets the default. This is the
-// answer of today, pinned here; refusing such a flag per flag changes the fixtures of the route and waits for the
-// owner.
+// A flag whose rules name a segment is served disabled, without rules, with the reason in its metadata, and keeps
+// `segments` and `requiresServerEvaluation` (fields no provider reads) that say why: the evaluator has no segment
+// function, so a member would get the default there. A flag that names a segment only in a disabled rule is refused
+// too (row disabled-rule-segment-flag): the evaluator parses the query before it looks at the disable switch, and a
+// scheduled step can enable the rule again.
 func TestE2E_FlagConfigurationInProcessCompatibility(t *testing.T) {
 	t.Parallel()
 
@@ -134,6 +140,9 @@ func TestE2E_FlagConfigurationInProcessCompatibility(t *testing.T) {
 		}},
 		{flag: "lookup-segment-flag", wantRefused: true, wantFragments: []string{
 			`"segments":["audience"],"requiresServerEvaluation":true`,
+		}},
+		{flag: "disabled-rule-segment-flag", wantRefused: true, wantFragments: []string{
+			`"segments":["beta"],"requiresServerEvaluation":false`,
 		}},
 		{flag: "unresolved-segment-flag", wantRefused: true, wantFragments: []string{
 			`"segments":["nobody-defined-this"],"requiresServerEvaluation":true`,
@@ -189,7 +198,7 @@ func TestE2E_FlagConfigurationInProcessRefusalOFREP(t *testing.T) {
 	assert.NotContains(t, string(body), `semaphore_in_process_refused`)
 
 	assert.Equal(t, 1, strings.Count(logs.all(), "served disabled to in-process providers"))
-	assert.Contains(t, logs.all(), "flags=3")
+	assert.Contains(t, logs.all(), "flags_in_reloaded_flag_sets=4")
 }
 
 // The tag of the configuration answer follows the refusal: it changes when a flag starts to name a segment and when it
@@ -237,4 +246,34 @@ func TestE2E_FlagConfigurationInProcessRefusalTag(t *testing.T) {
 	rig.poll(t)
 
 	assert.Equal(t, first, tagOf(), "a flag that stops being refused gives the tag back")
+}
+
+// The tag changed with the served form: a client that holds the tag that a relay before the refusal gave for the same
+// flags (it names the plain rule) gets the answer again, not a 304.
+func TestE2E_FlagConfigurationInProcessRefusalOldTag(t *testing.T) {
+	t.Parallel()
+
+	const (
+		// the tag that the same flag set had before flags that name a segment were refused
+		oldTag = `"cfg-e290e8b90b1ef1e8"`
+	)
+
+	rig := newV2With(t, &v2Options{connections: deadConnection(t), cold: true})
+	rig.flags[compatFlagsObject] = []byte(compatFlagsYAML)
+	rig.segments = map[string][]byte{compatSegObject: []byte(compatSegmentsYAML)}
+	rig.sets = []flagspec.FlagSet{{
+		Name: setName, Sources: []string{compatFlagsObject}, SegmentSources: []string{compatSegObject},
+		APIKeys: []string{tenantKey},
+	}}
+
+	rig.publish(t)
+	rig.poll(t)
+
+	got, _ := conditionalGet(t, rig, http.MethodPost, pathConfig, `{}`, tenantKey, oldTag)
+	assert.Equal(t, http.StatusOK, got.status)
+	assert.Contains(t, got.body, "semaphore_in_process_refused")
+	assert.NotEqual(t, oldTag, got.tag)
+
+	again, _ := conditionalGet(t, rig, http.MethodPost, pathConfig, `{}`, tenantKey, got.tag)
+	assert.Equal(t, http.StatusNotModified, again.status)
 }

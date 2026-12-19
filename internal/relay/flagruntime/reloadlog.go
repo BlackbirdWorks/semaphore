@@ -43,6 +43,7 @@ func (stats *reloadStats) tally(item *Rebuilt, diff *notifier.DiffCache) {
 
 // logInProcessRefused says, once for an applied round, how many flags of the flag sets that round loaded the
 // configuration route serves disabled to an in-process provider (they use segments): a count only, no flag content.
+// Flag sets the round did not rebuild are not counted, and the attribute name says so.
 func (e *Engine) logInProcessRefused(ctx context.Context, stats reloadStats) {
 	if stats.inProcessRefused == 0 {
 		return
@@ -50,7 +51,7 @@ func (e *Engine) logInProcessRefused(ctx context.Context, stats reloadStats) {
 
 	e.logger.LogAttrs(ctx, slog.LevelWarn,
 		"flags that use segments are served disabled to in-process providers; they are evaluated on the relay only",
-		slog.Int("flags", stats.inProcessRefused), slog.String("metadata", flagdef.MetadataInProcessRefused))
+		slog.Int("flags_in_reloaded_flag_sets", stats.inProcessRefused), slog.String("metadata", flagdef.MetadataInProcessRefused))
 }
 
 // objectCounts counts the source objects of a status by state, and the flags that were rejected in them.

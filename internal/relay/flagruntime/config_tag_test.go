@@ -340,10 +340,6 @@ func TestFlagSet_ChangeBody(t *testing.T) {
 	}
 }
 
-// ConfigBody assembles the configuration answer from the encodings that the flag set made of its flags: the flags that
-// are listed and that the flag set holds, in key order, each with the default of trackEvents and the segments its rules
-// use, then the shown enrichment. It reports false for a flag set that is not there and for an enrichment that has no
-// JSON form.
 // servedMembers is the members of a flag as the configuration route shows them, before the fields it adds: a flag that
 // uses segments (names) is refused for an in-process provider.
 func servedMembers(tb testing.TB, set *flagruntime.FlagSet, key string, names []string) map[string]jsontext.Value {
@@ -364,6 +360,10 @@ func servedMembers(tb testing.TB, set *flagruntime.FlagSet, key string, names []
 	return members
 }
 
+// ConfigBody assembles the configuration answer from the encodings that the flag set made of its flags: the flags that
+// are listed and that the flag set holds, in key order, each with the default of trackEvents and the segments its rules
+// use, then the shown enrichment. It reports false for a flag set that is not there and for an enrichment that has no
+// JSON form.
 func TestEvaluator_ConfigBody(t *testing.T) {
 	t.Parallel()
 
