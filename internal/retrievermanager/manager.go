@@ -63,6 +63,9 @@ type Manager struct {
 	config           ManagerConfig
 	// errorMu guards onErrorRetriever: a poll and a forced refresh can run at the same time.
 	errorMu sync.Mutex
+	// initMu serializes the initialization of the retrievers: a poll and a forced refresh both retry the failed
+	// ones, and a retriever must not be initialized twice at the same time.
+	initMu sync.Mutex
 	// pollingWg is done when the polling goroutine started by Init has returned.
 	pollingWg sync.WaitGroup
 	// stopPollingOnce guarantees that we close the background updater only once,
@@ -102,12 +105,28 @@ func adaptAll(retrievers []retriever.Retriever) []retriever.Managed {
 func (m *Manager) Init(ctx context.Context) error {
 	ctx = logctx.With(ctx, m.logger)
 
-	err := m.initRetrievers(ctx, m.managed)
-	if err != nil {
-		return err
+	m.initMu.Lock()
+	initErr := m.initRetrievers(ctx, m.managed)
+	m.initMu.Unlock()
+
+	if initErr != nil {
+		if !m.config.StartWithRetrieverError && m.config.PersistentFlagConfigurationFile == "" {
+			return initErr
+		}
+
+		// the client starts without the retrievers that failed: the healthy ones, or the persistent file, serve the
+		// flags and the polling retries the failed ones
+		m.logger.ErrorContext(ctx, "A retriever failed to initialize, starting without it and retrying it at "+
+			"each poll", slog.Any(errorLiteral, initErr))
 	}
 
-	err = m.retrieveFlagsAndUpdateCache(ctx, true)
+	err := m.retrieveFlags(ctx, true)
+	if err == nil && initErr != nil && !m.hasFlags(ctx) {
+		// a retriever that is not ready is skipped, so the read succeeded with no flag: that is the failure to
+		// start with, and the fallback (the persistent file) serves what the healthy retrievers did not
+		err = initErr
+	}
+
 	if err != nil {
 		handleFirstRetrieverErrorErr := m.handleFirstRetrieverError(ctx, err)
 		if handleFirstRetrieverErrorErr != nil {
@@ -325,10 +344,31 @@ func (m *Manager) failedRetrievers() []retriever.Retriever {
 
 // retrieveFlagsAndUpdateCache is a function that will retrieve the flags from the retrievers and update the cache.
 func (m *Manager) retrieveFlagsAndUpdateCache(ctx context.Context, isInit bool) error {
+	m.retryFailedInit(ctx)
+
+	return m.retrieveFlags(ctx, isInit)
+}
+
+// hasFlags says that the cache holds a flag.
+func (m *Manager) hasFlags(ctx context.Context) bool {
+	flags, err := m.GetFlagsFromCacheReadOnly(ctx)
+
+	return err == nil && len(flags) > 0
+}
+
+// retryFailedInit initializes again the retrievers that failed to initialize. The retries are serialized, and the list
+// is read under the lock: a retry that waited finds what the one before it left.
+func (m *Manager) retryFailedInit(ctx context.Context) {
+	m.initMu.Lock()
+	defer m.initMu.Unlock()
+
 	if failed := m.failedRetrievers(); len(failed) > 0 {
 		_ = m.initRetrievers(ctx, adaptAll(failed))
 	}
+}
 
+// retrieveFlags reads the flags of the retrievers and updates the cache.
+func (m *Manager) retrieveFlags(ctx context.Context, isInit bool) error {
 	newFlags, err := retrieve(ctx, m.managed, m.config.FileFormat, isInit)
 	if err != nil {
 		return err

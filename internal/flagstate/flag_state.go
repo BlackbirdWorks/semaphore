@@ -92,7 +92,7 @@ func fromEvaluation(evaluatedAt time.Time, key string, evaluationCtx ffcontext.C
 		Value:         nil,
 		Timestamp:     evaluatedAt.Unix(),
 		VariationType: "",
-		TrackEvents:   currentFlag.IsTrackEvents(),
+		TrackEvents:   resolutionDetails.EffectiveTrackEvents(currentFlag.IsTrackEvents()),
 		Failed:        resolutionDetails.ErrorCode != "",
 		ErrorCode:     resolutionDetails.ErrorCode,
 		ErrorDetails:  resolutionDetails.ErrorMessage,

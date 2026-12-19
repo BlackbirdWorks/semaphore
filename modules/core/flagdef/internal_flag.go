@@ -141,24 +141,33 @@ func (f *InternalFlag) Value(
 
 	key, keyError := flag.GetBucketingKeyValue(evaluationCtx)
 	if keyError != nil {
-		return flagContext.DefaultSdkValue, f.failedAnswer(ErrorCodeTargetingKeyMissing, keyError)
+		answer := f.failedAnswer(ErrorCodeTargetingKeyMissing, keyError)
+		f.markEffective(flag, evaluationDate, &answer)
+
+		return flagContext.DefaultSdkValue, answer
 	}
 
 	if flag.IsDisable() || flag.isExperimentationOver(evaluationDate) {
 		metadata, shared := f.baseMetadata()
 
-		return flagContext.DefaultSdkValue, ResolutionDetails{
+		answer := ResolutionDetails{
 			Variant:        VariationSDKDefault,
 			Reason:         ReasonDisabled,
 			Cacheable:      f.isCacheable(),
 			Metadata:       metadata,
 			MetadataShared: shared,
 		}
+		f.markEffective(flag, evaluationDate, &answer)
+
+		return flagContext.DefaultSdkValue, answer
 	}
 
 	variationSelection, err := flag.selectVariation(svc, flagName, key, evaluationCtx, &flagContext)
 	if err != nil {
-		return flagContext.DefaultSdkValue, flag.failedAnswer(ErrorFlagConfiguration, err)
+		answer := flag.failedAnswer(ErrorFlagConfiguration, err)
+		f.markEffective(flag, evaluationDate, &answer)
+
+		return flagContext.DefaultSdkValue, answer
 	}
 
 	value := flag.GetVariationValue(variationSelection.name)
@@ -179,7 +188,7 @@ func (f *InternalFlag) Value(
 		value = cloneVariationValue(value)
 	}
 
-	return value, ResolutionDetails{
+	answer := ResolutionDetails{
 		Variant:   variationSelection.name,
 		Reason:    variationSelection.reason,
 		RuleIndex: variationSelection.ruleIndex,
@@ -191,6 +200,9 @@ func (f *InternalFlag) Value(
 		MetadataAliased: aliased,
 		SegmentStatus:   variationSelection.segmentStatus,
 	}
+	f.markEffective(flag, evaluationDate, &answer)
+
+	return value, answer
 }
 
 // selectEvaluationReason is choosing which reason has been chosen for the evaluation.
@@ -391,6 +403,11 @@ func (f *InternalFlag) IsValidContext(ctx context.Context, svc *Service) error {
 		return err
 	}
 
+	err = f.validateScheduledRollouts()
+	if err != nil {
+		return err
+	}
+
 	f.resolveRules(svc, held)
 
 	if f.Scheduled != nil {
@@ -550,6 +567,33 @@ func (f *InternalFlag) GetMetadata() map[string]any {
 	}
 
 	return *f.Metadata
+}
+
+// markEffective records on the answer the trackEvents setting and the version that a due scheduled step of f set, as
+// they are in flag, the flag after the due steps were applied (f when none is). A caller then does not read them from
+// the unscheduled flag. A setting that no due step carries is left out: the flag has it already, and the answer stays
+// as small as before.
+func (f *InternalFlag) markEffective(flag *InternalFlag, evaluationDate time.Time, details *ResolutionDetails) {
+	if flag == f || f.Scheduled == nil {
+		return
+	}
+
+	for i := range *f.Scheduled {
+		step := &(*f.Scheduled)[i]
+		if !isStepDue(step, evaluationDate) {
+			continue
+		}
+
+		if step.TrackEvents != nil && !details.TrackEventsSet {
+			details.TrackEvents = flag.IsTrackEvents()
+			details.TrackEventsSet = true
+		}
+
+		if step.Version != nil && !details.VersionSet {
+			details.Version = flag.GetVersion()
+			details.VersionSet = true
+		}
+	}
 }
 
 func (f *InternalFlag) isCacheable() bool {
