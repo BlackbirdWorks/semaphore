@@ -16,8 +16,8 @@ import (
 )
 
 const (
-	// betaStaticUse is how a flag that uses only the static segment beta shows it on the configuration route
-	betaStaticUse = `"segments":["beta"],"requiresServerEvaluation":false`
+	// betaStaticUse is how a flag that uses only the static segment beta shows it on the configuration route.
+	betaStaticUse     = `"segments":["beta"],"requiresServerEvaluation":false`
 	stringFlagKey     = "string-flag"
 	compatFlagsObject = "flags-compat"
 	compatSegObject   = "people-compat"
