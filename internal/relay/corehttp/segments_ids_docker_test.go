@@ -19,6 +19,7 @@ import (
 const (
 	idsAlice      = "alice"
 	idsBob        = "bob"
+	idsAliceCap   = "Alice"
 	idsSpaces     = "   "
 	idsSpacedUp   = " Alice "
 	onErrMember   = "member"
@@ -127,8 +128,8 @@ func TestE2E_MaxIDBytesReachesTheStoreProvider(t *testing.T) {
 	long := strings.Repeat("x", 600)
 
 	type layout struct {
-		definition string
 		seed       func(key string)
+		definition string
 	}
 
 	layouts := map[string]layout{
@@ -200,7 +201,7 @@ func TestE2E_SegmentWrittenWithNormalizeIsReadTheSameWay(t *testing.T) {
 
 	// what the writer stored is Alice and bob, normalised as the segment says
 	trimmed := []spelling{
-		{idsBob, true}, {idsAlice, true}, {"Alice", true}, {idsSpacedUp, true}, {"BOB", true}, {"carol", false},
+		{idsBob, true}, {idsAlice, true}, {idsAliceCap, true}, {idsSpacedUp, true}, {"BOB", true}, {"carol", false},
 	}
 
 	tests := []struct {
@@ -209,11 +210,27 @@ func TestE2E_SegmentWrittenWithNormalizeIsReadTheSameWay(t *testing.T) {
 		normalize segments.Normalization
 		spellings []spelling
 	}{
-		{name: "lookup trimLower", mode: segments.ModeLookup, normalize: segments.NormalizeTrimLower, spellings: trimmed},
-		{name: "snapshot trimLower", mode: segments.ModeSnapshot, normalize: segments.NormalizeTrimLower, spellings: trimmed},
+		{
+			name:      "lookup trimLower",
+			mode:      segments.ModeLookup,
+			normalize: segments.NormalizeTrimLower,
+			spellings: trimmed,
+		},
+		{
+			name:      "snapshot trimLower",
+			mode:      segments.ModeSnapshot,
+			normalize: segments.NormalizeTrimLower,
+			spellings: trimmed,
+		},
 		{
 			name: "snapshot none", mode: segments.ModeSnapshot, normalize: segments.NormalizeNone,
-			spellings: []spelling{{idsBob, true}, {"Alice", true}, {idsAlice, false}, {idsSpacedUp, false}, {"BOB", false}},
+			spellings: []spelling{
+				{idsBob, true},
+				{idsAliceCap, true},
+				{idsAlice, false},
+				{idsSpacedUp, false},
+				{"BOB", false},
+			},
 		},
 	}
 
@@ -229,18 +246,22 @@ func TestE2E_SegmentWrittenWithNormalizeIsReadTheSameWay(t *testing.T) {
 				segments.WithNormalize(tt.normalize), segments.WithKeyPrefix(prefix))
 			require.NoError(t, newErr)
 
-			_, setErr := writer.Set(t.Context(), "audience", []string{"Alice", idsBob})
+			_, setErr := writer.Set(t.Context(), "audience", []string{idsAliceCap, idsBob})
 			require.NoError(t, setErr)
 
 			rig := newV2With(t, &v2Options{
 				connections: "  audiences: {type: valkey, addresses: [\"" + store.address + "\"], " + singleClient +
 					"keyPrefix: '" + prefix + "', lookupTimeout: 2s, timeouts: {connect: 2s}}\n",
-				extra: "segments:\n  resolver:\n    callTimeout: 2s\n    default: {noBreaker: true, normalize: " + string(tt.normalize) + "}\n",
-				cold:  true,
+				extra: "segments:\n  resolver:\n    callTimeout: 2s\n    default: {noBreaker: true, normalize: " + string(
+					tt.normalize,
+				) + "}\n",
+				cold: true,
 			})
 			rig.flags[dynFlagsObject] = []byte(dynFlagsYAML)
-			rig.segments = map[string][]byte{segObjectName: []byte(segHeaderYAML + "  - name: beta\n    members: [alice]\n" +
-				"  - name: audience\n    connection: audiences\n    mode: " + string(tt.mode) + "\n    key: " + key + "\n")}
+			rig.segments = map[string][]byte{
+				segObjectName: []byte(segHeaderYAML + "  - name: beta\n    members: [alice]\n" +
+					"  - name: audience\n    connection: audiences\n    mode: " + string(tt.mode) + "\n    key: " + key + "\n"),
+			}
 			rig.sets = valkeyRigSets()
 			rig.publish(t)
 			rig.poll(t)

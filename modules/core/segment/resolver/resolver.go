@@ -806,12 +806,14 @@ func (r *Resolver) call(ctx context.Context, sub []segment.Lookup) error {
 func refuse(obs *CallObservation, acc *segAcc, reason Reason) segment.State {
 	if reason == ReasonInvalid {
 		obs.Invalid++
+
 		acc.mark(reason)
 
 		return segment.NotMember
 	}
 
 	obs.Oversized++
+
 	acc.mark(reason)
 
 	return segment.Unknown
