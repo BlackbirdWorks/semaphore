@@ -425,10 +425,8 @@ func (c *flagCheck) variationTypes(path string, variations map[string]any) {
 	expected := ""
 
 	for _, name := range names {
-		kind := variationType(variations[name])
+		kind := c.variationKind(path, name, variations[name])
 		if kind == "" {
-			c.probs.addf(c.owner, CodeInvalidValue, path+"."+name, "must have a value of a supported type, not null")
-
 			continue
 		}
 
@@ -442,6 +440,45 @@ func (c *flagCheck) variationTypes(path string, variations map[string]any) {
 			c.probs.addf(c.owner, CodeInvalidValue, path+"."+name, "all variations must have the same type")
 		}
 	}
+}
+
+// supportedValues runs the check of the type of each value, and no other check of the variations.
+func (c *flagCheck) supportedValues(path string, variations map[string]any) {
+	for _, name := range slices.Sorted(maps.Keys(variations)) {
+		c.variationKind(path, name, variations[name])
+	}
+}
+
+// variationKind is the one check of the type of a variation value, for the loader and for the validation of the
+// endpoint and the CLI (see [ValidateVariationValues]): the JSON type of the value, or "" and a problem when the
+// relay cannot serve it.
+func (c *flagCheck) variationKind(path, name string, value any) string {
+	kind := variationType(value)
+	if kind == "" {
+		c.probs.addf(c.owner, CodeInvalidValue, path+"."+name, "must have a value of a supported type, not null")
+	}
+
+	return kind
+}
+
+// ValidateVariationValues reports the variation values (of the flags and of their scheduled steps) that the loader
+// refuses for their type: the same check as [ValidateFlags] makes, and no other. A caller whose own validation
+// accepts a value the loader refuses (an integer above the int64 range) calls it, so that the two cannot drift.
+func ValidateVariationValues(flags Flags) error {
+	var probs problems
+
+	for _, name := range slices.Sorted(maps.Keys(flags)) {
+		check := flagCheck{probs: &probs, owner: entry{kind: EntryFlag, name: name, index: NoIndex}, variations: nil}
+		flag := flags[name]
+
+		check.supportedValues(name+".variations", flag.Variations)
+
+		for i := range flag.ScheduledRollout {
+			check.supportedValues(name+".scheduledRollout["+strconv.Itoa(i)+"].variations", flag.ScheduledRollout[i].Variations)
+		}
+	}
+
+	return probs.err()
 }
 
 const typeNumber = "number"

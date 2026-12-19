@@ -215,10 +215,12 @@ func ParseConfig(data []byte, configFormat string) (map[string]dto.DTO, error) {
 	return flags, nil
 }
 
-// ServingProblem is why the relay would refuse a JSON or YAML flag file that the engine's own validation accepts: the
-// loader of the relay reads the file with [flagspec.UnmarshalFlags] and checks it with [flagspec.ValidateFlags]. A file
-// that does not decode is left to [ParseConfig], which says why, and TOML is read by the engine only. The result is nil
-// when the loader accepts the file.
+// ServingProblem is why the relay would refuse a JSON or YAML flag file that the engine's own validation accepts: an
+// integer above the int64 range as a variation value. The loader of the relay reads the file with
+// [flagspec.UnmarshalFlags] and checks the value types with the check that [flagspec.ValidateFlags] runs; this calls
+// it ([flagspec.ValidateVariationValues]) and no other check. A file that does not decode is left to [ParseConfig],
+// which says why, and a TOML file that holds such an integer does not decode. The result is nil when the loader
+// accepts the values.
 func ServingProblem(data []byte, configFormat string) error {
 	format := strings.ToLower(configFormat)
 	if format == formatTOML {
@@ -231,7 +233,7 @@ func ServingProblem(data []byte, configFormat string) error {
 
 	flags, _, err := flagspec.UnmarshalFlags(data, format)
 	if err == nil {
-		err = flagspec.ValidateFlags(flags)
+		err = flagspec.ValidateVariationValues(flags)
 		if err != nil {
 			return fmt.Errorf("the relay refuses the file: %w", err)
 		}
