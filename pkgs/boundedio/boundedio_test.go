@@ -42,10 +42,8 @@ type failing struct{}
 
 func (failing) Read([]byte) (int, error) { return 0, errBroken }
 
-// chunkSteps are the sizes where the chunks of the read end: the first chunk holds 512 bytes and each next one is half
+// The growth steps are the sizes where the chunks of the read end: the first chunk holds 512 bytes and each next one is half
 // larger than the one before (256, 384, 576, 864, 1296), so the totals are 512, 768, 1152, 1728, 2592 and 3888.
-var chunkSteps = []int{512, 768, 1152, 1728, 2592, 3888}
-
 type readRow struct {
 	input   io.Reader
 	failure error
@@ -61,7 +59,7 @@ type readRow struct {
 func chunkBoundaryRows() []readRow {
 	var rows []readRow
 
-	for _, step := range chunkSteps {
+	for _, step := range []int{512, 768, 1152, 1728, 2592, 3888} {
 		for _, size := range []int{step - 1, step, step + 1} {
 			body := strings.Repeat("x", size)
 
@@ -76,9 +74,11 @@ func chunkBoundaryRows() []readRow {
 
 				label := fmt.Sprintf("%d bytes, end with data %t", size, withEOF)
 
+				fits := int64(size)
+
 				rows = append(rows,
-					readRow{name: label + ", at the limit", input: newInput(), limit: int64(size), want: body},
-					readRow{name: label + ", one byte over the limit", input: newInput(), limit: int64(size - 1), tooBig: true},
+					readRow{name: label + ", at the limit", input: newInput(), limit: fits, want: body},
+					readRow{name: label + ", one byte over the limit", input: newInput(), limit: fits - 1, tooBig: true},
 					readRow{name: label + ", far below the limit", input: newInput(), limit: math.MaxInt32, want: body},
 				)
 			}
@@ -91,7 +91,7 @@ func chunkBoundaryRows() []readRow {
 func TestRead(t *testing.T) {
 	t.Parallel()
 
-	tests := []readRow{
+	tests := append([]readRow{
 		{name: "empty", input: strings.NewReader(""), limit: 4},
 		{name: "below the limit", input: strings.NewReader(textABC), limit: 4, want: textABC},
 		{name: nameAtLimit, input: strings.NewReader(atLimit), limit: 4, want: atLimit},
@@ -100,9 +100,7 @@ func TestRead(t *testing.T) {
 		{name: "zero limit, one byte", input: strings.NewReader("a"), limit: 0, tooBig: true},
 		{name: "no limit in practice", input: strings.NewReader(textABC), limit: math.MaxInt64, want: textABC},
 		{name: nameReadError, input: failing{}, limit: 4, failure: errBroken},
-	}
-
-	tests = append(tests, chunkBoundaryRows()...)
+	}, chunkBoundaryRows()...)
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
