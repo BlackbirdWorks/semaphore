@@ -223,7 +223,7 @@ list entries.
 | `enablePprof` | `server.ops.pprof.enabled` | Needs an `ops` listener: add one if there is none. In the old relay `logLevel: debug` also turned the profiler on: if `logLevel` is `debug`, set it | renamed |
 | `swagger.enabled`, `enableSwagger` | | The Swagger UI does not exist. The OpenAPI document is in the repository, see [endpoints](../relay-proxy/endpoints.md#openapi-documentation) | not supported |
 | `swagger.host` | | Same | not supported |
-| `disableVersionHeader` | | The version header is always sent | not supported |
+| `disableVersionHeader` | | `server.versionHeader: false` | not supported |
 | `disableFlagDetailsInStream` | | The change streams always carry the flag definitions | not supported |
 | `version` | `version` | The old key held the build version and the loader overwrote it. Always write `version: 2` | not needed |
 | `envVariablePrefix` | | The variables are the fixed `SEMAPHORE_*` ones, see [environment variables and command line](#environment-variables-and-command-line) | not supported |
@@ -997,7 +997,7 @@ Dropped (no equivalent)
 - startWithRetrieverError: a source that was never read keeps the relay not ready and ends the start at `startTimeout`
 - disableNotifierOnInit: no key; the first generation notifies Slack
 - exporterCleanQueueInterval: an exporter queue is bounded by maxEventInMemory
-- disableVersionHeader: the version header is always sent
+- disableVersionHeader: use server.versionHeader: false
 - envVariablePrefix: the variables are fixed (SEMAPHORE_*)
 - swagger.enabled, swagger.host: there is no Swagger UI
 - jaeger.sampler.refresh.interval, otel.traces.sampler jaeger_remote: no remote sampler; tracing was not

@@ -26,7 +26,8 @@ What the relay does for a request with a bad key:
 - A key longer than the longest configured key is refused without being hashed. No valid key is refused for its length
   or shape.
 - The answer is a constant `401` body. A refusal is logged at the `debug` level only, so a flood cannot fill the log,
-  and the key is never in the line. Alert on the rate of `requests_total` with `code="401"` instead.
+  and the key is never in the line. The 404 of an unknown path is logged at the `debug` level too (a real route keeps its level). Any other request line cuts the path, query, host and
+  user agent at 2,048 bytes and says how long the value was. Alert on the rate of `requests_total` with `code="401"` instead.
 - A refusal adds no metric series and nothing else grows with the number of distinct bad keys, see
   [HTTP request metrics](observability.md#http-request-metrics).
 
