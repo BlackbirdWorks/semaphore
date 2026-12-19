@@ -27,95 +27,31 @@ const evaluationBodyRefused = "server.evaluation.maxBodySize (line 7): " +
 const opsListeners = "server:\n  listeners:\n    - {name: api, address: \":1031\"}\n" +
 	"    - {name: ops, address: \":1032\", role: ops}\n"
 
+// serverSettingsRow is one row of the tables of TestServerSettings and TestServerSettings_Streams.
+type serverSettingsRow struct {
+	wantEvents     *bootstrap.EventLimit
+	name           string
+	doc            string
+	wantErr        string
+	wantStreamURL  string
+	wantWindow     string
+	wantDelay      int
+	wantJSON       int64
+	wantYAML       int64
+	wantTOML       int64
+	wantCollector  int64
+	wantEvaluation int64
+	wantMax        int
+	wantPprof      bool
+	wantHide       bool
+}
+
 // The settings that returned with the relay: the file is strict, the errors name the path, and the defaults are the
 // ones of version 1.
 func TestServerSettings(t *testing.T) {
 	t.Parallel()
 
-	tests := []struct {
-		wantEvents     *bootstrap.EventLimit
-		name           string
-		doc            string
-		wantErr        string
-		wantStreamURL  string
-		wantWindow     string
-		wantDelay      int
-		wantJSON       int64
-		wantYAML       int64
-		wantTOML       int64
-		wantCollector  int64
-		wantEvaluation int64
-		wantMax        int
-		wantPprof      bool
-		wantHide       bool
-	}{
-		{
-			name: "defaults stay unset: the endpoint applies 1MiB, 64KiB and 64KiB", doc: settingsBase,
-			wantMax: bootstrap.DefaultMaxStreams, wantWindow: defaultWindow,
-		},
-		{
-			name: "the change streams: a cap and a reconnect window", wantMax: 500, wantWindow: "2s-30s",
-			doc: settingsBase + "server:\n  streams: {maxConnections: 500, reconnectMin: 2s, reconnectMax: 30s}\n",
-		},
-		{
-			name: "a cap of zero turns the cap off", wantMax: 0, wantWindow: defaultWindow,
-			doc: settingsBase + "server:\n  streams: {maxConnections: 0}\n",
-		},
-		{
-			name:       "a window of zero turns the reconnect hint off",
-			wantMax:    bootstrap.DefaultMaxStreams,
-			wantWindow: "1s-0s",
-			doc:        settingsBase + "server:\n  streams: {reconnectMax: 0s}\n",
-		},
-		{
-			name:    "a negative cap",
-			doc:     settingsBase + "server:\n  streams: {maxConnections: -1}\n",
-			wantErr: "server.streams.maxConnections (line 7): invalid value: expected zero (no cap) or more",
-		},
-		{
-			name:    "a negative limit per key",
-			doc:     settingsBase + "server:\n  streams: {maxConnectionsPerKey: -1}\n",
-			wantErr: "server.streams.maxConnectionsPerKey (line 7): invalid value: expected zero (no limit) or more",
-		},
-		{
-			name:    "a negative limit for the callers without a key",
-			doc:     settingsBase + "server:\n  streams: {maxAnonymousConnections: -1}\n",
-			wantErr: "server.streams.maxAnonymousConnections (line 7): invalid value: expected zero (no limit) or more",
-		},
-		{
-			name:       "the limits per key and anonymous, and the allowed origins, are read",
-			wantMax:    500,
-			wantWindow: defaultWindow,
-			doc: settingsBase + "server:\n  streams: {maxConnections: 500, maxConnectionsPerKey: 100, " +
-				"maxAnonymousConnections: 0, allowedOrigins: [\"https://app.example\"]}\n",
-		},
-		{
-			name:    "a reconnect window above ten minutes",
-			doc:     settingsBase + "server:\n  streams: {reconnectMax: 11m}\n",
-			wantErr: "server.streams.reconnectMax (line 7): invalid value: expected at most 10m0s",
-		},
-		{
-			name:    "a lower end above the upper end",
-			doc:     settingsBase + "server:\n  streams: {reconnectMin: 20s, reconnectMax: 5s}\n",
-			wantErr: "server.streams.reconnectMin (line 7): invalid value: expected at most server.streams.reconnectMax",
-		},
-		{
-			name:    "one stream off and a bad window is still refused",
-			doc:     settingsBase + "server:\n  streams: {sse: false, reconnectMin: 20s, reconnectMax: 5s}\n",
-			wantErr: "server.streams.reconnectMin (line 7): invalid value: expected at most server.streams.reconnectMax",
-		},
-		{
-			name:       "both streams off: the other settings have no effect and are not refused",
-			wantMax:    bootstrap.DefaultMaxStreams,
-			wantWindow: "20s-5s",
-			doc: settingsBase +
-				"server:\n  streams: {sse: false, websocket: false, reconnectMin: 20s, reconnectMax: 5s}\n",
-		},
-		{
-			name:    "an unknown key under streams",
-			doc:     settingsBase + "server:\n  streams: {maxConnection: 5}\n",
-			wantErr: bootstrap.ErrUnknownKey.Error(),
-		},
+	runServerSettings(t, []serverSettingsRow{
 		{
 			name: "everything set", wantPprof: true, wantHide: true,
 			doc: settingsBase + opsListeners +
@@ -264,9 +200,92 @@ func TestServerSettings(t *testing.T) {
 			doc:     settingsBase + "server:\n  validateFlags: {maxTomlBodySize: lots}\n",
 			wantErr: "invalid size: expected a size",
 		},
-	}
+	})
+}
 
-	for _, tt := range tests {
+// The settings of the change streams: the cap, the limits per key and for callers without a key, the allowed origins
+// and the reconnect window.
+func TestServerSettings_Streams(t *testing.T) {
+	t.Parallel()
+
+	runServerSettings(t, []serverSettingsRow{
+		{
+			name: "defaults stay unset: the endpoint applies 1MiB, 64KiB and 64KiB", doc: settingsBase,
+			wantMax: bootstrap.DefaultMaxStreams, wantWindow: defaultWindow,
+		},
+		{
+			name: "the change streams: a cap and a reconnect window", wantMax: 500, wantWindow: "2s-30s",
+			doc: settingsBase + "server:\n  streams: {maxConnections: 500, reconnectMin: 2s, reconnectMax: 30s}\n",
+		},
+		{
+			name: "a cap of zero turns the cap off", wantMax: 0, wantWindow: defaultWindow,
+			doc: settingsBase + "server:\n  streams: {maxConnections: 0}\n",
+		},
+		{
+			name:       "a window of zero turns the reconnect hint off",
+			wantMax:    bootstrap.DefaultMaxStreams,
+			wantWindow: "1s-0s",
+			doc:        settingsBase + "server:\n  streams: {reconnectMax: 0s}\n",
+		},
+		{
+			name:    "a negative cap",
+			doc:     settingsBase + "server:\n  streams: {maxConnections: -1}\n",
+			wantErr: "server.streams.maxConnections (line 7): invalid value: expected zero (no cap) or more",
+		},
+		{
+			name:    "a negative limit per key",
+			doc:     settingsBase + "server:\n  streams: {maxConnectionsPerKey: -1}\n",
+			wantErr: "server.streams.maxConnectionsPerKey (line 7): invalid value: expected zero (no limit) or more",
+		},
+		{
+			name:    "a negative limit for the callers without a key",
+			doc:     settingsBase + "server:\n  streams: {maxAnonymousConnections: -1}\n",
+			wantErr: "server.streams.maxAnonymousConnections (line 7): invalid value: expected zero (no limit) or more",
+		},
+		{
+			name:       "the limits per key and anonymous, and the allowed origins, are read",
+			wantMax:    500,
+			wantWindow: defaultWindow,
+			doc: settingsBase + "server:\n  streams: {maxConnections: 500, maxConnectionsPerKey: 100, " +
+				"maxAnonymousConnections: 0, allowedOrigins: [\"https://app.example\"]}\n",
+		},
+		{
+			name:    "a reconnect window above ten minutes",
+			doc:     settingsBase + "server:\n  streams: {reconnectMax: 11m}\n",
+			wantErr: "server.streams.reconnectMax (line 7): invalid value: expected at most 10m0s",
+		},
+		{
+			name:    "a lower end above the upper end",
+			doc:     settingsBase + "server:\n  streams: {reconnectMin: 20s, reconnectMax: 5s}\n",
+			wantErr: "server.streams.reconnectMin (line 7): invalid value: expected at most server.streams.reconnectMax",
+		},
+		{
+			name:    "one stream off and a bad window is still refused",
+			doc:     settingsBase + "server:\n  streams: {sse: false, reconnectMin: 20s, reconnectMax: 5s}\n",
+			wantErr: "server.streams.reconnectMin (line 7): invalid value: expected at most server.streams.reconnectMax",
+		},
+		{
+			name:       "both streams off: the other settings have no effect and are not refused",
+			wantMax:    bootstrap.DefaultMaxStreams,
+			wantWindow: "20s-5s",
+			doc: settingsBase +
+				"server:\n  streams: {sse: false, websocket: false, reconnectMin: 20s, reconnectMax: 5s}\n",
+		},
+		{
+			name:    "an unknown key under streams",
+			doc:     settingsBase + "server:\n  streams: {maxConnection: 5}\n",
+			wantErr: bootstrap.ErrUnknownKey.Error(),
+		},
+	})
+}
+
+// runServerSettings parses the document of each row and compares the server settings it gives.
+func runServerSettings(t *testing.T, tests []serverSettingsRow) {
+	t.Helper()
+
+	for i := range tests {
+		tt := &tests[i]
+
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
