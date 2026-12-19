@@ -75,13 +75,17 @@ func chunkBoundaryRows() []readRow {
 				label := fmt.Sprintf("%d bytes, end with data %t", size, withEOF)
 
 				fits := int64(size)
-				rows = append(rows, readRow{name: label + ", at the limit", input: newInput(), limit: fits, want: body})
-				rows = append(rows, readRow{
-					name: label + ", one byte over the limit", input: newInput(), limit: fits - 1, tooBig: true,
-				})
-				rows = append(rows, readRow{
-					name: label + ", far below the limit", input: newInput(), limit: math.MaxInt32, want: body,
-				})
+				rows = append(rows,
+					readRow{
+						name: label + ", at the limit", input: newInput(), limit: fits, want: body,
+					},
+					readRow{
+						name: label + ", one byte over the limit", input: newInput(), limit: fits - 1, tooBig: true,
+					},
+					readRow{
+						name: label + ", far below the limit", input: newInput(), limit: math.MaxInt32, want: body,
+					},
+				)
 			}
 		}
 	}
