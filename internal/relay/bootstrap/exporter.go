@@ -29,7 +29,7 @@ type Exporter struct {
 
 	Headers map[string]Secret `json:"headers,omitzero" validate:"dive" yaml:"headers,omitempty"`
 
-	FlushInterval *Duration `json:"flushInterval,omitempty" validate:"-" yaml:"flushInterval,omitempty"`
+	FlushInterval *Duration `json:"flushInterval,omitempty" validate:"omitempty,min=100ms" yaml:"flushInterval,omitempty"`
 
 	MaxEventInMemory *int `json:"maxEventInMemory,omitempty" jsonschema:"minimum=1,default=100000" validate:"omitempty,min=1" yaml:"maxEventInMemory,omitempty"` //nolint:lll // struct tags can not be wrapped
 

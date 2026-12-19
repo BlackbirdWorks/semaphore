@@ -76,7 +76,7 @@ func startTestServer(t *testing.T, conf *testConf, withMonitoring bool) (string,
 	metricsV2, err := metric.NewMetrics()
 	require.NoError(t, err)
 
-	wsService := stream.NewWebsocketBroker()
+	wsService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
 	t.Cleanup(func() { _ = wsService.Close(context.Background()) })
 
@@ -285,7 +285,7 @@ func TestPprofEndpointsStarts(t *testing.T) {
 			flagsetManager := newDefaultFlags(t, []notifier.Notifier{})
 			cfg.flags = flagsetManager
 			apiServer := newTestServer(t, cfg, &service.Services{
-				WebsocketService: stream.NewWebsocketBroker(),
+				WebsocketService: stream.NewWebsocketBroker(stream.WithFlagDetails(true)),
 				Metrics:          &metric.Metrics{},
 			}, logger, opts...)
 
@@ -419,7 +419,7 @@ func TestListenersBindTheirOwnAddresses(t *testing.T) {
 			conf.settings.MonitoringPort, conf.settings.MonitoringHost = 1032, tt.monitoringHost
 
 			srv := newTestServer(t, conf, &service.Services{
-				WebsocketService: stream.NewWebsocketBroker(), Metrics: &metric.Metrics{},
+				WebsocketService: stream.NewWebsocketBroker(stream.WithFlagDetails(true)), Metrics: &metric.Metrics{},
 			}, slog.New(slog.DiscardHandler), api.WithListenFunc(listen))
 
 			ctx, cancel := context.WithCancel(t.Context())
@@ -470,7 +470,7 @@ func TestDeprecatedAliasHeaders(t *testing.T) {
 	defer func() { _ = sseService.Close(context.Background()) }()
 
 	apiServer := newTestServer(t, cfg, &service.Services{
-		WebsocketService: stream.NewWebsocketBroker(),
+		WebsocketService: stream.NewWebsocketBroker(stream.WithFlagDetails(true)),
 		SSEService:       sseService,
 		Metrics:          &metric.Metrics{},
 	}, logger, api.WithListener(listener))
@@ -573,7 +573,7 @@ func TestWebsocketFlagChangeWithFlagsets(t *testing.T) {
 	writeFlagFile(t, tenantBFile, flagTenantB(), "initial")
 
 	logger := slog.New(slog.DiscardHandler)
-	wsService := stream.NewWebsocketBroker()
+	wsService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
 	t.Cleanup(func() { _ = wsService.Close(context.Background()) })
 

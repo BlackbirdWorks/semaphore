@@ -12,6 +12,13 @@ import (
 // defaultSSEHeartbeatInterval is the default interval between two SSE heartbeat comments.
 const defaultSSEHeartbeatInterval = 30 * time.Second
 
+// The default shares of the cap: one key may hold half of it, the callers without a key together a quarter, so that
+// the two together never fill it and a third caller always finds a slot.
+const (
+	perKeyDivisor    = 2
+	anonymousDivisor = 4
+)
+
 // defaultWriteTimeout bounds the write of one message to one websocket client: a client that does not take it in
 // that time is closed and removed.
 const defaultWriteTimeout = 10 * time.Second
@@ -26,7 +33,11 @@ type options struct {
 	// websocketWriters is the size of the pool that writes the broadcasts to the websocket clients.
 	websocketWriters int
 	// maxStreams is the cap of open change streams; zero or less means none.
-	maxStreams           int
+	maxStreams int
+	// perKey and anonymous are the limits of one key and of the callers without a key; negative means "derive from
+	// maxStreams" (the default), zero none.
+	perKey               int
+	anonymous            int
 	sseHeartbeatInterval time.Duration
 	writeTimeout         time.Duration
 	// reconnectMin and reconnectMax are the window of the reconnect delay that a stream tells its client and that a
@@ -51,6 +62,49 @@ func WithMaxStreams(limit int) Option {
 	return func(o *options) {
 		o.maxStreams = max(limit, 0)
 	}
+}
+
+// WithMaxStreamsPerKey sets the most change streams one API key may hold. Zero turns the limit off. Unset, it is half
+// of the cap of [WithMaxStreams] (at least one), so that one key can not take every slot.
+func WithMaxStreamsPerKey(limit int) Option {
+	return func(o *options) {
+		o.perKey = max(limit, 0)
+	}
+}
+
+// WithMaxAnonymousStreams sets the most change streams that the callers without an API key (a public flag set) may hold
+// together. Zero turns the limit off. Unset, it is a quarter of the cap of [WithMaxStreams] (at least one).
+func WithMaxAnonymousStreams(limit int) Option {
+	return func(o *options) {
+		o.anonymous = max(limit, 0)
+	}
+}
+
+// perKeyLimit is the limit of one key: the setting, or half of the cap.
+func (o *options) perKeyLimit() int {
+	if o.perKey >= 0 {
+		return o.perKey
+	}
+
+	return derivedShare(o.maxStreams, perKeyDivisor)
+}
+
+// anonymousLimit is the limit of the callers without a key: the setting, or a quarter of the cap.
+func (o *options) anonymousLimit() int {
+	if o.anonymous >= 0 {
+		return o.anonymous
+	}
+
+	return derivedShare(o.maxStreams, anonymousDivisor)
+}
+
+// derivedShare is the part of the cap that a caller gets by default; no cap, no share.
+func derivedShare(maxStreams, divisor int) int {
+	if maxStreams <= 0 {
+		return 0
+	}
+
+	return max(maxStreams/divisor, 1)
 }
 
 // WithReconnectWindow sets the window of the reconnect delay: every SSE stream tells its client a delay within it (the
@@ -87,7 +141,9 @@ func WithLogger(logger *slog.Logger) Option {
 // Option configures flag change streams.
 type Option func(*options)
 
-// WithFlagDetails controls whether stream payloads include flag definitions.
+// WithFlagDetails controls whether stream payloads include flag definitions (targeting rules, variations). Off by
+// default: a payload then names the flags that changed, nothing more. The relay turns it on only with
+// server.inProcessEvaluation, which already serves the definitions.
 func WithFlagDetails(include bool) Option {
 	return func(o *options) {
 		o.includeFlagDetails = include
@@ -135,7 +191,8 @@ func WithWebsocketWriters(count int) Option {
 
 func newOptions(opts ...Option) options {
 	cfg := options{
-		includeFlagDetails:   true,
+		perKey:               -1,
+		anonymous:            -1,
 		sseHeartbeatInterval: defaultSSEHeartbeatInterval,
 		writeTimeout:         defaultWriteTimeout,
 		websocketWriters:     DefaultWebsocketWriters,

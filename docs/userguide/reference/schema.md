@@ -342,7 +342,10 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `server.shutdown.drainDelay` | duration |  | `0s` | restart |  |  |
 | `server.shutdown.timeout` | duration |  | `15s` | restart |  |  |
 | `server.streams` | object |  |  | restart |  |  |
+| `server.streams.allowedOrigins` | list of string |  |  | restart |  |  |
+| `server.streams.maxAnonymousConnections` | integer |  |  | restart | at least 0 |  |
 | `server.streams.maxConnections` | integer |  | `10000` | restart | at least 0 |  |
+| `server.streams.maxConnectionsPerKey` | integer |  |  | restart | at least 0 |  |
 | `server.streams.reconnectMax` | duration |  | `15s` | restart |  |  |
 | `server.streams.reconnectMin` | duration |  | `1s` | restart |  |  |
 | `server.streams.sse` | boolean |  |  | restart |  |  |

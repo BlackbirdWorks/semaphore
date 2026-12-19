@@ -6,7 +6,9 @@ import (
 	"fmt"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"os"
+	"strings"
 	"sync"
 	"time"
 
@@ -133,9 +135,16 @@ type WSFlagChange struct {
 	websocketService stream.WebsocketService
 	flagsetManager   service.FlagSetResolver
 	upgrader         websocket.Upgrader
+	// allowedOrigins are the origins besides the one of the relay that may open the stream from a browser.
+	allowedOrigins []string
 	// pingInterval is the keep-alive ping period; defaults to defaultPingInterval.
 	pingInterval time.Duration
 }
+
+// maxReadBytes is the largest message a client may send: none is expected (the stream only writes), so the read of a
+// control frame (at most 125 bytes, RFC 6455) is all there is to bound. A larger frame closes the connection (1009)
+// before it is buffered.
+const maxReadBytes = 512
 
 // WSOption configures a WSFlagChange.
 type WSOption func(*WSFlagChange)
@@ -144,6 +153,19 @@ type WSOption func(*WSFlagChange)
 // uses the default; the option is for an embedder whose proxies or load balancers drop a quiet connection sooner.
 func WithPingInterval(interval time.Duration) WSOption {
 	return func(f *WSFlagChange) { f.pingInterval = interval }
+}
+
+// WithAllowedOrigins lets a browser open the stream from the given origins (scheme://host[:port]) next to the origin
+// of the relay itself; "*" lets every origin in. Scheme and host are compared without case and an explicit default
+// port (:443 for https, :80 for http) is dropped, as a browser never sends one. A request with no Origin header (not a
+// browser) is always accepted. Without this option only the origin of the relay is.
+func WithAllowedOrigins(origins []string) WSOption {
+	return func(f *WSFlagChange) {
+		f.allowedOrigins = make([]string, len(origins))
+		for i, origin := range origins {
+			f.allowedOrigins[i] = normalizeOrigin(origin)
+		}
+	}
 }
 
 // NewWsFlagChange is the constructor to create a new controller to handle websocket
@@ -156,17 +178,14 @@ func NewWsFlagChange(
 	handler := &WSFlagChange{
 		websocketService: websocketService,
 		flagsetManager:   flagsetManager,
-		upgrader: websocket.Upgrader{
-			CheckOrigin: func(_ *http.Request) bool {
-				return true
-			},
-		},
-		pingInterval: defaultPingInterval,
+		pingInterval:     defaultPingInterval,
 	}
 
 	for _, opt := range opts {
 		opt(handler)
 	}
+
+	handler.upgrader = websocket.Upgrader{CheckOrigin: handler.checkOrigin}
 
 	return handler
 }
@@ -198,6 +217,8 @@ func (f *WSFlagChange) Handler(w http.ResponseWriter, r *http.Request) error {
 		return nil
 	}
 	defer func() { _ = conn.Close() }()
+
+	conn.SetReadLimit(maxReadBytes)
 
 	// Wrap the connection so that all writes (ping loop + flag-change broadcast)
 	// are serialized through a single mutex. gorilla/websocket only supports one
@@ -282,6 +303,74 @@ func (f *WSFlagChange) Handler(w http.ResponseWriter, r *http.Request) error {
 			return nil
 		}
 	}
+}
+
+// checkOrigin accepts a request that is not from a browser (no Origin header), one from the origin of the relay itself
+// and one from an allowed origin. The relay knows its own scheme only for a connection that is TLS: then the origin
+// must be https. Behind a TLS-terminating proxy the relay sees plain HTTP (and nothing it trusts says otherwise), so
+// both schemes are taken for the host of the relay; an operator who wants it strict lists the https origin in
+// allowedOrigins.
+func (f *WSFlagChange) checkOrigin(r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	if origin == "" {
+		return true
+	}
+
+	origin = normalizeOrigin(origin)
+
+	for _, allowed := range f.allowedOrigins {
+		if allowed == "*" || allowed == origin {
+			return true
+		}
+	}
+
+	parsed, err := url.Parse(origin)
+	if err != nil || !strings.EqualFold(parsed.Host, normalizeHost(r.Host, r.TLS != nil)) {
+		return false
+	}
+
+	return r.TLS == nil || parsed.Scheme == schemeHTTPS
+}
+
+const (
+	schemeHTTP  = "http"
+	schemeHTTPS = "https"
+)
+
+// normalizeOrigin lower-cases the scheme and the host of an origin and drops the port that is the default of the scheme
+// (a browser never sends it); anything that is not scheme://host[:port] is only lower-cased.
+func normalizeOrigin(origin string) string {
+	parsed, err := url.Parse(origin)
+	if err != nil || parsed.Host == "" || (parsed.Scheme != schemeHTTP && parsed.Scheme != schemeHTTPS) {
+		return strings.ToLower(origin)
+	}
+
+	scheme := strings.ToLower(parsed.Scheme)
+	host := strings.ToLower(parsed.Hostname())
+
+	if strings.Contains(host, ":") {
+		host = "[" + host + "]"
+	}
+
+	port := parsed.Port()
+
+	isDefault := (scheme == schemeHTTPS && port == "443") || (scheme == schemeHTTP && port == "80")
+	if port != "" && !isDefault {
+		host += ":" + port
+	}
+
+	return scheme + "://" + host
+}
+
+// normalizeHost is the Host header of the relay as an origin writes it: lower case, without the default port of the
+// scheme of the connection.
+func normalizeHost(host string, tls bool) string {
+	scheme := schemeHTTP
+	if tls {
+		scheme = schemeHTTPS
+	}
+
+	return strings.TrimPrefix(normalizeOrigin(scheme+"://"+host), scheme+"://")
 }
 
 // snapshot is the order of the configuration that the flag set of the key serves now, zero when it is not known.

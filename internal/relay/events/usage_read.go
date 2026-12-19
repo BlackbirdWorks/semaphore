@@ -17,6 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 )
@@ -136,26 +137,62 @@ func (l *lazyReader) get(ctx context.Context) (*usage.Client, error) {
 	}
 }
 
-// open runs the open of the source and publishes the result to the requests that wait for it.
+// open runs the open of the source and publishes the result to the requests that wait for it. The waiters are released
+// by a defer, whatever happens: a panic outside the Open of the source (a tracer provider, a logger) is an error of
+// this open like a panic of Open itself, so that no request waits for ever and the next read tries again.
 func (l *lazyReader) open(request context.Context, wait *opening) {
-	res := l.callOpen(request)
-	store, closer, err := res.store, res.closer, res.err
-
 	// the store that nobody will read closes after the lock is released and the waiters are released: it waits for
 	// the network
 	var orphan io.Closer
 
+	defer func() {
+		close(wait.done)
+
+		if orphan != nil {
+			_ = orphan.Close()
+		}
+	}()
+
+	ctx := logctx.With(context.WithoutCancel(request), l.logger)
+
+	// res is filled before any callback around the Open can panic, so that the recovery below still sees the store
+	// that the Open acquired
+	var (
+		res       openResult
+		published bool
+	)
+
+	if panicguard.Call(ctx, "usage reader open", func() {
+		l.callOpen(request, &res)
+
+		orphan = l.publish(res, wait)
+		published = true
+	}) != nil {
+		l.failOpen(wait)
+
+		// a panic before the publication leaves the acquired store with nobody: it closes like any other orphan
+		if !published && res.closer != nil {
+			orphan = res.closer
+		}
+	}
+}
+
+// publish stores the result of an open under the lock, which a defer releases, and returns the store that nobody will
+// read, for the caller to close.
+func (l *lazyReader) publish(res openResult, wait *opening) io.Closer {
 	l.mu.Lock()
+	defer l.mu.Unlock()
 
 	l.opening = nil
 
 	switch {
-	case err != nil:
-		wait.err = fmt.Errorf("%w: %w", usage.ErrStore, err)
+	case res.err != nil:
+		wait.err = fmt.Errorf("%w: %w", usage.ErrStore, res.err)
 	case l.closed:
 		// the reader left while the store opened: nobody will read it
-		orphan = closer
 		wait.err = fmt.Errorf("%w: %w", usage.ErrStore, ErrUsageReaderClosed)
+
+		return res.closer
 	default:
 		opts := []usage.Option{
 			usage.WithHourlyRetention(l.source.HourlyRetention),
@@ -166,23 +203,34 @@ func (l *lazyReader) open(request context.Context, wait *opening) {
 			opts = append(opts, usage.WithClock(l.source.Now))
 		}
 
-		l.closer, l.reader = closer, usage.New(store, opts...)
+		l.closer, l.reader = res.closer, usage.New(res.store, opts...)
 	}
 
-	l.mu.Unlock()
-	close(wait.done)
+	return nil
+}
 
-	if orphan != nil {
-		_ = orphan.Close()
+// failOpen ends an open that panicked outside the Open of the source: the waiters get a store error, the next read
+// opens again.
+func (l *lazyReader) failOpen(wait *opening) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	if l.opening == wait {
+		l.opening = nil
+	}
+
+	if l.reader == nil && wait.err == nil {
+		wait.err = fmt.Errorf("%w: %w", usage.ErrStore, ErrUsageOpenPanic)
 	}
 }
 
 // callOpen runs the Open of the source on a context of its own: the values of the request go (its span is replaced by
 // a root span that links to it, its logger by the logger of the runtime), the cancellation goes, and the open timeout
 // bounds it. A panic of Open is an error of this open, so that the waiting requests are released and the next read
-// tries again. A failed open is logged once, with its class, and marks the span; neither holds the text of the error,
-// which can carry an address.
-func (l *lazyReader) callOpen(request context.Context) openResult {
+// tries again. The result goes to out as soon as Open returns, so that a panic of a later callback (the end of the
+// span, a log line) leaves the acquired store to the caller. A failed open is logged once, with its class, and marks
+// the span; neither holds the text of the error, which can carry an address.
+func (l *lazyReader) callOpen(request context.Context, out *openResult) {
 	detached := logctx.With(context.WithoutCancel(request), l.logger)
 
 	spanName, spanOpts := tracing.Background(
@@ -198,9 +246,7 @@ func (l *lazyReader) callOpen(request context.Context) openResult {
 		span.End()
 	}()
 
-	var out openResult
-
-	l.safeOpen(ctx, &out)
+	l.safeOpen(ctx, out)
 
 	if out.err != nil {
 		l.reportFailure(ctx, span, out.err)
@@ -208,8 +254,6 @@ func (l *lazyReader) callOpen(request context.Context) openResult {
 		l.logger.LogAttrs(ctx, slog.LevelInfo, "the usage store is reachable again",
 			slog.String("exporter", l.name), slog.String("kind", l.kind))
 	}
-
-	return out
 }
 
 // markReachable clears the class of the last logged failure and reports whether there was one.

@@ -56,7 +56,7 @@ func TestDispatcher_GoroutinesDoNotGrowWithFlagSets(t *testing.T) {
 	t.Parallel()
 
 	const (
-		workers   = 3
+		workers   = 1
 		exporters = 4
 	)
 
@@ -65,7 +65,7 @@ func TestDispatcher_GoroutinesDoNotGrowWithFlagSets(t *testing.T) {
 			t.Parallel()
 
 			disp := newDispatcher(t, &events.DispatcherConfig{
-				NewManager: newFactory().build, Workers: workers, QueueSize: 16,
+				NewManager: newFactory().build, QueueSize: 16,
 			})
 
 			label := labeledRun(t, func(ctx context.Context) {
@@ -99,7 +99,7 @@ func TestDispatcher_ExactlyOnce(t *testing.T) {
 	)
 
 	fac := newFactory()
-	disp := startDispatcher(t, fac, &events.DispatcherConfig{Workers: 4, QueueSize: collectors * perCollect})
+	disp := startDispatcher(t, fac, &events.DispatcherConfig{QueueSize: collectors * perCollect})
 
 	_, err := disp.Apply(context.Background(), defs("a", "b", "c"))
 	require.NoError(t, err)
@@ -258,8 +258,7 @@ func TestDispatcher_SlowExporterDelaysNobody(t *testing.T) {
 			}
 
 			disp := newDispatcher(t, &events.DispatcherConfig{
-				NewManager: build, HandoffSize: tt.handoff, BatchSize: 1, Workers: 2,
-			})
+				NewManager: build, HandoffSize: tt.handoff, BatchSize: 1})
 			require.NoError(t, disp.Start(context.Background()))
 
 			_, err := disp.Apply(

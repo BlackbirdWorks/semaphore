@@ -200,6 +200,12 @@ func setDurationDefaults(root *jsonschema.Schema) {
 		prop.Default, prop.Minimum = DefaultMaxStreams, "0"
 	}
 
+	for _, name := range []string{"maxConnectionsPerKey", "maxAnonymousConnections"} {
+		if prop, ok := root.Definitions[defStreams].Properties.Get(name); ok {
+			prop.Minimum = "0"
+		}
+	}
+
 	for key, value := range defaults {
 		if prop, ok := root.Definitions[key[0]].Properties.Get(key[1]); ok {
 			if key[1] == "drainDelay" || key[0] == defStreams {

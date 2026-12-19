@@ -3688,6 +3688,14 @@
                     "minimum": 0,
                     "default": 10000
                 },
+                "maxConnectionsPerKey": {
+                    "type": "integer",
+                    "minimum": 0
+                },
+                "maxAnonymousConnections": {
+                    "type": "integer",
+                    "minimum": 0
+                },
                 "reconnectMin": {
                     "$ref": "#/$defs/Delay",
                     "default": "1s"
@@ -3695,6 +3703,12 @@
                 "reconnectMax": {
                     "$ref": "#/$defs/Delay",
                     "default": "15s"
+                },
+                "allowedOrigins": {
+                    "items": {
+                        "type": "string"
+                    },
+                    "type": "array"
                 }
             },
             "additionalProperties": false,

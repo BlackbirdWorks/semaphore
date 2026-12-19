@@ -354,6 +354,7 @@ func (s *Server) adminTracing() middleware.Func {
 
 // apiChain wraps the mux of the API listener.
 func (s *Server) apiChain(mux http.Handler, httpMetrics middleware.Func) http.Handler {
+	// the first middleware is the outermost: it sees the response writer of the server
 	var chain []middleware.Func
 
 	if s.tracingEnabled() {
