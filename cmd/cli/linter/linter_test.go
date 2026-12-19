@@ -34,11 +34,8 @@ func TestLinter_Lint(t *testing.T) {
 				InputFile:   "../../../testdata/flag-config.yaml",
 				InputFormat: "YAML",
 			},
-			// the percentage keys False and True are booleans for YAML: the loader of the relay refuses the file
-			wantErrs: []string{
-				"../../../testdata/flag-config.yaml: the relay refuses the file: " +
-					"flagspec: decode: test-flag.targeting[0].percentage: keys must be strings (line 10)",
-			},
+			// the percentage keys False and True are booleans for YAML: the loader reads them by their text
+			wantErrs: []string{},
 		},
 		{
 			name: "flag-config.json",
