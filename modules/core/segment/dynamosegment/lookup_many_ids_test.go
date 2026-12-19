@@ -18,13 +18,13 @@ func TestProvider_Contains_ManyIDsOfOneSet(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		name  string
 		asked []string
 		want  []segment.State
-		name  string
 		size  int
 	}{
 		{
-			asked: []string{"m0", "x", "m3", "m0"}, name: "small set", size: 4,
+			name: "small set", asked: []string{"m0", "x", "m3", "m0"}, size: 4,
 			want: []segment.State{segment.Member, segment.NotMember, segment.Member, segment.Member},
 		},
 		{
@@ -52,8 +52,8 @@ func TestProvider_Contains_ManyIDsOfOneSet(t *testing.T) {
 			fake.set(benchSegment, ids...)
 
 			prov, err := dynamosegment.New(fake, &dynamosegment.Options{
-				Table: testTable, Segments: map[string]dynamosegment.SegmentOptions{benchSegment: {Layout: dynamosegment.LayoutSet}},
-				LookupTimeout: time.Minute, Wait: noWait,
+				Table: testTable, LookupTimeout: time.Minute, Wait: noWait,
+				Segments: map[string]dynamosegment.SegmentOptions{benchSegment: {Layout: dynamosegment.LayoutSet}},
 			})
 			require.NoError(t, err)
 

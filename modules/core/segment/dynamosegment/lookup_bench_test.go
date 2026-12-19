@@ -96,8 +96,8 @@ func BenchmarkContainsManyIDs(b *testing.B) {
 	fake.set(benchSegment, ids...)
 
 	prov, err := dynamosegment.New(fake, &dynamosegment.Options{
-		Table: testTable, Segments: map[string]dynamosegment.SegmentOptions{benchSegment: {Layout: dynamosegment.LayoutSet}},
-		LookupTimeout: time.Minute, Wait: noWait,
+		Table: testTable, LookupTimeout: time.Minute, Wait: noWait,
+		Segments: map[string]dynamosegment.SegmentOptions{benchSegment: {Layout: dynamosegment.LayoutSet}},
 	})
 	require.NoError(b, err)
 
