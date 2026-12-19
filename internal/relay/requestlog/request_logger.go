@@ -6,8 +6,10 @@ import (
 	"net"
 	"net/http"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/blackbirdworks/huma-middleware/middleware/accesslog"
 	"github.com/blackbirdworks/huma-middleware/middleware/logging"
@@ -144,12 +146,12 @@ func Log(ctx context.Context, r *Record) {
 		slogkit.Err(r.Err),
 		slog.String("remote_ip", r.RemoteIP),
 		slog.String("latency", r.Latency.String()),
-		slog.String("host", r.Host),
-		slog.String("request", r.Method+" "+redactAPIKey(r.URI)),
+		slog.String("host", Bound(r.Host)),
+		slog.String("request", Bound(r.Method)+" "+Bound(redactAPIKey(r.URI))),
 		slog.Int("status", r.Status),
 		slog.Int64("size", r.Size),
-		slog.String("user_agent", r.UserAgent),
-		slog.String("request_id", r.RequestID),
+		slog.String("user_agent", Bound(r.UserAgent)),
+		slog.String("request_id", Bound(r.RequestID)),
 	}
 
 	switch n := r.Status; {
@@ -189,4 +191,25 @@ func redactAPIKey(uri string) string {
 	}
 
 	return path + "?" + strings.Join(params, "&")
+}
+
+// MaxFieldBytes is the longest value of a request that a log record carries. The caller of a request chooses the
+// path, the query, the host and the user agent, and the server reads up to 1 MiB of them, so a record must not hold
+// them whole: a caller without a key would write a line of that size per request.
+const MaxFieldBytes = 2048
+
+// Bound returns the value as it is when it has at most [MaxFieldBytes] bytes (no allocation), else its first
+// [MaxFieldBytes] bytes, cut at a character boundary so that the text stays valid UTF-8, followed by a marker that
+// says the value was cut and how long it was.
+func Bound(value string) string {
+	if len(value) <= MaxFieldBytes {
+		return value
+	}
+
+	end := MaxFieldBytes
+	for end > 0 && !utf8.RuneStart(value[end]) {
+		end--
+	}
+
+	return value[:end] + "...[cut: " + strconv.Itoa(len(value)) + " bytes]"
 }

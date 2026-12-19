@@ -45,6 +45,7 @@ func SettingsWithSecrets(cfg *bootstrap.Config, version string, secrets bootstra
 		CollectorMaxBodyBytes:    collectorMaxBodyBytes(&cfg.Server.Collector),
 		CollectorMaxEvents:       collectorMaxEvents(&cfg.Server.Collector),
 		InProcessEvaluation:      cfg.Server.InProcessEvaluation,
+		DisableVersionHeader:     !cfg.Server.VersionHeaderOn(),
 		DisableSSE:               !cfg.Server.Streams.SSEOn(),
 		DisableWebsocket:         !cfg.Server.Streams.WebsocketOn(),
 		Telemetry: opentelemetry.Settings{

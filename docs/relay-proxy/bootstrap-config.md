@@ -52,6 +52,7 @@ every key below it. The table is the one the relay reads, and a test compares th
 | `server.validateFlags` | restart | `server.validateFlags` |
 | `server.collector` | restart | `server.collector` |
 | `server.hideBanner` | restart | `server.hideBanner` |
+| `server.versionHeader` | restart | `server.versionHeader` |
 | `server.inProcessEvaluation` | restart | `server.inProcessEvaluation` |
 | `connections` | restart | `connections` |
 | `cacheDir` | restart | `cacheDir` |
@@ -205,6 +206,7 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 | `server.shutdown.drainDelay` | duration | `0s` (no delay) | `0s` to `10m` |
 | `server.shutdown.timeout` | duration | `15s` | positive, at most `10m` |
 | `server.hideBanner` | boolean | `false` | keeps the banner out of the standard output at start |
+| `server.versionHeader` | boolean | `true` | sends `X-Semaphore-Version` and `X-Gofeatureflag-Version` on every answer of the main listener; `false` sends none. The ops listener always sends them |
 | `server.inProcessEvaluation` | boolean | `false` | serves `POST /v1/flag/configuration`, which the in-process providers of GO Feature Flag read; it is not part of OFREP, so without it the route is not there |
 | `server.ops.pprof.enabled` | boolean | `false` | needs a listener with the role `ops` |
 | `server.ofrepEventStream.baseUrl` | string | none (off) | absolute `http` or `https` URL, no credentials, query or fragment |
@@ -243,8 +245,8 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 - `server.collector.maxEvents` limits the number of events in one request. A request with more events gets a `413` and
   nothing of it is queued. The default (`20000`) refuses no official provider: it sends at most 10000 pending events, and
   twice that after a failed flush.
-- A change of `server.ops`, `server.ofrepEventStream`, `server.streams`, `server.validateFlags`, `server.collector` or `server.hideBanner` on `SIGHUP` is listed
-  in `pendingRestart` (`server.ops`, ...) and applies after a restart. The version header is always sent, and there is no
+- A change of `server.ops`, `server.ofrepEventStream`, `server.streams`, `server.validateFlags`, `server.collector`, `server.hideBanner` or `server.versionHeader` on `SIGHUP` is listed
+  in `pendingRestart` (`server.ops`, ...) and applies after a restart. `server.versionHeader: false` stops the version headers on the main listener (default true), and there is no
   Swagger UI: the OpenAPI document of the relay is enough.
 
 ### TLS and HTTP/2

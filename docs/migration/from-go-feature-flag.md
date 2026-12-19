@@ -159,7 +159,7 @@ A strict loader refuses a key it does not know, so remove each of these from the
 | `startWithRetrieverError` | No equivalent: the relay is not ready until every source was read once and exits at `startTimeout` otherwise, see [Start](#differences-you-can-hit) |
 | `studio`, `startAsAwsLambda`, `awsLambdaAdapter`, `awsApiGatewayBasePath`, `server.mode: lambda` | Removed with the AWS Lambda mode and the studio |
 | `swagger`, `enableSwagger`, `host` (Swagger) | Removed with the Swagger UI |
-| `disableVersionHeader` | Removed: the version header is always sent |
+| `disableVersionHeader` | `server.versionHeader: false`: the headers stay on by default, as GO Feature Flag sends them, and the ops listener always sends them |
 | `version` | Not a setting of the old relay. The `version: 2` of the bootstrap file is the file format and is required |
 | `listen`, `apiKeys` (top level) | The deprecated forms of `server.port` and of `authorizedKeys`: use `server.listeners` and the `apiKeys` of a flag set |
 
@@ -222,8 +222,8 @@ Run `semaphore-cli config validate bootstrap.yaml` to check the file before you 
   the cache directory restored counts as read). Each flag set is served as
   soon as its own source has loaded. There is no `startWithRetrieverError`.
 - **Removed.** The `studio` key, the AWS Lambda mode, the Swagger UI (the OpenAPI document is in the repository, see [endpoints](../relay-proxy/endpoints.md#openapi-documentation)),
-  the `user` request field (see [removal of `ffuser`](remove-ffuser.md)) and the option to turn off the
-  version header (it is always sent).
+  the `user` request field (see [removal of `ffuser`](remove-ffuser.md)) and the name of the option to turn off the
+  version header (it is `server.versionHeader: false`).
 - **Names.** Go imports, binaries and images changed, see [rename to Semaphore](rename-to-semaphore.md).
 - **Metrics.** Some metrics were renamed, see [metric renames](metric-renames.md).
 - **Log values.** `logFormat: logfmt` is `observability.logging.format: text`. The levels `dpanic`, `panic` and `fatal` are not accepted: use `error`. Write both in lower case.

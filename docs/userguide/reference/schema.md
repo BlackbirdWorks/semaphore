@@ -351,6 +351,7 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `server.validateFlags.maxJsonBodySize` | size |  |  | restart |  |  |
 | `server.validateFlags.maxTomlBodySize` | size |  |  | restart |  |  |
 | `server.validateFlags.maxYamlBodySize` | size |  |  | restart |  |  |
+| `server.versionHeader` | boolean |  | `true` | restart |  |  |
 | `startTimeout` | duration |  | `60s` | restart |  |  |
 | `version` | integer | yes |  | restart | one of `2` |  |
 

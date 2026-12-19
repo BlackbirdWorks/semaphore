@@ -71,9 +71,16 @@ type Server struct {
 	// InProcessEvaluation serves POST /v1/flag/configuration, which hands the flag configuration, with its targeting
 	// rules, to the in-process providers of GO Feature Flag. It is not part of OFREP. Default false: no route.
 	InProcessEvaluation bool `json:"inProcessEvaluation,omitzero" validate:"-" yaml:"inProcessEvaluation,omitempty"`
+	// VersionHeader sends the version of the relay in the response headers X-Semaphore-Version and
+	// X-Gofeatureflag-Version of every answer of the main listener. Default true, as GO Feature Flag does; false sends
+	// none. The ops listener always sends them.
+	VersionHeader *bool `json:"versionHeader,omitempty" jsonschema:"default=true" yaml:"versionHeader,omitempty"`
 	// HideBanner keeps the banner out of the standard output at start.
 	HideBanner bool `json:"hideBanner,omitzero" validate:"-" yaml:"hideBanner,omitempty"`
 }
+
+// VersionHeaderOn says if the main listener sends the version headers: it does unless versionHeader is false.
+func (s *Server) VersionHeaderOn() bool { return s.VersionHeader == nil || *s.VersionHeader }
 
 // Listener is one address the relay listens on.
 type Listener struct {

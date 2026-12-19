@@ -162,6 +162,19 @@ func (s *Server) tracingEnabled() bool {
 // secrets, the handlers the real one (Test_TracingAndLogsDoNotRecordTheAPIKey).
 type origURLKey struct{}
 
+// origURL is what the tracing middleware sees instead of the URL and the host of a request, and what the handlers get
+// back.
+type origURL struct {
+	url  *url.URL
+	host string
+}
+
+// tracedTooLong says that the path or the host of a request is longer than a span should carry: the caller of a
+// request chooses them, up to 1 MiB.
+func tracedTooLong(r *http.Request) bool {
+	return len(r.URL.Path) > requestlog.MaxFieldBytes || len(r.Host) > requestlog.MaxFieldBytes
+}
+
 func (s *Server) tracing(extra ...tracing.Option) middleware.Func {
 	opts := append(s.tracingOptions(), extra...)
 
@@ -202,7 +215,7 @@ func (s *Server) skipTracing(next http.Handler) http.Handler {
 
 func restoreTracingURL(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		orig, ok := r.Context().Value(origURLKey{}).(*url.URL)
+		orig, ok := r.Context().Value(origURLKey{}).(origURL)
 		if !ok {
 			next.ServeHTTP(w, r)
 
@@ -210,7 +223,8 @@ func restoreTracingURL(next http.Handler) http.Handler {
 		}
 
 		restored := *r
-		restored.URL = orig
+		restored.URL = orig.url
+		restored.Host = orig.host
 
 		defer func() {
 			copyRequestState(r, &restored)
@@ -222,14 +236,20 @@ func restoreTracingURL(next http.Handler) http.Handler {
 
 func redactTracingURL(traced http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL == nil || (r.URL.RawQuery == "" && r.URL.User == nil && r.URL.Fragment == "") {
+		if r.URL == nil || (r.URL.RawQuery == "" && r.URL.User == nil && r.URL.Fragment == "" && !tracedTooLong(r)) {
 			traced.ServeHTTP(w, r)
 
 			return
 		}
 
-		shown := r.WithContext(context.WithValue(r.Context(), origURLKey{}, r.URL))
+		shown := r.WithContext(context.WithValue(r.Context(), origURLKey{}, origURL{url: r.URL, host: r.Host}))
 		shown.URL = urlredact.WithoutSecrets(r.URL)
+
+		if len(shown.URL.Path) > requestlog.MaxFieldBytes {
+			shown.URL.Path, shown.URL.RawPath = requestlog.Bound(shown.URL.Path), ""
+		}
+
+		shown.Host = requestlog.Bound(r.Host)
 
 		defer func() {
 			copyRequestState(r, shown)
@@ -402,7 +422,7 @@ func (s *Server) monitoringChain(mux http.Handler, httpMetrics middleware.Func) 
 		s.requestLogger(),
 		s.accessLog(),
 		cleanpath.Handler(),
-		middleware.VersionHeader(s.settings.Version, s.settings.DisableVersionHeader),
+		middleware.VersionHeader(s.settings.Version, false),
 		nosniff.Handler(),
 	)
 	if httpMetrics != nil {
