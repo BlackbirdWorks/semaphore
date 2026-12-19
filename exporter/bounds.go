@@ -25,28 +25,33 @@ const (
 func WithinBounds(event ExportableEvent) bool {
 	switch typed := event.(type) {
 	case *FeatureEvent:
-		return typed == nil || len(typed.UserKey) <= MaxUserKeyBytes &&
-			stringsWithin(typed.Key, typed.ContextKind, typed.Variation, typed.Version, typed.Source) &&
-			valueWithin(typed.Value, MaxEventNesting) &&
-			mapWithin(typed.Metadata, MaxEventNesting)
+		return typed == nil || featureWithin(typed)
 	case *TrackingEvent:
-		return typed == nil || len(typed.UserKey) <= MaxUserKeyBytes &&
-			stringsWithin(typed.Key, typed.ContextKind) &&
-			mapWithin(typed.EvaluationContext, MaxEventNesting) &&
-			mapWithin(typed.TrackingDetails, MaxEventNesting)
+		return typed == nil || trackingWithin(typed)
 	default:
 		return true
 	}
 }
 
-func stringsWithin(values ...string) bool {
-	for _, value := range values {
-		if len(value) > MaxEventStringBytes {
-			return false
-		}
+func featureWithin(event *FeatureEvent) bool {
+	if len(event.UserKey) > MaxUserKeyBytes || len(event.Key) > MaxEventStringBytes ||
+		len(event.ContextKind) > MaxEventStringBytes || len(event.Variation) > MaxEventStringBytes ||
+		len(event.Version) > MaxEventStringBytes || len(event.Source) > MaxEventStringBytes {
+		return false
 	}
 
-	return true
+	return (event.Value == nil || valueWithin(event.Value, MaxEventNesting)) &&
+		(len(event.Metadata) == 0 || mapWithin(event.Metadata, MaxEventNesting))
+}
+
+func trackingWithin(event *TrackingEvent) bool {
+	if len(event.UserKey) > MaxUserKeyBytes || len(event.Key) > MaxEventStringBytes ||
+		len(event.ContextKind) > MaxEventStringBytes {
+		return false
+	}
+
+	return (len(event.EvaluationContext) == 0 || mapWithin(event.EvaluationContext, MaxEventNesting)) &&
+		(len(event.TrackingDetails) == 0 || mapWithin(event.TrackingDetails, MaxEventNesting))
 }
 
 // mapWithin checks the entries of a map: its size, the length of its keys and its values. depth is the nesting that is
