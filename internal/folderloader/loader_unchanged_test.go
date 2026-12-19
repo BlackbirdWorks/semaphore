@@ -15,8 +15,9 @@ const (
 	flagAName  = "flagA"
 )
 
-// An unchanged poll hands on the result of the last one (a copy of the same bytes), and any change of the files is seen on the
-// next poll: new content (even of the same length), an added file, a removed file, a renamed file, a switch of format.
+// An unchanged poll hands on the result of the last one (a copy of the same bytes), and any change of the files is
+// seen on the next poll: new content (even of the same length), an added file, a removed file, a renamed file, a
+// switch of format.
 func TestLoader_Load_UnchangedPollKeepsTheResult(t *testing.T) {
 	t.Parallel()
 

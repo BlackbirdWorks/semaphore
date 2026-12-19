@@ -25,8 +25,8 @@ func TestResolver_OversizedID(t *testing.T) {
 
 	tests := []struct {
 		name       string
-		opts       resolver.SegmentOptions
 		id         string
+		opts       resolver.SegmentOptions
 		wantLength int
 	}{
 		{name: "plain id", id: strings.Repeat("a", 600), wantLength: 600},

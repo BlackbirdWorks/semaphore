@@ -224,7 +224,7 @@ type either interface {
 // the empty id under trimLower) is not a member with a healthy status, whatever the state of the held set: the relay
 // refuses it and the set is not asked. For any other id, a set that can answer both forms ([either], the snapshot
 // holder) answers them from one generation. It does not allocate for an id that the normalization leaves as it is.
-func (n normalized) Answer(id string) (segment.State, segment.Status) {
+func (n *normalized) Answer(id string) (segment.State, segment.Status) {
 	if len(id) > n.rawLimit {
 		return n.oversized(len(id))
 	}
@@ -257,7 +257,7 @@ func (n normalized) Answer(id string) (segment.State, segment.Status) {
 // oversized answers an id over the limit: not a member with a healthy status (the writer refuses such an id, so it can
 // never be stored, and the set is not asked), counted by the observer of the connection and noted in the log at most
 // once an interval. The line never carries the id.
-func (n normalized) oversized(length int) (segment.State, segment.Status) {
+func (n *normalized) oversized(length int) (segment.State, segment.Status) {
 	if n.observer != nil {
 		n.observer.ObserveCall(resolver.CallObservation{Lookups: 1, Oversized: 1})
 	}
@@ -270,7 +270,7 @@ func (n normalized) oversized(length int) (segment.State, segment.Status) {
 }
 
 // newNormalized wraps the held set of a snapshot segment of a connection.
-func (e *Env) newNormalized(name string, held segment.Live, connection string) normalized {
+func (e *Env) newNormalized(name string, held segment.Live, connection string) *normalized {
 	observer := e.Observer
 	if e.ObserverFor != nil {
 		observer = e.ObserverFor(connection)
@@ -281,9 +281,9 @@ func (e *Env) newNormalized(name string, held segment.Live, connection string) n
 		maxID = resolver.DefaultMaxIDBytes
 	}
 
-	return normalized{
-		live: held, norm: e.tuning(nil).Normalize, observer: observer, logger: e.Logger, oversize: &resolver.OversizeLog{},
-		name: name, maxID: maxID, rawLimit: resolver.RawLimit(maxID),
+	return &normalized{
+		live: held, norm: e.tuning(nil).Normalize, observer: observer, logger: e.Logger,
+		oversize: &resolver.OversizeLog{}, name: name, maxID: maxID, rawLimit: resolver.RawLimit(maxID),
 	}
 }
 

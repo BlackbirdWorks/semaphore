@@ -231,6 +231,7 @@ func TestSnapshotLookup_AnOversizedIDIsNotAMemberAndHealthy(t *testing.T) {
 			assert.NotContains(t, logs.Dump(), long)
 
 			_, _, _ = rig.catalog.Answer(idsSnap, strings.Repeat("a", 16))
+
 			assert.Equal(t, uint64(repeats), counters.Snapshot().Oversized, "an id at the limit is not refused")
 		})
 	}

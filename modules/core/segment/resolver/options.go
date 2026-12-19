@@ -163,8 +163,8 @@ type Options struct {
 	// a threshold checked when a lookup would start a call, not a hard cap: calls that are started together, or just
 	// before the count reaches it, can leave more overdue calls than MaxOverdue. Zero means DefaultMaxOverdue.
 	MaxOverdue int
-	// MaxIDBytes is the longest id, in bytes, that the resolver looks up. A longer id is not a member (it can never be stored), is not cached
-	// and is not sent to the store. Zero means DefaultMaxIDBytes.
+	// MaxIDBytes is the longest id, in bytes, that the resolver looks up. A longer id is not a member (it can never be
+	// stored), is not cached and is not sent to the store. Zero means DefaultMaxIDBytes.
 	MaxIDBytes int
 	// ShutdownGrace bounds the Shutdown of the store. The context that the resolver passes to it ends ShutdownGrace
 	// after the deadline of the context of the first Shutdown of the resolver (ShutdownGrace after the call when that
