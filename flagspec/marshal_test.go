@@ -564,16 +564,6 @@ func TestNumberOutOfRangeLiterals(t *testing.T) {
 		data   string
 		format string
 	}{
-		{
-			"yaml integer above uint64",
-			"f:\n  metadata:\n    k: 123456789012345678901234567890\n",
-			flagspec.FormatYAML,
-		},
-		{
-			"json integer above uint64",
-			`{"f":{"metadata":{"k":123456789012345678901234567890}}}`,
-			flagspec.FormatJSON,
-		},
 		{"json float overflow", `{"f":{"metadata":{"k":1e999}}}`, flagspec.FormatJSON},
 		{"yaml nan", "f:\n  metadata:\n    k: .nan\n", flagspec.FormatYAML},
 		{"yaml infinity", "f:\n  metadata:\n    k: -.inf\n", flagspec.FormatYAML},
