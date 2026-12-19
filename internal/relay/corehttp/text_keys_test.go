@@ -15,20 +15,20 @@ import (
 
 // The spellings of the keys and the names that the tests below use.
 const (
-	tkTrue       = "True"
-	tkLowerTrue  = "true"
-	tkUpperTrue  = "TRUE"
-	tkFalse      = "False"
-	tkYes        = "yes"
-	tkInteger    = "1"
-	tkFloat      = "1.0"
-	tkHex        = "0x10"
-	tkExp        = "1e3"
-	tkDate       = "2026-01-01"
-	tkQuoted     = `"True"`
-	tkDefault    = "Default"
-	tkNull       = "~"
-	tkIntegerCase = "integer"
+	tkTrue      = "True"
+	tkLowerTrue = "true"
+	tkUpperTrue = "TRUE"
+	tkFalse     = "False"
+	tkYes       = "yes"
+	tkInteger   = "1"
+	tkFloat     = "1.0"
+	tkHex       = "0x10"
+	tkExp       = "1e3"
+	tkDate      = "2026-01-01"
+	tkQuoted    = `"True"`
+	tkDefault   = "Default"
+	tkNull      = "~"
+	tkIntName   = "integer"
 )
 
 // evalAnswer is the part of an OFREP answer that these tests read.
@@ -108,12 +108,12 @@ func TestFlagSources_TextKeys(t *testing.T) {
 		wantServed  bool
 	}{
 		{"True", tkTrue, tkTrue, true},
-		{"true", tkLowerTrue, tkLowerTrue, true},
+		{"lowercase true", tkLowerTrue, tkLowerTrue, true},
 		{"TRUE", tkUpperTrue, tkUpperTrue, true},
 		{"False", tkFalse, tkFalse, true},
 		{"yes", tkYes, tkYes, true},
-		{tkIntegerCase, tkInteger, tkInteger, true},
-		{"float", tkFloat, tkFloat, true},
+		{tkIntName, tkInteger, tkInteger, true},
+		{"float number", tkFloat, tkFloat, true},
 		{"hex", tkHex, tkHex, true},
 		{"exponent", tkExp, tkExp, true},
 		{"date", tkDate, tkDate, true},
