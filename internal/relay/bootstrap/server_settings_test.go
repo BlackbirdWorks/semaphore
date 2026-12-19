@@ -68,6 +68,21 @@ func TestServerSettings(t *testing.T) {
 			wantErr: "server.streams.maxConnections (line 7): invalid value: expected zero (no cap) or more",
 		},
 		{
+			name:    "a negative limit per key",
+			doc:     settingsBase + "server:\n  streams: {maxConnectionsPerKey: -1}\n",
+			wantErr: "server.streams.maxConnectionsPerKey (line 7): invalid value: expected zero (no limit) or more",
+		},
+		{
+			name:    "a negative limit for the callers without a key",
+			doc:     settingsBase + "server:\n  streams: {maxAnonymousConnections: -1}\n",
+			wantErr: "server.streams.maxAnonymousConnections (line 7): invalid value: expected zero (no limit) or more",
+		},
+		{
+			name: "the limits per key and anonymous, and the allowed origins, are read", wantMax: 500, wantWindow: defaultWindow,
+			doc: settingsBase + "server:\n  streams: {maxConnections: 500, maxConnectionsPerKey: 100, " +
+				"maxAnonymousConnections: 0, allowedOrigins: [\"https://app.example\"]}\n",
+		},
+		{
 			name:    "a reconnect window above ten minutes",
 			doc:     settingsBase + "server:\n  streams: {reconnectMax: 11m}\n",
 			wantErr: "server.streams.reconnectMax (line 7): invalid value: expected at most 10m0s",

@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/api/middleware"
+	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
 )
 
@@ -126,9 +127,9 @@ func TestStreamLimiter(t *testing.T) {
 				}
 			})
 
-			wrapped := middleware.StreamLimiter(limiter, stream.TransportSSE)(handler)
+			wrapped := middleware.StreamLimiter(limiter, stream.TransportSSE, service.APIKeys{})(handler)
 			if tt.nilLimiter {
-				wrapped = middleware.StreamLimiter(nil, stream.TransportSSE)(handler)
+				wrapped = middleware.StreamLimiter(nil, stream.TransportSSE, service.APIKeys{})(handler)
 			}
 
 			rec := httptest.NewRecorder()
@@ -182,7 +183,7 @@ func BenchmarkStreamLimiter(b *testing.B) {
 	b.Cleanup(slot.Release)
 
 	ran := false
-	handler := middleware.StreamLimiter(limiter, stream.TransportSSE)(http.HandlerFunc(
+	handler := middleware.StreamLimiter(limiter, stream.TransportSSE, service.APIKeys{})(http.HandlerFunc(
 		func(http.ResponseWriter, *http.Request) { ran = true },
 	))
 	req := httptest.NewRequestWithContext(b.Context(), http.MethodGet, "/stream", nil)

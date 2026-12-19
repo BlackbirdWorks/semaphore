@@ -293,21 +293,22 @@ func (s *Server) addStreamRoutes(routes *routeSet, userAuth middleware.KeyAuth) 
 
 	if !s.settings.DisableWebsocket {
 		cWsFlagChange := semaphore.NewWsFlagChange(
-			s.services.WebsocketService, s.flagSets(), semaphore.WithPingInterval(s.settings.WebsocketPingInterval))
+			s.services.WebsocketService, s.flagSets(), semaphore.WithPingInterval(s.settings.WebsocketPingInterval),
+			semaphore.WithAllowedOrigins(s.settings.WebsocketAllowedOrigins))
 
 		routes.raw(
 			optionalKey(userAuth, operationWebsocket(api, false)),
 			"/stream/v1/ws/flag/change",
 			helper.Handle(cWsFlagChange.Handler, debug),
 			authorize,
-			middleware.StreamLimiter(s.services.StreamLimiter, stream.TransportWebsocket),
+			middleware.StreamLimiter(s.services.StreamLimiter, stream.TransportWebsocket, s.keys),
 		)
 		routes.raw(
 			optionalKey(userAuth, operationWebsocket(api, true)),
 			"/ws/v1/flag/change",
 			helper.Handle(cWsFlagChange.LegacyHandler, debug),
 			authorize,
-			middleware.StreamLimiter(s.services.StreamLimiter, stream.TransportWebsocket),
+			middleware.StreamLimiter(s.services.StreamLimiter, stream.TransportWebsocket, s.keys),
 			middleware.DeprecatedAlias("/stream/v1/ws/flag/change"),
 		)
 	}
@@ -321,7 +322,7 @@ func (s *Server) addStreamRoutes(routes *routeSet, userAuth middleware.KeyAuth) 
 			"/stream/v1/sse/flag/change",
 			helper.Handle(cSSEFlagChange.Handler, debug),
 			authorize,
-			middleware.StreamLimiter(s.services.StreamLimiter, stream.TransportSSE),
+			middleware.StreamLimiter(s.services.StreamLimiter, stream.TransportSSE, s.keys),
 		)
 	}
 }

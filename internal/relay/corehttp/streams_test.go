@@ -629,7 +629,7 @@ func TestStreams_Revalidate(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			websockets, sse := stream.NewWebsocketBroker(), stream.NewSSEBroker()
+			websockets, sse := stream.NewWebsocketBroker(stream.WithFlagDetails(true)), stream.NewSSEBroker()
 			streams := corehttp.NewStreamsWith(
 				&corehttp.StreamsConfig{Websocket: websockets, SSE: sse, Label: t.Name()},
 			)
@@ -865,7 +865,7 @@ func TestStreams_RevalidateKeys(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			websockets := stream.NewWebsocketBroker()
+			websockets := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 			streams := corehttp.NewStreamsWith(&corehttp.StreamsConfig{
 				Websocket: websockets, SSE: stream.NewSSEBroker(), Label: t.Name(),
 			})
@@ -916,7 +916,7 @@ func waitForClose(revoked bool) time.Duration {
 func TestStreams_RevalidateDoesNotWaitForTheClose(t *testing.T) {
 	t.Parallel()
 
-	websockets := stream.NewWebsocketBroker()
+	websockets := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 	streams := corehttp.NewStreamsWith(&corehttp.StreamsConfig{
 		Websocket: websockets, SSE: stream.NewSSEBroker(), Label: t.Name(),
 	})
@@ -1120,6 +1120,8 @@ func TestStreams_Limiter(t *testing.T) {
 			rig := newV2With(t, &v2Options{streamOpts: []stream.Option{
 				stream.WithMaxStreams(tt.max), stream.WithReconnectWindow(time.Second, 15*time.Second),
 				stream.WithJitter(func() float64 { return 0.5 }),
+				// this test is about the cap of the replica: the shares of a key and of the callers without a key are off
+				stream.WithMaxAnonymousStreams(0), stream.WithMaxStreamsPerKey(0),
 			}})
 			handler, _ := rig.chain(t)
 			server := httptest.NewServer(handler)
@@ -1546,4 +1548,46 @@ func TestStreams_Broadcast_PanicDisconnectsFlagSet(t *testing.T) {
 			assert.Equal(t, tt.wantDropped, streams.Dropped())
 		})
 	}
+}
+
+// One key that holds its share of the streams is refused with the answer of its own limit, not the one of the cap of
+// the replica, and the refusal counts under its own reason; the slot it gives back is taken by its next stream.
+func TestStreams_PerKeyShare(t *testing.T) {
+	t.Parallel()
+
+	rig := newV2With(t, &v2Options{streamOpts: []stream.Option{
+		stream.WithMaxStreams(10), stream.WithMaxStreamsPerKey(1), stream.WithReconnectWindow(time.Second, 15*time.Second),
+		stream.WithJitter(func() float64 { return 0.5 }),
+	}})
+	handler, _ := rig.chain(t)
+	server := httptest.NewServer(handler)
+	t.Cleanup(server.Close)
+
+	first := openStream(t, server.URL, apiKeyHeader, tenantKey)
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, server.URL+ssePath, http.NoBody)
+	require.NoError(t, err)
+	req.Header.Set(apiKeyHeader, tenantKey)
+
+	resp, err := testclient.New(t).Do(req)
+	require.NoError(t, err)
+
+	body, err := io.ReadAll(resp.Body)
+	require.NoError(t, err)
+	require.NoError(t, resp.Body.Close())
+
+	assert.Equal(t, http.StatusServiceUnavailable, resp.StatusCode)
+	assert.Equal(t, "8", resp.Header.Get("Retry-After"))
+	assert.Equal(t, `{"message":"Too many open streams for this caller, retry later"}`+"\n", string(body))
+
+	stats := rig.streams.Limiter().Stats()
+	assert.Equal(t, uint64(1), stats.Refused[stream.TransportSSE][stream.ReasonKeyCap])
+	assert.Zero(t, stats.Refused[stream.TransportSSE][stream.ReasonCap])
+	assert.Equal(t, int64(1), stats.Keys)
+
+	require.NoError(t, first.Body.Close())
+	assert.Eventually(t, func() bool { return rig.streams.Limiter().Stats().Keys == 0 }, waitBound, time.Millisecond)
+
+	second := openStream(t, server.URL, apiKeyHeader, tenantKey)
+	require.NoError(t, second.Body.Close())
 }

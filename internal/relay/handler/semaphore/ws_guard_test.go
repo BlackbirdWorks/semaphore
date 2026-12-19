@@ -1,0 +1,146 @@
+package semaphore_test
+
+import (
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+
+	"github.com/gorilla/websocket"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
+	"github.com/blackbirdworks/semaphore/internal/relay/helper"
+	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
+	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
+)
+
+// serveWS serves the handler with the options and returns its address and the ws url of the stream.
+func serveWS(t *testing.T, opts ...semaphore.WSOption) (host, url string) {
+	t.Helper()
+
+	svc := stream.NewWebsocketBroker()
+	t.Cleanup(func() { _ = svc.Close(t.Context()) })
+
+	ctrl := semaphore.NewWsFlagChange(svc, newDefaultFlagsetMgr(), opts...)
+	mux := http.NewServeMux()
+	mux.Handle(getWsV1Route, helper.Handle(ctrl.Handler, false))
+
+	srv := httptest.NewServer(mux)
+	t.Cleanup(srv.Close)
+
+	return strings.TrimPrefix(srv.URL, fixtures.KindHTTP+"://"),
+		"ws" + strings.TrimPrefix(srv.URL, fixtures.KindHTTP) + fixtures.WebsocketFlagChangePath
+}
+
+func TestWSFlagChange_Handler_origin(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		origin     string // "same" is the origin of the server
+		opts       []semaphore.WSOption
+		wantStatus int
+	}{
+		{name: "no Origin header (not a browser)", wantStatus: http.StatusSwitchingProtocols},
+		{name: "the origin of the relay itself", origin: "same", wantStatus: http.StatusSwitchingProtocols},
+		{name: "another origin is refused by default", origin: "https://evil.example", wantStatus: http.StatusForbidden},
+		{
+			name: "an allowed origin", origin: "https://app.example",
+			opts:       []semaphore.WSOption{semaphore.WithAllowedOrigins([]string{"https://app.example"})},
+			wantStatus: http.StatusSwitchingProtocols,
+		},
+		{
+			name: "the allowlist is compared without case", origin: "https://APP.example",
+			opts:       []semaphore.WSOption{semaphore.WithAllowedOrigins([]string{"https://app.example"})},
+			wantStatus: http.StatusSwitchingProtocols,
+		},
+		{
+			name: "an origin that is not in the allowlist", origin: "https://evil.example",
+			opts:       []semaphore.WSOption{semaphore.WithAllowedOrigins([]string{"https://app.example"})},
+			wantStatus: http.StatusForbidden,
+		},
+		{
+			name: "a star allows every origin", origin: "https://anything.example",
+			opts:       []semaphore.WSOption{semaphore.WithAllowedOrigins([]string{"*"})},
+			wantStatus: http.StatusSwitchingProtocols,
+		},
+		{name: "an Origin that is not a URL is refused", origin: "://", wantStatus: http.StatusForbidden},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			host, url := serveWS(t, tt.opts...)
+			header := http.Header{}
+
+			switch tt.origin {
+			case "":
+			case "same":
+				header.Set("Origin", "http://"+host)
+			default:
+				header.Set("Origin", tt.origin)
+			}
+
+			conn, resp, err := websocket.DefaultDialer.DialContext(t.Context(), url, header)
+			if conn != nil {
+				t.Cleanup(func() { _ = conn.Close() })
+			}
+
+			if resp != nil {
+				require.NoError(t, resp.Body.Close())
+				assert.Equal(t, tt.wantStatus, resp.StatusCode)
+			}
+
+			assert.Equal(t, tt.wantStatus == http.StatusSwitchingProtocols, err == nil)
+		})
+	}
+}
+
+// A client sends nothing but control frames: a larger message closes the connection (1009, message too big) instead
+// of being buffered. A small one is read and dropped, and the connection ends normally when the client closes it.
+func TestWSFlagChange_Handler_readLimit(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name          string
+		size          int
+		wantCloseCode int
+	}{
+		{name: "a small message is read and dropped", size: 64, wantCloseCode: websocket.CloseNormalClosure},
+		{
+			name: "a message over the limit closes the connection", size: 4096,
+			wantCloseCode: websocket.CloseMessageTooBig,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, url := serveWS(t)
+
+			conn, resp, err := websocket.DefaultDialer.DialContext(t.Context(), url, nil)
+			require.NoError(t, err)
+			require.NoError(t, resp.Body.Close())
+			t.Cleanup(func() { _ = conn.Close() })
+
+			require.NoError(t, conn.WriteMessage(websocket.TextMessage, []byte(strings.Repeat("x", tt.size))))
+			// the close frame of the client: the server answers it with the same code when it read the message
+			_ = conn.WriteMessage(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""))
+
+			for {
+				_, _, readErr := conn.ReadMessage()
+				if readErr == nil {
+					continue
+				}
+
+				assert.True(t, websocket.IsCloseError(readErr, tt.wantCloseCode), "%v", readErr)
+
+				return
+			}
+		})
+	}
+}

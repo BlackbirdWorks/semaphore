@@ -25,6 +25,20 @@ const gracefulShutdownTimeout = 5 * time.Second
 // slow clients). WithReadTimeout changes it.
 const defaultReadTimeout = 30 * time.Second
 
+// defaultReadHeaderTimeout is how long a client has to send the request line and the headers: a client that trickles
+// them holds a connection and a goroutine (slowloris).
+const defaultReadHeaderTimeout = 10 * time.Second
+
+// defaultWriteTimeout is how long the API listener has to write a response that is not a change stream: the answers
+// of the relay are small, a client that does not read one is cut off.
+const defaultWriteTimeout = 60 * time.Second
+
+// defaultIdleTimeout is how long a kept-alive connection may stay silent between two requests. Without it net/http
+// uses ReadTimeout (30 seconds): a client that polls slower than that, and a load balancer that keeps its idle
+// connections longer (60 seconds is the usual default), would open a new connection, and pay a new handshake, for each
+// request. It is above both.
+const defaultIdleTimeout = 120 * time.Second
+
 // StartWithContext starts the server and stops it when ctx is done.
 func (s *Server) StartWithContext(ctx context.Context) {
 	defer close(s.stopped)
@@ -406,6 +420,9 @@ func (s *Server) serve(
 		// ReadTimeout is a defence against slow clients (gosec G112). There is no WriteTimeout: the streams
 		// (SSE, websocket) are long-lived.
 		ReadTimeout: s.readTimeout,
+		// the headers come at once from a client that is not an attack
+		ReadHeaderTimeout: s.readHeaderTimeout,
+		IdleTimeout:       s.idleTimeout,
 		// the size of the request line and the headers, the API key of the request included: 1 MiB, the default of
 		// net/http, stated here so that it does not change with the Go version. It also bounds a key that the relay
 		// reads, hashes or compares. The body is not part of it.

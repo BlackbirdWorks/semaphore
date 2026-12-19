@@ -332,9 +332,18 @@ func (s *Server) adminTracing() middleware.Func {
 	}
 }
 
+// isStreamPath says if the request is for a change stream (SSE or WebSocket), which has no write deadline: it lives as
+// long as the client does.
+func isStreamPath(r *http.Request) bool {
+	path := r.URL.Path
+
+	return strings.HasPrefix(path, "/stream/") || path == "/ws/v1/flag/change"
+}
+
 // apiChain wraps the mux of the API listener.
 func (s *Server) apiChain(mux http.Handler, httpMetrics middleware.Func) http.Handler {
-	var chain []middleware.Func
+	// the first middleware is the outermost: it sees the response writer of the server
+	chain := []middleware.Func{middleware.WriteDeadline(s.writeTimeout, isStreamPath)}
 
 	if s.tracingEnabled() {
 		// the probes are polled all day: a span each is noise.

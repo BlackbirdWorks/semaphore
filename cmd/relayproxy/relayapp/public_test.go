@@ -660,7 +660,9 @@ func TestRunClosesThePublicStreamsWhenTheFlagsAreWithdrawn(t *testing.T) {
 	// exact
 	held := make(chan struct{})
 	rig := startRelay(t, &rigOptions{
-		extra: "auth:\n  adminKeys: [" + adminKey + "]\n",
+		// the checks below read the definition of a flag in the message: only a relay that serves them sends them
+		inProcess: true,
+		extra:     "auth:\n  adminKeys: [" + adminKey + "]\n",
 		broadcast: func(change flagruntime.Change) {
 			if change.Generation <= 2 {
 				<-held
@@ -785,7 +787,9 @@ func TestRunClosesTheStreamsOfARevokedKey(t *testing.T) {
 	// swap of their state, and none is told of generation 1 (older); the counts below are exact
 	held := make(chan struct{})
 	rig := startRelay(t, &rigOptions{
-		extra: "auth:\n  adminKeys: [" + adminKey + "]\n",
+		// the checks below read the definition of a flag in the message: only a relay that serves them sends them
+		inProcess: true,
+		extra:     "auth:\n  adminKeys: [" + adminKey + "]\n",
 		broadcast: func(change flagruntime.Change) {
 			if change.Generation <= 2 {
 				<-held

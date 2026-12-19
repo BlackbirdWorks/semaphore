@@ -120,7 +120,7 @@ func TestWebsocketJoinInterleavings(t *testing.T) {
 			t.Parallel()
 
 			limiter := stream.NewLimiter()
-			svc := stream.NewWebsocketBroker(stream.WithLimiter(limiter))
+			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true), stream.WithLimiter(limiter))
 
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -181,7 +181,7 @@ func TestWebsocketHeldConnectionGetsNothingBeforeItsBaseline(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			svc := stream.NewWebsocketBroker()
+			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -300,7 +300,7 @@ func (h *hammer) advance(tb testing.TB) {
 func TestWebsocketJoiningWhileGenerationsAdvance(t *testing.T) {
 	t.Parallel()
 
-	svc := stream.NewWebsocketBroker()
+	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -355,7 +355,7 @@ func TestWebsocketJoiningWhileGenerationsAdvance(t *testing.T) {
 func TestWebsocketHeldConnectionWithAFullQueueIsClosed(t *testing.T) {
 	t.Parallel()
 
-	svc := stream.NewWebsocketBroker()
+	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -375,7 +375,7 @@ func TestWebsocketHeldConnectionWithAFullQueueIsClosed(t *testing.T) {
 func TestWebsocketWaitForCleanup(t *testing.T) {
 	t.Parallel()
 
-	svc := stream.NewWebsocketBroker()
+	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
 	require.Error(t, svc.WaitForCleanup(endedContext()), "the service is open")
 
@@ -389,7 +389,7 @@ func TestWebsocketWaitForCleanup(t *testing.T) {
 func TestWebsocketBaselineDropsTheOlderMessagesAtOnce(t *testing.T) {
 	t.Parallel()
 
-	svc := stream.NewWebsocketBroker()
+	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 

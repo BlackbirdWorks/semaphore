@@ -149,7 +149,7 @@ func Test_websocket_flag_change(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
 
-			websocketService := stream.NewWebsocketBroker()
+			websocketService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 			defer func() {
 				_ = websocketService.Close(context.Background())
 				// Wait for cleanup to complete to avoid leaking goroutines in tests.
@@ -264,7 +264,7 @@ func Test_websocket_concurrent_writes(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	websocketService := stream.NewWebsocketBroker()
+	websocketService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 	defer func() {
 		_ = websocketService.Close(context.Background())
 
@@ -374,7 +374,7 @@ func Test_websocket_legacy_handler(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 
-	websocketService := stream.NewWebsocketBroker()
+	websocketService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 	defer func() {
 		_ = websocketService.Close(context.Background())
 
@@ -455,7 +455,7 @@ func Test_websocket_flagset_scoping(t *testing.T) {
 			ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 			defer cancel()
 
-			websocketService := stream.NewWebsocketBroker()
+			websocketService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 			defer func() { _ = websocketService.Close(context.Background()) }()
 
 			flagsetMgr := &mockFlagsetManagerSSE{flagsetName: fixtures.FlagsetCamel, isDefault: false}
@@ -591,7 +591,7 @@ func Test_websocket_flagset_not_resolved(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			websocketService := stream.NewWebsocketBroker()
+			websocketService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 			defer func() { _ = websocketService.Close(context.Background()) }()
 
 			flagsetMgr := &mockFlagsetManagerSSE{
@@ -628,7 +628,7 @@ func Test_websocket_anonymous_client_is_closed(t *testing.T) {
 
 	const bound = 10 * time.Second
 
-	websocketService := stream.NewWebsocketBroker()
+	websocketService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 	defer func() { _ = websocketService.Close(context.Background()) }()
 
 	flagsetMgr := &mockFlagsetManagerSSE{flagsetName: fixtures.FlagsetCamel, isDefault: false}
@@ -724,7 +724,7 @@ func TestWSFlagChange_Handler(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			websocketService := stream.NewWebsocketBroker()
+			websocketService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 			defer func() { _ = websocketService.Close(context.Background()) }()
 
 			flagsetMgr := &mockFlagsetManagerSSE{flagsetName: fixtures.FlagsetCamel, wantKey: knownKey}
@@ -930,7 +930,7 @@ func TestWSFlagChange_Handler_deadlines(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			svc := stream.NewWebsocketBroker()
+			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -975,7 +975,7 @@ func TestWSFlagChange_Handler_ends(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			svc := stream.NewWebsocketBroker()
+			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 

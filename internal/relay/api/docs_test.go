@@ -399,7 +399,7 @@ func Test_Upload(t *testing.T) {
 				watched = &watchedListener{Listener: ln}
 
 				return watched
-			}, api.WithReadTimeout(serveTimeout))
+			}, api.WithReadTimeout(serveTimeout), api.WithReadHeaderTimeout(serveTimeout))
 			postReq, err := http.NewRequestWithContext(
 				t.Context(),
 				http.MethodPost,

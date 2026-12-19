@@ -50,6 +50,8 @@ const (
 // The paths of the settings of the change streams.
 const (
 	pathStreamsMax = "server.streams.maxConnections"
+	pathStreamsKey = "server.streams.maxConnectionsPerKey"
+	pathStreamsAno = "server.streams.maxAnonymousConnections"
 	pathStreamsMin = "server.streams.reconnectMin"
 	pathStreamsMx  = "server.streams.reconnectMax"
 	// pathCollectorMaxEvents is the path of the limit of events per request of the data collector.
@@ -125,6 +127,14 @@ func (v *validator) streams(streams *Streams) {
 
 	if streams.MaxConnections != nil && *streams.MaxConnections < 0 {
 		v.failf(pathStreamsMax, ErrInvalidValue, "expected zero (no cap) or more")
+	}
+
+	if streams.MaxConnectionsPerKey != nil && *streams.MaxConnectionsPerKey < 0 {
+		v.failf(pathStreamsKey, ErrInvalidValue, "expected zero (no limit) or more")
+	}
+
+	if streams.MaxAnonymousConnections != nil && *streams.MaxAnonymousConnections < 0 {
+		v.failf(pathStreamsAno, ErrInvalidValue, "expected zero (no limit) or more")
 	}
 
 	window := map[string]*Delay{pathStreamsMin: streams.ReconnectMin, pathStreamsMx: streams.ReconnectMax}

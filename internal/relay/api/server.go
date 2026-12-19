@@ -96,6 +96,25 @@ func WithReadTimeout(d time.Duration) Option {
 	return func(s *Server) { s.readTimeout = d }
 }
 
+// WithReadHeaderTimeout sets how long a client has to send the request line and the headers. The default is 10 seconds.
+// A duration of zero or less leaves it to ReadTimeout.
+func WithReadHeaderTimeout(d time.Duration) Option {
+	return func(s *Server) { s.readHeaderTimeout = d }
+}
+
+// WithIdleTimeout sets how long a kept-alive connection may stay silent between two requests. The default is 120
+// seconds: above the idle timeout of the usual load balancers (60 seconds) and the polling interval of the providers,
+// so a poller keeps its connection. A duration of zero or less falls back to ReadTimeout (net/http's rule).
+func WithIdleTimeout(d time.Duration) Option {
+	return func(s *Server) { s.idleTimeout = d }
+}
+
+// WithWriteTimeout sets how long the API listener has to write a response that is not a change stream, counted from
+// the moment the request is accepted. The default is 60 seconds: the read timeout and as long again to write. A duration of zero or less sets no deadline.
+func WithWriteTimeout(d time.Duration) Option {
+	return func(s *Server) { s.writeTimeout = d }
+}
+
 // WithMeterProvider sets the meter provider of the HTTP server metrics of the requests (the metrics that the tracing
 // middleware reports). Without it the server uses the one of its OpenTelemetry service.
 func WithMeterProvider(provider metric.MeterProvider) Option {
@@ -166,6 +185,9 @@ type Server struct {
 	keys                   service.APIKeys
 	settings               Settings
 	readTimeout            time.Duration
+	readHeaderTimeout      time.Duration
+	writeTimeout           time.Duration
+	idleTimeout            time.Duration
 	installGlobalTelemetry bool
 	// otelHandedIn is true when the caller gave the service (WithOtelService): it starts and stops it.
 	otelHandedIn   bool
@@ -202,6 +224,10 @@ func New(settings *Settings,
 		shutdown:    &shutdownState{},
 		certs:       &certRegistry{},
 		readTimeout: defaultReadTimeout,
+
+		readHeaderTimeout: defaultReadHeaderTimeout,
+		idleTimeout:       defaultIdleTimeout,
+		writeTimeout:      defaultWriteTimeout,
 	}
 	for _, opt := range opts {
 		opt(&srv)
