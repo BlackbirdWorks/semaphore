@@ -7,6 +7,7 @@ import (
 	"text/template"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/pkgs/csvfield"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -90,20 +91,29 @@ func (u *UsageEvent) GetUserKey() string { return u.FlagSet }
 // GetCreationDate returns the end of the window, in seconds.
 func (u *UsageEvent) GetCreationDate() int64 { return u.CreationDate }
 
-// FormatInCSV returns the usage record formatted as a CSV line using csvTemplate.
+// FormatInCSV returns the usage record formatted as a CSV line using csvTemplate. Every value the template prints
+// is made safe as cell content, the text of the template is written as it is (see csv_cell.go).
 func (u *UsageEvent) FormatInCSV(csvTemplate *template.Template) ([]byte, error) {
+	if cellTemplate(csvTemplate) {
+		return u.formatDefaultShape(csvTemplate)
+	}
+
+	out, err := renderCSV(csvTemplate, u.templateData())
+	if err != nil {
+		return nil, fmt.Errorf("format usage record CSV: %w", err)
+	}
+
+	return out, nil
+}
+
+// FormatInText returns the usage record rendered by the template with the raw values, as it is: no CSV rules apply.
+// The log exporter uses it.
+func (u *UsageEvent) FormatInText(textTemplate *template.Template) ([]byte, error) {
 	var buf bytes.Buffer
 
-	err := csvTemplate.Execute(&buf, struct {
-		*UsageEvent
-
-		FormattedDate string
-	}{
-		UsageEvent:    u,
-		FormattedDate: time.Unix(u.GetCreationDate(), 0).UTC().Format(time.RFC3339),
-	})
+	err := textTemplate.Execute(&buf, u.templateData())
 	if err != nil {
-		return nil, fmt.Errorf("format usage event CSV: %w", err)
+		return nil, fmt.Errorf("format usage record: %w", err)
 	}
 
 	return buf.Bytes(), nil
@@ -119,4 +129,42 @@ func (u *UsageEvent) FormatInJSON() ([]byte, error) {
 	b = append(b, '\n')
 
 	return b, nil
+}
+
+// formatDefaultShape renders a template of the shape of the default one (see cellTemplate): every field is its own
+// safe cell. It is the fast form of the general path, with the same result.
+func (u *UsageEvent) formatDefaultShape(csvTemplate *template.Template) ([]byte, error) {
+	var buf bytes.Buffer
+
+	formattedDate := time.Unix(u.GetCreationDate(), 0).UTC().Format(time.RFC3339)
+
+	err := csvTemplate.Execute(&buf, struct {
+		*UsageEvent
+
+		Kind, FlagSet, Key, LastUsed, WindowStart, WindowEnd string
+		FormattedDate                                        string
+	}{
+		UsageEvent:    u,
+		Kind:          csvfield.Field(u.Kind),
+		FlagSet:       csvfield.Field(u.FlagSet),
+		Key:           csvfield.Field(u.Key),
+		LastUsed:      csvfield.Field(u.LastUsed),
+		WindowStart:   csvfield.Field(u.WindowStart),
+		WindowEnd:     csvfield.Field(u.WindowEnd),
+		FormattedDate: formattedDate,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("format usage record CSV: %w", err)
+	}
+
+	return buf.Bytes(), nil
+}
+
+// templateData is the data of the templates: the event and its FormattedDate.
+func (u *UsageEvent) templateData() any {
+	return struct {
+		*UsageEvent
+
+		FormattedDate string
+	}{UsageEvent: u, FormattedDate: time.Unix(u.GetCreationDate(), 0).UTC().Format(time.RFC3339)}
 }

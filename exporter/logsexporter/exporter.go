@@ -53,7 +53,7 @@ func (f *Exporter) Export(
 	})
 
 	for _, event := range events {
-		log, err := event.FormatInCSV(f.logTemplate)
+		log, err := exporter.FormatInText(event, f.logTemplate)
 		if err != nil {
 			return fmt.Errorf("format log event: %w", err)
 		}
