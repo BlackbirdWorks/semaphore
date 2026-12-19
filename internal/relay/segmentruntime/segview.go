@@ -46,6 +46,9 @@ type BoundDefinition struct {
 	// own (see [segment.StoreCapabilities.MetaForUncached]) follows the metadata for such a segment even with no cache
 	// of the relay.
 	NoVersion bool
+	// MaxIDBytes is the longest id, in bytes, that the relay looks up (segments.resolver.maxIdBytes); zero means the
+	// default of the store. A store that has a limit of its own takes this one, so that the setting has one meaning.
+	MaxIDBytes int
 }
 
 // Binding is what a connection serves for a set of definitions: the same three behaviours that a kind states in
@@ -176,12 +179,37 @@ func (e *Env) NewView(names []string, caches map[string]*Cache) (*View, map[stri
 	}
 
 	view, live := newSegmentView(bindings)
+	for name, held := range live {
+		live[name] = normalized{live: held, norm: e.tuning(nil).Normalize}
+	}
+
 	if view != nil {
 		view.traced = e.Traced
 		view.tracing = e.Tracing
 	}
 
 	return view, live, failures
+}
+
+// normalized answers a snapshot segment for the id as the writer stores it: the resolver normalises the ids of the
+// lookup segments, and this does the same for the held set, with the same [resolver.NormalizeID], so one setting has
+// one meaning for both modes. An id that names no member under the normalization (invalid UTF-8 or white space only)
+// is not a member, as for a lookup segment.
+type normalized struct {
+	live segment.Live
+	norm resolver.Normalization
+}
+
+// Answer implements [segment.Live]. It does not allocate for an id that the normalization leaves as it is.
+func (n normalized) Answer(id string) (segment.State, segment.Status) {
+	key, ok := resolver.NormalizeID(n.norm, id)
+	if !ok || key == "" && id != "" {
+		_, status := n.live.Answer("")
+
+		return segment.NotMember, status
+	}
+
+	return n.live.Answer(key)
 }
 
 func (e *Env) options(connection string) *resolver.Options {

@@ -800,6 +800,23 @@ func (r *Resolver) call(ctx context.Context, sub []segment.Lookup) error {
 	)
 }
 
+// refuse counts a lookup that is not sent to the store and gives its state. An id that names no member (invalid) is an
+// answer, not a store failure: the writer refuses such an id, so it can never be stored. An id over the limit stays
+// Unknown.
+func refuse(obs *CallObservation, acc *segAcc, reason Reason) segment.State {
+	if reason == ReasonInvalid {
+		obs.Invalid++
+		acc.mark(reason)
+
+		return segment.NotMember
+	}
+
+	obs.Oversized++
+	acc.mark(reason)
+
+	return segment.Unknown
+}
+
 // prepare answers what the cache has, and sends the rest to the store: it joins the flights that exist, opens the
 // ones that the breaker allows and starts the shared call. It runs under the admission lock, so a call that is
 // started is waited for by Shutdown.
@@ -816,26 +833,20 @@ func (r *Resolver) prepare(
 		// a guard before the work of normalising: what the store and the cache see is the normalised id, which is
 		// checked below
 		if len(lookups[i].ID) > r.rawLimit {
-			obs.Oversized++
-
-			acc.mark(ReasonOversized)
+			refuse(obs, acc, ReasonOversized)
 
 			continue
 		}
 
 		key, reason := sst.normalize(lookups[i].ID)
 		if reason != ReasonNone {
-			obs.Invalid++
-
-			acc.mark(reason)
+			lookups[i].State = refuse(obs, acc, reason)
 
 			continue
 		}
 
 		if len(key) > r.maxID {
-			obs.Oversized++
-
-			acc.mark(ReasonOversized)
+			refuse(obs, acc, ReasonOversized)
 
 			continue
 		}

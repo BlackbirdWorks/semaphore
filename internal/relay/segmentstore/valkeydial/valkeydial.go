@@ -514,7 +514,10 @@ func (h *valkeyHandle) Bind(
 	defs []segmentruntime.BoundDefinition,
 ) (*segmentruntime.Binding, error) {
 	segs := make(map[string]valkeysegment.SegmentOptions, len(defs))
+	maxID := 0
+
 	for _, def := range defs {
+		maxID = max(maxID, def.MaxIDBytes)
 		segs[def.Name] = valkeysegment.SegmentOptions{
 			Layout:     def.Layout,
 			Key:        def.Key,
@@ -527,6 +530,7 @@ func (h *valkeyHandle) Bind(
 	prov, err := valkeysegment.New(h.client, &valkeysegment.Options{
 		Segments: segs, KeyPrefix: h.prefix, Timeout: h.timeout,
 		Atomic: h.atomic, Tracing: h.tracing, ConnectTimeout: h.connect, Reconnects: h.reconnects, Logger: h.logger,
+		MaxIDBytes: maxID,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("valkey provider: %w", err)

@@ -852,3 +852,49 @@ func TestLifetime_AnOmittedLayoutIsTheLayoutOfTheStore(t *testing.T) {
 		})
 	}
 }
+
+// seenBinder records the largest id limit that the bind call was given.
+type seenBinder struct {
+	inner *memBinder
+	max   atomic.Int64
+}
+
+func (b *seenBinder) Bind(
+	connection string, defs []segmentruntime.BoundDefinition,
+) (*segmentruntime.Binding, error) {
+	for i := range defs {
+		b.max.Store(max(b.max.Load(), int64(defs[i].MaxIDBytes)))
+	}
+
+	return b.inner.Bind(connection, defs)
+}
+
+// segments.resolver.maxIdBytes comes down to the store in the bind call, so that a store with a limit of its own takes
+// the one of the setting.
+func TestLifetime_TheIDLimitIsGivenToTheStore(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		set  *int
+		want int64
+	}{
+		{name: "not set", want: 0},
+		{name: "raised", set: new(1024), want: 1024},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			binder := &seenBinder{inner: &memBinder{source: lifeSource()}}
+			env := lifeEnv(binder)
+			env.Resolver.MaxIDBytes = tt.set
+			builder := viewBuilderWith(t, env)
+
+			buildAndCommit(t, builder, viewContent(t, lifeDoc(lifeSeg(segLRUA, lifeV1))))
+
+			assert.Equal(t, tt.want, binder.max.Load())
+		})
+	}
+}

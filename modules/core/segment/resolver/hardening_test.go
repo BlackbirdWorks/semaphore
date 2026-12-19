@@ -224,10 +224,10 @@ func TestIDsThatCannotBeLookedUp(t *testing.T) {
 			wantCalls:  [][]string{{callAlice, "beta:ünï"}},
 		},
 		{
-			name:        "trimLower leaves an id that is not UTF-8 unknown and does not send it",
+			name:        "trimLower answers an id that is not UTF-8 as not a member and does not send it",
 			opts:        &resolver.Options{Segments: trim},
 			ids:         []string{"\xff", "AL\xffICE", idAlice},
-			wantStates:  []segment.State{segment.Unknown, segment.Unknown, segment.Member},
+			wantStates:  []segment.State{segment.NotMember, segment.NotMember, segment.Member},
 			wantCalls:   [][]string{{callAlice}},
 			wantInvalid: 2,
 		},

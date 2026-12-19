@@ -300,10 +300,20 @@ func (e *Env) boundDefinitions(defs []*flagspec.SegmentDefinition) []BoundDefini
 			VersionKey:  versionKey(def),
 			MetaVersion: followsMeta(def, noCache),
 			NoVersion:   !declaresVersion(def),
+			MaxIDBytes:  e.maxIDBytes(),
 		})
 	}
 
 	return bounds
+}
+
+// maxIDBytes is segments.resolver.maxIdBytes, zero when it is not set.
+func (e *Env) maxIDBytes() int {
+	if e.Resolver == nil {
+		return 0
+	}
+
+	return intOr(e.Resolver.MaxIDBytes)
 }
 
 func (e *Env) bindObject(
