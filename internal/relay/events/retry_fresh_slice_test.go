@@ -68,8 +68,8 @@ func TestDispatcher_RetryHandsAFreshSlice(t *testing.T) {
 
 	tests := []struct {
 		name     string
-		events   int
 		wantKeys []string
+		events   int
 	}{
 		{name: "one event", events: 1, wantKeys: []string{ev(0).Key}},
 		{name: "three events", events: 3, wantKeys: []string{ev(0).Key, ev(1).Key, ev(2).Key}},
@@ -88,7 +88,7 @@ func TestDispatcher_RetryHandsAFreshSlice(t *testing.T) {
 
 			expDef := events.NewExporterDef(&events.ExporterDefParams{
 				Name: "a", Kind: kindFile, Identity: "v1", Exporter: sink,
-				Config: exporter.Config{FlushInterval: time.Hour, MaxEventInMemory: 1000},
+				Config: hourlyConfig(1000),
 			})
 			expDef.Pipeline = events.Pipeline{Retry: events.RetryPolicy{
 				MaxAttempts: 3, InitialBackoff: time.Millisecond, MaxBackoff: 10 * time.Millisecond,

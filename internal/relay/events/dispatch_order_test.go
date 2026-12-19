@@ -2,7 +2,6 @@ package events_test
 
 import (
 	"context"
-	"strconv"
 	"sync"
 	"testing"
 	"time"
@@ -42,6 +41,20 @@ func (o *orderRecorder) got() []string {
 	return append([]string(nil), o.keys...)
 }
 
+// hourlyConfig is the config of an engine exporter that flushes only when its queue holds max events or at the end.
+func hourlyConfig(maxInMemory int) exporter.Config {
+	return exporter.Config{
+		Exporter:         nil,
+		Now:              nil,
+		FlushInterval:    time.Hour,
+		MaxEventInMemory: int64(maxInMemory),
+		MaxQueuedEvents:  0,
+		MaxBytes:         0,
+		MaxFlushBackoff:  0,
+		RetryMaxElapsed:  0,
+	}
+}
+
 // The Kafka exporter page says "the key is the user key of the event, so the events of one user keep their order in
 // one partition". That only holds when the exporter is given the events of one user in the order they were collected:
 // one request goroutine collects the events of one user one after the other, and the exporter must see them in that
@@ -67,7 +80,7 @@ func TestDispatcher_EventsOfOneUserKeepTheirOrder(t *testing.T) {
 
 			expDef := events.NewExporterDef(&events.ExporterDefParams{
 				Name: "a", Kind: kindFile, Identity: "v1", Exporter: sink,
-				Config: exporter.Config{FlushInterval: time.Hour, MaxEventInMemory: 100000},
+				Config: hourlyConfig(100000),
 			})
 
 			_, err := disp.Apply(context.Background(), []events.ExporterDef{expDef})
@@ -76,12 +89,11 @@ func TestDispatcher_EventsOfOneUserKeepTheirOrder(t *testing.T) {
 			want := make([]string, 0, tt.events)
 
 			for i := range tt.events {
-				key := "flag-" + strconv.Itoa(i)
-				want = append(want, key)
+				event := ev(i)
+				event.UserKey = "u1"
+				want = append(want, event.Key)
 
-				require.True(t, disp.Collect(&exporter.FeatureEvent{
-					Kind: events.EventTypeFeature, Key: key, UserKey: "u1",
-				}))
+				require.True(t, disp.Collect(event))
 			}
 
 			_, err = disp.Shutdown(bounded(t))

@@ -12,7 +12,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/trace"
-	"go.opentelemetry.io/otel/trace/noop"
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
@@ -466,10 +465,9 @@ func TestRuntime_UsageReader_OrphanStoreCloseDoesNotHoldWaiters(t *testing.T) {
 	close(closer.gate)
 }
 
-// panicTracerProvider is a tracer provider whose tracer panics: a failure in the code around the Open of the source.
-type panicTracerProvider struct{ noop.TracerProvider }
-
-func (panicTracerProvider) Tracer(string, ...trace.TracerOption) trace.Tracer { panic("tracer") }
+// panicTracerProvider is a tracer provider whose tracer panics (the embedded provider is nil): a failure in the code
+// around the Open of the source.
+type panicTracerProvider struct{ trace.TracerProvider }
 
 // A panic outside the Open of the source (here in the tracer of the open) is an error of that open: the lock is
 // released, every request that waits for the open gets a store error and the process lives.
@@ -488,7 +486,9 @@ func TestRuntime_UsageReader_PanicAroundOpenReleasesWaiters(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			def := lazyDef("a", func(context.Context) (usage.Store, io.Closer, error) { return nil, &countCloser{}, nil })
+			def := lazyDef("a", func(context.Context) (usage.Store, io.Closer, error) {
+				return nil, &countCloser{}, nil
+			})
 			def.Usage.Tracing = tracing.New(panicTracerProvider{}, nil, nil)
 
 			runtime := events.NewRuntime(&events.RuntimeConfig{})

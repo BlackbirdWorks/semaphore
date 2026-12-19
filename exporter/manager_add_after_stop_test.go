@@ -20,7 +20,7 @@ func TestManager_NoExportAfterStop(t *testing.T) {
 		name string
 	}{
 		{
-			name: "AddEvent",
+			name: "AddEvent after Stop",
 			add: func(mgr exporter.Manager[*exporter.FeatureEvent], events []*exporter.FeatureEvent) {
 				for _, event := range events {
 					mgr.AddEvent(event)
@@ -28,7 +28,7 @@ func TestManager_NoExportAfterStop(t *testing.T) {
 			},
 		},
 		{
-			name: "QueueEvents",
+			name: "QueueEvents after Stop",
 			add: func(mgr exporter.Manager[*exporter.FeatureEvent], events []*exporter.FeatureEvent) {
 				mgr.QueueEvents(events)
 			},
@@ -41,15 +41,30 @@ func TestManager_NoExportAfterStop(t *testing.T) {
 
 			exp := newHungExporter(true, false)
 			mgr := exporter.NewManager[*exporter.FeatureEvent](
-				[]exporter.Config{{Exporter: exp, MaxEventInMemory: 2, FlushInterval: time.Hour}}, time.Hour, nil,
+				[]exporter.Config{{
+					Exporter: exp, Now: nil, FlushInterval: time.Hour, MaxEventInMemory: 2, MaxQueuedEvents: 0,
+					MaxBytes: 0, MaxFlushBackoff: 0, RetryMaxElapsed: 0,
+				}}, time.Hour, nil,
 			)
 
 			require.NoError(t, mgr.Stop(t.Context()))
 
 			// more events than the flush threshold: before the fix the threshold ran an export in the caller
-			tt.add(mgr, []*exporter.FeatureEvent{{Key: "a"}, {Key: "b"}, {Key: "c"}, {Key: "d"}})
+			tt.add(mgr, featureEvents(4))
 
 			assert.Zero(t, exp.calls.Load(), "a stopped manager calls no exporter")
 		})
 	}
+}
+
+func featureEvents(count int) []*exporter.FeatureEvent {
+	out := make([]*exporter.FeatureEvent, count)
+	for i := range out {
+		out[i] = &exporter.FeatureEvent{
+			Key: "k", Kind: "", ContextKind: "", UserKey: "", CreationDate: 0, Variation: "", Value: nil,
+			Default: false, Version: "", Source: "", Metadata: nil,
+		}
+	}
+
+	return out
 }
