@@ -58,9 +58,9 @@ func contentTypeOf(format string) string {
 func strictOnlyYAML() []string {
 	return []string{
 		// a number as a key of the metadata, with an integer variation above int64
-		"f:\n  variations: {a: 18446744073709551615}\n  metadata: {1: x}\n  defaultRule: {variation: a}\n",
+		"f:\n  variations: {a: 18446744073709551615}\n  metadata: {~: x}\n  defaultRule: {variation: a}\n",
 		// the same number key with an ordinary variation
-		"f:\n  variations: {a: 1}\n  metadata: {1: x}\n  defaultRule: {variation: a}\n",
+		"f:\n  variations: {a: 1}\n  metadata: {~: x}\n  defaultRule: {variation: a}\n",
 		// a boolean as a key of the metadata
 		"f:\n  variations: {a: 1}\n  metadata: {true: x}\n  defaultRule: {variation: a}\n",
 		// a number as the key of a variation
@@ -305,11 +305,11 @@ func TestValidate_StrictReaderFailureIsReported(t *testing.T) {
 	t.Parallel()
 
 	const (
-		numericKey = "f:\n  variations: {a: 18446744073709551615}\n  metadata: {1: x}\n  defaultRule: {variation: a}\n"
-		wantText   = "the relay refuses the file"
+		nullKey  = "f:\n  variations: {a: 18446744073709551615}\n  metadata: {~: x}\n  defaultRule: {variation: a}\n"
+		wantText = "the relay refuses the file"
 	)
 
-	doc := agreeDoc{name: "numeric metadata key", format: extYAML, body: numericKey}
+	doc := agreeDoc{name: "null metadata key", format: extYAML, body: nullKey}
 
 	assert.False(t, loaderAccepts(t, &doc))
 	assert.False(t, routeSaysValid(t, &doc))
@@ -326,8 +326,8 @@ func TestValidate_StrictReaderFailureIsReported(t *testing.T) {
 }
 
 // The example flag file of the repository has percentage keys that YAML reads as booleans: the loader of the relay
-// refuses it, so lint and the validate route say so.
-func TestValidate_ExampleFlagFileIsRefusedByTheLoader(t *testing.T) {
+// reads them by their text and serves the file, so lint and the validate route say it is valid.
+func TestValidate_ExampleFlagFileIsServedByTheLoader(t *testing.T) {
 	t.Parallel()
 
 	raw, err := os.ReadFile("../../../testdata/flag-config.yaml")
@@ -335,7 +335,7 @@ func TestValidate_ExampleFlagFileIsRefusedByTheLoader(t *testing.T) {
 
 	doc := agreeDoc{name: "flag-config.yaml", format: extYAML, body: string(raw)}
 
-	assert.False(t, loaderAccepts(t, &doc))
-	assert.False(t, routeSaysValid(t, &doc))
-	assert.False(t, lintSaysValid(&doc))
+	assert.True(t, loaderAccepts(t, &doc))
+	assert.True(t, routeSaysValid(t, &doc))
+	assert.True(t, lintSaysValid(&doc))
 }
