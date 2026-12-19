@@ -1,7 +1,6 @@
 package boundedio
 
 import (
-	"bytes"
 	"errors"
 	"fmt"
 	"io"
@@ -259,20 +258,64 @@ func ReadPrefix(r io.Reader, limit int64) ([]byte, error) {
 	return drain(io.LimitReader(r, limit))
 }
 
-// drain reads r to its end. The end of the stream is not an error; any other read error is returned with the bytes read
-// before it. The result is never nil. It is the one place that reads a stream without a limit of its own: every caller
-// wraps r in a limit first.
+// drain reads r to its end. The end of the stream is not an error; any other read error is returned, as a
+// [*ReadError], with the bytes read before it. The result is never nil. It is the one place that reads a stream without
+// a limit of its own: every caller wraps r in a limit first.
+//
+// The bytes arrive in chunks that grow by half each time and are never copied while the stream is read; one copy into
+// a buffer of exactly the size of the stream ends the read. That keeps the bytes allocated near twice the size of the
+// stream, where a buffer that doubles and copies at each step allocates about four times that size.
 func drain(r io.Reader) ([]byte, error) {
-	var buf bytes.Buffer
+	const (
+		firstChunk = 512
+		firstNext  = 256
+		spareShare = 16
+		growthDiv  = 2
+	)
 
-	_, err := buf.ReadFrom(r)
-	if err != nil {
-		err = readFailure(err)
+	chunk := make([]byte, 0, firstChunk)
+	next := firstNext
+
+	var (
+		full  [][]byte
+		total int
+	)
+
+	for {
+		got, err := r.Read(chunk[len(chunk):cap(chunk)])
+		chunk = chunk[:len(chunk)+got]
+
+		if err != nil {
+			// the end of the stream is no error; any other is the error of the read
+			var failure error
+
+			if err != io.EOF {
+				failure = readFailure(err)
+			}
+
+			if len(full) == 0 {
+				return chunk, failure
+			}
+
+			return joinChunks(full, chunk, total+len(chunk)), failure
+		}
+
+		if cap(chunk)-len(chunk) < cap(chunk)/spareShare {
+			full = append(full, chunk)
+			total += len(chunk)
+			chunk = make([]byte, 0, next)
+			next += next / growthDiv
+		}
+	}
+}
+
+// joinChunks copies the chunks and the last one into one buffer of exactly size bytes.
+func joinChunks(full [][]byte, last []byte, size int) []byte {
+	out := make([]byte, 0, size)
+
+	for _, c := range full {
+		out = append(out, c...)
 	}
 
-	if buf.Len() == 0 {
-		return []byte{}, err
-	}
-
-	return buf.Bytes(), err
+	return append(out, last...)
 }
