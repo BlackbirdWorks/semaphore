@@ -3,11 +3,12 @@
 package stream_test
 
 import (
-	"bytes"
+	"bufio"
 	"net"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -47,20 +48,23 @@ func BenchmarkSSEBroadcastTCP(b *testing.B) {
 		require.NoError(b, err)
 
 		go func() {
-			buf := make([]byte, 4096)
-			marker := []byte("data:")
-			pending := []byte{}
+			// an event counts when its blank line ("\n" alone) has arrived and it had a data field; the chunk framing of
+			// the response ("\r\n" lines), the heartbeats and the preamble (comments) never count
+			reader := bufio.NewReader(conn)
+			hasData := false
 
 			for {
-				n, readErr := conn.Read(buf)
-				if n > 0 {
-					pending = append(pending, buf[:n]...)
-					frames.Add(int64(bytes.Count(pending, marker)))
+				line, readErr := reader.ReadString('\n')
 
-					// a marker cut by the end of a read is counted with the next read: only its start is kept
-					keep := min(len(pending), len(marker)-1)
-					tail := bytes.Clone(pending[len(pending)-keep:])
-					pending = append(pending[:0], tail...)
+				switch {
+				case line == "\n":
+					if hasData {
+						frames.Add(1)
+					}
+
+					hasData = false
+				case strings.HasPrefix(line, "data:"):
+					hasData = true
 				}
 
 				if readErr != nil {
