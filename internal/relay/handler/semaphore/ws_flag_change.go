@@ -422,7 +422,8 @@ func (*WSFlagChange) ping(ctx context.Context, conn *threadSafeConn) error {
 	// at the ping interval, with no backoff on a ticker) and ends the loop, as the guard around the whole loop did.
 	var err error
 
-	if panicErr := panicguard.Call(ctx, "websocket ping", func() { err = conn.ping() }); panicErr != nil {
+	panicErr := panicguard.Call(ctx, "websocket ping", func() { err = conn.ping() })
+	if panicErr != nil {
 		return poller.ErrStop
 	}
 
