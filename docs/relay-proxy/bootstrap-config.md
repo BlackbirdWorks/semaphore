@@ -207,7 +207,7 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 | `server.shutdown.drainDelay` | duration | `0s` (no delay) | `0s` to `10m` |
 | `server.shutdown.timeout` | duration | `15s` | positive, at most `10m` |
 | `server.hideBanner` | boolean | `false` | keeps the banner out of the standard output at start |
-| `server.versionHeader` | boolean | `true` | sends `X-Semaphore-Version` and `X-Gofeatureflag-Version` on every answer of the main listener; `false` sends none. The ops listener always sends them |
+| `server.versionHeader` | boolean | `true` | sends `X-Semaphore-Version` and `X-Gofeatureflag-Version` on every answer of every listener; `false` sends none |
 | `server.inProcessEvaluation` | boolean | `false` | serves `POST /v1/flag/configuration`, which the in-process providers of GO Feature Flag read; it is not part of OFREP, so without it the route is not there |
 | `server.ops.pprof.enabled` | boolean | `false` | needs a listener with the role `ops` |
 | `server.ofrepEventStream.baseUrl` | string | none (off) | absolute `http` or `https` URL, no credentials, query or fragment |

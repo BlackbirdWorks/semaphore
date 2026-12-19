@@ -346,9 +346,8 @@ func Test_VersionHeader_On_MonitoringServer(t *testing.T) {
 			monitoringResp := doRequest(t, http.MethodGet, monitoringURL+healthPath, nil)
 			t.Cleanup(func() { require.NoError(t, monitoringResp.Body.Close()) })
 			assert.Equal(t, http.StatusOK, monitoringResp.StatusCode)
-			// the ops listener sends the version whatever the setting of the main listener
 			assert.Equal(t,
-				"1.2.3",
+				tt.expectedVersion,
 				monitoringResp.Header.Get(xGofeatureflagVersion),
 				"monitoring server")
 

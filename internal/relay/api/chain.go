@@ -422,7 +422,7 @@ func (s *Server) monitoringChain(mux http.Handler, httpMetrics middleware.Func) 
 		s.requestLogger(),
 		s.accessLog(),
 		cleanpath.Handler(),
-		middleware.VersionHeader(s.settings.Version, false),
+		middleware.VersionHeader(s.settings.Version, s.settings.DisableVersionHeader),
 		nosniff.Handler(),
 	)
 	if httpMetrics != nil {

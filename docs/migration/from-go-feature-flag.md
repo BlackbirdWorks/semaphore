@@ -159,7 +159,7 @@ A strict loader refuses a key it does not know, so remove each of these from the
 | `startWithRetrieverError` | No equivalent: the relay is not ready until every source was read once and exits at `startTimeout` otherwise, see [Start](#differences-you-can-hit) |
 | `studio`, `startAsAwsLambda`, `awsLambdaAdapter`, `awsApiGatewayBasePath`, `server.mode: lambda` | Removed with the AWS Lambda mode and the studio |
 | `swagger`, `enableSwagger`, `host` (Swagger) | Removed with the Swagger UI |
-| `disableVersionHeader` | `server.versionHeader: false`: the headers stay on by default, as GO Feature Flag sends them, and the ops listener always sends them |
+| `disableVersionHeader` | `server.versionHeader: false`: the headers stay on by default, as GO Feature Flag sends them, on every listener |
 | `version` | Not a setting of the old relay. The `version: 2` of the bootstrap file is the file format and is required |
 | `listen`, `apiKeys` (top level) | The deprecated forms of `server.port` and of `authorizedKeys`: use `server.listeners` and the `apiKeys` of a flag set |
 

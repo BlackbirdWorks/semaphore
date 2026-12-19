@@ -57,7 +57,7 @@ const errorKey = "error"
 func AccessLog() func(ctx context.Context, logger *slog.Logger, r *accesslog.Record) {
 	return func(ctx context.Context, logger *slog.Logger, r *accesslog.Record) {
 		// the record is built (the address is split, the URI is made) only for a line that is written
-		if !logger.Enabled(ctx, requestLevel(r.Status)) {
+		if !logger.Enabled(ctx, requestLevel(r.Status, unmatched(r.Route))) {
 			return
 		}
 
@@ -71,6 +71,7 @@ func AccessLog() func(ctx context.Context, logger *slog.Logger, r *accesslog.Rec
 			RequestID: r.RequestID,
 			Status:    r.Status,
 			Size:      r.Size,
+			Unmatched: unmatched(r.Route),
 		}
 		Log(logctx.With(ctx, logger), &rec)
 	}
@@ -99,6 +100,9 @@ type Record struct {
 	Latency   time.Duration
 	Size      int64
 	Status    int
+	// Unmatched is true for a request that no route serves (the fallback route answers it): its client error is
+	// logged at the debug level, like a refused key.
+	Unmatched bool
 }
 
 // StatusClientClosed is the status of a request that its client cancelled (the convention of the proxies): the client
@@ -111,7 +115,7 @@ const StatusClientClosed = 499
 const StatusNone = 0
 
 // requestLevel is the level of the line of a request with that status.
-func requestLevel(status int) slog.Level {
+func requestLevel(status int, unmatched bool) slog.Level {
 	switch {
 	case status >= http.StatusInternalServerError || status == StatusNone:
 		return slog.LevelError
@@ -121,6 +125,11 @@ func requestLevel(status int) slog.Level {
 		// a refused API key is logged at the debug level only: the keys are shipped in external clients, so a stream
 		// of wrong keys is expected traffic, and a warning per refusal would let a client flood the log. The
 		// requests metric counts them (code 401, by route).
+		return slog.LevelDebug
+	case unmatched && status == http.StatusNotFound:
+		// a caller without a key picks the path of an unmatched request: a warning per unknown path would let it
+		// flood the log. The requests metric counts them (url "unmatched"). A 404 of a real route (an unknown flag)
+		// keeps its level.
 		return slog.LevelDebug
 	case status >= http.StatusBadRequest:
 		return slog.LevelWarn
@@ -134,7 +143,7 @@ func requestLevel(status int) slog.Level {
 // level is disabled.
 func Log(ctx context.Context, r *Record) {
 	logger := From(ctx)
-	level := requestLevel(r.Status)
+	level := requestLevel(r.Status, r.Unmatched)
 
 	if !logger.Enabled(ctx, level) {
 		return
@@ -165,6 +174,13 @@ func Log(ctx context.Context, r *Record) {
 		logger.LogAttrs(ctx, level, "Success", attrs...)
 	}
 }
+
+// fallbackRoute is the pattern of the route that answers every request no other route serves.
+const fallbackRoute = "/"
+
+// unmatched says if the route of a request, as the access log reports it, is none (a request before the router) or
+// the fallback route.
+func unmatched(route string) bool { return route == "" || route == fallbackRoute }
 
 // redactAPIKey masks the apiKey query parameter value so it never reaches the logs.
 // Stream endpoints receive the key as a query param, because browsers can't set websocket headers (#4330).

@@ -312,3 +312,64 @@ func TestServer_VersionHeaderOfTheMainListener(t *testing.T) {
 		})
 	}
 }
+
+// TestServer_NotFoundLogLevel: the 404 of a path that no route serves is logged at the debug level (a caller without
+// a key picks the path, so a warning each would let it flood the log); the client error of a real route, the 404 of an
+// unknown flag included, keeps the warn level.
+func TestServer_NotFoundLogLevel(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		method     string
+		target     string
+		wantStatus int
+		wantLevel  slog.Level
+	}{
+		{name: "unmatched path", method: http.MethodGet, target: nope, wantStatus: 404, wantLevel: slog.LevelDebug},
+		{name: "unmatched deep path", method: http.MethodGet, target: "/a/b/c?q=1", wantStatus: 404, wantLevel: slog.LevelDebug},
+		{
+			name: "unknown flag of a real route", method: http.MethodPost, target: ofrepEvaluateNope,
+			wantStatus: 404, wantLevel: slog.LevelWarn,
+		},
+		{
+			name: "bad body of a real route", method: http.MethodPost, target: v1Allflags,
+			wantStatus: 400, wantLevel: slog.LevelWarn,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			logger, logs := slogutil.NewObserver(slog.LevelDebug)
+			conf := testConfig(t)
+			conf.flags = newDefaultFlags(t, nil)
+			conf.keys = mock.Keys{Evaluation: []string{evalKey}}
+			metrics, err := metric.NewMetrics()
+			require.NoError(t, err)
+
+			srv := newTestServer(t, conf, &service.Services{Metrics: metrics}, logger)
+
+			body := `{"context":{"targetingKey":"user-1"}}`
+			if tt.wantStatus == http.StatusBadRequest {
+				body = "{"
+			}
+
+			got := serve(t, srv.Handler(), tt.method, tt.target, body, map[string]string{
+				apiKeyHeader: evalKey, protocol.HeaderContentType: protocol.MIMEApplicationJSON,
+			})
+			require.Equal(t, tt.wantStatus, got.status)
+
+			var levels []slog.Level
+
+			for _, e := range logs.All() {
+				if e.Message == "Client error" {
+					levels = append(levels, e.Level)
+				}
+			}
+
+			assert.Equal(t, []slog.Level{tt.wantLevel}, levels, logs.Dump())
+		})
+	}
+}
