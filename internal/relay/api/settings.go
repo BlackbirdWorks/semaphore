@@ -113,7 +113,7 @@ type Settings struct {
 	Pprof bool
 	// ExposeLegacyMetrics exposes the metrics under their legacy names too.
 	ExposeLegacyMetrics bool
-	// DisableVersionHeader removes the version headers of the responses.
+	// DisableVersionHeader removes the version headers of the responses of every listener.
 	DisableVersionHeader bool
 	// DisableSemaphoreMetadata keeps the Semaphore keys out of the metadata of the OFREP evaluations.
 	DisableSemaphoreMetadata bool

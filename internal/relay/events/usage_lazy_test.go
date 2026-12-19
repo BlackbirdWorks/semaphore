@@ -11,12 +11,14 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"go.opentelemetry.io/otel/trace"
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 )
 
@@ -461,4 +463,55 @@ func TestRuntime_UsageReader_OrphanStoreCloseDoesNotHoldWaiters(t *testing.T) {
 	}
 
 	close(closer.gate)
+}
+
+// panicTracerProvider is a tracer provider whose tracer panics (the embedded provider is nil): a failure in the code
+// around the Open of the source.
+type panicTracerProvider struct{ trace.TracerProvider }
+
+// A panic outside the Open of the source (here in the tracer of the open) is an error of that open: the lock is
+// released, every request that waits for the open gets a store error and the process lives.
+func TestRuntime_UsageReader_PanicAroundOpenReleasesWaiters(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		waiters int
+	}{
+		{name: "one waiter", waiters: 1},
+		{name: "several waiters", waiters: 4},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			def := lazyDef("a", func(context.Context) (usage.Store, io.Closer, error) {
+				return nil, &countCloser{}, nil
+			})
+			def.Usage.Tracing = tracing.New(panicTracerProvider{}, nil, nil)
+
+			runtime := events.NewRuntime(&events.RuntimeConfig{})
+			require.NoError(t, runtime.Start(t.Context(), make(chan flagruntime.Change)))
+			shutdownOnCleanup(t, runtime)
+
+			_, err := runtime.Apply(t.Context(), []events.ExporterDef{def}, nil)
+			require.NoError(t, err)
+
+			pending := make([]<-chan readResult, tt.waiters)
+			for i := range pending {
+				pending[i] = readAsync(t.Context(), runtime)
+			}
+
+			for i, ch := range pending {
+				got := <-ch
+				require.ErrorIs(t, got.err, events.ErrUsageOpenPanic, "waiter %d", i)
+				require.ErrorIs(t, got.err, usage.ErrStore, "waiter %d", i)
+			}
+
+			// the lock is free: another read does not hang
+			_, _, err = runtime.UsageReader(t.Context(), "u")
+			require.ErrorIs(t, err, usage.ErrStore)
+		})
+	}
 }

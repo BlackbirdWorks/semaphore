@@ -46,6 +46,9 @@ type BoundDefinition struct {
 	// own (see [segment.StoreCapabilities.MetaForUncached]) follows the metadata for such a segment even with no cache
 	// of the relay.
 	NoVersion bool
+	// MaxIDBytes is the longest id, in bytes, that the relay looks up (segments.resolver.maxIdBytes); zero means the
+	// default of the store. A store that has a limit of its own takes this one, so that the setting has one meaning.
+	MaxIDBytes int
 }
 
 // Binding is what a connection serves for a set of definitions: the same three behaviours that a kind states in
@@ -176,12 +179,57 @@ func (e *Env) NewView(names []string, caches map[string]*Cache) (*View, map[stri
 	}
 
 	view, live := newSegmentView(bindings)
+	for name, held := range live {
+		live[name] = normalized{live: held, norm: e.tuning(nil).Normalize}
+	}
+
 	if view != nil {
 		view.traced = e.Traced
 		view.tracing = e.Tracing
 	}
 
 	return view, live, failures
+}
+
+// normalized answers a snapshot segment for the id in either form it may be stored in: the normalised form (what the
+// writer SDK and the CLI store, the one a lookup segment asks for, made with the same [resolver.NormalizeID]) and the
+// form the caller sends (what a set that was loaded by hand holds). A member under either form is a member. Both asks
+// are in memory. An id that names no member under the normalization (invalid UTF-8 or white space only) is not a
+// member, as for a lookup segment.
+type normalized struct {
+	live segment.Live
+	norm resolver.Normalization
+}
+
+// either is a [segment.Live] that can ask for one id in two forms against one held set.
+type either interface {
+	AnswerEither(first, second string) (segment.State, segment.Status)
+}
+
+// Answer implements [segment.Live]. An id that names no member (invalid UTF-8, or empty after the normalization, and
+// the empty id under trimLower) is not a member with a healthy status, whatever the state of the held set: the relay
+// refuses it and the set is not asked. For any other id, a set that can answer both forms ([either], the snapshot
+// holder) answers them from one generation. It does not allocate for an id that the normalization leaves as it is.
+func (n normalized) Answer(id string) (segment.State, segment.Status) {
+	key, ok := resolver.NormalizeID(n.norm, id)
+	if !ok || key == "" && (id != "" || n.norm == resolver.NormalizeTrimLower) {
+		return segment.NotMember, segment.StatusHealthy
+	}
+
+	if key == id {
+		return n.live.Answer(id)
+	}
+
+	if both, can := n.live.(either); can {
+		return both.AnswerEither(key, id)
+	}
+
+	state, status := n.live.Answer(key)
+	if state != segment.NotMember {
+		return state, status
+	}
+
+	return n.live.Answer(id)
 }
 
 func (e *Env) options(connection string) *resolver.Options {

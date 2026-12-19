@@ -44,6 +44,11 @@ func NewFlagEval(flagsetMngr service.FlagSetResolver, metrics *metric.Metrics, o
 
 // Handler is the entry point for the flag eval endpoint.
 func (h *FlagEval) Handler(w http.ResponseWriter, r *http.Request) error {
+	return h.HandlerResolved(w, r, nil)
+}
+
+// HandlerResolved is Handler with the flag set that the authentication resolved (nil for none).
+func (h *FlagEval) HandlerResolved(w http.ResponseWriter, r *http.Request, resolved service.FlagSet) error {
 	flagKey := r.PathValue("flagKey")
 	if flagKey == "" {
 		return errImpossibleToFindThe
@@ -70,7 +75,7 @@ func (h *FlagEval) Handler(w http.ResponseWriter, r *http.Request) error {
 	ctx, span := h.tracing.Tracer().Start(r.Context(), "flagEvaluation")
 	defer span.End()
 
-	flagset, httpErr := helper.RequestFlagSetOf(r, h.flagsetMngr)
+	flagset, httpErr := helper.RequestFlagSetOf(r, resolved, h.flagsetMngr)
 	if httpErr != nil {
 		return fmt.Errorf("getting the flag set of the flag evaluation: %w", httpErr)
 	}

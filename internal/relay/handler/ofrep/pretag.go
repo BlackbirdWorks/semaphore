@@ -7,9 +7,7 @@ import (
 	"github.com/blackbirdworks/huma-middleware/middleware/etag"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
-	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
-	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
 
@@ -120,15 +118,8 @@ func (h *EvaluateCtrl) writeTagged(
 	held []string,
 	key tagHash,
 	remember bool,
-	response *model.OFREPBulkEvaluateSuccessResponse,
+	body []byte,
 ) error {
-	// the standard encoder builds the body in a buffer of its own and hands it over in one piece; the newline is
-	// appended to it
-	body, err := jsonkit.MarshalWireLine(response)
-	if err != nil {
-		return fmt.Errorf("writing the OFREP response: encoding the JSON response: %w", err)
-	}
-
 	tag := etag.BodyTag(body)
 	if remember {
 		h.memo.put(key, tag)
@@ -147,7 +138,7 @@ func (h *EvaluateCtrl) writeTagged(
 
 	w.WriteHeader(http.StatusOK)
 
-	_, err = w.Write(body)
+	_, err := w.Write(body)
 	if err != nil {
 		return fmt.Errorf("writing the OFREP response: %w", helper.ResponseSent(err))
 	}
