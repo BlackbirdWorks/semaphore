@@ -33,7 +33,8 @@ func TestCollector_AnswerBytes(t *testing.T) {
 		wantStatus int
 		capped     bool
 	}{
-		{name: "accepted batch", batch: normal + "," + normal, wantStatus: http.StatusOK, wantBody: `{"ingestedContentCount":2}` + "\n"},
+		{name: "accepted batch", batch: normal + "," + normal, wantStatus: http.StatusOK,
+			wantBody: `{"ingestedContentCount":2}` + "\n"},
 		{name: "batch partly over the bound", batch: normal + "," + normal + "," + normal, capped: true, budget: 2,
 			wantStatus: http.StatusOK, wantBody: `{"ingestedContentCount":2}` + "\n"},
 		{name: "oversized event in the batch", batch: oversized + "," + normal, wantStatus: http.StatusOK,

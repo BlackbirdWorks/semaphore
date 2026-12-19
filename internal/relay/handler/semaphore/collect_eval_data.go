@@ -269,8 +269,8 @@ func collectFeature(
 	return eventCounts{evaluated: 1, millis: event.millis}
 }
 
-// stagedEvents are the events of one request that a flag set takes with one hand-off ([service.EventAcceptor.AcceptEventBatch]):
-// the request converts them in order, and hands them over once, so that the queue to the exporters is entered once
+// stagedEvents are the events of one request that a flag set takes with one hand-off
+// ([service.EventAcceptor.AcceptEventBatch]): the request converts them in order, and hands them over once, so that the queue to the exporters is entered once
 // per request and not once per event. A nil value is a flag set that does not take them so: its events go one by one.
 type stagedEvents struct {
 	acceptor service.EventAcceptor

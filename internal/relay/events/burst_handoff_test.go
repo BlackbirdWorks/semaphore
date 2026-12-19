@@ -80,7 +80,7 @@ func TestDispatcher_CollectClientBatchBurst(t *testing.T) {
 
 			exp := statusOf(t, &status, "a")
 			assert.Zero(t, exp.Dropped.Total(), "no event is dropped at the hand-off to the exporter")
-			assert.Equal(t, total, len(fac.of("a", 0).got()), "every accepted event reaches the manager")
+			assert.Len(t, fac.of("a", 0).got(), total, "every accepted event reaches the manager")
 		})
 	}
 }
