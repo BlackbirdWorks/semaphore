@@ -218,40 +218,38 @@ func clientName(fast bool) string {
 const minIndexedIDs = 16
 
 // setIndex answers the membership of an id in a set item that several lookups of one call ask about, in constant time
-// each. A lookup of a set that is asked once, or a small set, scans the ids as it did: the map of a set is made the
-// first time that its second lookup comes and the set holds at least [minIndexedIDs] ids, so a call of M lookups on a
-// set of N ids costs M + N, not M * N.
+// each. A call of one lookup, a small set, and the first lookup of a set scan the ids as before: the map of a set is
+// made when its second lookup comes and the set holds at least [minIndexedIDs] ids, so a call of M lookups on a set
+// of N ids costs M + N, not M * N. Nothing is allocated for a call whose sets are small.
 type setIndex struct {
-	asked map[itemKey]int
+	multi bool
+	asked map[itemKey]struct{}
 	sets  map[itemKey]map[string]struct{}
 }
 
-// newSetIndex counts the lookups of each set item of the call. A call of one lookup has no index to make.
+// newSetIndex is the index of a call of these slots. A call of one lookup has no index to make.
 func newSetIndex(slots []slot) *setIndex {
-	index := &setIndex{}
-	if len(slots) < 2 {
-		return index
-	}
-
-	index.asked = make(map[itemKey]int, len(slots))
-
-	for i := range slots {
-		if slots[i].cfg.layout == LayoutSet {
-			index.asked[slots[i].key]++
-		}
-	}
-
-	return index
+	return &setIndex{multi: len(slots) > 1}
 }
 
 // contains tells whether id is one of ids, the ids of the set item at key.
 func (x *setIndex) contains(key itemKey, ids []string, id string) bool {
-	if x.asked[key] < 2 || len(ids) < minIndexedIDs {
+	if !x.multi || len(ids) < minIndexedIDs {
 		return slices.Contains(ids, id)
 	}
 
 	set, ok := x.sets[key]
 	if !ok {
+		if _, again := x.asked[key]; !again {
+			if x.asked == nil {
+				x.asked = map[itemKey]struct{}{}
+			}
+
+			x.asked[key] = struct{}{}
+
+			return slices.Contains(ids, id) // the first lookup of this set
+		}
+
 		if x.sets == nil {
 			x.sets = map[itemKey]map[string]struct{}{}
 		}
