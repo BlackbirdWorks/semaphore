@@ -110,6 +110,7 @@ func (p *Provider) answer(
 	ctx context.Context, lookups []segment.Lookup, slots []slot, res *fetched, obs *Observation,
 ) error {
 	unanswered, wrong := 0, 0
+	index := newSetIndex(slots)
 
 	for i := range slots {
 		each := &slots[i]
@@ -133,7 +134,7 @@ func (p *Provider) answer(
 			p.reportWrongType(ctx, each, false)
 		}
 
-		state := stateOf(each, res)
+		state := stateOf(each, res, index)
 		lookups[each.idx].State = state
 
 		if state == segment.Unknown {
@@ -188,7 +189,7 @@ func (*Provider) reportWrongType(ctx context.Context, each *slot, wrong bool) {
 // stateOf is the answer for a lookup whose item was read (or found absent). A member item of the keys layout is
 // there or not. The item of a set that is absent is a segment that does not exist (an empty set has no item): a
 // non-member or Unknown by the missing key setting, as for a set that does not exist in Valkey.
-func stateOf(each *slot, res *fetched) segment.State {
+func stateOf(each *slot, res *fetched, index *setIndex) segment.State {
 	held, found := res.items[each.key]
 
 	switch {
@@ -196,7 +197,7 @@ func stateOf(each *slot, res *fetched) segment.State {
 		return segment.Member
 	case each.cfg.layout == LayoutKeys:
 		return segment.NotMember
-	case found && slices.Contains(held.ids, each.id):
+	case found && index.contains(each.key, held.ids, each.id):
 		return segment.Member
 	case found, each.cfg.missing != MissingUnknown:
 		return segment.NotMember
@@ -212,4 +213,65 @@ func clientName(fast bool) string {
 	}
 
 	return "table"
+}
+
+// minIndexedIDs is the size of a set from which several lookups of the same set may read it through a map: below it a
+// scan of the slice is as fast as a hash.
+const minIndexedIDs = 16
+
+// scansBeforeIndex is how many lookups of one set scan its ids before the call makes the map of the set. The map of a
+// set of N ids costs about N hashes and the memory of its keys, so it is made only when the call asks the set so often
+// that the scans cost more: a call that asks a set fewer times allocates no map of it.
+const scansBeforeIndex = 16
+
+// setIndex answers the membership of an id in a set item that many lookups of one call ask about. It lives for one
+// call and is not kept. The first [scansBeforeIndex] lookups of a set scan its ids; the next one makes the map of the
+// set, so a call of M lookups on a set of N ids costs at most 16 N + M, and the map exists only for a set that is asked
+// more than that. A small set, and a call of few lookups, never make one. The map of a set takes about 70 bytes per
+// id.
+type setIndex struct {
+	asked map[itemKey]int
+	sets  map[itemKey]map[string]struct{}
+	multi bool
+}
+
+// newSetIndex is the index of a call of these slots. A call with fewer lookups than [scansBeforeIndex] has no index to
+// make.
+func newSetIndex(slots []slot) *setIndex {
+	return &setIndex{multi: len(slots) > scansBeforeIndex}
+}
+
+// contains tells whether id is one of ids, the ids of the set item at key.
+func (x *setIndex) contains(key itemKey, ids []string, id string) bool {
+	if !x.multi || len(ids) < minIndexedIDs {
+		return slices.Contains(ids, id)
+	}
+
+	set, ok := x.sets[key]
+	if !ok {
+		if x.asked == nil {
+			x.asked = map[itemKey]int{}
+		}
+
+		x.asked[key]++
+
+		if x.asked[key] <= scansBeforeIndex {
+			return slices.Contains(ids, id)
+		}
+
+		if x.sets == nil {
+			x.sets = map[itemKey]map[string]struct{}{}
+		}
+
+		set = make(map[string]struct{}, len(ids))
+		for _, member := range ids {
+			set[member] = struct{}{}
+		}
+
+		x.sets[key] = set
+	}
+
+	_, member := set[id]
+
+	return member
 }

@@ -1,6 +1,7 @@
 package cache_test
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -12,8 +13,10 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/internal/cache"
+	"github.com/blackbirdworks/semaphore/internal/notification"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	"github.com/blackbirdworks/semaphore/notifier"
 )
 
 const (
@@ -148,5 +151,48 @@ func BenchmarkUpdateCache(b *testing.B) {
 
 	for range b.N {
 		cacheMgr.UpdateCache(b.Context(), flags, false)
+	}
+}
+
+type nopNotifier struct{}
+
+func (nopNotifier) Notify(context.Context, notifier.DiffCache) error { return nil }
+
+// BenchmarkUpdateCacheNotify measures a reload of 2,000 flags that tells a notifier: nothing changed, and one flag
+// changed.
+func BenchmarkUpdateCacheNotify(b *testing.B) {
+	same := benchFlagsMap(b, 2000)
+	other := benchFlagsMap(b, 2000)
+
+	flag := other["flag-7"]
+	require.NotNil(b, flag.Rules)
+
+	(*flag.Rules)[0].Query = new(`key eq "someone-else"`)
+	other["flag-7"] = flag
+
+	for _, row := range []struct {
+		flags [2]map[string]dto.DTO
+		name  string
+	}{
+		{[2]map[string]dto.DTO{same, same}, "nothing-changed"},
+		{[2]map[string]dto.DTO{same, other}, "one-flag-changed"},
+	} {
+		b.Run(row.name, func(b *testing.B) {
+			service := notification.NewDispatcher([]notifier.Notifier{nopNotifier{}})
+			mgr := cache.New(service, "", slog.New(slog.DiscardHandler))
+			b.Cleanup(mgr.Close)
+			mgr.UpdateCache(b.Context(), row.flags[0], false)
+
+			b.ReportAllocs()
+			b.ResetTimer()
+
+			i := 0
+
+			for b.Loop() {
+				i++
+
+				mgr.UpdateCache(b.Context(), row.flags[i%2], true)
+			}
+		})
 	}
 }

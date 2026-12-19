@@ -269,10 +269,17 @@ func TestBuilder_RedisExporter_EveryConnectionReadsThePassword(t *testing.T) {
 
 	current.Store(thirdPassword())
 	srv.DropConnections()
-	export()
+
+	// The client never resends (see redisExporter), so a flush that finds its pooled connection dead before the client
+	// has seen the close fails and is remembered; the connection is made again by the next flush, as the manager
+	// flushes again. Flush until the server has seen the new login: that is the event, not the end of one call.
+	require.Eventually(t, func() bool {
+		export()
+
+		return len(srv.Passwords()) > len(firstConns)
+	}, 10*time.Second, 10*time.Millisecond, "reconnect dials with the rotated secret")
 
 	afterDrop := srv.Passwords()[len(firstConns):]
-	require.NotEmpty(t, afterDrop, "reconnect dials with the rotated secret")
 
 	for _, got := range afterDrop {
 		assert.Equal(t, thirdPassword(), got, "a new connection reads the secret again")
