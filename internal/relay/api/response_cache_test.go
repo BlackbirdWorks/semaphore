@@ -159,10 +159,10 @@ type walk struct {
 	headersOf func(path string) map[string]string
 	// protected are the routes that a key protects (a security entry in the OpenAPI document)
 	protected map[string]bool
-	// only limits the pass to the protected routes
-	only bool
 	base      string
 	patterns  []string
+	// only limits the pass to the protected routes
+	only bool
 	// wantStore is whether an answer is "private, no-store"; false: a public answer, with no Cache-Control
 	wantStore bool
 }
