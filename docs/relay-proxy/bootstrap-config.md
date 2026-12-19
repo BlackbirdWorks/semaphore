@@ -791,7 +791,7 @@ The relay validates this section and serves the `lookup` mode with it (see [Segm
 | `resolver.shutdownGrace` | duration | `5s` | positive |
 | `resolver.maxOverdue` | integer | `8` | 1 or more |
 | `resolver.maxIdBytes` | integer | `512` | 1 or more |
-| `resolver.default.normalize` | string | `none` | `none`, `trimLower`; applies to `lookup` segments only |
+| `resolver.default.normalize` | string | `none` | `none`, `trimLower`; a `lookup` segment asks the store for the normalised id, a `snapshot` segment finds a member stored in the normalised form or exactly as the caller sends it |
 | `lru.ttl` | duration | `30s` | a positive duration such as `30s`; how long a member is cached |
 | `lru.negativeTtl` | duration | `5s` | a positive duration; how long a non-member is cached |
 | `lru.maxEntries` | integer | `10000` | 1 or more |

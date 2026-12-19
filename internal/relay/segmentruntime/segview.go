@@ -191,16 +191,18 @@ func (e *Env) NewView(names []string, caches map[string]*Cache) (*View, map[stri
 	return view, live, failures
 }
 
-// normalized answers a snapshot segment for the id as the writer stores it: the resolver normalises the ids of the
-// lookup segments, and this does the same for the held set, with the same [resolver.NormalizeID], so one setting has
-// one meaning for both modes. An id that names no member under the normalization (invalid UTF-8 or white space only)
-// is not a member, as for a lookup segment.
+// normalized answers a snapshot segment for the id in either form it may be stored in: the normalised form (what the
+// writer SDK and the CLI store, the one a lookup segment asks for, made with the same [resolver.NormalizeID]) and the
+// form the caller sends (what a set that was loaded by hand holds). A member under either form is a member. Both asks
+// are in memory. An id that names no member under the normalization (invalid UTF-8 or white space only) is not a
+// member, as for a lookup segment.
 type normalized struct {
 	live segment.Live
 	norm resolver.Normalization
 }
 
-// Answer implements [segment.Live]. It does not allocate for an id that the normalization leaves as it is.
+// Answer implements [segment.Live]. It does not allocate for an id that the normalization leaves as it is, and it asks
+// the set a second time only for a miss of an id that the normalization changed.
 func (n normalized) Answer(id string) (segment.State, segment.Status) {
 	key, ok := resolver.NormalizeID(n.norm, id)
 	if !ok || key == "" && id != "" {
@@ -209,7 +211,12 @@ func (n normalized) Answer(id string) (segment.State, segment.Status) {
 		return segment.NotMember, status
 	}
 
-	return n.live.Answer(key)
+	state, status := n.live.Answer(key)
+	if state != segment.NotMember || key == id {
+		return state, status
+	}
+
+	return n.live.Answer(id)
 }
 
 func (e *Env) options(connection string) *resolver.Options {

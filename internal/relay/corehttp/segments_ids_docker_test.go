@@ -22,6 +22,9 @@ const (
 	idsAliceCap   = "Alice"
 	idsSpaces     = "   "
 	idsSpacedUp   = " Alice "
+	idsCarol      = "carol"
+	idsBobCap     = "BOB"
+	idsSpacedBob  = " Bob "
 	onErrMember   = "member"
 	onErrNot      = "notMember"
 	flagDyn       = "dyn-flag"
@@ -201,7 +204,7 @@ func TestE2E_SegmentWrittenWithNormalizeIsReadTheSameWay(t *testing.T) {
 
 	// what the writer stored is Alice and bob, normalised as the segment says
 	trimmed := []spelling{
-		{idsBob, true}, {idsAlice, true}, {idsAliceCap, true}, {idsSpacedUp, true}, {"BOB", true}, {"carol", false},
+		{idsBob, true}, {idsAlice, true}, {idsAliceCap, true}, {idsSpacedUp, true}, {idsBobCap, true}, {"carol", false},
 	}
 
 	tests := []struct {
@@ -229,7 +232,7 @@ func TestE2E_SegmentWrittenWithNormalizeIsReadTheSameWay(t *testing.T) {
 				{idsAliceCap, true},
 				{idsAlice, false},
 				{idsSpacedUp, false},
-				{"BOB", false},
+				{idsBobCap, false},
 			},
 		},
 	}
@@ -242,11 +245,11 @@ func TestE2E_SegmentWrittenWithNormalizeIsReadTheSameWay(t *testing.T) {
 			prefix := key + ":p:"
 
 			writer, newErr := segments.New(backend,
-				[]segments.Definition{{Name: "audience", Key: key, Mode: tt.mode}},
+				[]segments.Definition{{Name: staleSegment, Key: key, Mode: tt.mode}},
 				segments.WithNormalize(tt.normalize), segments.WithKeyPrefix(prefix))
 			require.NoError(t, newErr)
 
-			_, setErr := writer.Set(t.Context(), "audience", []string{idsAliceCap, idsBob})
+			_, setErr := writer.Set(t.Context(), staleSegment, []string{idsAliceCap, idsBob})
 			require.NoError(t, setErr)
 
 			rig := newV2With(t, &v2Options{
@@ -267,6 +270,125 @@ func TestE2E_SegmentWrittenWithNormalizeIsReadTheSameWay(t *testing.T) {
 			rig.poll(t)
 
 			awaitEval(t, rig, idsBob, isMember, "the segment is loaded")
+
+			for _, sp := range tt.spellings {
+				assert.EventuallyWithT(t, func(collect *assert.CollectT) {
+					got, evalErr := tryEval(rig, flagDyn, sp.id)
+					if assert.NoError(collect, evalErr) {
+						assert.Equal(collect, sp.member, isMember(got), "%q: %+v", sp.id, got)
+					}
+				}, 3*time.Second, 50*time.Millisecond)
+			}
+		})
+	}
+}
+
+// A snapshot segment serves both kinds of data: members the writer SDK stored in the normalised form, and members that
+// were loaded by hand exactly as the callers send the ids. A member under either form is a member; the id is never
+// answered from a form that neither stored.
+func TestE2E_SnapshotServesNormalisedAndRawMembers(t *testing.T) {
+	t.Parallel()
+
+	store := startValkey(t)
+
+	backend, err := valkeystore.New(store.client)
+	require.NoError(t, err)
+
+	type spelling struct {
+		id     string
+		member bool
+	}
+
+	tests := []struct {
+		name      string
+		normalize segments.Normalization
+		members   []string
+		spellings []spelling
+		// written is true for members that the writer SDK stored, false for members added by hand
+		written bool
+	}{
+		{
+			name: "raw trimLower", normalize: segments.NormalizeTrimLower,
+			members: []string{idsAliceCap, idsSpacedBob, idsCarol, idsSpaces},
+			spellings: []spelling{
+				{idsAliceCap, true}, {idsSpacedBob, true}, {idsCarol, true}, {"Carol", true},
+				{idsAlice, false}, {idsBob, false}, {idsBobCap, false}, {idsSpaces, false}, {"", false},
+			},
+		},
+		{
+			name: "writer trimLower", normalize: segments.NormalizeTrimLower, written: true,
+			members: []string{idsAliceCap, idsBob},
+			spellings: []spelling{
+				{idsAliceCap, true}, {idsAlice, true}, {" ALICE ", true}, {idsBobCap, true},
+				{idsCarol, false}, {idsSpaces, false},
+			},
+		},
+		{
+			name: "raw none", normalize: segments.NormalizeNone,
+			members: []string{idsAliceCap, idsSpacedBob, idsSpaces},
+			spellings: []spelling{
+				{idsAliceCap, true}, {idsSpacedBob, true}, {idsSpaces, true}, {idsAlice, false}, {idsBob, false},
+			},
+		},
+		{
+			name: "writer none", normalize: segments.NormalizeNone, written: true,
+			members: []string{idsAliceCap, idsBob},
+			spellings: []spelling{
+				{idsAliceCap, true}, {idsBob, true}, {idsAlice, false}, {idsSpacedBob, false}, {idsBobCap, false},
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			key := "both:" + strings.ReplaceAll(tt.name, " ", "-")
+			prefix := key + ":p:"
+
+			if tt.written {
+				writer, newErr := segments.New(backend,
+					[]segments.Definition{{Name: staleSegment, Key: key, Mode: segments.ModeSnapshot}},
+					segments.WithNormalize(tt.normalize), segments.WithKeyPrefix(prefix))
+				require.NoError(t, newErr)
+
+				_, setErr := writer.Set(t.Context(), staleSegment, tt.members)
+				require.NoError(t, setErr)
+			} else {
+				// an explicit key is used as it is; the relay may or may not put the prefix before the version key
+				for _, versionKey := range []string{key + ":v", prefix + key + ":v"} {
+					version := store.client.B().Set().Key(versionKey).Value("1").Build()
+					require.NoError(t, store.client.Do(t.Context(), version).Error())
+				}
+
+				add := store.client.B().Sadd().Key(key).Member(tt.members...).Build()
+				require.NoError(t, store.client.Do(t.Context(), add).Error())
+			}
+
+			rig := newV2With(t, &v2Options{
+				connections: "  audiences: {type: valkey, addresses: [\"" + store.address + "\"], " + singleClient +
+					"keyPrefix: '" + prefix + "', lookupTimeout: 2s, timeouts: {connect: 2s}}\n",
+				extra: "segments:\n  resolver:\n    callTimeout: 2s\n    default: {noBreaker: true, normalize: " + string(
+					tt.normalize,
+				) + "}\n",
+				cold: true,
+			})
+			rig.flags[dynFlagsObject] = []byte(dynFlagsYAML)
+
+			versioned := ""
+			if !tt.written {
+				versioned = "    version: {key: " + key + ":v, interval: 100ms}\n"
+			}
+
+			rig.segments = map[string][]byte{
+				segObjectName: []byte(segHeaderYAML + "  - name: beta\n    members: [alice]\n" +
+					"  - name: audience\n    connection: audiences\n    mode: snapshot\n    key: " + key + "\n" + versioned),
+			}
+			rig.sets = valkeyRigSets()
+			rig.publish(t)
+			rig.poll(t)
+
+			awaitEval(t, rig, tt.spellings[0].id, isMember, "the segment is loaded")
 
 			for _, sp := range tt.spellings {
 				assert.EventuallyWithT(t, func(collect *assert.CollectT) {

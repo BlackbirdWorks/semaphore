@@ -131,6 +131,9 @@ aws dynamodb delete-item --region eu-west-1 --table-name semaphore_flags \
 A segment with no item for an id says "not a member". A `keys` segment is never held in memory whole, and `snapshot`
 mode is not available for it.
 
+With `normalize: trimLower`, a `lookup` segment asks the store for the normalised id. A `snapshot` segment finds a member
+stored in the normalised form (what the writer SDK and the CLI store) and also one stored exactly as the caller sends it.
+
 ### Layout `set` (the default for `snapshot`)
 
 One item for the whole segment: `pk = s1#<segment>`, `sk = set`, and the String Set `ids`. `ADD` creates the item and
@@ -380,8 +383,8 @@ Checked against what:
 - The `set` layout is one item, and DynamoDB limits an item to 400 KB: about 9,000 members of 36 characters (an id plus
   about 3 bytes of overhead each). A larger segment uses the `keys` layout.
 - An id is 1 to 1,980 bytes of UTF-8 (the limit of a partition key). The relay refuses ids over `segments.resolver.maxIdBytes`
-  first, which is 512 by default as for Valkey: raise it, up to 1,980, for longer ids. An empty id, or one that is not
-  valid UTF-8, is not a member and costs no call. A longer id is unknown (`onError` applies).
+  first, which is 512 by default as for Valkey: raise it, up to 1,980, for longer ids. With `normalize: trimLower`, an id that is empty or white space only,
+  or that is not valid UTF-8, is not a member and costs no call. A longer id is unknown (`onError` applies).
 - Read units: a `keys` lookup reads one item of at most 4 KB for each distinct id: 0.5 read unit (1 with
   `consistentRead`). A `set` lookup reads the whole item: 0.5 read unit for each 4 KB of it, so a set of 400 KB costs 50
   units per call. The cache of the relay and the held set keep the calls rare.
