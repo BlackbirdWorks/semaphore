@@ -760,7 +760,8 @@ jobs:
             | group_by(.group)[]
             | sort_by(.createdAt) | reverse
             | .[(if (.[0].key | startswith("go-")) then 1 else 3 end):][]
-            | "\(.id)\t\(.key)"' caches.json > stale.tsv
+            | "\(.id)\t\(.key)"' caches.json > stale.tsv \
+            || { echo "::warning::could not select the stale caches"; exit 0; }
           echo "stale entries: $(wc -l < stale.tsv)"
           while IFS=$'\t' read -r id key; do
             if gh cache delete "$id"; then echo "deleted $key"; else echo "::warning::could not delete $key"; fi

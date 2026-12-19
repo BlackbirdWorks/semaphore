@@ -170,9 +170,20 @@ func TestE2E_TimedOutLookupInBulkAndAllFlags(t *testing.T) {
 			again := keyHeader(tenantKey)
 			again.Set("If-None-Match", tag)
 
-			require.Eventually(t, func() bool {
-				return repeatSentLookups(t, store, rig.url+tt.path, tt.body, again, tag, bound)
-			}, waitBound, time.Millisecond, "the lookups of a repeat request were sent again")
+			// The failed attempt starts the dial, so the second attempt should find it ready; a dial that takes more than
+			// two bounds (a dial under load took 740 ms against a bound of 300 ms) needs the third. Five attempts leave
+			// room for a slow runner, and a relay that needs more requests than that to reconnect is a defect.
+			const maxAttempts = 5
+
+			attempts := 0
+			sent := false
+
+			for !sent && attempts < maxAttempts {
+				attempts++
+				sent = repeatSentLookups(t, store, rig.url+tt.path, tt.body, again, tag, bound)
+			}
+
+			require.True(t, sent, "the lookups of a repeat request were not sent again within %d attempts", maxAttempts)
 
 			assert.Len(t, store.held, 4, "one command for each segment, sent together")
 		})
@@ -196,15 +207,6 @@ func repeatSentLookups(
 	assert.Equal(t, tag, answer.Get("ETag"))
 
 	// the server counts a command when its own goroutine has read it, which can be after the answer
-	deadline := time.After(bound)
-
-	for len(store.held) < 4 {
-		select {
-		case <-deadline:
-			return false
-		case <-time.After(time.Millisecond):
-		}
-	}
-
-	return true
+	return assert.Eventually(t, func() bool { return len(store.held) >= 4 }, bound, time.Millisecond,
+		"the store read the lookups of the repeat request")
 }
