@@ -296,6 +296,18 @@ func validateFileFully(file *flagsource.File, format string) *checked {
 		if err != nil {
 			return &checked{err: redact(err, nil)}
 		}
+
+		// the reader of the runtime: a file it cannot decode (an integer beyond int64) is named in the log, as a YAML
+		// or JSON file is, and keeps its last good content. The decoder's text can hold a value, so it is not repeated.
+		// the decode is handed to the builder: the file is decoded once for the check and the build
+		var decoded map[string]dto.DTO
+
+		decoded, err = dto.ConvertToFlagStruct(file.Bytes, format)
+		if err != nil {
+			return &checked{err: problemf("the object is not valid: the TOML text cannot be decoded as flags")}
+		}
+
+		return &checked{decoded: flagruntime.NewDecodedFlags(decoded)}
 	}
 
 	return &checked{}

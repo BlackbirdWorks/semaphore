@@ -592,6 +592,17 @@ func acceptKey(key *yaml.Node, textKeys bool) bool {
 	return key.Tag == tagStr || key.Tag == tagMerge || textKeys && textKey(key)
 }
 
+// notStringReason is the message for a key that is not read as a string here: it names the key text and says what to
+// do, as a null key, a key inside a free-form value or at a field position is refused where a boolean, number or date
+// key of a string-keyed map is taken by its text.
+func notStringReason(key *yaml.Node) string {
+	if key == nil || key.Kind != yaml.ScalarNode {
+		return "keys must be strings: this key is a mapping or a list, write a scalar key"
+	}
+
+	return "keys must be strings: the key " + key.Value + " is not a string here, quote it (" + strconv.Quote(key.Value) + ")"
+}
+
 // entries lists the entries of a mapping, rejecting non-string and duplicate keys. With textKeys (the mapping is read
 // into a string-keyed Go map, such as variations, percentage or metadata), a boolean, numeric or date key is taken by
 // its source text; the entries of a free-form value (any) keep to string keys, as such a map cannot be written as JSON.
@@ -606,7 +617,7 @@ func (w *walker) entries(path *pathElem, node *yaml.Node, textKeys bool) ([]mapE
 		key := resolve(node.Content[i])
 
 		if !acceptKey(key, textKeys) {
-			return nil, w.fail(path, node.Content[i], "keys must be strings")
+			return nil, w.fail(path, node.Content[i], notStringReason(node.Content[i]))
 		}
 
 		if key.Tag == tagMerge {
@@ -849,8 +860,8 @@ func (w *walker) walkInteger(path *pathElem, node *yaml.Node, typ reflect.Type, 
 	return nil
 }
 
-// checkNumber rejects NaN and infinity, and an integer beyond 64 bits that a float64 does not hold exactly (see
-// [exactFloat]).
+// checkNumber rejects NaN and infinity. An integer beyond 64 bits is read as a float64, rounded if it must be, as GO
+// Feature Flag reads it (yaml.v3 and encoding/json both do), so a flag file with one is not refused.
 func (w *walker) checkNumber(path *pathElem, node *yaml.Node) error {
 	if node.Tag != tagFloat {
 		return nil
@@ -861,27 +872,7 @@ func (w *walker) checkNumber(path *pathElem, node *yaml.Node) error {
 		return w.fail(path, node, "NaN and infinity are not allowed")
 	}
 
-	if isDigits(node.Value) && !exactFloat(node.Value) {
-		return w.fail(path, node, "integer out of range")
-	}
-
 	return nil
-}
-
-// exactFloat reports whether the digits of an integer beyond 64 bits are the shortest digits of a finite float64, as
-// the JSON encoder writes a float such as 1.5e+20 (150000000000000000000): that number is read as the float64 (as GO
-// Feature Flag reads it) and what the encoder wrote reads back. An integer that a float64 would round (an id of 30
-// digits) stays refused, so that no digit is lost without a word.
-func exactFloat(text string) bool {
-	text = strings.ReplaceAll(text, "_", "")
-	text = strings.TrimPrefix(text, "+")
-
-	number, err := strconv.ParseFloat(text, 64)
-	if err != nil || number-number != 0 {
-		return false
-	}
-
-	return strconv.FormatFloat(number, 'f', -1, 64) == text
 }
 
 // isDigits reports whether a number is spelled as an integer (no fraction, no exponent).
@@ -1073,10 +1064,7 @@ func jsonNumber(text string) (*yaml.Node, error) {
 		_, uintErr := strconv.ParseUint(text, 10, 64)
 
 		if intErr != nil && uintErr != nil {
-			if !exactFloat(text) {
-				return nil, &DecodeError{Reason: "integer out of range"}
-			}
-
+			// beyond 64 bits: a float64, as encoding/json reads it in GO Feature Flag
 			return floatNode(text)
 		}
 

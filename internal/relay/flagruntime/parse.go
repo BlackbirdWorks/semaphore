@@ -123,9 +123,19 @@ func parseRaw(svc *flagdef.Service, obj *Object, maxSteps int) *parsedFlags {
 	sum := obj.checksum()
 
 	// the parser of the engine, as the version 1 relay calls it: nothing is decoded or rewritten here
-	raw, err := dto.ConvertToFlagStruct(obj.Bytes, obj.Format)
-	if err != nil {
-		return &parsedFlags{err: fmt.Errorf("%w: %w", ErrDecode, err)}
+	// a TOML file that the validation decoded is not decoded again: it hands the decode over (see [DecodedFlags])
+	var raw map[string]dto.DTO
+	if strings.EqualFold(obj.Format, flagspec.FormatTOML) {
+		raw = obj.Decoded.take()
+	}
+
+	if raw == nil {
+		var err error
+
+		raw, err = dto.ConvertToFlagStruct(obj.Bytes, obj.Format)
+		if err != nil {
+			return &parsedFlags{err: fmt.Errorf("%w: %w", ErrDecode, err)}
+		}
 	}
 
 	names := slices.Sorted(maps.Keys(raw))

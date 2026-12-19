@@ -115,3 +115,36 @@ func TestUnmarshalFlags_TextKeysRefused(t *testing.T) {
 		})
 	}
 }
+
+// A refused key is named in the message with its line, and the message says to quote it: this holds for the three
+// classes that stay refused (a null key, a key inside a free-form value, a key where a field name is expected).
+func TestUnmarshalFlags_TextKeysRefusedMessage(t *testing.T) {
+	t.Parallel()
+
+	const head = "f:\n  variations:\n    a: 1\n  defaultRule:\n    variation: a\n"
+
+	tests := []struct {
+		name     string
+		doc      string
+		wantText string
+		wantLine string
+	}{
+		{"null key", "f:\n  variations:\n    ~: 1\n", `the key ~ is not a string here, quote it ("~")`, "line 3"},
+		{
+			"key in a free-form value",
+			"f:\n  variations:\n    a:\n      True: 1\n", `the key True is not a string here, quote it ("True")`, "line 4",
+		},
+		{"unknown field at flag level", head + "  True: 1\n", `the key True is not a string here, quote it ("True")`, "line 6"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, _, err := flagspec.UnmarshalFlags([]byte(tt.doc), flagspec.FormatYAML)
+			require.Error(t, err)
+			assert.ErrorContains(t, err, tt.wantText)
+			assert.ErrorContains(t, err, tt.wantLine)
+		})
+	}
+}
