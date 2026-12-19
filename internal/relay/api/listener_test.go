@@ -404,10 +404,15 @@ func routesServer(t *testing.T, conf opsConfig) api.Server {
 
 // documentedRoutes are the operations of the OpenAPI document, as routes of a mux with the names of the parameters
 // and the end of a directory pattern removed.
-func documentedRoutes() []string {
+func documentedRoutes(t *testing.T) []string {
+	t.Helper()
+
+	document, err := api.OpenAPI()
+	require.NoError(t, err)
+
 	var out []string
 
-	for path, item := range api.OpenAPI().Paths {
+	for path, item := range document.Paths {
 		for method, op := range map[string]*huma.Operation{
 			http.MethodGet: item.Get, http.MethodPost: item.Post, http.MethodPut: item.Put,
 			http.MethodDelete: item.Delete, http.MethodPatch: item.Patch,
@@ -502,7 +507,7 @@ func TestServer_ListenerRoutes(t *testing.T) {
 			held = append(held, normalizeRoute(route))
 		}
 
-		for _, route := range documentedRoutes() {
+		for _, route := range documentedRoutes(t) {
 			assert.Contains(t, held, route, decideOwnerOfPath)
 		}
 	})
