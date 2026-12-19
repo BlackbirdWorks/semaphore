@@ -70,8 +70,12 @@ func readBackRows() []readBackRow {
 			wantAbsent:  []string{"carol"},
 		},
 		{
-			name: "a removed member is absent", seed: []string{readBackAlice, readBackBob}, remove: []string{readBackBob},
-			wantMembers: []string{readBackAlice}, wantFound: []string{readBackAlice}, wantAbsent: []string{readBackBob},
+			name:        "a removed member is absent",
+			seed:        []string{readBackAlice, readBackBob},
+			remove:      []string{readBackBob},
+			wantMembers: []string{readBackAlice},
+			wantFound:   []string{readBackAlice},
+			wantAbsent:  []string{readBackBob},
 		},
 		{
 			name:        "an over-long id is refused by the one length rule",
@@ -115,7 +119,14 @@ func RunReadBack(t *testing.T, rig ReadBackRig) {
 				t.Run(row.name, func(t *testing.T) {
 					t.Parallel()
 
-					runReadBackRow(t, rig, row, shape.mode, shape.layout, "rb-"+strconv.Itoa(shapeNo)+"-"+strconv.Itoa(i))
+					runReadBackRow(
+						t,
+						rig,
+						row,
+						shape.mode,
+						shape.layout,
+						"rb-"+strconv.Itoa(shapeNo)+"-"+strconv.Itoa(i),
+					)
 				})
 			}
 		})
@@ -156,7 +167,9 @@ func runReadBackRow(
 		require.NoError(t, err)
 	}
 
-	reader := relaySide(ReadBackSpec{Definition: def, Normalize: resolver.NormalizeTrimLower, MaxIDBytes: readBackMaxID})
+	reader := relaySide(
+		ReadBackSpec{Definition: def, Normalize: resolver.NormalizeTrimLower, MaxIDBytes: readBackMaxID},
+	)
 
 	if members, ok, listErr := reader.Members(ctx); ok {
 		require.NoError(t, listErr)
