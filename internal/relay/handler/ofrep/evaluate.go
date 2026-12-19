@@ -3,6 +3,7 @@ package ofrep
 import (
 	"cmp"
 	"context"
+	"encoding/json/jsontext"
 	"errors"
 	"fmt"
 	"net/http"
@@ -117,6 +118,11 @@ func NewOFREPEvaluate(
 
 // Evaluate is the entry point to evaluate a flag using the OpenFeature Remote Evaluation Protocol.
 func (h *EvaluateCtrl) Evaluate(w http.ResponseWriter, r *http.Request) error {
+	return h.EvaluateResolved(w, r, nil)
+}
+
+// EvaluateResolved is Evaluate with the flag set that the authentication resolved (nil for none).
+func (h *EvaluateCtrl) EvaluateResolved(w http.ResponseWriter, r *http.Request, resolved service.FlagSet) error {
 	flagKey := r.PathValue("flagKey")
 	if flagKey == "" {
 		return writeJSON(w, http.StatusBadRequest, NewEvaluateError(flagKey, flagdef.ErrorCodeGeneral,
@@ -148,7 +154,7 @@ func (h *EvaluateCtrl) Evaluate(w http.ResponseWriter, r *http.Request) error {
 	ctx, span := h.tracing.Tracer().Start(r.Context(), "flagEvaluation")
 	defer span.End()
 
-	flagset, httpErr := helper.RequestFlagSetOf(r, h.flagsetManager)
+	flagset, httpErr := helper.RequestFlagSetOf(r, resolved, h.flagsetManager)
 	if httpErr != nil {
 		return fmt.Errorf("getting the flag set of the evaluation: %w", flagSetError(httpErr))
 	}
@@ -203,6 +209,11 @@ func (h *EvaluateCtrl) Evaluate(w http.ResponseWriter, r *http.Request) error {
 
 // BulkEvaluate is the entry point to evaluate in bulk flags using the OpenFeature Remote Evaluation Protocol.
 func (h *EvaluateCtrl) BulkEvaluate(w http.ResponseWriter, r *http.Request) error {
+	return h.BulkEvaluateResolved(w, r, nil)
+}
+
+// BulkEvaluateResolved is BulkEvaluate with the flag set that the authentication resolved (nil for none).
+func (h *EvaluateCtrl) BulkEvaluateResolved(w http.ResponseWriter, r *http.Request, resolved service.FlagSet) error {
 	var request model.OFREPEvalFlagRequest
 
 	request, err := bindOFREPRequest(w, r, h.maxBodyBytes)
@@ -226,7 +237,7 @@ func (h *EvaluateCtrl) BulkEvaluate(w http.ResponseWriter, r *http.Request) erro
 	ctx, span := h.tracing.Tracer().Start(r.Context(), "AllFlagsState")
 	defer span.End()
 
-	flagset, httpErr := helper.RequestFlagSetOf(r, h.flagsetManager)
+	flagset, httpErr := helper.RequestFlagSetOf(r, resolved, h.flagsetManager)
 	if httpErr != nil {
 		return fmt.Errorf("getting the flag set of the bulk evaluation: %w", flagSetError(httpErr))
 	}
@@ -266,10 +277,22 @@ func (h *EvaluateCtrl) BulkEvaluate(w http.ResponseWriter, r *http.Request) erro
 		return nil
 	}
 
-	response.Flags = h.bulkFlags(ctx, flagset, evalCtx, flagList)
-	h.noteBulk(ctx, span, r, flagset, flagList, &response)
+	collect := h.bulkFlags(ctx, flagset, evalCtx, flagList, &response)
 
-	return h.writeTagged(w, held, key, memoizable && ctx.Err() == nil, &response)
+	if h.eventStream.IsEnabled() {
+		response.EventStreams = h.buildEventStreams(r)
+	}
+
+	// the flags of an ordered flag set are evaluated while the answer is encoded: each goes to the encoder as it is
+	// evaluated
+	body, err := jsonkit.MarshalWireLine(&response)
+	if err != nil {
+		return fmt.Errorf("writing the OFREP response: encoding the JSON response: %w", err)
+	}
+
+	h.noteBulk(ctx, span, flagset, flagList, collect, response.Flags)
+
+	return h.writeTagged(w, held, key, memoizable && ctx.Err() == nil, body)
 }
 
 // cacheableKeys is the number of keys that the cacheable answer adds to its metadata.
@@ -433,22 +456,30 @@ func relayKeysOnly(metadata map[string]any) (string, bool) {
 
 // noteBulk counts the bulk evaluation, adds its size to the span, and adds the event stream to the answer.
 func (h *EvaluateCtrl) noteBulk(
-	ctx context.Context, span trace.Span, r *http.Request, flagset service.FlagSet, flagList []string,
-	response *model.OFREPBulkEvaluateSuccessResponse,
+	ctx context.Context, span trace.Span, flagset service.FlagSet, flagList []string,
+	collect *bulkCollector, flags []model.OFREPFlagBulkEvaluateSuccessResponse,
 ) {
+	count := len(flags)
+	keys := []string(nil)
+
+	if collect != nil {
+		count, keys = collect.count, collect.keys
+	} else if h.metrics.ShouldCollectBulkMetrics() {
+		keys = make([]string, 0, len(flags))
+		for i := range flags {
+			keys = append(keys, flags[i].Key)
+		}
+	}
+
 	if ctx.Err() == nil {
-		h.countBulk(flagset, response.Flags)
+		h.countBulk(flagset, keys)
 		countUsageList(flagset, flagList)
 	}
 
 	if span.IsRecording() {
 		span.SetAttributes(
-			attribute.Int("AllFlagsState.numberEvaluation", len(response.Flags)),
+			attribute.Int("AllFlagsState.numberEvaluation", count),
 		)
-	}
-
-	if h.eventStream.IsEnabled() {
-		response.EventStreams = h.buildEventStreams(r)
 	}
 }
 
@@ -456,19 +487,26 @@ func (h *EvaluateCtrl) noteBulk(
 // evaluates in order hands them over in order, any other is sorted.
 func (h *EvaluateCtrl) bulkFlags(
 	ctx context.Context, flagset service.FlagSet, evalCtx ffcontext.EvaluationContext, flagList []string,
-) []model.OFREPFlagBulkEvaluateSuccessResponse {
+	response *model.OFREPBulkEvaluateSuccessResponse,
+) *bulkCollector {
 	caps := flagset.Capabilities()
-	enc, ordered := caps.Values, caps.Ordered
 
-	if ordered == nil {
-		return h.bulkFlagsSorted(ctx, flagset, evalCtx, flagList)
+	if caps.Ordered == nil {
+		response.Flags = h.bulkFlagsSorted(ctx, flagset, evalCtx, flagList)
+
+		return nil
 	}
 
-	// the flags come in key order: no table of the states, no sort
-	collect := bulkCollector{ctrl: h, enc: enc, flags: make([]model.OFREPFlagBulkEvaluateSuccessResponse, 0)}
-	ordered.EachFlagState(ctx, evalCtx, flagList, &collect)
+	// the flags come in key order: no table of the states, no sort, and no table of the items
+	collect := &bulkCollector{ctrl: h, values: caps.Values, keepKeys: h.metrics.ShouldCollectBulkMetrics()}
+	response.Source = func(enc *jsontext.Encoder) error {
+		collect.enc = enc
+		caps.Ordered.EachFlagState(ctx, evalCtx, flagList, collect)
 
-	return collect.flags
+		return collect.err
+	}
+
+	return collect
 }
 
 // bulkItem is the entry of a flag in the answer of a bulk evaluation.
@@ -495,21 +533,38 @@ func (h *EvaluateCtrl) bulkItem(
 	}
 }
 
-// bulkCollector collects the states of an ordered bulk evaluation as the entries of the answer.
+// bulkCollector writes the states of an ordered bulk evaluation to the encoder of the answer as they are evaluated.
 type bulkCollector struct {
-	ctrl  *EvaluateCtrl
-	enc   service.ValueEncoder
-	flags []model.OFREPFlagBulkEvaluateSuccessResponse
+	ctrl     *EvaluateCtrl
+	values   service.ValueEncoder
+	enc      *jsontext.Encoder
+	err      error
+	keys     []string
+	keepKeys bool
+	count    int
 }
 
-// Expect makes room for the entries, once.
+// Expect makes room for the keys, once.
 func (c *bulkCollector) Expect(count int) {
-	c.flags = slices.Grow(c.flags, count)
+	if c.keepKeys {
+		c.keys = slices.Grow(c.keys, count)
+	}
 }
 
-// Visit adds the entry of a flag.
+// Visit writes the entry of a flag.
 func (c *bulkCollector) Visit(key string, state *flagstate.FlagState) {
-	c.flags = append(c.flags, c.ctrl.bulkItem(c.enc, key, state))
+	c.count++
+
+	if c.keepKeys {
+		c.keys = append(c.keys, key)
+	}
+
+	if c.err != nil {
+		return
+	}
+
+	item := c.ctrl.bulkItem(c.values, key, state)
+	c.err = item.MarshalJSONTo(c.enc)
 }
 
 // bulkFlagsSorted evaluates the flags of a flag set that does not evaluate in order, and sorts the entries by key.
@@ -540,7 +595,7 @@ func (h *EvaluateCtrl) bulkFlagsSorted(
 
 // countBulk counts the bulk evaluation and, when the metric has a series by flag name, each flag of the answer: on the
 // series that the flag set resolved when it was built, by name for a flag set that has none.
-func (h *EvaluateCtrl) countBulk(flagset service.FlagSet, flags []model.OFREPFlagBulkEvaluateSuccessResponse) {
+func (h *EvaluateCtrl) countBulk(flagset service.FlagSet, keys []string) {
 	h.metrics.IncAllFlagCall()
 
 	if !h.metrics.ShouldCollectBulkMetrics() {
@@ -549,9 +604,9 @@ func (h *EvaluateCtrl) countBulk(flagset service.FlagSet, flags []model.OFREPFla
 
 	counters := flagset.Capabilities().Counters
 
-	for i := range flags {
-		if counters == nil || !counters.CountBulk(flags[i].Key) {
-			h.metrics.IncBulkFlag(flags[i].Key)
+	for _, key := range keys {
+		if counters == nil || !counters.CountBulk(key) {
+			h.metrics.IncBulkFlag(key)
 		}
 	}
 }

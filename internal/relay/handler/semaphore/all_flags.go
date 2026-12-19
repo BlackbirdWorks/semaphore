@@ -42,6 +42,11 @@ func NewAllFlags(flagsetManager service.FlagSetResolver, metrics *metric.Metrics
 
 // Handler is the entry point for the allFlags endpoint.
 func (h *AllFlags) Handler(w http.ResponseWriter, r *http.Request) error {
+	return h.HandlerResolved(w, r, nil)
+}
+
+// HandlerResolved is Handler with the flag set that the authentication resolved (nil for none).
+func (h *AllFlags) HandlerResolved(w http.ResponseWriter, r *http.Request, resolved service.FlagSet) error {
 	reqBody := new(model.AllFlagRequest)
 
 	err := helper.BindBody(w, r, reqBody, h.maxBodyBytes)
@@ -62,7 +67,7 @@ func (h *AllFlags) Handler(w http.ResponseWriter, r *http.Request) error {
 	ctx, span := h.tracing.Tracer().Start(r.Context(), "AllFlagsState")
 	defer span.End()
 
-	flagset, httpErr := helper.RequestFlagSetOf(r, h.flagsetManager)
+	flagset, httpErr := helper.RequestFlagSetOf(r, resolved, h.flagsetManager)
 	if httpErr != nil {
 		return fmt.Errorf("getting the flag set of all flags: %w", httpErr)
 	}

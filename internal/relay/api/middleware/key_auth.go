@@ -10,6 +10,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
+	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
 
@@ -31,6 +32,9 @@ type KeyAuthConfig struct {
 	// Validator reports whether the key is accepted. It returns the context to give to the handler, which may
 	// carry values resolved while validating the key.
 	Validator func(ctx context.Context, key string) (context.Context, bool)
+	// Resolve is Validator for a handler that takes the flag set of the key as a parameter: it returns the flag set
+	// that the key routes to (nil when the key is accepted and routes to none), and whether the key is accepted.
+	Resolve func(key string) (service.FlagSet, bool)
 	// Skipper reports that the requests need no authentication.
 	Skipper func() bool
 	// AllowAnonymous makes the Validator decide a request that carries no key at all: it is called with an empty
@@ -74,6 +78,66 @@ func (k KeyAuth) HTTP() Func {
 			next.ServeHTTP(w, r)
 		})
 	}
+}
+
+// Resolved is the entry point for a handler that takes the flag set of the key as a parameter: the request is not
+// copied to carry it in a context. The flag set is nil when no authentication is needed or the key routes to none.
+func (k KeyAuth) Resolved(
+	h func(http.ResponseWriter, *http.Request, service.FlagSet) error, exposeError bool,
+) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth := k.resolve(firstValue(r.Header[helper.XAPIKeyHeader]), r.Header[protocol.HeaderAuthorization])
+		if auth.refusal != "" {
+			helper.WriteRefusal(w, r, http.StatusUnauthorized, auth.refusal)
+
+			return
+		}
+
+		err := h(w, r, auth.flagset)
+		if err != nil {
+			helper.HandleError(w, r, err, exposeError)
+		}
+	})
+}
+
+// resolution is the outcome of [KeyAuth.resolve]: the flag set of an accepted key, or the body of the refusal.
+type resolution struct {
+	flagset service.FlagSet
+	refusal string
+}
+
+// resolve is authenticate for [KeyAuth.Resolved].
+func (k KeyAuth) resolve(xAPIKey string, authorization []string) resolution {
+	if k.cfg.Skipper != nil && k.cfg.Skipper() {
+		return resolution{}
+	}
+
+	// the X-API-Key header takes precedence: a key that is refused is not tried again as a bearer token.
+	if xAPIKey != "" {
+		if out, ok := k.cfg.Resolve(xAPIKey); ok {
+			return resolution{flagset: out}
+		}
+
+		return resolution{refusal: refusedKey}
+	}
+
+	key, refusal := bearerToken(authorization)
+	if refusal != "" {
+		if k.cfg.AllowAnonymous && refusal == refusedMissing {
+			if out, ok := k.cfg.Resolve(""); ok {
+				return resolution{flagset: out}
+			}
+		}
+
+		return resolution{refusal: refusal}
+	}
+
+	out, ok := k.cfg.Resolve(key)
+	if !ok {
+		return resolution{refusal: refusedBearer}
+	}
+
+	return resolution{flagset: out}
 }
 
 // firstValue returns the first of the values of a header, "" for none, as [http.Header.Get] does.

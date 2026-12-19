@@ -155,6 +155,18 @@ func (s *Server) userKeyAuth() middleware.KeyAuth {
 		// a request without a key is served by the public flags of the runtime, when there are some: the
 		// resolver answers "no flag set" for an empty key otherwise.
 		AllowAnonymous: true,
+		Resolve: func(key string) (service.FlagSet, bool) {
+			manager := s.flagSets()
+			if manager == nil || manager.IsDefaultFlagSet() {
+				return nil, s.keys.KeyExists(key)
+			}
+
+			if flagset, err := manager.FlagSet(key); err == nil {
+				return flagset, true
+			}
+
+			return nil, s.keys.AdminKeyExists(key)
+		},
 		Validator: func(ctx context.Context, key string) (context.Context, bool) {
 			manager := s.flagSets()
 			if manager == nil || manager.IsDefaultFlagSet() {
@@ -251,9 +263,9 @@ func (s *Server) addClientRoutes(routes *routeSet) {
 	cFlagChangeAPI := semaphore.NewAPIFlagChange(s.flagSets())
 	// /v1: the evaluation API
 	op := optionalKey(userAuth, operationAllFlags(api))
-	routes.raw(op, "/v1/allflags", helper.Handle(cAllFlags.Handler, debug), userAuth.HTTP())
+	routes.raw(op, "/v1/allflags", userAuth.Resolved(cAllFlags.HandlerResolved, debug))
 	op = optionalKey(userAuth, operationFlagEval(api))
-	routes.raw(op, "/v1/feature/{flagKey}/eval", helper.Handle(cFlagEval.Handler, debug), userAuth.HTTP())
+	routes.raw(op, "/v1/feature/{flagKey}/eval", userAuth.Resolved(cFlagEval.HandlerResolved, debug))
 
 	collector := optionalKey(userAuth, operationCollector())
 	semaphore.BodyOpts(collector, s.readTimeout, collectorLimit(s.settings.CollectorMaxBodyBytes))
@@ -277,11 +289,10 @@ func (s *Server) addClientRoutes(routes *routeSet) {
 	routes.raw(
 		optionalKey(userAuth, operationOFREPBulk(api)),
 		"/ofrep/v1/evaluate/flags",
-		helper.Handle(cFlagEvalOFREP.BulkEvaluate, debug),
-		userAuth.HTTP(),
+		userAuth.Resolved(cFlagEvalOFREP.BulkEvaluateResolved, debug),
 	)
 	routes.raw(optionalKey(userAuth, operationOFREPEval(api)), "/ofrep/v1/evaluate/flags/{flagKey}",
-		helper.Handle(cFlagEvalOFREP.Evaluate, debug), userAuth.HTTP())
+		userAuth.Resolved(cFlagEvalOFREP.EvaluateResolved, debug))
 
 	s.addStreamRoutes(routes, userAuth)
 }

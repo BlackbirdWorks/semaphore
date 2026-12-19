@@ -11,7 +11,13 @@ import (
 type OFREPBulkEvaluateSuccessResponse struct {
 	Flags        []OFREPFlagBulkEvaluateSuccessResponse `json:"flags"`
 	EventStreams []OFREPEventStream                     `json:"eventStreams,omitempty"`
+	// Source, when set, writes the items in place of Flags: each item goes to the encoder as it is evaluated, so the
+	// answer holds no table of them.
+	Source BulkItemSource `json:"-"`
 }
+
+// BulkItemSource writes the items of a bulk answer to the encoder, in ascending key order.
+type BulkItemSource func(enc *jsontext.Encoder) error
 
 // OFREPEventStream describes a stream a provider can subscribe to in order to be notified
 // of flag changes instead of polling, as defined by OpenFeature ADR-0008.
@@ -50,9 +56,25 @@ func (r *OFREPBulkEvaluateSuccessResponse) MarshalJSONTo(enc *jsontext.Encoder) 
 	w := flagstate.NewObjectWriter(enc)
 	w.Key("flags")
 
-	if r.Flags == nil {
+	switch {
+	case r.Source != nil:
+		err := enc.WriteToken(jsontext.BeginArray)
+		if err != nil {
+			return fmt.Errorf("encoding the flags of a bulk answer: %w", err)
+		}
+
+		err = r.Source(enc)
+		if err != nil {
+			return err
+		}
+
+		err = enc.WriteToken(jsontext.EndArray)
+		if err != nil {
+			return fmt.Errorf("encoding the flags of a bulk answer: %w", err)
+		}
+	case r.Flags == nil:
 		w.Value(nil)
-	} else {
+	default:
 		err := enc.WriteToken(jsontext.BeginArray)
 		if err != nil {
 			return fmt.Errorf("encoding the flags of a bulk answer: %w", err)

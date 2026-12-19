@@ -205,23 +205,28 @@ func Handle(h func(http.ResponseWriter, *http.Request) error, exposeError bool) 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		err := h(w, r)
 		if err != nil {
-			requestlog.RecordError(r.Context(), err)
-
-			// a client that is gone (its request was cancelled) receives no error: writing one would only make the
-			// access log of the request an error line for a failure that nobody saw
-			if errors.Is(r.Context().Err(), context.Canceled) {
-				return
-			}
-
-			// a response that WriteJSON already sent (its 500 for a body that cannot be encoded) is whole: a second
-			// body would follow it as a second JSON document
-			if errors.Is(err, errResponseSent) {
-				return
-			}
-
-			WriteError(w, r, err, exposeError)
+			HandleError(w, r, err, exposeError)
 		}
 	})
+}
+
+// HandleError sends the error that a handler returned as the response and keeps it for the access log.
+func HandleError(w http.ResponseWriter, r *http.Request, err error, exposeError bool) {
+	requestlog.RecordError(r.Context(), err)
+
+	// a client that is gone (its request was cancelled) receives no error: writing one would only make the
+	// access log of the request an error line for a failure that nobody saw
+	if errors.Is(r.Context().Err(), context.Canceled) {
+		return
+	}
+
+	// a response that WriteJSON already sent (its 500 for a body that cannot be encoded) is whole: a second
+	// body would follow it as a second JSON document
+	if errors.Is(err, errResponseSent) {
+		return
+	}
+
+	WriteError(w, r, err, exposeError)
 }
 
 // WriteRefusal sends a refusal whose JSON body is a constant (it ends with the newline of the encoder): nothing is

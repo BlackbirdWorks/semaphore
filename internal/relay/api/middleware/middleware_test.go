@@ -18,6 +18,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/api/middleware"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
+	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
@@ -696,6 +697,93 @@ func TestKeyAuth_AllowsAnonymous(t *testing.T) {
 			})
 
 			assert.Equal(t, tt.anonymous, auth.AllowsAnonymous())
+		})
+	}
+}
+
+// resolvedSet is the flag set that the resolver of the tests hands to the handler.
+type resolvedSet struct{ service.FlagSet }
+
+// TestKeyAuth_Resolved checks that the entry that hands the flag set to the handler refuses and accepts exactly as
+// [middleware.KeyAuth.HTTP] does, and that the handler gets the flag set of the key.
+func TestKeyAuth_Resolved(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		headers     map[string]string
+		name        string
+		wantSet     bool
+		allow       bool
+		anonymousOK bool
+		skip        bool
+	}{
+		{name: "x-api-key accepted", headers: map[string]string{headerUpper: good}, wantSet: true},
+		{name: "x-api-key refused", headers: map[string]string{headerUpper: badKey}},
+		{
+			name: "bearer accepted", wantSet: true,
+			headers: map[string]string{protocol.HeaderAuthorization: "Bearer " + good},
+		},
+		{name: "bearer refused", headers: map[string]string{protocol.HeaderAuthorization: "Bearer " + badKey}},
+		{name: "not a bearer", headers: map[string]string{protocol.HeaderAuthorization: "Basic good"}},
+		{name: "no key"},
+		{name: "no key, anonymous served", allow: true, anonymousOK: true, wantSet: true},
+		{name: "no key, anonymous not served", allow: true},
+		{name: "a wrong key never falls back to anonymous", allow: true, anonymousOK: true,
+			headers: map[string]string{headerUpper: badKey}},
+		{name: "skipped", skip: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			set := resolvedSet{}
+			cfg := middleware.KeyAuthConfig{
+				AllowAnonymous: tt.allow,
+				Validator: func(ctx context.Context, k string) (context.Context, bool) {
+					return ctx, k == good || (k == "" && tt.anonymousOK)
+				},
+				Resolve: func(k string) (service.FlagSet, bool) {
+					if k == good || (k == "" && tt.anonymousOK) {
+						return set, true
+					}
+
+					return nil, false
+				},
+				Skipper: func() bool { return tt.skip },
+			}
+			auth := middleware.NewKeyAuth(cfg)
+
+			var gotSet service.FlagSet
+
+			resolved := auth.Resolved(func(w http.ResponseWriter, r *http.Request, fs service.FlagSet) error {
+				gotSet = fs
+				newOK().ServeHTTP(w, r)
+
+				return nil
+			}, false)
+			plain := auth.HTTP()(newOK())
+
+			newReq := func() *http.Request {
+				req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, doc, nil)
+				for k, v := range tt.headers {
+					req.Header.Set(k, v)
+				}
+
+				return req
+			}
+
+			want := serve(plain, newReq())
+			got := serve(resolved, newReq())
+
+			assert.Equal(t, want.Code, got.Code)
+			assert.Equal(t, want.Body.String(), got.Body.String())
+			assert.Equal(t, want.Header(), got.Header())
+
+			if tt.wantSet {
+				assert.Equal(t, service.FlagSet(set), gotSet)
+			} else {
+				assert.Nil(t, gotSet)
+			}
 		})
 	}
 }
