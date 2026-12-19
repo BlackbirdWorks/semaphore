@@ -42,8 +42,6 @@ type failing struct{}
 
 func (failing) Read([]byte) (int, error) { return 0, errBroken }
 
-// The growth steps are the sizes where the chunks of the read end: the first chunk holds 512 bytes and each next one is half
-// larger than the one before (256, 384, 576, 864, 1296), so the totals are 512, 768, 1152, 1728, 2592 and 3888.
 type readRow struct {
 	input   io.Reader
 	failure error
@@ -55,7 +53,9 @@ type readRow struct {
 
 // chunkBoundaryRows are the rows of a body exactly at each growth step, one byte under and one byte over it, each read
 // with a limit that the body fits (its size), with a limit that it hits (one byte less) and with a large limit, the
-// stream ending on its own or together with its last bytes.
+// stream ending on its own or together with its last bytes. The growth steps are the sizes where the chunks end: the
+// first chunk holds 512 bytes and each next one is half larger than the one before (256, 384, 576, 864, 1296), so the
+// totals are 512, 768, 1152, 1728, 2592 and 3888.
 func chunkBoundaryRows() []readRow {
 	var rows []readRow
 
@@ -75,12 +75,13 @@ func chunkBoundaryRows() []readRow {
 				label := fmt.Sprintf("%d bytes, end with data %t", size, withEOF)
 
 				fits := int64(size)
-
-				rows = append(rows,
-					readRow{name: label + ", at the limit", input: newInput(), limit: fits, want: body},
-					readRow{name: label + ", one byte over the limit", input: newInput(), limit: fits - 1, tooBig: true},
-					readRow{name: label + ", far below the limit", input: newInput(), limit: math.MaxInt32, want: body},
-				)
+				rows = append(rows, readRow{name: label + ", at the limit", input: newInput(), limit: fits, want: body})
+				rows = append(rows, readRow{
+					name: label + ", one byte over the limit", input: newInput(), limit: fits - 1, tooBig: true,
+				})
+				rows = append(rows, readRow{
+					name: label + ", far below the limit", input: newInput(), limit: math.MaxInt32, want: body,
+				})
 			}
 		}
 	}
