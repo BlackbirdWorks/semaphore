@@ -77,7 +77,8 @@ type Object struct {
 	// it and releases it; another build parses the bytes.
 	Tree *flagspec.FlagsTree
 	// Decoded holds the flags of Tree that the validation decoded already (see [DecodedFlags]); the build that claims
-	// Tree uses them and lets go of them, any other build ignores them. It is nil when the caller has none.
+	// Tree uses them and lets go of them, any other build ignores them. A TOML flags object has no tree: its first
+	// build takes them. It is nil when the caller has none.
 	Decoded *DecodedFlags
 	// Bytes are the verified bytes; only read when the state is ok, or stale for a name never loaded.
 	Bytes []byte

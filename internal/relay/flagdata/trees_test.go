@@ -69,12 +69,16 @@ func TestConsumer_Submit_Trees(t *testing.T) {
 		{
 			name: "a JSON file", files: map[string]string{treeJSONFile: treeJSONBody}, wantTrees: 1, wantDecoded: 1,
 		},
-		{name: "a TOML file", files: map[string]string{treeTOMLFile: treeTOMLBody}},
+		{
+			name:        "a TOML file has no tree, its decode goes to the builder",
+			files:       map[string]string{treeTOMLFile: treeTOMLBody},
+			wantDecoded: 1,
+		},
 		{name: "a YAML file that is JSON text", files: map[string]string{fileA: treeJSONBody}, wantTrees: 1},
 		{
-			name:      "one of each format, the TOML file has no tree",
+			name:      "one of each format, the TOML file has a decode and no tree",
 			files:     map[string]string{fileA: treeYAMLBody, treeJSONFile: treeJSONBody, treeTOMLFile: treeTOMLBody},
-			wantTrees: 2, wantDecoded: 2,
+			wantTrees: 2, wantDecoded: 3,
 		},
 		{
 			name:      "two YAML files that hold the same bytes share the one tree",

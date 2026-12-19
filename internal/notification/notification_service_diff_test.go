@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/notification"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
@@ -96,7 +97,7 @@ func TestDispatcher_Notify_Difference(t *testing.T) {
 			svc := notification.NewDispatcher([]notifier.Notifier{rec})
 
 			svc.Notify(logctx.With(t.Context(), slog.New(slog.DiscardHandler)), tt.args.oldCache, tt.args.newCache)
-			svc.Close()
+			require.NoError(t, svc.Close(t.Context()))
 
 			assert.Equal(t, []notifier.DiffCache{tt.want}, rec.diffs())
 		})

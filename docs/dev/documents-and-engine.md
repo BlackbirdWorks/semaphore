@@ -6,7 +6,7 @@ For people who work on the `flagspec` package, write another implementation of t
 
 - Output is deterministic (struct field order, sorted map keys), so the same input gives the same bytes and checksums are
   reproducible.
-- YAML and JSON describe the same document. Duplicate keys, non-string keys, NaN and infinity, a second YAML document
+- YAML and JSON describe the same document. Duplicate keys, keys that are not text (a boolean, number or date key of a string-keyed map such as `variations` is its source text, as GO Feature Flag reads it), NaN and infinity, a second YAML document
   and data after a JSON value are errors. A Marshal function returns `ErrUnsupportedValue` instead of dropping data.
 - Numbers keep their type: a float is written with a fraction (`2.0`), an integer stays exact.
 - Strings that a YAML reader could read as another type (`yes`, `on`, `null`, `007`, `2026-01-01`) are double quoted.

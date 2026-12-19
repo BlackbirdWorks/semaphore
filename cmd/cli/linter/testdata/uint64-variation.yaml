@@ -1,0 +1,3 @@
+flag:
+  variations: {a: 18446744073709551615, b: 1}
+  defaultRule: {variation: a}

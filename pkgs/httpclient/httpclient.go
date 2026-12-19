@@ -98,17 +98,36 @@ func WithTimeout(timeout time.Duration) *http.Client {
 	return NewHTTPClient(timeout, nil)
 }
 
-// NewHTTPClient returns an HTTP client with the given timeout and transport, and the [SameOrigin] redirect policy.
-func NewHTTPClient(timeout time.Duration, transport http.RoundTripper) *http.Client {
+// Option changes how [NewHTTPClient] builds a client.
+type Option func(*http.Client)
+
+// WithoutTimeout is the option of a client that has no overall timeout: the caller bounds each request with the
+// context of the call. It is for a transfer whose size is not known in advance (an upload of a batch to a blob
+// store), where a whole-request limit would cut a large body on a slow link.
+func WithoutTimeout() Option {
+	return func(client *http.Client) {
+		client.Timeout = 0
+	}
+}
+
+// NewHTTPClient returns an HTTP client with the given timeout and transport, and the [SameOrigin] redirect policy. A
+// timeout of zero or less is the default timeout, unless [WithoutTimeout] is given.
+func NewHTTPClient(timeout time.Duration, transport http.RoundTripper, opts ...Option) *http.Client {
 	if timeout <= 0 {
 		timeout = defaultHTTPTimeout
 	}
 
-	return &http.Client{
+	client := &http.Client{
 		Timeout:       timeout,
 		Transport:     transport,
 		CheckRedirect: SameOrigin(MaxRedirects),
 	}
+
+	for _, opt := range opts {
+		opt(client)
+	}
+
+	return client
 }
 
 // IdleCloser is the one capability of a transport that a wrapper must pass on: closing the idle connections of the

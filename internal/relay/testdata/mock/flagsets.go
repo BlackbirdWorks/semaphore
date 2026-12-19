@@ -35,7 +35,7 @@ import (
 // The errors of the lookup of a flag set, the texts are the ones that the handlers answer in the body of a 400.
 var (
 	errNoAPIKey        = errors.New("no API key provided")
-	errFlagSetNotFound = errors.New("flagset not found for API key")
+	errFlagSetNotFound = service.ErrFlagSetNotFound
 	errKeyRequired     = errors.New("apiKey is required when using flagsets")
 	errNoFlagSetOfKey  = errors.New("no flag set associated to the API key")
 )
@@ -224,6 +224,7 @@ type FlagSets struct {
 	wrap    func(Engine) service.FlagSet
 	sets    map[string]*semaphore.Client
 	def     *semaphore.Client
+	hook    func(apiKey string) error
 	defName string
 }
 
@@ -277,10 +278,24 @@ func (f *FlagSets) WithWrap(wrap func(Engine) service.FlagSet) *FlagSets {
 	return f
 }
 
+// WithLookupHook makes every lookup of a flag set call hook first, with the key: the lookup fails with the error it
+// returns, when it is not nil. A test uses it to change what the resolver answers between two lookups (a reload).
+func (f *FlagSets) WithLookupHook(hook func(apiKey string) error) *FlagSets {
+	f.hook = hook
+
+	return f
+}
+
 // FlagSet returns the flag set of the key.
 //
 //nolint:ireturn // the seam of the HTTP layer
 func (f *FlagSets) FlagSet(apiKey string) (service.FlagSet, error) {
+	if f.hook != nil {
+		if err := f.hook(apiKey); err != nil {
+			return nil, err
+		}
+	}
+
 	if f.def != nil {
 		if f.wrap != nil {
 			return f.wrap(Engine{f.def}), nil
