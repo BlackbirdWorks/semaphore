@@ -5,6 +5,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
+	"github.com/blackbirdworks/semaphore/modules/core/evalcore"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -83,6 +84,11 @@ func asJSONAttributes(custom map[string]any, key string, anonymous bool) (any, b
 			return nil, false
 		}
 
+		if evalcore.IsReservedAttribute(name) {
+			// replaced below, as [evalcore.AttributeMap] does: its value is never read, so it is not converted
+			continue
+		}
+
 		conv, ok := asJSONData(elem, 1)
 		if !ok {
 			return nil, false
@@ -91,11 +97,11 @@ func asJSONAttributes(custom map[string]any, key string, anonymous bool) (any, b
 		out[name] = conv
 	}
 
-	out["anonymous"] = anonymous
+	out[evalcore.AnonymousAttribute] = anonymous
 	// one box for both entries
 	boxed := any(key)
-	out["key"] = boxed
-	out["targetingKey"] = boxed
+	out[evalcore.KeyAttribute] = boxed
+	out[evalcore.TargetingKeyAttribute] = boxed
 
 	return out, true
 }
