@@ -790,7 +790,7 @@ func Test_TracingSampling(t *testing.T) {
 
 			var fields map[string]any
 
-			line := strings.Split(strings.TrimSpace(logged.String()), "\n")[0]
+			line, _, _ := strings.Cut(strings.TrimSpace(logged.String()), "\n")
 			require.NoError(t, jsonv2.Unmarshal([]byte(line), &fields, jsonkit.Lenient()), line)
 
 			traceID, _ := fields["trace_id"].(string)
