@@ -30,8 +30,8 @@ func TestValidateVariationValues(t *testing.T) {
 		{name: "a float", text: "f:\n  variations: {a: 1.8446744073709552e19}\n", wantText: wantNone},
 		{name: "no default rule is not reported", text: "f:\n  variations: {a: 1, b: x}\n", wantText: wantNone},
 		{
-			name:     "in a scheduled step",
-			text:     "f:\n  variations: {a: 1}\n  scheduledRollout:\n    - variations: {a: 18446744073709551615}\n",
+			name: "in a scheduled step",
+			text: "f:\n  variations: {a: 1}\n  scheduledRollout:\n    - variations: {a: 18446744073709551615}\n",
 			wantText: "flagspec: invalid document: f.scheduledRollout[0].variations.a: " +
 				"must have a value of a supported type, not null",
 		},
