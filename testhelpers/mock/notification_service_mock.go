@@ -23,11 +23,13 @@ func (n *NotificationService) Notify(_ context.Context, _, _ map[string]flagdef.
 }
 
 // Close records that the notification service was closed.
-func (n *NotificationService) Close() {
+func (n *NotificationService) Close(context.Context) error {
 	n.mu.Lock()
 	defer n.mu.Unlock()
 
 	n.CloseCalled = true
+
+	return nil
 }
 
 // GetNotifyCalls returns the number of Notify calls.

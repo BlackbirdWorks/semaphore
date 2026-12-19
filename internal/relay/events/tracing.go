@@ -79,10 +79,7 @@ func (b Builder) azureOptions() *azblob.ClientOptions {
 	}
 
 	return &azblob.ClientOptions{
-		Transport: &http.Client{
-			Transport:     providers.Transport(nil),
-			CheckRedirect: httpclient.SameOrigin(httpclient.MaxRedirects),
-		},
+		Transport: httpclient.NewHTTPClient(0, providers.Transport(nil)),
 	}
 }
 

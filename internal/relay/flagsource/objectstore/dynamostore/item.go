@@ -9,6 +9,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/dynamokey"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // itemState says what became of an item of the table.
@@ -114,7 +115,7 @@ func revOf(value types.AttributeValue) int64 {
 func assemble(live []deltaset.Item) ([]byte, error) {
 	var buf bytes.Buffer
 
-	out := &writer{enc: jsontext.NewEncoder(&buf)}
+	out := &writer{enc: jsontext.NewEncoder(&buf, jsonkit.Wire())}
 
 	out.token(jsontext.BeginObject)
 
