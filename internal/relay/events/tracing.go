@@ -71,7 +71,8 @@ func (b Builder) tracing() tracing.Providers {
 
 // azureOptions are the options of an Azure blob client with the HTTP transport of the relay instrumented: every
 // request has a client span and carries the trace context. The Azure SDK has no tracing for its blob client (azblob
-// starts no span), and nil when tracing is off, so that the client is built as it was.
+// starts no span), and nil when tracing is off, so that the client is built as it was. The client has no timeout of its own, as before: the flush
+// deadline of the caller bounds an upload.
 func (b Builder) azureOptions() *azblob.ClientOptions {
 	providers := b.tracing()
 	if !providers.Enabled() {
@@ -79,7 +80,7 @@ func (b Builder) azureOptions() *azblob.ClientOptions {
 	}
 
 	return &azblob.ClientOptions{
-		Transport: httpclient.NewHTTPClient(0, providers.Transport(nil)),
+		Transport: httpclient.NewHTTPClient(0, providers.Transport(nil), httpclient.WithoutTimeout()),
 	}
 }
 

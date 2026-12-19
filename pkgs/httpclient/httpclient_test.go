@@ -231,3 +231,20 @@ func TestDrain_SlowDripServer(t *testing.T) {
 	assert.Less(t, time.Since(start), 2*time.Second)
 	require.NoError(t, resp.Body.Close())
 }
+
+func TestNewHTTPClient_WithoutTimeout(t *testing.T) {
+	t.Parallel()
+
+	client := httpclient.NewHTTPClient(0, nil, httpclient.WithoutTimeout())
+
+	assert.Zero(t, client.Timeout)
+	require.NotNil(t, client.CheckRedirect)
+
+	first, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://a.example/x", http.NoBody)
+	require.NoError(t, err)
+
+	other, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://b.example/x", http.NoBody)
+	require.NoError(t, err)
+
+	require.ErrorIs(t, client.CheckRedirect(other, []*http.Request{first}), httpclient.ErrRedirectRefused)
+}
