@@ -941,7 +941,7 @@ func TestEvaluate_BodyLimit(t *testing.T) {
 			path:            ofrepEvaluatePrefix + targetingKeyRule,
 			body:            strings.NewReader(big),
 			contentLength:   int64(len(big)),
-			wantStatus:      http.StatusRequestEntityTooLarge,
+			wantStatus:      http.StatusBadRequest,
 			wantErrorCode:   errInvalidContextCode,
 			wantErrContains: tooLargeText,
 		},
@@ -950,7 +950,7 @@ func TestEvaluate_BodyLimit(t *testing.T) {
 			path:            ofrepEvaluatePrefix + targetingKeyRule,
 			body:            unknownLengthReader{strings.NewReader(big)},
 			contentLength:   -1,
-			wantStatus:      http.StatusRequestEntityTooLarge,
+			wantStatus:      http.StatusBadRequest,
 			wantErrorCode:   errInvalidContextCode,
 			wantErrContains: tooLargeText,
 		},
@@ -961,7 +961,7 @@ func TestEvaluate_BodyLimit(t *testing.T) {
 			path:            ofrepBulkPath,
 			body:            strings.NewReader(big),
 			contentLength:   int64(len(big)),
-			wantStatus:      http.StatusRequestEntityTooLarge,
+			wantStatus:      http.StatusBadRequest,
 			wantErrorCode:   errInvalidContextCode,
 			wantErrContains: tooLargeText,
 		},
@@ -970,7 +970,7 @@ func TestEvaluate_BodyLimit(t *testing.T) {
 			path:            ofrepBulkPath,
 			body:            unknownLengthReader{strings.NewReader(big)},
 			contentLength:   -1,
-			wantStatus:      http.StatusRequestEntityTooLarge,
+			wantStatus:      http.StatusBadRequest,
 			wantErrorCode:   errInvalidContextCode,
 			wantErrContains: tooLargeText,
 		},
@@ -1050,7 +1050,7 @@ func TestEvaluate_BodyLimitIsTheSameForEveryLength(t *testing.T) {
 			fixed := send(strings.NewReader(big), int64(len(big)))
 			chunked := send(unknownLengthReader{strings.NewReader(big)}, -1)
 
-			assert.Equal(t, http.StatusRequestEntityTooLarge, fixed.Code)
+			assert.Equal(t, http.StatusBadRequest, fixed.Code)
 			assert.Equal(t, fixed.Code, chunked.Code)
 			assert.Equal(t, fixed.Body.String(), chunked.Body.String())
 		})

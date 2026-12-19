@@ -783,7 +783,7 @@ func securityNames(operation *huma.Operation) [][]string {
 }
 
 // TestSettings_EvaluationMaxBodyBytes checks the limit of the body of the evaluation routes through the whole chain,
-// for each of the four routes: a body up to the limit is served, one byte over is refused with 413, the setting raises
+// for each of the four routes: a body up to the limit is served, one byte over is refused (413; OFREP has no 413 in its document and keeps its 400), the setting raises
 // and lowers the limit, and zero is the default of 64 KiB. A body that announces its size over the limit is refused
 // before one byte of it is read.
 func TestSettings_EvaluationMaxBodyBytes(t *testing.T) {
@@ -802,35 +802,35 @@ func TestSettings_EvaluationMaxBodyBytes(t *testing.T) {
 		return head + strings.Repeat("x", size-len(head)-len(tail)) + tail
 	}
 
+	// the status of a body over the limit: OFREP has no 413 (its document defines 400 for a request that can not be
+	// read, and the answer keeps that status), the routes of GO Feature Flag answer 413
 	routes := []struct {
-		body func(size int) string
-		name string
-		path string
+		body     func(size int) string
+		name     string
+		path     string
+		wantOver int
 	}{
-		{name: "OFREP evaluation of one flag", path: ofrepEvaluateTestFlag, body: ofrepBody},
-		{name: "OFREP bulk evaluation", path: "/ofrep/v1/evaluate/flags", body: ofrepBody},
-		{name: "GO Feature Flag eval", path: v1FeatureTest, body: goffBody},
-		{name: "GO Feature Flag allflags", path: v1Allflags, body: goffBody},
+		{name: "OFREP evaluation of one flag", path: ofrepEvaluateTestFlag, body: ofrepBody,
+			wantOver: http.StatusBadRequest},
+		{name: "OFREP bulk evaluation", path: "/ofrep/v1/evaluate/flags", body: ofrepBody,
+			wantOver: http.StatusBadRequest},
+		{name: "GO Feature Flag eval", path: v1FeatureTest, body: goffBody, wantOver: http.StatusRequestEntityTooLarge},
+		{name: "GO Feature Flag allflags", path: v1Allflags, body: goffBody,
+			wantOver: http.StatusRequestEntityTooLarge},
 	}
 
 	limits := []struct {
-		name       string
-		limit      int64
-		size       int
-		wantStatus int
+		name  string
+		limit int64
+		size  int
+		over  bool
 	}{
-		{name: "default limit, at the limit", limit: 0, size: 64 * kib, wantStatus: http.StatusOK},
-		{
-			name:       "default limit, one byte over",
-			limit:      0,
-			size:       64*kib + 1,
-			wantStatus: http.StatusRequestEntityTooLarge,
-		},
-		{name: "raised limit, over the default", limit: 128 * kib, size: 100 * kib, wantStatus: http.StatusOK},
-		{name: "raised limit, one byte over", limit: 128 * kib, size: 128*kib + 1,
-			wantStatus: http.StatusRequestEntityTooLarge},
-		{name: "lowered limit, at the limit", limit: kib, size: kib, wantStatus: http.StatusOK},
-		{name: "lowered limit, one byte over", limit: kib, size: kib + 1, wantStatus: http.StatusRequestEntityTooLarge},
+		{name: "default limit, at the limit", limit: 0, size: 64 * kib},
+		{name: "default limit, one byte over", limit: 0, size: 64*kib + 1, over: true},
+		{name: "raised limit, over the default", limit: 128 * kib, size: 100 * kib},
+		{name: "raised limit, one byte over", limit: 128 * kib, size: 128*kib + 1, over: true},
+		{name: "lowered limit, at the limit", limit: kib, size: kib},
+		{name: "lowered limit, one byte over", limit: kib, size: kib + 1, over: true},
 	}
 
 	for _, route := range routes {
@@ -857,11 +857,14 @@ func TestSettings_EvaluationMaxBodyBytes(t *testing.T) {
 				rec := httptest.NewRecorder()
 				srv.Handler().ServeHTTP(rec, req)
 
-				assert.Equal(t, tt.wantStatus, rec.Code, rec.Body.String())
+				if !tt.over {
+					assert.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 
-				if tt.wantStatus != http.StatusOK {
-					assert.Zero(t, read.n, "an announced body over the limit is not read")
+					return
 				}
+
+				assert.Equal(t, route.wantOver, rec.Code, rec.Body.String())
+				assert.Zero(t, read.n, "an announced body over the limit is not read")
 			})
 		}
 	}

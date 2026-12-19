@@ -91,9 +91,9 @@ func TestServer_BodyRead(t *testing.T) {
 			name: "longer than declared", length: strconv.Itoa(len(body) - 10), sent: body,
 			wantStatus: http.StatusBadRequest,
 		},
-		{name: "declared over the bound", length: over, sent: body, wantStatus: http.StatusRequestEntityTooLarge},
+		{name: "declared over the bound", length: over, sent: body, wantStatus: http.StatusBadRequest},
 		{
-			name: "chunked over the bound", length: lengthChunked, wantStatus: http.StatusRequestEntityTooLarge,
+			name: "chunked over the bound", length: lengthChunked, wantStatus: http.StatusBadRequest,
 			sent: strconv.FormatInt(64<<10+1, 16) + "\r\n" + strings.Repeat(" ", 64<<10+1) + "\r\n0\r\n\r\n",
 		},
 		{

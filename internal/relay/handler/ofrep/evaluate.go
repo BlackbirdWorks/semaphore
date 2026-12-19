@@ -75,8 +75,9 @@ func WithBulkTagMemo(size int) Option {
 	return func(h *EvaluateCtrl) { h.memo = newTagMemo(size) }
 }
 
-// WithMaxBodyBytes sets the largest request body of an evaluation (single and bulk): a body over it is answered 413 and
-// is not read past the limit. Zero or less is [helper.DefaultEvaluationMaxBodyBytes].
+// WithMaxBodyBytes sets the largest request body of an evaluation (single and bulk): a body over it is refused and is
+// not read past the limit. The answer is the one OFREP defines for a request that can not be read, 400 with the error
+// code INVALID_CONTEXT (the pinned OFREP document has no 413). Zero or less is [helper.DefaultEvaluationMaxBodyBytes].
 func WithMaxBodyBytes(limit int64) Option {
 	return func(h *EvaluateCtrl) { h.maxBodyBytes = limit }
 }
@@ -126,7 +127,7 @@ func (h *EvaluateCtrl) Evaluate(w http.ResponseWriter, r *http.Request) error {
 	if err != nil {
 		return writeJSON(
 			w,
-			bindStatus(err),
+			http.StatusBadRequest,
 			NewEvaluateError(flagKey, flagdef.ErrorCodeInvalidContext, err.Error()),
 		)
 	}
@@ -206,7 +207,7 @@ func (h *EvaluateCtrl) BulkEvaluate(w http.ResponseWriter, r *http.Request) erro
 
 	request, err := bindOFREPRequest(w, r, h.maxBodyBytes)
 	if err != nil {
-		return writeJSON(w, bindStatus(err), NewOFREPCommonError("INVALID_CONTEXT", err.Error()))
+		return writeJSON(w, http.StatusBadRequest, NewOFREPCommonError("INVALID_CONTEXT", err.Error()))
 	}
 
 	validateErr := assertOFREPEvaluateRequest(&request)

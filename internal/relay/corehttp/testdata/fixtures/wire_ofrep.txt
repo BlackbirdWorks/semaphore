@@ -109,7 +109,7 @@ content length: 180
 body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"code=400, message=Bad Request, err=jsontext: unexpected EOF within \\\"/context\\\" after offset 11\",\"reason\":\"ERROR\",\"key\":\"bool-flag\"}\n"
 
 ## single over the limit, declared
-status: 413 Request Entity Too Large
+status: 400 Bad Request
 header Content-Length: 134
 header Content-Type: application/json
 header Vary: Origin
@@ -120,7 +120,7 @@ content length: 134
 body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"the request body is too large: the limit is 65536\",\"reason\":\"ERROR\",\"key\":\"bool-flag\"}\n"
 
 ## single over the limit, chunked
-status: 413 Request Entity Too Large
+status: 400 Bad Request
 header Content-Length: 134
 header Content-Type: application/json
 header Vary: Origin
@@ -177,7 +177,7 @@ content length: 924
 body: "{\"flags\":[{\"key\":\"bool-flag\",\"value\":false,\"reason\":\"TARGETING_MATCH\",\"variant\":\"disabled\",\"metadata\":{\"defaultValue\":false,\"description\":\"a boolean\",\"semaphore_defaultRule\":true,\"team\":\"core\"}},{\"key\":\"bucket-flag\",\"value\":\"a\",\"reason\":\"SPLIT\",\"variant\":\"a\"},{\"key\":\"disabled-flag\",\"reason\":\"DISABLED\",\"variant\":\"SdkDefault\"},{\"key\":\"float-flag\",\"value\":1.5,\"reason\":\"STATIC\",\"variant\":\"a\"},{\"key\":\"json-flag\",\"value\":{\"items\":[1,2],\"name\":\"on\",\"nested\":{\"deep\":true}},\"reason\":\"STATIC\",\"variant\":\"on\"},{\"key\":\"number-flag\",\"value\":1,\"reason\":\"TARGETING_MATCH\",\"variant\":\"low\",\"metadata\":{\"semaphore_defaultRule\":true}},{\"key\":\"scheduled-future-flag\",\"value\":\"old\",\"reason\":\"STATIC\",\"variant\":\"old\"},{\"key\":\"scheduled-over-flag\",\"value\":\"new\",\"reason\":\"STATIC\",\"variant\":\"new\"},{\"key\":\"string-flag\",\"value\":\"alpha\",\"reason\":\"STATIC\",\"variant\":\"a\"},{\"key\":\"untracked-flag\",\"value\":\"alpha\",\"reason\":\"STATIC\",\"variant\":\"a\"}]}\n"
 
 ## bulk over the limit, declared
-status: 413 Request Entity Too Large
+status: 400 Bad Request
 header Content-Length: 116
 header Content-Type: application/json
 header Vary: Origin
@@ -188,7 +188,7 @@ content length: 116
 body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"the request body is too large: the limit is 65536\",\"reason\":\"ERROR\"}\n"
 
 ## bulk over the limit, chunked
-status: 413 Request Entity Too Large
+status: 400 Bad Request
 header Content-Length: 116
 header Content-Type: application/json
 header Vary: Origin

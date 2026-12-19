@@ -36,16 +36,6 @@ func bindOFREPRequest(w http.ResponseWriter, r *http.Request, limit int64) (mode
 	return decodeOFREPRequest(data)
 }
 
-// bindStatus is the status of the answer to a request that could not be read: 413 for a body over the limit, 400 for
-// every other failure. The answer body is the same for both.
-func bindStatus(err error) int {
-	if errors.Is(err, ErrBodyTooLarge) {
-		return http.StatusRequestEntityTooLarge
-	}
-
-	return http.StatusBadRequest
-}
-
 // bodyTooLarge is the error of a body over the limit, the same for a declared length and for a chunked body (whose
 // length is not known): both name the limit only.
 func bodyTooLarge(limit int64) error {
