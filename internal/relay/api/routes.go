@@ -271,7 +271,7 @@ func (s *Server) addClientRoutes(routes *routeSet) {
 
 	collector := optionalKey(userAuth, operationCollector())
 	semaphore.BodyOpts(collector, s.readTimeout, collectorLimit(s.settings.CollectorMaxBodyBytes))
-	register(routes, collector, cEvalDataCollector.Handle, userAuth.Huma())
+	register(routes, collector, cEvalDataCollector.Handle, userAuth.HumaKeyOnly())
 	setRequestBody(api, collector.OperationID, jsonBody(api,
 		"List of flag evaluation that be passed to the data exporter", true, model.CollectEvalDataRequest{}))
 

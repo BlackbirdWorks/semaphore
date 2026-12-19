@@ -271,9 +271,10 @@ func (h *EvaluateCtrl) BulkEvaluateResolved(w http.ResponseWriter, r *http.Reque
 
 	// if no flag is not provided, we evaluate all available flags; the answer of a request that holds the tag is never
 	// built
-	var response model.OFREPBulkEvaluateSuccessResponse
+	run := new(bulkRun)
+	response := &run.response
 
-	collect := h.bulkFlags(ctx, flagset, evalCtx, flagList, &response)
+	collect := h.bulkFlags(ctx, flagset, evalCtx, flagList, run)
 
 	if h.eventStream.IsEnabled() {
 		response.EventStreams = h.buildEventStreams(r)
@@ -281,12 +282,14 @@ func (h *EvaluateCtrl) BulkEvaluateResolved(w http.ResponseWriter, r *http.Reque
 
 	// the flags of an ordered flag set are evaluated while the answer is encoded: each goes to the encoder as it is
 	// evaluated
-	body, err := jsonkit.MarshalWireLine(&response)
+	body, err := jsonkit.MarshalWireLine(response)
+
+	// the flags were evaluated whether or not the answer could be encoded: the request is counted either way
+	h.noteBulk(ctx, span, flagset, flagList, collect, response.Flags)
+
 	if err != nil {
 		return fmt.Errorf("writing the OFREP response: encoding the JSON response: %w", err)
 	}
-
-	h.noteBulk(ctx, span, flagset, flagList, collect, response.Flags)
 
 	return h.writeTagged(w, held, key, memoizable && ctx.Err() == nil, body)
 }
@@ -461,7 +464,7 @@ func relayKeysOnly(metadata map[string]any) (string, bool) {
 	}
 }
 
-// noteBulk counts the bulk evaluation, adds its size to the span, and adds the event stream to the answer.
+// noteBulk counts the bulk evaluation and adds its size to the span.
 func (h *EvaluateCtrl) noteBulk(
 	ctx context.Context, span trace.Span, flagset service.FlagSet, flagList []string,
 	collect *bulkCollector, flags []model.OFREPFlagBulkEvaluateSuccessResponse,
@@ -494,19 +497,20 @@ func (h *EvaluateCtrl) noteBulk(
 // evaluates in order hands them over in order, any other is sorted.
 func (h *EvaluateCtrl) bulkFlags(
 	ctx context.Context, flagset service.FlagSet, evalCtx ffcontext.EvaluationContext, flagList []string,
-	response *model.OFREPBulkEvaluateSuccessResponse,
+	run *bulkRun,
 ) *bulkCollector {
 	caps := flagset.Capabilities()
 
 	if caps.Ordered == nil {
-		response.Flags = h.bulkFlagsSorted(ctx, flagset, evalCtx, flagList)
+		run.response.Flags = h.bulkFlagsSorted(ctx, flagset, evalCtx, flagList)
 
 		return nil
 	}
 
 	// the flags come in key order: no table of the states, no sort, and no table of the items
-	collect := &bulkCollector{ctrl: h, values: caps.Values, keepKeys: h.metrics.ShouldCollectBulkMetrics()}
-	response.Source = func(enc *jsontext.Encoder) error {
+	collect := &run.collector
+	collect.ctrl, collect.values, collect.keepKeys = h, caps.Values, h.metrics.ShouldCollectBulkMetrics()
+	run.response.Source = func(enc *jsontext.Encoder) error {
 		collect.enc = enc
 		caps.Ordered.EachFlagState(ctx, evalCtx, flagList, collect)
 
@@ -538,6 +542,13 @@ func (h *EvaluateCtrl) bulkItem(
 		ErrorDetails: val.ErrorDetails,
 		Relay:        relay,
 	}
+}
+
+// bulkRun is what a bulk request builds: the answer and, for a flag set that evaluates in order, the collector that
+// writes its items. They are one allocation, and they live as long as the answer is encoded.
+type bulkRun struct {
+	response  model.OFREPBulkEvaluateSuccessResponse
+	collector bulkCollector
 }
 
 // bulkCollector writes the states of an ordered bulk evaluation to the encoder of the answer as they are evaluated.

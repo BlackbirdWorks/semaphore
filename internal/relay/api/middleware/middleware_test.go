@@ -782,6 +782,17 @@ func TestKeyAuth_Resolved(t *testing.T) {
 				return req
 			}
 
+			keyOnly := humaHandler(okDocument, auth.HumaKeyOnly())
+			validated := humaHandler(okDocument, auth.Huma())
+
+			// the huma entry that carries no context refuses and accepts as the one that does
+			wantHuma := serve(validated, newReq())
+			gotHuma := serve(keyOnly, newReq())
+
+			assert.Equal(t, wantHuma.Code, gotHuma.Code)
+			assert.Equal(t, wantHuma.Body.String(), gotHuma.Body.String())
+			assert.Equal(t, wantHuma.Header(), gotHuma.Header())
+
 			want := serve(plain, newReq())
 			got := serve(resolved, newReq())
 
