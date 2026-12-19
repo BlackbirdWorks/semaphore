@@ -750,6 +750,7 @@ body: "{\"key\":\"f\",\"value\":true,\"reason\":\"STATIC\",\"variant\":\"on\",\"
 
 ## refusal/over-the-limit
 status: 400
+header Connection: close
 header Content-Type: application/json
 body: "{\"errorCode\":\"INVALID_CONTEXT\",\"errorDetails\":\"the request body is too large: the limit is 65536\",\"reason\":\"ERROR\",\"key\":\"f\"}\n"
 

@@ -12,7 +12,8 @@ import (
 )
 
 // TestNewEventStoreWithByteLimit: the store never keeps more than its byte limit; an event that does not fit is
-// dropped and counted, the ones consumed make room again, and an empty store takes an event whatever its size.
+// dropped and counted, the ones consumed make room again, and an event larger than the whole limit is dropped and
+// counted even in an empty store.
 func TestNewEventStoreWithByteLimit(t *testing.T) {
 	t.Parallel()
 
@@ -33,8 +34,8 @@ func TestNewEventStoreWithByteLimit(t *testing.T) {
 			name:        "event larger than the limit in an empty store",
 			limit:       one / 2,
 			added:       3,
-			wantPending: one,
-			wantDropped: 2,
+			wantPending: 0,
+			wantDropped: 3,
 		},
 		{name: "consumed events make room", limit: 10 * one, added: 20, consumeFirst: true,
 			wantPending: 10 * one, wantDropped: 0},
@@ -73,4 +74,35 @@ func TestNewEventStoreWithByteLimit(t *testing.T) {
 			assert.Equal(t, tt.wantDropped, store.DroppedEvents())
 		})
 	}
+}
+
+// TestEventStoreWithByteLimit_LaggardGivesWay: a consumer that is behind gives up its oldest events under byte
+// pressure, as under the limit of the count, so the healthy consumer keeps receiving; HeldBytes counts an event once.
+func TestEventStoreWithByteLimit_LaggardGivesWay(t *testing.T) {
+	t.Parallel()
+
+	one := int64(exporter.EventSize(bytesEvent(firstFlagKey)))
+
+	store := exporter.NewEventStoreWithByteLimit[*exporter.FeatureEvent](time.Hour, 0, 3*one, nil)
+	t.Cleanup(store.Stop)
+	store.SetSizer(func(event *exporter.FeatureEvent) int { return exporter.EventSize(event) })
+	store.AddConsumer("healthy")
+	store.AddConsumer("stuck")
+
+	var delivered int
+
+	for range 10 {
+		store.Add(bytesEvent(firstFlagKey))
+		require.NoError(t, store.ProcessPendingEvents(context.Background(), "healthy",
+			func(_ context.Context, events []*exporter.FeatureEvent) error {
+				delivered += len(events)
+
+				return nil
+			}))
+		store.CleanQueue()
+	}
+
+	assert.Equal(t, 10, delivered, "the healthy consumer receives every event")
+	assert.LessOrEqual(t, store.HeldBytes(), 3*one, "an event held for one consumer is counted once")
+	assert.Equal(t, int64(7), store.DroppedEvents(), "the stuck consumer gave up the events that did not fit")
 }

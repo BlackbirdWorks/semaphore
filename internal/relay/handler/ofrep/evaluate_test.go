@@ -935,12 +935,16 @@ func TestEvaluate_BodyLimit(t *testing.T) {
 		wantErrContains string
 		contentLength   int64
 		wantStatus      int
+		protoMajor      int
+		wantClose       bool
 	}{
 		{
 			name:            "single, known length over the limit",
 			path:            ofrepEvaluatePrefix + targetingKeyRule,
 			body:            strings.NewReader(big),
 			contentLength:   int64(len(big)),
+			protoMajor:      1,
+			wantClose:       true,
 			wantStatus:      http.StatusBadRequest,
 			wantErrorCode:   errInvalidContextCode,
 			wantErrContains: tooLargeText,
@@ -954,6 +958,17 @@ func TestEvaluate_BodyLimit(t *testing.T) {
 			wantErrorCode:   errInvalidContextCode,
 			wantErrContains: tooLargeText,
 		},
+		{
+			// "Connection" is not sent on HTTP/2: it would close the connection of the other requests it carries
+			name:            "single, known length over the limit on HTTP/2",
+			path:            ofrepEvaluatePrefix + targetingKeyRule,
+			body:            strings.NewReader(big),
+			contentLength:   int64(len(big)),
+			protoMajor:      2,
+			wantStatus:      http.StatusBadRequest,
+			wantErrorCode:   errInvalidContextCode,
+			wantErrContains: tooLargeText,
+		},
 		{name: "single, unknown length under the limit", path: ofrepEvaluatePrefix + targetingKeyRule,
 			body: unknownLengthReader{strings.NewReader(small)}, contentLength: -1, wantStatus: http.StatusOK},
 		{
@@ -961,6 +976,8 @@ func TestEvaluate_BodyLimit(t *testing.T) {
 			path:            ofrepBulkPath,
 			body:            strings.NewReader(big),
 			contentLength:   int64(len(big)),
+			protoMajor:      1,
+			wantClose:       true,
 			wantStatus:      http.StatusBadRequest,
 			wantErrorCode:   errInvalidContextCode,
 			wantErrContains: tooLargeText,
@@ -992,12 +1009,19 @@ func TestEvaluate_BodyLimit(t *testing.T) {
 
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, tt.path, tt.body)
 			req.ContentLength = tt.contentLength
+
+			if tt.protoMajor != 0 {
+				req.ProtoMajor = tt.protoMajor
+			}
+
 			req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
 
 			rec := httptest.NewRecorder()
 			mux.ServeHTTP(rec, req)
 
 			assert.Equal(t, tt.wantStatus, rec.Code, rec.Body.String())
+			assert.Equal(t, tt.wantClose, rec.Header().Get("Connection") == "close",
+				"a body refused unread ends the connection with the answer (HTTP/1 only)")
 
 			if tt.wantErrorCode != "" {
 				assert.Contains(t, rec.Body.String(), tt.wantErrorCode)

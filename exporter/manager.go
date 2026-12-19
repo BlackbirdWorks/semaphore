@@ -38,7 +38,8 @@ const DefaultMaxBytes int64 = 8 << 20
 
 // QueuedBytesFactor is the hard limit of the size of the events a manager keeps, as a multiple of the largest
 // MaxBytes of its exporters: the events pending for a flush, plus the batch that is being exported. Events past it are
-// dropped and counted, like the ones past the limit of the count. See [Config.MaxBytes].
+// dropped and counted, like the ones past the limit of the count, an event larger than the limit by itself too. It is
+// off when any exporter of the manager has a negative MaxBytes. See [Config.MaxBytes].
 const QueuedBytesFactor = 2
 
 // dropLogInterval is the minimum delay between two warnings about dropped events.
@@ -196,7 +197,7 @@ func NewManager[T ExportableEvent](exporters []Config,
 		dropSignal: make(chan struct{}, 1),
 	}
 
-	var maxQueued, maxQueuedBytes int64
+	var maxQueued int64
 
 	// a copy: the caller's configuration keeps its zero, which is the default
 	exporters = slices.Clone(exporters)
@@ -207,8 +208,6 @@ func NewManager[T ExportableEvent](exporters []Config,
 		if exporter.MaxBytes == 0 {
 			exporter.MaxBytes = DefaultMaxBytes
 		}
-
-		maxQueuedBytes = max(maxQueuedBytes, exporter.MaxBytes*QueuedBytesFactor)
 
 		limit := exporter.MaxQueuedEvents
 		if limit == 0 {
@@ -224,7 +223,9 @@ func NewManager[T ExportableEvent](exporters []Config,
 		maxQueued = max(maxQueued, limit)
 	}
 
-	evStore := NewEventStoreWithByteLimit[T](exporterCleanQueueInterval, maxQueued, maxQueuedBytes, mgr.onDrop)
+	evStore := NewEventStoreWithByteLimit[T](
+		exporterCleanQueueInterval, maxQueued, queuedBytesLimit(exporters), mgr.onDrop,
+	)
 
 	mgr.slots = make([]consumerSlot[T], len(exporters))
 	for index, exporter := range exporters {
@@ -254,6 +255,23 @@ func NewManager[T ExportableEvent](exporters []Config,
 	mgr.workers.Go(mgr.reportDrops)
 
 	return mgr
+}
+
+// queuedBytesLimit is the hard limit of the size of what the shared store keeps: the largest of the limits of the
+// exporters, or none when an exporter turned its byte limit off (a negative MaxBytes): the store holds what that
+// exporter asks for, whatever a sibling has set. The MaxBytes of the exporters are set already.
+func queuedBytesLimit(exporters []Config) int64 {
+	var limit int64
+
+	for i := range exporters {
+		if exporters[i].MaxBytes < 0 {
+			return 0
+		}
+
+		limit = max(limit, exporters[i].MaxBytes*QueuedBytesFactor)
+	}
+
+	return limit
 }
 
 // initSettings sets up the options of the manager and the pause after a failed flush of each consumer.
@@ -313,15 +331,10 @@ func (m *exportManager[T]) reportDrops() {
 	}
 }
 
-// QueuedBytes returns the size of the events the queue holds for its consumers.
+// QueuedBytes returns the size of the events the queue holds: the budget the byte limit is measured on, an event held
+// for several exporters counted once.
 func (m *exportManager[T]) QueuedBytes() int64 {
-	var total int64
-
-	for i := range m.slots {
-		total += m.eventStore.PendingBytes(m.slots[i].exporter.GetConsumerID())
-	}
-
-	return total
+	return m.eventStore.HeldBytes()
 }
 
 // DroppedEvents returns the number of events dropped because the queue was full.

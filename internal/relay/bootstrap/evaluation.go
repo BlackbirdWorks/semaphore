@@ -10,9 +10,10 @@ const MaxEvaluationBodySize = 16 << 20
 // EvaluationEndpoints is the limits of a request of the evaluation endpoints: OFREP single and bulk, POST
 // /v1/feature/{flagKey}/eval and POST /v1/allflags.
 type EvaluationEndpoints struct {
-	// MaxBodySize is the largest request body. Default 64KiB. A body over it is answered 413 and is not read past the
-	// limit. Zero, a negative value and a value over
-	// [MaxEvaluationBodySize] are refused.
+	// MaxBodySize is the largest request body. Default 64KiB. A body over it is not read past the limit. The
+	// two GO Feature Flag routes (/v1/feature/{flagKey}/eval and /v1/allflags) answer 413; the OFREP routes (single and
+	// bulk) answer 400 with the error code INVALID_CONTEXT, as the OFREP document defines no 413. Zero, a negative
+	// value and a value over [MaxEvaluationBodySize] are refused.
 	MaxBodySize *ByteSize `json:"maxBodySize,omitempty" validate:"-" yaml:"maxBodySize,omitempty"`
 }
 

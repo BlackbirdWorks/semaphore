@@ -191,37 +191,14 @@ func NewDispatcher(config *DispatcherConfig) *Dispatcher {
 // (each of these is counted as a drop). The event must not be changed
 // after the call.
 func (d *Dispatcher) Collect(event Event) bool {
-	if d.exportersFor(event).Load() == 0 {
-		return false
-	}
+	return d.admit(event, exporter.WithinBounds)
+}
 
-	if !exporter.WithinBounds(event) {
-		d.dropOversized.Add(1)
-
-		return false
-	}
-
-	d.inflight.Add(1)
-
-	if d.closed.Load() {
-		d.inflight.Add(-1)
-		d.dropShutdown.Add(1)
-
-		return false
-	}
-
-	select {
-	case d.queue <- event:
-		d.inflight.Add(-1)
-		d.accepted.Add(1)
-
-		return true
-	default:
-		d.inflight.Add(-1)
-		d.dropFull.Add(1)
-
-		return false
-	}
+// CollectClient is [Dispatcher.Collect] for an event every field of which a client chose (the events of the data
+// collector): the variation, the version, the source and the value of a feature event are bounded too, see
+// [exporter.WithinClientBounds].
+func (d *Dispatcher) CollectClient(event Event) bool {
+	return d.admit(event, exporter.WithinClientBounds)
 }
 
 // DropNotPublic counts events that were refused before the queue: they came from a caller without an API key and their
@@ -545,4 +522,39 @@ func (e *nameEntry) usageLost() int64 {
 	}
 
 	return lost
+}
+
+// admit queues the event when the check of its bounds passes.
+func (d *Dispatcher) admit(event Event, within func(exporter.ExportableEvent) bool) bool {
+	if d.exportersFor(event).Load() == 0 {
+		return false
+	}
+
+	if !within(event) {
+		d.dropOversized.Add(1)
+
+		return false
+	}
+
+	d.inflight.Add(1)
+
+	if d.closed.Load() {
+		d.inflight.Add(-1)
+		d.dropShutdown.Add(1)
+
+		return false
+	}
+
+	select {
+	case d.queue <- event:
+		d.inflight.Add(-1)
+		d.accepted.Add(1)
+
+		return true
+	default:
+		d.inflight.Add(-1)
+		d.dropFull.Add(1)
+
+		return false
+	}
 }

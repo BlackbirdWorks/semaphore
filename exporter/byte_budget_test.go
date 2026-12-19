@@ -98,3 +98,41 @@ func TestNewManager_ByteBudget(t *testing.T) {
 		})
 	}
 }
+
+// TestNewManager_ByteLimitOfOneExporterOff: an exporter that turned its byte limit off (a negative MaxBytes) is not
+// held to the budget of a sibling that has one: the shared queue has no byte cap then, and no event is dropped for
+// bytes.
+func TestNewManager_ByteLimitOfOneExporterOff(t *testing.T) {
+	t.Parallel()
+
+	held := &heldExporter{release: make(chan struct{})}
+	sibling := &heldExporter{release: make(chan struct{})}
+	mgr := exporter.NewManager[exporter.ExportableEvent]([]exporter.Config{
+		{Exporter: held, FlushInterval: time.Hour, MaxEventInMemory: 100000, MaxBytes: -1,
+			Now: nil, MaxQueuedEvents: 0, MaxFlushBackoff: 0, RetryMaxElapsed: 0},
+		{Exporter: sibling, FlushInterval: time.Hour, MaxEventInMemory: 100000, MaxBytes: 1024,
+			Now: nil, MaxQueuedEvents: 0, MaxFlushBackoff: 0, RetryMaxElapsed: 0},
+	}, 0, nil, exporter.WithFlushWaitBudget(time.Millisecond))
+	mgr.Start()
+
+	for range 20 {
+		event := bytesEvent(firstFlagKey)
+		event.UserKey = strings.Repeat("k", 600)
+
+		mgr.QueueEvents([]exporter.ExportableEvent{event})
+	}
+
+	dropped := mgr.DroppedEvents()
+	queued := mgr.QueuedBytes()
+
+	close(held.release)
+	close(sibling.release)
+	require.NoError(t, mgr.Stop(context.Background()))
+
+	assert.Zero(t, dropped, "nothing is dropped for bytes while an exporter has no byte limit")
+
+	one := bytesEvent(firstFlagKey)
+	one.UserKey = strings.Repeat("k", 600)
+
+	assert.LessOrEqual(t, queued, int64(20*exporter.EventSize(one)), "an event held for two exporters is counted once")
+}

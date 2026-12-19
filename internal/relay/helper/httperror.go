@@ -224,6 +224,16 @@ func Handle(h func(http.ResponseWriter, *http.Request) error, exposeError bool) 
 	})
 }
 
+// CloseUnreadBody makes the server close the connection after the answer, for a request whose body is refused without
+// being read. Without it, net/http reads up to 256 KiB of the unread body to reuse the connection before it sends the
+// answer, so a client that announces a body and sends none holds the answer back until the read timeout. HTTP/2 is
+// left alone: "Connection" is not sent there, and its stream is reset cheaply.
+func CloseUnreadBody(w http.ResponseWriter, r *http.Request) {
+	if r.ProtoMajor == 1 && r.ContentLength != 0 {
+		w.Header().Set("Connection", "close")
+	}
+}
+
 // WriteRefusal sends a refusal whose JSON body is a constant (it ends with the newline of the encoder): nothing is
 // built for it, a request that is refused costs no more than the answer. The body of the request is not read: on
 // HTTP/1 a request that carries one gets "Connection: close", so the server closes the connection instead of reading
@@ -236,9 +246,7 @@ func WriteRefusal(w http.ResponseWriter, r *http.Request, code int, body string)
 	header.Del("Content-Length")
 	header.Del("Content-Disposition")
 
-	if r.ProtoMajor == 1 && r.ContentLength != 0 {
-		header.Set("Connection", "close")
-	}
+	CloseUnreadBody(w, r)
 
 	if r.Method == http.MethodHead {
 		w.WriteHeader(code)

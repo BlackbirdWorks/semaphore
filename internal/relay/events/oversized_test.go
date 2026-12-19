@@ -19,6 +19,8 @@ import (
 func TestDispatcher_Collect_Oversized(t *testing.T) {
 	t.Parallel()
 
+	collect := (*events.Dispatcher).Collect
+
 	feature := func(mutate func(*exporter.FeatureEvent)) exporter.ExportableEvent {
 		event := ev(1)
 		mutate(event)
@@ -68,6 +70,8 @@ func TestDispatcher_Collect_Oversized(t *testing.T) {
 					"a": map[string]any{"b": map[string]any{"c": map[string]any{"d": manyKeys(200)}}},
 				}
 			})},
+		{name: "kind of 4,096 bytes", wantOversized: 1,
+			event: feature(func(e *exporter.FeatureEvent) { e.Kind = strings.Repeat("k", 4096) })},
 		{name: "variation name of 2,000", wantAccepted: true,
 			event: feature(func(e *exporter.FeatureEvent) { e.Variation = strings.Repeat("v", 2000) })},
 		{name: "metadata at the key limit", wantAccepted: true,
@@ -108,7 +112,7 @@ func TestDispatcher_Collect_Oversized(t *testing.T) {
 			_, err := disp.Apply(context.Background(), defs("a"))
 			require.NoError(t, err)
 
-			assert.Equal(t, tt.wantAccepted, disp.Collect(tt.event))
+			assert.Equal(t, tt.wantAccepted, collect(disp, tt.event))
 
 			status := disp.Status()
 			assert.Equal(t, tt.wantOversized, status.Queue.Dropped.Oversized)
@@ -156,4 +160,51 @@ func TestDispatcher_Status_QueuedBytes(t *testing.T) {
 
 	_, err = disp.Shutdown(bounded(t))
 	require.NoError(t, err)
+}
+
+// TestDispatcher_CollectClient_Oversized: the events of the data collector have every field chosen by the client, so
+// the variation, the version, the source and the value are bounded as well (the flag file of the operator is not their
+// source), and the drop is counted as oversized.
+func TestDispatcher_CollectClient_Oversized(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		mutate        func(*exporter.FeatureEvent)
+		name          string
+		wantAccepted  bool
+		wantOversized uint64
+	}{
+		{name: "small value", wantAccepted: true, mutate: func(e *exporter.FeatureEvent) { e.Value = "v" }},
+		{name: "variation of 2,000", wantOversized: 1,
+			mutate: func(e *exporter.FeatureEvent) { e.Variation = strings.Repeat("v", 2000) }},
+		{name: "version of 2,000", wantOversized: 1,
+			mutate: func(e *exporter.FeatureEvent) { e.Version = strings.Repeat("v", 2000) }},
+		{name: "source of 2,000", wantOversized: 1,
+			mutate: func(e *exporter.FeatureEvent) { e.Source = strings.Repeat("v", 2000) }},
+		{name: "value string of 100,000", wantOversized: 1,
+			mutate: func(e *exporter.FeatureEvent) { e.Value = strings.Repeat("v", 100000) }},
+		{name: "kind of 4,096", wantOversized: 1,
+			mutate: func(e *exporter.FeatureEvent) { e.Kind = strings.Repeat("k", 4096) }},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			fac := newFactory()
+			disp := startDispatcher(t, fac, &events.DispatcherConfig{})
+
+			_, err := disp.Apply(context.Background(), defs("a"))
+			require.NoError(t, err)
+
+			event := ev(1)
+			tt.mutate(event)
+
+			assert.Equal(t, tt.wantAccepted, disp.CollectClient(event))
+			assert.Equal(t, tt.wantOversized, disp.Status().Queue.Dropped.Oversized)
+
+			_, err = disp.Shutdown(bounded(t))
+			require.NoError(t, err)
+		})
+	}
 }
