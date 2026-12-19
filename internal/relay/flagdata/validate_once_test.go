@@ -57,7 +57,7 @@ func refusals() []refusal {
 		{"a duplicate key", goodFlagText + goodFlagText, prefix + " at line 4"},
 		{
 			"a key that is not a string",
-			"1:\n  variations: {v: 1}\n  defaultRule: {variation: v}\n",
+			"~:\n  variations: {v: 1}\n  defaultRule: {variation: v}\n",
 			prefix + " at line 1",
 		},
 		{"a flag that is not a mapping", "a: 5\n", prefix + " at line 1"},
