@@ -38,6 +38,29 @@ server:
   inProcessEvaluation: true
 ```
 
+### In-process providers
+
+An in-process provider evaluates the flags itself, with the evaluator of GO Feature Flag. The route serves a flag that
+evaluator answers like the relay as it is. A flag it would answer differently is served disabled, so the application
+gets its code default and never a wrong targeted value. The other flags of the set are not touched.
+
+| Feature | Works in-process |
+|---|---|
+| Boolean, string, number and object flags | yes |
+| Targeting by query | yes |
+| Percentage, progressive and scheduled rollouts | yes |
+| Large integers (digits as the remote path sends them) | yes |
+| Static, unresolved or dynamic segments (`segment(...)` in a rule) | no, refused |
+
+The answer for a refused flag has `"disable": true`, no rules, and a reason in its metadata:
+
+```json
+"metadata": {"semaphore_in_process_refused": "the flag uses segments (beta) and needs remote evaluation"}
+```
+
+- Evaluate a refused flag with a remote provider.
+- Why: the evaluator of an in-process provider has no `segment` function, so a rule that names one never matches there.
+
 An evaluation body is at most 64 KiB by default (`server.evaluation.maxBodySize`). A larger body gets `413` on the relay proxy API and `400` on OFREP.
 
 A web page of any origin can call the main listener (no cookies are granted). A script can read `ETag` (send it back
