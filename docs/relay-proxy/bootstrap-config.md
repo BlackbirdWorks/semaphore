@@ -50,8 +50,8 @@ every key below it. The table is the one the relay reads, and a test compares th
 | `server.ofrepEventStream` | restart | `server.ofrepEventStream` |
 | `server.streams` | restart | `server.streams` |
 | `server.validateFlags` | restart | `server.validateFlags` |
-| `server.evaluation` | restart | `server.evaluation` |
 | `server.collector` | restart | `server.collector` |
+| `server.evaluation` | restart | `server.evaluation` |
 | `server.hideBanner` | restart | `server.hideBanner` |
 | `server.inProcessEvaluation` | restart | `server.inProcessEvaluation` |
 | `connections` | restart | `connections` |
