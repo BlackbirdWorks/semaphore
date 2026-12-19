@@ -162,23 +162,58 @@ func TestE2E_TimedOutLookupInBulkAndAllFlags(t *testing.T) {
 			tag := header.Get("ETag")
 			require.NotEmpty(t, tag)
 
-			// the timed-out lookups of the first request can leave the connection to the store reopening: a request in
-			// that window cannot send its lookups, which is the answer of a store that is not reachable, not a defect
-			awaitConnected()
-
-			store.note("second request sent")
-
+			// The timed-out lookups of the first request close their connections, and the relay dials a new one when
+			// the next request needs it, inside the bound of the lookup. A slow machine can take longer than that to
+			// dial: the request then cannot send its lookups, which is the answer of a store that is not reachable
+			// (still 304 for the same degraded tag), not a defect. The signal that the lookups were sent again is
+			// the store reading them, so ask again until it does: the dial of the failed attempt is ready by then.
 			again := keyHeader(tenantKey)
 			again.Set("If-None-Match", tag)
 
-			code, header, body = do(t, http.MethodPost, rig.url+tt.path, tt.body, again)
+			repeatUntilSent(t, store, rig.url+tt.path, tt.body, again, tag, bound)
 
-			store.note("second request answered")
-
-			assert.Equal(t, http.StatusNotModified, code, string(body))
-			assert.Equal(t, tag, header.Get("ETag"))
-			assert.Eventually(t, func() bool { return len(store.held) == 4 }, waitBound, time.Millisecond,
-				"the lookups of the second request were sent again")
+			assert.Len(t, store.held, 4, "one command for each segment, sent together")
 		})
 	}
+}
+
+// repeatUntilSent sends the repeat request until the store has read its lookups. The failed attempt starts the dial,
+// so the second attempt should find it ready; a dial that takes more than two bounds (a dial under load took 740 ms
+// against a bound of 300 ms) needs the third. Five attempts leave room for a slow runner, and a relay that needs more
+// requests than that to reconnect is a defect.
+func repeatUntilSent(
+	t *testing.T, store *hungStore, url, body string, header http.Header, tag string, bound time.Duration,
+) {
+	t.Helper()
+
+	const maxAttempts = 5
+
+	for range maxAttempts {
+		if repeatSentLookups(t, store, url, body, header, tag, bound) {
+			return
+		}
+	}
+
+	require.FailNow(t, "the lookups of a repeat request were not sent again", "attempts: %d", maxAttempts)
+}
+
+// repeatSentLookups sends the repeat request (a client that holds the degraded answer) and says whether the store read
+// the lookups of two segments within the bound; the answer must be 304 with the same tag either way.
+func repeatSentLookups(
+	t *testing.T, store *hungStore, url, body string, header http.Header, tag string, bound time.Duration,
+) bool {
+	t.Helper()
+
+	store.note("repeat request sent")
+
+	code, answer, text := do(t, http.MethodPost, url, body, header)
+
+	store.note("repeat request answered")
+
+	assert.Equal(t, http.StatusNotModified, code, string(text))
+	assert.Equal(t, tag, answer.Get("ETag"))
+
+	// the server counts a command when its own goroutine has read it, which can be after the answer
+	return assert.Eventually(t, func() bool { return len(store.held) >= 4 }, bound, time.Millisecond,
+		"the store read the lookups of the repeat request")
 }

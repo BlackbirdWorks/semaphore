@@ -76,7 +76,10 @@ func TestRuntime_PipelineFromYAML(t *testing.T) {
 	}{
 		{
 			name: "batches respect maxBytes", wantEvents: count, wantMaxFile: 3 * size, wantMinFiles: 4,
-			settings: "maxBytes: \"" + sizeText(3*size) + "\"",
+			// block: the queue of the exporter holds 2 x maxBytes (6 events), and the flush that drains it runs beside
+			// the 12 collects. The default policy drops the newest event of a collect that outruns the flush (one
+			// event of 12 on a loaded machine), which is what it is for but not what this row checks.
+			settings: "overflowPolicy: block, maxBytes: \"" + sizeText(3*size) + "\"",
 		},
 		{
 			name: "reload that removes the exporter drains it", reload: true, wantEvents: count,
