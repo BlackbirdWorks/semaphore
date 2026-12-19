@@ -40,8 +40,8 @@ func TestEvaluate_ScheduledTrackEventsAndVersion(t *testing.T) {
 				Version:     new("v1"),
 				TrackEvents: new(true),
 				Scheduled: &[]flagdef.ScheduledStep{{
-					Date:         flagspec.UTCPtr(tt.stepAt),
-					InternalFlag: flagdef.InternalFlag{TrackEvents: new(false), Version: new("v2")},
+					Date:        flagspec.UTCPtr(tt.stepAt),
+					TrackEvents: new(false), Version: new("v2"),
 				}},
 			}
 			require.NoError(t, flg.IsValid(svc))

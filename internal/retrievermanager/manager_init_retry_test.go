@@ -122,7 +122,8 @@ func TestManagerInit_RetrieverInitFailure(t *testing.T) {
 
 			flags, err := mgr.GetFlagsFromCache(t.Context())
 			require.NoError(t, err)
-			assert.Equal(t, tt.wantFlagInit, len(flags) > 0, "the persistent file serves the flags until the retriever is up")
+			// the persistent file serves the flags until the retriever is up
+			assert.Equal(t, tt.wantFlagInit, len(flags) > 0)
 
 			// the polling runs: a tick initializes the retriever again, then reads it
 			assert.Len(t, ticker.asked(), 1)
@@ -145,7 +146,8 @@ func TestManager_ForceRefresh_SerializesInitRetries(t *testing.T) {
 
 	gate := make(chan struct{})
 	r := newLateRetriever(gate)
-	mgr := newErrorManager(r, retrievermanager.ManagerConfig{FileFormat: protocol.FormatJSON, StartWithRetrieverError: true})
+	conf := retrievermanager.ManagerConfig{FileFormat: protocol.FormatJSON, StartWithRetrieverError: true}
+	mgr := newErrorManager(r, conf)
 
 	require.NoError(t, mgr.Init(t.Context()))
 

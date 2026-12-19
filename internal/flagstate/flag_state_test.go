@@ -8,7 +8,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
-
 	"github.com/blackbirdworks/semaphore/internal/flagstate"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
@@ -165,8 +164,8 @@ func TestFromFlagEvaluationAt_ScheduledTrackEvents(t *testing.T) {
 	future := time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC)
 
 	tests := []struct {
-		name            string
 		stepAt          time.Time
+		name            string
 		wantTrackEvents bool
 	}{
 		{name: "due step turns trackEvents off", stepAt: past, wantTrackEvents: false},
@@ -183,8 +182,8 @@ func TestFromFlagEvaluationAt_ScheduledTrackEvents(t *testing.T) {
 				DefaultRule: &flagdef.Rule{VariationResult: new("on")},
 				TrackEvents: new(true),
 				Scheduled: &[]flagdef.ScheduledStep{{
-					Date:         flagspec.UTCPtr(tt.stepAt),
-					InternalFlag: flagdef.InternalFlag{TrackEvents: new(false)},
+					Date:        flagspec.UTCPtr(tt.stepAt),
+					TrackEvents: new(false),
 				}},
 			}
 			require.NoError(t, flg.IsValid(svc))

@@ -26,12 +26,12 @@ type ResolutionDetails struct {
 	ErrorCode ErrorCode
 	// ErrorMessage gives more information about the error
 	ErrorMessage string
-	// SegmentStatus is the health of the segment lookups of the evaluation, StatusNone when no rule looked a
-	// segment up. A value that depended on a segment lookup is never Cacheable.
-	SegmentStatus segment.Status
 	// Version is the version of the flag that answered, after the scheduled steps that are due were applied. It is
 	// valid only when VersionSet is true.
 	Version string
+	// SegmentStatus is the health of the segment lookups of the evaluation, StatusNone when no rule looked a
+	// segment up. A value that depended on a segment lookup is never Cacheable.
+	SegmentStatus segment.Status
 	// Cacheable is set to true if an SDK/provider can cache the value locally.
 	Cacheable bool
 	// TrackEvents is the trackEvents setting of the flag that answered, after the scheduled steps that are due were

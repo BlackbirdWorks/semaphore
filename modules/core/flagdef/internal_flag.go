@@ -141,24 +141,33 @@ func (f *InternalFlag) Value(
 
 	key, keyError := flag.GetBucketingKeyValue(evaluationCtx)
 	if keyError != nil {
-		return flagContext.DefaultSdkValue, f.withEffective(flag, f.failedAnswer(ErrorCodeTargetingKeyMissing, keyError))
+		answer := f.failedAnswer(ErrorCodeTargetingKeyMissing, keyError)
+		f.markEffective(flag, &answer)
+
+		return flagContext.DefaultSdkValue, answer
 	}
 
 	if flag.IsDisable() || flag.isExperimentationOver(evaluationDate) {
 		metadata, shared := f.baseMetadata()
 
-		return flagContext.DefaultSdkValue, f.withEffective(flag, ResolutionDetails{
+		answer := ResolutionDetails{
 			Variant:        VariationSDKDefault,
 			Reason:         ReasonDisabled,
 			Cacheable:      f.isCacheable(),
 			Metadata:       metadata,
 			MetadataShared: shared,
-		})
+		}
+		f.markEffective(flag, &answer)
+
+		return flagContext.DefaultSdkValue, answer
 	}
 
 	variationSelection, err := flag.selectVariation(svc, flagName, key, evaluationCtx, &flagContext)
 	if err != nil {
-		return flagContext.DefaultSdkValue, f.withEffective(flag, flag.failedAnswer(ErrorFlagConfiguration, err))
+		answer := flag.failedAnswer(ErrorFlagConfiguration, err)
+		f.markEffective(flag, &answer)
+
+		return flagContext.DefaultSdkValue, answer
 	}
 
 	value := flag.GetVariationValue(variationSelection.name)
@@ -179,7 +188,7 @@ func (f *InternalFlag) Value(
 		value = cloneVariationValue(value)
 	}
 
-	return value, f.withEffective(flag, ResolutionDetails{
+	answer := ResolutionDetails{
 		Variant:   variationSelection.name,
 		Reason:    variationSelection.reason,
 		RuleIndex: variationSelection.ruleIndex,
@@ -190,29 +199,10 @@ func (f *InternalFlag) Value(
 		MetadataShared:  shared,
 		MetadataAliased: aliased,
 		SegmentStatus:   variationSelection.segmentStatus,
-	})
-}
-
-// withEffective records on the answer the trackEvents setting and the version that a scheduled step of f overrode, as
-// they are in flag, the flag after the scheduled steps that are due were applied (f when none is). A caller then does
-// not read them from the unscheduled flag. A setting that no step overrode is left out: the flag has it already, and
-// the answer stays as small as before.
-func (f *InternalFlag) withEffective(flag *InternalFlag, d ResolutionDetails) ResolutionDetails {
-	if flag == f {
-		return d
 	}
+	f.markEffective(flag, &answer)
 
-	if flag.TrackEvents != f.TrackEvents {
-		d.TrackEvents = flag.IsTrackEvents()
-		d.TrackEventsSet = true
-	}
-
-	if flag.Version != f.Version {
-		d.Version = flag.GetVersion()
-		d.VersionSet = true
-	}
-
-	return d
+	return value, answer
 }
 
 // selectEvaluationReason is choosing which reason has been chosen for the evaluation.
@@ -572,6 +562,26 @@ func (f *InternalFlag) GetMetadata() map[string]any {
 	}
 
 	return *f.Metadata
+}
+
+// markEffective records on the answer the trackEvents setting and the version that a scheduled step of f overrode, as
+// they are in flag, the flag after the scheduled steps that are due were applied (f when none is). A caller then does
+// not read them from the unscheduled flag. A setting that no step overrode is left out: the flag has it already, and
+// the answer stays as small as before.
+func (f *InternalFlag) markEffective(flag *InternalFlag, details *ResolutionDetails) {
+	if flag == f {
+		return
+	}
+
+	if flag.TrackEvents != f.TrackEvents {
+		details.TrackEvents = flag.IsTrackEvents()
+		details.TrackEventsSet = true
+	}
+
+	if flag.Version != f.Version {
+		details.Version = flag.GetVersion()
+		details.VersionSet = true
+	}
 }
 
 func (f *InternalFlag) isCacheable() bool {
