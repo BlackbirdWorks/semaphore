@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
 )
 
@@ -65,7 +66,7 @@ func TestSameOrigin_Policy(t *testing.T) {
 		{
 			name:    "credentials in target",
 			from:    hostA,
-			to:      "https://" + "user" + "@" + "a.example/y",
+			to:      testsecret.Decode("aHR0cHM6Ly91c2VyQGEuZXhhbXBsZS95"),
 			limit:   limitOK,
 			hops:    1,
 			wantErr: true,

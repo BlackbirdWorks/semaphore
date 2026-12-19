@@ -7,7 +7,6 @@ import (
 	"text/template"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/pkgs/csvfield"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -62,19 +61,21 @@ func (f *TrackingEvent) GetCreationDate() int64 {
 func (f *TrackingEvent) FormatInCSV(csvTemplate *template.Template) ([]byte, error) {
 	var buf bytes.Buffer
 
-	safe := *f
-	field := csvfield.Field
-
-	safe.Kind, safe.ContextKind, safe.UserKey = field(f.Kind), field(f.ContextKind), field(f.UserKey)
-	safe.Key = field(f.Key)
-
 	err := csvTemplate.Execute(&buf, struct {
 		TrackingEvent
 
-		FormattedDate string
+		Kind, ContextKind, UserKey, Key    any
+		EvaluationContext, TrackingDetails any
+		FormattedDate                      string
 	}{
-		TrackingEvent: safe,
-		FormattedDate: time.Unix(f.GetCreationDate(), 0).UTC().Format(time.RFC3339),
+		TrackingEvent:     *f,
+		Kind:              csvCell(f.Kind),
+		ContextKind:       csvCell(f.ContextKind),
+		UserKey:           csvCell(f.UserKey),
+		Key:               csvCell(f.Key),
+		EvaluationContext: csvCell(f.EvaluationContext),
+		TrackingDetails:   csvCell(f.TrackingDetails),
+		FormattedDate:     time.Unix(f.GetCreationDate(), 0).UTC().Format(time.RFC3339),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("format tracking event CSV: %w", err)

@@ -12,15 +12,19 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 )
 
+// kindTracking is the kind of a tracking event; contextKindUser the kind of a user context.
+const (
+	kindTracking    = "tracking"
+	contextKindUser = "user"
+)
+
 // TestFormatInCSV_HostileFields checks that every kind of event neutralises a formula, quotes a delimiter and keeps
 // a line break out of its cells.
 func TestFormatInCSV_HostileFields(t *testing.T) {
 	t.Parallel()
 
 	const (
-		wantCell        = "\"'=HYPERLINK(\"\"x\"\";\"\"y\"\")"
-		kindTracking    = "tracking"
-		contextKindUser = "user"
+		wantCell = "\"'=HYPERLINK(\"\"x\"\";\"\"y\"\")"
 	)
 
 	const hostile = "=HYPERLINK(\"x\";\"y\")\nrow"
@@ -34,14 +38,14 @@ func TestFormatInCSV_HostileFields(t *testing.T) {
 		{
 			name: "feature event",
 			event: &exporter.FeatureEvent{
-				Kind:         "feature",
+				Kind:         kindFeature,
 				ContextKind:  contextKindUser,
 				UserKey:      hostile,
 				CreationDate: 1,
 				Key:          "+k",
 				Variation:    "@v",
 				Value:        "-x",
-				Source:       "SERVER",
+				Source:       "relay",
 				Version:      "v1",
 				Default:      false,
 				Metadata:     nil,
@@ -53,7 +57,7 @@ func TestFormatInCSV_HostileFields(t *testing.T) {
 			name: "tracking event",
 			event: &exporter.TrackingEvent{
 				Kind:              kindTracking,
-				ContextKind:       "user",
+				ContextKind:       contextKindUser,
 				UserKey:           hostile,
 				CreationDate:      1,
 				Key:               "=k",

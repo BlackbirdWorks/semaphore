@@ -60,7 +60,7 @@ func TestEvents_FormatInJSON_Golden(t *testing.T) {
 		{
 			name: "tracking_values",
 			format: (&exporter.TrackingEvent{
-				Kind: "tracking", ContextKind: "user", UserKey: "u", CreationDate: 2, Key: "<k>",
+				Kind: kindTracking, ContextKind: contextKindUser, UserKey: "u", CreationDate: 2, Key: "<k>",
 				EvaluationContext: map[string]any{"z": "&", "a": nil, "m": map[string]any{"y": 1, "x": 2}},
 				TrackingDetails:   exporter.TrackingEventDetails{"b": []int{}, "a": 1.5},
 			}).FormatInJSON,
