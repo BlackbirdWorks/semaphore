@@ -65,8 +65,9 @@ func readBackRows() []readBackRow {
 	return []readBackRow{
 		{
 			name: "members written are read back, normalised", seed: []string{" Alice ", "BOB"},
-			wantMembers: []string{readBackAlice, readBackBob}, wantFound: []string{readBackAlice, "  ALICE ", readBackBob},
-			wantAbsent: []string{"carol"},
+			wantMembers: []string{readBackAlice, readBackBob},
+			wantFound:   []string{readBackAlice, "  ALICE ", readBackBob},
+			wantAbsent:  []string{"carol"},
 		},
 		{
 			name: "a removed member is absent", seed: []string{readBackAlice, readBackBob}, remove: []string{readBackBob},
