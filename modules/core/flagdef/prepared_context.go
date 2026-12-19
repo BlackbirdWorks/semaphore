@@ -45,6 +45,8 @@ type PreparedContext struct {
 	// json is the JSON form of attrs for the JsonLogic queries, made at the first use. A write makes a new snapshot,
 	// which has its own: this one only ever belongs to the attributes of base.
 	json jsonDataMemo
+	// keyBox is the targeting key as a value of any, shared by the flags of the request that read it.
+	keyBox parser.KeyBox
 	// writing serialises the writers.
 	writing sync.Mutex
 	once    sync.Once
@@ -193,11 +195,9 @@ func (p *PreparedContext) Fork() *PreparedContext {
 		forked.over.Store(&overlayContext{
 			base: current.base, custom: current.custom, anonymous: current.anonymous, protected: current.protected,
 		})
-	} else {
-		// the map of the base, not of the value: a write that lands after the read above is not part of this fork
-		forked.attrs = p.baseAttributes()
-		forked.once.Do(func() {})
 	}
+	// with no write, the fork builds its map of the base when a query asks for it: the base is immutable, so it is
+	// the map that p holds, and a write that lands on p after the read above is not part of this fork
 
 	return forked
 }
@@ -251,7 +251,16 @@ func (p *PreparedContext) baseAttributes() map[string]any {
 // querySource is the attribute source of the queries over the map of this value, shared by every flag of the request
 // while nothing was written to it.
 func (p *PreparedContext) querySource() parser.Source {
-	return parser.MapSource(p.attributes())
+	if over := p.over.Load(); over != nil {
+		return parser.Source{
+			Attrs: over.custom, Key: over.GetKey(), Anonymous: over.IsAnonymous(), Reserved: true, Box: &p.keyBox,
+		}
+	}
+
+	return parser.Source{
+		Attrs: p.base.GetCustom(), Key: p.base.GetKey(), Anonymous: p.base.IsAnonymous(), Reserved: true,
+		Box: &p.keyBox,
+	}
 }
 
 // jsonData is the attribute map of the queries in its JSON form, as the JsonLogic queries read it: made once for the
@@ -259,8 +268,8 @@ func (p *PreparedContext) querySource() parser.Source {
 // its own). It is false when the attributes have values that only a real JSON round trip can read.
 func (p *PreparedContext) jsonData() (any, bool) {
 	if over := p.over.Load(); over != nil {
-		return over.json.get(over.attributes)
+		return over.json.getFrom(over.custom, over.GetKey(), over.IsAnonymous())
 	}
 
-	return p.json.get(p.baseAttributes)
+	return p.json.getFrom(p.base.GetCustom(), p.base.GetKey(), p.base.IsAnonymous())
 }
