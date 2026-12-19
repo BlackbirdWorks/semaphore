@@ -7,7 +7,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
 )
 
 // RefreshFlagSet looks at the places of one flag set only, not at the places of the other flag sets.

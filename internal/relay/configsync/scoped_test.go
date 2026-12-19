@@ -18,13 +18,13 @@ const concurrentCallers = 100
 // scopedRefresher records the flag sets it was asked to check. A flag set in fail answers with an error, and one in
 // hold waits for release first.
 type scopedRefresher struct {
-	mu       sync.Mutex
 	asked    map[string]int
 	fail     map[string]bool
 	hold     map[string]chan struct{}
 	entered  chan string
 	release  chan struct{}
 	failures error
+	mu       sync.Mutex
 }
 
 func newScopedRefresher() *scopedRefresher {
@@ -34,7 +34,7 @@ func newScopedRefresher() *scopedRefresher {
 	}
 }
 
-func (s *scopedRefresher) Refresh(context.Context) (service.RefreshOutcome, error) {
+func (*scopedRefresher) Refresh(context.Context) (service.RefreshOutcome, error) {
 	return service.RefreshOutcome{}, nil
 }
 

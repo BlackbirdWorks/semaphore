@@ -660,7 +660,8 @@ func behind(flagset service.FlagSet, target configsync.Target) bool {
 	return versioned != nil && target.Behind(versioned)
 }
 
-// checkFlagSources makes the relay check the flag sources of the caller's flag set, bounded (see [configsync.Wait]) and rate limited (see
+// checkFlagSources makes the relay check the flag sources of the caller's flag set, bounded (see [configsync.Wait])
+// and rate limited (see
 // [configsync.MinInterval]), and reports whether it waited for a check. Whatever the check finds, the request is
 // answered with the flag set the relay serves afterwards: never an error.
 func (h *EvaluateCtrl) checkFlagSources(ctx context.Context, flagset service.FlagSet) bool {

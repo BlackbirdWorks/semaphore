@@ -221,16 +221,20 @@ func (a *Adapter) AdminKeyExists(apiKey string) bool {
 
 // Refresh looks at the sources now, through the loop of the schedule.
 func (a *Adapter) Refresh(ctx context.Context) (service.RefreshOutcome, error) {
-	return outcomeOf(a.refresh(ctx))
+	result, err := a.refresh(ctx)
+
+	return outcomeOf(&result, err)
 }
 
 // RefreshFlagSet looks at the sources of the flag set now (the public flag set is [flagruntime.PublicName]), through
 // the loop of the schedule: the sources of other flag sets are left as they are.
 func (a *Adapter) RefreshFlagSet(ctx context.Context, flagSet string) (service.RefreshOutcome, error) {
-	return outcomeOf(a.refreshSet(ctx, flagSet))
+	result, err := a.refreshSet(ctx, flagSet)
+
+	return outcomeOf(&result, err)
 }
 
-func outcomeOf(result relaycore.RefreshResult, err error) (service.RefreshOutcome, error) {
+func outcomeOf(result *relaycore.RefreshResult, err error) (service.RefreshOutcome, error) {
 	if err != nil {
 		if errors.Is(err, service.ErrNotPolling) {
 			return service.RefreshOutcome{}, fmt.Errorf("%w: %w", service.ErrNotPolling, err)

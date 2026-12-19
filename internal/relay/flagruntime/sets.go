@@ -235,7 +235,8 @@ func (st *stage) buildSet(spec *setSpec, notes []Problem) *setState {
 	return &setState{
 		spec: spec, fs: fset, inputs: inputs, segInputs: segInputs, notes: notes,
 		status: &FlagSetStatus{
-			Name: spec.name, State: phase, Sources: spec.sources, Problems: sum.problems, Flags: len(flags), Doc: spec.doc,
+			Name: spec.name, State: phase, Sources: spec.sources, Problems: sum.problems, Flags: len(flags),
+			Doc:     spec.doc,
 			APIKeys: len(spec.keys), Rejected: sum.rejected, Segments: withUnresolved(segments.counts(), fset.uses),
 		},
 	}

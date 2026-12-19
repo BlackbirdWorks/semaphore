@@ -39,7 +39,7 @@ type RefreshResult struct {
 // generation the pass left: what the relay serves is known when it returns. Calls that arrive together share one pass,
 // and ctx bounds both waits.
 func (c *Core) Refresh(ctx context.Context) (RefreshResult, error) {
-	return c.refresh(ctx, nil)
+	return c.refreshPlaces(ctx, nil)
 }
 
 // RefreshFlagSet is [Core.Refresh] for one flag set ([flagruntime.PublicName] for the one that serves without a key):
@@ -56,10 +56,10 @@ func (c *Core) RefreshFlagSet(ctx context.Context, flagSet string) (RefreshResul
 		}
 	}
 
-	return c.refresh(ctx, files)
+	return c.refreshPlaces(ctx, files)
 }
 
-func (c *Core) refresh(ctx context.Context, files []flagsource.Ref) (RefreshResult, error) {
+func (c *Core) refreshPlaces(ctx context.Context, files []flagsource.Ref) (RefreshResult, error) {
 	c.mu.Lock()
 	running := c.phase == phaseRunning
 	c.mu.Unlock()

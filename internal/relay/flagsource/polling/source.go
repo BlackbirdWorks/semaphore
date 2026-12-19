@@ -211,13 +211,15 @@ func (s *Source) NudgeConnection(connection string) bool {
 // lanes of Run, as it always did. It waits for the sources that exist when it is called: the lanes are made by
 // [Source.Run] only, so a source that [Source.SetSources] just added is read by the next pass ([Source.Nudge]), and a
 // Refresh at once may return before it.
-func (s *Source) Refresh(ctx context.Context) error { return s.refresh(ctx, nil) }
+func (s *Source) Refresh(ctx context.Context) error { return s.refreshPlaces(ctx, nil) }
 
 // RefreshFiles is [Source.Refresh] for the places that hold the flag set files: it runs a pass of the places that
 // contain one of the files, and no other. A place that is shared by several of the files has one pass. Where no place
 // contains any of the files (a flag set that no running place lists), or none is given, it is a [Source.Refresh] of
 // every place.
-func (s *Source) RefreshFiles(ctx context.Context, files []flagsource.Ref) error { return s.refresh(ctx, files) }
+func (s *Source) RefreshFiles(ctx context.Context, files []flagsource.Ref) error {
+	return s.refreshPlaces(ctx, files)
+}
 
 // holding are the lanes that contain one of the files, in the order of lanes; all of them when none does.
 func holding(lanes []*lane, files []flagsource.Ref) []*lane {
@@ -238,63 +240,6 @@ func holding(lanes []*lane, files []flagsource.Ref) []*lane {
 	}
 
 	return out
-}
-
-func (s *Source) refresh(ctx context.Context, files []flagsource.Ref) error {
-	// the call is made under the lock that a pass takes when it starts: the pass that starts after it is the one that
-	// answers it, and the one that started before it is not mistaken for it
-	s.mu.Lock()
-	targets := holding(s.targets(), files)
-	need := make([]uint64, len(targets))
-
-	for i, one := range targets {
-		need[i] = one.started + 1
-
-		one.wakeFor(ctx)
-	}
-
-	ready := s.lanesUp
-	idle := len(s.lanes) == 0
-	s.mu.Unlock()
-
-	if idle {
-		// no lane runs: the lane of Poll answers, or the lanes that Run makes (their first pass)
-		lanes, err := s.whole.waitEndedOrLanes(ctx, need[0], ready)
-		if !lanes {
-			return err
-		}
-
-		s.mu.Lock()
-		targets = holding(s.sortedLanes(), files)
-		s.mu.Unlock()
-
-		if len(targets) == 0 {
-			// Run made its lanes and stopped before this call looked at them
-			return ErrStopped
-		}
-
-		need = slices.Repeat([]uint64{1}, len(targets))
-	}
-
-	var first error
-
-	for i, one := range targets {
-		err := one.waitEnded(ctx, need[i])
-		if ctx.Err() != nil {
-			return fmt.Errorf("polling: refresh: %w", context.Cause(ctx))
-		}
-
-		if one.isRetired() {
-			// its place is not looked at any more: what its last pass said is no answer to the call
-			continue
-		}
-
-		if err != nil && first == nil {
-			first = err
-		}
-	}
-
-	return first
 }
 
 // resultOf is the error of the pass with the number, which has ended; the lock is held. A pass that is too old to be
@@ -591,6 +536,63 @@ const defaultLaneKey = "$default"
 // that wraps [ErrPass].
 func (s *Source) Poll(ctx context.Context, out chan<- flagsource.Event) error {
 	return s.whole.runPass(ctx, &direct{out: out})
+}
+
+func (s *Source) refreshPlaces(ctx context.Context, files []flagsource.Ref) error {
+	// the call is made under the lock that a pass takes when it starts: the pass that starts after it is the one that
+	// answers it, and the one that started before it is not mistaken for it
+	s.mu.Lock()
+	targets := holding(s.targets(), files)
+	need := make([]uint64, len(targets))
+
+	for i, one := range targets {
+		need[i] = one.started + 1
+
+		one.wakeFor(ctx)
+	}
+
+	ready := s.lanesUp
+	idle := len(s.lanes) == 0
+	s.mu.Unlock()
+
+	if idle {
+		// no lane runs: the lane of Poll answers, or the lanes that Run makes (their first pass)
+		lanes, err := s.whole.waitEndedOrLanes(ctx, need[0], ready)
+		if !lanes {
+			return err
+		}
+
+		s.mu.Lock()
+		targets = holding(s.sortedLanes(), files)
+		s.mu.Unlock()
+
+		if len(targets) == 0 {
+			// Run made its lanes and stopped before this call looked at them
+			return ErrStopped
+		}
+
+		need = slices.Repeat([]uint64{1}, len(targets))
+	}
+
+	var first error
+
+	for i, one := range targets {
+		err := one.waitEnded(ctx, need[i])
+		if ctx.Err() != nil {
+			return fmt.Errorf("polling: refresh: %w", context.Cause(ctx))
+		}
+
+		if one.isRetired() {
+			// its place is not looked at any more: what its last pass said is no answer to the call
+			continue
+		}
+
+		if err != nil && first == nil {
+			first = err
+		}
+	}
+
+	return first
 }
 
 // reshaped tells [Source.Run] that the places to look at changed.

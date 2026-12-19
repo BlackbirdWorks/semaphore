@@ -28,7 +28,8 @@ const (
 	Wait = 2 * time.Second
 	// MinInterval is the shortest time between two checks of the flag sources of one flag set that requests start: a
 	// client that names a configuration that never comes (a made-up value) costs the flag sources of its flag set one
-	// check per interval, however many requests it sends, and the sources of other flag sets none. A request that arrives while a check runs waits for that check.
+	// check per interval, however many requests it sends, and the sources of other flag sets none. A request that
+	// arrives while a check runs waits for that check.
 	MinInterval = time.Second
 
 	// QueryETag is the query parameter of the OFREP bulk evaluation that carries the etag of the change notification.
@@ -343,7 +344,9 @@ func (g *Gate) check(ctx context.Context, next job) {
 	// a panic of the refresher is a failed check: the requests that wait are told, and answer with what the relay has
 	var err error
 
-	panicErr := panicguard.Call(ctx, "flag source check", func() { _, err = next.refresher.RefreshFlagSet(ctx, next.flagSet) })
+	panicErr := panicguard.Call(ctx, "flag source check", func() {
+		_, err = next.refresher.RefreshFlagSet(ctx, next.flagSet)
+	})
 	if panicErr != nil {
 		err = panicErr
 	}
@@ -412,14 +415,14 @@ func (g *Gate) join(flagSet string) (*round, time.Duration) {
 		return one.next, max(one.next.at.Sub(now), 0)
 	}
 
-	at := now
+	slotAt := now
 	if one.started && one.last.Add(g.interval).After(now) {
-		at = one.last.Add(g.interval)
+		slotAt = one.last.Add(g.interval)
 	}
 
-	one.next = &round{at: at, done: make(chan struct{})}
+	one.next = &round{at: slotAt, done: make(chan struct{})}
 
-	return one.next, at.Sub(now)
+	return one.next, slotAt.Sub(now)
 }
 
 // claim queues the check of the round, unless another request did: it is one step under the mutex, so a request that
