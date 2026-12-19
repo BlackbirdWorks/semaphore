@@ -1,52 +1,36 @@
 package stream
 
-// fifoMinSize is the size of the ring of a queue at its first push.
-const fifoMinSize = 8
+// runqCompact is the number of served entries after which a queue is moved to the front of its array.
+const runqCompact = 1024
 
-// fifo is a first-in first-out queue over a ring: the slots that pop frees are used by the pushes that follow, so a
-// queue that is served as fast as it is filled stays small, and no entry is copied for each pop. The ring doubles when
-// it is full.
+// fifo is a first-in first-out queue over a slice: pop moves a head index, so no entry is copied for each pop. The
+// slice is reused when the queue empties, and compacted now and then when it never does.
 type fifo[T any] struct {
-	ring []T
-	head int
-	size int
+	items []T
+	head  int
 }
 
-func (f *fifo[T]) len() int { return f.size }
+func (f *fifo[T]) len() int { return len(f.items) - f.head }
 
-func (f *fifo[T]) push(item T) {
-	if f.size == len(f.ring) {
-		f.grow()
-	}
-
-	f.ring[(f.head+f.size)&(len(f.ring)-1)] = item
-	f.size++
-}
-
-// grow doubles the ring and puts the entries in order at its front. The length of the ring stays a power of two, so the
-// index wraps with a mask.
-func (f *fifo[T]) grow() {
-	next := make([]T, max(fifoMinSize, 2*len(f.ring)))
-
-	copied := copy(next, f.ring[f.head:])
-	copy(next[copied:], f.ring[:f.head])
-
-	f.ring = next
-	f.head = 0
-}
+func (f *fifo[T]) push(item T) { f.items = append(f.items, item) }
 
 // front is the oldest entry; the queue must not be empty.
-func (f *fifo[T]) front() *T { return &f.ring[f.head] }
+func (f *fifo[T]) front() *T { return &f.items[f.head] }
 
 // drop removes the oldest entry; the queue must not be empty.
 func (f *fifo[T]) drop() {
 	var zero T
 
-	f.ring[f.head] = zero
-	f.head = (f.head + 1) & (len(f.ring) - 1)
-	f.size--
+	f.items[f.head] = zero
+	f.head++
 
-	if f.size == 0 {
+	switch {
+	case f.head == len(f.items):
+		f.items = f.items[:0]
+		f.head = 0
+	case f.head >= runqCompact && f.head*2 >= len(f.items):
+		// under a steady load the queue is never empty: move what is left to the front now and then
+		f.items = f.items[:copy(f.items, f.items[f.head:])]
 		f.head = 0
 	}
 }
