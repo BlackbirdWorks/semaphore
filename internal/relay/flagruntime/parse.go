@@ -4,7 +4,6 @@ import (
 	"crypto/sha256"
 	jsonv2 "encoding/json/v2"
 	"fmt"
-	"hash/fnv"
 	"maps"
 	"slices"
 	"strings"
@@ -216,14 +215,12 @@ func parseDoc(obj *Object) *parsedDoc {
 // no JSON encoding (for example a NaN in its metadata) gets a hash of the checksum of its object and of its key:
 // it may report a change that is not one, and never misses a change.
 func contentHash(fl *flagdef.InternalFlag, checksum, key string) (uint64, bool) {
-	sum := fnv.New64a()
-
-	// the encoding goes straight into the hash: no buffer holds it
-	if err := jsonv2.MarshalWrite(sum, fl, jsonkit.Wire()); err != nil {
+	data, err := jsonv2.Marshal(fl, jsonkit.Wire())
+	if err != nil {
 		return mixString(mixString(fnvOffset, checksum), key), false
 	}
 
-	return sum.Sum64(), true
+	return hashBytes(data), true
 }
 
 // yamlFormat tells whether a flags object is read as YAML by both readers of the flag file.
