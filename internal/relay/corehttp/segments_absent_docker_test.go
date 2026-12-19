@@ -171,6 +171,6 @@ func awaitEval2(t *testing.T, rig *v2, flag string, want func(evalBody) bool, ms
 			return
 		}
 
-		assert.True(collect, want(got), "%s: last answer %+v", msg, got)
+		assert.True(collect, want(got), "%s: last answer %+v resolver %+v info %+v", msg, got, rig.core.Status().Segments.Resolver, infoOf(t, rig).SegmentStores)
 	}, eventually, poll, msg)
 }
