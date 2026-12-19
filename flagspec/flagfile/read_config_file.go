@@ -215,12 +215,12 @@ func ParseConfig(data []byte, configFormat string) (map[string]dto.DTO, error) {
 	return flags, nil
 }
 
-// ServingProblem is why the relay would refuse a JSON or YAML flag file that the engine's own validation accepts: an
-// integer above the int64 range as a variation value. The loader of the relay reads the file with
-// [flagspec.UnmarshalFlags] and checks the value types with the check that [flagspec.ValidateFlags] runs; this calls
-// it ([flagspec.ValidateVariationValues]) and no other check. A file that does not decode is left to [ParseConfig],
-// which says why, and a TOML file that holds such an integer does not decode. The result is nil when the loader
-// accepts the values.
+// ServingProblem is why the relay would refuse a JSON or YAML flag file that [ParseConfig] and the engine's own
+// validation accept. The loader of the relay reads the file with [flagspec.UnmarshalFlags] (the strict reader of the
+// document format) and then runs [flagspec.ValidateFlags] on what it read; this runs the same two, and returns the
+// failure of either one as it is: a file that the strict reader cannot read is a problem, never "nothing to report".
+// A TOML file is not read by the strict reader (the relay decodes it with [ParseConfig] and checks its keys, which
+// the callers do), so its result is nil. The result is nil when the loader accepts the file.
 func ServingProblem(data []byte, configFormat string) error {
 	format := strings.ToLower(configFormat)
 	if format == formatTOML {
@@ -232,11 +232,13 @@ func ServingProblem(data []byte, configFormat string) error {
 	}
 
 	flags, _, err := flagspec.UnmarshalFlags(data, format)
-	if err == nil {
-		err = flagspec.ValidateVariationValues(flags)
-		if err != nil {
-			return fmt.Errorf("the relay refuses the file: %w", err)
-		}
+	if err != nil {
+		return fmt.Errorf("the relay refuses the file: %w", err)
+	}
+
+	err = flagspec.ValidateFlags(flags)
+	if err != nil {
+		return fmt.Errorf("the relay refuses the file: %w", err)
 	}
 
 	return nil

@@ -289,12 +289,12 @@ Cache-Control:
 ==== validate_wrong_case
 POST /admin/v1/flags/validate
 body sent: "{\"f\":{\"Variations\":{\"v\":1},\"DefaultRule\":{\"Variation\":\"v\"}}}"
-status: 200
+status: 422
 Content-Type: application/json
 Etag: 
 Cache-Control: 
 
-{"version":"","errors":[],"valid":true}
+{"version":"","errors":[{"flag":"f","message":"the relay refuses the file: flagspec: invalid document: f.variations: is required; f.defaultRule: is required"}],"valid":false}
 
 ==== validate_duplicate_keys
 POST /admin/v1/flags/validate
