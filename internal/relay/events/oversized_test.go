@@ -64,7 +64,9 @@ func TestDispatcher_Collect_Oversized(t *testing.T) {
 			event: feature(func(e *exporter.FeatureEvent) { e.Value = strings.Repeat("v", 100000) })},
 		{name: "flag value nested five levels with 200 keys", wantAccepted: true,
 			event: feature(func(e *exporter.FeatureEvent) {
-				e.Value = map[string]any{"a": map[string]any{"b": map[string]any{"c": map[string]any{"d": manyKeys(200)}}}}
+				e.Value = map[string]any{
+					"a": map[string]any{"b": map[string]any{"c": map[string]any{"d": manyKeys(200)}}},
+				}
 			})},
 		{name: "variation name of 2,000", wantAccepted: true,
 			event: feature(func(e *exporter.FeatureEvent) { e.Variation = strings.Repeat("v", 2000) })},
@@ -143,7 +145,11 @@ func TestDispatcher_Status_QueuedBytes(t *testing.T) {
 	assert.Equal(t, uint64(12345), status.Exporters[0].QueuedBytes)
 
 	metrics := gather(t, disp)
-	assert.Equal(t, 12345, find(t, metrics["semaphore_exporter_queued_bytes"], map[string]string{"exporter": "a"}).value)
+	assert.Equal(
+		t,
+		12345,
+		find(t, metrics["semaphore_exporter_queued_bytes"], map[string]string{labelExporter: "a"}).value,
+	)
 
 	fac.of("a", 0).queuedBytes.Store(0)
 	assert.Zero(t, disp.Status().Exporters[0].QueuedBytes)

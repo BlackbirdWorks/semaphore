@@ -60,7 +60,8 @@ func mapSize(entries map[string]any) int {
 	return size
 }
 
-// valueSize is the size of a value of a bounded field of an event (the metadata, the context, the details). It walks the maps and lists the way [WithinBounds] does, to the same
+// valueSize is the size of a value of a bounded field of an event (the metadata, the context, the details). It
+// walks the maps and lists the way [WithinBounds] does, to the same
 // depth: a nested value deeper than that counts as a constant (such an event is dropped before it is queued).
 func valueSize(value any) int {
 	return nestedSize(value, MaxEventNesting)

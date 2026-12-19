@@ -34,13 +34,13 @@ const (
 type Collector struct {
 	source StatusReader
 
-	queueCapacity, queueLength, accepted, dropped              *prometheus.Desc
+	queueCapacity, queueLength, accepted, dropped                           *prometheus.Desc
 	queued, queuedBytes, waiting, handed, exported, exporterDrops, failures *prometheus.Desc
-	flushTime                                                  *prometheus.Desc
-	exporterState, notifierQueued, notifierTotal               *prometheus.Desc
-	exporterReadOnly                                           *prometheus.Desc
-	exporterUsageLost                                          *prometheus.Desc
-	usageRecords, usagePending                                 *prometheus.Desc
+	flushTime                                                               *prometheus.Desc
+	exporterState, notifierQueued, notifierTotal                            *prometheus.Desc
+	exporterReadOnly                                                        *prometheus.Desc
+	exporterUsageLost                                                       *prometheus.Desc
+	usageRecords, usagePending                                              *prometheus.Desc
 }
 
 // NewCollector returns the collector of the status of source.
@@ -61,7 +61,7 @@ func NewCollector(source StatusReader) *Collector {
 			"Events dropped before they reached an exporter, by reason.",
 			[]string{"reason"},
 		),
-		queued: desc(metricQueued, "Events handed to the exporter and not yet exported or dropped.", exp),
+		queued:      desc(metricQueued, "Events handed to the exporter and not yet exported or dropped.", exp),
 		queuedBytes: desc(metricQueuedBytes, "Size of the events in the queue of the exporter (its byte budget).", exp),
 		waiting: desc(
 			metricWaiting,
@@ -108,7 +108,8 @@ func NewCollector(source StatusReader) *Collector {
 // Describe implements [prometheus.Collector].
 func (c *Collector) Describe(out chan<- *prometheus.Desc) {
 	for _, descriptor := range []*prometheus.Desc{
-		c.queueCapacity, c.queueLength, c.accepted, c.dropped, c.queued, c.queuedBytes, c.waiting, c.handed, c.exported, c.exporterDrops,
+		c.queueCapacity, c.queueLength, c.accepted, c.dropped, c.queued, c.queuedBytes, c.waiting, c.handed, c.exported,
+		c.exporterDrops,
 		c.failures, c.flushTime, c.exporterState, c.exporterReadOnly, c.exporterUsageLost, c.notifierQueued, c.notifierTotal,
 		c.usageRecords,
 		c.usagePending,

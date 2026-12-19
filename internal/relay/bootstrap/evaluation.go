@@ -18,7 +18,8 @@ type EvaluationEndpoints struct {
 
 // evaluation checks the limits of the evaluation endpoints.
 func (v *validator) evaluation(evaluation *EvaluationEndpoints) {
-	if evaluation.MaxBodySize != nil && (*evaluation.MaxBodySize <= 0 || *evaluation.MaxBodySize > MaxEvaluationBodySize) {
+	if evaluation.MaxBodySize != nil &&
+		(*evaluation.MaxBodySize <= 0 || *evaluation.MaxBodySize > MaxEvaluationBodySize) {
 		v.failf(pathEvaluationMaxBodySize, ErrInvalidValue,
 			"expected a size from one byte up to 16MiB, such as \"64KiB\"")
 	}

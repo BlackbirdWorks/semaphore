@@ -20,6 +20,10 @@ const settingsBase = "version: 2\nconnections:\n  c: {type: file, path: /x}\nfla
 // defaultWindow is the reconnect window of a file that sets none.
 const defaultWindow = "1s-15s"
 
+// evaluationBodyRefused is the error of an evaluation body limit that is zero, negative or over the bound.
+const evaluationBodyRefused = "server.evaluation.maxBodySize (line 7): " +
+	"invalid value: expected a size from one byte up to 16MiB"
+
 const opsListeners = "server:\n  listeners:\n    - {name: api, address: \":1031\"}\n" +
 	"    - {name: ops, address: \":1032\", role: ops}\n"
 
@@ -152,17 +156,17 @@ func TestServerSettings(t *testing.T) {
 		{
 			name:    "an evaluation body limit one byte over the upper bound is refused",
 			doc:     settingsBase + "server:\n  evaluation: {maxBodySize: 16777217B}\n",
-			wantErr: "server.evaluation.maxBodySize (line 7): invalid value: expected a size from one byte up to 16MiB",
+			wantErr: evaluationBodyRefused,
 		},
 		{
 			name:    "an evaluation body limit of 1TiB is refused",
 			doc:     settingsBase + "server:\n  evaluation: {maxBodySize: 1TiB}\n",
-			wantErr: "server.evaluation.maxBodySize (line 7): invalid value: expected a size from one byte up to 16MiB",
+			wantErr: evaluationBodyRefused,
 		},
 		{
 			name:    "an evaluation body limit of zero is refused",
 			doc:     settingsBase + "server:\n  evaluation: {maxBodySize: 0B}\n",
-			wantErr: "server.evaluation.maxBodySize (line 7): invalid value: expected a size from one byte up to 16MiB",
+			wantErr: evaluationBodyRefused,
 		},
 		{
 			name:    "a negative evaluation body limit is refused",

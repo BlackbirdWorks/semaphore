@@ -45,7 +45,7 @@ func TestManager_QueuedBytes(t *testing.T) {
 
 			held := &heldExporter{release: make(chan struct{})}
 			mgr := exporter.NewManager[exporter.ExportableEvent]([]exporter.Config{{
-				Exporter: held, FlushInterval: time.Hour, MaxEventInMemory: 100000,
+				Exporter: held, FlushInterval: time.Hour, MaxEventInMemory: 100000, MaxBytes: 0,
 				Now:             nil,
 				MaxQueuedEvents: 0,
 				MaxFlushBackoff: 0,

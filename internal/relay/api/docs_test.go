@@ -812,7 +812,7 @@ func TestSettings_EvaluationMaxBodyBytes(t *testing.T) {
 	}{
 		{name: "OFREP evaluation of one flag", path: ofrepEvaluateTestFlag, body: ofrepBody,
 			wantOver: http.StatusBadRequest},
-		{name: "OFREP bulk evaluation", path: "/ofrep/v1/evaluate/flags", body: ofrepBody,
+		{name: "OFREP bulk evaluation", path: bulkPath, body: ofrepBody,
 			wantOver: http.StatusBadRequest},
 		{name: "GO Feature Flag eval", path: v1FeatureTest, body: goffBody, wantOver: http.StatusRequestEntityTooLarge},
 		{name: "GO Feature Flag allflags", path: v1Allflags, body: goffBody,
@@ -893,7 +893,7 @@ func TestSettings_EvaluationMaxBodyBytes_ClosesTheConnection(t *testing.T) {
 		wantStatus int
 	}{
 		{name: "OFREP evaluation of one flag", path: ofrepEvaluateTestFlag, wantStatus: http.StatusBadRequest},
-		{name: "OFREP bulk evaluation", path: "/ofrep/v1/evaluate/flags", wantStatus: http.StatusBadRequest},
+		{name: "OFREP bulk evaluation", path: bulkPath, wantStatus: http.StatusBadRequest},
 		{name: "GO Feature Flag eval", path: v1FeatureTest, wantStatus: http.StatusRequestEntityTooLarge},
 		{name: "GO Feature Flag allflags", path: v1Allflags, wantStatus: http.StatusRequestEntityTooLarge},
 	}

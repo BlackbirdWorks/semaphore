@@ -59,18 +59,33 @@ func TestWithinBounds(t *testing.T) {
 		{name: "feature value nested five levels", want: true, event: featureWith(func(e *exporter.FeatureEvent) {
 			e.Value = map[string]any{"a": map[string]any{"b": []any{map[string]any{"c": []any{long}}}}}
 		})},
-		{name: "feature value of 200 keys", want: true, event: featureWith(func(e *exporter.FeatureEvent) {
+		{name: "feature value of 200 keys", want: true, event: featureWith(func(feat *exporter.FeatureEvent) {
 			value := make(map[string]any, 200)
 			for i := range 200 {
 				value[strconv.Itoa(i)] = "v"
 			}
 
-			e.Value = value
+			feat.Value = value
 		})},
-		{name: "feature variation long", want: true, event: featureWith(func(e *exporter.FeatureEvent) { e.Variation = long })},
-		{name: "feature version long", want: true, event: featureWith(func(e *exporter.FeatureEvent) { e.Version = long })},
-		{name: "feature source long", want: true, event: featureWith(func(e *exporter.FeatureEvent) { e.Source = long })},
-		{name: "feature context kind over", event: featureWith(func(e *exporter.FeatureEvent) { e.ContextKind = long })},
+		{
+			name:  "feature variation long",
+			want:  true,
+			event: featureWith(func(e *exporter.FeatureEvent) { e.Variation = long }),
+		},
+		{
+			name:  "feature version long",
+			want:  true,
+			event: featureWith(func(e *exporter.FeatureEvent) { e.Version = long }),
+		},
+		{
+			name:  "feature source long",
+			want:  true,
+			event: featureWith(func(e *exporter.FeatureEvent) { e.Source = long }),
+		},
+		{
+			name:  "feature context kind over",
+			event: featureWith(func(e *exporter.FeatureEvent) { e.ContextKind = long }),
+		},
 		{name: "feature value string within", want: true,
 			event: featureWith(func(e *exporter.FeatureEvent) { e.Value = "v" })},
 		{name: "usage event", want: true, event: new(exporter.UsageEvent)},
