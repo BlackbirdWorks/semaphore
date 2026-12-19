@@ -80,7 +80,8 @@ unresolved-segment-flag:
 // themselves with the evaluator of GO Feature Flag. A flag that evaluator answers like the relay is served unchanged.
 // A flag whose rules name a segment is served with its rule too, marked by `segments` and `requiresServerEvaluation`
 // (fields no provider reads): the evaluator has no segment function, so there a member gets the default. This is the
-// answer of today, pinned here; refusing such a flag per flag changes the fixtures of the route and waits for the owner.
+// answer of today, pinned here; refusing such a flag per flag changes the fixtures of the route and waits for the
+// owner.
 func TestE2E_FlagConfigurationInProcessCompatibility(t *testing.T) {
 	t.Parallel()
 
@@ -129,7 +130,8 @@ func TestE2E_FlagConfigurationInProcessCompatibility(t *testing.T) {
 			`"query":"targetingKey in segment(\"beta\")"`, `"segments":["beta"],"requiresServerEvaluation":false`,
 		}},
 		{flag: "lookup-segment-flag", wantFragments: []string{
-			`"query":"targetingKey in segment(\"audience\")"`, `"segments":["audience"],"requiresServerEvaluation":true`,
+			`"query":"targetingKey in segment(\"audience\")"`,
+			`"segments":["audience"],"requiresServerEvaluation":true`,
 		}},
 		{flag: "unresolved-segment-flag", wantFragments: []string{
 			`"segments":["nobody-defined-this"],"requiresServerEvaluation":true`,
