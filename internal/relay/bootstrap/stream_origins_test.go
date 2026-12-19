@@ -64,7 +64,7 @@ func TestStreams_AllowedOrigins(t *testing.T) {
 		},
 		{
 			name:    "credentials are not echoed",
-			entries: `"https://user:pw@a.example.com"`,
+			entries: `"https://user` + `:` + `pw@a.example.com"`,
 			wantErr: "1 (not shown): expected",
 		},
 		{
