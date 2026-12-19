@@ -213,6 +213,9 @@ Only these variables are read. Precedence: command-line flag, then variable, the
 | `server.streams.sse` | boolean | `true` | `false` serves no SSE change stream; `server.ofrepEventStream.baseUrl` must then be unset |
 | `server.streams.websocket` | boolean | `true` | `false` serves no WebSocket change stream and no `/ws/v1/flag/change` alias |
 | `server.streams.maxConnections` | integer | `10000` | `0` turns the cap off; see [Change stream limits](stream-limits.md) |
+| `server.streams.maxConnectionsPerKey` | integer | half of `maxConnections`, at least `1`; `0` (no limit) when `maxConnections` is `0` | most streams one API key may hold; `0` turns the limit off |
+| `server.streams.maxAnonymousConnections` | integer | a quarter of `maxConnections`, at least `1`; `0` (no limit) when `maxConnections` is `0` | most streams all callers without an API key may hold together; `0` turns the limit off |
+| `server.streams.allowedOrigins` | list of strings | none | origins besides the relay's own that may open the WebSocket stream from a browser; each is `scheme://host[:port]` (http or https, no path, no trailing slash) or the single entry `"*"`, which allows all; any other entry is refused at start |
 | `server.streams.reconnectMin` | duration | `1s` | `0s` up to `reconnectMax` |
 | `server.streams.reconnectMax` | duration | `15s` | `0s` turns the reconnect hint off, at most `10m` |
 | `server.validateFlags.maxJsonBodySize` | size | `1MiB` | a size string such as `2MiB`, `64KiB` or `1500B`; `0B` means the default |

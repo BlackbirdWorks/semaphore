@@ -23,7 +23,7 @@ import (
 func BenchmarkWebsocketBroadcast(b *testing.B) {
 	for _, clients := range []int{1, 100, 1000, 10000} {
 		b.Run("clients="+strconv.Itoa(clients), func(b *testing.B) {
-			svc := stream.NewWebsocketBroker()
+			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
 			b.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -69,7 +69,7 @@ func BenchmarkWebsocketSwapOtherSets(b *testing.B) {
 
 	for _, others := range []int{0, 10000, 100000} {
 		b.Run("others="+strconv.Itoa(others), func(b *testing.B) {
-			svc := stream.NewWebsocketBroker()
+			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
 			b.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -102,7 +102,7 @@ func BenchmarkWebsocketSwapOtherSets(b *testing.B) {
 func BenchmarkWebsocketRegisterDeregister(b *testing.B) {
 	for _, others := range []int{0, 10000} {
 		b.Run("others="+strconv.Itoa(others), func(b *testing.B) {
-			svc := stream.NewWebsocketBroker()
+			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
 			b.Cleanup(func() { _ = svc.Close(context.Background()) })
 

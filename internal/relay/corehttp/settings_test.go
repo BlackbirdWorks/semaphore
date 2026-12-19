@@ -678,3 +678,28 @@ func TestSettingsFrom_InProcessEvaluation(t *testing.T) {
 		})
 	}
 }
+
+// server.streams.allowedOrigins reaches the settings of the server; by default there is none (same origin only).
+func TestSettingsFrom_WebsocketAllowedOrigins(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		origins []string
+	}{
+		{name: "no origins listed"},
+		{name: "listed", origins: []string{"https://app.example"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			cfg := listeners(bootstrap.Listener{Name: roleAPI, Address: ":1032", Role: bootstrap.RoleAPI})
+			cfg.Server.Streams.AllowedOrigins = tt.origins
+
+			got, err := corehttp.SettingsFrom(&cfg, "v")
+			require.NoError(t, err)
+			assert.Equal(t, tt.origins, got.WebsocketAllowedOrigins)
+		})
+	}
+}

@@ -41,7 +41,7 @@ func TestWebsocketRemovalFromAnyPlace(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			svc := stream.NewWebsocketBroker()
+			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -99,7 +99,7 @@ func TestWebsocketMovedClientsAreRemovedByTheirOwnPlace(t *testing.T) {
 
 	const clients = 50
 
-	svc := stream.NewWebsocketBroker()
+	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -151,7 +151,7 @@ func TestWebsocketReRegistrationKeepsOnePlace(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			svc := stream.NewWebsocketBroker()
+			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -199,7 +199,7 @@ func TestWebsocketRemovalDuringBroadcasts(t *testing.T) {
 		set     = "a-0"
 	)
 
-	svc := stream.NewWebsocketBroker()
+	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -320,7 +320,7 @@ func TestWebsocketRemovalDuringBroadcastsKeepsEachClientsOrder(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			svc := stream.NewWebsocketBroker()
+			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
