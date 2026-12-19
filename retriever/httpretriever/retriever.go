@@ -173,17 +173,9 @@ func (r *Retriever) ensureHTTPClient() error {
 			return err
 		}
 
-		var tlsTransport *http.Transport
-
-		if base == nil {
-			tlsTransport = httpclient.NewTransport()
-		} else {
-			baseTransport, ok := base.(*http.Transport)
-			if !ok {
-				return fmt.Errorf("%w %T, expected *http.Transport", errHTTPDefaultTransportIs, base)
-			}
-
-			tlsTransport = baseTransport.Clone()
+		tlsTransport, err := tlsBaseTransport(base)
+		if err != nil {
+			return err
 		}
 
 		tlsTransport.TLSClientConfig = tlsConfig
@@ -200,6 +192,20 @@ func (r *Retriever) ensureHTTPClient() error {
 	}
 
 	return nil
+}
+
+// tlsBaseTransport is the transport that gets the TLS settings: a clone of base, or a new one when base is nil.
+func tlsBaseTransport(base http.RoundTripper) (*http.Transport, error) {
+	if base == nil {
+		return httpclient.NewTransport(), nil
+	}
+
+	baseTransport, ok := base.(*http.Transport)
+	if !ok {
+		return nil, fmt.Errorf("%w %T, expected *http.Transport", errHTTPDefaultTransportIs, base)
+	}
+
+	return baseTransport.Clone(), nil
 }
 
 func (r *Retriever) tlsConfig() (*tls.Config, error) {
