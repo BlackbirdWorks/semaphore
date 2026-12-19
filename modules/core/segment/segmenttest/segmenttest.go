@@ -695,7 +695,7 @@ func (f *faultProvider) Contains(ctx context.Context, lookups []segment.Lookup) 
 		case <-ctx.Done():
 			resetStates(lookups)
 
-			return ctx.Err()
+			return fmt.Errorf("wait for gate: %w", ctx.Err())
 		}
 	}
 
@@ -706,7 +706,12 @@ func (f *faultProvider) Contains(ctx context.Context, lookups []segment.Lookup) 
 	}
 
 	if len(failSeg) == 0 {
-		return f.inner.Contains(ctx, lookups)
+		err := f.inner.Contains(ctx, lookups)
+		if err != nil {
+			return fmt.Errorf("inner contains: %w", err)
+		}
+
+		return nil
 	}
 
 	var (

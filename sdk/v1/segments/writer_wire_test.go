@@ -2,6 +2,7 @@ package segments_test
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"testing"
 
@@ -28,7 +29,12 @@ func (r *recordingStore) Replace(ctx context.Context, ref *store.Ref, rep *store
 	forwarded := *rep
 	forwarded.IDs = slices.Values(slices.Clone(r.sent))
 
-	return r.Memory.Replace(ctx, ref, &forwarded)
+	changed, err := r.Memory.Replace(ctx, ref, &forwarded)
+	if err != nil {
+		return changed, fmt.Errorf("replace: %w", err)
+	}
+
+	return changed, nil
 }
 
 // TestWriter_SetStream_wireIDs: a swap sends each id of the list once, whatever the batch repeats, and ends with the

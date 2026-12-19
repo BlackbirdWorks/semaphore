@@ -140,7 +140,7 @@ func New(ctx context.Context, cfg *Config, setters ...Option) (*Store, error) {
 
 	err := storekit.CheckCloudSetting(cfg.Bucket, cfg.Prefix, cfg.Endpoint, cfg.RequestTimeout)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("check gcs setting: %w", err)
 	}
 
 	err = checkGoogleEnvironment(settings.getenv, cfg.Endpoint)
@@ -303,7 +303,7 @@ func transportOf(cfg *Config) (*http.Transport, http.RoundTripper, error) {
 	// the address of the endpoint is not in the options of the transport: it takes the credentials only
 	base, err := storekit.NewCloudTransportWith(cfg.Endpoint, cfg.Client)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, fmt.Errorf("create gcs transport: %w", err)
 	}
 
 	return base, base, nil
@@ -380,10 +380,10 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 	body, err := storekit.ReadBody(reader, length, max(req.Limit, 0))
 	if err != nil {
 		if ctx.Err() != nil {
-			return objectstore.Object{}, storekit.EndedFailure(ctx)
+			return objectstore.Object{}, fmt.Errorf("read object: %w", storekit.EndedFailure(ctx))
 		}
 
-		return objectstore.Object{}, storekit.WithoutAddress(err)
+		return objectstore.Object{}, fmt.Errorf("gcs object: %w", storekit.WithoutAddress(err))
 	}
 
 	return objectstore.Object{
@@ -440,12 +440,12 @@ func missingBucket(apiErr *googleapi.Error) bool {
 // classifyGCS maps the error of a read to the results of [objectstore.ObjectStore].
 func classifyGCS(ctx context.Context, err error, conditional bool) error {
 	if ctx.Err() != nil {
-		return storekit.EndedFailure(ctx)
+		return fmt.Errorf("gcs read: %w", storekit.EndedFailure(ctx))
 	}
 
 	apiErr, isAPI := errors.AsType[*googleapi.Error](err)
 	if !isAPI {
-		return storekit.TransportFailure(err)
+		return fmt.Errorf("gcs read: %w", storekit.TransportFailure(err))
 	}
 
 	if apiErr.Code == http.StatusNotModified {
@@ -462,5 +462,5 @@ func classifyGCS(ctx context.Context, err error, conditional bool) error {
 
 	wait := storekit.RetryAfter(apiErr.Header.Get("Retry-After"), storekit.MaxCloudRetryAfter)
 
-	return storekit.StatusResult(apiErr.Code, wait, false)
+	return fmt.Errorf("gcs read: %w", storekit.StatusResult(apiErr.Code, wait, false))
 }

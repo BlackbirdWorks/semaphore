@@ -25,7 +25,8 @@ rules/ - Rules engine
 Licence texts
 -------------
 
-  LICENSE        MIT License, Copyright (c) 2020 Thomas Poignant (the whole repository)
+  LICENSE        MIT License, Copyright (c) 2026 BlackbirdWorks and
+                 Copyright (c) 2020 Thomas Poignant, the original work (the whole repository)
   rules/LICENSE  MIT License, Copyright (c) 2019 Nikunj Yadav (the rules/ directory)
 
 No other directory in this repository carries a separate licence file or copyright

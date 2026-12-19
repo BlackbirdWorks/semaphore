@@ -2,6 +2,7 @@ package segments_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -24,22 +25,28 @@ type lockNeedsLiveContext struct {
 func (c lockNeedsLiveContext) Add(ctx context.Context, ref *store.Ref, ids []string) (int64, error) {
 	defer c.cancel()
 
-	return c.Memory.Add(ctx, ref, ids)
+	n, err := c.Memory.Add(ctx, ref, ids)
+
+	return n, wrapCall("add", err)
 }
 
 func (c lockNeedsLiveContext) Remove(ctx context.Context, ref *store.Ref, ids []string) (int64, error) {
 	defer c.cancel()
 
-	return c.Memory.Remove(ctx, ref, ids)
+	n, err := c.Memory.Remove(ctx, ref, ids)
+
+	return n, wrapCall("remove", err)
 }
 
 func (c lockNeedsLiveContext) Lock(ctx context.Context, ref *store.Ref, token string, ttl time.Duration) (bool, error) {
 	err := ctx.Err()
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf("live context: %w", err)
 	}
 
-	return c.Memory.Lock(ctx, ref, token, ttl)
+	locked, err := c.Memory.Lock(ctx, ref, token, ttl)
+
+	return locked, wrapCall("lock", err)
 }
 
 // TestWriter_AddStream_callerCancelAfterWrite: the caller cancels while its batch is written: the final step takes the

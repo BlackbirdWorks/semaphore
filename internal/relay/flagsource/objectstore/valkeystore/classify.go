@@ -3,6 +3,7 @@ package valkeystore
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"strings"
 	"time"
@@ -70,7 +71,7 @@ func classify(ctx context.Context, err error) error {
 	}
 
 	if ctx.Err() != nil {
-		return storekit.EndedFailure(ctx)
+		return fmt.Errorf("valkey read: %w", storekit.EndedFailure(ctx))
 	}
 
 	// the deadline of the socket is the deadline of the context, and it can fire before the context reports the end

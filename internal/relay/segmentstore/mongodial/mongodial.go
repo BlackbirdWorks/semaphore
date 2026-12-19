@@ -204,7 +204,7 @@ func tlsSetting(cfg *bootstrap.MongoDBTLS, secrets bootstrap.LoadOptions) (mongo
 func classify(ctx context.Context, err error) error {
 	switch {
 	case ctx.Err() != nil:
-		return context.Cause(ctx)
+		return fmt.Errorf("command ended: %w", context.Cause(ctx))
 	case errors.Is(err, mongoclient.ErrSecondary):
 		return ErrSecondary
 	case mongoclient.Refused(err):

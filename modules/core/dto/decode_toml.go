@@ -49,7 +49,7 @@ func decodeTOML(data []byte) (map[string]DTO, error) {
 
 	err := dec.Decode(&out)
 	if err != nil {
-		return out, err
+		return out, decodeError{err}
 	}
 
 	return out, nil

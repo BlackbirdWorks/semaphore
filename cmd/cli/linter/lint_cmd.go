@@ -66,7 +66,12 @@ func Run(args []string, streams *helper.Streams) error {
 		return fmt.Errorf("%w: %w", helper.ErrUsage, err)
 	}
 
-	return kctx.Run(streams)
+	err = kctx.Run(streams)
+	if err != nil {
+		return &helper.ExitError{Err: err, Code: helper.ExitCodeOf(err)}
+	}
+
+	return nil
 }
 
 func runLint(streams *helper.Streams, inputFile, format string) error {

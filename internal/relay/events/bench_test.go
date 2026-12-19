@@ -86,16 +86,39 @@ func BenchmarkCollect(b *testing.B) {
 	})
 
 	b.Run("full queue", func(b *testing.B) {
-		disp := benchDispatcher(b, 1, make(chan struct{}))
+		const queueSize = 16
 
-		for disp.Collect(event) { // the worker blocks in the gated manager, the channel fills up
+		// No worker runs: nothing drains the queue, so the fill below is exact and the queue stays full while the
+		// timer runs. (With workers, they empty the shared queue as fast as one producer fills it.)
+		disp := events.NewDispatcher(&events.DispatcherConfig{
+			NewManager: func(string, exporter.Config, *slog.Logger) events.EventManager { return discardManager{} },
+			QueueSize:  queueSize,
+		})
+		_, err := disp.Apply(context.Background(), defs("a"))
+		require.NoError(b, err)
+
+		b.Cleanup(func() { _, _ = disp.Shutdown(canceled()) })
+
+		for range queueSize {
+			require.True(b, disp.Collect(event))
 		}
+
+		before := disp.Status().Queue.Dropped.QueueFull
 
 		b.ReportAllocs()
 		b.ResetTimer()
 
+		iterations := 0
+
 		for b.Loop() {
 			disp.Collect(event)
+
+			iterations++
 		}
+
+		b.StopTimer()
+
+		// every measured call took the full-queue path, and only those were counted
+		require.Equal(b, before+uint64(iterations), disp.Status().Queue.Dropped.QueueFull)
 	})
 }

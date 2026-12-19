@@ -100,7 +100,7 @@ func ApplyClient(poolCfg *pgxpool.Config, raw map[string]any) error {
 
 	err := optyaml.Decode(&settings, raw, ClientPolicy())
 	if err != nil {
-		return err
+		return fmt.Errorf("decode client settings: %w", err)
 	}
 
 	err = checkClient(&settings)

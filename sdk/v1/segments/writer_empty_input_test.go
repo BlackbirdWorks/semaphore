@@ -31,9 +31,7 @@ func TestWriter_emptyInput_storeCalls(t *testing.T) {
 			call: func(t *testing.T, w *segments.Writer, name string) error {
 				t.Helper()
 
-				_, err := w.Add(instantCtx(t), name, nil)
-
-				return err
+				return errOf(w.Add(instantCtx(t), name, nil))
 			},
 			wantCalls: []string{lockPlain, "META " + plainMeta, unlockPlain},
 		},
@@ -42,9 +40,7 @@ func TestWriter_emptyInput_storeCalls(t *testing.T) {
 			call: func(t *testing.T, w *segments.Writer, name string) error {
 				t.Helper()
 
-				_, err := w.Add(instantCtx(t), name, nil)
-
-				return err
+				return errOf(w.Add(instantCtx(t), name, nil))
 			},
 			wantCalls: []string{"LOCK cats", "META " + catsMeta, "UNLOCK cats"},
 		},
@@ -53,9 +49,7 @@ func TestWriter_emptyInput_storeCalls(t *testing.T) {
 			call: func(t *testing.T, w *segments.Writer, name string) error {
 				t.Helper()
 
-				_, err := w.AddStream(instantCtx(t), name, list(nil))
-
-				return err
+				return errOf(w.AddStream(instantCtx(t), name, list(nil)))
 			},
 			wantCalls: []string{
 				lockPlain, "META " + plainMeta, "SETPENDING " + plainMeta, unlockPlain,

@@ -62,7 +62,7 @@ var errBadReply = errors.New("unexpected reply")
 
 // storeErr classes an error of a store command (see [segmentadmin.StoreErr]); the text is the one of the class.
 func storeErr(command string, err error) error {
-	return segmentadmin.StoreErr(command, err)
+	return fmt.Errorf("redis admin: %w", segmentadmin.StoreErr(command, err))
 }
 
 // Close implements [segmentadmin.Store].

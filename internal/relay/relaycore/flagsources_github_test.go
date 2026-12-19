@@ -243,7 +243,8 @@ func TestFlagSourcesGitHub_BuildFailureNamesTheConnection(t *testing.T) {
 	require.EqualError(
 		t,
 		err,
-		"connections.repo: githubToken: secret cannot be resolved: environment variable GH_TOKEN is not set",
+		"connections.repo: build repository store: githubToken: resolve secret: "+
+			"secret cannot be resolved: environment variable GH_TOKEN is not set",
 	)
 }
 

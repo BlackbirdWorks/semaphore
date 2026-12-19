@@ -23,7 +23,7 @@ import (
 func (s *Store) List(ctx context.Context, req objectstore.ListRequest) (objectstore.ListPage, error) {
 	err := ctx.Err()
 	if err != nil {
-		return objectstore.ListPage{}, storekit.Interrupted(err)
+		return objectstore.ListPage{}, fmt.Errorf("list files: %w", storekit.Interrupted(err))
 	}
 
 	root, err := OpenFileRoot(s.root)
@@ -157,7 +157,7 @@ func (*Store) CanHead() bool { return true }
 func (s *Store) Head(ctx context.Context, key string) (objectstore.ListEntry, error) {
 	err := ctx.Err()
 	if err != nil {
-		return objectstore.ListEntry{}, storekit.Interrupted(err)
+		return objectstore.ListEntry{}, fmt.Errorf("head file: %w", storekit.Interrupted(err))
 	}
 
 	if !storekit.ValidKey(key) {

@@ -36,7 +36,7 @@ func wholeTOML(data []byte) (map[string]dto.DTO, error) {
 
 	err := dec.Decode(&out)
 	if err != nil {
-		return out, err
+		return out, fmt.Errorf("decode toml: %w", err)
 	}
 
 	return out, nil
@@ -379,10 +379,10 @@ func TestConvertToFlagStructTOMLRepeatAcrossGroups(t *testing.T) {
 
 			_, err := dto.ConvertToFlagStruct([]byte(redefined), "toml")
 			require.Error(t, err)
-			assert.Contains(t, err.Error(), wholeErr.Error())
 
 			want, ok := errors.AsType[*toml.DecodeError](wholeErr)
 			require.True(t, ok)
+			assert.Contains(t, err.Error(), want.Error())
 
 			got, ok := errors.AsType[*toml.DecodeError](err)
 			require.True(t, ok)

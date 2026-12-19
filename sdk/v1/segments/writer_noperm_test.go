@@ -3,6 +3,7 @@ package segments_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -27,7 +28,7 @@ type deniedMeta struct {
 func (d *deniedMeta) WriteMeta(context.Context, *store.Lease, string, *store.MetaWrite) (int64, error) {
 	d.writes++
 
-	return 0, segmentadmin.StoreErr("EVAL", errNoPerm)
+	return 0, fmt.Errorf("write meta: %w", segmentadmin.StoreErr("EVAL", errNoPerm))
 }
 
 // TestWriter_noPermission: an ACL refusal has its own class and is not tried again: one write of the metadata.
@@ -40,19 +41,13 @@ func TestWriter_noPermission(t *testing.T) {
 		wantWrites int
 	}{
 		{name: "adds", wantWrites: 1, call: func(w *segments.Writer) error {
-			_, err := w.Add(instantCtx(t), segVIP, []string{"a"})
-
-			return err
+			return errOf(w.Add(instantCtx(t), segVIP, []string{"a"}))
 		}},
 		{name: "sets", wantWrites: 1, call: func(w *segments.Writer) error {
-			_, err := w.Set(instantCtx(t), segVIP, []string{"a"})
-
-			return err
+			return errOf(w.Set(instantCtx(t), segVIP, []string{"a"}))
 		}},
 		{name: "bumps", wantWrites: 1, call: func(w *segments.Writer) error {
-			_, err := w.Bump(instantCtx(t), segVIP)
-
-			return err
+			return errOf(w.Bump(instantCtx(t), segVIP))
 		}},
 	}
 

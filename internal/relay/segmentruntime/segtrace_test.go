@@ -169,7 +169,7 @@ func TestView_RefreshVersions_Failure(t *testing.T) {
 	err := views[0].RefreshVersions(t.Context(), time.Now().Add(time.Hour))
 
 	require.ErrorIs(t, err, errStoreDown)
-	assert.Equal(t, "memory source version: "+errStoreDown.Error(), err.Error())
+	assert.Equal(t, "current segment source: memory source version: "+errStoreDown.Error(), err.Error())
 }
 
 func attributeString(key, value string) attribute.KeyValue { return attribute.String(key, value) }

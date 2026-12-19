@@ -47,11 +47,11 @@ func TestReduce(t *testing.T) {
 		},
 		"reply with code": {
 			err: errPlanted, replied: true, text: "NOPERM no access to key k", wantIs: store.ErrReplied,
-			wantText: planted + " replied NOPERM",
+			wantText: "command refused: " + planted + " replied NOPERM",
 		},
 		"reply without code": {
 			err: errPlanted, replied: true, text: "no access", wantIs: store.ErrReplied,
-			wantText: planted + " replied ERR",
+			wantText: "command refused: " + planted + " replied ERR",
 		},
 		"connection failure": {
 			err: errPlanted, wantIs: store.ErrUnavailable, wantText: planted + " unavailable", wantExact: true,

@@ -2,6 +2,7 @@ package mongostore
 
 import (
 	"errors"
+	"fmt"
 	"math"
 
 	"go.mongodb.org/mongo-driver/v2/bson"
@@ -34,7 +35,7 @@ func decodeDoc(cursor *mongo.Cursor) (bson.D, error) {
 
 	err := cursor.Decode(&doc)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("decode document: %w", err)
 	}
 
 	return doc, nil

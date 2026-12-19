@@ -25,7 +25,9 @@ const (
 	ExitUnknown = 6
 )
 
-// ExitError is an error that carries the exit code of the process.
+// ExitError is an error that carries the exit code of the process. A command that returns an error of a library
+// (kong, a store client) returns it as an ExitError with the code that the error already asks for ([ExitCodeOf]), so
+// that the text is the text of the error and every failure leaves the command with a code.
 type ExitError struct {
 	// Err is the error to print.
 	Err error

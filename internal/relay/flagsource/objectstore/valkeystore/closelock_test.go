@@ -2,6 +2,7 @@ package valkeystore_test
 
 import (
 	"context"
+	"fmt"
 	"sync"
 	"testing"
 	"time"
@@ -92,7 +93,11 @@ func TestStore_Close_DoesNotHoldReads(t *testing.T) {
 				client, dialErr := valkey.NewClient(opt)
 				made.Client = client
 
-				return made, dialErr
+				if dialErr != nil {
+					return made, fmt.Errorf("dial valkey: %w", dialErr)
+				}
+
+				return made, nil
 			}})
 			require.NoError(t, err)
 

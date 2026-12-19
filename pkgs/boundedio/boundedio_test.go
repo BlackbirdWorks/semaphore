@@ -399,7 +399,8 @@ func TestReadSized_SameAsRead(t *testing.T) {
 				assert.Equal(t, boundedio.TooLarge(wantErr), boundedio.TooLarge(gotErr))
 
 				if wantErr != nil && !boundedio.TooLarge(wantErr) {
-					require.ErrorIs(t, gotErr, wantErr)
+					require.EqualError(t, gotErr, wantErr.Error())
+					require.ErrorIs(t, gotErr, errors.Unwrap(wantErr))
 				}
 			})
 		}

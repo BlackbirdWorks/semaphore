@@ -252,7 +252,12 @@ func (w *streamWriter) Write(data []byte) (int, error) {
 
 	defer w.disarm()
 
-	return w.ResponseWriter.Write(data)
+	n, err := w.ResponseWriter.Write(data)
+	if err != nil {
+		return n, fmt.Errorf("write event: %w", err)
+	}
+
+	return n, nil
 }
 
 func (w *streamWriter) Flush() {

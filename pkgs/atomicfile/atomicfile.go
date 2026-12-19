@@ -118,7 +118,7 @@ func resolve(path string) (string, bool) {
 func writeInPlace(path string, data []byte, perm fs.FileMode) error {
 	err := os.WriteFile(path, data, perm)
 	if err != nil {
-		return err
+		return fmt.Errorf("write in place: %w", err)
 	}
 
 	return nil
@@ -163,7 +163,7 @@ func createTemp(dir, base string, perm fs.FileMode) (*os.File, error) {
 		}
 
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("create temporary file: %w", err)
 		}
 
 		return file, nil

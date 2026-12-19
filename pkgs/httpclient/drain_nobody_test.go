@@ -1,6 +1,8 @@
 package httpclient_test
 
 import (
+	"errors"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -27,7 +29,16 @@ type countBody struct {
 func (b *countBody) Read(p []byte) (int, error) {
 	b.reads.Add(1)
 
-	return b.Reader.Read(p)
+	got, err := b.Reader.Read(p)
+	if errors.Is(err, io.EOF) {
+		return got, io.EOF // a reader reports the end bare
+	}
+
+	if err != nil {
+		return got, fmt.Errorf("read counted body: %w", err)
+	}
+
+	return got, nil
 }
 
 func (b *countBody) Close() error {

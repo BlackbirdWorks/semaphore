@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
+	"fmt"
 	"io"
 	"log/slog"
 	"math"
@@ -249,7 +250,11 @@ func (h *handler) Handle(ctx context.Context, r slog.Record) error {
 		h.core.pool.Put(bufPtr)
 	}
 
-	return err
+	if err != nil {
+		return fmt.Errorf("write log line: %w", err)
+	}
+
+	return nil
 }
 
 // spanContext returns the span context whose IDs the line gets: the one of ctx, and none for a logger that has the IDs

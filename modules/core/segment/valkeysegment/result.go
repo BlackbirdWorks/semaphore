@@ -51,7 +51,7 @@ func isMalformed(err error) bool {
 		return false
 	}
 
-	_, isReply := valkey.IsValkeyErr(err)
+	_, isReply := errorReplyOf(err)
 
 	return !isReply && !isTransportErr(err)
 }
@@ -64,7 +64,7 @@ func isTransportErr(err error) bool {
 
 // classify gives the class of an error of the call by the rule of [segmentcall.Classify].
 func (r *result) classify(err error) Class {
-	_, isReply := valkey.IsValkeyErr(err)
+	_, isReply := errorReplyOf(err)
 
 	// the socket reports the deadline of the caller at that instant at the earliest: an error before it (the timeout of
 	// the connection, which can be shorter) is the store's, however the deadlines are ordered
@@ -214,7 +214,7 @@ func sent(steps []step) int {
 func flag(res valkey.ValkeyResult) (bool, error) {
 	val, err := res.ToInt64() // an integer reply only: AsInt64 would also read a bulk string
 	if err != nil {
-		return false, err
+		return false, fmt.Errorf("read flag reply: %w", err)
 	}
 
 	return flagValue(val)
@@ -224,7 +224,7 @@ func flag(res valkey.ValkeyResult) (bool, error) {
 func parseMembers(res valkey.ValkeyResult, want int) ([]int64, error) {
 	msg, err := res.ToMessage()
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("read members reply: %w", err)
 	}
 
 	return membersOf(msg, want)
@@ -321,7 +321,7 @@ func connectionFailed(replies []reply) bool {
 			return false
 		}
 
-		_, answered := valkey.IsValkeyErr(rep.err)
+		_, answered := errorReplyOf(rep.err)
 
 		return !answered
 	})

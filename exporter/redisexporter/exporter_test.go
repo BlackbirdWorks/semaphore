@@ -196,13 +196,13 @@ func TestExporter_Export_Rejected(t *testing.T) {
 	}{
 		{
 			name:     "a feature event",
-			wantText: "redisexporter: only usage records are exported: *exporter.FeatureEvent",
+			wantText: "write usage records: redisexporter: only usage records are exported: *exporter.FeatureEvent",
 			events:   []exporter.ExportableEvent{new(exporter.FeatureEvent)},
 			wantErr:  usagefold.ErrUnsupportedEvent,
 		},
 		{
 			name:     "an unreadable lastUsed",
-			wantText: `redisexporter: unreadable usage record: lastUsed "yesterday"`,
+			wantText: `write usage records: redisexporter: unreadable usage record: lastUsed "yesterday"`,
 			events: []exporter.ExportableEvent{
 				&exporter.UsageEvent{Kind: "usage", FlagSet: "s", Key: "f", Count: 1, LastUsed: "yesterday"},
 			},
@@ -211,7 +211,7 @@ func TestExporter_Export_Rejected(t *testing.T) {
 		{
 			name:     "a prefix with a brace",
 			prefix:   "a{b",
-			wantText: "redisexporter: usage: key prefix must not hold a brace",
+			wantText: "write usage records: redisexporter: usage: key prefix must not hold a brace",
 			events:   []exporter.ExportableEvent{usage("s", "f", 1, now())},
 			wantErr:  nil,
 		},

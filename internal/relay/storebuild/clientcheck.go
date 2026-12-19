@@ -87,7 +87,7 @@ func checkCloudClient(conn bootstrap.Connection) error {
 	}
 
 	if err != nil {
-		return err
+		return fmt.Errorf("check client settings: %w", err)
 	}
 
 	return nil
@@ -107,7 +107,7 @@ func checkRepositoryClient(cloud *bootstrap.CloudConnection) error {
 
 	err := httpsettings.Check(raw, httpstore.ClientTyped(), clientRoot)
 	if err != nil {
-		return err
+		return fmt.Errorf("check http client settings: %w", err)
 	}
 
 	return nil
@@ -126,7 +126,7 @@ func checkPostgresClient(raw map[string]any) error {
 
 	err = postgresstore.CheckSettings(poolCfg, raw)
 	if err != nil {
-		return err
+		return fmt.Errorf("postgresql pool: %w", err)
 	}
 
 	return nil

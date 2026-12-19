@@ -3,6 +3,7 @@ package segmentcall
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
@@ -17,7 +18,7 @@ func CallerErr(ctx context.Context) error {
 		return nil
 	}
 
-	return err
+	return fmt.Errorf("caller context ended: %w", err)
 }
 
 // CallOf builds the [Call] of a call from its contexts: ctx is the one of the caller, callCtx the one that holds the

@@ -183,21 +183,13 @@ func (r Reader) exists(name string) bool {
 	return err == nil
 }
 
-func (r Reader) readFile(name string) ([]byte, error) {
-	if r.ReadFile != nil {
-		return r.ReadFile(name)
-	}
-
-	data, err := os.ReadFile(name)
-	if err != nil {
-		return nil, err
-	}
-
-	return data, nil
-}
-
 func (r Reader) readConfigFile(configFile, configFormat string) (File, error) {
-	dat, err := r.readFile(configFile)
+	read := os.ReadFile
+	if r.ReadFile != nil {
+		read = r.ReadFile
+	}
+
+	dat, err := read(configFile)
 	if err != nil {
 		return File{}, fmt.Errorf("read config file %s: %w", configFile, err)
 	}

@@ -144,7 +144,7 @@ func (s *session) swap(
 			if setErr != nil {
 				markErr = setErr
 
-				return setErr
+				return fmt.Errorf("mark pending: %w", setErr)
 			}
 
 			marked = true

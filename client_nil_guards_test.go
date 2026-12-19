@@ -17,18 +17,14 @@ func TestVariationWithoutContextRecordsItsEvent(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		call func(client *semaphore.Client) error
+		call func(client *semaphore.Client)
 		name string
 	}{
-		{name: "bool", call: func(c *semaphore.Client) error {
-			_, err := c.BoolVariation(fixtures.FlagKeyTest, nil, false)
-
-			return err
+		{name: "bool", call: func(c *semaphore.Client) {
+			_, _ = c.BoolVariation(fixtures.FlagKeyTest, nil, false)
 		}},
-		{name: "bool details", call: func(c *semaphore.Client) error {
-			_, err := c.BoolVariationDetails(fixtures.FlagKeyTest, nil, false)
-
-			return err
+		{name: "bool details", call: func(c *semaphore.Client) {
+			_, _ = c.BoolVariationDetails(fixtures.FlagKeyTest, nil, false)
 		}},
 	}
 
@@ -44,7 +40,7 @@ func TestVariationWithoutContextRecordsItsEvent(t *testing.T) {
 			})
 			require.NoError(t, err)
 
-			assert.NotPanics(t, func() { _ = tt.call(client) })
+			assert.NotPanics(t, func() { tt.call(client) })
 
 			client.Close()
 			assert.Equal(t, int64(1), exp.events.Load())
@@ -59,23 +55,26 @@ func TestFlagsFromCacheOnANilClient(t *testing.T) {
 	var client *semaphore.Client
 
 	tests := []struct {
-		call func() error
+		call func(t *testing.T)
 		name string
 	}{
-		{name: "read only", call: func() error {
+		{name: "read only", call: func(t *testing.T) {
+			t.Helper()
+
 			_, err := client.FlagsFromCacheReadOnly()
-
-			return err
+			require.Error(t, err)
 		}},
-		{name: "with context", call: func() error {
+		{name: "with context", call: func(t *testing.T) {
+			t.Helper()
+
 			_, err := client.FlagsFromCacheWithContext(t.Context())
-
-			return err
+			require.Error(t, err)
 		}},
-		{name: "copy", call: func() error {
-			_, err := client.FlagsFromCache()
+		{name: "copy", call: func(t *testing.T) {
+			t.Helper()
 
-			return err
+			_, err := client.FlagsFromCache()
+			require.Error(t, err)
 		}},
 	}
 
@@ -83,10 +82,7 @@ func TestFlagsFromCacheOnANilClient(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			var err error
-
-			require.NotPanics(t, func() { err = tt.call() })
-			require.Error(t, err)
+			require.NotPanics(t, func() { tt.call(t) })
 		})
 	}
 }

@@ -1034,8 +1034,11 @@ func TestBuilder_HeaderSetTwiceNamesTheHeader(t *testing.T) {
 			want: `"X-A"`,
 			build: func(b events.Builder, specs events.Specs) error {
 				_, err := b.Exporters(context.Background(), specs)
+				if err != nil {
+					return fmt.Errorf("build exporters: %w", err)
+				}
 
-				return err
+				return nil
 			},
 		},
 		{
@@ -1044,8 +1047,11 @@ func TestBuilder_HeaderSetTwiceNamesTheHeader(t *testing.T) {
 			want: `"X-A"`,
 			build: func(b events.Builder, specs events.Specs) error {
 				_, err := b.Notifiers(context.Background(), specs)
+				if err != nil {
+					return fmt.Errorf("build notifiers: %w", err)
+				}
 
-				return err
+				return nil
 			},
 		},
 	}

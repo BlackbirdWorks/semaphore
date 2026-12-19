@@ -69,7 +69,7 @@ func firstError(data []byte, err error) error {
 
 	syntaxErr := jsonv2.Unmarshal(data, &doc, jsonkit.Lenient())
 	if syntaxErr != nil {
-		return syntaxErr
+		return decodeError{syntaxErr}
 	}
 
 	return err
@@ -89,7 +89,7 @@ func decodeJSONFlagsReplacing(data []byte) (map[string]DTO, error) {
 	for dec.PeekKind() == jsontext.KindString {
 		name, nameErr := dec.ReadToken()
 		if nameErr != nil {
-			return nil, nameErr
+			return nil, decodeError{nameErr}
 		}
 
 		key := name.String() // a token is void after the next call of the decoder
@@ -106,14 +106,14 @@ func decodeJSONFlagsReplacing(data []byte) (map[string]DTO, error) {
 
 	_, err = dec.ReadToken() // the closing brace
 	if err != nil {
-		return nil, err
+		return nil, decodeError{err}
 	}
 
 	// nothing but white space may follow the object
 	_, err = dec.ReadValue()
 	if !errors.Is(err, io.EOF) {
 		if err != nil {
-			return nil, err
+			return nil, decodeError{err}
 		}
 
 		return nil, errTrailingData
@@ -161,3 +161,15 @@ func nameYAMLFailure(data []byte, err error) error {
 
 	return NameYAMLFlags(&root, err)
 }
+
+// decodeError is an error of the decoder, kept as it is. The text of a decode error reaches the clients of the relay
+// (the reason of a rejected flag set and the answers of the admin API), where it is compared with the text that GO
+// Feature Flag gives for the same file, so no wording may be added to it. It matches the error that it holds for
+// [errors.Is] and [errors.As].
+type decodeError struct{ err error }
+
+// Error implements error.
+func (e decodeError) Error() string { return e.err.Error() }
+
+// Unwrap returns the error of the decoder.
+func (e decodeError) Unwrap() error { return e.err }

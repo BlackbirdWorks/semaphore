@@ -2,6 +2,7 @@ package events
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"maps"
 	"slices"
@@ -169,7 +170,7 @@ func (n *Notifications) WaitDrains(ctx context.Context) error {
 		select {
 		case <-run.finished:
 		case <-ctx.Done():
-			return ctx.Err()
+			return fmt.Errorf("wait for retired notifiers: %w", ctx.Err())
 		}
 	}
 

@@ -37,12 +37,15 @@ func TestReduce(t *testing.T) {
 	}{
 		{name: "a cancelled context", err: fmt.Errorf("x: %w", context.Canceled), wantIs: context.Canceled},
 		{name: "a deadline", err: fmt.Errorf("x: %w", context.DeadlineExceeded), wantIs: context.DeadlineExceeded},
-		{name: "a reply", err: replied("42501"), wantIs: store.ErrReplied, wantText: "usage: store replied 42501"},
+		{
+			name: "a reply", err: replied("42501"), wantIs: store.ErrReplied,
+			wantText: "reply of the store: usage: store replied 42501",
+		},
 		{
 			name:     "a missing table is a reply too",
 			err:      replied("42P01"),
 			wantIs:   store.ErrReplied,
-			wantText: "usage: store replied 42P01",
+			wantText: "reply of the store: usage: store replied 42P01",
 		},
 		{name: "a reply with a short code", err: replied("42"), wantIs: store.ErrUnexpectedReply},
 		{name: "a reply with a lower case code", err: replied("42p01"), wantIs: store.ErrUnexpectedReply},

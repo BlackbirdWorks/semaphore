@@ -359,7 +359,7 @@ func (a *Adapter) lookup(apiKey string) (*view, error) {
 
 		set, route := current.Route(apiKey)
 		if route == flagruntime.RouteAdmin {
-			return nil, service.NewAdminKeyError(errFlagSetNotFound.Error())
+			return nil, adminKeyError{service.NewAdminKeyError(errFlagSetNotFound.Error())}
 		}
 
 		if route != flagruntime.RouteFlagSet && route != flagruntime.RoutePending {
@@ -425,8 +425,11 @@ func (v *view) RawVariation(
 	ctx context.Context, flagKey string, evalCtx ffcontext.Context, defaultValue any,
 ) (model.RawVarResult, error) {
 	res, err := v.adapter.eval.RawVariation(ctx, v.set, flagKey, evalCtx, defaultValue)
+	if err != nil {
+		return res, fmt.Errorf("evaluate flag: %w", err)
+	}
 
-	return res, err
+	return res, nil
 }
 
 // GetFlagStates evaluates the listed flags.
@@ -677,3 +680,11 @@ var (
 	_ service.FlagCounter      = (*view)(nil)
 	_ service.SpanAttributer   = (*view)(nil)
 )
+
+// adminKeyError is the error of a flag set lookup with an admin key. Its text is the message of the answer (pinned
+// by the fixtures), so it is not prefixed; it keeps the inner error for [errors.Is] with [service.ErrAdminKey].
+type adminKeyError struct{ err error }
+
+func (e adminKeyError) Error() string { return e.err.Error() }
+
+func (e adminKeyError) Unwrap() error { return e.err }

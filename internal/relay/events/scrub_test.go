@@ -172,7 +172,7 @@ func TestNewExporterDef(t *testing.T) {
 
 			err := def.Config.Exporter.Export(context.Background(), nil)
 			require.Error(t, err)
-			assert.Equal(t, tt.want, err.Error())
+			assert.Equal(t, "run the exporter: "+tt.want, err.Error())
 			require.ErrorIs(t, err, errRemote, "the cause is still reachable")
 		})
 	}

@@ -2,6 +2,7 @@ package events
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"maps"
 	"math/rand/v2"
@@ -269,7 +270,7 @@ func (d *Dispatcher) WaitDrains(ctx context.Context) ([]DrainResult, error) {
 		select {
 		case <-inst.finished:
 		case <-ctx.Done():
-			return nil, ctx.Err()
+			return nil, fmt.Errorf("wait for retired exporters: %w", ctx.Err())
 		}
 
 		res := DrainResult{Name: inst.def.Name, Kind: inst.def.Kind}

@@ -1,6 +1,7 @@
 package boundedio_test
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -85,13 +86,20 @@ func TestLimitBody_ClosesConnectionBehindWrappedWriter(t *testing.T) {
 
 func readWithLimitBody(w http.ResponseWriter, r *http.Request) error {
 	boundedio.LimitBody(w, r, 16)
-	_, err := io.ReadAll(r.Body)
 
-	return err
+	_, err := io.ReadAll(r.Body)
+	if err != nil {
+		return fmt.Errorf("read limited body: %w", err)
+	}
+
+	return nil
 }
 
 func readWithReadBody(w http.ResponseWriter, r *http.Request) error {
 	_, err := boundedio.ReadBody(w, r.Body, 16)
+	if err != nil {
+		return fmt.Errorf("read body: %w", err)
+	}
 
-	return err
+	return nil
 }

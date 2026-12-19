@@ -232,7 +232,12 @@ func (c *countingExporter) call(
 		err = fmt.Errorf("%w: %T", ErrExporterPanicked, rec)
 	}()
 
-	return c.inner.Export(ctx, events)
+	err = c.inner.Export(ctx, events)
+	if err != nil {
+		return fmt.Errorf("run the exporter: %w", err)
+	}
+
+	return nil
 }
 
 // redactedError is an error whose message hides the secrets of the exporter. It still unwraps to the cause, so

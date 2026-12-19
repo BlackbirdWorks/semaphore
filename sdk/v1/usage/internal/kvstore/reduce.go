@@ -3,6 +3,7 @@ package kvstore
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/pkgs/replycode"
@@ -28,7 +29,7 @@ func Reduce(ctx context.Context, err error, replied bool, replyText string) erro
 	case errors.Is(err, store.ErrUnexpectedReply):
 		return err
 	case replied:
-		return store.Replied(replycode.Of(replyText)) // the text is that of the reply error
+		return fmt.Errorf("command refused: %w", store.Replied(replycode.Of(replyText)))
 	}
 
 	return store.ErrUnavailable
@@ -39,7 +40,7 @@ func Reduce(ctx context.Context, err error, replied bool, replyText string) erro
 func ended(ctx context.Context) error {
 	err := ctx.Err()
 	if err != nil {
-		return err
+		return fmt.Errorf("context ended: %w", err)
 	}
 
 	deadline, ok := ctx.Deadline()

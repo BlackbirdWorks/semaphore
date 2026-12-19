@@ -64,7 +64,7 @@ func (c *Config) restConfig() (*rest.Config, string, error) {
 func (c *Config) explicit() (*rest.Config, string, error) {
 	err := storekit.ValidCloudEndpoint(c.Endpoint)
 	if err != nil {
-		return nil, "", err
+		return nil, "", fmt.Errorf("check api server address: %w", err)
 	}
 
 	cfg := &rest.Config{Host: c.Endpoint}
