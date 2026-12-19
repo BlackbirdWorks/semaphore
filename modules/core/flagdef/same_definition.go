@@ -3,6 +3,10 @@ package flagdef
 import (
 	"maps"
 	"reflect"
+	"slices"
+
+	"github.com/blackbirdworks/semaphore/flagspec"
+	"github.com/blackbirdworks/semaphore/pkgs/spanattr"
 )
 
 // SameDefinition reports whether the two flags say the same: every field of the flag, of its rules and of its scheduled
@@ -34,14 +38,14 @@ func (f *InternalFlag) compareDefinition(other *InternalFlag, withRelaySettings 
 		return false
 	}
 
-	return reflect.DeepEqual(f.Variations, other.Variations) &&
+	return sameMapPtr(f.Variations, other.Variations, samePlainValue) &&
 		sameRules(f.Rules, other.Rules) &&
 		ptrEqual(f.BucketingKey, other.BucketingKey) &&
 		sameRule(f.DefaultRule, other.DefaultRule) &&
-		reflect.DeepEqual(f.Experimentation, other.Experimentation) &&
+		sameExperimentation(f.Experimentation, other.Experimentation) &&
 		sameScheduled(f.Scheduled, other.Scheduled) &&
 		f.sameSettings(other) &&
-		(!withRelaySettings || reflect.DeepEqual(f.SpanAttributes, other.SpanAttributes))
+		(!withRelaySettings || sameSpanAttributes(f.SpanAttributes, other.SpanAttributes))
 }
 
 // sameSettings compares the plain settings of the flag.
@@ -49,7 +53,7 @@ func (f *InternalFlag) sameSettings(other *InternalFlag) bool {
 	return ptrEqual(f.TrackEvents, other.TrackEvents) &&
 		ptrEqual(f.Disable, other.Disable) &&
 		ptrEqual(f.Version, other.Version) &&
-		reflect.DeepEqual(f.Metadata, other.Metadata)
+		sameMapPtr(f.Metadata, other.Metadata, plainEqual)
 }
 
 // Equal is [InternalFlag.SameDefinition]. It is what cmp.Equal (the comparison of the flags before and after a reload)
@@ -103,7 +107,7 @@ func sameScheduled(left, right *[]ScheduledStep) bool {
 
 	for i := range *left {
 		one, other := &(*left)[i], &(*right)[i]
-		if !reflect.DeepEqual(one.Date, other.Date) || !one.InternalFlag.SameDefinition(&other.InternalFlag) {
+		if !sameDate(one.Date, other.Date) || !one.InternalFlag.SameDefinition(&other.InternalFlag) {
 			return false
 		}
 	}
@@ -170,7 +174,122 @@ func sameProgressiveStep(left, right *ProgressiveRolloutStep) bool {
 		return false
 	}
 
-	// the dates keep reflect.DeepEqual: it compares the instant and the location of a time as they are stored
 	return ptrEqual(left.Variation, right.Variation) && ptrEqual(left.Percentage, right.Percentage) &&
-		reflect.DeepEqual(left.Date, right.Date)
+		sameDate(left.Date, right.Date)
+}
+
+// The comparisons below answer true from a typed comparison that allocates nothing, and leave every other answer to
+// [reflect.DeepEqual]: the typed comparison only says "equal" when the values are, by the rules of DeepEqual, so the
+// result is the one of DeepEqual, and an unchanged flag (the common case of a reload) costs no allocation.
+
+// sameDate compares the instant and the location of a time as they are stored.
+func sameDate(left, right *flagspec.UTCTime) bool {
+	if left == right {
+		return true
+	}
+
+	if left != nil && right != nil && *left == *right {
+		return true
+	}
+
+	return reflect.DeepEqual(left, right)
+}
+
+func sameExperimentation(left, right *ExperimentationRollout) bool {
+	if left == right {
+		return true
+	}
+
+	if left != nil && right != nil && sameDate(left.Start, right.Start) && sameDate(left.End, right.End) {
+		return true
+	}
+
+	return reflect.DeepEqual(left, right)
+}
+
+func sameSpanAttributes(left, right *spanattr.AttributeLists) bool {
+	if left == right {
+		return true
+	}
+
+	if left != nil && right != nil && sameStrings(left.RequestHeaders, right.RequestHeaders) &&
+		sameStrings(left.FlagMetadata, right.FlagMetadata) {
+		return true
+	}
+
+	return reflect.DeepEqual(left, right)
+}
+
+// sameStrings is true for two lists that hold the same strings and are both nil or both not nil.
+func sameStrings(left, right []string) bool {
+	return (left == nil) == (right == nil) && slices.Equal(left, right)
+}
+
+// sameMapPtr is true for the same pointer and for two maps of equal length whose values the typed comparison finds
+// equal one by one; a nil map and an empty map are told apart, as [reflect.DeepEqual] does. Any other answer is the
+// one of DeepEqual.
+func sameMapPtr[M ~map[string]V, V any](left, right *M, same func(V, V) bool) bool {
+	if left == right {
+		return true
+	}
+
+	if left != nil && right != nil && (*left == nil) == (*right == nil) && len(*left) == len(*right) {
+		equal := true
+
+		for key, one := range *left {
+			other, found := (*right)[key]
+			if !found || !same(one, other) {
+				equal = false
+
+				break
+			}
+		}
+
+		if equal {
+			return true
+		}
+	}
+
+	return reflect.DeepEqual(left, right)
+}
+
+// samePlainValue is true when both are the same pointer, or both are nil, or hold plain values that are equal.
+func samePlainValue(left, right *any) bool {
+	if left == right {
+		return true
+	}
+
+	return left != nil && right != nil && plainEqual(*left, *right)
+}
+
+// plainEqual is true for two nil values and for two booleans, strings or numbers of one type that are equal. A
+// NaN is not equal to itself, as for [reflect.DeepEqual]. Any other pair (a list, a map, two types) is false, and
+// the caller asks DeepEqual.
+func plainEqual(left, right any) bool {
+	switch one := left.(type) {
+	case nil:
+		return right == nil
+	case bool:
+		other, ok := right.(bool)
+
+		return ok && one == other
+	case string:
+		other, ok := right.(string)
+
+		return ok && one == other
+	case float64:
+		other, ok := right.(float64)
+
+		return ok && one == other
+	case int:
+		other, ok := right.(int)
+
+		return ok && one == other
+	case int64:
+		other, ok := right.(int64)
+
+		return ok && one == other
+	default:
+		return false
+	}
 }
