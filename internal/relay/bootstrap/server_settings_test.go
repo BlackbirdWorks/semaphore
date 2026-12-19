@@ -90,6 +90,33 @@ func TestServerSettings(t *testing.T) {
 			wantErr: "server.collector.maxEvents (line 7): invalid value: expected zero (the default) or more",
 		},
 		{
+			name:    "a flag source check interval under a second",
+			doc:     settingsBase + "server:\n  configSync: {minInterval: 500ms}\n",
+			wantErr: "server.configSync.minInterval (line 7): invalid value: expected at least 1s",
+		},
+		{
+			name: "a flag source check interval over the wait of a request",
+			doc: "version: 2\nconnections:\n  c: {type: file, path: /x}\n" +
+				"flagSets:\n  pollInterval: 1m\n  sources: [{connection: c}]\n" +
+				"server:\n  configSync: {minInterval: 5s}\n",
+			wantErr: "server.configSync.minInterval (line 8): invalid value: expected at most 2s, " +
+				"the longest a request waits for a check",
+		},
+		{
+			name: "a flag source check interval over the poll interval",
+			doc: "version: 2\nconnections:\n  c: {type: file, path: /x}\n" +
+				"flagSets:\n  pollInterval: 1m\n  sources: [{connection: c}]\n" +
+				"server:\n  configSync: {minInterval: 2m}\n",
+			wantErr: "server.configSync.minInterval",
+		},
+		{
+			name: "a flag source check interval over the default poll interval of a relay with the plain flags section",
+			doc: "version: 2\nconnections:\n  c: {type: file, path: /x}\n" +
+				"flags:\n  sources:\n    - {connection: c, key: a.yaml}\n" +
+				"server:\n  configSync: {minInterval: 2m}\n",
+			wantErr: "server.configSync.minInterval",
+		},
+		{
 			name:    "a collector event limit that is not a number",
 			doc:     settingsBase + "server:\n  collector: {maxEvents: lots}\n",
 			wantErr: "server.collector.maxEvents",

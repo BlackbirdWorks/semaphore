@@ -127,6 +127,20 @@ func (h *tagHash) sub(part tagHash) {
 // evaluation reads both as the integer 1) and "1" is another. It does not allocate. A value that JSON decoding does not
 // produce has no hash: ok is false.
 func (s tagSeed) hashValue(value any) (tagHash, bool) {
+	return s.hashAt(value, 0)
+}
+
+// maxHashDepth is the deepest nesting that is hashed. A context that nests deeper is not memoized (it has no hash):
+// the body of such a request is decoded by the standard decoder, whose own limit is far above what the stack of a
+// request should follow.
+const maxHashDepth = 64
+
+// hashAt is hashValue for a value at depth levels of nesting.
+func (s tagSeed) hashAt(value any, depth int) (tagHash, bool) {
+	if depth > maxHashDepth {
+		return tagHash{}, false
+	}
+
 	switch typed := value.(type) {
 	case nil:
 		return s.newTagHash(tagNull), true
@@ -152,20 +166,20 @@ func (s tagSeed) hashValue(value any) (tagHash, bool) {
 
 		return h, true
 	case []any:
-		return s.hashList(typed)
+		return s.hashList(typed, depth)
 	case map[string]any:
-		return s.hashObject(typed)
+		return s.hashObject(typed, depth)
 	default:
 		return tagHash{}, false
 	}
 }
 
-func (s tagSeed) hashList(list []any) (tagHash, bool) {
+func (s tagSeed) hashList(list []any, depth int) (tagHash, bool) {
 	sum := s.newTagHash(tagList)
 	sum.word(uint64(len(list)))
 
 	for _, elem := range list {
-		part, ok := s.hashValue(elem)
+		part, ok := s.hashAt(elem, depth+1)
 		if !ok {
 			return tagHash{}, false
 		}
@@ -177,11 +191,11 @@ func (s tagSeed) hashList(list []any) (tagHash, bool) {
 }
 
 // hashObject sums the hashes of the entries, so the order of the keys, which a map does not have, is not part of it.
-func (s tagSeed) hashObject(object map[string]any) (tagHash, bool) {
+func (s tagSeed) hashObject(object map[string]any, depth int) (tagHash, bool) {
 	var sum tagHash
 
 	for key, elem := range object {
-		part, ok := s.hashValue(elem)
+		part, ok := s.hashAt(elem, depth+1)
 		if !ok {
 			return tagHash{}, false
 		}

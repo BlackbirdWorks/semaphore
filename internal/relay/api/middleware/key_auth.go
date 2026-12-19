@@ -169,17 +169,18 @@ func (k ResolvingKeyAuth) resolve(xAPIKey string, authorization []string) resolu
 		return resolution{}
 	}
 
+	key, source := helper.ParseAPIKey(xAPIKey, authorization)
 	// the X-API-Key header takes precedence: a key that is refused is not tried again as a bearer token.
-	if xAPIKey != "" {
-		if out, ok := k.cfg.Resolve(xAPIKey); ok {
+	if source == helper.KeyFromXAPIKey {
+		if out, ok := k.cfg.Resolve(key); ok {
 			return resolution{flagset: out}
 		}
 
 		return resolution{refusal: refusedKey}
 	}
 
-	key, refusal := bearerToken(authorization)
-	if refusal != "" {
+	if source != helper.KeyFromBearer {
+		refusal := noBearerRefusal(authorization)
 		if k.cfg.AllowAnonymous && refusal == refusedMissing {
 			if out, ok := k.cfg.Resolve(""); ok {
 				return resolution{flagset: out}
@@ -228,22 +229,22 @@ func (k KeyAuth) chain(
 	}
 }
 
-// humaCredentials reads the key of a huma request: the X-API-Key header, and only for a request without one the
-// Authorization headers. The first one holds the bearer token of nearly every request: it is the answer, and the
-// others are collected only when it is not.
+// humaCredentials reads the key of a huma request: the X-API-Key header when it is a key, else (a request without
+// one, or with a value that is no key) the Authorization headers. The first one holds the bearer token of nearly
+// every request: it is the answer, and the others are collected only when it is not.
 // first is the room of the one value, on the stack of the caller.
 func humaCredentials(hctx huma.Context, first *[1]string) (string, []string) {
 	xAPIKey := hctx.Header(helper.XAPIKeyHeader)
-	if xAPIKey != "" {
+	if helper.IsKey(xAPIKey) {
 		return xAPIKey, nil
 	}
 
 	first[0] = hctx.Header(protocol.HeaderAuthorization)
-	if isBearer(first[0]) {
-		return "", first[:]
+	if _, ok := helper.BearerToken(first[0]); ok {
+		return xAPIKey, first[:]
 	}
 
-	return "", headerValues(hctx, protocol.HeaderAuthorization)
+	return xAPIKey, headerValues(hctx, protocol.HeaderAuthorization)
 }
 
 // refuseHuma answers a huma request with the refusal. The request is refused before huma reads its parameters or its
@@ -282,17 +283,18 @@ func (k KeyAuth) authenticate(
 		return ctx, ""
 	}
 
+	key, source := helper.ParseAPIKey(xAPIKey, authorization)
 	// the X-API-Key header takes precedence: a key that is refused is not tried again as a bearer token.
-	if xAPIKey != "" {
-		if out, ok := k.cfg.Validator(ctx, xAPIKey); ok {
+	if source == helper.KeyFromXAPIKey {
+		if out, ok := k.cfg.Validator(ctx, key); ok {
 			return out, ""
 		}
 
 		return ctx, refusedKey
 	}
 
-	key, refusal := bearerToken(authorization)
-	if refusal != "" {
+	if source != helper.KeyFromBearer {
+		refusal := noBearerRefusal(authorization)
 		if k.cfg.AllowAnonymous && refusal == refusedMissing {
 			if out, ok := k.cfg.Validator(ctx, ""); ok {
 				return out, ""
@@ -310,23 +312,13 @@ func (k KeyAuth) authenticate(
 	return out, ""
 }
 
-// bearerToken returns the key of the first Authorization header that holds a bearer token, or the body of the refusal.
-func bearerToken(values []string) (string, string) {
-	if len(values) == 0 {
-		return "", refusedMissing
+// noBearerRefusal is the refusal of a request whose key [helper.ParseAPIKey] did not read as an X-API-Key or a bearer
+// token: a request without any Authorization header is missing its key, one with a value of another kind (a key without
+// a scheme included: the authentication takes the Bearer scheme only) holds an invalid one.
+func noBearerRefusal(authorization []string) string {
+	if len(authorization) == 0 {
+		return refusedMissing
 	}
 
-	for _, value := range values {
-		if isBearer(value) {
-			return value[len(protocol.BearerPrefix):], ""
-		}
-	}
-
-	return "", refusedInvalid
-}
-
-// isBearer reports whether the value of an Authorization header holds a bearer token.
-func isBearer(value string) bool {
-	return len(value) > len(protocol.BearerPrefix) &&
-		strings.EqualFold(value[:len(protocol.BearerPrefix)], protocol.BearerPrefix)
+	return refusedInvalid
 }

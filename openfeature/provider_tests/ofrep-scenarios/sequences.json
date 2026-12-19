@@ -115,7 +115,7 @@
   {
    "name": "flag sets are isolated, single and bulk",
    "source": "relay",
-   "basis": "flag set isolation is relay design; the statuses are the document's: 404 FLAG_NOT_FOUND, 401, 403",
+   "basis": "flag set isolation is relay design; the statuses are the document's: 404 FLAG_NOT_FOUND, 401 (an admin key is answered as an unknown key)",
    "relays": {"a": {"poll": "1s", "adminKeys": ["admin-key"]}},
    "store": [{"name": "set-a", "document": "iso-a", "keys": ["key-a"]}, {"name": "set-b", "document": "iso-b", "keys": ["key-b"]}, {"name": "open", "document": "iso-public", "keys": []}],
    "steps": [
@@ -132,8 +132,8 @@
     {"do": "request", "relay": "a", "key": "key-a", "context": "free", "single": "shared", "expect": {"status": 200, "values": {"shared": "a-value"}}},
     {"do": "request", "relay": "a", "key": "key-b", "context": "free", "single": "shared", "expect": {"status": 200, "values": {"shared": "b-value"}}},
     {"do": "request", "relay": "a", "key": "", "context": "free", "single": "shared", "expect": {"status": 200, "values": {"shared": "public-value"}}},
-    {"do": "request", "relay": "a", "key": "admin-key", "context": "free", "expect": {"status": 403}},
-    {"do": "request", "relay": "a", "key": "admin-key", "context": "free", "single": "shared", "expect": {"status": 403}},
+    {"do": "request", "relay": "a", "key": "admin-key", "context": "free", "expect": {"status": 401}},
+    {"do": "request", "relay": "a", "key": "admin-key", "context": "free", "single": "shared", "expect": {"status": 401}},
     {"do": "request", "relay": "a", "key": "no-such-key", "context": "free", "expect": {"status": 401}},
     {"do": "request", "relay": "a", "key": "no-such-key", "context": "free", "single": "shared", "expect": {"status": 401}}
    ]

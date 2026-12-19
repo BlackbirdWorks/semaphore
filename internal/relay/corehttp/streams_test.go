@@ -433,7 +433,8 @@ func TestServer_CollectorCountsOnlyAcceptedEvents(t *testing.T) {
 	srv, err := corehttp.New(source, &corehttp.Config{Settings: &api.Settings{}, Streams: rig.streams})
 	require.NoError(t, err)
 
-	event := `{"kind":"feature","contextKind":"user","userKey":"u","creationDate":1680246000,"key":"k","variation":"v",` +
+	event := `{"kind":"feature","contextKind":"user","userKey":"u","creationDate":1680246000,` +
+		`"key":"bool-flag","variation":"v",` +
 		`"value":true,"default":false,"version":"1","source":"PROVIDER_CACHE"}`
 	body := `{"events":[` + event + `,` + event + `,` + event + `]}`
 
@@ -502,7 +503,8 @@ func TestServer_CollectorCountsOnlyIngestedFeatureEvents(t *testing.T) {
 	srv, err := corehttp.New(source, &corehttp.Config{Settings: &api.Settings{}, Streams: rig.streams})
 	require.NoError(t, err)
 
-	valid := `{"kind":"feature","contextKind":"user","userKey":"u","creationDate":1680246000,"key":"k","variation":"v",` +
+	valid := `{"kind":"feature","contextKind":"user","userKey":"u","creationDate":1680246000,` +
+		`"key":"bool-flag","variation":"v",` +
 		`"value":true,"default":false,"version":"1","source":"PROVIDER_CACHE"}`
 	broken := `{"kind":"feature","contextKind":"user","userKey":"u","creationDate":1680246000,"key":{"a":1}}`
 	body := `{"events":[` + valid + `,` + broken + `,` + valid + `]}`
@@ -1093,7 +1095,7 @@ func TestStreams_Limiter(t *testing.T) {
 			wantRefused:    1,
 		},
 		{
-			name: "SSE over the cap with the key as a bearer token", path: ssePath, header: "Authorization",
+			name: "SSE over the cap with the key as a bearer token", path: ssePath, header: authzHeader,
 			max: 1, key: "Bearer " + tenantKey, wantStatus: http.StatusServiceUnavailable, wantRetryAfter: "8",
 			wantBody: bodyStreamCap, wantRefused: 1,
 		},

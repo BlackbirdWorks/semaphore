@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/api"
 	"github.com/blackbirdworks/semaphore/internal/relay/api/opentelemetry"
@@ -46,6 +47,7 @@ func SettingsWithSecrets(cfg *bootstrap.Config, version string, secrets bootstra
 		CollectorMaxBodyBytes:    collectorMaxBodyBytes(&cfg.Server.Collector),
 		CollectorMaxEvents:       collectorMaxEvents(&cfg.Server.Collector),
 		InProcessEvaluation:      cfg.Server.InProcessEvaluation,
+		AllowContextDateTime:     cfg.Server.AllowContextDateTimeOn(),
 		DisableVersionHeader:     !cfg.Server.VersionHeaderOn(),
 		DisableSSE:               !cfg.Server.Streams.SSEOn(),
 		DisableWebsocket:         !cfg.Server.Streams.WebsocketOn(),
@@ -58,6 +60,10 @@ func SettingsWithSecrets(cfg *bootstrap.Config, version string, secrets bootstra
 			TrustedCaller: cfg.Observability.Tracing.TrustedCaller,
 			SkipPaths:     cfg.Observability.Tracing.SkipPaths,
 		},
+	}
+
+	if cfg.Server.ConfigSync.MinInterval != nil {
+		settings.ConfigSyncMinInterval = time.Duration(*cfg.Server.ConfigSync.MinInterval)
 	}
 
 	stream, streamErr := ofrep.NewEventStream(

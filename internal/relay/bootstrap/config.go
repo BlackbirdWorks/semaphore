@@ -70,15 +70,28 @@ type Server struct {
 	Evaluation EvaluationEndpoints `json:"evaluation,omitzero" yaml:"evaluation,omitempty"`
 	// Collector limits the body of the data collector endpoint.
 	Collector Collector `json:"collector,omitzero" yaml:"collector,omitempty"`
+	// ConfigSync limits what a client may ask of the flag sources with the parameters of a change notification.
+	ConfigSync ConfigSync `json:"configSync,omitzero" yaml:"configSync,omitempty"`
 	// InProcessEvaluation serves POST /v1/flag/configuration, which hands the flag configuration, with its targeting
 	// rules, to the in-process providers of GO Feature Flag. It is not part of OFREP. Default false: no route.
 	InProcessEvaluation bool `json:"inProcessEvaluation,omitzero" validate:"-" yaml:"inProcessEvaluation,omitempty"`
+	// AllowContextDateTime lets a client move the clock of its own evaluation with the currentDateTime of its
+	// context (semaphore.currentDateTime or gofeatureflag.currentDateTime). Default true, as GO Feature Flag does;
+	// false removes the field from every request context, so that a caller of a relay exposed to untrusted callers
+	// cannot open a scheduled rollout early; the evaluation context enrichment of the server may still set it.
+	AllowContextDateTime *bool `json:"allowContextDateTime,omitempty" validate:"-" yaml:"allowContextDateTime,omitempty"`
 	// VersionHeader sends the version of the relay in the response headers X-Semaphore-Version and
 	// X-Gofeatureflag-Version of every answer of every listener. Default true, as GO Feature Flag does; false sends
 	// none.
 	VersionHeader *bool `json:"versionHeader,omitempty" validate:"-" yaml:"versionHeader,omitempty"`
 	// HideBanner keeps the banner out of the standard output at start.
 	HideBanner bool `json:"hideBanner,omitzero" validate:"-" yaml:"hideBanner,omitempty"`
+}
+
+// AllowContextDateTimeOn says if a client may move the clock of its evaluation: it may unless allowContextDateTime is
+// false.
+func (s *Server) AllowContextDateTimeOn() bool {
+	return s.AllowContextDateTime == nil || *s.AllowContextDateTime
 }
 
 // VersionHeaderOn says if the listeners send the version headers: it does unless versionHeader is false.

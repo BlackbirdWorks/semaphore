@@ -157,7 +157,7 @@ func TestE2E_ConditionalErrors(t *testing.T) {
 		},
 		{
 			name: "flag change admin key", method: http.MethodGet, path: pathChange, key: adminKey,
-			wantStatus: http.StatusBadRequest,
+			wantStatus: http.StatusUnauthorized,
 		},
 		{
 			name:       "configuration unknown key",

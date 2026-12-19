@@ -135,7 +135,7 @@ type refusalCase struct {
 func refusalCases() []refusalCase {
 	return []refusalCase{
 		{name: "valid", key: tenantKey, valid: true, want: http.StatusOK},
-		{name: "wrong-key", key: "wrong-key-0000", want: http.StatusUnauthorized},
+		{name: badPlainKey, key: "wrong-key-0000", want: http.StatusUnauthorized},
 		{
 			name: "wrong-uuid-key",
 			key:  testsecret.Decode("MGIzYzFhNTItOWYxZS00ZDVhLThmMGUtMmE2ZDdjMWI5ZTQ0"),

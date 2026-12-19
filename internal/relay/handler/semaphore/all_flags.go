@@ -31,6 +31,10 @@ type AllFlags struct {
 	jsonType []string
 	// maxBodyBytes is the largest request body, zero is the default of [helper.BindBody].
 	maxBodyBytes int64
+	// allowContextDateTime keeps the currentDateTime that a client sends in its context.
+	allowContextDateTime bool
+	// exposeErrors keeps the text of an evaluation error that names internal values (a bucketing key path).
+	exposeErrors bool
 }
 
 // NewAllFlags initializes the controller for the /v1/allflags endpoint.
@@ -40,7 +44,10 @@ func NewAllFlags(flagsetManager service.FlagSetResolver, metrics *metric.Metrics
 		metrics:        metrics,
 		tracing:        TracingOf(opts),
 		maxBodyBytes:   MaxBodyBytesOf(opts),
-		jsonType:       []string{protocol.MIMEApplicationJSON}[:1:1],
+
+		allowContextDateTime: AllowContextDateTimeOf(opts),
+		exposeErrors:         ExposeErrorsOf(opts),
+		jsonType:             []string{protocol.MIMEApplicationJSON}[:1:1],
 	}
 }
 
@@ -57,6 +64,9 @@ func (h *AllFlags) HandlerResolved(w http.ResponseWriter, r *http.Request, resol
 	if err != nil {
 		return fmt.Errorf("reading the request of all flags: %w", err)
 	}
+
+	stripContextDate(h.allowContextDateTime, reqBody)
+
 	// validation that we have a reqBody key
 	assertErr := assertRequest(reqBody)
 	if assertErr != nil {
@@ -89,6 +99,7 @@ func (h *AllFlags) HandlerResolved(w http.ResponseWriter, r *http.Request, resol
 		// the flags come in key order and are written as they are evaluated: no table of the states, no sort
 		stream := &allFlagsStream{
 			values: flagset.Capabilities().Values, keepKeys: h.metrics.ShouldCollectBulkMetrics(),
+			exposeErrors: h.exposeErrors,
 		}
 		stream.each = func() { ordered.EachFlagState(ctx, evaluationCtx, flagList, stream) }
 
@@ -106,6 +117,11 @@ func (h *AllFlags) HandlerResolved(w http.ResponseWriter, r *http.Request, resol
 		}
 
 		states := allFlags.GetFlags()
+
+		for key, state := range states {
+			redactEvaluationError(h.exposeErrors, key, state)
+		}
+
 		keys := make([]string, 0, len(states))
 
 		for key := range states {
@@ -199,6 +215,14 @@ type allFlagsStream struct {
 	count    int
 	keepKeys bool
 	valid    bool
+	// exposeErrors keeps the text of an evaluation error that names internal values.
+	exposeErrors bool
+}
+
+// redactEvaluationError puts the text of [helper.EvaluationErrorDetails] in the place of the text of an evaluation
+// error. The state is the request's own.
+func redactEvaluationError(expose bool, key string, state *flagstate.FlagState) {
+	state.ErrorDetails = helper.EvaluationErrorDetails(expose, state.ErrorCode, state.ErrorDetails, key)
 }
 
 // MarshalJSONTo evaluates the flags and writes the answer.
@@ -230,6 +254,8 @@ func (s *allFlagsStream) Visit(key string, state *flagstate.FlagState) {
 	if s.keepKeys {
 		s.keys = append(s.keys, key)
 	}
+
+	redactEvaluationError(s.exposeErrors, key, state)
 
 	if s.values != nil {
 		spliced := helper.EncodedOr(s.values, key, state.VariationType, state.Reason, state.Value)

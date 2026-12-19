@@ -211,6 +211,47 @@ func TestGateWaitsForTheNextSlot(t *testing.T) {
 	assert.EqualValues(t, 2, refresher.calls.Load())
 }
 
+// The interval between two checks is the one the gate was given (server.configSync.minInterval); zero keeps the
+// default.
+func TestGateWithMinInterval(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name         string
+		interval     time.Duration
+		wantInterval time.Duration
+	}{
+		{name: "the default", interval: 0, wantInterval: configsync.MinInterval},
+		{name: "a longer interval", interval: 30 * time.Second, wantInterval: 30 * time.Second},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var (
+				clk       manualClock
+				refresher countingRefresher
+			)
+
+			slots := newTimers()
+			gate := startGate(t, configsync.NewGateWith(clk.Now, slots.after).WithMinInterval(tt.interval))
+
+			require.True(t, gate.CheckNow(t.Context(), &refresher))
+
+			result := make(chan bool, 1)
+
+			go func() { result <- gate.CheckNow(t.Context(), &refresher) }()
+
+			assert.Equal(t, tt.wantInterval, <-slots.armed, "the second check waits the whole interval")
+
+			slots.fire()
+
+			assert.True(t, <-result)
+		})
+	}
+}
+
 // Requests that arrive before the next check starts share it, so a burst costs one check.
 func TestGateSharesTheCheckThatHasNotStarted(t *testing.T) {
 	t.Parallel()

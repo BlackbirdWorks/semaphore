@@ -70,6 +70,8 @@ func exempt() map[string]string {
 	const (
 		noRateLimit = "the relay has no rate limit, so it never answers 429"
 		noFault     = "the relay answers 500 only for a fault of its own, which no request can provoke"
+		noForbidden = "the relay answers an admin key on a client route as an unknown key (401), so that the answer " +
+			"does not tell whether a key is an admin key; with authentication on it sends no 403 (issue 742)"
 	)
 
 	out := make(map[string]string)
@@ -77,6 +79,7 @@ func exempt() map[string]string {
 	for _, path := range []string{singleFlagPath, bulkFlagsPath} {
 		out[ofrepconformance.ResponseID(http.MethodPost, path, http.StatusTooManyRequests)] = noRateLimit
 		out[ofrepconformance.HeaderID(http.MethodPost, path, http.StatusTooManyRequests, headerRetryAfter)] = noRateLimit
+		out[ofrepconformance.ResponseID(http.MethodPost, path, http.StatusForbidden)] = noForbidden
 		out[ofrepconformance.ResponseID(http.MethodPost, path, http.StatusInternalServerError)] = noFault
 		out[ofrepconformance.SchemaID(http.MethodPost, path, http.StatusInternalServerError)] = noFault
 	}
