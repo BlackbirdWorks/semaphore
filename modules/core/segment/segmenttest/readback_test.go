@@ -2,6 +2,7 @@ package segmenttest_test
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"testing"
 
@@ -54,6 +55,11 @@ func (r *valkeyReadBack) Members(ctx context.Context) ([]string, bool, error) {
 	var members []string
 
 	for member, err := range r.provider.Members(ctx, r.name) {
+		// a set with no member has no key in the store: the relay reads "missing", which holds no member
+		if errors.Is(err, segment.ErrSegmentMissing) {
+			return nil, true, nil
+		}
+
 		if err != nil {
 			return nil, true, fmt.Errorf("members: %w", err)
 		}
