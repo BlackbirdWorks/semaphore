@@ -35,7 +35,7 @@ Content-Type: application/json
 Etag: 
 Cache-Control: 
 
-{"errorCode":"INVALID_CONTEXT","errorDetails":"code=400, message=Bad Request, err=jsontext: unexpected EOF after offset 1","reason":"ERROR"}
+{"errorCode":"INVALID_CONTEXT","errorDetails":"code=400, message=Bad Request","reason":"ERROR"}
 
 ==== ofrep_missing_flag
 POST /ofrep/v1/evaluate/flags/nope
@@ -124,7 +124,7 @@ Content-Type: application/json
 Etag: 
 Cache-Control: 
 
-{"errorCode":"INVALID_REQUEST","errorDetails":"impossible to read request body: code=400, message=Bad Request, err=json: cannot unmarshal JSON number into Go []string within \"/flags\""}
+{"errorCode":"INVALID_REQUEST","errorDetails":"impossible to read request body: code=400, message=Bad Request"}
 
 ==== collector_ok
 POST /v1/data/collector
