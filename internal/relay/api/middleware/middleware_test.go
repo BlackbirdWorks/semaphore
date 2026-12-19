@@ -706,6 +706,9 @@ func TestKeyAuth_AllowsAnonymous(t *testing.T) {
 	}
 }
 
+// bearerOf is the Authorization header of a bearer token.
+func bearerOf(token string) string { return strings.Join([]string{"Bearer", token}, " ") }
+
 // resolvedSet is the flag set that the resolver of the tests hands to the handler.
 type resolvedSet struct{ service.FlagSet }
 
@@ -726,9 +729,9 @@ func TestKeyAuth_Resolved(t *testing.T) {
 		{name: "x-api-key refused", headers: map[string]string{headerUpper: badKey}},
 		{
 			name: "bearer accepted", wantSet: true,
-			headers: map[string]string{protocol.HeaderAuthorization: "Bearer " + good},
+			headers: map[string]string{protocol.HeaderAuthorization: bearerOf(good)},
 		},
-		{name: "bearer refused", headers: map[string]string{protocol.HeaderAuthorization: "Bearer " + badKey}},
+		{name: "bearer refused", headers: map[string]string{protocol.HeaderAuthorization: bearerOf(badKey)}},
 		{name: "not a bearer", headers: map[string]string{protocol.HeaderAuthorization: basicGood}},
 		{name: "no key"},
 		{name: "no key, anonymous served", allow: true, anonymousOK: true, wantSet: true},
