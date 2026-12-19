@@ -3,12 +3,18 @@
 package polling_test
 
 import (
+	"context"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"net/http/httputil"
 	"net/url"
+	"slices"
+	"strings"
+	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -53,10 +59,47 @@ func startSwitchedS3(t *testing.T, target, code string) *switchedS3 {
 	return sw
 }
 
-// A source whose credentials are refused by S3 (403) is asked again at the next pass: once the refusal ends, the
-// flag set loads in the same process, without a restart. While it lasts the first pass reports the place as not
-// listed, never a set.
-func TestSource_Poll_S3RefusedThenAcceptedLoadsAtTheNextPass(t *testing.T) {
+// logSink is a log handler target that keeps the text of the lines.
+type logSink struct {
+	mu    sync.Mutex
+	lines []string
+}
+
+func (l *logSink) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	l.lines = append(l.lines, string(p))
+
+	return len(p), nil
+}
+
+func (l *logSink) snapshot() []string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+
+	return slices.Clone(l.lines)
+}
+
+// next returns the next event of the stream, or fails the test when the run ended or the safety bound passed.
+func next(t *testing.T, ctx context.Context, events <-chan flagsource.Event) flagsource.Event {
+	t.Helper()
+
+	select {
+	case ev := <-events:
+		return ev
+	case <-ctx.Done():
+		require.FailNow(t, "no event before the bound", ctx.Err().Error())
+	}
+
+	return flagsource.Event{}
+}
+
+// A source whose credentials S3 refuses (403) at start keeps polling: when the refusal ends, the next pass of the same
+// running source loads the flag set, with no restart. While it lasts the source reports a place it could not list
+// (never a set) and its stats carry the failure; the log has one warn line for the refusal, not one per pass, and one
+// info line when the source recovers. No log line carries the credentials.
+func TestSource_Run_S3RefusedThenAcceptedLoadsAtTheNextPass(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
@@ -85,22 +128,71 @@ func TestSource_Poll_S3RefusedThenAcceptedLoadsAtTheNextPass(t *testing.T) {
 			require.NoError(t, fac.Replace(map[string]connection.Spec{connCtl: s3Spec(wire.url, bucket)}))
 
 			store := s3store.New(fac, connCtl, bucket)
+			sink := &logSink{}
 
 			src, err := polling.New(&polling.Config{
-				Backends: map[string]polling.Backend{connCtl: {Store: store, Lister: store}},
-				Sources:  []polling.SourceSpec{{Connection: connCtl, Prefix: setsPrefix}},
+				Backends:     map[string]polling.Backend{connCtl: {Store: store, Lister: store}},
+				Sources:      []polling.SourceSpec{{Connection: connCtl, Prefix: setsPrefix}},
+				PollInterval: polling.MinPollInterval,
+				Logger:       slog.New(slog.NewTextHandler(sink, &slog.HandlerOptions{Level: slog.LevelInfo})),
 			})
 			require.NoError(t, err)
 
-			events, err := pass(t, src)
-			t.Logf("denied pass: err=%v kinds=%v events=%+v", err, kinds(events), events)
+			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
+			defer cancel()
+
+			events := make(chan flagsource.Event, 64)
+			done := make(chan error, 1)
+
+			go func() { done <- src.Run(ctx, events) }()
+
+			// two passes end while the refusal lasts: each is a pass event with the place not listed, never a set
+			for range 2 {
+				ev := next(t, ctx, events)
+				require.Equal(t, flagsource.KindPass, ev.Kind)
+				require.Len(t, ev.Incomplete, 1)
+			}
+
+			assert.Contains(t, src.Stats().LastError, "denied")
 
 			wire.denied.Store(false)
 
-			events, err = pass(t, src)
-			require.NoError(t, err)
-			require.Equal(t, []flagsource.Kind{flagsource.KindSet, flagsource.KindPass}, kinds(events))
-			assert.Equal(t, setA, string(events[0].Bytes))
+			var set flagsource.Event
+
+			for set.Kind != flagsource.KindSet {
+				set = next(t, ctx, events)
+				require.NotEqual(t, flagsource.KindUnreadable, set.Kind)
+			}
+
+			assert.Equal(t, setA, string(set.Bytes))
+
+			// the pass that loaded the set ends, and the next one is clean: the failure and its line are cleared
+			for range 2 {
+				for next(t, ctx, events).Kind != flagsource.KindPass {
+				}
+			}
+
+			assert.Empty(t, src.Stats().LastError)
+
+			cancel()
+			require.NoError(t, <-done)
+
+			var failed, recovered int
+
+			for _, line := range sink.snapshot() {
+				assert.NotContains(t, line, gopherstack.AccessKey)
+				assert.NotContains(t, line, gopherstack.SecretKey)
+
+				switch {
+				case strings.Contains(line, "the pass failed"):
+					failed++
+				case strings.Contains(line, "flag source recovered"):
+					recovered++
+				}
+			}
+
+			assert.Equal(t, 1, failed, "one warn line for the refusal, not one per pass")
+			assert.Equal(t, 1, recovered, "one info line when it recovers")
 		})
 	}
 }
