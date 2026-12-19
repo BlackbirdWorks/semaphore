@@ -5,6 +5,7 @@ package semaphore_test
 import (
 	"context"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"runtime"
@@ -136,29 +137,27 @@ func openIdleWebsockets(b *testing.B, serverURL string) func() {
 	}
 }
 
+// openIdleSSE opens the stream with a bare connection and a hand-written request, and reads nothing of the answer.
 func openIdleSSE(b *testing.B, serverURL string) func() {
 	b.Helper()
 
-	client := &http.Client{Transport: &http.Transport{MaxIdleConns: -1, DisableKeepAlives: true}}
-	bodies := make([]io.Closer, 0, idleClients)
+	address := strings.TrimPrefix(serverURL, fixtures.KindHTTP)
+	address = strings.TrimPrefix(address, "://")
+	conns := make([]net.Conn, 0, idleClients)
 
 	for range idleClients {
-		req, err := http.NewRequestWithContext(
-			b.Context(), http.MethodGet, serverURL+"/stream/v1/sse/flag/change", http.NoBody,
-		)
+		conn, err := (&net.Dialer{Timeout: 30 * time.Second}).DialContext(b.Context(), "tcp", address)
 		require.NoError(b, err)
 
-		resp, err := client.Do(req)
-		require.NoError(b, err)
+		conns = append(conns, conn)
 
-		bodies = append(bodies, resp.Body)
+		_, err = io.WriteString(conn, "GET /stream/v1/sse/flag/change HTTP/1.1\r\nHost: "+address+"\r\n\r\n")
+		require.NoError(b, err)
 	}
 
 	return func() {
-		for _, body := range bodies {
-			_ = body.Close()
+		for _, conn := range conns {
+			_ = conn.Close()
 		}
-
-		client.CloseIdleConnections()
 	}
 }
