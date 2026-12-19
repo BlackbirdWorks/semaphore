@@ -112,7 +112,12 @@ func AuthenticateFlagSet(
 		return ctx, false
 	}
 
-	return context.WithValue(ctx, resolvedFlagSetKey, flagset), true
+	return WithFlagSet(ctx, flagset), true
+}
+
+// WithFlagSet returns the context to give to the handler that carries the flag set that the authentication resolved.
+func WithFlagSet(ctx context.Context, flagset service.FlagSet) context.Context {
+	return context.WithValue(ctx, resolvedFlagSetKey, flagset)
 }
 
 // AuthenticateFlagSetName is AuthenticateFlagSet for the endpoints that only need the name of the flag set.
@@ -143,11 +148,19 @@ func RequestFlagSet(
 	return FlagSet(flagsetManager, apiKey)
 }
 
-// RequestFlagSetOf is [RequestFlagSet] for the request itself: the API key is read from its headers only when the
-// authentication did not resolve the flag set, so a request that was authenticated does not read it a second time.
+// RequestFlagSetOf is [RequestFlagSet] for the request itself. The flag set that the authentication resolved and
+// handed to the handler as a parameter (nil for none: authentication off, default mode, a key that routes to none)
+// is the one of the request; the API key is read from its headers only when there is none, so a request that was
+// authenticated does not read it a second time.
 //
 //nolint:ireturn // the seam of the HTTP layer: the core adapter and the engine clients of the tests are implementations
-func RequestFlagSetOf(r *http.Request, flagsetManager service.FlagSetResolver) (service.FlagSet, *HTTPError) {
+func RequestFlagSetOf(
+	r *http.Request, resolved service.FlagSet, flagsetManager service.FlagSetResolver,
+) (service.FlagSet, *HTTPError) {
+	if resolved != nil {
+		return resolved, nil
+	}
+
 	if flagset, ok := r.Context().Value(resolvedFlagSetKey).(service.FlagSet); ok {
 		return flagset, nil
 	}

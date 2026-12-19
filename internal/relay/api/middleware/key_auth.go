@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"context"
+	"errors"
 	"io"
 	"net/http"
 	"strings"
@@ -10,6 +11,7 @@ import (
 	"github.com/danielgtaylor/huma/v2"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
+	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
 
@@ -31,6 +33,9 @@ type KeyAuthConfig struct {
 	// Validator reports whether the key is accepted. It returns the context to give to the handler, which may
 	// carry values resolved while validating the key.
 	Validator func(ctx context.Context, key string) (context.Context, bool)
+	// Resolve is Validator for a handler that takes the flag set of the key as a parameter: it returns the flag set
+	// that the key routes to (nil when the key is accepted and routes to none), and whether the key is accepted.
+	Resolve func(key string) (service.FlagSet, bool)
 	// Skipper reports that the requests need no authentication.
 	Skipper func() bool
 	// AllowAnonymous makes the Validator decide a request that carries no key at all: it is called with an empty
@@ -48,6 +53,25 @@ type KeyAuth struct {
 
 // NewKeyAuth returns the authentication middleware of the configuration.
 func NewKeyAuth(cfg KeyAuthConfig) KeyAuth { return KeyAuth{cfg: cfg} }
+
+// ErrNoResolver is returned by [NewResolvingKeyAuth] for a configuration without a [KeyAuthConfig.Resolve].
+var ErrNoResolver = errors.New("the key authentication has no resolver")
+
+// ResolvingKeyAuth is a [KeyAuth] that has a [KeyAuthConfig.Resolve], so that it can hand the flag set of the key to
+// a handler. The resolver is checked once, when it is built, and not by each request.
+type ResolvingKeyAuth struct {
+	KeyAuth
+}
+
+// NewResolvingKeyAuth returns the authentication middleware of the configuration, or [ErrNoResolver] when the
+// configuration has no Resolve.
+func NewResolvingKeyAuth(cfg KeyAuthConfig) (ResolvingKeyAuth, error) {
+	if cfg.Resolve == nil {
+		return ResolvingKeyAuth{}, ErrNoResolver
+	}
+
+	return ResolvingKeyAuth{KeyAuth{cfg: cfg}}, nil
+}
 
 // AllowsAnonymous reports whether a request without a key reaches the validator: the operations behind this
 // middleware are documented with an optional key.
@@ -76,6 +100,26 @@ func (k KeyAuth) HTTP() Func {
 	}
 }
 
+// Resolved is the entry point for a handler that takes the flag set of the key as a parameter: the request is not
+// copied to carry it in a context. The flag set is nil when no authentication is needed or the key routes to none.
+func (k ResolvingKeyAuth) Resolved(
+	handler func(http.ResponseWriter, *http.Request, service.FlagSet) error, exposeError bool,
+) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth := k.resolve(firstValue(r.Header[helper.XAPIKeyHeader]), r.Header[protocol.HeaderAuthorization])
+		if auth.refusal != "" {
+			helper.WriteRefusal(w, r, http.StatusUnauthorized, auth.refusal)
+
+			return
+		}
+
+		err := handler(w, r, auth.flagset)
+		if err != nil {
+			helper.HandleError(w, r, err, exposeError)
+		}
+	})
+}
+
 // firstValue returns the first of the values of a header, "" for none, as [http.Header.Get] does.
 func firstValue(values []string) string {
 	if len(values) == 0 {
@@ -88,11 +132,69 @@ func firstValue(values []string) string {
 // Huma is the entry point for a huma operation, it only uses the huma.Context interface.
 func (k KeyAuth) Huma() func(huma.Context, func(huma.Context)) { return k.chain(serveAuthenticated) }
 
+// HumaKeyOnly is [KeyAuth.Huma] for an operation whose handler does not read what the authentication resolved: the
+// key is checked with [KeyAuthConfig.Resolve] and the request goes on as it is, with no context derived from it.
+func (k ResolvingKeyAuth) HumaKeyOnly() func(huma.Context, func(huma.Context)) {
+	return func(hctx huma.Context, next func(huma.Context)) {
+		var first [1]string
+
+		xAPIKey, authorization := humaCredentials(hctx, &first)
+
+		if refusal := k.resolve(xAPIKey, authorization).refusal; refusal != "" {
+			refuseHuma(hctx, refusal)
+
+			return
+		}
+
+		next(hctx)
+	}
+}
+
 // HumaValidated is [KeyAuth.Huma] followed by the validator of [etag] under policy, in one middleware: the context that
 // the handler sees is derived once from the one the authentication gave, with the validator in it, instead of once more
 // by a second middleware (every derived context of a huma operation copies the request).
 func (k KeyAuth) HumaValidated(policy etag.Policy) func(huma.Context, func(huma.Context)) {
 	return k.chain(policy.Serve)
+}
+
+// resolution is the outcome of [KeyAuth.resolve]: the flag set of an accepted key, or the body of the refusal.
+type resolution struct {
+	flagset service.FlagSet
+	refusal string
+}
+
+// resolve is authenticate for [ResolvingKeyAuth.Resolved].
+func (k ResolvingKeyAuth) resolve(xAPIKey string, authorization []string) resolution {
+	if k.cfg.Skipper != nil && k.cfg.Skipper() {
+		return resolution{}
+	}
+
+	// the X-API-Key header takes precedence: a key that is refused is not tried again as a bearer token.
+	if xAPIKey != "" {
+		if out, ok := k.cfg.Resolve(xAPIKey); ok {
+			return resolution{flagset: out}
+		}
+
+		return resolution{refusal: refusedKey}
+	}
+
+	key, refusal := bearerToken(authorization)
+	if refusal != "" {
+		if k.cfg.AllowAnonymous && refusal == refusedMissing {
+			if out, ok := k.cfg.Resolve(""); ok {
+				return resolution{flagset: out}
+			}
+		}
+
+		return resolution{refusal: refusal}
+	}
+
+	out, ok := k.cfg.Resolve(key)
+	if !ok {
+		return resolution{refusal: refusedBearer}
+	}
+
+	return resolution{flagset: out}
 }
 
 // serveAuthenticated gives the handler of an operation without a validator the request as it is, or with the context
@@ -111,43 +213,50 @@ func (k KeyAuth) chain(
 	serve func(context.Context, huma.Context, func(huma.Context)),
 ) func(huma.Context, func(huma.Context)) {
 	return func(hctx huma.Context, next func(huma.Context)) {
-		xAPIKey := hctx.Header(helper.XAPIKeyHeader)
+		var first [1]string
 
-		var (
-			authorization []string
-			first         [1]string
-		)
-
-		if xAPIKey == "" {
-			// only a request without an X-API-Key header looks at the Authorization headers. The first one holds
-			// the bearer token of nearly every request: it is the answer, and the others are collected only when it
-			// is not.
-			first[0] = hctx.Header(protocol.HeaderAuthorization)
-			authorization = first[:]
-
-			if !isBearer(first[0]) {
-				authorization = headerValues(hctx, protocol.HeaderAuthorization)
-			}
-		}
+		xAPIKey, authorization := humaCredentials(hctx, &first)
 
 		ctx, refusal := k.authenticate(hctx.Context(), xAPIKey, authorization)
 		if refusal != "" {
-			// the request is refused before huma reads its parameters or its body, and the body is not read after
-			// it: on HTTP/1 the connection is closed instead of drained.
-			if hctx.Version().ProtoMajor == 1 &&
-				helper.HasBody(hctx.Header("Content-Length"), hctx.Header("Transfer-Encoding")) {
-				hctx.SetHeader("Connection", "close")
-			}
-			// the headers first: setting the status sends them.
-			hctx.SetHeader(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
-			hctx.SetStatus(http.StatusUnauthorized)
-			_, _ = io.WriteString(hctx.BodyWriter(), refusal)
+			refuseHuma(hctx, refusal)
 
 			return
 		}
 
 		serve(ctx, hctx, next)
 	}
+}
+
+// humaCredentials reads the key of a huma request: the X-API-Key header, and only for a request without one the
+// Authorization headers. The first one holds the bearer token of nearly every request: it is the answer, and the
+// others are collected only when it is not.
+// first is the room of the one value, on the stack of the caller.
+func humaCredentials(hctx huma.Context, first *[1]string) (string, []string) {
+	xAPIKey := hctx.Header(helper.XAPIKeyHeader)
+	if xAPIKey != "" {
+		return xAPIKey, nil
+	}
+
+	first[0] = hctx.Header(protocol.HeaderAuthorization)
+	if isBearer(first[0]) {
+		return "", first[:]
+	}
+
+	return "", headerValues(hctx, protocol.HeaderAuthorization)
+}
+
+// refuseHuma answers a huma request with the refusal. The request is refused before huma reads its parameters or its
+// body, and the body is not read after it: on HTTP/1 the connection is closed instead of drained.
+func refuseHuma(hctx huma.Context, refusal string) {
+	if hctx.Version().ProtoMajor == 1 &&
+		helper.HasBody(hctx.Header("Content-Length"), hctx.Header("Transfer-Encoding")) {
+		hctx.SetHeader("Connection", "close")
+	}
+	// the headers first: setting the status sends them.
+	hctx.SetHeader(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+	hctx.SetStatus(http.StatusUnauthorized)
+	_, _ = io.WriteString(hctx.BodyWriter(), refusal)
 }
 
 // headerValues returns all the values of a header of a huma request.
