@@ -111,8 +111,8 @@ func caseVariantErrors(data []byte, format string) []FlagValidationError {
 	return []FlagValidationError{{Flag: keys.Flag, Message: keys.Error()}}
 }
 
-// loaderErrors is what the loader of the relay refuses in a file that the engine's validation accepted (an integer above
-// int64 in a variation): validation and serving agree. A file with other problems is reported by those first.
+// loaderErrors is what the loader of the relay refuses in a file that the engine's validation accepted (an integer
+// above int64 in a variation): validation and serving agree. A file with other problems is reported by those first.
 func loaderErrors(data []byte, format string, found int) []FlagValidationError {
 	if found > 0 {
 		return nil

@@ -9,9 +9,9 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
 
-// TestJSONLogicArithmeticOnMissingOperands holds the answers of the JsonLogic library that this tree ships (v3.12.1, the
-// version the main branch of GO Feature Flag uses; its latest release pins the older v3.10.2, which answers some of
-// these rules differently, see UPSTREAM.md): arithmetic on a missing or non-numeric operand, and `in` with a number
+// TestJSONLogicArithmeticOnMissingOperands holds the answers of the JsonLogic library that this tree ships (v3.12.1,
+// the version the main branch of GO Feature Flag uses; its latest release pins the older v3.10.2, which answers some
+// of these rules differently, see UPSTREAM.md): arithmetic on a missing or non-numeric operand, and `in` with a number
 // in a list of strings (issue #760). A library upgrade must not change them unseen.
 func TestJSONLogicArithmeticOnMissingOperands(t *testing.T) {
 	t.Parallel()

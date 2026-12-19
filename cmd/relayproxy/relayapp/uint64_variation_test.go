@@ -16,8 +16,8 @@ const (
 
 // TestUint64VariationValidationAgreesWithServing: a flag whose variation is an integer at or above the int64 limit is
 // valid and served, or refused by validation and not served: the two answers agree in every format (issue #760).
-// GO Feature Flag reads such an integer in YAML as a uint64 (exact digits), in JSON as a float64, and refuses it in TOML
-// beyond int64; the wanted values are what it serves.
+// JSON and YAML refuse an integer above int64 in a variation (JSON serves int64 max as a float64, as GO Feature Flag
+// does); TOML refuses it beyond int64 as GO Feature Flag does. The wanted values are what is served.
 func TestUint64VariationValidationAgreesWithServing(t *testing.T) {
 	t.Parallel()
 
@@ -28,12 +28,12 @@ func TestUint64VariationValidationAgreesWithServing(t *testing.T) {
 	)
 
 	formats := []struct {
-		name  string
-		mime  string
-		ext   string
 		build func(number string) string
 		// want is the value served for each number, empty when validation and serving both refuse it
 		want map[string]string
+		name string
+		mime string
+		ext  string
 	}{
 		{
 			name: "json", mime: "application/json", ext: extJSON,
