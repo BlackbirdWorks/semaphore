@@ -211,11 +211,40 @@ func (s *Source) NudgeConnection(connection string) bool {
 // lanes of Run, as it always did. It waits for the sources that exist when it is called: the lanes are made by
 // [Source.Run] only, so a source that [Source.SetSources] just added is read by the next pass ([Source.Nudge]), and a
 // Refresh at once may return before it.
-func (s *Source) Refresh(ctx context.Context) error {
+func (s *Source) Refresh(ctx context.Context) error { return s.refresh(ctx, nil) }
+
+// RefreshFiles is [Source.Refresh] for the places that hold the flag set files: it runs a pass of the places that
+// contain one of the files, and no other. A place that is shared by several of the files has one pass. Where no place
+// contains any of the files (a flag set that no running place lists), or none is given, it is a [Source.Refresh] of
+// every place.
+func (s *Source) RefreshFiles(ctx context.Context, files []flagsource.Ref) error { return s.refresh(ctx, files) }
+
+// holding are the lanes that contain one of the files, in the order of lanes; all of them when none does.
+func holding(lanes []*lane, files []flagsource.Ref) []*lane {
+	if len(files) == 0 {
+		return lanes
+	}
+
+	var out []*lane
+
+	for _, one := range lanes {
+		if slices.ContainsFunc(files, one.scope.Contains) {
+			out = append(out, one)
+		}
+	}
+
+	if len(out) == 0 {
+		return lanes
+	}
+
+	return out
+}
+
+func (s *Source) refresh(ctx context.Context, files []flagsource.Ref) error {
 	// the call is made under the lock that a pass takes when it starts: the pass that starts after it is the one that
 	// answers it, and the one that started before it is not mistaken for it
 	s.mu.Lock()
-	targets := s.targets()
+	targets := holding(s.targets(), files)
 	need := make([]uint64, len(targets))
 
 	for i, one := range targets {
@@ -236,7 +265,7 @@ func (s *Source) Refresh(ctx context.Context) error {
 		}
 
 		s.mu.Lock()
-		targets = s.sortedLanes()
+		targets = holding(s.sortedLanes(), files)
 		s.mu.Unlock()
 
 		if len(targets) == 0 {

@@ -35,6 +35,9 @@ type Status struct {
 	// Unconfirmed counts the flag sets of a restored state that no source has confirmed yet: they are served as they
 	// were saved, and go when their place is listed without them.
 	Unconfirmed int `json:"restoredUnconfirmed,omitzero"`
+	// SetFiles are the flag set files that a source lists, by the name of the document that holds them in the
+	// flag data (see flagruntime.FlagSetStatus). It is never published.
+	SetFiles map[string]flagsource.Ref `json:"-"`
 	// ClaimMoves counts the names, API keys and public flag keys that moved from the file of a later source to the file
 	// of an earlier one while the first pull was open.
 	ClaimMoves uint64 `json:"startClaimMoves,omitzero"`

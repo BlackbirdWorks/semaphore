@@ -1126,3 +1126,8 @@ func TestBulkEvaluationWriteFailure(t *testing.T) {
 func letter(i int) string {
 	return string(rune(min(max('a'+i, math.MinInt32), math.MaxInt32)))
 }
+
+// RefreshFlagSet is Refresh: the double has one place to look at.
+func (b *behindResolver) RefreshFlagSet(ctx context.Context, _ string) (service.RefreshOutcome, error) {
+	return b.Refresh(ctx)
+}

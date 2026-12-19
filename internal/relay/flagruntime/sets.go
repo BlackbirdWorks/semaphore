@@ -235,7 +235,7 @@ func (st *stage) buildSet(spec *setSpec, notes []Problem) *setState {
 	return &setState{
 		spec: spec, fs: fset, inputs: inputs, segInputs: segInputs, notes: notes,
 		status: &FlagSetStatus{
-			Name: spec.name, State: phase, Sources: spec.sources, Problems: sum.problems, Flags: len(flags),
+			Name: spec.name, State: phase, Sources: spec.sources, Problems: sum.problems, Flags: len(flags), Doc: spec.doc,
 			APIKeys: len(spec.keys), Rejected: sum.rejected, Segments: withUnresolved(segments.counts(), fset.uses),
 		},
 	}
@@ -266,6 +266,7 @@ func frozenSet(old *setState, spec *setSpec, notes []Problem, now time.Time) *se
 
 	status := *old.status
 	status.State, status.APIKeys, status.Problems = fset.State, len(spec.keys), slices.Clone(notes)
+	status.Doc = spec.doc
 
 	return &setState{
 		spec:      spec,
@@ -292,7 +293,7 @@ func (st *stage) placeholderSet(spec *setSpec, notes []Problem) *setState {
 		spec: spec, notes: notes, placeholder: true, segInputs: segInputs,
 		fs: &FlagSet{Name: spec.name, State: StatePending, APIKeys: len(spec.keys), ModifiedAt: now},
 		status: &FlagSetStatus{
-			Name: spec.name, State: StatePending, Sources: spec.sources, Problems: slices.Clone(notes),
+			Name: spec.name, State: StatePending, Sources: spec.sources, Problems: slices.Clone(notes), Doc: spec.doc,
 			APIKeys: len(spec.keys), Segments: st.placeholderCounts(spec),
 		},
 	}

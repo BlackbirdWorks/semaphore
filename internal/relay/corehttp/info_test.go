@@ -847,3 +847,8 @@ func TestInfo_ObjectWarnings(t *testing.T) {
 
 	assert.Equal(t, map[string]int{usedName: 2, unusedName: 0}, counts)
 }
+
+// RefreshFlagSet is Refresh: the double has one place to look at.
+func (r *statusSource) RefreshFlagSet(ctx context.Context, _ string) (relaycore.RefreshResult, error) {
+	return r.Refresh(ctx)
+}

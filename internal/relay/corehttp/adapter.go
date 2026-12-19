@@ -51,6 +51,8 @@ type Source interface {
 	DropNotPublic(count int)
 	// Refresh looks at the sources now.
 	Refresh(ctx context.Context) (relaycore.RefreshResult, error)
+	// RefreshFlagSet looks at the sources of one flag set now.
+	RefreshFlagSet(ctx context.Context, flagSet string) (relaycore.RefreshResult, error)
 }
 
 // Adapter implements the seam of the HTTP layer on a core: it finds the flag set of an API key in the current runtime
@@ -63,6 +65,7 @@ type Adapter struct {
 	collectClient func(events.Event) bool
 	drop          func(int)
 	refresh       func(context.Context) (relaycore.RefreshResult, error)
+	refreshSet    func(context.Context, string) (relaycore.RefreshResult, error)
 	// table is the flag set views of the runtime that was last served: a view is made once per flag set, so
 	// resolving a key does not allocate.
 	table atomic.Pointer[viewTable]
@@ -96,6 +99,7 @@ func NewAdapter(src Source) *Adapter {
 		collectClient: src.CollectClient,
 		drop:          src.DropNotPublic,
 		refresh:       src.Refresh,
+		refreshSet:    src.RefreshFlagSet,
 	}
 
 	// the views of a runtime are made when it is stored, not by the first request that keys into it: until then the
@@ -217,7 +221,16 @@ func (a *Adapter) AdminKeyExists(apiKey string) bool {
 
 // Refresh looks at the sources now, through the loop of the schedule.
 func (a *Adapter) Refresh(ctx context.Context) (service.RefreshOutcome, error) {
-	result, err := a.refresh(ctx)
+	return outcomeOf(a.refresh(ctx))
+}
+
+// RefreshFlagSet looks at the sources of the flag set now (the public flag set is [flagruntime.PublicName]), through
+// the loop of the schedule: the sources of other flag sets are left as they are.
+func (a *Adapter) RefreshFlagSet(ctx context.Context, flagSet string) (service.RefreshOutcome, error) {
+	return outcomeOf(a.refreshSet(ctx, flagSet))
+}
+
+func outcomeOf(result relaycore.RefreshResult, err error) (service.RefreshOutcome, error) {
 	if err != nil {
 		if errors.Is(err, service.ErrNotPolling) {
 			return service.RefreshOutcome{}, fmt.Errorf("%w: %w", service.ErrNotPolling, err)
@@ -417,11 +430,15 @@ func (v *view) CountUsage(flagKey string) bool { return v.usage.Load().Count(fla
 // CountUsageList implements [service.UsageCounter].
 func (v *view) CountUsageList(flagKeys []string) { v.usage.Load().CountList(flagKeys) }
 
+// RefreshName implements [service.RefreshScoped]: the flag set is refreshed through its own name.
+func (v *view) RefreshName() string { return v.set.Name }
+
 // Capabilities implements [service.FlagSet]: the view has every optional behaviour of a flag set.
 func (v *view) Capabilities() service.FlagSetCapabilities {
 	return service.FlagSetCapabilities{
 		Public: v, Segments: v, Versioned: v, Events: v, Changes: v, ChangeTags: v, ChangeBodies: v,
 		ConfigTags: v, ConfigBodies: v, Tagger: v, Values: v, Ordered: v, Counters: v, Spans: v, Usage: v,
+		Refresh: v,
 	}
 }
 

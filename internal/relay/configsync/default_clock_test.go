@@ -23,12 +23,12 @@ func TestGate_DefaultClockSlotFollowsElapsedTime(t *testing.T) {
 
 		var refresher countingRefresher
 
-		require.True(t, gate.CheckNow(t.Context(), &refresher))
+		require.True(t, gate.CheckNow(t.Context(), &refresher, ""))
 
 		control.StepWall(-time.Hour)
 		control.StepElapsed(configsync.MinInterval)
 
-		assert.True(t, gate.CheckNow(t.Context(), &refresher), "the second slot is open at once")
+		assert.True(t, gate.CheckNow(t.Context(), &refresher, ""), "the second slot is open at once")
 		assert.Equal(t, int64(2), refresher.calls.Load())
 	})
 }

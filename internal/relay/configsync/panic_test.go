@@ -36,10 +36,15 @@ func TestGate_RefresherPanic(t *testing.T) {
 	bound, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 
-	assert.False(t, gate.CheckNow(bound, refresher), "the check that panicked did not finish")
+	assert.False(t, gate.CheckNow(bound, refresher, ""), "the check that panicked did not finish")
 	require.NoError(t, bound.Err(), "the request was released, not held until its bound")
 
 	clk.advance(2 * time.Hour)
 
-	assert.True(t, gate.CheckNow(bound, refresher))
+	assert.True(t, gate.CheckNow(bound, refresher, ""))
+}
+
+// RefreshFlagSet is Refresh: the double has one place to look at.
+func (p *panicThenWork) RefreshFlagSet(ctx context.Context, _ string) (service.RefreshOutcome, error) {
+	return p.Refresh(ctx)
 }
