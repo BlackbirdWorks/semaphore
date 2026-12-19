@@ -143,12 +143,7 @@ func (h *Holder) Answer(id string) (segment.State, segment.Status) {
 	}
 
 	if cur.set == nil {
-		if cur.missing && (cur.lastErr == ClassMissing || cur.lastErr == ClassNone) {
-			// the store answered that the segment is missing and the policy is unknown: that is an answer, not a failure
-			return segment.Unknown, segment.StatusHealthy
-		}
-
-		return segment.Unknown, segment.StatusStoreError
+		return answerNoSet(cur)
 	}
 
 	state := segment.NotMember
@@ -161,6 +156,42 @@ func (h *Holder) Answer(id string) (segment.State, segment.Status) {
 	}
 
 	return state, segment.StatusHealthy
+}
+
+// AnswerEither is [Holder.Answer] for an id that may be stored under one of two forms: the answer is Member when the
+// held set contains first or second. Both are asked of the one set that the holder holds when the call reads it, so a
+// refresh that swaps the set cannot make the two asks read two generations, and the status is the status of that same
+// set. It does not allocate and does not lock.
+func (h *Holder) AnswerEither(first, second string) (segment.State, segment.Status) {
+	cur := h.cur.Load()
+	if cur == nil {
+		return segment.Unknown, segment.StatusStoreError
+	}
+
+	if cur.set == nil {
+		return answerNoSet(cur)
+	}
+
+	state := segment.NotMember
+	if cur.set.Contains(first) || cur.set.Contains(second) {
+		state = segment.Member
+	}
+
+	if cur.failing() || h.overdue.Load() {
+		return state, segment.StatusStale
+	}
+
+	return state, segment.StatusHealthy
+}
+
+// answerNoSet is the answer of a held state that has no set.
+func answerNoSet(cur *snap) (segment.State, segment.Status) {
+	if cur.missing && (cur.lastErr == ClassMissing || cur.lastErr == ClassNone) {
+		// the store answered that the segment is missing and the policy is unknown: that is an answer, not a failure
+		return segment.Unknown, segment.StatusHealthy
+	}
+
+	return segment.Unknown, segment.StatusStoreError
 }
 
 // SetOverdue tells the holder that its set could not be refreshed for longer than the caller allows: the answers are

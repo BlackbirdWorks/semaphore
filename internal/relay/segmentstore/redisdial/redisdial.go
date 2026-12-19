@@ -484,7 +484,10 @@ func (h *redisHandle) Bind(
 	defs []segmentruntime.BoundDefinition,
 ) (*segmentruntime.Binding, error) {
 	segs := make(map[string]redissegment.SegmentOptions, len(defs))
+	maxID := 0
+
 	for _, def := range defs {
+		maxID = max(maxID, def.MaxIDBytes)
 		segs[def.Name] = redissegment.SegmentOptions{
 			Layout: def.Layout, Key: def.Key, VersionKey: def.VersionKey,
 			MissingKey: def.Missing,
@@ -498,6 +501,8 @@ func (h *redisHandle) Bind(
 		Atomic:    h.atomic,
 		Script:    h.script,
 		Timeout:   h.timeout,
+
+		MaxIDBytes: maxID,
 	}
 	h.client.Describe(opts)
 
