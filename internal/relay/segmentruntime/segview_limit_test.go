@@ -15,8 +15,8 @@ import (
 )
 
 // TestSnapshotLookup_LimitCountsTheNormalisedID: a snapshot segment applies the rule of the writers
-// (resolver.KeyWithin): the length that counts against maxIdBytes is the normalised one. An id padded with blanks that the writer stores is
-// a member; an id over the limit is not a member, healthy, and counted.
+// (resolver.KeyWithin): the length that counts against maxIdBytes is the normalised one. An id padded with blanks
+// that the writer stores is a member; an id over the limit is not a member, healthy, and counted.
 func TestSnapshotLookup_LimitCountsTheNormalisedID(t *testing.T) {
 	t.Parallel()
 

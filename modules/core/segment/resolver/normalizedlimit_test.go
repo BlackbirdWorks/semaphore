@@ -18,7 +18,7 @@ func TestResolver_LimitCountsTheNormalisedID(t *testing.T) {
 	t.Parallel()
 
 	const (
-		limit  = 8
+		limit   = 8
 		stored8 = "abcdefgh"
 	)
 

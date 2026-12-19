@@ -15,8 +15,8 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
-// absentOnErrors are the values of onError of a segment.
-var absentOnErrors = []string{onErrNot, onErrMember, unknownKey}
+// absentOnErrors returns the values of onError of a segment.
+func absentOnErrors() []string { return []string{onErrNot, onErrMember, unknownKey} }
 
 const (
 	ruleBase  = "base"
@@ -37,7 +37,7 @@ func absentRig(tb testing.TB, kind, address string) *v2 {
 
 	_, _ = segs.WriteString(segHeaderYAML)
 
-	for _, onError := range absentOnErrors {
+	for _, onError := range absentOnErrors() {
 		for _, mode := range []string{"lk", "sn"} {
 			name := mode + "-" + onError
 			_, _ = segs.WriteString("  - name: " + name + "\n    connection: audiences\n    key: absent-" +
@@ -111,10 +111,10 @@ func TestE2E_AbsentKeyAnswersTheSameInLookupAndSnapshot(t *testing.T) {
 					return
 				}
 
-				assert.Equal(collect, len(absentOnErrors), snapshots.Snapshots[0].Missing)
+				assert.Equal(collect, len(absentOnErrors()), snapshots.Snapshots[0].Missing)
 			}, waitBound, poll)
 
-			for _, onError := range absentOnErrors {
+			for _, onError := range absentOnErrors() {
 				for _, rule := range []string{ruleBase, ruleMatch} {
 					t.Run(onError+"/"+rule, func(t *testing.T) {
 						t.Parallel()
