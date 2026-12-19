@@ -26,8 +26,9 @@ type DecodeInfo struct {
 // Unmarshal reads a Document from YAML or JSON. It rejects another kind or an unsupported apiVersion
 // whole (*KindError, *UnsupportedVersionError) and reports unknown fields in DecodeInfo. It does not validate;
 // call Validate. The rules of every Unmarshal function:
-//   - YAML and JSON go through one reader: field names are case sensitive, duplicate keys, non-string keys,
-//     NaN, infinity, a second YAML document and trailing JSON data are a *DecodeError;
+//   - YAML and JSON go through one reader: field names are case sensitive; duplicate keys, null keys, keys of a
+//     free-form value that are no strings, NaN, infinity, a second YAML document and trailing JSON data are a
+//     *DecodeError (a boolean, number or date key of a string-keyed map is its source text);
 //   - an integer field rejects a fraction and an overflow; an integer value keeps its type (int, or uint64 above
 //     the int64 range) and a float keeps float64, in both formats;
 //   - anchors, aliases and merge keys are accepted on read (and never written);
@@ -259,7 +260,7 @@ func headerOf(root *yaml.Node) (string, string, bool) {
 	// The entries include the ones that a merge key brings in.
 	walk := walker{}
 
-	list, err := walk.entries(nil, node)
+	list, err := walk.entries(nil, node, false)
 	if err != nil {
 		return "", "", false
 	}
@@ -566,8 +567,26 @@ type mapEntry struct {
 	line  int
 }
 
-// entries lists the entries of a mapping, rejecting non-string and duplicate keys.
-func (w *walker) entries(path *pathElem, node *yaml.Node) ([]mapEntry, error) {
+// textKey tells whether a key node is a plain scalar that a string-keyed map takes by its source text, as the YAML library
+// reads GO Feature Flag's string-keyed maps: a boolean (True), a number (1, 1.0, 0x10, 1e3) or a date key is the text
+// as written. A null key, a binary or custom-tagged scalar, and a mapping or list as key are not.
+func textKey(key *yaml.Node) bool {
+	if key.Kind != yaml.ScalarNode {
+		return false
+	}
+
+	switch key.Tag {
+	case tagStr, tagBool, tagInt, tagFloat, tagTimestamp:
+		return true
+	default:
+		return false
+	}
+}
+
+// entries lists the entries of a mapping, rejecting non-string and duplicate keys. With textKeys (the mapping is read
+// into a string-keyed Go map, such as variations, percentage or metadata), a boolean, numeric or date key is taken by its
+// source text; the entries of a free-form value (any) keep to string keys, as such a map cannot be written as JSON.
+func (w *walker) entries(path *pathElem, node *yaml.Node, textKeys bool) ([]mapEntry, error) {
 	list := make([]mapEntry, 0, len(node.Content)/keyPair)
 
 	var explicit keySet
@@ -577,12 +596,13 @@ func (w *walker) entries(path *pathElem, node *yaml.Node) ([]mapEntry, error) {
 	for i := 0; i+1 < len(node.Content); i += 2 {
 		key := resolve(node.Content[i])
 
-		if key == nil || key.Kind != yaml.ScalarNode || key.Tag != tagStr && key.Tag != tagMerge {
+		if key == nil || !(key.Kind == yaml.ScalarNode && (key.Tag == tagStr || key.Tag == tagMerge ||
+			textKeys && textKey(key))) {
 			return nil, w.fail(path, node.Content[i], "keys must be strings")
 		}
 
 		if key.Tag == tagMerge {
-			more, err := w.mergeEntries(path, node.Content[i+1])
+			more, err := w.mergeEntries(path, node.Content[i+1], textKeys)
 			if err != nil {
 				return nil, err
 			}
@@ -661,7 +681,7 @@ func (k *keySet) add(key string) bool {
 }
 
 // mergeEntries expands the value of a "<<" merge key: a mapping or a list of mappings.
-func (w *walker) mergeEntries(path *pathElem, value *yaml.Node) ([]mapEntry, error) {
+func (w *walker) mergeEntries(path *pathElem, value *yaml.Node, textKeys bool) ([]mapEntry, error) {
 	target := resolve(value)
 	if target == nil {
 		return nil, nil
@@ -681,12 +701,12 @@ func (w *walker) mergeEntries(path *pathElem, value *yaml.Node) ([]mapEntry, err
 			return nil, &DecodeError{Path: path.String(), Reason: reasonTooDeep, Line: target.Line}
 		}
 
-		return w.entries(path, target)
+		return w.entries(path, target, textKeys)
 	case yaml.SequenceNode:
 		var all []mapEntry
 
 		for _, item := range target.Content {
-			more, err := w.mergeEntries(path, item)
+			more, err := w.mergeEntries(path, item, textKeys)
 			if err != nil {
 				return nil, err
 			}
@@ -712,7 +732,7 @@ func (w *walker) walkMapping(path *pathElem, node *yaml.Node, typ reflect.Type, 
 		return w.fail(path, node, "expected a mapping")
 	}
 
-	list, err := w.entries(path, node)
+	list, err := w.entries(path, node, typ.Kind() == reflect.Map)
 	if err != nil {
 		return err
 	}
@@ -885,7 +905,7 @@ func (w *walker) walkAny(path *pathElem, node *yaml.Node, depth int) error {
 
 		return nil
 	case yaml.MappingNode:
-		list, err := w.entries(path, node)
+		list, err := w.entries(path, node, false)
 		if err != nil {
 			return err
 		}

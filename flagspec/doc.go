@@ -21,7 +21,8 @@
 // # Reading and validating
 //
 // The Unmarshal functions read YAML and JSON through one reader. Field names are case sensitive; duplicate keys,
-// non-string keys, NaN, infinity, a second YAML document and an integer field with a fraction or an overflow are a
+// keys that are not strings (a boolean, number or date key of a string-keyed map such as variations, percentage or
+// metadata is read as its text, as GO Feature Flag reads it, so `True:` is the name "True"), NaN, infinity, a second YAML document and an integer field with a fraction or an overflow are a
 // *DecodeError, which never contains the text of a value. A float keeps its type (written 2.0) and an integer
 // stays an integer, in both formats. Anchors, aliases and merge keys are accepted on read and never written.
 //
