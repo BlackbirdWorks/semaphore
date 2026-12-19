@@ -36,6 +36,7 @@ import (
 const (
 	benchLongKeyBytes = 64 << 10
 	benchBigBody      = 1 << 20
+	benchWhole        = "all"
 	benchEvalBody     = `{"context":{"targetingKey":"user-1"}}`
 	benchCollector    = `{"events":[]}`
 	// evalPath, authzHeader and manifestName are shared with the tests of the refusals.
@@ -347,7 +348,7 @@ func BenchmarkBulkEvaluate(b *testing.B) {
 			ifNoneMatch string
 			want        int
 		}{
-			{name: "all", ifNoneMatch: "", want: http.StatusOK},
+			{name: benchWhole, ifNoneMatch: "", want: http.StatusOK},
 			{name: "matching-etag", ifNoneMatch: route.tag, want: http.StatusNotModified},
 		} {
 			b.Run("flags="+strconv.Itoa(flags)+"/"+tt.name, func(b *testing.B) {
@@ -396,7 +397,7 @@ func BenchmarkBulkEvaluateMix(b *testing.B) {
 			ifNoneMatch string
 			want        int
 		}{
-			{name: "all", ifNoneMatch: "", want: http.StatusOK},
+			{name: benchWhole, ifNoneMatch: "", want: http.StatusOK},
 			{name: "matching-etag", ifNoneMatch: route.tag, want: http.StatusNotModified},
 		} {
 			b.Run("flags="+strconv.Itoa(flags)+"/"+tt.name, func(b *testing.B) {

@@ -16,6 +16,7 @@ import (
 // BenchmarkKeyAuth measures the authentication of one accepted request through both entry points, by each header.
 func BenchmarkKeyAuth(b *testing.B) {
 	auth := middleware.NewKeyAuth(middleware.KeyAuthConfig{
+		Resolve:        nil,
 		Validator:      func(ctx context.Context, _ string) (context.Context, bool) { return ctx, true },
 		Skipper:        nil,
 		AllowAnonymous: false,

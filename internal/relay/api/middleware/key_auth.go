@@ -83,7 +83,7 @@ func (k KeyAuth) HTTP() Func {
 // Resolved is the entry point for a handler that takes the flag set of the key as a parameter: the request is not
 // copied to carry it in a context. The flag set is nil when no authentication is needed or the key routes to none.
 func (k KeyAuth) Resolved(
-	h func(http.ResponseWriter, *http.Request, service.FlagSet) error, exposeError bool,
+	handler func(http.ResponseWriter, *http.Request, service.FlagSet) error, exposeError bool,
 ) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		auth := k.resolve(firstValue(r.Header[helper.XAPIKeyHeader]), r.Header[protocol.HeaderAuthorization])
@@ -93,11 +93,30 @@ func (k KeyAuth) Resolved(
 			return
 		}
 
-		err := h(w, r, auth.flagset)
+		err := handler(w, r, auth.flagset)
 		if err != nil {
 			helper.HandleError(w, r, err, exposeError)
 		}
 	})
+}
+
+// firstValue returns the first of the values of a header, "" for none, as [http.Header.Get] does.
+func firstValue(values []string) string {
+	if len(values) == 0 {
+		return ""
+	}
+
+	return values[0]
+}
+
+// Huma is the entry point for a huma operation, it only uses the huma.Context interface.
+func (k KeyAuth) Huma() func(huma.Context, func(huma.Context)) { return k.chain(serveAuthenticated) }
+
+// HumaValidated is [KeyAuth.Huma] followed by the validator of [etag] under policy, in one middleware: the context that
+// the handler sees is derived once from the one the authentication gave, with the validator in it, instead of once more
+// by a second middleware (every derived context of a huma operation copies the request).
+func (k KeyAuth) HumaValidated(policy etag.Policy) func(huma.Context, func(huma.Context)) {
+	return k.chain(policy.Serve)
 }
 
 // resolution is the outcome of [KeyAuth.resolve]: the flag set of an accepted key, or the body of the refusal.
@@ -138,25 +157,6 @@ func (k KeyAuth) resolve(xAPIKey string, authorization []string) resolution {
 	}
 
 	return resolution{flagset: out}
-}
-
-// firstValue returns the first of the values of a header, "" for none, as [http.Header.Get] does.
-func firstValue(values []string) string {
-	if len(values) == 0 {
-		return ""
-	}
-
-	return values[0]
-}
-
-// Huma is the entry point for a huma operation, it only uses the huma.Context interface.
-func (k KeyAuth) Huma() func(huma.Context, func(huma.Context)) { return k.chain(serveAuthenticated) }
-
-// HumaValidated is [KeyAuth.Huma] followed by the validator of [etag] under policy, in one middleware: the context that
-// the handler sees is derived once from the one the authentication gave, with the validator in it, instead of once more
-// by a second middleware (every derived context of a huma operation copies the request).
-func (k KeyAuth) HumaValidated(policy etag.Policy) func(huma.Context, func(huma.Context)) {
-	return k.chain(policy.Serve)
 }
 
 // serveAuthenticated gives the handler of an operation without a validator the request as it is, or with the context

@@ -267,12 +267,7 @@ func (h *EvaluateCtrl) BulkEvaluateResolved(w http.ResponseWriter, r *http.Reque
 	held := r.Header[ifNoneMatchHeader]
 
 	if memoizable && h.answerNotModified(w, held, key) {
-		// the client holds the answer and uses its flags: the 304 counts as the 200 it replaces, with no evaluation
-		if ctx.Err() == nil {
-			h.metrics.IncAllFlagCall()
-			h.metrics.IncBulkNotModified()
-			countUsageList(flagset, flagList)
-		}
+		h.noteNotModified(ctx, flagset, flagList)
 
 		return nil
 	}
@@ -293,6 +288,17 @@ func (h *EvaluateCtrl) BulkEvaluateResolved(w http.ResponseWriter, r *http.Reque
 	h.noteBulk(ctx, span, flagset, flagList, collect, response.Flags)
 
 	return h.writeTagged(w, held, key, memoizable && ctx.Err() == nil, body)
+}
+
+// noteNotModified counts the 304 as the 200 it replaces: the client holds the answer and uses its flags.
+func (h *EvaluateCtrl) noteNotModified(ctx context.Context, flagset service.FlagSet, flagList []string) {
+	if ctx.Err() != nil {
+		return
+	}
+
+	h.metrics.IncAllFlagCall()
+	h.metrics.IncBulkNotModified()
+	countUsageList(flagset, flagList)
 }
 
 // cacheableKeys is the number of keys that the cacheable answer adds to its metadata.

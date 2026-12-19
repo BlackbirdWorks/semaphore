@@ -9,11 +9,11 @@ import (
 
 // OFREPBulkEvaluateSuccessResponse is the response body of a successful OFREP bulk evaluation.
 type OFREPBulkEvaluateSuccessResponse struct {
-	Flags        []OFREPFlagBulkEvaluateSuccessResponse `json:"flags"`
-	EventStreams []OFREPEventStream                     `json:"eventStreams,omitempty"`
 	// Source, when set, writes the items in place of Flags: each item goes to the encoder as it is evaluated, so the
 	// answer holds no table of them.
-	Source BulkItemSource `json:"-"`
+	Source       BulkItemSource                         `json:"-"`
+	Flags        []OFREPFlagBulkEvaluateSuccessResponse `json:"flags"`
+	EventStreams []OFREPEventStream                     `json:"eventStreams,omitempty"`
 }
 
 // BulkItemSource writes the items of a bulk answer to the encoder, in ascending key order.
@@ -56,53 +56,21 @@ func (r *OFREPBulkEvaluateSuccessResponse) MarshalJSONTo(enc *jsontext.Encoder) 
 	w := flagstate.NewObjectWriter(enc)
 	w.Key("flags")
 
-	switch {
-	case r.Source != nil:
-		err := enc.WriteToken(jsontext.BeginArray)
-		if err != nil {
-			return fmt.Errorf("encoding the flags of a bulk answer: %w", err)
-		}
-
-		err = r.Source(enc)
-		if err != nil {
-			return err
-		}
-
-		err = enc.WriteToken(jsontext.EndArray)
-		if err != nil {
-			return fmt.Errorf("encoding the flags of a bulk answer: %w", err)
-		}
-	case r.Flags == nil:
-		w.Value(nil)
-	default:
-		err := enc.WriteToken(jsontext.BeginArray)
-		if err != nil {
-			return fmt.Errorf("encoding the flags of a bulk answer: %w", err)
-		}
-
-		for i := range r.Flags {
-			err = r.Flags[i].MarshalJSONTo(enc)
-			if err != nil {
-				return err
-			}
-		}
-
-		err = enc.WriteToken(jsontext.EndArray)
-		if err != nil {
-			return fmt.Errorf("encoding the flags of a bulk answer: %w", err)
-		}
+	err := r.writeFlags(enc, &w)
+	if err != nil {
+		return err
 	}
 
 	if len(r.EventStreams) > 0 {
 		w.Key("eventStreams")
 
-		err := writeEventStreams(enc, r.EventStreams)
+		err = writeEventStreams(enc, r.EventStreams)
 		if err != nil {
 			return err
 		}
 	}
 
-	err := w.End()
+	err = w.End()
 	if err != nil {
 		return fmt.Errorf("encoding a bulk answer: %w", err)
 	}
@@ -139,6 +107,41 @@ func writeEventStreams(enc *jsontext.Encoder, streams []OFREPEventStream) error 
 	err = enc.WriteToken(jsontext.EndArray)
 	if err != nil {
 		return fmt.Errorf("encoding the event streams of a bulk answer: %w", err)
+	}
+
+	return nil
+}
+
+// writeFlags writes the value of the key "flags": the items of the source, or those of the table, or null for none.
+func (r *OFREPBulkEvaluateSuccessResponse) writeFlags(enc *jsontext.Encoder, w *flagstate.ObjectWriter) error {
+	if r.Source == nil && r.Flags == nil {
+		w.Value(nil)
+
+		return nil
+	}
+
+	err := enc.WriteToken(jsontext.BeginArray)
+	if err != nil {
+		return fmt.Errorf("encoding the flags of a bulk answer: %w", err)
+	}
+
+	if r.Source != nil {
+		err = r.Source(enc)
+		if err != nil {
+			return err
+		}
+	}
+
+	for i := range r.Flags {
+		err = r.Flags[i].MarshalJSONTo(enc)
+		if err != nil {
+			return err
+		}
+	}
+
+	err = enc.WriteToken(jsontext.EndArray)
+	if err != nil {
+		return fmt.Errorf("encoding the flags of a bulk answer: %w", err)
 	}
 
 	return nil

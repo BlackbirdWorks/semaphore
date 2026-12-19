@@ -161,7 +161,8 @@ func (s *Server) userKeyAuth() middleware.KeyAuth {
 				return nil, s.keys.KeyExists(key)
 			}
 
-			if flagset, err := manager.FlagSet(key); err == nil {
+			flagset, err := manager.FlagSet(key)
+			if err == nil {
 				return flagset, true
 			}
 
@@ -188,6 +189,7 @@ func (s *Server) adminKeyAuth() middleware.KeyAuth {
 	return middleware.NewKeyAuth(middleware.KeyAuthConfig{
 		Skipper:        nil,
 		AllowAnonymous: false,
+		Resolve:        nil,
 		Validator: func(ctx context.Context, key string) (context.Context, bool) {
 			return ctx, s.keys.AdminKeyExists(key)
 		},

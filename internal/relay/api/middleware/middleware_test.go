@@ -33,6 +33,7 @@ const (
 	humaName            = "huma"
 	messageUnauthorized = `{"message":"Unauthorized"}`
 	okTrue              = `{"ok":true}`
+	basicGood           = "Basic good"
 )
 
 // newOK returns a handler that answers a JSON document.
@@ -171,7 +172,7 @@ func TestKeyAuth(t *testing.T) {
 		{
 			name:       "not a bearer",
 			entry:      fixtures.KindHTTP,
-			headers:    map[string]string{protocol.HeaderAuthorization: "Basic good"},
+			headers:    map[string]string{protocol.HeaderAuthorization: basicGood},
 			wantStatus: http.StatusUnauthorized,
 			wantBody:   `{"message":"invalid value in request header"}` + "\n",
 		},
@@ -248,6 +249,7 @@ const badKey = "bad"
 // key that reached it to gotKey.
 func keyAuthHandler(viaHuma, skip bool, gotKey *string) http.Handler {
 	auth := middleware.NewKeyAuth(middleware.KeyAuthConfig{
+		Resolve: nil,
 		Validator: func(ctx context.Context, k string) (context.Context, bool) {
 			return context.WithValue(ctx, key{}, k), k == good || k == plainKey || k == uuidKey()
 		},
@@ -341,7 +343,7 @@ func TestKeyAuth_Anonymous(t *testing.T) {
 		},
 		{
 			name: "an authorization that is not a bearer never falls back to anonymous", entry: fixtures.KindHTTP,
-			allow: true, anonymousOK: true, headers: map[string]string{protocol.HeaderAuthorization: "Basic good"},
+			allow: true, anonymousOK: true, headers: map[string]string{protocol.HeaderAuthorization: basicGood},
 			wantStatus: http.StatusUnauthorized, wantBody: `{"message":"invalid value in request header"}` + "\n",
 		},
 		{
@@ -367,6 +369,7 @@ func TestKeyAuth_Anonymous(t *testing.T) {
 
 			auth := middleware.NewKeyAuth(middleware.KeyAuthConfig{
 				AllowAnonymous: tt.allow,
+				Resolve:        nil,
 				Validator: func(ctx context.Context, k string) (context.Context, bool) {
 					validated = append(validated, k)
 
@@ -592,6 +595,7 @@ func TestKeyAuth_HumaValidated(t *testing.T) {
 				calls, built := 0, 0
 
 				auth := middleware.NewKeyAuth(middleware.KeyAuthConfig{
+					Resolve: nil,
 					Validator: func(ctx context.Context, k string) (context.Context, bool) {
 						// a public flag set: the key-less request is accepted, a wrong key never is
 						return context.WithValue(ctx, key{}, k), k == good || (k == "" && tt.anonymous)
@@ -693,6 +697,7 @@ func TestKeyAuth_AllowsAnonymous(t *testing.T) {
 			t.Parallel()
 
 			auth := middleware.NewKeyAuth(middleware.KeyAuthConfig{
+				Resolve:   nil,
 				Validator: nil, Skipper: nil, AllowAnonymous: tt.anonymous,
 			})
 
@@ -724,7 +729,7 @@ func TestKeyAuth_Resolved(t *testing.T) {
 			headers: map[string]string{protocol.HeaderAuthorization: "Bearer " + good},
 		},
 		{name: "bearer refused", headers: map[string]string{protocol.HeaderAuthorization: "Bearer " + badKey}},
-		{name: "not a bearer", headers: map[string]string{protocol.HeaderAuthorization: "Basic good"}},
+		{name: "not a bearer", headers: map[string]string{protocol.HeaderAuthorization: basicGood}},
 		{name: "no key"},
 		{name: "no key, anonymous served", allow: true, anonymousOK: true, wantSet: true},
 		{name: "no key, anonymous not served", allow: true},
@@ -757,6 +762,7 @@ func TestKeyAuth_Resolved(t *testing.T) {
 
 			resolved := auth.Resolved(func(w http.ResponseWriter, r *http.Request, fs service.FlagSet) error {
 				gotSet = fs
+
 				newOK().ServeHTTP(w, r)
 
 				return nil
