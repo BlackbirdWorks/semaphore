@@ -4,6 +4,7 @@ package semaphore_test
 
 import (
 	"context"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"runtime"
@@ -139,7 +140,7 @@ func openIdleSSE(b *testing.B, serverURL string) func() {
 	b.Helper()
 
 	client := &http.Client{Transport: &http.Transport{MaxIdleConns: -1, DisableKeepAlives: true}}
-	responses := make([]*http.Response, 0, idleClients)
+	bodies := make([]io.Closer, 0, idleClients)
 
 	for range idleClients {
 		req, err := http.NewRequestWithContext(
@@ -150,12 +151,12 @@ func openIdleSSE(b *testing.B, serverURL string) func() {
 		resp, err := client.Do(req)
 		require.NoError(b, err)
 
-		responses = append(responses, resp)
+		bodies = append(bodies, resp.Body)
 	}
 
 	return func() {
-		for _, resp := range responses {
-			_ = resp.Body.Close()
+		for _, body := range bodies {
+			_ = body.Close()
 		}
 
 		client.CloseIdleConnections()
