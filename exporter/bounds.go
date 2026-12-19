@@ -22,9 +22,15 @@ const (
 	// MaxEventNesting is the deepest nesting of maps and lists in a value of an event: a value of a map is depth one,
 	// a value of a map in a map is depth two. A deeper value is over the bound, it is not walked.
 	MaxEventNesting = 2
-	// MaxClientValueNesting is the deepest nesting in the value of a feature event that a client sends (see
-	// [WithinClientBounds]): the value of a flag is any JSON, so it nests deeper than the metadata does.
-	MaxClientValueNesting = 8
+	// MaxClientValueBytes is the largest total size of the value of a feature event that a client sends (see
+	// [WithinClientBounds]), by the approximation of [EventSize]: 64 KiB, the order of the default body limit of the
+	// evaluation routes. The value is a copy of the flag value of the operator, so it has no limit of entries, of
+	// string length or of nesting of its own; the body limit of the collector and the byte budget of the queue are
+	// the outer bounds.
+	MaxClientValueBytes = 64 << 10
+	// MaxClientValueDepth is the depth the walk of that value goes to: a value nested deeper is over the bound. It
+	// protects the walk, it is not a limit of realistic values.
+	MaxClientValueDepth = 64
 )
 
 // WithinBounds reports whether the fields of the event that a client controls are within the bounds above: the user
@@ -48,8 +54,8 @@ func WithinBounds(event ExportableEvent) bool {
 
 // WithinClientBounds is [WithinBounds] for an event whose every field a client chose, as the events of the data
 // collector are: it checks the variation, the version, the source and the value of a feature event as well (the
-// strings against [MaxEventStringBytes], the value by length and entries as the metadata, nested to
-// [MaxClientValueNesting]).
+// strings against [MaxEventStringBytes], the value by its total size against [MaxClientValueBytes], with a depth of
+// at most [MaxClientValueDepth]). The size is read with the walk of [EventSize], so the cost is linear in the value.
 func WithinClientBounds(event ExportableEvent) bool {
 	if !WithinBounds(event) {
 		return false
@@ -61,7 +67,17 @@ func WithinClientBounds(event ExportableEvent) bool {
 	}
 
 	return len(feature.Variation) <= MaxEventStringBytes && len(feature.Version) <= MaxEventStringBytes &&
-		len(feature.Source) <= MaxEventStringBytes && valueWithin(feature.Value, MaxClientValueNesting)
+		len(feature.Source) <= MaxEventStringBytes && clientValueWithin(feature.Value)
+}
+
+// clientValueWithin reports whether the value of a collector event is within [MaxClientValueBytes] and
+// [MaxClientValueDepth].
+func clientValueWithin(value any) bool {
+	var walk walker
+
+	size := walk.size(value, MaxClientValueDepth, 0)
+
+	return !walk.cut && size <= MaxClientValueBytes
 }
 
 func featureWithin(event *FeatureEvent) bool {

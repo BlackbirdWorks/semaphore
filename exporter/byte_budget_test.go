@@ -1,8 +1,10 @@
 package exporter_test
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"log/slog"
 	"strings"
 	"sync"
 	"testing"
@@ -135,4 +137,50 @@ func TestNewManager_ByteLimitOfOneExporterOff(t *testing.T) {
 	one.UserKey = strings.Repeat("k", 600)
 
 	assert.LessOrEqual(t, queued, int64(20*exporter.EventSize(one)), "an event held for two exporters is counted once")
+}
+
+// TestNewManager_NegativeMaxBytesLogged: a negative MaxBytes lifts the shared byte cap, and the manager says so once at
+// start, naming the exporter.
+func TestNewManager_NegativeMaxBytesLogged(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		maxBytes int64
+		want     bool
+	}{
+		{name: "negative", maxBytes: -1, want: true},
+		{name: "default", maxBytes: 0, want: false},
+		{name: "positive", maxBytes: 1024, want: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var out bytes.Buffer
+
+			logger := slog.New(slog.NewTextHandler(&out, &slog.HandlerOptions{Level: slog.LevelDebug}))
+			held := &heldExporter{release: make(chan struct{})}
+			mgr := exporter.NewManager[exporter.ExportableEvent]([]exporter.Config{
+				{Exporter: held, FlushInterval: time.Hour, MaxEventInMemory: 100000, MaxBytes: tt.maxBytes,
+					Now: nil, MaxQueuedEvents: 0, MaxFlushBackoff: 0, RetryMaxElapsed: 0},
+			}, 0, logger)
+			mgr.Start()
+
+			close(held.release)
+			require.NoError(t, mgr.Stop(context.Background()))
+
+			if !tt.want {
+				assert.NotContains(t, out.String(), "byte cap is off")
+
+				return
+			}
+
+			assert.Contains(t, out.String(), "level=WARN")
+			assert.Contains(t, out.String(), "the queue byte cap is off")
+			assert.Contains(t, out.String(), "exporter=0")
+			assert.Contains(t, out.String(), "heldExporter")
+		})
+	}
 }

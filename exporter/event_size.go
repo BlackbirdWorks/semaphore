@@ -87,6 +87,8 @@ func nestedSize(value any, depth int) int {
 type walker struct {
 	// inside holds the maps and lists the walk is in; it is made only past cycleCheckLevel.
 	inside map[uintptr]struct{}
+	// cut is set when the walk met a map or a list below its depth limit and did not read it.
+	cut bool
 }
 
 func (w *walker) size(value any, depth, level int) int {
@@ -95,6 +97,8 @@ func (w *walker) size(value any, depth, level int) int {
 		return len(typed)
 	case map[string]any:
 		if depth <= 0 {
+			w.cut = true
+
 			return entryOverhead
 		}
 
@@ -114,6 +118,8 @@ func (w *walker) size(value any, depth, level int) int {
 		return size
 	case []any:
 		if depth <= 0 {
+			w.cut = true
+
 			return entryOverhead
 		}
 

@@ -209,6 +209,11 @@ func NewManager[T ExportableEvent](exporters []Config,
 			exporter.MaxBytes = DefaultMaxBytes
 		}
 
+		if exporter.MaxBytes < 0 {
+			mgr.logger.Warn("the queue byte cap is off: the exporter has a negative MaxBytes",
+				slog.Int("exporter", idx), slog.String("exporterType", fmt.Sprintf("%T", exporter.Exporter)))
+		}
+
 		limit := exporter.MaxQueuedEvents
 		if limit == 0 {
 			maxEvents := exporter.MaxEventInMemory
