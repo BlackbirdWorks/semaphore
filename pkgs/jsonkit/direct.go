@@ -25,7 +25,7 @@ func Marshal(value any) ([]byte, error) {
 		jsontext.PreserveRawStrings(true),
 	)
 	if err != nil {
-		return nil, &DecoderError{Err: err}
+		return nil, &CodecError{Err: err}
 	}
 
 	return out, nil
@@ -54,7 +54,7 @@ func MarshalWrite(out io.Writer, value any) error {
 		jsontext.PreserveRawStrings(true),
 	)
 	if err != nil {
-		return &DecoderError{Err: err}
+		return &CodecError{Err: err}
 	}
 
 	return nil
@@ -68,7 +68,7 @@ func Unmarshal(data []byte, out any) error {
 		jsontext.AllowInvalidUTF8(true),
 	)
 	if err != nil {
-		return &DecoderError{Err: err}
+		return &CodecError{Err: err}
 	}
 
 	return nil

@@ -24,16 +24,16 @@ func Valid(data []byte) bool {
 	return jsontext.Value(data).IsValid(Lenient())
 }
 
-// DecoderError is an error of the decoder or the encoder of v2 that is passed on with its own text: v2 passes a syntax
+// CodecError is an error of the decoder or the encoder of v2 that is passed on with its own text: v2 passes a syntax
 // error on as it is and words the others with the Go type and the path of the value, so the text that a client reads
 // is the one of v2 and not a second one in front of it. It unwraps to the error of v2, so [errors.As] finds the
 // syntactic and the semantic errors of the package.
-type DecoderError struct {
+type CodecError struct {
 	Err error
 }
 
 // Error returns the text of the error of v2.
-func (e *DecoderError) Error() string { return e.Err.Error() }
+func (e *CodecError) Error() string { return e.Err.Error() }
 
 // Unwrap returns the error of v2.
-func (e *DecoderError) Unwrap() error { return e.Err }
+func (e *CodecError) Unwrap() error { return e.Err }

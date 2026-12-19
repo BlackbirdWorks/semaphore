@@ -276,7 +276,9 @@ func (f *WSFlagChange) Handler(w http.ResponseWriter, r *http.Request) error {
 		pings.Wait()
 	}()
 
-	// a panic of the ping loop ends the keep-alive of this connection only: without pongs its read deadline closes it
+	// a panic of a ping is logged once and ends the keep-alive of this connection only (see ping): the connection is not
+	// closed then, it just gets no more pings, and its read deadline closes it when the client sends nothing for the
+	// read deadline (the same as before the loop ran on pkgs/poller)
 	pings.Go(func() {
 		_ = panicguard.Call(ctx, "websocket ping", func() { f.pingPongLoop(ctx, safeConn) })
 	})
@@ -395,7 +397,7 @@ func (f *WSFlagChange) pingPongLoop(ctx context.Context, conn *threadSafeConn) {
 		pingInterval = defaultPingInterval
 	}
 	// Websocket ping fires every pingInterval (no jitter, no backoff, first ping after one interval) on the ticker of
-	// pkgs/poller and stops with the request context; a panicking ping is logged and the loop goes on.
+	// pkgs/poller and stops with the request context; a panicking ping is logged once and ends the loop.
 	ticks, stopTicks := poller.NewTicker(pingInterval)
 	defer stopTicks()
 
@@ -416,8 +418,14 @@ func (*WSFlagChange) ping(ctx context.Context, conn *threadSafeConn) error {
 		return poller.ErrStop
 	}
 
-	// Send a ping message to the client
-	err := conn.ping()
+	// Send a ping message to the client. A panic is logged once (one record, not one per tick: pkgs/poller would go on
+	// at the ping interval, with no backoff on a ticker) and ends the loop, as the guard around the whole loop did.
+	var err error
+
+	if panicErr := panicguard.Call(ctx, "websocket ping", func() { err = conn.ping() }); panicErr != nil {
+		return poller.ErrStop
+	}
+
 	if errors.Is(err, websocket.ErrCloseSent) || (err != nil && ctx.Err() != nil) {
 		// the close handshake finished between the tick and the ping, or the end of the request closed the
 		// connection under the write (it cancels the context before it closes): a clean close, not a failed ping

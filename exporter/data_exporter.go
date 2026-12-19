@@ -147,7 +147,11 @@ func (d *DataExporter[T]) Start() {
 
 	cfg := &poller.Config{Ticks: ticks, Wake: d.daemonChan}
 
-	_ = poller.Run(context.Background(), cfg, func(ctx context.Context) error {
+	// the loop is background work of the exporter: its context carries the component logger, so a panic record of
+	// the poller keeps the component attribute
+	loopCtx := logctx.With(context.Background(), d.logger)
+
+	_ = poller.Run(loopCtx, cfg, func(ctx context.Context) error {
 		// a tick that was buffered before Stop must not start a flush after it
 		select {
 		case <-d.daemonChan:
@@ -156,7 +160,7 @@ func (d *DataExporter[T]) Start() {
 		}
 
 		// the periodic flush has no caller: the abort of Stop cancels it through the flights
-		d.Flush(logctx.With(ctx, d.logger))
+		d.Flush(ctx)
 
 		return nil
 	})

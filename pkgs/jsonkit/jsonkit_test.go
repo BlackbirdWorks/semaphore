@@ -193,7 +193,7 @@ func TestDirectFormsGiveTheBytesOfTheSets(t *testing.T) {
 	require.Error(t, jsonkit.Unmarshal([]byte(`{`), &key))
 }
 
-func TestDecoderError(t *testing.T) {
+func TestCodecError(t *testing.T) {
 	t.Parallel()
 
 	var syntax *jsontext.SyntacticError
@@ -215,7 +215,7 @@ func TestDecoderError(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got := &jsonkit.DecoderError{Err: tt.inner}
+			got := &jsonkit.CodecError{Err: tt.inner}
 
 			assert.Equal(t, tt.wantText, got.Error())
 			require.ErrorIs(t, got, tt.inner)
