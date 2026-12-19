@@ -22,7 +22,11 @@ func TestStreams_AllowedOrigins(t *testing.T) {
 		wantErr string
 		want    []string
 	}{
-		{name: "a trailing slash", entries: `"https://a.example.com/"`, wantErr: `1 "https://a.example.com/": no trailing`},
+		{
+			name:    "a trailing slash",
+			entries: `"https://a.example.com/"`,
+			wantErr: `1 "https://a.example.com/": no trailing`,
+		},
 		{name: "a path", entries: `"https://app.example.com/app"`, wantErr: `1 "https://app.example.com/app": no path`},
 		{name: "a query", entries: `"https://app.example.com?x=1"`, wantErr: `1 "https://app.example.com?x=1": no path`},
 		{name: "a fragment", entries: `"https://app.example.com#top"`, wantErr: `1 "https://app.example.com#top": no path`},
