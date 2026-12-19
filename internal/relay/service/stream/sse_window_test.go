@@ -238,7 +238,7 @@ func TestWebsocketDeliversTheDiffOfTheSwapOfTheBaseline(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			svc := stream.NewWebsocketBroker()
+			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 

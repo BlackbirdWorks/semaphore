@@ -48,6 +48,7 @@ func SettingsWithSecrets(cfg *bootstrap.Config, version string, secrets bootstra
 		InProcessEvaluation:      cfg.Server.InProcessEvaluation,
 		DisableSSE:               !cfg.Server.Streams.SSEOn(),
 		DisableWebsocket:         !cfg.Server.Streams.WebsocketOn(),
+		WebsocketAllowedOrigins:  cfg.Server.Streams.AllowedOrigins,
 		Telemetry: opentelemetry.Settings{
 			Version:       version,
 			OTLPEndpoint:  cfg.Observability.Tracing.OTLPEndpoint,

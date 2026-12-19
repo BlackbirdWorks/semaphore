@@ -399,7 +399,7 @@ func Test_Upload(t *testing.T) {
 				watched = &watchedListener{Listener: ln}
 
 				return watched
-			}, api.WithReadTimeout(serveTimeout))
+			}, api.WithReadTimeout(serveTimeout), api.WithReadHeaderTimeout(serveTimeout))
 			postReq, err := http.NewRequestWithContext(
 				t.Context(),
 				http.MethodPost,
@@ -930,6 +930,55 @@ func TestSettings_EvaluationMaxBodyBytes_ClosesTheConnection(t *testing.T) {
 
 			assert.Equal(t, tt.wantStatus, resp.StatusCode)
 			assert.True(t, resp.Close, "the answer says Connection: close")
+		})
+	}
+}
+
+// The description of the two websocket routes says what a message carries: the definitions of the flags only where the
+// relay serves them (server.inProcessEvaluation).
+func TestSwagger_WebsocketDescription(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name             string
+		want             string
+		notWant          string
+		withoutInProcess bool
+	}{
+		{name: "in-process evaluation on", want: "with their definitions", notWant: "no definitions"},
+		{
+			name: "in-process evaluation off", withoutInProcess: true,
+			want: "no definitions", notWant: "with their definitions",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			conf := testConfig(t)
+			conf.settings.Swagger = true
+			conf.settings.MonitoringPort = 18081
+			conf.withoutInProcess = tt.withoutInProcess
+			flagsetManager := newDefaultFlags(t, nil)
+			conf.flags = flagsetManager
+			t.Cleanup(flagsetManager.Close)
+
+			srv := newTestServer(t, conf, &service.Services{}, newTestLogger(t).Slog)
+
+			rec := httptest.NewRecorder()
+			srv.OpsHandler().ServeHTTP(rec,
+				httptest.NewRequestWithContext(t.Context(), http.MethodGet, swaggerOpenapiJSON, nil))
+			require.Equal(t, http.StatusOK, rec.Code)
+
+			var doc swaggerDocument
+			require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &doc, jsonkit.Lenient()))
+
+			for _, path := range []string{"/stream/v1/ws/flag/change", "/ws/v1/flag/change"} {
+				description, _ := doc.Paths[path]["get"].(map[string]any)["description"].(string)
+				assert.Contains(t, description, tt.want, path)
+				assert.NotContains(t, description, tt.notWant, path)
+			}
 		})
 	}
 }

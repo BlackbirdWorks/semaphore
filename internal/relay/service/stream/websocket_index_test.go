@@ -37,7 +37,7 @@ func TestWebsocketBroadcastReachesOnlyItsFlagSet(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			svc := stream.NewWebsocketBroker()
+			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -83,7 +83,7 @@ func TestWebsocketBroadcastReachesOnlyItsFlagSet(t *testing.T) {
 func TestWebsocketBroadcastToAnEmptyFlagSetVisitsNobody(t *testing.T) {
 	t.Parallel()
 
-	svc := stream.NewWebsocketBroker()
+	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -114,7 +114,7 @@ func TestWebsocketBroadcastWhileClientsMove(t *testing.T) {
 		stayers = 3
 	)
 
-	svc := stream.NewWebsocketBroker()
+	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -192,7 +192,7 @@ func TestWebsocketRegisteredClientNeverMissesALaterBroadcast(t *testing.T) {
 		rounds  = 30
 	)
 
-	svc := stream.NewWebsocketBroker()
+	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -235,7 +235,7 @@ func TestWebsocketReRegistrationNeverHidesTheConnection(t *testing.T) {
 
 	const changes = 1000
 
-	svc := stream.NewWebsocketBroker()
+	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -281,7 +281,7 @@ func TestWebsocketReRegistrationNeverHidesTheConnection(t *testing.T) {
 func TestWebsocketReconnectMovesToTheRightFlagSet(t *testing.T) {
 	t.Parallel()
 
-	svc := stream.NewWebsocketBroker()
+	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -358,7 +358,7 @@ func TestWebsocketIndexReturnsToEmpty(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			svc := stream.NewWebsocketBroker()
+			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
@@ -385,7 +385,7 @@ func TestWebsocketIndexReturnsToEmpty(t *testing.T) {
 func TestWebsocketCloseEmptiesEveryFlagSet(t *testing.T) {
 	t.Parallel()
 
-	svc := stream.NewWebsocketBroker()
+	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 	conns := make([]*mockConn, 6)
 
 	for i := range conns {
@@ -437,7 +437,7 @@ func TestWebsocketFlagSetShrinks(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			svc := stream.NewWebsocketBroker()
+			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
