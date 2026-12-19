@@ -19,6 +19,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/model"
+	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
@@ -30,11 +31,11 @@ type answerSet struct {
 	result model.RawVarResult
 }
 
-func (a answerSet) RawVariation(context.Context, string, ffcontext.Context, any) (model.RawVarResult, error) {
+func (a *answerSet) RawVariation(context.Context, string, ffcontext.Context, any) (model.RawVarResult, error) {
 	return a.result, nil
 }
 
-func (answerSet) Capabilities() service.FlagSetCapabilities { return service.FlagSetCapabilities{} }
+func (*answerSet) Capabilities() service.FlagSetCapabilities { return service.FlagSetCapabilities{} }
 
 // The answer of /v1/feature/{flagKey}/eval is byte for byte what the stock encoder writes for the result, for every
 // kind of value.
@@ -72,9 +73,10 @@ func TestFlagEval_AnswerEqualsStockEncoding(t *testing.T) {
 		{name: "array", value: []any{true, "s", 2, 2.5, nil, big}},
 		{name: "empty array", value: []any{}},
 		{name: "nil array", value: []any(nil)},
-		{name: "null", value: nil},
+		{name: "nil", value: nil},
 		{name: "not a number", value: math.NaN(), wantErr: true},
-		{name: "metadata and details", value: "v", details: "why <x>", wantDetails: "Error while evaluating the flag: any", metadata: map[string]any{
+		{name: "metadata and details", value: "v", details: "why <x>",
+			wantDetails: "Error while evaluating the flag: any", metadata: map[string]any{
 			"z": "s", "a": 1, "m": map[string]any{"k": []any{big, 1.25}}, "n": nil, "b": false, "u": uint64(5)}},
 		{name: "empty metadata is left out", value: "v", metadata: map[string]any{}},
 	}
@@ -86,7 +88,7 @@ func TestFlagEval_AnswerEqualsStockEncoding(t *testing.T) {
 			result := model.RawVarResult{
 				TrackEvents: true, VariationType: "on", Failed: false, Version: "v1",
 				Reason: flagdef.ReasonTargetingMatch, ErrorCode: "", ErrorDetails: tt.details, Value: tt.value,
-				Cacheable: true, Metadata: tt.metadata,
+				Cacheable: true, Metadata: tt.metadata, SegmentStatus: segment.Status(0), MetadataOwned: false,
 			}
 
 			cfg := mock.FileConfig(configFlagsLocation)
@@ -94,7 +96,7 @@ func TestFlagEval_AnswerEqualsStockEncoding(t *testing.T) {
 			set, err := manager.FlagSet("")
 			require.NoError(t, err)
 
-			ctrl := semaphore.NewFlagEval(&mock.Resolver{Set: answerSet{FlagSet: set, result: result}}, &metric.Metrics{})
+			ctrl := semaphore.NewFlagEval(&mock.Resolver{Set: &answerSet{FlagSet: set, result: result}}, &metric.Metrics{})
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/feature/any/eval",
 				strings.NewReader(evalRequest))
 			req.SetPathValue("flagKey", "any")

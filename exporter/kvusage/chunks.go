@@ -78,12 +78,6 @@ func chunksOf(set *usagefold.Set, records []exporter.ExportableEvent) []chunk {
 	return out
 }
 
-func setNameOf(records []exporter.ExportableEvent) string {
-	rec, _ := records[0].(*exporter.UsageEvent)
-
-	return rec.FlagSet
-}
-
 // setOutcome is what the transactions of one flag set did in one send.
 type setOutcome struct {
 	err     error

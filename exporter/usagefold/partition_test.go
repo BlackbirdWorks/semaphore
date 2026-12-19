@@ -46,10 +46,10 @@ func TestSet_Partition(t *testing.T) {
 	}
 
 	tests := []struct {
-		name  string
-		parts int
-		// wantPrefix is the prefix of the keys of each part ("" when the part holds none)
+		// wantPrefix is the prefix of the keys of each part
 		wantPrefix []string
+		name       string
+		parts      int
 	}{
 		{name: "three parts", parts: 3, wantPrefix: []string{"a", "b", "c"}},
 		{name: "a key of a part that does not exist is dropped", parts: 2, wantPrefix: []string{"a", "b"}},
@@ -70,13 +70,13 @@ func TestSet_Partition(t *testing.T) {
 				var own []exporter.ExportableEvent
 
 				for _, event := range events {
-					if rec := event.(*exporter.UsageEvent); strings.HasPrefix(rec.Key, prefix) {
+					if rec, _ := event.(*exporter.UsageEvent); strings.HasPrefix(rec.Key, prefix) {
 						own = append(own, event)
 					}
 				}
 
-				want, err := usagefold.Fold(own, opts)
-				require.NoError(t, err)
+				want, foldErr := usagefold.Fold(own, opts)
+				require.NoError(t, foldErr)
 
 				assert.Equal(t, want.Sets["s"], got[i], prefix)
 			}
