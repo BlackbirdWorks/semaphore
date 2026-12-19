@@ -247,7 +247,7 @@ func kindName(event exporter.ExportableEvent) string {
 }
 
 func (f *Writer) writeFile(filePath string, csvTemplate *template.Template, events []exporter.ExportableEvent) error {
-	file, err := os.OpenFile(filePath, os.O_APPEND|os.O_CREATE|os.O_WRONLY, fileMode)
+	file, err := os.OpenFile(filepath.Clean(filePath), os.O_APPEND|os.O_CREATE|os.O_WRONLY, fileMode)
 	if err != nil {
 		return fmt.Errorf("open export file %s: %w", filePath, err)
 	}
@@ -317,7 +317,7 @@ func (f *Writer) writeLines(
 // createParquetFile creates (or truncates) the parquet file with the mode of the other export files: the library
 // helper creates it with the mode 0o666 less the umask, which is readable by every user.
 func createParquetFile(filePath string) (*local.LocalFile, error) {
-	file, err := os.OpenFile(filePath, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, fileMode)
+	file, err := os.OpenFile(filepath.Clean(filePath), os.O_WRONLY|os.O_CREATE|os.O_TRUNC, fileMode)
 	if err != nil {
 		return nil, fmt.Errorf("create parquet file %s: %w", filePath, err)
 	}

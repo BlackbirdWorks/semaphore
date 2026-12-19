@@ -41,7 +41,7 @@ func valkeyRigSets() []flagspec.FlagSet {
 }
 
 // tryEval is an evaluation that reports failures as errors, for the loops that wait.
-func tryEval(rig *v2, flag, key string) (evalBody, error) {
+func tryEval(rig *v2, flag, key string) (_ evalBody, err error) {
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, rig.url+pathOFREPOne+flag,
 		strings.NewReader(`{"context":{"targetingKey":"`+key+`"}}`))
 	if err != nil {
@@ -56,7 +56,12 @@ func tryEval(rig *v2, flag, key string) (evalBody, error) {
 		return evalBody{}, fmt.Errorf("evaluate: %w", err)
 	}
 
-	defer resp.Body.Close()
+	defer func() {
+		closeErr := resp.Body.Close()
+		if closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("close: %w", closeErr))
+		}
+	}()
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {

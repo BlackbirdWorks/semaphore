@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
 	"strconv"
 	"strings"
@@ -170,7 +171,7 @@ func (a *additionalProps) UnmarshalYAML(value *yaml.Node) error {
 
 // LoadSpec parses an OpenAPI YAML file from path.
 func LoadSpec(path string) (*Spec, error) {
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile(filepath.Clean(path))
 	if err != nil {
 		return nil, fmt.Errorf("read OpenAPI spec: %w", err)
 	}

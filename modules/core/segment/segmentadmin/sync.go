@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"strconv"
 	"time"
@@ -169,7 +170,7 @@ func runRound(
 		return Round{Outcome: OutcomeFailed, Err: err}
 	}
 
-	defer stream.Close()
+	defer closeStream(ctx, stream)
 
 	importOpts := opts.Import
 	importOpts.Fingerprint = stamp
@@ -189,6 +190,14 @@ func runRound(
 	}
 
 	return Round{Outcome: OutcomeChanged, Report: rep}
+}
+
+// closeStream closes the stream of a round, after its read: a failure loses nothing, it is logged.
+func closeStream(ctx context.Context, stream io.Closer) {
+	err := stream.Close()
+	if err != nil {
+		logctx.From(ctx).LogAttrs(ctx, slog.LevelWarn, "closing the segment object stream failed", slogkit.Err(err))
+	}
 }
 
 // Sync runs rounds until ctx ends. A round that fails keeps the live set, and the next one comes after a longer pause

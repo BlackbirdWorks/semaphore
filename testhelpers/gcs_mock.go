@@ -4,6 +4,7 @@ import (
 	"crypto/md5" //nolint:gosec // md5 is the checksum the GCS API reports, not a security use
 	"encoding/base64"
 	"os"
+	"path/filepath"
 	"testing"
 
 	"github.com/fsouza/fake-gcs-server/fakestorage"
@@ -35,7 +36,7 @@ func (m MockedStorage) WithFiles(t *testing.T, bucketName string, files map[stri
 	t.Helper()
 
 	for filename, name := range files {
-		content, err := os.ReadFile(filename)
+		content, err := os.ReadFile(filepath.Clean(filename))
 		require.NoError(t, err, "could not read testfile")
 
 		object := fakestorage.Object{

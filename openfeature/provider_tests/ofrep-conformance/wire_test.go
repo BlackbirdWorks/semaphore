@@ -41,18 +41,18 @@ type wireCase struct {
 	wantStatus    int
 }
 
-func (hns *harness) relayURL(name string) string {
+func (h *harness) relayURL(name string) string {
 	switch name {
 	case relayAuth:
-		return hns.auth
+		return h.auth
 	case relayPublic:
-		return hns.public
+		return h.public
 	case relayAdmin:
-		return hns.admin
+		return h.admin
 	case relayStream:
-		return hns.stream
+		return h.stream
 	default:
-		return hns.base
+		return h.base
 	}
 }
 

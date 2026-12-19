@@ -561,7 +561,7 @@ func (r *osRoot) unlock() error {
 
 // syncPath flushes the entries of a directory to disk, by the flushDir of the platform.
 func syncPath(name string) error {
-	dir, err := os.Open(name)
+	dir, err := os.Open(filepath.Clean(name))
 	if err != nil {
 		return fmt.Errorf("open: %w", err)
 	}

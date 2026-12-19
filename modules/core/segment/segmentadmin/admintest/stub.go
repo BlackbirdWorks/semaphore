@@ -284,7 +284,7 @@ func readCommand(reader *bufio.Reader) ([]string, error) {
 }
 
 func (s *Stub) serve(conn net.Conn) {
-	defer conn.Close()
+	defer func() { _ = conn.Close() }() // Stop may have closed it first, a stub has no one to tell
 
 	reader, writer := bufio.NewReader(conn), bufio.NewWriter(conn)
 

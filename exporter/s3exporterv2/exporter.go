@@ -128,7 +128,7 @@ func (f *Exporter) uploadFile(
 	path string,
 	fileName string,
 ) error {
-	fileHandle, err := os.Open(path)
+	fileHandle, err := os.Open(filepath.Clean(path))
 	if err != nil {
 		return fmt.Errorf("open export file for S3: %w", err)
 	}

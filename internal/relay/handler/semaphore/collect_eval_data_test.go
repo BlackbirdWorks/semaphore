@@ -92,7 +92,7 @@ func runCollectEvalDataTests(t *testing.T, tests []collectEvalDataCase) {
 			exporterFile, err := os.CreateTemp(t.TempDir(), "exporter.json")
 			require.NoError(t, err)
 
-			defer os.Remove(exporterFile.Name())
+			defer func() { assert.NoError(t, os.Remove(exporterFile.Name())) }()
 
 			cfg := mock.FileConfig(configFlagsLocation)
 			cfg.DataExporters = []semaphore.DataExporter{mock.FileExporter(exporterFile.Name(), "")}

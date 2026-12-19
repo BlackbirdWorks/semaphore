@@ -461,7 +461,7 @@ func TestRetrieverEdgeCases(t *testing.T) {
 		conn, err := pgx.Connect(ctx, connectionString)
 		require.NoError(t, err)
 
-		defer conn.Close(ctx)
+		defer func() { assert.NoError(t, conn.Close(ctx)) }()
 
 		_, err = conn.Exec(ctx, `CREATE TABLE flagset_filter_flags (LIKE go_feature_flag INCLUDING ALL)`)
 		require.NoError(t, err)
@@ -521,7 +521,7 @@ func TestRetrieverEdgeCases(t *testing.T) {
 		conn, err := pgx.Connect(ctx, connectionString)
 		require.NoError(t, err)
 
-		defer conn.Close(ctx)
+		defer func() { assert.NoError(t, conn.Close(ctx)) }()
 
 		_, err = conn.Exec(ctx, `
 			CREATE TABLE custom_flags (
