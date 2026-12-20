@@ -44,7 +44,11 @@ func (s *secretSource) options() bootstrap.LoadOptions {
 		}
 
 		return []byte(s.content + "\n"), nil
-	}}
+	},
+		LookupEnv:          nil,
+		AllowInlineSecrets: false,
+		SkipRelayChecks:    false,
+	}
 }
 
 // newConnection parses a redis connection to the fake with the body given after the address.
@@ -232,7 +236,11 @@ func TestDial_BlankPassword(t *testing.T) {
 				}
 
 				return []byte(tt.readTwo + "\n"), nil
-			}}
+			},
+				LookupEnv:          nil,
+				AllowInlineSecrets: false,
+				SkipRelayChecks:    false,
+			}
 
 			plan := redisdial.New().Plan(&bootstrap.Connection{Redis: conn}, &segmentstore.Env{Secrets: opts})
 			_, err := plan.Dial(t.Context())

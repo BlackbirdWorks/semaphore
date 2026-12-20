@@ -105,9 +105,32 @@ func (adminKeyError) Unwrap() error { return service.ErrAdminKey }
 // FileConfig is the engine configuration of a flag file: the file retriever and no logs.
 func FileConfig(path string) semaphore.Config {
 	return semaphore.Config{
-		PollingInterval: pollingInterval,
-		Retriever:       &fileretriever.Retriever{Path: path},
-		LeveledLogger:   nilguard.Discard(),
+		PollingInterval:                 pollingInterval,
+		Retriever:                       &fileretriever.Retriever{Path: path},
+		LeveledLogger:                   nilguard.Discard(),
+		Name:                            nil,
+		EvaluationContextEnrichment:     nil,
+		Segments:                        nil,
+		SegmentProvider:                 nil,
+		PersistentFlagConfigurationFile: "",
+		FileFormat:                      "",
+		Environment:                     "",
+		Notifiers:                       nil,
+		DataExporters:                   nil,
+		Retrievers:                      nil,
+		DataExporter: semaphore.DataExporter{
+			Exporter:          nil,
+			ExporterEventType: "",
+			FlushInterval:     0,
+			MaxEventInMemory:  0,
+			MaxQueuedEvents:   0,
+		},
+		EventQueueSize:             0,
+		ExporterCleanQueueInterval: 0,
+		StartWithRetrieverError:    false,
+		Offline:                    false,
+		DisableNotifierOnInit:      false,
+		EnablePollingJitter:        false,
 	}
 }
 

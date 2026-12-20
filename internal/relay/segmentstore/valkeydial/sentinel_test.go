@@ -34,7 +34,7 @@ func TestClientOption_Sentinel(t *testing.T) {
 		"    tls: {enable: true, serverName: valkey.internal}\n    timeouts: {connect: 3s}\n" +
 		"    sentinel: {masterName: mymaster, addresses: [\"s1:26379\", \"s2:26379\"], username: sentinel-user, " +
 		"password: {fromEnv: SENTINEL}}\n"
-	secrets := bootstrap.LoadOptions{LookupEnv: sentinelSecrets}
+	secrets := bootstrap.LoadOptions{LookupEnv: sentinelSecrets, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false}
 
 	cfg, err := bootstrap.Parse([]byte(doc), nil, secrets)
 	require.NoError(t, err)
@@ -67,7 +67,7 @@ func TestClientOption_Sentinel_UnresolvedPassword(t *testing.T) {
 	doc := "version: 2\nconnections:\n  c:\n    type: valkey\n" +
 		"    sentinel: {masterName: m, addresses: [\"s:1\"], password: {fromEnv: SENTINEL}}\n"
 
-	cfg, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{LookupEnv: sentinelSecrets})
+	cfg, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{LookupEnv: sentinelSecrets, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false})
 	require.NoError(t, err)
 
 	conn := cfg.Connections["c"]
@@ -77,7 +77,7 @@ func TestClientOption_Sentinel_UnresolvedPassword(t *testing.T) {
 
 // noSecrets resolves no variable.
 func noSecrets() bootstrap.LoadOptions {
-	return bootstrap.LoadOptions{LookupEnv: func(string) (string, bool) { return "", false }}
+	return bootstrap.LoadOptions{LookupEnv: func(string) (string, bool) { return "", false }, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false}
 }
 
 // The check of the sentinels every 5 seconds is the relay's: no key of the client section stretches it, because the
@@ -110,11 +110,11 @@ func TestClientOption_Sentinel_TopologyRefreshIsNotSettable(t *testing.T) {
 			doc := "version: 2\nconnections:\n  c:\n    type: valkey\n" +
 				"    sentinel: {masterName: m, addresses: [\"s:1\"]}\n    client: {" + tt.client + "}\n"
 
-			cfg, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{})
+			cfg, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false})
 			require.NoError(t, err)
 
 			conn := cfg.Connections["c"]
-			opt, _, err := valkeydial.ClientOption(conn.Valkey, bootstrap.LoadOptions{})
+			opt, _, err := valkeydial.ClientOption(conn.Valkey, bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false})
 
 			if tt.wantErr != "" {
 				require.ErrorContains(t, err, tt.wantErr)

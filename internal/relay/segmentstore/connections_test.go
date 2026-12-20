@@ -132,7 +132,7 @@ func secretEnv(name string) (string, bool) {
 func parseDoc(tb testing.TB) *bootstrap.Config {
 	tb.Helper()
 
-	cfg, err := bootstrap.Parse([]byte(fileDoc), nil, bootstrap.LoadOptions{LookupEnv: secretEnv})
+	cfg, err := bootstrap.Parse([]byte(fileDoc), nil, bootstrap.LoadOptions{LookupEnv: secretEnv, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false})
 	require.NoError(tb, err)
 
 	return cfg
@@ -194,7 +194,7 @@ connections:
   vdefault: {type: valkey, addresses: ["127.0.0.1:1"]}
   rset: {type: redis, addresses: ["127.0.0.1:1"], lookupTimeout: 10ms}
   rdefault: {type: redis, addresses: ["127.0.0.1:1"]}
-`), nil, bootstrap.LoadOptions{LookupEnv: secretEnv})
+`), nil, bootstrap.LoadOptions{LookupEnv: secretEnv, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false})
 	require.NoError(t, err)
 
 	tests := []struct {
@@ -1053,7 +1053,7 @@ func TestConnectionsFirstDialIsBoundedByTheConnectTimeout(t *testing.T) {
 	cfg, err := bootstrap.Parse([]byte(`version: 2
 connections:
   slow: {type: valkey, addresses: ["127.0.0.1:1"], timeouts: {connect: 20ms}}
-`), nil, bootstrap.LoadOptions{})
+`), nil, bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false})
 	require.NoError(t, err)
 
 	var (
@@ -1205,7 +1205,7 @@ func TestNewConnections_Plan(t *testing.T) {
 
 	conns := segmentstore.NewConnections(parseDoc(t), &segmentstore.Options{
 		Kinds:   kindsOf(t, envKind{got: got}),
-		Secrets: bootstrap.LoadOptions{LookupEnv: secretEnv},
+		Secrets: bootstrap.LoadOptions{LookupEnv: secretEnv, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false},
 		Tracing: &providers,
 	})
 

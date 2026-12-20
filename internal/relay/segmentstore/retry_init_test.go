@@ -75,7 +75,7 @@ func (h *scriptedHandle) Bind([]segmentruntime.BoundDefinition) (*segmentruntime
 func retryStore(t *testing.T, conn string, script []error) (func() error, *connectcheck.Target) {
 	t.Helper()
 
-	cfg, err := bootstrap.Parse([]byte(retryDoc), nil, bootstrap.LoadOptions{LookupEnv: secretEnv})
+	cfg, err := bootstrap.Parse([]byte(retryDoc), nil, bootstrap.LoadOptions{LookupEnv: secretEnv, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false})
 	require.NoError(t, err)
 
 	source := segmenttest.NewMemorySource(map[string][]string{segAudience: {memberAlice}})

@@ -694,7 +694,13 @@ func (s *SSEBroker) sendHeartbeats() {
 
 	ctx := logctx.With(context.Background(), s.log)
 
-	_ = poller.Run(ctx, &poller.Config{Ticks: ticks, Wake: s.done}, func(context.Context) error {
+	_ = poller.Run(ctx, &poller.Config{Ticks: ticks, Wake: s.done, Wait: nil, Rand: nil, Backoff: poller.Backoff{
+		Rand:   nil,
+		Base:   0,
+		Factor: 0,
+		Max:    0,
+		Floor:  0,
+	}, Interval: 0, Spread: 0, MinWait: 0, StartSpread: 0, Immediate: false}, func(context.Context) error {
 		select {
 		case <-s.done:
 			return poller.ErrStop

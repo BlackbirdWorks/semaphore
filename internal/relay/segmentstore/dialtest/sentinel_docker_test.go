@@ -58,7 +58,11 @@ func sentinelPlan(
 		value, ok := env[name]
 
 		return value, ok
-	}}
+	},
+		ReadFile:           nil,
+		AllowInlineSecrets: false,
+		SkipRelayChecks:    false,
+	}
 
 	cfg, err := bootstrap.Parse([]byte(doc), nil, opts)
 	require.NoError(t, err)

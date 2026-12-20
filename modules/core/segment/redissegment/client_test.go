@@ -98,6 +98,14 @@ func TestNewRequiresContextTimeoutOfAGoRedisClient(t *testing.T) {
 				client, &redissegment.Options{
 					Deployment: redissegment.DeploymentStandalone,
 					MissingKey: redissegment.MissingUnknown, Sockets: socketsOf(client),
+					Primaries:  nil,
+					Segments:   nil,
+					Observer:   nil,
+					Atomic:     nil,
+					KeyPrefix:  "",
+					MaxIDBytes: 0,
+					Timeout:    0,
+					Script:     false,
 				},
 			)
 
@@ -217,6 +225,12 @@ func dialLoopback(t *testing.T, addr string, timeout time.Duration) *redissegmen
 			segBeta: {},
 			"f":     {Layout: redissegment.LayoutKeys, Key: flagPrefix},
 		},
+		Primaries:  nil,
+		Sockets:    nil,
+		Observer:   nil,
+		KeyPrefix:  "",
+		MaxIDBytes: 0,
+		Script:     false,
 	})
 	require.NoError(t, err)
 
@@ -262,8 +276,14 @@ func TestAClientEndsACallAtItsDeadlineOnTheSocket(t *testing.T) {
 		&redissegment.Options{
 			Deployment: redissegment.DeploymentStandalone,
 			MissingKey: redissegment.MissingUnknown, Atomic: new(false),
-			Timeout:  50 * time.Millisecond,
-			Segments: map[string]redissegment.SegmentOptions{segBeta: {}},
+			Timeout:    50 * time.Millisecond,
+			Segments:   map[string]redissegment.SegmentOptions{segBeta: {}},
+			Primaries:  nil,
+			Sockets:    nil,
+			Observer:   nil,
+			KeyPrefix:  "",
+			MaxIDBytes: 0,
+			Script:     false,
 		},
 	)
 	require.NoError(t, err)
@@ -524,6 +544,15 @@ func TestDialRefusesDisabledSocketDeadlines(t *testing.T) {
 				&redissegment.Options{
 					Deployment: redissegment.DeploymentStandalone,
 					MissingKey: redissegment.MissingUnknown,
+					Primaries:  nil,
+					Sockets:    nil,
+					Segments:   nil,
+					Observer:   nil,
+					Atomic:     nil,
+					KeyPrefix:  "",
+					MaxIDBytes: 0,
+					Timeout:    0,
+					Script:     false,
 				},
 			)
 
@@ -591,6 +620,14 @@ func TestNewSocketTimeoutsOfBothClientKinds(t *testing.T) {
 					client, &redissegment.Options{
 						Deployment: redissegment.DeploymentStandalone,
 						MissingKey: redissegment.MissingUnknown, Sockets: socketsOf(client),
+						Primaries:  nil,
+						Segments:   nil,
+						Observer:   nil,
+						Atomic:     nil,
+						KeyPrefix:  "",
+						MaxIDBytes: 0,
+						Timeout:    0,
+						Script:     false,
 					},
 				)
 
@@ -706,6 +743,13 @@ func TestAnExtraReplyIsAnErrorNotAPanic(t *testing.T) {
 			Timeout:    time.Second,
 			MissingKey: redissegment.MissingNotMember,
 			Segments:   map[string]redissegment.SegmentOptions{segBeta: {}},
+			Primaries:  nil,
+			Sockets:    nil,
+			Observer:   nil,
+			Atomic:     nil,
+			KeyPrefix:  "",
+			MaxIDBytes: 0,
+			Script:     false,
 		})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = prov.Close() })
@@ -1016,6 +1060,14 @@ func TestNewSocketTimeoutBounds(t *testing.T) {
 						client, &redissegment.Options{
 							Deployment: redissegment.DeploymentStandalone,
 							MissingKey: redissegment.MissingUnknown, Sockets: socketsOf(client),
+							Primaries:  nil,
+							Segments:   nil,
+							Observer:   nil,
+							Atomic:     nil,
+							KeyPrefix:  "",
+							MaxIDBytes: 0,
+							Timeout:    0,
+							Script:     false,
 						},
 					)
 				case kindCluster:
@@ -1030,6 +1082,14 @@ func TestNewSocketTimeoutBounds(t *testing.T) {
 						client, &redissegment.Options{
 							Deployment: redissegment.DeploymentStandalone,
 							MissingKey: redissegment.MissingUnknown, Sockets: socketsOf(client),
+							Primaries:  nil,
+							Segments:   nil,
+							Observer:   nil,
+							Atomic:     nil,
+							KeyPrefix:  "",
+							MaxIDBytes: 0,
+							Timeout:    0,
+							Script:     false,
 						},
 					)
 				default:
@@ -1037,7 +1097,7 @@ func TestNewSocketTimeoutBounds(t *testing.T) {
 
 					prov, err = redissegment.Dial(&redis.UniversalOptions{
 						Addrs: []string{addr}, ReadTimeout: tt.read, WriteTimeout: tt.write, DialTimeout: tt.dial,
-					}, &redissegment.Options{Deployment: redissegment.DeploymentStandalone, MissingKey: redissegment.MissingUnknown})
+					}, &redissegment.Options{Deployment: redissegment.DeploymentStandalone, MissingKey: redissegment.MissingUnknown, Primaries: nil, Sockets: nil, Segments: nil, Observer: nil, Atomic: nil, KeyPrefix: "", MaxIDBytes: 0, Timeout: 0, Script: false})
 					if prov != nil {
 						t.Cleanup(func() { assert.NoError(t, prov.Close()) })
 					}
@@ -1255,12 +1315,12 @@ func TestNewDeploymentMustBeStated(t *testing.T) {
 		opts    redissegment.Options
 		wantErr bool
 	}{
-		{name: "unstated", opts: redissegment.Options{}, wantErr: true},
-		{name: "standalone", opts: redissegment.Options{Deployment: redissegment.DeploymentStandalone}},
-		{name: "sentinel", opts: redissegment.Options{Deployment: redissegment.DeploymentSentinel}},
+		{name: "unstated", opts: redissegment.Options{Primaries: nil, Sockets: nil, Segments: nil, Observer: nil, Atomic: nil, KeyPrefix: "", MissingKey: "", MaxIDBytes: 0, Timeout: 0, Script: false, Deployment: 0}, wantErr: true},
+		{name: "standalone", opts: redissegment.Options{Deployment: redissegment.DeploymentStandalone, Primaries: nil, Sockets: nil, Segments: nil, Observer: nil, Atomic: nil, KeyPrefix: "", MissingKey: "", MaxIDBytes: 0, Timeout: 0, Script: false}},
+		{name: "sentinel", opts: redissegment.Options{Deployment: redissegment.DeploymentSentinel, Primaries: nil, Sockets: nil, Segments: nil, Observer: nil, Atomic: nil, KeyPrefix: "", MissingKey: "", MaxIDBytes: 0, Timeout: 0, Script: false}},
 		{
 			name: "cluster",
-			opts: redissegment.Options{Deployment: redissegment.DeploymentCluster, Primaries: stubPrimaries{}},
+			opts: redissegment.Options{Deployment: redissegment.DeploymentCluster, Primaries: stubPrimaries{}, Sockets: nil, Segments: nil, Observer: nil, Atomic: nil, KeyPrefix: "", MissingKey: "", MaxIDBytes: 0, Timeout: 0, Script: false},
 		},
 	}
 

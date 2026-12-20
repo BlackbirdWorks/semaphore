@@ -32,7 +32,7 @@ func plan(
 	t.Helper()
 
 	return suite.Kind.Plan(conn, &segmentstore.Env{
-		Tracing: providers, Secrets: bootstrap.LoadOptions{LookupEnv: SecretEnv, ReadFile: CABundles(t)},
+		Tracing: providers, Secrets: bootstrap.LoadOptions{LookupEnv: SecretEnv, ReadFile: CABundles(t), AllowInlineSecrets: false, SkipRelayChecks: false},
 	})
 }
 
@@ -300,6 +300,8 @@ func runTLS(t *testing.T, suite Suite) {
 
 					return bundles(name)
 				},
+				AllowInlineSecrets: false,
+				SkipRelayChecks:    false,
 			}
 
 			conn := ServedConnection(

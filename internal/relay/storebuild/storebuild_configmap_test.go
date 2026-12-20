@@ -117,12 +117,12 @@ func TestConfigMap_StoreKubeconfig(t *testing.T) {
 	require.NoError(t, os.WriteFile(kubeconfig, []byte(text), 0o600))
 
 	cfg, err := bootstrap.Parse([]byte(cmDocHead+"    kubeconfig: "+kubeconfig+"\n    context: chosen\n"), nil,
-		bootstrap.LoadOptions{})
+		bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false})
 	require.NoError(t, err)
 
 	store, err := storebuild.ConfigMap(
 		cfg.Connections["cm"].Cloud.ConfigMap,
-		bootstrap.LoadOptions{},
+		bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false},
 		tracing.Providers{},
 		nil,
 	)

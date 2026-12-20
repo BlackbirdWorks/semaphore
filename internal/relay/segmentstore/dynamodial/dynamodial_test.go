@@ -155,7 +155,7 @@ func ddbConn(t *testing.T, body string) *bootstrap.Connection {
 
 	cfg, err := bootstrap.Parse(
 		[]byte("version: 2\nconnections:\n  ddb: {type: dynamodb, region: us-east-1"+body+"}\n"), nil,
-		bootstrap.LoadOptions{},
+		bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false},
 	)
 	require.NoError(t, err)
 

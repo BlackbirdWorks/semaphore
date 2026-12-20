@@ -53,7 +53,7 @@ func TestDialer_SkippedRequestExportsNoValkeySpan(t *testing.T) {
 			conn := valkeyConn(t, `addresses: ["`+srv.Addrs[0]+`"], forceSingleClient: true`)
 
 			client, err := valkeydial.Dialer(
-				conn.Valkey, bootstrap.LoadOptions{}, tracing.Providers{TracerProvider: provider},
+				conn.Valkey, bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false}, tracing.Providers{TracerProvider: provider},
 			)()
 			require.NoError(t, err)
 			t.Cleanup(client.Close)

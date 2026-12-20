@@ -201,7 +201,7 @@ func TestConnection_StateOf(t *testing.T) {
 	assert.Equal(t, 3, conn.Redis.DB)
 
 	cfg, err := bootstrap.Parse([]byte("version: 2\nconnections:\n  store: {type: redis, addresses: [\"a:1\"]}\n"),
-		nil, bootstrap.LoadOptions{})
+		nil, bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false})
 	require.NoError(t, err)
 
 	conns := segmentstore.NewConnections(cfg, &segmentstore.Options{Kinds: dialtest.Kinds(t, redisdial.New())})
