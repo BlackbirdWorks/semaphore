@@ -31,7 +31,7 @@ func deadCluster(t *testing.T) string {
 	done := make(chan struct{})
 
 	t.Cleanup(func() {
-		_ = lis.Close()
+		require.NoError(t, lis.Close())
 
 		<-done
 	})
@@ -45,7 +45,7 @@ func deadCluster(t *testing.T) string {
 				return
 			}
 
-			_ = conn.Close()
+			assert.NoError(t, conn.Close())
 		}
 	}()
 
@@ -68,7 +68,7 @@ func silentCluster(t *testing.T) string {
 	t.Cleanup(func() {
 		close(stop)
 
-		_ = lis.Close()
+		require.NoError(t, lis.Close())
 
 		<-done
 	})
@@ -80,7 +80,7 @@ func silentCluster(t *testing.T) string {
 
 		defer func() {
 			for _, conn := range held {
-				_ = conn.Close()
+				assert.NoError(t, conn.Close())
 			}
 		}()
 

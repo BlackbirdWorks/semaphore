@@ -457,7 +457,7 @@ func peerCertificate(t *testing.T, port int) *x509.Certificate {
 
 	resp, err := client.Do(req)
 	if err == nil {
-		_ = resp.Body.Close()
+		require.NoError(t, resp.Body.Close())
 	}
 
 	var verifyErr *tls.CertificateVerificationError
@@ -566,7 +566,7 @@ func TestServerTLS_sources(t *testing.T) {
 			// a client that does not pin the certificate refuses it
 			refused, err := get(&tls.Config{Time: clocktest.Instant, MinVersion: tls.VersionTLS12}, true)
 			if err == nil {
-				_ = refused.Body.Close()
+				require.NoError(t, refused.Body.Close())
 			}
 
 			require.ErrorContains(t, err, "unknown authority")
@@ -714,7 +714,7 @@ func TestServerEnableH2C(t *testing.T) {
 			resp, err := client.Do(req)
 			if tt.wantErr {
 				if err == nil {
-					_ = resp.Body.Close()
+					require.NoError(t, resp.Body.Close())
 				}
 
 				assert.Error(t, err)

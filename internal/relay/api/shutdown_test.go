@@ -189,7 +189,7 @@ func (r *heldRig) hold(t *testing.T, names ...string) {
 		r.requests.Go(func() {
 			resp, doErr := testclient.New(t).Do(req)
 			if doErr == nil {
-				_ = resp.Body.Close()
+				require.NoError(t, resp.Body.Close())
 			}
 
 			r.outcomes <- doErr

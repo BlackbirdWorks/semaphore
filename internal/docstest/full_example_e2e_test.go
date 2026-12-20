@@ -79,7 +79,7 @@ func startExampleRelay(t *testing.T) string {
 	t.Cleanup(func() {
 		cancel()
 
-		_ = cmd.Wait()
+		require.NoError(t, cmd.Wait())
 	})
 
 	readyCtx, stop := context.WithTimeout(t.Context(), exampleReadyWait)

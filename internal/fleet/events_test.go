@@ -850,7 +850,7 @@ func newFlakyEndpoint(t *testing.T) *flakyEndpoint {
 
 			conn, _, err := hijacker.Hijack()
 			if err == nil {
-				_ = conn.Close()
+				assert.NoError(t, conn.Close())
 			}
 
 			return

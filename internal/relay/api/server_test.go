@@ -187,7 +187,7 @@ func waitForServer(t *testing.T, baseURL string) {
 			return false
 		}
 
-		_ = resp.Body.Close()
+		require.NoError(t, resp.Body.Close())
 
 		return true
 	}, 10*time.Second, 20*time.Millisecond, "server never became reachable on %s", baseURL)
@@ -704,7 +704,7 @@ func Test_Starting_RelayProxy_UnixSocket(t *testing.T) {
 			return false
 		}
 
-		_ = conn.Close()
+		require.NoError(t, conn.Close())
 
 		return true
 	}, 1*time.Second, 10*time.Millisecond, unixSocketFileWas)
@@ -723,7 +723,7 @@ func Test_Starting_RelayProxy_UnixSocket(t *testing.T) {
 		response, reqErr := client.Do(req)
 		require.NoError(t, reqErr)
 
-		_ = response.Body.Close()
+		require.NoError(t, response.Body.Close())
 
 		assert.Equal(t, http.StatusNotFound, response.StatusCode, target)
 	}
@@ -785,7 +785,7 @@ func Test_Starting_RelayProxy_UnixSocket_MonitoringPort(t *testing.T) {
 			return false
 		}
 
-		_ = conn.Close()
+		require.NoError(t, conn.Close())
 
 		return true
 	}, 1*time.Second, 10*time.Millisecond, unixSocketFileWas)
@@ -883,7 +883,7 @@ func Test_Starting_RelayProxy_UnixSocket_OFREP_API(t *testing.T) {
 			return false
 		}
 
-		_ = conn.Close()
+		require.NoError(t, conn.Close())
 
 		return true
 	}, 1*time.Second, 10*time.Millisecond, unixSocketFileWas)
@@ -949,7 +949,7 @@ func awaitUnixSocket(t *testing.T, socketPath string) {
 			return false
 		}
 
-		_ = conn.Close()
+		require.NoError(t, conn.Close())
 
 		return true
 	}, 1*time.Second, 10*time.Millisecond, unixSocketFileWas)
@@ -1207,7 +1207,7 @@ func TestStartingRelayProxyUnixSocketVersionHeader(t *testing.T) {
 					return false
 				}
 
-				_ = conn.Close()
+				require.NoError(t, conn.Close())
 
 				return true
 			}, 1*time.Second, 10*time.Millisecond, unixSocketFileWas)
@@ -1284,14 +1284,14 @@ func Test_NativeHistograms_Enabled(t *testing.T) {
 	healthResp, err := testclient.New(t).Do(req20)
 	require.NoError(t, err)
 
-	_ = healthResp.Body.Close()
+	require.NoError(t, healthResp.Body.Close())
 
 	req21, err := http.NewRequestWithContext(t.Context(), http.MethodGet, baseURL+info, http.NoBody)
 	require.NoError(t, err)
 	infoResp, err := testclient.New(t).Do(req21)
 	require.NoError(t, err)
 
-	_ = infoResp.Body.Close()
+	require.NoError(t, infoResp.Body.Close())
 
 	// Scrape /metrics with protobuf Accept header
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, baseURL+metricsPath, http.NoBody)
@@ -1403,7 +1403,7 @@ func Test_PortFreedAfterShutdown(t *testing.T) {
 			return false
 		}
 
-		_ = resp.Body.Close()
+		require.NoError(t, resp.Body.Close())
 
 		return resp.StatusCode == http.StatusOK
 	}, 5*time.Second, 50*time.Millisecond)
@@ -1411,7 +1411,7 @@ func Test_PortFreedAfterShutdown(t *testing.T) {
 	// Cancel the context to simulate Ctrl+C.
 	cancel()
 
-	_ = wsService.Close(context.Background())
+	require.NoError(t, wsService.Close(context.Background()))
 
 	// Wait for StartWithContext to return.
 	select {
@@ -1424,7 +1424,7 @@ func Test_PortFreedAfterShutdown(t *testing.T) {
 	ln2, err := (&net.ListenConfig{}).Listen(t.Context(), protocol.NetworkTCP, fmt.Sprintf("127.0.0.1:%d", port))
 	require.NoError(t, err, "port %d should be free after shutdown", port)
 
-	_ = ln2.Close()
+	require.NoError(t, ln2.Close())
 }
 
 func Test_StopBeforeStart(t *testing.T) {

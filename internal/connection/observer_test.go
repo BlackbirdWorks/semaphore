@@ -366,11 +366,11 @@ func TestObserver_TransportReplayIsNotObserved(t *testing.T) {
 	})
 
 	t.Cleanup(func() {
-		_ = listener.Close()
+		require.NoError(t, listener.Close())
 
 		mu.Lock()
 		for _, conn := range open {
-			_ = conn.Close()
+			require.NoError(t, conn.Close())
 		}
 		mu.Unlock()
 

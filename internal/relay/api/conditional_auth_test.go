@@ -73,7 +73,7 @@ func TestConditionalRoutes_AnswerNotModifiedOnlyWithAValidKey(t *testing.T) {
 
 				first := send(fixtureEvalKey, "")
 				_, _ = io.Copy(io.Discard, first.Body)
-				_ = first.Body.Close()
+				require.NoError(t, first.Body.Close())
 
 				tag := first.Header.Get(protocol.HeaderETag)
 				require.Equal(t, http.StatusOK, first.StatusCode)

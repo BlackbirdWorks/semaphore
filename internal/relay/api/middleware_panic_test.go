@@ -116,7 +116,7 @@ func TestServer_MiddlewarePanicKeepsServing(t *testing.T) {
 	// after the handlers, outside the recovery
 	resp, err := get("/ws/v1/flag/change")
 	if err == nil {
-		_ = resp.Body.Close()
+		require.NoError(t, resp.Body.Close())
 	}
 
 	require.Error(t, err, "the connection of the panicking request ends")

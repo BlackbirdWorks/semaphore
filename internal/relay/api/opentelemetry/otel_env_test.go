@@ -138,7 +138,7 @@ func TestOtelService_Environment_SwitchOn(t *testing.T) {
 			assert.Equal(t, tt.wantTraces, svc.Enabled(&tt.settings))
 			assert.Equal(t, tt.wantMetrics, svc.MeterProvider() != nil)
 
-			_ = svc.Stop(t.Context())
+			require.NoError(t, svc.Stop(t.Context()))
 		})
 	}
 }

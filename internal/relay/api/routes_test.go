@@ -648,7 +648,7 @@ func TestWebsocketFlagChangeWithFlagsets(t *testing.T) {
 				conn, resp, dialErr := websocket.DefaultDialer.Dial(wsURL+tt.path+apiKeyQuery()+apiKey, nil)
 				require.NoError(t, dialErr)
 
-				_ = resp.Body.Close()
+				require.NoError(t, resp.Body.Close())
 
 				t.Cleanup(func() { _ = conn.Close() })
 
@@ -689,7 +689,7 @@ func TestWebsocketFlagChangeWithFlagsets(t *testing.T) {
 
 				ws, resp, dialErr := websocket.DefaultDialer.Dial(wsURL+endpoint.path+apiKeyQuery()+tt.apiKey, nil)
 				if ws != nil {
-					_ = ws.Close()
+					require.NoError(t, ws.Close())
 				}
 
 				require.ErrorIs(t, dialErr, websocket.ErrBadHandshake)

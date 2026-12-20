@@ -117,7 +117,7 @@ func TestServer_DrainKeepsTheCheckOfARequestInFlight(t *testing.T) {
 			return
 		}
 
-		_ = resp.Body.Close()
+		assert.NoError(t, resp.Body.Close())
 
 		status <- resp.StatusCode
 	}()
@@ -139,7 +139,7 @@ func TestServer_DrainKeepsTheCheckOfARequestInFlight(t *testing.T) {
 			return true
 		}
 
-		_ = conn.Close()
+		require.NoError(t, conn.Close())
 
 		return false
 	}, 10*time.Second, 5*time.Millisecond, "the server never began to drain")
@@ -186,7 +186,7 @@ func awaitListenerClosed(t *testing.T, addr string) {
 			return true
 		}
 
-		_ = conn.Close()
+		require.NoError(t, conn.Close())
 
 		return false
 	}, 10*time.Second, 5*time.Millisecond, "the server never began to drain")
@@ -271,7 +271,7 @@ func TestServer_StartWithContext_DrainGate(t *testing.T) {
 			healthResp, doErr := testclient.New(t).Do(healthReq)
 			require.NoError(t, doErr)
 
-			_ = healthResp.Body.Close()
+			require.NoError(t, healthResp.Body.Close())
 			assert.Equal(t, tt.wantHealthStatus, healthResp.StatusCode)
 			assert.InDelta(t, tt.wantPanics, panicSeries(t, metrics.Registry)["api"], 0)
 

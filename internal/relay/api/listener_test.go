@@ -1040,11 +1040,11 @@ func serveOnce(t *testing.T, listener net.Listener, path string) string {
 	go func() {
 		defer close(done)
 
-		_ = srv.Serve(listener)
+		assert.NoError(t, srv.Serve(listener))
 	}()
 
 	t.Cleanup(func() {
-		_ = srv.Close()
+		require.NoError(t, srv.Close())
 
 		<-done
 	})
@@ -1181,7 +1181,7 @@ func TestServer_UnixSocket(t *testing.T) {
 					return false
 				}
 
-				_ = resp.Body.Close()
+				require.NoError(t, resp.Body.Close())
 
 				return resp.StatusCode == http.StatusOK
 			}, waitSocket, pollSocket, unixSocketFileWas)

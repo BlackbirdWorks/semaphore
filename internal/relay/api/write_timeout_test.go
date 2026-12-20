@@ -223,7 +223,7 @@ func TestServer_WriteTimeout_streams(t *testing.T) {
 		// the client pings when the timeout is long past: the server answers on the connection that the timeout of
 		// the server did not close
 		timer := time.AfterFunc(3*shortWriteTimeout, func() {
-			_ = conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(waitBound))
+			require.NoError(t, conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(waitBound)))
 		})
 		defer timer.Stop()
 

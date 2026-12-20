@@ -1014,7 +1014,7 @@ func recordFixture(t *testing.T, baseURL string, tt *fixtureCase) string {
 	if tt.followETag {
 		etag := resp.Header.Get("ETag")
 		_, _ = io.Copy(io.Discard, resp.Body)
-		_ = resp.Body.Close()
+		require.NoError(t, resp.Body.Close())
 
 		require.NotEmpty(t, etag, "the first response has no ETag")
 		resp = doReq(map[string]string{protocol.HeaderIfNoneMatch: etag})

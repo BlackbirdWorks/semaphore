@@ -40,7 +40,7 @@ func runLogNotifierTests(t *testing.T, tests []logNotifierCase) {
 
 			logger, logs := slogutil.NewObserver(slog.LevelDebug)
 			c := &notification.LogNotifier{}
-			_ = c.Notify(logctx.With(t.Context(), logger), tt.diff)
+			require.NoError(t, c.Notify(logctx.With(t.Context(), logger), tt.diff))
 
 			entries := logs.All()
 			require.Len(t, entries, 1, logs.Dump())
