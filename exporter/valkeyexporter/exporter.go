@@ -396,8 +396,9 @@ func classifyErr(err error) error {
 		return nil
 	}
 
-	if _, ok := valkeyerr.Reply(err); ok {
-		return fmt.Errorf("server reply: %w", kvusage.NewServerError(replycode.Of(err.Error()), err.Error()))
+	if reply, ok := valkeyerr.Reply(err); ok {
+		// the code is read from the reply, not from the error that wraps it
+		return fmt.Errorf("server reply: %w", kvusage.NewServerError(replycode.Of(reply.Error()), reply.Error()))
 	}
 
 	return err
