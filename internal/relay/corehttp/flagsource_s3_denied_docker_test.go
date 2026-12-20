@@ -25,7 +25,7 @@ func evalDenied(t *testing.T, rig *v2) int {
 	t.Helper()
 
 	code, _, _ := do(t, http.MethodPost, rig.url+"/ofrep/v1/evaluate/flags/"+deniedFlag,
-		`{"context":{"targetingKey":"u"}}`, http.Header{xAPIKey: {deniedKey}, "Content-Type": {"application/json"}})
+		`{"context":{"targetingKey":"u"}}`, keyHeader(deniedKey))
 
 	return code
 }
@@ -48,8 +48,11 @@ func TestProbes_S3SourceDeniedFromTheStartThenAccepted(t *testing.T) {
 	wire := gopherstack.StartDenyProxy(t, srv.Endpoint, "AccessDenied")
 	wire.Deny()
 
+	env := map[string]string{"AK": gopherstack.AccessKey, "SK": gopherstack.SecretKey}
 	secrets := bootstrap.LoadOptions{LookupEnv: func(name string) (string, bool) {
-		return map[string]string{"AK": gopherstack.AccessKey, "SK": gopherstack.SecretKey}[name], name == "AK" || name == "SK"
+		value, ok := env[name]
+
+		return value, ok
 	}}
 
 	rig := newV2With(t, &v2Options{

@@ -33,6 +33,8 @@ func TestRunReadBack_Valkey(t *testing.T) {
 func runValkeyReadBack(t *testing.T, option *valkey.ClientOption) {
 	t.Helper()
 
+	caps := valkeysegment.Capabilities()
+
 	segmentstest.RunReadBack(t, func(t *testing.T) (store.Store, segmentstest.RelaySide) {
 		t.Helper()
 
@@ -68,5 +70,5 @@ func runValkeyReadBack(t *testing.T, option *valkey.ClientOption) {
 
 			return segmentstest.NewRelayReadBack(res, prov.Members, def.Name, def.Layout)
 		}
-	}, segmentstest.WithReadBackCapabilities(valkeysegment.Capabilities()))
+	}, segmentstest.WithReadBackCapabilities(&caps))
 }

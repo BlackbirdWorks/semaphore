@@ -34,8 +34,8 @@ func answersOf(harness *rig) probeAnswers {
 }
 
 // The only flag source is an S3 bucket whose credentials are refused from the start: the relay is not ready
-// (flag-source-unread), is live and has started, serves no flag set and names the source in its status; when the refusal
-// ends, the next pass loads the flag set and the relay is ready (serving) and answers the flag.
+// (flag-source-unread), is live and has started, serves no flag set and names the source in its status; when the
+// refusal ends, the next pass loads the flag set and the relay is ready (serving) and answers the flag.
 func TestE2E_FlagSourceS3DeniedThenAcceptedReadiness(t *testing.T) {
 	t.Parallel()
 
@@ -117,7 +117,8 @@ func TestE2E_FlagSourceS3DeniedNeverAcceptedFailsTheStart(t *testing.T) {
 	deps, harness := newDeps(t, opts)
 
 	doc := strings.Replace(
-		s3Doc(&gopherstack.Server{Endpoint: wire.URL}, bucket, "", quietTail("    - {connection: src, prefix: flagsets/}\n", "")),
+		s3Doc(&gopherstack.Server{Endpoint: wire.URL}, bucket, "",
+			quietTail("    - {connection: src, prefix: flagsets/}\n", "")),
 		"version: 2\n", "version: 2\nstartTimeout: 3s\n", 1,
 	)
 

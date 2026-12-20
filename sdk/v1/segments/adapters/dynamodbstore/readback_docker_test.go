@@ -17,10 +17,12 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
 
-// The writer SDK writes, the relay reads back (on the emulator) through the resolver and the DynamoDB provider on the same table: for
-// each mode and layout.
+// The writer SDK writes, the relay reads back (on the emulator) through the resolver and the DynamoDB provider on the
+// same table: for each mode and layout. The capabilities are those of the provider.
 func TestDocker_readBack(t *testing.T) {
 	t.Parallel()
+
+	caps := dynamosegment.Capabilities()
 
 	segmentstest.RunReadBack(t, func(t *testing.T) (store.Store, segmentstest.RelaySide) {
 		t.Helper()
@@ -60,5 +62,5 @@ func TestDocker_readBack(t *testing.T) {
 
 			return segmentstest.NewRelayReadBack(res, prov.Members, def.Name, def.Layout)
 		}
-	}, segmentstest.WithReadBackCapabilities(dynamosegment.Capabilities()))
+	}, segmentstest.WithReadBackCapabilities(&caps))
 }

@@ -11,16 +11,18 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// refusalSignals is how many refusals the proxy keeps as signals.
+const refusalSignals = 16
+
 // DenyProxy is an HTTP proxy in front of the emulator that refuses every request with 403 and an S3 error code while
 // it is denying, and forwards every request while it is not: the credentials or the bucket policy changed. A test
 // flips it with [DenyProxy.Deny] and [DenyProxy.Allow], so the change happens at a point the test chose.
 type DenyProxy struct {
-	// URL is the endpoint to give to the client in place of the emulator.
-	URL string
-
 	// refusals gets a signal for each refused request (full: the signal is dropped).
 	refusals chan struct{}
-	denied   atomic.Bool
+	// URL is the endpoint to give to the client in place of the emulator.
+	URL    string
+	denied atomic.Bool
 }
 
 // StartDenyProxy starts a proxy in front of the endpoint that answers with the S3 error code while it denies. It
@@ -31,7 +33,7 @@ func StartDenyProxy(tb testing.TB, target, code string) *DenyProxy {
 	upstream, err := url.Parse(target)
 	require.NoError(tb, err)
 
-	proxy := &DenyProxy{refusals: make(chan struct{}, 16)}
+	proxy := &DenyProxy{refusals: make(chan struct{}, refusalSignals)}
 	forward := httputil.NewSingleHostReverseProxy(upstream)
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if proxy.denied.Load() {

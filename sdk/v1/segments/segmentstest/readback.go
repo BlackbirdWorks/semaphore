@@ -51,8 +51,8 @@ type readBackConfig struct {
 // WithReadBackCapabilities gives the capabilities that the relay-side adapter states (for example
 // redissegment.Capabilities()). A shape whose mode the adapter does not serve is skipped, and the name of the skipped
 // shape says so. Without it every shape runs.
-func WithReadBackCapabilities(caps segment.StoreCapabilities) ReadBackOption {
-	return func(c *readBackConfig) { c.caps = &caps }
+func WithReadBackCapabilities(caps *segment.StoreCapabilities) ReadBackOption {
+	return func(c *readBackConfig) { c.caps = caps }
 }
 
 const (

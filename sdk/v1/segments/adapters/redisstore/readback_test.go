@@ -22,6 +22,8 @@ import (
 func runRedisReadBack(t *testing.T, newClient func(t *testing.T) *redis.Client) {
 	t.Helper()
 
+	caps := redissegment.Capabilities()
+
 	segmentstest.RunReadBack(t, func(t *testing.T) (store.Store, segmentstest.RelaySide) {
 		t.Helper()
 
@@ -56,7 +58,7 @@ func runRedisReadBack(t *testing.T, newClient func(t *testing.T) *redis.Client) 
 
 			return segmentstest.NewRelayReadBack(res, prov.Members, def.Name, def.Layout)
 		}
-	}, segmentstest.WithReadBackCapabilities(redissegment.Capabilities()))
+	}, segmentstest.WithReadBackCapabilities(&caps))
 }
 
 // The writer SDK writes through go-redis, the relay reads back through the resolver and the Redis provider: for each
@@ -66,5 +68,9 @@ func TestStore_readBack(t *testing.T) {
 
 	srv := admintest.StartStub(t, false)
 
-	runRedisReadBack(t, func(t *testing.T) *redis.Client { return clientOf(t, srv.Addr()) })
+	runRedisReadBack(t, func(t *testing.T) *redis.Client {
+		t.Helper()
+
+		return clientOf(t, srv.Addr())
+	})
 }
