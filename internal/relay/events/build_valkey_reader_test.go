@@ -30,7 +30,7 @@ func openUsage(t *testing.T, defs []events.ExporterDef, reached, other *valkeyfa
 	_, closer, err := defs[0].Usage.Open(ctx)
 	require.NoError(t, err, "the open of the usage reader, which awaits the answer of the store it should dial")
 
-	defer closer.Close()
+	defer func() { assert.NoError(t, closer.Close()) }()
 
 	require.NoError(t, reached.WaitOpenConns(ctx, 1), "the reader holds one connection to the store it should")
 	require.NoError(t, other.WaitOpenConns(ctx, 0), "and none to the other one")

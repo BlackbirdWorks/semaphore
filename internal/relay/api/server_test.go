@@ -803,7 +803,7 @@ func Test_Starting_RelayProxy_UnixSocket_MonitoringPort(t *testing.T) {
 	responseH1, err := testclient.New(t).Do(req16)
 	require.NoError(t, err)
 
-	defer responseH1.Body.Close()
+	defer func() { assert.NoError(t, responseH1.Body.Close()) }()
 
 	assert.Equal(t, http.StatusOK, responseH1.StatusCode)
 
@@ -813,7 +813,7 @@ func Test_Starting_RelayProxy_UnixSocket_MonitoringPort(t *testing.T) {
 	responseM1, err := testclient.New(t).Do(req17)
 	require.NoError(t, err)
 
-	defer responseM1.Body.Close()
+	defer func() { assert.NoError(t, responseM1.Body.Close()) }()
 
 	assert.Equal(t, http.StatusOK, responseM1.StatusCode)
 
@@ -823,7 +823,7 @@ func Test_Starting_RelayProxy_UnixSocket_MonitoringPort(t *testing.T) {
 	responseI, err := testclient.New(t).Do(req18)
 	require.NoError(t, err)
 
-	defer responseI.Body.Close()
+	defer func() { assert.NoError(t, responseI.Body.Close()) }()
 
 	assert.Equal(t, http.StatusOK, responseI.StatusCode)
 }

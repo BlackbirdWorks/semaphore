@@ -34,7 +34,7 @@ func TestWebhookKinds_ClientSpanIsHostOnly(t *testing.T) {
 		cfg, opts := parseDoc(t, connections+body, map[string]string{"URL": hookURL})
 		builder.Secrets = opts
 
-		built, err := builder.Exporters(t.Context(), events.SpecsFrom(cfg))
+		built, err := builder.Exporters(ctx, events.SpecsFrom(cfg))
 		require.NoError(t, err)
 		require.Len(t, built, 1)
 
@@ -48,7 +48,7 @@ func TestWebhookKinds_ClientSpanIsHostOnly(t *testing.T) {
 		cfg, opts := parseDoc(t, connections+body, map[string]string{"URL": hookURL})
 		builder.Secrets = opts
 
-		built, err := builder.Notifiers(t.Context(), events.SpecsFrom(cfg))
+		built, err := builder.Notifiers(ctx, events.SpecsFrom(cfg))
 		require.NoError(t, err)
 		require.Len(t, built, 1)
 

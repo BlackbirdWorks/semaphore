@@ -4,6 +4,7 @@ import (
 	"context"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -16,11 +17,14 @@ import (
 // dispatcher whose queue and exporter hand-off hold all of them. A healthy exporter loses none: every accepted event
 // reaches the manager, under every overflow policy, and no drop is counted. The hand-off is sized to the burst on
 // purpose: with the default size, whether the worker outruns the manager depends on the scheduling of the machine, so
-// that loss at a full hand-off is not a relation a test can pin.
+// that loss at a full hand-off is not a relation a test can pin. The drain deadlines are generous for the same reason:
+// the volume is large, and a runner that is busy (race detector, atomic coverage, other packages) must not turn a
+// slow drain into drops.
 func TestDispatcher_CollectClientBurst(t *testing.T) {
 	t.Parallel()
 
 	const (
+		drainBound = 5 * time.Minute
 		requesters = 16
 		requests   = 200
 		perRequest = 50
@@ -44,7 +48,9 @@ func TestDispatcher_CollectClientBurst(t *testing.T) {
 			fac := newFactory()
 			disp := newDispatcher(
 				t,
-				&events.DispatcherConfig{NewManager: fac.build, QueueSize: total, HandoffSize: total},
+				&events.DispatcherConfig{
+					NewManager: fac.build, QueueSize: total, HandoffSize: total, DrainTimeout: drainBound,
+				},
 			)
 
 			expDef := def("a", "v1")
@@ -71,7 +77,10 @@ func TestDispatcher_CollectClientBurst(t *testing.T) {
 
 			wg.Wait()
 
-			_, err = disp.Shutdown(bounded(t))
+			shutdownCtx, stop := context.WithTimeout(context.Background(), drainBound)
+			defer stop()
+
+			_, err = disp.Shutdown(shutdownCtx)
 			require.NoError(t, err)
 
 			status := disp.Status()

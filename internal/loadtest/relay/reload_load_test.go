@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/loadtest"
 	"github.com/blackbirdworks/semaphore/internal/loadtest/relay"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
+	"github.com/blackbirdworks/semaphore/pkgs/poller"
 )
 
 const (
@@ -67,16 +68,15 @@ func TestReloadLoad_P99IsFlatDuringReloads(t *testing.T) {
 	var reloads int
 
 	disturb := func(ctx context.Context, windows *loadtest.Windows) error {
-		// Load test triggers a reload every reloadEvery at a fixed rate; the jitter and backoff of pkgs/poller.Run
-		// would distort the load shape.
-		ticker := time.NewTicker(reloadEvery) //nolint:forbidigo // reason in the comment above
-		defer ticker.Stop()
+		// Load test triggers a reload every reloadEvery at a fixed rate, with no jitter.
+		ticks, stopTicks := poller.NewTicker(reloadEvery)
+		defer stopTicks()
 
 		for {
 			select {
 			case <-ctx.Done():
 				return nil
-			case <-ticker.C:
+			case <-ticks:
 			}
 
 			// a reload in flight when the run ends is waited for, so the last one counted is the one served

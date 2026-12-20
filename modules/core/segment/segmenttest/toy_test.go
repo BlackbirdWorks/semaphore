@@ -837,7 +837,18 @@ func assertUnsupported(t *testing.T, report segmenttest.Report, want map[string]
 func TestASlowProviderThatAnswersInTimePasses(t *testing.T) {
 	t.Parallel()
 
-	report := segmenttest.Check(toyFactory(t, defectSlowButRight), nil)
+	// The provider is slow by a count of yields, not by a time, and its timer never fires: the case is "a slow answer
+	// within the bound passes", so no wall clock may decide it (a loaded machine starves the goroutines for longer
+	// than any fixed bound).
+	base := toyFactory(t, defectSlowButRight)
+	factory := func(data segmenttest.Data) (segmenttest.Fixture, error) {
+		fixture, err := base(data)
+		fixture.After = func(time.Duration) <-chan time.Time { return make(chan time.Time) }
+
+		return fixture, err
+	}
+
+	report := segmenttest.Check(factory, nil)
 
 	assert.Empty(t, report.Failed)
 	assert.Equal(t, segmenttest.CaseNames(), report.Ran)

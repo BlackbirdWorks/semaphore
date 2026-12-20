@@ -225,7 +225,14 @@ func TestRequirePrimary(t *testing.T) {
 			opts, err := mongoclient.Options(srv.URI()+"/?directConnection=true", mongoclient.TLS{}, wantTimeout)
 			require.NoError(t, err)
 
-			opts.SetServerSelectionTimeout(200 * time.Millisecond)
+			// Only a server that is gone waits out the selection timeout, so only that row keeps it short; a server
+			// that answers is selected as soon as its monitor connects, however loaded the machine is.
+			selection := 30 * time.Second
+			if tt.stopped {
+				selection = 200 * time.Millisecond
+			}
+
+			opts.SetServerSelectionTimeout(selection)
 
 			client, err := mongo.Connect(opts)
 			require.NoError(t, err)
