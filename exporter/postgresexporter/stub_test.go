@@ -66,6 +66,8 @@ type stub struct {
 	execErr   map[string]error
 	execWait  map[string]bool
 	commitErr error
+	// rollbackErr is the answer of Rollback.
+	rollbackErr error
 	// panicOn makes the statement whose text contains it panic; afterCommit runs after the first commit.
 	panicOn     string
 	afterCommit func()
@@ -126,7 +128,7 @@ func (s *stub) Begin(ctx context.Context) (postgresexporter.Tx, error) {
 			_, limited := ctx.Deadline()
 			s.record(&call{kind: kindRollback, ctxErr: ctx.Err(), bounded: limited})
 
-			return nil
+			return s.rollbackErr
 		},
 	}, nil
 }

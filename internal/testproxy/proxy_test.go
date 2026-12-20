@@ -35,7 +35,7 @@ func echoServer(t *testing.T) string {
 			}
 
 			go func() {
-				defer conn.Close()
+				defer func() { assert.NoError(t, conn.Close()) }()
 
 				reader := bufio.NewReader(conn)
 
@@ -225,7 +225,7 @@ func TestProxy_DelayIsLatencyNotARate(t *testing.T) {
 			return
 		}
 
-		defer conn.Close()
+		defer func() { assert.NoError(t, conn.Close()) }()
 
 		reader := bufio.NewReader(conn)
 
@@ -454,7 +454,7 @@ func TestProxy_HoldRepliesKeepsTheAnswerBack(t *testing.T) {
 			return
 		}
 
-		defer conn.Close()
+		defer func() { assert.NoError(t, conn.Close()) }()
 
 		line, readErr := bufio.NewReader(conn).ReadString('\n')
 		if readErr != nil {

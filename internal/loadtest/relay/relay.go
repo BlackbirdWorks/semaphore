@@ -29,6 +29,8 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
+	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
 const (
@@ -258,7 +260,11 @@ func (r *Relay) Close() {
 	}
 
 	if r.core != nil {
-		_ = r.core.Shutdown(ctx)
+		err := r.core.Shutdown(ctx)
+		if err != nil {
+			nilguard.LoggerOrDiscard(r.logger()).LogAttrs(ctx, slog.LevelWarn,
+				"the relay core did not shut down cleanly", slogkit.Err(err))
+		}
 	}
 
 	if r.cancel != nil {

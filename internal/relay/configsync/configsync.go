@@ -186,6 +186,13 @@ func (g *Gate) Run(ctx context.Context) error {
 	}
 
 	g.state = stateRunning
+
+	// a check claimed before Run started waits in the queue: its interval starts with the state change, in the same
+	// step, so a request that joins right after cannot claim a slot that is free again
+	if len(g.queue) > 0 {
+		g.last, g.started = g.now(), true
+	}
+
 	g.mu.Unlock()
 
 	var checks sync.WaitGroup

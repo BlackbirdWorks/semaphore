@@ -95,6 +95,7 @@ func TestObjectSourceImport(t *testing.T) {
 
 	tests := []struct {
 		wantErr        error
+		wantCloseErr   error
 		setup          func(t *testing.T, objs *admintest.Objects)
 		name           string
 		url            string
@@ -143,7 +144,7 @@ func TestObjectSourceImport(t *testing.T) {
 
 				objs.Put(keyA, gz(t, "h1\nh2\n")[:12], true)
 			},
-			wantErr: io.ErrUnexpectedEOF, wantOldRemains: true,
+			wantErr: io.ErrUnexpectedEOF, wantCloseErr: io.ErrUnexpectedEOF, wantOldRemains: true,
 		},
 		{
 			name: "a read error in the middle of a stream", url: prefixURL,
@@ -223,7 +224,15 @@ func TestObjectSourceImport(t *testing.T) {
 			var rep *segmentadmin.Report
 
 			if err == nil {
-				defer stream.Close()
+				defer func() {
+					if tt.wantCloseErr != nil {
+						assert.ErrorIs(t, stream.Close(), tt.wantCloseErr)
+
+						return
+					}
+
+					assert.NoError(t, stream.Close())
+				}()
 
 				tt.opts.Fingerprint = stream.Fingerprint()
 				rep, err = segmentadmin.Import(t.Context(), store, vipTarget(), stream, &tt.opts)

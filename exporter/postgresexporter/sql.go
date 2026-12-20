@@ -2,7 +2,9 @@ package postgresexporter
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"log/slog"
 	"strconv"
 	"strings"
 	"time"
@@ -11,6 +13,8 @@ import (
 	"github.com/jackc/pgx/v5"
 
 	"github.com/blackbirdworks/semaphore/exporter/usagefold"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 	"github.com/blackbirdworks/semaphore/pkgs/storename"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
@@ -252,5 +256,9 @@ func rollback(ctx context.Context, txn Tx) {
 	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), rollbackTimeout)
 	defer cancel()
 
-	_ = txn.Rollback(ctx)
+	err := txn.Rollback(ctx)
+	if err != nil && !errors.Is(err, pgx.ErrTxClosed) {
+		logctx.From(ctx).LogAttrs(ctx, slog.LevelWarn, "the rollback of the failed transaction did not finish",
+			slogkit.Err(err))
+	}
 }

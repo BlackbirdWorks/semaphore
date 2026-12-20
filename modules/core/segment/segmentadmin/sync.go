@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"strconv"
 	"time"
@@ -125,10 +126,20 @@ func runOneRound(
 	}
 
 	if opts.Log != nil {
-		logRound(logctx.With(ctx, logctx.Component(opts.Log, componentSegmentSync)), &round, clock.Since(started))
+		logRound(syncLogContext(ctx, opts), &round, clock.Since(started))
 	}
 
 	return round
+}
+
+// syncLogContext is the context for the lines of a sync: the logger of opts.Log with component=segmentsync, or, with
+// no logger, one that drops them.
+func syncLogContext(ctx context.Context, opts *SyncOptions) context.Context {
+	if opts.Log == nil {
+		return logctx.With(ctx, slog.New(slog.DiscardHandler))
+	}
+
+	return logctx.With(ctx, logctx.Component(opts.Log, componentSegmentSync))
 }
 
 func runRound(
@@ -169,7 +180,7 @@ func runRound(
 		return Round{Outcome: OutcomeFailed, Err: err}
 	}
 
-	defer stream.Close()
+	defer closeStream(syncLogContext(ctx, opts), stream)
 
 	importOpts := opts.Import
 	importOpts.Fingerprint = stamp
@@ -189,6 +200,14 @@ func runRound(
 	}
 
 	return Round{Outcome: OutcomeChanged, Report: rep}
+}
+
+// closeStream closes the stream of a round, after its read: a failure loses nothing, it is logged.
+func closeStream(ctx context.Context, stream io.Closer) {
+	err := stream.Close()
+	if err != nil {
+		logctx.From(ctx).LogAttrs(ctx, slog.LevelWarn, "closing the segment object stream failed", slogkit.Err(err))
+	}
 }
 
 // Sync runs rounds until ctx ends. A round that fails keeps the live set, and the next one comes after a longer pause
