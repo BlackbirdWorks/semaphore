@@ -65,6 +65,7 @@ class LiveStore {
     this.dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ofrep-store-'));
     this.generation = 0;
     this.publishedMs = 0;
+    this.names = [];
   }
 
   // put writes a file of the store aside and renames it, so a relay never reads half of it.
@@ -79,11 +80,12 @@ class LiveStore {
     }
   }
 
-  // publish writes the next generation: the flag files first, the flag set files after them.
+  // publish writes the next generation: the flag files first, the flag set files after them. Every file is replaced
+  // atomically and the directory is never emptied, so a poll of the relay never lists a flag set that stays. Only after
+  // the new files are in place are the files of the flag sets that the generation drops removed.
   publish(sets) {
     this.generation += 1;
     this.publishedMs = Math.max(Math.floor(Date.now() / 1000) * 1000, this.publishedMs + 1000);
-    fs.rmSync(path.join(this.dir, 'flagsets'), { recursive: true, force: true });
     for (const set of sets) {
       const content = this.documents[set.document];
       if (content === undefined) {
@@ -99,6 +101,12 @@ class LiveStore {
       file += `flags:\n  - {key: flags/${set.name}.yaml}\n`;
       this.put(`flagsets/${set.name}.yaml`, file);
     }
+    const kept = new Set(sets.map((set) => set.name));
+    for (const name of this.names.filter((old) => !kept.has(old))) {
+      fs.rmSync(path.join(this.dir, 'flagsets', `${name}.yaml`), { force: true });
+      fs.rmSync(path.join(this.dir, 'flags', `${name}.yaml`), { force: true });
+    }
+    this.names = [...kept];
   }
 
   // createdAtMs is the time of the last publish, in whole seconds: the relay dates the configuration it makes of it at
