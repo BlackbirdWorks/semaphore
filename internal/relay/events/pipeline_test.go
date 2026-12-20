@@ -66,6 +66,13 @@ func (t *timers) wait(ctx context.Context, wait time.Duration, wake <-chan struc
 	}
 }
 
+// advance moves the clock on.
+func (t *timers) advance(by time.Duration) {
+	t.mu.Lock()
+	t.clock = t.clock.Add(by)
+	t.mu.Unlock()
+}
+
 func (t *timers) now() time.Time {
 	t.mu.Lock()
 	defer t.mu.Unlock()
@@ -1432,6 +1439,7 @@ func TestDispatcher_RetryWaitEnds(t *testing.T) {
 		name         string
 		wantDropped  uint64
 		wantAttempts int64
+		failFirst    int
 		closeAtWait  bool
 	}{
 		{
@@ -1443,9 +1451,11 @@ func TestDispatcher_RetryWaitEnds(t *testing.T) {
 					return fmt.Errorf("wait: %w", context.Canceled)
 				}
 			},
-			closeAtWait:  false,
+			closeAtWait: false,
+			// only the first attempt fails: the failed batch goes back to the manager, which flushes it again
+			failFirst:    1,
 			wantDropped:  0,
-			wantAttempts: 1,
+			wantAttempts: 2,
 		},
 		{
 			name: "the timer and the drain deadline together",
@@ -1460,6 +1470,7 @@ func TestDispatcher_RetryWaitEnds(t *testing.T) {
 				}
 			},
 			closeAtWait:  true,
+			failFirst:    -1,
 			wantDropped:  1,
 			wantAttempts: 1,
 		},
@@ -1477,7 +1488,7 @@ func TestDispatcher_RetryWaitEnds(t *testing.T) {
 			)
 			require.NoError(t, disp.Start(context.Background()))
 
-			sink := &flaky{failFirst: -1}
+			sink := &flaky{failFirst: tt.failFirst}
 			expDef := events.NewExporterDef(&events.ExporterDefParams{
 				Name:     "a",
 				Kind:     kindFile,
@@ -1516,14 +1527,31 @@ func TestDispatcher_RetryWaitEnds(t *testing.T) {
 
 				got := statusOf(t, new(disp.Status()), "a")
 				assert.Equal(t, tt.wantDropped, got.Dropped.Drain)
+				assert.Equal(t, tt.wantAttempts, sink.calls.Load())
 			} else {
-				// the failed flush ends and its error is the last error of the exporter
-				require.Eventually(t, func() bool {
-					return statusOf(t, new(disp.Status()), "a").LastError != events.ErrorNone
-				}, 10*time.Second, time.Millisecond, "the flush to end with its error")
-			}
+				// The failed flush returned its error, so the manager kept the batch: once the pause after a failed
+				// flush is over, an event flushes it with the batch. A flush that returned nil would have consumed
+				// it: the exporter would never have exported what it was handed. The clock moves on with each try
+				// because the pause starts when the flush ends, which nothing else shows.
+				next := 1
 
-			assert.Equal(t, tt.wantAttempts, sink.calls.Load())
+				require.Eventually(t, func() bool {
+					tim.advance(time.Minute)
+
+					if !disp.Collect(ev(next)) {
+						return false
+					}
+
+					next++
+
+					got := statusOf(t, new(disp.Status()), "a")
+
+					return got.Exported > 0 && got.Exported == got.Handed
+				}, 10*time.Second, time.Millisecond, "the kept batch to be exported with the next events")
+
+				assert.Equal(t, tt.wantDropped, statusOf(t, new(disp.Status()), "a").Dropped.Drain)
+				assert.GreaterOrEqual(t, sink.calls.Load(), tt.wantAttempts)
+			}
 		})
 	}
 }
