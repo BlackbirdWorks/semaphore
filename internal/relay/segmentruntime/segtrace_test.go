@@ -2,7 +2,7 @@ package segmentruntime_test
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"io"
 	"log/slog"
 	"strings"
@@ -149,7 +149,7 @@ func TestRunVersions_BackgroundSpans_LogLine(t *testing.T) {
 	for line := range strings.SplitSeq(strings.TrimSpace(text), "\n") {
 		var fields map[string]any
 
-		require.NoError(t, jsonv2.Unmarshal([]byte(line), &fields, jsonkit.Lenient()), line)
+		require.NoError(t, json.Unmarshal([]byte(line), &fields, jsonkit.Lenient()), line)
 
 		if fields["msg"] != "a segment could not be refreshed" {
 			continue

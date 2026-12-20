@@ -2,7 +2,7 @@ package semaphore_test
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"net"
@@ -441,7 +441,7 @@ func Test_websocket_legacy_handler(t *testing.T) {
 	received, firstMsg := readFirstMessage(wsConn)
 	broadcastUntilRegistered(t, websocketService, diff, firstMsg)
 
-	expected, err := jsonv2.Marshal(diff, jsonkit.Wire())
+	expected, err := json.Marshal(diff, jsonkit.Wire())
 	require.NoError(t, err)
 	assert.JSONEq(t, string(expected), string(<-received))
 }

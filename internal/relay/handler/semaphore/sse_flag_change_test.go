@@ -4,7 +4,7 @@ import (
 	"bufio"
 	"cmp"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"maps"
 	"net/http"
@@ -210,7 +210,7 @@ func Test_SSE_FlagChange(t *testing.T) {
 			assert.Equal(t, "message", event["event"])
 
 			var got model.OFREPSSEEvent
-			require.NoError(t, jsonv2.Unmarshal([]byte(event[dataKey]), &got, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal([]byte(event[dataKey]), &got, jsonkit.Lenient()))
 			assert.Equal(t, tt.wantEvent, got.Type)
 			assert.Equal(t, before, got.LastModified, "the event carries the date of the broadcast")
 		})

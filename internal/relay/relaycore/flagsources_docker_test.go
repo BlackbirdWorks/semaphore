@@ -19,7 +19,7 @@ import (
 	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/aws-sdk-go-v2/service/sqs"
 	sqstypes "github.com/aws/aws-sdk-go-v2/service/sqs/types"
-	prom "github.com/prometheus/client_golang/prometheus"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -679,7 +679,7 @@ func TestE2E_FlagSourcesS3RequestsMetric(t *testing.T) {
 	doc := s3Doc(srv, bucket, "", quietTail("    - {connection: src, prefix: flagsets/}\n", ""))
 
 	deps, harness := newDeps(t, opts)
-	registry := prom.NewRegistry()
+	registry := prometheus.NewRegistry()
 	deps.Registerer = registry
 
 	harness.start(t, parse(t, doc, opts), deps)

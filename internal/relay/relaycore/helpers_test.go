@@ -3,7 +3,7 @@ package relaycore_test
 import (
 	"bytes"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -588,7 +588,7 @@ func goroutinesLabelled(key, value string) []string {
 			}
 
 			var labels map[string]string
-			if jsonv2.Unmarshal([]byte(raw), &labels, jsonkit.Lenient()) == nil && labels[key] == value {
+			if json.Unmarshal([]byte(raw), &labels, jsonkit.Lenient()) == nil && labels[key] == value {
 				out = append(out, group)
 			}
 		}

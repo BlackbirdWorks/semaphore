@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -458,7 +458,7 @@ func (s *Store) persist(
 		return fmt.Errorf("%w: %s is a directory that is not empty", ErrUnsafe, snapshotFile)
 	}
 
-	content, err := jsonv2.Marshal(&envelope{
+	content, err := json.Marshal(&envelope{
 		Version: layoutVersion, ETag: job.etag, Digest: digest, Objects: refs, Stale: stale, Snapshot: job.snapshot,
 	}, jsonkit.Wire())
 	if err != nil {

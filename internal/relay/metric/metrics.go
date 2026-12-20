@@ -12,7 +12,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus"
 	"github.com/prometheus/client_golang/prometheus/collectors"
 	versioncollector "github.com/prometheus/client_golang/prometheus/collectors/version"
-	dto "github.com/prometheus/client_model/go"
+	"github.com/prometheus/client_model/go"
 	"google.golang.org/protobuf/proto"
 )
 
@@ -546,7 +546,7 @@ func (m *Metrics) Gatherer(exposeLegacy bool) MetricsGatherer {
 }
 
 // Gather returns the metric families from the source, adding LegacySubSystem copies when exposeLegacy is enabled.
-func (g MetricsGatherer) Gather() ([]*dto.MetricFamily, error) {
+func (g MetricsGatherer) Gather() ([]*io_prometheus_client.MetricFamily, error) {
 	families, err := g.source.Gather()
 	if !g.exposeLegacy {
 		if err != nil {
@@ -557,7 +557,7 @@ func (g MetricsGatherer) Gather() ([]*dto.MetricFamily, error) {
 	}
 
 	prefix := SubSystem + "_"
-	out := make([]*dto.MetricFamily, 0, len(families)*metricsPerFamily)
+	out := make([]*io_prometheus_client.MetricFamily, 0, len(families)*metricsPerFamily)
 
 	out = append(out, families...)
 	for _, family := range families {
@@ -566,7 +566,7 @@ func (g MetricsGatherer) Gather() ([]*dto.MetricFamily, error) {
 			continue
 		}
 
-		clone, ok := proto.Clone(family).(*dto.MetricFamily)
+		clone, ok := proto.Clone(family).(*io_prometheus_client.MetricFamily)
 		if !ok {
 			continue
 		}
@@ -575,7 +575,7 @@ func (g MetricsGatherer) Gather() ([]*dto.MetricFamily, error) {
 		out = append(out, clone)
 	}
 	// the exposition format wants the families sorted by name, as prom.Gatherers does.
-	slices.SortFunc(out, func(a, b *dto.MetricFamily) int { return cmp.Compare(a.GetName(), b.GetName()) })
+	slices.SortFunc(out, func(a, b *io_prometheus_client.MetricFamily) int { return cmp.Compare(a.GetName(), b.GetName()) })
 
 	if err != nil {
 		// the families that were gathered before the failure are still returned, as prom.Gatherers does.

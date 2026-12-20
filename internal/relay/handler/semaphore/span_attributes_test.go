@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/attribute"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
@@ -70,12 +70,12 @@ func legacyEvaluationAttributes() []attribute.KeyValue {
 
 // serve makes the request on the handler of the route and returns the spans that were recorded.
 func serveSpanned(
-	t *testing.T, set *relaymock.Spanned, sampler sdktrace.Sampler, all bool, headers http.Header,
+	t *testing.T, set *relaymock.Spanned, sampler trace.Sampler, all bool, headers http.Header,
 ) []tracetest.SpanStub {
 	t.Helper()
 
 	exporter := tracetest.NewInMemoryExporter()
-	provider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter), sdktrace.WithSampler(sampler))
+	provider := trace.NewTracerProvider(trace.WithSyncer(exporter), trace.WithSampler(sampler))
 	providers := tracing.New(provider, nil, nil)
 	resolver := &relaymock.Resolver{Set: set, Name: defaultField, Default: true}
 
@@ -161,7 +161,7 @@ func TestFlagEval_ConfiguredSpanAttributes(t *testing.T) {
 			spans := serveSpanned(
 				t,
 				relaymock.NewSpanned(metadata, tt.base, tt.perFlag),
-				sdktrace.AlwaysSample(),
+				trace.AlwaysSample(),
 				false,
 				headers,
 			)
@@ -176,7 +176,7 @@ func TestFlagEval_ConfiguredSpanAttributesNotRecording(t *testing.T) {
 
 	set := relaymock.NewSpanned(map[string]any{spanTeamKey: spanTeamCore},
 		&spanattr.AttributeLists{RequestHeaders: []string{spanTenantName}, FlagMetadata: []string{spanTeamKey}}, nil)
-	assert.Empty(t, serveSpanned(t, set, sdktrace.NeverSample(), false, http.Header{spanTenantHeader: {spanAcme}}))
+	assert.Empty(t, serveSpanned(t, set, trace.NeverSample(), false, http.Header{spanTenantHeader: {spanAcme}}))
 }
 
 // The span of the evaluation of all flags has the request headers of the bootstrap, and no entry of a flag.
@@ -188,7 +188,7 @@ func TestAllFlags_SpanAttributes(t *testing.T) {
 		&spanattr.AttributeLists{RequestHeaders: []string{spanTenantName}, FlagMetadata: []string{spanTeamKey}},
 		map[string]*spanattr.AttributeLists{"f": {RequestHeaders: []string{spanClientName}}})
 
-	spans := serveSpanned(t, set, sdktrace.AlwaysSample(), true, headers)
+	spans := serveSpanned(t, set, trace.AlwaysSample(), true, headers)
 	require.Len(t, spans, 1)
 	assert.Equal(t, []attribute.KeyValue{
 		attribute.StringSlice("http.request.header.x-tenant-id", []string{spanAcme}),
@@ -196,7 +196,7 @@ func TestAllFlags_SpanAttributes(t *testing.T) {
 		attribute.Int("AllFlagsState.numberEvaluation", 1),
 	}, spans[0].Attributes)
 
-	spans = serveSpanned(t, relaymock.NewSpanned(nil, nil, nil), sdktrace.AlwaysSample(), true, headers)
+	spans = serveSpanned(t, relaymock.NewSpanned(nil, nil, nil), trace.AlwaysSample(), true, headers)
 	require.Len(t, spans, 1)
 	assert.Equal(t, []attribute.KeyValue{
 		attribute.Bool("AllFlagsState.valid", true),
@@ -208,13 +208,13 @@ func TestAllFlags_SpanAttributes(t *testing.T) {
 func serveMissing(
 	t *testing.T,
 	set service.FlagSet,
-	sampler sdktrace.Sampler,
+	sampler trace.Sampler,
 	headers http.Header,
 ) []tracetest.SpanStub {
 	t.Helper()
 
 	exporter := tracetest.NewInMemoryExporter()
-	provider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter), sdktrace.WithSampler(sampler))
+	provider := trace.NewTracerProvider(trace.WithSyncer(exporter), trace.WithSampler(sampler))
 	resolver := &relaymock.Resolver{Set: set, Name: defaultField, Default: true}
 	ctrl := semaphore.NewFlagEval(resolver, &metric.Metrics{}, semaphore.WithTracing(tracing.New(provider, nil, nil)))
 
@@ -286,7 +286,7 @@ func TestFlagEval_SpanAttributesOnNotFound(t *testing.T) {
 					set = realEvaluatorSet(t, spanned)
 				}
 
-				spans := serveMissing(t, set, sdktrace.AlwaysSample(), headers)
+				spans := serveMissing(t, set, trace.AlwaysSample(), headers)
 				require.Len(t, spans, 1)
 				assert.Equal(t, tt.want, spans[0].Attributes)
 			})
@@ -297,7 +297,7 @@ func TestFlagEval_SpanAttributesOnNotFound(t *testing.T) {
 		&spanattr.AttributeLists{RequestHeaders: []string{spanTenantName}}, nil)
 	set.Missing = spanGone
 
-	assert.Empty(t, serveMissing(t, set, sdktrace.NeverSample(), headers), "a span that does not record")
+	assert.Empty(t, serveMissing(t, set, trace.NeverSample(), headers), "a span that does not record")
 }
 
 // The double and the real evaluator answer a missing flag with the same result and the same error.

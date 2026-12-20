@@ -16,7 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/attribute"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/blackbirdworks/semaphore/internal/flagstate"
@@ -372,7 +372,7 @@ func TestFlagEval_SpanAttributes(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		sampler       sdktrace.Sampler
+		sampler       trace.Sampler
 		wantAttrs     map[string]string
 		name          string
 		wantFormatted int64
@@ -380,19 +380,19 @@ func TestFlagEval_SpanAttributes(t *testing.T) {
 		wantSpans     int
 	}{
 		{
-			name: "recording span", sampler: sdktrace.AlwaysSample(), wantFormatted: 0, wantLookups: 1, wantSpans: 1,
+			name: "recording span", sampler: trace.AlwaysSample(), wantFormatted: 0, wantLookups: 1, wantSpans: 1,
 			wantAttrs: map[string]string{
 				"flagEvaluation.flagSetName": "default",
 			},
 		},
-		{name: "sampled out span", sampler: sdktrace.NeverSample(), wantFormatted: 0, wantSpans: 0},
+		{name: "sampled out span", sampler: trace.NeverSample(), wantFormatted: 0, wantSpans: 0},
 	}
 
 	for i := range tests {
 		tt := &tests[i]
 
 		exporter := tracetest.NewInMemoryExporter()
-		provider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter), sdktrace.WithSampler(tt.sampler))
+		provider := trace.NewTracerProvider(trace.WithSyncer(exporter), trace.WithSampler(tt.sampler))
 		providers := tracing.New(provider, nil, nil)
 
 		value := &formattedValue{}

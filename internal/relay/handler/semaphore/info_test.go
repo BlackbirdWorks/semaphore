@@ -1,7 +1,7 @@
 package semaphore_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"net/http"
 	"testing"
@@ -67,9 +67,9 @@ func Test_info_Handler(t *testing.T) {
 
 			var response map[string]any
 
-			encoded, err := jsonv2.Marshal(out.Body, jsonkit.Wire())
+			encoded, err := json.Marshal(out.Body, jsonkit.Wire())
 			require.NoError(t, err)
-			require.NoError(t, jsonv2.Unmarshal(encoded, &response, jsonkit.Lenient()), "Response should be valid JSON")
+			require.NoError(t, json.Unmarshal(encoded, &response, jsonkit.Lenient()), "Response should be valid JSON")
 
 			cacheRefresh, ok := response["cacheRefresh"].(string)
 			require.True(t, ok, "cacheRefresh should be a string")

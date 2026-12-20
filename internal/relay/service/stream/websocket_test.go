@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/http"
@@ -241,7 +241,7 @@ func encoded(tb testing.TB, payload any) []byte {
 
 	var buf bytes.Buffer
 
-	require.NoError(tb, jsonv2.MarshalWrite(&buf, payload, jsonkit.Wire()))
+	require.NoError(tb, json.MarshalWrite(&buf, payload, jsonkit.Wire()))
 	_ = buf.WriteByte('\n')
 
 	return buf.Bytes()
@@ -807,7 +807,7 @@ func readHammerChanges(t *testing.T, conn *websocket.Conn, flagset string, chang
 			Added map[string]jsontext.Value `json:"added"`
 		}
 
-		if !assert.NoError(t, jsonv2.Unmarshal(data, &payload, jsonkit.Lenient())) {
+		if !assert.NoError(t, json.Unmarshal(data, &payload, jsonkit.Lenient())) {
 			return
 		}
 

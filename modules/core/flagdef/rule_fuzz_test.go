@@ -2,7 +2,7 @@ package flagdef_test
 
 import (
 	"bytes"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"io"
 	"slices"
 	"strings"
@@ -52,7 +52,7 @@ func FuzzEvaluateRule(f *testing.F) {
 		svc := flagdef.NewService()
 
 		var attributes map[string]any
-		if jsonv2.Unmarshal([]byte(ctxJSON), &attributes, jsonkit.Lenient()) != nil {
+		if json.Unmarshal([]byte(ctxJSON), &attributes, jsonkit.Lenient()) != nil {
 			return
 		}
 
@@ -65,7 +65,7 @@ func FuzzEvaluateRule(f *testing.F) {
 
 		switch r.GetQueryFormat() {
 		case flagdef.JSONLogicQueryFormat:
-			strCtx, err := jsonv2.Marshal(mapCtx, jsonkit.Wire())
+			strCtx, err := json.Marshal(mapCtx, jsonkit.Wire())
 			require.NoError(t, err)
 
 			_ = jsonlogic.Apply(strings.NewReader(r.GetTrimmedQuery()), bytes.NewReader(strCtx), io.Discard)
@@ -228,8 +228,8 @@ func FuzzInternalFlagValue(f *testing.F) {
 			internalFlag flagdef.InternalFlag
 			attributes   map[string]any
 		)
-		if jsonv2.Unmarshal([]byte(flagJSON), &internalFlag, jsonkit.Lenient()) != nil ||
-			jsonv2.Unmarshal([]byte(ctxJSON), &attributes, jsonkit.Lenient()) != nil {
+		if json.Unmarshal([]byte(flagJSON), &internalFlag, jsonkit.Lenient()) != nil ||
+			json.Unmarshal([]byte(ctxJSON), &attributes, jsonkit.Lenient()) != nil {
 			return
 		}
 

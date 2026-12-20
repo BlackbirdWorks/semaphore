@@ -1,7 +1,7 @@
 package schemadoc
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"maps"
 	"slices"
@@ -58,7 +58,7 @@ func leafType(name string) (string, bool) {
 func Keys(raw []byte) ([]Key, error) {
 	var doc object
 
-	err := jsonv2.Unmarshal(raw, &doc, jsonkit.Lenient())
+	err := json.Unmarshal(raw, &doc, jsonkit.Lenient())
 	if err != nil {
 		return nil, fmt.Errorf("decode schema: %w", err)
 	}
@@ -347,7 +347,7 @@ func scalar(value any) string {
 	case float64:
 		return strconv.FormatFloat(typed, 'f', -1, 64)
 	default:
-		raw, err := jsonv2.Marshal(value, jsonkit.Wire())
+		raw, err := json.Marshal(value, jsonkit.Wire())
 		if err != nil {
 			return ""
 		}

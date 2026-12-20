@@ -1,7 +1,7 @@
 package schemadoc
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"path/filepath"
 	"reflect"
@@ -92,7 +92,7 @@ func FlagspecSchemas(root string) (map[string][]byte, error) {
 		schema.Title = spec.title
 		schema.ID = jsonschema.ID(schemaBase + file)
 
-		indented, marshalErr := jsonv2.Marshal(schema, jsonkit.Indented("    "))
+		indented, marshalErr := json.Marshal(schema, jsonkit.Indented("    "))
 		if marshalErr != nil {
 			return nil, fmt.Errorf("marshal %s: %w", reflect.TypeOf(spec.value), marshalErr)
 		}

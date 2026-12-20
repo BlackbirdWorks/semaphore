@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"io"
 	"iter"
@@ -416,7 +416,7 @@ func (l *logLines) all(t *testing.T) []string {
 			Msg string `json:"msg"`
 		}
 
-		require.NoError(t, jsonv2.Unmarshal([]byte(line), &rec, jsonkit.Lenient()))
+		require.NoError(t, json.Unmarshal([]byte(line), &rec, jsonkit.Lenient()))
 
 		out = append(out, rec.Msg)
 	}

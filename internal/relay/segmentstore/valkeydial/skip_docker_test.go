@@ -9,7 +9,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
@@ -44,8 +44,8 @@ func TestDialer_SkippedRequestExportsNoValkeySpan(t *testing.T) {
 			t.Parallel()
 
 			recorder := tracetest.NewInMemoryExporter()
-			provider := sdktrace.NewTracerProvider(
-				sdktrace.WithSpanProcessor(tracing.NewSuppressFilter(sdktrace.NewSimpleSpanProcessor(recorder))),
+			provider := trace.NewTracerProvider(
+				trace.WithSpanProcessor(tracing.NewSuppressFilter(trace.NewSimpleSpanProcessor(recorder))),
 			)
 
 			t.Cleanup(func() { require.NoError(t, provider.Shutdown(context.WithoutCancel(t.Context()))) })

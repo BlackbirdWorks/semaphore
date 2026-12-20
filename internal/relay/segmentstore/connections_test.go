@@ -13,7 +13,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
@@ -1201,7 +1201,7 @@ func TestNewConnections_Plan(t *testing.T) {
 	t.Parallel()
 
 	got := make(chan *segmentstore.Env, 3)
-	providers := tracing.New(sdktrace.NewTracerProvider(), nil, nil)
+	providers := tracing.New(trace.NewTracerProvider(), nil, nil)
 
 	conns := segmentstore.NewConnections(parseDoc(t), &segmentstore.Options{
 		Kinds:   kindsOf(t, envKind{got: got}),

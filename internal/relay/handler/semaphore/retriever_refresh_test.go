@@ -2,14 +2,14 @@ package semaphore_test
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
@@ -75,7 +75,7 @@ func Test_retriever_refresh_Handler_span(t *testing.T) {
 
 	cfg := relaymock.FileConfig("../../../../testdata/flag-config.yaml")
 	recorder := tracetest.NewSpanRecorder()
-	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+	provider := trace.NewTracerProvider(trace.WithSpanProcessor(recorder))
 
 	t.Cleanup(func() { assert.NoError(t, provider.Shutdown(context.WithoutCancel(t.Context()))) })
 
@@ -188,7 +188,7 @@ func Test_retriever_refresh_answer_field_names(t *testing.T) {
 		Applied: new(false), AppliedGeneration: 2, Rejection: codeBuildFailed,
 	}
 
-	data, err := jsonv2.Marshal(body, jsonkit.Wire())
+	data, err := json.Marshal(body, jsonkit.Wire())
 	require.NoError(t, err)
 
 	assert.JSONEq(t, `{"result":"updated","reason":"r","generation":3,"changed":true,"refreshed":true,`+

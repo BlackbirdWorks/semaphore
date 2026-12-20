@@ -3,7 +3,7 @@ package dto
 import (
 	"bytes"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -62,7 +62,7 @@ func decodeJSONFlags(data []byte) (map[string]DTO, error) {
 	// a file with no name written twice, the usual one, is read by one call of v2 into the map
 	var flags map[string]DTO
 
-	err := jsonv2.Unmarshal(data, &flags, jsonkit.Lenient(), jsontext.AllowDuplicateNames(false))
+	err := json.Unmarshal(data, &flags, jsonkit.Lenient(), jsontext.AllowDuplicateNames(false))
 	if !errors.Is(err, jsontext.ErrDuplicateName) {
 		if err != nil {
 			return nil, firstError(data, err)
@@ -79,7 +79,7 @@ func decodeJSONFlags(data []byte) (map[string]DTO, error) {
 func firstError(data []byte, err error) error {
 	var doc jsontext.Value
 
-	syntaxErr := jsonv2.Unmarshal(data, &doc, jsonkit.Lenient())
+	syntaxErr := json.Unmarshal(data, &doc, jsonkit.Lenient())
 	if syntaxErr != nil {
 		return decodeError{syntaxErr}
 	}
@@ -108,7 +108,7 @@ func decodeJSONFlagsReplacing(data []byte) (map[string]DTO, error) {
 
 		var flag DTO
 
-		err = jsonv2.UnmarshalDecode(dec, &flag, jsonkit.Lenient())
+		err = json.UnmarshalDecode(dec, &flag, jsonkit.Lenient())
 		if err != nil {
 			return nil, fmt.Errorf("flag %q: %w", key, err)
 		}

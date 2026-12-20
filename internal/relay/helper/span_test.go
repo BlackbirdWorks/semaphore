@@ -9,7 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/attribute"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
@@ -58,11 +58,11 @@ func (s *spannedSet) BaseSpanAttributes() *spanattr.Set {
 
 func (*plainSet) Capabilities() service.FlagSetCapabilities { return service.FlagSetCapabilities{} }
 
-func providersOf(t *testing.T, sampler sdktrace.Sampler) (tracing.Providers, *tracetest.InMemoryExporter) {
+func providersOf(t *testing.T, sampler trace.Sampler) (tracing.Providers, *tracetest.InMemoryExporter) {
 	t.Helper()
 
 	exporter := tracetest.NewInMemoryExporter()
-	provider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter), sdktrace.WithSampler(sampler))
+	provider := trace.NewTracerProvider(trace.WithSyncer(exporter), trace.WithSampler(sampler))
 
 	return tracing.New(provider, nil, nil), exporter
 }
@@ -105,7 +105,7 @@ func TestSpanFlagAttributes(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			providers, exporter := providersOf(t, sdktrace.AlwaysSample())
+			providers, exporter := providersOf(t, trace.AlwaysSample())
 			_, span := providers.Tracer().Start(t.Context(), "evaluation")
 
 			helper.SpanFlagAttributes(span, tt.flagset, spanFlagKey, newRequest(t), map[string]any{spanTeamKey: "core"})
@@ -121,7 +121,7 @@ func TestSpanFlagAttributes(t *testing.T) {
 func TestSpanRequestHeaders(t *testing.T) {
 	t.Parallel()
 
-	providers, exporter := providersOf(t, sdktrace.AlwaysSample())
+	providers, exporter := providersOf(t, trace.AlwaysSample())
 	_, span := providers.Tracer().Start(t.Context(), "evaluation")
 
 	helper.SpanRequestHeaders(span, newSpanned(), newRequest(t))
@@ -140,7 +140,7 @@ func TestSpanRequestHeaders(t *testing.T) {
 func TestSpanHelpers_NotRecording(t *testing.T) {
 	t.Parallel()
 
-	providers, exporter := providersOf(t, sdktrace.NeverSample())
+	providers, exporter := providersOf(t, trace.NeverSample())
 	_, span := providers.Tracer().Start(t.Context(), "evaluation")
 	set := newSpanned()
 
@@ -154,7 +154,7 @@ func TestSpanHelpers_NotRecording(t *testing.T) {
 	assert.Empty(t, exporter.GetSpans())
 
 	// the same calls on a recording span do ask: the counters tell the two cases apart
-	recordingProviders, _ := providersOf(t, sdktrace.AlwaysSample())
+	recordingProviders, _ := providersOf(t, trace.AlwaysSample())
 
 	_, recording := recordingProviders.Tracer().Start(t.Context(), "evaluation")
 	defer recording.End()

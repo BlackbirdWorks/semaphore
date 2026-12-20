@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
-	dto "github.com/prometheus/client_model/go"
+	"github.com/prometheus/client_model/go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -37,7 +37,7 @@ func gather(t *testing.T, obs *segmentobs.Observers) map[string]float64 {
 
 			key := fam.GetName() + "{" + strings.Join(labels, ",") + "}"
 
-			if fam.GetType() == dto.MetricType_HISTOGRAM {
+			if fam.GetType() == io_prometheus_client.MetricType_HISTOGRAM {
 				out[key] = float64(sample.GetHistogram().GetSampleCount())
 			} else {
 				out[key] = sample.GetCounter().GetValue()
@@ -136,7 +136,7 @@ func TestObservers_DurationBuckets(t *testing.T) {
 			families, err := reg.Gather()
 			require.NoError(t, err)
 
-			var hist *dto.Histogram
+			var hist *io_prometheus_client.Histogram
 
 			for _, fam := range families {
 				if fam.GetName() == segmentobs.MetricDuration {

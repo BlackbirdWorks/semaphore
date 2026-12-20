@@ -18,7 +18,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
@@ -501,7 +501,7 @@ func TestView_Fetch_SpanOfATimedOutLookup(t *testing.T) {
 
 			synctest.Test(t, func(t *testing.T) {
 				recorder := tracetest.NewSpanRecorder()
-				provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+				provider := trace.NewTracerProvider(trace.WithSpanProcessor(recorder))
 				stores := newStores(1, time.Millisecond)
 				stores["c0"].stall = tt.stall
 				stores["c0"].fail = tt.storeErr
