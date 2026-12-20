@@ -3,8 +3,8 @@
 # thresholds, same formatters (goimports + golines, 120 columns).
 #
 # Deliberate differences from gopherstack:
-#   - run.build-tags: docker, bench (this repo) instead of e2e; task lint also runs the tag sets none, docker,bench and pgo
-#     and GOOS=windows (GO_TAG_SETS in Taskfile.yml).
+#   - no run.build-tags (golangci-lint appends --build-tags to them, so a tag in the file would be on in every run):
+#     task lint runs each tag set alone (none, docker,bench and pgo: GO_TAG_SETS in Taskfile.yml) and GOOS=windows.
 #   - formatters.goimports.local-prefixes: github.com/blackbirdworks/semaphore.
 #   - forbidigo: the two slog.Default/slog.New bans point at gopherstack's own
 #     pkgs/logger package and are dropped (sloglint no-global: all still bans
@@ -34,11 +34,6 @@ run:
   # 200+ packages and large AWS SDK v2 dependency graphs.
   concurrency: 8
   timeout: 10m
-  # semaphore: build tags used by this repo (docker integration tests, benchmarks).
-  build-tags:
-    - docker
-    - bench
-    - pgo
 
 issues:
   # Maximum count of issues per linter.
@@ -234,9 +229,14 @@ linters:
           msg: build a client with pkgs/httpclient, the net/http defaults have no timeouts
         # These calls read an error with == or a type assertion and so do not see a wrapped error: use errors.Is and
         # errors.As, the valkey replies go through pkgs/valkeyerr.
-        - pattern: '^os\.(IsNotExist|IsExist|IsPermission|IsTimeout)$'
+        - pattern: '^os\.(IsNotExist|IsExist|IsPermission)$'
           pkg: '^os$'
-          msg: os.Is* does not unwrap an error, use errors.Is with the fs.Err* value (fs.ErrNotExist, fs.ErrExist, fs.ErrPermission, os.ErrDeadlineExceeded)
+          msg: os.Is* does not unwrap an error, use errors.Is with the fs.Err* value (fs.ErrNotExist, fs.ErrExist, fs.ErrPermission)
+        # os.IsTimeout is true for any error with a Timeout() bool method that returns true (a net.Error), which
+        # errors.Is(err, os.ErrDeadlineExceeded) does not cover.
+        - pattern: '^os\.IsTimeout$'
+          pkg: '^os$'
+          msg: os.IsTimeout does not unwrap an error, use errors.As with an interface{ Timeout() bool } for a timeout of any kind (net.Error), or errors.Is with context.DeadlineExceeded or os.ErrDeadlineExceeded where that deadline is meant
         - pattern: '^valkey\.(IsValkeyNil|IsValkeyErr|IsValkeyBusyGroup)$'
           pkg: '^github\.com/valkey-io/valkey-go$'
           msg: valkey.IsValkey* does not unwrap an error, use pkgs/valkeyerr (IsNil, Reply)

@@ -427,8 +427,13 @@ tasks:
       - sh: 'test -n "{{.MODULE}}"'
         msg: 'usage: task lint-module MODULE=<dir>'
     cmds:
-      - echo "→ Linting {{.MODULE}}"
-      - 'cd "{{.MODULE}}" && "{{.ROOT_DIR}}/bin/golangci-lint" run --timeout=10m --config "{{.ROOT_DIR}}/.golangci.yml" ./...'
+      - |
+        rc=0
+        for tags in {{.GO_TAG_SETS}}; do
+          echo "→ Linting {{.MODULE}} (tags: $tags)"
+          (cd "{{.MODULE}}" && "{{.ROOT_DIR}}/bin/golangci-lint" run --timeout=10m --config "{{.ROOT_DIR}}/.golangci.yml" --build-tags="$tags" ./...) || rc=1
+        done
+        exit "$rc"
 
   lint-module:
     desc: Lint one module (MODULE=./)
@@ -469,8 +474,6 @@ tasks:
         rc=0
         mulint=$(GOWORK="{{.GOWORK_VAL}}" {{.GOCMD}} tool -n mulint-vet) || exit 1
         for module in {{.ALL_GO_MOD_DIRS}}; do
-          echo "→ Linting $module (tags of .golangci.yml)"
-          (cd "$module" && "{{.ROOT_DIR}}/bin/golangci-lint" run --timeout=10m --config "{{.ROOT_DIR}}/.golangci.yml" ./...) || rc=1
           for tags in {{.GO_TAG_SETS}}; do
             echo "→ Linting $module (tags: $tags)"
             (cd "$module" && "{{.ROOT_DIR}}/bin/golangci-lint" run --timeout=10m --config "{{.ROOT_DIR}}/.golangci.yml" --build-tags="$tags" ./...) || rc=1
@@ -479,27 +482,24 @@ tasks:
           done
         done
         for module in {{.ALL_GO_MOD_DIRS}}; do
-          echo "→ Linting $module (GOOS=windows)"
-          (cd "$module" && GOOS=windows "{{.ROOT_DIR}}/bin/golangci-lint" run --timeout=10m --config "{{.ROOT_DIR}}/.golangci.yml" ./...) || rc=1
+          for tags in {{.GO_TAG_SETS}}; do
+            echo "→ Linting $module (GOOS=windows, tags: $tags)"
+            (cd "$module" && GOOS=windows "{{.ROOT_DIR}}/bin/golangci-lint" run --timeout=10m --config "{{.ROOT_DIR}}/.golangci.yml" --build-tags="$tags" ./...) || rc=1
+          done
         done
         exit "$rc"
 
   # A new build tag must be added to GO_TAG_SETS (then task lint, vet and fix-check cover its files), or it is not a
-  # custom tag. Only the tags below are known to the Go toolchain (operating systems, architectures, race, unix, ignore).
+  # custom tag. The constraint is parsed with go/build/constraint (tools/lint/buildtags), so any spacing counts, and
+  # the tags the Go toolchain sets itself (operating systems, architectures, go1.N, cgo, unix, race, ignore) do not.
   lint-build-tags:
     desc: Fail if a //go:build line uses a custom tag that is not in GO_TAG_SETS
+    env:
+      GOFLAGS: '{{.GOFLAGS_NOPGO}}'
     cmds:
-      - |
-        known=" {{.GO_TAG_SETS}} "
-        known=" ${known//,/ } unix linux windows darwin race ignore cgo 386 amd64 arm64 "
-        rc=0
-        for tag in $(git ls-files '*.go' | xargs grep -h -E '^//go:build ' | sed 's#^//go:build ##' | grep -o -E '[A-Za-z0-9_.]+' | sort -u); do
-          case "$known" in
-            *" $tag "*) ;;
-            *) echo "build tag '$tag' is not in GO_TAG_SETS (Taskfile.yml): its files are not linted"; rc=1 ;;
-          esac
-        done
-        exit "$rc"
+      - cd "{{.LINT_TOOLS_DIR}}" && GOWORK="{{.GOWORK_VAL}}" {{.GOCMD}} test -count=1 ./buildtags/
+      - cd "{{.LINT_TOOLS_DIR}}" && GOWORK="{{.GOWORK_VAL}}" {{.GOCMD}} build -o "{{.ROOT_DIR}}/bin/lint-build-tags" ./cmd/lint-build-tags
+      - git ls-files -z '*.go' | xargs -0 ./bin/lint-build-tags -known="{{.GO_TAG_SETS}}"
 
   vet:
     desc: Run go vet on all the modules, with and without the build tags
