@@ -125,13 +125,11 @@ type usageRecorder struct {
 	mu      sync.Mutex
 }
 
-func (u *usageRecorder) CountUsage(flagKey string) bool {
+func (u *usageRecorder) CountUsage(flagKey string) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 
 	u.counted = append(u.counted, flagKey)
-
-	return true
 }
 
 func (u *usageRecorder) CountUsageList(flagKeys []string) {

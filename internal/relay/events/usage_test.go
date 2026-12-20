@@ -216,7 +216,7 @@ func TestRuntime_UsageWithoutAnExporter(t *testing.T) {
 	set := rig.ledger.Retain("tenant", 1, slices.Values([]string{"a"}))
 	set.CountAll()
 	set.CountList([]string{"a"})
-	assert.True(t, set.Count("a"))
+	set.Count("a")
 
 	// the loop takes a tick only when it is done with the one before: two ticks, one window of nothing each
 	for range 2 {
