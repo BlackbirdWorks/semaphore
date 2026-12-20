@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -295,7 +295,7 @@ func referenceFeature(
 	present := maps.Clone(event)
 	maps.DeleteFunc(present, func(_ string, value any) bool { return value == nil })
 
-	marshalled, err := jsonv2.Marshal(present, jsonkit.Wire())
+	marshalled, err := json.Marshal(present, jsonkit.Wire())
 	if err != nil {
 		return nil, 0, fmt.Errorf("marshal feature event: %w", err)
 	}
@@ -306,7 +306,7 @@ func referenceFeature(
 		CreationDate float64 `json:"creationDate"`
 	}
 
-	err = jsonv2.Unmarshal(marshalled, &wire, jsonkit.Lenient())
+	err = json.Unmarshal(marshalled, &wire, jsonkit.Lenient())
 	if err != nil {
 		return nil, 0, fmt.Errorf("unmarshal feature event: %w", err)
 	}
@@ -336,12 +336,12 @@ func referenceTracking(event map[string]any) (*exporter.TrackingEvent, int, erro
 	present := maps.Clone(event)
 	maps.DeleteFunc(present, func(_ string, value any) bool { return value == nil })
 
-	marshalled, err := jsonv2.Marshal(present, jsonkit.Wire())
+	marshalled, err := json.Marshal(present, jsonkit.Wire())
 	if err != nil {
 		return nil, 0, fmt.Errorf("marshal tracking event: %w", err)
 	}
 
-	err = jsonv2.Unmarshal(marshalled, &trackingEv, jsonkit.Lenient())
+	err = json.Unmarshal(marshalled, &trackingEv, jsonkit.Lenient())
 	if err != nil {
 		return nil, 0, fmt.Errorf("unmarshal tracking event: %w", err)
 	}
@@ -383,7 +383,7 @@ func referenceOne(body []byte, told bool) (string, string) {
 	var request CollectEvalDataRequest
 
 	if len(body) > 0 {
-		err := jsonv2.Unmarshal(body, &request, jsonkit.Lenient())
+		err := json.Unmarshal(body, &request, jsonkit.Lenient())
 		if err != nil {
 			return fmt.Sprintf("%d %q\n", 400, referenceRefusal(err)), noCounters
 		}
@@ -947,7 +947,7 @@ func (p *publicFlagSet) Capabilities() service.FlagSetCapabilities {
 func hasCaseVariants(body []byte) bool {
 	var request CollectEvalDataRequest
 
-	if jsonv2.Unmarshal(body, &request, jsonkit.Lenient()) != nil {
+	if json.Unmarshal(body, &request, jsonkit.Lenient()) != nil {
 		return false
 	}
 
@@ -992,7 +992,7 @@ func answerClass(answer string) string {
 func hasKindOrKeySpelledOtherwise(body []byte) bool {
 	var request CollectEvalDataRequest
 
-	if jsonv2.Unmarshal(body, &request, jsonkit.Lenient()) != nil {
+	if json.Unmarshal(body, &request, jsonkit.Lenient()) != nil {
 		return false
 	}
 

@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/attribute"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/ofrep"
@@ -68,7 +68,7 @@ func answerWithSpan(
 	t.Helper()
 
 	exporter := tracetest.NewInMemoryExporter()
-	provider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter), sdktrace.WithSampler(sdktrace.AlwaysSample()))
+	provider := trace.NewTracerProvider(trace.WithSyncer(exporter), trace.WithSampler(trace.AlwaysSample()))
 	ctrl := ofrep.NewOFREPEvaluate(&relaymock.Resolver{Set: set, Name: spanSetName, Default: true}, metrics,
 		ofrep.EventStream{}, ofrep.WithTracing(tracing.New(provider, nil, nil)))
 

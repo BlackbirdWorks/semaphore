@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/attribute"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/ofrep"
@@ -52,7 +52,7 @@ func evaluationAttributes() []attribute.KeyValue {
 
 // send makes the request on a handler whose spans are recorded and returns the spans.
 func sendSpanned(
-	t *testing.T, set *relaymock.Spanned, sampler sdktrace.Sampler, path string, headers http.Header,
+	t *testing.T, set *relaymock.Spanned, sampler trace.Sampler, path string, headers http.Header,
 ) []tracetest.SpanStub {
 	t.Helper()
 
@@ -64,12 +64,12 @@ func sendSpanned(
 
 // sendSpannedCode is sendSpanned for a request of any answer: it returns the status as well.
 func sendSpannedCode(
-	t *testing.T, set *relaymock.Spanned, sampler sdktrace.Sampler, path string, headers http.Header,
+	t *testing.T, set *relaymock.Spanned, sampler trace.Sampler, path string, headers http.Header,
 ) (int, []tracetest.SpanStub) {
 	t.Helper()
 
 	exporter := tracetest.NewInMemoryExporter()
-	provider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter), sdktrace.WithSampler(sampler))
+	provider := trace.NewTracerProvider(trace.WithSyncer(exporter), trace.WithSampler(sampler))
 	providers := tracing.New(provider, nil, nil)
 
 	resolver := &relaymock.Resolver{Set: set, Name: spanSetName, Default: true}
@@ -99,7 +99,7 @@ func TestEvaluate_SpanAttributesOnError(t *testing.T) {
 		&spanattr.AttributeLists{RequestHeaders: []string{spanTenantName}, FlagMetadata: []string{spanTeamKey}}, nil)
 	set.Missing = "gone"
 
-	code, spans := sendSpannedCode(t, set, sdktrace.AlwaysSample(), ofrepEvaluatePrefix+"gone",
+	code, spans := sendSpannedCode(t, set, trace.AlwaysSample(), ofrepEvaluatePrefix+"gone",
 		http.Header{spanTenantHeader: {spanAcme}})
 	require.Equal(t, http.StatusNotFound, code)
 	require.Len(t, spans, 1)
@@ -108,7 +108,7 @@ func TestEvaluate_SpanAttributesOnError(t *testing.T) {
 		spans[0].Attributes)
 
 	// a span that does not record has nothing looked up for it
-	code, spans = sendSpannedCode(t, set, sdktrace.NeverSample(), ofrepEvaluatePrefix+"gone",
+	code, spans = sendSpannedCode(t, set, trace.NeverSample(), ofrepEvaluatePrefix+"gone",
 		http.Header{spanTenantHeader: {spanAcme}})
 	require.Equal(t, http.StatusNotFound, code)
 	assert.Empty(t, spans)
@@ -180,7 +180,7 @@ func TestEvaluate_SpanAttributes(t *testing.T) {
 			t.Parallel()
 
 			set := relaymock.NewSpanned(metadata, tt.base, tt.perFlag)
-			spans := sendSpanned(t, set, sdktrace.AlwaysSample(), ofrepEvaluatePrefix+"f", headers)
+			spans := sendSpanned(t, set, trace.AlwaysSample(), ofrepEvaluatePrefix+"f", headers)
 			require.Len(t, spans, 1)
 			assert.Equal(t, append(evaluationAttributes(), tt.want...), spans[0].Attributes)
 		})
@@ -196,7 +196,7 @@ func TestEvaluate_SpanAttributesNotRecording(t *testing.T) {
 	spans := sendSpanned(
 		t,
 		set,
-		sdktrace.NeverSample(),
+		trace.NeverSample(),
 		ofrepEvaluatePrefix+"f",
 		http.Header{spanTenantHeader: {spanAcme}},
 	)
@@ -218,7 +218,7 @@ func TestBulkEvaluate_SpanAttributes(t *testing.T) {
 		map[string]*spanattr.AttributeLists{"f": {RequestHeaders: []string{spanClientName}}},
 	)
 
-	spans := sendSpanned(t, set, sdktrace.AlwaysSample(), "/ofrep/v1/evaluate/flags", headers)
+	spans := sendSpanned(t, set, trace.AlwaysSample(), "/ofrep/v1/evaluate/flags", headers)
 	require.Len(t, spans, 1)
 	assert.Equal(t, []attribute.KeyValue{
 		attribute.StringSlice("http.request.header.x-tenant-id", []string{spanAcme}),
@@ -226,7 +226,7 @@ func TestBulkEvaluate_SpanAttributes(t *testing.T) {
 	}, spans[0].Attributes)
 
 	none := relaymock.NewSpanned(metadata, nil, nil)
-	spans = sendSpanned(t, none, sdktrace.AlwaysSample(), "/ofrep/v1/evaluate/flags", headers)
+	spans = sendSpanned(t, none, trace.AlwaysSample(), "/ofrep/v1/evaluate/flags", headers)
 	require.Len(t, spans, 1)
 	assert.Equal(t, []attribute.KeyValue{attribute.Int("AllFlagsState.numberEvaluation", 1)}, spans[0].Attributes)
 }

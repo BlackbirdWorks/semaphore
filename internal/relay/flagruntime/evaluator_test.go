@@ -1,7 +1,7 @@
 package flagruntime_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -591,7 +591,7 @@ func evaluateAndEncode(
 	states := eval.AllFlagsState(t.Context(), set, ctx)
 	meta := eval.ResponseMetadata(&raw)
 
-	encoded, err := jsonv2.Marshal([]any{raw, typed, states, meta}, jsonkit.Wire())
+	encoded, err := json.Marshal([]any{raw, typed, states, meta}, jsonkit.Wire())
 	if err != nil {
 		assert.Fail(t, "the results do not encode", err.Error())
 
@@ -609,7 +609,7 @@ func evaluateAndEncode(
 
 	assert.Len(t, change.Flags, 2)
 
-	conf, err := jsonv2.Marshal(set.Configuration(nil), jsonkit.Wire())
+	conf, err := json.Marshal(set.Configuration(nil), jsonkit.Wire())
 	if err != nil {
 		assert.Fail(t, "the configuration does not encode", err.Error())
 

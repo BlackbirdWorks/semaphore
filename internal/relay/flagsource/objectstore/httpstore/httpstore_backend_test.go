@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -562,7 +562,7 @@ func TestHTTPStore_ErrorsHoldNoSecret(t *testing.T) {
 				t.Context(), slog.LevelInfo, "setting", slog.Any("cfg", cfg),
 			)
 
-			encoded, jsonErr := jsonv2.Marshal(cfg.Headers, jsonkit.Wire())
+			encoded, jsonErr := json.Marshal(cfg.Headers, jsonkit.Wire())
 			require.NoError(t, jsonErr)
 
 			for name, out := range map[string]string{

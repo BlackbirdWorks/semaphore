@@ -3,7 +3,7 @@ package polling_test
 import (
 	"bytes"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"math"
@@ -636,7 +636,7 @@ func TestSource_Poll_ErrorsOfAnHTTPStoreHoldNoSecret(t *testing.T) {
 	events, passErr := pass(t, src)
 	require.ErrorIs(t, passErr, polling.ErrPass)
 
-	status, err := jsonv2.Marshal(src.Stats(), jsonkit.Wire())
+	status, err := json.Marshal(src.Stats(), jsonkit.Wire())
 	require.NoError(t, err)
 
 	assert.NotEmpty(t, logged.String(), "the failure is logged")

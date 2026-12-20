@@ -9,7 +9,7 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/base64"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"encoding/pem"
 	"fmt"
 	"io"
@@ -1290,7 +1290,7 @@ func TestGitHubAppTokens_NeverPrints(t *testing.T) {
 	require.Equal(t, "Bearer "+appToken(1), auth, "the token is held")
 
 	// a type with no exported field is refused by the encoder: nothing is written
-	_, err = jsonv2.Marshal(tokens, jsonkit.Wire())
+	_, err = json.Marshal(tokens, jsonkit.Wire())
 	require.Error(t, err)
 
 	asYAML, err := yaml.Marshal(tokens)

@@ -6,7 +6,7 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/base64"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"encoding/pem"
 	"fmt"
 	"net/http"
@@ -111,7 +111,7 @@ func plantedServiceAccount(t *testing.T, tokenURL string) (string, string) {
 	der, err := x509.MarshalPKCS8PrivateKey(key)
 	require.NoError(t, err)
 
-	doc, err := jsonv2.Marshal(map[string]string{
+	doc, err := json.Marshal(map[string]string{
 		"type": "service_account", "project_id": "p", "private_key_id": "k", "client_email": "sa@p.example",
 		"private_key": string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})), "token_uri": tokenURL,
 	}, jsonkit.Wire())

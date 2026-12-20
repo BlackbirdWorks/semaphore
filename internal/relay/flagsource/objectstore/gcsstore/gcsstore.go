@@ -2,7 +2,7 @@ package gcsstore
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/http"
@@ -255,7 +255,7 @@ func checkGoogleEnvironment(getenv func(string) string, endpoint string) error {
 func checkServiceAccountKey(doc string) error {
 	var key map[string]any
 
-	if jsonv2.Unmarshal([]byte(doc), &key, jsonkit.Lenient()) != nil || key["type"] != "service_account" {
+	if json.Unmarshal([]byte(doc), &key, jsonkit.Lenient()) != nil || key["type"] != "service_account" {
 		return fmt.Errorf("%w: the credentials are not a service account key file", objectstore.ErrInvalidConfig)
 	}
 
@@ -429,7 +429,7 @@ func missingBucket(apiErr *googleapi.Error) bool {
 		} `json:"error"`
 	}
 
-	if jsonv2.Unmarshal([]byte(apiErr.Body), &doc, jsonkit.Lenient()) == nil && doc.Error.Message != "" {
+	if json.Unmarshal([]byte(apiErr.Body), &doc, jsonkit.Lenient()) == nil && doc.Error.Message != "" {
 		message = doc.Error.Message
 	}
 

@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -84,7 +84,7 @@ func TestCloudStore_NeverPrintsASecret(t *testing.T) {
 			slog.New(slog.NewTextHandler(&logged, nil)).
 				LogAttrs(t.Context(), slog.LevelInfo, "x", slog.Any("value", value))
 
-			asJSON, jsonErr := jsonv2.Marshal(value, jsonkit.Wire(), nanoseconds())
+			asJSON, jsonErr := json.Marshal(value, jsonkit.Wire(), nanoseconds())
 			require.NoError(t, jsonErr)
 
 			asYAML, yamlErr := yaml.Marshal(value)
@@ -140,7 +140,7 @@ func TestCloudStore_AmbientVariablesAreInert(t *testing.T) {
 	other := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { elsewhere.Add(1) }))
 	t.Cleanup(other.Close)
 
-	external, err := jsonv2.Marshal(map[string]any{
+	external, err := json.Marshal(map[string]any{
 		keyType:              "external_account",
 		"audience":           "x",
 		"subject_token_type": testsecret.Decode("dXJuOmlldGY6cGFyYW1zOm9hdXRoOnRva2VuLXR5cGU6and0"),
@@ -403,8 +403,8 @@ func TestHTTPStore_CloseIdleConnections(t *testing.T) {
 
 // nanoseconds writes a [time.Duration] as a number of nanoseconds: v2 has no default form for it, and this test dumps
 // configuration structs that hold durations to look for a secret in the JSON.
-func nanoseconds() interface{ jsonv2.Options } {
-	return jsonv2.WithMarshalers(jsonv2.MarshalToFunc(func(enc *jsontext.Encoder, d time.Duration) error {
+func nanoseconds() interface{ json.Options } {
+	return json.WithMarshalers(json.MarshalToFunc(func(enc *jsontext.Encoder, d time.Duration) error {
 		err := enc.WriteToken(jsontext.Int(int64(d)))
 		if err != nil {
 			return fmt.Errorf("writing the duration: %w", err)

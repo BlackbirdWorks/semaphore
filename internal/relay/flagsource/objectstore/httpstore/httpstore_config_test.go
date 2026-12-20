@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"net"
@@ -409,7 +409,7 @@ func TestHTTPStoreConfig_PrintsNoHeaderValue(t *testing.T) {
 
 	slog.New(slog.NewJSONHandler(&logged, nil)).LogAttrs(t.Context(), slog.LevelInfo, "setting", slog.Any("cfg", cfg))
 
-	encoded, err := jsonv2.Marshal(cfg.Headers, jsonkit.Wire())
+	encoded, err := json.Marshal(cfg.Headers, jsonkit.Wire())
 	require.NoError(t, err)
 
 	yamlHeaders, err := yaml.Marshal(cfg.Headers)

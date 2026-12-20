@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/base64"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -328,10 +328,10 @@ func TestRoute_KeyIsNeverExposed(t *testing.T) {
 	}))
 
 	run := harness.holder.Load()
-	status, err := jsonv2.Marshal(run.Status, jsonkit.Wire())
+	status, err := json.Marshal(run.Status, jsonkit.Wire())
 	require.NoError(t, err)
 
-	result, err := jsonv2.Marshal(harness.eng.Result(), jsonkit.Wire())
+	result, err := json.Marshal(harness.eng.Result(), jsonkit.Wire())
 	require.NoError(t, err)
 
 	var routeErrors bytes.Buffer

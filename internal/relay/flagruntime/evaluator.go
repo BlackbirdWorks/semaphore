@@ -2,7 +2,7 @@ package flagruntime
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"maps"
@@ -178,7 +178,7 @@ func newEnrichment(configured map[string]any, environment string) *enrichment {
 	if len(shown) > 0 {
 		var err error
 
-		shownJSON, err = jsonv2.Marshal(shown, jsonkit.Wire())
+		shownJSON, err = json.Marshal(shown, jsonkit.Wire())
 		encodable = err == nil
 	}
 

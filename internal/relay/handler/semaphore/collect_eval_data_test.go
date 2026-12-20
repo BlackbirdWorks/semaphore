@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"embed"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -794,7 +794,7 @@ func recordedCollectRows(tb testing.TB) []collectRecorded {
 			results[in.Name] = describeCollect(tb, in.bytes(tb))
 		}
 
-		data, err := jsonv2.Marshal(results, jsonkit.Indented(" "))
+		data, err := json.Marshal(results, jsonkit.Indented(" "))
 		require.NoError(tb, err)
 		fixture.Assert(tb, collectFixtures, collectOutputsFile, string(data)+"\n")
 	}

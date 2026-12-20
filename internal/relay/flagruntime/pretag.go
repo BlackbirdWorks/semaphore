@@ -1,7 +1,7 @@
 package flagruntime
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
@@ -158,7 +158,7 @@ func listContent(sums map[string]uint64, keys []string) uint64 {
 // hashEnrichment hashes the enrichment the evaluations merge into their context, in its canonical JSON form (the keys
 // of an object are sorted). A value that has no JSON form makes the enrichment not hashable.
 func hashEnrichment(values map[string]any) (uint64, bool) {
-	data, err := jsonv2.Marshal(values, jsonkit.Wire())
+	data, err := json.Marshal(values, jsonkit.Wire())
 	if err != nil {
 		return 0, false
 	}

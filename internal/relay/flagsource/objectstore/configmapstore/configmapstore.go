@@ -4,7 +4,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -330,7 +330,7 @@ func (s *Store) fetch(ctx context.Context) (*configMap, error) {
 
 	var doc configMap
 
-	err = jsonv2.Unmarshal(body, &doc, jsonkit.Lenient())
+	err = json.Unmarshal(body, &doc, jsonkit.Lenient())
 	if err != nil || doc.Kind != "ConfigMap" {
 		return nil, &objectstore.FetchError{Err: ErrNotConfigMap, Reason: objectstore.ReasonError, Retryable: true}
 	}

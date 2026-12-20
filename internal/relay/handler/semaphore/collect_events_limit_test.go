@@ -2,7 +2,7 @@ package semaphore_test
 
 import (
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"net/http"
 	"slices"
 	"strings"
@@ -325,7 +325,7 @@ func assertCollectRefusal(t *testing.T, tt *collectLimitRow, err error, httpMess
 		require.ErrorAs(t, err, &syntactic)
 	}
 
-	var semantic *jsonv2.SemanticError
+	var semantic *json.SemanticError
 
 	if tt.wantSemantic {
 		require.ErrorAs(t, err, &semantic)

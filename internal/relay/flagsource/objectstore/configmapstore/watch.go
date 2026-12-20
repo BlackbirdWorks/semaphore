@@ -3,7 +3,7 @@ package configmapstore
 import (
 	"context"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -410,7 +410,7 @@ func (w *watcher) read(ctx context.Context, dec *jsontext.Decoder) outcome {
 	for ctx.Err() == nil {
 		var change event
 
-		err := jsonv2.UnmarshalDecode(dec, &change, jsonkit.Lenient())
+		err := json.UnmarshalDecode(dec, &change, jsonkit.Lenient())
 		if errors.Is(err, io.EOF) {
 			return out // the server ended the stream: the usual end
 		}

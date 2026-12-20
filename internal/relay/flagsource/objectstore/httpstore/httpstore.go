@@ -5,7 +5,7 @@ import (
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/hex"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -237,7 +237,7 @@ func (h HTTPHeaders) Format(f fmt.State, _ rune) {
 
 // MarshalJSON implements [json.Marshaler]: a value is never written.
 func (HTTPHeaders) MarshalJSON() ([]byte, error) {
-	out, err := jsonv2.Marshal(headersRedacted, jsonkit.Wire())
+	out, err := json.Marshal(headersRedacted, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("headers: %w", err)
 	}

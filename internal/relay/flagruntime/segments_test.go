@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
@@ -813,7 +813,7 @@ func checkSpan(t *testing.T, tt *spanCase) {
 	t.Helper()
 
 	recorder := tracetest.NewSpanRecorder()
-	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+	provider := trace.NewTracerProvider(trace.WithSpanProcessor(recorder))
 
 	source := segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
 	source.Fail(segmenttest.OpContains, tt.fail)

@@ -2,7 +2,7 @@ package flagruntime_test
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"runtime"
 	"strings"
@@ -97,7 +97,7 @@ func answerOf(t *testing.T, built *flagruntime.Built) treeAnswer {
 		for name, flag := range set.Flags {
 			typed[name] = flag
 
-			data, err := jsonv2.Marshal(flag, jsonkit.Wire())
+			data, err := json.Marshal(flag, jsonkit.Wire())
 			require.NoError(t, err)
 
 			flags[name] = string(data)

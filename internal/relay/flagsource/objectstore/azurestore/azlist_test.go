@@ -10,7 +10,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
@@ -284,7 +284,7 @@ func TestAzureStore_List_Trace(t *testing.T) {
 	t.Parallel()
 
 	exporter := tracetest.NewInMemoryExporter()
-	provider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
+	provider := trace.NewTracerProvider(trace.WithSyncer(exporter))
 
 	t.Cleanup(func() { _ = provider.Shutdown(context.Background()) })
 
