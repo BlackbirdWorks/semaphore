@@ -63,6 +63,15 @@ A web page of any origin can call the main listener (no cookies are granted). A 
 in `If-None-Match` to get a `304` from a bulk evaluation) and `Retry-After` (on a stream the replica refuses with `503`)
 besides the headers every browser can read.
 
+## Event collector
+
+`POST /v1/data/collector` takes the events that a client or an SDK sends. The relay keeps an evaluation event only when
+its flag is one of the flags of the flag set of the caller (the flag set of its API key, or the public flag set when it
+sends none). It drops the other evaluation events, counts them in `semaphore_events_dropped_total{reason="not_public"}`,
+and does not count them in `ingestedContentCount` of the answer. The answer is the same whether the flag exists in
+another flag set or not. A tracking event has no flag key and is kept. The limits `server.collector.maxBodySize` and
+`server.collector.maxEvents` apply, see [bootstrap settings](bootstrap-config.md).
+
 ## Change streams
 
 A client can follow flag changes instead of polling. The key selects the flag set, so open one connection for each
@@ -98,6 +107,68 @@ them and the relay starts nothing for it (no worker, no metric series). `websock
 `/ws/v1/flag/change` path. With `sse: false`, `server.ofrepEventStream.baseUrl` must not be set, because the OFREP
 answers would point clients at a stream that is not served: the relay refuses to start. With both off, `maxConnections`,
 `reconnectMin` and `reconnectMax` have no effect, and the start log says so. Restart the relay to change a switch.
+
+### Limits for each caller
+
+One caller cannot take every stream. `server.streams.maxConnectionsPerKey` limits the streams of one API key
+(default: half of `maxConnections`, at least 1; none when `maxConnections` is `0`).
+`server.streams.maxAnonymousConnections` limits all callers without a key together (default: a quarter, at least 1; none
+when `maxConnections` is `0`). `0` turns a limit off. With `maxConnections: 10000` the defaults are 5,000
+for each key and 2,500 without a key.
+
+```yaml
+version: 2
+connections:
+  control: {type: file, path: /srv/control}
+flagSets:
+  sources:
+    - {connection: control, prefix: flagsets/}
+server:
+  streams:
+    maxConnections: 10000
+    maxConnectionsPerKey: 8000
+    maxAnonymousConnections: 500
+    allowedOrigins:
+      - https://app.example.com
+```
+
+A caller over its limit gets `503` with `Retry-After`, as for the cap. The body says `Too many open streams for this
+caller, retry later`. The refusal adds to `semaphore_streams_refused_total` with the reason `key_cap` or
+`anonymous_cap`, and the log line carries `capPerKey` and `capAnonymous`. A relay without API keys has only the cap.
+
+Raise the limit when one key serves a large fleet, or when a public flag set has many clients that send no key. Each of
+them holds one stream.
+
+### WebSocket guards
+
+- A browser may open the WebSocket stream only from the origin of the relay. List other origins in
+  `server.streams.allowedOrigins` (`scheme://host[:port]`). A request with no `Origin` header, such as a server or a
+  mobile app, is not affected. A web app on another origin gets a refusal until you add its origin.
+- The relay knows its own scheme only for a connection that is TLS. Then the origin must be `https`.
+  - When the relay receives plain HTTP, also behind a TLS-terminating proxy, it accepts both `http` and `https`
+    origins with its own host.
+- A client may send a data message of at most 512 bytes. A larger one closes the connection with code `1009`.
+- The change message carries the flag definitions only with `server.inProcessEvaluation: true`. Without it the message
+  names the flags: `{"deleted":{"a":{}},"added":{},"updated":{"b":{}}}`. A client that needs the definitions must refetch
+  them. The SSE stream says only `refetchEvaluation`.
+
+### Server timeouts
+
+The listeners use fixed timeouts, not settings: 10 seconds to read the request headers, 120 seconds idle between two
+requests on one connection, and (API listener only) 60 seconds to write an answer that is not a change stream. The ops
+listener has no write timeout, so a long answer such as a profile can finish. The idle time is above the
+60 seconds that most load balancers keep a connection, so a client that polls does not reconnect for each request.
+
+## Cache headers
+
+Every answer of the main listener but the health and probe endpoints (`/health`, `/livez`, `/readyz`, `/startupz`)
+carries `Vary: Authorization, X-API-Key, Origin`. The health and probe answers do not list `Authorization` or
+`X-API-Key` in `Vary`, and they send `Cache-Control: no-store`, whatever the request holds.
+The rest of this section is about the other answers. An answer to a request with a
+credential, or any answer when the relay requires keys, also carries `Cache-Control: private, no-store`. A relay without
+keys, asked without a credential, gives a public answer and sends no `Cache-Control`. A change stream keeps
+`Cache-Control: no-cache`. The admin API and the manifest on the ops listener always send `private, no-store`. `ETag`
+and `If-None-Match` work as before.
 
 ## Ops listener
 
