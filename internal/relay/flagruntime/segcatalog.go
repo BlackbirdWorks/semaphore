@@ -290,6 +290,7 @@ type segUse struct {
 	missing    []string
 	dynamic    bool
 	unresolved bool
+	kind       flagdef.SegmentKind
 }
 
 // flagUses is, for each flag that uses segments, the segments it uses. A client cannot hold the answer of a flag that
@@ -321,6 +322,7 @@ func flagUses(refs map[string][]string, segments *SetSegments) map[string]segUse
 				use.missing = append(use.missing, name)
 			case def.Dynamic:
 				use.dynamic = true
+				use.kind = max(use.kind, dynamicKind(def.Mode))
 			}
 		}
 
@@ -328,6 +330,15 @@ func flagUses(refs map[string][]string, segments *SetSegments) map[string]segUse
 	}
 
 	return uses
+}
+
+// dynamicKind is the kind of segment that a dynamic segment of the mode is.
+func dynamicKind(mode segment.Mode) flagdef.SegmentKind {
+	if mode.Effective() == segment.ModeLookup {
+		return flagdef.SegmentKindLookup
+	}
+
+	return flagdef.SegmentKindSnapshot
 }
 
 // placeholderCounts is what /info says of the segments of a flag set that is only a placeholder: the segments objects

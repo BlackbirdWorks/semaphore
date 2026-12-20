@@ -3,3 +3,9 @@ kind: Segments
 segments:
   - name: compat-beta
     members: [alice]
+  - name: compat-lookup
+    connection: audiences
+    mode: lookup
+  - name: compat-snapshot
+    connection: audiences
+    mode: snapshot

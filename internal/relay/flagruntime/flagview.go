@@ -299,7 +299,7 @@ const configTagScheme = "config-v1"
 // configRefusedForm marks, in the tag, a flag that the configuration answer serves in its refused form. The tag hashes
 // the content of the flags (not the served bytes, which are built later and once per flag set), so every change of the
 // served form of a flag needs its own marker here or a new scheme above.
-const configRefusedForm = "in-process-refused-v1"
+const configRefusedForm = "in-process-refused-v2"
 
 // mixConfigFlag mixes a flag of the configuration answer into the hash; a key the flag set does not hold is not in the
 // answer, so it adds nothing.
@@ -315,7 +315,8 @@ func (f *FlagSet) mixConfigFlag(sum uint64, memo *changeMemo, key string) uint64
 	if len(use.names) > 0 {
 		// the body shows such a flag in its refused form (see [flagdef.InternalFlag.RefusedInProcess]), not the
 		// plain one that the hash above stands for: a tag made before the refusal existed must not match
-		sum = mixString(sum, configRefusedForm)
+		// the kind of the segments picks the reason text of that form: a change of kind changes the body
+		sum = mixUint(mixString(sum, configRefusedForm), uint64(use.kind))
 	}
 
 	for _, name := range use.names {

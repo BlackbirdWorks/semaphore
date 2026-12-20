@@ -78,7 +78,7 @@ func (f *FlagSet) encodeConfigMember(key string, flag *flagdef.InternalFlag) ([]
 
 	names, requires := f.SegmentUse(key)
 	if len(names) > 0 {
-		shown = flag.ServedRefused()
+		shown = flag.ServedRefused(f.SegmentKind(key))
 	}
 
 	keyJSON, err := jsonv2.Marshal(key, jsonkit.Wire())

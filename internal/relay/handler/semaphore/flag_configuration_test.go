@@ -436,6 +436,7 @@ type stubSet struct {
 type segmentUse struct {
 	names    []string
 	requires bool
+	kind     flagdef.SegmentKind
 }
 
 func (s *stubSet) GetFlagsFromCache() (map[string]flagdef.Flag, error) { return s.flags, nil }
@@ -454,6 +455,8 @@ func (s segmentSet) FlagSegments(flagKey string) ([]string, bool) {
 
 	return use.names, use.requires
 }
+
+func (s segmentSet) FlagSegmentKind(flagKey string) flagdef.SegmentKind { return s.use[flagKey].kind }
 
 // The flag configuration lists, for a flag whose rules use segments, the names of the segments and whether the flag
 // needs the server to be evaluated (a dynamic segment); a flag that uses none has neither field. The names of the

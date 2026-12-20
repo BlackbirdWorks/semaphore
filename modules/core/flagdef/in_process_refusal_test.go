@@ -46,3 +46,47 @@ func TestInternalFlag_RefusedInProcess(t *testing.T) {
 		})
 	}
 }
+
+func TestInternalFlag_ServedRefused(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		wantReason string
+		kind       flagdef.SegmentKind
+	}{
+		{
+			name: "a static set or an undefined name",
+			kind: flagdef.SegmentKindGeneric,
+			wantReason: "the flag uses segments, which an in-process provider cannot evaluate; " +
+				"evaluate it on the relay",
+		},
+		{
+			name: "a snapshot segment", kind: flagdef.SegmentKindSnapshot,
+			wantReason: "the flag uses a snapshot segment, which an in-process provider cannot evaluate; " +
+				"evaluate it on the relay",
+		},
+		{
+			name: "a lookup segment", kind: flagdef.SegmentKindLookup,
+			wantReason: "the flag uses a lookup segment, which needs remote evaluation (an in-process " +
+				"provider cannot ask the store); evaluate it on the relay",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			rules := []flagdef.Rule{{}}
+			flag := &flagdef.InternalFlag{Rules: &rules}
+
+			got := flag.ServedRefused(tt.kind)
+
+			assert.Equal(t, tt.wantReason, tt.kind.Refusal())
+			assert.Equal(t, tt.wantReason, (*got.Metadata)[flagdef.MetadataInProcessRefused])
+			assert.True(t, got.IsDisable())
+			assert.Nil(t, got.Rules)
+			assert.True(t, *got.TrackEvents, "the default tracking is applied")
+		})
+	}
+}

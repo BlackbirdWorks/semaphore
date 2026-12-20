@@ -197,8 +197,8 @@ func (e *Engine) datedDiff(set *FlagSet, from, now time.Time) (notifier.DiffCach
 		}
 
 		diff.Updated[key] = notifier.DiffUpdated{
-			Before: timedFlag{Flag: before, at: from, stored: set.storedWithSegments(key)},
-			After:  timedFlag{Flag: after, at: now, stored: set.storedWithSegments(key)},
+			Before: timedFlag{Flag: before, at: from, stored: set.storedWithSegments(key), kind: set.SegmentKind(key)},
+			After:  timedFlag{Flag: after, at: now, stored: set.storedWithSegments(key), kind: set.SegmentKind(key)},
 		}
 	}
 
@@ -288,7 +288,9 @@ func (e *Engine) servedBefore(diff *notifier.DiffCache, old *FlagSet, from time.
 			continue
 		}
 
-		update.Before = timedFlag{Flag: served, at: from, stored: old.storedWithSegments(key)}
+		update.Before = timedFlag{
+			Flag: served, at: from, stored: old.storedWithSegments(key), kind: old.SegmentKind(key),
+		}
 		diff.Updated[key] = update
 	}
 }
@@ -305,6 +307,8 @@ type timedFlag struct {
 	// as it is served at the date (a step may set its version, metadata or tracking of events, which that route does not
 	// show).
 	stored *flagdef.InternalFlag
+	// kind is the kind of segments the flag uses, which decides the reason of its refused form.
+	kind flagdef.SegmentKind
 }
 
 // InProcessForm is the flag in its refused form when its rules use segments (see
@@ -314,7 +318,7 @@ func (t timedFlag) InProcessForm() (*flagdef.InternalFlag, bool) {
 		return nil, false
 	}
 
-	return t.stored.ServedRefused(), true
+	return t.stored.ServedRefused(t.kind), true
 }
 
 // Internal returns the flag itself, so that a notifier reads it.
