@@ -14,9 +14,12 @@ const (
 	ruleProTierNe = `plan eq "pro" and org.tier ne "free"`
 	ruleProTierPr = `plan eq "pro" and org.tier pr`
 	ruleProDeepNe = `plan eq "pro" and a.b.c ne "x"`
-	attrPlanName  = "plan"
-	attrOrgName   = "org"
-	valuePro      = "pro"
+	// ruleOrgTierPrNotFree is repeated across the rows that pin a missing parent under pr and not.
+	ruleOrgTierPrNotFree = `org.tier pr and not (org.tier eq "free")`
+	attrPlanName         = "plan"
+	attrOrgName          = "org"
+	attrTierName         = "tier"
+	valuePro             = "pro"
 )
 
 // TestProcess_MissingParent pins #805: a path whose parent is absent resolves as an absent attribute, as a missing
@@ -26,26 +29,26 @@ func TestProcess_MissingParent(t *testing.T) {
 	t.Parallel()
 
 	pro := map[string]any{attrPlanName: valuePro}
-	proOrg := map[string]any{attrPlanName: valuePro, attrOrgName: map[string]any{"tier": valuePro}}
+	proOrg := map[string]any{attrPlanName: valuePro, attrOrgName: map[string]any{attrTierName: valuePro}}
 	emptyOrg := map[string]any{attrPlanName: valuePro, attrOrgName: map[string]any{}}
 	scalarOrg := map[string]any{attrPlanName: valuePro, attrOrgName: valuePro}
 	deepPro := map[string]any{attrPlanName: valuePro, "a": map[string]any{"b": map[string]any{"c": valuePro}}}
-	typedOrg := map[string]any{attrPlanName: valuePro, attrOrgName: map[string]string{"tier": valuePro}}
+	typedOrg := map[string]any{attrPlanName: valuePro, attrOrgName: map[string]string{attrTierName: valuePro}}
 	deepGap := map[string]any{attrPlanName: valuePro, "a": map[string]any{}}
 	deepNil := map[string]any{attrPlanName: valuePro, "a": map[string]any{"b": nil}}
 
 	tests := []struct {
-		item     map[string]any
-		name     string
-		rule     string
-		flatRule string
-		want     bool
+		item      map[string]any
+		name      string
+		rule      string
+		flatRule  string
+		wantDebug string
 		// wantErr is a rule that fails when it runs: a parent that is present and is not a map.
+		want    bool
 		wantErr bool
 		// noDebug is a call that has no debug error: no term failed. The others fail on an operand that is not present,
 		// or on the type that the operation does not take (wantDebug, when it is set).
-		noDebug   bool
-		wantDebug string
+		noDebug bool
 	}{
 		{name: "the issue", rule: ruleProTierEq, item: pro},
 		{name: "the issue, ne", rule: ruleProTierNe, item: pro},
@@ -55,7 +58,13 @@ func TestProcess_MissingParent(t *testing.T) {
 		{name: "the issue, ne alone", rule: `org.tier ne "free"`, item: pro},
 		{name: "parent present, leaf missing", rule: ruleProTierNe, item: emptyOrg},
 		{name: "present nested value", noDebug: true, rule: ruleProTierEq, item: proOrg, want: true},
-		{name: "present nested value, first", noDebug: true, rule: `org.tier eq "pro" and plan eq "pro"`, item: proOrg, want: true},
+		{
+			name:    "present nested value, first",
+			noDebug: true,
+			rule:    `org.tier eq "pro" and plan eq "pro"`,
+			item:    proOrg,
+			want:    true,
+		},
 		{name: "present nested value, ne", noDebug: true, rule: ruleProTierNe, item: proOrg, want: true},
 		{name: "present nested value, pr", noDebug: true, rule: ruleProTierPr, item: proOrg, want: true},
 		{name: "eq", rule: ruleProTierEq, flatRule: `plan eq "pro" and tier eq "pro"`, item: pro},
@@ -94,7 +103,13 @@ func TestProcess_MissingParent(t *testing.T) {
 		{name: "or, nested missing", rule: `plan eq "free" or org.tier eq "pro"`, item: pro},
 		{name: "or, ne", rule: `plan eq "free" or org.tier ne "free"`, item: pro},
 		{name: "or, nested first", rule: `org.tier eq "pro" or plan eq "pro"`, item: pro, want: true},
-		{name: "or, nested present", noDebug: true, rule: `plan eq "free" or org.tier eq "pro"`, item: proOrg, want: true},
+		{
+			name:    "or, nested present",
+			noDebug: true,
+			rule:    `plan eq "free" or org.tier eq "pro"`,
+			item:    proOrg,
+			want:    true,
+		},
 		{name: "not around and", rule: `not (plan eq "pro" and org.tier eq "pro")`, item: pro, want: true},
 		{name: "not around or", rule: `not (plan eq "free" or org.tier ne "free")`, item: pro, want: true},
 		{name: "two missing parents", rule: `plan eq "pro" and org.tier ne "free" and team.name ne "x"`, item: pro},
@@ -103,7 +118,13 @@ func TestProcess_MissingParent(t *testing.T) {
 			item: map[string]any{"c": map[string]any{"d": map[string]any{"e": "y"}}}, want: true,
 		},
 		{name: "missing parent between present terms", rule: `a.b eq "x" or plan eq "pro"`, item: pro, want: true},
-		{name: "three levels, all present", noDebug: true, rule: `plan eq "pro" and a.b.c eq "pro"`, item: deepPro, want: true},
+		{
+			name:    "three levels, all present",
+			noDebug: true,
+			rule:    `plan eq "pro" and a.b.c eq "pro"`,
+			item:    deepPro,
+			want:    true,
+		},
 		{name: "three levels, first parent missing", rule: ruleProDeepNe, item: pro},
 		{name: "three levels, middle parent missing", rule: ruleProDeepNe, item: deepGap},
 		{name: "three levels, middle parent nil", rule: ruleProDeepNe, item: deepNil},
@@ -113,20 +134,32 @@ func TestProcess_MissingParent(t *testing.T) {
 		{name: "parent is a scalar, first", noDebug: true, rule: `org.tier ne "free"`, item: scalarOrg, wantErr: true},
 		// not (...) around a missing parent matches, as around a missing top-level attribute; around a parent that is
 		// present and is not a map the rule fails with an error and does not match.
-		{name: "not, missing parent", rule: `not (org.tier eq "free")`, flatRule: `not (tier eq "free")`, item: pro, want: true},
+		{
+			name:     "not, missing parent",
+			rule:     `not (org.tier eq "free")`,
+			flatRule: `not (tier eq "free")`,
+			item:     pro,
+			want:     true,
+		},
 		{name: "not, scalar parent", noDebug: true, rule: `not (org.tier eq "free")`, item: scalarOrg, wantErr: true},
 		{
-			name: "pr and not, missing parent", noDebug: true, rule: `org.tier pr and not (org.tier eq "free")`,
+			name: "pr and not, missing parent", noDebug: true, rule: ruleOrgTierPrNotFree,
 			item: pro,
 		},
-		{name: "pr and not, present", noDebug: true, rule: `org.tier pr and not (org.tier eq "free")`, item: proOrg, want: true},
+		{name: "pr and not, present", noDebug: true, rule: ruleOrgTierPrNotFree, item: proOrg, want: true},
 		{
-			name: "pr and not, excluded value", noDebug: true, rule: `org.tier pr and not (org.tier eq "free")`,
-			item: map[string]any{attrOrgName: map[string]any{"tier": "free"}},
+			name: "pr and not, excluded value", noDebug: true, rule: ruleOrgTierPrNotFree,
+			item: map[string]any{attrOrgName: map[string]any{attrTierName: "free"}},
 		},
 		// a parent of another Go map type is not a map[string]any: an error, as for a scalar
 		{name: "parent is a typed map", noDebug: true, rule: ruleProTierEq, item: typedOrg, wantErr: true},
-		{name: "parent is a typed map, not", noDebug: true, rule: `not (org.tier eq "pro")`, item: typedOrg, wantErr: true},
+		{
+			name:    "parent is a typed map, not",
+			noDebug: true,
+			rule:    `not (org.tier eq "pro")`,
+			item:    typedOrg,
+			wantErr: true,
+		},
 	}
 
 	for _, tt := range tests {
