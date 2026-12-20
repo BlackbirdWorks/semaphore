@@ -277,6 +277,13 @@ func (f *FlagSet) SegmentUse(flagKey string) ([]string, bool) {
 	return use.names, use.dynamic || use.unresolved
 }
 
+// usesSegments tells whether the rules of the flag name a segment.
+func (f *FlagSet) usesSegments(flagKey string) bool {
+	names, _ := f.SegmentUse(flagKey)
+
+	return len(names) > 0
+}
+
 // inProcessRefusedCount is the number of flags of the flag set whose rules use segments: the configuration route
 // serves them disabled to an in-process provider.
 func (f *FlagSet) inProcessRefusedCount() int {
