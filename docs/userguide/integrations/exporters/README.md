@@ -62,9 +62,9 @@ exporters:
 |---|---|---|---|
 | `kind` | string | required | One of the kinds above |
 | `eventType` | string | `feature` | See above |
-| `flushInterval` | duration | `60s` | Time between two sends of the events that waited. A send is cut after the longest of `flushInterval`, `30s` and `retry.maxElapsed`; the events stay queued for the next one. For `usage`, the window is the shortest `flushInterval` of your usage exporters |
+| `flushInterval` | duration | `60s`, at least `100ms` | Time between two sends of the events that waited. A send is cut after the longest of `flushInterval`, `30s` and `retry.maxElapsed`; the events stay queued for the next one. For `usage`, the window is the shortest `flushInterval` of your usage exporters |
 | `maxEventInMemory` | integer | `100000` | Events that wait in memory before a send starts |
-| `maxBytes` | size | none | Largest batch, in bytes of its events as JSON |
+| `maxBytes` | size | `8MiB` | Size of waiting events that starts a flush. Twice this size is the most the exporter keeps queued: events past it are dropped and counted with the reason `overflow`. The size of an event is an estimate (the length of its strings plus a constant), not its encoded size. The most you can set is `1GiB` |
 | `overflowPolicy` | string | `dropNewest` | What a full queue does: `dropNewest`, `dropOldest` or `block` |
 | `blockTimeout` | duration | `50ms` | With `block`: the longest wait for room, at most `10s` |
 | `drainTimeout` | duration | `10s` | The longest the last send takes when the exporter stops, at most `10m` |
@@ -74,8 +74,38 @@ exporters:
 | `retry.maxElapsed` | duration | `30s` | Longest time spent on the tries of one send. A regular flush cancels its send after the longest of `flushInterval`, `30s` and this value, never earlier; the last flush at stop follows the stop deadline |
 | `retry.onExhausted` | string | `keep` | `keep` sends the batch again at the next flush; `drop` drops it and counts it |
 
-A batch that fails is tried again, so a destination can receive an event twice. Events that do not fit in a full queue
-are dropped as `overflowPolicy` says.
+## Bounds of an event
+
+The relay drops an event that has a field over a bound. It does not cut the field: a cut user key would count the usage
+for another user. The evaluation itself is still answered.
+
+| Field | Bound |
+|---|---|
+| User key | 1,024 bytes |
+| A string a client controls (flag key, context kind, a metadata value, a tracking detail) | 1,024 bytes |
+| Entries in the metadata, the evaluation context and the tracking details | 64 each |
+| Nesting of maps and lists | 2 levels |
+
+The value, the variation name, the version and the source of an evaluation come from your flag file. They have no
+bound, and only `maxBytes` counts them.
+
+- The events of the data collector are different: a client chooses every field.
+  - A feature event whose variation, version or source is over 1,024 bytes is dropped.
+  - A feature event whose value is over 64 KiB, or nested deeper than 64 levels, is dropped.
+- When an evaluation fails, its event holds the default value the client sent. That value is held to the same 64 KiB.
+
+A dropped event adds to `semaphore_events_dropped_total{reason="oversized"}`, see
+[probes and metrics](../../relay-proxy/probes-and-metrics.md). `/info` does not list it.
+
+Delivery is best effort. The relay retries, so a destination can receive an event twice.
+
+- Each exporter has one worker. It sends the events in the order the relay accepted them, one batch at a time.
+- With `retry.maxAttempts` above 1, a retry sends a copy of the batch the relay kept before the first try.
+- A destination that refuses part of a batch can break the order.
+  - Why: the exporter sends again only the refused entries, so a later event can arrive first (SQS does this).
+- An event is dropped, not delivered, when it is over a bound, does not fit in a full queue (`overflowPolicy`) or
+  outlasts `retry.maxAttempts` with `retry.onExhausted: drop`.
+- An exporter that skips an event it cannot send counts it as `skipped`. An SQS message over its size limit is one.
 
 ## Files and tables
 
@@ -84,5 +114,30 @@ The exporters that write files or objects (`file`, `s3`, `googleStorage`, `azure
 `SNAPPY`). The default `filename` is `flag-variation-{{ .Hostname}}-{{ .Timestamp}}.{{ .Format}}`, and
 `flag-usage-{{ .Hostname}}-{{ .Timestamp}}.{{ .Format}}` for `usage`. `{{ .Timestamp}}` differs at every flush, so
 each flush writes its own file; a `filename` without it writes to one name every time.
+
+A file the exporter creates has mode `0600` and its directory `0750`. An existing file keeps its mode.
+
+## CSV is safe to open in a spreadsheet
+
+With `format: csv` the relay makes each value that a template prints safe as cell content. The text of the template
+stays as you wrote it.
+
+- A text that starts with `=`, `+`, `-`, `@`, a tab or a carriage return gets a leading apostrophe.
+- A line break in a value becomes a space.
+- A cell that holds `;`, `,` or `"` is quoted (RFC 4180).
+- A number or a boolean keeps its plain form: the number `-1` stays `-1`, and the text `"-1"` becomes `'-1`.
+- A map, a list, the metadata, the evaluation context and the tracking details are one quoted cell.
+
+GO Feature Flag writes the raw value. A template that has only text and actions at its top level works as before: each
+action is made safe on its own. If the template quotes the cell itself (`"{{ .UserKey }}"`), only the quote is doubled.
+A template with `if`, `range`, `with`, `template`, `define` or a variable at its top level is made safe after it
+renders, line by line. Quote the cells that hold text a client controls, such as `"{{ .UserKey }}"`.
+
+- Put each action in a cell of its own, between separators or line ends.
+  - Why: the relay makes each action safe on its own, apart from the text next to it. With `x{{ .UserKey }};{{ .Key }}`
+    and the user key `a;b`, the row is `x"a;b";k`, which is not valid CSV.
+- A template with a control structure at the top level cannot keep a line break inside a quoted value.
+  - Why: the relay splits the rendered text at every line break, so a client value with a line break makes extra rows.
+- For text a client controls, use a template with no control structure at the top level.
 
 Next: [Notifiers](../notifiers/README.md).

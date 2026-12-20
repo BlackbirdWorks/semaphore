@@ -84,6 +84,37 @@ server:
 - Treat `cacheDir` as sensitive. It holds a copy of the flag set files, with their keys.
 - Put a rate limit per address and a body size limit in front of the relay.
 
+## What bounds a caller
+
+A client cannot use the memory of the relay without limit.
+
+- An evaluation body is at most `server.evaluation.maxBodySize` (default `64KiB`). A larger body gets `413`; OFREP answers `400` with `INVALID_CONTEXT`.
+- An event has bounds on its user key and strings, and each exporter has a byte budget, see
+  [exporters](../integrations/exporters/README.md#bounds-of-an-event). A long targeting key makes a drop with the
+  reason `oversized`, not an error for the caller.
+- A caller holds at most its share of the change streams, see [endpoints](endpoints.md#limits-for-each-caller).
+- The request log cuts the path, query, host and user agent at 2,048 bytes. It ends the value with
+  `...[cut: N bytes]`, where `N` is the full length. The same cut applies to the path and host of the server span.
+- The relay cuts a request ID that a client sends to 256 bytes before the log sees it. That cut has no `[cut: N bytes]`
+  marker.
+- The log of a path that no route serves is at `debug`. The client error of a real route, such as an unknown flag key,
+  stays at `warn`.
+
+The relay reads one key from a request: `X-API-Key`, a bearer token in any case, or a bare key. Another scheme, such as
+a proxy `Basic`, is ignored. An admin key sent to a client route gets `401` like an unknown key.
+
+The relay sends its version in `X-Semaphore-Version` and `X-Gofeatureflag-Version`. Set `server.versionHeader: false` to
+send neither.
+
+## Redirects
+
+The webhook exporter and the webhook, Slack, Discord and Teams notifiers follow no redirect: a `3xx` answer is a failed
+call. The `http` retriever and the Azure Blob and Google Cloud Storage clients follow a redirect only to the same host
+and port, never from `https` to `http`. A redirect from `http` on port 80 to `https` on port 443 is allowed.
+
+- The `http` retriever follows at most `maxRedirects` redirects (default 3, at most 10).
+- The Azure Blob and Google Cloud Storage clients follow at most 3.
+
 ## Limits
 
 - Keys, secrets and URL passwords never appear in logs, errors, `/info` or metrics.

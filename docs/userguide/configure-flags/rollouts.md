@@ -93,6 +93,18 @@ scheduled-flag:
   also for a step that falls in the first second after the relay starts. A step whose date passed before the relay started
   is no news: it is already part of what the relay serves.
 - A step cannot set `spanAttributes`, and steps cannot be nested.
+- A step may set `trackEvents` and `version`. After the date, the evaluation answer and the exported events carry the
+  effective values, not the base values of the flag. A step with `trackEvents: false` stops the export of the evaluation
+  events from its date. GO Feature Flag keeps exporting them, and keeps the base `version`.
+- A step may set only `initial` or only `end` of a [progressive rollout](#progressive) in a TOML file. The missing half
+  comes from the rule it merges into.
+  - Why: the relay checks the rollout once the steps are merged (a missing half, date or variation).
+  - A TOML flag whose steps leave the rollout incomplete is refused alone. The error names the step, and the other
+    flags load.
+- In a YAML or JSON file, a step that sets a rollout names both `initial` and `end`.
+  - Why: the file check refuses a rollout with one half, and the base rule does not fill it in.
+  - A YAML or JSON file with an incomplete rollout, in a step or once merged, is refused as a whole. The relay serves
+    the last good version of the file, and the other flags of the new file do not load.
 
 ## Experimentation
 
@@ -131,6 +143,10 @@ A date is read the same way in YAML, JSON and TOML. Without a time zone it is UT
 
 ## Limits
 
+- A bare TOML time of day, such as `12:00:00`, is accepted in a date field and read as `0000-01-01T12:00:00Z`. It is
+  not refused. A scheduled step with such a date applies at once.
+- A TOML file that has two keys of one table that differ only in case (`Start` and `START`, `disable` and `Disable`) is
+  refused.
 - A date that is not read (a number, or text that is no date) is refused, and the error says where it is. In the logs of the loader it names the flag, the field or the line, and the text. The relay status and `semaphore-cli lint` give the flag, the field path or the line and the forms that are read, never the text of the value. For TOML, only the flag is named (and none when two flags write the same text).
 - The relay clock decides. To test a date, send `semaphore.currentDateTime` in the evaluation context. `server.allowContextDateTime: false` turns this off for relays exposed to untrusted callers.
 - For time-based changes use polling clients or a short cache TTL. A client may keep an answer for a while when the

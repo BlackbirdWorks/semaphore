@@ -611,4 +611,14 @@ Try these in a test environment before you rely on them.
   still load. The segment answers "not a member".
 - The user needs read access only: `SMISMEMBER`/`EXISTS`/`SCARD`/`SSCAN`/`GET`, `HMGET` (Valkey: the SDK metadata that snapshot and cached lookup segments follow) and `MULTI`/`EXEC` (Redis, Valkey; with `atomic: false` no `MULTI`/`EXEC`) or `find` (MongoDB), or `BatchGetItem` and `Query` (DynamoDB).
 
+- With Valkey or Redis, the check of the segment store at the start samples keys: it reads one key for each namespace
+  (the key of a set up to its hash tag, or the prefix of the member keys), and at most 16 namespaces.
+  - Why: a wrong-type key in a namespace that the check did not sample is not found at the start.
+- When a probed key holds a
+  value of another type (a string where the segment is a set, or the reverse), the check fails with the text
+  `the segment store check: valkey segment: init failed: the key holds a value of another type: valkey segment: store
+  returned an error` (`redis segment` for a Redis connection). The text never names the key or its value. The segment is
+  not served until you fix the key. Delete the key or rename it, then write the segment again with the
+  [writer](segments-sdk.md) or the [segment command](../tooling/segment.md).
+
 Next: [segment command](../tooling/segment.md) to load members.

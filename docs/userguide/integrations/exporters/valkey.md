@@ -139,7 +139,7 @@ What you see:
 The counts wait in the queue of the exporter:
 
 - It holds `4 x maxEventInMemory` events (400,000 by default, one event for each flag and window, so about 40 windows of 10,000 flags). Past that, `overflowPolicy` decides (`dropNewest` by default) and the dropped events are counted in the dropped events of the exporter.
-- With `retry.drop: true` nothing waits: the batch is dropped as `retry_exhausted` after the attempts of each flush. A read-only period then loses counts at once. Keep the default (`retry.onExhausted: keep`) for this exporter.
+- With `retry.onExhausted: drop` nothing waits: the batch is dropped as `retry_exhausted` after the attempts of each flush. A read-only period then loses counts at once. Keep the default (`retry.onExhausted: keep`) for this exporter.
 
 After a promotion, the old primary is a replica: the exporter reports it as above. Change `addresses` of the exporter's
 connection to the new primary and restart the relay. A reload (`SIGHUP`) does not apply a changed connection or
@@ -180,7 +180,7 @@ ACL SETUSER relay on ><password> ~semaphore:usage:* -@all +multi +exec +discard 
 - A command refused for good before the set runs (a missing permission, an unknown command) drops all counts of that
   flag set in that flush; a key of another type loses only that command's count. A use is in an hourly and a daily count and
   is lost once in `Dropped` (and `usageLost`) when either count, or both, is refused. A warning gives the error code.
-  A refused command that carries no count (the expiry, the last-use key, the marker) is skipped and logs "the usage exporter runs without a command that the store refuses for good: no count is lost", with the command name and the error code; "drops counts" is logged only when counts were lost (`exporter/kvusage/state.go:370`).
+  A refused command that carries no count (the expiry, the last-use key, the marker) is skipped and logs "the usage exporter runs without a command that the store refuses for good: no count is lost", with the command name and the error code; "drops counts" is logged only when counts were lost.
 - The `MULTI` check goes to one node. If a node refuses `MULTI` later (another node, or a permission change), its set
   runs without a transaction: applied commands count once, failed ones are lost and counted.
 - A flush the server does not answer ends at its deadline: `30s`, or the flush interval or retry budget if longer. A stop of
