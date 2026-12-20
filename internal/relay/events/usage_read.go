@@ -14,6 +14,7 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
@@ -155,7 +156,7 @@ func (l *lazyReader) open(request context.Context, wait *opening) {
 		close(wait.done)
 
 		if orphan != nil {
-			_ = orphan.Close()
+			errlog.Warn(request, "Close", orphan.Close())
 		}
 	}()
 

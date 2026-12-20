@@ -11,6 +11,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/cachestate"
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
@@ -233,14 +234,14 @@ func openOwned( //nolint:ireturn // the FS seam returns an interface
 
 	_, err = inspect(root)
 	if err != nil {
-		_ = root.Close()
+		errlog.Warn(ctx, "Close", root.Close())
 
 		return nil, err
 	}
 
 	release, created, err := root.Lock()
 	if err != nil {
-		_ = root.Close()
+		errlog.Warn(ctx, "Close", root.Close())
 
 		return nil, fmt.Errorf("statedir: lock: %w", err)
 	}
@@ -265,7 +266,7 @@ func refuseLocked(ctx context.Context, root Root, release func() error, created 
 		removeErr = root.Remove(lockFile)
 	}
 
-	_ = release()
+	errlog.Warn(ctx, "release", release())
 
 	if created && !unlinkHeld {
 		removeErr = root.Remove(lockFile)
@@ -277,7 +278,7 @@ func refuseLocked(ctx context.Context, root Root, release func() error, created 
 				slog.String("reason", "lock-file"))
 	}
 
-	_ = root.Close()
+	errlog.Warn(ctx, "Close", root.Close())
 }
 
 // isOurVersion tells whether the content of a VERSION file is the layout of this package: the current one or the one

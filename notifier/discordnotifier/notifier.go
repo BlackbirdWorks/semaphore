@@ -15,6 +15,7 @@ import (
 	"sync"
 	"unicode/utf8"
 
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
@@ -109,7 +110,7 @@ func (c *Notifier) Notify(ctx context.Context, diff notifier.DiffCache) error {
 	}
 	defer func() {
 		httpclient.Drain(response.Body)
-		_ = response.Body.Close()
+		errlog.Warn(ctx, "Close", response.Body.Close())
 	}()
 
 	if response.StatusCode >= http.StatusMultipleChoices {

@@ -16,6 +16,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/signer"
@@ -148,7 +149,7 @@ func (f *Exporter) Export(
 
 	defer func() {
 		httpclient.Drain(response.Body)
-		_ = response.Body.Close()
+		errlog.Warn(ctx, "Close", response.Body.Close())
 	}()
 
 	if response.StatusCode >= http.StatusMultipleChoices {

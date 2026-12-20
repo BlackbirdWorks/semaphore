@@ -19,6 +19,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relayapp/internal/cmdline"
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relayapp/internal/redislog"
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/api"
 	"github.com/blackbirdworks/semaphore/internal/relay/api/opentelemetry"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
@@ -293,7 +294,7 @@ func run(ctx context.Context, opts *Options) int {
 	}
 
 	if line.Help {
-		_ = cmdline.WriteUsage(opts.Stdout) // a closed stdout leaves nothing to report to
+		errlog.Warn(ctx, "WriteUsage", cmdline.WriteUsage(opts.Stdout)) // a closed stdout leaves nothing to report to
 
 		return 0
 	}
@@ -603,7 +604,7 @@ func newStreams(
 		}
 
 		if err != nil {
-			_ = streams.Close(ctx)
+			errlog.Warn(ctx, "Close", streams.Close(ctx))
 
 			return nil, fmt.Errorf("%w: %w", errMetricsSetup, err)
 		}
@@ -752,7 +753,7 @@ func (r *relay) reload(ctx context.Context, load func() (*bootstrap.Config, erro
 func (r *relay) drain(ctx context.Context) {
 	if r.drainDelay <= 0 || ctx.Err() != nil {
 		// no delay, or the shutdown is already a hard stop: new streams are refused all the same
-		_ = r.streams.Drain(ctx, 0, nil)
+		errlog.Warn(ctx, "Drain", r.streams.Drain(ctx, 0, nil))
 
 		return
 	}

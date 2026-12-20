@@ -8,6 +8,8 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 )
 
 // unixSocketRenameName is the name of the socket inside its private directory, before it is moved into place.
@@ -48,7 +50,7 @@ func ListenUnix(ctx context.Context, path string, mode fs.FileMode) (net.Listene
 		return nil, fmt.Errorf("create the directory of the unix socket: %w", err)
 	}
 
-	defer func() { _ = os.RemoveAll(dir) }()
+	defer func() { errlog.Warn(ctx, "RemoveAll", os.RemoveAll(dir)) }()
 
 	staging := filepath.Join(dir, unixSocketRenameName)
 
@@ -59,7 +61,7 @@ func ListenUnix(ctx context.Context, path string, mode fs.FileMode) (net.Listene
 
 	unixListener, ok := listener.(*net.UnixListener)
 	if !ok {
-		_ = listener.Close()
+		errlog.Debug(ctx, "Close", listener.Close())
 
 		return nil, fmt.Errorf("listen on the unix socket %s: %w", path, errNotUnixListener)
 	}
@@ -73,14 +75,14 @@ func ListenUnix(ctx context.Context, path string, mode fs.FileMode) (net.Listene
 	}
 
 	if err != nil {
-		_ = unixListener.Close()
+		errlog.Debug(ctx, "Close", unixListener.Close())
 
 		return nil, fmt.Errorf("place the unix socket at %s: %w", path, err)
 	}
 
 	placed, err := os.Lstat(path)
 	if err != nil {
-		_ = unixListener.Close()
+		errlog.Debug(ctx, "Close", unixListener.Close())
 
 		return nil, fmt.Errorf("inspect the unix socket %s: %w", path, err)
 	}

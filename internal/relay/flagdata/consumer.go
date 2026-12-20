@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
@@ -359,7 +360,7 @@ func (c *Consumer) settleBuffered(ctx context.Context, events <-chan flagsource.
 // flag set brings its content again). The end of a pass is counted by a deferred call of the handler, so that the
 // callers of [Consumer.Await] are released.
 func (c *Consumer) guardedEvent(ctx context.Context, event *flagsource.Event) {
-	_ = panicguard.Call(ctx, "flag source event", func() { c.onEvent(ctx, event) })
+	errlog.Debug(ctx, "panicguard.Call", panicguard.Call(ctx, "flag source event", func() { c.onEvent(ctx, event) }))
 }
 
 // startWait returns the channel that the start deadline closes, and the function that releases it. A consumer with no

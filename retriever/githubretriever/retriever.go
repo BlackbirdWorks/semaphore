@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
 	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
@@ -210,7 +211,7 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 
 	defer func() {
 		httpclient.Drain(resp.Body)
-		_ = resp.Body.Close()
+		errlog.Warn(ctx, "Close", resp.Body.Close())
 	}()
 
 	checkResponseErrorErr := r.checkResponseError(resp, requestURL)
@@ -253,7 +254,7 @@ func (r *Retriever) fetchWithRetry(ctx context.Context, requestURL, token string
 
 	if resp.StatusCode == http.StatusUnauthorized && r.isAppAuth() {
 		httpclient.Drain(resp.Body)
-		_ = resp.Body.Close()
+		errlog.Warn(ctx, "Close", resp.Body.Close())
 
 		r.invalidateCachedToken()
 
@@ -479,7 +480,7 @@ func (r *Retriever) mintOnce(ctx context.Context) (tokenGrant, error) {
 	}
 	defer func() {
 		httpclient.Drain(resp.Body)
-		_ = resp.Body.Close()
+		errlog.Warn(ctx, "Close", resp.Body.Close())
 	}()
 
 	if resp.StatusCode != http.StatusCreated {

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/internal/cache"
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
@@ -385,7 +386,7 @@ func (m *Manager) retryFailedInit(ctx context.Context) {
 	defer m.initMu.Unlock()
 
 	if failed := m.failedRetrievers(); len(failed) > 0 {
-		_ = m.initRetrievers(ctx, adaptAll(failed))
+		errlog.Warn(ctx, "initRetrievers", m.initRetrievers(ctx, adaptAll(failed)))
 	}
 }
 

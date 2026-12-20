@@ -14,6 +14,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/bson"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
@@ -364,7 +365,7 @@ func (s *Store) find(ctx context.Context, collection string, limit int64, strip 
 		return nil, classify(ctx, err)
 	}
 
-	defer func() { _ = cursor.Close(ctx) }()
+	defer func() { errlog.Warn(ctx, "Close", cursor.Close(ctx)) }()
 
 	got := newHarvest(strip)
 

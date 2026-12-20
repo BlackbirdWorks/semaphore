@@ -18,6 +18,7 @@ import (
 	"google.golang.org/api/option"
 	htransport "google.golang.org/api/transport/http"
 
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/pkgs/cloudtimeout"
@@ -359,7 +360,7 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 		return objectstore.Object{}, classifyGCS(ctx, err, conditional)
 	}
 
-	defer func() { _ = reader.Close() }()
+	defer func() { errlog.Warn(ctx, "Close", reader.Close()) }()
 
 	gen := reader.Attrs.Generation
 

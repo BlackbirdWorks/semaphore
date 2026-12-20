@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialkit"
@@ -727,7 +728,7 @@ func (c *Connections) connect(ctx context.Context, dials *sync.WaitGroup) {
 			defer conn.dialing.Store(false)
 
 			// a panic of a dialer or a client constructor is a failed dial: the next tick dials again
-			_ = panicguard.Call(ctx, "segment store dial", func() { c.dial(ctx, name, conn) })
+			errlog.Debug(ctx, "panicguard.Call", panicguard.Call(ctx, "segment store dial", func() { c.dial(ctx, name, conn) }))
 		})
 	}
 }
@@ -807,7 +808,7 @@ func (c *Connections) dial(ctx context.Context, name string, conn *connection) {
 	if conn.closed {
 		conn.closeMu.Unlock()
 
-		_ = res.handle.Close()
+		errlog.Warn(ctx, "Close", res.handle.Close())
 
 		return
 	}
@@ -861,7 +862,7 @@ func dialUntil(ctx context.Context, conn *connection) dialed {
 		// whatever the dial gives, now or later, is closed: nothing is left open
 		conn.owner.dialers.Go(func() {
 			if res := <-result; res.handle != nil {
-				_ = res.handle.Close()
+				errlog.Warn(ctx, "Close", res.handle.Close())
 			}
 		})
 

@@ -16,6 +16,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/filebatch"
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
@@ -72,7 +73,7 @@ func (f *Exporter) Export(
 	if err != nil {
 		return fmt.Errorf("create temp dir for Azure export: %w", err)
 	}
-	defer func() { _ = os.RemoveAll(outputDir) }()
+	defer func() { errlog.Warn(ctx, "RemoveAll", os.RemoveAll(outputDir)) }()
 
 	written, err := f.writer.WriteInWith(outputDir, &filebatch.Settings{
 		Format:                  f.Format,
@@ -160,7 +161,7 @@ func (f *Exporter) uploadFile(
 	fileHandle *os.File,
 	fileName string,
 ) error {
-	defer func() { _ = fileHandle.Close() }()
+	defer func() { errlog.Warn(ctx, "Close", fileHandle.Close()) }()
 
 	logger := logctx.From(ctx)
 

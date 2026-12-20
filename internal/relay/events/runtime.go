@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/service/usage"
 	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
@@ -257,14 +258,14 @@ func (r *Runtime) Apply(ctx context.Context, expDefs []ExporterDef, notDefs []No
 
 	// the drains of the sets that left run at runtime, on a reload: a panic in one is logged and ends that drain only
 	wg.Go(func() {
-		_ = panicguard.Call(expCtx, "reload: drain the exporters that left", func() {
+		errlog.Debug(ctx, "panicguard.Call", panicguard.Call(expCtx, "reload: drain the exporters that left", func() {
 			r.Dispatcher.finishReload(expCtx, &set.report.Exporters, set.leavingExporters)
-		})
+		}))
 	})
 	wg.Go(func() {
-		_ = panicguard.Call(notCtx, "reload: drain the notifiers that left", func() {
+		errlog.Debug(ctx, "panicguard.Call", panicguard.Call(notCtx, "reload: drain the notifiers that left", func() {
 			r.Notifications.finishReload(notCtx, &set.report.Notifiers, set.leavingNotifiers)
-		})
+		}))
 	})
 
 	wg.Wait()

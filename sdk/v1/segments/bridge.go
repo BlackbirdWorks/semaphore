@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/internal/segbridge"
 )
 
@@ -110,7 +111,7 @@ func (a access) Unmark(ctx context.Context, name string, mark segbridge.Mark) er
 		return fmt.Errorf("%w: take the lock: %w", ErrMetaNotWritten, err)
 	}
 
-	defer func() { _ = r.unlock(ctx) }()
+	defer func() { errlog.Warn(ctx, "unlock", r.unlock(ctx)) }()
 
 	fctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishTimeout)
 	defer cancel()

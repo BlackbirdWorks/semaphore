@@ -15,6 +15,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 	"go.mongodb.org/mongo-driver/v2/mongo/readconcern"
 
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
 )
@@ -252,7 +253,7 @@ func (s *Store) snapshot(ctx context.Context, collection string, limit int64, si
 		return nil, err
 	}
 
-	defer func() { _ = cursor.Close(ctx) }()
+	defer func() { errlog.Warn(ctx, "Close", cursor.Close(ctx)) }()
 
 	got := newHarvest(true)
 

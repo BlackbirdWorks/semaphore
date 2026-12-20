@@ -11,6 +11,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/retriever"
@@ -119,7 +120,7 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 	if err != nil {
 		return nil, fmt.Errorf("find MongoDB documents: %w", err)
 	}
-	defer func() { _ = cursor.Close(ctx) }()
+	defer func() { errlog.Warn(ctx, "Close", cursor.Close(ctx)) }()
 
 	ffDocs := make(map[string]bson.M)
 

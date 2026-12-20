@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
 
@@ -76,7 +77,7 @@ func (r *run) dropPending(ctx context.Context) {
 		return // the lock is not ours: the mark stays for the next writer
 	}
 
-	_ = r.writer.store.ClearPending(fctx, r.lease(), r.seg.metaKey, r.pend.pending)
+	errlog.Warn(ctx, "ClearPending", r.writer.store.ClearPending(fctx, r.lease(), r.seg.metaKey, r.pend.pending))
 }
 
 // seePending reads the pending mark that a signal that began no change of its own ends: the mark that it clears is the
@@ -177,7 +178,7 @@ func (w *Writer) announceOnly(ctx context.Context, name string, mode func(*run))
 		return r.rep, false, err
 	}
 
-	defer func() { _ = r.unlock(ctx) }()
+	defer func() { errlog.Warn(ctx, "unlock", r.unlock(ctx)) }()
 
 	err = r.signal(ctx)
 

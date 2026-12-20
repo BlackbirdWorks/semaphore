@@ -18,6 +18,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/jitter"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
@@ -380,7 +381,7 @@ func (w *watcher) stream(ctx context.Context) outcome {
 		closeCtx, closeCancel := context.WithTimeout(context.WithoutCancel(ctx), min(store.timeout, watchCloseBound))
 		defer closeCancel()
 
-		_ = changes.Close(closeCtx)
+		errlog.Warn(ctx, "Close", changes.Close(closeCtx))
 	}()
 
 	store.state.count(0, 1)

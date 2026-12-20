@@ -12,6 +12,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/tlscert"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
@@ -475,7 +476,7 @@ func (s *Server) serve(
 		if err != nil {
 			// the shutdown context ended: the requests still in flight are cut
 			cut := int(counter.inFlight.Load())
-			_ = srv.Close()
+			errlog.Debug(ctx, "Close", srv.Close())
 
 			s.shutdown.addCut(cut)
 

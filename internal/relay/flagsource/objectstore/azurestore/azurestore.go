@@ -13,6 +13,7 @@ import (
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/bloberror"
 	"github.com/Azure/azure-sdk-for-go/sdk/storage/azblob/container"
 
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/pkgs/cloudtimeout"
@@ -244,7 +245,7 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 		}
 	}
 
-	defer func() { _ = resp.Body.Close() }()
+	defer func() { errlog.Warn(ctx, "Close", resp.Body.Close()) }()
 
 	if resp.ETag == nil || *resp.ETag == "" {
 		return objectstore.Object{}, &objectstore.FetchError{

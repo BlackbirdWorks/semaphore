@@ -12,6 +12,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentcall"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
 const (
@@ -138,7 +139,11 @@ func (p *Provider) loadShards(ctx context.Context) {
 		return
 	}
 
-	defer func() { _ = recover() }() // a client that panics leaves the table as it was
+	defer func() {
+		if v := recover(); v != nil {
+			panicguard.Report(ctx, "recovered panic", v)
+		}
+	}() // a client that panics leaves the table as it was
 
 	callCtx, cancel := p.callContext(ctx)
 	defer cancel()

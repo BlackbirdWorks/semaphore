@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
@@ -48,7 +49,7 @@ func closeWithin(ctx context.Context, limit time.Duration, closer func()) bool {
 	go func() {
 		defer close(done)
 
-		_ = panicguard.Call(ctx, "mongoexporter close", closer)
+		errlog.Debug(ctx, "panicguard.Call", panicguard.Call(ctx, "mongoexporter close", closer))
 	}()
 
 	timer := time.NewTimer(limit)

@@ -10,6 +10,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
 	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
@@ -88,7 +89,7 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 	}
 	defer func() {
 		httpclient.Drain(resp.Body)
-		_ = resp.Body.Close()
+		errlog.Warn(ctx, "Close", resp.Body.Close())
 	}()
 
 	r.updateRateLimit(resp.Header)

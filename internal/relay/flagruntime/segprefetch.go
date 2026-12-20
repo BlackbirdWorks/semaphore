@@ -5,6 +5,7 @@ import (
 
 	"go.opentelemetry.io/otel/trace"
 
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
@@ -70,7 +71,7 @@ func (p *prefetched) Contains(ctx context.Context, lookups []segment.Lookup) err
 
 	// an error leaves the lookups Unknown, and the evaluation reports STORE_ERROR: it is not returned, for the engine
 	// would write a line for every evaluation of an outage (the connection logs it once, the metrics count it)
-	_ = p.view.Contains(ctx, miss)
+	errlog.Warn(ctx, "Contains", p.view.Contains(ctx, miss))
 
 	for n, i := range idx {
 		lookups[i].State = miss[n].State
@@ -168,7 +169,7 @@ func (b *batch) provider(ctx context.Context) *prefetched {
 	}
 
 	// an error leaves the lookups Unknown, and so STORE_ERROR
-	_ = b.view.Fetch(ctx, b.lookups)
+	errlog.Warn(ctx, "Fetch", b.view.Fetch(ctx, b.lookups))
 
 	got := &prefetched{view: b.view, fetched: b.lookups}
 

@@ -5,6 +5,7 @@ import (
 	"runtime/pprof"
 	"sync"
 
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
@@ -103,6 +104,6 @@ func (r *reaper) run(ctx context.Context) {
 // serving, and the connection of the failed close is left to its own timeouts.
 func (r *reaper) closeAll(ctx context.Context) {
 	for _, closeOne := range r.take() {
-		_ = panicguard.Call(ctx, "corehttp stream close", closeOne)
+		errlog.Debug(ctx, "panicguard.Call", panicguard.Call(ctx, "corehttp stream close", closeOne))
 	}
 }

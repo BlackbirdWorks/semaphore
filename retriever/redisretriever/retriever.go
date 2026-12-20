@@ -11,6 +11,7 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/retriever"
 	"github.com/blackbirdworks/semaphore/retriever/shared"
@@ -47,7 +48,7 @@ func (r *Retriever) Init(ctx context.Context, _ *string) error {
 	_, err := client.Ping(ctx).Result()
 	if err != nil {
 		// the client holds its connection pool: a client that is not kept is closed
-		_ = client.Close()
+		errlog.Warn(ctx, "Close", client.Close())
 
 		r.mu.Lock()
 		r.status = retriever.RetrieverError
@@ -63,7 +64,7 @@ func (r *Retriever) Init(ctx context.Context, _ *string) error {
 	r.mu.Unlock()
 
 	if previous != nil {
-		_ = previous.Close()
+		errlog.Warn(ctx, "Close", previous.Close())
 	}
 
 	return nil

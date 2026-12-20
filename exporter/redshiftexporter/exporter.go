@@ -22,6 +22,7 @@ import (
 	"github.com/aws/smithy-go/encoding/json"
 
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
@@ -530,7 +531,7 @@ func (e *Exporter) cancelStatement(ctx context.Context, id *string, lastErr erro
 func (e *Exporter) finishedAfterCancel(ctx context.Context, id *string) bool {
 	finished := false
 
-	_ = e.pollStatement(ctx, func(ctx context.Context) error {
+	errlog.Warn(ctx, "pollStatement", e.pollStatement(ctx, func(ctx context.Context) error {
 		output, err := e.client.DescribeStatement(ctx, &redshiftdata.DescribeStatementInput{Id: id})
 		if err != nil {
 			return errDescribeFailed
@@ -543,7 +544,7 @@ func (e *Exporter) finishedAfterCancel(ctx context.Context, id *string) bool {
 		}
 
 		return nil
-	})
+	}))
 
 	return finished
 }

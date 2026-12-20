@@ -14,6 +14,7 @@ import (
 	"github.com/open-feature/go-sdk/openfeature"
 
 	"github.com/blackbirdworks/semaphore/examples/full/client/demo"
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 )
 
 const (
@@ -54,7 +55,7 @@ func run(ctx context.Context, url, key string) error {
 		down, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
 		defer cancel()
 
-		_ = openfeature.ShutdownWithContext(down)
+		errlog.Warn(ctx, "ShutdownWithContext", openfeature.ShutdownWithContext(down))
 	}()
 
 	err = demo.Print(ctx, openfeature.NewDefaultClient(), os.Stdout)

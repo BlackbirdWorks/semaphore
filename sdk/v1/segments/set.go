@@ -6,6 +6,7 @@ import (
 	"iter"
 	"maps"
 
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 )
 
@@ -51,7 +52,7 @@ func (w *Writer) setHeld(
 		return r.rep, err
 	}
 
-	defer func() { _ = r.unlock(ctx) }() // also when the source panics: the lock does not stay until its ttl
+	defer func() { errlog.Warn(ctx, "unlock", r.unlock(ctx)) }() // also when the source panics: the lock does not stay until its ttl
 
 	err = r.execute(ctx, src)
 
@@ -113,7 +114,7 @@ func (w *Writer) change(
 		return r.rep, err
 	}
 
-	defer func() { _ = r.unlock(ctx) }()
+	defer func() { errlog.Warn(ctx, "unlock", r.unlock(ctx)) }()
 
 	err = r.checkList(ctx, listed)
 	if err != nil {

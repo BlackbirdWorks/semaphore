@@ -9,6 +9,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
@@ -269,7 +270,7 @@ func (d *DataExporter[T]) abandon(ctx context.Context, err error) error {
 
 // Flush is sending the data to the exporter.
 func (d *DataExporter[T]) Flush(ctx context.Context) {
-	_ = d.FlushQueue(ctx)
+	errlog.Warn(ctx, "FlushQueue", d.FlushQueue(ctx))
 }
 
 // FlushQueue is Flush, it also returns the error of the flush (the manager uses it to back off).

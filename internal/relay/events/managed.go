@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
@@ -585,11 +586,11 @@ func (m *managed) startClose(ctx context.Context) {
 			// process: the steps after it still run and the channel of the instance is still closed
 			guarded := logctx.With(ctx, m.logger)
 
-			_ = panicguard.Call(guarded, "close the exporter instance: stop", func() { m.stopManager(drain) })
-			_ = panicguard.Call(guarded, "close the exporter instance: release", func() {
+			errlog.Debug(ctx, "panicguard.Call", panicguard.Call(guarded, "close the exporter instance: stop", func() { m.stopManager(drain) }))
+			errlog.Debug(ctx, "panicguard.Call", panicguard.Call(guarded, "close the exporter instance: release", func() {
 				m.release(context.WithoutCancel(ctx))
-			})
-			_ = panicguard.Call(guarded, "close the exporter instance: finalize", m.finalize)
+			}))
+			errlog.Debug(ctx, "panicguard.Call", panicguard.Call(guarded, "close the exporter instance: finalize", m.finalize))
 		}()
 	})
 }
@@ -626,7 +627,7 @@ func (m *managed) stopManager(drain context.Context) {
 	m.abandoned.Store(true)
 
 	// the calls were cancelled: this waits for them to return and flushes nothing more
-	_ = m.mgr.Stop(context.WithoutCancel(drain))
+	errlog.Warn(drain, "Stop", m.mgr.Stop(context.WithoutCancel(drain)))
 }
 
 // liveUsageLost is the usage lost for good by an instance that is not finalized yet. The caller holds the lock of the

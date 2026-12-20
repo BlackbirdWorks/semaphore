@@ -20,6 +20,7 @@ import (
 
 	"github.com/golang-jwt/jwt/v5"
 
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
@@ -359,7 +360,7 @@ func (t *GitHubAppTokens) exchange(
 
 	defer func() {
 		httpclient.Drain(resp.Body)
-		_ = resp.Body.Close()
+		errlog.Warn(ctx, "Close", resp.Body.Close())
 	}()
 
 	if resp.StatusCode != http.StatusCreated && resp.StatusCode != http.StatusOK {

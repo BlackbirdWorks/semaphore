@@ -14,6 +14,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 	"github.com/aws/smithy-go"
 
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/pkgs/awsnotmodified"
@@ -83,7 +84,7 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 		return objectstore.Object{}, classifyS3(err, req.VersionID != "")
 	}
 
-	defer func() { _ = out.Body.Close() }()
+	defer func() { errlog.Warn(ctx, "Close", out.Body.Close()) }()
 
 	buf, err := storekit.ReadBody(out.Body, out.ContentLength, limit)
 	if err != nil {

@@ -15,6 +15,7 @@ import (
 
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/jitter"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
@@ -373,7 +374,7 @@ func (w *watcher) stream(ctx context.Context) outcome {
 		return w.opened(err)
 	}
 
-	defer func() { _ = body.Close() }()
+	defer func() { errlog.Warn(ctx, "Close", body.Close()) }()
 
 	store.state.opened()
 

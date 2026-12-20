@@ -25,6 +25,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore"
@@ -389,7 +390,7 @@ func (s *Source) Members(ctx context.Context, name string) iter.Seq2[string, err
 			return
 		}
 
-		defer func() { _ = cursor.Close(readCtx) }()
+		defer func() { errlog.Warn(ctx, "Close", cursor.Close(readCtx)) }()
 
 		s.stream(readCtx, cursor, &opts, yield)
 	}

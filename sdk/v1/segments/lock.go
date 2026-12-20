@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
@@ -30,7 +31,7 @@ func (r *run) start(ctx context.Context) (context.Context, error) {
 	})
 	if err != nil {
 		r.hold.locked = true // it may have been taken: release it by token
-		_ = r.unlock(ctx)
+		errlog.Warn(ctx, "unlock", r.unlock(ctx))
 
 		return ctx, fmt.Errorf("take the lock: %w", err)
 	}

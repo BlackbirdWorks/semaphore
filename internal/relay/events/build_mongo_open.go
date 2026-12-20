@@ -11,7 +11,9 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/internal/usagekit/mongoschema"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/mongostore"
 )
@@ -104,9 +106,13 @@ func disconnect(ctx context.Context, client MongoReaderClient) {
 		defer close(done)
 
 		// a panic of the driver must not take the process down from a goroutine nobody waits for
-		defer func() { _ = recover() }()
+		defer func() {
+			if v := recover(); v != nil {
+				panicguard.Report(ctx, "recovered panic", v)
+			}
+		}()
 
-		_ = client.Disconnect(closeCtx)
+		errlog.Warn(ctx, "Disconnect", client.Disconnect(closeCtx))
 	}()
 
 	select {

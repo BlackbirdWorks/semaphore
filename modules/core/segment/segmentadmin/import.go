@@ -11,6 +11,7 @@ import (
 	"time"
 	"unicode"
 
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/internal/segseam"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
@@ -629,7 +630,7 @@ func (run *importRun) commit(ctx context.Context) (CommitResult, bool, error) {
 		}
 
 		if try < tries-1 {
-			_ = segseam.Wait(context.WithoutCancel(ctx), retryPause(try))
+			errlog.Warn(ctx, "Wait", segseam.Wait(context.WithoutCancel(ctx), retryPause(try)))
 		}
 	}
 

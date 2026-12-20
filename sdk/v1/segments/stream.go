@@ -11,6 +11,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/internal/segseam"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
@@ -199,7 +200,7 @@ func (r *run) locked(ctx context.Context, step func(context.Context) error) erro
 		return err
 	}
 
-	defer func() { _ = r.unlock(lockCtx) }()
+	defer func() { errlog.Warn(ctx, "unlock", r.unlock(lockCtx)) }()
 
 	return step(lockCtx)
 }
@@ -545,7 +546,7 @@ func (w *Writer) SetStream(
 		return r.rep, err
 	}
 
-	defer func() { _ = r.unlock(ctx) }()
+	defer func() { errlog.Warn(ctx, "unlock", r.unlock(ctx)) }()
 
 	err = r.streamSwap(ctx, src)
 

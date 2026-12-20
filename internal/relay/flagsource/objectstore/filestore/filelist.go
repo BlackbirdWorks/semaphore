@@ -10,6 +10,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 )
@@ -45,7 +46,7 @@ func (s *Store) List(ctx context.Context, req objectstore.ListRequest) (objectst
 		return objectstore.ListPage{}, classifyFileError(err)
 	}
 
-	defer func() { _ = root.Close() }()
+	defer func() { errlog.Warn(ctx, "Close", root.Close()) }()
 
 	start := "."
 	if slash := strings.LastIndex(req.Prefix, "/"); slash >= 0 {
@@ -169,7 +170,7 @@ func (s *Store) Head(ctx context.Context, key string) (objectstore.ListEntry, er
 		return objectstore.ListEntry{}, classifyFileError(err)
 	}
 
-	defer func() { _ = root.Close() }()
+	defer func() { errlog.Warn(ctx, "Close", root.Close()) }()
 
 	info, err := root.Lstat(FileKeyPath(key))
 	if err != nil {

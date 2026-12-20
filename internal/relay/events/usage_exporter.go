@@ -9,6 +9,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter/usagefold"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 )
@@ -143,7 +144,11 @@ func DialWithin[C interface{ Close() }](ctx context.Context, dial func() (C, err
 	case <-ctx.Done():
 		go func() {
 			// the dial that comes after the caller left has nobody to close its client
-			defer func() { _ = recover() }()
+			defer func() {
+				if v := recover(); v != nil {
+					panicguard.Report(ctx, "recovered panic", v)
+				}
+			}()
 
 			if got := <-done; got.Err == nil {
 				got.Client.Close()

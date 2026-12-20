@@ -14,6 +14,7 @@ import (
 	"github.com/alecthomas/kong"
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamoproto"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
@@ -282,7 +283,7 @@ func input(
 			return nil, closer, fmt.Errorf("open the input: %w", err)
 		}
 
-		return newReader(segmentadmin.WithContext(ctx, file), opts, func() { _ = file.Close() })
+		return newReader(segmentadmin.WithContext(ctx, file), opts, func() { errlog.Warn(ctx, "Close", file.Close()) })
 	case len(ids) > 0:
 		return &inputSource{Source: segmentadmin.NewSliceSource(ids)}, closer, nil
 	}

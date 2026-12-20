@@ -14,6 +14,7 @@ import (
 	"slices"
 	"syscall"
 
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 )
@@ -180,7 +181,7 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 		return objectstore.Object{}, err
 	}
 
-	defer func() { _ = file.Close() }()
+	defer func() { errlog.Warn(ctx, "Close", file.Close()) }()
 
 	size := info.Size()
 
@@ -227,13 +228,13 @@ func (s *Store) open(ctx context.Context, key string) (File, os.FileInfo, error)
 	// make the store read a file it did not look at
 	info, err := file.Stat()
 	if err != nil {
-		_ = file.Close()
+		errlog.Warn(ctx, "Close", file.Close())
 
 		return File{}, nil, fileFailure(ctx, fmt.Errorf("stat: %w", err))
 	}
 
 	if !info.Mode().IsRegular() {
-		_ = file.Close()
+		errlog.Warn(ctx, "Close", file.Close())
 
 		return File{}, nil, fileFailure(ctx, fmt.Errorf("%w: %s", ErrNotRegular, info.Mode().Type()))
 	}

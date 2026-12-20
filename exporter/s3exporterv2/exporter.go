@@ -17,6 +17,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/filebatch"
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 )
@@ -65,7 +66,7 @@ func (f *Exporter) Export(
 	if err != nil {
 		return fmt.Errorf("create temp dir for S3 export: %w", err)
 	}
-	defer func() { _ = os.RemoveAll(outputDir) }()
+	defer func() { errlog.Warn(ctx, "RemoveAll", os.RemoveAll(outputDir)) }()
 
 	// We call the File data exporter to get the file in the right format.
 	// Files will be put in the temp directory, so we will be able to upload them to export from there.
@@ -133,7 +134,7 @@ func (f *Exporter) uploadFile(
 		return fmt.Errorf("open export file for S3: %w", err)
 	}
 
-	defer func() { _ = fileHandle.Close() }()
+	defer func() { errlog.Warn(ctx, "Close", fileHandle.Close()) }()
 
 	_, err = f.s3Uploader.UploadObject(ctx, &transfermanager.UploadObjectInput{
 		Bucket: aws.String(f.Bucket),

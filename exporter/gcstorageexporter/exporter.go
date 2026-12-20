@@ -15,6 +15,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/filebatch"
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 )
 
 // ErrClosed is returned by a flush that comes after Close: the exporter builds no client again.
@@ -94,7 +95,7 @@ func (f *Exporter) Export(
 	if err != nil {
 		return fmt.Errorf("create temp dir for GCS export: %w", err)
 	}
-	defer func() { _ = os.RemoveAll(outputDir) }()
+	defer func() { errlog.Warn(ctx, "RemoveAll", os.RemoveAll(outputDir)) }()
 
 	// We call the file batch writer to get the file in the right format.
 	// The file is put in the temp directory, so we can upload it from there.
@@ -158,7 +159,7 @@ func (f *Exporter) uploadFile(
 	fileHandle *os.File,
 	fileName string,
 ) error {
-	defer func() { _ = fileHandle.Close() }()
+	defer func() { errlog.Warn(ctx, "Close", fileHandle.Close()) }()
 
 	// prepend the path
 	source := fileName

@@ -12,6 +12,7 @@ import (
 	"google.golang.org/api/googleapi"
 	"google.golang.org/api/option"
 
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
 	"github.com/blackbirdworks/semaphore/retriever"
 	"github.com/blackbirdworks/semaphore/retriever/shared"
@@ -94,7 +95,7 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 
 		return nil, fmt.Errorf("open GCS object reader: %w", err)
 	}
-	defer func() { _ = reader.Close() }()
+	defer func() { errlog.Warn(ctx, "Close", reader.Close()) }()
 
 	if held > 0 && reader.Attrs.Generation == held {
 		// a server that ignores the precondition: the body is not read

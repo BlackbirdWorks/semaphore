@@ -12,6 +12,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
@@ -238,15 +239,15 @@ func (s *Streams) Revalidate(ctx context.Context, current *flagruntime.Runtime) 
 	ctx = logctx.With(ctx, s.log)
 
 	if s.ws != nil {
-		_ = panicguard.Call(ctx, "corehttp revalidate websocket anonymous", func() {
+		errlog.Debug(ctx, "panicguard.Call", panicguard.Call(ctx, "corehttp revalidate websocket anonymous", func() {
 			s.ws.DisconnectAnonymous(keep)
-		})
+		}))
 	}
 
 	if s.sse != nil {
-		_ = panicguard.Call(ctx, "corehttp revalidate sse anonymous", func() {
+		errlog.Debug(ctx, "panicguard.Call", panicguard.Call(ctx, "corehttp revalidate sse anonymous", func() {
 			s.sse.DisconnectAnonymous(keep)
-		})
+		}))
 	}
 
 	routes := func(yield func(string, string) bool) {
@@ -258,15 +259,15 @@ func (s *Streams) Revalidate(ctx context.Context, current *flagruntime.Runtime) 
 	}
 
 	if s.sse != nil {
-		_ = panicguard.Call(ctx, "corehttp revalidate sse revoked", func() {
+		errlog.Debug(ctx, "panicguard.Call", panicguard.Call(ctx, "corehttp revalidate sse revoked", func() {
 			s.sse.DisconnectRevoked(routes)
-		})
+		}))
 	}
 
 	if s.ws != nil {
-		_ = panicguard.Call(ctx, "corehttp revalidate websocket revoked", func() {
+		errlog.Debug(ctx, "panicguard.Call", panicguard.Call(ctx, "corehttp revalidate websocket revoked", func() {
 			s.reaper.offer(s.ws.DisconnectRevoked(routes))
-		})
+		}))
 	}
 }
 
@@ -380,7 +381,7 @@ func (s *Streams) Close(ctx context.Context) error {
 	if stopped && s.ws != nil {
 		// the changes that the workers handed over reach the clients that take them, within the budget of ctx; a
 		// client that does not is closed by the service with the rest
-		_ = s.ws.WaitIdle(ctx)
+		errlog.Warn(ctx, "WaitIdle", s.ws.WaitIdle(ctx))
 	}
 
 	if s.sse != nil {
@@ -537,9 +538,9 @@ func (l *lane) run(ctx context.Context) {
 				l.dropped.Add(1)
 
 				if l.onPanic != nil {
-					_ = panicguard.Call(ctx, "corehttp stream disconnect after panic", func() {
+					errlog.Debug(ctx, "panicguard.Call", panicguard.Call(ctx, "corehttp stream disconnect after panic", func() {
 						l.onPanic(change.FlagSet)
-					})
+					}))
 				}
 			}
 		}

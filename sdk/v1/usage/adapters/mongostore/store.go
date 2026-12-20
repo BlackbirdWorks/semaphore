@@ -44,6 +44,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/internal/usagekit/mongoschema"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
@@ -215,7 +216,7 @@ func (s *Store) run(
 		closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), closeTimeout)
 		defer cancel()
 
-		_ = cursor.Close(closeCtx)
+		errlog.Warn(ctx, "Close", cursor.Close(closeCtx))
 	}()
 
 	for cursor.Next(ctx) {

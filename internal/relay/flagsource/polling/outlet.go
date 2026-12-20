@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
 )
 
@@ -191,7 +192,7 @@ func (m *merged) failed(ctx context.Context, from *lane) {
 	view.failed = true
 
 	end := m.src.view()
-	_ = from.deliverEnd(ctx, m.out, &end)
+	errlog.Warn(ctx, "deliverEnd", from.deliverEnd(ctx, m.out, &end))
 }
 
 // sendGone sends the flag set files that were sent and that nothing holds any more, and forgets them. The caller holds
@@ -459,5 +460,5 @@ func (s *Source) retire(ctx context.Context, gone *lane, out *merged) {
 	}
 
 	end := s.view()
-	_ = s.deliverEnd(ctx, out.out, &end)
+	errlog.Warn(ctx, "deliverEnd", s.deliverEnd(ctx, out.out, &end))
 }

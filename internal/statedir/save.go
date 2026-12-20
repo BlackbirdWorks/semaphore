@@ -13,6 +13,7 @@ import (
 	"slices"
 
 	"github.com/blackbirdworks/semaphore/internal/cachestate"
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -294,7 +295,7 @@ func (s *Store) destinationBlocked(name string) bool {
 // reopen opens the directory again (it may have been removed and made anew) and takes the lock.
 func (s *Store) reopen(ctx context.Context) error {
 	if s.root != nil {
-		_ = s.root.Close()
+		errlog.Warn(ctx, "Close", s.root.Close())
 		s.root = nil
 	}
 
@@ -503,7 +504,7 @@ func (s *Store) removeLegacy(ctx context.Context) {
 		return
 	}
 
-	_ = s.root.SyncDir(".")
+	errlog.Warn(ctx, "SyncDir", s.root.SyncDir("."))
 }
 
 // writeAtomic writes content to a temporary file next to name, flushes it, and renames it over name. A failure
