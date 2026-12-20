@@ -54,9 +54,6 @@ type Config struct {
 	// RetryMaxElapsed is the longest the retry of one flush may take (retry.maxElapsed of the relay); zero for none. A
 	// flush is never cut before it: see [Config.FlushDeadline].
 	RetryMaxElapsed time.Duration
-	// HandoffWait, when set, makes QueueEvents wait for room in the store until its budget ends, instead of the short
-	// flush wait budget, and drop nothing before. See [HandoffWait]. A manager takes the first one of its exporters.
-	HandoffWait *HandoffWait
 }
 
 // HandoffWait is the wait of a hand-off (QueueEvents) that finds the store full, for an owner that promises not to
@@ -87,6 +84,8 @@ func (c Config) FlushDeadline() time.Duration {
 type DataExporter[T ExportableEvent] struct {
 	eventStore EventStore[T]
 	logger     *slog.Logger
+	// onFlushed, when set, is called after every flush: the manager wakes the hand-offs that wait for room.
+	onFlushed  func()
 	daemonChan chan struct{}
 	consumerID string
 	// flights are the flushes in progress: Stop cancels them when its context ends.
@@ -107,8 +106,6 @@ type DataExporter[T ExportableEvent] struct {
 	// follows.
 	timingOut atomic.Bool
 	stopped   bool
-	// onFlushed, when set, is called after every flush: the manager wakes the hand-offs that wait for room.
-	onFlushed func()
 }
 
 // NewDataExporter create a new DataExporter with the given exporter and his consumer information to consume the data

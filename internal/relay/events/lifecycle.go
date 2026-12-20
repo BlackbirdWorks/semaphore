@@ -253,11 +253,13 @@ func (d *Dispatcher) launch(ctx context.Context, def *ExporterDef) *managed {
 	// the block policy lets the manager wait for room in its store within the block deadline; the instance does not
 	// exist yet, so the wait reaches it through the link
 	var link waitLink
-	if def.Pipeline.policy() == bootstrap.OverflowBlock {
-		mgrCfg.HandoffWait = &exporter.HandoffWait{Begin: link.begin, Dropped: link.dropped}
-	}
 
 	mgr := d.cfg.NewManager(def.Name, mgrCfg, d.cfg.Logger.With(slog.String("exporter", def.Name)))
+	if waiter, ok := mgr.(interface{ SetHandoffWait(*exporter.HandoffWait) }); ok &&
+		def.Pipeline.policy() == bootstrap.OverflowBlock {
+		waiter.SetHandoffWait(&exporter.HandoffWait{Begin: link.begin, Dropped: link.dropped})
+	}
+
 	mgr.Start()
 
 	inst := newManaged(logctx.With(ctx, d.cfg.Logger), def, mgr, entry, limits{

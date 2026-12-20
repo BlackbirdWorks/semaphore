@@ -46,33 +46,33 @@ type managed struct {
 	in       chan Event
 	queue    func([]Event)
 	consumed chan struct{}
+	// until is the block deadline of the batch the hand-off goroutine is queueing (block policy only).
+	until    atomic.Pointer[time.Time]
 	def      ExporterDef
 	pipe     Pipeline
 	blockers sync.WaitGroup
 	queued   atomic.Int64
-	// until is the block deadline of the batch the hand-off goroutine is queueing (block policy only).
-	until atomic.Pointer[time.Time]
-	// timedOut is the number of events of that batch the manager gave up at the deadline; only the hand-off
-	// goroutine reads and writes it (the manager calls back from QueueEvents, in that goroutine).
-	timedOut int
-	// blocking says that the policy is block: the events of the hand-off carry their deadline.
-	blocking bool
 	// mgrFinal is the number of events the manager dropped, once it stopped.
 	mgrFinal atomic.Uint64
 	// undelivered is the number of events the instance could not deliver, known once it finished.
 	undelivered atomic.Uint64
-	// abandoned says that the drain deadline of the instance passed before its last flush was done, so that the
-	// flush was cancelled: set before the instance finishes, by the goroutine that finishes it.
-	abandoned atomic.Bool
 	// drain is the deadline of the drain of the instance.
-	drain     time.Duration
-	batch     int
+	drain time.Duration
+	batch int
+	// timedOut is the number of events of that batch the manager gave up at the deadline; only the hand-off
+	// goroutine reads and writes it (the manager calls back from QueueEvents, in that goroutine).
+	timedOut  int
 	closeOnce sync.Once
 	state     atomic.Int32
 	// eventType is the one type of events the exporter takes.
 	eventType eventKind
 	// finalized says that the counters of the instance were folded in those of its name.
 	finalized atomic.Bool
+	// abandoned says that the drain deadline of the instance passed before its last flush was done, so that the
+	// flush was cancelled: set before the instance finishes, by the goroutine that finishes it.
+	abandoned atomic.Bool
+	// blocking says that the policy is block: the events of the hand-off carry their deadline.
+	blocking bool
 }
 
 // nameEntry is the exporter name: the counters that survive the reloads, and its latest instance.
@@ -164,7 +164,7 @@ func (m *managed) run(ctx context.Context) {
 		// counted once the manager returned: the events are in its store or counted as dropped by it (or, for the block
 		// policy, as a block timeout)
 		if m.queueGuarded(ctx, batch) {
-			m.instance.taken.Add(uint64(len(batch) - m.timedOut))
+			m.instance.taken.Add(uint64(max(len(batch)-m.timedOut, 0)))
 		}
 
 		// the batch lives as long as the hand-off: it must not hold the events that it passed on
@@ -181,7 +181,7 @@ func (m *managed) queueGuarded(ctx context.Context, batch []Event) bool {
 		return true
 	}
 
-	lost := uint64(len(batch) - m.timedOut)
+	lost := uint64(max(len(batch)-m.timedOut, 0))
 
 	m.instance.handoff.Add(lost)
 	m.name.stats.handoff.Add(lost)
@@ -256,9 +256,12 @@ func (m *managed) beginWait() (func() <-chan time.Time, <-chan struct{}) {
 // waitDropped counts the events the manager gave up at the block deadline, as block timeouts like the ones of the
 // hand-off queue.
 func (m *managed) waitDropped(count int) {
+	count = max(count, 0)
+	blocked := uint64(count)
+
 	m.timedOut += count
-	m.instance.blocked.Add(uint64(count))
-	m.name.stats.blocked.Add(uint64(count))
+	m.instance.blocked.Add(blocked)
+	m.name.stats.blocked.Add(blocked)
 }
 
 // fill appends the events that are already waiting, up to the batch size.

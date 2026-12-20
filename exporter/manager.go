@@ -112,6 +112,8 @@ type exportManager[T ExportableEvent] struct {
 	eventStore EventStore[T]
 	flushEnded chan struct{}
 	logger     *slog.Logger
+	// handoff is the wait of the block policy; nil keeps the flush wait budget.
+	handoff *HandoffWait
 	// flushes joins the goroutines of the background flushes, and workers the others (the loops of the consumers
 	// and the drop reporter): Stop waits for both within its context.
 	flushes ctxwait.Group
@@ -125,8 +127,6 @@ type exportManager[T ExportableEvent] struct {
 	stopped      bool
 	// flushWaitBudget is the longest a handoff waits for a flush to make room.
 	flushWaitBudget time.Duration
-	// handoff is the wait of the block policy; nil keeps the flush wait budget.
-	handoff *HandoffWait
 }
 
 // consumerSlot is what the manager keeps for one consumer: its exporter and the state of its flushes. A slot holds
@@ -243,14 +243,11 @@ func NewManager[T ExportableEvent](exporters []Config,
 		slot.maxBytes = max(exporter.MaxBytes, 0)
 
 		evStore.AddConsumer(consumerID)
-
 		// the store is sized for the most demanding consumer: the others keep their own limit.
 		evStore.SetConsumerLimit(consumerID, limits[index])
 	}
 
 	mgr.eventStore = evStore
-
-	mgr.wireHandoff(exporters)
 
 	for i := range mgr.slots {
 		if mgr.slots[i].maxBytes > 0 {
@@ -267,20 +264,11 @@ func NewManager[T ExportableEvent](exporters []Config,
 	return mgr
 }
 
-// wireHandoff takes the wait of the first exporter that has one (see [HandoffWait]) and makes every flush wake the
-// hand-offs that wait for room.
-func (m *exportManager[T]) wireHandoff(exporters []Config) {
-	for idx := range exporters {
-		if exporters[idx].HandoffWait != nil {
-			m.handoff = exporters[idx].HandoffWait
-
-			break
-		}
-	}
-
-	if m.handoff == nil {
-		return
-	}
+// SetHandoffWait makes QueueEvents wait for room in the store until the budget of [HandoffWait] ends, instead of the
+// short flush wait budget, and drop nothing before. It is called once, before Start; a manager of several exporters
+// waits for all of them.
+func (m *exportManager[T]) SetHandoffWait(wait *HandoffWait) {
+	m.handoff = wait
 
 	for index := range m.slots {
 		m.slots[index].exporter.onFlushed = func() { m.signalFlushEnded(index) }

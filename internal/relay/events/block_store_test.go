@@ -17,10 +17,10 @@ import (
 )
 
 // storeDef is an exporter whose store holds two events and flushes at one: a stuck exporter fills it at once.
-func storeDef(name string, exp exporter.Exporter, pipe events.Pipeline) events.ExporterDef {
-	exporterDef := def(name, "v1")
+func storeDef(name, identity string, exp exporter.Exporter, pipe events.Pipeline) events.ExporterDef {
+	exporterDef := def(name, identity)
 	exporterDef = events.NewExporterDef(&events.ExporterDefParams{
-		Name: name, Kind: kindFile, Identity: "v1", Exporter: exp,
+		Name: name, Kind: kindFile, Identity: identity, Exporter: exp,
 		Config: exporter.Config{
 			MaxEventInMemory: 1, MaxQueuedEvents: 2, MaxBytes: -1, FlushInterval: time.Hour,
 		},
@@ -67,6 +67,10 @@ func TestDispatcher_BlockWaitsForRoomInTheStore(t *testing.T) {
 			act: "cancel", wantExported: 2, wantOverflow: 1,
 		},
 		{
+			name: "reload ends the wait before the budget", policy: bootstrap.OverflowBlock,
+			act: "reload", wantExported: 2, wantOverflow: 1,
+		},
+		{
 			name: "dropNewest drops at once", policy: bootstrap.OverflowDropNewest, act: "drop",
 			wantExported: 2, wantOverflow: 1,
 		},
@@ -86,7 +90,7 @@ func TestDispatcher_BlockWaitsForRoomInTheStore(t *testing.T) {
 			require.NoError(t, disp.Start(context.Background()))
 
 			_, err := disp.Apply(context.Background(), []events.ExporterDef{
-				storeDef("a", held, events.Pipeline{Overflow: tt.policy, BlockTimeout: timeout}),
+				storeDef("a", "v1", held, events.Pipeline{Overflow: tt.policy, BlockTimeout: timeout}),
 			})
 			require.NoError(t, err)
 
@@ -129,6 +133,19 @@ func TestDispatcher_BlockWaitsForRoomInTheStore(t *testing.T) {
 				stop(ctx)
 				require.Eventually(t, func() bool { return status().Dropped.Overflow == 1 }, wait, time.Millisecond)
 				close(gate)
+			case "reload":
+				applied := make(chan error, 1)
+
+				go func() {
+					_, applyErr := disp.Apply(context.Background(), []events.ExporterDef{
+						storeDef("a", "v2", &nopExporter{}, events.Pipeline{Overflow: tt.policy, BlockTimeout: timeout}),
+					})
+					applied <- applyErr
+				}()
+
+				require.Eventually(t, func() bool { return status().Dropped.Overflow == 1 }, wait, time.Millisecond)
+				close(gate)
+				require.NoError(t, <-applied)
 			default:
 				require.Eventually(t, func() bool { return status().Dropped.Overflow == 1 }, wait, time.Millisecond)
 				close(gate)
@@ -151,6 +168,10 @@ func TestDispatcher_BlockWaitsForRoomInTheStore(t *testing.T) {
 
 			assert.Equal(t, tt.wantOverflow, got.Dropped.Overflow)
 			assert.Equal(t, tt.wantBlockTimeout, got.Dropped.BlockTimeout)
+
+			// every offered event is exported or counted in one drop reason, none twice and none uncounted
+			assert.Equal(t, uint64(3), got.Handed)
+			assert.Equal(t, got.Handed, got.Exported+got.Dropped.Total()+got.Queued, "delivered plus dropped is offered")
 		})
 	}
 }
@@ -170,7 +191,7 @@ func TestDispatcher_BlockSlowExporterDelaysOnlyItself(t *testing.T) {
 
 	pipe := events.Pipeline{Overflow: bootstrap.OverflowBlock, BlockTimeout: time.Hour}
 	_, err := disp.Apply(context.Background(), []events.ExporterDef{
-		storeDef("a", held, pipe), storeDef("b", healthy, pipe),
+		storeDef("a", "v1", held, pipe), storeDef("b", "v1", healthy, pipe),
 	})
 	require.NoError(t, err)
 
