@@ -1,6 +1,8 @@
 package flagdef
 
-import "maps"
+import (
+	"maps"
+)
 
 // EvaluatedRuleNameKey is the metadata key of the name of the rule that gave an answer.
 const EvaluatedRuleNameKey = "evaluatedRuleName"

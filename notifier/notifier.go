@@ -1,6 +1,8 @@
 package notifier
 
-import "context"
+import (
+	"context"
+)
 
 // Notifier is the interface to represent a Semaphore notifier.
 type Notifier interface {

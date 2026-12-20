@@ -1,6 +1,8 @@
 package valkeystore_test
 
-import "time"
+import (
+	"time"
+)
 
 // nowDay is the day of the month of [now].
 const nowDay = 16

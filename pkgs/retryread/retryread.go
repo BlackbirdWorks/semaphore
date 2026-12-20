@@ -2,7 +2,9 @@
 // never sleeps: the context of the caller bounds the repeats, and each failed attempt is reported to the caller.
 package retryread
 
-import "context"
+import (
+	"context"
+)
 
 // Policy says which failures are tried again and how often.
 type Policy struct {

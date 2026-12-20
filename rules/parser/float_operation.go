@@ -1,6 +1,8 @@
 package parser
 
-import "slices"
+import (
+	"slices"
+)
 
 // FloatOperation compares floating-point operands.
 type FloatOperation struct {

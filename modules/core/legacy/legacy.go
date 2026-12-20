@@ -4,7 +4,9 @@
 // request.
 package legacy
 
-import "sync"
+import (
+	"sync"
+)
 
 // LogFunc receives the warning for one kind of legacy name.
 type LogFunc func(kind, message string)

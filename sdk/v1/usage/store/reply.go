@@ -1,6 +1,8 @@
 package store
 
-import "errors"
+import (
+	"errors"
+)
 
 // repliedError is the error of an answer of the server: it is [ErrReplied] for [errors.Is] and holds the code of the
 // answer. Its text is that of [ErrReplied] followed by the code, and nothing else of the answer.

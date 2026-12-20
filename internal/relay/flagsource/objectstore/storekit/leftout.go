@@ -1,6 +1,8 @@
 package storekit
 
-import "sync"
+import (
+	"sync"
+)
 
 // LeftOut remembers, for each table a store reads, what the last read left out of the flag set file (the rows or items
 // that are no flag, and the names that more than one row used), so that a store logs a condition once when it appears

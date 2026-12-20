@@ -1,6 +1,8 @@
 package bootstrap
 
-import "time"
+import (
+	"time"
+)
 
 // The defaults table. docs/userguide/reference/bootstrap-keys.md documents the same values.
 const (

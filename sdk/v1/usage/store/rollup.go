@@ -1,6 +1,8 @@
 package store
 
-import "time"
+import (
+	"time"
+)
 
 // RollUpOptions say what one call of the RollUp method of the roller of package dynamodbrollup folds.
 type RollUpOptions struct {

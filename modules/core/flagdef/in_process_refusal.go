@@ -1,6 +1,8 @@
 package flagdef
 
-import "maps"
+import (
+	"maps"
+)
 
 // MetadataInProcessRefused is the metadata key of a flag that the configuration route refuses to hand to an
 // in-process provider: its value is the reason.

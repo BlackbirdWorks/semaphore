@@ -1,6 +1,8 @@
 package semaphore
 
-import "time"
+import (
+	"time"
+)
 
 // UsageLast is the answer of the last use of flags.
 type UsageLast struct {

@@ -16,7 +16,9 @@
 // It is a leaf package so that every package can import it without a cycle.
 package clock
 
-import "time"
+import (
+	"time"
+)
 
 // The hooks of the tests: a test package replaces them once, from its TestMain, with [Pin] (see the clocktest
 // package). They are the only package-level variables that semaphore allows, on purpose: the alternative is to thread

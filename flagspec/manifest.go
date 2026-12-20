@@ -1,6 +1,8 @@
 package flagspec
 
-import "time"
+import (
+	"time"
+)
 
 // Document lists the source objects (flag set files, flag files, segment files) that make up the flag data of a
 // channel at one generation. The relay computes it itself, from the flag set files it reads on each pass, to

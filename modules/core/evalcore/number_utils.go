@@ -1,6 +1,8 @@
 package evalcore
 
-import "math"
+import (
+	"math"
+)
 
 // IsIntegral returns true if the float is a whole number that an int holds: the comparison is made in float space,
 // against the exact bounds of int (minus 2^63 up to, not including, 2^63 on a 64-bit platform), so that no platform

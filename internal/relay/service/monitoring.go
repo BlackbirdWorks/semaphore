@@ -1,6 +1,8 @@
 package service
 
-import "github.com/blackbirdworks/semaphore/internal/relay/model"
+import (
+	"github.com/blackbirdworks/semaphore/internal/relay/model"
+)
 
 // Monitoring is the interface of the monitoring service.
 type Monitoring interface {

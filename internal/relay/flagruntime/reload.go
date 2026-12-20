@@ -1,6 +1,8 @@
 package flagruntime
 
-import "github.com/blackbirdworks/semaphore/flagspec"
+import (
+	"github.com/blackbirdworks/semaphore/flagspec"
+)
 
 // Outcome is the result of one reconcile round.
 type Outcome string

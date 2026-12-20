@@ -1,6 +1,8 @@
 package segments
 
-import "github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
+import (
+	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
+)
 
 // Meta is what the writer records about a segment after every change: the version (a counter that grows by one for
 // each change), the time of the change (UTC), the number of members, the layout and the mode. [Writer.Stat] returns it.

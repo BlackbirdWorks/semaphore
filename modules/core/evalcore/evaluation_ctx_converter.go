@@ -1,6 +1,8 @@
 package evalcore
 
-import "github.com/blackbirdworks/semaphore/modules/core/ffcontext"
+import (
+	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
+)
 
 // ConvertEvaluationCtxFromRequest convert the result of an unmarshal request from the API to a
 // ffcontext.EvaluationContext.

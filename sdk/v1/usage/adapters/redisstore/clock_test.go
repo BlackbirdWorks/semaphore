@@ -1,6 +1,8 @@
 package redisstore_test
 
-import "time"
+import (
+	"time"
+)
 
 // nowDay is the day of the month of [now]: the first argument of [day] counts days like it.
 const nowDay = 16
