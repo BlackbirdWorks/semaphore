@@ -2,8 +2,10 @@ package stream
 
 import (
 	"log/slog"
+	"maps"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/pkgs/jitter"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
@@ -215,7 +217,7 @@ type flagChangeNames struct {
 
 func flagChangePayload(diff notifier.DiffCache, includeFlagDetails bool) any {
 	if includeFlagDetails {
-		return diff
+		return inProcessForms(diff)
 	}
 
 	return flagChangeNames{
@@ -232,4 +234,67 @@ func mapKeys[T any](values map[string]T) map[string]struct{} {
 	}
 
 	return keys
+}
+
+// inProcessForms returns the diff with each side that has another form for an in-process provider (a flag that uses
+// segments, see [flagdef.InProcessFormer]) in that form, the configuration route's refused form. The diff it is given
+// is not changed; a diff with no such side is returned as it is.
+func inProcessForms(diff notifier.DiffCache) notifier.DiffCache {
+	out := diff
+
+	var addedCopied, deletedCopied, updatedCopied bool
+
+	for key, flag := range diff.Added {
+		if shown, ok := inProcessForm(flag); ok {
+			if !addedCopied {
+				out.Added, addedCopied = maps.Clone(diff.Added), true
+			}
+
+			out.Added[key] = shown
+		}
+	}
+
+	for key, flag := range diff.Deleted {
+		if shown, ok := inProcessForm(flag); ok {
+			if !deletedCopied {
+				out.Deleted, deletedCopied = maps.Clone(diff.Deleted), true
+			}
+
+			out.Deleted[key] = shown
+		}
+	}
+
+	for key, update := range diff.Updated {
+		before, okBefore := inProcessForm(update.Before)
+		after, okAfter := inProcessForm(update.After)
+
+		if !okBefore && !okAfter {
+			continue
+		}
+
+		if !updatedCopied {
+			out.Updated, updatedCopied = maps.Clone(diff.Updated), true
+		}
+
+		if okBefore {
+			update.Before = before
+		}
+
+		if okAfter {
+			update.After = after
+		}
+
+		out.Updated[key] = update
+	}
+
+	return out
+}
+
+func inProcessForm(flag flagdef.Flag) (flagdef.Flag, bool) {
+	former, ok := flag.(flagdef.InProcessFormer)
+	if !ok {
+		return nil, false
+	}
+
+	return former.InProcessForm()
 }

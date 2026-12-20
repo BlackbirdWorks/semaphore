@@ -54,7 +54,7 @@ An in-process provider evaluates the flags itself, with the evaluator of GO Feat
 - A flag that uses segments is served disabled, without rules, with `metadata.semaphore_in_process_refused` set to the reason ("the flag uses segments, which an in-process provider cannot evaluate; evaluate it on the relay"). The application gets its code default with the reason `DISABLED`. Every other flag of the flag set is served as usual.
 - The flag keeps `segments` (the names) and `requiresServerEvaluation` (`true` when a segment is dynamic or unresolved), which say why.
 - The relay logs one warning for each applied load with the number of such flags in the flag sets that load rebuilt. OFREP and the other evaluation endpoints are not affected: the flag evaluates there as before.
-- With `server.inProcessEvaluation` on, the websocket change notice still carries the flag definitions as loaded, rules included. The providers poll the configuration route and read the refused form there.
+- With `server.inProcessEvaluation` on, the websocket change notice carries the flag definitions. A flag whose rules name a segment is in its refused form there, as on the configuration route (disabled, without rules, with the reason in `metadata.semaphore_in_process_refused`), on both sides of an update; the other flags keep their full body. A flag that gains or loses a segment rule is an update.
 - Evaluate flags that use segments with a remote provider.
 
 An evaluation body is at most 64 KiB by default (`server.evaluation.maxBodySize`). A larger body gets `413` on the relay proxy API and `400` on OFREP.

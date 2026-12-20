@@ -82,7 +82,9 @@ func diffFlagSets(oldSet, newSet *FlagSet) notifier.DiffCache {
 		case !ok:
 			addSigned(diff.Added, key, now, newSigs)
 		case before != now:
-			diff.Updated[key] = notifier.DiffUpdated{Before: before, After: now}
+			diff.Updated[key] = notifier.DiffUpdated{
+				Before: signedSide(key, before, oldSigs), After: signedSide(key, now, newSigs),
+			}
 		}
 	}
 
@@ -98,6 +100,17 @@ func diffFlagSets(oldSet, newSet *FlagSet) notifier.DiffCache {
 	}
 
 	return diff
+}
+
+// signedSide is a flag as a side of an update: a flag that uses segments carries the signature of its segments, so
+// that it is shown in its refused form in a change notice (see [reevaluated.InProcessForm]) and two sides compare the
+// same way as the sides of a re-evaluation; a flag that uses none is the flag itself.
+func signedSide(key string, flag *flagdef.InternalFlag, sigs map[string]uint64) flagdef.Flag {
+	if sig, ok := sigs[key]; ok {
+		return reevaluated{Flag: flag, sig: sig}
+	}
+
+	return flag
 }
 
 // addSigned records the flag as a side of an added or deleted change: a flag that uses segments carries the signature
@@ -164,6 +177,17 @@ func (r reevaluated) Internal() *flagdef.InternalFlag {
 	internal, _ := r.Flag.(*flagdef.InternalFlag)
 
 	return internal
+}
+
+// InProcessForm is the flag in its refused form: a flag that carries the signature of its segments uses segments, and
+// the evaluator of an in-process provider cannot run their rules.
+func (r reevaluated) InProcessForm() (flagdef.Flag, bool) {
+	internal := r.Internal()
+	if internal == nil {
+		return nil, false
+	}
+
+	return internal.ServedRefused(), true
 }
 
 // MarshalJSON encodes the flag.

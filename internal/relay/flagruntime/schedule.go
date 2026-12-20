@@ -197,7 +197,8 @@ func (e *Engine) datedDiff(set *FlagSet, from, now time.Time) (notifier.DiffCach
 		}
 
 		diff.Updated[key] = notifier.DiffUpdated{
-			Before: timedFlag{Flag: before, at: from}, After: timedFlag{Flag: after, at: now},
+			Before: timedFlag{Flag: before, at: from, segments: set.usesSegments(key)},
+			After:  timedFlag{Flag: after, at: now, segments: set.usesSegments(key)},
 		}
 	}
 
@@ -287,7 +288,7 @@ func (e *Engine) servedBefore(diff *notifier.DiffCache, old *FlagSet, from time.
 			continue
 		}
 
-		update.Before = timedFlag{Flag: served, at: from}
+		update.Before = timedFlag{Flag: served, at: from, segments: old.usesSegments(key)}
 		diff.Updated[key] = update
 	}
 }
@@ -299,6 +300,19 @@ type timedFlag struct {
 	flagdef.Flag
 
 	at time.Time
+	// segments says that the flag set the flag comes from uses segments in the flag: a change notice shows it refused
+	segments bool
+}
+
+// InProcessForm is the flag in its refused form when its rules use segments (see
+// [flagdef.InternalFlag.ServedRefused]); false for a flag that uses none.
+func (t timedFlag) InProcessForm() (flagdef.Flag, bool) {
+	internal := t.Internal()
+	if !t.segments || internal == nil {
+		return nil, false
+	}
+
+	return internal.ServedRefused(), true
 }
 
 // Internal returns the flag itself, so that a notifier reads it.
