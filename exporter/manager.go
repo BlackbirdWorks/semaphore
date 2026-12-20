@@ -125,6 +125,8 @@ type exportManager[T ExportableEvent] struct {
 	stopped      bool
 	// flushWaitBudget is the longest a handoff waits for a flush to make room.
 	flushWaitBudget time.Duration
+	// handoff is the wait of the block policy; nil keeps the flush wait budget.
+	handoff *HandoffWait
 }
 
 // consumerSlot is what the manager keeps for one consumer: its exporter and the state of its flushes. A slot holds
@@ -241,11 +243,14 @@ func NewManager[T ExportableEvent](exporters []Config,
 		slot.maxBytes = max(exporter.MaxBytes, 0)
 
 		evStore.AddConsumer(consumerID)
+
 		// the store is sized for the most demanding consumer: the others keep their own limit.
 		evStore.SetConsumerLimit(consumerID, limits[index])
 	}
 
 	mgr.eventStore = evStore
+
+	mgr.wireHandoff(exporters)
 
 	for i := range mgr.slots {
 		if mgr.slots[i].maxBytes > 0 {
@@ -260,6 +265,26 @@ func NewManager[T ExportableEvent](exporters []Config,
 	mgr.workers.Go(mgr.reportDrops)
 
 	return mgr
+}
+
+// wireHandoff takes the wait of the first exporter that has one (see [HandoffWait]) and makes every flush wake the
+// hand-offs that wait for room.
+func (m *exportManager[T]) wireHandoff(exporters []Config) {
+	for idx := range exporters {
+		if exporters[idx].HandoffWait != nil {
+			m.handoff = exporters[idx].HandoffWait
+
+			break
+		}
+	}
+
+	if m.handoff == nil {
+		return
+	}
+
+	for index := range m.slots {
+		m.slots[index].exporter.onFlushed = func() { m.signalFlushEnded(index) }
+	}
 }
 
 // queuedBytesLimit is the hard limit of the size of what the shared store keeps: the largest of the limits of the
@@ -370,6 +395,12 @@ func (m *exportManager[T]) AddEvent(event T) {
 func (m *exportManager[T]) addEvents(events []T, async bool) {
 	store := m.eventStore
 	if async {
+		if m.handoff != nil {
+			m.addEventsUntilBudget(store, events)
+
+			return
+		}
+
 		m.addEventsWaiting(store, events)
 
 		return
@@ -420,6 +451,66 @@ func (m *exportManager[T]) addEventsWaiting(
 	if len(rest) > 0 {
 		m.addAll(store, rest)
 		m.triggerFlushes(store, true)
+	}
+}
+
+// addEventsUntilBudget is addEventsWaiting for a hand-off with its own budget (see [HandoffWait]): what does not
+// fit waits for room, woken by the end of any flush, until the budget ends, the owner stops or the manager stops.
+// Nothing is dropped before the budget ends; then what is left is counted by the owner (budget) or offered to the
+// store with its drop policy (stop).
+func (m *exportManager[T]) addEventsUntilBudget(store EventStore[T], events []T) {
+	startBudget, abort := m.handoff.Begin()
+
+	var budget <-chan time.Time
+
+	rest := events
+
+	for len(rest) > 0 {
+		// taken before the attempt: a flush that ends after the attempt wakes the wait below
+		m.flushEndedMu.Lock()
+		ended := m.flushEnded
+		m.flushEndedMu.Unlock()
+
+		added := store.AddWhileRoom(rest)
+		rest = rest[added:]
+
+		m.triggerFlushes(store, true)
+
+		if len(rest) == 0 {
+			return
+		}
+
+		if added > 0 {
+			continue
+		}
+
+		if budget == nil {
+			budget = startBudget()
+		}
+
+		select {
+		case <-ended:
+		case <-budget:
+			// a flush that ended with the budget made room: use it before giving up
+			rest = rest[store.AddWhileRoom(rest):]
+			m.triggerFlushes(store, true)
+
+			if len(rest) > 0 {
+				m.handoff.Dropped(len(rest))
+			}
+
+			return
+		case <-abort:
+			m.addAll(store, rest)
+			m.triggerFlushes(store, true)
+
+			return
+		case <-m.stopCh:
+			m.addAll(store, rest)
+			m.triggerFlushes(store, true)
+
+			return
+		}
 	}
 }
 

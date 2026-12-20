@@ -11,6 +11,8 @@ import (
 	"sync"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
@@ -248,6 +250,13 @@ func (d *Dispatcher) launch(ctx context.Context, def *ExporterDef) *managed {
 	mgrCfg.Now = d.cfg.Now
 	mgrCfg.MaxFlushBackoff = cmp.Or(def.Pipeline.Retry.MaxBackoff, defaultMaxFlushBackoff)
 
+	// the block policy lets the manager wait for room in its store within the block deadline; the instance does not
+	// exist yet, so the wait reaches it through the link
+	var link waitLink
+	if def.Pipeline.policy() == bootstrap.OverflowBlock {
+		mgrCfg.HandoffWait = &exporter.HandoffWait{Begin: link.begin, Dropped: link.dropped}
+	}
+
 	mgr := d.cfg.NewManager(def.Name, mgrCfg, d.cfg.Logger.With(slog.String("exporter", def.Name)))
 	mgr.Start()
 
@@ -255,6 +264,7 @@ func (d *Dispatcher) launch(ctx context.Context, def *ExporterDef) *managed {
 		after: d.cfg.After, now: d.cfg.Now, stopRetries: stopRetries, handoff: d.cfg.HandoffSize,
 		batch: d.cfg.BatchSize, drain: d.cfg.DrainTimeout,
 	})
+	link.inst.Store(inst)
 	entry.stats.mu.Lock()
 
 	if entry.stats.unfinished == nil {

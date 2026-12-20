@@ -54,6 +54,22 @@ type Config struct {
 	// RetryMaxElapsed is the longest the retry of one flush may take (retry.maxElapsed of the relay); zero for none. A
 	// flush is never cut before it: see [Config.FlushDeadline].
 	RetryMaxElapsed time.Duration
+	// HandoffWait, when set, makes QueueEvents wait for room in the store until its budget ends, instead of the short
+	// flush wait budget, and drop nothing before. See [HandoffWait]. A manager takes the first one of its exporters.
+	HandoffWait *HandoffWait
+}
+
+// HandoffWait is the wait of a hand-off (QueueEvents) that finds the store full, for an owner that promises not to
+// drop before its own deadline (the block overflow policy of the relay).
+type HandoffWait struct {
+	// Begin is called once for each QueueEvents. It returns the function that starts the budget timer, called only
+	// when the store is full (it returns the channel that delivers when the budget of the events ends), and the
+	// channel that is closed when the owner stops (the wait ends at once and what is left is offered to the store
+	// with its drop policy).
+	Begin func() (budget func() <-chan time.Time, abort <-chan struct{})
+	// Dropped is called with the number of events that did not fit when the budget ended: they are not added to the
+	// store and the manager does not count them as its own drops.
+	Dropped func(count int)
 }
 
 // MinFlushDeadline is the shortest deadline of a flush: a send that needs a few seconds (a large batch to a slow
@@ -91,6 +107,8 @@ type DataExporter[T ExportableEvent] struct {
 	// follows.
 	timingOut atomic.Bool
 	stopped   bool
+	// onFlushed, when set, is called after every flush: the manager wakes the hand-offs that wait for room.
+	onFlushed func()
 }
 
 // NewDataExporter create a new DataExporter with the given exporter and his consumer information to consume the data
@@ -251,6 +269,10 @@ func (d *DataExporter[T]) runFlush(ctx context.Context, bounded bool) error {
 	// the flush is a flight: the abort of Stop cancels it, and with it the context that the exporter gets
 	ctx, end := d.flights.begin(ctx)
 	defer end()
+
+	if d.onFlushed != nil {
+		defer d.onFlushed()
+	}
 
 	// a flush that begins after the abort of Stop calls no exporter: its context is already cancelled
 	if ctx.Err() != nil {
