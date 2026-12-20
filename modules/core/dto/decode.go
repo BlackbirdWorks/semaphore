@@ -92,9 +92,10 @@ func decodeJSONFlagsReplacing(data []byte) (map[string]DTO, error) {
 	dec := jsontext.NewDecoder(bytes.NewReader(data), jsonkit.Lenient())
 
 	// the file is an object, as the first pass has read its brace: it has a repeated name
-	_, _ = dec.ReadToken()
-
-	var err error
+	_, err := dec.ReadToken()
+	if err != nil {
+		return nil, fmt.Errorf("read the opening brace: %w", err)
+	}
 
 	flags := map[string]DTO{}
 

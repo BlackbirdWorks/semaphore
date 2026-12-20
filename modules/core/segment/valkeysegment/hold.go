@@ -121,8 +121,12 @@ func parseShards(msg valkey.ValkeyMessage) (*shardTable, error) {
 				ErrProtocol, from, last)
 		}
 
-		host, _ := node[0].ToString()
-		port, _ := node[1].AsInt64()
+		host, hostErr := node[0].ToString()
+		port, portErr := node[1].AsInt64()
+
+		if hostErr != nil || portErr != nil {
+			return nil, fmt.Errorf("cluster slots: %w: a node that is not read", ErrProtocol)
+		}
 
 		table.ranges = append(table.ranges, shardRange{
 			from: from, to: last, shard: net.JoinHostPort(host, strconv.FormatInt(port, 10)),

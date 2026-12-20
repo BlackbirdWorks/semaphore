@@ -382,8 +382,9 @@ func classifyReply(reply answer) error {
 		return nil
 	}
 
-	if _, ok := valkeyerr.Reply(err); ok {
-		if raw, _ := reply.ToString(); raw != "" {
+	if serverReply, ok := valkeyerr.Reply(err); ok && serverReply != nil {
+		// the text of the reply is the error itself, so a failure to read it as a string leaves the plain class
+		if raw, readErr := reply.ToString(); readErr == nil && raw != "" {
 			return fmt.Errorf("server reply: %w", kvusage.NewReplyError(raw))
 		}
 	}

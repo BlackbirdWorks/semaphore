@@ -10,6 +10,7 @@ import (
 	"github.com/blackbirdworks/huma-middleware/middleware/etag"
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
@@ -284,7 +285,7 @@ func refuseHuma(hctx huma.Context, refusal string) {
 	// the headers first: setting the status sends them.
 	hctx.SetHeader(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
 	hctx.SetStatus(http.StatusUnauthorized)
-	_, _ = io.WriteString(hctx.BodyWriter(), refusal)
+	errlog.Debug(hctx.Context(), "WriteString", errlog.Err(io.WriteString(hctx.BodyWriter(), refusal)))
 }
 
 // headerValues returns all the values of a header of a huma request.

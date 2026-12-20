@@ -12,6 +12,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode"
+
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 )
 
 // DefaultMaxObjects is the most objects of a prefix that an import reads when no bound is given.
@@ -134,7 +136,7 @@ func fingerprintOf(objects []ObjectInfo) string {
 	sum := sha256.New()
 
 	for _, info := range objects {
-		_, _ = io.WriteString(sum, info.Key+"\x00"+info.ETag+"\x00"+strconv.FormatInt(info.Size, 10)+"\n")
+		errlog.Debug(context.Background(), "WriteString", errlog.Err(io.WriteString(sum, info.Key+"\x00"+info.ETag+"\x00"+strconv.FormatInt(info.Size, 10)+"\n")))
 	}
 
 	return "sha256:" + hex.EncodeToString(sum.Sum(nil))

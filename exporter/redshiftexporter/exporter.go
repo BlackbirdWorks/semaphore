@@ -537,7 +537,9 @@ func (e *Exporter) finishedAfterCancel(ctx context.Context, id *string) bool {
 			return errDescribeFailed
 		}
 
-		if done, _ := statementResult(id, output); done {
+		if done, resultErr := statementResult(id, output); done {
+			errlog.Debug(ctx, "statementResult", resultErr)
+
 			finished = output.Status == types.StatusStringFinished
 
 			return poller.ErrStop

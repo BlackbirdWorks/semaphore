@@ -6,6 +6,8 @@ import (
 	"io"
 
 	"github.com/aws/aws-sdk-go-v2/aws"
+
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 )
 
 // redactedProvider is the credentials provider placed in the [aws.Config] the factory returns. It holds the
@@ -37,7 +39,9 @@ func (p redactedProvider) Retrieve(ctx context.Context) (aws.Credentials, error)
 func (p redactedProvider) Invalidate() { p.invalidate() }
 
 // Format implements [fmt.Formatter]: every verb prints [RedactedValue].
-func (redactedProvider) Format(state fmt.State, _ rune) { _, _ = io.WriteString(state, RedactedValue) }
+func (redactedProvider) Format(state fmt.State, _ rune) {
+	errlog.Debug(context.Background(), "WriteString", errlog.Err(io.WriteString(state, RedactedValue)))
+}
 
 // String implements [fmt.Stringer].
 func (redactedProvider) String() string { return RedactedValue }

@@ -76,7 +76,8 @@ func ParseTemplate(name, templateToParse, defaultTemplate string) *template.Temp
 
 	t, err := template.New(name).Parse(templateToParse)
 	if err != nil {
-		t, _ = template.New(name).Parse(defaultTemplate)
+		// the default template is a constant of the exporter: one that does not parse is a defect found by its tests
+		t = template.Must(template.New(name).Parse(defaultTemplate))
 	}
 
 	prepareCSV(t)
@@ -105,7 +106,12 @@ func uniqueTimestamp() string {
 // it gives the same name to every call.
 func ComputeFilename(tmpl *template.Template, format, hostname string) (string, error) {
 	if hostname == "" {
-		hostname, _ = os.Hostname()
+		name, err := os.Hostname()
+		if err != nil {
+			return "", fmt.Errorf("read the name of the machine: %w", err)
+		}
+
+		hostname = name
 	}
 
 	timestamp := uniqueTimestamp()

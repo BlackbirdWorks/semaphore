@@ -99,7 +99,10 @@ func (f *Exporter) Export(
 		if _, ok := f.hostMeta["hostname"]; !ok {
 			hostname := f.Hostname
 			if hostname == "" {
-				hostname, _ = os.Hostname()
+				name, hostErr := os.Hostname()
+				errlog.Warn(ctx, "Hostname", hostErr)
+
+				hostname = name
 			}
 
 			f.hostMeta["hostname"] = hostname

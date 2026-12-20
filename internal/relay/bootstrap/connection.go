@@ -306,7 +306,10 @@ func (c Connection) MarshalYAML() (any, error) { //nolint:unparam // yaml.Marsha
 
 // MarshalJSON implements [json.Marshaler] through the YAML form.
 func (c Connection) MarshalJSON() ([]byte, error) {
-	v, _ := c.MarshalYAML()
+	v, yamlErr := c.MarshalYAML()
+	if yamlErr != nil {
+		return nil, fmt.Errorf("marshal connection: %w", yamlErr)
+	}
 
 	out, err := jsonv2.Marshal(v, jsonkit.Wire())
 	if err != nil {

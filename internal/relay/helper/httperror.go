@@ -296,7 +296,7 @@ func WriteRefusal(w http.ResponseWriter, r *http.Request, code int, body string)
 
 	header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
 	w.WriteHeader(code)
-	_, _ = io.WriteString(w, body)
+	errlog.Debug(context.Background(), "WriteString", errlog.Err(io.WriteString(w, body)))
 }
 
 // HasBody reports whether a request with these Content-Length and Transfer-Encoding headers carries a body.

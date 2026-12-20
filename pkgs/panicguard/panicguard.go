@@ -56,7 +56,15 @@ func Call(ctx context.Context, name string, work func()) (err error) {
 
 // Go starts f in a new goroutine under [Call]: a panic is logged and the goroutine ends, the process lives on.
 func Go(ctx context.Context, name string, work func()) {
-	go func() { _ = Call(ctx, name, work) }()
+	go func() {
+		defer func() {
+			if v := recover(); v != nil {
+				Report(ctx, name, v)
+			}
+		}()
+
+		work()
+	}()
 }
 
 // Report logs a recovered panic value v of the work called name. It must be called by the deferred function that

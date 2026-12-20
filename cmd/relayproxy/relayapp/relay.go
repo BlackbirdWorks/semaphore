@@ -930,7 +930,12 @@ func coreDeps(
 
 	// the name of the machine is read once, here, and handed down
 	if deps.Hostname == "" {
-		deps.Hostname, _ = os.Hostname()
+		hostname, err := os.Hostname()
+		if err != nil {
+			logger.Warn("the name of the machine is not readable", slog.Any("error", err))
+		}
+
+		deps.Hostname = hostname
 	}
 
 	wireStreams(&deps, streams)

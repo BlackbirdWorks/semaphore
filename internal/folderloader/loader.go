@@ -404,9 +404,10 @@ func (l *Loader) isEligible(key string) bool {
 		return true
 	}
 
-	ok, _ := path.Match(l.opts.Pattern, path.Base(key))
+	ok, err := path.Match(l.opts.Pattern, path.Base(key))
 
-	return ok
+	// a pattern that does not parse matches nothing
+	return err == nil && ok
 }
 
 func formatOf(key string) string {

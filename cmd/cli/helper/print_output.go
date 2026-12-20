@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"os"
 
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/modules/core/legacy"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
@@ -84,7 +85,7 @@ func FatalPrinter(stderr io.Writer) *PrefixPrinter {
 // Printf formats like [fmt.Sprintf] and writes the result as an [ErrorLevel] line. A trailing newline of the text
 // ends the line: no second one is added.
 func (p *PrefixPrinter) Printf(format string, a ...any) {
-	_, _ = io.WriteString(p.writer, renderPrefixed(ErrorLevel, fmt.Sprintf(format, a...), p.color))
+	errlog.Debug(context.Background(), "WriteString", errlog.Err(io.WriteString(p.writer, renderPrefixed(ErrorLevel, fmt.Sprintf(format, a...), p.color))))
 }
 
 // PrintFatal prints err with printer, then calls exit with the code of the error ([ExitCodeOf]). The printer and

@@ -14,6 +14,7 @@ import (
 	goteamsnotify "github.com/atc0005/go-teams-notify/v2"
 	"github.com/atc0005/go-teams-notify/v2/adaptivecard"
 
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
 	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
@@ -125,7 +126,8 @@ func (c *Notifier) hostname() string {
 		return c.Hostname
 	}
 
-	name, _ := os.Hostname()
+	name, err := os.Hostname()
+	errlog.Warn(context.Background(), "Hostname", err)
 
 	return name
 }

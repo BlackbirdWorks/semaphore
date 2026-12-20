@@ -65,7 +65,8 @@ func isMalformed(err error) bool {
 		return false
 	}
 
-	_, isReply := valkeyerr.Reply(err)
+	serverReply, isReply := valkeyerr.Reply(err)
+	isReply = isReply && serverReply != nil
 
 	return !isReply && !isTransportErr(err)
 }
@@ -78,7 +79,8 @@ func isTransportErr(err error) bool {
 
 // classify gives the class of an error of the call by the rule of [segmentcall.Classify].
 func (r *result) classify(ctx, callCtx context.Context, err error) Class {
-	_, isReply := valkeyerr.Reply(err)
+	serverReply, isReply := valkeyerr.Reply(err)
+	isReply = isReply && serverReply != nil
 
 	// the socket reports the deadline of the caller at that instant at the earliest: an error before it (the timeout of
 	// the connection, which can be shorter) is the store's, however the deadlines are ordered
@@ -321,8 +323,8 @@ func connectionFailed(replies []reply) bool {
 			return false
 		}
 
-		_, answered := valkeyerr.Reply(rep.err)
+		serverReply, answered := valkeyerr.Reply(rep.err)
 
-		return !answered
+		return !(answered && serverReply != nil)
 	})
 }
