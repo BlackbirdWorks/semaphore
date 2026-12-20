@@ -88,7 +88,7 @@ func TestStore_Apply_renewsBeforeEveryChunk(t *testing.T) {
 			assert.Equal(
 				t,
 				tt.wantUpdates,
-				countOf(env, "UpdateItem"),
+				countOf(env, opUpdate),
 				"the lock, then one renewal right before each request",
 			)
 			assert.Equal(t, tt.wantBatchWrites, countOf(env, "BatchWriteItem"))
@@ -96,7 +96,8 @@ func TestStore_Apply_renewsBeforeEveryChunk(t *testing.T) {
 	}
 }
 
-// TestStore_Apply_lockTakenBetweenChunks: another writer takes the lock after the first chunk: no further chunk is sent.
+// TestStore_Apply_lockTakenBetweenChunks: another writer takes the lock after the first chunk: no further chunk is
+// sent.
 func TestStore_Apply_lockTakenBetweenChunks(t *testing.T) {
 	t.Parallel()
 
@@ -108,7 +109,7 @@ func TestStore_Apply_lockTakenBetweenChunks(t *testing.T) {
 	require.True(t, held)
 
 	env.fake.before = func(op string, nth int) error {
-		if op == "UpdateItem" && nth == 2 { // 0: the lock, 1: the renewal before chunk one, 2: before chunk two
+		if op == opUpdate && nth == 2 { // 0: the lock, 1: the renewal before chunk one, 2: before chunk two
 			item := env.fake.items[dynamoproto.MetaPK(segKeys)+"\x00"+dynamoproto.SKMeta]
 			item[dynamoproto.AttrLockOwner] = str(ownerB)
 		}
@@ -134,13 +135,13 @@ func TestWriter_sizeRule(t *testing.T) {
 	fits := (dynamoproto.MaxItemBytes - 1024 - overhead) / 20 // the most 20-byte ids that the estimate accepts
 
 	tests := []struct {
+		wantErr     error
 		call        func(t *testing.T, env *unit) error
 		name        string
-		wantErr     error
-		wantNoErr   bool
 		wantMembers int
-		wantPartial bool
 		wantVersion int64
+		wantNoErr   bool
+		wantPartial bool
 	}{
 		{
 			name: "a list that fits only after its removes is accepted",
@@ -152,7 +153,7 @@ func TestWriter_sizeRule(t *testing.T) {
 
 				_, err = env.writer(t).Set(instantCtx(t), segSet, idsOfLen(1500, 19000)) // 1,500 out, 1,500 in
 
-				return err
+				return wrapErr("set", err)
 			},
 			wantNoErr: true, wantMembers: 19000, wantVersion: 2,
 		},
@@ -163,7 +164,7 @@ func TestWriter_sizeRule(t *testing.T) {
 
 				_, err := env.writer(t).Set(instantCtx(t), segSet, idsOfLen(0, 40000))
 
-				return err
+				return wrapErr("set", err)
 			},
 			wantErr: dynamoproto.ErrSetTooLarge, wantMembers: 0, wantVersion: 0,
 		},
@@ -174,7 +175,7 @@ func TestWriter_sizeRule(t *testing.T) {
 
 				_, err := env.writer(t).Set(instantCtx(t), segSet, idsOfLen(0, fits))
 
-				return err
+				return wrapErr("set", err)
 			},
 			wantNoErr: true, wantMembers: fits, wantVersion: 1,
 		},
@@ -185,7 +186,7 @@ func TestWriter_sizeRule(t *testing.T) {
 
 				_, err := env.writer(t).Set(instantCtx(t), segSet, idsOfLen(0, fits+1))
 
-				return err
+				return wrapErr("set", err)
 			},
 			wantErr: dynamoproto.ErrSetTooLarge, wantMembers: 0, wantVersion: 0,
 		},
@@ -196,7 +197,7 @@ func TestWriter_sizeRule(t *testing.T) {
 
 				_, err := env.writer(t).Add(instantCtx(t), segSet, idsOfLen(0, 40000))
 
-				return err
+				return wrapErr("add", err)
 			},
 			wantErr: dynamoproto.ErrSetTooLarge, wantMembers: 0, wantVersion: 0,
 		},
@@ -210,7 +211,7 @@ func TestWriter_sizeRule(t *testing.T) {
 
 				_, err = env.writer(t).Add(instantCtx(t), segSet, idsOfLen(10000, 40000))
 
-				return err
+				return wrapErr("add", err)
 			},
 			wantErr: dynamoproto.ErrSetTooLarge, wantMembers: 10000, wantVersion: 1,
 		},
@@ -222,7 +223,7 @@ func TestWriter_sizeRule(t *testing.T) {
 				_, err := env.writer(t, segments.WithBatchSize(16000), segments.WithConcurrency(1)).AddFrom(
 					instantCtx(t), segSet, list(idsOfLen(0, 40000)))
 
-				return err
+				return wrapErr("addfrom", err)
 			},
 			wantErr: dynamoproto.ErrSetTooLarge, wantPartial: true, wantMembers: 16000, wantVersion: 1,
 		},
@@ -263,9 +264,9 @@ func TestWriter_indexedIDLimit(t *testing.T) {
 	long := strings.Repeat("x", dynamoproto.MaxIndexedIDBytes+1)
 
 	tests := []struct {
+		wantErr     error
 		name        string
 		segment     string
-		wantErr     error
 		wantMembers int
 	}{
 		{name: "keys refuses", segment: segKeys, wantErr: dynamoproto.ErrIDTooLong, wantMembers: 0},
@@ -280,8 +281,16 @@ func TestWriter_indexedIDLimit(t *testing.T) {
 			writer := env.writer(t, segments.WithMaxIDBytes(dynamoproto.MaxIDBytes))
 
 			for _, call := range []func() error{
-				func() error { _, err := writer.Set(instantCtx(t), tt.segment, []string{"ok", long}); return err },
-				func() error { _, err := writer.Add(instantCtx(t), tt.segment, []string{long}); return err },
+				func() error {
+					_, err := writer.Set(instantCtx(t), tt.segment, []string{"ok", long})
+
+					return wrapErr("set", err)
+				},
+				func() error {
+					_, err := writer.Add(instantCtx(t), tt.segment, []string{long})
+
+					return wrapErr("add", err)
+				},
 			} {
 				err := call()
 				if tt.wantErr == nil {
@@ -291,7 +300,7 @@ func TestWriter_indexedIDLimit(t *testing.T) {
 				}
 
 				require.ErrorIs(t, err, tt.wantErr)
-				assert.NotErrorIs(t, err, segments.ErrPartial)
+				require.NotErrorIs(t, err, segments.ErrPartial)
 			}
 
 			assert.Zero(t, countOf(env, "BatchWriteItem")*btoi(tt.wantErr != nil), "nothing was sent")
@@ -316,15 +325,15 @@ func TestStore_sizeMessages(t *testing.T) {
 	api := func(code, message string) error { return &smithy.GenericAPIError{Code: code, Message: message} }
 
 	tests := []struct {
+		fail     error
 		name     string
 		op       string
-		fail     error
 		wantBig  bool
 		viaApply bool
 	}{
 		{
 			name:     "update phrase",
-			op:       "TransactWriteItems",
+			op:       opTransact,
 			viaApply: true,
 			fail: api(
 				"ValidationException",
@@ -333,22 +342,22 @@ func TestStore_sizeMessages(t *testing.T) {
 			wantBig: true,
 		},
 		{
-			name: "put phrase", op: "TransactWriteItems", viaApply: true,
+			name: "put phrase", op: opTransact, viaApply: true,
 			fail: api("ValidationException", "Item size has exceeded the maximum allowed size"), wantBig: true,
 		},
 		{
 			name:     "other validation",
-			op:       "TransactWriteItems",
+			op:       opTransact,
 			viaApply: true,
 			fail:     api("ValidationException", "bad expression"),
 		},
 		{
-			name: "phrase on another type", op: "TransactWriteItems", viaApply: true,
+			name: "phrase on another type", op: opTransact, viaApply: true,
 			fail: api("InternalServerError", "Item size has exceeded the maximum allowed size"),
 		},
 		{
 			name:    "transaction item validation",
-			op:      "TransactWriteItems",
+			op:      opTransact,
 			wantBig: true,
 			fail: &types.TransactionCanceledException{
 				CancellationReasons: []types.CancellationReason{
@@ -373,7 +382,7 @@ func TestStore_sizeMessages(t *testing.T) {
 			require.NoError(t, err)
 			require.True(t, held)
 
-			env.fake.before = func(op string, nth int) error {
+			env.fake.before = func(op string, _ int) error {
 				if op == tt.op {
 					return tt.fail
 				}
@@ -404,7 +413,7 @@ func TestWriter_replaceLockTakenOver(t *testing.T) {
 
 	env := newUnit(t)
 	env.fake.before = func(op string, _ int) error {
-		if op == "TransactWriteItems" {
+		if op == opTransact {
 			item := env.fake.items[dynamoproto.MetaPK(segSet)+"\x00"+dynamoproto.SKMeta]
 			item[dynamoproto.AttrLockOwner] = str(ownerB)
 			item[dynamoproto.AttrLockExp] = numberOf(clock.Now().UnixMilli() + 60_000)
@@ -429,7 +438,7 @@ func TestWriter_lostLockLeavesTheNewHoldersRecord(t *testing.T) {
 	writer := env.writer(t, segments.WithBatchSize(1), segments.WithConcurrency(1))
 
 	env.fake.before = func(op string, nth int) error {
-		if op == "UpdateItem" && nth == 3 {
+		if op == opUpdate && nth == 3 {
 			item := env.fake.items[dynamoproto.MetaPK(segKeys)+"\x00"+dynamoproto.SKMeta]
 			item[dynamoproto.AttrLockOwner] = str(ownerB)
 			item[dynamoproto.AttrLockExp] = numberOf(clock.Now().UnixMilli() + 60_000)
@@ -478,6 +487,7 @@ func TestWriter_streamingKeepsTheLock(t *testing.T) {
 
 			if d < time.Minute {
 				ticks <- time.Time{}
+
 				ticks <- time.Time{}
 			}
 		}
@@ -512,6 +522,7 @@ func TestWriter_streamingKeepsTheLock(t *testing.T) {
 		}
 
 		_, err = writer.AddFrom(driven, segKeys, stream(stall))
+
 		require.True(t, took)
 		require.ErrorIs(t, err, segments.ErrLockLost)
 	})

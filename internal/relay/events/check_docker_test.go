@@ -107,9 +107,12 @@ func TestDocker_ValkeyExporter_StartupCheckAndStateLines(t *testing.T) {
 				kind = tt.kind
 			}
 
+			// a failed handshake ends the check at once, so a generous connect timeout (it sets the bound of the check)
+			// costs nothing, and a runner that is busy with the heavy tests of this package cannot turn the TLS
+			// failure into a timeout of the bound
 			tlsText := ""
 			if tt.tls {
-				tlsText = ", tls: {enable: true}"
+				tlsText = ", tls: {enable: true}, timeouts: {connect: 1m}"
 			}
 
 			cfg, opts := parseDoc(t, fmt.Sprintf(`version: 2

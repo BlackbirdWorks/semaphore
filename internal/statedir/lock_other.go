@@ -6,7 +6,8 @@ import (
 	"os"
 )
 
-// hasFileLock is false here: there is no lock (golang.org/x/sys is not a direct dependency, and the lock is not worth one).
+// hasFileLock is false here: there is no lock (golang.org/x/sys is not a direct dependency, and the lock is not
+// worth one).
 const hasFileLock = false
 
 // unlinkWhileLocked is false here: an open file cannot be removed, so the lock file is closed first (and there is no

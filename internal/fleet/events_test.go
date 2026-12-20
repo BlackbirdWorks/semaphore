@@ -33,6 +33,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/poller"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
@@ -285,16 +286,15 @@ func (d *eventDriver) pace(ctx context.Context) {
 		return
 	}
 
-	// Test waits for d.ready on a fixed paceTick; it polls no flag source, so pkgs/poller.Run (jitter, backoff) is
-	// not wanted.
-	ticker := time.NewTicker(paceTick) //nolint:forbidigo // reason in the comment above
-	defer ticker.Stop()
+	// Test waits for d.ready on a fixed paceTick.
+	ticks, stopTicks := poller.NewTicker(paceTick)
+	defer stopTicks()
 
 	for !d.ready() {
 		select {
 		case <-ctx.Done():
 			return
-		case <-ticker.C:
+		case <-ticks:
 		}
 	}
 }

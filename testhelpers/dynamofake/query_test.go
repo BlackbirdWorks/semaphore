@@ -18,6 +18,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/testhelpers/dynamofake"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
 const (
@@ -583,8 +584,7 @@ func TestServer_Date(t *testing.T) {
 
 		req.Header.Set("X-Amz-Target", scanTarget)
 
-		// The request goes to a local server on loopback, so the timeouts of pkgs/httpclient add nothing.
-		resp, err := http.DefaultClient.Do(req) //nolint:forbidigo // reason in the comment above
+		resp, err := testclient.New(t).Do(req)
 		require.NoError(t, err)
 
 		defer func() { _ = resp.Body.Close() }()

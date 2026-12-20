@@ -12,6 +12,8 @@ import (
 	"runtime/pprof"
 	"strings"
 	"time"
+
+	"github.com/blackbirdworks/semaphore/pkgs/poller"
 )
 
 // Bound is how long a goroutine that is winding down is given to end. It only matters when there is a leak.
@@ -29,10 +31,9 @@ func Wait(bound time.Duration, match func(stack string) bool) []string {
 	deadline := time.NewTimer(bound)
 	defer deadline.Stop()
 
-	// Test helper that re-checks goroutine stacks every pollEvery until its own deadline timer fires; there is no
-	// source to poll, so pkgs/poller.Run adds nothing.
-	tick := time.NewTicker(pollEvery) //nolint:forbidigo // reason in the comment above
-	defer tick.Stop()
+	// Test helper that re-checks goroutine stacks every pollEvery until its own deadline timer fires.
+	ticks, stopTicks := poller.NewTicker(pollEvery)
+	defer stopTicks()
 
 	for {
 		left := Matching(match)
@@ -43,7 +44,7 @@ func Wait(bound time.Duration, match func(stack string) bool) []string {
 		select {
 		case <-deadline.C:
 			return Matching(match)
-		case <-tick.C:
+		case <-ticks:
 		}
 	}
 }

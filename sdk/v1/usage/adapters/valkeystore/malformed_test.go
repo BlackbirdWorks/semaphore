@@ -41,7 +41,7 @@ func storeOn(t *testing.T, reply, prefix string) *valkeystore.Store {
 func calls(t *testing.T) map[string]func(s *valkeystore.Store, keys []string) error {
 	t.Helper()
 
-	moment := day(nowDay-1, 9)
+	moment := yesterday(9)
 
 	return map[string]func(s *valkeystore.Store, keys []string) error{
 		callCounts: func(s *valkeystore.Store, keys []string) error {

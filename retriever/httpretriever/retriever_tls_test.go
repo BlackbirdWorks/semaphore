@@ -8,6 +8,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"errors"
 	"io/fs"
 	"log/slog"
 	"math/big"
@@ -137,11 +138,13 @@ func tlsServer(tb testing.TB, server, clientCA *certificate) (*httptest.Server, 
 	return srv, seen
 }
 
+var errUnsupportedTransportCalled = errors.New("the retriever refuses this transport: it is never called")
+
 // unsupportedTransport is a RoundTripper that is not a [http.Transport].
 type unsupportedTransport struct{}
 
 func (unsupportedTransport) RoundTrip(*http.Request) (*http.Response, error) {
-	return nil, nil //nolint:nilnil // never called: the retriever refuses the transport
+	return nil, errUnsupportedTransportCalled
 }
 
 func TestRetriever_TLS(t *testing.T) {

@@ -27,6 +27,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/dynamokey"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storetest"
 	"github.com/blackbirdworks/semaphore/testhelpers/gopherstack"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
 // emulatorEnv is a fresh table of the shared gopherstack emulator in the single table layout, written with the real
@@ -52,8 +53,7 @@ func newEmulatorEnvWith(t *testing.T, index bool) *emulatorEnv {
 
 	srv := gopherstack.Connect(t)
 	cfg := srv.MustAwsConfig(t)
-	// The spy forwards to the stock transport and only calls the local emulator, so no timeout is needed.
-	spy := &spyTransport{next: http.DefaultTransport} //nolint:forbidigo // reason in the comment above
+	spy := &spyTransport{next: testclient.New(t).Transport}
 
 	env := &emulatorEnv{
 		admin: dynamodb.NewFromConfig(cfg),
@@ -496,4 +496,12 @@ func TestEmulator_IndexMissing(t *testing.T) {
 	assert.Equal(t, map[string]string{"a": "dos"}, flags, "the change is served at the next pass")
 	assert.True(t, adapter.Stats().DeltaUnavailable)
 	assert.Equal(t, deltaset.ReasonDeltaUnavailable, adapter.Stats().LastFullReason)
+}
+
+// setFixedDate stamps every answer from now on with this Date, unless setDates gives one.
+func (s *spyTransport) setFixedDate(at time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.fixed = at
 }
