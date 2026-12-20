@@ -20,6 +20,7 @@ import (
 const (
 	// child32Test is the test of inprocess_compat_386_test.go that the 32-bit build runs.
 	child32Test    = "TestCompat32BitChild"
+	valueHit       = "hit" // the variation of a rule that matches in the compatibility flags
 	child32Timeout = 8 * time.Minute
 )
 
@@ -99,37 +100,71 @@ func testCompatAgreesWithRemote(t *testing.T, env extrasEnv) {
 	}
 
 	tests := make([]compatRow, 0, 40)
-	tests = append(tests,
-		same(kindString, "extras_string", nil, compatAnswer{Value: "compat-ready", Reason: openfeature.StaticReason}))
+	tests = append(
+		tests,
+		same(kindString, "extras_string", nil, compatAnswer{Value: "compat-ready", Reason: openfeature.StaticReason}),
+		// a number inside an object or an array is a float on every path, so the flag is served as it is
+		same(
+			kindObject, "compat_object_nested", nil,
+			compatAnswer{Value: nestedWant(), Reason: openfeature.StaticReason},
+		),
+	)
 
 	for _, row := range numberRows() {
 		attr := map[string]any{attrNumber: row.value}
 		// the next number that a float64 holds: above 2^53 the number after it is not representable
 		next := map[string]any{attrNumber: row.value + 1 + row.value>>53}
 
+		// a flag with an integer outside the 32-bit range (a variation, or a literal of a query) is refused per flag:
+		// the in-process provider answers the code default with the reason DISABLED (#784 item 10); the float
+		// 2^53 + 0.5 has no fraction left in a float64, so that row is refused too
+		wide := row.value >= 1<<31
+		wideFloat := row.value >= 1<<53
+
+		both := func(kind, flag string, attrs map[string]any, want compatAnswer, refuses bool) compatRow {
+			if !refuses {
+				return same(kind, flag, attrs, want)
+			}
+
+			return compatRow{
+				name: flag, kind: kind, flag: flag, attrs: attrs, wantRemote: want, wantProc: refusedAnswer(kind),
+			}
+		}
+
 		tests = append(
 			tests,
-			same(
-				kindInt,
-				"compat_int_"+row.tag,
-				attr,
-				compatAnswer{Value: row.value, Reason: openfeature.StaticReason},
-			),
-			same(kindFloat, "compat_float_"+row.tag, attr,
-				compatAnswer{Value: float64(row.value) + 0.5, Reason: openfeature.StaticReason}),
-			same(kindString, "compat_eq_"+row.tag, attr,
-				compatAnswer{Value: "hit", Reason: openfeature.TargetingMatchReason}),
-			same(kindString, "compat_gt_"+row.tag, next,
-				compatAnswer{Value: "hit", Reason: openfeature.TargetingMatchReason}),
-			// the same value; the reason of a default rule that follows targeting rules is the one the remote path
-			// documents (TARGETING_MATCH, OFREP) in one and the one of the evaluator (DEFAULT) in the other
-			compatRow{
-				name: "compat_gt_" + row.tag + " no match", kind: kindString, flag: "compat_gt_" + row.tag, attrs: attr,
-				wantRemote: compatAnswer{Value: "miss", Reason: openfeature.TargetingMatchReason},
-				wantProc:   compatAnswer{Value: "miss", Reason: openfeature.DefaultReason},
-			},
+			both(kindInt, "compat_int_"+row.tag, attr,
+				compatAnswer{Value: row.value, Reason: openfeature.StaticReason}, wide),
+			both(kindFloat, "compat_float_"+row.tag, attr,
+				compatAnswer{Value: float64(row.value) + 0.5, Reason: openfeature.StaticReason}, wideFloat),
+			both(kindString, "compat_eq_"+row.tag, attr,
+				compatAnswer{Value: valueHit, Reason: openfeature.TargetingMatchReason}, wide),
+			both(kindString, "compat_gt_"+row.tag, next,
+				compatAnswer{Value: valueHit, Reason: openfeature.TargetingMatchReason}, wide),
 		)
+
+		// the same value; the reason of a default rule that follows targeting rules is the one the remote path
+		// documents (TARGETING_MATCH, OFREP) in one and the one of the evaluator (DEFAULT) in the other
+		noMatch := compatRow{
+			name: "compat_gt_" + row.tag + " no match", kind: kindString, flag: "compat_gt_" + row.tag, attrs: attr,
+			wantRemote: compatAnswer{Value: "miss", Reason: openfeature.TargetingMatchReason},
+			wantProc:   compatAnswer{Value: "miss", Reason: openfeature.DefaultReason},
+		}
+		if wide {
+			noMatch.wantProc = refusedAnswer(kindString)
+		}
+
+		tests = append(tests, noMatch)
 	}
+
+	// JSON Logic arithmetic on narrow literals whose result is wide, compared with a wide attribute: both sides do
+	// the arithmetic on float64, so the flag is served and the answers are the same
+	tests = append(tests,
+		same(kindString, "compat_logic_mult", map[string]any{attrNumber: int64(10_000_000_000)},
+			compatAnswer{Value: valueHit, Reason: openfeature.TargetingMatchReason}),
+		same(kindString, "compat_logic_sum", map[string]any{attrNumber: int64(4_000_000_000)},
+			compatAnswer{Value: valueHit, Reason: openfeature.TargetingMatchReason}),
+	)
 
 	vip := map[string]any{attrTier: tierVIP}
 	tests = append(tests,

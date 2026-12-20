@@ -75,7 +75,13 @@ func (*InternalFlag) InProcessForm() (*InternalFlag, bool) { return nil, false }
 // The configuration body and the change notice both call it, so the two cannot differ. The flag it is called on is not
 // changed.
 func (f *InternalFlag) ServedRefused(kind SegmentKind) *InternalFlag {
-	return f.WithDefaultTracking().RefusedInProcess(kind.Refusal())
+	return f.ServedRefusedFor(kind.Refusal())
+}
+
+// ServedRefusedFor is [InternalFlag.ServedRefused] for any reason: the configuration route and the change notice serve
+// a flag refused for a number outside the 32-bit range (see [InternalFlag.WideNumberRefusal]) the same way.
+func (f *InternalFlag) ServedRefusedFor(reason string) *InternalFlag {
+	return f.WithDefaultTracking().RefusedInProcess(reason)
 }
 
 // WithDefaultTracking returns the flag with the tracking of events on when the flag does not say whether it tracks
