@@ -12,7 +12,6 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
-	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
@@ -288,7 +287,7 @@ func Dial(redisOpts *redis.UniversalOptions, opts *Options) (*Provider, error) {
 
 	prov, err := New(client, &own)
 	if err != nil {
-		errlog.Warn(context.Background(), "Close", client.Close())
+		_ = client.Close()
 
 		return nil, err
 	}

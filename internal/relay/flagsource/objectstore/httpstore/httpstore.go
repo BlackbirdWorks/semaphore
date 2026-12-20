@@ -18,7 +18,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
@@ -233,7 +232,7 @@ type unauthorizedError struct{}
 
 // Format implements [fmt.Formatter]: every verb prints the count and never a value.
 func (h HTTPHeaders) Format(f fmt.State, _ rune) {
-	errlog.Debug(context.Background(), "Write", errlog.Err(f.Write([]byte("HTTPHeaders{"+strconv.Itoa(len(h))+" "+headersRedacted+"}"))))
+	_, _ = f.Write([]byte("HTTPHeaders{" + strconv.Itoa(len(h)) + " " + headersRedacted + "}"))
 }
 
 // MarshalJSON implements [json.Marshaler]: a value is never written.
@@ -441,7 +440,7 @@ func positiveOr(value, fallback time.Duration) time.Duration {
 
 // Format implements [fmt.Formatter]: the store prints its origin and base path, never a header.
 func (s *Store) Format(f fmt.State, _ rune) {
-	errlog.Debug(context.Background(), "Write", errlog.Err(f.Write([]byte("HTTPStore{"+s.origin+s.base+"}"))))
+	_, _ = f.Write([]byte("HTTPStore{" + s.origin + s.base + "}"))
 }
 
 // CloseIdleConnections closes the idle connections of the pool.
@@ -733,7 +732,7 @@ func (s *Store) fetch(httpReq *http.Request, held string, limit int64) (objectst
 
 	defer func() {
 		httpclient.Drain(resp.Body)
-		errlog.Warn(context.Background(), "Close", resp.Body.Close())
+		_ = resp.Body.Close()
 	}()
 
 	return s.answer(resp, movedMark(httpReq, resp), held, conditional, limit)

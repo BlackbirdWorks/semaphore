@@ -52,7 +52,8 @@ func (w *Writer) setHeld(
 		return r.rep, err
 	}
 
-	defer func() { errlog.Warn(ctx, "unlock", r.unlock(ctx)) }() // also when the source panics: the lock does not stay until its ttl
+	// also when the source panics: the lock does not stay until its ttl
+	defer func() { errlog.Warn(ctx, "unlock", r.unlock(ctx)) }()
 
 	err = r.execute(ctx, src)
 

@@ -1,15 +1,12 @@
 package secret
 
 import (
-	"context"
 	"encoding"
 	"fmt"
 	"io"
 	"log/slog"
 	"reflect"
 	"strconv"
-
-	"github.com/blackbirdworks/semaphore/internal/errlog"
 )
 
 // Redacted is the marker that a [Default] sealed value prints instead of its content.
@@ -87,7 +84,7 @@ func (Sealed[T, M]) text() string {
 
 // Format implements [fmt.Formatter]: every verb prints the marker.
 func (s Sealed[T, M]) Format(state fmt.State, _ rune) {
-	errlog.Debug(context.Background(), "WriteString", errlog.Err(io.WriteString(state, s.text())))
+	_, _ = io.WriteString(state, s.text())
 }
 
 // String implements [fmt.Stringer].

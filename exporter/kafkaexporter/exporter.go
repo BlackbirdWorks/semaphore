@@ -15,7 +15,6 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/blackbirdworks/semaphore/exporter"
-	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
@@ -342,7 +341,7 @@ func (e *Exporter) dialProducer(call *dialCall, addresses []string, config *sara
 
 		sender, ok = producer.(sarama.SyncProducerContext)
 		if !ok {
-			errlog.Warn(context.Background(), "Close", producer.Close())
+			_ = producer.Close()
 
 			err = errNoContext
 		}
@@ -361,7 +360,7 @@ func (e *Exporter) dialProducer(call *dialCall, addresses []string, config *sara
 	close(call.done)
 
 	if err == nil && closed {
-		errlog.Warn(context.Background(), "Close", producer.Close())
+		_ = producer.Close()
 
 		return ErrClosed
 	}

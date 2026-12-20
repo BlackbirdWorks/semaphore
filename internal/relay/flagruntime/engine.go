@@ -397,9 +397,17 @@ func (e *Engine) Run(ctx context.Context) {
 		case out <- head:
 			e.delivered(ctx, front)
 		case <-e.sched.wake:
-			errlog.Debug(ctx, "panicguard.Call", panicguard.Call(ctx, "take scheduled changes", func() { e.takeScheduled(ctx) }))
+			errlog.Debug(
+				ctx,
+				"panicguard.Call",
+				panicguard.Call(ctx, "take scheduled changes", func() { e.takeScheduled(ctx) }),
+			)
 		case <-e.resnap:
-			errlog.Debug(ctx, "panicguard.Call", panicguard.Call(ctx, "build the flag sets of the changed snapshots", func() { e.snapshotRound(ctx) }))
+			errlog.Debug(
+				ctx,
+				"panicguard.Call",
+				panicguard.Call(ctx, "build the flag sets of the changed snapshots", func() { e.snapshotRound(ctx) }),
+			)
 		}
 	}
 }
@@ -423,7 +431,11 @@ func (e *Engine) guardedRound(ctx context.Context, content *Content, cfg *bootst
 	e.roundRejected = &rej
 
 	// the finish itself runs under a guard: a hook that panics there must not end the loop either
-	errlog.Debug(ctx, "panicguard.Call", panicguard.Call(ctx, "end of the reconcile round", func() { e.finish(ctx, []Reload{rej}, nil, 0) }))
+	errlog.Debug(
+		ctx,
+		"panicguard.Call",
+		panicguard.Call(ctx, "end of the reconcile round", func() { e.finish(ctx, []Reload{rej}, nil, 0) }),
+	)
 }
 
 // delivered takes a change that was handed to the consumer out of the queue.
@@ -579,7 +591,11 @@ func (e *Engine) swap(ctx context.Context, plan *contentPlan, boot *bootPlan) (*
 	}))
 
 	if e.hooks.AfterSwap != nil {
-		errlog.Debug(ctx, "panicguard.Call", panicguard.Call(ctx, "after swap hook", func() { e.hooks.AfterSwap(ctx, candidate) }))
+		errlog.Debug(
+			ctx,
+			"panicguard.Call",
+			panicguard.Call(ctx, "after swap hook", func() { e.hooks.AfterSwap(ctx, candidate) }),
+		)
 	}
 
 	events := 0
@@ -924,7 +940,11 @@ func validateObject(name string, obj *Object) error {
 // waiting (see [RoundResult.Events]).
 func (e *Engine) enqueue(ctx context.Context, built *Built, next *Runtime) (int, reloadStats) {
 	// the steps that fell in the window of this round go first: the change of the swap merges into them
-	errlog.Debug(ctx, "panicguard.Call", panicguard.Call(ctx, "take scheduled changes", func() { e.takeScheduled(ctx) }))
+	errlog.Debug(
+		ctx,
+		"panicguard.Call",
+		panicguard.Call(ctx, "take scheduled changes", func() { e.takeScheduled(ctx) }),
+	)
 
 	queuedEvents := 0
 

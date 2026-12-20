@@ -530,7 +530,7 @@ func (s *Store) writeAtomic(name string, content []byte) error {
 	}
 
 	if err != nil {
-		errlog.Warn(context.Background(), "Remove", s.root.Remove(tmp))
+		_ = s.root.Remove(tmp)
 
 		return fmt.Errorf("statedir: write %s: %w", path.Base(name), err)
 	}
@@ -625,7 +625,7 @@ func (s *Store) collect(keep []object) {
 	}
 
 	if removed {
-		errlog.Warn(context.Background(), "SyncDir", s.root.SyncDir(objectsDir))
+		_ = s.root.SyncDir(objectsDir)
 	}
 }
 

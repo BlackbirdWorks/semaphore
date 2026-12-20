@@ -586,11 +586,23 @@ func (m *managed) startClose(ctx context.Context) {
 			// process: the steps after it still run and the channel of the instance is still closed
 			guarded := logctx.With(ctx, m.logger)
 
-			errlog.Debug(ctx, "panicguard.Call", panicguard.Call(guarded, "close the exporter instance: stop", func() { m.stopManager(drain) }))
-			errlog.Debug(ctx, "panicguard.Call", panicguard.Call(guarded, "close the exporter instance: release", func() {
-				m.release(context.WithoutCancel(ctx))
-			}))
-			errlog.Debug(ctx, "panicguard.Call", panicguard.Call(guarded, "close the exporter instance: finalize", m.finalize))
+			errlog.Debug(
+				ctx,
+				"panicguard.Call",
+				panicguard.Call(guarded, "close the exporter instance: stop", func() { m.stopManager(drain) }),
+			)
+			errlog.Debug(
+				ctx,
+				"panicguard.Call",
+				panicguard.Call(guarded, "close the exporter instance: release", func() {
+					m.release(context.WithoutCancel(ctx))
+				}),
+			)
+			errlog.Debug(
+				ctx,
+				"panicguard.Call",
+				panicguard.Call(guarded, "close the exporter instance: finalize", m.finalize),
+			)
 		}()
 	})
 }

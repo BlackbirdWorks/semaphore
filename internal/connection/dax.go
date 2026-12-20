@@ -16,7 +16,6 @@ import (
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/trace"
 
-	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 	"github.com/blackbirdworks/semaphore/pkgs/retryread"
 	reltracing "github.com/blackbirdworks/semaphore/pkgs/tracing"
@@ -246,7 +245,7 @@ func (c *DAXClient) attach(inner DAXBackend, err error) {
 	close(c.ready)
 
 	if closed && inner != nil {
-		errlog.Warn(context.Background(), "Close", inner.Close())
+		_ = inner.Close()
 	}
 }
 

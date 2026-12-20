@@ -1,7 +1,6 @@
 package bootstrap
 
 import (
-	"context"
 	"encoding/base64"
 	jsonv2 "encoding/json/v2"
 	"fmt"
@@ -11,7 +10,6 @@ import (
 	"github.com/invopop/jsonschema"
 	"gopkg.in/yaml.v3"
 
-	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/secret"
 )
@@ -162,7 +160,7 @@ func (Secret) GoString() string { return RedactedValue }
 
 // Format implements [fmt.Formatter] so that no verb prints the content.
 func (Secret) Format(f fmt.State, _ rune) {
-	errlog.Debug(context.Background(), "Write", errlog.Err(f.Write([]byte(RedactedValue))))
+	_, _ = f.Write([]byte(RedactedValue))
 }
 
 // LogValue implements [slog.LogValuer].

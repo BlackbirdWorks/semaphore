@@ -11,7 +11,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
 )
 
@@ -928,7 +927,7 @@ func (e *memoryEventStore[T]) periodicCleanQueue() {
 
 	cfg := &poller.Config{Ticks: ticks, Wake: e.stopPeriodicCleaning}
 
-	errlog.Warn(context.Background(), "Run", poller.Run(context.Background(), cfg, func(context.Context) error {
+	_ = poller.Run(context.Background(), cfg, func(context.Context) error {
 		select {
 		case <-e.stopPeriodicCleaning:
 			return poller.ErrStop
@@ -938,7 +937,7 @@ func (e *memoryEventStore[T]) periodicCleanQueue() {
 		e.purgeQueue()
 
 		return nil
-	}))
+	})
 }
 
 // Stop is closing the Event store and stop the periodic cleaning; it returns when that goroutine ended.

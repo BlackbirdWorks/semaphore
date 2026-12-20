@@ -13,7 +13,6 @@ import (
 	"github.com/redis/go-redis/extra/redisotel/v9"
 	"github.com/redis/go-redis/v9"
 
-	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore"
@@ -374,7 +373,7 @@ func dial(
 
 		err = client.Ping(ctx).Err()
 		if err != nil && (!serverReplied(err) || conn.Sentinel.IsSet() && joinedFailure(err)) {
-			errlog.Warn(context.Background(), "Close", client.Close())
+			_ = client.Close()
 
 			_, secretErr := ResolvePasswords(conn, secrets)
 			if secretErr != nil {
@@ -451,7 +450,7 @@ func instrument(opts *redis.UniversalOptions, providers tracing.Providers) (*Cli
 	if providers.Enabled() {
 		err := redisotel.InstrumentTracing(client.UniversalClient, redisTracing(providers)...)
 		if err != nil {
-			errlog.Warn(context.Background(), "Close", client.Close())
+			_ = client.Close()
 
 			return nil, fmt.Errorf("instrument the redis client: %w", err)
 		}

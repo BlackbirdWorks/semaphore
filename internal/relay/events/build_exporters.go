@@ -27,7 +27,6 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter/s3exporterv2"
 	"github.com/blackbirdworks/semaphore/exporter/sqsexporter"
 	"github.com/blackbirdworks/semaphore/exporter/webhookexporter"
-	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/pkgs/googlecreds"
 	"github.com/blackbirdworks/semaphore/pkgs/secret"
@@ -353,7 +352,7 @@ func (d *ExporterDef) GoString() string { return d.String() }
 
 // Format implements [fmt.Formatter] so that no verb prints the exporter or its configuration.
 func (d *ExporterDef) Format(f fmt.State, _ rune) {
-	errlog.Debug(context.Background(), "Write", errlog.Err(f.Write([]byte(d.String()))))
+	_, _ = f.Write([]byte(d.String()))
 }
 
 // LogValue implements [slog.LogValuer].

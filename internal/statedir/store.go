@@ -197,7 +197,7 @@ func openRoot(fsys FS, dir string) (Root, error) { //nolint:ireturn // the FS se
 	for _, name := range []string{versionFile, lockFile, snapshotFile, legacyStateFile, objectsDir} {
 		info, statErr := root.Lstat(name)
 		if statErr == nil && info.Mode()&(fs.ModeSymlink|fs.ModeIrregular) != 0 {
-			errlog.Warn(context.Background(), "Close", root.Close())
+			_ = root.Close()
 
 			return nil, fmt.Errorf("%w: %s is a symbolic link", ErrUnsafe, name)
 		}

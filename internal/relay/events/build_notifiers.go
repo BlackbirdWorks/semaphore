@@ -8,7 +8,6 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/notifier/discordnotifier"
@@ -172,7 +171,7 @@ func (d NotifierDef) GoString() string { return d.String() }
 
 // Format implements [fmt.Formatter] so that no verb prints the notifier.
 func (d NotifierDef) Format(f fmt.State, _ rune) {
-	errlog.Debug(context.Background(), "Write", errlog.Err(f.Write([]byte(d.String()))))
+	_, _ = f.Write([]byte(d.String()))
 }
 
 // LogValue implements [slog.LogValuer].

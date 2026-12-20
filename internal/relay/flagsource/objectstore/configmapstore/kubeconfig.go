@@ -1,7 +1,6 @@
 package configmapstore
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -15,7 +14,6 @@ import (
 	"k8s.io/client-go/tools/clientcmd"
 	"k8s.io/client-go/tools/clientcmd/api"
 
-	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 )
@@ -63,7 +61,7 @@ func (c *Config) fromKubeconfig() (*rest.Config, string, error) {
 		return nil, "", fmt.Errorf("%w: %s", ErrKubeconfigUnreadable, c.Kubeconfig)
 	}
 
-	errlog.Warn(context.Background(), "Close", file.Close())
+	_ = file.Close()
 
 	rules := &clientcmd.ClientConfigLoadingRules{ExplicitPath: c.Kubeconfig}
 

@@ -234,8 +234,7 @@ func (c *Notifier) hostname() string {
 		return c.Hostname
 	}
 
-	name, err := os.Hostname()
-	errlog.Warn(context.Background(), "Hostname", err)
+	name, _ := os.Hostname()
 
 	return name
 }

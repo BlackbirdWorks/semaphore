@@ -135,7 +135,7 @@ func (s *Server) stopWasRequested() bool {
 
 	for _, l := range []net.Listener{s.listener, s.monitoringListener} {
 		if l != nil {
-			errlog.Debug(context.Background(), "Close", l.Close())
+			_ = l.Close()
 		}
 	}
 

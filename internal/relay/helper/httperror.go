@@ -10,7 +10,6 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
-	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/requestlog"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
@@ -197,7 +196,7 @@ func WriteJSON(w http.ResponseWriter, code int, body any) error {
 
 		failure, failed := jsonkit.MarshalWireLine(ErrorBody{Message: http.StatusText(http.StatusInternalServerError)})
 		if failed == nil {
-			errlog.Debug(context.Background(), "Write", errlog.Err(w.Write(failure)))
+			_, _ = w.Write(failure)
 		}
 
 		return fmt.Errorf("encoding the JSON response: %w: %w", errResponseSent, err)
@@ -225,12 +224,12 @@ func WriteError(w http.ResponseWriter, r *http.Request, err error, exposeError b
 	if r.Method == http.MethodHead {
 		w.WriteHeader(code)
 		// commit the response now: the router must not add a body of its own.
-		errlog.Debug(context.Background(), "Flush", http.NewResponseController(w).Flush())
+		_ = http.NewResponseController(w).Flush()
 
 		return
 	}
 
-	errlog.Warn(context.Background(), "WriteJSON", WriteJSON(w, code, body))
+	_ = WriteJSON(w, code, body)
 }
 
 // Handle makes a handler that returns the error to send a [http.Handler]: the error is sent as the response, and
@@ -289,14 +288,14 @@ func WriteRefusal(w http.ResponseWriter, r *http.Request, code int, body string)
 
 	if r.Method == http.MethodHead {
 		w.WriteHeader(code)
-		errlog.Debug(context.Background(), "Flush", http.NewResponseController(w).Flush())
+		_ = http.NewResponseController(w).Flush()
 
 		return
 	}
 
 	header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
 	w.WriteHeader(code)
-	errlog.Debug(context.Background(), "WriteString", errlog.Err(io.WriteString(w, body)))
+	_, _ = io.WriteString(w, body)
 }
 
 // HasBody reports whether a request with these Content-Length and Transfer-Encoding headers carries a body.

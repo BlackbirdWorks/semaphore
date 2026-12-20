@@ -11,7 +11,6 @@ import (
 	"github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/internal/connection"
-	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/redisdial"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/valkeydial"
@@ -133,7 +132,7 @@ func connector(options ...connection.Option) Connector {
 
 			seg, err := redisstore.New(client)
 			if err != nil {
-				errlog.Warn(context.Background(), "Close", client.Close())
+				_ = client.Close()
 
 				return nil, fmt.Errorf("redis: %w", err)
 			}

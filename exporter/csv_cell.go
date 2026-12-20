@@ -2,7 +2,6 @@ package exporter
 
 import (
 	"bytes"
-	"context"
 	"fmt"
 	"reflect"
 	"strconv"
@@ -10,7 +9,6 @@ import (
 	"text/template"
 	"text/template/parse"
 
-	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/pkgs/csvfield"
 )
 
@@ -55,7 +53,7 @@ func prepareCSV(csvTemplate *template.Template) {
 	tree := csvTemplate.Tree.Copy()
 
 	if len(csvTemplate.Templates()) > 1 || !wrapActions(tree.Root.Nodes) {
-		errlog.Debug(context.Background(), "New", errlog.Err(csvTemplate.New(rowName).Parse("row")))
+		_, _ = csvTemplate.New(rowName).Parse("row")
 
 		return
 	}
@@ -67,7 +65,7 @@ func prepareCSV(csvTemplate *template.Template) {
 
 	_, err := csvTemplate.AddParseTree(safeName, tree)
 	if err != nil {
-		errlog.Debug(context.Background(), "New", errlog.Err(csvTemplate.New(rowName).Parse("row")))
+		_, _ = csvTemplate.New(rowName).Parse("row")
 	}
 }
 

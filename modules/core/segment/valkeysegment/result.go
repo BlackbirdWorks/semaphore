@@ -325,6 +325,6 @@ func connectionFailed(replies []reply) bool {
 
 		serverReply, answered := valkeyerr.Reply(rep.err)
 
-		return !(answered && serverReply != nil)
+		return !answered || serverReply == nil
 	})
 }

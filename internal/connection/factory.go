@@ -27,7 +27,6 @@ import (
 	"github.com/aws/smithy-go/tracing"
 
 	"github.com/blackbirdworks/semaphore/internal/connection/internal/lease"
-	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/tlsroots"
 	reltracing "github.com/blackbirdworks/semaphore/pkgs/tracing"
@@ -148,7 +147,7 @@ func (e *entry) retire() {
 		}
 
 		if e.dax != nil {
-			errlog.Warn(context.Background(), "Close", e.dax.Close()) // the client only stops its background refresh and drops its connections
+			_ = e.dax.Close() // the client only stops its background refresh and drops its connections
 		}
 	})
 }

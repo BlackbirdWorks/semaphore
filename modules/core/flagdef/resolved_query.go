@@ -1,10 +1,8 @@
 package flagdef
 
 import (
-	"context"
 	"fmt"
 
-	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/rules/parser"
 )
 
@@ -87,7 +85,7 @@ func (s *Service) resolveQuery(raw string, evaluator *parser.Evaluator) *Resolve
 	}
 
 	// a query that does not parse stays without an evaluator: the evaluation reports it, as it does for any rule
-	errlog.Debug(context.Background(), "evaluatorOf", errlog.Err(s.evaluatorOf(compiled)))
+	_, _ = s.evaluatorOf(compiled)
 
 	return compiled
 }

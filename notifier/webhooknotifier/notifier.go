@@ -172,10 +172,7 @@ func (c *Notifier) setup() {
 	if _, ok := c.hostMeta[hostnameKey]; !ok {
 		hostname := c.Hostname
 		if hostname == "" {
-			name, err := os.Hostname()
-			errlog.Warn(context.Background(), "Hostname", err)
-
-			hostname = name
+			hostname, _ = os.Hostname()
 		}
 
 		c.hostMeta[hostnameKey] = hostname

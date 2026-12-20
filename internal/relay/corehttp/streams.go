@@ -188,7 +188,7 @@ func startSSE(out *Streams, cfg *StreamsConfig) {
 
 		config.Snapshot = change.Snapshot
 
-		errlog.Warn(context.Background(), "BroadcastConfigChange", out.sse.BroadcastConfigChange(change.FlagSet, config))
+		_ = out.sse.BroadcastConfigChange(change.FlagSet, config)
 	}, func(flagSet string) {
 		out.sse.DisconnectFlagSet(flagSet)
 	})
@@ -538,9 +538,13 @@ func (l *lane) run(ctx context.Context) {
 				l.dropped.Add(1)
 
 				if l.onPanic != nil {
-					errlog.Debug(ctx, "panicguard.Call", panicguard.Call(ctx, "corehttp stream disconnect after panic", func() {
-						l.onPanic(change.FlagSet)
-					}))
+					errlog.Debug(
+						ctx,
+						"panicguard.Call",
+						panicguard.Call(ctx, "corehttp stream disconnect after panic", func() {
+							l.onPanic(change.FlagSet)
+						}),
+					)
 				}
 			}
 		}

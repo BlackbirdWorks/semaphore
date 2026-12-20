@@ -106,8 +106,8 @@ func (c *threadSafeConn) WritePrepared(msg *websocket.PreparedMessage, timeout t
 func (c *threadSafeConn) Close() error {
 	select {
 	case c.turn <- struct{}{}:
-		errlog.Debug(context.Background(), "WriteControl", c.conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseGoingAway, ""),
-			time.Now().Add(closeFrameDeadline)))
+		_ = c.conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseGoingAway, ""),
+			time.Now().Add(closeFrameDeadline))
 
 		<-c.turn
 	default:
@@ -157,7 +157,7 @@ func (c *threadSafeConn) write(timeout time.Duration, send func(writeConn) error
 
 	defer func() { <-c.turn }()
 
-	errlog.Debug(context.Background(), "SetWriteDeadline", c.conn.SetWriteDeadline(deadline))
+	_ = c.conn.SetWriteDeadline(deadline)
 
 	return send(c.conn)
 }
@@ -229,7 +229,7 @@ func (f *WSFlagChange) Handler(w http.ResponseWriter, r *http.Request) error {
 
 		return nil
 	}
-	defer func() { errlog.Debug(context.Background(), "Close", conn.Close()) }()
+	defer func() { _ = conn.Close() }()
 
 	conn.SetReadLimit(maxReadBytes)
 
@@ -292,19 +292,23 @@ func (f *WSFlagChange) Handler(w http.ResponseWriter, r *http.Request) error {
 	// closed then, it just gets no more pings, and its read deadline closes it when the client sends nothing for the
 	// read deadline (the same as before the loop ran on pkgs/poller)
 	pings.Go(func() {
-		errlog.Debug(ctx, "panicguard.Call", panicguard.Call(ctx, "websocket ping", func() { f.pingPongLoop(ctx, safeConn) }))
+		errlog.Debug(
+			ctx,
+			"panicguard.Call",
+			panicguard.Call(ctx, "websocket ping", func() { f.pingPongLoop(ctx, safeConn) }),
+		)
 	})
 
 	const readDeadline = 60 * time.Second
 
 	conn.SetPongHandler(func(string) error {
 		// real time on purpose: a network deadline is enforced by the runtime poller, not by clock.Now.
-		errlog.Debug(context.Background(), "SetReadDeadline", conn.SetReadDeadline(time.Now().Add(readDeadline)))
+		_ = conn.SetReadDeadline(time.Now().Add(readDeadline))
 
 		return nil
 	})
 
-	errlog.Debug(context.Background(), "SetReadDeadline", conn.SetReadDeadline(time.Now().Add(readDeadline)))
+	_ = conn.SetReadDeadline(time.Now().Add(readDeadline))
 	for {
 		// ReadMessage is needed to process control messages like pongs and close messages.
 		_, _, readMessageErr := conn.ReadMessage()

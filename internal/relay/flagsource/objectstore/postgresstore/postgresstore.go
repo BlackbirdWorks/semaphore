@@ -15,7 +15,6 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
@@ -348,7 +347,7 @@ func fallbackTLS(conn *pgx.ConnConfig) []*tls.Config {
 
 // Format implements [fmt.Formatter]: every verb prints the name of the type and nothing of the setting.
 func (*Store) Format(f fmt.State, _ rune) {
-	errlog.Debug(context.Background(), "Write", errlog.Err(f.Write([]byte("PostgresStore"))))
+	_, _ = f.Write([]byte("PostgresStore"))
 }
 
 // Close closes the pool: the connections are closed, and its background check stops. The pool waits for the

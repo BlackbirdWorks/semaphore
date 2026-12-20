@@ -143,7 +143,7 @@ func (e *Exporter) config() *kvusage.Config {
 
 			err = checkClient(client)
 			if err != nil {
-				errlog.Warn(context.Background(), "Close", client.Close())
+				_ = client.Close()
 
 				return nil, err
 			}

@@ -191,7 +191,7 @@ func newAzureContainer(
 
 // Format implements [fmt.Formatter]: every verb prints the container and nothing of the setting.
 func (s *Store) Format(f fmt.State, _ rune) {
-	errlog.Debug(context.Background(), "Write", errlog.Err(f.Write([]byte("AzureBlobStore{"+s.name+"}"))))
+	_, _ = f.Write([]byte("AzureBlobStore{" + s.name + "}"))
 }
 
 // CloseIdleConnections closes the idle connections of the client.

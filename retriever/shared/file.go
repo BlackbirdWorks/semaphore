@@ -1,13 +1,11 @@
 package shared
 
 import (
-	"context"
 	"errors"
 	"fmt"
 	"io/fs"
 	"os"
 
-	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
 )
 
@@ -25,7 +23,7 @@ func ReadFile(fsys fs.FS, path string) ([]byte, error) {
 		return nil, err
 	}
 
-	defer func() { errlog.Warn(context.Background(), "Close", file.Close()) }()
+	defer func() { _ = file.Close() }()
 
 	before, err := file.Stat()
 	if err != nil {

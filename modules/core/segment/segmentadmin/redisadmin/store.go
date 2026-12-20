@@ -104,7 +104,7 @@ func ReplyText(err error) string {
 }
 
 // Close implements [segmentadmin.Store].
-func (s *Store) Close() { errlog.Warn(context.Background(), "Close", s.client.Close()) }
+func (s *Store) Close() { _ = s.client.Close() }
 
 // Ping implements [segmentadmin.Store].
 func (s *Store) Ping(ctx context.Context) error {

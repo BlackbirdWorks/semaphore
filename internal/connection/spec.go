@@ -1,7 +1,6 @@
 package connection
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -10,7 +9,6 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/pkgs/secret"
 )
 
@@ -402,7 +400,7 @@ func newFingerprint(kind string) *fingerprint {
 }
 
 func (f *fingerprint) str(key, value string) {
-	errlog.Debug(context.Background(), "Fprintf", errlog.Err(fmt.Fprintf(f.h, "%d:%s=%d:%s;", len(key), key, len(value), value)))
+	_, _ = fmt.Fprintf(f.h, "%d:%s=%d:%s;", len(key), key, len(value), value)
 }
 
 func (f *fingerprint) secret(key string, value secret.Secret) {

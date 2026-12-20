@@ -20,7 +20,6 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 	"go.mongodb.org/mongo-driver/v2/mongo"
 
-	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/azurestore"
@@ -437,7 +436,7 @@ func Redis(
 		Client: client, Cluster: client.Cluster(), FlagFiles: files, Retry: retry, Backoff: backoff,
 	})
 	if err != nil {
-		errlog.Warn(context.Background(), "Close", client.Close())
+		_ = client.Close()
 
 		return nil, fmt.Errorf("redis store: %w", err)
 	}

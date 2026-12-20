@@ -353,7 +353,7 @@ func (l *lazyReader) close() {
 
 	// the store closes without the lock: it waits for the network, and a read must not wait for it
 	if closer != nil {
-		errlog.Warn(context.Background(), "Close", closer.Close())
+		_ = closer.Close()
 	}
 }
 

@@ -2,7 +2,6 @@
 package atomicfile
 
 import (
-	"context"
 	"crypto/rand"
 	"encoding/hex"
 	"errors"
@@ -15,8 +14,6 @@ import (
 	"strings"
 	"time"
 	"unicode/utf8"
-
-	"github.com/blackbirdworks/semaphore/internal/errlog"
 )
 
 // staleAfter is the age from which a temporary file of an earlier write is taken for a leftover of a killed process
@@ -58,8 +55,8 @@ func Write(path string, data []byte, perm fs.FileMode) (err error) {
 
 	defer func() {
 		if err != nil {
-			errlog.Warn(context.Background(), "Close", tmp.Close())
-			errlog.Warn(context.Background(), "Remove", os.Remove(tmp.Name()))
+			_ = tmp.Close()
+			_ = os.Remove(tmp.Name())
 		}
 	}()
 
@@ -213,6 +210,6 @@ func removeStale(fresh *os.File, dir, base string) {
 			continue
 		}
 
-		errlog.Warn(context.Background(), "Remove", os.Remove(filepath.Join(dir, entry.Name())))
+		_ = os.Remove(filepath.Join(dir, entry.Name()))
 	}
 }
