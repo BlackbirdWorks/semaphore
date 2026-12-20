@@ -52,13 +52,13 @@ func TestSource_RefreshFiles_Interval(t *testing.T) {
 	}
 
 	tests := []struct {
-		name     string
-		interval time.Duration
-		calls    []intervalCall
 		// wantFirst are the passes that each place has at the end of the first interval, wantAll after every caller
 		// was answered; both are passes added to what the places did when the callers started.
 		wantFirst map[string]uint64
 		wantAll   map[string]uint64
+		name      string
+		calls     []intervalCall
+		interval  time.Duration
 	}{
 		{
 			name: "ten flag sets in one place", interval: refreshInterval, calls: tenInOne,
@@ -141,7 +141,7 @@ func intervalSource(t *testing.T, interval time.Duration, calls []intervalCall) 
 
 	backends := map[string]polling.Backend{}
 
-	var specs []polling.SourceSpec
+	specs := make([]polling.SourceSpec, 0, len(names))
 
 	for _, name := range names {
 		backends[name] = polling.Backend{Store: stores[name], Lister: stores[name]}
@@ -181,7 +181,7 @@ func intervalSource(t *testing.T, interval time.Duration, calls []intervalCall) 
 
 	t.Cleanup(func() {
 		cancel()
-		<-done
+		assert.NoError(t, <-done)
 	})
 
 	synctest.Wait()

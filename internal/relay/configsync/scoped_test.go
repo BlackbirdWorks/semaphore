@@ -103,6 +103,8 @@ func TestGate_CheckNow_FlagSets(t *testing.T) {
 		{
 			name: "each flag set has its own slot",
 			script: func(t *testing.T, gate *configsync.Gate, refresher *scopedRefresher, slots *timers) gateOutcome {
+				t.Helper()
+
 				var out gateOutcome
 
 				for _, name := range []string{"a", "b", "@public"} {
@@ -118,6 +120,8 @@ func TestGate_CheckNow_FlagSets(t *testing.T) {
 		{
 			name: "the second check of a flag set waits for its own interval",
 			script: func(t *testing.T, gate *configsync.Gate, refresher *scopedRefresher, slots *timers) gateOutcome {
+				t.Helper()
+
 				var out gateOutcome
 
 				out.results = append(out.results, gate.CheckNow(t.Context(), refresher, "a"))
@@ -128,15 +132,20 @@ func TestGate_CheckNow_FlagSets(t *testing.T) {
 
 				out.waits = append(out.waits, <-slots.armed)
 				slots.fire()
+
 				out.results = append(out.results, <-done)
 
 				return out
 			},
-			want: gateOutcome{asked: map[string]int{"a": 2}, results: []bool{true, true}, waits: []time.Duration{time.Second}},
+			want: gateOutcome{
+				asked: map[string]int{"a": 2}, results: []bool{true, true}, waits: []time.Duration{time.Second},
+			},
 		},
 		{
 			name: "many requests of one flag set share one check",
 			script: func(t *testing.T, gate *configsync.Gate, refresher *scopedRefresher, slots *timers) gateOutcome {
+				t.Helper()
+
 				var out gateOutcome
 
 				out.results = append(out.results, gate.CheckNow(t.Context(), refresher, "a"))
@@ -173,6 +182,8 @@ func TestGate_CheckNow_FlagSets(t *testing.T) {
 		{
 			name: "a failing flag set does not hold another",
 			script: func(t *testing.T, gate *configsync.Gate, refresher *scopedRefresher, _ *timers) gateOutcome {
+				t.Helper()
+
 				var out gateOutcome
 
 				refresher.fail["a"] = true

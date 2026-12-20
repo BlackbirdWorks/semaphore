@@ -54,6 +54,9 @@ const resultsKept = 64
 type lane struct {
 	*Source
 
+	// askedAt is when a call of [Source.RefreshFiles] last asked this lane for a pass, and askedNeed the number of the
+	// pass that answers it; both under the lock of the source.
+	askedAt      time.Time
 	errAt        time.Time
 	runningSince time.Time
 	lastErr      error
@@ -112,12 +115,9 @@ type lane struct {
 	named []flagsource.Ref
 	specs []SourceSpec
 	// roundNo numbers the passes for the backoff of missing files.
-	roundNo uint64
-	started uint64
-	ended   uint64
-	// askedAt is when a call of [Source.RefreshFiles] last asked this lane for a pass, and askedNeed the number of the
-	// pass that answers it; both under the lock of the source.
-	askedAt   time.Time
+	roundNo   uint64
+	started   uint64
+	ended     uint64
 	askedNeed uint64
 	// slowRunning counts the slow reads that still run.
 	slowRunning int

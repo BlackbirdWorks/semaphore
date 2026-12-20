@@ -582,6 +582,34 @@ func (s *Source) askFree(ctx context.Context, targets []*lane, need []uint64) []
 	return slots
 }
 
+// askInTurn asks every place for a pass when its own slot comes: the one that is free is not held back by a place that
+// is not. need gets the number of the pass that answers the call on each place.
+func (s *Source) askInTurn(ctx context.Context, targets []*lane, need []uint64) error {
+	slots := s.askFree(ctx, targets, need)
+	order := make([]int, 0, len(targets))
+
+	for i := range targets {
+		if !slots[i].IsZero() {
+			order = append(order, i)
+		}
+	}
+
+	slices.SortStableFunc(order, func(a, b int) int { return slots[a].Compare(slots[b]) })
+
+	for _, i := range order {
+		err := s.waitSlot(ctx, slots[i])
+		if err != nil {
+			return err
+		}
+
+		s.mu.Lock()
+		need[i] = s.askPlace(ctx, targets[i], slots[i])
+		s.mu.Unlock()
+	}
+
+	return nil
+}
+
 // askPlace wakes the lane for the call that waited for the slot, unless a call that waited for the same slot did, and
 // returns the number of the pass that answers the call. The caller holds the lock.
 func (s *Source) askPlace(ctx context.Context, one *lane, slot time.Time) uint64 {
@@ -604,25 +632,9 @@ func (s *Source) refreshPlaces(ctx context.Context, files []flagsource.Ref, thro
 	need := make([]uint64, len(targets))
 
 	if throttled {
-		slots := s.askFree(ctx, targets, need)
-		// a place is asked when its own slot comes: the one that is free is not held back by a place that is not
-		order := make([]int, 0, len(targets))
-		for i := range targets {
-			if !slots[i].IsZero() {
-				order = append(order, i)
-			}
-		}
-
-		slices.SortStableFunc(order, func(a, b int) int { return slots[a].Compare(slots[b]) })
-
-		for _, i := range order {
-			if err := s.waitSlot(ctx, slots[i]); err != nil {
-				return err
-			}
-
-			s.mu.Lock()
-			need[i] = s.askPlace(ctx, targets[i], slots[i])
-			s.mu.Unlock()
+		err := s.askInTurn(ctx, targets, need)
+		if err != nil {
+			return err
 		}
 	}
 
