@@ -18,7 +18,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/ofrep"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/model"
@@ -44,7 +44,9 @@ func TestEvaluate_SingleAnswersCountUsageOnce(t *testing.T) {
 				},
 				usage: usage,
 			}
-			resolver := &mock.Resolver{Keyed: map[string]mock.KeyedAnswer{"": {Set: set}, goldenKey: {Set: set}}}
+			resolver := &relaymock.Resolver{
+				Keyed: map[string]relaymock.KeyedAnswer{"": {Set: set}, goldenKey: {Set: set}},
+			}
 			ctrl := ofrep.NewOFREPEvaluate(resolver, &metric.Metrics{}, ofrep.EventStream{})
 
 			out := goldenSend(t, &ctrl, &request)
@@ -113,7 +115,7 @@ func TestEvaluate_SingleAnswerIsOneGenerationWhileReloading(t *testing.T) {
 			first := tt.build("gen-0")
 			set.current.Store(&first)
 
-			resolver := &mock.Resolver{Set: set, Default: true}
+			resolver := &relaymock.Resolver{Set: set, Default: true}
 			ctrl := ofrep.NewOFREPEvaluate(resolver, &metric.Metrics{}, ofrep.EventStream{})
 
 			swaps := runReloadingReaders(t, set, &ctrl, readers, requests, tt.build, tt.metaPath)
@@ -203,7 +205,7 @@ func TestEvaluate_SingleUnencodableValueIsNotAnOKAnswer(t *testing.T) {
 	set := &metadataFlagSet{result: goldenResult(flagdef.ReasonStatic, func(r *model.RawVarResult) {
 		r.VariationType, r.Value, r.Cacheable = "on", math.NaN(), true
 	})}
-	resolver := &mock.Resolver{Keyed: map[string]mock.KeyedAnswer{"": {Set: set}}}
+	resolver := &relaymock.Resolver{Keyed: map[string]relaymock.KeyedAnswer{"": {Set: set}}}
 	ctrl := ofrep.NewOFREPEvaluate(resolver, &metric.Metrics{}, ofrep.EventStream{})
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/ofrep/v1/evaluate/flags/"+goldenFlagKey,

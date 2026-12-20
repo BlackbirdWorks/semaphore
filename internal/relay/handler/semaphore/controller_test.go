@@ -15,7 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
@@ -140,7 +140,7 @@ func TestAllFlags_Handler_InvalidRequests(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			ctrl := semaphore.NewAllFlags(&mock.Resolver{}, &metric.Metrics{})
+			ctrl := semaphore.NewAllFlags(&relaymock.Resolver{}, &metric.Metrics{})
 			req := httptest.NewRequestWithContext(
 				t.Context(), http.MethodPost, "/v1/allflags", strings.NewReader(tt.body))
 			req.Header.Set(protocol.HeaderContentType, tt.contentType)

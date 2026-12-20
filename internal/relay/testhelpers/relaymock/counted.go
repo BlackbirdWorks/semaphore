@@ -1,4 +1,4 @@
-package mock
+package relaymock
 
 import (
 	"slices"
@@ -12,10 +12,11 @@ import (
 // are named in Held, takes the count of them and records it, and leaves the others to the caller (the count by name).
 type Counted struct {
 	Engine
-	// Held are the flags the flag set resolved a series for.
-	Held []string
+
 	// log is shared by the copies of the value: what the handler counted on the series.
 	log *countLog
+	// Held are the flags the flag set resolved a series for.
+	Held []string
 }
 
 type countLog struct {

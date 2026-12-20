@@ -12,7 +12,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/ofrep"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
@@ -94,8 +94,8 @@ func TestEvaluate_RequestErrorDetails(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			engineCfg := mock.FileConfig(configFlagsLocation)
-			flagSets := mock.NewDefault(t, &engineCfg)
+			engineCfg := relaymock.FileConfig(configFlagsLocation)
+			flagSets := relaymock.NewDefault(t, &engineCfg)
 			ctrl := ofrep.NewOFREPEvaluate(flagSets, &metric.Metrics{}, ofrep.EventStream{},
 				ofrep.WithExposeErrors(tt.expose))
 

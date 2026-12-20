@@ -26,7 +26,7 @@ const dynamoConnectionName = "segments"
 func dynamoBackend(
 	ctx context.Context, conn *bootstrap.Connection, secrets bootstrap.LoadOptions, options []connection.Option,
 ) (*Backend, error) {
-	spec, err := storebuild.ConnectionSpec(*conn, secrets)
+	spec, _, err := storebuild.ConnectionSpec(*conn, secrets)
 	if err != nil {
 		return nil, fmt.Errorf("dynamodb: %w", err)
 	}

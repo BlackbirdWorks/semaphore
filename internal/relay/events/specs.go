@@ -124,12 +124,9 @@ func (b Builder) secret(id *identity, label string, s bootstrap.Secret) (string,
 }
 
 // headers resolves a header map, one value per name, in the order of the names. Two names that differ only in case
-// are one header set twice: that is a settings error.
+// are one header set twice: that is a settings error. The caller does not ask for an empty map: it leaves the headers
+// nil.
 func (b Builder) headers(id *identity, headers map[string]bootstrap.Secret) (map[string][]string, error) {
-	if len(headers) == 0 {
-		return nil, nil //nolint:nilnil // no header is not an error
-	}
-
 	out := make(http.Header, len(headers))
 	spelled := make(map[string]string, len(headers))
 

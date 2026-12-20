@@ -73,8 +73,7 @@ func compileQuery(raw string) (*ResolvedQuery, error) {
 		var rule any
 		if jsonkit.Unmarshal([]byte(compiled.trimmed), &rule) == nil {
 			compiled.jsonLogic = rule
-			compiled.jlSeg, segErr = compileJSONLogicSegments(rule)
-			compiled.segments = compiled.jlSeg != nil
+			compiled.jlSeg, compiled.segments, segErr = compileJSONLogicSegments(rule)
 		}
 	} else {
 		compiled.segments = strings.Contains(trimmed, "segment") && parser.HasSegmentCall(trimmed)

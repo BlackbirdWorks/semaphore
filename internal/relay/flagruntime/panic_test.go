@@ -87,7 +87,7 @@ func TestEngine_PanicAfterTheStoreLeavesTheRoundApplied(t *testing.T) {
 
 	var boom atomic.Bool
 
-	r := newRig(t, flagruntime.Hooks{AfterSwap: func(*flagruntime.Runtime) {
+	r := newRig(t, flagruntime.Hooks{AfterSwap: func(context.Context, *flagruntime.Runtime) {
 		if boom.Load() {
 			panic("the hook panics after the store")
 		}

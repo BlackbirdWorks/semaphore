@@ -12,7 +12,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
@@ -151,7 +151,7 @@ func TestOpsListener_CrossSiteRefusalIsCountedAndLoggedAndTheMainPortIgnoresIt(t
 	conf := testConfig(t)
 	conf.settings.MonitoringPort = 1
 	conf.settings.Pprof = true
-	conf.keys = mock.Keys{Evaluation: []string{evalKey}, Admin: []string{adminKey}}
+	conf.keys = relaymock.Keys{Evaluation: []string{evalKey}, Admin: []string{adminKey}}
 	conf.flags = newDefaultFlags(t, nil)
 	srv := newTestServer(t, conf, &service.Services{
 		Metrics: metrics,

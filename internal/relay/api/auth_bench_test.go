@@ -11,7 +11,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/api"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
@@ -22,15 +22,15 @@ import (
 func BenchmarkServer_FlagSetKeyAuth(b *testing.B) {
 	apiKey := testsecret.Decode("dGVuYW50LWtleQ==")
 
-	flags := mock.NewNamed(b, mock.Named{
-		Name: "tenant", APIKeys: []string{apiKey}, Config: mock.FileConfig(fixtures.FlagConfigYAMLParentPath),
+	flags := relaymock.NewNamed(b, relaymock.Named{
+		Name: "tenant", APIKeys: []string{apiKey}, Config: relaymock.FileConfig(fixtures.FlagConfigYAMLParentPath),
 	})
 
 	b.Cleanup(flags.Close)
 
 	srv, err := api.New(&api.Settings{Mode: api.ServerModeHTTP},
-		service.NewAPIKeysFrom(mock.Keys{Evaluation: []string{apiKey}}),
-		&service.Services{MonitoringService: mock.NewMonitoring(flags), Metrics: &metric.Metrics{}},
+		service.NewAPIKeysFrom(relaymock.Keys{Evaluation: []string{apiKey}}),
+		&service.Services{MonitoringService: relaymock.NewMonitoring(flags), Metrics: &metric.Metrics{}},
 		slog.New(slog.DiscardHandler), api.WithFlagSetResolver(flags))
 	require.NoError(b, err)
 

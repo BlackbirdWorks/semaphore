@@ -18,7 +18,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
@@ -36,7 +36,7 @@ type cacheServer struct {
 	server api.Server
 }
 
-func newCacheServer(t *testing.T, keys mock.Keys) cacheServer {
+func newCacheServer(t *testing.T, keys relaymock.Keys) cacheServer {
 	t.Helper()
 
 	metrics, err := metric.NewMetrics()
@@ -223,7 +223,7 @@ const varyKeyed = "Authorization, X-API-Key, Origin"
 func TestServer_ProtectedAnswersCarryCacheHeaders(t *testing.T) {
 	t.Parallel()
 
-	keyed := mock.Keys{Evaluation: []string{fixtureEvalKey}, Admin: []string{fixtureAdminKey}}
+	keyed := relaymock.Keys{Evaluation: []string{fixtureEvalKey}, Admin: []string{fixtureAdminKey}}
 	evalKey := map[string]string{apiKeyHeader: fixtureEvalKey}
 	adminKey := map[string]string{apiKeyHeader: fixtureAdminKey}
 	evalBearer := map[string]string{protocol.HeaderAuthorization: protocol.BearerPrefix + fixtureEvalKey}
@@ -233,7 +233,7 @@ func TestServer_ProtectedAnswersCarryCacheHeaders(t *testing.T) {
 		client map[string]string
 		admin  map[string]string
 		name   string
-		keys   mock.Keys
+		keys   relaymock.Keys
 		// wantStore is whether an answer of the main listener is "private, no-store": a request that carries a key
 		// always, a request without one when keys are required; no key at all and no key sent is a public answer. The
 		// routes of the ops listener that a key protects are always "private, no-store".
@@ -243,9 +243,9 @@ func TestServer_ProtectedAnswersCarryCacheHeaders(t *testing.T) {
 		{name: "keys required, bearer", keys: keyed, client: evalBearer, admin: adminBearer, wantStore: true},
 		{name: "keys required, a wrong key", keys: keyed, client: adminKey, admin: evalKey, wantStore: true},
 		{name: "keys required, nothing sent", keys: keyed, wantStore: true},
-		{name: "no keys, X-API-Key", keys: mock.Keys{}, client: evalKey, admin: adminKey, wantStore: true},
-		{name: "no keys, bearer", keys: mock.Keys{}, client: evalBearer, admin: adminBearer, wantStore: true},
-		{name: "no keys, nothing sent: a public answer", keys: mock.Keys{}},
+		{name: "no keys, X-API-Key", keys: relaymock.Keys{}, client: evalKey, admin: adminKey, wantStore: true},
+		{name: "no keys, bearer", keys: relaymock.Keys{}, client: evalBearer, admin: adminBearer, wantStore: true},
+		{name: "no keys, nothing sent: a public answer", keys: relaymock.Keys{}},
 	}
 
 	for _, tt := range tests {
@@ -309,7 +309,10 @@ func TestServer_NotModifiedKeepsTheValidatorAndCarriesCacheHeaders(t *testing.T)
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			srv := newCacheServer(t, mock.Keys{Evaluation: []string{fixtureEvalKey}, Admin: []string{fixtureAdminKey}})
+			srv := newCacheServer(
+				t,
+				relaymock.Keys{Evaluation: []string{fixtureEvalKey}, Admin: []string{fixtureAdminKey}},
+			)
 			headers := map[string]string{apiKeyHeader: fixtureEvalKey}
 
 			first := askCache(t, srv.main.URL, tt.pattern, tt.body, headers)

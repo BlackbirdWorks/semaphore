@@ -13,7 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -59,7 +59,7 @@ func Test_info_Handler(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			srv := &mock.MockMonitoringService{InfoResponse: tt.info}
+			srv := &relaymock.MockMonitoringService{InfoResponse: tt.info}
 			infoCtrl := semaphore.NewInfo(srv)
 
 			out, res := infoCtrl.Handle(t.Context(), &struct{}{})
@@ -108,7 +108,7 @@ func Test_info_Handler_Error(t *testing.T) {
 		t.Parallel()
 
 		// Create a mock monitoring service that returns an error
-		mockMonitoring := &mock.MockMonitoringService{
+		mockMonitoring := &relaymock.MockMonitoringService{
 			HealthResponse: model.HealthResponse{Initialized: true},
 			InfoResponse: model.InfoResponse{
 				LatestCacheRefresh: nil,
@@ -139,7 +139,7 @@ func Test_info_Handler_Error(t *testing.T) {
 		t.Parallel()
 
 		// Create a mock monitoring service that returns a different error
-		mockMonitoring := &mock.MockMonitoringService{
+		mockMonitoring := &relaymock.MockMonitoringService{
 			HealthResponse: model.HealthResponse{Initialized: true},
 			InfoResponse: model.InfoResponse{
 				LatestCacheRefresh: nil,

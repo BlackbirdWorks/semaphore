@@ -488,14 +488,29 @@ func walk(err error, visit func(layer string)) {
 
 	visit(err.Error())
 
-	switch wrapper := err.(type) { //nolint:errorlint // the chain is walked on purpose, layer by layer
-	case interface{ Unwrap() []error }:
-		for _, inner := range wrapper.Unwrap() {
-			walk(inner, visit)
-		}
-	case interface{ Unwrap() error }:
-		walk(wrapper.Unwrap(), visit)
+	// errors.Unwrap answers for a wrapper of one error and is nil for a joined error and for a leaf, so for the
+	// joined error the first match of AsType is the error itself
+	single := errors.Unwrap(err)
+	if single != nil {
+		walk(single, visit)
+
+		return
 	}
+
+	joined, ok := errors.AsType[joinedError](err)
+	if !ok {
+		return
+	}
+
+	for _, inner := range joined.Unwrap() {
+		walk(inner, visit)
+	}
+}
+
+// joinedError is an error that wraps several errors, as the one of [errors.Join] does.
+type joinedError interface {
+	error
+	Unwrap() []error
 }
 
 // prefixPhrase returns the longest fixed phrase that the message starts with, followed by the end of the message or by

@@ -15,7 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/model"
@@ -91,13 +91,13 @@ func TestFlagEval_AnswerEqualsStockEncoding(t *testing.T) {
 				Cacheable: true, Metadata: tt.metadata, SegmentStatus: segment.Status(0), MetadataOwned: false,
 			}
 
-			cfg := mock.FileConfig(configFlagsLocation)
-			manager := mock.NewDefault(t, &cfg)
+			cfg := relaymock.FileConfig(configFlagsLocation)
+			manager := relaymock.NewDefault(t, &cfg)
 			set, err := manager.FlagSet("")
 			require.NoError(t, err)
 
 			ctrl := semaphore.NewFlagEval(
-				&mock.Resolver{Set: &answerSet{FlagSet: set, result: result}},
+				&relaymock.Resolver{Set: &answerSet{FlagSet: set, result: result}},
 				&metric.Metrics{},
 			)
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/feature/any/eval",

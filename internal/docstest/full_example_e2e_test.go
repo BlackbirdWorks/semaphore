@@ -17,6 +17,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/pkgs/poller"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
@@ -84,10 +85,9 @@ func startExampleRelay(t *testing.T) string {
 	readyCtx, stop := context.WithTimeout(t.Context(), exampleReadyWait)
 	defer stop()
 
-	// Test waits for the example relay to answer ready, retrying every exampleReadyTick until a deadline;
-	// pkgs/poller.Run (jitter, backoff) would only slow the wait.
-	ticker := time.NewTicker(exampleReadyTick) //nolint:forbidigo // reason in the comment above
-	defer ticker.Stop()
+	// the test waits for the example relay to answer ready, retrying every exampleReadyTick until a deadline
+	ticks, stopTicks := poller.NewTicker(exampleReadyTick)
+	defer stopTicks()
 
 	client := testclient.New(t)
 
@@ -95,7 +95,7 @@ func startExampleRelay(t *testing.T) string {
 		select {
 		case <-readyCtx.Done():
 			require.FailNow(t, "the relay of the example is not ready", "log:\n%s", logs.String())
-		case <-ticker.C:
+		case <-ticks:
 		}
 	}
 

@@ -71,15 +71,19 @@ func TestRuntime_PipelineFromYAML(t *testing.T) {
 		wantCalls    uint64
 		wantDropped  uint64
 		wantRetried  uint64
+		// paceEvery, when set, holds the next collect until the exporter confirmed every event collected so far,
+		// after each group of that many events: the collects never outrun the flush.
+		paceEvery int
 		// wantKept is what the failing exporter keeps (the default), counted as drained by the shutdown.
 		wantKept int64
 	}{
 		{
 			name: "batches respect maxBytes", wantEvents: count, wantMaxFile: 3 * size, wantMinFiles: 4,
-			// block: the queue of the exporter holds 2 x maxBytes (6 events), and the flush that drains it runs beside
-			// the 12 collects. The default policy drops the newest event of a collect that outruns the flush (one
-			// event of 12 on a loaded machine), which is what it is for but not what this row checks.
-			settings: "overflowPolicy: block, maxBytes: \"" + sizeText(3*size) + "\"",
+			// the store of the exporter holds 2 x maxBytes (6 events) and drops what outruns the flush, whatever the
+			// overflow policy (the block policy waits for room in the hand-off, not in the store): the row collects
+			// a batch worth of events, waits for their export and goes on, so that nothing is dropped
+			paceEvery: 3,
+			settings:  "overflowPolicy: block, maxBytes: \"" + sizeText(3*size) + "\"",
 		},
 		{
 			name: "reload that removes the exporter drains it", reload: true, wantEvents: count,
@@ -122,16 +126,14 @@ func TestRuntime_PipelineFromYAML(t *testing.T) {
 			// stepping clock of the package is shared by the parallel tests and would spend the budget of this one
 			tim := newTimers(true)
 			relay := newRuntime(t, &events.RuntimeConfig{
-				Builder: events.Builder{Secrets: opts}, After: tim.after, Now: tim.now, Rand: halfRand,
+				Builder: events.Builder{Secrets: opts}, After: tim.after, Wait: tim.wait, Now: tim.now, Rand: halfRand,
 			})
 			require.NoError(t, relay.Start(context.Background(), nil))
 
 			_, err := relay.Reload(context.Background(), events.SpecsFrom(cfg))
 			require.NoError(t, err)
 
-			for i := range count {
-				require.True(t, relay.Collect(ev(i)))
-			}
+			collectPaced(t, relay, count, tt.paceEvery)
 
 			// the events are in the exporter (a flush interval of an hour holds them) before the drain starts
 			require.Eventually(t, func() bool {
@@ -160,6 +162,7 @@ func TestRuntime_PipelineFromYAML(t *testing.T) {
 
 			assert.Equal(t, uint64(max(tt.wantEvents, 0)), status.Exported)
 			assert.Equal(t, tt.wantDropped, status.Dropped.RetryExhausted)
+			assert.Zero(t, status.Dropped.Overflow)
 			assert.Equal(t, tt.wantCalls, status.FlushFailures)
 			assert.Len(t, tim.recorded(), int(min(tt.wantRetried, math.MaxInt64)))
 			assert.Equal(t, tt.wantKept, report.Undelivered)
@@ -173,3 +176,23 @@ func TestRuntime_PipelineFromYAML(t *testing.T) {
 
 // sizeText writes a number of bytes as a size of the bootstrap file.
 func sizeText(size int64) string { return strconv.FormatInt(size, 10) + "B" }
+
+// collectPaced collects count events. With every above 0 it waits, after each group of that many events, until the
+// exporter confirmed every event collected so far.
+func collectPaced(t *testing.T, relay *events.Runtime, count, every int) {
+	t.Helper()
+
+	for i := range count {
+		require.True(t, relay.Collect(ev(i)))
+
+		if every <= 0 || (i+1)%every != 0 {
+			continue
+		}
+
+		sent := uint64(i + 1)
+
+		require.Eventually(t, func() bool {
+			return statusOf(t, new(relay.Status()), "out").Exported >= sent
+		}, wait, time.Millisecond)
+	}
+}
