@@ -107,4 +107,4 @@ func TestBulkEvaluationEncodeFailureIsCounted(t *testing.T) {
 	}
 }
 
-func (*unencodableSet) CountUsage(string) bool { return false }
+func (*unencodableSet) CountUsage(string) {}

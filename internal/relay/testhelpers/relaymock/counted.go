@@ -44,17 +44,15 @@ func (c *Counted) Capabilities() service.FlagSetCapabilities {
 const UsageAll = "*"
 
 // CountUsage implements [service.UsageCounter]: it takes the flags that are held, and records them.
-func (c *Counted) CountUsage(flagKey string) bool {
+func (c *Counted) CountUsage(flagKey string) {
 	if !slices.Contains(c.Held, flagKey) {
-		return false
+		return
 	}
 
 	c.log.mu.Lock()
 	defer c.log.mu.Unlock()
 
 	c.log.usage = append(c.log.usage, flagKey)
-
-	return true
 }
 
 // CountUsageList implements [service.UsageCounter]: it records the listed flags, or [UsageAll] for an empty list.

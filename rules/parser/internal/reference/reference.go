@@ -280,6 +280,11 @@ func operationFor(operation parser.Operation, tokenType int) func(parser.Operand
 }
 
 // VisitAttrPath resolves an attribute path against the item and records the left operand.
+//
+// This is the one place where the oracle deliberately differs from nikunjy/rules and GO Feature Flag (#805): when a
+// parent of the path is absent, upstream returns with the left operand and the attribute stack of the term before,
+// so "plan eq \"pro\" and org.tier eq \"pro\"" matches a context without org. Here the path then resolves as an
+// absent attribute, as a missing top-level attribute does: the left operand is nil and the stack is empty.
 func (j *visitor) VisitAttrPath(ctx *parser.AttrPathContext) any {
 	names := ctx.AllATTRNAME()
 	last := len(names) - 1
@@ -295,6 +300,9 @@ func (j *visitor) VisitAttrPath(ctx *parser.AttrPathContext) any {
 			}
 
 			if item == nil {
+				j.stack.clear()
+				j.leftOp = nil
+
 				return nil
 			}
 
@@ -310,6 +318,9 @@ func (j *visitor) VisitAttrPath(ctx *parser.AttrPathContext) any {
 		}
 
 		if item == nil {
+			j.stack.clear()
+			j.leftOp = nil
+
 			return nil
 		}
 
