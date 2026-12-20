@@ -1,0 +1,124 @@
+# Flags of the compatibility suite of the in-process provider (flag set go-compat of the extras relay): the answer of the
+# in-process evaluator is compared with the answer of the relay over the remote route. extras_string is the probe of publish.
+
+compat_int_max31m1:
+  variations: {big: 2147483647, small: 1}
+  defaultRule: {variation: big}
+
+compat_float_max31m1:
+  variations: {big: 2147483647.5, small: 1.5}
+  defaultRule: {variation: big}
+
+compat_eq_max31m1:
+  variations: {hit: hit, miss: miss}
+  targeting:
+    - {query: 'n eq 2147483647', variation: hit}
+  defaultRule: {variation: miss}
+
+compat_gt_max31m1:
+  variations: {hit: hit, miss: miss}
+  targeting:
+    - {query: 'n gt 2147483647', variation: hit}
+  defaultRule: {variation: miss}
+
+compat_int_p31:
+  variations: {big: 2147483648, small: 1}
+  defaultRule: {variation: big}
+
+compat_float_p31:
+  variations: {big: 2147483648.5, small: 1.5}
+  defaultRule: {variation: big}
+
+compat_eq_p31:
+  variations: {hit: hit, miss: miss}
+  targeting:
+    - {query: 'n eq 2147483648', variation: hit}
+  defaultRule: {variation: miss}
+
+compat_gt_p31:
+  variations: {hit: hit, miss: miss}
+  targeting:
+    - {query: 'n gt 2147483648', variation: hit}
+  defaultRule: {variation: miss}
+
+compat_int_p32p1:
+  variations: {big: 4294967297, small: 1}
+  defaultRule: {variation: big}
+
+compat_float_p32p1:
+  variations: {big: 4294967297.5, small: 1.5}
+  defaultRule: {variation: big}
+
+compat_eq_p32p1:
+  variations: {hit: hit, miss: miss}
+  targeting:
+    - {query: 'n eq 4294967297', variation: hit}
+  defaultRule: {variation: miss}
+
+compat_gt_p32p1:
+  variations: {hit: hit, miss: miss}
+  targeting:
+    - {query: 'n gt 4294967297', variation: hit}
+  defaultRule: {variation: miss}
+
+compat_int_p53:
+  variations: {big: 9007199254740992, small: 1}
+  defaultRule: {variation: big}
+
+compat_float_p53:
+  variations: {big: 9007199254740992.5, small: 1.5}
+  defaultRule: {variation: big}
+
+compat_eq_p53:
+  variations: {hit: hit, miss: miss}
+  targeting:
+    - {query: 'n eq 9007199254740992', variation: hit}
+  defaultRule: {variation: miss}
+
+compat_gt_p53:
+  variations: {hit: hit, miss: miss}
+  targeting:
+    - {query: 'n gt 9007199254740992', variation: hit}
+  defaultRule: {variation: miss}
+
+compat_percentage:
+  variations: {on: on, off: off}
+  defaultRule:
+    percentage: {on: 30, off: 70}
+compat_experiment_running:
+  variations: {on: on, off: off}
+  targeting:
+    - {query: 'tier eq "vip"', variation: on}
+  defaultRule: {variation: off}
+  experimentation:
+    start: 2000-01-01T00:00:00Z
+    end: 2100-01-01T00:00:00Z
+compat_experiment_ended:
+  variations: {on: on, off: off}
+  targeting:
+    - {query: 'tier eq "vip"', variation: on}
+  defaultRule: {variation: off}
+  experimentation:
+    start: 2000-01-01T00:00:00Z
+    end: 2001-01-01T00:00:00Z
+compat_experiment_pending:
+  variations: {on: on, off: off}
+  targeting:
+    - {query: 'tier eq "vip"', variation: on}
+  defaultRule: {variation: off}
+  experimentation:
+    start: 2090-01-01T00:00:00Z
+    end: 2100-01-01T00:00:00Z
+compat_segment_static:
+  variations: {on: on, off: off}
+  targeting:
+    - {query: 'targetingKey in segment("compat-beta")', variation: on}
+  defaultRule: {variation: off}
+compat_segment_unresolved:
+  variations: {on: on, off: off}
+  targeting:
+    - {query: 'targetingKey in segment("compat-nobody-defined-this")', variation: on}
+  defaultRule: {variation: off}
+extras_string:
+  variations: {ready: compat-ready}
+  defaultRule: {variation: ready}
