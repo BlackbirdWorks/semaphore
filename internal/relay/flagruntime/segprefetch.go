@@ -14,18 +14,35 @@ import (
 // lookupKey identifies one membership question.
 type lookupKey struct{ segment, id string }
 
-// answer is what a fetched lookup came back with: the state, and whether Unknown is the answer of a segment that the
-// store does not have (it keeps the status healthy, see [segment.Lookup.Absent]).
-type answer struct {
-	state  segment.State
-	absent bool
-}
+// smallBatch is the most lookups of a batch that are found by a scan of the slice: a map of that many entries costs
+// more to build than a scan of them to read.
+const smallBatch = 8
 
 // prefetched is the provider of one evaluation: the memberships that were fetched in one batch before the rules ran.
 // A question that was not fetched (an attribute that the batch could not read) goes to the view, as a lookup does.
 type prefetched struct {
-	view    *segmentruntime.View
-	answers map[lookupKey]answer
+	view *segmentruntime.View
+	// fetched are the lookups of the batch with their answers; index is the position of each in fetched, nil for a
+	// small batch (it is scanned).
+	fetched []segment.Lookup
+	index   map[lookupKey]int
+}
+
+// find returns the position of the question in the fetched lookups.
+func (p *prefetched) find(segmentName, id string) (int, bool) {
+	if p.index != nil {
+		pos, ok := p.index[lookupKey{segmentName, id}]
+
+		return pos, ok
+	}
+
+	for i := range p.fetched {
+		if p.fetched[i].Segment == segmentName && p.fetched[i].ID == id {
+			return i, true
+		}
+	}
+
+	return 0, false
 }
 
 // Contains implements [segment.Provider].
@@ -36,10 +53,10 @@ func (p *prefetched) Contains(ctx context.Context, lookups []segment.Lookup) err
 	)
 
 	for i := range lookups {
-		got, ok := p.answers[lookupKey{lookups[i].Segment, lookups[i].ID}]
+		pos, ok := p.find(lookups[i].Segment, lookups[i].ID)
 		if ok {
-			lookups[i].State = got.state
-			lookups[i].Absent = got.absent
+			lookups[i].State = p.fetched[pos].State
+			lookups[i].Absent = p.fetched[pos].Absent
 
 			continue
 		}
@@ -90,18 +107,39 @@ func (b *batch) add(terms []segment.Term) {
 			continue
 		}
 
-		key := lookupKey{terms[i].Name, id}
-		if _, dup := b.seen[key]; dup {
+		if b.has(terms[i].Name, id) {
 			continue
 		}
 
-		if b.seen == nil {
-			b.seen = map[lookupKey]struct{}{}
-		}
+		b.lookups = append(b.lookups, segment.Lookup{Segment: terms[i].Name, ID: id})
 
-		b.seen[key] = struct{}{}
-		b.lookups = append(b.lookups, segment.Lookup{Segment: key.segment, ID: id})
+		// a batch that grows past the small size is indexed from then on
+		if b.seen == nil && len(b.lookups) > smallBatch {
+			b.seen = make(map[lookupKey]struct{}, 2*smallBatch)
+			for _, held := range b.lookups {
+				b.seen[lookupKey{held.Segment, held.ID}] = struct{}{}
+			}
+		} else if b.seen != nil {
+			b.seen[lookupKey{terms[i].Name, id}] = struct{}{}
+		}
 	}
+}
+
+// has reports whether the batch already asks the question.
+func (b *batch) has(segmentName, id string) bool {
+	if b.seen != nil {
+		_, dup := b.seen[lookupKey{segmentName, id}]
+
+		return dup
+	}
+
+	for i := range b.lookups {
+		if b.lookups[i].Segment == segmentName && b.lookups[i].ID == id {
+			return true
+		}
+	}
+
+	return false
 }
 
 // attributeID reads the identifier at the path of the attributes of the context; a typed object on the way is left to
@@ -125,14 +163,16 @@ func (b *batch) provider(ctx context.Context) *prefetched {
 	// an error leaves the lookups Unknown, and so STORE_ERROR
 	_ = b.view.Fetch(ctx, b.lookups)
 
-	answers := make(map[lookupKey]answer, len(b.lookups))
-	for i := range b.lookups {
-		answers[lookupKey{b.lookups[i].Segment, b.lookups[i].ID}] = answer{
-			state: b.lookups[i].State, absent: b.lookups[i].Absent,
+	got := &prefetched{view: b.view, fetched: b.lookups}
+
+	if len(b.lookups) > smallBatch {
+		got.index = make(map[lookupKey]int, len(b.lookups))
+		for i := range b.lookups {
+			got.index[lookupKey{b.lookups[i].Segment, b.lookups[i].ID}] = i
 		}
 	}
 
-	return &prefetched{view: b.view, answers: answers}
+	return got
 }
 
 // servedView is the view that serves the dynamic segments of a flag, nil for a flag that uses none. A flag of the
@@ -142,10 +182,28 @@ func (f *FlagSet) servedView(key string) *segmentruntime.View {
 		return nil
 	}
 
-	if _, ok := f.dynTerms[key]; !ok {
-		return nil
+	_, view := f.servedTerms(key)
+
+	return view
+}
+
+// servedTerms is the terms of the flag that the view serves and the view, both nil for a flag that uses none: the one
+// lookup of the flag in the table of terms.
+func (f *FlagSet) servedTerms(key string) ([]segment.Term, *segmentruntime.View) {
+	if f == nil {
+		return nil, nil
 	}
 
+	terms, ok := f.dynTerms[key]
+	if !ok {
+		return nil, nil
+	}
+
+	return terms, f.viewOf(key)
+}
+
+// viewOf is the view that serves the dynamic segments of the flag.
+func (f *FlagSet) viewOf(key string) *segmentruntime.View {
 	if f.flagViews != nil {
 		return f.flagViews[key]
 	}
@@ -183,13 +241,13 @@ func (f *FlagSet) prefetchFlag(
 	prepared *flagdef.PreparedContext,
 	key string,
 ) *prefetched {
-	view := f.servedView(key)
+	terms, view := f.servedTerms(key)
 	if view == nil {
 		return nil
 	}
 
 	b := batch{view: view, prepared: prepared}
-	b.add(f.dynTerms[key])
+	b.add(terms)
 
 	return b.provider(ctx)
 }
