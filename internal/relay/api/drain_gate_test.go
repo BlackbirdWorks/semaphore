@@ -16,7 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/api"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
@@ -42,7 +42,7 @@ func (servedSet) ConfigModified() time.Time { return time.Unix(1000, 0) }
 // heldCheckResolver is a resolver whose flag source check is held until the test releases it, and that remembers
 // whether the context of the check was still alive when it was released.
 type heldCheckResolver struct {
-	*mock.Resolver
+	*relaymock.Resolver
 
 	entered  chan struct{}
 	release  chan struct{}
@@ -73,7 +73,7 @@ func TestServer_DrainKeepsTheCheckOfARequestInFlight(t *testing.T) {
 	require.NoError(t, err)
 
 	resolver := &heldCheckResolver{
-		Resolver: &mock.Resolver{Set: servedSet{FlagSet: set}, Default: true},
+		Resolver: &relaymock.Resolver{Set: servedSet{FlagSet: set}, Default: true},
 		entered:  make(chan struct{}, 1), release: make(chan struct{}),
 	}
 	conf := testConfig(t)
@@ -231,7 +231,7 @@ func TestServer_StartWithContext_DrainGate(t *testing.T) {
 			require.NoError(t, err)
 
 			resolver := &heldCheckResolver{
-				Resolver: &mock.Resolver{Set: servedSet{FlagSet: set}, Default: true},
+				Resolver: &relaymock.Resolver{Set: servedSet{FlagSet: set}, Default: true},
 				entered:  make(chan struct{}, 1),
 				release:  make(chan struct{}),
 			}

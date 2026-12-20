@@ -21,7 +21,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
@@ -91,8 +91,8 @@ func TestFlagConfigurationAPICtrl_Handler_DefaultMode(t *testing.T) {
 			t.Parallel()
 
 			// Create config for default mode (no flagsets)
-			cfg := mock.LogExporter(mock.FileConfig(testdataDir + configurationFlagsYaml))
-			flagsetManager := mock.NewDefault(t, &cfg)
+			cfg := relaymock.LogFileConfig(testdataDir + configurationFlagsYaml)
+			flagsetManager := relaymock.NewDefault(t, &cfg)
 
 			ctrl := semaphore.NewAPIFlagConfiguration(flagsetManager, &metric.Metrics{})
 
@@ -187,17 +187,17 @@ func TestFlagConfigurationAPICtrl_Handler_FlagsetMode(t *testing.T) {
 			t.Parallel()
 
 			// Create config for flagset mode
-			flagsetManager := mock.NewNamed(
+			flagsetManager := relaymock.NewNamed(
 				t,
-				mock.Named{
+				relaymock.Named{
 					Name:    "flagset1",
 					APIKeys: []string{flagset1ApiKey()},
-					Config:  mock.LogExporter(mock.FileConfig(configFlagsLocation)),
+					Config:  relaymock.LogFileConfig(configFlagsLocation),
 				},
-				mock.Named{
+				relaymock.Named{
 					Name:    "flagset2",
 					APIKeys: []string{"flagset2-api-key"},
-					Config:  mock.LogExporter(mock.FileConfig(configFlagsLocation2)),
+					Config:  relaymock.LogFileConfig(configFlagsLocation2),
 				},
 			)
 
@@ -248,12 +248,12 @@ func TestFlagConfigurationAPICtrl_Handler_FlagConfigurationMetric(t *testing.T) 
 			metricName + " 1\n"
 	)
 
-	flagsetManager := mock.NewNamed(
+	flagsetManager := relaymock.NewNamed(
 		t,
-		mock.Named{
+		relaymock.Named{
 			Name:    "flagset1",
 			APIKeys: []string{flagset1ApiKey()},
-			Config:  mock.FileConfig(testdataDir + configurationFlagsYaml),
+			Config:  relaymock.FileConfig(testdataDir + configurationFlagsYaml),
 		},
 	)
 
@@ -329,8 +329,8 @@ func TestFlagConfigurationAPICtrl_Handler_FlagConfigurationMetric(t *testing.T) 
 func TestFlagConfigurationAPICtrl_Handler_TrackEvents(t *testing.T) {
 	t.Parallel()
 
-	cfg := mock.LogExporter(mock.FileConfig(testdataDir + "/configuration_trackevents.yaml"))
-	ctrl := semaphore.NewAPIFlagConfiguration(mock.NewDefault(t, &cfg), &metric.Metrics{})
+	cfg := relaymock.LogFileConfig(testdataDir + "/configuration_trackevents.yaml")
+	ctrl := semaphore.NewAPIFlagConfiguration(relaymock.NewDefault(t, &cfg), &metric.Metrics{})
 
 	out, err := ctrl.Handle(t.Context(), &semaphore.FlagConfigurationInput{
 		Request: semaphore.NewRequest("", protocol.MIMEApplicationJSON),
@@ -364,8 +364,8 @@ func TestFlagConfigurationAPICtrl_Handler_TrackEvents(t *testing.T) {
 func TestFlagConfigurationAPICtrl_Handler_NoFlagIsAnEmptyMap(t *testing.T) {
 	t.Parallel()
 
-	cfg := mock.LogExporter(mock.FileConfig(testdataDir + configurationFlagsYaml))
-	ctrl := semaphore.NewAPIFlagConfiguration(mock.NewDefault(t, &cfg), &metric.Metrics{})
+	cfg := relaymock.LogFileConfig(testdataDir + configurationFlagsYaml)
+	ctrl := semaphore.NewAPIFlagConfiguration(relaymock.NewDefault(t, &cfg), &metric.Metrics{})
 
 	out, err := ctrl.Handle(t.Context(), &semaphore.FlagConfigurationInput{
 		Request: semaphore.NewRequest("", protocol.MIMEApplicationJSON),
@@ -381,8 +381,8 @@ func TestFlagConfigurationAPICtrl_Handler_NoFlagIsAnEmptyMap(t *testing.T) {
 func TestFlagConfigurationAPICtrl_Handler_ErrorAnswerHasNoFlags(t *testing.T) {
 	t.Parallel()
 
-	cfg := mock.LogExporter(mock.FileConfig(testdataDir + configurationFlagsYaml))
-	ctrl := semaphore.NewAPIFlagConfiguration(mock.NewDefault(t, &cfg), &metric.Metrics{})
+	cfg := relaymock.LogFileConfig(testdataDir + configurationFlagsYaml)
+	ctrl := semaphore.NewAPIFlagConfiguration(relaymock.NewDefault(t, &cfg), &metric.Metrics{})
 
 	out, err := ctrl.Handle(t.Context(), &semaphore.FlagConfigurationInput{
 		Request: semaphore.NewRequest("", protocol.MIMEApplicationJSON),
@@ -517,7 +517,7 @@ func TestFlagConfigurationAPICtrl_Handle_Segments(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			ctrl := semaphore.NewAPIFlagConfiguration(&mock.Resolver{Set: tt.set}, &metric.Metrics{})
+			ctrl := semaphore.NewAPIFlagConfiguration(&relaymock.Resolver{Set: tt.set}, &metric.Metrics{})
 
 			out, err := ctrl.Handle(t.Context(), &semaphore.FlagConfigurationInput{
 				Request: semaphore.NewRequest("", protocol.MIMEApplicationJSON),
@@ -551,7 +551,7 @@ func TestFlagConfigurationAPICtrl_Handle_SegmentsOfAFlagThatIsNotAnObject(t *tes
 		use:   map[string]segmentUse{"odd": {names: []string{betaFlag}}},
 	}}
 
-	ctrl := semaphore.NewAPIFlagConfiguration(&mock.Resolver{Set: set}, &metric.Metrics{})
+	ctrl := semaphore.NewAPIFlagConfiguration(&relaymock.Resolver{Set: set}, &metric.Metrics{})
 
 	out, err := ctrl.Handle(t.Context(), &semaphore.FlagConfigurationInput{
 		Request: semaphore.NewRequest("", protocol.MIMEApplicationJSON),
@@ -641,9 +641,9 @@ func TestSegmentStatusInTheV1Responses(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "flags.yaml")
 			require.NoError(t, os.WriteFile(path, []byte(segmentStatusFlags), 0o600))
 
-			cfg := mock.FileConfig(path)
+			cfg := relaymock.FileConfig(path)
 			cfg.SegmentProvider = tt.provider
-			manager := mock.NewDefault(t, &cfg)
+			manager := relaymock.NewDefault(t, &cfg)
 			body := `{"evaluationContext": {"key": "user"}, "defaultValue": false}`
 
 			rec := httptest.NewRecorder()

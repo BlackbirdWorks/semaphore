@@ -180,11 +180,9 @@ func (c *countingExporter) exportBatch(
 			return c.exhaust(ctx, len(events), attempt, err)
 		}
 
-		select {
-		case <-c.after(wait):
-		case <-c.halt:
-			return err
-		case <-ctx.Done():
+		// the end of the context or the drain deadline (halt wakes the wait early) ends the retries: the failure of
+		// the last attempt is the result
+		if c.wait(ctx, wait, c.halt) != nil || c.halted() {
 			return err
 		}
 	}

@@ -122,7 +122,7 @@ func TestRuntime_PipelineFromYAML(t *testing.T) {
 			// stepping clock of the package is shared by the parallel tests and would spend the budget of this one
 			tim := newTimers(true)
 			relay := newRuntime(t, &events.RuntimeConfig{
-				Builder: events.Builder{Secrets: opts}, After: tim.after, Now: tim.now, Rand: halfRand,
+				Builder: events.Builder{Secrets: opts}, After: tim.after, Wait: tim.wait, Now: tim.now, Rand: halfRand,
 			})
 			require.NoError(t, relay.Start(context.Background(), nil))
 

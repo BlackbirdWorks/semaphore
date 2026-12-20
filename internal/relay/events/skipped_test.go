@@ -63,7 +63,13 @@ func TestDispatcher_SkippedEventsAreCounted(t *testing.T) {
 
 			sink := &skipper{failFirst: tt.failFirst}
 			disp := newDispatcher(t, &events.DispatcherConfig{
-				After: newTimers(true).after, Now: newTimers(true).now, Rand: halfRand, NewManager: storeManagers(),
+				After: newTimers(
+					true,
+				).after,
+				Wait:       newTimers(true).wait,
+				Now:        newTimers(true).now,
+				Rand:       halfRand,
+				NewManager: storeManagers(),
 			})
 			require.NoError(t, disp.Start(context.Background()))
 

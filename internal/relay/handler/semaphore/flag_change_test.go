@@ -13,7 +13,7 @@ import (
 	controller "github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/pkgs/stringsx"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
@@ -38,13 +38,13 @@ func writeFlagFile(t *testing.T, path string, content []byte) {
 
 // newFlagChangeFixture serves the flag file of the test through a flag set that never polls (the polling interval of
 // the fixtures is an hour): the test decides when the file is read again, with ForceRefresh.
-func newFlagChangeFixture(t *testing.T, named bool, path string) (*mock.FlagSets, *controller.FlagChangeInput) {
+func newFlagChangeFixture(t *testing.T, named bool, path string) (*relaymock.FlagSets, *controller.FlagChangeInput) {
 	t.Helper()
 
-	cfg := mock.FileConfig(path)
+	cfg := relaymock.FileConfig(path)
 
 	if named {
-		sets := mock.NewNamed(t, mock.Named{
+		sets := relaymock.NewNamed(t, relaymock.Named{
 			Name:    flagSetName,
 			APIKeys: []string{fixtures.PlaceholderTest},
 			Config:  cfg,
@@ -53,11 +53,11 @@ func newFlagChangeFixture(t *testing.T, named bool, path string) (*mock.FlagSets
 		return sets, &controller.FlagChangeInput{Request: controller.NewRequest(fixtures.PlaceholderTest, "")}
 	}
 
-	return mock.NewDefault(t, &cfg), &controller.FlagChangeInput{Request: controller.NewRequest("", "")}
+	return relaymock.NewDefault(t, &cfg), &controller.FlagChangeInput{Request: controller.NewRequest("", "")}
 }
 
 // clientOf is the engine client of the flag set of the fixture.
-func clientOf(t *testing.T, sets *mock.FlagSets, named bool) *semaphore.Client {
+func clientOf(t *testing.T, sets *relaymock.FlagSets, named bool) *semaphore.Client {
 	t.Helper()
 
 	name := stringsx.DefaultFlagSetName
@@ -187,8 +187,8 @@ func TestAPIFlagChange_FlagSetWithoutHashesFails(t *testing.T) {
 	require.NoError(t, err)
 	writeFlagFile(t, path, content)
 
-	cfg := mock.FileConfig(path)
-	sets := mock.NewDefault(t, &cfg).WithWrap(func(engine mock.Engine) service.FlagSet {
+	cfg := relaymock.FileConfig(path)
+	sets := relaymock.NewDefault(t, &cfg).WithWrap(func(engine relaymock.Engine) service.FlagSet {
 		return plainFlagSet{FlagSet: engine}
 	})
 	ctrl := controller.NewAPIFlagChange(sets)

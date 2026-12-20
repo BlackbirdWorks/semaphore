@@ -13,7 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/ofrep"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
 
@@ -76,7 +76,7 @@ func Test_Evaluate_CountsOnTheSeriesOfTheFlagSet(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			served, sets := mock.NewCountedSets(t, configFlagsLocation, tt.held...)
+			served, sets := relaymock.NewCountedSets(t, configFlagsLocation, tt.held...)
 			metrics, err := metric.NewMetrics()
 			require.NoError(t, err)
 
@@ -117,7 +117,7 @@ func Test_BulkEvaluate_CountsOnTheSeriesOfTheFlagSet(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			served, sets := mock.NewCountedSets(t, configFlagsLocation, numberFlag)
+			served, sets := relaymock.NewCountedSets(t, configFlagsLocation, numberFlag)
 			metrics, err := metric.NewMetrics(metric.MetricsOpts{EnableBulkMetricFlagNames: tt.bulkNames, Version: ""})
 			require.NoError(t, err)
 

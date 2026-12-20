@@ -15,7 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
@@ -42,8 +42,8 @@ func Test_retriever_refresh_Handler_valid(t *testing.T) {
 	clocktest.Isolated(t, func(t *testing.T, ctl *clocktest.Control) {
 		t.Helper()
 
-		cfg := mock.FileConfig("../../../../testdata/flag-config.yaml")
-		flagsetManager := mock.NewDefault(t, &cfg)
+		cfg := relaymock.FileConfig("../../../../testdata/flag-config.yaml")
+		flagsetManager := relaymock.NewDefault(t, &cfg)
 
 		// Get the default flagset to check refresh date
 		defaultFlagset := flagsetManager.Client("default")
@@ -63,14 +63,14 @@ func Test_retriever_refresh_Handler_valid(t *testing.T) {
 func Test_retriever_refresh_Handler_span(t *testing.T) {
 	t.Parallel()
 
-	cfg := mock.FileConfig("../../../../testdata/flag-config.yaml")
+	cfg := relaymock.FileConfig("../../../../testdata/flag-config.yaml")
 	recorder := tracetest.NewSpanRecorder()
 	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
 
 	t.Cleanup(func() { assert.NoError(t, provider.Shutdown(context.WithoutCancel(t.Context()))) })
 
 	ctrl := semaphore.NewForceFlagsRefresh(
-		mock.NewDefault(t, &cfg), &metric.Metrics{}, semaphore.WithTracing(tracing.New(provider, nil, nil)))
+		relaymock.NewDefault(t, &cfg), &metric.Metrics{}, semaphore.WithTracing(tracing.New(provider, nil, nil)))
 	_, err := ctrl.Handle(t.Context(), &semaphore.RetrieverRefreshInput{})
 	require.NoError(t, err)
 

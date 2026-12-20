@@ -1,6 +1,6 @@
-// Package mock holds the fixtures of the tests of the HTTP layer: flag sets served from the engine, the API keys of a
-// test and canned services.
-package mock
+// Package relaymock holds the fixtures of the tests of the HTTP layer: flag sets served from the engine, the API keys
+// of a test and canned services.
+package relaymock
 
 import (
 	"context"
@@ -9,13 +9,12 @@ import (
 	"fmt"
 	"maps"
 	"slices"
-	"sync"
 	"testing"
 	"time"
 
+	"github.com/blackbirdworks/huma-middleware/middleware/etag"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/huma-middleware/middleware/etag"
 	"github.com/blackbirdworks/semaphore"
 	"github.com/blackbirdworks/semaphore/exporter/fileexporter"
 	"github.com/blackbirdworks/semaphore/exporter/logsexporter"
@@ -42,6 +41,12 @@ var (
 
 // pollingInterval is the polling of the clients of the fixtures: the files of the tests do not change.
 const pollingInterval = time.Hour
+
+const (
+	// logExporterMaxEvents and fileExporterMaxEvents are the events the exporters of the fixtures hold in memory.
+	logExporterMaxEvents  = 1000
+	fileExporterMaxEvents = 10000
+)
 
 // FileConfig is the engine configuration of a flag file: the file retriever and no logs.
 func FileConfig(path string) semaphore.Config {
@@ -247,17 +252,17 @@ func NewDefault(tb testing.TB, cfg *semaphore.Config) *FlagSets {
 func NewNamed(tb testing.TB, sets ...Named) *FlagSets {
 	tb.Helper()
 
-	fs := &FlagSets{byKey: map[string]string{}, sets: map[string]*semaphore.Client{}}
+	flagSets := &FlagSets{byKey: map[string]string{}, sets: map[string]*semaphore.Client{}}
 
 	for i := range sets {
-		fs.sets[sets[i].Name] = NewClient(tb, &sets[i].Config)
+		flagSets.sets[sets[i].Name] = NewClient(tb, &sets[i].Config)
 
 		for _, key := range sets[i].APIKeys {
-			fs.byKey[key] = sets[i].Name
+			flagSets.byKey[key] = sets[i].Name
 		}
 	}
 
-	return fs
+	return flagSets
 }
 
 // WithAdminKeys makes the keys admin keys: they resolve to no flag set, with the error of an admin key.
@@ -291,7 +296,8 @@ func (f *FlagSets) WithLookupHook(hook func(apiKey string) error) *FlagSets {
 //nolint:ireturn // the seam of the HTTP layer
 func (f *FlagSets) FlagSet(apiKey string) (service.FlagSet, error) {
 	if f.hook != nil {
-		if err := f.hook(apiKey); err != nil {
+		err := f.hook(apiKey)
+		if err != nil {
 			return nil, err
 		}
 	}
@@ -309,7 +315,7 @@ func (f *FlagSets) FlagSet(apiKey string) (service.FlagSet, error) {
 	}
 
 	if _, isAdmin := f.admin[apiKey]; isAdmin {
-		return nil, service.NewAdminKeyError(errFlagSetNotFound.Error())
+		return nil, fmt.Errorf("flag set of an admin key: %w", service.NewAdminKeyError(errFlagSetNotFound.Error()))
 	}
 
 	name, found := f.byKey[apiKey]
@@ -353,32 +359,12 @@ func (f *FlagSets) Names() []string {
 	return slices.Sorted(maps.Keys(f.sets))
 }
 
-// Keys is the [service.KeySource] of a test: the keys are fixed.
-type Keys struct {
-	// Admin are the admin keys.
-	Admin []string
-	// Evaluation are the keys that evaluate.
-	Evaluation []string
-}
-
-var _ service.KeySource = Keys{}
-
-// AuthenticationEnabled reports whether the evaluation requests must carry an accepted key: there is an evaluation key.
-func (k Keys) AuthenticationEnabled() bool { return len(k.Evaluation) > 0 }
-
-// KeyExists reports whether the key is accepted.
-func (k Keys) KeyExists(apiKey string) bool {
-	return slices.Contains(k.Evaluation, apiKey) || slices.Contains(k.Admin, apiKey)
-}
-
-// AdminKeyExists reports whether the key is an admin key.
-func (k Keys) AdminKeyExists(apiKey string) bool { return slices.Contains(k.Admin, apiKey) }
-
-// LogExporter adds an exporter that logs the events to the configuration.
-func LogExporter(cfg semaphore.Config) semaphore.Config {
+// LogFileConfig is the engine configuration of a flag file, with an exporter that logs the events.
+func LogFileConfig(path string) semaphore.Config {
+	cfg := FileConfig(path)
 	cfg.DataExporters = append(cfg.DataExporters, semaphore.DataExporter{
 		FlushInterval:    time.Minute,
-		MaxEventInMemory: 1000,
+		MaxEventInMemory: logExporterMaxEvents,
 		Exporter:         &logsexporter.Exporter{},
 	})
 
@@ -398,53 +384,10 @@ func (f *FlagSets) Close() {
 func FileExporter(filename, eventType string) semaphore.DataExporter {
 	return semaphore.DataExporter{
 		FlushInterval:     time.Hour,
-		MaxEventInMemory:  10000,
+		MaxEventInMemory:  fileExporterMaxEvents,
 		ExporterEventType: eventType,
 		Exporter:          &fileexporter.Exporter{Format: "json", Filename: filename},
 	}
-}
-
-// LiveKeys is a [service.KeySource] whose keys a test replaces while the server runs, as a reload does.
-type LiveKeys struct {
-	keys Keys
-	mu   sync.RWMutex
-}
-
-var _ service.KeySource = (*LiveKeys)(nil)
-
-// NewLiveKeys returns a source that starts with the keys.
-func NewLiveKeys(keys Keys) *LiveKeys { return &LiveKeys{keys: keys} }
-
-// Replace swaps the keys: the next request sees them.
-func (l *LiveKeys) Replace(keys Keys) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-
-	l.keys = keys
-}
-
-// AuthenticationEnabled reports whether the requests must carry an accepted key.
-func (l *LiveKeys) AuthenticationEnabled() bool {
-	l.mu.RLock()
-	defer l.mu.RUnlock()
-
-	return l.keys.AuthenticationEnabled()
-}
-
-// KeyExists reports whether the key is accepted.
-func (l *LiveKeys) KeyExists(apiKey string) bool {
-	l.mu.RLock()
-	defer l.mu.RUnlock()
-
-	return l.keys.KeyExists(apiKey)
-}
-
-// AdminKeyExists reports whether the key is an admin key.
-func (l *LiveKeys) AdminKeyExists(apiKey string) bool {
-	l.mu.RLock()
-	defer l.mu.RUnlock()
-
-	return l.keys.AdminKeyExists(apiKey)
 }
 
 // monitoring is the monitoring service of the flag sets of a fixture: the information is the refresh date of each
@@ -457,6 +400,8 @@ type monitoring struct {
 
 // NewMonitoring returns the monitoring service of the flag sets: /health says it is initialized, /info lists the
 // refresh dates of the flag sets.
+//
+//nolint:ireturn // implements service.Monitoring
 func NewMonitoring(flags *FlagSets) service.Monitoring { return monitoring{flags: flags} }
 
 func (monitoring) Health() model.HealthResponse { return model.HealthResponse{Initialized: true} }
@@ -465,7 +410,9 @@ func (m monitoring) Info() (model.InfoResponse, error) {
 	if m.flags.IsDefaultFlagSet() {
 		date := m.flags.def.CacheRefreshDate()
 
-		return model.InfoResponse{LatestCacheRefresh: &date}, nil
+		return model.InfoResponse{
+			LatestCacheRefresh: &date, Flagsets: nil, Config: nil, OpenTelemetry: nil, Listeners: nil,
+		}, nil
 	}
 
 	dates := make(map[string]time.Time, len(m.flags.sets))
@@ -478,84 +425,7 @@ func (m monitoring) Info() (model.InfoResponse, error) {
 		}
 	}
 
-	return model.InfoResponse{Flagsets: dates, LatestCacheRefresh: &latest}, nil
+	return model.InfoResponse{
+		Flagsets: dates, LatestCacheRefresh: &latest, Config: nil, OpenTelemetry: nil, Listeners: nil,
+	}, nil
 }
-
-// Resolver is a [service.FlagSetResolver] that answers what a test gives it.
-type Resolver struct {
-	service.NoResolverCapabilities
-
-	// Set is the flag set of every key; it is not served when Err is set or when it is nil.
-	Set service.FlagSet
-	// Err is the error of the lookup of the flag set and of its name.
-	Err error
-	// Name is the name of the flag set of every key.
-	Name string
-	// Default is the answer of IsDefaultFlagSet.
-	Default bool
-	// Keyed, when not nil, answers per key and replaces Set, Name and Err: the flag set, the name and the error of
-	// the lookup of every key (the empty key is the public one). A key that is not in it has no flag set.
-	Keyed map[string]KeyedAnswer
-
-	mu      sync.Mutex
-	lookups map[string]int
-}
-
-// KeyedAnswer is what a [Resolver] answers to one key.
-type KeyedAnswer struct {
-	Set  service.FlagSet
-	Name string
-	Err  error
-}
-
-// FlagSetLookups returns how many times the flag set of the key was looked up.
-func (r *Resolver) FlagSetLookups(key string) int {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-
-	return r.lookups[key]
-}
-
-var _ service.FlagSetResolver = (*Resolver)(nil)
-
-// FlagSet returns the flag set of the key.
-//
-//nolint:ireturn // the seam of the HTTP layer
-func (r *Resolver) FlagSet(key string) (service.FlagSet, error) {
-	r.mu.Lock()
-	if r.lookups == nil {
-		r.lookups = map[string]int{}
-	}
-
-	r.lookups[key]++
-	r.mu.Unlock()
-
-	if r.Keyed != nil {
-		answer := r.Keyed[key]
-		if answer.Err != nil || answer.Set == nil {
-			return nil, answer.Err
-		}
-
-		return answer.Set, nil
-	}
-
-	if r.Set == nil {
-		return nil, r.Err
-	}
-
-	return r.Set, r.Err
-}
-
-// FlagSetName returns the name of the flag set of the key.
-func (r *Resolver) FlagSetName(key string) (string, error) {
-	if r.Keyed != nil {
-		answer := r.Keyed[key]
-
-		return answer.Name, nil
-	}
-
-	return r.Name, r.Err
-}
-
-// IsDefaultFlagSet reports whether the resolver serves one flag set for every key.
-func (r *Resolver) IsDefaultFlagSet() bool { return r.Default }

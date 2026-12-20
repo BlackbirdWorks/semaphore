@@ -27,7 +27,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
@@ -173,7 +173,7 @@ func Test_CORS_Preflight(t *testing.T) {
 	t.Parallel()
 
 	conf := testConfig(t)
-	conf.keys = mock.Keys{Evaluation: []string{"my-key"}}
+	conf.keys = relaymock.Keys{Evaluation: []string{"my-key"}}
 	baseURL, _ := startTestServer(t, conf, false)
 
 	endpoints := []string{
@@ -577,21 +577,21 @@ func TestWebsocketFlagChangeWithFlagsets(t *testing.T) {
 
 	t.Cleanup(func() { _ = wsService.Close(context.Background()) })
 
-	flagset := func(name, apiKey, path string) mock.Named {
-		cfg := mock.FileConfig(path)
+	flagset := func(name, apiKey, path string) relaymock.Named {
+		cfg := relaymock.FileConfig(path)
 		cfg.PollingInterval = 200 * time.Millisecond
 		cfg.Notifiers = []notifier.Notifier{wsNotifier{service: wsService, flagset: name}}
 
-		return mock.Named{Name: name, APIKeys: []string{apiKey}, Config: cfg}
+		return relaymock.Named{Name: name, APIKeys: []string{apiKey}, Config: cfg}
 	}
 	listener, port := testhelpers.ListenLocal(t)
 	cfg := &testConf{
 		settings: api.Settings{Mode: api.ServerModeHTTP, Port: port},
-		keys: mock.Keys{
+		keys: relaymock.Keys{
 			Evaluation: []string{"tenant-A-api-key", "tenant-B-api-key"},
 			Admin:      []string{testsecret.Decode("YWRtaW4tYXBpLWtleQ==")},
 		},
-		flags: mock.NewNamed(t,
+		flags: relaymock.NewNamed(t,
 			flagset("tenant-a", "tenant-A-api-key", tenantAFile),
 			flagset("tenant-b", "tenant-B-api-key", tenantBFile),
 		),
@@ -732,7 +732,7 @@ func initialized() model.HealthResponse { return model.HealthResponse{Initialize
 
 // probeService is a monitoring service that serves the probes.
 type probeService struct {
-	mock.MockMonitoringService
+	relaymock.MockMonitoringService
 
 	// notLive makes the service answer 503 on the liveness probe, as a relay that waits for a connection does.
 	notLive bool
@@ -818,21 +818,21 @@ func TestProbeRoutes(t *testing.T) {
 			http.StatusOK,
 		},
 		{
-			&mock.MockMonitoringService{HealthResponse: initialized()},
+			&relaymock.MockMonitoringService{HealthResponse: initialized()},
 			"no probes, no readyz",
 			readyzPath,
 			"",
 			http.StatusNotFound,
 		},
 		{
-			&mock.MockMonitoringService{HealthResponse: initialized()},
+			&relaymock.MockMonitoringService{HealthResponse: initialized()},
 			"no probes, no livez",
 			livezPath,
 			"",
 			http.StatusNotFound,
 		},
 		{
-			&mock.MockMonitoringService{HealthResponse: initialized()},
+			&relaymock.MockMonitoringService{HealthResponse: initialized()},
 			"no probes, health",
 			healthPath,
 			`{"initialized":true}`,
@@ -1001,7 +1001,7 @@ func TestServer_LogsNoEvaluationContext(t *testing.T) {
 			logger, logs := slogutil.NewObserver(slog.LevelDebug)
 			conf := testConfig(t)
 			conf.flags = newDefaultFlags(t, nil)
-			conf.keys = mock.Keys{Admin: []string{adminKey}}
+			conf.keys = relaymock.Keys{Admin: []string{adminKey}}
 			srv := newTestServer(t, conf, &service.Services{Metrics: &metric.Metrics{}}, logger)
 
 			t.Cleanup(conf.flags.Close)

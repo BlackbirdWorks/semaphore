@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
+	"github.com/blackbirdworks/semaphore/pkgs/poller"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
@@ -55,10 +56,12 @@ type DispatcherConfig struct {
 	// with the lifecycle lock held (the deadline starts with the closing of what left): it must return at once and
 	// must not call back into the dispatcher (Apply, Reload, Shutdown would wait for the lock it holds).
 	DrainContext DrainContextFunc
-	// After is the timer of the block deadline and of the retry waits, Now the clock of the time budget of a retry
-	// and Rand the source of the jitter of the waits (a value in [0, 1)). The defaults are [time.After],
+	// After is the timer of the block deadline, Wait the pause between the attempts of a retry (it returns early
+	// when the wake channel, the drain deadline, delivers), Now the clock of the time budget of a retry and Rand the
+	// source of the jitter of the waits (a value in [0, 1)). The defaults are [time.After], [poller.Wait],
 	// [clock.Mono] (elapsed time) and [rand.Float64]; a test injects them.
 	After        func(time.Duration) <-chan time.Time
+	Wait         poller.Waiter
 	Now          func() time.Time
 	Rand         func() float64
 	Builder      Builder
@@ -79,6 +82,10 @@ func (c *DispatcherConfig) defaults() {
 
 	if c.After == nil {
 		c.After = time.After
+	}
+
+	if c.Wait == nil {
+		c.Wait = poller.Wait
 	}
 
 	if c.Now == nil {

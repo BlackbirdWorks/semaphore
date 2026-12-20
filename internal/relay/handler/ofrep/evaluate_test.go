@@ -23,7 +23,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
@@ -143,8 +143,8 @@ func Test_Bulk_Evaluation(t *testing.T) {
 			t.Parallel()
 
 			// Create flagset manager with configuration
-			cfg := mock.FileConfig(tt.args.configFlagsLocation)
-			flagsetManager := mock.NewDefault(t, &cfg)
+			cfg := relaymock.FileConfig(tt.args.configFlagsLocation)
+			flagsetManager := relaymock.NewDefault(t, &cfg)
 
 			defer flagsetManager.Close()
 
@@ -268,8 +268,8 @@ func Test_Bulk_Evaluation_EventStreams(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cfg := mock.FileConfig(configFlagsLocation)
-			flagsetManager := mock.NewDefault(t, &cfg)
+			cfg := relaymock.FileConfig(configFlagsLocation)
+			flagsetManager := relaymock.NewDefault(t, &cfg)
 
 			defer flagsetManager.Close()
 
@@ -436,8 +436,8 @@ func Test_Evaluate(t *testing.T) {
 			t.Parallel()
 
 			// Create flagset manager with configuration
-			cfg := mock.FileConfig(tt.args.configFlagsLocation)
-			flagsetManager := mock.NewDefault(t, &cfg)
+			cfg := relaymock.FileConfig(tt.args.configFlagsLocation)
+			flagsetManager := relaymock.NewDefault(t, &cfg)
 
 			defer flagsetManager.Close()
 
@@ -528,8 +528,8 @@ func Test_Evaluate_FlagEvaluationMetric(t *testing.T) {
 				cancel()
 			}
 
-			cfg := mock.FileConfig(configFlagsLocation)
-			flagsetManager := mock.NewDefault(t, &cfg)
+			cfg := relaymock.FileConfig(configFlagsLocation)
+			flagsetManager := relaymock.NewDefault(t, &cfg)
 
 			defer flagsetManager.Close()
 
@@ -575,8 +575,8 @@ func Test_Evaluate_CacheableMetadata(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cfg := mock.FileConfig(configFlagsLocation)
-			flagsetManager := mock.NewDefault(t, &cfg)
+			cfg := relaymock.FileConfig(configFlagsLocation)
+			flagsetManager := relaymock.NewDefault(t, &cfg)
 
 			defer flagsetManager.Close()
 
@@ -651,8 +651,8 @@ func Test_Evaluate_DisabledFlagOmitsValue(t *testing.T) {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
 
-				cfg := mock.FileConfig(configFlagsLocation)
-				flagsetManager := mock.NewDefault(t, &cfg)
+				cfg := relaymock.FileConfig(configFlagsLocation)
+				flagsetManager := relaymock.NewDefault(t, &cfg)
 
 				defer flagsetManager.Close()
 
@@ -694,8 +694,8 @@ func Test_Evaluate_DisabledFlagOmitsValue(t *testing.T) {
 	t.Run("bulk evaluation omits value for disabled flag", func(t *testing.T) {
 		t.Parallel()
 
-		cfg := mock.FileConfig(configFlagsLocation)
-		flagsetManager := mock.NewDefault(t, &cfg)
+		cfg := relaymock.FileConfig(configFlagsLocation)
+		flagsetManager := relaymock.NewDefault(t, &cfg)
 
 		defer flagsetManager.Close()
 
@@ -790,8 +790,8 @@ func Test_Evaluate_OFREPReasonMapping(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cfg := mock.FileConfig(configFlagsLocation)
-			flagsetManager := mock.NewDefault(t, &cfg)
+			cfg := relaymock.FileConfig(configFlagsLocation)
+			flagsetManager := relaymock.NewDefault(t, &cfg)
 
 			defer flagsetManager.Close()
 
@@ -883,8 +883,8 @@ func Test_BulkEvaluate_AllFlagMetric(t *testing.T) {
 				cancel()
 			}
 
-			cfg := mock.FileConfig(configFlagsLocation)
-			flagsetManager := mock.NewDefault(t, &cfg)
+			cfg := relaymock.FileConfig(configFlagsLocation)
+			flagsetManager := relaymock.NewDefault(t, &cfg)
 
 			defer flagsetManager.Close()
 
@@ -997,8 +997,8 @@ func TestEvaluate_BodyLimit(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cfg := mock.FileConfig(configFlagsLocation)
-			flagsetManager := mock.NewDefault(t, &cfg)
+			cfg := relaymock.FileConfig(configFlagsLocation)
+			flagsetManager := relaymock.NewDefault(t, &cfg)
 
 			defer flagsetManager.Close()
 
@@ -1050,8 +1050,8 @@ func TestEvaluate_BodyLimitIsTheSameForEveryLength(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cfg := mock.FileConfig(configFlagsLocation)
-			flagsetManager := mock.NewDefault(t, &cfg)
+			cfg := relaymock.FileConfig(configFlagsLocation)
+			flagsetManager := relaymock.NewDefault(t, &cfg)
 
 			defer flagsetManager.Close()
 
@@ -1107,8 +1107,8 @@ func TestEvaluate_FlagSetFailureStatus(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			manager := mock.NewNamed(t, mock.Named{
-				Name: "set", APIKeys: []string{setKey}, Config: mock.FileConfig(configFlagsLocation),
+			manager := relaymock.NewNamed(t, relaymock.Named{
+				Name: "set", APIKeys: []string{setKey}, Config: relaymock.FileConfig(configFlagsLocation),
 			}).WithAdminKeys(adminAPIKey)
 
 			defer manager.Close()
@@ -1242,9 +1242,9 @@ func TestEvaluate_DoesNotWriteIntoTheCachedFlag(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cfg := mock.FileConfig(metadataFlagsLocation)
+			cfg := relaymock.FileConfig(metadataFlagsLocation)
 			cfg.FileFormat = protocol.FormatYAML
-			flagsetManager := mock.NewDefault(t, &cfg)
+			flagsetManager := relaymock.NewDefault(t, &cfg)
 
 			evalCtrl := ofrep.NewOFREPEvaluate(flagsetManager, &metric.Metrics{}, ofrep.EventStream{})
 			configCtrl := semaphore.NewAPIFlagConfiguration(flagsetManager, &metric.Metrics{})
@@ -1367,14 +1367,14 @@ func TestEncodedValues(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cfg := mock.FileConfig(configFlagsLocation)
-			set, err := mock.NewDefault(t, &cfg).FlagSet("")
+			cfg := relaymock.FileConfig(configFlagsLocation)
+			set, err := relaymock.NewDefault(t, &cfg).FlagSet("")
 			require.NoError(t, err)
 
 			stored, err := flagstate.EncodeValue([]any{"spliced"})
 			require.NoError(t, err)
 
-			ctrl := ofrep.NewOFREPEvaluate(&mock.Resolver{Set: encodedSet{FlagSet: set, stored: stored}},
+			ctrl := ofrep.NewOFREPEvaluate(&relaymock.Resolver{Set: encodedSet{FlagSet: set, stored: stored}},
 				&metric.Metrics{}, ofrep.EventStream{})
 
 			path := ofrepEvaluatePrefix + tt.flag

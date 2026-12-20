@@ -16,7 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
@@ -134,8 +134,8 @@ func Test_all_flag_Handler_DefaultMode(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cfg := mock.LogExporter(mock.FileConfig(tt.args.configFlagsLocation))
-			flagsetManager := mock.NewDefault(t, &cfg)
+			cfg := relaymock.LogFileConfig(tt.args.configFlagsLocation)
+			flagsetManager := relaymock.NewDefault(t, &cfg)
 
 			ctrl := semaphore.NewAllFlags(flagsetManager, &metric.Metrics{})
 			rec := httptest.NewRecorder()
@@ -260,11 +260,11 @@ func Test_all_flag_Handler_FlagsetMode(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			flagsetManager := mock.NewNamed(
+			flagsetManager := relaymock.NewNamed(
 				t,
-				mock.Named{
+				relaymock.Named{
 					APIKeys: []string{"test-api-key"},
-					Config:  mock.LogExporter(mock.FileConfig(tt.args.configFlagsLocation)),
+					Config:  relaymock.LogFileConfig(tt.args.configFlagsLocation),
 				},
 			)
 
