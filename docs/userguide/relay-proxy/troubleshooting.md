@@ -144,6 +144,11 @@ A bug can make a request handler or a background task panic. The relay keeps ser
 - Two panics leave a state behind until the next change. A panic while the relay queues the change of a rebuilt flag set for the streams: the new flags are already served, but the streams are not told until that flag set changes again. A panic while the relay applies one event of a flag file: the file stays on its previous version until that file changes again. A panic while a stream sends a change disconnects the clients of that flag set, so they reconnect and fetch the current state.
 - A panic does not change `/readyz`. Search the log for these two messages and report them with the stack.
 
+## Request log lines that end in `[cut: N bytes]`
+
+The request log cuts a long path, query, host, user agent or request ID at 2,048 bytes and writes the full length as
+`N`. A client that sends such values is the cause. A `404` for a path that no route serves is logged at `debug`.
+
 ## Shutdown with undelivered events
 
 If an exporter does not finish within its drain window, the relay stops waiting for it, logs one `warn` record `shutdown finished with undelivered events` with `exportersCut` and `notConfirmedDelivered` (the number of events not confirmed delivered), and exits with `0`. No such record means every event was delivered.

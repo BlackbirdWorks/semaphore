@@ -99,6 +99,52 @@ them and the relay starts nothing for it (no worker, no metric series). `websock
 answers would point clients at a stream that is not served: the relay refuses to start. With both off, `maxConnections`,
 `reconnectMin` and `reconnectMax` have no effect, and the start log says so. Restart the relay to change a switch.
 
+### Limits for each caller
+
+One caller cannot take every stream. `server.streams.maxConnectionsPerKey` limits the streams of one API key
+(default: half of `maxConnections`, at least 1). `server.streams.maxAnonymousConnections` limits all callers without a
+key together (default: a quarter, at least 1). `0` turns a limit off. With `maxConnections: 10000` the defaults are 5,000
+for each key and 2,500 without a key.
+
+```yaml
+server:
+  streams:
+    maxConnections: 10000
+    maxConnectionsPerKey: 8000
+    maxAnonymousConnections: 500
+```
+
+A caller over its limit gets `503` with `Retry-After`, as for the cap. The body says `Too many open streams for this
+caller, retry later`. The refusal adds to `semaphore_streams_refused_total` with the reason `key_cap` or
+`anonymous_cap`, and the log line carries `capPerKey` and `capAnonymous`. A relay without API keys has only the cap.
+
+Raise the limit when one key serves a large fleet, or when a public flag set has many clients that send no key. Each of
+them holds one stream.
+
+### WebSocket guards
+
+- A browser may open the WebSocket stream only from the origin of the relay. List other origins in
+  `server.streams.allowedOrigins` (`scheme://host[:port]`). A request with no `Origin` header, such as a server or a
+  mobile app, is not affected. A web app on another origin gets a refusal until you add its origin.
+- A client may send a data message of at most 512 bytes. A larger one closes the connection with code `1009`.
+- The change message carries the flag definitions only with `server.inProcessEvaluation: true`. Without it the message
+  names the flags: `{"deleted":{"a":{}},"added":{},"updated":{"b":{}}}`. A client that needs the definitions must refetch
+  them. The SSE stream says only `refetchEvaluation`.
+
+### Server timeouts
+
+The listeners use fixed timeouts, not settings: 10 seconds to read the request headers, 120 seconds idle between two
+requests on one connection, and 60 seconds to write an answer that is not a change stream. The idle time is above the
+60 seconds that most load balancers keep a connection, so a client that polls does not reconnect for each request.
+
+## Cache headers
+
+Every answer of the main listener carries `Vary: Authorization, X-API-Key, Origin`. An answer to a request with a
+credential, or any answer when the relay requires keys, also carries `Cache-Control: private, no-store`. A relay without
+keys, asked without a credential, gives a public answer and sends no `Cache-Control`. A change stream keeps
+`Cache-Control: no-cache`. The admin API and the manifest on the ops listener always send `private, no-store`. `ETag`
+and `If-None-Match` work as before.
+
 ## Ops listener
 
 | Method and path | Use | Auth |

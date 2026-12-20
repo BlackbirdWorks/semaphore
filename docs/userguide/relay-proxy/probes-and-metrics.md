@@ -82,7 +82,9 @@ and build information.
 | `semaphore_object_status` | Source files by state: `ok`, `stale`, `missing`, `pending`, `invalid` |
 | `semaphore_http_panics_recovered_total` | Request panics that the relay recovered, by `listener` (`api`, `ops`). Both series start at 0. Alert on any increase |
 | `semaphore_http_request_loggers_built_total` | Request loggers that the relay built. A request builds its logger only when its code asks for one (a handler that logs, an enricher), so an evaluation or a probe adds nothing. A rise with no change in the log level means a handler asks for the logger on every call |
-| `semaphore_events_dropped_total` | Evaluation events dropped, by `reason` (`queue_full`, `shutdown`, `no_exporter`, `drain`, `not_public`, `panic`) |
+| `semaphore_events_dropped_total` | Evaluation events dropped, by `reason` (`queue_full`, `shutdown`, `no_exporter`, `overflow`, `block_timeout`, `retry_exhausted`, `drain`, `not_public`, `panic`, `oversized`, `skipped`). `no_exporter` also counts an event that no exporter of the current set takes, after a reload removed the last one of its type. `oversized` counts an event with a field over its bound, see [exporters](../integrations/exporters/README.md#bounds-of-an-event) |
+| `semaphore_exporter_queued_bytes` | By exporter: the size of the events that wait in its queue, as the byte limit `maxBytes` counts it |
+| `semaphore_streams_refused_total` | Change streams refused with `503`, by `transport` and `reason`: `cap`, `draining`, `key_cap` (one API key holds `server.streams.maxConnectionsPerKey` streams) and `anonymous_cap` (callers without a key hold `server.streams.maxAnonymousConnections`). No key or flag set name is a label |
 | `semaphore_exporter_read_only` | By `exporter` and `kind`: `1` while the destination of the exporter is read-only (a replica), `0` otherwise and for the kinds that cannot tell. Only the `valkey` and `redis` usage exporters tell |
 | `semaphore_exporter_usage_lost_total` | By `exporter` and `kind`: usage increments that the exporter lost for good (the store refused them for good, or the retry limit passed, or they were sent and the answer never came and the delivery marker had expired). Alert on any increase; the log has a warning with the counts. The `valkey` and `redis` usage exporters tell, the others show `0`. A count that was sent and never confirmed may be in the store after all, so this is the most that is missing, never less. `/info` shows the same as `usageLost` |
 | `semaphore_usage_records_total` | Usage records by `result`: `queued` (an exporter took the record) and `deferred` (the queue refused it, its count goes into the next window). Present while an exporter takes `usage` |
@@ -101,7 +103,9 @@ flag set keeps them. `perSegmentLabels` adds segment names, capped by `maxSegmen
 to also write the old `gofeatureflag_` names.
 
 The WebSocket stream has its own series, all named `semaphore_streams_websocket_*`. `semaphore_streams_websocket_flagsets`
-is the number of flag sets that have a connected client.
+is the number of flag sets that have a connected client. `semaphore_streams_websocket_broadcast_visited_total` counts the clients that flag change broadcasts looked at: a broadcast looks at the clients of its own flag set only.
+
+`semaphore_requests_total` has the labels `code`, `method`, `host` and `url`. A request that no route serves has `url="unmatched"`. The first 64 hosts the relay serves keep their own `host` value and every later host is `other`, so a client that sends a new `Host` with each request cannot make new series.
 
 ## Limits
 
