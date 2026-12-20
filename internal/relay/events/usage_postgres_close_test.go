@@ -56,7 +56,7 @@ func startStallServer(t *testing.T) *stallServer {
 
 				cutOff()
 
-				_ = conn.Close()
+				assert.NoError(t, conn.Close())
 
 				server.gone <- struct{}{}
 			}()

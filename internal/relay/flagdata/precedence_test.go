@@ -126,7 +126,7 @@ func (b *twoBuckets) pass(t *testing.T) {
 	t.Helper()
 
 	out := make(chan flagsource.Event, 1000)
-	_ = b.src.Poll(t.Context(), out)
+	require.NoError(t, b.src.Poll(t.Context(), out))
 
 	close(out)
 
@@ -566,7 +566,7 @@ func TestConsumer_SourcePrecedence_AnUnreadableEarlierFileOfOneSourceDoesNotHold
 
 	setEvents := func() map[told]int {
 		out := make(chan flagsource.Event, 1000)
-		_ = rig.src.Poll(t.Context(), out)
+		require.NoError(t, rig.src.Poll(t.Context(), out))
 
 		close(out)
 

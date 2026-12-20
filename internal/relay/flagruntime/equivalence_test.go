@@ -305,8 +305,10 @@ func TestEquivalence_EnrichmentAndEnvironment(t *testing.T) {
 			}
 
 			plain := ffcontext.NewEvaluationContext("plain-user")
-			planFlag, _ := eval.RawVariation(t.Context(), set, "float-flag", plain, nil)
-			envFlag, _ := eval.RawVariation(t.Context(), set, "env-flag", plain, nil)
+			planFlag, err := eval.RawVariation(t.Context(), set, "float-flag", plain, nil)
+			require.NoError(t, err)
+			envFlag, err := eval.RawVariation(t.Context(), set, "env-flag", plain, nil)
+			require.NoError(t, err)
 
 			assert.InDelta(t, tt.wantPlanFlag, planFlag.Value, 0, "the enrichment is applied")
 			assert.Equal(t, tt.wantEnvFlag, envFlag.Value, "the environment is applied only when it is set")

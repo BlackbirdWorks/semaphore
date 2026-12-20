@@ -1013,7 +1013,7 @@ func TestNotifications_ReloadKeepsTheOrderOfAFlagSet(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 
-		_ = notes.Shutdown(ctx)
+		require.NoError(t, notes.Shutdown(ctx))
 	})
 
 	_, err := notes.Apply(context.Background(), []events.NotifierDef{events.NewNotifierDef("n", "webhook", "v1", oldN)})
@@ -1119,7 +1119,7 @@ func TestNotificationsWaitDrainsSeesTheDrainOfAShutdown(t *testing.T) {
 				ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 				defer cancel()
 
-				_ = notes.Shutdown(ctx)
+				require.NoError(t, notes.Shutdown(ctx))
 			})
 
 			_, err := notes.Apply(

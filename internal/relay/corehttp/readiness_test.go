@@ -622,7 +622,7 @@ func holdingListener(tb testing.TB) string {
 	})
 
 	tb.Cleanup(func() {
-		_ = listener.Close()
+		require.NoError(tb, listener.Close())
 
 		wg.Wait()
 
@@ -630,7 +630,7 @@ func holdingListener(tb testing.TB) string {
 		defer mu.Unlock()
 
 		for _, conn := range conns {
-			_ = conn.Close()
+			require.NoError(tb, conn.Close())
 		}
 	})
 

@@ -796,7 +796,7 @@ func TestStreams_QueuedPublicChangesDieWithTheWithdrawal(t *testing.T) {
 	t.Cleanup(func() {
 		close(gated.release)
 
-		_ = streams.Close(context.Background())
+		require.NoError(t, streams.Close(context.Background()))
 	})
 
 	other := flagruntime.Change{

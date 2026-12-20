@@ -116,7 +116,7 @@ func TestExporter_FailureLog(t *testing.T) {
 			batch := []exporter.ExportableEvent{ev(0)}
 
 			for range tt.script {
-				_ = expDef.Config.Exporter.Export(ctx, batch)
+				require.NoError(t, expDef.Config.Exporter.Export(ctx, batch))
 			}
 
 			assert.Equal(t, tt.wantKept, logs.FilterMessageSnippet("is kept for the next flush").Len())
@@ -312,7 +312,7 @@ func TestExporter_FailureLogText(t *testing.T) {
 			for _, step := range tt.script {
 				offset.Add(int64(step.elapsed))
 
-				_ = expDef.Config.Exporter.Export(ctx, batch)
+				require.NoError(t, expDef.Config.Exporter.Export(ctx, batch))
 			}
 
 			first := logs.FilterMessageSnippet("the export failed through every attempt")

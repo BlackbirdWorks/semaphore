@@ -161,7 +161,7 @@ func newOutage(tb testing.TB, target string) *outage {
 
 	out.wg.Go(out.accept)
 	tb.Cleanup(func() {
-		_ = listener.Close()
+		require.NoError(tb, listener.Close())
 
 		out.setDown(true)
 		out.wg.Wait()
@@ -910,8 +910,10 @@ func logACLDenials(t *testing.T, store *valkeyStore) {
 	for i := range entries {
 		fields, _ := entries[i].AsMap()
 		object, user := fields["object"], fields["username"]
-		objectText, _ := object.ToString()
-		userText, _ := user.ToString()
+		objectText, err := object.ToString()
+		require.NoError(t, err)
+		userText, err := user.ToString()
+		require.NoError(t, err)
 		t.Logf("denied for %s: %s", userText, objectText)
 	}
 }

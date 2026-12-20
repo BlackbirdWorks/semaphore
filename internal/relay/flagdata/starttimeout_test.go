@@ -264,7 +264,7 @@ func TestStartup_ReadCutAtTheDeadlineIsReportedOnce(t *testing.T) {
 			go func() {
 				defer close(done)
 
-				_ = cons.Run(ctx, events)
+				assert.NoError(t, cons.Run(ctx, events))
 			}()
 
 			synctest.Wait()
@@ -346,7 +346,7 @@ func TestStartup_ReadCutAtTheDeadlineSaysTheSameInBothOrders(t *testing.T) {
 				go func() {
 					defer close(done)
 
-					_ = cons.Run(ctx, events)
+					assert.NoError(t, cons.Run(ctx, events))
 				}()
 
 				if !tcase.passFirst {

@@ -399,7 +399,7 @@ func TestLogs_TheStartDeadlineTellsWhatIsStillWrong(t *testing.T) {
 		go func() {
 			defer close(done)
 
-			_ = cons.Run(ctx, events)
+			assert.NoError(t, cons.Run(ctx, events))
 		}()
 
 		events <- logMissing("flags a: the object does not exist")

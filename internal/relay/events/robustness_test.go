@@ -328,7 +328,8 @@ func TestRuntimeShutdownClosesHealthyExportersWhileANotifierIsStuck(t *testing.T
 	finished := make(chan events.ShutdownReport, 1)
 
 	go func() {
-		report, _ := runtime.Shutdown(ctx)
+		report, err := runtime.Shutdown(ctx)
+		assert.NoError(t, err)
 		finished <- report
 	}()
 

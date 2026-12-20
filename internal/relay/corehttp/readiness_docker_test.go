@@ -40,7 +40,7 @@ func newGateProxy(tb testing.TB, target string) *gateProxy {
 	tb.Cleanup(func() {
 		close(proxy.stop)
 
-		_ = listener.Close()
+		require.NoError(tb, listener.Close())
 
 		proxy.wg.Wait()
 	})

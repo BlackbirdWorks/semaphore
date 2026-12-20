@@ -790,7 +790,7 @@ func TestContextParity_ConcurrentRequests(t *testing.T) {
 		single := httptest.NewRecorder()
 		req := postBody(t, pathOFREPOne+"q-tier", body)
 		req.SetPathValue("flagKey", "q-tier")
-		_ = ends.one.Evaluate(single, req)
+		require.NoError(t, ends.one.Evaluate(single, req))
 
 		return rec.Body.String() + "|" + single.Body.String()
 	}

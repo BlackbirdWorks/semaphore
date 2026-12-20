@@ -280,7 +280,7 @@ func TestBuilder_MongoExporter_DialsBuildTimeURI(t *testing.T) {
 		if acceptErr == nil {
 			close(accepted)
 
-			_ = conn.Close()
+			assert.NoError(t, conn.Close())
 		}
 	}()
 

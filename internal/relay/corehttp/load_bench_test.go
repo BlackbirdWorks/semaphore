@@ -74,7 +74,7 @@ func TestStreams_IdleLoad(t *testing.T) {
 
 	t.Cleanup(func() {
 		for _, conn := range conns {
-			_ = conn.Close()
+			require.NoError(t, conn.Close())
 		}
 	})
 

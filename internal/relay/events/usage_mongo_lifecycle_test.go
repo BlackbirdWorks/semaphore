@@ -106,7 +106,7 @@ func TestUsageSource_MongoReaderDialsBuildTimeURI(t *testing.T) {
 		if acceptErr == nil {
 			close(accepted)
 
-			_ = conn.Close()
+			assert.NoError(t, conn.Close())
 		}
 	}()
 

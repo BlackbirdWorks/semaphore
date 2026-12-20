@@ -345,7 +345,8 @@ func TestCancelledRequestsAreNotStoreFailures(t *testing.T) {
 				}
 
 				out := evaluate(ctx, func(ctx context.Context) segment.Status {
-					res, _ := rig.eval.RawVariation(ctx, rig.set, flagAudience, target, nil)
+					res, err := rig.eval.RawVariation(ctx, rig.set, flagAudience, target, nil)
+					require.NoError(t, err)
 
 					return res.SegmentStatus
 				})
@@ -379,7 +380,8 @@ func TestCancelledRequestDoesNotCancelTheSharedCall(t *testing.T) {
 	rig := newCtxRig(t, tracing.Providers{})
 	target := ffcontext.NewEvaluationContext(memberAlice)
 	run := func(ctx context.Context) segment.Status {
-		res, _ := rig.eval.BoolVariationDetails(ctx, rig.set, flagAudience, target, false)
+		res, err := rig.eval.BoolVariationDetails(ctx, rig.set, flagAudience, target, false)
+		require.NoError(t, err)
 		if res.Value {
 			return segment.StatusHealthy
 		}
