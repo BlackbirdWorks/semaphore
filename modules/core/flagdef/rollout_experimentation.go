@@ -67,13 +67,15 @@ func (f *InternalFlag) Warnings() []string {
 	slices.SortStableFunc(order, func(a, b int) int { return steps[a].Date.Compare(steps[b].Date.Time) })
 
 	merged := f.DeepCopy()
-	touched := touchedRules{names: map[string]struct{}{}}
 
 	for start := 0; start < len(order); {
 		end := start + 1
 		for end < len(order) && steps[order[end]].Date.Equal(steps[order[start]].Date.Time) {
 			end++
 		}
+
+		before := merged.reversedRollouts()
+		touched := touchedRules{names: map[string]struct{}{}}
 
 		for _, index := range order[start:end] {
 			merged.applyScheduledStep(&steps[index])
@@ -82,7 +84,7 @@ func (f *InternalFlag) Warnings() []string {
 
 		out = append(
 			out,
-			merged.touchedRolloutWarnings("scheduledRollout["+strconv.Itoa(order[end-1])+"].", &touched)...)
+			merged.touchedRolloutWarnings("scheduledRollout["+strconv.Itoa(order[end-1])+"].", &touched, before)...)
 
 		if touched := mergeWindows(&effective, steps, order[start:end]); touched >= 0 {
 			out = appendReversedWindow(out, "scheduledRollout["+strconv.Itoa(touched)+"].experimentation", &effective)

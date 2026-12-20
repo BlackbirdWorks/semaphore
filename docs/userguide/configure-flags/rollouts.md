@@ -117,7 +117,9 @@ scheduled-flag:
 | `initial` percentage below 0 or above 100 | Refused |
 | `end` percentage below 0 | Refused |
 | `end` percentage lower than the `initial` one | Refused |
-| `end` percentage above 100, or 0 | Accepted, served as 100 |
+| `end` percentage above 100 | Accepted, served as 100 |
+| `end` percentage 0, with the `initial` percentage 0 | Accepted, served as 100 |
+| `end` percentage 0, with the `initial` percentage above 0 | Refused (end lower than initial) |
 | `variation` that the flag does not declare | Refused |
 | `end` date not after the `initial` date | Accepted with a warning |
 

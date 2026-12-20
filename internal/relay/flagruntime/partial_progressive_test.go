@@ -22,12 +22,15 @@ import (
 const reversedWarning = "scheduledRollout[0].defaultRule.progressiveRollout: the end date is not after the initial date"
 
 const (
-	keyVariation  = "variation"
-	keyInitial    = "initial"
-	keyEnd        = "end"
-	keyVersion    = "version"
-	keyPercentage = "percentage"
-	keyDate       = "date"
+	keyVariation   = "variation"
+	keyInitial     = "initial"
+	keyEnd         = "end"
+	keyVersion     = "version"
+	keyPercentage  = "percentage"
+	keyRollout     = "progressiveRollout"
+	keyVariations  = "variations"
+	keyDefaultRule = "defaultRule"
+	keyDate        = "date"
 )
 
 // progressiveDoc is a flag file with one flag "f": its default rule is the rollout from a to b (10 to 100 percent,
@@ -37,7 +40,7 @@ func progressiveDoc(withRollout bool, steps ...map[string]any) map[string]any {
 
 	rule := map[string]any{keyVariation: "a"}
 	if withRollout {
-		rule = map[string]any{"progressiveRollout": map[string]any{
+		rule = map[string]any{keyRollout: map[string]any{
 			keyInitial: map[string]any{keyVariation: "a", keyPercentage: 10, keyDate: day(10)},
 			keyEnd:     map[string]any{keyVariation: "b", keyPercentage: 100, keyDate: day(14)},
 		}}
@@ -55,8 +58,8 @@ func progressiveDoc(withRollout bool, steps ...map[string]any) map[string]any {
 	}
 
 	return map[string]any{"f": map[string]any{
-		"variations":       map[string]any{"a": 1, "b": 2},
-		"defaultRule":      rule,
+		keyVariations:      map[string]any{"a": 1, "b": 2},
+		keyDefaultRule:     rule,
 		"scheduledRollout": stepList,
 	}}
 }
@@ -70,7 +73,7 @@ func dueAt(hour int, step map[string]any) map[string]any {
 }
 
 func rolloutStep(parts map[string]any) map[string]any {
-	return map[string]any{"defaultRule": map[string]any{"progressiveRollout": parts}}
+	return map[string]any{keyDefaultRule: map[string]any{keyRollout: parts}}
 }
 
 func encodeAs(t *testing.T, format string, doc map[string]any) string {
@@ -252,6 +255,94 @@ func TestBuilder_Build_PartialProgressiveStepIsTheSameInEveryFormat(t *testing.T
 				}
 
 				assert.Equal(t, served, answers, format)
+			}
+		})
+	}
+}
+
+// progressiveRule is a targeting rule (or, with name "", the default rule) with a rollout from initial to end hour.
+func progressiveRule(name string, initialHour, endHour int) map[string]any {
+	rule := map[string]any{keyRollout: map[string]any{
+		keyInitial: map[string]any{keyVariation: "a", keyPercentage: 10, keyDate: partialDay(initialHour)},
+		keyEnd:     map[string]any{keyVariation: "b", keyPercentage: 100, keyDate: partialDay(endHour)},
+	}}
+
+	if name != "" {
+		rule["name"] = name
+		rule["query"] = `key eq "x"`
+	}
+
+	return rule
+}
+
+func defaultStep(hour int, rollout map[string]any) map[string]any {
+	return map[string]any{keyDate: partialDay(hour), keyDefaultRule: map[string]any{keyRollout: rollout}}
+}
+
+func targetingStep(hour int, name string, rollout map[string]any) map[string]any {
+	return map[string]any{
+		keyDate:     partialDay(hour),
+		"targeting": []any{map[string]any{"name": name, keyRollout: rollout}},
+	}
+}
+
+// A merged rollout whose end date is not after its initial date loads with a warning: one for each rule and cause,
+// that names the step that makes the dates reversed, and none for a rule that a later step does not name or for a
+// reversed rule whose dates a step leaves as they are.
+func TestBuilder_Build_ReversedMergedRolloutWarnsOncePerRule(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		wantWarning string
+		defaultRule map[string]any
+		targeting   []any
+		steps       []any
+	}{
+		{
+			name:        "reversed at step 0, then step 1 on another rule",
+			defaultRule: map[string]any{keyVariation: "a"},
+			targeting:   []any{progressiveRule("A", 10, 14), progressiveRule("B", 10, 14)},
+			steps: []any{
+				targetingStep(12, "A", map[string]any{keyEnd: map[string]any{keyDate: partialDay(10)}}),
+				targetingStep(14, "B", map[string]any{keyEnd: map[string]any{keyPercentage: 50}}),
+			},
+			wantWarning: "scheduledRollout[0].targeting[0].progressiveRollout: the end date is not after the initial date",
+		},
+		{
+			name:        "reversed base rule, step names it without touching the dates",
+			defaultRule: progressiveRule("", 14, 10),
+			steps:       []any{defaultStep(12, map[string]any{keyEnd: map[string]any{keyPercentage: 90}})},
+			wantWarning: "defaultRule.progressiveRollout: the end date is not after the initial date",
+		},
+		{
+			name:        "step repairs a reversed base rule",
+			defaultRule: progressiveRule("", 14, 10),
+			steps:       []any{defaultStep(12, map[string]any{keyEnd: map[string]any{keyDate: partialDay(16)}})},
+			wantWarning: "defaultRule.progressiveRollout: the end date is not after the initial date",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			flag := map[string]any{
+				keyVariations:      map[string]any{"a": 1, "b": 2},
+				keyDefaultRule:     tt.defaultRule,
+				"scheduledRollout": tt.steps,
+			}
+			if tt.targeting != nil {
+				flag["targeting"] = tt.targeting
+			}
+
+			doc := map[string]any{"f": flag}
+
+			for _, format := range []string{flagspec.FormatJSON, flagspec.FormatYAML, flagspec.FormatTOML} {
+				text := encodeAs(t, format, doc)
+				require.True(t, servedByTheGate(t, text, format), format)
+
+				assertWarning(t, treeBuild(t, format, text), tt.wantWarning, format)
 			}
 		})
 	}
