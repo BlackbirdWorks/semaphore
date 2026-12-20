@@ -435,7 +435,7 @@ func start(ctx context.Context, cfg *bootstrap.Config, opts *Options) (*relay, e
 		UsageStore:     core.UsageReaders(),
 	}
 
-	server, err := corehttp.New( //nolint:contextcheck // Stop ends the server, not a context
+	server, err := corehttp.New( //nolint:contextcheck // routes are built once, their huma error transformer reads the request context of huma.Context; Stop ends the server
 		core,
 		serverCfg,
 		serverOpts...)

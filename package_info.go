@@ -22,7 +22,7 @@
 //		  client, err := semaphore.New(&semaphore.Config{
 //		      PollingInterval: 3 * time.Second,
 //		      Retriever: &httpretriever.Retriever{
-//		          URL:  "https://code.gofeatureflag.org/blob/main/testdata/flag-config.yaml",
+//		          URL:  "https://raw.githubusercontent.com/BlackbirdWorks/semaphore/main/testdata/flag-config.yaml",
 //		      },
 //		  })
 //		  defer client.Close()
