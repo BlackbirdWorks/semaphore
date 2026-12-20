@@ -86,15 +86,26 @@ for another user. The evaluation itself is still answered.
 | Entries in the metadata, the evaluation context and the tracking details | 64 each |
 | Nesting of maps and lists | 2 levels |
 
-The value, the variation name, the version and the source of a flag come from your flag file. They have no bound, and
-only `maxBytes` counts them. A dropped event adds to `semaphore_events_dropped_total{reason="oversized"}`, see
+The value, the variation name, the version and the source of an evaluation come from your flag file. They have no
+bound, and only `maxBytes` counts them.
+
+- The events of the data collector are different: a client chooses every field.
+  - A feature event whose variation, version or source is over 1,024 bytes is dropped.
+  - A feature event whose value is over 64 KiB, or nested deeper than 64 levels, is dropped.
+- When an evaluation fails, its event holds the default value the client sent. That value is held to the same 64 KiB.
+
+A dropped event adds to `semaphore_events_dropped_total{reason="oversized"}`, see
 [probes and metrics](../../relay-proxy/probes-and-metrics.md). `/info` does not list it.
 
-Events leave the relay in the order the relay accepted them, one worker for each exporter, at least once. With
-`retry.maxAttempts` above 1, a retry sends a copy of the batch the relay kept before the first try.
+Delivery is best effort. The relay retries, so a destination can receive an event twice.
 
-A batch that fails is tried again, so a destination can receive an event twice. Events that do not fit in a full queue
-are dropped as `overflowPolicy` says.
+- Each exporter has one worker. It sends the events in the order the relay accepted them, one batch at a time.
+- With `retry.maxAttempts` above 1, a retry sends a copy of the batch the relay kept before the first try.
+- A destination that refuses part of a batch can break the order.
+  - Why: the exporter sends again only the refused entries, so a later event can arrive first (SQS does this).
+- An event is dropped, not delivered, when it is over a bound, does not fit in a full queue (`overflowPolicy`) or
+  outlasts `retry.maxAttempts` with `retry.onExhausted: drop`.
+- An exporter that skips an event it cannot send counts it as `skipped`. An SQS message over its size limit is one.
 
 ## Files and tables
 
@@ -121,5 +132,12 @@ GO Feature Flag writes the raw value. A template that has only text and actions 
 action is made safe on its own. If the template quotes the cell itself (`"{{ .UserKey }}"`), only the quote is doubled.
 A template with `if`, `range`, `with`, `template`, `define` or a variable at its top level is made safe after it
 renders, line by line. Quote the cells that hold text a client controls, such as `"{{ .UserKey }}"`.
+
+- Put each action in a cell of its own, between separators or line ends.
+  - Why: the relay makes each action safe on its own, apart from the text next to it. With `x{{ .UserKey }};{{ .Key }}`
+    and the user key `a;b`, the row is `x"a;b";k`, which is not valid CSV.
+- A template with a control structure at the top level cannot keep a line break inside a quoted value.
+  - Why: the relay splits the rendered text at every line break, so a client value with a line break makes extra rows.
+- For text a client controls, use a template with no control structure at the top level.
 
 Next: [Notifiers](../notifiers/README.md).

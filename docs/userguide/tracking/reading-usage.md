@@ -155,10 +155,22 @@ bounds and `Partial`, `LastUsed` the last use, `UnusedSince` and `NeverUsed` the
 `usage.FlagSet{Name: ...}` for every flag of a set, or `usage.Flag{...}` for one. A call with no selector returns an
 empty result and asks the store nothing.
 
-`Horizon(ctx)` returns the oldest time the last-use data can tell about. It is the zero time when the writer never
-prunes or the client was told no `lastUsedRetention`. It asks the store nothing. Every adapter takes
-`WithReadTimeout(d)`: the longest one call of the store takes, all its round trips together, with zero or less for no
-bound. `usage.New` takes `usage.WithClock(now)`, a clock for tests.
+`Horizon(ctx)` returns the oldest time the last-use data can tell about.
+
+- The zero time means unknown, not "nothing is older". It comes back when the writer never prunes, when the client was
+  told no `lastUsedRetention`, or when the retention source could not be read (no error then).
+  - Why: a zero does not show that older last-use data exists.
+- With `WithRetentionSource(backend)` the first call may read the retention key of the store before it returns. That
+  call can wait for the source, or for the end of your context. Without a source it asks the store nothing.
+
+Every adapter takes `WithReadTimeout(d)`: the longest one call of the store takes, all its round trips together, with
+zero or less for no bound.
+
+- With the Redis adapter, build the `go-redis` client with `ContextTimeoutEnabled: true`.
+  - Why: without it the timeout does not end a read that waits on a stalled socket. That read lasts until the client's
+    own `ReadTimeout` (3 seconds by default), or for ever with `ReadTimeout: -1`.
+
+`usage.New` takes `usage.WithClock(now)`, a clock for tests.
 
 Build the client with the retention that the exporter has, so that it can tell an expired count from a flag nobody uses
 (the exporter's `hourlyRetention`, `dailyRetention` and `lastUsedRetention`):
@@ -178,8 +190,9 @@ With the Valkey exporter you can leave this to the store. The exporter writes it
 reader := usage.New(backend, usage.WithRetentionSource(backend)) // backend is a *valkeystore.Store
 ```
 
-The client reads the note once, at its first call, with the context of that call; a failed first read is final for that
-client, which then behaves as without a note. A retention that you pass with `WithHourlyRetention`, `WithDailyRetention`
+The client reads the note at its first call that selects a flag, and waits for it up to the end of that call's context.
+A read that fails or finds no note leaves the client as it was, without an error, and the next call reads again. The
+first read that works is the last. A retention that you pass with `WithHourlyRetention`, `WithDailyRetention`
 or `WithLastUsedRetention` wins over the note. Without a note, or with one that cannot be read, the client behaves as if
 it was told nothing and returns no error. The exporter writes the note once when it starts, so after you change a
 retention of the exporter, restart the relay and create a new client. This is tested against the fake Valkey server of

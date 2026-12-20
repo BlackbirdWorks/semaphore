@@ -146,8 +146,9 @@ A bug can make a request handler or a background task panic. The relay keeps ser
 
 ## Request log lines that end in `[cut: N bytes]`
 
-The request log cuts a long path, query, host, user agent or request ID at 2,048 bytes and writes the full length as
-`N`. A client that sends such values is the cause. A `404` for a path that no route serves is logged at `debug`.
+The request log cuts a long path, query, host or user agent at 2,048 bytes and writes the full length as
+`N`. A client that sends such values is the cause. A request ID over 256 bytes is cut before the log sees it, with no
+marker. A `404` for a path that no route serves is logged at `debug`.
 
 ## Shutdown with undelivered events
 

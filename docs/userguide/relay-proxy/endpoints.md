@@ -144,6 +144,9 @@ them holds one stream.
 - A browser may open the WebSocket stream only from the origin of the relay. List other origins in
   `server.streams.allowedOrigins` (`scheme://host[:port]`). A request with no `Origin` header, such as a server or a
   mobile app, is not affected. A web app on another origin gets a refusal until you add its origin.
+- The relay knows its own scheme only for a connection that is TLS. Then the origin must be `https`.
+  - When the relay receives plain HTTP, also behind a TLS-terminating proxy, it accepts both `http` and `https`
+    origins with its own host.
 - A client may send a data message of at most 512 bytes. A larger one closes the connection with code `1009`.
 - The change message carries the flag definitions only with `server.inProcessEvaluation: true`. Without it the message
   names the flags: `{"deleted":{"a":{}},"added":{},"updated":{"b":{}}}`. A client that needs the definitions must refetch
@@ -152,12 +155,16 @@ them holds one stream.
 ### Server timeouts
 
 The listeners use fixed timeouts, not settings: 10 seconds to read the request headers, 120 seconds idle between two
-requests on one connection, and 60 seconds to write an answer that is not a change stream. The idle time is above the
+requests on one connection, and (API listener only) 60 seconds to write an answer that is not a change stream. The ops
+listener has no write timeout, so a long answer such as a profile can finish. The idle time is above the
 60 seconds that most load balancers keep a connection, so a client that polls does not reconnect for each request.
 
 ## Cache headers
 
-Every answer of the main listener carries `Vary: Authorization, X-API-Key, Origin`. An answer to a request with a
+Every answer of the main listener but the health and probe endpoints (`/health`, `/livez`, `/readyz`, `/startupz`)
+carries `Vary: Authorization, X-API-Key, Origin`. The health and probe answers do not list `Authorization` or
+`X-API-Key` in `Vary`, and they send `Cache-Control: no-store`, whatever the request holds.
+The rest of this section is about the other answers. An answer to a request with a
 credential, or any answer when the relay requires keys, also carries `Cache-Control: private, no-store`. A relay without
 keys, asked without a credential, gives a public answer and sends no `Cache-Control`. A change stream keeps
 `Cache-Control: no-cache`. The admin API and the manifest on the ops listener always send `private, no-store`. `ETag`

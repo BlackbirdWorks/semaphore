@@ -133,8 +133,11 @@ such a key before you add the set to a prefix that is in use.
 
 A value that is not JSON keeps the last good definition of its flag (a flag with none is absent on a cold start). The relay
 serves the rest of the file, logs one warning with the number of such keys and one info line when they read well again.
-A rewrite whose `SET` lands within 2 minutes of its `ZADD` is seen at the next poll; a later one waits for the next full
-read.
+A rewrite is seen at the first poll that runs after its `SET` and no more than 2 minutes after its `ZADD`.
+
+- A `SET` that lands within 2 minutes of its `ZADD`, with a poll in that time after it, shows at that poll.
+- A rewrite that misses this (the `SET` is later, or no poll runs in the 2 minutes after it) waits for the next full read.
+  - Why: a poll skips a key whose score is more than 2 minutes old and did not change since the last read.
 
 ### A prefix with no index
 

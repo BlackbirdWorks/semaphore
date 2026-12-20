@@ -96,9 +96,15 @@ scheduled-flag:
 - A step may set `trackEvents` and `version`. After the date, the evaluation answer and the exported events carry the
   effective values, not the base values of the flag. A step with `trackEvents: false` stops the export of the evaluation
   events from its date. GO Feature Flag keeps exporting them, and keeps the base `version`.
-- A step may set only `initial` or only `end` of a [progressive rollout](#progressive). The missing half comes from the
-  rule it merges into. The relay refuses the flag whose steps leave the rollout incomplete once merged (a missing half,
-  date or variation). The error names the step, and the other flags load.
+- A step may set only `initial` or only `end` of a [progressive rollout](#progressive) in a TOML file. The missing half
+  comes from the rule it merges into.
+  - Why: the relay checks the rollout once the steps are merged (a missing half, date or variation).
+  - A TOML flag whose steps leave the rollout incomplete is refused alone. The error names the step, and the other
+    flags load.
+- In a YAML or JSON file, a step that sets a rollout names both `initial` and `end`.
+  - Why: the file check refuses a rollout with one half, and the base rule does not fill it in.
+  - A YAML or JSON file with an incomplete rollout, in a step or once merged, is refused as a whole. The relay serves
+    the last good version of the file, and the other flags of the new file do not load.
 
 ## Experimentation
 

@@ -177,7 +177,7 @@ When two files claim the same flag set name or API key, the source listed first 
 | `streams.maxConnections` | integer | `10000` | Most open change streams, `0` for no cap |
 | `streams.maxConnectionsPerKey` | integer | half of `maxConnections`, at least `1`; none when `maxConnections` is `0` | Most change streams one API key may hold. `0` turns the limit off |
 | `streams.maxAnonymousConnections` | integer | a quarter of `maxConnections`, at least `1`; none when `maxConnections` is `0` | Most change streams that callers without an API key (a [public flag set](public-flag-sets.md)) hold together. `0` turns the limit off |
-| `streams.allowedOrigins` | list of strings | none | Origins, besides the relay's own, that a browser may open the WebSocket change stream from. Each is `scheme://host[:port]` with `http` or `https`; case does not matter. `"*"` allows every origin |
+| `streams.allowedOrigins` | list of strings | none | Origins, besides the relay's own, that a browser may open the WebSocket change stream from. The relay's own origin is its host with `https` on a TLS connection; on plain HTTP (also behind a TLS-terminating proxy) it is the host with `http` or `https`. Each is `scheme://host[:port]` with `http` or `https`; case does not matter. `"*"` allows every origin |
 | `streams.reconnectMin` | duration | `1s` | Shortest delay a stream tells its client to wait before it reconnects |
 | `streams.reconnectMax` | duration | `15s` | Longest such delay, up to `10m`. `0s` sends no hint |
 | `ofrepEventStream.baseUrl` | string | none | Public URL of the relay. When set, OFREP answers tell clients about the change stream |

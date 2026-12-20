@@ -93,8 +93,10 @@ A client cannot use the memory of the relay without limit.
   [exporters](../integrations/exporters/README.md#bounds-of-an-event). A long targeting key makes a drop with the
   reason `oversized`, not an error for the caller.
 - A caller holds at most its share of the change streams, see [endpoints](endpoints.md#limits-for-each-caller).
-- The request log cuts the path, query, host, user agent and request ID at 2,048 bytes. It ends the value with
+- The request log cuts the path, query, host and user agent at 2,048 bytes. It ends the value with
   `...[cut: N bytes]`, where `N` is the full length. The same cut applies to the path and host of the server span.
+- The relay cuts a request ID that a client sends to 256 bytes before the log sees it. That cut has no `[cut: N bytes]`
+  marker.
 - The log of a path that no route serves is at `debug`. The client error of a real route, such as an unknown flag key,
   stays at `warn`.
 
@@ -107,8 +109,11 @@ send neither.
 ## Redirects
 
 The webhook exporter and the webhook, Slack, Discord and Teams notifiers follow no redirect: a `3xx` answer is a failed
-call. The retrievers and the Azure Blob client follow a redirect only to the same host and port, never from `https` to
-`http`, at most 5 times. A redirect from `http` on port 80 to `https` on port 443 is allowed.
+call. The `http` retriever and the Azure Blob and Google Cloud Storage clients follow a redirect only to the same host
+and port, never from `https` to `http`. A redirect from `http` on port 80 to `https` on port 443 is allowed.
+
+- The `http` retriever follows at most `maxRedirects` redirects (default 3, at most 10).
+- The Azure Blob and Google Cloud Storage clients follow at most 3.
 
 ## Limits
 
