@@ -7,7 +7,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
@@ -32,7 +32,7 @@ func TestOpsRequestsWithoutAServerSpanExportNoSpan(t *testing.T) {
 			t.Parallel()
 
 			recorder := tracetest.NewSpanRecorder()
-			provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(tracing.NewSuppressFilter(recorder)))
+			provider := trace.NewTracerProvider(trace.WithSpanProcessor(tracing.NewSuppressFilter(recorder)))
 
 			t.Cleanup(func() { _ = provider.Shutdown(context.WithoutCancel(t.Context())) })
 

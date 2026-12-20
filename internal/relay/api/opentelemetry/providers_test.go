@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
-	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/api/opentelemetry"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
@@ -56,7 +56,7 @@ func TestOtelService_Providers(t *testing.T) {
 
 			svc := opentelemetry.NewOtelService(
 				opentelemetry.WithSpanExporter(&recordingExporter{}),
-				opentelemetry.WithMetricReader(sdkmetric.NewManualReader()),
+				opentelemetry.WithMetricReader(metric.NewManualReader()),
 			)
 
 			require.NoError(t, svc.Init(t.Context(), &opentelemetry.Settings{}))
@@ -113,7 +113,7 @@ func TestOtelService_Install_MetricsOnlyErrorHandler(t *testing.T) {
 	t.Setenv(envTraces, noneValue)
 	restoreGlobals(t)
 
-	svc := opentelemetry.NewOtelService(opentelemetry.WithMetricReader(sdkmetric.NewManualReader()))
+	svc := opentelemetry.NewOtelService(opentelemetry.WithMetricReader(metric.NewManualReader()))
 
 	require.NoError(t, svc.InitMetrics(t.Context(), &opentelemetry.Settings{}))
 	t.Cleanup(func() { assert.NoError(t, svc.Stop(context.WithoutCancel(t.Context()))) })

@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace"
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/flagspec"
@@ -36,7 +36,7 @@ func BenchmarkRelayChainSingleEvaluation(b *testing.B) {
 
 			opts := &v2Options{flags: singleRowsFlagsYAML}
 			if traced {
-				opts.tracer = sdktrace.NewTracerProvider(sdktrace.WithSampler(sdktrace.NeverSample()))
+				opts.tracer = trace.NewTracerProvider(trace.WithSampler(trace.NeverSample()))
 			}
 
 			rig := buildV2(b, opts, discard)

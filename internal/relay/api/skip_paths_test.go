@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/propagation"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/api"
@@ -47,7 +47,7 @@ func (r *skipRow) serve(t *testing.T) (*tracetest.SpanRecorder, *slogutil.Observ
 	t.Helper()
 
 	recorder := tracetest.NewSpanRecorder()
-	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(tracing.NewSuppressFilter(recorder)))
+	provider := trace.NewTracerProvider(trace.WithSpanProcessor(tracing.NewSuppressFilter(recorder)))
 
 	t.Cleanup(func() { _ = provider.Shutdown(context.WithoutCancel(t.Context())) })
 

@@ -1,7 +1,7 @@
 package bootstrap
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"reflect"
 
@@ -306,7 +306,7 @@ func (c Connection) MarshalYAML() (any, error) { //nolint:unparam // yaml.Marsha
 func (c Connection) MarshalJSON() ([]byte, error) {
 	v, _ := c.MarshalYAML()
 
-	out, err := jsonv2.Marshal(v, jsonkit.Wire())
+	out, err := json.Marshal(v, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("marshal connection: %w", err)
 	}

@@ -2,7 +2,7 @@ package bootstrap
 
 import (
 	"encoding/base64"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -139,7 +139,7 @@ func (s Secret) MarshalYAML() (any, error) { //nolint:unparam // yaml.Marshaler 
 
 // MarshalJSON implements [json.Marshaler]: the reference form, or the marker for an inline value.
 func (s Secret) MarshalJSON() ([]byte, error) {
-	out, err := jsonv2.Marshal(s.ref(), jsonkit.Wire())
+	out, err := json.Marshal(s.ref(), jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("marshal secret: %w", err)
 	}

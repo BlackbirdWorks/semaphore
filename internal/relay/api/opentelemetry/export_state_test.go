@@ -11,7 +11,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
 
@@ -26,7 +26,7 @@ type flakyExporter struct {
 	down atomic.Bool
 }
 
-func (e *flakyExporter) ExportSpans(context.Context, []sdktrace.ReadOnlySpan) error {
+func (e *flakyExporter) ExportSpans(context.Context, []trace.ReadOnlySpan) error {
 	if e.down.Load() {
 		return e.err
 	}

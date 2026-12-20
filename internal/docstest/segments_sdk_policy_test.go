@@ -1,7 +1,7 @@
 package docstest_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -40,7 +40,7 @@ func TestSegmentsSDKPage_DynamoDBPolicyMatchesTheAdapter(t *testing.T) {
 
 	var doc policy
 
-	require.NoError(t, jsonv2.Unmarshal(blocks[0][1], &doc, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(blocks[0][1], &doc, jsonkit.Lenient()))
 	require.Len(t, doc.Statement, 1)
 
 	assert.ElementsMatch(t, dynamodbstore.RequiredActions(), doc.Statement[0].Action)

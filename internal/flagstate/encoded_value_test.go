@@ -1,7 +1,7 @@
 package flagstate_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"math"
 	"testing"
 
@@ -59,10 +59,10 @@ func TestEncodeValue(t *testing.T) {
 			assert.Equal(t, len(tt.want), encoded.Len())
 
 			// what the encoder writes for the value, and for the stored bytes in its place
-			direct, err := jsonv2.Marshal(tt.value, jsonkit.Wire())
+			direct, err := json.Marshal(tt.value, jsonkit.Wire())
 			require.NoError(t, err)
 
-			spliced, err := jsonv2.Marshal(map[string]any{"value": encoded}, jsonkit.Wire())
+			spliced, err := json.Marshal(map[string]any{"value": encoded}, jsonkit.Wire())
 			require.NoError(t, err)
 			assert.JSONEq(t, `{"value":`+string(direct)+`}`, string(spliced))
 			assert.Equal(t, `{"value":`+string(direct)+`}`, string(spliced))

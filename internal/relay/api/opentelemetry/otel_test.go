@@ -16,9 +16,9 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel"
 	"go.opentelemetry.io/otel/attribute"
-	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/trace/noop"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/api/opentelemetry"
@@ -49,14 +49,14 @@ var (
 // recordingExporter is a span exporter that keeps the spans it gets and counts its shutdowns.
 type recordingExporter struct {
 	err       error
-	spans     []sdktrace.ReadOnlySpan
+	spans     []trace.ReadOnlySpan
 	shutdowns int
 	mu        sync.Mutex
 }
 
 // probeMetricReader is a manual metric reader whose shutdown is observed and collects pending metrics on shutdown.
 type probeMetricReader struct {
-	*sdkmetric.ManualReader
+	*metric.ManualReader
 
 	err  error
 	rm   metricdata.ResourceMetrics
@@ -64,7 +64,7 @@ type probeMetricReader struct {
 	mu   sync.Mutex
 }
 
-func (e *recordingExporter) ExportSpans(_ context.Context, spans []sdktrace.ReadOnlySpan) error {
+func (e *recordingExporter) ExportSpans(_ context.Context, spans []trace.ReadOnlySpan) error {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 
@@ -143,7 +143,7 @@ func traced(t *testing.T, svc *opentelemetry.OtelService) bool {
 
 	span.End()
 
-	if provider, ok := otel.GetTracerProvider().(*sdktrace.TracerProvider); ok {
+	if provider, ok := otel.GetTracerProvider().(*trace.TracerProvider); ok {
 		require.NoError(t, provider.ForceFlush(t.Context()))
 	}
 
@@ -195,7 +195,7 @@ func TestOtelService_Init(t *testing.T) {
 			if tt.wantNoop {
 				assert.Equal(t, noop.NewTracerProvider(), otel.GetTracerProvider())
 			} else {
-				assert.IsType(t, &sdktrace.TracerProvider{}, otel.GetTracerProvider())
+				assert.IsType(t, &trace.TracerProvider{}, otel.GetTracerProvider())
 			}
 
 			assert.Equal(t, tt.wantSpans, exporter.names())
@@ -344,7 +344,7 @@ func TestOtelService_Init_Resource(t *testing.T) {
 			settings.OTLPEndpoint = httpsExampleCom4318
 
 			exporter := &recordingExporter{}
-			reader := sdkmetric.NewManualReader()
+			reader := metric.NewManualReader()
 			svc := opentelemetry.NewOtelService(
 				opentelemetry.WithSpanExporter(exporter), opentelemetry.WithMetricReader(reader),
 			)
@@ -422,7 +422,7 @@ func TestOtelService_Install(t *testing.T) {
 				return
 			}
 
-			assert.IsType(t, &sdktrace.TracerProvider{}, otel.GetTracerProvider())
+			assert.IsType(t, &trace.TracerProvider{}, otel.GetTracerProvider())
 			assert.ElementsMatch(t, tt.wantFields, otel.GetTextMapPropagator().Fields())
 
 			got := logs.All()
@@ -617,7 +617,7 @@ func TestOtelService_Stop(t *testing.T) {
 			restoreGlobals(t)
 
 			exporter := &recordingExporter{err: tt.exporterErr}
-			reader := &probeMetricReader{ManualReader: sdkmetric.NewManualReader(), err: tt.meterErr}
+			reader := &probeMetricReader{ManualReader: metric.NewManualReader(), err: tt.meterErr}
 			svc := opentelemetry.NewOtelService(
 				opentelemetry.WithSpanExporter(exporter), opentelemetry.WithMetricReader(reader),
 			)

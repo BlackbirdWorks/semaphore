@@ -1,7 +1,7 @@
 package flagstate_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -76,10 +76,10 @@ func TestFlagState_MarshalJSONTo_SameBytesAsTheValue(t *testing.T) {
 				spliced.AddFlag(key, &state)
 			}
 
-			want, err := jsonv2.Marshal(plain, jsonkit.Wire())
+			want, err := json.Marshal(plain, jsonkit.Wire())
 			require.NoError(t, err)
 
-			got, err := jsonv2.Marshal(spliced, jsonkit.Wire())
+			got, err := json.Marshal(spliced, jsonkit.Wire())
 			require.NoError(t, err)
 
 			assert.JSONEq(t, string(want), string(got))
@@ -112,7 +112,7 @@ func TestFlagState_MarshalJSONTo_OtherStatesAreUnchanged(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := jsonv2.Marshal(flagstate.FlagState{
+			got, err := json.Marshal(flagstate.FlagState{
 				Value:         tt.value,
 				Timestamp:     0,
 				VariationType: "",
@@ -129,7 +129,7 @@ func TestFlagState_MarshalJSONTo_OtherStatesAreUnchanged(t *testing.T) {
 		})
 	}
 
-	_, err := jsonv2.Marshal(flagstate.FlagState{
+	_, err := json.Marshal(flagstate.FlagState{
 		Value:         flagstate.EncodedValue{},
 		Timestamp:     0,
 		VariationType: "",

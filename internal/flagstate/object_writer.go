@@ -2,7 +2,7 @@ package flagstate
 
 import (
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"math"
 	"slices"
@@ -58,7 +58,7 @@ func (w *ObjectWriter) Any(value any) {
 		return
 	}
 
-	err := jsonv2.MarshalEncode(w.enc, value)
+	err := json.MarshalEncode(w.enc, value)
 	if err != nil {
 		w.err = fmt.Errorf("encoding a value: %w", err)
 	}

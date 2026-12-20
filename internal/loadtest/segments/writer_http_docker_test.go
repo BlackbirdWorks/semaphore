@@ -4,7 +4,7 @@ package segments_test
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"io"
 	"net/http"
@@ -182,7 +182,7 @@ func evalOverHTTP(ctx context.Context, baseURL, key string) (string, error) {
 		Value string `json:"value"`
 	}
 
-	err = jsonv2.Unmarshal(raw, &out, jsonkit.Lenient())
+	err = json.Unmarshal(raw, &out, jsonkit.Lenient())
 	if err != nil {
 		return "", fmt.Errorf("unmarshal: %w", err)
 	}

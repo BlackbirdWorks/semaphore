@@ -2,7 +2,7 @@ package relay
 
 import (
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -109,21 +109,21 @@ func countFlags(body []byte) (int, error) {
 		Flags jsontext.Value `json:"flags"`
 	}
 
-	err := jsonv2.Unmarshal(body, &resp, jsonkit.Lenient())
+	err := json.Unmarshal(body, &resp, jsonkit.Lenient())
 	if err != nil {
 		return 0, fmt.Errorf("invalid bulk response: %w", err)
 	}
 
 	var asArray []jsontext.Value
 
-	err = jsonv2.Unmarshal(resp.Flags, &asArray, jsonkit.Lenient())
+	err = json.Unmarshal(resp.Flags, &asArray, jsonkit.Lenient())
 	if err == nil {
 		return max(1, len(asArray)), nil
 	}
 
 	var asMap map[string]jsontext.Value
 
-	err = jsonv2.Unmarshal(resp.Flags, &asMap, jsonkit.Lenient())
+	err = json.Unmarshal(resp.Flags, &asMap, jsonkit.Lenient())
 	if err != nil {
 		return 0, fmt.Errorf("bulk response without flags: %w", err)
 	}
@@ -211,7 +211,7 @@ func checkResponse(endpoint Endpoint, body []byte) error {
 		Failed    bool   `json:"failed"`
 	}
 
-	err := jsonv2.Unmarshal(body, &evalResp, jsonkit.Lenient())
+	err := json.Unmarshal(body, &evalResp, jsonkit.Lenient())
 	if err != nil {
 		return fmt.Errorf("invalid response: %w", err)
 	}

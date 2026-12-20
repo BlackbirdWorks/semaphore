@@ -2,14 +2,14 @@ package opentelemetry_test
 
 import (
 	"bytes"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"log/slog"
 	"os"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/api/opentelemetry"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
@@ -64,9 +64,9 @@ func started(t *testing.T, settings *opentelemetry.Settings) (map[string]any, st
 
 	var line map[string]any
 
-	require.NoError(t, jsonv2.Unmarshal(out.Bytes(), &line, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(out.Bytes(), &line, jsonkit.Lenient()))
 
-	infoJSON, err := jsonv2.Marshal(described, jsonkit.Wire())
+	infoJSON, err := json.Marshal(described, jsonkit.Wire())
 	require.NoError(t, err)
 
 	return line, string(infoJSON)
@@ -226,7 +226,7 @@ func TestOtelService_Describe(t *testing.T) {
 			assert.Equal(t, "OpenTelemetry", line["msg"])
 			assert.Equal(t, tt.wantEnabled, line["enabled"])
 
-			serialized, err := jsonv2.Marshal(line, jsonkit.Wire())
+			serialized, err := json.Marshal(line, jsonkit.Wire())
 			require.NoError(t, err)
 
 			for _, secret := range []string{"secret", "pass", "user", "/v1/traces", "/path"} {
@@ -286,7 +286,7 @@ func TestOtelService_Install_SDKLogger(t *testing.T) {
 
 			if tt.tracesNone {
 				// no tracer provider: the logger of the SDK is the one of the relay all the same
-				metrics := opentelemetry.NewOtelService(opentelemetry.WithMetricReader(sdkmetric.NewManualReader()))
+				metrics := opentelemetry.NewOtelService(opentelemetry.WithMetricReader(metric.NewManualReader()))
 
 				require.NoError(t, metrics.InitMetrics(t.Context(), &opentelemetry.Settings{}))
 				assert.Contains(t, out.String(), "MeterProvider created")

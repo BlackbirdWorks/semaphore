@@ -2,7 +2,7 @@ package api_test
 
 import (
 	"bufio"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -220,7 +220,7 @@ func assertConcurrentDocuments(t *testing.T, handler http.Handler, concurrent in
 		// has the operations
 		var doc swaggerDocument
 		if strings.HasSuffix(path, ".json") {
-			require.NoError(t, jsonv2.Unmarshal([]byte(bodies[path][0]), &doc, jsonkit.Lenient()), path)
+			require.NoError(t, json.Unmarshal([]byte(bodies[path][0]), &doc, jsonkit.Lenient()), path)
 		} else {
 			require.NoError(t, yaml.Unmarshal([]byte(bodies[path][0]), &doc), path)
 		}
@@ -247,7 +247,7 @@ func assertSwaggerDocument(t *testing.T, handler http.Handler, wantPaths []strin
 	require.Equal(t, http.StatusOK, rec.Code)
 
 	var doc swaggerDocument
-	require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &doc, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &doc, jsonkit.Lenient()))
 	assert.Equal(t, versionNineNineNine, doc.Info.Version)
 	assert.Equal(t, openAPIVersion, doc.OpenAPI)
 	assert.Empty(t, doc.Servers)
@@ -592,7 +592,7 @@ func TestSettings_CollectorMaxBodyBytes(t *testing.T) {
 				Ingested int `json:"ingestedContentCount"`
 			}
 
-			require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &got, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got, jsonkit.Lenient()))
 			assert.Equal(t, tt.wantIngested, got.Ingested)
 		})
 	}
@@ -672,7 +672,7 @@ func TestSettings_CollectorMaxEvents(t *testing.T) {
 				Ingested int `json:"ingestedContentCount"`
 			}
 
-			require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &got, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got, jsonkit.Lenient()))
 			assert.Equal(t, tt.wantIngested, got.Ingested)
 		})
 	}
@@ -977,7 +977,7 @@ func TestSwagger_WebsocketDescription(t *testing.T) {
 			require.Equal(t, http.StatusOK, rec.Code)
 
 			var doc swaggerDocument
-			require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &doc, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &doc, jsonkit.Lenient()))
 
 			for _, path := range []string{"/stream/v1/ws/flag/change", "/ws/v1/flag/change"} {
 				description, _ := doc.Paths[path]["get"].(map[string]any)["description"].(string)

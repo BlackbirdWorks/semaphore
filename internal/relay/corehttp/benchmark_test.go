@@ -3,7 +3,7 @@ package corehttp_test
 import (
 	"bytes"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -572,7 +572,7 @@ func newFlagChangeRoute(tb testing.TB, flags int) (*semaphore.FlagChangeAPICtrl,
 
 	var got changeAnswer
 
-	require.NoError(tb, jsonv2.Unmarshal(out.Body.StoredJSON(), &got, jsonkit.Lenient()))
+	require.NoError(tb, json.Unmarshal(out.Body.StoredJSON(), &got, jsonkit.Lenient()))
 	require.Len(tb, got.Flags, flags)
 
 	return ctrl, input

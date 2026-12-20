@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/propagation"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/api"
@@ -198,7 +198,7 @@ func TestServer_RefusedRequestSpanIsBounded(t *testing.T) {
 			t.Parallel()
 
 			recorder := tracetest.NewSpanRecorder()
-			provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+			provider := trace.NewTracerProvider(trace.WithSpanProcessor(recorder))
 
 			t.Cleanup(func() { _ = provider.Shutdown(context.WithoutCancel(t.Context())) })
 

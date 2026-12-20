@@ -4,7 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"io"
 	"log/slog"
@@ -202,7 +202,7 @@ func (l *lockedBuffer) events(t *testing.T) []string {
 			Event string `json:"event"`
 		}
 
-		require.NoError(t, jsonv2.Unmarshal(scanner.Bytes(), &line, jsonkit.Lenient()))
+		require.NoError(t, json.Unmarshal(scanner.Bytes(), &line, jsonkit.Lenient()))
 
 		if line.Event != "" {
 			out = append(out, line.Event)
@@ -247,7 +247,7 @@ func eventIDs(t *testing.T, r io.Reader) []string {
 			UserKey string `json:"userKey"`
 		}
 
-		require.NoError(t, jsonv2.Unmarshal(scanner.Bytes(), &event, jsonkit.Lenient()))
+		require.NoError(t, json.Unmarshal(scanner.Bytes(), &event, jsonkit.Lenient()))
 
 		out = append(out, event.Key+"|"+event.UserKey)
 	}
@@ -291,7 +291,7 @@ func webhookSink(t *testing.T) *eventSink {
 			} `json:"events"`
 		}
 
-		if jsonv2.UnmarshalRead(r.Body, &body, jsonkit.Lenient()) != nil {
+		if json.UnmarshalRead(r.Body, &body, jsonkit.Lenient()) != nil {
 			w.WriteHeader(http.StatusBadRequest)
 
 			return
@@ -358,7 +358,7 @@ func (d *eventDriver) pace(ctx context.Context) {
 }
 
 func (d *eventDriver) post(ctx context.Context, path, key string, body any) ([]byte, error) {
-	data, err := jsonv2.Marshal(body, jsonkit.Wire())
+	data, err := json.Marshal(body, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("encode: %w", err)
 	}
@@ -404,7 +404,7 @@ func (d *eventDriver) collect(ctx context.Context, key string, evs []map[string]
 		Ingested int `json:"ingestedContentCount"`
 	}
 
-	err = jsonv2.Unmarshal(raw, &out, jsonkit.Lenient())
+	err = json.Unmarshal(raw, &out, jsonkit.Lenient())
 	if err != nil {
 		return fmt.Errorf("answer: %w", err)
 	}
@@ -863,7 +863,7 @@ func newFlakyEndpoint(t *testing.T) *flakyEndpoint {
 			} `json:"events"`
 		}
 
-		if jsonv2.UnmarshalRead(r.Body, &body, jsonkit.Lenient()) != nil {
+		if json.UnmarshalRead(r.Body, &body, jsonkit.Lenient()) != nil {
 			w.WriteHeader(http.StatusBadRequest)
 
 			return

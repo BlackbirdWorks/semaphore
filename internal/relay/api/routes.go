@@ -2,7 +2,7 @@ package api
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"maps"
 	"net/http"
@@ -534,7 +534,7 @@ func OpenAPIJSON() ([]byte, error) {
 		return nil, err
 	}
 
-	doc, err := jsonv2.Marshal(document, jsonkit.Indented("  "))
+	doc, err := json.Marshal(document, jsonkit.Indented("  "))
 	if err != nil {
 		return nil, fmt.Errorf("impossible to encode the OpenAPI document: %w", err)
 	}

@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace"
 	"google.golang.org/grpc/status"
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
@@ -27,7 +27,7 @@ var httpStatusText = regexp.MustCompile(`: ([1-5]\d\d) [A-Za-z]`)
 // was delivered, the export starting to fail (one warning however many batches fail, a reminder every fifteen
 // minutes) and its recovery. It wraps the exporter of the SDK, so every failure is seen where it is returned.
 type stateExporter struct {
-	sdktrace.SpanExporter
+	trace.SpanExporter
 
 	lastTold time.Time
 	log      *slog.Logger
@@ -42,12 +42,12 @@ type stateExporter struct {
 type toldError struct{ err error }
 
 // withExportState wraps exporter; the lines go to log.
-func withExportState(log *slog.Logger, exporter sdktrace.SpanExporter) *stateExporter {
+func withExportState(log *slog.Logger, exporter trace.SpanExporter) *stateExporter {
 	return &stateExporter{SpanExporter: exporter, log: log}
 }
 
 // ExportSpans implements [sdktrace.SpanExporter].
-func (e *stateExporter) ExportSpans(ctx context.Context, spans []sdktrace.ReadOnlySpan) error {
+func (e *stateExporter) ExportSpans(ctx context.Context, spans []trace.ReadOnlySpan) error {
 	err := e.SpanExporter.ExportSpans(ctx, spans)
 
 	e.note(ctx, len(spans), err)

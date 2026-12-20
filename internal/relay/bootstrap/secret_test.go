@@ -3,7 +3,7 @@ package bootstrap_test
 import (
 	"bytes"
 	"encoding/base64"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -282,7 +282,7 @@ func TestResolvedSecretNeverPrints(t *testing.T) {
 	asYAML, err := yaml.Marshal(r)
 	require.NoError(t, err)
 
-	asJSON, err := jsonv2.Marshal(r, jsonkit.Wire())
+	asJSON, err := json.Marshal(r, jsonkit.Wire())
 	require.NoError(t, err)
 
 	text, err := r.MarshalText()
@@ -691,7 +691,7 @@ func formatsOf(tb testing.TB, value any) map[string]string {
 		out["fmt "+verb] = fmt.Sprintf(verb, value)
 	}
 
-	asJSON, err := jsonv2.Marshal(value, jsonkit.Wire())
+	asJSON, err := json.Marshal(value, jsonkit.Wire())
 	require.NoError(tb, err)
 
 	out["json"] = string(asJSON)

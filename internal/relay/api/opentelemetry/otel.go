@@ -22,8 +22,8 @@ import (
 	"go.opentelemetry.io/otel/propagation"
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/resource"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
-	semconv "go.opentelemetry.io/otel/semconv/v1.26.0"
+	"go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/semconv/v1.26.0"
 	"go.opentelemetry.io/otel/trace/noop"
 
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
@@ -54,13 +54,13 @@ const (
 // OtelService owns the OpenTelemetry providers of the relay proxy: the tracer provider and, with the same
 // configuration, the meter provider (Go runtime metrics, and the HTTP server metrics of the requests).
 type OtelService struct {
-	otelTraceProvider *sdktrace.TracerProvider
-	otelExporter      sdktrace.SpanExporter
+	otelTraceProvider *trace.TracerProvider
+	otelExporter      trace.SpanExporter
 	meterProvider     *sdkmetric.MeterProvider
 	// metricReader replaces the reader built from the OTEL_* environment, see WithMetricReader.
 	metricReader sdkmetric.Reader
 	// spanExporter replaces the exporter built from the OTEL_* environment, see WithSpanExporter.
-	spanExporter sdktrace.SpanExporter
+	spanExporter trace.SpanExporter
 	// propagation is the propagator of the relay, built once (see [OtelService.Propagator]); a pointer, so that the
 	// copies of the service share it.
 	propagation *propagationOnce
@@ -85,7 +85,7 @@ type textMapPropagator struct {
 
 // traceSampler holds an optional [sdktrace.Sampler] selected at startup.
 type traceSampler struct {
-	sampler sdktrace.Sampler
+	sampler trace.Sampler
 }
 
 // jaegerSamplerOptions are the settings of the Jaeger remote sampler.
@@ -103,7 +103,7 @@ func WithMetricReader(reader sdkmetric.Reader) Option {
 
 // WithSpanExporter makes the spans go to the exporter instead of the one that the OTEL_* environment variables
 // select. It is for the tests, which read the spans themselves.
-func WithSpanExporter(exporter sdktrace.SpanExporter) Option {
+func WithSpanExporter(exporter trace.SpanExporter) Option {
 	return func(s *OtelService) { s.spanExporter = exporter }
 }
 
@@ -122,7 +122,7 @@ func NewOtelService(opts ...Option) OtelService {
 func (s *OtelService) MeterProvider() *sdkmetric.MeterProvider { return s.meterProvider }
 
 // TracerProvider returns the tracer provider of the service, nil when tracing is off.
-func (s *OtelService) TracerProvider() *sdktrace.TracerProvider { return s.otelTraceProvider }
+func (s *OtelService) TracerProvider() *trace.TracerProvider { return s.otelTraceProvider }
 
 // Providers returns the tracer provider, the meter provider and the propagator of the service as the values that the
 // clients of the relay are built with. The tracer provider is the one that decides: with tracing off the result is
@@ -266,15 +266,15 @@ func (s *OtelService) Init(ctx context.Context, cfg *Settings) error {
 	exporter = withExportState(logctx.From(ctx), exporter)
 	s.otelExporter = exporter
 
-	tpOpts := []sdktrace.TracerProviderOption{
-		sdktrace.WithSpanProcessor(tracing.NewSuppressFilter(sdktrace.NewBatchSpanProcessor(exporter))),
-		sdktrace.WithResource(res),
+	tpOpts := []trace.TracerProviderOption{
+		trace.WithSpanProcessor(tracing.NewSuppressFilter(trace.NewBatchSpanProcessor(exporter))),
+		trace.WithResource(res),
 	}
 	if sampler.sampler != nil {
-		tpOpts = append(tpOpts, sdktrace.WithSampler(sampler.sampler))
+		tpOpts = append(tpOpts, trace.WithSampler(sampler.sampler))
 	}
 
-	s.otelTraceProvider = sdktrace.NewTracerProvider(tpOpts...)
+	s.otelTraceProvider = trace.NewTracerProvider(tpOpts...)
 
 	return nil
 }
@@ -462,7 +462,7 @@ func initSampler(getenv func(string) string, serviceName string, conf *Settings)
 			jaegerremote.WithSamplingServerURL(samplerOpts.url),
 			jaegerremote.WithSamplingRefreshInterval(samplerOpts.refreshInterval),
 			jaegerremote.WithMaxOperations(samplerOpts.maxOperations),
-			jaegerremote.WithInitialSampler(sdktrace.AlwaysSample()),
+			jaegerremote.WithInitialSampler(trace.AlwaysSample()),
 		),
 	}, nil
 }

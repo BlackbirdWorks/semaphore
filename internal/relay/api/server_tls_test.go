@@ -7,7 +7,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/hex"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -313,7 +313,7 @@ func reportedFingerprint(t *testing.T, opsURL string) string {
 	defer func() { _ = resp.Body.Close() }()
 
 	var body model.InfoResponse
-	require.NoError(t, jsonv2.UnmarshalRead(resp.Body, &body, jsonkit.Lenient()))
+	require.NoError(t, json.UnmarshalRead(resp.Body, &body, jsonkit.Lenient()))
 	require.Len(t, body.Listeners, 1)
 
 	return body.Listeners[0].Fingerprint
@@ -598,7 +598,7 @@ func TestServerTLS_sources(t *testing.T) {
 			defer func() { _ = infoResp.Body.Close() }()
 
 			var body model.InfoResponse
-			require.NoError(t, jsonv2.UnmarshalRead(infoResp.Body, &body, jsonkit.Lenient()))
+			require.NoError(t, json.UnmarshalRead(infoResp.Body, &body, jsonkit.Lenient()))
 			require.Len(t, body.Listeners, 1)
 
 			got := body.Listeners[0]

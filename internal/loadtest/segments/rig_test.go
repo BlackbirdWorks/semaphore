@@ -5,7 +5,7 @@ package segments_test
 import (
 	"bytes"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -19,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	dto "github.com/prometheus/client_model/go"
+	"github.com/prometheus/client_model/go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
@@ -268,7 +268,7 @@ func (r *rig) eval(flag, key string) (_ answer, err error) {
 
 	var got answer
 
-	err = jsonv2.Unmarshal(raw, &got, jsonkit.Lenient())
+	err = json.Unmarshal(raw, &got, jsonkit.Lenient())
 	if err != nil {
 		return got, fmt.Errorf("unmarshal: %w", err)
 	}
@@ -302,7 +302,7 @@ func (r *rig) info(tb testing.TB) *model.ConfigInfo {
 
 	var info model.InfoResponse
 
-	require.NoError(tb, jsonv2.Unmarshal(raw, &info, jsonkit.Lenient()))
+	require.NoError(tb, json.Unmarshal(raw, &info, jsonkit.Lenient()))
 	require.NotNil(tb, info.Config)
 
 	return info.Config
@@ -393,7 +393,7 @@ func (r *rig) metric(tb testing.TB, name string, labels map[string]string) (floa
 	return sum, count
 }
 
-func hasLabels(series *dto.Metric, want map[string]string) bool {
+func hasLabels(series *io_prometheus_client.Metric, want map[string]string) bool {
 	for name, value := range want {
 		found := false
 

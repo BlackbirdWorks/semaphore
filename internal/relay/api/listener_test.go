@@ -22,7 +22,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/propagation"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/api"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
@@ -792,7 +792,7 @@ func TestServer_StartLog(t *testing.T) {
 }
 
 // listenerServerTraced is listenerServer with the spans going to the provider.
-func listenerServerTraced(t *testing.T, provider *sdktrace.TracerProvider) api.Server {
+func listenerServerTraced(t *testing.T, provider *trace.TracerProvider) api.Server {
 	t.Helper()
 
 	metrics, err := metric.NewMetrics()

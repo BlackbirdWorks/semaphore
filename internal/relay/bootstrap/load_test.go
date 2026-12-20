@@ -1,7 +1,7 @@
 package bootstrap_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"strings"
 	"testing"
@@ -49,7 +49,7 @@ func runRequestLimitDocs(t *testing.T, docs map[string]string, connName string, 
 func encodedForms(t *testing.T, cfg *bootstrap.Config, connName, kind string) map[string]string {
 	t.Helper()
 
-	asJSON, err := jsonv2.Marshal(cfg, jsonkit.Wire())
+	asJSON, err := json.Marshal(cfg, jsonkit.Wire())
 	require.NoError(t, err)
 
 	asYAML, err := yaml.Marshal(cfg)

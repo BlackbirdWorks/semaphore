@@ -2,7 +2,7 @@ package bootstrap_test
 
 import (
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"maps"
 	"os"
@@ -104,7 +104,7 @@ func TestSchemaDescribesTheContextEnrichmentValues(t *testing.T) {
 		} `json:"$defs"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal(raw, &doc, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(raw, &doc, jsonkit.Lenient()))
 
 	description := doc.Defs["Evaluation"].Properties["contextEnrichment"].Description
 	kinds := []string{"strings", "integers", "finite numbers", "booleans", "lists", "mappings with string keys"}
@@ -128,7 +128,7 @@ func TestSchemaShape(t *testing.T) {
 		} `json:"$defs"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal(raw, &doc, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(raw, &doc, jsonkit.Lenient()))
 
 	tests := []struct {
 		name         string
@@ -387,7 +387,7 @@ func TestSchemaDefaults(t *testing.T) {
 		} `json:"$defs"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal(raw, &doc, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(raw, &doc, jsonkit.Lenient()))
 
 	tests := []struct {
 		want     any
@@ -426,7 +426,7 @@ func TestSchemaDurationPattern(t *testing.T) {
 		} `json:"$defs"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal(raw, &doc, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(raw, &doc, jsonkit.Lenient()))
 
 	// the pattern is written with a lookahead for "at least one non-zero digit", which the regexp package does
 	// not run: split it into the lookahead and the rest
@@ -485,7 +485,7 @@ func TestSchemaByteSizePattern(t *testing.T) {
 		} `json:"$defs"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal(raw, &doc, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(raw, &doc, jsonkit.Lenient()))
 
 	pattern := regexp.MustCompile(doc.Defs["ByteSize"].Pattern)
 
@@ -546,7 +546,7 @@ func TestSchemaByteSizeKnownLimitations(t *testing.T) {
 		} `json:"$defs"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal(raw, &doc, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(raw, &doc, jsonkit.Lenient()))
 
 	pattern := regexp.MustCompile(doc.Defs["ByteSize"].Pattern)
 
@@ -784,7 +784,7 @@ func TestEveryEnumSettingHasAnEmptyValueCase(t *testing.T) {
 		} `json:"$defs"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal(raw, &doc, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(raw, &doc, jsonkit.Lenient()))
 
 	acceptsEmpty, rejectsEmpty := map[string]bool{}, map[string]bool{}
 
@@ -1224,7 +1224,7 @@ func TestRedshiftExclusions(t *testing.T) {
 func newSchemaChecker(raw []byte) (*schemaChecker, schemaObject, error) {
 	var doc schemaObject
 
-	err := jsonv2.Unmarshal(raw, &doc, jsonkit.Lenient())
+	err := json.Unmarshal(raw, &doc, jsonkit.Lenient())
 	if err != nil {
 		return nil, nil, fmt.Errorf("decode schema: %w", err)
 	}

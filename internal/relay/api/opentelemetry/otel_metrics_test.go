@@ -7,14 +7,14 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/api/opentelemetry"
 )
 
 // metricNames collects the metrics of the reader and returns their names.
-func metricNames(t *testing.T, reader sdkmetric.Reader) []string {
+func metricNames(t *testing.T, reader metric.Reader) []string {
 	t.Helper()
 
 	var data metricdata.ResourceMetrics
@@ -54,7 +54,7 @@ func TestInitMetrics(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			reader := sdkmetric.NewManualReader()
+			reader := metric.NewManualReader()
 			svc := opentelemetry.NewOtelService(opentelemetry.WithMetricReader(reader))
 			require.NoError(t, svc.InitMetrics(t.Context(), &tt.conf))
 
@@ -79,7 +79,7 @@ func TestInitMetrics(t *testing.T) {
 			require.NoError(t, svc.Stop(stopCtx))
 
 			var data metricdata.ResourceMetrics
-			assert.ErrorIs(t, reader.Collect(t.Context(), &data), sdkmetric.ErrReaderShutdown)
+			assert.ErrorIs(t, reader.Collect(t.Context(), &data), metric.ErrReaderShutdown)
 		})
 	}
 }

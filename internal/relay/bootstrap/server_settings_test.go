@@ -2,7 +2,7 @@ package bootstrap_test
 
 import (
 	"bytes"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"os"
 	"testing"
 	"time"
@@ -557,7 +557,7 @@ func TestContextEnrichmentIsFreeForm(t *testing.T) {
 			require.NoError(t, parseErr)
 			assert.Equal(t, tt.want, cfg.Evaluation.ContextEnrichment)
 
-			_, jsonErr := jsonv2.Marshal(cfg.Evaluation.ContextEnrichment, jsonkit.Wire())
+			_, jsonErr := json.Marshal(cfg.Evaluation.ContextEnrichment, jsonkit.Wire())
 			require.NoError(t, jsonErr, "what the loader accepts is encodable as JSON")
 		})
 	}

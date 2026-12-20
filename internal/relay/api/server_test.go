@@ -17,7 +17,7 @@ import (
 	"testing"
 	"time"
 
-	promdto "github.com/prometheus/client_model/go"
+	"github.com/prometheus/client_model/go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/protobuf/encoding/protodelim"
@@ -1310,12 +1310,12 @@ func Test_NativeHistograms_Enabled(t *testing.T) {
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 
 	// Decode delimited protobuf stream
-	var histogramFamilies []*promdto.MetricFamily
+	var histogramFamilies []*io_prometheus_client.MetricFamily
 
 	reader := bufio.NewReader(resp.Body)
 
 	for {
-		var family promdto.MetricFamily
+		var family io_prometheus_client.MetricFamily
 
 		unmarshalFromErr := protodelim.UnmarshalFrom(reader, &family)
 		if errors.Is(unmarshalFromErr, io.EOF) {
@@ -1325,7 +1325,7 @@ func Test_NativeHistograms_Enabled(t *testing.T) {
 		require.NoError(t, unmarshalFromErr)
 
 		// Only check histogram metric families from our subsystem
-		if family.GetType() == promdto.MetricType_HISTOGRAM {
+		if family.GetType() == io_prometheus_client.MetricType_HISTOGRAM {
 			if strings.HasPrefix(family.GetName(), "semaphore_") {
 				histogramFamilies = append(histogramFamilies, &family)
 			}

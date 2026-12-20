@@ -2,7 +2,7 @@ package flagmanifest_test
 
 import (
 	"embed"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"log/slog"
 	"strings"
 	"testing"
@@ -111,7 +111,7 @@ func runGenerateDefinitionTests(t *testing.T, tests []generateDefinitionCase) {
 
 			require.NoError(t, err)
 
-			actual, mErr := jsonv2.Marshal(got, jsonkit.Indented("  "))
+			actual, mErr := json.Marshal(got, jsonkit.Indented("  "))
 			require.NoError(t, mErr)
 			fixture.Assert(t, fixturesFS, tt.fixture, actual)
 

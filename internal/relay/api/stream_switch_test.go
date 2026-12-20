@@ -1,7 +1,7 @@
 package api_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -62,7 +62,7 @@ func TestServer_StreamSwitches(t *testing.T) {
 
 			var doc swaggerDocument
 
-			require.NoError(t, jsonv2.Unmarshal(docRec.Body.Bytes(), &doc, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal(docRec.Body.Bytes(), &doc, jsonkit.Lenient()))
 
 			for path, off := range wantOff {
 				rec := httptest.NewRecorder()

@@ -3,7 +3,7 @@ package api_test
 import (
 	"bytes"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -17,7 +17,7 @@ import (
 	"go.opentelemetry.io/otel/attribute"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/propagation"
-	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
+	"go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/metric/metricdata"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
@@ -180,7 +180,7 @@ func Test_Tracing(t *testing.T) {
 			for _, line := range lines {
 				var fields map[string]any
 
-				require.NoError(t, jsonv2.Unmarshal([]byte(line), &fields, jsonkit.Lenient()), line)
+				require.NoError(t, json.Unmarshal([]byte(line), &fields, jsonkit.Lenient()), line)
 				assert.Equal(t, span.SpanContext().TraceID().String(), fields["trace_id"], line)
 				assert.Equal(t, span.SpanContext().SpanID().String(), fields["span_id"], line)
 				assert.Equal(t, 1, strings.Count(line, `"trace_id"`), line)
@@ -404,8 +404,8 @@ func Test_OTelMetrics(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			reader := sdkmetric.NewManualReader()
-			meters := sdkmetric.NewMeterProvider(sdkmetric.WithReader(reader))
+			reader := metric.NewManualReader()
+			meters := metric.NewMeterProvider(metric.WithReader(reader))
 			traces := sdktrace.NewTracerProvider()
 			srv := newTestServer(t,
 				testConfig(t),
@@ -791,7 +791,7 @@ func Test_TracingSampling(t *testing.T) {
 			var fields map[string]any
 
 			line, _, _ := strings.Cut(strings.TrimSpace(logged.String()), "\n")
-			require.NoError(t, jsonv2.Unmarshal([]byte(line), &fields, jsonkit.Lenient()), line)
+			require.NoError(t, json.Unmarshal([]byte(line), &fields, jsonkit.Lenient()), line)
 
 			traceID, _ := fields["trace_id"].(string)
 			assert.Len(t, traceID, 32, "the context of the request carries a valid trace ID: %s", line)

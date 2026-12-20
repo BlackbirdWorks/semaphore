@@ -7,7 +7,7 @@ package folderloader
 import (
 	"bytes"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -336,7 +336,7 @@ func marshalFlags(format string, flags map[string]dto.DTO) ([]byte, error) {
 		err = toml.NewEncoder(buf).Encode(flags)
 		out = buf.Bytes()
 	default:
-		out, err = jsonv2.Marshal(flags, jsonkit.Wire())
+		out, err = json.Marshal(flags, jsonkit.Wire())
 	}
 
 	if err != nil {

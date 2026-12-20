@@ -5,7 +5,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -203,7 +203,7 @@ func (s *stats) problemf(format string, args ...any) {
 }
 
 func (r *runner) post(ctx context.Context, path, key string, body, out any) error {
-	data, err := jsonv2.Marshal(body, jsonkit.Wire())
+	data, err := json.Marshal(body, jsonkit.Wire())
 	if err != nil {
 		return fmt.Errorf("encode: %w", err)
 	}
@@ -232,7 +232,7 @@ func (r *runner) post(ctx context.Context, path, key string, body, out any) erro
 		return &statusError{Code: resp.StatusCode, Body: raw}
 	}
 
-	callErr := jsonv2.Unmarshal(raw, out, jsonkit.Lenient())
+	callErr := json.Unmarshal(raw, out, jsonkit.Lenient())
 	if callErr != nil {
 		return fmt.Errorf("unmarshal: %w", callErr)
 	}
@@ -868,7 +868,7 @@ func (w *watcher) read(body io.Reader) {
 			ETag string `json:"etag"`
 		}
 
-		err := jsonv2.Unmarshal([]byte(data), &payload, jsonkit.Lenient())
+		err := json.Unmarshal([]byte(data), &payload, jsonkit.Lenient())
 		w.events <- streamEvent{ID: id, Type: payload.Type, ETag: payload.ETag, Error: err}
 	}
 }
@@ -919,7 +919,7 @@ func configure(
 		Flags map[string]jsontext.Value `json:"flags"`
 	}
 
-	err = jsonv2.Unmarshal(raw, &body, jsonkit.Lenient())
+	err = json.Unmarshal(raw, &body, jsonkit.Lenient())
 	if err != nil {
 		return nil, fmt.Errorf("decode: %w", err)
 	}
