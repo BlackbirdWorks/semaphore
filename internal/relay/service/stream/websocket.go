@@ -506,7 +506,6 @@ func (w *WebsocketBroker) RegisterAnonymous(conn WebsocketConnector, flagsetName
 		return
 	}
 
-	w.held.Add(1)
 	w.addLocked(&wsClient{conn: conn, flagset: flagsetName, held: true})
 	w.anonymous[conn] = struct{}{}
 }
@@ -524,7 +523,6 @@ func (w *WebsocketBroker) RegisterKeyed(conn WebsocketConnector, flagsetName, ap
 
 	// the client is in the list at once and held: a change that is broadcast before the key is checked again, or
 	// before the baseline is read, waits for the connection, so none falls between the registration and the baseline
-	w.held.Add(1)
 	w.addLocked(&wsClient{conn: conn, flagset: flagsetName, held: true})
 	w.keyed[conn] = id
 }
@@ -733,10 +731,15 @@ func (w *WebsocketBroker) hasClients(flagsetName string) bool {
 // broadcast that starts after the registration returned finds it. A client that the connection had before is
 // replaced: the new client joins its bucket and the old one leaves its own in one critical section of indexMu, new
 // first, so a broadcast never finds the connection missing, not even when the old client was the last of its flag set.
-// The caller holds mutex.
+// A held client is counted in the stats here, and the one it replaces is let go of the count. The caller holds mutex.
 func (w *WebsocketBroker) addLocked(client *wsClient) {
 	previous := w.clients[client.conn]
 	w.clients[client.conn] = client
+
+	// the count of held clients has one owner: it rises here for a held client and falls for the one it replaces
+	if client.held {
+		w.held.Add(1)
+	}
 
 	w.indexMu.Lock()
 	defer w.indexMu.Unlock()
@@ -748,6 +751,18 @@ func (w *WebsocketBroker) addLocked(client *wsClient) {
 
 	if previous != nil {
 		w.dropIndexedLocked(previous)
+		w.releaseHeld(previous)
+	}
+}
+
+// releaseHeld gives back the held count of a client that the registry replaced, so the count never outlives it.
+func (w *WebsocketBroker) releaseHeld(client *wsClient) {
+	client.mu.Lock()
+	defer client.mu.Unlock()
+
+	if client.held {
+		client.held = false
+		w.held.Add(-1)
 	}
 }
 

@@ -10,8 +10,9 @@ import (
 )
 
 // A client is held from its registration until it is given its baseline, and the stats say so: a client that must get
-// a change waits for no held client before it publishes, because a change that is queued for a held client is dropped
-// when the baseline that it is given is newer.
+// a change waits for no held client before it publishes. A held client misses a change only if a NEWER swap is
+// installed before Baseline reads the snapshot: a change OLDER THAN THE BASELINE is dropped by design, the baseline
+// swap's own difference is delivered, so a real client never loses the newest state.
 func TestWebsocketStatsCountHeldClients(t *testing.T) {
 	t.Parallel()
 
@@ -23,6 +24,13 @@ func TestWebsocketStatsCountHeldClients(t *testing.T) {
 	}{
 		{name: "registered", end: func(*stream.WebsocketBroker, *mockConn) {}, held: 1},
 		{name: "given its baseline", end: func(svc *stream.WebsocketBroker, conn *mockConn) { svc.Baseline(conn, 1) }},
+		{
+			name: "registered twice, then given its baseline",
+			end: func(svc *stream.WebsocketBroker, conn *mockConn) {
+				svc.RegisterKeyed(conn, "set", "key")
+				svc.Baseline(conn, 1)
+			},
+		},
 		{
 			name: "left before its baseline",
 			end:  func(svc *stream.WebsocketBroker, conn *mockConn) { svc.Deregister(conn) },
