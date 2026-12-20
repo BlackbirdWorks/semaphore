@@ -22,7 +22,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
@@ -842,7 +842,7 @@ func TestServer_Fixtures(t *testing.T) {
 		{
 			name: "auth",
 			configure: func(c *testConf) {
-				c.keys = mock.Keys{Evaluation: []string{fixtureEvalKey}, Admin: []string{fixtureAdminKey}}
+				c.keys = relaymock.Keys{Evaluation: []string{fixtureEvalKey}, Admin: []string{fixtureAdminKey}}
 			},
 			cases: fixtureAuthCases(),
 		},

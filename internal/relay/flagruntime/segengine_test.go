@@ -235,7 +235,7 @@ func TestEngineCommitsBeforeSwapStoreAndAfterSwap(t *testing.T) {
 
 			return nil
 		},
-		AfterSwap: func(candidate *flagruntime.Runtime) {
+		AfterSwap: func(ctx context.Context, candidate *flagruntime.Runtime) {
 			view := candidate.FlagSets["a"].Segments.View
 
 			target := audienceSegmentName
@@ -244,7 +244,7 @@ func TestEngineCommitsBeforeSwapStoreAndAfterSwap(t *testing.T) {
 			}
 
 			lookups := []segment.Lookup{{Segment: target, ID: memberAlice}}
-			_ = view.Contains(context.Background(), lookups)
+			_ = view.Contains(ctx, lookups)
 			afterSeen = append(afterSeen, seen{
 				status: view.LookupStatus(),
 				state:  lookups[0].State,

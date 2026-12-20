@@ -16,13 +16,19 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
 
+// The names of the servers of the rows.
+const (
+	nodeRedis  = "a Redis node"
+	nodeValkey = "a Valkey node"
+)
+
 // TestDocker_contract runs the store contract against a real Redis node and a real Valkey node through go-redis.
 func TestDocker_contract(t *testing.T) {
 	t.Parallel()
 
 	for name, image := range map[string]string{
-		"a Redis node":  segmenttest.RedisImage,
-		"a Valkey node": segmenttest.ValkeyImage,
+		nodeRedis:  segmenttest.RedisImage,
+		nodeValkey: segmenttest.ValkeyImage,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -56,8 +62,8 @@ func TestDocker_writerSuites(t *testing.T) {
 	t.Parallel()
 
 	for name, image := range map[string]string{
-		"a Redis node":  segmenttest.RedisImage,
-		"a Valkey node": segmenttest.ValkeyImage,
+		nodeRedis:  segmenttest.RedisImage,
+		nodeValkey: segmenttest.ValkeyImage,
 	} {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
@@ -103,6 +109,28 @@ func TestDocker_writerSuites(t *testing.T) {
 				require.NoError(t, err)
 
 				return backend, segmenttest.NewRedisRaw(client)
+			})
+		})
+	}
+}
+
+// TestDocker_readBack runs the read-back rows against a real Redis node and a real Valkey node through go-redis.
+func TestDocker_readBack(t *testing.T) {
+	t.Parallel()
+
+	for name, image := range map[string]string{
+		nodeRedis:  segmenttest.RedisImage,
+		nodeValkey: segmenttest.ValkeyImage,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := segmenttest.StartServer(t, image)
+
+			runRedisReadBack(t, func(t *testing.T) *redis.Client {
+				t.Helper()
+
+				return clientOf(t, srv.RedisOptions().Addrs[0])
 			})
 		})
 	}

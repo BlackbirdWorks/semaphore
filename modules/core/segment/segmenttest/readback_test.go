@@ -2,15 +2,12 @@ package segmenttest_test
 
 import (
 	"context"
-	"errors"
-	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/valkey-io/valkey-go"
 
-	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/admintest"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
@@ -19,57 +16,6 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
-
-// valkeyReadBack is the relay side of a Valkey store: the resolver in front of the provider for a lookup, the snapshot
-// source of the provider for the members.
-type valkeyReadBack struct {
-	resolver *resolver.Resolver
-	provider *valkeysegment.Provider
-	name     string
-	layout   segments.Layout
-}
-
-func (r *valkeyReadBack) Contains(ctx context.Context, ids ...string) ([]bool, error) {
-	lookups := make([]segment.Lookup, len(ids))
-	for i, id := range ids {
-		lookups[i] = segment.Lookup{Segment: r.name, ID: id}
-	}
-
-	err := r.resolver.Contains(ctx, lookups)
-	if err != nil {
-		return nil, fmt.Errorf("contains: %w", err)
-	}
-
-	out := make([]bool, len(ids))
-	for i := range lookups {
-		out[i] = lookups[i].State == segment.Member
-	}
-
-	return out, nil
-}
-
-func (r *valkeyReadBack) Members(ctx context.Context) ([]string, bool, error) {
-	if r.layout == segments.LayoutKeys {
-		return nil, false, nil
-	}
-
-	var members []string
-
-	for member, err := range r.provider.Members(ctx, r.name) {
-		// a set with no member has no key in the store: the relay reads "missing", which holds no member
-		if errors.Is(err, segment.ErrSegmentMissing) {
-			return nil, true, nil
-		}
-
-		if err != nil {
-			return nil, true, fmt.Errorf("members: %w", err)
-		}
-
-		members = append(members, member)
-	}
-
-	return members, true, nil
-}
 
 // The writer SDK writes, the relay reads back: for each mode and layout, through the resolver and the Valkey provider
 // of the relay on the same store.
@@ -86,6 +32,8 @@ func TestRunReadBack_Valkey(t *testing.T) {
 // runValkeyReadBack runs the rows against the server that the option names.
 func runValkeyReadBack(t *testing.T, option *valkey.ClientOption) {
 	t.Helper()
+
+	caps := valkeysegment.Capabilities()
 
 	segmentstest.RunReadBack(t, func(t *testing.T) (store.Store, segmentstest.RelaySide) {
 		t.Helper()
@@ -120,7 +68,7 @@ func runValkeyReadBack(t *testing.T, option *valkey.ClientOption) {
 
 			t.Cleanup(func() { assert.NoError(t, res.Shutdown(context.WithoutCancel(t.Context()))) })
 
-			return &valkeyReadBack{resolver: res, provider: prov, name: def.Name, layout: def.Layout}
+			return segmentstest.NewRelayReadBack(res, prov.Members, def.Name, def.Layout)
 		}
-	})
+	}, segmentstest.WithReadBackCapabilities(&caps))
 }

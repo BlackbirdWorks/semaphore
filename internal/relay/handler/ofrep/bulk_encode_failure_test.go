@@ -16,7 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/ofrep"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
@@ -91,7 +91,7 @@ func TestBulkEvaluationEncodeFailureIsCounted(t *testing.T) {
 
 			set := &unencodableSet{flags: tt.flags, bad: tt.bad}
 			ctrl := ofrep.NewOFREPEvaluate(
-				&mock.Resolver{Set: set}, &metric.Metrics{}, ofrep.EventStream{}, runningGate(t))
+				&relaymock.Resolver{Set: set}, &metric.Metrics{}, ofrep.EventStream{}, runningGate(t))
 
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, bulkPath,
 				strings.NewReader(`{"context":{"targetingKey":"u"}}`))

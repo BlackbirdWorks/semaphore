@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/loadtest"
+	"github.com/blackbirdworks/semaphore/internal/relay/corehttp"
 )
 
 // BenchmarkUsageETagRoutes is the bulk rows of [BenchmarkETagRoutes] with an exporter of usage records configured:
@@ -105,4 +106,42 @@ func (rig *v2) tagOf(tb testing.TB, body string) string {
 	_, header, _ := bulkPost(tb, rig, tenantKey, body, "")
 
 	return header.Get("ETag")
+}
+
+// BenchmarkUsageReload is the rebuild of the views after a reload that changes the text of a flag file but not the
+// flag names, with the usage counters on: a generation with the same flags takes the counters of the one it replaces.
+// It reports; it asserts no budget.
+func BenchmarkUsageReload(b *testing.B) {
+	for _, flags := range []int{100, 1000, 10000} {
+		b.Run("flags="+strconv.Itoa(flags), func(b *testing.B) {
+			variants := [2][]byte{
+				[]byte(reloadFlagsText(formatYAML, flags, 0)),
+				[]byte(reloadFlagsText(formatYAML, flags, flags)),
+			}
+
+			rig := newUsageRig(b, string(variants[0]))
+
+			adapter := corehttp.NewAdapter(rig.core)
+			adapter.UsageWith(rig.core.Usage())
+
+			_, err := adapter.FlagSet(tenantKey)
+			require.NoError(b, err)
+
+			b.ReportAllocs()
+
+			for i := 0; b.Loop(); i++ {
+				b.StopTimer()
+
+				rig.flags[flagsObject] = variants[(i+1)%2]
+				rig.publish(b)
+
+				b.StartTimer()
+
+				rig.poll(b)
+
+				_, err = adapter.FlagSet(tenantKey)
+				require.NoError(b, err)
+			}
+		})
+	}
 }

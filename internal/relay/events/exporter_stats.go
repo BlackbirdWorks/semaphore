@@ -19,6 +19,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/pkgs/poller"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -119,10 +120,10 @@ type countingExporter struct {
 	rnd func() float64
 	// halt is closed when the drain deadline of the exporter passed: it ends the retries.
 	halt <-chan struct{}
-	// after is the timer of the retry waits and now the clock of their budget, injected.
-	after func(time.Duration) <-chan time.Time
-	now   func() time.Time
-	name  *nameStats
+	// wait is the pause between the retries and now the clock of their budget, injected.
+	wait poller.Waiter
+	now  func() time.Time
+	name *nameStats
 	// instance counts what this instance exported.
 	instance *instanceStats
 	// secrets are the forms of the secret values the errors of the exporter must not show.

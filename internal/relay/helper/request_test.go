@@ -13,7 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
@@ -145,10 +145,10 @@ func TestStreamAPIKey(t *testing.T) {
 func TestFlagSet(t *testing.T) {
 	t.Parallel()
 
-	flagset := mock.Engine{Client: &semaphore.Client{}}
+	flagset := relaymock.Engine{Client: &semaphore.Client{}}
 
 	tests := []struct {
-		manager     *mock.Resolver
+		manager     *relaymock.Resolver
 		wantFlagSet service.FlagSet
 		name        string
 		wantMessage string
@@ -160,12 +160,12 @@ func TestFlagSet(t *testing.T) {
 			wantMessage: "flagset manager is not initialized",
 		},
 		{
-			name: "unknown key", manager: &mock.Resolver{Err: errNotFound},
+			name: "unknown key", manager: &relaymock.Resolver{Err: errNotFound},
 			wantCode: http.StatusBadRequest, wantMessage: "error while getting flagset: not found",
 		},
 		{
 			name:        "known key",
-			manager:     &mock.Resolver{Set: flagset},
+			manager:     &relaymock.Resolver{Set: flagset},
 			wantFlagSet: flagset,
 		},
 	}

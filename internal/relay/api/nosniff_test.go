@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
@@ -107,7 +107,7 @@ func TestResponses_AllForbidSniffing(t *testing.T) {
 	t.Parallel()
 
 	conf := testConfig(t)
-	conf.keys = mock.Keys{Evaluation: []string{fixtureEvalKey}, Admin: []string{fixtureAdminKey}}
+	conf.keys = relaymock.Keys{Evaluation: []string{fixtureEvalKey}, Admin: []string{fixtureAdminKey}}
 	baseURL := startFixtureServer(t, conf)
 
 	tests := []struct {

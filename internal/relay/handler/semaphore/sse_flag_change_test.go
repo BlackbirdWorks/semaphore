@@ -22,7 +22,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
@@ -389,15 +389,15 @@ var errStateLookup = errors.New("flag set lookup failed")
 
 // resolver serves the tenant to the key "k" and to the public, and another tenant, with its own version, to "other".
 // A lookup that fails for a key is given in errs.
-func resolver(sets map[string]service.FlagSet, errs map[string]error) *mock.Resolver {
+func resolver(sets map[string]service.FlagSet, errs map[string]error) *relaymock.Resolver {
 	names := map[string]string{"k": resumeSet, "": resumeSet, otherKey: otherSet}
-	keyed := make(map[string]mock.KeyedAnswer, len(names))
+	keyed := make(map[string]relaymock.KeyedAnswer, len(names))
 
 	for key, name := range names {
-		keyed[key] = mock.KeyedAnswer{Set: sets[key], Name: name, Err: errs[key]}
+		keyed[key] = relaymock.KeyedAnswer{Set: sets[key], Name: name, Err: errs[key]}
 	}
 
-	return &mock.Resolver{Keyed: keyed}
+	return &relaymock.Resolver{Keyed: keyed}
 }
 
 func versioned() map[string]service.FlagSet {
@@ -431,7 +431,7 @@ func TestSSEFlagChange_Resume(t *testing.T) {
 
 	tests := []struct {
 		name    string
-		manager *mock.Resolver
+		manager *relaymock.Resolver
 		stream  string
 		query   string
 		lastID  string

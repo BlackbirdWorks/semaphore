@@ -1,3 +1,5 @@
+//go:build !docker
+
 package corehttp_test
 
 import (

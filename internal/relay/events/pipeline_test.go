@@ -2,6 +2,7 @@ package events_test
 
 import (
 	"context"
+	"fmt"
 	"log/slog"
 	"math"
 	"slices"
@@ -50,6 +51,26 @@ func (t *timers) after(wait time.Duration) <-chan time.Time {
 	}
 
 	return t.fire
+}
+
+// wait is the injected pause between the retries: it records the wait like after does, then blocks until the test
+// fires the timers, the drain deadline wakes it, or the context ends.
+func (t *timers) wait(ctx context.Context, wait time.Duration, wake <-chan struct{}) error {
+	select {
+	case <-t.after(wait):
+		return nil
+	case <-wake:
+		return nil
+	case <-ctx.Done():
+		return fmt.Errorf("wait: %w", context.Cause(ctx))
+	}
+}
+
+// advance moves the clock on.
+func (t *timers) advance(by time.Duration) {
+	t.mu.Lock()
+	t.clock = t.clock.Add(by)
+	t.mu.Unlock()
 }
 
 func (t *timers) now() time.Time {
@@ -240,7 +261,7 @@ func TestDispatcher_OverflowPolicy(t *testing.T) {
 			tim := newTimers(tt.fired)
 
 			disp := startDispatcher(t, fac, &events.DispatcherConfig{
-				BatchSize: 1, HandoffSize: 2, After: tim.after,
+				BatchSize: 1, HandoffSize: 2, After: tim.after, Wait: tim.wait,
 			})
 
 			expDef := def("a", "v1")
@@ -394,7 +415,7 @@ func TestDispatcher_Batches(t *testing.T) {
 			tim := newTimers(true)
 			sink := &flaky{failFirst: tt.failFirst}
 			disp := newDispatcher(t, &events.DispatcherConfig{
-				After: tim.after, Now: tim.now, Rand: halfRand, NewManager: storeManagers(),
+				After: tim.after, Wait: tim.wait, Now: tim.now, Rand: halfRand, NewManager: storeManagers(),
 			})
 			require.NoError(t, disp.Start(context.Background()))
 
@@ -485,7 +506,12 @@ func TestDispatcher_Drain(t *testing.T) {
 			}
 
 			disp := startDispatcher(t, fac, &events.DispatcherConfig{
-				After: newTimers(false).after, Rand: halfRand, DrainTimeout: tt.dispatchDrain,
+				After: newTimers(
+					false,
+				).after,
+				Wait:         newTimers(false).wait,
+				Rand:         halfRand,
+				DrainTimeout: tt.dispatchDrain,
 			})
 
 			expDef := events.NewExporterDef(&events.ExporterDefParams{
@@ -580,7 +606,11 @@ func TestDispatcher_RetryEndsAtTheDrainDeadline(t *testing.T) {
 			t.Parallel()
 
 			fac := newFactory()
-			disp := startDispatcher(t, fac, &events.DispatcherConfig{After: newTimers(false).after, Rand: halfRand})
+			disp := startDispatcher(
+				t,
+				fac,
+				&events.DispatcherConfig{After: newTimers(false).after, Wait: newTimers(false).wait, Rand: halfRand},
+			)
 
 			expDef := events.NewExporterDef(&events.ExporterDefParams{
 				Name:     "a",
@@ -652,7 +682,7 @@ func TestDispatcher_RetryWhileRunning(t *testing.T) {
 
 			tim := newTimers(true)
 			sink := &flaky{failFirst: tt.failFirst}
-			disp := newDispatcher(t, &events.DispatcherConfig{After: tim.after, Rand: halfRand})
+			disp := newDispatcher(t, &events.DispatcherConfig{After: tim.after, Wait: tim.wait, Rand: halfRand})
 			require.NoError(t, disp.Start(context.Background()))
 
 			// one event reaches the threshold of the manager: it flushes while the exporter runs
@@ -912,7 +942,10 @@ func TestDispatcher_NoAttemptAfterTheDrainDeadline(t *testing.T) {
 
 			t.Cleanup(func() { safeClose(sink.gate) })
 
-			disp := newDispatcher(t, &events.DispatcherConfig{After: newTimers(true).after, Rand: halfRand})
+			disp := newDispatcher(
+				t,
+				&events.DispatcherConfig{After: newTimers(true).after, Wait: newTimers(true).wait, Rand: halfRand},
+			)
 			require.NoError(t, disp.Start(context.Background()))
 
 			expDef := events.NewExporterDef(&events.ExporterDefParams{
@@ -989,7 +1022,10 @@ func TestDispatcher_NoRetryFollowsOnExhausted(t *testing.T) {
 			t.Parallel()
 
 			sink := &flaky{failFirst: -1}
-			disp := newDispatcher(t, &events.DispatcherConfig{After: newTimers(true).after, Rand: halfRand})
+			disp := newDispatcher(
+				t,
+				&events.DispatcherConfig{After: newTimers(true).after, Wait: newTimers(true).wait, Rand: halfRand},
+			)
 			require.NoError(t, disp.Start(context.Background()))
 
 			expDef := events.NewExporterDef(&events.ExporterDefParams{
@@ -1170,7 +1206,7 @@ func TestDispatcher_BlockedSenderLeaves(t *testing.T) {
 	tim := newTimers(false)
 
 	disp := startDispatcher(t, fac, &events.DispatcherConfig{
-		BatchSize: 1, HandoffSize: 2, After: tim.after,
+		BatchSize: 1, HandoffSize: 2, After: tim.after, Wait: tim.wait,
 	})
 
 	expDef := def("a", "v1")
@@ -1273,7 +1309,10 @@ func TestDispatcher_NoDuplicateWithTheEngineManager(t *testing.T) {
 			const count = 12
 
 			sink := &scripted{failOn: tt.failOn}
-			disp := newDispatcher(t, &events.DispatcherConfig{After: newTimers(true).after, Rand: halfRand})
+			disp := newDispatcher(
+				t,
+				&events.DispatcherConfig{After: newTimers(true).after, Wait: newTimers(true).wait, Rand: halfRand},
+			)
 			require.NoError(t, disp.Start(context.Background()))
 
 			expDef := events.NewExporterDef(&events.ExporterDefParams{
@@ -1334,7 +1373,10 @@ func TestDispatcher_RetryWaitEndsAtTheDrainDeadline(t *testing.T) {
 			t.Parallel()
 
 			tim := newTimers(false)
-			disp := newDispatcher(t, &events.DispatcherConfig{After: tim.after, Now: tim.now, Rand: halfRand})
+			disp := newDispatcher(
+				t,
+				&events.DispatcherConfig{After: tim.after, Wait: tim.wait, Now: tim.now, Rand: halfRand},
+			)
 			require.NoError(t, disp.Start(context.Background()))
 
 			// one event reaches the threshold of the engine manager: it flushes, fails, and waits to retry
@@ -1386,6 +1428,134 @@ func TestDispatcher_RetryWaitEndsAtTheDrainDeadline(t *testing.T) {
 	}
 }
 
+// TestDispatcher_RetryWaitEnds: a retry wait that ends because the context ended, or because the timer and the drain
+// deadline came together, ends the retries with the failure of the last attempt: no second attempt starts.
+func TestDispatcher_RetryWaitEnds(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		// wait builds the injected pause; it signals entered when the retry waits
+		wait         func(entered chan<- struct{}) func(context.Context, time.Duration, <-chan struct{}) error
+		name         string
+		wantDropped  uint64
+		wantAttempts int64
+		failFirst    int
+		closeAtWait  bool
+	}{
+		{
+			name: "the context ends the wait",
+			wait: func(entered chan<- struct{}) func(context.Context, time.Duration, <-chan struct{}) error {
+				return func(context.Context, time.Duration, <-chan struct{}) error {
+					entered <- struct{}{}
+
+					return fmt.Errorf("wait: %w", context.Canceled)
+				}
+			},
+			closeAtWait: false,
+			// only the first attempt fails: the failed batch goes back to the manager, which flushes it again
+			failFirst:    1,
+			wantDropped:  0,
+			wantAttempts: 2,
+		},
+		{
+			name: "the timer and the drain deadline together",
+			wait: func(entered chan<- struct{}) func(context.Context, time.Duration, <-chan struct{}) error {
+				return func(_ context.Context, _ time.Duration, wake <-chan struct{}) error {
+					entered <- struct{}{}
+
+					<-wake
+
+					// the timer fired as well: the wait reports a normal end
+					return nil
+				}
+			},
+			closeAtWait:  true,
+			failFirst:    -1,
+			wantDropped:  1,
+			wantAttempts: 1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			tim := newTimers(false)
+			entered := make(chan struct{}, 1)
+			disp := newDispatcher(
+				t,
+				&events.DispatcherConfig{After: tim.after, Wait: tt.wait(entered), Now: tim.now, Rand: halfRand},
+			)
+			require.NoError(t, disp.Start(context.Background()))
+
+			sink := &flaky{failFirst: tt.failFirst}
+			expDef := events.NewExporterDef(&events.ExporterDefParams{
+				Name:     "a",
+				Kind:     kindFile,
+				Identity: "v1",
+				Exporter: sink,
+				Closer:   nil,
+				Config: exporter.Config{
+					MaxEventInMemory: 1,
+					Exporter:         nil,
+					Now:              nil,
+					FlushInterval:    0,
+					MaxQueuedEvents:  0,
+					MaxBytes:         0,
+					MaxFlushBackoff:  0,
+					RetryMaxElapsed:  0,
+				},
+			})
+			expDef.Pipeline = events.Pipeline{
+				DrainTimeout: time.Nanosecond,
+				Retry: events.RetryPolicy{
+					MaxAttempts:    5,
+					InitialBackoff: 5 * time.Second,
+					MaxBackoff:     5 * time.Second,
+				},
+			}
+
+			_, err := disp.Apply(context.Background(), []events.ExporterDef{expDef})
+			require.NoError(t, err)
+			require.True(t, disp.Collect(ev(0)))
+			await(t, entered, "the retry to wait")
+
+			if tt.closeAtWait {
+				_, err = disp.Apply(context.Background(), nil)
+				require.NoError(t, err)
+				waitDrains(t, disp)
+
+				got := statusOf(t, new(disp.Status()), "a")
+				assert.Equal(t, tt.wantDropped, got.Dropped.Drain)
+				assert.Equal(t, tt.wantAttempts, sink.calls.Load())
+			} else {
+				// The failed flush returned its error, so the manager kept the batch: once the pause after a failed
+				// flush is over, an event flushes it with the batch. A flush that returned nil would have consumed
+				// it: the exporter would never have exported what it was handed. The clock moves on with each try
+				// because the pause starts when the flush ends, which nothing else shows.
+				next := 1
+
+				require.Eventually(t, func() bool {
+					tim.advance(time.Minute)
+
+					if !disp.Collect(ev(next)) {
+						return false
+					}
+
+					next++
+
+					got := statusOf(t, new(disp.Status()), "a")
+
+					return got.Exported > 0 && got.Exported == got.Handed
+				}, 10*time.Second, time.Millisecond, "the kept batch to be exported with the next events")
+
+				assert.Equal(t, tt.wantDropped, statusOf(t, new(disp.Status()), "a").Dropped.Drain)
+				assert.GreaterOrEqual(t, sink.calls.Load(), tt.wantAttempts)
+			}
+		})
+	}
+}
+
 // TestDispatcher_BlockedExporterDoesNotDelayOthers: an exporter with the block policy whose queue is full costs only
 // its own events: the other exporter keeps receiving, and the shared channel drops nothing.
 func TestDispatcher_BlockedExporterDoesNotDelayOthers(t *testing.T) {
@@ -1413,7 +1583,7 @@ func TestDispatcher_BlockedExporterDoesNotDelayOthers(t *testing.T) {
 
 	tim := newTimers(false)
 	disp := newDispatcher(t, &events.DispatcherConfig{
-		BatchSize: 1, HandoffSize: 64, After: tim.after, NewManager: newManager,
+		BatchSize: 1, HandoffSize: 64, After: tim.after, Wait: tim.wait, NewManager: newManager,
 	})
 	require.NoError(t, disp.Start(context.Background()))
 
@@ -1451,7 +1621,7 @@ func TestDispatcher_ShutdownWithAnExporterThatWaits(t *testing.T) {
 	tim := newTimers(false)
 
 	disp := startDispatcher(t, fac, &events.DispatcherConfig{
-		BatchSize: 1, HandoffSize: 2, After: tim.after,
+		BatchSize: 1, HandoffSize: 2, After: tim.after, Wait: tim.wait,
 	})
 
 	expDef := def("a", "v1")
@@ -1531,7 +1701,10 @@ func TestDispatcher_BackoffDoesNotOverflow(t *testing.T) {
 
 			tim := newTimers(true)
 			sink := &flaky{failFirst: -1}
-			disp := newDispatcher(t, &events.DispatcherConfig{After: tim.after, Now: tim.now, Rand: halfRand})
+			disp := newDispatcher(
+				t,
+				&events.DispatcherConfig{After: tim.after, Wait: tim.wait, Now: tim.now, Rand: halfRand},
+			)
 			require.NoError(t, disp.Start(context.Background()))
 
 			expDef := events.NewExporterDef(&events.ExporterDefParams{

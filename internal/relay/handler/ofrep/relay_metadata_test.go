@@ -15,7 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/ofrep"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/model"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
@@ -130,7 +130,7 @@ func TestEvaluate_SingleMetadataKeys(t *testing.T) {
 				ErrorCode: "", ErrorDetails: "", Value: true,
 				Cacheable: tt.cacheable, Metadata: tt.metadata, SegmentStatus: tt.status,
 			}}
-			resolver := &mock.Resolver{Set: set, Default: true}
+			resolver := &relaymock.Resolver{Set: set, Default: true}
 			ctrl := ofrep.NewOFREPEvaluate(resolver, &metric.Metrics{}, ofrep.EventStream{})
 
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/ofrep/v1/evaluate/flags/f",
@@ -218,7 +218,7 @@ func TestEvaluate_TypedMetadataAnswersAreCounted(t *testing.T) {
 				ErrorCode: "", ErrorDetails: "", Value: true,
 				Cacheable: tt.cacheable, Metadata: tt.metadata, SegmentStatus: tt.status, MetadataOwned: false,
 			}}
-			ctrl := ofrep.NewOFREPEvaluate(&mock.Resolver{Set: set, Default: true}, metrics, ofrep.EventStream{})
+			ctrl := ofrep.NewOFREPEvaluate(&relaymock.Resolver{Set: set, Default: true}, metrics, ofrep.EventStream{})
 
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/ofrep/v1/evaluate/flags/f",
 				strings.NewReader(`{"context":{"targetingKey":"u"}}`))
@@ -258,7 +258,7 @@ func TestEvaluate_OwnedMetadataGetsTheKeysInPlace(t *testing.T) {
 				ErrorCode: "", ErrorDetails: "", Value: true, Cacheable: true,
 				Metadata: metadata, SegmentStatus: segment.StatusNone, MetadataOwned: tt.owned,
 			}}
-			resolver := &mock.Resolver{Set: set, Default: true}
+			resolver := &relaymock.Resolver{Set: set, Default: true}
 			ctrl := ofrep.NewOFREPEvaluate(resolver, &metric.Metrics{}, ofrep.EventStream{})
 
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/ofrep/v1/evaluate/flags/f",
@@ -321,7 +321,7 @@ func TestEvaluate_TypedAnswerIsCountedOnceForUsage(t *testing.T) {
 				ErrorCode: "", ErrorDetails: "", Value: true,
 				Cacheable: true, Metadata: tt.metadata, SegmentStatus: segment.StatusNone, MetadataOwned: false,
 			}
-			ctrl := ofrep.NewOFREPEvaluate(&mock.Resolver{Set: set, Default: true}, metrics, ofrep.EventStream{})
+			ctrl := ofrep.NewOFREPEvaluate(&relaymock.Resolver{Set: set, Default: true}, metrics, ofrep.EventStream{})
 
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/ofrep/v1/evaluate/flags/f",
 				strings.NewReader(`{"context":{"targetingKey":"u"}}`))

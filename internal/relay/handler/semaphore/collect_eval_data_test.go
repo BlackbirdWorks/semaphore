@@ -31,7 +31,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
@@ -97,8 +97,8 @@ func runCollectEvalDataTests(t *testing.T, tests []collectEvalDataCase) {
 
 			defer func() { assert.NoError(t, os.Remove(exporterFile.Name())) }()
 
-			cfg := mock.FileConfig(configFlagsLocation)
-			cfg.DataExporters = []semaphore.DataExporter{mock.FileExporter(exporterFile.Name(), "")}
+			cfg := relaymock.FileConfig(configFlagsLocation)
+			cfg.DataExporters = []semaphore.DataExporter{relaymock.FileExporter(exporterFile.Name(), "")}
 			flagsetManager := newCollectFlagSets(t, tt.named, &cfg)
 
 			ctrl := controller.NewCollectEvalData(
@@ -269,14 +269,14 @@ func Test_collect_eval_data_Handler_ErrorsAndMetadata(t *testing.T) {
 }
 
 // newCollectFlagSets serves the configuration as the default flag set, or as the flag set of fixtures.PlaceholderTest.
-func newCollectFlagSets(tb testing.TB, named bool, cfg *semaphore.Config) *mock.FlagSets {
+func newCollectFlagSets(tb testing.TB, named bool, cfg *semaphore.Config) *relaymock.FlagSets {
 	tb.Helper()
 
 	if !named {
-		return mock.NewDefault(tb, cfg)
+		return relaymock.NewDefault(tb, cfg)
 	}
 
-	return mock.NewNamed(tb, mock.Named{APIKeys: []string{fixtures.PlaceholderTest}, Config: *cfg})
+	return relaymock.NewNamed(tb, relaymock.Named{APIKeys: []string{fixtures.PlaceholderTest}, Config: *cfg})
 }
 
 // assertCollectEvalDataHandlerError asserts that the handler returned the
@@ -438,10 +438,10 @@ func Test_collect_tracking_and_evaluation_events(t *testing.T) {
 				_ = os.Remove(trackingExporter.Name())
 			}()
 
-			cfg := mock.FileConfig(configFlagsLocation)
+			cfg := relaymock.FileConfig(configFlagsLocation)
 			cfg.DataExporters = []semaphore.DataExporter{
-				mock.FileExporter(evalExporter.Name(), ""),
-				mock.FileExporter(trackingExporter.Name(), semaphore.TrackingEventExporter),
+				relaymock.FileExporter(evalExporter.Name(), ""),
+				relaymock.FileExporter(trackingExporter.Name(), semaphore.TrackingEventExporter),
 			}
 			flagsetManager := newCollectFlagSets(t, tt.named, &cfg)
 

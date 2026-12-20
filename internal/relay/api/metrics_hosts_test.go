@@ -13,7 +13,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
@@ -65,7 +65,7 @@ func TestServer_MetricsHostLabelIsBounded(t *testing.T) {
 	conf.settings.MonitoringPort = 1
 
 	srv := newTestServer(
-		t, conf, &service.Services{Metrics: metrics, MonitoringService: mock.NewMonitoring(conf.flags)}, logger,
+		t, conf, &service.Services{Metrics: metrics, MonitoringService: relaymock.NewMonitoring(conf.flags)}, logger,
 	)
 	server := httptest.NewServer(srv.Handler())
 	t.Cleanup(server.Close)

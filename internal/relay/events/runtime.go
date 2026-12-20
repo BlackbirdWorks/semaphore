@@ -16,6 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
+	"github.com/blackbirdworks/semaphore/pkgs/poller"
 )
 
 // RuntimeConfig configures a [Runtime]. Zero values take the defaults of the dispatcher and the notifications.
@@ -26,9 +27,10 @@ type RuntimeConfig struct {
 	Broadcast func(flagruntime.Change)
 	// NewManager builds the manager of one exporter, see [DispatcherConfig.NewManager].
 	NewManager NewManagerFunc
-	// After and Rand are the timer and the source of jitter of the block deadline and of the retries, see
-	// [DispatcherConfig.After].
+	// After, Wait and Rand are the timer of the block deadline, the pause of the retries and the source of their
+	// jitter, see [DispatcherConfig.After].
 	After func(time.Duration) <-chan time.Time
+	Wait  poller.Waiter
 	Now   func() time.Time
 	Rand  func() float64
 	// Usage is the ledger of the per-flag usage counters. The runtime turns it on while an exporter takes usage
@@ -82,7 +84,7 @@ func NewRuntime(cfg *RuntimeConfig) *Runtime {
 		logger: nilguard.LoggerOrDiscard(cfg.Logger),
 		Dispatcher: NewDispatcher(&DispatcherConfig{
 			Logger: cfg.Logger, NewManager: cfg.NewManager, Builder: cfg.Builder, QueueSize: cfg.QueueSize,
-			BatchSize: cfg.BatchSize, DrainTimeout: cfg.DrainTimeout, After: cfg.After,
+			BatchSize: cfg.BatchSize, DrainTimeout: cfg.DrainTimeout, After: cfg.After, Wait: cfg.Wait,
 			Now: cfg.Now, Rand: cfg.Rand, DrainContext: cfg.ExporterDrainContext,
 		}),
 		Notifications: NewNotifications(&NotificationsConfig{

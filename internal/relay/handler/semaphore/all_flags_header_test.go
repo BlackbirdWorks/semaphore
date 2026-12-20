@@ -13,7 +13,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
 
@@ -52,8 +52,8 @@ func Test_all_flag_Handler_ContentTypeIsSharedSafely(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cfg := mock.LogExporter(mock.FileConfig(testdataDir + configFlagsYaml))
-			ctrl := semaphore.NewAllFlags(mock.NewDefault(t, &cfg), &metric.Metrics{})
+			cfg := relaymock.LogFileConfig(testdataDir + configFlagsYaml)
+			ctrl := semaphore.NewAllFlags(relaymock.NewDefault(t, &cfg), &metric.Metrics{})
 
 			var wg sync.WaitGroup
 

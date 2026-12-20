@@ -89,6 +89,8 @@ type StoreOptions struct {
 	Connections string
 	// Sections is more top-level sections of the bootstrap file (for example the segments resolver).
 	Sections string
+	// LookupEnv resolves the fromEnv secrets of Connections (nil: none).
+	LookupEnv func(string) (string, bool)
 	// SegmentsDoc is a Segments document that the flag set lists in its segmentSources. Empty: none.
 	SegmentsDoc string
 }
@@ -568,6 +570,10 @@ func (r *Relay) secrets() bootstrap.LoadOptions {
 	return bootstrap.LoadOptions{LookupEnv: func(name string) (string, bool) {
 		if name == sinkEnv && r.sink != nil {
 			return r.sink.URL, true
+		}
+
+		if r.store != nil && r.store.LookupEnv != nil {
+			return r.store.LookupEnv(name)
 		}
 
 		return "", false

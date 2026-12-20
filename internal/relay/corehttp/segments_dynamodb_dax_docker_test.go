@@ -63,18 +63,24 @@ func throughDAX(t *testing.T, control *clocktest.Control) {
 
 	env := map[string]string{ddbEnvAK: gopherstack.AccessKey, ddbEnvSK: gopherstack.SecretKey}
 
+	// The row is not about timeouts: the lookup bound (100ms unset) is far above what a lookup needs on an idle machine
+	// and below what the race detector and a loaded runner can take, and one lookup past it is counted as a failure of
+
 	rig := newV2With(t, &v2Options{
 		connections: "  " + ddbConn + ":\n    type: dynamodb\n    region: " + gopherstack.Region + "\n    endpoint: " +
 			tbl.endpoint + "\n    daxEndpoint: dax://" + tbl.daxEndpoint + "\n    daxItemTtl: 1s\n" +
 			"    table: " + tbl.name + "\n" +
-			"    timeouts: {request: 5s}\n    retry: {maxAttempts: 3}\n" +
+			"    lookupTimeout: 10s\n    timeouts: {request: 5s}\n    retry: {maxAttempts: 3}\n" +
 			"    credentials: {type: static, accessKeyId: {fromEnv: E2E_DDB_AK}, secretAccessKey: {fromEnv: E2E_DDB_SK}}\n",
 		secrets: bootstrap.LoadOptions{LookupEnv: func(name string) (string, bool) {
 			value, ok := env[name]
 
 			return value, ok
 		}},
-		extra: resolverSection + "observability:\n  metrics: {enabled: true}\n", cold: true,
+		// the call timeout of the resolver caps the lookup bound of the connection (the lower of the two applies), so
+		// it is raised above the 10s lookupTimeout of the connection for this rig
+		extra: "segments:\n  resolver:\n    callTimeout: 15s\n    default: {noBreaker: true}\n" +
+			"observability:\n  metrics: {enabled: true}\n", cold: true,
 	})
 	rig.flagLines = []string{"{connection: " + ddbConn + ", key: " + ddbFlagFile + ".json}"}
 	rig.sets = valkeyRigSets()
