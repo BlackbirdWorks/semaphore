@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/valkey-io/valkey-go"
 
+	"github.com/blackbirdworks/semaphore/pkgs/valkeyerr"
 	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
 )
 
@@ -234,7 +235,7 @@ func TestStore_GetAndExpiry(t *testing.T) {
 
 	for _, key := range []string{"never", "old"} {
 		_, err = client.Do(t.Context(), client.B().Get().Key(key).Build()).ToString()
-		assert.True(t, valkey.IsValkeyNil(err), key)
+		assert.True(t, valkeyerr.IsNil(err), key)
 	}
 }
 

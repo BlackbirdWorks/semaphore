@@ -334,3 +334,8 @@ func TestChain_KeepsThePatternOnTheRequest(t *testing.T) {
 		})
 	}
 }
+
+// RefreshFlagSet is Refresh: the double has one place to look at.
+func (s *identitySource) RefreshFlagSet(ctx context.Context, _ string) (relaycore.RefreshResult, error) {
+	return s.Refresh(ctx)
+}

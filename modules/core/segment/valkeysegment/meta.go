@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/pkgs/valkeyerr"
 )
 
 var _ segment.MetaWatcher = (*Provider)(nil)
@@ -195,7 +196,7 @@ func (p *Provider) applyMeta(ctx, callCtx context.Context, results []valkey.Valk
 		default:
 			// the store failed for this one: what was read before stays for the status, and the failure is the version
 			res := newResult(ctx, callCtx, p.closed.Load())
-			p.record(res.classify(replyErr))
+			p.record(res.classify(ctx, callCtx, replyErr))
 
 			failure := fmt.Errorf("valkey segment: metadata of %q: %w", name, replyErr)
 			errs = append(errs, failure)
@@ -267,7 +268,7 @@ func decodeMeta(res *valkey.ValkeyResult) (segment.SDKMeta, bool, error) {
 		switch {
 		case textErr == nil:
 			values[i], present[i] = text, true
-		case valkey.IsValkeyNil(textErr):
+		case valkeyerr.IsNil(textErr):
 		default:
 			return segment.SDKMeta{}, false, fmt.Errorf("%w: field %d", redisproto.ErrBadMeta, i)
 		}
@@ -389,5 +390,5 @@ func (p *Provider) probeMeta(ctx, callCtx context.Context, res *result) error {
 		return nil
 	}
 
-	return p.initFailed(ctx, res, res.classify(err), redisproto.CommandHMGet, err)
+	return p.initFailed(ctx, res, res.classify(ctx, callCtx, err), redisproto.CommandHMGet, err)
 }

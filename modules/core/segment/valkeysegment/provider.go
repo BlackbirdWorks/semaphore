@@ -547,7 +547,7 @@ func (p *Provider) lookup(
 	obs.RoundTrips = trips
 
 	res := newResult(ctx, callCtx, p.closed.Load())
-	res.read(lookups, steps, replies)
+	res.read(ctx, callCtx, lookups, steps, replies)
 
 	obs.Answered = res.answered
 	obs.Unknown = len(lookups) - res.answered
@@ -558,7 +558,7 @@ func (p *Provider) lookup(
 
 	obs.Failure = res.class
 
-	return &LookupError{Class: res.class, CallerDeadline: res.callerDeadline(res.class), Failed: res.failed,
+	return &LookupError{Class: res.class, CallerDeadline: res.callerDeadline(ctx, res.class), Failed: res.failed,
 		Total: len(lookups)}
 }
 

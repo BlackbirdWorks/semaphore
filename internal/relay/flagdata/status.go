@@ -10,13 +10,16 @@ import (
 
 // Status is what the consumer knows. It holds no API key and no object content. It is a copy: it never changes.
 type Status struct {
-	LastApplied     time.Time          `json:"lastApplied,omitzero"`
-	LastErrorAt     time.Time          `json:"lastErrorAt,omitzero"`
-	ContentChecksum string             `json:"contentChecksum"`
-	LastError       string             `json:"lastError,omitempty"`
-	Invalid         []Problem          `json:"invalid,omitempty"`
-	Incomplete      []IncompleteSource `json:"incompleteSources,omitempty"`
-	Waiting         []string           `json:"waitingFor,omitempty"`
+	// SetFiles are the flag set files that a source lists, by the name of the document that holds them in the
+	// flag data (see flagruntime.FlagSetStatus). It is never published.
+	SetFiles        map[string]flagsource.Ref `json:"-"`
+	LastApplied     time.Time                 `json:"lastApplied,omitzero"`
+	LastErrorAt     time.Time                 `json:"lastErrorAt,omitzero"`
+	ContentChecksum string                    `json:"contentChecksum"`
+	LastError       string                    `json:"lastError,omitempty"`
+	Invalid         []Problem                 `json:"invalid,omitempty"`
+	Incomplete      []IncompleteSource        `json:"incompleteSources,omitempty"`
+	Waiting         []string                  `json:"waitingFor,omitempty"`
 	// Unread are the sources that were never read and have reported a failure (a listing that failed, or no flag set
 	// file of the place could be read), with the cause. A source that only waits for its first look is not in it. The
 	// relay is not ready while there is one.

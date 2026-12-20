@@ -99,6 +99,17 @@ func ResolvePasswords(conn *bootstrap.RedisConnection, secrets bootstrap.LoadOpt
 	return Passwords{Password: password, Sentinel: sentinel}, nil
 }
 
+// passwordError is the failure to read the password of a setting. It names the setting and wraps the cause, and
+// reads "<setting>: <cause>".
+type passwordError struct {
+	err     error
+	setting string
+}
+
+func (e *passwordError) Error() string { return e.setting + ": " + e.err.Error() }
+
+func (e *passwordError) Unwrap() error { return e.err }
+
 func resolveSecret(
 	ref bootstrap.Secret, setting string, secrets bootstrap.LoadOptions,
 ) (secret.Secret, error) {
@@ -108,12 +119,14 @@ func resolveSecret(
 
 	value, err := ref.Resolve(secrets)
 	if err != nil {
-		return secret.Secret{}, fmt.Errorf("%s: %w", setting, err)
+		return secret.Secret{}, &passwordError{setting: setting, err: err}
 	}
 
 	if strings.TrimSpace(value.Reveal()) == "" {
-		return secret.Secret{},
-			fmt.Errorf("%s: %w: the value is empty", setting, bootstrap.ErrSecretUnresolved)
+		return secret.Secret{}, &passwordError{
+			setting: setting,
+			err:     fmt.Errorf("%w: the value is empty", bootstrap.ErrSecretUnresolved),
+		}
 	}
 
 	return value, nil
@@ -360,8 +373,8 @@ func dial(
 			_, secretErr := ResolvePasswords(conn, secrets)
 			if secretErr != nil {
 				setting := "password"
-				if strings.HasPrefix(secretErr.Error(), "sentinel.password:") {
-					setting = "sentinel.password"
+				if failed, ok := errors.AsType[*passwordError](secretErr); ok {
+					setting = failed.setting
 				}
 
 				// Keep only the setting name so file paths or resolver text never reach logs.

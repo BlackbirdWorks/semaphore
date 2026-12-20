@@ -65,7 +65,7 @@ func TestGate_CheckNow_RunsApartFromTheRequest(t *testing.T) {
 	reqCtx, request := providers.Tracer().Start(t.Context(), "request", trace.WithSpanKind(trace.SpanKindServer))
 	reqCtx = logctx.With(reqCtx, slogger.Slog.With(slog.String("request_id", "req-42")))
 
-	require.True(t, gate.CheckNow(reqCtx, refresher))
+	require.True(t, gate.CheckNow(reqCtx, refresher, ""))
 	request.End()
 
 	seen := <-refresher.span
@@ -156,7 +156,7 @@ func TestGate_CheckNow_SeesNothingOfTheRequest(t *testing.T) {
 
 	reqCtx := context.WithValue(t.Context(), requestValueKey{}, "request")
 
-	require.True(t, gate.CheckNow(reqCtx, refresher))
+	require.True(t, gate.CheckNow(reqCtx, refresher, ""))
 
 	seen := <-refresher.seen
 	assert.Nil(t, seen.fromRequest, "no value of the request reaches the check")
@@ -200,7 +200,7 @@ func TestGate_Run_EndsTheCheckAtShutdown(t *testing.T) {
 
 	answered := make(chan bool, 1)
 
-	go func() { answered <- gate.CheckNow(t.Context(), refresher) }()
+	go func() { answered <- gate.CheckNow(t.Context(), refresher, "") }()
 
 	<-refresher.entered
 	stop()
@@ -211,5 +211,20 @@ func TestGate_Run_EndsTheCheckAtShutdown(t *testing.T) {
 	<-done
 	clk.advance(configsync.MinInterval) // a slot is free: the request is not held back by the rate limit
 
-	assert.False(t, gate.CheckNow(t.Context(), refresher), "a stopped gate checks nothing")
+	assert.False(t, gate.CheckNow(t.Context(), refresher, ""), "a stopped gate checks nothing")
+}
+
+// RefreshFlagSet is Refresh: the double has one place to look at.
+func (r *loggingRefresher) RefreshFlagSet(ctx context.Context, _ string) (service.RefreshOutcome, error) {
+	return r.Refresh(ctx)
+}
+
+// RefreshFlagSet is Refresh: the double has one place to look at.
+func (r *valuesRefresher) RefreshFlagSet(ctx context.Context, _ string) (service.RefreshOutcome, error) {
+	return r.Refresh(ctx)
+}
+
+// RefreshFlagSet is Refresh: the double has one place to look at.
+func (r *blockedRefresher) RefreshFlagSet(ctx context.Context, _ string) (service.RefreshOutcome, error) {
+	return r.Refresh(ctx)
 }

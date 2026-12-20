@@ -16,6 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/eventaccel/sqsqueue"
 	"github.com/blackbirdworks/semaphore/internal/relay/adaptermetric"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/internal/relay/configsync"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagdata"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
@@ -74,7 +75,11 @@ func pollingConfig(cfg *bootstrap.Config, deps *Deps, backends map[string]pollin
 
 	pcfg := &polling.Config{
 		Backends: backends, Sources: sourcesOf(cfg), Default: defaultOf(cfg), Scheduler: deps.Scheduler,
-		Tracing: deps.Tracing,
+		Tracing: deps.Tracing, RefreshInterval: configsync.MinInterval,
+	}
+
+	if cfg.Server.ConfigSync.MinInterval != nil && *cfg.Server.ConfigSync.MinInterval > 0 {
+		pcfg.RefreshInterval = time.Duration(*cfg.Server.ConfigSync.MinInterval)
 	}
 
 	if sets.PollInterval != nil {

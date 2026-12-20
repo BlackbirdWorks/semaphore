@@ -10,7 +10,7 @@ import (
 )
 
 // Class is the kind of failure of a call.
-type Class uint8
+type Class uint32
 
 const (
 	// ClassNone means no failure.

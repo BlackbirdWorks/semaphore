@@ -14,6 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/usagekit/layout"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/replycode"
+	"github.com/blackbirdworks/semaphore/pkgs/valkeyerr"
 )
 
 // Errors of the exporter. A record that cannot be exported fails with [usagefold.ErrUnsupportedEvent] or
@@ -234,7 +235,7 @@ func (c valkeyClient) Get(ctx context.Context, key string) (string, bool, error)
 		return held, true, nil
 	}
 
-	if valkey.IsValkeyNil(err) {
+	if valkeyerr.IsNil(err) {
 		return "", false, nil
 	}
 
@@ -381,7 +382,7 @@ func classifyReply(reply answer) error {
 		return nil
 	}
 
-	if _, ok := valkey.IsValkeyErr(err); ok {
+	if _, ok := valkeyerr.Reply(err); ok {
 		if raw, _ := reply.ToString(); raw != "" {
 			return fmt.Errorf("server reply: %w", kvusage.NewReplyError(raw))
 		}
@@ -395,8 +396,9 @@ func classifyErr(err error) error {
 		return nil
 	}
 
-	if _, ok := valkey.IsValkeyErr(err); ok {
-		return fmt.Errorf("server reply: %w", kvusage.NewServerError(replycode.Of(err.Error()), err.Error()))
+	if reply, ok := valkeyerr.Reply(err); ok {
+		// the code is read from the reply, not from the error that wraps it
+		return fmt.Errorf("server reply: %w", kvusage.NewServerError(replycode.Of(reply.Error()), reply.Error()))
 	}
 
 	return err
