@@ -44,7 +44,8 @@ func TestOwnership_TypedJSONResultsAreCopies(t *testing.T) {
 		{
 			name: kindObject, flag: objectFlag, wantValueKind: kindMap,
 			call: func() any {
-				res, _ := eval.JSONVariationDetails(t.Context(), set, objectFlag, ctx, nil)
+				res, err := eval.JSONVariationDetails(t.Context(), set, objectFlag, ctx, nil)
+				require.NoError(t, err)
 
 				return res.Value
 			},
@@ -58,7 +59,8 @@ func TestOwnership_TypedJSONResultsAreCopies(t *testing.T) {
 		{
 			name: kindArray, flag: arrayFlag, wantValueKind: kindList,
 			call: func() any {
-				res, _ := eval.JSONArrayVariationDetails(t.Context(), set, arrayFlag, ctx, nil)
+				res, err := eval.JSONArrayVariationDetails(t.Context(), set, arrayFlag, ctx, nil)
+				require.NoError(t, err)
 
 				return res.Value
 			},
@@ -75,7 +77,8 @@ func TestOwnership_TypedJSONResultsAreCopies(t *testing.T) {
 			name: "scheduled object (the engine copies it already)", flag: scheduledObject,
 			wantValueKind: kindMap, wantScheduled: true,
 			call: func() any {
-				res, _ := eval.JSONVariationDetails(t.Context(), set, scheduledObject, ctx, nil)
+				res, err := eval.JSONVariationDetails(t.Context(), set, scheduledObject, ctx, nil)
+				require.NoError(t, err)
 
 				return res.Value
 			},
@@ -148,8 +151,10 @@ func TestOwnership_ResponseMetadataNeverWritesTheSharedMap(t *testing.T) {
 			before, err := set.Change()
 			require.NoError(t, err)
 
-			first, _ := eval.RawVariation(t.Context(), set, flag, ctx, nil)
-			second, _ := eval.RawVariation(t.Context(), set, flag, ctx, nil)
+			first, err := eval.RawVariation(t.Context(), set, flag, ctx, nil)
+			require.NoError(t, err)
+			second, err := eval.RawVariation(t.Context(), set, flag, ctx, nil)
+			require.NoError(t, err)
 
 			require.NotNil(t, first.Metadata)
 			assert.Equal(t, tt.wantReason, first.Reason, "the path of the evaluation")
@@ -164,7 +169,8 @@ func TestOwnership_ResponseMetadataNeverWritesTheSharedMap(t *testing.T) {
 			assert.NotContains(t, first.Metadata, "more", "the keys went into a copy")
 			assert.NotContains(t, second.Metadata, flagruntime.LegacyMetadataCacheable)
 
-			third, _ := eval.RawVariation(t.Context(), set, flag, ctx, nil)
+			third, err := eval.RawVariation(t.Context(), set, flag, ctx, nil)
+			require.NoError(t, err)
 			assert.NotContains(t, third.Metadata, "more")
 			assert.NotContains(t, third.Metadata, flagruntime.MetadataCacheable)
 
@@ -198,7 +204,8 @@ func TestOwnership_SharedPartsAreTheFlags(t *testing.T) {
 
 	shared["marker"] = true
 
-	again, _ := eval.RawVariation(t.Context(), set, objectFlag, ctx, nil)
+	again, err := eval.RawVariation(t.Context(), set, objectFlag, ctx, nil)
+	require.NoError(t, err)
 	seen, _ := again.Value.(map[string]any)
 
 	assert.Equal(t, true, seen["marker"], "the value is the flag's own")
@@ -207,7 +214,8 @@ func TestOwnership_SharedPartsAreTheFlags(t *testing.T) {
 	own, _ := flagdef.CloneValue(again.Value).(map[string]any)
 	own["private"] = true
 
-	last, _ := eval.RawVariation(t.Context(), set, objectFlag, ctx, nil)
+	last, err := eval.RawVariation(t.Context(), set, objectFlag, ctx, nil)
+	require.NoError(t, err)
 	lastValue, _ := last.Value.(map[string]any)
 
 	assert.NotContains(t, lastValue, "private")
@@ -258,7 +266,8 @@ func TestOwnership_TypedResultIsNotTheValueOfTheEvent(t *testing.T) {
 		{
 			name: "flag value", flag: objectFlag, wantReason: flagdef.ReasonTargetingMatch,
 			call: func(eval *flagruntime.Evaluator, set *flagruntime.FlagSet) model.VariationResult[map[string]any] {
-				res, _ := eval.JSONVariationDetails(t.Context(), set, objectFlag, ownedContext(), nil)
+				res, err := eval.JSONVariationDetails(t.Context(), set, objectFlag, ownedContext(), nil)
+				require.NoError(t, err)
 
 				return res
 			},
@@ -269,13 +278,14 @@ func TestOwnership_TypedResultIsNotTheValueOfTheEvent(t *testing.T) {
 			name: "scheduled flag value", flag: "scheduled-tracked-object-flag", wantScheduled: true,
 			wantReason: flagdef.ReasonStatic,
 			call: func(eval *flagruntime.Evaluator, set *flagruntime.FlagSet) model.VariationResult[map[string]any] {
-				res, _ := eval.JSONVariationDetails(
+				res, err := eval.JSONVariationDetails(
 					t.Context(),
 					set,
 					"scheduled-tracked-object-flag",
 					ownedContext(),
 					nil,
 				)
+				require.NoError(t, err)
 
 				return res
 			},
@@ -286,13 +296,14 @@ func TestOwnership_TypedResultIsNotTheValueOfTheEvent(t *testing.T) {
 			name: "default value of the caller", flag: missingKey, wantReason: flagdef.ReasonError,
 			wantErrorCode: flagdef.ErrorCodeFlagNotFound,
 			call: func(eval *flagruntime.Evaluator, set *flagruntime.FlagSet) model.VariationResult[map[string]any] {
-				res, _ := eval.JSONVariationDetails(
+				res, err := eval.JSONVariationDetails(
 					t.Context(),
 					set,
 					missingKey,
 					ownedContext(),
 					map[string]any{"d": 1},
 				)
+				require.NoError(t, err)
 
 				return res
 			},
@@ -409,12 +420,14 @@ func TestOwnership_TrackedDefaultIsSnapshottedForEveryEntryPoint(t *testing.T) {
 		{
 			name: "RawVariation",
 			cause: func(eval *flagruntime.Evaluator, set *flagruntime.FlagSet, flag string) (string, string) {
-				res, _ := eval.RawVariation(t.Context(), set, flag, ownedContext(), nil)
+				res, err := eval.RawVariation(t.Context(), set, flag, ownedContext(), nil)
+				require.NoError(t, err)
 
 				return res.Reason, res.ErrorCode
 			},
 			call: func(eval *flagruntime.Evaluator, set *flagruntime.FlagSet, flag string, given any) any {
-				res, _ := eval.RawVariation(t.Context(), set, flag, ownedContext(), given)
+				res, err := eval.RawVariation(t.Context(), set, flag, ownedContext(), given)
+				require.NoError(t, err)
 
 				return res.Value
 			},
@@ -432,13 +445,15 @@ func TestOwnership_TrackedDefaultIsSnapshottedForEveryEntryPoint(t *testing.T) {
 		{
 			name: "JSONVariationDetails",
 			cause: func(eval *flagruntime.Evaluator, set *flagruntime.FlagSet, flag string) (string, string) {
-				res, _ := eval.JSONVariationDetails(t.Context(), set, flag, ownedContext(), nil)
+				res, err := eval.JSONVariationDetails(t.Context(), set, flag, ownedContext(), nil)
+				require.NoError(t, err)
 
 				return res.Reason, res.ErrorCode
 			},
 			call: func(eval *flagruntime.Evaluator, set *flagruntime.FlagSet, flag string, given any) any {
 				def, _ := given.(map[string]any)
-				res, _ := eval.JSONVariationDetails(t.Context(), set, flag, ownedContext(), def)
+				res, err := eval.JSONVariationDetails(t.Context(), set, flag, ownedContext(), def)
+				require.NoError(t, err)
 
 				return res.Value
 			},
@@ -455,13 +470,15 @@ func TestOwnership_TrackedDefaultIsSnapshottedForEveryEntryPoint(t *testing.T) {
 		{
 			name: "JSONArrayVariationDetails",
 			cause: func(eval *flagruntime.Evaluator, set *flagruntime.FlagSet, flag string) (string, string) {
-				res, _ := eval.JSONArrayVariationDetails(t.Context(), set, flag, ownedContext(), nil)
+				res, err := eval.JSONArrayVariationDetails(t.Context(), set, flag, ownedContext(), nil)
+				require.NoError(t, err)
 
 				return res.Reason, res.ErrorCode
 			},
 			call: func(eval *flagruntime.Evaluator, set *flagruntime.FlagSet, flag string, given any) any {
 				def, _ := given.([]any)
-				res, _ := eval.JSONArrayVariationDetails(t.Context(), set, flag, ownedContext(), def)
+				res, err := eval.JSONArrayVariationDetails(t.Context(), set, flag, ownedContext(), def)
+				require.NoError(t, err)
 
 				return res.Value
 			},
@@ -608,7 +625,8 @@ func TestOwnership_SnapshotKeepsTypesAndNils(t *testing.T) {
 			})
 
 			given := tt.given()
-			res, _ := eval.RawVariation(t.Context(), shapesSet(t), missingKey, ownedContext(), given)
+			res, err := eval.RawVariation(t.Context(), shapesSet(t), missingKey, ownedContext(), given)
+			require.NoError(t, err)
 			require.Len(t, events, 1)
 
 			event := events[0]
@@ -832,7 +850,8 @@ func TestOwnership_ScheduledFlagValueIsNotTheMemo(t *testing.T) {
 			require.True(t, found)
 			assert.NotNil(t, flag.Scheduled, "the flag has scheduled steps")
 
-			first, _ := eval.JSONVariationDetails(t.Context(), set, tt.flag, ownedContext(), nil)
+			first, err := eval.JSONVariationDetails(t.Context(), set, tt.flag, ownedContext(), nil)
+			require.NoError(t, err)
 			assert.JSONEq(t, tt.wantValue, mustJSON(t, first.Value), "the step state of the row")
 
 			// change the returned value deeply: the top level and the list in it
@@ -841,8 +860,10 @@ func TestOwnership_ScheduledFlagValueIsNotTheMemo(t *testing.T) {
 			list, _ := first.Value["k"].([]any)
 			list[0] = mutated
 
-			typed, _ := eval.JSONVariationDetails(t.Context(), set, tt.flag, ownedContext(), nil)
-			raw, _ := eval.RawVariation(t.Context(), set, tt.flag, ownedContext(), nil)
+			typed, err := eval.JSONVariationDetails(t.Context(), set, tt.flag, ownedContext(), nil)
+			require.NoError(t, err)
+			raw, err := eval.RawVariation(t.Context(), set, tt.flag, ownedContext(), nil)
+			require.NoError(t, err)
 
 			assert.JSONEq(t, tt.wantValue, mustJSON(t, typed.Value), "the next typed evaluation")
 			assert.JSONEq(t, tt.wantValue, mustJSON(t, raw.Value), "the next raw evaluation")

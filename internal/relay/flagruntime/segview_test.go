@@ -82,12 +82,13 @@ func TestDynamicSegmentsAreFetchedInOneBatch(t *testing.T) {
 		{
 			name: "one flag", wantCalls: 1,
 			run: func(set *flagruntime.FlagSet) any {
-				got, _ := eval.BoolVariationDetails(t.Context(),
+				got, err := eval.BoolVariationDetails(t.Context(),
 					set,
 					"audience-flag",
 					ffcontext.NewEvaluationContext(memberAlice),
 					false,
 				)
+				require.NoError(t, err)
 
 				return got.Value
 			},
@@ -95,12 +96,13 @@ func TestDynamicSegmentsAreFetchedInOneBatch(t *testing.T) {
 		{
 			name: "plain flag", wantCalls: 0,
 			run: func(set *flagruntime.FlagSet) any {
-				got, _ := eval.BoolVariationDetails(t.Context(),
+				got, err := eval.BoolVariationDetails(t.Context(),
 					set,
 					"plain-flag",
 					ffcontext.NewEvaluationContext(memberAlice),
 					false,
 				)
+				require.NoError(t, err)
 
 				return got.Value
 			},

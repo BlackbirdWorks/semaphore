@@ -319,7 +319,7 @@ func TestCloudStore_NoAnswer(t *testing.T) {
 
 		conn, _, err := hijacker.Hijack()
 		if err == nil {
-			_ = conn.Close()
+			assert.NoError(t, conn.Close())
 		}
 	})
 

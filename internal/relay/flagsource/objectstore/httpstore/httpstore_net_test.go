@@ -191,7 +191,8 @@ func TestHTTPStore_Redirects(t *testing.T) {
 			t.Parallel()
 
 			srv, _ := startHTTP(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				hop, _ := strconv.Atoi(strings.TrimPrefix(r.URL.Path, "/c/hop"))
+				hop, err := strconv.Atoi(strings.TrimPrefix(r.URL.Path, "/c/hop"))
+				assert.NoError(t, err)
 				if hop < tt.hops {
 					http.Redirect(w, r, "/c/hop"+strconv.Itoa(hop+1), http.StatusFound)
 
@@ -457,7 +458,7 @@ func holdingListener(t *testing.T) string {
 	}()
 
 	t.Cleanup(func() {
-		_ = lis.Close()
+		require.NoError(t, lis.Close())
 
 		<-done
 
@@ -465,7 +466,7 @@ func holdingListener(t *testing.T) string {
 		defer mu.Unlock()
 
 		for _, conn := range conns {
-			_ = conn.Close()
+			require.NoError(t, conn.Close())
 		}
 	})
 
@@ -513,13 +514,13 @@ func startPipeServer(t *testing.T, handler http.Handler) *pipeServer {
 	go func() {
 		defer close(done)
 
-		_ = srv.Serve(pipe)
+		assert.NoError(t, srv.Serve(pipe))
 	}()
 
 	t.Cleanup(func() {
 		close(pipe.conns)
 
-		_ = srv.Close()
+		require.NoError(t, srv.Close())
 
 		<-done
 	})

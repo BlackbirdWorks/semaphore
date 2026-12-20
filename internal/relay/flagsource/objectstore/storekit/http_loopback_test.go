@@ -75,7 +75,7 @@ func TestLoopbackOnly_dialer(t *testing.T) {
 		cancel()
 
 		if conn != nil {
-			_ = conn.Close()
+			require.NoError(t, conn.Close())
 		}
 
 		require.ErrorIs(t, err, storekit.ErrHTTPCleartextRefused, "dial of %s must be refused by the rule", refused)

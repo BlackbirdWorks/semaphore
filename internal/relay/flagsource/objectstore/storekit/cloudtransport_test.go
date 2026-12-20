@@ -84,11 +84,11 @@ func TestCloudStore_OneRequestPerGet(t *testing.T) {
 		_, _ = w.Write([]byte("12345"))
 
 		ctl := http.NewResponseController(w)
-		_ = ctl.Flush()
+		assert.NoError(t, ctl.Flush())
 
 		conn, _, err := ctl.Hijack()
 		if err == nil {
-			_ = conn.Close()
+			assert.NoError(t, conn.Close())
 		}
 	})
 
@@ -101,11 +101,11 @@ func TestCloudStore_OneRequestPerGet(t *testing.T) {
 		w.WriteHeader(http.StatusOK)
 
 		ctl := http.NewResponseController(w)
-		_ = ctl.Flush()
+		assert.NoError(t, ctl.Flush())
 
 		conn, _, err := ctl.Hijack()
 		if err == nil {
-			_ = conn.Close()
+			assert.NoError(t, conn.Close())
 		}
 	})
 

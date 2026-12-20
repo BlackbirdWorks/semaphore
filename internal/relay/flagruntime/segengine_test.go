@@ -244,7 +244,7 @@ func TestEngineCommitsBeforeSwapStoreAndAfterSwap(t *testing.T) {
 			}
 
 			lookups := []segment.Lookup{{Segment: target, ID: memberAlice}}
-			_ = view.Contains(ctx, lookups)
+			require.NoError(t, view.Contains(ctx, lookups))
 			afterSeen = append(afterSeen, seen{
 				status: view.LookupStatus(),
 				state:  lookups[0].State,

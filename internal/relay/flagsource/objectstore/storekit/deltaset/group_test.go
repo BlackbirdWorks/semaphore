@@ -149,7 +149,7 @@ func TestGroup_Pass_NeverOverlapsOnOneKey(t *testing.T) {
 
 	for range 16 {
 		wg.Go(func() {
-			_ = group.Pass(t.Context(), "a", func(*deltaset.Set) error {
+			require.NoError(t, group.Pass(t.Context(), "a", func(*deltaset.Set) error {
 				if !inside.CompareAndSwap(false, true) {
 					overlaps.Add(1)
 				}
@@ -159,7 +159,7 @@ func TestGroup_Pass_NeverOverlapsOnOneKey(t *testing.T) {
 				inside.Store(false)
 
 				return nil
-			})
+			}))
 		})
 	}
 
@@ -227,7 +227,7 @@ func TestGroup_Pass_PanicLeavesTheSetAndReleasesTheKey(t *testing.T) {
 	}))
 
 	assert.Panics(t, func() {
-		_ = group.Pass(t.Context(), "a", func(*deltaset.Set) error { panic("the store read blew up") })
+		require.NoError(t, group.Pass(t.Context(), "a", func(*deltaset.Set) error { panic("the store read blew up") }))
 	})
 
 	require.NoError(t, group.Pass(t.Context(), "a", func(set *deltaset.Set) error {

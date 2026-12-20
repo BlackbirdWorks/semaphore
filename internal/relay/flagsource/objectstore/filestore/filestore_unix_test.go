@@ -55,7 +55,7 @@ func TestFileStore_FIFOIsRefusedWithoutBlocking(t *testing.T) {
 		// a writer ends the wait of a blocked open
 		file, openErr := os.OpenFile(fifo, os.O_RDWR, 0)
 		if openErr == nil {
-			_ = file.Close()
+			require.NoError(t, file.Close())
 		}
 	})
 
@@ -100,7 +100,7 @@ func TestFileStore_FIFOInPlaceOfTheRootDoesNotBlock(t *testing.T) {
 	err := getBounded(t, store, fileA, func() {
 		file, openErr := os.OpenFile(root, os.O_RDWR, 0)
 		if openErr == nil {
-			_ = file.Close()
+			require.NoError(t, file.Close())
 		}
 	})
 
