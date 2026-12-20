@@ -100,7 +100,7 @@ func answers(replies []valkey.ValkeyResult, keys bool, want int) ([]bool, error)
 
 // storeErr classes an error of a store command (see [segmentadmin.StoreErr]); the text is the one of the class.
 func storeErr(command string, err error) error {
-	return fmt.Errorf("valkey store: %w", segmentadmin.StoreErr(command, err))
+	return fmt.Errorf("valkey store: %w", segmentadmin.StoreErr(command, err, valkeyadmin.ReplyText(err)))
 }
 
 // Put implements [storecore.Backend]: SADD or SREM of the ids.

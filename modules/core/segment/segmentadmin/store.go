@@ -367,17 +367,20 @@ const (
 	noPermText = "has no permissions to run"
 )
 
-// StoreErr marks an error of a store command: the command and the cause, never a key or an id. A reply of WRONGTYPE
-// also matches [ErrWrongType], and a reply of READONLY (found by the code word that the usage exporters use too) also
-// matches [ErrReadOnly], and one of NOPERM matches [ErrNoPermission]. Every adapter of the writer uses it, so that
-// the classes are the same for all of them.
-func StoreErr(command string, err error) error {
+// StoreErr marks an error of a store command: the command and the cause, never a key or an id. reply is the text of
+// the error reply of the store inside err, as the adapter of the client reads it from the typed reply error of its
+// library, or "" when err is no reply (a dial or a deadline failure): then the error has no class, whatever its text,
+// and it is only an [ErrStore]; an adapter that passes "" for a reply loses the class, so it must read the reply. A
+// reply of WRONGTYPE also matches [ErrWrongType], and a reply of READONLY (found by the code word that the usage
+// exporters use too) also matches [ErrReadOnly], and one of NOPERM matches [ErrNoPermission]. Every adapter of the
+// writer uses it, so that the classes are the same for all of them.
+func StoreErr(command string, err error, reply string) error {
 	switch {
-	case strings.Contains(err.Error(), "WRONGTYPE"):
+	case strings.Contains(reply, "WRONGTYPE"):
 		return fmt.Errorf("%w: %s: %w: %w", ErrStore, command, ErrWrongType, err)
-	case replycode.Of(err.Error()) == codeReadOnly:
+	case replycode.Of(reply) == codeReadOnly:
 		return fmt.Errorf("%w: %s: %w: %w", ErrStore, command, ErrReadOnly, err)
-	case replycode.Of(err.Error()) == codeNoPerm || strings.Contains(err.Error(), noPermText):
+	case replycode.Of(reply) == codeNoPerm || strings.Contains(reply, noPermText):
 		return fmt.Errorf("%w: %s: %w: %w", ErrStore, command, ErrNoPermission, err)
 	}
 

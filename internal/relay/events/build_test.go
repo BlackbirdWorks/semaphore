@@ -144,6 +144,19 @@ func TestBuilder_ExporterKinds(t *testing.T) {
 			},
 		},
 		{
+			name:     "webhook without headers keeps them nil",
+			wantKind: bootstrap.ExporterWebhook,
+			body:     "exporters:\n  e: {kind: webhook, endpointUrl: {fromEnv: URL}, secret: {fromEnv: SECRET}}\n",
+			want:     &webhookexporter.Exporter{EndpointURL: hookURL, Secret: secretValue()},
+		},
+		{
+			name:     "webhook with an empty header map keeps them nil",
+			wantKind: bootstrap.ExporterWebhook,
+			body: "exporters:\n  e: {kind: webhook, endpointUrl: {fromEnv: URL}, secret: {fromEnv: SECRET},\n" +
+				"        headers: {}}\n",
+			want: &webhookexporter.Exporter{EndpointURL: hookURL, Secret: secretValue()},
+		},
+		{
 			name: "log with defaults", wantKind: bootstrap.ExporterLog,
 			body: "exporters:\n  e: {kind: log}\n",
 			want: &logsexporter.Exporter{LogFormat: defaults.LogFormat},
@@ -667,6 +680,19 @@ func TestBuilder_NotifierKinds(t *testing.T) {
 				EndpointURL: hookURL, Secret: secretValue(),
 				Headers: map[string][]string{headerXA: {headerValue}},
 			},
+		},
+		{
+			name:     "webhook notifier without headers keeps them nil",
+			wantKind: bootstrap.NotifierWebhook,
+			body:     "notifiers:\n  n: {kind: webhook, endpointUrl: {fromEnv: URL}, secret: {fromEnv: SECRET}}\n",
+			want:     &webhooknotifier.Notifier{EndpointURL: hookURL, Secret: secretValue()},
+		},
+		{
+			name:     "webhook notifier with an empty header map keeps them nil",
+			wantKind: bootstrap.NotifierWebhook,
+			body: "notifiers:\n  n: {kind: webhook, endpointUrl: {fromEnv: URL}, secret: {fromEnv: SECRET},\n" +
+				"        headers: {}}\n",
+			want: &webhooknotifier.Notifier{EndpointURL: hookURL, Secret: secretValue()},
 		},
 	}
 

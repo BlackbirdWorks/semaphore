@@ -62,7 +62,19 @@ var errBadReply = errors.New("unexpected reply")
 
 // storeErr classes an error of a store command (see [segmentadmin.StoreErr]); the text is the one of the class.
 func storeErr(command string, err error) error {
-	return fmt.Errorf("redis admin: %w", segmentadmin.StoreErr(command, err))
+	return fmt.Errorf("redis admin: %w", segmentadmin.StoreErr(command, err, ReplyText(err)))
+}
+
+// ReplyText is the text of the error reply of the store in err, found through any wrap of the step that failed, as
+// [segmentadmin.StoreErr] reads it. It is "" for an error that is no reply (a dial or a deadline failure), whatever its
+// text.
+func ReplyText(err error) string {
+	reply, replied := errors.AsType[redis.Error](err)
+	if !replied {
+		return ""
+	}
+
+	return reply.Error()
 }
 
 // Close implements [segmentadmin.Store].

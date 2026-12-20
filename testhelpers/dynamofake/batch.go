@@ -15,6 +15,12 @@ type batchTable struct {
 	ConsistentRead       bool
 }
 
+// batchAnswer is the body of a BatchGetItem answer.
+type batchAnswer struct {
+	Responses       map[string][]jsontext.Value
+	UnprocessedKeys map[string]unprocessedTable
+}
+
 // unprocessedTable is the part of a BatchGetItem answer for the keys that were not read.
 type unprocessedTable struct {
 	Keys           []map[string]jsontext.Value
@@ -132,5 +138,5 @@ func (s *Server) readBatch(names []string, keys []batchKey, req *input) any {
 		unprocessed[key.table] = entry
 	}
 
-	return map[string]any{"Responses": responses, "UnprocessedKeys": unprocessed}
+	return batchAnswer{Responses: responses, UnprocessedKeys: unprocessed}
 }
