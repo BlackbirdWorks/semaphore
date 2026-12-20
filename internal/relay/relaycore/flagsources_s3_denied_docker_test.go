@@ -3,6 +3,7 @@
 package relaycore_test
 
 import (
+	"log/slog"
 	"net/http"
 	"strings"
 	"testing"
@@ -13,6 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/corehttp"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/testhelpers/gopherstack"
+	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
 // probeAnswers are the answers of the three probes of the relay.
@@ -60,8 +62,11 @@ func TestE2E_FlagSourceS3DeniedThenAcceptedReadiness(t *testing.T) {
 			wire := gopherstack.StartDenyProxy(t, srv.Endpoint, tt.code)
 			wire.Deny()
 
-			opts := secretOptions(map[string]string{"AK": gopherstack.AccessKey, "SK": gopherstack.SecretKey})
+			accessKey, secretKey := gopherstack.DistinctCredentials(t)
+			logger, logs := slogutil.NewObserver(slog.LevelDebug)
+			opts := secretOptions(map[string]string{"AK": accessKey, "SK": secretKey})
 			deps, harness := newDeps(t, opts)
+			deps.Logger = logger
 
 			doc := s3Doc(&gopherstack.Server{Endpoint: wire.URL}, bucket, "",
 				quietTail("    - {connection: src, prefix: flagsets/}\n", ""))
@@ -74,7 +79,7 @@ func TestE2E_FlagSourceS3DeniedThenAcceptedReadiness(t *testing.T) {
 			assert.Equal(t, "src/flagsets/", status.Incomplete[0].Source)
 			assert.Equal(t, "unavailable", status.Incomplete[0].Reason)
 			assert.Equal(t, "the last pass of the place failed", status.Incomplete[0].Detail)
-			assert.NotContains(t, status.Incomplete[0].Detail, gopherstack.SecretKey)
+			assert.NotContains(t, status.Incomplete[0].Detail, secretKey)
 
 			assert.Equal(t, probeAnswers{
 				ready: http.StatusServiceUnavailable, readyReason: corehttp.ReasonFlagSourceUnread,
@@ -95,6 +100,9 @@ func TestE2E_FlagSourceS3DeniedThenAcceptedReadiness(t *testing.T) {
 			got, route := harness.value("key-one")
 			assert.Equal(t, flagruntime.RouteFlagSet, route)
 			assert.EqualValues(t, 1, got)
+
+			assert.NotZero(t, logs.Len(), "the core logged nothing: the check would pass for nothing")
+			gopherstack.AssertNoCredentialIn(t, logs.Dump(), "the log", accessKey, secretKey)
 		})
 	}
 }
@@ -113,8 +121,11 @@ func TestE2E_FlagSourceS3DeniedNeverAcceptedFailsTheStart(t *testing.T) {
 	wire := gopherstack.StartDenyProxy(t, srv.Endpoint, "AccessDenied")
 	wire.Deny()
 
-	opts := secretOptions(map[string]string{"AK": gopherstack.AccessKey, "SK": gopherstack.SecretKey})
+	accessKey, secretKey := gopherstack.DistinctCredentials(t)
+	logger, logs := slogutil.NewObserver(slog.LevelDebug)
+	opts := secretOptions(map[string]string{"AK": accessKey, "SK": secretKey})
 	deps, harness := newDeps(t, opts)
+	deps.Logger = logger
 
 	doc := strings.Replace(
 		s3Doc(&gopherstack.Server{Endpoint: wire.URL}, bucket, "",
@@ -136,6 +147,9 @@ func TestE2E_FlagSourceS3DeniedNeverAcceptedFailsTheStart(t *testing.T) {
 	runErr := awaitStartFailure(t, harness)
 
 	assert.Contains(t, runErr.Error(), "src")
-	assert.NotContains(t, runErr.Error(), gopherstack.SecretKey)
+	assert.NotContains(t, runErr.Error(), secretKey)
+	gopherstack.AssertNoCredentialIn(t, runErr.Error(), "the start error", accessKey, secretKey)
+	assert.NotZero(t, logs.Len(), "the core logged nothing: the check would pass for nothing")
+	gopherstack.AssertNoCredentialIn(t, logs.Dump(), "the log", accessKey, secretKey)
 	assert.Equal(t, http.StatusServiceUnavailable, answersOf(harness).ready, "the ready probe is never 200")
 }

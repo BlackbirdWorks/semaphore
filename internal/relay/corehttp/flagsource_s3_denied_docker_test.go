@@ -3,6 +3,7 @@
 package corehttp_test
 
 import (
+	"log/slog"
 	"net/http"
 	"testing"
 
@@ -11,6 +12,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/testhelpers/gopherstack"
+	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
 const (
@@ -48,7 +50,9 @@ func TestProbes_S3SourceDeniedFromTheStartThenAccepted(t *testing.T) {
 	wire := gopherstack.StartDenyProxy(t, srv.Endpoint, "AccessDenied")
 	wire.Deny()
 
-	env := map[string]string{"AK": gopherstack.AccessKey, "SK": gopherstack.SecretKey}
+	accessKey, secretKey := gopherstack.DistinctCredentials(t)
+	logger, logs := slogutil.NewObserver(slog.LevelDebug)
+	env := map[string]string{"AK": accessKey, "SK": secretKey}
 	secrets := bootstrap.LoadOptions{LookupEnv: func(name string) (string, bool) {
 		value, ok := env[name]
 
@@ -56,7 +60,7 @@ func TestProbes_S3SourceDeniedFromTheStartThenAccepted(t *testing.T) {
 	}}
 
 	rig := newV2With(t, &v2Options{
-		parseSecrets: secrets, secrets: secrets,
+		parseSecrets: secrets, secrets: secrets, logger: logger,
 		connections: "  remote:\n    type: s3\n    endpoint: " + wire.URL + "\n    region: " + gopherstack.Region +
 			"\n    bucket: " + bucket + "\n    pathStyle: true\n    credentials:\n      type: static\n" +
 			"      accessKeyId: {fromEnv: AK}\n      secretAccessKey: {fromEnv: SK}\n",
@@ -113,4 +117,8 @@ func TestProbes_S3SourceDeniedFromTheStartThenAccepted(t *testing.T) {
 	assert.Contains(t, info.Flagsets, "remote")
 	assert.Contains(t, info.Flagsets, setName)
 	assert.Equal(t, http.StatusOK, evalDenied(t, rig), "the flag set of the source is served after the refusal ended")
+
+	// the log of the whole run, refused and recovered, holds no credential and no part of one
+	assert.NotZero(t, logs.Len(), "the relay logged nothing: the check would pass for nothing")
+	gopherstack.AssertNoCredentialIn(t, logs.Dump(), "the log", accessKey, secretKey)
 }
