@@ -1,4 +1,6 @@
 status: 200
 Content-Type: application/json
+Cache-Control: private, no-store
+Vary: Authorization, X-API-Key
 
 {"flags":[{"key":"bool-flag","type":"boolean","defaultValue":false,"description":"a boolean"}]}

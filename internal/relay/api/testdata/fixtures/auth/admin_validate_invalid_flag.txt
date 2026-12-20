@@ -1,5 +1,7 @@
 status: 422
+Cache-Control: private, no-store
 Content-Type: application/json
+Vary: Authorization, X-API-Key
 X-Gofeatureflag-Version: v0.0.0-fixture
 X-Semaphore-Version: v0.0.0-fixture
 X-Content-Type-Options: nosniff

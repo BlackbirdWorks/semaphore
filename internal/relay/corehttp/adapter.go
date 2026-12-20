@@ -32,7 +32,7 @@ import (
 // them in the body of the 400 of a key that has no flag set.
 var (
 	errNoAPIKey        = errors.New("no API key provided")
-	errFlagSetNotFound = errors.New("flagset not found for API key")
+	errFlagSetNotFound = service.ErrFlagSetNotFound
 )
 
 // Source is what the adapter needs of a core.

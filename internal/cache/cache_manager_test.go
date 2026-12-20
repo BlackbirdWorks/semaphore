@@ -38,7 +38,7 @@ func Test_FlagCacheNotInit(t *testing.T) {
 	t.Parallel()
 
 	fCache := cache.New(nil, "", nil)
-	fCache.Close()
+	require.NoError(t, fCache.Close(t.Context()))
 	got, err := fCache.GetFlag(fixtures.FlagKeyTest)
 	assert.Nil(t, got)
 	assert.EqualError(t, err, "impossible to read the flag before the initialisation")
@@ -307,7 +307,7 @@ variation = "false_var"
 				)
 			}
 
-			fCache.Close()
+			require.NoError(t, fCache.Close(t.Context()))
 		})
 	}
 }
@@ -488,7 +488,7 @@ test-flag2:
 				)
 			}
 
-			fCache.Close()
+			require.NoError(t, fCache.Close(t.Context()))
 		})
 	}
 }
@@ -855,7 +855,7 @@ func Test_CacheManager_ReadWhileUpdating(t *testing.T) {
 			}
 
 			if tt.close {
-				mgr.Close()
+				require.NoError(t, mgr.Close(t.Context()))
 			}
 
 			stop.Store(true)
@@ -989,7 +989,7 @@ func TestCacheManagerPersist(t *testing.T) {
 			m := cache.New(notification.NewDispatcher([]notifier.Notifier{}), path, logger)
 
 			m.UpdateCache(logctx.With(t.Context(), logger), tt.flags(t), false)
-			m.Close() // waits for the persistence goroutine
+			require.NoError(t, m.Close(t.Context())) // waits for the persistence goroutine
 
 			entries := logs.All()
 			require.Len(t, entries, 1, logs.Dump())
@@ -1003,7 +1003,7 @@ func TestCacheManagerReadsAfterClose(t *testing.T) {
 	t.Parallel()
 
 	m := cache.New(notification.NewDispatcher([]notifier.Notifier{}), "", nil)
-	m.Close()
+	require.NoError(t, m.Close(t.Context()))
 
 	_, err := m.AllFlags()
 	require.ErrorContains(t, err, "before the initialisation")
@@ -1048,7 +1048,7 @@ func TestCacheManagerPersistReaderNeverSeesAPartialFile(t *testing.T) {
 		manager.UpdateCache(t.Context(), flags, false)
 	}
 
-	manager.Close() // waits for the persistence goroutines
+	require.NoError(t, manager.Close(t.Context())) // waits for the persistence goroutines
 	stop.Store(true)
 	readers.Wait()
 

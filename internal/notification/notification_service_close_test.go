@@ -73,7 +73,7 @@ func TestDispatcher_Close(t *testing.T) {
 				closed := make(chan struct{})
 
 				go func() {
-					svc.Close()
+					assert.NoError(t, svc.Close(t.Context()))
 					close(closed)
 				}()
 
@@ -124,14 +124,14 @@ func TestDispatcher_Close_RacingNotify(t *testing.T) {
 		})
 	}
 
-	svc.Close() // returns: a send admitted after the cancel pass cannot exist
+	require.NoError(t, svc.Close(t.Context())) // returns: a send admitted after the cancel pass cannot exist
 
 	group.Wait()
 
 	calls := hook.calls.Load()
 
 	svc.Notify(logctx.With(t.Context(), slog.New(slog.DiscardHandler)), map[string]flagdef.Flag{}, newCache)
-	svc.Close()
+	require.NoError(t, svc.Close(t.Context()))
 
 	assert.Equal(t, calls, hook.calls.Load(), "a Notify after Close sends nothing")
 }
@@ -144,4 +144,38 @@ func (n *ctxOnlyNotifier) Notify(ctx context.Context, _ notifier.DiffCache) erro
 	<-ctx.Done()
 
 	return nil
+}
+
+// gateOnlyNotifier ignores its context: it returns only when its gate is closed.
+type gateOnlyNotifier struct{ gate chan struct{} }
+
+func (n *gateOnlyNotifier) Notify(context.Context, notifier.DiffCache) error {
+	<-n.gate
+
+	return nil
+}
+
+// A notifier that ignores its context does not hold Close past the context of the caller: the error wraps the cause
+// of the context and the send stays running until the notifier returns.
+func TestDispatcher_Close_ContextEnds(t *testing.T) {
+	t.Parallel()
+
+	synctest.Test(t, func(t *testing.T) {
+		hook := &gateOnlyNotifier{gate: make(chan struct{})}
+		svc := notification.NewDispatcher([]notifier.Notifier{hook}, notification.WithCloseTimeout(time.Second))
+
+		newCache := map[string]flagdef.Flag{"yo": &flagdef.InternalFlag{Version: new("1.0")}}
+		svc.Notify(logctx.With(t.Context(), slog.New(slog.DiscardHandler)), map[string]flagdef.Flag{}, newCache)
+
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		defer cancel()
+
+		err := svc.Close(ctx)
+		require.ErrorIs(t, err, context.DeadlineExceeded)
+		require.ErrorContains(t, err, "1 goroutine(s) still running")
+
+		close(hook.gate)
+		synctest.Wait()
+		require.NoError(t, svc.Close(t.Context()), "the send ended, so a second Close is done")
+	})
 }

@@ -276,7 +276,7 @@ func Test_AllFlagsReadOnly_ReturnsTheLiveFlags(t *testing.T) {
 	t.Parallel()
 
 	mgr := cache.New(nil, "", slog.New(slog.DiscardHandler))
-	mgr.Close()
+	require.NoError(t, mgr.Close(t.Context()))
 	_, err := mgr.AllFlagsReadOnly()
 	require.Error(t, err)
 
@@ -298,7 +298,7 @@ func Test_EachFlag_WalksTheLiveFlagsAndGivesOutNoMap(t *testing.T) {
 	t.Parallel()
 
 	mgr := cache.New(nil, "", slog.New(slog.DiscardHandler))
-	mgr.Close()
+	require.NoError(t, mgr.Close(t.Context()))
 	_, err := mgr.EachFlag()
 	require.Error(t, err)
 

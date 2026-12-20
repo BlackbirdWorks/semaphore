@@ -177,7 +177,7 @@ func TestFlagConfigurationAPICtrl_Handler_FlagsetMode(t *testing.T) {
 			requestBody: mockConfigFlagsLocation + requestsEmptyJSON,
 			apiKey:      invalidAPIKey,
 			want: want{
-				statusCode: http.StatusBadRequest,
+				statusCode: http.StatusUnauthorized,
 			},
 		},
 	}
@@ -213,7 +213,7 @@ func TestFlagConfigurationAPICtrl_Handler_FlagsetMode(t *testing.T) {
 				RawBody: requestBody,
 			})
 
-			if tt.want.statusCode == http.StatusBadRequest && tt.apiKey == invalidAPIKey {
+			if tt.want.statusCode == http.StatusUnauthorized && tt.apiKey == invalidAPIKey {
 				require.Error(t, err, "handler should return an error for invalid API key")
 
 				he := &helper.HTTPError{}
@@ -283,7 +283,7 @@ func TestFlagConfigurationAPICtrl_Handler_FlagConfigurationMetric(t *testing.T) 
 			flagsetManager: flagsetManager,
 			requestBody:    mockConfigFlagsLocation + requestsEmptyJSON,
 			apiKey:         invalidAPIKey,
-			wantStatusCode: http.StatusBadRequest,
+			wantStatusCode: http.StatusUnauthorized,
 		},
 		{
 			name:           "flagset manager not initialized",

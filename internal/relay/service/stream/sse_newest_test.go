@@ -115,9 +115,27 @@ func (w *bubbleWriter) ids() []string {
 	return ids
 }
 
-// bubbleClient connects a client to a stream of the service and waits until it is subscribed and told of the state.
+// bubbleClient connects a client with a key to the stream of a flag set and waits until it is subscribed and told of
+// the state.
 func bubbleClient(
 	t *testing.T, svc *stream.SSEBroker, streamID string, state stream.State, lastID string,
+) *bubbleWriter {
+	t.Helper()
+
+	return bubbleConnect(t, svc, streamID, state, lastID, false)
+}
+
+// bubblePublicClient is bubbleClient for a client without a key: the anonymous stream of the flag set.
+func bubblePublicClient(
+	t *testing.T, svc *stream.SSEBroker, streamID string, state stream.State, lastID string,
+) *bubbleWriter {
+	t.Helper()
+
+	return bubbleConnect(t, svc, streamID, state, lastID, true)
+}
+
+func bubbleConnect(
+	t *testing.T, svc *stream.SSEBroker, streamID string, state stream.State, lastID string, anonymous bool,
 ) *bubbleWriter {
 	t.Helper()
 
@@ -138,7 +156,13 @@ func bubbleClient(
 	go func() {
 		defer close(done)
 
-		svc.ServeHTTP(writer, req)
+		if anonymous {
+			svc.ServeHTTP(writer, req)
+
+			return
+		}
+
+		svc.ServeKeyed(writer, req, keyOne, func() bool { return true })
 	}()
 
 	t.Cleanup(func() {
@@ -225,7 +249,7 @@ func TestSSEServiceKeyedAndPublicStreamsKeepTheirOwnFloor(t *testing.T) {
 		t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 		keyed := bubbleClient(t, svc, resumeStream, atSnapshot(etagB, 6), "")
-		public := bubbleClient(t, svc, stream.AnonymousStreamPrefix+resumeStream, atSnapshot(etagA, 5), "")
+		public := bubblePublicClient(t, svc, resumeStream, atSnapshot(etagA, 5), "")
 
 		// the public client is in the write of the event of its own state when the next one comes: it gets both, in order
 		release := public.holdWrites()

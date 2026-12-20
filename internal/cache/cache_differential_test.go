@@ -155,7 +155,7 @@ func TestManager_Reload_DifferentialNotifications(t *testing.T) {
 			mgr := cache.New(notification.NewDispatcher([]notifier.Notifier{rec}), path, slog.New(slog.DiscardHandler))
 
 			mgr.UpdateCache(t.Context(), flagsOf(t, diffBaseYAML), false)
-			mgr.Close()
+			require.NoError(t, mgr.Close(t.Context()))
 
 			first, err := os.ReadFile(path)
 			require.NoError(t, err)
@@ -163,7 +163,7 @@ func TestManager_Reload_DifferentialNotifications(t *testing.T) {
 			mgr = cache.New(notification.NewDispatcher([]notifier.Notifier{rec}), path, slog.New(slog.DiscardHandler))
 			mgr.UpdateCache(t.Context(), flagsOf(t, diffBaseYAML), false)
 			mgr.UpdateCache(t.Context(), flagsOf(t, tt.reloaded), true)
-			mgr.Close()
+			require.NoError(t, mgr.Close(t.Context()))
 
 			second, err := os.ReadFile(path)
 			require.NoError(t, err)
