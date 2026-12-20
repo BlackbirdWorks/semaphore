@@ -641,6 +641,7 @@ feed:
 	for key, ent := range run.results {
 		if !ent.transient {
 			s.cache[key] = ent
+			s.markValidated(key)
 		}
 	}
 
@@ -666,6 +667,17 @@ func (s *lane) read(ctx context.Context, w *want) (*entry, error) {
 	return s.load(ctx, w, w.old)
 }
 
+// held tells that the entry that the lane holds is the object: its marker is the one of the listing, or this round
+// already read or revalidated it (a store whose listing has no marker would otherwise have each pass of a cut round pay
+// again for the files of the pass before).
+func (s *lane) held(w *want, old *entry) bool {
+	if old == nil {
+		return false
+	}
+
+	return (w.marker != "" && old.listMarker == w.marker) || s.isValidated(w.cacheKey())
+}
+
 // load reads one object when its marker moved. A missing, empty, refused, over-sized or unstable object is a problem of
 // the object (an entry that is not cached); a failure of the store itself is the error.
 func (s *lane) load(ctx context.Context, w *want, old *entry) (*entry, error) {
@@ -676,7 +688,7 @@ func (s *lane) load(ctx context.Context, w *want, old *entry) (*entry, error) {
 		}, nil
 	}
 
-	if old != nil && w.marker != "" && old.listMarker == w.marker {
+	if s.held(w, old) {
 		return old, nil
 	}
 
@@ -734,6 +746,9 @@ func (s *lane) fetch(
 	disagreed := false
 
 	obj, err := backend.Store.Get(ctx, req)
+
+	s.note(err)
+
 	if errors.Is(err, objectstore.ErrNotModified) && old != nil {
 		if old.listMarker == "" || w.marker == "" {
 			return objectstore.Object{}, old, nil
@@ -748,6 +763,8 @@ func (s *lane) fetch(
 
 		req.ETag = ""
 		obj, err = backend.Store.Get(ctx, req)
+
+		s.note(err)
 	}
 
 	stale := false
@@ -768,7 +785,6 @@ func (s *lane) fetch(
 	}
 
 	s.countExhausted(err)
-	s.countRefusal(err)
 
 	return obj, nil, wrapGet(err)
 }
@@ -840,6 +856,9 @@ func (s *lane) changedWhileRead(ctx context.Context, backend Backend, w *want, f
 	}
 
 	again, getErr := backend.Store.Get(ctx, objectstore.GetRequest{Key: w.ref.Key, Limit: w.limit})
+
+	s.note(getErr)
+
 	if getErr != nil {
 		ent, readErr := unreadable(getErr, w.limit)
 

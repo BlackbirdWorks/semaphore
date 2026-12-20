@@ -61,7 +61,7 @@ The relay lists the keys that start with `prefix`. A `prefix` that does not end 
 | `retry.maxBackoff` | duration | `20s` | Longest wait between tries |
 | `maxRequestsPerSecond` | integer | none | Caps the requests of the connection |
 
-When `maxRequestsPerSecond` is smaller than what one poll needs, the next poll continues where the last one stopped (it reuses the listing it already has, for up to three poll intervals, and does not list again), so every flag set file is read after some polls. The smallest useful value is 1: it works, but each flag file then takes one poll.
+When `maxRequestsPerSecond` is smaller than what one poll needs, the next poll continues where the last one stopped: a round of reads keeps everything it paid for (the listing, the pages of a folder, the files it read) until a poll finishes without being cut, so no request is made twice in a round. Any value of 1 or more works. A full round takes about the requests of a round divided by the limit, in poll intervals, and a change in the bucket can take up to twice that to be served. The relay logs a warning, once for the round, when a round needs more than 3 polls: the limit is small for the number of flag set files.
 
 ## MinIO and S3-compatible stores
 

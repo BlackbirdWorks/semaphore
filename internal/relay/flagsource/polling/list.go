@@ -4,10 +4,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"slices"
 	"strings"
-	"time"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/ratelimit"
@@ -20,19 +20,17 @@ var errCannotList = errors.New("the connection cannot list")
 type listed struct {
 	err        error
 	keys       map[string]objectstore.ListEntry
-	at         time.Time
 	connection string
 	prefix     string
 	entries    []objectstore.ListEntry
-	// at is when the first request of the listing was made; carried tells that the pass used a kept listing and made no
-	// request for it.
+	// carried tells that the pass used a kept listing and made no request for it.
 	carried bool
 }
 
 // carriedListing is the listing that the last pass kept, used with no request.
 func carriedListing(connection, prefix string, part *partialList) *listed {
 	got := &listed{
-		connection: connection, prefix: prefix, at: part.at, carried: true, entries: part.entries,
+		connection: connection, prefix: prefix, carried: true, entries: part.entries,
 		keys: make(map[string]objectstore.ListEntry, len(part.entries)),
 	}
 
@@ -58,8 +56,6 @@ type listCache struct {
 	// named, set with collect, holds the folders (connection and folder) that some flag set file of the pass names a
 	// key in, whether the key is asked for or waits in the backoff of a missing file.
 	named map[string]struct{}
-	// seeded are the singles that a kept answer gave, with the time it was asked.
-	seeded map[string]time.Time
 	// alive holds the connections that answered a request of this pass; dead, those whose confirming list failed.
 	alive map[string]struct{}
 	dead  map[string]struct{}
@@ -83,16 +79,17 @@ func (lc *listCache) total() int {
 
 // partialList is what a lane keeps of a pass that the request limit cut, so that the next pass does not pay again for
 // what the cut pass already had. It is one of three things:
-//   - a listing that the limit stopped: the pages it got and where the next one starts, so a listing longer than the
-//     limit allows still ends;
+//   - a listing that the limit stopped (of the places, or of one folder of the flags): the pages it got and where the
+//     next one starts, so a listing longer than the limit allows still ends;
 //   - a listing that ended (complete): the next pass uses it with no request and goes on with the reads;
 //   - the answer for one key that no listing covers (answered, see [singleKept]): the entry, nil for a key the store
 //     does not have.
 //
-// Nothing is kept for longer than [keptPolls] poll intervals from the first request that made it, and a pass that the
-// limit did not cut keeps nothing, so the next pass lists fresh.
+// What is kept belongs to a round: the passes from one fresh listing to the first pass that the limit did not cut. It
+// has no age: a round that is open goes on at every pass, and each cut pass makes at least one request of new
+// progress, so a round of R requests ends in ceil(R / limit) passes. The round is dropped (the next pass lists fresh)
+// by [lane.dropRound].
 type partialList struct {
-	at       time.Time
 	single   *objectstore.ListEntry
 	token    string
 	entries  []objectstore.ListEntry
@@ -100,69 +97,194 @@ type partialList struct {
 	answered bool
 }
 
-// keptPolls is the number of poll intervals a kept listing or answer stays usable. A pass that the limit cut goes on at
-// the next poll; two more intervals allow for the wait after a failed pass. Past that the pass lists fresh, so what it
-// reads is never much older than that.
-const keptPolls = 3
-
 // singleKept is the start of the key of a kept answer for one key; no connection name starts with it.
 const singleKept = "\x00single\x00"
 
-// expired tells that a kept item is older than [keptPolls] poll intervals.
-func (s *lane) expired(part *partialList) bool {
-	return s.now().Sub(part.at) >= keptPolls*s.cfg.PollInterval
+// folderKept is the start of the key of a kept scan of a folder of the flags.
+const folderKept = "\x00folder\x00"
+
+// warnPasses is the number of passes a round may need before the lane tells that the limit is small for its layout.
+const warnPasses = 3
+
+// idlePasses is the number of cut passes in a row that paid for no request (the budget was spent by another lane or
+// an asked pass) before the round is dropped.
+const idlePasses = 3
+
+// roundMark is what the counters of the lane were at the start of a pass.
+type roundMark struct {
+	refused, spent, hard int64
 }
 
-// seed makes the answers for single keys that the last cut pass kept the answers of this pass, and drops what is too
-// old.
+func (s *lane) mark() roundMark {
+	return roundMark{refused: s.refusals.Load(), spent: s.spent.Load(), hard: s.hard.Load()}
+}
+
+// seed makes the answers for single keys that the last cut pass kept the answers of this pass.
 func (s *lane) seed(lists *listCache) {
 	for key, part := range s.partial {
-		switch {
-		case s.expired(part):
-			delete(s.partial, key)
-		case part.answered:
-			memo := strings.TrimPrefix(key, singleKept)
-			lists.singles[memo] = part.single
-			lists.seeded[memo] = part.at
-
-			delete(s.partial, key)
+		if !part.answered {
+			continue
 		}
+
+		memo := strings.TrimPrefix(key, singleKept)
+		lists.singles[memo] = part.single
+
+		delete(s.partial, key)
 	}
 }
 
-// carry keeps what a pass has when the request limit cut it (a request was refused since before), for the next pass:
-// every listing that ended and every answer for one key. A pass that was not cut keeps nothing.
-func (s *lane) carry(lists *listCache, before int64) {
-	if s.refusals.Load() == before {
-		for key, part := range s.partial {
-			if part.complete || part.answered {
-				delete(s.partial, key)
-			}
-		}
+// markValidated records that the round read or revalidated the object; isValidated and anyValidated tell. A read that
+// outlives its pass may ask while another pass ends the round, so they go through the lock.
+func (s *lane) markValidated(key string) {
+	s.validatedMu.Lock()
+	defer s.validatedMu.Unlock()
+
+	s.validated[key] = struct{}{}
+}
+
+func (s *lane) isValidated(key string) bool {
+	s.validatedMu.Lock()
+	defer s.validatedMu.Unlock()
+
+	_, ok := s.validated[key]
+
+	return ok
+}
+
+func (s *lane) anyValidated() bool {
+	s.validatedMu.Lock()
+	defer s.validatedMu.Unlock()
+
+	return len(s.validated) > 0
+}
+
+// roundOpen tells that a cut pass left a round to go on with.
+func (s *lane) roundOpen() bool {
+	return s.roundPasses > 0 || s.roundIdle > 0 || len(s.partial) > 0 || s.anyValidated()
+}
+
+// dropRound forgets what the round kept: the next pass lists fresh.
+// beginRound starts a pass for the round: a round that was kept for other places is not the round of these. It returns
+// the mark of the counters.
+func (s *lane) beginRound(all, sources []SourceSpec) roundMark {
+	if s.roundOpen() && (!slices.Equal(all, s.roundAll) || !slices.Equal(sources, s.roundSpecs)) {
+		s.dropRound()
+	}
+
+	s.roundAll, s.roundSpecs = all, sources
+
+	return s.mark()
+}
+
+func (s *lane) dropRound() {
+	clear(s.partial)
+	s.validatedMu.Lock()
+	clear(s.validated)
+	s.validatedMu.Unlock()
+
+	s.roundPasses, s.roundIdle, s.roundWarned = 0, 0, false
+}
+
+// carry ends a pass for the round. A pass that the limit did not cut ends the round. A pass that a store error (other
+// than the limit) or the end of the relay stopped drops it. A cut pass keeps everything it paid for: every listing that
+// ended and every answer for one key, with the token of a listing that did not end.
+func (s *lane) carry(ctx context.Context, lists *listCache, from roundMark) {
+	now := s.mark()
+
+	switch {
+	case ctx.Err() != nil || now.hard != from.hard, now.refused == from.refused:
+		s.dropRound()
 
 		return
 	}
 
+	if now.spent == from.spent {
+		// no request was paid: the budget was spent before the pass (an asked pass in the same second); the round stays,
+		// but a run of such passes is dropped
+		s.roundIdle++
+
+		if s.roundIdle > idlePasses {
+			s.log.LogAttrs(
+				ctx,
+				slog.LevelWarn,
+				"flag source: the request limit let no request through for several polls, the round of reads starts again",
+				slog.Int("passes", s.roundPasses),
+			)
+			s.dropRound()
+
+			return
+		}
+	} else {
+		s.roundIdle = 0
+		s.roundPasses++
+	}
+
 	for memo, got := range lists.memo {
 		if got.err == nil {
-			s.partial[memo] = &partialList{at: got.at, entries: got.entries, complete: true}
+			s.partial[memo] = &partialList{entries: got.entries, complete: true}
 		}
 	}
 
 	for memo, item := range lists.singles {
-		at, ok := lists.seeded[memo]
-		if !ok {
-			at = s.now()
-		}
-
-		s.partial[singleKept+memo] = &partialList{at: at, single: item, answered: true}
+		s.partial[singleKept+memo] = &partialList{single: item, answered: true}
 	}
+
+	s.warnRound(ctx, now.refused-from.refused)
 }
 
-// countRefusal counts a request that the limit of the connection refused: the pass is cut.
-func (s *lane) countRefusal(err error) {
-	if errors.Is(err, ratelimit.ErrRateLimited) {
+// warnRound tells the operator, once for a round, that the round has needed more than [warnPasses] passes: the limit
+// is small for the layout of the places. refused is the number of requests that the last pass was refused: at least
+// that many are still to make.
+func (s *lane) warnRound(ctx context.Context, refused int64) {
+	if s.roundPasses <= warnPasses || s.roundWarned {
+		return
+	}
+
+	s.roundWarned = true
+
+	connection, limit := s.smallestLimit()
+
+	s.log.LogAttrs(ctx, slog.LevelWarn,
+		"flag source: the request limit is small for this layout, a round of reads needs many polls",
+		slog.String("source", s.scope.String()), slog.String("kind", "object store"),
+		slog.String("connection", connection), slog.Int("limit", limit),
+		slog.Int("passes", s.roundPasses), slog.Int64("requests_still_to_make", refused))
+}
+
+// smallestLimit is the connection with the smallest request limit, and the limit.
+func (s *lane) smallestLimit() (string, int) {
+	name, limit := "", 0
+
+	for _, connection := range slices.Sorted(maps.Keys(s.backends)) {
+		limited, ok := s.backends[connection].Store.(*ratelimit.Store)
+		if !ok || limited.PerSecond() <= 0 {
+			continue
+		}
+
+		if limit == 0 || limited.PerSecond() < limit {
+			name, limit = connection, limited.PerSecond()
+		}
+	}
+
+	return name, limit
+}
+
+// note counts the outcome of a request of the pass: one that the limit refused cuts the pass; one that the store
+// answered (an object that is missing or not modified are answers) is progress; any other failure of the store (a
+// failed round trip, an error of the store) stops the round, as what it kept may not be what the store holds.
+func (s *lane) note(err error) {
+	var fetch *objectstore.FetchError
+
+	switch {
+	case err == nil, errors.Is(err, objectstore.ErrNotFound), errors.Is(err, objectstore.ErrNotModified):
+		s.spent.Add(1)
+	case errors.Is(err, ratelimit.ErrRateLimited):
 		s.refusals.Add(1)
+	case errors.As(err, &fetch) && !fetch.Retryable:
+		// the store answered that it refuses this object: a fact about the object
+		s.spent.Add(1)
+	default:
+		s.hard.Add(1)
 	}
 }
 
@@ -289,10 +411,18 @@ func (s *lane) listFolder(
 		return false
 	}
 
-	found, complete, scanErr := scanFolder(ctx, backend.Lister, folder, members)
+	fkey := folderKept + connection + "\x00" + folder
+
+	scanned, scanErr := s.scanFolder(ctx, backend.Lister, folder, members, s.partial[fkey])
+	found, scan, complete := scanned.found, scanned.keep, scanned.complete
 	failed := scanErr != nil
 
-	s.countRefusal(scanErr)
+	// a scan that the limit cut goes on from its page token at the next pass, like the listing of the places
+	if errors.Is(scanErr, ratelimit.ErrRateLimited) {
+		s.partial[fkey] = scan
+	} else {
+		delete(s.partial, fkey)
+	}
 
 	fellBack := false
 
@@ -311,8 +441,6 @@ func (s *lane) listFolder(
 		case failed:
 			// like a failed listing of one key: the key is read instead, and the read tells what the store says
 			lists.refused[memo] = struct{}{}
-			// pages that the limit cut show the same keys next time: ask for each key from now on
-			fellBack = fellBack || errors.Is(scanErr, ratelimit.ErrRateLimited)
 		default:
 			fellBack = true
 
@@ -323,29 +451,51 @@ func (s *lane) listFolder(
 	return fellBack
 }
 
-// scanFolder reads the pages of a folder, and returns the entries of the wanted keys that they show, whether the
-// listing ended, and the error of a page that failed (the pages that came before it still count).
-func scanFolder(
-	ctx context.Context, lister objectstore.Lister, folder string, members []string,
-) (map[string]objectstore.ListEntry, bool, error) {
+// folderScan is what a scan of a folder got: the entries of the wanted keys, what to keep when a page failed (the token
+// of that page and every entry seen), and whether the listing ended.
+type folderScan struct {
+	found    map[string]objectstore.ListEntry
+	keep     *partialList
+	complete bool
+}
+
+// scanFolder reads the pages of a folder, and returns the entries of the wanted keys that they show, what to keep when
+// a page failed (the token of that page and every entry seen), whether the listing ended, and the error of a page that
+// failed (the pages that came before it still count). A kept scan of an earlier pass goes on from its token.
+func (s *lane) scanFolder(
+	ctx context.Context, lister objectstore.Lister, folder string, members []string, prior *partialList,
+) (folderScan, error) {
 	found := map[string]objectstore.ListEntry{}
 
-	var token string
+	var (
+		token string
+		seen  []objectstore.ListEntry
+	)
+
+	if prior != nil {
+		token, seen = prior.token, slices.Clone(prior.entries)
+		addWanted(found, seen, members)
+
+		if len(members) > 0 && len(found) == len(members) {
+			return folderScan{found: found}, nil
+		}
+	}
 
 	for range maxGroupPages {
 		page, err := lister.List(ctx, objectstore.ListRequest{Prefix: folder, Delimiter: "/", Token: token})
+
+		s.note(err)
+
 		if err != nil {
-			return found, false, fmt.Errorf("list folder: %w", err)
+			return folderScan{found: found, keep: &partialList{token: token, entries: seen}},
+				fmt.Errorf("list folder: %w", err)
 		}
 
-		for _, item := range page.Entries {
-			if _, wantedKey := slices.BinarySearch(members, item.Key); wantedKey {
-				found[item.Key] = item
-			}
-		}
+		seen = append(seen, page.Entries...)
+		addWanted(found, page.Entries, members)
 
 		if page.Next == "" {
-			return found, true, nil
+			return folderScan{found: found, complete: true}, nil
 		}
 
 		if len(found) == len(members) {
@@ -355,7 +505,16 @@ func scanFolder(
 		token = page.Next
 	}
 
-	return found, false, nil
+	return folderScan{found: found}, nil
+}
+
+// addWanted adds the entries of the wanted keys (members is sorted) to found.
+func addWanted(found map[string]objectstore.ListEntry, entries []objectstore.ListEntry, members []string) {
+	for _, item := range entries {
+		if _, wantedKey := slices.BinarySearch(members, item.Key); wantedKey {
+			found[item.Key] = item
+		}
+	}
 }
 
 // probe asks the store for one key that no listing of the pass covers: its marker, size and modification time are
@@ -390,6 +549,8 @@ func (s *lane) probe(ctx context.Context, lists *listCache, connection, key stri
 	if backend.Lister.CanHead() {
 		item, err := backend.Lister.Head(ctx, key)
 
+		s.note(err)
+
 		switch {
 		case err == nil:
 			lists.alive[connection] = struct{}{}
@@ -406,9 +567,10 @@ func (s *lane) probe(ctx context.Context, lists *listCache, connection, key stri
 
 	// the keys are sorted: the key itself, when it exists, comes before every other key that starts with it
 	page, err := backend.Lister.List(ctx, objectstore.ListRequest{Prefix: key, Limit: 1})
-	if err != nil {
-		s.countRefusal(err)
 
+	s.note(err)
+
+	if err != nil {
 		lists.refused[memo] = struct{}{}
 
 		return
@@ -441,9 +603,10 @@ func (s *lane) confirmAbsent(ctx context.Context, lists *listCache, connection, 
 	}
 
 	page, err := s.backends[connection].Lister.List(ctx, objectstore.ListRequest{Prefix: key, Limit: 1})
-	if err != nil {
-		s.countRefusal(err)
 
+	s.note(err)
+
+	if err != nil {
 		lists.dead[connection] = struct{}{}
 		lists.refused[memo] = struct{}{}
 
@@ -487,13 +650,11 @@ func (s *lane) list(ctx context.Context, lists *listCache, connection, prefix st
 		return &listed{err: fmt.Errorf("%w: %q", errCannotList, connection)}
 	}
 
-	got := &listed{connection: connection, prefix: prefix, at: s.now()}
+	got := &listed{connection: connection, prefix: prefix}
 
 	var token string
 
 	if part := s.partial[memo]; part != nil {
-		got.at = part.at
-
 		if part.complete {
 			// the last pass ended this listing and was cut: go on with the reads, ask for nothing
 			delete(s.partial, memo)
@@ -509,11 +670,13 @@ func (s *lane) list(ctx context.Context, lists *listCache, connection, prefix st
 
 	for {
 		page, err := backend.Lister.List(ctx, objectstore.ListRequest{Prefix: prefix, Token: token})
+
+		s.note(err)
+
 		if err != nil {
 			got.err = err
 
 			s.countExhausted(err)
-			s.countRefusal(err)
 			s.keepPartial(memo, err, token, got)
 
 			break
@@ -558,7 +721,7 @@ func (s *lane) list(ctx context.Context, lists *listCache, connection, prefix st
 // listing starts again.
 func (s *lane) keepPartial(memo string, err error, token string, got *listed) {
 	if errors.Is(err, ratelimit.ErrRateLimited) {
-		s.partial[memo] = &partialList{at: got.at, token: token, entries: got.entries}
+		s.partial[memo] = &partialList{token: token, entries: got.entries}
 
 		return
 	}
