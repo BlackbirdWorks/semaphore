@@ -1,8 +1,8 @@
 package flagruntime
 
 import (
-	"context"
 	"cmp"
+	"context"
 	"slices"
 	"strings"
 
@@ -67,7 +67,13 @@ func (st *stage) staleFlagObject(ctx context.Context, name string, obj *Object, 
 }
 
 // parsedFlags returns the parse result of an object, from the cache or by parsing it once.
-func (st *stage) parsedFlags(ctx context.Context, name string, obj *Object, prev *objState, sum, key string) (*parsedFlags, bool) {
+func (st *stage) parsedFlags(
+	ctx context.Context,
+	name string,
+	obj *Object,
+	prev *objState,
+	sum, key string,
+) (*parsedFlags, bool) {
 	parsed, cached := st.lookupFlags(key)
 	if !cached {
 		parsed = parseFlags(ctx, st.b.svc, obj, prev, st.b.opts.MaxSteps)

@@ -50,7 +50,12 @@ func parseTree(ctx context.Context, svc *flagdef.Service, obj *Object, prev *obj
 	return out
 }
 
-func resolveFlagsTree(ctx context.Context, svc *flagdef.Service, obj *Object, maxSteps int) (resolvedTree, *parsedFlags) {
+func resolveFlagsTree(
+	ctx context.Context,
+	svc *flagdef.Service,
+	obj *Object,
+	maxSteps int,
+) (resolvedTree, *parsedFlags) {
 	tree, taken := obj.Tree, obj.Tree != nil
 	if taken {
 		// a tree is read by the first build that gets it: the next one parses the bytes, as it must
@@ -85,7 +90,13 @@ func jsonFormat(obj *Object) bool {
 
 // readTree reads the flags of a tree of the bytes of obj, see [parseTree].
 func readTree(
-	ctx context.Context, svc *flagdef.Service, tree *flagspec.FlagsTree, obj *Object, prev *objState, isJSON bool, handed map[string]dto.DTO,
+	ctx context.Context,
+	svc *flagdef.Service,
+	tree *flagspec.FlagsTree,
+	obj *Object,
+	prev *objState,
+	isJSON bool,
+	handed map[string]dto.DTO,
 	maxSteps int,
 ) *parsedFlags {
 	sum := obj.checksum()
@@ -115,7 +126,7 @@ func readTree(
 	out.reused = len(entries) - len(fresh)
 	out.checksReused = checks.reused
 
-	populateTreeFlags(ctx, out, svc, entries, held, prev, raw, checks, sum)
+	out.populateTreeFlags(ctx, svc, entries, held, prev, raw, checks, sum)
 
 	out.unknownCount, out.unknownFields = checks.report(tree, out.sources, entries)
 
@@ -123,7 +134,13 @@ func readTree(
 }
 
 func fallbackWholeTree(
-	ctx context.Context, svc *flagdef.Service, tree *flagspec.FlagsTree, obj *Object, sum string, isJSON bool, maxSteps int,
+	ctx context.Context,
+	svc *flagdef.Service,
+	tree *flagspec.FlagsTree,
+	obj *Object,
+	sum string,
+	isJSON bool,
+	maxSteps int,
 ) *parsedFlags {
 	if isJSON {
 		return parseRaw(ctx, svc, obj, maxSteps)
@@ -216,9 +233,8 @@ func decodeMissingEntries(
 	return raw, len(raw) == len(fresh)
 }
 
-func populateTreeFlags(
+func (p *parsedFlags) populateTreeFlags(
 	ctx context.Context,
-	out *parsedFlags,
 	svc *flagdef.Service,
 	entries []flagspec.FlagEntry,
 	held heldFlags,
@@ -233,18 +249,18 @@ func populateTreeFlags(
 
 		if old, ok := held.source(entry.Name); ok && old.digest == entry.Digest {
 			src = old
-			out.valid[entry.Name], out.hashes[entry.Name] = prev.flags[entry.Name], prev.hashes[entry.Name]
+			p.valid[entry.Name], p.hashes[entry.Name] = prev.flags[entry.Name], prev.hashes[entry.Name]
 
 			if refs, has := prev.refs[entry.Name]; has {
-				out.refs[entry.Name] = refs
+				p.refs[entry.Name] = refs
 			}
 		} else {
 			def := raw[entry.Name]
-			src.valid = out.accept(ctx, svc, entry.Name, sum, &def)
+			src.valid = p.accept(ctx, svc, entry.Name, sum, &def)
 		}
 
 		src.unknown, src.steps, src.checked = checks.of(i)
-		out.sources[entry.Name] = src
+		p.sources[entry.Name] = src
 	}
 }
 
