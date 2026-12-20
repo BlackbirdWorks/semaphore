@@ -104,6 +104,9 @@ type SegmentUser interface {
 	// none, and whether one of them is dynamic (its members live in a store, so the flag needs the server to be
 	// evaluated).
 	FlagSegments(flagKey string) (names []string, requiresServerEvaluation bool)
+	// FlagSegmentKind is the kind of the segments that the rules of the flag use (the one that needs the most from the
+	// server when it uses several: lookup, then snapshot), which decides the reason that an in-process provider reads.
+	FlagSegmentKind(flagKey string) flagdef.SegmentKind
 }
 
 // ConfigVersioned is a [FlagSet] that knows which configuration it serves: the OFREP bulk evaluation compares it with
