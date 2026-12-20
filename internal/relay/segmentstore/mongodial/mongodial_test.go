@@ -51,7 +51,12 @@ func connectionIn(t *testing.T, db, extra string) (*bootstrap.Connection, bootst
 
 	doc := "version: 2\nconnections:\n  db:\n    type: mongodb\n    database: " + db + "\n" +
 		"    uri: {fromEnv: " + uriEnv + "}\n" + extra
-	opts := bootstrap.LoadOptions{LookupEnv: func(name string) (string, bool) { return "", name == "" }}
+	opts := bootstrap.LoadOptions{
+		LookupEnv:          func(name string) (string, bool) { return "", name == "" },
+		ReadFile:           nil,
+		AllowInlineSecrets: false,
+		SkipRelayChecks:    false,
+	}
 
 	cfg, err := bootstrap.Parse([]byte(doc), nil, opts)
 	require.NoError(t, err)

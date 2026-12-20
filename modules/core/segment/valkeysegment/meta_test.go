@@ -19,6 +19,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/snapshot"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 const (
@@ -55,7 +56,24 @@ func metaProvider(tb testing.TB, srv *stubServer, names ...string) *valkeysegmen
 
 	prov, err := valkeysegment.Dial(
 		srv.clientOption(),
-		&valkeysegment.Options{Segments: segs, KeyPrefix: metaPrefix, Timeout: callTimeout},
+		&valkeysegment.Options{
+			Segments:         segs,
+			KeyPrefix:        metaPrefix,
+			Timeout:          callTimeout,
+			Observer:         nil,
+			Atomic:           nil,
+			Logger:           nil,
+			Tracing:          tracing.Providers{},
+			Now:              nil,
+			Reconnects:       nil,
+			MissingKey:       "",
+			Pipelining:       "",
+			MaxIDBytes:       0,
+			BlockingPipeline: 0,
+			ConnWriteTimeout: 0,
+			ConnectTimeout:   0,
+			Retry:            false,
+		},
 	)
 	require.NoError(tb, err)
 
@@ -265,7 +283,24 @@ func TestProvider_RefreshMeta_DeclaredVersionWins(t *testing.T) {
 		"lookup":  {Key: "seg:{lookup}"},
 	}
 
-	prov, err := valkeysegment.Dial(srv.clientOption(), &valkeysegment.Options{Segments: segs, KeyPrefix: metaPrefix})
+	prov, err := valkeysegment.Dial(srv.clientOption(), &valkeysegment.Options{
+		Segments:         segs,
+		KeyPrefix:        metaPrefix,
+		Observer:         nil,
+		Atomic:           nil,
+		Logger:           nil,
+		Tracing:          tracing.Providers{},
+		Now:              nil,
+		Reconnects:       nil,
+		MissingKey:       "",
+		Pipelining:       "",
+		MaxIDBytes:       0,
+		Timeout:          0,
+		BlockingPipeline: 0,
+		ConnWriteTimeout: 0,
+		ConnectTimeout:   0,
+		Retry:            false,
+	})
 	require.NoError(t, err)
 
 	t.Cleanup(func() { _ = prov.Shutdown(context.Background()) })
@@ -429,7 +464,22 @@ func TestProvider_RefreshMeta_NothingToRead(t *testing.T) {
 	srv := newStubServer(t)
 
 	prov, err := valkeysegment.Dial(srv.clientOption(), &valkeysegment.Options{
-		Segments: map[string]valkeysegment.SegmentOptions{snapAlpha: {Key: snapSetKey}},
+		Segments:         map[string]valkeysegment.SegmentOptions{snapAlpha: {Key: snapSetKey}},
+		Observer:         nil,
+		Atomic:           nil,
+		Logger:           nil,
+		Tracing:          tracing.Providers{},
+		Now:              nil,
+		Reconnects:       nil,
+		KeyPrefix:        "",
+		MissingKey:       "",
+		Pipelining:       "",
+		MaxIDBytes:       0,
+		Timeout:          0,
+		BlockingPipeline: 0,
+		ConnWriteTimeout: 0,
+		ConnectTimeout:   0,
+		Retry:            false,
 	})
 	require.NoError(t, err)
 
@@ -615,7 +665,11 @@ func TestProvider_RefreshMeta_HolderGoesStaleInAnOutage(t *testing.T) {
 	prov := metaProvider(t, srv, snapAlpha)
 	key := "seg:{" + snapAlpha + "}"
 
-	holder, err := snapshot.New(snapAlpha, prov, snapshot.Options{})
+	holder, err := snapshot.New(snapAlpha, prov, snapshot.Options{
+		Missing:    "",
+		MaxMembers: 0,
+		MaxBytes:   0,
+	})
 	require.NoError(t, err)
 
 	srv.setMembers(key, "a")
@@ -751,6 +805,19 @@ func lateReplyAfterDenial(t *testing.T, short bool, wantErr error) {
 			snapAlpha: {Key: "seg:{alpha}", MetaVersion: true, Snapshot: true},
 		},
 		KeyPrefix: metaPrefix, Timeout: callTimeout,
+		Observer:         nil,
+		Atomic:           nil,
+		Logger:           nil,
+		Tracing:          tracing.Providers{},
+		Now:              nil,
+		Reconnects:       nil,
+		MissingKey:       "",
+		Pipelining:       "",
+		MaxIDBytes:       0,
+		BlockingPipeline: 0,
+		ConnWriteTimeout: 0,
+		ConnectTimeout:   0,
+		Retry:            false,
 	})
 	require.NoError(t, err)
 

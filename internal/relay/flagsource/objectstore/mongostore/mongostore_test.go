@@ -23,6 +23,8 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/mongostore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/testhelpers/mongofake"
 )
 
@@ -632,7 +634,22 @@ func TestMongoStore_Close(t *testing.T) {
 	srv.Set(database, collection, goffDocs()...)
 
 	store, err := mongostore.New(
-		&mongostore.Config{URI: storekit.NewSecret(srv.URI()), Database: database},
+		&mongostore.Config{
+			URI:                 storekit.NewSecret(srv.URI()),
+			Database:            database,
+			Tracing:             tracing.Providers{},
+			Wait:                nil,
+			Logger:              nil,
+			Jitter:              nil,
+			DialContext:         nil,
+			Client:              nil,
+			CABundlePEM:         nil,
+			Timing:              deltaset.Config{},
+			RequestTimeout:      0,
+			MinTLSVersion:       0,
+			RequireAcknowledged: false,
+			InsecureSkipVerify:  false,
+		},
 	)
 	require.NoError(t, err)
 

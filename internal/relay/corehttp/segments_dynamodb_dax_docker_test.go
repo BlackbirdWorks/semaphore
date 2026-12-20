@@ -72,11 +72,16 @@ func throughDAX(t *testing.T, control *clocktest.Control) {
 			"    table: " + tbl.name + "\n" +
 			"    lookupTimeout: 10s\n    timeouts: {request: 5s}\n    retry: {maxAttempts: 3}\n" +
 			"    credentials: {type: static, accessKeyId: {fromEnv: E2E_DDB_AK}, secretAccessKey: {fromEnv: E2E_DDB_SK}}\n",
-		secrets: bootstrap.LoadOptions{LookupEnv: func(name string) (string, bool) {
-			value, ok := env[name]
+		secrets: bootstrap.LoadOptions{
+			LookupEnv: func(name string) (string, bool) {
+				value, ok := env[name]
 
-			return value, ok
-		}},
+				return value, ok
+			},
+			ReadFile:           nil,
+			AllowInlineSecrets: false,
+			SkipRelayChecks:    false,
+		},
 		// the call timeout of the resolver caps the lookup bound of the connection (the lower of the two applies), so
 		// it is raised above the 10s lookupTimeout of the connection for this rig
 		extra: "segments:\n  resolver:\n    callTimeout: 15s\n    default: {noBreaker: true}\n" +

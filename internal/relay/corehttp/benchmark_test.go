@@ -21,8 +21,10 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/internal/loadtest"
 	"github.com/blackbirdworks/semaphore/internal/relay/api"
+	"github.com/blackbirdworks/semaphore/internal/relay/api/opentelemetry"
 	"github.com/blackbirdworks/semaphore/internal/relay/corehttp"
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
+	"github.com/blackbirdworks/semaphore/internal/relay/handler/ofrep"
 	ofrephandler "github.com/blackbirdworks/semaphore/internal/relay/handler/ofrep"
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
@@ -164,8 +166,39 @@ func (rig *v2) chain(tb testing.TB) (http.Handler, *metric.Metrics) {
 	require.NoError(tb, err)
 
 	srv, err := corehttp.New(rig.core, &corehttp.Config{
-		Settings: &api.Settings{MonitoringPort: opsPort, InProcessEvaluation: true},
-		Streams:  rig.streams, Metrics: metrics, Readiness: rig.ready,
+		Settings: &api.Settings{
+			MonitoringPort:           opsPort,
+			InProcessEvaluation:      true,
+			Version:                  "",
+			Mode:                     "",
+			Host:                     "",
+			MonitoringHost:           nil,
+			UnixSocketMode:           nil,
+			UnixSocketPath:           "",
+			WebsocketAllowedOrigins:  nil,
+			TLS:                      nil,
+			MonitoringTLS:            nil,
+			OfrepEventStream:         ofrep.EventStream{},
+			Telemetry:                opentelemetry.Settings{},
+			ValidateFlags:            semaphore.ValidateFlagsLimits{},
+			EvaluationMaxBodyBytes:   0,
+			CollectorMaxBodyBytes:    0,
+			ConfigSyncMinInterval:    0,
+			CollectorMaxEvents:       0,
+			AllowContextDateTime:     false,
+			DisableSSE:               false,
+			DisableWebsocket:         false,
+			WebsocketPingInterval:    0,
+			Port:                     0,
+			EnableH2C:                false,
+			Debug:                    false,
+			Swagger:                  false,
+			Pprof:                    false,
+			ExposeLegacyMetrics:      false,
+			DisableVersionHeader:     false,
+			DisableSemaphoreMetadata: false,
+		},
+		Streams: rig.streams, Metrics: metrics, Readiness: rig.ready,
 		Logger: slog.New(slog.NewJSONHandler(nopWriter{}, &slog.HandlerOptions{Level: slog.LevelInfo})),
 	})
 	require.NoError(tb, err)

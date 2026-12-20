@@ -147,7 +147,12 @@ func TestStoreSentinel_Validate_Topology(t *testing.T) {
 			t.Parallel()
 
 			doc := "version: 2\nconnections:\n  c: " + tt.doc + "\n"
-			_, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{})
+			_, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{
+				LookupEnv:          nil,
+				ReadFile:           nil,
+				AllowInlineSecrets: false,
+				SkipRelayChecks:    false,
+			})
 			require.ErrorIs(t, err, bootstrap.ErrNotAllowed)
 
 			got := findError(t, err, bootstrap.ErrNotAllowed, tt.wantPath)

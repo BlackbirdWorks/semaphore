@@ -145,7 +145,18 @@ func (d *DataExporter[T]) Start() {
 		d.worker.Done()
 	}()
 
-	cfg := &poller.Config{Ticks: ticks, Wake: d.daemonChan}
+	cfg := &poller.Config{
+		Ticks:       ticks,
+		Wake:        d.daemonChan,
+		Wait:        nil,
+		Rand:        nil,
+		Backoff:     poller.Backoff{},
+		Interval:    0,
+		Spread:      0,
+		MinWait:     0,
+		StartSpread: 0,
+		Immediate:   false,
+	}
 
 	// the loop is background work of the exporter: its context carries the component logger, so a panic record of
 	// the poller keeps the component attribute

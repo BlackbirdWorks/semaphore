@@ -18,6 +18,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/testproxy"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 // An endpoint that moves to another server (a Global Datastore or ElastiCache failover: the address stays, the primary
@@ -87,6 +88,19 @@ func TestE2E_TheEndpointMovesToThePromotedReplica(t *testing.T) {
 
 	prov := e2eProvider(t, opt, &valkeysegment.Options{
 		MissingKey: valkeysegment.MissingUnknown, Timeout: time.Second, Pipelining: valkeysegment.PipeliningAuto,
+		Segments:         nil,
+		Observer:         nil,
+		Atomic:           nil,
+		Logger:           nil,
+		Tracing:          tracing.Providers{},
+		Now:              nil,
+		Reconnects:       nil,
+		KeyPrefix:        "",
+		MaxIDBytes:       0,
+		BlockingPipeline: 0,
+		ConnWriteTimeout: 0,
+		ConnectTimeout:   0,
+		Retry:            false,
 	})
 	require.NoError(t, prov.Init(ctx))
 

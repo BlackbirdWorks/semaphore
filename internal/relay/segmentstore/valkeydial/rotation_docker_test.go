@@ -53,7 +53,12 @@ func TestDialer_RotatedPasswordIsPickedUpOnReconnect(t *testing.T) {
 	require.NoError(t, os.WriteFile(file, []byte(oldPassword()+"\n"), 0o600))
 
 	conn := valkeyConn(t, `addresses: ["`+address+`"], forceSingleClient: true, password: {fromFile: `+file+`}`)
-	secrets := bootstrap.LoadOptions{ReadFile: os.ReadFile}
+	secrets := bootstrap.LoadOptions{
+		ReadFile:           os.ReadFile,
+		LookupEnv:          nil,
+		AllowInlineSecrets: false,
+		SkipRelayChecks:    false,
+	}
 
 	client, err := valkeydial.Dialer(conn.Valkey, secrets, tracing.Providers{})()
 	require.NoError(t, err)

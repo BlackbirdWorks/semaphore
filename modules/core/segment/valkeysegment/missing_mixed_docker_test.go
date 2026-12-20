@@ -14,6 +14,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 const (
@@ -61,6 +62,20 @@ func TestE2EMixedRulesShareOneKeyAndOneWrite(t *testing.T) {
 					"mixa": {Key: mixedKey, MissingKey: valkeysegment.MissingNotMember},
 					"mixb": {Key: mixedKey, MissingKey: valkeysegment.MissingUnknown},
 				},
+				Observer:         nil,
+				Atomic:           nil,
+				Logger:           nil,
+				Tracing:          tracing.Providers{},
+				Now:              nil,
+				Reconnects:       nil,
+				KeyPrefix:        "",
+				MissingKey:       "",
+				Pipelining:       "",
+				MaxIDBytes:       0,
+				BlockingPipeline: 0,
+				ConnWriteTimeout: 0,
+				ConnectTimeout:   0,
+				Retry:            false,
 			})
 			require.NoError(t, prov.Init(context.Background()))
 
@@ -92,6 +107,20 @@ func TestE2EDeleteRaceNeverAnswersNotMemberForUnknown(t *testing.T) {
 			"mixa": {Key: mixedKey, MissingKey: valkeysegment.MissingNotMember},
 			"mixb": {Key: mixedKey, MissingKey: valkeysegment.MissingUnknown},
 		},
+		Observer:         nil,
+		Atomic:           nil,
+		Logger:           nil,
+		Tracing:          tracing.Providers{},
+		Now:              nil,
+		Reconnects:       nil,
+		KeyPrefix:        "",
+		MissingKey:       "",
+		Pipelining:       "",
+		MaxIDBytes:       0,
+		BlockingPipeline: 0,
+		ConnWriteTimeout: 0,
+		ConnectTimeout:   0,
+		Retry:            false,
 	})
 	require.NoError(t, prov.Init(context.Background()))
 

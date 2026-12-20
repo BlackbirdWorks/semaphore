@@ -234,6 +234,15 @@ func e2eProvider(t *testing.T, srv *server, opts *redissegment.Options) *redisse
 		opts = &redissegment.Options{
 			Deployment: redissegment.DeploymentStandalone,
 			MissingKey: redissegment.MissingUnknown,
+			Primaries:  nil,
+			Sockets:    nil,
+			Segments:   nil,
+			Observer:   nil,
+			Atomic:     nil,
+			KeyPrefix:  "",
+			MaxIDBytes: 0,
+			Timeout:    0,
+			Script:     false,
 		}
 	}
 
@@ -292,6 +301,14 @@ func e2eContains(t *testing.T, image string) {
 				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: redissegment.MissingUnknown,
 				Segments:   map[string]redissegment.SegmentOptions{segGhost: {}},
+				Primaries:  nil,
+				Sockets:    nil,
+				Observer:   nil,
+				Atomic:     nil,
+				KeyPrefix:  "",
+				MaxIDBytes: 0,
+				Timeout:    0,
+				Script:     false,
 			},
 			wantStates: []segment.State{segment.Unknown},
 		},
@@ -302,6 +319,14 @@ func e2eContains(t *testing.T, image string) {
 				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: redissegment.MissingNotMember,
 				Segments:   map[string]redissegment.SegmentOptions{segGhost: {}},
+				Primaries:  nil,
+				Sockets:    nil,
+				Observer:   nil,
+				Atomic:     nil,
+				KeyPrefix:  "",
+				MaxIDBytes: 0,
+				Timeout:    0,
+				Script:     false,
 			},
 			wantStates: []segment.State{segment.NotMember},
 		},
@@ -345,7 +370,19 @@ func TestE2EOneRoundTrip(t *testing.T) {
 	prov := e2eProvider(
 		t,
 		srv,
-		&redissegment.Options{Deployment: redissegment.DeploymentStandalone, MissingKey: redissegment.MissingUnknown},
+		&redissegment.Options{
+			Deployment: redissegment.DeploymentStandalone,
+			MissingKey: redissegment.MissingUnknown,
+			Primaries:  nil,
+			Sockets:    nil,
+			Segments:   nil,
+			Observer:   nil,
+			Atomic:     nil,
+			KeyPrefix:  "",
+			MaxIDBytes: 0,
+			Timeout:    0,
+			Script:     false,
+		},
 	)
 
 	// a new connection sends its handshake in pipelines: warm the pool with one call before counting
@@ -384,6 +421,14 @@ func TestE2EServerStopped(t *testing.T) {
 			Deployment: redissegment.DeploymentStandalone,
 			MissingKey: redissegment.MissingUnknown,
 			Timeout:    2 * time.Second,
+			Primaries:  nil,
+			Sockets:    nil,
+			Segments:   nil,
+			Observer:   nil,
+			Atomic:     nil,
+			KeyPrefix:  "",
+			MaxIDBytes: 0,
+			Script:     false,
 		},
 	)
 	before := []segment.Lookup{lk(segBeta, idAlice)}
@@ -462,6 +507,13 @@ func TestE2ETimeout(t *testing.T) {
 		MissingKey: redissegment.MissingUnknown,
 		Timeout:    50 * time.Millisecond,
 		Segments:   map[string]redissegment.SegmentOptions{segBeta: {}},
+		Primaries:  nil,
+		Sockets:    nil,
+		Observer:   nil,
+		Atomic:     nil,
+		KeyPrefix:  "",
+		MaxIDBytes: 0,
+		Script:     false,
 	})
 	require.NoError(t, err)
 
@@ -489,6 +541,14 @@ func TestE2ESwapWhileLookups(t *testing.T) {
 			Deployment: redissegment.DeploymentStandalone,
 			MissingKey: redissegment.MissingUnknown,
 			Timeout:    5 * time.Second,
+			Primaries:  nil,
+			Sockets:    nil,
+			Segments:   nil,
+			Observer:   nil,
+			Atomic:     nil,
+			KeyPrefix:  "",
+			MaxIDBytes: 0,
+			Script:     false,
 		},
 	)
 
@@ -582,6 +642,13 @@ func TestE2EEngine(t *testing.T) {
 		Segments: map[string]redissegment.SegmentOptions{
 			segBeta: {}, "blocked": {},
 		},
+		Primaries:  nil,
+		Sockets:    nil,
+		Observer:   nil,
+		Atomic:     nil,
+		KeyPrefix:  "",
+		MaxIDBytes: 0,
+		Script:     false,
 	})
 	require.NoError(t, err)
 
@@ -599,10 +666,26 @@ func TestE2EEngine(t *testing.T) {
 	require.NoError(t, os.WriteFile(path, []byte(e2eFlags), 0o600))
 
 	client, err := semaphore.New(&semaphore.Config{
-		PollingInterval: time.Hour,
-		Retriever:       &fileretriever.Retriever{Path: path},
-		Segments:        catalog,
-		SegmentProvider: provider,
+		PollingInterval:                 time.Hour,
+		Retriever:                       &fileretriever.Retriever{Path: path},
+		Segments:                        catalog,
+		SegmentProvider:                 provider,
+		LeveledLogger:                   nil,
+		Name:                            nil,
+		EvaluationContextEnrichment:     nil,
+		PersistentFlagConfigurationFile: "",
+		FileFormat:                      "",
+		Environment:                     "",
+		Notifiers:                       nil,
+		DataExporters:                   nil,
+		Retrievers:                      nil,
+		DataExporter:                    semaphore.DataExporter{},
+		EventQueueSize:                  0,
+		ExporterCleanQueueInterval:      0,
+		StartWithRetrieverError:         false,
+		Offline:                         false,
+		DisableNotifierOnInit:           false,
+		EnablePollingJitter:             false,
 	})
 	require.NoError(t, err)
 	t.Cleanup(client.Close)
@@ -725,6 +808,13 @@ func TestE2ECallEndings(t *testing.T) {
 			prov := e2eProvider(t, srv, &redissegment.Options{
 				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: redissegment.MissingUnknown, Observer: counters, Timeout: tt.timeout,
+				Primaries:  nil,
+				Sockets:    nil,
+				Segments:   nil,
+				Atomic:     nil,
+				KeyPrefix:  "",
+				MaxIDBytes: 0,
+				Script:     false,
 			})
 
 			err := tt.call(t, prov, srv)
@@ -950,6 +1040,12 @@ func TestE2ECluster(t *testing.T) {
 			opts := &redissegment.Options{
 				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: redissegment.MissingUnknown, Segments: segs, Atomic: mode.atomic, Script: mode.script,
+				Primaries:  nil,
+				Sockets:    nil,
+				Observer:   nil,
+				KeyPrefix:  "",
+				MaxIDBytes: 0,
+				Timeout:    0,
 			}
 			opts.Deployment, opts.Primaries = redissegment.DeploymentCluster, client
 
@@ -983,7 +1079,13 @@ func TestE2ECluster(t *testing.T) {
 			Deployment: redissegment.DeploymentStandalone,
 			MissingKey: redissegment.MissingUnknown,
 			Script:     true, Timeout: 5 * time.Second,
-			Segments: map[string]redissegment.SegmentOptions{"swap": {}},
+			Segments:   map[string]redissegment.SegmentOptions{"swap": {}},
+			Primaries:  nil,
+			Sockets:    nil,
+			Observer:   nil,
+			Atomic:     nil,
+			KeyPrefix:  "",
+			MaxIDBytes: 0,
 		}
 		opts.Deployment, opts.Primaries = redissegment.DeploymentCluster, client
 
@@ -1040,7 +1142,19 @@ func newSnapEnv(tb testing.TB, srv *server, id int64) *snapEnv {
 
 	prov, err := redissegment.New(
 		srv.client,
-		&redissegment.Options{Deployment: redissegment.DeploymentStandalone, Segments: segs, Timeout: 5 * time.Second},
+		&redissegment.Options{
+			Deployment: redissegment.DeploymentStandalone,
+			Segments:   segs,
+			Timeout:    5 * time.Second,
+			Primaries:  nil,
+			Sockets:    nil,
+			Observer:   nil,
+			Atomic:     nil,
+			KeyPrefix:  "",
+			MissingKey: "",
+			MaxIDBytes: 0,
+			Script:     false,
+		},
 	)
 	require.NoError(tb, err)
 
@@ -1116,7 +1230,11 @@ func TestSnapshotAgainstRealStores(t *testing.T) {
 				t.Parallel()
 
 				env := newSnapEnv(t, srv, ids.Add(1))
-				holder, err := snapshot.New("alpha", env.prov, snapshot.Options{})
+				holder, err := snapshot.New("alpha", env.prov, snapshot.Options{
+					Missing:    "",
+					MaxMembers: 0,
+					MaxBytes:   0,
+				})
 				require.NoError(t, err)
 
 				const members = 25_000
@@ -1185,6 +1303,14 @@ func TestInitRefusesAUserWithoutTheSnapshotCommands(t *testing.T) {
 						Deployment: redissegment.DeploymentStandalone,
 						Segments:   segs,
 						Timeout:    5 * time.Second,
+						Primaries:  nil,
+						Sockets:    nil,
+						Observer:   nil,
+						Atomic:     nil,
+						KeyPrefix:  "",
+						MissingKey: "",
+						MaxIDBytes: 0,
+						Script:     false,
 					},
 				)
 				require.NoError(t, err)

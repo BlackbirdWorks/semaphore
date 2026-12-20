@@ -18,6 +18,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 const (
@@ -131,8 +132,19 @@ func runLateReply(t *testing.T, mode valkeysegment.Pipelining, atomicOn bool) {
 
 	prov := e2eProvider(t, opt, &valkeysegment.Options{
 		MissingKey: valkeysegment.MissingUnknown, Timeout: e2eTimeout, Atomic: &atomicOn,
-		Pipelining: mode,
-		Segments:   map[string]valkeysegment.SegmentOptions{segBeta: {Key: keyBeta}},
+		Pipelining:       mode,
+		Segments:         map[string]valkeysegment.SegmentOptions{segBeta: {Key: keyBeta}},
+		Observer:         nil,
+		Logger:           nil,
+		Tracing:          tracing.Providers{},
+		Now:              nil,
+		Reconnects:       nil,
+		KeyPrefix:        "",
+		MaxIDBytes:       0,
+		BlockingPipeline: 0,
+		ConnWriteTimeout: 0,
+		ConnectTimeout:   0,
+		Retry:            false,
 	})
 	require.NoError(t, prov.Init(context.Background()))
 

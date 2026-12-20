@@ -486,7 +486,18 @@ func (e *Exporter) pollStatement(ctx context.Context, describe func(ctx context.
 	ticks, stop := poller.NewTicker(e.interval())
 	defer stop()
 
-	err := poller.Run(ctx, &poller.Config{Ticks: ticks, Immediate: true}, describe)
+	err := poller.Run(ctx, &poller.Config{
+		Ticks:       ticks,
+		Immediate:   true,
+		Wake:        nil,
+		Wait:        nil,
+		Rand:        nil,
+		Backoff:     poller.Backoff{},
+		Interval:    0,
+		Spread:      0,
+		MinWait:     0,
+		StartSpread: 0,
+	}, describe)
 	if err != nil {
 		return fmt.Errorf("redshift exporter: poll statement: %w", err)
 	}

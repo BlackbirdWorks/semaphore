@@ -39,8 +39,26 @@ func TestStartWithoutRetriever(t *testing.T) {
 	t.Parallel()
 
 	got, err := semaphore.New(&semaphore.Config{
-		PollingInterval: 60 * time.Second,
-		LeveledLogger:   slog.Default(),
+		PollingInterval:                 60 * time.Second,
+		LeveledLogger:                   slog.Default(),
+		Retriever:                       nil,
+		Name:                            nil,
+		EvaluationContextEnrichment:     nil,
+		Segments:                        nil,
+		SegmentProvider:                 nil,
+		PersistentFlagConfigurationFile: "",
+		FileFormat:                      "",
+		Environment:                     "",
+		Notifiers:                       nil,
+		DataExporters:                   nil,
+		Retrievers:                      nil,
+		DataExporter:                    semaphore.DataExporter{},
+		EventQueueSize:                  0,
+		ExporterCleanQueueInterval:      0,
+		StartWithRetrieverError:         false,
+		Offline:                         false,
+		DisableNotifierOnInit:           false,
+		EnablePollingJitter:             false,
 	})
 	assert.Nil(t, got)
 	assert.EqualError(
@@ -61,6 +79,23 @@ func TestMultipleRetrievers(t *testing.T) {
 			&fileretriever.Retriever{Path: flagConfigSecondFile},
 			&fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath},
 		},
+		Retriever:                       nil,
+		Name:                            nil,
+		EvaluationContextEnrichment:     nil,
+		Segments:                        nil,
+		SegmentProvider:                 nil,
+		PersistentFlagConfigurationFile: "",
+		FileFormat:                      "",
+		Environment:                     "",
+		Notifiers:                       nil,
+		DataExporters:                   nil,
+		DataExporter:                    semaphore.DataExporter{},
+		EventQueueSize:                  0,
+		ExporterCleanQueueInterval:      0,
+		StartWithRetrieverError:         false,
+		Offline:                         false,
+		DisableNotifierOnInit:           false,
+		EnablePollingJitter:             false,
 	})
 	require.NoError(t, err)
 
@@ -87,6 +122,22 @@ func TestMultipleRetrieversWithOverrideFlag(t *testing.T) {
 		Retrievers: []retriever.Retriever{
 			&fileretriever.Retriever{Path: "testdata/multiple_files/config-2.yaml"},
 		},
+		Name:                            nil,
+		EvaluationContextEnrichment:     nil,
+		Segments:                        nil,
+		SegmentProvider:                 nil,
+		PersistentFlagConfigurationFile: "",
+		FileFormat:                      "",
+		Environment:                     "",
+		Notifiers:                       nil,
+		DataExporters:                   nil,
+		DataExporter:                    semaphore.DataExporter{},
+		EventQueueSize:                  0,
+		ExporterCleanQueueInterval:      0,
+		StartWithRetrieverError:         false,
+		Offline:                         false,
+		DisableNotifierOnInit:           false,
+		EnablePollingJitter:             false,
 	})
 	require.NoError(t, err)
 
@@ -126,6 +177,22 @@ func TestValidUseCase(t *testing.T) {
 				ExporterEventType: semaphore.TrackingEventExporter,
 			},
 		},
+		Name:                            nil,
+		EvaluationContextEnrichment:     nil,
+		Segments:                        nil,
+		SegmentProvider:                 nil,
+		PersistentFlagConfigurationFile: "",
+		FileFormat:                      "",
+		Environment:                     "",
+		Notifiers:                       nil,
+		Retrievers:                      nil,
+		DataExporter:                    semaphore.DataExporter{},
+		EventQueueSize:                  0,
+		ExporterCleanQueueInterval:      0,
+		StartWithRetrieverError:         false,
+		Offline:                         false,
+		DisableNotifierOnInit:           false,
+		EnablePollingJitter:             false,
 	})
 	require.NoError(t, err)
 
@@ -157,10 +224,26 @@ func TestValidUseCaseToml(t *testing.T) {
 
 	// Valid use case
 	gffClient, err := semaphore.New(&semaphore.Config{
-		PollingInterval: 5 * time.Second,
-		Retriever:       &fileretriever.Retriever{Path: "testdata/flag-config.toml"},
-		LeveledLogger:   slog.Default(),
-		FileFormat:      "toml",
+		PollingInterval:                 5 * time.Second,
+		Retriever:                       &fileretriever.Retriever{Path: "testdata/flag-config.toml"},
+		LeveledLogger:                   slog.Default(),
+		FileFormat:                      "toml",
+		Name:                            nil,
+		EvaluationContextEnrichment:     nil,
+		Segments:                        nil,
+		SegmentProvider:                 nil,
+		PersistentFlagConfigurationFile: "",
+		Environment:                     "",
+		Notifiers:                       nil,
+		DataExporters:                   nil,
+		Retrievers:                      nil,
+		DataExporter:                    semaphore.DataExporter{},
+		EventQueueSize:                  0,
+		ExporterCleanQueueInterval:      0,
+		StartWithRetrieverError:         false,
+		Offline:                         false,
+		DisableNotifierOnInit:           false,
+		EnablePollingJitter:             false,
 	})
 	require.NoError(t, err)
 
@@ -179,10 +262,26 @@ func TestValidUseCaseJson(t *testing.T) {
 
 	// Valid use case
 	gffClient, err := semaphore.New(&semaphore.Config{
-		PollingInterval: 5 * time.Second,
-		Retriever:       &fileretriever.Retriever{Path: "testdata/flag-config.json"},
-		LeveledLogger:   slog.Default(),
-		FileFormat:      protocol.FormatJSON,
+		PollingInterval:                 5 * time.Second,
+		Retriever:                       &fileretriever.Retriever{Path: "testdata/flag-config.json"},
+		LeveledLogger:                   slog.Default(),
+		FileFormat:                      protocol.FormatJSON,
+		Name:                            nil,
+		EvaluationContextEnrichment:     nil,
+		Segments:                        nil,
+		SegmentProvider:                 nil,
+		PersistentFlagConfigurationFile: "",
+		Environment:                     "",
+		Notifiers:                       nil,
+		DataExporters:                   nil,
+		Retrievers:                      nil,
+		DataExporter:                    semaphore.DataExporter{},
+		EventQueueSize:                  0,
+		ExporterCleanQueueInterval:      0,
+		StartWithRetrieverError:         false,
+		Offline:                         false,
+		DisableNotifierOnInit:           false,
+		EnablePollingJitter:             false,
 	})
 	require.NoError(t, err)
 
@@ -206,8 +305,24 @@ func TestValidUseCaseMultilineQueryJson(t *testing.T) {
 		Retriever: &fileretriever.Retriever{
 			Path: "testdata/flag-config-multiline-query.json",
 		},
-		LeveledLogger: slog.Default(),
-		FileFormat:    protocol.FormatJSON,
+		LeveledLogger:                   slog.Default(),
+		FileFormat:                      protocol.FormatJSON,
+		Name:                            nil,
+		EvaluationContextEnrichment:     nil,
+		Segments:                        nil,
+		SegmentProvider:                 nil,
+		PersistentFlagConfigurationFile: "",
+		Environment:                     "",
+		Notifiers:                       nil,
+		DataExporters:                   nil,
+		Retrievers:                      nil,
+		DataExporter:                    semaphore.DataExporter{},
+		EventQueueSize:                  0,
+		ExporterCleanQueueInterval:      0,
+		StartWithRetrieverError:         false,
+		Offline:                         false,
+		DisableNotifierOnInit:           false,
+		EnablePollingJitter:             false,
 	})
 	require.NoError(t, err)
 
@@ -226,18 +341,52 @@ func Test2ClientInstance(t *testing.T) {
 	t.Parallel()
 
 	gffClient1, err := semaphore.New(&semaphore.Config{
-		PollingInterval: 5 * time.Second,
-		Retriever:       &fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath},
-		LeveledLogger:   slog.Default(),
+		PollingInterval:                 5 * time.Second,
+		Retriever:                       &fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath},
+		LeveledLogger:                   slog.Default(),
+		Name:                            nil,
+		EvaluationContextEnrichment:     nil,
+		Segments:                        nil,
+		SegmentProvider:                 nil,
+		PersistentFlagConfigurationFile: "",
+		FileFormat:                      "",
+		Environment:                     "",
+		Notifiers:                       nil,
+		DataExporters:                   nil,
+		Retrievers:                      nil,
+		DataExporter:                    semaphore.DataExporter{},
+		EventQueueSize:                  0,
+		ExporterCleanQueueInterval:      0,
+		StartWithRetrieverError:         false,
+		Offline:                         false,
+		DisableNotifierOnInit:           false,
+		EnablePollingJitter:             false,
 	})
 	require.NoError(t, err)
 
 	defer gffClient1.Close()
 
 	gffClient2, err2 := semaphore.New(&semaphore.Config{
-		PollingInterval: 10 * time.Second,
-		Retriever:       &fileretriever.Retriever{Path: "testdata/test-instance2.yaml"},
-		LeveledLogger:   slog.Default(),
+		PollingInterval:                 10 * time.Second,
+		Retriever:                       &fileretriever.Retriever{Path: "testdata/test-instance2.yaml"},
+		LeveledLogger:                   slog.Default(),
+		Name:                            nil,
+		EvaluationContextEnrichment:     nil,
+		Segments:                        nil,
+		SegmentProvider:                 nil,
+		PersistentFlagConfigurationFile: "",
+		FileFormat:                      "",
+		Environment:                     "",
+		Notifiers:                       nil,
+		DataExporters:                   nil,
+		Retrievers:                      nil,
+		DataExporter:                    semaphore.DataExporter{},
+		EventQueueSize:                  0,
+		ExporterCleanQueueInterval:      0,
+		StartWithRetrieverError:         false,
+		Offline:                         false,
+		DisableNotifierOnInit:           false,
+		EnablePollingJitter:             false,
 	})
 	require.NoError(t, err2)
 
@@ -275,9 +424,26 @@ test-flag:
 		_ = os.WriteFile(flagFile.Name(), []byte(initialFileContent), 0o600)
 
 		gffClient1, _ := semaphore.New(&semaphore.Config{
-			PollingInterval: 1 * time.Second,
-			Retriever:       &fileretriever.Retriever{Path: flagFile.Name()},
-			LeveledLogger:   slog.Default(),
+			PollingInterval:                 1 * time.Second,
+			Retriever:                       &fileretriever.Retriever{Path: flagFile.Name()},
+			LeveledLogger:                   slog.Default(),
+			Name:                            nil,
+			EvaluationContextEnrichment:     nil,
+			Segments:                        nil,
+			SegmentProvider:                 nil,
+			PersistentFlagConfigurationFile: "",
+			FileFormat:                      "",
+			Environment:                     "",
+			Notifiers:                       nil,
+			DataExporters:                   nil,
+			Retrievers:                      nil,
+			DataExporter:                    semaphore.DataExporter{},
+			EventQueueSize:                  0,
+			ExporterCleanQueueInterval:      0,
+			StartWithRetrieverError:         false,
+			Offline:                         false,
+			DisableNotifierOnInit:           false,
+			EnablePollingJitter:             false,
 		})
 		defer gffClient1.Close()
 
@@ -348,9 +514,26 @@ test-flag:
 		counted := &countingRetriever{file: fileretriever.Retriever{Path: flagFile.Name()}}
 
 		gffClient1, err := semaphore.New(&semaphore.Config{
-			PollingInterval: 1 * time.Second,
-			Retriever:       counted,
-			LeveledLogger:   slog.Default(),
+			PollingInterval:                 1 * time.Second,
+			Retriever:                       counted,
+			LeveledLogger:                   slog.Default(),
+			Name:                            nil,
+			EvaluationContextEnrichment:     nil,
+			Segments:                        nil,
+			SegmentProvider:                 nil,
+			PersistentFlagConfigurationFile: "",
+			FileFormat:                      "",
+			Environment:                     "",
+			Notifiers:                       nil,
+			DataExporters:                   nil,
+			Retrievers:                      nil,
+			DataExporter:                    semaphore.DataExporter{},
+			EventQueueSize:                  0,
+			ExporterCleanQueueInterval:      0,
+			StartWithRetrieverError:         false,
+			Offline:                         false,
+			DisableNotifierOnInit:           false,
+			EnablePollingJitter:             false,
 		})
 		require.NoError(t, err)
 
@@ -411,10 +594,26 @@ test-flag:
 
 		flagFilePath := tempDir + "_FlagFileUnreachable.yaml"
 		gff, err := semaphore.New(&semaphore.Config{
-			PollingInterval:         1 * time.Second,
-			Retriever:               &fileretriever.Retriever{Path: flagFilePath},
-			LeveledLogger:           slog.Default(),
-			StartWithRetrieverError: true,
+			PollingInterval:                 1 * time.Second,
+			Retriever:                       &fileretriever.Retriever{Path: flagFilePath},
+			LeveledLogger:                   slog.Default(),
+			StartWithRetrieverError:         true,
+			Name:                            nil,
+			EvaluationContextEnrichment:     nil,
+			Segments:                        nil,
+			SegmentProvider:                 nil,
+			PersistentFlagConfigurationFile: "",
+			FileFormat:                      "",
+			Environment:                     "",
+			Notifiers:                       nil,
+			DataExporters:                   nil,
+			Retrievers:                      nil,
+			DataExporter:                    semaphore.DataExporter{},
+			EventQueueSize:                  0,
+			ExporterCleanQueueInterval:      0,
+			Offline:                         false,
+			DisableNotifierOnInit:           false,
+			EnablePollingJitter:             false,
 		})
 		require.NoError(t, err, "should not return any error even if we can't retrieve the file")
 
@@ -459,9 +658,26 @@ func TestInvalidConf(t *testing.T) {
 	t.Parallel()
 
 	gff, err := semaphore.New(&semaphore.Config{
-		PollingInterval: 1 * time.Second,
-		Retriever:       &fileretriever.Retriever{Path: "testdata/invalid-flag-config.json"},
-		LeveledLogger:   slog.Default(),
+		PollingInterval:                 1 * time.Second,
+		Retriever:                       &fileretriever.Retriever{Path: "testdata/invalid-flag-config.json"},
+		LeveledLogger:                   slog.Default(),
+		Name:                            nil,
+		EvaluationContextEnrichment:     nil,
+		Segments:                        nil,
+		SegmentProvider:                 nil,
+		PersistentFlagConfigurationFile: "",
+		FileFormat:                      "",
+		Environment:                     "",
+		Notifiers:                       nil,
+		DataExporters:                   nil,
+		Retrievers:                      nil,
+		DataExporter:                    semaphore.DataExporter{},
+		EventQueueSize:                  0,
+		ExporterCleanQueueInterval:      0,
+		StartWithRetrieverError:         false,
+		Offline:                         false,
+		DisableNotifierOnInit:           false,
+		EnablePollingJitter:             false,
 	})
 	require.Error(t, err)
 
@@ -489,9 +705,26 @@ func TestNewKeepsTheCauseOfAnInitError(t *testing.T) {
 	t.Parallel()
 
 	gff, err := semaphore.New(&semaphore.Config{
-		PollingInterval: 1 * time.Second,
-		Retriever:       initFailingRetriever{},
-		LeveledLogger:   slog.Default(),
+		PollingInterval:                 1 * time.Second,
+		Retriever:                       initFailingRetriever{},
+		LeveledLogger:                   slog.Default(),
+		Name:                            nil,
+		EvaluationContextEnrichment:     nil,
+		Segments:                        nil,
+		SegmentProvider:                 nil,
+		PersistentFlagConfigurationFile: "",
+		FileFormat:                      "",
+		Environment:                     "",
+		Notifiers:                       nil,
+		DataExporters:                   nil,
+		Retrievers:                      nil,
+		DataExporter:                    semaphore.DataExporter{},
+		EventQueueSize:                  0,
+		ExporterCleanQueueInterval:      0,
+		StartWithRetrieverError:         false,
+		Offline:                         false,
+		DisableNotifierOnInit:           false,
+		EnablePollingJitter:             false,
 	})
 	require.Error(t, err)
 
@@ -510,8 +743,24 @@ func TestInvalidConfAndRetrieverError(t *testing.T) {
 		Retriever: &fileretriever.Retriever{
 			Path: "testdata/invalid-flag-config.json",
 		},
-		LeveledLogger:           slog.Default(),
-		StartWithRetrieverError: true,
+		LeveledLogger:                   slog.Default(),
+		StartWithRetrieverError:         true,
+		Name:                            nil,
+		EvaluationContextEnrichment:     nil,
+		Segments:                        nil,
+		SegmentProvider:                 nil,
+		PersistentFlagConfigurationFile: "",
+		FileFormat:                      "",
+		Environment:                     "",
+		Notifiers:                       nil,
+		DataExporters:                   nil,
+		Retrievers:                      nil,
+		DataExporter:                    semaphore.DataExporter{},
+		EventQueueSize:                  0,
+		ExporterCleanQueueInterval:      0,
+		Offline:                         false,
+		DisableNotifierOnInit:           false,
+		EnablePollingJitter:             false,
 	})
 	require.NoError(t, err)
 
@@ -544,8 +793,26 @@ func TestValidUseCaseBigFlagFile(t *testing.T) {
 
 	// Valid use case
 	gff, err := semaphore.New(&semaphore.Config{
-		PollingInterval: 5 * time.Second,
-		Retriever:       &fileretriever.Retriever{Path: "testdata/flag-config-big.yaml"},
+		PollingInterval:                 5 * time.Second,
+		Retriever:                       &fileretriever.Retriever{Path: "testdata/flag-config-big.yaml"},
+		LeveledLogger:                   nil,
+		Name:                            nil,
+		EvaluationContextEnrichment:     nil,
+		Segments:                        nil,
+		SegmentProvider:                 nil,
+		PersistentFlagConfigurationFile: "",
+		FileFormat:                      "",
+		Environment:                     "",
+		Notifiers:                       nil,
+		DataExporters:                   nil,
+		Retrievers:                      nil,
+		DataExporter:                    semaphore.DataExporter{},
+		EventQueueSize:                  0,
+		ExporterCleanQueueInterval:      0,
+		StartWithRetrieverError:         false,
+		Offline:                         false,
+		DisableNotifierOnInit:           false,
+		EnablePollingJitter:             false,
 	})
 	require.NoError(t, err)
 
@@ -572,8 +839,26 @@ func TestInitializableRetrieverWithRetrieverReady(t *testing.T) {
 
 	r := mockretriever.NewFileInitializableRetriever(tmpFile.Name(), retriever.RetrieverReady)
 	gff, err := semaphore.New(&semaphore.Config{
-		PollingInterval: 5 * time.Second,
-		Retriever:       r,
+		PollingInterval:                 5 * time.Second,
+		Retriever:                       r,
+		LeveledLogger:                   nil,
+		Name:                            nil,
+		EvaluationContextEnrichment:     nil,
+		Segments:                        nil,
+		SegmentProvider:                 nil,
+		PersistentFlagConfigurationFile: "",
+		FileFormat:                      "",
+		Environment:                     "",
+		Notifiers:                       nil,
+		DataExporters:                   nil,
+		Retrievers:                      nil,
+		DataExporter:                    semaphore.DataExporter{},
+		EventQueueSize:                  0,
+		ExporterCleanQueueInterval:      0,
+		StartWithRetrieverError:         false,
+		Offline:                         false,
+		DisableNotifierOnInit:           false,
+		EnablePollingJitter:             false,
 	})
 	require.NoError(t, err)
 
@@ -599,8 +884,26 @@ func TestInitializableRetrieverWithRetrieverNotReady(t *testing.T) {
 
 	r := mockretriever.NewFileInitializableRetriever(tmpFile.Name(), retriever.RetrieverNotReady)
 	gff, err := semaphore.New(&semaphore.Config{
-		PollingInterval: 5 * time.Second,
-		Retriever:       r,
+		PollingInterval:                 5 * time.Second,
+		Retriever:                       r,
+		LeveledLogger:                   nil,
+		Name:                            nil,
+		EvaluationContextEnrichment:     nil,
+		Segments:                        nil,
+		SegmentProvider:                 nil,
+		PersistentFlagConfigurationFile: "",
+		FileFormat:                      "",
+		Environment:                     "",
+		Notifiers:                       nil,
+		DataExporters:                   nil,
+		Retrievers:                      nil,
+		DataExporter:                    semaphore.DataExporter{},
+		EventQueueSize:                  0,
+		ExporterCleanQueueInterval:      0,
+		StartWithRetrieverError:         false,
+		Offline:                         false,
+		DisableNotifierOnInit:           false,
+		EnablePollingJitter:             false,
 	})
 	require.NoError(t, err)
 
@@ -646,8 +949,26 @@ func Test_PollingInterval(t *testing.T) {
 			t.Parallel()
 
 			goff, err := semaphore.New(&semaphore.Config{
-				PollingInterval: tt.pollingInterval,
-				Retriever:       &fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath},
+				PollingInterval:                 tt.pollingInterval,
+				Retriever:                       &fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath},
+				LeveledLogger:                   nil,
+				Name:                            nil,
+				EvaluationContextEnrichment:     nil,
+				Segments:                        nil,
+				SegmentProvider:                 nil,
+				PersistentFlagConfigurationFile: "",
+				FileFormat:                      "",
+				Environment:                     "",
+				Notifiers:                       nil,
+				DataExporters:                   nil,
+				Retrievers:                      nil,
+				DataExporter:                    semaphore.DataExporter{},
+				EventQueueSize:                  0,
+				ExporterCleanQueueInterval:      0,
+				StartWithRetrieverError:         false,
+				Offline:                         false,
+				DisableNotifierOnInit:           false,
+				EnablePollingJitter:             false,
 			})
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantMillis, goff.PollingInterval())
@@ -710,6 +1031,21 @@ func Test_PersistFlagConfigurationOnDisk(t *testing.T) {
 			LeveledLogger:                   slog.Default(),
 			Offline:                         false,
 			PersistentFlagConfigurationFile: persistFile.Name(),
+			Name:                            nil,
+			EvaluationContextEnrichment:     nil,
+			Segments:                        nil,
+			SegmentProvider:                 nil,
+			FileFormat:                      "",
+			Environment:                     "",
+			Notifiers:                       nil,
+			DataExporters:                   nil,
+			Retrievers:                      nil,
+			DataExporter:                    semaphore.DataExporter{},
+			EventQueueSize:                  0,
+			ExporterCleanQueueInterval:      0,
+			StartWithRetrieverError:         false,
+			DisableNotifierOnInit:           false,
+			EnablePollingJitter:             false,
 		})
 		require.NoError(t, err)
 		// Close is safe to repeat: step 4 closes the client on purpose, a failed assertion before it closes it here
@@ -755,6 +1091,21 @@ func Test_PersistFlagConfigurationOnDisk(t *testing.T) {
 			LeveledLogger:                   slog.Default(),
 			Offline:                         false,
 			PersistentFlagConfigurationFile: persistFile.Name(),
+			Name:                            nil,
+			EvaluationContextEnrichment:     nil,
+			Segments:                        nil,
+			SegmentProvider:                 nil,
+			FileFormat:                      "",
+			Environment:                     "",
+			Notifiers:                       nil,
+			DataExporters:                   nil,
+			Retrievers:                      nil,
+			DataExporter:                    semaphore.DataExporter{},
+			EventQueueSize:                  0,
+			ExporterCleanQueueInterval:      0,
+			StartWithRetrieverError:         false,
+			DisableNotifierOnInit:           false,
+			EnablePollingJitter:             false,
 		})
 		require.NoError(t, err)
 
@@ -809,8 +1160,24 @@ func TestUseCustomBucketingKey(t *testing.T) {
 		Retriever: &fileretriever.Retriever{
 			Path: "testdata/flag-config-custom-bucketingkey.yaml",
 		},
-		LeveledLogger: slog.Default(),
-		Offline:       false,
+		LeveledLogger:                   slog.Default(),
+		Offline:                         false,
+		Name:                            nil,
+		EvaluationContextEnrichment:     nil,
+		Segments:                        nil,
+		SegmentProvider:                 nil,
+		PersistentFlagConfigurationFile: "",
+		FileFormat:                      "",
+		Environment:                     "",
+		Notifiers:                       nil,
+		DataExporters:                   nil,
+		Retrievers:                      nil,
+		DataExporter:                    semaphore.DataExporter{},
+		EventQueueSize:                  0,
+		ExporterCleanQueueInterval:      0,
+		StartWithRetrieverError:         false,
+		DisableNotifierOnInit:           false,
+		EnablePollingJitter:             false,
 	})
 	require.NoError(t, err)
 
@@ -883,26 +1250,78 @@ func Test_DisableNotifierOnInit(t *testing.T) {
 		{
 			name: "DisableNotifierOnInit is true",
 			config: &semaphore.Config{
-				PollingInterval:       60 * time.Second,
-				Retriever:             &fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath},
-				DisableNotifierOnInit: true,
+				PollingInterval:                 60 * time.Second,
+				Retriever:                       &fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath},
+				DisableNotifierOnInit:           true,
+				LeveledLogger:                   nil,
+				Name:                            nil,
+				EvaluationContextEnrichment:     nil,
+				Segments:                        nil,
+				SegmentProvider:                 nil,
+				PersistentFlagConfigurationFile: "",
+				FileFormat:                      "",
+				Environment:                     "",
+				Notifiers:                       nil,
+				DataExporters:                   nil,
+				Retrievers:                      nil,
+				DataExporter:                    semaphore.DataExporter{},
+				EventQueueSize:                  0,
+				ExporterCleanQueueInterval:      0,
+				StartWithRetrieverError:         false,
+				Offline:                         false,
+				EnablePollingJitter:             false,
 			},
 			expectedNotifyCalled: false,
 		},
 		{
 			name: "DisableNotifierOnInit is false",
 			config: &semaphore.Config{
-				PollingInterval:       60 * time.Second,
-				Retriever:             &fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath},
-				DisableNotifierOnInit: false,
+				PollingInterval:                 60 * time.Second,
+				Retriever:                       &fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath},
+				DisableNotifierOnInit:           false,
+				LeveledLogger:                   nil,
+				Name:                            nil,
+				EvaluationContextEnrichment:     nil,
+				Segments:                        nil,
+				SegmentProvider:                 nil,
+				PersistentFlagConfigurationFile: "",
+				FileFormat:                      "",
+				Environment:                     "",
+				Notifiers:                       nil,
+				DataExporters:                   nil,
+				Retrievers:                      nil,
+				DataExporter:                    semaphore.DataExporter{},
+				EventQueueSize:                  0,
+				ExporterCleanQueueInterval:      0,
+				StartWithRetrieverError:         false,
+				Offline:                         false,
+				EnablePollingJitter:             false,
 			},
 			expectedNotifyCalled: true,
 		},
 		{
 			name: "DisableNotifierOnInit is not set",
 			config: &semaphore.Config{
-				PollingInterval: 60 * time.Second,
-				Retriever:       &fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath},
+				PollingInterval:                 60 * time.Second,
+				Retriever:                       &fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath},
+				LeveledLogger:                   nil,
+				Name:                            nil,
+				EvaluationContextEnrichment:     nil,
+				Segments:                        nil,
+				SegmentProvider:                 nil,
+				PersistentFlagConfigurationFile: "",
+				FileFormat:                      "",
+				Environment:                     "",
+				Notifiers:                       nil,
+				DataExporters:                   nil,
+				Retrievers:                      nil,
+				DataExporter:                    semaphore.DataExporter{},
+				EventQueueSize:                  0,
+				ExporterCleanQueueInterval:      0,
+				StartWithRetrieverError:         false,
+				Offline:                         false,
+				DisableNotifierOnInit:           false,
+				EnablePollingJitter:             false,
 			},
 			expectedNotifyCalled: true,
 		},
@@ -959,8 +1378,26 @@ func TestClient_EvaluationContextEnrichment(t *testing.T) {
 			t.Parallel()
 
 			gff, err := semaphore.New(&semaphore.Config{
-				Retriever:                   &fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath},
-				EvaluationContextEnrichment: tt.enrichment,
+				Retriever:                       &fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath},
+				EvaluationContextEnrichment:     tt.enrichment,
+				LeveledLogger:                   nil,
+				Name:                            nil,
+				Segments:                        nil,
+				SegmentProvider:                 nil,
+				PersistentFlagConfigurationFile: "",
+				FileFormat:                      "",
+				Environment:                     "",
+				Notifiers:                       nil,
+				DataExporters:                   nil,
+				Retrievers:                      nil,
+				DataExporter:                    semaphore.DataExporter{},
+				PollingInterval:                 0,
+				EventQueueSize:                  0,
+				ExporterCleanQueueInterval:      0,
+				StartWithRetrieverError:         false,
+				Offline:                         false,
+				DisableNotifierOnInit:           false,
+				EnablePollingJitter:             false,
 			})
 			require.NoError(t, err)
 
@@ -987,8 +1424,26 @@ func TestClient_SetOffline(t *testing.T) {
 			t.Parallel()
 
 			client, err := semaphore.New(&semaphore.Config{
-				PollingInterval: 1 * time.Second,
-				Retriever:       &fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath},
+				PollingInterval:                 1 * time.Second,
+				Retriever:                       &fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath},
+				LeveledLogger:                   nil,
+				Name:                            nil,
+				EvaluationContextEnrichment:     nil,
+				Segments:                        nil,
+				SegmentProvider:                 nil,
+				PersistentFlagConfigurationFile: "",
+				FileFormat:                      "",
+				Environment:                     "",
+				Notifiers:                       nil,
+				DataExporters:                   nil,
+				Retrievers:                      nil,
+				DataExporter:                    semaphore.DataExporter{},
+				EventQueueSize:                  0,
+				ExporterCleanQueueInterval:      0,
+				StartWithRetrieverError:         false,
+				Offline:                         false,
+				DisableNotifierOnInit:           false,
+				EnablePollingJitter:             false,
 			})
 			require.NoError(t, err)
 
@@ -1019,16 +1474,52 @@ func TestClient_EvaluationService(t *testing.T) {
 			t.Parallel()
 
 			first, err := semaphore.New(&semaphore.Config{
-				Offline:   tt.offline,
-				Retriever: &fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath},
+				Offline:                         tt.offline,
+				Retriever:                       &fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath},
+				LeveledLogger:                   nil,
+				Name:                            nil,
+				EvaluationContextEnrichment:     nil,
+				Segments:                        nil,
+				SegmentProvider:                 nil,
+				PersistentFlagConfigurationFile: "",
+				FileFormat:                      "",
+				Environment:                     "",
+				Notifiers:                       nil,
+				DataExporters:                   nil,
+				Retrievers:                      nil,
+				DataExporter:                    semaphore.DataExporter{},
+				PollingInterval:                 0,
+				EventQueueSize:                  0,
+				ExporterCleanQueueInterval:      0,
+				StartWithRetrieverError:         false,
+				DisableNotifierOnInit:           false,
+				EnablePollingJitter:             false,
 			})
 			require.NoError(t, err)
 
 			defer first.Close()
 
 			second, err := semaphore.New(&semaphore.Config{
-				Offline:   tt.offline,
-				Retriever: &fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath},
+				Offline:                         tt.offline,
+				Retriever:                       &fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath},
+				LeveledLogger:                   nil,
+				Name:                            nil,
+				EvaluationContextEnrichment:     nil,
+				Segments:                        nil,
+				SegmentProvider:                 nil,
+				PersistentFlagConfigurationFile: "",
+				FileFormat:                      "",
+				Environment:                     "",
+				Notifiers:                       nil,
+				DataExporters:                   nil,
+				Retrievers:                      nil,
+				DataExporter:                    semaphore.DataExporter{},
+				PollingInterval:                 0,
+				EventQueueSize:                  0,
+				ExporterCleanQueueInterval:      0,
+				StartWithRetrieverError:         false,
+				DisableNotifierOnInit:           false,
+				EnablePollingJitter:             false,
 			})
 			require.NoError(t, err)
 

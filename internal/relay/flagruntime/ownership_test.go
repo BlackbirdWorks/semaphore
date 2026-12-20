@@ -222,7 +222,13 @@ func TestOwnership_EnrichmentInputChangeDoesNotReachEvaluations(t *testing.T) {
 		"    - query: org.name eq \"acme\"\n      variation: on\n  defaultRule:\n    variation: off\n")
 	set := runtimeOf(t, data, "yaml")
 	input := map[string]any{orgKey: map[string]any{nameKey: acmeOrg}}
-	eval := flagruntime.NewEvaluator(newService(t), &flagruntime.EvaluatorConfig{EvaluationContextEnrichment: input})
+	eval := flagruntime.NewEvaluator(newService(t), &flagruntime.EvaluatorConfig{
+		EvaluationContextEnrichment: input,
+		FlagSetEnrichment:           nil,
+		TrackEvent:                  nil,
+		Environment:                 "",
+		DisableSemaphoreMetadata:    false,
+	})
 
 	before, err := eval.RawVariation(t.Context(), set, "pro-only", ffcontext.NewEvaluationContext("u"), nil)
 	require.NoError(t, err)
@@ -308,7 +314,11 @@ func TestOwnership_TypedResultIsNotTheValueOfTheEvent(t *testing.T) {
 			var events []*exporter.FeatureEvent
 
 			eval := flagruntime.NewEvaluator(newService(t), &flagruntime.EvaluatorConfig{
-				TrackEvent: func(event *exporter.FeatureEvent) { events = append(events, event) },
+				TrackEvent:                  func(event *exporter.FeatureEvent) { events = append(events, event) },
+				EvaluationContextEnrichment: nil,
+				FlagSetEnrichment:           nil,
+				Environment:                 "",
+				DisableSemaphoreMetadata:    false,
 			})
 
 			set := shapesSet(t)
@@ -341,7 +351,11 @@ func TestEvaluator_TrackedEvaluationWithANilContext(t *testing.T) {
 	var events []*exporter.FeatureEvent
 
 	eval := flagruntime.NewEvaluator(newService(t), &flagruntime.EvaluatorConfig{
-		TrackEvent: func(event *exporter.FeatureEvent) { events = append(events, event) },
+		TrackEvent:                  func(event *exporter.FeatureEvent) { events = append(events, event) },
+		EvaluationContextEnrichment: nil,
+		FlagSetEnrichment:           nil,
+		Environment:                 "",
+		DisableSemaphoreMetadata:    false,
 	})
 
 	res, err := eval.RawVariation(t.Context(), shapesSet(t), trackedFlag, nil, nil)
@@ -491,7 +505,11 @@ func TestOwnership_TrackedDefaultIsSnapshottedForEveryEntryPoint(t *testing.T) {
 				var events []*exporter.FeatureEvent
 
 				eval := flagruntime.NewEvaluator(newService(t), &flagruntime.EvaluatorConfig{
-					TrackEvent: func(event *exporter.FeatureEvent) { events = append(events, event) },
+					TrackEvent:                  func(event *exporter.FeatureEvent) { events = append(events, event) },
+					EvaluationContextEnrichment: nil,
+					FlagSetEnrichment:           nil,
+					Environment:                 "",
+					DisableSemaphoreMetadata:    false,
 				})
 
 				given := entry.newGiven()
@@ -588,7 +606,11 @@ func TestOwnership_SnapshotKeepsTypesAndNils(t *testing.T) {
 			var events []*exporter.FeatureEvent
 
 			eval := flagruntime.NewEvaluator(newService(t), &flagruntime.EvaluatorConfig{
-				TrackEvent: func(event *exporter.FeatureEvent) { events = append(events, event) },
+				TrackEvent:                  func(event *exporter.FeatureEvent) { events = append(events, event) },
+				EvaluationContextEnrichment: nil,
+				FlagSetEnrichment:           nil,
+				Environment:                 "",
+				DisableSemaphoreMetadata:    false,
 			})
 
 			given := tt.given()

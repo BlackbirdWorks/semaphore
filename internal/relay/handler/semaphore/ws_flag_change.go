@@ -407,7 +407,18 @@ func (f *WSFlagChange) pingPongLoop(ctx context.Context, conn *threadSafeConn) {
 	ticks, stopTicks := poller.NewTicker(pingInterval)
 	defer stopTicks()
 
-	err := poller.Run(ctx, &poller.Config{Ticks: ticks}, func(ctx context.Context) error {
+	err := poller.Run(ctx, &poller.Config{
+		Ticks:       ticks,
+		Wake:        nil,
+		Wait:        nil,
+		Rand:        nil,
+		Backoff:     poller.Backoff{},
+		Interval:    0,
+		Spread:      0,
+		MinWait:     0,
+		StartSpread: 0,
+		Immediate:   false,
+	}, func(ctx context.Context) error {
 		return f.ping(ctx, conn)
 	})
 	if err != nil {

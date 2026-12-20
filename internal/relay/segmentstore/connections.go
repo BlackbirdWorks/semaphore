@@ -296,7 +296,18 @@ func (c *Connections) Run(ctx context.Context) {
 	// the dials end with the context (see dialUntil): Run leaves nothing behind
 	defer dials.Wait()
 
-	cfg := poller.Config{Interval: c.retry, Immediate: true, Wake: c.wake}
+	cfg := poller.Config{
+		Interval:    c.retry,
+		Immediate:   true,
+		Wake:        c.wake,
+		Wait:        nil,
+		Rand:        nil,
+		Ticks:       nil,
+		Backoff:     poller.Backoff{},
+		Spread:      0,
+		MinWait:     0,
+		StartSpread: 0,
+	}
 
 	err := poller.Run(ctx, &cfg, func(context.Context) error {
 		c.connect(ctx, &dials)

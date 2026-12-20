@@ -33,8 +33,26 @@ func newFixtureClient(b *testing.B) *semaphore.Client {
 	b.Helper()
 
 	client, err := semaphore.New(&semaphore.Config{
-		PollingInterval: 1 * time.Second,
-		Retriever:       &fileretriever.Retriever{Path: "testdata/benchmark/flag-config.yaml"},
+		PollingInterval:                 1 * time.Second,
+		Retriever:                       &fileretriever.Retriever{Path: "testdata/benchmark/flag-config.yaml"},
+		LeveledLogger:                   nil,
+		Name:                            nil,
+		EvaluationContextEnrichment:     nil,
+		Segments:                        nil,
+		SegmentProvider:                 nil,
+		PersistentFlagConfigurationFile: "",
+		FileFormat:                      "",
+		Environment:                     "",
+		Notifiers:                       nil,
+		DataExporters:                   nil,
+		Retrievers:                      nil,
+		DataExporter:                    semaphore.DataExporter{},
+		EventQueueSize:                  0,
+		ExporterCleanQueueInterval:      0,
+		StartWithRetrieverError:         false,
+		Offline:                         false,
+		DisableNotifierOnInit:           false,
+		EnablePollingJitter:             false,
 	})
 	require.NoError(b, err)
 	b.Cleanup(client.Close)
@@ -572,8 +590,26 @@ func newBenchClient(b *testing.B, yaml string, withExporter bool) *semaphore.Cli
 	require.NoError(b, os.WriteFile(path, []byte(yaml), 0o600))
 
 	cfg := semaphore.Config{
-		PollingInterval: time.Hour,
-		Retriever:       &fileretriever.Retriever{Path: path},
+		PollingInterval:                 time.Hour,
+		Retriever:                       &fileretriever.Retriever{Path: path},
+		LeveledLogger:                   nil,
+		Name:                            nil,
+		EvaluationContextEnrichment:     nil,
+		Segments:                        nil,
+		SegmentProvider:                 nil,
+		PersistentFlagConfigurationFile: "",
+		FileFormat:                      "",
+		Environment:                     "",
+		Notifiers:                       nil,
+		DataExporters:                   nil,
+		Retrievers:                      nil,
+		DataExporter:                    semaphore.DataExporter{},
+		EventQueueSize:                  0,
+		ExporterCleanQueueInterval:      0,
+		StartWithRetrieverError:         false,
+		Offline:                         false,
+		DisableNotifierOnInit:           false,
+		EnablePollingJitter:             false,
 	}
 	if withExporter {
 		cfg.DataExporter = semaphore.DataExporter{

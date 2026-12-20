@@ -33,18 +33,23 @@ func (s *secretSource) set(content string, gone bool) {
 }
 
 func (s *secretSource) options() bootstrap.LoadOptions {
-	return bootstrap.LoadOptions{ReadFile: func(string) ([]byte, error) {
-		s.reads.Add(1)
+	return bootstrap.LoadOptions{
+		ReadFile: func(string) ([]byte, error) {
+			s.reads.Add(1)
 
-		s.mu.Lock()
-		defer s.mu.Unlock()
+			s.mu.Lock()
+			defer s.mu.Unlock()
 
-		if s.gone {
-			return nil, os.ErrNotExist
-		}
+			if s.gone {
+				return nil, os.ErrNotExist
+			}
 
-		return []byte(s.content + "\n"), nil
-	}}
+			return []byte(s.content + "\n"), nil
+		},
+		LookupEnv:          nil,
+		AllowInlineSecrets: false,
+		SkipRelayChecks:    false,
+	}
 }
 
 // newConnection parses a redis connection to the fake with the body given after the address.
@@ -221,18 +226,23 @@ func TestDial_BlankPassword(t *testing.T) {
 
 			var dialReads atomic.Int32
 
-			opts := bootstrap.LoadOptions{ReadFile: func(string) ([]byte, error) {
-				n := dialReads.Add(1)
-				if n == 1 {
-					return []byte(oldPassword() + "\n"), nil
-				}
+			opts := bootstrap.LoadOptions{
+				ReadFile: func(string) ([]byte, error) {
+					n := dialReads.Add(1)
+					if n == 1 {
+						return []byte(oldPassword() + "\n"), nil
+					}
 
-				if tt.readTwoMissing {
-					return nil, os.ErrNotExist
-				}
+					if tt.readTwoMissing {
+						return nil, os.ErrNotExist
+					}
 
-				return []byte(tt.readTwo + "\n"), nil
-			}}
+					return []byte(tt.readTwo + "\n"), nil
+				},
+				LookupEnv:          nil,
+				AllowInlineSecrets: false,
+				SkipRelayChecks:    false,
+			}
 
 			plan := redisdial.New().Plan(&bootstrap.Connection{Redis: conn}, &segmentstore.Env{Secrets: opts})
 			_, err := plan.Dial(t.Context())

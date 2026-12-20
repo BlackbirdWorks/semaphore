@@ -291,6 +291,7 @@ func (c *Core) assembleEvents(ctx context.Context, cfg *bootstrap.Config, deps *
 		Environment:                 cfg.Evaluation.Environment,
 		DisableSemaphoreMetadata:    cfg.Evaluation.DisableSemaphoreMetadata,
 		TrackEvent:                  func(event *exporter.FeatureEvent) { c.events.Collect(event) },
+		FlagSetEnrichment:           nil,
 	})
 
 	// the admin keys of the file reach the first runtime through the first round of the engine

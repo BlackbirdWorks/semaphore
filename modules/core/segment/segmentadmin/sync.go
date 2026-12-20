@@ -266,6 +266,12 @@ func syncLoop(
 			Factor: poller.DefaultFactor,
 			Max:    backoffCap(interval),
 		},
+		Wake:        nil,
+		Rand:        nil,
+		Ticks:       nil,
+		Spread:      0,
+		MinWait:     0,
+		StartSpread: 0,
 	}
 
 	// The end of ctx is the normal end of a sync; any other error is a loop that did not run.

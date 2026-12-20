@@ -14,6 +14,8 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/postgresstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/testhelpers/pgfake"
 )
 
@@ -44,7 +46,17 @@ func read(ctx context.Context, store *postgresstore.Store, key, etag string) (ob
 func storeOn(t *testing.T, uri string, mod func(*postgresstore.Config)) *postgresstore.Store {
 	t.Helper()
 
-	cfg := &postgresstore.Config{URI: storekit.NewSecret(uri)}
+	cfg := &postgresstore.Config{
+		URI:            storekit.NewSecret(uri),
+		Tracing:        tracing.Providers{},
+		Logger:         nil,
+		Client:         nil,
+		Columns:        postgresstore.Columns{},
+		CABundlePEM:    nil,
+		Timing:         deltaset.Config{},
+		MinTLSVersion:  0,
+		RequestTimeout: 0,
+	}
 	if mod != nil {
 		mod(cfg)
 	}

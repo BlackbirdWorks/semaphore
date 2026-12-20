@@ -143,7 +143,10 @@ func TestBuilder_RedisExporter_Errors(t *testing.T) {
 			specs := events.Specs{Connections: conns(), Exporters: map[string]bootstrap.Exporter{"e": tt.exp}}
 
 			_, err := events.Builder{Secrets: bootstrap.LoadOptions{
-				LookupEnv: func(string) (string, bool) { return "x", true },
+				LookupEnv:          func(string) (string, bool) { return "x", true },
+				ReadFile:           nil,
+				AllowInlineSecrets: false,
+				SkipRelayChecks:    false,
 			}}.Exporters(t.Context(), specs)
 			require.ErrorIs(t, err, tt.wantErr)
 		})
@@ -223,7 +226,9 @@ func TestBuilder_RedisExporter_EveryConnectionReadsThePassword(t *testing.T) {
 
 			return value, true
 		},
-		ReadFile: func(string) ([]byte, error) { return nil, os.ErrNotExist },
+		ReadFile:           func(string) ([]byte, error) { return nil, os.ErrNotExist },
+		AllowInlineSecrets: false,
+		SkipRelayChecks:    false,
 	}
 
 	srv := respfake.ServeRecording(t, respfake.HelloRESP2, "+OK\r\n")
@@ -332,7 +337,9 @@ func TestBuilder_RedisExporter_UnresolvedPassword(t *testing.T) {
 
 					return "s3cret-value", true
 				},
-				ReadFile: func(string) ([]byte, error) { return nil, os.ErrNotExist },
+				ReadFile:           func(string) ([]byte, error) { return nil, os.ErrNotExist },
+				AllowInlineSecrets: false,
+				SkipRelayChecks:    false,
 			}
 
 			cfg, err := bootstrap.Parse([]byte("version: 2\nconnections:\n  store: "+tt.connection+"\n"+

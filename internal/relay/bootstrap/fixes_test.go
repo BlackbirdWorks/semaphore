@@ -319,11 +319,16 @@ func TestUnrelatedVariablesAreNeverRead(t *testing.T) {
 
 	var read []string
 
-	opts := bootstrap.LoadOptions{LookupEnv: func(name string) (string, bool) {
-		read = append(read, name)
+	opts := bootstrap.LoadOptions{
+		LookupEnv: func(name string) (string, bool) {
+			read = append(read, name)
 
-		return "", false
-	}}
+			return "", false
+		},
+		ReadFile:           nil,
+		AllowInlineSecrets: false,
+		SkipRelayChecks:    false,
+	}
 
 	opts.SkipRelayChecks = true
 

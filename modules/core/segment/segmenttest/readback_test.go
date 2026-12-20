@@ -11,6 +11,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/admintest"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/valkeystore"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
@@ -57,6 +58,21 @@ func runValkeyReadBack(t *testing.T, option *valkey.ClientOption) {
 				Segments: map[string]valkeysegment.SegmentOptions{
 					def.Name: {Key: def.Key, Layout: layout, VersionKey: def.VersionKey},
 				},
+				Observer:         nil,
+				Atomic:           nil,
+				Logger:           nil,
+				Tracing:          tracing.Providers{},
+				Now:              nil,
+				Reconnects:       nil,
+				KeyPrefix:        "",
+				MissingKey:       "",
+				Pipelining:       "",
+				MaxIDBytes:       0,
+				Timeout:          0,
+				BlockingPipeline: 0,
+				ConnWriteTimeout: 0,
+				ConnectTimeout:   0,
+				Retry:            false,
 			})
 			require.NoError(t, provErr)
 

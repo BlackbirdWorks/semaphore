@@ -161,6 +161,8 @@ func (e *Exporter) config() *kvusage.Config {
 		Timeout:                e.Timeout,
 		MaxRemembered:          e.MaxRemembered,
 		SequentialExec:         true,
+		DialAnnouncer:          nil,
+		Announce:               nil,
 	}
 }
 

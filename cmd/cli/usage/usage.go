@@ -137,7 +137,12 @@ func (cmd *RollupCmd) Run(ctx context.Context, streams *helper.Streams, deps *De
 		return err
 	}
 
-	secrets := bootstrap.LoadOptions{LookupEnv: deps.LookupEnv, ReadFile: deps.ReadFile, SkipRelayChecks: true}
+	secrets := bootstrap.LoadOptions{
+		LookupEnv:          deps.LookupEnv,
+		ReadFile:           deps.ReadFile,
+		SkipRelayChecks:    true,
+		AllowInlineSecrets: false,
+	}
 
 	cfg, err := bootstrap.Load(&bootstrap.Overrides{Config: cmd.Config}, secrets)
 	if err != nil {

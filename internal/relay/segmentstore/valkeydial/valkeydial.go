@@ -531,7 +531,14 @@ func (h *valkeyHandle) Bind(
 	prov, err := valkeysegment.New(h.client, &valkeysegment.Options{
 		Segments: segs, KeyPrefix: h.prefix, Timeout: h.timeout,
 		Atomic: h.atomic, Tracing: h.tracing, ConnectTimeout: h.connect, Reconnects: h.reconnects, Logger: h.logger,
-		MaxIDBytes: maxID,
+		MaxIDBytes:       maxID,
+		Observer:         nil,
+		Now:              nil,
+		MissingKey:       "",
+		Pipelining:       "",
+		BlockingPipeline: 0,
+		ConnWriteTimeout: 0,
+		Retry:            false,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("valkey provider: %w", err)

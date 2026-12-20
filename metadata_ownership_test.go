@@ -68,7 +68,28 @@ func newSwapClient(t *testing.T, content string) (*semaphore.Client, *swapRetrie
 	source := &swapRetriever{}
 	source.content.Store(&content)
 
-	client, err := semaphore.New(&semaphore.Config{Retriever: source, FileFormat: "yaml"})
+	client, err := semaphore.New(&semaphore.Config{
+		Retriever:                       source,
+		FileFormat:                      "yaml",
+		LeveledLogger:                   nil,
+		Name:                            nil,
+		EvaluationContextEnrichment:     nil,
+		Segments:                        nil,
+		SegmentProvider:                 nil,
+		PersistentFlagConfigurationFile: "",
+		Environment:                     "",
+		Notifiers:                       nil,
+		DataExporters:                   nil,
+		Retrievers:                      nil,
+		DataExporter:                    semaphore.DataExporter{},
+		PollingInterval:                 0,
+		EventQueueSize:                  0,
+		ExporterCleanQueueInterval:      0,
+		StartWithRetrieverError:         false,
+		Offline:                         false,
+		DisableNotifierOnInit:           false,
+		EnablePollingJitter:             false,
+	})
 	require.NoError(t, err)
 
 	t.Cleanup(client.Close)

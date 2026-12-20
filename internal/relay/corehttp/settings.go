@@ -30,7 +30,12 @@ var ErrEmptyPEM = errors.New("corehttp: the secret is empty")
 // and at most one ops listener, on its own address; a unix socket replaces the api listener. version is the version
 // of the binary. A listener whose certificate and key are secrets needs [SettingsWithSecrets].
 func SettingsFrom(cfg *bootstrap.Config, version string) (api.Settings, error) {
-	return SettingsWithSecrets(cfg, version, bootstrap.LoadOptions{})
+	return SettingsWithSecrets(cfg, version, bootstrap.LoadOptions{
+		LookupEnv:          nil,
+		ReadFile:           nil,
+		AllowInlineSecrets: false,
+		SkipRelayChecks:    false,
+	})
 }
 
 // SettingsWithSecrets is [SettingsFrom] for a file whose listeners get their certificate and key as secrets: secrets
@@ -60,6 +65,20 @@ func SettingsWithSecrets(cfg *bootstrap.Config, version string, secrets bootstra
 			TrustedCaller: cfg.Observability.Tracing.TrustedCaller,
 			SkipPaths:     cfg.Observability.Tracing.SkipPaths,
 		},
+		Host:                  "",
+		MonitoringHost:        nil,
+		UnixSocketMode:        nil,
+		UnixSocketPath:        "",
+		TLS:                   nil,
+		MonitoringTLS:         nil,
+		OfrepEventStream:      ofrep.EventStream{},
+		ConfigSyncMinInterval: 0,
+		WebsocketPingInterval: 0,
+		Port:                  0,
+		MonitoringPort:        0,
+		EnableH2C:             false,
+		Debug:                 false,
+		Swagger:               false,
 	}
 
 	if cfg.Server.ConfigSync.MinInterval != nil {
@@ -71,7 +90,38 @@ func SettingsWithSecrets(cfg *bootstrap.Config, version string, secrets bootstra
 		cfg.Server.OFREPEventStream.InactivityDelaySec,
 	)
 	if streamErr != nil {
-		return api.Settings{}, fmt.Errorf("server.ofrepEventStream: %w", streamErr)
+		return api.Settings{
+			Version:                  "",
+			Mode:                     "",
+			Host:                     "",
+			MonitoringHost:           nil,
+			UnixSocketMode:           nil,
+			UnixSocketPath:           "",
+			WebsocketAllowedOrigins:  nil,
+			TLS:                      nil,
+			MonitoringTLS:            nil,
+			OfrepEventStream:         ofrep.EventStream{},
+			Telemetry:                opentelemetry.Settings{},
+			ValidateFlags:            semaphore.ValidateFlagsLimits{},
+			EvaluationMaxBodyBytes:   0,
+			CollectorMaxBodyBytes:    0,
+			ConfigSyncMinInterval:    0,
+			CollectorMaxEvents:       0,
+			InProcessEvaluation:      false,
+			AllowContextDateTime:     false,
+			DisableSSE:               false,
+			DisableWebsocket:         false,
+			WebsocketPingInterval:    0,
+			Port:                     0,
+			MonitoringPort:           0,
+			EnableH2C:                false,
+			Debug:                    false,
+			Swagger:                  false,
+			Pprof:                    false,
+			ExposeLegacyMetrics:      false,
+			DisableVersionHeader:     false,
+			DisableSemaphoreMetadata: false,
+		}, fmt.Errorf("server.ofrepEventStream: %w", streamErr)
 	}
 
 	settings.OfrepEventStream = stream
@@ -80,13 +130,75 @@ func SettingsWithSecrets(cfg *bootstrap.Config, version string, secrets bootstra
 	if socket {
 		err := applySocket(&settings, &cfg.Server)
 		if err != nil {
-			return api.Settings{}, err
+			return api.Settings{
+				Version:                  "",
+				Mode:                     "",
+				Host:                     "",
+				MonitoringHost:           nil,
+				UnixSocketMode:           nil,
+				UnixSocketPath:           "",
+				WebsocketAllowedOrigins:  nil,
+				TLS:                      nil,
+				MonitoringTLS:            nil,
+				OfrepEventStream:         ofrep.EventStream{},
+				Telemetry:                opentelemetry.Settings{},
+				ValidateFlags:            semaphore.ValidateFlagsLimits{},
+				EvaluationMaxBodyBytes:   0,
+				CollectorMaxBodyBytes:    0,
+				ConfigSyncMinInterval:    0,
+				CollectorMaxEvents:       0,
+				InProcessEvaluation:      false,
+				AllowContextDateTime:     false,
+				DisableSSE:               false,
+				DisableWebsocket:         false,
+				WebsocketPingInterval:    0,
+				Port:                     0,
+				MonitoringPort:           0,
+				EnableH2C:                false,
+				Debug:                    false,
+				Swagger:                  false,
+				Pprof:                    false,
+				ExposeLegacyMetrics:      false,
+				DisableVersionHeader:     false,
+				DisableSemaphoreMetadata: false,
+			}, err
 		}
 	}
 
 	err := applyListeners(&settings, cfg, secrets)
 	if err != nil {
-		return api.Settings{}, err
+		return api.Settings{
+			Version:                  "",
+			Mode:                     "",
+			Host:                     "",
+			MonitoringHost:           nil,
+			UnixSocketMode:           nil,
+			UnixSocketPath:           "",
+			WebsocketAllowedOrigins:  nil,
+			TLS:                      nil,
+			MonitoringTLS:            nil,
+			OfrepEventStream:         ofrep.EventStream{},
+			Telemetry:                opentelemetry.Settings{},
+			ValidateFlags:            semaphore.ValidateFlagsLimits{},
+			EvaluationMaxBodyBytes:   0,
+			CollectorMaxBodyBytes:    0,
+			ConfigSyncMinInterval:    0,
+			CollectorMaxEvents:       0,
+			InProcessEvaluation:      false,
+			AllowContextDateTime:     false,
+			DisableSSE:               false,
+			DisableWebsocket:         false,
+			WebsocketPingInterval:    0,
+			Port:                     0,
+			MonitoringPort:           0,
+			EnableH2C:                false,
+			Debug:                    false,
+			Swagger:                  false,
+			Pprof:                    false,
+			ExposeLegacyMetrics:      false,
+			DisableVersionHeader:     false,
+			DisableSemaphoreMetadata: false,
+		}, err
 	}
 
 	return settings, nil

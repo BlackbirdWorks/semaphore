@@ -40,7 +40,12 @@ func valkeyConn(t *testing.T, body string) *bootstrap.Connection {
 
 	cfg, err := bootstrap.Parse(
 		[]byte("version: 2\nconnections:\n  store: {type: valkey, "+body+"}\n"), nil,
-		bootstrap.LoadOptions{LookupEnv: dialtest.SecretEnv},
+		bootstrap.LoadOptions{
+			LookupEnv:          dialtest.SecretEnv,
+			ReadFile:           nil,
+			AllowInlineSecrets: false,
+			SkipRelayChecks:    false,
+		},
 	)
 	require.NoError(t, err)
 
@@ -98,7 +103,12 @@ func TestDialer_Plan(t *testing.T) {
 func TestClientOption(t *testing.T) {
 	t.Parallel()
 
-	secrets := bootstrap.LoadOptions{LookupEnv: dialtest.SecretEnv, ReadFile: dialtest.CABundles(t)}
+	secrets := bootstrap.LoadOptions{
+		LookupEnv:          dialtest.SecretEnv,
+		ReadFile:           dialtest.CABundles(t),
+		AllowInlineSecrets: false,
+		SkipRelayChecks:    false,
+	}
 	defaultWrite := valkeysegment.DefaultConnWriteTimeout(bootstrap.DefaultLookupTimeout)
 
 	tests := []struct {
@@ -239,7 +249,12 @@ func TestConnectionsValkeyTracing(t *testing.T) {
 	doc := "version: 2\nconnections:\n  fast: {type: valkey, addresses: [\"" + stub.Address() + "\"], " +
 		"forceSingleClient: true, timeouts: {connect: 1s, io: 1s}}\n"
 
-	cfg, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{})
+	cfg, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{
+		LookupEnv:          nil,
+		ReadFile:           nil,
+		AllowInlineSecrets: false,
+		SkipRelayChecks:    false,
+	})
 	require.NoError(t, err)
 
 	conns := segmentstore.NewConnections(cfg, &segmentstore.Options{
@@ -277,7 +292,12 @@ func TestConnectionsValkeyServesStub(t *testing.T) {
 	doc := "version: 2\nconnections:\n  store: {type: valkey, addresses: [\"" + stub.Address() + "\"], " +
 		"forceSingleClient: true}\n"
 
-	cfg, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{})
+	cfg, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{
+		LookupEnv:          nil,
+		ReadFile:           nil,
+		AllowInlineSecrets: false,
+		SkipRelayChecks:    false,
+	})
 	require.NoError(t, err)
 
 	conns := segmentstore.NewConnections(cfg, &segmentstore.Options{
@@ -424,7 +444,12 @@ func TestDialer_RefusedDialIsClassified(t *testing.T) {
 
 			conn := valkeyConn(t, `addresses: ["`+addr+`"]`+extra)
 
-			_, dialErr := valkeydial.Dialer(conn.Valkey, bootstrap.LoadOptions{}, tracing.Providers{})()
+			_, dialErr := valkeydial.Dialer(conn.Valkey, bootstrap.LoadOptions{
+				LookupEnv:          nil,
+				ReadFile:           nil,
+				AllowInlineSecrets: false,
+				SkipRelayChecks:    false,
+			}, tracing.Providers{})()
 			require.Error(t, dialErr)
 			assert.Equal(t, connectcheck.ClassRefused, connectcheck.ClassOf(dialErr))
 		})

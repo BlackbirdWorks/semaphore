@@ -690,11 +690,16 @@ func TestRoute_AdminKeyFromEnvB64(t *testing.T) {
 	uuidKey := testsecret.Decode("OWIyZjZjNTItN2QwZS00ZjBlLThhNTEtMGYzYzJmOGQ2YTEx")
 
 	env := map[string]string{"KEY_B64": base64.StdEncoding.EncodeToString([]byte(uuidKey))}
-	opts := bootstrap.LoadOptions{LookupEnv: func(name string) (string, bool) {
-		value, ok := env[name]
+	opts := bootstrap.LoadOptions{
+		LookupEnv: func(name string) (string, bool) {
+			value, ok := env[name]
 
-		return value, ok
-	}}
+			return value, ok
+		},
+		ReadFile:           nil,
+		AllowInlineSecrets: false,
+		SkipRelayChecks:    false,
+	}
 
 	harness := newRigLogger(t, slog.New(slog.DiscardHandler), flagruntime.Hooks{}, flagruntime.WithSecretOptions(opts))
 	harness.start()

@@ -44,6 +44,8 @@ func secretsOf(files, env map[string]string) bootstrap.LoadOptions {
 
 			return []byte(value), nil
 		},
+		AllowInlineSecrets: false,
+		SkipRelayChecks:    false,
 	}
 }
 
@@ -167,7 +169,10 @@ func TestClientOption_PasswordIsReadAtEveryConnection(t *testing.T) {
 	set(testsecret.Decode("cHctQQ==") + "\n")
 
 	secrets := bootstrap.LoadOptions{
-		ReadFile: func(string) ([]byte, error) { return []byte(*current.Load()), nil },
+		ReadFile:           func(string) ([]byte, error) { return []byte(*current.Load()), nil },
+		LookupEnv:          nil,
+		AllowInlineSecrets: false,
+		SkipRelayChecks:    false,
 	}
 
 	conn := valkeyConn(t, `addresses: ["a:1"], username: u, password: {fromFile: `+secretFile+`}`)

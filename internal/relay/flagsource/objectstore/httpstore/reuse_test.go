@@ -9,6 +9,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/httpstore"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/testhelpers/connreuse"
 )
 
@@ -24,7 +25,34 @@ func TestHTTPStore_RefusedAnswerKeepsTheConnection(t *testing.T) {
 			target, accepted := connreuse.Server(t, status, connreuse.Body(48<<10))
 
 			store, err := httpstore.New(
-				&httpstore.Config{BaseURL: target, Client: map[string]any{"MaxConnsPerHost": 1}},
+				&httpstore.Config{
+					BaseURL:          target,
+					Client:           map[string]any{"MaxConnsPerHost": 1},
+					Tracing:          tracing.Providers{},
+					DialContext:      nil,
+					RoundTripper:     nil,
+					Headers:          nil,
+					Authorize:        nil,
+					Reject:           nil,
+					Now:              nil,
+					ListingBody:      nil,
+					Accept:           "",
+					Query:            "",
+					DirectoryMedia:   "",
+					RemainingHeaders: nil,
+					KeySuffix:        "",
+					RateLimitPrefix:  "",
+					CABundlePEM:      nil,
+					ConnectTimeout:   0,
+					HeaderTimeout:    0,
+					RequestTimeout:   0,
+					MaxRetryAfter:    0,
+					MaxRedirects:     0,
+					MinTLSVersion:    0,
+					AllowCleartext:   false,
+					RateLimitHeaders: false,
+					KeyAsSegment:     false,
+				},
 			)
 			require.NoError(t, err)
 			t.Cleanup(store.CloseIdleConnections)

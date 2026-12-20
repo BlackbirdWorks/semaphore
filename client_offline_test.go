@@ -29,7 +29,28 @@ func TestClient_SetOffline_StopsAndResumesPolling(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		retriever := &countingRetriever{file: fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath}}
 
-		client, err := semaphore.New(&semaphore.Config{PollingInterval: offlineTestInterval, Retriever: retriever})
+		client, err := semaphore.New(&semaphore.Config{
+			PollingInterval:                 offlineTestInterval,
+			Retriever:                       retriever,
+			LeveledLogger:                   nil,
+			Name:                            nil,
+			EvaluationContextEnrichment:     nil,
+			Segments:                        nil,
+			SegmentProvider:                 nil,
+			PersistentFlagConfigurationFile: "",
+			FileFormat:                      "",
+			Environment:                     "",
+			Notifiers:                       nil,
+			DataExporters:                   nil,
+			Retrievers:                      nil,
+			DataExporter:                    semaphore.DataExporter{},
+			EventQueueSize:                  0,
+			ExporterCleanQueueInterval:      0,
+			StartWithRetrieverError:         false,
+			Offline:                         false,
+			DisableNotifierOnInit:           false,
+			EnablePollingJitter:             false,
+		})
 		require.NoError(t, err)
 
 		defer client.Close()
@@ -70,9 +91,26 @@ func TestClient_CreatedOffline(t *testing.T) {
 		retriever := &countingRetriever{file: fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath}}
 
 		client, err := semaphore.New(&semaphore.Config{
-			PollingInterval: offlineTestInterval,
-			Retriever:       retriever,
-			Offline:         true,
+			PollingInterval:                 offlineTestInterval,
+			Retriever:                       retriever,
+			Offline:                         true,
+			LeveledLogger:                   nil,
+			Name:                            nil,
+			EvaluationContextEnrichment:     nil,
+			Segments:                        nil,
+			SegmentProvider:                 nil,
+			PersistentFlagConfigurationFile: "",
+			FileFormat:                      "",
+			Environment:                     "",
+			Notifiers:                       nil,
+			DataExporters:                   nil,
+			Retrievers:                      nil,
+			DataExporter:                    semaphore.DataExporter{},
+			EventQueueSize:                  0,
+			ExporterCleanQueueInterval:      0,
+			StartWithRetrieverError:         false,
+			DisableNotifierOnInit:           false,
+			EnablePollingJitter:             false,
 		})
 		require.NoError(t, err)
 
@@ -172,8 +210,26 @@ func TestClient_CreatedOfflineSetOnline(t *testing.T) {
 				t.Parallel()
 
 				client, err := semaphore.New(&semaphore.Config{
-					Retriever: &fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath},
-					Offline:   true,
+					Retriever:                       &fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath},
+					Offline:                         true,
+					LeveledLogger:                   nil,
+					Name:                            nil,
+					EvaluationContextEnrichment:     nil,
+					Segments:                        nil,
+					SegmentProvider:                 nil,
+					PersistentFlagConfigurationFile: "",
+					FileFormat:                      "",
+					Environment:                     "",
+					Notifiers:                       nil,
+					DataExporters:                   nil,
+					Retrievers:                      nil,
+					DataExporter:                    semaphore.DataExporter{},
+					PollingInterval:                 0,
+					EventQueueSize:                  0,
+					ExporterCleanQueueInterval:      0,
+					StartWithRetrieverError:         false,
+					DisableNotifierOnInit:           false,
+					EnablePollingJitter:             false,
 				})
 				require.NoError(t, err)
 
@@ -206,7 +262,26 @@ func TestClient_SetOfflineWhileEvaluating(t *testing.T) {
 	const rounds = 200
 
 	client, err := semaphore.New(&semaphore.Config{
-		Retriever: &fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath},
+		Retriever:                       &fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath},
+		LeveledLogger:                   nil,
+		Name:                            nil,
+		EvaluationContextEnrichment:     nil,
+		Segments:                        nil,
+		SegmentProvider:                 nil,
+		PersistentFlagConfigurationFile: "",
+		FileFormat:                      "",
+		Environment:                     "",
+		Notifiers:                       nil,
+		DataExporters:                   nil,
+		Retrievers:                      nil,
+		DataExporter:                    semaphore.DataExporter{},
+		PollingInterval:                 0,
+		EventQueueSize:                  0,
+		ExporterCleanQueueInterval:      0,
+		StartWithRetrieverError:         false,
+		Offline:                         false,
+		DisableNotifierOnInit:           false,
+		EnablePollingJitter:             false,
 	})
 	require.NoError(t, err)
 
@@ -257,8 +332,26 @@ func TestClient_SetOfflineConcurrentEndsConsistent(t *testing.T) {
 				retriever := &countingRetriever{file: fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath}}
 
 				client, err := semaphore.New(&semaphore.Config{
-					PollingInterval: offlineTestInterval,
-					Retriever:       retriever,
+					PollingInterval:                 offlineTestInterval,
+					Retriever:                       retriever,
+					LeveledLogger:                   nil,
+					Name:                            nil,
+					EvaluationContextEnrichment:     nil,
+					Segments:                        nil,
+					SegmentProvider:                 nil,
+					PersistentFlagConfigurationFile: "",
+					FileFormat:                      "",
+					Environment:                     "",
+					Notifiers:                       nil,
+					DataExporters:                   nil,
+					Retrievers:                      nil,
+					DataExporter:                    semaphore.DataExporter{},
+					EventQueueSize:                  0,
+					ExporterCleanQueueInterval:      0,
+					StartWithRetrieverError:         false,
+					Offline:                         false,
+					DisableNotifierOnInit:           false,
+					EnablePollingJitter:             false,
 				})
 				require.NoError(t, err)
 
@@ -293,7 +386,28 @@ func TestClient_ForceRefreshWhileOffline(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		retriever := &countingRetriever{file: fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath}}
 
-		client, err := semaphore.New(&semaphore.Config{PollingInterval: offlineTestInterval, Retriever: retriever})
+		client, err := semaphore.New(&semaphore.Config{
+			PollingInterval:                 offlineTestInterval,
+			Retriever:                       retriever,
+			LeveledLogger:                   nil,
+			Name:                            nil,
+			EvaluationContextEnrichment:     nil,
+			Segments:                        nil,
+			SegmentProvider:                 nil,
+			PersistentFlagConfigurationFile: "",
+			FileFormat:                      "",
+			Environment:                     "",
+			Notifiers:                       nil,
+			DataExporters:                   nil,
+			Retrievers:                      nil,
+			DataExporter:                    semaphore.DataExporter{},
+			EventQueueSize:                  0,
+			ExporterCleanQueueInterval:      0,
+			StartWithRetrieverError:         false,
+			Offline:                         false,
+			DisableNotifierOnInit:           false,
+			EnablePollingJitter:             false,
+		})
 		require.NoError(t, err)
 
 		defer client.Close()
@@ -317,7 +431,28 @@ func TestClient_CloseStopsPollingOfAPausedClient(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		retriever := &countingRetriever{file: fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath}}
 
-		client, err := semaphore.New(&semaphore.Config{PollingInterval: offlineTestInterval, Retriever: retriever})
+		client, err := semaphore.New(&semaphore.Config{
+			PollingInterval:                 offlineTestInterval,
+			Retriever:                       retriever,
+			LeveledLogger:                   nil,
+			Name:                            nil,
+			EvaluationContextEnrichment:     nil,
+			Segments:                        nil,
+			SegmentProvider:                 nil,
+			PersistentFlagConfigurationFile: "",
+			FileFormat:                      "",
+			Environment:                     "",
+			Notifiers:                       nil,
+			DataExporters:                   nil,
+			Retrievers:                      nil,
+			DataExporter:                    semaphore.DataExporter{},
+			EventQueueSize:                  0,
+			ExporterCleanQueueInterval:      0,
+			StartWithRetrieverError:         false,
+			Offline:                         false,
+			DisableNotifierOnInit:           false,
+			EnablePollingJitter:             false,
+		})
 		require.NoError(t, err)
 
 		client.SetOffline(true)

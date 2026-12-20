@@ -68,11 +68,16 @@ func newDDBWriterRig(t *testing.T) *ddbWriterRig {
 			tbl.endpoint + "\n    table: " + tbl.name + "\n    consistentRead: true\n" +
 			"    timeouts: {request: 5s}\n    retry: {maxAttempts: 3}\n" +
 			"    credentials: {type: static, accessKeyId: {fromEnv: E2E_DDB_AK}, secretAccessKey: {fromEnv: E2E_DDB_SK}}\n",
-		secrets: bootstrap.LoadOptions{LookupEnv: func(name string) (string, bool) {
-			value, ok := env[name]
+		secrets: bootstrap.LoadOptions{
+			LookupEnv: func(name string) (string, bool) {
+				value, ok := env[name]
 
-			return value, ok
-		}},
+				return value, ok
+			},
+			ReadFile:           nil,
+			AllowInlineSecrets: false,
+			SkipRelayChecks:    false,
+		},
 		extra: resolverSection, cold: true,
 	})
 	rig.flagLines = []string{"{connection: " + ddbConn + ", key: " + ddbFlagFile + ".json}"}

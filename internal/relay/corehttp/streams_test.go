@@ -22,9 +22,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/api"
+	"github.com/blackbirdworks/semaphore/internal/relay/api/opentelemetry"
 	"github.com/blackbirdworks/semaphore/internal/relay/corehttp"
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/internal/relay/handler/ofrep"
+	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
@@ -425,7 +428,38 @@ func TestServer_CollectorCountsOnlyAcceptedEvents(t *testing.T) {
 	rig := newV2(t)
 
 	source := &capped{Core: rig.core, budget: 2}
-	srv, err := corehttp.New(source, &corehttp.Config{Settings: &api.Settings{}, Streams: rig.streams})
+	srv, err := corehttp.New(source, &corehttp.Config{Settings: &api.Settings{
+		Version:                  "",
+		Mode:                     "",
+		Host:                     "",
+		MonitoringHost:           nil,
+		UnixSocketMode:           nil,
+		UnixSocketPath:           "",
+		WebsocketAllowedOrigins:  nil,
+		TLS:                      nil,
+		MonitoringTLS:            nil,
+		OfrepEventStream:         ofrep.EventStream{},
+		Telemetry:                opentelemetry.Settings{},
+		ValidateFlags:            semaphore.ValidateFlagsLimits{},
+		EvaluationMaxBodyBytes:   0,
+		CollectorMaxBodyBytes:    0,
+		ConfigSyncMinInterval:    0,
+		CollectorMaxEvents:       0,
+		InProcessEvaluation:      false,
+		AllowContextDateTime:     false,
+		DisableSSE:               false,
+		DisableWebsocket:         false,
+		WebsocketPingInterval:    0,
+		Port:                     0,
+		MonitoringPort:           0,
+		EnableH2C:                false,
+		Debug:                    false,
+		Swagger:                  false,
+		Pprof:                    false,
+		ExposeLegacyMetrics:      false,
+		DisableVersionHeader:     false,
+		DisableSemaphoreMetadata: false,
+	}, Streams: rig.streams})
 	require.NoError(t, err)
 
 	event := `{"kind":"feature","contextKind":"user","userKey":"u","creationDate":1680246000,` +
@@ -444,7 +478,38 @@ func TestNew_RequiresStreams(t *testing.T) {
 
 	rig := newV2(t)
 
-	_, err := corehttp.New(rig.core, &corehttp.Config{Settings: &api.Settings{}})
+	_, err := corehttp.New(rig.core, &corehttp.Config{Settings: &api.Settings{
+		Version:                  "",
+		Mode:                     "",
+		Host:                     "",
+		MonitoringHost:           nil,
+		UnixSocketMode:           nil,
+		UnixSocketPath:           "",
+		WebsocketAllowedOrigins:  nil,
+		TLS:                      nil,
+		MonitoringTLS:            nil,
+		OfrepEventStream:         ofrep.EventStream{},
+		Telemetry:                opentelemetry.Settings{},
+		ValidateFlags:            semaphore.ValidateFlagsLimits{},
+		EvaluationMaxBodyBytes:   0,
+		CollectorMaxBodyBytes:    0,
+		ConfigSyncMinInterval:    0,
+		CollectorMaxEvents:       0,
+		InProcessEvaluation:      false,
+		AllowContextDateTime:     false,
+		DisableSSE:               false,
+		DisableWebsocket:         false,
+		WebsocketPingInterval:    0,
+		Port:                     0,
+		MonitoringPort:           0,
+		EnableH2C:                false,
+		Debug:                    false,
+		Swagger:                  false,
+		Pprof:                    false,
+		ExposeLegacyMetrics:      false,
+		DisableVersionHeader:     false,
+		DisableSemaphoreMetadata: false,
+	}})
 	require.ErrorIs(t, err, corehttp.ErrNoStreams)
 }
 
@@ -495,7 +560,38 @@ func TestServer_CollectorCountsOnlyIngestedFeatureEvents(t *testing.T) {
 	rig := newV2(t)
 
 	source := &capped{Core: rig.core, budget: 1}
-	srv, err := corehttp.New(source, &corehttp.Config{Settings: &api.Settings{}, Streams: rig.streams})
+	srv, err := corehttp.New(source, &corehttp.Config{Settings: &api.Settings{
+		Version:                  "",
+		Mode:                     "",
+		Host:                     "",
+		MonitoringHost:           nil,
+		UnixSocketMode:           nil,
+		UnixSocketPath:           "",
+		WebsocketAllowedOrigins:  nil,
+		TLS:                      nil,
+		MonitoringTLS:            nil,
+		OfrepEventStream:         ofrep.EventStream{},
+		Telemetry:                opentelemetry.Settings{},
+		ValidateFlags:            semaphore.ValidateFlagsLimits{},
+		EvaluationMaxBodyBytes:   0,
+		CollectorMaxBodyBytes:    0,
+		ConfigSyncMinInterval:    0,
+		CollectorMaxEvents:       0,
+		InProcessEvaluation:      false,
+		AllowContextDateTime:     false,
+		DisableSSE:               false,
+		DisableWebsocket:         false,
+		WebsocketPingInterval:    0,
+		Port:                     0,
+		MonitoringPort:           0,
+		EnableH2C:                false,
+		Debug:                    false,
+		Swagger:                  false,
+		Pprof:                    false,
+		ExposeLegacyMetrics:      false,
+		DisableVersionHeader:     false,
+		DisableSemaphoreMetadata: false,
+	}, Streams: rig.streams})
 	require.NoError(t, err)
 
 	valid := `{"kind":"feature","contextKind":"user","userKey":"u","creationDate":1680246000,` +

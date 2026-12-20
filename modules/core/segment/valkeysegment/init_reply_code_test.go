@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 const nameSMIsMember = "SMISMEMBER"
@@ -51,7 +52,21 @@ func TestInitKeepsTheCodeOfTheRefusingReply(t *testing.T) {
 				Segments: map[string]valkeysegment.SegmentOptions{
 					snapAlpha: {Key: snapSetKey, VersionKey: snapVerKey, Snapshot: tt.snapshot},
 				},
-				Timeout: callTimeout,
+				Timeout:          callTimeout,
+				Observer:         nil,
+				Atomic:           nil,
+				Logger:           nil,
+				Tracing:          tracing.Providers{},
+				Now:              nil,
+				Reconnects:       nil,
+				KeyPrefix:        "",
+				MissingKey:       "",
+				Pipelining:       "",
+				MaxIDBytes:       0,
+				BlockingPipeline: 0,
+				ConnWriteTimeout: 0,
+				ConnectTimeout:   0,
+				Retry:            false,
 			})
 
 			err := prov.Init(context.Background())

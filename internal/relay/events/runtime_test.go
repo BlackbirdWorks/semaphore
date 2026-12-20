@@ -41,7 +41,12 @@ func TestRuntime_ReloadFromBootstrapDocument(t *testing.T) {
 
 	rec, _ := newLogRecorder()
 	runtime := newRuntime(
-		t, &events.RuntimeConfig{Logger: slog.New(rec), Builder: events.Builder{Secrets: bootstrap.LoadOptions{}}},
+		t, &events.RuntimeConfig{Logger: slog.New(rec), Builder: events.Builder{Secrets: bootstrap.LoadOptions{
+			LookupEnv:          nil,
+			ReadFile:           nil,
+			AllowInlineSecrets: false,
+			SkipRelayChecks:    false,
+		}}},
 	)
 
 	changes := make(chan flagruntime.Change)

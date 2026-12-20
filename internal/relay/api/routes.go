@@ -15,6 +15,7 @@ import (
 	"github.com/prometheus/client_golang/prometheus/promhttp"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/api/middleware"
+	"github.com/blackbirdworks/semaphore/internal/relay/api/opentelemetry"
 	"github.com/blackbirdworks/semaphore/internal/relay/configsync"
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/manifest"
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/ofrep"
@@ -541,7 +542,38 @@ func OpenAPIJSON() ([]byte, error) {
 
 // documentedSettings are the settings of the server that describes every endpoint.
 func documentedSettings() Settings {
-	return Settings{Pprof: true, Swagger: true, InProcessEvaluation: true}
+	return Settings{
+		Pprof:                    true,
+		Swagger:                  true,
+		InProcessEvaluation:      true,
+		Version:                  "",
+		Mode:                     "",
+		Host:                     "",
+		MonitoringHost:           nil,
+		UnixSocketMode:           nil,
+		UnixSocketPath:           "",
+		WebsocketAllowedOrigins:  nil,
+		TLS:                      nil,
+		MonitoringTLS:            nil,
+		OfrepEventStream:         ofrep.EventStream{},
+		Telemetry:                opentelemetry.Settings{},
+		ValidateFlags:            semaphore.ValidateFlagsLimits{},
+		EvaluationMaxBodyBytes:   0,
+		CollectorMaxBodyBytes:    0,
+		ConfigSyncMinInterval:    0,
+		CollectorMaxEvents:       0,
+		AllowContextDateTime:     false,
+		DisableSSE:               false,
+		DisableWebsocket:         false,
+		WebsocketPingInterval:    0,
+		Port:                     0,
+		MonitoringPort:           0,
+		EnableH2C:                false,
+		Debug:                    false,
+		ExposeLegacyMetrics:      false,
+		DisableVersionHeader:     false,
+		DisableSemaphoreMetadata: false,
+	}
 }
 
 // collectorLimit is the largest body of the data collector: the setting, or the default when it is not set.

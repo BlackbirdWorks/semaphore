@@ -1156,6 +1156,30 @@ func TestStore_Authorize(t *testing.T) {
 
 			return "Bearer " + testsecret.Decode("cGxhbm5lZA=="), nil
 		},
+		Tracing:          tracing.Providers{},
+		DialContext:      nil,
+		RoundTripper:     nil,
+		Headers:          nil,
+		Reject:           nil,
+		Now:              nil,
+		ListingBody:      nil,
+		Client:           nil,
+		Accept:           "",
+		Query:            "",
+		DirectoryMedia:   "",
+		RemainingHeaders: nil,
+		KeySuffix:        "",
+		RateLimitPrefix:  "",
+		CABundlePEM:      nil,
+		ConnectTimeout:   0,
+		HeaderTimeout:    0,
+		RequestTimeout:   0,
+		MaxRetryAfter:    0,
+		MaxRedirects:     0,
+		MinTLSVersion:    0,
+		AllowCleartext:   false,
+		RateLimitHeaders: false,
+		KeyAsSegment:     false,
 	})
 	require.NoError(t, err)
 
@@ -1232,6 +1256,29 @@ func TestStore_Reject(t *testing.T) {
 						current = "Bearer new"
 					}
 				},
+				Tracing:          tracing.Providers{},
+				DialContext:      nil,
+				RoundTripper:     nil,
+				Headers:          nil,
+				Now:              nil,
+				ListingBody:      nil,
+				Client:           nil,
+				Accept:           "",
+				Query:            "",
+				DirectoryMedia:   "",
+				RemainingHeaders: nil,
+				KeySuffix:        "",
+				RateLimitPrefix:  "",
+				CABundlePEM:      nil,
+				ConnectTimeout:   0,
+				HeaderTimeout:    0,
+				RequestTimeout:   0,
+				MaxRetryAfter:    0,
+				MaxRedirects:     0,
+				MinTLSVersion:    0,
+				AllowCleartext:   false,
+				RateLimitHeaders: false,
+				KeyAsSegment:     false,
 			})
 			require.NoError(t, err)
 

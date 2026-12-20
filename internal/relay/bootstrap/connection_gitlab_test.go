@@ -90,7 +90,12 @@ func TestGitLabConnection_Validation(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cfg, err := bootstrap.Parse([]byte(tt.doc), nil, bootstrap.LoadOptions{})
+			cfg, err := bootstrap.Parse([]byte(tt.doc), nil, bootstrap.LoadOptions{
+				LookupEnv:          nil,
+				ReadFile:           nil,
+				AllowInlineSecrets: false,
+				SkipRelayChecks:    false,
+			})
 
 			if tt.wantErr == nil {
 				require.NoError(t, err)
@@ -113,7 +118,12 @@ func TestGitLabConnection_Validation(t *testing.T) {
 func TestGitLabConnection_Defaults(t *testing.T) {
 	t.Parallel()
 
-	cfg, err := bootstrap.Parse([]byte(glDocHead+glSlug), nil, bootstrap.LoadOptions{})
+	cfg, err := bootstrap.Parse([]byte(glDocHead+glSlug), nil, bootstrap.LoadOptions{
+		LookupEnv:          nil,
+		ReadFile:           nil,
+		AllowInlineSecrets: false,
+		SkipRelayChecks:    false,
+	})
 	require.NoError(t, err)
 
 	conn := cfg.Connections["gl"].Cloud.GitLab

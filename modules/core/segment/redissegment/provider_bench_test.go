@@ -100,7 +100,19 @@ func BenchmarkContains(b *testing.B) {
 		b.Run(strconv.Itoa(cnt)+"lookups", func(b *testing.B) {
 			prov, err := redissegment.New(
 				benchClient{},
-				&redissegment.Options{Deployment: redissegment.DeploymentStandalone, Segments: twoSegments()},
+				&redissegment.Options{
+					Deployment: redissegment.DeploymentStandalone,
+					Segments:   twoSegments(),
+					Primaries:  nil,
+					Sockets:    nil,
+					Observer:   nil,
+					Atomic:     nil,
+					KeyPrefix:  "",
+					MissingKey: "",
+					MaxIDBytes: 0,
+					Timeout:    0,
+					Script:     false,
+				},
 			)
 			require.NoError(b, err)
 
@@ -148,6 +160,13 @@ func BenchmarkContainsCluster(b *testing.B) {
 				&redissegment.Options{
 					Deployment: redissegment.DeploymentCluster, Primaries: noPrimaries{}, Segments: twoSegments(),
 					MissingKey: redissegment.MissingUnknown,
+					Sockets:    nil,
+					Observer:   nil,
+					Atomic:     nil,
+					KeyPrefix:  "",
+					MaxIDBytes: 0,
+					Timeout:    0,
+					Script:     false,
 				},
 			)
 			require.NoError(b, err)

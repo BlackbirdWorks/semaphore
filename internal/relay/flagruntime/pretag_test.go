@@ -156,16 +156,31 @@ func TestEvaluator_PreTag(t *testing.T) {
 	plain := flagruntime.NewEvaluator(newService(t), nil)
 	enriched := flagruntime.NewEvaluator(newService(t), &flagruntime.EvaluatorConfig{
 		EvaluationContextEnrichment: map[string]any{regionKey: "eu"},
+		FlagSetEnrichment:           nil,
+		TrackEvent:                  nil,
+		Environment:                 "",
+		DisableSemaphoreMetadata:    false,
 	})
 	other := flagruntime.NewEvaluator(newService(t), &flagruntime.EvaluatorConfig{
 		EvaluationContextEnrichment: map[string]any{regionKey: "us"},
+		FlagSetEnrichment:           nil,
+		TrackEvent:                  nil,
+		Environment:                 "",
+		DisableSemaphoreMetadata:    false,
 	})
 	perSet := flagruntime.NewEvaluator(newService(t), &flagruntime.EvaluatorConfig{
 		EvaluationContextEnrichment: map[string]any{regionKey: "eu"},
 		FlagSetEnrichment:           map[string]map[string]any{"clean": {regionKey: "us"}},
+		TrackEvent:                  nil,
+		Environment:                 "",
+		DisableSemaphoreMetadata:    false,
 	})
 	unhashable := flagruntime.NewEvaluator(newService(t), &flagruntime.EvaluatorConfig{
 		EvaluationContextEnrichment: map[string]any{"fn": func() {}},
+		FlagSetEnrichment:           nil,
+		TrackEvent:                  nil,
+		Environment:                 "",
+		DisableSemaphoreMetadata:    false,
 	})
 
 	keys := []string{plainFlagName}

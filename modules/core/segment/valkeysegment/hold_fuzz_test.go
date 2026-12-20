@@ -16,6 +16,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 // slotsReply writes the reply of CLUSTER SLOTS for the ranges: each range is its first and last slot, the host and
@@ -86,7 +87,20 @@ func FuzzProvider_Init_ClusterSlotsReply(f *testing.F) {
 			&recorder{Client: client, mode: valkey.ClientModeCluster},
 			&valkeysegment.Options{
 				Timeout: 5 * time.Second, Segments: map[string]valkeysegment.SegmentOptions{"a": {Key: "seg:{a}"}},
-				MissingKey: valkeysegment.MissingUnknown,
+				MissingKey:       valkeysegment.MissingUnknown,
+				Observer:         nil,
+				Atomic:           nil,
+				Logger:           nil,
+				Tracing:          tracing.Providers{},
+				Now:              nil,
+				Reconnects:       nil,
+				KeyPrefix:        "",
+				Pipelining:       "",
+				MaxIDBytes:       0,
+				BlockingPipeline: 0,
+				ConnWriteTimeout: 0,
+				ConnectTimeout:   0,
+				Retry:            false,
 			},
 		)
 		require.NoError(t, err)

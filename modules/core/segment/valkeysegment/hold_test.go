@@ -13,6 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 const (
@@ -45,6 +46,19 @@ func newHoldRig(t *testing.T, maxEntries int, missing valkeysegment.MissingKey, 
 			holdSegName: {Layout: valkeysegment.LayoutSet, Key: holdSetKey},
 			holdKeysSeg: {Layout: valkeysegment.LayoutKeys, Key: "k:bykey:"},
 		},
+		Observer:         nil,
+		Atomic:           nil,
+		Logger:           nil,
+		Tracing:          tracing.Providers{},
+		Now:              nil,
+		Reconnects:       nil,
+		KeyPrefix:        "",
+		Pipelining:       "",
+		MaxIDBytes:       0,
+		BlockingPipeline: 0,
+		ConnWriteTimeout: 0,
+		ConnectTimeout:   0,
+		Retry:            false,
 	})
 
 	res, err := resolver.New(rig.prov, &resolver.Options{

@@ -19,6 +19,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/valkeystore"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
@@ -163,6 +164,20 @@ func relayOf(t *testing.T, client *box, clk *manualClock) (*valkeysegment.Provid
 			segVIP:  {Key: vipKey, VersionKey: versionOf, Snapshot: true},
 			segCats: {Key: catsKey, Layout: valkeysegment.LayoutKeys},
 		},
+		Observer:         nil,
+		Atomic:           nil,
+		Logger:           nil,
+		Tracing:          tracing.Providers{},
+		Now:              nil,
+		Reconnects:       nil,
+		KeyPrefix:        "",
+		MissingKey:       "",
+		Pipelining:       "",
+		MaxIDBytes:       0,
+		BlockingPipeline: 0,
+		ConnWriteTimeout: 0,
+		ConnectTimeout:   0,
+		Retry:            false,
 	})
 	require.NoError(t, err)
 	require.NoError(t, prov.Init(instantCtx(t)))

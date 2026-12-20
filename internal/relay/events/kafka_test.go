@@ -520,7 +520,12 @@ func mustSecret(tb testing.TB, ref string) bootstrap.Secret {
 	tb.Helper()
 
 	cfg, err := bootstrap.Parse([]byte("version: 2\nexporters:\n  e: {kind: webhook, endpointUrl: "+ref+"}\n"), nil,
-		bootstrap.LoadOptions{LookupEnv: func(string) (string, bool) { return "", false }})
+		bootstrap.LoadOptions{
+			LookupEnv:          func(string) (string, bool) { return "", false },
+			ReadFile:           nil,
+			AllowInlineSecrets: false,
+			SkipRelayChecks:    false,
+		})
 	require.NoError(tb, err)
 
 	return cfg.Exporters["e"].EndpointURL

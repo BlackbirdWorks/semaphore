@@ -328,6 +328,9 @@ func (s *lane) loopConfig() *poller.Config {
 			// the jitter takes up to half of the wait: the share that stays is 1 minus half of the jitter value
 			Rand: func() float64 { return 1 - s.jitterValue() },
 		},
+		Ticks:       nil,
+		Spread:      0,
+		StartSpread: 0,
 	}
 
 	if s.cfg.JitterFraction > 0 && !s.cfg.DisableJitter {

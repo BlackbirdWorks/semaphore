@@ -121,11 +121,16 @@ func TestProbes_S3SourceDeniedFromTheStartThenAccepted(t *testing.T) {
 	accessKey, secretKey := gopherstack.DistinctCredentials(t)
 	logger, logs := slogutil.NewObserver(slog.LevelDebug)
 	env := map[string]string{"AK": accessKey, "SK": secretKey}
-	secrets := bootstrap.LoadOptions{LookupEnv: func(name string) (string, bool) {
-		value, ok := env[name]
+	secrets := bootstrap.LoadOptions{
+		LookupEnv: func(name string) (string, bool) {
+			value, ok := env[name]
 
-		return value, ok
-	}}
+			return value, ok
+		},
+		ReadFile:           nil,
+		AllowInlineSecrets: false,
+		SkipRelayChecks:    false,
+	}
 
 	rig := newV2With(t, &v2Options{
 		parseSecrets: secrets, secrets: secrets, logger: logger,

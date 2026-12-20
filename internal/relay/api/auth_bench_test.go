@@ -9,6 +9,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/api"
+	"github.com/blackbirdworks/semaphore/internal/relay/api/opentelemetry"
+	"github.com/blackbirdworks/semaphore/internal/relay/handler/ofrep"
+	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
@@ -28,7 +31,38 @@ func BenchmarkServer_FlagSetKeyAuth(b *testing.B) {
 
 	b.Cleanup(flags.Close)
 
-	srv, err := api.New(&api.Settings{Mode: api.ServerModeHTTP},
+	srv, err := api.New(&api.Settings{
+		Mode:                     api.ServerModeHTTP,
+		Version:                  "",
+		Host:                     "",
+		MonitoringHost:           nil,
+		UnixSocketMode:           nil,
+		UnixSocketPath:           "",
+		WebsocketAllowedOrigins:  nil,
+		TLS:                      nil,
+		MonitoringTLS:            nil,
+		OfrepEventStream:         ofrep.EventStream{},
+		Telemetry:                opentelemetry.Settings{},
+		ValidateFlags:            semaphore.ValidateFlagsLimits{},
+		EvaluationMaxBodyBytes:   0,
+		CollectorMaxBodyBytes:    0,
+		ConfigSyncMinInterval:    0,
+		CollectorMaxEvents:       0,
+		InProcessEvaluation:      false,
+		AllowContextDateTime:     false,
+		DisableSSE:               false,
+		DisableWebsocket:         false,
+		WebsocketPingInterval:    0,
+		Port:                     0,
+		MonitoringPort:           0,
+		EnableH2C:                false,
+		Debug:                    false,
+		Swagger:                  false,
+		Pprof:                    false,
+		ExposeLegacyMetrics:      false,
+		DisableVersionHeader:     false,
+		DisableSemaphoreMetadata: false,
+	},
 		service.NewAPIKeysFrom(relaymock.Keys{Evaluation: []string{apiKey}}),
 		&service.Services{MonitoringService: relaymock.NewMonitoring(flags), Metrics: &metric.Metrics{}},
 		slog.New(slog.DiscardHandler), api.WithFlagSetResolver(flags))

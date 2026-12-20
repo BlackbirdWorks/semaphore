@@ -112,6 +112,23 @@ func Test_EvaluationFinishingWhileTheClientCloses(t *testing.T) {
 					{Exporter: hook, FlushInterval: time.Hour},
 					{Exporter: second, FlushInterval: time.Hour},
 				},
+				LeveledLogger:                   nil,
+				Name:                            nil,
+				EvaluationContextEnrichment:     nil,
+				Segments:                        nil,
+				SegmentProvider:                 nil,
+				PersistentFlagConfigurationFile: "",
+				FileFormat:                      "",
+				Environment:                     "",
+				Notifiers:                       nil,
+				Retrievers:                      nil,
+				DataExporter:                    semaphore.DataExporter{},
+				EventQueueSize:                  0,
+				ExporterCleanQueueInterval:      0,
+				StartWithRetrieverError:         false,
+				Offline:                         false,
+				DisableNotifierOnInit:           false,
+				EnablePollingJitter:             false,
 			})
 			require.NoError(t, err)
 
@@ -180,6 +197,21 @@ func Test_EvaluationNeverWaitsForTheLogSinkWhenEventsAreDropped(t *testing.T) {
 				DataExporter: semaphore.DataExporter{
 					Exporter: &queueTestExporter{bulk: true}, FlushInterval: time.Hour, MaxEventInMemory: 50,
 				},
+				Name:                            nil,
+				EvaluationContextEnrichment:     nil,
+				Segments:                        nil,
+				SegmentProvider:                 nil,
+				PersistentFlagConfigurationFile: "",
+				FileFormat:                      "",
+				Environment:                     "",
+				Notifiers:                       nil,
+				DataExporters:                   nil,
+				Retrievers:                      nil,
+				ExporterCleanQueueInterval:      0,
+				StartWithRetrieverError:         false,
+				Offline:                         false,
+				DisableNotifierOnInit:           false,
+				EnablePollingJitter:             false,
 			})
 			require.NoError(t, err)
 
@@ -313,10 +345,26 @@ func Test_EvaluationContextEnrichment_ConcurrentEvaluations(t *testing.T) {
 			t.Parallel()
 
 			client, err := semaphore.New(&semaphore.Config{
-				PollingInterval:             time.Hour,
-				Retriever:                   &fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath},
-				Environment:                 tt.environment,
-				EvaluationContextEnrichment: tt.enrichment,
+				PollingInterval:                 time.Hour,
+				Retriever:                       &fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath},
+				Environment:                     tt.environment,
+				EvaluationContextEnrichment:     tt.enrichment,
+				LeveledLogger:                   nil,
+				Name:                            nil,
+				Segments:                        nil,
+				SegmentProvider:                 nil,
+				PersistentFlagConfigurationFile: "",
+				FileFormat:                      "",
+				Notifiers:                       nil,
+				DataExporters:                   nil,
+				Retrievers:                      nil,
+				DataExporter:                    semaphore.DataExporter{},
+				EventQueueSize:                  0,
+				ExporterCleanQueueInterval:      0,
+				StartWithRetrieverError:         false,
+				Offline:                         false,
+				DisableNotifierOnInit:           false,
+				EnablePollingJitter:             false,
 			})
 			require.NoError(t, err)
 
@@ -417,10 +465,26 @@ func Test_EvaluationEvents_UseTheEnrichedContext(t *testing.T) {
 
 			exp := &collectingExporter{}
 			client, err := semaphore.New(&semaphore.Config{
-				PollingInterval:             time.Hour,
-				Retriever:                   &fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath},
-				EvaluationContextEnrichment: tt.enrichment,
-				DataExporter:                semaphore.DataExporter{Exporter: exp, FlushInterval: time.Hour},
+				PollingInterval:                 time.Hour,
+				Retriever:                       &fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath},
+				EvaluationContextEnrichment:     tt.enrichment,
+				DataExporter:                    semaphore.DataExporter{Exporter: exp, FlushInterval: time.Hour},
+				LeveledLogger:                   nil,
+				Name:                            nil,
+				Segments:                        nil,
+				SegmentProvider:                 nil,
+				PersistentFlagConfigurationFile: "",
+				FileFormat:                      "",
+				Environment:                     "",
+				Notifiers:                       nil,
+				DataExporters:                   nil,
+				Retrievers:                      nil,
+				EventQueueSize:                  0,
+				ExporterCleanQueueInterval:      0,
+				StartWithRetrieverError:         false,
+				Offline:                         false,
+				DisableNotifierOnInit:           false,
+				EnablePollingJitter:             false,
 			})
 			require.NoError(t, err)
 
@@ -554,6 +618,22 @@ func Test_EvaluationEventsAreQueuedNotSpawned(t *testing.T) {
 				DataExporter: semaphore.DataExporter{
 					Exporter: exp, FlushInterval: time.Hour, MaxEventInMemory: 50, MaxQueuedEvents: tt.maxQueued,
 				},
+				LeveledLogger:                   nil,
+				Name:                            nil,
+				EvaluationContextEnrichment:     nil,
+				Segments:                        nil,
+				SegmentProvider:                 nil,
+				PersistentFlagConfigurationFile: "",
+				FileFormat:                      "",
+				Environment:                     "",
+				Notifiers:                       nil,
+				DataExporters:                   nil,
+				Retrievers:                      nil,
+				ExporterCleanQueueInterval:      0,
+				StartWithRetrieverError:         false,
+				Offline:                         false,
+				DisableNotifierOnInit:           false,
+				EnablePollingJitter:             false,
 			})
 			require.NoError(t, err)
 
@@ -675,8 +755,26 @@ func newOwnedValueClient(t *testing.T) *semaphore.Client {
 	require.NoError(t, os.WriteFile(path, []byte(ownedValueFlags), 0o600))
 
 	client, err := semaphore.New(&semaphore.Config{
-		PollingInterval: time.Hour,
-		Retriever:       &fileretriever.Retriever{Path: path},
+		PollingInterval:                 time.Hour,
+		Retriever:                       &fileretriever.Retriever{Path: path},
+		LeveledLogger:                   nil,
+		Name:                            nil,
+		EvaluationContextEnrichment:     nil,
+		Segments:                        nil,
+		SegmentProvider:                 nil,
+		PersistentFlagConfigurationFile: "",
+		FileFormat:                      "",
+		Environment:                     "",
+		Notifiers:                       nil,
+		DataExporters:                   nil,
+		Retrievers:                      nil,
+		DataExporter:                    semaphore.DataExporter{},
+		EventQueueSize:                  0,
+		ExporterCleanQueueInterval:      0,
+		StartWithRetrieverError:         false,
+		Offline:                         false,
+		DisableNotifierOnInit:           false,
+		EnablePollingJitter:             false,
 	})
 	require.NoError(t, err)
 
@@ -987,9 +1085,26 @@ func TestJSONVariation_EventValueIsNotTheValueOfTheCaller(t *testing.T) {
 
 			exp := &captureExporter{}
 			client, err := semaphore.New(&semaphore.Config{
-				PollingInterval: time.Hour,
-				Retriever:       &fileretriever.Retriever{Path: path},
-				DataExporter:    semaphore.DataExporter{Exporter: exp, FlushInterval: time.Hour, MaxEventInMemory: 50},
+				PollingInterval:                 time.Hour,
+				Retriever:                       &fileretriever.Retriever{Path: path},
+				DataExporter:                    semaphore.DataExporter{Exporter: exp, FlushInterval: time.Hour, MaxEventInMemory: 50},
+				LeveledLogger:                   nil,
+				Name:                            nil,
+				EvaluationContextEnrichment:     nil,
+				Segments:                        nil,
+				SegmentProvider:                 nil,
+				PersistentFlagConfigurationFile: "",
+				FileFormat:                      "",
+				Environment:                     "",
+				Notifiers:                       nil,
+				DataExporters:                   nil,
+				Retrievers:                      nil,
+				EventQueueSize:                  0,
+				ExporterCleanQueueInterval:      0,
+				StartWithRetrieverError:         false,
+				Offline:                         false,
+				DisableNotifierOnInit:           false,
+				EnablePollingJitter:             false,
 			})
 			require.NoError(t, err)
 

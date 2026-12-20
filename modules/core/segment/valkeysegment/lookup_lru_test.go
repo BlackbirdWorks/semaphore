@@ -14,6 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 const (
@@ -155,6 +156,18 @@ func newLRURig(t *testing.T, lcase layoutCase, missing valkeysegment.MissingKey)
 			rig.seg(firstOfTwo): {Layout: lcase.layout, Key: lcase.key(rig.seg(firstOfTwo))},
 			rig.seg(second):     {Layout: lcase.layout, Key: lcase.key(rig.seg(second))},
 		},
+		Atomic:           nil,
+		Logger:           nil,
+		Tracing:          tracing.Providers{},
+		Now:              nil,
+		Reconnects:       nil,
+		KeyPrefix:        "",
+		Pipelining:       "",
+		MaxIDBytes:       0,
+		BlockingPipeline: 0,
+		ConnWriteTimeout: 0,
+		ConnectTimeout:   0,
+		Retry:            false,
 	}
 
 	prov := newProvider(t, rig.srv, opts)
@@ -469,6 +482,18 @@ func TestLookupsOfOneEvaluationAreOneRoundTrip(t *testing.T) {
 			counters := &valkeysegment.Counters{}
 			prov := newProvider(t, srv, &valkeysegment.Options{
 				MissingKey: tt.missing, Timeout: callTimeout, Observer: counters, Segments: segs,
+				Atomic:           nil,
+				Logger:           nil,
+				Tracing:          tracing.Providers{},
+				Now:              nil,
+				Reconnects:       nil,
+				KeyPrefix:        "",
+				Pipelining:       "",
+				MaxIDBytes:       0,
+				BlockingPipeline: 0,
+				ConnWriteTimeout: 0,
+				ConnectTimeout:   0,
+				Retry:            false,
 			})
 
 			require.NoError(t, prov.Init(context.Background())) // the first use of a connection writes its own setup

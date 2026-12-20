@@ -25,6 +25,9 @@ import (
 	"go.opentelemetry.io/otel/trace/noop"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/api"
+	"github.com/blackbirdworks/semaphore/internal/relay/api/opentelemetry"
+	"github.com/blackbirdworks/semaphore/internal/relay/handler/ofrep"
+	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
@@ -486,7 +489,38 @@ func TestWithGlobalTelemetry(t *testing.T) {
 			})
 
 			listener, port := testhelpers.ListenLocal(t)
-			conf := &testConf{settings: api.Settings{Mode: api.ServerModeHTTP, Port: port}}
+			conf := &testConf{settings: api.Settings{
+				Mode:                     api.ServerModeHTTP,
+				Port:                     port,
+				Version:                  "",
+				Host:                     "",
+				MonitoringHost:           nil,
+				UnixSocketMode:           nil,
+				UnixSocketPath:           "",
+				WebsocketAllowedOrigins:  nil,
+				TLS:                      nil,
+				MonitoringTLS:            nil,
+				OfrepEventStream:         ofrep.EventStream{},
+				Telemetry:                opentelemetry.Settings{},
+				ValidateFlags:            semaphore.ValidateFlagsLimits{},
+				EvaluationMaxBodyBytes:   0,
+				CollectorMaxBodyBytes:    0,
+				ConfigSyncMinInterval:    0,
+				CollectorMaxEvents:       0,
+				InProcessEvaluation:      false,
+				AllowContextDateTime:     false,
+				DisableSSE:               false,
+				DisableWebsocket:         false,
+				WebsocketPingInterval:    0,
+				MonitoringPort:           0,
+				EnableH2C:                false,
+				Debug:                    false,
+				Swagger:                  false,
+				Pprof:                    false,
+				ExposeLegacyMetrics:      false,
+				DisableVersionHeader:     false,
+				DisableSemaphoreMetadata: false,
+			}}
 			conf.flags = newDefaultFlags(t, nil)
 
 			t.Cleanup(conf.flags.Close)
@@ -521,7 +555,38 @@ func TestWithGlobalTelemetry_ErrorHandlerLogsThroughTheServerLogger(t *testing.T
 	})
 
 	listener, port := testhelpers.ListenLocal(t)
-	conf := &testConf{settings: api.Settings{Mode: api.ServerModeHTTP, Port: port}}
+	conf := &testConf{settings: api.Settings{
+		Mode:                     api.ServerModeHTTP,
+		Port:                     port,
+		Version:                  "",
+		Host:                     "",
+		MonitoringHost:           nil,
+		UnixSocketMode:           nil,
+		UnixSocketPath:           "",
+		WebsocketAllowedOrigins:  nil,
+		TLS:                      nil,
+		MonitoringTLS:            nil,
+		OfrepEventStream:         ofrep.EventStream{},
+		Telemetry:                opentelemetry.Settings{},
+		ValidateFlags:            semaphore.ValidateFlagsLimits{},
+		EvaluationMaxBodyBytes:   0,
+		CollectorMaxBodyBytes:    0,
+		ConfigSyncMinInterval:    0,
+		CollectorMaxEvents:       0,
+		InProcessEvaluation:      false,
+		AllowContextDateTime:     false,
+		DisableSSE:               false,
+		DisableWebsocket:         false,
+		WebsocketPingInterval:    0,
+		MonitoringPort:           0,
+		EnableH2C:                false,
+		Debug:                    false,
+		Swagger:                  false,
+		Pprof:                    false,
+		ExposeLegacyMetrics:      false,
+		DisableVersionHeader:     false,
+		DisableSemaphoreMetadata: false,
+	}}
 	conf.flags = newDefaultFlags(t, nil)
 
 	t.Cleanup(conf.flags.Close)

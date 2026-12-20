@@ -14,6 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 // BenchmarkEvaluationLookups is one evaluation of a flag that names ten lookup segments, sets and member keys mixed:
@@ -43,7 +44,24 @@ func BenchmarkEvaluationLookups(b *testing.B) {
 				}
 			}
 
-			prov := newProvider(b, srv, &valkeysegment.Options{Timeout: callTimeout, Segments: segs})
+			prov := newProvider(b, srv, &valkeysegment.Options{
+				Timeout:          callTimeout,
+				Segments:         segs,
+				Observer:         nil,
+				Atomic:           nil,
+				Logger:           nil,
+				Tracing:          tracing.Providers{},
+				Now:              nil,
+				Reconnects:       nil,
+				KeyPrefix:        "",
+				MissingKey:       "",
+				Pipelining:       "",
+				MaxIDBytes:       0,
+				BlockingPipeline: 0,
+				ConnWriteTimeout: 0,
+				ConnectTimeout:   0,
+				Retry:            false,
+			})
 			res, err := resolver.New(
 				prov,
 				&resolver.Options{
@@ -90,7 +108,24 @@ func BenchmarkEvaluationOneLookup(b *testing.B) {
 				srv.setMembers("s:{seg}", idAlice)
 			}
 
-			prov := newProvider(b, srv, &valkeysegment.Options{Timeout: callTimeout, Segments: segs})
+			prov := newProvider(b, srv, &valkeysegment.Options{
+				Timeout:          callTimeout,
+				Segments:         segs,
+				Observer:         nil,
+				Atomic:           nil,
+				Logger:           nil,
+				Tracing:          tracing.Providers{},
+				Now:              nil,
+				Reconnects:       nil,
+				KeyPrefix:        "",
+				MissingKey:       "",
+				Pipelining:       "",
+				MaxIDBytes:       0,
+				BlockingPipeline: 0,
+				ConnWriteTimeout: 0,
+				ConnectTimeout:   0,
+				Retry:            false,
+			})
 			res, err := resolver.New(
 				prov,
 				&resolver.Options{

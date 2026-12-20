@@ -126,9 +126,26 @@ func TestCustomPortExamplesWorkAndArePublishedAsWritten(t *testing.T) {
 	sink := &countExporter{}
 
 	client, err := semaphore.New(&semaphore.Config{
-		Retriever:     source1,
-		LeveledLogger: slog.New(slog.DiscardHandler),
-		DataExporters: []semaphore.DataExporter{{Exporter: sink, FlushInterval: time.Hour}},
+		Retriever:                       source1,
+		LeveledLogger:                   slog.New(slog.DiscardHandler),
+		DataExporters:                   []semaphore.DataExporter{{Exporter: sink, FlushInterval: time.Hour}},
+		Name:                            nil,
+		EvaluationContextEnrichment:     nil,
+		Segments:                        nil,
+		SegmentProvider:                 nil,
+		PersistentFlagConfigurationFile: "",
+		FileFormat:                      "",
+		Environment:                     "",
+		Notifiers:                       nil,
+		Retrievers:                      nil,
+		DataExporter:                    semaphore.DataExporter{},
+		PollingInterval:                 0,
+		EventQueueSize:                  0,
+		ExporterCleanQueueInterval:      0,
+		StartWithRetrieverError:         false,
+		Offline:                         false,
+		DisableNotifierOnInit:           false,
+		EnablePollingJitter:             false,
 	})
 	require.NoError(t, err)
 

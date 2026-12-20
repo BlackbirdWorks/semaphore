@@ -19,6 +19,8 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/api"
 	"github.com/blackbirdworks/semaphore/internal/relay/api/opentelemetry"
 	"github.com/blackbirdworks/semaphore/internal/relay/corehttp"
+	"github.com/blackbirdworks/semaphore/internal/relay/handler/ofrep"
+	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialtest"
 	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
@@ -373,6 +375,34 @@ func TestRequestTraceCallerTraceparent(t *testing.T) {
 			srv, err := corehttp.New(rig.rig.core, &corehttp.Config{
 				Settings: &api.Settings{
 					MonitoringPort: opsPort, Telemetry: opentelemetry.Settings{TrustedCaller: tt.trustedCaller},
+					Version:                  "",
+					Mode:                     "",
+					Host:                     "",
+					MonitoringHost:           nil,
+					UnixSocketMode:           nil,
+					UnixSocketPath:           "",
+					WebsocketAllowedOrigins:  nil,
+					TLS:                      nil,
+					MonitoringTLS:            nil,
+					OfrepEventStream:         ofrep.EventStream{},
+					ValidateFlags:            semaphore.ValidateFlagsLimits{},
+					EvaluationMaxBodyBytes:   0,
+					CollectorMaxBodyBytes:    0,
+					ConfigSyncMinInterval:    0,
+					CollectorMaxEvents:       0,
+					InProcessEvaluation:      false,
+					AllowContextDateTime:     false,
+					DisableSSE:               false,
+					DisableWebsocket:         false,
+					WebsocketPingInterval:    0,
+					Port:                     0,
+					EnableH2C:                false,
+					Debug:                    false,
+					Swagger:                  false,
+					Pprof:                    false,
+					ExposeLegacyMetrics:      false,
+					DisableVersionHeader:     false,
+					DisableSemaphoreMetadata: false,
 				},
 				Streams: rig.rig.streams, Metrics: metrics, Readiness: rig.rig.ready,
 			}, api.WithTracing(rig.tracer, tracing.New(rig.tracer, nil, nil).Propagator))

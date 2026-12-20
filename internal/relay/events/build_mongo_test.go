@@ -140,7 +140,10 @@ func TestBuilder_MongoExporter_Errors(t *testing.T) {
 			specs := events.Specs{Connections: conns(), Exporters: map[string]bootstrap.Exporter{"e": tt.exp}}
 
 			_, err := events.Builder{Secrets: bootstrap.LoadOptions{
-				LookupEnv: func(string) (string, bool) { return mongoURI(), true },
+				LookupEnv:          func(string) (string, bool) { return mongoURI(), true },
+				ReadFile:           nil,
+				AllowInlineSecrets: false,
+				SkipRelayChecks:    false,
 			}}.Exporters(t.Context(), specs)
 			require.ErrorIs(t, err, tt.wantErr)
 		})
@@ -252,7 +255,9 @@ func TestBuilder_MongoExporter_DialsBuildTimeURI(t *testing.T) {
 
 			return *current.Load(), true
 		},
-		ReadFile: func(string) ([]byte, error) { return nil, os.ErrNotExist },
+		ReadFile:           func(string) ([]byte, error) { return nil, os.ErrNotExist },
+		AllowInlineSecrets: false,
+		SkipRelayChecks:    false,
 	}
 
 	cfg, err := bootstrap.Parse([]byte(mongoConnections+

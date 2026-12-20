@@ -525,7 +525,9 @@ func parseDoc(tb testing.TB, doc string, env map[string]string) (*bootstrap.Conf
 
 			return v, ok
 		},
-		ReadFile: func(string) ([]byte, error) { return nil, os.ErrNotExist },
+		ReadFile:           func(string) ([]byte, error) { return nil, os.ErrNotExist },
+		AllowInlineSecrets: false,
+		SkipRelayChecks:    false,
 	}
 
 	cfg, err := bootstrap.Parse([]byte(doc), nil, opts)
@@ -876,7 +878,14 @@ func plainFactory(tb testing.TB, cfg *bootstrap.Config, opts bootstrap.LoadOptio
 }
 
 // noSecrets is a reader of secrets that reads none: every reference is unresolved.
-func noSecrets(bootstrap.LoadOptions) bootstrap.LoadOptions { return bootstrap.LoadOptions{} }
+func noSecrets(bootstrap.LoadOptions) bootstrap.LoadOptions {
+	return bootstrap.LoadOptions{
+		LookupEnv:          nil,
+		ReadFile:           nil,
+		AllowInlineSecrets: false,
+		SkipRelayChecks:    false,
+	}
+}
 
 // safeClose closes a gate that may be closed already.
 func safeClose(gate chan struct{}) {

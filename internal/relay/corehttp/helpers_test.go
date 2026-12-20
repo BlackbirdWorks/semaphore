@@ -31,6 +31,8 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/polling"
+	"github.com/blackbirdworks/semaphore/internal/relay/handler/ofrep"
+	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
 	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
@@ -665,9 +667,35 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 		Settings: &api.Settings{
 			InProcessEvaluation: true,
 			// the tests of the schedules send the date of the evaluation, the server with the setting off drops it
-			AllowContextDateTime: !opts.serverClock,
-			MonitoringPort:       opsPort,
-			Telemetry:            opentelemetry.Settings{TrustedCaller: opts.trustedCaller},
+			AllowContextDateTime:     !opts.serverClock,
+			MonitoringPort:           opsPort,
+			Telemetry:                opentelemetry.Settings{TrustedCaller: opts.trustedCaller},
+			Version:                  "",
+			Mode:                     "",
+			Host:                     "",
+			MonitoringHost:           nil,
+			UnixSocketMode:           nil,
+			UnixSocketPath:           "",
+			WebsocketAllowedOrigins:  nil,
+			TLS:                      nil,
+			MonitoringTLS:            nil,
+			OfrepEventStream:         ofrep.EventStream{},
+			ValidateFlags:            semaphore.ValidateFlagsLimits{},
+			EvaluationMaxBodyBytes:   0,
+			CollectorMaxBodyBytes:    0,
+			ConfigSyncMinInterval:    0,
+			CollectorMaxEvents:       0,
+			DisableSSE:               false,
+			DisableWebsocket:         false,
+			WebsocketPingInterval:    0,
+			Port:                     0,
+			EnableH2C:                false,
+			Debug:                    false,
+			Swagger:                  false,
+			Pprof:                    false,
+			ExposeLegacyMetrics:      false,
+			DisableVersionHeader:     false,
+			DisableSemaphoreMetadata: false,
 		},
 		Streams:        rig.streams,
 		Metrics:        metrics,
@@ -794,7 +822,12 @@ func (rig *v2) awaitRejected(tb testing.TB, gen uint64) {
 func (rig *v2) setAdmin(tb testing.TB, keys string) {
 	tb.Helper()
 
-	cfg, err := bootstrap.Parse([]byte(rig.base+"auth:\n  adminKeys: ["+keys+"]\n"), nil, bootstrap.LoadOptions{})
+	cfg, err := bootstrap.Parse([]byte(rig.base+"auth:\n  adminKeys: ["+keys+"]\n"), nil, bootstrap.LoadOptions{
+		LookupEnv:          nil,
+		ReadFile:           nil,
+		AllowInlineSecrets: false,
+		SkipRelayChecks:    false,
+	})
 	require.NoError(tb, err)
 	require.NoError(tb, rig.core.Reload(cfg))
 
@@ -880,7 +913,11 @@ func (rig *v2) rawSource(ctx context.Context, tb testing.TB, cfg *bootstrap.Conf
 	holder := flagruntime.NewHolder()
 	eng := flagruntime.NewEngine(nil, svc, holder, flagruntime.WithInitialBootstrap(cfg))
 	eval := flagruntime.NewEvaluator(svc, &flagruntime.EvaluatorConfig{
-		TrackEvent: func(event *exporter.FeatureEvent) { rig.core.Collect(event) },
+		TrackEvent:                  func(event *exporter.FeatureEvent) { rig.core.Collect(event) },
+		EvaluationContextEnrichment: nil,
+		FlagSetEnrichment:           nil,
+		Environment:                 "",
+		DisableSemaphoreMetadata:    false,
 	})
 
 	runCtx, cancel := context.WithCancel(ctx)

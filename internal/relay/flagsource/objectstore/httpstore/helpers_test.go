@@ -15,6 +15,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/httpstore"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 const (
@@ -77,7 +78,34 @@ func startHTTP(t *testing.T, handler http.Handler) (*httptest.Server, *httpLog) 
 func storeOn(t *testing.T, base string, mod func(*httpstore.Config)) *httpstore.Store {
 	t.Helper()
 
-	cfg := &httpstore.Config{BaseURL: base, MaxRedirects: -1}
+	cfg := &httpstore.Config{
+		BaseURL:          base,
+		MaxRedirects:     -1,
+		Tracing:          tracing.Providers{},
+		DialContext:      nil,
+		RoundTripper:     nil,
+		Headers:          nil,
+		Authorize:        nil,
+		Reject:           nil,
+		Now:              nil,
+		ListingBody:      nil,
+		Client:           nil,
+		Accept:           "",
+		Query:            "",
+		DirectoryMedia:   "",
+		RemainingHeaders: nil,
+		KeySuffix:        "",
+		RateLimitPrefix:  "",
+		CABundlePEM:      nil,
+		ConnectTimeout:   0,
+		HeaderTimeout:    0,
+		RequestTimeout:   0,
+		MaxRetryAfter:    0,
+		MinTLSVersion:    0,
+		AllowCleartext:   false,
+		RateLimitHeaders: false,
+		KeyAsSegment:     false,
+	}
 	if mod != nil {
 		mod(cfg)
 	}

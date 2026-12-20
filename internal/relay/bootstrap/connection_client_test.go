@@ -51,7 +51,12 @@ func TestConnectionClientSection(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cfg, err := bootstrap.Parse([]byte("version: 2\nconnections:\n"+tt.doc), nil, bootstrap.LoadOptions{})
+			cfg, err := bootstrap.Parse([]byte("version: 2\nconnections:\n"+tt.doc), nil, bootstrap.LoadOptions{
+				LookupEnv:          nil,
+				ReadFile:           nil,
+				AllowInlineSecrets: false,
+				SkipRelayChecks:    false,
+			})
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
 
@@ -145,7 +150,12 @@ func TestConnectionClientSection_HTTPAndAWSKinds(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cfg, err := bootstrap.Parse([]byte("version: 2\nconnections:\n"+tt.doc), nil, bootstrap.LoadOptions{})
+			cfg, err := bootstrap.Parse([]byte("version: 2\nconnections:\n"+tt.doc), nil, bootstrap.LoadOptions{
+				LookupEnv:          nil,
+				ReadFile:           nil,
+				AllowInlineSecrets: false,
+				SkipRelayChecks:    false,
+			})
 			require.NoError(t, err)
 			assert.Equal(t, want, tt.got(cfg.Connections["v"]))
 		})

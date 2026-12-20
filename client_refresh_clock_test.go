@@ -50,8 +50,26 @@ func TestClient_CacheRefreshDate_PollRefreshes(t *testing.T) {
 
 		synctest.Test(t, func(t *testing.T) {
 			gff, err := semaphore.New(&semaphore.Config{
-				PollingInterval: time.Second,
-				Retriever:       &fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath},
+				PollingInterval:                 time.Second,
+				Retriever:                       &fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath},
+				LeveledLogger:                   nil,
+				Name:                            nil,
+				EvaluationContextEnrichment:     nil,
+				Segments:                        nil,
+				SegmentProvider:                 nil,
+				PersistentFlagConfigurationFile: "",
+				FileFormat:                      "",
+				Environment:                     "",
+				Notifiers:                       nil,
+				DataExporters:                   nil,
+				Retrievers:                      nil,
+				DataExporter:                    semaphore.DataExporter{},
+				EventQueueSize:                  0,
+				ExporterCleanQueueInterval:      0,
+				StartWithRetrieverError:         false,
+				Offline:                         false,
+				DisableNotifierOnInit:           false,
+				EnablePollingJitter:             false,
 			})
 			require.NoError(t, err)
 
@@ -78,8 +96,26 @@ func TestClient_CacheRefreshDate_NotBeforeTheInterval(t *testing.T) {
 
 		synctest.Test(t, func(t *testing.T) {
 			gff, err := semaphore.New(&semaphore.Config{
-				PollingInterval: 30 * time.Second,
-				Retriever:       &fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath},
+				PollingInterval:                 30 * time.Second,
+				Retriever:                       &fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath},
+				LeveledLogger:                   nil,
+				Name:                            nil,
+				EvaluationContextEnrichment:     nil,
+				Segments:                        nil,
+				SegmentProvider:                 nil,
+				PersistentFlagConfigurationFile: "",
+				FileFormat:                      "",
+				Environment:                     "",
+				Notifiers:                       nil,
+				DataExporters:                   nil,
+				Retrievers:                      nil,
+				DataExporter:                    semaphore.DataExporter{},
+				EventQueueSize:                  0,
+				ExporterCleanQueueInterval:      0,
+				StartWithRetrieverError:         false,
+				Offline:                         false,
+				DisableNotifierOnInit:           false,
+				EnablePollingJitter:             false,
 			})
 			require.NoError(t, err)
 
@@ -114,9 +150,26 @@ func TestClient_CacheRefreshDate_Offline(t *testing.T) {
 			retriever := &countingRetriever{file: fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath}}
 
 			gff, err := semaphore.New(&semaphore.Config{
-				PollingInterval: 30 * time.Second,
-				Retriever:       retriever,
-				Offline:         true,
+				PollingInterval:                 30 * time.Second,
+				Retriever:                       retriever,
+				Offline:                         true,
+				LeveledLogger:                   nil,
+				Name:                            nil,
+				EvaluationContextEnrichment:     nil,
+				Segments:                        nil,
+				SegmentProvider:                 nil,
+				PersistentFlagConfigurationFile: "",
+				FileFormat:                      "",
+				Environment:                     "",
+				Notifiers:                       nil,
+				DataExporters:                   nil,
+				Retrievers:                      nil,
+				DataExporter:                    semaphore.DataExporter{},
+				EventQueueSize:                  0,
+				ExporterCleanQueueInterval:      0,
+				StartWithRetrieverError:         false,
+				DisableNotifierOnInit:           false,
+				EnablePollingJitter:             false,
 			})
 			require.NoError(t, err)
 
@@ -154,9 +207,26 @@ func TestStartWithNegativeIntervalToDisablePolling(t *testing.T) {
 
 		synctest.Test(t, func(t *testing.T) {
 			goff, newErr := semaphore.New(&semaphore.Config{
-				PollingInterval: -1 * time.Second,
-				Retriever:       &fileretriever.Retriever{Path: tempFile.Name()},
-				LeveledLogger:   slog.Default(),
+				PollingInterval:                 -1 * time.Second,
+				Retriever:                       &fileretriever.Retriever{Path: tempFile.Name()},
+				LeveledLogger:                   slog.Default(),
+				Name:                            nil,
+				EvaluationContextEnrichment:     nil,
+				Segments:                        nil,
+				SegmentProvider:                 nil,
+				PersistentFlagConfigurationFile: "",
+				FileFormat:                      "",
+				Environment:                     "",
+				Notifiers:                       nil,
+				DataExporters:                   nil,
+				Retrievers:                      nil,
+				DataExporter:                    semaphore.DataExporter{},
+				EventQueueSize:                  0,
+				ExporterCleanQueueInterval:      0,
+				StartWithRetrieverError:         false,
+				Offline:                         false,
+				DisableNotifierOnInit:           false,
+				EnablePollingJitter:             false,
 			})
 			require.NoError(t, newErr)
 
@@ -198,10 +268,26 @@ func Test_ForceRefreshCache(t *testing.T) {
 		require.NoError(t, os.WriteFile(tempFile.Name(), content, 0o600))
 
 		gffClient, err := semaphore.New(&semaphore.Config{
-			PollingInterval: 15 * time.Minute,
-			Retriever:       &fileretriever.Retriever{Path: tempFile.Name()},
-			LeveledLogger:   slog.Default(),
-			Offline:         false,
+			PollingInterval:                 15 * time.Minute,
+			Retriever:                       &fileretriever.Retriever{Path: tempFile.Name()},
+			LeveledLogger:                   slog.Default(),
+			Offline:                         false,
+			Name:                            nil,
+			EvaluationContextEnrichment:     nil,
+			Segments:                        nil,
+			SegmentProvider:                 nil,
+			PersistentFlagConfigurationFile: "",
+			FileFormat:                      "",
+			Environment:                     "",
+			Notifiers:                       nil,
+			DataExporters:                   nil,
+			Retrievers:                      nil,
+			DataExporter:                    semaphore.DataExporter{},
+			EventQueueSize:                  0,
+			ExporterCleanQueueInterval:      0,
+			StartWithRetrieverError:         false,
+			DisableNotifierOnInit:           false,
+			EnablePollingJitter:             false,
 		})
 		require.NoError(t, err)
 

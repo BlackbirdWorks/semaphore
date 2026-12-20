@@ -147,8 +147,32 @@ func TestSegmentsThatDifferInMissingKeyAreOnePipeline(t *testing.T) {
 		wantScript bool
 	}{
 		{name: "transaction", wantTx: 1},
-		{name: "no transaction", opts: redissegment.Options{Atomic: new(false)}},
-		{name: "script", opts: redissegment.Options{Script: true}, wantScript: true},
+		{name: "no transaction", opts: redissegment.Options{
+			Atomic:     new(false),
+			Primaries:  nil,
+			Sockets:    nil,
+			Segments:   nil,
+			Observer:   nil,
+			KeyPrefix:  "",
+			MissingKey: "",
+			MaxIDBytes: 0,
+			Timeout:    0,
+			Script:     false,
+			Deployment: 0,
+		}},
+		{name: "script", opts: redissegment.Options{
+			Script:     true,
+			Primaries:  nil,
+			Sockets:    nil,
+			Segments:   nil,
+			Observer:   nil,
+			Atomic:     nil,
+			KeyPrefix:  "",
+			MissingKey: "",
+			MaxIDBytes: 0,
+			Timeout:    0,
+			Deployment: 0,
+		}, wantScript: true},
 	}
 
 	for _, tt := range tests {

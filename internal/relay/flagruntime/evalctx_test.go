@@ -529,7 +529,11 @@ func TestEndedRequestIsNotTracked(t *testing.T) {
 			var events []*exporter.FeatureEvent
 
 			eval := flagruntime.NewEvaluator(newService(t), &flagruntime.EvaluatorConfig{
-				TrackEvent: func(event *exporter.FeatureEvent) { events = append(events, event) },
+				TrackEvent:                  func(event *exporter.FeatureEvent) { events = append(events, event) },
+				EvaluationContextEnrichment: nil,
+				FlagSetEnrichment:           nil,
+				Environment:                 "",
+				DisableSemaphoreMetadata:    false,
 			})
 
 			res, err := eval.RawVariation(ctx, shapesSet(t), trackedFlag, ffcontext.NewEvaluationContext("user-1"), nil)

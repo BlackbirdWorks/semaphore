@@ -44,12 +44,22 @@ func TestValkey_FlagsAndSegmentsOnOneConnection(t *testing.T) {
 	doc := "version: 2\nconnections:\n  v:\n    type: valkey\n    addresses: [\"" + server.Addrs[0] + "\"]\n" +
 		"    forceSingleClient: true\n    pipelining: auto\n"
 
-	cfg, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{})
+	cfg, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{
+		LookupEnv:          nil,
+		ReadFile:           nil,
+		AllowInlineSecrets: false,
+		SkipRelayChecks:    false,
+	})
 	require.NoError(t, err)
 
 	conn := cfg.Connections["v"]
 
-	store, err := storebuild.Valkey(conn.Valkey, bootstrap.LoadOptions{}, tracing.Providers{})
+	store, err := storebuild.Valkey(conn.Valkey, bootstrap.LoadOptions{
+		LookupEnv:          nil,
+		ReadFile:           nil,
+		AllowInlineSecrets: false,
+		SkipRelayChecks:    false,
+	}, tracing.Providers{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
 
@@ -102,12 +112,22 @@ func TestValkey_ClientSectionsPerConnection(t *testing.T) {
 		"  segs: {type: valkey, addresses: [\"" + server.Addrs[0] + "\"], forceSingleClient: true, " +
 		"db: 1, client: {clientName: sem-segs}}\n"
 
-	cfg, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{})
+	cfg, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{
+		LookupEnv:          nil,
+		ReadFile:           nil,
+		AllowInlineSecrets: false,
+		SkipRelayChecks:    false,
+	})
 	require.NoError(t, err)
 
 	flags, segs := cfg.Connections["flags"], cfg.Connections["segs"]
 
-	store, err := storebuild.Valkey(flags.Valkey, bootstrap.LoadOptions{}, tracing.Providers{})
+	store, err := storebuild.Valkey(flags.Valkey, bootstrap.LoadOptions{
+		LookupEnv:          nil,
+		ReadFile:           nil,
+		AllowInlineSecrets: false,
+		SkipRelayChecks:    false,
+	}, tracing.Providers{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
 

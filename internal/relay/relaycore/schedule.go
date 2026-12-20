@@ -30,7 +30,18 @@ func (c *Core) runSchedule(ctx context.Context) {
 	log := logctx.Component(c.log, tracing.ComponentSchedule)
 	// the first tick runs at once: it records the time the loop starts, so that a step that falls before the first
 	// interval has passed is still news for the streams (the engine's first tick only records its time)
-	cfg := poller.Config{Interval: scheduleTick, Immediate: true}
+	cfg := poller.Config{
+		Interval:    scheduleTick,
+		Immediate:   true,
+		Wake:        nil,
+		Wait:        nil,
+		Rand:        nil,
+		Ticks:       nil,
+		Backoff:     poller.Backoff{},
+		Spread:      0,
+		MinWait:     0,
+		StartSpread: 0,
+	}
 
 	if c.scheduleWait != nil {
 		cfg.Wait = c.scheduleWait

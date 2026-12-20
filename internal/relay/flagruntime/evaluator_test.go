@@ -88,7 +88,13 @@ func TestEvaluator_TrackEventHook(t *testing.T) {
 
 			var events []*exporter.FeatureEvent
 
-			cfg := &flagruntime.EvaluatorConfig{EvaluationContextEnrichment: tt.enrichment}
+			cfg := &flagruntime.EvaluatorConfig{
+				EvaluationContextEnrichment: tt.enrichment,
+				FlagSetEnrichment:           nil,
+				TrackEvent:                  nil,
+				Environment:                 "",
+				DisableSemaphoreMetadata:    false,
+			}
 			if tt.withHook {
 				cfg.TrackEvent = func(event *exporter.FeatureEvent) { events = append(events, event) }
 			}
@@ -158,6 +164,8 @@ func TestEvaluator_PerFlagSetEnrichment(t *testing.T) {
 		EvaluationContextEnrichment: map[string]any{planAttr: freePlan},
 		FlagSetEnrichment:           map[string]map[string]any{proPlan: {planAttr: proPlan}},
 		Environment:                 prodEnv,
+		TrackEvent:                  nil,
+		DisableSemaphoreMetadata:    false,
 	})
 	ctx := ffcontext.NewEvaluationContext("u")
 
@@ -262,6 +270,8 @@ func TestEvaluator_EnrichmentIsCopied(t *testing.T) {
 					EvaluationContextEnrichment: defIn,
 					FlagSetEnrichment:           map[string]map[string]any{namedSet: namedIn},
 					Environment:                 prodEnv,
+					TrackEvent:                  nil,
+					DisableSemaphoreMetadata:    false,
 				})
 
 				named, other := run.FlagSets[namedSet], run.FlagSets["other"]
@@ -477,7 +487,13 @@ func TestEvaluator_ResponseMetadata(t *testing.T) {
 
 			eval := flagruntime.NewEvaluator(
 				newService(t),
-				&flagruntime.EvaluatorConfig{DisableSemaphoreMetadata: tt.disable},
+				&flagruntime.EvaluatorConfig{
+					DisableSemaphoreMetadata:    tt.disable,
+					EvaluationContextEnrichment: nil,
+					FlagSetEnrichment:           nil,
+					TrackEvent:                  nil,
+					Environment:                 "",
+				},
 			)
 
 			assert.Equal(t, tt.wantKeys, eval.ResponseMetadata(&tt.in))

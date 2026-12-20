@@ -925,7 +925,18 @@ func (e *memoryEventStore[T]) periodicCleanQueue() {
 	ticks, stopTicks := poller.NewTicker(e.cleanQueueInterval)
 	defer stopTicks()
 
-	cfg := &poller.Config{Ticks: ticks, Wake: e.stopPeriodicCleaning}
+	cfg := &poller.Config{
+		Ticks:       ticks,
+		Wake:        e.stopPeriodicCleaning,
+		Wait:        nil,
+		Rand:        nil,
+		Backoff:     poller.Backoff{},
+		Interval:    0,
+		Spread:      0,
+		MinWait:     0,
+		StartSpread: 0,
+		Immediate:   false,
+	}
 
 	_ = poller.Run(context.Background(), cfg, func(context.Context) error {
 		select {

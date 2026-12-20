@@ -310,11 +310,16 @@ func TestResolveAdminKeys(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			opts := bootstrap.LoadOptions{LookupEnv: func(name string) (string, bool) {
-				v, ok := env[name]
+			opts := bootstrap.LoadOptions{
+				LookupEnv: func(name string) (string, bool) {
+					v, ok := env[name]
 
-				return v, ok
-			}}
+					return v, ok
+				},
+				ReadFile:           nil,
+				AllowInlineSecrets: false,
+				SkipRelayChecks:    false,
+			}
 
 			cfg, err := bootstrap.Parse([]byte("version: 2\nauth:\n  adminKeys: "+tt.doc+"\n"), nil, opts)
 			require.NoError(t, err)

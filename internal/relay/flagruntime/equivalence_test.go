@@ -290,6 +290,9 @@ func TestEquivalence_EnrichmentAndEnvironment(t *testing.T) {
 			legacy := versionOne(t, path, enrichment, tt.environment, nil)
 			eval := flagruntime.NewEvaluator(newService(t), &flagruntime.EvaluatorConfig{
 				EvaluationContextEnrichment: enrichment, Environment: tt.environment,
+				FlagSetEnrichment:        nil,
+				TrackEvent:               nil,
+				DisableSemaphoreMetadata: false,
 			})
 
 			for _, name := range flagNamesOf(t, data, formatOf(path)) {
@@ -328,7 +331,13 @@ func TestEquivalence_EnrichmentWinsOverTheRequest(t *testing.T) {
 	legacy := versionOne(t, path, enrichment, "", nil)
 	eval := flagruntime.NewEvaluator(
 		newService(t),
-		&flagruntime.EvaluatorConfig{EvaluationContextEnrichment: enrichment},
+		&flagruntime.EvaluatorConfig{
+			EvaluationContextEnrichment: enrichment,
+			FlagSetEnrichment:           nil,
+			TrackEvent:                  nil,
+			Environment:                 "",
+			DisableSemaphoreMetadata:    false,
+		},
 	)
 
 	ctx := ffcontext.NewEvaluationContext("user")
@@ -373,6 +382,9 @@ func TestEquivalence_TrackedEvents(t *testing.T) {
 			eval := flagruntime.NewEvaluator(newService(t), &flagruntime.EvaluatorConfig{
 				EvaluationContextEnrichment: tt.enrichment,
 				TrackEvent:                  func(event *exporter.FeatureEvent) { got = append(got, event) },
+				FlagSetEnrichment:           nil,
+				Environment:                 "",
+				DisableSemaphoreMetadata:    false,
 			})
 
 			for _, name := range flagNamesOf(t, data, formatOf(path)) {
