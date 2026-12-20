@@ -49,9 +49,9 @@ func TestReply(t *testing.T) {
 	reply := (*valkey.ValkeyError)(&valkey.ValkeyMessage{})
 
 	tests := []struct {
+		wantReply *valkey.ValkeyError
 		err       error
 		name      string
-		wantReply *valkey.ValkeyError
 	}{
 		{name: "bare nil reply", err: valkey.Nil},
 		{name: "wrapped nil reply", err: fmt.Errorf("x: %w", valkey.Nil)},

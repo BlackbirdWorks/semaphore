@@ -10,6 +10,8 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 )
 
+const saslVersionPath = "exporters.e.kafka.net.sasl.version"
+
 const kafkaHead = "version: 2\nexporters:\n  e:\n    kind: kafka\n    kafka:\n      topic: t\n" +
 	"      addresses: [\"h:9092\"]\n"
 
@@ -74,19 +76,19 @@ func TestKafkaSettings(t *testing.T) {
 			name:     "sasl version 2",
 			extra:    "      net: {sasl: {version: 2}}\n",
 			wantErr:  bootstrap.ErrInvalidValue,
-			wantPath: "exporters.e.kafka.net.sasl.version",
+			wantPath: saslVersionPath,
 		},
 		{
 			name:     "a negative sasl version",
 			extra:    "      net: {sasl: {version: -1}}\n",
 			wantErr:  bootstrap.ErrInvalidValue,
-			wantPath: "exporters.e.kafka.net.sasl.version",
+			wantPath: saslVersionPath,
 		},
 		{
 			name:     "a large sasl version",
 			extra:    "      net: {sasl: {version: 40000}}\n",
 			wantErr:  bootstrap.ErrInvalidValue,
-			wantPath: "exporters.e.kafka.net.sasl.version",
+			wantPath: saslVersionPath,
 		},
 		{
 			name:     "an inline password",
