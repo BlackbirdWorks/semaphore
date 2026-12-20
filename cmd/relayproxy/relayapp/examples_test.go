@@ -30,7 +30,9 @@ func TestDocumentedFullExamplesLoad(t *testing.T) {
 		wantMaxStreams  int
 	}{
 		{
-			page: "docs/userguide/reference/minio-retriever.md", wantBucket: "my-featureflag-bucket", wantPathStyle: true,
+			page:           "docs/userguide/reference/minio-retriever.md",
+			wantBucket:     "my-featureflag-bucket",
+			wantPathStyle:  true,
 			wantMaxStreams: bootstrap.DefaultMaxStreams,
 		},
 		{

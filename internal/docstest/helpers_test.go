@@ -18,7 +18,8 @@ import (
 )
 
 const (
-	docsRoot    = "../../docs"
+	docsRoot = "../../docs"
+
 	// guideGettingPage and guideGettingFilePage are the quick starts of the user guide.
 	guideGettingPage     = docsRoot + "/userguide/relay-proxy/getting-started-s3.md"
 	guideGettingFilePage = docsRoot + "/userguide/relay-proxy/getting-started.md"

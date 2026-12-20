@@ -244,33 +244,3 @@ func indentedYAMLBlocks(page string) []string {
 
 	return blocks
 }
-
-// checkMigrationPage asserts that the page has one valid flag file and one flag set file with the given key.
-func checkMigrationPage(t *testing.T, page, apiKey string) {
-	t.Helper()
-
-	var flagFiles, flagSets int
-
-	for _, block := range fences(t, page) {
-		switch {
-		case block.marker == "flags":
-			flagFiles++
-
-			flags, _, err := flagspec.UnmarshalFlags([]byte(block.body), flagspec.FormatYAML)
-			require.NoError(t, err)
-			require.NoError(t, flagspec.ValidateFlags(flags))
-
-		case block.lang == langYAML && strings.HasPrefix(block.body, "apiKeys:"):
-			flagSets++
-
-			set, err := flagsource.DecodeSetFile([]byte(block.body))
-			require.NoError(t, err)
-			assert.Equal(t, []string{apiKey}, set.APIKeys)
-			require.Len(t, set.Flags, 1)
-			assert.Equal(t, "flags/flags.yaml", set.Flags[0].Key)
-		}
-	}
-
-	assert.Equal(t, 1, flagFiles)
-	assert.Equal(t, 1, flagSets)
-}

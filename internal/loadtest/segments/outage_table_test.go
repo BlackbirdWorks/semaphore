@@ -13,7 +13,8 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The rows of the outage table of docs/userguide/reference/segments-store-setup.md ("What happens when the store is down"),
+// The rows of the outage table of docs/userguide/reference/segments-store-setup.md
+// ("What happens when the store is down"),
 // each by the start of its first column. The chaos tests name the row that every assertion checks, and
 // TestOutageTable_EveryRowIsClaimed fails when the table gains, loses or renames a row, so the page and the
 // behaviour cannot drift apart without a test noticing.
@@ -136,7 +137,9 @@ func TestOutageTable_ClaimedTestsExist(t *testing.T) {
 func docRows(t *testing.T) []string {
 	t.Helper()
 
-	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "docs", "userguide", "reference", "segments-store-setup.md"))
+	raw, err := os.ReadFile(
+		filepath.Join("..", "..", "..", "docs", "userguide", "reference", "segments-store-setup.md"),
+	)
 	require.NoError(t, err)
 
 	_, after, found := strings.Cut(string(raw), outageTableTitle)
