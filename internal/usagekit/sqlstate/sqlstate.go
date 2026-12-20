@@ -9,8 +9,7 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/jackc/pgx/v5/pgconn"
-
+	"github.com/blackbirdworks/semaphore/pkgs/pgerr"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
@@ -31,23 +30,23 @@ func Reduce(err error) error {
 		return context.DeadlineExceeded
 	}
 
-	server, replied := errors.AsType[*pgconn.PgError](err)
+	code, replied := pgerr.Code(err)
 	if !replied {
 		return store.ErrUnavailable
 	}
 
-	if !validCode(server.Code) {
+	if !validCode(code) {
 		return store.ErrUnexpectedReply
 	}
 
-	return fmt.Errorf("reply of the store: %w", store.Replied(server.Code)) // the text is that of the reply error
+	return fmt.Errorf("reply of the store: %w", store.Replied(code)) // the text is that of the reply error
 }
 
 // IsUndefinedTable reports whether the error is the answer of the server for a table that does not exist.
 func IsUndefinedTable(err error) bool {
-	server, replied := errors.AsType[*pgconn.PgError](err)
+	code, replied := pgerr.Code(err)
 
-	return replied && server.Code == undefinedTable
+	return replied && code == undefinedTable
 }
 
 // validCode reports whether code is five characters of 0-9 and A-Z, as the standard writes a SQLSTATE.

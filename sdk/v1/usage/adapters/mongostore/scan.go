@@ -78,13 +78,13 @@ func (s *Store) scanFilter(flagSet string, before, afterAt int64, afterKey strin
 // and the _id is unique for the flag set and the flag.
 // The $cond keeps the object conversion away from an _id that is not a document.
 func lastShape(flagSet string) bson.D {
-	key := mongoschema.LastKey("", "")
+	key := mongoschema.LastKeyFields()
 	pair := func(name string, value any) bson.D {
 		return bson.D{{Key: "k", Value: name}, {Key: "v", Value: value}}
 	}
 	fields := bson.A{
-		pair(key[0].Key, bson.D{{Key: "$literal", Value: flagSet}}),
-		pair(key[1].Key, "$"+mongoschema.PathFlag),
+		pair(key[0], bson.D{{Key: "$literal", Value: flagSet}}),
+		pair(key[1], "$"+mongoschema.PathFlag),
 	}
 	exact := bson.D{{Key: opEqual, Value: bson.A{bson.D{{Key: "$objectToArray", Value: "$_id"}}, fields}}}
 	// a number, and then: a double is whole and within 2^53 (the client reads no other), any other number is read as

@@ -395,8 +395,7 @@ linters:
             - "${base-path}/sdk/v1/usage/store/**"
             - "${base-path}/sdk/v1/usage/retentions/**"
             # The relay HTTP side and the support packages that several adapters share are in this rule too (they hand a
-            # client library type to nobody). internal/usagekit/mongoschema and sqlstate are not: they import the MongoDB
-            # and pgx drivers (see the pull request, "Open").
+            # client library type to nobody). The driver types they need to read are behind pkgs/mongoerr and pkgs/pgerr.
             - "${base-path}/internal/relay/handler/**"
             - "${base-path}/internal/relay/api/**"
             - "${base-path}/internal/relay/tlscert/**"
@@ -406,6 +405,8 @@ linters:
             - "${base-path}/exporter/filebatch/**"
             - "${base-path}/internal/usagekit/dynamoschema/**"
             - "${base-path}/internal/usagekit/layout/**"
+            - "${base-path}/internal/usagekit/mongoschema/**"
+            - "${base-path}/internal/usagekit/sqlstate/**"
             - "${base-path}/internal/relay/requestlog/**"
             - "${base-path}/internal/connection/internal/**"
             - "${base-path}/internal/relay/flagsource/objectstore/storekit/**"
