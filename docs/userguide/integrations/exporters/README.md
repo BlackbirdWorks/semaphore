@@ -66,7 +66,7 @@ exporters:
 | `maxEventInMemory` | integer | `100000` | Events that wait in memory before a send starts |
 | `maxBytes` | size | `8MiB` | Size of waiting events that starts a flush. Twice this size is the most the exporter keeps queued: events past it are dropped and counted with the reason `overflow`. The size of an event is an estimate (the length of its strings plus a constant), not its encoded size. The most you can set is `1GiB` |
 | `overflowPolicy` | string | `dropNewest` | What a full queue does: `dropNewest`, `dropOldest` or `block` |
-| `blockTimeout` | duration | `50ms` | With `block`: the longest an event waits for room, in the queue and in the event store together, from when it is offered; no event is dropped before it, at most `10s` |
+| `blockTimeout` | duration | `50ms` | With `block`: an event is never dropped for lack of room before this time has passed since IT was offered (queue and event store together); on shutdown or reload the rest is offered once and counted; at most `10s` |
 | `drainTimeout` | duration | `10s` | The longest the last send takes when the exporter stops, at most `10m` |
 | `retry.maxAttempts` | integer | `5` | Tries of one batch, the first included; 1 to 20 |
 | `retry.initialBackoff` | duration | `200ms` | Wait before the second try; it doubles |

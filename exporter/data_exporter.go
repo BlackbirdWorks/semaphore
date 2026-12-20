@@ -57,16 +57,30 @@ type Config struct {
 }
 
 // HandoffWait is the wait of a hand-off (QueueEvents) that finds the store full, for an owner that promises not to
-// drop before its own deadline (the block overflow policy of the relay).
+// drop an event before its own deadline: the block overflow policy of the relay. It is public only because the relay
+// lives in another package: the owner gives it to the engine manager (the one implementation) through its
+// SetHandoffWait method, which is not part of [Manager]; no other code builds one, and [Config] does not take it.
 type HandoffWait struct {
-	// Begin is called once for each QueueEvents. It returns the function that starts the budget timer, called only
-	// when the store is full (it returns the channel that delivers when the budget of the events ends), and the
-	// channel that is closed when the owner stops (the wait ends at once and what is left is offered to the store
-	// with its drop policy).
-	Begin func() (budget func() <-chan time.Time, abort <-chan struct{})
-	// Dropped is called with the number of events that did not fit when the budget ended: they are not added to the
-	// store and the manager does not count them as its own drops.
-	Dropped func(count int)
+	// Begin is called once for each QueueEvents, in the goroutine of the caller.
+	Begin func() HandoffBudget
+	// Dropped is called with the number of events whose own deadline passed before the store had room: they are
+	// not added to the store and the manager does not count them as its own drops.
+	Dropped func(count uint64)
+}
+
+// HandoffBudget is what one QueueEvents may wait for.
+type HandoffBudget struct {
+	// Now is the clock the deadlines are measured on, and After the timer on that clock.
+	Now   func() time.Time
+	After func(time.Duration) <-chan time.Time
+	// Abort is closed when the owner stops: the wait ends at once and what is left is offered to the store with
+	// its drop policy.
+	Abort <-chan struct{}
+	// Deadlines holds the time the budget of each event of the call ends, in the order of the events. The manager
+	// may shorten and reorder it, as it drops events: the owner treats it as scratch space of the call. A budget
+	// whose Deadlines do not match the events one for one makes the manager not wait (what does not fit is
+	// offered to the store with its drop policy at once).
+	Deadlines []time.Time
 }
 
 // MinFlushDeadline is the shortest deadline of a flush: a send that needs a few seconds (a large batch to a slow

@@ -264,9 +264,9 @@ func NewManager[T ExportableEvent](exporters []Config,
 	return mgr
 }
 
-// SetHandoffWait makes QueueEvents wait for room in the store until the budget of [HandoffWait] ends, instead of the
-// short flush wait budget, and drop nothing before. It is called once, before Start; a manager of several exporters
-// waits for all of them.
+// SetHandoffWait makes QueueEvents wait for room in the store until the deadline of each event ([HandoffWait]),
+// instead of the short flush wait budget, and drop nothing before. It is called once, before Start; a manager of
+// several exporters waits for all of them.
 func (m *exportManager[T]) SetHandoffWait(wait *HandoffWait) {
 	m.handoff = wait
 
@@ -442,16 +442,28 @@ func (m *exportManager[T]) addEventsWaiting(
 	}
 }
 
-// addEventsUntilBudget is addEventsWaiting for a hand-off with its own budget (see [HandoffWait]): what does not
-// fit waits for room, woken by the end of any flush, until the budget ends, the owner stops or the manager stops.
-// Nothing is dropped before the budget ends; then what is left is counted by the owner (budget) or offered to the
-// store with its drop policy (stop).
+// addEventsUntilBudget is addEventsWaiting for a hand-off with a budget of its own for each event (see
+// [HandoffWait]): what does not fit waits for room, woken by the end of any flush, until the deadline of each
+// event, the stop of the owner or the stop of the manager. The events are admitted in the order they were offered;
+// an event whose own deadline passed without room is counted by the owner and the others keep waiting, each until
+// its own deadline. When the owner or the manager stops, what is left is offered to the store with its drop policy.
+//
+// The slice of the events is reordered in place (the events that are given up are taken out of it).
 func (m *exportManager[T]) addEventsUntilBudget(store EventStore[T], events []T) {
-	startBudget, abort := m.handoff.Begin()
+	budget := m.handoff.Begin()
+	if len(budget.Deadlines) != len(events) {
+		// no deadlines to keep: nothing is waited for beyond the flush wait budget
+		m.addEventsWaiting(store, events)
 
-	var budget <-chan time.Time
+		return
+	}
 
-	rest := events
+	rest, deadlines := events, budget.Deadlines
+
+	var (
+		timer <-chan time.Time
+		armed time.Time
+	)
 
 	for len(rest) > 0 {
 		// taken before the attempt: a flush that ends after the attempt wakes the wait below
@@ -460,7 +472,7 @@ func (m *exportManager[T]) addEventsUntilBudget(store EventStore[T], events []T)
 		m.flushEndedMu.Unlock()
 
 		added := store.AddWhileRoom(rest)
-		rest = rest[added:]
+		rest, deadlines = rest[added:], deadlines[added:]
 
 		m.triggerFlushes(store, true)
 
@@ -472,23 +484,23 @@ func (m *exportManager[T]) addEventsUntilBudget(store EventStore[T], events []T)
 			continue
 		}
 
-		if budget == nil {
-			budget = startBudget()
+		// no room even now: what has used its budget is given up, the rest keeps waiting
+		rest, deadlines = m.giveUpExpired(rest, deadlines, budget.Now())
+		if len(rest) == 0 {
+			return
+		}
+
+		// one timer for the next deadline, kept while that deadline stays the same
+		if next := slices.MinFunc(deadlines, time.Time.Compare); timer == nil || !next.Equal(armed) {
+			armed = next
+			timer = budget.After(max(next.Sub(budget.Now()), 0))
 		}
 
 		select {
 		case <-ended:
-		case <-budget:
-			// a flush that ended with the budget made room: use it before giving up
-			rest = rest[store.AddWhileRoom(rest):]
-			m.triggerFlushes(store, true)
-
-			if len(rest) > 0 {
-				m.handoff.Dropped(len(rest))
-			}
-
-			return
-		case <-abort:
+		case <-timer:
+			timer = nil
+		case <-budget.Abort:
 			m.addAll(store, rest)
 			m.triggerFlushes(store, true)
 
@@ -500,6 +512,26 @@ func (m *exportManager[T]) addEventsUntilBudget(store EventStore[T], events []T)
 			return
 		}
 	}
+}
+
+// giveUpExpired takes the events whose deadline has passed out of rest (and their deadlines out of deadlines), keeps
+// the order of the others and tells the owner how many it gave up.
+func (m *exportManager[T]) giveUpExpired(rest []T, deadlines []time.Time, now time.Time) ([]T, []time.Time) {
+	kept := 0
+
+	for i := range rest {
+		if deadlines[i].After(now) {
+			rest[kept], deadlines[kept] = rest[i], deadlines[i]
+			kept++
+		}
+	}
+
+	if given := len(rest) - kept; given > 0 {
+		clear(rest[kept:])
+		m.handoff.Dropped(uint64(given))
+	}
+
+	return rest[:kept], deadlines[:kept]
 }
 
 // waitForRoom waits for the end of the running flush of the consumer with the most pending events.

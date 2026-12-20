@@ -85,7 +85,7 @@ func TestDispatcher_BlockWaitsForRoomInTheStore(t *testing.T) {
 			held := &gatedExporter{gate: gate, entered: make(chan struct{})}
 
 			disp := newDispatcher(t, &events.DispatcherConfig{
-				BatchSize: 1, HandoffSize: 16, After: tim.after, Now: tim.now, NewManager: shortWaitManager,
+				BatchSize: 8, HandoffSize: 16, After: tim.after, Now: tim.now, NewManager: shortWaitManager,
 			})
 			require.NoError(t, disp.Start(context.Background()))
 
@@ -185,7 +185,7 @@ func TestDispatcher_BlockSlowExporterDelaysOnlyItself(t *testing.T) {
 	healthy := &nopExporter{}
 
 	disp := newDispatcher(t, &events.DispatcherConfig{
-		BatchSize: 1, HandoffSize: 16, After: tim.after, Now: tim.now, NewManager: shortWaitManager,
+		BatchSize: 8, HandoffSize: 16, After: tim.after, Now: tim.now, NewManager: shortWaitManager,
 	})
 	require.NoError(t, disp.Start(context.Background()))
 

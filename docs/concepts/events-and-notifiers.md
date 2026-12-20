@@ -70,10 +70,10 @@ A slow exporter fills its own queue and loses its own events. It never slows eva
 
 `block` waits only inside the exporter: an evaluation request never waits.
 
-With `block`, an event is not dropped before `blockTimeout` has passed since it was offered to the exporter:
+With `block`, an event is never dropped for lack of room before `blockTimeout` has passed since *it* was offered to the exporter, also when it travels in a batch with older events (each event has its own deadline):
 - The one budget covers both places where the event can find no room: the queue of the exporter and its event store.
 - An event that finds the store full waits there for the next flush to make room, and is dropped (`block_timeout`) only when the budget ends.
-- A stop, a reload or a shutdown ends the wait at once; the event is then offered to the store as it is, and dropped (`overflow`) if there is still no room.
+- On shutdown or reload the wait ends at once; the rest is offered once to the store as it is, and dropped (`overflow`) if there is still no room.
 - Each exporter waits on its own. A slow exporter delays only its own events, and an exporter with room loses nothing because of it.
 
 `queued` (also `semaphore_exporter_queued_events`) is every event the relay still owes the exporter: handed to it,

@@ -255,9 +255,14 @@ func (d *Dispatcher) launch(ctx context.Context, def *ExporterDef) *managed {
 	var link waitLink
 
 	mgr := d.cfg.NewManager(def.Name, mgrCfg, d.cfg.Logger.With(slog.String("exporter", def.Name)))
-	if waiter, ok := mgr.(interface{ SetHandoffWait(*exporter.HandoffWait) }); ok &&
-		def.Pipeline.policy() == bootstrap.OverflowBlock {
-		waiter.SetHandoffWait(&exporter.HandoffWait{Begin: link.begin, Dropped: link.dropped})
+	if def.Pipeline.policy() == bootstrap.OverflowBlock {
+		if waiter, ok := mgr.(interface{ SetHandoffWait(*exporter.HandoffWait) }); ok {
+			waiter.SetHandoffWait(&exporter.HandoffWait{Begin: link.begin, Dropped: link.dropped})
+		} else {
+			// a manager of another kind (a test double) cannot wait: the full store drops, whatever the policy says
+			d.cfg.Logger.LogAttrs(ctx, slog.LevelWarn, "the manager of the exporter cannot wait for room, "+
+				"overflowPolicy block drops when its store is full", slog.String("exporter", def.Name))
+		}
 	}
 
 	mgr.Start()

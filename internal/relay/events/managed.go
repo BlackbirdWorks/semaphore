@@ -46,12 +46,13 @@ type managed struct {
 	in       chan Event
 	queue    func([]Event)
 	consumed chan struct{}
-	// until is the block deadline of the batch the hand-off goroutine is queueing (block policy only).
-	until    atomic.Pointer[time.Time]
-	def      ExporterDef
-	pipe     Pipeline
-	blockers sync.WaitGroup
-	queued   atomic.Int64
+	// deadlines are the block deadlines of the events of the batch the hand-off goroutine is queueing, one for each
+	// event (block policy only); the manager reads and shortens them in the same goroutine.
+	deadlines []time.Time
+	def       ExporterDef
+	pipe      Pipeline
+	blockers  sync.WaitGroup
+	queued    atomic.Int64
 	// mgrFinal is the number of events the manager dropped, once it stopped.
 	mgrFinal atomic.Uint64
 	// undelivered is the number of events the instance could not deliver, known once it finished.
@@ -61,7 +62,7 @@ type managed struct {
 	batch int
 	// timedOut is the number of events of that batch the manager gave up at the deadline; only the hand-off
 	// goroutine reads and writes it (the manager calls back from QueueEvents, in that goroutine).
-	timedOut  int
+	timedOut  uint64
 	closeOnce sync.Once
 	state     atomic.Int32
 	// eventType is the one type of events the exporter takes.
@@ -157,14 +158,14 @@ func (m *managed) run(ctx context.Context) {
 		batch = m.fill(batch)
 
 		if m.blocking {
-			m.until.Store(unstamp(batch))
+			m.deadlines = unstamp(batch, m.deadlines[:0])
 			m.timedOut = 0
 		}
 
 		// counted once the manager returned: the events are in its store or counted as dropped by it (or, for the block
 		// policy, as a block timeout)
 		if m.queueGuarded(ctx, batch) {
-			m.instance.taken.Add(uint64(max(len(batch)-m.timedOut, 0)))
+			m.instance.taken.Add(uint64(len(batch)) - m.timedOut)
 		}
 
 		// the batch lives as long as the hand-off: it must not hold the events that it passed on
@@ -181,7 +182,7 @@ func (m *managed) queueGuarded(ctx context.Context, batch []Event) bool {
 		return true
 	}
 
-	lost := uint64(max(len(batch)-m.timedOut, 0))
+	lost := uint64(len(batch)) - m.timedOut
 
 	m.instance.handoff.Add(lost)
 	m.name.stats.handoff.Add(lost)
@@ -217,51 +218,47 @@ func (m *managed) tryHandOff(event Event, until time.Time) bool {
 	}
 }
 
-// unstamp takes the stamps off the batch, in place, and returns the earliest deadline of its events.
-func unstamp(batch []Event) *time.Time {
-	var first time.Time
-
+// unstamp takes the stamps off the batch, in place, and appends the deadline of each event to deadlines: the one it
+// was offered with (a zero time for an event that carries none, which is then already late).
+func unstamp(batch []Event, deadlines []time.Time) []time.Time {
 	for i, event := range batch {
-		if st, ok := event.(*stamped); ok {
-			batch[i] = st.Event
+		var until time.Time
 
-			if first.IsZero() || st.until.Before(first) {
-				first = st.until
-			}
+		if st, ok := event.(*stamped); ok {
+			batch[i], until = st.Event, st.until
 		}
+
+		deadlines = append(deadlines, until)
 	}
 
-	return &first
+	return deadlines
 }
 
-// beginWait is the start of the wait of the manager for room in its store (see [exporter.HandoffWait]): the time
-// left of the block timeout of the batch, counted from when its first event was offered (the one budget of the queue
-// and the store), and the end of the instance.
-func (m *managed) beginWait() (func() <-chan time.Time, <-chan struct{}) {
-	until := m.until.Load()
-
-	return func() <-chan time.Time {
-		remaining := until.Sub(m.now())
-		if remaining <= 0 {
-			expired := make(chan time.Time)
-			close(expired)
-
-			return expired
-		}
-
-		return m.after(remaining)
-	}, m.retired
+// beginWait is the start of the wait of the manager for room in its store (see [exporter.HandoffWait]): the deadline of
+// each event of the batch, counted from when that event was offered (the one budget of the queue and the store), the
+// clock and the end of the instance.
+func (m *managed) beginWait() exporter.HandoffBudget {
+	return exporter.HandoffBudget{Deadlines: m.deadlines, Now: m.now, After: m.afterOrNow, Abort: m.retired}
 }
 
-// waitDropped counts the events the manager gave up at the block deadline, as block timeouts like the ones of the
+// afterOrNow is the timer of the instance, or a channel that delivers at once for a wait that is over.
+func (m *managed) afterOrNow(wait time.Duration) <-chan time.Time {
+	if wait <= 0 {
+		over := make(chan time.Time)
+		close(over)
+
+		return over
+	}
+
+	return m.after(wait)
+}
+
+// waitDropped counts the events the manager gave up at their block deadline, as block timeouts like the ones of the
 // hand-off queue.
-func (m *managed) waitDropped(count int) {
-	count = max(count, 0)
-	blocked := uint64(count)
-
+func (m *managed) waitDropped(count uint64) {
 	m.timedOut += count
-	m.instance.blocked.Add(blocked)
-	m.name.stats.blocked.Add(blocked)
+	m.instance.blocked.Add(count)
+	m.name.stats.blocked.Add(count)
 }
 
 // fill appends the events that are already waiting, up to the batch size.
@@ -708,16 +705,16 @@ func (m *managed) release(ctx context.Context) {
 // waitLink hands the wait of a manager to its instance, which is built after the manager.
 type waitLink struct{ inst atomic.Pointer[managed] }
 
-func (l *waitLink) begin() (func() <-chan time.Time, <-chan struct{}) {
+func (l *waitLink) begin() exporter.HandoffBudget {
 	if inst := l.inst.Load(); inst != nil {
 		return inst.beginWait()
 	}
 
-	// no instance yet: nothing was offered, nothing waits
-	return func() <-chan time.Time { return nil }, nil
+	// no instance yet: nothing was offered; a budget without deadlines makes the manager not wait
+	return exporter.HandoffBudget{}
 }
 
-func (l *waitLink) dropped(count int) {
+func (l *waitLink) dropped(count uint64) {
 	if inst := l.inst.Load(); inst != nil {
 		inst.waitDropped(count)
 	}
