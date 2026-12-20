@@ -45,7 +45,7 @@ var _ service.FlagSetResolver = (*Resolver)(nil)
 
 // FlagSet returns the flag set of the key.
 //
-//nolint:ireturn // the seam of the HTTP layer
+//nolint:ireturn // implements service.FlagSetResolver
 func (r *Resolver) FlagSet(key string) (service.FlagSet, error) {
 	r.mu.Lock()
 	if r.lookups == nil {

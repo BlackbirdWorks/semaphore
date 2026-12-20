@@ -301,7 +301,7 @@ func (f *FlagSets) WithLookupHook(hook func(apiKey string) error) *FlagSets {
 
 // FlagSet returns the flag set of the key.
 //
-//nolint:ireturn // the seam of the HTTP layer
+//nolint:ireturn // implements service.FlagSetResolver
 func (f *FlagSets) FlagSet(apiKey string) (service.FlagSet, error) {
 	if f.hook != nil {
 		err := f.hook(apiKey)

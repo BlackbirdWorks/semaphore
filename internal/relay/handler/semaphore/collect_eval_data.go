@@ -76,6 +76,19 @@ type CollectEvalDataOutput struct {
 	Body model.CollectEvalDataResponse
 }
 
+// bindFailure is the error of a body that cannot be bound. The text of the answer is the one of the decoder: the
+// library words an error of its own types as it is, and puts the Go type and the path before the others. A decode error
+// that the body itself returns (a syntax fault) gives the error of the decoder back, without that wording; one that the
+// element loop wrapped keeps the whole text.
+func bindFailure(bindErr error) error {
+	if failure, ok := errors.AsType[*decodeError](bindErr); ok {
+		bindErr = helper.WrapHTTPError(http.StatusBadRequest, failure.cause)
+	}
+
+	return fmt.Errorf("binding the evaluation data: %w", helper.WrapHTTPErrorMessage(
+		http.StatusBadRequest, "collectEvalData: invalid input data", bindErr))
+}
+
 // Handle is the entry point for the data/collector endpoint.
 func (h *CollectEvalData) Handle(ctx context.Context, input *CollectEvalDataInput) (*CollectEvalDataOutput, error) {
 	ctx, span := h.tracing.Tracer().Start(ctx, "collectEventData")
@@ -90,8 +103,7 @@ func (h *CollectEvalData) Handle(ctx context.Context, input *CollectEvalDataInpu
 				http.StatusRequestEntityTooLarge, "collectEvalData: "+tooMany.Error()))
 		}
 
-		return nil, fmt.Errorf("binding the evaluation data: %w", helper.WrapHTTPErrorMessage(
-			http.StatusBadRequest, "collectEvalData: invalid input data", bindErr))
+		return nil, bindFailure(bindErr)
 	}
 
 	events, meta := decoded.Events.items, decoded.Meta

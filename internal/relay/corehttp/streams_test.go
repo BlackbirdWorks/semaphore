@@ -10,7 +10,6 @@ import (
 	"maps"
 	"net/http"
 	"net/http/httptest"
-	"runtime"
 	"runtime/pprof"
 	"slices"
 	"strings"
@@ -179,42 +178,38 @@ func recv[T any](t *testing.T, ch <-chan T, what string) T {
 	return zero
 }
 
-// labelled returns the goroutines that carry the label value, settled: a worker that ended may need a few yields.
+// labelled returns the goroutines that carry the label value right now.
 func labelled(value string) []string {
 	var left []string
 
-	for range 500 {
-		left = left[:0]
+	var profile bytes.Buffer
 
-		var profile bytes.Buffer
+	_ = pprof.Lookup("goroutine").WriteTo(&profile, 1)
 
-		_ = pprof.Lookup("goroutine").WriteTo(&profile, 1)
-
-		for group := range strings.SplitSeq(profile.String(), "\n\n") {
-			for line := range strings.SplitSeq(group, "\n") {
-				raw, found := strings.CutPrefix(line, "# labels: ")
-				if !found {
-					continue
-				}
-
-				var labels map[string]string
-				if jsonv2.Unmarshal([]byte(raw), &labels, jsonkit.Lenient()) == nil &&
-					strings.HasPrefix(labels[labelKey], value) {
-					left = append(left, group)
-				}
+	for group := range strings.SplitSeq(profile.String(), "\n\n") {
+		for line := range strings.SplitSeq(group, "\n") {
+			raw, found := strings.CutPrefix(line, "# labels: ")
+			if !found {
+				continue
 			}
-		}
 
-		if len(left) == 0 {
-			return nil
-		}
-
-		for range 200 {
-			runtime.Gosched()
+			var labels map[string]string
+			if jsonv2.Unmarshal([]byte(raw), &labels, jsonkit.Lenient()) == nil &&
+				strings.HasPrefix(labels[labelKey], value) {
+				left = append(left, group)
+			}
 		}
 	}
 
 	return left
+}
+
+// assertNoLabelled waits, bounded, for the last goroutine of the label to end: a worker whose Close was cut short
+// ends a moment after the signal that the test waited for.
+func assertNoLabelled(t *testing.T, value, msg string) {
+	t.Helper()
+
+	assert.Eventually(t, func() bool { return len(labelled(value)) == 0 }, waitBound, time.Millisecond, msg)
 }
 
 func TestStreams_SlowWebsocketDoesNotBlock(t *testing.T) {
@@ -251,7 +246,7 @@ func TestStreams_SlowWebsocketDoesNotBlock(t *testing.T) {
 	socket.open()
 	recv(t, socket.closed, "the websocket service to be closed")
 	recv(t, sse.closed, "the SSE service to be closed")
-	assert.Empty(t, labelled(label), "no worker goroutine is left")
+	assertNoLabelled(t, label, "no worker goroutine is left")
 }
 
 func TestStreams_CloseWhenIdle(t *testing.T) {
