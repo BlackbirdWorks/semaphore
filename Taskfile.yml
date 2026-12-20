@@ -478,8 +478,10 @@ tasks:
             (cd "$module" && GOWORK="{{.GOWORK_VAL}}" {{.GOCMD}} vet -vettool="$mulint" -tags="$tags" ./...) || rc=1
           done
         done
-        echo "→ Linting ./ (GOOS=windows)"
-        GOOS=windows "{{.ROOT_DIR}}/bin/golangci-lint" run --timeout=10m --config "{{.ROOT_DIR}}/.golangci.yml" ./... || rc=1
+        for module in {{.ALL_GO_MOD_DIRS}}; do
+          echo "→ Linting $module (GOOS=windows)"
+          (cd "$module" && GOOS=windows "{{.ROOT_DIR}}/bin/golangci-lint" run --timeout=10m --config "{{.ROOT_DIR}}/.golangci.yml" ./...) || rc=1
+        done
         exit "$rc"
 
   # A new build tag must be added to GO_TAG_SETS (then task lint, vet and fix-check cover its files), or it is not a

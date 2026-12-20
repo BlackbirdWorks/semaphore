@@ -164,7 +164,9 @@ func mergeCoverage(from, parent string) error {
 	return nil
 }
 
-// command is a command that starts the executable at path exe, which the caller names.
+// command is a command that starts the executable at path exe. exe is only the path of the running test binary
+// ("/proc/self/exe" or [os.Executable]), never input from outside. The helper exists because gosec G204 flags a command
+// name that is not a constant at the call, and this value is not attacker-controlled.
 func command(ctx context.Context, exe string) *exec.Cmd {
 	return exec.CommandContext(ctx, exe)
 }
