@@ -504,13 +504,15 @@ func describePipeline(root *jsonschema.Schema) {
 
 	describe("Exporter", "overflowPolicy",
 		"What a full queue of the exporter does: dropNewest drops the new event, dropOldest drops the oldest queued "+
-			"one, block waits up to blockTimeout for room and then drops the new event. An empty value is the default.",
+			"one, block waits up to blockTimeout for room (in the queue and in the event store) and then drops the new event. "+
+			"An empty value is the default.",
 		[]any{OverflowDropNewest, OverflowDropOldest, OverflowBlock, ""}, OverflowDropNewest)
 	describe(
 		"Exporter",
 		"blockTimeout",
-		"With overflowPolicy block: the longest wait for room in the queue of the exporter before the event is dropped. "+
-			"At most 10s.",
+		"With overflowPolicy block: an event is never dropped for lack of room before blockTimeout has passed since IT "+
+			"was offered to the exporter; the wait covers the queue of the exporter and its event store together. On "+
+			"shutdown or reload the rest is offered once and counted. At most 10s.",
 		nil,
 		Duration(DefaultBlockTimeout).String(),
 	)

@@ -870,7 +870,7 @@ The pipeline settings of an exporter (see [Events and notifiers](../concepts/eve
 | Key | Type | Default | Notes |
 |---|---|---|---|
 | `overflowPolicy` | string | `dropNewest` | `dropNewest`, `dropOldest`, `block`: what a full queue of the exporter does |
-| `blockTimeout` | duration | `50ms` | at most `10s`; the longest wait of `block` for room, then the event is dropped |
+| `blockTimeout` | duration | `50ms` | at most `10s`; an event is never dropped for lack of room before this time has passed since it was offered (queue and event store together); on shutdown or reload the rest is offered once and counted |
 | `maxBytes` | size | none | at most `1GiB`, for example `1MiB`; a batch is cut at that size, an event larger than it goes alone |
 | `drainTimeout` | duration | `10s` | at most `10m`; the flush deadline when the exporter is removed, changed or the relay shuts down |
 | `retry.maxAttempts` | integer | `5` | 1 to 20, the first attempt included; `1` means no retry |
