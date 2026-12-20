@@ -67,7 +67,7 @@ func (m *mockFlagsetManagerSSE) FlagSetName(key string) (string, error) {
 
 func (m *mockFlagsetManagerSSE) IsDefaultFlagSet() bool { return m.isDefault }
 
-//nolint:ireturn // the seam of the HTTP layer: the core adapter and the engine clients of the tests are implementations
+//nolint:ireturn // implements service.FlagSetResolver
 func (*mockFlagsetManagerSSE) FlagSet(_ string) (service.FlagSet, error) {
 	return nil, assert.AnError
 }

@@ -16,6 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
+	"github.com/blackbirdworks/semaphore/pkgs/poller"
 )
 
 // SSEService is the service interface that handles SSE connections.
@@ -73,17 +74,16 @@ type streamKey struct {
 // client to fetch again, so no change is lost), and an event is never written after a newer one. A publication
 // never waits for a client.
 type SSEBroker struct {
-	log           *slog.Logger
-	jitter        func() float64
-	anonymous     map[*anonymousClient]struct{}
-	keyed         map[*keyedClient]struct{}
-	done          chan struct{}
-	now           func() time.Time
-	base          time.Time // the reading of now when the broker was made: the pace of the warn line counts from it
-	activeStreams map[streamKey]int
-	hub           *sseHub
-	onSubscribe   atomic.Pointer[func(streamID string)]
-	limiter       *Limiter
+	log         *slog.Logger
+	jitter      func() float64
+	anonymous   map[*anonymousClient]struct{}
+	keyed       map[*keyedClient]struct{}
+	done        chan struct{}
+	now         func() time.Time
+	base        time.Time // the reading of now when the broker was made: the pace of the warn line counts from it
+	hub         *sseHub
+	onSubscribe atomic.Pointer[func(streamID string)]
+	limiter     *Limiter
 	// heartbeats and callbacks are the goroutines of the service, apart from the requests (the server waits for them)
 	heartbeats   ctxwait.Group
 	callbacks    ctxwait.Group
@@ -95,6 +95,8 @@ type SSEBroker struct {
 	resumeLine      logPace
 	closeOnce       sync.Once
 	muActiveStreams sync.Mutex
+	// heartbeatInterval is the period of the heartbeat; 0 means there is none.
+	heartbeatInterval time.Duration
 }
 
 // NewSSEBroker creates a new SSEService.
@@ -102,23 +104,23 @@ func NewSSEBroker(opts ...Option) *SSEBroker {
 	cfg := newOptions(opts...)
 
 	svc := &SSEBroker{
-		hub:           newSSEHub(),
-		jitter:        cfg.jitter,
-		reconnectMin:  cfg.reconnectMin,
-		reconnectMax:  cfg.reconnectMax,
-		activeStreams: map[streamKey]int{},
-		anonymous:     map[*anonymousClient]struct{}{},
-		keyed:         map[*keyedClient]struct{}{},
-		hasher:        newKeyHasher(),
-		writeTimeout:  cfg.writeTimeout,
-		now:           cfg.now,
-		base:          cfg.now(),
-		done:          make(chan struct{}),
-		log:           cfg.log,
-		limiter:       cfg.limiter,
+		hub:          newSSEHub(),
+		jitter:       cfg.jitter,
+		reconnectMin: cfg.reconnectMin,
+		reconnectMax: cfg.reconnectMax,
+		anonymous:    map[*anonymousClient]struct{}{},
+		keyed:        map[*keyedClient]struct{}{},
+		hasher:       newKeyHasher(),
+		writeTimeout: cfg.writeTimeout,
+		now:          cfg.now,
+		base:         cfg.now(),
+		done:         make(chan struct{}),
+		log:          cfg.log,
+		limiter:      cfg.limiter,
 	}
 	if interval := cfg.sseHeartbeatInterval; interval > 0 {
-		svc.heartbeats.Go(func() { svc.sendHeartbeats(interval) })
+		svc.heartbeatInterval = interval
+		svc.heartbeats.Go(svc.sendHeartbeats)
 	}
 
 	return svc
@@ -185,18 +187,8 @@ func (s *SSEBroker) BroadcastConfigChange(flagsetName string, config ConfigIdent
 	return nil
 }
 
-// Connections is the number of connected clients.
-func (s *SSEBroker) Connections() int {
-	s.muActiveStreams.Lock()
-	defer s.muActiveStreams.Unlock()
-
-	total := 0
-	for _, count := range s.activeStreams {
-		total += count
-	}
-
-	return total
-}
+// Connections is the number of connected clients: those that the hub holds, which an event published now reaches.
+func (s *SSEBroker) Connections() int { return s.hub.clients() }
 
 // DisconnectAnonymous ends the requests of the clients without a key whose flag set is not keep. It cancels their
 // request contexts, so the library ends each subscription itself: removing the stream under them would leave one
@@ -491,9 +483,6 @@ func (s *SSEBroker) resumeStateFailed(ctx context.Context) {
 func (s *SSEBroker) serve(w http.ResponseWriter, r *http.Request, revoked *atomic.Bool, anonymous bool) {
 	key := streamKey{flagset: r.URL.Query().Get("stream"), anonymous: anonymous}
 
-	s.trackStream(key, 1)
-	defer s.trackStream(key, -1)
-
 	if anonymous {
 		ctx, cancel := context.WithCancel(r.Context())
 		client := &anonymousClient{cancel: cancel, flagset: key.flagset}
@@ -695,30 +684,25 @@ type frameSink interface {
 	Flush()
 }
 
-func (s *SSEBroker) trackStream(key streamKey, delta int) {
-	s.muActiveStreams.Lock()
-	defer s.muActiveStreams.Unlock()
-
-	s.activeStreams[key] += delta
-	if s.activeStreams[key] <= 0 {
-		delete(s.activeStreams, key)
-	}
-}
-
 // sendHeartbeats periodically sends an SSE comment on every stream with connected clients,
 // so that proxies and load balancers do not close the connections while no flag changes.
-func (s *SSEBroker) sendHeartbeats(interval time.Duration) {
-	// SSE heartbeat must fire at exactly interval and ends when s.done closes; pkgs/poller.Run adds jitter and
-	// failure backoff and ends only on a context.
-	ticker := time.NewTicker(interval) //nolint:forbidigo // reason in the comment above
-	defer ticker.Stop()
+func (s *SSEBroker) sendHeartbeats() {
+	// The heartbeat fires every interval (no jitter, no backoff, first one after an interval) and ends when Close
+	// closes s.done (the wake of the loop); a panicking heartbeat is logged and the loop goes on.
+	ticks, stopTicks := poller.NewTicker(s.heartbeatInterval)
+	defer stopTicks()
 
-	for {
+	ctx := logctx.With(context.Background(), s.log)
+
+	_ = poller.Run(ctx, &poller.Config{Ticks: ticks, Wake: s.done}, func(context.Context) error {
 		select {
 		case <-s.done:
-			return
-		case <-ticker.C:
-			s.hub.heartbeat()
+			return poller.ErrStop
+		default:
 		}
-	}
+
+		s.hub.heartbeat()
+
+		return nil
+	})
 }

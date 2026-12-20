@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -23,13 +24,16 @@ import (
 // TestWriter_callThatWritesNothingLeavesTheTable: a call that is refused before its first write, a dry run, and a call
 // that has nothing to change take the lock, and the release then leaves no item behind for a segment that had no
 // record: the table is as it was.
+// han is three characters of the Han script (three bytes each), spelled as escapes.
+const han = "\u65e5\u672c\u8a9e"
+
 func TestWriter_callThatWritesNothingLeavesTheTable(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		wantErr   error
 		call      func(t *testing.T, env *unit) error
 		name      string
-		wantErr   error
 		wantItems int
 	}{
 		{
@@ -39,7 +43,7 @@ func TestWriter_callThatWritesNothingLeavesTheTable(t *testing.T) {
 
 				_, err := env.writer(t).Set(instantCtx(t), segSet, idsOfLen(0, 40000))
 
-				return err
+				return wrapErr("set", err)
 			},
 			wantErr: dynamoproto.ErrSetTooLarge, wantItems: 0,
 		},
@@ -50,7 +54,7 @@ func TestWriter_callThatWritesNothingLeavesTheTable(t *testing.T) {
 
 				_, err := env.writer(t).Add(instantCtx(t), segSet, idsOfLen(0, 40000))
 
-				return err
+				return wrapErr("add", err)
 			},
 			wantErr: dynamoproto.ErrSetTooLarge, wantItems: 0,
 		},
@@ -61,7 +65,7 @@ func TestWriter_callThatWritesNothingLeavesTheTable(t *testing.T) {
 
 				_, err := env.writer(t).Set(instantCtx(t), segSet, idsOfLen(0, 10), segments.WithDryRun())
 
-				return err
+				return wrapErr("set", err)
 			},
 			wantItems: 0,
 		},
@@ -72,7 +76,7 @@ func TestWriter_callThatWritesNothingLeavesTheTable(t *testing.T) {
 
 				_, err := env.writer(t).Remove(instantCtx(t), segKeys, []string{"nobody"})
 
-				return err
+				return wrapErr("remove", err)
 			},
 			wantItems: 0,
 		},
@@ -107,8 +111,8 @@ func TestStore_Unlock_deletesABareItem(t *testing.T) {
 	tests := []struct {
 		prepare   func(t *testing.T, env *unit)
 		name      string
-		wantItems int
 		wantOwner string
+		wantItems int
 	}{
 		{
 			name:      "no record: the item goes",
@@ -122,10 +126,10 @@ func TestStore_Unlock_deletesABareItem(t *testing.T) {
 
 				_, err := env.store.WriteMeta(
 					instantCtx(t),
-					env.leased(t, segSet, ownerA),
+					env.leased(t),
 					redisproto.MetaKey("", segSet),
 					&store.MetaWrite{
-						UpdatedAt: time.Unix(1, 0).UTC(), Layout: store.LayoutSet, Mode: "snapshot",
+						UpdatedAt: time.Unix(1, 0).UTC(), Layout: store.LayoutSet, Mode: modeSnapshot,
 					},
 				)
 				require.NoError(t, err)
@@ -139,7 +143,7 @@ func TestStore_Unlock_deletesABareItem(t *testing.T) {
 
 				_, err := env.store.SetPending(
 					instantCtx(t),
-					env.leased(t, segSet, ownerA),
+					env.leased(t),
 					redisproto.MetaKey("", segSet),
 					"change-1",
 				)
@@ -196,7 +200,7 @@ func TestStore_Unlock_failuresAreReported(t *testing.T) {
 		failOp string
 		want   string
 	}{
-		{name: "the update fails", failOp: "UpdateItem", want: "UpdateItem unlock"},
+		{name: "the update fails", failOp: opUpdate, want: "UpdateItem unlock"},
 		{name: "the delete fails", failOp: "DeleteItem", want: "DeleteItem unlock"},
 	}
 
@@ -273,9 +277,9 @@ func TestStore_sizeEstimateIsNeverBelowTheRule(t *testing.T) {
 	}{
 		{name: "ascii ids of 20 bytes", id: func(i int) string { return fmt.Sprintf("m%019d", i) }},
 		{name: "two-byte characters", id: func(i int) string { return fmt.Sprintf("é%d-é-é-é-é-é-é", i) }},
-		{name: "three-byte characters", id: func(i int) string { return fmt.Sprintf("日本語%d日本語", i) }},
-		{name: "ids of mixed length", id: func(i int) string { return strings.Repeat("x", 5+i%40) + fmt.Sprint(i) }},
-		{name: "long ids", id: func(i int) string { return strings.Repeat("y", 900) + fmt.Sprint(i) }},
+		{name: "three-byte characters", id: func(i int) string { return fmt.Sprintf(han+"%d"+han, i) }},
+		{name: "ids of mixed length", id: func(i int) string { return strings.Repeat("x", 5+i%40) + strconv.Itoa(i) }},
+		{name: "long ids", id: func(i int) string { return strings.Repeat("y", 900) + strconv.Itoa(i) }},
 		{name: "ids of 36 bytes", id: func(i int) string { return fmt.Sprintf("%036d", i) }},
 		{name: "ids of 1,000 bytes", id: func(i int) string { return fmt.Sprintf("%01000d", i) }},
 	}
@@ -367,10 +371,10 @@ func TestStore_sizeEstimateAtTheLimit(t *testing.T) {
 		segment string
 		head    []string
 	}{
-		{name: "ids of 1 byte", segment: "vip", head: strings.Split("0123456789abcdefghijklmnopqrstuvwxyz", "")},
-		{name: "ids of 36 bytes", segment: "vip", head: numbered(100, 36)},
-		{name: "ids of 1,000 bytes", segment: "vip", head: numbered(20, fillBytes)},
-		{name: "multi-byte ids", segment: "vip", head: []string{"日本語1", "é2", "日本語日本語3", "ééé4"}},
+		{name: "ids of 1 byte", segment: segSet, head: strings.Split("0123456789abcdefghijklmnopqrstuvwxyz", "")},
+		{name: "ids of 36 bytes", segment: segSet, head: numbered(100, 36)},
+		{name: "ids of 1,000 bytes", segment: segSet, head: numbered(20, fillBytes)},
+		{name: "multi-byte ids", segment: segSet, head: []string{han + "1", "é2", han + han + "3", "ééé4"}},
 		{
 			name: "the longest segment name", segment: strings.Repeat("n", dynamoproto.MaxNameLen),
 			head: numbered(10, 36),

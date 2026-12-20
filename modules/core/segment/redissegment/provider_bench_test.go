@@ -23,7 +23,7 @@ var (
 // provider plus the one Cmd per command that go-redis also allocates.
 type benchClient struct{}
 
-func (benchClient) Pipeline() redis.Pipeliner { //nolint:ireturn // the Client interface returns it
+func (benchClient) Pipeline() redis.Pipeliner { //nolint:ireturn // implements redissegment.Client
 	return &benchPipe{}
 }
 

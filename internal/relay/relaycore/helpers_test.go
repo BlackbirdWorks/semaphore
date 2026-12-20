@@ -402,9 +402,6 @@ func (r *rig) settle(t *testing.T) {
 	}
 }
 
-// observed is what settle and refresh found so far, one line each.
-func (r *rig) observed() string { return strings.Join(r.seen, "\n") }
-
 // poll ticks the reader once and waits for its round to end.
 func (r *rig) poll(t *testing.T) {
 	t.Helper()
