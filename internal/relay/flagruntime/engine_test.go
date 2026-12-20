@@ -1153,7 +1153,7 @@ func TestEngineAwaitDecisionHoldsTheGenerationOfTheDecision(t *testing.T) {
 	gate := make(chan struct{})
 	entered := make(chan struct{}, 8)
 
-	harness := newRig(t, flagruntime.Hooks{AfterSwap: func(candidate *flagruntime.Runtime) {
+	harness := newRig(t, flagruntime.Hooks{AfterSwap: func(_ context.Context, candidate *flagruntime.Runtime) {
 		if candidate.Generation >= 2 {
 			entered <- struct{}{}
 

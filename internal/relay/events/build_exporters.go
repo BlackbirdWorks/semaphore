@@ -456,9 +456,13 @@ func (b Builder) webhookExporter(id *identity, exp *bootstrap.Exporter) (builtEx
 		return builtExporter{}, err
 	}
 
-	headers, err := b.headers(id, exp.Headers)
-	if err != nil {
-		return builtExporter{}, err
+	var headers map[string][]string
+
+	if len(exp.Headers) > 0 {
+		headers, err = b.headers(id, exp.Headers)
+		if err != nil {
+			return builtExporter{}, err
+		}
 	}
 
 	hook := &webhookexporter.Exporter{

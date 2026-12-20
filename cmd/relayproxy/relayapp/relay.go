@@ -387,7 +387,6 @@ func start(ctx context.Context, cfg *bootstrap.Config, opts *Options) (*relay, e
 	getenv := environmentOf(opts)
 	otelService := startTelemetry(ctx, &settings.Telemetry, getenv)
 
-	//nolint:contextcheck // coreDeps builds AfterSwap hooks (Revalidate) without an operation context
 	deps := coreDeps(opts, logger, streams, metrics, getenv)
 	deps.Tracing = otelService.Providers()
 
@@ -904,11 +903,11 @@ func wireStreams(deps *relaycore.Deps, streams *corehttp.Streams) {
 	}
 
 	next := deps.Hooks.AfterSwap
-	deps.Hooks.AfterSwap = func(rt *flagruntime.Runtime) {
-		streams.Revalidate(rt)
+	deps.Hooks.AfterSwap = func(ctx context.Context, rt *flagruntime.Runtime) {
+		streams.Revalidate(ctx, rt)
 
 		if next != nil {
-			next(rt)
+			next(ctx, rt)
 		}
 	}
 }

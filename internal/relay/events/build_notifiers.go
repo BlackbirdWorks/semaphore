@@ -133,9 +133,13 @@ func (b Builder) webhookNotifier(id *identity, spec *bootstrap.Notifier, hostnam
 		return builtNotifier{}, err
 	}
 
-	headers, err := b.headers(id, spec.Headers)
-	if err != nil {
-		return builtNotifier{}, err
+	var headers map[string][]string
+
+	if len(spec.Headers) > 0 {
+		headers, err = b.headers(id, spec.Headers)
+		if err != nil {
+			return builtNotifier{}, err
+		}
 	}
 
 	hook := &webhooknotifier.Notifier{

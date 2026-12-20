@@ -253,8 +253,7 @@ func (b *Builder) buildUnindexed(ctx context.Context, content *Content) (*Built,
 
 	stg.stamps = stampsOf(content)
 
-	//nolint:contextcheck // flag validation logs undefined segments without an operation context
-	sums := stg.scan(content)
+	sums := stg.scan(ctx, content)
 
 	// The set of names changed when a name was added or removed, whatever its kind. Names are compared exactly:
 	// when no name of the content is new and the counts equal those of the running state, the sets are equal.
@@ -316,7 +315,7 @@ type scanSums struct {
 }
 
 // scan reads every object of the content once: it detects the changed ones and parses what is new.
-func (st *stage) scan(content *Content) scanSums {
+func (st *stage) scan(ctx context.Context, content *Content) scanSums {
 	var sums scanSums
 
 	for name := range content.Objects {
@@ -329,7 +328,7 @@ func (st *stage) scan(content *Content) scanSums {
 			prev, known := st.prev.objects[name]
 			sums.addedFlags = sums.addedFlags || !known
 
-			next := st.flagObject(name, &obj, prev)
+			next := st.flagObject(ctx, name, &obj, prev)
 			if next != prev {
 				st.putObj(name, next)
 				st.changed = append(st.changed, name)

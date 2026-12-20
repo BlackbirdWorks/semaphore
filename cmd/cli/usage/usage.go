@@ -89,7 +89,7 @@ const connectName = "usage"
 func connectFactory(
 	ctx context.Context, conn *bootstrap.Connection, secrets bootstrap.LoadOptions,
 ) (*dynamodb.Client, error) {
-	spec, err := storebuild.ConnectionSpec(*conn, secrets)
+	spec, _, err := storebuild.ConnectionSpec(*conn, secrets)
 	if err != nil {
 		return nil, fmt.Errorf("dynamodb: %w", err)
 	}

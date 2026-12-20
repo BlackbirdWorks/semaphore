@@ -60,8 +60,9 @@ connections:
 		t.Run(tcase.name, func(t *testing.T) {
 			t.Parallel()
 
-			spec, specErr := storebuild.ConnectionSpec(cfg.Connections[tcase.conn], opts)
+			spec, found, specErr := storebuild.ConnectionSpec(cfg.Connections[tcase.conn], opts)
 			require.NoError(t, specErr)
+			assert.Equal(t, tcase.wantKind != "", found)
 
 			if tcase.wantKind == "" {
 				assert.Nil(t, spec)
@@ -129,7 +130,8 @@ connections:
 			}, nil))
 			require.NoError(t, err)
 
-			_, err = storebuild.ConnectionSpec(cfg.Connections["c"], opts)
+			_, found, err := storebuild.ConnectionSpec(cfg.Connections["c"], opts)
+			assert.True(t, found)
 			require.ErrorIs(t, err, bootstrap.ErrSecretUnresolved)
 			assert.Contains(t, err.Error(), tcase.wantText)
 			assert.NotContains(t, err.Error(), "topsecret")
