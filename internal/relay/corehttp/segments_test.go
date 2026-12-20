@@ -333,6 +333,17 @@ type hungStore struct {
 	probeOnce sync.Once
 	eventsMu  sync.Mutex
 	nextConn  int
+	// shaken is the number of connections that have sent the CLIENT commands of the handshake: connections that the
+	// relay can send a lookup on without a dial.
+	shaken int
+}
+
+// handshakes is the number of connections that have finished the start of the handshake.
+func (s *hungStore) handshakes() int {
+	s.eventsMu.Lock()
+	defer s.eventsMu.Unlock()
+
+	return s.shaken
 }
 
 // note records one line of the story of the store: the time since its start and the text.
@@ -430,6 +441,8 @@ func (s *hungStore) serve(conn net.Conn) {
 
 	s.note(fmt.Sprintf("conn %d accepted", id))
 
+	var counted bool
+
 	for {
 		command, probe, err := readCommand(reader)
 		if err != nil {
@@ -442,6 +455,14 @@ func (s *hungStore) serve(conn net.Conn) {
 
 		if probe {
 			s.probeOnce.Do(func() { close(s.probed) })
+		}
+
+		if !counted && strings.EqualFold(command, "CLIENT") {
+			counted = true
+
+			s.eventsMu.Lock()
+			s.shaken++
+			s.eventsMu.Unlock()
 		}
 
 		if !slices.ContainsFunc([]string{"HELLO", "CLIENT", "PING"}, func(name string) bool {

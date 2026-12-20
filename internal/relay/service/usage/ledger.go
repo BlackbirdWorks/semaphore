@@ -222,23 +222,16 @@ func (s *Set) HoldsAll(size int, names iter.Seq[string]) bool {
 	return true
 }
 
-// Count counts one answer that held the flag. It reports whether the set holds the flag: false for a flag that is not
-// one (a missing flag is not usage).
-func (s *Set) Count(flag string) bool {
-	if s == nil {
-		return false
+// Count counts one answer that held the flag. A flag that the set does not hold is not usage and is not counted. While
+// the counting is off it does nothing, and does not look the flag up.
+func (s *Set) Count(flag string) {
+	if s == nil || !s.ledger.enabled.Load() {
+		return
 	}
 
-	pos, ok := s.index[flag]
-	if !ok {
-		return false
-	}
-
-	if s.ledger.enabled.Load() {
+	if pos, ok := s.index[flag]; ok {
 		s.hit(s.list[pos], s.ledger.date().UnixNano())
 	}
-
-	return true
 }
 
 // CountList counts one answer that held the listed flags, each once whatever the number of times the list names it;
