@@ -7,7 +7,7 @@ The single place to read before changing this repository (contributors and codin
 
 A self-hosted feature flag **relay proxy** plus the Go **engine** it is built on. Applications use the standard
 OpenFeature SDKs over HTTP (OFREP / the relay proxy API). It is an independent derivative of GO Feature Flag by Thomas
-Poignant (MIT); see `UPSTREAM.md` for the baseline and the intentional divergences, and `NOTICE` for attribution.
+Poignant (MIT); see `NOTICE` for attribution.
 
 ## Where things are
 
@@ -144,7 +144,7 @@ task provider-tests
 
 - The project is an independent derivative: never push, open issues or pull requests, or comment on the upstream projects,
   and never publish to their registries. Write upstream names in backticks, without links or mentions.
-- Provenance lives in `UPSTREAM.md` and `NOTICE`; keep `NOTICE`, `LICENSE` and `rules/LICENSE` intact and do not alter licence headers.
+- Provenance lives in `NOTICE`; keep `NOTICE`, `LICENSE` and `rules/LICENSE` intact and do not alter licence headers.
 - Bugs found in this project are filed in this repository.
 
 ## Releases

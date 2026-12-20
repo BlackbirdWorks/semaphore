@@ -5,7 +5,6 @@ with the standard [OpenFeature](https://openfeature.dev) SDKs and the OFREP prov
 (OpenFeature Remote Evaluation Protocol); Go programs can also embed the engine directly.
 
 Semaphore is derived from GO Feature Flag by Thomas Poignant (MIT), `https://github.com/thomaspoignant/go-feature-flag`.
-See [UPSTREAM.md](UPSTREAM.md) for the upstream baseline.
 This is an independent project: it is not affiliated with, sponsored by or endorsed by the GO Feature Flag project or its
 maintainers, and it is unrelated to other products or services that share the name Semaphore.
 
@@ -77,4 +76,4 @@ Released under the MIT License, see [LICENSE](LICENSE). Semaphore is derived fro
 Copyright (c) 2020 Thomas Poignant (MIT), `https://github.com/thomaspoignant/go-feature-flag`;
 the `rules/` directory is derived from `https://github.com/nikunjy/rules`, Copyright (c) 2019 Nikunj Yadav
 (MIT, see [rules/LICENSE](rules/LICENSE)). Modifications are Copyright (c) 2026 BlackbirdWorks under the
-same license. See [NOTICE](NOTICE) and [UPSTREAM.md](UPSTREAM.md).
+same license. See [NOTICE](NOTICE).
