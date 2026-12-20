@@ -9,33 +9,36 @@ import (
 )
 
 // ConnectionSpec turns an AWS backed connection of the file into the spec the connection factory takes, with
-// its secrets resolved. A connection of type file or http has no spec (it is not an AWS client) and gives nil. The
-// error names the setting, never a value.
+// its secrets resolved. A connection of type file or http has no spec (it is not an AWS client): found is false and the
+// spec is nil. The error names the setting, never a value.
 //
 //nolint:ireturn // the factory takes the interface
 func ConnectionSpec(
 	conn bootstrap.Connection,
 	opts bootstrap.LoadOptions,
-) (connection.Spec, error) {
+) (spec connection.Spec, found bool, err error) {
+	// a failed build returns the typed nil of its spec, as the connection of its kind did before found existed
 	switch {
 	case conn.S3 != nil:
-		return S3Spec(conn.S3, opts)
+		spec, err = S3Spec(conn.S3, opts)
 	case conn.Kinesis != nil:
-		return awsSpec(bootstrap.TypeKinesis, &conn.Kinesis.AWS, opts)
+		spec, err = awsSpec(bootstrap.TypeKinesis, &conn.Kinesis.AWS, opts)
 	case conn.SQS != nil:
-		return awsSpec(bootstrap.TypeSQS, &conn.SQS.AWS, opts)
+		spec, err = awsSpec(bootstrap.TypeSQS, &conn.SQS.AWS, opts)
 	case conn.Cloud.DynamoDB() != nil:
-		spec, err := awsSpec(bootstrap.TypeDynamoDB, &conn.Cloud.Dynamo.AWS, opts)
-		if err == nil {
-			spec.DAXEndpoint = conn.Cloud.Dynamo.DAXEndpoint
+		dynamo, dynamoErr := awsSpec(bootstrap.TypeDynamoDB, &conn.Cloud.Dynamo.AWS, opts)
+		if dynamoErr == nil {
+			dynamo.DAXEndpoint = conn.Cloud.Dynamo.DAXEndpoint
 		}
 
-		return spec, err
+		spec, err = dynamo, dynamoErr
 	case conn.Redshift != nil:
-		return awsSpec(bootstrap.TypeRedshift, &conn.Redshift.AWS, opts)
+		spec, err = awsSpec(bootstrap.TypeRedshift, &conn.Redshift.AWS, opts)
+	default:
+		return nil, false, nil
 	}
 
-	return nil, nil //nolint:nilnil // a file connection has no client: no spec is the answer
+	return spec, true, err
 }
 
 // S3Spec turns the S3 connection of the bootstrap file into the spec of the factory, resolving the secrets.

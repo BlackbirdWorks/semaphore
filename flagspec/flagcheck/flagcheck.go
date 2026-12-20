@@ -488,13 +488,21 @@ func walk(err error, visit func(layer string)) {
 
 	visit(err.Error())
 
-	switch wrapper := err.(type) { //nolint:errorlint // the chain is walked on purpose, layer by layer
-	case interface{ Unwrap() []error }:
-		for _, inner := range wrapper.Unwrap() {
+	// errors.Unwrap answers for a wrapper of one error and is nil for a joined error and for a leaf, so for the
+	// joined error the first match of AsType is the error itself
+	if inner := errors.Unwrap(err); inner != nil {
+		walk(inner, visit)
+
+		return
+	}
+
+	if joined, ok := errors.AsType[interface {
+		error
+		Unwrap() []error
+	}](err); ok {
+		for _, inner := range joined.Unwrap() {
 			walk(inner, visit)
 		}
-	case interface{ Unwrap() error }:
-		walk(wrapper.Unwrap(), visit)
 	}
 }
 

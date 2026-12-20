@@ -108,7 +108,7 @@ func readFlags(data []byte, format string, limit int) (*flagsRead, error) {
 		return nil, &formatError{format: format}
 	}
 
-	root, err := parse(data, requireJSON)
+	root, _, err := parse(data, requireJSON)
 	if err != nil {
 		return nil, err
 	}
@@ -133,7 +133,7 @@ func (e *formatError) Error() string {
 func (*formatError) Is(target error) bool { return target == ErrUnsupportedFormat }
 
 func decodeDocument(data []byte, wantKind string, out any) (DecodeInfo, error) {
-	root, err := parse(data, false)
+	root, _, err := parse(data, false)
 	if err != nil {
 		return DecodeInfo{}, err
 	}
@@ -196,37 +196,39 @@ func validJSON(data []byte) bool {
 	return jsontext.Value(data).IsValid(jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true))
 }
 
-// parse reads one YAML or JSON document into a node tree. A nil root is an empty document.
-func parse(data []byte, requireJSON bool) (*yaml.Node, error) {
+// parse reads one YAML or JSON document into a node tree. found is false, with a nil root, for an empty document.
+func parse(data []byte, requireJSON bool) (root *yaml.Node, found bool, err error) {
 	if validJSON(data) {
-		return jsonTree(data)
+		root, err = jsonTree(data)
+
+		return root, root != nil, err
 	}
 
 	if requireJSON {
-		return nil, &DecodeError{Reason: reasonInvalidJSON}
+		return nil, false, &DecodeError{Reason: reasonInvalidJSON}
 	}
 
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 
 	var doc yaml.Node
 
-	err := dec.Decode(&doc)
+	err = dec.Decode(&doc)
 	if errors.Is(err, io.EOF) {
-		return nil, nil //nolint:nilnil // a nil root is an empty document
+		return nil, false, nil
 	}
 
 	if err != nil {
-		return nil, &DecodeError{Reason: "syntax error", Line: errorLine(err)}
+		return nil, false, &DecodeError{Reason: "syntax error", Line: errorLine(err)}
 	}
 
 	var extra yaml.Node
 
 	err = dec.Decode(&extra)
 	if !errors.Is(err, io.EOF) {
-		return nil, &DecodeError{Reason: "only one YAML document is allowed", Line: extra.Line}
+		return nil, false, &DecodeError{Reason: "only one YAML document is allowed", Line: extra.Line}
 	}
 
-	return &doc, nil
+	return &doc, true, nil
 }
 
 // errorLine extracts the line number of a yaml.v3 syntax error ("yaml: line 3: ...") and nothing else.

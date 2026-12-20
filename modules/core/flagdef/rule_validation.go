@@ -40,52 +40,51 @@ var (
 
 // IsValid is checking if the rule is valid.
 func (r *Rule) IsValid(svc *Service, defaultRule bool, variations map[string]*any) error {
-	_, err := r.validate(svc, defaultRule, variations)
+	_, _, err := r.validate(svc, defaultRule, variations)
 
 	return err
 }
 
 // validate is IsValid. It also returns the resolved query of a nikunjy query, with the evaluator that validated it, so
-// that the caller does not look the query up again and keeps it alive until a rule points to it. It is nil if the rule
-// has no nikunjy query to validate.
+// that the caller does not look the query up again and keeps it alive until a rule points to it. found is false, with a
+// nil result, if the rule has no nikunjy query to validate.
 func (r *Rule) validate(
 	svc *Service, defaultRule bool, variations map[string]*any,
-) (*ResolvedQuery, error) {
+) (resolved *ResolvedQuery, found bool, err error) {
 	if !defaultRule && r.IsDisable() {
-		//nolint:nilnil // a nil evaluator means the rule has no nikunjy query to validate (documented on validate)
-		return nil, nil
+		return nil, false, nil
 	}
 
 	if r.Percentages == nil && r.ProgressiveRollout == nil && r.VariationResult == nil {
-		return nil, errImpossibleToReturnValue
+		return nil, false, errImpossibleToReturnValue
 	}
 
-	resolved, queryErr := r.validateQuery(svc, defaultRule)
-	if queryErr != nil {
-		return nil, queryErr
-	}
-
-	err := r.validateOnError()
+	resolved, found, err = r.validateQuery(svc, defaultRule)
 	if err != nil {
-		return nil, err
+		return nil, false, err
+	}
+
+	err = r.validateOnError()
+	if err != nil {
+		return nil, false, err
 	}
 
 	err = r.validatePercentages(variations)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
 	err = r.validateProgressiveRollout(variations)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
 	err = r.validateVariationResult(variations)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
-	return resolved, nil
+	return resolved, found, nil
 }
 
 // validatePercentages validates the percentage configuration of the rule.
@@ -212,18 +211,19 @@ func (r *Rule) validateVariationResult(variations map[string]*any) error {
 }
 
 // validateQuery validates the query configuration of the rule: that the query is not empty and that its format is
-// valid, JSONLogic or Nikunjy. It also returns the resolved query of a nikunjy query.
-func (r *Rule) validateQuery(svc *Service, defaultRule bool) (*ResolvedQuery, error) {
+// valid, JSONLogic or Nikunjy. It also returns the resolved query of a nikunjy query; found is false, with a nil result,
+// for the query of a default rule and for a JSONLogic query.
+func (r *Rule) validateQuery(svc *Service, defaultRule bool) (resolved *ResolvedQuery, found bool, err error) {
 	if defaultRule {
 		if r.Query != nil && hasSegmentTerm(r.GetQuery()) {
-			return nil, errSegmentInDefaultRule
+			return nil, false, errSegmentInDefaultRule
 		}
 
-		return nil, nil //nolint:nilnil // a nil evaluator means there is no nikunjy query to validate (default rule)
+		return nil, false, nil
 	}
 
 	if r.Query == nil {
-		return nil, errEachTargetingShouldHave
+		return nil, false, errEachTargetingShouldHave
 	}
 
 	// Validate the query with the parser
@@ -232,15 +232,20 @@ func (r *Rule) validateQuery(svc *Service, defaultRule bool) (*ResolvedQuery, er
 		// the JsonLogic library does not know inSegment: the compilation of the decoded query validates it
 		compiled, segErr := compileQuery(r.GetQuery())
 		if segErr != nil || compiled.jlSeg != nil {
-			return nil, segErr
+			return nil, false, segErr
 		}
 
 		if !jsonlogic.IsValid(strings.NewReader(r.GetQuery())) {
-			return nil, errInvalidJsonlogicQuery
+			return nil, false, errInvalidJsonlogicQuery
 		}
 
-		return nil, nil //nolint:nilnil // a nil evaluator means the query is JSONLogic, not nikunjy
+		return nil, false, nil
 	default:
-		return svc.validateNikunjy(r.GetQuery())
+		resolved, err = svc.validateNikunjy(r.GetQuery())
+		if err != nil {
+			return nil, false, err
+		}
+
+		return resolved, true, nil
 	}
 }

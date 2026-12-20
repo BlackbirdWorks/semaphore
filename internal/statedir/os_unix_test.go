@@ -984,7 +984,7 @@ func assertLockAtPath(t *testing.T, dir string) {
 
 // receive returns what an opener sent, failing the test when it does not come before ctx ends.
 //
-//nolint:ireturn // generic helper: the type parameter is the result
+//nolint:ireturn // the type parameter
 func receive[T any](ctx context.Context, t *testing.T, ch <-chan T) T {
 	t.Helper()
 

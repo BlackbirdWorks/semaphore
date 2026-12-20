@@ -81,21 +81,21 @@ type jlCompiler struct {
 	terms []parser.SegmentTerm
 }
 
-// compileJSONLogicSegments compiles the query, which is decoded JSON. It returns nil when the query has no
-// inSegment operation.
-func compileJSONLogicSegments(query any) (*jlSegments, error) {
+// compileJSONLogicSegments compiles the query, which is decoded JSON. found is false, with a nil result, when the query
+// has no inSegment operation.
+func compileJSONLogicSegments(query any) (compiled *jlSegments, found bool, err error) {
 	if !hasInSegment(query) {
-		return nil, nil //nolint:nilnil // nil means the query has no segment term
+		return nil, false, nil
 	}
 
 	comp := &jlCompiler{index: map[string]int{}}
 
 	root, err := comp.node(query, "$")
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
-	return &jlSegments{root: root, terms: comp.terms}, nil
+	return &jlSegments{root: root, terms: comp.terms}, true, nil
 }
 
 // hasInSegment reports whether the operation inSegment is somewhere in the query.

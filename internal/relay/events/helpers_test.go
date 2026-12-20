@@ -36,7 +36,7 @@ import (
 const wait = 20 * time.Second
 
 // await fails the test when from does not receive within wait.
-func await[T any]( //nolint:ireturn // generic helper: the type parameter is the result
+func await[T any]( //nolint:ireturn // the type parameter
 	tb testing.TB, from <-chan T, what string) T {
 	tb.Helper()
 
@@ -604,7 +604,7 @@ func connectionFactorySpecs(
 }
 
 // inner returns the engine exporter of a definition as the type T.
-func inner[T exporter.Exporter]( //nolint:ireturn // generic helper: the type parameter is the result
+func inner[T exporter.Exporter]( //nolint:ireturn // the type parameter
 	tb testing.TB, def *events.ExporterDef) T {
 	tb.Helper()
 
