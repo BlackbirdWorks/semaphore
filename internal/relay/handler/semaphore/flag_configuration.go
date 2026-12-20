@@ -195,7 +195,7 @@ func withSegments(flags map[string]flagdef.Flag, user service.SegmentUser) map[s
 		}
 
 		if internal, ok := flag.(*flagdef.InternalFlag); ok {
-			flag = internal.RefusedInProcess(flagdef.SegmentRefusal)
+			flag = internal.RefusedInProcess(user.FlagSegmentKind(key).Refusal())
 		}
 
 		out[key] = flagWithSegments{Flag: flag, segments: names, requiresServer: requires}

@@ -277,6 +277,16 @@ func (f *FlagSet) SegmentUse(flagKey string) ([]string, bool) {
 	return use.names, use.dynamic || use.unresolved
 }
 
+// SegmentKind tells the kind of the segments that the rules of a flag use: lookup when one is a lookup segment, else
+// snapshot when one is a snapshot segment, else generic (also for a flag that uses none).
+func (f *FlagSet) SegmentKind(flagKey string) flagdef.SegmentKind {
+	if f == nil {
+		return flagdef.SegmentKindGeneric
+	}
+
+	return f.uses[flagKey].kind
+}
+
 // usesSegments tells whether the rules of the flag name a segment.
 func (f *FlagSet) usesSegments(flagKey string) bool {
 	names, _ := f.SegmentUse(flagKey)

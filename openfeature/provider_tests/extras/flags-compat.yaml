@@ -122,3 +122,13 @@ compat_segment_unresolved:
 extras_string:
   variations: {ready: compat-ready}
   defaultRule: {variation: ready}
+compat_segment_lookup:
+  variations: {on: on, off: off}
+  targeting:
+    - {query: 'targetingKey in segment("compat-lookup")', variation: on}
+  defaultRule: {variation: off}
+compat_segment_snapshot:
+  variations: {on: on, off: off}
+  targeting:
+    - {query: 'targetingKey in segment("compat-snapshot")', variation: on}
+  defaultRule: {variation: off}

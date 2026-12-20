@@ -28,18 +28,54 @@ func (f *InternalFlag) RefusedInProcess(reason string) *InternalFlag {
 	return &refused
 }
 
-// SegmentRefusal is the reason of a flag whose rules use segments: the evaluator of an in-process provider has no
-// segment function, so a rule that names one is never a match there.
+// SegmentKind is the kind of segment that a flag uses, as far as the in-process refusal tells them apart: the reason
+// a client reads says what is needed to evaluate the flag.
+type SegmentKind uint8
+
+const (
+	// SegmentKindGeneric is a segment whose members are in a file (a static set), and a name that no source defines.
+	SegmentKindGeneric SegmentKind = iota
+	// SegmentKindSnapshot is a segment whose members live in a store and are held in memory as a snapshot.
+	SegmentKindSnapshot
+	// SegmentKindLookup is a segment whose members live in a store and are asked for at each evaluation.
+	SegmentKindLookup
+)
+
+// SegmentRefusal is the reason of a flag whose rules use segments (a static set or a segment that no source defines):
+// the evaluator of an in-process provider has no segment function, so a rule that names one is never a match there.
 const SegmentRefusal = "the flag uses segments, which an in-process provider cannot evaluate; evaluate it on the relay"
+
+// SnapshotSegmentRefusal is the reason of a flag whose rules use a snapshot segment.
+const SnapshotSegmentRefusal = "the flag uses a snapshot segment, which an in-process provider cannot evaluate; " +
+	"evaluate it on the relay"
+
+// LookupSegmentRefusal is the reason of a flag whose rules use a lookup segment.
+const LookupSegmentRefusal = "the flag uses a lookup segment: lookup segments need remote evaluation, an in-process " +
+	"provider cannot ask the store; evaluate it on the relay"
+
+// Refusal returns the reason of a flag that uses segments of this kind.
+func (k SegmentKind) Refusal() string {
+	switch k {
+	case SegmentKindLookup:
+		return LookupSegmentRefusal
+	case SegmentKindSnapshot:
+		return SnapshotSegmentRefusal
+	case SegmentKindGeneric:
+		return SegmentRefusal
+	}
+
+	return SegmentRefusal
+}
 
 // InProcessForm is the flag as it is shown in a change notice: a plain flag is shown as it is.
 func (*InternalFlag) InProcessForm() (*InternalFlag, bool) { return nil, false }
 
 // ServedRefused returns the flag as the configuration route serves a flag that uses segments: the default of the
-// tracking of events applied, then refused for [SegmentRefusal]. The configuration body and the change notice both
-// call it, so the two cannot differ. The flag it is called on is not changed.
-func (f *InternalFlag) ServedRefused() *InternalFlag {
-	return f.WithDefaultTracking().RefusedInProcess(SegmentRefusal)
+// tracking of events applied, then refused for the reason of the kind of segments it uses (see [SegmentKind.Refusal]).
+// The configuration body and the change notice both call it, so the two cannot differ. The flag it is called on is not
+// changed.
+func (f *InternalFlag) ServedRefused(kind SegmentKind) *InternalFlag {
+	return f.WithDefaultTracking().RefusedInProcess(kind.Refusal())
 }
 
 // WithDefaultTracking returns the flag with the tracking of events on when the flag does not say whether it tracks

@@ -12,6 +12,9 @@ observability:
   logging: {level: info, format: json}
 connections:
   control: {type: file, path: @DIR@/store}
+  # nothing listens here: the dynamic segments of the go-compat flag set never reach a store, which is all that the
+  # in-process rows need (the flags that name them are refused whatever the store holds)
+  audiences: {type: redis, addresses: ["127.0.0.1:1"]}
 flagSets:
   sources:
     - {connection: control, prefix: flagsets/}
