@@ -459,18 +459,44 @@ tasks:
         bash .github/ci-scripts/secrets-selftest.sh "$(command -v gitleaks)" .gitleaks.toml
 
   lint:
-    desc: Use golangci-lint and mulint on all the modules of the project
+    desc: Use golangci-lint and mulint on all the modules of the project, once for each tag set and for GOOS=windows
     env:
       GOFLAGS: '{{.GOFLAGS_NOPGO}}'
     deps: [lint-install]
     cmds:
+      - task: lint-build-tags
       - |
         rc=0
+        mulint=$(GOWORK="{{.GOWORK_VAL}}" {{.GOCMD}} tool -n mulint-vet) || exit 1
         for module in {{.ALL_GO_MOD_DIRS}}; do
-          echo "→ Linting $module"
+          echo "→ Linting $module (tags of .golangci.yml)"
           (cd "$module" && "{{.ROOT_DIR}}/bin/golangci-lint" run --timeout=10m --config "{{.ROOT_DIR}}/.golangci.yml" ./...) || rc=1
+          for tags in {{.GO_TAG_SETS}}; do
+            echo "→ Linting $module (tags: $tags)"
+            (cd "$module" && "{{.ROOT_DIR}}/bin/golangci-lint" run --timeout=10m --config "{{.ROOT_DIR}}/.golangci.yml" --build-tags="$tags" ./...) || rc=1
+            echo "→ mulint $module (tags: $tags)"
+            (cd "$module" && GOWORK="{{.GOWORK_VAL}}" {{.GOCMD}} vet -vettool="$mulint" -tags="$tags" ./...) || rc=1
+          done
         done
-        mulint=$(GOWORK="{{.GOWORK_VAL}}" {{.GOCMD}} tool -n mulint-vet) && GOWORK="{{.GOWORK_VAL}}" {{.GOCMD}} vet -vettool="$mulint" -tags=docker,bench ./... || rc=1
+        echo "→ Linting ./ (GOOS=windows)"
+        GOOS=windows "{{.ROOT_DIR}}/bin/golangci-lint" run --timeout=10m --config "{{.ROOT_DIR}}/.golangci.yml" ./... || rc=1
+        exit "$rc"
+
+  # A new build tag must be added to GO_TAG_SETS (then task lint, vet and fix-check cover its files), or it is not a
+  # custom tag. Only the tags below are known to the Go toolchain (operating systems, architectures, race, unix, ignore).
+  lint-build-tags:
+    desc: Fail if a //go:build line uses a custom tag that is not in GO_TAG_SETS
+    cmds:
+      - |
+        known=" {{.GO_TAG_SETS}} "
+        known=" ${known//,/ } unix linux windows darwin race ignore cgo 386 amd64 arm64 "
+        rc=0
+        for tag in $(git ls-files '*.go' | xargs grep -h -E '^//go:build ' | sed 's#^//go:build ##' | grep -o -E '[A-Za-z0-9_.]+' | sort -u); do
+          case "$known" in
+            *" $tag "*) ;;
+            *) echo "build tag '$tag' is not in GO_TAG_SETS (Taskfile.yml): its files are not linted"; rc=1 ;;
+          esac
+        done
         exit "$rc"
 
   vet:
