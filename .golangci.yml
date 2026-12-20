@@ -389,7 +389,29 @@ linters:
             # internal/eventaccel/*.go, not /**: internal/eventaccel/sqsqueue is the SQS adapter and imports the AWS SDK
             - "${base-path}/internal/eventaccel/*.go"
             - "${base-path}/sdk/v1/segments/*.go"
+            - "${base-path}/sdk/v1/segments/store/**"
             - "${base-path}/sdk/v1/segments/adapters/internal/storecore/**"
+            - "${base-path}/sdk/v1/usage/*.go"
+            - "${base-path}/sdk/v1/usage/store/**"
+            - "${base-path}/sdk/v1/usage/retentions/**"
+            # The relay HTTP side and the support packages that several adapters share are in this rule too (they hand a
+            # client library type to nobody). internal/usagekit/mongoschema and sqlstate are not: they import the MongoDB
+            # and pgx drivers (see the pull request, "Open").
+            - "${base-path}/internal/relay/handler/**"
+            - "${base-path}/internal/relay/api/**"
+            - "${base-path}/internal/relay/tlscert/**"
+            - "${base-path}/retriever/shared/**"
+            - "${base-path}/exporter/kvusage/**"
+            - "${base-path}/exporter/usagefold/**"
+            - "${base-path}/exporter/filebatch/**"
+            - "${base-path}/internal/usagekit/dynamoschema/**"
+            - "${base-path}/internal/usagekit/layout/**"
+            - "${base-path}/internal/relay/requestlog/**"
+            - "${base-path}/internal/connection/internal/**"
+            - "${base-path}/internal/relay/flagsource/objectstore/storekit/**"
+            - "${base-path}/internal/relay/flagsource/objectstore/ratelimit/**"
+            - "${base-path}/modules/core/segment/redisproto/**"
+            - "${base-path}/modules/core/segment/dynamoproto/**"
             - "${base-path}/flagspec/**"
             - "${base-path}/rules/**"
             - "${base-path}/internal/segseam/**"
@@ -614,7 +636,12 @@ linters:
             - "${base-path}/modules/core/segment/segmentadmin/*.go"
             - "${base-path}/modules/core/segment/segmentcall/**"
             - "${base-path}/sdk/v1/segments/*.go"
+            - "${base-path}/sdk/v1/segments/store/**"
             - "${base-path}/sdk/v1/segments/adapters/internal/storecore/**"
+            - "${base-path}/sdk/v1/usage/*.go"
+            - "${base-path}/sdk/v1/usage/store/**"
+            - "${base-path}/sdk/v1/usage/retentions/**"
+            - "${base-path}/internal/eventaccel/*.go"
           deny:
             - pkg: github.com/blackbirdworks/semaphore/exporter/
             - pkg: github.com/blackbirdworks/semaphore/retriever/
@@ -650,6 +677,8 @@ linters:
             - pkg: github.com/blackbirdworks/semaphore/internal/relay/storebuild$
             - pkg: github.com/blackbirdworks/semaphore/internal/relay/storebuild/
             - pkg: github.com/blackbirdworks/semaphore/internal/relay/events$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/events/
+            - pkg: github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/
           allow:
             - github.com/blackbirdworks/semaphore/exporter/kvusage$
             - github.com/blackbirdworks/semaphore/exporter/usagefold$
@@ -677,6 +706,10 @@ linters:
             - "!$test"
             - "${base-path}/retriever/*/**"
             - "${base-path}/exporter/*/**"
+            # exporter/dynamodbexporter/rollup.go names the types of sdk/v1/usage/adapters/dynamodbrollup (BucketRef, Marker,
+            # RollUpOptions, RollUpReport); moving them to sdk/v1/usage/store changes the public API surface of the SDK, so
+            # that file is left out of this rule until the owner decides (see the pull request, "Open").
+            - "!${base-path}/exporter/dynamodbexporter/rollup.go"
             - "${base-path}/notifier/*/**"
             - "${base-path}/internal/relay/flagsource/objectstore/*/**"
             - "!${base-path}/internal/relay/flagsource/objectstore/storetest/**"
@@ -686,6 +719,8 @@ linters:
             - "${base-path}/internal/relay/flagsource/polling/**"
             - "${base-path}/internal/relay/events/kafka/**"
             - "${base-path}/internal/relay/segmentstore/mongodial/**"
+            - "${base-path}/sdk/v1/usage/adapters/**"
+            - "${base-path}/sdk/v1/usage/internal/**"
           deny:
             - pkg: github.com/blackbirdworks/semaphore/exporter/
             - pkg: github.com/blackbirdworks/semaphore/retriever/
@@ -696,6 +731,9 @@ linters:
             - pkg: github.com/blackbirdworks/semaphore/internal/eventaccel/sqsqueue$
             - pkg: github.com/blackbirdworks/semaphore/internal/statedir$
             - pkg: github.com/blackbirdworks/semaphore/internal/relay/events/kafka$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/events$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/events/
+            - pkg: github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/
             - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/redissegment$
             - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/redissegment/
             - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/redisdial$
@@ -737,6 +775,8 @@ linters:
             - pkg: github.com/blackbirdworks/semaphore/internal/relay/storebuild$
             - pkg: github.com/blackbirdworks/semaphore/internal/relay/storebuild/
             - pkg: github.com/blackbirdworks/semaphore/internal/relay/events$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/events/
+            - pkg: github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/
           allow:
             - github.com/blackbirdworks/semaphore/retriever/shared$
             - github.com/blackbirdworks/semaphore/exporter/kvusage$
@@ -799,6 +839,8 @@ linters:
             - pkg: github.com/blackbirdworks/semaphore/internal/relay/storebuild$
             - pkg: github.com/blackbirdworks/semaphore/internal/relay/storebuild/
             - pkg: github.com/blackbirdworks/semaphore/internal/relay/events$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/events/
+            - pkg: github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/
           allow:
             - github.com/blackbirdworks/semaphore/retriever/shared$
             - github.com/blackbirdworks/semaphore/exporter/kvusage$
@@ -861,6 +903,8 @@ linters:
             - pkg: github.com/blackbirdworks/semaphore/internal/relay/storebuild$
             - pkg: github.com/blackbirdworks/semaphore/internal/relay/storebuild/
             - pkg: github.com/blackbirdworks/semaphore/internal/relay/events$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/events/
+            - pkg: github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/
           allow:
             - github.com/blackbirdworks/semaphore/retriever/shared$
             - github.com/blackbirdworks/semaphore/exporter/kvusage$
@@ -923,6 +967,8 @@ linters:
             - pkg: github.com/blackbirdworks/semaphore/internal/relay/storebuild$
             - pkg: github.com/blackbirdworks/semaphore/internal/relay/storebuild/
             - pkg: github.com/blackbirdworks/semaphore/internal/relay/events$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/events/
+            - pkg: github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/
           allow:
             - github.com/blackbirdworks/semaphore/retriever/shared$
             - github.com/blackbirdworks/semaphore/exporter/kvusage$
@@ -986,6 +1032,8 @@ linters:
             - pkg: github.com/blackbirdworks/semaphore/internal/relay/storebuild$
             - pkg: github.com/blackbirdworks/semaphore/internal/relay/storebuild/
             - pkg: github.com/blackbirdworks/semaphore/internal/relay/events$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/events/
+            - pkg: github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/
           allow:
             - github.com/blackbirdworks/semaphore/retriever/shared$
             - github.com/blackbirdworks/semaphore/exporter/kvusage$
@@ -997,8 +1045,8 @@ linters:
         "support imports pkgs, domain and ports only":
           # The packages that several adapters share. Of this module they import pkgs, domain, ports and each other, and
           # any other package of the module is denied (closed). A new support package needs the file glob here and an
-          # entry in the allow list. The sdk/v1/usage family is the one support part of sdk/**: it is allowed here but not
-          # checked; the segment writer under sdk/v1/segments is core code and not in this rule.
+          # entry in the allow list. The ports of sdk/v1/usage (the package and store) are allowed here, its adapters and
+          # internal packages are not; the segment writer under sdk/v1/segments is core code and not in this rule.
           list-mode: lax
           files:
             - "!$test"
@@ -1053,7 +1101,7 @@ linters:
             - github.com/blackbirdworks/semaphore/modules/core/segment/redisproto$
             - github.com/blackbirdworks/semaphore/modules/core/segment/dynamoproto$
             - github.com/blackbirdworks/semaphore/sdk/v1/usage$
-            - github.com/blackbirdworks/semaphore/sdk/v1/usage/
+            - github.com/blackbirdworks/semaphore/sdk/v1/usage/store$
         "non-test code imports no test support":
           # The doubles, fixtures and tools may be imported by test files only. Test support packages are not checked
           # (their own files import each other). Needs an edit per new test support package: it is added to the deny list
