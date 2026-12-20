@@ -96,15 +96,32 @@ scheduled-flag:
 - A step may set `trackEvents` and `version`. After the date, the evaluation answer and the exported events carry the
   effective values, not the base values of the flag. A step with `trackEvents: false` stops the export of the evaluation
   events from its date. GO Feature Flag keeps exporting them, and keeps the base `version`.
-- A step may set only `initial` or only `end` of a [progressive rollout](#progressive) in a TOML file. The missing half
-  comes from the rule it merges into.
-  - Why: the relay checks the rollout once the steps are merged (a missing half, date or variation).
-  - A TOML flag whose steps leave the rollout incomplete is refused alone. The error names the step, and the other
-    flags load.
-- In a YAML or JSON file, a step that sets a rollout names both `initial` and `end`.
-  - Why: the file check refuses a rollout with one half, and the base rule does not fill it in.
-  - A YAML or JSON file with an incomplete rollout, in a step or once merged, is refused as a whole. The relay serves
-    the last good version of the file, and the other flags of the new file do not load.
+- A step may set only `initial` or only `end` of a [progressive rollout](#progressive), in YAML, JSON and TOML files.
+  The missing half comes from the rule the step merges into.
+  - Why: the relay checks the rollout once the steps are merged, not each step alone.
+  - A flag is refused when a rollout is incomplete once the steps are applied: a missing `initial` or `end`, or a half
+    without a `date` or a `variation`.
+  - A flag is refused when a rollout it holds after the steps breaks a rule of the table below.
+  - A rollout whose end date is not after the initial date loads with a warning, with or without steps. Its
+    evaluation fails from then on and the caller gets its own default value.
+  - The relay judges the result after each date, in date order, wherever the steps stand in the file.
+  - Steps with the same date apply together, so two steps on one date may bring one half each.
+  - A first step that leaves the rollout incomplete is refused, even when a later step completes it.
+  - Why: between the two dates the rule could not be served.
+  - The error names a step: when several steps share a date, the last of them.
+  - A YAML or JSON file with such a flag is refused as a whole, and the relay serves the last good version of the
+    file. In a TOML file the flag is refused alone and the other flags load.
+
+| Setting after the steps | Result |
+| --- | --- |
+| `initial` percentage below 0 or above 100 | Refused |
+| `end` percentage below 0 | Refused |
+| `end` percentage lower than the `initial` one | Refused |
+| `end` percentage above 100 | Accepted, served as 100 |
+| `end` percentage 0, with the `initial` percentage 0 | Accepted, served as 100 |
+| `end` percentage 0, with the `initial` percentage above 0 | Refused (end lower than initial) |
+| `variation` that the flag does not declare | Refused |
+| `end` date not after the `initial` date | Accepted with a warning |
 
 ## Experimentation
 
