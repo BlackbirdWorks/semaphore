@@ -237,6 +237,35 @@ func BenchmarkDynamicSegments(b *testing.B) {
 	})
 }
 
+// BenchmarkVariation_DynamicSegment is the evaluation of one flag that reads dynamic segments answered by the cache of
+// the resolver: one term, a term the rules name twice, and two segments (one batch of several lookups). It reports; it
+// asserts no budget.
+func BenchmarkVariation_DynamicSegment(b *testing.B) {
+	source := segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
+	builder := viewBuilder(b, &memBinder{source: source})
+	built, buildErr := builder.Build(b.Context(), viewContent(b, lookupDoc))
+	require.NoError(b, buildErr)
+
+	builder.Commit(built)
+
+	set := built.Runtime.FlagSets["a"]
+	eval := flagruntime.NewEvaluator(newService(b), nil)
+	evalCtx := ffcontext.NewEvaluationContext(memberAlice)
+
+	for _, flag := range []string{audienceFlag, "either-flag", "tenant-flag"} {
+		b.Run(flag, func(b *testing.B) {
+			b.ReportAllocs()
+
+			for b.Loop() {
+				_, err := eval.BoolVariationDetails(b.Context(), set, flag, evalCtx, false)
+				if err != nil {
+					require.NoError(b, err)
+				}
+			}
+		})
+	}
+}
+
 const staticAudienceDoc = segHeader + "  - name: audience\n    members: [alice, carol]\n"
 
 // loadedSnapshotSet is a flag set whose audience segment is a loaded snapshot of the same members.
