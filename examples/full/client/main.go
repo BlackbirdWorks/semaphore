@@ -18,6 +18,9 @@ import (
 )
 
 const (
+	// exitNoMessage is the exit code when even the error message could not be written.
+	exitNoMessage = 2
+
 	requestTimeout  = 10 * time.Second
 	shutdownTimeout = 5 * time.Second
 )
@@ -37,7 +40,7 @@ func main() {
 	if err != nil {
 		_, writeErr := fmt.Fprintln(os.Stderr, "client:", err)
 		if writeErr != nil {
-			os.Exit(2)
+			os.Exit(exitNoMessage)
 		}
 
 		os.Exit(1)
