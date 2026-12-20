@@ -1,7 +1,7 @@
 name: ↩ Change
 description: Update functionality that already exists.
 title: "(change) <title>"
-labels: [change, needs-triage]
+labels: []
 body:
   - type: textarea
     attributes:
