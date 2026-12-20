@@ -299,3 +299,8 @@ func TestServer_StartWithContext_DrainGate(t *testing.T) {
 		})
 	}
 }
+
+// RefreshFlagSet is Refresh: the double has one place to look at.
+func (r *heldCheckResolver) RefreshFlagSet(ctx context.Context, _ string) (service.RefreshOutcome, error) {
+	return r.Refresh(ctx)
+}

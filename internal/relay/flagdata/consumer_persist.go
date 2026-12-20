@@ -60,6 +60,7 @@ func (c *Consumer) apply(ctx context.Context, res *result, invalid []Problem, no
 		Unconfirmed:     len(c.restored),
 		ClaimMoves:      c.claimMoves,
 		Ready:           c.pulled,
+		SetFiles:        c.setFiles(),
 	}
 
 	c.mu.Lock()
@@ -297,4 +298,18 @@ func (c *Consumer) noteMoves(ctx context.Context) {
 
 	c.claimMoves += uint64(len(c.moves))
 	c.moves = nil
+}
+
+// setFiles are the flag set files that a source lists, by the name of their document: what a refresh of one flag set
+// needs to find the places to look at.
+func (c *Consumer) setFiles() map[string]flagsource.Ref {
+	files := make(map[string]flagsource.Ref, len(c.units))
+
+	for ref, unt := range c.units {
+		if !unt.ghost {
+			files[unt.id] = ref
+		}
+	}
+
+	return files
 }

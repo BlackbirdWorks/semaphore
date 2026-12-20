@@ -199,3 +199,8 @@ func Test_retriever_refresh_answer_field_names(t *testing.T) {
 func (r *refresherResolver) Capabilities() service.ResolverCapabilities {
 	return service.ResolverCapabilities{Refresher: r}
 }
+
+// RefreshFlagSet is Refresh: the double has one place to look at.
+func (r *refresherResolver) RefreshFlagSet(ctx context.Context, _ string) (service.RefreshOutcome, error) {
+	return r.Refresh(ctx)
+}

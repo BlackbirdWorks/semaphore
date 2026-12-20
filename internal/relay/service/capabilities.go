@@ -51,6 +51,8 @@ type FlagSetCapabilities struct {
 	// Usage is set for a flag set that counts the answers that hold its flags for the usage records, see
 	// [UsageCounter].
 	Usage UsageCounter
+	// Refresh is set for a flag set that names what a refresh for it looks at, see [RefreshScoped].
+	Refresh RefreshScoped
 }
 
 // NoFlagSetCapabilities is the default of the method Capabilities of [FlagSet]: a flag set that has no optional
