@@ -639,19 +639,27 @@ func (c *flagCheck) progressive(path string, rollout *ProgressiveRollout, partia
 		return
 	}
 
-	if rollout.Initial == nil || rollout.End == nil {
+	// A scheduled step may bring one half: it merges field by field into the rollout of the rule it names, as in GO
+	// Feature Flag. The merged check refuses a result that lacks a half.
+	if !partial && (rollout.Initial == nil || rollout.End == nil) {
 		c.probs.addf(c.owner, CodeMissingValue, path, "needs initial and end")
 
 		return
 	}
 
-	c.rolloutStep(path+".initial", rollout.Initial, partial)
-	c.rolloutStep(path+".end", rollout.End, partial)
+	if rollout.Initial != nil {
+		c.rolloutStep(path+".initial", rollout.Initial, partial)
+	}
+
+	if rollout.End != nil {
+		c.rolloutStep(path+".end", rollout.End, partial)
+	}
 
 	// An end date that is not after the initial one is accepted, as GO Feature Flag accepts it: the rule then has no
 	// rollout to follow and an evaluation of it fails. The engine warns about it when it validates the flag.
 	initial, end := rollout.Initial, rollout.End
-	if initial.Percentage != nil && end.Percentage != nil && *end.Percentage < *initial.Percentage {
+	if initial != nil && end != nil && initial.Percentage != nil && end.Percentage != nil &&
+		*end.Percentage < *initial.Percentage {
 		c.probs.addf(c.owner, CodeInvalidValue, path+".end.percentage", "must not be lower than the initial percentage")
 	}
 }
