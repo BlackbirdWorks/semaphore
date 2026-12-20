@@ -18,6 +18,8 @@ import (
 )
 
 const (
+	noticeAdded   = "added"
+	noticeDeleted = "deleted"
 	noticeSegment = "noticecrowd"
 	noticeRule    = `targetingKey in segment("` + noticeSegment + `")`
 	// noticeRefused is what the refused form of a flag carries in its metadata.
@@ -191,8 +193,8 @@ func TestE2E_WebsocketNoticeRefusesSegmentFlags(t *testing.T) {
 
 // assertNoticeMatchesConfiguration checks that the flag of the notice and the flag the configuration route serves
 // agree as decoded values, but for the fields that only the route adds to a flag that uses segments (`segments` and
-// `requiresServerEvaluation` are fields of this relay's route, GO Feature Flag sends neither, and its notice carries the
-// flag body only). The two bodies are not byte for byte equal.
+// `requiresServerEvaluation` are fields of this relay's route, GO Feature Flag sends neither, and its notice carries
+// the flag body only). The two bodies are not byte for byte equal.
 func assertNoticeMatchesConfiguration(t *testing.T, rig *v2, key string, notice jsontext.Value) {
 	t.Helper()
 
@@ -268,14 +270,14 @@ func TestE2E_WebsocketNoticeRefusesSegmentFlagsWithoutSource(t *testing.T) {
 			name:           "a flag that is added is refused",
 			before:         plain,
 			after:          plain + noticeFlag(noticeSegKey, "v1", noticeRule),
-			wantIn:         "added",
+			wantIn:         noticeAdded,
 			wantNewRefused: true,
 		},
 		{
 			name:           "a flag that is deleted is refused",
 			before:         plain + noticeFlag(noticeSegKey, "v1", noticeRule),
 			after:          plain,
-			wantIn:         "deleted",
+			wantIn:         noticeDeleted,
 			wantOldRefused: true,
 		},
 		{
@@ -309,50 +311,11 @@ func TestE2E_WebsocketNoticeRefusesSegmentFlagsWithoutSource(t *testing.T) {
 			rig.publish(t)
 			rig.poll(t)
 
-			var (
-				raws  []string
-				frame noticeFrame
-				found bool
-			)
-
-			deadline := time.After(noticeWait)
-
-			for !found {
-				select {
-				case raw := <-frames:
-					raws = append(raws, string(raw))
-					frame = noticeFrame{}
-
-					require.NoError(t, jsonv2.Unmarshal(raw, &frame, jsonkit.Lenient()))
-				case <-deadline:
-					require.FailNow(t, "the change notice did not arrive")
-				}
-
-				switch tt.wantIn {
-				case "added":
-					_, found = frame.Added[noticeSegKey]
-				case "deleted":
-					_, found = frame.Deleted[noticeSegKey]
-				default:
-					_, found = frame.Updated[noticeSegKey]
-				}
-			}
+			raws, oldSide, newSide := awaitNoticeSides(t, frames, tt.wantIn)
 
 			for _, raw := range raws {
 				assert.NotContains(t, raw, "segment(")
 				assert.NotContains(t, raw, noticeSegment)
-			}
-
-			var oldSide, newSide jsontext.Value
-
-			switch tt.wantIn {
-			case "added":
-				newSide = frame.Added[noticeSegKey]
-			case "deleted":
-				oldSide = frame.Deleted[noticeSegKey]
-			default:
-				oldSide = frame.Updated[noticeSegKey]["old_value"]
-				newSide = frame.Updated[noticeSegKey]["new_value"]
 			}
 
 			if tt.wantOldRefused {
@@ -366,5 +329,38 @@ func TestE2E_WebsocketNoticeRefusesSegmentFlagsWithoutSource(t *testing.T) {
 				assertNoticeMatchesConfiguration(t, rig, noticeSegKey, newSide)
 			}
 		})
+	}
+}
+
+// awaitNoticeSides reads frames until one holds the flag of the segment in the part wantIn (added, deleted or updated),
+// and returns every frame read and the old and new side of the flag in it (a side that the part does not have is nil).
+func awaitNoticeSides(t *testing.T, frames <-chan []byte, wantIn string) ([]string, jsontext.Value, jsontext.Value) {
+	t.Helper()
+
+	var raws []string
+
+	deadline := time.After(noticeWait)
+
+	for {
+		select {
+		case raw := <-frames:
+			raws = append(raws, string(raw))
+
+			var frame noticeFrame
+
+			require.NoError(t, jsonv2.Unmarshal(raw, &frame, jsonkit.Lenient()))
+
+			switch added, deleted, updated := frame.Added[noticeSegKey], frame.Deleted[noticeSegKey],
+				frame.Updated[noticeSegKey]; {
+			case wantIn == noticeAdded && added != nil:
+				return raws, nil, added
+			case wantIn == noticeDeleted && deleted != nil:
+				return raws, deleted, nil
+			case wantIn != noticeAdded && wantIn != noticeDeleted && updated != nil:
+				return raws, updated["old_value"], updated["new_value"]
+			}
+		case <-deadline:
+			require.FailNow(t, "the change notice did not arrive")
+		}
 	}
 }

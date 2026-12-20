@@ -33,7 +33,7 @@ func (f *InternalFlag) RefusedInProcess(reason string) *InternalFlag {
 const SegmentRefusal = "the flag uses segments, which an in-process provider cannot evaluate; evaluate it on the relay"
 
 // InProcessForm is the flag as it is shown in a change notice: a plain flag is shown as it is.
-func (f *InternalFlag) InProcessForm() (*InternalFlag, bool) { return nil, false }
+func (*InternalFlag) InProcessForm() (*InternalFlag, bool) { return nil, false }
 
 // ServedRefused returns the flag as the configuration route serves a flag that uses segments: the default of the
 // tracking of events applied, then refused for [SegmentRefusal]. The configuration body and the change notice both

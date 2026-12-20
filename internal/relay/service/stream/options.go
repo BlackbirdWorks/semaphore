@@ -237,8 +237,8 @@ func mapKeys[T any](values map[string]T) map[string]struct{} {
 }
 
 // inProcessForms returns the diff with each side that has another form for an in-process provider (a flag that uses
-// segments, see [flagdef.Flag.InProcessForm]) in that form, the configuration route's refused form. The diff it is given
-// is not changed; a diff with no such side is returned as it is.
+// segments, see [flagdef.Flag.InProcessForm]) in that form, the configuration route's refused form. The diff it is
+// given is not changed; a diff with no such side is returned as it is.
 func inProcessForms(diff notifier.DiffCache) notifier.DiffCache {
 	return notifier.DiffCache{
 		Added:   formsOf(diff.Added),
