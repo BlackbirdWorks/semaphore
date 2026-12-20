@@ -265,6 +265,7 @@ _, err = reader.Total(ctx, time.Now().UTC().Add(-24*time.Hour), usage.Flag{FlagS
 ## Write an adapter for another store
 
 An adapter implements `usage.Store`: `Counts`, `LastUsed` and `Scan`, all read-only.
+The port and its data types are defined in `github.com/blackbirdworks/semaphore/sdk/v1/usage/store`; package `usage` re-exports every name as an alias, so your adapter imports only `usage`.
 Make it pass the contract suite that every adapter passes, in a test of your package:
 
 ```go
