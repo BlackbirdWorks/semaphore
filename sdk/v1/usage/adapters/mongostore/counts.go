@@ -14,6 +14,15 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
+// countReader adds the documents of a bucket range into found.
+type countReader struct {
+	found map[string][]int64
+	from  time.Time
+	step  time.Duration
+	res   store.Granularity
+	width int
+}
+
 // Counts implements [store.Store].
 func (s *Store) Counts(
 	ctx context.Context, flagSet string, res store.Granularity, from, until time.Time, keys []string,
@@ -107,15 +116,6 @@ func (s *Store) fillCounts(
 	}
 
 	return nil
-}
-
-// countReader adds the documents of a bucket range into found.
-type countReader struct {
-	found map[string][]int64
-	from  time.Time
-	step  time.Duration
-	res   store.Granularity
-	width int
 }
 
 // decode reads one document of the buckets collection; a document that is not the exporter's, or not in the range, is

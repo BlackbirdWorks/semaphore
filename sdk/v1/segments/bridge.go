@@ -7,16 +7,16 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/segbridge"
 )
 
+var _ segbridge.Access[Report, CallOption] = access{}
+
+// access is the implementation that [Writer.Bridge] offers.
+type access struct{ w *Writer }
+
 // Bridge is the hook that the semaphore CLI uses for crash recovery of a swap. Code outside this module cannot call it
 // (its parameter types are internal) and should use [Writer.Set], [Writer.Add], [Writer.Remove] and [Writer.Diff].
 func (w *Writer) Bridge(op segbridge.Op[Report, CallOption]) {
 	op.Run(access{w: w})
 }
-
-// access is the implementation that [Writer.Bridge] offers.
-type access struct{ w *Writer }
-
-var _ segbridge.Access[Report, CallOption] = access{}
 
 // BeforeWrite is the call option of a step that runs under the lock before the first write.
 func (access) BeforeWrite(step func(ctx context.Context) error) CallOption {

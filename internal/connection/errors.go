@@ -19,6 +19,20 @@ type UnknownConnectionError struct {
 	Name string
 }
 
+// SpecError is returned for a spec that fails validation. It never contains a secret value.
+type SpecError struct {
+	Connection string
+	Field      string
+	Reason     string
+}
+
+// KindError is returned when a client is requested from a connection of another kind.
+type KindError struct {
+	Name string
+	Want string
+	Got  string
+}
+
 // Error implements error.
 func (e *UnknownConnectionError) Error() string {
 	return fmt.Sprintf("unknown connection %q", e.Name)
@@ -26,13 +40,6 @@ func (e *UnknownConnectionError) Error() string {
 
 // Is reports whether target is [ErrUnknownConnection].
 func (*UnknownConnectionError) Is(target error) bool { return target == ErrUnknownConnection }
-
-// SpecError is returned for a spec that fails validation. It never contains a secret value.
-type SpecError struct {
-	Connection string
-	Field      string
-	Reason     string
-}
 
 // Error implements error.
 func (e *SpecError) Error() string {
@@ -45,13 +52,6 @@ func (e *SpecError) Error() string {
 
 // Is reports whether target is [ErrInvalidSpec].
 func (*SpecError) Is(target error) bool { return target == ErrInvalidSpec }
-
-// KindError is returned when a client is requested from a connection of another kind.
-type KindError struct {
-	Name string
-	Want string
-	Got  string
-}
 
 // Error implements error.
 func (e *KindError) Error() string {

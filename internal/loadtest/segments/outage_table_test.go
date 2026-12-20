@@ -38,11 +38,11 @@ const (
 	testLatency = "TestChaos_AddedLatencyAndCut"
 )
 
+const thisDir = "internal/loadtest/segments"
+
 // claim names a test that covers a row: a package directory (relative to the module root) and a top-level Test
 // function.
 type claim struct{ dir, name string }
-
-const thisDir = "internal/loadtest/segments"
 
 func here(name string) claim { return claim{dir: thisDir, name: name} }
 

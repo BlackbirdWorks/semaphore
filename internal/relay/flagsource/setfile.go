@@ -15,6 +15,12 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/yamlsafe"
 )
 
+// KindSetFile is the kind that [FormatOf] takes for a flag set file.
+const KindSetFile = "setFile"
+
+// lineRE finds the line a YAML error is about.
+var lineRE = regexp.MustCompile(`line (\d+)`)
+
 // Entry is one line of the flags or segments list of a flag set file: one object (Key) or every object below a
 // directory (Prefix). Exactly one of Key and Prefix is set.
 type Entry struct {
@@ -50,9 +56,6 @@ func (e *ProblemError) Error() string { return e.msg }
 func Problemf(format string, args ...any) *ProblemError {
 	return &ProblemError{msg: fmt.Sprintf(format, args...)}
 }
-
-// lineRE finds the line a YAML error is about.
-var lineRE = regexp.MustCompile(`line (\d+)`)
 
 // DecodeSetFile reads a flag set file strictly: one document, no unknown field. An error holds the line and the kind of
 // the problem, never the text of the file.
@@ -96,9 +99,6 @@ func yamlProblem(err error) string {
 
 	return kind
 }
-
-// KindSetFile is the kind that [FormatOf] takes for a flag set file.
-const KindSetFile = "setFile"
 
 // FormatOf maps a key to a format by its extension, and reports whether the extension is one the kind reads: flag set
 // files and segments files are yaml or json, flag files may be toml too.

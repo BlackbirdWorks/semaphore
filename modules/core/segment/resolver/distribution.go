@@ -12,6 +12,21 @@ const ReasonCount = int(ReasonTimeout) + 1
 // the calls above the last bound.
 const DurationBucketCount = 14
 
+// Distribution is what [Counters] knows beyond the totals of [Stats].
+type Distribution struct {
+	// DurationBuckets counts the calls by duration, not cumulative (see [DurationBounds]).
+	DurationBuckets [DurationBucketCount]uint64
+	// Reasons counts the lookups that stayed Unknown by [Reason] of their segment (up to MaxObservedSegments segments of
+	// a call are reported).
+	Reasons [ReasonCount]uint64
+}
+
+// distribution holds the atomics of [Distribution].
+type distribution struct {
+	buckets [DurationBucketCount]atomic.Uint64
+	reasons [ReasonCount]atomic.Uint64
+}
+
 // boundsArray are the upper bounds of the buckets, from a cache hit and a local store to a call that reaches its
 // timeout.
 func boundsArray() [DurationBucketCount - 1]time.Duration {
@@ -38,21 +53,6 @@ func durationBucket(d time.Duration) int {
 	}
 
 	return i
-}
-
-// Distribution is what [Counters] knows beyond the totals of [Stats].
-type Distribution struct {
-	// DurationBuckets counts the calls by duration, not cumulative (see [DurationBounds]).
-	DurationBuckets [DurationBucketCount]uint64
-	// Reasons counts the lookups that stayed Unknown by [Reason] of their segment (up to MaxObservedSegments segments of
-	// a call are reported).
-	Reasons [ReasonCount]uint64
-}
-
-// distribution holds the atomics of [Distribution].
-type distribution struct {
-	buckets [DurationBucketCount]atomic.Uint64
-	reasons [ReasonCount]atomic.Uint64
 }
 
 // ObserveSegment implements [Observer]. The counters keep the totals of the calls, and the unknown lookups by reason.

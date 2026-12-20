@@ -35,20 +35,6 @@ type lagRemoval struct {
 
 type lagSnap map[string]lagRow
 
-func (s lagSnap) liveDefs() map[string]string {
-	out := map[string]string{}
-
-	for key, r := range s {
-		if !r.deleted {
-			out[key] = r.def
-		}
-	}
-
-	return out
-}
-
-func (s lagSnap) liveCount() int { return len(s.liveDefs()) }
-
 // lagModel drives one set against a history of the truth: reads come from the current truth (a primary, or a caught-up
 // replica) or from an earlier point of it (a replica that lags).
 type lagModel struct {
@@ -68,6 +54,20 @@ type lagModel struct {
 	// resetPending is true from an operator reset until a primary read or the grace took the older state.
 	resetPending bool
 }
+
+func (s lagSnap) liveDefs() map[string]string {
+	out := map[string]string{}
+
+	for key, r := range s {
+		if !r.deleted {
+			out[key] = r.def
+		}
+	}
+
+	return out
+}
+
+func (s lagSnap) liveCount() int { return len(s.liveDefs()) }
 
 func (m *lagModel) truth() lagSnap { return m.history[len(m.history)-1] }
 

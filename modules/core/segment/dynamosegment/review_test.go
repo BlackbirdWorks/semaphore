@@ -30,6 +30,17 @@ const (
 	segKeyed      = "keyed"
 )
 
+type windowClock struct {
+	now time.Time
+	mu  sync.Mutex
+}
+
+// syncBuffer is a log sink that many goroutines write at once.
+type syncBuffer struct {
+	buf bytes.Buffer
+	mu  sync.Mutex
+}
+
 // setItem writes the set item of the segment gamma with the given ids attribute (none for nil).
 func setItem(fake *fakeClient, ids types.AttributeValue) {
 	more := attrs{}
@@ -216,11 +227,6 @@ func TestProvider_Contains_MalformedResponse(t *testing.T) {
 			assert.Equal(t, map[string]uint64{"protocol": 1}, counters.Snapshot().Failures)
 		})
 	}
-}
-
-type windowClock struct {
-	now time.Time
-	mu  sync.Mutex
 }
 
 func (c *windowClock) Now() time.Time {
@@ -585,12 +591,6 @@ func TestProvider_Contains_MalformedThenFailedRetry(t *testing.T) {
 
 // noWait is the wait of the tests that do not look at the backoff.
 func noWait(context.Context, time.Duration) error { return nil }
-
-// syncBuffer is a log sink that many goroutines write at once.
-type syncBuffer struct {
-	buf bytes.Buffer
-	mu  sync.Mutex
-}
 
 func (s *syncBuffer) Write(data []byte) (int, error) {
 	s.mu.Lock()

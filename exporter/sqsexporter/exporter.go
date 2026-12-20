@@ -24,6 +24,28 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
 )
 
+const (
+	// maxEntriesPerBatch is the number of messages of one SendMessageBatch call of SQS.
+	maxEntriesPerBatch = 10
+	// maxBytes is the size of one message and the total size of the messages of one SendMessageBatch call: 1 MiB,
+	// 1,048,576 bytes, as the documentation of api_op_SendMessageBatch.go and api_op_SendMessage.go of
+	// github.com/aws/aws-sdk-go-v2/service/sqs says. SQS counts the body and the names, types and values of the
+	// message attributes.
+	maxBytes = 1024 * 1024
+	// maxBatchAttempts is the number of times the entries of one call that SQS refused are sent again, as long as the
+	// refusal is no fault of the sender.
+	maxBatchAttempts = 3
+
+	defaultBaseBackoff = 100 * time.Millisecond
+	defaultMaxBackoff  = 2 * time.Second
+	// backoffFloor is the share of the pause that the jitter never takes away.
+	backoffFloor = 0.5
+)
+
+// attributesSize is the size that the one attribute of a message counts for in the limit of a call: its name, its type
+// and its value.
+const attributesSize = len("emitter") + len("String") + len("GO Feature Flag")
+
 var (
 	errMessageRefused      = errors.New("send SQS message: refused")
 	errImpossibleToInitSQS = errors.New(
@@ -48,28 +70,6 @@ type Exporter struct {
 	initMu     sync.Mutex
 	initDone   bool
 }
-
-const (
-	// maxEntriesPerBatch is the number of messages of one SendMessageBatch call of SQS.
-	maxEntriesPerBatch = 10
-	// maxBytes is the size of one message and the total size of the messages of one SendMessageBatch call: 1 MiB,
-	// 1,048,576 bytes, as the documentation of api_op_SendMessageBatch.go and api_op_SendMessage.go of
-	// github.com/aws/aws-sdk-go-v2/service/sqs says. SQS counts the body and the names, types and values of the
-	// message attributes.
-	maxBytes = 1024 * 1024
-	// maxBatchAttempts is the number of times the entries of one call that SQS refused are sent again, as long as the
-	// refusal is no fault of the sender.
-	maxBatchAttempts = 3
-
-	defaultBaseBackoff = 100 * time.Millisecond
-	defaultMaxBackoff  = 2 * time.Second
-	// backoffFloor is the share of the pause that the jitter never takes away.
-	backoffFloor = 0.5
-)
-
-// attributesSize is the size that the one attribute of a message counts for in the limit of a call: its name, its type
-// and its value.
-const attributesSize = len("emitter") + len("String") + len("GO Feature Flag")
 
 // Export sends the events as SQS messages, up to 10 messages and 1 MiB (body and attributes) to a call. An Export
 // cannot report a partial success: when it returns an error the caller sends the whole batch again. So the entries

@@ -55,6 +55,63 @@ const (
 		"    lru: {hold: false}\n    version: {key: aud-version, interval: 100ms}\n"
 )
 
+// A definition with no mode key is a snapshot segment.
+const snapshotSegDoc = segHeaderYAML + "  - name: beta\n    members: [alice]\n" +
+	"  - name: audience\n    connection: audiences\n    key: aud\n" +
+	"    version: {key: aud-version, interval: 100ms}\n"
+
+const (
+	keychangeVersion = "    version: {key: aud-version, interval: 100ms}\n"
+	snapshotSegMoved = segHeaderYAML + "  - name: beta\n    members: [alice]\n" +
+		"  - name: audience\n    connection: audiences\n    key: aud-v2\n" + keychangeVersion
+)
+
+// The flags of the ACL test: one for each feature of the stores that needs its own commands.
+const (
+	cmdExists     = "+exists"
+	cmdGet        = "+get"
+	cmdHmget      = "+hmget"
+	aclMember     = "alice"
+	cmdMulti      = "+multi"
+	cmdExec       = "+exec"
+	cmdSmismember = "+smismember"
+	cmdSscan      = "+sscan"
+	cmdScard      = "+scard"
+	flagUnknown   = "f-unknown"
+	flagSnap      = "f-snap"
+	flagMeta      = "f-meta"
+	flagSet       = "f-set"
+	flagKeys      = "f-keys"
+)
+
+const aclFlagsYAML = `
+f-set:
+  variations: {on: true, off: false}
+  targeting:
+    - {name: m, query: 'targetingKey in segment("aset")', variation: on}
+  defaultRule: {name: default, variation: off}
+f-keys:
+  variations: {on: true, off: false}
+  targeting:
+    - {name: m, query: 'targetingKey in segment("akeys")', variation: on}
+  defaultRule: {name: default, variation: off}
+f-unknown:
+  variations: {on: true, off: false}
+  targeting:
+    - {name: m, query: 'targetingKey in segment("aunknown")', variation: on}
+  defaultRule: {name: default, variation: off}
+f-snap:
+  variations: {on: true, off: false}
+  targeting:
+    - {name: m, query: 'targetingKey in segment("asnap")', variation: on}
+  defaultRule: {name: default, variation: off}
+f-meta:
+  variations: {on: true, off: false}
+  targeting:
+    - {name: m, query: 'targetingKey in segment("ameta")', variation: on}
+  defaultRule: {name: default, variation: off}
+`
+
 // outage is a TCP forwarder between the relay and the store, with a listener that is open from the start: setDown
 // cuts the connections and refuses the new ones, which is a store that went away, and setDown(false) is the store
 // back at the same address.
@@ -65,6 +122,33 @@ type outage struct {
 	wg       sync.WaitGroup
 	mu       sync.Mutex
 	down     bool
+}
+
+// valkeyStore is a real store and a client of it that writes the members and the version keys.
+type valkeyStore struct {
+	client  valkey.Client
+	address string
+}
+
+// loadResult counts the requests of underLoad: all of them, the wrong ones, and those that ran during a swap.
+type loadResult struct {
+	requests, failures, overlapped atomic.Int64
+}
+
+// aclCase is a kind of store, the commands of its documented read-only ACL line, and what each of them is needed for.
+type aclCase struct {
+	// needed maps a command of the line to the flags that stop working without it.
+	needed map[string][]string
+	kind   string
+	// line is the documented ACL line: the commands, in the form of ACL SETUSER.
+	line []string
+}
+
+// tlsAuthority is a certificate authority of one test.
+type tlsAuthority struct {
+	cert *x509.Certificate
+	key  *ecdsa.PrivateKey
+	pem  []byte
 }
 
 func newOutage(tb testing.TB, target string) *outage {
@@ -158,12 +242,6 @@ func startValkey(tb testing.TB) *valkeyStore {
 	tb.Cleanup(client.Close)
 
 	return &valkeyStore{client: client, address: address}
-}
-
-// valkeyStore is a real store and a client of it that writes the members and the version keys.
-type valkeyStore struct {
-	client  valkey.Client
-	address string
 }
 
 func (s *valkeyStore) add(tb testing.TB, key, member string) {
@@ -339,11 +417,6 @@ func underLoad(t *testing.T, rig *v2, request func() bool, swap func(i int)) *lo
 	return res
 }
 
-// loadResult counts the requests of underLoad: all of them, the wrong ones, and those that ran during a swap.
-type loadResult struct {
-	requests, failures, overlapped atomic.Int64
-}
-
 // A reload that changes the definition swaps the generation atomically: under concurrent load no request fails and
 // the member of both generations is a member throughout.
 func TestE2E_ValkeyReloadUnderLoad(t *testing.T) {
@@ -375,11 +448,6 @@ func TestE2E_ValkeyReloadUnderLoad(t *testing.T) {
 	assert.Positive(t, load.overlapped.Load(), "a request ran while a swap was applied")
 	assert.Zero(t, load.failures.Load(), "no request failed or lost its member across the swaps")
 }
-
-// A definition with no mode key is a snapshot segment.
-const snapshotSegDoc = segHeaderYAML + "  - name: beta\n    members: [alice]\n" +
-	"  - name: audience\n    connection: audiences\n    key: aud\n" +
-	"    version: {key: aud-version, interval: 100ms}\n"
 
 func (s *valkeyStore) del(tb testing.TB, key string) {
 	tb.Helper()
@@ -517,12 +585,6 @@ func TestE2E_ValkeySnapshotObjectChangeUnderLoad(t *testing.T) {
 	assert.Zero(t, load.failures.Load(), "an unchanged snapshot segment answered from its held set across the swaps")
 }
 
-const (
-	keychangeVersion = "    version: {key: aud-version, interval: 100ms}\n"
-	snapshotSegMoved = segHeaderYAML + "  - name: beta\n    members: [alice]\n" +
-		"  - name: audience\n    connection: audiences\n    key: aud-v2\n" + keychangeVersion
-)
-
 func gzipText(tb testing.TB, text string) []byte {
 	tb.Helper()
 
@@ -580,52 +642,6 @@ func TestE2E_SegmentKeyChangeServesTheNewList(t *testing.T) {
 	}
 }
 
-// The flags of the ACL test: one for each feature of the stores that needs its own commands.
-const (
-	cmdExists     = "+exists"
-	cmdGet        = "+get"
-	cmdHmget      = "+hmget"
-	aclMember     = "alice"
-	cmdMulti      = "+multi"
-	cmdExec       = "+exec"
-	cmdSmismember = "+smismember"
-	cmdSscan      = "+sscan"
-	cmdScard      = "+scard"
-	flagUnknown   = "f-unknown"
-	flagSnap      = "f-snap"
-	flagMeta      = "f-meta"
-	flagSet       = "f-set"
-	flagKeys      = "f-keys"
-)
-
-const aclFlagsYAML = `
-f-set:
-  variations: {on: true, off: false}
-  targeting:
-    - {name: m, query: 'targetingKey in segment("aset")', variation: on}
-  defaultRule: {name: default, variation: off}
-f-keys:
-  variations: {on: true, off: false}
-  targeting:
-    - {name: m, query: 'targetingKey in segment("akeys")', variation: on}
-  defaultRule: {name: default, variation: off}
-f-unknown:
-  variations: {on: true, off: false}
-  targeting:
-    - {name: m, query: 'targetingKey in segment("aunknown")', variation: on}
-  defaultRule: {name: default, variation: off}
-f-snap:
-  variations: {on: true, off: false}
-  targeting:
-    - {name: m, query: 'targetingKey in segment("asnap")', variation: on}
-  defaultRule: {name: default, variation: off}
-f-meta:
-  variations: {on: true, off: false}
-  targeting:
-    - {name: m, query: 'targetingKey in segment("ameta")', variation: on}
-  defaultRule: {name: default, variation: off}
-`
-
 // aclSegments has one segment for each feature: a set that is asked (lookup), keys that are asked, a set whose
 // missing key is unknown (the existence check, a transaction for valkey), and a set that is pulled (snapshot). With
 // hold the sets that are asked are held whole once the background read (SCARD, SSCAN) has loaded them, and a held set
@@ -644,15 +660,6 @@ func aclSegments(hold bool) string {
 		"  - name: aunknown\n    connection: acl\n    mode: lookup\n    key: aud\n    missingKey: unknown\n" + lru +
 		"  - name: asnap\n    connection: acl\n    key: snap\n    version: {key: snap-version, interval: 100ms}\n" +
 		"  - name: ameta\n    connection: acl\n    key: meta-set\n"
-}
-
-// aclCase is a kind of store, the commands of its documented read-only ACL line, and what each of them is needed for.
-type aclCase struct {
-	// needed maps a command of the line to the flags that stop working without it.
-	needed map[string][]string
-	kind   string
-	// line is the documented ACL line: the commands, in the form of ACL SETUSER.
-	line []string
 }
 
 func aclCases() []aclCase {
@@ -979,15 +986,9 @@ func runWithoutCommand(t *testing.T, store *valkeyStore, acl *aclCase, removed s
 
 // The certificates are valid for a wide fixed window: TLS verification reads the real time, and the test must not
 // depend on it.
-func tlsValidFrom() time.Time  { return time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC) }
-func tlsValidUntil() time.Time { return time.Date(2120, 1, 1, 0, 0, 0, 0, time.UTC) }
+func tlsValidFrom() time.Time { return time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC) }
 
-// tlsAuthority is a certificate authority of one test.
-type tlsAuthority struct {
-	cert *x509.Certificate
-	key  *ecdsa.PrivateKey
-	pem  []byte
-}
+func tlsValidUntil() time.Time { return time.Date(2120, 1, 1, 0, 0, 0, 0, time.UTC) }
 
 func newTLSAuthority(tb testing.TB, name string) *tlsAuthority {
 	tb.Helper()

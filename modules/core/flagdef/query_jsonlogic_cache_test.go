@@ -44,6 +44,8 @@ type normalizeStruct struct {
 
 type marshalerValue struct{ n int }
 
+type unmarshalableValue struct{}
+
 func (m marshalerValue) MarshalJSON() ([]byte, error) {
 	got, err := jsonv2.Marshal(map[string]int{"n": m.n}, jsonkit.Wire())
 	if err != nil {
@@ -52,8 +54,6 @@ func (m marshalerValue) MarshalJSON() ([]byte, error) {
 
 	return got, nil
 }
-
-type unmarshalableValue struct{}
 
 func (unmarshalableValue) MarshalJSON() ([]byte, error) { return nil, assert.AnError }
 

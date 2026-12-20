@@ -24,13 +24,13 @@ const (
 	applicationYaml = "application/yaml"
 )
 
-var errReadFailure = errors.New("read failure")
-
 const (
 	jsonBodyLimit = 1 << 20
 	yamlBodyLimit = 64 << 10
 	tomlBodyLimit = 64 << 10
 )
+
+var errReadFailure = errors.New("read failure")
 
 // failingReader is a request body that always fails to be read.
 type failingReader struct{}

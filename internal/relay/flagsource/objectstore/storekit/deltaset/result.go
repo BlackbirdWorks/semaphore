@@ -5,9 +5,6 @@ import (
 	"time"
 )
 
-// Reason is why a plan is a full read.
-type Reason int
-
 // The reasons.
 const (
 	// ReasonNone is the reason of a delta.
@@ -33,31 +30,25 @@ const (
 	ReasonLagging
 )
 
-// String is the name of the reason.
-func (r Reason) String() string {
-	switch r {
-	case ReasonNone:
-		return "none"
-	case ReasonFirst:
-		return "first"
-	case ReasonMismatch:
-		return "mismatch"
-	case ReasonNoUpdateTime:
-		return "noUpdateTime"
-	case ReasonBackstop:
-		return "backstop"
-	case ReasonReconcile:
-		return "reconcile"
-	case ReasonNoCount:
-		return "noCount"
-	case ReasonDeltaUnavailable:
-		return "deltaUnavailable"
-	case ReasonLagging:
-		return "lagging"
-	default:
-		return "invalid"
-	}
-}
+const (
+	// MayLag is the zero value: the read may come from a replica (or a node that is behind a failover), or the adapter
+	// cannot tell. A full read that is older than the held state is then held back, see [Set.Full].
+	MayLag Authority = iota
+	// Primary says that the read was answered by the primary of the store, or with strongly consistent reads: it is
+	// the current state, whatever the versions, and applies at once (a deleted item is gone, a restored store is served).
+	// An adapter says it only for a fact it learned in the same read, never for a guess.
+	Primary
+)
+
+const (
+	// Committed means the pass is applied.
+	Committed Outcome = iota + 1
+	// NeedFull means nothing changed; the next [Set.Plan] is a full read, and the adapter should do it now.
+	NeedFull
+)
+
+// Reason is why a plan is a full read.
+type Reason int
 
 // Plan is what the adapter reads in this pass.
 type Plan struct {
@@ -72,16 +63,6 @@ type Plan struct {
 
 // Authority says how far a full read can be trusted to be the current state of the store.
 type Authority int
-
-const (
-	// MayLag is the zero value: the read may come from a replica (or a node that is behind a failover), or the adapter
-	// cannot tell. A full read that is older than the held state is then held back, see [Set.Full].
-	MayLag Authority = iota
-	// Primary says that the read was answered by the primary of the store, or with strongly consistent reads: it is
-	// the current state, whatever the versions, and applies at once (a deleted item is gone, a restored store is served).
-	// An adapter says it only for a fact it learned in the same read, never for a guess.
-	Primary
-)
 
 // Read is what an adapter read in one pass.
 type Read struct {
@@ -121,34 +102,8 @@ type Read struct {
 	HasStoreNow bool
 }
 
-// readable splits the items of a read into the ones a set applies and the unreadable ones.
-func (r Read) readable() (Read, []Item) {
-	var bad []Item
-
-	for _, item := range r.Items {
-		if item.Unreadable {
-			bad = append(bad, item)
-		}
-	}
-
-	if len(bad) == 0 {
-		return r, nil
-	}
-
-	r.Items = slices.DeleteFunc(slices.Clone(r.Items), func(item Item) bool { return item.Unreadable })
-
-	return r, bad
-}
-
 // Outcome is the answer of [Set.Delta] and [Set.Full].
 type Outcome int
-
-const (
-	// Committed means the pass is applied.
-	Committed Outcome = iota + 1
-	// NeedFull means nothing changed; the next [Set.Plan] is a full read, and the adapter should do it now.
-	NeedFull
-)
 
 // Transitions are the changes of state one pass made, so that an adapter logs on a change without diffing [Stats].
 type Transitions struct {
@@ -256,4 +211,49 @@ type Stats struct {
 	Lagging bool
 	// Spaced is true while full reads are spaced out because the count offset keeps changing (gauge).
 	Spaced bool
+}
+
+// String is the name of the reason.
+func (r Reason) String() string {
+	switch r {
+	case ReasonNone:
+		return "none"
+	case ReasonFirst:
+		return "first"
+	case ReasonMismatch:
+		return "mismatch"
+	case ReasonNoUpdateTime:
+		return "noUpdateTime"
+	case ReasonBackstop:
+		return "backstop"
+	case ReasonReconcile:
+		return "reconcile"
+	case ReasonNoCount:
+		return "noCount"
+	case ReasonDeltaUnavailable:
+		return "deltaUnavailable"
+	case ReasonLagging:
+		return "lagging"
+	default:
+		return "invalid"
+	}
+}
+
+// readable splits the items of a read into the ones a set applies and the unreadable ones.
+func (r Read) readable() (Read, []Item) {
+	var bad []Item
+
+	for _, item := range r.Items {
+		if item.Unreadable {
+			bad = append(bad, item)
+		}
+	}
+
+	if len(bad) == 0 {
+		return r, nil
+	}
+
+	r.Items = slices.DeleteFunc(slices.Clone(r.Items), func(item Item) bool { return item.Unreadable })
+
+	return r, bad
 }

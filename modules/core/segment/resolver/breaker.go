@@ -4,9 +4,6 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver/internal/breaker"
 )
 
-// BreakerState is the state of the circuit breaker of a segment.
-type BreakerState = breaker.State
-
 const (
 	// BreakerClosed lets every call through.
 	BreakerClosed = breaker.Closed
@@ -15,3 +12,6 @@ const (
 	// BreakerHalfOpen lets one probe call through; its result closes or reopens the breaker.
 	BreakerHalfOpen = breaker.HalfOpen
 )
+
+// BreakerState is the state of the circuit breaker of a segment.
+type BreakerState = breaker.State

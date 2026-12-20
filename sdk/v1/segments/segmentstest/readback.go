@@ -14,6 +14,12 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
 
+const (
+	readBackMaxID = 8
+	readBackAlice = "alice"
+	readBackBob   = "bob"
+)
+
 // ReadBackSpec says what a [ReadBack] reads: the segment the writer wrote, and the rules the relay reads it with. They
 // are the same rules on both sides: the normalisation and the longest id.
 type ReadBackSpec struct {
@@ -48,19 +54,6 @@ type readBackConfig struct {
 	caps *segment.StoreCapabilities
 }
 
-// WithReadBackCapabilities gives the capabilities that the relay-side adapter states (for example
-// redissegment.Capabilities()). A shape whose mode the adapter does not serve is skipped, and the name of the skipped
-// shape says so. Without it every shape runs.
-func WithReadBackCapabilities(caps *segment.StoreCapabilities) ReadBackOption {
-	return func(c *readBackConfig) { c.caps = caps }
-}
-
-const (
-	readBackMaxID = 8
-	readBackAlice = "alice"
-	readBackBob   = "bob"
-)
-
 type readBackRow struct {
 	name string
 	// seed is written with Set first, then remove with Remove.
@@ -74,6 +67,13 @@ type readBackRow struct {
 	wantRejectedBig int64
 	// empty replaces the members by none, as the last step.
 	empty bool
+}
+
+// WithReadBackCapabilities gives the capabilities that the relay-side adapter states (for example
+// redissegment.Capabilities()). A shape whose mode the adapter does not serve is skipped, and the name of the skipped
+// shape says so. Without it every shape runs.
+func WithReadBackCapabilities(caps *segment.StoreCapabilities) ReadBackOption {
+	return func(c *readBackConfig) { c.caps = caps }
 }
 
 func readBackRows() []readBackRow {

@@ -110,12 +110,6 @@ type SDKMeta struct {
 	Stale bool
 }
 
-// HasVersion reports whether the writer has announced a change: the hash of a segment that is being written for the
-// first time holds only the pending mark, and has no version yet.
-func (m SDKMeta) HasVersion() bool {
-	return m.Version != 0 || !m.UpdatedAt.IsZero()
-}
-
 // MetaWatcher reads the metadata of the segments that follow it, all in one round trip, and keeps what it read. A
 // snapshot segment that follows it takes the version of the metadata as its version token ([Versioner]), so the set is
 // pulled when the writer changed it and not on every refresh. A segment with no metadata (written by hand) has the
@@ -138,6 +132,12 @@ type Sizer interface {
 	// not exist in the store). It returns an error for a store failure and for a key that holds another kind of value
 	// (see [IsStoreAnswered]). It must honour ctx and be safe for concurrent use.
 	Size(ctx context.Context, segment string) (int, error)
+}
+
+// HasVersion reports whether the writer has announced a change: the hash of a segment that is being written for the
+// first time holds only the pending mark, and has no version yet.
+func (m SDKMeta) HasVersion() bool {
+	return m.Version != 0 || !m.UpdatedAt.IsZero()
 }
 
 // Serves reports whether the kind serves any segment at all.

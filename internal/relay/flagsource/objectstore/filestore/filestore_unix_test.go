@@ -18,6 +18,9 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/filestore"
 )
 
+// wait is the bound of every wait of a test: a missing event fails the test instead of hanging it.
+const wait = 10 * time.Second
+
 // getBounded runs Get and fails the test when it does not return: a refused file must never block.
 func getBounded(t *testing.T, store *filestore.Store, key string, unblock func()) error {
 	t.Helper()
@@ -140,6 +143,3 @@ func TestFileStore_Get_SocketOpenErrors(t *testing.T) {
 		})
 	}
 }
-
-// wait is the bound of every wait of a test: a missing event fails the test instead of hanging it.
-const wait = 10 * time.Second

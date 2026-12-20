@@ -77,6 +77,20 @@ type Runtime struct {
 	shut bool
 }
 
+// ReloadReport says what a reload did with the exporters and the notifiers.
+type ReloadReport struct {
+	Exporters ReloadSet
+	Notifiers ReloadSet
+}
+
+// swapped is what the swap of both sides gives: the report so far and what left, to wait for.
+type swapped struct {
+	report           ReloadReport
+	leavingExporters []*managed
+	leavingNotifiers []*notifierRun
+	leavingReaders   []*lazyReader
+}
+
 // NewRuntime returns a runtime with no exporter and no notifier.
 func NewRuntime(cfg *RuntimeConfig) *Runtime {
 	runtime := &Runtime{
@@ -126,12 +140,6 @@ func (r *Runtime) CollectClient(event Event) bool { return r.Dispatcher.CollectC
 
 // DropNotPublic counts events of a caller without a key that were refused for a flag that is not public.
 func (r *Runtime) DropNotPublic(count int) { r.Dispatcher.DropNotPublic(count) }
-
-// ReloadReport says what a reload did with the exporters and the notifiers.
-type ReloadReport struct {
-	Exporters ReloadSet
-	Notifiers ReloadSet
-}
 
 // Reload builds the exporters and the notifiers of the specs, checks that both sides are open, and applies both
 // in place. When an entry fails to build, or one side is closed, nothing is changed and the error says why (every
@@ -221,14 +229,6 @@ func (r *Runtime) Status() Status {
 	}
 
 	return status
-}
-
-// swapped is what the swap of both sides gives: the report so far and what left, to wait for.
-type swapped struct {
-	report           ReloadReport
-	leavingExporters []*managed
-	leavingNotifiers []*notifierRun
-	leavingReaders   []*lazyReader
 }
 
 // Apply publishes the two sets of definitions, in one operation, and waits for the drains of what left: the part of a

@@ -15,6 +15,10 @@ import (
 
 type mapWriter map[string]any
 
+type refMap struct {
+	M map[string]any `json:"m"`
+}
+
 func (m mapWriter) MarshalJSONTo(enc *jsontext.Encoder) error {
 	w := flagstate.NewObjectWriter(enc)
 	w.Key("m")
@@ -26,10 +30,6 @@ func (m mapWriter) MarshalJSONTo(enc *jsontext.Encoder) error {
 	}
 
 	return nil
-}
-
-type refMap struct {
-	M map[string]any `json:"m"`
 }
 
 func TestObjectWriter_Map_MatchesTheDefaultEncoding(t *testing.T) {

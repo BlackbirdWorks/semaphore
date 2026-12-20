@@ -30,6 +30,12 @@ const (
 	caseEveryFlag = "every flag"
 )
 
+// usageRecorder is the usage counter of a flag set of the tests: it records what the answers counted.
+type usageRecorder struct {
+	counted []string
+	mu      sync.Mutex
+}
+
 // An answer that holds a flag counts it as used, once; the flag set decides which names are flags. A bulk answer counts
 // the flags of its list, or every flag when it has none. A request that ended counts nothing.
 func Test_Evaluate_CountsUsage(t *testing.T) {
@@ -117,12 +123,6 @@ func Test_Evaluate_CountsUsage(t *testing.T) {
 			assert.Equal(t, tt.wantUsage, counted.Usage())
 		})
 	}
-}
-
-// usageRecorder is the usage counter of a flag set of the tests: it records what the answers counted.
-type usageRecorder struct {
-	counted []string
-	mu      sync.Mutex
 }
 
 func (u *usageRecorder) CountUsage(flagKey string) {

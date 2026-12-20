@@ -17,6 +17,14 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/memhttp"
 )
 
+var errClosedTwice = errors.New("body closed twice")
+
+type closeCounter struct {
+	io.Reader
+
+	closed atomic.Bool
+}
+
 func TestNet_RoundTrip(t *testing.T) {
 	t.Parallel()
 
@@ -86,14 +94,6 @@ func TestNet_RoundTrip_unknownHostClosesTheBody(t *testing.T) {
 
 	require.ErrorIs(t, err, memhttp.ErrNoHost)
 	assert.True(t, body.closed.Load())
-}
-
-var errClosedTwice = errors.New("body closed twice")
-
-type closeCounter struct {
-	io.Reader
-
-	closed atomic.Bool
 }
 
 func (c *closeCounter) Close() error {

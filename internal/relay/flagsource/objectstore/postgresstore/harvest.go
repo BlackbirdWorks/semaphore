@@ -38,10 +38,6 @@ type harvest struct {
 	standby bool
 }
 
-func newHarvest() *harvest {
-	return &harvest{index: map[string]int{}, sizes: map[string]int64{}}
-}
-
 // row is one row of an answer: the name (nil for NULL), the config (nil for NULL), the update time in UTC
 // milliseconds (zero when the table has none) and whether the config is over the limit of the read.
 type row struct {
@@ -49,6 +45,10 @@ type row struct {
 	config  []byte
 	updated int64
 	over    bool
+}
+
+func newHarvest() *harvest {
+	return &harvest{index: map[string]int{}, sizes: map[string]int64{}}
 }
 
 // add takes one row. A row whose config is no JSON object is an unreadable item: the set keeps the definition it holds

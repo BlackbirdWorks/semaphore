@@ -13,6 +13,20 @@ import (
 	"github.com/aws/smithy-go"
 )
 
+const (
+	// bytesPerWriteUnit is the size of one write capacity unit, bytesPerReadUnit the one of a read capacity unit of a
+	// strongly consistent read, and batchGetLimit the keys of one BatchGetItem.
+	bytesPerWriteUnit = 1024
+	bytesPerReadUnit  = 4096
+	batchGetLimit     = 100
+)
+
+// mapEntryOverhead is the bytes that the model adds for each entry of a map attribute, as the service does.
+const mapEntryOverhead = 3
+
+// batchWriteLimit is the requests of one BatchWriteItem.
+const batchWriteLimit = 25
+
 // Stats is what the calls of one region cost, as the service would count it.
 type Stats struct {
 	// Writes is the number of UpdateItem calls that were applied; Refused those whose condition failed.
@@ -31,6 +45,17 @@ type Stats struct {
 	ReadUnits float64
 }
 
+// Client answers the calls of the usage exporter and reader against one replica.
+type Client struct {
+	table *Table
+	route func() string
+}
+
+type row struct {
+	attrs Item
+	key   itemKey
+}
+
 // Stats is the cost counters of a region.
 func (t *Table) Stats(region string) Stats {
 	t.mu.Lock()
@@ -38,20 +63,6 @@ func (t *Table) Stats(region string) Stats {
 
 	return *t.stats[region]
 }
-
-// Client answers the calls of the usage exporter and reader against one replica.
-type Client struct {
-	table *Table
-	route func() string
-}
-
-const (
-	// bytesPerWriteUnit is the size of one write capacity unit, bytesPerReadUnit the one of a read capacity unit of a
-	// strongly consistent read, and batchGetLimit the keys of one BatchGetItem.
-	bytesPerWriteUnit = 1024
-	bytesPerReadUnit  = 4096
-	batchGetLimit     = 100
-)
 
 // validationError is the answer to an expression that the model does not understand.
 func validationError() error {
@@ -66,9 +77,6 @@ func sizeOf(attrs Item) int {
 
 	return size
 }
-
-// mapEntryOverhead is the bytes that the model adds for each entry of a map attribute, as the service does.
-const mapEntryOverhead = 3
 
 // valueSize is the size of an attribute value: the text of a string or number, and the sum of the names and values of
 // the entries of a map.
@@ -192,11 +200,6 @@ func strAttr(s string) *types.AttributeValueMemberS { return &types.AttributeVal
 
 func clone(attrs Item) Item { return maps.Clone(attrs) }
 
-type row struct {
-	attrs Item
-	key   itemKey
-}
-
 // passes is the filter "attribute_not_exists(#exp) OR #exp > :now" of the reader (no filter passes all).
 func passes(req *dynamodb.QueryInput, attrs Item) bool {
 	if req.FilterExpression == nil {
@@ -243,9 +246,6 @@ func (c *Client) BatchGetItem(
 
 	return out, nil
 }
-
-// batchWriteLimit is the requests of one BatchWriteItem.
-const batchWriteLimit = 25
 
 // BatchWriteItem puts the items on the replica, each one whole (a put replaces the item), as the service does: no
 // condition, a write unit for each 1 KB of an item. Deletes are not modelled and are refused.

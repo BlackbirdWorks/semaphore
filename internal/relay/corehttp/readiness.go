@@ -41,21 +41,6 @@ const (
 	ReadyDegraded = "degraded"
 )
 
-// Reasons are the closed reasons of a 503.
-func Reasons() []string {
-	return []string{
-		ReasonStarting,
-		ReasonWaitingForFlagSets,
-		ReasonFlagSourceUnread,
-		ReasonWaitingForSegmentStores,
-		ReasonWaitingForConnections,
-		ReasonShuttingDown,
-	}
-}
-
-// ReadyStates are the closed states of a 200 of /readyz.
-func ReadyStates() []string { return []string{ReadyEmpty, ReadyServing, ReadyDegraded} }
-
 // StatusSource is what the readiness needs of a core: *relaycore.Core implements it.
 type StatusSource interface {
 	Status() relaycore.Status
@@ -66,9 +51,6 @@ type StatusSource interface {
 
 // NoWork is the default of the method WorkStats of [StatusSource]: a source that counts no work embeds it.
 type NoWork struct{}
-
-// WorkStats returns zero work.
-func (NoWork) WorkStats() relaycore.WorkStats { return relaycore.WorkStats{} }
 
 // Readiness is the readiness state machine of a core. It follows the uptime rules: the relay is not ready until
 // the bootstrap snapshot is applied, the first pull is complete (every source reported once, loaded or failed, or the
@@ -89,6 +71,24 @@ type Readiness struct {
 
 // ReadinessOption changes how [NewReadiness] builds the readiness.
 type ReadinessOption func(*Readiness)
+
+// Reasons are the closed reasons of a 503.
+func Reasons() []string {
+	return []string{
+		ReasonStarting,
+		ReasonWaitingForFlagSets,
+		ReasonFlagSourceUnread,
+		ReasonWaitingForSegmentStores,
+		ReasonWaitingForConnections,
+		ReasonShuttingDown,
+	}
+}
+
+// ReadyStates are the closed states of a 200 of /readyz.
+func ReadyStates() []string { return []string{ReadyEmpty, ReadyServing, ReadyDegraded} }
+
+// WorkStats returns zero work.
+func (NoWork) WorkStats() relaycore.WorkStats { return relaycore.WorkStats{} }
 
 // WaitForSegmentStores sets whether /readyz waits for the first dial outcome of the segment stores in use (the default
 // is true: segments.waitForStores). False makes the relay ready as soon as a generation is applied.

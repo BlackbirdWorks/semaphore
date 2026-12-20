@@ -53,9 +53,6 @@ two-flag:
 	joinCache   = "    lru: {hold: false}\n"
 )
 
-// storeMode is what the store of a join rig does.
-type storeMode int
-
 const (
 	// storeUp answers.
 	storeUp storeMode = iota
@@ -65,6 +62,11 @@ const (
 	storeStalled
 )
 
+const joinCallerTrace = "4bf92f3577b34da6a3ce929d0e0ea001"
+
+// storeMode is what the store of a join rig does.
+type storeMode int
+
 // joinRig is a relay on the real chain with lookup segments on stub stores, and the spans it exports.
 type joinRig struct {
 	// release ends the wait of a stalled store.
@@ -73,6 +75,34 @@ type joinRig struct {
 	sink    *tracetest.InMemoryExporter
 	tracer  *sdktrace.TracerProvider
 	stores  []*dialtest.Stub
+}
+
+// shape is what the test compares: a span of the request as "name > parent name" and its kind.
+type shape struct {
+	name, parent, kind string
+}
+
+// clientSpan is a client span that must have the status Error, and the error class when it is not empty.
+type clientSpan struct {
+	name, class string
+}
+
+// attrs are the attributes of the lookups span that a row expects.
+type attrs = map[string]any
+
+// joinRow is one row of the table of the trace of a request: what the store does, and the spans and the attributes that
+// follow.
+type joinRow struct {
+	wantAttrs  attrs
+	wantClient *clientSpan
+	name       string
+	lru        string
+	flag       string
+	wantExtra  []shape
+	stores     int
+	mode       storeMode
+	down       bool
+	warm       bool
 }
 
 func newJoinRig(t *testing.T, lru string, stores int, mode storeMode) *joinRig {
@@ -196,11 +226,6 @@ func (j *joinRig) request(t *testing.T, bulk bool, flag, key string) {
 
 	code, body := ofrepValue(t, j.rig, flag, key)
 	require.Equal(t, http.StatusOK, code, string(body))
-}
-
-// shape is what the test compares: a span of the request as "name > parent name" and its kind.
-type shape struct {
-	name, parent, kind string
 }
 
 // requestShape splits the exported spans into the ones of the trace of the server span (the shape of them, sorted)
@@ -346,8 +371,6 @@ func cmpKey(warm bool) string {
 	return "fresh"
 }
 
-const joinCallerTrace = "4bf92f3577b34da6a3ce929d0e0ea001"
-
 // A caller's traceparent: from a trusted caller the server span joins the caller's trace; from any other it is the root
 // of a new trace that links to the caller's. The evaluation and the store are below the server span either way.
 func TestRequestTraceCallerTraceparent(t *testing.T) {
@@ -425,11 +448,6 @@ func sortedShapes(in []shape) []shape {
 	return in
 }
 
-// clientSpan is a client span that must have the status Error, and the error class when it is not empty.
-type clientSpan struct {
-	name, class string
-}
-
 func assertErrorClient(t *testing.T, spans tracetest.SpanStubs, want *clientSpan) {
 	t.Helper()
 
@@ -454,24 +472,6 @@ func assertErrorClient(t *testing.T, spans tracetest.SpanStubs, want *clientSpan
 	}
 
 	assert.Failf(t, "no client span", "%s", want.name)
-}
-
-// attrs are the attributes of the lookups span that a row expects.
-type attrs = map[string]any
-
-// joinRow is one row of the table of the trace of a request: what the store does, and the spans and the attributes that
-// follow.
-type joinRow struct {
-	wantAttrs  attrs
-	wantClient *clientSpan
-	name       string
-	lru        string
-	flag       string
-	wantExtra  []shape
-	stores     int
-	mode       storeMode
-	down       bool
-	warm       bool
 }
 
 // run sends a request to a rig built for the row and checks the spans of its trace.

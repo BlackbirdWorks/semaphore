@@ -31,6 +31,24 @@ const (
 	invalidFlagFile = "not: [valid"
 )
 
+const (
+	dateSet  = "flagsets/team.yaml"
+	dateFlag = "flags/team.yaml"
+	dateBody = "apiKeys: [key-t]\nflags:\n  - {key: flags/team.yaml}\n"
+)
+
+var _ flagsource.Source = (*fakeSource)(nil)
+
+// fakeSource is a change source with no store: it sends the events it is given. It proves that the consumer needs
+// nothing from a store, and that another kind of source (a notification, say) can feed it. It implements Run only: the
+// consumer calls nothing else of a source, and the embedded interface (nil) would panic at the first other call.
+type fakeSource struct {
+	flagsource.Source
+
+	stopped chan struct{}
+	script  []flagsource.Event
+}
+
 func TestConsumer_Handle(t *testing.T) {
 	t.Parallel()
 
@@ -460,18 +478,6 @@ func TestConsumer_Ready(t *testing.T) {
 	}
 }
 
-// fakeSource is a change source with no store: it sends the events it is given. It proves that the consumer needs
-// nothing from a store, and that another kind of source (a notification, say) can feed it. It implements Run only: the
-// consumer calls nothing else of a source, and the embedded interface (nil) would panic at the first other call.
-type fakeSource struct {
-	flagsource.Source
-
-	stopped chan struct{}
-	script  []flagsource.Event
-}
-
-var _ flagsource.Source = (*fakeSource)(nil)
-
 func (f *fakeSource) Run(ctx context.Context, out chan<- flagsource.Event) error {
 	defer close(f.stopped)
 
@@ -673,12 +679,6 @@ func TestConsumer_ObjectOrigins(t *testing.T) {
 	assert.Equal(t, origins(contents[0]), origins(contents[1]))
 	assert.NotZero(t, flagruntime.OriginOf("", ""))
 }
-
-const (
-	dateSet  = "flagsets/team.yaml"
-	dateFlag = "flags/team.yaml"
-	dateBody = "apiKeys: [key-t]\nflags:\n  - {key: flags/team.yaml}\n"
-)
 
 func at(hours int) time.Time { return time.Date(2025, 1, 1, hours, 0, 0, 0, time.UTC) }
 

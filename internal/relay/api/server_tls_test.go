@@ -49,6 +49,24 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/tlstest"
 )
 
+// unusedPort is a port that the start failure tests configure but never bind.
+const unusedPort = 18443
+
+const (
+	localhostURLFormat = "http://127.0.0.1:%d"
+)
+
+// flagSetKey is the key of the flag set of the tests.
+const flagSetKey = "flagset-key"
+
+var errBind = errors.New("the test does not bind")
+
+// syncBuffer is a log destination that the server goroutine and the test can use together.
+type syncBuffer struct {
+	buf bytes.Buffer
+	mu  sync.Mutex
+}
+
 func TestServerTLS(t *testing.T) {
 	t.Parallel()
 
@@ -181,11 +199,6 @@ func clientProtocols(h2 bool) *http.Protocols {
 	return &protocols
 }
 
-// unusedPort is a port that the start failure tests configure but never bind.
-const unusedPort = 18443
-
-var errBind = errors.New("the test does not bind")
-
 func TestServerTLS_startFails(t *testing.T) {
 	t.Parallel()
 
@@ -266,12 +279,6 @@ func TestServerTLS_startFails(t *testing.T) {
 			assert.NotContains(t, logs.String(), "PRIVATE KEY")
 		})
 	}
-}
-
-// syncBuffer is a log destination that the server goroutine and the test can use together.
-type syncBuffer struct {
-	buf bytes.Buffer
-	mu  sync.Mutex
 }
 
 func (b *syncBuffer) Write(p []byte) (int, error) {
@@ -638,10 +645,6 @@ func TestServerTLS_sources(t *testing.T) {
 	}
 }
 
-const (
-	localhostURLFormat = "http://127.0.0.1:%d"
-)
-
 func TestServerEnableH2C(t *testing.T) {
 	t.Parallel()
 
@@ -829,9 +832,6 @@ func TestServer_AuthenticationObservesKeyReload(t *testing.T) {
 		{"admin key", validatePath, newAdmin, http.StatusOK},
 	})
 }
-
-// flagSetKey is the key of the flag set of the tests.
-const flagSetKey = "flagset-key"
 
 // sendWithKey sends the request with the key in the header, or in the target when the endpoint reads it from the
 // query, and returns the status and the body.

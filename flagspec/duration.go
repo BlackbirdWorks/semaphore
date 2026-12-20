@@ -7,12 +7,12 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// ErrInvalidDuration is the reason of a duration that is not a string such as "30s" above zero.
-var ErrInvalidDuration = errors.New("expected a positive duration such as \"30s\"")
-
 // DurationPattern is the string form of a [Duration]: units ns, us, µs, μs, ms, s, m, h, and at least one non-zero
 // digit. It uses a lookahead, which JSON Schema (ECMA 262) allows.
 const DurationPattern = `^\+?(?=.*[1-9])(([0-9]+(\.[0-9]*)?|\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$`
+
+// ErrInvalidDuration is the reason of a duration that is not a string such as "30s" above zero.
+var ErrInvalidDuration = errors.New("expected a positive duration such as \"30s\"")
 
 // Duration is a positive duration written as a string such as "30s" or "1m30s". A number is not a duration.
 type Duration time.Duration

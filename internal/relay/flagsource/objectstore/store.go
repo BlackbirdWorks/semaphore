@@ -6,6 +6,23 @@ import (
 	"time"
 )
 
+// Failure reasons set by the stores of this package, and used by the reader in its status. The set is closed.
+const (
+	// ReasonError is a failure that may pass by itself: network, timeout, throttling, 5xx.
+	ReasonError = "error"
+	// ReasonTimeout is a request that ran into the request timeout of the reader.
+	ReasonTimeout = "timeout"
+	// ReasonLoading is a server that answered that it is still loading its dataset: a later read finds it ready. It is
+	// not a timeout, whatever the deadline of the request.
+	ReasonLoading = "loading"
+	// ReasonChanging is a key whose value changed on every read the store made of it, until the store gave up: a hot
+	// key, not a failing server. A later read, when the writer has paused, finds it steady.
+	ReasonChanging = "changing"
+	// ReasonDenied is a failure that a retry does not fix without a change of configuration: 403 and other
+	// client errors.
+	ReasonDenied = "denied"
+)
+
 // Sentinel results of an [ObjectStore] call. Every other failure is a [*FetchError].
 var (
 	// ErrNotModified is returned by a conditional Get whose ETag is still current. It is not a failure.
@@ -91,23 +108,6 @@ type ObjectStore interface {
 	// without one (embed [NoLifecycle]). The owner calls it when it releases the store, before Close.
 	CloseIdleConnections()
 }
-
-// Failure reasons set by the stores of this package, and used by the reader in its status. The set is closed.
-const (
-	// ReasonError is a failure that may pass by itself: network, timeout, throttling, 5xx.
-	ReasonError = "error"
-	// ReasonTimeout is a request that ran into the request timeout of the reader.
-	ReasonTimeout = "timeout"
-	// ReasonLoading is a server that answered that it is still loading its dataset: a later read finds it ready. It is
-	// not a timeout, whatever the deadline of the request.
-	ReasonLoading = "loading"
-	// ReasonChanging is a key whose value changed on every read the store made of it, until the store gave up: a hot
-	// key, not a failing server. A later read, when the writer has paused, finds it steady.
-	ReasonChanging = "changing"
-	// ReasonDenied is a failure that a retry does not fix without a change of configuration: 403 and other
-	// client errors.
-	ReasonDenied = "denied"
-)
 
 // FetchError is a failed Get that is neither [ErrNotModified], [ErrNotFound] nor [ErrTooLarge].
 type FetchError struct {

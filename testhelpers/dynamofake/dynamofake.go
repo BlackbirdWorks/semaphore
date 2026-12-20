@@ -53,6 +53,10 @@ const (
 	messageValidation = "The request is not valid"
 )
 
+var _ http.Handler = (*Server)(nil)
+
+var accessKeyRE = regexp.MustCompile(accessKeyPattern)
+
 // Request is what the fake saw of one request.
 type Request struct {
 	// Target is the operation, for example DynamoDB_20120810.Scan.
@@ -81,9 +85,6 @@ type Failure struct {
 // apiError is a [Failure] as an error, for the code that finds a refusal and returns it.
 type apiError struct{ Failure }
 
-// Error is the code and the message of the refusal.
-func (e apiError) Error() string { return e.Code + ": " + e.Message }
-
 // Server is a fake DynamoDB service. All its methods are safe for concurrent use.
 type Server struct {
 	srv        *httptest.Server
@@ -110,7 +111,31 @@ type waiter struct {
 	count   int
 }
 
-var _ http.Handler = (*Server)(nil)
+// input is the part of a request that the fake reads, whatever the operation.
+type input struct {
+	Limit                     *int
+	Key                       map[string]jsontext.Value
+	ExpressionAttributeNames  map[string]string
+	ExpressionAttributeValues map[string]jsontext.Value
+	RequestItems              map[string]batchTable
+	ScanIndexForward          *bool
+	ExclusiveStartKey         map[string]jsontext.Value
+	TableName                 string
+	KeyConditionExpression    string
+	ProjectionExpression      string
+	FilterExpression          string
+	Select                    string
+	IndexName                 string
+	ConsistentRead            bool
+}
+
+// copyBody sends a request with a body of its own.
+type copyBody struct {
+	next *http.Transport
+}
+
+// Error is the code and the message of the refusal.
+func (e apiError) Error() string { return e.Code + ": " + e.Message }
 
 // NewHandler returns a fake DynamoDB service with no listener, for tests that route through an in-memory transport.
 func NewHandler() *Server {
@@ -265,24 +290,6 @@ func (s *Server) release() {
 	s.waiting = kept
 }
 
-// input is the part of a request that the fake reads, whatever the operation.
-type input struct {
-	Limit                     *int
-	Key                       map[string]jsontext.Value
-	ExpressionAttributeNames  map[string]string
-	ExpressionAttributeValues map[string]jsontext.Value
-	RequestItems              map[string]batchTable
-	ScanIndexForward          *bool
-	ExclusiveStartKey         map[string]jsontext.Value
-	TableName                 string
-	KeyConditionExpression    string
-	ProjectionExpression      string
-	FilterExpression          string
-	Select                    string
-	IndexName                 string
-	ConsistentRead            bool
-}
-
 // parseInput reads the body of a request into the part of it that the fake uses.
 func parseInput(body io.Reader) (input, bool) {
 	var req input
@@ -316,8 +323,6 @@ func (s *Server) stamp(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "application/x-amz-json-1.0")
 	w.Header().Set("Date", time.Unix(0, s.date.Load()).UTC().Format(http.TimeFormat))
 }
-
-var accessKeyRE = regexp.MustCompile(accessKeyPattern)
 
 func (s *Server) serve(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxRequestBytes)
@@ -500,11 +505,6 @@ func Transport(tb testing.TB) http.RoundTripper {
 	tb.Cleanup(transport.CloseIdleConnections)
 
 	return copyBody{next: transport}
-}
-
-// copyBody sends a request with a body of its own.
-type copyBody struct {
-	next *http.Transport
 }
 
 // RoundTrip reads the body of the request and sends the request with a copy of it.

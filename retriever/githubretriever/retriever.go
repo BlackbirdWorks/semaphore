@@ -55,6 +55,9 @@ var (
 	errRepositorySlugMustNot               = errors.New("repository slug must not contain '..'")
 )
 
+// compile-time check of the interface implemented by the type.
+var _ retriever.InitializableRetriever = (*Retriever)(nil)
+
 // Retriever is a configuration struct for a GitHub retriever.
 type Retriever struct {
 	rateLimitReset time.Time
@@ -116,6 +119,14 @@ type tokenMint struct {
 type installationTokenResponse struct {
 	ExpiresAt time.Time `json:"expires_at"` //nolint:tagliatelle // GitHub REST API (installation access token)
 	Token     string    `json:"token"`
+}
+
+// tokenGrant is the answer of one exchange: the token and its expiry, and the HTTP status of the answer (0 when there
+// was none).
+type tokenGrant struct {
+	expiresAt time.Time
+	token     string
+	status    int
 }
 
 // Init validates the authentication configuration.
@@ -430,14 +441,6 @@ func (r *Retriever) mintInstallationToken(ctx context.Context) (string, time.Tim
 	return grant.token, grant.expiresAt, err
 }
 
-// tokenGrant is the answer of one exchange: the token and its expiry, and the HTTP status of the answer (0 when there
-// was none).
-type tokenGrant struct {
-	expiresAt time.Time
-	token     string
-	status    int
-}
-
 // dropParsedKey makes the next mint read the key again.
 func (r *Retriever) dropParsedKey() {
 	r.mu.Lock()
@@ -723,9 +726,6 @@ func (r *Retriever) updateRateLimit(headers http.Header) {
 		}
 	}
 }
-
-// compile-time check of the interface implemented by the type.
-var _ retriever.InitializableRetriever = (*Retriever)(nil)
 
 // readKeyFile reads PrivateKeyFile from the FS of the retriever, or from the operating system when it has none.
 func (r *Retriever) readKeyFile() ([]byte, error) {

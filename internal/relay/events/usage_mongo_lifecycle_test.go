@@ -15,6 +15,10 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 )
 
+// openBound is what a failed open may take at most: the bound of the disconnect, with room to spare. The connect
+// timeout of the client is far above it.
+const openBound = 20 * time.Second
+
 // An open that fails after its client exists disconnects the client: the server accepts the connection of the client
 // and never answers, the context of the open ends once the client dialled, and the socket must be closed from the
 // client side (as for the PostgreSQL pool). The driver ends a monitor that is in the middle of a handshake only when
@@ -116,10 +120,6 @@ func TestUsageSource_MongoReaderDialsBuildTimeURI(t *testing.T) {
 		require.NoError(t, wait.Err(), "the reader did not dial the URI of the build")
 	}
 }
-
-// openBound is what a failed open may take at most: the bound of the disconnect, with room to spare. The connect
-// timeout of the client is far above it.
-const openBound = 20 * time.Second
 
 // A failed open does not wait for the connect timeout of the client. The driver's Disconnect does not honour its
 // context while the monitor of a server that never answers is in the middle of a handshake (it waited the whole 60

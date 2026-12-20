@@ -38,6 +38,27 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
+// mongoTLS is the TLS setting of a mongodb connection.
+type mongoTLS struct {
+	caBundle []byte
+	minTLS   uint16
+	insecure bool
+}
+
+// Option changes the setting of the store of a connection after it was made from the bootstrap file.
+type Option func(*httpstore.Config)
+
+// apiSetting is what the connections of the API kinds (github, gitlab, bitbucket) take from their timeouts and TLS
+// setting.
+type apiSetting struct {
+	caBundle                 []byte
+	connect, header, request time.Duration
+	minTLS                   uint16
+}
+
+// MongoOption changes the configuration of a MongoDB store when built by [MongoDB].
+type MongoOption func(*mongostore.Config)
+
 // duration is the time of an optional duration setting, zero when it is not set.
 func duration(d *bootstrap.Duration) time.Duration {
 	if d == nil {
@@ -118,13 +139,6 @@ func tlsSetting(tlsCfg *bootstrap.HTTPTLS, opts bootstrap.LoadOptions) (uint16, 
 	return minVersion, pem, nil
 }
 
-// mongoTLS is the TLS setting of a mongodb connection.
-type mongoTLS struct {
-	caBundle []byte
-	minTLS   uint16
-	insecure bool
-}
-
 // mongoTLSSetting is [tlsSetting] of a mongodb connection, and its option that turns the check of the server
 // certificate off.
 func mongoTLSSetting(tlsCfg *bootstrap.MongoDBTLS, opts bootstrap.LoadOptions) (mongoTLS, error) {
@@ -136,9 +150,6 @@ func mongoTLSSetting(tlsCfg *bootstrap.MongoDBTLS, opts bootstrap.LoadOptions) (
 
 	return mongoTLS{minTLS: minVersion, caBundle: pem, insecure: tlsCfg.InsecureSkipVerify}, err
 }
-
-// Option changes the setting of the store of a connection after it was made from the bootstrap file.
-type Option func(*httpstore.Config)
 
 // WithRoundTripper makes the stores of the http, github, gitlab, bitbucket, googleStorage, azureBlobStorage and
 // kubernetesConfigMap connections send their requests through rt instead of their own transport. It is for tests: the
@@ -174,14 +185,6 @@ func HTTP(
 	}
 
 	return store, nil
-}
-
-// apiSetting is what the connections of the API kinds (github, gitlab, bitbucket) take from their timeouts and TLS
-// setting.
-type apiSetting struct {
-	caBundle                 []byte
-	connect, header, request time.Duration
-	minTLS                   uint16
 }
 
 func apiSettingOf(
@@ -530,9 +533,6 @@ func lookupOf(getenv func(string) string) func(string) (string, bool) {
 		return value, value != ""
 	}
 }
-
-// MongoOption changes the configuration of a MongoDB store when built by [MongoDB].
-type MongoOption func(*mongostore.Config)
 
 // WithMongoDialer makes the store of a mongodb connection dial through dial instead of opening TCP connections with the
 // driver's default dialer. It is for tests (they connect over an in-memory pipe). A nil dial changes nothing.

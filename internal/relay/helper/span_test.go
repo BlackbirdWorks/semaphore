@@ -35,6 +35,9 @@ type spannedSet struct {
 	askedAll atomic.Int32
 }
 
+// plainSet has no span attributes at all.
+type plainSet struct{ service.FlagSet }
+
 func (s *spannedSet) Capabilities() service.FlagSetCapabilities {
 	s.caps.Add(1)
 
@@ -52,9 +55,6 @@ func (s *spannedSet) BaseSpanAttributes() *spanattr.Set {
 
 	return s.set
 }
-
-// plainSet has no span attributes at all.
-type plainSet struct{ service.FlagSet }
 
 func (*plainSet) Capabilities() service.FlagSetCapabilities { return service.FlagSetCapabilities{} }
 

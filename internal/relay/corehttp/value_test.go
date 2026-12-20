@@ -32,46 +32,6 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 )
 
-// plainSet is a flag set that keeps no encodings: it hides the ValueEncoder of the flag set it wraps, so the handlers
-// encode every value per request, as every request did before the encodings were stored. It is the reference of the
-// tests below. It forwards the other interfaces of the flag set that the handlers look for.
-type plainSet struct {
-	service.FlagSet
-
-	ordered   service.OrderedEvaluator
-	tagger    service.EvaluationTagger
-	versioned service.ConfigVersioned
-}
-
-func newPlainSet(tb testing.TB, set service.FlagSet) plainSet {
-	tb.Helper()
-
-	ordered, isOrdered := set.(service.OrderedEvaluator)
-	tagger, isTagger := set.(service.EvaluationTagger)
-	versioned, isVersioned := set.(service.ConfigVersioned)
-	require.True(tb, isOrdered && isTagger && isVersioned, "the flag set of the core has the optional interfaces")
-
-	return plainSet{FlagSet: set, ordered: ordered, tagger: tagger, versioned: versioned}
-}
-
-func (p plainSet) EachFlagState(
-	ctx context.Context, evalCtx ffcontext.Context, flags []string, visit service.StateVisitor,
-) {
-	p.ordered.EachFlagState(ctx, evalCtx, flags, visit)
-}
-
-func (p plainSet) EvaluationIdentity(flags []string) (service.EvaluationIdentity, bool) {
-	return p.tagger.EvaluationIdentity(flags)
-}
-
-func (p plainSet) ConfigETag() string { return p.versioned.ConfigETag() }
-
-func (p plainSet) ConfigModified() time.Time { return p.versioned.ConfigModified() }
-
-func (p plainSet) ConfigSnapshot() uint64 { return p.versioned.ConfigSnapshot() }
-
-func (p plainSet) ConfigStamp() string { return p.versioned.ConfigStamp() }
-
 const (
 	richFlagsYAML = `
 obj-flag:
@@ -165,12 +125,86 @@ ramp-flag:
 		"rule-flag/A rule-flag/B unicode-flag/A unicode-flag/B"
 )
 
+// tierVIP is the tier attribute of the requests that the targeting rules of the flags match.
+const tierVIP = "vip"
+
+// plainSet is a flag set that keeps no encodings: it hides the ValueEncoder of the flag set it wraps, so the handlers
+// encode every value per request, as every request did before the encodings were stored. It is the reference of the
+// tests below. It forwards the other interfaces of the flag set that the handlers look for.
+type plainSet struct {
+	service.FlagSet
+
+	ordered   service.OrderedEvaluator
+	tagger    service.EvaluationTagger
+	versioned service.ConfigVersioned
+}
+
 // valueGen draws the values of a flag set from a seeded source: the same seed gives the same flag set.
 type valueGen struct {
 	rng   *rand.Rand
 	words []string
 	nums  []float64
 }
+
+// answer is what a client receives.
+type answer struct {
+	contentType string
+	etag        string
+	body        string
+	status      int
+}
+
+// endpoints are the handlers of the evaluation endpoints over a resolver.
+type endpoints struct {
+	eval *semaphore.FlagEval
+	all  *semaphore.AllFlags
+	bulk http.Handler
+	one  ofrephandler.EvaluateCtrl
+}
+
+// evalContext is a context of the requests: its targeting key and its tier attribute (none for an empty one).
+type evalContext struct {
+	key, tier string
+}
+
+// The fixtures were captured with the test run on a checkout of the main branch before the value encodings existed:
+// every response of the evaluation endpoints for the flag sets in testdata/fixtures/values, byte for byte.
+
+type fixtureAnswer struct {
+	ContentType string `json:"contentType"`
+	ETag        string `json:"etag"`
+	Body        string `json:"body"`
+	Status      int    `json:"status"`
+}
+
+func newPlainSet(tb testing.TB, set service.FlagSet) plainSet {
+	tb.Helper()
+
+	ordered, isOrdered := set.(service.OrderedEvaluator)
+	tagger, isTagger := set.(service.EvaluationTagger)
+	versioned, isVersioned := set.(service.ConfigVersioned)
+	require.True(tb, isOrdered && isTagger && isVersioned, "the flag set of the core has the optional interfaces")
+
+	return plainSet{FlagSet: set, ordered: ordered, tagger: tagger, versioned: versioned}
+}
+
+func (p plainSet) EachFlagState(
+	ctx context.Context, evalCtx ffcontext.Context, flags []string, visit service.StateVisitor,
+) {
+	p.ordered.EachFlagState(ctx, evalCtx, flags, visit)
+}
+
+func (p plainSet) EvaluationIdentity(flags []string) (service.EvaluationIdentity, bool) {
+	return p.tagger.EvaluationIdentity(flags)
+}
+
+func (p plainSet) ConfigETag() string { return p.versioned.ConfigETag() }
+
+func (p plainSet) ConfigModified() time.Time { return p.versioned.ConfigModified() }
+
+func (p plainSet) ConfigSnapshot() uint64 { return p.versioned.ConfigSnapshot() }
+
+func (p plainSet) ConfigStamp() string { return p.versioned.ConfigStamp() }
 
 func newValueGen(seed uint64) *valueGen {
 	return &valueGen{
@@ -674,25 +708,6 @@ func (p plainSet) Capabilities() service.FlagSetCapabilities {
 	return service.FlagSetCapabilities{Ordered: p, Tagger: p, Versioned: p}
 }
 
-// tierVIP is the tier attribute of the requests that the targeting rules of the flags match.
-const tierVIP = "vip"
-
-// answer is what a client receives.
-type answer struct {
-	contentType string
-	etag        string
-	body        string
-	status      int
-}
-
-// endpoints are the handlers of the evaluation endpoints over a resolver.
-type endpoints struct {
-	eval *semaphore.FlagEval
-	all  *semaphore.AllFlags
-	bulk http.Handler
-	one  ofrephandler.EvaluateCtrl
-}
-
 func newEndpoints(resolver service.FlagSetResolver) *endpoints {
 	// these endpoints are read with the date of the evaluation in the context of a request
 	ctrl := ofrephandler.NewOFREPEvaluate(resolver, &metric.Metrics{}, ofrephandler.EventStream{},
@@ -729,11 +744,6 @@ func postBody(tb testing.TB, target, body string) *http.Request {
 	req.Header.Set(xAPIKey, tenantKey)
 
 	return req
-}
-
-// evalContext is a context of the requests: its targeting key and its tier attribute (none for an empty one).
-type evalContext struct {
-	key, tier string
 }
 
 // ofrep is the OFREP context object, v1 the user of the version 1 requests (with the flag list, when there is one).
@@ -847,16 +857,6 @@ func flagNames(flagsYAML string) []string {
 	}
 
 	return names
-}
-
-// The fixtures were captured with the test run on a checkout of the main branch before the value encodings existed:
-// every response of the evaluation endpoints for the flag sets in testdata/fixtures/values, byte for byte.
-
-type fixtureAnswer struct {
-	ContentType string `json:"contentType"`
-	ETag        string `json:"etag"`
-	Body        string `json:"body"`
-	Status      int    `json:"status"`
 }
 
 // TestValueEncoding_FixturesFromMain compares the answers of the endpoints with the answers that the code before the

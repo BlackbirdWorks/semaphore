@@ -8,6 +8,23 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
 )
 
+const (
+	// ProblemMissing is when the object of the file does not exist.
+	ProblemMissing ProblemKind = "missing"
+	// ProblemUnreadable is a store that could not give the object (the network, a limit, a refusal).
+	ProblemUnreadable ProblemKind = "unreadable"
+	// ProblemOversized is when the object is over its size limit.
+	ProblemOversized ProblemKind = "oversized"
+	// ProblemEmpty is when the object has no content.
+	ProblemEmpty ProblemKind = "empty"
+	// ProblemUnresolved is what the file names (a connection, a key, a prefix) not resolving.
+	ProblemUnresolved ProblemKind = "unresolved"
+	// ProblemInvalid is when the content does not parse or does not validate.
+	ProblemInvalid ProblemKind = "invalid"
+	// ProblemLost is a name, an API key or a public flag key that another file claims.
+	ProblemLost ProblemKind = "lost"
+)
+
 // Status is what the consumer knows. It holds no API key and no object content. It is a copy: it never changes.
 type Status struct {
 	// SetFiles are the flag set files that a source lists, by the name of the document that holds them in the
@@ -62,29 +79,31 @@ type Problem struct {
 	bytesRead bool
 }
 
-// settles says whether a missing object may be one that a tool has not written yet: a flag file of a flag set file
-// that is there. The log waits for a second complete pass before it tells such a problem.
-func (p *Problem) settles() bool { return p.child || p.bytesRead }
-
 // ProblemKind is the cause of a [Problem], in a closed set: the wording of a reason may change while the cause stays.
 type ProblemKind string
 
-const (
-	// ProblemMissing is when the object of the file does not exist.
-	ProblemMissing ProblemKind = "missing"
-	// ProblemUnreadable is a store that could not give the object (the network, a limit, a refusal).
-	ProblemUnreadable ProblemKind = "unreadable"
-	// ProblemOversized is when the object is over its size limit.
-	ProblemOversized ProblemKind = "oversized"
-	// ProblemEmpty is when the object has no content.
-	ProblemEmpty ProblemKind = "empty"
-	// ProblemUnresolved is what the file names (a connection, a key, a prefix) not resolving.
-	ProblemUnresolved ProblemKind = "unresolved"
-	// ProblemInvalid is when the content does not parse or does not validate.
-	ProblemInvalid ProblemKind = "invalid"
-	// ProblemLost is a name, an API key or a public flag key that another file claims.
-	ProblemLost ProblemKind = "lost"
-)
+// IncompleteSource is a place that the last pass could not list: its flag sets stay exactly as they were.
+type IncompleteSource struct {
+	// Source is the connection and prefix.
+	Source string `json:"source"`
+	// Reason is one of the reasons of the change source: unavailable, refused, unresolved.
+	Reason string `json:"reason"`
+	// Detail is bounded text about the failure.
+	Detail string `json:"detail"`
+}
+
+// StartError is the cause of a start that failed: the start deadline passed while flag sources had never been read.
+// The text names the sources and the reason of each failure, never a secret.
+type StartError struct {
+	// Sources are the places that were never read.
+	Sources []string
+	// Details are the failures of the last pass.
+	Details []IncompleteSource
+}
+
+// settles says whether a missing object may be one that a tool has not written yet: a flag file of a flag set file
+// that is there. The log waits for a second complete pass before it tells such a problem.
+func (p *Problem) settles() bool { return p.child || p.bytesRead }
 
 // kindOfReason maps the reason of an unreadable event to the kind of problem.
 func kindOfReason(reason flagsource.Reason) ProblemKind {
@@ -116,25 +135,6 @@ func (c *Consumer) Status() Status {
 // Ready returns a channel that is closed when the first pull is complete: every source reported once (listed, or
 // failed), the start bound passed, or a restored state was seeded.
 func (c *Consumer) Ready() <-chan struct{} { return c.ready }
-
-// IncompleteSource is a place that the last pass could not list: its flag sets stay exactly as they were.
-type IncompleteSource struct {
-	// Source is the connection and prefix.
-	Source string `json:"source"`
-	// Reason is one of the reasons of the change source: unavailable, refused, unresolved.
-	Reason string `json:"reason"`
-	// Detail is bounded text about the failure.
-	Detail string `json:"detail"`
-}
-
-// StartError is the cause of a start that failed: the start deadline passed while flag sources had never been read.
-// The text names the sources and the reason of each failure, never a secret.
-type StartError struct {
-	// Sources are the places that were never read.
-	Sources []string
-	// Details are the failures of the last pass.
-	Details []IncompleteSource
-}
 
 // Error implements error.
 func (e *StartError) Error() string {

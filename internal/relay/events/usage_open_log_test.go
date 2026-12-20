@@ -23,6 +23,10 @@ const (
 	reachableLine = `level=INFO msg="the usage store is reachable again" component=exporter exporter=u kind=valkey`
 )
 
+type closeIface interface{ Close() }
+
+type panicCloser struct{ reached chan<- struct{} }
+
 // logRuntime is a started runtime that logs to a buffer and holds the entry.
 func logRuntime(
 	t *testing.T, out *lockedBuffer, open func(context.Context) (usage.Store, io.Closer, error),
@@ -177,8 +181,6 @@ func TestDialWithin_NilClientIsAnError(t *testing.T) {
 	assert.NotErrorIs(t, got.Err, events.ErrUsageOpenPanic)
 }
 
-type closeIface interface{ Close() }
-
 // A nil client that comes after the caller left is skipped, and a Close that panics after the caller left does not
 // stop the program: the goroutine that closes ends, which the Close that was reached (or the end of the dial) shows.
 func TestDialWithin_LateNilClientAndLatePanic(t *testing.T) {
@@ -231,8 +233,6 @@ func TestDialWithin_LateNilClientAndLatePanic(t *testing.T) {
 		})
 	}
 }
-
-type panicCloser struct{ reached chan<- struct{} }
 
 func (c panicCloser) Close() {
 	close(c.reached)

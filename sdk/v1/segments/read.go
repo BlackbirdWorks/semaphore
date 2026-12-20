@@ -10,6 +10,9 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 )
 
+// statLimit is the most member keys that [Writer.Stat] counts of a keys layout segment.
+const statLimit = 100_000
+
 // errStopped ends a scan whose reader stopped.
 var errStopped = errors.New("stopped")
 
@@ -29,9 +32,6 @@ type Stats struct {
 	// HasMeta tells that the metadata exists.
 	HasMeta bool
 }
-
-// statLimit is the most member keys that [Writer.Stat] counts of a keys layout segment.
-const statLimit = 100_000
 
 // Contains tells for each id whether it is a member of the segment, in one round trip to the store, for both layouts.
 // The ids are normalised as the relay does before a lookup, with the same function, and an id that the relay would not

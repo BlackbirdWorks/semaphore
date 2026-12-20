@@ -22,6 +22,25 @@ var (
 	errFakeTxRefused = errors.New("fake: tx refused")
 )
 
+type fakeClient struct {
+	hashes  map[string]map[string]int64
+	kv      map[string]string
+	execFn  func(ops []kvusage.Op) kvusage.TxResult
+	probeFn func() error
+	getFn   func(key string) (string, bool, error)
+	roleFn  func() (bool, error)
+	closes  int
+	mu      sync.Mutex
+}
+
+type exportCase struct {
+	wantErr     error
+	execFn      func(ops []kvusage.Op) kvusage.TxResult
+	name        string
+	wantCountA  int64
+	wantDropped int64
+}
+
 func testConfig(client kvusage.Client, now time.Time) *kvusage.Config {
 	return &kvusage.Config{
 		Dial:                   func() (kvusage.Client, error) { return client, nil },
@@ -35,17 +54,6 @@ func testConfig(client kvusage.Client, now time.Time) *kvusage.Config {
 		KeyPrefix:              "p",
 		HourlyRetention:        time.Hour,
 	}
-}
-
-type fakeClient struct {
-	hashes  map[string]map[string]int64
-	kv      map[string]string
-	execFn  func(ops []kvusage.Op) kvusage.TxResult
-	probeFn func() error
-	getFn   func(key string) (string, bool, error)
-	roleFn  func() (bool, error)
-	closes  int
-	mu      sync.Mutex
 }
 
 func newFakeClient() *fakeClient {
@@ -244,14 +252,6 @@ func TestIsContextErr(t *testing.T) {
 			assert.Equal(t, tt.want, kvusage.IsContextErr(tt.err))
 		})
 	}
-}
-
-type exportCase struct {
-	wantErr     error
-	execFn      func(ops []kvusage.Op) kvusage.TxResult
-	name        string
-	wantCountA  int64
-	wantDropped int64
 }
 
 func TestEngine_Export(t *testing.T) {

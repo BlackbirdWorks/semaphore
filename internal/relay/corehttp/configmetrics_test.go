@@ -25,6 +25,17 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
 
+// evalStatsFlag is a flag with one rule; the flags of a test that use the same query share its compiled form.
+const applicationJSON = "application/json"
+
+const evalStatsFlag = `
+%s:
+  variations: {on: true, off: false}
+  targeting:
+    - {name: rule, query: '%s', variation: on}
+  defaultRule: {name: default, variation: off}
+`
+
 // bigStatus is a runtime of n flag sets with flagsPerSet flags each; every 500th flag set is degraded.
 func bigStatus(count, flagsPerSet int) *flagruntime.Status {
 	status := &flagruntime.Status{
@@ -253,9 +264,6 @@ func TestConfigCollector_RefusedRequests(t *testing.T) {
 		"semaphore_connection_requests_refused_total"))
 }
 
-// evalStatsFlag is a flag with one rule; the flags of a test that use the same query share its compiled form.
-const applicationJSON = "application/json"
-
 // evaluationSeries are the series of the evaluation service and the reader, by name.
 func evaluationSeries() []string {
 	return []string{
@@ -264,14 +272,6 @@ func evaluationSeries() []string {
 		"semaphore_flag_queries_parsed_total",
 	}
 }
-
-const evalStatsFlag = `
-%s:
-  variations: {on: true, off: false}
-  targeting:
-    - {name: rule, query: '%s', variation: on}
-  defaultRule: {name: default, variation: off}
-`
 
 func evalStatsFlags(flags ...[2]string) string {
 	var out strings.Builder

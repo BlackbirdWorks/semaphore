@@ -24,6 +24,11 @@ const (
 	sevenDefinition = `{"variations":{"M":{"v":{"N":"7"}}},"defaultRule":{"M":{"variation":{"S":"v"}}}}`
 )
 
+const (
+	retainFileA = "retain-a"
+	retainFileB = "retain-b"
+)
+
 func newDynamoMem() (*dynamofake.Server, *memhttp.Net) {
 	srv := dynamofake.NewHandler()
 	network := memhttp.New()
@@ -192,11 +197,6 @@ func TestCore_FlagsSection_DynamoDBStoreLogsThroughTheCoreLogger(t *testing.T) {
 		assert.Contains(t, logs.String(), `"component":"dynamostore"`)
 	})
 }
-
-const (
-	retainFileA = "retain-a"
-	retainFileB = "retain-b"
-)
 
 // A reload that drops a flag file of the flags section removes the state of that file from the status; a file that is
 // added again starts with a full read.

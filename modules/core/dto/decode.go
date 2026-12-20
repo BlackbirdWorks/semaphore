@@ -16,6 +16,18 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/yamlsafe"
 )
 
+// maxFlagKey is the number of characters of a flag key that an error repeats.
+const maxFlagKey = 64
+
+// errTrailingData is the error of a flag file that has a second value after its object.
+var errTrailingData = errors.New("invalid data after the top-level value")
+
+// decodeError is an error of the decoder, kept as it is. The text of a decode error reaches the clients of the relay
+// (the reason of a rejected flag set and the answers of the admin API), where it is compared with the text that GO
+// Feature Flag gives for the same file, so no wording may be added to it. It matches the error that it holds for
+// [errors.Is] and [errors.As].
+type decodeError struct{ err error }
+
 // ConvertToFlagStruct decodes a flag file (JSON, TOML, or YAML for any other format name) into its DTOs.
 func ConvertToFlagStruct(
 	loadedFlags []byte,
@@ -122,17 +134,11 @@ func decodeJSONFlagsReplacing(data []byte) (map[string]DTO, error) {
 	return flags, nil
 }
 
-// errTrailingData is the error of a flag file that has a second value after its object.
-var errTrailingData = errors.New("invalid data after the top-level value")
-
 // DecodeFlagsError is the error of a flag file that could not be decoded: the one [ConvertToFlagStruct] returns.
 // A reader that decodes the file by another path reports its failure the same way.
 func DecodeFlagsError(err error) error {
 	return fmt.Errorf("decoding the flags: %w", err)
 }
-
-// maxFlagKey is the number of characters of a flag key that an error repeats.
-const maxFlagKey = 64
 
 // NamedFlagError is err with the key of the flag it belongs to: the key is cut at 64 characters and quoted, so a key
 // with a quote, a line break or a great length keeps the message on one short line. err stays reachable with
@@ -161,12 +167,6 @@ func nameYAMLFailure(data []byte, err error) error {
 
 	return NameYAMLFlags(&root, err)
 }
-
-// decodeError is an error of the decoder, kept as it is. The text of a decode error reaches the clients of the relay
-// (the reason of a rejected flag set and the answers of the admin API), where it is compared with the text that GO
-// Feature Flag gives for the same file, so no wording may be added to it. It matches the error that it holds for
-// [errors.Is] and [errors.As].
-type decodeError struct{ err error }
 
 // Error implements error.
 func (e decodeError) Error() string { return e.err.Error() }

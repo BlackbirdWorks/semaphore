@@ -28,6 +28,17 @@ const (
 	attrCountry = "country"
 )
 
+// The flag and key of the first pinned rows.
+const (
+	pinnedFlag = "set-0001-f0004-percent-split"
+	pinnedKey  = "set-0001-ctx-0"
+)
+
+const (
+	dirMode  = 0o750
+	fileMode = 0o600
+)
+
 func newFleet(t *testing.T, seedValue uint64, size fleet.Size) *fleet.Fleet {
 	t.Helper()
 
@@ -494,12 +505,6 @@ func TestFlag_Expect_Ramp(t *testing.T) {
 	assert.Positive(t, seen[false], "a context has the initial variation")
 }
 
-// The flag and key of the first pinned rows.
-const (
-	pinnedFlag = "set-0001-f0004-percent-split"
-	pinnedKey  = "set-0001-ctx-0"
-)
-
 func TestBucket(t *testing.T) {
 	t.Parallel()
 
@@ -710,11 +715,6 @@ func TestFiles_TrackEvents(t *testing.T) {
 		assert.Equal(t, fleet.SizeSmall().FlagSets, flagFiles)
 	}
 }
-
-const (
-	dirMode  = 0o750
-	fileMode = 0o600
-)
 
 // openFile is the store of a directory that the relay reads: a file is written aside and renamed, so that the relay
 // never reads half of it.

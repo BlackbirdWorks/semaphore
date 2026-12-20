@@ -12,6 +12,8 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
 )
 
+const roleMaster = "master"
+
 func TestStore_Close(t *testing.T) {
 	t.Parallel()
 
@@ -371,8 +373,6 @@ func TestStore_LostExecFiresOnTheNextExec(t *testing.T) {
 	assert.NotContains(t, last.Error().Error(), "EXECABORT", "the answer was lost, not given")
 	assert.Zero(t, fake.Pending(), "the fault is used up by that EXEC")
 }
-
-const roleMaster = "master"
 
 func TestStore_Role(t *testing.T) {
 	t.Parallel()

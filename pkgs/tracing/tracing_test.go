@@ -26,12 +26,12 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
-var errBoom = errors.New("boom")
-
 const (
 	bagKey = "tenant"
 	bagVal = "acme"
 )
+
+var errBoom = errors.New("boom")
 
 // recordingTransport is a transport that records the requests it receives and answers with the configured status.
 type recordingTransport struct {

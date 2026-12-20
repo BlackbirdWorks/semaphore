@@ -22,6 +22,13 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
+// poisoning fails the first query of the fold of the buckets it names, with the code of the bucket.
+type poisoning struct {
+	*ddbglobal.Client
+
+	codes map[string]string
+}
+
 // idleRelay is a relay with the roll-up on that counted once, in a flag set that then went idle for days: every
 // bucket in the horizon is empty, and the first round has folded each one for the pass that is due.
 func idleRelay(t *testing.T) (*world, *relay) {
@@ -114,13 +121,6 @@ func TestExporter_RollUpDuty_MarkerReadsOverADay(t *testing.T) {
 	// of the 50 keys a round that asked every time
 	assert.LessOrEqual(t, perHour, 8.0, "keys an hour")
 	assert.Less(t, asked, 24*12*50/10)
-}
-
-// poisoning fails the first query of the fold of the buckets it names, with the code of the bucket.
-type poisoning struct {
-	*ddbglobal.Client
-
-	codes map[string]string
 }
 
 func (p poisoning) Query(

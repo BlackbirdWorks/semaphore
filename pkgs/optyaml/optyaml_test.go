@@ -53,6 +53,12 @@ type options struct {
 	Size     uint16
 }
 
+type listed struct {
+	ByName  map[string]*inner
+	Items   []inner
+	Counter int
+}
+
 func TestDecode(t *testing.T) {
 	t.Parallel()
 
@@ -408,12 +414,6 @@ func TestDecode_AllOrNothingAndSuggestions(t *testing.T) {
 	)
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), "password", "a refused field is not offered")
-}
-
-type listed struct {
-	ByName  map[string]*inner
-	Items   []inner
-	Counter int
 }
 
 // The walk follows the structs inside slices and maps, and Unbounded tells the numeric fields that have no range.

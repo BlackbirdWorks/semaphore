@@ -1,6 +1,8 @@
 package helper
 
-import "github.com/blackbirdworks/semaphore/modules/core/flagdef"
+import (
+	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+)
 
 const (
 	// emptyTargetingKeyDetails is the text of an evaluation that needs a targeting key and got none (the text of the

@@ -21,6 +21,12 @@ import (
 // ends fails by its assertion on the time, not by a timeout of the package.
 const hangLimit = 10 * time.Minute
 
+const (
+	lateFails int64 = iota
+	lateSucceedsLate
+	lateSucceeds
+)
+
 // errNeverEnded is the failure of a hung exporter that its context never ended.
 var errNeverEnded = errors.New("the context of the call never ended")
 
@@ -31,6 +37,18 @@ type blockingExporter struct {
 	delivered atomic.Int64
 	calls     atomic.Int64
 	sendTime  time.Duration
+}
+
+// ignoringExporter is an exporter that ends the first call only when its context ends and then reports success (a
+// retry policy that drops a batch it could not send), and counts its calls.
+type ignoringExporter struct{ calls atomic.Int64 }
+
+// lateExporter answers each call by its mode: it fails when its context ends, it reports success when its context ends
+// (a retry policy that drops a batch it could not send), or it succeeds at once. After its context ended it needs
+// cleanup time more before it returns.
+type lateExporter struct {
+	mode    atomic.Int64
+	cleanup time.Duration
 }
 
 func (*blockingExporter) IsBulk() bool { return true }
@@ -252,10 +270,6 @@ func TestDataExporter_FlushQueue_DeadlineRule(t *testing.T) {
 	}
 }
 
-// ignoringExporter is an exporter that ends the first call only when its context ends and then reports success (a
-// retry policy that drops a batch it could not send), and counts its calls.
-type ignoringExporter struct{ calls atomic.Int64 }
-
 func (*ignoringExporter) IsBulk() bool { return true }
 
 func (g *ignoringExporter) Export(ctx context.Context, _ []exporter.ExportableEvent) error {
@@ -304,20 +318,6 @@ func TestDataExporter_FlushQueue_NoDispatchAfterDeadline(t *testing.T) {
 		assert.EqualValues(t, 2, pending, "the batches after the one that timed out stay queued")
 	})
 }
-
-// lateExporter answers each call by its mode: it fails when its context ends, it reports success when its context ends
-// (a retry policy that drops a batch it could not send), or it succeeds at once. After its context ended it needs
-// cleanup time more before it returns.
-type lateExporter struct {
-	mode    atomic.Int64
-	cleanup time.Duration
-}
-
-const (
-	lateFails int64 = iota
-	lateSucceedsLate
-	lateSucceeds
-)
 
 func (*lateExporter) IsBulk() bool { return true }
 

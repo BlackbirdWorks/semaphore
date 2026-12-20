@@ -26,6 +26,16 @@ type nodeCounts struct {
 	multi, exec, exists, smismember int
 }
 
+// faultClient answers a batch that names failKey with a transport error, and counts the batches in flight. A batch
+// waits for the context of the call when hold is set.
+type faultClient struct {
+	valkey.Client
+
+	hold     chan struct{} // receives one value for each batch that waits
+	failKey  string
+	inflight atomic.Int32
+}
+
 func countsOf(srv *stubServer) nodeCounts {
 	return nodeCounts{
 		multi: srv.count("multi"), exec: srv.count("exec"),
@@ -309,16 +319,6 @@ func TestContainsWithoutInitFallsBack(t *testing.T) {
 			assert.Equal(t, tt.wantTransaction, prov.Status().Transaction)
 		})
 	}
-}
-
-// faultClient answers a batch that names failKey with a transport error, and counts the batches in flight. A batch
-// waits for the context of the call when hold is set.
-type faultClient struct {
-	valkey.Client
-
-	hold     chan struct{} // receives one value for each batch that waits
-	failKey  string
-	inflight atomic.Int32
 }
 
 func (*faultClient) Mode() valkey.ClientMode { return valkey.ClientModeCluster }

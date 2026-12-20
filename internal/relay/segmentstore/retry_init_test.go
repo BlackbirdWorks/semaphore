@@ -45,6 +45,11 @@ type scriptedProvider struct {
 	mu     sync.Mutex
 }
 
+// scriptedHandle binds the scripted provider.
+type scriptedHandle struct {
+	prov *scriptedProvider
+}
+
 func (p *scriptedProvider) Capabilities() segment.Capabilities {
 	return segment.Capabilities{Initializer: p}
 }
@@ -57,11 +62,6 @@ func (p *scriptedProvider) Init(context.Context) error {
 	p.script = p.script[1:]
 
 	return err
-}
-
-// scriptedHandle binds the scripted provider.
-type scriptedHandle struct {
-	prov *scriptedProvider
 }
 
 func (*scriptedHandle) Close() error { return nil }

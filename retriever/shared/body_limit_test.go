@@ -12,6 +12,9 @@ import (
 	"github.com/blackbirdworks/semaphore/retriever/shared"
 )
 
+// zeros is a reader of zero bytes without an end.
+type zeros struct{}
+
 func TestFetch_BodyLimit(t *testing.T) {
 	t.Parallel()
 
@@ -75,9 +78,6 @@ func TestReadFile_Limit(t *testing.T) {
 		})
 	}
 }
-
-// zeros is a reader of zero bytes without an end.
-type zeros struct{}
 
 func (zeros) Read(p []byte) (int, error) {
 	clear(p)

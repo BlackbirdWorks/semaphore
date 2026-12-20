@@ -37,6 +37,12 @@ type routeSet struct {
 	patterns []string
 }
 
+// discardWriter drops the response.
+type discardWriter struct{ header http.Header }
+
+// noUsage is the source of a server without a usage store: every read finds no exporter.
+type noUsage struct{}
+
 // Handle registers a route. It is the only place that registers on the mux: every route of the listener, the ones of
 // huma (it registers its operations and its documents through [routeSet.HandleFunc]) included, is recorded here, so
 // that the routes a listener serves are known, not inferred from the documents.
@@ -104,9 +110,6 @@ func primeDocs(mux http.Handler) {
 		mux.ServeHTTP(discardWriter{header: http.Header{}}, req)
 	}
 }
-
-// discardWriter drops the response.
-type discardWriter struct{ header http.Header }
 
 func (w discardWriter) Header() http.Header { return w.header }
 
@@ -562,9 +565,6 @@ func collectorEventLimit(configured int) int {
 
 	return configured
 }
-
-// noUsage is the source of a server without a usage store: every read finds no exporter.
-type noUsage struct{}
 
 func (noUsage) UsageReader(context.Context, string) (*usage.Client, string, error) {
 	return nil, "", service.ErrNoUsageStore

@@ -64,7 +64,7 @@ func checkPackage(tb testing.TB, root, pkg string) []string {
 	)
 
 	for _, file := range tests {
-		raw, readErr := os.ReadFile(file)
+		raw, readErr := os.ReadFile(file) //nolint:gosec // path supplied by the calling test
 		require.NoError(tb, readErr)
 
 		sources = append(sources, string(raw))

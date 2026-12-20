@@ -49,6 +49,41 @@ type readSignalListener struct {
 	reads chan string
 }
 
+type readSignalConn struct {
+	net.Conn
+
+	reads chan string
+	calls atomic.Int32
+}
+
+// slowRequest is an evaluation whose body is sent in two parts.
+type slowRequest struct {
+	conn net.Conn
+	rig  *relayRig
+}
+
+// realSignalCase is one row of TestRealSignals.
+type realSignalCase struct {
+	name      string
+	extra     string
+	wantNoLog string
+	wantLog   []string
+	signals   []syscall.Signal
+	wantCode  int
+	failStart bool
+	reload    bool
+}
+
+// signalRun is a relay started by startSignalRelay.
+type signalRun struct {
+	ctxDone    <-chan struct{} // closed when the run context of the relay ended
+	stderr     *syncBuffer
+	draining   chan struct{}
+	release    chan struct{}
+	done       chan int
+	opsAddress string
+}
+
 func (l *readSignalListener) Accept() (net.Conn, error) {
 	conn, err := l.Listener.Accept()
 	if err != nil {
@@ -56,13 +91,6 @@ func (l *readSignalListener) Accept() (net.Conn, error) {
 	}
 
 	return &readSignalConn{Conn: conn, reads: l.reads}, nil
-}
-
-type readSignalConn struct {
-	net.Conn
-
-	reads chan string
-	calls atomic.Int32
 }
 
 func (c *readSignalConn) Read(buf []byte) (int, error) {
@@ -83,12 +111,6 @@ func (c *readSignalConn) Read(buf []byte) (int, error) {
 	}
 
 	return read, nil
-}
-
-// slowRequest is an evaluation whose body is sent in two parts.
-type slowRequest struct {
-	conn net.Conn
-	rig  *relayRig
 }
 
 // startSlowRequest sends the headers and returns once the handler of the server waits for the body.
@@ -733,18 +755,6 @@ func TestRealSignals(t *testing.T) {
 	}
 }
 
-// realSignalCase is one row of TestRealSignals.
-type realSignalCase struct {
-	name      string
-	extra     string
-	wantNoLog string
-	wantLog   []string
-	signals   []syscall.Signal
-	wantCode  int
-	failStart bool
-	reload    bool
-}
-
 func realSignalCases() []realSignalCase {
 	return []realSignalCase{
 		{
@@ -775,16 +785,6 @@ func realSignalCases() []realSignalCase {
 			wantNoLog: "stopped hard",
 		},
 	}
-}
-
-// signalRun is a relay started by startSignalRelay.
-type signalRun struct {
-	ctxDone    <-chan struct{} // closed when the run context of the relay ended
-	stderr     *syncBuffer
-	draining   chan struct{}
-	release    chan struct{}
-	done       chan int
-	opsAddress string
 }
 
 // startSignalRelay runs the relay of the row in a goroutine, on listeners that are open from the start.

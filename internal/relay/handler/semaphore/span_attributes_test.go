@@ -45,6 +45,15 @@ const (
 	spanTenantName = "x-tenant-id"
 )
 
+// evaluatedSet is a flag set that resolves span attributes like the double and evaluates with the real evaluator of
+// the relay, over a flag set that holds no flag.
+type evaluatedSet struct {
+	*relaymock.Spanned
+
+	eval *flagruntime.Evaluator
+	set  *flagruntime.FlagSet
+}
+
 func legacyEvaluationAttributes() []attribute.KeyValue {
 	return []attribute.KeyValue{
 		attribute.String("flagEvaluation.flagName", "f"),
@@ -307,15 +316,6 @@ func TestSpanned_MissingFlagMatchesEvaluator(t *testing.T) {
 	require.ErrorIs(t, gotErr, flagruntime.ErrFlagNotPresent)
 	assert.Equal(t, want, got)
 	assert.Equal(t, strings.TrimPrefix(wantErr.Error(), "the real evaluator: "), gotErr.Error())
-}
-
-// evaluatedSet is a flag set that resolves span attributes like the double and evaluates with the real evaluator of
-// the relay, over a flag set that holds no flag.
-type evaluatedSet struct {
-	*relaymock.Spanned
-
-	eval *flagruntime.Evaluator
-	set  *flagruntime.FlagSet
 }
 
 func (s *evaluatedSet) RawVariation(

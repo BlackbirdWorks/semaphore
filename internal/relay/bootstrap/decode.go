@@ -23,8 +23,30 @@ const maxDepth = 32
 // retiredControlPlaneKey is the top-level key that held the cache directory before it became the key cacheDir.
 const retiredControlPlaneKey = "controlPlane"
 
+// retiredStartupFail is the value of startup that the file does not take any more: wait does what it did.
+const retiredStartupFail = "fail"
+
+// keyStartup is the key of the start-up setting of a connection.
+const keyStartup = "startup"
+
+// quotedRE matches a quoted piece of a YAML library message, which can hold text of the file.
+var quotedRE = regexp.MustCompile("['\"`][^'\"`]*['\"`]")
+
 // positions maps the dotted path of a key to the line where it is written.
 type positions map[string]int
+
+// walker checks a YAML node tree against the Go types of the schema and records the position of every key.
+// It reports the unknown keys, duplicate keys, wrong shapes and bad scalar values with their path and line.
+type walker struct {
+	pos   positions
+	errs  []error
+	depth int
+}
+
+// fieldInfo is a struct field addressed by its YAML name.
+type fieldInfo struct {
+	typ reflect.Type
+}
 
 // lineOf returns the line of the path, or of its closest parent that is in the file.
 func (p positions) lineOf(path string) int {
@@ -44,14 +66,6 @@ func (p positions) lineOf(path string) int {
 	return 0
 }
 
-// walker checks a YAML node tree against the Go types of the schema and records the position of every key.
-// It reports the unknown keys, duplicate keys, wrong shapes and bad scalar values with their path and line.
-type walker struct {
-	pos   positions
-	errs  []error
-	depth int
-}
-
 func (w *walker) fail(path string, line int, err error) {
 	if _, ok := errors.AsType[*Error](err); ok {
 		w.errs = append(w.errs, err)
@@ -64,11 +78,6 @@ func (w *walker) fail(path string, line int, err error) {
 
 func (w *walker) failf(path string, line int, sentinel error, format string, args ...any) {
 	w.errs = append(w.errs, &Error{Path: path, Line: line, Err: sentinel, Detail: fmt.Sprintf(format, args...)})
-}
-
-// fieldInfo is a struct field addressed by its YAML name.
-type fieldInfo struct {
-	typ reflect.Type
 }
 
 // yamlFields lists the YAML-addressable fields of a struct type, inlined structs included.
@@ -470,9 +479,6 @@ func (w *walker) walkSlice(path string, node *yaml.Node, t reflect.Type) {
 	}
 }
 
-// quotedRE matches a quoted piece of a YAML library message, which can hold text of the file.
-var quotedRE = regexp.MustCompile("['\"`][^'\"`]*['\"`]")
-
 // syntaxDetail is the message of the YAML library without the quoted pieces of the file it may echo.
 func syntaxDetail(err error) string {
 	return quotedRE.ReplaceAllString(strings.TrimPrefix(err.Error(), "yaml: "), "'...'")
@@ -607,9 +613,3 @@ func unalias(node *yaml.Node) *yaml.Node {
 
 	return node
 }
-
-// retiredStartupFail is the value of startup that the file does not take any more: wait does what it did.
-const retiredStartupFail = "fail"
-
-// keyStartup is the key of the start-up setting of a connection.
-const keyStartup = "startup"

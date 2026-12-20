@@ -26,6 +26,8 @@ type countBody struct {
 	closes   atomic.Int64
 }
 
+type errReader struct{}
+
 func (b *countBody) Read(p []byte) (int, error) {
 	b.reads.Add(1)
 
@@ -46,8 +48,6 @@ func (b *countBody) Close() error {
 
 	return b.closeErr
 }
-
-type errReader struct{}
 
 func (errReader) Read([]byte) (int, error) { return 0, io.ErrUnexpectedEOF }
 

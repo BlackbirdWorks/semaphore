@@ -16,11 +16,11 @@ import (
 
 type brokenBody struct{}
 
+type bodyClient struct{ body io.ReadCloser }
+
 func (brokenBody) Read([]byte) (int, error) { return 0, io.ErrUnexpectedEOF }
 
 func (brokenBody) Close() error { return nil }
-
-type bodyClient struct{ body io.ReadCloser }
 
 func (c bodyClient) Do(*http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: http.StatusOK, Body: c.body}, nil

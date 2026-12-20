@@ -20,6 +20,8 @@ import (
 // the states, the one that the ordered answer replaces.
 type unordered struct{ service.FlagSet }
 
+type unorderedResolver struct{ service.FlagSetResolver }
+
 // Capabilities is the capabilities of the flag set without the ordered evaluation.
 func (u unordered) Capabilities() service.FlagSetCapabilities {
 	caps := u.FlagSet.Capabilities()
@@ -27,8 +29,6 @@ func (u unordered) Capabilities() service.FlagSetCapabilities {
 
 	return caps
 }
-
-type unorderedResolver struct{ service.FlagSetResolver }
 
 // FlagSet is the flag set of the key, without the ordered evaluation.
 //

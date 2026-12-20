@@ -19,6 +19,15 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 )
 
+// What a row of the block tests does after the store filled: the names of the rows of the retry test too.
+const (
+	actRelease  = "release"
+	actExpire   = "expire"
+	actShutdown = "shutdown"
+	actCancel   = "cancel"
+	actReload   = "reload"
+)
+
 // timers is the injected timer of a dispatcher: it records the waits it was asked for and answers with a channel
 // that the test controls (fire), and it tells when a wait started (armed).
 type timers struct {
@@ -28,6 +37,67 @@ type timers struct {
 	clock time.Time
 	waits []time.Duration
 	mu    sync.Mutex
+}
+
+// storeManager is an engine manager that keeps what it is given and exports it when it stops, through the event store
+// of the engine like the real manager does: the batches the byte limit cuts, and the offset that moves after each
+// one that succeeds, are the engine's. It makes the cut of the batches independent of the timing of the flushes.
+type storeManager struct {
+	exporter.NoDrops
+
+	events []exporter.ExportableEvent
+	cfg    exporter.Config
+	mu     sync.Mutex
+}
+
+type sizeSetter interface {
+	SetSizer(sizer func(exporter.ExportableEvent) int)
+}
+
+type batchStore interface {
+	ProcessPendingBatches(
+		ctx context.Context, consumerID string, maxBytes int64,
+		process func(context.Context, []exporter.ExportableEvent) error,
+	) error
+}
+
+// flaky is an engine exporter that fails its first failFirst calls (all of them when failFirst is negative).
+type flaky struct {
+	batches   [][]string
+	failFirst int
+	calls     atomic.Int64
+	mu        sync.Mutex
+}
+
+// dueTimers is an injected clock and timer: a wait fires when the test moves the clock to its due time.
+type dueTimers struct {
+	at      time.Time
+	armed   chan struct{}
+	pending []*dueTimer
+	mu      sync.Mutex
+}
+
+type dueTimer struct {
+	due time.Time
+	ch  chan time.Time
+}
+
+// gated is an engine exporter whose first call waits for the gate; it counts its calls.
+type gated struct {
+	gate    chan struct{}
+	entered chan struct{}
+	calls   atomic.Int64
+}
+
+// statusFunc is a status reader of a fixed status.
+type statusFunc func() events.Status
+
+// scripted is an engine exporter that fails the calls whose number is in failOn, and records the keys it exported.
+type scripted struct {
+	keys   []string
+	failOn []int
+	calls  int
+	mu     sync.Mutex
 }
 
 func newTimers(fired bool) *timers {
@@ -94,17 +164,6 @@ func (t *timers) recorded() []time.Duration {
 	return append([]time.Duration(nil), t.waits...)
 }
 
-// storeManager is an engine manager that keeps what it is given and exports it when it stops, through the event store
-// of the engine like the real manager does: the batches the byte limit cuts, and the offset that moves after each
-// one that succeeds, are the engine's. It makes the cut of the batches independent of the timing of the flushes.
-type storeManager struct {
-	exporter.NoDrops
-
-	events []exporter.ExportableEvent
-	cfg    exporter.Config
-	mu     sync.Mutex
-}
-
 func (m *storeManager) AddEvent(event exporter.ExportableEvent) {
 	m.QueueEvents([]exporter.ExportableEvent{event})
 }
@@ -150,17 +209,6 @@ func (m *storeManager) Stop(ctx context.Context) error {
 	return nil
 }
 
-type sizeSetter interface {
-	SetSizer(sizer func(exporter.ExportableEvent) int)
-}
-
-type batchStore interface {
-	ProcessPendingBatches(
-		ctx context.Context, consumerID string, maxBytes int64,
-		process func(context.Context, []exporter.ExportableEvent) error,
-	) error
-}
-
 // storeManagers builds the managers of the exporters of a test that cuts the batches with the event store.
 func storeManagers() events.NewManagerFunc {
 	return func(_ string, cfg exporter.Config, _ *slog.Logger) events.EventManager {
@@ -170,14 +218,6 @@ func storeManagers() events.NewManagerFunc {
 
 // halfRand is the source of jitter of the tests: the wait is three quarters of the backoff.
 func halfRand() float64 { return 0.5 }
-
-// flaky is an engine exporter that fails its first failFirst calls (all of them when failFirst is negative).
-type flaky struct {
-	batches   [][]string
-	failFirst int
-	calls     atomic.Int64
-	mu        sync.Mutex
-}
 
 func (*flaky) IsBulk() bool { return true }
 
@@ -604,8 +644,8 @@ func TestDispatcher_RetryEndsAtTheDrainDeadline(t *testing.T) {
 		shutdown    bool
 		wantDrained uint64
 	}{
-		{name: "shutdown", shutdown: true, wantDrained: 3},
-		{name: "reload", wantDrained: 3},
+		{name: actShutdown, shutdown: true, wantDrained: 3},
+		{name: actReload, wantDrained: 3},
 	}
 
 	for _, tt := range tests {
@@ -730,19 +770,6 @@ func TestDispatcher_RetryWhileRunning(t *testing.T) {
 			assert.Zero(t, got.Dropped.Total())
 		})
 	}
-}
-
-// dueTimers is an injected clock and timer: a wait fires when the test moves the clock to its due time.
-type dueTimers struct {
-	at      time.Time
-	armed   chan struct{}
-	pending []*dueTimer
-	mu      sync.Mutex
-}
-
-type dueTimer struct {
-	due time.Time
-	ch  chan time.Time
 }
 
 func newDueTimers() *dueTimers {
@@ -903,13 +930,6 @@ func TestDispatcher_BlockTimeoutRunsFromThePark(t *testing.T) {
 			assert.Equal(t, tt.wantKeys, keys(fac.of("a", 0).got()), "the events that were delivered keep their order")
 		})
 	}
-}
-
-// gated is an engine exporter whose first call waits for the gate; it counts its calls.
-type gated struct {
-	gate    chan struct{}
-	entered chan struct{}
-	calls   atomic.Int64
 }
 
 func (*gated) IsBulk() bool { return true }
@@ -1076,9 +1096,6 @@ func TestDispatcher_NoRetryFollowsOnExhausted(t *testing.T) {
 		})
 	}
 }
-
-// statusFunc is a status reader of a fixed status.
-type statusFunc func() events.Status
 
 func (f statusFunc) Status() events.Status { return f() }
 
@@ -1256,14 +1273,6 @@ func TestDispatcher_BlockedSenderLeaves(t *testing.T) {
 	assert.GreaterOrEqual(t, got.Dropped.Drain, uint64(2), "the batches that waited behind it are drained")
 	assert.Zero(t, got.Dropped.BlockTimeout)
 	assert.Zero(t, disp.Status().Queue.Dropped.NoExporter)
-}
-
-// scripted is an engine exporter that fails the calls whose number is in failOn, and records the keys it exported.
-type scripted struct {
-	keys   []string
-	failOn []int
-	calls  int
-	mu     sync.Mutex
 }
 
 func (*scripted) IsBulk() bool { return true }

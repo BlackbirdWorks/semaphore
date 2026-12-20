@@ -19,6 +19,18 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
+var errBrokenBody = errors.New("the body broke")
+
+// downloadFault leaves the requests for the attributes of an object alone, and refuses ("refuse") the download of
+// its content, or breaks ("break") the body of the download after one byte.
+type downloadFault struct {
+	base http.RoundTripper
+	mode string
+}
+
+// errReader fails every read: the connection of a download that broke.
+type errReader struct{}
+
 func TestRetriever_Retrieve(t *testing.T) {
 	t.Parallel()
 
@@ -201,13 +213,6 @@ func assertRetrieved(
 	}
 }
 
-// downloadFault leaves the requests for the attributes of an object alone, and refuses ("refuse") the download of
-// its content, or breaks ("break") the body of the download after one byte.
-type downloadFault struct {
-	base http.RoundTripper
-	mode string
-}
-
 func (d downloadFault) RoundTrip(req *http.Request) (*http.Response, error) {
 	isDownload := req.URL.Query().Get("alt") == "media" || !strings.Contains(req.URL.Path, "/storage/v1/")
 	if isDownload && d.mode == "refuse" {
@@ -232,10 +237,5 @@ func (d downloadFault) RoundTrip(req *http.Request) (*http.Response, error) {
 
 	return got, nil
 }
-
-var errBrokenBody = errors.New("the body broke")
-
-// errReader fails every read: the connection of a download that broke.
-type errReader struct{}
 
 func (errReader) Read([]byte) (int, error) { return 0, errBrokenBody }

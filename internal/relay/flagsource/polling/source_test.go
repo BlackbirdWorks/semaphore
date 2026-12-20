@@ -29,6 +29,39 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
+// waitScheduler is the scheduler of the tests: each wait reports its length and blocks until the test lets it go, until
+// the source is nudged, or until the context ends.
+type waitScheduler struct {
+	waits   chan time.Duration
+	release chan struct{}
+}
+
+// running starts Run on a source and returns what the test needs to drive and stop it.
+type running struct {
+	out    chan flagsource.Event
+	done   chan error
+	cancel context.CancelFunc
+}
+
+// gateLister holds the first listing after it returned its page, until the test opens the gate: the pass that made it
+// is then past its listing and cannot see what is written afterwards.
+type gateLister struct {
+	*memStore
+
+	listed chan struct{}
+	open   chan struct{}
+	once   sync.Once
+}
+
+// tracedStore is a store whose requests are client spans of the context they get: what an instrumented client does.
+type tracedStore struct {
+	*memStore
+
+	tracer trace.Tracer
+	// onList (optional) runs when a listing starts: a test cancels the pass from it.
+	onList func()
+}
+
 func TestSource_Poll_Events(t *testing.T) {
 	t.Parallel()
 
@@ -166,13 +199,6 @@ func TestSource_Poll_FailedPass(t *testing.T) {
 	assert.Equal(t, uint64(1), src.Stats().Passes)
 }
 
-// waitScheduler is the scheduler of the tests: each wait reports its length and blocks until the test lets it go, until
-// the source is nudged, or until the context ends.
-type waitScheduler struct {
-	waits   chan time.Duration
-	release chan struct{}
-}
-
 func newWaitScheduler() *waitScheduler {
 	return &waitScheduler{waits: make(chan time.Duration, 16), release: make(chan struct{})}
 }
@@ -188,13 +214,6 @@ func (s *waitScheduler) Wait(ctx context.Context, d time.Duration, wake <-chan s
 	case <-wake:
 		return nil
 	}
-}
-
-// running starts Run on a source and returns what the test needs to drive and stop it.
-type running struct {
-	out    chan flagsource.Event
-	done   chan error
-	cancel context.CancelFunc
 }
 
 func start(t *testing.T, src *polling.Source) *running {
@@ -519,16 +538,6 @@ func TestSource_Run_Twice(t *testing.T) {
 	again.stop(t)
 }
 
-// gateLister holds the first listing after it returned its page, until the test opens the gate: the pass that made it
-// is then past its listing and cannot see what is written afterwards.
-type gateLister struct {
-	*memStore
-
-	listed chan struct{}
-	open   chan struct{}
-	once   sync.Once
-}
-
 func (g *gateLister) List(ctx context.Context, req objectstore.ListRequest) (objectstore.ListPage, error) {
 	page, err := g.memStore.List(ctx, req)
 
@@ -639,15 +648,6 @@ func TestSource_Poll_ErrorsOfAnHTTPStoreHoldNoSecret(t *testing.T) {
 		assert.NotContains(t, out, marker, name)
 		assert.NotContains(t, out, markerPath, name)
 	}
-}
-
-// tracedStore is a store whose requests are client spans of the context they get: what an instrumented client does.
-type tracedStore struct {
-	*memStore
-
-	tracer trace.Tracer
-	// onList (optional) runs when a listing starts: a test cancels the pass from it.
-	onList func()
 }
 
 func (s *tracedStore) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {

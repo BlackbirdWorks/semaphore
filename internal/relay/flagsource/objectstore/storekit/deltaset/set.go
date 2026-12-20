@@ -49,6 +49,18 @@ type Set struct {
 	planned       bool
 }
 
+// state is the gauges whose changes a pass reports as transitions.
+type state struct {
+	withoutUpdate int
+	unreconciled  bool
+	futureSeen    bool
+	countMissing  bool
+	spaced        bool
+	storeNow      bool
+	unavailable   bool
+	lagging       bool
+}
+
 // New is an empty set. It fails with [ErrInvalidConfig] for a config that [Config.Validate] refuses.
 func New(cfg Config) (*Set, error) {
 	err := cfg.Validate()
@@ -687,18 +699,6 @@ func (s *Set) lagEdges(before, now bool) (bool, bool) {
 
 // edges tells whether a flag went on, or went off, between two states.
 func edges(before, now bool) (bool, bool) { return !before && now, before && !now }
-
-// state is the gauges whose changes a pass reports as transitions.
-type state struct {
-	withoutUpdate int
-	unreconciled  bool
-	futureSeen    bool
-	countMissing  bool
-	spaced        bool
-	storeNow      bool
-	unavailable   bool
-	lagging       bool
-}
 
 func (s *Set) state() state {
 	return state{

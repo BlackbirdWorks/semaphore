@@ -15,6 +15,12 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/spanattr"
 )
 
+// tomlGroupTables is the number of flags that one group of the decoding of a TOML file holds.
+const tomlGroupTables = 64
+
+// spanAttributesKey is the key of the block of a flag, as the flag file writes it.
+const spanAttributesKey = "spanAttributes"
+
 // unmarshalTOML decodes a TOML flag file into its flags. The date fields are [flagspec.UTCTime], which read their own
 // TOML value (a date, a date-time with or without an offset, or a string) through the unmarshaler interface of the
 // library: a date with no offset is UTC, on every server, and the library never reads a date in the zone of the machine
@@ -70,9 +76,6 @@ func decodeTOMLGroups(groups [][]byte) (map[string]DTO, bool) {
 
 	return merged, true
 }
-
-// tomlGroupTables is the number of flags that one group of the decoding of a TOML file holds.
-const tomlGroupTables = 64
 
 // wrapTOML is err, which the decoder of the library gave for data, with its message and its type kept (and the flag
 // key).
@@ -250,6 +253,3 @@ func noteSpanKey(path []string, found map[string]struct{}) {
 
 	found[path[0]+"."+spanAttributesKey+"."+path[2]] = struct{}{}
 }
-
-// spanAttributesKey is the key of the block of a flag, as the flag file writes it.
-const spanAttributesKey = "spanAttributes"

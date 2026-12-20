@@ -12,6 +12,17 @@ const eventOverhead = 128
 // entryOverhead is what a value of a map or a list counts for besides its strings.
 const entryOverhead = 16
 
+// cycleCheckLevel is the nesting from which the walk of a value remembers the maps and lists it is inside of: a value
+// of the relay (decoded JSON) is a tree and never reaches it, a value of the Go API can hold itself.
+const cycleCheckLevel = 8
+
+type walker struct {
+	// inside holds the maps and lists the walk is in; it is made only past cycleCheckLevel.
+	inside map[uintptr]struct{}
+	// cut is set when the walk met a map or a list below its depth limit and did not read it.
+	cut bool
+}
+
 // EventSize is the size of an event for the byte limit of an exporter and for the byte budget of its queue: an
 // approximation that is cheap (the length of the strings of the event, plus a constant for the rest), so the store can
 // ask for it for each event it takes. It is not a bound of the encoded event and not a lower bound either: nothing is
@@ -72,23 +83,12 @@ func valueSize(value any) int {
 	return nestedSize(value, MaxEventNesting)
 }
 
-// cycleCheckLevel is the nesting from which the walk of a value remembers the maps and lists it is inside of: a value
-// of the relay (decoded JSON) is a tree and never reaches it, a value of the Go API can hold itself.
-const cycleCheckLevel = 8
-
 // nestedSize is the size of a value, to depth levels of maps and lists. A map or a list that holds itself counts as a
 // constant where it comes back.
 func nestedSize(value any, depth int) int {
 	var walk walker
 
 	return walk.size(value, depth, 0)
-}
-
-type walker struct {
-	// inside holds the maps and lists the walk is in; it is made only past cycleCheckLevel.
-	inside map[uintptr]struct{}
-	// cut is set when the walk met a map or a list below its depth limit and did not read it.
-	cut bool
 }
 
 func (w *walker) size(value any, depth, level int) int {

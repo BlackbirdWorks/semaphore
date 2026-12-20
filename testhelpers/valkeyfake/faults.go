@@ -5,9 +5,6 @@ import (
 	"strings"
 )
 
-// Fault is what the fake does to the next data command it receives.
-type Fault int
-
 // The faults.
 const (
 	// FaultNone answers normally.
@@ -21,6 +18,9 @@ const (
 	// FaultReply answers the error text set by InjectReply.
 	FaultReply
 )
+
+// Fault is what the fake does to the next data command it receives.
+type Fault int
 
 // execFault is an EXEC whose answer is lost: the connection closes without a reply, after the queue ran or not.
 type execFault struct {
@@ -38,6 +38,14 @@ type transaction struct {
 	queue   [][]string
 	active  bool
 	aborted bool
+}
+
+// faultReply is what a step answers: the text, whether the connection stays open, and whether the caller must hang
+// (wait for the store to close) outside the lock.
+type faultReply struct {
+	text string
+	send bool
+	hang bool
 }
 
 // Inject makes the data command after skip others do what the fault says.
@@ -363,14 +371,6 @@ func (s *Store) execQueued(queued [][]string) (string, bool) {
 	}
 
 	return out.String(), true
-}
-
-// faultReply is what a step answers: the text, whether the connection stays open, and whether the caller must hang
-// (wait for the store to close) outside the lock.
-type faultReply struct {
-	text string
-	send bool
-	hang bool
 }
 
 // fault applies the fault that is due, if one is; the caller holds the lock. handled is false when the command goes

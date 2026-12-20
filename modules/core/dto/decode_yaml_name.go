@@ -14,6 +14,19 @@ import (
 // maxNamedFlags is the number of flags with an error that a message of a YAML file names; the others are counted.
 const maxNamedFlags = 5
 
+// namedMessage is a message of a YAML failure and the index of its flag in the top-level mapping, or -1.
+type namedMessage struct {
+	text  string
+	owner int
+}
+
+// flagOwners holds the lines of the top-level node of each flag of a mapping.
+type flagOwners struct {
+	// repeated holds the lines of the keys that come again in the mapping.
+	repeated map[int]struct{}
+	keys     []*yaml.Node
+}
+
 // NameYAMLFlags is err, the failure to decode the YAML document doc into flags, with each message of it that belongs to
 // one flag prefixed by that flag, as a JSON or TOML file names the flag of its failure. A message belongs to a flag
 // when its line is inside the lines of the top-level node of that flag: from the line of its key to the line before
@@ -63,19 +76,6 @@ func NameYAMLFlags(doc *yaml.Node, err error) error {
 	}
 
 	return &yaml.TypeError{Errors: owners.render(named, flags)}
-}
-
-// namedMessage is a message of a YAML failure and the index of its flag in the top-level mapping, or -1.
-type namedMessage struct {
-	text  string
-	owner int
-}
-
-// flagOwners holds the lines of the top-level node of each flag of a mapping.
-type flagOwners struct {
-	// repeated holds the lines of the keys that come again in the mapping.
-	repeated map[int]struct{}
-	keys     []*yaml.Node
 }
 
 // newFlagOwners reads the keys of the top-level mapping. It is nil when a key is a merge key: the keys that a merge

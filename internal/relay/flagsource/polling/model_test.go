@@ -53,11 +53,71 @@ const (
 	otherSet          = "apiKeys: [kz]\nflags:\n  - {key: flags/z.yaml}\n"
 )
 
+// modelMaxSeeds is the most seeds that one run takes: the seeds are parallel subtests that wait for a CPU, so a long
+// run goes through the seeds in runs of this size, SEMAPHORE_MODEL_SEED_START moving each run along (see the comment of
+// modelSeeds), and no run holds more of them alive than the memory takes.
+const modelMaxSeeds = 4000
+
+var errModelDown = &objectstore.FetchError{Err: errDown, Reason: objectstore.ReasonError, Retryable: true}
+
+var bootName = regexp.MustCompile(`"name":"(d\d+)"`)
+
 // tickScheduler holds every lane between its passes: a lane waits until the model ticks it or the source wakes it.
 type tickScheduler struct {
 	waiting map[int]chan struct{}
 	seq     int
 	mu      sync.Mutex
+}
+
+// modelStore is a store whose answers can be late (the data is read first, the answer waits: it is old when it comes)
+// or can fail.
+type modelStore struct {
+	*memStore
+
+	gate    chan struct{}
+	failing bool
+	gmu     sync.Mutex
+}
+
+// histEntry is one version of a file: its flag file, and whether a consumer may hold it (a source contains the flag set
+// file, and it is there).
+type histEntry struct {
+	flag    string
+	visible bool
+}
+
+// modelFile is a flag set file of the model: its place in the stores, and what the consumer saw of it.
+type modelFile struct {
+	ref     flagsource.Ref
+	setKey  string
+	setBody string
+	flagKey string
+	flag    string
+	last    string
+	lastKey string
+	hist    []histEntry
+	ptr     int
+	setOn   bool
+	clean   bool
+}
+
+type modelRun struct {
+	t        *testing.T
+	rnd      *rand.Rand
+	src      *polling.Source
+	sched    *tickScheduler
+	out      chan flagsource.Event
+	stores   map[string]*modelStore
+	files    map[flagsource.Ref]*modelFile
+	specs    map[string]polling.SourceSpec
+	bootLast string
+	bootKey  string
+	boot     string
+	ops      []string
+	bootHist []string
+	current  []string
+	bootPtr  int
+	counter  int
 }
 
 func newTickScheduler() *tickScheduler { return &tickScheduler{waiting: map[int]chan struct{}{}} }
@@ -109,21 +169,9 @@ func (s *tickScheduler) tick(id int) {
 	}
 }
 
-// modelStore is a store whose answers can be late (the data is read first, the answer waits: it is old when it comes)
-// or can fail.
-type modelStore struct {
-	*memStore
-
-	gate    chan struct{}
-	failing bool
-	gmu     sync.Mutex
-}
-
 func newModelStore(files map[string]string) *modelStore {
 	return &modelStore{memStore: newMemStore(files)}
 }
-
-var errModelDown = &objectstore.FetchError{Err: errDown, Reason: objectstore.ReasonError, Retryable: true}
 
 // lateAnswer holds the answer of a request that read its data, while the store is late.
 func lateAnswer(ctx context.Context, gate chan struct{}) error {
@@ -226,28 +274,6 @@ func (m *modelStore) healthy() bool {
 	return gate == nil && !failing
 }
 
-// histEntry is one version of a file: its flag file, and whether a consumer may hold it (a source contains the flag set
-// file, and it is there).
-type histEntry struct {
-	flag    string
-	visible bool
-}
-
-// modelFile is a flag set file of the model: its place in the stores, and what the consumer saw of it.
-type modelFile struct {
-	ref     flagsource.Ref
-	setKey  string
-	setBody string
-	flagKey string
-	flag    string
-	last    string
-	lastKey string
-	hist    []histEntry
-	ptr     int
-	setOn   bool
-	clean   bool
-}
-
 // id is the content of the file as the consumer sees it: empty when the flag set file is not there.
 func (file *modelFile) id() string {
 	if !file.setOn {
@@ -256,27 +282,6 @@ func (file *modelFile) id() string {
 
 	return file.flag
 }
-
-type modelRun struct {
-	t        *testing.T
-	rnd      *rand.Rand
-	src      *polling.Source
-	sched    *tickScheduler
-	out      chan flagsource.Event
-	stores   map[string]*modelStore
-	files    map[flagsource.Ref]*modelFile
-	specs    map[string]polling.SourceSpec
-	bootLast string
-	bootKey  string
-	boot     string
-	ops      []string
-	bootHist []string
-	current  []string
-	bootPtr  int
-	counter  int
-}
-
-var bootName = regexp.MustCompile(`"name":"(d\d+)"`)
 
 func (r *modelRun) failf(format string, args ...any) {
 	r.t.Helper()
@@ -846,11 +851,6 @@ func modelSeedStart() uint64 {
 
 	return start
 }
-
-// modelMaxSeeds is the most seeds that one run takes: the seeds are parallel subtests that wait for a CPU, so a long
-// run goes through the seeds in runs of this size, SEMAPHORE_MODEL_SEED_START moving each run along (see the comment of
-// modelSeeds), and no run holds more of them alive than the memory takes.
-const modelMaxSeeds = 4000
 
 // runSeeds runs count seeds (at most modelMaxSeeds) from the first seed on, in parallel.
 func runSeeds(t *testing.T, count int, run func(t *testing.T, seed uint64)) {

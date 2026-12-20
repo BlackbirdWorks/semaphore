@@ -22,6 +22,10 @@ const (
 	returnExistingKey = "return existing key"
 )
 
+const (
+	eventName = "event"
+)
+
 func TestNewFeatureEvent(t *testing.T) {
 	t.Parallel()
 
@@ -423,10 +427,6 @@ func TestFeatureEvent_GetUserKey(t *testing.T) {
 		})
 	}
 }
-
-const (
-	eventName = "event"
-)
 
 func TestTrackingEvent_FormatInCSV(t *testing.T) {
 	t.Parallel()

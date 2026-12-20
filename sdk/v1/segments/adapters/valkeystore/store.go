@@ -19,20 +19,27 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
 
+// lookupBatch is how many ids one lookup command carries.
+const lookupBatch = 1000
+
 var (
 	// ErrNilClient is returned by [New] for a nil client.
 	ErrNilClient = errors.New("segments: nil valkey client")
 )
 
-// lookupBatch is how many ids one lookup command carries.
-const lookupBatch = 1000
+var _ store.Store = (*Store)(nil)
 
 // Store is a [store.Store] over a valkey-go client.
 type Store struct {
 	core *storecore.Store
 }
 
-var _ store.Store = (*Store)(nil)
+// backend is the admin store of the client and the two plain commands of the core.
+type backend struct {
+	*valkeyadmin.Store
+
+	client valkey.Client
+}
 
 // New returns a store over the client.
 func New(client valkey.Client) (*Store, error) {
@@ -41,13 +48,6 @@ func New(client valkey.Client) (*Store, error) {
 	}
 
 	return &Store{core: storecore.New(&backend{Store: valkeyadmin.New(client), client: client})}, nil
-}
-
-// backend is the admin store of the client and the two plain commands of the core.
-type backend struct {
-	*valkeyadmin.Store
-
-	client valkey.Client
 }
 
 // Lookup implements [storecore.Backend]: SMISMEMBER for a set, EXISTS for each member key, in one pipeline.

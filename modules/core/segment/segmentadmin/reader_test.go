@@ -15,11 +15,18 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
+var errBroken = errors.New("broken input")
+
 type wantRecord struct {
 	id     string
 	reason segmentadmin.Reason
 	line   int
 }
+
+type failingReader struct{}
+
+// panicReader is a source whose read panics.
+type panicReader struct{}
 
 func TestNewReader(t *testing.T) {
 	t.Parallel()
@@ -135,10 +142,6 @@ func TestReader_Next(t *testing.T) {
 	}
 }
 
-type failingReader struct{}
-
-var errBroken = errors.New("broken input")
-
 func (failingReader) Read([]byte) (int, error) { return 0, errBroken }
 
 func TestReader_Next_sourceError(t *testing.T) {
@@ -251,9 +254,6 @@ func TestKeyCounter(t *testing.T) {
 		})
 	}
 }
-
-// panicReader is a source whose read panics.
-type panicReader struct{}
 
 func (panicReader) Read([]byte) (int, error) { panic("read failed") }
 

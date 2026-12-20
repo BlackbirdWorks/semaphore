@@ -23,6 +23,12 @@ var (
 // provider plus the one Cmd per command that go-redis also allocates.
 type benchClient struct{}
 
+type benchPipe struct {
+	redis.Pipeliner
+
+	cmds []*redis.Cmd
+}
+
 func (benchClient) Pipeline() redis.Pipeliner { //nolint:ireturn // implements redissegment.Client
 	return &benchPipe{}
 }
@@ -42,12 +48,6 @@ func (c benchClient) TxPipelined(ctx context.Context, fn func(redis.Pipeliner) e
 	}
 
 	return cmds, nil
-}
-
-type benchPipe struct {
-	redis.Pipeliner
-
-	cmds []*redis.Cmd
 }
 
 func (prov *benchPipe) Do(ctx context.Context, args ...any) *redis.Cmd {

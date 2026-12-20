@@ -36,13 +36,11 @@ const (
 	midReadSegment = "people"
 )
 
-// midReadMember is the data of the stub: whether the key of the member exists, a pure function of the key.
-func midReadMember(key string) bool {
-	h := fnv.New32a()
-	_, _ = h.Write([]byte(key))
-
-	return h.Sum32()%2 == 0
-}
+const (
+	outcomeAnswered = iota
+	outcomeUnknown
+	outcomeWrong
+)
 
 // midReadStub is a store that answers every EXISTS in two parts: the first byte of the integer reply, then the rest
 // once an event has happened. The id of a lookup says which: "c" the stub cancels the context of the caller (the rest
@@ -57,6 +55,14 @@ type midReadStub struct {
 	halves   [3]atomic.Int64
 	accepted atomic.Int64
 	mu       sync.Mutex
+}
+
+// midReadMember is the data of the stub: whether the key of the member exists, a pure function of the key.
+func midReadMember(key string) bool {
+	h := fnv.New32a()
+	_, _ = h.Write([]byte(key))
+
+	return h.Sum32()%2 == 0
 }
 
 func newMidReadStub(tb testing.TB) *midReadStub {
@@ -348,12 +354,6 @@ func raiseTo(maximum *atomic.Int64, value int64) {
 		}
 	}
 }
-
-const (
-	outcomeAnswered = iota
-	outcomeUnknown
-	outcomeWrong
-)
 
 // lookupOnce runs the lookup of one id under the context its mode asks for and says how it ended: answered right,
 // Unknown, or answered with a state that is not the one of its key.

@@ -14,15 +14,15 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
+// minute is the age a failing set needs before the cap may drop it (see [valkeyexporter]: one minute).
+const minute = time.Minute
+
 // stepClock is the clock of an exporter that a test moves: the frozen clock of the package plus what was advanced.
 type stepClock struct{ moved atomic.Int64 }
 
 func (c *stepClock) now() time.Time { return now().Add(time.Duration(c.moved.Load())) }
 
 func (c *stepClock) advance(by time.Duration) { c.moved.Add(int64(by)) }
-
-// minute is the age a failing set needs before the cap may drop it (see [valkeyexporter]: one minute).
-const minute = time.Minute
 
 func tenOf(sets ...string) []exporter.ExportableEvent {
 	used := now().Add(-1)

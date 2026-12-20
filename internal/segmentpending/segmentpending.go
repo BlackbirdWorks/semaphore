@@ -11,13 +11,21 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 )
 
-// Mark is the pending mark that [MarkPending] set.
-type Mark = segbridge.Mark
-
 // ErrNoPendingMark is returned by [Record] and [Unmark] for the zero [Mark].
 var ErrNoPendingMark = segbridge.ErrNoPendingMark
 
+// Mark is the pending mark that [MarkPending] set.
+type Mark = segbridge.Mark
+
 type access = segbridge.Access[segments.Report, segments.CallOption]
+
+// RecordOption changes one call of [Record].
+type RecordOption func(*bool)
+
+// callError is the error of a call of the writer. Its text is the text of the writer error, which the command line
+// prints and its output fixtures pin, so it is not prefixed; the writer error stays reachable for [errors.Is] and
+// [errors.As].
+type callError struct{ err error }
 
 func use(w *segments.Writer, fn func(a access)) {
 	w.Bridge(segbridge.Func[segments.Report, segments.CallOption](fn))
@@ -42,9 +50,6 @@ func MarkPending(ctx context.Context, w *segments.Writer, name, token string) (M
 
 	return mark, nil
 }
-
-// RecordOption changes one call of [Record].
-type RecordOption func(*bool)
 
 // WithKeyWritten tells [Record] that the change itself wrote the version key (the atomic swap of the CLI import does),
 // so that Record does not write it a second time: one change, one signal.
@@ -115,11 +120,6 @@ func BeforeWrite(w *segments.Writer, step func(ctx context.Context) error) segme
 
 	return opt
 }
-
-// callError is the error of a call of the writer. Its text is the text of the writer error, which the command line
-// prints and its output fixtures pin, so it is not prefixed; the writer error stays reachable for [errors.Is] and
-// [errors.As].
-type callError struct{ err error }
 
 func (e callError) Error() string { return e.err.Error() }
 

@@ -23,18 +23,16 @@ const (
 	queryName    = "query"
 )
 
-// errorClassAttr is the type of an error for a log line, never its text: the text of an evaluation error can hold
-// values of the evaluation context.
-func errorClassAttr(err error) slog.Attr {
-	return slog.String(errorLiteral, valueType(err))
-}
-
-// valueType is the type name of a value, for a log line that must not carry the value.
-func valueType(value any) string { return fmt.Sprintf("%T", value) }
-
 const (
 	// maxPercentage is the percentage that selects every user.
 	maxPercentage = 100
+)
+
+const (
+	// NikunjyQueryFormat is the query format of the Nikunjy query language.
+	NikunjyQueryFormat QueryFormat = "nikunjy"
+	// JSONLogicQueryFormat is the query format of JSON Logic queries.
+	JSONLogicQueryFormat QueryFormat = "jsonlogic"
 )
 
 var (
@@ -47,15 +45,12 @@ var (
 	errImpossibleToFindThe         = errors.New("impossible to find the variation")
 )
 
+// errRuleNotApply is returned by evaluate when the rule does not apply to the context.
+// It is a sentinel to avoid allocating a RuleNotApplyError for every non-matching rule.
+var errRuleNotApply = errors.New("rule does not apply")
+
 // QueryFormat is the query language of the rules.
 type QueryFormat = string
-
-const (
-	// NikunjyQueryFormat is the query format of the Nikunjy query language.
-	NikunjyQueryFormat QueryFormat = "nikunjy"
-	// JSONLogicQueryFormat is the query format of JSON Logic queries.
-	JSONLogicQueryFormat QueryFormat = "jsonlogic"
-)
 
 // Rule represents a rule applied by the flag.
 type Rule struct {
@@ -97,42 +92,6 @@ type Rule struct {
 	plan *percentagePlan
 }
 
-// RequiresBucketing checks if this rule requires a bucketing key for evaluation.
-func (r *Rule) RequiresBucketing() bool {
-	// Rules with percentages need bucketing for distribution
-	if r.Percentages != nil && len(r.GetPercentages()) > 0 {
-		return true
-	}
-
-	// Rules with progressive rollout need bucketing
-	if r.ProgressiveRollout != nil {
-		return true
-	}
-
-	return false
-}
-
-// Evaluate is checking if the rule applies to for the user.
-// If yes, it returns the variation you should use for this rule. The queries are parsed and cached
-// by svc, which is required.
-func (r *Rule) Evaluate(svc *Service, key string, ctx ffcontext.Context, flagName string, isDefault bool,
-) (string, error) {
-	if svc == nil {
-		return "", errNoService
-	}
-
-	v, err := r.evaluateWith(key, &queryContext{svc: svc, ctx: ctx, catalog: svc.segments}, flagName, isDefault)
-	if errors.Is(err, errRuleNotApply) {
-		return "", &internalerror.RuleNotApplyError{Context: ctx}
-	}
-
-	return v, err
-}
-
-// errRuleNotApply is returned by evaluate when the rule does not apply to the context.
-// It is a sentinel to avoid allocating a RuleNotApplyError for every non-matching rule.
-var errRuleNotApply = errors.New("rule does not apply")
-
 // queryContext is the evaluation context as targeting queries read it. The map is built on
 // first use and shared by every rule of a flag, so a flag with several targeting rules
 // converts the context once per evaluation instead of once per rule. Because it is shared,
@@ -165,6 +124,47 @@ type queryContext struct {
 	parsedEvalCtxAsBytes []byte
 	// segmentStatus is the health of the segment lookups of the evaluation.
 	segmentStatus segment.Status
+}
+
+// errorClassAttr is the type of an error for a log line, never its text: the text of an evaluation error can hold
+// values of the evaluation context.
+func errorClassAttr(err error) slog.Attr {
+	return slog.String(errorLiteral, valueType(err))
+}
+
+// valueType is the type name of a value, for a log line that must not carry the value.
+func valueType(value any) string { return fmt.Sprintf("%T", value) }
+
+// RequiresBucketing checks if this rule requires a bucketing key for evaluation.
+func (r *Rule) RequiresBucketing() bool {
+	// Rules with percentages need bucketing for distribution
+	if r.Percentages != nil && len(r.GetPercentages()) > 0 {
+		return true
+	}
+
+	// Rules with progressive rollout need bucketing
+	if r.ProgressiveRollout != nil {
+		return true
+	}
+
+	return false
+}
+
+// Evaluate is checking if the rule applies to for the user.
+// If yes, it returns the variation you should use for this rule. The queries are parsed and cached
+// by svc, which is required.
+func (r *Rule) Evaluate(svc *Service, key string, ctx ffcontext.Context, flagName string, isDefault bool,
+) (string, error) {
+	if svc == nil {
+		return "", errNoService
+	}
+
+	v, err := r.evaluateWith(key, &queryContext{svc: svc, ctx: ctx, catalog: svc.segments}, flagName, isDefault)
+	if errors.Is(err, errRuleNotApply) {
+		return "", &internalerror.RuleNotApplyError{Context: ctx}
+	}
+
+	return v, err
 }
 
 // queryAttr says which query failed, without its text (the text is flag content): the flag key, the name of the rule

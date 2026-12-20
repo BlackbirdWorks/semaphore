@@ -13,11 +13,23 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 )
 
+var _ segmentstore.Kind = fakeKind{}
+
+var _ segmentstore.Kind = noStoreKind{}
+
+var _ segmentstore.Kind = envKind{}
+
 // fakeKind is a kind of store for the tests of the core. It serves every mode, its dialer refuses, and it bounds a
 // connection by the settings of the connection as a real kind does.
 type fakeKind struct{ typ string }
 
-var _ segmentstore.Kind = fakeKind{}
+// noStoreKind is a kind that serves no segment.
+type noStoreKind struct{ typ string }
+
+// envKind is a kind that gives the environment of its plan to the test.
+type envKind struct {
+	got chan<- *segmentstore.Env
+}
 
 // testKinds are the kinds that the tests of the core register: the types that the bootstrap file of the tests uses.
 func testKinds(tb testing.TB) segmentstore.Kinds {
@@ -61,11 +73,6 @@ func (fakeKind) Plan(conn *bootstrap.Connection, _ *segmentstore.Env) segmentsto
 	return plan
 }
 
-// noStoreKind is a kind that serves no segment.
-type noStoreKind struct{ typ string }
-
-var _ segmentstore.Kind = noStoreKind{}
-
 func (k noStoreKind) Type() string { return k.typ }
 
 func (noStoreKind) Capabilities() segment.StoreCapabilities { return segment.StoreCapabilities{} }
@@ -73,13 +80,6 @@ func (noStoreKind) Capabilities() segment.StoreCapabilities { return segment.Sto
 func (noStoreKind) Plan(*bootstrap.Connection, *segmentstore.Env) segmentstore.Plan {
 	return segmentstore.Plan{}
 }
-
-// envKind is a kind that gives the environment of its plan to the test.
-type envKind struct {
-	got chan<- *segmentstore.Env
-}
-
-var _ segmentstore.Kind = envKind{}
 
 func (envKind) Type() string { return bootstrap.TypeRedis }
 

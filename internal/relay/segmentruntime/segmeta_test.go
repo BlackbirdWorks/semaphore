@@ -41,6 +41,21 @@ type metaSource struct {
 	refreshes  int
 }
 
+type metaBinder struct {
+	source *metaSource
+	bound  []segmentruntime.BoundDefinition
+	mu     sync.Mutex
+	// forks gives each binding a provider of its own, as the Valkey connection does.
+	forks bool
+	// sized lets the store count and list a segment, so that a small set of the set layout is held whole.
+	sized bool
+	// bareAfterFirst gives the bindings after the first one no source of members (a store that cannot list them).
+	bareAfterFirst bool
+	// uncached marks a store with a cache of its own: it asks for the metadata of the segments with no relay cache.
+	uncached bool
+	binds    int
+}
+
 func newMetaSource() *metaSource {
 	return &metaSource{
 		MemorySource: segmenttest.NewMemorySource(map[string][]string{
@@ -158,21 +173,6 @@ func (m *metaSource) fork() *metaSource {
 	return &metaSource{
 		MemorySource: m.MemorySource, stored: m.stored, seen: map[string]segment.SDKMeta{}, keyed: m.keyed,
 	}
-}
-
-type metaBinder struct {
-	source *metaSource
-	bound  []segmentruntime.BoundDefinition
-	mu     sync.Mutex
-	// forks gives each binding a provider of its own, as the Valkey connection does.
-	forks bool
-	// sized lets the store count and list a segment, so that a small set of the set layout is held whole.
-	sized bool
-	// bareAfterFirst gives the bindings after the first one no source of members (a store that cannot list them).
-	bareAfterFirst bool
-	// uncached marks a store with a cache of its own: it asks for the metadata of the segments with no relay cache.
-	uncached bool
-	binds    int
 }
 
 func (b *metaBinder) Bind(

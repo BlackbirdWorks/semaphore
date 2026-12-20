@@ -67,6 +67,15 @@ type fileExportCase struct {
 	wantFiles int
 }
 
+// flushed is the input and the expected output of several flushes: the batches, their JSON and CSV lines and
+// their events as a parquet file gives them back.
+type flushed struct {
+	batches       [][]exporter.ExportableEvent
+	jsonLines     []string
+	csvLines      []string
+	parquetEvents []exporter.FeatureEvent
+}
+
 func runFileExportTests(t *testing.T, tests []fileExportCase) {
 	t.Helper()
 
@@ -167,15 +176,6 @@ func assertExportedFiles(t *testing.T, tt *fileExportCase, outputDir string) {
 		tt.expected.featureEvents,
 		tt.expected.trackingEvents,
 	)
-}
-
-// flushed is the input and the expected output of several flushes: the batches, their JSON and CSV lines and
-// their events as a parquet file gives them back.
-type flushed struct {
-	batches       [][]exporter.ExportableEvent
-	jsonLines     []string
-	csvLines      []string
-	parquetEvents []exporter.FeatureEvent
 }
 
 // flushedEvents returns count batches of perFlush events each.

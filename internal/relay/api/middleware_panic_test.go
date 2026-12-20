@@ -30,6 +30,9 @@ type panicOnLog struct {
 	armed *atomic.Bool
 }
 
+// emptySSE is a stream service that answers 200 with nothing.
+type emptySSE struct{ stream.SSEService }
+
 func (h panicOnLog) Enabled(ctx context.Context, level slog.Level) bool {
 	if level >= slog.LevelInfo && level < slog.LevelError && h.armed.Load() {
 		panic("boom")
@@ -45,9 +48,6 @@ func (h panicOnLog) WithAttrs(attrs []slog.Attr) slog.Handler {
 func (h panicOnLog) WithGroup(name string) slog.Handler {
 	return panicOnLog{Handler: h.Handler.WithGroup(name), armed: h.armed}
 }
-
-// emptySSE is a stream service that answers 200 with nothing.
-type emptySSE struct{ stream.SSEService }
 
 func (emptySSE) ServeHTTP(http.ResponseWriter, *http.Request) {}
 

@@ -13,6 +13,13 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
 )
 
+// inputClaim is what a row says about the input object of one of its steps: the state it is fed in and whether it
+// carries bytes, asserted on the fixture so that a row cannot pass with another input than its name says.
+type inputClaim struct {
+	state flagruntime.ObjectState
+	bytes bool
+}
+
 func TestFrozenFlagSetDoesNotFollowItsSourcesUntilTheEntryIsValidAgain(t *testing.T) {
 	t.Parallel()
 
@@ -441,13 +448,6 @@ func TestStaleObject_RejectedFlagHasNoEarlierDefinitionAfterARestart(t *testing.
 	require.Len(t, rejected, 1)
 	assert.Equal(t, "y", rejected[0].Flag)
 	assert.False(t, rejected[0].Kept)
-}
-
-// inputClaim is what a row says about the input object of one of its steps: the state it is fed in and whether it
-// carries bytes, asserted on the fixture so that a row cannot pass with another input than its name says.
-type inputClaim struct {
-	state flagruntime.ObjectState
-	bytes bool
 }
 
 // assertInput asserts the claim of a row on an input object. An empty state of an object is ok.

@@ -71,6 +71,13 @@ type notifyState struct {
 	retired []*notifierRun
 }
 
+// notifierSwap is what a swap leaves for the end of a reload, as [exporterSwap] does for the exporters.
+type notifierSwap struct {
+	cancel  context.CancelFunc
+	leaving []*notifierRun
+	set     ReloadSet
+}
+
 // NewNotifications returns a worker with no notifier.
 func NewNotifications(config *NotificationsConfig) *Notifications {
 	cfg := *config
@@ -306,13 +313,6 @@ func (n *Notifications) swapSet(ctx context.Context, defs []NotifierDef) (*notif
 	drainCtx, cancel := n.newDrainContext(ctx)
 
 	return &notifierSwap{set: set, leaving: leaving, cancel: cancel}, drainCtx, nil
-}
-
-// notifierSwap is what a swap leaves for the end of a reload, as [exporterSwap] does for the exporters.
-type notifierSwap struct {
-	cancel  context.CancelFunc
-	leaving []*notifierRun
-	set     ReloadSet
 }
 
 // swapSetLocked publishes the new set and closes the instances that left. The caller holds the lifecycle lock and

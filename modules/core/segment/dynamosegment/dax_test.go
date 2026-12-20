@@ -29,9 +29,6 @@ const (
 	segHand     = "hand"
 )
 
-// daxWindow is how long the lookups of a segment read the table after its version changed.
-func daxWindow() time.Duration { return dynamosegment.AcceleratedWindow(daxInterval, daxTTL) }
-
 // daxRig is a provider with a plain client and a DAX client over the same table, and one injected clock.
 type daxRig struct {
 	plain    *fakeClient
@@ -40,6 +37,23 @@ type daxRig struct {
 	prov     *dynamosegment.Provider
 	counters *dynamosegment.Counters
 }
+
+// logLines are the records that the logger of a context wrote, one JSON object each.
+type logLines struct {
+	buf bytes.Buffer
+	mu  sync.Mutex
+}
+
+// leavingDAX is a cluster whose call ends the context of the caller and answers with the code Unknown, as the library
+// does for a raw cancel.
+type leavingDAX struct {
+	*fakeDAX
+
+	cancel context.CancelFunc
+}
+
+// daxWindow is how long the lookups of a segment read the table after its version changed.
+func daxWindow() time.Duration { return dynamosegment.AcceleratedWindow(daxInterval, daxTTL) }
 
 func newDAXRig(t *testing.T) *daxRig {
 	t.Helper()
@@ -545,12 +559,6 @@ func TestNew_AcceleratedOptions(t *testing.T) {
 	}
 }
 
-// logLines are the records that the logger of a context wrote, one JSON object each.
-type logLines struct {
-	buf bytes.Buffer
-	mu  sync.Mutex
-}
-
 func (l *logLines) Write(data []byte) (int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -784,14 +792,6 @@ func TestProvider_AcceleratedRequestProjection(t *testing.T) {
 			assert.Equal(t, []daxShape{wantShape}, rig.dax.projections()[before:])
 		})
 	}
-}
-
-// leavingDAX is a cluster whose call ends the context of the caller and answers with the code Unknown, as the library
-// does for a raw cancel.
-type leavingDAX struct {
-	*fakeDAX
-
-	cancel context.CancelFunc
 }
 
 func (l leavingDAX) BatchGetItem(

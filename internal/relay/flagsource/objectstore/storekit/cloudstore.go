@@ -13,6 +13,19 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/secret"
 )
 
+const (
+	// MaxCloudKeyBytes is the longest key (prefix included) the stores of Google Cloud Storage and Azure Blob
+	// Storage read: both services allow 1024.
+	MaxCloudKeyBytes = 1024
+	// MaxCloudRequestTimeout is the largest request timeout of a cloud store.
+	MaxCloudRequestTimeout = MaxHTTPTimeout
+	// MaxCloudRetryAfter bounds the Retry-After the stores pass on to the reader.
+	MaxCloudRetryAfter = MaxHTTPRetryAfter
+)
+
+// maxCloudSegments is the number of path segments a blob name may have (Azure: 254).
+const maxCloudSegments = 254
+
 // Causes carried by the [*objectstore.FetchError] of a [GCSStore] or an [AzureBlobStore], and by the errors of their
 // constructors. They are for [errors.Is]; the reader reports only the reason. None of them holds a name, a URL or a
 // secret.
@@ -31,25 +44,12 @@ var (
 	ErrCloudNoValidator = errors.New("objectstore: the answer holds no generation or ETag")
 )
 
-const (
-	// MaxCloudKeyBytes is the longest key (prefix included) the stores of Google Cloud Storage and Azure Blob
-	// Storage read: both services allow 1024.
-	MaxCloudKeyBytes = 1024
-	// MaxCloudRequestTimeout is the largest request timeout of a cloud store.
-	MaxCloudRequestTimeout = MaxHTTPTimeout
-	// MaxCloudRetryAfter bounds the Retry-After the stores pass on to the reader.
-	MaxCloudRetryAfter = MaxHTTPRetryAfter
-)
-
 // Secret is a credential of a store. Every way to print it, encode it or log it gives a marker, "[redacted]" in lower
 // case as before the type was shared; the content comes out of its Reveal method only.
 type Secret = secret.Sealed[string, secret.Lower]
 
 // NewSecret wraps a credential.
 func NewSecret(value string) Secret { return secret.SealWith[secret.Lower](value) }
-
-// maxCloudSegments is the number of path segments a blob name may have (Azure: 254).
-const maxCloudSegments = 254
 
 // ValidCloudKey reports whether key is a clean relative slash path (see [ValidKey]) of at most
 // [MaxCloudKeyBytes], with no control character (Google refuses a carriage return and a line feed in a name), no

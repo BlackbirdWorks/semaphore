@@ -1,23 +1,24 @@
-# Mirrors BlackbirdWorks/gopherstack .golangci.yml (golangci-lint v2.15.0, the
+# Mirrors BlackbirdWorks/gopherstack .golangci.yml (golangci-lint, the
 # version pinned in tools/lint/go.mod): same linters, same settings, same
 # thresholds, same formatters (goimports + golines, 120 columns).
 #
 # Deliberate differences from gopherstack:
-#   - run.build-tags: docker, bench (this repo) instead of e2e.
+#   - no run.build-tags (golangci-lint appends --build-tags to them, so a tag in the file would be on in every run):
+#     task lint runs each tag set alone (none, docker,bench and pgo: GO_TAG_SETS in Taskfile.yml) and GOOS=windows.
 #   - formatters.goimports.local-prefixes: github.com/blackbirdworks/semaphore.
 #   - forbidigo: the two slog.Default/slog.New bans point at gopherstack's own
 #     pkgs/logger package and are dropped (sloglint no-global: all still bans
 #     the global slog logger); the generic fmt.Print ban is kept.
-#   - ireturn.allow: semaphore polymorphic seams and external SDK interfaces.
+#   - ireturn.allow: the default list (anon, error, empty, stdlib).
 #   - exclusions: gopherstack's per-service path rules are dropped; paths for
-#     generated/vendored code of this repo are added (see exclusions.paths).
+#     generated/vendored code of this repo are skipped by the generated: lax default (see exclusions below).
 #   - modules: the single root module (incl. modules/core and rules/) is linted with this file;
 #     only the antlr-generated files under rules/parser are excluded.
 #
 # This file is licensed under the terms of the MIT license https://opensource.org/license/mit
 # Copyright (c) 2021-2025 Marat Reimers
 
-## Golden config for golangci-lint v2.15.0
+## Golden config for golangci-lint (the version is pinned in tools/lint/go.mod)
 #
 # This is the best config for golangci-lint based on my experience and opinion.
 # It is very strict, but not extremely strict.
@@ -33,11 +34,6 @@ run:
   # 200+ packages and large AWS SDK v2 dependency graphs.
   concurrency: 8
   timeout: 10m
-  # semaphore: build tags used by this repo (docker integration tests, benchmarks).
-  build-tags:
-    - docker
-    - bench
-    - pgo
 
 issues:
   # Maximum count of issues per linter.
@@ -184,7 +180,6 @@ linters:
     # ---- kept from the previous configuration (extra relative to gopherstack) ----
     - decorder
     - dogsled
-    - ginkgolinter
     - godox
     - goheader
     - gomodguard_v2
@@ -192,11 +187,8 @@ linters:
     - importas
     - interfacebloat
     - misspell
-    - zerologlint
 
     # ---- candidate linters, enabled once their findings were fixed ----
-    - arangolint # ArangoDB client best practices
-    - clickhouselint # ClickHouse native driver mistakes
     - dupword # duplicated words in comments and strings
     - embeddedstructfieldcheck # embedded fields first, separated from the regular ones
     - err113 # dynamic errors: sentinel or typed errors
@@ -213,10 +205,38 @@ linters:
     - unqueryvet # SELECT * in SQL queries
 
   settings:
+    decorder:
+      # Declaration order of each file: const, var, type, func; an init function comes first among the functions.
+      dec-order:
+        - const
+        - var
+        - type
+        - func
+      disable-dec-order-check: false
+      disable-init-func-first-check: false
+    grouper:
+      # One grouped import block per file.
+      import-require-single-import: true
+      import-require-grouping: true
+    gomodguard_v2:
+      blocked:
+        - module: github.com/thomaspoignant/go-feature-flag
+          match-type: prefix
+          reason: the upstream project is only a dependency of the provider tests module, never of the engine or the relay
+        - module: github.com/pkg/errors
+          reason: use the standard library errors package and fmt.Errorf with %w
+        - module: github.com/golang/protobuf
+          recommendations:
+            - google.golang.org/protobuf
+          reason: superseded by google.golang.org/protobuf
+        - module: github.com/satori/go.uuid
+          recommendations:
+            - github.com/google/uuid
+          reason: unmaintained
     forbidigo:
       # Forbid ad-hoc/global logging so every record goes through the
-      # context-aware logger (pkgs/logger). The only legitimate slog.Default /
-      # slog.New live in pkgs/logger itself (excluded below).
+      # context-aware logger (pkgs/logctx, pkgs/slogkit). slog.Default and slog.New are not banned here: they live in
+      # pkgs/slogkit and pkgs/logctx, and sloglint no-global covers the rest.
       forbid:
         # Preserve forbidigo's upstream default (no stray fmt.Print debugging).
         - pattern: '^(fmt\.Print(|f|ln)|print|println)$'
@@ -231,6 +251,19 @@ linters:
         - pattern: '^http\.(DefaultClient|DefaultTransport|Get|Post|Head|PostForm)$'
           pkg: '^net/http$'
           msg: build a client with pkgs/httpclient, the net/http defaults have no timeouts
+        # These calls read an error with == or a type assertion and so do not see a wrapped error: use errors.Is and
+        # errors.As, the valkey replies go through pkgs/valkeyerr.
+        - pattern: '^os\.(IsNotExist|IsExist|IsPermission)$'
+          pkg: '^os$'
+          msg: os.Is* does not unwrap an error, use errors.Is with the fs.Err* value (fs.ErrNotExist, fs.ErrExist, fs.ErrPermission)
+        # os.IsTimeout is true for any error with a Timeout() bool method that returns true (a net.Error), which
+        # errors.Is(err, os.ErrDeadlineExceeded) does not cover.
+        - pattern: '^os\.IsTimeout$'
+          pkg: '^os$'
+          msg: os.IsTimeout does not unwrap an error, use errors.As with an interface{ Timeout() bool } for a timeout of any kind (net.Error), or errors.Is with context.DeadlineExceeded or os.ErrDeadlineExceeded where that deadline is meant
+        - pattern: '^valkey\.(IsValkeyNil|IsValkeyErr|IsValkeyBusyGroup)$'
+          pkg: '^github\.com/valkey-io/valkey-go$'
+          msg: valkey.IsValkey* does not unwrap an error, use pkgs/valkeyerr (IsNil, Reply)
         - pattern: '^sync\.Pool$'
           pkg: '^sync$'
           msg: allocate, a pool is only for an object that nothing can hold after it is given back (pkgs/slogkit)
@@ -334,7 +367,6 @@ linters:
             - "!${base-path}/exporter/exporter.go"
             - "!${base-path}/retriever/retriever.go"
             - "!${base-path}/testhelpers/mock/exporter_mock.go"
-            - "!${base-path}/testhelpers/mock/mockretriever/initializable_retriever_legacy.go"
           deny:
             - pkg: log$
               desc: Use log/slog instead, see https://go.dev/blog/slog
@@ -381,7 +413,30 @@ linters:
             # internal/eventaccel/*.go, not /**: internal/eventaccel/sqsqueue is the SQS adapter and imports the AWS SDK
             - "${base-path}/internal/eventaccel/*.go"
             - "${base-path}/sdk/v1/segments/*.go"
+            - "${base-path}/sdk/v1/segments/store/**"
             - "${base-path}/sdk/v1/segments/adapters/internal/storecore/**"
+            - "${base-path}/sdk/v1/usage/*.go"
+            - "${base-path}/sdk/v1/usage/store/**"
+            - "${base-path}/sdk/v1/usage/retentions/**"
+            # The relay HTTP side and the support packages that several adapters share are in this rule too (they hand a
+            # client library type to nobody). The driver types they need to read are behind pkgs/mongoerr and pkgs/pgerr.
+            - "${base-path}/internal/relay/handler/**"
+            - "${base-path}/internal/relay/api/**"
+            - "${base-path}/internal/relay/tlscert/**"
+            - "${base-path}/retriever/shared/**"
+            - "${base-path}/exporter/kvusage/**"
+            - "${base-path}/exporter/usagefold/**"
+            - "${base-path}/exporter/filebatch/**"
+            - "${base-path}/internal/usagekit/dynamoschema/**"
+            - "${base-path}/internal/usagekit/layout/**"
+            - "${base-path}/internal/usagekit/mongoschema/**"
+            - "${base-path}/internal/usagekit/sqlstate/**"
+            - "${base-path}/internal/relay/requestlog/**"
+            - "${base-path}/internal/connection/internal/**"
+            - "${base-path}/internal/relay/flagsource/objectstore/storekit/**"
+            - "${base-path}/internal/relay/flagsource/objectstore/ratelimit/**"
+            - "${base-path}/modules/core/segment/redisproto/**"
+            - "${base-path}/modules/core/segment/dynamoproto/**"
             - "${base-path}/flagspec/**"
             - "${base-path}/rules/**"
             - "${base-path}/internal/segseam/**"
@@ -606,7 +661,12 @@ linters:
             - "${base-path}/modules/core/segment/segmentadmin/*.go"
             - "${base-path}/modules/core/segment/segmentcall/**"
             - "${base-path}/sdk/v1/segments/*.go"
+            - "${base-path}/sdk/v1/segments/store/**"
             - "${base-path}/sdk/v1/segments/adapters/internal/storecore/**"
+            - "${base-path}/sdk/v1/usage/*.go"
+            - "${base-path}/sdk/v1/usage/store/**"
+            - "${base-path}/sdk/v1/usage/retentions/**"
+            - "${base-path}/internal/eventaccel/*.go"
           deny:
             - pkg: github.com/blackbirdworks/semaphore/exporter/
             - pkg: github.com/blackbirdworks/semaphore/retriever/
@@ -642,6 +702,8 @@ linters:
             - pkg: github.com/blackbirdworks/semaphore/internal/relay/storebuild$
             - pkg: github.com/blackbirdworks/semaphore/internal/relay/storebuild/
             - pkg: github.com/blackbirdworks/semaphore/internal/relay/events$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/events/
+            - pkg: github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/
           allow:
             - github.com/blackbirdworks/semaphore/exporter/kvusage$
             - github.com/blackbirdworks/semaphore/exporter/usagefold$
@@ -678,6 +740,8 @@ linters:
             - "${base-path}/internal/relay/flagsource/polling/**"
             - "${base-path}/internal/relay/events/kafka/**"
             - "${base-path}/internal/relay/segmentstore/mongodial/**"
+            - "${base-path}/sdk/v1/usage/adapters/**"
+            - "${base-path}/sdk/v1/usage/internal/**"
           deny:
             - pkg: github.com/blackbirdworks/semaphore/exporter/
             - pkg: github.com/blackbirdworks/semaphore/retriever/
@@ -688,6 +752,9 @@ linters:
             - pkg: github.com/blackbirdworks/semaphore/internal/eventaccel/sqsqueue$
             - pkg: github.com/blackbirdworks/semaphore/internal/statedir$
             - pkg: github.com/blackbirdworks/semaphore/internal/relay/events/kafka$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/events$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/events/
+            - pkg: github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/
             - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/redissegment$
             - pkg: github.com/blackbirdworks/semaphore/modules/core/segment/redissegment/
             - pkg: github.com/blackbirdworks/semaphore/internal/relay/segmentstore/redisdial$
@@ -729,6 +796,8 @@ linters:
             - pkg: github.com/blackbirdworks/semaphore/internal/relay/storebuild$
             - pkg: github.com/blackbirdworks/semaphore/internal/relay/storebuild/
             - pkg: github.com/blackbirdworks/semaphore/internal/relay/events$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/events/
+            - pkg: github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/
           allow:
             - github.com/blackbirdworks/semaphore/retriever/shared$
             - github.com/blackbirdworks/semaphore/exporter/kvusage$
@@ -791,6 +860,8 @@ linters:
             - pkg: github.com/blackbirdworks/semaphore/internal/relay/storebuild$
             - pkg: github.com/blackbirdworks/semaphore/internal/relay/storebuild/
             - pkg: github.com/blackbirdworks/semaphore/internal/relay/events$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/events/
+            - pkg: github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/
           allow:
             - github.com/blackbirdworks/semaphore/retriever/shared$
             - github.com/blackbirdworks/semaphore/exporter/kvusage$
@@ -853,6 +924,8 @@ linters:
             - pkg: github.com/blackbirdworks/semaphore/internal/relay/storebuild$
             - pkg: github.com/blackbirdworks/semaphore/internal/relay/storebuild/
             - pkg: github.com/blackbirdworks/semaphore/internal/relay/events$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/events/
+            - pkg: github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/
           allow:
             - github.com/blackbirdworks/semaphore/retriever/shared$
             - github.com/blackbirdworks/semaphore/exporter/kvusage$
@@ -915,6 +988,8 @@ linters:
             - pkg: github.com/blackbirdworks/semaphore/internal/relay/storebuild$
             - pkg: github.com/blackbirdworks/semaphore/internal/relay/storebuild/
             - pkg: github.com/blackbirdworks/semaphore/internal/relay/events$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/events/
+            - pkg: github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/
           allow:
             - github.com/blackbirdworks/semaphore/retriever/shared$
             - github.com/blackbirdworks/semaphore/exporter/kvusage$
@@ -978,6 +1053,8 @@ linters:
             - pkg: github.com/blackbirdworks/semaphore/internal/relay/storebuild$
             - pkg: github.com/blackbirdworks/semaphore/internal/relay/storebuild/
             - pkg: github.com/blackbirdworks/semaphore/internal/relay/events$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/events/
+            - pkg: github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/
           allow:
             - github.com/blackbirdworks/semaphore/retriever/shared$
             - github.com/blackbirdworks/semaphore/exporter/kvusage$
@@ -989,8 +1066,8 @@ linters:
         "support imports pkgs, domain and ports only":
           # The packages that several adapters share. Of this module they import pkgs, domain, ports and each other, and
           # any other package of the module is denied (closed). A new support package needs the file glob here and an
-          # entry in the allow list. The sdk/v1/usage family is the one support part of sdk/**: it is allowed here but not
-          # checked; the segment writer under sdk/v1/segments is core code and not in this rule.
+          # entry in the allow list. The ports of sdk/v1/usage (the package and store) are allowed here, its adapters and
+          # internal packages are not; the segment writer under sdk/v1/segments is core code and not in this rule.
           list-mode: lax
           files:
             - "!$test"
@@ -1045,7 +1122,7 @@ linters:
             - github.com/blackbirdworks/semaphore/modules/core/segment/redisproto$
             - github.com/blackbirdworks/semaphore/modules/core/segment/dynamoproto$
             - github.com/blackbirdworks/semaphore/sdk/v1/usage$
-            - github.com/blackbirdworks/semaphore/sdk/v1/usage/
+            - github.com/blackbirdworks/semaphore/sdk/v1/usage/store$
         "non-test code imports no test support":
           # The doubles, fixtures and tools may be imported by test files only. Test support packages are not checked
           # (their own files import each other). Needs an edit per new test support package: it is added to the deny list
@@ -1066,6 +1143,8 @@ linters:
             - "!${base-path}/internal/jsoncompat/**"
             - "!${base-path}/sdk/v1/segments/segmentstest/**"
             - "!${base-path}/sdk/v1/usage/usagetest/**"
+            - "!${base-path}/internal/relay/testhelpers/**"
+            - "!${base-path}/openfeature/provider_tests/ofrep-conformance/**"
           deny:
             - pkg: github.com/blackbirdworks/semaphore/testhelpers$
             - pkg: github.com/blackbirdworks/semaphore/testhelpers/
@@ -1095,6 +1174,10 @@ linters:
             - pkg: github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest/
             - pkg: github.com/blackbirdworks/semaphore/sdk/v1/usage/usagetest$
             - pkg: github.com/blackbirdworks/semaphore/sdk/v1/usage/usagetest/
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/testhelpers$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/testhelpers/
+            - pkg: github.com/blackbirdworks/semaphore/openfeature/provider_tests/ofrep-conformance$
+            - pkg: github.com/blackbirdworks/semaphore/openfeature/provider_tests/ofrep-conformance/
         "exporter names no flag source":
           # An exporter writes events; it never reads a flag set source. Closed: every package below flagsource.
           files:
@@ -1147,7 +1230,7 @@ linters:
     # Scoped per Issue #59: a full-repo run measured 6,350 findings (5,981 in minimal
     # test literals and 369 in production code), so exhaustruct_v5 is enforced only on
     # configuration, options, settings, DTO, manifest, event, and response/document structs
-    # where an omitted field is a bug (and test files remain excluded below).
+    # where an omitted field is a bug (test files are linted too: every enforced literal sets all its fields).
     exhaustruct_v5:
       # List of regular expressions to match type names that should be skipped from checking.
       # Anonymous structs can be matched by '<anonymous>' alias.
@@ -1168,12 +1251,7 @@ linters:
         - ^os/exec\.Cmd$
         - ^reflect\.StructField$
         # public libs
-        - ^github\.com/Shopify/sarama\.Config$
-        - ^github\.com/Shopify/sarama\.ProducerMessage$
-        - ^github\.com/mitchellh/mapstructure\.DecoderConfig$
         - ^github\.com/prometheus/client_golang/.+Opts$
-        - ^github\.com/spf13/cobra\.Command$
-        - ^github\.com/spf13/cobra\.CompletionOptions$
         - ^github\.com/stretchr/testify/mock\.Mock$
         - ^github\.com/testcontainers/testcontainers-go.+Request$
         - ^github\.com/testcontainers/testcontainers-go\.FromDockerfile$
@@ -1185,13 +1263,14 @@ linters:
         - ^github\.com/blackbirdworks/semaphore/internal/relay/metric\.MetricsOpts$
         - ^github\.com/blackbirdworks/semaphore/exporter\.Config$
         - ^github\.com/blackbirdworks/semaphore/exporter/(kafka|kinesis)exporter\.Settings$
-        - ^github\.com/blackbirdworks/semaphore/exporter\.(FeatureEvent|TrackingEvent)$
+        - ^github\.com/blackbirdworks/semaphore/exporter\.(FeatureEvent|TrackingEvent|UsageEvent)$
         - ^github\.com/blackbirdworks/semaphore/internal/folderloader\.Options$
         - ^github\.com/blackbirdworks/semaphore/internal/flagstate\.(AllFlags|FlagState)$
-        - ^github\.com/blackbirdworks/semaphore/retriever\.ManagerConfig$
-        - ^github\.com/blackbirdworks/semaphore/internal/flagmanifest/model\.(FlagManifest|FlagDefinition)$
-        - ^github\.com/blackbirdworks/semaphore/modules/core/dto\.(DTO|DTOv1|ExperimentationDto)$
-        - ^github\.com/blackbirdworks/semaphore/modules/core/model\.(VariationResult|RawVarResult)$
+        - ^github\.com/blackbirdworks/semaphore/internal/retrievermanager\.ManagerConfig$
+        - ^github\.com/blackbirdworks/semaphore/cmd/cli/generate/manifest/model\.FlagManifest$
+        - ^github\.com/blackbirdworks/semaphore/internal/flagmanifest/model\.FlagDefinition$
+        - ^github\.com/blackbirdworks/semaphore/modules/core/dto\.(DTO|ExperimentationDto)$
+        - ^github\.com/blackbirdworks/semaphore/modules/core/model\.(VariationResult(\[.*\])?|RawVarResult)$
         - ^github\.com/blackbirdworks/semaphore/internal/relay/model\..*(Response|ResponseError)$
         - ^github\.com/blackbirdworks/semaphore/internal/relay/handler/.*\.(.*Response|.*Output)$
       # Check only types matching enforce-patterns (or //exhaustruct:enforce).
@@ -1210,6 +1289,7 @@ linters:
       # Checks the number of lines in a function.
       # If lower than 0, disable the check.
       # Default: 60
+      # 100, not the default 60: owner's decision of 2026-12-20; 108 non-test functions are between 61 and 100 lines.
       lines: 100
       # Checks the number of statements in a function.
       # If lower than 0, disable the check.
@@ -1415,9 +1495,6 @@ linters:
       # Default: ["all", "-ST1000", "-ST1003", "-ST1016", "-ST1020", "-ST1021", "-ST1022"]
       checks:
         - all
-        # Use consistent method receiver names.
-        # https://staticcheck.dev/docs/checks/#ST1016
-        - -ST1016
         # Omit embedded fields from selector expression.
         # https://staticcheck.dev/docs/checks/#QF1008
         - -QF1008
@@ -1458,12 +1535,12 @@ linters:
   exclusions:
     # Log a warning if an exclusion rule is unused.
     warn-unused: true
+    # testhelpers/apisurface/testdata/sample is a fixture written to be odd (the apisurface tests read it): the Go tool leaves
+    # every testdata directory out of ./..., so no lint run sees it, and it stays that way. Hand-written Go code that tests
+    # import does not live under testdata (see internal/relay/testhelpers/relaymock).
     # Generated files ("Code generated ... DO NOT EDIT") are skipped by default (generated: lax).
     # antlr-generated files in rules/parser carry a "Code generated" header and are
     # skipped by the default generated: lax; hand-written files there are linted.
-    presets:
-      - std-error-handling
-      - common-false-positives
     rules:
       # Scope of two NEW forbidigo rules, not an exemption of an existing finding: the removed internal/archtest checks
       # for io.ReadAll and the global otel tracer read non-test code only (tests call io.ReadAll on their own servers'
@@ -1473,7 +1550,7 @@ linters:
         linters:
           - forbidigo
         text: 'never io\.ReadAll|never from the global otel tracer'
-      - path: '_test\.go'
+      - path: '_test\.go$'
         # Owner's decision of 2026-12-05. gosec: findings in tests have no honest fix (test credentials, weak random
         # for fixtures). funlen: table tests are long by nature. gocognit and dupl are enforced in tests.
         linters:

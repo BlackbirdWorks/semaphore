@@ -48,6 +48,9 @@ const (
 	OperationOther  = "other"
 )
 
+// observerMiddlewareID names the middleware in the SDK stack.
+const observerMiddlewareID = "SemaphoreRequestObserver"
+
 // RequestObserver is told about every HTTP attempt made by the clients of a [Factory]: once per attempt, so
 // an operation retried after a 503 is observed twice. An observation is an attempt of the SDK, not a write
 // on the wire: the Go transport may replay an idempotent request on a kept-alive connection that died before
@@ -59,9 +62,6 @@ type RequestObserver interface {
 	// result (a Result* constant).
 	Observe(connection, operation, result string)
 }
-
-// observerMiddlewareID names the middleware in the SDK stack.
-const observerMiddlewareID = "SemaphoreRequestObserver"
 
 // observerOption registers the observer middleware in the Deserialize step. It sits outside the operation
 // deserializer so it sees both the raw HTTP status and the decoded error code, and inside the Retry

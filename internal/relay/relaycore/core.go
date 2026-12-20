@@ -42,6 +42,19 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
+// The reasons of semaphore_flag_rejected_total: a flag that failed validation either keeps the definition it had
+// (last known good) or, with none to fall back on, is dropped. They are the whole set; the flag set is no label.
+const (
+	RejectedKept    = reloadstats.RejectedKept
+	RejectedDropped = reloadstats.RejectedDropped
+)
+
+const (
+	phaseNew phase = iota
+	phaseRunning
+	phaseClosed
+)
+
 // Deps are the injected dependencies of a [Core]. Every field is optional.
 type Deps struct {
 	// Logger receives the logs of every part; nil discards them.
@@ -162,20 +175,7 @@ type StateWriterStats = statewriter.Stats
 // the round was about, and when it ended.
 type RoundSummary = reloadstats.RoundSummary
 
-// The reasons of semaphore_flag_rejected_total: a flag that failed validation either keeps the definition it had
-// (last known good) or, with none to fall back on, is dropped. They are the whole set; the flag set is no label.
-const (
-	RejectedKept    = reloadstats.RejectedKept
-	RejectedDropped = reloadstats.RejectedDropped
-)
-
 type phase uint8
-
-const (
-	phaseNew phase = iota
-	phaseRunning
-	phaseClosed
-)
 
 // Core is the assembled relay core.
 type Core struct {
@@ -282,6 +282,34 @@ type Core struct {
 	segObsRegistered bool
 }
 
+// KubernetesWatchStatus is the watch of one kubernetesConfigMap connection.
+type KubernetesWatchStatus struct {
+	// Connection is the name of the connection.
+	Connection string `json:"connection"`
+	// Watch is the state of its watch; the state is [configmapstore.WatchOff] when the watch is turned off.
+	Watch configmapstore.WatchStatus `json:"watch"`
+	// InsecureTLS is true when its kubeconfig file turns the verification of the API server certificate off.
+	InsecureTLS bool `json:"insecureTls"`
+}
+
+// readyTracker holds the flag sets that the log told as ready, and are served still.
+type readyTracker struct {
+	told map[string]struct{}
+	mu   sync.Mutex
+}
+
+// unusedTracker holds the names of the connections that a warning was written for.
+type unusedTracker struct {
+	names map[string]struct{}
+	mu    sync.Mutex
+}
+
+// unresolvedTracker holds the names that the last complete read told as unresolved.
+type unresolvedTracker struct {
+	last string
+	mu   sync.Mutex
+}
+
 // Holder returns the holder of the current runtime: handlers load the runtime from it for every request.
 func (c *Core) Holder() *flagruntime.Holder { return c.holder }
 
@@ -370,16 +398,6 @@ func (c *Core) requestLimits() []RequestLimitStatus {
 	return out
 }
 
-// KubernetesWatchStatus is the watch of one kubernetesConfigMap connection.
-type KubernetesWatchStatus struct {
-	// Connection is the name of the connection.
-	Connection string `json:"connection"`
-	// Watch is the state of its watch; the state is [configmapstore.WatchOff] when the watch is turned off.
-	Watch configmapstore.WatchStatus `json:"watch"`
-	// InsecureTLS is true when its kubeconfig file turns the verification of the API server certificate off.
-	InsecureTLS bool `json:"insecureTls"`
-}
-
 // kubernetesWatches reads the ConfigMap connections, in name order: their watch, or "off", and the TLS check.
 func (c *Core) kubernetesWatches() []KubernetesWatchStatus {
 	out := make([]KubernetesWatchStatus, 0, len(c.configMaps))
@@ -398,22 +416,4 @@ func (c *Core) kubernetesWatches() []KubernetesWatchStatus {
 	}
 
 	return out
-}
-
-// readyTracker holds the flag sets that the log told as ready, and are served still.
-type readyTracker struct {
-	told map[string]struct{}
-	mu   sync.Mutex
-}
-
-// unusedTracker holds the names of the connections that a warning was written for.
-type unusedTracker struct {
-	names map[string]struct{}
-	mu    sync.Mutex
-}
-
-// unresolvedTracker holds the names that the last complete read told as unresolved.
-type unresolvedTracker struct {
-	last string
-	mu   sync.Mutex
 }

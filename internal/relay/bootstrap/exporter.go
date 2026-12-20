@@ -22,6 +22,27 @@ const (
 	ExporterDynamoDB      = "dynamodb"
 )
 
+// The overflow policies of an exporter.
+const (
+	OverflowDropNewest = "dropNewest"
+	OverflowDropOldest = "dropOldest"
+	OverflowBlock      = "block"
+)
+
+// What an exporter does with a batch that exhausted its retry.
+const (
+	RetryKeep = "keep"
+	RetryDrop = "drop"
+)
+
+// Notifier kinds.
+const (
+	NotifierSlack          = "slack"
+	NotifierMicrosoftTeams = "microsoftteams"
+	NotifierWebhook        = "webhook"
+	NotifierDiscord        = "discord"
+)
+
 // Exporter is an evaluation-data sink. Which keys apply depends on the kind. The AWS endpoint, region and
 // credentials of version 1 are replaced by a reference to a connection.
 type Exporter struct {
@@ -144,13 +165,6 @@ type Exporter struct {
 	AutoMigrate bool `json:"autoMigrate,omitzero" validate:"-" yaml:"autoMigrate,omitempty"`
 }
 
-// The overflow policies of an exporter.
-const (
-	OverflowDropNewest = "dropNewest"
-	OverflowDropOldest = "dropOldest"
-	OverflowBlock      = "block"
-)
-
 // ExporterRetry is the retry of a failed export inside the pipeline: exponential backoff with jitter, bounded in
 // attempts and in the time spent waiting. A batch that exhausts it is dropped and counted.
 type ExporterRetry struct {
@@ -170,20 +184,6 @@ type ExporterRetry struct {
 	// at the next flush, drop drops it and counts it.
 	OnExhausted string `json:"onExhausted,omitempty" validate:"oneof=keep drop" yaml:"onExhausted,omitempty"`
 }
-
-// What an exporter does with a batch that exhausted its retry.
-const (
-	RetryKeep = "keep"
-	RetryDrop = "drop"
-)
-
-// Notifier kinds.
-const (
-	NotifierSlack          = "slack"
-	NotifierMicrosoftTeams = "microsoftteams"
-	NotifierWebhook        = "webhook"
-	NotifierDiscord        = "discord"
-)
 
 // Notifier sends flag changes. Which keys apply depends on the kind. The relay builds and runs them from the
 // bootstrap file.

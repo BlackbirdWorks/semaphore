@@ -15,8 +15,28 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
+// pairLen is the length of the reply of the set-pending script: a status and the replaced id.
+const pairLen = 2
+
+// unlinkBatch is how many keys one UNLINK or DEL carries on a client that is not a cluster.
+const unlinkBatch = 1000
+
+// applyScriptText is the apply script, sent whole for the batches that EVALSHA could not run.
+const applyScriptText = segmentadmin.ApplyScript
+
 // ErrUnsupportedClient is returned for a go-redis client that is neither a node nor a cluster: it cannot be scanned.
 var ErrUnsupportedClient = errors.New("the client cannot be scanned")
+
+var _ segmentadmin.Store = (*Store)(nil)
+
+// errBadReply is a reply that is not the shape of the script.
+var errBadReply = errors.New("unexpected reply")
+
+// errCounted stops the scan of CountKeys when its counter is full.
+var errCounted = errors.New("counted")
+
+// errNoScript is the NOSCRIPT that stayed after the script was sent whole.
+var errNoScript = errors.New("NOSCRIPT after EVAL")
 
 // Store is a [segmentadmin.Store] over go-redis: a single node or a cluster.
 type Store struct {
@@ -34,7 +54,18 @@ type Store struct {
 	announce *redis.Script
 }
 
-var _ segmentadmin.Store = (*Store)(nil)
+// keyScan is the state of one EachKey call: the first error, whoever meets it, kept under the lock of visit.
+type keyScan struct {
+	cancel context.CancelFunc
+	first  error
+	mu     sync.Mutex
+}
+
+// applyTotals is what the batches of one ApplySet changed so far.
+type applyTotals struct {
+	changed int64
+	held    bool
+}
 
 // New returns a [segmentadmin.Store] over a go-redis client. Close closes the client.
 func New(client redis.UniversalClient) *Store {
@@ -53,12 +84,6 @@ func New(client redis.UniversalClient) *Store {
 		announce: redis.NewScript(segmentadmin.AnnounceScript),
 	}
 }
-
-// pairLen is the length of the reply of the set-pending script: a status and the replaced id.
-const pairLen = 2
-
-// errBadReply is a reply that is not the shape of the script.
-var errBadReply = errors.New("unexpected reply")
 
 // storeErr classes an error of a store command (see [segmentadmin.StoreErr]); the text is the one of the class.
 func storeErr(command string, err error) error {
@@ -226,9 +251,6 @@ func (s *Store) Unlink(ctx context.Context, keys ...string) (int64, bool, error)
 	return removed, true, err
 }
 
-// unlinkBatch is how many keys one UNLINK or DEL carries on a client that is not a cluster.
-const unlinkBatch = 1000
-
 // deleteKeys removes the keys in one pipeline: on a single node many keys to a command, on a cluster one command for
 // each key (they lie in different slots).
 func deleteKeys(ctx context.Context, client redis.UniversalClient, keys []string, del bool) (int64, error) {
@@ -343,9 +365,6 @@ func (s *Store) CountKeys(ctx context.Context, prefix string, limit int) (int, b
 	return counter.Count(), counter.More(), nil
 }
 
-// errCounted stops the scan of CountKeys when its counter is full.
-var errCounted = errors.New("counted")
-
 // EachKey implements [segmentadmin.Store]. The masters of a cluster are read at the same time, in goroutines of the
 // client library, and visit is called by one of them at a time. The first error ends the call: it cancels the scan of
 // the others, visit is not called after it, and that first error is returned once, after every node has ended. A panic
@@ -397,13 +416,6 @@ func (s *Store) EachKey(ctx context.Context, prefix string, visit func(keys []st
 	}
 
 	return run.result(err)
-}
-
-// keyScan is the state of one EachKey call: the first error, whoever meets it, kept under the lock of visit.
-type keyScan struct {
-	cancel context.CancelFunc
-	first  error
-	mu     sync.Mutex
 }
 
 // fail keeps the first error and stops the others: what they report after it is its echo.
@@ -556,18 +568,6 @@ func (s *Store) ApplySet(ctx context.Context, apply *segmentadmin.Apply) (int64,
 
 	return total.changed, total.held, storeErr("EVALSHA", errNoScript)
 }
-
-// applyTotals is what the batches of one ApplySet changed so far.
-type applyTotals struct {
-	changed int64
-	held    bool
-}
-
-// errNoScript is the NOSCRIPT that stayed after the script was sent whole.
-var errNoScript = errors.New("NOSCRIPT after EVAL")
-
-// applyScriptText is the apply script, sent whole for the batches that EVALSHA could not run.
-const applyScriptText = segmentadmin.ApplyScript
 
 // WriteMeta implements [segmentadmin.Store]: the lock is checked in the script of the write.
 func (s *Store) WriteMeta(

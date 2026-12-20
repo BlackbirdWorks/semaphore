@@ -16,6 +16,23 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 )
 
+var errReorderingFirstCall = errors.New("the first export fails")
+
+// keepingExporter keeps the very slice it is given, as an exporter may, and a copy of what the slice held then.
+type keepingExporter struct {
+	kept  [][]exporter.ExportableEvent
+	saved [][]string
+	mu    sync.Mutex
+}
+
+// reorderingExporter reverses the slice it is given in place, keeps it, and fails its first call.
+type reorderingExporter struct {
+	kept   [][]exporter.ExportableEvent
+	seen   [][]string
+	mu     sync.Mutex
+	failed bool
+}
+
 // managerConfig is the config of an exporter that flushes at the threshold and never by its ticker.
 func managerConfig(exp exporter.Exporter, threshold int64) exporter.Config {
 	return exporter.Config{
@@ -37,13 +54,6 @@ func eventOf(user, key string) *exporter.FeatureEvent {
 	event.Key = key
 
 	return event
-}
-
-// keepingExporter keeps the very slice it is given, as an exporter may, and a copy of what the slice held then.
-type keepingExporter struct {
-	kept  [][]exporter.ExportableEvent
-	saved [][]string
-	mu    sync.Mutex
 }
 
 func (*keepingExporter) IsBulk() bool { return true }
@@ -136,14 +146,6 @@ func TestManager_AddEvent_keepsEveryEvent(t *testing.T) {
 	}
 }
 
-// reorderingExporter reverses the slice it is given in place, keeps it, and fails its first call.
-type reorderingExporter struct {
-	kept   [][]exporter.ExportableEvent
-	seen   [][]string
-	mu     sync.Mutex
-	failed bool
-}
-
 func (*reorderingExporter) IsBulk() bool { return true }
 
 func (r *reorderingExporter) Export(_ context.Context, events []exporter.ExportableEvent) error {
@@ -163,8 +165,6 @@ func (r *reorderingExporter) Export(_ context.Context, events []exporter.Exporta
 
 	return nil
 }
-
-var errReorderingFirstCall = errors.New("the first export fails")
 
 func keysOf(events []exporter.ExportableEvent) []string {
 	keys := make([]string, len(events))

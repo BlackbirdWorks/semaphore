@@ -14,6 +14,24 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
 
+// Names the tests repeat.
+const (
+	setsName   = "sets"
+	keyA       = "key-a"
+	keyB       = "key-b"
+	pathAX     = "a/x"
+	pathAY     = "a/y"
+	pathBX     = "b/x"
+	adminOne   = "admin-1"
+	docs1      = "docs-1"
+	docs2      = "docs-2"
+	sharedName = "shared"
+	extraName  = "extra"
+	endSet     = "zz-end"
+)
+
+type objs map[string]flagruntime.Object
+
 // flagsYAML writes a flags file: every named flag has one variation "v" with the value, and serves it.
 func flagsYAML(value int, names ...string) []byte {
 	var out strings.Builder
@@ -59,24 +77,6 @@ func fset(name string, sources []string, keys ...string) flagspec.FlagSet {
 }
 
 func src(names ...string) []string { return names }
-
-// Names the tests repeat.
-const (
-	setsName   = "sets"
-	keyA       = "key-a"
-	keyB       = "key-b"
-	pathAX     = "a/x"
-	pathAY     = "a/y"
-	pathBX     = "b/x"
-	adminOne   = "admin-1"
-	docs1      = "docs-1"
-	docs2      = "docs-2"
-	sharedName = "shared"
-	extraName  = "extra"
-	endSet     = "zz-end"
-)
-
-type objs map[string]flagruntime.Object
 
 func content(gen uint64, in objs) *flagruntime.Content {
 	return &flagruntime.Content{Generation: gen, Objects: in}

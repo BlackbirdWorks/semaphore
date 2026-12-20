@@ -20,6 +20,17 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 )
 
+// askedSource records the identifiers of the lookups that reach the store.
+type askedSource struct {
+	*segmenttest.MemorySource
+
+	asked []string
+	mu    sync.Mutex
+}
+
+// askedBinder binds the connection to an [askedSource].
+type askedBinder struct{ source *askedSource }
+
 // prefetchFlag is a flag with the rule given as its query, for the prefetch tests.
 func prefetchFlag(name, query string) string {
 	return name + ":\n  variations: {on: true, off: false}\n  targeting:\n    - {name: rule, query: '" + query +
@@ -34,14 +45,6 @@ func anyOfAttributes(count int) string {
 	}
 
 	return strings.Join(terms, " or ")
-}
-
-// askedSource records the identifiers of the lookups that reach the store.
-type askedSource struct {
-	*segmenttest.MemorySource
-
-	asked []string
-	mu    sync.Mutex
 }
 
 func (a *askedSource) Contains(ctx context.Context, lookups []segment.Lookup) error {
@@ -67,9 +70,6 @@ func (a *askedSource) ids() []string {
 
 	return slices.Clone(a.asked)
 }
-
-// askedBinder binds the connection to an [askedSource].
-type askedBinder struct{ source *askedSource }
 
 func (b askedBinder) Bind(string, []segmentruntime.BoundDefinition) (*segmentruntime.Binding, error) {
 	return &segmentruntime.Binding{

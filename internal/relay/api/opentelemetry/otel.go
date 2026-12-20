@@ -33,6 +33,24 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
+// Environment variables that turn a signal on or off. The SDK and the contrib packages read the values; the relay only
+// decides whether to start at all, because its default is off (the SDK default would export to localhost).
+const (
+	envSDKDisabled     = "OTEL_SDK_DISABLED"
+	envEndpoint        = "OTEL_EXPORTER_OTLP_ENDPOINT"
+	envTracesEndpoint  = "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"
+	envMetricsEndpoint = "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT"
+	envTracesExporter  = "OTEL_TRACES_EXPORTER"
+	envMetricsExporter = "OTEL_METRICS_EXPORTER"
+	exporterNone       = "none"
+)
+
+const (
+	defaultSamplerURL              = "http://localhost:5778/sampling"
+	defaultSamplingRefreshInterval = 1 * time.Minute
+	defaultSamplingMaxOperations   = 256
+)
+
 // OtelService owns the OpenTelemetry providers of the relay proxy: the tracer provider and, with the same
 // configuration, the meter provider (Go runtime metrics, and the HTTP server metrics of the requests).
 type OtelService struct {
@@ -59,6 +77,23 @@ type propagationOnce struct {
 
 // Option customizes an OtelService.
 type Option func(*OtelService)
+
+// textMapPropagator wraps [propagation.TextMapPropagator] so newPropagator returns a concrete type.
+type textMapPropagator struct {
+	propagation.TextMapPropagator
+}
+
+// traceSampler holds an optional [sdktrace.Sampler] selected at startup.
+type traceSampler struct {
+	sampler sdktrace.Sampler
+}
+
+// jaegerSamplerOptions are the settings of the Jaeger remote sampler.
+type jaegerSamplerOptions struct {
+	url             string
+	refreshInterval time.Duration
+	maxOperations   int
+}
 
 // WithMetricReader makes the metrics go to the reader instead of the exporter that the OTEL_* environment
 // variables select. It is for the tests, which read the metrics themselves.
@@ -104,18 +139,6 @@ func (s *OtelService) Providers() tracing.Providers {
 
 	return tracing.New(s.otelTraceProvider, meter, s.built().propagator)
 }
-
-// Environment variables that turn a signal on or off. The SDK and the contrib packages read the values; the relay only
-// decides whether to start at all, because its default is off (the SDK default would export to localhost).
-const (
-	envSDKDisabled     = "OTEL_SDK_DISABLED"
-	envEndpoint        = "OTEL_EXPORTER_OTLP_ENDPOINT"
-	envTracesEndpoint  = "OTEL_EXPORTER_OTLP_TRACES_ENDPOINT"
-	envMetricsEndpoint = "OTEL_EXPORTER_OTLP_METRICS_ENDPOINT"
-	envTracesExporter  = "OTEL_TRACES_EXPORTER"
-	envMetricsExporter = "OTEL_METRICS_EXPORTER"
-	exporterNone       = "none"
-)
 
 // Enabled reports whether tracing is on: an endpoint of the bootstrap file or of the standard variables (the general
 // one or the one of the traces), or an exporter chosen with OTEL_TRACES_EXPORTER, and neither OTEL_SDK_DISABLED=true
@@ -363,11 +386,6 @@ func newErrorHandler(ctx context.Context) otel.ErrorHandlerFunc {
 	})
 }
 
-// textMapPropagator wraps [propagation.TextMapPropagator] so newPropagator returns a concrete type.
-type textMapPropagator struct {
-	propagation.TextMapPropagator
-}
-
 // newPropagator is the propagator of the relay proxy: the one OTEL_PROPAGATORS names (the official autoprop package
 // reads it), W3C trace context and baggage by default.
 func newPropagator() textMapPropagator {
@@ -413,11 +431,6 @@ func initResource(ctx context.Context, cfg *Settings) (*resource.Resource, error
 	return res, nil
 }
 
-// traceSampler holds an optional [sdktrace.Sampler] selected at startup.
-type traceSampler struct {
-	sampler sdktrace.Sampler
-}
-
 // initSampler determines which sampling strategy to use. The sampler of the bootstrap file wins over
 // OTEL_TRACES_SAMPLER.
 // If neither is set, no sampler is passed and the SDK uses its default, parentbased_always_on.
@@ -452,19 +465,6 @@ func initSampler(getenv func(string) string, serviceName string, conf *Settings)
 			jaegerremote.WithInitialSampler(sdktrace.AlwaysSample()),
 		),
 	}, nil
-}
-
-const (
-	defaultSamplerURL              = "http://localhost:5778/sampling"
-	defaultSamplingRefreshInterval = 1 * time.Minute
-	defaultSamplingMaxOperations   = 256
-)
-
-// jaegerSamplerOptions are the settings of the Jaeger remote sampler.
-type jaegerSamplerOptions struct {
-	url             string
-	refreshInterval time.Duration
-	maxOperations   int
 }
 
 func jaegerRemoteSamplerOpts(conf *Settings) (jaegerSamplerOptions, error) {

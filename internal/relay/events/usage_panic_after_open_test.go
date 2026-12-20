@@ -18,13 +18,16 @@ import (
 // panicEndProcessor is a span processor that panics when a span ends: a failure after the Open of the source returned.
 type panicEndProcessor struct{}
 
-func (panicEndProcessor) OnStart(context.Context, trace.ReadWriteSpan) {}
-func (panicEndProcessor) OnEnd(trace.ReadOnlySpan)                     { panic("end of span") }
-func (panicEndProcessor) Shutdown(context.Context) error               { return nil }
-func (panicEndProcessor) ForceFlush(context.Context) error             { return nil }
-
 // signalCloser reports each close on a channel.
 type signalCloser struct{ closed chan struct{} }
+
+func (panicEndProcessor) OnStart(context.Context, trace.ReadWriteSpan) {}
+
+func (panicEndProcessor) OnEnd(trace.ReadOnlySpan) { panic("end of span") }
+
+func (panicEndProcessor) Shutdown(context.Context) error { return nil }
+
+func (panicEndProcessor) ForceFlush(context.Context) error { return nil }
 
 func (c *signalCloser) Close() error {
 	c.closed <- struct{}{}

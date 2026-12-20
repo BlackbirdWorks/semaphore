@@ -12,6 +12,9 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/redisadmin"
 )
 
+// errStopScan is what a page callback returns to end a scan.
+var errStopScan = errors.New("stop")
+
 // maker returns the function that makes a store over the client library, for a server at an address.
 func maker() func(t *testing.T, addr string) segmentadmin.Store {
 	return func(t *testing.T, addr string) segmentadmin.Store {
@@ -94,6 +97,3 @@ func TestStore_unsupportedClient(t *testing.T) {
 	err := store.EachKey(t.Context(), "p:", func([]string) error { return nil })
 	require.ErrorIs(t, err, redisadmin.ErrUnsupportedClient)
 }
-
-// errStopScan is what a page callback returns to end a scan.
-var errStopScan = errors.New("stop")

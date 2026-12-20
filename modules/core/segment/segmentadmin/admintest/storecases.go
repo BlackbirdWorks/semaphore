@@ -44,11 +44,8 @@ const (
 	metaAdded      = 3
 )
 
-// Unguarded is a guard that checks nothing (the lock was renewed by the caller): the cases of the scripts that are not
-// about the lock use it. The cases of the guard itself build their own.
-func Unguarded() *segmentadmin.Guard {
-	return &segmentadmin.Guard{Lock: lockKey, Token: runToken, Unchecked: true}
-}
+// pendingHash is the metadata key of the pending case.
+const pendingHash = liveKey + ":pending"
 
 // errVisited is the error that a visitor returns to show that it was called.
 var errVisited = errors.New("visited")
@@ -61,6 +58,12 @@ type StoreCase struct {
 	Run  CaseFunc
 	Name string
 	Want string
+}
+
+// Unguarded is a guard that checks nothing (the lock was renewed by the caller): the cases of the scripts that are not
+// about the lock use it. The cases of the guard itself build their own.
+func Unguarded() *segmentadmin.Guard {
+	return &segmentadmin.Guard{Lock: lockKey, Token: runToken, Unchecked: true}
 }
 
 // StoreCases are the behaviours that every Store must have, each as a function of the store that returns a text.
@@ -805,9 +808,6 @@ func caseMeta(ctx context.Context, tb testing.TB, store *Subject) string {
 	return fmt.Sprintf("%d %d %d members=%s then=%t layout=%s mode=%s missing=%t",
 		one, two, three, atTwo, hasMembers, got["layout"], got["mode"], ok)
 }
-
-// pendingHash is the metadata key of the pending case.
-const pendingHash = liveKey + ":pending"
 
 func pendingOf(ctx context.Context, tb testing.TB, store *Subject) string {
 	tb.Helper()

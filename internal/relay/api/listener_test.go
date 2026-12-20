@@ -43,10 +43,58 @@ const (
 	msgStartFailed  = "Error starting relay proxy"
 )
 
+const (
+	requestIDHeader  = "X-Request-ID"
+	livezPath        = "/livez"
+	readyzPath       = "/readyz"
+	startupzPath     = "/startupz"
+	routeFlagChange  = "GET /v1/flag/change"
+	notServedMessage = "The ops listener is not configured: the main listener serves the client APIs, the health and " +
+		"the probes only, the other ops endpoints are not served (define a listener with the role ops to serve them)"
+	settingNeedsOps   = "A setting needs the ops listener and none is configured, so it has no effect"
+	decideOwnerOfPath = "decide: client SDK API (main port) or ops"
+	catchAll          = "/"
+	heapPath          = "/debug/pprof/heap"
+)
+
+const (
+	socketName    = "api.sock"
+	existingBytes = "do not remove me"
+	hello         = "hello over the socket"
+
+	waitSocket = 10 * time.Second
+	pollSocket = 20 * time.Millisecond
+)
+
 var errAcceptFailed = errors.New(acceptFailed)
 
 // failingListener is a listener whose Accept fails at once: the server it is given to cannot serve.
 type failingListener struct{}
+
+// opsConfig is a configuration of the ops listener.
+type opsConfig struct {
+	pprof, swagger, probes, metrics bool
+}
+
+// answer is what a handler says to a request.
+type answer struct {
+	headers http.Header
+	body    string
+	status  int
+}
+
+// listenCase is a row of TestListenUnix: what is on the path before, and what the listener must be after.
+type listenCase struct {
+	wantErr     error
+	prepare     func(t *testing.T, dir, path string)
+	name        string
+	wantErrText string
+	wantFile    string
+	wantEntries []string
+	wantMode    fs.FileMode
+	mode        fs.FileMode
+	wantServed  bool
+}
 
 func (failingListener) Accept() (net.Conn, error) { return nil, errAcceptFailed }
 
@@ -210,20 +258,6 @@ func TestServer_WithListener(t *testing.T) {
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
 }
 
-const (
-	requestIDHeader  = "X-Request-ID"
-	livezPath        = "/livez"
-	readyzPath       = "/readyz"
-	startupzPath     = "/startupz"
-	routeFlagChange  = "GET /v1/flag/change"
-	notServedMessage = "The ops listener is not configured: the main listener serves the client APIs, the health and " +
-		"the probes only, the other ops endpoints are not served (define a listener with the role ops to serve them)"
-	settingNeedsOps   = "A setting needs the ops listener and none is configured, so it has no effect"
-	decideOwnerOfPath = "decide: client SDK API (main port) or ops"
-	catchAll          = "/"
-	heapPath          = "/debug/pprof/heap"
-)
-
 // clientRoutes are the routes of the main listener: what a client SDK (GO Feature Flag or OFREP) calls, the health
 // and the probes (probes: the probe endpoints are served), and the route that answers 404 to everything else.
 func clientRoutes(probes bool) []string {
@@ -255,11 +289,6 @@ func healthRoutes(probes bool) []string {
 	}
 
 	return out
-}
-
-// opsConfig is a configuration of the ops listener.
-type opsConfig struct {
-	pprof, swagger, probes, metrics bool
 }
 
 // opsRoutes are the routes of the ops listener for a configuration: everything that is not a client SDK call.
@@ -345,13 +374,6 @@ func listenerServer(t *testing.T, opsPort int, logger *slog.Logger) api.Server {
 			HealthResponse: model.HealthResponse{Initialized: true},
 		},
 	}, logger)
-}
-
-// answer is what a handler says to a request.
-type answer struct {
-	headers http.Header
-	body    string
-	status  int
 }
 
 func ask(t *testing.T, handler http.Handler, method, target string) answer {
@@ -818,15 +840,6 @@ func TestServer_OpsPanic(t *testing.T) {
 	assert.Equal(t, 2, logs.FilterMessage("panic recovered").Len())
 }
 
-const (
-	socketName    = "api.sock"
-	existingBytes = "do not remove me"
-	hello         = "hello over the socket"
-
-	waitSocket = 10 * time.Second
-	pollSocket = 20 * time.Millisecond
-)
-
 func unixServices() *service.Services { return &service.Services{Metrics: &metric.Metrics{}} }
 
 // leaveStaleSocket binds a socket at path and closes it without removing the file, as a killed process does.
@@ -860,19 +873,6 @@ func entries(t *testing.T, dir string) []string {
 	}
 
 	return names
-}
-
-// listenCase is a row of TestListenUnix: what is on the path before, and what the listener must be after.
-type listenCase struct {
-	wantErr     error
-	prepare     func(t *testing.T, dir, path string)
-	name        string
-	wantErrText string
-	wantFile    string
-	wantEntries []string
-	wantMode    fs.FileMode
-	mode        fs.FileMode
-	wantServed  bool
 }
 
 // assertRefused checks the refusal: the listener is nil, the error is the one that the case wants, no staging

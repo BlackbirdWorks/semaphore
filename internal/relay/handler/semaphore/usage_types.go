@@ -1,6 +1,8 @@
 package semaphore
 
-import "time"
+import (
+	"time"
+)
 
 // UsageWindow is what the endpoints take to choose a store and a period.
 type UsageWindow struct {

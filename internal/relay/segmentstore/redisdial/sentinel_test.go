@@ -13,6 +13,11 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
+const (
+	oneAddress      = `addresses: ["a:1"]`
+	passwordSetting = "password"
+)
+
 // sentinelSecrets resolves the two passwords of a sentinel connection.
 func sentinelSecrets(name string) (string, bool) {
 	switch name {
@@ -173,11 +178,6 @@ func TestOptions_NoSentinel_NoLifetime(t *testing.T) {
 	require.NoError(t, err)
 	assert.Zero(t, opts.ConnMaxLifetime)
 }
-
-const (
-	oneAddress      = `addresses: ["a:1"]`
-	passwordSetting = "password"
-)
 
 // ResolvePasswords reads both passwords; with sentinels the client logs in with those values and sets no function
 // that reads the secret again.

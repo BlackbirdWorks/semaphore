@@ -15,9 +15,6 @@ const (
 	cooldown  = 10 * time.Second
 )
 
-// base is a fixed instant of the tests: the breaker only compares the instants it is given.
-func base() time.Time { return time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC) }
-
 // step is one call to the breaker. An allow asks for a call at the instant `at` after base. A record reports a result
 // with the generation of the latest allow, or with the generation of the first allow when stale is true (a call that
 // started before the breaker changed state).
@@ -31,6 +28,9 @@ type step struct {
 	stale          bool
 	wantAllowed    bool
 }
+
+// base is a fixed instant of the tests: the breaker only compares the instants it is given.
+func base() time.Time { return time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC) }
 
 func allowed(at time.Duration, state breaker.State, fails int) step {
 	return step{at: at, wantAllowed: true, wantState: state, wantFails: fails}

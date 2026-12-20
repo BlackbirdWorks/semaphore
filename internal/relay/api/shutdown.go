@@ -22,6 +22,12 @@ type shutdownState struct {
 	serving atomic.Bool
 }
 
+// requestCounter counts the requests that one server is serving: every listener has its own, so that a request is
+// counted once.
+type requestCounter struct {
+	inFlight atomic.Int64
+}
+
 // context returns the context given to [Server.Shutdown]; without one (the server is stopped by its own context) the
 // graceful stop is bounded by [gracefulShutdownTimeout].
 func (st *shutdownState) context(parent context.Context) (context.Context, context.CancelFunc) {
@@ -33,14 +39,9 @@ func (st *shutdownState) context(parent context.Context) (context.Context, conte
 	return context.WithTimeout(context.WithoutCancel(parent), gracefulShutdownTimeout)
 }
 
-func (st *shutdownState) addCut(n int)  { st.cut.Add(int64(n)) }
-func (st *shutdownState) cutCount() int { return int(st.cut.Load()) }
+func (st *shutdownState) addCut(n int) { st.cut.Add(int64(n)) }
 
-// requestCounter counts the requests that one server is serving: every listener has its own, so that a request is
-// counted once.
-type requestCounter struct {
-	inFlight atomic.Int64
-}
+func (st *shutdownState) cutCount() int { return int(st.cut.Load()) }
 
 // wrap returns the handler with the count of the requests in flight.
 func (c *requestCounter) wrap(next http.Handler) http.Handler {

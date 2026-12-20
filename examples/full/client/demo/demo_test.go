@@ -35,6 +35,9 @@ const (
 	hintOther    = "hint: is the relay running at the address of -url, and is -key the API key of the flag set?"
 )
 
+// errWriter fails every write.
+type errWriter struct{}
+
 // relay answers the OFREP evaluate route with fixed answers. The flag named missing is unknown to it.
 func relay(missing string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -179,8 +182,5 @@ func TestPrintReportsAWriteError(t *testing.T) {
 	err := demo.Print(t.Context(), clientFor(t, server.URL, testKey), errWriter{})
 	require.ErrorIs(t, err, io.ErrClosedPipe)
 }
-
-// errWriter fails every write.
-type errWriter struct{}
 
 func (errWriter) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }

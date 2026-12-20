@@ -194,6 +194,12 @@ type bucketRef struct {
 	day   bool
 }
 
+// retryState is the backoff of one failing bucket of the roll-up.
+type retryState struct {
+	at     time.Time
+	streak int
+}
+
 // identity is the random part of the writer keys, made on first use.
 func (l *ledger) identity() (string, error) {
 	if l.writer != "" {
@@ -685,10 +691,4 @@ func (l *ledger) remaining() int {
 	}
 
 	return count
-}
-
-// retryState is the backoff of one failing bucket of the roll-up.
-type retryState struct {
-	at     time.Time
-	streak int
 }

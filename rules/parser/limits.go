@@ -41,9 +41,6 @@ const (
 	MaxTokens = 100_000
 )
 
-// Limit names a limit of a query.
-type Limit string
-
 // The limits that a [LimitError] names.
 const (
 	LimitBytes    Limit = "length in bytes"
@@ -53,9 +50,22 @@ const (
 	LimitTokens   Limit = "number of tokens"
 )
 
+const (
+	// The generated lexer names the tokens that the grammar writes as literals T__0, T__1 and so on (JsonQuery.tokens
+	// lists them).
+	tokOpenParen    = JsonQueryLexerT__0 // '('
+	tokCloseParen   = JsonQueryLexerT__1 // ')'
+	tokDot          = JsonQueryLexerT__3 // '.'
+	tokOpenBracket  = JsonQueryLexerT__5 // '['
+	tokCloseBracket = JsonQueryLexerT__6 // ']'
+)
+
 // ErrQueryLimit is wrapped by the error of a query that exceeds a limit: it is refused before it is parsed, so it is
 // not a syntax error. Use [errors.Is], or [errors.As] with [LimitError] for the limit.
 var ErrQueryLimit = errors.New("query exceeds a limit")
+
+// Limit names a limit of a query.
+type Limit string
 
 // LimitError is the error of a query that exceeds a limit. It names the limit and the measured value, and never
 // quotes the query, which may be megabytes long.
@@ -67,6 +77,22 @@ type LimitError struct {
 	Value int
 	// Max is the limit.
 	Max int
+}
+
+// stopSignal is the panic value that stops the lexer or the parser at the first syntax error: err is the error of the
+// query. parseRuleText recovers it. A panic of any other kind is not caught there.
+type stopSignal struct{ err error }
+
+// limitScan holds the counters of the limits that the tokens of a query are checked against, one token at a time.
+type limitScan struct {
+	parens, brackets int // open parentheses and brackets
+	pathNames        int // attribute names in the path that ends at the last token
+	afterDot         bool
+	afterName        bool
+	elements         int // element tokens (ints, doubles, strings) inside brackets, over all the lists
+	commas           int // commas inside brackets, over all the lists
+	listOther        int // other tokens inside brackets: whatever a well-formed list does not hold
+	tokens           int // tokens outside brackets
 }
 
 // Error implements error.
@@ -84,32 +110,6 @@ func checkLength(rule string) error {
 	}
 
 	return nil
-}
-
-const (
-	// The generated lexer names the tokens that the grammar writes as literals T__0, T__1 and so on (JsonQuery.tokens
-	// lists them).
-	tokOpenParen    = JsonQueryLexerT__0 // '('
-	tokCloseParen   = JsonQueryLexerT__1 // ')'
-	tokDot          = JsonQueryLexerT__3 // '.'
-	tokOpenBracket  = JsonQueryLexerT__5 // '['
-	tokCloseBracket = JsonQueryLexerT__6 // ']'
-)
-
-// stopSignal is the panic value that stops the lexer or the parser at the first syntax error: err is the error of the
-// query. parseRuleText recovers it. A panic of any other kind is not caught there.
-type stopSignal struct{ err error }
-
-// limitScan holds the counters of the limits that the tokens of a query are checked against, one token at a time.
-type limitScan struct {
-	parens, brackets int // open parentheses and brackets
-	pathNames        int // attribute names in the path that ends at the last token
-	afterDot         bool
-	afterName        bool
-	elements         int // element tokens (ints, doubles, strings) inside brackets, over all the lists
-	commas           int // commas inside brackets, over all the lists
-	listOther        int // other tokens inside brackets: whatever a well-formed list does not hold
-	tokens           int // tokens outside brackets
 }
 
 // readTokens reads the tokens of the lexer into a token stream, and stops at the first token over a limit. The tokens

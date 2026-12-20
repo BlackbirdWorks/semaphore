@@ -28,7 +28,14 @@ const (
 	updLater = updBase + 5*60_000
 )
 
-func at(ms int64) string { return strconv.FormatInt(ms, 10) }
+const (
+	retainA    = "retain-a"
+	retainB    = "retain-b"
+	retainKeyA = retainA + ".json"
+	retainKeyB = retainB + ".json"
+)
+
+var errNoClient = errors.New("no such connection")
 
 // pass is one Get of the file of the tests and what it answered.
 type pass struct {
@@ -37,6 +44,11 @@ type pass struct {
 	etag        string
 	notModified bool
 }
+
+// failingProvider has no client for the connection.
+type failingProvider struct{}
+
+func at(ms int64) string { return strconv.FormatInt(ms, 10) }
 
 func getFile(t *testing.T, store *dynamostore.Store, etag string) pass {
 	t.Helper()
@@ -757,21 +769,9 @@ func TestNew(t *testing.T) {
 	}
 }
 
-// failingProvider has no client for the connection.
-type failingProvider struct{}
-
-var errNoClient = errors.New("no such connection")
-
 func (failingProvider) DynamoDB(context.Context, string) (*dynamodb.Client, error) {
 	return nil, errNoClient
 }
-
-const (
-	retainA    = "retain-a"
-	retainB    = "retain-b"
-	retainKeyA = retainA + ".json"
-	retainKeyB = retainB + ".json"
-)
 
 // Retain drops the state of the files that are not named: they are no longer shown by Stats, and a file that comes back
 // starts with a full read. Keys that are no file are ignored.

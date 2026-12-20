@@ -53,6 +53,26 @@ type flagState struct {
 	before, after flagdef.Flag
 }
 
+// reevaluated is the "after" of a flag whose definition did not change but whose segments did: it is another value
+// than the flag, so the change is not dropped when changes are composed, and it is the flag when it is encoded.
+type reevaluated struct {
+	flagdef.Flag
+
+	// form is what the configuration route serves an in-process client for the flag: the refused form, the form with
+	// the members of its segments written in its rules, or neither for a flag that is shown as it is.
+	form inProcessForm
+	sig  uint64
+}
+
+// flagIdentity is a flag and the signature of its segments: what two sides of a change have to share to be the same.
+type flagIdentity struct {
+	flag flagdef.Flag
+	sig  uint64
+}
+
+// flagStates tracks, per flag key, the state before the first change and after the last one.
+type flagStates map[string]flagState
+
 // diffFlagSets compares two flag sets by flag pointer. old is nil for a new flag set; a withdrawn flag set has
 // no flags.
 func diffFlagSets(oldSet, newSet *FlagSet) notifier.DiffCache {
@@ -183,17 +203,6 @@ func updateReevaluated(
 	}
 }
 
-// reevaluated is the "after" of a flag whose definition did not change but whose segments did: it is another value
-// than the flag, so the change is not dropped when changes are composed, and it is the flag when it is encoded.
-type reevaluated struct {
-	flagdef.Flag
-
-	// form is what the configuration route serves an in-process client for the flag: the refused form, the form with
-	// the members of its segments written in its rules, or neither for a flag that is shown as it is.
-	form inProcessForm
-	sig  uint64
-}
-
 // Internal returns the flag itself, so that a notifier reads it (its editor, its changes).
 func (r reevaluated) Internal() *flagdef.InternalFlag {
 	internal, _ := r.Flag.(*flagdef.InternalFlag)
@@ -223,12 +232,6 @@ func (r reevaluated) MarshalJSON() ([]byte, error) {
 	return data, nil
 }
 
-// flagIdentity is a flag and the signature of its segments: what two sides of a change have to share to be the same.
-type flagIdentity struct {
-	flag flagdef.Flag
-	sig  uint64
-}
-
 // sameFlag says whether two sides of a change are the same flag with the same segments: the same flag pointer and the
 // same signature, whatever wraps them.
 func sameFlag(left, right flagdef.Flag) bool {
@@ -242,9 +245,6 @@ func identityOf(flag flagdef.Flag) flagIdentity {
 
 	return flagIdentity{flag: flag}
 }
-
-// flagStates tracks, per flag key, the state before the first change and after the last one.
-type flagStates map[string]flagState
 
 // apply merges a diff that happens after the changes seen so far.
 func (states flagStates) apply(diff *notifier.DiffCache) {

@@ -23,6 +23,24 @@ import (
 
 const limit = 1 << 20
 
+// recordingTB runs its cleanups like [testing.T] (last registered first) and records an Errorf instead of failing the
+// real test, so a test can assert that the sink's own check failed.
+type recordingTB struct {
+	testing.TB
+
+	cleanups []func()
+	errors   []string
+}
+
+// gatedBody sends the limit, then waits for the gate and sends one byte more.
+type gatedBody struct {
+	gate    chan struct{}
+	started chan struct{}
+	sent    int
+	once    sync.Once
+	tail    bool
+}
+
 func TestSink_Body(t *testing.T) {
 	t.Parallel()
 
@@ -59,15 +77,6 @@ func TestSink_Body(t *testing.T) {
 	}
 }
 
-// recordingTB runs its cleanups like [testing.T] (last registered first) and records an Errorf instead of failing the
-// real test, so a test can assert that the sink's own check failed.
-type recordingTB struct {
-	testing.TB
-
-	cleanups []func()
-	errors   []string
-}
-
 func (r *recordingTB) Cleanup(fn func()) { r.cleanups = append(r.cleanups, fn) }
 
 func (r *recordingTB) Errorf(format string, args ...any) {
@@ -78,15 +87,6 @@ func (r *recordingTB) runCleanups() {
 	for _, cleanup := range slices.Backward(r.cleanups) {
 		cleanup()
 	}
-}
-
-// gatedBody sends the limit, then waits for the gate and sends one byte more.
-type gatedBody struct {
-	gate    chan struct{}
-	started chan struct{}
-	sent    int
-	once    sync.Once
-	tail    bool
 }
 
 func (g *gatedBody) Read(buf []byte) (int, error) {

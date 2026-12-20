@@ -25,6 +25,17 @@ const DefaultChangeBuffer = 64
 // componentEngine is the value of the component attribute of the engine's lines.
 const componentEngine = "engine"
 
+const (
+	// sameContent: the same objects in the same states.
+	sameContent contentVerdict = iota
+	// stateChange: the same objects, and only the state of some of them differs (for example pending or stale to ok),
+	// or the modification time (the same bytes written again), or the kind of an object whose content was not current
+	// on one side (stale bytes of another kind).
+	stateChange
+	// conflictingContent: another set of names, or another checksum for a name where both sides carry content.
+	conflictingContent
+)
+
 // Hooks are injection points for tests and for the wiring PR. A nil hook is not called. Hooks run on the
 // engine goroutine: a blocking hook blocks the engine.
 type Hooks struct {
@@ -44,56 +55,12 @@ type Hooks struct {
 // Option configures an [Engine].
 type Option func(*Engine)
 
-// WithChangeBuffer sets the size of the change channel; values below 1 mean 1.
-func WithChangeBuffer(size int) Option {
-	return func(e *Engine) { e.changeBuf = max(1, size) }
-}
-
-// WithWithdrawnCap sets how many withdrawn flag-set names the status keeps (default [DefaultWithdrawnCap]).
-func WithWithdrawnCap(size int) Option {
-	return func(e *Engine) { e.withdrawnCap = size }
-}
-
-// WithHooks sets the hooks.
-func WithHooks(hooks Hooks) Option {
-	return func(e *Engine) { e.hooks = hooks }
-}
-
-// WithSecretOptions sets how the admin keys that are secret references are resolved.
-func WithSecretOptions(opts bootstrap.LoadOptions) Option {
-	return func(e *Engine) { e.secrets = opts }
-}
-
-// WithInitialBootstrap sets the configuration the process started with: the baseline for pendingRestart. Without
-// it the first configuration given to [Engine.Reload] is the baseline.
-func WithInitialBootstrap(cfg *bootstrap.Config) Option {
-	return func(e *Engine) { e.baseline = cfg }
-}
-
-// WithSegmentStores tells the engine what the connections of the bootstrap file can serve, so that a dynamic segment
-// that names one that cannot is rejected when its generation is built. The connections are settings that need a
-// restart, so the table of the process start is the one that counts.
-func WithSegmentStores(stores segmentruntime.Stores) Option {
-	return func(e *Engine) { e.stores = stores }
-}
-
-// WithSegments tells the engine how to serve the dynamic segments: the process-level binder, the settings of the
-// resolvers and the observer that counts what they do. Without it the dynamic segments are not served.
-func WithSegments(env *segmentruntime.Env) Option {
-	return func(e *Engine) { e.segEnv = env }
-}
-
 // InlineLimits are the bounds of the segments that the configuration answer writes into the rules of a flag. A zero
 // field means its default.
 type InlineLimits struct {
 	// IDs is the most ids of one segment, Bytes the most bytes of the ids of one segment, FlagBytes the most bytes that
 	// the segments of one flag write into its rules.
 	IDs, Bytes, FlagBytes int
-}
-
-// WithInlineLimits sets the bounds of the segments that are written into the rules for an in-process client.
-func WithInlineLimits(limits InlineLimits) Option {
-	return func(e *Engine) { e.inline = limits }
 }
 
 // Engine is the reconcile engine. One goroutine ([Engine.Run]) is the only writer of the [Holder]; the other
@@ -177,6 +144,93 @@ type Engine struct {
 	roundContent  bool
 	roundHadBoot  bool
 	inline        InlineLimits
+}
+
+// decision is what the engine decided of the content of one revision: applied (the runtime serves it, or a later
+// one), ignored (it changed nothing) or rejected, with its code.
+type decision struct {
+	reload   Reload
+	revision uint64
+	// running is the generation of the runtime the round left stored: read in the same step as the decision.
+	running uint64
+}
+
+// Decision is what the engine decided of a revision, and the generation it served when it decided: the two are one
+// fact, so a swap that comes after the decision never changes the answer.
+type Decision struct {
+	Reload Reload
+	// Running is the generation of the runtime that was stored when the decision was made: the generation of the
+	// decision when it was applied, the last known good one when it was rejected or ignored.
+	Running uint64
+}
+
+type contentPlan struct {
+	built   *Built
+	running map[string]runningObject
+	res     Reload
+}
+
+type bootPlan struct {
+	admin   map[string]struct{}
+	pending []string
+	res     Reload
+	apply   bool
+}
+
+// runningObject is what the engine remembers of an object of the content that runs.
+type runningObject struct {
+	modified time.Time
+	kind     string
+	checksum string // only for an object that carries content (state ok)
+	reason   string
+	state    ObjectState
+}
+
+// contentVerdict is how a content at the running generation relates to the running one.
+type contentVerdict uint8
+
+// WithChangeBuffer sets the size of the change channel; values below 1 mean 1.
+func WithChangeBuffer(size int) Option {
+	return func(e *Engine) { e.changeBuf = max(1, size) }
+}
+
+// WithWithdrawnCap sets how many withdrawn flag-set names the status keeps (default [DefaultWithdrawnCap]).
+func WithWithdrawnCap(size int) Option {
+	return func(e *Engine) { e.withdrawnCap = size }
+}
+
+// WithHooks sets the hooks.
+func WithHooks(hooks Hooks) Option {
+	return func(e *Engine) { e.hooks = hooks }
+}
+
+// WithSecretOptions sets how the admin keys that are secret references are resolved.
+func WithSecretOptions(opts bootstrap.LoadOptions) Option {
+	return func(e *Engine) { e.secrets = opts }
+}
+
+// WithInitialBootstrap sets the configuration the process started with: the baseline for pendingRestart. Without
+// it the first configuration given to [Engine.Reload] is the baseline.
+func WithInitialBootstrap(cfg *bootstrap.Config) Option {
+	return func(e *Engine) { e.baseline = cfg }
+}
+
+// WithSegmentStores tells the engine what the connections of the bootstrap file can serve, so that a dynamic segment
+// that names one that cannot is rejected when its generation is built. The connections are settings that need a
+// restart, so the table of the process start is the one that counts.
+func WithSegmentStores(stores segmentruntime.Stores) Option {
+	return func(e *Engine) { e.stores = stores }
+}
+
+// WithSegments tells the engine how to serve the dynamic segments: the process-level binder, the settings of the
+// resolvers and the observer that counts what they do. Without it the dynamic segments are not served.
+func WithSegments(env *segmentruntime.Env) Option {
+	return func(e *Engine) { e.segEnv = env }
+}
+
+// WithInlineLimits sets the bounds of the segments that are written into the rules for an in-process client.
+func WithInlineLimits(limits InlineLimits) Option {
+	return func(e *Engine) { e.inline = limits }
 }
 
 // NewEngine returns an engine that stores into holder. svc validates the flags and owns the compiled-query
@@ -268,24 +322,6 @@ func (e *Engine) Result() RoundResult {
 	}
 
 	return RoundResult{}
-}
-
-// decision is what the engine decided of the content of one revision: applied (the runtime serves it, or a later
-// one), ignored (it changed nothing) or rejected, with its code.
-type decision struct {
-	reload   Reload
-	revision uint64
-	// running is the generation of the runtime the round left stored: read in the same step as the decision.
-	running uint64
-}
-
-// Decision is what the engine decided of a revision, and the generation it served when it decided: the two are one
-// fact, so a swap that comes after the decision never changes the answer.
-type Decision struct {
-	Reload Reload
-	// Running is the generation of the runtime that was stored when the decision was made: the generation of the
-	// decision when it was applied, the last known good one when it was rejected or ignored.
-	Running uint64
 }
 
 // Taken is the revision of the content the engine took last, zero before any. The engine decides it next, and no
@@ -410,19 +446,6 @@ func takeLatest[T any](ch chan T, out *T) {
 		*out = value
 	default:
 	}
-}
-
-type contentPlan struct {
-	built   *Built
-	running map[string]runningObject
-	res     Reload
-}
-
-type bootPlan struct {
-	admin   map[string]struct{}
-	pending []string
-	res     Reload
-	apply   bool
 }
 
 // round runs one reconcile round for the inputs it was woken with.
@@ -795,15 +818,6 @@ func withChecksums(content *Content) *Content {
 	return out
 }
 
-// runningObject is what the engine remembers of an object of the content that runs.
-type runningObject struct {
-	modified time.Time
-	kind     string
-	checksum string // only for an object that carries content (state ok)
-	reason   string
-	state    ObjectState
-}
-
 func describe(content *Content) map[string]runningObject {
 	out := make(map[string]runningObject, len(content.Objects))
 
@@ -820,20 +834,6 @@ func describe(content *Content) map[string]runningObject {
 
 	return out
 }
-
-// contentVerdict is how a content at the running generation relates to the running one.
-type contentVerdict uint8
-
-const (
-	// sameContent: the same objects in the same states.
-	sameContent contentVerdict = iota
-	// stateChange: the same objects, and only the state of some of them differs (for example pending or stale to ok),
-	// or the modification time (the same bytes written again), or the kind of an object whose content was not current
-	// on one side (stale bytes of another kind).
-	stateChange
-	// conflictingContent: another set of names, or another checksum for a name where both sides carry content.
-	conflictingContent
-)
 
 func compareRunning(running map[string]runningObject, content *Content) contentVerdict {
 	if len(running) != len(content.Objects) {

@@ -10,6 +10,13 @@ import (
 // defaultHeldTreeBytes is [Config.HeldTreeBytes] when it is zero.
 const defaultHeldTreeBytes = 4 << 20
 
+// heldTree is a tree that waits for the builder, with the size of the file it was read from.
+type heldTree struct {
+	tree    *flagspec.FlagsTree
+	decoded *flagruntime.DecodedFlags
+	size    int
+}
+
 // hold keeps the tree that the validation of a flag file read, under the name of the object that the file becomes, for
 // the builder of the generation of this pass. A tree that would take the trees over [Config.HeldTreeBytes] is dropped.
 func (c *Consumer) hold(name string, tree *flagspec.FlagsTree, decoded *flagruntime.DecodedFlags, size int) {
@@ -23,13 +30,6 @@ func (c *Consumer) hold(name string, tree *flagspec.FlagsTree, decoded *flagrunt
 
 	c.trees[name] = heldTree{tree: tree, decoded: decoded, size: size}
 	c.treeBytes += size
-}
-
-// heldTree is a tree that waits for the builder, with the size of the file it was read from.
-type heldTree struct {
-	tree    *flagspec.FlagsTree
-	decoded *flagruntime.DecodedFlags
-	size    int
 }
 
 // handOver gives the tree of every object of the content that has one held, and forgets it: the builder owns the tree

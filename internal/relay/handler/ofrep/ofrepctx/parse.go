@@ -32,6 +32,18 @@ const (
 	decimalBits      = 64
 )
 
+// reader is the body that is read. When share is set its strings are cut from data as they are, else each is copied.
+type reader struct {
+	data  string
+	share bool
+}
+
+// member is a name and a value of an object.
+type member struct {
+	val any
+	key string
+}
+
 // Parse reads data as {"context":{...}} and returns the context. The second result is false when the body is not one
 // that Parse answers for; see the package comment. The strings of the result are copies: nothing keeps data.
 //
@@ -42,12 +54,6 @@ func Parse(data []byte) (map[string]any, bool) {
 	r := reader{data: string(data), share: len(data) <= maxSingleCopy}
 
 	return r.parse()
-}
-
-// reader is the body that is read. When share is set its strings are cut from data as they are, else each is copied.
-type reader struct {
-	data  string
-	share bool
 }
 
 // parse is [Parse] on a body that is a string.
@@ -148,7 +154,7 @@ func (r reader) object(pos, size, depth int) (map[string]any, int, bool) {
 	}
 
 	for {
-		member, next, ok := r.entry(pos, depth)
+		pair, next, ok := r.entry(pos, depth)
 		if !ok {
 			return nil, 0, false
 		}
@@ -156,7 +162,7 @@ func (r reader) object(pos, size, depth int) (map[string]any, int, bool) {
 		// a duplicate name is the standard decoder's to read: the store does not grow for a name that is held
 		held := len(out)
 
-		out[member.key] = member.val
+		out[pair.key] = pair.val
 
 		if len(out) == held {
 			return nil, 0, false
@@ -176,12 +182,6 @@ func (r reader) object(pos, size, depth int) (map[string]any, int, bool) {
 			return nil, 0, false
 		}
 	}
-}
-
-// member is a name and a value of an object.
-type member struct {
-	val any
-	key string
 }
 
 // entry reads the name, the colon and the value of one member of an object.

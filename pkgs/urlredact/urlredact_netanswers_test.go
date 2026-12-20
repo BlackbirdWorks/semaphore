@@ -17,16 +17,18 @@ import (
 // netLikeError is an inner error that answers Timeout and Temporary, as a [net.OpError] does.
 type netLikeError struct{}
 
-func (netLikeError) Error() string   { return "net like" }
-func (netLikeError) Timeout() bool   { return true }
-func (netLikeError) Temporary() bool { return true }
-
 // asked is what a caller learns from an error: the direct checks on the top node, and the node that [errors.As] finds.
 type asked struct {
 	directTimeoutFound, directTimeout     bool
 	directTemporaryFound, directTemporary bool
 	asFound, asTimeout, asTemporary       bool
 }
+
+func (netLikeError) Error() string { return "net like" }
+
+func (netLikeError) Timeout() bool { return true }
+
+func (netLikeError) Temporary() bool { return true }
 
 func askAll(err error) asked {
 	var got asked

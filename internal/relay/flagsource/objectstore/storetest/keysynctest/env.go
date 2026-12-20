@@ -40,17 +40,6 @@ type Store struct {
 	retain func(keys []string)
 }
 
-// Wrap is the [Store] of a store: its Get, its Stats and its Retain.
-func Wrap(store objectstore.ObjectStore, stats func() []deltaset.KeyStats, retain func(keys []string)) Store {
-	return Store{ObjectStore: store, stats: stats, retain: retain}
-}
-
-// Stats is the state of the flag files of the store.
-func (s Store) Stats() []deltaset.KeyStats { return s.stats() }
-
-// Retain drops the state of the files that are not in keys.
-func (s Store) Retain(keys []string) { s.retain(keys) }
-
 // Factory makes a store over the stub, with the timing and the flag files given. The store is closed when the test
 // ends.
 type Factory func(t *testing.T, stub *dialtest.Stub, timing deltaset.Config, files []FlagFile) Store
@@ -63,6 +52,23 @@ type Env struct {
 	factory Factory
 	elapsed atomic.Int64
 }
+
+// FileStats is what the suites read of the stats of a flag file.
+type FileStats struct {
+	Full, Delta, WithoutUpdate, Mismatches, Suppressed, Offset, Unreadable int
+	Unavailable, Unreconciled                                              bool
+}
+
+// Wrap is the [Store] of a store: its Get, its Stats and its Retain.
+func Wrap(store objectstore.ObjectStore, stats func() []deltaset.KeyStats, retain func(keys []string)) Store {
+	return Store{ObjectStore: store, stats: stats, retain: retain}
+}
+
+// Stats is the state of the flag files of the store.
+func (s Store) Stats() []deltaset.KeyStats { return s.stats() }
+
+// Retain drops the state of the files that are not in keys.
+func (s Store) Retain(keys []string) { s.retain(keys) }
 
 // NewEnv makes an env with a store over the two flag files of the suites.
 func NewEnv(t *testing.T, factory Factory) *Env {
@@ -98,12 +104,6 @@ func (e *Env) Get(ctx context.Context, etag string) (string, string) {
 	}
 
 	return string(got.Bytes), got.ETag
-}
-
-// FileStats is what the suites read of the stats of a flag file.
-type FileStats struct {
-	Full, Delta, WithoutUpdate, Mismatches, Suppressed, Offset, Unreadable int
-	Unavailable, Unreconciled                                              bool
 }
 
 // Stats are the stats of the first flag file.

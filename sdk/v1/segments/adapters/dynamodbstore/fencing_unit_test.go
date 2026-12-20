@@ -28,6 +28,14 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
 
+// tickSource is a slow input: each record moves the clock by step, then onRead runs.
+type tickSource struct {
+	tick   func(time.Duration)
+	onRead func()
+	ids    []string
+	step   time.Duration
+}
+
 // idsOfLen makes n distinct ids of exactly 20 bytes.
 func idsOfLen(from, n int) []string {
 	out := make([]string, 0, n)
@@ -526,14 +534,6 @@ func TestWriter_streamingKeepsTheLock(t *testing.T) {
 		require.True(t, took)
 		require.ErrorIs(t, err, segments.ErrLockLost)
 	})
-}
-
-// tickSource is a slow input: each record moves the clock by step, then onRead runs.
-type tickSource struct {
-	tick   func(time.Duration)
-	onRead func()
-	ids    []string
-	step   time.Duration
 }
 
 func (s *tickSource) Next() (segmentadmin.Record, error) {

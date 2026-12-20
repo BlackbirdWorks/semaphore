@@ -32,6 +32,27 @@ const (
 	condArgs          = 3
 )
 
+// stageError is the refusal of a stage.
+type stageError struct {
+	name string
+	text string
+	code int32
+}
+
+// groupBucket is the state of one group: its _id and what its accumulators hold.
+type groupBucket struct {
+	id   bson.RawValue
+	sets map[string][]bson.RawValue
+	sums map[string]int64
+}
+
+// grouping is the buckets of one $group in the order they were first seen, with the size of what the sets hold.
+type grouping struct {
+	keys    [][]byte
+	buckets []*groupBucket
+	held    int64
+}
+
 // isChangeStream tells whether the pipeline of the command opens a change stream.
 func isChangeStream(command bson.Raw) bool {
 	stages, ok := command.Lookup("pipeline").ArrayOK()
@@ -133,13 +154,6 @@ func (s *Server) aggregation(database string, command bson.Raw) bson.D {
 	}
 
 	return s.pipeline(database, command)
-}
-
-// stageError is the refusal of a stage.
-type stageError struct {
-	name string
-	text string
-	code int32
 }
 
 func (e *stageError) reply() bson.D { return failure(e.code, e.name, e.text) }
@@ -386,20 +400,6 @@ func projectExcludes(elements []bson.RawElement, field string) bool {
 	}
 
 	return false
-}
-
-// groupBucket is the state of one group: its _id and what its accumulators hold.
-type groupBucket struct {
-	id   bson.RawValue
-	sets map[string][]bson.RawValue
-	sums map[string]int64
-}
-
-// grouping is the buckets of one $group in the order they were first seen, with the size of what the sets hold.
-type grouping struct {
-	keys    [][]byte
-	buckets []*groupBucket
-	held    int64
 }
 
 // bucketOf returns the bucket of the _id value, a new one for a value not seen before.

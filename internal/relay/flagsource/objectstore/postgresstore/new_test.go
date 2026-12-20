@@ -26,6 +26,8 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/pgfake"
 )
 
+type pairPEM struct{ CertPEM, KeyPEM []byte }
+
 func TestPostgresStore_New(t *testing.T) {
 	t.Parallel()
 
@@ -346,8 +348,6 @@ func longLivedPair(t *testing.T) pairPEM {
 		KeyPEM:  pem.EncodeToMemory(&pem.Block{Type: "EC PRIVATE KEY", Bytes: keyDER}),
 	}
 }
-
-type pairPEM struct{ CertPEM, KeyPEM []byte }
 
 func TestNewPool(t *testing.T) {
 	t.Parallel()

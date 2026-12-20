@@ -23,6 +23,12 @@ const (
 	flagA           = "flag-a"
 )
 
+const base = `
+flag-a:
+  variations: {on: true, off: false}
+  defaultRule: {variation: off}
+`
+
 var (
 	errVariationX = errors.New("invalid variation: x")
 	errDuplicateY = errors.New("duplicated rule name: y")
@@ -32,12 +38,6 @@ var (
 	errQuoted     = errors.New("quoted Sx9Qv3")
 	errUnknown    = errors.New("brand new rule about Zq8Wm4Xk")
 )
-
-const base = `
-flag-a:
-  variations: {on: true, off: false}
-  defaultRule: {variation: off}
-`
 
 func TestCheck(t *testing.T) {
 	t.Parallel()

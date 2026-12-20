@@ -24,9 +24,6 @@ const (
 	eventPrefix   = "s3:"
 )
 
-// outcome is what a message says about the watched object.
-type outcome uint8
-
 const (
 	// outcomeSkipped is a valid message that gives no reason to poll: another object or bucket, another kind of
 	// event, an S3 test event.
@@ -36,6 +33,9 @@ const (
 	// outcomeMalformed is a message that is not an S3 event notification, plain or inside an SNS envelope.
 	outcomeMalformed
 )
+
+// outcome is what a message says about the watched object.
+type outcome uint8
 
 // envelope is the form of a message body: an S3 notification, or the SNS envelope that holds one in its Message. The
 // names of the fields are the ones of the documents; the decoder matches them without regard to case.

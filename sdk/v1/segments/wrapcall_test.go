@@ -1,6 +1,8 @@
 package segments_test
 
-import "fmt"
+import (
+	"fmt"
+)
 
 // errOf is the error of a call that also returns a value that the row does not look at.
 func errOf[T any](_ T, err error) error { return err }

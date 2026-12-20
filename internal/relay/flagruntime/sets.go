@@ -11,6 +11,24 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
 
+// inputSummary is what a flag set learns from its sources.
+type inputSummary struct {
+	last     *objState
+	problems []Problem
+	rejected int
+	loaded   int
+	degraded bool
+}
+
+// mergedFlags is the flag table of a flag set: the flags, the segments they use, their encoded variation values and
+// the content hash.
+type mergedFlags struct {
+	flags map[string]*flagdef.InternalFlag
+	refs  map[string][]string
+	enc   encodings
+	hash  uint64
+}
+
 // addSegmentUsers adds to affected the flag sets that list a changed segments object as a source. With no changed
 // segments object no flag set is looked at.
 func (st *stage) addSegmentUsers(affected map[string]struct{}) {
@@ -103,15 +121,6 @@ func (st *stage) rebuiltSet(old *setState) *setState {
 	return st.buildSet(old.spec, old.notes)
 }
 
-// inputSummary is what a flag set learns from its sources.
-type inputSummary struct {
-	last     *objState
-	problems []Problem
-	rejected int
-	loaded   int
-	degraded bool
-}
-
 // summarize resolves the sources of a definition against the objects of the stage.
 func (st *stage) summarize(spec *setSpec, notes []Problem) (*inputSummary, []*objState) {
 	inputs := make([]*objState, len(spec.sources))
@@ -145,15 +154,6 @@ func (st *stage) summarize(spec *setSpec, notes []Problem) (*inputSummary, []*ob
 	}
 
 	return sum, inputs
-}
-
-// mergedFlags is the flag table of a flag set: the flags, the segments they use, their encoded variation values and
-// the content hash.
-type mergedFlags struct {
-	flags map[string]*flagdef.InternalFlag
-	refs  map[string][]string
-	enc   encodings
-	hash  uint64
 }
 
 // mergeFlags builds the flag table of a flag set and its content hash. A flag set with one source shares the

@@ -18,6 +18,12 @@ const (
 	changedName = "changed"
 )
 
+const (
+	ownedUserKey     = "user"
+	ownedRaceWorkers = 8
+	ownedRaceRounds  = 200
+)
+
 func TestInternalFlag_DeepCopy(t *testing.T) {
 	t.Parallel()
 
@@ -284,12 +290,6 @@ func TestCloneMetadata(t *testing.T) {
 		})
 	}
 }
-
-const (
-	ownedUserKey     = "user"
-	ownedRaceWorkers = 8
-	ownedRaceRounds  = 200
-)
 
 func ownedMetadata() map[string]any {
 	return map[string]any{

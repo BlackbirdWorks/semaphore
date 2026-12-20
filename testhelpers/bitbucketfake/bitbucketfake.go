@@ -17,6 +17,9 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/httpfake"
 )
 
+// routeParts is the number of parts of <workspace>/<repo>/src/<ref>/<path>.
+const routeParts = 5
+
 // Request is what one request carried.
 type Request struct {
 	// Workspace and Repo are the repository, decoded from their segments.
@@ -45,6 +48,11 @@ type Server struct {
 	seen      apifake.Journal[Request]
 	gate      apifake.Gate
 	mu        sync.Mutex
+}
+
+// target is what a request asks for.
+type target struct {
+	workspace, repo, ref, file string
 }
 
 // New returns a server for the repository slug (workspace/repo) and the branch. prefix is the path of the API below
@@ -100,7 +108,7 @@ func (s *Server) Requests() []Request { return s.seen.All() }
 
 // ServeHTTP implements [http.Handler].
 func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	target, ok := s.route(r)
+	dest, ok := s.route(r)
 	if !ok {
 		http.NotFound(w, r)
 
@@ -110,29 +118,29 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	token := r.Header.Get("Authorization")
 
 	s.seen.Add(Request{
-		Workspace: target.workspace, Repo: target.repo, Ref: target.ref, Path: target.file, Authorization: token,
+		Workspace: dest.workspace, Repo: dest.repo, Ref: dest.ref, Path: dest.file, Authorization: token,
 		URI: r.RequestURI,
 	})
 
 	s.mu.Lock()
-	known, dir := s.refs[target.ref], s.dirs[target.file]
+	known, dir := s.refs[dest.ref], s.dirs[dest.file]
 	s.mu.Unlock()
 
 	switch {
 	case s.gate.Answered(w):
 	case s.gate.Token() != "" && token != "Bearer "+s.gate.Token():
 		http.Error(w, "Unauthorized", http.StatusUnauthorized)
-	case target.workspace != s.workspace || target.repo != s.repo || !known:
+	case dest.workspace != s.workspace || dest.repo != s.repo || !known:
 		http.NotFound(w, r)
 	case dir:
 		w.Header().Set("Content-Type", "application/json")
 		_, _ = w.Write([]byte(`{"pagelen":10,"page":1,"values":[{"path":"a.yaml","type":"commit_file"}]}`))
 	default:
 		// the media type follows the extension of the file
-		w.Header().Set("Content-Type", mediaOf(target.file))
+		w.Header().Set("Content-Type", mediaOf(dest.file))
 
 		inner := r.Clone(r.Context())
-		inner.URL.Path, inner.URL.RawPath = "/"+target.file, ""
+		inner.URL.Path, inner.URL.RawPath = "/"+dest.file, ""
 		s.Server.ServeHTTP(w, inner)
 	}
 }
@@ -145,14 +153,6 @@ func mediaOf(file string) string {
 
 	return "text/plain; charset=utf-8"
 }
-
-// target is what a request asks for.
-type target struct {
-	workspace, repo, ref, file string
-}
-
-// routeParts is the number of parts of <workspace>/<repo>/src/<ref>/<path>.
-const routeParts = 5
 
 // route splits the escaped path into the repository, the ref and the file: <workspace>/<repo>/src/<ref>/<path>, the
 // ref being one segment. A "/" in a branch that was not sent as %2F makes the first part the ref and the rest the

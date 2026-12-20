@@ -69,6 +69,13 @@ disabled-flag:
 	keyC         = "key-c"
 )
 
+// stateCollector collects what EachFlagState visits.
+type stateCollector struct {
+	states map[string]flagstate.FlagState
+	keys   []string
+	expect []int
+}
+
 func preTagRuntime(t *testing.T) *flagruntime.Runtime {
 	t.Helper()
 
@@ -312,13 +319,6 @@ func testPreTagAfterAReload(t *testing.T) {
 	assert.NotEqual(t, before.Content, changed.Content, "a flag added")
 	assert.NotEqual(t, before.Content, edited.Content, "a flag edited")
 	assert.NotEqual(t, changed.Content, edited.Content)
-}
-
-// stateCollector collects what EachFlagState visits.
-type stateCollector struct {
-	states map[string]flagstate.FlagState
-	keys   []string
-	expect []int
 }
 
 func (c *stateCollector) Expect(count int) { c.expect = append(c.expect, count) }

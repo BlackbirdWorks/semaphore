@@ -35,13 +35,6 @@ const keySuffix = ".json"
 // componentDynamoDB is the value of the component attribute of the lines of the store.
 const componentDynamoDB = "dynamostore"
 
-// Provider gives the DynamoDB client of a named connection. The connection factory (internal/connection) implements
-// it. The store asks on every call, so a client the factory replaced after a reload is picked up and there is never a
-// second client for the connection.
-type Provider interface {
-	DynamoDB(ctx context.Context, name string) (*dynamodb.Client, error)
-}
-
 var (
 	// ErrFileRefused is the cause of a key that is no file name followed by ".json", or whose file name makes no
 	// partition key (empty, not UTF-8, too long).
@@ -49,6 +42,15 @@ var (
 	// ErrTableRefused is the cause of a table name that DynamoDB does not allow.
 	ErrTableRefused = errors.New("objectstore: the DynamoDB table name is not valid")
 )
+
+var _ objectstore.ObjectStore = (*Store)(nil)
+
+// Provider gives the DynamoDB client of a named connection. The connection factory (internal/connection) implements
+// it. The store asks on every call, so a client the factory replaced after a reload is picked up and there is never a
+// second client for the connection.
+type Provider interface {
+	DynamoDB(ctx context.Context, name string) (*dynamodb.Client, error)
+}
 
 // Store is an [objectstore.ObjectStore] on the single table of a connection (see [dynamokey]): a key is a file
 // and ".json" (flags.json is the file flags, the items with the partition key v1#flags), and the answer is one JSON
@@ -132,8 +134,6 @@ func WithBackoff(backoff func(round int) time.Duration) Option {
 		}
 	}
 }
-
-var _ objectstore.ObjectStore = (*Store)(nil)
 
 // New returns the store of the single table of the connection named connectionName. The logger receives the lines
 // about the state of a file; nil discards it. It fails with [ErrTableRefused] for a table name DynamoDB refuses and

@@ -20,8 +20,6 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamoproto"
 )
 
-type attrs = map[string]types.AttributeValue
-
 const (
 	validation = "ValidationException"
 	denied     = "AccessDeniedException"
@@ -39,6 +37,15 @@ const (
 	pair       = 2
 	quad       = 4
 )
+
+const (
+	itemLimit    = 400 * 1024 // the service: an item is at most 400 KB
+	sortKeyLimit = 1024       // the service: the sort key of an index is at most 1024 bytes
+)
+
+var sectionWord = regexp.MustCompile(`\b(SET|ADD|DELETE|REMOVE)\b`)
+
+type attrs = map[string]types.AttributeValue
 
 // fakeDynamo is a deterministic in-memory DynamoDB for the narrow port of the adapter. It reads the condition and
 // update expressions that the adapter writes (attribute_not_exists, =, <, <=, >, >=, AND, OR; SET, ADD, DELETE,
@@ -625,8 +632,6 @@ func atomHolds(atom string, names map[string]string, values, item attrs) (bool, 
 	return false, apiErr(validation, "the fake cannot read the operator "+parts[1])
 }
 
-var sectionWord = regexp.MustCompile(`\b(SET|ADD|DELETE|REMOVE)\b`)
-
 // update applies an update expression to the item and returns the names of the attributes it touched.
 func update(expr string, names map[string]string, values, item attrs) ([]string, error) {
 	var touched []string
@@ -852,11 +857,6 @@ func (f *fakeDynamo) reportSizes(items []types.TransactWriteItem, reasons []type
 		}
 	}
 }
-
-const (
-	itemLimit    = 400 * 1024 // the service: an item is at most 400 KB
-	sortKeyLimit = 1024       // the service: the sort key of an index is at most 1024 bytes
-)
 
 // itemBytes is the size rule of the service, written from its documentation and independent of the estimate of the
 // adapter (it never calls dynamoproto.SetItemBytes): an item is the sum of the UTF-8 byte lengths of its attribute

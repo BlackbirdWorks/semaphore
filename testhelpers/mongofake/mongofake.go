@@ -59,18 +59,6 @@ const (
 	fieldDatabase = "$db"
 )
 
-// The failures of a request that the fake cannot read.
-var (
-	errLength    = errors.New("mongofake: bad message length")
-	errQuery     = errors.New("mongofake: bad OP_QUERY")
-	errNoBody    = errors.New("mongofake: no body section")
-	errOperation = errors.New("mongofake: unsupported operation")
-	errClosed    = errors.New("mongofake: server closed")
-)
-
-// Fault is what the server does with the next data commands (find, getMore, listCollections).
-type Fault int
-
 // The faults.
 const (
 	// FaultNone answers.
@@ -91,6 +79,18 @@ const (
 	// followed by a socket that the server shuts at once.
 	FaultDropAfterAnswer
 )
+
+// The failures of a request that the fake cannot read.
+var (
+	errLength    = errors.New("mongofake: bad message length")
+	errQuery     = errors.New("mongofake: bad OP_QUERY")
+	errNoBody    = errors.New("mongofake: no body section")
+	errOperation = errors.New("mongofake: unsupported operation")
+	errClosed    = errors.New("mongofake: server closed")
+)
+
+// Fault is what the server does with the next data commands (find, getMore, listCollections).
+type Fault int
 
 // Server is a MongoDB fake on a loopback port. Its listener is open from New on.
 type Server struct {
@@ -126,6 +126,16 @@ type Server struct {
 type cursor struct {
 	namespace string
 	rest      []bson.D
+}
+
+// session is what one connection has done: whether it logged in.
+type session struct{ loggedIn bool }
+
+// message is one request.
+type message struct {
+	command bson.Raw
+	id      uint32
+	legacy  bool
 }
 
 // New starts the server, and closes it when the test ends.
@@ -399,16 +409,6 @@ func (s *Server) accept() {
 
 		go s.serve(context.Background(), conn)
 	}
-}
-
-// session is what one connection has done: whether it logged in.
-type session struct{ loggedIn bool }
-
-// message is one request.
-type message struct {
-	command bson.Raw
-	id      uint32
-	legacy  bool
 }
 
 func (s *Server) serve(parent context.Context, conn net.Conn) {

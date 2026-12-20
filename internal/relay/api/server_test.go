@@ -56,17 +56,6 @@ const (
 	xGofeatureflagVersion             = "X-Gofeatureflag-Version"
 )
 
-// newTestLogger returns a logger that writes to stderr. server.go reports a failed bind with a fatal log,
-// and its default reaction is [os.Exit](1): fired from the background goroutine that runs StartWithContext, it
-// takes the test binary down and every remaining test in the package is silently skipped. The servers of these
-// tests are built with newTestServer, whose exit function fails the test and ends the server goroutine; the
-// fatal error is still logged.
-func newTestLogger(t *testing.T) *slogkit.Logger {
-	t.Helper()
-
-	return slogkit.NewDefault()
-}
-
 // testConf is what a server test configures: the settings of the HTTP layer, the API keys and the flag sets.
 type testConf struct {
 	flags *relaymock.FlagSets
@@ -78,6 +67,23 @@ type testConf struct {
 	settings api.Settings
 	// withoutInProcess leaves server.inProcessEvaluation off, as it is by default: every other test server has it on.
 	withoutInProcess bool
+}
+
+type authMiddlewareTestCase struct {
+	configAPIKeys *relaymock.Keys
+	name          string
+	want          int // http status code
+}
+
+// newTestLogger returns a logger that writes to stderr. server.go reports a failed bind with a fatal log,
+// and its default reaction is [os.Exit](1): fired from the background goroutine that runs StartWithContext, it
+// takes the test binary down and every remaining test in the package is silently skipped. The servers of these
+// tests are built with newTestServer, whose exit function fails the test and ends the server goroutine; the
+// fatal error is still logged.
+func newTestLogger(t *testing.T) *slogkit.Logger {
+	t.Helper()
+
+	return slogkit.NewDefault()
 }
 
 // withOps gives conf an ops listener, bound and kept open, and returns the option that serves it and its base URL.
@@ -566,12 +572,6 @@ func Test_AuthenticationMiddleware(t *testing.T) {
 				return testclient.New(t).Do(request)
 			})
 	})
-}
-
-type authMiddlewareTestCase struct {
-	configAPIKeys *relaymock.Keys
-	name          string
-	want          int // http status code
 }
 
 // runAuthMiddlewareTests starts a relay proxy for each test case, issues the

@@ -26,11 +26,22 @@ const (
 // Build is what the linker stamps into the binary (-X main.version=...).
 type Build = buildinfo.Linked
 
+type versionFlag bool
+
+type cli struct {
+	Usage    usage.Cmd       `cmd:""                              help:"${helpUsage}"`
+	Evaluate evaluate.Cmd    `cmd:""                              help:"${helpEvaluate}"`
+	Lint     linter.Cmd      `cmd:""                              help:"${helpLint}"`
+	Generate generate.Cmd    `cmd:""                              help:"${helpGenerate}"`
+	Config   config.Cmd      `cmd:""                              help:"${helpConfig}"`
+	Segment  segment.Cmd     `cmd:""                              help:"${helpSegment}"`
+	Help     helper.HelpFlag `help:"Show context-sensitive help." name:"help"            short:"h"`
+	Version  versionFlag     `help:"Print the version and exit"   name:"version"         short:"v"`
+}
+
 func versionText(build Build) string {
 	return buildinfo.Text("semaphore-cli", build, buildinfo.Read(), fips140.Enabled())
 }
-
-type versionFlag bool
 
 func (versionFlag) BeforeReset(ctx *kong.Context, vars kong.Vars) error {
 	for _, p := range ctx.Path {
@@ -50,17 +61,6 @@ func (versionFlag) BeforeReset(ctx *kong.Context, vars kong.Vars) error {
 	}
 
 	return nil
-}
-
-type cli struct {
-	Usage    usage.Cmd       `cmd:""                              help:"${helpUsage}"`
-	Evaluate evaluate.Cmd    `cmd:""                              help:"${helpEvaluate}"`
-	Lint     linter.Cmd      `cmd:""                              help:"${helpLint}"`
-	Generate generate.Cmd    `cmd:""                              help:"${helpGenerate}"`
-	Config   config.Cmd      `cmd:""                              help:"${helpConfig}"`
-	Segment  segment.Cmd     `cmd:""                              help:"${helpSegment}"`
-	Help     helper.HelpFlag `help:"Show context-sensitive help." name:"help"            short:"h"`
-	Version  versionFlag     `help:"Print the version and exit"   name:"version"         short:"v"`
 }
 
 func helpVars(build Build) kong.Vars {

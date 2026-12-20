@@ -14,9 +14,6 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
 
-// KeySource tells where [ParseAPIKey] found the key of a request.
-type KeySource uint8
-
 const (
 	// KeyNone is a request that carries no key.
 	KeyNone KeySource = iota
@@ -28,6 +25,28 @@ const (
 	// authentication refuses it; the lookups of a flag set accept it, as GO Feature Flag does.
 	KeyFromBare
 )
+
+// bearerScheme is the scheme word alone.
+const bearerScheme = "Bearer"
+
+// The messages of the refusal of a key, the ones the key authentication sends for a key that is not accepted: one for
+// a key of the X-API-Key header, one for a bearer token.
+const (
+	RefusedKeyMessage    = "Unauthorized"
+	RefusedBearerMessage = "authenticating the API key: code=401, message=invalid key"
+)
+
+// flagSetLogKey is the attribute of the logs of a request that carries the name of its flag set, once it is known.
+const flagSetLogKey = "flagset"
+
+// resolvedFlagSetNameKey is the key of the name of the flag set that the stream authentication resolved.
+const resolvedFlagSetNameKey contextKey = iota
+
+// KeySource tells where [ParseAPIKey] found the key of a request.
+type KeySource uint8
+
+// contextKey is the type of the keys of the values the authentication of a stream keeps in the context of a request.
+type contextKey int
 
 // BearerToken returns the token of an Authorization value with the Bearer scheme (the scheme is case-insensitive,
 // RFC 9110) and whether the value is one. The token is what follows the scheme and its one space, as it is: blanks in
@@ -60,9 +79,6 @@ func IsKey(candidate string) bool {
 
 	return true
 }
-
-// bearerScheme is the scheme word alone.
-const bearerScheme = "Bearer"
 
 // bareKey reports whether an Authorization value is a key sent without a scheme: it has no whitespace inside (a
 // value such as "Basic <credentials>" names another scheme and is not a key of ours) and is not the bare word Bearer.
@@ -154,13 +170,6 @@ func FlagSet(flagsetManager service.FlagSetResolver, apiKey string) (service.Fla
 	return flagset, nil
 }
 
-// The messages of the refusal of a key, the ones the key authentication sends for a key that is not accepted: one for
-// a key of the X-API-Key header, one for a bearer token.
-const (
-	RefusedKeyMessage    = "Unauthorized"
-	RefusedBearerMessage = "authenticating the API key: code=401, message=invalid key"
-)
-
 // AuthenticatedFlagSet is [FlagSet] for a handler behind the key authentication, which accepted the key a moment
 // earlier. A reload can remove the key between the two lookups: the answer is then the refusal that the
 // authentication sends for a key it does not accept (401, no cause in the body), not the 400 of [FlagSet]. source is
@@ -186,15 +195,6 @@ func AuthenticatedFlagSet(
 
 	return nil, httpErr
 }
-
-// flagSetLogKey is the attribute of the logs of a request that carries the name of its flag set, once it is known.
-const flagSetLogKey = "flagset"
-
-// contextKey is the type of the keys of the values the authentication of a stream keeps in the context of a request.
-type contextKey int
-
-// resolvedFlagSetNameKey is the key of the name of the flag set that the stream authentication resolved.
-const resolvedFlagSetNameKey contextKey = iota
 
 // AuthenticateFlagSetName resolves the name of the flag set of the API key of a stream request. It returns the context
 // to give to the handler, which carries the name, and false if the key does not route to a flag set.

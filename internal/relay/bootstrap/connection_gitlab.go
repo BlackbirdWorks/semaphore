@@ -1,6 +1,8 @@
 package bootstrap
 
-import "github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+import (
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+)
 
 // DefaultGitLabBranch is the branch of a gitlab connection that sets none.
 const DefaultGitLabBranch = "main"

@@ -18,6 +18,12 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
+// countingCollector exposes a gauge that increases at every collection, like a collector with a side effect.
+type countingCollector struct {
+	desc  *prometheus.Desc
+	calls atomic.Int64
+}
+
 // series gathers the registry of metrics and returns the value of every series of the named families, keyed by
 // the name followed by the sorted labels, like "semaphore_flag_evaluations_total{flag_name=a}".
 func series(t *testing.T, metrics *metric.Metrics, names ...string) map[string]float64 {
@@ -435,12 +441,6 @@ func TestMetrics_Gatherer(t *testing.T) {
 			}
 		})
 	}
-}
-
-// countingCollector exposes a gauge that increases at every collection, like a collector with a side effect.
-type countingCollector struct {
-	desc  *prometheus.Desc
-	calls atomic.Int64
 }
 
 func (c *countingCollector) Describe(ch chan<- *prometheus.Desc) { ch <- c.desc }

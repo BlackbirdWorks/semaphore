@@ -6,7 +6,9 @@
 // runs work under a lock that was retired, it looks the entry up again.
 package lease
 
-import "sync"
+import (
+	"sync"
+)
 
 // Lock is the lock of one entry. The zero value is an unlocked entry that is not retired.
 type Lock struct {

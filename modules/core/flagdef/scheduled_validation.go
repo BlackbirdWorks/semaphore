@@ -7,7 +7,17 @@ import (
 	"strconv"
 )
 
+const defaultRuleKey = "defaultRule"
+
 var errIncompleteMergedRollout = errors.New("the progressive rollout is incomplete once the steps are applied")
+
+// touchedRules is what the steps applied so far named: the default rule, the targeting rules by name, and whether one
+// of them came without a name.
+type touchedRules struct {
+	names       map[string]struct{}
+	defaultRule bool
+	unnamed     bool
+}
 
 // validateScheduledRollouts refuses a scheduled step that leaves a progressive rollout that cannot be evaluated. A
 // step may bring one half of a rollout (its initial or its end) and complete a rollout that the flag, or an earlier
@@ -53,14 +63,6 @@ func (f *InternalFlag) validateScheduledRollouts() error {
 	}
 
 	return nil
-}
-
-// touchedRules is what the steps applied so far named: the default rule, the targeting rules by name, and whether one
-// of them came without a name.
-type touchedRules struct {
-	names       map[string]struct{}
-	defaultRule bool
-	unnamed     bool
 }
 
 func (t *touchedRules) add(step *ScheduledStep) {
@@ -162,8 +164,6 @@ func (f *InternalFlag) touchedRolloutWarnings(prefix string, touched *touchedRul
 
 	return out
 }
-
-const defaultRuleKey = "defaultRule"
 
 func ruleKey(i int, rule *Rule) string {
 	if name := rule.GetName(); name != "" {

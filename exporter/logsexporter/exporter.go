@@ -11,9 +11,9 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
-var _ exporter.Exporter = &Exporter{}
-
 const defaultLoggerFormat = "[{{ .FormattedDate}}] user=\"{{ .UserKey}}\", flag=\"{{ .Key}}\", value=\"{{ .Value}}\""
+
+var _ exporter.Exporter = &Exporter{}
 
 // Exporter writes evaluation events to the logs.
 type Exporter struct {

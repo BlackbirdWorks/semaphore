@@ -24,15 +24,15 @@ const (
 	xxxUpper              = "XXX"
 )
 
+// invalidPrefix starts the errors of the missing properties.
+const invalidPrefix = "validating the retriever configuration: invalid retriever: "
+
 type retrieverConfValidCase struct {
 	name     string
 	errValue string
 	fields   retrieverconf.RetrieverConf
 	wantErr  bool
 }
-
-// invalidPrefix starts the errors of the missing properties.
-const invalidPrefix = "validating the retriever configuration: invalid retriever: "
 
 func runRetrieverConfValidTests(t *testing.T, tests []retrieverConfValidCase) {
 	t.Helper()

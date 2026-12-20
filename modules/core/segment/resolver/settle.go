@@ -14,6 +14,15 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
+// segmentResult is how a call went for the lookups of one segment.
+type segmentResult struct {
+	sst     *segState
+	flt     *flight
+	gen     uint64
+	total   int
+	unknown int
+}
+
 // run is the shared call to the store.
 func (r *Resolver) run(shared *call, leaders []leader) {
 	defer r.wg.Done()
@@ -129,15 +138,6 @@ func deliver(leaders []leader, sub []segment.Lookup, callErr error, now time.Tim
 
 		close(lead.flt.done)
 	}
-}
-
-// segmentResult is how a call went for the lookups of one segment.
-type segmentResult struct {
-	sst     *segState
-	flt     *flight
-	gen     uint64
-	total   int
-	unknown int
 }
 
 // settle tells the breaker of each segment of the call how it went. A segment failed when the call failed and left

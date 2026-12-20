@@ -43,6 +43,8 @@ const metaName = "meta"
 
 var errLookup = errors.New("lookup refused")
 
+var _ storecore.Backend = (*backend)(nil)
+
 // backend is the in-memory admin store with the two plain commands of the core.
 type backend struct {
 	*admintest.Fake
@@ -58,7 +60,12 @@ type script struct {
 	short     bool
 }
 
-var _ storecore.Backend = (*backend)(nil)
+// env is what one row of a table runs against.
+type env struct {
+	core  *storecore.Store
+	ref   *store.Ref
+	lease *store.Lease
+}
 
 func newBackend() *backend { return &backend{Fake: admintest.New(), script: &script{}} }
 
@@ -338,13 +345,6 @@ func errOf(err error) error {
 	}
 
 	return fmt.Errorf("call: %w", err)
-}
-
-// env is what one row of a table runs against.
-type env struct {
-	core  *storecore.Store
-	ref   *store.Ref
-	lease *store.Lease
 }
 
 // ops are the calls of the store, each reduced to its error.

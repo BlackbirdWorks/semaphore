@@ -22,6 +22,10 @@ const (
 	wantInvalid   = "invalid Semaphore configuration"
 )
 
+var errWrite = errors.New("disk full")
+
+type failingWriter struct{}
+
 func TestMain(m *testing.M) {
 	err := os.Setenv("NO_COLOR", "1")
 	if err != nil {
@@ -119,10 +123,6 @@ func TestCmdLint(t *testing.T) {
 		})
 	}
 }
-
-type failingWriter struct{}
-
-var errWrite = errors.New("disk full")
 
 func (failingWriter) Write([]byte) (int, error) { return 0, errWrite }
 

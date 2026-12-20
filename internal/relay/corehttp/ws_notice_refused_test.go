@@ -33,6 +33,15 @@ const (
 	noticeRuleField = "targeting"
 )
 
+// noticeSide is one side of an updated flag in the notice.
+type noticeSide map[string]jsontext.Value
+
+type noticeFrame struct {
+	Added   map[string]jsontext.Value `json:"added"`
+	Deleted map[string]jsontext.Value `json:"deleted"`
+	Updated map[string]noticeSide     `json:"updated"`
+}
+
 // noticeFlag is a flag document for the rows of the change notice: the variation values tell the versions apart.
 func noticeFlag(key, value, rule string) string {
 	flag := key + ":\n  variations: {on: " + value + ", off: other}\n"
@@ -41,15 +50,6 @@ func noticeFlag(key, value, rule string) string {
 	}
 
 	return flag + "  defaultRule: {name: default, variation: off}\n"
-}
-
-// noticeSide is one side of an updated flag in the notice.
-type noticeSide map[string]jsontext.Value
-
-type noticeFrame struct {
-	Added   map[string]jsontext.Value `json:"added"`
-	Deleted map[string]jsontext.Value `json:"deleted"`
-	Updated map[string]noticeSide     `json:"updated"`
 }
 
 // noticeSteppedFlag is noticeFlag with a scheduled step that is already due and sets what the configuration route

@@ -25,6 +25,21 @@ import (
 // countCloser counts its closes.
 type countCloser struct{ closes atomic.Int32 }
 
+type readResult struct {
+	reader *usage.Client
+	err    error
+}
+
+// gateCloser is a closer that waits for its gate, as the close of a store waits for the network.
+type gateCloser struct {
+	gate    chan struct{}
+	closing chan struct{}
+}
+
+// panicTracerProvider is a tracer provider whose tracer panics (the embedded provider is nil): a failure in the code
+// around the Open of the source.
+type panicTracerProvider struct{ trace.TracerProvider }
+
 func (c *countCloser) Close() error {
 	c.closes.Add(1)
 
@@ -74,11 +89,6 @@ func lazyRuntime(t *testing.T, defs ...events.ExporterDef) *events.Runtime {
 	require.NoError(t, err)
 
 	return runtime
-}
-
-type readResult struct {
-	reader *usage.Client
-	err    error
 }
 
 func readAsync(ctx context.Context, runtime *events.Runtime) <-chan readResult {
@@ -252,7 +262,7 @@ func TestRuntime_UsageReader_ClosedDuringOpenAndAfterClose(t *testing.T) {
 	var opens atomic.Int32
 
 	started, release := make(chan struct{}), make(chan struct{})
-	closer := &countCloser{}
+	closer := &signalCloser{closed: make(chan struct{}, 4)}
 
 	runtime := lazyRuntime(t, lazyDef("a", func(context.Context) (usage.Store, io.Closer, error) {
 		opens.Add(1)
@@ -276,12 +286,18 @@ func TestRuntime_UsageReader_ClosedDuringOpenAndAfterClose(t *testing.T) {
 	got := <-pending
 	require.ErrorIs(t, got.err, events.ErrUsageReaderClosed)
 	require.ErrorIs(t, got.err, usage.ErrStore)
-	assert.Equal(t, int32(1), closer.closes.Load(), "the store that opened for a reader that left is closed once")
+
+	// the open closes the orphan after it released the waiter, so the close is awaited, not assumed
+	await(t, closer.closed, "the orphan store to be closed")
 
 	reader, _, err := runtime.UsageReader(context.Background(), "u")
 	require.NoError(t, err)
 	assert.NotNil(t, reader, "the new entry reads through its own store")
 	assert.Equal(t, int32(1), opens.Load())
+
+	_, err = runtime.Shutdown(context.Background())
+	require.NoError(t, err)
+	assert.Empty(t, closer.closed, "the store that opened for a reader that left is closed once")
 }
 
 // The closer of an open store is closed once when the reader leaves, however often it is replaced or stopped.
@@ -408,12 +424,6 @@ func TestRuntime_UsageReader_OpenContextHoldsNoRequestLogger(t *testing.T) {
 	assert.NotSame(t, logger, <-seen)
 }
 
-// gateCloser is a closer that waits for its gate, as the close of a store waits for the network.
-type gateCloser struct {
-	gate    chan struct{}
-	closing chan struct{}
-}
-
 func (c *gateCloser) Close() error {
 	close(c.closing)
 	<-c.gate
@@ -464,10 +474,6 @@ func TestRuntime_UsageReader_OrphanStoreCloseDoesNotHoldWaiters(t *testing.T) {
 
 	close(closer.gate)
 }
-
-// panicTracerProvider is a tracer provider whose tracer panics (the embedded provider is nil): a failure in the code
-// around the Open of the source.
-type panicTracerProvider struct{ trace.TracerProvider }
 
 // A panic outside the Open of the source (here in the tracer of the open) is an error of that open: the lock is
 // released, every request that waits for the open gets a store error and the process lives.

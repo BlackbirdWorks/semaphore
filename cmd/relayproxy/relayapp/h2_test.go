@@ -30,6 +30,11 @@ const sourceSelfSigned = "selfSigned"
 
 const h2Listener = "server:\n  listeners:\n    - {name: api, address: \"127.0.0.1:1031\", protocols: [http1, h2]"
 
+const (
+	ofrepBulkPath = "/ofrep/v1/evaluate/flags"
+	v1EvalPath    = "/v1/feature/" + flagKey + "/eval"
+)
+
 // tlsClient is a client that trusts the given certificate only, and speaks HTTP/2 when h2 is set.
 func tlsClient(trusted *x509.Certificate, withH2 bool) *http.Client {
 	pool := x509.NewCertPool()
@@ -255,11 +260,6 @@ func TestRunH2SelfSignedWithANonVerifyingClient(t *testing.T) {
 	assert.Equal(t, leaf.Subject.String(), leaf.Issuer.String(), "self-signed: it vouches for itself")
 	assert.Len(t, resp.TLS.PeerCertificates, 1)
 }
-
-const (
-	ofrepBulkPath = "/ofrep/v1/evaluate/flags"
-	v1EvalPath    = "/v1/feature/" + flagKey + "/eval"
-)
 
 // h2Call sends a request over the pinned HTTP/2 client and returns the protocol, the status and the body.
 func h2Call(t *testing.T, client *http.Client, method, url, body string) (int, int, string) {

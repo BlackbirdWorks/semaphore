@@ -15,9 +15,6 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
-// SetState is the state of a flag set.
-type SetState string
-
 // The states of a flag set (issue 6).
 const (
 	// StateServing: every source is current and every flag is valid.
@@ -32,6 +29,12 @@ const (
 	// of the Removed change event; a withdrawn flag set is not in FlagSets and its keys are not routed.
 	StateWithdrawn SetState = "withdrawn"
 )
+
+// hexBase is the base of the text form of [FlagSet.ConfigETag].
+const hexBase = 16
+
+// SetState is the state of a flag set.
+type SetState string
 
 // Runtime is one immutable generation of what the relay serves. Nothing may mutate a Runtime or anything it
 // reaches (the maps, the flag sets, the flags, the variation values, the status): they are shared between
@@ -58,18 +61,6 @@ type Runtime struct {
 	Generation uint64
 	// Snapshot is a local counter, strictly increasing with every successful swap.
 	Snapshot uint64
-}
-
-// FlagSetByName returns the flag set with a name; [PublicName] names the public flag set, when there is one. It does
-// not allocate.
-func (r *Runtime) FlagSetByName(name string) (*FlagSet, bool) {
-	if name == PublicName {
-		return r.Public, r.Public != nil
-	}
-
-	fs, ok := r.FlagSets[name]
-
-	return fs, ok
 }
 
 // FlagSet is the immutable flag table of one flag set. It is reused by pointer across generations while its
@@ -128,13 +119,40 @@ type FlagSet struct {
 	boundsOnce sync.Once
 }
 
+// Holder is the one place readers get the current Runtime from. The zero value is usable: the first Load stores
+// one empty Runtime, so Load does not allocate afterwards. [NewHolder] stores it up front.
+type Holder struct {
+	p atomic.Pointer[Runtime]
+	// subs are the functions called after each store, see [Holder.OnStore]. They are replaced as a whole, never
+	// changed, so the store reads them without a lock.
+	subs atomic.Pointer[[]func(*Runtime)]
+	// subscribe orders the callers of OnStore.
+	subscribe sync.Mutex
+}
+
+// inProcessForm is what the configuration route serves an in-process client for a flag: the refused form for the
+// reason, else the flag with the members of its segments written in its rules, else the flag as it is (neither set).
+type inProcessForm struct {
+	inlined *flagdef.InternalFlag
+	refusal string
+}
+
+// FlagSetByName returns the flag set with a name; [PublicName] names the public flag set, when there is one. It does
+// not allocate.
+func (r *Runtime) FlagSetByName(name string) (*FlagSet, bool) {
+	if name == PublicName {
+		return r.Public, r.Public != nil
+	}
+
+	fs, ok := r.FlagSets[name]
+
+	return fs, ok
+}
+
 // ConfigETag is the identity of the configuration the flag set serves: the hash of its flags (and of the segments
 // they use), in hexadecimal. It depends on the content only, so every replica that serves the same content has the
 // same value, and a rebuild that changes nothing keeps it.
 func (f *FlagSet) ConfigETag() string { return strconv.FormatUint(f.Hash, hexBase) }
-
-// hexBase is the base of the text form of [FlagSet.ConfigETag].
-const hexBase = 16
 
 // Flag returns the flag with a name. It does not allocate.
 func (f *FlagSet) Flag(name string) (*flagdef.InternalFlag, bool) {
@@ -164,17 +182,6 @@ func (f *FlagSet) SegmentCatalog() *segment.Catalog {
 	}
 
 	return f.Segments.Catalog
-}
-
-// Holder is the one place readers get the current Runtime from. The zero value is usable: the first Load stores
-// one empty Runtime, so Load does not allocate afterwards. [NewHolder] stores it up front.
-type Holder struct {
-	p atomic.Pointer[Runtime]
-	// subs are the functions called after each store, see [Holder.OnStore]. They are replaced as a whole, never
-	// changed, so the store reads them without a lock.
-	subs atomic.Pointer[[]func(*Runtime)]
-	// subscribe orders the callers of OnStore.
-	subscribe sync.Mutex
 }
 
 // NewHolder returns a Holder that holds a valid empty Runtime.
@@ -361,13 +368,6 @@ func (f *FlagSet) usesDynamicSegment(flagKey string) bool {
 	}
 
 	return f.uses[flagKey].dynamic
-}
-
-// inProcessForm is what the configuration route serves an in-process client for a flag: the refused form for the
-// reason, else the flag with the members of its segments written in its rules, else the flag as it is (neither set).
-type inProcessForm struct {
-	inlined *flagdef.InternalFlag
-	refusal string
 }
 
 // inProcessFormOf is the form of the flag in the flag set.

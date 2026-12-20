@@ -16,6 +16,8 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 )
 
+var _ segmentadmin.ObjectAPI = (*S3Objects)(nil)
+
 // S3Client is the part of the S3 client that a source needs: *s3.Client implements it.
 type S3Client interface {
 	HeadObject(ctx context.Context, in *s3.HeadObjectInput, opts ...func(*s3.Options)) (*s3.HeadObjectOutput, error)
@@ -30,8 +32,6 @@ type S3Objects struct {
 	client S3Client
 	bucket string
 }
-
-var _ segmentadmin.ObjectAPI = (*S3Objects)(nil)
 
 // NewS3Objects returns the objects of a bucket, read with client.
 func NewS3Objects(client S3Client, bucket string) *S3Objects {

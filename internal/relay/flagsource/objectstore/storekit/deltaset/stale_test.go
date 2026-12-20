@@ -30,11 +30,6 @@ type pass struct {
 	advance time.Duration
 }
 
-func full(items ...deltaset.Item) pass { return pass{read: read(items...)} }
-
-// fromPrimary is a full read answered by the primary of the store.
-func fromPrimary(items ...deltaset.Item) pass { return pass{read: read(items...), primary: true} }
-
 // staleRow is one run of passes against a set and what it holds at the end.
 type staleRow struct {
 	name   string
@@ -42,6 +37,11 @@ type staleRow struct {
 	want   held
 	mode   deltaset.Mode
 }
+
+func full(items ...deltaset.Item) pass { return pass{read: read(items...)} }
+
+// fromPrimary is a full read answered by the primary of the store.
+func fromPrimary(items ...deltaset.Item) pass { return pass{read: read(items...), primary: true} }
 
 // staleRows are the runs: state two is what the primary holds, state one an older replica of it (a is older, c has
 // not arrived).

@@ -25,6 +25,13 @@ type received struct {
 	body   string
 }
 
+// blockingEndpoint reports each request it receives and holds it until release is closed.
+type blockingEndpoint struct {
+	arrived chan received
+	release chan struct{}
+	url     string
+}
+
 // Two notifications of one notifier that are in flight together must not change each other's request: each one is
 // signed and carries the headers of the configuration.
 func TestNotifier_Notify_concurrent(t *testing.T) {
@@ -79,13 +86,6 @@ func TestNotifier_Notify_concurrent(t *testing.T) {
 			require.NoError(t, <-results)
 		})
 	}
-}
-
-// blockingEndpoint reports each request it receives and holds it until release is closed.
-type blockingEndpoint struct {
-	arrived chan received
-	release chan struct{}
-	url     string
 }
 
 func newBlockingEndpoint(t *testing.T) *blockingEndpoint {

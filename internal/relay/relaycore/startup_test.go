@@ -29,6 +29,9 @@ import (
 // userID is the member of the segment.
 const userID = "user"
 
+// modeWait is the startup setting that holds the start.
+const modeWait = "wait"
+
 // startupKind is a kind of segment store (the type redis) whose first dials are refused: the store accepts from the
 // dial after failFirst failures (a negative number: never).
 type startupKind struct {
@@ -39,6 +42,28 @@ type startupKind struct {
 	// failClass is the class of the failed dials: refused when empty.
 	failClass connectcheck.Class
 	failFirst int32
+}
+
+type startupHandle struct{ source *segmenttest.MemorySource }
+
+// initProvider is a lookup provider that has an Init, like the real stores: its first run proves the store.
+type initProvider struct{ *segmenttest.MemorySource }
+
+type initOK struct{}
+
+type readyAnswer struct {
+	reason string
+	code   int
+	// liveCode is the answer of /livez: it follows the wait of a gated connection.
+	liveCode int
+	// startCode is the answer of /startupz: it follows the wait of a gated connection too.
+	startCode int
+}
+
+type startupWant struct {
+	value  any
+	before readyAnswer
+	after  readyAnswer
 }
 
 func (startupKind) Type() string { return bootstrap.TypeRedis }
@@ -64,16 +89,11 @@ func (k startupKind) Plan(*bootstrap.Connection, *segmentstore.Env) segmentstore
 	}}
 }
 
-type startupHandle struct{ source *segmenttest.MemorySource }
-
 func (h startupHandle) Bind([]segmentruntime.BoundDefinition) (*segmentruntime.Binding, error) {
 	return &segmentruntime.Binding{Provider: initProvider{h.source}, Versioner: h.source, Source: h.source}, nil
 }
 
 func (startupHandle) Close() error { return nil }
-
-// initProvider is a lookup provider that has an Init, like the real stores: its first run proves the store.
-type initProvider struct{ *segmenttest.MemorySource }
 
 func (p initProvider) Capabilities() segment.Capabilities {
 	caps := p.MemorySource.Capabilities()
@@ -82,24 +102,7 @@ func (p initProvider) Capabilities() segment.Capabilities {
 	return caps
 }
 
-type initOK struct{}
-
 func (initOK) Init(context.Context) error { return nil }
-
-type readyAnswer struct {
-	reason string
-	code   int
-	// liveCode is the answer of /livez: it follows the wait of a gated connection.
-	liveCode int
-	// startCode is the answer of /startupz: it follows the wait of a gated connection too.
-	startCode int
-}
-
-type startupWant struct {
-	value  any
-	before readyAnswer
-	after  readyAnswer
-}
 
 // A connection that says startup: wait holds the readiness and the liveness (reason waiting-for-connections) until its
 // store answered: the relay is ready and live then, with the real membership at the first evaluation; when no check
@@ -256,9 +259,6 @@ func TestStartup_GatedConnection(t *testing.T) {
 		})
 	}
 }
-
-// modeWait is the startup setting that holds the start.
-const modeWait = "wait"
 
 // startupKey is the startup setting of the connection in the file, nothing for an absent one.
 func startupKey(mode string) string {

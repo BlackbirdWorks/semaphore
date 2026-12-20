@@ -17,6 +17,18 @@ const (
 	commentOnly = "# nothing\n"
 )
 
+// knownLimit is one outcome of the engine parser that the docs page states. The expectations are fixed values, so
+// a change of the parser that contradicts the docs fails here even when the runtime follows the parser.
+type knownLimit struct {
+	wantValue      any
+	name           string
+	format         string
+	bytes          string
+	wantState      flagruntime.ObjectState
+	wantFlags      []string
+	wantVariations []string
+}
+
 // flagJSON writes a one-flag JSON file with the given variations.
 func flagJSON(variations string) string {
 	return `{"x": {"variations": {` + variations + `}, "defaultRule": {"variation": "a"}}}`
@@ -146,18 +158,6 @@ func TestFlagsObjectsAreParsedLikeTheEngineParser(t *testing.T) {
 			assert.Len(t, served.Flags, accepted, "no flag besides the ones of the engine")
 		})
 	}
-}
-
-// knownLimit is one outcome of the engine parser that the docs page states. The expectations are fixed values, so
-// a change of the parser that contradicts the docs fails here even when the runtime follows the parser.
-type knownLimit struct {
-	wantValue      any
-	name           string
-	format         string
-	bytes          string
-	wantState      flagruntime.ObjectState
-	wantFlags      []string
-	wantVariations []string
 }
 
 func knownLimits() []knownLimit {

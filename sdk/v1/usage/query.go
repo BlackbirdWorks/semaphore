@@ -16,6 +16,24 @@ type group struct {
 	whole bool
 }
 
+// grouped is the validated selectors, grouped by flag set in the order of first appearance.
+type grouped struct {
+	byName map[string]*group
+	sets   []*group
+}
+
+// counts is the buckets of every key of a flag set, by key, for one or more segments in time order.
+type counts struct {
+	byKey map[string][]Bucket
+	keys  []string
+}
+
+// totals is the sum over the period of every key of a flag set, by key.
+type totals struct {
+	byKey map[string]int64
+	keys  []string
+}
+
 // fetchKeys is what the store is asked for: nil (every key) when the whole set was asked.
 func (g *group) fetchKeys() []string {
 	if g.whole {
@@ -23,12 +41,6 @@ func (g *group) fetchKeys() []string {
 	}
 
 	return g.keys
-}
-
-// grouped is the validated selectors, grouped by flag set in the order of first appearance.
-type grouped struct {
-	byName map[string]*group
-	sets   []*group
 }
 
 // group validates the selectors and groups them by flag set.
@@ -97,12 +109,6 @@ func check(ctx context.Context) error {
 
 func storeErr(err error) error { return fmt.Errorf("%w: %w", ErrStore, err) }
 
-// counts is the buckets of every key of a flag set, by key, for one or more segments in time order.
-type counts struct {
-	byKey map[string][]Bucket
-	keys  []string
-}
-
 // fetch asks the store once per segment and merges the answers by key.
 func (c *Client) fetch(ctx context.Context, held *group, segs []segment) (counts, error) {
 	out := counts{byKey: map[string][]Bucket{}}
@@ -121,12 +127,6 @@ func (c *Client) fetch(ctx context.Context, held *group, segs []segment) (counts
 	out.keys = slices.Sorted(maps.Keys(out.byKey))
 
 	return out, nil
-}
-
-// totals is the sum over the period of every key of a flag set, by key.
-type totals struct {
-	byKey map[string]int64
-	keys  []string
 }
 
 // fetchTotals asks the store for the buckets in batches of [CountsBatchBuckets] and adds each batch to the running sum

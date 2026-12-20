@@ -28,6 +28,21 @@ const (
 	init123 = "init-123"
 )
 
+const undefinedSegmentFlags = `
+flag:
+  variations:
+    on: true
+    off: false
+  targeting:
+    - name: beta
+      query: 'targetingKey in segment("beta")'
+      variation: on
+  defaultRule:
+    variation: off
+`
+
+var _ retriever.InitializableRetriever = (*contextRecordingRetriever)(nil)
+
 // contextKey is the type of the keys of the values the tests put in a context.
 type contextKey string
 
@@ -41,7 +56,8 @@ type contextRecordingRetriever struct {
 	shutdownNonNil bool
 }
 
-var _ retriever.InitializableRetriever = (*contextRecordingRetriever)(nil)
+// textRetriever serves a fixed flag file.
+type textRetriever struct{ text string }
 
 func (r *contextRecordingRetriever) Retrieve(ctx context.Context) ([]byte, error) {
 	r.retrieveNonNil = ctx != nil
@@ -391,22 +407,6 @@ func TestNewWithContext(t *testing.T) {
 		})
 	}
 }
-
-const undefinedSegmentFlags = `
-flag:
-  variations:
-    on: true
-    off: false
-  targeting:
-    - name: beta
-      query: 'targetingKey in segment("beta")'
-      variation: on
-  defaultRule:
-    variation: off
-`
-
-// textRetriever serves a fixed flag file.
-type textRetriever struct{ text string }
 
 func (r textRetriever) Retrieve(context.Context) ([]byte, error) { return []byte(r.text), nil }
 

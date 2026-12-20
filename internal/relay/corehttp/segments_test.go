@@ -45,6 +45,58 @@ beta-flag:
 		"  - name: audience\n    connection: audiences\n    mode: lookup\n"
 )
 
+const (
+	dynFlagsObject = "flags-dynamic"
+	// dynFlagsYAML has a flag whose first rule decides for one key before any segment is looked at: the evaluation of
+	// that key never reaches the dynamic segment, and the flag is still not cacheable.
+	dynFlagsYAML = `
+dyn-flag:
+  variations: {on: true, off: false}
+  metadata: {semaphore_cacheable: true, gofeatureflag_cacheable: true, team: core}
+  targeting:
+    - {name: vip, query: 'targetingKey eq "vip"', variation: on}
+    - {name: audience, query: 'targetingKey in segment("audience")', variation: on}
+  defaultRule: {name: default, variation: off}
+static-flag:
+  variations: {on: true, off: false}
+  targeting:
+    - {name: members, query: 'targetingKey in segment("beta")', variation: on}
+  defaultRule: {name: default, variation: off}
+`
+	segDocGood = segHeaderYAML + "  - name: beta\n    members: [alice]\n" +
+		"  - name: audience\n    connection: audiences\n    mode: lookup\n"
+	segDocMissing = segHeaderYAML + "  - name: beta\n    members: [alice]\n  - name: audience\n    connection: nowhere\n"
+	segDocFixed   = segHeaderYAML + "  - name: beta\n    members: [alice, bob]\n" +
+		"  - name: audience\n    connection: audiences\n    mode: lookup\n"
+	segHeaderYAML = "apiVersion: semaphore/v1\nkind: Segments\nsegments:\n"
+)
+
+// hungStore is a store that the relay can connect to and that never answers a lookup: it refuses the commands of
+// the handshake (a reply of the server, which is all that the probe of the relay needs), and holds every other command,
+// so a lookup stays in the store until the relay gives up.
+type hungStore struct {
+	// begun is the start of the record of events.
+	begun time.Time
+	held  chan struct{}
+	// probed is closed when the store has read a command of the start-up probe of the relay (Init).
+	probed  chan struct{}
+	address string
+	// events is every command the store read, and every mark a test made, in order.
+	events    []string
+	probeOnce sync.Once
+	eventsMu  sync.Mutex
+	nextConn  int
+	// shaken is the number of connections that have sent the CLIENT commands of the handshake: connections that the
+	// relay can send a lookup on without a dial.
+	shaken int
+}
+
+// evalBody is what an evaluation answers, for the fields the test reads.
+type evalBody struct {
+	Metadata map[string]any `json:"metadata"`
+	Value    bool           `json:"value"`
+}
+
 // deadConnection is a connection of the bootstrap file that can serve segments, at an address where nothing listens:
 // the listener was open to take the port and is closed at once, so a store that runs on the machine cannot answer.
 func deadConnection(tb testing.TB) string {
@@ -316,26 +368,6 @@ typo-flag:
 			assert.Contains(t, string(body), tt.wantInAns)
 		})
 	}
-}
-
-// hungStore is a store that the relay can connect to and that never answers a lookup: it refuses the commands of
-// the handshake (a reply of the server, which is all that the probe of the relay needs), and holds every other command,
-// so a lookup stays in the store until the relay gives up.
-type hungStore struct {
-	// begun is the start of the record of events.
-	begun time.Time
-	held  chan struct{}
-	// probed is closed when the store has read a command of the start-up probe of the relay (Init).
-	probed  chan struct{}
-	address string
-	// events is every command the store read, and every mark a test made, in order.
-	events    []string
-	probeOnce sync.Once
-	eventsMu  sync.Mutex
-	nextConn  int
-	// shaken is the number of connections that have sent the CLIENT commands of the handshake: connections that the
-	// relay can send a lookup on without a dial.
-	shaken int
 }
 
 // handshakes is the number of connections that have finished the start of the handshake.
@@ -638,38 +670,6 @@ func TestE2E_ClientDisconnectEndsTheSegmentLookups(t *testing.T) {
 			assert.InDelta(t, 0, open, 0)
 		})
 	}
-}
-
-const (
-	dynFlagsObject = "flags-dynamic"
-	// dynFlagsYAML has a flag whose first rule decides for one key before any segment is looked at: the evaluation of
-	// that key never reaches the dynamic segment, and the flag is still not cacheable.
-	dynFlagsYAML = `
-dyn-flag:
-  variations: {on: true, off: false}
-  metadata: {semaphore_cacheable: true, gofeatureflag_cacheable: true, team: core}
-  targeting:
-    - {name: vip, query: 'targetingKey eq "vip"', variation: on}
-    - {name: audience, query: 'targetingKey in segment("audience")', variation: on}
-  defaultRule: {name: default, variation: off}
-static-flag:
-  variations: {on: true, off: false}
-  targeting:
-    - {name: members, query: 'targetingKey in segment("beta")', variation: on}
-  defaultRule: {name: default, variation: off}
-`
-	segDocGood = segHeaderYAML + "  - name: beta\n    members: [alice]\n" +
-		"  - name: audience\n    connection: audiences\n    mode: lookup\n"
-	segDocMissing = segHeaderYAML + "  - name: beta\n    members: [alice]\n  - name: audience\n    connection: nowhere\n"
-	segDocFixed   = segHeaderYAML + "  - name: beta\n    members: [alice, bob]\n" +
-		"  - name: audience\n    connection: audiences\n    mode: lookup\n"
-	segHeaderYAML = "apiVersion: semaphore/v1\nkind: Segments\nsegments:\n"
-)
-
-// evalBody is what an evaluation answers, for the fields the test reads.
-type evalBody struct {
-	Metadata map[string]any `json:"metadata"`
-	Value    bool           `json:"value"`
 }
 
 func evalOFREP(t *testing.T, rig *v2, flag, key string) evalBody {

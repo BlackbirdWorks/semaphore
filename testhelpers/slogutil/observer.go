@@ -15,6 +15,20 @@ type Entry struct {
 	Level   slog.Level
 }
 
+// ObservedLogs are the records captured by an observer.
+type ObservedLogs struct {
+	mu      *sync.Mutex
+	entries *[]Entry
+	// filter selects the entries of a filtered view.
+	filter func(Entry) bool
+}
+
+type observerHandler struct {
+	logs  *ObservedLogs
+	attrs []slog.Attr
+	level slog.Level
+}
+
 // ContextMap returns the attributes of the record by key. An error is its message.
 func (e Entry) ContextMap() map[string]any {
 	attrsMap := make(map[string]any, len(e.Attrs))
@@ -28,14 +42,6 @@ func (e Entry) ContextMap() map[string]any {
 	}
 
 	return attrsMap
-}
-
-// ObservedLogs are the records captured by an observer.
-type ObservedLogs struct {
-	mu      *sync.Mutex
-	entries *[]Entry
-	// filter selects the entries of a filtered view.
-	filter func(Entry) bool
 }
 
 // NewObserver returns a logger that keeps the records of the level and above, and the way to read them.
@@ -97,12 +103,6 @@ func (o *ObservedLogs) filtered(keep func(Entry) bool) *ObservedLogs {
 	return &ObservedLogs{mu: o.mu, entries: o.entries, filter: func(e Entry) bool {
 		return (prev == nil || prev(e)) && keep(e)
 	}}
-}
-
-type observerHandler struct {
-	logs  *ObservedLogs
-	attrs []slog.Attr
-	level slog.Level
 }
 
 func (h *observerHandler) Enabled(_ context.Context, l slog.Level) bool { return l >= h.level }

@@ -31,6 +31,8 @@ const (
 	keyStmtTimeout = "statement_timeout"
 )
 
+const poolMaxForTest = 64
+
 func parsed(t *testing.T) *pgxpool.Config {
 	t.Helper()
 
@@ -211,8 +213,6 @@ func TestClientPolicy_BoundsAreSafe(t *testing.T) {
 		}
 	}
 }
-
-const poolMaxForTest = 64
 
 // The client section reaches the connection: the session parameters are in the start message that the server gets.
 func TestPostgresStore_ClientSectionReachesTheServer(t *testing.T) {

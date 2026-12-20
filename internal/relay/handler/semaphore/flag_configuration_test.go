@@ -40,6 +40,78 @@ const (
 
 const mockConfigFlagsLocation = testdataDir + "/configuration/"
 
+const (
+	variationsBody = `{"variations":{"on":true}}`
+	flagDyn        = "dyn"
+	flagStatic     = "static"
+	flagPlain      = "plain"
+	flagEmpty      = "empty"
+)
+
+const statusKey = "semaphore_segmentStatus"
+
+const betaFlag = "beta"
+
+const segmentStatusFlags = `
+beta:
+  variations:
+    on: true
+    off: false
+  targeting:
+    - name: members
+      query: targetingKey in segment("beta")
+      variation: on
+  defaultRule:
+    variation: off
+own:
+  variations:
+    on: true
+    off: false
+  metadata:
+    semaphore_segmentStatus: its-own
+  defaultRule:
+    variation: on
+plain:
+  variations:
+    on: true
+    off: false
+  defaultRule:
+    variation: on
+`
+
+var errNoBody = errors.New("the stub flag has no body")
+
+var errStoreDown = errors.New("the store is down")
+
+// stubFlag is a flag that encodes as the JSON it is given.
+type stubFlag struct {
+	flagdef.Flag
+
+	body string
+}
+
+// stubSet is a flag set of stub flags. It lists segments for the flags of use, as a flag set that implements
+// [service.SegmentUser] does.
+type stubSet struct {
+	service.FlagSet
+
+	flags map[string]flagdef.Flag
+	use   map[string]segmentUse
+}
+
+type segmentUse struct {
+	names    []string
+	requires bool
+	kind     flagdef.SegmentKind
+}
+
+// segmentSet adds the SegmentUser interface to a stub set.
+type segmentSet struct {
+	*stubSet
+}
+
+type downProvider struct{ segment.NoCapabilities }
+
 func TestFlagConfigurationAPICtrl_Handler_DefaultMode(t *testing.T) {
 	t.Parallel()
 
@@ -399,15 +471,6 @@ func TestFlagConfigurationAPICtrl_Handler_ErrorAnswerHasNoFlags(t *testing.T) {
 	assert.Contains(t, got["errorDetails"], "impossible to read request body")
 }
 
-var errNoBody = errors.New("the stub flag has no body")
-
-// stubFlag is a flag that encodes as the JSON it is given.
-type stubFlag struct {
-	flagdef.Flag
-
-	body string
-}
-
 func (f stubFlag) MarshalJSON() ([]byte, error) {
 	if f.body == "" {
 		return nil, errNoBody
@@ -416,39 +479,11 @@ func (f stubFlag) MarshalJSON() ([]byte, error) {
 	return []byte(f.body), nil
 }
 
-const (
-	variationsBody = `{"variations":{"on":true}}`
-	flagDyn        = "dyn"
-	flagStatic     = "static"
-	flagPlain      = "plain"
-	flagEmpty      = "empty"
-)
-
-// stubSet is a flag set of stub flags. It lists segments for the flags of use, as a flag set that implements
-// [service.SegmentUser] does.
-type stubSet struct {
-	service.FlagSet
-
-	flags map[string]flagdef.Flag
-	use   map[string]segmentUse
-}
-
-type segmentUse struct {
-	names    []string
-	requires bool
-	kind     flagdef.SegmentKind
-}
-
 func (s *stubSet) GetFlagsFromCache() (map[string]flagdef.Flag, error) { return s.flags, nil }
 
 func (*stubSet) GetCacheRefreshDate() time.Time { return time.Time{} }
 
 func (*stubSet) GetEvaluationContextEnrichment() map[string]any { return nil }
-
-// segmentSet adds the SegmentUser interface to a stub set.
-type segmentSet struct {
-	*stubSet
-}
 
 func (s segmentSet) FlagSegments(flagKey string) ([]string, bool) {
 	use := s.use[flagKey]
@@ -582,41 +617,6 @@ func (*stubSet) Capabilities() service.FlagSetCapabilities {
 func (s segmentSet) Capabilities() service.FlagSetCapabilities {
 	return service.FlagSetCapabilities{Segments: s}
 }
-
-const statusKey = "semaphore_segmentStatus"
-
-const betaFlag = "beta"
-
-const segmentStatusFlags = `
-beta:
-  variations:
-    on: true
-    off: false
-  targeting:
-    - name: members
-      query: targetingKey in segment("beta")
-      variation: on
-  defaultRule:
-    variation: off
-own:
-  variations:
-    on: true
-    off: false
-  metadata:
-    semaphore_segmentStatus: its-own
-  defaultRule:
-    variation: on
-plain:
-  variations:
-    on: true
-    off: false
-  defaultRule:
-    variation: on
-`
-
-var errStoreDown = errors.New("the store is down")
-
-type downProvider struct{ segment.NoCapabilities }
 
 func (downProvider) Contains(context.Context, []segment.Lookup) error { return errStoreDown }
 

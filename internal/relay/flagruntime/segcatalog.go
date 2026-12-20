@@ -15,6 +15,9 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
+// MaxUnresolvedNames bounds the unresolved names that /info and the log list.
+const MaxUnresolvedNames = 5
+
 // SetSegments is what the rules of a flag set can use as segments: the catalog of the generation, with the members
 // of the static segments in memory. It is built when the flag set is built and never changed; an unchanged flag set
 // keeps the same one, and the member sets are shared with the segments objects that hold them.
@@ -64,8 +67,27 @@ type SegmentCounts struct {
 	Unresolved int `json:"unresolved,omitzero"`
 }
 
-// MaxUnresolvedNames bounds the unresolved names that /info and the log list.
-const MaxUnresolvedNames = 5
+// segUse is what the rules of one flag use of the segments: the names, sorted, whether one is dynamic (its members are
+// in a store) and whether one cannot be resolved by the flag set (no source defines it).
+type segUse struct {
+	// wide is the reason that the flag holds an integer outside the 32-bit range (see
+	// [flagdef.InternalFlag.WideNumberRefusal]), empty for a flag that does not. It is made once, when the flag set is
+	// built; a flag that uses no segment and holds no such number has no entry.
+	wide string
+	// inlined is the flag with the members of its segments written in its rules, for an in-process client: set when
+	// every segment it uses is static and within the bounds. refusal is the reason of the refused form of a flag that
+	// uses segments and is not inlined.
+	inlined    *flagdef.InternalFlag
+	refusal    string
+	names      []string
+	missing    []string
+	dynamic    bool
+	unresolved bool
+	// lookup is true when one dynamic segment is in lookup mode: its members are never in the relay. unserved is true
+	// when a snapshot segment is not served by this relay (no binding): it holds no members at all.
+	lookup, unserved bool
+	kind             flagdef.SegmentKind
+}
 
 // unresolvedSegments returns the sorted, distinct segment names that the flags use and the flag set cannot resolve.
 func unresolvedSegments(uses map[string]segUse) []string {
@@ -391,28 +413,6 @@ func flagSignatures(refs map[string][]string, segments *SetSegments) map[string]
 	}
 
 	return sigs
-}
-
-// segUse is what the rules of one flag use of the segments: the names, sorted, whether one is dynamic (its members are
-// in a store) and whether one cannot be resolved by the flag set (no source defines it).
-type segUse struct {
-	// wide is the reason that the flag holds an integer outside the 32-bit range (see
-	// [flagdef.InternalFlag.WideNumberRefusal]), empty for a flag that does not. It is made once, when the flag set is
-	// built; a flag that uses no segment and holds no such number has no entry.
-	wide string
-	// inlined is the flag with the members of its segments written in its rules, for an in-process client: set when
-	// every segment it uses is static and within the bounds. refusal is the reason of the refused form of a flag that
-	// uses segments and is not inlined.
-	inlined    *flagdef.InternalFlag
-	refusal    string
-	names      []string
-	missing    []string
-	dynamic    bool
-	unresolved bool
-	// lookup is true when one dynamic segment is in lookup mode: its members are never in the relay. unserved is true
-	// when a snapshot segment is not served by this relay (no binding): it holds no members at all.
-	lookup, unserved bool
-	kind             flagdef.SegmentKind
 }
 
 // classify sets what the segments of the use are: dynamic, of which kind, and the names that cannot be resolved.

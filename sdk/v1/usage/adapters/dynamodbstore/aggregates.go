@@ -11,6 +11,10 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
+// maxParts bounds the parts that a read follows up (an item that says more is not believed): 1,024 parts hold about
+// 400 MB of totals.
+const maxParts = 1024
+
 // readAgain is what has to be read from the packed items after the aggregates were taken: for a whole set the shards
 // of each bucket that have no complete aggregate, for named flags the flags of such shards.
 type readAgain struct {
@@ -110,10 +114,6 @@ func followUps(aggs *dynamoitems.Aggregates) []item {
 
 	return keys
 }
-
-// maxParts bounds the parts that a read follows up (an item that says more is not believed): 1,024 parts hold about
-// 400 MB of totals.
-const maxParts = 1024
 
 // aggregateTasks are the reads of the aggregates of the buckets at the positions: for named flags one BatchGetItem
 // chain over the first part of the shard of each flag in each bucket, for a whole set one Query of the aggregate

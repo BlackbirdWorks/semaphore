@@ -1,6 +1,8 @@
 package segmentadmin
 
-import "time"
+import (
+	"time"
+)
 
 // Stage is one batch of members for the temporary key of an import, see [Locker.StageAdd].
 type Stage struct {

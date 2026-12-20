@@ -22,6 +22,12 @@ const (
 	redisReplyNo = "-NOPERM this user has no permissions to run the 'get' command\r\n"
 )
 
+const (
+	goffExtra = redisExtra + "flags:\n  sources:\n    - {connection: " + connName + ", key: goff-flags.json}\n" +
+		"  apiKeys: [" + tenantKey + "]\n"
+	goffConn = "    flagFiles: [{key: goff-flags.json, prefix: \"goff:\"}]\n"
+)
+
 // redisRemote is the flag store of a relay on a Redis server (the stub of the segment store tests, with a login): the
 // flag set files and flag files are string keys. With byKey the sources name the flag set files, otherwise the relay
 // lists the prefix flagsets/.
@@ -237,12 +243,6 @@ func TestE2E_RelayRedisSourceIgnoresAnotherKey(t *testing.T) {
 	assert.Equal(t, http.StatusOK, status)
 	assert.InDelta(t, 2, value, 0)
 }
-
-const (
-	goffExtra = redisExtra + "flags:\n  sources:\n    - {connection: " + connName + ", key: goff-flags.json}\n" +
-		"  apiKeys: [" + tenantKey + "]\n"
-	goffConn = "    flagFiles: [{key: goff-flags.json, prefix: \"goff:\"}]\n"
-)
 
 // goffFlag is the JSON of a flag with one variation valued value, as GO Feature Flag keeps it in a Redis key.
 func goffFlag(value int) string {

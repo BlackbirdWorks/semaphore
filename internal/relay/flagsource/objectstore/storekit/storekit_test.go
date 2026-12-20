@@ -23,6 +23,15 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/storename"
 )
 
+const (
+	urlA    = "https://a.example/x"
+	urlB    = "https://a.example/y"
+	noInput = ""
+)
+
+// pgTable is the table of the rows of the PostgreSQL names.
+const pgTable = "things"
+
 func TestStatusResult(t *testing.T) {
 	t.Parallel()
 
@@ -317,12 +326,6 @@ func TestWholeSecond(t *testing.T) {
 	assert.Equal(t, time.Date(2025, time.March, 15, 10, 30, 0, 0, time.UTC), storekit.WholeSecond(when))
 }
 
-const (
-	urlA    = "https://a.example/x"
-	urlB    = "https://a.example/y"
-	noInput = ""
-)
-
 func TestCheckHTTPHeaderName(t *testing.T) {
 	t.Parallel()
 
@@ -467,9 +470,6 @@ func TestRetryAfter(t *testing.T) {
 		})
 	}
 }
-
-// pgTable is the table of the rows of the PostgreSQL names.
-const pgTable = "things"
 
 func TestParsePostgresKey(t *testing.T) {
 	t.Parallel()

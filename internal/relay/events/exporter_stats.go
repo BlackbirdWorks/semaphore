@@ -23,44 +23,16 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
-// ErrExporterPanicked is matched by the error that stands for the panic of an exporter. The engine manager treats
-// it like any failed flush.
-var ErrExporterPanicked = errors.New("events: the exporter panicked")
-
 // minScrubLength is the length under which a secret is not looked for in the messages of errors: a short value
 // would hide ordinary text. Such a secret is still never logged by this package.
 const minScrubLength = 8
 
-// classify gives the class of an error. The message is never kept: it could carry a secret.
-func classify(err error) ErrorClass {
-	switch {
-	case err == nil:
-		return ErrorNone
-	case errors.Is(err, ErrExporterPanicked):
-		return ErrorPanic
-	case errors.Is(err, exporter.ErrReadOnly):
-		return ErrorReadOnly
-	case errors.Is(err, context.DeadlineExceeded):
-		return ErrorTimeout
-	case errors.Is(err, context.Canceled):
-		return ErrorCanceled
-	default:
-		return ErrorOther
-	}
-}
+// ErrExporterPanicked is matched by the error that stands for the panic of an exporter. The engine manager treats
+// it like any failed flush.
+var ErrExporterPanicked = errors.New("events: the exporter panicked")
 
 // lastError is an atomically readable [ErrorClass]. The zero value reads as [ErrorNone].
 type lastError struct{ v atomic.Pointer[ErrorClass] }
-
-func (l *lastError) set(class ErrorClass) { l.v.Store(&class) }
-
-func (l *lastError) get() ErrorClass {
-	if class := l.v.Load(); class != nil {
-		return *class
-	}
-
-	return ErrorNone
-}
 
 // nameStats are the cumulative counters of one exporter name. They live as long as the dispatcher: a reload that
 // replaces the instance of the name does not reset them.
@@ -138,6 +110,41 @@ type countingExporter struct {
 	panicLogged  atomic.Bool
 	// delivered is set by the first flush of the instance that passed: it logs one line.
 	delivered atomic.Bool
+}
+
+// redactedError is an error whose message hides the secrets of the exporter. It still unwraps to the cause, so
+// [errors.Is] and [errors.As] keep working.
+type redactedError struct {
+	err error
+	msg string
+}
+
+// classify gives the class of an error. The message is never kept: it could carry a secret.
+func classify(err error) ErrorClass {
+	switch {
+	case err == nil:
+		return ErrorNone
+	case errors.Is(err, ErrExporterPanicked):
+		return ErrorPanic
+	case errors.Is(err, exporter.ErrReadOnly):
+		return ErrorReadOnly
+	case errors.Is(err, context.DeadlineExceeded):
+		return ErrorTimeout
+	case errors.Is(err, context.Canceled):
+		return ErrorCanceled
+	default:
+		return ErrorOther
+	}
+}
+
+func (l *lastError) set(class ErrorClass) { l.v.Store(&class) }
+
+func (l *lastError) get() ErrorClass {
+	if class := l.v.Load(); class != nil {
+		return *class
+	}
+
+	return ErrorNone
 }
 
 // IsBulk implements [exporter.Exporter].
@@ -239,13 +246,6 @@ func (c *countingExporter) call(
 	}
 
 	return nil
-}
-
-// redactedError is an error whose message hides the secrets of the exporter. It still unwraps to the cause, so
-// [errors.Is] and [errors.As] keep working.
-type redactedError struct {
-	err error
-	msg string
 }
 
 func (e *redactedError) Error() string { return e.msg }

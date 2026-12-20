@@ -2,7 +2,9 @@
 
 package childtest_test
 
-import "testing"
+import (
+	"testing"
+)
 
 // exitGroupExists tells that the system has the raw exit_group call that ends the process at once.
 const exitGroupExists = false

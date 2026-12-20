@@ -33,6 +33,28 @@ type deltaEnv struct {
 	mu      sync.Mutex
 }
 
+// contractStore is the rows of one file behind the contract.
+type contractStore struct {
+	storetest.NoStoreCapabilities
+
+	env  *deltaEnv
+	file string
+}
+
+// contractAdapter reads one file through a store, as the polling engine does: it holds the ETag.
+type contractAdapter struct {
+	storetest.NoAdapterCapabilities
+
+	env     *deltaEnv
+	t       *testing.T
+	store   *postgresstore.Store
+	flags   map[string]string
+	other   *contractAdapter
+	file    string
+	etag    string
+	failing bool
+}
+
 func newDeltaEnv(t *testing.T) *deltaEnv {
 	t.Helper()
 
@@ -74,14 +96,6 @@ func flagsetOf(file string) string {
 	return "one"
 }
 
-// contractStore is the rows of one file behind the contract.
-type contractStore struct {
-	storetest.NoStoreCapabilities
-
-	env  *deltaEnv
-	file string
-}
-
 func (s *contractStore) Put(key, definition string, updated, _ int64) {
 	s.env.srv.Upsert("", table, s.row(key, definition).At(updated))
 }
@@ -111,20 +125,6 @@ func (s *contractStore) SetStoreNow(ms int64) bool {
 
 func (s *contractStore) row(key, definition string) pgfake.Row {
 	return pgfake.JSON(key, `{"v":`+strconv.Quote(definition)+`}`).InFlagset(flagsetOf(s.file))
-}
-
-// contractAdapter reads one file through a store, as the polling engine does: it holds the ETag.
-type contractAdapter struct {
-	storetest.NoAdapterCapabilities
-
-	env     *deltaEnv
-	t       *testing.T
-	store   *postgresstore.Store
-	flags   map[string]string
-	other   *contractAdapter
-	file    string
-	etag    string
-	failing bool
 }
 
 func (*contractAdapter) Mode() deltaset.Mode { return deltaset.CountMode }

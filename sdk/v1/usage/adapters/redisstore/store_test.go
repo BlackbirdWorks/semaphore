@@ -28,6 +28,12 @@ type seeder struct {
 	keys   layout.Layout
 }
 
+// fakeServer is a fake server and a client of it.
+type fakeServer struct {
+	store  *valkeyfake.Store
+	client redis.UniversalClient
+}
+
 func (s seeder) Add(flag usage.Flag, moment time.Time, count int64) {
 	s.tb.Helper()
 
@@ -51,12 +57,6 @@ func failed(err error) error {
 	}
 
 	return nil
-}
-
-// fakeServer is a fake server and a client of it.
-type fakeServer struct {
-	store  *valkeyfake.Store
-	client redis.UniversalClient
 }
 
 func newFake(t *testing.T) fakeServer {

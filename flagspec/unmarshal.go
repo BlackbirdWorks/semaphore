@@ -15,12 +15,102 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+const (
+	reasonInvalidJSON = "invalid JSON"
+	reasonTooDeep     = "the document is too deep or too large"
+	reasonNoMatch     = "the document does not match the format"
+
+	maxDepth = 200
+)
+
+// DefaultMaxSteps is the work that the check of a flag file may take: one step for each node it visits. A file that
+// takes more is too large to check: the Unmarshal readers return a [*DecodeError] ("the document is too deep or too
+// large") and give no flags, and the relay, which serves the flags through its engine parser, reports no unknown
+// fields for the file. Pass [WithMaxSteps] to a reader to change it.
+const DefaultMaxSteps = 1_000_000
+
+// reasonTimestamp is the reason of a date that is not read, and says which forms are: what GO Feature Flag reads. JSON
+// and a quoted YAML or TOML value take RFC 3339 with a time zone.
+const reasonTimestamp = "expected a timestamp: RFC 3339 with a time zone, such as 2030-01-01T12:00:00Z or " +
+	"2030-01-01T12:00:00+02:00"
+
+// reasonYAMLTimestamp is the reason for an unquoted YAML value, which is also read as a YAML timestamp (a date, or a
+// date and time without a zone, which is UTC). JSON values and quoted values are never unquoted, so they never get it.
+const reasonYAMLTimestamp = reasonTimestamp +
+	" (YAML also reads an unquoted 2030-01-01 12:00:00 or 2030-01-01 as UTC)"
+
+// keySetSmall is how many keys a keySet holds in a list before it builds a map: most mappings are small, and a scan of
+// a few strings is cheaper than a map.
+const keySetSmall = 8
+
+// keyPair is the number of nodes of a mapping entry: the key and its value.
+const keyPair = 2
+
+// decimalBase is the base of an index in a path.
+const decimalBase = 10
+
 // DecodeInfo reports what a decoder noticed besides the document.
 type DecodeInfo struct {
 	// UnknownFields lists the paths of fields that the structs of this package do not know, for example
 	// "objects[2].extra", sorted by key within each mapping. Documents are forward compatible:
 	// unknown fields are reported, not fatal.
 	UnknownFields []string
+}
+
+// flagsRead is a flag file that [readFlags] read: the flags, what the check of the format found, and the node tree.
+type flagsRead struct {
+	flags Flags
+	root  *yaml.Node
+	info  DecodeInfo
+}
+
+// formatError wraps ErrUnsupportedFormat with the format name.
+type formatError struct{ format string }
+
+// document is the node tree of one document; node is nil for an empty one.
+type document struct{ node *yaml.Node }
+
+// ReadOption changes how a reader of flag files works.
+type ReadOption func(*readConfig)
+
+type readConfig struct{ maxSteps int }
+
+// walker checks a node tree against the Go types it will be decoded into. It is the place of every format rule
+// of the readers, and it collects the unknown fields.
+type walker struct {
+	unknown []string
+	// fields holds the field tables of the struct types met so far, see fieldsOf.
+	fields map[reflect.Type]map[string]reflect.Type
+	// stack holds the path elements of the nodes being visited, one for each level, so that visiting a node
+	// allocates nothing for its path.
+	stack   []pathElem
+	steps   int
+	merging int
+	// limit is the largest number of steps, zero for [DefaultMaxSteps].
+	limit int
+}
+
+// entry is one key and value of a mapping, merge keys expanded.
+type mapEntry struct {
+	value *yaml.Node
+	key   string
+	line  int
+}
+
+// keySet is a set of keys that costs nothing to make and no allocation for a small mapping.
+type keySet struct {
+	big   map[string]struct{}
+	small [keySetSmall]string
+	count int
+}
+
+// pathElem is the position of a node in the document, as a chain from the node to the root. It is built on the stack
+// for every node the walker visits and turned into text only for an error or an unknown field.
+type pathElem struct {
+	parent  *pathElem
+	key     string
+	index   int
+	indexed bool
 }
 
 // Unmarshal reads a Document from YAML or JSON. It rejects another kind or an unsupported apiVersion
@@ -89,13 +179,6 @@ func UnmarshalFlagsTree(data []byte, format string, opts ...ReadOption) (Flags, 
 	return read.flags, &FlagsTree{doc: doc, maxSteps: limit}, nil
 }
 
-// flagsRead is a flag file that [readFlags] read: the flags, what the check of the format found, and the node tree.
-type flagsRead struct {
-	flags Flags
-	root  *yaml.Node
-	info  DecodeInfo
-}
-
 // readFlags is [UnmarshalFlags] with the node tree it read.
 func readFlags(data []byte, format string, limit int) (*flagsRead, error) {
 	requireJSON := false
@@ -124,9 +207,6 @@ func readFlags(data []byte, format string, limit int) (*flagsRead, error) {
 
 	return &flagsRead{flags: flags, info: info, root: root}, nil
 }
-
-// formatError wraps ErrUnsupportedFormat with the format name.
-type formatError struct{ format string }
 
 func (e *formatError) Error() string {
 	return ErrUnsupportedFormat.Error() + ": " + strconv.Quote(e.format)
@@ -199,9 +279,6 @@ func decodeNode(root *yaml.Node, out any, limit int) (DecodeInfo, error) {
 func validJSON(data []byte) bool {
 	return jsontext.Value(data).IsValid(jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true))
 }
-
-// document is the node tree of one document; node is nil for an empty one.
-type document struct{ node *yaml.Node }
 
 // parse reads one YAML or JSON document into a node tree. the node of the result is nil for an empty document.
 func parse(data []byte, requireJSON bool) (document, error) {
@@ -312,25 +389,6 @@ func resolve(node *yaml.Node) *yaml.Node {
 	return node
 }
 
-const (
-	reasonInvalidJSON = "invalid JSON"
-	reasonTooDeep     = "the document is too deep or too large"
-	reasonNoMatch     = "the document does not match the format"
-
-	maxDepth = 200
-)
-
-// DefaultMaxSteps is the work that the check of a flag file may take: one step for each node it visits. A file that
-// takes more is too large to check: the Unmarshal readers return a [*DecodeError] ("the document is too deep or too
-// large") and give no flags, and the relay, which serves the flags through its engine parser, reports no unknown
-// fields for the file. Pass [WithMaxSteps] to a reader to change it.
-const DefaultMaxSteps = 1_000_000
-
-// ReadOption changes how a reader of flag files works.
-type ReadOption func(*readConfig)
-
-type readConfig struct{ maxSteps int }
-
 // WithMaxSteps sets the work that the check of a flag file may take (default [DefaultMaxSteps]). A value of zero or
 // less keeps the default.
 func WithMaxSteps(limit int) ReadOption {
@@ -350,21 +408,6 @@ func readLimit(opts []ReadOption) int {
 	}
 
 	return cfg.maxSteps
-}
-
-// walker checks a node tree against the Go types it will be decoded into. It is the place of every format rule
-// of the readers, and it collects the unknown fields.
-type walker struct {
-	unknown []string
-	// fields holds the field tables of the struct types met so far, see fieldsOf.
-	fields map[reflect.Type]map[string]reflect.Type
-	// stack holds the path elements of the nodes being visited, one for each level, so that visiting a node
-	// allocates nothing for its path.
-	stack   []pathElem
-	steps   int
-	merging int
-	// limit is the largest number of steps, zero for [DefaultMaxSteps].
-	limit int
 }
 
 func (w *walker) maxSteps() int {
@@ -448,16 +491,6 @@ func (w *walker) walk(path *pathElem, node *yaml.Node, typ reflect.Type, depth i
 		return w.walkScalar(path, node, typ)
 	}
 }
-
-// reasonTimestamp is the reason of a date that is not read, and says which forms are: what GO Feature Flag reads. JSON
-// and a quoted YAML or TOML value take RFC 3339 with a time zone.
-const reasonTimestamp = "expected a timestamp: RFC 3339 with a time zone, such as 2030-01-01T12:00:00Z or " +
-	"2030-01-01T12:00:00+02:00"
-
-// reasonYAMLTimestamp is the reason for an unquoted YAML value, which is also read as a YAML timestamp (a date, or a
-// date and time without a zone, which is UTC). JSON values and quoted values are never unquoted, so they never get it.
-const reasonYAMLTimestamp = reasonTimestamp +
-	" (YAML also reads an unquoted 2030-01-01 12:00:00 or 2030-01-01 as UTC)"
 
 // timestampReason picks the reason for a node: the YAML hint only for a plain (unquoted) YAML scalar.
 func timestampReason(node *yaml.Node) string {
@@ -569,13 +602,6 @@ func (w *walker) strictString(path *pathElem, original *yaml.Node) error {
 	return nil
 }
 
-// entry is one key and value of a mapping, merge keys expanded.
-type mapEntry struct {
-	value *yaml.Node
-	key   string
-	line  int
-}
-
 // textKey tells whether a key node is a scalar that a string-keyed map takes by its source text, as the YAML library
 // reads GO Feature Flag's string-keyed maps: a boolean (True), a number (1, 1.0, 0x10, 1e3) or a date key is the text
 // as written. A null key, a binary or custom-tagged scalar, and a mapping or list as key are not.
@@ -657,23 +683,6 @@ func (w *walker) entries(path *pathElem, node *yaml.Node, textKeys bool) ([]mapE
 	slices.SortStableFunc(list, func(a, b mapEntry) int { return strings.Compare(a.key, b.key) })
 
 	return list, nil
-}
-
-// keySetSmall is how many keys a keySet holds in a list before it builds a map: most mappings are small, and a scan of
-// a few strings is cheaper than a map.
-const keySetSmall = 8
-
-// keyPair is the number of nodes of a mapping entry: the key and its value.
-const keyPair = 2
-
-// decimalBase is the base of an index in a path.
-const decimalBase = 10
-
-// keySet is a set of keys that costs nothing to make and no allocation for a small mapping.
-type keySet struct {
-	big   map[string]struct{}
-	small [keySetSmall]string
-	count int
 }
 
 // add puts a key in the set and tells whether it was not in it yet.
@@ -932,15 +941,6 @@ func (w *walker) walkAny(path *pathElem, node *yaml.Node, depth int) error {
 	default:
 		return w.fail(path, node, "unsupported value")
 	}
-}
-
-// pathElem is the position of a node in the document, as a chain from the node to the root. It is built on the stack
-// for every node the walker visits and turned into text only for an error or an unknown field.
-type pathElem struct {
-	parent  *pathElem
-	key     string
-	index   int
-	indexed bool
 }
 
 func childPath(path *pathElem, key string) *pathElem {

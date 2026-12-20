@@ -23,6 +23,9 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
+// maxShrink is the most that lower-casing can shrink the bytes of a valid UTF-8 text (U+212A, 3 bytes, lowers to "k").
+const maxShrink = 3
+
 var (
 	// ErrCircuitOpen is returned when the breaker of a segment is open: the lookups are Unknown and the store was
 	// not called.
@@ -44,6 +47,16 @@ var (
 	ErrUnsupported = errors.New("resolver: the store does not support this operation")
 )
 
+var (
+	_ segment.Provider       = (*Resolver)(nil)
+	_ segment.Initializer    = (*Resolver)(nil)
+	_ segment.Shutdowner     = (*Resolver)(nil)
+	_ segment.Existencer     = (*Resolver)(nil)
+	_ segment.HealthReporter = (*Resolver)(nil)
+
+	_ segment.AtomicExistencer = (*Resolver)(nil)
+)
+
 // StoreError is the error of a call to the store as the callers of the resolver see it. Its message is fixed: the
 // message of the store may hold an address, a key or an id, and a caller logs what it gets. The error of the store
 // is still there for [errors.Is] and [errors.As].
@@ -51,12 +64,6 @@ type StoreError struct {
 	// Err is the error of the store.
 	Err error
 }
-
-// Error implements error.
-func (*StoreError) Error() string { return "resolver: the call to the store failed" }
-
-// Unwrap returns the error of the store.
-func (e *StoreError) Unwrap() error { return e.Err }
 
 // call is the context of one shared call to the store. It does not depend on the context of the caller that
 // started it, so a caller that leaves does not cancel the others; it keeps the values of that context.
@@ -98,6 +105,80 @@ type segState struct {
 	oversize       OversizeLog   // the line about an id over the limit
 }
 
+// Resolver is a [segment.Provider] with a cache, coalescing and a breaker in front of another provider. It is safe
+// for concurrent use.
+type Resolver struct {
+	observer       Observer
+	stopErr        error
+	inner          atomic.Pointer[providerRef]
+	states         atomic.Pointer[map[string]*segState]
+	versionCursor  atomic.Pointer[string]
+	stopDone       chan struct{}
+	wg             ctxwait.Group
+	firstStop      *shutdownbound.Bound
+	now            func() time.Time
+	opts           Options
+	maxID          int
+	maxOver        int
+	timeout        time.Duration
+	shutdownGrace  time.Duration
+	overdue        atomic.Int64
+	admit          sync.RWMutex
+	stopOnce       sync.Once
+	mu             sync.Mutex
+	panicking      atomic.Bool
+	absentSegments atomic.Int32 // the segments whose last answer was "does not exist" (state change lines)
+	closed         bool
+}
+
+// pending is a lookup that the cache did not answer.
+type pending struct {
+	sst    *segState
+	flt    *flight
+	key    string
+	gen    uint64
+	idx    int
+	state  segment.State // the answer of the cache, when hit is true
+	leader bool
+	hit    bool
+	absent bool // not asked: the store said recently that the segment does not exist
+}
+
+// leader is a lookup that this call sends to the store.
+type leader struct {
+	sst *segState
+	flt *flight
+	key string
+	gen uint64
+}
+
+// segAcc counts what happened to the lookups of one segment in one call, for the observer.
+type segAcc struct {
+	name                                      string
+	lookups, hits, misses, coalesced, unknown int
+	reason                                    Reason
+}
+
+// segAccs holds the counts of the first segments of a call in an array, so counting does not allocate.
+type segAccs struct {
+	items [MaxObservedSegments]segAcc
+	spill segAcc
+	n     int
+	// gone is true when the context of the caller ended before the call had its answers; storeFault is true when the
+	// store, or the timeout of a shared call, also failed a lookup of the call. A call that only lost its caller is not
+	// a failure of the store.
+	gone, storeFault bool
+}
+
+// providerRef holds the provider of a resolver, so that it can be swapped atomically.
+type providerRef struct{ segment.Provider }
+
+// Error implements error.
+func (*StoreError) Error() string { return "resolver: the call to the store failed" }
+
+// Unwrap returns the error of the store.
+func (e *StoreError) Unwrap() error { return e.Err }
+
 // NormalizeID returns the key of an id under a normalization: the bytes that the relay looks up and that a writer must
 // store. An id that is not valid UTF-8 has no key when the segment normalises (ok is false): the lowering would
 // replace its bytes by U+FFFD and two different ids could meet a member that holds that character. The resolver and
@@ -117,9 +198,6 @@ func NormalizeID(norm Normalization, id string) (string, bool) {
 
 	return strings.ToLower(strings.TrimSpace(id)), true
 }
-
-// maxShrink is the most that lower-casing can shrink the bytes of a valid UTF-8 text (U+212A, 3 bytes, lowers to "k").
-const maxShrink = 3
 
 // KeyWithin is [NormalizeID] with the one length rule of the relay and the writers: the length that counts is the
 // length of the NORMALISED key, never of the raw id, and a key longer than maxID bytes can never be stored. It returns
@@ -195,32 +273,6 @@ func (s *segState) normalize(id string, maxID int) (string, Reason, bool) {
 	return key, ReasonNone, false
 }
 
-// Resolver is a [segment.Provider] with a cache, coalescing and a breaker in front of another provider. It is safe
-// for concurrent use.
-type Resolver struct {
-	observer       Observer
-	stopErr        error
-	inner          atomic.Pointer[providerRef]
-	states         atomic.Pointer[map[string]*segState]
-	versionCursor  atomic.Pointer[string]
-	stopDone       chan struct{}
-	wg             ctxwait.Group
-	firstStop      *shutdownbound.Bound
-	now            func() time.Time
-	opts           Options
-	maxID          int
-	maxOver        int
-	timeout        time.Duration
-	shutdownGrace  time.Duration
-	overdue        atomic.Int64
-	admit          sync.RWMutex
-	stopOnce       sync.Once
-	mu             sync.Mutex
-	panicking      atomic.Bool
-	absentSegments atomic.Int32 // the segments whose last answer was "does not exist" (state change lines)
-	closed         bool
-}
-
 // New returns a Resolver in front of inner.
 func New(inner segment.Provider, opts *Options) (*Resolver, error) {
 	if inner == nil {
@@ -268,16 +320,6 @@ func New(inner segment.Provider, opts *Options) (*Resolver, error) {
 
 	return res, nil
 }
-
-var (
-	_ segment.Provider       = (*Resolver)(nil)
-	_ segment.Initializer    = (*Resolver)(nil)
-	_ segment.Shutdowner     = (*Resolver)(nil)
-	_ segment.Existencer     = (*Resolver)(nil)
-	_ segment.HealthReporter = (*Resolver)(nil)
-
-	_ segment.AtomicExistencer = (*Resolver)(nil)
-)
 
 // Capabilities implements [segment.Provider]: the resolver starts, stops and reports on the store behind it, and
 // answers the existence check of its segments.
@@ -357,49 +399,10 @@ func newSegState(name string, given *SegmentOptions) *segState {
 	return sst
 }
 
-// pending is a lookup that the cache did not answer.
-type pending struct {
-	sst    *segState
-	flt    *flight
-	key    string
-	gen    uint64
-	idx    int
-	state  segment.State // the answer of the cache, when hit is true
-	leader bool
-	hit    bool
-	absent bool // not asked: the store said recently that the segment does not exist
-}
-
-// leader is a lookup that this call sends to the store.
-type leader struct {
-	sst *segState
-	flt *flight
-	key string
-	gen uint64
-}
-
-// segAcc counts what happened to the lookups of one segment in one call, for the observer.
-type segAcc struct {
-	name                                      string
-	lookups, hits, misses, coalesced, unknown int
-	reason                                    Reason
-}
-
 func (a *segAcc) mark(reason Reason) {
 	if a.reason == ReasonNone {
 		a.reason = reason
 	}
-}
-
-// segAccs holds the counts of the first segments of a call in an array, so counting does not allocate.
-type segAccs struct {
-	items [MaxObservedSegments]segAcc
-	spill segAcc
-	n     int
-	// gone is true when the context of the caller ended before the call had its answers; storeFault is true when the
-	// store, or the timeout of a shared call, also failed a lookup of the call. A call that only lost its caller is not
-	// a failure of the store.
-	gone, storeFault bool
 }
 
 func (a *segAccs) of(name string) *segAcc {
@@ -575,9 +578,6 @@ func (r *Resolver) lookup(ctx context.Context, lookups []segment.Lookup) error {
 
 // store is the provider that the resolver asks now: the one it was made with, or the one of the last reconfiguration.
 func (r *Resolver) store() *providerRef { return r.inner.Load() }
-
-// providerRef holds the provider of a resolver, so that it can be swapped atomically.
-type providerRef struct{ segment.Provider }
 
 // state returns the state of a segment, and creates it with the default settings the first time a segment that
 // the options do not name is looked up.

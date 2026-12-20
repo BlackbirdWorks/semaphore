@@ -24,6 +24,8 @@ type lifecycleRetriever struct {
 	failRead    bool
 }
 
+type countNotifier struct{}
+
 func (r *lifecycleRetriever) Retrieve(context.Context) ([]byte, error) {
 	if r.failRead {
 		return nil, errInitFailed
@@ -95,8 +97,6 @@ func TestNewWithContext_NilConfig(t *testing.T) {
 	require.Error(t, err)
 	assert.Nil(t, client)
 }
-
-type countNotifier struct{}
 
 func (countNotifier) Notify(context.Context, notifier.DiffCache) error { return nil }
 

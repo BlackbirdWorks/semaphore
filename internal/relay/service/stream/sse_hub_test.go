@@ -25,6 +25,16 @@ type brokenWriter struct {
 	writes atomic.Int32
 }
 
+// deadlineHook is a response that revokes the key of its stream while the service sets its Nth write deadline: the
+// moment a revocation can come between the check of the writer and the write.
+type deadlineHook struct {
+	*bubbleWriter
+
+	revoke func()
+	calls  atomic.Int32
+	at     int32
+}
+
 func (w *brokenWriter) Write(data []byte) (int, error) {
 	if w.writes.Add(1) > 1 {
 		return 0, errBroken
@@ -76,16 +86,6 @@ func TestSSEServiceTakesNoClientOnceClosed(t *testing.T) {
 		assert.Zero(t, client.status)
 		assert.Zero(t, svc.Connections())
 	})
-}
-
-// deadlineHook is a response that revokes the key of its stream while the service sets its Nth write deadline: the
-// moment a revocation can come between the check of the writer and the write.
-type deadlineHook struct {
-	*bubbleWriter
-
-	revoke func()
-	calls  atomic.Int32
-	at     int32
 }
 
 func (w *deadlineHook) SetWriteDeadline(time.Time) error {

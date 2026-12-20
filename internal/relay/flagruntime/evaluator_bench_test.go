@@ -15,6 +15,38 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 )
 
+const benchFlags = `
+bool-static:
+  variations: {on: true, off: false}
+  defaultRule: {variation: on}
+bool-rule:
+  variations: {on: true, off: false}
+  targeting:
+    - name: beta-users
+      query: beta eq true
+      variation: on
+  defaultRule: {name: everyone, variation: off}
+  metadata: {team: payments, tier: gold}
+object-flag:
+  variations:
+    a: {name: alpha, level: 1}
+    b: {name: beta, level: 2}
+  targeting:
+    - name: pro
+      query: plan eq "pro"
+      variation: b
+  defaultRule: {variation: a}
+  metadata: {team: payments}
+int-flag:
+  variations: {low: 1, high: 10}
+  defaultRule:
+    percentage: {low: 50, high: 50}
+`
+
+const staticAudienceDoc = segHeader + "  - name: audience\n    members: [alice, carol]\n"
+
+type flagruntimeSet struct{ name, key string }
+
 // benchContext is a realistic context with a few attributes.
 func benchContext() ffcontext.EvaluationContext {
 	return ffcontext.NewEvaluationContextBuilder("user-42").
@@ -52,8 +84,6 @@ func BenchmarkRoute(b *testing.B) {
 		})
 	}
 }
-
-type flagruntimeSet struct{ name, key string }
 
 func bigSets(tb testing.TB, sets []flagruntimeSet) objs {
 	tb.Helper()
@@ -173,34 +203,6 @@ func BenchmarkNestedMetadata(b *testing.B) {
 	})
 }
 
-const benchFlags = `
-bool-static:
-  variations: {on: true, off: false}
-  defaultRule: {variation: on}
-bool-rule:
-  variations: {on: true, off: false}
-  targeting:
-    - name: beta-users
-      query: beta eq true
-      variation: on
-  defaultRule: {name: everyone, variation: off}
-  metadata: {team: payments, tier: gold}
-object-flag:
-  variations:
-    a: {name: alpha, level: 1}
-    b: {name: beta, level: 2}
-  targeting:
-    - name: pro
-      query: plan eq "pro"
-      variation: b
-  defaultRule: {variation: a}
-  metadata: {team: payments}
-int-flag:
-  variations: {low: 1, high: 10}
-  defaultRule:
-    percentage: {low: 50, high: 50}
-`
-
 // BenchmarkDynamicSegments is the cost of an evaluation that reaches a dynamic segment answered from the cache of
 // the resolver (one batch, no call to the store), against a flag of the same set that uses none.
 func BenchmarkDynamicSegments(b *testing.B) {
@@ -265,8 +267,6 @@ func BenchmarkVariation_DynamicSegment(b *testing.B) {
 		})
 	}
 }
-
-const staticAudienceDoc = segHeader + "  - name: audience\n    members: [alice, carol]\n"
 
 // loadedSnapshotSet is a flag set whose audience segment is a loaded snapshot of the same members.
 func loadedSnapshotSet(tb testing.TB) *flagruntime.FlagSet {

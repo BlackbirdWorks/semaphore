@@ -21,6 +21,15 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
 )
 
+const (
+	unreachableAddr  = "127.0.0.1:1"
+	nameStoreDown    = "the store is down"
+	msgInit          = "redis segment: init failed: "
+	msgServer        = "redis segment: store returned an error"
+	classUnavailable = "unavailable"
+	cmdPing          = "ping"
+)
+
 func TestScriptSHAIsTheSHAOfTheScript(t *testing.T) {
 	t.Parallel()
 
@@ -701,15 +710,6 @@ func TestHealth(t *testing.T) {
 	require.NoError(t, prov.Contains(context.Background(), []segment.Lookup{lk(segBeta, idAlice)}))
 	assert.Equal(t, segment.Health{Ready: true}, reporter.Health())
 }
-
-const (
-	unreachableAddr  = "127.0.0.1:1"
-	nameStoreDown    = "the store is down"
-	msgInit          = "redis segment: init failed: "
-	msgServer        = "redis segment: store returned an error"
-	classUnavailable = "unavailable"
-	cmdPing          = "ping"
-)
 
 // denyingKey is a store that refuses every command on a key with the prefix, as an ACL on a namespace does.
 func denyingKey(prefix string) *fakeStore {

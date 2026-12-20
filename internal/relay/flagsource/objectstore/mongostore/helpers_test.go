@@ -41,6 +41,12 @@ const (
 	opSet           = "$set"
 )
 
+// lockedBuffer is a log destination that two goroutines can write.
+type lockedBuffer struct {
+	buf bytes.Buffer
+	mu  sync.Mutex
+}
+
 // read is one Get at the size limit of the tests.
 func read(ctx context.Context, store *mongostore.Store, key, etag string) (objectstore.Object, error) {
 	got, err := store.Get(ctx, objectstore.GetRequest{Key: key, ETag: etag, Limit: limit})
@@ -80,12 +86,6 @@ func fakeStore(t *testing.T, mod func(*mongostore.Config)) (*mongofake.Server, *
 // flagDoc is a document of a collection of flags, as GO Feature Flag stores it.
 func flagDoc(id any, name string, rest ...bson.E) bson.D {
 	return append(bson.D{{Key: fieldID, Value: id}, {Key: fieldFlag, Value: name}}, rest...)
-}
-
-// lockedBuffer is a log destination that two goroutines can write.
-type lockedBuffer struct {
-	buf bytes.Buffer
-	mu  sync.Mutex
 }
 
 func (l *lockedBuffer) Write(p []byte) (int, error) {

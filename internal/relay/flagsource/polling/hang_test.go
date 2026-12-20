@@ -37,9 +37,6 @@ const (
 	fastBound = fastPoll
 )
 
-// hangMode is what a read of a key does.
-type hangMode int
-
 const (
 	// hangHonour blocks until its context ends, as a store must.
 	hangHonour hangMode = iota + 1
@@ -53,6 +50,9 @@ const (
 	// hangDeadline answers at once with the deadline error of the store's own request timeout.
 	hangDeadline
 )
+
+// hangMode is what a read of a key does.
+type hangMode int
 
 // hangStore is a store whose reads of chosen keys hang.
 type hangStore struct {
@@ -71,6 +71,22 @@ type hangStore struct {
 	// listDelay is the time a listing takes, on the clock of the test.
 	listDelay time.Duration
 	hmu       sync.Mutex
+}
+
+// logBuf is a log sink that the readers and the test share.
+type logBuf struct {
+	buf bytes.Buffer
+	mu  sync.Mutex
+}
+
+type hangRun struct {
+	src    *polling.Source
+	logs   *logBuf
+	out    chan flagsource.Event
+	cancel context.CancelFunc
+	done   chan error
+	// ended are the events that end a pass, as drain took them.
+	ended []flagsource.Event
 }
 
 func newHangStore(files map[string]string) *hangStore {
@@ -184,12 +200,6 @@ func (h *hangStore) hang(key string, mode hangMode, staleBody string) {
 	h.stale[key] = []byte(staleBody)
 }
 
-// logBuf is a log sink that the readers and the test share.
-type logBuf struct {
-	buf bytes.Buffer
-	mu  sync.Mutex
-}
-
 func (l *logBuf) Write(p []byte) (int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -215,16 +225,6 @@ func (l *logBuf) lines(part string) []string {
 	}
 
 	return out
-}
-
-type hangRun struct {
-	src    *polling.Source
-	logs   *logBuf
-	out    chan flagsource.Event
-	cancel context.CancelFunc
-	done   chan error
-	// ended are the events that end a pass, as drain took them.
-	ended []flagsource.Event
 }
 
 // runHang runs the source on the store; start is the start deadline (zero is none).

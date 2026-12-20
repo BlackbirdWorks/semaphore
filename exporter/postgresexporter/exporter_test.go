@@ -29,10 +29,10 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
+const insertStatement = "INSERT"
+
 //go:embed testdata/fixtures
 var fixturesFS embed.FS
-
-const insertStatement = "INSERT"
 
 // The exporter stays an [io.Closer], as its Close returned an error before.
 var _ io.Closer = (*postgresexporter.Exporter)(nil)
@@ -285,7 +285,12 @@ func TestExporter_Export_Setup(t *testing.T) {
 		{
 			name: "a record whose time cannot be read",
 			events: []exporter.ExportableEvent{
-				&exporter.UsageEvent{FlagSet: "a", Key: "f", Count: 1, LastUsed: "never"},
+				&exporter.UsageEvent{FlagSet: "a", Key: "f", Count: 1, LastUsed: "never",
+					Kind:         "",
+					WindowStart:  "",
+					WindowEnd:    "",
+					CreationDate: 0,
+				},
 			},
 			wantErr: usagefold.ErrBadRecord,
 		},

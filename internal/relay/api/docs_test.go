@@ -41,6 +41,50 @@ const (
 	versionNineNineNine = "v9.9.9"
 )
 
+// swaggerDocument is what the tests read of the OpenAPI document.
+type swaggerDocument struct {
+	OpenAPI    string                    `json:"openapi" yaml:"openapi"`
+	Paths      map[string]map[string]any `json:"paths"   yaml:"paths"`
+	Components struct {
+		Schemas map[string]any `json:"schemas" yaml:"schemas"`
+	} `json:"components" yaml:"components"`
+	Info struct {
+		Version string `json:"version" yaml:"version"`
+	} `json:"info"    yaml:"info"`
+	Servers []any `json:"servers" yaml:"servers"`
+}
+
+// watchedListener hands out connections and keeps the first read deadline the server sets on the first of them:
+// before it reads the request, so before any handler (and huma) could set one. It is the read timeout of the server
+// itself, the zero time (no deadline) when the server has none.
+type watchedListener struct {
+	net.Listener
+
+	first      time.Time
+	mu         sync.Mutex
+	accepted   bool
+	firstIsSet bool
+}
+
+type watchedConn struct {
+	net.Conn
+
+	listener *watchedListener
+}
+
+// deadlineRecorder is a response writer that records the read deadlines that are set on the connection (huma sets
+// them through the writer, following Unwrap): it shows what the registered routes ask of the server.
+type deadlineRecorder struct {
+	*httptest.ResponseRecorder
+
+	// err is returned by SetReadDeadline: nil when the connection accepts the deadline.
+	err       error
+	deadlines []time.Time
+}
+
+// byteCounter counts the bytes that are written to it.
+type byteCounter struct{ n int }
+
 // newDocsServer builds a server with the Swagger UI enabled and returns the handlers of its main and ops listeners
 // (the ops one is nil without an ops port).
 func newDocsServer(t *testing.T, monitoringPort int) (http.Handler, http.Handler) {
@@ -55,19 +99,6 @@ func newDocsServer(t *testing.T, monitoringPort int) (http.Handler, http.Handler
 	srv := newTestServer(t, conf, &service.Services{}, newTestLogger(t).Slog)
 
 	return srv.Handler(), srv.OpsHandler()
-}
-
-// swaggerDocument is what the tests read of the OpenAPI document.
-type swaggerDocument struct {
-	OpenAPI    string                    `json:"openapi" yaml:"openapi"`
-	Paths      map[string]map[string]any `json:"paths"   yaml:"paths"`
-	Components struct {
-		Schemas map[string]any `json:"schemas" yaml:"schemas"`
-	} `json:"components" yaml:"components"`
-	Info struct {
-		Version string `json:"version" yaml:"version"`
-	} `json:"info"    yaml:"info"`
-	Servers []any `json:"servers" yaml:"servers"`
 }
 
 // Test_Swagger checks the documents that the Swagger UI displays. The ops listener serves them, the main listener
@@ -232,18 +263,6 @@ func assertSwaggerDocument(t *testing.T, handler http.Handler, wantPaths []strin
 	assert.NotContains(t, doc.Components.Schemas, "ErrorDetail")
 }
 
-// watchedListener hands out connections and keeps the first read deadline the server sets on the first of them:
-// before it reads the request, so before any handler (and huma) could set one. It is the read timeout of the server
-// itself, the zero time (no deadline) when the server has none.
-type watchedListener struct {
-	net.Listener
-
-	first      time.Time
-	mu         sync.Mutex
-	accepted   bool
-	firstIsSet bool
-}
-
 func (l *watchedListener) Accept() (net.Conn, error) {
 	conn, err := l.Listener.Accept()
 	if err != nil {
@@ -270,12 +289,6 @@ func (l *watchedListener) firstDeadline() (time.Time, bool) {
 	return l.first, l.firstIsSet
 }
 
-type watchedConn struct {
-	net.Conn
-
-	listener *watchedListener
-}
-
 func (c *watchedConn) SetReadDeadline(t time.Time) error {
 	c.listener.mu.Lock()
 	if !c.listener.firstIsSet {
@@ -289,16 +302,6 @@ func (c *watchedConn) SetReadDeadline(t time.Time) error {
 	}
 
 	return nil
-}
-
-// deadlineRecorder is a response writer that records the read deadlines that are set on the connection (huma sets
-// them through the writer, following Unwrap): it shows what the registered routes ask of the server.
-type deadlineRecorder struct {
-	*httptest.ResponseRecorder
-
-	// err is returned by SetReadDeadline: nil when the connection accepts the deadline.
-	err       error
-	deadlines []time.Time
 }
 
 func (d *deadlineRecorder) SetReadDeadline(deadline time.Time) error {
@@ -874,9 +877,6 @@ func TestSettings_EvaluationMaxBodyBytes(t *testing.T) {
 		}
 	}
 }
-
-// byteCounter counts the bytes that are written to it.
-type byteCounter struct{ n int }
 
 func (c *byteCounter) Write(p []byte) (int, error) {
 	c.n += len(p)

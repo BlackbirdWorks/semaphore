@@ -59,6 +59,37 @@ type store struct {
 	paused    atomic.Bool
 }
 
+// syncBuffer is a log destination that the relay writes from many goroutines.
+type syncBuffer struct {
+	buf bytes.Buffer
+	mu  sync.Mutex
+}
+
+// rig is a relay proxy that serves the flags from a real store.
+type rig struct {
+	*relay.Relay
+
+	logs   *syncBuffer
+	client *http.Client
+}
+
+type rigOptions struct {
+	// address of the store as the relay dials it (the proxy, or the container).
+	address string
+	// connection settings after the type and the address; empty is connSettings.
+	settings string
+	// resolver is the segments section of the bootstrap file.
+	resolver string
+	flags    string
+	segments string
+}
+
+// answer is what the evaluation of a flag returns, for the fields the tests read.
+type answer struct {
+	Metadata map[string]any `json:"metadata"`
+	Value    bool           `json:"value"`
+}
+
 func startStore(tb testing.TB) *store {
 	tb.Helper()
 
@@ -151,12 +182,6 @@ func (s *store) version(tb testing.TB, key string) {
 	require.NoError(tb, s.client.Do(tb.Context(), cmd).Error())
 }
 
-// syncBuffer is a log destination that the relay writes from many goroutines.
-type syncBuffer struct {
-	buf bytes.Buffer
-	mu  sync.Mutex
-}
-
 func (b *syncBuffer) Write(p []byte) (int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -174,25 +199,6 @@ func (b *syncBuffer) String() string {
 	defer b.mu.Unlock()
 
 	return b.buf.String()
-}
-
-// rig is a relay proxy that serves the flags from a real store.
-type rig struct {
-	*relay.Relay
-
-	logs   *syncBuffer
-	client *http.Client
-}
-
-type rigOptions struct {
-	// address of the store as the relay dials it (the proxy, or the container).
-	address string
-	// connection settings after the type and the address; empty is connSettings.
-	settings string
-	// resolver is the segments section of the bootstrap file.
-	resolver string
-	flags    string
-	segments string
 }
 
 func startRig(tb testing.TB, opts *rigOptions) *rig {
@@ -218,12 +224,6 @@ func startRig(tb testing.TB, opts *rigOptions) *rig {
 	tb.Cleanup(transport.CloseIdleConnections)
 
 	return &rig{Relay: r, logs: logs, client: &http.Client{Transport: transport, Timeout: clientBound}}
-}
-
-// answer is what the evaluation of a flag returns, for the fields the tests read.
-type answer struct {
-	Metadata map[string]any `json:"metadata"`
-	Value    bool           `json:"value"`
 }
 
 func (a answer) status() string {
@@ -347,8 +347,10 @@ func (r *rig) awaitAnswer(tb testing.TB, flag, key, msg string, want func(answer
 	}, waitFor, tick, msg)
 }
 
-func isMember(a answer) bool   { return a.Value && a.status() == "" }
-func notMember(a answer) bool  { return !a.Value && a.status() == "" }
+func isMember(a answer) bool { return a.Value && a.status() == "" }
+
+func notMember(a answer) bool { return !a.Value && a.status() == "" }
+
 func isStoreErr(a answer) bool { return !a.Value && a.status() == storeErr }
 
 // isStale is a member of the last good set of a snapshot that the store cannot refresh.

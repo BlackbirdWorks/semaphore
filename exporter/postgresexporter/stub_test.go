@@ -12,34 +12,6 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter/postgresexporter"
 )
 
-// now is the one instant of the tests.
-func now() time.Time { return time.Date(2099, 6, 15, 12, 0, 0, 0, time.UTC) }
-
-// testClock is a clock that a test moves by hand, safe for concurrent use.
-type testClock struct{ ns atomic.Int64 }
-
-func newClock(at time.Time) *testClock {
-	c := &testClock{}
-	c.ns.Store(at.UnixNano())
-
-	return c
-}
-
-func (c *testClock) Now() time.Time { return time.Unix(0, c.ns.Load()).UTC() }
-
-func (c *testClock) Advance(d time.Duration) { c.ns.Add(int64(d)) }
-
-func usageEvent(set, flag string, count int64, lastUsed time.Time) *exporter.UsageEvent {
-	return exporter.NewUsageEvent(&exporter.UsageEventParams{
-		FlagSet:     set,
-		Key:         flag,
-		Count:       count,
-		LastUsed:    lastUsed,
-		WindowStart: lastUsed.Add(-time.Minute),
-		WindowEnd:   lastUsed,
-	})
-}
-
 // The kinds of a [call].
 const (
 	kindBegin    = "begin"
@@ -48,6 +20,9 @@ const (
 	kindRollback = "rollback"
 	kindClose    = "close"
 )
+
+// testClock is a clock that a test moves by hand, safe for concurrent use.
+type testClock struct{ ns atomic.Int64 }
 
 // call is one thing the stub saw: a transaction step, the close, or a statement with its arguments.
 type call struct {
@@ -76,6 +51,31 @@ type stub struct {
 	onPrune func()
 	calls   []call
 	mu      sync.Mutex
+}
+
+// now is the one instant of the tests.
+func now() time.Time { return time.Date(2099, 6, 15, 12, 0, 0, 0, time.UTC) }
+
+func newClock(at time.Time) *testClock {
+	c := &testClock{}
+	c.ns.Store(at.UnixNano())
+
+	return c
+}
+
+func (c *testClock) Now() time.Time { return time.Unix(0, c.ns.Load()).UTC() }
+
+func (c *testClock) Advance(d time.Duration) { c.ns.Add(int64(d)) }
+
+func usageEvent(set, flag string, count int64, lastUsed time.Time) *exporter.UsageEvent {
+	return exporter.NewUsageEvent(&exporter.UsageEventParams{
+		FlagSet:     set,
+		Key:         flag,
+		Count:       count,
+		LastUsed:    lastUsed,
+		WindowStart: lastUsed.Add(-time.Minute),
+		WindowEnd:   lastUsed,
+	})
 }
 
 func (s *stub) Begin(ctx context.Context) (postgresexporter.Tx, error) {

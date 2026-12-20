@@ -49,6 +49,13 @@ const (
 	diagnoseWithin         = 10 * time.Second
 )
 
+// startAttempts is how many times the setup of a deployment is tried: a port that another process took between the
+// pick and the start fails the setup, never an assertion, and the setup is then made again with other ports.
+const startAttempts = 4
+
+// errNoPorts is the failure of a span of ports that has fewer free ports than a deployment needs.
+var errNoPorts = errors.New("not enough free ports")
+
 // SentinelOptions sets what a [Sentinel] deployment runs. A zero value is a Valkey deployment with no password.
 type SentinelOptions struct {
 	// Image is the server image; Server is the name of its server program (valkey-server or redis-server).
@@ -74,10 +81,6 @@ type Sentinel struct {
 	// Addrs are the sentinels, host:port.
 	Addrs []string
 }
-
-// startAttempts is how many times the setup of a deployment is tried: a port that another process took between the
-// pick and the start fails the setup, never an assertion, and the setup is then made again with other ports.
-const startAttempts = 4
 
 // StartSentinel starts a deployment and waits until the sentinels agree on one master, one replica and each other. The
 // setup is tried again with new ports when a process of it cannot bind (the container stops, or the sentinels never
@@ -188,9 +191,6 @@ func freePorts(count int) ([]string, error) {
 
 	return ports, nil
 }
-
-// errNoPorts is the failure of a span of ports that has fewer free ports than a deployment needs.
-var errNoPorts = errors.New("not enough free ports")
 
 // portCeiling is the last port of the span of the ports of a deployment: the port before the ephemeral range of the
 // kernel, or 29999 when the range cannot be read or leaves no room.

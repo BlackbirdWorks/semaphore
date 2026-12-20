@@ -2,7 +2,9 @@
 
 package atomicfile_test
 
-import "testing"
+import (
+	"testing"
+)
 
 // fifoIsFed has nothing to test where the system has no named pipes in the file system.
 func fifoIsFed(t *testing.T) {

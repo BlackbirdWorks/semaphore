@@ -27,6 +27,24 @@ const (
 	keyC = "p:c"
 )
 
+// panicText is in the value of the panic of panicClient: it must reach neither the error nor the log.
+const panicText = "boom from the client"
+
+// panicClient is a node whose client panics when it is asked for its command.
+type panicClient struct {
+	valkey.Client
+
+	command string
+}
+
+// panicCluster is a cluster client whose first node (by address) panics on its command, or all of them (every).
+type panicCluster struct {
+	valkey.Client
+
+	command string
+	every   bool
+}
+
 // clusterStore is a store over a cluster client of three stub masters; each master holds the keys named for it.
 func clusterStore(t *testing.T, keys [][]string) (*valkeyadmin.Store, []*admintest.Stub) {
 	t.Helper()
@@ -133,30 +151,12 @@ func TestStore_EachKey_nodeError(t *testing.T) {
 	assert.Equal(t, []int{1, 0, 0}, scans, "the held nodes never ran their scan")
 }
 
-// panicText is in the value of the panic of panicClient: it must reach neither the error nor the log.
-const panicText = "boom from the client"
-
-// panicClient is a node whose client panics when it is asked for its command.
-type panicClient struct {
-	valkey.Client
-
-	command string
-}
-
 func (c panicClient) Do(ctx context.Context, cmd valkey.Completed) valkey.ValkeyResult {
 	if cmd.Commands()[0] == c.command {
 		panic(panicText)
 	}
 
 	return c.Client.Do(ctx, cmd)
-}
-
-// panicCluster is a cluster client whose first node (by address) panics on its command, or all of them (every).
-type panicCluster struct {
-	valkey.Client
-
-	command string
-	every   bool
 }
 
 func (c panicCluster) Nodes() map[string]valkey.Client {

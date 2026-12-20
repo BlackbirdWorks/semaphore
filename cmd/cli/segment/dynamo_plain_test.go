@@ -20,6 +20,8 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/dynamodbstore"
 )
 
+var errTable = errors.New("table failed")
+
 // fpAPI is a table that holds the fingerprint items only: the part of the client that the plain connection uses.
 type fpAPI struct {
 	dynamodbstore.API
@@ -27,8 +29,6 @@ type fpAPI struct {
 	items map[string]string
 	fail  error
 }
-
-var errTable = errors.New("table failed")
 
 func (f *fpAPI) GetItem(
 	_ context.Context, input *dynamodb.GetItemInput, _ ...func(*dynamodb.Options),

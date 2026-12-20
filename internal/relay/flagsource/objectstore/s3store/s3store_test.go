@@ -69,6 +69,11 @@ type seenRequest struct {
 	IfNoneMatch string
 }
 
+type fixedProvider struct{ client *s3.Client }
+
+// chunkedTransport answers 200 with a body of unknown length (no Content-Length, as a chunked answer).
+type chunkedTransport struct{ body string }
+
 func (s *scriptedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -533,8 +538,6 @@ func parsedQuery(raw string) url.Values {
 	return query
 }
 
-type fixedProvider struct{ client *s3.Client }
-
 func (f fixedProvider) S3(context.Context, string) (*s3.Client, error) { return f.client, nil }
 
 // A listing that answers with the token it was given ends with a failure of the store, not with the timeout of the
@@ -656,9 +659,6 @@ func TestS3Store_ClassificationOfFailures(t *testing.T) {
 		})
 	}
 }
-
-// chunkedTransport answers 200 with a body of unknown length (no Content-Length, as a chunked answer).
-type chunkedTransport struct{ body string }
 
 func (c chunkedTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return &http.Response{

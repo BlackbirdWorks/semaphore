@@ -55,12 +55,110 @@ const (
 	authorization = "Authorization"
 )
 
+// the bodies and the texts that several rows share.
+const (
+	bulkVIP         = `{"context":{"targetingKey":"u","tier":"vip"}}`
+	bulkScheduled   = `"key":"scheduled-over-flag","value":"new"`
+	bulkKeyMissing  = `"errorCode":"TARGETING_KEY_MISSING"`
+	bulkBoolEnabled = `{"flags":[{"key":"bool-flag","value":true`
+	bulkInvalidCtx  = `"errorCode":"INVALID_CONTEXT"`
+)
+
+// the revalidation markers of a bulkCase: the tag that the same request was answered with, strong or weak.
+const (
+	noRevalidation = ""
+	strongTag      = "{etag}"
+	weakTag        = "W/{etag}"
+)
+
+const (
+	// digestFrom is the size of a body from which a fixture keeps its length and SHA-256 instead of the bytes.
+	digestFrom = 4096
+	// staleTag is a tag of the form of the flag change endpoint that no answer has.
+	staleTag = `"1-0000000000000000000000000000000000000000"`
+	// staleConfigTag is a tag of the form of the configuration endpoint that no answer has.
+	staleConfigTag = `"cfg-0000000000000000"`
+	// oddKeysYAML is flags whose keys the JSON encoding escapes or writes as they are.
+	oddKeysYAML = "\"odd<&>flag\":\n  variations: {on: true}\n  defaultRule: {variation: on}\n" +
+		"\"caf\u00e9-\\u2028-flag\":\n  variations: {on: \"a<b&c\"}\n  defaultRule: {variation: on}\n" +
+		"\"\U0001F600-emoji\":\n  variations: {on: true}\n  defaultRule: {variation: on}\n" +
+		"\"\uff5e-high-bmp\":\n  variations: {on: true}\n  defaultRule: {variation: on}\n" +
+		"plain:\n  variations: {on: true, off: false}\n  defaultRule: {variation: off}\n  trackEvents: true\n"
+	enrichmentExtra = "evaluation:\n  environment: prod\n" +
+		"  contextEnrichment: {env: from-file, region: eu, \"a<b\": \"x&y\", nested: {n: [1, 2]}}\n"
+	enrichmentOnlyEnv = "evaluation:\n  environment: prod\n"
+	noSuchFlag        = "no-such-flag"
+	boolFlag          = "bool-flag"
+	heldWeak          = "weak"
+	heldTagList       = "list"
+)
+
+//go:embed testdata/fixtures
+var fixturesFS embed.FS
+
 type equivCase struct {
 	headers http.Header
 	name    string
 	method  string
 	path    string
 	body    string
+}
+
+// expectation is what a case must answer, by the server: a row that is named for a property (disabled, scheduled,
+// bucket, ...) must show it, so a missing fixture or a changed default fails the row instead of passing as an error.
+type expectation struct {
+	// body is a text that the body contains.
+	body   string
+	status int
+}
+
+// bulkCase is one request of the bulk evaluation fixture table.
+type bulkCase struct {
+	// name is the row name, and the name of the fixture file.
+	name string
+	// body is the request body.
+	body string
+	// ifNoneMatch is the If-None-Match header of the request, or a revalidation marker: the request is then sent once
+	// without it, and the answer that is pinned is the one to the second request, with the tag of the first.
+	ifNoneMatch string
+	// wantBody is a text that the body contains, so a missing fixture fails the row instead of passing as an error.
+	wantBody string
+	// wantStatus is the status of the pinned answer.
+	wantStatus int
+}
+
+// readCase is a relay with flags, and the headers of the client that reads them.
+type readCase struct {
+	build   func(tb testing.TB) *v2
+	headers http.Header
+	name    string
+	// first, second and unknown are the names of flags of the flag set (and one it does not hold) for the lists.
+	first, second, unknown string
+}
+
+// readRequest is one request of a scenario: the endpoint, the body, and which tag the request holds.
+type readRequest struct {
+	name   string
+	method string
+	path   string
+	body   string
+	// holds is "" for no If-None-Match, "current" for the tag that the same request got, or the value itself.
+	holds string
+	// wantStatus is the status of the answer: 304 for a tag that is the current one (or *), a full answer for any
+	// other value of If-None-Match, a refusal for a body that is not JSON.
+	wantStatus int
+}
+
+// readAnswer is what a client got: the body of an answer and its tag.
+type readAnswer struct {
+	body string
+	tag  string
+}
+
+// readLog is what a client got: its answers, and what failed.
+type readLog struct {
+	answers  []readAnswer
+	failures []string
 }
 
 func keyHeader(key string) http.Header {
@@ -224,9 +322,6 @@ func contractHeaders() []string {
 	return []string{contentType, "Etag", "Last-Modified", "Cache-Control", "Www-Authenticate", "Allow", "Vary"}
 }
 
-//go:embed testdata/fixtures
-var fixturesFS embed.FS
-
 // render is the fixture form of an answer: the status, the contract headers and the body.
 func render(status int, header http.Header, body []byte) string {
 	var out strings.Builder
@@ -270,14 +365,6 @@ func TestServer_Fixtures(t *testing.T) {
 			fixture.Assert(t, fixturesFS, path.Join("answers", tt.name), got)
 		})
 	}
-}
-
-// expectation is what a case must answer, by the server: a row that is named for a property (disabled, scheduled,
-// bucket, ...) must show it, so a missing fixture or a changed default fails the row instead of passing as an error.
-type expectation struct {
-	// body is a text that the body contains.
-	body   string
-	status int
 }
 
 func expectations() map[string]expectation {
@@ -383,37 +470,6 @@ func TestServer_FixturesExpectations(t *testing.T) {
 
 	assert.ElementsMatch(t, names, wantNames)
 	assert.Len(t, slices.Compact(slices.Sorted(slices.Values(names))), len(names), "case names are unique")
-}
-
-// the bodies and the texts that several rows share.
-const (
-	bulkVIP         = `{"context":{"targetingKey":"u","tier":"vip"}}`
-	bulkScheduled   = `"key":"scheduled-over-flag","value":"new"`
-	bulkKeyMissing  = `"errorCode":"TARGETING_KEY_MISSING"`
-	bulkBoolEnabled = `{"flags":[{"key":"bool-flag","value":true`
-	bulkInvalidCtx  = `"errorCode":"INVALID_CONTEXT"`
-)
-
-// the revalidation markers of a bulkCase: the tag that the same request was answered with, strong or weak.
-const (
-	noRevalidation = ""
-	strongTag      = "{etag}"
-	weakTag        = "W/{etag}"
-)
-
-// bulkCase is one request of the bulk evaluation fixture table.
-type bulkCase struct {
-	// name is the row name, and the name of the fixture file.
-	name string
-	// body is the request body.
-	body string
-	// ifNoneMatch is the If-None-Match header of the request, or a revalidation marker: the request is then sent once
-	// without it, and the answer that is pinned is the one to the second request, with the tag of the first.
-	ifNoneMatch string
-	// wantBody is a text that the body contains, so a missing fixture fails the row instead of passing as an error.
-	wantBody string
-	// wantStatus is the status of the pinned answer.
-	wantStatus int
 }
 
 func bulkCases() []bulkCase {
@@ -542,37 +598,6 @@ func TestServer_BulkEvaluateFixtures(t *testing.T) {
 			fixture.Assert(t, fixturesFS, path.Join("answers", tt.name), got)
 		})
 	}
-}
-
-const (
-	// digestFrom is the size of a body from which a fixture keeps its length and SHA-256 instead of the bytes.
-	digestFrom = 4096
-	// staleTag is a tag of the form of the flag change endpoint that no answer has.
-	staleTag = `"1-0000000000000000000000000000000000000000"`
-	// staleConfigTag is a tag of the form of the configuration endpoint that no answer has.
-	staleConfigTag = `"cfg-0000000000000000"`
-	// oddKeysYAML is flags whose keys the JSON encoding escapes or writes as they are.
-	oddKeysYAML = "\"odd<&>flag\":\n  variations: {on: true}\n  defaultRule: {variation: on}\n" +
-		"\"caf\u00e9-\\u2028-flag\":\n  variations: {on: \"a<b&c\"}\n  defaultRule: {variation: on}\n" +
-		"\"\U0001F600-emoji\":\n  variations: {on: true}\n  defaultRule: {variation: on}\n" +
-		"\"\uff5e-high-bmp\":\n  variations: {on: true}\n  defaultRule: {variation: on}\n" +
-		"plain:\n  variations: {on: true, off: false}\n  defaultRule: {variation: off}\n  trackEvents: true\n"
-	enrichmentExtra = "evaluation:\n  environment: prod\n" +
-		"  contextEnrichment: {env: from-file, region: eu, \"a<b\": \"x&y\", nested: {n: [1, 2]}}\n"
-	enrichmentOnlyEnv = "evaluation:\n  environment: prod\n"
-	noSuchFlag        = "no-such-flag"
-	boolFlag          = "bool-flag"
-	heldWeak          = "weak"
-	heldTagList       = "list"
-)
-
-// readCase is a relay with flags, and the headers of the client that reads them.
-type readCase struct {
-	build   func(tb testing.TB) *v2
-	headers http.Header
-	name    string
-	// first, second and unknown are the names of flags of the flag set (and one it does not hold) for the lists.
-	first, second, unknown string
 }
 
 func readCases() []readCase {
@@ -715,19 +740,6 @@ func renderRead(status int, header http.Header, body []byte) string {
 	return out.String()
 }
 
-// readRequest is one request of a scenario: the endpoint, the body, and which tag the request holds.
-type readRequest struct {
-	name   string
-	method string
-	path   string
-	body   string
-	// holds is "" for no If-None-Match, "current" for the tag that the same request got, or the value itself.
-	holds string
-	// wantStatus is the status of the answer: 304 for a tag that is the current one (or *), a full answer for any
-	// other value of If-None-Match, a refusal for a body that is not JSON.
-	wantStatus int
-}
-
 func readRequests(scenario *readCase) []readRequest {
 	list := fmt.Sprintf(`{"flags":[%q]}`, scenario.first)
 	messy := fmt.Sprintf(`{"flags":[%q,%q,%q,%q]}`, scenario.unknown, scenario.second, scenario.first, scenario.first)
@@ -827,18 +839,6 @@ func TestE2E_ReadAnswersAreByteIdentical(t *testing.T) {
 			fixture.Assert(t, fixturesFS, path.Join("reads", scenario.name), doc.String())
 		})
 	}
-}
-
-// readAnswer is what a client got: the body of an answer and its tag.
-type readAnswer struct {
-	body string
-	tag  string
-}
-
-// readLog is what a client got: its answers, and what failed.
-type readLog struct {
-	answers  []readAnswer
-	failures []string
 }
 
 // readOnce is one request of a client: its answer, or what failed. A request that the end of ctx cut short is neither.

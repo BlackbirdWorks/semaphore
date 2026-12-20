@@ -41,6 +41,25 @@ type ruleStore struct {
 	closes atomic.Int32
 }
 
+// ruleBinder binds every definition of the connection to one ruleStore and records the rule of each.
+type ruleBinder struct {
+	store *ruleStore
+	binds atomic.Int32
+}
+
+// flipRig is a view of two lookup segments on one connection, the store holding neither: the segment "lenient" starts
+// with the rule notMember and a reload flips it, the neighbour "strict" says unknown all along.
+type flipRig struct {
+	builder *flagruntime.Builder
+	binder  *ruleBinder
+	current atomic.Pointer[segmentruntime.View]
+	// began and done count the reloads that started and that finished (Build, Commit and the new view published).
+	began, done atomic.Int64
+	// total is the evaluations started; violations the answers that were wrong or failed; moved the answers of the
+	// neighbour that were not Unknown.
+	total, violations, moved atomic.Int64
+}
+
 // Close counts the call; a store that is closed while the runtime still serves it is a defect of the runtime.
 func (s *ruleStore) Close() error {
 	s.closes.Add(1)
@@ -72,12 +91,6 @@ func (s *ruleStore) Contains(_ context.Context, lookups []segment.Lookup) error 
 	}
 
 	return nil
-}
-
-// ruleBinder binds every definition of the connection to one ruleStore and records the rule of each.
-type ruleBinder struct {
-	store *ruleStore
-	binds atomic.Int32
 }
 
 func (b *ruleBinder) Bind(_ string, defs []segmentruntime.BoundDefinition) (*segmentruntime.Binding, error) {
@@ -226,19 +239,6 @@ func TestReloadOfMissingKeyAnswersByTheNewRule(t *testing.T) {
 			assert.Equal(t, tt.wantCalls[2], store.calls.Load(), "after the reload")
 		})
 	}
-}
-
-// flipRig is a view of two lookup segments on one connection, the store holding neither: the segment "lenient" starts
-// with the rule notMember and a reload flips it, the neighbour "strict" says unknown all along.
-type flipRig struct {
-	builder *flagruntime.Builder
-	binder  *ruleBinder
-	current atomic.Pointer[segmentruntime.View]
-	// began and done count the reloads that started and that finished (Build, Commit and the new view published).
-	began, done atomic.Int64
-	// total is the evaluations started; violations the answers that were wrong or failed; moved the answers of the
-	// neighbour that were not Unknown.
-	total, violations, moved atomic.Int64
 }
 
 // flipRule is the rule of a generation: 0 is lenient, 1 strict, 2 lenient, and so on.

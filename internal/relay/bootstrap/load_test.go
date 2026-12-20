@@ -14,6 +14,21 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
+// oneConn is a file with one connection, a, that a source can name.
+const pathFlagSetsJitter = "flagSets.jitter"
+
+const oneConn = "version: 2\nconnections: {a: {type: s3, region: r, bucket: b}}\n"
+
+const control = "version: 2\nconnections:\n  control: {type: s3, bucket: acme-control, region: us-east-1}\n"
+
+type parseErrorCase struct {
+	wantErr  error
+	name     string
+	doc      string
+	wantPath string
+	wantLine int
+}
+
 // runRequestLimitDocs parses every document and checks that the connection takes the request limit want.
 func runRequestLimitDocs(t *testing.T, docs map[string]string, connName string, want float64) {
 	t.Helper()
@@ -44,21 +59,6 @@ func encodedForms(t *testing.T, cfg *bootstrap.Config, connName, kind string) ma
 		kind + " as json": string(asJSON), kind + " as yaml": string(asYAML),
 		fmtPlus: fmt.Sprintf(fmtPlus, cfg.Connections[connName]),
 	}
-}
-
-// oneConn is a file with one connection, a, that a source can name.
-const pathFlagSetsJitter = "flagSets.jitter"
-
-const oneConn = "version: 2\nconnections: {a: {type: s3, region: r, bucket: b}}\n"
-
-const control = "version: 2\nconnections:\n  control: {type: s3, bucket: acme-control, region: us-east-1}\n"
-
-type parseErrorCase struct {
-	wantErr  error
-	name     string
-	doc      string
-	wantPath string
-	wantLine int
 }
 
 func runParseErrors(t *testing.T, tests []parseErrorCase) {

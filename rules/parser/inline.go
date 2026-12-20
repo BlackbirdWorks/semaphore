@@ -12,6 +12,12 @@ import (
 // inlined.
 var ErrInlineRefused = errors.New("the segment cannot be inlined")
 
+// inlineSpan is the text that replaces the runes start to stop (both included) of the rule.
+type inlineSpan struct {
+	text        string
+	start, stop int
+}
+
 // InlineSegments returns the rule with each segment("name") term replaced by the term that the replace function
 // gives for the segment: it is called with the name and the text of the attribute of the term, and returns the text of
 // a query that holds in the same cases (the membership test of the segment written as an ordinary comparison). The
@@ -64,12 +70,6 @@ func InlineSegments(rule string, replace func(name, attribute string) (string, e
 	_, _ = out.WriteString(string(runes[last:]))
 
 	return out.String(), nil
-}
-
-// inlineSpan is the text that replaces the runes start to stop (both included) of the rule.
-type inlineSpan struct {
-	text        string
-	start, stop int
 }
 
 func collectSegmentSpans(

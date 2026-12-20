@@ -18,6 +18,21 @@ const (
 
 const directDoc = control + "flagSets:\n  sources:\n    - {connection: control, prefix: flagsets/}\n"
 
+const (
+	pathPollInterval = "flagSets.pollInterval"
+	boundsFile       = "version: 2\nconnections:\n  disk: {type: file, path: /srv/control}\n"
+	boundsS3         = "version: 2\nconnections:\n  s3c: {type: s3, region: r, bucket: b}\n"
+)
+
+const (
+	pathFirstSource = "flags.sources[0]"
+	nameUnknownKey  = "an unknown key"
+	nameNeither     = "neither"
+	connControl     = "control"
+)
+
+const plainDoc = control + "flags:\n  sources:\n    - {connection: " + connControl + ", prefix: flags/}\n"
+
 func TestFlagSets_Errors(t *testing.T) {
 	t.Parallel()
 
@@ -118,12 +133,6 @@ func TestFlagSets_Valid(t *testing.T) {
 		})
 	}
 }
-
-const (
-	pathPollInterval = "flagSets.pollInterval"
-	boundsFile       = "version: 2\nconnections:\n  disk: {type: file, path: /srv/control}\n"
-	boundsS3         = "version: 2\nconnections:\n  s3c: {type: s3, region: r, bucket: b}\n"
-)
 
 func boundsSets(settings string) string {
 	return "flagSets:\n  sources: [{connection: disk}]\n" + settings
@@ -247,15 +256,6 @@ func TestSkipRelayChecksLeavesOnlyThePollingBounds(t *testing.T) {
 	_, err = bootstrap.Parse([]byte("version: 2\nconnections:\n  s3c: {type: s3, bucket: b}\n"), nil, opts)
 	require.ErrorIs(t, err, bootstrap.ErrMissingValue)
 }
-
-const (
-	pathFirstSource = "flags.sources[0]"
-	nameUnknownKey  = "an unknown key"
-	nameNeither     = "neither"
-	connControl     = "control"
-)
-
-const plainDoc = control + "flags:\n  sources:\n    - {connection: " + connControl + ", prefix: flags/}\n"
 
 func TestFlags_Errors(t *testing.T) {
 	t.Parallel()

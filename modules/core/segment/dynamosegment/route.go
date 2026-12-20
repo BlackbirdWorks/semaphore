@@ -9,6 +9,13 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
+// routing keeps what each client of one call returned, so that the health of each is recorded after the call: only
+// what the client itself did counts (transport and service errors), never the data of an item it answered.
+type routing struct {
+	plain, fast         fetched
+	sentPlain, sentFast bool
+}
+
 // keysOf is the distinct keys of the slots, sorted.
 func keysOf(slots []slot) []itemKey {
 	distinct := make(map[itemKey]struct{}, len(slots))
@@ -151,13 +158,6 @@ func (p *Provider) fetchRouted(ctx, callCtx context.Context, slots []slot, obs *
 	merged.merge(&fastRes)
 
 	return merged, route
-}
-
-// routing keeps what each client of one call returned, so that the health of each is recorded after the call: only
-// what the client itself did counts (transport and service errors), never the data of an item it answered.
-type routing struct {
-	plain, fast         fetched
-	sentPlain, sentFast bool
 }
 
 // attribute records the outcome of the call for each client that it used: a failure of the cluster says nothing of

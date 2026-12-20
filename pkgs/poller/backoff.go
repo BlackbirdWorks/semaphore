@@ -9,11 +9,11 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jitter"
 )
 
-// ErrBackoff is returned by [Run] and [Backoff.Validate] for a [Backoff] that cannot be run.
-var ErrBackoff = errors.New("poller: invalid backoff")
-
 // DefaultFactor is the growth of a [Backoff] with a zero Factor.
 const DefaultFactor = 2
+
+// ErrBackoff is returned by [Run] and [Backoff.Validate] for a [Backoff] that cannot be run.
+var ErrBackoff = errors.New("poller: invalid backoff")
 
 // Backoff is the wait after failures in a row: Base for the first, growing by Factor for each next one, up to Max.
 // The zero value is valid and never waits (Base 0). Factor 0 means [DefaultFactor]; any other Factor must be finite and

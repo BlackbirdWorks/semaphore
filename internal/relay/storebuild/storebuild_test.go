@@ -40,19 +40,32 @@ const (
 	flagFileKey  = "flags/a.yaml"
 )
 
+const caBundleKey = "tls.caBundleFile"
+
+// The names of the rows that the failure tests of several kinds have in common.
+const (
+	rowSecretUnset      = "a variable that is not set"
+	rowBundleUnreadable = "a bundle that cannot be read"
+)
+
 var errNoFile = errors.New("file does not exist")
 
 // envMap is an injected environment.
 type envMap map[string]string
+
+// fileMap is an injected file system.
+type fileMap map[string]string
+
+type countingRT struct {
+	next  http.RoundTripper
+	calls atomic.Int32
+}
 
 func (e envMap) lookup(name string) (string, bool) {
 	v, ok := e[name]
 
 	return v, ok
 }
-
-// fileMap is an injected file system.
-type fileMap map[string]string
 
 func (f fileMap) read(name string) ([]byte, error) {
 	if content, ok := f[name]; ok {
@@ -112,14 +125,6 @@ func TestHTTPConnection_StoreConfig(t *testing.T) {
 		MaxRedirects: 5,
 	}, got)
 }
-
-const caBundleKey = "tls.caBundleFile"
-
-// The names of the rows that the failure tests of several kinds have in common.
-const (
-	rowSecretUnset      = "a variable that is not set"
-	rowBundleUnreadable = "a bundle that cannot be read"
-)
 
 func TestHTTPConnection_StoreConfigFailures(t *testing.T) {
 	t.Parallel()
@@ -375,11 +380,6 @@ func TestConfigMap_WithRoundTripper(t *testing.T) {
 	_, err = plain.Get(t.Context(), objectstore.GetRequest{Key: flagFileKey, Limit: 1 << 20})
 	require.Error(t, err, "its own transport has no host kube.test")
 	assert.Len(t, network.Requests(), 1, "the nil transport did not reach the network")
-}
-
-type countingRT struct {
-	next  http.RoundTripper
-	calls atomic.Int32
 }
 
 func (c *countingRT) RoundTrip(req *http.Request) (*http.Response, error) {

@@ -12,6 +12,11 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
 )
 
+// Cmd is the kong command group that generates Semaphore related files.
+type Cmd struct {
+	Manifest manifest.Cmd `cmd:"" help:"${helpGenerateManifest}"`
+}
+
 // HelpVars returns the kong interpolation variables used by [Cmd] and its subcommands.
 func HelpVars() kong.Vars {
 	vars := manifest.HelpVars()
@@ -20,11 +25,6 @@ func HelpVars() kong.Vars {
 	})
 
 	return vars
-}
-
-// Cmd is the kong command group that generates Semaphore related files.
-type Cmd struct {
-	Manifest manifest.Cmd `cmd:"" help:"${helpGenerateManifest}"`
 }
 
 // Run parses args against [Cmd] and executes the selected subcommand with injected output streams.

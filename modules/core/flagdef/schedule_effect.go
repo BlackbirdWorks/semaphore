@@ -1,6 +1,8 @@
 package flagdef
 
-import "time"
+import (
+	"time"
+)
 
 // DependsOnDate reports whether the way the flag evaluates changes with the date: it has scheduled steps or an
 // experimentation window. A progressive rollout also moves with the date, but continuously, with no step to announce.

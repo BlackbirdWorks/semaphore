@@ -20,6 +20,18 @@ const (
 	xEqAB      = `x eq "a  b"`
 )
 
+const (
+	x2AndY     = `x < 2 and ( y > 4 or z == true )`
+	xAEqOneAnd = `x.a eq 1 and x.b.c eq 2`
+	xAEqOneOr  = `x.a eq 1 or x.b.c eq 2`
+)
+
+const dottedName = "x.y"
+
+var errSomeRandomError = errors.New("some random error")
+
+type panickingStringer struct{}
+
 func TestIssue41RuleValidator(t *testing.T) {
 	t.Parallel()
 
@@ -201,12 +213,6 @@ func TestEvaluate(t *testing.T) {
 		})
 	}
 }
-
-const (
-	x2AndY     = `x < 2 and ( y > 4 or z == true )`
-	xAEqOneAnd = `x.a eq 1 and x.b.c eq 2`
-	xAEqOneOr  = `x.a eq 1 or x.b.c eq 2`
-)
 
 func TestNestedObject(t *testing.T) {
 	t.Parallel()
@@ -537,10 +543,6 @@ func TestLogicalExpWithAndWithExtraSpaces(t *testing.T) {
 	}
 }
 
-const dottedName = "x.y"
-
-var errSomeRandomError = errors.New("some random error")
-
 func TestNestedError(t *testing.T) {
 	t.Parallel()
 
@@ -607,8 +609,6 @@ func TestNestedError(t *testing.T) {
 		})
 	}
 }
-
-type panickingStringer struct{}
 
 func (panickingStringer) String() string { panic("wait what") }
 

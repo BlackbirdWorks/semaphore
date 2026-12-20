@@ -19,23 +19,6 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
-// Errors of the exporter. A record that cannot be exported fails with [usagefold.ErrUnsupportedEvent] or
-// [usagefold.ErrBadRecord], wrapped with the prefix "mongoexporter: ". The classes of a failure of the server are
-// [store.ErrUnavailable] and [store.ErrReplied].
-var (
-	// ErrClosed is returned by an export after Close.
-	ErrClosed = errors.New("mongoexporter: closed")
-	// ErrWrite is wrapped around the failure of the bulk writes of a flush.
-	ErrWrite = errors.New("mongoexporter: write failed")
-	// ErrUnacknowledged is the failure of a write concern that does not acknowledge writes (w=0): the driver answers
-	// a bulk that the server refused with no error then, so counts would be reported as stored that are not. The
-	// relay refuses such a URI when it makes the client; the database refuses an unacknowledged bulk result too.
-	ErrUnacknowledged = errors.New("mongoexporter: the write concern is unacknowledged (w=0)")
-	// ErrCloseTimeout is returned by Close when the client did not disconnect within [Exporter.CloseTimeout]; the
-	// driver ends the disconnect by itself later.
-	ErrCloseTimeout = errors.New("mongoexporter: the disconnect of the client took too long")
-)
-
 // The error codes of the server that the exporter tells apart in a write error of one operation.
 const (
 	// duplicateKey (E11000): two relays upsert the same new key at once and the loser gets this although the document
@@ -54,6 +37,23 @@ const (
 const ensureEvery = time.Hour
 
 const componentExporter = "exporter"
+
+// Errors of the exporter. A record that cannot be exported fails with [usagefold.ErrUnsupportedEvent] or
+// [usagefold.ErrBadRecord], wrapped with the prefix "mongoexporter: ". The classes of a failure of the server are
+// [store.ErrUnavailable] and [store.ErrReplied].
+var (
+	// ErrClosed is returned by an export after Close.
+	ErrClosed = errors.New("mongoexporter: closed")
+	// ErrWrite is wrapped around the failure of the bulk writes of a flush.
+	ErrWrite = errors.New("mongoexporter: write failed")
+	// ErrUnacknowledged is the failure of a write concern that does not acknowledge writes (w=0): the driver answers
+	// a bulk that the server refused with no error then, so counts would be reported as stored that are not. The
+	// relay refuses such a URI when it makes the client; the database refuses an unacknowledged bulk result too.
+	ErrUnacknowledged = errors.New("mongoexporter: the write concern is unacknowledged (w=0)")
+	// ErrCloseTimeout is returned by Close when the client did not disconnect within [Exporter.CloseTimeout]; the
+	// driver ends the disconnect by itself later.
+	ErrCloseTimeout = errors.New("mongoexporter: the disconnect of the client took too long")
+)
 
 // Exporter writes usage records to MongoDB. See the package documentation. Build it as a literal; it must not be
 // copied after its first use.
@@ -85,6 +85,22 @@ type Exporter struct {
 	mu           sync.Mutex
 	closed       bool
 	skipping     bool
+}
+
+// drops counts the operations that the server refused for a reason that never changes, and the code of the first.
+type drops struct {
+	count, code int
+}
+
+// refusedAllError is the failure of a bulk whose operations the server all refused for good; code is the first code.
+type refusedAllError struct {
+	code int
+}
+
+// indexChange is a helper index whose state changed: class is nil when it is made again.
+type indexChange struct {
+	class error
+	role  string
 }
 
 // IsBulk reports true: the records are written once for each flush.
@@ -196,11 +212,6 @@ func (e *Exporter) forgetIndexes() {
 	e.mu.Unlock()
 }
 
-// drops counts the operations that the server refused for a reason that never changes, and the code of the first.
-type drops struct {
-	count, code int
-}
-
 func (d *drops) add(code int) {
 	if d.count == 0 {
 		d.code = code
@@ -292,11 +303,6 @@ func run(ctx context.Context, database Database, collection string, ops []mongo.
 	}
 
 	return nil
-}
-
-// refusedAllError is the failure of a bulk whose operations the server all refused for good; code is the first code.
-type refusedAllError struct {
-	code int
 }
 
 func (refusedAllError) Error() string {
@@ -416,12 +422,6 @@ func (e *Exporter) ensureIndexes(ctx context.Context, database Database, names c
 	}
 
 	return nil
-}
-
-// indexChange is a helper index whose state changed: class is nil when it is made again.
-type indexChange struct {
-	class error
-	role  string
 }
 
 func logIndex(ctx context.Context, change indexChange) {

@@ -25,10 +25,6 @@ const (
 	MaxInitProbes = redisproto.MaxInitProbes
 )
 
-// Pipelining is how the valkey-go client sends the commands of a call. It only applies to a client that [Dial]
-// creates. The names are the ones of the relay proxy configuration.
-type Pipelining string
-
 const (
 	// PipeliningAlways (default) pipelines in the background even for a call that is alone on a connection. A
 	// connection that fails inside a batch keeps the replies already read (the others are Unknown), and a cancel of
@@ -64,15 +60,9 @@ const (
 // keys layout are one more DoMulti. A call that reaches more slots goes out in waves of this size.
 const MaxClusterConcurrency = 16
 
-// DefaultConnWriteTimeout is the ConnWriteTimeout that [Dial] sets when the option is zero: ten call timeouts (zero
-// call timeout means DefaultTimeout), at least one second and at most MaxConnWriteTimeout.
-func DefaultConnWriteTimeout(callTimeout time.Duration) time.Duration {
-	if callTimeout <= 0 {
-		callTimeout = DefaultTimeout
-	}
-
-	return min(max(callTimeout*connWriteTimeoutFactor, minDefaultConnWriteTimeout), MaxConnWriteTimeout)
-}
+// Pipelining is how the valkey-go client sends the commands of a call. It only applies to a client that [Dial]
+// creates. The names are the ones of the relay proxy configuration.
+type Pipelining string
 
 // Options configures a Provider. Pipelining, BlockingPipeline, Retry and ConnWriteTimeout configure the client that
 // [Dial] creates; [New] ignores them and does not check them.
@@ -145,6 +135,16 @@ type Options struct {
 	// Retry lets valkey-go send a read again after a network error. Default false: a retry runs behind the call
 	// timeout of the provider and sends the lookups twice.
 	Retry bool
+}
+
+// DefaultConnWriteTimeout is the ConnWriteTimeout that [Dial] sets when the option is zero: ten call timeouts (zero
+// call timeout means DefaultTimeout), at least one second and at most MaxConnWriteTimeout.
+func DefaultConnWriteTimeout(callTimeout time.Duration) time.Duration {
+	if callTimeout <= 0 {
+		callTimeout = DefaultTimeout
+	}
+
+	return min(max(callTimeout*connWriteTimeoutFactor, minDefaultConnWriteTimeout), MaxConnWriteTimeout)
 }
 
 func (o *Options) validate() error {

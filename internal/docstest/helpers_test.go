@@ -31,6 +31,13 @@ const (
 	markerOutput = "output"
 )
 
+const (
+	// pipeWait is how long Run waits for the output pipes after the context ended.
+	pipeWait   = 10 * time.Second
+	e2eTimeout = 5 * time.Minute
+	sentinel   = "@@docs-test-block@@"
+)
+
 // fence is a fenced code block of a Markdown page.
 type fence struct {
 	page   string
@@ -137,13 +144,6 @@ func heredocs(script, delimiter string) []string {
 
 	return out
 }
-
-const (
-	// pipeWait is how long Run waits for the output pipes after the context ended.
-	pipeWait   = 10 * time.Second
-	e2eTimeout = 5 * time.Minute
-	sentinel   = "@@docs-test-block@@"
-)
 
 // killRelay stops the relay process that the page started, if it wrote relay.pid.
 func killRelay(work string) {

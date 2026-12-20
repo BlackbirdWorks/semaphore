@@ -31,6 +31,12 @@ type settings struct {
 	retry       connection.Retry
 }
 
+// lockedBuffer is a log destination that the goroutines of a test can write.
+type lockedBuffer struct {
+	buf bytes.Buffer
+	mu  sync.Mutex
+}
+
 // factoryOn is a factory with one DynamoDB connection on the endpoint, signed with the planted credentials.
 func factoryOn(t *testing.T, endpoint string, set settings, opts ...connection.Option) *connection.Factory {
 	t.Helper()
@@ -87,12 +93,6 @@ func tracedFactory(t *testing.T, endpoint string, providers tracing.Providers) *
 	t.Helper()
 
 	return factoryOn(t, endpoint, settings{retry: connection.Retry{MaxAttempts: 1}}, connection.WithTracing(providers))
-}
-
-// lockedBuffer is a log destination that the goroutines of a test can write.
-type lockedBuffer struct {
-	buf bytes.Buffer
-	mu  sync.Mutex
 }
 
 func (l *lockedBuffer) Write(p []byte) (int, error) {

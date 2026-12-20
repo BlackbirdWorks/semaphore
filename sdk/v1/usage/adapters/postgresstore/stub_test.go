@@ -55,6 +55,17 @@ type stub struct {
 	closed  atomic.Int32
 }
 
+// stubRows replays rows and checks the type of every destination, as the driver does.
+type stubRows struct {
+	err    error
+	closed *atomic.Int32
+	rows   [][]any
+	pos    int
+}
+
+// testClock is a clock a test steps.
+type testClock struct{ nanos atomic.Int64 }
+
 func newStub(replies ...reply) *stub {
 	fake := &stub{replies: replies}
 
@@ -77,14 +88,6 @@ func newStub(replies ...reply) *stub {
 	}
 
 	return fake
-}
-
-// stubRows replays rows and checks the type of every destination, as the driver does.
-type stubRows struct {
-	err    error
-	closed *atomic.Int32
-	rows   [][]any
-	pos    int
 }
 
 func (r *stubRows) Close() { r.closed.Add(1) }
@@ -182,9 +185,6 @@ func show(arg any) string {
 
 	return fmt.Sprintf("%#v", arg)
 }
-
-// testClock is a clock a test steps.
-type testClock struct{ nanos atomic.Int64 }
 
 func newClock(at time.Time) *testClock {
 	c := &testClock{}

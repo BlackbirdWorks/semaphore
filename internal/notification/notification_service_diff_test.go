@@ -16,6 +16,12 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
+// recordingNotifier keeps the differences that it is told about.
+type recordingNotifier struct {
+	got []notifier.DiffCache
+	mu  sync.Mutex
+}
+
 func TestDispatcher_Notify_Difference(t *testing.T) {
 	t.Parallel()
 
@@ -102,12 +108,6 @@ func TestDispatcher_Notify_Difference(t *testing.T) {
 			assert.Equal(t, []notifier.DiffCache{tt.want}, rec.diffs())
 		})
 	}
-}
-
-// recordingNotifier keeps the differences that it is told about.
-type recordingNotifier struct {
-	got []notifier.DiffCache
-	mu  sync.Mutex
 }
 
 func (r *recordingNotifier) Notify(_ context.Context, diff notifier.DiffCache) error {

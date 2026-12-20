@@ -42,6 +42,74 @@ const nestedMetadataFlags = `f:
   metadata: {team: payments, revision: 3, experimental: false, labels: {a: 1}, owners: [x, y], none: null}
 `
 
+// reasonStatic is the reason of the evaluations of the stub.
+const reasonStatic = "STATIC"
+
+const (
+	betaFlag   = "beta"
+	statusKey  = "semaphore_segmentStatus"
+	storeError = "STORE_ERROR"
+)
+
+const segmentFlags = `
+beta:
+  variations:
+    on: true
+    off: false
+  targeting:
+    - name: members
+      query: targetingKey in segment("beta")
+      variation: on
+  defaultRule:
+    variation: off
+own:
+  variations:
+    on: true
+    off: false
+  metadata:
+    semaphore_segmentStatus: its-own
+  defaultRule:
+    variation: on
+plain:
+  variations:
+    on: true
+    off: false
+  defaultRule:
+    variation: on
+`
+
+var errSegmentStoreDown = errors.New("the store is down")
+
+// spanStubFlagSet keeps the span that the context of an evaluation carries.
+type spanStubFlagSet struct {
+	service.FlagSet
+
+	spans chan trace.SpanContext
+}
+
+// formattedValue counts how many times it is formatted for the span attribute.
+type formattedValue struct {
+	// Label is the one field that the answer encodes: a value with no exported field cannot be encoded.
+	Label     string `json:"label"`
+	formatted atomic.Int64
+}
+
+// valueFlagSet answers every evaluation with the same value.
+type valueFlagSet struct {
+	service.FlagSet
+
+	value *formattedValue
+}
+
+type reasonStubFlagSet struct {
+	service.FlagSet
+
+	reason    flagdef.ResolutionReason
+	errorCode flagdef.ErrorCode
+}
+
+type downSegmentProvider struct{ segment.NoCapabilities }
+
 // The pinned document types every metadata entry as a boolean, a string or a number: the entries that hold an object,
 // a list or null are not sent, in a single and in a bulk evaluation, and the metadata of the flag keeps them.
 func TestEvaluationMetadataHoldsOnlyWhatTheDocumentAllows(t *testing.T) {
@@ -103,16 +171,6 @@ func TestEvaluationMetadataHoldsOnlyWhatTheDocumentAllows(t *testing.T) {
 	require.NoError(t, err)
 	assert.Contains(t, flags["f"].GetMetadata(), "labels", "the metadata of the flag is not changed")
 	assert.Contains(t, flags["f"].GetMetadata(), "owners")
-}
-
-// reasonStatic is the reason of the evaluations of the stub.
-const reasonStatic = "STATIC"
-
-// spanStubFlagSet keeps the span that the context of an evaluation carries.
-type spanStubFlagSet struct {
-	service.FlagSet
-
-	spans chan trace.SpanContext
 }
 
 func (s *spanStubFlagSet) RawVariation(
@@ -188,24 +246,10 @@ func (*spanStubFlagSet) Capabilities() service.FlagSetCapabilities {
 	return service.FlagSetCapabilities{}
 }
 
-// formattedValue counts how many times it is formatted for the span attribute.
-type formattedValue struct {
-	// Label is the one field that the answer encodes: a value with no exported field cannot be encoded.
-	Label     string `json:"label"`
-	formatted atomic.Int64
-}
-
 func (v *formattedValue) String() string {
 	v.formatted.Add(1)
 
 	return "formatted-value"
-}
-
-// valueFlagSet answers every evaluation with the same value.
-type valueFlagSet struct {
-	service.FlagSet
-
-	value *formattedValue
 }
 
 func (s *valueFlagSet) RawVariation(
@@ -293,13 +337,6 @@ func TestEvaluate_SpanHasNoValueAttribute(t *testing.T) {
 // Capabilities states that the stub has no optional behaviour, whatever the flag set it wraps has.
 func (*valueFlagSet) Capabilities() service.FlagSetCapabilities {
 	return service.FlagSetCapabilities{}
-}
-
-type reasonStubFlagSet struct {
-	service.FlagSet
-
-	reason    flagdef.ResolutionReason
-	errorCode flagdef.ErrorCode
 }
 
 func (s *reasonStubFlagSet) RawVariation(
@@ -519,43 +556,6 @@ func Test_OFREPReasonMapping_AllEngineReasons(t *testing.T) {
 func (*reasonStubFlagSet) Capabilities() service.FlagSetCapabilities {
 	return service.FlagSetCapabilities{}
 }
-
-const (
-	betaFlag   = "beta"
-	statusKey  = "semaphore_segmentStatus"
-	storeError = "STORE_ERROR"
-)
-
-const segmentFlags = `
-beta:
-  variations:
-    on: true
-    off: false
-  targeting:
-    - name: members
-      query: targetingKey in segment("beta")
-      variation: on
-  defaultRule:
-    variation: off
-own:
-  variations:
-    on: true
-    off: false
-  metadata:
-    semaphore_segmentStatus: its-own
-  defaultRule:
-    variation: on
-plain:
-  variations:
-    on: true
-    off: false
-  defaultRule:
-    variation: on
-`
-
-var errSegmentStoreDown = errors.New("the store is down")
-
-type downSegmentProvider struct{ segment.NoCapabilities }
 
 func (downSegmentProvider) Contains(context.Context, []segment.Lookup) error {
 	return errSegmentStoreDown

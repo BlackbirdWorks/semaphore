@@ -1,6 +1,8 @@
 package model
 
-import "time"
+import (
+	"time"
+)
 
 // FlagSourceInfo is the state of the flag sources: the relay reads flag set files and computes what it serves.
 type FlagSourceInfo struct {

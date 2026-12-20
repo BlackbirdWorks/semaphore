@@ -29,6 +29,12 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
+const (
+	anonBound = 5 * time.Second
+	setA      = "a"
+	setB      = "b"
+)
+
 var errErrorWebsocketConnection = errors.New("error websocket connection")
 
 // mockConn is a websocket client that counts what it is sent. A write waits for its gate when there is one.
@@ -41,6 +47,47 @@ type mockConn struct {
 	writes       atomic.Int64
 	closes       atomic.Int64
 	closeOnce    sync.Once
+}
+
+// liveConn is a websocket connection of a real upgrade: the service writes to the server side, the test reads the
+// client side.
+type liveConn struct {
+	server *websocket.Conn
+	client *websocket.Conn
+	mu     sync.Mutex
+}
+
+// blockedCloseConn is a client whose transport blocks: its write waits for writeGate and its Close for closeGate.
+type blockedCloseConn struct {
+	// entered tells the test that a write began.
+	entered      chan<- struct{}
+	writeGate    <-chan struct{}
+	closeGate    <-chan struct{}
+	closeEntered chan<- struct{}
+	closes       atomic.Int64
+	// started is set when a write began.
+	started atomic.Bool
+}
+
+// budgetConn is a client of a group that shares a budget of stalls: a write that takes a unit of the budget does not
+// read until the test ends the deadline (expire), then fails with a timeout; the others take their messages at once.
+type budgetConn struct {
+	budget *atomic.Int64
+	expire <-chan struct{}
+	// stalled is told when a write starts to stall.
+	stalled chan<- struct{}
+	writes  atomic.Int64
+	closed  atomic.Int64
+}
+
+// flagsetServerConn is the relay side of a real websocket connection.
+type flagsetServerConn struct{ conn *websocket.Conn }
+
+// closableConn counts what a websocket connection is told and whether it is closed.
+type closableConn struct {
+	mu     sync.Mutex
+	writes int
+	closed int
 }
 
 func newMockConn() *mockConn {
@@ -113,14 +160,6 @@ func closeBounded(tb testing.TB, svc *stream.WebsocketBroker, release func()) {
 		release()
 		require.FailNow(tb, "the service did not close within the bound")
 	}
-}
-
-// liveConn is a websocket connection of a real upgrade: the service writes to the server side, the test reads the
-// client side.
-type liveConn struct {
-	server *websocket.Conn
-	client *websocket.Conn
-	mu     sync.Mutex
 }
 
 func (c *liveConn) WritePrepared(msg *websocket.PreparedMessage, timeout time.Duration) error {
@@ -477,18 +516,6 @@ func TestBroadcastFlagChangesDeadLock(t *testing.T) {
 	assert.Equal(t, uint64(1), svc.Stats().WriteErrors)
 }
 
-// blockedCloseConn is a client whose transport blocks: its write waits for writeGate and its Close for closeGate.
-type blockedCloseConn struct {
-	// entered tells the test that a write began.
-	entered      chan<- struct{}
-	writeGate    <-chan struct{}
-	closeGate    <-chan struct{}
-	closeEntered chan<- struct{}
-	closes       atomic.Int64
-	// started is set when a write began.
-	started atomic.Bool
-}
-
 func (c *blockedCloseConn) WritePrepared(*websocket.PreparedMessage, time.Duration) error {
 	c.started.Store(true)
 
@@ -631,17 +658,6 @@ func TestWebsocketQueueFullCloseNeverBlocksTheBroadcast(t *testing.T) {
 	}
 }
 
-// budgetConn is a client of a group that shares a budget of stalls: a write that takes a unit of the budget does not
-// read until the test ends the deadline (expire), then fails with a timeout; the others take their messages at once.
-type budgetConn struct {
-	budget *atomic.Int64
-	expire <-chan struct{}
-	// stalled is told when a write starts to stall.
-	stalled chan<- struct{}
-	writes  atomic.Int64
-	closed  atomic.Int64
-}
-
 func (c *budgetConn) WritePrepared(*websocket.PreparedMessage, time.Duration) error {
 	for {
 		left := c.budget.Load()
@@ -753,9 +769,6 @@ func TestWebsocketFlagsetCapKeepsFlagsetsApart(t *testing.T) {
 	assert.Equal(t, int64(2*waiting), took)
 	assert.Equal(t, int64(capped), closed)
 }
-
-// flagsetServerConn is the relay side of a real websocket connection.
-type flagsetServerConn struct{ conn *websocket.Conn }
 
 func (c flagsetServerConn) WritePrepared(msg *websocket.PreparedMessage, _ time.Duration) error {
 	err := c.conn.WritePreparedMessage(msg)
@@ -905,12 +918,6 @@ func TestWebsocketFlagsetsHammer(t *testing.T) {
 	assert.Zero(t, svc.Connections())
 }
 
-const (
-	anonBound = 5 * time.Second
-	setA      = "a"
-	setB      = "b"
-)
-
 // budget is the time one wait of a test may take: a context of the test that ends after anonBound. Each wait makes its
 // own budget, so that no wait takes the time another one left; the wait itself ends on its signal.
 func budget(tb testing.TB) context.Context {
@@ -920,13 +927,6 @@ func budget(tb testing.TB) context.Context {
 	tb.Cleanup(cancel)
 
 	return ctx
-}
-
-// closableConn counts what a websocket connection is told and whether it is closed.
-type closableConn struct {
-	mu     sync.Mutex
-	writes int
-	closed int
 }
 
 func (c *closableConn) WritePrepared(*websocket.PreparedMessage, time.Duration) error {

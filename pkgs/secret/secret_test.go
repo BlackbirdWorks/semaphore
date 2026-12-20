@@ -19,16 +19,6 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/secret"
 )
 
-// canary is the value that no output may hold; it is kept in base64 so that no scanner reads it as a secret.
-func canary() string {
-	out, err := base64.StdEncoding.DecodeString("Q0FOQVJZLXNFY1JlVC05ZjNh")
-	if err != nil {
-		panic(err)
-	}
-
-	return string(out)
-}
-
 type inner struct {
 	S secret.Secret `json:"s" yaml:"s"`
 }
@@ -40,6 +30,16 @@ type nested struct {
 	Inner   inner                               `json:"inner"   yaml:"inner"`
 	Plain   secret.Secret                       `json:"plain"   yaml:"plain"`
 	Lower   secret.Sealed[string, secret.Lower] `json:"lower"   yaml:"lower"`
+}
+
+// canary is the value that no output may hold; it is kept in base64 so that no scanner reads it as a secret.
+func canary() string {
+	out, err := base64.StdEncoding.DecodeString("Q0FOQVJZLXNFY1JlVC05ZjNh")
+	if err != nil {
+		panic(err)
+	}
+
+	return string(out)
 }
 
 func populated(value secret.Secret) nested {

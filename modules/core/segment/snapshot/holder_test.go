@@ -17,6 +17,43 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/snapshot"
 )
 
+// how a holder learns that a segment is missing.
+const (
+	byVersion = "version"
+	byMembers = "members"
+)
+
+// deaf is a source that ignores its context, even after it ended.
+type deaf struct {
+	cancel context.CancelFunc
+}
+
+// repeats is a source that emits every member several times, as SSCAN may.
+type repeats struct{ members []string }
+
+// reportsMissing is a source whose Version says that the segment does not exist while gone is set.
+type reportsMissing struct {
+	inner *segmenttest.MemorySource
+	gone  *atomic.Bool
+}
+
+// unversioned is a source with no version: Version says so.
+type unversioned struct{ inner *segmenttest.MemorySource }
+
+// emptyToken reports a segment missing while gone is set, and a version that is the valid empty token otherwise.
+type emptyToken struct {
+	inner *segmenttest.MemorySource
+	gone  *atomic.Bool
+}
+
+// switchable serves a set, and from the moment trip is set its stream ends the context and then reports the segment
+// missing, as a source that ignores its context would.
+type switchable struct {
+	cancel  context.CancelFunc
+	trip    *atomic.Bool
+	version *atomic.Int64
+}
+
 func loaded(t *testing.T, members ...string) (*snapshot.Holder, *segmenttest.MemorySource) {
 	t.Helper()
 
@@ -135,11 +172,6 @@ func TestReadersSeeEitherSetNeverAGap(t *testing.T) {
 	assert.Equal(t, uint64(swaps+1), holder.Status().Pulls)
 }
 
-// deaf is a source that ignores its context, even after it ended.
-type deaf struct {
-	cancel context.CancelFunc
-}
-
 func (deaf) Version(context.Context, string) (string, error) { return "v1", nil }
 
 func (d deaf) Members(context.Context, string) iter.Seq2[string, error] {
@@ -217,9 +249,6 @@ func TestRefreshFailuresBeforeTheFirstPull(t *testing.T) {
 		})
 	}
 }
-
-// repeats is a source that emits every member several times, as SSCAN may.
-type repeats struct{ members []string }
 
 func (repeats) Version(context.Context, string) (string, error) { return "v1", nil }
 
@@ -299,12 +328,6 @@ func TestASourceThatIgnoresItsContextIsNotTrusted(t *testing.T) {
 
 	require.ErrorIs(t, holder.Refresh(ctx), context.Canceled)
 	assert.Equal(t, snapshot.Status{LastError: snapshot.ClassCanceled}, holder.Status())
-}
-
-// reportsMissing is a source whose Version says that the segment does not exist while gone is set.
-type reportsMissing struct {
-	inner *segmenttest.MemorySource
-	gone  *atomic.Bool
 }
 
 func (r reportsMissing) Version(ctx context.Context, name string) (string, error) {
@@ -431,12 +454,6 @@ func TestAPollThatWorksRestoresTheTrueStatus(t *testing.T) {
 	assert.Equal(t, segment.NotMember, holder.Lookup("a"))
 }
 
-// how a holder learns that a segment is missing.
-const (
-	byVersion = "version"
-	byMembers = "members"
-)
-
 func TestASegmentThatComesBackUnderTheSameTokenIsPulled(t *testing.T) {
 	t.Parallel()
 
@@ -508,9 +525,6 @@ func TestASegmentThatComesBackUnderTheSameTokenIsPulled(t *testing.T) {
 	}
 }
 
-// unversioned is a source with no version: Version says so.
-type unversioned struct{ inner *segmenttest.MemorySource }
-
 func (unversioned) Version(context.Context, string) (string, error) { return "", segment.ErrNoVersion }
 
 func (u unversioned) Members(ctx context.Context, name string) iter.Seq2[string, error] {
@@ -553,12 +567,6 @@ func TestWithoutAVersionEveryRefreshPulls(t *testing.T) {
 			assert.Equal(t, snapshot.ClassNone, holder.Status().LastError)
 		})
 	}
-}
-
-// emptyToken reports a segment missing while gone is set, and a version that is the valid empty token otherwise.
-type emptyToken struct {
-	inner *segmenttest.MemorySource
-	gone  *atomic.Bool
 }
 
 func (e emptyToken) Version(context.Context, string) (string, error) {
@@ -616,14 +624,6 @@ func TestAMissingVersionThenTheEmptyTokenIsPulled(t *testing.T) {
 			assert.Equal(t, 1, inner.Calls(segmenttest.OpMembers))
 		})
 	}
-}
-
-// switchable serves a set, and from the moment trip is set its stream ends the context and then reports the segment
-// missing, as a source that ignores its context would.
-type switchable struct {
-	cancel  context.CancelFunc
-	trip    *atomic.Bool
-	version *atomic.Int64
 }
 
 func (s switchable) Version(context.Context, string) (string, error) {

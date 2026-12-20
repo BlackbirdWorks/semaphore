@@ -23,12 +23,6 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
-var (
-	errTheSourceIsDown = errors.New("the source is down")
-	errCannotClose     = errors.New("cannot close")
-	errNo              = errors.New("no")
-)
-
 const persistedFlags = `test-flag:
   variations:
     A: true
@@ -37,19 +31,32 @@ const persistedFlags = `test-flag:
     variation: A
 `
 
+var (
+	errTheSourceIsDown = errors.New("the source is down")
+	errCannotClose     = errors.New("cannot close")
+	errNo              = errors.New("no")
+)
+
 // failingRetriever never retrieves anything.
 type failingRetriever struct{}
+
+// shutdownFailingRetriever retrieves flags but cannot be shut down.
+type shutdownFailingRetriever struct{ countingRetriever }
+
+// secretRetriever holds a credential in a field that a "%v" of the struct would print, and cannot be shut down.
+type secretRetriever struct{ Token string }
+
+type initFailingRetriever struct{ countingRetriever }
 
 func (failingRetriever) Retrieve(context.Context) ([]byte, error) {
 	return nil, errTheSourceIsDown
 }
 
-// shutdownFailingRetriever retrieves flags but cannot be shut down.
-type shutdownFailingRetriever struct{ countingRetriever }
-
 func (*shutdownFailingRetriever) Init(context.Context, *string) error { return nil }
-func (*shutdownFailingRetriever) Shutdown(context.Context) error      { return errCannotClose }
-func (*shutdownFailingRetriever) Status() retriever.Status            { return retriever.RetrieverReady }
+
+func (*shutdownFailingRetriever) Shutdown(context.Context) error { return errCannotClose }
+
+func (*shutdownFailingRetriever) Status() retriever.Status { return retriever.RetrieverReady }
 
 func newErrorManager(r retriever.Retriever, conf retrievermanager.ManagerConfig) *retrievermanager.Manager {
 	logger := slog.New(slog.DiscardHandler)
@@ -101,8 +108,14 @@ func TestManagerInit_FirstRetrieverError(t *testing.T) {
 			t.Parallel()
 
 			conf := retrievermanager.ManagerConfig{
-				FileFormat:              cmp.Or(tt.format, protocol.FormatYAML),
-				StartWithRetrieverError: tt.startAnyway,
+				FileFormat:                      cmp.Or(tt.format, protocol.FormatYAML),
+				StartWithRetrieverError:         tt.startAnyway,
+				Name:                            nil,
+				Ticker:                          nil,
+				PersistentFlagConfigurationFile: "",
+				PollingInterval:                 0,
+				DisableNotifierOnInit:           false,
+				EnablePollingJitter:             false,
 			}
 			if tt.withFile {
 				conf.PersistentFlagConfigurationFile = filepath.Join(t.TempDir(), "persist.yaml")
@@ -162,7 +175,14 @@ func TestManagerForceRefresh(t *testing.T) {
 
 			mgr := newErrorManager(
 				tt.retriever,
-				retrievermanager.ManagerConfig{FileFormat: protocol.FormatJSON, StartWithRetrieverError: true},
+				retrievermanager.ManagerConfig{FileFormat: protocol.FormatJSON, StartWithRetrieverError: true,
+					Name:                            nil,
+					Ticker:                          nil,
+					PersistentFlagConfigurationFile: "",
+					PollingInterval:                 0,
+					DisableNotifierOnInit:           false,
+					EnablePollingJitter:             false,
+				},
 			)
 
 			require.NoError(t, mgr.Init(context.Background()))
@@ -187,18 +207,26 @@ func TestManagerGetFlagsFromCacheWithoutManager(t *testing.T) {
 func TestManagerShutdownReportsTheRetrieversThatFail(t *testing.T) {
 	t.Parallel()
 
-	m := newErrorManager(&shutdownFailingRetriever{}, retrievermanager.ManagerConfig{FileFormat: protocol.FormatJSON})
-	require.NoError(t, m.Init(context.Background()))
-	assert.ErrorContains(t, m.Shutdown(context.Background()), "error while shutting down the retrievers")
+	mgr := newErrorManager(&shutdownFailingRetriever{}, retrievermanager.ManagerConfig{FileFormat: protocol.FormatJSON,
+		Name:                            nil,
+		Ticker:                          nil,
+		PersistentFlagConfigurationFile: "",
+		PollingInterval:                 0,
+		DisableNotifierOnInit:           false,
+		StartWithRetrieverError:         false,
+		EnablePollingJitter:             false,
+	})
+	require.NoError(t, mgr.Init(context.Background()))
+	assert.ErrorContains(t, mgr.Shutdown(context.Background()), "error while shutting down the retrievers")
 }
 
-// secretRetriever holds a credential in a field that a "%v" of the struct would print, and cannot be shut down.
-type secretRetriever struct{ Token string }
-
 func (secretRetriever) Retrieve(context.Context) ([]byte, error) { return []byte(singleFlagBody), nil }
-func (secretRetriever) Init(context.Context, *string) error      { return nil }
-func (secretRetriever) Shutdown(context.Context) error           { return errCannotClose }
-func (secretRetriever) Status() retriever.Status                 { return retriever.RetrieverReady }
+
+func (secretRetriever) Init(context.Context, *string) error { return nil }
+
+func (secretRetriever) Shutdown(context.Context) error { return errCannotClose }
+
+func (secretRetriever) Status() retriever.Status { return retriever.RetrieverReady }
 
 // TestManagerShutdownErrorNamesTheTypeNotTheValue: the error of a failed shutdown and the log of the manager never
 // carry the fields of the retriever that failed.
@@ -211,7 +239,15 @@ func TestManagerShutdownErrorNamesTheTypeNotTheValue(t *testing.T) {
 
 	logger := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	cacheManager := cache.New(notification.NewDispatcher([]notifier.Notifier{}), "", logger)
-	manager := retrievermanager.NewManager(retrievermanager.ManagerConfig{FileFormat: protocol.FormatJSON},
+	manager := retrievermanager.NewManager(retrievermanager.ManagerConfig{FileFormat: protocol.FormatJSON,
+		Name:                            nil,
+		Ticker:                          nil,
+		PersistentFlagConfigurationFile: "",
+		PollingInterval:                 0,
+		DisableNotifierOnInit:           false,
+		StartWithRetrieverError:         false,
+		EnablePollingJitter:             false,
+	},
 		[]retriever.Retriever{secretRetriever{Token: token}}, cacheManager, logger)
 
 	require.NoError(t, manager.Init(context.Background()))
@@ -226,26 +262,42 @@ func TestManagerShutdownErrorNamesTheTypeNotTheValue(t *testing.T) {
 func TestManagerInitFailsWhenARetrieverCannotInitialise(t *testing.T) {
 	t.Parallel()
 
-	m := newErrorManager(&initFailingRetriever{}, retrievermanager.ManagerConfig{FileFormat: protocol.FormatJSON})
-	err := m.Init(context.Background())
+	mgr := newErrorManager(&initFailingRetriever{}, retrievermanager.ManagerConfig{FileFormat: protocol.FormatJSON,
+		Name:                            nil,
+		Ticker:                          nil,
+		PersistentFlagConfigurationFile: "",
+		PollingInterval:                 0,
+		DisableNotifierOnInit:           false,
+		StartWithRetrieverError:         false,
+		EnablePollingJitter:             false,
+	})
+	err := mgr.Init(context.Background())
 	require.ErrorContains(t, err, "error while initializing the retrievers")
 	// the cause and the retriever that failed are in the error, and errors.Is reaches the cause.
 	require.ErrorIs(t, err, errNo)
 	assert.ErrorContains(t, err, "retriever *retrievermanager_test.initFailingRetriever: no")
 }
 
-type initFailingRetriever struct{ countingRetriever }
-
 func (*initFailingRetriever) Init(context.Context, *string) error { return errNo }
-func (*initFailingRetriever) Shutdown(context.Context) error      { return nil }
-func (*initFailingRetriever) Status() retriever.Status            { return retriever.RetrieverNotReady }
+
+func (*initFailingRetriever) Shutdown(context.Context) error { return nil }
+
+func (*initFailingRetriever) Status() retriever.Status { return retriever.RetrieverNotReady }
 
 // TestManagerShutdown_ClosesTheCacheWhenARetrieverFails: a retriever that cannot be shut down is reported, and
 // the cache manager is closed all the same.
 func TestManagerShutdown_ClosesTheCacheWhenARetrieverFails(t *testing.T) {
 	t.Parallel()
 
-	conf := retrievermanager.ManagerConfig{FileFormat: protocol.FormatJSON}
+	conf := retrievermanager.ManagerConfig{FileFormat: protocol.FormatJSON,
+		Name:                            nil,
+		Ticker:                          nil,
+		PersistentFlagConfigurationFile: "",
+		PollingInterval:                 0,
+		DisableNotifierOnInit:           false,
+		StartWithRetrieverError:         false,
+		EnablePollingJitter:             false,
+	}
 	manager := newErrorManager(&shutdownFailingRetriever{}, conf)
 	require.NoError(t, manager.Init(context.Background()))
 

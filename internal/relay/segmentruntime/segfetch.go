@@ -14,6 +14,9 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
 )
 
+// spanName is the span around the batch of the memberships of an evaluation.
+const spanName = "segmentLookups"
+
 // Fetch answers the lookups in one batch like [View.Contains]. When the relay exports traces the batch runs inside a
 // span, a child of the span of the request that ctx carries.
 func (v *View) Fetch(ctx context.Context, lookups []segment.Lookup) error {
@@ -39,9 +42,6 @@ func (v *View) Fetch(ctx context.Context, lookups []segment.Lookup) error {
 
 	return err
 }
-
-// spanName is the span around the batch of the memberships of an evaluation.
-const spanName = "segmentLookups"
 
 // describeSpan describes the span of a batch. The attributes are the connections (names of the bootstrap file) and
 // counts, never a segment, an identifier or the text of an error. A batch that a deadline ended has the result

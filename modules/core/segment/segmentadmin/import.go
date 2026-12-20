@@ -144,6 +144,23 @@ type Report struct {
 	DryRun bool
 }
 
+// importRun is the state of one import.
+type importRun struct {
+	store  Store
+	target *Target
+	rep    *Report
+	keys   RunKeys
+	token  string
+	batch  []string
+	opts   ImportOptions
+	locked bool
+	staged bool
+	// lockUncertain is set when a try of the lock got no clear answer: a later refusal does not prove it was not taken
+	lockUncertain bool
+	// stageSent is set before the first batch goes out: from then on a temporary key may exist, whatever the reply.
+	stageSent bool
+}
+
 func (opts *ImportOptions) fill() error {
 	if opts.BatchSize == 0 {
 		opts.BatchSize = DefaultBatchSize
@@ -170,23 +187,6 @@ func (opts *ImportOptions) fill() error {
 	}
 
 	return nil
-}
-
-// importRun is the state of one import.
-type importRun struct {
-	store  Store
-	target *Target
-	rep    *Report
-	keys   RunKeys
-	token  string
-	batch  []string
-	opts   ImportOptions
-	locked bool
-	staged bool
-	// lockUncertain is set when a try of the lock got no clear answer: a later refusal does not prove it was not taken
-	lockUncertain bool
-	// stageSent is set before the first batch goes out: from then on a temporary key may exist, whatever the reply.
-	stageSent bool
 }
 
 // Import loads the ids of src into the set of the segment and swaps it in. It is safe by construction:

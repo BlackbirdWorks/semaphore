@@ -33,6 +33,8 @@ const (
 	resolverSection = "segments:\n  resolver:\n    callTimeout: 1s\n    default: {noBreaker: true}\n"
 )
 
+var errNotOK = errors.New("the status is not 200")
+
 func valkeyRigSets() []flagspec.FlagSet {
 	return []flagspec.FlagSet{{
 		Name: setName, Sources: []string{flagsObject, dynFlagsObject}, SegmentSources: []string{segObjectName},
@@ -81,8 +83,6 @@ func tryEval(rig *v2, flag, key string) (_ evalBody, err error) {
 
 	return got, nil
 }
-
-var errNotOK = errors.New("the status is not 200")
 
 func awaitEval(t *testing.T, rig *v2, key string, want func(evalBody) bool, msg string) evalBody {
 	t.Helper()

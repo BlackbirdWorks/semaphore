@@ -20,12 +20,20 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/validate"
 )
 
+// MaxUnixSocketPath is the longest server.unixSocketPath in bytes. The path of a unix socket is limited to 104 bytes
+// on some systems (108 on Linux), and the relay binds the socket in a staging directory next to the path before it
+// moves it into place, which needs 14 bytes more.
+const MaxUnixSocketPath = 90
+
 var (
 	envNameRE   = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 	tableNameRE = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]{0,127}$`)
 	// mongoPrefixRE is the rule for the keyPrefix of a mongodb usage exporter; its length is checked apart.
 	mongoPrefixRE = regexp.MustCompile(`^[A-Za-z0-9_]+$`)
 )
+
+// unixSocketModeRE is the syntax of server.unixSocketMode: three or four octal digits.
+var unixSocketModeRE = regexp.MustCompile(`^[0-7]{3,4}$`)
 
 type validator struct {
 	rules   *validate.Validator
@@ -136,14 +144,6 @@ func (v *validator) shutdown() {
 		v.failf(pathTimeout, ErrInvalidValue, "expected at most %s", MaxShutdownDuration)
 	}
 }
-
-// MaxUnixSocketPath is the longest server.unixSocketPath in bytes. The path of a unix socket is limited to 104 bytes
-// on some systems (108 on Linux), and the relay binds the socket in a staging directory next to the path before it
-// moves it into place, which needs 14 bytes more.
-const MaxUnixSocketPath = 90
-
-// unixSocketModeRE is the syntax of server.unixSocketMode: three or four octal digits.
-var unixSocketModeRE = regexp.MustCompile(`^[0-7]{3,4}$`)
 
 // ParseUnixSocketMode returns the permission bits of server.unixSocketMode: three or four octal digits, at most 0777.
 // An empty mode is [DefaultUnixSocketMode].

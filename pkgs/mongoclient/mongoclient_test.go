@@ -28,6 +28,12 @@ const (
 	loginWrong = "YmFk"
 )
 
+// poolClearedError is the retryable error of a pool that was cleared: the driver keeps its cause in the text only.
+type poolClearedError struct{ cause string }
+
+// loginTextError is an error that is not of the pool and names a login.
+type loginTextError string
+
 func TestOptions(t *testing.T) {
 	t.Parallel()
 
@@ -107,17 +113,11 @@ func TestOptions_ReadConcern(t *testing.T) {
 	assert.Equal(t, "majority", opts.ReadConcern.Level)
 }
 
-// poolClearedError is the retryable error of a pool that was cleared: the driver keeps its cause in the text only.
-type poolClearedError struct{ cause string }
-
 func (p poolClearedError) Error() string {
 	return "connection pool was cleared because another operation failed with: " + p.cause
 }
 
 func (poolClearedError) Retryable() bool { return true }
-
-// loginTextError is an error that is not of the pool and names a login.
-type loginTextError string
 
 func (e loginTextError) Error() string { return string(e) }
 

@@ -16,6 +16,11 @@ import (
 
 var errParentGone = errors.New("the parent is gone")
 
+// payload is a value that a parent context holds; its weak pointer tells whether anything still references the chain.
+type payload struct{ _ [64]byte }
+
+type payloadKey struct{}
+
 // A timeout of zero or less has ended the context when it is returned (no timer decides it), and a parent that has
 // ended gives its own cause.
 func TestWithTimeoutUnboundNoTime(t *testing.T) {
@@ -57,11 +62,6 @@ func TestWithTimeoutUnboundNoTime(t *testing.T) {
 		})
 	}
 }
-
-// payload is a value that a parent context holds; its weak pointer tells whether anything still references the chain.
-type payload struct{ _ [64]byte }
-
-type payloadKey struct{}
 
 // ended returns a weak pointer to a value that the parent holds, once the context made from the parent has ended
 // because the parent did. No reference to the parent, the context or the value leaves the function.

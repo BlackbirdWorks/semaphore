@@ -12,6 +12,12 @@ import (
 // layout is the documented layout of the instants of a usage record: RFC 3339 in UTC, to the millisecond.
 const layout = "2006-01-02T15:04:05.000Z07:00"
 
+const (
+	zoneOffset = 3600
+	firstCount = 42
+	otherAfter = 3
+)
+
 // Start is the start of the window of [Records]: the static instant of the tests.
 func Start() time.Time { return clocktest.Instant() }
 
@@ -63,12 +69,6 @@ func LogSecond() string {
 	return fmt.Sprintf(`[%s] flagSet="other", flag="b-flag", count=1, lastUsed=%q`,
 		end().UTC().Format(time.RFC3339), stamp(secondUsed()))
 }
-
-const (
-	zoneOffset = 3600
-	firstCount = 42
-	otherAfter = 3
-)
 
 // Records returns two usage records. Their instants come in a zone that is not UTC: every output must be UTC.
 func Records() []exporter.ExportableEvent {

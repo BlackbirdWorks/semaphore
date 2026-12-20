@@ -114,14 +114,6 @@ const (
 	reasonDefaultKey     = "semaphore_defaultRule"
 )
 
-func reasonContexts() []metaContext {
-	return []metaContext{
-		{name: tierVIP, key: tierVIP, tier: tierVIP, date: reasonMidDate},
-		{name: reasonOther, key: "u2", tier: statesOtherTier, date: reasonMidDate},
-		{name: "other-late", key: "u2", tier: statesOtherTier, date: "2031-01-01T00:00:00Z"},
-	}
-}
-
 // answerLine is the answer of an OFREP or a GO Feature Flag endpoint reduced to what the table shows.
 type answerLine struct {
 	Metadata  map[string]any `json:"metadata"`
@@ -129,6 +121,34 @@ type answerLine struct {
 	Variant   string         `json:"variant"`
 	Variation string         `json:"variationType"`
 	ErrorCode string         `json:"errorCode"`
+}
+
+// reasonBulk are the entries of a bulk answer.
+type reasonBulk struct {
+	Flags []struct {
+		answerLine
+
+		Key string `json:"key"`
+	} `json:"flags"`
+}
+
+// reasonRow is what each route answers for a flag and a context.
+type reasonRow struct {
+	name, flag, context string
+	// wantOFREP is the reason of the OFREP routes, and wantVariant its variation
+	wantOFREP, wantVariant string
+	// wantGOFF is the reason of the evaluation route that follows GO Feature Flag
+	wantGOFF string
+	// wantDefaultRule is whether the metadata of the OFREP answers says that the default rule answered
+	wantDefaultRule bool
+}
+
+func reasonContexts() []metaContext {
+	return []metaContext{
+		{name: tierVIP, key: tierVIP, tier: tierVIP, date: reasonMidDate},
+		{name: reasonOther, key: "u2", tier: statesOtherTier, date: reasonMidDate},
+		{name: "other-late", key: "u2", tier: statesOtherTier, date: "2031-01-01T00:00:00Z"},
+	}
 }
 
 func (a *answerLine) String() string {
@@ -155,15 +175,6 @@ func decodeAnswer(t *testing.T, body []byte) *answerLine {
 	require.NoError(t, jsonv2.Unmarshal(body, &line, jsonkit.Lenient()), string(body))
 
 	return &line
-}
-
-// reasonBulk are the entries of a bulk answer.
-type reasonBulk struct {
-	Flags []struct {
-		answerLine
-
-		Key string `json:"key"`
-	} `json:"flags"`
 }
 
 func reasonRig(t *testing.T) *endpoints {
@@ -239,17 +250,6 @@ func TestReasonTable_AllRoutes(t *testing.T) {
 	}
 
 	fixture.Assert(t, fixturesFS, "parity/reason_table.txt", out.String())
-}
-
-// reasonRow is what each route answers for a flag and a context.
-type reasonRow struct {
-	name, flag, context string
-	// wantOFREP is the reason of the OFREP routes, and wantVariant its variation
-	wantOFREP, wantVariant string
-	// wantGOFF is the reason of the evaluation route that follows GO Feature Flag
-	wantGOFF string
-	// wantDefaultRule is whether the metadata of the OFREP answers says that the default rule answered
-	wantDefaultRule bool
 }
 
 func reasonRows() []reasonRow {

@@ -13,18 +13,12 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
-// Format is how the input of an import is laid out.
-type Format string
-
 const (
 	// FormatLines is one id for each line.
 	FormatLines Format = "lines"
 	// FormatCSV is one record for each line: the id is a column of it.
 	FormatCSV Format = "csv"
 )
-
-// Reason is why a line was not taken as an id. The counts of the reasons are reported, never the lines.
-type Reason string
 
 const (
 	// ReasonEmpty is a line (or column) with no id, or an id that is empty once normalised.
@@ -38,6 +32,26 @@ const (
 	ReasonColumn Reason = "column"
 )
 
+// DefaultMaxLineBytes is the longest line that is read when ReaderOptions.MaxLineBytes is zero.
+const DefaultMaxLineBytes = 64 << 10
+
+// byteOrderMark is the UTF-8 mark that some tools write at the start of a file.
+const byteOrderMark = "\xef\xbb\xbf"
+
+// minLineBuffer is the smallest buffer of the line reader.
+const minLineBuffer = 16
+
+var (
+	_ Source = (*Reader)(nil)
+	_ Source = (*SliceSource)(nil)
+)
+
+// Format is how the input of an import is laid out.
+type Format string
+
+// Reason is why a line was not taken as an id. The counts of the reasons are reported, never the lines.
+type Reason string
+
 // Rejections counts the lines that were not an id, by reason.
 type Rejections struct {
 	// Empty counts the lines with no id.
@@ -49,29 +63,6 @@ type Rejections struct {
 	// Column counts the CSV records with no such column.
 	Column int64
 }
-
-// Add counts one rejected line.
-func (r *Rejections) Add(reason Reason) {
-	switch reason {
-	case ReasonEmpty:
-		r.Empty++
-	case ReasonTooLong:
-		r.TooLong++
-	case ReasonInvalid:
-		r.Invalid++
-	case ReasonColumn:
-		r.Column++
-	}
-}
-
-// DefaultMaxLineBytes is the longest line that is read when ReaderOptions.MaxLineBytes is zero.
-const DefaultMaxLineBytes = 64 << 10
-
-// byteOrderMark is the UTF-8 mark that some tools write at the start of a file.
-const byteOrderMark = "\xef\xbb\xbf"
-
-// minLineBuffer is the smallest buffer of the line reader.
-const minLineBuffer = 16
 
 // ReaderOptions set how an input is read.
 type ReaderOptions struct {
@@ -100,29 +91,10 @@ type Source interface {
 	Next() (Record, error)
 }
 
-var (
-	_ Source = (*Reader)(nil)
-	_ Source = (*SliceSource)(nil)
-)
-
 // SliceSource is the ids of the command line: each one is a record, never joined with the others.
 type SliceSource struct {
 	ids  []string
 	next int
-}
-
-// NewSliceSource returns a [Source] of ids that are already separated.
-func NewSliceSource(ids []string) *SliceSource { return &SliceSource{ids: ids} }
-
-// Next implements [Source].
-func (s *SliceSource) Next() (Record, error) {
-	if s.next >= len(s.ids) {
-		return Record{Line: s.next}, io.EOF
-	}
-
-	s.next++
-
-	return Record{ID: s.ids[s.next-1], Line: s.next}, nil
 }
 
 // ctxReader stops a read that blocks when the context ends.
@@ -137,6 +109,43 @@ type ctxReader struct {
 type readResult struct {
 	err  error
 	data []byte
+}
+
+// Reader streams the ids of an input. It holds one line at a time. A source of an import (a file, standard input,
+// later an object of a bucket) is anything that gives an [io.Reader].
+type Reader struct {
+	src    *bufio.Reader
+	format Format
+	column int
+	line   int
+}
+
+// Add counts one rejected line.
+func (r *Rejections) Add(reason Reason) {
+	switch reason {
+	case ReasonEmpty:
+		r.Empty++
+	case ReasonTooLong:
+		r.TooLong++
+	case ReasonInvalid:
+		r.Invalid++
+	case ReasonColumn:
+		r.Column++
+	}
+}
+
+// NewSliceSource returns a [Source] of ids that are already separated.
+func NewSliceSource(ids []string) *SliceSource { return &SliceSource{ids: ids} }
+
+// Next implements [Source].
+func (s *SliceSource) Next() (Record, error) {
+	if s.next >= len(s.ids) {
+		return Record{Line: s.next}, io.EOF
+	}
+
+	s.next++
+
+	return Record{ID: s.ids[s.next-1], Line: s.next}, nil
 }
 
 // WithContext returns a reader of src whose Read returns the error of ctx as soon as ctx ends, even when src blocks (a
@@ -178,15 +187,6 @@ func (r *ctxReader) Read(buf []byte) (int, error) {
 	case <-r.done:
 		return 0, fmt.Errorf("read the input: %w", r.err())
 	}
-}
-
-// Reader streams the ids of an input. It holds one line at a time. A source of an import (a file, standard input,
-// later an object of a bucket) is anything that gives an [io.Reader].
-type Reader struct {
-	src    *bufio.Reader
-	format Format
-	column int
-	line   int
 }
 
 // NewReader returns a Reader of src.

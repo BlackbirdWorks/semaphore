@@ -33,22 +33,42 @@ const (
 	warn   = "warn"
 )
 
-// recordTime returns the time of the records of the fixtures.
-func recordTime() time.Time { return time.Date(2026, 1, 2, 3, 4, 5, 678901234, time.UTC) }
-
 var (
 	errBoom = errors.New("boom")
 	errFail = errors.New("fail")
 )
 
-type stringer struct{}
+var (
+	callerJSON   = regexp.MustCompile(`"caller":"[^"]*"`)
+	callerLogfmt = regexp.MustCompile(`caller=\S+`)
+	stackJSON    = regexp.MustCompile(`,"stacktrace":"[^"]*"`)
+	stackLogfmt  = regexp.MustCompile(` stacktrace="[^"]*"`)
+)
 
-func (stringer) String() string { return "stringer-value" }
+//go:embed testdata/fixtures
+var fixturesFS embed.FS
+
+var errWrite = errors.New("disk full")
+
+type stringer struct{}
 
 type connection struct {
 	Name string `json:"name"`
 	N    int    `json:"n"`
 }
+
+type failingWriter struct{}
+
+// syncWriter counts the lines written, to check that no record is torn or lost.
+type syncWriter struct {
+	mu    sync.Mutex
+	lines int
+}
+
+// recordTime returns the time of the records of the fixtures.
+func recordTime() time.Time { return time.Date(2026, 1, 2, 3, 4, 5, 678901234, time.UTC) }
+
+func (stringer) String() string { return "stringer-value" }
 
 // loggedRecords are the records logged to produce the fixtures, with the zap based logger that the slog
 // handler replaces (see the fixtures zap_json.txt and zap_logfmt.txt). The order is the one of the files.
@@ -101,13 +121,6 @@ func loggedRecords() []struct {
 	}
 }
 
-var (
-	callerJSON   = regexp.MustCompile(`"caller":"[^"]*"`)
-	callerLogfmt = regexp.MustCompile(`caller=\S+`)
-	stackJSON    = regexp.MustCompile(`,"stacktrace":"[^"]*"`)
-	stackLogfmt  = regexp.MustCompile(` stacktrace="[^"]*"`)
-)
-
 // normalize removes what is expected to differ from the fixtures: the caller (the fixtures are
 // captured from another file) and the stack trace of the error records (which the slog handler does not write).
 func normalize(s string) string {
@@ -117,9 +130,6 @@ func normalize(s string) string {
 
 	return stackLogfmt.ReplaceAllString(s, ``)
 }
-
-//go:embed testdata/fixtures
-var fixturesFS embed.FS
 
 func TestNew_Records(t *testing.T) {
 	t.Parallel()
@@ -477,10 +487,6 @@ func TestValueKinds(t *testing.T) {
 	}
 }
 
-type failingWriter struct{}
-
-var errWrite = errors.New("disk full")
-
 func (failingWriter) Write([]byte) (int, error) { return 0, errWrite }
 
 func TestWriteError(t *testing.T) {
@@ -506,12 +512,6 @@ func TestNoCallerWithoutPC(t *testing.T) {
 
 	assert.JSONEq(t, `{"level":"info","ts":1767323045.6789012,"msg":"m"}`, out.String())
 	assert.True(t, strings.HasSuffix(out.String(), "}\n"))
-}
-
-// syncWriter counts the lines written, to check that no record is torn or lost.
-type syncWriter struct {
-	mu    sync.Mutex
-	lines int
 }
 
 func (w *syncWriter) Write(data []byte) (int, error) {

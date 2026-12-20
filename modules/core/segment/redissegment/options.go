@@ -11,16 +11,6 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 )
 
-// The layouts, the keys and the limits of package redisproto, which the two Redis-protocol providers share.
-type (
-	// Layout is how the members of a segment are stored.
-	Layout = segment.Layout
-	// MissingKey is what a lookup of a set segment becomes when the key of the set does not exist.
-	MissingKey = segment.MissingKey
-	// SegmentOptions says where the members of one segment are.
-	SegmentOptions = redisproto.SegmentOptions
-)
-
 const (
 	// LayoutSet stores the members in one set (SMISMEMBER).
 	LayoutSet = segment.LayoutSet
@@ -48,18 +38,9 @@ const (
 	MaxScanPages = redisproto.MaxScanPages
 )
 
-// DefaultKey is the key of a segment whose definition names none, see [redisproto.DefaultKey].
-func DefaultKey(prefix, name string, layout Layout) string {
-	return redisproto.DefaultKey(prefix, name, layout)
-}
-
 // MinSocketTimeout is the least positive read, write or dial timeout of a go-redis client that is accepted (see
 // [redisproto.MinSocketTimeout]).
 const MinSocketTimeout = redisproto.MinSocketTimeout
-
-// Deployment is how the Redis servers behind the client are deployed. The zero value means that the caller did not
-// state it: New refuses it, as it cannot tell a cluster client from a node client.
-type Deployment uint8
 
 const (
 	_ Deployment = iota
@@ -71,6 +52,20 @@ const (
 	// DeploymentCluster is a cluster: a transaction is one key, so each set is a transaction of its own.
 	DeploymentCluster
 )
+
+// The layouts, the keys and the limits of package redisproto, which the two Redis-protocol providers share.
+type (
+	// Layout is how the members of a segment are stored.
+	Layout = segment.Layout
+	// MissingKey is what a lookup of a set segment becomes when the key of the set does not exist.
+	MissingKey = segment.MissingKey
+	// SegmentOptions says where the members of one segment are.
+	SegmentOptions = redisproto.SegmentOptions
+)
+
+// Deployment is how the Redis servers behind the client are deployed. The zero value means that the caller did not
+// state it: New refuses it, as it cannot tell a cluster client from a node client.
+type Deployment uint8
 
 // PrimaryFinder is what a cluster client of go-redis gives to find the primary of a key.
 type PrimaryFinder interface {
@@ -130,6 +125,11 @@ type Options struct {
 	// DeploymentCluster and Primaries; any other client sets DeploymentStandalone or DeploymentSentinel. [Dial] and
 	// [Universal.Describe] set it, and New refuses DeploymentCluster without Primaries and Primaries without it.
 	Deployment Deployment
+}
+
+// DefaultKey is the key of a segment whose definition names none, see [redisproto.DefaultKey].
+func DefaultKey(prefix, name string, layout Layout) string {
+	return redisproto.DefaultKey(prefix, name, layout)
 }
 
 func (o *Options) validateDeployment() error {

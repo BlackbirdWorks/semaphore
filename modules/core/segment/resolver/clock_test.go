@@ -18,10 +18,37 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 )
 
+const (
+	stressSeed         = 20260726
+	stressIDs          = 64
+	stressWorkers      = 8
+	defaultStressLoops = 300
+)
+
 // stepClock is the clock of one resolver: it only moves when the test advances it.
 type stepClock struct {
 	now time.Time
 	mu  sync.Mutex
+}
+
+// deadlineStore records how long the context of its call has left.
+type deadlineStore struct {
+	segment.NoCapabilities
+
+	*fakeStore
+
+	left    time.Duration
+	hasLeft bool
+}
+
+// gatedLifecycle is a store whose Init and Exists wait on a gate, and that records what reaches it.
+type gatedLifecycle struct {
+	*fakeStore
+
+	existsEntered chan struct{}
+	existsGate    chan struct{}
+	events        []string
+	mu            sync.Mutex
 }
 
 func newStepClock() *stepClock { return &stepClock{now: clocktest.Instant()} }
@@ -214,16 +241,6 @@ func TestResolver_Contains_BreakerCooldown(t *testing.T) {
 	}
 }
 
-// deadlineStore records how long the context of its call has left.
-type deadlineStore struct {
-	segment.NoCapabilities
-
-	*fakeStore
-
-	left    time.Duration
-	hasLeft bool
-}
-
 func (s *deadlineStore) Contains(ctx context.Context, lookups []segment.Lookup) error {
 	deadline, ok := ctx.Deadline()
 
@@ -353,16 +370,6 @@ func TestTooManyOverdueCallsStopNewOnes(t *testing.T) {
 
 	_, segs := rec.observed()
 	assert.Equal(t, resolver.ReasonOverdue, segs[len(segs)-1].Failure)
-}
-
-// gatedLifecycle is a store whose Init and Exists wait on a gate, and that records what reaches it.
-type gatedLifecycle struct {
-	*fakeStore
-
-	existsEntered chan struct{}
-	existsGate    chan struct{}
-	events        []string
-	mu            sync.Mutex
 }
 
 // Release opens the gate of Exists too, so that a test that ends early does not leave a call waiting.
@@ -573,13 +580,6 @@ func TestResolver_Contains_AStuckExistenceCheckTripsTheThreshold(t *testing.T) {
 	require.NoError(t, res.Contains(context.Background(), again))
 	assert.Equal(t, []string{callAlice, callAlice}, store.callList())
 }
-
-const (
-	stressSeed         = 20260726
-	stressIDs          = 64
-	stressWorkers      = 8
-	defaultStressLoops = 300
-)
 
 // truth is what the store knows: an id is a member of a segment when its number is even (beta) or a multiple of
 // three (gamma). Nothing changes it, so a resolver that answers must answer exactly this, or say Unknown.

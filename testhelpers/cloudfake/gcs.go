@@ -25,14 +25,6 @@ type GCS struct {
 	*objects
 }
 
-// NewGCS returns a fake whose objects live below the prefix (empty: none).
-func NewGCS(prefix string) *GCS {
-	return &GCS{objects: newObjects(prefix, func(id int64) string { return strconv.FormatInt(id, 10) })}
-}
-
-// Endpoint is the JSON API address of the fake served at base.
-func (*GCS) Endpoint(base string) string { return base + "/storage/v1/" }
-
 // gcsErrorDoc is the error document of the JSON API.
 type gcsErrorDoc struct {
 	Error struct {
@@ -40,6 +32,14 @@ type gcsErrorDoc struct {
 		Code    int    `json:"code"`
 	} `json:"error"`
 }
+
+// NewGCS returns a fake whose objects live below the prefix (empty: none).
+func NewGCS(prefix string) *GCS {
+	return &GCS{objects: newObjects(prefix, func(id int64) string { return strconv.FormatInt(id, 10) })}
+}
+
+// Endpoint is the JSON API address of the fake served at base.
+func (*GCS) Endpoint(base string) string { return base + "/storage/v1/" }
 
 func gcsError(w http.ResponseWriter, status int, message string, header map[string]string) {
 	for name, value := range header {

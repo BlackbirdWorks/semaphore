@@ -26,15 +26,15 @@ type cloudWire struct {
 	reads atomic.Int64
 }
 
-// total is every request that reached the emulator.
-func (w *cloudWire) total() int64 { return w.lists.Load() + w.heads.Load() + w.reads.Load() }
-
 // spanSink records the spans of a test and turns tracing on in the dependencies of the core.
 type spanSink struct {
 	*tracetest.SpanRecorder
 
 	provider *sdktrace.TracerProvider
 }
+
+// total is every request that reached the emulator.
+func (w *cloudWire) total() int64 { return w.lists.Load() + w.heads.Load() + w.reads.Load() }
 
 func newSpanSink(t *testing.T) *spanSink {
 	t.Helper()

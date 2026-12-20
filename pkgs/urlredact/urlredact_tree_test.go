@@ -17,6 +17,13 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 )
 
+type treeRow struct {
+	err     error
+	name    string
+	wantIs  []error
+	wantNot []error
+}
+
 // walk calls visit for every error of the tree of err: the chain, and every branch of a join or a multi-wrap.
 func walk(err error, visit func(error)) {
 	if err == nil {
@@ -61,13 +68,6 @@ func requireSafeTree(t *testing.T, got error, secrets ...string) {
 			}
 		})
 	}
-}
-
-type treeRow struct {
-	err     error
-	name    string
-	wantIs  []error
-	wantNot []error
 }
 
 // treeRows are the shapes of a tree around a URL with a password, a secret query value and a parse error.

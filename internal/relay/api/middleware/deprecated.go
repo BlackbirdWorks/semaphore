@@ -1,6 +1,8 @@
 package middleware
 
-import "net/http"
+import (
+	"net/http"
+)
 
 // DeprecatedAlias adds the RFC 8594 Deprecation and Link headers pointing clients to the replacement of the
 // endpoint. Sunset is not set until the removal date is decided.

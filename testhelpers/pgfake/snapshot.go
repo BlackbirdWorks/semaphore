@@ -12,9 +12,6 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 )
 
-// kind is the shape of a statement.
-type kind int
-
 const (
 	kindRows kind = iota
 	kindSnapshot
@@ -51,6 +48,15 @@ var snapshotStatement = regexp.MustCompile(
 		`true AS c_present FROM ` + rel + `( WHERE (?:` + anyIdent + ` = \$2(?: AND "updated_at" >= \$\d+)?|` +
 		`"updated_at" >= \$\d+))?\) d ON true$`,
 )
+
+// kind is the shape of a statement.
+type kind int
+
+// snapshotClock is the clock of the server and whether it is a hot standby, as a snapshot answers them.
+type snapshotClock struct {
+	now     int64
+	standby bool
+}
 
 // isProbe tells the statement that asks the catalog what a table offers.
 func isProbe(query string) bool { return strings.HasPrefix(query, probePrefix) }
@@ -245,12 +251,6 @@ func parseTime(text string) (int64, bool) {
 	}
 
 	return 0, false
-}
-
-// snapshotClock is the clock of the server and whether it is a hot standby, as a snapshot answers them.
-type snapshotClock struct {
-	now     int64
-	standby bool
 }
 
 // snapshotRows is the answer: one row for each changed row, with the count and the clock; one row with no changed row

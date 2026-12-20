@@ -8,6 +8,16 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/dynamokey"
 )
 
+// The bounds of daxItemTtl and its default (the default item TTL of a DAX cluster).
+const (
+	DefaultDAXItemTTL = 5 * time.Minute
+	MinDAXItemTTL     = time.Second
+	MaxDAXItemTTL     = 24 * time.Hour
+)
+
+// dynamoKeySuffix ends the key of a flag set of a dynamodb connection: the file is the key without it.
+const dynamoKeySuffix = ".json"
+
 // S3Connection is a connection of type s3: one bucket, one endpoint, one credentials identity.
 type S3Connection struct {
 	AWS          `yaml:",inline"`
@@ -76,13 +86,6 @@ type DynamoDBConnection struct {
 	ConsistentRead bool `json:"consistentRead,omitempty" validate:"-" yaml:"consistentRead,omitempty"`
 }
 
-// The bounds of daxItemTtl and its default (the default item TTL of a DAX cluster).
-const (
-	DefaultDAXItemTTL = 5 * time.Minute
-	MinDAXItemTTL     = time.Second
-	MaxDAXItemTTL     = 24 * time.Hour
-)
-
 // validate checks the connection at the path: the settings of every AWS connection, and the region, which a table
 // is in.
 func (d *DynamoDBConnection) validate(val *validator, path string) {
@@ -138,9 +141,6 @@ func daxEndpointOK(text string) bool {
 
 	return parsed.Scheme == "dax" || parsed.Scheme == "daxs"
 }
-
-// dynamoKeySuffix ends the key of a flag set of a dynamodb connection: the file is the key without it.
-const dynamoKeySuffix = ".json"
 
 // keyProblem says why key is no flag set of the connection, or "" for a file name with the .json suffix.
 func (*DynamoDBConnection) keyProblem(key string) string {

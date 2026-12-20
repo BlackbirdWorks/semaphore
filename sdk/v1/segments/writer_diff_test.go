@@ -26,6 +26,11 @@ type storeDump struct {
 	held    bool
 }
 
+// replica refuses every write as a read-only endpoint does and answers every read.
+type replica struct {
+	store.Store
+}
+
 func dumpOf(mem *segmentstest.Memory, name string) storeDump {
 	version := mem.Version(versionKeyOf(name))
 	if version != "" {
@@ -403,11 +408,6 @@ func TestWriter_Diff_normalises(t *testing.T) {
 
 	assert.Equal(t, []string{"new"}, slices.Collect(diff.Adds()))
 	assert.Equal(t, []string{oldID}, slices.Collect(diff.Removes()))
-}
-
-// replica refuses every write as a read-only endpoint does and answers every read.
-type replica struct {
-	store.Store
 }
 
 func (replica) Lock(context.Context, *store.Ref, string, time.Duration) (bool, error) {

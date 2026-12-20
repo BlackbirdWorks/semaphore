@@ -20,6 +20,14 @@ const (
 	keyPending = "pending"
 )
 
+const (
+	namePlain = "plain"
+	nameEmpty = "empty"
+)
+
+// verTwo is the version text of a record at version two that has no time.
+const verTwo = "m:2"
+
 func TestKeys(t *testing.T) {
 	t.Parallel()
 
@@ -77,11 +85,6 @@ func TestCheckID(t *testing.T) {
 		})
 	}
 }
-
-const (
-	namePlain = "plain"
-	nameEmpty = "empty"
-)
 
 func TestCheckIndexedID(t *testing.T) {
 	t.Parallel()
@@ -149,9 +152,6 @@ func TestCheckName(t *testing.T) {
 		})
 	}
 }
-
-// verTwo is the version text of a record at version two that has no time.
-const verTwo = "m:2"
 
 func TestDecodeMeta(t *testing.T) {
 	t.Parallel()

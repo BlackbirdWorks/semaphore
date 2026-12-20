@@ -17,6 +17,13 @@ import (
 const DateForms = "expected a timestamp: RFC 3339 such as 2030-01-01T12:00:00Z or 2030-01-01T12:00:00+02:00, " +
 	"or without a zone (UTC) such as 2030-01-01T12:00:00, 2030-01-01 12:00:00 or 2030-01-01"
 
+// maxYear is the last year that the text forms of a date write.
+const maxYear = 9999
+
+// DatePattern is the pattern of the text of a date, for a JSON schema: a date, or a date and time with a "T" or a space
+// between them (one or more spaces), with fractional seconds (a point or a comma) and a zone that are both optional.
+const DatePattern = `^\d{4}-\d{2}-\d{2}((T| +)\d{2}:\d{2}:\d{2}([.,]\d+)?(Z|[+-]\d{2}:\d{2})?)?$`
+
 // ErrNotADate is the class of the error of a text that is not a date.
 var ErrNotADate = errors.New("not a date")
 
@@ -27,6 +34,13 @@ var ErrNotADate = errors.New("not a date")
 // It is a [time.Time] that is always in UTC and is read from text as UTC when the text has no zone. The zero value
 // is the zero time.
 type UTCTime struct{ time.Time }
+
+// TOMLDateError is the error of a TOML value that is not a date: Raw is the value as the file writes it, so that the
+// reader can find the flag that holds it.
+type TOMLDateError struct {
+	Err error
+	Raw string
+}
 
 // UTCOf is t in UTC.
 func UTCOf(t time.Time) UTCTime { return UTCTime{t.UTC()} }
@@ -64,9 +78,6 @@ func inRange(when time.Time) bool {
 
 	return year >= 0 && year <= maxYear
 }
-
-// maxYear is the last year that the text forms of a date write.
-const maxYear = 9999
 
 // UnmarshalText implements [encoding.TextUnmarshaler] (a JSON or TOML string).
 func (t *UTCTime) UnmarshalText(text []byte) error {
@@ -143,17 +154,6 @@ func (t *UTCTime) UnmarshalYAML(node *yaml.Node) error {
 	*t = parsed
 
 	return nil
-}
-
-// DatePattern is the pattern of the text of a date, for a JSON schema: a date, or a date and time with a "T" or a space
-// between them (one or more spaces), with fractional seconds (a point or a comma) and a zone that are both optional.
-const DatePattern = `^\d{4}-\d{2}-\d{2}((T| +)\d{2}:\d{2}:\d{2}([.,]\d+)?(Z|[+-]\d{2}:\d{2})?)?$`
-
-// TOMLDateError is the error of a TOML value that is not a date: Raw is the value as the file writes it, so that the
-// reader can find the flag that holds it.
-type TOMLDateError struct {
-	Err error
-	Raw string
 }
 
 // Error is the text of the error: it shows the text that is not a date.

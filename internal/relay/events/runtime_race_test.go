@@ -18,6 +18,18 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 )
 
+// cancelFanOutChildren is how many child contexts the notifier below hangs on the context of its call: cancelling that
+// context then takes a few milliseconds, which is the window the test needs.
+const cancelFanOutChildren = 50_000
+
+// fanOutNotifier waits for the end of its context and returns at once. It hangs many child contexts on it first: the
+// done channel of the context closes before the children are cancelled, so the call returns while the caller of the
+// cancel is still busy with the children.
+type fanOutNotifier struct {
+	entered  chan struct{}
+	children []context.CancelFunc
+}
+
 // Reloads and CheckTargets run on several goroutines: under -race the unguarded checks of the runtime are a data race.
 func TestRuntime_ReloadAndCheckTargetsDoNotRace(t *testing.T) {
 	t.Parallel()
@@ -81,18 +93,6 @@ func TestRuntime_ShutdownWinsOverConcurrentReload(t *testing.T) {
 
 		assert.Empty(t, runtime.UsageStoreNames(), "a reader of a reload that lost the race to the shutdown was left")
 	}
-}
-
-// cancelFanOutChildren is how many child contexts the notifier below hangs on the context of its call: cancelling that
-// context then takes a few milliseconds, which is the window the test needs.
-const cancelFanOutChildren = 50_000
-
-// fanOutNotifier waits for the end of its context and returns at once. It hangs many child contexts on it first: the
-// done channel of the context closes before the children are cancelled, so the call returns while the caller of the
-// cancel is still busy with the children.
-type fanOutNotifier struct {
-	entered  chan struct{}
-	children []context.CancelFunc
 }
 
 func (n *fanOutNotifier) Notify(ctx context.Context, _ notifier.DiffCache) error {

@@ -25,6 +25,17 @@ import (
 
 const vectors = "testdata/v1"
 
+// The names of the frozen documents, spelled as the files spell them.
+const (
+	frozenKindManifest = "Manifest"
+	frozenSource       = "checkout-flags"
+	frozenYAML         = "yaml"
+	frozenSetCheckout  = "checkout"
+	frozenSetEmpty     = "no-keys-yet"
+	frozenFlagCheckout = "new-checkout"
+	frozenOff          = "off"
+)
+
 // vector is a decoded conformance vector.
 type vector struct {
 	document *flagspec.Document
@@ -505,17 +516,6 @@ func readFlags(format string) func([]byte) (any, []byte, []string, error) {
 		return flags, nil, info.UnknownFields, nil
 	}
 }
-
-// The names of the frozen documents, spelled as the files spell them.
-const (
-	frozenKindManifest = "Manifest"
-	frozenSource       = "checkout-flags"
-	frozenYAML         = "yaml"
-	frozenSetCheckout  = "checkout"
-	frozenSetEmpty     = "no-keys-yet"
-	frozenFlagCheckout = "new-checkout"
-	frozenOff          = "off"
-)
 
 // The expectations below are literals, on purpose: they must not move with the live fixtures or constants.
 

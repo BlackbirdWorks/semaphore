@@ -34,6 +34,43 @@ const (
 	successMessage = "Success"
 )
 
+// clientCut is what clientSees says of a body that ended unexpectedly.
+const clientCut = "200 cut"
+
+// observed is what a histogram of the HTTP metrics holds, summed over its series.
+type observed struct {
+	count uint64
+	sum   float64
+}
+
+// breakingWriter panics on the write after the first one, which is what a stream or a socket does when its
+// connection fails in the middle of the work.
+type breakingWriter struct {
+	http.ResponseWriter
+
+	writes *atomic.Int32
+}
+
+// breakingSSE is the SSE broker whose writer fails on its second write.
+type breakingSSE struct{ *stream.SSEBroker }
+
+// breakingWebsocket is the websocket broker that panics when the connection is given its baseline: after the upgrade,
+// with the connection hijacked and registered.
+type breakingWebsocket struct{ stream.WebsocketService }
+
+// breakAfterFirstWrite sends the first write of the answer to the client and then panics: a handler that fails while
+// it is answering.
+type breakAfterFirstWrite struct {
+	http.ResponseWriter
+}
+
+// streamFunc is the event stream service that serves what fn does.
+type streamFunc struct {
+	emptySSE
+
+	fn http.HandlerFunc
+}
+
 // serveAborting serves handler on a real server, which is what lets a test see what the client sees when the
 // connection is aborted. The returned channel receives once for every request that the handler (panic included) has
 // left: everything the chain logs or counts for the request is done then.
@@ -89,12 +126,6 @@ func requestsByCode(t *testing.T, registry *prometheus.Registry) map[string]floa
 	}
 
 	return out
-}
-
-// observed is what a histogram of the HTTP metrics holds, summed over its series.
-type observed struct {
-	count uint64
-	sum   float64
 }
 
 // histogramOf returns the observations of the named histogram of the HTTP metrics.
@@ -266,14 +297,6 @@ func TestServer_PanicAfterResponseStarted(t *testing.T) {
 	}
 }
 
-// breakingWriter panics on the write after the first one, which is what a stream or a socket does when its
-// connection fails in the middle of the work.
-type breakingWriter struct {
-	http.ResponseWriter
-
-	writes *atomic.Int32
-}
-
 func (w breakingWriter) Write(p []byte) (int, error) {
 	if w.writes.Add(1) > 1 {
 		panic("stream write failed")
@@ -288,9 +311,6 @@ func (w breakingWriter) Write(p []byte) (int, error) {
 }
 
 func (w breakingWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
-
-// breakingSSE is the SSE broker whose writer fails on its second write.
-type breakingSSE struct{ *stream.SSEBroker }
 
 func (s breakingSSE) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	s.SSEBroker.ServeHTTP(breakingWriter{ResponseWriter: w, writes: &atomic.Int32{}}, r)
@@ -343,10 +363,6 @@ func TestServer_SSEPanicMidStream(t *testing.T) {
 	require.Len(t, panics, 1)
 	assert.Equal(t, "stream write failed", panics[0].ContextMap()["panic"])
 }
-
-// breakingWebsocket is the websocket broker that panics when the connection is given its baseline: after the upgrade,
-// with the connection hijacked and registered.
-type breakingWebsocket struct{ stream.WebsocketService }
 
 func (breakingWebsocket) Baseline(stream.WebsocketConnector, uint64) {
 	panic("websocket handler failed")
@@ -454,12 +470,6 @@ func TestServer_WebsocketNormalClose(t *testing.T) {
 	assert.Equal(t, []any{int64(http.StatusOK)}, statuses, "the one access record")
 }
 
-// breakAfterFirstWrite sends the first write of the answer to the client and then panics: a handler that fails while
-// it is answering.
-type breakAfterFirstWrite struct {
-	http.ResponseWriter
-}
-
 func (w breakAfterFirstWrite) Write(p []byte) (int, error) {
 	_, _ = w.ResponseWriter.Write(p)
 	_ = http.NewResponseController(w.ResponseWriter).Flush()
@@ -511,13 +521,6 @@ func TestServer_BulkPanicAfterFirstBytes(t *testing.T) {
 	panics := logs.FilterMessage(panicRecoveredMessage).All()
 	require.Len(t, panics, 1)
 	assert.Equal(t, "bulk answer failed", panics[0].ContextMap()["panic"])
-}
-
-// streamFunc is the event stream service that serves what fn does.
-type streamFunc struct {
-	emptySSE
-
-	fn http.HandlerFunc
 }
 
 func (s streamFunc) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.fn(w, r) }
@@ -713,9 +716,6 @@ func TestServer_RequestEndings(t *testing.T) {
 		})
 	}
 }
-
-// clientCut is what clientSees says of a body that ended unexpectedly.
-const clientCut = "200 cut"
 
 // clientSees reads the answer of req as a client does and says what it saw: the status and the body, "cut" for a body
 // that ended unexpectedly, "left" for a client that stops reading after the first chunk, "gone" for a request that was

@@ -51,12 +51,6 @@ type unit struct {
 	rank int
 }
 
-func (u *unit) failf(format string, args ...any) {
-	if u.problem == nil {
-		u.problem = problemf(flagsource.ReasonUnresolved, format, args...)
-	}
-}
-
 // passResult is what a pass found: the events, ending with the event of the end of the pass, and what did not work in
 // a way that a retry may fix (the places that could not be listed, the connections that could not be read).
 type passResult struct {
@@ -73,6 +67,24 @@ type offer struct {
 	sig   string
 	event flagsource.Event
 	rank  int
+}
+
+// discovery is what the listings of a pass found: the flag set files to read, the keys that are none, and the places
+// that could not be listed.
+type discovery struct {
+	wants []want
+	// listed are the flag set files that the listings found and that another source owns; named are the ones that a
+	// source names (it is not listed) and that another source owns. This lane reads none of them.
+	listed     []flagsource.Ref
+	named      []flagsource.Ref
+	ignored    []string
+	incomplete []flagsource.Incomplete
+}
+
+func (u *unit) failf(format string, args ...any) {
+	if u.problem == nil {
+		u.problem = problemf(flagsource.ReasonUnresolved, format, args...)
+	}
 }
 
 // compute runs one pass. A place that cannot be listed does not fail the pass: it is named in its end event and the
@@ -458,18 +470,6 @@ func (s *lane) discover(ctx context.Context, sources, all []SourceSpec, lists *l
 	found.wants = append(found.wants, def...)
 
 	return found, nil
-}
-
-// discovery is what the listings of a pass found: the flag set files to read, the keys that are none, and the places
-// that could not be listed.
-type discovery struct {
-	wants []want
-	// listed are the flag set files that the listings found and that another source owns; named are the ones that a
-	// source names (it is not listed) and that another source owns. This lane reads none of them.
-	listed     []flagsource.Ref
-	named      []flagsource.Ref
-	ignored    []string
-	incomplete []flagsource.Incomplete
 }
 
 // pickSetFiles turns the keys of a listing of a source into the flag set files to read, and the keys that are none.

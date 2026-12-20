@@ -22,6 +22,32 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 )
 
+// reply is what the server answers to a request of a validator case.
+type reply struct {
+	headers map[string]string
+	body    string
+	status  int
+}
+
+// validatorCase is a row of the tables of the validators: the tag the reader holds, the answer of the server, and
+// what the store must send and return.
+type validatorCase struct {
+	name string
+	// held is the tag the reader holds
+	held  string
+	reply reply
+	// wantIfNoneMatch and wantIfModifiedSince are the headers of the request
+	wantIfNoneMatch, wantIfModifiedSince string
+	wantTag                              string
+	want                                 httpWant
+}
+
+// deadlineProbe is a transport that records the deadline of the context of each request that goes through it.
+type deadlineProbe struct {
+	next      http.RoundTripper
+	deadlines chan time.Time
+}
+
 func serveBody(body string) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(body)) })
 }
@@ -520,26 +546,6 @@ func TestHTTPStore_Compression(t *testing.T) {
 	}
 }
 
-// reply is what the server answers to a request of a validator case.
-type reply struct {
-	headers map[string]string
-	body    string
-	status  int
-}
-
-// validatorCase is a row of the tables of the validators: the tag the reader holds, the answer of the server, and
-// what the store must send and return.
-type validatorCase struct {
-	name string
-	// held is the tag the reader holds
-	held  string
-	reply reply
-	// wantIfNoneMatch and wantIfModifiedSince are the headers of the request
-	wantIfNoneMatch, wantIfModifiedSince string
-	wantTag                              string
-	want                                 httpWant
-}
-
 // runValidatorCase serves the reply, reads the object with the held tag, and checks the result and the one request.
 func runValidatorCase(t *testing.T, tt *validatorCase) {
 	t.Helper()
@@ -1036,12 +1042,6 @@ func TestHTTPStore_Get_CombinedTimeout(t *testing.T) {
 			assert.JSONEq(t, `{"flag":"v1"}`, string(obj.Bytes))
 		})
 	}
-}
-
-// deadlineProbe is a transport that records the deadline of the context of each request that goes through it.
-type deadlineProbe struct {
-	next      http.RoundTripper
-	deadlines chan time.Time
 }
 
 func (p *deadlineProbe) RoundTrip(req *http.Request) (*http.Response, error) {

@@ -15,6 +15,14 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
 )
 
+const (
+	dirMode  = 0o700
+	fileMode = 0o600
+)
+
+// lockAttempts bounds the tries to lock the file that is at the path.
+const lockAttempts = 5
+
 // Errors of opening a cache directory.
 var (
 	// ErrLocked is returned when another process (or another store) holds the directory.
@@ -97,9 +105,6 @@ type RootReport interface {
 	ParentSync() string
 }
 
-// isExclusive tells whether this store has the directory to itself: its lock is held.
-func isExclusive(root Root) bool { return root != nil && root.Exclusive() }
-
 // File is a file being written.
 type File interface {
 	io.Writer
@@ -139,6 +144,19 @@ type pendingFlush struct {
 	parents []string
 	skipped bool
 }
+
+type osRoot struct {
+	// flush flushes an open directory: flushDir of the platform, or [OSFS.FlushDir].
+	flush func(*os.File) error
+	// lockFile locks the open lock file: [LockFileExclusive], or [OSFS.LockFile].
+	lockFile   func(*os.File) error
+	root       *os.Root
+	lock       *os.File
+	parentSync string
+}
+
+// isExclusive tells whether this store has the directory to itself: its lock is held.
+func isExclusive(root Root) bool { return root != nil && root.Exclusive() }
 
 func (p *pendingFlushes) get(dir string) pendingFlush {
 	if p == nil {
@@ -312,21 +330,6 @@ func wrapPermission(err error) error {
 	return err
 }
 
-const (
-	dirMode  = 0o700
-	fileMode = 0o600
-)
-
-type osRoot struct {
-	// flush flushes an open directory: flushDir of the platform, or [OSFS.FlushDir].
-	flush func(*os.File) error
-	// lockFile locks the open lock file: [LockFileExclusive], or [OSFS.LockFile].
-	lockFile   func(*os.File) error
-	root       *os.Root
-	lock       *os.File
-	parentSync string
-}
-
 // ParentSync reports [cachestate.ParentSyncSkipped] when the flush of a created parent was skipped for lack of
 // permission.
 func (r *osRoot) ParentSync() string { return r.parentSync }
@@ -363,9 +366,6 @@ func (r *osRoot) Lock() (func() error, bool, error) {
 
 	return nil, false, fmt.Errorf("%w: the lock file keeps being replaced", ErrLocked)
 }
-
-// lockAttempts bounds the tries to lock the file that is at the path.
-const lockAttempts = 5
 
 func (r *osRoot) ReadFile(name string, limit int64) ([]byte, error) {
 	info, err := r.root.Lstat(name)
@@ -561,7 +561,7 @@ func (r *osRoot) unlock() error {
 
 // syncPath flushes the entries of a directory to disk, by the flushDir of the platform.
 func syncPath(name string) error {
-	dir, err := os.Open(name)
+	dir, err := os.Open(name) //nolint:gosec // operator-configured path
 	if err != nil {
 		return fmt.Errorf("open: %w", err)
 	}

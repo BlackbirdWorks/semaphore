@@ -48,6 +48,11 @@ type BitbucketConfig struct {
 	MinTLSVersion uint16
 }
 
+// bitbucketEntry is one entry of the listing of a directory.
+type bitbucketEntry struct {
+	Type string `json:"type"`
+}
+
 // StoreConfig checks the setting and returns the [Config] of the [Store] that reads the source API of the repository
 // and the branch: GET <endpoint>/2.0/repositories/<workspace>/<repo>/src/<branch>/<path>. The branch is one path
 // segment (a "/" in it is %2F) and every element of the file path is one segment too. The ETag is the validator when
@@ -89,11 +94,6 @@ func (cfg *BitbucketConfig) StoreConfig() (*Config, error) {
 		MinTLSVersion:  cfg.MinTLSVersion,
 		MaxRedirects:   -1,
 	}, nil
-}
-
-// bitbucketEntry is one entry of the listing of a directory.
-type bitbucketEntry struct {
-	Type string `json:"type"`
 }
 
 // isBitbucketListing reports the paginated listing that the source API documents for a directory: a JSON object with

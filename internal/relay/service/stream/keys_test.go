@@ -34,12 +34,50 @@ const (
 	connThree = "three"
 )
 
+var errBlockedWrite = errors.New("the write deadline passed")
+
 // revocation is a change of the keys of the runtime: the keys that route to a flag set after it, and the clients (by
 // name) that must be disconnected.
 type revocation struct {
 	routes      map[string]string
 	name        string
 	wantRevoked []string
+}
+
+// sseClient reads a stream of the service: the data lines it gets, and the end of its body.
+type sseClient struct {
+	lines chan string
+	ended chan struct{}
+}
+
+// blockedResponse is a response whose writes wait for the network: a write returns only when its write deadline is
+// reached, the way a client that does not read holds a connection.
+type blockedResponse struct {
+	header   http.Header
+	deadline chan time.Time
+	entered  chan struct{}
+	armed    chan struct{}
+	set      chan time.Time
+	once     sync.Once
+	armOnce  sync.Once
+}
+
+// deadlineResponse records the write deadlines set on a response, in order. A muted response drops them: the
+// revocation that reached the response of a handler that had already returned.
+type deadlineResponse struct {
+	*httptest.ResponseRecorder
+
+	deadlines []time.Time
+	mu        sync.Mutex
+	muted     bool
+}
+
+// deadlineLog records the write deadlines that a stream sets on its response, and passes them on.
+type deadlineLog struct {
+	http.ResponseWriter
+
+	deadlines []time.Time
+	mu        sync.Mutex
 }
 
 // revocations are the cases of both services. The clients: connOne (keyOne, flag set setOne), connTwo (keyTwo,
@@ -275,12 +313,6 @@ func awaitChange(t *testing.T, clients map[string]*sseClient, revoked []string) 
 	}
 }
 
-// sseClient reads a stream of the service: the data lines it gets, and the end of its body.
-type sseClient struct {
-	lines chan string
-	ended chan struct{}
-}
-
 // scanDataLines sends the data lines of the stream to the client, and ends the client when the stream ends.
 func scanDataLines(body io.Reader, client *sseClient) {
 	defer close(client.ended)
@@ -416,18 +448,6 @@ func TestWebsocketKeyedConnectionReceivesNothingUntilActivated(t *testing.T) {
 	}
 }
 
-// blockedResponse is a response whose writes wait for the network: a write returns only when its write deadline is
-// reached, the way a client that does not read holds a connection.
-type blockedResponse struct {
-	header   http.Header
-	deadline chan time.Time
-	entered  chan struct{}
-	armed    chan struct{}
-	set      chan time.Time
-	once     sync.Once
-	armOnce  sync.Once
-}
-
 func newBlockedResponse() *blockedResponse {
 	return &blockedResponse{
 		header: http.Header{}, deadline: make(chan time.Time, 64), entered: make(chan struct{}),
@@ -436,7 +456,8 @@ func newBlockedResponse() *blockedResponse {
 }
 
 func (b *blockedResponse) Header() http.Header { return b.header }
-func (*blockedResponse) WriteHeader(int)       {}
+
+func (*blockedResponse) WriteHeader(int) {}
 
 // Write blocks until a deadline in the past is set, as a write on a full socket ends when its deadline passes.
 func (b *blockedResponse) Write(data []byte) (int, error) {
@@ -462,8 +483,6 @@ func (b *blockedResponse) SetWriteDeadline(deadline time.Time) error {
 
 	return nil
 }
-
-var errBlockedWrite = errors.New("the write deadline passed")
 
 // An SSE stream whose client does not read ends when its key is revoked, and does not wait for the network: the
 // revocation sets an immediate write deadline. Every write of a stream sets a deadline of its own first.
@@ -510,16 +529,6 @@ func TestSSEBlockedWriteEndsAtRevocation(t *testing.T) {
 	default:
 		assert.Fail(t, "the write of the stream had no deadline of its own")
 	}
-}
-
-// deadlineResponse records the write deadlines set on a response, in order. A muted response drops them: the
-// revocation that reached the response of a handler that had already returned.
-type deadlineResponse struct {
-	*httptest.ResponseRecorder
-
-	deadlines []time.Time
-	mu        sync.Mutex
-	muted     bool
 }
 
 func (d *deadlineResponse) SetWriteDeadline(deadline time.Time) error {
@@ -654,14 +663,6 @@ func TestSSETeardownKeepsAWriteDeadline(t *testing.T) {
 			assert.Equal(t, tt.wantDeadline, response.last(), "the last write of the stream has this deadline")
 		})
 	}
-}
-
-// deadlineLog records the write deadlines that a stream sets on its response, and passes them on.
-type deadlineLog struct {
-	http.ResponseWriter
-
-	deadlines []time.Time
-	mu        sync.Mutex
 }
 
 func (d *deadlineLog) SetWriteDeadline(deadline time.Time) error {

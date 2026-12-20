@@ -19,27 +19,11 @@ const (
 // secretYAML decodes itself: the names below it are not Go fields.
 type secretYAML struct{ Raw string }
 
-func (s *secretYAML) UnmarshalYAML(decode func(any) error) error {
-	return decode(&s.Raw)
-}
-
 // secretText decodes itself from text.
 type secretText struct{ Raw string }
 
-func (s *secretText) UnmarshalText(text []byte) error {
-	if len(text) == 0 {
-		return io.ErrUnexpectedEOF
-	}
-
-	s.Raw = string(text)
-
-	return nil
-}
-
 // hidden has no exported field.
 type hidden struct{ raw string }
-
-func (h hidden) Raw() string { return h.raw }
 
 // plainValue has exported fields and no decoder: not opaque.
 type plainValue struct {
@@ -52,6 +36,22 @@ type opaqueHolder struct {
 	Hidden map[string]hidden     `yaml:"hidden"`
 	Plain  map[string]plainValue `yaml:"plain"`
 }
+
+func (s *secretYAML) UnmarshalYAML(decode func(any) error) error {
+	return decode(&s.Raw)
+}
+
+func (s *secretText) UnmarshalText(text []byte) error {
+	if len(text) == 0 {
+		return io.ErrUnexpectedEOF
+	}
+
+	s.Raw = string(text)
+
+	return nil
+}
+
+func (h hidden) Raw() string { return h.raw }
 
 func TestValidator_Validate_OpaqueTypes(t *testing.T) {
 	t.Parallel()

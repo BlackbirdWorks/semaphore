@@ -40,6 +40,24 @@ const defaultWriteTimeout = 60 * time.Second
 // request. It is above both.
 const defaultIdleTimeout = 120 * time.Second
 
+// otelStopBound bounds the stop of an OpenTelemetry service that the server owns (none was handed in): a collector that
+// does not answer must not hold the shutdown for long. It does not come out of the budget of the drain.
+const otelStopBound = 3 * time.Second
+
+// opsOnlyEndpoints are what only the ops listener serves.
+const opsOnlyEndpoints = "/admin/v1/*, /info, /metrics, /debug/pprof/*, /swagger/* and /openfeature/v0/manifest"
+
+// serveOptions is how a listener speaks: cleartext HTTP/1.1 by default, plus HTTP/2 over cleartext (h2c), or TLS with
+// HTTP/1.1 and, when http2 is set, HTTP/2 (h2).
+type serveOptions struct {
+	tls   *tls.Config
+	h2c   bool
+	http2 bool
+	// writeTimeout is the WriteTimeout of the http.Server: net/http sets the write deadline of each request itself,
+	// without a cost per request. Zero or less sets none.
+	writeTimeout time.Duration
+}
+
 // StartWithContext starts the server and stops it when ctx is done.
 func (s *Server) StartWithContext(ctx context.Context) {
 	defer close(s.stopped)
@@ -278,17 +296,6 @@ func (s *Server) monitoringOptions(ctx context.Context) (serveOptions, error) {
 	}
 
 	return s.serveOptions(ctx, "ops", s.settings.MonitoringTLS, false)
-}
-
-// serveOptions is how a listener speaks: cleartext HTTP/1.1 by default, plus HTTP/2 over cleartext (h2c), or TLS with
-// HTTP/1.1 and, when http2 is set, HTTP/2 (h2).
-type serveOptions struct {
-	tls   *tls.Config
-	h2c   bool
-	http2 bool
-	// writeTimeout is the WriteTimeout of the http.Server: net/http sets the write deadline of each request itself,
-	// without a cost per request. Zero or less sets none.
-	writeTimeout time.Duration
 }
 
 // serveOptions reads the certificate of a TLS listener (or generates it) and returns how the listener speaks. A nil
@@ -531,10 +538,6 @@ func (s *Server) Stop(ctx context.Context) {
 	}
 }
 
-// otelStopBound bounds the stop of an OpenTelemetry service that the server owns (none was handed in): a collector that
-// does not answer must not hold the shutdown for long. It does not come out of the budget of the drain.
-const otelStopBound = 3 * time.Second
-
 // stopOtel flushes and stops the OpenTelemetry service that the server owns within its own bound. A stop that gives up
 // is one warning (spans may be lost), never a failure of the shutdown.
 func (s *Server) stopOtel(ctx context.Context) {
@@ -626,9 +629,6 @@ func (s *Server) monitoringHost() string {
 
 	return s.settings.Host
 }
-
-// opsOnlyEndpoints are what only the ops listener serves.
-const opsOnlyEndpoints = "/admin/v1/*, /info, /metrics, /debug/pprof/*, /swagger/* and /openfeature/v0/manifest"
 
 // logOpsListener says at the start which endpoints are not served when there is no ops listener, and warns about a
 // setting that asks for an ops feature without one.

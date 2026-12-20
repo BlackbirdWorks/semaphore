@@ -21,6 +21,15 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/polling"
 )
 
+const (
+	connSrc    = "src"
+	setsPrefix = "flagsets/"
+	fileA      = "flags/a.yaml"
+	fileB      = "flags/b.yaml"
+	setA       = "apiKeys: [key-a]\nflags:\n  - {key: flags/a.yaml}\n"
+	setB       = "apiKeys: [key-b]\nflags:\n  - {key: flags/b.yaml}\n"
+)
+
 var (
 	errDown     = errors.New("the store is down")
 	errNoBucket = errors.New("NoSuchBucket")
@@ -262,15 +271,6 @@ func (m *memStore) listTokens() []string {
 func flagFile(value int) string {
 	return "f:\n  variations: {v: " + strconv.Itoa(value) + "}\n  defaultRule: {variation: v}\n"
 }
-
-const (
-	connSrc    = "src"
-	setsPrefix = "flagsets/"
-	fileA      = "flags/a.yaml"
-	fileB      = "flags/b.yaml"
-	setA       = "apiKeys: [key-a]\nflags:\n  - {key: flags/a.yaml}\n"
-	setB       = "apiKeys: [key-b]\nflags:\n  - {key: flags/b.yaml}\n"
-)
 
 func sourceSpec() polling.SourceSpec {
 	return polling.SourceSpec{Connection: connSrc, Prefix: setsPrefix}

@@ -20,11 +20,6 @@ type FlagChangeAPICtrl struct {
 	flagsetManager service.FlagSetResolver
 }
 
-// NewAPIFlagChange is the constructor of the controller of the flag change endpoint.
-func NewAPIFlagChange(flagsetManager service.FlagSetResolver) *FlagChangeAPICtrl {
-	return &FlagChangeAPICtrl{flagsetManager: flagsetManager}
-}
-
 // FlagChangeResponse is the response of the flag change endpoint.
 type FlagChangeResponse struct {
 	Flags map[string]uint32 `json:"flags"`
@@ -33,9 +28,6 @@ type FlagChangeResponse struct {
 	stored []byte
 	Hash   uint32 `json:"hash"`
 }
-
-// StoredJSON returns the encoded body that the flag set keeps, or nil.
-func (r FlagChangeResponse) StoredJSON() []byte { return r.stored }
 
 // IfNoneMatchHeader is the conditional header of an endpoint that answers 304: it only documents the header, the tag
 // is compared by the etag middleware.
@@ -54,6 +46,14 @@ type FlagChangeOutput struct {
 	Body   FlagChangeResponse
 	Status int
 }
+
+// NewAPIFlagChange is the constructor of the controller of the flag change endpoint.
+func NewAPIFlagChange(flagsetManager service.FlagSetResolver) *FlagChangeAPICtrl {
+	return &FlagChangeAPICtrl{flagsetManager: flagsetManager}
+}
+
+// StoredJSON returns the encoded body that the flag set keeps, or nil.
+func (r FlagChangeResponse) StoredJSON() []byte { return r.stored }
 
 // Handle is the endpoint to poll if you want to know if there is a configuration change in the flags.
 func (h *FlagChangeAPICtrl) Handle(ctx context.Context, in *FlagChangeInput) (*FlagChangeOutput, error) {

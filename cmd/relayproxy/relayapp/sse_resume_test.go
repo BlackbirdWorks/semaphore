@@ -22,6 +22,23 @@ type wireEvent struct {
 	id, event, data, comment string
 }
 
+// resumeClient is an EventSource: it reconnects with the id of the last event it saw.
+type resumeClient struct {
+	events chan wireEvent
+	cancel context.CancelFunc
+	done   chan struct{}
+	// lastID is the id of the last event the client saw.
+	lastID string
+}
+
+// resumeRelay is a started relay that the test publishes to: the first poll takes the signal of the first round.
+type resumeRelay struct {
+	rig    *relayRig
+	tenant int
+	open   int
+	polled bool
+}
+
 // readWire parses a stream the way the SSE specification says: fields split at the first colon, one leading space
 // removed, an id with a NUL ignored, the last event id kept for the events that follow, an event dispatched on a blank
 // line when its data buffer is not empty. Comments are reported on their own.
@@ -65,15 +82,6 @@ func readWire(body *bufio.Scanner, out chan<- wireEvent) {
 			}
 		}
 	}
-}
-
-// resumeClient is an EventSource: it reconnects with the id of the last event it saw.
-type resumeClient struct {
-	events chan wireEvent
-	cancel context.CancelFunc
-	done   chan struct{}
-	// lastID is the id of the last event the client saw.
-	lastID string
 }
 
 // dialResume connects to the change stream with the header Last-Event-ID when lastID is not empty.
@@ -197,14 +205,6 @@ func (c *resumeClient) until(t *testing.T, stop string) []string {
 
 		ids = append(ids, got.id)
 	}
-}
-
-// resumeRelay is a started relay that the test publishes to: the first poll takes the signal of the first round.
-type resumeRelay struct {
-	rig    *relayRig
-	tenant int
-	open   int
-	polled bool
 }
 
 func startResumeRelay(t *testing.T, ropts *rigOptions) *resumeRelay {

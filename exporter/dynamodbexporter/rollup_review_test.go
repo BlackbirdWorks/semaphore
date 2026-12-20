@@ -18,7 +18,6 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter/dynamodbexporter"
 	"github.com/blackbirdworks/semaphore/internal/usagekit/dynamoschema"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
-	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbrollup"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 	"github.com/blackbirdworks/semaphore/testhelpers/ddbglobal"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
@@ -30,6 +29,20 @@ type refusingKey struct {
 	*ddbglobal.Client
 
 	partition string
+}
+
+// stale answers every eventually consistent marker read with "none", as a replica that has not seen the markers.
+type stale struct {
+	dynamodbexporter.Roller
+
+	folded, skipped *atomic.Int64
+}
+
+// advancing moves the clock of the table by a minute at each fold, as a fold that takes a while does.
+type advancing struct {
+	dynamodbexporter.Roller
+
+	table *ddbglobal.Table
 }
 
 func (c refusingKey) BatchGetItem(
@@ -80,16 +93,9 @@ func TestExporter_RollUpDuty_OneUnreadMarkerDoesNotBlockTheSet(t *testing.T) {
 	assert.True(t, markerAt(t, w.roller(t, w.table.Region(eastRegion)), store.Hour, newest).Found)
 }
 
-// stale answers every eventually consistent marker read with "none", as a replica that has not seen the markers.
-type stale struct {
-	dynamodbexporter.Roller
-
-	folded, skipped *atomic.Int64
-}
-
 func (s stale) RollUp(
-	ctx context.Context, opts *dynamodbrollup.RollUpOptions,
-) (dynamodbrollup.RollUpReport, error) {
+	ctx context.Context, opts *store.RollUpOptions,
+) (store.RollUpReport, error) {
 	report, err := s.Roller.RollUp(ctx, opts)
 	if err != nil {
 		return report, fmt.Errorf("roll up: %w", err)
@@ -104,8 +110,8 @@ func (s stale) RollUp(
 	return report, nil
 }
 
-func (stale) PeekMarkers(_ context.Context, refs []dynamodbrollup.BucketRef) ([]dynamodbrollup.Marker, error) {
-	return make([]dynamodbrollup.Marker, len(refs)), nil
+func (stale) PeekMarkers(_ context.Context, refs []store.BucketRef) ([]store.Marker, error) {
+	return make([]store.Marker, len(refs)), nil
 }
 
 // A bucket that the strong read inside the fold finds folded already is not counted as a fold.
@@ -139,16 +145,9 @@ func TestExporter_RollUpDuty_SkipIsNotAFold(t *testing.T) {
 	assert.GreaterOrEqual(t, stats.RollUpSkippedMarker, int(skipped.Load()))
 }
 
-// advancing moves the clock of the table by a minute at each fold, as a fold that takes a while does.
-type advancing struct {
-	dynamodbexporter.Roller
-
-	table *ddbglobal.Table
-}
-
 func (a advancing) RollUp(
-	ctx context.Context, opts *dynamodbrollup.RollUpOptions,
-) (dynamodbrollup.RollUpReport, error) {
+	ctx context.Context, opts *store.RollUpOptions,
+) (store.RollUpReport, error) {
 	a.table.Advance(time.Minute)
 
 	report, err := a.Roller.RollUp(ctx, opts)

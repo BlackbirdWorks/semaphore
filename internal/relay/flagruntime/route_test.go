@@ -23,6 +23,12 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
+// The keys the routing tests repeat.
+const (
+	adminKeyText  = "admin-key"
+	tenantKeyText = "tenant-key"
+)
+
 // recordingHandler keeps every record that is logged, to scan it for a key: the message, the attributes of the
 // record, and the attributes and groups that were bound to the logger with With and WithGroup.
 type recordingHandler struct {
@@ -488,12 +494,6 @@ func TestRoute_RuntimeWithoutIndex(t *testing.T) {
 		})
 	}
 }
-
-// The keys the routing tests repeat.
-const (
-	adminKeyText  = "admin-key"
-	tenantKeyText = "tenant-key"
-)
 
 // mapRoute is the lookup of the relay before the index: two map reads, a flag set key first.
 func mapRoute(run *flagruntime.Runtime, key string) (*flagruntime.FlagSet, flagruntime.Route) {

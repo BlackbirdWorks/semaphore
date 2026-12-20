@@ -23,6 +23,31 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
 )
 
+// ordinaryLatency is the time that each step of the link of the test takes (the dial, each reply, each write): a TLS
+// link to another region, or a loaded host. It is a tenth of MinSocketTimeout: the rows at the bound connect, the
+// rows below it do not.
+const (
+	respOK      = "+OK\r\n"
+	kindNode    = "node"
+	kindCluster = "cluster"
+)
+
+const ordinaryLatency = 100 * time.Millisecond
+
+// slowLink is a connection to a healthy store on a link with a fixed latency. It never sleeps: a read or write under
+// a deadline, when the configured timeout of that direction is shorter than the latency, fails as a timeout; one under
+// a longer timeout (or with no deadline) goes through at once. The comparison uses the configured timeouts, not the
+// time that is left until the deadline, so it does not move with the scheduling of the test.
+type slowLink struct {
+	net.Conn
+
+	readTimeout, writeTimeout time.Duration
+
+	readArmed, writeArmed atomic.Bool // a deadline is set
+}
+
+type stubPrimaries struct{}
+
 func TestNewRequiresContextTimeoutOfAGoRedisClient(t *testing.T) {
 	t.Parallel()
 
@@ -694,29 +719,6 @@ func TestAnExtraReplyIsAnErrorNotAPanic(t *testing.T) {
 	assert.Equal(t, []segment.State{segment.Member}, []segment.State{second[0].State})
 }
 
-// ordinaryLatency is the time that each step of the link of the test takes (the dial, each reply, each write): a TLS
-// link to another region, or a loaded host. It is a tenth of MinSocketTimeout: the rows at the bound connect, the
-// rows below it do not.
-const (
-	respOK      = "+OK\r\n"
-	kindNode    = "node"
-	kindCluster = "cluster"
-)
-
-const ordinaryLatency = 100 * time.Millisecond
-
-// slowLink is a connection to a healthy store on a link with a fixed latency. It never sleeps: a read or write under
-// a deadline, when the configured timeout of that direction is shorter than the latency, fails as a timeout; one under
-// a longer timeout (or with no deadline) goes through at once. The comparison uses the configured timeouts, not the
-// time that is left until the deadline, so it does not move with the scheduling of the test.
-type slowLink struct {
-	net.Conn
-
-	readTimeout, writeTimeout time.Duration
-
-	readArmed, writeArmed atomic.Bool // a deadline is set
-}
-
 func (c *slowLink) SetReadDeadline(deadline time.Time) error {
 	c.readArmed.Store(!deadline.IsZero())
 
@@ -1283,8 +1285,6 @@ func TestNewDeploymentMustBeStated(t *testing.T) {
 		})
 	}
 }
-
-type stubPrimaries struct{}
 
 func (stubPrimaries) MasterForKey(context.Context, string) (*redis.Client, error) {
 	return nil, context.Canceled

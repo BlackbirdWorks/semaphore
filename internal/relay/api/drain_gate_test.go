@@ -28,6 +28,21 @@ type servedSet struct {
 	service.FlagSet
 }
 
+// heldCheckResolver is a resolver whose flag source check is held until the test releases it, and that remembers
+// whether the context of the check was still alive when it was released.
+type heldCheckResolver struct {
+	*relaymock.Resolver
+
+	entered  chan struct{}
+	release  chan struct{}
+	ctxAfter atomic.Pointer[error]
+}
+
+type gateCheckResult struct {
+	err    error
+	status int
+}
+
 func (s servedSet) Capabilities() service.FlagSetCapabilities {
 	capabilities := s.FlagSet.Capabilities()
 	capabilities.Versioned = s
@@ -38,16 +53,6 @@ func (s servedSet) Capabilities() service.FlagSetCapabilities {
 func (servedSet) ConfigETag() string { return "served" }
 
 func (servedSet) ConfigModified() time.Time { return time.Unix(1000, 0) }
-
-// heldCheckResolver is a resolver whose flag source check is held until the test releases it, and that remembers
-// whether the context of the check was still alive when it was released.
-type heldCheckResolver struct {
-	*relaymock.Resolver
-
-	entered  chan struct{}
-	release  chan struct{}
-	ctxAfter atomic.Pointer[error]
-}
 
 func (r *heldCheckResolver) Capabilities() service.ResolverCapabilities {
 	return service.ResolverCapabilities{Refresher: r}
@@ -147,11 +152,6 @@ func TestServer_DrainKeepsTheCheckOfARequestInFlight(t *testing.T) {
 	cause := resolver.ctxAfter.Load()
 	require.NotNil(t, cause)
 	assert.NoError(t, *cause, "the check was not cut by the drain")
-}
-
-type gateCheckResult struct {
-	err    error
-	status int
 }
 
 func postGateCheck(ctx context.Context, client *http.Client, baseURL string, results chan<- gateCheckResult) {

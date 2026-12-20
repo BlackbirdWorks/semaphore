@@ -21,6 +21,22 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
+const (
+	// DefaultTable is the table of an entry that sets none.
+	DefaultTable = dynamoschema.DefaultTable
+	// maxInFlight is the number of UpdateItem calls of one flush that run at once.
+	maxInFlight = 16
+	// DefaultRetryInterval is how often the background pass looks for counts that are not written yet (a failed write, a
+	// seal that is due) when the relay has no new records to flush: the manager calls Export only with events.
+	DefaultRetryInterval = dynamoschema.RetryInterval
+	// retryOperation is the operation of the root span of one background pass.
+	retryOperation = "retry"
+	// closeOperation is the operation of the root span of the last flush of [Exporter.Close].
+	closeOperation = "close"
+)
+
+const componentExporter = "exporter"
+
 // Errors of the exporter. A record that cannot be exported fails with [usagefold.ErrUnsupportedEvent] or
 // [usagefold.ErrBadRecord], wrapped with the prefix "dynamodbexporter: ". The classes of a failure of the service are
 // [store.ErrUnavailable] and [store.ErrReplied].
@@ -44,22 +60,6 @@ var (
 
 // errPanic is the failure of one write that panicked in the client, under [ErrWrite].
 var errPanic = errors.New("dynamodbexporter: a write panicked")
-
-const (
-	// DefaultTable is the table of an entry that sets none.
-	DefaultTable = dynamoschema.DefaultTable
-	// maxInFlight is the number of UpdateItem calls of one flush that run at once.
-	maxInFlight = 16
-	// DefaultRetryInterval is how often the background pass looks for counts that are not written yet (a failed write, a
-	// seal that is due) when the relay has no new records to flush: the manager calls Export only with events.
-	DefaultRetryInterval = dynamoschema.RetryInterval
-	// retryOperation is the operation of the root span of one background pass.
-	retryOperation = "retry"
-	// closeOperation is the operation of the root span of the last flush of [Exporter.Close].
-	closeOperation = "close"
-)
-
-const componentExporter = "exporter"
 
 // Exporter writes usage records to DynamoDB. See the package documentation. Build it as a literal; it must not be
 // copied after its first use.
@@ -110,6 +110,12 @@ type Exporter struct {
 	mu              sync.Mutex
 	skipping        bool
 	noTable         bool
+}
+
+// drops counts the items that the service refused for a reason that never changes, and the code of the first.
+type drops struct {
+	code  string
+	count int
 }
 
 // IsBulk reports true: the records are written once for each flush.
@@ -501,12 +507,6 @@ func (e *Exporter) fanOut(ctx context.Context, items []item, pending []int, resu
 	}
 
 	group.Wait()
-}
-
-// drops counts the items that the service refused for a reason that never changes, and the code of the first.
-type drops struct {
-	code  string
-	count int
 }
 
 func (d *drops) add(code string) {

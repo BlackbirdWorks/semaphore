@@ -36,6 +36,8 @@ const (
 	notAfterYear  = 2100
 )
 
+var errUnsupportedTransportCalled = errors.New("the retriever refuses this transport: it is never called")
+
 // certificate is a self-signed certificate and its key, written as PEM files. It is valid from the year 2000 to the
 // year 2100, so the handshake does not depend on the date the tests run.
 type certificate struct {
@@ -44,6 +46,15 @@ type certificate struct {
 	certFile string
 	keyFile  string
 }
+
+// clientNames records the common names of the client certificates a server saw.
+type clientNames struct {
+	names []string
+	mu    sync.Mutex
+}
+
+// unsupportedTransport is a RoundTripper that is not a [http.Transport].
+type unsupportedTransport struct{}
 
 func newCertificate(tb testing.TB, commonName string, usage x509.ExtKeyUsage) certificate {
 	tb.Helper()
@@ -85,12 +96,6 @@ func newCertificate(tb testing.TB, commonName string, usage x509.ExtKeyUsage) ce
 	require.NoError(tb, os.WriteFile(keyFile, keyPEM, 0o600))
 
 	return certificate{tls: pair, x509: parsed, certFile: certFile, keyFile: keyFile}
-}
-
-// clientNames records the common names of the client certificates a server saw.
-type clientNames struct {
-	names []string
-	mu    sync.Mutex
 }
 
 func (c *clientNames) add(name string) {
@@ -137,11 +142,6 @@ func tlsServer(tb testing.TB, server, clientCA *certificate) (*httptest.Server, 
 
 	return srv, seen
 }
-
-var errUnsupportedTransportCalled = errors.New("the retriever refuses this transport: it is never called")
-
-// unsupportedTransport is a RoundTripper that is not a [http.Transport].
-type unsupportedTransport struct{}
 
 func (unsupportedTransport) RoundTrip(*http.Request) (*http.Response, error) {
 	return nil, errUnsupportedTransportCalled

@@ -25,44 +25,6 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 )
 
-// toyStore is a small in-memory store that is correct, with one defect that a test can switch on. It has every
-// capability but key validation: the suite runs against it as a store of its own, and the suite has to fail for
-// each defect. A suite that passes a broken store proves nothing about a good one.
-type toyStore struct {
-	objectstore.NoLifecycle
-
-	versions         map[string][]toyVersion
-	faults           map[string]storetest.Fault
-	hangs            map[string]*storetest.Hang
-	bodies           map[string]*storetest.Hang
-	etags            map[string]string
-	release          chan struct{}
-	lateEntry        chan struct{}
-	admit            chan struct{}
-	defect           string
-	nextID           int
-	mu               sync.Mutex
-	worker           bool
-	started          bool
-	generationETags  bool
-	nilEmpty         bool
-	ctxWorker        bool
-	checksContext    bool
-	notModifiedFirst bool
-	literalETags     bool
-}
-
-type toyVersion struct {
-	id      string
-	etag    string // the ETag of this version for a toy with generation numbers
-	content []byte
-}
-
-var (
-	_ objectstore.ObjectStore = (*toyStore)(nil)
-	_ storetest.Backend       = (*toyStore)(nil)
-)
-
 // The defects.
 const (
 	defectNone              = "none"
@@ -102,6 +64,63 @@ const (
 	caseGetUncond = "get-unconditional"
 	caseDescribes = "etag-describes-the-bytes-returned"
 )
+
+// Identifiers that several rows use.
+const (
+	idChanged     = "[changed-read-after-rewrite]"
+	idFollows     = "[follows-rewrite-seen]"
+	idTwoContents = "[etag-two-contents]"
+	idNonPositive = "[limit-nonpositive-too-large]"
+	idNoObject    = "[failed-read-no-object]"
+	idLeak        = "[left-goroutines-behind]"
+	idNoReturn    = "[read-did-not-return]"
+	// idSetup is the failure of a case whose read never reached the store: no row accepts it.
+	idSetup = "[read-did-not-enter]"
+)
+
+var (
+	_ objectstore.ObjectStore = (*toyStore)(nil)
+	_ storetest.Backend       = (*toyStore)(nil)
+)
+
+// toyStore is a small in-memory store that is correct, with one defect that a test can switch on. It has every
+// capability but key validation: the suite runs against it as a store of its own, and the suite has to fail for
+// each defect. A suite that passes a broken store proves nothing about a good one.
+type toyStore struct {
+	objectstore.NoLifecycle
+
+	versions         map[string][]toyVersion
+	faults           map[string]storetest.Fault
+	hangs            map[string]*storetest.Hang
+	bodies           map[string]*storetest.Hang
+	etags            map[string]string
+	release          chan struct{}
+	lateEntry        chan struct{}
+	admit            chan struct{}
+	defect           string
+	nextID           int
+	mu               sync.Mutex
+	worker           bool
+	started          bool
+	generationETags  bool
+	nilEmpty         bool
+	ctxWorker        bool
+	checksContext    bool
+	notModifiedFirst bool
+	literalETags     bool
+}
+
+type toyVersion struct {
+	id      string
+	etag    string // the ETag of this version for a toy with generation numbers
+	content []byte
+}
+
+// caseWant is a case that must fail for a defect, with the identifier of the assertion it must fail on.
+type caseWant struct {
+	name string
+	text string
+}
 
 func newToy(defect string) *toyStore {
 	return &toyStore{
@@ -654,25 +673,6 @@ func TestSuiteCatchesBrokenStores(t *testing.T) {
 		})
 	}
 }
-
-// caseWant is a case that must fail for a defect, with the identifier of the assertion it must fail on.
-type caseWant struct {
-	name string
-	text string
-}
-
-// Identifiers that several rows use.
-const (
-	idChanged     = "[changed-read-after-rewrite]"
-	idFollows     = "[follows-rewrite-seen]"
-	idTwoContents = "[etag-two-contents]"
-	idNonPositive = "[limit-nonpositive-too-large]"
-	idNoObject    = "[failed-read-no-object]"
-	idLeak        = "[left-goroutines-behind]"
-	idNoReturn    = "[read-did-not-return]"
-	// idSetup is the failure of a case whose read never reached the store: no row accepts it.
-	idSetup = "[read-did-not-enter]"
-)
 
 // TestFailureIdentifiersAreUnique: the identifier a row looks for occurs once in the source of the suite, in the
 // assertion it names. A fragment of ordinary text (or of the text of testify) could also come from another

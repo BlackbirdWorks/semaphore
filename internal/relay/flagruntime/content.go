@@ -7,9 +7,6 @@ import (
 	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
-// ObjectState is the state of an [Object] in a [Content].
-type ObjectState string
-
 // The states of an input object. An empty state means [ObjectOK].
 const (
 	// ObjectOK: Bytes hold the verified content of the object.
@@ -37,6 +34,9 @@ const (
 	// builds the segment catalog of each flag set from it, see segcatalog.go).
 	KindSegments = flagspec.KindSegments
 )
+
+// ObjectState is the state of an [Object] in a [Content].
+type ObjectState string
 
 // Content is one verified snapshot of the content. The document reader builds it; this package never
 // reads a document. Objects of another kind than [KindFlags], [KindFlagSets] and [KindSegments] are ignored.

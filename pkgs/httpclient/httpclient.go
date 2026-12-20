@@ -10,8 +10,6 @@ import (
 	"time"
 )
 
-var _ HTTPClient = (*http.Client)(nil)
-
 const (
 	schemeHTTPS = "https"
 	schemeHTTP  = "http"
@@ -19,9 +17,43 @@ const (
 
 const defaultHTTPTimeout = 10 * time.Second
 
+// MaxRedirects is the most redirects that the [SameOrigin] policy of the default clients follows.
+const MaxRedirects = 5
+
+// Settings of the transport of [NewTransport]: the ones of the stock [http.DefaultTransport].
+const (
+	dialTimeout           = 30 * time.Second
+	dialKeepAlive         = 30 * time.Second
+	maxIdleConns          = 100
+	idleConnTimeout       = 90 * time.Second
+	tlsHandshakeTimeout   = 10 * time.Second
+	expectContinueTimeout = 1 * time.Second
+)
+
+// MaxDrain is the most that [Drain] reads from a body that the caller did not read to the end.
+const MaxDrain = 64 << 10
+
+// MaxDrainTime is the longest that [Drain] waits for a body that the caller did not read to the end.
+const MaxDrainTime = 250 * time.Millisecond
+
+var _ HTTPClient = (*http.Client)(nil)
+
+// ErrRedirectRefused is the error of a redirect that the policy of the client does not follow.
+var ErrRedirectRefused = errors.New("redirect refused")
+
 // HTTPClient is an interface over [http.Client] to make mock easier.
 type HTTPClient interface {
 	Do(req *http.Request) (*http.Response, error)
+}
+
+// Option changes how [NewHTTPClient] builds a client.
+type Option func(*http.Client)
+
+// IdleCloser is the one capability of a transport that a wrapper must pass on: closing the idle connections of the
+// pool below it. [http.Client.CloseIdleConnections] looks for it on the transport of the client, so a wrapper that
+// has no such method hides the pool and its connections stay open.
+type IdleCloser interface {
+	CloseIdleConnections()
 }
 
 // DefaultHTTPClient returns an HTTP client with the default timeout and the [SameOrigin] redirect policy.
@@ -38,12 +70,6 @@ func NoRedirectClient() *http.Client {
 
 	return client
 }
-
-// ErrRedirectRefused is the error of a redirect that the policy of the client does not follow.
-var ErrRedirectRefused = errors.New("redirect refused")
-
-// MaxRedirects is the most redirects that the [SameOrigin] policy of the default clients follows.
-const MaxRedirects = 5
 
 // NoRedirect is a [http.Client.CheckRedirect] that follows no redirect: the client returns the answer that holds
 // the redirect, with its body open.
@@ -99,9 +125,6 @@ func WithTimeout(timeout time.Duration) *http.Client {
 	return NewHTTPClient(timeout, nil)
 }
 
-// Option changes how [NewHTTPClient] builds a client.
-type Option func(*http.Client)
-
 // WithoutTimeout is the option of a client that has no overall timeout: the caller bounds each request with the
 // context of the call. It is for a transfer whose size is not known in advance (an upload of a batch to a blob
 // store), where a whole-request limit would cut a large body on a slow link.
@@ -131,16 +154,6 @@ func NewHTTPClient(timeout time.Duration, transport http.RoundTripper, opts ...O
 	return client
 }
 
-// Settings of the transport of [NewTransport]: the ones of the stock [http.DefaultTransport].
-const (
-	dialTimeout           = 30 * time.Second
-	dialKeepAlive         = 30 * time.Second
-	maxIdleConns          = 100
-	idleConnTimeout       = 90 * time.Second
-	tlsHandshakeTimeout   = 10 * time.Second
-	expectContinueTimeout = 1 * time.Second
-)
-
 // NewTransport returns a new transport with the settings of the stock [http.DefaultTransport] (proxy from the
 // environment, dial and TLS handshake bounds, HTTP/2, idle pool limits). Every call returns its own transport and its
 // own connection pool, so the caller can change it and close its idle connections without touching another client.
@@ -156,13 +169,6 @@ func NewTransport() *http.Transport {
 	}
 }
 
-// IdleCloser is the one capability of a transport that a wrapper must pass on: closing the idle connections of the
-// pool below it. [http.Client.CloseIdleConnections] looks for it on the transport of the client, so a wrapper that
-// has no such method hides the pool and its connections stay open.
-type IdleCloser interface {
-	CloseIdleConnections()
-}
-
 // IdleCloserOf is what a wrapper of base keeps, once, when it is built, to implement CloseIdleConnections: the method
 // of base when it has one (an [http.Transport], or a wrapper that forwards it), else a function that does nothing,
 // since a transport without the method has no pool that the caller could close. It is the one place where the
@@ -174,12 +180,6 @@ func IdleCloserOf(base http.RoundTripper) func() {
 
 	return func() {}
 }
-
-// MaxDrain is the most that [Drain] reads from a body that the caller did not read to the end.
-const MaxDrain = 64 << 10
-
-// MaxDrainTime is the longest that [Drain] waits for a body that the caller did not read to the end.
-const MaxDrainTime = 250 * time.Millisecond
 
 // Drain reads what is left of body, up to [MaxDrain] bytes and for at most [MaxDrainTime]. A client reuses its
 // connection only when the body was read to the end before the close; the two bounds keep a peer that never stops

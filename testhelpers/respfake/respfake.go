@@ -24,6 +24,13 @@ const (
 	HelloRESP3 = "%1\r\n+server\r\n+valkey\r\n"
 )
 
+// The limits of a command that the stub reads: the words of a command and the bytes of a word. A client that asks for
+// more is dropped, as a server drops a request it refuses.
+const (
+	maxWords     = 1 << 10
+	maxWordBytes = 1 << 28
+)
+
 // Server is a running fake: its address, the passwords that clients logged in with and a way to drop them.
 type Server struct {
 	// Addr is the address that the server listens on.
@@ -165,13 +172,6 @@ func (s *Server) recordHello(words []string) {
 		}
 	}
 }
-
-// The limits of a command that the stub reads: the words of a command and the bytes of a word. A client that asks for
-// more is dropped, as a server drops a request it refuses.
-const (
-	maxWords     = 1 << 10
-	maxWordBytes = 1 << 28
-)
 
 // readCommand reads one command (an array of bulk strings) and returns its words.
 func readCommand(reader *bufio.Reader) ([]string, bool) {

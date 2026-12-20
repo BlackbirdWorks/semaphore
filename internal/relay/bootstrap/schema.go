@@ -18,6 +18,65 @@ import (
 // derive (that one changes when a package moves).
 const schemaID jsonschema.ID = "https://github.com/BlackbirdWorks/semaphore/blob/main/.schema/bootstrap-schema.json"
 
+const (
+	defStreams       = "Streams"
+	keyMinVersion    = "minVersion"
+	kafkaProducerDef = "KafkaProducer"
+	defValkey        = "ValkeyConnection"
+	defRedis         = "RedisConnection"
+	defStoreSentinel = "StoreSentinel"
+	// minClusterAddresses is the number of addresses from which a store connection is a cluster.
+	minClusterAddresses = 2
+)
+
+// clientText is the description of the client section of a redis or a valkey connection.
+const clientText = "Any other option of the client library of the connection (valkey-go ClientOption for valkey, " +
+	"go-redis UniversalOptions for redis), by the name the library gives it, written as in Go (MaxFlushDelay) or in " +
+	"lowerCamel " +
+	"form (maxFlushDelay). Durations are strings such as 5s. The decoding is strict: an unknown key, a wrong type and " +
+	"a field that YAML cannot carry are errors, and the keys of the connection that have a setting of its own, with " +
+	"every credential, are refused. The keys are not listed here: they are the fields of the options struct of the " +
+	"pinned library version. A different behaviour is a second connection."
+
+// httpClientText is the description of the client section of an http, github, gitlab or bitbucket connection.
+const httpClientText = "The plain options of the HTTP transport of the connection, by the name Go gives them, " +
+	"written as " +
+	"in Go (MaxIdleConns) or in lowerCamel form (maxIdleConns): maxIdleConns, maxIdleConnsPerHost, maxConnsPerHost, " +
+	"idleConnTimeout, expectContinueTimeout, disableKeepAlives, forceAttemptHTTP2, readBufferSize, writeBufferSize. " +
+	"Durations are strings such as 5s. The decoding is strict: an unknown key, a wrong type and a number out of its " +
+	"range are errors, and the settings that have a key of their own (timeouts), the proxy, the dialer, TLS and the " +
+	"size limits are refused. A different behaviour is a second connection."
+
+// awsClientText is the description of the client section of an AWS connection.
+const awsClientText = "More options of the AWS client of the connection: retryMode (standard or adaptive), " +
+	"useDualStackEndpoint, useFIPSEndpoint, disableRequestCompression, requestMinCompressSizeBytes, and for an s3 " +
+	"connection useAccelerate, useARNRegion and disableMultiRegionAccessPoints. The key http holds the options of the " +
+	"HTTP transport of the client (maxIdleConns, maxIdleConnsPerHost, maxConnsPerHost, idleConnTimeout, " +
+	"tlsHandshakeTimeout, expectContinueTimeout, disableKeepAlives, forceAttemptHTTP2, readBufferSize, " +
+	"writeBufferSize). Written as in Go or in lowerCamel form; durations are strings such as 5s. The decoding is " +
+	"strict: an unknown key, a wrong type and a number out of its range are errors. The endpoint, the credentials, " +
+	"the region, the timeouts, the retry settings and the TLS bundle have keys of their own and are refused here."
+
+// cloudClientText is the description of the client section of a googleStorage or azureBlobStorage connection.
+const cloudClientText = "The plain options of the HTTP transport of the connection, by the name Go gives them, " +
+	"written as in Go (MaxIdleConns) or in lowerCamel form (maxIdleConns): maxIdleConns, maxIdleConnsPerHost, " +
+	"maxConnsPerHost, idleConnTimeout, tlsHandshakeTimeout, responseHeaderTimeout, expectContinueTimeout, " +
+	"disableKeepAlives, forceAttemptHTTP2, readBufferSize, writeBufferSize. Durations are strings such as 5s. The " +
+	"decoding is strict: an unknown key, a wrong type and a number out of its range are errors, and the proxy, the " +
+	"dialer, TLS and the size limits are refused. The retries stay with the relay and are not settable."
+
+// postgresClientText is the description of the client section of a postgresql connection.
+const postgresClientText = "More options of the connection pool and of the session of the connection: maxConns, " +
+	"minConns, minIdleConns, maxConnLifetime, maxConnLifetimeJitter, maxConnIdleTime, healthCheckPeriod, " +
+	"connectTimeout, and runtimeParams with application_name, statement_timeout, lock_timeout and " +
+	"idle_in_transaction_session_timeout. Written as in Go or in lowerCamel form; durations are strings such as 5s. " +
+	"The decoding is strict: an unknown key, a wrong type and a number out of its range are errors. The host, the " +
+	"port, the database, the user, the password, TLS and every other session parameter are not settable here: they " +
+	"belong to the uri and the tls section."
+
+// defaultReread is how many times a flag read is tried again when the retry block does not say.
+const defaultReread = 3
+
 // JSONSchema returns the JSON Schema of the bootstrap file, generated from the Go types, indented with 4 spaces
 // like the other schema of the repository.
 func JSONSchema() ([]byte, error) {
@@ -219,17 +278,6 @@ func setDurationDefaults(root *jsonschema.Schema) {
 	}
 }
 
-const (
-	defStreams       = "Streams"
-	keyMinVersion    = "minVersion"
-	kafkaProducerDef = "KafkaProducer"
-	defValkey        = "ValkeyConnection"
-	defRedis         = "RedisConnection"
-	defStoreSentinel = "StoreSentinel"
-	// minClusterAddresses is the number of addresses from which a store connection is a cluster.
-	minClusterAddresses = 2
-)
-
 // addStartupSkip lists startup on the connection types that refuse wait: they accept skip (the default) or
 // nothing, as the loader does.
 func addStartupSkip(root *jsonschema.Schema) {
@@ -380,54 +428,6 @@ func withProp(name string, prop *jsonschema.Schema, required ...string) *jsonsch
 
 	return &jsonschema.Schema{Properties: props, Required: required}
 }
-
-// clientText is the description of the client section of a redis or a valkey connection.
-const clientText = "Any other option of the client library of the connection (valkey-go ClientOption for valkey, " +
-	"go-redis UniversalOptions for redis), by the name the library gives it, written as in Go (MaxFlushDelay) or in " +
-	"lowerCamel " +
-	"form (maxFlushDelay). Durations are strings such as 5s. The decoding is strict: an unknown key, a wrong type and " +
-	"a field that YAML cannot carry are errors, and the keys of the connection that have a setting of its own, with " +
-	"every credential, are refused. The keys are not listed here: they are the fields of the options struct of the " +
-	"pinned library version. A different behaviour is a second connection."
-
-// httpClientText is the description of the client section of an http, github, gitlab or bitbucket connection.
-const httpClientText = "The plain options of the HTTP transport of the connection, by the name Go gives them, " +
-	"written as " +
-	"in Go (MaxIdleConns) or in lowerCamel form (maxIdleConns): maxIdleConns, maxIdleConnsPerHost, maxConnsPerHost, " +
-	"idleConnTimeout, expectContinueTimeout, disableKeepAlives, forceAttemptHTTP2, readBufferSize, writeBufferSize. " +
-	"Durations are strings such as 5s. The decoding is strict: an unknown key, a wrong type and a number out of its " +
-	"range are errors, and the settings that have a key of their own (timeouts), the proxy, the dialer, TLS and the " +
-	"size limits are refused. A different behaviour is a second connection."
-
-// awsClientText is the description of the client section of an AWS connection.
-const awsClientText = "More options of the AWS client of the connection: retryMode (standard or adaptive), " +
-	"useDualStackEndpoint, useFIPSEndpoint, disableRequestCompression, requestMinCompressSizeBytes, and for an s3 " +
-	"connection useAccelerate, useARNRegion and disableMultiRegionAccessPoints. The key http holds the options of the " +
-	"HTTP transport of the client (maxIdleConns, maxIdleConnsPerHost, maxConnsPerHost, idleConnTimeout, " +
-	"tlsHandshakeTimeout, expectContinueTimeout, disableKeepAlives, forceAttemptHTTP2, readBufferSize, " +
-	"writeBufferSize). Written as in Go or in lowerCamel form; durations are strings such as 5s. The decoding is " +
-	"strict: an unknown key, a wrong type and a number out of its range are errors. The endpoint, the credentials, " +
-	"the region, the timeouts, the retry settings and the TLS bundle have keys of their own and are refused here."
-
-// cloudClientText is the description of the client section of a googleStorage or azureBlobStorage connection.
-const cloudClientText = "The plain options of the HTTP transport of the connection, by the name Go gives them, " +
-	"written as in Go (MaxIdleConns) or in lowerCamel form (maxIdleConns): maxIdleConns, maxIdleConnsPerHost, " +
-	"maxConnsPerHost, idleConnTimeout, tlsHandshakeTimeout, responseHeaderTimeout, expectContinueTimeout, " +
-	"disableKeepAlives, forceAttemptHTTP2, readBufferSize, writeBufferSize. Durations are strings such as 5s. The " +
-	"decoding is strict: an unknown key, a wrong type and a number out of its range are errors, and the proxy, the " +
-	"dialer, TLS and the size limits are refused. The retries stay with the relay and are not settable."
-
-// postgresClientText is the description of the client section of a postgresql connection.
-const postgresClientText = "More options of the connection pool and of the session of the connection: maxConns, " +
-	"minConns, minIdleConns, maxConnLifetime, maxConnLifetimeJitter, maxConnIdleTime, healthCheckPeriod, " +
-	"connectTimeout, and runtimeParams with application_name, statement_timeout, lock_timeout and " +
-	"idle_in_transaction_session_timeout. Written as in Go or in lowerCamel form; durations are strings such as 5s. " +
-	"The decoding is strict: an unknown key, a wrong type and a number out of its range are errors. The host, the " +
-	"port, the database, the user, the password, TLS and every other session parameter are not settable here: they " +
-	"belong to the uri and the tls section."
-
-// defaultReread is how many times a flag read is tried again when the retry block does not say.
-const defaultReread = 3
 
 // describeStoreRetry describes the attempts and the backoff of the retry block of a valkey or redis connection.
 func describeStoreRetry(root *jsonschema.Schema) {

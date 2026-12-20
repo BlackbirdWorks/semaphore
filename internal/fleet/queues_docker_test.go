@@ -38,6 +38,32 @@ const (
 	getRecordsLimit = 1000
 )
 
+const (
+	// sqsBacklog is the most events that the SQS exporter may hold while the traffic runs. It sends a message for each
+	// event, one after the other, and at the full size the relay hands it events faster than the emulator takes them:
+	// past the limit of its queue (50000 events) it drops, as a slow exporter does. The driver waits below that.
+	sqsBacklog = 10000
+	// receivers is the number of goroutines that receive from the queue at once: the full size holds 120000 messages,
+	// ten at a time.
+	receivers = 8
+	// maxEmptyReceives is the empty answers in a row after which a receiver gives up on a queue that holds fewer
+	// messages than it must: a failure bound.
+	maxEmptyReceives = 10
+)
+
+// errNotDeleted is the error of messages that a batch delete refused.
+var errNotDeleted = errors.New("messages were not deleted")
+
+// inbox is the messages that the receivers took, by identifier, and the errors they met: a receiver only records, the
+// test goroutine asserts.
+type inbox struct {
+	bodies map[string]string
+	errs   []error
+	// received counts the messages that the receives returned, repeats of an identifier included.
+	received int
+	mu       sync.Mutex
+}
+
 // awsEnv is the secrets of the connections that point at the emulator, as the bootstrap file names them.
 func awsEnv() map[string]string {
 	return map[string]string{"FLEET_AK": gopherstack.AccessKey, "FLEET_SK": gopherstack.SecretKey}
@@ -83,29 +109,6 @@ func sqsSink(t *testing.T) *eventSink {
 	}
 
 	return sink
-}
-
-const (
-	// sqsBacklog is the most events that the SQS exporter may hold while the traffic runs. It sends a message for each
-	// event, one after the other, and at the full size the relay hands it events faster than the emulator takes them:
-	// past the limit of its queue (50000 events) it drops, as a slow exporter does. The driver waits below that.
-	sqsBacklog = 10000
-	// receivers is the number of goroutines that receive from the queue at once: the full size holds 120000 messages,
-	// ten at a time.
-	receivers = 8
-	// maxEmptyReceives is the empty answers in a row after which a receiver gives up on a queue that holds fewer
-	// messages than it must: a failure bound.
-	maxEmptyReceives = 10
-)
-
-// inbox is the messages that the receivers took, by identifier, and the errors they met: a receiver only records, the
-// test goroutine asserts.
-type inbox struct {
-	bodies map[string]string
-	errs   []error
-	// received counts the messages that the receives returned, repeats of an identifier included.
-	received int
-	mu       sync.Mutex
 }
 
 // add keeps the messages and says how many distinct ones the inbox holds.
@@ -154,9 +157,6 @@ func deleteBatch(ctx context.Context, client *sqs.Client, queueURL string, messa
 
 	return nil
 }
-
-// errNotDeleted is the error of messages that a batch delete refused.
-var errNotDeleted = errors.New("messages were not deleted")
 
 // receiveUntilEnough is one receiver of readSQS: it receives and deletes until the inbox holds want messages or
 // the empty answers say that no more come. A failure stops the others (cancel).

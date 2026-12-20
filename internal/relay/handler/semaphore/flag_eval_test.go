@@ -39,6 +39,41 @@ const (
 
 const configFlagsLocation = testdataDir + configFlagsYaml
 
+const (
+	arrayFlag    = "array-flag"
+	arrayVariant = "Default"
+	splicedValue = `["spliced"]`
+	evalRequest  = `{"evaluationContext":{"key":"u","custom":{}},"defaultValue":false}`
+)
+
+// formattedValue counts how many times it is formatted for the span attribute.
+type formattedValue struct {
+	Name      string `json:"name"`
+	formatted atomic.Int64
+}
+
+// valueFlagSet answers every evaluation with the same value.
+type valueFlagSet struct {
+	service.FlagSet
+
+	value *formattedValue
+}
+
+// namedResolver counts the lookups of the flag set name.
+type namedResolver struct {
+	*relaymock.Resolver
+
+	nameLookups atomic.Int64
+}
+
+// encodedSet is a flag set that stores the encoding of one variation: a value that the handlers can only have taken
+// from the stored bytes (it is not what the flag holds).
+type encodedSet struct {
+	service.FlagSet
+
+	stored flagstate.EncodedValue
+}
+
 func Test_flag_eval_Handler(t *testing.T) {
 	t.Parallel()
 
@@ -296,23 +331,10 @@ func Test_flag_eval_Handler_FlagEvaluationMetric(t *testing.T) {
 	}
 }
 
-// formattedValue counts how many times it is formatted for the span attribute.
-type formattedValue struct {
-	Name      string `json:"name"`
-	formatted atomic.Int64
-}
-
 func (v *formattedValue) String() string {
 	v.formatted.Add(1)
 
 	return "formatted-value"
-}
-
-// valueFlagSet answers every evaluation with the same value.
-type valueFlagSet struct {
-	service.FlagSet
-
-	value *formattedValue
 }
 
 func (s *valueFlagSet) RawVariation(
@@ -332,13 +354,6 @@ func (s *valueFlagSet) RawVariation(
 		Metadata:      nil,
 		SegmentStatus: 0,
 	}, nil
-}
-
-// namedResolver counts the lookups of the flag set name.
-type namedResolver struct {
-	*relaymock.Resolver
-
-	nameLookups atomic.Int64
 }
 
 func (r *namedResolver) FlagSetName(apiKey string) (string, error) {
@@ -421,21 +436,6 @@ func TestFlagEval_SpanAttributes(t *testing.T) {
 // Capabilities states that the stub has no optional behaviour, whatever the flag set it wraps has.
 func (*valueFlagSet) Capabilities() service.FlagSetCapabilities {
 	return service.FlagSetCapabilities{}
-}
-
-const (
-	arrayFlag    = "array-flag"
-	arrayVariant = "Default"
-	splicedValue = `["spliced"]`
-	evalRequest  = `{"evaluationContext":{"key":"u","custom":{}},"defaultValue":false}`
-)
-
-// encodedSet is a flag set that stores the encoding of one variation: a value that the handlers can only have taken
-// from the stored bytes (it is not what the flag holds).
-type encodedSet struct {
-	service.FlagSet
-
-	stored flagstate.EncodedValue
 }
 
 func (e encodedSet) EncodedValue(flagKey, variation string) flagstate.EncodedValue {

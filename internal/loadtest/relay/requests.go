@@ -11,13 +11,6 @@ const (
 	distinctUsers = 1000
 )
 
-var (
-	errUnknownEndpoint = errors.New("unknown endpoint")
-)
-
-// Endpoint is one of the relay proxy evaluation endpoints.
-type Endpoint string
-
 const (
 	// SemaphoreEval is POST /v1/feature/{key}/eval.
 	SemaphoreEval Endpoint = "semaphore-eval"
@@ -28,6 +21,13 @@ const (
 	// OFREPBulk is POST /ofrep/v1/evaluate/flags.
 	OFREPBulk Endpoint = "ofrep-bulk"
 )
+
+var (
+	errUnknownEndpoint = errors.New("unknown endpoint")
+)
+
+// Endpoint is one of the relay proxy evaluation endpoints.
+type Endpoint string
 
 // Endpoints returns all the endpoints.
 func Endpoints() []Endpoint {

@@ -25,6 +25,13 @@ const (
 	kindSegments = "Segments"
 )
 
+const pollingPage = guideRoot + "/reference/picking-up-changes.md"
+
+const (
+	guideMigrationPage  = guideRoot + "/migration/from-go-feature-flag.md"
+	guidePlaceholderKey = "<your-api-key>"
+)
+
 var documentKind = regexp.MustCompile(
 	`(?m)^kind:\s*(Manifest|FlagSet|Segments)\s*$|"kind"\s*:\s*"(Manifest|FlagSet|Segments)"`,
 )
@@ -151,8 +158,6 @@ func TestDocumentKindDetection(t *testing.T) {
 	}
 }
 
-const pollingPage = guideRoot + "/reference/picking-up-changes.md"
-
 // settingDefault is the default that the table of the page gives for a setting.
 func settingDefault(t *testing.T, setting string) string {
 	t.Helper()
@@ -185,11 +190,6 @@ func TestPollingPageStatesTheDefaultsOfTheCode(t *testing.T) {
 	assert.Equal(t, strconv.FormatFloat(bootstrap.DefaultJitter, 'f', -1, 64), settingDefault(t, "flagSets.jitter"))
 	assert.Equal(t, strconv.Itoa(bootstrap.DefaultMaxObjects), settingDefault(t, "flagSets.maxObjects"))
 }
-
-const (
-	guideMigrationPage  = guideRoot + "/migration/from-go-feature-flag.md"
-	guidePlaceholderKey = "<your-api-key>"
-)
 
 // The user guide has its own migration page: its flag set file (inside a list item, so indented) names the placeholder
 // key of the guide and the flag file.

@@ -33,6 +33,31 @@ type failStore struct {
 	fail bool
 }
 
+type failBinder struct{ stores map[string]*failStore }
+
+// absentStore is the client of a connection whose store has no set for the segment: every lookup stays Unknown and
+// is marked Absent, or the call fails.
+type absentStore struct {
+	segment.NoCapabilities
+
+	fail bool
+}
+
+type absentBinder struct{ stores map[string]*absentStore }
+
+// clientStore is a store client that starts a client span from the context it is given, and keeps a value of that
+// context (the logger of the request stands for it).
+type clientStore struct {
+	segment.NoCapabilities
+
+	tracer trace.Tracer
+	seen   chan any
+}
+
+type loggerKey struct{}
+
+type clientBinder struct{ stores map[string]*clientStore }
+
 func (s *failStore) Contains(_ context.Context, lookups []segment.Lookup) error {
 	if s.fail {
 		return errConnectionDown
@@ -47,8 +72,6 @@ func (s *failStore) Contains(_ context.Context, lookups []segment.Lookup) error 
 
 	return nil
 }
-
-type failBinder struct{ stores map[string]*failStore }
 
 func (b *failBinder) Bind(
 	connection string, _ []segmentruntime.BoundDefinition,
@@ -121,14 +144,6 @@ func TestViewContains_OneConnectionFailsTheOthersAnswer(t *testing.T) {
 	}
 }
 
-// absentStore is the client of a connection whose store has no set for the segment: every lookup stays Unknown and
-// is marked Absent, or the call fails.
-type absentStore struct {
-	segment.NoCapabilities
-
-	fail bool
-}
-
 func (s *absentStore) Contains(_ context.Context, lookups []segment.Lookup) error {
 	if s.fail {
 		return errConnectionDown
@@ -140,8 +155,6 @@ func (s *absentStore) Contains(_ context.Context, lookups []segment.Lookup) erro
 
 	return nil
 }
-
-type absentBinder struct{ stores map[string]*absentStore }
 
 func (b *absentBinder) Bind(
 	connection string, _ []segmentruntime.BoundDefinition,
@@ -208,17 +221,6 @@ func TestViewContains_AbsentSurvivesTheBatchOfTwoConnections(t *testing.T) {
 	}
 }
 
-// clientStore is a store client that starts a client span from the context it is given, and keeps a value of that
-// context (the logger of the request stands for it).
-type clientStore struct {
-	segment.NoCapabilities
-
-	tracer trace.Tracer
-	seen   chan any
-}
-
-type loggerKey struct{}
-
 func (s *clientStore) Contains(ctx context.Context, lookups []segment.Lookup) error {
 	_, span := s.tracer.Start(ctx, "client")
 	span.End()
@@ -231,8 +233,6 @@ func (s *clientStore) Contains(ctx context.Context, lookups []segment.Lookup) er
 
 	return nil
 }
-
-type clientBinder struct{ stores map[string]*clientStore }
 
 func (b *clientBinder) Bind(
 	connection string, _ []segmentruntime.BoundDefinition,

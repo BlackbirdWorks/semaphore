@@ -17,6 +17,10 @@ import (
 
 var errBoom = errors.New("boom")
 
+var errWriteFailed = errors.New("the connection is closed")
+
+type failingWriter struct{ header http.Header }
+
 func TestHTTPError_Error(t *testing.T) {
 	t.Parallel()
 
@@ -282,13 +286,11 @@ func TestWriteJSON(t *testing.T) {
 	}
 }
 
-type failingWriter struct{ header http.Header }
+func (w failingWriter) Header() http.Header { return w.header }
 
-func (w failingWriter) Header() http.Header     { return w.header }
-func (failingWriter) WriteHeader(int)           {}
+func (failingWriter) WriteHeader(int) {}
+
 func (failingWriter) Write([]byte) (int, error) { return 0, errWriteFailed }
-
-var errWriteFailed = errors.New("the connection is closed")
 
 func TestWriteJSON_ConnectionClosed(t *testing.T) {
 	t.Parallel()

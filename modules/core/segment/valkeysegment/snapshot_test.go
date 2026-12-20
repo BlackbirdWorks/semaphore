@@ -24,6 +24,14 @@ const (
 	snapSetKey = "seg:{alpha}"
 )
 
+const (
+	nameSScan = "SSCAN"
+	nameGet   = "GET"
+	notNumber = "the cursor of a scan reply is not a number"
+	notList   = "not a cursor and a list of strings"
+	notAList  = ":7\r\n" // an integer reply
+)
+
 // snapServer starts a stub server and a provider with the version key of every segment of the suite.
 func snapServer(tb testing.TB, miss valkeysegment.MissingKey) (*stubServer, *valkeysegment.Provider) {
 	tb.Helper()
@@ -212,14 +220,6 @@ func TestTheDefaultMeaningOfAMissingSetIsNoMember(t *testing.T) {
 		})
 	}
 }
-
-const (
-	nameSScan = "SSCAN"
-	nameGet   = "GET"
-	notNumber = "the cursor of a scan reply is not a number"
-	notList   = "not a cursor and a list of strings"
-	notAList  = ":7\r\n" // an integer reply
-)
 
 func TestAMalformedPageIsAnErrorNeverTheEndOfTheScan(t *testing.T) {
 	t.Parallel()

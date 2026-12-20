@@ -223,7 +223,7 @@ this means:
 - The last use of a flag is one shared item: the later write wins, so across regions it can be off by 10 minutes plus a
   flush interval plus the replication lag. Use it for "unused for days".
 
-Run the roll-up yourself, for example when the relays have `rollUp: false`, with the `dynamodbrollup` package. It needs
+Run the roll-up yourself, for example when the relays have `rollUp: false`, with the `dynamodbrollup` package (its options type is `store.RollUpOptions` of `sdk/v1/usage/store`). It needs
 `dynamodb:Query`, `dynamodb:BatchGetItem`, `dynamodb:BatchWriteItem` and `dynamodb:UpdateItem` on the table, and
 the flag sets are named by you:
 
@@ -232,7 +232,7 @@ roller, err := dynamodbrollup.New(client, dynamodbrollup.WithTable("semaphore_us
 if err != nil {
 	log.Fatal(err)
 }
-report, err := roller.RollUp(ctx, &dynamodbrollup.RollUpOptions{
+report, err := roller.RollUp(ctx, &store.RollUpOptions{
 	From:     time.Now().UTC().Add(-48 * time.Hour),
 	FlagSets: []string{"shop"},
 })

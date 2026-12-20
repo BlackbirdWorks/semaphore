@@ -39,6 +39,57 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
+const (
+	hdrRetryAfter = "Retry-After"
+	hdrGeneration = "X-Goog-Generation"
+	tagOne        = `"0x1"`
+	jsonNoBucket  = `{"error":{"code":404,"message":"The specified bucket does not exist."}}`
+	xmlCode       = "x-ms-error-code"
+)
+
+// markerABC is the marker of generation 7: no size is in it, whatever the length of the body.
+const markerABC = "7"
+
+const (
+	msgNoBucket   = "the bucket or container is required"
+	msgBadPrefix  = "the prefix is not a clean relative path"
+	msgBadTimeout = "the request timeout is out of bounds"
+)
+
+const (
+	serviceAccountType = "service_account"
+	keyType            = "type"
+)
+
+// closeFailureBound is how long a failing run waits for a connection that Close left open; a passing run does not wait.
+const closeFailureBound = 30 * time.Second
+
+// capture keeps what is logged while a test runs, then passes the rest on to the standard error.
+type capture struct {
+	buf      bytes.Buffer
+	mu       sync.Mutex
+	released bool
+}
+
+// fakeGCSBackend arranges objects on fake-gcs-server, an implementation of the API that does not come from this
+// repository: it checks that the hand-written fake of the JSON API does not agree with a mistake of the store.
+type fakeGCSBackend struct {
+	server *fakestorage.Server
+}
+
+// headerSink records the trace context headers of the requests a server received.
+type headerSink struct {
+	traceparent []string
+	mu          sync.Mutex
+}
+
+type headerRecorder struct {
+	next        http.RoundTripper
+	traceparent string
+	calls       int
+	mu          sync.Mutex
+}
+
 func gcsStoreOn(t *testing.T, handler http.Handler) *gcsstore.Store {
 	t.Helper()
 
@@ -53,17 +104,6 @@ func gcsStoreOn(t *testing.T, handler http.Handler) *gcsstore.Store {
 
 	return store
 }
-
-const (
-	hdrRetryAfter = "Retry-After"
-	hdrGeneration = "X-Goog-Generation"
-	tagOne        = `"0x1"`
-	jsonNoBucket  = `{"error":{"code":404,"message":"The specified bucket does not exist."}}`
-	xmlCode       = "x-ms-error-code"
-)
-
-// markerABC is the marker of generation 7: no size is in it, whatever the length of the body.
-const markerABC = "7"
 
 func TestGCSStore_Get(t *testing.T) {
 	t.Parallel()
@@ -240,12 +280,6 @@ func TestGCSStore_Get(t *testing.T) {
 		})
 	}
 }
-
-const (
-	msgNoBucket   = "the bucket or container is required"
-	msgBadPrefix  = "the prefix is not a clean relative path"
-	msgBadTimeout = "the request timeout is out of bounds"
-)
 
 func TestNewGCSStore(t *testing.T) {
 	t.Parallel()
@@ -427,11 +461,6 @@ func TestConformance_GCSStore(t *testing.T) {
 		})
 	}
 }
-
-const (
-	serviceAccountType = "service_account"
-	keyType            = "type"
-)
 
 // TestNewGCSStore_TokenURI: the library sends the signed assertion to the token_uri of the key file, so a key whose
 // token_uri is not a Google endpoint (or a loopback emulator) is refused at start, and the refusal quotes nothing.
@@ -633,13 +662,6 @@ func TestNewGCSStore_ClientMetricsVariable(t *testing.T) {
 	assert.NotContains(t, logged.String(), "metrics")
 }
 
-// capture keeps what is logged while a test runs, then passes the rest on to the standard error.
-type capture struct {
-	buf      bytes.Buffer
-	mu       sync.Mutex
-	released bool
-}
-
 func (c *capture) Write(data []byte) (int, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -697,12 +719,6 @@ func TestNewGCSStore_EmulatorHostVariable(t *testing.T) {
 		require.ErrorIs(t, err, gcsstore.ErrCloudEmulatorEnv)
 		require.ErrorIs(t, err, objectstore.ErrInvalidConfig)
 	}
-}
-
-// fakeGCSBackend arranges objects on fake-gcs-server, an implementation of the API that does not come from this
-// repository: it checks that the hand-written fake of the JSON API does not agree with a mistake of the store.
-type fakeGCSBackend struct {
-	server *fakestorage.Server
 }
 
 func (b *fakeGCSBackend) Put(key string, content []byte) error {
@@ -848,12 +864,6 @@ func TestGCSStore_ParallelGets(t *testing.T) {
 	for getErr := range failures {
 		require.NoError(t, getErr)
 	}
-}
-
-// headerSink records the trace context headers of the requests a server received.
-type headerSink struct {
-	traceparent []string
-	mu          sync.Mutex
 }
 
 func (h *headerSink) record(r *http.Request) {
@@ -1033,9 +1043,6 @@ func TestStore_TracingWithCredentials(t *testing.T) {
 	}
 }
 
-// closeFailureBound is how long a failing run waits for a connection that Close left open; a passing run does not wait.
-const closeFailureBound = 30 * time.Second
-
 // siblingHost is the address of a server under another host name than 127.0.0.1: the redirect policy compares hosts.
 func siblingHost(t *testing.T, hits *atomic.Int32) string {
 	t.Helper()
@@ -1203,13 +1210,6 @@ func TestNewGCSStore_OnlyAServiceAccountKey(t *testing.T) {
 			assert.NotContains(t, err.Error(), "CANARY")
 		})
 	}
-}
-
-type headerRecorder struct {
-	next        http.RoundTripper
-	traceparent string
-	calls       int
-	mu          sync.Mutex
 }
 
 func (r *headerRecorder) RoundTrip(req *http.Request) (*http.Response, error) {

@@ -64,6 +64,9 @@ type Reader struct {
 	Table string
 }
 
+// Item is one DynamoDB item.
+type Item = map[string]types.AttributeValue
+
 // backoff is the wait before repeat n (from 1) of a chunk: exponential, BatchPause*2^(n-1), with jitter that takes
 // the wait to a point of the upper half of that: it lies in [ceiling/2, ceiling], and the ceilings of the five repeats
 // are 25, 50, 100, 200 and 400 ms. (Before it was n*BatchPause, 25 to 125 ms, with no jitter.)
@@ -90,9 +93,6 @@ func (s Reader) Instant() int64 { return s.Now().UTC().Unix() }
 
 // Reduced is the class of the error of the client.
 func Reduced(err error) error { return fmt.Errorf("dynamodb call: %w", dynamoschema.Reduce(err)) }
-
-// Item is one DynamoDB item.
-type Item = map[string]types.AttributeValue
 
 // QueryAll sends the query and every page that follows it (LastEvaluatedKey) and calls each with every item, until
 // each says stop. A failure is Reduced to a class.

@@ -11,17 +11,25 @@ import (
 	"github.com/blackbirdworks/semaphore/rules/parser"
 )
 
-// ErrNotInlinable is wrapped by the error of [InternalFlag.InlineSegments]: its text says what stops the flag from
-// being handed to an in-process client with the members of its segments written in the rules.
-var ErrNotInlinable = errors.New("a segment cannot be written into the rules")
-
 // InlineRefusalPrefix starts the reason of a flag that uses segments that cannot be written into its rules.
 const InlineRefusalPrefix = "the flag uses segments that an in-process provider cannot evaluate and that cannot " +
 	"be written into its rules: "
 
+// firstGraphicAbove is the first rune above the C1 controls (U+0080 to U+009F).
+const firstGraphicAbove = 0xA0
+
+// ErrNotInlinable is wrapped by the error of [InternalFlag.InlineSegments]: its text says what stops the flag from
+// being handed to an in-process client with the members of its segments written in the rules.
+var ErrNotInlinable = errors.New("a segment cannot be written into the rules")
+
 // MemberLookup gives the members of a segment to write into a rule: the ids, or an error (wrapping [ErrNotInlinable])
 // that says why the segment cannot be inlined.
 type MemberLookup func(name string) ([]string, error)
+
+// inlineBudget counts the bytes written into the rules of one flag.
+type inlineBudget struct {
+	left, limit int
+}
 
 // InlineSegments returns the flag with every segment("name") term of its rules (and of the rules of its scheduled
 // steps, nested steps too) replaced by the membership test of the attribute against the members of the segment,
@@ -38,11 +46,6 @@ func (f *InternalFlag) InlineSegments(members MemberLookup, maxBytes int) (*Inte
 	budget := &inlineBudget{left: maxBytes, limit: maxBytes}
 
 	return f.withMembers(members, budget)
-}
-
-// inlineBudget counts the bytes written into the rules of one flag.
-type inlineBudget struct {
-	left, limit int
 }
 
 func (b *inlineBudget) take(n int) error {
@@ -158,9 +161,6 @@ func InlinableMember(id string) bool {
 
 	return !isWholeNumber(id)
 }
-
-// firstGraphicAbove is the first rune above the C1 controls (U+0080 to U+009F).
-const firstGraphicAbove = 0xA0
 
 // inlinableRune is the allow-list of the runes: printable ASCII except the quote and the backslash, and the graphic
 // runes above the C1 controls.

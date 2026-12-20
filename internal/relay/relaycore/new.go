@@ -39,6 +39,12 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
+// maxReadyNamed is the most flag sets that one round tells as ready by name at INFO: more are told as one count.
+const maxReadyNamed = 20
+
+// maxLoggedUnresolved bounds the names of the line that reports unresolved segment names.
+const maxLoggedUnresolved = 10
+
 // New builds the core of a validated bootstrap file. The context bounds the build (the exporters and notifiers); it
 // does not outlive New. It starts no goroutine of the loops (see [Core.Run]), but it
 // opens the cache directory and starts the exporters and notifiers, so a core that was built must be stopped with
@@ -409,9 +415,6 @@ func (c *Core) firstPullComplete(ctx context.Context) {
 	c.reportUnknownFields(ctx)
 }
 
-// maxReadyNamed is the most flag sets that one round tells as ready by name at INFO: more are told as one count.
-const maxReadyNamed = 20
-
 // noteReadySets tells, once for each flag set that the applied runtime serves, that it is ready: the line follows the
 // swap of the runtime, so a request that comes after it finds the flag set. A flag set that goes and comes back is told
 // again. More than [maxReadyNamed] flag sets that become ready in one round are told as one record with the count (the
@@ -583,9 +586,6 @@ func (c *Core) warnUnresolved(ctx context.Context, current *flagruntime.Runtime)
 		slog.Int("unresolved", total),
 		slog.Any("names", entries[:min(len(entries), maxLoggedUnresolved)]))
 }
-
-// maxLoggedUnresolved bounds the names of the line that reports unresolved segment names.
-const maxLoggedUnresolved = 10
 
 // collectStores remembers the stores in the order of their names, so that releasing the core closes them.
 func (c *Core) collectStores(stores map[string]objectstore.ObjectStore) {

@@ -21,10 +21,6 @@ import (
 // stepNotApplied is the name of the rows of a field that a scheduled step does not apply.
 const stepNotApplied = "the step does not apply it"
 
-func definitionFlag(parts ...string) []byte {
-	return []byte("f:\n" + strings.Join(parts, "\n") + "\n")
-}
-
 const (
 	partVars     = "  variations: {a: 1, b: 2}"
 	partDefault  = "  defaultRule: {variation: a}"
@@ -34,6 +30,31 @@ const (
 	jsonFreeQry  = `{"==": [{"var": "plan"}, "free"]}`
 	stepDate     = "2030-01-01T12:00:00Z"
 )
+
+// definitionRow is a flag before and after a reload that changes one thing of it.
+type definitionRow struct {
+	// check reads what the reload served: the flag of the new definition, never the running one.
+	check func(a *assert.Assertions, svc *flagdef.Service, served *flagdef.InternalFlag)
+	// field is the field of the type that the row changes ("Type.Field"), empty for a row that changes a case of one.
+	field string
+	name  string
+	old   []byte
+	next  []byte
+}
+
+// stepRow is a flag with a step that changes one thing of it at stepDate.
+type stepRow struct {
+	// field is the field the step changes ("Type.Field").
+	field string
+	name  string
+	flag  []byte
+	// wantChange is false for a field that a step does not apply: the tick finds nothing to report.
+	wantChange bool
+}
+
+func definitionFlag(parts ...string) []byte {
+	return []byte("f:\n" + strings.Join(parts, "\n") + "\n")
+}
 
 // ruleLines is a targeting list with the given rules: a rule is the lines of its fields, without indentation.
 func ruleLines(rules ...string) string {
@@ -77,17 +98,6 @@ func stepLines(steps ...string) string {
 	}
 
 	return strings.TrimSuffix(out.String(), "\n")
-}
-
-// definitionRow is a flag before and after a reload that changes one thing of it.
-type definitionRow struct {
-	// check reads what the reload served: the flag of the new definition, never the running one.
-	check func(a *assert.Assertions, svc *flagdef.Service, served *flagdef.InternalFlag)
-	// field is the field of the type that the row changes ("Type.Field"), empty for a row that changes a case of one.
-	field string
-	name  string
-	old   []byte
-	next  []byte
 }
 
 func firstRule(f *flagdef.InternalFlag) *flagdef.Rule { return &(*f.Rules)[0] }
@@ -421,16 +431,6 @@ func TestBuilder_ReloadKeepsAnUnchangedFlag(t *testing.T) {
 	oldFlag, _ := first.Runtime.FlagSets["a"].Flag("f")
 	kept, _ := second.Runtime.FlagSets["a"].Flag("f")
 	assert.Same(t, oldFlag, kept)
-}
-
-// stepRow is a flag with a step that changes one thing of it at stepDate.
-type stepRow struct {
-	// field is the field the step changes ("Type.Field").
-	field string
-	name  string
-	flag  []byte
-	// wantChange is false for a field that a step does not apply: the tick finds nothing to report.
-	wantChange bool
 }
 
 func stepRows() []stepRow {

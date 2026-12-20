@@ -10,9 +10,6 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/secret"
 )
 
-// ServerMode is the mode the server runs in.
-type ServerMode = string
-
 const (
 	// ServerModeHTTP is the HTTP server mode, the default.
 	ServerModeHTTP ServerMode = "http"
@@ -23,6 +20,9 @@ const (
 // DefaultUnixSocketMode is the mode of the socket file when the settings give none: read and write for the owner and
 // the group.
 const DefaultUnixSocketMode fs.FileMode = 0o660
+
+// ServerMode is the mode the server runs in.
+type ServerMode = string
 
 // TLS is the certificate of a listener. The server reads the files at start (a failure stops the start) and looks at
 // them again when a handshake finds [tlscert.DefaultInterval] over since the last look.

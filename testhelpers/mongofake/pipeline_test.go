@@ -39,6 +39,29 @@ const (
 	marker         = "semaphoreCount"
 )
 
+// answer is what the statement gives: the changed documents, and the count document when there is one.
+type answer struct {
+	Counts *struct {
+		Names     int32         `bson:"names"`
+		Docs      int32         `bson:"docs"`
+		Unstamped int32         `bson:"unstamped"`
+		Now       bson.DateTime `bson:"now"`
+	}
+	Changed []any
+}
+
+// shape is one collection content with what the statement answers over it.
+type shape struct {
+	name         string
+	docs         []bson.D
+	wantChanged  []any
+	wantNames    int32
+	wantDocs     int32
+	wantUnstamp  int32
+	wantNoCounts bool
+	since        int64
+}
+
 func stampedDoc(id int, flag string, ms int64) bson.D {
 	return bson.D{
 		{Key: fieldID, Value: id},
@@ -95,17 +118,6 @@ func statementOn(coll string, since int64) mongo.Pipeline {
 	}
 }
 
-// answer is what the statement gives: the changed documents, and the count document when there is one.
-type answer struct {
-	Counts *struct {
-		Names     int32         `bson:"names"`
-		Docs      int32         `bson:"docs"`
-		Unstamped int32         `bson:"unstamped"`
-		Now       bson.DateTime `bson:"now"`
-	}
-	Changed []any
-}
-
 func aggregateOne(t *testing.T, coll *mongo.Collection, pipeline mongo.Pipeline) (answer, error) {
 	t.Helper()
 
@@ -139,18 +151,6 @@ func aggregateOne(t *testing.T, coll *mongo.Collection, pipeline mongo.Pipeline)
 	}
 
 	return got, nil
-}
-
-// shape is one collection content with what the statement answers over it.
-type shape struct {
-	name         string
-	docs         []bson.D
-	wantChanged  []any
-	wantNames    int32
-	wantDocs     int32
-	wantUnstamp  int32
-	wantNoCounts bool
-	since        int64
 }
 
 // shapes are the shapes of document that a real server was measured on. The docker test runs the same table against a

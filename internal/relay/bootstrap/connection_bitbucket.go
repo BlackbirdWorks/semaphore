@@ -1,6 +1,8 @@
 package bootstrap
 
-import "github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+import (
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+)
 
 // DefaultBitbucketBranch is the branch of a bitbucket connection that sets none.
 const DefaultBitbucketBranch = "main"

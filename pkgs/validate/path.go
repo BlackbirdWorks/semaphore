@@ -9,6 +9,40 @@ import (
 	"strings"
 )
 
+// reading is one way to read a namespace: the path in the document and the rule tag of the last field on it.
+type reading struct{ path, tag string }
+
+// walker follows a namespace along a type and, when it has one, along the value of that type. In strict mode a step
+// that the value cannot take fails, so that the caller tries another reading of a map key.
+type walker struct {
+	// memo holds the sorted keys of the maps met so far in this call of [Validator.Validate]
+	memo keyMemo
+	// leaf is the value at the end of the last complete walk
+	leaf reflect.Value
+	// skip is the number of complete readings that are passed over
+	skip   int
+	strict bool
+	// reached tells the walk of a map key that the walk below it has chosen its reading already
+	reached bool
+}
+
+// mapKey is a key of a map value with the text the namespace spells for it.
+type mapKey struct {
+	key  reflect.Value
+	text string
+}
+
+// keyMemo holds the sorted keys of each map by the identity of the map, for the length of one call of
+// [Validator.Validate]: the sort runs once for each map, not once for each violation.
+type keyMemo map[uintptr][]mapKey
+
+// cursor is the place of a walk: the type, the value (invalid when there is none) and the rest of the namespace.
+type cursor struct {
+	typ  reflect.Type
+	val  reflect.Value
+	rest string
+}
+
 // keyOf returns the key a field has in the document: its yaml name, else its json name, else its Go name. The bool
 // is true for a field that yaml writes into its parent.
 func keyOf(field *reflect.StructField) (string, bool) {
@@ -26,9 +60,6 @@ func keyOf(field *reflect.StructField) (string, bool) {
 
 	return field.Name, false
 }
-
-// reading is one way to read a namespace: the path in the document and the rule tag of the last field on it.
-type reading struct{ path, tag string }
 
 // relativePaths turns the namespace of the library (RootType.field.list[2].key) into the paths of the document by
 // walking root: a name becomes its key, an inline struct vanishes, a map key follows a dot and an index stays in
@@ -89,30 +120,6 @@ func relativePaths(
 	return []reading{{path, tag}}
 }
 
-// walker follows a namespace along a type and, when it has one, along the value of that type. In strict mode a step
-// that the value cannot take fails, so that the caller tries another reading of a map key.
-type walker struct {
-	// memo holds the sorted keys of the maps met so far in this call of [Validator.Validate]
-	memo keyMemo
-	// leaf is the value at the end of the last complete walk
-	leaf reflect.Value
-	// skip is the number of complete readings that are passed over
-	skip   int
-	strict bool
-	// reached tells the walk of a map key that the walk below it has chosen its reading already
-	reached bool
-}
-
-// mapKey is a key of a map value with the text the namespace spells for it.
-type mapKey struct {
-	key  reflect.Value
-	text string
-}
-
-// keyMemo holds the sorted keys of each map by the identity of the map, for the length of one call of
-// [Validator.Validate]: the sort runs once for each map, not once for each violation.
-type keyMemo map[uintptr][]mapKey
-
 // passOver is called by the walk of a map key whose key led to a complete reading: the innermost key counts the
 // reading and it reports whether the reading is one to pass over.
 func (w *walker) passOver() bool {
@@ -125,13 +132,6 @@ func (w *walker) passOver() bool {
 	w.reached = true
 
 	return false
-}
-
-// cursor is the place of a walk: the type, the value (invalid when there is none) and the rest of the namespace.
-type cursor struct {
-	typ  reflect.Type
-	val  reflect.Value
-	rest string
 }
 
 // walk returns the path and the rule tag of the rest of the namespace below typ (the value val, invalid when there
