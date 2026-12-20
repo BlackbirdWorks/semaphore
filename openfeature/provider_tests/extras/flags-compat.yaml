@@ -107,8 +107,8 @@ compat_experiment_pending:
     - {query: 'tier eq "vip"', variation: on}
   defaultRule: {variation: off}
   experimentation:
-    start: 2090-01-01T00:00:00Z
-    end: 2100-01-01T00:00:00Z
+    start: 2900-01-01T00:00:00Z
+    end: 2999-01-01T00:00:00Z
 compat_segment_static:
   variations: {on: on, off: off}
   targeting:

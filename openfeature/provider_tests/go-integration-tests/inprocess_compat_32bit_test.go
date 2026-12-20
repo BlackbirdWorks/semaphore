@@ -1,0 +1,192 @@
+//go:build !386
+
+package integrationtests_test
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"os"
+	"os/exec"
+	"testing"
+	"time"
+
+	"github.com/open-feature/go-sdk/openfeature"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+const (
+	// child32Test is the test of inprocess_compat_386_test.go that the 32-bit build runs.
+	child32Test    = "TestCompat32BitChild"
+	child32Timeout = 8 * time.Minute
+)
+
+// TestCompat publishes the compatibility flag set once; the rows are subtests that read it and run in parallel.
+func TestCompat(t *testing.T) {
+	t.Parallel()
+
+	env := publishCompat(t)
+
+	t.Run("InProcessAgreesWithRemote", func(t *testing.T) {
+		t.Parallel()
+		testCompatAgreesWithRemote(t, env)
+	})
+	t.Run("PercentageBuckets", func(t *testing.T) {
+		t.Parallel()
+		testCompatPercentageBuckets(t, env)
+	})
+	t.Run("Client32Bit", func(t *testing.T) {
+		t.Parallel()
+		testCompatClient32Bit(t)
+	})
+}
+
+// testCompatClient32Bit builds this package for a 32-bit target (GOARCH=386, no cgo, no race detector) and runs
+// TestCompat32BitChild in it against the relay of this run: the numbers a 32-bit in-process client sees are pinned
+// there. The build must work: a toolchain that cannot build for 386 fails the test, it does not skip it.
+func testCompatClient32Bit(t *testing.T) {
+	t.Helper()
+
+	goTool, err := exec.LookPath("go")
+	require.NoError(t, err, "the go tool is needed to build the 32-bit client")
+
+	ctx, cancel := context.WithTimeout(t.Context(), child32Timeout)
+	defer cancel()
+
+	cmd := exec.CommandContext(ctx, goTool, "test", "-count=1", "-v", "-run", "^"+child32Test+"$", ".")
+	// the environment of this run (the relay addresses, the module and build cache), with the target of the child; the
+	// race detector does not exist for 386, so no flag of the parent is handed down
+	cmd.Env = append(os.Environ(), "GOARCH=386", "CGO_ENABLED=0", "GOFLAGS=")
+
+	var out bytes.Buffer
+
+	cmd.Stdout = &out
+	cmd.Stderr = &out
+
+	runErr := cmd.Run()
+	require.NoError(t, runErr, "the 32-bit client (GOARCH=386) did not build or did not pass:\n%s", out.String())
+	require.NoError(t, ctx.Err())
+	assert.Contains(t, out.String(), "--- PASS: "+child32Test, "the 32-bit test ran")
+	assert.NotContains(t, out.String(), "--- SKIP", "the 32-bit test is not skipped")
+	assert.NotContains(t, out.String(), "no tests to run")
+}
+
+// Each feature of the flag configuration answers the same in process as on the remote path, or the flag is refused
+// per flag (disabled, the code default, the reason DISABLED) and the remote path answers it.
+func testCompatAgreesWithRemote(t *testing.T, env extrasEnv) {
+	t.Helper()
+
+	pair := newCompatPair(t, env)
+
+	// same is a row that both providers answer alike
+	same := func(kind, flag string, attrs map[string]any, want compatAnswer) compatRow {
+		return compatRow{name: flag, kind: kind, flag: flag, attrs: attrs, wantRemote: want, wantProc: want}
+	}
+
+	tests := make([]compatRow, 0, 40)
+	tests = append(tests,
+		same(kindString, "extras_string", nil, compatAnswer{Value: "compat-ready", Reason: openfeature.StaticReason}))
+
+	for _, row := range numberRows() {
+		attr := map[string]any{attrNumber: row.value}
+		// the next number that a float64 holds: above 2^53 the number after it is not representable
+		next := map[string]any{attrNumber: row.value + 1 + row.value>>53}
+
+		tests = append(
+			tests,
+			same(
+				kindInt,
+				"compat_int_"+row.tag,
+				attr,
+				compatAnswer{Value: row.value, Reason: openfeature.StaticReason},
+			),
+			same(kindFloat, "compat_float_"+row.tag, attr,
+				compatAnswer{Value: float64(row.value) + 0.5, Reason: openfeature.StaticReason}),
+			same(kindString, "compat_eq_"+row.tag, attr,
+				compatAnswer{Value: "hit", Reason: openfeature.TargetingMatchReason}),
+			same(kindString, "compat_gt_"+row.tag, next,
+				compatAnswer{Value: "hit", Reason: openfeature.TargetingMatchReason}),
+			// the same value; the reason of a default rule that follows targeting rules is the one the remote path
+			// documents (TARGETING_MATCH, OFREP) in one and the one of the evaluator (DEFAULT) in the other
+			compatRow{
+				name: "compat_gt_" + row.tag + " no match", kind: kindString, flag: "compat_gt_" + row.tag, attrs: attr,
+				wantRemote: compatAnswer{Value: "miss", Reason: openfeature.TargetingMatchReason},
+				wantProc:   compatAnswer{Value: "miss", Reason: openfeature.DefaultReason},
+			},
+		)
+	}
+
+	vip := map[string]any{attrTier: tierVIP}
+	tests = append(tests,
+		same(kindString, "compat_experiment_running", vip,
+			compatAnswer{Value: "on", Reason: openfeature.TargetingMatchReason}),
+		same(kindString, "compat_experiment_ended", vip,
+			compatAnswer{Value: codeDefault, Reason: openfeature.DisabledReason}),
+		same(kindString, "compat_experiment_pending", vip,
+			compatAnswer{Value: codeDefault, Reason: openfeature.DisabledReason}),
+	)
+
+	// A flag that names a segment: the remote path answers a member, an in-process provider answers the code default
+	// with the reason DISABLED, whoever asks. These three rows pin the refusal of TODAY: they go red, on purpose, when
+	// #784 item 3 (inline the members of a static segment into the flag) and item 4 (the segment that cannot be
+	// resolved) are built; the builder of those items changes the wanted answers of the rows then.
+	refused := compatAnswer{Value: codeDefault, Reason: refusedReason}
+
+	remoteOn := compatAnswer{Value: "on", Reason: openfeature.TargetingMatchReason}
+	remoteOff := compatAnswer{Value: "off", Reason: openfeature.TargetingMatchReason}
+
+	tests = append(tests,
+		compatRow{
+			name: "static member", kind: kindString, flag: "compat_segment_static", key: memberKey,
+			wantRemote: remoteOn, wantProc: refused,
+		},
+		compatRow{
+			name: "static non-member", kind: kindString, flag: "compat_segment_static", key: "bob",
+			wantRemote: remoteOff, wantProc: refused,
+		},
+		compatRow{
+			name: "unresolved", kind: kindString, flag: "compat_segment_unresolved", key: memberKey,
+			wantRemote: remoteOff, wantProc: refused,
+		},
+	)
+
+	for _, tt := range tests {
+		t.Run(fmt.Sprintf("%s %v", tt.name, tt.attrs), func(t *testing.T) {
+			t.Parallel()
+
+			key := tt.key
+			if key == "" {
+				key = memberKey
+			}
+
+			ctx := openfeature.NewEvaluationContext(key, tt.attrs)
+
+			assert.Equal(t, tt.wantRemote, answer(t, pair.remote, tt.kind, tt.flag, ctx), "remote")
+			assert.Equal(t, tt.wantProc, answer(t, pair.inProcess, tt.kind, tt.flag, ctx), "in process")
+		})
+	}
+}
+
+// A percentage rollout puts every key in the same bucket in process as on the remote path.
+func testCompatPercentageBuckets(t *testing.T, env extrasEnv) {
+	t.Helper()
+
+	const keys = 300
+
+	pair := newCompatPair(t, env)
+	counts := map[any]int{}
+
+	for i := range keys {
+		ctx := openfeature.NewEvaluationContext(fmt.Sprintf("user-%d", i), nil)
+		remote := answer(t, pair.remote, kindString, "compat_percentage", ctx)
+		proc := answer(t, pair.inProcess, kindString, "compat_percentage", ctx)
+
+		assert.Equal(t, remote, proc, "key user-%d", i)
+
+		counts[remote.Value]++
+	}
+
+	assert.Len(t, counts, 2, "both variations are served: %v", counts)
+	assert.Equal(t, keys, counts["on"]+counts["off"])
+}
