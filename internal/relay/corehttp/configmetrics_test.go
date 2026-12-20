@@ -486,7 +486,7 @@ func TestStatus_HasNoWorkStatistics(t *testing.T) {
 func TestDocs_ListsMatchTheCode(t *testing.T) {
 	t.Parallel()
 
-	raw, err := os.ReadFile("../../../docs/relay-proxy/probes.md")
+	raw, err := os.ReadFile("../../../docs/userguide/reference/probes.md")
 	require.NoError(t, err)
 
 	page := string(raw)

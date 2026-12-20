@@ -50,7 +50,7 @@ curl -s http://localhost:1031/readyz
 - A generation that uses dynamic segments waits for the first dial of each segment store (`waiting-for-segment-stores`),
   at most `timeouts.connect` of the connection (5 seconds when unset), and never beyond `startTimeout`. A store that is down counts as an outcome: it
   does not keep the relay out of rotation, and its segments answer by their failure policy. Set
-  `segments.waitForStores: false` in the [bootstrap file](bootstrap-config.md#segments) to skip the wait.
+  `segments.waitForStores: false` in the [bootstrap file](../relay-proxy/bootstrap-config.md#segments) to skip the wait.
 - `startup: skip` (the default, accepted on every connection type) does not wait: the start-up check only logs its line.
 - A valkey or redis connection with `startup: wait` holds `/livez` and `/startupz` at 503 `waiting-for-connections` until its start-up check passed.
 - `/readyz` gives the same reason once every flag source has been read. Before that it can name `starting`, `waiting-for-flag-sets` or `flag-source-unread`.
@@ -72,12 +72,12 @@ curl -s http://localhost:1031/readyz
 | Field | Content |
 | --- | --- |
 | `generation`, `snapshot` | Applied generation and the local swap counter |
-| `flagSources` | The flag set files: last look (`lastPass`), `passes`, `failures`, `lastError`, the `objects` served, the `invalid` files with their reason, the sources still waited for (`waitingFor`), the sources that could not be listed (`incompleteSources`), `startTimedOut`, the counts of flag sets and flags, see [flag sets from your buckets](flag-sources.md#see-what-the-relay-holds) |
+| `flagSources` | The flag set files: last look (`lastPass`), `passes`, `failures`, `lastError`, the `objects` served, the `invalid` files with their reason, the sources still waited for (`waitingFor`), the sources that could not be listed (`incompleteSources`), `startTimedOut`, the counts of flag sets and flags, see [flag sets from your buckets](../relay-proxy/flag-sources.md#see-what-the-relay-holds) |
 | `requestLimits`, `eventAccelerator` | Per connection request limit and its refused count; the [event accelerator](event-accelerator.md) state |
-| `kubernetesWatches` | Per `kubernetesConfigMap` connection with a watch: its `state` (`off`, `starting`, `watching`, `retrying`, `polling-only`, `stopped`), the `reason` it does not watch, its counts (events, streams, stale reads) and `insecureTls`, see [The watch](flag-sources-kubernetes-configmap.md#the-watch) |
-| `mongodbWatches` | Per `mongodb` connection: its `state` (`off`, `starting`, `watching`, `retrying`, `polling-only`, `not-available`, `stopped`), the `reason` it does not watch (`forbidden`, `standalone`, `unavailable`) and its counts (events, streams, received), see [The watch](flag-sources-mongodb.md#the-watch) |
-| `insecureTls` | In each `mongodbWatches` entry: `true` when the connection sets `tls.insecureSkipVerify: true`, which turns the check of the server certificate off. The relay logs one warning at the start for it, see [The watch](flag-sources-mongodb.md#the-watch) |
-| `incremental` | Per connection of a store that reads only what changed (for example `dynamodb` and `postgresql`), the state of each file: `lastFullReason`, `fullReads`, `deltaReads`, `deltaUnavailable`, `itemsWithoutUpdate`, `futureItems`, `unreadableItems` and more. Counts only. See [DynamoDB](flag-sources-dynamodb.md#how-a-poll-reads) |
+| `kubernetesWatches` | Per `kubernetesConfigMap` connection with a watch: its `state` (`off`, `starting`, `watching`, `retrying`, `polling-only`, `stopped`), the `reason` it does not watch, its counts (events, streams, stale reads) and `insecureTls`, see [The watch](../integrations/retrievers/kubernetes-configmap.md#the-watch) |
+| `mongodbWatches` | Per `mongodb` connection: its `state` (`off`, `starting`, `watching`, `retrying`, `polling-only`, `not-available`, `stopped`), the `reason` it does not watch (`forbidden`, `standalone`, `unavailable`) and its counts (events, streams, received), see [The watch](../integrations/retrievers/mongodb.md#the-watch) |
+| `insecureTls` | In each `mongodbWatches` entry: `true` when the connection sets `tls.insecureSkipVerify: true`, which turns the check of the server certificate off. The relay logs one warning at the start for it, see [The watch](../integrations/retrievers/mongodb.md#the-watch) |
+| `incremental` | Per connection of a store that reads only what changed (for example `dynamodb` and `postgresql`), the state of each file: `lastFullReason`, `fullReads`, `deltaReads`, `deltaUnavailable`, `itemsWithoutUpdate`, `futureItems`, `unreadableItems` and more. Counts only. See [DynamoDB](../integrations/retrievers/dynamodb.md#how-a-poll-reads) |
 | `lastReload`, `lastApplied`, `lastRejected` | Rounds with outcome, code, generation and time. `lastRejected` stays until a later round is applied |
 | `reloads` | Rounds by outcome |
 | `staleness` | Last confirmation by the bucket, last successful reload, age in seconds |
@@ -112,7 +112,7 @@ member, key or id. A scrape evaluates no flag.
 | `semaphore_object_status` | `state` (`ok`, `stale`, `missing`, `pending`, `invalid`) | Source objects by state. An object with a rejected flag is still `ok` |
 | `semaphore_object_oldest_unapplied_age_seconds` | | Seconds since the oldest object that is not `ok` left that state, 0 when all are `ok` |
 | `semaphore_config_unknown_fields` | `kind` (`flags`, `segments`) | Unknown fields in accepted flag files and segments files |
-| `semaphore_config_encoded_bytes` | | Bytes held by the stored encodings of object and array values, see [Performance](../performance.md) |
+| `semaphore_config_encoded_bytes` | | Bytes held by the stored encodings of object and array values, see [Performance](performance.md) |
 | `semaphore_config_state_snapshots_waiting` | | Snapshots that wait for the engine before the cache directory is written. A number that keeps growing means the engine stalls |
 | `semaphore_config_state_objects_indexed_total` | | Objects visited to find the content the runtime holds when the cache directory is written: about one per served object and write |
 | `semaphore_config_refresh_waiting` | | Refresh calls that wait for the next look at the bucket. A number that keeps growing means the store answers slowly |
@@ -219,7 +219,7 @@ On `SIGTERM` the relay fails `/readyz` (503 `shutting-down`) and keeps serving f
 balancers stop sending traffic before the listeners close. `/livez` keeps answering 200 all along, so the kubelet does
 not restart a pod that is shutting down. Then the requests in flight finish (within `server.shutdown.timeout`, default
 `15s`), then the exporters send what they hold (each within its own `drainTimeout`, default `10s`), then everything
-else stops. See the [bootstrap file page](bootstrap-config.md#shutdown).
+else stops. See the [bootstrap file page](../relay-proxy/bootstrap-config.md#shutdown).
 
 - Set `terminationGracePeriodSeconds` to at least
   `drainDelay + timeout + longest exporter drainTimeout + 3 seconds` (the last OpenTelemetry flush, when a collector
@@ -229,7 +229,7 @@ else stops. See the [bootstrap file page](bootstrap-config.md#shutdown).
 - A `preStop` hook is not needed: the drain delay does what a `sleep` in `preStop` does.
 - The window of the exporters and notifiers does not come out of `timeout`: a request that uses the whole timeout leaves the
   exporters their `drainTimeout`. What a destination that does not answer cannot take by then is counted as `drain`
-  drops, see [Shutdown](bootstrap-config.md#shutdown).
+  drops, see [Shutdown](../relay-proxy/bootstrap-config.md#shutdown).
 - A shutdown that ends in the hard stop exits with status 1. A notifier call cut alone exits with 0 and logs a warning.
 
 ```yaml

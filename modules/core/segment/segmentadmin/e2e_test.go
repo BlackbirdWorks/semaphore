@@ -676,7 +676,7 @@ func e2eProtocol(t *testing.T, back *backend) {
 func writerLine(t *testing.T) []string {
 	t.Helper()
 
-	page, err := os.ReadFile("../../../../docs/tooling/segment.md")
+	page, err := os.ReadFile("../../../../docs/userguide/tooling/segment.md")
 	require.NoError(t, err)
 
 	var line string

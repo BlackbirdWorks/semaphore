@@ -32,7 +32,7 @@ type MongoDBConnection struct {
 	Timeouts *CloudTimeouts `json:"timeouts,omitempty" yaml:"timeouts,omitempty"`
 	// Client sets the plain options of the MongoDB client (maxPoolSize, minPoolSize, maxConnecting, maxConnIdleTime,
 	// connectTimeout, heartbeatInterval, compressors). The decoding is strict and typed. See
-	// docs/relay-proxy/connection-client-settings.md.
+	// docs/userguide/reference/connection-client-settings.md.
 	Client map[string]any `json:"client,omitempty" validate:"-" yaml:"client,omitempty"`
 	// Watch turns the change stream on the database on (the default) or off. With it a change of a collection is read
 	// at once; the polling of the flag sources stays the safety net either way. It needs a replica set (or Atlas) and

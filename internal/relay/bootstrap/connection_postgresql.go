@@ -30,7 +30,7 @@ type PostgreSQLConnection struct {
 	// Client sets the plain values of the connection pool (maxConns, minConns, minIdleConns, maxConnLifetime,
 	// maxConnLifetimeJitter, maxConnIdleTime, healthCheckPeriod, connectTimeout) and the session parameters
 	// application_name, statement_timeout, lock_timeout and idle_in_transaction_session_timeout (runtimeParams). The
-	// decoding is strict and typed. See docs/relay-proxy/connection-client-settings.md.
+	// decoding is strict and typed. See docs/userguide/reference/connection-client-settings.md.
 	Client map[string]any `json:"client,omitempty" validate:"-" yaml:"client,omitempty"`
 	// Columns are the names of the columns of the tables.
 	Columns *PostgreSQLColumns `json:"columns,omitempty" yaml:"columns,omitempty"`

@@ -54,7 +54,7 @@ Run and operate the service.
 ## Go module, tooling and migration
 
 - Go module: [getting started](go-module/getting-started.md), [configuration](go-module/configuration.md) and
-  [targeting](go-module/targeting.md).
+  [targeting](go-module/targeting.md) and [flag files in Go](go-module/flagspec.md).
 - Command line: [overview](tooling/cli.md), [evaluate](tooling/evaluate.md), [lint](tooling/lint.md),
   [config](tooling/config.md) and [segment](tooling/segment.md).
 - [Migrate from GO Feature Flag](migration/from-go-feature-flag.md).
@@ -62,3 +62,28 @@ Run and operate the service.
 ## Reference
 
 - [Schema reference](reference/schema.md): every key of the bootstrap file and the flag files.
+- [Runbook](reference/runbook.md)
+- [Probes](reference/probes.md)
+- [Observability](reference/observability.md)
+- [Stream limits](reference/stream-limits.md)
+- [Event accelerator](reference/event-accelerator.md)
+- [Connection client settings](reference/connection-client-settings.md)
+- [Live reload](reference/live-reload.md)
+- [Picking up changes](reference/picking-up-changes.md)
+- [Directory as flag source](reference/directory-flag-source.md)
+- [MinIO as a flag source](reference/minio-retriever.md)
+- [MinIO as an export target](reference/minio-exporter.md)
+- [Client compatibility](reference/client-compatibility.md)
+- [Performance](reference/performance.md)
+- [Metric renames](reference/metric-renames.md)
+- [Names kept from GO Feature Flag](reference/rename-to-semaphore.md)
+- [Client caching in detail](reference/client-caching-details.md)
+- [Custom flag source ports](reference/custom-retriever-ports.md)
+- [Custom exporter ports](reference/custom-exporter-ports.md)
+- [Bootstrap file keys and reload](reference/bootstrap-keys.md)
+- [Choosing a segment store](reference/segments-choosing.md)
+- [Segment store setup and outages](reference/segments-store-setup.md)
+- [Segments in Redis](reference/segments-redis.md)
+- [Segments in Valkey](reference/segments-valkey.md)
+- [Segments in MongoDB](reference/segments-mongodb.md)
+- [Static segments: formats](reference/segments-static-formats.md)

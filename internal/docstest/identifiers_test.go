@@ -24,10 +24,10 @@ const repoRoot = "../.."
 // identifierPages are the pages that quote metrics, fields, codes and log messages of the code.
 func identifierPages() []string {
 	return []string{
-		docsRoot + "/relay-proxy/runbook.md",
-		docsRoot + "/relay-proxy/security.md",
-		docsRoot + "/concepts/live-reload.md",
-		docsRoot + "/concepts/picking-up-changes.md",
+		guideRoot + "/reference/runbook.md",
+		guideRoot + "/relay-proxy/security.md",
+		guideRoot + "/reference/live-reload.md",
+		guideRoot + "/reference/picking-up-changes.md",
 	}
 }
 

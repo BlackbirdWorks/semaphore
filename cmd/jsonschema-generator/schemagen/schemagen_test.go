@@ -43,7 +43,6 @@ func TestGenerate_MatchesCommittedFiles(t *testing.T) {
 		{fileBootstrap, ".schema/bootstrap-schema.json"},
 		{"flagsetfile-schema.json", ".schema/flagsetfile-schema.json"},
 		{"segments-schema.json", ".schema/segments-schema.json"},
-		{"schema.md", "docs/reference/schema.md"},
 		{"schema.md", "docs/userguide/reference/schema.md"},
 	} {
 		written, committed := pair[0], pair[1]

@@ -1388,7 +1388,7 @@ func TestRunHelpAndUsage(t *testing.T) {
 func TestDocumentedFlagsAreTheFlagsOfTheCode(t *testing.T) {
 	t.Parallel()
 
-	page, err := os.ReadFile(filepath.Join("..", "..", "..", "docs", "relay-proxy", "bootstrap-config.md"))
+	page, err := os.ReadFile(filepath.Join("..", "..", "..", "docs", "userguide", "reference", "bootstrap-keys.md"))
 	require.NoError(t, err)
 
 	_, after, found := strings.Cut(string(page), "The flags are")

@@ -18,7 +18,6 @@ func TestGettingStartedRunsAsWritten(t *testing.T) {
 		emulator string
 		slot     int
 	}{
-		{name: "docs page", page: gettingPage, slot: 0, emulator: "semaphore-s3"},
 		{name: "user guide", page: guideGettingPage, slot: 1, emulator: "semaphore-guide-s3"},
 	}
 

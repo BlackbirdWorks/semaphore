@@ -8,12 +8,12 @@ Which kinds take it:
 
 | Kind | `client` sets | Page |
 |---|---|---|
-| `valkey`, `redis` | the options of the client library | [Redis](flag-sources-redis.md#client-settings-of-a-connection) |
-| `http`, `github`, `gitlab`, `bitbucket` | the plain options of the HTTP transport | [HTTP](flag-sources-http.md) |
-| `s3`, `kinesis`, `sqs`, `redshift`, `dynamodb` | a few AWS client options, and `http` for the transport | [DynamoDB](flag-sources-dynamodb.md) |
-| `postgresql` | the pool and four session parameters | [PostgreSQL](flag-sources-postgresql.md) |
-| `mongodb` | the pool, timeouts, heartbeat and compressors | [MongoDB](flag-sources-mongodb.md) |
-| `googleStorage`, `azureBlobStorage` | the plain options of the HTTP transport | [Google Cloud Storage](flag-sources-gcs.md), [Azure](flag-sources-azure.md) |
+| `valkey`, `redis` | the options of the client library | [Redis](../integrations/retrievers/redis.md#client-settings-of-a-connection) |
+| `http`, `github`, `gitlab`, `bitbucket` | the plain options of the HTTP transport | [HTTP](../integrations/retrievers/http.md) |
+| `s3`, `kinesis`, `sqs`, `redshift`, `dynamodb` | a few AWS client options, and `http` for the transport | [DynamoDB](../integrations/retrievers/dynamodb.md) |
+| `postgresql` | the pool and four session parameters | [PostgreSQL](../integrations/retrievers/postgresql.md) |
+| `mongodb` | the pool, timeouts, heartbeat and compressors | [MongoDB](../integrations/retrievers/mongodb.md) |
+| `googleStorage`, `azureBlobStorage` | the plain options of the HTTP transport | [Google Cloud Storage](../integrations/retrievers/google-cloud-storage.md), [Azure](../integrations/retrievers/azure-blob-storage.md) |
 
 ## The rule
 

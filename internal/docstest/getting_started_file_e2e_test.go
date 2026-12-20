@@ -14,7 +14,6 @@ func TestGettingStartedFileStoreRunsAsWritten(t *testing.T) {
 		page string
 		slot int
 	}{
-		{name: "docs page", page: gettingFilePage, slot: 2},
 		{name: "user guide", page: guideGettingFilePage, slot: 3},
 	}
 

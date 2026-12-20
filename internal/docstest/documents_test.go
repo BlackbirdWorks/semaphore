@@ -151,7 +151,7 @@ func TestDocumentKindDetection(t *testing.T) {
 	}
 }
 
-const pollingPage = docsRoot + "/concepts/picking-up-changes.md"
+const pollingPage = guideRoot + "/reference/picking-up-changes.md"
 
 // settingDefault is the default that the table of the page gives for a setting.
 func settingDefault(t *testing.T, setting string) string {
@@ -187,19 +187,9 @@ func TestPollingPageStatesTheDefaultsOfTheCode(t *testing.T) {
 }
 
 const (
-	migrationPage       = docsRoot + "/migration/from-go-feature-flag.md"
 	guideMigrationPage  = guideRoot + "/migration/from-go-feature-flag.md"
 	guidePlaceholderKey = "<your-api-key>"
 )
-
-// The flag file and the flag set file of the migration page are what the relay reads from the bucket: the flag file is
-// valid, and the flag set file (read by the loader of the relay) names the key of the old `authorizedKeys.evaluation`
-// list and the flag file.
-func TestMigrationPageDocuments(t *testing.T) {
-	t.Parallel()
-
-	checkMigrationPage(t, migrationPage, "web-key")
-}
 
 // The user guide has its own migration page: its flag set file (inside a list item, so indented) names the placeholder
 // key of the guide and the flag file.

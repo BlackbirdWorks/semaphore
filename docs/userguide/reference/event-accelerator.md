@@ -30,7 +30,7 @@ flagSets:
 | `flagSets.eventAccelerator.connection` | string | none (off) | name of an `sqs` connection that sets `queueUrl`; at least one source must be an `s3` connection |
 | `flagSets.eventAccelerator.minInterval` | duration | `10s` | `1s` to `1h` |
 
-- The queue has the credentials of its connection, like every other connection ([Connections](../concepts/connections.md)).
+- The queue has the credentials of its connection, like every other connection ([Connections](../relay-proxy/bootstrap-config.md)).
 - The relay needs `sqs:ReceiveMessage` and `sqs:DeleteMessage` on the queue.
 - A change of these keys on `SIGHUP` is listed in `pendingRestart` as `flagSets.eventAccelerator` and applies after a restart.
 

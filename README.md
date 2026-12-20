@@ -15,13 +15,13 @@ standard OpenFeature SDKs and the GO Feature Flag OpenFeature providers keep wor
 tests of `openfeature/provider_tests` run those upstream providers against this relay proxy. The names that GO Feature
 Flag used (the `gofeatureflag` evaluation context key, the `gofeatureflag_cacheable` metadata, the
 `X-GOFEATUREFLAG-VERSION` header, the `gofeatureflag_` metric prefix) are still accepted or emitted next to the Semaphore
-ones. The relay proxy no longer looks for a configuration file by name: it reads the bootstrap file given with `--config` or `SEMAPHORE_CONFIG`. See the [migration table](docs/migration/rename-to-semaphore.md).
+ones. The relay proxy no longer looks for a configuration file by name: it reads the bootstrap file given with `--config` or `SEMAPHORE_CONFIG`. See the [migration table](docs/userguide/reference/rename-to-semaphore.md).
 
 ## How it differs from upstream
 
 - The rules engine is vendored in-repo (`rules/`, a directory of the root Go module).
 - No WASM / TinyGo build.
-- No bundled provider SDKs: use the standard OpenFeature SDKs with OFREP, and read the docs at [semaphore.blackbirdworks.dev](https://semaphore.blackbirdworks.dev/) or in [`docs/`](docs/README.md).
+- No bundled provider SDKs: use the standard OpenFeature SDKs with OFREP, and read the docs at [semaphore.blackbirdworks.dev](https://semaphore.blackbirdworks.dev/) or in [`docs/`](docs/userguide/overview.md).
 
 ## Quick start
 
@@ -41,9 +41,9 @@ curl -s http://localhost:1031/ofrep/v1/evaluate/flags/flag-only-for-admin -X POS
   --data-raw '{"context": {"targetingKey": "user-123", "admin": true}}'
 ```
 
-Put your own flag files and flag set files in an S3 bucket, see [docs/relay-proxy/getting-started.md](docs/relay-proxy/getting-started.md). A complete example with a client is in [examples/full](examples/full/).
+Put your own flag files and flag set files in an S3 bucket, see [docs/userguide/relay-proxy/getting-started.md](docs/userguide/relay-proxy/getting-started.md). A complete example with a client is in [examples/full](examples/full/).
 
-Then point an OpenFeature OFREP provider at `http://localhost:1031`, see [docs/openfeature/ofrep.md](docs/openfeature/ofrep.md).
+Then point an OpenFeature OFREP provider at `http://localhost:1031`, see [docs/userguide/openfeature/ofrep.md](docs/userguide/openfeature/ofrep.md).
 
 ## Development
 

@@ -69,7 +69,7 @@ Admin keys, flag set sources and the files in the buckets apply live. Every othe
 - the cache directory and the polling settings of `flagSets`
 - `connections`, `exporters`, `notifiers`, `observability` and the bootstrap `version`
 
-The reload column of the [schema reference](../reference/schema.md) says which keys are `live` or `restart`.
+The reload column of the [schema reference](schema.md) says which keys are `live` or `restart`.
 
 ## Fields of `/info`
 

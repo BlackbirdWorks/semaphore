@@ -116,7 +116,7 @@ func TestShippedStoresAreConsistent(t *testing.T) {
 func TestDocumentedFullExampleValidates(t *testing.T) {
 	t.Parallel()
 
-	page, err := os.ReadFile(filepath.Join("..", "..", "..", "docs", "relay-proxy", "bootstrap-config.md"))
+	page, err := os.ReadFile(filepath.Join("..", "..", "..", "docs", "userguide", "reference", "bootstrap-keys.md"))
 	require.NoError(t, err)
 
 	file, err := os.ReadFile(

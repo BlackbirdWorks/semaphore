@@ -193,7 +193,7 @@ type GoogleStorageConnection struct {
 	// maxConnsPerHost, idleConnTimeout, tlsHandshakeTimeout, responseHeaderTimeout, expectContinueTimeout,
 	// disableKeepAlives, forceAttemptHTTP2, readBufferSize, writeBufferSize). The decoding is strict and typed; the
 	// proxy, the dialer, TLS and the size limits are refused. The retries stay with the relay. See
-	// docs/relay-proxy/connection-client-settings.md.
+	// docs/userguide/reference/connection-client-settings.md.
 	Client map[string]any `json:"client,omitempty" validate:"-" yaml:"client,omitempty"`
 
 	Timeouts *CloudTimeouts `json:"timeouts,omitzero" validate:"omitempty" yaml:"timeouts,omitempty"`
@@ -219,7 +219,7 @@ type AzureBlobStorageConnection struct {
 	// maxConnsPerHost, idleConnTimeout, tlsHandshakeTimeout, responseHeaderTimeout, expectContinueTimeout,
 	// disableKeepAlives, forceAttemptHTTP2, readBufferSize, writeBufferSize). The decoding is strict and typed; the
 	// proxy, the dialer, TLS and the size limits are refused. The retries stay with the relay. See
-	// docs/relay-proxy/connection-client-settings.md.
+	// docs/userguide/reference/connection-client-settings.md.
 	Client map[string]any `json:"client,omitempty" validate:"-" yaml:"client,omitempty"`
 
 	Timeouts *CloudTimeouts `json:"timeouts,omitzero" validate:"omitempty" yaml:"timeouts,omitempty"`

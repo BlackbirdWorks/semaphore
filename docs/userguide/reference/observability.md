@@ -8,7 +8,7 @@ The Semaphore relay proxy provides built-in structured logging, OpenTelemetry tr
 
 The relay proxy logs through Go's [`log/slog`](https://pkg.go.dev/log/slog) package with the `json` and `logfmt` formats.
 
-By default, it logs to stdout in `json` format at `info` level. Configure this in the [bootstrap file](bootstrap-config.md#observability):
+By default, it logs to stdout in `json` format at `info` level. Configure this in the [bootstrap file](../relay-proxy/bootstrap-config.md#observability):
 
 ```yaml
 observability:
@@ -33,7 +33,7 @@ The flags `--log-level` and `--log-format`, and the variables `SEMAPHORE_LOG_LEV
 
 ## Tracing
 
-OpenTelemetry is **off by default**. This is the one deliberate difference from the OpenTelemetry SDK, which exports to `localhost` when nothing is set. It starts when you give it a destination, in the [bootstrap file](bootstrap-config.md#observability) or with the standard `OTEL_*` variables:
+OpenTelemetry is **off by default**. This is the one deliberate difference from the OpenTelemetry SDK, which exports to `localhost` when nothing is set. It starts when you give it a destination, in the [bootstrap file](../relay-proxy/bootstrap-config.md#observability) or with the standard `OTEL_*` variables:
 
 ```yaml
 observability:
@@ -136,7 +136,7 @@ What is not traced, and why. These are decisions, not work still to do:
 
 | Client | Reason |
 |---|---|
-| Webhook exporter, webhook, Slack, Discord and Microsoft Teams notifiers | Traced with the scheme and the host only: the URL path of these kinds is the secret (Slack and Discord put the token in it), so `url.full` has no path and no query, and their errors are reduced the same way. The span stays in the relay: no trace context or baggage header (`traceparent`, `tracestate`, `baggage`) is sent to the receiver. See [URLs in logs, errors and traces](security.md#urls-in-logs-errors-and-traces). |
+| Webhook exporter, webhook, Slack, Discord and Microsoft Teams notifiers | Traced with the scheme and the host only: the URL path of these kinds is the secret (Slack and Discord put the token in it), so `url.full` has no path and no query, and their errors are reduced the same way. The span stays in the relay: no trace context or baggage header (`traceparent`, `tracestate`, `baggage`) is sent to the receiver. See [URLs in logs, errors and traces](../relay-proxy/security.md#urls-in-logs-errors-and-traces). |
 | HTTP retriever | Left untraced on purpose: the retriever URL can carry a token in its query, and a retriever is built by the program that embeds it, which passes its own client. |
 | Google Cloud Storage, Pub/Sub and BigQuery exporters | Left as they are: the Google client libraries instrument their own calls through the global providers that the relay installs, so they are traced when OpenTelemetry is on (spans recorded once with a throwaway test against a local fake endpoint, see above). The relay adds nothing and has no test for them (a test needs process-wide state). |
 | Retrievers of the embedded engine | The relay builds none. A program that embeds the engine passes the retriever a client it instrumented (`SetHTTPClient`, `AwsConfig` and `S3ClientOptions`, ...). The CLI does not run OpenTelemetry. |
@@ -223,7 +223,7 @@ The client metrics are emitted by the libraries, with their own names and attrib
 > [!NOTE]
 > The relay proxy supports [Prometheus native histograms](https://prometheus.io/docs/specs/native_histograms/) for higher-precision latency percentiles when scraped with Prometheus (especially over protobuf), while preserving classic histogram buckets for backward compatibility.
 
-All relay proxy series use the `semaphore_` prefix. To also emit series under the legacy `gofeatureflag_` prefix while migrating dashboards and alerts, set [`observability.metrics.legacyNames`](bootstrap-config.md).
+All relay proxy series use the `semaphore_` prefix. To also emit series under the legacy `gofeatureflag_` prefix while migrating dashboards and alerts, set [`observability.metrics.legacyNames`](../relay-proxy/bootstrap-config.md).
 
 ### HTTP request metrics
 
@@ -236,7 +236,7 @@ All relay proxy series use the `semaphore_` prefix. To also emit series under th
 - The response size is the bytes of the body that were sent: `0` for a `HEAD` request, a `204` and a `304`.
 - A wrong API key is logged at `debug` only.
   - Count them with `semaphore_requests_total{code="401"}` and alert on its rate, for example `sum(rate(semaphore_requests_total{code="401"}[5m]))`.
-  - A rise is a wrong key in a client, or a flood (see [wrong keys and floods](security.md#wrong-keys-and-floods)).
+  - A rise is a wrong key in a client, or a flood (see [wrong keys and floods](../relay-proxy/security.md#wrong-keys-and-floods)).
   - `403` and `5xx` are still logged as before.
 
 The metrics of the configuration (generations, reloads, rejected flags, objects by state), the reload log line and the probes are on the [probes page](probes.md#metrics).

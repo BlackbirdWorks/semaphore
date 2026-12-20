@@ -130,5 +130,5 @@ curl -N -H 'X-API-Key: <your-api-key>' http://localhost:1031/stream/v1/sse/flag/
 
 - A client that cannot set headers (a browser `EventSource`) keeps using the `apiKey` query parameter. The relay masks it
   in its access logs; keep it out of the logs of any proxy in front of the relay.
-- The header wins when both are sent. An `Authorization: Bearer` header takes precedence over `?apiKey=`, so a gateway
+- The header wins when both are sent. A bearer token in the `Authorization` header takes precedence over `?apiKey=`, so a gateway
   that adds its own `Authorization` header breaks streams that send the key in the query.

@@ -784,7 +784,7 @@ func TestE2E_ReadOnlyACLIsSufficientAndMinimal(t *testing.T) {
 			t.Run("the line is on the page", func(t *testing.T) {
 				t.Parallel()
 
-				raw, err := os.ReadFile("../../../docs/configure-flags/segments-dynamic.md")
+				raw, err := os.ReadFile("../../../docs/userguide/reference/segments-store-setup.md")
 				require.NoError(t, err)
 
 				assert.Contains(

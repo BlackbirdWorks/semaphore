@@ -1,7 +1,7 @@
 package bootstrap
 
 // FlagSets names where the flag set files live and how often to look. The relay finds the flag set files itself, reads
-// the flag files and segments files they name, and computes what it serves (see docs/relay-proxy/flag-sources.md).
+// the flag files and segments files they name, and computes what it serves (see docs/userguide/relay-proxy/flag-sources.md).
 type FlagSets struct {
 	// PollInterval is the time between two looks at the sources.
 	PollInterval *Duration `json:"pollInterval,omitempty" validate:"-" yaml:"pollInterval,omitempty"`

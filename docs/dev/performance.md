@@ -1,6 +1,6 @@
 # Performance: the soak harness and the benchmarks
 
-For developers. The user page is [Performance](../performance.md). The numbers of the first paragraph come from the harness, the table of figures from the benchmarks.
+For developers. The user page is [Performance](../userguide/reference/performance.md). The numbers of the first paragraph come from the harness, the table of figures from the benchmarks.
 
 On a commodity 4-core machine, one relay proxy answers about 60,000 single-flag evaluations per second over HTTP/1.1
 with a median latency around 0.1 ms. A bulk request that returns 48 flags answers about 20,000 times per second, which
@@ -30,7 +30,7 @@ Object and array variation values are encoded once, when the flags are loaded, s
 A request that holds the tag of the flag change or configuration answer is answered `304` without building the body, so
 the cost does not depend on the number of flags (for the configuration, of the answer that lists every flag: the tag of
 a list is made from the flags it lists). A bulk request that holds a tag the relay remembers is answered without an
-evaluation, see [ETag on the bulk evaluation](../openfeature/ofrep.md#etag-on-the-bulk-evaluation).
+evaluation, see [ETag on the bulk evaluation](../userguide/openfeature/ofrep.md#etag-on-the-bulk-evaluation).
 
 ## Stored answers
 
@@ -172,7 +172,7 @@ What a reload does now:
   taken over. `Stats.FlagsReused` counts them.
 - The flags that changed are decoded in chunks of 128 entries, so the duplicate-key check of the library works on a
   small mapping and the time grows with the number of flags, not with its square.
-- A source that names its objects by their content (the direct way, [flag sources](../relay-proxy/flag-sources.md)) gives
+- A source that names its objects by their content (the direct way, [flag sources](../userguide/relay-proxy/flag-sources.md)) gives
   a changed file a new name. The reader says where an object is read from (`Origin`: connection and key), and an object
   with a new name takes its flags over from the running object of the same origin.
 

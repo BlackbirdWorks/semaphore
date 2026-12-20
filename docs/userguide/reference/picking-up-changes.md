@@ -25,7 +25,7 @@ flagSets:
 | `flagSets.maxObjects` | Most objects one look may find; more fails the look | `20000` |
 | `cacheDir` | Optional directory that keeps the last good content over a restart | none |
 
-Every key and default is in the [schema reference](../reference/schema.md).
+Every key and default is in the [schema reference](schema.md).
 
 ## What a look does
 
@@ -41,7 +41,7 @@ The cost in requests depends on the poll interval and the number of replicas, no
 ## How fast a change arrives
 
 - A change is live after the next look: at most `pollInterval` plus the jitter.
-- With the [event accelerator](../relay-proxy/event-accelerator.md) the relay looks as soon as S3 tells it that
+- With the [event accelerator](event-accelerator.md) the relay looks as soon as S3 tells it that
   something changed; the polling stays as a fallback.
 - A client that was told of a change and asks for the new configuration makes a replica that has not seen it look at
   once: at most one extra look per second and replica.
@@ -54,7 +54,7 @@ The relay keeps serving the last good content and says why in `/info`.
 |---|---|
 | The store is down, throttled or slow | The look fails, the previous content stays, the wait before the next look grows up to 5 minutes |
 | A flag set file is invalid | That flag set keeps its last good version, the others go on |
-| The engine refuses the result | The previous generation stays, see the [runbook](../relay-proxy/runbook.md#a-change-is-rejected-by-the-engine) |
+| The engine refuses the result | The previous generation stays, see the [runbook](runbook.md#a-change-is-rejected-by-the-engine) |
 
 ## Cache directory
 
@@ -94,4 +94,4 @@ content at once, even while the bucket is down. See [flag sets from your buckets
 5. `semaphore_flagsource_state_saves_total{result="error"}` rising: the cache directory cannot be written. Looking at
    the bucket is not affected.
 
-See also [connections](connections.md) for the request metric.
+See also [connections](../relay-proxy/bootstrap-config.md) for the request metric.

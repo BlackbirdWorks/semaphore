@@ -19,8 +19,8 @@ import (
 )
 
 const (
-	customRetrieverPage = docsRoot + "/integrations/retrievers/README.md"
-	customExporterPage  = docsRoot + "/integrations/exporters/README.md"
+	customRetrieverPage = guideRoot + "/reference/custom-retriever-ports.md"
+	customExporterPage  = guideRoot + "/reference/custom-exporter-ports.md"
 	customPortsSource   = "custom_ports_test.go"
 
 	beginMark = "// docs:begin "

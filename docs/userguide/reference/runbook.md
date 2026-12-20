@@ -41,7 +41,7 @@ The flag set keeps its last good version, or is not served if it never had one. 
 What to do:
 
 - Read the `reason`: a parse error, an unknown connection, a missing flag file, a name or API key that another file
-  holds. The full list is in [flag sets from your buckets](flag-sources.md#what-happens-on-an-error).
+  holds. The full list is in [flag sets from your buckets](../relay-proxy/flag-sources.md#what-happens-on-an-error).
 - Fix the file or put the old one back. The relay picks it up at the next look.
 - A flag file that the flag set file names must exist before the flag set file: write the flag file first.
 
@@ -94,7 +94,7 @@ What to do:
 - Restart the process. A reload cannot clear the list, because the settings it names apply only at the start.
 - If the change was a mistake, put the old value back and send `SIGHUP`: the list is the difference with the file the
   process started with, so it empties.
-- The table of settings that apply live is in [the bootstrap file reference](bootstrap-config.md#reload-of-each-setting).
+- The table of settings that apply live is in [the bootstrap file reference](../relay-proxy/bootstrap-config.md#reload-of-each-setting).
 
 ## Rotate an API key
 
@@ -137,7 +137,7 @@ Run a change on a few replicas first, then give it to everyone.
 | `/info` | `config.state.lastSaveError` is not empty, and `config.state.saveErrors` grows. |
 | Log | `"cache directory: save failed, polling goes on"`. |
 
-The relay keeps serving. Fix the disk or the permissions of the directory ([security](security.md#cache-directory)).
+The relay keeps serving. Fix the disk or the permissions of the directory ([security](../relay-proxy/security.md#cache-directory)).
 At the start, `"cache directory: the cached copy of the flag data is corrupt, starting empty"` says the saved copy was not used and the
 relay read the store.
 

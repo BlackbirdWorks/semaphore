@@ -184,4 +184,4 @@ deadline and returns a `*exporter.StopError` with the number of events it did no
 - [Ports and capabilities](ports-and-capabilities.md): optional behaviour belongs to the port.
 - [Telemetry](telemetry.md): instrumented clients and the export.
 - [Relay internals](relay-internals.md): the WebSocket broadcast and other details.
-- [Shutdown (user page)](../relay-proxy/bootstrap-config.md#shutdown): the settings and the order, for operators.
+- [Shutdown (user page)](../userguide/relay-proxy/bootstrap-config.md#shutdown): the settings and the order, for operators.

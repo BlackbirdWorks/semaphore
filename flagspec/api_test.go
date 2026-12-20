@@ -247,7 +247,7 @@ func TestDependencyClosure(t *testing.T) {
 	}, got)
 }
 
-const docsPage = "../docs/go-module/flagspec.md"
+const docsPage = "../docs/userguide/go-module/flagspec.md"
 
 // docFlags is the flag file of the example of the documentation page.
 func docFlags() flagspec.Flags {
@@ -305,9 +305,9 @@ func TestSegmentsDocsExamples(t *testing.T) {
 	assert.Equal(t, wantSegmentsV1(), got)
 
 	pages := []string{
-		"../docs/configure-flags/segments-static.md", "../docs/configure-flags/segments-dynamic.md",
-		"../docs/configure-flags/segments-choosing.md",
-		"../docs/configure-flags/segments-redis.md", "../docs/configure-flags/segments-valkey.md",
+		"../docs/userguide/reference/segments-static-formats.md", "../docs/userguide/reference/segments-store-setup.md",
+		"../docs/userguide/reference/segments-choosing.md",
+		"../docs/userguide/reference/segments-redis.md", "../docs/userguide/reference/segments-valkey.md",
 	}
 
 	for _, page := range pages {

@@ -6,14 +6,14 @@
 
 ## Overview
 
-Load flag configurations from [MinIO](https://min.io) or any S3-compatible object store (such as Ceph or Garage). There is no dedicated MinIO retriever: use the [AWS S3 retriever](aws-s3.md) and point it at your server.
+Load flag configurations from [MinIO](https://min.io) or any S3-compatible object store (such as Ceph or Garage). There is no dedicated MinIO retriever: use the [AWS S3 retriever](../integrations/retrievers/aws-s3.md) and point it at your server.
 
-The same applies when [exporting evaluation data to MinIO](../exporters/minio.md).
+The same applies when [exporting evaluation data to MinIO](minio-exporter.md).
 
 ## Configure the relay proxy
 
 The relay proxy reads flag set files from an S3 compatible store through a `type: s3` connection of the
-[bootstrap file](../../relay-proxy/bootstrap-config.md). Set `endpoint` to your server and `pathStyle: true`, which
+[bootstrap file](../relay-proxy/bootstrap-config.md). Set `endpoint` to your server and `pathStyle: true`, which
 addresses the bucket as `{endpoint}/{bucket}`, so a hostname endpoint works with no DNS setup on the MinIO side:
 
 <!-- full-example -->
@@ -44,7 +44,7 @@ The relay serves nothing until the bucket exists and holds a flag set file. Befo
 2. Upload the flag files and the flag set files with the MinIO client, for example
    `mc cp checkout.yaml local/my-featureflag-bucket/flags/` and `mc cp web.yaml local/my-featureflag-bucket/flagsets/`.
    - The host name `minio` resolves only inside the Compose network; from the host use `http://localhost:9000`.
-   - The format of the files is in [flag sets from your buckets](../../relay-proxy/flag-sources.md).
+   - The format of the files is in [flag sets from your buckets](../relay-proxy/flag-sources.md).
 
 The relay then picks the files up at its next poll.
 
@@ -80,7 +80,7 @@ services:
 Export `MINIO_ROOT_PASSWORD`, `MINIO_ACCESS_KEY` and `MINIO_SECRET_KEY` before `docker compose up`. The access key must equal the MinIO root user (`minioadmin` above) and the secret key its root password.
 
 Other settings of the connection (`caBundleFile`, `requestChecksumCalculation`, `responseChecksumValidation`, timeouts)
-are in the [bootstrap file reference](../../relay-proxy/bootstrap-config.md).
+are in the [bootstrap file reference](../relay-proxy/bootstrap-config.md).
 
 ## Configure the Go module
 

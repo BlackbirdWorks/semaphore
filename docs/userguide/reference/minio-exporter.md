@@ -2,7 +2,7 @@
 
 ## Overview
 
-Export evaluation data to [MinIO](https://min.io), or any other S3-compatible object store such as Ceph or Garage. There is no dedicated MinIO exporter: use the [AWS S3 exporter](aws-s3.md) with `kind: s3` and point it at your server.
+Export evaluation data to [MinIO](https://min.io), or any other S3-compatible object store such as Ceph or Garage. There is no dedicated MinIO exporter: use the [AWS S3 exporter](../integrations/exporters/aws-s3.md) with `kind: s3` and point it at your server.
 
 Every time `flushInterval` or `maxEventInMemory` is reached, a new file is added to your MinIO bucket.
 
@@ -30,9 +30,9 @@ exporters:
     connection: evaluation-data
 ```
 
-- The other keys (`format`, `filename`, `path`, `csvTemplate`, `parquetCompressionCodec`) behave as on the [AWS S3 exporter page](aws-s3.md).
+- The other keys (`format`, `filename`, `path`, `csvTemplate`, `parquetCompressionCodec`) behave as on the [AWS S3 exporter page](../integrations/exporters/aws-s3.md).
 - With the default `filename`, every flush writes its own object: `{{ .Timestamp}}` is the milliseconds since the epoch followed by 12 random digits. A `filename` without `{{ .Timestamp}}` keeps one object that every flush replaces or appends to as on the AWS S3 page.
-- The settings that every exporter takes (`flushInterval`, `maxEventInMemory`, `eventType`, `meta`, `overflowPolicy`, `retry` and the other pipeline settings) are in the [bootstrap file reference](../../relay-proxy/bootstrap-config.md) (section `exporters.<name>`).
+- The settings that every exporter takes (`flushInterval`, `maxEventInMemory`, `eventType`, `meta`, `overflowPolicy`, `retry` and the other pipeline settings) are in the [bootstrap file reference](../relay-proxy/bootstrap-config.md) (section `exporters.<name>`).
 
 ## Configure the Go module
 
@@ -72,7 +72,7 @@ defer client.Close()
 > [!NOTE]
 > `AwsConfig` is optional. If omitted, Semaphore calls `config.LoadDefaultConfig()` using `AWS_ENDPOINT_URL_S3`, `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY`, and `AWS_DEFAULT_REGION` from your environment. You only need `S3ClientOptions` to force path-style addressing.
 
-Remaining fields are shared with the [AWS S3 exporter](aws-s3.md#configure-the-go-module).
+Remaining fields are shared with the [AWS S3 exporter](../integrations/exporters/aws-s3.md#configure-the-go-module).
 
 ## Troubleshooting
 
