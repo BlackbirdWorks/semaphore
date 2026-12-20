@@ -126,12 +126,7 @@ func (h *FlagEval) HandlerResolved(w http.ResponseWriter, r *http.Request, resol
 	enc := flagset.Capabilities().Values
 	flagValue.Value = helper.EncodedOr(enc, flagKey, flagValue.VariationType, flagValue.Reason, flagValue.Value)
 
-	var body any = flagValue
-	if stored, ok := flagValue.Value.(flagstate.EncodedValue); ok {
-		body = &storedEval{result: flagValue, stored: stored}
-	}
-
-	werr := helper.WriteJSON(w, http.StatusOK, body)
+	werr := helper.WriteJSON(w, http.StatusOK, &evalAnswer{result: flagValue})
 	if werr != nil {
 		return fmt.Errorf("writing the response of the flag evaluation: %w", werr)
 	}
@@ -139,17 +134,17 @@ func (h *FlagEval) HandlerResolved(w http.ResponseWriter, r *http.Request, resol
 	return nil
 }
 
-// storedEval is the answer of the evaluation of a flag whose value is a stored encoding. It writes the fields, tags and
-// order of [coremodel.RawVarResult] with the stored bytes as the value: a value that is boxed in an interface and has a
-// type of its own costs the encoder one allocation more than raw bytes. It holds a copy of the result: a pointer to the
-// result of the handler would move that result to the heap for every request, stored value or not.
-type storedEval struct {
-	stored flagstate.EncodedValue
+// evalAnswer is the answer of the evaluation of a flag. It writes the fields, tags and order of
+// [coremodel.RawVarResult] by token: the stock encoder reads a result by reflection, which costs it an allocation for
+// every field and for the value that is boxed in an interface. The value is a stored encoding (written as the stored
+// bytes) or any value (plain kinds by token, anything else by the default encoding). It holds a copy of the result: a
+// pointer to the result of the handler would move that result to the heap for every request.
+type evalAnswer struct {
 	result coremodel.RawVarResult
 }
 
 // MarshalJSONTo is the streaming method that encoding/json calls (see [flagstate.ObjectWriter]).
-func (e *storedEval) MarshalJSONTo(enc *jsontext.Encoder) error {
+func (e *evalAnswer) MarshalJSONTo(enc *jsontext.Encoder) error {
 	r := &e.result
 
 	w := flagstate.NewObjectWriter(enc)
@@ -172,7 +167,7 @@ func (e *storedEval) MarshalJSONTo(enc *jsontext.Encoder) error {
 	}
 
 	w.Key("value")
-	w.Raw(e.stored.Raw())
+	w.Value(r.Value)
 	w.Key("cacheable")
 	w.Bool(r.Cacheable)
 

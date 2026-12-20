@@ -10,7 +10,6 @@ import (
 	jsonv2 "encoding/json/v2"
 	"fmt"
 	"log/slog"
-	"maps"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -334,7 +333,7 @@ func TestExporterFlushSpan_Azure(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			withKey := maps.Clone(buildEnv)
+			withKey := buildEnv()
 			withKey["KEY"] = tracedAzureKey()
 
 			var (
@@ -415,7 +414,7 @@ func TestExporterFlushSpan_Azure(t *testing.T) {
 func TestBuilder_AzureClientHasNoTimeout(t *testing.T) {
 	t.Parallel()
 
-	withKey := maps.Clone(buildEnv)
+	withKey := buildEnv()
 	withKey["KEY"] = tracedAzureKey()
 
 	providers, _ := tracedProviders(t)

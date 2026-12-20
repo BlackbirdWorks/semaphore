@@ -256,6 +256,18 @@ func (s *Streams) Connected() ClientCounts {
 	return counts
 }
 
+// Stats returns the counts of the limiter with the registered clients of each transport: the clients that a change
+// published now reaches. A stream holds its slot (Open) before it is registered, so a test or an operator that waits
+// to publish waits on Registered.
+func (s *Streams) Stats() stream.Stats {
+	stats := s.limiter.Stats()
+	counts := s.Connected()
+	stats.Registered[stream.TransportSSE] = int64(counts.SSE)
+	stats.Registered[stream.TransportWebsocket] = int64(counts.Websocket)
+
+	return stats
+}
+
 // Broadcast queues the change of a flag set for the clients connected to it and returns at once. A change that
 // changes no flag is not queued. Changes of one flag set that wait together are merged into one (the SSE event only
 // tells the client to fetch again, the websocket message carries the diff, so the diffs are merged to their net

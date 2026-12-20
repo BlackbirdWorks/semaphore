@@ -181,7 +181,7 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `exporters.<name>.kafka.net.sasl.password` | secret |  |  | restart |  |  |
 | `exporters.<name>.kafka.net.sasl.scramAuthzId` | string |  |  | restart |  |  |
 | `exporters.<name>.kafka.net.sasl.user` | string |  |  | restart |  |  |
-| `exporters.<name>.kafka.net.sasl.version` | integer |  |  | restart | at least 0 |  |
+| `exporters.<name>.kafka.net.sasl.version` | integer |  |  | restart | at least 0; at most 1 |  |
 | `exporters.<name>.kafka.net.tls` | object |  |  | restart |  |  |
 | `exporters.<name>.kafka.net.tls.caFile` | string |  |  | restart |  |  |
 | `exporters.<name>.kafka.net.tls.certFile` | string |  |  | restart |  |  |

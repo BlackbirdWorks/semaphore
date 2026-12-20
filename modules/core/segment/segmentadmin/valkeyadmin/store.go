@@ -14,6 +14,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
+	"github.com/blackbirdworks/semaphore/pkgs/valkeyerr"
 )
 
 const (
@@ -94,7 +95,7 @@ func (s *Store) SetKeys(ctx context.Context, keys []string) (int64, error) {
 
 	for _, one := range s.client.DoMulti(ctx, cmds...) {
 		msg, err := one.ToMessage()
-		if err != nil && !valkey.IsValkeyNil(err) {
+		if err != nil && !valkeyerr.IsNil(err) {
 			return created, storeErr("SET", err)
 		}
 
@@ -277,7 +278,7 @@ func (s *Store) SetValue(ctx context.Context, key, value string) error {
 // Value implements [segmentadmin.Store].
 func (s *Store) Value(ctx context.Context, key string) (string, bool, error) {
 	val, err := s.client.Do(ctx, s.client.B().Get().Key(key).Build()).ToString()
-	if valkey.IsValkeyNil(err) {
+	if valkeyerr.IsNil(err) {
 		return "", false, nil
 	}
 

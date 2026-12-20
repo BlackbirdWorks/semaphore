@@ -90,7 +90,7 @@ type KafkaSASL struct {
 	SCRAMAuthzID string `json:"scramAuthzId,omitempty" validate:"-"              yaml:"scramAuthzId,omitempty"`
 	Password     Secret `json:"password,omitzero"      yaml:"password,omitempty"`
 
-	Version int `json:"version,omitzero" validate:"min=0" yaml:"version,omitempty"`
+	Version int `json:"version,omitzero" validate:"min=0,max=1" yaml:"version,omitempty"`
 }
 
 // KafkaGSSAPI is sarama `Net.SASL.GSSAPI`, for the GSSAPI mechanism. AuthType is user or keytab; Password is

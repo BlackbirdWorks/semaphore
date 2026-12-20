@@ -553,11 +553,7 @@ func (e *Engine) sendSet(
 		return false, nil
 	}
 
-	chunks, err := chunksOf(cfg, set, carried, now)
-	if err != nil {
-		return true, err
-	}
-
+	chunks := chunksOf(set, carried)
 	snd := &sender{eng: e, cfg: cfg, client: client, state: state, keys: keys, name: name, now: now}
 
 	return e.transmit(ctx, snd, chunks)

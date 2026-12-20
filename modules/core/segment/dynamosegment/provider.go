@@ -186,15 +186,15 @@ func (p *Provider) Contains(ctx context.Context, lookups []segment.Lookup) error
 type Status struct {
 	// LastFailure is the class of the failure of the last call, ClassNone when it succeeded.
 	LastFailure Class
+	// AcceleratorFailure is the class of the failure of the last request to the DAX client, ClassNone when it
+	// succeeded or none was sent: the state of the cluster apart from the table.
+	AcceleratorFailure Class
 	// Ready is true once a call succeeded.
 	Ready bool
 	// Closed is true after Shutdown.
 	Closed bool
 	// Accelerated is true when the provider has a DAX client.
 	Accelerated bool
-	// AcceleratorFailure is the class of the failure of the last request to the DAX client, ClassNone when it
-	// succeeded or none was sent: the state of the cluster apart from the table.
-	AcceleratorFailure Class
 	// AcceleratorReady is true once a request to the DAX client succeeded.
 	AcceleratorReady bool
 }

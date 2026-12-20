@@ -367,7 +367,7 @@ type Status struct {
 // Status returns a snapshot of the health of the provider.
 func (p *Provider) Status() Status {
 	return Status{
-		LastFailure: Class(p.lastFail.Load()), //nolint:gosec // G115: only record stores a Class
+		LastFailure: Class(p.lastFail.Load()),
 		Ready:       p.ready.Load(),
 		Closed:      p.closed.Load(),
 	}
@@ -383,7 +383,7 @@ func (p *Provider) Capabilities() segment.Capabilities {
 func (p *Provider) Health() segment.Health {
 	health := segment.Health{Ready: p.ready.Load(), Closed: p.closed.Load()}
 
-	if class := Class(p.lastFail.Load()); class != ClassNone { //nolint:gosec // G115: only record stores a Class
+	if class := Class(p.lastFail.Load()); class != ClassNone {
 		health.Failure = class.String()
 	}
 
@@ -533,7 +533,7 @@ func (p *Provider) askExists(ctx context.Context, names []string, asked int, out
 	}
 
 	_, execErr := pipe.Exec(callCtx)
-	res := newResult(ctx, callCtx, p.closed.Load(), execErr)
+	res := newResult(p.closed.Load(), execErr)
 
 	for i, cmd := range cmds {
 		if cmd == nil {
@@ -542,7 +542,7 @@ func (p *Provider) askExists(ctx context.Context, names []string, asked int, out
 
 		cmdErr := res.cmdErr(cmd, shapeInt)
 		if cmdErr != nil {
-			res.fail(1, res.classify(cmdErr))
+			res.fail(1, res.classify(ctx, callCtx, cmdErr))
 
 			continue
 		}
@@ -565,7 +565,7 @@ func (p *Provider) askExists(ctx context.Context, names []string, asked int, out
 
 		return &LookupError{
 			Class:          res.class,
-			CallerDeadline: res.callerDeadline(),
+			CallerDeadline: res.callerDeadline(ctx),
 			Failed:         res.failed,
 			Total:          len(names),
 		}
@@ -652,16 +652,16 @@ func (p *Provider) lookup(ctx context.Context, lookups []segment.Lookup, scr *pl
 		obs.RoundTrips = 2
 	}
 
-	res := newResult(ctx, callCtx, p.closed.Load(), execErr)
+	res := newResult(p.closed.Load(), execErr)
 	res.note(retryErr)
 	res.scan(scr)
 
 	for i := range scr.groups {
-		res.readGroup(&scr.groups[i], lookups)
+		res.readGroup(ctx, callCtx, &scr.groups[i], lookups)
 	}
 
 	for i := range scr.keys {
-		res.readKey(&scr.keys[i], lookups)
+		res.readKey(ctx, callCtx, &scr.keys[i], lookups)
 	}
 
 	obs.Answered = res.answered
@@ -673,7 +673,7 @@ func (p *Provider) lookup(ctx context.Context, lookups []segment.Lookup, scr *pl
 
 	obs.Failure = res.class
 
-	return &LookupError{Class: res.class, CallerDeadline: res.callerDeadline(), Failed: res.failed,
+	return &LookupError{Class: res.class, CallerDeadline: res.callerDeadline(ctx), Failed: res.failed,
 		Total: len(lookups)}
 }
 
