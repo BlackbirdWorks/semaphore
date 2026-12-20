@@ -53,10 +53,11 @@ Run and operate the service.
 
 ## Go module, tooling and migration
 
-- Go module: [getting started](go-module/getting-started.md), [configuration](go-module/configuration.md) and
-  [targeting](go-module/targeting.md) and [flag files in Go](go-module/flagspec.md).
+- Go module: [getting started](go-module/getting-started.md), [configuration](go-module/configuration.md),
+  [targeting](go-module/targeting.md), [flag files in Go](go-module/flagspec.md) and
+  [segment stores](go-module/segment-stores.md).
 - Command line: [overview](tooling/cli.md), [evaluate](tooling/evaluate.md), [lint](tooling/lint.md),
-  [config](tooling/config.md) and [segment](tooling/segment.md).
+  [config](tooling/config.md), [segment](tooling/segment.md) and [generate a manifest](tooling/generate.md).
 - [Migrate from GO Feature Flag](migration/from-go-feature-flag.md).
 
 ## Reference

@@ -169,6 +169,9 @@ Only these variables are read. Precedence: command-line flag, then variable, the
   requires an effective value.
 - The standard AWS SDK variables keep working for `credentials.type: chain`, and the OpenTelemetry SDK variables for
   tracing. Semaphore does not map them.
+- `region` and `endpoint` come from the connection only: `AWS_REGION`, `AWS_ENDPOINT_URL`, `AWS_PROFILE` and the shared
+  config files are ignored. `AWS_CA_BUNDLE` applies to the credential lookup of `chain` only; set `caBundleFile` on the
+  connection for a private certificate authority.
 
 ## Keys and defaults
 

@@ -298,6 +298,7 @@ export default withMermaid({
           { text: 'Configuration', link: '/go-module/configuration' },
           { text: 'Targeting', link: '/go-module/targeting' },
           { text: 'Flag files in Go', link: '/go-module/flagspec' },
+          { text: 'Segment stores', link: '/go-module/segment-stores' },
         ],
       },
       {
@@ -309,6 +310,7 @@ export default withMermaid({
           { text: 'Lint flags', link: '/tooling/lint' },
           { text: 'Config', link: '/tooling/config' },
           { text: 'Segment', link: '/tooling/segment' },
+          { text: 'Generate a manifest', link: '/tooling/generate' },
         ],
       },
       {
