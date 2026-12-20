@@ -2,6 +2,7 @@ package configsync_test
 
 import (
 	"context"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -158,7 +159,7 @@ func TestGateChecksAtOnceWhenASlotIsFree(t *testing.T) {
 	slots := newTimers()
 	gate := newGate(t, &clk, slots)
 
-	assert.True(t, gate.CheckNow(t.Context(), &refresher))
+	assert.True(t, gate.CheckNow(t.Context(), &refresher, ""))
 	assert.EqualValues(t, 1, refresher.calls.Load())
 	assert.Empty(t, slots.armed, "no timer was needed")
 }
@@ -173,7 +174,7 @@ func TestGateBoundsTheWait(t *testing.T) {
 
 	gate := newGate(t, &clk, newTimers())
 
-	require.True(t, gate.CheckNow(t.Context(), &refresher))
+	require.True(t, gate.CheckNow(t.Context(), &refresher, ""))
 
 	deadline := refresher.deadline.Load()
 	require.NotNil(t, deadline, "the check has a deadline")
@@ -194,13 +195,13 @@ func TestGateWaitsForTheNextSlot(t *testing.T) {
 	slots := newTimers()
 	gate := newGate(t, &clk, slots)
 
-	require.True(t, gate.CheckNow(t.Context(), &refresher))
+	require.True(t, gate.CheckNow(t.Context(), &refresher, ""))
 
 	clk.advance(100 * time.Millisecond)
 
 	result := make(chan bool, 1)
 
-	go func() { result <- gate.CheckNow(t.Context(), &refresher) }()
+	go func() { result <- gate.CheckNow(t.Context(), &refresher, "") }()
 
 	assert.Equal(t, configsync.MinInterval-100*time.Millisecond, <-slots.armed, "the wait is the rest of the interval")
 	assert.EqualValues(t, 1, refresher.calls.Load(), "no check started before the slot")
@@ -237,11 +238,11 @@ func TestGateWithMinInterval(t *testing.T) {
 			slots := newTimers()
 			gate := startGate(t, configsync.NewGateWith(clk.Now, slots.after).WithMinInterval(tt.interval))
 
-			require.True(t, gate.CheckNow(t.Context(), &refresher))
+			require.True(t, gate.CheckNow(t.Context(), &refresher, ""))
 
 			result := make(chan bool, 1)
 
-			go func() { result <- gate.CheckNow(t.Context(), &refresher) }()
+			go func() { result <- gate.CheckNow(t.Context(), &refresher, "") }()
 
 			assert.Equal(t, tt.wantInterval, <-slots.armed, "the second check waits the whole interval")
 
@@ -269,11 +270,11 @@ func TestGateSharesTheCheckThatHasNotStarted(t *testing.T) {
 	gate := newGate(t, &clk, slots)
 
 	// the first request starts a check at once and waits for it
-	wait.Go(func() { results <- gate.CheckNow(t.Context(), refresher) })
+	wait.Go(func() { results <- gate.CheckNow(t.Context(), refresher, "") })
 	<-refresher.entered
 
 	for range waiting {
-		wait.Go(func() { results <- gate.CheckNow(t.Context(), refresher) })
+		wait.Go(func() { results <- gate.CheckNow(t.Context(), refresher, "") })
 	}
 
 	for range waiting {
@@ -320,7 +321,7 @@ func TestGateHostileClientBudget(t *testing.T) {
 	}))
 
 	for range requests {
-		assert.True(t, gate.CheckNow(t.Context(), &refresher))
+		assert.True(t, gate.CheckNow(t.Context(), &refresher, ""))
 		clk.advance(10 * time.Millisecond)
 	}
 
@@ -341,12 +342,12 @@ func TestGateWaiterEndsWithItsContext(t *testing.T) {
 	slots := newTimers()
 	gate := newGate(t, &clk, slots)
 
-	require.True(t, gate.CheckNow(t.Context(), &refresher))
+	require.True(t, gate.CheckNow(t.Context(), &refresher, ""))
 
 	ctx, cancel := context.WithCancel(t.Context())
 	result := make(chan bool, 1)
 
-	go func() { result <- gate.CheckNow(ctx, &refresher) }()
+	go func() { result <- gate.CheckNow(ctx, &refresher, "") }()
 
 	<-slots.armed
 	cancel()
@@ -384,18 +385,18 @@ func TestGateWaitersAreBoundedByTheirOwnContext(t *testing.T) {
 		return follower
 	}))
 
-	require.True(t, gate.CheckNow(t.Context(), &counting))
+	require.True(t, gate.CheckNow(t.Context(), &counting, ""))
 	clk.advance(100 * time.Millisecond)
 
 	claimantCtx, cancel := context.WithCancel(t.Context())
 	claimantResult := make(chan bool, 1)
 	followerResult := make(chan bool, 1)
 
-	go func() { claimantResult <- gate.CheckNow(claimantCtx, refresher) }()
+	go func() { claimantResult <- gate.CheckNow(claimantCtx, refresher, "") }()
 
 	<-armedByN
 
-	go func() { followerResult <- gate.CheckNow(t.Context(), refresher) }()
+	go func() { followerResult <- gate.CheckNow(t.Context(), refresher, "") }()
 
 	<-armedByN
 
@@ -424,7 +425,7 @@ func TestGateReportsAFailedCheck(t *testing.T) {
 
 	gate := newGate(t, &clk, newTimers())
 
-	assert.False(t, gate.CheckNow(t.Context(), failingRefresher{err: service.ErrNotPolling}))
+	assert.False(t, gate.CheckNow(t.Context(), failingRefresher{err: service.ErrNotPolling}, ""))
 }
 
 // blockingRefresher holds every check until it is released.
@@ -455,7 +456,7 @@ func TestNewGate_ChecksAtOnce(t *testing.T) {
 
 	gate := startGate(t, configsync.NewGate())
 
-	assert.True(t, gate.CheckNow(t.Context(), &refresher))
+	assert.True(t, gate.CheckNow(t.Context(), &refresher, ""))
 	assert.EqualValues(t, 1, refresher.calls.Load())
 }
 
@@ -472,7 +473,7 @@ func TestGate_CheckNow_ClaimerLeavesJoinerKeepsTheResult(t *testing.T) {
 
 	// a first check, so that the next round waits for its slot
 	first := &countingRefresher{}
-	require.True(t, gate.CheckNow(t.Context(), first))
+	require.True(t, gate.CheckNow(t.Context(), first, ""))
 
 	claimerCtx, leave := context.WithCancel(t.Context())
 	defer leave()
@@ -480,11 +481,11 @@ func TestGate_CheckNow_ClaimerLeavesJoinerKeepsTheResult(t *testing.T) {
 	claimer := make(chan bool, 1)
 	joiner := make(chan bool, 1)
 
-	go func() { claimer <- gate.CheckNow(claimerCtx, refresher) }()
+	go func() { claimer <- gate.CheckNow(claimerCtx, refresher, "") }()
 
 	<-slots.armed
 
-	go func() { joiner <- gate.CheckNow(t.Context(), refresher) }()
+	go func() { joiner <- gate.CheckNow(t.Context(), refresher, "") }()
 
 	<-slots.armed
 
@@ -513,7 +514,7 @@ func TestGate_Run_StartsTheCheckClaimedBefore(t *testing.T) {
 	gone, leave := context.WithCancel(t.Context())
 	leave()
 
-	assert.False(t, gate.CheckNow(gone, refresher), "the claimer left")
+	assert.False(t, gate.CheckNow(gone, refresher, ""), "the claimer left")
 	assert.Zero(t, refresher.calls.Load(), "no check runs before Run")
 
 	close(refresher.release)
@@ -539,7 +540,7 @@ func TestGate_CheckNow_NotRunningKeepsTheInterval(t *testing.T) {
 	leave()
 
 	for range 2 {
-		assert.False(t, gate.CheckNow(gone, &refresher))
+		assert.False(t, gate.CheckNow(gone, &refresher, ""))
 	}
 
 	assert.Empty(t, slots.armed, "no request waited for a slot")
@@ -563,11 +564,11 @@ func TestGate_CheckNow_Stopped(t *testing.T) {
 
 	go func() { done <- gate.Run(ctx) }()
 
-	require.True(t, gate.CheckNow(t.Context(), &refresher)) // running: a check
+	require.True(t, gate.CheckNow(t.Context(), &refresher, "")) // running: a check
 	stop()
 	require.NoError(t, <-done)
 
-	assert.False(t, gate.CheckNow(t.Context(), &refresher), "a live request does not wait for a gate that stopped")
+	assert.False(t, gate.CheckNow(t.Context(), &refresher, ""), "a live request does not wait for a gate that stopped")
 	assert.EqualValues(t, 1, refresher.calls.Load())
 	assert.Empty(t, slots.armed)
 }
@@ -583,11 +584,11 @@ func TestGate_Run_Twice(t *testing.T) {
 
 	gate := startGate(t, configsync.NewGateWith(clk.Now, newTimers().after))
 
-	require.True(t, gate.CheckNow(t.Context(), &refresher)) // the first Run is running
+	require.True(t, gate.CheckNow(t.Context(), &refresher, "")) // the first Run is running
 
 	require.ErrorIs(t, gate.Run(t.Context()), configsync.ErrRunTwice)
 	clk.advance(configsync.MinInterval)
-	assert.True(t, gate.CheckNow(t.Context(), &refresher), "the first one keeps running")
+	assert.True(t, gate.CheckNow(t.Context(), &refresher, ""), "the first one keeps running")
 }
 
 // CheckNow callers arriving before Run starts coalesce into a single queued check when Run begins.
@@ -621,7 +622,7 @@ func TestGate_CheckNow_IdleCoalescing(t *testing.T) {
 
 				for range tt.callers {
 					go func() {
-						results <- gate.CheckNow(t.Context(), refresher)
+						results <- gate.CheckNow(t.Context(), refresher, "")
 					}()
 				}
 
@@ -648,6 +649,21 @@ func TestGate_CheckNow_IdleCoalescing(t *testing.T) {
 	}
 }
 
+// RefreshFlagSet is Refresh: the double has one place to look at.
+func (c *countingRefresher) RefreshFlagSet(ctx context.Context, _ string) (service.RefreshOutcome, error) {
+	return c.Refresh(ctx)
+}
+
+// RefreshFlagSet is Refresh: the double has one place to look at.
+func (f failingRefresher) RefreshFlagSet(ctx context.Context, _ string) (service.RefreshOutcome, error) {
+	return f.Refresh(ctx)
+}
+
+// RefreshFlagSet is Refresh: the double has one place to look at.
+func (b *blockingRefresher) RefreshFlagSet(ctx context.Context, _ string) (service.RefreshOutcome, error) {
+	return b.Refresh(ctx)
+}
+
 // A request that joins between the state change of Run and the start of the check that was queued before Run must not
 // get a free slot: under a frozen clock no slot is ever free again after the first check, so a gate runs one check.
 //
@@ -659,13 +675,19 @@ func TestGateNoSecondCheckWhenARequestJoinsWhileRunStarts(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name                  string
-		gates                 int
-		callers               int
-		wantGatesOverOneCheck int
+		name string
+		// sets are the flag sets of the requests: the request claiming before Run asks for the first, the others take
+		// them in turn
+		sets    []string
+		gates   int
+		callers int
+		// wantGatesOffCount is how many gates ran a number of checks of a flag set other than one: under a frozen
+		// clock no slot is free again after the first check, and every flag set that asked has its one check
+		wantGatesOffCount int
 	}{
-		{name: "few callers", gates: 4000, callers: 2},
-		{name: "many callers", gates: 4000, callers: 8},
+		{name: "few callers", gates: 4000, callers: 2, sets: []string{"a"}},
+		{name: "many callers", gates: 4000, callers: 8, sets: []string{"a"}},
+		{name: "two flag sets, one check each", gates: 4000, callers: 6, sets: []string{"a", "b"}},
 	}
 
 	for _, tt := range tests {
@@ -674,7 +696,7 @@ func TestGateNoSecondCheckWhenARequestJoinsWhileRunStarts(t *testing.T) {
 
 			var (
 				clk       manualClock
-				over      atomic.Int64
+				off       atomic.Int64
 				all       sync.WaitGroup
 				ctx, stop = context.WithCancel(t.Context())
 				slots     = make(chan struct{}, gateRounds)
@@ -689,7 +711,7 @@ func TestGateNoSecondCheckWhenARequestJoinsWhileRunStarts(t *testing.T) {
 					defer func() { <-slots }()
 
 					for {
-						if oneGateRound(ctx, t, &clk, tt.callers, &over) {
+						if oneGateRound(ctx, t, &clk, tt.sets, tt.callers, &off) {
 							return
 						}
 					}
@@ -698,7 +720,7 @@ func TestGateNoSecondCheckWhenARequestJoinsWhileRunStarts(t *testing.T) {
 
 			all.Wait()
 
-			assert.EqualValues(t, tt.wantGatesOverOneCheck, over.Load(), "gates that ran a second check")
+			assert.EqualValues(t, tt.wantGatesOffCount, off.Load(), "gates that did not run one check per flag set")
 		})
 	}
 }
@@ -707,13 +729,15 @@ func TestGateNoSecondCheckWhenARequestJoinsWhileRunStarts(t *testing.T) {
 const gateRounds = 16
 
 // oneGateRound runs one gate with a request that claims before Run starts and callers that join while it starts. It
-// adds to over when the gate ran a second check, and reports false when a request timed out before every request had
-// decided (the round says nothing and is run again).
-func oneGateRound(ctx context.Context, t *testing.T, clk *manualClock, callers int, over *atomic.Int64) bool {
+// adds to off when the gate ran no check or a second check of a flag set, and reports false when a request timed out
+// before every request had decided (the round says nothing and is run again).
+func oneGateRound(
+	ctx context.Context, t *testing.T, clk *manualClock, sets []string, callers int, off *atomic.Int64,
+) bool {
 	t.Helper()
 
 	var (
-		refresher countingRefresher
+		refresher setRefresher
 		decided   atomic.Int64
 		ready     = make(chan struct{})
 		voided    = make(chan struct{})
@@ -741,10 +765,10 @@ func oneGateRound(ctx context.Context, t *testing.T, clk *manualClock, callers i
 	runCtx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	call := func() {
+	call := func(flagSet string) {
 		defer waiting.Done()
 
-		if gate.CheckNow(ctx, &refresher) {
+		if gate.CheckNow(ctx, &refresher, flagSet) {
 			decide()
 
 			return
@@ -760,7 +784,7 @@ func oneGateRound(ctx context.Context, t *testing.T, clk *manualClock, callers i
 
 	waiting.Add(1)
 
-	go call()
+	go call(sets[0])
 
 	go func() {
 		defer close(running)
@@ -768,10 +792,10 @@ func oneGateRound(ctx context.Context, t *testing.T, clk *manualClock, callers i
 		assert.NoError(t, gate.Run(runCtx))
 	}()
 
-	for range callers {
+	for i := range callers {
 		waiting.Add(1)
 
-		go call()
+		go call(sets[i%len(sets)])
 	}
 
 	select {
@@ -789,9 +813,45 @@ func oneGateRound(ctx context.Context, t *testing.T, clk *manualClock, callers i
 	default:
 	}
 
-	if refresher.calls.Load() > 1 {
-		over.Add(1)
+	if !refresher.onePerSet(sets) {
+		off.Add(1)
 	}
 
 	return true
+}
+
+// setRefresher counts the checks by flag set.
+type setRefresher struct {
+	calls map[string]int
+	mu    sync.Mutex
+}
+
+func (*setRefresher) Refresh(context.Context) (service.RefreshOutcome, error) {
+	return service.RefreshOutcome{}, nil
+}
+
+func (r *setRefresher) RefreshFlagSet(_ context.Context, flagSet string) (service.RefreshOutcome, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if r.calls == nil {
+		r.calls = map[string]int{}
+	}
+
+	r.calls[flagSet]++
+
+	return service.RefreshOutcome{}, nil
+}
+
+// onePerSet reports whether each of the flag sets had exactly one check, and no other flag set had any.
+func (r *setRefresher) onePerSet(sets []string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	want := map[string]int{}
+	for _, one := range sets {
+		want[one] = 1
+	}
+
+	return maps.Equal(want, r.calls)
 }

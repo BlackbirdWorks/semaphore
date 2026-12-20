@@ -264,7 +264,7 @@ func (h *EvaluateCtrl) BulkEvaluateResolved(w http.ResponseWriter, r *http.Reque
 	if target, named := configsync.FromRequest(r); named && behind(flagset, target) {
 		// whatever the check finds, and even when the wait ends first, the request is answered from the runtime the
 		// relay serves now: a key that the new generation removed gets the answer a new request would get
-		h.checkFlagSources(ctx)
+		h.checkFlagSources(ctx, flagset)
 
 		// the authentication of the request resolved the flag set it holds: look it up again
 		fresh, freshErr := helper.FlagSet(h.flagsetManager, helper.APIKey(r))
@@ -660,13 +660,22 @@ func behind(flagset service.FlagSet, target configsync.Target) bool {
 	return versioned != nil && target.Behind(versioned)
 }
 
-// checkFlagSources makes the relay check its flag sources, bounded (see [configsync.Wait]) and rate limited (see
+// checkFlagSources makes the relay check the flag sources of the caller's flag set, bounded (see [configsync.Wait])
+// and rate limited (see
 // [configsync.MinInterval]), and reports whether it waited for a check. Whatever the check finds, the request is
 // answered with the flag set the relay serves afterwards: never an error.
-func (h *EvaluateCtrl) checkFlagSources(ctx context.Context) bool {
+func (h *EvaluateCtrl) checkFlagSources(ctx context.Context, flagset service.FlagSet) bool {
 	refresher := h.flagsetManager.Capabilities().Refresher
+	if refresher == nil || h.configGate == nil {
+		return false
+	}
 
-	return refresher != nil && h.configGate != nil && h.configGate.CheckNow(ctx, refresher)
+	name := ""
+	if scoped := flagset.Capabilities().Refresh; scoped != nil {
+		name = scoped.RefreshName()
+	}
+
+	return h.configGate.CheckNow(ctx, refresher, name)
 }
 
 // ofrepSSEPath is the path of the relay proxy endpoint streaming flag changes over SSE.

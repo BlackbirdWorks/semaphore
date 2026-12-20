@@ -6,6 +6,7 @@ import (
 	"fmt"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/polling"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 )
@@ -38,6 +39,29 @@ type RefreshResult struct {
 // generation the pass left: what the relay serves is known when it returns. Calls that arrive together share one pass,
 // and ctx bounds both waits.
 func (c *Core) Refresh(ctx context.Context) (RefreshResult, error) {
+	return c.refreshPlaces(ctx, nil, false)
+}
+
+// RefreshFlagSet is [Core.Refresh] for one flag set ([flagruntime.PublicName] for the one that serves without a key):
+// it looks at the places that hold the flag set files of the flag set, and at no other. A flag set whose files no
+// running place lists is looked for in every place.
+func (c *Core) RefreshFlagSet(ctx context.Context, flagSet string) (RefreshResult, error) {
+	docs := c.holder.Load().Status.DocsOf(flagSet)
+	listed := c.data.Status().SetFiles
+	files := make([]flagsource.Ref, 0, len(docs))
+
+	for _, doc := range docs {
+		if ref, ok := listed[doc]; ok {
+			files = append(files, ref)
+		}
+	}
+
+	return c.refreshPlaces(ctx, files, true)
+}
+
+// refreshPlaces looks at the places that hold the files, or at every place; a scoped look keeps the interval of each
+// place (see [polling.Source.RefreshFiles]), the look of [Core.Refresh] does not.
+func (c *Core) refreshPlaces(ctx context.Context, files []flagsource.Ref, scoped bool) (RefreshResult, error) {
 	c.mu.Lock()
 	running := c.phase == phaseRunning
 	c.mu.Unlock()
@@ -51,7 +75,13 @@ func (c *Core) Refresh(ctx context.Context) (RefreshResult, error) {
 
 	before := c.data.Status().Generation
 
-	passErr := c.src.Refresh(ctx)
+	var passErr error
+	if scoped {
+		passErr = c.poll.RefreshFiles(ctx, files)
+	} else {
+		passErr = c.poll.Refresh(ctx)
+	}
+
 	if passErr != nil && ctx.Err() != nil {
 		return RefreshResult{}, fmt.Errorf("refresh: %w", passErr)
 	}
