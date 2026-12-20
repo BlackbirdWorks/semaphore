@@ -28,6 +28,8 @@ const (
 	replyBroken execReply = iota
 	// replyNotAnArray is an answer of EXEC that is not the array of a transaction.
 	replyNotAnArray
+	// replyNull is a null answer of EXEC, which the client reports as the nil reply and never as an error reply.
+	replyNull
 )
 
 // damagedExec is a client whose first transaction (not the probe of two commands) is applied by the server and whose
@@ -52,6 +54,8 @@ func (c damagedExec) DoMulti(ctx context.Context, multi ...valkey.Completed) []v
 		replies[len(replies)-1] = valkey.NewResult(valkey.ValkeyMessage{}, errBroken)
 	case replyNotAnArray:
 		replies[len(replies)-1] = valkey.NewResult(valkey.ValkeyMessage{}, nil)
+	case replyNull:
+		replies[len(replies)-1] = valkey.NewResult(valkey.ValkeyMessage{}, valkey.Nil)
 	}
 
 	return replies
@@ -90,6 +94,7 @@ func TestExporter_Export_ExecAnswerDamaged(t *testing.T) {
 	}{
 		{name: "the connection broke after MULTI was answered", kind: replyBroken},
 		{name: "EXEC answered something that is not an array", kind: replyNotAnArray},
+		{name: "EXEC answered null, which is not a reply of the server", kind: replyNull},
 	}
 
 	for _, tt := range tests {

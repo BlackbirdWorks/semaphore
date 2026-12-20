@@ -9,7 +9,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/valkey-io/valkey-go"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
@@ -17,6 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/valkeydial"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
+	"github.com/blackbirdworks/semaphore/pkgs/valkeyerr"
 )
 
 // A command of the client of valkeyotel, run on a real server below a request that observability.tracing.skipPaths
@@ -73,7 +73,7 @@ func TestDialer_SkippedRequestExportsNoValkeySpan(t *testing.T) {
 
 			// a key that is not there answers with a nil message, which is a valid answer
 			err = client.Do(ctx, cmd).Error()
-			require.True(t, err == nil || valkey.IsValkeyNil(err), "command failed: %v", err)
+			require.True(t, err == nil || valkeyerr.IsNil(err), "command failed: %v", err)
 
 			spans := recorder.GetSpans()
 			names := make([]string, 0, len(spans))

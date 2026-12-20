@@ -29,6 +29,7 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/optyaml"
 	"github.com/blackbirdworks/semaphore/pkgs/secret"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
+	"github.com/blackbirdworks/semaphore/pkgs/valkeyerr"
 )
 
 // Kind is the [segmentstore.Kind] of the connections of type valkey.
@@ -354,7 +355,7 @@ func retryDelayFor(bound time.Duration) valkey.RetryDelayFn {
 	return func(attempts int, _ valkey.Completed, err error) time.Duration {
 		delay := backoff(attempts)
 
-		reply, isReply := valkey.IsValkeyErr(err)
+		reply, isReply := valkeyerr.Reply(err)
 		if !isReply || !reply.IsLoading() {
 			return delay
 		}

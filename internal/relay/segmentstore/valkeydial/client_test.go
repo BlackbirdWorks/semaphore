@@ -9,7 +9,6 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	"github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialkit"
@@ -17,6 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/valkeydial"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
+	"github.com/blackbirdworks/semaphore/pkgs/valkeyerr"
 )
 
 // Dialer is the one way the relay makes the client of a valkey connection: it connects when it is made, closes with
@@ -165,7 +165,7 @@ func TestDialer_LoadingServer(t *testing.T) {
 			require.NoError(t, ctx.Err(), "the answer came back long before the deadline")
 
 			if tt.wantLoading {
-				reply, isReply := valkey.IsValkeyErr(err)
+				reply, isReply := valkeyerr.Reply(err)
 				require.True(t, isReply, "the server error, not a timeout")
 				assert.True(t, reply.IsLoading())
 			} else {

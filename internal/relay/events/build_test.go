@@ -3,7 +3,6 @@ package events_test
 import (
 	"context"
 	"fmt"
-	"maps"
 	"testing"
 	"time"
 
@@ -48,16 +47,19 @@ connections:
   rs: {type: redshift, region: us-east-2}
 `
 
-var buildEnv = map[string]string{ //nolint:gochecknoglobals // a read-only fixture shared by the tests
-	"AK": "AKIDEXAMPLE", "SK": "sk-example", envURL: hookURL, envSecret(): secretValue(),
-	"HDR": headerValue, "CREDS": `{"type":"service_account"}`, "KEY": "azure-key",
+// buildEnv is the environment the configurations of these tests are read with: a new map on every call.
+func buildEnv() map[string]string {
+	return map[string]string{
+		"AK": "AKIDEXAMPLE", "SK": "sk-example", envURL: hookURL, envSecret(): secretValue(),
+		"HDR": headerValue, "CREDS": `{"type":"service_account"}`, "KEY": "azure-key",
+	}
 }
 
 // parse returns the configuration made of the connections above and the exporters and notifiers of body.
 func parse(tb testing.TB, body string) (*bootstrap.Config, bootstrap.LoadOptions) {
 	tb.Helper()
 
-	return parseDoc(tb, connections+body, buildEnv)
+	return parseDoc(tb, connections+body, buildEnv())
 }
 
 // exporterDefaultValues are the defaults of an exporter that the loader does not fill in: the ones of version 1 of the
@@ -183,7 +185,7 @@ func TestBuilder_ExporterKinds(t *testing.T) {
 			body: "exporters:\n  e: {kind: bigquery, projectId: p, datasetId: ds, tableName: tb,\n" +
 				"        googleCredentials: {fromEnv: CREDS}}\n",
 			want: &bigqueryexporter.Exporter{
-				ProjectID: "p", DatasetID: "ds", TableName: "tb", GoogleCredentials: []byte(buildEnv["CREDS"]),
+				ProjectID: "p", DatasetID: "ds", TableName: "tb", GoogleCredentials: []byte(buildEnv()["CREDS"]),
 			},
 		},
 		{
@@ -760,7 +762,7 @@ func TestBuilder_Identity(t *testing.T) {
 		return built[0].Identity
 	}
 
-	rotated := maps.Clone(buildEnv)
+	rotated := buildEnv()
 	rotated["SECRET"] = "another-signing-key"
 
 	tests := []struct {
@@ -769,17 +771,17 @@ func TestBuilder_Identity(t *testing.T) {
 		name string
 		body string
 	}{
-		{name: "the same spec", body: entry, env: buildEnv, want: assert.Equal},
+		{name: "the same spec", body: entry, env: buildEnv(), want: assert.Equal},
 		{name: "a rotated secret, though the spec is the same", body: entry, env: rotated, want: assert.NotEqual},
 		{
 			name: "a changed setting",
-			env:  buildEnv,
+			env:  buildEnv(),
 			want: assert.NotEqual,
 			body: "exporters:\n  e: {kind: webhook, endpointUrl: {fromEnv: URL}, secret: {fromEnv: SECRET}, meta: {a: b}}\n",
 		},
 	}
 
-	base := identityOf(t, entry, buildEnv)
+	base := identityOf(t, entry, buildEnv())
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

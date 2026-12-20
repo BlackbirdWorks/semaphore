@@ -22,6 +22,7 @@ import (
 	"github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/internal/usagekit/layout"
+	"github.com/blackbirdworks/semaphore/pkgs/valkeyerr"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/internal/kvstore"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/retentions"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
@@ -125,7 +126,7 @@ func (s *Store) Retentions(ctx context.Context) (retentions.Note, bool, error) {
 	}
 
 	value, err := s.client.Do(ctx, s.client.B().Get().Key(s.keys.RetentionKey()).Build()).ToString()
-	if valkey.IsValkeyNil(err) {
+	if valkeyerr.IsNil(err) {
 		return retentions.Note{}, false, nil
 	}
 
