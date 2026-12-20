@@ -2,7 +2,7 @@ package jsonkit
 
 import (
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"io"
 )
 
@@ -14,10 +14,10 @@ import (
 
 // Marshal encodes value as [Wire] does.
 func Marshal(value any) ([]byte, error) {
-	out, err := jsonv2.Marshal(value,
-		jsonv2.Deterministic(true),
-		jsonv2.FormatNilSliceAsNull(true),
-		jsonv2.FormatNilMapAsNull(true),
+	out, err := json.Marshal(value,
+		json.Deterministic(true),
+		json.FormatNilSliceAsNull(true),
+		json.FormatNilMapAsNull(true),
 		jsontext.EscapeForHTML(true),
 		jsontext.EscapeForJS(true),
 		jsontext.AllowInvalidUTF8(true),
@@ -43,10 +43,10 @@ func MarshalWireLine(value any) ([]byte, error) {
 
 // MarshalWrite encodes value as [Wire] does, into out.
 func MarshalWrite(out io.Writer, value any) error {
-	err := jsonv2.MarshalWrite(out, value,
-		jsonv2.Deterministic(true),
-		jsonv2.FormatNilSliceAsNull(true),
-		jsonv2.FormatNilMapAsNull(true),
+	err := json.MarshalWrite(out, value,
+		json.Deterministic(true),
+		json.FormatNilSliceAsNull(true),
+		json.FormatNilMapAsNull(true),
 		jsontext.EscapeForHTML(true),
 		jsontext.EscapeForJS(true),
 		jsontext.AllowInvalidUTF8(true),
@@ -62,8 +62,8 @@ func MarshalWrite(out io.Writer, value any) error {
 
 // Unmarshal decodes data as [Lenient] does.
 func Unmarshal(data []byte, out any) error {
-	err := jsonv2.Unmarshal(data, out,
-		jsonv2.MatchCaseInsensitiveNames(true),
+	err := json.Unmarshal(data, out,
+		json.MatchCaseInsensitiveNames(true),
 		jsontext.AllowDuplicateNames(true),
 		jsontext.AllowInvalidUTF8(true),
 	)

@@ -2,7 +2,7 @@ package notifier
 
 import (
 	"cmp"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"slices"
 	"strings"
@@ -51,7 +51,7 @@ func FlagChanges(before, after any) ([]FieldChange, error) {
 // so pointers and time internals are not shown, and the Go syntax of the value (%#v) otherwise.
 // Characters such as "<" and "&" are kept as typed, not escaped for HTML.
 func ReadableValue(value any) string {
-	out, err := jsonv2.Marshal(value, jsonkit.Readable())
+	out, err := json.Marshal(value, jsonkit.Readable())
 	if err == nil {
 		return string(out)
 	}

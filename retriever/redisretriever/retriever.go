@@ -3,7 +3,7 @@ package redisretriever
 import (
 	"context"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"strings"
@@ -142,7 +142,7 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 		return nil, err
 	}
 
-	content, err := jsonv2.Marshal(flagsData, jsonkit.Wire())
+	content, err := json.Marshal(flagsData, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("error marshalling flags data: %w", err)
 	}

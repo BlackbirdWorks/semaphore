@@ -1,7 +1,7 @@
 package ofrepconformance_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"maps"
 	"net/http"
 	"os"
@@ -15,7 +15,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/api"
-	ofrepconformance "github.com/blackbirdworks/semaphore/openfeature/provider_tests/ofrep-conformance"
+	"github.com/blackbirdworks/semaphore/openfeature/provider_tests/ofrep-conformance"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -42,7 +42,7 @@ func relayDocument(t *testing.T) object {
 
 	var doc object
 
-	require.NoError(t, jsonv2.Unmarshal(raw, &doc, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(raw, &doc, jsonkit.Lenient()))
 
 	return doc
 }

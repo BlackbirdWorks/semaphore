@@ -3,7 +3,7 @@ package gcstorageretriever_test
 import (
 	"bytes"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"io"
 	"net/http"
@@ -44,10 +44,10 @@ func (n noChecksum) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 
 	var doc map[string]any
-	if jsonv2.Unmarshal(body, &doc, jsonkit.Lenient()) == nil {
+	if json.Unmarshal(body, &doc, jsonkit.Lenient()) == nil {
 		delete(doc, "md5Hash")
 
-		body, err = jsonv2.Marshal(doc, jsonkit.Wire())
+		body, err = json.Marshal(doc, jsonkit.Wire())
 		if err != nil {
 			return nil, fmt.Errorf("marshal attributes: %w", err)
 		}

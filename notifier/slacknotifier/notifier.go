@@ -3,7 +3,7 @@ package slacknotifier
 import (
 	"bytes"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"maps"
@@ -100,7 +100,7 @@ func (c *Notifier) Notify(ctx context.Context, diff notifier.DiffCache) error {
 
 	reqBody := convertToSlackMessage(diff, c.hostname())
 
-	payload, err := jsonv2.Marshal(reqBody, jsonkit.Wire())
+	payload, err := json.Marshal(reqBody, jsonkit.Wire())
 	if err != nil {
 		return fmt.Errorf("error: (Slack Notifier) impossible to read differences; %w", err)
 	}

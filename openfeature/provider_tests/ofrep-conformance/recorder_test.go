@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	ofrepconformance "github.com/blackbirdworks/semaphore/openfeature/provider_tests/ofrep-conformance"
+	"github.com/blackbirdworks/semaphore/openfeature/provider_tests/ofrep-conformance"
 )
 
 // A response that a case only received claims nothing: the response, its header and its schema are recorded when the

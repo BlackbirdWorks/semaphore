@@ -4,7 +4,7 @@ import (
 	"context"
 	"testing"
 
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace"
 
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
@@ -14,7 +14,7 @@ import (
 func BenchmarkSpanStartTracingOff(b *testing.B) {
 	tracer := tracing.Providers{}.Tracer()
 
-	provider := sdktrace.NewTracerProvider()
+	provider := trace.NewTracerProvider()
 
 	b.Cleanup(func() { _ = provider.Shutdown(context.Background()) })
 

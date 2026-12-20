@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"maps"
@@ -91,7 +91,7 @@ func (c *Notifier) Notify(ctx context.Context, diff notifier.DiffCache) error {
 
 	reqBody := convertToDiscordMessage(diff, c.hostname())
 
-	payload, err := jsonv2.Marshal(reqBody, jsonkit.Wire())
+	payload, err := json.Marshal(reqBody, jsonkit.Wire())
 	if err != nil {
 		return fmt.Errorf("error: (Discord Notifier) failed to create message payload; %w", err)
 	}

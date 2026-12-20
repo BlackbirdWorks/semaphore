@@ -7,7 +7,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	ofrepconformance "github.com/blackbirdworks/semaphore/openfeature/provider_tests/ofrep-conformance"
+	"github.com/blackbirdworks/semaphore/openfeature/provider_tests/ofrep-conformance"
 )
 
 // miniSpec is a document with one operation; schema is the YAML of the schema of a component and of a response.

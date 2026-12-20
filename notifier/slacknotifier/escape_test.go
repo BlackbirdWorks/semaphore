@@ -1,7 +1,7 @@
 package slacknotifier_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -89,7 +89,7 @@ func TestNotifier_Notify_EscapesTitlesAndHostname(t *testing.T) {
 				} `json:"attachments"`
 			}
 
-			require.NoError(t, jsonv2.Unmarshal([]byte(reqs[0].Body), &message))
+			require.NoError(t, json.Unmarshal([]byte(reqs[0].Body), &message))
 
 			if tt.wantText != "" {
 				assert.Equal(t, tt.wantText, message.Text)

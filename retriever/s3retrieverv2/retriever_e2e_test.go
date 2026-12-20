@@ -6,7 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"log/slog"
 	"maps"
 	"slices"
@@ -48,7 +48,7 @@ func flagKeys(t *testing.T, content []byte) []string {
 	t.Helper()
 
 	var m map[string]jsontext.Value
-	require.NoError(t, jsonv2.Unmarshal(content, &m, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(content, &m, jsonkit.Lenient()))
 
 	keys := slices.AppendSeq(make([]string, 0, len(m)), maps.Keys(m))
 

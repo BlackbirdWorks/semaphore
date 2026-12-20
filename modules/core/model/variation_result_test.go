@@ -1,7 +1,7 @@
 package model_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"math"
 	"testing"
 
@@ -221,12 +221,12 @@ func TestVariationResultToJSONStr(t *testing.T) {
 			// Verify JSON is valid and matches expected
 			var gotJSON map[string]any
 
-			err := jsonv2.Unmarshal([]byte(jsonStr), &gotJSON, jsonkit.Lenient())
+			err := json.Unmarshal([]byte(jsonStr), &gotJSON, jsonkit.Lenient())
 			require.NoError(t, err, "JSON should be valid")
 
 			var wantJSON map[string]any
 
-			err = jsonv2.Unmarshal([]byte(tt.wantJSON), &wantJSON, jsonkit.Lenient())
+			err = json.Unmarshal([]byte(tt.wantJSON), &wantJSON, jsonkit.Lenient())
 			require.NoError(t, err, "Expected JSON should be valid")
 
 			assert.Equal(t, wantJSON, gotJSON, "JSON should match expected")
@@ -462,18 +462,18 @@ func TestRawVarResultJSONSerialization(t *testing.T) {
 			t.Parallel()
 
 			// Test JSON serialization
-			jsonBytes, err := jsonv2.Marshal(tt.result, jsonkit.Wire())
+			jsonBytes, err := json.Marshal(tt.result, jsonkit.Wire())
 			require.NoError(t, err, "JSON marshaling should succeed")
 
 			// Verify JSON matches expected
 			var gotJSON map[string]any
 
-			err = jsonv2.Unmarshal(jsonBytes, &gotJSON, jsonkit.Lenient())
+			err = json.Unmarshal(jsonBytes, &gotJSON, jsonkit.Lenient())
 			require.NoError(t, err, "JSON should be valid")
 
 			var wantJSON map[string]any
 
-			err = jsonv2.Unmarshal([]byte(tt.wantJSON), &wantJSON, jsonkit.Lenient())
+			err = json.Unmarshal([]byte(tt.wantJSON), &wantJSON, jsonkit.Lenient())
 			require.NoError(t, err, "Expected JSON should be valid")
 
 			assert.Equal(t, wantJSON, gotJSON, "JSON should match expected")
@@ -482,14 +482,14 @@ func TestRawVarResultJSONSerialization(t *testing.T) {
 			// Note: JSON unmarshaling converts numbers to float64, so we compare JSON strings instead
 			var deserialized model.RawVarResult
 
-			err = jsonv2.Unmarshal(jsonBytes, &deserialized, jsonkit.Lenient())
+			err = json.Unmarshal(jsonBytes, &deserialized, jsonkit.Lenient())
 			require.NoError(t, err, "JSON unmarshaling should succeed")
 
 			// Re-marshal both to compare JSON representation (handles float64 vs int conversion)
-			deserializedJSON, err := jsonv2.Marshal(deserialized, jsonkit.Wire())
+			deserializedJSON, err := json.Marshal(deserialized, jsonkit.Wire())
 			require.NoError(t, err)
 
-			originalJSON, err := jsonv2.Marshal(tt.result, jsonkit.Wire())
+			originalJSON, err := json.Marshal(tt.result, jsonkit.Wire())
 			require.NoError(t, err)
 
 			assert.JSONEq(t, string(originalJSON), string(deserializedJSON), "Deserialized JSON should match original")
@@ -554,7 +554,7 @@ func TestVariationResultJSONDeserialization(t *testing.T) {
 
 			var got model.VariationResult[string]
 
-			err := jsonv2.Unmarshal([]byte(tt.jsonStr), &got, jsonkit.Lenient())
+			err := json.Unmarshal([]byte(tt.jsonStr), &got, jsonkit.Lenient())
 			if tt.wantErr {
 				assert.Error(t, err)
 			} else {

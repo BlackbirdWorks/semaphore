@@ -3,7 +3,7 @@ package postgresqlretriever
 import (
 	"context"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -215,7 +215,7 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 	}
 
 	// Marshal the flag configurations to JSON
-	result, err := jsonv2.Marshal(flagConfigs, jsonkit.Wire())
+	result, err := json.Marshal(flagConfigs, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("failed to marshal flag configurations: %w", err)
 	}

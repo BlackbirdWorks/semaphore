@@ -3,7 +3,7 @@ package redisretriever_test
 import (
 	"bytes"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"net"
 	"sync/atomic"
@@ -138,7 +138,7 @@ func TestRetriever_RetrieveReadsAllKeysInOneRoundTrip(t *testing.T) {
 
 	var decoded map[string]map[string]map[string]float64
 
-	require.NoError(t, jsonv2.Unmarshal(got, &decoded, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(got, &decoded, jsonkit.Lenient()))
 	assert.Len(t, decoded, flags, "only the keys of the prefix, named without it")
 	assert.InDelta(t, 7, decoded["flag07"]["variations"]["a"], 0)
 

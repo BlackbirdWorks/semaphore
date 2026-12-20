@@ -4,7 +4,7 @@ import (
 	"context"
 	"crypto/rsa"
 	"crypto/x509"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -498,7 +498,7 @@ func (r *Retriever) mintOnce(ctx context.Context) (tokenGrant, error) {
 
 	var result installationTokenResponse
 
-	unmarshalErr := jsonv2.Unmarshal(body, &result, jsonkit.Lenient())
+	unmarshalErr := json.Unmarshal(body, &result, jsonkit.Lenient())
 	if unmarshalErr != nil {
 		return tokenGrant{}, fmt.Errorf("github app: failed to parse token response: %w", unmarshalErr)
 	}

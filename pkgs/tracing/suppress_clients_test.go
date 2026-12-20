@@ -12,7 +12,7 @@ import (
 	"github.com/redis/go-redis/v9"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
@@ -25,10 +25,10 @@ import (
 func TestSuppressedClientsExportNothing(t *testing.T) {
 	t.Parallel()
 
-	samplers := map[string]sdktrace.Sampler{
-		"always_on":             sdktrace.AlwaysSample(),
-		"ratio 1":               sdktrace.TraceIDRatioBased(1),
-		"parentbased_always_on": sdktrace.ParentBased(sdktrace.AlwaysSample()),
+	samplers := map[string]trace.Sampler{
+		"always_on":             trace.AlwaysSample(),
+		"ratio 1":               trace.TraceIDRatioBased(1),
+		"parentbased_always_on": trace.ParentBased(trace.AlwaysSample()),
 	}
 	clients := map[string]func(t *testing.T, ctx context.Context, providers tracing.Providers){
 		"raw tracer": func(_ *testing.T, ctx context.Context, providers tracing.Providers) {
@@ -74,9 +74,9 @@ func TestSuppressedClientsExportNothing(t *testing.T) {
 					t.Parallel()
 
 					sink := tracetest.NewSpanRecorder()
-					provider := sdktrace.NewTracerProvider(
-						sdktrace.WithSampler(sampler),
-						sdktrace.WithSpanProcessor(tracing.NewSuppressFilter(sink)),
+					provider := trace.NewTracerProvider(
+						trace.WithSampler(sampler),
+						trace.WithSpanProcessor(tracing.NewSuppressFilter(sink)),
 					)
 
 					t.Cleanup(func() { assert.NoError(t, provider.Shutdown(context.WithoutCancel(t.Context()))) })
