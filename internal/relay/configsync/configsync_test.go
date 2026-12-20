@@ -736,7 +736,7 @@ func TestGateNoSecondCheckWhenARequestJoinsWhileRunStarts(t *testing.T) {
 
 			all.Wait()
 
-			assert.EqualValues(t, tt.wantGatesOverOneCheck, over.Load(), "gates that ran a second check with no interval")
+			assert.EqualValues(t, tt.wantGatesOverOneCheck, over.Load(), "gates that ran a second check")
 		})
 	}
 }
