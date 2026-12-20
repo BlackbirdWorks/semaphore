@@ -522,13 +522,13 @@ func describePipeline(root *jsonschema.Schema) {
 			"maxEventInMemory is reached; an event larger than this goes alone. Unset or zero: no byte limit.", nil, nil)
 
 	for _, retry := range []struct {
-		key          string
 		defaultValue any
+		key          string
 	}{
-		{"maxAttempts", DefaultRetryAttempts},
-		{keyInitialBackoff, Duration(DefaultRetryInitialBackoff).String()},
-		{keyMaxBackoff, Duration(DefaultRetryMaxBackoff).String()},
-		{"maxElapsed", Duration(DefaultRetryMaxElapsed).String()},
+		{DefaultRetryAttempts, "maxAttempts"},
+		{Duration(DefaultRetryInitialBackoff).String(), keyInitialBackoff},
+		{Duration(DefaultRetryMaxBackoff).String(), keyMaxBackoff},
+		{Duration(DefaultRetryMaxElapsed).String(), "maxElapsed"},
 	} {
 		describe("ExporterRetry", retry.key, "Retry of a failed export, with exponential backoff and jitter.", nil,
 			retry.defaultValue)
