@@ -91,6 +91,9 @@ func runCollectEvalDataTests(t *testing.T, tests []collectEvalDataCase) {
 
 			exporterFile, err := os.CreateTemp(t.TempDir(), "exporter.json")
 			require.NoError(t, err)
+			// closed before the removal below (a file that is open cannot be removed on Windows): the exporter opens it
+			// again by name
+			require.NoError(t, exporterFile.Close())
 
 			defer func() { assert.NoError(t, os.Remove(exporterFile.Name())) }()
 
