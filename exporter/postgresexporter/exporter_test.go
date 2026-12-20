@@ -285,7 +285,12 @@ func TestExporter_Export_Setup(t *testing.T) {
 		{
 			name: "a record whose time cannot be read",
 			events: []exporter.ExportableEvent{
-				&exporter.UsageEvent{FlagSet: "a", Key: "f", Count: 1, LastUsed: "never"},
+				&exporter.UsageEvent{FlagSet: "a", Key: "f", Count: 1, LastUsed: "never",
+					Kind:         "",
+					WindowStart:  "",
+					WindowEnd:    "",
+					CreationDate: 0,
+				},
 			},
 			wantErr: usagefold.ErrBadRecord,
 		},

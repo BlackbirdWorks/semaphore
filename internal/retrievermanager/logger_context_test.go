@@ -56,7 +56,15 @@ func TestManager_RetrieverLoggerFromContext(t *testing.T) {
 			cacheManager := cache.New(notification.NewDispatcher([]notifier.Notifier{}), "", service)
 
 			manager := retrievermanager.NewManager(
-				retrievermanager.ManagerConfig{FileFormat: protocol.FormatYAML},
+				retrievermanager.ManagerConfig{FileFormat: protocol.FormatYAML,
+					Name:                            nil,
+					Ticker:                          nil,
+					PersistentFlagConfigurationFile: "",
+					PollingInterval:                 0,
+					DisableNotifierOnInit:           false,
+					StartWithRetrieverError:         false,
+					EnablePollingJitter:             false,
+				},
 				[]retriever.Retriever{mock}, cacheManager, service)
 
 			ctx := tt.callerCtx(t.Context())
@@ -139,9 +147,14 @@ func TestManager_RetrieveLoggerFromContext(t *testing.T) {
 			cacheManager := cache.New(notification.NewDispatcher([]notifier.Notifier{}), "", service)
 
 			manager := retrievermanager.NewManager(retrievermanager.ManagerConfig{
-				FileFormat:      protocol.FormatJSON,
-				PollingInterval: time.Hour,
-				Ticker:          func(time.Duration) (<-chan time.Time, func()) { return ticks, func() {} },
+				FileFormat:                      protocol.FormatJSON,
+				PollingInterval:                 time.Hour,
+				Ticker:                          func(time.Duration) (<-chan time.Time, func()) { return ticks, func() {} },
+				Name:                            nil,
+				PersistentFlagConfigurationFile: "",
+				DisableNotifierOnInit:           false,
+				StartWithRetrieverError:         false,
+				EnablePollingJitter:             false,
 			}, []retriever.Retriever{source}, cacheManager, service)
 
 			require.NoError(t, manager.Init(t.Context()))
@@ -198,9 +211,14 @@ func TestManager_StartPollingLoggerFromContext(t *testing.T) {
 	cacheManager := cache.New(notification.NewDispatcher([]notifier.Notifier{}), "", service)
 
 	manager := retrievermanager.NewManager(retrievermanager.ManagerConfig{
-		FileFormat:      protocol.FormatJSON,
-		PollingInterval: time.Hour,
-		Ticker:          func(time.Duration) (<-chan time.Time, func()) { return ticks, func() {} },
+		FileFormat:                      protocol.FormatJSON,
+		PollingInterval:                 time.Hour,
+		Ticker:                          func(time.Duration) (<-chan time.Time, func()) { return ticks, func() {} },
+		Name:                            nil,
+		PersistentFlagConfigurationFile: "",
+		DisableNotifierOnInit:           false,
+		StartWithRetrieverError:         false,
+		EnablePollingJitter:             false,
 	}, []retriever.Retriever{source}, cacheManager, service)
 
 	require.NoError(t, manager.Init(t.Context()))

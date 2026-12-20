@@ -101,8 +101,14 @@ func TestManagerInit_FirstRetrieverError(t *testing.T) {
 			t.Parallel()
 
 			conf := retrievermanager.ManagerConfig{
-				FileFormat:              cmp.Or(tt.format, protocol.FormatYAML),
-				StartWithRetrieverError: tt.startAnyway,
+				FileFormat:                      cmp.Or(tt.format, protocol.FormatYAML),
+				StartWithRetrieverError:         tt.startAnyway,
+				Name:                            nil,
+				Ticker:                          nil,
+				PersistentFlagConfigurationFile: "",
+				PollingInterval:                 0,
+				DisableNotifierOnInit:           false,
+				EnablePollingJitter:             false,
 			}
 			if tt.withFile {
 				conf.PersistentFlagConfigurationFile = filepath.Join(t.TempDir(), "persist.yaml")
@@ -162,7 +168,14 @@ func TestManagerForceRefresh(t *testing.T) {
 
 			mgr := newErrorManager(
 				tt.retriever,
-				retrievermanager.ManagerConfig{FileFormat: protocol.FormatJSON, StartWithRetrieverError: true},
+				retrievermanager.ManagerConfig{FileFormat: protocol.FormatJSON, StartWithRetrieverError: true,
+					Name:                            nil,
+					Ticker:                          nil,
+					PersistentFlagConfigurationFile: "",
+					PollingInterval:                 0,
+					DisableNotifierOnInit:           false,
+					EnablePollingJitter:             false,
+				},
 			)
 
 			require.NoError(t, mgr.Init(context.Background()))
@@ -187,7 +200,15 @@ func TestManagerGetFlagsFromCacheWithoutManager(t *testing.T) {
 func TestManagerShutdownReportsTheRetrieversThatFail(t *testing.T) {
 	t.Parallel()
 
-	m := newErrorManager(&shutdownFailingRetriever{}, retrievermanager.ManagerConfig{FileFormat: protocol.FormatJSON})
+	m := newErrorManager(&shutdownFailingRetriever{}, retrievermanager.ManagerConfig{FileFormat: protocol.FormatJSON,
+		Name:                            nil,
+		Ticker:                          nil,
+		PersistentFlagConfigurationFile: "",
+		PollingInterval:                 0,
+		DisableNotifierOnInit:           false,
+		StartWithRetrieverError:         false,
+		EnablePollingJitter:             false,
+	})
 	require.NoError(t, m.Init(context.Background()))
 	assert.ErrorContains(t, m.Shutdown(context.Background()), "error while shutting down the retrievers")
 }
@@ -211,7 +232,15 @@ func TestManagerShutdownErrorNamesTheTypeNotTheValue(t *testing.T) {
 
 	logger := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	cacheManager := cache.New(notification.NewDispatcher([]notifier.Notifier{}), "", logger)
-	manager := retrievermanager.NewManager(retrievermanager.ManagerConfig{FileFormat: protocol.FormatJSON},
+	manager := retrievermanager.NewManager(retrievermanager.ManagerConfig{FileFormat: protocol.FormatJSON,
+		Name:                            nil,
+		Ticker:                          nil,
+		PersistentFlagConfigurationFile: "",
+		PollingInterval:                 0,
+		DisableNotifierOnInit:           false,
+		StartWithRetrieverError:         false,
+		EnablePollingJitter:             false,
+	},
 		[]retriever.Retriever{secretRetriever{Token: token}}, cacheManager, logger)
 
 	require.NoError(t, manager.Init(context.Background()))
@@ -226,7 +255,15 @@ func TestManagerShutdownErrorNamesTheTypeNotTheValue(t *testing.T) {
 func TestManagerInitFailsWhenARetrieverCannotInitialise(t *testing.T) {
 	t.Parallel()
 
-	m := newErrorManager(&initFailingRetriever{}, retrievermanager.ManagerConfig{FileFormat: protocol.FormatJSON})
+	m := newErrorManager(&initFailingRetriever{}, retrievermanager.ManagerConfig{FileFormat: protocol.FormatJSON,
+		Name:                            nil,
+		Ticker:                          nil,
+		PersistentFlagConfigurationFile: "",
+		PollingInterval:                 0,
+		DisableNotifierOnInit:           false,
+		StartWithRetrieverError:         false,
+		EnablePollingJitter:             false,
+	})
 	err := m.Init(context.Background())
 	require.ErrorContains(t, err, "error while initializing the retrievers")
 	// the cause and the retriever that failed are in the error, and errors.Is reaches the cause.
@@ -245,7 +282,15 @@ func (*initFailingRetriever) Status() retriever.Status            { return retri
 func TestManagerShutdown_ClosesTheCacheWhenARetrieverFails(t *testing.T) {
 	t.Parallel()
 
-	conf := retrievermanager.ManagerConfig{FileFormat: protocol.FormatJSON}
+	conf := retrievermanager.ManagerConfig{FileFormat: protocol.FormatJSON,
+		Name:                            nil,
+		Ticker:                          nil,
+		PersistentFlagConfigurationFile: "",
+		PollingInterval:                 0,
+		DisableNotifierOnInit:           false,
+		StartWithRetrieverError:         false,
+		EnablePollingJitter:             false,
+	}
 	manager := newErrorManager(&shutdownFailingRetriever{}, conf)
 	require.NoError(t, manager.Init(context.Background()))
 

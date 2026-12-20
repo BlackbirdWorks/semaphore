@@ -145,9 +145,14 @@ func TestManagerInit_AllRetrieverTypes(t *testing.T) {
 			cacheManager := cache.New(notification.NewDispatcher([]notifier.Notifier{}), "", logger)
 
 			config := retrievermanager.ManagerConfig{
-				FileFormat:              protocol.FormatYAML,
-				StartWithRetrieverError: tt.startWithRetrieverError,
-				PollingInterval:         0, // Disable polling for tests
+				FileFormat:                      protocol.FormatYAML,
+				StartWithRetrieverError:         tt.startWithRetrieverError,
+				PollingInterval:                 0, // Disable polling for tests,
+				Name:                            nil,
+				Ticker:                          nil,
+				PersistentFlagConfigurationFile: "",
+				DisableNotifierOnInit:           false,
+				EnablePollingJitter:             false,
 			}
 
 			manager := retrievermanager.NewManager(config, tt.retrievers, cacheManager, logger)
@@ -321,8 +326,14 @@ variation = "A"
 
 			r := &formatHintingRetriever{format: tt.hintFormat, content: tomlContent}
 			config := retrievermanager.ManagerConfig{
-				FileFormat:      tt.globalFmt,
-				PollingInterval: 0,
+				FileFormat:                      tt.globalFmt,
+				PollingInterval:                 0,
+				Name:                            nil,
+				Ticker:                          nil,
+				PersistentFlagConfigurationFile: "",
+				DisableNotifierOnInit:           false,
+				StartWithRetrieverError:         false,
+				EnablePollingJitter:             false,
 			}
 			manager := retrievermanager.NewManager(config, []retriever.Retriever{r}, cacheManager, logger)
 			err := manager.Init(ctx)
@@ -447,10 +458,14 @@ func newPollingManager(
 	cacheManager := cache.New(notification.NewDispatcher([]notifier.Notifier{}), "", logger)
 	// ManagerConfig.PollingInterval is not clamped, the 1s floor lives in semaphore.Config.
 	return retrievermanager.NewManager(retrievermanager.ManagerConfig{
-		FileFormat:          protocol.FormatJSON,
-		PollingInterval:     pollingInterval,
-		EnablePollingJitter: jitter,
-		Ticker:              ticker,
+		FileFormat:                      protocol.FormatJSON,
+		PollingInterval:                 pollingInterval,
+		EnablePollingJitter:             jitter,
+		Ticker:                          ticker,
+		Name:                            nil,
+		PersistentFlagConfigurationFile: "",
+		DisableNotifierOnInit:           false,
+		StartWithRetrieverError:         false,
 	}, []retriever.Retriever{r}, cacheManager, logger)
 }
 
@@ -621,8 +636,14 @@ func TestManagerStopPollingWithPollingDisabled(t *testing.T) {
 	logger := slog.New(slog.DiscardHandler)
 	cacheManager := cache.New(notification.NewDispatcher([]notifier.Notifier{}), "", logger)
 	manager := retrievermanager.NewManager(retrievermanager.ManagerConfig{
-		FileFormat:      protocol.FormatJSON,
-		PollingInterval: -1 * time.Second,
+		FileFormat:                      protocol.FormatJSON,
+		PollingInterval:                 -1 * time.Second,
+		Name:                            nil,
+		Ticker:                          nil,
+		PersistentFlagConfigurationFile: "",
+		DisableNotifierOnInit:           false,
+		StartWithRetrieverError:         false,
+		EnablePollingJitter:             false,
 	}, []retriever.Retriever{newCountingRetriever()}, cacheManager, logger)
 	require.NoError(t, manager.Init(ctx))
 

@@ -204,7 +204,11 @@ func TestExporter_Export_Rejected(t *testing.T) {
 			name:     "an unreadable lastUsed",
 			wantText: `write usage records: redisexporter: unreadable usage record: lastUsed "yesterday"`,
 			events: []exporter.ExportableEvent{
-				&exporter.UsageEvent{Kind: "usage", FlagSet: "s", Key: "f", Count: 1, LastUsed: "yesterday"},
+				&exporter.UsageEvent{Kind: "usage", FlagSet: "s", Key: "f", Count: 1, LastUsed: "yesterday",
+					WindowStart:  "",
+					WindowEnd:    "",
+					CreationDate: 0,
+				},
 			},
 			wantErr: usagefold.ErrBadRecord,
 		},

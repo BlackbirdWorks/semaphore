@@ -334,7 +334,6 @@ linters:
             - "!${base-path}/exporter/exporter.go"
             - "!${base-path}/retriever/retriever.go"
             - "!${base-path}/testhelpers/mock/exporter_mock.go"
-            - "!${base-path}/testhelpers/mock/mockretriever/initializable_retriever_legacy.go"
           deny:
             - pkg: log$
               desc: Use log/slog instead, see https://go.dev/blog/slog
@@ -1168,12 +1167,7 @@ linters:
         - ^os/exec\.Cmd$
         - ^reflect\.StructField$
         # public libs
-        - ^github\.com/Shopify/sarama\.Config$
-        - ^github\.com/Shopify/sarama\.ProducerMessage$
-        - ^github\.com/mitchellh/mapstructure\.DecoderConfig$
         - ^github\.com/prometheus/client_golang/.+Opts$
-        - ^github\.com/spf13/cobra\.Command$
-        - ^github\.com/spf13/cobra\.CompletionOptions$
         - ^github\.com/stretchr/testify/mock\.Mock$
         - ^github\.com/testcontainers/testcontainers-go.+Request$
         - ^github\.com/testcontainers/testcontainers-go\.FromDockerfile$
@@ -1185,13 +1179,14 @@ linters:
         - ^github\.com/blackbirdworks/semaphore/internal/relay/metric\.MetricsOpts$
         - ^github\.com/blackbirdworks/semaphore/exporter\.Config$
         - ^github\.com/blackbirdworks/semaphore/exporter/(kafka|kinesis)exporter\.Settings$
-        - ^github\.com/blackbirdworks/semaphore/exporter\.(FeatureEvent|TrackingEvent)$
+        - ^github\.com/blackbirdworks/semaphore/exporter\.(FeatureEvent|TrackingEvent|UsageEvent)$
         - ^github\.com/blackbirdworks/semaphore/internal/folderloader\.Options$
         - ^github\.com/blackbirdworks/semaphore/internal/flagstate\.(AllFlags|FlagState)$
-        - ^github\.com/blackbirdworks/semaphore/retriever\.ManagerConfig$
-        - ^github\.com/blackbirdworks/semaphore/internal/flagmanifest/model\.(FlagManifest|FlagDefinition)$
-        - ^github\.com/blackbirdworks/semaphore/modules/core/dto\.(DTO|DTOv1|ExperimentationDto)$
-        - ^github\.com/blackbirdworks/semaphore/modules/core/model\.(VariationResult|RawVarResult)$
+        - ^github\.com/blackbirdworks/semaphore/internal/retrievermanager\.ManagerConfig$
+        - ^github\.com/blackbirdworks/semaphore/cmd/cli/generate/manifest/model\.FlagManifest$
+        - ^github\.com/blackbirdworks/semaphore/internal/flagmanifest/model\.FlagDefinition$
+        - ^github\.com/blackbirdworks/semaphore/modules/core/dto\.(DTO|ExperimentationDto)$
+        - ^github\.com/blackbirdworks/semaphore/modules/core/model\.(VariationResult(\[.*\])?|RawVarResult)$
         - ^github\.com/blackbirdworks/semaphore/internal/relay/model\..*(Response|ResponseError)$
         - ^github\.com/blackbirdworks/semaphore/internal/relay/handler/.*\.(.*Response|.*Output)$
       # Check only types matching enforce-patterns (or //exhaustruct:enforce).
