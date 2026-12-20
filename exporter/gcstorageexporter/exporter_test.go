@@ -61,7 +61,8 @@ type GoogleCloudStorageHandler struct {
 func TestGoogleStorage_Export(t *testing.T) {
 	t.Parallel()
 
-	hostname, _ := os.Hostname()
+	hostname, err := os.Hostname()
+	require.NoError(t, err)
 	flushes, flushLines := flushedEvents(4, 3)
 
 	tests := []exportCase{

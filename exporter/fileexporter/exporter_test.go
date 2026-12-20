@@ -152,7 +152,8 @@ func assertExportedFiles(t *testing.T, tt *fileExportCase, outputDir string) {
 	_, err := os.Stat(outputDir)
 	require.NoError(t, err, "Output directory should exist")
 
-	files, _ := os.ReadDir(outputDir)
+	files, err := os.ReadDir(outputDir)
+	require.NoError(t, err)
 	assert.Len(t, files, max(tt.wantFiles, 1), "Wrong number of files in %s", outputDir)
 
 	for _, file := range files {
@@ -274,7 +275,8 @@ func assertFlushedEvents(
 func TestFile_Export(t *testing.T) {
 	t.Parallel()
 
-	hostname, _ := os.Hostname()
+	hostname, err := os.Hostname()
+	require.NoError(t, err)
 
 	flushes := flushedEvents(5, 3)
 	discard := slog.New(slog.DiscardHandler)
@@ -488,7 +490,8 @@ func TestFile_Export(t *testing.T) {
 func TestFile_Export_FormatsAndEvents(t *testing.T) {
 	t.Parallel()
 
-	hostname, _ := os.Hostname()
+	hostname, err := os.Hostname()
+	require.NoError(t, err)
 	runFileExportTests(t, []fileExportCase{
 		{
 			name:    "all default parquet tracking events",
@@ -666,7 +669,8 @@ func TestFile_Export_FormatsAndEvents(t *testing.T) {
 func TestFile_Export_InvalidFormatAndTemplates(t *testing.T) {
 	t.Parallel()
 
-	hostname, _ := os.Hostname()
+	hostname, err := os.Hostname()
+	require.NoError(t, err)
 	runFileExportTests(t, []fileExportCase{
 		{
 			name:    "invalid format",
@@ -791,7 +795,8 @@ func TestFile_Export_OutputDir(t *testing.T) {
 	t.Parallel()
 
 	tempDir := t.TempDir()
-	hostname, _ := os.Hostname()
+	hostname, err := os.Hostname()
+	require.NoError(t, err)
 	runFileExportTests(t, []fileExportCase{
 		{
 			name:    "non-existent outputdir",

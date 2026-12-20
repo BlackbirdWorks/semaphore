@@ -66,7 +66,7 @@ func TestEventStore_FailedBatchesNeverLoseAnEventUncounted(t *testing.T) {
 	)
 
 	flush := func(fail bool) {
-		_ = batches.ProcessPendingBatches(
+		require.NoError(t, batches.ProcessPendingBatches(
 			context.Background(), "c", 0, func(_ context.Context, batch []*exporter.FeatureEvent) error {
 				if fail {
 					return errBoom
@@ -76,7 +76,7 @@ func TestEventStore_FailedBatchesNeverLoseAnEventUncounted(t *testing.T) {
 
 				return nil
 			},
-		)
+		))
 	}
 
 	go func() {

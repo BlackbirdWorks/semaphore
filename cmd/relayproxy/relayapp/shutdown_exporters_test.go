@@ -61,7 +61,8 @@ func newExportBackendWithStatus(tb testing.TB, hang bool, gate chan struct{}, fa
 
 	backend.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// the whole body is read, so that the server notices a client that went away
-		body, _ := io.ReadAll(r.Body)
+		body, err := io.ReadAll(r.Body)
+		assert.NoError(tb, err)
 
 		arrived.Do(func() { close(backend.arrived) })
 

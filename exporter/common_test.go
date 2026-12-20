@@ -97,7 +97,8 @@ func Test_ParseTemplate(t *testing.T) {
 func TestComputeFilename(t *testing.T) {
 	t.Parallel()
 
-	hostname, _ := os.Hostname()
+	hostname, err := os.Hostname()
+	require.NoError(t, err)
 
 	type args struct {
 		template *template.Template
@@ -406,7 +407,8 @@ func TestDefaultTemplatesFor(t *testing.T) {
 func TestComputeFilename_Hostname(t *testing.T) {
 	t.Parallel()
 
-	machine, _ := os.Hostname()
+	machine, err := os.Hostname()
+	require.NoError(t, err)
 
 	tests := []struct {
 		name     string

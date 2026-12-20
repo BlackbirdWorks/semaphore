@@ -71,7 +71,7 @@ func (r *relayRig) presented(t *testing.T) *x509.Certificate {
 
 	resp, err := client.Do(req)
 	if err == nil {
-		_ = resp.Body.Close()
+		require.NoError(t, resp.Body.Close())
 	}
 
 	var verifyErr *tls.CertificateVerificationError

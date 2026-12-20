@@ -37,7 +37,7 @@ func TestExporter_Close_DoesNotWaitForTheDial(t *testing.T) {
 			select {
 			case accepted <- conn:
 			case <-quit:
-				_ = conn.Close()
+				assert.NoError(t, conn.Close())
 
 				return
 			}
@@ -50,14 +50,14 @@ func TestExporter_Close_DoesNotWaitForTheDial(t *testing.T) {
 		// the loop ends before the channel closes: nothing sends on a closed channel
 		close(quit)
 
-		_ = listener.Close()
+		require.NoError(t, listener.Close())
 
 		<-exited
 
 		close(accepted)
 
 		for conn := range accepted {
-			_ = conn.Close()
+			require.NoError(t, conn.Close())
 		}
 
 		held.Wait()
@@ -97,7 +97,7 @@ func TestExporter_Close_DoesNotWaitForTheDial(t *testing.T) {
 	case closeErr := <-closed:
 		require.NoError(t, closeErr)
 	case <-ctx.Done():
-		_ = conn.Close()
+		require.NoError(t, conn.Close())
 
 		require.FailNow(t, "Close waited for the dial")
 	}

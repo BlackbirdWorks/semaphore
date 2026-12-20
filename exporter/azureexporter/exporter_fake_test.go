@@ -65,7 +65,8 @@ func oneEvent() []exporter.ExportableEvent {
 func TestExporter_ExportFake(t *testing.T) {
 	t.Parallel()
 
-	hostname, _ := os.Hostname()
+	hostname, err := os.Hostname()
+	require.NoError(t, err)
 
 	tests := []struct {
 		exporter      *azureexporter.Exporter

@@ -94,7 +94,8 @@ func Test_SingleConsumer(t *testing.T) {
 	eventStore.AddConsumer(consumerName)
 	defer eventStore.Stop()
 
-	got, _ := eventStore.GetPendingEventCount(consumerName)
+	got, err := eventStore.GetPendingEventCount(consumerName)
+	require.NoError(t, err)
 	assert.Equal(t, int64(0), got)
 	assert.Equal(t, int64(0), eventStore.GetTotalEventCount())
 
@@ -386,7 +387,7 @@ func Test_ProcessPendingEvents_DoesNotBlockAdd(t *testing.T) {
 	var processedBatch []string
 
 	go func() {
-		_ = eventStore.ProcessPendingEvents(context.Background(), consumerName,
+		assert.NoError(t, eventStore.ProcessPendingEvents(context.Background(), consumerName,
 			func(_ context.Context, events []testhelpers.ExportableMockEvent) error {
 				for _, e := range events {
 					processedBatch = append(processedBatch, e.GetUserKey())
@@ -396,7 +397,7 @@ func Test_ProcessPendingEvents_DoesNotBlockAdd(t *testing.T) {
 				<-release
 
 				return nil
-			})
+			}))
 
 		close(processingDone)
 	}()

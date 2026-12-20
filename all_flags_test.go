@@ -249,7 +249,8 @@ func TestAllFlagsState(t *testing.T) {
 			compareJSONWithTimestampHandling(t, tt.wantJSONFile, marshaled)
 
 			// no data exported
-			files, _ := os.ReadDir(exportDir)
+			files, err := os.ReadDir(exportDir)
+			require.NoError(t, err)
 			assert.Empty(t, files)
 		})
 	}

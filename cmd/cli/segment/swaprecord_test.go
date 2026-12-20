@@ -106,7 +106,7 @@ func TestRun_syncSwapRecordFails(t *testing.T) {
 				}
 			},
 			heal: func(mem *segmentstest.Memory) {
-				_ = mem.Unlock(context.Background(), refOfSegment(segVIP), "other")
+				require.NoError(t, mem.Unlock(context.Background(), refOfSegment(segVIP), "other"))
 			},
 			// the lock is found out before anything is written: no member, no version key
 			wantErr:   segments.ErrLockLost,

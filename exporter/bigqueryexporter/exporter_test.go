@@ -107,7 +107,8 @@ func newFakeBigQuery(tb testing.TB, status statuses) *fakeBigQuery {
 
 	fake := &fakeBigQuery{}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
+		body, err := io.ReadAll(r.Body)
+		assert.NoError(tb, err)
 
 		fake.mu.Lock()
 		fake.requests = append(fake.requests, request{line: r.Method + " " + r.URL.Path, body: body})

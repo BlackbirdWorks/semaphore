@@ -87,7 +87,7 @@ func TestExporter_PanickingDialSettlesTheReservation(t *testing.T) {
 		go func() {
 			defer func() { panicked <- recover() }()
 
-			_ = exp.Export(t.Context(), oneEvent())
+			assert.NoError(t, exp.Export(t.Context(), oneEvent()))
 		}()
 
 		<-strategy.reached

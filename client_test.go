@@ -286,10 +286,12 @@ func TestValidUseCaseToml(t *testing.T) {
 	defer gffClient.Close()
 
 	user := ffcontext.NewEvaluationContext(fixtures.UserKeyRandom)
-	hasTestFlag, _ := gffClient.BoolVariation(fixtures.FlagKeyTest, user, false)
+	hasTestFlag, err := gffClient.BoolVariation(fixtures.FlagKeyTest, user, false)
+	require.NoError(t, err)
 	assert.True(t, hasTestFlag, userShouldHaveTest)
 
-	hasUnknownFlag, _ := gffClient.BoolVariation(unknownFlag, user, false)
+	hasUnknownFlag, err := gffClient.BoolVariation(unknownFlag, user, false)
+	require.NoError(t, err)
 	assert.False(t, hasUnknownFlag, userShouldUseDefault)
 }
 
@@ -455,7 +457,8 @@ func Test2ClientInstance(t *testing.T) {
 	user := ffcontext.NewEvaluationContext(fixtures.UserKeyRandom)
 
 	// Client1 is supposed to have the flag at true
-	hasTestFlagClient1, _ := gffClient1.BoolVariation(fixtures.FlagKeyTest, user, false)
+	hasTestFlagClient1, err := gffClient1.BoolVariation(fixtures.FlagKeyTest, user, false)
+	require.NoError(t, err)
 	assert.True(t, hasTestFlagClient1, userShouldHaveTest)
 
 	// Client2 is supposed to have the flag at true

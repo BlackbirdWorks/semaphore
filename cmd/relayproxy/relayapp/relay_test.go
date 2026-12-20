@@ -902,7 +902,7 @@ func TestRunShutsDownInOrder(t *testing.T) {
 
 	resp, err := testclient.New(t).Do(req)
 	if err == nil {
-		_ = resp.Body.Close()
+		require.NoError(t, resp.Body.Close())
 	}
 
 	require.Error(t, err, "the listener is closed after the shutdown")

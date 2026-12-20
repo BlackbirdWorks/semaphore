@@ -41,7 +41,7 @@ func TestShutdownRefusesNewStreamsWithoutADrainDelay(t *testing.T) {
 
 			statuses <- resp.StatusCode
 
-			_ = resp.Body.Close()
+			require.NoError(t, resp.Body.Close())
 		},
 	})
 	rig.awaitGeneration(1)

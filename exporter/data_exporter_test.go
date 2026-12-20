@@ -104,7 +104,8 @@ func TestDataExporterFlush_TriggerError(t *testing.T) {
 		})
 	}
 
-	logFile, _ := os.CreateTemp(t.TempDir(), "")
+	logFile, err := os.CreateTemp(t.TempDir(), "")
+	require.NoError(t, err)
 	textHandler := slogutil.PlainHandler{Writer: logFile}
 	logger := slog.New(&textHandler)
 
@@ -126,7 +127,8 @@ func TestDataExporterFlush_TriggerError(t *testing.T) {
 	// flush should error and not return any event
 	assert.Empty(t, exporterMock.GetExportedEvents())
 
-	logContent, _ := os.ReadFile(logFile.Name())
+	logContent, err := os.ReadFile(logFile.Name())
+	require.NoError(t, err)
 	assert.Equal(t, "error while exporting the pending events error=error\n", string(logContent))
 }
 
@@ -166,7 +168,8 @@ func TestDataExporterFlush_TriggerErrorIfExporterFail(t *testing.T) {
 				})
 			}
 
-			logFile, _ := os.CreateTemp(t.TempDir(), "")
+			logFile, err := os.CreateTemp(t.TempDir(), "")
+			require.NoError(t, err)
 			textHandler := slogutil.PlainHandler{Writer: logFile}
 			logger := slog.New(&textHandler)
 
@@ -189,7 +192,8 @@ func TestDataExporterFlush_TriggerErrorIfExporterFail(t *testing.T) {
 			// flush should error and not return any event
 			assert.Len(t, exporterMock.GetExportedEvents(), 100)
 
-			logContent, _ := os.ReadFile(logFile.Name())
+			logContent, err := os.ReadFile(logFile.Name())
+			require.NoError(t, err)
 			assert.Equal(t, tt.expectedLog, string(logContent))
 		})
 	}
@@ -384,7 +388,7 @@ func stopJoinsThePeriodicWorker(t *testing.T) {
 	t.Cleanup(func() {
 		openGate()
 
-		_ = consumer.Stop(context.Background())
+		require.NoError(t, consumer.Stop(context.Background()))
 	})
 
 	workerDone := make(chan struct{})
@@ -407,7 +411,7 @@ func stopJoinsThePeriodicWorker(t *testing.T) {
 	go func() {
 		defer close(stopped)
 
-		_ = consumer.Stop(context.Background())
+		assert.NoError(t, consumer.Stop(context.Background()))
 	}()
 
 	// Stop says it waits for the worker, and it has not returned: the worker is still held

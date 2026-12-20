@@ -245,7 +245,7 @@ func TestShutdownCutsARequestThatOutlivesTheTimeout(t *testing.T) {
 
 		resp, err = http.ReadResponse(bufio.NewReader(slow.conn), nil)
 		if err == nil {
-			_ = resp.Body.Close()
+			require.NoError(t, resp.Body.Close())
 		}
 	}
 
@@ -471,7 +471,7 @@ func TestShutdownContextEndedDuringTheHTTPDrain(t *testing.T) {
 	if err == nil {
 		resp, readErr := http.ReadResponse(bufio.NewReader(slow.conn), nil)
 		if readErr == nil {
-			_ = resp.Body.Close()
+			require.NoError(t, resp.Body.Close())
 		}
 
 		err = readErr
@@ -912,7 +912,7 @@ func ready(tb testing.TB, address string) bool {
 		return false
 	}
 
-	_ = resp.Body.Close()
+	require.NoError(tb, resp.Body.Close())
 
 	return resp.StatusCode == http.StatusOK
 }

@@ -487,7 +487,8 @@ func assertRunResult(t *testing.T, tt *runCase, store *admintest.Fake, got *outc
 		assert.Equal(t, tt.wantMembers, store.Members(liveKeyOf(tt.args)))
 	}
 
-	_, versioned, _ := store.Value(t.Context(), versionKey)
+	_, versioned, err := store.Value(t.Context(), versionKey)
+	require.NoError(t, err)
 	assert.Equal(t, tt.wantVersion, versioned)
 }
 
