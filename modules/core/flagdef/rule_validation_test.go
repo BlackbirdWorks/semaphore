@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
@@ -1305,6 +1306,80 @@ func TestRule_validateNikunjyQuery(t *testing.T) {
 
 			if tt.wantErrMsg != "" && err != nil {
 				assert.Contains(t, err.Error(), tt.wantErrMsg)
+			}
+		})
+	}
+}
+
+// A rule is valid or not by what its query says, whichever format it is in: a disabled rule is not checked, a segment
+// term is refused in a default rule and where a JsonLogic query cannot combine it, and a JsonLogic query with a valid
+// segment term is valid.
+func TestRule_IsValid_QueryOutcomes(t *testing.T) {
+	t.Parallel()
+
+	variations := map[string]*any{variationA: new(any(valueAUnderscore))}
+
+	tests := []struct {
+		name        string
+		rule        flagdef.Rule
+		defaultRule bool
+		wantErr     error
+		wantErrText string
+	}{
+		{
+			name: "a disabled rule with neither query nor result is not checked",
+			rule: flagdef.Rule{Disable: new(true)},
+		},
+		{
+			name:        "a disabled default rule is checked",
+			rule:        flagdef.Rule{Disable: new(true)},
+			defaultRule: true,
+			wantErrText: "impossible to return value",
+		},
+		{
+			name:        "a segment term in the default rule",
+			rule:        flagdef.Rule{Query: new(`targetingKey in segment("beta")`), VariationResult: new(variationA)},
+			defaultRule: true,
+			wantErr:     flagdef.ErrInvalidSegment,
+		},
+		{
+			name: "a JsonLogic query with a segment term",
+			rule: flagdef.Rule{
+				Query:           new(`{"inSegment": [{"var": "targetingKey"}, "beta"]}`),
+				VariationResult: new(variationA),
+			},
+		},
+		{
+			name: "a JsonLogic query with a segment term where it cannot be combined",
+			rule: flagdef.Rule{
+				Query:           new(`{"map": [[1], {"inSegment": [{"var": "targetingKey"}, "beta"]}]}`),
+				VariationResult: new(variationA),
+			},
+			wantErr: flagdef.ErrInvalidSegment,
+		},
+		{
+			name: "a JsonLogic query without a segment term",
+			rule: flagdef.Rule{
+				Query:           new(`{"==": [{"var": "plan"}, "pro"]}`),
+				VariationResult: new(variationA),
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := tt.rule.IsValid(flagdef.NewService(), tt.defaultRule, variations)
+
+			switch {
+			case tt.wantErr != nil:
+				require.ErrorIs(t, err, tt.wantErr)
+			case tt.wantErrText != "":
+				require.Error(t, err)
+				assert.Contains(t, err.Error(), tt.wantErrText)
+			default:
+				require.NoError(t, err)
 			}
 		})
 	}
