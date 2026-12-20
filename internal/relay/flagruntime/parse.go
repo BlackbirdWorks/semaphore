@@ -1,6 +1,7 @@
 package flagruntime
 
 import (
+	"context"
 	"crypto/sha256"
 	jsonv2 "encoding/json/v2"
 	"fmt"
@@ -111,15 +112,15 @@ type parsedDoc struct {
 // prev is the state of the same object in the running generation, or nil. A YAML file (that is not JSON text) or an
 // explicit JSON file is read once into a tree; a flag whose text equals the one of the same name in prev is taken from
 // prev as it is (see [parseTree]).
-func parseFlags(svc *flagdef.Service, obj *Object, prev *objState, maxSteps int) *parsedFlags {
+func parseFlags(ctx context.Context, svc *flagdef.Service, obj *Object, prev *objState, maxSteps int) *parsedFlags {
 	if (yamlFormat(obj.Format) && !jsonkit.Valid(obj.Bytes)) || strings.EqualFold(obj.Format, flagspec.FormatJSON) {
-		return parseTree(svc, obj, prev, maxSteps)
+		return parseTree(ctx, svc, obj, prev, maxSteps)
 	}
 
-	return parseRaw(svc, obj, maxSteps)
+	return parseRaw(ctx, svc, obj, maxSteps)
 }
 
-func parseRaw(svc *flagdef.Service, obj *Object, maxSteps int) *parsedFlags {
+func parseRaw(ctx context.Context, svc *flagdef.Service, obj *Object, maxSteps int) *parsedFlags {
 	sum := obj.checksum()
 
 	// the parser of the engine, as the version 1 relay calls it: nothing is decoded or rewritten here
@@ -164,7 +165,7 @@ func parseRaw(svc *flagdef.Service, obj *Object, maxSteps int) *parsedFlags {
 		def := raw[name]
 		converted := def.Convert()
 
-		verr := converted.IsValid(svc)
+		verr := converted.IsValidContext(ctx, svc)
 		if verr != nil {
 			out.rejected = append(out.rejected, rejection{flag: name, reason: verr.Error()})
 

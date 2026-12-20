@@ -36,7 +36,7 @@ type Hooks struct {
 	// OnEmit is called after a change was handed to the channel of [Engine.Changes].
 	OnEmit func(Change)
 	// AfterSwap is called with the new runtime right after the builder commit and store, before the changes are queued.
-	AfterSwap func(*Runtime)
+	AfterSwap func(context.Context, *Runtime)
 	// AfterRound is called at the end of every round, after the store and the change notifications.
 	AfterRound func(RoundResult)
 }
@@ -529,7 +529,7 @@ func (e *Engine) swap(ctx context.Context, plan *contentPlan, boot *bootPlan) (*
 	})
 
 	if e.hooks.AfterSwap != nil {
-		_ = panicguard.Call(ctx, "after swap hook", func() { e.hooks.AfterSwap(candidate) })
+		_ = panicguard.Call(ctx, "after swap hook", func() { e.hooks.AfterSwap(ctx, candidate) })
 	}
 
 	events := 0

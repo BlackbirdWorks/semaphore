@@ -45,7 +45,7 @@ func TestNewStreamsWith_LogsThroughTheContextOfTheConfig(t *testing.T) {
 			t.Cleanup(func() { closeStreams(t, streams) })
 
 			// the broker panics: the line of the recovered panic is the one that is logged
-			streams.Revalidate(&flagruntime.Runtime{ByKey: map[string]*flagruntime.FlagSet{"k": {Name: "a"}}})
+			streams.Revalidate(t.Context(), &flagruntime.Runtime{ByKey: map[string]*flagruntime.FlagSet{"k": {Name: "a"}}})
 
 			if !tt.withLogger {
 				assert.Zero(t, logs.Len())

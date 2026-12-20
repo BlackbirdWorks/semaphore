@@ -1,6 +1,7 @@
 package flagruntime
 
 import (
+	"context"
 	"fmt"
 	"maps"
 	"slices"
@@ -26,8 +27,8 @@ type resolvedTree struct {
 	taken  bool
 }
 
-func parseTree(svc *flagdef.Service, obj *Object, prev *objState, maxSteps int) *parsedFlags {
-	resolved, errResult := resolveFlagsTree(svc, obj, maxSteps)
+func parseTree(ctx context.Context, svc *flagdef.Service, obj *Object, prev *objState, maxSteps int) *parsedFlags {
+	resolved, errResult := resolveFlagsTree(ctx, svc, obj, maxSteps)
 	if errResult != nil {
 		return errResult
 	}
@@ -38,7 +39,7 @@ func parseTree(svc *flagdef.Service, obj *Object, prev *objState, maxSteps int) 
 		handed = obj.Decoded.take()
 	}
 
-	out := readTree(svc, resolved.tree, obj, prev, resolved.isJSON, handed, maxSteps)
+	out := readTree(ctx, svc, resolved.tree, obj, prev, resolved.isJSON, handed, maxSteps)
 	out.treeTaken = resolved.taken
 
 	if resolved.taken {
@@ -49,7 +50,7 @@ func parseTree(svc *flagdef.Service, obj *Object, prev *objState, maxSteps int) 
 	return out
 }
 
-func resolveFlagsTree(svc *flagdef.Service, obj *Object, maxSteps int) (resolvedTree, *parsedFlags) {
+func resolveFlagsTree(ctx context.Context, svc *flagdef.Service, obj *Object, maxSteps int) (resolvedTree, *parsedFlags) {
 	tree, taken := obj.Tree, obj.Tree != nil
 	if taken {
 		// a tree is read by the first build that gets it: the next one parses the bytes, as it must
@@ -64,7 +65,7 @@ func resolveFlagsTree(svc *flagdef.Service, obj *Object, maxSteps int) (resolved
 	if isJSON {
 		parsed, err := flagspec.ParseJSONFlagsTree(obj.Bytes, flagspec.WithMaxSteps(maxSteps))
 		if err != nil {
-			return resolvedTree{}, parseRaw(svc, obj, maxSteps)
+			return resolvedTree{}, parseRaw(ctx, svc, obj, maxSteps)
 		}
 
 		return resolvedTree{tree: parsed, isJSON: true}, nil
@@ -84,14 +85,14 @@ func jsonFormat(obj *Object) bool {
 
 // readTree reads the flags of a tree of the bytes of obj, see [parseTree].
 func readTree(
-	svc *flagdef.Service, tree *flagspec.FlagsTree, obj *Object, prev *objState, isJSON bool, handed map[string]dto.DTO,
+	ctx context.Context, svc *flagdef.Service, tree *flagspec.FlagsTree, obj *Object, prev *objState, isJSON bool, handed map[string]dto.DTO,
 	maxSteps int,
 ) *parsedFlags {
 	sum := obj.checksum()
 
 	entries, plain := tree.Entries()
 	if !plain {
-		return fallbackWholeTree(svc, tree, obj, sum, isJSON, maxSteps)
+		return fallbackWholeTree(ctx, svc, tree, obj, sum, isJSON, maxSteps)
 	}
 
 	// the flags to read: the ones that prev does not hold with this very text
@@ -100,7 +101,7 @@ func readTree(
 
 	raw, ok := decodeFreshEntries(tree, obj, fresh, isJSON, handed)
 	if !ok {
-		return fallbackWholeTree(svc, tree, obj, sum, isJSON, maxSteps)
+		return fallbackWholeTree(ctx, svc, tree, obj, sum, isJSON, maxSteps)
 	}
 
 	out := &parsedFlags{
@@ -114,7 +115,7 @@ func readTree(
 	out.reused = len(entries) - len(fresh)
 	out.checksReused = checks.reused
 
-	populateTreeFlags(out, svc, entries, held, prev, raw, checks, sum)
+	populateTreeFlags(ctx, out, svc, entries, held, prev, raw, checks, sum)
 
 	out.unknownCount, out.unknownFields = checks.report(tree, out.sources, entries)
 
@@ -122,13 +123,13 @@ func readTree(
 }
 
 func fallbackWholeTree(
-	svc *flagdef.Service, tree *flagspec.FlagsTree, obj *Object, sum string, isJSON bool, maxSteps int,
+	ctx context.Context, svc *flagdef.Service, tree *flagspec.FlagsTree, obj *Object, sum string, isJSON bool, maxSteps int,
 ) *parsedFlags {
 	if isJSON {
-		return parseRaw(svc, obj, maxSteps)
+		return parseRaw(ctx, svc, obj, maxSteps)
 	}
 
-	return parseWhole(svc, tree, sum)
+	return parseWhole(ctx, svc, tree, sum)
 }
 
 func collectFreshEntries(entries []flagspec.FlagEntry, held heldFlags) []flagspec.FlagEntry {
@@ -216,6 +217,7 @@ func decodeMissingEntries(
 }
 
 func populateTreeFlags(
+	ctx context.Context,
 	out *parsedFlags,
 	svc *flagdef.Service,
 	entries []flagspec.FlagEntry,
@@ -238,7 +240,7 @@ func populateTreeFlags(
 			}
 		} else {
 			def := raw[entry.Name]
-			src.valid = out.accept(svc, entry.Name, sum, &def)
+			src.valid = out.accept(ctx, svc, entry.Name, sum, &def)
 		}
 
 		src.unknown, src.steps, src.checked = checks.of(i)
@@ -248,7 +250,7 @@ func populateTreeFlags(
 
 // parseWhole reads a tree as a whole: the engine parser decodes the whole file, the format reader checks the whole
 // file, and every flag is read. It is the answer for a file that is not a plain mapping.
-func parseWhole(svc *flagdef.Service, tree *flagspec.FlagsTree, sum string) *parsedFlags {
+func parseWhole(ctx context.Context, svc *flagdef.Service, tree *flagspec.FlagsTree, sum string) *parsedFlags {
 	var raw map[string]dto.DTO
 
 	err := tree.Decode(&raw)
@@ -280,7 +282,7 @@ func parseWhole(svc *flagdef.Service, tree *flagspec.FlagsTree, sum string) *par
 
 	for _, name := range names {
 		def := raw[name]
-		out.accept(svc, name, sum, &def)
+		out.accept(ctx, svc, name, sum, &def)
 	}
 
 	return out
@@ -288,10 +290,10 @@ func parseWhole(svc *flagdef.Service, tree *flagspec.FlagsTree, sum string) *par
 
 // accept converts and validates one flag. A flag that is valid is added to the tables, with its hash and segment
 // references, and accept returns true when the hash is the one of its content; an invalid one is listed as rejected.
-func (p *parsedFlags) accept(svc *flagdef.Service, name, sum string, def *dto.DTO) bool {
+func (p *parsedFlags) accept(ctx context.Context, svc *flagdef.Service, name, sum string, def *dto.DTO) bool {
 	converted := def.Convert()
 
-	verr := converted.IsValid(svc)
+	verr := converted.IsValidContext(ctx, svc)
 	if verr != nil {
 		p.rejected = append(p.rejected, rejection{flag: name, reason: verr.Error()})
 

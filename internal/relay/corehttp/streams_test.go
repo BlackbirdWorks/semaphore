@@ -648,7 +648,7 @@ func TestStreams_Revalidate(t *testing.T) {
 
 			require.Equal(t, corehttp.ClientCounts{Websocket: 2, SSE: 0}, streams.Connected())
 
-			streams.Revalidate(tt.runtime)
+			streams.Revalidate(t.Context(), tt.runtime)
 
 			assert.Equal(t, corehttp.ClientCounts{Websocket: tt.wantWebsocket, SSE: 0}, streams.Connected())
 		})
@@ -733,11 +733,11 @@ func TestStreams_QueuedPublicChangesDieWithTheWithdrawal(t *testing.T) {
 	streams.Broadcast(publicChange(2, "old"))
 
 	// the public flags are withdrawn: the queued change goes, and so does the deletion that follows
-	streams.Revalidate(publicRuntime(false))
+	streams.Revalidate(t.Context(), publicRuntime(false))
 	streams.Broadcast(publicChange(3, "dropped"))
 
 	// they come back with another flag set: the new change is delivered, the old one never is
-	streams.Revalidate(publicRuntime(true))
+	streams.Revalidate(t.Context(), publicRuntime(true))
 	streams.Broadcast(publicChange(4, "new"))
 
 	gated.releaseOne(t) // the delivery of the other flag set ends
@@ -884,7 +884,7 @@ func TestStreams_RevalidateKeys(t *testing.T) {
 			registerKeyed(t, websockets, conns[connOther], keyOther)
 			websockets.Register(conns[connWithout], keyedSetA)
 
-			streams.Revalidate(keyedRuntime(tt.routes))
+			streams.Revalidate(t.Context(), keyedRuntime(tt.routes))
 
 			assert.Equal(t, 3-len(tt.wantRevoked), streams.Connected().Websocket, "out of the list when it returns")
 
@@ -945,7 +945,7 @@ func TestStreams_RevalidateDoesNotWaitForTheClose(t *testing.T) {
 	done := make(chan struct{})
 
 	go func() {
-		streams.Revalidate(keyedRuntime(map[string]string{}))
+		streams.Revalidate(t.Context(), keyedRuntime(map[string]string{}))
 		close(done)
 	}()
 
@@ -1457,7 +1457,7 @@ func TestStreams_Revalidate_IsolatesPanics(t *testing.T) {
 
 			t.Cleanup(func() { closeStreams(t, streams) })
 
-			streams.Revalidate(&flagruntime.Runtime{
+			streams.Revalidate(t.Context(), &flagruntime.Runtime{
 				ByKey: map[string]*flagruntime.FlagSet{"k1": {Name: "a"}},
 			})
 
