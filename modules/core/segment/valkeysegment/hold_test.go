@@ -2,6 +2,7 @@ package valkeysegment_test
 
 import (
 	"context"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"io"
 	"testing"
 	"time"
@@ -45,6 +46,23 @@ func newHoldRig(t *testing.T, maxEntries int, missing valkeysegment.MissingKey, 
 			holdSegName: {Layout: valkeysegment.LayoutSet, Key: holdSetKey},
 			holdKeysSeg: {Layout: valkeysegment.LayoutKeys, Key: "k:bykey:"},
 		},
+		Observer: nil,
+		Atomic:   nil,
+		Logger:   nil,
+		Tracing: tracing.Providers{
+			TracerProvider: nil,
+			MeterProvider:  nil,
+			Propagator:     nil,
+		},
+		Now:              nil,
+		Reconnects:       nil,
+		KeyPrefix:        "",
+		Pipelining:       "",
+		MaxIDBytes:       0,
+		BlockingPipeline: 0,
+		ConnWriteTimeout: 0,
+		ConnectTimeout:   0,
+		Retry:            false,
 	})
 
 	res, err := resolver.New(rig.prov, &resolver.Options{

@@ -5,6 +5,7 @@ package valkeysegment_test
 import (
 	"context"
 	"crypto/tls"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"net"
 	"testing"
 	"time"
@@ -87,6 +88,23 @@ func TestE2E_TheEndpointMovesToThePromotedReplica(t *testing.T) {
 
 	prov := e2eProvider(t, opt, &valkeysegment.Options{
 		MissingKey: valkeysegment.MissingUnknown, Timeout: time.Second, Pipelining: valkeysegment.PipeliningAuto,
+		Segments: nil,
+		Observer: nil,
+		Atomic:   nil,
+		Logger:   nil,
+		Tracing: tracing.Providers{
+			TracerProvider: nil,
+			MeterProvider:  nil,
+			Propagator:     nil,
+		},
+		Now:              nil,
+		Reconnects:       nil,
+		KeyPrefix:        "",
+		MaxIDBytes:       0,
+		BlockingPipeline: 0,
+		ConnWriteTimeout: 0,
+		ConnectTimeout:   0,
+		Retry:            false,
 	})
 	require.NoError(t, prov.Init(ctx))
 

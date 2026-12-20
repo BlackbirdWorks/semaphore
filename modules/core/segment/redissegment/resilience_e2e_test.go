@@ -115,6 +115,14 @@ func TestE2EConformance(t *testing.T) {
 				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: redissegment.MissingUnknown,
 				Script:     true,
+				Primaries:  nil,
+				Sockets:    nil,
+				Segments:   nil,
+				Observer:   nil,
+				Atomic:     nil,
+				KeyPrefix:  "",
+				MaxIDBytes: 0,
+				Timeout:    0,
 			},
 		},
 		{name: nameKeysLayout, layout: redissegment.LayoutKeys},
@@ -133,6 +141,15 @@ func TestE2EConformance(t *testing.T) {
 				opts := &redissegment.Options{
 					Deployment: redissegment.DeploymentStandalone,
 					MissingKey: redissegment.MissingUnknown,
+					Primaries:  nil,
+					Sockets:    nil,
+					Segments:   nil,
+					Observer:   nil,
+					Atomic:     nil,
+					KeyPrefix:  "",
+					MaxIDBytes: 0,
+					Timeout:    0,
+					Script:     false,
 				}
 
 				if tt.opts != nil {
@@ -185,7 +202,13 @@ func TestE2EAtomicSetSwapNeverReadsAMissingKey(t *testing.T) {
 		srv.client,
 		&redissegment.Options{Deployment: redissegment.DeploymentStandalone, MissingKey: redissegment.MissingUnknown,
 			Script: true, Timeout: 5 * time.Second,
-			Segments: map[string]redissegment.SegmentOptions{segBeta: {Key: live}},
+			Segments:   map[string]redissegment.SegmentOptions{segBeta: {Key: live}},
+			Primaries:  nil,
+			Sockets:    nil,
+			Observer:   nil,
+			Atomic:     nil,
+			KeyPrefix:  "",
+			MaxIDBytes: 0,
 		},
 	)
 	require.NoError(t, err)
@@ -253,6 +276,14 @@ func TestE2EInitStatusExists(t *testing.T) {
 				segBeta: {Key: "life:{beta}"},
 				segGone: {Key: "life:{gone}"},
 			},
+			Primaries:  nil,
+			Sockets:    nil,
+			Observer:   nil,
+			Atomic:     nil,
+			KeyPrefix:  "",
+			MaxIDBytes: 0,
+			Timeout:    0,
+			Script:     false,
 		},
 	)
 	require.NoError(t, err)
@@ -372,6 +403,13 @@ func TestE2EBreakerOpensWithoutDialingAndRecovers(t *testing.T) {
 				MissingKey: redissegment.MissingUnknown,
 				Timeout:    2 * time.Second,
 				Segments:   map[string]redissegment.SegmentOptions{segBeta: {Key: "breaker:{beta}"}},
+				Primaries:  nil,
+				Sockets:    nil,
+				Observer:   nil,
+				Atomic:     nil,
+				KeyPrefix:  "",
+				MaxIDBytes: 0,
+				Script:     false,
 			},
 		)
 		require.NoError(t, err)
@@ -443,8 +481,15 @@ func TestE2EResolverCachesAndCoalescesOnARealServer(t *testing.T) {
 	inner, err := redissegment.New(
 		srv.client,
 		&redissegment.Options{Deployment: redissegment.DeploymentStandalone, MissingKey: redissegment.MissingUnknown,
-			Timeout:  5 * time.Second,
-			Segments: map[string]redissegment.SegmentOptions{segBeta: {Key: "res:{beta}"}},
+			Timeout:    5 * time.Second,
+			Segments:   map[string]redissegment.SegmentOptions{segBeta: {Key: "res:{beta}"}},
+			Primaries:  nil,
+			Sockets:    nil,
+			Observer:   nil,
+			Atomic:     nil,
+			KeyPrefix:  "",
+			MaxIDBytes: 0,
+			Script:     false,
 		},
 	)
 	require.NoError(t, err)
@@ -534,6 +579,11 @@ func BenchmarkE2EContains(b *testing.B) {
 					Script:     mode.script,
 					Timeout:    5 * time.Second,
 					Segments:   map[string]redissegment.SegmentOptions{segBeta: {Key: "bench:{beta}"}},
+					Primaries:  nil,
+					Sockets:    nil,
+					Observer:   nil,
+					KeyPrefix:  "",
+					MaxIDBytes: 0,
 				},
 			)
 			require.NoError(b, err)

@@ -133,7 +133,7 @@ func TestImport_keeper(t *testing.T) {
 
 			go func() {
 				rep, err := segmentadmin.Import(driven(t.Context(), ticks), spy, vipTarget(), src,
-					&segmentadmin.ImportOptions{Token: runToken, LockTTL: time.Minute})
+					&segmentadmin.ImportOptions{Token: runToken, LockTTL: time.Minute, AfterLock: nil, Fingerprint: "", BatchSize: 0, TempTTL: 0, AllowEmpty: false, Held: false, DryRun: false})
 				out <- result{rep, err}
 			}()
 
@@ -172,7 +172,7 @@ func TestImport_readOnlyIsNotRetried(t *testing.T) {
 		return nil
 	})
 
-	_, err = segmentadmin.Import(ctx, store, vipTarget(), reader, &segmentadmin.ImportOptions{Token: runToken})
+	_, err = segmentadmin.Import(ctx, store, vipTarget(), reader, &segmentadmin.ImportOptions{Token: runToken, AfterLock: nil, Fingerprint: "", BatchSize: 0, TempTTL: 0, LockTTL: 0, AllowEmpty: false, Held: false, DryRun: false})
 	require.ErrorIs(t, err, segmentadmin.ErrReadOnly)
 
 	locks := 0
@@ -197,6 +197,6 @@ func TestImport_keeperStopsWhenTheSourcePanics(t *testing.T) {
 
 	assert.PanicsWithValue(t, "the input failed", func() {
 		_, _ = segmentadmin.Import(driven(t.Context(), make(chan time.Time)), store, vipTarget(), panicSource{},
-			&segmentadmin.ImportOptions{Token: runToken})
+			&segmentadmin.ImportOptions{Token: runToken, AfterLock: nil, Fingerprint: "", BatchSize: 0, TempTTL: 0, LockTTL: 0, AllowEmpty: false, Held: false, DryRun: false})
 	})
 }

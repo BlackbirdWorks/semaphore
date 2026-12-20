@@ -4,6 +4,7 @@ package valkeysegment_test
 
 import (
 	"context"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"strconv"
 	"testing"
 
@@ -72,6 +73,23 @@ func containsProviders(b *testing.B, srv *e2eServer, opt *valkey.ClientOption) [
 				},
 				Timeout:    e2eTimeout,
 				Pipelining: mode,
+				Observer:   nil,
+				Atomic:     nil,
+				Logger:     nil,
+				Tracing: tracing.Providers{
+					TracerProvider: nil,
+					MeterProvider:  nil,
+					Propagator:     nil,
+				},
+				Now:              nil,
+				Reconnects:       nil,
+				KeyPrefix:        "",
+				MissingKey:       "",
+				MaxIDBytes:       0,
+				BlockingPipeline: 0,
+				ConnWriteTimeout: 0,
+				ConnectTimeout:   0,
+				Retry:            false,
 			}),
 			"valkey-" + string(mode),
 		})
@@ -82,6 +100,14 @@ func containsProviders(b *testing.B, srv *e2eServer, opt *valkey.ClientOption) [
 		&redissegment.Options{
 			Deployment: redissegment.DeploymentStandalone,
 			Segments:   map[string]redissegment.SegmentOptions{segBeta: {Key: keyBeta}}, Timeout: e2eTimeout,
+			Primaries:  nil,
+			Sockets:    nil,
+			Observer:   nil,
+			Atomic:     nil,
+			KeyPrefix:  "",
+			MissingKey: "",
+			MaxIDBytes: 0,
+			Script:     false,
 		},
 	)
 	require.NoError(b, dialErr)
@@ -147,6 +173,22 @@ func BenchmarkContainsAtomic(b *testing.B) {
 		prov := e2eProvider(b, opt, &valkeysegment.Options{
 			MissingKey: valkeysegment.MissingUnknown, Timeout: e2eTimeout, Atomic: new(!mode.disable),
 			Segments: map[string]valkeysegment.SegmentOptions{segBeta: {Key: keyBeta}},
+			Observer: nil,
+			Logger:   nil,
+			Tracing: tracing.Providers{
+				TracerProvider: nil,
+				MeterProvider:  nil,
+				Propagator:     nil,
+			},
+			Now:              nil,
+			Reconnects:       nil,
+			KeyPrefix:        "",
+			Pipelining:       "",
+			MaxIDBytes:       0,
+			BlockingPipeline: 0,
+			ConnWriteTimeout: 0,
+			ConnectTimeout:   0,
+			Retry:            false,
 		})
 
 		for _, size := range []int{1, 10, 100} {

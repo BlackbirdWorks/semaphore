@@ -4,6 +4,7 @@ package valkeysegment_test
 
 import (
 	"context"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -61,6 +62,24 @@ func TestE2EMixedRulesShareOneKeyAndOneWrite(t *testing.T) {
 					"mixa": {Key: mixedKey, MissingKey: valkeysegment.MissingNotMember},
 					"mixb": {Key: mixedKey, MissingKey: valkeysegment.MissingUnknown},
 				},
+				Observer: nil,
+				Atomic:   nil,
+				Logger:   nil,
+				Tracing: tracing.Providers{
+					TracerProvider: nil,
+					MeterProvider:  nil,
+					Propagator:     nil,
+				},
+				Now:              nil,
+				Reconnects:       nil,
+				KeyPrefix:        "",
+				MissingKey:       "",
+				Pipelining:       "",
+				MaxIDBytes:       0,
+				BlockingPipeline: 0,
+				ConnWriteTimeout: 0,
+				ConnectTimeout:   0,
+				Retry:            false,
 			})
 			require.NoError(t, prov.Init(context.Background()))
 
@@ -92,6 +111,24 @@ func TestE2EDeleteRaceNeverAnswersNotMemberForUnknown(t *testing.T) {
 			"mixa": {Key: mixedKey, MissingKey: valkeysegment.MissingNotMember},
 			"mixb": {Key: mixedKey, MissingKey: valkeysegment.MissingUnknown},
 		},
+		Observer: nil,
+		Atomic:   nil,
+		Logger:   nil,
+		Tracing: tracing.Providers{
+			TracerProvider: nil,
+			MeterProvider:  nil,
+			Propagator:     nil,
+		},
+		Now:              nil,
+		Reconnects:       nil,
+		KeyPrefix:        "",
+		MissingKey:       "",
+		Pipelining:       "",
+		MaxIDBytes:       0,
+		BlockingPipeline: 0,
+		ConnWriteTimeout: 0,
+		ConnectTimeout:   0,
+		Retry:            false,
 	})
 	require.NoError(t, prov.Init(context.Background()))
 

@@ -4,6 +4,7 @@ package valkeysegment_test
 
 import (
 	"context"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -27,7 +28,11 @@ func TestE2EHeldSet(t *testing.T) {
 
 	load(t, client, keyBeta, "id1", "id2", "id3")
 
-	prov := e2eProvider(t, opt, &valkeysegment.Options{MissingKey: valkeysegment.MissingNotMember, Timeout: e2eTimeout})
+	prov := e2eProvider(t, opt, &valkeysegment.Options{MissingKey: valkeysegment.MissingNotMember, Timeout: e2eTimeout, Segments: nil, Observer: nil, Atomic: nil, Logger: nil, Tracing: tracing.Providers{
+		TracerProvider: nil,
+		MeterProvider:  nil,
+		Propagator:     nil,
+	}, Now: nil, Reconnects: nil, KeyPrefix: "", Pipelining: "", MaxIDBytes: 0, BlockingPipeline: 0, ConnWriteTimeout: 0, ConnectTimeout: 0, Retry: false})
 	require.NoError(t, prov.Init(context.Background()))
 
 	clk := &lruClock{now: clocktest.Instant()}

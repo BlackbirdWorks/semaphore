@@ -189,7 +189,7 @@ func New(client Client, opts *Options) (*Provider, error) {
 	}
 
 	if opts == nil {
-		opts = &Options{}
+		opts = &Options{Primaries: nil, Sockets: nil, Segments: nil, Observer: nil, Atomic: nil, KeyPrefix: "", MissingKey: "", MaxIDBytes: 0, Timeout: 0, Script: false, Deployment: 0}
 	}
 
 	err := opts.validate()
@@ -278,7 +278,7 @@ func Dial(redisOpts *redis.UniversalOptions, opts *Options) (*Provider, error) {
 
 	client := NewUniversal(&owned)
 
-	own := Options{}
+	own := Options{Primaries: nil, Sockets: nil, Segments: nil, Observer: nil, Atomic: nil, KeyPrefix: "", MissingKey: "", MaxIDBytes: 0, Timeout: 0, Script: false, Deployment: 0}
 	if opts != nil {
 		own = *opts
 	}

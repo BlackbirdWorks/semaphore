@@ -21,7 +21,7 @@ func BenchmarkLookup(b *testing.B) {
 	holder, err := snapshot.New(
 		segAlpha,
 		segmenttest.NewMemorySource(map[string][]string{segAlpha: ids}),
-		snapshot.Options{},
+		snapshot.Options{Missing: "", MaxMembers: 0, MaxBytes: 0},
 	)
 	require.NoError(b, err)
 	require.NoError(b, holder.Refresh(context.Background()))

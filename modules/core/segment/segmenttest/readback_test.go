@@ -2,6 +2,7 @@ package segmenttest_test
 
 import (
 	"context"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -57,6 +58,25 @@ func runValkeyReadBack(t *testing.T, option *valkey.ClientOption) {
 				Segments: map[string]valkeysegment.SegmentOptions{
 					def.Name: {Key: def.Key, Layout: layout, VersionKey: def.VersionKey},
 				},
+				Observer: nil,
+				Atomic:   nil,
+				Logger:   nil,
+				Tracing: tracing.Providers{
+					TracerProvider: nil,
+					MeterProvider:  nil,
+					Propagator:     nil,
+				},
+				Now:              nil,
+				Reconnects:       nil,
+				KeyPrefix:        "",
+				MissingKey:       "",
+				Pipelining:       "",
+				MaxIDBytes:       0,
+				Timeout:          0,
+				BlockingPipeline: 0,
+				ConnWriteTimeout: 0,
+				ConnectTimeout:   0,
+				Retry:            false,
 			})
 			require.NoError(t, provErr)
 

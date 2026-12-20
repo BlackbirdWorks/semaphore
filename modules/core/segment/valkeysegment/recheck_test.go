@@ -481,6 +481,22 @@ func metaProviderOn(
 
 	return newProvider(tb, srv, &valkeysegment.Options{
 		Segments: segs, KeyPrefix: metaPrefix, Timeout: callTimeout, Now: now,
+		Observer: nil,
+		Atomic:   nil,
+		Logger:   nil,
+		Tracing: tracing.Providers{
+			TracerProvider: nil,
+			MeterProvider:  nil,
+			Propagator:     nil,
+		},
+		Reconnects:       nil,
+		MissingKey:       "",
+		Pipelining:       "",
+		MaxIDBytes:       0,
+		BlockingPipeline: 0,
+		ConnWriteTimeout: 0,
+		ConnectTimeout:   0,
+		Retry:            false,
 	})
 }
 

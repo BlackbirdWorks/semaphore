@@ -2,6 +2,7 @@ package valkeysegment_test
 
 import (
 	"context"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -51,7 +52,25 @@ func TestInitKeepsTheCodeOfTheRefusingReply(t *testing.T) {
 				Segments: map[string]valkeysegment.SegmentOptions{
 					snapAlpha: {Key: snapSetKey, VersionKey: snapVerKey, Snapshot: tt.snapshot},
 				},
-				Timeout: callTimeout,
+				Timeout:  callTimeout,
+				Observer: nil,
+				Atomic:   nil,
+				Logger:   nil,
+				Tracing: tracing.Providers{
+					TracerProvider: nil,
+					MeterProvider:  nil,
+					Propagator:     nil,
+				},
+				Now:              nil,
+				Reconnects:       nil,
+				KeyPrefix:        "",
+				MissingKey:       "",
+				Pipelining:       "",
+				MaxIDBytes:       0,
+				BlockingPipeline: 0,
+				ConnWriteTimeout: 0,
+				ConnectTimeout:   0,
+				Retry:            false,
 			})
 
 			err := prov.Init(context.Background())

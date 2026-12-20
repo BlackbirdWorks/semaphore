@@ -5,6 +5,7 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"net"
 	"slices"
 	"strconv"
@@ -206,7 +207,22 @@ func (r *shardRig) options(timeout time.Duration) *valkeysegment.Options {
 
 	return &valkeysegment.Options{
 		MissingKey: valkeysegment.MissingUnknown, Timeout: timeout, ConnectTimeout: time.Minute, Segments: segs,
-		Atomic: new(false),
+		Atomic:   new(false),
+		Observer: nil,
+		Logger:   nil,
+		Tracing: tracing.Providers{
+			TracerProvider: nil,
+			MeterProvider:  nil,
+			Propagator:     nil,
+		},
+		Now:              nil,
+		Reconnects:       nil,
+		KeyPrefix:        "",
+		Pipelining:       "",
+		MaxIDBytes:       0,
+		BlockingPipeline: 0,
+		ConnWriteTimeout: 0,
+		Retry:            false,
 	}
 }
 

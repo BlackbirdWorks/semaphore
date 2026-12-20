@@ -389,7 +389,7 @@ func snapNoRepull(t caseT, fix SnapshotFixture) {
 
 	ctx := context.Background()
 	prb := &probe{inner: fix.Source}
-	holder := newHolder(t, prb, fix.options(snapshot.Options{}))
+	holder := newHolder(t, prb, fix.options(snapshot.Options{Missing: "", MaxMembers: 0, MaxBytes: 0}))
 
 	require.NoError(t, fix.Seed("alpha", []string{"a", "b"}))
 
@@ -418,7 +418,7 @@ func snapLastKnownGood(t caseT, fix SnapshotFixture) {
 
 	ctx := context.Background()
 	prb := &probe{inner: fix.Source}
-	holder := newHolder(t, prb, fix.options(snapshot.Options{}))
+	holder := newHolder(t, prb, fix.options(snapshot.Options{Missing: "", MaxMembers: 0, MaxBytes: 0}))
 
 	require.NoError(t, fix.Seed("alpha", idsOf("old", snapMedium)))
 	require.NoError(t, holder.Refresh(ctx))
@@ -456,7 +456,7 @@ func snapVersionFails(t caseT, fix SnapshotFixture) {
 
 	ctx := context.Background()
 	prb := &probe{inner: fix.Source}
-	holder := newHolder(t, prb, fix.options(snapshot.Options{}))
+	holder := newHolder(t, prb, fix.options(snapshot.Options{Missing: "", MaxMembers: 0, MaxBytes: 0}))
 
 	require.NoError(t, fix.Seed("alpha", idsOf("m", snapListed)))
 	require.NoError(t, holder.Refresh(ctx))
@@ -479,7 +479,7 @@ func snapCancelMidStream(t caseT, fix SnapshotFixture) {
 	t.Helper()
 
 	prb := &probe{inner: fix.Source}
-	holder := newHolder(t, prb, fix.options(snapshot.Options{}))
+	holder := newHolder(t, prb, fix.options(snapshot.Options{Missing: "", MaxMembers: 0, MaxBytes: 0}))
 
 	require.NoError(t, fix.Seed("alpha", idsOf("old", snapSmall)))
 	require.NoError(t, holder.Refresh(context.Background()))
@@ -516,7 +516,7 @@ func snapMemoryGuard(t caseT, fix SnapshotFixture) {
 
 	require.NoError(t, fix.Seed("alpha", idsOf("m", snapSmall)))
 
-	byCount := newHolder(t, fix.Source, fix.options(snapshot.Options{MaxMembers: snapSmall}))
+	byCount := newHolder(t, fix.Source, fix.options(snapshot.Options{MaxMembers: snapSmall, Missing: "", MaxBytes: 0}))
 	require.NoError(t, byCount.Refresh(ctx), "exactly at the limit is allowed")
 
 	require.NoError(t, fix.Seed("alpha", idsOf("n", snapOver)))
@@ -525,7 +525,7 @@ func snapMemoryGuard(t caseT, fix SnapshotFixture) {
 	assert.Equal(t, segment.Member, byCount.Lookup("m1"), "the set under the limit is kept")
 	assert.Equal(t, segment.NotMember, byCount.Lookup("n1"))
 
-	byBytes := newHolder(t, fix.Source, fix.options(snapshot.Options{MaxBytes: snapByteLimit}))
+	byBytes := newHolder(t, fix.Source, fix.options(snapshot.Options{MaxBytes: snapByteLimit, Missing: "", MaxMembers: 0}))
 	require.ErrorIs(t, byBytes.Refresh(ctx), segment.ErrMembersTooLarge, "11 ids of 2 or 3 bytes are over 20 bytes")
 	assert.Equal(t, segment.Unknown, byBytes.Lookup("n1"), "a refused first pull holds nothing")
 	assert.False(t, byBytes.Status().Loaded)
@@ -534,7 +534,7 @@ func snapMemoryGuard(t caseT, fix SnapshotFixture) {
 func snapNeverLoaded(t caseT, fix SnapshotFixture) {
 	t.Helper()
 
-	holder := newHolder(t, fix.Source, fix.options(snapshot.Options{}))
+	holder := newHolder(t, fix.Source, fix.options(snapshot.Options{Missing: "", MaxMembers: 0, MaxBytes: 0}))
 
 	assert.Equal(t, segment.Unknown, holder.Lookup("a"), "before any pull the answer is Unknown")
 
@@ -577,7 +577,7 @@ func snapLargePulled(t caseT, fix SnapshotFixture) {
 	ids := idsOf("member-", size)
 	require.NoError(t, fix.Seed("alpha", ids))
 
-	holder := newHolder(t, fix.Source, fix.options(snapshot.Options{}))
+	holder := newHolder(t, fix.Source, fix.options(snapshot.Options{Missing: "", MaxMembers: 0, MaxBytes: 0}))
 	require.NoError(t, holder.Refresh(context.Background()))
 
 	assert.Equal(t, size, holder.Status().Members)
@@ -603,7 +603,7 @@ func snapGone(t caseT, fix SnapshotFixture) {
 
 	ctx := context.Background()
 	prb := &probe{inner: fix.Source}
-	holder := newHolder(t, prb, fix.options(snapshot.Options{}))
+	holder := newHolder(t, prb, fix.options(snapshot.Options{Missing: "", MaxMembers: 0, MaxBytes: 0}))
 
 	require.NoError(t, fix.Seed("alpha", idsOf("m", snapSmall)))
 	require.NoError(t, holder.Refresh(ctx))

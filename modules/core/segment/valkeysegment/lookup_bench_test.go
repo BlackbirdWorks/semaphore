@@ -4,6 +4,7 @@ package valkeysegment_test
 
 import (
 	"context"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"strconv"
 	"testing"
 
@@ -43,7 +44,11 @@ func BenchmarkEvaluationLookups(b *testing.B) {
 				}
 			}
 
-			prov := newProvider(b, srv, &valkeysegment.Options{Timeout: callTimeout, Segments: segs})
+			prov := newProvider(b, srv, &valkeysegment.Options{Timeout: callTimeout, Segments: segs, Observer: nil, Atomic: nil, Logger: nil, Tracing: tracing.Providers{
+				TracerProvider: nil,
+				MeterProvider:  nil,
+				Propagator:     nil,
+			}, Now: nil, Reconnects: nil, KeyPrefix: "", MissingKey: "", Pipelining: "", MaxIDBytes: 0, BlockingPipeline: 0, ConnWriteTimeout: 0, ConnectTimeout: 0, Retry: false})
 			res, err := resolver.New(
 				prov,
 				&resolver.Options{
@@ -90,7 +95,11 @@ func BenchmarkEvaluationOneLookup(b *testing.B) {
 				srv.setMembers("s:{seg}", idAlice)
 			}
 
-			prov := newProvider(b, srv, &valkeysegment.Options{Timeout: callTimeout, Segments: segs})
+			prov := newProvider(b, srv, &valkeysegment.Options{Timeout: callTimeout, Segments: segs, Observer: nil, Atomic: nil, Logger: nil, Tracing: tracing.Providers{
+				TracerProvider: nil,
+				MeterProvider:  nil,
+				Propagator:     nil,
+			}, Now: nil, Reconnects: nil, KeyPrefix: "", MissingKey: "", Pipelining: "", MaxIDBytes: 0, BlockingPipeline: 0, ConnWriteTimeout: 0, ConnectTimeout: 0, Retry: false})
 			res, err := resolver.New(
 				prov,
 				&resolver.Options{

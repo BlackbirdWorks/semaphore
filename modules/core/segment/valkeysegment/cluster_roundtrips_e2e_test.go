@@ -4,6 +4,7 @@ package valkeysegment_test
 
 import (
 	"context"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"strconv"
 	"testing"
 	"time"
@@ -83,6 +84,22 @@ func TestE2EClusterRoundTrips(t *testing.T) {
 			counters := &valkeysegment.Counters{}
 			prov := e2eProvider(t, opt, &valkeysegment.Options{
 				MissingKey: valkeysegment.MissingUnknown, Segments: segs, Timeout: e2eTimeout, Observer: counters,
+				Atomic: nil,
+				Logger: nil,
+				Tracing: tracing.Providers{
+					TracerProvider: nil,
+					MeterProvider:  nil,
+					Propagator:     nil,
+				},
+				Now:              nil,
+				Reconnects:       nil,
+				KeyPrefix:        "",
+				Pipelining:       "",
+				MaxIDBytes:       0,
+				BlockingPipeline: 0,
+				ConnWriteTimeout: 0,
+				ConnectTimeout:   0,
+				Retry:            false,
 			})
 
 			require.NoError(t, prov.Init(context.Background()))

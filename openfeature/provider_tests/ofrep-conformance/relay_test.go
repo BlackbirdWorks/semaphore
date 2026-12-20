@@ -72,7 +72,7 @@ func startRelayWithEventStream(t *testing.T, baseURL string, inactivityDelaySec 
 func startRelayAt(t *testing.T, cfgPath string, mutate func(*bootstrap.Config)) string {
 	t.Helper()
 
-	load := bootstrap.LoadOptions{ReadFile: os.ReadFile, LookupEnv: noEnv}
+	load := bootstrap.LoadOptions{ReadFile: os.ReadFile, LookupEnv: noEnv, AllowInlineSecrets: false, SkipRelayChecks: false}
 
 	cfg, err := bootstrap.Load(&bootstrap.Overrides{Config: cfgPath}, load)
 	require.NoError(t, err)
@@ -102,7 +102,7 @@ func startRelayWithFlagSet(t *testing.T, flagsYAML string, keyed bool) string {
 
 	storeDir := writeTempFlagStore(t, flagsYAML, keyed)
 	cfgPath := filepath.Join("..", "bootstrap.yaml")
-	load := bootstrap.LoadOptions{ReadFile: os.ReadFile, LookupEnv: noEnv}
+	load := bootstrap.LoadOptions{ReadFile: os.ReadFile, LookupEnv: noEnv, AllowInlineSecrets: false, SkipRelayChecks: false}
 
 	cfg, err := bootstrap.Load(&bootstrap.Overrides{Config: cfgPath}, load)
 	require.NoError(t, err)

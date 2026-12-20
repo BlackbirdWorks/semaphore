@@ -142,7 +142,11 @@ func New(client Client, opts *Options) (*Provider, error) {
 	}
 
 	if opts == nil {
-		opts = &Options{}
+		opts = &Options{Segments: nil, Observer: nil, Atomic: nil, Logger: nil, Tracing: tracing.Providers{
+			TracerProvider: nil,
+			MeterProvider:  nil,
+			Propagator:     nil,
+		}, Now: nil, Reconnects: nil, KeyPrefix: "", MissingKey: "", Pipelining: "", MaxIDBytes: 0, Timeout: 0, BlockingPipeline: 0, ConnWriteTimeout: 0, ConnectTimeout: 0, Retry: false}
 	}
 
 	err := opts.validate()
@@ -253,7 +257,11 @@ func Dial(clientOpt *valkey.ClientOption, opts *Options) (*Provider, error) {
 	}
 
 	if opts == nil {
-		opts = &Options{}
+		opts = &Options{Segments: nil, Observer: nil, Atomic: nil, Logger: nil, Tracing: tracing.Providers{
+			TracerProvider: nil,
+			MeterProvider:  nil,
+			Propagator:     nil,
+		}, Now: nil, Reconnects: nil, KeyPrefix: "", MissingKey: "", Pipelining: "", MaxIDBytes: 0, Timeout: 0, BlockingPipeline: 0, ConnWriteTimeout: 0, ConnectTimeout: 0, Retry: false}
 	}
 
 	err := opts.validate()

@@ -24,7 +24,7 @@ type answeredError string
 func neverLoaded(t *testing.T) *snapshot.Holder {
 	t.Helper()
 
-	holder, err := snapshot.New(segAlpha, segmenttest.NewMemorySource(nil), snapshot.Options{})
+	holder, err := snapshot.New(segAlpha, segmenttest.NewMemorySource(nil), snapshot.Options{Missing: "", MaxMembers: 0, MaxBytes: 0})
 	require.NoError(t, err)
 
 	return holder
@@ -64,7 +64,7 @@ func missingUnknownHolder(t *testing.T) *snapshot.Holder {
 	holder, err := snapshot.New(
 		segAlpha,
 		segmenttest.NewMemorySource(nil),
-		snapshot.Options{Missing: segment.MissingUnknown},
+		snapshot.Options{Missing: segment.MissingUnknown, MaxMembers: 0, MaxBytes: 0},
 	)
 	require.NoError(t, err)
 	require.Error(t, holder.Refresh(context.Background()))
@@ -78,7 +78,7 @@ func failedFirstLoad(t *testing.T) *snapshot.Holder {
 	src := segmenttest.NewMemorySource(nil)
 	src.Fail(segmenttest.OpVersion, errAnswerStore)
 
-	holder, err := snapshot.New(segAlpha, src, snapshot.Options{})
+	holder, err := snapshot.New(segAlpha, src, snapshot.Options{Missing: "", MaxMembers: 0, MaxBytes: 0})
 	require.NoError(t, err)
 	require.Error(t, holder.Refresh(context.Background()))
 
@@ -90,7 +90,7 @@ func missingUnknownThenFails(t *testing.T) *snapshot.Holder {
 
 	src := segmenttest.NewMemorySource(nil)
 
-	holder, err := snapshot.New(segAlpha, src, snapshot.Options{Missing: segment.MissingUnknown})
+	holder, err := snapshot.New(segAlpha, src, snapshot.Options{Missing: segment.MissingUnknown, MaxMembers: 0, MaxBytes: 0})
 	require.NoError(t, err)
 	require.Error(t, holder.Refresh(context.Background()))
 
@@ -114,7 +114,7 @@ func missingNotMemberThenFails(t *testing.T) *snapshot.Holder {
 
 	src := segmenttest.NewMemorySource(nil)
 
-	holder, err := snapshot.New(segAlpha, src, snapshot.Options{})
+	holder, err := snapshot.New(segAlpha, src, snapshot.Options{Missing: "", MaxMembers: 0, MaxBytes: 0})
 	require.NoError(t, err)
 	require.Error(t, holder.Refresh(context.Background()))
 

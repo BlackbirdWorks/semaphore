@@ -294,7 +294,7 @@ func TestBackoffValidate(t *testing.T) {
 
 			require.ErrorIs(t, err, poller.ErrBackoff)
 
-			runErr := poller.Run(t.Context(), &poller.Config{Backoff: tt.backoff, Immediate: true},
+			runErr := poller.Run(t.Context(), &poller.Config{Backoff: tt.backoff, Immediate: true, Wake: nil, Wait: nil, Rand: nil, Ticks: nil, Interval: 0, Spread: 0, MinWait: 0, StartSpread: 0},
 				func(context.Context) error {
 					require.Fail(t, "no tick")
 

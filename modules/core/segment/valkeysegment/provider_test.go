@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"fmt"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"math"
 	"net"
 	"strconv"
@@ -96,6 +97,23 @@ func atomicOptions(counters *valkeysegment.Counters) *valkeysegment.Options {
 			segGhost: {Key: keyGhost},
 			segFlags: {Layout: valkeysegment.LayoutKeys, Key: flagPrefix},
 		},
+		Observer: nil,
+		Atomic:   nil,
+		Logger:   nil,
+		Tracing: tracing.Providers{
+			TracerProvider: nil,
+			MeterProvider:  nil,
+			Propagator:     nil,
+		},
+		Now:              nil,
+		Reconnects:       nil,
+		KeyPrefix:        "",
+		Pipelining:       "",
+		MaxIDBytes:       0,
+		BlockingPipeline: 0,
+		ConnWriteTimeout: 0,
+		ConnectTimeout:   0,
+		Retry:            false,
 	}
 
 	if counters != nil { // a nil *Counters in the interface would not be a nil Observer
@@ -857,6 +875,22 @@ func TestInitCapsTheProbes(t *testing.T) {
 		srv,
 		&valkeysegment.Options{
 			Segments: segs, Timeout: callTimeout, MissingKey: valkeysegment.MissingNotMember, Atomic: new(false),
+			Observer: nil,
+			Logger:   nil,
+			Tracing: tracing.Providers{
+				TracerProvider: nil,
+				MeterProvider:  nil,
+				Propagator:     nil,
+			},
+			Now:              nil,
+			Reconnects:       nil,
+			KeyPrefix:        "",
+			Pipelining:       "",
+			MaxIDBytes:       0,
+			BlockingPipeline: 0,
+			ConnWriteTimeout: 0,
+			ConnectTimeout:   0,
+			Retry:            false,
 		},
 	)
 
@@ -890,7 +924,11 @@ func TestNewAndDial(t *testing.T) {
 
 	_, err = valkeysegment.Dial(
 		srv.clientOption(),
-		&valkeysegment.Options{MissingKey: valkeysegment.MissingUnknown, Timeout: -1},
+		&valkeysegment.Options{MissingKey: valkeysegment.MissingUnknown, Timeout: -1, Segments: nil, Observer: nil, Atomic: nil, Logger: nil, Tracing: tracing.Providers{
+			TracerProvider: nil,
+			MeterProvider:  nil,
+			Propagator:     nil,
+		}, Now: nil, Reconnects: nil, KeyPrefix: "", Pipelining: "", MaxIDBytes: 0, BlockingPipeline: 0, ConnWriteTimeout: 0, ConnectTimeout: 0, Retry: false},
 	)
 	require.ErrorIs(t, err, valkeysegment.ErrInvalidOptions)
 
@@ -913,7 +951,11 @@ func TestNewAndDial(t *testing.T) {
 func TestOptionsValidation(t *testing.T) {
 	t.Parallel()
 
-	prov, validErr := valkeysegment.New(&fakeClient{}, &valkeysegment.Options{MissingKey: valkeysegment.MissingUnknown})
+	prov, validErr := valkeysegment.New(&fakeClient{}, &valkeysegment.Options{MissingKey: valkeysegment.MissingUnknown, Segments: nil, Observer: nil, Atomic: nil, Logger: nil, Tracing: tracing.Providers{
+		TracerProvider: nil,
+		MeterProvider:  nil,
+		Propagator:     nil,
+	}, Now: nil, Reconnects: nil, KeyPrefix: "", Pipelining: "", MaxIDBytes: 0, Timeout: 0, BlockingPipeline: 0, ConnWriteTimeout: 0, ConnectTimeout: 0, Retry: false})
 	require.NoError(t, validErr)
 	assert.NotNil(t, prov)
 
@@ -923,25 +965,57 @@ func TestOptionsValidation(t *testing.T) {
 		wantErr string
 	}{
 		{
-			name:    "negative timeout",
-			opts:    &valkeysegment.Options{MissingKey: valkeysegment.MissingUnknown, Timeout: -1},
+			name: "negative timeout",
+			opts: &valkeysegment.Options{MissingKey: valkeysegment.MissingUnknown, Timeout: -1, Segments: nil, Observer: nil, Atomic: nil, Logger: nil, Tracing: tracing.Providers{
+				TracerProvider: nil,
+				MeterProvider:  nil,
+				Propagator:     nil,
+			}, Now: nil, Reconnects: nil, KeyPrefix: "", Pipelining: "", MaxIDBytes: 0, BlockingPipeline: 0, ConnWriteTimeout: 0, ConnectTimeout: 0, Retry: false},
 			wantErr: "valkey segment: invalid options: timeout is negative",
 		},
 		{
-			name:    "negative max id",
-			opts:    &valkeysegment.Options{MissingKey: valkeysegment.MissingUnknown, MaxIDBytes: -1},
+			name: "negative max id",
+			opts: &valkeysegment.Options{MissingKey: valkeysegment.MissingUnknown, MaxIDBytes: -1, Segments: nil, Observer: nil, Atomic: nil, Logger: nil, Tracing: tracing.Providers{
+				TracerProvider: nil,
+				MeterProvider:  nil,
+				Propagator:     nil,
+			}, Now: nil, Reconnects: nil, KeyPrefix: "", Pipelining: "", Timeout: 0, BlockingPipeline: 0, ConnWriteTimeout: 0, ConnectTimeout: 0, Retry: false},
 			wantErr: "valkey segment: invalid options: max id bytes is negative",
 		},
 		{
-			name:    "bad missing key",
-			opts:    &valkeysegment.Options{MissingKey: "x"},
+			name: "bad missing key",
+			opts: &valkeysegment.Options{MissingKey: "x", Segments: nil, Observer: nil, Atomic: nil, Logger: nil, Tracing: tracing.Providers{
+				TracerProvider: nil,
+				MeterProvider:  nil,
+				Propagator:     nil,
+			}, Now: nil, Reconnects: nil, KeyPrefix: "", Pipelining: "", MaxIDBytes: 0, Timeout: 0, BlockingPipeline: 0, ConnWriteTimeout: 0, ConnectTimeout: 0, Retry: false},
 			wantErr: `valkey segment: invalid options: missing key must be unknown or notMember, got "x"`,
 		},
 		{
 			name: "bad missing key of a segment",
 			opts: &valkeysegment.Options{Segments: map[string]valkeysegment.SegmentOptions{
 				"a": {MissingKey: "x"},
-			}},
+			},
+				Observer: nil,
+				Atomic:   nil,
+				Logger:   nil,
+				Tracing: tracing.Providers{
+					TracerProvider: nil,
+					MeterProvider:  nil,
+					Propagator:     nil,
+				},
+				Now:              nil,
+				Reconnects:       nil,
+				KeyPrefix:        "",
+				MissingKey:       "",
+				Pipelining:       "",
+				MaxIDBytes:       0,
+				Timeout:          0,
+				BlockingPipeline: 0,
+				ConnWriteTimeout: 0,
+				ConnectTimeout:   0,
+				Retry:            false,
+			},
 			wantErr: `valkey segment: invalid options: "a": missing key must be unknown or notMember, got "x"`,
 		},
 		{
@@ -949,6 +1023,24 @@ func TestOptionsValidation(t *testing.T) {
 			opts: &valkeysegment.Options{
 				MissingKey: valkeysegment.MissingUnknown,
 				Segments:   map[string]valkeysegment.SegmentOptions{"a b": {}},
+				Observer:   nil,
+				Atomic:     nil,
+				Logger:     nil,
+				Tracing: tracing.Providers{
+					TracerProvider: nil,
+					MeterProvider:  nil,
+					Propagator:     nil,
+				},
+				Now:              nil,
+				Reconnects:       nil,
+				KeyPrefix:        "",
+				Pipelining:       "",
+				MaxIDBytes:       0,
+				Timeout:          0,
+				BlockingPipeline: 0,
+				ConnWriteTimeout: 0,
+				ConnectTimeout:   0,
+				Retry:            false,
 			},
 			wantErr: `valkey segment: invalid options: invalid segment name: "a b"`,
 		},
@@ -957,6 +1049,24 @@ func TestOptionsValidation(t *testing.T) {
 			opts: &valkeysegment.Options{
 				MissingKey: valkeysegment.MissingUnknown,
 				Segments:   map[string]valkeysegment.SegmentOptions{"a": {Layout: "x"}},
+				Observer:   nil,
+				Atomic:     nil,
+				Logger:     nil,
+				Tracing: tracing.Providers{
+					TracerProvider: nil,
+					MeterProvider:  nil,
+					Propagator:     nil,
+				},
+				Now:              nil,
+				Reconnects:       nil,
+				KeyPrefix:        "",
+				Pipelining:       "",
+				MaxIDBytes:       0,
+				Timeout:          0,
+				BlockingPipeline: 0,
+				ConnWriteTimeout: 0,
+				ConnectTimeout:   0,
+				Retry:            false,
 			},
 			wantErr: `valkey segment: invalid options: "a": layout must be set or keys, got "x"`,
 		},
@@ -1007,13 +1117,21 @@ func TestDialValidatesTheClientSettingsAndNewIgnoresThem(t *testing.T) {
 		opts    valkeysegment.Options
 	}{
 		{
-			name:    "bad pipelining",
-			opts:    valkeysegment.Options{MissingKey: valkeysegment.MissingUnknown, Pipelining: "off"},
+			name: "bad pipelining",
+			opts: valkeysegment.Options{MissingKey: valkeysegment.MissingUnknown, Pipelining: "off", Segments: nil, Observer: nil, Atomic: nil, Logger: nil, Tracing: tracing.Providers{
+				TracerProvider: nil,
+				MeterProvider:  nil,
+				Propagator:     nil,
+			}, Now: nil, Reconnects: nil, KeyPrefix: "", MaxIDBytes: 0, Timeout: 0, BlockingPipeline: 0, ConnWriteTimeout: 0, ConnectTimeout: 0, Retry: false},
 			wantErr: `valkey segment: invalid options: pipelining must be always or auto, got "off"`,
 		},
 		{
-			name:    "negative blocking pipeline",
-			opts:    valkeysegment.Options{MissingKey: valkeysegment.MissingUnknown, BlockingPipeline: -1},
+			name: "negative blocking pipeline",
+			opts: valkeysegment.Options{MissingKey: valkeysegment.MissingUnknown, BlockingPipeline: -1, Segments: nil, Observer: nil, Atomic: nil, Logger: nil, Tracing: tracing.Providers{
+				TracerProvider: nil,
+				MeterProvider:  nil,
+				Propagator:     nil,
+			}, Now: nil, Reconnects: nil, KeyPrefix: "", Pipelining: "", MaxIDBytes: 0, Timeout: 0, ConnWriteTimeout: 0, ConnectTimeout: 0, Retry: false},
 			wantErr: "valkey segment: invalid options: blocking pipeline is negative",
 		},
 	}
@@ -1189,19 +1307,35 @@ func TestClientOption(t *testing.T) {
 			name: "defaults are safe", wantAlways: true, wantDisableRetry: true, wantBlockingPipeline: math.MaxInt,
 		},
 		{
-			name: "always", opts: valkeysegment.Options{Pipelining: valkeysegment.PipeliningAlways},
+			name: "always", opts: valkeysegment.Options{Pipelining: valkeysegment.PipeliningAlways, Segments: nil, Observer: nil, Atomic: nil, Logger: nil, Tracing: tracing.Providers{
+				TracerProvider: nil,
+				MeterProvider:  nil,
+				Propagator:     nil,
+			}, Now: nil, Reconnects: nil, KeyPrefix: "", MissingKey: "", MaxIDBytes: 0, Timeout: 0, BlockingPipeline: 0, ConnWriteTimeout: 0, ConnectTimeout: 0, Retry: false},
 			wantAlways: true, wantDisableRetry: true, wantBlockingPipeline: math.MaxInt,
 		},
 		{
-			name: "auto is the library default", opts: valkeysegment.Options{Pipelining: valkeysegment.PipeliningAuto},
+			name: "auto is the library default", opts: valkeysegment.Options{Pipelining: valkeysegment.PipeliningAuto, Segments: nil, Observer: nil, Atomic: nil, Logger: nil, Tracing: tracing.Providers{
+				TracerProvider: nil,
+				MeterProvider:  nil,
+				Propagator:     nil,
+			}, Now: nil, Reconnects: nil, KeyPrefix: "", MissingKey: "", MaxIDBytes: 0, Timeout: 0, BlockingPipeline: 0, ConnWriteTimeout: 0, ConnectTimeout: 0, Retry: false},
 			wantDisableRetry: true, wantBlockingPipeline: math.MaxInt,
 		},
 		{
-			name: "retry", opts: valkeysegment.Options{Retry: true}, wantAlways: true,
+			name: "retry", opts: valkeysegment.Options{Retry: true, Segments: nil, Observer: nil, Atomic: nil, Logger: nil, Tracing: tracing.Providers{
+				TracerProvider: nil,
+				MeterProvider:  nil,
+				Propagator:     nil,
+			}, Now: nil, Reconnects: nil, KeyPrefix: "", MissingKey: "", Pipelining: "", MaxIDBytes: 0, Timeout: 0, BlockingPipeline: 0, ConnWriteTimeout: 0, ConnectTimeout: 0}, wantAlways: true,
 			wantBlockingPipeline: math.MaxInt,
 		},
 		{
-			name: "blocking pipeline threshold", opts: valkeysegment.Options{BlockingPipeline: 500},
+			name: "blocking pipeline threshold", opts: valkeysegment.Options{BlockingPipeline: 500, Segments: nil, Observer: nil, Atomic: nil, Logger: nil, Tracing: tracing.Providers{
+				TracerProvider: nil,
+				MeterProvider:  nil,
+				Propagator:     nil,
+			}, Now: nil, Reconnects: nil, KeyPrefix: "", MissingKey: "", Pipelining: "", MaxIDBytes: 0, Timeout: 0, ConnWriteTimeout: 0, ConnectTimeout: 0, Retry: false},
 			wantAlways: true, wantDisableRetry: true, wantBlockingPipeline: 500,
 		},
 		{
@@ -1330,6 +1464,22 @@ func stubFixture(
 			Segments:   segs,
 			Pipelining: mode,
 			Timeout:    conformTimeout,
+			Observer:   nil,
+			Atomic:     nil,
+			Logger:     nil,
+			Tracing: tracing.Providers{
+				TracerProvider: nil,
+				MeterProvider:  nil,
+				Propagator:     nil,
+			},
+			Now:              nil,
+			Reconnects:       nil,
+			KeyPrefix:        "",
+			MaxIDBytes:       0,
+			BlockingPipeline: 0,
+			ConnWriteTimeout: 0,
+			ConnectTimeout:   0,
+			Retry:            false,
 		},
 	)
 	if err != nil {

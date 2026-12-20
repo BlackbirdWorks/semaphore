@@ -3,6 +3,7 @@ package valkeysegment_test
 import (
 	"context"
 	"crypto/tls"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"math"
 	"net"
 	"strconv"
@@ -87,6 +88,23 @@ func FuzzProvider_Init_ClusterSlotsReply(f *testing.F) {
 			&valkeysegment.Options{
 				Timeout: 5 * time.Second, Segments: map[string]valkeysegment.SegmentOptions{"a": {Key: "seg:{a}"}},
 				MissingKey: valkeysegment.MissingUnknown,
+				Observer:   nil,
+				Atomic:     nil,
+				Logger:     nil,
+				Tracing: tracing.Providers{
+					TracerProvider: nil,
+					MeterProvider:  nil,
+					Propagator:     nil,
+				},
+				Now:              nil,
+				Reconnects:       nil,
+				KeyPrefix:        "",
+				Pipelining:       "",
+				MaxIDBytes:       0,
+				BlockingPipeline: 0,
+				ConnWriteTimeout: 0,
+				ConnectTimeout:   0,
+				Retry:            false,
 			},
 		)
 		require.NoError(t, err)
