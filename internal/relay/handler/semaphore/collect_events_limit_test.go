@@ -1,6 +1,8 @@
 package semaphore_test
 
 import (
+	"encoding/json/jsontext"
+	jsonv2 "encoding/json/v2"
 	"net/http"
 	"slices"
 	"strings"
@@ -65,6 +67,8 @@ type collectLimitRow struct {
 	wantAccepted int
 	wantDropped  int
 	public       bool
+	// wantSyntactic and wantSemantic say that errors.As finds the error type of the JSON library in the error.
+	wantSyntactic, wantSemantic bool
 	// wantExact says that wantMessage is the whole message, not its start.
 	wantExact bool
 	// recorded says that the row is a recorded body: only wantResult is checked.
@@ -211,6 +215,7 @@ func TestCollectEvalData_Handle(t *testing.T) {
 			wantMessage: invalidInput,
 			wantDebug: debugPrefix +
 				`jsontext: invalid character '}' at start of value within "/events/0" after offset 11`,
+			wantSyntactic: true,
 		},
 		{
 			name:      "a syntax fault in an event keeps the text of the decoder",
@@ -223,6 +228,22 @@ func TestCollectEvalData_Handle(t *testing.T) {
 			maxEvents: 3, body: `{"events":[{"kind":"feature","value":tru}]}`, wantCode: http.StatusBadRequest,
 			wantExact: true, wantMessage: invalidInput, wantDebug: debugPrefix +
 				`jsontext: invalid character '}' in literal true (expecting 'e') within "/events/0/value" after offset 40`,
+		},
+		{
+			// the refusal of an element names the element and keeps the wording of the library
+			name:      "a number as an event names the event and the type",
+			maxEvents: 3, wantSemantic: true, body: `{"events":[5]}`, wantCode: http.StatusBadRequest, wantExact: true,
+			wantMessage: invalidInput, wantDebug: debugPrefix +
+				`json: cannot unmarshal into Go semaphore.Events within "/events": event 0: ` +
+				`json: cannot unmarshal JSON number into Go semaphore.eventObject within "/events/0"`,
+		},
+		{
+			name:      "a number out of range in an event names the event and the type",
+			maxEvents: 3, wantSemantic: true, body: `{"events":[{"value":{"a":1e999}}]}`,
+			wantCode: http.StatusBadRequest, wantExact: true,
+			wantMessage: invalidInput, wantDebug: debugPrefix +
+				`json: cannot unmarshal into Go semaphore.Events within "/events/0/value": event 0: ` +
+				`json: cannot unmarshal JSON number 1e999 into Go float64 within "/events/0/value/a": value out of range`,
 		},
 		{
 			name: "the public flag set takes the limit", maxEvents: 3, public: true,
@@ -273,19 +294,7 @@ func TestCollectEvalData_Handle(t *testing.T) {
 				require.ErrorAs(t, err, &httpErr)
 				assert.Equal(t, tt.wantCode, httpErr.Code)
 
-				// encoding/json/v2 words an error with "cannot" or "unable to", chosen at random for each process
-				message := strings.ReplaceAll(httpErr.Message, "json: unable to ", "json: cannot ")
-
-				if tt.wantExact {
-					assert.Equal(t, tt.wantMessage, message)
-				} else {
-					assert.True(t, strings.HasPrefix(message, tt.wantMessage), message)
-				}
-
-				if tt.wantDebug != "" {
-					debug := strings.ReplaceAll(helper.ErrorText(err, true), "json: unable to ", "json: cannot ")
-					assert.Equal(t, tt.wantDebug, debug)
-				}
+				assertCollectRefusal(t, &tt, err, httpErr.Message)
 
 				return
 			}
@@ -293,6 +302,38 @@ func TestCollectEvalData_Handle(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantIngested, out.Body.IngestedContentCount)
 		})
+	}
+}
+
+// assertCollectRefusal checks the message of a refusal of the collector, the text it carries at the debug level, and
+// the error types of the JSON library that the lookup of an error by type finds in it.
+func assertCollectRefusal(t *testing.T, tt *collectLimitRow, err error, httpMessage string) {
+	t.Helper()
+
+	// encoding/json/v2 words an error with "cannot" or "unable to", chosen at random for each process
+	message := strings.ReplaceAll(httpMessage, "json: unable to ", "json: cannot ")
+
+	if tt.wantExact {
+		assert.Equal(t, tt.wantMessage, message)
+	} else {
+		assert.True(t, strings.HasPrefix(message, tt.wantMessage), message)
+	}
+
+	var syntactic *jsontext.SyntacticError
+
+	if tt.wantSyntactic {
+		require.ErrorAs(t, err, &syntactic)
+	}
+
+	var semantic *jsonv2.SemanticError
+
+	if tt.wantSemantic {
+		require.ErrorAs(t, err, &semantic)
+	}
+
+	if tt.wantDebug != "" {
+		debug := strings.ReplaceAll(helper.ErrorText(err, true), "json: unable to ", "json: cannot ")
+		assert.Equal(t, tt.wantDebug, debug)
 	}
 }
 

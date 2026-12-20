@@ -106,7 +106,8 @@ func (b *Events) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 				return decodeFailure(eventErr)
 			}
 
-			return fmt.Errorf("event %d: %w", len(items), eventErr)
+			// the cause is wrapped: the decode error of the element is not the one of the whole body
+			return fmt.Errorf("event %d: %w", len(items), decodeCause(eventErr))
 		}
 
 		// the list doubles: the count is not known before the array is read, and append grows a long list by a fourth
@@ -138,6 +139,15 @@ type decodeError struct {
 func (e *decodeError) Error() string { return e.cause.Error() }
 
 func (e *decodeError) Unwrap() error { return e.cause }
+
+// decodeCause returns the error of the decoder inside a decode error, and err itself otherwise.
+func decodeCause(err error) error {
+	if failure, ok := errors.AsType[*decodeError](err); ok {
+		return failure.cause
+	}
+
+	return err
+}
 
 // decodeFailure returns the decode error of err, or nil when err is nil.
 func decodeFailure(err error) error {

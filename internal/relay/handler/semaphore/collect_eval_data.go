@@ -77,8 +77,9 @@ type CollectEvalDataOutput struct {
 }
 
 // bindFailure is the error of a body that cannot be bound. The text of the answer is the one of the decoder: the
-// library words an error of its own types as it is, and puts the Go type and the path before the others, so a decode
-// error gives the error of the decoder back.
+// library words an error of its own types as it is, and puts the Go type and the path before the others. A decode error
+// that the body itself returns (a syntax fault) gives the error of the decoder back, without that wording; one that the
+// element loop wrapped keeps the whole text.
 func bindFailure(bindErr error) error {
 	if failure, ok := errors.AsType[*decodeError](bindErr); ok {
 		bindErr = helper.WrapHTTPError(http.StatusBadRequest, failure.cause)
