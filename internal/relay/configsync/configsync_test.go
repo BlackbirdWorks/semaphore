@@ -675,12 +675,12 @@ func TestGateNoSecondCheckWhenARequestJoinsWhileRunStarts(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name    string
-		gates   int
-		callers int
+		name string
 		// sets are the flag sets of the requests: the request claiming before Run asks for the first, the others take
 		// them in turn
-		sets []string
+		sets    []string
+		gates   int
+		callers int
 		// wantGatesOffCount is how many gates ran a number of checks of a flag set other than one: under a frozen
 		// clock no slot is free again after the first check, and every flag set that asked has its one check
 		wantGatesOffCount int
@@ -729,9 +729,11 @@ func TestGateNoSecondCheckWhenARequestJoinsWhileRunStarts(t *testing.T) {
 const gateRounds = 16
 
 // oneGateRound runs one gate with a request that claims before Run starts and callers that join while it starts. It
-// adds to off when the gate ran no check or a second check of a flag set, and reports false when a request timed out before every request had
-// decided (the round says nothing and is run again).
-func oneGateRound(ctx context.Context, t *testing.T, clk *manualClock, sets []string, callers int, off *atomic.Int64) bool {
+// adds to off when the gate ran no check or a second check of a flag set, and reports false when a request timed out
+// before every request had decided (the round says nothing and is run again).
+func oneGateRound(
+	ctx context.Context, t *testing.T, clk *manualClock, sets []string, callers int, off *atomic.Int64,
+) bool {
 	t.Helper()
 
 	var (
@@ -824,7 +826,7 @@ type setRefresher struct {
 	mu    sync.Mutex
 }
 
-func (r *setRefresher) Refresh(context.Context) (service.RefreshOutcome, error) {
+func (*setRefresher) Refresh(context.Context) (service.RefreshOutcome, error) {
 	return service.RefreshOutcome{}, nil
 }
 
