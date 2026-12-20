@@ -80,7 +80,7 @@ func (w *reproWorld) advanceTo(at time.Time) { w.table.Advance(at.Sub(w.table.No
 func (w *reproWorld) fold(t *testing.T) {
 	t.Helper()
 
-	_, err := w.east.RollUp(t.Context(), &dynamodbrollup.RollUpOptions{
+	_, err := w.east.RollUp(t.Context(), &store.RollUpOptions{
 		From: rollHour(), Until: rollEnd(), FlagSets: []string{rollSet}, Kinds: []store.Granularity{store.Hour},
 	})
 	require.NoError(t, err)
@@ -288,16 +288,16 @@ func TestRoller_Markers_RepeatedBucketsKeepEveryPosition(t *testing.T) {
 	require.NoError(t, err)
 
 	// 101 distinct buckets (two requests of at most 100 keys), the folded one is the 101st; a 102nd position repeats it
-	refs := make([]dynamodbrollup.BucketRef, 102)
+	refs := make([]store.BucketRef, 102)
 	for i := range 100 {
-		refs[i] = dynamodbrollup.BucketRef{
+		refs[i] = store.BucketRef{
 			FlagSet: rollSet,
 			Kind:    store.Hour,
 			Start:   rollHour().Add(-time.Duration(i+1) * time.Hour),
 		}
 	}
 
-	refs[100] = dynamodbrollup.BucketRef{FlagSet: rollSet, Kind: store.Hour, Start: rollHour()}
+	refs[100] = store.BucketRef{FlagSet: rollSet, Kind: store.Hour, Start: rollHour()}
 	refs[101] = refs[100]
 
 	got, err := roller.Markers(t.Context(), refs)
@@ -322,5 +322,5 @@ func TestRoller_RollUp_FromInsideABucketLeavesItOut(t *testing.T) {
 
 	report, err := w.roller(t, w.client).RollUp(t.Context(), opts)
 	require.NoError(t, err)
-	assert.Equal(t, dynamodbrollup.RollUpReport{BucketsWaiting: 1}, report, "only the next hour, which is young")
+	assert.Equal(t, store.RollUpReport{BucketsWaiting: 1}, report, "only the next hour, which is young")
 }

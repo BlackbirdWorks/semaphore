@@ -216,7 +216,7 @@ func (w *propWorld) fold(t *testing.T, region string) {
 
 	before := w.stored(region)
 
-	_, err := w.rolls[region].RollUp(t.Context(), &dynamodbrollup.RollUpOptions{
+	_, err := w.rolls[region].RollUp(t.Context(), &store.RollUpOptions{
 		From: rollHour(), Until: rollEnd(), FlagSets: []string{rollSet}, Kinds: []store.Granularity{store.Hour},
 	})
 	require.NoError(t, err)

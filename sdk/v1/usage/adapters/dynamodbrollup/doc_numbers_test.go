@@ -13,12 +13,18 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/usagekit/dynamoschema"
 )
 
-// TestDocs_numbers: every number that a comment of rollup.go states is the value of the constant behind it.
+// TestDocs_numbers: every number that a comment of rollup.go (or of the types it moved to package store) states is the value of the constant behind it.
 func TestDocs_numbers(t *testing.T) {
 	t.Parallel()
 
-	raw, err := os.ReadFile("rollup.go")
-	require.NoError(t, err)
+	var raw []byte
+
+	for _, path := range []string{"rollup.go", "../../store/rollup.go"} {
+		file, err := os.ReadFile(path)
+		require.NoError(t, err)
+
+		raw = append(raw, file...)
+	}
 
 	src := strings.Join(strings.Fields(strings.ReplaceAll(string(raw), "//", " ")), " ")
 
