@@ -43,6 +43,14 @@ partition. The value is the JSON of the event:
 {"kind":"feature","userKey":"u1","creationDate":1617970547,"key":"new-checkout","variation":"enabled","value":true,"default":false,"version":"","source":"SERVER"}
 ```
 
+With `eventType: usage` the exporter sends one record for each flag used in a window, in the same way. The record has the fields `kind`, `flagSet`, `key`, `count`, `lastUsed`, `windowStart`, `windowEnd` and `creationDate` (the end of the window in unix seconds):
+
+```json
+{"kind":"usage","flagSet":"default","key":"new-checkout","count":42,"lastUsed":"2026-12-09T10:00:42.017Z","windowStart":"2026-12-09T10:00:00.000Z","windowEnd":"2026-12-09T10:01:00.000Z","creationDate":1780999260}
+```
+
+A usage record has no user. Its message key is the name of the flag set.
+
 ## Options
 
 | Key | Type | Default | Meaning |

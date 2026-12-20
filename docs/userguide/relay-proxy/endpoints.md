@@ -63,6 +63,15 @@ A web page of any origin can call the main listener (no cookies are granted). A 
 in `If-None-Match` to get a `304` from a bulk evaluation) and `Retry-After` (on a stream the replica refuses with `503`)
 besides the headers every browser can read.
 
+## Event collector
+
+`POST /v1/data/collector` takes the events that a client or an SDK sends. The relay keeps an evaluation event only when
+its flag is one of the flags of the flag set of the caller (the flag set of its API key, or the public flag set when it
+sends none). It drops the other evaluation events, counts them in `semaphore_events_dropped_total{reason="not_public"}`,
+and does not count them in `ingestedContentCount` of the answer. The answer is the same whether the flag exists in
+another flag set or not. A tracking event has no flag key and is kept. The limits `server.collector.maxBodySize` and
+`server.collector.maxEvents` apply, see [bootstrap settings](bootstrap-config.md).
+
 ## Change streams
 
 A client can follow flag changes instead of polling. The key selects the flag set, so open one connection for each
