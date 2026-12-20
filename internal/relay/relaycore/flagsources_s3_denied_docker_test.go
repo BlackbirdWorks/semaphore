@@ -151,5 +151,5 @@ func TestE2E_FlagSourceS3DeniedNeverAcceptedFailsTheStart(t *testing.T) {
 	gopherstack.AssertNoCredentialIn(t, runErr.Error(), "the start error", accessKey, secretKey)
 	assert.NotZero(t, logs.Len(), "the core logged nothing: the check would pass for nothing")
 	gopherstack.AssertNoCredentialIn(t, logs.Dump(), "the log", accessKey, secretKey)
-	assert.Equal(t, http.StatusServiceUnavailable, answersOf(harness).ready, "the ready probe is never 200")
+	assert.Equal(t, want, answersOf(harness), "after the start failed: the ready probe is never 200")
 }

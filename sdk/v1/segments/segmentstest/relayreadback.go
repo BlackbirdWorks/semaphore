@@ -20,6 +20,8 @@ type RelayReadBack struct {
 	layout   segments.Layout
 }
 
+var errUnanswered = errors.New("the store gave no answer")
+
 var _ ReadBack = (*RelayReadBack)(nil)
 
 // NewRelayReadBack returns the relay-side reader of the segment name. members is the Members method of the provider
@@ -46,7 +48,13 @@ func (r *RelayReadBack) Contains(ctx context.Context, ids ...string) ([]bool, er
 	}
 
 	out := make([]bool, len(ids))
+
 	for i := range lookups {
+		// a lookup that the store did not answer is not "not a member": a read-back must not take it for one
+		if lookups[i].State == segment.Unknown && !lookups[i].Absent {
+			return nil, fmt.Errorf("contains: the lookup of %q has no answer: %w", ids[i], errUnanswered)
+		}
+
 		out[i] = lookups[i].State == segment.Member
 	}
 

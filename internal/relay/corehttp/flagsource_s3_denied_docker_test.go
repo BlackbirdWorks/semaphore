@@ -4,8 +4,11 @@ package corehttp_test
 
 import (
 	"log/slog"
+	"maps"
 	"net/http"
+	"slices"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -21,6 +24,71 @@ const (
 	deniedSetFile = "name: remote\napiKeys: [" + deniedKey + "]\nflags:\n  - {key: flags/remote.yaml}\n"
 	deniedFlagDoc = deniedFlag + ":\n  variations: {v: 7}\n  defaultRule: {variation: v}\n"
 )
+
+// awaitHealthySetServed waits, within the wait bound, until /info lists the flag set of the healthy source: the failed
+// read of the refused source can be in the status before the healthy source has handed over its flag set.
+func awaitHealthySetServed(t *testing.T, rig *v2) {
+	t.Helper()
+
+	deadline := time.After(waitBound)
+
+	for {
+		if slices.Contains(slices.Collect(maps.Keys(configInfoOf(t, rig.opsURL).Flagsets)), setName) {
+			return
+		}
+
+		select {
+		case <-time.After(poll):
+		case <-deadline:
+			require.FailNow(t, "the flag set of the healthy source is not served")
+		case <-t.Context().Done():
+			require.FailNow(t, "the test ended before the healthy flag set was served")
+		}
+	}
+}
+
+// readyAfterRefusal reports whether the refused source has loaded and the relay is ready.
+func readyAfterRefusal(t *testing.T, rig *v2) bool {
+	t.Helper()
+
+	data := rig.core.Status().FlagSources.Data
+	if len(data.Incomplete) != 0 || len(data.Unread) != 0 || data.PassesSeen < data.Passes ||
+		rig.core.Status().Source.Runtime.Generation < 2 {
+		return false
+	}
+
+	status, _, _ := do(t, http.MethodGet, rig.url+"/readyz", "", nil)
+
+	return status == http.StatusOK
+}
+
+// tickUntilRecovered sends ticks until the refused source has loaded, within the wait bound. Two sources, two loops,
+// one shared release channel that names no lane: the healthy lane can take a tick that the refused lane needs, so a
+// fixed number of ticks is not enough. Each tick waits for the round it started to end, so the scheduler never holds
+// more entries than a loop can hand over.
+func tickUntilRecovered(t *testing.T, rig *v2) {
+	t.Helper()
+
+	deadline := time.After(waitBound)
+
+	for !readyAfterRefusal(t, rig) {
+		select {
+		case rig.sched.release <- struct{}{}:
+		case <-deadline:
+			require.FailNow(t, "the pass after the refusal ended did not load the flag set")
+		case <-t.Context().Done():
+			require.FailNow(t, "the test ended before the flag set was loaded")
+		}
+
+		select {
+		case <-rig.sched.entered:
+		case <-deadline:
+			require.FailNow(t, "the pass after the refusal ended did not load the flag set")
+		case <-t.Context().Done():
+			require.FailNow(t, "the test ended before the flag set was loaded")
+		}
+	}
+}
 
 // evalDenied evaluates the flag of the set on the S3 source with the key of that set.
 func evalDenied(t *testing.T, rig *v2) int {
@@ -73,6 +141,8 @@ func TestProbes_S3SourceDeniedFromTheStartThenAccepted(t *testing.T) {
 		return len(rig.core.Status().FlagSources.Data.Unread) > 0
 	}, waitBound, poll, "the failed first read is not in the status")
 
+	awaitHealthySetServed(t, rig)
+
 	rig.wantProbe(t, "/readyz", http.StatusServiceUnavailable, notReady)
 	rig.wantProbe(t, "/startupz", http.StatusOK, `{"ready":true}`)
 	rig.wantProbe(t, "/livez", http.StatusOK, `{"live":true}`)
@@ -94,21 +164,7 @@ func TestProbes_S3SourceDeniedFromTheStartThenAccepted(t *testing.T) {
 
 	wire.Allow()
 
-	// two sources, two loops: a tick for each, then the flag data has handled the passes
-	for range 2 {
-		select {
-		case rig.sched.release <- struct{}{}:
-		case <-t.Context().Done():
-			require.FailNow(t, "a loop of the reader was not waiting for a tick")
-		}
-	}
-
-	require.Eventually(t, func() bool {
-		data := rig.core.Status().FlagSources.Data
-
-		return len(data.Incomplete) == 0 && len(data.Unread) == 0 && data.PassesSeen >= data.Passes &&
-			rig.core.Status().Source.Runtime.Generation >= 2
-	}, waitBound, poll, "the pass after the refusal ended did not load the flag set")
+	tickUntilRecovered(t, rig)
 
 	rig.wantProbe(t, "/readyz", http.StatusOK, bodyServing)
 
