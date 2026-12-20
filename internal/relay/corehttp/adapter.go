@@ -152,7 +152,7 @@ func (a *Adapter) UsageWith(ledger *usage.Ledger) {
 	a.ledger = ledger
 
 	for _, held := range a.table.Load().viewsOf() {
-		held.attachUsage(ledger)
+		held.attachUsage(ledger, nil)
 	}
 }
 
@@ -274,7 +274,7 @@ func (a *Adapter) views(current *flagruntime.Runtime) (map[*flagruntime.FlagSet]
 
 	for _, made := range views {
 		made.attach(a.metrics, before)
-		made.attachUsage(a.ledger)
+		made.attachUsage(a.ledger, before)
 	}
 
 	a.table.Store(&viewTable{rt: current, views: views})
@@ -299,8 +299,11 @@ func (t *viewTable) releaseUnlessIn(next map[*flagruntime.FlagSet]*view) {
 	}
 
 	kept := make(map[*metric.FlagSeries]struct{}, len(next))
+	keptUsage := make(map[*usage.Set]struct{}, len(next))
+
 	for _, held := range next {
 		kept[held.series.Load()] = struct{}{}
+		keptUsage[held.usage.Load()] = struct{}{}
 	}
 
 	for _, old := range t.views {
@@ -308,7 +311,7 @@ func (t *viewTable) releaseUnlessIn(next map[*flagruntime.FlagSet]*view) {
 			old.series.Load().Release()
 		}
 
-		if next[old.set] != old {
+		if _, stays := keptUsage[old.usage.Load()]; !stays {
 			old.usage.Load().Release()
 		}
 	}
@@ -666,10 +669,20 @@ func (v *view) attach(metrics *metric.Metrics, before *viewsByName) {
 }
 
 // attachUsage resolves the usage counters of the flags of the view, once. The counters are the ledger's, shared by
-// every generation of the flag set that holds the flag, so a count survives a reload.
-func (v *view) attachUsage(ledger *usage.Ledger) {
+// every generation of the flag set that holds the flag, so a count survives a reload. A view made for a flag set of the
+// same name as one of the table it replaces, with the same flag names, takes over the set of that view: nothing is
+// retained or released for a reload that did not add or remove a flag.
+func (v *view) attachUsage(ledger *usage.Ledger, before *viewsByName) {
 	if ledger == nil || v.usage.Load() != nil {
 		return
+	}
+
+	if old := before.named(v.set.Name); old != nil {
+		if held := old.usage.Load(); held.HoldsAll(len(v.set.Flags), maps.Keys(v.set.Flags)) {
+			v.usage.Store(held)
+
+			return
+		}
 	}
 
 	v.usage.Store(ledger.Retain(v.set.Name, len(v.set.Flags), maps.Keys(v.set.Flags)))
