@@ -1,6 +1,8 @@
 package flagruntime
 
-import "context"
+import (
+	"context"
+)
 
 // SnapshotChanged tells the engine that a snapshot segment holds another member set than before (a pull brought one in,
 // or the segment went missing): the flag sets that use it are built again from the flags they have and the members held
