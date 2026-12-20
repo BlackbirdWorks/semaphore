@@ -179,6 +179,37 @@ func withTrackEvents(flags map[string]flagdef.Flag) map[string]flagdef.Flag {
 	return out
 }
 
+// withWideNumbers serves, in its refused form, every flag that holds an integer outside the 32-bit range (see
+// [flagdef.InternalFlag.WideNumberRefusal]): a client built for 32 bits reads it wrongly. The map it is given is not
+// changed: a map that holds a changed flag is a copy.
+func withWideNumbers(flags map[string]flagdef.Flag) map[string]flagdef.Flag {
+	var out map[string]flagdef.Flag
+
+	for key, flag := range flags {
+		internal, ok := flag.(*flagdef.InternalFlag)
+		if !ok {
+			continue
+		}
+
+		reason := internal.WideNumberRefusal()
+		if reason == "" {
+			continue
+		}
+
+		if out == nil {
+			out = maps.Clone(flags)
+		}
+
+		out[key] = internal.RefusedInProcess(reason)
+	}
+
+	if out == nil {
+		return flags
+	}
+
+	return out
+}
+
 // withSegments marks the flags that use segments. The map it is given is not changed: a map that holds a marked
 // flag is a copy.
 func withSegments(flags map[string]flagdef.Flag, user service.SegmentUser) map[string]flagdef.Flag {
@@ -310,6 +341,7 @@ func (h *FlagConfigurationAPICtrl) Handle(
 	}
 
 	flags = withTrackEvents(flags)
+	flags = withWideNumbers(flags)
 
 	if user := flagset.Capabilities().Segments; user != nil {
 		flags = withSegments(flags, user)

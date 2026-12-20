@@ -287,6 +287,17 @@ func (f *FlagSet) SegmentKind(flagKey string) flagdef.SegmentKind {
 	return f.uses[flagKey].kind
 }
 
+// WideNumberRefusal returns the reason that a flag is not served to in-process clients for an integer outside the
+// 32-bit range (see [flagdef.InternalFlag.WideNumberRefusal]), empty for a flag that has none. It was made when the
+// flag set was built and does not allocate.
+func (f *FlagSet) WideNumberRefusal(flagKey string) string {
+	if f == nil {
+		return ""
+	}
+
+	return f.uses[flagKey].wide
+}
+
 // usesSegments tells whether the rules of the flag name a segment.
 func (f *FlagSet) usesSegments(flagKey string) bool {
 	names, _ := f.SegmentUse(flagKey)
@@ -294,8 +305,8 @@ func (f *FlagSet) usesSegments(flagKey string) bool {
 	return len(names) > 0
 }
 
-// inProcessRefusedCount is the number of flags of the flag set whose rules use segments: the configuration route
-// serves them disabled to an in-process provider.
+// inProcessRefusedCount is the number of flags of the flag set whose rules use segments or that hold an integer
+// outside the 32-bit range: the configuration route serves them disabled to an in-process provider.
 func (f *FlagSet) inProcessRefusedCount() int {
 	if f == nil {
 		return 0
@@ -304,7 +315,7 @@ func (f *FlagSet) inProcessRefusedCount() int {
 	count := 0
 
 	for _, use := range f.uses {
-		if len(use.names) > 0 {
+		if len(use.names) > 0 || use.wide != "" {
 			count++
 		}
 	}

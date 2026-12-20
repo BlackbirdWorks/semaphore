@@ -227,7 +227,7 @@ func (st *stage) buildSet(spec *setSpec, notes []Problem) *setState {
 		),
 		Segments: segments,
 		flagSigs: sigs,
-		uses:     flagUses(refs, segments),
+		uses:     flagUses(refs, segments, flags),
 		enc:      merged.enc,
 	}
 	fset.dynTerms = dynamicTerms(st.b.svc, flags, fset.uses, segments)

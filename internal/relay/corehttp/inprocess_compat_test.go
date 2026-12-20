@@ -143,7 +143,10 @@ func TestE2E_FlagConfigurationInProcessCompatibility(t *testing.T) {
 		{flag: "scheduled-flag", wantFragments: []string{
 			`"scheduledRollout":[{`, `"date":"2030-04-10T00:00:00Z"`,
 		}},
-		{flag: "large-number-flag", wantFragments: []string{`"big":9007199254740993`}},
+		{
+			flag: "large-number-flag", wantRefused: true,
+			wantReason: flagdef.WideNumberRefusalPrefix + `variation \"big\" is 9007199254740993`,
+		},
 		{flag: "static-segment-flag", wantRefused: true, wantReason: flagdef.SegmentRefusal, wantFragments: []string{
 			betaStaticUse,
 		}},
@@ -220,7 +223,7 @@ func TestE2E_FlagConfigurationInProcessRefusalOFREP(t *testing.T) {
 	assert.NotContains(t, string(body), `semaphore_in_process_refused`)
 
 	assert.Equal(t, 1, strings.Count(logs.all(), "served disabled to in-process providers"))
-	assert.Contains(t, logs.all(), "flags_in_reloaded_flag_sets=5")
+	assert.Contains(t, logs.all(), "flags_in_reloaded_flag_sets=6")
 }
 
 // The tag of the configuration answer follows the refusal: it changes when a flag starts to name a segment and when it

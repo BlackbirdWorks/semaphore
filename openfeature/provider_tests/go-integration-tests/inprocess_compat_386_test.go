@@ -29,51 +29,32 @@ func TestCompat32BitChild(t *testing.T) {
 		name, kind, flag string
 		attrs            map[string]any
 		want             compatAnswer
-		// wide is the relay's own answer of a number that does not fit 32 bits: the Go spec leaves the conversion of
-		// such a float64 to int to the implementation (a wrap with the soft-float toolchain, the "integer indefinite"
-		// -2^31 of the hardware conversion), so the row pins what holds on every toolchain: the 32-bit client answers
-		// a number of 32 bits that is not the relay's answer, with the reason of the relay.
-		wide int64
 	}{
 		// what a 32-bit client sees; the relay's own answer is 2147483647
 		{
 			name: "int max31m1", kind: kindInt, flag: "compat_int_max31m1",
 			want: compatAnswer{Value: int64(math.MaxInt32), Reason: openfeature.StaticReason},
 		},
-		// what a 32-bit client sees; the relay's own answer is 2147483648
-		{
-			name: "int p31 wraps", kind: kindInt, flag: "compat_int_p31",
-			want: compatAnswer{Value: int64(math.MinInt32), Reason: openfeature.StaticReason},
-		},
-		// what a 32-bit client sees; the relay's own answer is 4294967297
-		{
-			name: "int p32p1 wraps", kind: kindInt, flag: "compat_int_p32p1",
-			wide: 1<<32 + 1,
-		},
-		// what a 32-bit client sees; the relay's own answer is 9007199254740992
-		{
-			name: "int p53 wraps", kind: kindInt, flag: "compat_int_p53",
-			wide: 1 << 53,
-		},
+		// the relay's own answer is 2147483648, 4294967297 and 9007199254740992: the route refuses these flags, so the
+		// 32-bit client never reads the number that it would wrap (#784 item 10)
+		{name: "int p31 is refused", kind: kindInt, flag: "compat_int_p31", want: refusedAnswer(kindInt)},
+		{name: "int p32p1 is refused", kind: kindInt, flag: "compat_int_p32p1", want: refusedAnswer(kindInt)},
+		{name: "int p53 is refused", kind: kindInt, flag: "compat_int_p53", want: refusedAnswer(kindInt)},
 		// what a 32-bit client sees; the relay's own answer is 2147483648.5
 		{
 			name: "float p31 agrees", kind: kindFloat, flag: "compat_float_p31",
 			want: compatAnswer{Value: 2147483648.5, Reason: openfeature.StaticReason},
 		},
-		// what a 32-bit client sees; the relay's own answer is 9007199254740992 (the float rounds .5 away)
+		// the relay's own answer is 9007199254740992 (the float rounds .5 away): no fraction is left, the flag is refused
+		{name: "float p53 is refused", kind: kindFloat, flag: "compat_float_p53", want: refusedAnswer(kindFloat)},
+		// the relay's own answer is hit: the literal is outside the 32-bit range, the flag is refused
 		{
-			name: "float p53 agrees", kind: kindFloat, flag: "compat_float_p53",
-			want: compatAnswer{Value: 9007199254740992.0, Reason: openfeature.StaticReason},
+			name: "eq p31 is refused", kind: kindString, flag: "compat_eq_p31",
+			attrs: map[string]any{attrNumber: int64(1) << 31}, want: refusedAnswer(kindString),
 		},
-		// what a 32-bit client sees; the relay's own answer is hit
 		{
-			name: "eq p31 agrees", kind: kindString, flag: "compat_eq_p31", attrs: map[string]any{attrNumber: int64(1) << 31},
-			want: compatAnswer{Value: "hit", Reason: openfeature.TargetingMatchReason},
-		},
-		// what a 32-bit client sees; the relay's own answer is hit
-		{
-			name: "eq p53 agrees", kind: kindString, flag: "compat_eq_p53", attrs: map[string]any{attrNumber: int64(1) << 53},
-			want: compatAnswer{Value: "hit", Reason: openfeature.TargetingMatchReason},
+			name: "eq p53 is refused", kind: kindString, flag: "compat_eq_p53",
+			attrs: map[string]any{attrNumber: int64(1) << 53}, want: refusedAnswer(kindString),
 		},
 		// what a 32-bit client sees; the relay's own answer is hit
 		{
@@ -90,17 +71,6 @@ func TestCompat32BitChild(t *testing.T) {
 			ctx := openfeature.NewEvaluationContext(memberKey, tt.attrs)
 
 			got := answer(t, pair.inProcess, tt.kind, tt.flag, ctx)
-
-			if tt.wide != 0 {
-				assert.Equal(t, openfeature.StaticReason, got.Reason)
-				assert.Empty(t, got.Err)
-				require.IsType(t, int64(0), got.Value)
-				assert.GreaterOrEqual(t, got.Value, int64(math.MinInt32), "a 32-bit number")
-				assert.LessOrEqual(t, got.Value, int64(math.MaxInt32), "a 32-bit number")
-				assert.NotEqual(t, tt.wide, got.Value, "not the relay's answer")
-
-				return
-			}
 
 			assert.Equal(t, tt.want, got)
 		})

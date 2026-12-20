@@ -77,8 +77,12 @@ func (f *FlagSet) encodeConfigMember(key string, flag *flagdef.InternalFlag) ([]
 	shown := flag.WithDefaultTracking()
 
 	names, requires := f.SegmentUse(key)
-	if len(names) > 0 {
+
+	switch wide := f.WideNumberRefusal(key); {
+	case len(names) > 0:
 		shown = flag.ServedRefused(f.SegmentKind(key))
+	case wide != "":
+		shown = flag.WithDefaultTracking().RefusedInProcess(wide)
 	}
 
 	keyJSON, err := jsonv2.Marshal(key, jsonkit.Wire())

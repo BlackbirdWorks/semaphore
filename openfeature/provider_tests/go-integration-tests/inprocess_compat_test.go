@@ -129,3 +129,16 @@ func numberRows() []struct {
 		{tag: "p53", value: 1 << 53},
 	}
 }
+
+// refusedAnswer is what an in-process provider answers for a flag the route refuses: the code default of the kind (see
+// answer) with the reason DISABLED.
+func refusedAnswer(kind string) compatAnswer {
+	switch kind {
+	case kindInt:
+		return compatAnswer{Value: int64(-7), Reason: refusedReason}
+	case kindFloat:
+		return compatAnswer{Value: -7.5, Reason: refusedReason}
+	default:
+		return compatAnswer{Value: codeDefault, Reason: refusedReason}
+	}
+}
