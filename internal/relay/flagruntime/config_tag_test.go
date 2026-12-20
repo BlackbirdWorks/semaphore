@@ -14,7 +14,6 @@ import (
 
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
-	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -347,7 +346,7 @@ func servedMembers(tb testing.TB, set *flagruntime.FlagSet, key string, names []
 
 	expected := set.Flags[key]
 	if len(names) > 0 {
-		expected = expected.RefusedInProcess(flagdef.SegmentRefusal)
+		expected = expected.RefusedInProcess(set.SegmentKind(key).Refusal())
 	}
 
 	want, err := jsonv2.Marshal(expected, jsonkit.Wire())

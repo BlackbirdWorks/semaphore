@@ -50,8 +50,8 @@ const SnapshotSegmentRefusal = "the flag uses a snapshot segment, which an in-pr
 	"evaluate it on the relay"
 
 // LookupSegmentRefusal is the reason of a flag whose rules use a lookup segment.
-const LookupSegmentRefusal = "the flag uses a lookup segment: lookup segments need remote evaluation, an in-process " +
-	"provider cannot ask the store; evaluate it on the relay"
+const LookupSegmentRefusal = "the flag uses a lookup segment, which needs remote evaluation (an in-process " +
+	"provider cannot ask the store); evaluate it on the relay"
 
 // Refusal returns the reason of a flag that uses segments of this kind.
 func (k SegmentKind) Refusal() string {

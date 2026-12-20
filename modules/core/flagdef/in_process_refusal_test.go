@@ -68,8 +68,8 @@ func TestInternalFlag_ServedRefused(t *testing.T) {
 		},
 		{
 			name: "a lookup segment", kind: flagdef.SegmentKindLookup,
-			wantReason: "the flag uses a lookup segment: lookup segments need remote evaluation, an in-process " +
-				"provider cannot ask the store; evaluate it on the relay",
+			wantReason: "the flag uses a lookup segment, which needs remote evaluation (an in-process " +
+				"provider cannot ask the store); evaluate it on the relay",
 		},
 	}
 

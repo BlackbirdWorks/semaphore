@@ -12,8 +12,9 @@ observability:
   logging: {level: info, format: json}
 connections:
   control: {type: file, path: @DIR@/store}
-  # nothing listens here: the dynamic segments of the go-compat flag set never reach a store, which is all that the
-  # in-process rows need (the flags that name them are refused whatever the store holds)
+  # nothing listens here: the store is unreachable, so the remote answer for the dynamic segments of the go-compat flag
+  # set follows their onError (non-member) and the in-process rows see the refusal, which does not depend on the store.
+  # A member answered by a real store is pinned at route level (internal/relay/corehttp)
   audiences: {type: redis, addresses: ["127.0.0.1:1"]}
 flagSets:
   sources:

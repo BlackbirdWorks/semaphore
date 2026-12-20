@@ -166,15 +166,17 @@ func testCompatAgreesWithRemote(t *testing.T, env extrasEnv) {
 	)
 
 	// A flag that names a dynamic segment (a snapshot or a lookup segment: its members live in a store). The relay of
-	// this suite has no store behind the connection (nothing listens at its address, no container is needed), so the
-	// remote path cannot tell a member: it answers every key as a non-member (the default of onError). That is what
-	// these rows record next to the answer of the in-process provider, which is the refusal for every key. The
-	// refusal of the route is the same whatever the store holds (TestE2E_FlagConfigurationInProcessCompatibility
-	// pins the reason text of each kind), and the flags of the other rows of this set are served meanwhile.
+	// this suite has no store behind the connection (nothing listens at its address), so the store is unreachable and
+	// the remote path follows the onError of the segment: every key is a non-member. These rows do NOT show a member
+	// answer of a snapshot or a lookup segment; they pin that the remote path answers a store failure by the onError
+	// default, next to the in-process provider, which refuses the flag whatever the store holds (DISABLED, for every
+	// key). A member and a non-member answered by a real store, and the reason text of each kind, are pinned at route
+	// level (TestE2E_FlagConfigurationRefusesWhatARealStoreAnswers and
+	// TestE2E_FlagConfigurationInProcessCompatibility in internal/relay/corehttp).
 	for _, flag := range []string{"compat_segment_snapshot", "compat_segment_lookup"} {
 		for _, key := range []string{memberKey, "bob"} {
 			tests = append(tests, compatRow{
-				name: flag + " " + key, kind: kindString, flag: flag, key: key,
+				name: "store unreachable, " + flag + " " + key, kind: kindString, flag: flag, key: key,
 				wantRemote: remoteOff, wantProc: refused,
 			})
 		}
