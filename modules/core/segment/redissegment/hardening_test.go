@@ -306,17 +306,6 @@ func TestInit(t *testing.T) {
 			wantPipelines: [][]string{{pingCmd, smis, exists}},
 		},
 		{
-			name:  "PING refused with the code word after ERR, as KVRocks answers",
-			store: denyingWith("ERR ", "ping"),
-			opts: &redissegment.Options{
-				Deployment: redissegment.DeploymentStandalone,
-				MissingKey: redissegment.MissingUnknown,
-				Atomic:     new(false),
-				Segments:   setSegs,
-			},
-			wantPipelines: [][]string{{pingCmd, smis, exists}},
-		},
-		{
 			name:  nameStoreDown,
 			store: &fakeStore{exec: func(context.Context) error { return errDial }},
 			opts: &redissegment.Options{
@@ -362,6 +351,25 @@ func TestInit(t *testing.T) {
 			assert.True(t, strings.HasPrefix(cmds[len(cmds)-1][0], tt.wantScriptCmd+" "), cmds[len(cmds)-1][0])
 		})
 	}
+}
+
+// A server that puts ERR before the code word of the refusal (KVRocks answers "ERR NOPERM ...") refuses PING for the ACL
+// just the same: Init goes on with the other probes.
+func TestInit_PingRefusedAfterERR(t *testing.T) {
+	t.Parallel()
+
+	store := denyingWith("ERR ", cmdPing)
+	prov := newProvider(t, store, &redissegment.Options{
+		Deployment: redissegment.DeploymentStandalone,
+		MissingKey: redissegment.MissingUnknown,
+		Atomic:     new(false),
+		Segments:   map[string]redissegment.SegmentOptions{segBeta: {}},
+	})
+
+	require.NoError(t, prov.Init(context.Background()))
+	assert.Equal(t, [][]string{{
+		cmdPing, "smismember semaphore:segment:{beta} init-probe", "exists semaphore:segment:{beta}",
+	}}, store.commands())
 }
 
 func TestInitScriptFallbackSharesTheTimeoutOfInit(t *testing.T) {

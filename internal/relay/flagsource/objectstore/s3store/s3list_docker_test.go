@@ -226,7 +226,7 @@ const bodyPassed = 1024
 type stallingBody struct {
 	io.ReadCloser
 
-	ctx    context.Context //nolint:containedctx // io.Reader.Read has no context parameter: the body ends with the request it belongs to
+	ctx    context.Context //nolint:containedctx // io.Reader.Read has no context parameter: ends with the request
 	hang   *storetest.Hang
 	passed int
 }

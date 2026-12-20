@@ -2,6 +2,7 @@ package valkeyadmin_test
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 
@@ -23,14 +24,14 @@ func TestReplyText(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		fail      func(ctx context.Context, store *admintest.Subject, srv *admintest.Stub) error
+		wantClass error
+		fail      func(ctx context.Context, t *testing.T, store *admintest.Subject, srv *admintest.Stub) error
 		name      string
 		wantText  string
-		wantClass error
 	}{
 		{
 			name: "refused by the ACL", wantText: "NOPERM", wantClass: segmentadmin.ErrNoPermission,
-			fail: func(ctx context.Context, store *admintest.Subject, srv *admintest.Stub) error {
+			fail: func(ctx context.Context, _ *testing.T, store *admintest.Subject, srv *admintest.Stub) error {
 				srv.DenyScript(unlockScriptStart, "del")
 
 				return store.Unlock(ctx, "lock:{s}", "last:{s}", "committed:{s}", "token")
@@ -38,23 +39,21 @@ func TestReplyText(t *testing.T) {
 		},
 		{
 			name: "key of another type", wantText: "WRONGTYPE", wantClass: segmentadmin.ErrWrongType,
-			fail: func(ctx context.Context, store *admintest.Subject, _ *admintest.Stub) error {
-				if err := store.SetValue(ctx, "k:{s}", "a string"); err != nil {
-					return err
-				}
+			fail: func(ctx context.Context, t *testing.T, store *admintest.Subject, _ *admintest.Stub) error {
+				require.NoError(t, store.SetValue(ctx, "k:{s}", "a string"))
 
 				_, _, err := store.Fields(ctx, "k:{s}")
 
-				return err
+				return fmt.Errorf("fields: %w", err)
 			},
 		},
 		{
 			name: "no reply: the call never reached the server",
-			fail: func(_ context.Context, store *admintest.Subject, _ *admintest.Stub) error {
-				ctx, cancel := context.WithCancel(context.Background())
+			fail: func(ctx context.Context, _ *testing.T, store *admintest.Subject, _ *admintest.Stub) error {
+				canceled, cancel := context.WithCancel(ctx)
 				cancel()
 
-				return store.Ping(ctx)
+				return store.Ping(canceled)
 			},
 		},
 	}
@@ -70,7 +69,7 @@ func TestReplyText(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 			defer cancel()
 
-			err := tt.fail(ctx, store, srv)
+			err := tt.fail(ctx, t, store, srv)
 			require.ErrorIs(t, err, segmentadmin.ErrStore)
 
 			text := valkeyadmin.ReplyText(err)
