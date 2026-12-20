@@ -55,8 +55,15 @@ func TestQueryContext_LookupSegments_RequestEndsDuringTheCall(t *testing.T) {
 			reqCtx, leave := context.WithCancel(context.Background())
 			defer leave()
 
-			_, details := flag.Value("f", ffcontext.NewEvaluationContext(keyAlice),
-				flagdef.Context{Service: svc, Segments: leavingProvider{leave: leave}, RequestContext: reqCtx})
+			_, details := flag.Value(
+				"f",
+				ffcontext.NewEvaluationContext(keyAlice),
+				flagdef.Context{
+					Service:        svc,
+					Segments:       leavingProvider{leave: leave},
+					RequestContext: reqCtx,
+				},
+			)
 
 			assert.Equal(t, segment.StatusStoreError, details.SegmentStatus)
 			assert.Empty(t, buf.String())
@@ -134,15 +141,17 @@ func TestQueryContext_SegmentFailures_AreBoundedByTheBudget(t *testing.T) {
 				builder.AddCustom(key, value)
 			}
 
-			var reqCtx context.Context
-			if tt.makeCtx != nil {
-				reqCtx = tt.makeCtx(t.Context())
-			}
-
 			evaluate := func(count int) {
 				for range count {
-					_, _ = flag.Value("f", builder.Build(),
-						flagdef.Context{Service: svc, Segments: tt.provider, RequestContext: reqCtx})
+					_, _ = flag.Value(
+						"f",
+						builder.Build(),
+						flagdef.Context{
+							Service:        svc,
+							Segments:       tt.provider,
+							RequestContext: requestContextOf(t, tt.makeCtx),
+						},
+					)
 				}
 			}
 

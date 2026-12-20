@@ -378,7 +378,12 @@ func (p *Provider) askExists(ctx context.Context, names []string, out []segment.
 }
 
 // readExists fills out from the EXISTS results. A malformed reply anywhere discards every answer of the call.
-func (r *result) readExists(ctx, callCtx context.Context, out []segment.State, slots []int, results []valkey.ValkeyResult) {
+func (r *result) readExists(
+	ctx, callCtx context.Context,
+	out []segment.State,
+	slots []int,
+	results []valkey.ValkeyResult,
+) {
 	for i := range results {
 		if isMalformed(results[i].Error()) {
 			r.fail(len(results), ClassProtocol)

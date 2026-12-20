@@ -237,7 +237,12 @@ func (p *Provider) probeTx(ctx, callCtx context.Context, sets []string) error {
 		})
 		res := newResult(p.closed.Load(), execErr)
 
-		err := p.initFailure(ctx, callCtx, &res, []initCheck{{members, "MULTI/EXEC", 1}, {exists, "MULTI/EXEC", shapeInt}})
+		err := p.initFailure(
+			ctx,
+			callCtx,
+			&res,
+			[]initCheck{{members, "MULTI/EXEC", 1}, {exists, "MULTI/EXEC", shapeInt}},
+		)
 		if err != nil {
 			return err
 		}
@@ -316,6 +321,7 @@ func (p *Provider) probeScripts(ctx, callCtx context.Context, res *result, readO
 	}
 
 	pipe := p.client.Pipeline()
+
 	var plain []initCheck
 
 	for _, key := range sets {

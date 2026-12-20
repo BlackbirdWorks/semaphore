@@ -167,7 +167,7 @@ func (ReplyError) Error() string { return ErrServer.Error() }
 // Is matches [ErrServer].
 func (ReplyError) Is(target error) bool { return target == ErrServer }
 
-// errorReplyOf is [valkeyerr.Reply] that leaves out the nil reply and also finds the error reply in an error that wraps it: the reads of the
+// errorReplyOf is [valkeyerr.Reply] without the nil reply: the reads of the
 // replies add the step that failed.
 func errorReplyOf(err error) (*valkey.ValkeyError, bool) {
 	reply, ok := errors.AsType[*valkey.ValkeyError](err)

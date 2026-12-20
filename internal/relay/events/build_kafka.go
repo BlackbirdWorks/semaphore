@@ -265,8 +265,8 @@ func (b Builder) applyKafkaSASL(id *identity, cfg *sarama.Config, spec *bootstra
 		sasl.SCRAMAuthzID = spec.SCRAMAuthzID
 	}
 
-	if spec.Version != 0 {
-		sasl.Version = int16(min(spec.Version, math.MaxInt16))
+	if spec.Version > 0 && spec.Version <= math.MaxInt16 {
+		sasl.Version = int16(spec.Version)
 	}
 
 	password, err := b.secret(id, "kafka.net.sasl.password", spec.Password)

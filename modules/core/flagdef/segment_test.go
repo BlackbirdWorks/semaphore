@@ -124,6 +124,17 @@ func optInCatalog(t *testing.T, names ...string) *segment.Catalog {
 	return mustCatalog(t, defs...)
 }
 
+// requestContextOf is the request context a table row builds, nil for a row without one.
+func requestContextOf(t *testing.T, makeCtx func(context.Context) context.Context) context.Context {
+	t.Helper()
+
+	if makeCtx == nil {
+		return nil
+	}
+
+	return makeCtx(t.Context())
+}
+
 // endedContext returns a child of parent that has ended.
 func endedContext(parent context.Context) context.Context {
 	ctx, cancel := context.WithCancel(parent)

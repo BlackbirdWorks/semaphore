@@ -11,6 +11,16 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/valkeyerr"
 )
 
+const (
+	nameOther = "other error"
+	nameNone  = "no error"
+)
+
+var (
+	errBoom     = errors.New("boom")
+	errBusyText = errors.New("BUSYGROUP in a plain error")
+)
+
 func TestIsNil(t *testing.T) {
 	t.Parallel()
 
@@ -22,8 +32,8 @@ func TestIsNil(t *testing.T) {
 		{name: "bare", err: valkey.Nil, want: true},
 		{name: "wrapped", err: fmt.Errorf("read the key: %w", valkey.Nil), want: true},
 		{name: "wrapped twice", err: fmt.Errorf("a: %w", fmt.Errorf("b: %w", valkey.Nil)), want: true},
-		{name: "other error", err: errors.New("boom")},
-		{name: "no error"},
+		{name: nameOther, err: errBoom},
+		{name: nameNone},
 	}
 
 	for _, tt := range tests {
@@ -45,9 +55,14 @@ func TestReply(t *testing.T) {
 		wantReply bool
 	}{
 		{name: "bare nil reply", err: valkey.Nil, wantReply: true, wantText: valkey.Nil.Error()},
-		{name: "wrapped nil reply", err: fmt.Errorf("x: %w", valkey.Nil), wantReply: true, wantText: valkey.Nil.Error()},
-		{name: "other error", err: errors.New("boom")},
-		{name: "no error"},
+		{
+			name:      "wrapped nil reply",
+			err:       fmt.Errorf("x: %w", valkey.Nil),
+			wantReply: true,
+			wantText:  valkey.Nil.Error(),
+		},
+		{name: nameOther, err: errBoom},
+		{name: nameNone},
 	}
 
 	for _, tt := range tests {
@@ -73,8 +88,8 @@ func TestIsBusyGroup(t *testing.T) {
 		want bool
 	}{
 		{name: "nil reply", err: valkey.Nil},
-		{name: "other error", err: errors.New("BUSYGROUP in a plain error")},
-		{name: "no error"},
+		{name: nameOther, err: errBusyText},
+		{name: nameNone},
 	}
 
 	for _, tt := range tests {
