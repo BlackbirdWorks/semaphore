@@ -210,7 +210,14 @@ func TestManager_ForceRefresh(t *testing.T) {
 			}
 
 			manager := retrievermanager.NewManager(
-				retrievermanager.ManagerConfig{FileFormat: tt.format, DisableNotifierOnInit: true},
+				retrievermanager.ManagerConfig{FileFormat: tt.format, DisableNotifierOnInit: true,
+					Name:                            nil,
+					Ticker:                          nil,
+					PersistentFlagConfigurationFile: "",
+					PollingInterval:                 0,
+					StartWithRetrieverError:         false,
+					EnablePollingJitter:             false,
+				},
 				[]retriever.Retriever{&scriptedRetriever{contents: contents}}, cacheManager, logger)
 			flagKeys := func() []string {
 				flags, err := cacheManager.AllFlags()
@@ -265,7 +272,15 @@ func TestManager_ForceRefresh_SeveralRetrievers(t *testing.T) {
 			logger := slog.New(slog.DiscardHandler)
 			cacheManager := cache.New(notification.NewDispatcher(nil), "", logger)
 			manager := retrievermanager.NewManager(
-				retrievermanager.ManagerConfig{FileFormat: protocol.FormatJSON},
+				retrievermanager.ManagerConfig{FileFormat: protocol.FormatJSON,
+					Name:                            nil,
+					Ticker:                          nil,
+					PersistentFlagConfigurationFile: "",
+					PollingInterval:                 0,
+					DisableNotifierOnInit:           false,
+					StartWithRetrieverError:         false,
+					EnablePollingJitter:             false,
+				},
 				[]retriever.Retriever{
 					&scriptedRetriever{contents: []string{twoFlags, twoFlags}},
 					&scriptedRetriever{contents: tt.second},

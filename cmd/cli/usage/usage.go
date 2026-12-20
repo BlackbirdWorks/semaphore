@@ -196,13 +196,13 @@ func (cmd *RollupCmd) Run(ctx context.Context, streams *helper.Streams, deps *De
 	return nil
 }
 
-func (cmd *RollupCmd) options() (*dynamodbrollup.RollUpOptions, error) {
+func (cmd *RollupCmd) options() (*store.RollUpOptions, error) {
 	from, err := parseTime(cmd.From)
 	if err != nil {
 		return nil, fmt.Errorf("%w: --from: %w", helper.ErrUsage, err)
 	}
 
-	opts := &dynamodbrollup.RollUpOptions{From: from, FlagSets: slices.Clone(cmd.FlagSets), Force: cmd.Force}
+	opts := &store.RollUpOptions{From: from, FlagSets: slices.Clone(cmd.FlagSets), Force: cmd.Force}
 
 	if cmd.Until != "" {
 		opts.Until, err = parseTime(cmd.Until)
@@ -239,7 +239,7 @@ func nowOption(deps *Deps) []dynamodbrollup.Option {
 }
 
 // printReport writes the typed report as "name: count" lines.
-func printReport(out io.Writer, report *dynamodbrollup.RollUpReport) error {
+func printReport(out io.Writer, report *store.RollUpReport) error {
 	var text strings.Builder
 
 	for _, line := range []struct {

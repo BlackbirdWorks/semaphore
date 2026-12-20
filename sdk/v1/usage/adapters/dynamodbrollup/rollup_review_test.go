@@ -91,7 +91,7 @@ func TestRoller_RollUp_CancelledContext(t *testing.T) {
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()
 
-	_, err := w.roller(t, w.client).RollUp(ctx, &dynamodbrollup.RollUpOptions{
+	_, err := w.roller(t, w.client).RollUp(ctx, &store.RollUpOptions{
 		From: rollHour(), Until: rollEnd().Add(24 * time.Hour), FlagSets: []string{rollSet},
 		Kinds: []store.Granularity{store.Hour},
 	})

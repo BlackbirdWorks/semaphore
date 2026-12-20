@@ -96,8 +96,8 @@ func (c *Config) inCluster() (*rest.Config, string, error) {
 	tokenFile := filepath.Join(dir, "token")
 
 	// readable now, so that a pod without a token fails at the start and not at the first poll
-	token, tokenErr := os.ReadFile(tokenFile)
-	authority, caErr := os.ReadFile(filepath.Join(dir, "ca.crt"))
+	token, tokenErr := os.ReadFile(tokenFile)                     //nolint:gosec // operator-configured path
+	authority, caErr := os.ReadFile(filepath.Join(dir, "ca.crt")) //nolint:gosec // operator-configured path
 
 	if tokenErr != nil || caErr != nil || strings.TrimSpace(string(token)) == "" || len(authority) == 0 {
 		return nil, "", ErrServiceAccount

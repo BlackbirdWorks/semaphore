@@ -66,11 +66,16 @@ func CheckKeyPrefix(prefix string) error {
 
 // bucketKey is the _id of a bucket document, the ordered key of the read side.
 func bucketKey(flagSet, res string, start int64, flag string) bson.D {
-	return mongoschema.BucketKey(flagSet, res, start, flag)
+	return bson.D{
+		{Key: mongoschema.KeySet, Value: flagSet}, {Key: mongoschema.KeyRes, Value: res},
+		{Key: mongoschema.KeyStart, Value: start}, {Key: mongoschema.KeyFlag, Value: flag},
+	}
 }
 
 // lastKey is the _id of a last use document.
-func lastKey(flagSet, flag string) bson.D { return mongoschema.LastKey(flagSet, flag) }
+func lastKey(flagSet, flag string) bson.D {
+	return bson.D{{Key: mongoschema.KeySet, Value: flagSet}, {Key: mongoschema.KeyFlag, Value: flag}}
+}
 
 // idFilter is the filter of an upsert: the _id alone.
 func idFilter(id bson.D) bson.D {

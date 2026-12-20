@@ -113,7 +113,7 @@ func TestE2E_DynamoDBOneTableFlagsSegmentsAndUsage(t *testing.T) {
 		return counts > 0
 	}, waitBound, 50*time.Millisecond)
 
-	report, err := roller.RollUp(t.Context(), &dynamodbrollup.RollUpOptions{
+	report, err := roller.RollUp(t.Context(), &store.RollUpOptions{
 		From: hour, Until: hour.Add(time.Hour), FlagSets: []string{setName}, Kinds: []store.Granularity{store.Hour},
 	})
 	require.NoError(t, err)

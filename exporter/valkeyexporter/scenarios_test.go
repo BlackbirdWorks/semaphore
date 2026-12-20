@@ -444,7 +444,10 @@ func settingScenarios() []scenario {
 			name: "an instant in another zone is bucketed in UTC",
 			batches: []batch{std(&exporter.UsageEvent{
 				Kind: exporter.UsageKind, FlagSet: "s", Key: "f", Count: 2,
-				LastUsed: hourStart.In(time.FixedZone("plus-five-thirty", 5*3600+30*60)).Format(stampText),
+				LastUsed:     hourStart.In(time.FixedZone("plus-five-thirty", 5*3600+30*60)).Format(stampText),
+				WindowStart:  "",
+				WindowEnd:    "",
+				CreationDate: 0,
 			})},
 			want: func(prefix string) map[string]entry {
 				return map[string]entry{

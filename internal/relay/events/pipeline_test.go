@@ -19,6 +19,15 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 )
 
+// What a row of the block tests does after the store filled: the names of the rows of the retry test too.
+const (
+	actRelease  = "release"
+	actExpire   = "expire"
+	actShutdown = "shutdown"
+	actCancel   = "cancel"
+	actReload   = "reload"
+)
+
 // timers is the injected timer of a dispatcher: it records the waits it was asked for and answers with a channel
 // that the test controls (fire), and it tells when a wait started (armed).
 type timers struct {
@@ -604,8 +613,8 @@ func TestDispatcher_RetryEndsAtTheDrainDeadline(t *testing.T) {
 		shutdown    bool
 		wantDrained uint64
 	}{
-		{name: "shutdown", shutdown: true, wantDrained: 3},
-		{name: "reload", wantDrained: 3},
+		{name: actShutdown, shutdown: true, wantDrained: 3},
+		{name: actReload, wantDrained: 3},
 	}
 
 	for _, tt := range tests {

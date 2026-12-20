@@ -88,7 +88,7 @@ func int64Field(doc bson.D, name string) (int64, bool) {
 
 // keyOf is the _id of the document when it is a document with the fields of the key, in the order of the key, and
 // false for anything else.
-func keyOf(doc, want bson.D) (bson.D, bool) {
+func keyOf(doc bson.D, want []string) (bson.D, bool) {
 	value := field(doc, "_id")
 
 	key, ok := value.(bson.D)
@@ -97,7 +97,7 @@ func keyOf(doc, want bson.D) (bson.D, bool) {
 	}
 
 	for i := range key {
-		if key[i].Key != want[i].Key {
+		if key[i].Key != want[i] {
 			return nil, false
 		}
 	}
@@ -120,7 +120,7 @@ func readBucket(cursor *mongo.Cursor) (bucketRead, bool, error) {
 		return bucketRead{}, false, err
 	}
 
-	key, ok := keyOf(doc, mongoschema.BucketKey("", "", 0, ""))
+	key, ok := keyOf(doc, mongoschema.BucketKeyFields())
 	if !ok {
 		return bucketRead{}, false, nil
 	}
@@ -162,7 +162,7 @@ func readLast(cursor *mongo.Cursor) (lastRead, error) {
 		return lastRead{}, nil
 	}
 
-	_, keyOK := keyOf(doc, mongoschema.LastKey("", ""))
+	_, keyOK := keyOf(doc, mongoschema.LastKeyFields())
 	_, setOK := stringField(id, "s")
 
 	return lastRead{

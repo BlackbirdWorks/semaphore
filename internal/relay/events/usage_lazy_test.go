@@ -252,7 +252,7 @@ func TestRuntime_UsageReader_ClosedDuringOpenAndAfterClose(t *testing.T) {
 	var opens atomic.Int32
 
 	started, release := make(chan struct{}), make(chan struct{})
-	closer := &countCloser{}
+	closer := &signalCloser{closed: make(chan struct{}, 4)}
 
 	runtime := lazyRuntime(t, lazyDef("a", func(context.Context) (usage.Store, io.Closer, error) {
 		opens.Add(1)
@@ -276,12 +276,18 @@ func TestRuntime_UsageReader_ClosedDuringOpenAndAfterClose(t *testing.T) {
 	got := <-pending
 	require.ErrorIs(t, got.err, events.ErrUsageReaderClosed)
 	require.ErrorIs(t, got.err, usage.ErrStore)
-	assert.Equal(t, int32(1), closer.closes.Load(), "the store that opened for a reader that left is closed once")
+
+	// the open closes the orphan after it released the waiter, so the close is awaited, not assumed
+	<-closer.closed
 
 	reader, _, err := runtime.UsageReader(context.Background(), "u")
 	require.NoError(t, err)
 	assert.NotNil(t, reader, "the new entry reads through its own store")
 	assert.Equal(t, int32(1), opens.Load())
+
+	_, err = runtime.Shutdown(context.Background())
+	require.NoError(t, err)
+	assert.Empty(t, closer.closed, "the store that opened for a reader that left is closed once")
 }
 
 // The closer of an open store is closed once when the reader leaves, however often it is replaced or stopped.

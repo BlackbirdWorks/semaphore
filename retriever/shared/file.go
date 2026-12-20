@@ -57,7 +57,7 @@ func open(fsys fs.FS, path string) (fs.File, error) {
 	if fsys != nil {
 		file, err = fsys.Open(path)
 	} else {
-		file, err = os.Open(path)
+		file, err = os.Open(path) //nolint:gosec // operator-configured path
 	}
 
 	if err != nil {

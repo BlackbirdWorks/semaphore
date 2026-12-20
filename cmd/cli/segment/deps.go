@@ -78,8 +78,13 @@ type Deps struct {
 // DefaultDeps returns the dependencies of the real command.
 func DefaultDeps() Deps {
 	return Deps{
-		LookupEnv: os.LookupEnv, ReadFile: os.ReadFile, Stdin: os.Stdin, Connect: connector(),
-		Open: func(name string) (io.ReadCloser, error) { return os.Open(name) },
+		LookupEnv: os.LookupEnv,
+		ReadFile:  os.ReadFile,
+		Stdin:     os.Stdin,
+		Connect:   connector(),
+		Open: func(name string) (io.ReadCloser, error) {
+			return os.Open(name) //nolint:gosec // operator-configured path
+		},
 	}
 }
 
