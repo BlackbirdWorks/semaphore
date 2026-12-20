@@ -107,11 +107,19 @@ key together (default: a quarter, at least 1). `0` turns a limit off. With `maxC
 for each key and 2,500 without a key.
 
 ```yaml
+version: 2
+connections:
+  control: {type: file, path: /srv/control}
+flagSets:
+  sources:
+    - {connection: control, prefix: flagsets/}
 server:
   streams:
     maxConnections: 10000
     maxConnectionsPerKey: 8000
     maxAnonymousConnections: 500
+    allowedOrigins:
+      - https://app.example.com
 ```
 
 A caller over its limit gets `503` with `Retry-After`, as for the cap. The body says `Too many open streams for this
