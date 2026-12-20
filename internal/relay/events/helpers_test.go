@@ -36,7 +36,7 @@ import (
 const wait = 20 * time.Second
 
 // await fails the test when from does not receive within wait.
-func await[T any]( //nolint:ireturn // a generic helper returns what the channel carries
+func await[T any]( //nolint:ireturn // generic helper: the type parameter is the result
 	tb testing.TB, from <-chan T, what string) T {
 	tb.Helper()
 
@@ -214,7 +214,7 @@ type factory struct {
 
 func newFactory() *factory { return &factory{managers: map[string][]*fakeManager{}} }
 
-func (f *factory) build( //nolint:ireturn // it implements events.NewManagerFunc
+func (f *factory) build( //nolint:ireturn // implements events.NewManagerFunc
 	name string, cfg exporter.Config, _ *slog.Logger,
 ) events.EventManager {
 	f.mu.Lock()
@@ -604,7 +604,7 @@ func connectionFactorySpecs(
 }
 
 // inner returns the engine exporter of a definition as the type T.
-func inner[T exporter.Exporter]( //nolint:ireturn // a generic helper returns the type it is asked for
+func inner[T exporter.Exporter]( //nolint:ireturn // generic helper: the type parameter is the result
 	tb testing.TB, def *events.ExporterDef) T {
 	tb.Helper()
 

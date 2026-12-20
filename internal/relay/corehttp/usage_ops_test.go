@@ -22,6 +22,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
 )
 
@@ -318,6 +319,8 @@ func TestUsageOps_ReloadDuringReads(t *testing.T) {
 
 	var group sync.WaitGroup
 
+	client := testclient.New(t)
+
 	for range readers {
 		group.Go(func() {
 			for {
@@ -327,7 +330,7 @@ func TestUsageOps_ReloadDuringReads(t *testing.T) {
 				default:
 				}
 
-				status, err := readStatus(t.Context(), rig.opsURL+opsUsageFlags+opsUsageWindow())
+				status, err := readStatus(t.Context(), client, rig.opsURL+opsUsageFlags+opsUsageWindow())
 				if !assert.NoError(t, err) {
 					return
 				}
@@ -368,7 +371,7 @@ func TestUsageOps_ReloadDuringReads(t *testing.T) {
 }
 
 // readStatus is the status of an admin read; it is safe to call off the test goroutine.
-func readStatus(ctx context.Context, url string) (int, error) {
+func readStatus(ctx context.Context, client *http.Client, url string) (int, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, http.NoBody)
 	if err != nil {
 		return 0, fmt.Errorf("building the read: %w", err)
@@ -376,8 +379,7 @@ func readStatus(ctx context.Context, url string) (int, error) {
 
 	req.Header.Set(xAPIKey, adminKey)
 
-	// The request goes to a local server on loopback, so the timeouts of pkgs/httpclient add nothing.
-	resp, err := http.DefaultClient.Do(req) //nolint:forbidigo // reason in the comment above
+	resp, err := client.Do(req)
 	if err != nil {
 		return 0, fmt.Errorf("reading: %w", err)
 	}
