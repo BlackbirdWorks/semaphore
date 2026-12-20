@@ -1474,7 +1474,6 @@ linters:
     # antlr-generated files in rules/parser carry a "Code generated" header and are
     # skipped by the default generated: lax; hand-written files there are linted.
     presets:
-      - std-error-handling
       - common-false-positives
     rules:
       # Scope of two NEW forbidigo rules, not an exemption of an existing finding: the removed internal/archtest checks
