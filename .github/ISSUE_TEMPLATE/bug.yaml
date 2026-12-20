@@ -1,7 +1,7 @@
 name: 🐞 Bug Report
 description: Found a bug? We are sorry about that! Let us know! 🐛
 title: "(bug) <title>"
-labels: [bug, needs-triage]
+labels: [bug]
 body:
   - type: textarea
     attributes:

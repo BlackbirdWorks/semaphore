@@ -1,7 +1,7 @@
 name: ⚙️ Feature
 description: Add new functionality to the project.
 title: "(feature) <title>"
-labels: [enhancement, needs-triage]
+labels: [enhancement]
 body:
   - type: textarea
     attributes:
