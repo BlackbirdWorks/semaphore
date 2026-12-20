@@ -565,7 +565,7 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 		"  jitter: 0\n" + stateLine + exportersLine +
 		adminLine + opts.extra
 
-	cfg, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{})
+	cfg, err := bootstrap.Parse([]byte(doc), nil, opts.secrets)
 	require.NoError(tb, err)
 
 	if newManager == nil {
