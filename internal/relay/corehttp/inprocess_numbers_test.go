@@ -1,8 +1,6 @@
 package corehttp_test
 
 import (
-	"bytes"
-	"encoding/json"
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
 	"net/http"
@@ -102,13 +100,11 @@ func TestE2E_FlagConfigurationInProcessNumbersAndExperimentation(t *testing.T) {
 	require.NoError(t, jsonv2.Unmarshal(body, &got, jsonkit.Lenient()))
 
 	tests := []struct {
-		flag string
+		flag, wantQuery string
 		// wantBig is the exact text of the number of the variation "big" and whether it is an integer token
-		wantBig         string
-		wantBigInteger  bool
-		wantQuery       string
-		wantWindowStart string
-		wantWindowEnd   string
+		wantBig                        string
+		wantWindowStart, wantWindowEnd string
+		wantBigInteger                 bool
 	}{
 		{flag: "int-max31m1", wantBig: "2147483647", wantBigInteger: true},
 		{flag: "int-p31", wantBig: "2147483648", wantBigInteger: true},
@@ -138,22 +134,25 @@ func TestE2E_FlagConfigurationInProcessNumbersAndExperimentation(t *testing.T) {
 			assert.NotContains(t, string(raw), `"disable"`)
 			assert.NotContains(t, string(raw), `semaphore_in_process_refused`)
 
+			// numbers stay the raw text of the answer, so a digit or a fraction that changed is seen
 			var flag struct {
-				Variations      map[string]any `json:"variations"`
-				Targeting       []struct{ Query string }
-				Experimentation *struct{ Start, End string }
+				Variations      map[string]jsontext.Value `json:"variations"`
+				Experimentation *struct {
+					Start string `json:"start"`
+					End   string `json:"end"`
+				} `json:"experimentation"`
+				Targeting []struct {
+					Query string `json:"query"`
+				} `json:"targeting"`
 			}
 
-			// numbers are read as their text, so a digit or a fraction that changed is seen
-			dec := json.NewDecoder(bytes.NewReader(raw))
-			dec.UseNumber()
-			require.NoError(t, dec.Decode(&flag))
+			require.NoError(t, jsonv2.Unmarshal(raw, &flag, jsonkit.Lenient()))
 
 			if tt.wantBig != "" {
-				big, isNumber := flag.Variations["big"].(json.Number)
-				require.True(t, isNumber, "the variation big is a number: %v", flag.Variations["big"])
-				assert.Equal(t, tt.wantBig, big.String())
-				assert.Equal(t, tt.wantBigInteger, !strings.ContainsAny(big.String(), ".eE"), "integer token")
+				big := flag.Variations["big"]
+				require.Equal(t, jsontext.Kind('0'), big.Kind(), "the variation big is a number: %s", big)
+				assert.Equal(t, tt.wantBig, string(big))
+				assert.Equal(t, tt.wantBigInteger, !strings.ContainsAny(string(big), ".eE"), "integer token")
 			}
 
 			if tt.wantQuery != "" {

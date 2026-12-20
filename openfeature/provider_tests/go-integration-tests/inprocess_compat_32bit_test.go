@@ -151,7 +151,9 @@ func testCompatAgreesWithRemote(t *testing.T, env extrasEnv) {
 		},
 	)
 
-	for _, tt := range tests {
+	for i := range tests {
+		tt := &tests[i]
+
 		t.Run(fmt.Sprintf("%s %v", tt.name, tt.attrs), func(t *testing.T) {
 			t.Parallel()
 
