@@ -45,8 +45,8 @@ type Marker struct {
 	Final     bool
 	Confirmed bool
 	// Unread is true when the read of this marker failed (the answer says nothing about the bucket): the other
-	// markers of the same call are right. It is set only together with the error of the Markers and PeekMarkers methods of the roller of package
-	// dynamodbrollup.
+	// markers of the same call are right. It is set only together with the error of the Markers and PeekMarkers methods
+	// of the roller of package dynamodbrollup.
 	Unread bool
 }
 

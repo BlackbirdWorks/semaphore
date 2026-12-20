@@ -13,7 +13,8 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/usagekit/dynamoschema"
 )
 
-// TestDocs_numbers: every number that a comment of rollup.go (or of the types it moved to package store) states is the value of the constant behind it.
+// TestDocs_numbers: every number that a comment of rollup.go (or of the types it moved to package store) states is the
+// value of the constant behind it.
 func TestDocs_numbers(t *testing.T) {
 	t.Parallel()
 

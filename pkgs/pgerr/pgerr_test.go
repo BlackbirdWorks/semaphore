@@ -23,7 +23,12 @@ func TestCode(t *testing.T) {
 		wantReplied bool
 	}{
 		{name: "an answer", err: &pgconn.PgError{Code: "42P01"}, wantCode: "42P01", wantReplied: true},
-		{name: "wrapped", err: fmt.Errorf("read: %w", &pgconn.PgError{Code: "42501"}), wantCode: "42501", wantReplied: true},
+		{
+			name:        "wrapped",
+			err:         fmt.Errorf("read: %w", &pgconn.PgError{Code: "42501"}),
+			wantCode:    "42501",
+			wantReplied: true,
+		},
 		{name: "another error", err: errBoom},
 		{name: "no error"},
 	}

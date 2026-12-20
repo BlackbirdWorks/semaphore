@@ -225,16 +225,16 @@ func (r *Roller) RollUp(ctx context.Context, opts *store.RollUpOptions) (store.R
 	return run.report, nil
 }
 
-// checkOptions refuses the options that name a flag set that cannot be stored or a kind that is neither hour nor day, before
-// anything is folded.
-func checkOptions(o *store.RollUpOptions) error {
-	for i, name := range o.FlagSets {
+// checkOptions refuses the options that name a flag set that cannot be stored or a kind that is neither hour nor day,
+// before anything is folded.
+func checkOptions(opts *store.RollUpOptions) error {
+	for i, name := range opts.FlagSets {
 		if !dynamoschema.HoldableSet(name) {
-			return fmt.Errorf("%w: flag set %d of %d", ErrInvalidFlagSet, i+1, len(o.FlagSets))
+			return fmt.Errorf("%w: flag set %d of %d", ErrInvalidFlagSet, i+1, len(opts.FlagSets))
 		}
 	}
 
-	for _, res := range o.Kinds {
+	for _, res := range opts.Kinds {
 		if res != store.Hour && res != store.Day {
 			return store.ErrInvalidGranularity
 		}
