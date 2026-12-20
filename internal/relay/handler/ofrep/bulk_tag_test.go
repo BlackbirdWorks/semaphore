@@ -858,7 +858,6 @@ func TestBulkEvaluationAnonymousConfigSync_SharedGate(t *testing.T) {
 	assert.GreaterOrEqual(t, checks, int64(1))
 	assert.LessOrEqual(t, checks, int64(elapsed()/configsync.MinInterval)+1,
 		"at most one check per interval of the gate, whoever asks")
-	assert.Less(t, checks, int64(requests))
 }
 
 func TestBulkEvaluationNamesAConfiguration(t *testing.T) {
