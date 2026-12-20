@@ -100,6 +100,7 @@ func resolvedOptions(canary string, inline bool) bootstrap.LoadOptions {
 		},
 		ReadFile:           func(string) ([]byte, error) { return []byte(canary), nil },
 		AllowInlineSecrets: inline,
+		SkipRelayChecks:    false,
 	}
 }
 

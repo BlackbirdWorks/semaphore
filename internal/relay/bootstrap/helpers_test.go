@@ -97,7 +97,7 @@ func (f fileMap) read(name string) ([]byte, error) {
 }
 
 func options(env envMap, files fileMap, inline bool) bootstrap.LoadOptions {
-	return bootstrap.LoadOptions{LookupEnv: env.lookup, ReadFile: files.read, AllowInlineSecrets: inline}
+	return bootstrap.LoadOptions{LookupEnv: env.lookup, ReadFile: files.read, AllowInlineSecrets: inline, SkipRelayChecks: false}
 }
 
 // pathErrors flattens a joined error into its path-addressed errors.

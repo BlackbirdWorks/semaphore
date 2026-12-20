@@ -638,6 +638,7 @@ func exhaustiveOptions(inline bool) bootstrap.LoadOptions {
 		},
 		ReadFile:           func(string) ([]byte, error) { return []byte(exhaustiveCanary), nil },
 		AllowInlineSecrets: inline,
+		SkipRelayChecks:    false,
 	}
 }
 
