@@ -15,16 +15,16 @@ func TestUnmarshalFlags_EmptyAndMalformedDocuments(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
+		wantErr   error
 		name      string
 		in        string
-		wantErr   error
 		wantFlags []string
 	}{
-		{name: "nothing", in: ""},
+		{name: "an empty text", in: ""},
 		{name: "white space", in: "  \n\n"},
 		{name: "a comment", in: "# no flags yet\n"},
 		{name: "one flag", in: "f: {}\n", wantFlags: []string{"f"}},
-		{name: "two documents", in: "f: {}\n---\ng: {}\n", wantErr: flagspec.ErrDecode},
+		{name: "a further YAML document", in: "f: {}\n---\ng: {}\n", wantErr: flagspec.ErrDecode},
 		{name: "a syntax error", in: "f: [\n", wantErr: flagspec.ErrDecode},
 	}
 
@@ -60,14 +60,14 @@ func TestUnmarshalFlagSet_EmptyAndMalformedDocuments(t *testing.T) {
 	const header = "apiVersion: semaphore/v1\nkind: FlagSet\n"
 
 	tests := []struct {
+		wantErr error
 		name    string
 		in      string
-		wantErr error
 	}{
-		{name: "nothing", in: "", wantErr: flagspec.ErrWrongKind},
+		{name: "an empty text", in: "", wantErr: flagspec.ErrWrongKind},
 		{name: "a comment", in: "# nothing\n", wantErr: flagspec.ErrWrongKind},
 		{name: "the header", in: header},
-		{name: "two documents", in: header + "---\n" + header, wantErr: flagspec.ErrDecode},
+		{name: "a further YAML document", in: header + "---\n" + header, wantErr: flagspec.ErrDecode},
 		{name: "a syntax error", in: "apiVersion: [\n", wantErr: flagspec.ErrDecode},
 	}
 

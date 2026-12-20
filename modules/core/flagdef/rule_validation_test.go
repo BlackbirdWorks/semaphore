@@ -1320,11 +1320,11 @@ func TestRule_IsValid_QueryOutcomes(t *testing.T) {
 	variations := map[string]*any{variationA: new(any(valueAUnderscore))}
 
 	tests := []struct {
-		name        string
-		rule        flagdef.Rule
-		defaultRule bool
 		wantErr     error
+		rule        flagdef.Rule
+		name        string
 		wantErrText string
+		defaultRule bool
 	}{
 		{
 			name: "a disabled rule with neither query nor result is not checked",

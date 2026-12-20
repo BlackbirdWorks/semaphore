@@ -42,9 +42,9 @@ func TestBuilder_Build_ValidationLogsWithTheContextOfTheBuild(t *testing.T) {
 	const probe = "round-17"
 
 	tests := []struct {
+		wantProbe any
 		name      string
 		withValue bool
-		wantProbe any
 	}{
 		{name: "a context with a value", withValue: true, wantProbe: probe},
 		{name: "a context without the value", wantProbe: nil},
@@ -65,10 +65,12 @@ func TestBuilder_Build_ValidationLogsWithTheContextOfTheBuild(t *testing.T) {
 			builder := flagruntime.NewBuilder(svc, flagruntime.BuilderOptions{})
 			// the flag uses the segment beta, the segments object defines only staff
 			all := objs{
-				"f1":      obj(flagruntime.KindFlags, []byte(betaFlagYAML)),
-				"f2":      flagsObj(1, "z"),
-				segObject: segObj("apiVersion: semaphore/v1\nkind: Segments\nsegments:\n  - name: staff\n    members: [alice]\n"),
-				setsName:  withSegmentSources(t),
+				"f1": obj(flagruntime.KindFlags, []byte(betaFlagYAML)),
+				"f2": flagsObj(1, "z"),
+				segObject: segObj(
+					"apiVersion: semaphore/v1\nkind: Segments\nsegments:\n  - name: staff\n    members: [alice]\n",
+				),
+				setsName: withSegmentSources(t),
 			}
 
 			ctx := context.Background()
