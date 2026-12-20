@@ -2205,6 +2205,31 @@
             "additionalProperties": false,
             "type": "object"
         },
+        "InProcess": {
+            "oneOf": [
+                {
+                    "type": "boolean"
+                },
+                {
+                    "$ref": "#/$defs/InProcessObject"
+                }
+            ]
+        },
+        "InProcessObject": {
+            "properties": {
+                "maxInlinedSegmentSize": {
+                    "$ref": "#/$defs/SegmentSize"
+                },
+                "maxInlinedFlagBytes": {
+                    "$ref": "#/$defs/ByteSize"
+                },
+                "enabled": {
+                    "type": "boolean"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object"
+        },
         "KafkaFlush": {
             "properties": {
                 "frequency": {
@@ -3460,6 +3485,18 @@
             "additionalProperties": false,
             "type": "object"
         },
+        "SegmentSize": {
+            "properties": {
+                "ids": {
+                    "type": "integer"
+                },
+                "bytes": {
+                    "$ref": "#/$defs/ByteSize"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object"
+        },
         "SegmentTuning": {
             "properties": {
                 "breakerCooldown": {
@@ -3551,7 +3588,7 @@
                     "$ref": "#/$defs/ConfigSync"
                 },
                 "inProcessEvaluation": {
-                    "type": "boolean"
+                    "$ref": "#/$defs/InProcess"
                 },
                 "allowContextDateTime": {
                     "type": "boolean",

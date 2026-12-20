@@ -88,9 +88,17 @@ func TestE2E_FlagConfigurationRefusesWhatARealStoreAnswers(t *testing.T) {
 		})
 	}
 
-	code, _, body := do(t, http.MethodPost, rig.url+pathConfig, `{}`, keyHeader(tenantKey))
-	require.Equal(t, http.StatusOK, code, string(body))
+	// the snapshot is written into the rules once the relay holds its members: the refresh builds the flag set again, so
+	// the route follows the store a moment after the OFREP answer does
+	require.EventuallyWithT(t, func(collect *assert.CollectT) {
+		code, _, body := do(t, http.MethodPost, rig.url+pathConfig, `{}`, keyHeader(tenantKey))
+		if !assert.Equal(collect, http.StatusOK, code, string(body)) {
+			return
+		}
 
-	assert.Contains(t, string(body), `"semaphore_in_process_refused":"`+flagdef.LookupSegmentRefusal+`"`)
-	assert.Contains(t, string(body), `"semaphore_in_process_refused":"`+flagdef.SnapshotSegmentRefusal+`"`)
+		assert.Contains(collect, string(body), `"semaphore_in_process_refused":"`+flagdef.LookupSegmentRefusal+`"`)
+		assert.Contains(collect, string(body), `"segments":["audience-snapshot"],"requiresServerEvaluation":false`)
+		assert.Contains(collect, string(body), `"query":"(targetingKey in [\"`+kindStoreMember+`\"])"`)
+		assert.NotContains(collect, string(body), flagdef.SnapshotSegmentRefusal)
+	}, waitBound, time.Millisecond)
 }

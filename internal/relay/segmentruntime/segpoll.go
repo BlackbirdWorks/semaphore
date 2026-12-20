@@ -46,6 +46,10 @@ type Poll struct {
 	// for each evaluation or poll. It is the only place that commits that state and runs on the loop, in order, from the
 	// current bindings: like Logger it must return promptly.
 	OnConnection func(connection string, down bool)
+	// OnSnapshot (optional) is called after a refresh changed the member set that a snapshot segment holds (the first
+	// pull, a new version, a segment that went missing). It runs in the pass of a connection and must return promptly: it
+	// only tells a consumer to look again.
+	OnSnapshot func()
 	// Settling (optional) says whether the start check of a connection still retries it: the state lines of a
 	// connection that goes down meanwhile (and the line of its return) stay quiet, as the check tells it once.
 	Settling func(connection string) bool
@@ -268,6 +272,7 @@ func (r *passRunner) start(
 		env := &pollEnv{
 			now:      func() time.Time { return time.Unix(0, r.clock.Load()) },
 			progress: func() { state.since.Store(r.clock.Load()) },
+			changed:  r.poll.OnSnapshot,
 		}
 
 		for _, b := range list {

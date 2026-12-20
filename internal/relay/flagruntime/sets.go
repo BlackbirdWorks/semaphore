@@ -14,16 +14,24 @@ import (
 // addSegmentUsers adds to affected the flag sets that list a changed segments object as a source. With no changed
 // segments object no flag set is looked at.
 func (st *stage) addSegmentUsers(affected map[string]struct{}) {
-	if len(st.chSegs) == 0 {
-		return
-	}
-
 	for setName, held := range st.prev.sets {
-		if held.frozen {
+		if held.frozen || held.fs == nil {
+			continue
+		}
+
+		// a snapshot segment that holds another member set than the one the flag set was built with: the flag set is
+		// built again, from the flags it has and the members held now
+		if held.fs.Segments.snapshotsMoved() {
+			affected[setName] = struct{}{}
+
 			continue
 		}
 
 		for _, source := range held.spec.segSources {
+			if len(st.chSegs) == 0 {
+				break
+			}
+
 			if slices.Contains(st.chSegs, source) {
 				affected[setName] = struct{}{}
 

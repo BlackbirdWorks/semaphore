@@ -664,7 +664,7 @@ func streamOptions(cfg *bootstrap.Config, logger *slog.Logger) []stream.Option {
 		stream.WithLogger(logger),
 		// the definitions of the flags (targeting rules, variations) go to the clients of a stream only where the relay
 		// already serves them
-		stream.WithFlagDetails(cfg.Server.InProcessEvaluation),
+		stream.WithFlagDetails(cfg.Server.InProcessEvaluation.Enabled),
 	}
 
 	// unset, the limits are derived from the cap by the limiter

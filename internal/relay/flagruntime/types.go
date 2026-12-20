@@ -274,7 +274,8 @@ func (f *FlagSet) SegmentUse(flagKey string) ([]string, bool) {
 
 	use := f.uses[flagKey]
 
-	return use.names, use.dynamic || use.unresolved
+	// a snapshot segment that is written into the rules needs no server
+	return use.names, use.dynamic && use.inlined == nil || use.unresolved
 }
 
 // SegmentKind tells the kind of the segments that the rules of a flag use: lookup when one is a lookup segment, else

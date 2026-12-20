@@ -39,7 +39,7 @@ Use it in a rule: `query: targetingKey in segment("beta-testers")`, see [segment
 
 A flag that uses static segments works in an in-process provider of GO Feature Flag. The relay writes the members of the
 segment into the rules it hands to the provider, so the provider needs no store. A segment of more than 1000 ids or
-64 KiB of ids, a member with a quote, a backslash, a control character or a whole number (such as `42`), or a JSON Logic
+64 KiB of ids (the defaults of `server.inProcessEvaluation.maxInlinedSegmentSize`), a member with a quote, a backslash, a control character or a whole number (such as `42`), or a JSON Logic
 query that uses a segment, is not written. The flag is then served disabled to the in-process provider with the reason
 in its metadata, and evaluates on the relay as before. See [endpoints](../relay-proxy/endpoints.md#in-process-providers).
 

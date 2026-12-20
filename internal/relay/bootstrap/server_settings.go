@@ -118,6 +118,7 @@ func (v *validator) serverSettings() {
 	v.collector(&server.Collector)
 	v.configSync()
 	v.evaluation(&server.Evaluation)
+	v.inProcessEvaluation(&server.InProcessEvaluation)
 }
 
 // configSync checks the interval of the checks that clients start: not shorter than a second, not longer than the wait

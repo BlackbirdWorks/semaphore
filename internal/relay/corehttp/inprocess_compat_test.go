@@ -91,6 +91,12 @@ disabled-rule-segment-flag:
 		"  - name: audience-snap\n    connection: audiences\n    mode: snapshot\n"
 )
 
+// snapshotNotLoadedRefusal is the reason of a flag that names a snapshot segment whose store was never reached: the
+// relay holds no members, so nothing is written into the rules.
+const snapshotNotLoadedRefusal = flagdef.InlineRefusalPrefix +
+	"rewriting the rule: a segment cannot be written into the rules: the segment is not loaded yet; " +
+	"evaluate it on the relay"
+
 // POST /v1/flag/configuration is read by the in-process providers of GO Feature Flag, which evaluate the flags
 // themselves with the evaluator of GO Feature Flag. A flag that evaluator answers like the relay is served unchanged.
 // A flag whose rules name a segment is served disabled, without rules, with the reason in its metadata, and keeps
@@ -156,7 +162,7 @@ func TestE2E_FlagConfigurationInProcessCompatibility(t *testing.T) {
 			flag: "lookup-segment-flag", wantRefused: true, wantReason: flagdef.LookupSegmentRefusal,
 			wantFragments: []string{`"segments":["audience"],"requiresServerEvaluation":true`},
 		},
-		{flag: "snapshot-segment-flag", wantRefused: true, wantReason: flagdef.SnapshotSegmentRefusal,
+		{flag: "snapshot-segment-flag", wantRefused: true, wantReason: snapshotNotLoadedRefusal,
 			wantFragments: []string{`"segments":["audience-snap"],"requiresServerEvaluation":true`}},
 		{
 			flag:         "disabled-rule-segment-flag",

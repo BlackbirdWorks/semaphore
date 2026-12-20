@@ -73,8 +73,9 @@ type Server struct {
 	// ConfigSync limits what a client may ask of the flag sources with the parameters of a change notification.
 	ConfigSync ConfigSync `json:"configSync,omitzero" yaml:"configSync,omitempty"`
 	// InProcessEvaluation serves POST /v1/flag/configuration, which hands the flag configuration, with its targeting
-	// rules, to the in-process providers of GO Feature Flag. It is not part of OFREP. Default false: no route.
-	InProcessEvaluation bool `json:"inProcessEvaluation,omitzero" validate:"-" yaml:"inProcessEvaluation,omitempty"`
+	// rules, to the in-process providers of GO Feature Flag. It is not part of OFREP. A boolean (default false: no
+	// route) or an object {enabled, maxInlinedSegmentSize: {ids, bytes}, maxInlinedFlagBytes}.
+	InProcessEvaluation InProcess `json:"inProcessEvaluation,omitzero" validate:"-" yaml:"inProcessEvaluation,omitempty"`
 	// AllowContextDateTime lets a client move the clock of its own evaluation with the currentDateTime of its
 	// context (semaphore.currentDateTime or gofeatureflag.currentDateTime). Default true, as GO Feature Flag does;
 	// false removes the field from every request context, so that a caller of a relay exposed to untrusted callers

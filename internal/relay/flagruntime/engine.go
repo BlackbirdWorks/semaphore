@@ -83,6 +83,19 @@ func WithSegments(env *segmentruntime.Env) Option {
 	return func(e *Engine) { e.segEnv = env }
 }
 
+// InlineLimits are the bounds of the segments that the configuration answer writes into the rules of a flag. A zero
+// field means its default.
+type InlineLimits struct {
+	// IDs is the most ids of one segment, Bytes the most bytes of the ids of one segment, FlagBytes the most bytes that
+	// the segments of one flag write into its rules.
+	IDs, Bytes, FlagBytes int
+}
+
+// WithInlineLimits sets the bounds of the segments that are written into the rules for an in-process client.
+func WithInlineLimits(limits InlineLimits) Option {
+	return func(e *Engine) { e.inline = limits }
+}
+
 // Engine is the reconcile engine. One goroutine ([Engine.Run]) is the only writer of the [Holder]; the other
 // methods only hand it work through channels.
 //
@@ -121,8 +134,13 @@ type Engine struct {
 	// toldRejections is the checksum of each segments object whose rejection the log told (owned by the loop).
 	toldRejections map[string]string
 	content        chan *Content
-	boot           chan *bootstrap.Config
-	changes        chan Change
+	// resnap wakes the loop when a snapshot segment holds another member set (see [Engine.SnapshotChanged]).
+	resnap chan struct{}
+	// lastContent is the content of the last applied round: what the flag sets are built again from when only the
+	// members of a snapshot segment changed.
+	lastContent *Content
+	boot        chan *bootstrap.Config
+	changes     chan Change
 	// sched holds the changes of the schedule ticks that the loop of the engine has not taken yet.
 	sched     *schedule
 	queue     *pendingQueue
@@ -158,6 +176,7 @@ type Engine struct {
 	bootstrapped  atomic.Bool
 	roundContent  bool
 	roundHadBoot  bool
+	inline        InlineLimits
 }
 
 // NewEngine returns an engine that stores into holder. svc validates the flags and owns the compiled-query
@@ -182,9 +201,11 @@ func NewEngine(logger *slog.Logger, svc *flagdef.Service, holder *Holder, opts .
 	}
 
 	eng.changes = make(chan Change, eng.changeBuf)
+	eng.resnap = make(chan struct{}, 1)
 	eng.sched = &schedule{wake: make(chan struct{}, 1)}
 	eng.builder = NewBuilder(svc, BuilderOptions{
 		OnParse: eng.hooks.OnParse, WithdrawnCap: eng.withdrawnCap, SegmentStores: eng.stores, Segments: eng.segEnv,
+		Inline: &eng.inline,
 	})
 	eng.snapshot = eng.cur.Snapshot
 
@@ -340,6 +361,8 @@ func (e *Engine) Run(ctx context.Context) {
 			e.delivered(ctx, front)
 		case <-e.sched.wake:
 			_ = panicguard.Call(ctx, "take scheduled changes", func() { e.takeScheduled(ctx) })
+		case <-e.resnap:
+			_ = panicguard.Call(ctx, "build the flag sets of the changed snapshots", func() { e.snapshotRound(ctx) })
 		}
 	}
 }
@@ -463,6 +486,9 @@ func (e *Engine) round(ctx context.Context, content *Content, cfg *bootstrap.Con
 	e.adoptBaseline(&boot, cfg)
 
 	e.roundContent = plan.built != nil
+	if plan.built != nil {
+		e.lastContent = content
+	}
 
 	applied := e.cur.Status.LastReload
 

@@ -112,9 +112,7 @@ func (w *walker) walk(path string, node *yaml.Node, t reflect.Type) {
 		return
 	}
 
-	if t == reflect.TypeFor[Connection]() {
-		w.walkConnection(path, node)
-
+	if w.walkSpecial(path, node, t) {
 		return
 	}
 
@@ -136,6 +134,21 @@ func (w *walker) walk(path string, node *yaml.Node, t reflect.Type) {
 	default:
 		w.leaf(path, node, t)
 	}
+}
+
+// walkSpecial walks the types that read more than one shape: a connection (by its type key) and the in-process setting
+// (a boolean, or an object). It reports whether it did.
+func (w *walker) walkSpecial(path string, node *yaml.Node, t reflect.Type) bool {
+	switch {
+	case t == reflect.TypeFor[Connection]():
+		w.walkConnection(path, node)
+	case t == reflect.TypeFor[InProcess]() && node.Kind == yaml.MappingNode:
+		w.walkStruct(path, node, reflect.TypeFor[InProcessObject]())
+	default:
+		return false
+	}
+
+	return true
 }
 
 // leaf decodes a scalar, or a self-decoding type, to check it. The message never contains the value.

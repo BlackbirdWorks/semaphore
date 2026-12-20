@@ -83,10 +83,10 @@ func inlineSegments(members string) string {
 		"  - name: audience\n    connection: audiences\n    mode: lookup\n"
 }
 
-func inlineRuntime(t *testing.T, members string, opts flagruntime.BuilderOptions) *flagruntime.FlagSet {
+func inlineRuntime(t *testing.T, members string, opts *flagruntime.BuilderOptions) *flagruntime.FlagSet {
 	t.Helper()
 
-	run := buildAndCommit(t, flagruntime.NewBuilder(newService(t), opts), content(1, objs{
+	run := buildAndCommit(t, flagruntime.NewBuilder(newService(t), *opts), content(1, objs{
 		"f1":      obj(flagruntime.KindFlags, []byte(inlineFlagsYAML)),
 		segObject: segObj(inlineSegments(members)),
 		setsName: setsObj(t, flagspec.FlagSet{
@@ -103,8 +103,8 @@ func inlineRuntime(t *testing.T, members string, opts flagruntime.BuilderOptions
 func TestFlagSet_InProcess_Inlining(t *testing.T) {
 	t.Parallel()
 
-	set := inlineRuntime(t, `alice, bob, "007"`, flagruntime.BuilderOptions{
-		MaxInlinedSegmentIDs: 3, MaxInlinedSegmentBytes: 20,
+	set := inlineRuntime(t, `alice, bob, "007"`, &flagruntime.BuilderOptions{
+		Inline: &flagruntime.InlineLimits{IDs: 3, Bytes: 20},
 	})
 
 	tests := []struct {
@@ -159,7 +159,8 @@ func TestFlagSet_InProcess_BoundIsInclusive(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			set := inlineRuntime(t, "alice", flagruntime.BuilderOptions{MaxInlinedSegmentIDs: tt.ids})
+			limits := &flagruntime.InlineLimits{IDs: tt.ids}
+			set := inlineRuntime(t, "alice", &flagruntime.BuilderOptions{Inline: limits})
 			inlined, _ := set.InProcess("big-flag")
 			assert.Equal(t, tt.wantInlin, inlined != nil)
 		})
@@ -173,7 +174,7 @@ func TestEvaluator_ConfigTag_FollowsInlinedMembers(t *testing.T) {
 
 	eval := flagruntime.NewEvaluator(newService(t), nil)
 	tag := func(members string) uint64 {
-		got, ok := eval.ConfigTag(inlineRuntime(t, members, flagruntime.BuilderOptions{}), []string{memberFlag})
+		got, ok := eval.ConfigTag(inlineRuntime(t, members, &flagruntime.BuilderOptions{}), []string{memberFlag})
 		require.True(t, ok)
 
 		return got
@@ -185,7 +186,7 @@ func TestEvaluator_ConfigTag_FollowsInlinedMembers(t *testing.T) {
 	assert.NotEqual(t, tag("alice, bob"), tag("alice"))
 
 	body := func(members string) string {
-		out, _, ok := eval.ConfigBody(inlineRuntime(t, members, flagruntime.BuilderOptions{}), []string{memberFlag})
+		out, _, ok := eval.ConfigBody(inlineRuntime(t, members, &flagruntime.BuilderOptions{}), []string{memberFlag})
 		require.True(t, ok)
 
 		return string(out)
@@ -200,8 +201,8 @@ func TestEvaluator_ConfigTag_FollowsInlinedMembers(t *testing.T) {
 func TestEvaluator_ConfigBody_HasNoSegmentCall(t *testing.T) {
 	t.Parallel()
 
-	set := inlineRuntime(t, `alice, bob, "007"`, flagruntime.BuilderOptions{
-		MaxInlinedSegmentIDs: 3, MaxInlinedSegmentBytes: 20,
+	set := inlineRuntime(t, `alice, bob, "007"`, &flagruntime.BuilderOptions{
+		Inline: &flagruntime.InlineLimits{IDs: 3, Bytes: 20},
 	})
 	eval := flagruntime.NewEvaluator(newService(t), nil)
 	flags := []string{

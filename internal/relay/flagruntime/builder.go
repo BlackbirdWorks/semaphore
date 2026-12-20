@@ -76,6 +76,9 @@ type BuilderOptions struct {
 	// Segments binds the served dynamic segments to the providers of the process. The zero value serves none: they
 	// answer not a member, NOT_CONFIGURED.
 	Segments *segmentruntime.Env
+	// Inline bounds the segments that the configuration answer writes into the rules of a flag for an in-process
+	// client (see [InlineLimits]). Nil, or a zero field, means the default.
+	Inline *InlineLimits
 	// OnParse is called once for every object that is parsed (not for an object served from the cache).
 	OnParse func(ParseEvent)
 	// Now returns the time of a build: when an object left the state ok. Nil means
@@ -89,10 +92,6 @@ type BuilderOptions struct {
 	// that the caller hands over with an object is checked with the limit it was read with: hand trees read with the
 	// same limit.
 	MaxSteps int
-	// MaxInlinedSegmentIDs and MaxInlinedSegmentBytes bound a segment that the configuration answer writes into the rules
-	// of a flag for an in-process client: the most ids, and the most bytes of ids. A segment above either is not inlined
-	// and its flags are refused. Zero means [DefaultMaxInlinedSegmentIDs] and [DefaultMaxInlinedSegmentBytes].
-	MaxInlinedSegmentIDs, MaxInlinedSegmentBytes int
 }
 
 const (
@@ -100,9 +99,9 @@ const (
 	DefaultMaxInlinedSegmentIDs = 1000
 	// DefaultMaxInlinedSegmentBytes is the default most bytes of the ids of a segment that is written into the rules.
 	DefaultMaxInlinedSegmentBytes = 64 << 10
-	// MaxInlinedFlagBytes is the most bytes that the segments of one flag write into its rules, counted as emitted in
-	// the rewritten rules, over all its rules and all the uses of its segments. It is not a setting yet.
-	MaxInlinedFlagBytes = 256 << 10
+	// DefaultMaxInlinedFlagBytes is the default most bytes that the segments of one flag write into its rules, counted
+	// as emitted in the rewritten rules, over all its rules and all the uses of its segments.
+	DefaultMaxInlinedFlagBytes = 256 << 10
 )
 
 // DefaultWithdrawnCap is the default size of the list of withdrawn flag sets in the status.
@@ -116,18 +115,22 @@ type Builder struct {
 	flags refCache[*parsedFlags]
 	docs  refCache[*parsedDoc]
 	opts  BuilderOptions
+	// inline are the bounds of the segments written into the rules, with the defaults applied.
+	inline InlineLimits
 	// committedGeneration is the generation of the last candidate that was committed.
 	committedGeneration uint64
 }
 
 // NewBuilder returns a Builder that validates flags with svc, which the caller owns.
 func NewBuilder(svc *flagdef.Service, opts BuilderOptions) *Builder {
-	if opts.MaxInlinedSegmentIDs <= 0 {
-		opts.MaxInlinedSegmentIDs = DefaultMaxInlinedSegmentIDs
+	inline := InlineLimits{
+		IDs: DefaultMaxInlinedSegmentIDs, Bytes: DefaultMaxInlinedSegmentBytes, FlagBytes: DefaultMaxInlinedFlagBytes,
 	}
 
-	if opts.MaxInlinedSegmentBytes <= 0 {
-		opts.MaxInlinedSegmentBytes = DefaultMaxInlinedSegmentBytes
+	if given := opts.Inline; given != nil {
+		inline.IDs = cmp.Or(max(given.IDs, 0), inline.IDs)
+		inline.Bytes = cmp.Or(max(given.Bytes, 0), inline.Bytes)
+		inline.FlagBytes = cmp.Or(max(given.FlagBytes, 0), inline.FlagBytes)
 	}
 
 	if opts.WithdrawnCap <= 0 {
@@ -135,11 +138,12 @@ func NewBuilder(svc *flagdef.Service, opts BuilderOptions) *Builder {
 	}
 
 	return &Builder{
-		svc:   svc,
-		cur:   emptyState(),
-		flags: newRefCache[*parsedFlags](),
-		docs:  newRefCache[*parsedDoc](),
-		opts:  opts,
+		svc:    svc,
+		cur:    emptyState(),
+		flags:  newRefCache[*parsedFlags](),
+		docs:   newRefCache[*parsedDoc](),
+		opts:   opts,
+		inline: inline,
 	}
 }
 

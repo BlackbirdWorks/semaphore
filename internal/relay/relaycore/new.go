@@ -246,6 +246,7 @@ func (c *Core) newEngine(
 			}),
 			Tracing: deps.Tracing,
 		}),
+		flagruntime.WithInlineLimits(inlineLimits(cfg)),
 		flagruntime.WithSecretOptions(deps.Secrets),
 		flagruntime.WithInitialBootstrap(cfg),
 	), nil
@@ -644,4 +645,27 @@ func startupWaits(cfg *bootstrap.Config) map[string]bool {
 	}
 
 	return waits
+}
+
+// inlineLimits are the bounds of server.inProcessEvaluation for the segments that are written into the rules of a flag.
+func inlineLimits(cfg *bootstrap.Config) flagruntime.InlineLimits {
+	var limits flagruntime.InlineLimits
+
+	setting := &cfg.Server.InProcessEvaluation
+
+	if size := setting.MaxInlinedSegmentSize; size != nil {
+		if size.IDs != nil {
+			limits.IDs = *size.IDs
+		}
+
+		if size.Bytes != nil {
+			limits.Bytes = int(*size.Bytes)
+		}
+	}
+
+	if setting.MaxInlinedFlagBytes != nil {
+		limits.FlagBytes = int(*setting.MaxInlinedFlagBytes)
+	}
+
+	return limits
 }

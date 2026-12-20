@@ -83,6 +83,43 @@ type View struct {
 	groups  []*viewGroup
 	// traced is true when the relay exports traces: only then is the lookup step a span.
 	traced bool
+	// identity is true when the ids of the snapshot segments are looked up as they are written (no normalization): the
+	// members then mean the same to a client that compares them itself.
+	identity bool
+	// maxID is the longest id that the relay looks up (segments.resolver.maxIdBytes).
+	maxID int
+}
+
+// SnapshotMembers is the member set that a snapshot segment holds, as a client could compare it itself.
+type SnapshotMembers struct {
+	// Set is the held set, nil before the first pull (or while the segment is missing). The set is immutable: another
+	// pull swaps in another pointer.
+	Set *segment.MemberSet
+	// MaxID is the longest id that the relay looks up: a longer id is never a member, whatever the set holds.
+	MaxID int
+	// Identity is true when the relay asks the set for the id as it is. False (the ids are normalized) means a client
+	// cannot compare the members itself.
+	Identity bool
+}
+
+// SnapshotMembers returns what the snapshot segment holds now, and false when the view has no snapshot segment of that
+// name. It does not allocate and does not lock; it is nil safe.
+func (v *View) SnapshotMembers(name string) (SnapshotMembers, bool) {
+	if v == nil {
+		return SnapshotMembers{}, false
+	}
+
+	for _, group := range v.groups {
+		if !slices.Contains(group.snapshots, name) {
+			continue
+		}
+
+		set, _ := group.bind.holders[name].Held()
+
+		return SnapshotMembers{Set: set, MaxID: v.maxID, Identity: v.identity}, true
+	}
+
+	return SnapshotMembers{}, false
 }
 
 // viewGroup is the segments of one binding that the flag set serves.
@@ -191,6 +228,12 @@ func (e *Env) NewView(names []string, caches map[string]*Cache) (*View, map[stri
 	if view != nil {
 		view.traced = e.Traced
 		view.tracing = e.Tracing
+		view.identity = e.tuning(nil).Normalize != resolver.NormalizeTrimLower
+
+		view.maxID = e.maxIDBytes()
+		if view.maxID <= 0 {
+			view.maxID = resolver.DefaultMaxIDBytes
+		}
 	}
 
 	return view, live, failures

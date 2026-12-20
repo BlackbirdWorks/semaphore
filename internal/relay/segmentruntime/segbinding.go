@@ -854,6 +854,8 @@ const overdueAfter = 3
 type pollEnv struct {
 	now      func() time.Time
 	progress func()
+	// changed (optional) is called after a refresh that swapped the member set of a snapshot segment in, or dropped it.
+	changed func()
 }
 
 func (e *pollEnv) alive() {
@@ -1073,10 +1075,16 @@ func (b *segBinding) refreshHolders(ctx context.Context, env *pollEnv) []error {
 
 		env.alive()
 
+		before, _ := holder.Held()
+
 		call, cancel := segment.WithBudget(ctx, b.pullTimeout)
 		err := holder.Refresh(call)
 
 		cancel()
+
+		if after, _ := holder.Held(); after != before && env.changed != nil {
+			env.changed()
+		}
 
 		class := holder.Status().LastError
 		worked := err == nil || class == snapshot.ClassMissing

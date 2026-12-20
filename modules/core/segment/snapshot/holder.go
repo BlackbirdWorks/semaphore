@@ -233,6 +233,18 @@ func (h *Holder) Stale() bool {
 	return cur != nil && cur.set != nil && (cur.failing() || h.overdue.Load())
 }
 
+// Held returns the member set that the holder holds now and the number of sets pulled so far. The set is nil before the
+// first pull, or while the segment is missing. The set is immutable: a refresh swaps in another one, so two calls that
+// return the same pointer saw the same members. It does not allocate and does not lock.
+func (h *Holder) Held() (*segment.MemberSet, uint64) {
+	cur := h.cur.Load()
+	if cur == nil || cur.set == nil {
+		return nil, 0
+	}
+
+	return cur.set, cur.pulls
+}
+
 // Status returns the state of the holder.
 func (h *Holder) Status() Status {
 	cur := h.cur.Load()

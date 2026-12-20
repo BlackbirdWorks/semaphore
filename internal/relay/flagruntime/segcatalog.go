@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
@@ -25,6 +26,12 @@ type SetSegments struct {
 	// members are the member sets of the static segments, shared with the segments objects that hold them: what a flag
 	// that uses only static segments is written with for an in-process client.
 	members map[string]*segment.MemberSet
+	// snaps is, for each snapshot segment that the view serves, the member set that it held when the flag set was built
+	// (nil before the first pull). The flag set was built with exactly these members: a flag set whose snapshots hold
+	// other sets now is built again (see [SetSegments.snapshotsMoved]).
+	snaps map[string]*segment.MemberSet
+	// snapWhy is, for a snapshot segment that cannot be written into the rules whatever it holds, the reason.
+	snapWhy map[string]string
 	// View binds the served dynamic definitions of the catalog to the providers of the process, nil when none is
 	// served. It is built with the catalog and carried over with it.
 	View *segmentruntime.View
@@ -33,6 +40,9 @@ type SetSegments struct {
 	hashes map[string]uint64
 	// Static and Dynamic are the numbers of segments of each kind.
 	Static, Dynamic int
+	// snapMaxID is the longest id that the relay looks up in a snapshot segment: a member over it is never matched by
+	// the relay, so the segment is not written.
+	snapMaxID int
 	// RejectedDefinitions counts the dynamic definitions that the connections of the bootstrap file cannot serve:
 	// they are rejected alone, stay in the catalog and answer as a segment without a provider.
 	RejectedDefinitions int
@@ -197,7 +207,104 @@ func (st *stage) setSegments(spec *setSpec) ([]*segState, *SetSegments, []Proble
 
 	out.Catalog, out.View, out.members = catalog, view, sets
 
+	out.captureSnapshots(defs, rejected, st.inlineLimits())
+
 	return inputs, out, problems
+}
+
+// captureSnapshots reads, once, the member set of each snapshot segment that the view serves: the sets are what the
+// flags of this flag set are written with for an in-process client, and what its signatures hash, so the flag set
+// stays one consistent build of its flags and its members. A snapshot segment that cannot be written (its failure
+// policy answers something else than not a member, its ids are normalized, it is not served) gets its reason.
+func (s *SetSegments) captureSnapshots(
+	defs map[string]*flagspec.SegmentDefinition, rejected map[string]struct{}, limits InlineLimits,
+) {
+	for _, name := range sortedNames(defs) {
+		def := defs[name]
+		if def.Connection == "" || segment.Mode(def.Mode).Effective() != segment.ModeSnapshot {
+			continue
+		}
+
+		if _, bad := rejected[name]; bad {
+			continue
+		}
+
+		held, served := s.View.SnapshotMembers(name)
+		if !served {
+			continue
+		}
+
+		if s.snaps == nil {
+			s.snaps = map[string]*segment.MemberSet{}
+			s.snapWhy = map[string]string{}
+			s.members = maps.Clone(s.members)
+
+			if s.members == nil {
+				s.members = map[string]*segment.MemberSet{}
+			}
+		}
+
+		s.snaps[name] = held.Set
+		s.snapMaxID = held.MaxID
+
+		s.hashes[name] = mixUint(s.hashes[name], membersHash(held.Set, limits.IDs))
+
+		if why := snapshotWhy(def, &held); why != "" {
+			s.snapWhy[name] = why
+		} else {
+			s.members[name] = held.Set
+		}
+	}
+}
+
+// snapshotWhy is the reason that a snapshot segment cannot be written into the rules whatever it holds, empty for one
+// that can: its failure policy answers something else than not a member, the relay normalizes its ids, or it holds no
+// set yet.
+func snapshotWhy(def *flagspec.SegmentDefinition, held *segmentruntime.SnapshotMembers) string {
+	switch {
+	case def.OnError != "" && segment.OnError(def.OnError) != segment.OnErrorNotMember:
+		return "the failure policy of the segment is not notMember"
+	case !held.Identity:
+		return "the relay normalizes the ids of the segment"
+	case held.Set == nil:
+		return "the segment is not loaded yet"
+	}
+
+	return ""
+}
+
+// membersHash is the content hash of a member set: its size, and, for a set that is within the bound, its members, in
+// no order. A set over the bound is never written, so only its size matters to what is served.
+func membersHash(set *segment.MemberSet, maxIDs int) uint64 {
+	if set == nil {
+		return 0
+	}
+
+	sum := mixString(fnvOffset, strconv.Itoa(set.Len()))
+	if set.Len() > maxIDs {
+		return sum
+	}
+
+	for id := range set.All() {
+		sum += hashString(id)
+	}
+
+	return sum
+}
+
+// snapshotsMoved reports whether a snapshot segment holds another member set than the one the flag set was built with.
+func (s *SetSegments) snapshotsMoved() bool {
+	if s == nil {
+		return false
+	}
+
+	for name, built := range s.snaps {
+		if now, _ := s.View.SnapshotMembers(name); now.Set != built {
+			return true
+		}
+	}
+
+	return false
 }
 
 func sortedNames(defs map[string]*flagspec.SegmentDefinition) []string {
@@ -302,7 +409,10 @@ type segUse struct {
 	missing    []string
 	dynamic    bool
 	unresolved bool
-	kind       flagdef.SegmentKind
+	// lookup is true when one dynamic segment is in lookup mode: its members are never in the relay. unserved is true
+	// when a snapshot segment is not served by this relay (no binding): it holds no members at all.
+	lookup, unserved bool
+	kind             flagdef.SegmentKind
 }
 
 // classify sets what the segments of the use are: dynamic, of which kind, and the names that cannot be resolved.
@@ -324,6 +434,11 @@ func (use *segUse) classify(segments *SetSegments) {
 		case def.Dynamic:
 			use.dynamic = true
 			use.kind = max(use.kind, dynamicKind(def.Mode))
+			use.lookup = use.lookup || dynamicKind(def.Mode) == flagdef.SegmentKindLookup
+
+			if _, held := segments.snaps[name]; !held {
+				use.unserved = true
+			}
 		}
 	}
 }
@@ -332,7 +447,7 @@ func (use *segUse) classify(segments *SetSegments) {
 // uses a dynamic segment (its members live in a store), nor of one that uses a name that the flag set cannot resolve.
 // Flags that use no segment have none.
 func flagUses(
-	refs map[string][]string, segments *SetSegments, flags map[string]*flagdef.InternalFlag, limits inlineLimits,
+	refs map[string][]string, segments *SetSegments, flags map[string]*flagdef.InternalFlag, limits InlineLimits,
 ) map[string]segUse {
 	uses := make(map[string]segUse, len(refs))
 
@@ -341,7 +456,7 @@ func flagUses(
 		use.classify(segments)
 		use.refusal = use.kind.Refusal()
 
-		if !use.dynamic && !use.unresolved {
+		if !use.lookup && !use.unserved && !use.unresolved {
 			inlined, reason := inlineFlag(flags[flag], segments, limits)
 			if inlined != nil {
 				use.inlined = inlined
@@ -528,17 +643,12 @@ func dynamicTerms(
 	return out
 }
 
-// inlineLimits are the bounds of a segment that is written into the rules of a flag.
-type inlineLimits struct {
-	ids, bytes int
-}
-
 // inlineFlag is the flag with the members of its static segments written in its rules (see
 // [flagdef.InternalFlag.InlineSegments]), or the reason that it cannot be. A segment is written when it has at most
-// limits.ids members and its members take at most limits.bytes: the reason says which bound the segment is above, with
+// limits.IDs members and its members take at most limits.Bytes: the reason says which bound the segment is above, with
 // the numbers, and never names a member.
 func inlineFlag(
-	flag *flagdef.InternalFlag, segments *SetSegments, limits inlineLimits,
+	flag *flagdef.InternalFlag, segments *SetSegments, limits InlineLimits,
 ) (*flagdef.InternalFlag, string) {
 	if flag == nil || segments == nil {
 		return nil, ""
@@ -547,12 +657,19 @@ func inlineFlag(
 	inlined, err := flag.InlineSegments(func(name string) ([]string, error) {
 		set, ok := segments.members[name]
 		if !ok {
-			return nil, fmt.Errorf("%w: the segment has no members in the relay", flagdef.ErrNotInlinable)
+			why := segments.snapWhy[name]
+			if why == "" {
+				why = "the segment has no members in the relay"
+			}
+
+			return nil, fmt.Errorf("%w: %s", flagdef.ErrNotInlinable, why)
 		}
 
-		if set.Len() > limits.ids {
+		_, snapshot := segments.snaps[name]
+
+		if set.Len() > limits.IDs {
 			return nil, fmt.Errorf(
-				"%w: a segment has %d ids, the bound is %d", flagdef.ErrNotInlinable, set.Len(), limits.ids,
+				"%w: a segment has %d ids, the bound is %d", flagdef.ErrNotInlinable, set.Len(), limits.IDs,
 			)
 		}
 
@@ -561,16 +678,23 @@ func inlineFlag(
 		size := 0
 		for _, id := range ids {
 			size += len(id)
+
+			if snapshot && len(id) > segments.snapMaxID {
+				return nil, fmt.Errorf(
+					"%w: a member is longer than the %d bytes that the relay looks up", flagdef.ErrNotInlinable,
+					segments.snapMaxID,
+				)
+			}
 		}
 
-		if size > limits.bytes {
+		if size > limits.Bytes {
 			return nil, fmt.Errorf(
-				"%w: a segment has %d bytes of ids, the bound is %d", flagdef.ErrNotInlinable, size, limits.bytes,
+				"%w: a segment has %d bytes of ids, the bound is %d", flagdef.ErrNotInlinable, size, limits.Bytes,
 			)
 		}
 
 		return ids, nil
-	}, MaxInlinedFlagBytes)
+	}, limits.FlagBytes)
 	if err != nil {
 		return nil, flagdef.InlineRefusalPrefix + err.Error() + "; evaluate it on the relay"
 	}
@@ -579,6 +703,4 @@ func inlineFlag(
 }
 
 // inlineLimits are the bounds of the builder.
-func (st *stage) inlineLimits() inlineLimits {
-	return inlineLimits{ids: st.b.opts.MaxInlinedSegmentIDs, bytes: st.b.opts.MaxInlinedSegmentBytes}
-}
+func (st *stage) inlineLimits() InlineLimits { return st.b.inline }
