@@ -63,7 +63,7 @@ body-bytes: 0
 === configuration
 status: 200
 Content-Type: application/json
-Etag: "cfg-eed739cd1bfc2c3a"
+Etag: "cfg-936c8f602ed2fe8d"
 Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
 Cache-Control: private, no-store
 Vary: Authorization, X-API-Key, Origin
@@ -73,7 +73,7 @@ sha256: 58948191db0fe6e47fae7c7af9239c142f4a068a32b47b023a5b584c9e57d619
 
 === configuration-current
 status: 304
-Etag: "cfg-eed739cd1bfc2c3a"
+Etag: "cfg-936c8f602ed2fe8d"
 Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
 Cache-Control: private, no-store
 Vary: Authorization, X-API-Key, Origin
@@ -82,7 +82,7 @@ body-bytes: 0
 
 === configuration-weak-current
 status: 304
-Etag: "cfg-eed739cd1bfc2c3a"
+Etag: "cfg-936c8f602ed2fe8d"
 Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
 Cache-Control: private, no-store
 Vary: Authorization, X-API-Key, Origin
@@ -92,7 +92,7 @@ body-bytes: 0
 === configuration-stale
 status: 200
 Content-Type: application/json
-Etag: "cfg-eed739cd1bfc2c3a"
+Etag: "cfg-936c8f602ed2fe8d"
 Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
 Cache-Control: private, no-store
 Vary: Authorization, X-API-Key, Origin
@@ -103,7 +103,7 @@ sha256: 58948191db0fe6e47fae7c7af9239c142f4a068a32b47b023a5b584c9e57d619
 === configuration-malformed
 status: 200
 Content-Type: application/json
-Etag: "cfg-eed739cd1bfc2c3a"
+Etag: "cfg-936c8f602ed2fe8d"
 Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
 Cache-Control: private, no-store
 Vary: Authorization, X-API-Key, Origin
@@ -113,7 +113,7 @@ sha256: 58948191db0fe6e47fae7c7af9239c142f4a068a32b47b023a5b584c9e57d619
 
 === configuration-star
 status: 304
-Etag: "cfg-eed739cd1bfc2c3a"
+Etag: "cfg-936c8f602ed2fe8d"
 Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
 Cache-Control: private, no-store
 Vary: Authorization, X-API-Key, Origin
@@ -123,7 +123,7 @@ body-bytes: 0
 === configuration-list
 status: 200
 Content-Type: application/json
-Etag: "cfg-bf160136f5214a3d"
+Etag: "cfg-8f668db5b38f66a8"
 Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
 Cache-Control: private, no-store
 Vary: Authorization, X-API-Key, Origin
@@ -134,7 +134,7 @@ body-bytes: 109
 
 === configuration-list-current
 status: 304
-Etag: "cfg-bf160136f5214a3d"
+Etag: "cfg-8f668db5b38f66a8"
 Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
 Cache-Control: private, no-store
 Vary: Authorization, X-API-Key, Origin
@@ -144,7 +144,7 @@ body-bytes: 0
 === configuration-list-stale
 status: 200
 Content-Type: application/json
-Etag: "cfg-bf160136f5214a3d"
+Etag: "cfg-8f668db5b38f66a8"
 Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
 Cache-Control: private, no-store
 Vary: Authorization, X-API-Key, Origin
@@ -156,7 +156,7 @@ body-bytes: 109
 === configuration-messy-list
 status: 200
 Content-Type: application/json
-Etag: "cfg-62a153017d07c5b0"
+Etag: "cfg-aa9e25582360d759"
 Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
 Cache-Control: private, no-store
 Vary: Authorization, X-API-Key, Origin
@@ -167,7 +167,7 @@ body-bytes: 266
 
 === configuration-messy-list-current
 status: 304
-Etag: "cfg-62a153017d07c5b0"
+Etag: "cfg-aa9e25582360d759"
 Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
 Cache-Control: private, no-store
 Vary: Authorization, X-API-Key, Origin
@@ -177,7 +177,7 @@ body-bytes: 0
 === configuration-empty-list
 status: 200
 Content-Type: application/json
-Etag: "cfg-eed739cd1bfc2c3a"
+Etag: "cfg-936c8f602ed2fe8d"
 Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
 Cache-Control: private, no-store
 Vary: Authorization, X-API-Key, Origin
@@ -188,7 +188,7 @@ sha256: 58948191db0fe6e47fae7c7af9239c142f4a068a32b47b023a5b584c9e57d619
 === configuration-unknown-only
 status: 200
 Content-Type: application/json
-Etag: "cfg-24f616237e121b2b"
+Etag: "cfg-78037768b38a430c"
 Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
 Cache-Control: private, no-store
 Vary: Authorization, X-API-Key, Origin
@@ -200,7 +200,7 @@ body-bytes: 13
 === configuration-null-list
 status: 200
 Content-Type: application/json
-Etag: "cfg-eed739cd1bfc2c3a"
+Etag: "cfg-936c8f602ed2fe8d"
 Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
 Cache-Control: private, no-store
 Vary: Authorization, X-API-Key, Origin
@@ -211,7 +211,7 @@ sha256: 58948191db0fe6e47fae7c7af9239c142f4a068a32b47b023a5b584c9e57d619
 === configuration-no-body-fields
 status: 200
 Content-Type: application/json
-Etag: "cfg-eed739cd1bfc2c3a"
+Etag: "cfg-936c8f602ed2fe8d"
 Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
 Cache-Control: private, no-store
 Vary: Authorization, X-API-Key, Origin

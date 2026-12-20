@@ -286,6 +286,10 @@ func flagSignatures(refs map[string][]string, segments *SetSegments) map[string]
 // segUse is what the rules of one flag use of the segments: the names, sorted, whether one is dynamic (its members are
 // in a store) and whether one cannot be resolved by the flag set (no source defines it).
 type segUse struct {
+	// wide is the reason that the flag holds an integer outside the 32-bit range (see
+	// [flagdef.InternalFlag.WideNumberRefusal]), empty for a flag that does not. It is made once, when the flag set is
+	// built; a flag that uses no segment and holds no such number has no entry.
+	wide       string
 	names      []string
 	missing    []string
 	dynamic    bool
@@ -296,11 +300,9 @@ type segUse struct {
 // flagUses is, for each flag that uses segments, the segments it uses. A client cannot hold the answer of a flag that
 // uses a dynamic segment (its members live in a store), nor of one that uses a name that the flag set cannot resolve.
 // Flags that use no segment have none.
-func flagUses(refs map[string][]string, segments *SetSegments) map[string]segUse {
-	if len(refs) == 0 {
-		return nil
-	}
-
+func flagUses(
+	refs map[string][]string, segments *SetSegments, flags map[string]*flagdef.InternalFlag,
+) map[string]segUse {
 	uses := make(map[string]segUse, len(refs))
 
 	for flag, names := range refs {
@@ -327,6 +329,19 @@ func flagUses(refs map[string][]string, segments *SetSegments) map[string]segUse
 		}
 
 		uses[flag] = use
+	}
+
+	// the numbers a 32-bit client reads wrongly: the full walk of each flag is made here, once per build
+	for key, flag := range flags {
+		if reason := flag.WideNumberRefusal(); reason != "" {
+			use := uses[key]
+			use.wide = reason
+			uses[key] = use
+		}
+	}
+
+	if len(uses) == 0 {
+		return nil
 	}
 
 	return uses

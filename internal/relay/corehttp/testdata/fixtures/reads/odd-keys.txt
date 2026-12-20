@@ -66,7 +66,7 @@ body-bytes: 0
 === configuration
 status: 200
 Content-Type: application/json
-Etag: "cfg-87002d080005b052"
+Etag: "cfg-c3f03c6110d085c9"
 Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
 Cache-Control: private, no-store
 Vary: Authorization, X-API-Key, Origin
@@ -77,7 +77,7 @@ body-bytes: 517
 
 === configuration-current
 status: 304
-Etag: "cfg-87002d080005b052"
+Etag: "cfg-c3f03c6110d085c9"
 Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
 Cache-Control: private, no-store
 Vary: Authorization, X-API-Key, Origin
@@ -86,7 +86,7 @@ body-bytes: 0
 
 === configuration-weak-current
 status: 304
-Etag: "cfg-87002d080005b052"
+Etag: "cfg-c3f03c6110d085c9"
 Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
 Cache-Control: private, no-store
 Vary: Authorization, X-API-Key, Origin
@@ -96,7 +96,7 @@ body-bytes: 0
 === configuration-stale
 status: 200
 Content-Type: application/json
-Etag: "cfg-87002d080005b052"
+Etag: "cfg-c3f03c6110d085c9"
 Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
 Cache-Control: private, no-store
 Vary: Authorization, X-API-Key, Origin
@@ -108,7 +108,7 @@ body-bytes: 517
 === configuration-malformed
 status: 200
 Content-Type: application/json
-Etag: "cfg-87002d080005b052"
+Etag: "cfg-c3f03c6110d085c9"
 Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
 Cache-Control: private, no-store
 Vary: Authorization, X-API-Key, Origin
@@ -119,7 +119,7 @@ body-bytes: 517
 
 === configuration-star
 status: 304
-Etag: "cfg-87002d080005b052"
+Etag: "cfg-c3f03c6110d085c9"
 Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
 Cache-Control: private, no-store
 Vary: Authorization, X-API-Key, Origin
@@ -129,7 +129,7 @@ body-bytes: 0
 === configuration-list
 status: 200
 Content-Type: application/json
-Etag: "cfg-bcb364306797d900"
+Etag: "cfg-8157815042dd8fc5"
 Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
 Cache-Control: private, no-store
 Vary: Authorization, X-API-Key, Origin
@@ -140,7 +140,7 @@ body-bytes: 119
 
 === configuration-list-current
 status: 304
-Etag: "cfg-bcb364306797d900"
+Etag: "cfg-8157815042dd8fc5"
 Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
 Cache-Control: private, no-store
 Vary: Authorization, X-API-Key, Origin
@@ -150,7 +150,7 @@ body-bytes: 0
 === configuration-list-stale
 status: 200
 Content-Type: application/json
-Etag: "cfg-bcb364306797d900"
+Etag: "cfg-8157815042dd8fc5"
 Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
 Cache-Control: private, no-store
 Vary: Authorization, X-API-Key, Origin
@@ -162,7 +162,7 @@ body-bytes: 119
 === configuration-messy-list
 status: 200
 Content-Type: application/json
-Etag: "cfg-787277946d61a04a"
+Etag: "cfg-a87e8c77be946f9d"
 Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
 Cache-Control: private, no-store
 Vary: Authorization, X-API-Key, Origin
@@ -173,7 +173,7 @@ body-bytes: 219
 
 === configuration-messy-list-current
 status: 304
-Etag: "cfg-787277946d61a04a"
+Etag: "cfg-a87e8c77be946f9d"
 Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
 Cache-Control: private, no-store
 Vary: Authorization, X-API-Key, Origin
@@ -183,7 +183,7 @@ body-bytes: 0
 === configuration-empty-list
 status: 200
 Content-Type: application/json
-Etag: "cfg-87002d080005b052"
+Etag: "cfg-c3f03c6110d085c9"
 Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
 Cache-Control: private, no-store
 Vary: Authorization, X-API-Key, Origin
@@ -195,7 +195,7 @@ body-bytes: 517
 === configuration-unknown-only
 status: 200
 Content-Type: application/json
-Etag: "cfg-24f616237e121b2b"
+Etag: "cfg-78037768b38a430c"
 Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
 Cache-Control: private, no-store
 Vary: Authorization, X-API-Key, Origin
@@ -207,7 +207,7 @@ body-bytes: 13
 === configuration-null-list
 status: 200
 Content-Type: application/json
-Etag: "cfg-87002d080005b052"
+Etag: "cfg-c3f03c6110d085c9"
 Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
 Cache-Control: private, no-store
 Vary: Authorization, X-API-Key, Origin
@@ -219,7 +219,7 @@ body-bytes: 517
 === configuration-no-body-fields
 status: 200
 Content-Type: application/json
-Etag: "cfg-87002d080005b052"
+Etag: "cfg-c3f03c6110d085c9"
 Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
 Cache-Control: private, no-store
 Vary: Authorization, X-API-Key, Origin

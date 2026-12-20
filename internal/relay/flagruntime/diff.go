@@ -99,15 +99,18 @@ func diffFlagSets(oldSet, newSet *FlagSet) notifier.DiffCache {
 	return diff
 }
 
-// segmentSignature tells whether the rules of the flag name a segment in the flag set, and the signature of the
-// segments it uses. A flag set with no segment source has no signature (zero), but a flag that names a segment there is
-// still one that uses segments: the configuration route refuses it, so the notice does as well.
-func (f *FlagSet) segmentSignature(key string) (uint64, bool) {
-	if f == nil || !f.usesSegments(key) {
-		return 0, false
+// refusedSignature tells whether the configuration route refuses the flag to in-process clients (its rules name a
+// segment in the flag set, or it holds an integer outside the 32-bit range), the signature of the segments it uses and
+// the reason of the refusal. A flag set with no segment source has no signature (zero), but a flag that names a segment
+// there is still one that uses segments: the configuration route refuses it, so the notice does as well. A flag
+// refused for a number has signature zero: its definition is all that decides it.
+func (f *FlagSet) refusedSignature(key string) (uint64, string, bool) {
+	reason := f.inProcessRefusal(key)
+	if reason == "" {
+		return 0, "", false
 	}
 
-	return f.flagSigs[key], true
+	return f.flagSigs[key], reason, true
 }
 
 // setUpdated records the update of a flag: a side that uses segments carries the signature of its segments, so that it
@@ -118,12 +121,12 @@ func setUpdated(
 ) {
 	update := notifier.DiffUpdated{Before: before, After: after}
 
-	if sig, ok := sets[0].segmentSignature(key); ok {
-		update.Before = reevaluated{Flag: before, sig: sig, kind: sets[0].SegmentKind(key)}
+	if sig, reason, ok := sets[0].refusedSignature(key); ok {
+		update.Before = reevaluated{Flag: before, sig: sig, refusal: reason}
 	}
 
-	if sig, ok := sets[1].segmentSignature(key); ok {
-		update.After = reevaluated{Flag: after, sig: sig, kind: sets[1].SegmentKind(key)}
+	if sig, reason, ok := sets[1].refusedSignature(key); ok {
+		update.After = reevaluated{Flag: after, sig: sig, refusal: reason}
 	}
 
 	into[key] = update
@@ -133,8 +136,8 @@ func setUpdated(
 // of its segments, so that a flag that is removed and restored with the same segments composes to no change. A flag
 // that uses no segment is the flag itself.
 func addSigned(into map[string]flagdef.Flag, key string, flag *flagdef.InternalFlag, set *FlagSet) {
-	if sig, ok := set.segmentSignature(key); ok {
-		into[key] = reevaluated{Flag: flag, sig: sig, kind: set.SegmentKind(key)}
+	if sig, reason, ok := set.refusedSignature(key); ok {
+		into[key] = reevaluated{Flag: flag, sig: sig, refusal: reason}
 
 		return
 	}
@@ -164,8 +167,8 @@ func updateReevaluated(
 		}
 
 		diff.Updated[key] = notifier.DiffUpdated{
-			Before: reevaluated{Flag: before, sig: oldSigs[key], kind: oldSet.SegmentKind(key)},
-			After:  reevaluated{Flag: before, sig: newSigs[key], kind: newSet.SegmentKind(key)},
+			Before: reevaluated{Flag: before, sig: oldSigs[key], refusal: oldSet.inProcessRefusal(key)},
+			After:  reevaluated{Flag: before, sig: newSigs[key], refusal: newSet.inProcessRefusal(key)},
 		}
 	}
 
@@ -185,9 +188,10 @@ func updateReevaluated(
 type reevaluated struct {
 	flagdef.Flag
 
-	sig uint64
-	// kind is the kind of segments the flag uses, which decides the reason of its refused form.
-	kind flagdef.SegmentKind
+	// refusal is the reason that the configuration route refuses the flag to in-process clients, which decides its
+	// refused form; empty for a flag that is shown as it is.
+	refusal string
+	sig     uint64
 }
 
 // Internal returns the flag itself, so that a notifier reads it (its editor, its changes).
@@ -197,15 +201,16 @@ func (r reevaluated) Internal() *flagdef.InternalFlag {
 	return internal
 }
 
-// InProcessForm is the flag in its refused form: a flag that carries the signature of its segments uses segments, and
-// the evaluator of an in-process provider cannot run their rules.
+// InProcessForm is the flag in its refused form when the configuration route refuses it: it uses segments, whose rules
+// the evaluator of an in-process provider cannot run, or it holds an integer that a client built for 32 bits reads
+// wrongly.
 func (r reevaluated) InProcessForm() (*flagdef.InternalFlag, bool) {
 	internal := r.Internal()
-	if internal == nil {
+	if internal == nil || r.refusal == "" {
 		return nil, false
 	}
 
-	return internal.ServedRefused(r.kind), true
+	return internal.ServedRefusedFor(r.refusal), true
 }
 
 // MarshalJSON encodes the flag.
