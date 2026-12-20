@@ -73,7 +73,7 @@ func (p *Provider) run(ctx context.Context, build func(valkey.Builder) valkey.Co
 	err = results[0].Error()
 	if err != nil && !errors.Is(err, valkey.Nil) {
 		res := newResult(ctx, callCtx, p.closed.Load())
-		p.record(res.classify(err))
+		p.record(res.classify(ctx, callCtx, err))
 
 		if isWrongType(err) {
 			// the store answered about this set: the key does not hold a set. A consumer tells that from a store that fails.

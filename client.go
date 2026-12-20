@@ -81,7 +81,6 @@ func NewWithContext(ctx context.Context, given *Config) (*Client, error) {
 	client := &Client{
 		config:         config,
 		evalExporterWg: sync.WaitGroup{},
-		//nolint:contextcheck // flagdef.NewService warns on legacy settings without an operation context
 		evaluationService: flagdef.NewService(
 			flagdef.WithLogger(config.serviceLogger()),
 			flagdef.WithSegments(config.Segments),
@@ -151,7 +150,6 @@ func initializeRetrieverManager(
 
 	notificationService := initializeNotificationService(config)
 	// init internal cache
-	//nolint:contextcheck // cache.New initializes InMemoryCache/flagdef without an operation context
 	cacheMngr := cache.New(
 		notificationService,
 		config.PersistentFlagConfigurationFile,

@@ -79,12 +79,9 @@ func TestQueryContext_SegmentFailures_AreBoundedByTheBudget(t *testing.T) {
 
 	const evaluations = 100
 
-	ended, end := context.WithCancel(context.Background())
-	end()
-
 	tests := []struct {
 		provider segment.Provider
-		reqCtx   context.Context //nolint:containedctx // the request context of the evaluation
+		makeCtx  func(context.Context) context.Context // nil: the evaluation has no request context
 		attrs    map[string]any
 		name     string
 		query    string
@@ -114,11 +111,11 @@ func TestQueryContext_SegmentFailures_AreBoundedByTheBudget(t *testing.T) {
 		},
 		{
 			name: "rules: a provider that panics outside its calls", query: nikunjyInclude,
-			provider: panicCapsProvider{}, reqCtx: ended, wantLog: logSegmentFailed,
+			provider: panicCapsProvider{}, makeCtx: endedContext, wantLog: logSegmentFailed,
 		},
 		{
 			name: "jsonlogic: a provider that panics outside its calls", query: jsonInclude,
-			provider: panicCapsProvider{}, reqCtx: ended, wantLog: logSegmentFailed,
+			provider: panicCapsProvider{}, makeCtx: endedContext, wantLog: logSegmentFailed,
 		},
 	}
 
@@ -137,10 +134,15 @@ func TestQueryContext_SegmentFailures_AreBoundedByTheBudget(t *testing.T) {
 				builder.AddCustom(key, value)
 			}
 
+			var reqCtx context.Context
+			if tt.makeCtx != nil {
+				reqCtx = tt.makeCtx(t.Context())
+			}
+
 			evaluate := func(count int) {
 				for range count {
 					_, _ = flag.Value("f", builder.Build(),
-						flagdef.Context{Service: svc, Segments: tt.provider, RequestContext: tt.reqCtx})
+						flagdef.Context{Service: svc, Segments: tt.provider, RequestContext: reqCtx})
 				}
 			}
 

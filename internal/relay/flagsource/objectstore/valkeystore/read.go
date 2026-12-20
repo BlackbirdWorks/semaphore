@@ -8,6 +8,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/pkgs/valkeyerr"
 )
 
 // batchSize is the most keys that one batch asks for.
@@ -169,7 +170,7 @@ func fetch(
 			return 0, errChanged() // nothing was handed to visit: the batch is read again
 		case err == nil:
 			answers = append(answers, answer{key: asked[i], value: value, end: ends[i], ok: true})
-		case valkey.IsValkeyNil(err), isWrongType(err):
+		case valkeyerr.IsNil(err), isWrongType(err):
 			answers = append(answers, answer{key: asked[i]}) // gone, or no string
 		default:
 			return 0, classify(ctx, err)
@@ -242,7 +243,7 @@ func checkEmpty(ctx context.Context, client valkey.Client, answers []answer) err
 		switch {
 		case err == nil && len(again) > 0:
 			return errChanged()
-		case err == nil, valkey.IsValkeyNil(err):
+		case err == nil, valkeyerr.IsNil(err):
 			answers[which].ok = count > 0
 		case isWrongType(err):
 			answers[which].ok = false

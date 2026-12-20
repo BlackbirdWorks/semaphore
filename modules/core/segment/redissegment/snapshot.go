@@ -47,9 +47,9 @@ func (p *Provider) primaryOf(ctx context.Context, key string) (Client, error) {
 
 // recordError gives the outcome of a failed snapshot call to the health of the provider, with the class of a lookup.
 func (p *Provider) recordError(ctx, callCtx context.Context, err error) {
-	res := result{ctx: ctx, callCtx: callCtx, closed: p.closed.Load()}
+	res := result{closed: p.closed.Load()}
 
-	p.record(res.classify(err))
+	p.record(res.classify(ctx, callCtx, err))
 }
 
 // run sends one command in its own pipeline on the client, under the timeout of the provider, and returns its

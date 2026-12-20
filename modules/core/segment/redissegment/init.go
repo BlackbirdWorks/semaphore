@@ -74,11 +74,11 @@ func (p *Provider) probe(ctx context.Context) error {
 	}
 
 	_, execErr := pipe.Exec(callCtx)
-	res := newResult(ctx, callCtx, p.closed.Load(), execErr)
+	res := newResult(p.closed.Load(), execErr)
 
 	checks, pinged := withoutDeniedPing(ping, checks)
 
-	err := p.initFailure(&res, checks)
+	err := p.initFailure(ctx, callCtx, &res, checks)
 	if err != nil {
 		return err
 	}
@@ -89,13 +89,13 @@ func (p *Provider) probe(ctx context.Context) error {
 	}
 
 	if len(scripts) > 0 {
-		err = p.probeScripts(&res, scripts, sets)
+		err = p.probeScripts(ctx, callCtx, &res, scripts, sets)
 		if err != nil {
 			return err
 		}
 	}
 
-	err = p.probeTx(ctx, res.callCtx, sets)
+	err = p.probeTx(ctx, callCtx, sets)
 	if err != nil {
 		return err
 	}
@@ -187,7 +187,7 @@ func (p *Provider) probeSnapshot(ctx context.Context, probes []redisproto.Snapsh
 		}
 
 		_, execErr := pipe.Exec(callCtx)
-		res := newResult(ctx, callCtx, p.closed.Load(), execErr)
+		res := newResult(p.closed.Load(), execErr)
 		err = cmd.Err()
 
 		if err == nil || errors.Is(err, redis.Nil) {
@@ -196,7 +196,7 @@ func (p *Provider) probeSnapshot(ctx context.Context, probes []redisproto.Snapsh
 			continue
 		}
 
-		class := res.classify(err)
+		class := res.classify(ctx, callCtx, err)
 
 		cancel()
 		p.record(class)
@@ -211,7 +211,7 @@ func (p *Provider) probeSnapshot(ctx context.Context, probes []redisproto.Snapsh
 			)
 		}
 
-		return fmt.Errorf("%w: %w", ErrInit, res.sentinel(class))
+		return fmt.Errorf("%w: %w", ErrInit, res.sentinel(ctx, class))
 	}
 
 	return nil
@@ -235,9 +235,9 @@ func (p *Provider) probeTx(ctx, callCtx context.Context, sets []string) error {
 		_, execErr := p.tx.TxPipelined(callCtx, func(pipe redis.Pipeliner) error {
 			return errors.Join(pipe.Process(callCtx, members), pipe.Process(callCtx, exists))
 		})
-		res := newResult(ctx, callCtx, p.closed.Load(), execErr)
+		res := newResult(p.closed.Load(), execErr)
 
-		err := p.initFailure(&res, []initCheck{{members, "MULTI/EXEC", 1}, {exists, "MULTI/EXEC", shapeInt}})
+		err := p.initFailure(ctx, callCtx, &res, []initCheck{{members, "MULTI/EXEC", 1}, {exists, "MULTI/EXEC", shapeInt}})
 		if err != nil {
 			return err
 		}
@@ -271,7 +271,7 @@ func (p *Provider) initProtocol() error {
 
 // initFailure returns the error of Init for the first probe that failed or answered something else than its
 // command returns, or nil.
-func (p *Provider) initFailure(res *result, checks []initCheck) error {
+func (p *Provider) initFailure(ctx, callCtx context.Context, res *result, checks []initCheck) error {
 	for _, each := range checks {
 		err := res.cmdErr(each.cmd, shapeNone)
 		if err == nil {
@@ -282,7 +282,7 @@ func (p *Provider) initFailure(res *result, checks []initCheck) error {
 			return p.initProtocol()
 		}
 
-		class := res.classify(err)
+		class := res.classify(ctx, callCtx, err)
 		p.record(class)
 
 		if class == ClassServer && isWrongType(err) {
@@ -295,7 +295,7 @@ func (p *Provider) initFailure(res *result, checks []initCheck) error {
 			)
 		}
 
-		return fmt.Errorf("%w: %w", ErrInit, res.sentinel(class))
+		return fmt.Errorf("%w: %w", ErrInit, res.sentinel(ctx, class))
 	}
 
 	return nil
@@ -303,8 +303,8 @@ func (p *Provider) initFailure(res *result, checks []initCheck) error {
 
 // probeScripts reads the probes of the read-only script commands. When the store refuses them, it probes the plain
 // commands in a second pipeline, and the provider uses those from then on.
-func (p *Provider) probeScripts(res *result, readOnly []initCheck, sets []string) error {
-	err := p.initFailure(res, readOnly)
+func (p *Provider) probeScripts(ctx, callCtx context.Context, res *result, readOnly []initCheck, sets []string) error {
+	err := p.initFailure(ctx, callCtx, res, readOnly)
 	if err == nil {
 		p.roScript.Store(true)
 
@@ -316,8 +316,6 @@ func (p *Provider) probeScripts(res *result, readOnly []initCheck, sets []string
 	}
 
 	pipe := p.client.Pipeline()
-	callCtx := res.callCtx // one timeout of Init for both pipelines
-
 	var plain []initCheck
 
 	for _, key := range sets {
@@ -332,9 +330,9 @@ func (p *Provider) probeScripts(res *result, readOnly []initCheck, sets []string
 	}
 
 	_, execErr := pipe.Exec(callCtx)
-	again := newResult(res.ctx, callCtx, p.closed.Load(), execErr)
+	again := newResult(p.closed.Load(), execErr)
 
-	err = p.initFailure(&again, plain)
+	err = p.initFailure(ctx, callCtx, &again, plain)
 	if err != nil {
 		return err
 	}

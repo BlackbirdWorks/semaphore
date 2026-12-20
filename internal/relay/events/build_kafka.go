@@ -3,6 +3,7 @@ package events
 import (
 	"crypto/tls"
 	"crypto/x509"
+	"math"
 	"slices"
 	"time"
 
@@ -265,7 +266,7 @@ func (b Builder) applyKafkaSASL(id *identity, cfg *sarama.Config, spec *bootstra
 	}
 
 	if spec.Version != 0 {
-		sasl.Version = int16(spec.Version) //nolint:gosec // a SASL version is 0 or 1
+		sasl.Version = int16(min(spec.Version, math.MaxInt16))
 	}
 
 	password, err := b.secret(id, "kafka.net.sasl.password", spec.Password)

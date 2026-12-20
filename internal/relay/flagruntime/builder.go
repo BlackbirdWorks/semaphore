@@ -253,7 +253,6 @@ func (b *Builder) buildUnindexed(ctx context.Context, content *Content) (*Built,
 
 	stg.stamps = stampsOf(content)
 
-	//nolint:contextcheck // flag validation logs undefined segments without an operation context
 	sums := stg.scan(content)
 
 	// The set of names changed when a name was added or removed, whatever its kind. Names are compared exactly:

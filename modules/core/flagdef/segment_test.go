@@ -99,7 +99,7 @@ const (
 // evalCase is a flag with one targeting rule, evaluated for one key.
 type evalCase struct {
 	provider      segment.Provider
-	reqCtx        context.Context //nolint:containedctx // the table carries the request context of each case
+	makeCtx       func(context.Context) context.Context // nil: the evaluation has no request context
 	catalog       *segment.Catalog
 	onError       *string
 	name          string
@@ -124,7 +124,15 @@ func optInCatalog(t *testing.T, names ...string) *segment.Catalog {
 	return mustCatalog(t, defs...)
 }
 
-func healthyEvalCases(_ context.Context, t *testing.T) []evalCase {
+// endedContext returns a child of parent that has ended.
+func endedContext(parent context.Context) context.Context {
+	ctx, cancel := context.WithCancel(parent)
+	cancel()
+
+	return ctx
+}
+
+func healthyEvalCases(t *testing.T) []evalCase {
 	t.Helper()
 
 	return []evalCase{
@@ -229,7 +237,7 @@ func healthyEvalCases(_ context.Context, t *testing.T) []evalCase {
 	}
 }
 
-func failingEvalCases(cancelled context.Context, t *testing.T) []evalCase {
+func failingEvalCases(t *testing.T) []evalCase {
 	t.Helper()
 
 	return []evalCase{
@@ -322,7 +330,7 @@ func failingEvalCases(cancelled context.Context, t *testing.T) []evalCase {
 			name:        "nikunjy cancelled",
 			query:       nikunjyInclude,
 			key:         keyAlice,
-			reqCtx:      cancelled,
+			makeCtx:     endedContext,
 			wantVariant: variantOff,
 			wantStatus:  segment.StatusStoreError,
 		},
@@ -330,7 +338,7 @@ func failingEvalCases(cancelled context.Context, t *testing.T) []evalCase {
 			name:        "json cancelled, onError match",
 			query:       jsonInclude,
 			key:         keyAlice,
-			reqCtx:      cancelled,
+			makeCtx:     endedContext,
 			onError:     new("match"),
 			catalog:     optInCatalog(t, segBeta),
 			wantVariant: variantOn,
@@ -358,7 +366,7 @@ func failingEvalCases(cancelled context.Context, t *testing.T) []evalCase {
 	}
 }
 
-func policyEvalCases(_ context.Context, t *testing.T) []evalCase {
+func policyEvalCases(t *testing.T) []evalCase {
 	t.Helper()
 
 	return []evalCase{
@@ -485,12 +493,9 @@ func TestSegmentRuleEvaluation(t *testing.T) {
 		segBeta:    {keyAlice, keyCarol},
 		segChurned: {keyBob, keyCarol},
 	})
-	cancelled, cancel := context.WithCancel(context.Background())
-	cancel()
-
-	tests := healthyEvalCases(cancelled, t)
-	tests = append(tests, failingEvalCases(cancelled, t)...)
-	tests = append(tests, policyEvalCases(cancelled, t)...)
+	tests := healthyEvalCases(t)
+	tests = append(tests, failingEvalCases(t)...)
+	tests = append(tests, policyEvalCases(t)...)
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -517,11 +522,16 @@ func TestSegmentRuleEvaluation(t *testing.T) {
 				provider = nil
 			}
 
+			var reqCtx context.Context
+			if tt.makeCtx != nil {
+				reqCtx = tt.makeCtx(t.Context())
+			}
+
 			evalCtx := ffcontext.NewEvaluationContextBuilder(tt.key).AddCustom("plan", tt.plan).Build()
 			_, details := flag.Value(
 				"flag",
 				evalCtx,
-				flagdef.Context{Service: svc, Segments: provider, RequestContext: tt.reqCtx},
+				flagdef.Context{Service: svc, Segments: provider, RequestContext: reqCtx},
 			)
 
 			assert.Equal(t, tt.wantVariant, details.Variant)

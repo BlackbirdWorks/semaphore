@@ -10,6 +10,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentcall"
 	"github.com/blackbirdworks/semaphore/pkgs/replycode"
+	"github.com/blackbirdworks/semaphore/pkgs/valkeyerr"
 )
 
 // Init checks that the store answers (a PING under the timeout of the provider; a user that has no PING permission
@@ -68,7 +69,7 @@ func (p *Provider) Init(ctx context.Context) (err error) {
 		return p.initFailed(ctx, nil, ClassProtocol, "", nil)
 	}
 
-	pingErr := p.checkPong(ctx, &res, pings[0])
+	pingErr := p.checkPong(ctx, callCtx, &res, pings[0])
 	if pingErr != nil {
 		return pingErr
 	}
@@ -82,7 +83,7 @@ func (p *Provider) Init(ctx context.Context) (err error) {
 		for i := range results {
 			replyErr := probeReply(results[i], probes[i].name)
 			if replyErr != nil {
-				return p.initFailed(ctx, &res, res.classify(replyErr), probes[i].name, replyErr)
+				return p.initFailed(ctx, &res, res.classify(ctx, callCtx, replyErr), probes[i].name, replyErr)
 			}
 		}
 
@@ -97,14 +98,14 @@ func (p *Provider) Init(ctx context.Context) (err error) {
 
 // checkPong checks the reply to PING. A user that has no PING permission (the documented read-only line has none) is
 // not refused for it: the probes that follow tell that the store answers.
-func (p *Provider) checkPong(ctx context.Context, res *result, ping valkey.ValkeyResult) error {
+func (p *Provider) checkPong(ctx, callCtx context.Context, res *result, ping valkey.ValkeyResult) error {
 	pong, err := ping.ToString()
 
 	switch {
 	case isDenied(err):
 		return nil
 	case err != nil:
-		return p.initFailed(ctx, res, res.classify(err), "PING", err)
+		return p.initFailed(ctx, res, res.classify(ctx, callCtx, err), "PING", err)
 	case pong != "PONG":
 		return p.initFailed(ctx, nil, ClassProtocol, "", nil)
 	}
@@ -130,7 +131,7 @@ func (p *Provider) finishInit(ctx, callCtx context.Context, res *result) error {
 func probeReply(res valkey.ValkeyResult, name string) error {
 	if name == redisproto.CommandSScan || name == redisproto.CommandGet {
 		err := res.Error()
-		if err != nil && !valkey.IsValkeyNil(err) {
+		if err != nil && !valkeyerr.IsNil(err) {
 			return fmt.Errorf("probe reply: %w", err)
 		}
 
@@ -197,7 +198,7 @@ func (p *Provider) probeTransaction(ctx, callCtx context.Context, res *result) e
 			denied = true
 		default:
 			// LOADING, TRYAGAIN, a timeout: nothing says the user lacks a permission, so the mode stays
-			return p.initFailed(ctx, res, res.classify(replies[i].err), "", nil)
+			return p.initFailed(ctx, res, res.classify(ctx, callCtx, replies[i].err), "", nil)
 		}
 	}
 
@@ -271,7 +272,7 @@ func (p *Provider) initFailed(ctx context.Context, res *result, class Class, com
 	}
 
 	if class == ClassCanceled {
-		if res != nil && res.callerDeadline(class) {
+		if res != nil && res.callerDeadline(ctx, class) {
 			return fmt.Errorf("%w: %w", ErrInit, ErrCallerDeadline)
 		}
 
@@ -357,7 +358,7 @@ func (p *Provider) askExists(ctx context.Context, names []string, out []segment.
 	if len(results) != len(cmds) {
 		res.fail(len(cmds), ClassProtocol)
 	} else {
-		res.readExists(out, slots, results)
+		res.readExists(ctx, callCtx, out, slots, results)
 	}
 
 	if res.failed > 0 {
@@ -365,7 +366,7 @@ func (p *Provider) askExists(ctx context.Context, names []string, out []segment.
 
 		return &LookupError{
 			Class:          res.class,
-			CallerDeadline: res.callerDeadline(res.class),
+			CallerDeadline: res.callerDeadline(ctx, res.class),
 			Failed:         res.failed,
 			Total:          len(names),
 		}
@@ -377,7 +378,7 @@ func (p *Provider) askExists(ctx context.Context, names []string, out []segment.
 }
 
 // readExists fills out from the EXISTS results. A malformed reply anywhere discards every answer of the call.
-func (r *result) readExists(out []segment.State, slots []int, results []valkey.ValkeyResult) {
+func (r *result) readExists(ctx, callCtx context.Context, out []segment.State, slots []int, results []valkey.ValkeyResult) {
 	for i := range results {
 		if isMalformed(results[i].Error()) {
 			r.fail(len(results), ClassProtocol)
@@ -400,7 +401,7 @@ func (r *result) readExists(out []segment.State, slots []int, results []valkey.V
 	for i := range results {
 		found, err := flag(results[i])
 		if err != nil {
-			r.fail(1, r.classify(err))
+			r.fail(1, r.classify(ctx, callCtx, err))
 
 			continue
 		}

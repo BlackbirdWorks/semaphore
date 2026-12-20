@@ -5,6 +5,7 @@ import (
 	"context"
 	"log/slog"
 	"maps"
+	"math"
 	"runtime"
 	"slices"
 	"sync"
@@ -362,7 +363,7 @@ func (d *Dispatcher) cut(ctx context.Context, inst *managed, res *DrainResult) {
 }
 
 // asInt converts an event count: counts do not reach 2^63.
-func asInt(count uint64) int64 { return int64(count) } //nolint:gosec // event counts do not reach 2^63
+func asInt(count uint64) int64 { return int64(min(count, math.MaxInt64)) }
 
 // Done is closed when [Dispatcher.Shutdown] finished.
 func (d *Dispatcher) Done() <-chan struct{} { return d.done }

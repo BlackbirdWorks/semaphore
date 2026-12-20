@@ -32,7 +32,7 @@ type Status struct {
 // Status returns a snapshot of the health of the provider.
 func (p *Provider) Status() Status {
 	return Status{
-		LastFailure: Class(p.lastFail.Load()), //nolint:gosec // G115: only record stores a Class
+		LastFailure: Class(p.lastFail.Load()),
 		Ready:       p.ready.Load(),
 		Closed:      p.closed.Load(),
 		Transaction: p.tx.Load(),
@@ -52,7 +52,7 @@ func (p *Provider) Capabilities() segment.Capabilities {
 func (p *Provider) Health() segment.Health {
 	health := segment.Health{Ready: p.ready.Load(), Closed: p.closed.Load()}
 
-	if class := Class(p.lastFail.Load()); class != ClassNone { //nolint:gosec // G115: only record stores a Class
+	if class := Class(p.lastFail.Load()); class != ClassNone {
 		health.Failure = class.String()
 	}
 

@@ -16,9 +16,7 @@ import (
 
 // result accumulates the outcome of the commands of one call.
 type result struct {
-	ctx      context.Context //nolint:containedctx // the scratch of one call, never stored
-	callCtx  context.Context //nolint:containedctx // the scratch of one call, never stored
-	callerDl time.Time       // the deadline of the caller: it is the caller's by deadline only once that instant passed
+	callerDl time.Time // the deadline of the caller: it is the caller's by deadline only once that instant passed
 	answered int
 	failed   int
 	class    Class
@@ -40,7 +38,7 @@ func newResult(ctx, callCtx context.Context, closed bool) result {
 
 	budget := segment.IsBudget(ctx)
 
-	return result{ctx: ctx, callCtx: callCtx, closed: closed, budget: budget, callerDl: callerDl,
+	return result{closed: closed, budget: budget, callerDl: callerDl,
 		callerBound: !budget && hasCaller && hasCall && !callerDl.After(callDl)}
 }
 
@@ -63,13 +61,13 @@ func isTransportErr(err error) bool {
 }
 
 // classify gives the class of an error of the call by the rule of [segmentcall.Classify].
-func (r *result) classify(err error) Class {
+func (r *result) classify(ctx, callCtx context.Context, err error) Class {
 	_, isReply := errorReplyOf(err)
 
 	// the socket reports the deadline of the caller at that instant at the earliest: an error before it (the timeout of
 	// the connection, which can be shorter) is the store's, however the deadlines are ordered
 	bound := r.callerBound && !time.Now().Before(r.callerDl)
-	call := segmentcall.Call{Caller: r.callerErr(), Timer: r.callCtx.Err(), Closed: r.closed, CallerBound: bound}
+	call := segmentcall.Call{Caller: r.callerErr(ctx), Timer: callCtx.Err(), Closed: r.closed, CallerBound: bound}
 	class := segmentcall.Classify(err, call, segmentcall.Reading{Protocol: isMalformed(err), Reply: isReply})
 
 	if class == ClassCanceled && call.Caller == nil && bound && segmentcall.DeadlineError(err, call) {
@@ -82,14 +80,14 @@ func (r *result) classify(err error) Class {
 // callerDeadline tells that a call that ended with class (the class of its failure, from [result.classify] or
 // [result.fail]) ended as a class of the caller (ClassCanceled) because its deadline passed. Lookups and Init ask
 // it the same way, with the class they decided.
-func (r *result) callerDeadline(class Class) bool {
-	return class == ClassCanceled && (segmentcall.CallerDeadline(r.callerErr()) || r.deadlineRace)
+func (r *result) callerDeadline(ctx context.Context, class Class) bool {
+	return class == ClassCanceled && (segmentcall.CallerDeadline(r.callerErr(ctx)) || r.deadlineRace)
 }
 
 // callerErr is the error of the context of the caller. The end of the budget of the relay is not one: the relay
 // bounds the call, so the store that did not answer in time is a timeout.
-func (r *result) callerErr() error {
-	err := r.ctx.Err()
+func (r *result) callerErr(ctx context.Context) error {
+	err := ctx.Err()
 	if err == nil || (r.budget && errors.Is(err, context.DeadlineExceeded)) {
 		return nil
 	}
@@ -159,7 +157,7 @@ func decodeAll(steps []step, replies []reply) ([]decoded, bool) {
 // read sets the states from the replies, in the order of the steps. A malformed reply anywhere in the call means
 // the stream of the connection cannot be trusted: no answer of the call is kept. A transport error fails only the
 // commands that got no reply (the ones before it were read whole, and so were the ones of a healthy cluster node).
-func (r *result) read(lookups []segment.Lookup, steps []step, replies []reply) {
+func (r *result) read(ctx, callCtx context.Context, lookups []segment.Lookup, steps []step, replies []reply) {
 	if len(replies) != len(steps) {
 		r.fail(sent(steps), ClassProtocol)
 
@@ -185,14 +183,14 @@ func (r *result) read(lookups []segment.Lookup, steps []step, replies []reply) {
 	for i, each := range steps {
 		switch each.kind {
 		case kindKey:
-			r.readKey(&each, lookups, &decs[i])
+			r.readKey(ctx, callCtx, &each, lookups, &decs[i])
 		case kindMembers:
 			var exists *decoded
 			if i > 0 && steps[i-1].kind == kindSetExists {
 				exists = &decs[i-1]
 			}
 
-			r.readMembers(&each, lookups, &decs[i], exists)
+			r.readMembers(ctx, callCtx, &each, lookups, &decs[i], exists)
 		case kindSetExists:
 		}
 	}
@@ -268,9 +266,9 @@ func membersOf(msg valkey.ValkeyMessage, want int) ([]int64, error) {
 	return replies, nil
 }
 
-func (r *result) readKey(each *step, lookups []segment.Lookup, dec *decoded) {
+func (r *result) readKey(ctx, callCtx context.Context, each *step, lookups []segment.Lookup, dec *decoded) {
 	if dec.err != nil {
-		r.fail(1, r.classify(dec.err))
+		r.fail(1, r.classify(ctx, callCtx, dec.err))
 
 		return
 	}
@@ -283,9 +281,9 @@ func (r *result) readKey(each *step, lookups []segment.Lookup, dec *decoded) {
 	r.answered++
 }
 
-func (r *result) readMembers(each *step, lookups []segment.Lookup, mem, exists *decoded) {
+func (r *result) readMembers(ctx, callCtx context.Context, each *step, lookups []segment.Lookup, mem, exists *decoded) {
 	if mem.err != nil {
-		r.fail(len(each.idx), r.classify(mem.err))
+		r.fail(len(each.idx), r.classify(ctx, callCtx, mem.err))
 
 		return
 	}
@@ -309,7 +307,7 @@ func (r *result) readMembers(each *step, lookups []segment.Lookup, mem, exists *
 			// the key is missing: the segment is not loaded, the lookup stays unknown and says why
 			lookups[each.idx[pos]].Absent = true
 		default:
-			r.fail(1, r.classify(exists.err))
+			r.fail(1, r.classify(ctx, callCtx, exists.err))
 		}
 	}
 }
