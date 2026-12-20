@@ -1,6 +1,8 @@
 package flagruntime_test
 
 import (
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -13,9 +15,8 @@ import (
 
 const memberFlag = "member-flag"
 
-// wantMembers is the term that replaces the segment of the members alice, bob and 42.
-const wantMembers = `(targetingKey in ["42","alice","bob"] or (targetingKey eq 42 and not (targetingKey gt 42.0) and ` +
-	`not (targetingKey lt 42.0)))`
+// wantMembers is the term that replaces the segment of the members alice, bob and 007.
+const wantMembers = `(targetingKey in ["007","alice","bob"])`
 
 const inlineFlagsYAML = `
 member-flag:
@@ -43,6 +44,27 @@ quote-flag:
   targeting:
     - {name: members, query: 'targetingKey in segment("quoted")', variation: on}
   defaultRule: {name: default, variation: off}
+number-flag:
+  variations: {on: true, off: false}
+  targeting:
+    - {name: members, query: 'targetingKey in segment("ids")', variation: on}
+  defaultRule: {name: default, variation: off}
+linefeed-flag:
+  variations: {on: true, off: false}
+  targeting:
+    - {name: members, query: 'targetingKey in segment("split")', variation: on}
+  defaultRule: {name: default, variation: off}
+sched-flag:
+  variations: {on: true, off: false}
+  defaultRule: {name: default, variation: off}
+  scheduledRollout:
+    - date: 2030-01-01T00:00:00Z
+      targeting:
+        - {name: members, query: 'targetingKey in segment("small")', variation: on}
+      scheduledRollout:
+        - date: 2031-01-01T00:00:00Z
+          targeting:
+            - {name: members, query: 'targetingKey in segment("small")', variation: on}
 store-flag:
   variations: {on: true, off: false}
   targeting:
@@ -55,6 +77,8 @@ func inlineSegments(members string) string {
 		"  - name: empty\n    members: []\n" +
 		"  - name: many\n    members: [a, b, c, d]\n" + // one above the bound of 3 ids
 		"  - name: long\n    members: [aaaaaaaaaaaaaaaaaaaaaaaaa]\n" + // above the bound of 20 bytes
+		"  - name: ids\n    members: ['42']\n" +
+		"  - name: split\n    members: [\"a\\nb\"]\n" +
 		"  - name: quoted\n    members: ['say \"hi\"']\n" +
 		"  - name: audience\n    connection: audiences\n    mode: lookup\n"
 }
@@ -79,7 +103,7 @@ func inlineRuntime(t *testing.T, members string, opts flagruntime.BuilderOptions
 func TestFlagSet_InProcess_Inlining(t *testing.T) {
 	t.Parallel()
 
-	set := inlineRuntime(t, `alice, bob, "42"`, flagruntime.BuilderOptions{
+	set := inlineRuntime(t, `alice, bob, "007"`, flagruntime.BuilderOptions{
 		MaxInlinedSegmentIDs: 3, MaxInlinedSegmentBytes: 20,
 	})
 
@@ -92,7 +116,9 @@ func TestFlagSet_InProcess_Inlining(t *testing.T) {
 		{flag: "two-flag", wantQuery: wantMembers + ` and not ((targetingKey pr and not (targetingKey pr)))`},
 		{flag: "big-flag", wantReasons: []string{"a segment has 4 ids, the bound is 3", "evaluate it on the relay"}},
 		{flag: "long-flag", wantReasons: []string{"a segment has 25 bytes of ids, the bound is 20"}},
-		{flag: "quote-flag", wantReasons: []string{"a member holds a quote, a backslash"}},
+		{flag: "quote-flag", wantReasons: []string{"a member holds text that cannot be written"}},
+		{flag: "number-flag", wantReasons: []string{"or is a whole number"}},
+		{flag: "linefeed-flag", wantReasons: []string{"a control character"}},
 		{flag: "store-flag", wantReasons: []string{flagdef.LookupSegmentRefusal}},
 	}
 
@@ -167,4 +193,76 @@ func TestEvaluator_ConfigTag_FollowsInlinedMembers(t *testing.T) {
 
 	assert.Contains(t, body("alice, carol"), "carol")
 	assert.NotContains(t, body("alice"), "carol")
+}
+
+// No served body of the configuration route holds a segment call: a flag that is not refused has the members in its
+// rules (in every scheduled step, nested steps too), and a refused flag has no rules.
+func TestEvaluator_ConfigBody_HasNoSegmentCall(t *testing.T) {
+	t.Parallel()
+
+	set := inlineRuntime(t, `alice, bob, "007"`, flagruntime.BuilderOptions{
+		MaxInlinedSegmentIDs: 3, MaxInlinedSegmentBytes: 20,
+	})
+	eval := flagruntime.NewEvaluator(newService(t), nil)
+	flags := []string{
+		memberFlag, "two-flag", "big-flag", "long-flag", "quote-flag", "number-flag", "linefeed-flag", "sched-flag",
+		"store-flag",
+	}
+
+	for _, key := range flags {
+		t.Run(key, func(t *testing.T) {
+			t.Parallel()
+
+			body, _, ok := eval.ConfigBody(set, []string{key})
+			require.True(t, ok)
+			assert.NotContains(t, string(body), "segment(")
+			assert.NotContains(t, string(body), `segment(\"`)
+		})
+	}
+
+	body, _, _ := eval.ConfigBody(set, []string{"sched-flag"})
+	assert.Equal(t, 2, strings.Count(string(body), `\"007\"`), "both steps hold the members: %s", body)
+}
+
+// The members of the segments of one flag that are written into its rules are bounded by what is emitted, over all the
+// uses: three uses of a segment of 1000 ids fit, four do not.
+func TestFlagSet_InProcess_FlagByteBound(t *testing.T) {
+	t.Parallel()
+
+	ids := make([]string, 0, flagruntime.DefaultMaxInlinedSegmentIDs)
+	for i := range flagruntime.DefaultMaxInlinedSegmentIDs {
+		ids = append(ids, fmt.Sprintf("%s%04d", strings.Repeat("x", 59), i)) // 63 bytes
+	}
+
+	segments := segHeader + "  - name: wide\n    members: [" + strings.Join(ids, ", ") + "]\n"
+
+	for _, tt := range []struct {
+		name      string
+		uses      int
+		wantInlin bool
+	}{{name: "at the bound", uses: 3, wantInlin: true}, {name: "over the bound", uses: 4}} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			terms := strings.TrimSuffix(strings.Repeat(`targetingKey in segment("wide") or `, tt.uses), " or ")
+			flags := "wide-flag:\n  variations: {on: true, off: false}\n  targeting:\n    - {name: m, query: '" +
+				terms + "', variation: on}\n  defaultRule: {name: default, variation: off}\n"
+
+			builder := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{})
+			run := buildAndCommit(t, builder, content(1, objs{
+				"f1":      obj(flagruntime.KindFlags, []byte(flags)),
+				segObject: segObj(segments),
+				setsName: setsObj(t, flagspec.FlagSet{
+					Name: "a", Sources: src("f1"), SegmentSources: []string{segObject}, APIKeys: []string{keyA},
+				}),
+			})).Runtime
+
+			inlined, refusal := run.FlagSets["a"].InProcess("wide-flag")
+			assert.Equal(t, tt.wantInlin, inlined != nil, refusal)
+
+			if !tt.wantInlin {
+				assert.Contains(t, refusal, "bytes of ids in its rules")
+			}
+		})
+	}
 }

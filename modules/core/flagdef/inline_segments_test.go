@@ -2,6 +2,7 @@ package flagdef_test
 
 import (
 	"fmt"
+	"math"
 	"slices"
 	"testing"
 
@@ -14,6 +15,8 @@ import (
 )
 
 // inlineMembers are the segments of the equality rows.
+const testInlineBytes = 256 << 10
+
 const (
 	inlUID      = "uid"
 	inlContact  = "contact"
@@ -23,7 +26,21 @@ const (
 
 func inlineMembers() map[string][]string {
 	return map[string][]string{
-		"beta":   {keyAlice, inlRobert, "say hi", "ünï ☃", "a]b, c", "O'Neil", "or", "in", "42", "007", "-5", "x]", ""},
+		"beta": {
+			keyAlice,
+			inlRobert,
+			inlSayHi,
+			inlUnicode,
+			inlBracket,
+			"O'Neil",
+			"or",
+			"in",
+			"007",
+			"-0",
+			inlExp,
+			"x]",
+			"",
+		},
 		"nobody": {},
 		segOther: {keyCarol, keyAlice},
 	}
@@ -78,7 +95,8 @@ func TestInternalFlag_InlineSegments_EqualsTheRelayAnswer(t *testing.T) {
 	}
 
 	keys := []string{
-		keyAlice, inlRobert, "mallory", "say hi", "ünï ☃", "a]b, c", "O'Neil", `say "hi"`, `back\slash`, "or", "in",
+		keyAlice, inlRobert, "mallory", inlSayHi, inlUnicode, inlBracket, "O'Neil", `say "hi"`, `back\slash`, "or",
+		"in",
 		"x]",
 		"42", "007", "-5", "Alice",
 	}
@@ -86,6 +104,7 @@ func TestInternalFlag_InlineSegments_EqualsTheRelayAnswer(t *testing.T) {
 		nil,
 		{planAttr: inlPlatinum},
 		{inlUID: int64(42)}, {inlUID: float64(42)}, {inlUID: "42"}, {inlUID: 42.0}, {inlUID: 42.5},
+		{inlUID: inlExp}, {inlUID: "-0"}, {inlUID: math.Copysign(0, -1)},
 		{inlUID: int64(-5)}, {inlUID: "007"}, {inlUID: int64(7)},
 		{inlUID: keyAlice}, {inlUID: ""}, {inlUID: true}, {inlUID: keyCarol, inlContact: keyCarol},
 		{inlContact: keyAlice}, {inlContact: inlRobert, planAttr: inlPlatinum},
@@ -103,7 +122,7 @@ func TestInternalFlag_InlineSegments_EqualsTheRelayAnswer(t *testing.T) {
 			original := onOffFlag(queryRule("r", query))
 			require.NoError(t, original.IsValid(svc))
 
-			inlined, err := original.InlineSegments(lookupInline)
+			inlined, err := original.InlineSegments(lookupInline, testInlineBytes)
 			require.NoError(t, err)
 			require.NoError(t, inlined.IsValid(svc))
 			assert.Empty(t, inlined.SegmentNames(svc), "no segment term is left")
@@ -143,7 +162,7 @@ func TestInternalFlag_InlineSegments_LeavesStringsAlone(t *testing.T) {
 	flag := onOffFlag(queryRule("r", `note eq "segment(\"beta\")" or targetingKey in segment("nobody")`))
 	require.NoError(t, flag.IsValid(svc))
 
-	inlined, err := flag.InlineSegments(lookupInline)
+	inlined, err := flag.InlineSegments(lookupInline, testInlineBytes)
 	require.NoError(t, err)
 	assert.Contains(t, *inlined.GetRules()[0].Query, `note eq "segment(\"beta\")"`)
 	assert.Contains(t, *flag.GetRules()[0].Query, `segment("nobody")`, "the flag it is called on is not changed")
@@ -174,12 +193,17 @@ func TestInternalFlag_InlineSegments_Refuses(t *testing.T) {
 		},
 		"backslash": {
 			flag:    onOffFlag(queryRule("r", `targetingKey in segment("beta")`)),
-			lookup:  func(string) ([]string, error) { return []string{`a\b`}, nil },
+			lookup:  func(string) ([]string, error) { return []string{inlBackslash}, nil },
 			wantErr: flagdef.ErrNotInlinable,
 		},
-		"wide id": {
+		"whole number": {
 			flag:    onOffFlag(queryRule("r", `targetingKey in segment("beta")`)),
 			lookup:  func(string) ([]string, error) { return []string{"3000000000"}, nil },
+			wantErr: flagdef.ErrNotInlinable,
+		},
+		"line feed": {
+			flag:    onOffFlag(queryRule("r", `targetingKey in segment("beta")`)),
+			lookup:  func(string) ([]string, error) { return []string{inlLineFeed}, nil },
 			wantErr: flagdef.ErrNotInlinable,
 		},
 	}
@@ -188,7 +212,7 @@ func TestInternalFlag_InlineSegments_Refuses(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			_, err := tt.flag.InlineSegments(tt.lookup)
+			_, err := tt.flag.InlineSegments(tt.lookup, testInlineBytes)
 			require.Error(t, err)
 			require.ErrorIs(t, err, tt.wantErr)
 		})

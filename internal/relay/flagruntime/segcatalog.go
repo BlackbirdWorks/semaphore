@@ -570,7 +570,7 @@ func inlineFlag(
 		}
 
 		return ids, nil
-	})
+	}, MaxInlinedFlagBytes)
 	if err != nil {
 		return nil, flagdef.InlineRefusalPrefix + err.Error() + "; evaluate it on the relay"
 	}

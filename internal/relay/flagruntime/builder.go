@@ -100,6 +100,9 @@ const (
 	DefaultMaxInlinedSegmentIDs = 1000
 	// DefaultMaxInlinedSegmentBytes is the default most bytes of the ids of a segment that is written into the rules.
 	DefaultMaxInlinedSegmentBytes = 64 << 10
+	// MaxInlinedFlagBytes is the most bytes that the segments of one flag write into its rules, counted as emitted in
+	// the rewritten rules, over all its rules and all the uses of its segments. It is not a setting yet.
+	MaxInlinedFlagBytes = 256 << 10
 )
 
 // DefaultWithdrawnCap is the default size of the list of withdrawn flag sets in the status.

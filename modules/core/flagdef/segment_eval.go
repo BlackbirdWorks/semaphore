@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"math"
 	"math/big"
+	"reflect"
 	"strconv"
 	"strings"
 
@@ -694,7 +695,21 @@ func identifier(current any) (string, bool) {
 		return numberID(val)
 	}
 
-	return "", false
+	return jsonNumberText(current)
+}
+
+// jsonNumberText reads the number of encoding/json (a string kind) as the text it holds: the query language reads it
+// as a text, so a segment written into the rules of an in-process client answers the same. It is found by its type,
+// the package is not imported (the repository reads JSON through pkgs/jsonkit).
+func jsonNumberText(current any) (string, bool) {
+	value := reflect.ValueOf(current)
+	if value.Kind() != reflect.String || value.Type().PkgPath() != "encoding/json" || value.Type().Name() != "Number" {
+		return "", false
+	}
+
+	text := value.String()
+
+	return text, text != ""
 }
 
 // integerID formats an integer of any kind.
