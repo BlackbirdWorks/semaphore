@@ -650,6 +650,11 @@ func TestGate_CheckNow_IdleCoalescing(t *testing.T) {
 
 // A request that joins between the state change of Run and the start of the check that was queued before Run must not
 // get a free slot: under a frozen clock no slot is ever free again after the first check, so a gate runs one check.
+//
+// The gate bounds each request by the real [configsync.Wait], which a frozen clock cannot move. A request that hits
+// that bound before every request has decided (armed its slot timer, or been answered) makes the round void, because
+// its decision was not observed: the round is discarded and run again with a new gate. Rounds run a few at a time, so
+// a starved runner does not stall them.
 func TestGateNoSecondCheckWhenARequestJoinsWhileRunStarts(t *testing.T) {
 	t.Parallel()
 
@@ -672,64 +677,21 @@ func TestGateNoSecondCheckWhenARequestJoinsWhileRunStarts(t *testing.T) {
 				over      atomic.Int64
 				all       sync.WaitGroup
 				ctx, stop = context.WithCancel(t.Context())
+				slots     = make(chan struct{}, gateRounds)
 			)
 
 			defer stop()
 
 			for range tt.gates {
+				slots <- struct{}{}
+
 				all.Go(func() {
-					var (
-						refresher countingRefresher
-						settled   sync.WaitGroup
-						callers   sync.WaitGroup
-					)
+					defer func() { <-slots }()
 
-					// every caller settles once: it armed its slot timer (a timer of a frozen clock never fires, so it
-					// waits for the end), or its check finished
-					settled.Add(tt.callers + 1)
-
-					gate := configsync.NewGateWith(clk.Now, func(time.Duration) <-chan time.Time {
-						settled.Done()
-
-						return make(chan time.Time)
-					})
-
-					runCtx, cancel := context.WithCancel(ctx)
-					defer cancel()
-
-					call := func() {
-						defer callers.Done()
-
-						if gate.CheckNow(ctx, &refresher) {
-							settled.Done()
+					for {
+						if oneGateRound(ctx, t, &clk, tt.callers, &over) {
+							return
 						}
-					}
-
-					callers.Add(1)
-
-					go call()
-
-					running := make(chan struct{})
-
-					go func() {
-						defer close(running)
-
-						assert.NoError(t, gate.Run(runCtx))
-					}()
-
-					for range tt.callers {
-						callers.Add(1)
-
-						go call()
-					}
-
-					settled.Wait()
-					cancel()
-					<-running
-					callers.Wait()
-
-					if refresher.calls.Load() > 1 {
-						over.Add(1)
 					}
 				})
 			}
@@ -739,4 +701,97 @@ func TestGateNoSecondCheckWhenARequestJoinsWhileRunStarts(t *testing.T) {
 			assert.EqualValues(t, tt.wantGatesOverOneCheck, over.Load(), "gates that ran a second check")
 		})
 	}
+}
+
+// gateRounds is how many gates the stress test runs at once.
+const gateRounds = 16
+
+// oneGateRound runs one gate with a request that claims before Run starts and callers that join while it starts. It
+// adds to over when the gate ran a second check, and reports false when a request timed out before every request had
+// decided (the round says nothing and is run again).
+func oneGateRound(ctx context.Context, t *testing.T, clk *manualClock, callers int, over *atomic.Int64) bool {
+	t.Helper()
+
+	var (
+		refresher countingRefresher
+		decided   atomic.Int64
+		ready     = make(chan struct{})
+		voided    = make(chan struct{})
+		readyOnce sync.Once
+		voidOnce  sync.Once
+		running   = make(chan struct{})
+		waiting   sync.WaitGroup
+		total     = int64(callers + 1)
+	)
+
+	// a request decides once: it armed its slot timer (a timer of a frozen clock never fires, so it waits for the
+	// end), or it was answered
+	decide := func() {
+		if decided.Add(1) == total {
+			readyOnce.Do(func() { close(ready) })
+		}
+	}
+
+	gate := configsync.NewGateWith(clk.Now, func(time.Duration) <-chan time.Time {
+		decide()
+
+		return make(chan time.Time)
+	})
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	call := func() {
+		defer waiting.Done()
+
+		if gate.CheckNow(ctx, &refresher) {
+			decide()
+
+			return
+		}
+
+		// before the end of the round only a request that hit the real bound answers false
+		select {
+		case <-ready:
+		default:
+			voidOnce.Do(func() { close(voided) })
+		}
+	}
+
+	waiting.Add(1)
+
+	go call()
+
+	go func() {
+		defer close(running)
+
+		assert.NoError(t, gate.Run(runCtx))
+	}()
+
+	for range callers {
+		waiting.Add(1)
+
+		go call()
+	}
+
+	select {
+	case <-ready:
+	case <-voided:
+	}
+
+	cancel()
+	<-running
+	waiting.Wait()
+
+	select {
+	case <-voided:
+		return false
+	default:
+	}
+
+	if refresher.calls.Load() > 1 {
+		over.Add(1)
+	}
+
+	return true
 }
