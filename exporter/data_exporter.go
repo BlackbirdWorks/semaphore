@@ -56,6 +56,33 @@ type Config struct {
 	RetryMaxElapsed time.Duration
 }
 
+// HandoffWait is the wait of a hand-off (QueueEvents) that finds the store full, for an owner that promises not to
+// drop an event before its own deadline: the block overflow policy of the relay. It is public only because the relay
+// lives in another package: the owner gives it to the engine manager (the one implementation) through its
+// SetHandoffWait method, which is not part of [Manager]; no other code builds one, and [Config] does not take it.
+type HandoffWait struct {
+	// Begin is called once for each QueueEvents, in the goroutine of the caller.
+	Begin func() HandoffBudget
+	// Dropped is called with the number of events whose own deadline passed before the store had room: they are
+	// not added to the store and the manager does not count them as its own drops.
+	Dropped func(count uint64)
+}
+
+// HandoffBudget is what one QueueEvents may wait for.
+type HandoffBudget struct {
+	// Now is the clock the deadlines are measured on, and After the timer on that clock.
+	Now   func() time.Time
+	After func(time.Duration) <-chan time.Time
+	// Abort is closed when the owner stops: the wait ends at once and what is left is offered to the store with
+	// its drop policy.
+	Abort <-chan struct{}
+	// Deadlines holds the time the budget of each event of the call ends, in the order of the events. The manager
+	// may shorten and reorder it, as it drops events: the owner treats it as scratch space of the call. A budget
+	// whose Deadlines do not match the events one for one makes the manager not wait (what does not fit is
+	// offered to the store with its drop policy at once).
+	Deadlines []time.Time
+}
+
 // MinFlushDeadline is the shortest deadline of a flush: a send that needs a few seconds (a large batch to a slow
 // endpoint) must not be cut for ever by a short flush interval.
 const MinFlushDeadline = 30 * time.Second
@@ -71,6 +98,8 @@ func (c Config) FlushDeadline() time.Duration {
 type DataExporter[T ExportableEvent] struct {
 	eventStore EventStore[T]
 	logger     *slog.Logger
+	// onFlushed, when set, is called after every flush: the manager wakes the hand-offs that wait for room.
+	onFlushed  func()
 	daemonChan chan struct{}
 	consumerID string
 	// flights are the flushes in progress: Stop cancels them when its context ends.
@@ -251,6 +280,10 @@ func (d *DataExporter[T]) runFlush(ctx context.Context, bounded bool) error {
 	// the flush is a flight: the abort of Stop cancels it, and with it the context that the exporter gets
 	ctx, end := d.flights.begin(ctx)
 	defer end()
+
+	if d.onFlushed != nil {
+		defer d.onFlushed()
+	}
 
 	// a flush that begins after the abort of Stop calls no exporter: its context is already cancelled
 	if ctx.Err() != nil {
