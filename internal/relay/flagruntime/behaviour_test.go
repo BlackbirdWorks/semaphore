@@ -316,10 +316,7 @@ func TestNoSecretInAnyOutput(t *testing.T) {
 	logger := slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 
 	r := newRigLogger(t, logger, flagruntime.Hooks{}, flagruntime.WithSecretOptions(bootstrap.LoadOptions{
-		LookupEnv:          func(name string) (string, bool) { return envValue, name == "KNOWN" },
-		ReadFile:           nil,
-		AllowInlineSecrets: false,
-		SkipRelayChecks:    false,
+		LookupEnv: func(name string) (string, bool) { return envValue, name == "KNOWN" },
 	}))
 	r.start()
 

@@ -62,12 +62,7 @@ func TestCheckClients(t *testing.T) {
 			t.Parallel()
 
 			doc := "version: 2\nconnections:\n  v: {" + tt.line + "}\n"
-			cfg, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{
-				LookupEnv:          nil,
-				ReadFile:           nil,
-				AllowInlineSecrets: false,
-				SkipRelayChecks:    false,
-			})
+			cfg, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{})
 			require.NoError(t, err)
 
 			err = storebuild.CheckClients(cfg)

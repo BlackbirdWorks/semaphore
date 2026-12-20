@@ -14,10 +14,8 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/postgresstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
-	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/optyaml"
-	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 const (
@@ -245,14 +243,7 @@ func TestPostgresStore_New_ClientSection(t *testing.T) {
 		URI: storekit.NewSecret(
 			"postgres://u:" + testsecret.Decode("aHVudGVyMg==") + "@127.0.0.1:5432/flags",
 		),
-		Client:         map[string]any{keyMaxConns: 100},
-		Tracing:        tracing.Providers{},
-		Logger:         nil,
-		Columns:        postgresstore.Columns{},
-		CABundlePEM:    nil,
-		Timing:         deltaset.Config{},
-		MinTLSVersion:  0,
-		RequestTimeout: 0,
+		Client: map[string]any{keyMaxConns: 100},
 	})
 
 	require.ErrorIs(t, err, objectstore.ErrInvalidConfig)

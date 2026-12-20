@@ -20,7 +20,6 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
-	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 const (
@@ -207,18 +206,7 @@ func (r *shardRig) options(timeout time.Duration) *valkeysegment.Options {
 
 	return &valkeysegment.Options{
 		MissingKey: valkeysegment.MissingUnknown, Timeout: timeout, ConnectTimeout: time.Minute, Segments: segs,
-		Atomic:           new(false),
-		Observer:         nil,
-		Logger:           nil,
-		Tracing:          tracing.Providers{},
-		Now:              nil,
-		Reconnects:       nil,
-		KeyPrefix:        "",
-		Pipelining:       "",
-		MaxIDBytes:       0,
-		BlockingPipeline: 0,
-		ConnWriteTimeout: 0,
-		Retry:            false,
+		Atomic: new(false),
 	}
 }
 

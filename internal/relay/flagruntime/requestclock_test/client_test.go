@@ -18,28 +18,7 @@ const clientFlags = "../../../../testdata/client/all_flags/config_flag/flag-conf
 func TestClient_OneTimestampPerAnswer(t *testing.T) {
 	t.Parallel()
 
-	client, err := semaphore.New(&semaphore.Config{
-		Retriever:                       &fileretriever.Retriever{Path: clientFlags},
-		LeveledLogger:                   nil,
-		Name:                            nil,
-		EvaluationContextEnrichment:     nil,
-		Segments:                        nil,
-		SegmentProvider:                 nil,
-		PersistentFlagConfigurationFile: "",
-		FileFormat:                      "",
-		Environment:                     "",
-		Notifiers:                       nil,
-		DataExporters:                   nil,
-		Retrievers:                      nil,
-		DataExporter:                    semaphore.DataExporter{},
-		PollingInterval:                 0,
-		EventQueueSize:                  0,
-		ExporterCleanQueueInterval:      0,
-		StartWithRetrieverError:         false,
-		Offline:                         false,
-		DisableNotifierOnInit:           false,
-		EnablePollingJitter:             false,
-	})
+	client, err := semaphore.New(&semaphore.Config{Retriever: &fileretriever.Retriever{Path: clientFlags}})
 	require.NoError(t, err)
 
 	t.Cleanup(client.Close)

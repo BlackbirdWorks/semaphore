@@ -73,18 +73,13 @@ func TestConnections_HungServerEndsTheCallAtTheLookupBound(t *testing.T) {
 
 	doc := "version: 2\nconnections:\n  db:\n    type: mongodb\n    database: " + database + "\n" +
 		"    uri: {fromEnv: " + uriEnv + "}\n    lookupTimeout: 10ms\n    timeouts: {request: 10m}\n"
-	secrets := bootstrap.LoadOptions{
-		LookupEnv: func(name string) (string, bool) {
-			if name == uriEnv {
-				return "mongodb://" + lis.Addr().String(), true
-			}
+	secrets := bootstrap.LoadOptions{LookupEnv: func(name string) (string, bool) {
+		if name == uriEnv {
+			return "mongodb://" + lis.Addr().String(), true
+		}
 
-			return "", false
-		},
-		ReadFile:           nil,
-		AllowInlineSecrets: false,
-		SkipRelayChecks:    false,
-	}
+		return "", false
+	}}
 
 	cfg, err := bootstrap.Parse([]byte(doc), nil, secrets)
 	require.NoError(t, err)

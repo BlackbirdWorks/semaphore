@@ -36,12 +36,7 @@ func TestOptions_Sentinel(t *testing.T) {
 		"    tls: {enable: true, serverName: redis.internal}\n" +
 		"    sentinel: {masterName: mymaster, addresses: [\"s1:26379\", \"s2:26379\"], username: sentinel-user, " +
 		"password: {fromEnv: SENTINEL}}\n"
-	secrets := bootstrap.LoadOptions{
-		LookupEnv:          sentinelSecrets,
-		ReadFile:           nil,
-		AllowInlineSecrets: false,
-		SkipRelayChecks:    false,
-	}
+	secrets := bootstrap.LoadOptions{LookupEnv: sentinelSecrets}
 
 	cfg, err := bootstrap.Parse([]byte(doc), nil, secrets)
 	require.NoError(t, err)
@@ -75,12 +70,7 @@ func TestOptions_Sentinel_UnresolvedPassword(t *testing.T) {
 	doc := "version: 2\nconnections:\n  c:\n    type: redis\n" +
 		"    sentinel: {masterName: m, addresses: [\"s:1\"], password: {fromEnv: SENTINEL}}\n"
 
-	cfg, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{
-		LookupEnv:          sentinelSecrets,
-		ReadFile:           nil,
-		AllowInlineSecrets: false,
-		SkipRelayChecks:    false,
-	})
+	cfg, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{LookupEnv: sentinelSecrets})
 	require.NoError(t, err)
 
 	conn := cfg.Connections["c"]
@@ -93,21 +83,11 @@ func TestNewClient_Sentinel(t *testing.T) {
 	t.Parallel()
 
 	doc := "version: 2\nconnections:\n  c:\n    type: redis\n    sentinel: {masterName: m, addresses: [\"127.0.0.1:1\"]}\n"
-	cfg, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{
-		LookupEnv:          nil,
-		ReadFile:           nil,
-		AllowInlineSecrets: false,
-		SkipRelayChecks:    false,
-	})
+	cfg, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{})
 	require.NoError(t, err)
 
 	conn := cfg.Connections["c"]
-	client, err := redisdial.NewClient(conn.Redis, bootstrap.LoadOptions{
-		LookupEnv:          nil,
-		ReadFile:           nil,
-		AllowInlineSecrets: false,
-		SkipRelayChecks:    false,
-	}, tracing.Providers{})
+	client, err := redisdial.NewClient(conn.Redis, bootstrap.LoadOptions{}, tracing.Providers{})
 	require.NoError(t, err)
 	require.NoError(t, client.Close())
 	assert.Nil(t, client.Cluster(), "a failover client is no cluster client")
@@ -115,12 +95,7 @@ func TestNewClient_Sentinel(t *testing.T) {
 
 // noSecrets resolves no variable.
 func noSecrets() bootstrap.LoadOptions {
-	return bootstrap.LoadOptions{
-		LookupEnv:          func(string) (string, bool) { return "", false },
-		ReadFile:           nil,
-		AllowInlineSecrets: false,
-		SkipRelayChecks:    false,
-	}
+	return bootstrap.LoadOptions{LookupEnv: func(string) (string, bool) { return "", false }}
 }
 
 // A sentinel connection closes its connections at an age, so that a missed failover message cannot keep one on a
@@ -171,21 +146,11 @@ func TestOptions_Sentinel_ConnectionLifetime(t *testing.T) {
 
 			doc := "version: 2\nconnections:\n  c: {type: redis, " +
 				"sentinel: {masterName: m, addresses: [\"s:1\"]}" + tt.client + "}\n"
-			cfg, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{
-				LookupEnv:          nil,
-				ReadFile:           nil,
-				AllowInlineSecrets: false,
-				SkipRelayChecks:    false,
-			})
+			cfg, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{})
 			require.NoError(t, err)
 
 			conn := cfg.Connections["c"]
-			opts, err := redisdial.Options(conn.Redis, bootstrap.LoadOptions{
-				LookupEnv:          nil,
-				ReadFile:           nil,
-				AllowInlineSecrets: false,
-				SkipRelayChecks:    false,
-			})
+			opts, err := redisdial.Options(conn.Redis, bootstrap.LoadOptions{})
 
 			if tt.wantErr != "" {
 				require.ErrorContains(t, err, tt.wantErr)
@@ -204,12 +169,7 @@ func TestOptions_Sentinel_ConnectionLifetime(t *testing.T) {
 func TestOptions_NoSentinel_NoLifetime(t *testing.T) {
 	t.Parallel()
 
-	opts, err := redisdial.Options(redisConn(t, `addresses: ["a:1"]`).Redis, bootstrap.LoadOptions{
-		LookupEnv:          nil,
-		ReadFile:           nil,
-		AllowInlineSecrets: false,
-		SkipRelayChecks:    false,
-	})
+	opts, err := redisdial.Options(redisConn(t, `addresses: ["a:1"]`).Redis, bootstrap.LoadOptions{})
 	require.NoError(t, err)
 	assert.Zero(t, opts.ConnMaxLifetime)
 }
@@ -226,12 +186,7 @@ func TestResolvePasswords(t *testing.T) {
 
 	doc := "version: 2\nconnections:\n  c:\n    type: redis\n    password: {fromEnv: DATA}\n" +
 		"    sentinel: {masterName: mymaster, addresses: [\"s1:26379\"], password: {fromEnv: SENTINEL}}\n"
-	secrets := bootstrap.LoadOptions{
-		LookupEnv:          sentinelSecrets,
-		ReadFile:           nil,
-		AllowInlineSecrets: false,
-		SkipRelayChecks:    false,
-	}
+	secrets := bootstrap.LoadOptions{LookupEnv: sentinelSecrets}
 
 	cfg, err := bootstrap.Parse([]byte(doc), nil, secrets)
 	require.NoError(t, err)
@@ -259,12 +214,7 @@ func TestResolvePasswords(t *testing.T) {
 func TestResolvePasswords_Unset(t *testing.T) {
 	t.Parallel()
 
-	none := bootstrap.LoadOptions{
-		LookupEnv:          func(name string) (string, bool) { return "", name == "BLANK" },
-		ReadFile:           nil,
-		AllowInlineSecrets: false,
-		SkipRelayChecks:    false,
-	}
+	none := bootstrap.LoadOptions{LookupEnv: func(name string) (string, bool) { return "", name == "BLANK" }}
 	tests := map[string]struct {
 		body    string
 		wantErr string

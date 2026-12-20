@@ -490,12 +490,7 @@ func startRelay(t *testing.T, ropts *rigOptions) *relayRig {
 	args = append(args, opsFlags...)
 
 	seams := relayapp.Options{
-		Load: bootstrap.LoadOptions{
-			ReadFile:           readFileOf(ropts),
-			LookupEnv:          ropts.lookupEnv,
-			AllowInlineSecrets: false,
-			SkipRelayChecks:    false,
-		},
+		Load:   bootstrap.LoadOptions{ReadFile: readFileOf(ropts), LookupEnv: ropts.lookupEnv},
 		Reload: rig.reload,
 		Deps: relaycore.Deps{
 			Broadcast: ropts.broadcast,

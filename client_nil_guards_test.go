@@ -34,26 +34,9 @@ func TestVariationWithoutContextRecordsItsEvent(t *testing.T) {
 
 			exp := &queueTestExporter{bulk: true}
 			client, err := semaphore.New(&semaphore.Config{
-				PollingInterval:                 time.Hour,
-				Retriever:                       &fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath},
-				DataExporters:                   []semaphore.DataExporter{{Exporter: exp, FlushInterval: time.Hour}},
-				LeveledLogger:                   nil,
-				Name:                            nil,
-				EvaluationContextEnrichment:     nil,
-				Segments:                        nil,
-				SegmentProvider:                 nil,
-				PersistentFlagConfigurationFile: "",
-				FileFormat:                      "",
-				Environment:                     "",
-				Notifiers:                       nil,
-				Retrievers:                      nil,
-				DataExporter:                    semaphore.DataExporter{},
-				EventQueueSize:                  0,
-				ExporterCleanQueueInterval:      0,
-				StartWithRetrieverError:         false,
-				Offline:                         false,
-				DisableNotifierOnInit:           false,
-				EnablePollingJitter:             false,
+				PollingInterval: time.Hour,
+				Retriever:       &fileretriever.Retriever{Path: fixtures.FlagConfigYAMLPath},
+				DataExporters:   []semaphore.DataExporter{{Exporter: exp, FlushInterval: time.Hour}},
 			})
 			require.NoError(t, err)
 

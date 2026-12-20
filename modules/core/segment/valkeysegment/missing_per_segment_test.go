@@ -11,7 +11,6 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
-	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 // keyState is what the store holds for a segment of one lookup.
@@ -169,18 +168,6 @@ func TestSegmentsThatDifferInMissingKeyAreOneRoundTrip(t *testing.T) {
 			counters := &valkeysegment.Counters{}
 			prov := newProvider(t, srv, &valkeysegment.Options{
 				Timeout: callTimeout, Observer: counters, Segments: opts, Atomic: tt.atomic,
-				Logger:           nil,
-				Tracing:          tracing.Providers{},
-				Now:              nil,
-				Reconnects:       nil,
-				KeyPrefix:        "",
-				MissingKey:       "",
-				Pipelining:       "",
-				MaxIDBytes:       0,
-				BlockingPipeline: 0,
-				ConnWriteTimeout: 0,
-				ConnectTimeout:   0,
-				Retry:            false,
 			})
 			require.NoError(t, prov.Init(context.Background()))
 
@@ -235,19 +222,6 @@ func TestSegmentsOfOneKeyEachReadAMissingKeyTheirWay(t *testing.T) {
 					"lenient": {Key: shared.key, MissingKey: valkeysegment.MissingNotMember},
 					"strict":  {Key: shared.key, MissingKey: valkeysegment.MissingUnknown},
 				},
-				Atomic:           nil,
-				Logger:           nil,
-				Tracing:          tracing.Providers{},
-				Now:              nil,
-				Reconnects:       nil,
-				KeyPrefix:        "",
-				MissingKey:       "",
-				Pipelining:       "",
-				MaxIDBytes:       0,
-				BlockingPipeline: 0,
-				ConnWriteTimeout: 0,
-				ConnectTimeout:   0,
-				Retry:            false,
 			})
 			require.NoError(t, prov.Init(context.Background()))
 
@@ -271,20 +245,6 @@ func TestSegmentsThatDifferInMissingKeyFailTogether(t *testing.T) {
 			"lenient": {Key: "l:{a}", MissingKey: valkeysegment.MissingNotMember},
 			"strict":  {Key: "s:{b}", MissingKey: valkeysegment.MissingUnknown},
 		},
-		Observer:         nil,
-		Atomic:           nil,
-		Logger:           nil,
-		Tracing:          tracing.Providers{},
-		Now:              nil,
-		Reconnects:       nil,
-		KeyPrefix:        "",
-		MissingKey:       "",
-		Pipelining:       "",
-		MaxIDBytes:       0,
-		BlockingPipeline: 0,
-		ConnWriteTimeout: 0,
-		ConnectTimeout:   0,
-		Retry:            false,
 	})
 	require.NoError(t, prov.Init(context.Background()))
 
@@ -320,18 +280,7 @@ func TestRandomSegmentsDifferentialAgainstTheModel(t *testing.T) {
 					counters := &valkeysegment.Counters{}
 					prov := newProvider(t, srv, &valkeysegment.Options{
 						Timeout: callTimeout, Observer: counters, Segments: opts, MissingKey: optionRule,
-						Atomic:           new(rng.IntN(2) == 0),
-						Logger:           nil,
-						Tracing:          tracing.Providers{},
-						Now:              nil,
-						Reconnects:       nil,
-						KeyPrefix:        "",
-						Pipelining:       "",
-						MaxIDBytes:       0,
-						BlockingPipeline: 0,
-						ConnWriteTimeout: 0,
-						ConnectTimeout:   0,
-						Retry:            false,
+						Atomic: new(rng.IntN(2) == 0),
 					})
 					lookups, want := lookupsOf(segs)
 

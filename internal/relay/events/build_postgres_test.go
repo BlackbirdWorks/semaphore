@@ -145,10 +145,7 @@ func TestBuilder_PostgresExporter_Errors(t *testing.T) {
 			specs := events.Specs{Connections: conns(), Exporters: map[string]bootstrap.Exporter{"e": tt.exp}}
 
 			_, err := events.Builder{Secrets: bootstrap.LoadOptions{
-				LookupEnv:          func(string) (string, bool) { return pgURI(), true },
-				ReadFile:           nil,
-				AllowInlineSecrets: false,
-				SkipRelayChecks:    false,
+				LookupEnv: func(string) (string, bool) { return pgURI(), true },
 			}}.Exporters(t.Context(), specs)
 			require.ErrorIs(t, err, tt.wantErr)
 		})
@@ -300,9 +297,7 @@ func TestBuilder_PostgresExporter_DialsBuildTimeURI(t *testing.T) {
 
 			return *current.Load(), true
 		},
-		ReadFile:           func(string) ([]byte, error) { return nil, os.ErrNotExist },
-		AllowInlineSecrets: false,
-		SkipRelayChecks:    false,
+		ReadFile: func(string) ([]byte, error) { return nil, os.ErrNotExist },
 	}
 
 	cfg, err := bootstrap.Parse([]byte(postgresConnections+
@@ -380,9 +375,7 @@ func TestBuilder_PostgresExporter_ReaderDialsBuildTimeURI(t *testing.T) {
 
 			return *current.Load(), true
 		},
-		ReadFile:           func(string) ([]byte, error) { return nil, os.ErrNotExist },
-		AllowInlineSecrets: false,
-		SkipRelayChecks:    false,
+		ReadFile: func(string) ([]byte, error) { return nil, os.ErrNotExist },
 	}
 
 	cfg, err := bootstrap.Parse([]byte(postgresConnections+

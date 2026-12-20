@@ -530,11 +530,7 @@ func (b *segBinding) build(
 			src = swap
 		}
 
-		holder, err := snapshot.New(name, src, snapshot.Options{
-			Missing:    take.missing[name],
-			MaxMembers: 0,
-			MaxBytes:   0,
-		})
+		holder, err := snapshot.New(name, src, snapshot.Options{Missing: take.missing[name]})
 		if err != nil {
 			// a store that cannot list members refuses its snapshot definitions alone: its lookups keep working
 			b.refused[name] = fmt.Errorf(

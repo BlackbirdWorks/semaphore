@@ -516,11 +516,6 @@ func (h *redisHandle) Bind(
 		Timeout:   h.timeout,
 
 		MaxIDBytes: maxID,
-		Primaries:  nil,
-		Sockets:    nil,
-		Observer:   nil,
-		MissingKey: "",
-		Deployment: 0,
 	}
 	h.client.Describe(opts)
 

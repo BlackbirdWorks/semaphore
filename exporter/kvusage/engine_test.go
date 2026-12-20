@@ -34,13 +34,6 @@ func testConfig(client kvusage.Client, now time.Time) *kvusage.Config {
 		ReplyPrefix:            "fakeexporter: store replied ",
 		KeyPrefix:              "p",
 		HourlyRetention:        time.Hour,
-		DialAnnouncer:          nil,
-		Announce:               nil,
-		DailyRetention:         0,
-		LastUsedRetention:      0,
-		Timeout:                0,
-		MaxRemembered:          0,
-		SequentialExec:         false,
 	}
 }
 

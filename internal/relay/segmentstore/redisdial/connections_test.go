@@ -77,12 +77,7 @@ connections:
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			secrets := bootstrap.LoadOptions{
-				LookupEnv:          dialtest.SecretEnv,
-				ReadFile:           dialtest.CABundles(t),
-				AllowInlineSecrets: false,
-				SkipRelayChecks:    false,
-			}
+			secrets := bootstrap.LoadOptions{LookupEnv: dialtest.SecretEnv, ReadFile: dialtest.CABundles(t)}
 
 			cfg, err := bootstrap.Parse([]byte(doc), nil, secrets)
 			require.NoError(t, err)
@@ -121,12 +116,7 @@ func TestConnectionsRedisProbe(t *testing.T) {
 	doc := "version: 2\nconnections:\n  control: {type: file, path: /tmp/control}\n  probe: {type: redis, addresses: [\"" +
 		stub.Address() + "\"], timeouts: {connect: 1s, read: 1s, write: 1s}}\n"
 
-	cfg, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{
-		LookupEnv:          nil,
-		ReadFile:           nil,
-		AllowInlineSecrets: false,
-		SkipRelayChecks:    false,
-	})
+	cfg, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{})
 	require.NoError(t, err)
 
 	conns := segmentstore.NewConnections(cfg, &segmentstore.Options{
@@ -171,12 +161,7 @@ func TestConnectionsRedisTracing(t *testing.T) {
 	doc := "version: 2\nconnections:\n  probe: {type: redis, addresses: [\"" + stub.Address() + "\"], " +
 		"password: {fromEnv: SEGPASS}, timeouts: {connect: 1s, read: 1s, write: 1s}}\n"
 
-	secrets := bootstrap.LoadOptions{
-		LookupEnv:          dialtest.SecretEnv,
-		ReadFile:           nil,
-		AllowInlineSecrets: false,
-		SkipRelayChecks:    false,
-	}
+	secrets := bootstrap.LoadOptions{LookupEnv: dialtest.SecretEnv}
 
 	cfg, err := bootstrap.Parse([]byte(doc), nil, secrets)
 	require.NoError(t, err)

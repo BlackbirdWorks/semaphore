@@ -14,7 +14,6 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/postgresstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
-	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/testhelpers/pgfake"
 )
 
@@ -419,15 +418,8 @@ func TestStore_Get_Config_Timing(t *testing.T) {
 	srv := pgfake.New(t)
 
 	_, err := postgresstore.New(t.Context(), &postgresstore.Config{
-		URI:            storekit.NewSecret(srv.URI(reader, readerPW)),
-		Timing:         deltaset.Config{Overlap: -time.Second},
-		Tracing:        tracing.Providers{},
-		Logger:         nil,
-		Client:         nil,
-		Columns:        postgresstore.Columns{},
-		CABundlePEM:    nil,
-		MinTLSVersion:  0,
-		RequestTimeout: 0,
+		URI:    storekit.NewSecret(srv.URI(reader, readerPW)),
+		Timing: deltaset.Config{Overlap: -time.Second},
 	})
 	require.ErrorIs(t, err, deltaset.ErrInvalidConfig)
 }

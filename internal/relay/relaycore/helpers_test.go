@@ -258,16 +258,11 @@ func controlDoc(conn, cacheDir string) string {
 }
 
 func secretOptions(env map[string]string) bootstrap.LoadOptions {
-	return bootstrap.LoadOptions{
-		LookupEnv: func(name string) (string, bool) {
-			v, ok := env[name]
+	return bootstrap.LoadOptions{LookupEnv: func(name string) (string, bool) {
+		v, ok := env[name]
 
-			return v, ok
-		},
-		ReadFile:           nil,
-		AllowInlineSecrets: false,
-		SkipRelayChecks:    false,
-	}
+		return v, ok
+	}}
 }
 
 func parse(t *testing.T, doc string, opts bootstrap.LoadOptions) *bootstrap.Config {

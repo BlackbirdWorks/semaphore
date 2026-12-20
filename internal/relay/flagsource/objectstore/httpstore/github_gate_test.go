@@ -19,7 +19,6 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/httpstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
-	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/testhelpers/githubfake"
 )
 
@@ -362,34 +361,7 @@ func TestHTTPStore_Get_NoWaitWithoutRateLimitHeaders(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	store, err := httpstore.New(&httpstore.Config{
-		BaseURL:          srv.URL,
-		Now:              newGateClock().Now,
-		Tracing:          tracing.Providers{},
-		DialContext:      nil,
-		RoundTripper:     nil,
-		Headers:          nil,
-		Authorize:        nil,
-		Reject:           nil,
-		ListingBody:      nil,
-		Client:           nil,
-		Accept:           "",
-		Query:            "",
-		DirectoryMedia:   "",
-		RemainingHeaders: nil,
-		KeySuffix:        "",
-		RateLimitPrefix:  "",
-		CABundlePEM:      nil,
-		ConnectTimeout:   0,
-		HeaderTimeout:    0,
-		RequestTimeout:   0,
-		MaxRetryAfter:    0,
-		MaxRedirects:     0,
-		MinTLSVersion:    0,
-		AllowCleartext:   false,
-		RateLimitHeaders: false,
-		KeyAsSegment:     false,
-	})
+	store, err := httpstore.New(&httpstore.Config{BaseURL: srv.URL, Now: newGateClock().Now})
 	require.NoError(t, err)
 	t.Cleanup(store.CloseIdleConnections)
 
@@ -451,34 +423,7 @@ func TestHTTPStore_Get_DirectoryMedia(t *testing.T) {
 			}))
 			t.Cleanup(srv.Close)
 
-			store, err := httpstore.New(&httpstore.Config{
-				BaseURL:          srv.URL,
-				DirectoryMedia:   tt.media,
-				Tracing:          tracing.Providers{},
-				DialContext:      nil,
-				RoundTripper:     nil,
-				Headers:          nil,
-				Authorize:        nil,
-				Reject:           nil,
-				Now:              nil,
-				ListingBody:      nil,
-				Client:           nil,
-				Accept:           "",
-				Query:            "",
-				RemainingHeaders: nil,
-				KeySuffix:        "",
-				RateLimitPrefix:  "",
-				CABundlePEM:      nil,
-				ConnectTimeout:   0,
-				HeaderTimeout:    0,
-				RequestTimeout:   0,
-				MaxRetryAfter:    0,
-				MaxRedirects:     0,
-				MinTLSVersion:    0,
-				AllowCleartext:   false,
-				RateLimitHeaders: false,
-				KeyAsSegment:     false,
-			})
+			store, err := httpstore.New(&httpstore.Config{BaseURL: srv.URL, DirectoryMedia: tt.media})
 			require.NoError(t, err)
 			t.Cleanup(store.CloseIdleConnections)
 

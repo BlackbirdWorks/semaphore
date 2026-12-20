@@ -179,8 +179,6 @@ func report(streams *helper.Streams, asJSON bool, err error) error {
 func load(file string, deps *Deps) (*bootstrap.Config, error) {
 	cfg, err := bootstrap.Load(&bootstrap.Overrides{Config: file}, bootstrap.LoadOptions{
 		LookupEnv: deps.LookupEnv, ReadFile: deps.ReadFile,
-		AllowInlineSecrets: false,
-		SkipRelayChecks:    false,
 	})
 	if err == nil {
 		// the client sections are checked at the start of the relay: a file that it refuses is not valid

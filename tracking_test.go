@@ -33,23 +33,6 @@ func TestValidTrackingEvent(t *testing.T) {
 				ExporterEventType: semaphore.TrackingEventExporter,
 			},
 		},
-		LeveledLogger:                   nil,
-		Name:                            nil,
-		EvaluationContextEnrichment:     nil,
-		Segments:                        nil,
-		SegmentProvider:                 nil,
-		PersistentFlagConfigurationFile: "",
-		FileFormat:                      "",
-		Environment:                     "",
-		Notifiers:                       nil,
-		Retrievers:                      nil,
-		DataExporter:                    semaphore.DataExporter{},
-		EventQueueSize:                  0,
-		ExporterCleanQueueInterval:      0,
-		StartWithRetrieverError:         false,
-		Offline:                         false,
-		DisableNotifierOnInit:           false,
-		EnablePollingJitter:             false,
 	})
 	require.NoError(t, err)
 

@@ -68,12 +68,7 @@ func TestDynamoDBConnection_Validation(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cfg, err := bootstrap.Parse([]byte(tt.doc), nil, bootstrap.LoadOptions{
-				LookupEnv:          nil,
-				ReadFile:           nil,
-				AllowInlineSecrets: false,
-				SkipRelayChecks:    false,
-			})
+			cfg, err := bootstrap.Parse([]byte(tt.doc), nil, bootstrap.LoadOptions{})
 
 			if tt.wantErr == nil {
 				require.NoError(t, err)
@@ -96,12 +91,7 @@ func TestDynamoDBConnection_Validation(t *testing.T) {
 func TestDynamoDBConnection_Defaults(t *testing.T) {
 	t.Parallel()
 
-	cfg, err := bootstrap.Parse([]byte(dynamoDocHead+dynamoBody), nil, bootstrap.LoadOptions{
-		LookupEnv:          nil,
-		ReadFile:           nil,
-		AllowInlineSecrets: false,
-		SkipRelayChecks:    false,
-	})
+	cfg, err := bootstrap.Parse([]byte(dynamoDocHead+dynamoBody), nil, bootstrap.LoadOptions{})
 	require.NoError(t, err)
 
 	conn := cfg.Connections["db"]
@@ -116,12 +106,7 @@ func TestDynamoDBConnection_Dumps(t *testing.T) {
 	t.Parallel()
 
 	cfg, err := bootstrap.Parse(
-		[]byte(dynamoDocHead+dynamoBody+"    maxRequestsPerSecond: 4\n"), nil, bootstrap.LoadOptions{
-			LookupEnv:          nil,
-			ReadFile:           nil,
-			AllowInlineSecrets: false,
-			SkipRelayChecks:    false,
-		},
+		[]byte(dynamoDocHead+dynamoBody+"    maxRequestsPerSecond: 4\n"), nil, bootstrap.LoadOptions{},
 	)
 	require.NoError(t, err)
 
@@ -153,12 +138,7 @@ func TestFlagSources_DynamoDBConnections(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			_, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{
-				LookupEnv:          nil,
-				ReadFile:           nil,
-				AllowInlineSecrets: false,
-				SkipRelayChecks:    false,
-			})
+			_, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{})
 			require.NoError(t, err)
 		})
 	}
@@ -195,12 +175,7 @@ func TestFlagSources_DynamoDBConnections(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			_, err := bootstrap.Parse([]byte(tt.doc), nil, bootstrap.LoadOptions{
-				LookupEnv:          nil,
-				ReadFile:           nil,
-				AllowInlineSecrets: false,
-				SkipRelayChecks:    false,
-			})
+			_, err := bootstrap.Parse([]byte(tt.doc), nil, bootstrap.LoadOptions{})
 			require.ErrorIs(t, err, tt.wantErr)
 			assert.Contains(t, err.Error(), tt.wantMsg)
 		})
@@ -229,12 +204,7 @@ func TestDynamoDBConnection_Table(t *testing.T) {
 
 			doc := "version: 2\nconnections:\n  db: {type: dynamodb, region: us-east-1, table: \"" + tt.table + "\"}\n"
 
-			cfg, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{
-				LookupEnv:          nil,
-				ReadFile:           nil,
-				AllowInlineSecrets: false,
-				SkipRelayChecks:    false,
-			})
+			cfg, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{})
 			if tt.wantErr {
 				require.ErrorIs(t, err, bootstrap.ErrInvalidValue)
 				assert.Contains(t, err.Error(), "connections.db.table")

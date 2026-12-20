@@ -73,26 +73,11 @@ func (e evaluate) initClient(ctx context.Context) (*semaphore.Client, error) {
 	flagset := stringsx.DefaultFlagSetName
 
 	cfg := semaphore.Config{
-		Name:                            &flagset,
-		PollingInterval:                 noPolling,
-		DisableNotifierOnInit:           true,
-		Retriever:                       e.retriever,
-		FileFormat:                      e.fileFormat,
-		LeveledLogger:                   nil,
-		EvaluationContextEnrichment:     nil,
-		Segments:                        nil,
-		SegmentProvider:                 nil,
-		PersistentFlagConfigurationFile: "",
-		Environment:                     "",
-		Notifiers:                       nil,
-		DataExporters:                   nil,
-		Retrievers:                      nil,
-		DataExporter:                    semaphore.DataExporter{},
-		EventQueueSize:                  0,
-		ExporterCleanQueueInterval:      0,
-		StartWithRetrieverError:         false,
-		Offline:                         false,
-		EnablePollingJitter:             false,
+		Name:                  &flagset,
+		PollingInterval:       noPolling,
+		DisableNotifierOnInit: true,
+		Retriever:             e.retriever,
+		FileFormat:            e.fileFormat,
 	}
 
 	goff, err := semaphore.NewWithContext(ctx, &cfg)

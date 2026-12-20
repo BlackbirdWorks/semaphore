@@ -125,12 +125,7 @@ func TestRedisConnection_FlagSource(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			_, err := bootstrap.Parse([]byte(tt.doc), nil, bootstrap.LoadOptions{
-				LookupEnv:          nil,
-				ReadFile:           nil,
-				AllowInlineSecrets: false,
-				SkipRelayChecks:    false,
-			})
+			_, err := bootstrap.Parse([]byte(tt.doc), nil, bootstrap.LoadOptions{})
 
 			if tt.wantErr == nil {
 				require.NoError(t, err)
@@ -155,12 +150,7 @@ func TestRedisConnection_Settings(t *testing.T) {
 
 	cfg, err := bootstrap.Parse([]byte(redisDocHead+"    maxRequestsPerSecond: 7\n    keyPrefix: \"seg:\"\n"+
 		"    flagFiles: [{key: goff.json, prefix: \"goff:\"}]\n"+redisSets+"    - {connection: r, key: a.yaml}\n"), nil,
-		bootstrap.LoadOptions{
-			LookupEnv:          nil,
-			ReadFile:           nil,
-			AllowInlineSecrets: false,
-			SkipRelayChecks:    false,
-		})
+		bootstrap.LoadOptions{})
 	require.NoError(t, err)
 
 	conn := cfg.Connections["r"]

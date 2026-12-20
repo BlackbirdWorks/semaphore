@@ -16,8 +16,6 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/api/opentelemetry"
 	"github.com/blackbirdworks/semaphore/internal/relay/corehttp"
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
-	"github.com/blackbirdworks/semaphore/internal/relay/handler/ofrep"
-	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
@@ -67,35 +65,7 @@ func BenchmarkRelayChainSingleEvaluation(b *testing.B) {
 					MonitoringPort: opsPort,
 					// telemetry off whatever the environment says (OTEL_TRACES_EXPORTER, OTEL_EXPORTER_OTLP_ENDPOINT):
 					// only the tracer provider of the traced row turns the tracing on
-					Telemetry:                opentelemetry.Settings{SDKDisabled: true},
-					Version:                  "",
-					Mode:                     "",
-					Host:                     "",
-					MonitoringHost:           nil,
-					UnixSocketMode:           nil,
-					UnixSocketPath:           "",
-					WebsocketAllowedOrigins:  nil,
-					TLS:                      nil,
-					MonitoringTLS:            nil,
-					OfrepEventStream:         ofrep.EventStream{},
-					ValidateFlags:            semaphore.ValidateFlagsLimits{},
-					EvaluationMaxBodyBytes:   0,
-					CollectorMaxBodyBytes:    0,
-					ConfigSyncMinInterval:    0,
-					CollectorMaxEvents:       0,
-					InProcessEvaluation:      false,
-					AllowContextDateTime:     false,
-					DisableSSE:               false,
-					DisableWebsocket:         false,
-					WebsocketPingInterval:    0,
-					Port:                     0,
-					EnableH2C:                false,
-					Debug:                    false,
-					Swagger:                  false,
-					Pprof:                    false,
-					ExposeLegacyMetrics:      false,
-					DisableVersionHeader:     false,
-					DisableSemaphoreMetadata: false,
+					Telemetry: opentelemetry.Settings{SDKDisabled: true},
 				}, Streams: rig.streams, Metrics: metrics,
 				Readiness: rig.ready,
 				Logger:    slog.New(slog.NewJSONHandler(nopWriter{}, &slog.HandlerOptions{Level: slog.LevelDebug})),

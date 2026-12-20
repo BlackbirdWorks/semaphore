@@ -27,12 +27,7 @@ const oneAddress = `addresses: ["a:1"]`
 func TestClientOption_ClientSection(t *testing.T) {
 	t.Parallel()
 
-	secrets := bootstrap.LoadOptions{
-		LookupEnv:          dialtest.SecretEnv,
-		ReadFile:           nil,
-		AllowInlineSecrets: false,
-		SkipRelayChecks:    false,
-	}
+	secrets := bootstrap.LoadOptions{LookupEnv: dialtest.SecretEnv}
 
 	tests := []struct {
 		want func(t *testing.T, opt *valkey.ClientOption)
@@ -171,12 +166,7 @@ func TestClientOption_ClientSectionRefused(t *testing.T) {
 			t.Parallel()
 
 			_, _, err := valkeydial.ClientOption(
-				valkeyConn(t, oneAddress+`, client: {`+tt.client+`}`).Valkey, bootstrap.LoadOptions{
-					LookupEnv:          nil,
-					ReadFile:           nil,
-					AllowInlineSecrets: false,
-					SkipRelayChecks:    false,
-				},
+				valkeyConn(t, oneAddress+`, client: {`+tt.client+`}`).Valkey, bootstrap.LoadOptions{},
 			)
 			require.ErrorIs(t, err, optyaml.ErrSetting)
 			require.ErrorContains(t, err, tt.wantErr)
@@ -204,36 +194,16 @@ connections:
   flags: {type: valkey, addresses: ["a:1"], client: {maxFlushDelay: 20us, clientName: flags}}
   direct: {type: valkey, addresses: ["a:1"], pipelining: always, client: {disableAutoPipelining: true}}
   plain: {type: valkey, addresses: ["a:1"]}
-`), nil, bootstrap.LoadOptions{
-		LookupEnv:          nil,
-		ReadFile:           nil,
-		AllowInlineSecrets: false,
-		SkipRelayChecks:    false,
-	})
+`), nil, bootstrap.LoadOptions{})
 	require.NoError(t, err)
 
-	flags, _, err := valkeydial.ClientOption(cfg.Connections["flags"].Valkey, bootstrap.LoadOptions{
-		LookupEnv:          nil,
-		ReadFile:           nil,
-		AllowInlineSecrets: false,
-		SkipRelayChecks:    false,
-	})
+	flags, _, err := valkeydial.ClientOption(cfg.Connections["flags"].Valkey, bootstrap.LoadOptions{})
 	require.NoError(t, err)
 
-	direct, _, err := valkeydial.ClientOption(cfg.Connections["direct"].Valkey, bootstrap.LoadOptions{
-		LookupEnv:          nil,
-		ReadFile:           nil,
-		AllowInlineSecrets: false,
-		SkipRelayChecks:    false,
-	})
+	direct, _, err := valkeydial.ClientOption(cfg.Connections["direct"].Valkey, bootstrap.LoadOptions{})
 	require.NoError(t, err)
 
-	plain, _, err := valkeydial.ClientOption(cfg.Connections["plain"].Valkey, bootstrap.LoadOptions{
-		LookupEnv:          nil,
-		ReadFile:           nil,
-		AllowInlineSecrets: false,
-		SkipRelayChecks:    false,
-	})
+	plain, _, err := valkeydial.ClientOption(cfg.Connections["plain"].Valkey, bootstrap.LoadOptions{})
 	require.NoError(t, err)
 
 	assert.Equal(t, 20*time.Microsecond, flags.MaxFlushDelay)

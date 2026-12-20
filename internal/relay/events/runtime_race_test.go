@@ -23,12 +23,7 @@ func TestRuntime_ReloadAndCheckTargetsDoNotRace(t *testing.T) {
 	t.Parallel()
 
 	doc := fmt.Sprintf("exporters:\n  files: {kind: file, outputDir: %s, flushInterval: 1h}\n", t.TempDir())
-	runtime := newRuntime(t, &events.RuntimeConfig{Builder: events.Builder{Secrets: bootstrap.LoadOptions{
-		LookupEnv:          nil,
-		ReadFile:           nil,
-		AllowInlineSecrets: false,
-		SkipRelayChecks:    false,
-	}}})
+	runtime := newRuntime(t, &events.RuntimeConfig{Builder: events.Builder{Secrets: bootstrap.LoadOptions{}}})
 
 	require.NoError(t, runtime.Start(context.Background(), make(chan flagruntime.Change)))
 

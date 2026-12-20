@@ -54,16 +54,11 @@ func sentinelPlan(
 		"    sentinel:\n      masterName: " + master + "\n      addresses: [\"" + dep.Addrs[0] + "\", \"" + dep.Addrs[1] +
 		"\", \"" + dep.Addrs[2] + "\"]\n      username: " + sentinelUser + "\n      password: {fromEnv: SENTINEL}\n"
 	env := map[string]string{"DATA": sentinelData, "SENTINEL": sentinelPass}
-	opts := bootstrap.LoadOptions{
-		LookupEnv: func(name string) (string, bool) {
-			value, ok := env[name]
+	opts := bootstrap.LoadOptions{LookupEnv: func(name string) (string, bool) {
+		value, ok := env[name]
 
-			return value, ok
-		},
-		ReadFile:           nil,
-		AllowInlineSecrets: false,
-		SkipRelayChecks:    false,
-	}
+		return value, ok
+	}}
 
 	cfg, err := bootstrap.Parse([]byte(doc), nil, opts)
 	require.NoError(t, err)

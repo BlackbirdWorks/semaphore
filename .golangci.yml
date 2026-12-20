@@ -1249,17 +1249,6 @@ linters:
         - ^github\.com/blackbirdworks/semaphore/modules/core/model\.(VariationResult(\[.*\])?|RawVarResult)$
         - ^github\.com/blackbirdworks/semaphore/internal/relay/model\..*(Response|ResponseError)$
         - ^github\.com/blackbirdworks/semaphore/internal/relay/handler/.*\.(.*Response|.*Output)$
-        # The own configuration and options types (the scope of this linter's comment above).
-        - ^github\.com/blackbirdworks/semaphore\.Config$
-        - ^github\.com/blackbirdworks/semaphore/pkgs/poller\.Config$
-        - ^github\.com/blackbirdworks/semaphore/internal/relay/api\.Settings$
-        - ^github\.com/blackbirdworks/semaphore/internal/relay/bootstrap\.LoadOptions$
-        - ^github\.com/blackbirdworks/semaphore/internal/relay/flagruntime\.EvaluatorConfig$
-        - ^github\.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/(httpstore|mongostore|postgresstore)\.Config$
-        - ^github\.com/blackbirdworks/semaphore/exporter/kvusage\.Config$
-        - ^github\.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin\.ImportOptions$
-        - ^github\.com/blackbirdworks/semaphore/modules/core/segment/snapshot\.Options$
-        - ^github\.com/blackbirdworks/semaphore/modules/core/segment/(redissegment|valkeysegment)\.Options$
       # Check only types matching enforce-patterns (or //exhaustruct:enforce).
       explicit-mode: true
       # Allows empty structures in return statements.

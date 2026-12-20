@@ -263,14 +263,6 @@ func TestProvider_CancelledMidReplyNeverAnswersAnotherCaller(t *testing.T) {
 		Segments: map[string]redissegment.SegmentOptions{
 			midReadSegment: {Layout: redissegment.LayoutKeys, Key: midReadPrefix},
 		},
-		Primaries:  nil,
-		Sockets:    nil,
-		Observer:   nil,
-		Atomic:     nil,
-		KeyPrefix:  "",
-		MissingKey: "",
-		MaxIDBytes: 0,
-		Script:     false,
 	})
 	require.NoError(t, err)
 

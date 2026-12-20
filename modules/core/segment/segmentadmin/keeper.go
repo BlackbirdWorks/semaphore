@@ -47,18 +47,7 @@ func StartKeeper(ctx context.Context, cfg *KeeperConfig) (*Keeper, context.Conte
 	keeper.wg.Go(func() {
 		defer stop()
 
-		err := poller.Run(kctx, &poller.Config{
-			Ticks:       ticks,
-			Wake:        nil,
-			Wait:        nil,
-			Rand:        nil,
-			Backoff:     poller.Backoff{},
-			Interval:    0,
-			Spread:      0,
-			MinWait:     0,
-			StartSpread: 0,
-			Immediate:   false,
-		}, func(tctx context.Context) error {
+		err := poller.Run(kctx, &poller.Config{Ticks: ticks}, func(tctx context.Context) error {
 			return keeper.tick(tctx, cfg.Renew)
 		})
 		// the end of the context is the normal end of the loop; only a refused schedule is a failure (it cannot happen

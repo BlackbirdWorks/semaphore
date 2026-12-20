@@ -76,17 +76,7 @@ func TestDocker_importLockLife(t *testing.T) {
 	require.NoError(t, err)
 
 	rep, err := segmentadmin.Import(t.Context(), rig.store, vipTarget(), reader,
-		&segmentadmin.ImportOptions{
-			Token:       runToken,
-			BatchSize:   10,
-			TempTTL:     time.Hour,
-			AfterLock:   nil,
-			Fingerprint: "",
-			LockTTL:     0,
-			AllowEmpty:  false,
-			Held:        false,
-			DryRun:      false,
-		})
+		&segmentadmin.ImportOptions{Token: runToken, BatchSize: 10, TempTTL: time.Hour})
 	require.NoError(t, err)
 	assert.EqualValues(t, 300, rep.Added)
 	assert.False(t, rep.LockLeft)
@@ -133,17 +123,7 @@ func TestDocker_importDeadRun(t *testing.T) {
 		rig.store,
 		vipTarget(),
 		reader,
-		&segmentadmin.ImportOptions{
-			Token:       runToken,
-			AfterLock:   nil,
-			Fingerprint: "",
-			BatchSize:   0,
-			TempTTL:     0,
-			LockTTL:     0,
-			AllowEmpty:  false,
-			Held:        false,
-			DryRun:      false,
-		},
+		&segmentadmin.ImportOptions{Token: runToken},
 	)
 	require.ErrorIs(t, err, segmentadmin.ErrImportRunning)
 
@@ -161,17 +141,7 @@ func TestDocker_importDeadRun(t *testing.T) {
 		rig.store,
 		vipTarget(),
 		reader,
-		&segmentadmin.ImportOptions{
-			Token:       runToken,
-			AfterLock:   nil,
-			Fingerprint: "",
-			BatchSize:   0,
-			TempTTL:     0,
-			LockTTL:     0,
-			AllowEmpty:  false,
-			Held:        false,
-			DryRun:      false,
-		},
+		&segmentadmin.ImportOptions{Token: runToken},
 	)
 	require.NoError(t, err)
 }
@@ -194,17 +164,7 @@ func TestDocker_importsAtOnce(t *testing.T) {
 		rig.store,
 		vipTarget(),
 		reader,
-		&segmentadmin.ImportOptions{
-			Token:       runToken,
-			AfterLock:   nil,
-			Fingerprint: "",
-			BatchSize:   0,
-			TempTTL:     0,
-			LockTTL:     0,
-			AllowEmpty:  false,
-			Held:        false,
-			DryRun:      false,
-		},
+		&segmentadmin.ImportOptions{Token: runToken},
 	)
 	require.ErrorIs(t, err, segmentadmin.ErrImportRunning)
 
@@ -234,17 +194,7 @@ func TestDocker_importReadOnly(t *testing.T) {
 		rig.store,
 		vipTarget(),
 		reader,
-		&segmentadmin.ImportOptions{
-			Token:       runToken,
-			AfterLock:   nil,
-			Fingerprint: "",
-			BatchSize:   0,
-			TempTTL:     0,
-			LockTTL:     0,
-			AllowEmpty:  false,
-			Held:        false,
-			DryRun:      false,
-		},
+		&segmentadmin.ImportOptions{Token: runToken},
 	)
 	require.ErrorIs(t, err, segmentadmin.ErrReadOnly)
 	require.ErrorIs(t, err, segmentadmin.ErrStore)
@@ -278,17 +228,7 @@ func TestDocker_importSlowInputKeepsTheLock(t *testing.T) {
 
 	go func() {
 		rep, err := segmentadmin.Import(t.Context(), spy, vipTarget(), src,
-			&segmentadmin.ImportOptions{
-				Token:       runToken,
-				LockTTL:     time.Second,
-				AfterLock:   nil,
-				Fingerprint: "",
-				BatchSize:   0,
-				TempTTL:     0,
-				AllowEmpty:  false,
-				Held:        false,
-				DryRun:      false,
-			})
+			&segmentadmin.ImportOptions{Token: runToken, LockTTL: time.Second})
 		out <- result{rep, err}
 	}()
 
@@ -305,17 +245,7 @@ func TestDocker_importSlowInputKeepsTheLock(t *testing.T) {
 	require.NoError(t, err)
 
 	_, err = segmentadmin.Import(t.Context(), rig.store, vipTarget(), reader,
-		&segmentadmin.ImportOptions{
-			Token:       otherToken,
-			LockTTL:     time.Second,
-			AfterLock:   nil,
-			Fingerprint: "",
-			BatchSize:   0,
-			TempTTL:     0,
-			AllowEmpty:  false,
-			Held:        false,
-			DryRun:      false,
-		})
+		&segmentadmin.ImportOptions{Token: otherToken, LockTTL: time.Second})
 	require.ErrorIs(t, err, segmentadmin.ErrImportRunning)
 
 	release()

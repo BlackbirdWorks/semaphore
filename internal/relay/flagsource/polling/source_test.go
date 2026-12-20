@@ -607,30 +607,6 @@ func TestSource_Poll_ErrorsOfAnHTTPStoreHoldNoSecret(t *testing.T) {
 
 	store, err := httpstore.New(&httpstore.Config{
 		BaseURL: srv.URL + "/" + markerPath, Headers: map[string]string{"Authorization": "Bearer " + marker},
-		Tracing:          tracing.Providers{},
-		DialContext:      nil,
-		RoundTripper:     nil,
-		Authorize:        nil,
-		Reject:           nil,
-		Now:              nil,
-		ListingBody:      nil,
-		Client:           nil,
-		Accept:           "",
-		Query:            "",
-		DirectoryMedia:   "",
-		RemainingHeaders: nil,
-		KeySuffix:        "",
-		RateLimitPrefix:  "",
-		CABundlePEM:      nil,
-		ConnectTimeout:   0,
-		HeaderTimeout:    0,
-		RequestTimeout:   0,
-		MaxRetryAfter:    0,
-		MaxRedirects:     0,
-		MinTLSVersion:    0,
-		AllowCleartext:   false,
-		RateLimitHeaders: false,
-		KeyAsSegment:     false,
 	})
 	require.NoError(t, err)
 

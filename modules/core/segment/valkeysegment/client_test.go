@@ -25,7 +25,6 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
-	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 const (
@@ -583,24 +582,7 @@ func TestNewOwning(t *testing.T) {
 			client := newCloseClient(tt.hang)
 			t.Cleanup(client.release) // a failed case never leaves the close held
 
-			prov, err := valkeysegment.NewOwning(client, &valkeysegment.Options{
-				Segments:         nil,
-				Observer:         nil,
-				Atomic:           nil,
-				Logger:           nil,
-				Tracing:          tracing.Providers{},
-				Now:              nil,
-				Reconnects:       nil,
-				KeyPrefix:        "",
-				MissingKey:       "",
-				Pipelining:       "",
-				MaxIDBytes:       0,
-				Timeout:          0,
-				BlockingPipeline: 0,
-				ConnWriteTimeout: 0,
-				ConnectTimeout:   0,
-				Retry:            false,
-			})
+			prov, err := valkeysegment.NewOwning(client, &valkeysegment.Options{})
 			require.NoError(t, err)
 
 			ctx, cancel := context.WithCancel(context.Background())
@@ -649,44 +631,10 @@ func TestNewOwningRejects(t *testing.T) {
 		opts    *valkeysegment.Options
 		name    string
 	}{
-		{name: "a nil client", opts: &valkeysegment.Options{
-			Segments:         nil,
-			Observer:         nil,
-			Atomic:           nil,
-			Logger:           nil,
-			Tracing:          tracing.Providers{},
-			Now:              nil,
-			Reconnects:       nil,
-			KeyPrefix:        "",
-			MissingKey:       "",
-			Pipelining:       "",
-			MaxIDBytes:       0,
-			Timeout:          0,
-			BlockingPipeline: 0,
-			ConnWriteTimeout: 0,
-			ConnectTimeout:   0,
-			Retry:            false,
-		}, wantErr: valkeysegment.ErrNilClient},
+		{name: "a nil client", opts: &valkeysegment.Options{}, wantErr: valkeysegment.ErrNilClient},
 		{
 			name: "invalid options", client: newCloseClient(false),
-			opts: &valkeysegment.Options{
-				Timeout:          -1,
-				Segments:         nil,
-				Observer:         nil,
-				Atomic:           nil,
-				Logger:           nil,
-				Tracing:          tracing.Providers{},
-				Now:              nil,
-				Reconnects:       nil,
-				KeyPrefix:        "",
-				MissingKey:       "",
-				Pipelining:       "",
-				MaxIDBytes:       0,
-				BlockingPipeline: 0,
-				ConnWriteTimeout: 0,
-				ConnectTimeout:   0,
-				Retry:            false,
-			}, wantErr: valkeysegment.ErrInvalidOptions,
+			opts: &valkeysegment.Options{Timeout: -1}, wantErr: valkeysegment.ErrInvalidOptions,
 		},
 	}
 
@@ -803,24 +751,7 @@ func TestDialConnWriteTimeoutBounds(t *testing.T) {
 				DialCtxFn: func(context.Context, string, *net.Dialer, *tls.Config) (net.Conn, error) {
 					return nil, errRefusedDial
 				},
-			}, &valkeysegment.Options{
-				ConnWriteTimeout: tt.timeout,
-				Segments:         nil,
-				Observer:         nil,
-				Atomic:           nil,
-				Logger:           nil,
-				Tracing:          tracing.Providers{},
-				Now:              nil,
-				Reconnects:       nil,
-				KeyPrefix:        "",
-				MissingKey:       "",
-				Pipelining:       "",
-				MaxIDBytes:       0,
-				Timeout:          0,
-				BlockingPipeline: 0,
-				ConnectTimeout:   0,
-				Retry:            false,
-			})
+			}, &valkeysegment.Options{ConnWriteTimeout: tt.timeout})
 
 			require.ErrorIs(t, err, tt.wantErr)
 			assert.Nil(t, prov)
@@ -953,24 +884,7 @@ func TestNew(t *testing.T) {
 			t.Parallel()
 
 			client := newCloseClient(false)
-			prov, err := valkeysegment.New(client, &valkeysegment.Options{
-				Segments:         nil,
-				Observer:         nil,
-				Atomic:           nil,
-				Logger:           nil,
-				Tracing:          tracing.Providers{},
-				Now:              nil,
-				Reconnects:       nil,
-				KeyPrefix:        "",
-				MissingKey:       "",
-				Pipelining:       "",
-				MaxIDBytes:       0,
-				Timeout:          0,
-				BlockingPipeline: 0,
-				ConnWriteTimeout: 0,
-				ConnectTimeout:   0,
-				Retry:            false,
-			})
+			prov, err := valkeysegment.New(client, &valkeysegment.Options{})
 			require.NoError(t, err)
 
 			require.NoError(t, prov.Shutdown(context.Background()))

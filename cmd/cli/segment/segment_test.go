@@ -583,22 +583,12 @@ connections:
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cfg, err := bootstrap.Parse([]byte(tt.doc), nil, bootstrap.LoadOptions{
-				LookupEnv:          nil,
-				ReadFile:           nil,
-				AllowInlineSecrets: false,
-				SkipRelayChecks:    false,
-			})
+			cfg, err := bootstrap.Parse([]byte(tt.doc), nil, bootstrap.LoadOptions{})
 			require.NoError(t, err)
 
 			conn := cfg.Connections["c"]
 
-			store, err := segment.DefaultDeps().Connect(t.Context(), &conn, bootstrap.LoadOptions{
-				LookupEnv:          nil,
-				ReadFile:           nil,
-				AllowInlineSecrets: false,
-				SkipRelayChecks:    false,
-			})
+			store, err := segment.DefaultDeps().Connect(t.Context(), &conn, bootstrap.LoadOptions{})
 			if tt.wantErr != nil {
 				assert.ErrorIs(t, err, tt.wantErr)
 

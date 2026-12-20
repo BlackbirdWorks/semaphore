@@ -217,15 +217,12 @@ func (s *Store) Replace(ctx context.Context, ref *store.Ref, rep *store.Replacem
 	target := &segmentadmin.Target{Name: ref.Name, Key: ref.Key, Layout: segment.LayoutSet}
 
 	report, err := segmentadmin.Import(ctx, s.backend, target, &pulled{next: next}, &segmentadmin.ImportOptions{
-		Token:       rep.Token,
-		BatchSize:   rep.BatchSize,
-		TempTTL:     rep.TTL,
-		LockTTL:     rep.TTL,
-		AllowEmpty:  rep.AllowEmpty,
-		Held:        true,
-		AfterLock:   nil,
-		Fingerprint: "",
-		DryRun:      false,
+		Token:      rep.Token,
+		BatchSize:  rep.BatchSize,
+		TempTTL:    rep.TTL,
+		LockTTL:    rep.TTL,
+		AllowEmpty: rep.AllowEmpty,
+		Held:       true,
 	})
 
 	var writes int64

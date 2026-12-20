@@ -158,18 +158,7 @@ func (m *Manager) StartPolling(ctx context.Context) {
 	loopCtx, release := m.bgUpdater.loopContext(ctx)
 	defer release()
 
-	cfg := poller.Config{
-		Ticks:       m.bgUpdater.ticks,
-		Wake:        nil,
-		Wait:        nil,
-		Rand:        nil,
-		Backoff:     poller.Backoff{},
-		Interval:    0,
-		Spread:      0,
-		MinWait:     0,
-		StartSpread: 0,
-		Immediate:   false,
-	}
+	cfg := poller.Config{Ticks: m.bgUpdater.ticks}
 
 	err := poller.Run(loopCtx, &cfg, func(passCtx context.Context) error {
 		if m.paused.Load() {

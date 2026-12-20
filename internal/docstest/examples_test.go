@@ -23,9 +23,7 @@ func loadOptions() bootstrap.LoadOptions {
 
 			return "x", true
 		},
-		ReadFile:           func(string) ([]byte, error) { return []byte("x"), nil },
-		AllowInlineSecrets: false,
-		SkipRelayChecks:    false,
+		ReadFile: func(string) ([]byte, error) { return []byte("x"), nil },
 	}
 }
 

@@ -63,12 +63,7 @@ func (f fileMap) read(name string) ([]byte, error) {
 }
 
 func options(env envMap, files fileMap) bootstrap.LoadOptions {
-	return bootstrap.LoadOptions{
-		LookupEnv:          env.lookup,
-		ReadFile:           files.read,
-		AllowInlineSecrets: false,
-		SkipRelayChecks:    false,
-	}
+	return bootstrap.LoadOptions{LookupEnv: env.lookup, ReadFile: files.read}
 }
 
 // assertStoreRefused checks that the build of a store was refused: no store, an error that says wantContain and holds
@@ -114,25 +109,7 @@ func TestHTTPConnection_StoreConfig(t *testing.T) {
 		Headers:     map[string]string{"Authorization": "Bearer " + canaryToken(), "X-Team": "blue"},
 		CABundlePEM: []byte(pemText), MinTLSVersion: tls.VersionTLS13,
 		ConnectTimeout: 2 * time.Second, HeaderTimeout: 5 * time.Second, RequestTimeout: 9 * time.Second,
-		MaxRedirects:     5,
-		Tracing:          tracing.Providers{},
-		DialContext:      nil,
-		RoundTripper:     nil,
-		Authorize:        nil,
-		Reject:           nil,
-		Now:              nil,
-		ListingBody:      nil,
-		Client:           nil,
-		Accept:           "",
-		Query:            "",
-		DirectoryMedia:   "",
-		RemainingHeaders: nil,
-		KeySuffix:        "",
-		RateLimitPrefix:  "",
-		MaxRetryAfter:    0,
-		AllowCleartext:   false,
-		RateLimitHeaders: false,
-		KeyAsSegment:     false,
+		MaxRedirects: 5,
 	}, got)
 }
 
@@ -173,12 +150,7 @@ func TestHTTPConnection_StoreConfigFailures(t *testing.T) {
 			wantErr: objectstore.ErrInvalidConfig, wantContain: caBundleKey,
 		},
 		{
-			name: "no file reader", opts: bootstrap.LoadOptions{
-				LookupEnv:          envMap{envToken: canaryToken()}.lookup,
-				ReadFile:           nil,
-				AllowInlineSecrets: false,
-				SkipRelayChecks:    false,
-			},
+			name: "no file reader", opts: bootstrap.LoadOptions{LookupEnv: envMap{envToken: canaryToken()}.lookup},
 			wantErr: bootstrap.ErrNoReader, wantContain: caBundleKey,
 		},
 	}

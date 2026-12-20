@@ -42,12 +42,7 @@ func TestConnectionsValkeyServes(t *testing.T) {
 	require.NoError(t, client.Do(t.Context(), client.B().Set().Key(segVersion).Value("7").Build()).Error())
 
 	doc := "version: 2\nconnections:\n  store: {type: valkey, addresses: [\"" + address + "\"], forceSingleClient: true}\n"
-	cfg, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{
-		LookupEnv:          nil,
-		ReadFile:           nil,
-		AllowInlineSecrets: false,
-		SkipRelayChecks:    false,
-	})
+	cfg, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{})
 	require.NoError(t, err)
 
 	conns := segmentstore.NewConnections(cfg, &segmentstore.Options{

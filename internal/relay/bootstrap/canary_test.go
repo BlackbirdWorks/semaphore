@@ -206,10 +206,8 @@ func TestCanaryInResolveErrors(t *testing.T) {
 	const canary = "CANARY-resolve-5a90"
 
 	failing := bootstrap.LoadOptions{
-		LookupEnv:          func(name string) (string, bool) { return canary, name == "OTHER" },
-		ReadFile:           func(string) ([]byte, error) { return []byte(canary), errNoFile },
-		AllowInlineSecrets: false,
-		SkipRelayChecks:    false,
+		LookupEnv: func(name string) (string, bool) { return canary, name == "OTHER" },
+		ReadFile:  func(string) ([]byte, error) { return []byte(canary), errNoFile },
 	}
 
 	tests := []struct {
@@ -219,12 +217,7 @@ func TestCanaryInResolveErrors(t *testing.T) {
 	}{
 		{name: "unset variable", doc: "{fromEnv: MISSING}", opts: failing},
 		{name: "unreadable file with content", doc: "{fromFile: /run/missing}", opts: failing},
-		{name: noReader, doc: "{fromFile: /run/x}", opts: bootstrap.LoadOptions{
-			LookupEnv:          nil,
-			ReadFile:           nil,
-			AllowInlineSecrets: false,
-			SkipRelayChecks:    false,
-		}},
+		{name: noReader, doc: "{fromFile: /run/x}", opts: bootstrap.LoadOptions{}},
 		{name: "unset secret", doc: "null", opts: failing},
 	}
 

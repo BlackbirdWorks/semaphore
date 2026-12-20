@@ -9,10 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/api"
-	"github.com/blackbirdworks/semaphore/internal/relay/api/opentelemetry"
 	"github.com/blackbirdworks/semaphore/internal/relay/corehttp"
-	"github.com/blackbirdworks/semaphore/internal/relay/handler/ofrep"
-	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 )
 
 // TestCollector_AnswerBytes pins the status and the exact bytes of the answer of the data collector for the batches
@@ -55,38 +52,7 @@ func TestCollector_AnswerBytes(t *testing.T) {
 
 			if tt.capped {
 				source := &capped{Core: rig.core, budget: tt.budget}
-				srv, err := corehttp.New(source, &corehttp.Config{Settings: &api.Settings{
-					Version:                  "",
-					Mode:                     "",
-					Host:                     "",
-					MonitoringHost:           nil,
-					UnixSocketMode:           nil,
-					UnixSocketPath:           "",
-					WebsocketAllowedOrigins:  nil,
-					TLS:                      nil,
-					MonitoringTLS:            nil,
-					OfrepEventStream:         ofrep.EventStream{},
-					Telemetry:                opentelemetry.Settings{},
-					ValidateFlags:            semaphore.ValidateFlagsLimits{},
-					EvaluationMaxBodyBytes:   0,
-					CollectorMaxBodyBytes:    0,
-					ConfigSyncMinInterval:    0,
-					CollectorMaxEvents:       0,
-					InProcessEvaluation:      false,
-					AllowContextDateTime:     false,
-					DisableSSE:               false,
-					DisableWebsocket:         false,
-					WebsocketPingInterval:    0,
-					Port:                     0,
-					MonitoringPort:           0,
-					EnableH2C:                false,
-					Debug:                    false,
-					Swagger:                  false,
-					Pprof:                    false,
-					ExposeLegacyMetrics:      false,
-					DisableVersionHeader:     false,
-					DisableSemaphoreMetadata: false,
-				}, Streams: rig.streams})
+				srv, err := corehttp.New(source, &corehttp.Config{Settings: &api.Settings{}, Streams: rig.streams})
 				require.NoError(t, err)
 
 				url = serve(t, &srv)

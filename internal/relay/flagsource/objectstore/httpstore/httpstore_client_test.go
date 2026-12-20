@@ -68,29 +68,6 @@ func TestNew_ClientSectionRefused(t *testing.T) {
 
 			store, err := httpstore.New(&httpstore.Config{
 				BaseURL: "https://flags.example.com", MaxRedirects: -1, Client: tt.client,
-				Tracing:          tracing.Providers{},
-				DialContext:      nil,
-				RoundTripper:     nil,
-				Headers:          nil,
-				Authorize:        nil,
-				Reject:           nil,
-				Now:              nil,
-				ListingBody:      nil,
-				Accept:           "",
-				Query:            "",
-				DirectoryMedia:   "",
-				RemainingHeaders: nil,
-				KeySuffix:        "",
-				RateLimitPrefix:  "",
-				CABundlePEM:      nil,
-				ConnectTimeout:   0,
-				HeaderTimeout:    0,
-				RequestTimeout:   0,
-				MaxRetryAfter:    0,
-				MinTLSVersion:    0,
-				AllowCleartext:   false,
-				RateLimitHeaders: false,
-				KeyAsSegment:     false,
 			})
 
 			require.ErrorIs(t, err, objectstore.ErrInvalidConfig)
@@ -218,29 +195,6 @@ func TestNew_ClientSectionKeepsTheCleartextRule(t *testing.T) {
 
 			store, err := httpstore.New(&httpstore.Config{
 				BaseURL: "http://203.0.113.9/flags", MaxRedirects: -1, Client: client,
-				Tracing:          tracing.Providers{},
-				DialContext:      nil,
-				RoundTripper:     nil,
-				Headers:          nil,
-				Authorize:        nil,
-				Reject:           nil,
-				Now:              nil,
-				ListingBody:      nil,
-				Accept:           "",
-				Query:            "",
-				DirectoryMedia:   "",
-				RemainingHeaders: nil,
-				KeySuffix:        "",
-				RateLimitPrefix:  "",
-				CABundlePEM:      nil,
-				ConnectTimeout:   0,
-				HeaderTimeout:    0,
-				RequestTimeout:   0,
-				MaxRetryAfter:    0,
-				MinTLSVersion:    0,
-				AllowCleartext:   false,
-				RateLimitHeaders: false,
-				KeyAsSegment:     false,
 			})
 
 			require.ErrorIs(t, err, objectstore.ErrInvalidConfig)

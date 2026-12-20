@@ -23,9 +23,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/api"
-	"github.com/blackbirdworks/semaphore/internal/relay/api/opentelemetry"
-	"github.com/blackbirdworks/semaphore/internal/relay/handler/ofrep"
-	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
@@ -50,38 +47,7 @@ const (
 func testConfig(t *testing.T) *testConf {
 	t.Helper()
 
-	return &testConf{settings: api.Settings{
-		Mode:                     api.ServerModeHTTP,
-		Version:                  "",
-		Host:                     "",
-		MonitoringHost:           nil,
-		UnixSocketMode:           nil,
-		UnixSocketPath:           "",
-		WebsocketAllowedOrigins:  nil,
-		TLS:                      nil,
-		MonitoringTLS:            nil,
-		OfrepEventStream:         ofrep.EventStream{},
-		Telemetry:                opentelemetry.Settings{},
-		ValidateFlags:            semaphore.ValidateFlagsLimits{},
-		EvaluationMaxBodyBytes:   0,
-		CollectorMaxBodyBytes:    0,
-		ConfigSyncMinInterval:    0,
-		CollectorMaxEvents:       0,
-		InProcessEvaluation:      false,
-		AllowContextDateTime:     false,
-		DisableSSE:               false,
-		DisableWebsocket:         false,
-		WebsocketPingInterval:    0,
-		Port:                     0,
-		MonitoringPort:           0,
-		EnableH2C:                false,
-		Debug:                    false,
-		Swagger:                  false,
-		Pprof:                    false,
-		ExposeLegacyMetrics:      false,
-		DisableVersionHeader:     false,
-		DisableSemaphoreMetadata: false,
-	}}
+	return &testConf{settings: api.Settings{Mode: api.ServerModeHTTP}}
 }
 
 // startTestServer boots a relay proxy from conf and returns its base URL and, when withMonitoring is set, the
@@ -313,32 +279,6 @@ func TestPprofEndpointsStarts(t *testing.T) {
 			cfg := &testConf{
 				settings: api.Settings{
 					Mode: api.ServerModeHTTP, Port: port, MonitoringPort: monitoringPort, Pprof: tt.EnablePprof,
-					Version:                  "",
-					Host:                     "",
-					MonitoringHost:           nil,
-					UnixSocketMode:           nil,
-					UnixSocketPath:           "",
-					WebsocketAllowedOrigins:  nil,
-					TLS:                      nil,
-					MonitoringTLS:            nil,
-					OfrepEventStream:         ofrep.EventStream{},
-					Telemetry:                opentelemetry.Settings{},
-					ValidateFlags:            semaphore.ValidateFlagsLimits{},
-					EvaluationMaxBodyBytes:   0,
-					CollectorMaxBodyBytes:    0,
-					ConfigSyncMinInterval:    0,
-					CollectorMaxEvents:       0,
-					InProcessEvaluation:      false,
-					AllowContextDateTime:     false,
-					DisableSSE:               false,
-					DisableWebsocket:         false,
-					WebsocketPingInterval:    0,
-					EnableH2C:                false,
-					Debug:                    false,
-					Swagger:                  false,
-					ExposeLegacyMetrics:      false,
-					DisableVersionHeader:     false,
-					DisableSemaphoreMetadata: false,
 				},
 			}
 
@@ -520,38 +460,7 @@ func TestDeprecatedAliasHeaders(t *testing.T) {
 
 	listener, port := testhelpers.ListenLocal(t)
 	cfg := &testConf{
-		settings: api.Settings{
-			Mode:                     api.ServerModeHTTP,
-			Port:                     port,
-			Version:                  "",
-			Host:                     "",
-			MonitoringHost:           nil,
-			UnixSocketMode:           nil,
-			UnixSocketPath:           "",
-			WebsocketAllowedOrigins:  nil,
-			TLS:                      nil,
-			MonitoringTLS:            nil,
-			OfrepEventStream:         ofrep.EventStream{},
-			Telemetry:                opentelemetry.Settings{},
-			ValidateFlags:            semaphore.ValidateFlagsLimits{},
-			EvaluationMaxBodyBytes:   0,
-			CollectorMaxBodyBytes:    0,
-			ConfigSyncMinInterval:    0,
-			CollectorMaxEvents:       0,
-			InProcessEvaluation:      false,
-			AllowContextDateTime:     false,
-			DisableSSE:               false,
-			DisableWebsocket:         false,
-			WebsocketPingInterval:    0,
-			MonitoringPort:           0,
-			EnableH2C:                false,
-			Debug:                    false,
-			Swagger:                  false,
-			Pprof:                    false,
-			ExposeLegacyMetrics:      false,
-			DisableVersionHeader:     false,
-			DisableSemaphoreMetadata: false,
-		},
+		settings: api.Settings{Mode: api.ServerModeHTTP, Port: port},
 	}
 
 	flagsetManager := newDefaultFlags(t, []notifier.Notifier{})
@@ -677,38 +586,7 @@ func TestWebsocketFlagChangeWithFlagsets(t *testing.T) {
 	}
 	listener, port := testhelpers.ListenLocal(t)
 	cfg := &testConf{
-		settings: api.Settings{
-			Mode:                     api.ServerModeHTTP,
-			Port:                     port,
-			Version:                  "",
-			Host:                     "",
-			MonitoringHost:           nil,
-			UnixSocketMode:           nil,
-			UnixSocketPath:           "",
-			WebsocketAllowedOrigins:  nil,
-			TLS:                      nil,
-			MonitoringTLS:            nil,
-			OfrepEventStream:         ofrep.EventStream{},
-			Telemetry:                opentelemetry.Settings{},
-			ValidateFlags:            semaphore.ValidateFlagsLimits{},
-			EvaluationMaxBodyBytes:   0,
-			CollectorMaxBodyBytes:    0,
-			ConfigSyncMinInterval:    0,
-			CollectorMaxEvents:       0,
-			InProcessEvaluation:      false,
-			AllowContextDateTime:     false,
-			DisableSSE:               false,
-			DisableWebsocket:         false,
-			WebsocketPingInterval:    0,
-			MonitoringPort:           0,
-			EnableH2C:                false,
-			Debug:                    false,
-			Swagger:                  false,
-			Pprof:                    false,
-			ExposeLegacyMetrics:      false,
-			DisableVersionHeader:     false,
-			DisableSemaphoreMetadata: false,
-		},
+		settings: api.Settings{Mode: api.ServerModeHTTP, Port: port},
 		keys: relaymock.Keys{
 			Evaluation: []string{"tenant-A-api-key", "tenant-B-api-key"},
 			Admin:      []string{testsecret.Decode("YWRtaW4tYXBpLWtleQ==")},
@@ -966,38 +844,7 @@ func TestProbeRoutes(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			srv, err := api.New(&api.Settings{
-				MonitoringPort:           1,
-				Version:                  "",
-				Mode:                     "",
-				Host:                     "",
-				MonitoringHost:           nil,
-				UnixSocketMode:           nil,
-				UnixSocketPath:           "",
-				WebsocketAllowedOrigins:  nil,
-				TLS:                      nil,
-				MonitoringTLS:            nil,
-				OfrepEventStream:         ofrep.EventStream{},
-				Telemetry:                opentelemetry.Settings{},
-				ValidateFlags:            semaphore.ValidateFlagsLimits{},
-				EvaluationMaxBodyBytes:   0,
-				CollectorMaxBodyBytes:    0,
-				ConfigSyncMinInterval:    0,
-				CollectorMaxEvents:       0,
-				InProcessEvaluation:      false,
-				AllowContextDateTime:     false,
-				DisableSSE:               false,
-				DisableWebsocket:         false,
-				WebsocketPingInterval:    0,
-				Port:                     0,
-				EnableH2C:                false,
-				Debug:                    false,
-				Swagger:                  false,
-				Pprof:                    false,
-				ExposeLegacyMetrics:      false,
-				DisableVersionHeader:     false,
-				DisableSemaphoreMetadata: false,
-			}, service.APIKeys{},
+			srv, err := api.New(&api.Settings{MonitoringPort: 1}, service.APIKeys{},
 				&service.Services{MonitoringService: tt.monitor}, slog.New(slog.DiscardHandler))
 			require.NoError(t, err)
 

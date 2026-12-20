@@ -152,14 +152,6 @@ func TestAPanickingClientIsRecovered(t *testing.T) {
 			Deployment: redissegment.DeploymentStandalone,
 			MissingKey: redissegment.MissingUnknown,
 			Segments:   twoSegments(),
-			Primaries:  nil,
-			Sockets:    nil,
-			Observer:   nil,
-			Atomic:     nil,
-			KeyPrefix:  "",
-			MaxIDBytes: 0,
-			Timeout:    0,
-			Script:     false,
 		},
 	)
 	ctx := boundedCtx(t)
@@ -207,14 +199,6 @@ func TestACallAfterShutdownNeverReachesTheStore(t *testing.T) {
 			Deployment: redissegment.DeploymentStandalone,
 			MissingKey: redissegment.MissingUnknown,
 			Segments:   twoSegments(),
-			Primaries:  nil,
-			Sockets:    nil,
-			Observer:   nil,
-			Atomic:     nil,
-			KeyPrefix:  "",
-			MaxIDBytes: 0,
-			Timeout:    0,
-			Script:     false,
 		},
 	)
 
@@ -242,14 +226,6 @@ func TestAnEndedContextMakesNoCall(t *testing.T) {
 			Deployment: redissegment.DeploymentStandalone,
 			MissingKey: redissegment.MissingUnknown,
 			Segments:   twoSegments(),
-			Primaries:  nil,
-			Sockets:    nil,
-			Observer:   nil,
-			Atomic:     nil,
-			KeyPrefix:  "",
-			MaxIDBytes: 0,
-			Timeout:    0,
-			Script:     false,
 		},
 	)
 	ctx, cancel := context.WithCancel(context.Background())
@@ -278,14 +254,6 @@ func TestShutdownWaitsForTheCallsInFlight(t *testing.T) {
 			Deployment: redissegment.DeploymentStandalone,
 			MissingKey: redissegment.MissingUnknown,
 			Segments:   twoSegments(),
-			Primaries:  nil,
-			Sockets:    nil,
-			Observer:   nil,
-			Atomic:     nil,
-			KeyPrefix:  "",
-			MaxIDBytes: 0,
-			Timeout:    0,
-			Script:     false,
 		},
 	)
 	lookups := []segment.Lookup{lk(segBeta, idAlice)}
@@ -328,14 +296,6 @@ func TestShutdownThatRunsOutOfTimeEndsTheCallsInFlight(t *testing.T) {
 			Deployment: redissegment.DeploymentStandalone,
 			MissingKey: redissegment.MissingUnknown,
 			Segments:   twoSegments(),
-			Primaries:  nil,
-			Sockets:    nil,
-			Observer:   nil,
-			Atomic:     nil,
-			KeyPrefix:  "",
-			MaxIDBytes: 0,
-			Timeout:    0,
-			Script:     false,
 		},
 	)
 	lookups := []segment.Lookup{lk(segBeta, idAlice)}
@@ -368,14 +328,6 @@ func TestNoOpCallsAfterShutdownAreClosed(t *testing.T) {
 			Deployment: redissegment.DeploymentStandalone,
 			MissingKey: redissegment.MissingUnknown,
 			Segments:   twoSegments(),
-			Primaries:  nil,
-			Sockets:    nil,
-			Observer:   nil,
-			Atomic:     nil,
-			KeyPrefix:  "",
-			MaxIDBytes: 0,
-			Timeout:    0,
-			Script:     false,
 		},
 	)
 
@@ -467,14 +419,6 @@ func TestShutdownCallsShareOneWaiter(t *testing.T) {
 			Deployment: redissegment.DeploymentStandalone,
 			MissingKey: redissegment.MissingUnknown,
 			Segments:   twoSegments(),
-			Primaries:  nil,
-			Sockets:    nil,
-			Observer:   nil,
-			Atomic:     nil,
-			KeyPrefix:  "",
-			MaxIDBytes: 0,
-			Timeout:    0,
-			Script:     false,
 		},
 	)
 	containsDone := make(chan error, 1)

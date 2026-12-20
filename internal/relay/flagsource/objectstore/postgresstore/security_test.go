@@ -11,9 +11,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/postgresstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
-	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
-	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/testhelpers/cutoff"
 	"github.com/blackbirdworks/semaphore/testhelpers/pgfake"
 )
@@ -58,12 +56,6 @@ func TestPostgresStore_Security(t *testing.T) {
 
 			cfg := &postgresstore.Config{
 				URI: storekit.NewSecret(srv.URI(plantedUser, password)), Logger: logger, Tracing: providers,
-				Client:         nil,
-				Columns:        postgresstore.Columns{},
-				CABundlePEM:    nil,
-				Timing:         deltaset.Config{},
-				MinTLSVersion:  0,
-				RequestTimeout: 0,
 			}
 
 			store, err := postgresstore.New(t.Context(), cfg)
@@ -107,15 +99,7 @@ func TestPostgresStore_Security(t *testing.T) {
 		t.Parallel()
 
 		_, err := postgresstore.New(t.Context(), &postgresstore.Config{
-			URI:            storekit.NewSecret("postgres://" + plantedUser + ":" + plantedPassword() + "@h:1/db?sslmode=bogus"),
-			Tracing:        tracing.Providers{},
-			Logger:         nil,
-			Client:         nil,
-			Columns:        postgresstore.Columns{},
-			CABundlePEM:    nil,
-			Timing:         deltaset.Config{},
-			MinTLSVersion:  0,
-			RequestTimeout: 0,
+			URI: storekit.NewSecret("postgres://" + plantedUser + ":" + plantedPassword() + "@h:1/db?sslmode=bogus"),
 		})
 		require.Error(t, err)
 		assert.NotContains(t, err.Error(), plantedPassword())

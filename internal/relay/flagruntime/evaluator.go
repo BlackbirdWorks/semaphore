@@ -158,13 +158,7 @@ type missingFlag struct {
 // NewEvaluator returns an Evaluator. svc is the service that the Engine of the same runtime is built with.
 func NewEvaluator(svc *flagdef.Service, cfg *EvaluatorConfig) *Evaluator {
 	if cfg == nil {
-		cfg = &EvaluatorConfig{
-			EvaluationContextEnrichment: nil,
-			FlagSetEnrichment:           nil,
-			TrackEvent:                  nil,
-			Environment:                 "",
-			DisableSemaphoreMetadata:    false,
-		}
+		cfg = &EvaluatorConfig{}
 	}
 
 	eval := &Evaluator{

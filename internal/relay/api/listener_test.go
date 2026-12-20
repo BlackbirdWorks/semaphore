@@ -25,9 +25,6 @@ import (
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/api"
-	"github.com/blackbirdworks/semaphore/internal/relay/api/opentelemetry"
-	"github.com/blackbirdworks/semaphore/internal/relay/handler/ofrep"
-	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
@@ -187,38 +184,7 @@ func TestServer_WithListener(t *testing.T) {
 	port := tcpAddr.Port
 
 	proxyConf := &testConf{
-		settings: api.Settings{
-			Mode:                     api.ServerModeHTTP,
-			Host:                     loopbackAddress,
-			Port:                     port,
-			Version:                  "",
-			MonitoringHost:           nil,
-			UnixSocketMode:           nil,
-			UnixSocketPath:           "",
-			WebsocketAllowedOrigins:  nil,
-			TLS:                      nil,
-			MonitoringTLS:            nil,
-			OfrepEventStream:         ofrep.EventStream{},
-			Telemetry:                opentelemetry.Settings{},
-			ValidateFlags:            semaphore.ValidateFlagsLimits{},
-			EvaluationMaxBodyBytes:   0,
-			CollectorMaxBodyBytes:    0,
-			ConfigSyncMinInterval:    0,
-			CollectorMaxEvents:       0,
-			InProcessEvaluation:      false,
-			AllowContextDateTime:     false,
-			DisableSSE:               false,
-			DisableWebsocket:         false,
-			WebsocketPingInterval:    0,
-			MonitoringPort:           0,
-			EnableH2C:                false,
-			Debug:                    false,
-			Swagger:                  false,
-			Pprof:                    false,
-			ExposeLegacyMetrics:      false,
-			DisableVersionHeader:     false,
-			DisableSemaphoreMetadata: false,
-		},
+		settings: api.Settings{Mode: api.ServerModeHTTP, Host: loopbackAddress, Port: port},
 	}
 	log := newTestLogger(t)
 	manager := newDefaultFlags(t, nil)
@@ -1174,38 +1140,7 @@ func TestServer_UnixSocket(t *testing.T) {
 			}
 
 			conf := &testConf{
-				settings: api.Settings{
-					Mode:                     api.ServerModeUnixSocket,
-					UnixSocketPath:           path,
-					UnixSocketMode:           tt.mode,
-					Version:                  "",
-					Host:                     "",
-					MonitoringHost:           nil,
-					WebsocketAllowedOrigins:  nil,
-					TLS:                      nil,
-					MonitoringTLS:            nil,
-					OfrepEventStream:         ofrep.EventStream{},
-					Telemetry:                opentelemetry.Settings{},
-					ValidateFlags:            semaphore.ValidateFlagsLimits{},
-					EvaluationMaxBodyBytes:   0,
-					CollectorMaxBodyBytes:    0,
-					ConfigSyncMinInterval:    0,
-					CollectorMaxEvents:       0,
-					InProcessEvaluation:      false,
-					AllowContextDateTime:     false,
-					DisableSSE:               false,
-					DisableWebsocket:         false,
-					WebsocketPingInterval:    0,
-					Port:                     0,
-					MonitoringPort:           0,
-					EnableH2C:                false,
-					Debug:                    false,
-					Swagger:                  false,
-					Pprof:                    false,
-					ExposeLegacyMetrics:      false,
-					DisableVersionHeader:     false,
-					DisableSemaphoreMetadata: false,
-				},
+				settings: api.Settings{Mode: api.ServerModeUnixSocket, UnixSocketPath: path, UnixSocketMode: tt.mode},
 			}
 			conf.flags = newDefaultFlags(t, nil)
 
@@ -1273,38 +1208,7 @@ func TestServer_UnixSocketNotASocket(t *testing.T) {
 	path := filepath.Join(shortSocketDir(t), socketName)
 	require.NoError(t, os.WriteFile(path, []byte(existingBytes), 0o600))
 
-	conf := &testConf{settings: api.Settings{
-		Mode:                     api.ServerModeUnixSocket,
-		UnixSocketPath:           path,
-		Version:                  "",
-		Host:                     "",
-		MonitoringHost:           nil,
-		UnixSocketMode:           nil,
-		WebsocketAllowedOrigins:  nil,
-		TLS:                      nil,
-		MonitoringTLS:            nil,
-		OfrepEventStream:         ofrep.EventStream{},
-		Telemetry:                opentelemetry.Settings{},
-		ValidateFlags:            semaphore.ValidateFlagsLimits{},
-		EvaluationMaxBodyBytes:   0,
-		CollectorMaxBodyBytes:    0,
-		ConfigSyncMinInterval:    0,
-		CollectorMaxEvents:       0,
-		InProcessEvaluation:      false,
-		AllowContextDateTime:     false,
-		DisableSSE:               false,
-		DisableWebsocket:         false,
-		WebsocketPingInterval:    0,
-		Port:                     0,
-		MonitoringPort:           0,
-		EnableH2C:                false,
-		Debug:                    false,
-		Swagger:                  false,
-		Pprof:                    false,
-		ExposeLegacyMetrics:      false,
-		DisableVersionHeader:     false,
-		DisableSemaphoreMetadata: false,
-	}}
+	conf := &testConf{settings: api.Settings{Mode: api.ServerModeUnixSocket, UnixSocketPath: path}}
 	conf.flags = newDefaultFlags(t, nil)
 
 	t.Cleanup(conf.flags.Close)

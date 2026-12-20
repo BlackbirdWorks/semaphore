@@ -31,7 +31,6 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/postgresstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/redisstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
-	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/valkeystore"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/redisdial"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/valkeydial"
@@ -53,28 +52,7 @@ func duration(d *bootstrap.Duration) time.Duration {
 func HTTPConfig(conn *bootstrap.HTTPConnection, opts bootstrap.LoadOptions) (*httpstore.Config, error) {
 	cfg := &httpstore.Config{
 		BaseURL: conn.URL, AllowCleartext: conn.AllowCleartext, MaxRedirects: -1, Client: conn.Client,
-		Headers:          make(map[string]string, len(conn.Headers)),
-		Tracing:          tracing.Providers{},
-		DialContext:      nil,
-		RoundTripper:     nil,
-		Authorize:        nil,
-		Reject:           nil,
-		Now:              nil,
-		ListingBody:      nil,
-		Accept:           "",
-		Query:            "",
-		DirectoryMedia:   "",
-		RemainingHeaders: nil,
-		KeySuffix:        "",
-		RateLimitPrefix:  "",
-		CABundlePEM:      nil,
-		ConnectTimeout:   0,
-		HeaderTimeout:    0,
-		RequestTimeout:   0,
-		MaxRetryAfter:    0,
-		MinTLSVersion:    0,
-		RateLimitHeaders: false,
-		KeyAsSegment:     false,
+		Headers: make(map[string]string, len(conn.Headers)),
 	}
 
 	for _, name := range slices.Sorted(maps.Keys(conn.Headers)) {
@@ -586,11 +564,6 @@ func MongoDB(
 	cfg := &mongostore.Config{InsecureSkipVerify: tlsSet.insecure,
 		Tracing: providers, Logger: logctx.From(ctx), Client: conn.Client, URI: uri, Database: conn.Database,
 		CABundlePEM: tlsSet.caBundle, MinTLSVersion: tlsSet.minTLS, RequestTimeout: cloudRequestTimeout(conn.Timeouts),
-		Wait:                nil,
-		Jitter:              nil,
-		DialContext:         nil,
-		Timing:              deltaset.Config{},
-		RequireAcknowledged: false,
 	}
 	for _, apply := range over {
 		apply(cfg)
@@ -634,12 +607,6 @@ func newMongoDBClient(
 		Client: conn.Client, URI: storekit.NewSecret(uri), Database: conn.Database, CABundlePEM: tlsSet.caBundle,
 		MinTLSVersion: tlsSet.minTLS, RequestTimeout: cloudRequestTimeout(conn.Timeouts),
 		RequireAcknowledged: requireAcknowledged,
-		Tracing:             tracing.Providers{},
-		Wait:                nil,
-		Logger:              nil,
-		Jitter:              nil,
-		DialContext:         nil,
-		Timing:              deltaset.Config{},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("mongodb client: %w", err)
@@ -674,7 +641,6 @@ func PostgreSQL(
 	store, err := postgresstore.New(ctx, &postgresstore.Config{
 		Tracing: providers, Logger: logctx.From(ctx), URI: uri, Columns: columns, CABundlePEM: caBundle,
 		MinTLSVersion: minTLS, RequestTimeout: cloudRequestTimeout(conn.Timeouts), Client: conn.Client,
-		Timing: deltaset.Config{},
 	})
 	if err != nil {
 		return nil, fmt.Errorf("postgresql store: %w", err)
@@ -699,11 +665,7 @@ func PostgreSQLPool(
 
 	pool, err := postgresstore.NewPool(ctx, &postgresstore.Config{
 		Tracing: providers, URI: storekit.NewSecret(uri), CABundlePEM: caBundle, MinTLSVersion: minTLS,
-		Client:         conn.Client,
-		Logger:         nil,
-		Columns:        postgresstore.Columns{},
-		Timing:         deltaset.Config{},
-		RequestTimeout: 0,
+		Client: conn.Client,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("postgresql pool: %w", err)

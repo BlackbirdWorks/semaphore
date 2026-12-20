@@ -105,12 +105,7 @@ func Connection(t *testing.T, suite Suite, address, extra string) *bootstrap.Con
 	}
 
 	cfg, err := bootstrap.Parse([]byte("version: 2\nconnections:\n  "+connName+": {"+body.String()+"}\n"), nil,
-		bootstrap.LoadOptions{
-			LookupEnv:          SecretEnv,
-			ReadFile:           nil,
-			AllowInlineSecrets: false,
-			SkipRelayChecks:    false,
-		})
+		bootstrap.LoadOptions{LookupEnv: SecretEnv})
 	require.NoError(t, err)
 
 	conn := cfg.Connections[connName]

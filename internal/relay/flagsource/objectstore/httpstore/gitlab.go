@@ -90,16 +90,5 @@ func (cfg *GitLabConfig) StoreConfig() (*Config, error) {
 		RequestTimeout:   cfg.RequestTimeout,
 		MinTLSVersion:    cfg.MinTLSVersion,
 		MaxRedirects:     -1,
-		DialContext:      nil,
-		RoundTripper:     nil,
-		Authorize:        nil,
-		Reject:           nil,
-		ListingBody:      nil,
-		Client:           nil,
-		Accept:           "",
-		DirectoryMedia:   "",
-		RemainingHeaders: nil,
-		MaxRetryAfter:    0,
-		AllowCleartext:   false,
 	}, nil
 }

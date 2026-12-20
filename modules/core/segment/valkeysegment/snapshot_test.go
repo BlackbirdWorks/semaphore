@@ -16,7 +16,6 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/snapshot"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
-	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 const (
@@ -39,24 +38,7 @@ func snapServer(tb testing.TB, miss valkeysegment.MissingKey) (*stubServer, *val
 	segs["keyed"] = valkeysegment.SegmentOptions{Layout: valkeysegment.LayoutKeys, Key: "k:"}
 	segs["nover"] = valkeysegment.SegmentOptions{}
 
-	prov, err := valkeysegment.Dial(srv.clientOption(), &valkeysegment.Options{
-		Segments:         segs,
-		MissingKey:       miss,
-		Observer:         nil,
-		Atomic:           nil,
-		Logger:           nil,
-		Tracing:          tracing.Providers{},
-		Now:              nil,
-		Reconnects:       nil,
-		KeyPrefix:        "",
-		Pipelining:       "",
-		MaxIDBytes:       0,
-		Timeout:          0,
-		BlockingPipeline: 0,
-		ConnWriteTimeout: 0,
-		ConnectTimeout:   0,
-		Retry:            false,
-	})
+	prov, err := valkeysegment.Dial(srv.clientOption(), &valkeysegment.Options{Segments: segs, MissingKey: miss})
 	require.NoError(tb, err)
 
 	tb.Cleanup(func() {
@@ -285,11 +267,7 @@ func TestAMalformedPageKeepsTheLastKnownGood(t *testing.T) {
 		srv, prov := snapServer(t, "")
 		srv.seed(snapAlpha, []string{"a", "b"})
 
-		holder, err := snapshot.New(snapAlpha, prov, snapshot.Options{
-			Missing:    "",
-			MaxMembers: 0,
-			MaxBytes:   0,
-		})
+		holder, err := snapshot.New(snapAlpha, prov, snapshot.Options{})
 		require.NoError(t, err)
 		require.NoError(t, holder.Refresh(context.Background()))
 
@@ -328,11 +306,7 @@ func TestAStoredAbsentIsNotTheAbsentToken(t *testing.T) {
 		delete(srv.values, snapVerKey)
 		srv.mu.Unlock()
 
-		holder, err := snapshot.New(snapAlpha, prov, snapshot.Options{
-			Missing:    "",
-			MaxMembers: 0,
-			MaxBytes:   0,
-		})
+		holder, err := snapshot.New(snapAlpha, prov, snapshot.Options{})
 		require.NoError(t, err)
 		require.NoError(t, holder.Refresh(ctx))
 		assert.Equal(t, segment.Member, holder.Lookup("a"))
@@ -417,24 +391,7 @@ func TestInitProbesTheCommandsOfTheSnapshotMode(t *testing.T) {
 					snapAlpha: {Key: snapSetKey, VersionKey: snapVerKey, Snapshot: tt.snapshot},
 				}
 
-				prov, err := valkeysegment.Dial(srv.clientOption(), &valkeysegment.Options{
-					Segments:         segs,
-					Observer:         nil,
-					Atomic:           nil,
-					Logger:           nil,
-					Tracing:          tracing.Providers{},
-					Now:              nil,
-					Reconnects:       nil,
-					KeyPrefix:        "",
-					MissingKey:       "",
-					Pipelining:       "",
-					MaxIDBytes:       0,
-					Timeout:          0,
-					BlockingPipeline: 0,
-					ConnWriteTimeout: 0,
-					ConnectTimeout:   0,
-					Retry:            false,
-				})
+				prov, err := valkeysegment.Dial(srv.clientOption(), &valkeysegment.Options{Segments: segs})
 				require.NoError(t, err)
 
 				t.Cleanup(func() {
@@ -517,24 +474,7 @@ func TestSnapshotProbesAreDeduplicatedAndCountedInTheCap(t *testing.T) {
 
 				prov, err := valkeysegment.Dial(
 					srv.clientOption(),
-					&valkeysegment.Options{
-						Segments:         tt.segs,
-						Atomic:           new(false),
-						Observer:         nil,
-						Logger:           nil,
-						Tracing:          tracing.Providers{},
-						Now:              nil,
-						Reconnects:       nil,
-						KeyPrefix:        "",
-						MissingKey:       "",
-						Pipelining:       "",
-						MaxIDBytes:       0,
-						Timeout:          0,
-						BlockingPipeline: 0,
-						ConnWriteTimeout: 0,
-						ConnectTimeout:   0,
-						Retry:            false,
-					},
+					&valkeysegment.Options{Segments: tt.segs, Atomic: new(false)},
 				)
 				require.NoError(t, err)
 
@@ -634,11 +574,7 @@ func TestASnapshotErrorIsTheClassOfTheSetOnlyForAWrongType(t *testing.T) {
 				srv.seed(snapAlpha, []string{"a"})
 				srv.answerOnly(nameSScan, tt.reply)
 
-				holder, err := snapshot.New(snapAlpha, prov, snapshot.Options{
-					Missing:    "",
-					MaxMembers: 0,
-					MaxBytes:   0,
-				})
+				holder, err := snapshot.New(snapAlpha, prov, snapshot.Options{})
 				require.NoError(t, err)
 
 				require.Error(t, holder.Refresh(context.Background()))

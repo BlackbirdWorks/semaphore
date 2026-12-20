@@ -85,12 +85,7 @@ func TestMongoDBConnection_Validation(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cfg, err := bootstrap.Parse([]byte(tt.doc), nil, bootstrap.LoadOptions{
-				LookupEnv:          nil,
-				ReadFile:           nil,
-				AllowInlineSecrets: false,
-				SkipRelayChecks:    false,
-			})
+			cfg, err := bootstrap.Parse([]byte(tt.doc), nil, bootstrap.LoadOptions{})
 
 			if tt.wantErr == nil {
 				require.NoError(t, err)
@@ -113,12 +108,7 @@ func TestMongoDBConnection_Validation(t *testing.T) {
 func TestMongoDBConnection_Defaults(t *testing.T) {
 	t.Parallel()
 
-	cfg, err := bootstrap.Parse([]byte(mongoDocHead+mongoBody), nil, bootstrap.LoadOptions{
-		LookupEnv:          nil,
-		ReadFile:           nil,
-		AllowInlineSecrets: false,
-		SkipRelayChecks:    false,
-	})
+	cfg, err := bootstrap.Parse([]byte(mongoDocHead+mongoBody), nil, bootstrap.LoadOptions{})
 	require.NoError(t, err)
 
 	conn := cfg.Connections["db"].Cloud.Mongo
@@ -148,12 +138,7 @@ func TestMongoDBConnection_WatchEnabled(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cfg, err := bootstrap.Parse([]byte(tt.doc), nil, bootstrap.LoadOptions{
-				LookupEnv:          nil,
-				ReadFile:           nil,
-				AllowInlineSecrets: false,
-				SkipRelayChecks:    false,
-			})
+			cfg, err := bootstrap.Parse([]byte(tt.doc), nil, bootstrap.LoadOptions{})
 			require.NoError(t, err)
 
 			assert.Equal(t, tt.want, cfg.Connections["db"].Cloud.Mongo.WatchEnabled())
@@ -168,12 +153,7 @@ func TestMongoDBConnection_Dumps(t *testing.T) {
 	cfg, err := bootstrap.Parse(
 		[]byte(mongoDocHead+mongoBody+"    maxRequestsPerSecond: 4\n"),
 		nil,
-		bootstrap.LoadOptions{
-			LookupEnv:          nil,
-			ReadFile:           nil,
-			AllowInlineSecrets: false,
-			SkipRelayChecks:    false,
-		},
+		bootstrap.LoadOptions{},
 	)
 	require.NoError(t, err)
 
@@ -204,12 +184,7 @@ func TestFlagSources_MongoDBConnections(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			_, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{
-				LookupEnv:          nil,
-				ReadFile:           nil,
-				AllowInlineSecrets: false,
-				SkipRelayChecks:    false,
-			})
+			_, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{})
 			require.NoError(t, err)
 		})
 	}
@@ -246,12 +221,7 @@ func TestFlagSources_MongoDBConnections(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			_, err := bootstrap.Parse([]byte(tt.doc), nil, bootstrap.LoadOptions{
-				LookupEnv:          nil,
-				ReadFile:           nil,
-				AllowInlineSecrets: false,
-				SkipRelayChecks:    false,
-			})
+			_, err := bootstrap.Parse([]byte(tt.doc), nil, bootstrap.LoadOptions{})
 			require.ErrorIs(t, err, tt.wantErr)
 			assert.Contains(t, err.Error(), tt.wantMsg)
 		})

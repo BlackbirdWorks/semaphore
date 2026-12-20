@@ -49,11 +49,6 @@ func (cmd *SyncCmd) Run(ctx context.Context, parent *Cmd, streams *helper.Stream
 		},
 		Import: segmentadmin.ImportOptions{
 			BatchSize: cmd.BatchSize, TempTTL: cmd.TempTTL, LockTTL: cmd.LockTTL, AllowEmpty: cmd.AllowEmpty,
-			AfterLock:   nil,
-			Token:       "",
-			Fingerprint: "",
-			Held:        false,
-			DryRun:      false,
 		},
 	}
 
@@ -106,10 +101,6 @@ func (cmd *SyncCmd) apply(
 		return sess.swap(ctx, src, &segmentadmin.ImportOptions{
 			BatchSize: cmd.BatchSize, TempTTL: cmd.TempTTL, LockTTL: cmd.LockTTL, AllowEmpty: cmd.AllowEmpty,
 			Fingerprint: fingerprint,
-			AfterLock:   nil,
-			Token:       "",
-			Held:        false,
-			DryRun:      false,
 		})
 	}
 }

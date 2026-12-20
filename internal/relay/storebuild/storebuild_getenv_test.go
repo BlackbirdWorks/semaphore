@@ -26,24 +26,14 @@ func environmentOf(values map[string]string) func(string) string {
 // variables of the process: the injected value decides, whatever the process has. It sets variables of the process,
 // so it cannot run in parallel.
 func TestGCS_InjectedEnvironment(t *testing.T) {
-	cfg, err := bootstrap.Parse([]byte(gcsDocHead+"    endpoint: http://127.0.0.1:1/\n"), nil, bootstrap.LoadOptions{
-		LookupEnv:          nil,
-		ReadFile:           nil,
-		AllowInlineSecrets: false,
-		SkipRelayChecks:    false,
-	})
+	cfg, err := bootstrap.Parse([]byte(gcsDocHead+"    endpoint: http://127.0.0.1:1/\n"), nil, bootstrap.LoadOptions{})
 	require.NoError(t, err)
 
 	conn := cfg.Connections["g"].Cloud.Google
 
 	// the injected environment names an emulator and the process does not: refused
 	_, err = storebuild.GCS(
-		t.Context(), conn, bootstrap.LoadOptions{
-			LookupEnv:          nil,
-			ReadFile:           nil,
-			AllowInlineSecrets: false,
-			SkipRelayChecks:    false,
-		}, tracing.Providers{},
+		t.Context(), conn, bootstrap.LoadOptions{}, tracing.Providers{},
 		environmentOf(map[string]string{envEmulatorHost: "localhost:1"}),
 	)
 	require.ErrorIs(t, err, gcsstore.ErrCloudEmulatorEnv)
@@ -53,22 +43,12 @@ func TestGCS_InjectedEnvironment(t *testing.T) {
 	t.Setenv(envEmulatorHost, "localhost:1")
 
 	_, err = storebuild.GCS(
-		t.Context(), conn, bootstrap.LoadOptions{
-			LookupEnv:          nil,
-			ReadFile:           nil,
-			AllowInlineSecrets: false,
-			SkipRelayChecks:    false,
-		}, tracing.Providers{}, environmentOf(nil),
+		t.Context(), conn, bootstrap.LoadOptions{}, tracing.Providers{}, environmentOf(nil),
 	)
 	require.ErrorIs(t, err, gcsstore.ErrCloudEmulatorEnv)
 
 	// with no injection the process environment is read, as before
-	_, err = storebuild.GCS(t.Context(), conn, bootstrap.LoadOptions{
-		LookupEnv:          nil,
-		ReadFile:           nil,
-		AllowInlineSecrets: false,
-		SkipRelayChecks:    false,
-	}, tracing.Providers{}, nil)
+	_, err = storebuild.GCS(t.Context(), conn, bootstrap.LoadOptions{}, tracing.Providers{}, nil)
 	require.ErrorIs(t, err, gcsstore.ErrCloudEmulatorEnv)
 }
 
@@ -76,12 +56,7 @@ func TestGCS_InjectedEnvironment(t *testing.T) {
 // builds the store, or ends in ErrServiceAccount where the pod has no service account files; none ends in
 // ErrNotInCluster.
 func TestConfigMap_InjectedEnvironment(t *testing.T) {
-	cfg, err := bootstrap.Parse([]byte(cmDocHead), nil, bootstrap.LoadOptions{
-		LookupEnv:          nil,
-		ReadFile:           nil,
-		AllowInlineSecrets: false,
-		SkipRelayChecks:    false,
-	})
+	cfg, err := bootstrap.Parse([]byte(cmDocHead), nil, bootstrap.LoadOptions{})
 	require.NoError(t, err)
 
 	conn := cfg.Connections["cm"].Cloud.ConfigMap
@@ -94,12 +69,7 @@ func TestConfigMap_InjectedEnvironment(t *testing.T) {
 	t.Setenv(envServiceHost, "10.0.0.1")
 	t.Setenv(envServicePort, "443")
 
-	_, err = storebuild.ConfigMap(conn, bootstrap.LoadOptions{
-		LookupEnv:          nil,
-		ReadFile:           nil,
-		AllowInlineSecrets: false,
-		SkipRelayChecks:    false,
-	}, tracing.Providers{}, environmentOf(nil))
+	_, err = storebuild.ConfigMap(conn, bootstrap.LoadOptions{}, tracing.Providers{}, environmentOf(nil))
 	require.ErrorIs(t, err, configmapstore.ErrNotInCluster)
 
 	// with no injection the process environment is read, as before
@@ -111,12 +81,7 @@ func TestConfigMap_InjectedEnvironment(t *testing.T) {
 func assertFoundCluster(t *testing.T, conn *bootstrap.KubernetesConfigMapConnection, getenv func(string) string) {
 	t.Helper()
 
-	store, err := storebuild.ConfigMap(conn, bootstrap.LoadOptions{
-		LookupEnv:          nil,
-		ReadFile:           nil,
-		AllowInlineSecrets: false,
-		SkipRelayChecks:    false,
-	}, tracing.Providers{}, getenv)
+	store, err := storebuild.ConfigMap(conn, bootstrap.LoadOptions{}, tracing.Providers{}, getenv)
 	if err == nil {
 		require.NoError(t, store.Close(t.Context()))
 

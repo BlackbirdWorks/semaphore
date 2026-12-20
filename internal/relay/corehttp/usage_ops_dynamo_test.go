@@ -31,9 +31,6 @@ func opsDynamoUsageRig(tb testing.TB, endpoint, region, accessKey, secretKey, ta
 
 				return value, ok
 			},
-			ReadFile:           nil,
-			AllowInlineSecrets: false,
-			SkipRelayChecks:    false,
 		},
 		usage: &usageOptions{
 			now: usageEpoch,

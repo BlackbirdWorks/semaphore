@@ -226,17 +226,7 @@ func TestSyncRound(t *testing.T) {
 			name: "a set that another import replaced is imported again",
 			between: func(store *admintest.Fake, _ *admintest.Objects) {
 				_, err := segmentadmin.Import(context.Background(), store, vipTarget(),
-					segmentadmin.NewSliceSource([]string{"z"}), &segmentadmin.ImportOptions{
-						AfterLock:   nil,
-						Token:       "",
-						Fingerprint: "",
-						BatchSize:   0,
-						TempTTL:     0,
-						LockTTL:     0,
-						AllowEmpty:  false,
-						Held:        false,
-						DryRun:      false,
-					})
+					segmentadmin.NewSliceSource([]string{"z"}), &segmentadmin.ImportOptions{})
 				if err != nil {
 					store.Put(sourceKey, "import failed")
 				}
@@ -630,17 +620,7 @@ func TestImport_retryPauses(t *testing.T) {
 
 			_, err = segmentadmin.Import(
 				segmentstest.WithWait(t.Context(), wait), store, vipTarget(), reader,
-				&segmentadmin.ImportOptions{
-					Token:       runToken,
-					AfterLock:   nil,
-					Fingerprint: "",
-					BatchSize:   0,
-					TempTTL:     0,
-					LockTTL:     0,
-					AllowEmpty:  false,
-					Held:        false,
-					DryRun:      false,
-				})
+				&segmentadmin.ImportOptions{Token: runToken})
 
 			require.ErrorIs(t, err, admintest.ErrInjected)
 

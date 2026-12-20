@@ -23,12 +23,7 @@ connections:
   control: {type: file, path: /tmp/control}
 `
 
-	cfg, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{
-		LookupEnv:          nil,
-		ReadFile:           nil,
-		AllowInlineSecrets: false,
-		SkipRelayChecks:    false,
-	})
+	cfg, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{})
 	require.NoError(t, err)
 
 	table := segmentstore.New(cfg, testKinds(t))
@@ -74,12 +69,7 @@ connections:
   fast: {type: valkey, addresses: ["127.0.0.1:6380"]}
 `
 
-	cfg, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{
-		LookupEnv:          nil,
-		ReadFile:           nil,
-		AllowInlineSecrets: false,
-		SkipRelayChecks:    false,
-	})
+	cfg, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{})
 	require.NoError(t, err)
 
 	tests := []struct {

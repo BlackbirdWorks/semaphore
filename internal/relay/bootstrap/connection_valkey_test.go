@@ -74,12 +74,7 @@ func TestValkeyConnection_FlagSource(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cfg, err := bootstrap.Parse([]byte(tt.doc), nil, bootstrap.LoadOptions{
-				LookupEnv:          nil,
-				ReadFile:           nil,
-				AllowInlineSecrets: false,
-				SkipRelayChecks:    false,
-			})
+			cfg, err := bootstrap.Parse([]byte(tt.doc), nil, bootstrap.LoadOptions{})
 
 			if tt.wantErr == nil {
 				require.NoError(t, err)
@@ -102,12 +97,7 @@ func TestValkeyConnection_FlagSource(t *testing.T) {
 func TestConnection_MaxRequestsPerSecond_Valkey(t *testing.T) {
 	t.Parallel()
 
-	cfg, err := bootstrap.Parse([]byte(valkeyDocHead+"    maxRequestsPerSecond: 7\n"), nil, bootstrap.LoadOptions{
-		LookupEnv:          nil,
-		ReadFile:           nil,
-		AllowInlineSecrets: false,
-		SkipRelayChecks:    false,
-	})
+	cfg, err := bootstrap.Parse([]byte(valkeyDocHead+"    maxRequestsPerSecond: 7\n"), nil, bootstrap.LoadOptions{})
 	require.NoError(t, err)
 
 	conn := cfg.Connections["v"]
@@ -266,12 +256,7 @@ func TestConnection_Retry(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cfg, err := bootstrap.Parse([]byte(tt.doc), nil, bootstrap.LoadOptions{
-				LookupEnv:          nil,
-				ReadFile:           nil,
-				AllowInlineSecrets: false,
-				SkipRelayChecks:    false,
-			})
+			cfg, err := bootstrap.Parse([]byte(tt.doc), nil, bootstrap.LoadOptions{})
 
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
@@ -311,12 +296,7 @@ func TestConnection_AWSRetryUnchanged(t *testing.T) {
 			"version: 2\nconnections:\n  c: {type: s3, region: us-east-1, retry: {maxAttempts: 4, maxBackoff: 5s}}\n",
 		),
 		nil,
-		bootstrap.LoadOptions{
-			LookupEnv:          nil,
-			ReadFile:           nil,
-			AllowInlineSecrets: false,
-			SkipRelayChecks:    false,
-		},
+		bootstrap.LoadOptions{},
 	)
 	require.NoError(t, err)
 

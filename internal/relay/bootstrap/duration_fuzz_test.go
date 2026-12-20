@@ -86,12 +86,7 @@ func FuzzDurationText(f *testing.F) {
 		}
 
 		env := map[string]string{bootstrap.EnvShutdownDrainDelay: text, bootstrap.EnvShutdownTimeout: text}
-		opts := bootstrap.LoadOptions{
-			LookupEnv:          envMap(env).lookup,
-			ReadFile:           nil,
-			AllowInlineSecrets: false,
-			SkipRelayChecks:    false,
-		}
+		opts := bootstrap.LoadOptions{LookupEnv: envMap(env).lookup}
 
 		cfg, err := bootstrap.Parse([]byte(durationSection), nil, opts)
 		if err != nil {

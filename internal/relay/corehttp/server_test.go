@@ -81,7 +81,7 @@ func post(name, target, body string) equivCase {
 	return equivCase{name: name, method: http.MethodPost, path: target, body: body, headers: keyHeader(tenantKey)}
 }
 
-func ofrepCase(name, flag, body string) equivCase {
+func ofrep(name, flag, body string) equivCase {
 	return post(name, pathOFREPOne+flag, body)
 }
 
@@ -93,24 +93,24 @@ func evalCases() []equivCase {
 	}
 
 	cases := []equivCase{
-		ofrepCase("ofrep-bool-vip.txt", "bool-flag", vip),
-		ofrepCase("ofrep-bool-default.txt", "bool-flag", plain),
-		ofrepCase("ofrep-string.txt", "string-flag", plain),
-		ofrepCase("ofrep-number-rule.txt", "number-flag", `{"context":{"targetingKey":"u","size":11}}`),
-		ofrepCase("ofrep-number-default.txt", "number-flag", `{"context":{"targetingKey":"u","size":1}}`),
-		ofrepCase("ofrep-json-object.txt", "json-flag", plain),
-		ofrepCase("ofrep-disabled-flag.txt", "disabled-flag", plain),
-		ofrepCase("ofrep-unknown-flag.txt", "no-such-flag", plain),
-		ofrepCase("ofrep-rule-without-targeting-key.txt", "bool-flag", `{"context":{"tier":"vip"}}`),
-		ofrepCase("ofrep-bucket-without-targeting-key.txt", "bucket-flag", `{"context":{"tier":"vip"}}`),
-		ofrepCase("ofrep-no-context.txt", "bool-flag", `{}`),
-		ofrepCase("ofrep-invalid-json.txt", "bool-flag", `{`),
-		ofrepCase("ofrep-bucket-user-1.txt", "bucket-flag", `{"context":{"targetingKey":"user-1"}}`),
-		ofrepCase("ofrep-bucket-user-2.txt", "bucket-flag", `{"context":{"targetingKey":"user-2"}}`),
-		ofrepCase("ofrep-bucket-user-3.txt", "bucket-flag", `{"context":{"targetingKey":"user-3"}}`),
-		ofrepCase("ofrep-scheduled-over.txt", "scheduled-over-flag", plain),
-		ofrepCase("ofrep-scheduled-future.txt", "scheduled-future-flag", plain),
-		ofrepCase("ofrep-reserved-context-keys.txt", "bool-flag",
+		ofrep("ofrep-bool-vip.txt", "bool-flag", vip),
+		ofrep("ofrep-bool-default.txt", "bool-flag", plain),
+		ofrep("ofrep-string.txt", "string-flag", plain),
+		ofrep("ofrep-number-rule.txt", "number-flag", `{"context":{"targetingKey":"u","size":11}}`),
+		ofrep("ofrep-number-default.txt", "number-flag", `{"context":{"targetingKey":"u","size":1}}`),
+		ofrep("ofrep-json-object.txt", "json-flag", plain),
+		ofrep("ofrep-disabled-flag.txt", "disabled-flag", plain),
+		ofrep("ofrep-unknown-flag.txt", "no-such-flag", plain),
+		ofrep("ofrep-rule-without-targeting-key.txt", "bool-flag", `{"context":{"tier":"vip"}}`),
+		ofrep("ofrep-bucket-without-targeting-key.txt", "bucket-flag", `{"context":{"tier":"vip"}}`),
+		ofrep("ofrep-no-context.txt", "bool-flag", `{}`),
+		ofrep("ofrep-invalid-json.txt", "bool-flag", `{`),
+		ofrep("ofrep-bucket-user-1.txt", "bucket-flag", `{"context":{"targetingKey":"user-1"}}`),
+		ofrep("ofrep-bucket-user-2.txt", "bucket-flag", `{"context":{"targetingKey":"user-2"}}`),
+		ofrep("ofrep-bucket-user-3.txt", "bucket-flag", `{"context":{"targetingKey":"user-3"}}`),
+		ofrep("ofrep-scheduled-over.txt", "scheduled-over-flag", plain),
+		ofrep("ofrep-scheduled-future.txt", "scheduled-future-flag", plain),
+		ofrep("ofrep-reserved-context-keys.txt", "bool-flag",
 			`{"context":{"targetingKey":"u","tier":"vip","semaphore":{"exporterMetadata":{"k":"v"}}}}`),
 		post("ofrep-bulk.txt", pathOFREPBulk, vip),
 		post("ofrep-bulk-no-targeting-key.txt", pathOFREPBulk, `{"context":{"tier":"vip"}}`),

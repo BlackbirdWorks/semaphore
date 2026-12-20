@@ -20,10 +20,7 @@ import (
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/api"
-	"github.com/blackbirdworks/semaphore/internal/relay/api/opentelemetry"
 	"github.com/blackbirdworks/semaphore/internal/relay/corehttp"
-	"github.com/blackbirdworks/semaphore/internal/relay/handler/ofrep"
-	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
@@ -56,36 +53,9 @@ func TestRequestIdentity_Streams(t *testing.T) {
 	srv, err := corehttp.New(rig.core, &corehttp.Config{
 		// no keep-alive ping can tick during the test: the close of the websocket always ends the same way
 		Settings: &api.Settings{
-			InProcessEvaluation:      true,
-			MonitoringPort:           opsPort,
-			WebsocketPingInterval:    time.Hour,
-			Version:                  "",
-			Mode:                     "",
-			Host:                     "",
-			MonitoringHost:           nil,
-			UnixSocketMode:           nil,
-			UnixSocketPath:           "",
-			WebsocketAllowedOrigins:  nil,
-			TLS:                      nil,
-			MonitoringTLS:            nil,
-			OfrepEventStream:         ofrep.EventStream{},
-			Telemetry:                opentelemetry.Settings{},
-			ValidateFlags:            semaphore.ValidateFlagsLimits{},
-			EvaluationMaxBodyBytes:   0,
-			CollectorMaxBodyBytes:    0,
-			ConfigSyncMinInterval:    0,
-			CollectorMaxEvents:       0,
-			AllowContextDateTime:     false,
-			DisableSSE:               false,
-			DisableWebsocket:         false,
-			Port:                     0,
-			EnableH2C:                false,
-			Debug:                    false,
-			Swagger:                  false,
-			Pprof:                    false,
-			ExposeLegacyMetrics:      false,
-			DisableVersionHeader:     false,
-			DisableSemaphoreMetadata: false,
+			InProcessEvaluation:   true,
+			MonitoringPort:        opsPort,
+			WebsocketPingInterval: time.Hour,
 		},
 		Streams:   rig.streams,
 		Metrics:   metrics,
@@ -233,39 +203,8 @@ func TestWebsocket_CleanCloseEndsTheKeepAliveTheSameWay(t *testing.T) {
 			require.NoError(t, err)
 
 			srv, err := corehttp.New(rig.core, &corehttp.Config{
-				Settings: &api.Settings{
-					MonitoringPort:           opsPort,
-					WebsocketPingInterval:    tt.interval,
-					Version:                  "",
-					Mode:                     "",
-					Host:                     "",
-					MonitoringHost:           nil,
-					UnixSocketMode:           nil,
-					UnixSocketPath:           "",
-					WebsocketAllowedOrigins:  nil,
-					TLS:                      nil,
-					MonitoringTLS:            nil,
-					OfrepEventStream:         ofrep.EventStream{},
-					Telemetry:                opentelemetry.Settings{},
-					ValidateFlags:            semaphore.ValidateFlagsLimits{},
-					EvaluationMaxBodyBytes:   0,
-					CollectorMaxBodyBytes:    0,
-					ConfigSyncMinInterval:    0,
-					CollectorMaxEvents:       0,
-					InProcessEvaluation:      false,
-					AllowContextDateTime:     false,
-					DisableSSE:               false,
-					DisableWebsocket:         false,
-					Port:                     0,
-					EnableH2C:                false,
-					Debug:                    false,
-					Swagger:                  false,
-					Pprof:                    false,
-					ExposeLegacyMetrics:      false,
-					DisableVersionHeader:     false,
-					DisableSemaphoreMetadata: false,
-				},
-				Streams: rig.streams, Metrics: metrics, Readiness: rig.ready, Logger: observer,
+				Settings: &api.Settings{MonitoringPort: opsPort, WebsocketPingInterval: tt.interval},
+				Streams:  rig.streams, Metrics: metrics, Readiness: rig.ready, Logger: observer,
 			})
 			require.NoError(t, err)
 

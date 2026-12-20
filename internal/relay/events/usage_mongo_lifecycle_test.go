@@ -76,9 +76,7 @@ func TestUsageSource_MongoReaderDialsBuildTimeURI(t *testing.T) {
 
 			return *current.Load(), true
 		},
-		ReadFile:           func(string) ([]byte, error) { return nil, os.ErrNotExist },
-		AllowInlineSecrets: false,
-		SkipRelayChecks:    false,
+		ReadFile: func(string) ([]byte, error) { return nil, os.ErrNotExist },
 	}
 
 	cfg, err := bootstrap.Parse([]byte(mongoConnections+

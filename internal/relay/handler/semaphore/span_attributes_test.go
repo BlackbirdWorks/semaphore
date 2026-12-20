@@ -338,13 +338,7 @@ func realEvaluatorSet(t *testing.T, spanned *relaymock.Spanned) *evaluatedSet {
 
 	return &evaluatedSet{
 		Spanned: spanned,
-		eval: flagruntime.NewEvaluator(svc, &flagruntime.EvaluatorConfig{
-			EvaluationContextEnrichment: nil,
-			FlagSetEnrichment:           nil,
-			TrackEvent:                  nil,
-			Environment:                 "",
-			DisableSemaphoreMetadata:    false,
-		}),
-		set: &flagruntime.FlagSet{Name: defaultField},
+		eval:    flagruntime.NewEvaluator(svc, &flagruntime.EvaluatorConfig{}),
+		set:     &flagruntime.FlagSet{Name: defaultField},
 	}
 }

@@ -27,26 +27,9 @@ func TestClient_PortLoggersCarryOnlyTheirOwnType(t *testing.T) {
 	sink := &mock.Exporter{}
 
 	client, err := semaphore.New(&semaphore.Config{
-		Retriever:                       source,
-		LeveledLogger:                   service,
-		DataExporters:                   []semaphore.DataExporter{{Exporter: sink}},
-		Name:                            nil,
-		EvaluationContextEnrichment:     nil,
-		Segments:                        nil,
-		SegmentProvider:                 nil,
-		PersistentFlagConfigurationFile: "",
-		FileFormat:                      "",
-		Environment:                     "",
-		Notifiers:                       nil,
-		Retrievers:                      nil,
-		DataExporter:                    semaphore.DataExporter{},
-		PollingInterval:                 0,
-		EventQueueSize:                  0,
-		ExporterCleanQueueInterval:      0,
-		StartWithRetrieverError:         false,
-		Offline:                         false,
-		DisableNotifierOnInit:           false,
-		EnablePollingJitter:             false,
+		Retriever:     source,
+		LeveledLogger: service,
+		DataExporters: []semaphore.DataExporter{{Exporter: sink}},
 	})
 	require.NoError(t, err)
 

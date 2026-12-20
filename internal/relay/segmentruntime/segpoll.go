@@ -104,16 +104,8 @@ func RunVersions(ctx context.Context, views func() []*View, poll *Poll) {
 
 	// a wait that fails (the context ended, or the wait of a test) ends the loop
 	cfg := poller.Config{
-		Interval:    poll.Tick,
-		Wait:        func(ctx context.Context, d time.Duration, _ <-chan struct{}) error { return poll.Wait(ctx, d) },
-		Wake:        nil,
-		Rand:        nil,
-		Ticks:       nil,
-		Backoff:     poller.Backoff{},
-		Spread:      0,
-		MinWait:     0,
-		StartSpread: 0,
-		Immediate:   false,
+		Interval: poll.Tick,
+		Wait:     func(ctx context.Context, d time.Duration, _ <-chan struct{}) error { return poll.Wait(ctx, d) },
 	}
 
 	err := poller.Run(ctx, &cfg, func(ctx context.Context) error {

@@ -35,13 +35,6 @@ func TestContainsObservesTheDurationOfTheCall(t *testing.T) {
 			MissingKey: redissegment.MissingUnknown,
 			Segments:   twoSegments(),
 			Observer:   multi{rec, counters},
-			Primaries:  nil,
-			Sockets:    nil,
-			Atomic:     nil,
-			KeyPrefix:  "",
-			MaxIDBytes: 0,
-			Timeout:    0,
-			Script:     false,
 		})
 
 		_ = prov.Contains(context.Background(), []segment.Lookup{lk(segBeta, idAlice)})

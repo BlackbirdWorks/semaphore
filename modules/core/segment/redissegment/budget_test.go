@@ -102,14 +102,7 @@ func TestProvider_Contains_BudgetOwner(t *testing.T) {
 				prov := newProvider(t, store, &redissegment.Options{
 					Deployment: redissegment.DeploymentStandalone,
 					MissingKey: redissegment.MissingUnknown, Timeout: time.Minute,
-					Segments:   map[string]redissegment.SegmentOptions{segBeta: {VersionKey: keyBeta + ":version"}},
-					Primaries:  nil,
-					Sockets:    nil,
-					Observer:   nil,
-					Atomic:     nil,
-					KeyPrefix:  "",
-					MaxIDBytes: 0,
-					Script:     false,
+					Segments: map[string]redissegment.SegmentOptions{segBeta: {VersionKey: keyBeta + ":version"}},
 				})
 
 				backend.Hang()
@@ -155,13 +148,6 @@ func TestProvider_Contains_CallerDeadlineBeforeItsContext(t *testing.T) {
 	prov := newProvider(t, store, &redissegment.Options{
 		Deployment: redissegment.DeploymentStandalone,
 		MissingKey: redissegment.MissingUnknown, Segments: twoSegments(), Timeout: time.Minute,
-		Primaries:  nil,
-		Sockets:    nil,
-		Observer:   nil,
-		Atomic:     nil,
-		KeyPrefix:  "",
-		MaxIDBytes: 0,
-		Script:     false,
 	})
 
 	ctx := pastDeadline{Context: context.Background(), at: time.Now().Add(-time.Second)}
@@ -193,14 +179,7 @@ func TestProvider_Version_ShutdownDuringTheCall(t *testing.T) {
 	prov = newProvider(t, store, &redissegment.Options{
 		Deployment: redissegment.DeploymentStandalone,
 		MissingKey: redissegment.MissingUnknown, Timeout: time.Minute,
-		Segments:   map[string]redissegment.SegmentOptions{segBeta: {VersionKey: keyBeta + ":version"}},
-		Primaries:  nil,
-		Sockets:    nil,
-		Observer:   nil,
-		Atomic:     nil,
-		KeyPrefix:  "",
-		MaxIDBytes: 0,
-		Script:     false,
+		Segments: map[string]redissegment.SegmentOptions{segBeta: {VersionKey: keyBeta + ":version"}},
 	})
 
 	_, err := prov.Version(t.Context(), segBeta)

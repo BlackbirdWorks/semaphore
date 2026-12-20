@@ -27,29 +27,14 @@ func TestClientSection_RealServer(t *testing.T) {
 		"  one: {type: redis, addresses: [\"" + server.Addrs[0] + "\"], client: {clientName: sem-one, minIdleConns: 2}}\n" +
 		"  two: {type: redis, addresses: [\"" + server.Addrs[0] + "\"], client: {clientName: sem-two}}\n"
 
-	cfg, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{
-		LookupEnv:          nil,
-		ReadFile:           nil,
-		AllowInlineSecrets: false,
-		SkipRelayChecks:    false,
-	})
+	cfg, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{})
 	require.NoError(t, err)
 
-	one, err := redisdial.NewClient(cfg.Connections["one"].Redis, bootstrap.LoadOptions{
-		LookupEnv:          nil,
-		ReadFile:           nil,
-		AllowInlineSecrets: false,
-		SkipRelayChecks:    false,
-	}, tracing.Providers{})
+	one, err := redisdial.NewClient(cfg.Connections["one"].Redis, bootstrap.LoadOptions{}, tracing.Providers{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, one.Close()) })
 
-	two, err := redisdial.NewClient(cfg.Connections["two"].Redis, bootstrap.LoadOptions{
-		LookupEnv:          nil,
-		ReadFile:           nil,
-		AllowInlineSecrets: false,
-		SkipRelayChecks:    false,
-	}, tracing.Providers{})
+	two, err := redisdial.NewClient(cfg.Connections["two"].Redis, bootstrap.LoadOptions{}, tracing.Providers{})
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, two.Close()) })
 

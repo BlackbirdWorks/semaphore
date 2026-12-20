@@ -191,17 +191,7 @@ func TestObjectSourceImport(t *testing.T) {
 		},
 		{
 			name: "an empty prefix with --allow-empty", url: prefixURL, setup: func(*testing.T, *admintest.Objects) {},
-			opts: segmentadmin.ImportOptions{
-				AllowEmpty:  true,
-				AfterLock:   nil,
-				Token:       "",
-				Fingerprint: "",
-				BatchSize:   0,
-				TempTTL:     0,
-				LockTTL:     0,
-				Held:        false,
-				DryRun:      false,
-			}, wantSwapped: true, wantFinger: true,
+			opts: segmentadmin.ImportOptions{AllowEmpty: true}, wantSwapped: true, wantFinger: true,
 			wantLive: []string{},
 		},
 		{

@@ -21,13 +21,10 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/loadtest"
 	"github.com/blackbirdworks/semaphore/internal/relay/api"
-	"github.com/blackbirdworks/semaphore/internal/relay/api/opentelemetry"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/corehttp"
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
-	"github.com/blackbirdworks/semaphore/internal/relay/handler/ofrep"
-	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
@@ -378,30 +375,7 @@ func (r *Relay) listen(ready *corehttp.Readiness, opts Options) error {
 		Mode: api.ServerModeHTTP, Host: "127.0.0.1", Port: port, EnableH2C: opts.H2C,
 		MonitoringHost: &opsHost, MonitoringPort: opsPort,
 		// the relay of the load tests serves every client endpoint, the flag configuration among them
-		InProcessEvaluation:      true,
-		Version:                  "",
-		UnixSocketMode:           nil,
-		UnixSocketPath:           "",
-		WebsocketAllowedOrigins:  nil,
-		TLS:                      nil,
-		MonitoringTLS:            nil,
-		OfrepEventStream:         ofrep.EventStream{},
-		Telemetry:                opentelemetry.Settings{},
-		ValidateFlags:            semaphore.ValidateFlagsLimits{},
-		EvaluationMaxBodyBytes:   0,
-		CollectorMaxBodyBytes:    0,
-		ConfigSyncMinInterval:    0,
-		CollectorMaxEvents:       0,
-		AllowContextDateTime:     false,
-		DisableSSE:               false,
-		DisableWebsocket:         false,
-		WebsocketPingInterval:    0,
-		Debug:                    false,
-		Swagger:                  false,
-		Pprof:                    false,
-		ExposeLegacyMetrics:      false,
-		DisableVersionHeader:     false,
-		DisableSemaphoreMetadata: false,
+		InProcessEvaluation: true,
 	}
 
 	server, err := corehttp.New(r.core, &corehttp.Config{
@@ -590,30 +564,20 @@ func (r *Relay) checkServed(ctx context.Context) error {
 // secrets reads the address of the sink from a variable that only the relay sees, not from the process environment.
 func (r *Relay) secrets() bootstrap.LoadOptions {
 	if r.lookupEnv != nil {
-		return bootstrap.LoadOptions{
-			LookupEnv:          r.lookupEnv,
-			ReadFile:           nil,
-			AllowInlineSecrets: false,
-			SkipRelayChecks:    false,
+		return bootstrap.LoadOptions{LookupEnv: r.lookupEnv}
+	}
+
+	return bootstrap.LoadOptions{LookupEnv: func(name string) (string, bool) {
+		if name == sinkEnv && r.sink != nil {
+			return r.sink.URL, true
 		}
-	}
 
-	return bootstrap.LoadOptions{
-		LookupEnv: func(name string) (string, bool) {
-			if name == sinkEnv && r.sink != nil {
-				return r.sink.URL, true
-			}
+		if r.store != nil && r.store.LookupEnv != nil {
+			return r.store.LookupEnv(name)
+		}
 
-			if r.store != nil && r.store.LookupEnv != nil {
-				return r.store.LookupEnv(name)
-			}
-
-			return "", false
-		},
-		ReadFile:           nil,
-		AllowInlineSecrets: false,
-		SkipRelayChecks:    false,
-	}
+		return "", false
+	}}
 }
 
 // waitApplied waits for the engine to decide the first document, whatever its generation, and fails when it rejects

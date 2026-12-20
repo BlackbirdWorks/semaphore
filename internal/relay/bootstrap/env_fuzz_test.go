@@ -70,12 +70,7 @@ func FuzzListenEnv(f *testing.F) {
 
 	f.Fuzz(func(t *testing.T, api, ops string) {
 		env := map[string]string{bootstrap.EnvListen: api, bootstrap.EnvOpsListen: ops}
-		opts := bootstrap.LoadOptions{
-			LookupEnv:          envMap(env).lookup,
-			ReadFile:           nil,
-			AllowInlineSecrets: false,
-			SkipRelayChecks:    false,
-		}
+		opts := bootstrap.LoadOptions{LookupEnv: envMap(env).lookup}
 
 		cfg, err := bootstrap.Parse([]byte("version: 2\n"), nil, opts)
 		if err != nil {

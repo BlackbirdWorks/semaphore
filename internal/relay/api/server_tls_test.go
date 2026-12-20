@@ -30,10 +30,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/api"
-	"github.com/blackbirdworks/semaphore/internal/relay/api/opentelemetry"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
-	"github.com/blackbirdworks/semaphore/internal/relay/handler/ofrep"
-	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
@@ -102,38 +99,7 @@ func TestServerTLS(t *testing.T) {
 			tlsSettings := &api.TLS{CertFile: certFile, KeyFile: keyFile, MinVersion: tt.serverMin, HTTP2: tt.serverH2}
 
 			listener, port := testhelpers.ListenLocal(t)
-			settings := api.Settings{
-				Mode:                     api.ServerModeHTTP,
-				Host:                     loopbackAddress,
-				Port:                     port,
-				Version:                  "",
-				MonitoringHost:           nil,
-				UnixSocketMode:           nil,
-				UnixSocketPath:           "",
-				WebsocketAllowedOrigins:  nil,
-				TLS:                      nil,
-				MonitoringTLS:            nil,
-				OfrepEventStream:         ofrep.EventStream{},
-				Telemetry:                opentelemetry.Settings{},
-				ValidateFlags:            semaphore.ValidateFlagsLimits{},
-				EvaluationMaxBodyBytes:   0,
-				CollectorMaxBodyBytes:    0,
-				ConfigSyncMinInterval:    0,
-				CollectorMaxEvents:       0,
-				InProcessEvaluation:      false,
-				AllowContextDateTime:     false,
-				DisableSSE:               false,
-				DisableWebsocket:         false,
-				WebsocketPingInterval:    0,
-				MonitoringPort:           0,
-				EnableH2C:                false,
-				Debug:                    false,
-				Swagger:                  false,
-				Pprof:                    false,
-				ExposeLegacyMetrics:      false,
-				DisableVersionHeader:     false,
-				DisableSemaphoreMetadata: false,
-			}
+			settings := api.Settings{Mode: api.ServerModeHTTP, Host: loopbackAddress, Port: port}
 			opts := []api.Option{api.WithListener(listener)}
 			target := port
 
@@ -257,32 +223,6 @@ func TestServerTLS_startFails(t *testing.T) {
 
 			settings := api.Settings{
 				Mode: api.ServerModeHTTP, Host: loopbackAddress, Port: unusedPort, MonitoringPort: unusedPort + 1,
-				Version:                  "",
-				MonitoringHost:           nil,
-				UnixSocketMode:           nil,
-				UnixSocketPath:           "",
-				WebsocketAllowedOrigins:  nil,
-				TLS:                      nil,
-				MonitoringTLS:            nil,
-				OfrepEventStream:         ofrep.EventStream{},
-				Telemetry:                opentelemetry.Settings{},
-				ValidateFlags:            semaphore.ValidateFlagsLimits{},
-				EvaluationMaxBodyBytes:   0,
-				CollectorMaxBodyBytes:    0,
-				ConfigSyncMinInterval:    0,
-				CollectorMaxEvents:       0,
-				InProcessEvaluation:      false,
-				AllowContextDateTime:     false,
-				DisableSSE:               false,
-				DisableWebsocket:         false,
-				WebsocketPingInterval:    0,
-				EnableH2C:                false,
-				Debug:                    false,
-				Swagger:                  false,
-				Pprof:                    false,
-				ExposeLegacyMetrics:      false,
-				DisableVersionHeader:     false,
-				DisableSemaphoreMetadata: false,
 			}
 
 			if tt.monitoring {
@@ -418,33 +358,7 @@ func TestServerTLS_reloadReport(t *testing.T) {
 			listener, port := testhelpers.ListenLocal(t)
 			settings := api.Settings{
 				Mode: api.ServerModeHTTP, Host: loopbackAddress, Port: port,
-				TLS:                      &api.TLS{CertFile: certFile, KeyFile: keyFile, Now: now},
-				Version:                  "",
-				MonitoringHost:           nil,
-				UnixSocketMode:           nil,
-				UnixSocketPath:           "",
-				WebsocketAllowedOrigins:  nil,
-				MonitoringTLS:            nil,
-				OfrepEventStream:         ofrep.EventStream{},
-				Telemetry:                opentelemetry.Settings{},
-				ValidateFlags:            semaphore.ValidateFlagsLimits{},
-				EvaluationMaxBodyBytes:   0,
-				CollectorMaxBodyBytes:    0,
-				ConfigSyncMinInterval:    0,
-				CollectorMaxEvents:       0,
-				InProcessEvaluation:      false,
-				AllowContextDateTime:     false,
-				DisableSSE:               false,
-				DisableWebsocket:         false,
-				WebsocketPingInterval:    0,
-				MonitoringPort:           0,
-				EnableH2C:                false,
-				Debug:                    false,
-				Swagger:                  false,
-				Pprof:                    false,
-				ExposeLegacyMetrics:      false,
-				DisableVersionHeader:     false,
-				DisableSemaphoreMetadata: false,
+				TLS: &api.TLS{CertFile: certFile, KeyFile: keyFile, Now: now},
 			}
 
 			var logs syncBuffer
@@ -514,12 +428,7 @@ func resolvedFromEnv(t *testing.T, value string) secret.Secret {
 	var ref bootstrap.Secret
 	require.NoError(t, yaml.Unmarshal([]byte("{fromEnv: K}"), &ref))
 
-	resolved, err := ref.Resolve(bootstrap.LoadOptions{
-		LookupEnv:          func(string) (string, bool) { return value, true },
-		ReadFile:           nil,
-		AllowInlineSecrets: false,
-		SkipRelayChecks:    false,
-	})
+	resolved, err := ref.Resolve(bootstrap.LoadOptions{LookupEnv: func(string) (string, bool) { return value, true }})
 	require.NoError(t, err)
 
 	return resolved
@@ -605,32 +514,6 @@ func TestServerTLS_sources(t *testing.T) {
 			listener, port := testhelpers.ListenLocal(t)
 			settings := api.Settings{
 				Mode: api.ServerModeHTTP, Host: loopbackAddress, Port: port, TLS: tt.tls(t, t.TempDir()),
-				Version:                  "",
-				MonitoringHost:           nil,
-				UnixSocketMode:           nil,
-				UnixSocketPath:           "",
-				WebsocketAllowedOrigins:  nil,
-				MonitoringTLS:            nil,
-				OfrepEventStream:         ofrep.EventStream{},
-				Telemetry:                opentelemetry.Settings{},
-				ValidateFlags:            semaphore.ValidateFlagsLimits{},
-				EvaluationMaxBodyBytes:   0,
-				CollectorMaxBodyBytes:    0,
-				ConfigSyncMinInterval:    0,
-				CollectorMaxEvents:       0,
-				InProcessEvaluation:      false,
-				AllowContextDateTime:     false,
-				DisableSSE:               false,
-				DisableWebsocket:         false,
-				WebsocketPingInterval:    0,
-				MonitoringPort:           0,
-				EnableH2C:                false,
-				Debug:                    false,
-				Swagger:                  false,
-				Pprof:                    false,
-				ExposeLegacyMetrics:      false,
-				DisableVersionHeader:     false,
-				DisableSemaphoreMetadata: false,
 			}
 
 			var logs syncBuffer
@@ -780,36 +663,10 @@ func TestServerEnableH2C(t *testing.T) {
 			listener, port := testhelpers.ListenLocal(t)
 			conf := &testConf{
 				settings: api.Settings{
-					Mode:                     api.ServerModeHTTP,
-					Host:                     loopbackAddress,
-					Port:                     port,
-					EnableH2C:                tt.enableH2C,
-					Version:                  "",
-					MonitoringHost:           nil,
-					UnixSocketMode:           nil,
-					UnixSocketPath:           "",
-					WebsocketAllowedOrigins:  nil,
-					TLS:                      nil,
-					MonitoringTLS:            nil,
-					OfrepEventStream:         ofrep.EventStream{},
-					Telemetry:                opentelemetry.Settings{},
-					ValidateFlags:            semaphore.ValidateFlagsLimits{},
-					EvaluationMaxBodyBytes:   0,
-					CollectorMaxBodyBytes:    0,
-					ConfigSyncMinInterval:    0,
-					CollectorMaxEvents:       0,
-					InProcessEvaluation:      false,
-					AllowContextDateTime:     false,
-					DisableSSE:               false,
-					DisableWebsocket:         false,
-					WebsocketPingInterval:    0,
-					MonitoringPort:           0,
-					Debug:                    false,
-					Swagger:                  false,
-					Pprof:                    false,
-					ExposeLegacyMetrics:      false,
-					DisableVersionHeader:     false,
-					DisableSemaphoreMetadata: false,
+					Mode:      api.ServerModeHTTP,
+					Host:      loopbackAddress,
+					Port:      port,
+					EnableH2C: tt.enableH2C,
 				},
 			}
 			log := newTestLogger(t)
@@ -1013,39 +870,8 @@ func TestFlagsetMode_EvaluationKeysOutsideFlagsets(t *testing.T) {
 	listener, port := testhelpers.ListenLocal(t)
 	// in flag set mode only the keys of the flag sets evaluate: authorized-evaluation-key sits in the legacy list only
 	proxyConf := &testConf{
-		settings: api.Settings{
-			Mode:                     api.ServerModeHTTP,
-			Port:                     port,
-			Version:                  "",
-			Host:                     "",
-			MonitoringHost:           nil,
-			UnixSocketMode:           nil,
-			UnixSocketPath:           "",
-			WebsocketAllowedOrigins:  nil,
-			TLS:                      nil,
-			MonitoringTLS:            nil,
-			OfrepEventStream:         ofrep.EventStream{},
-			Telemetry:                opentelemetry.Settings{},
-			ValidateFlags:            semaphore.ValidateFlagsLimits{},
-			EvaluationMaxBodyBytes:   0,
-			CollectorMaxBodyBytes:    0,
-			ConfigSyncMinInterval:    0,
-			CollectorMaxEvents:       0,
-			InProcessEvaluation:      false,
-			AllowContextDateTime:     false,
-			DisableSSE:               false,
-			DisableWebsocket:         false,
-			WebsocketPingInterval:    0,
-			MonitoringPort:           0,
-			EnableH2C:                false,
-			Debug:                    false,
-			Swagger:                  false,
-			Pprof:                    false,
-			ExposeLegacyMetrics:      false,
-			DisableVersionHeader:     false,
-			DisableSemaphoreMetadata: false,
-		},
-		keys: relaymock.Keys{Evaluation: []string{"authorized-evaluation-key"}, Admin: []string{adminKey}},
+		settings: api.Settings{Mode: api.ServerModeHTTP, Port: port},
+		keys:     relaymock.Keys{Evaluation: []string{"authorized-evaluation-key"}, Admin: []string{adminKey}},
 	}
 
 	opsOption, opsURL := withOps(t, proxyConf)

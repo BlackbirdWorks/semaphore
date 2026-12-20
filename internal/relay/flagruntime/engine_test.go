@@ -639,10 +639,7 @@ func TestEngineBootstrapAdminKeyThatDoesNotResolveIsRejected(t *testing.T) {
 	const canary = "CANARY-ENV-NAME-VALUE"
 
 	r := newRig(t, flagruntime.Hooks{}, flagruntime.WithSecretOptions(bootstrap.LoadOptions{
-		LookupEnv:          func(name string) (string, bool) { return canary, name == "KNOWN" },
-		ReadFile:           nil,
-		AllowInlineSecrets: false,
-		SkipRelayChecks:    false,
+		LookupEnv: func(name string) (string, bool) { return canary, name == "KNOWN" },
 	}))
 	r.start()
 

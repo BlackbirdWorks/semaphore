@@ -91,12 +91,7 @@ func TestPostgreSQLConnection_Validation(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cfg, err := bootstrap.Parse([]byte(tt.doc), nil, bootstrap.LoadOptions{
-				LookupEnv:          nil,
-				ReadFile:           nil,
-				AllowInlineSecrets: false,
-				SkipRelayChecks:    false,
-			})
+			cfg, err := bootstrap.Parse([]byte(tt.doc), nil, bootstrap.LoadOptions{})
 
 			if tt.wantErr == nil {
 				require.NoError(t, err)
@@ -119,12 +114,7 @@ func TestPostgreSQLConnection_Validation(t *testing.T) {
 func TestPostgreSQLConnection_Defaults(t *testing.T) {
 	t.Parallel()
 
-	cfg, err := bootstrap.Parse([]byte(pgDocHead+pgBody), nil, bootstrap.LoadOptions{
-		LookupEnv:          nil,
-		ReadFile:           nil,
-		AllowInlineSecrets: false,
-		SkipRelayChecks:    false,
-	})
+	cfg, err := bootstrap.Parse([]byte(pgDocHead+pgBody), nil, bootstrap.LoadOptions{})
 	require.NoError(t, err)
 
 	conn := cfg.Connections["db"].Cloud.Postgres
@@ -146,12 +136,7 @@ func TestPostgreSQLConnection_Dumps(t *testing.T) {
 			pgDocHead+pgBody+"    maxRequestsPerSecond: 4\n    columns: {config: body}\n",
 		),
 		nil,
-		bootstrap.LoadOptions{
-			LookupEnv:          nil,
-			ReadFile:           nil,
-			AllowInlineSecrets: false,
-			SkipRelayChecks:    false,
-		},
+		bootstrap.LoadOptions{},
 	)
 	require.NoError(t, err)
 
@@ -195,12 +180,7 @@ func TestFlagSources_PostgreSQLConnections(t *testing.T) {
 			_, err := bootstrap.Parse(
 				[]byte(head+"flags:\n  sources:\n    - {connection: db, key: "+quoted+"}\n"),
 				nil,
-				bootstrap.LoadOptions{
-					LookupEnv:          nil,
-					ReadFile:           nil,
-					AllowInlineSecrets: false,
-					SkipRelayChecks:    false,
-				},
+				bootstrap.LoadOptions{},
 			)
 			require.NoError(t, err)
 		})
@@ -253,12 +233,7 @@ func TestFlagSources_PostgreSQLConnections(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			_, err := bootstrap.Parse([]byte(tt.doc), nil, bootstrap.LoadOptions{
-				LookupEnv:          nil,
-				ReadFile:           nil,
-				AllowInlineSecrets: false,
-				SkipRelayChecks:    false,
-			})
+			_, err := bootstrap.Parse([]byte(tt.doc), nil, bootstrap.LoadOptions{})
 			require.ErrorIs(t, err, tt.wantErr)
 			assert.Contains(t, err.Error(), tt.wantMsg)
 		})
@@ -276,12 +251,7 @@ func TestPostgreSQLConnection_ColumnErrorsInOrder(t *testing.T) {
 	doc := pgDocHead + pgBody + "    columns: {flagName: \"a\\0b\", flagset: \"a\\0b\", config: \"a\\0b\"}\n"
 
 	parse := func() string {
-		_, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{
-			LookupEnv:          nil,
-			ReadFile:           nil,
-			AllowInlineSecrets: false,
-			SkipRelayChecks:    false,
-		})
+		_, err := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{})
 		require.ErrorIs(t, err, bootstrap.ErrInvalidValue)
 
 		return err.Error()

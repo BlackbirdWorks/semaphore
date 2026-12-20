@@ -49,12 +49,7 @@ func TestDialer_Client(t *testing.T) {
 			}
 
 			conn := valkeyConn(t, "addresses: [\""+stub.Address()+"\"], "+tt.body)
-			secrets := bootstrap.LoadOptions{
-				LookupEnv:          dialtest.SecretEnv,
-				ReadFile:           nil,
-				AllowInlineSecrets: false,
-				SkipRelayChecks:    false,
-			}
+			secrets := bootstrap.LoadOptions{LookupEnv: dialtest.SecretEnv}
 
 			client, err := valkeydial.Dialer(conn.Valkey, secrets, tracing.Providers{})()
 
@@ -76,12 +71,7 @@ func TestDialer_Client(t *testing.T) {
 
 		conn := valkeyConn(t, "addresses: [\"127.0.0.1:1\"], "+suiteSettings+", timeouts: {connect: 1s}")
 
-		_, err := valkeydial.Dialer(conn.Valkey, bootstrap.LoadOptions{
-			LookupEnv:          nil,
-			ReadFile:           nil,
-			AllowInlineSecrets: false,
-			SkipRelayChecks:    false,
-		}, tracing.Providers{})()
+		_, err := valkeydial.Dialer(conn.Valkey, bootstrap.LoadOptions{}, tracing.Providers{})()
 		require.ErrorIs(t, err, valkeysegment.ErrUnavailable)
 	})
 }
@@ -93,12 +83,7 @@ func TestDialer_Lazy(t *testing.T) {
 	stub := dialtest.StartStub(t, nil, nil)
 	conn := valkeyConn(t, "addresses: [\""+stub.Address()+"\"], "+suiteSettings)
 
-	dial := valkeydial.Dialer(conn.Valkey, bootstrap.LoadOptions{
-		LookupEnv:          nil,
-		ReadFile:           nil,
-		AllowInlineSecrets: false,
-		SkipRelayChecks:    false,
-	}, tracing.Providers{})
+	dial := valkeydial.Dialer(conn.Valkey, bootstrap.LoadOptions{}, tracing.Providers{})
 
 	assert.Empty(t, stub.Commands(), "nothing is sent before the call")
 
@@ -108,12 +93,7 @@ func TestDialer_Lazy(t *testing.T) {
 	assert.NotEmpty(t, stub.Commands())
 
 	bad := valkeydial.Dialer(valkeyConn(t, "addresses: [\"127.0.0.1:1\"], "+suiteSettings).Valkey,
-		bootstrap.LoadOptions{
-			LookupEnv:          nil,
-			ReadFile:           nil,
-			AllowInlineSecrets: false,
-			SkipRelayChecks:    false,
-		}, tracing.Providers{})
+		bootstrap.LoadOptions{}, tracing.Providers{})
 	_, err = bad()
 	require.Error(t, err)
 }
@@ -166,12 +146,7 @@ func TestDialer_LoadingServer(t *testing.T) {
 
 			conn := valkeyConn(t, "addresses: [\""+stub.Address()+"\"], "+tt.settings)
 
-			client, err := valkeydial.Dialer(conn.Valkey, bootstrap.LoadOptions{
-				LookupEnv:          nil,
-				ReadFile:           nil,
-				AllowInlineSecrets: false,
-				SkipRelayChecks:    false,
-			}, tracing.Providers{})()
+			client, err := valkeydial.Dialer(conn.Valkey, bootstrap.LoadOptions{}, tracing.Providers{})()
 			require.NoError(t, err)
 
 			t.Cleanup(client.Close)
@@ -238,12 +213,7 @@ func TestClientOption_LoadingWaitsAddUpToTheBound(t *testing.T) {
 
 			plain := valkeyConn(t, "addresses: [\""+stub.Address()+"\"], "+suiteSettings)
 
-			client, err := valkeydial.Dialer(plain.Valkey, bootstrap.LoadOptions{
-				LookupEnv:          nil,
-				ReadFile:           nil,
-				AllowInlineSecrets: false,
-				SkipRelayChecks:    false,
-			}, tracing.Providers{})()
+			client, err := valkeydial.Dialer(plain.Valkey, bootstrap.LoadOptions{}, tracing.Providers{})()
 			require.NoError(t, err)
 
 			t.Cleanup(client.Close)
@@ -256,12 +226,7 @@ func TestClientOption_LoadingWaitsAddUpToTheBound(t *testing.T) {
 				body += ", " + tt.settings
 			}
 
-			opt, _, err := valkeydial.ClientOption(valkeyConn(t, body).Valkey, bootstrap.LoadOptions{
-				LookupEnv:          nil,
-				ReadFile:           nil,
-				AllowInlineSecrets: false,
-				SkipRelayChecks:    false,
-			})
+			opt, _, err := valkeydial.ClientOption(valkeyConn(t, body).Valkey, bootstrap.LoadOptions{})
 			require.NoError(t, err)
 
 			var total time.Duration
@@ -294,18 +259,13 @@ func TestDialer_UnresolvedSecretAtLoginIsNotAnOutage(t *testing.T) {
 
 	var reads atomic.Int32
 
-	secrets := bootstrap.LoadOptions{
-		ReadFile: func(string) ([]byte, error) {
-			if reads.Add(1) == 1 {
-				return []byte("pw-A"), nil // the first read builds the options
-			}
+	secrets := bootstrap.LoadOptions{ReadFile: func(string) ([]byte, error) {
+		if reads.Add(1) == 1 {
+			return []byte("pw-A"), nil // the first read builds the options
+		}
 
-			return []byte("  \n"), nil // the read of the login finds the file emptied
-		},
-		LookupEnv:          nil,
-		AllowInlineSecrets: false,
-		SkipRelayChecks:    false,
-	}
+		return []byte("  \n"), nil // the read of the login finds the file emptied
+	}}
 
 	conn := valkeyConn(t,
 		"addresses: [\""+stub.Address()+"\"], "+suiteSettings+", password: {fromFile: "+secretFile+"}")

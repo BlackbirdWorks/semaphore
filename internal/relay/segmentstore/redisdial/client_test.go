@@ -27,12 +27,7 @@ func TestOptions_ClientSection(t *testing.T) {
 
 	opts, err := redisdial.Options(redisConn(t, `addresses: ["a:1"], poolSize: 4, client: {minIdleConns: 2, `+
 		`connMaxIdleTime: 90s, clientName: sem, protocol: 3, maxRedirects: 5, poolTimeout: 2s, `+
-		`failingTimeoutSeconds: 20}`).Redis, bootstrap.LoadOptions{
-		LookupEnv:          nil,
-		ReadFile:           nil,
-		AllowInlineSecrets: false,
-		SkipRelayChecks:    false,
-	})
+		`failingTimeoutSeconds: 20}`).Redis, bootstrap.LoadOptions{})
 	require.NoError(t, err)
 
 	assert.Equal(t, 2, opts.MinIdleConns)
@@ -109,12 +104,7 @@ func TestOptions_ClientSectionRefused(t *testing.T) {
 			t.Parallel()
 
 			opts, err := redisdial.Options(
-				redisConn(t, `addresses: ["a:1"], client: {`+tt.client+`}`).Redis, bootstrap.LoadOptions{
-					LookupEnv:          nil,
-					ReadFile:           nil,
-					AllowInlineSecrets: false,
-					SkipRelayChecks:    false,
-				},
+				redisConn(t, `addresses: ["a:1"], client: {`+tt.client+`}`).Redis, bootstrap.LoadOptions{},
 			)
 			require.ErrorIs(t, err, optyaml.ErrSetting)
 			require.ErrorContains(t, err, tt.wantErr)
@@ -143,36 +133,16 @@ connections:
   a: {type: redis, addresses: ["a:1"], client: {minIdleConns: 2, clientName: one}}
   b: {type: redis, addresses: ["a:1"], client: {minIdleConns: 7}}
   c: {type: redis, addresses: ["a:1"]}
-`), nil, bootstrap.LoadOptions{
-		LookupEnv:          nil,
-		ReadFile:           nil,
-		AllowInlineSecrets: false,
-		SkipRelayChecks:    false,
-	})
+`), nil, bootstrap.LoadOptions{})
 	require.NoError(t, err)
 
-	one, err := redisdial.Options(cfg.Connections["a"].Redis, bootstrap.LoadOptions{
-		LookupEnv:          nil,
-		ReadFile:           nil,
-		AllowInlineSecrets: false,
-		SkipRelayChecks:    false,
-	})
+	one, err := redisdial.Options(cfg.Connections["a"].Redis, bootstrap.LoadOptions{})
 	require.NoError(t, err)
 
-	two, err := redisdial.Options(cfg.Connections["b"].Redis, bootstrap.LoadOptions{
-		LookupEnv:          nil,
-		ReadFile:           nil,
-		AllowInlineSecrets: false,
-		SkipRelayChecks:    false,
-	})
+	two, err := redisdial.Options(cfg.Connections["b"].Redis, bootstrap.LoadOptions{})
 	require.NoError(t, err)
 
-	none, err := redisdial.Options(cfg.Connections["c"].Redis, bootstrap.LoadOptions{
-		LookupEnv:          nil,
-		ReadFile:           nil,
-		AllowInlineSecrets: false,
-		SkipRelayChecks:    false,
-	})
+	none, err := redisdial.Options(cfg.Connections["c"].Redis, bootstrap.LoadOptions{})
 	require.NoError(t, err)
 
 	assert.Equal(t, []int{2, 7, 0}, []int{one.MinIdleConns, two.MinIdleConns, none.MinIdleConns})
@@ -185,12 +155,7 @@ func TestNewClient_ClientSectionError(t *testing.T) {
 
 	conn := redisConn(t, `addresses: ["secret-host:1"], client: {bogus: 1}`)
 
-	_, err := redisdial.NewClient(conn.Redis, bootstrap.LoadOptions{
-		LookupEnv:          nil,
-		ReadFile:           nil,
-		AllowInlineSecrets: false,
-		SkipRelayChecks:    false,
-	}, tracing.Providers{})
+	_, err := redisdial.NewClient(conn.Redis, bootstrap.LoadOptions{}, tracing.Providers{})
 	require.ErrorIs(t, err, optyaml.ErrSetting)
 	require.ErrorContains(t, err, "client.bogus")
 

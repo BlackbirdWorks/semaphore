@@ -149,8 +149,6 @@ func (e *Exporter) config() *kvusage.Config {
 		LastUsedRetention:      e.LastUsedRetention,
 		Timeout:                e.Timeout,
 		MaxRemembered:          e.MaxRemembered,
-		Dial:                   nil,
-		SequentialExec:         false,
 	}
 }
 

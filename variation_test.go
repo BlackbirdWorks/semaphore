@@ -191,20 +191,6 @@ func newVariationTestClient(
 			Exporter:      &logsexporter.Exporter{LogFormat: userUserKeyFlagKey + valueValueVariationVariation},
 			FlushInterval: time.Hour,
 		},
-		Name:                            nil,
-		EvaluationContextEnrichment:     nil,
-		Segments:                        nil,
-		SegmentProvider:                 nil,
-		PersistentFlagConfigurationFile: "",
-		Environment:                     "",
-		Notifiers:                       nil,
-		DataExporters:                   nil,
-		Retrievers:                      nil,
-		EventQueueSize:                  0,
-		ExporterCleanQueueInterval:      0,
-		StartWithRetrieverError:         false,
-		DisableNotifierOnInit:           false,
-		EnablePollingJitter:             false,
 	})
 	require.NoError(t, err)
 
@@ -4003,26 +3989,10 @@ flag1:
 			t.Parallel()
 
 			goff, err := semaphore.New(&semaphore.Config{
-				PollingInterval:                 500 * time.Millisecond,
-				Retriever:                       &fileretriever.Retriever{Path: path},
-				Environment:                     tt.environment,
-				EvaluationContextEnrichment:     tt.enrichment,
-				LeveledLogger:                   nil,
-				Name:                            nil,
-				Segments:                        nil,
-				SegmentProvider:                 nil,
-				PersistentFlagConfigurationFile: "",
-				FileFormat:                      "",
-				Notifiers:                       nil,
-				DataExporters:                   nil,
-				Retrievers:                      nil,
-				DataExporter:                    semaphore.DataExporter{},
-				EventQueueSize:                  0,
-				ExporterCleanQueueInterval:      0,
-				StartWithRetrieverError:         false,
-				Offline:                         false,
-				DisableNotifierOnInit:           false,
-				EnablePollingJitter:             false,
+				PollingInterval:             500 * time.Millisecond,
+				Retriever:                   &fileretriever.Retriever{Path: path},
+				Environment:                 tt.environment,
+				EvaluationContextEnrichment: tt.enrichment,
 			})
 			require.NoError(t, err)
 			t.Cleanup(goff.Close)

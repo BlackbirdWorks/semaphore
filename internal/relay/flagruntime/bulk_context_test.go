@@ -64,10 +64,6 @@ func TestEvaluator_BulkEqualsEachFlagAlone(t *testing.T) {
 
 			eval := flagruntime.NewEvaluator(newService(t), &flagruntime.EvaluatorConfig{
 				EvaluationContextEnrichment: tt.enrichment,
-				FlagSetEnrichment:           nil,
-				TrackEvent:                  nil,
-				Environment:                 "",
-				DisableSemaphoreMetadata:    false,
 			})
 
 			all := eval.AllFlagsState(t.Context(), set, tt.ctx)

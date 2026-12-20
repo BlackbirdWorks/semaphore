@@ -29,12 +29,7 @@ func redisConn(t *testing.T, body string) *bootstrap.Connection {
 
 	cfg, err := bootstrap.Parse(
 		[]byte("version: 2\nconnections:\n  store: {type: redis, "+body+"}\n"), nil,
-		bootstrap.LoadOptions{
-			LookupEnv:          dialtest.SecretEnv,
-			ReadFile:           nil,
-			AllowInlineSecrets: false,
-			SkipRelayChecks:    false,
-		},
+		bootstrap.LoadOptions{LookupEnv: dialtest.SecretEnv},
 	)
 	require.NoError(t, err)
 
@@ -107,12 +102,7 @@ func TestDialer_Plan(t *testing.T) {
 func TestOptions(t *testing.T) {
 	t.Parallel()
 
-	secrets := bootstrap.LoadOptions{
-		LookupEnv:          dialtest.SecretEnv,
-		ReadFile:           dialtest.CABundles(t),
-		AllowInlineSecrets: false,
-		SkipRelayChecks:    false,
-	}
+	secrets := bootstrap.LoadOptions{LookupEnv: dialtest.SecretEnv, ReadFile: dialtest.CABundles(t)}
 
 	tests := []struct {
 		wantPassword string
@@ -251,10 +241,7 @@ func TestNewClient(t *testing.T) {
 			name: "a password that is not set",
 			body: `addresses: ["a:1"], password: {fromEnv: NOT_SET}`,
 			opts: bootstrap.LoadOptions{
-				LookupEnv:          func(string) (string, bool) { return "", false },
-				ReadFile:           nil,
-				AllowInlineSecrets: false,
-				SkipRelayChecks:    false,
+				LookupEnv: func(string) (string, bool) { return "", false },
 			},
 			wantErr: "password",
 		},
@@ -268,12 +255,7 @@ func TestNewClient(t *testing.T) {
 
 			opts := tt.opts
 			if opts.LookupEnv == nil {
-				opts = bootstrap.LoadOptions{
-					LookupEnv:          dialtest.SecretEnv,
-					ReadFile:           nil,
-					AllowInlineSecrets: false,
-					SkipRelayChecks:    false,
-				}
+				opts = bootstrap.LoadOptions{LookupEnv: dialtest.SecretEnv}
 			}
 
 			providers, _ := dialtest.NewTracing(t)

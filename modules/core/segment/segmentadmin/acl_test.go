@@ -60,17 +60,7 @@ func TestImport_ScriptRefusedByTheACL(t *testing.T) {
 			t.Cleanup(store.Close)
 
 			_, err := segmentadmin.Import(t.Context(), store, vipTarget(), aclInput(t, inputABC),
-				&segmentadmin.ImportOptions{
-					AfterLock:   nil,
-					Token:       "",
-					Fingerprint: "",
-					BatchSize:   0,
-					TempTTL:     0,
-					LockTTL:     0,
-					AllowEmpty:  false,
-					Held:        false,
-					DryRun:      false,
-				})
+				&segmentadmin.ImportOptions{})
 
 			require.ErrorIs(t, err, segmentadmin.ErrNoPermission)
 			require.ErrorIs(t, err, segmentadmin.ErrSwapUnknown)
@@ -89,17 +79,7 @@ func TestImport_ScriptRefusedByTheACL(t *testing.T) {
 			t.Cleanup(store.Close)
 
 			rep, err := segmentadmin.Import(t.Context(), store, vipTarget(), aclInput(t, inputABC),
-				&segmentadmin.ImportOptions{
-					AfterLock:   nil,
-					Token:       "",
-					Fingerprint: "",
-					BatchSize:   0,
-					TempTTL:     0,
-					LockTTL:     0,
-					AllowEmpty:  false,
-					Held:        false,
-					DryRun:      false,
-				})
+				&segmentadmin.ImportOptions{})
 
 			require.NoError(t, err)
 			assert.True(t, rep.LockLeft)
@@ -107,17 +87,7 @@ func TestImport_ScriptRefusedByTheACL(t *testing.T) {
 			require.ErrorContains(t, rep.LockLeftErr, "has no permissions to run the 'del' command")
 
 			_, err = segmentadmin.Import(t.Context(), store, vipTarget(), aclInput(t, inputAB),
-				&segmentadmin.ImportOptions{
-					AfterLock:   nil,
-					Token:       "",
-					Fingerprint: "",
-					BatchSize:   0,
-					TempTTL:     0,
-					LockTTL:     0,
-					AllowEmpty:  false,
-					Held:        false,
-					DryRun:      false,
-				})
+				&segmentadmin.ImportOptions{})
 			require.ErrorIs(t, err, segmentadmin.ErrImportRunning, "the lock the first run left holds until its ttl")
 		})
 	}

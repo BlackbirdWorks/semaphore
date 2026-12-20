@@ -12,7 +12,6 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
-	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 const segTwo = "two"
@@ -40,18 +39,6 @@ func TestE2E_AnEvaluationIsOneTransactionWithAutoPipelining(t *testing.T) {
 					segBeta: {Key: keyBeta}, segTwo: {Key: "seg:{two}"},
 					segFlags: {Layout: valkeysegment.LayoutKeys, Key: flagPrefix},
 				},
-				Observer:         nil,
-				Atomic:           nil,
-				Logger:           nil,
-				Tracing:          tracing.Providers{},
-				Now:              nil,
-				Reconnects:       nil,
-				KeyPrefix:        "",
-				MaxIDBytes:       0,
-				BlockingPipeline: 0,
-				ConnWriteTimeout: 0,
-				ConnectTimeout:   0,
-				Retry:            false,
 			})
 
 			require.NoError(t, prov.Init(context.Background()))

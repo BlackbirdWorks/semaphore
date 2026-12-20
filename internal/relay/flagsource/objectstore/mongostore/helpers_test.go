@@ -16,8 +16,6 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/mongostore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
-	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
-	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/testhelpers/mongofake"
 )
 
@@ -57,22 +55,7 @@ func read(ctx context.Context, store *mongostore.Store, key, etag string) (objec
 func storeOn(t *testing.T, uri string, mod func(*mongostore.Config)) *mongostore.Store {
 	t.Helper()
 
-	cfg := &mongostore.Config{
-		URI:                 storekit.NewSecret(uri),
-		Database:            database,
-		Tracing:             tracing.Providers{},
-		Wait:                nil,
-		Logger:              nil,
-		Jitter:              nil,
-		DialContext:         nil,
-		Client:              nil,
-		CABundlePEM:         nil,
-		Timing:              deltaset.Config{},
-		RequestTimeout:      0,
-		MinTLSVersion:       0,
-		RequireAcknowledged: false,
-		InsecureSkipVerify:  false,
-	}
+	cfg := &mongostore.Config{URI: storekit.NewSecret(uri), Database: database}
 	if mod != nil {
 		mod(cfg)
 	}

@@ -70,35 +70,20 @@ func TestTLSConfig(t *testing.T) {
 	}{
 		{name: "no CA bundle", cfg: &bootstrap.StoreTLS{Enable: true, ServerName: "db"}, wantServerName: "db"},
 		{
-			name: "a CA bundle",
-			cfg:  &bootstrap.StoreTLS{Enable: true, CABundleFile: "/ca.pem"},
-			secrets: bootstrap.LoadOptions{
-				ReadFile:           read,
-				LookupEnv:          nil,
-				AllowInlineSecrets: false,
-				SkipRelayChecks:    false,
-			}, wantRoots: true,
+			name:    "a CA bundle",
+			cfg:     &bootstrap.StoreTLS{Enable: true, CABundleFile: "/ca.pem"},
+			secrets: bootstrap.LoadOptions{ReadFile: read}, wantRoots: true,
 		},
 		{
-			name: "a CA bundle that cannot be read",
-			cfg:  &bootstrap.StoreTLS{Enable: true, CABundleFile: "/nowhere"},
-			secrets: bootstrap.LoadOptions{
-				ReadFile:           read,
-				LookupEnv:          nil,
-				AllowInlineSecrets: false,
-				SkipRelayChecks:    false,
-			},
+			name:        "a CA bundle that cannot be read",
+			cfg:         &bootstrap.StoreTLS{Enable: true, CABundleFile: "/nowhere"},
+			secrets:     bootstrap.LoadOptions{ReadFile: read},
 			wantErrText: "no such file",
 		},
 		{
-			name: "a CA bundle that is not PEM",
-			cfg:  &bootstrap.StoreTLS{Enable: true, CABundleFile: "/notpem"},
-			secrets: bootstrap.LoadOptions{
-				ReadFile:           read,
-				LookupEnv:          nil,
-				AllowInlineSecrets: false,
-				SkipRelayChecks:    false,
-			},
+			name:      "a CA bundle that is not PEM",
+			cfg:       &bootstrap.StoreTLS{Enable: true, CABundleFile: "/notpem"},
+			secrets:   bootstrap.LoadOptions{ReadFile: read},
 			wantErrIs: dialkit.ErrNoCertificate,
 		},
 		{

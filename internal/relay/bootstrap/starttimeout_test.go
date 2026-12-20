@@ -46,12 +46,7 @@ func TestConfig_StartTimeout(t *testing.T) {
 		t.Run(tcase.name, func(t *testing.T) {
 			t.Parallel()
 
-			cfg, err := bootstrap.Parse([]byte(tcase.doc), nil, bootstrap.LoadOptions{
-				LookupEnv:          nil,
-				ReadFile:           nil,
-				AllowInlineSecrets: false,
-				SkipRelayChecks:    false,
-			})
+			cfg, err := bootstrap.Parse([]byte(tcase.doc), nil, bootstrap.LoadOptions{})
 			if tcase.wantErr == nil {
 				require.NoError(t, err)
 				assert.Equal(t, tcase.want, time.Duration(*cfg.StartTimeout))

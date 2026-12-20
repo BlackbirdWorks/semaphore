@@ -94,12 +94,7 @@ func TestE2E_NoMemberIDAndNoPasswordInAnyOutput(t *testing.T) {
 			"timeouts: {connect: 500ms}}\n",
 		extra: resolverSection + "observability:\n  logging: {level: debug}\n" +
 			"  metrics: {enabled: true, perSegmentLabels: true}\n",
-		cold: true, secrets: bootstrap.LoadOptions{
-			ReadFile:           os.ReadFile,
-			LookupEnv:          nil,
-			AllowInlineSecrets: false,
-			SkipRelayChecks:    false,
-		},
+		cold: true, secrets: bootstrap.LoadOptions{ReadFile: os.ReadFile},
 		logger: slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 	})
 	rig.flags[dynFlagsObject] = []byte(canaryFlagsYAML)
