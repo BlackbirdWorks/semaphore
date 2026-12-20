@@ -78,11 +78,8 @@ func (f *FlagSet) encodeConfigMember(key string, flag *flagdef.InternalFlag) ([]
 
 	names, requires := f.SegmentUse(key)
 
-	switch wide := f.WideNumberRefusal(key); {
-	case len(names) > 0:
-		shown = flag.ServedRefused(f.SegmentKind(key))
-	case wide != "":
-		shown = flag.ServedRefusedFor(wide)
+	if form := f.inProcessFormOf(key); form.active() {
+		shown = form.served(flag)
 	}
 
 	keyJSON, err := jsonv2.Marshal(key, jsonkit.Wire())

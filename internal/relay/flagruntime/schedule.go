@@ -196,11 +196,11 @@ func (e *Engine) datedDiff(set *FlagSet, from, now time.Time) (notifier.DiffCach
 			}
 		}
 
-		stored, refusal := set.storedRefused(key), set.inProcessRefusal(key)
+		stored, form := set.storedRefused(key), set.inProcessFormOf(key)
 
 		diff.Updated[key] = notifier.DiffUpdated{
-			Before: timedFlag{Flag: before, at: from, stored: stored, refusal: refusal},
-			After:  timedFlag{Flag: after, at: now, stored: stored, refusal: refusal},
+			Before: timedFlag{Flag: before, at: from, stored: stored, form: form},
+			After:  timedFlag{Flag: after, at: now, stored: stored, form: form},
 		}
 	}
 
@@ -291,7 +291,7 @@ func (e *Engine) servedBefore(diff *notifier.DiffCache, old *FlagSet, from time.
 		}
 
 		update.Before = timedFlag{
-			Flag: served, at: from, stored: old.storedRefused(key), refusal: old.inProcessRefusal(key),
+			Flag: served, at: from, stored: old.storedRefused(key), form: old.inProcessFormOf(key),
 		}
 		diff.Updated[key] = update
 	}
@@ -309,8 +309,8 @@ type timedFlag struct {
 	// as it is served at the date (a step may set its version, metadata or tracking of events, which that route does not
 	// show).
 	stored *flagdef.InternalFlag
-	// refusal is the reason of the refused form of the flag (see [reevaluated]).
-	refusal string
+	// form is what the configuration route serves for the flag (see [reevaluated]).
+	form inProcessForm
 }
 
 // InProcessForm is the flag in its refused form when the configuration route refuses it (see
@@ -320,7 +320,7 @@ func (t timedFlag) InProcessForm() (*flagdef.InternalFlag, bool) {
 		return nil, false
 	}
 
-	return t.stored.ServedRefusedFor(t.refusal), true
+	return t.form.served(t.stored), true
 }
 
 // Internal returns the flag itself, so that a notifier reads it.
@@ -343,7 +343,7 @@ func (t timedFlag) MarshalJSON() ([]byte, error) {
 // storedRefused returns the flag as the set stores it when the configuration route refuses it (see
 // [FlagSet.inProcessRefusal]), nil when it does not.
 func (f *FlagSet) storedRefused(key string) *flagdef.InternalFlag {
-	if f.inProcessRefusal(key) == "" {
+	if !f.inProcessFormOf(key).active() {
 		return nil
 	}
 

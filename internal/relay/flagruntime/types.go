@@ -298,22 +298,40 @@ func (f *FlagSet) WideNumberRefusal(flagKey string) string {
 	return f.uses[flagKey].wide
 }
 
+// InProcess returns what the configuration route serves an in-process client for a flag that uses segments: the flag
+// with the members of its segments written in its rules (and the empty reason), or the reason that the flag is refused
+// (and nil). Both are empty for a flag that uses no segment.
+func (f *FlagSet) InProcess(flagKey string) (*flagdef.InternalFlag, string) {
+	if f == nil {
+		return nil, ""
+	}
+
+	use := f.uses[flagKey]
+	if len(use.names) == 0 {
+		return nil, ""
+	}
+
+	if refusal := f.inProcessRefusal(flagKey); refusal != "" {
+		return nil, refusal
+	}
+
+	return use.inlined, ""
+}
+
 // inProcessRefusal is the reason that the configuration route refuses the flag to in-process clients, empty for a flag
 // it serves as it is: the reason of the kind of segments the flag uses, else the number outside the 32-bit range. The
 // configuration body, its tag and the change notice all follow it.
 func (f *FlagSet) inProcessRefusal(flagKey string) string {
-	if f.usesSegments(flagKey) {
-		return f.SegmentKind(flagKey).Refusal()
+	if f == nil {
+		return ""
 	}
 
-	return f.WideNumberRefusal(flagKey)
-}
+	use := f.uses[flagKey]
+	if len(use.names) > 0 && use.inlined == nil {
+		return use.refusal
+	}
 
-// usesSegments tells whether the rules of the flag name a segment.
-func (f *FlagSet) usesSegments(flagKey string) bool {
-	names, _ := f.SegmentUse(flagKey)
-
-	return len(names) > 0
+	return use.wide
 }
 
 // inProcessRefusedCount is the number of flags of the flag set whose rules use segments or that hold an integer
@@ -326,7 +344,7 @@ func (f *FlagSet) inProcessRefusedCount() int {
 	count := 0
 
 	for _, use := range f.uses {
-		if len(use.names) > 0 || use.wide != "" {
+		if len(use.names) > 0 && use.inlined == nil || use.wide != "" {
 			count++
 		}
 	}
@@ -342,4 +360,42 @@ func (f *FlagSet) usesDynamicSegment(flagKey string) bool {
 	}
 
 	return f.uses[flagKey].dynamic
+}
+
+// inProcessForm is what the configuration route serves an in-process client for a flag: the refused form for the
+// reason, else the flag with the members of its segments written in its rules, else the flag as it is (neither set).
+type inProcessForm struct {
+	inlined *flagdef.InternalFlag
+	refusal string
+}
+
+// inProcessFormOf is the form of the flag in the flag set.
+func (f *FlagSet) inProcessFormOf(flagKey string) inProcessForm {
+	if f == nil {
+		return inProcessForm{}
+	}
+
+	refusal := f.inProcessRefusal(flagKey)
+	if refusal != "" {
+		return inProcessForm{refusal: refusal}
+	}
+
+	use := f.uses[flagKey]
+	if len(use.names) > 0 {
+		return inProcessForm{inlined: use.inlined}
+	}
+
+	return inProcessForm{}
+}
+
+// active tells whether the flag is served in another form than the one the flag set stores.
+func (p inProcessForm) active() bool { return p.refusal != "" || p.inlined != nil }
+
+// served is the flag in the form, the stored flag being the flag as the flag set stores it.
+func (p inProcessForm) served(stored *flagdef.InternalFlag) *flagdef.InternalFlag {
+	if p.refusal != "" {
+		return stored.ServedRefusedFor(p.refusal)
+	}
+
+	return p.inlined.WithDefaultTracking()
 }

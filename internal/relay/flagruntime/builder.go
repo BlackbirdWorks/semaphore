@@ -89,7 +89,18 @@ type BuilderOptions struct {
 	// that the caller hands over with an object is checked with the limit it was read with: hand trees read with the
 	// same limit.
 	MaxSteps int
+	// MaxInlinedSegmentIDs and MaxInlinedSegmentBytes bound a segment that the configuration answer writes into the rules
+	// of a flag for an in-process client: the most ids, and the most bytes of ids. A segment above either is not inlined
+	// and its flags are refused. Zero means [DefaultMaxInlinedSegmentIDs] and [DefaultMaxInlinedSegmentBytes].
+	MaxInlinedSegmentIDs, MaxInlinedSegmentBytes int
 }
+
+const (
+	// DefaultMaxInlinedSegmentIDs is the default most ids of a segment that is written into the rules of a flag.
+	DefaultMaxInlinedSegmentIDs = 1000
+	// DefaultMaxInlinedSegmentBytes is the default most bytes of the ids of a segment that is written into the rules.
+	DefaultMaxInlinedSegmentBytes = 64 << 10
+)
 
 // DefaultWithdrawnCap is the default size of the list of withdrawn flag sets in the status.
 const DefaultWithdrawnCap = 256
@@ -108,6 +119,14 @@ type Builder struct {
 
 // NewBuilder returns a Builder that validates flags with svc, which the caller owns.
 func NewBuilder(svc *flagdef.Service, opts BuilderOptions) *Builder {
+	if opts.MaxInlinedSegmentIDs <= 0 {
+		opts.MaxInlinedSegmentIDs = DefaultMaxInlinedSegmentIDs
+	}
+
+	if opts.MaxInlinedSegmentBytes <= 0 {
+		opts.MaxInlinedSegmentBytes = DefaultMaxInlinedSegmentBytes
+	}
+
 	if opts.WithdrawnCap <= 0 {
 		opts.WithdrawnCap = DefaultWithdrawnCap
 	}

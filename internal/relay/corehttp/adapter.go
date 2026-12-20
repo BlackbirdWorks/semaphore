@@ -498,6 +498,11 @@ func (v *view) FlagSegments(flagKey string) ([]string, bool) {
 	return v.set.SegmentUse(flagKey)
 }
 
+// FlagInProcess returns what an in-process provider is served for a flag that uses segments.
+func (v *view) FlagInProcess(flagKey string) (*flagdef.InternalFlag, string) {
+	return v.set.InProcess(flagKey)
+}
+
 // FlagSegmentKind returns the kind of the segments that the rules of a flag use.
 func (v *view) FlagSegmentKind(flagKey string) flagdef.SegmentKind {
 	return v.set.SegmentKind(flagKey)

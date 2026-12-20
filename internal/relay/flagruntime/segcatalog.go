@@ -22,6 +22,9 @@ type SetSegments struct {
 	// a definition and no provider yet, so it answers by its failure policy and the evaluation reports
 	// NOT_CONFIGURED.
 	Catalog *segment.Catalog
+	// members are the member sets of the static segments, shared with the segments objects that hold them: what a flag
+	// that uses only static segments is written with for an in-process client.
+	members map[string]*segment.MemberSet
 	// View binds the served dynamic definitions of the catalog to the providers of the process, nil when none is
 	// served. It is built with the catalog and carried over with it.
 	View *segmentruntime.View
@@ -192,7 +195,7 @@ func (st *stage) setSegments(spec *setSpec) ([]*segState, *SetSegments, []Proble
 		return inputs, nil, problems
 	}
 
-	out.Catalog, out.View = catalog, view
+	out.Catalog, out.View, out.members = catalog, view, sets
 
 	return inputs, out, problems
 }
@@ -289,7 +292,12 @@ type segUse struct {
 	// wide is the reason that the flag holds an integer outside the 32-bit range (see
 	// [flagdef.InternalFlag.WideNumberRefusal]), empty for a flag that does not. It is made once, when the flag set is
 	// built; a flag that uses no segment and holds no such number has no entry.
-	wide       string
+	wide string
+	// inlined is the flag with the members of its segments written in its rules, for an in-process client: set when
+	// every segment it uses is static and within the bounds. refusal is the reason of the refused form of a flag that
+	// uses segments and is not inlined.
+	inlined    *flagdef.InternalFlag
+	refusal    string
 	names      []string
 	missing    []string
 	dynamic    bool
@@ -297,34 +305,48 @@ type segUse struct {
 	kind       flagdef.SegmentKind
 }
 
+// classify sets what the segments of the use are: dynamic, of which kind, and the names that cannot be resolved.
+func (use *segUse) classify(segments *SetSegments) {
+	for _, name := range use.names {
+		if segments == nil || segments.Catalog == nil {
+			use.unresolved = true
+			use.missing = append(use.missing, name)
+
+			continue
+		}
+
+		def, ok := segments.Catalog.Lookup(name)
+
+		switch {
+		case !ok:
+			use.unresolved = true
+			use.missing = append(use.missing, name)
+		case def.Dynamic:
+			use.dynamic = true
+			use.kind = max(use.kind, dynamicKind(def.Mode))
+		}
+	}
+}
+
 // flagUses is, for each flag that uses segments, the segments it uses. A client cannot hold the answer of a flag that
 // uses a dynamic segment (its members live in a store), nor of one that uses a name that the flag set cannot resolve.
 // Flags that use no segment have none.
 func flagUses(
-	refs map[string][]string, segments *SetSegments, flags map[string]*flagdef.InternalFlag,
+	refs map[string][]string, segments *SetSegments, flags map[string]*flagdef.InternalFlag, limits inlineLimits,
 ) map[string]segUse {
 	uses := make(map[string]segUse, len(refs))
 
 	for flag, names := range refs {
 		use := segUse{names: names}
+		use.classify(segments)
+		use.refusal = use.kind.Refusal()
 
-		for _, name := range names {
-			if segments == nil || segments.Catalog == nil {
-				use.unresolved = true
-				use.missing = append(use.missing, name)
-
-				continue
-			}
-
-			def, ok := segments.Catalog.Lookup(name)
-
-			switch {
-			case !ok:
-				use.unresolved = true
-				use.missing = append(use.missing, name)
-			case def.Dynamic:
-				use.dynamic = true
-				use.kind = max(use.kind, dynamicKind(def.Mode))
+		if !use.dynamic && !use.unresolved {
+			inlined, reason := inlineFlag(flags[flag], segments, limits)
+			if inlined != nil {
+				use.inlined = inlined
+			} else {
+				use.refusal = reason
 			}
 		}
 
@@ -333,6 +355,10 @@ func flagUses(
 
 	// the numbers a 32-bit client reads wrongly: the full walk of each flag is made here, once per build
 	for key, flag := range flags {
+		if inlined := uses[key].inlined; inlined != nil {
+			flag = inlined
+		}
+
 		if reason := flag.WideNumberRefusal(); reason != "" {
 			use := uses[key]
 			use.wide = reason
@@ -500,4 +526,59 @@ func dynamicTerms(
 	}
 
 	return out
+}
+
+// inlineLimits are the bounds of a segment that is written into the rules of a flag.
+type inlineLimits struct {
+	ids, bytes int
+}
+
+// inlineFlag is the flag with the members of its static segments written in its rules (see
+// [flagdef.InternalFlag.InlineSegments]), or the reason that it cannot be. A segment is written when it has at most
+// limits.ids members and its members take at most limits.bytes: the reason says which bound the segment is above, with
+// the numbers, and never names a member.
+func inlineFlag(
+	flag *flagdef.InternalFlag, segments *SetSegments, limits inlineLimits,
+) (*flagdef.InternalFlag, string) {
+	if flag == nil || segments == nil {
+		return nil, ""
+	}
+
+	inlined, err := flag.InlineSegments(func(name string) ([]string, error) {
+		set, ok := segments.members[name]
+		if !ok {
+			return nil, fmt.Errorf("%w: the segment has no members in the relay", flagdef.ErrNotInlinable)
+		}
+
+		if set.Len() > limits.ids {
+			return nil, fmt.Errorf(
+				"%w: a segment has %d ids, the bound is %d", flagdef.ErrNotInlinable, set.Len(), limits.ids,
+			)
+		}
+
+		ids := slices.Sorted(set.All())
+
+		size := 0
+		for _, id := range ids {
+			size += len(id)
+		}
+
+		if size > limits.bytes {
+			return nil, fmt.Errorf(
+				"%w: a segment has %d bytes of ids, the bound is %d", flagdef.ErrNotInlinable, size, limits.bytes,
+			)
+		}
+
+		return ids, nil
+	})
+	if err != nil {
+		return nil, flagdef.InlineRefusalPrefix + err.Error() + "; evaluate it on the relay"
+	}
+
+	return inlined, ""
+}
+
+// inlineLimits are the bounds of the builder.
+func (st *stage) inlineLimits() inlineLimits {
+	return inlineLimits{ids: st.b.opts.MaxInlinedSegmentIDs, bytes: st.b.opts.MaxInlinedSegmentBytes}
 }

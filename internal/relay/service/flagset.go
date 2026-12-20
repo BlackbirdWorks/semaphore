@@ -107,6 +107,9 @@ type SegmentUser interface {
 	// FlagSegmentKind is the kind of the segments that the rules of the flag use (the one that needs the most from the
 	// server when it uses several: lookup, then snapshot), which decides the reason that an in-process provider reads.
 	FlagSegmentKind(flagKey string) flagdef.SegmentKind
+	// FlagInProcess is what an in-process provider is served for a flag that uses segments: the flag with the members
+	// of its segments written in its rules (and an empty reason), or the reason that it is refused (and nil).
+	FlagInProcess(flagKey string) (inlined *flagdef.InternalFlag, refusal string)
 }
 
 // ConfigVersioned is a [FlagSet] that knows which configuration it serves: the OFREP bulk evaluation compares it with

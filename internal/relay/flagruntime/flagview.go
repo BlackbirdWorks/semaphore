@@ -301,6 +301,10 @@ const configTagScheme = "config-v2"
 // served form of a flag needs its own marker here or a new scheme above.
 const configRefusedForm = "in-process-refused-v3"
 
+// configInlinedForm marks, in the tag, a flag that the configuration answer serves with the members of its segments
+// written in its rules.
+const configInlinedForm = "in-process-inlined-v1"
+
 // mixConfigFlag mixes a flag of the configuration answer into the hash; a key the flag set does not hold is not in the
 // answer, so it adds nothing.
 func (f *FlagSet) mixConfigFlag(sum uint64, memo *changeMemo, key string) uint64 {
@@ -318,11 +322,19 @@ func (f *FlagSet) mixConfigFlag(sum uint64, memo *changeMemo, key string) uint64
 		sum = mixString(mixString(sum, configRefusedForm), use.wide)
 	}
 
-	if len(use.names) > 0 {
+	if use.inlined != nil {
+		// the body shows the flag with the members of its segments in its rules: it follows them (the signature of the
+		// flag holds their hashes)
+		sum = mixUint(mixString(sum, configInlinedForm), f.flagSigs[key])
+	} else if len(use.names) > 0 {
 		// the body shows such a flag in its refused form (see [flagdef.InternalFlag.RefusedInProcess]), not the
 		// plain one that the hash above stands for: a tag made before the refusal existed must not match
 		// the kind of the segments picks the reason text of that form: a change of kind changes the body
 		sum = mixUint(mixString(sum, configRefusedForm), uint64(use.kind))
+
+		if use.refusal != use.kind.Refusal() {
+			sum = mixString(sum, use.refusal) // a segment above a bound: the reason says which and by how much
+		}
 	}
 
 	for _, name := range use.names {

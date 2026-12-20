@@ -62,6 +62,7 @@ func noticeSteppedFlag(key, value, rule string) string {
 		"      metadata: {origin: stepped}\n      trackEvents: false\n"
 }
 
+// The segment holds a member with a quote, which cannot be written into a rule: its flags are refused, not inlined.
 // With server.inProcessEvaluation on, the websocket change notice carries the flags as the configuration route serves
 // them: a flag whose rules name a segment in its refused form on both sides, no rule text and no segment name in the
 // frame, and the other flags with their full body. A flag that gains or loses a segment rule is updated, with the
@@ -139,7 +140,9 @@ func TestE2E_WebsocketNoticeRefusesSegmentFlags(t *testing.T) {
 			})
 			rig.flags[compatFlagsObject] = []byte(tt.before)
 			rig.segments = map[string][]byte{
-				compatSegObject: []byte(segHeaderYAML + "  - name: " + noticeSegment + "\n    members: [alice]\n"),
+				compatSegObject: []byte(
+					segHeaderYAML + "  - name: " + noticeSegment + "\n    members: [alice, 'say \"hi\"']\n",
+				),
 			}
 			rig.sets = []flagspec.FlagSet{{
 				Name: setName, Sources: []string{compatFlagsObject}, SegmentSources: []string{compatSegObject},

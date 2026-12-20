@@ -1,0 +1,196 @@
+package flagdef_test
+
+import (
+	"fmt"
+	"slices"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
+	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	"github.com/blackbirdworks/semaphore/modules/core/segment"
+)
+
+// inlineMembers are the segments of the equality rows.
+const (
+	inlUID      = "uid"
+	inlContact  = "contact"
+	inlPlatinum = "platinum"
+	inlRobert   = "robert"
+)
+
+func inlineMembers() map[string][]string {
+	return map[string][]string{
+		"beta":   {keyAlice, inlRobert, "say hi", "ünï ☃", "a]b, c", "O'Neil", "or", "in", "42", "007", "-5", "x]", ""},
+		"nobody": {},
+		segOther: {keyCarol, keyAlice},
+	}
+}
+
+func inlineCatalog(t *testing.T) *segment.Catalog {
+	t.Helper()
+
+	sets := map[string]*segment.MemberSet{}
+	defs := make([]segment.Definition, 0, len(inlineMembers()))
+
+	for name, ids := range inlineMembers() {
+		sets[name] = segment.NewMemberSet(ids)
+		defs = append(defs, segment.Definition{Name: name})
+	}
+
+	catalog, err := segment.NewCatalogWithSets(sets, defs...)
+	require.NoError(t, err)
+
+	return catalog
+}
+
+func lookupInline(name string) ([]string, error) {
+	ids, ok := inlineMembers()[name]
+	if !ok {
+		return nil, fmt.Errorf("%w: %s", flagdef.ErrNotInlinable, name)
+	}
+
+	return slices.Sorted(slices.Values(ids)), nil
+}
+
+// The inlined flag, evaluated by the evaluator that has no segment function, answers as the relay answers the flag
+// with the segments.
+func TestInternalFlag_InlineSegments_EqualsTheRelayAnswer(t *testing.T) {
+	t.Parallel()
+
+	queries := map[string]string{
+		"member":         `targetingKey in segment("beta")`,
+		"negated":        `not (targetingKey in segment("beta"))`,
+		"or":             `plan eq "platinum" or targetingKey in segment("beta")`,
+		"and not two":    `targetingKey in segment("beta") and not (contact in segment("other"))`,
+		"or not":         `not (targetingKey in segment("other")) or contact in segment("beta")`,
+		"nobody":         `targetingKey in segment("nobody")`,
+		"not empty":      `not (targetingKey in segment("nobody"))`,
+		"attribute":      `uid in segment("beta")`,
+		"not attribute":  `not (uid in segment("beta"))`,
+		"nested path":    `user.id in segment("beta")`,
+		"nested group":   `(plan eq "platinum" and (uid in segment("beta") or uid in segment("other"))) or not (uid pr)`,
+		"unicode before": `note eq "ünï ☃ ñandú" or targetingKey in segment("beta")`,
+		"spaced":         "targetingKey   in  segment( \"beta\" )",
+		"mixed in group": `not (plan eq "platinum" and not (targetingKey in segment("beta")))`,
+	}
+
+	keys := []string{
+		keyAlice, inlRobert, "mallory", "say hi", "ünï ☃", "a]b, c", "O'Neil", `say "hi"`, `back\slash`, "or", "in",
+		"x]",
+		"42", "007", "-5", "Alice",
+	}
+	extras := []map[string]any{
+		nil,
+		{planAttr: inlPlatinum},
+		{inlUID: int64(42)}, {inlUID: float64(42)}, {inlUID: "42"}, {inlUID: 42.0}, {inlUID: 42.5},
+		{inlUID: int64(-5)}, {inlUID: "007"}, {inlUID: int64(7)},
+		{inlUID: keyAlice}, {inlUID: ""}, {inlUID: true}, {inlUID: keyCarol, inlContact: keyCarol},
+		{inlContact: keyAlice}, {inlContact: inlRobert, planAttr: inlPlatinum},
+		{ownedUserKey: map[string]any{"id": inlRobert}},
+		{ownedUserKey: map[string]any{"id": float64(42)}}, {ownedUserKey: map[string]any{}},
+	}
+
+	rows := 0
+
+	for name, query := range queries {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			svc := flagdef.NewService()
+			original := onOffFlag(queryRule("r", query))
+			require.NoError(t, original.IsValid(svc))
+
+			inlined, err := original.InlineSegments(lookupInline)
+			require.NoError(t, err)
+			require.NoError(t, inlined.IsValid(svc))
+			assert.Empty(t, inlined.SegmentNames(svc), "no segment term is left")
+			assert.NotEqual(t, *original.GetRules()[0].Query, *inlined.GetRules()[0].Query)
+
+			catalog := inlineCatalog(t)
+
+			for _, key := range keys {
+				for _, extra := range extras {
+					builder := ffcontext.NewEvaluationContextBuilder(key)
+					for attr, value := range extra {
+						builder.AddCustom(attr, value)
+					}
+
+					evalCtx := builder.Build()
+
+					_, want := original.Value("f", evalCtx, flagdef.Context{Service: svc, SegmentCatalog: catalog})
+					_, got := inlined.Value("f", evalCtx, flagdef.Context{Service: svc})
+
+					assert.Equal(t, want.Variant, got.Variant, "key %q attributes %v", key, extra)
+				}
+			}
+		})
+
+		rows += len(keys) * len(extras)
+	}
+
+	assert.Positive(t, rows)
+	t.Logf("equality rows: %d", rows)
+}
+
+// The rewrite goes through the query tree: text that looks like a segment call, in a string, stays as it is.
+func TestInternalFlag_InlineSegments_LeavesStringsAlone(t *testing.T) {
+	t.Parallel()
+
+	svc := flagdef.NewService()
+	flag := onOffFlag(queryRule("r", `note eq "segment(\"beta\")" or targetingKey in segment("nobody")`))
+	require.NoError(t, flag.IsValid(svc))
+
+	inlined, err := flag.InlineSegments(lookupInline)
+	require.NoError(t, err)
+	assert.Contains(t, *inlined.GetRules()[0].Query, `note eq "segment(\"beta\")"`)
+	assert.Contains(t, *flag.GetRules()[0].Query, `segment("nobody")`, "the flag it is called on is not changed")
+}
+
+func TestInternalFlag_InlineSegments_Refuses(t *testing.T) {
+	t.Parallel()
+
+	tests := map[string]struct {
+		flag    *flagdef.InternalFlag
+		lookup  flagdef.MemberLookup
+		wantErr error
+	}{
+		"json logic": {
+			flag:    onOffFlag(queryRule("r", `{"inSegment": [{"var": "targetingKey"}, "beta"]}`)),
+			lookup:  lookupInline,
+			wantErr: flagdef.ErrNotInlinable,
+		},
+		"lookup says no": {
+			flag:    onOffFlag(queryRule("r", `targetingKey in segment("beta")`)),
+			lookup:  func(string) ([]string, error) { return nil, fmt.Errorf("big: %w", flagdef.ErrNotInlinable) },
+			wantErr: flagdef.ErrNotInlinable,
+		},
+		"quote": {
+			flag:    onOffFlag(queryRule("r", `targetingKey in segment("beta")`)),
+			lookup:  func(string) ([]string, error) { return []string{`say "hi"`}, nil },
+			wantErr: flagdef.ErrNotInlinable,
+		},
+		"backslash": {
+			flag:    onOffFlag(queryRule("r", `targetingKey in segment("beta")`)),
+			lookup:  func(string) ([]string, error) { return []string{`a\b`}, nil },
+			wantErr: flagdef.ErrNotInlinable,
+		},
+		"wide id": {
+			flag:    onOffFlag(queryRule("r", `targetingKey in segment("beta")`)),
+			lookup:  func(string) ([]string, error) { return []string{"3000000000"}, nil },
+			wantErr: flagdef.ErrNotInlinable,
+		},
+	}
+
+	for name, tt := range tests {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := tt.flag.InlineSegments(tt.lookup)
+			require.Error(t, err)
+			require.ErrorIs(t, err, tt.wantErr)
+		})
+	}
+}

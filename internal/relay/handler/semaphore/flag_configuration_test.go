@@ -458,6 +458,10 @@ func (s segmentSet) FlagSegments(flagKey string) ([]string, bool) {
 
 func (s segmentSet) FlagSegmentKind(flagKey string) flagdef.SegmentKind { return s.use[flagKey].kind }
 
+func (s segmentSet) FlagInProcess(flagKey string) (*flagdef.InternalFlag, string) {
+	return nil, s.use[flagKey].kind.Refusal()
+}
+
 // The flag configuration lists, for a flag whose rules use segments, the names of the segments and whether the flag
 // needs the server to be evaluated (a dynamic segment); a flag that uses none has neither field. The names of the
 // segments are all that is listed.
