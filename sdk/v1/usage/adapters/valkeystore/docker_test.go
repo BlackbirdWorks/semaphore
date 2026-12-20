@@ -121,10 +121,10 @@ func roundTrip(t *testing.T, srv *segmenttest.Server) {
 	t.Cleanup(func() { assert.NoError(t, exp.Close()) })
 
 	require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{
-		rec(realSet, "checkout", 5, day(nowDay-1, 9)),
-		rec(realSet, "checkout", 7, day(nowDay-1, 10)),
-		rec(realSet, "legacy", 3, day(nowDay-1, 9)),
-		rec("other", "beta", 100, day(nowDay, 2)),
+		rec(realSet, "checkout", 5, yesterday(9)),
+		rec(realSet, "checkout", 7, yesterday(10)),
+		rec(realSet, "legacy", 3, yesterday(9)),
+		rec("other", "beta", 100, today(2)),
 	}))
 
 	client, err := valkey.NewClient(srv.ValkeyOption())
@@ -136,7 +136,7 @@ func roundTrip(t *testing.T, srv *segmenttest.Server) {
 
 	reader := usage.New(backend, usage.WithClock(now))
 
-	totals, err := reader.FlagsFrom(t.Context(), day(nowDay-1, 0),
+	totals, err := reader.FlagsFrom(t.Context(), yesterday(0),
 		usage.FlagSet{Name: realSet}, usage.Flag{FlagSet: "other", Key: "beta"})
 	require.NoError(t, err)
 	require.Len(t, totals, 3)
@@ -146,7 +146,7 @@ func roundTrip(t *testing.T, srv *segmenttest.Server) {
 	last, err := reader.LastUsed(t.Context(),
 		usage.Flag{FlagSet: realSet, Key: "checkout"}, usage.Flag{FlagSet: realSet, Key: realGhost})
 	require.NoError(t, err)
-	assert.Equal(t, day(nowDay-1, 10), last[0].At)
+	assert.Equal(t, yesterday(10), last[0].At)
 	assert.False(t, last[1].Seen)
 
 	never, err := reader.NeverUsed(t.Context(),
@@ -154,7 +154,12 @@ func roundTrip(t *testing.T, srv *segmenttest.Server) {
 	require.NoError(t, err)
 	assert.Equal(t, []usage.Flag{{FlagSet: realSet, Key: realGhost}}, never)
 
-	page, err := reader.UnusedSince(t.Context(), usage.FlagSet{Name: realSet}, day(nowDay, 0), usage.Page{})
+	page, err := reader.UnusedSince(t.Context(), usage.FlagSet{Name: realSet}, today(0), usage.Page{})
 	require.NoError(t, err)
 	assert.Len(t, page.Flags, 2)
+}
+
+// today is the instant at the given hour of the day of now, in UTC.
+func today(hour int) time.Time {
+	return now().Truncate(24 * time.Hour).Add(time.Duration(hour) * time.Hour)
 }

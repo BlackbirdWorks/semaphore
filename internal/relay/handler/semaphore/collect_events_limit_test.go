@@ -24,6 +24,9 @@ const (
 	publicKey = "pub"
 	// invalidInput is the start of the message of a body that does not decode.
 	invalidInput = "collectEvalData: invalid input data"
+	// debugPrefix is the start of the whole text of a body that does not decode, before the text of the decoder.
+	debugPrefix = "binding the evaluation data: code=400, message=collectEvalData: invalid input data, " +
+		"err=code=400, message=Bad Request, err="
 	// tooManyPrefix is the start of the message of a request over the limit.
 	tooManyPrefix = "collectEvalData: too many events in the request: the limit is "
 	// tinyEvents is the number of events of a body made to be much larger than any limit of the rows.
@@ -50,6 +53,9 @@ type collectLimitRow struct {
 	name        string
 	body        string
 	wantMessage string
+	// wantDebug is the whole text of the error that the response carries at the debug level, with the text of the
+	// decoder (empty: not checked).
+	wantDebug string
 	// wantResult is what the collector answered and handed to the flag sets of a recorded row, whatever the flag set
 	// (see describeCollect).
 	wantResult   string
@@ -195,6 +201,30 @@ func TestCollectEvalData_Handle(t *testing.T) {
 			wantMessage: invalidInput,
 		},
 		{
+			// the decoder words a fault of the text itself, with its place: a wrapper of the callback error would put
+			// "cannot unmarshal into Go ..." before that text
+			name:        "a syntax fault in the events array keeps the text of the decoder",
+			maxEvents:   3,
+			body:        `{"events":[}`,
+			wantCode:    http.StatusBadRequest,
+			wantExact:   true,
+			wantMessage: invalidInput,
+			wantDebug: debugPrefix +
+				`jsontext: invalid character '}' at start of value within "/events/0" after offset 11`,
+		},
+		{
+			name:      "a syntax fault in an event keeps the text of the decoder",
+			maxEvents: 3, body: `{"events":[{"kind":}]}`, wantCode: http.StatusBadRequest, wantExact: true,
+			wantMessage: invalidInput, wantDebug: debugPrefix +
+				`jsontext: missing value after object name within "/events/0/kind" after offset 19`,
+		},
+		{
+			name:      "a syntax fault in the value of an event keeps the text of the decoder",
+			maxEvents: 3, body: `{"events":[{"kind":"feature","value":tru}]}`, wantCode: http.StatusBadRequest,
+			wantExact: true, wantMessage: invalidInput, wantDebug: debugPrefix +
+				`jsontext: invalid character '}' in literal true (expecting 'e') within "/events/0/value" after offset 40`,
+		},
+		{
 			name: "the public flag set takes the limit", maxEvents: 3, public: true,
 			body:         requestOf(limitEvent, limitPrivate, limitPrivate),
 			wantIngested: 1, wantAccepted: 1, wantDropped: 2,
@@ -250,6 +280,11 @@ func TestCollectEvalData_Handle(t *testing.T) {
 					assert.Equal(t, tt.wantMessage, message)
 				} else {
 					assert.True(t, strings.HasPrefix(message, tt.wantMessage), message)
+				}
+
+				if tt.wantDebug != "" {
+					debug := strings.ReplaceAll(helper.ErrorText(err, true), "json: unable to ", "json: cannot ")
+					assert.Equal(t, tt.wantDebug, debug)
 				}
 
 				return

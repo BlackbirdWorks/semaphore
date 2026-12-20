@@ -41,7 +41,7 @@ type fakeStore struct {
 	unstamped bool // a failed exec leaves the completed commands without the error, as a cluster client does
 }
 
-func (f *fakeStore) Pipeline() redis.Pipeliner { //nolint:ireturn // the Client interface returns it
+func (f *fakeStore) Pipeline() redis.Pipeliner { //nolint:ireturn // implements redissegment.Client
 	return &fakePipe{store: f}
 }
 

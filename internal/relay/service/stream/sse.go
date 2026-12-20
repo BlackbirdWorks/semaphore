@@ -16,6 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
+	"github.com/blackbirdworks/semaphore/pkgs/poller"
 )
 
 // SSEService is the service interface that handles SSE connections.
@@ -95,6 +96,8 @@ type SSEBroker struct {
 	resumeLine      logPace
 	closeOnce       sync.Once
 	muActiveStreams sync.Mutex
+	// heartbeatInterval is the period of the heartbeat; 0 means there is none.
+	heartbeatInterval time.Duration
 }
 
 // NewSSEBroker creates a new SSEService.
@@ -118,7 +121,8 @@ func NewSSEBroker(opts ...Option) *SSEBroker {
 		limiter:       cfg.limiter,
 	}
 	if interval := cfg.sseHeartbeatInterval; interval > 0 {
-		svc.heartbeats.Go(func() { svc.sendHeartbeats(interval) })
+		svc.heartbeatInterval = interval
+		svc.heartbeats.Go(svc.sendHeartbeats)
 	}
 
 	return svc
@@ -707,18 +711,23 @@ func (s *SSEBroker) trackStream(key streamKey, delta int) {
 
 // sendHeartbeats periodically sends an SSE comment on every stream with connected clients,
 // so that proxies and load balancers do not close the connections while no flag changes.
-func (s *SSEBroker) sendHeartbeats(interval time.Duration) {
-	// SSE heartbeat must fire at exactly interval and ends when s.done closes; pkgs/poller.Run adds jitter and
-	// failure backoff and ends only on a context.
-	ticker := time.NewTicker(interval) //nolint:forbidigo // reason in the comment above
-	defer ticker.Stop()
+func (s *SSEBroker) sendHeartbeats() {
+	// The heartbeat fires every interval (no jitter, no backoff, first one after an interval) and ends when Close
+	// closes s.done (the wake of the loop); a panicking heartbeat is logged and the loop goes on.
+	ticks, stopTicks := poller.NewTicker(s.heartbeatInterval)
+	defer stopTicks()
 
-	for {
+	ctx := logctx.With(context.Background(), s.log)
+
+	_ = poller.Run(ctx, &poller.Config{Ticks: ticks, Wake: s.done}, func(context.Context) error {
 		select {
 		case <-s.done:
-			return
-		case <-ticker.C:
-			s.hub.heartbeat()
+			return poller.ErrStop
+		default:
 		}
-	}
+
+		s.hub.heartbeat()
+
+		return nil
+	})
 }
