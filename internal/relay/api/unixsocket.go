@@ -118,7 +118,7 @@ func (l *socketListener) Close() error {
 
 	info, statErr := os.Lstat(l.path)
 	if statErr == nil && info.Mode().Type() == fs.ModeSocket && os.SameFile(l.placed, info) {
-		_ = os.Remove(l.path)
+		errlog.Warn(context.Background(), "Remove", os.Remove(l.path))
 	}
 
 	if closeErr != nil {

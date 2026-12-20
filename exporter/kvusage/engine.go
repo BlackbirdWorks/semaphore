@@ -12,6 +12,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/usagefold"
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/internal/usagekit/layout"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/cloudtimeout"
@@ -376,7 +377,7 @@ func (e *Engine) dialOne(call *dialCall, cfg *Config) (*clientConn, error) {
 	case call.err != nil:
 		return nil, call.err
 	case closed:
-		_ = client.Close()
+		errlog.Warn(context.Background(), "Close", client.Close())
 
 		return nil, cfg.ErrClosed
 	}

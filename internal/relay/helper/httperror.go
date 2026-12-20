@@ -10,6 +10,7 @@ import (
 
 	"github.com/danielgtaylor/huma/v2"
 
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/requestlog"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
@@ -224,12 +225,12 @@ func WriteError(w http.ResponseWriter, r *http.Request, err error, exposeError b
 	if r.Method == http.MethodHead {
 		w.WriteHeader(code)
 		// commit the response now: the router must not add a body of its own.
-		_ = http.NewResponseController(w).Flush()
+		errlog.Debug(context.Background(), "Flush", http.NewResponseController(w).Flush())
 
 		return
 	}
 
-	_ = WriteJSON(w, code, body)
+	errlog.Warn(context.Background(), "WriteJSON", WriteJSON(w, code, body))
 }
 
 // Handle makes a handler that returns the error to send a [http.Handler]: the error is sent as the response, and
@@ -288,7 +289,7 @@ func WriteRefusal(w http.ResponseWriter, r *http.Request, code int, body string)
 
 	if r.Method == http.MethodHead {
 		w.WriteHeader(code)
-		_ = http.NewResponseController(w).Flush()
+		errlog.Debug(context.Background(), "Flush", http.NewResponseController(w).Flush())
 
 		return
 	}

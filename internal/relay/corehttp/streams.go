@@ -188,7 +188,7 @@ func startSSE(out *Streams, cfg *StreamsConfig) {
 
 		config.Snapshot = change.Snapshot
 
-		_ = out.sse.BroadcastConfigChange(change.FlagSet, config)
+		errlog.Warn(context.Background(), "BroadcastConfigChange", out.sse.BroadcastConfigChange(change.FlagSet, config))
 	}, func(flagSet string) {
 		out.sse.DisconnectFlagSet(flagSet)
 	})

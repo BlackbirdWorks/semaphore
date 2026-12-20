@@ -26,6 +26,7 @@ import (
 	semconv "go.opentelemetry.io/otel/semconv/v1.26.0"
 	"go.opentelemetry.io/otel/trace/noop"
 
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
@@ -202,13 +203,13 @@ func ExportEnvironment(getenv func(string) string, cfg *Settings) {
 	}
 	// jaeger_remote is built here, any other sampler is the one the SDK builds from the variable
 	if cfg.Sampler != "" && cfg.Sampler != samplerJaegerRemote {
-		_ = os.Setenv(envSampler, cfg.Sampler)
+		errlog.Warn(context.Background(), "Setenv", os.Setenv(envSampler, cfg.Sampler))
 	}
 
 	if endpoint := bootstrapEndpoint(cfg); endpoint != "" {
-		_ = os.Setenv(envEndpoint, endpoint)
-		_ = os.Unsetenv(envTracesEndpoint)
-		_ = os.Unsetenv(envMetricsEndpoint)
+		errlog.Warn(context.Background(), "Setenv", os.Setenv(envEndpoint, endpoint))
+		errlog.Warn(context.Background(), "Unsetenv", os.Unsetenv(envTracesEndpoint))
+		errlog.Warn(context.Background(), "Unsetenv", os.Unsetenv(envMetricsEndpoint))
 	}
 }
 

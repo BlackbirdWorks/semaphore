@@ -113,7 +113,7 @@ func (OSFileSystem) OpenFile(root, key string) (File, error) {
 		return File{}, err
 	}
 
-	defer func() { _ = dir.Close() }()
+	defer func() { errlog.Warn(context.Background(), "Close", dir.Close()) }()
 
 	file, err := dir.OpenFile(FileKeyPath(key), openFlags, 0)
 	if err != nil {

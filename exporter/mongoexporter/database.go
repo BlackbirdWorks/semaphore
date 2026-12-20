@@ -6,6 +6,8 @@ import (
 
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
+
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 )
 
 // closeTimeout bounds the disconnect of the client.
@@ -61,7 +63,7 @@ func (d ClientDatabase) Close() {
 	ctx, cancel := context.WithTimeout(context.Background(), closeTimeout)
 	defer cancel()
 
-	_ = d.client.Disconnect(ctx)
+	errlog.Warn(ctx, "Disconnect", d.client.Disconnect(ctx))
 }
 
 // wrapped keeps the error of the driver for [errors.Is] and [errors.As] and adds nothing to it.

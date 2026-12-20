@@ -18,6 +18,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
@@ -732,7 +733,7 @@ func (s *Store) fetch(httpReq *http.Request, held string, limit int64) (objectst
 
 	defer func() {
 		httpclient.Drain(resp.Body)
-		_ = resp.Body.Close()
+		errlog.Warn(context.Background(), "Close", resp.Body.Close())
 	}()
 
 	return s.answer(resp, movedMark(httpReq, resp), held, conditional, limit)

@@ -175,7 +175,7 @@ func dial(
 		// the driver connects on the first command: one probe tells a store that cannot be reached from one that can
 		err = client.Ping(ctx, nil)
 		if err != nil && !serverReplied(err) {
-			_ = client.Disconnect(ctx)
+			errlog.Warn(ctx, "Disconnect", client.Disconnect(ctx))
 
 			return nil, fmt.Errorf("probe the mongodb segment store: %w", classify(ctx, err))
 		}

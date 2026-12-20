@@ -13,6 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
 	"github.com/blackbirdworks/semaphore/cmd/cli/segment"
 	"github.com/blackbirdworks/semaphore/cmd/cli/usage"
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 )
 
 type runOptions struct {
@@ -142,7 +143,7 @@ func handleParseError(err error, opts *runOptions) (int, error) {
 	if parseErr.Context.Selected() == nil {
 		prevStdout := parseErr.Context.Kong.Stdout
 		parseErr.Context.Kong.Stdout = opts.Stderr
-		_ = parseErr.Context.PrintUsage(false)
+		errlog.Warn(context.Background(), "PrintUsage", parseErr.Context.PrintUsage(false))
 		parseErr.Context.Kong.Stdout = prevStdout
 	}
 

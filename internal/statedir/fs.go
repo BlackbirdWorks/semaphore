@@ -1,6 +1,7 @@
 package statedir
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -12,6 +13,7 @@ import (
 	"sync"
 
 	"github.com/blackbirdworks/semaphore/internal/cachestate"
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
 )
 
@@ -347,7 +349,7 @@ func (r *osRoot) Lock() (func() error, bool, error) {
 
 		err = r.lockFile(file)
 		if err != nil {
-			_ = file.Close()
+			errlog.Warn(context.Background(), "Close", file.Close())
 
 			return nil, false, err
 		}
@@ -361,7 +363,7 @@ func (r *osRoot) Lock() (func() error, bool, error) {
 		// the opener that held this file before us removed it (it was refused): what we locked is not at the path
 		// any more, and a later opener would lock another file. Take the one that is there, and decide again
 		// whether this attempt made it.
-		_ = file.Close()
+		errlog.Warn(context.Background(), "Close", file.Close())
 	}
 
 	return nil, false, fmt.Errorf("%w: the lock file keeps being replaced", ErrLocked)
@@ -385,7 +387,7 @@ func (r *osRoot) ReadFile(name string, limit int64) ([]byte, error) {
 		return nil, fmt.Errorf("statedir: open %s: %w", name, err)
 	}
 
-	defer func() { _ = file.Close() }()
+	defer func() { errlog.Warn(context.Background(), "Close", file.Close()) }()
 
 	data, err := boundedio.Read(file, limit)
 	if err != nil {
@@ -441,7 +443,7 @@ func (r *osRoot) ReadDir(name string) ([]string, error) {
 		return nil, fmt.Errorf("statedir: open %s: %w", name, err)
 	}
 
-	defer func() { _ = dir.Close() }()
+	defer func() { errlog.Warn(context.Background(), "Close", dir.Close()) }()
 
 	names, err := dir.Readdirnames(-1)
 	if err != nil {
@@ -467,7 +469,7 @@ func (r *osRoot) SyncDir(name string) error {
 	}
 
 	err = r.flush(dir)
-	_ = dir.Close()
+	errlog.Warn(context.Background(), "Close", dir.Close())
 
 	if err != nil {
 		return fmt.Errorf("statedir: sync %s: %w", name, err)
@@ -567,7 +569,7 @@ func syncPath(name string) error {
 	}
 
 	err = flushDir(dir)
-	_ = dir.Close()
+	errlog.Warn(context.Background(), "Close", dir.Close())
 
 	return err
 }

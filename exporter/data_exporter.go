@@ -187,7 +187,7 @@ func (d *DataExporter[T]) Start() {
 	// the poller keeps the component attribute
 	loopCtx := logctx.With(context.Background(), d.logger)
 
-	_ = poller.Run(loopCtx, cfg, func(ctx context.Context) error {
+	errlog.Warn(loopCtx, "Run", poller.Run(loopCtx, cfg, func(ctx context.Context) error {
 		// a tick that was buffered before Stop must not start a flush after it
 		select {
 		case <-d.daemonChan:
@@ -199,7 +199,7 @@ func (d *DataExporter[T]) Start() {
 		d.Flush(ctx)
 
 		return nil
-	})
+	}))
 }
 
 // Stop stops the ticker, waits for the periodic worker (and the flush it has in flight) to end, then flushes the

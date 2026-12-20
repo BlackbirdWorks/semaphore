@@ -11,6 +11,7 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
@@ -103,7 +104,7 @@ func ReplyText(err error) string {
 }
 
 // Close implements [segmentadmin.Store].
-func (s *Store) Close() { _ = s.client.Close() }
+func (s *Store) Close() { errlog.Warn(context.Background(), "Close", s.client.Close()) }
 
 // Ping implements [segmentadmin.Store].
 func (s *Store) Ping(ctx context.Context) error {

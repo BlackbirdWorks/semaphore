@@ -5,6 +5,8 @@ import (
 	"errors"
 
 	"github.com/redis/go-redis/v9"
+
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 )
 
 // redisReader is the go-redis client of a reader store, with the Close that [DialWithin] needs and the one ping that
@@ -33,7 +35,7 @@ func newRedisReader(client redis.UniversalClient, err error) (redisReader, error
 }
 
 // Close closes the client; the error of a close is of no use to a caller that is done with the client.
-func (r redisReader) Close() { _ = r.client.Close() }
+func (r redisReader) Close() { errlog.Warn(context.Background(), "Close", r.client.Close()) }
 
 // ping asks the server for an answer within ctx. A client does not connect when it is made, so this is how an open
 // learns that the server is down.

@@ -14,6 +14,7 @@ import (
 
 	"github.com/gorilla/websocket"
 
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
@@ -593,7 +594,7 @@ func (w *WebsocketBroker) DisconnectRevoked(routes KeyRoutes) []func() {
 }
 
 func closeConn(conn WebsocketConnector) {
-	_ = conn.Close()
+	errlog.Debug(context.Background(), "Close", conn.Close())
 }
 
 // DisconnectAnonymous closes the connections without a key whose flag set is not keep. They are out of the list
@@ -618,7 +619,7 @@ func (w *WebsocketBroker) DisconnectAnonymous(keep string) {
 	for _, client := range revoked {
 		w.retire(client)
 
-		_ = client.conn.Close()
+		errlog.Debug(context.Background(), "Close", client.conn.Close())
 	}
 }
 
@@ -868,7 +869,7 @@ func (w *WebsocketBroker) enqueue(client *wsClient, entry *wsEntry) bool {
 // check and the schedule nobody serves the client, so it is closed here.
 func (w *WebsocketBroker) scheduleOrClose(client *wsClient, schedule bool) {
 	if schedule && !w.schedule(client) {
-		_ = client.conn.Close()
+		errlog.Debug(context.Background(), "Close", client.conn.Close())
 	}
 }
 
@@ -1012,7 +1013,7 @@ func (w *WebsocketBroker) writer() {
 
 		if requeue && !w.schedule(client) {
 			// the service stopped after the write: nobody serves the client again, so it is closed here
-			_ = client.conn.Close()
+			errlog.Debug(context.Background(), "Close", client.conn.Close())
 		}
 	}
 }
@@ -1033,7 +1034,7 @@ func (w *WebsocketBroker) serve(client *wsClient) bool {
 		client.dead = true
 		client.mu.Unlock()
 
-		_ = client.conn.Close()
+		errlog.Debug(context.Background(), "Close", client.conn.Close())
 
 		return false
 	}
@@ -1147,7 +1148,7 @@ func (w *WebsocketBroker) dropClient(client *wsClient, reason *atomic.Uint64) {
 
 	reason.Add(1)
 
-	_ = client.conn.Close()
+	errlog.Debug(context.Background(), "Close", client.conn.Close())
 }
 
 // dropClientAsync is dropClient for the broadcaster: the client leaves the registry and is counted at once, and a
@@ -1174,7 +1175,7 @@ func (w *WebsocketBroker) dropClientAsync(client *wsClient, reason *atomic.Uint6
 		client.closeRequested = true
 		client.mu.Unlock()
 
-		w.closers.Go(func() { _ = client.conn.Close() })
+		w.closers.Go(func() { errlog.Debug(context.Background(), "Close", client.conn.Close()) })
 
 		return
 	}
@@ -1188,7 +1189,7 @@ func (w *WebsocketBroker) dropClientAsync(client *wsClient, reason *atomic.Uint6
 	// a client that is scheduled is in the run queue or in the hands of a writer that is about to read closeRequested:
 	// the one that is not has a close job pushed for it
 	if queue && !w.pushClose(client) {
-		w.closers.Go(func() { _ = client.conn.Close() })
+		w.closers.Go(func() { errlog.Debug(context.Background(), "Close", client.conn.Close()) })
 	}
 }
 
@@ -1281,7 +1282,7 @@ func (w *WebsocketBroker) shutdown() {
 	}
 
 	for _, client := range inline {
-		w.closers.Go(func() { _ = client.conn.Close() })
+		w.closers.Go(func() { errlog.Debug(context.Background(), "Close", client.conn.Close()) })
 	}
 
 	w.runMu.Lock()
@@ -1313,7 +1314,7 @@ func (w *WebsocketBroker) refuseLocked(conn WebsocketConnector) bool {
 		return false
 	}
 
-	w.closers.Go(func() { _ = conn.Close() })
+	w.closers.Go(func() { errlog.Debug(context.Background(), "Close", conn.Close()) })
 
 	return true
 }

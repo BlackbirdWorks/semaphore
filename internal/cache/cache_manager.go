@@ -385,8 +385,8 @@ func writeFileAtomic(path string, data []byte, perm os.FileMode) (err error) {
 
 	defer func() {
 		if err != nil {
-			_ = tmp.Close()
-			_ = os.Remove(tmp.Name())
+			errlog.Warn(context.Background(), "Close", tmp.Close())
+			errlog.Warn(context.Background(), "Remove", os.Remove(tmp.Name()))
 		}
 	}()
 

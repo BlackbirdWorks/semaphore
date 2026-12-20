@@ -11,6 +11,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/kvusage"
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/internal/usagekit/layout"
 )
 
@@ -142,7 +143,7 @@ func (e *Exporter) config() *kvusage.Config {
 
 			err = checkClient(client)
 			if err != nil {
-				_ = client.Close()
+				errlog.Warn(context.Background(), "Close", client.Close())
 
 				return nil, err
 			}

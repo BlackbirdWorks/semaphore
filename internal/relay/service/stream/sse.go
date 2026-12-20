@@ -11,6 +11,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
@@ -280,7 +281,7 @@ func (w *streamWriter) Flush() {
 
 	defer w.disarm()
 
-	_ = w.rc.Flush()
+	errlog.Debug(context.Background(), "Flush", w.rc.Flush())
 }
 
 // arm sets the deadline of the next write; it reports false when the client was revoked.
@@ -291,11 +292,11 @@ func (w *streamWriter) arm() bool {
 
 	// real time on purpose: a network deadline is enforced by the runtime poller, not by clock.Now. A writer that does
 	// not support deadlines (a test recorder) is written to as before.
-	_ = w.rc.SetWriteDeadline(w.now().Add(w.timeout))
+	errlog.Debug(context.Background(), "SetWriteDeadline", w.rc.SetWriteDeadline(w.now().Add(w.timeout)))
 
 	if w.revoked != nil && w.revoked.Load() {
 		// revoked while the deadline was set: the deadline of the revocation must be the last one
-		_ = w.rc.SetWriteDeadline(revokedDeadline())
+		errlog.Debug(context.Background(), "SetWriteDeadline", w.rc.SetWriteDeadline(revokedDeadline()))
 
 		return false
 	}
@@ -308,12 +309,12 @@ func (w *streamWriter) arm() bool {
 // connection.
 func (w *streamWriter) teardown() {
 	if w.revoked == nil || !w.revoked.Load() {
-		_ = w.rc.SetWriteDeadline(w.now().Add(w.timeout))
+		errlog.Debug(context.Background(), "SetWriteDeadline", w.rc.SetWriteDeadline(w.now().Add(w.timeout)))
 	}
 
 	// checked after the set: a revocation that comes in between must have the last word
 	if w.revoked != nil && w.revoked.Load() {
-		_ = w.rc.SetWriteDeadline(revokedDeadline())
+		errlog.Debug(context.Background(), "SetWriteDeadline", w.rc.SetWriteDeadline(revokedDeadline()))
 	}
 }
 
@@ -323,10 +324,10 @@ func (w *streamWriter) disarm() {
 		return
 	}
 
-	_ = w.rc.SetWriteDeadline(time.Time{})
+	errlog.Debug(context.Background(), "SetWriteDeadline", w.rc.SetWriteDeadline(time.Time{}))
 
 	if w.revoked != nil && w.revoked.Load() {
-		_ = w.rc.SetWriteDeadline(revokedDeadline())
+		errlog.Debug(context.Background(), "SetWriteDeadline", w.rc.SetWriteDeadline(revokedDeadline()))
 	}
 }
 
@@ -401,7 +402,7 @@ func cancelKeyedStreams(revoked []*keyedClient) {
 		client.mu.Lock()
 
 		if !client.done {
-			_ = client.rc.SetWriteDeadline(revokedDeadline())
+			errlog.Debug(context.Background(), "SetWriteDeadline", client.rc.SetWriteDeadline(revokedDeadline()))
 		}
 
 		client.mu.Unlock()
@@ -560,7 +561,7 @@ func (s *SSEBroker) stream(w frameSink, r *http.Request, key streamKey, start *r
 		callbackCtx := logctx.With(context.WithoutCancel(r.Context()), s.log)
 
 		s.callbacks.Go(func() {
-			_ = panicguard.Call(callbackCtx, "stream subscribe callback", func() { (*callback)(key.flagset) })
+			errlog.Debug(callbackCtx, "panicguard.Call", panicguard.Call(callbackCtx, "stream subscribe callback", func() { (*callback)(key.flagset) }))
 		})
 	}
 
@@ -694,7 +695,7 @@ func (s *SSEBroker) sendHeartbeats() {
 
 	ctx := logctx.With(context.Background(), s.log)
 
-	_ = poller.Run(ctx, &poller.Config{Ticks: ticks, Wake: s.done}, func(context.Context) error {
+	errlog.Warn(ctx, "Run", poller.Run(ctx, &poller.Config{Ticks: ticks, Wake: s.done}, func(context.Context) error {
 		select {
 		case <-s.done:
 			return poller.ErrStop
@@ -704,5 +705,5 @@ func (s *SSEBroker) sendHeartbeats() {
 		s.hub.heartbeat()
 
 		return nil
-	})
+	}))
 }
