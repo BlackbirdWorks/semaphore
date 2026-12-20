@@ -149,7 +149,7 @@ func Test_CORS_SimpleRequest(t *testing.T) {
 				t.Cleanup(func() { require.NoError(t, resp.Body.Close()) })
 				assert.Equal(t, tt.wantStatus, resp.StatusCode)
 				assert.Equal(t, tt.wantAllowOrigin, resp.Header.Get(accessControlAllowOrigin))
-				assert.Contains(t, resp.Header.Values(vary), protocol.HeaderOrigin)
+				assert.Contains(t, strings.Join(resp.Header.Values(vary), ", "), protocol.HeaderOrigin)
 				assert.Empty(t, resp.Header.Get("Access-Control-Allow-Credentials"))
 				assert.Equal(t, "ETag, Retry-After", resp.Header.Get("Access-Control-Expose-Headers"))
 			})
