@@ -107,3 +107,21 @@ func TestDocker_writerSuites(t *testing.T) {
 		})
 	}
 }
+
+// TestDocker_readBack runs the read-back rows against a real Redis node and a real Valkey node through go-redis.
+func TestDocker_readBack(t *testing.T) {
+	t.Parallel()
+
+	for name, image := range map[string]string{
+		"a Redis node":  segmenttest.RedisImage,
+		"a Valkey node": segmenttest.ValkeyImage,
+	} {
+		t.Run(name, func(t *testing.T) {
+			t.Parallel()
+
+			srv := segmenttest.StartServer(t, image)
+
+			runRedisReadBack(t, func(t *testing.T) *redis.Client { return clientOf(t, srv.RedisOptions().Addrs[0]) })
+		})
+	}
+}
