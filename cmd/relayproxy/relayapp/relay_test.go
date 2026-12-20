@@ -1451,38 +1451,49 @@ func readFileOf(ropts *rigOptions) func(string) ([]byte, error) {
 	return os.ReadFile
 }
 
-// scrapeOpenStreams reads the open change streams of the relay from its metrics: the series
-// semaphore_streams_open, by transport. It asserts nothing, so that a condition can call it.
-func scrapeOpenStreams(ctx context.Context, client *http.Client, url string) (corehttp.ClientCounts, error) {
+// streamCounts are the series of the streams that a scrape read.
+type streamCounts struct{ open, registered corehttp.ClientCounts }
+
+// scrapeStreams reads the change streams of the relay from its metrics: the series semaphore_streams_open (the
+// streams that hold a slot) and semaphore_streams_registered (the clients that a change published now reaches), by
+// transport. It asserts nothing, so that a condition can call it.
+func scrapeStreams(
+	ctx context.Context, client *http.Client, url string,
+) (streamCounts, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url+"/metrics", http.NoBody)
 	if err != nil {
-		return corehttp.ClientCounts{}, fmt.Errorf("request: %w", err)
+		return streamCounts{}, fmt.Errorf("request: %w", err)
 	}
 
 	resp, err := client.Do(req)
 	if err != nil {
-		return corehttp.ClientCounts{}, fmt.Errorf("scrape: %w", err)
+		return streamCounts{}, fmt.Errorf("scrape: %w", err)
 	}
 
 	defer func() { _ = resp.Body.Close() }()
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {
-		return corehttp.ClientCounts{}, fmt.Errorf("read: %w", err)
+		return streamCounts{}, fmt.Errorf("read: %w", err)
 	}
 
-	var counts corehttp.ClientCounts
+	var counts streamCounts
 
 	for line := range strings.SplitSeq(string(body), "\n") {
-		var value int
+		for _, row := range []struct {
+			into   *corehttp.ClientCounts
+			series string
+		}{{&counts.open, "semaphore_streams_open"}, {&counts.registered, "semaphore_streams_registered"}} {
+			var value int
 
-		switch {
-		case strings.HasPrefix(line, `semaphore_streams_open{transport="sse"} `):
-			_, _ = fmt.Sscanf(strings.TrimPrefix(line, `semaphore_streams_open{transport="sse"} `), "%d", &value)
-			counts.SSE = value
-		case strings.HasPrefix(line, `semaphore_streams_open{transport="websocket"} `):
-			_, _ = fmt.Sscanf(strings.TrimPrefix(line, `semaphore_streams_open{transport="websocket"} `), "%d", &value)
-			counts.Websocket = value
+			switch {
+			case strings.HasPrefix(line, row.series+`{transport="sse"} `):
+				_, _ = fmt.Sscanf(strings.TrimPrefix(line, row.series+`{transport="sse"} `), "%d", &value)
+				row.into.SSE = value
+			case strings.HasPrefix(line, row.series+`{transport="websocket"} `):
+				_, _ = fmt.Sscanf(strings.TrimPrefix(line, row.series+`{transport="websocket"} `), "%d", &value)
+				row.into.Websocket = value
+			}
 		}
 	}
 
@@ -1503,8 +1514,9 @@ func awaitOpenStreams(
 	t.Helper()
 
 	require.Eventually(t, func() bool {
-		counts, err := scrapeOpenStreams(t.Context(), client, url)
+		counts, err := scrapeStreams(t.Context(), client, url)
 
-		return err == nil && counts == want
+		// a stream holds its slot before it is registered: both series reach the count, the registered one last
+		return err == nil && counts.open == want && counts.registered == want
 	}, waitBound, time.Millisecond, msg)
 }

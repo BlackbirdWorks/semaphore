@@ -52,6 +52,16 @@ type noticeFrame struct {
 	Updated map[string]noticeSide     `json:"updated"`
 }
 
+// noticeSteppedFlag is noticeFlag with a scheduled step that is already due and sets what the configuration route
+// shows as it is stored: the version, the metadata and the tracking of events. The route encodes the stored flag, so a
+// notice that showed the flag as served at the date would differ in these three.
+func noticeSteppedFlag(key, value, rule string) string {
+	return noticeFlag(key, value, rule) +
+		"  version: stored\n  metadata: {origin: stored}\n  trackEvents: true\n" +
+		"  scheduledRollout:\n    - date: 2025-06-14T12:00:00Z\n      version: stepped\n" +
+		"      metadata: {origin: stepped}\n      trackEvents: false\n"
+}
+
 // With server.inProcessEvaluation on, the websocket change notice carries the flags as the configuration route serves
 // them: a flag whose rules name a segment in its refused form on both sides, no rule text and no segment name in the
 // frame, and the other flags with their full body. A flag that gains or loses a segment rule is updated, with the
@@ -85,6 +95,17 @@ func TestE2E_WebsocketNoticeRefusesSegmentFlags(t *testing.T) {
 			wantPlainFull:       true,
 			wantAsConfiguration: true,
 			wantNoticeKeys:      []string{noticePlainKey, noticeSegKey},
+		},
+		{
+			name:                "a segment flag with a due scheduled step shows the stored version, metadata and tracking",
+			before:              noticeSteppedFlag(noticeSegKey, "v1", noticeRule),
+			after:               noticeSteppedFlag(noticeSegKey, "v2", noticeRule),
+			wantOld:             noticeRefused,
+			wantNew:             noticeRefused,
+			wantOldAbsent:       "stepped",
+			wantNewAbsent:       "stepped",
+			wantAsConfiguration: true,
+			wantNoticeKeys:      []string{noticeSegKey},
 		},
 		{
 			name:                "a flag that gains a segment rule is updated, the new side is refused",
@@ -128,7 +149,7 @@ func TestE2E_WebsocketNoticeRefusesSegmentFlags(t *testing.T) {
 			rig.publish(t)
 			rig.poll(t)
 
-			frames := dialNotice(t, rig.url)
+			frames := dialNotice(t, rig)
 
 			rig.flags[compatFlagsObject] = []byte(tt.after)
 			rig.publish(t)
@@ -219,16 +240,22 @@ func assertNoticeMatchesConfiguration(t *testing.T, rig *v2, key string, notice 
 	assert.Equal(t, served, shown)
 }
 
-// dialNotice opens the websocket of the flag set and returns what it receives, frame by frame.
-func dialNotice(t *testing.T, base string) <-chan []byte {
+// dialNotice opens the websocket of the flag set and returns what it receives, frame by frame. It returns when the
+// relay has registered the client (the handler registers it after the handshake): a change that is published before
+// is not told to it. The rig has no other client.
+func dialNotice(t *testing.T, rig *v2) <-chan []byte {
 	t.Helper()
 
-	target := "ws" + strings.TrimPrefix(base, "http") + "/stream/v1/ws/flag/change?apiKey=" + tenantKey
+	target := "ws" + strings.TrimPrefix(rig.url, "http") + "/stream/v1/ws/flag/change?apiKey=" + tenantKey
 
 	conn, resp, err := (&websocket.Dialer{}).DialContext(t.Context(), target, nil)
 	require.NoError(t, err)
 	require.NoError(t, resp.Body.Close())
 	t.Cleanup(func() { _ = conn.Close() })
+
+	require.Eventually(t, func() bool {
+		return rig.streams.Stats().Registered[stream.TransportWebsocket] == 1
+	}, noticeWait, time.Millisecond, "the relay registers the client")
 
 	frames := make(chan []byte, noticeFrames)
 
@@ -305,7 +332,7 @@ func TestE2E_WebsocketNoticeRefusesSegmentFlagsWithoutSource(t *testing.T) {
 			rig.publish(t)
 			rig.poll(t)
 
-			frames := dialNotice(t, rig.url)
+			frames := dialNotice(t, rig)
 
 			rig.flags[compatFlagsObject] = []byte(tt.after)
 			rig.publish(t)

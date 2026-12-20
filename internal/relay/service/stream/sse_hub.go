@@ -154,6 +154,19 @@ func (h *sseHub) hasClients(key streamKey) bool {
 	return len(h.streams[key]) > 0
 }
 
+// clients is the number of subscribed clients of all the streams.
+func (h *sseHub) clients() int {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+
+	total := 0
+	for _, observers := range h.streams {
+		total += len(observers)
+	}
+
+	return total
+}
+
 // publish hands the event to every client of the stream and returns how many events were dropped or superseded.
 func (h *sseHub) publish(key streamKey, event *sseEvent) uint64 {
 	h.mu.RLock()

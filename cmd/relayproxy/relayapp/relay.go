@@ -591,7 +591,7 @@ func newStreams(
 	streams := corehttp.NewStreamsFor(ctx, enabled, streamOptions(cfg, logctx.From(ctx))...)
 
 	if metrics.Enabled() && (enabled.SSE || enabled.Websocket) {
-		_, err := metric.NewStreams(metrics.Registry, streams.Limiter().Stats, transports(enabled)...)
+		_, err := metric.NewStreams(metrics.Registry, streams.Stats, transports(enabled)...)
 		if err == nil && enabled.Websocket {
 			_, err = metric.NewWebsocketBroadcast(metrics.Registry, streams.WebsocketStats)
 		}

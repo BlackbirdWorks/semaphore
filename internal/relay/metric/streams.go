@@ -19,6 +19,7 @@ const labelTransport = "transport"
 type Streams struct {
 	stats        func() stream.Stats
 	open         *prometheus.Desc
+	registered   *prometheus.Desc
 	refused      *prometheus.Desc
 	capacity     *prometheus.Desc
 	resumeErrors *prometheus.Desc
@@ -44,6 +45,10 @@ func NewStreams(
 		stats: stats, transports: transports,
 		open: prometheus.NewDesc(prometheus.BuildFQName(SubSystem, "streams", "open"),
 			"Change streams open on this replica, by transport (sse, websocket).", []string{labelTransport}, nil),
+		registered: prometheus.NewDesc(prometheus.BuildFQName(SubSystem, "streams", "registered"),
+			"Change streams registered for events on this replica, by transport (sse, websocket): a change published "+
+				"now reaches them. A stream counts in semaphore_streams_open a moment before this.",
+			[]string{labelTransport}, nil),
 		refused: prometheus.NewDesc(prometheus.BuildFQName(SubSystem, "streams", "refused_total"),
 			"Change streams refused with 503 and a Retry-After, by transport and reason (cap: the replica has as many "+
 				"streams as server.streams.maxConnections, draining: the replica is shutting down, key_cap: one API key "+
@@ -76,6 +81,8 @@ func NewStreams(
 func (s *Streams) Describe(descs chan<- *prometheus.Desc) {
 	descs <- s.open
 
+	descs <- s.registered
+
 	descs <- s.refused
 
 	descs <- s.capacity
@@ -107,6 +114,13 @@ func (s *Streams) Collect(metrics chan<- prometheus.Metric) {
 			s.open,
 			prometheus.GaugeValue,
 			float64(stats.Open[transport]),
+			transport.String(),
+		)
+
+		metrics <- prometheus.MustNewConstMetric(
+			s.registered,
+			prometheus.GaugeValue,
+			float64(stats.Registered[transport]),
 			transport.String(),
 		)
 

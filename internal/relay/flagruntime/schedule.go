@@ -197,8 +197,8 @@ func (e *Engine) datedDiff(set *FlagSet, from, now time.Time) (notifier.DiffCach
 		}
 
 		diff.Updated[key] = notifier.DiffUpdated{
-			Before: timedFlag{Flag: before, at: from, segments: set.usesSegments(key)},
-			After:  timedFlag{Flag: after, at: now, segments: set.usesSegments(key)},
+			Before: timedFlag{Flag: before, at: from, stored: set.storedWithSegments(key)},
+			After:  timedFlag{Flag: after, at: now, stored: set.storedWithSegments(key)},
 		}
 	}
 
@@ -288,7 +288,7 @@ func (e *Engine) servedBefore(diff *notifier.DiffCache, old *FlagSet, from time.
 			continue
 		}
 
-		update.Before = timedFlag{Flag: served, at: from, segments: old.usesSegments(key)}
+		update.Before = timedFlag{Flag: served, at: from, stored: old.storedWithSegments(key)}
 		diff.Updated[key] = update
 	}
 }
@@ -300,19 +300,21 @@ type timedFlag struct {
 	flagdef.Flag
 
 	at time.Time
-	// segments says that the flag set the flag comes from uses segments in the flag: a change notice shows it refused
-	segments bool
+	// stored is the flag as the flag set stores it when the flag uses segments, nil when it uses none: a change notice
+	// shows a flag that uses segments as the configuration route serves it, the stored flag refused, and not the flag
+	// as it is served at the date (a step may set its version, metadata or tracking of events, which that route does not
+	// show).
+	stored *flagdef.InternalFlag
 }
 
 // InProcessForm is the flag in its refused form when its rules use segments (see
 // [flagdef.InternalFlag.ServedRefused]); false for a flag that uses none.
 func (t timedFlag) InProcessForm() (*flagdef.InternalFlag, bool) {
-	internal := t.Internal()
-	if !t.segments || internal == nil {
+	if t.stored == nil {
 		return nil, false
 	}
 
-	return internal.ServedRefused(), true
+	return t.stored.ServedRefused(), true
 }
 
 // Internal returns the flag itself, so that a notifier reads it.
@@ -330,4 +332,13 @@ func (t timedFlag) MarshalJSON() ([]byte, error) {
 	}
 
 	return data, nil
+}
+
+// storedWithSegments returns the flag as the set stores it when its rules use segments, nil when they use none.
+func (f *FlagSet) storedWithSegments(key string) *flagdef.InternalFlag {
+	if f == nil || !f.usesSegments(key) {
+		return nil
+	}
+
+	return f.Flags[key]
 }
