@@ -9,7 +9,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
@@ -187,7 +186,7 @@ func (d *DataExporter[T]) Start() {
 	// the poller keeps the component attribute
 	loopCtx := logctx.With(context.Background(), d.logger)
 
-	errlog.Warn(loopCtx, "Run", poller.Run(loopCtx, cfg, func(ctx context.Context) error {
+	_ = poller.Run(loopCtx, cfg, func(ctx context.Context) error {
 		// a tick that was buffered before Stop must not start a flush after it
 		select {
 		case <-d.daemonChan:
@@ -199,7 +198,7 @@ func (d *DataExporter[T]) Start() {
 		d.Flush(ctx)
 
 		return nil
-	}))
+	})
 }
 
 // Stop stops the ticker, waits for the periodic worker (and the flush it has in flight) to end, then flushes the
@@ -270,7 +269,7 @@ func (d *DataExporter[T]) abandon(ctx context.Context, err error) error {
 
 // Flush is sending the data to the exporter.
 func (d *DataExporter[T]) Flush(ctx context.Context) {
-	errlog.Warn(ctx, "FlushQueue", d.FlushQueue(ctx))
+	_ = d.FlushQueue(ctx)
 }
 
 // FlushQueue is Flush, it also returns the error of the flush (the manager uses it to back off).

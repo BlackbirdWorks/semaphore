@@ -9,7 +9,6 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
-	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
 	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
@@ -104,7 +103,7 @@ func Fetch(ctx context.Context, req *Request) ([]byte, error) {
 	}
 	defer func() {
 		httpclient.Drain(resp.Body)
-		errlog.Warn(ctx, "Close", resp.Body.Close())
+		_ = resp.Body.Close()
 	}()
 
 	if resp.StatusCode >= http.StatusBadRequest {

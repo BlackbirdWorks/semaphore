@@ -476,6 +476,7 @@ func (s *Server) serve(
 		if err != nil {
 			// the shutdown context ended: the requests still in flight are cut
 			cut := int(counter.inFlight.Load())
+
 			errlog.Debug(ctx, "Close", srv.Close())
 
 			s.shutdown.addCut(cut)
