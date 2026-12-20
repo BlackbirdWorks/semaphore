@@ -13,6 +13,12 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/api/middleware"
 )
 
+const (
+	headerAPIKey        = "X-Api-Key"
+	headerAuthorization = "Authorization"
+	benchSkipped        = "request skipped"
+)
+
 // BenchmarkKeyAuth measures the authentication of one request through both entry points: an accepted key by each
 // header, a request that the skipper lets through (it carries a key that is not read), and an anonymous request that is
 // let through (it carries many headers and no key).
@@ -20,16 +26,16 @@ func BenchmarkKeyAuth(b *testing.B) {
 	accept := func(ctx context.Context, _ string) (context.Context, bool) { return ctx, true }
 
 	for _, testCase := range []struct {
-		name      string
 		skipper   func() bool
-		anonymous bool
 		headers   map[string]string
+		name      string
+		anonymous bool
 	}{
-		{name: "X-Api-Key", headers: map[string]string{"X-Api-Key": "key"}},
-		{name: "Authorization", headers: map[string]string{"Authorization": "Bearer key"}},
+		{name: headerAPIKey, headers: map[string]string{headerAPIKey: "key"}},
+		{name: headerAuthorization, headers: map[string]string{headerAuthorization: "Bearer key"}},
 		{
-			name: "skipped", skipper: func() bool { return true },
-			headers: map[string]string{"X-Api-Key": "key", "Authorization": "Bearer key"},
+			name: benchSkipped, skipper: func() bool { return true },
+			headers: map[string]string{headerAPIKey: "key", headerAuthorization: "Bearer key"},
 		},
 		{
 			name: "anonymous", anonymous: true,

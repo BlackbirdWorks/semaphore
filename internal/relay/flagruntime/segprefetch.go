@@ -22,27 +22,10 @@ const smallBatch = 8
 // A question that was not fetched (an attribute that the batch could not read) goes to the view, as a lookup does.
 type prefetched struct {
 	view *segmentruntime.View
-	// fetched are the lookups of the batch with their answers; index is the position of each in fetched, nil for a
-	// small batch (it is scanned).
+	// index is the position of each lookup in fetched, nil for a small batch (it is scanned).
+	index map[lookupKey]int
+	// fetched are the lookups of the batch with their answers.
 	fetched []segment.Lookup
-	index   map[lookupKey]int
-}
-
-// find returns the position of the question in the fetched lookups.
-func (p *prefetched) find(segmentName, id string) (int, bool) {
-	if p.index != nil {
-		pos, ok := p.index[lookupKey{segmentName, id}]
-
-		return pos, ok
-	}
-
-	for i := range p.fetched {
-		if p.fetched[i].Segment == segmentName && p.fetched[i].ID == id {
-			return i, true
-		}
-	}
-
-	return 0, false
 }
 
 // Contains implements [segment.Provider].
@@ -86,6 +69,23 @@ func (*prefetched) Capabilities() segment.Capabilities {
 	return segment.Capabilities{AnswersFromMemory: true}
 }
 
+// find returns the position of the question in the fetched lookups.
+func (p *prefetched) find(segmentName, id string) (int, bool) {
+	if p.index != nil {
+		pos, ok := p.index[lookupKey{segmentName, id}]
+
+		return pos, ok
+	}
+
+	for i := range p.fetched {
+		if p.fetched[i].Segment == segmentName && p.fetched[i].ID == id {
+			return i, true
+		}
+	}
+
+	return 0, false
+}
+
 // batch collects the memberships that the flags of an evaluation need.
 type batch struct {
 	view *segmentruntime.View
@@ -115,7 +115,7 @@ func (b *batch) add(terms []segment.Term) {
 
 		// a batch that grows past the small size is indexed from then on
 		if b.seen == nil && len(b.lookups) > smallBatch {
-			b.seen = make(map[lookupKey]struct{}, 2*smallBatch)
+			b.seen = make(map[lookupKey]struct{}, len(b.lookups))
 			for _, held := range b.lookups {
 				b.seen[lookupKey{held.Segment, held.ID}] = struct{}{}
 			}

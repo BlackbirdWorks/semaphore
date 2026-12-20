@@ -16,8 +16,8 @@ func TestSet_HoldsAll(t *testing.T) {
 
 	tests := []struct {
 		name     string
-		release  bool
 		asks     []string
+		release  bool
 		wantHold bool
 	}{
 		{name: "the same flags", asks: []string{"a", "b", "c"}, wantHold: true},

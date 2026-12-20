@@ -25,14 +25,14 @@ func TestAdapter_UsageAcrossReloads(t *testing.T) {
 	const revision = "# revision 1\n"
 
 	tests := []struct {
+		want       map[string]int64
 		name       string
 		reloadWith string
-		// before are the flags counted through the old generation, after through the new one; the old one counts once
-		// more after the reload.
+		// before are the flags counted through the old generation, after through the new one, last through the old one
+		// again after the reload.
 		before []string
 		after  []string
 		last   []string
-		want   map[string]int64
 	}{
 		{
 			name:       "same-flags",
