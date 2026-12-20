@@ -524,7 +524,14 @@ func (s *lane) defaultWant() ([]want, error) {
 		return nil, nil
 	}
 
-	doc := map[string]any{"name": def.Name, "apiKeys": def.APIKeys, "flags": def.Flags, "segments": def.Segments}
+	// the members are in the order of the keys of the sorted map that this document replaced: the bytes (and the
+	// marker of the document) stay as they were
+	doc := struct {
+		APIKeys  any `json:"apiKeys"`
+		Flags    any `json:"flags"`
+		Name     any `json:"name"`
+		Segments any `json:"segments"`
+	}{APIKeys: def.APIKeys, Flags: def.Flags, Name: def.Name, Segments: def.Segments}
 
 	// JSON is YAML, and a string in it is always quoted: a YAML encoder writes a string that starts with a tab or a blank
 	// line as a block scalar that the reader refuses or changes

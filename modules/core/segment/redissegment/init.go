@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/redis/go-redis/v9"
 
@@ -261,11 +260,20 @@ func withoutDeniedPing(ping *redis.Cmd, checks []initCheck) ([]initCheck, bool) 
 	return checks, true
 }
 
-// isNoPerm reports whether the server refused a command for the ACL of the user.
-func isNoPerm(err error) bool { return err != nil && strings.HasPrefix(err.Error(), "NOPERM") }
+// isNoPerm reports whether the server refused a command for the ACL of the user. go-redis types the reply error
+// ([redis.Error]); its helper reads the code word of that reply, found through any wrap.
+func isNoPerm(err error) bool { return redis.HasErrorPrefix(err, "NOPERM") }
 
-// replyCodeOf is the [ReplyError] of an error reply of the store.
-func replyCodeOf(err error) ReplyError { return ReplyError(replycode.Of(err.Error())) }
+// replyCodeOf is the [ReplyError] of an error reply of the store, found through any wrap of the step that failed: the
+// code word is the first word of the reply itself, not of the text of the wrapping error.
+func replyCodeOf(err error) ReplyError {
+	reply, replied := errors.AsType[redis.Error](err)
+	if !replied {
+		return ReplyError(replycode.Fallback)
+	}
+
+	return ReplyError(replycode.Of(reply.Error()))
+}
 
 // initProtocol is the error of Init for a reply that is not the one of the command.
 func (p *Provider) initProtocol() error {
