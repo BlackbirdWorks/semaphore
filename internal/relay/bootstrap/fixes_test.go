@@ -323,7 +323,11 @@ func TestUnrelatedVariablesAreNeverRead(t *testing.T) {
 		read = append(read, name)
 
 		return "", false
-	}}
+	},
+		ReadFile:           nil,
+		AllowInlineSecrets: false,
+		SkipRelayChecks:    false,
+	}
 
 	opts.SkipRelayChecks = true
 

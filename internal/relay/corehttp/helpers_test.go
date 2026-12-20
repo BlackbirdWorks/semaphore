@@ -817,7 +817,7 @@ func (rig *v2) awaitRejected(tb testing.TB, gen uint64) {
 func (rig *v2) setAdmin(tb testing.TB, keys string) {
 	tb.Helper()
 
-	cfg, err := bootstrap.Parse([]byte(rig.base+"auth:\n  adminKeys: ["+keys+"]\n"), nil, bootstrap.LoadOptions{})
+	cfg, err := bootstrap.Parse([]byte(rig.base+"auth:\n  adminKeys: ["+keys+"]\n"), nil, bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false})
 	require.NoError(tb, err)
 	require.NoError(tb, rig.core.Reload(cfg))
 
@@ -888,7 +888,11 @@ func (rig *v2) rawSource(ctx context.Context, tb testing.TB, cfg *bootstrap.Conf
 	holder := flagruntime.NewHolder()
 	eng := flagruntime.NewEngine(nil, svc, holder, flagruntime.WithInitialBootstrap(cfg))
 	eval := flagruntime.NewEvaluator(svc, &flagruntime.EvaluatorConfig{
-		TrackEvent: func(event *exporter.FeatureEvent) { rig.core.Collect(event) },
+		TrackEvent:                  func(event *exporter.FeatureEvent) { rig.core.Collect(event) },
+		EvaluationContextEnrichment: nil,
+		FlagSetEnrichment:           nil,
+		Environment:                 "",
+		DisableSemaphoreMetadata:    false,
 	})
 
 	runCtx, cancel := context.WithCancel(ctx)

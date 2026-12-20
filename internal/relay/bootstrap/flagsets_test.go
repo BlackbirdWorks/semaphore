@@ -216,7 +216,7 @@ func TestFlagSetsBounds(t *testing.T) {
 		t.Run(tcase.name, func(t *testing.T) {
 			t.Parallel()
 
-			cfg, err := bootstrap.Parse([]byte(tcase.doc), nil, bootstrap.LoadOptions{})
+			cfg, err := bootstrap.Parse([]byte(tcase.doc), nil, bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false})
 			if tcase.wantErr == nil {
 				require.NoError(t, err)
 
@@ -242,7 +242,7 @@ func TestFlagSetsBounds(t *testing.T) {
 func TestSkipRelayChecksLeavesOnlyThePollingBounds(t *testing.T) {
 	t.Parallel()
 
-	opts := bootstrap.LoadOptions{SkipRelayChecks: true}
+	opts := bootstrap.LoadOptions{SkipRelayChecks: true, LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false}
 
 	cfg, err := bootstrap.Parse(
 		[]byte(boundsFile+boundsSets("  pollInterval: 500ms\n  jitter: 1\n")),

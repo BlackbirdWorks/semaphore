@@ -72,7 +72,11 @@ func newDDBWriterRig(t *testing.T) *ddbWriterRig {
 			value, ok := env[name]
 
 			return value, ok
-		}},
+		},
+			ReadFile:           nil,
+			AllowInlineSecrets: false,
+			SkipRelayChecks:    false,
+		},
 		extra: resolverSection, cold: true,
 	})
 	rig.flagLines = []string{"{connection: " + ddbConn + ", key: " + ddbFlagFile + ".json}"}

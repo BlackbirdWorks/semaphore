@@ -175,7 +175,7 @@ func TestHTTPConnection_Validation(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cfg, err := bootstrap.Parse([]byte(tt.doc), nil, bootstrap.LoadOptions{})
+			cfg, err := bootstrap.Parse([]byte(tt.doc), nil, bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false})
 
 			if tt.wantErr == nil {
 				require.NoError(t, err)
@@ -198,7 +198,7 @@ func TestHTTPConnection_Validation(t *testing.T) {
 func TestHTTPConnection_Defaults(t *testing.T) {
 	t.Parallel()
 
-	cfg, err := bootstrap.Parse([]byte(httpDocHead+httpURLLine), nil, bootstrap.LoadOptions{})
+	cfg, err := bootstrap.Parse([]byte(httpDocHead+httpURLLine), nil, bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false})
 	require.NoError(t, err)
 
 	conn := cfg.Connections["h"].HTTP
@@ -415,7 +415,7 @@ func TestCloudConnection_Validation(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cfg, err := bootstrap.Parse([]byte(tt.doc), nil, bootstrap.LoadOptions{})
+			cfg, err := bootstrap.Parse([]byte(tt.doc), nil, bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false})
 
 			if tt.wantErr == nil {
 				require.NoError(t, err)
@@ -438,10 +438,10 @@ func TestCloudConnection_Validation(t *testing.T) {
 func TestCloudConnection_Defaults(t *testing.T) {
 	t.Parallel()
 
-	gcs, err := bootstrap.Parse([]byte(gcsDocHead), nil, bootstrap.LoadOptions{})
+	gcs, err := bootstrap.Parse([]byte(gcsDocHead), nil, bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false})
 	require.NoError(t, err)
 
-	az, err := bootstrap.Parse([]byte(azDocHead), nil, bootstrap.LoadOptions{})
+	az, err := bootstrap.Parse([]byte(azDocHead), nil, bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false})
 	require.NoError(t, err)
 
 	gcsConn, azConn := gcs.Connections["g"].Cloud.Google, az.Connections["g"].Cloud.Azure
@@ -523,7 +523,7 @@ func TestFileConnectionAndRetiredKey(t *testing.T) {
 		t.Run(tcase.name, func(t *testing.T) {
 			t.Parallel()
 
-			cfg, err := bootstrap.Parse([]byte(tcase.doc), nil, bootstrap.LoadOptions{})
+			cfg, err := bootstrap.Parse([]byte(tcase.doc), nil, bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false})
 			if tcase.wantErr == nil {
 				require.NoError(t, err)
 				assert.Equal(t, bootstrap.TypeFile, cfg.Connections["disk"].Type())

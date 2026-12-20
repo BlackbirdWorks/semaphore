@@ -19,7 +19,9 @@ func TestParse_YAMLLibraryPanicIsAnError(t *testing.T) {
 	} {
 		var err error
 
-		require.NotPanics(t, func() { _, err = bootstrap.Parse([]byte(text), nil, bootstrap.LoadOptions{}) })
+		require.NotPanics(t, func() {
+			_, err = bootstrap.Parse([]byte(text), nil, bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false})
+		})
 		require.Error(t, err)
 		assert.ErrorIs(t, err, bootstrap.ErrSyntax)
 	}

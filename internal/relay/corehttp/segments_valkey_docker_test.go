@@ -722,7 +722,7 @@ func aclRig(t *testing.T, store *valkeyStore, kind, user, password string, hold 
 			connections: conn,
 			extra:       resolverSection,
 			cold:        true,
-			secrets:     bootstrap.LoadOptions{ReadFile: os.ReadFile},
+			secrets:     bootstrap.LoadOptions{ReadFile: os.ReadFile, LookupEnv: nil, AllowInlineSecrets: false, SkipRelayChecks: false},
 		},
 	)
 	rig.flags[dynFlagsObject] = []byte(aclFlagsYAML)
@@ -1130,7 +1130,7 @@ func TestE2E_SegmentStoreTLS(t *testing.T) {
 
 					rig := newV2With(t, &v2Options{
 						connections: conn + "}\n", extra: resolverSection, cold: true,
-						secrets: bootstrap.LoadOptions{ReadFile: os.ReadFile},
+						secrets: bootstrap.LoadOptions{ReadFile: os.ReadFile, LookupEnv: nil, AllowInlineSecrets: false, SkipRelayChecks: false},
 						logger:  slog.New(slog.NewJSONHandler(logs, nil)),
 					})
 					rig.flags[dynFlagsObject] = []byte(aclFlagsYAML)

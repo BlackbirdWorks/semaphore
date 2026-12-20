@@ -526,7 +526,9 @@ func TestLoad(t *testing.T) {
 		},
 		{
 			name: noReader, flags: bootstrap.Overrides{Config: etcA}, wantErr: bootstrap.ErrNoReader,
-			opts: func(e envMap) bootstrap.LoadOptions { return bootstrap.LoadOptions{LookupEnv: e.lookup} },
+			opts: func(e envMap) bootstrap.LoadOptions {
+				return bootstrap.LoadOptions{LookupEnv: e.lookup, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false}
+			},
 		},
 	}
 
@@ -557,7 +559,7 @@ func TestLoad(t *testing.T) {
 func TestLoadWithoutEnvironment(t *testing.T) {
 	t.Parallel()
 
-	_, err := bootstrap.Load(nil, bootstrap.LoadOptions{})
+	_, err := bootstrap.Load(nil, bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false})
 	require.ErrorIs(t, err, bootstrap.ErrNoConfigPath)
 	assert.NotErrorIs(t, err, bootstrap.ErrNoReader)
 }

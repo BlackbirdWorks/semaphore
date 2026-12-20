@@ -25,7 +25,10 @@ func opsPostgresUsageRig(tb testing.TB, uri string) *v2 {
 		flags:       loadtest.ManyFlagsYAML(3),
 		connections: "  usagestore: {type: postgresql, uri: {fromEnv: " + opsPostgresEnv + "}, timeouts: {request: 5s}}\n",
 		secrets: bootstrap.LoadOptions{
-			LookupEnv: func(name string) (string, bool) { return uri, name == opsPostgresEnv },
+			LookupEnv:          func(name string) (string, bool) { return uri, name == opsPostgresEnv },
+			ReadFile:           nil,
+			AllowInlineSecrets: false,
+			SkipRelayChecks:    false,
 		},
 		usage: &usageOptions{
 			now: usageEpoch,

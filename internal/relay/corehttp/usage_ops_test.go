@@ -358,7 +358,7 @@ func TestUsageOps_ReloadDuringReads(t *testing.T) {
 	// applies only the admin keys live, so the runtime of the exporters is reloaded as the tests of events do)
 	cfg, err := bootstrap.Parse(
 		[]byte(strings.Replace(rig.base, "keyPrefix: "+opsUsagePrefix, "keyPrefix: other", 1)), nil,
-		bootstrap.LoadOptions{})
+		bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false})
 	require.NoError(t, err)
 
 	report, err := rig.core.UsageReaders().Reload(t.Context(), events.SpecsFrom(cfg))

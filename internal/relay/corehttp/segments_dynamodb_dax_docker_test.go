@@ -76,7 +76,11 @@ func throughDAX(t *testing.T, control *clocktest.Control) {
 			value, ok := env[name]
 
 			return value, ok
-		}},
+		},
+			ReadFile:           nil,
+			AllowInlineSecrets: false,
+			SkipRelayChecks:    false,
+		},
 		// the call timeout of the resolver caps the lookup bound of the connection (the lower of the two applies), so
 		// it is raised above the 10s lookupTimeout of the connection for this rig
 		extra: "segments:\n  resolver:\n    callTimeout: 15s\n    default: {noBreaker: true}\n" +

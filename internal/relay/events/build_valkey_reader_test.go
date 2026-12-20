@@ -106,7 +106,10 @@ func TestBuilder_ValkeyExporter_ReadConnectionErrors(t *testing.T) {
 			}}}
 
 			_, err := events.Builder{Secrets: bootstrap.LoadOptions{
-				LookupEnv: func(string) (string, bool) { return "x", true },
+				LookupEnv:          func(string) (string, bool) { return "x", true },
+				ReadFile:           nil,
+				AllowInlineSecrets: false,
+				SkipRelayChecks:    false,
 			}}.Exporters(t.Context(), specs)
 			require.ErrorIs(t, err, tt.wantErr)
 		})
@@ -205,7 +208,10 @@ func TestBuilder_ReadConnection_SettingErrors(t *testing.T) {
 			}}}
 
 			_, err := events.Builder{Secrets: bootstrap.LoadOptions{
-				LookupEnv: func(string) (string, bool) { return "", false },
+				LookupEnv:          func(string) (string, bool) { return "", false },
+				ReadFile:           nil,
+				AllowInlineSecrets: false,
+				SkipRelayChecks:    false,
 			}}.Exporters(t.Context(), specs)
 			require.ErrorIs(t, err, tt.wantErr)
 		})

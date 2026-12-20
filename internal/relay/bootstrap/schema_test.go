@@ -464,7 +464,7 @@ func TestSchemaDurationPattern(t *testing.T) {
 			inSchema := rest.MatchString(tcase.value) && nonZero.MatchString(tcase.value)
 
 			doc := oneConn + "flagSets:\n  sources: [{connection: a}]\n  pollInterval: \"" + tcase.value + "\"\n"
-			_, parseErr := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{SkipRelayChecks: true})
+			_, parseErr := bootstrap.Parse([]byte(doc), nil, bootstrap.LoadOptions{SkipRelayChecks: true, LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false})
 
 			assert.Equal(t, tcase.wantAccept, inSchema, "the schema pattern")
 			assert.Equal(t, tcase.wantAccept, parseErr == nil, "the loader (the minimum of the relay is not checked)")

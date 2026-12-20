@@ -25,7 +25,10 @@ func opsMongoUsageRig(tb testing.TB, uri string) *v2 {
 		connections: "  usagestore: {type: mongodb, uri: {fromEnv: " + opsMongoEnv +
 			"}, database: usagedb}\n",
 		secrets: bootstrap.LoadOptions{
-			LookupEnv: func(name string) (string, bool) { return uri, name == opsMongoEnv },
+			LookupEnv:          func(name string) (string, bool) { return uri, name == opsMongoEnv },
+			ReadFile:           nil,
+			AllowInlineSecrets: false,
+			SkipRelayChecks:    false,
 		},
 		usage: &usageOptions{
 			now: usageEpoch,

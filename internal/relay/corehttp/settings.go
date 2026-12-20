@@ -30,7 +30,7 @@ var ErrEmptyPEM = errors.New("corehttp: the secret is empty")
 // and at most one ops listener, on its own address; a unix socket replaces the api listener. version is the version
 // of the binary. A listener whose certificate and key are secrets needs [SettingsWithSecrets].
 func SettingsFrom(cfg *bootstrap.Config, version string) (api.Settings, error) {
-	return SettingsWithSecrets(cfg, version, bootstrap.LoadOptions{})
+	return SettingsWithSecrets(cfg, version, bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false})
 }
 
 // SettingsWithSecrets is [SettingsFrom] for a file whose listeners get their certificate and key as secrets: secrets

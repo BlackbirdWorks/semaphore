@@ -49,7 +49,11 @@ func TestE2E_DynamoDBOneTableFlagsSegmentsAndUsage(t *testing.T) {
 			value, ok := env[name]
 
 			return value, ok
-		}},
+		},
+			ReadFile:           nil,
+			AllowInlineSecrets: false,
+			SkipRelayChecks:    false,
+		},
 		extra: resolverSection, cold: true,
 		usage: &usageOptions{
 			now: clk.Now, ticks: ticks,

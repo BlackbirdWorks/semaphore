@@ -580,7 +580,9 @@ func parseDoc(tb testing.TB, doc string, env map[string]string) (*bootstrap.Conf
 
 			return v, ok
 		},
-		ReadFile: func(string) ([]byte, error) { return nil, os.ErrNotExist },
+		ReadFile:           func(string) ([]byte, error) { return nil, os.ErrNotExist },
+		AllowInlineSecrets: false,
+		SkipRelayChecks:    false,
 	}
 
 	cfg, err := bootstrap.Parse([]byte(doc), nil, opts)

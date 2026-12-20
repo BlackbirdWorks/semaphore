@@ -411,7 +411,11 @@ func TestSettingsFrom_tlsSources(t *testing.T) {
 		v, ok := env[name]
 
 		return v, ok
-	}}
+	},
+		ReadFile:           nil,
+		AllowInlineSecrets: false,
+		SkipRelayChecks:    false,
+	}
 
 	fromEnv := func(name string) bootstrap.Secret {
 		var s bootstrap.Secret
@@ -544,7 +548,11 @@ func TestListenerTLS_emptySecrets(t *testing.T) {
 				v, ok := env[name]
 
 				return v, ok
-			}}
+			},
+				ReadFile:           nil,
+				AllowInlineSecrets: false,
+				SkipRelayChecks:    false,
+			}
 
 			cfg, err := bootstrap.Parse([]byte(doc), nil, opts)
 			require.NoError(t, err)
@@ -569,7 +577,11 @@ func sourceOf(t *testing.T, doc string, env map[string]string) (string, error) {
 		v, ok := env[name]
 
 		return v, ok
-	}}
+	},
+		ReadFile:           nil,
+		AllowInlineSecrets: false,
+		SkipRelayChecks:    false,
+	}
 
 	cfg, err := bootstrap.Parse([]byte(doc), nil, opts)
 	if err != nil {

@@ -125,7 +125,11 @@ func TestProbes_S3SourceDeniedFromTheStartThenAccepted(t *testing.T) {
 		value, ok := env[name]
 
 		return value, ok
-	}}
+	},
+		ReadFile:           nil,
+		AllowInlineSecrets: false,
+		SkipRelayChecks:    false,
+	}
 
 	rig := newV2With(t, &v2Options{
 		parseSecrets: secrets, secrets: secrets, logger: logger,
