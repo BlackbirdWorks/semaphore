@@ -768,6 +768,7 @@ func (s *lane) fetch(
 	}
 
 	s.countExhausted(err)
+	s.countRefusal(err)
 
 	return obj, nil, wrapGet(err)
 }

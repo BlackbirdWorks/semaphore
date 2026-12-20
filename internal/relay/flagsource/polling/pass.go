@@ -88,8 +88,14 @@ func (s *lane) compute(ctx context.Context) (*passResult, error) {
 	lists := &listCache{
 		memo: map[string]*listed{}, singles: map[string]*objectstore.ListEntry{},
 		refused: map[string]struct{}{}, named: map[string]struct{}{}, alive: map[string]struct{}{},
-		dead: map[string]struct{}{},
+		dead: map[string]struct{}{}, seeded: map[string]time.Time{},
 	}
+
+	cutBefore := s.refusals.Load()
+
+	s.seed(lists)
+
+	defer s.carry(lists, cutBefore)
 
 	found, err := s.discover(ctx, sources, all, lists)
 	if err != nil {

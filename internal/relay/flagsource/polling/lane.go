@@ -132,6 +132,8 @@ type lane struct {
 	// passes started by a nudge that failed one after the other: the floor between two nudges grows with it.
 	forcedPass  atomic.Bool
 	forcedFails atomic.Int64
+	// refusals counts the requests that the request limit of a connection refused: a pass that moved it was cut.
+	refusals atomic.Int64
 	// clearMisses asks the next pass to forget the backoff of the flag files that were missing.
 	clearMisses atomic.Bool
 	// starting is true while the first pass of the lane runs before the start deadline: its requests carry the deadline.

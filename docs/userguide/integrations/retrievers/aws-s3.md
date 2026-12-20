@@ -61,6 +61,8 @@ The relay lists the keys that start with `prefix`. A `prefix` that does not end 
 | `retry.maxBackoff` | duration | `20s` | Longest wait between tries |
 | `maxRequestsPerSecond` | integer | none | Caps the requests of the connection |
 
+When `maxRequestsPerSecond` is smaller than what one poll needs, the next poll continues where the last one stopped (it reuses the listing it already has, for up to three poll intervals, and does not list again), so every flag set file is read after some polls. The smallest useful value is 1: it works, but each flag file then takes one poll.
+
 ## MinIO and S3-compatible stores
 
 Set `endpoint` and `pathStyle: true`, and give static keys:
