@@ -211,14 +211,21 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 	m.StopPolling()
 
 	// the cache is closed whether or not a retriever shuts down: its notifications and its persistence end with it
-	defer m.cacheManager.Close()
+	defer func() {
+		closeErr := m.cacheManager.Close(ctx)
+		if closeErr != nil {
+			logctx.From(ctx).WarnContext(ctx, "closing the cache did not finish", slog.Any("error", closeErr))
+		}
+	}()
 
-	onErrorRetriever := make([]retriever.Retriever, 0)
+	// the retrievers that fail are named by their type: a retriever value can hold credentials, which a "%v" of it
+	// would print
+	onErrorRetriever := make([]string, 0)
 
 	for _, managed := range m.managed {
 		err := managed.Shutdown(ctx)
 		if err != nil {
-			onErrorRetriever = append(onErrorRetriever, managed.Source)
+			onErrorRetriever = append(onErrorRetriever, fmt.Sprintf("%T", managed.Source))
 		}
 	}
 

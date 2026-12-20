@@ -1,5 +1,6 @@
 status: 200
 Content-Type: application/json
-Vary: Origin
+Cache-Control: private, no-store
+Vary: Authorization, X-API-Key, Origin
 
 {"trackEvents":true,"variationType":"new","failed":false,"version":"","reason":"STATIC","errorCode":"","value":"new","cacheable":false}

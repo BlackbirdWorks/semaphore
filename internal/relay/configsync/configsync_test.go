@@ -2,6 +2,7 @@ package configsync_test
 
 import (
 	"context"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -661,4 +662,194 @@ func (f failingRefresher) RefreshFlagSet(ctx context.Context, _ string) (service
 // RefreshFlagSet is Refresh: the double has one place to look at.
 func (b *blockingRefresher) RefreshFlagSet(ctx context.Context, _ string) (service.RefreshOutcome, error) {
 	return b.Refresh(ctx)
+}
+
+// A request that joins between the state change of Run and the start of the check that was queued before Run must not
+// get a free slot: under a frozen clock no slot is ever free again after the first check, so a gate runs one check.
+//
+// The gate bounds each request by the real [configsync.Wait], which a frozen clock cannot move. A request that hits
+// that bound before every request has decided (armed its slot timer, or been answered) makes the round void, because
+// its decision was not observed: the round is discarded and run again with a new gate. Rounds run a few at a time, so
+// a starved runner does not stall them.
+func TestGateNoSecondCheckWhenARequestJoinsWhileRunStarts(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		gates   int
+		callers int
+		// sets are the flag sets of the requests: the request claiming before Run asks for the first, the others take
+		// them in turn
+		sets []string
+		// wantGatesOffCount is how many gates ran a number of checks of a flag set other than one: under a frozen
+		// clock no slot is free again after the first check, and every flag set that asked has its one check
+		wantGatesOffCount int
+	}{
+		{name: "few callers", gates: 4000, callers: 2, sets: []string{"a"}},
+		{name: "many callers", gates: 4000, callers: 8, sets: []string{"a"}},
+		{name: "two flag sets, one check each", gates: 4000, callers: 6, sets: []string{"a", "b"}},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var (
+				clk       manualClock
+				off       atomic.Int64
+				all       sync.WaitGroup
+				ctx, stop = context.WithCancel(t.Context())
+				slots     = make(chan struct{}, gateRounds)
+			)
+
+			defer stop()
+
+			for range tt.gates {
+				slots <- struct{}{}
+
+				all.Go(func() {
+					defer func() { <-slots }()
+
+					for {
+						if oneGateRound(ctx, t, &clk, tt.sets, tt.callers, &off) {
+							return
+						}
+					}
+				})
+			}
+
+			all.Wait()
+
+			assert.EqualValues(t, tt.wantGatesOffCount, off.Load(), "gates that did not run one check per flag set")
+		})
+	}
+}
+
+// gateRounds is how many gates the stress test runs at once.
+const gateRounds = 16
+
+// oneGateRound runs one gate with a request that claims before Run starts and callers that join while it starts. It
+// adds to off when the gate ran no check or a second check of a flag set, and reports false when a request timed out before every request had
+// decided (the round says nothing and is run again).
+func oneGateRound(ctx context.Context, t *testing.T, clk *manualClock, sets []string, callers int, off *atomic.Int64) bool {
+	t.Helper()
+
+	var (
+		refresher setRefresher
+		decided   atomic.Int64
+		ready     = make(chan struct{})
+		voided    = make(chan struct{})
+		readyOnce sync.Once
+		voidOnce  sync.Once
+		running   = make(chan struct{})
+		waiting   sync.WaitGroup
+		total     = int64(callers + 1)
+	)
+
+	// a request decides once: it armed its slot timer (a timer of a frozen clock never fires, so it waits for the
+	// end), or it was answered
+	decide := func() {
+		if decided.Add(1) == total {
+			readyOnce.Do(func() { close(ready) })
+		}
+	}
+
+	gate := configsync.NewGateWith(clk.Now, func(time.Duration) <-chan time.Time {
+		decide()
+
+		return make(chan time.Time)
+	})
+
+	runCtx, cancel := context.WithCancel(ctx)
+	defer cancel()
+
+	call := func(flagSet string) {
+		defer waiting.Done()
+
+		if gate.CheckNow(ctx, &refresher, flagSet) {
+			decide()
+
+			return
+		}
+
+		// before the end of the round only a request that hit the real bound answers false
+		select {
+		case <-ready:
+		default:
+			voidOnce.Do(func() { close(voided) })
+		}
+	}
+
+	waiting.Add(1)
+
+	go call(sets[0])
+
+	go func() {
+		defer close(running)
+
+		assert.NoError(t, gate.Run(runCtx))
+	}()
+
+	for i := range callers {
+		waiting.Add(1)
+
+		go call(sets[i%len(sets)])
+	}
+
+	select {
+	case <-ready:
+	case <-voided:
+	}
+
+	cancel()
+	<-running
+	waiting.Wait()
+
+	select {
+	case <-voided:
+		return false
+	default:
+	}
+
+	if !refresher.onePerSet(sets) {
+		off.Add(1)
+	}
+
+	return true
+}
+
+// setRefresher counts the checks by flag set.
+type setRefresher struct {
+	calls map[string]int
+	mu    sync.Mutex
+}
+
+func (r *setRefresher) Refresh(context.Context) (service.RefreshOutcome, error) {
+	return service.RefreshOutcome{}, nil
+}
+
+func (r *setRefresher) RefreshFlagSet(_ context.Context, flagSet string) (service.RefreshOutcome, error) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	if r.calls == nil {
+		r.calls = map[string]int{}
+	}
+
+	r.calls[flagSet]++
+
+	return service.RefreshOutcome{}, nil
+}
+
+// onePerSet reports whether each of the flag sets had exactly one check, and no other flag set had any.
+func (r *setRefresher) onePerSet(sets []string) bool {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+
+	want := map[string]int{}
+	for _, one := range sets {
+		want[one] = 1
+	}
+
+	return maps.Equal(want, r.calls)
 }

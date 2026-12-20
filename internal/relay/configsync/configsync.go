@@ -198,6 +198,15 @@ func (g *Gate) Run(ctx context.Context) error {
 	}
 
 	g.state = stateRunning
+
+	// a check claimed before Run started waits in the queue: its interval starts with the state change, in the same
+	// step, so a request that joins right after cannot claim a slot that is free again
+	now := g.now()
+
+	for i := range g.queue {
+		g.slotOf(g.queue[i].flagSet).start(now)
+	}
+
 	g.mu.Unlock()
 
 	var checks sync.WaitGroup
@@ -297,21 +306,14 @@ func (g *Gate) CheckNow(ctx context.Context, refresher service.Refresher, flagSe
 	}
 }
 
-// takeQueue returns the claimed rounds that wait for Run, and starts the interval of the next check when there are.
+// takeQueue returns the claimed rounds that wait for Run. Their intervals started when they were claimed (running
+// gate) or with the state change of Run (see [Gate.Run]).
 func (g *Gate) takeQueue() []job {
 	g.mu.Lock()
 	defer g.mu.Unlock()
 
 	queued := g.queue
 	g.queue = nil
-
-	if len(queued) > 0 {
-		now := g.now()
-
-		for i := range queued {
-			g.slotOf(queued[i].flagSet).start(now)
-		}
-	}
 
 	return queued
 }

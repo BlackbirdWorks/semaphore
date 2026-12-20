@@ -209,10 +209,10 @@ func heapAfterGC() uint64 {
 	return m.HeapAlloc
 }
 
-func (backend *store) usedMemory(tb testing.TB) int64 {
+func (s *store) usedMemory(tb testing.TB) int64 {
 	tb.Helper()
 
-	text, err := backend.client.Do(tb.Context(), backend.client.B().Info().Section("memory").Build()).ToString()
+	text, err := s.client.Do(tb.Context(), s.client.B().Info().Section("memory").Build()).ToString()
 	require.NoError(tb, err)
 
 	for line := range strings.SplitSeq(text, "\n") {

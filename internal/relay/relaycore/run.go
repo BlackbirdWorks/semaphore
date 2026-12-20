@@ -17,6 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -305,7 +306,10 @@ func (c *Core) releaseAll(ctx context.Context) {
 	c.unregisterMetrics()
 
 	if c.events != nil {
-		_, _ = c.events.Shutdown(ctx)
+		_, err := c.events.Shutdown(ctx)
+		if err != nil {
+			c.log.LogAttrs(ctx, slog.LevelWarn, "the event dispatcher did not shut down cleanly", slogkit.Err(err))
+		}
 	}
 
 	if c.state != nil {
