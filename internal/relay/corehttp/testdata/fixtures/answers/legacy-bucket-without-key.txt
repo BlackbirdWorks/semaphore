@@ -1,5 +1,6 @@
 status: 200
 Content-Type: application/json
-Vary: Origin
+Cache-Control: private, no-store
+Vary: Authorization, X-API-Key, Origin
 
 {"trackEvents":true,"variationType":"SdkDefault","failed":true,"version":"","reason":"ERROR","errorCode":"TARGETING_KEY_MISSING","errorDetails":"Error: Empty targeting key","value":"x","cacheable":false}

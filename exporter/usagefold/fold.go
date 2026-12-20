@@ -164,10 +164,18 @@ func partCounts(held Bucket, count int, group func(flagKey string) int) []map[st
 	return out
 }
 
-// sortedKeys are the keys of the map in bytewise order, in one slice of the size of the map.
+// sortedKeys are the keys of the map in bytewise order, collected into a slice of the right size from the start. A map
+// without keys has no slice (nil), as [slices.Sorted] gives.
 func sortedKeys[V any](from map[string]V) []string {
+	if len(from) == 0 {
+		return nil
+	}
+
 	keys := make([]string, 0, len(from))
-	keys = slices.AppendSeq(keys, maps.Keys(from))
+	for key := range from {
+		keys = append(keys, key)
+	}
+
 	slices.Sort(keys)
 
 	return keys

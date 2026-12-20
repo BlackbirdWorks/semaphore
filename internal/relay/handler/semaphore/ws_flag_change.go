@@ -146,6 +146,12 @@ type WSFlagChange struct {
 // before it is buffered.
 const maxReadBytes = 512
 
+// writeBufferBytes is the write buffer each websocket connection holds while it is open. The connection writes two
+// things only: a prepared message (a flag change), which the library sends as one frame without passing it through
+// the buffer, and a ping, whose payload is empty (a control frame is at most 125 bytes, RFC 6455). The default of 4096
+// bytes would sit idle for every connected client.
+const writeBufferBytes = 256
+
 // WSOption configures a WSFlagChange.
 type WSOption func(*WSFlagChange)
 
@@ -185,7 +191,7 @@ func NewWsFlagChange(
 		opt(handler)
 	}
 
-	handler.upgrader = websocket.Upgrader{CheckOrigin: handler.checkOrigin}
+	handler.upgrader = websocket.Upgrader{CheckOrigin: handler.checkOrigin, WriteBufferSize: writeBufferBytes}
 
 	return handler
 }

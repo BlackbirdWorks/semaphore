@@ -55,7 +55,7 @@ func TestCacheManagerPersistKeepsTheNewestReload(t *testing.T) {
 				mgr.UpdateCache(t.Context(), flags, false)
 			}
 
-			mgr.Close() // waits for every persist
+			require.NoError(t, mgr.Close(t.Context())) // waits for every persist
 
 			data, err := os.ReadFile(path)
 			require.NoError(t, err)
@@ -79,7 +79,7 @@ func TestCacheManagerUpdateWithoutNotificationService(t *testing.T) {
 
 	_, err := mgr.GetFlag("f")
 	require.NoError(t, err)
-	mgr.Close()
+	require.NoError(t, mgr.Close(t.Context()))
 }
 
 // The persistent file never goes back to an older snapshot: once a snapshot was attempted, no older one is written,
@@ -161,7 +161,7 @@ func TestCacheManagerPersistNeverWritesOlderAfterNewer(t *testing.T) {
 			mgr.PersistCache(t.Context(), nil, snapshot(2))
 			mgr.PersistCache(t.Context(), nil, snapshot(3))
 			close(release)
-			mgr.Close() // waits for every persist
+			require.NoError(t, mgr.Close(t.Context())) // waits for every persist
 
 			mu.Lock()
 			defer mu.Unlock()
@@ -236,7 +236,7 @@ func TestCacheManagerPersistComparesWithTheLastWrittenFile(t *testing.T) {
 
 			for _, p := range tt.persists {
 				mgr.PersistCache(t.Context(), snapshot(p[0]), snapshot(p[1]))
-				mgr.Close() // waits for the persist
+				require.NoError(t, mgr.Close(t.Context())) // waits for the persist
 			}
 
 			got, err := os.ReadFile(path)

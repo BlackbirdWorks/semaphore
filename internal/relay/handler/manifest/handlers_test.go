@@ -93,8 +93,8 @@ func TestManifestCtrl_GetManifest_FlagsetMode(t *testing.T) {
 			apiKey: "invalid-api-key",
 			want: want{
 				handlerErr:       true,
-				errorCode:        http.StatusBadRequest,
-				errorMsgContains: "error while getting flagset",
+				errorCode:        http.StatusUnauthorized,
+				errorMsgContains: helper.RefusedKeyMessage,
 			},
 		},
 		{

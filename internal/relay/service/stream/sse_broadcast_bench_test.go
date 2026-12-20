@@ -10,6 +10,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -28,6 +29,10 @@ type countingWriter struct {
 func (w *countingWriter) Header() http.Header { return w.header }
 func (*countingWriter) WriteHeader(int)       {}
 func (*countingWriter) Flush()                {}
+
+// SetWriteDeadline is what the connection of the server has: without it each deadline of the broker would be answered
+// with a new error, and the benchmark would measure those errors, not the broker.
+func (*countingWriter) SetWriteDeadline(time.Time) error { return nil }
 
 func (w *countingWriter) Write(data []byte) (int, error) {
 	w.writes.Add(1)
@@ -89,4 +94,24 @@ func BenchmarkSSEBroadcast(b *testing.B) {
 	}
 
 	require.Positive(b, written.Load())
+}
+
+// BenchmarkSSEBroadcastNoClients is the cost of one broadcast of a flag set that no stream client is connected to. It
+// reports; there is no assertion on the numbers.
+func BenchmarkSSEBroadcastNoClients(b *testing.B) {
+	svc := stream.NewSSEBroker()
+
+	b.Cleanup(func() { _ = svc.Close(context.Background()) })
+
+	b.ReportAllocs()
+
+	var snapshot uint64
+
+	for b.Loop() {
+		snapshot++
+
+		require.NoError(b, svc.BroadcastConfigChange("set", stream.ConfigIdentity{
+			ETag: strconv.FormatUint(snapshot, 16), Snapshot: snapshot,
+		}))
+	}
 }

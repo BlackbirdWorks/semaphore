@@ -14,15 +14,16 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
-// lastUseOps is the most ops that follow the buckets: the last uses, their expiry or cutoff (two), and the marker.
-const lastUseOps = 4
-
 const (
 	markerTTL        = 2 * time.Hour
 	markerSlack      = 10 * time.Minute
 	markerSafeAge    = markerTTL - markerSlack
 	markerRetryAfter = 10 * time.Minute
 )
+
+// opsAfterBuckets is the most operations buildOps adds after the ones of the buckets: the last-use set, its trim and
+// expiry, and the marker.
+const opsAfterBuckets = 4
 
 func buildOps(
 	horizon time.Duration, keys layout.Layout, name string, set *usagefold.Set, now time.Time, mark marker,
@@ -39,8 +40,10 @@ func buildOps(
 
 	buckets := set.KeyedBuckets(keys, name)
 
-	// one increment for each count and one expiry for each bucket, then the housekeeping ops of the last uses
-	size := len(buckets) + lastUseOps
+	// the size of the list is known: it is one increment for each count and one expiry for each bucket, and at most
+	// four more, so that it is allocated once and not grown by doubling
+	size := len(buckets) + opsAfterBuckets
+
 	for _, held := range buckets {
 		size += len(held.Counts)
 	}

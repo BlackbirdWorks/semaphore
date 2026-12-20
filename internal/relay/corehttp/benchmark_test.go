@@ -25,7 +25,6 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 	ofrephandler "github.com/blackbirdworks/semaphore/internal/relay/handler/ofrep"
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
-	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
@@ -1137,7 +1136,7 @@ func benchValueBulk(b *testing.B, kind, value string, flags int) {
 }
 
 // hotPath is what a request does before its handler runs the evaluation: it authenticates the key (the flag set is
-// resolved once and kept in the context) and evaluates one flag.
+// resolved once and handed to the handler) and evaluates one flag.
 type hotPath struct {
 	resolver service.FlagSetResolver
 }
@@ -1145,8 +1144,8 @@ type hotPath struct {
 func (h hotPath) authenticate(tb testing.TB) {
 	tb.Helper()
 
-	_, ok := helper.AuthenticateFlagSet(tb.Context(), h.resolver, tenantKey)
-	require.True(tb, ok)
+	_, err := h.resolver.FlagSet(tenantKey)
+	require.NoError(tb, err)
 }
 
 // evaluate uses a flag that does not track its events: the evaluation of a tracked flag makes an event for the
@@ -1168,7 +1167,7 @@ func newHotPath(tb testing.TB) hotPath {
 	return hotPath{resolver: corehttp.NewAdapter(newV2(tb).core)}
 }
 
-func BenchmarkAuthenticateFlagSet(b *testing.B) {
+func BenchmarkKeyedFlagSetLookup(b *testing.B) {
 	path := newHotPath(b)
 
 	b.ReportAllocs()

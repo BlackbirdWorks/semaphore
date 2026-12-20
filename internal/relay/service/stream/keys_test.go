@@ -571,7 +571,7 @@ func TestSSETeardownKeepsAWriteDeadline(t *testing.T) {
 		revokeFirst  bool
 	}{
 		{
-			name: "public flags withdrawn", streamID: stream.AnonymousStreamPrefix + setOne,
+			name: "public flags withdrawn", streamID: setOne,
 			teardown: func(svc *stream.SSEBroker) { svc.DisconnectAnonymous("") }, wantDeadline: now.Add(timeout),
 		},
 		{
@@ -918,7 +918,7 @@ func TestSSEBroker_DisconnectFlagSet(t *testing.T) {
 
 			clients := map[string]*sseClient{
 				"keyedClient": connectSSE(t, srv.URL, keyOne, setOne),
-				"anon":        connectSSE(t, srv.URL, "", stream.AnonymousStreamPrefix+setOne),
+				"anon":        connectSSE(t, srv.URL, "", setOne),
 				"other":       connectSSE(t, srv.URL, keyThree, setTwo),
 			}
 

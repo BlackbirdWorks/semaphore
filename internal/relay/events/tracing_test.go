@@ -392,6 +392,36 @@ func TestExporterFlushSpan_Azure(t *testing.T) {
 	}
 }
 
+// The Azure client has no timeout of its own: an upload is bounded by the context of the flush only, so a large body on
+// a slow link is not cut by a whole-request limit.
+func TestBuilder_AzureClientHasNoTimeout(t *testing.T) {
+	t.Parallel()
+
+	withKey := maps.Clone(buildEnv)
+	withKey["KEY"] = tracedAzureKey()
+
+	providers, _ := tracedProviders(t)
+	fac := connection.New(connection.WithTracing(providers))
+	cfg, opts := parseDoc(
+		t,
+		connections+"exporters:\n  e: {kind: azureBlobStorage, container: c, accountName: acct,\n"+
+			"        accountKey: {fromEnv: KEY}}\n",
+		withKey,
+	)
+
+	built, err := events.Builder{Factory: fac, Secrets: opts}.Exporters(t.Context(), events.SpecsFrom(cfg))
+	require.NoError(t, err)
+	require.Len(t, built, 1)
+
+	azure := inner[*azureexporter.Exporter](t, &built[0])
+	require.NotNil(t, azure.ClientOptions)
+
+	client, ok := azure.ClientOptions.Transport.(*http.Client)
+	require.True(t, ok, "the transport is an HTTP client")
+	assert.Zero(t, client.Timeout)
+	assert.NotNil(t, client.CheckRedirect)
+}
+
 // The log line of a flush has the component of the exporter and the IDs of the span of the flush, once each, and a
 // flush that is cut because the relay stops is not an error.
 func TestExporterFlush_LogLineAndCancel(t *testing.T) {
