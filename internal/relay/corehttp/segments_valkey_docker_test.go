@@ -34,7 +34,7 @@ import (
 	"github.com/testcontainers/testcontainers-go/modules/redis"
 	"github.com/testcontainers/testcontainers-go/wait"
 	"github.com/valkey-io/valkey-go"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
@@ -264,7 +264,7 @@ func valkeyRig(tb testing.TB, address string) *v2 {
 
 // segmentRigTraced is [valkeyRig] for a store of the kind (redis or valkey: both speak to the same server), with the
 // tracer provider of the relay (nil: no tracing).
-func segmentRigTraced(tb testing.TB, kind, address string, tracer *sdktrace.TracerProvider) *v2 {
+func segmentRigTraced(tb testing.TB, kind, address string, tracer *trace.TracerProvider) *v2 {
 	tb.Helper()
 
 	single, connect := "", "1s"

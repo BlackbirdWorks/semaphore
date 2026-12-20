@@ -4,7 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -44,7 +44,7 @@ func lines(tb testing.TB, dir string) []map[string]any {
 		for scan.Scan() {
 			var doc map[string]any
 
-			require.NoError(tb, jsonv2.Unmarshal(scan.Bytes(), &doc, jsonkit.Lenient()))
+			require.NoError(tb, json.Unmarshal(scan.Bytes(), &doc, jsonkit.Lenient()))
 
 			out = append(out, doc)
 		}

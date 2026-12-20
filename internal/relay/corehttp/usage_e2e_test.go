@@ -2,7 +2,7 @@ package corehttp_test
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"maps"
 	"net/http"
@@ -220,7 +220,7 @@ func bulkKeys(tb testing.TB, body string) []string {
 		} `json:"flags"`
 	}
 
-	require.NoError(tb, jsonv2.Unmarshal([]byte(body), &answer, jsonkit.Lenient()))
+	require.NoError(tb, json.Unmarshal([]byte(body), &answer, jsonkit.Lenient()))
 
 	keys := make([]string, 0, len(answer.Flags))
 	for _, flag := range answer.Flags {

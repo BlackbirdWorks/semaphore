@@ -2,7 +2,7 @@ package corehttp_test
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"net/http"
 	"strings"
 	"testing"
@@ -10,7 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/attribute"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
@@ -56,7 +56,7 @@ func spanRig(t *testing.T, extra string) (*v2, *tracetest.SpanRecorder) {
 	t.Helper()
 
 	sink := tracetest.NewSpanRecorder()
-	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(sink))
+	provider := trace.NewTracerProvider(trace.WithSpanProcessor(sink))
 
 	t.Cleanup(func() { assert.NoError(t, provider.Shutdown(context.WithoutCancel(t.Context()))) })
 
@@ -214,7 +214,7 @@ func TestSpanAttributes_RefusedHeaderInAFlag(t *testing.T) {
 
 	var info model.InfoResponse
 
-	require.NoError(t, jsonv2.Unmarshal(body, &info, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(body, &info, jsonkit.Lenient()))
 	require.NotNil(t, info.Config.FlagSources)
 	require.Len(t, info.Config.FlagSources.Invalid, 1)
 	assert.True(t, info.Config.FlagSources.Invalid[0].KeptPrevious)
@@ -226,7 +226,7 @@ func TestSpanAttributes_NothingConfigured(t *testing.T) {
 	t.Parallel()
 
 	sink := tracetest.NewSpanRecorder()
-	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(sink))
+	provider := trace.NewTracerProvider(trace.WithSpanProcessor(sink))
 
 	t.Cleanup(func() { assert.NoError(t, provider.Shutdown(context.WithoutCancel(t.Context()))) })
 
@@ -321,7 +321,7 @@ func TestSpanAttributes_FlagFileFormats(t *testing.T) {
 			t.Parallel()
 
 			sink := tracetest.NewSpanRecorder()
-			provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(sink))
+			provider := trace.NewTracerProvider(trace.WithSpanProcessor(sink))
 
 			t.Cleanup(func() { assert.NoError(t, provider.Shutdown(context.WithoutCancel(t.Context()))) })
 

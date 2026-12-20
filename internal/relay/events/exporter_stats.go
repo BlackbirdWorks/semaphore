@@ -3,7 +3,7 @@ package events
 import (
 	"context"
 	"encoding/base64"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -328,7 +328,7 @@ func jsonEscaped(secret string, escapeHTML bool) string {
 		opts = jsonkit.Wire()
 	}
 
-	encoded, err := jsonv2.Marshal(secret, opts)
+	encoded, err := json.Marshal(secret, opts)
 	if err != nil {
 		return ""
 	}

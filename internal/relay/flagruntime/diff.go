@@ -1,7 +1,7 @@
 package flagruntime
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"strconv"
 	"strings"
@@ -224,7 +224,7 @@ func (r reevaluated) InProcessForm() (*flagdef.InternalFlag, bool) {
 
 // MarshalJSON encodes the flag.
 func (r reevaluated) MarshalJSON() ([]byte, error) {
-	data, err := jsonv2.Marshal(r.Flag, jsonkit.Wire())
+	data, err := json.Marshal(r.Flag, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("encoding the flag: %w", err)
 	}

@@ -7,7 +7,7 @@ import (
 	"context"
 	"crypto/md5"
 	"encoding/hex"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -123,7 +123,7 @@ func TestExporterFlushSpan(t *testing.T) {
 					// the client checks the digest of the body it sent
 					var sent struct{ MessageBody string }
 
-					_ = jsonv2.UnmarshalRead(r.Body, &sent, jsonkit.Lenient())
+					_ = json.UnmarshalRead(r.Body, &sent, jsonkit.Lenient())
 					sum := md5.Sum([]byte(sent.MessageBody))
 
 					_, _ = w.Write([]byte(`{"MessageId":"m","MD5OfMessageBody":"` + hex.EncodeToString(sum[:]) + `"}`))

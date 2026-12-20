@@ -3,7 +3,7 @@
 package corehttp_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"io"
 	"net/http"
@@ -199,7 +199,7 @@ func fetchAccelerator(t *testing.T, rig *v2) (*model.SegmentAcceleratorInfo, int
 
 	var info model.InfoResponse
 
-	err = jsonv2.Unmarshal(body, &info, jsonkit.Lenient())
+	err = json.Unmarshal(body, &info, jsonkit.Lenient())
 	if err != nil {
 		return nil, resp.StatusCode, fmt.Errorf("decode /info: %w", err)
 	}

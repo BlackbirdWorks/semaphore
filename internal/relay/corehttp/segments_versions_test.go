@@ -1,7 +1,7 @@
 package corehttp_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"net/http"
 	"testing"
 
@@ -39,7 +39,7 @@ func TestE2E_InfoShowsTheVersionSourceOfSnapshotSegments(t *testing.T) {
 	require.Equal(t, http.StatusOK, code)
 
 	var info model.InfoResponse
-	require.NoError(t, jsonv2.Unmarshal(body, &info, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(body, &info, jsonkit.Lenient()))
 	require.NotNil(t, info.Config)
 
 	var got []model.SegmentVersionInfo

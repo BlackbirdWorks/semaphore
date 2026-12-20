@@ -5,7 +5,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace"
 
 	"github.com/blackbirdworks/semaphore/exporter/kafkaexporter"
 	"github.com/blackbirdworks/semaphore/internal/connection"
@@ -32,7 +32,7 @@ func TestBuilder_KafkaExporter_Tracing(t *testing.T) {
 
 			providers := tracing.Providers{}
 			if tt.traced {
-				providers = tracing.New(sdktrace.NewTracerProvider(), nil, nil)
+				providers = tracing.New(trace.NewTracerProvider(), nil, nil)
 			}
 
 			cfg, opts := parseDoc(t, "version: 2\n"+kafkaBase, nil)

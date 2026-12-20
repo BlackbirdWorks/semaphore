@@ -2,7 +2,7 @@ package corehttp_test
 
 import (
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"net/http"
 	"strings"
 	"testing"
@@ -173,7 +173,7 @@ func TestE2E_WebsocketNoticeRefusesSegmentFlags(t *testing.T) {
 
 				frame = noticeFrame{}
 
-				require.NoError(t, jsonv2.Unmarshal(raw, &frame, jsonkit.Lenient()))
+				require.NoError(t, json.Unmarshal(raw, &frame, jsonkit.Lenient()))
 			}
 
 			assert.Empty(t, frame.Added)
@@ -226,7 +226,7 @@ func assertNoticeMatchesConfiguration(t *testing.T, rig *v2, key string, notice 
 		Flags map[string]map[string]any `json:"flags"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal(body, &got, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(body, &got, jsonkit.Lenient()))
 
 	served, ok := got.Flags[key]
 	require.True(t, ok, "the configuration has the flag")
@@ -236,7 +236,7 @@ func assertNoticeMatchesConfiguration(t *testing.T, rig *v2, key string, notice 
 
 	var shown map[string]any
 
-	require.NoError(t, jsonv2.Unmarshal(notice, &shown, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(notice, &shown, jsonkit.Lenient()))
 	assert.Equal(t, served, shown)
 }
 
@@ -377,7 +377,7 @@ func awaitNoticeSides(t *testing.T, frames <-chan []byte, wantIn string) ([]stri
 
 			var frame noticeFrame
 
-			require.NoError(t, jsonv2.Unmarshal(raw, &frame, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal(raw, &frame, jsonkit.Lenient()))
 
 			switch added, deleted, updated := frame.Added[noticeSegKey], frame.Deleted[noticeSegKey],
 				frame.Updated[noticeSegKey]; {

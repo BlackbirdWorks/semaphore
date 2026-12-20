@@ -1,7 +1,7 @@
 package corehttp_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"net/http"
 	"os"
 	"testing"
@@ -56,7 +56,7 @@ func evalFlagFile(t *testing.T, file, flag, targetingKey string) (int, evalAnswe
 
 	var answer evalAnswer
 	if code == http.StatusOK {
-		require.NoError(t, jsonv2.Unmarshal(body, &answer, jsonkit.Lenient()))
+		require.NoError(t, json.Unmarshal(body, &answer, jsonkit.Lenient()))
 	}
 
 	return code, answer

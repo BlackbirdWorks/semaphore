@@ -6,7 +6,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"io"
 	"net/http"
@@ -106,7 +106,7 @@ connections:
 			Key string `json:"key"`
 		}
 
-		require.NoError(t, jsonv2.Unmarshal(scanner.Bytes(), &event, jsonkit.Lenient()))
+		require.NoError(t, json.Unmarshal(scanner.Bytes(), &event, jsonkit.Lenient()))
 
 		got[event.Key]++
 	}
@@ -211,7 +211,7 @@ notifiers:
 		} `json:"events"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal(exported[0].body, &payload, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(exported[0].body, &payload, jsonkit.Lenient()))
 	assert.Len(t, payload.Events, 5)
 
 	require.Len(t, notified, 1, "the change reached the notifier")

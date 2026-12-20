@@ -2,7 +2,7 @@ package flagdata_test
 
 import (
 	"bytes"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -12,7 +12,7 @@ import (
 	"strings"
 	"testing"
 
-	toml "github.com/pelletier/go-toml/v2"
+	"github.com/pelletier/go-toml/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gopkg.in/yaml.v3"
@@ -122,7 +122,7 @@ func asFormat(text, format string) string {
 	}
 
 	if format == extJSON {
-		out, jerr := jsonv2.Marshal(tree, jsonkit.Wire(), jsonv2.Deterministic(true))
+		out, jerr := json.Marshal(tree, jsonkit.Wire(), json.Deterministic(true))
 		if jerr != nil {
 			return ""
 		}
@@ -251,7 +251,7 @@ func routeSaysValid(t *testing.T, doc *agreeDoc) bool {
 	}
 
 	var got semaphore.FlagValidationResponse
-	require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &got, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got, jsonkit.Lenient()))
 
 	return got.Valid
 }

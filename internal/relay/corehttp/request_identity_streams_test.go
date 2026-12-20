@@ -16,7 +16,7 @@ import (
 	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/api"
@@ -39,7 +39,7 @@ func TestRequestIdentity_Streams(t *testing.T) {
 	t.Parallel()
 
 	sink := tracetest.NewSpanRecorder()
-	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(sink))
+	provider := trace.NewTracerProvider(trace.WithSpanProcessor(sink))
 
 	t.Cleanup(func() { assert.NoError(t, provider.Shutdown(context.WithoutCancel(t.Context()))) })
 
@@ -115,7 +115,7 @@ func TestRequestIdentity_Streams(t *testing.T) {
 	server.Close()
 
 	spans := sink.Ended()
-	slices.SortFunc(spans, func(a, b sdktrace.ReadOnlySpan) int { return a.StartTime().Compare(b.StartTime()) })
+	slices.SortFunc(spans, func(a, b trace.ReadOnlySpan) int { return a.StartTime().Compare(b.StartTime()) })
 
 	_, _ = got.WriteString("== spans\n")
 	_, _ = got.WriteString(identityRender(nil, spans))

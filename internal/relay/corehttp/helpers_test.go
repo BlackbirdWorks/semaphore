@@ -19,7 +19,7 @@ import (
 	"time"
 
 	"github.com/stretchr/testify/require"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace"
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/flagspec"
@@ -165,7 +165,7 @@ type v2 struct {
 // v2Options shape a v2 rig: a cache directory, and a cold start (nothing is written, so the first poll finds no
 // manifest). dir is the store directory; empty makes a new one.
 type v2Options struct {
-	tracer     *sdktrace.TracerProvider
+	tracer     *trace.TracerProvider
 	otel       *opentelemetry.OtelService
 	logger     *slog.Logger
 	listPanics *atomic.Bool

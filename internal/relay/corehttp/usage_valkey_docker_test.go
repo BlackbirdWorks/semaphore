@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/valkey-io/valkey-go"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/blackbirdworks/semaphore/exporter"
@@ -45,7 +45,7 @@ func TestUsage_ValkeyExporterWritesBuckets(t *testing.T) {
 	store := startValkey(t)
 
 	sink := tracetest.NewSpanRecorder()
-	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(sink))
+	provider := trace.NewTracerProvider(trace.WithSpanProcessor(sink))
 
 	t.Cleanup(func() { assert.NoError(t, provider.Shutdown(context.WithoutCancel(t.Context()))) })
 
@@ -148,8 +148,8 @@ func TestUsage_ValkeyExporterWritesBuckets(t *testing.T) {
 	assert.Equal(t, usageEpoch().Add(time.Minute+usagefold.DefaultLastUsedRetention).Unix(), expire(lastKey))
 
 	// the client span of the writes: named by commands, holding no flag name and no key
-	clientSpans := func() []sdktrace.ReadOnlySpan {
-		var out []sdktrace.ReadOnlySpan
+	clientSpans := func() []trace.ReadOnlySpan {
+		var out []trace.ReadOnlySpan
 
 		for _, span := range sink.Ended() {
 			if strings.Contains(span.InstrumentationScope().Name, "valkey") {
@@ -162,7 +162,7 @@ func TestUsage_ValkeyExporterWritesBuckets(t *testing.T) {
 
 	// valkey-go makes one client span for a pipelined batch, named by its commands
 	require.Eventually(t, func() bool {
-		return slices.ContainsFunc(clientSpans(), func(span sdktrace.ReadOnlySpan) bool {
+		return slices.ContainsFunc(clientSpans(), func(span trace.ReadOnlySpan) bool {
 			return strings.Contains(span.Name(), "HINCRBY")
 		})
 	}, waitBound, 10*time.Millisecond, "a client span for the pipelined flush")

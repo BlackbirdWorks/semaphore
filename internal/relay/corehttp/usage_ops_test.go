@@ -2,7 +2,7 @@ package corehttp_test
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"net/http"
 	"strings"
@@ -417,7 +417,7 @@ func TestUsageOps_BoundedPeriod(t *testing.T) {
 
 	var answer opsBounded
 
-	require.NoError(t, jsonv2.Unmarshal([]byte(body), &answer, jsonkit.Lenient()), body)
+	require.NoError(t, json.Unmarshal([]byte(body), &answer, jsonkit.Lenient()), body)
 	assert.True(t, answer.Partial, body)
 
 	wantFrom := usageEpoch().Add(-usagefold.DefaultDailyRetention).Truncate(24 * time.Hour)

@@ -2,7 +2,7 @@ package flagruntime_test
 
 import (
 	"embed"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"math"
 	"reflect"
 	"runtime"
@@ -231,7 +231,7 @@ func TestChange_Bytes(t *testing.T) {
 		got[name] = change
 	}
 
-	gotJSON, err := jsonv2.Marshal(got, jsonkit.Indented("  "))
+	gotJSON, err := json.Marshal(got, jsonkit.Indented("  "))
 	require.NoError(t, err)
 
 	fixture.Assert(t, fixturesFS, "change.json", append(gotJSON, '\n'))

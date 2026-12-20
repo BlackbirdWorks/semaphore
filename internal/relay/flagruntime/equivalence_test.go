@@ -1,7 +1,7 @@
 package flagruntime_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -90,7 +90,7 @@ func errText(err error) string {
 func mustJSON(tb testing.TB, val any) string {
 	tb.Helper()
 
-	data, err := jsonv2.Marshal(val, jsonkit.Wire())
+	data, err := json.Marshal(val, jsonkit.Wire())
 	require.NoError(tb, err)
 
 	return string(data)

@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/attribute"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/api"
@@ -126,7 +126,7 @@ func identityRequests(tag string) []identityRequest {
 
 // identityRender prints what a request logged and traced, with the fields that vary from run to run (the latency,
 // the id of a span) replaced.
-func identityRender(logs []slogutil.Entry, spans []sdktrace.ReadOnlySpan) string {
+func identityRender(logs []slogutil.Entry, spans []trace.ReadOnlySpan) string {
 	var out strings.Builder
 
 	for _, entry := range logs {
@@ -152,7 +152,7 @@ func identityRender(logs []slogutil.Entry, spans []sdktrace.ReadOnlySpan) string
 }
 
 // identitySpan prints a span: its name, kind, parent, attributes, status and events.
-func identitySpan(out *strings.Builder, span sdktrace.ReadOnlySpan, names map[string]string) {
+func identitySpan(out *strings.Builder, span trace.ReadOnlySpan, names map[string]string) {
 	parent := "-"
 	if id := span.Parent().SpanID().String(); names[id] != "" {
 		parent = names[id]
@@ -239,7 +239,7 @@ func TestRequestIdentity(t *testing.T) {
 	t.Parallel()
 
 	sink := tracetest.NewSpanRecorder()
-	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(sink))
+	provider := trace.NewTracerProvider(trace.WithSpanProcessor(sink))
 
 	t.Cleanup(func() { assert.NoError(t, provider.Shutdown(context.WithoutCancel(t.Context()))) })
 
