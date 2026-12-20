@@ -13,27 +13,51 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/api/middleware"
 )
 
-// BenchmarkKeyAuth measures the authentication of one accepted request through both entry points, by each header.
+// BenchmarkKeyAuth measures the authentication of one request through both entry points: an accepted key by each
+// header, a request that the skipper lets through (it carries a key that is not read), and an anonymous request that is
+// let through (it carries many headers and no key).
 func BenchmarkKeyAuth(b *testing.B) {
-	auth := middleware.NewKeyAuth(middleware.KeyAuthConfig{
-		Resolve:        nil,
-		Validator:      func(ctx context.Context, _ string) (context.Context, bool) { return ctx, true },
-		Skipper:        nil,
-		AllowAnonymous: false,
-	})
+	accept := func(ctx context.Context, _ string) (context.Context, bool) { return ctx, true }
 
 	for _, testCase := range []struct {
-		header string
-		value  string
+		name      string
+		skipper   func() bool
+		anonymous bool
+		headers   map[string]string
 	}{
-		{"X-Api-Key", "key"},
-		{"Authorization", "Bearer key"},
+		{name: "X-Api-Key", headers: map[string]string{"X-Api-Key": "key"}},
+		{name: "Authorization", headers: map[string]string{"Authorization": "Bearer key"}},
+		{
+			name: "skipped", skipper: func() bool { return true },
+			headers: map[string]string{"X-Api-Key": "key", "Authorization": "Bearer key"},
+		},
+		{
+			name: "anonymous", anonymous: true,
+			headers: map[string]string{
+				"Accept": "application/json", "Accept-Encoding": "gzip", "User-Agent": "bench", "Content-Type": "text/plain",
+				"X-Request-Id": "r1", "Traceparent": "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01",
+			},
+		},
 	} {
-		b.Run("http/"+testCase.header, func(b *testing.B) {
-			handler := auth.HTTP()(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
-			req := httptest.NewRequestWithContext(b.Context(), http.MethodGet, "/", nil)
-			req.Header.Set(testCase.header, testCase.value)
+		auth := middleware.NewKeyAuth(middleware.KeyAuthConfig{
+			Resolve:        nil,
+			Validator:      accept,
+			Skipper:        testCase.skipper,
+			AllowAnonymous: testCase.anonymous,
+		})
 
+		newRequest := func() *http.Request {
+			req := httptest.NewRequestWithContext(b.Context(), http.MethodGet, "/", nil)
+			for name, value := range testCase.headers {
+				req.Header.Set(name, value)
+			}
+
+			return req
+		}
+
+		b.Run("http/"+testCase.name, func(b *testing.B) {
+			handler := auth.HTTP()(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+			req := newRequest()
 			rec := httptest.NewRecorder()
 
 			b.ReportAllocs()
@@ -43,13 +67,10 @@ func BenchmarkKeyAuth(b *testing.B) {
 			}
 		})
 
-		b.Run("huma/"+testCase.header, func(b *testing.B) {
+		b.Run("huma/"+testCase.name, func(b *testing.B) {
 			serve := auth.Huma()
-			req := httptest.NewRequestWithContext(b.Context(), http.MethodGet, "/", nil)
-			req.Header.Set(testCase.header, testCase.value)
-
 			rec := httptest.NewRecorder()
-			hctx := humago.NewContext(&huma.Operation{}, req, rec)
+			hctx := humago.NewContext(&huma.Operation{}, newRequest(), rec)
 			next := func(huma.Context) {}
 
 			require.NotNil(b, serve)
