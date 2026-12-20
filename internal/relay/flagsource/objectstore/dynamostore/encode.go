@@ -7,6 +7,8 @@ import (
 	"slices"
 
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
+
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
 // maxDepth bounds the nesting of lists and maps (DynamoDB itself allows 32 levels).
@@ -22,7 +24,7 @@ const maxDepth = 64
 func encode(value types.AttributeValue, depth int) (jsontext.Value, bool) {
 	var buf bytes.Buffer
 
-	out := &writer{enc: jsontext.NewEncoder(&buf)}
+	out := &writer{enc: jsontext.NewEncoder(&buf, jsonkit.Wire())}
 	out.value(value, depth)
 
 	return jsontext.Value(bytes.TrimRight(buf.Bytes(), "\n")), out.ok

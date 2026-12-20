@@ -1,7 +1,6 @@
 package stream_test
 
 import (
-	"bufio"
 	"bytes"
 	"context"
 	"encoding/json/jsontext"
@@ -1041,28 +1040,20 @@ func TestSSEDisconnectAnonymous(t *testing.T) {
 
 			svc.SetOnSubscribe(func(id string) { subscribed <- id })
 
-			srv := httptest.NewServer(http.HandlerFunc(svc.ServeHTTP))
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				if k := r.URL.Query().Get("key"); k != "" {
+					svc.ServeKeyed(w, r, k, func() bool { return true })
+
+					return
+				}
+
+				svc.ServeHTTP(w, r)
+			}))
 			t.Cleanup(srv.Close)
 
-			connect := func(streamID string) *bufio.Scanner {
-				req, err := http.NewRequestWithContext(
-					t.Context(),
-					http.MethodGet,
-					srv.URL+"?stream="+streamID,
-					http.NoBody,
-				)
-				require.NoError(t, err)
-
-				resp, err := testclient.New(t).Do(req)
-				require.NoError(t, err)
-				t.Cleanup(func() { _ = resp.Body.Close() })
-
-				return bufio.NewScanner(resp.Body)
-			}
-
-			connect(stream.AnonymousStreamPrefix + setA)
-			connect(stream.AnonymousStreamPrefix + setB)
-			keyed := connect(setA)
+			connectSSE(t, srv.URL, "", setA)
+			connectSSE(t, srv.URL, "", setB)
+			keyed := connectSSE(t, srv.URL, keyOne, setA)
 
 			for range 3 {
 				select {
@@ -1081,20 +1072,8 @@ func TestSSEDisconnectAnonymous(t *testing.T) {
 
 			require.NoError(t, svc.BroadcastFlagChanges(setA, notifier.DiffCache{}))
 
-			lines := make(chan string, 1)
-
-			go func() {
-				for keyed.Scan() {
-					if line := keyed.Text(); strings.HasPrefix(line, "data:") {
-						lines <- line
-
-						return
-					}
-				}
-			}()
-
 			select {
-			case got := <-lines:
+			case got := <-keyed.lines:
 				assert.Contains(t, got, "refetchEvaluation", "the client with a key gets its change")
 			case <-budget(t).Done():
 				require.FailNow(t, "the client with a key did not get its change")
@@ -1137,7 +1116,7 @@ func TestSSEDisconnectAnonymousLeavesNoGoroutine(t *testing.T) {
 
 	for range clients {
 		req, err := http.NewRequestWithContext(t.Context(), http.MethodGet,
-			srv.URL+"?stream="+stream.AnonymousStreamPrefix+setA, http.NoBody)
+			srv.URL+"?stream="+setA, http.NoBody)
 		require.NoError(t, err)
 
 		resp, err := testclient.New(t).Do(req)

@@ -25,6 +25,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
 	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
+	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
@@ -427,9 +428,7 @@ type installationToken struct {
 // A member that is not a string reads as empty, and a repeated member keeps its last value whatever its type, so
 // a repeated member whose last value is not a string leaves it empty.
 func readInstallationToken(raw []byte) (installationToken, error) {
-	dec := jsontext.NewDecoder(
-		bytes.NewReader(raw), jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true),
-	)
+	dec := jsontext.NewDecoder(bytes.NewReader(raw), jsonkit.Lenient())
 
 	var answer installationToken
 
