@@ -99,8 +99,15 @@ func testCompatAgreesWithRemote(t *testing.T, env extrasEnv) {
 	}
 
 	tests := make([]compatRow, 0, 40)
-	tests = append(tests,
-		same(kindString, "extras_string", nil, compatAnswer{Value: "compat-ready", Reason: openfeature.StaticReason}))
+	tests = append(
+		tests,
+		same(kindString, "extras_string", nil, compatAnswer{Value: "compat-ready", Reason: openfeature.StaticReason}),
+		// a number inside an object or an array is a float on every path, so the flag is served as it is
+		same(
+			kindObject, "compat_object_nested", nil,
+			compatAnswer{Value: nestedWant(), Reason: openfeature.StaticReason},
+		),
+	)
 
 	for _, row := range numberRows() {
 		attr := map[string]any{attrNumber: row.value}
@@ -110,7 +117,7 @@ func testCompatAgreesWithRemote(t *testing.T, env extrasEnv) {
 		// a flag with an integer outside the 32-bit range (a variation, or a literal of a query) is refused per flag:
 		// the in-process provider answers the code default with the reason DISABLED (#784 item 10); the float
 		// 2^53 + 0.5 has no fraction left in a float64, so that row is refused too
-		wide := row.value > 1<<31-1
+		wide := row.value >= 1<<31
 		wideFloat := row.value >= 1<<53
 
 		both := func(kind, flag string, attrs map[string]any, want compatAnswer, refuses bool) compatRow {

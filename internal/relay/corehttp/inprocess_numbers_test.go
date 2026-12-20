@@ -41,6 +41,12 @@ int-p53:
 float-1e10:
   variations: {big: 1.5e10, small: 1.5}
   defaultRule: {name: default, variation: big}
+float-1e10-zero:
+  variations: {big: 15000000000.0, small: 1.5}
+  defaultRule: {name: default, variation: big}
+float-1e10-exp:
+  variations: {big: 1e10, small: 1.5}
+  defaultRule: {name: default, variation: big}
 float-p31:
   variations: {big: 2147483648.5, small: 1.5}
   defaultRule: {name: default, variation: big}
@@ -125,12 +131,14 @@ func TestE2E_FlagConfigurationInProcessNumbersAndExperimentation(t *testing.T) {
 		{flag: "int-p31", wantRefusal: `variation \"big\" is 2147483648`},
 		{flag: "int-p32p1", wantRefusal: `variation \"big\" is 4294967297`},
 		{flag: "int-p53", wantRefusal: `variation \"big\" is 9007199254740992`},
-		{flag: "float-1e10", wantRefusal: `variation \"big\" is 1.5e+10`},
+		{flag: "float-1e10", wantRefusal: `variation \"big\" is 15000000000`},
+		{flag: "float-1e10-zero", wantRefusal: `variation \"big\" is 15000000000`},
+		{flag: "float-1e10-exp", wantRefusal: `variation \"big\" is 10000000000`},
 		{flag: "float-p31", wantBig: "2147483648.5"},
 		{flag: "float-p51", wantBig: "2251799813685248.5"},
 		{flag: "literal-max31m1", wantQuery: "n gt 2147483647"},
-		{flag: "literal-p32p1", wantRefusal: "a query holds the number 4294967297"},
-		{flag: "literal-p53", wantRefusal: "a query holds the number 9007199254740992"},
+		{flag: "literal-p32p1", wantRefusal: "rule 0 holds the number 4294967297"},
+		{flag: "literal-p53", wantRefusal: "rule 0 holds the number 9007199254740992"},
 		{
 			flag: "experiment-running", wantWindowStart: "2000-01-01T00:00:00Z", wantWindowEnd: "2100-01-01T00:00:00Z",
 		},

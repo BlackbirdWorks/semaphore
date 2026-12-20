@@ -298,6 +298,17 @@ func (f *FlagSet) WideNumberRefusal(flagKey string) string {
 	return f.uses[flagKey].wide
 }
 
+// inProcessRefusal is the reason that the configuration route refuses the flag to in-process clients, empty for a flag
+// it serves as it is: the reason of the kind of segments the flag uses, else the number outside the 32-bit range. The
+// configuration body, its tag and the change notice all follow it.
+func (f *FlagSet) inProcessRefusal(flagKey string) string {
+	if f.usesSegments(flagKey) {
+		return f.SegmentKind(flagKey).Refusal()
+	}
+
+	return f.WideNumberRefusal(flagKey)
+}
+
 // usesSegments tells whether the rules of the flag name a segment.
 func (f *FlagSet) usesSegments(flagKey string) bool {
 	names, _ := f.SegmentUse(flagKey)

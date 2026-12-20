@@ -21,6 +21,12 @@ compat_gt_max31m1:
     - {query: 'n gt 2147483647', variation: hit}
   defaultRule: {variation: miss}
 
+compat_object_nested:
+  variations:
+    big: {n: 3000000000, list: [3000000000, 1.5]}
+    small: {n: 1, list: [1]}
+  defaultRule: {variation: big}
+
 compat_int_p31:
   variations: {big: 2147483648, small: 1}
   defaultRule: {variation: big}

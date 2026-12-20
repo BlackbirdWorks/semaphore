@@ -22,7 +22,8 @@ const WideNumberRefusalPrefix = "the flag holds an integer outside the 32-bit ra
 
 // WideNumberRefusal returns the reason to refuse the flag to in-process clients because it holds an integer outside
 // the 32-bit range, or an empty string for a flag that is safe. It looks at the value of every variation (a number
-// that is an integer, also a float with no fraction, as the wire form does not tell them apart; a number inside an
+// that is an integer, also a float with no fraction, as the wire form does not tell them apart (1.5e10, 15000000000.0
+// and 1e10 are all integers; 2147483648.5 is not); a number inside an
 // object or an array is read as a float by the client and does not count), and at every number literal of every query
 // of the rules, the default rule and the scheduled steps. It does a full walk of the flag: call it once when the flag
 // is loaded, not per request.
@@ -35,21 +36,17 @@ func wideNumberRefusal(flag *InternalFlag, where string) string {
 		return reason
 	}
 
-	var queries []string
-
 	if flag.Rules != nil {
 		for i := range *flag.Rules {
-			queries = append(queries, (*flag.Rules)[i].GetQuery())
+			if literal := wideLiteral((*flag.Rules)[i].GetQuery()); literal != "" {
+				return fmt.Sprintf("%s%srule %d holds the number %s", WideNumberRefusalPrefix, where, i, literal)
+			}
 		}
 	}
 
 	if flag.DefaultRule != nil {
-		queries = append(queries, flag.DefaultRule.GetQuery())
-	}
-
-	for _, query := range queries {
-		if literal := wideLiteral(query); literal != "" {
-			return fmt.Sprintf("%s%sa query holds the number %s", WideNumberRefusalPrefix, where, literal)
+		if literal := wideLiteral(flag.DefaultRule.GetQuery()); literal != "" {
+			return fmt.Sprintf("%s%sthe default rule holds the number %s", WideNumberRefusalPrefix, where, literal)
 		}
 	}
 
@@ -81,11 +78,24 @@ func wideVariation(flag *InternalFlag, where string) string {
 	for _, name := range names {
 		value := (*flag.Variations)[name]
 		if value != nil && wideValue(*value) {
-			return fmt.Sprintf("%s%svariation %q is %v", WideNumberRefusalPrefix, where, name, *value)
+			return fmt.Sprintf("%s%svariation %q is %s", WideNumberRefusalPrefix, where, name, numberText(*value))
 		}
 	}
 
 	return ""
+}
+
+// numberText is the number as the reason shows it: a float with no fraction is written in digits (1.5e10 is
+// 15000000000), as the wire form writes it.
+func numberText(value any) string {
+	switch number := value.(type) {
+	case float32:
+		return strconv.FormatFloat(float64(number), 'f', -1, 32)
+	case float64:
+		return strconv.FormatFloat(number, 'f', -1, 64)
+	}
+
+	return fmt.Sprint(value)
 }
 
 // wideValue tells whether the value of a variation is an integer outside the 32-bit range.

@@ -35,6 +35,12 @@ func TestCompat32BitChild(t *testing.T) {
 			name: "int max31m1", kind: kindInt, flag: "compat_int_max31m1",
 			want: compatAnswer{Value: int64(math.MaxInt32), Reason: openfeature.StaticReason},
 		},
+		// a number inside an object or an array is read as a float by this client too: same value as the relay's answer
+		{
+			name: "nested numbers agree", kind: kindObject, flag: "compat_object_nested",
+			want: compatAnswer{Value: nestedWant(),
+				Reason: openfeature.StaticReason},
+		},
 		// the relay's own answer is 2147483648, 4294967297 and 9007199254740992: the route refuses these flags, so the
 		// 32-bit client never reads the number that it would wrap (#784 item 10)
 		{name: "int p31 is refused", kind: kindInt, flag: "compat_int_p31", want: refusedAnswer(kindInt)},

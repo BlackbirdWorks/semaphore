@@ -196,9 +196,11 @@ func (e *Engine) datedDiff(set *FlagSet, from, now time.Time) (notifier.DiffCach
 			}
 		}
 
+		stored, refusal := set.storedRefused(key), set.inProcessRefusal(key)
+
 		diff.Updated[key] = notifier.DiffUpdated{
-			Before: timedFlag{Flag: before, at: from, stored: set.storedWithSegments(key), kind: set.SegmentKind(key)},
-			After:  timedFlag{Flag: after, at: now, stored: set.storedWithSegments(key), kind: set.SegmentKind(key)},
+			Before: timedFlag{Flag: before, at: from, stored: stored, refusal: refusal},
+			After:  timedFlag{Flag: after, at: now, stored: stored, refusal: refusal},
 		}
 	}
 
@@ -289,7 +291,7 @@ func (e *Engine) servedBefore(diff *notifier.DiffCache, old *FlagSet, from time.
 		}
 
 		update.Before = timedFlag{
-			Flag: served, at: from, stored: old.storedWithSegments(key), kind: old.SegmentKind(key),
+			Flag: served, at: from, stored: old.storedRefused(key), refusal: old.inProcessRefusal(key),
 		}
 		diff.Updated[key] = update
 	}
@@ -307,18 +309,18 @@ type timedFlag struct {
 	// as it is served at the date (a step may set its version, metadata or tracking of events, which that route does not
 	// show).
 	stored *flagdef.InternalFlag
-	// kind is the kind of segments the flag uses, which decides the reason of its refused form.
-	kind flagdef.SegmentKind
+	// refusal is the reason of the refused form of the flag (see [reevaluated]).
+	refusal string
 }
 
-// InProcessForm is the flag in its refused form when its rules use segments (see
-// [flagdef.InternalFlag.ServedRefused]); false for a flag that uses none.
+// InProcessForm is the flag in its refused form when the configuration route refuses it (see
+// [flagdef.InternalFlag.ServedRefusedFor]); false for a flag that it does not refuse.
 func (t timedFlag) InProcessForm() (*flagdef.InternalFlag, bool) {
 	if t.stored == nil {
 		return nil, false
 	}
 
-	return t.stored.ServedRefused(t.kind), true
+	return t.stored.ServedRefusedFor(t.refusal), true
 }
 
 // Internal returns the flag itself, so that a notifier reads it.
@@ -338,9 +340,10 @@ func (t timedFlag) MarshalJSON() ([]byte, error) {
 	return data, nil
 }
 
-// storedWithSegments returns the flag as the set stores it when its rules use segments, nil when they use none.
-func (f *FlagSet) storedWithSegments(key string) *flagdef.InternalFlag {
-	if f == nil || !f.usesSegments(key) {
+// storedRefused returns the flag as the set stores it when the configuration route refuses it (see
+// [FlagSet.inProcessRefusal]), nil when it does not.
+func (f *FlagSet) storedRefused(key string) *flagdef.InternalFlag {
+	if f.inProcessRefusal(key) == "" {
 		return nil
 	}
 

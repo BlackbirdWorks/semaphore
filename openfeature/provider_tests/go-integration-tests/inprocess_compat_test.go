@@ -23,6 +23,7 @@ const (
 	kindInt    = "int"
 	kindFloat  = "float"
 	kindString = "string"
+	kindObject = "object"
 
 	attrNumber  = "n"
 	compatBig31 = int64(math.MaxInt32)
@@ -100,6 +101,10 @@ func answer(
 		got, _ := client.StringValueDetails(t.Context(), flag, codeDefault, ctx)
 
 		return compatAnswer{Value: got.Value, Reason: got.Reason, Err: got.ErrorCode}
+	case kindObject:
+		got, _ := client.ObjectValueDetails(t.Context(), flag, codeDefault, ctx)
+
+		return compatAnswer{Value: got.Value, Reason: got.Reason, Err: got.ErrorCode}
 	default:
 		require.FailNow(t, "unknown kind "+kind)
 
@@ -141,4 +146,10 @@ func refusedAnswer(kind string) compatAnswer {
 	default:
 		return compatAnswer{Value: codeDefault, Reason: refusedReason}
 	}
+}
+
+// nestedWant is the value of the variation of compat_object_nested as a client decodes it: numbers inside an object or
+// an array are floats, whatever their size.
+func nestedWant() map[string]any {
+	return map[string]any{"n": float64(3000000000), "list": []any{float64(3000000000), 1.5}}
 }
