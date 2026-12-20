@@ -2,7 +2,7 @@ package bootstrap
 
 import "time"
 
-// The defaults table. docs/relay-proxy/bootstrap-config.md documents the same values.
+// The defaults table. docs/userguide/reference/bootstrap-keys.md documents the same values.
 const (
 	DefaultAPIAddress = ":1031"
 	// DefaultUnixSocketMode is the mode of the socket file when server.unixSocketMode is not set.

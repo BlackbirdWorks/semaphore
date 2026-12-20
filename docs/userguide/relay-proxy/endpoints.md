@@ -190,6 +190,10 @@ and `If-None-Match` work as before.
 
 Keep the ops listener on a private address: `/info` and `/metrics` need no key. See [security](security.md).
 
+In `/info`, `config.flagSources` shows `passes` (looks started) and `passesSeen` (looks the relay finished handling; when
+equal, none is still being handled), and for a running pass `runningSince` and `attempts`. A `kubernetesConfigMap`
+connection with a watch shows `staleReads`: reads refused because they answered an older `resourceVersion`.
+
 The ops listener sends no CORS headers: a web page on another origin can not read its answers, so a page on any website
 can not read `/metrics`, `/info` or the profiler of a relay that the visitor's browser can reach. Call it from `curl`,
 a scraper or the Swagger UI the listener serves itself. The listener also answers `403` to a request that the browser

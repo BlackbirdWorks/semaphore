@@ -1561,7 +1561,7 @@ func (c *schemaChecker) checkProperty(path string, schema schemaObject, known, v
 func TestDynamicSegmentsPageExampleLoads(t *testing.T) {
 	t.Parallel()
 
-	page, err := os.ReadFile("../../../docs/configure-flags/segments-dynamic.md")
+	page, err := os.ReadFile("../../../docs/userguide/reference/segments-store-setup.md")
 	require.NoError(t, err)
 
 	_, after, found := strings.Cut(string(page), "<!-- full-example -->\n```yaml\n")

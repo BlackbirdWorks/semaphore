@@ -43,15 +43,9 @@ updates:
       time: "04:00"
     cooldown:
       default-days: 7
-    # Never let a bot bump a module that is replaced by a local directory or published
-    # by the original upstream project: that would pull upstream code into this tree.
-    ignore:
-      - dependency-name: "github.com/blackbirdworks/semaphore*"
-      - dependency-name: "github.com/thomaspoignant/go-feature-flag*"
-      - dependency-name: "github.com/go-feature-flag/*"
 
   # Go modules: the provider integration-test module. The OpenFeature SDK and the providers
-  # pinned there are the client compatibility matrix (docs/relay-proxy/client-compatibility.md):
+  # pinned there are the client compatibility matrix (docs/userguide/reference/client-compatibility.md):
   # a version is a statement of what was tested, so only a person moves it, together with the
   # page. TestClientCompatibilityPageHoldsTheTableOfTheSuites and
   # TestDependabotLeavesTheCompatibilityMatrixAlone enforce this. A security update of one of
@@ -68,9 +62,8 @@ updates:
     cooldown:
       default-days: 7
     ignore:
-      - dependency-name: "github.com/blackbirdworks/semaphore*"
+      # modules/core of the upstream project, pulled in by the go-feature-flag provider: a bump would pull upstream code in
       - dependency-name: "github.com/thomaspoignant/go-feature-flag*"
-      - dependency-name: "github.com/go-feature-flag/*"
       - dependency-name: "github.com/open-feature/go-sdk"
       - dependency-name: "github.com/open-feature/go-sdk-contrib/providers/ofrep"
       - dependency-name: "github.com/open-feature/go-sdk-contrib/providers/go-feature-flag"
@@ -98,10 +91,6 @@ updates:
       time: "04:00"
     cooldown:
       default-days: 7
-    ignore:
-      - dependency-name: "github.com/blackbirdworks/semaphore*"
-      - dependency-name: "github.com/thomaspoignant/go-feature-flag*"
-      - dependency-name: "github.com/go-feature-flag/*"
 
   # GitHub Actions
   - package-ecosystem: "github-actions"

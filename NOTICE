@@ -9,8 +9,7 @@ Semaphore is a derivative work of GO Feature Flag.
   Source: https://github.com/thomaspoignant/go-feature-flag
 
 Modifications made in this repository are Copyright (c) 2026 BlackbirdWorks and are
-released under the same MIT License. The upstream commit this work is based on, and
-how this tree differs from upstream, are recorded in UPSTREAM.md.
+released under the same MIT License.
 
 Third-party works included in this repository
 ---------------------------------------------
@@ -20,7 +19,7 @@ rules/ - Rules engine
   Licensed under the MIT License (see rules/LICENSE)
   Original source: https://github.com/nikunjy/rules
   The directory is a vendored copy of https://github.com/go-feature-flag/rules (see
-  rules/README.md and UPSTREAM.md), a fork of the project above, with local changes.
+  rules/README.md), a fork of the project above, with local changes.
 
 Licence texts
 -------------
