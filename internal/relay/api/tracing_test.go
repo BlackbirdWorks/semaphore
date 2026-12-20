@@ -26,7 +26,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/api"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
@@ -668,7 +668,7 @@ func Test_TracingAndLogsDoNotRecordTheStreamKey(t *testing.T) {
 			conf := testConfig(t)
 			conf.settings.Debug = true
 			conf.flags = newDefaultFlags(t, nil)
-			conf.keys = mock.Keys{Admin: []string{fixtureAdminKey}}
+			conf.keys = relaymock.Keys{Admin: []string{fixtureAdminKey}}
 
 			if tt.accept {
 				conf.keys.Evaluation = []string{secret}

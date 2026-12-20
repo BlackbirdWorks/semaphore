@@ -26,7 +26,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
@@ -354,7 +354,7 @@ func TestValueEncoding_SameBytes(t *testing.T) {
 			set, err := adapter.FlagSet(tenantKey)
 			require.NoError(t, err)
 
-			plain := ask(t, newEndpoints(&mock.Resolver{Set: newPlainSet(t, set)}), flags, contexts)
+			plain := ask(t, newEndpoints(&relaymock.Resolver{Set: newPlainSet(t, set)}), flags, contexts)
 			spliced := ask(t, newEndpoints(adapter), flags, contexts)
 
 			require.Len(t, spliced, len(plain))

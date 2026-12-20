@@ -14,7 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
@@ -73,8 +73,8 @@ func TestAllFlags_GeneralErrorDetails(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cfg := mock.LogExporter(mock.FileConfig(testdataDir + configFlagsYaml))
-			sets := mock.NewDefault(t, &cfg).WithWrap(func(engine mock.Engine) service.FlagSet {
+			cfg := relaymock.LogFileConfig(testdataDir + configFlagsYaml)
+			sets := relaymock.NewDefault(t, &cfg).WithWrap(func(engine relaymock.Engine) service.FlagSet {
 				return failingStates{FlagSet: engine}
 			})
 			ctrl := semaphore.NewAllFlags(sets, &metric.Metrics{}, tt.options...)

@@ -10,13 +10,13 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/api/middleware"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
 
 // namedManager is a flag set manager that routes the keys of names to a flag set name.
 type namedManager struct {
-	*mock.Resolver
+	*relaymock.Resolver
 
 	names map[string]string
 }
@@ -34,8 +34,8 @@ func (m *namedManager) FlagSetName(apiKey string) (string, error) {
 func TestStreamAuthorizer(t *testing.T) {
 	t.Parallel()
 
-	authenticated := func() mock.Keys {
-		return mock.Keys{Evaluation: []string{"valid-api-key", uuidKey()}}
+	authenticated := func() relaymock.Keys {
+		return relaymock.Keys{Evaluation: []string{"valid-api-key", uuidKey()}}
 	}
 
 	tests := []struct {
@@ -45,7 +45,7 @@ func TestStreamAuthorizer(t *testing.T) {
 		xAPIKey       string
 		authorization string
 		wantBody      string
-		conf          mock.Keys
+		conf          relaymock.Keys
 		wantStatus    int
 		exposeError   bool
 	}{
@@ -103,7 +103,7 @@ func TestStreamAuthorizer(t *testing.T) {
 		},
 		{
 			name:       "plain string key in the header",
-			conf:       mock.Keys{Evaluation: []string{testsecret.Decode("cGxhaW4tc3RyaW5nLWtleQ==")}},
+			conf:       relaymock.Keys{Evaluation: []string{testsecret.Decode("cGxhaW4tc3RyaW5nLWtleQ==")}},
 			xAPIKey:    testsecret.Decode("cGxhaW4tc3RyaW5nLWtleQ=="),
 			wantStatus: http.StatusOK,
 		},
@@ -128,20 +128,20 @@ func TestStreamAuthorizer(t *testing.T) {
 			wantStatus: http.StatusUnauthorized,
 			wantBody:   messageUnauthorized + "\n",
 		},
-		{name: "authentication disabled", conf: mock.Keys{}, wantStatus: http.StatusOK},
+		{name: "authentication disabled", conf: relaymock.Keys{}, wantStatus: http.StatusOK},
 		{
 			name:  "flag set key",
 			conf:  authenticated(),
 			query: "?apiKey=k",
 			manager: &namedManager{
-				Resolver: &mock.Resolver{},
+				Resolver: &relaymock.Resolver{},
 				names:    map[string]string{"k": "t"},
 			},
 			wantStatus: http.StatusOK,
 		},
 		{
 			name: "unknown flag set key", conf: authenticated(), query: "?apiKey=k",
-			manager: &namedManager{Resolver: &mock.Resolver{}}, wantStatus: http.StatusUnauthorized,
+			manager: &namedManager{Resolver: &relaymock.Resolver{}}, wantStatus: http.StatusUnauthorized,
 			wantBody: messageUnauthorized + "\n",
 		},
 	}
@@ -181,7 +181,7 @@ func TestStreamAuthorizer(t *testing.T) {
 func TestStreamAuthorizerObservesReload(t *testing.T) {
 	t.Parallel()
 
-	conf := mock.NewLiveKeys(mock.Keys{Evaluation: []string{"old-key"}})
+	conf := relaymock.NewLiveKeys(relaymock.Keys{Evaluation: []string{"old-key"}})
 
 	h := middleware.StreamAuthorizer(service.NewAPIKeysFrom(conf), nil, false)(newOK())
 	status := func(key string) int {
@@ -191,13 +191,13 @@ func TestStreamAuthorizerObservesReload(t *testing.T) {
 	assert.Equal(t, http.StatusOK, status("old-key"))
 	assert.Equal(t, http.StatusUnauthorized, status("new-key"))
 
-	conf.Replace(mock.Keys{Evaluation: []string{"new-key"}})
+	conf.Replace(relaymock.Keys{Evaluation: []string{"new-key"}})
 
 	assert.Equal(t, http.StatusUnauthorized, status("old-key"))
 	assert.Equal(t, http.StatusOK, status("new-key"))
 
 	// authentication switched off by the reload: every request is accepted.
-	conf.Replace(mock.Keys{})
+	conf.Replace(relaymock.Keys{})
 
 	assert.Equal(t, http.StatusOK, status("old-key"))
 }

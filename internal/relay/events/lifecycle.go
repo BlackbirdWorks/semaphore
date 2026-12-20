@@ -240,7 +240,7 @@ func (d *Dispatcher) launch(ctx context.Context, def *ExporterDef) *managed {
 	halt, stopRetries := newHalt()
 
 	wrap := def.wrapper()
-	wrap.pipe, wrap.after, wrap.now, wrap.rnd = def.Pipeline, d.cfg.After, d.cfg.Now, d.cfg.Rand
+	wrap.pipe, wrap.wait, wrap.now, wrap.rnd = def.Pipeline, d.cfg.Wait, d.cfg.Now, d.cfg.Rand
 	wrap.halt = halt
 
 	// the pause between the flushes of a failing exporter grows up to the longest retry wait, on the dispatcher clock

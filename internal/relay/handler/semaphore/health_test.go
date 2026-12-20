@@ -11,7 +11,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -25,14 +25,14 @@ func Test_health_Handler(t *testing.T) {
 	}
 
 	tests := []struct {
-		srv      *mock.MockMonitoringService
+		srv      *relaymock.MockMonitoringService
 		name     string
 		want     want
 		wantInit bool
 	}{
 		{
 			name: "valid health",
-			srv:  &mock.MockMonitoringService{HealthResponse: model.HealthResponse{Initialized: true}},
+			srv:  &relaymock.MockMonitoringService{HealthResponse: model.HealthResponse{Initialized: true}},
 			want: want{
 				httpCode: http.StatusOK,
 				bodyFile: testdataDir + "/health/valid.json",

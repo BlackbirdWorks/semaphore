@@ -28,7 +28,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
@@ -46,7 +46,7 @@ const (
 
 // probeSet is a flag set of the engine with the identity of the core: it counts the evaluations.
 type probeSet struct {
-	mock.Engine
+	relaymock.Engine
 
 	relay *relay
 }
@@ -69,7 +69,7 @@ func (p *probeSet) AllFlagsState(ctx context.Context, evalCtx ffcontext.Context)
 
 // untaggedSet is a flag set of the engine that has no identity: it counts the evaluations.
 type untaggedSet struct {
-	mock.Engine
+	relaymock.Engine
 
 	relay *relay
 }
@@ -145,8 +145,8 @@ func newRelay(tb testing.TB, cfg relayConfig) *relay {
 	identity := baseIdentity()
 	subject.identity.Store(&identity)
 
-	engineCfg := mock.FileConfig(configFlagsLocation)
-	flagSets := mock.NewDefault(tb, &engineCfg).WithWrap(func(engine mock.Engine) service.FlagSet {
+	engineCfg := relaymock.FileConfig(configFlagsLocation)
+	flagSets := relaymock.NewDefault(tb, &engineCfg).WithWrap(func(engine relaymock.Engine) service.FlagSet {
 		tagged := &probeSet{Engine: engine, relay: subject}
 
 		switch {
@@ -710,7 +710,7 @@ func (versionedSet) ConfigModified() time.Time { return time.Unix(1000, 0) }
 
 // behindResolver is a replica that serves the old flags until its flag source check loads the new ones.
 type behindResolver struct {
-	*mock.Resolver
+	*relaymock.Resolver
 
 	fresh     service.FlagSet
 	next      service.FlagSet
@@ -752,14 +752,14 @@ func newBehindResolver(t *testing.T) *behindResolver {
 		return path
 	}
 
-	oldCfg, freshCfg := mock.FileConfig(write(oldFlagYAML)), mock.FileConfig(write(newFlagYAML))
-	oldSet := mock.Engine{Client: mock.NewClient(t, &oldCfg)}
-	freshSet := mock.Engine{Client: mock.NewClient(t, &freshCfg)}
-	nextCfg := mock.FileConfig(write(nextFlagYAML))
-	nextSet := mock.Engine{Client: mock.NewClient(t, &nextCfg)}
+	oldCfg, freshCfg := relaymock.FileConfig(write(oldFlagYAML)), relaymock.FileConfig(write(newFlagYAML))
+	oldSet := relaymock.Engine{Client: relaymock.NewClient(t, &oldCfg)}
+	freshSet := relaymock.Engine{Client: relaymock.NewClient(t, &freshCfg)}
+	nextCfg := relaymock.FileConfig(write(nextFlagYAML))
+	nextSet := relaymock.Engine{Client: relaymock.NewClient(t, &nextCfg)}
 
 	return &behindResolver{
-		Resolver: &mock.Resolver{Set: versionedSet{FlagSet: oldSet, etag: servedETag}, Default: true},
+		Resolver: &relaymock.Resolver{Set: versionedSet{FlagSet: oldSet, etag: servedETag}, Default: true},
 		fresh:    versionedSet{FlagSet: freshSet, etag: loadedETag},
 		next:     versionedSet{FlagSet: nextSet, etag: nextETag},
 	}

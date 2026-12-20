@@ -25,7 +25,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	coremodel "github.com/blackbirdworks/semaphore/modules/core/model"
@@ -50,8 +50,8 @@ func TestEvaluationMetadataHoldsOnlyWhatTheDocumentAllows(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "flags.yaml")
 	require.NoError(t, os.WriteFile(path, []byte(nestedMetadataFlags), 0o600))
 
-	cfg := mock.FileConfig(path)
-	resolver := mock.NewDefault(t, &cfg)
+	cfg := relaymock.FileConfig(path)
+	resolver := relaymock.NewDefault(t, &cfg)
 	ctrl := ofrep.NewOFREPEvaluate(resolver, &metric.Metrics{}, ofrep.EventStream{})
 
 	want := map[string]any{"team": "payments", "revision": float64(3), "experimental": false}
@@ -99,7 +99,7 @@ func TestEvaluationMetadataHoldsOnlyWhatTheDocumentAllows(t *testing.T) {
 		}
 	}
 
-	flags, err := mock.Engine{Client: resolver.Client("default")}.GetFlagsFromCache()
+	flags, err := relaymock.Engine{Client: resolver.Client("default")}.GetFlagsFromCache()
 	require.NoError(t, err)
 	assert.Contains(t, flags["f"].GetMetadata(), "labels", "the metadata of the flag is not changed")
 	assert.Contains(t, flags["f"].GetMetadata(), "owners")
@@ -163,7 +163,7 @@ func TestEvaluationContextCarriesTheSpanOfTheHandler(t *testing.T) {
 		providers := tracing.New(provider, nil, nil)
 
 		stub := &spanStubFlagSet{spans: make(chan trace.SpanContext, 1)}
-		resolver := &mock.Resolver{Set: stub, Name: "default", Default: true}
+		resolver := &relaymock.Resolver{Set: stub, Name: "default", Default: true}
 		ctrl := ofrep.NewOFREPEvaluate(resolver, &metric.Metrics{}, ofrep.EventStream{}, ofrep.WithTracing(providers))
 		mux := http.NewServeMux()
 		mux.Handle(postOfrepVOneEvaluate, helper.Handle(ctrl.Evaluate, false))
@@ -253,7 +253,7 @@ func TestEvaluate_SpanHasNoValueAttribute(t *testing.T) {
 		providers := tracing.New(provider, nil, nil)
 
 		value := &formattedValue{}
-		resolver := &mock.Resolver{Set: &valueFlagSet{value: value}, Default: true}
+		resolver := &relaymock.Resolver{Set: &valueFlagSet{value: value}, Default: true}
 		ctrl := ofrep.NewOFREPEvaluate(resolver, &metric.Metrics{}, ofrep.EventStream{}, ofrep.WithTracing(providers))
 		mux := http.NewServeMux()
 		mux.Handle(postOfrepVOneEvaluate, helper.Handle(ctrl.Evaluate, false))
@@ -443,7 +443,7 @@ func Test_OFREPReasonMapping_AllEngineReasons(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			resolver := &mock.Resolver{
+			resolver := &relaymock.Resolver{
 				Set: &reasonStubFlagSet{
 					reason:    tt.reason,
 					errorCode: tt.errorCode,
@@ -601,9 +601,9 @@ func TestSegmentStatusInTheResponses(t *testing.T) {
 			path := filepath.Join(t.TempDir(), "flags.yaml")
 			require.NoError(t, os.WriteFile(path, []byte(segmentFlags), 0o600))
 
-			cfg := mock.FileConfig(path)
+			cfg := relaymock.FileConfig(path)
 			cfg.SegmentProvider = tt.provider
-			manager := mock.NewDefault(t, &cfg)
+			manager := relaymock.NewDefault(t, &cfg)
 			ctrl := ofrep.NewOFREPEvaluate(manager, &metric.Metrics{}, ofrep.EventStream{}, tt.opts...)
 			body := `{"context": {"targetingKey": "user"}}`
 

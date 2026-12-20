@@ -16,7 +16,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/ofrep"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/model"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
@@ -30,7 +30,7 @@ const typedAnswers = "semaphore_ofrep_typed_metadata_answers_total"
 // sharedAnswerSet answers every evaluation with the map it holds, which it does not copy: the map is shared between
 // the answers, as the metadata of the answers of a flag is after a reload.
 type sharedAnswerSet struct {
-	*mock.Spanned
+	*relaymock.Spanned
 
 	shared map[string]any
 }
@@ -69,7 +69,7 @@ func answerWithSpan(
 
 	exporter := tracetest.NewInMemoryExporter()
 	provider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter), sdktrace.WithSampler(sdktrace.AlwaysSample()))
-	ctrl := ofrep.NewOFREPEvaluate(&mock.Resolver{Set: set, Name: spanSetName, Default: true}, metrics,
+	ctrl := ofrep.NewOFREPEvaluate(&relaymock.Resolver{Set: set, Name: spanSetName, Default: true}, metrics,
 		ofrep.EventStream{}, ofrep.WithTracing(tracing.New(provider, nil, nil)))
 
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/ofrep/v1/evaluate/flags/f",
@@ -98,14 +98,14 @@ func TestEvaluate_SpanAttributesOnTypedAnswer(t *testing.T) {
 	require.NoError(t, err)
 
 	plain, plainSpans := answerWithSpan(t,
-		&sharedAnswerSet{Spanned: mock.NewSpanned(nil, nil, nil)}, plainMetrics, headers)
+		&sharedAnswerSet{Spanned: relaymock.NewSpanned(nil, nil, nil)}, plainMetrics, headers)
 	require.Len(t, plainSpans, 1)
 
 	metrics, err := metric.NewMetrics()
 	require.NoError(t, err)
 
 	body, spans := answerWithSpan(t,
-		&sharedAnswerSet{Spanned: mock.NewSpanned(nil, lists, nil)}, metrics, headers)
+		&sharedAnswerSet{Spanned: relaymock.NewSpanned(nil, lists, nil)}, metrics, headers)
 	require.Len(t, spans, 1)
 
 	assert.Equal(t,
@@ -124,7 +124,7 @@ func TestEvaluate_SpanAttributesLeaveTheSharedMap(t *testing.T) {
 	shared := map[string]any{spanTeamKey: spanTeamCore, "tier": 2}
 	before := maps.Clone(shared)
 	lists := &spanattr.AttributeLists{FlagMetadata: []string{spanTeamKey}}
-	set := &sharedAnswerSet{Spanned: mock.NewSpanned(nil, lists, nil), shared: shared}
+	set := &sharedAnswerSet{Spanned: relaymock.NewSpanned(nil, lists, nil), shared: shared}
 
 	metrics, err := metric.NewMetrics()
 	require.NoError(t, err)

@@ -11,7 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
@@ -61,10 +61,10 @@ func TestRoutes_KeyRemovedByAReloadBetweenTheCheckAndTheHandlerIsRefused(t *test
 			t.Run(route.name+"/"+cred.name, func(t *testing.T) {
 				t.Parallel()
 
-				flags := mock.NewNamed(t, mock.Named{
+				flags := relaymock.NewNamed(t, relaymock.Named{
 					Name:    "reloaded",
 					APIKeys: []string{apiKey},
-					Config:  mock.FileConfig(fixtures.FlagConfigYAMLParentPath),
+					Config:  relaymock.FileConfig(fixtures.FlagConfigYAMLParentPath),
 				})
 
 				// the reload removes the key between the lookup of the key check and the one of the handler
@@ -79,7 +79,7 @@ func TestRoutes_KeyRemovedByAReloadBetweenTheCheckAndTheHandlerIsRefused(t *test
 				})
 
 				conf := testConfig(t)
-				conf.keys = mock.Keys{Evaluation: []string{apiKey}}
+				conf.keys = relaymock.Keys{Evaluation: []string{apiKey}}
 				conf.flags = flags
 
 				baseURL := startFixtureServer(t, conf)

@@ -36,7 +36,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/internal/relay/tlscert"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/notifier"
@@ -747,7 +747,9 @@ func TestServer_AuthenticationObservesKeyReload(t *testing.T) {
 		validateBody = `{"my-flag":{"variations":{"a":true,"b":false},"defaultRule":{"variation":"a"}}}`
 	)
 
-	conf := &testConf{live: mock.NewLiveKeys(mock.Keys{Evaluation: []string{oldUser}, Admin: []string{oldAdmin}})}
+	conf := &testConf{
+		live: relaymock.NewLiveKeys(relaymock.Keys{Evaluation: []string{oldUser}, Admin: []string{oldAdmin}}),
+	}
 
 	log := newTestLogger(t)
 
@@ -808,7 +810,7 @@ func TestServer_AuthenticationObservesKeyReload(t *testing.T) {
 	})
 
 	// the reload replaces the keys of the configuration in place.
-	conf.live.Replace(mock.Keys{Evaluation: []string{newUser}, Admin: []string{newAdmin}})
+	conf.live.Replace(relaymock.Keys{Evaluation: []string{newUser}, Admin: []string{newAdmin}})
 
 	check(t, "after the rotation", []request{
 		{"old evaluation key", evaluatePath, oldUser, http.StatusUnauthorized},
@@ -819,7 +821,7 @@ func TestServer_AuthenticationObservesKeyReload(t *testing.T) {
 
 	// a reload that leaves no evaluation key switches the authentication of the evaluation endpoints off, the admin
 	// endpoints always need their key.
-	conf.live.Replace(mock.Keys{Admin: []string{newAdmin}})
+	conf.live.Replace(relaymock.Keys{Admin: []string{newAdmin}})
 
 	check(t, "after the evaluation keys were removed", []request{
 		{"no key on an evaluation endpoint", evaluatePath, "", http.StatusOK},
@@ -869,7 +871,7 @@ func TestFlagsetMode_EvaluationKeysOutsideFlagsets(t *testing.T) {
 	// in flag set mode only the keys of the flag sets evaluate: authorized-evaluation-key sits in the legacy list only
 	proxyConf := &testConf{
 		settings: api.Settings{Mode: api.ServerModeHTTP, Port: port},
-		keys:     mock.Keys{Evaluation: []string{"authorized-evaluation-key"}, Admin: []string{adminKey}},
+		keys:     relaymock.Keys{Evaluation: []string{"authorized-evaluation-key"}, Admin: []string{adminKey}},
 	}
 
 	opsOption, opsURL := withOps(t, proxyConf)
@@ -882,8 +884,8 @@ func TestFlagsetMode_EvaluationKeysOutsideFlagsets(t *testing.T) {
 	sseService := stream.NewSSEBroker()
 
 	t.Cleanup(func() { _ = sseService.Close(context.Background()) })
-	proxyConf.flags = mock.NewNamed(t, mock.Named{
-		Name: "tenant", APIKeys: []string{flagSetKey}, Config: mock.FileConfig(fixtures.FlagConfigYAMLParentPath),
+	proxyConf.flags = relaymock.NewNamed(t, relaymock.Named{
+		Name: "tenant", APIKeys: []string{flagSetKey}, Config: relaymock.FileConfig(fixtures.FlagConfigYAMLParentPath),
 	}).WithAdminKeys(adminKey)
 
 	srv := newTestServer(t, proxyConf, &service.Services{

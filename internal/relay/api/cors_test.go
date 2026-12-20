@@ -17,7 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
 
@@ -51,7 +51,7 @@ func corsServer(t *testing.T, opsPort int, limiter *stream.Limiter) *api.Server 
 	conf.settings.MonitoringPort = opsPort
 	conf.settings.Pprof = true
 	conf.settings.Swagger = true
-	conf.keys = mock.Keys{Evaluation: []string{evalKey}, Admin: []string{adminKey}}
+	conf.keys = relaymock.Keys{Evaluation: []string{evalKey}, Admin: []string{adminKey}}
 	conf.flags = newDefaultFlags(t, nil)
 
 	srv := newTestServer(t, conf, &service.Services{

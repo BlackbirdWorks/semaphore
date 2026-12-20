@@ -17,7 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/ofrep"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
 
@@ -114,8 +114,8 @@ func requestSource(build func() *benchRequest) func() *benchRequest {
 // writing included, serial and from all the cores. It guards the evaluation hot path: allocations per operation must
 // not increase.
 func BenchmarkEvaluate(b *testing.B) {
-	cfg := mock.FileConfig(configFlagsLocation)
-	flagsetManager := mock.NewDefault(b, &cfg)
+	cfg := relaymock.FileConfig(configFlagsLocation)
+	flagsetManager := relaymock.NewDefault(b, &cfg)
 
 	body, err := os.ReadFile(testdataDir + ofrepValidRequestJSON)
 	require.NoError(b, err)
@@ -163,8 +163,8 @@ func BenchmarkEvaluate(b *testing.B) {
 // guards the hot path of the bulk operation: allocations per operation must not increase, with or without a query
 // string.
 func BenchmarkBulkEvaluate(b *testing.B) {
-	cfg := mock.FileConfig(configFlagsLocation)
-	flagsetManager := mock.NewDefault(b, &cfg)
+	cfg := relaymock.FileConfig(configFlagsLocation)
+	flagsetManager := relaymock.NewDefault(b, &cfg)
 
 	body, err := os.ReadFile(testdataDir + ofrepValidRequestJSON)
 	require.NoError(b, err)
@@ -213,8 +213,8 @@ func BenchmarkBulkEvaluate(b *testing.B) {
 // BenchmarkBulkEventStream measures one OFREP bulk evaluation that advertises the event stream, for a caller with no
 // API key and for one with a key (the URL then carries the key).
 func BenchmarkBulkEventStream(b *testing.B) {
-	cfg := mock.FileConfig(configFlagsLocation)
-	flagsetManager := mock.NewDefault(b, &cfg)
+	cfg := relaymock.FileConfig(configFlagsLocation)
+	flagsetManager := relaymock.NewDefault(b, &cfg)
 
 	body, err := os.ReadFile(testdataDir + ofrepValidRequestJSON)
 	require.NoError(b, err)

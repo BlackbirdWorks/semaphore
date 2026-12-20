@@ -29,7 +29,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 	"github.com/blackbirdworks/semaphore/testhelpers"
@@ -335,7 +335,7 @@ func listenerServer(t *testing.T, opsPort int, logger *slog.Logger) api.Server {
 	conf.settings.MonitoringPort = opsPort
 	conf.settings.Pprof = true
 	conf.settings.Swagger = true
-	conf.keys = mock.Keys{Evaluation: []string{evalKey}, Admin: []string{adminKey}}
+	conf.keys = relaymock.Keys{Evaluation: []string{evalKey}, Admin: []string{adminKey}}
 	conf.flags = newDefaultFlags(t, nil)
 
 	return newTestServer(t, conf, &service.Services{
@@ -779,7 +779,7 @@ func listenerServerTraced(t *testing.T, provider *sdktrace.TracerProvider) api.S
 	conf := testConfig(t)
 	conf.settings.MonitoringPort = 1
 	conf.settings.Pprof = true
-	conf.keys = mock.Keys{Evaluation: []string{evalKey}, Admin: []string{adminKey}}
+	conf.keys = relaymock.Keys{Evaluation: []string{evalKey}, Admin: []string{adminKey}}
 	conf.flags = newDefaultFlags(t, nil)
 
 	return newTestServer(t, conf, &service.Services{

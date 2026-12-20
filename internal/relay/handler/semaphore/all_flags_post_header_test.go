@@ -13,7 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers/failwriter"
 )
@@ -22,8 +22,8 @@ import (
 func Test_all_flag_Handler_WriteFailureAfterTheHeader(t *testing.T) {
 	t.Parallel()
 
-	cfg := mock.LogExporter(mock.FileConfig(configFlagsLocation))
-	ctrl := semaphore.NewAllFlags(mock.NewDefault(t, &cfg), &metric.Metrics{})
+	cfg := relaymock.LogFileConfig(configFlagsLocation)
+	ctrl := semaphore.NewAllFlags(relaymock.NewDefault(t, &cfg), &metric.Metrics{})
 
 	body, err := os.ReadFile(testdataDir + "/all_flags/valid_request.json")
 	require.NoError(t, err)

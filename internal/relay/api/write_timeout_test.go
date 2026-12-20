@@ -21,7 +21,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/api"
 	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
@@ -76,9 +76,9 @@ func bigFlagsConfig(t *testing.T, size int) *testConf {
 
 	require.NoError(t, os.WriteFile(file, []byte(content.String()), 0o600))
 
-	cfg := mock.FileConfig(file)
+	cfg := relaymock.FileConfig(file)
 	conf := testConfig(t)
-	conf.flags = mock.NewDefault(t, &cfg)
+	conf.flags = relaymock.NewDefault(t, &cfg)
 
 	return conf
 }
