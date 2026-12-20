@@ -19,34 +19,54 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
+const reversedWarning = "scheduledRollout[0].defaultRule.progressiveRollout: the end date is not after the initial date"
+
 const (
 	keyVariation  = "variation"
 	keyInitial    = "initial"
 	keyEnd        = "end"
 	keyVersion    = "version"
 	keyPercentage = "percentage"
+	keyDate       = "date"
 )
 
 // progressiveDoc is a flag file with one flag "f": its default rule is the rollout from a to b (10 to 100 percent,
 // 10:00 to 14:00 UTC) or, without it, plain a; its one step is due at 12:00 UTC.
-func progressiveDoc(withRollout bool, step map[string]any) map[string]any {
-	day := func(hour int) time.Time { return time.Date(2030, time.January, 1, hour, 0, 0, 0, time.UTC) }
+func progressiveDoc(withRollout bool, steps ...map[string]any) map[string]any {
+	day := partialDay
 
 	rule := map[string]any{keyVariation: "a"}
 	if withRollout {
 		rule = map[string]any{"progressiveRollout": map[string]any{
-			keyInitial: map[string]any{keyVariation: "a", keyPercentage: 10, "date": day(10)},
-			keyEnd:     map[string]any{keyVariation: "b", keyPercentage: 100, "date": day(14)},
+			keyInitial: map[string]any{keyVariation: "a", keyPercentage: 10, keyDate: day(10)},
+			keyEnd:     map[string]any{keyVariation: "b", keyPercentage: 100, keyDate: day(14)},
 		}}
 	}
 
-	step["date"] = day(12)
+	for _, step := range steps {
+		if _, ok := step[keyDate]; !ok {
+			step[keyDate] = day(12)
+		}
+	}
+
+	stepList := make([]any, 0, len(steps))
+	for _, step := range steps {
+		stepList = append(stepList, step)
+	}
 
 	return map[string]any{"f": map[string]any{
 		"variations":       map[string]any{"a": 1, "b": 2},
 		"defaultRule":      rule,
-		"scheduledRollout": []any{step},
+		"scheduledRollout": stepList,
 	}}
+}
+
+func partialDay(hour int) time.Time { return time.Date(2030, time.January, 1, hour, 0, 0, 0, time.UTC) }
+
+func dueAt(hour int, step map[string]any) map[string]any {
+	step[keyDate] = partialDay(hour)
+
+	return step
 }
 
 func rolloutStep(parts map[string]any) map[string]any {
@@ -97,9 +117,10 @@ func TestBuilder_Build_PartialProgressiveStepIsTheSameInEveryFormat(t *testing.T
 	t.Parallel()
 
 	tests := []struct {
-		step map[string]any
-		name string
-		// wantBefore and wantAfter are the share of users served b at 11:00 and at 13:00 UTC.
+		step        map[string]any
+		name        string
+		wantWarning string
+		more        []map[string]any
 		wantBefore  float64
 		wantAfter   float64
 		withRollout bool
@@ -132,13 +153,79 @@ func TestBuilder_Build_PartialProgressiveStepIsTheSameInEveryFormat(t *testing.T
 			name: "merge leaves an incomplete rollout", withRollout: false, wantLoaded: false,
 			step: rolloutStep(map[string]any{keyInitial: map[string]any{keyVariation: "a", keyPercentage: 0}}),
 		},
+		{
+			name: "empty block with a rollout in the rule", withRollout: true, wantLoaded: true,
+			wantBefore: 0.325, wantAfter: 0.775, step: rolloutStep(map[string]any{}),
+		},
+		{
+			name: "empty block without a rollout in the rule", withRollout: false, wantLoaded: false,
+			step: rolloutStep(map[string]any{}),
+		},
+		{
+			name: "half without a date", withRollout: false, wantLoaded: false,
+			step: rolloutStep(map[string]any{
+				keyInitial: map[string]any{keyVariation: "a", keyPercentage: 10, keyDate: partialDay(10)},
+				keyEnd:     map[string]any{keyVariation: "b", keyPercentage: 100},
+			}),
+		},
+		{
+			name: "percentage without a variation in the rule", withRollout: false, wantLoaded: false,
+			step: rolloutStep(map[string]any{
+				keyInitial: map[string]any{keyPercentage: 10, keyDate: partialDay(10)},
+				keyEnd:     map[string]any{keyVariation: "b", keyPercentage: 100, keyDate: partialDay(14)},
+			}),
+		},
+		{
+			name: "undeclared variation", withRollout: true, wantLoaded: false,
+			step: rolloutStep(map[string]any{keyEnd: map[string]any{keyVariation: "zzz"}}),
+		},
+		{
+			name: "negative percentage", withRollout: true, wantLoaded: false,
+			step: rolloutStep(map[string]any{keyInitial: map[string]any{keyPercentage: -5}}),
+		},
+		{
+			// Between 11:00 and 12:00 the rule would hold a start and no end: the relay would have had to serve an
+			// error to every evaluation of the rule for an hour, so the file is refused.
+			name: "first step leaves an incomplete rollout", withRollout: false, wantLoaded: false,
+			step: dueAt(11, rolloutStep(map[string]any{
+				keyInitial: map[string]any{keyVariation: "a", keyPercentage: 10, keyDate: partialDay(10)},
+			})),
+			more: []map[string]any{rolloutStep(map[string]any{
+				keyEnd: map[string]any{keyVariation: "b", keyPercentage: 100, keyDate: partialDay(14)},
+			})},
+		},
+		{
+			name: "two steps on one date bring one half each", withRollout: false, wantLoaded: true,
+			wantBefore: 0, wantAfter: 0.775,
+			step: rolloutStep(map[string]any{
+				keyInitial: map[string]any{keyVariation: "a", keyPercentage: 10, keyDate: partialDay(10)},
+			}),
+			more: []map[string]any{rolloutStep(map[string]any{
+				keyEnd: map[string]any{keyVariation: "b", keyPercentage: 100, keyDate: partialDay(14)},
+			})},
+		},
+		{
+			name: "steps out of order", withRollout: true, wantLoaded: true, wantBefore: 0.4, wantAfter: 0.5,
+			step: rolloutStep(map[string]any{keyEnd: map[string]any{keyPercentage: 60}}),
+			more: []map[string]any{
+				dueAt(10, rolloutStep(map[string]any{keyInitial: map[string]any{keyPercentage: 20}})),
+			},
+		},
+		{
+			// The rule loads and warns, as a rule that holds reversed dates without any step does; the evaluation
+			// of the rule fails from the step on, so no user is served b.
+			name: "merge gives reversed dates", withRollout: true, wantLoaded: true,
+			wantBefore: 0.325, wantAfter: 0,
+			wantWarning: reversedWarning,
+			step:        rolloutStep(map[string]any{keyEnd: map[string]any{keyDate: partialDay(9)}}),
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			doc := progressiveDoc(tt.withRollout, tt.step)
+			doc := progressiveDoc(tt.withRollout, append([]map[string]any{tt.step}, tt.more...)...)
 
 			var served map[string]string
 
@@ -150,7 +237,10 @@ func TestBuilder_Build_PartialProgressiveStepIsTheSameInEveryFormat(t *testing.T
 					continue
 				}
 
-				answers, shareBefore, shareAfter := answersOf(t, treeBuild(t, format, text))
+				built := treeBuild(t, format, text)
+				answers, shareBefore, shareAfter := answersOf(t, built)
+
+				assertWarning(t, built, tt.wantWarning, format)
 
 				assert.InDelta(t, tt.wantBefore, shareBefore, 0.08, format)
 				assert.InDelta(t, tt.wantAfter, shareAfter, 0.08, format)
@@ -165,6 +255,21 @@ func TestBuilder_Build_PartialProgressiveStepIsTheSameInEveryFormat(t *testing.T
 			}
 		})
 	}
+}
+
+// assertWarning checks that the flags object carries no warning (want is empty) or exactly one that starts as want.
+func assertWarning(t *testing.T, built *flagruntime.Built, want, format string) {
+	t.Helper()
+
+	warnings := built.Runtime.Status.Objects[treeFlagsName].Warnings
+	if want == "" {
+		assert.Empty(t, warnings, format)
+
+		return
+	}
+
+	require.Len(t, warnings, 1, format)
+	assert.Contains(t, warnings[0].Reason, want, format)
 }
 
 // answersOf is the variant of 400 users before (11:00 UTC) and after (13:00 UTC) the step, and the share served b at

@@ -639,8 +639,9 @@ func (c *flagCheck) progressive(path string, rollout *ProgressiveRollout, partia
 		return
 	}
 
-	// A scheduled step may bring one half: it merges field by field into the rollout of the rule it names, as in GO
-	// Feature Flag. The merged check refuses a result that lacks a half.
+	// A scheduled step may bring one half: it merges field by field into the rollout of the rule it names, as GO
+	// Feature Flag merges a step at evaluation. The merged check, which is this project's own (GO Feature Flag
+	// validates the base flag only), refuses a result that lacks a half.
 	if !partial && (rollout.Initial == nil || rollout.End == nil) {
 		c.probs.addf(c.owner, CodeMissingValue, path, "needs initial and end")
 

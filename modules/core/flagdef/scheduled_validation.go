@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strconv"
 )
 
 var errIncompleteMergedRollout = errors.New("the progressive rollout is incomplete once the steps are applied")
@@ -133,4 +134,25 @@ func (r *Rule) checkRolloutComplete(variations map[string]*any) error {
 func (p *ProgressiveRollout) complete() bool {
 	return p.Initial != nil && p.Initial.Date != nil && p.Initial.Variation != nil &&
 		p.End != nil && p.End.Date != nil && p.End.Variation != nil
+}
+
+// touchedRolloutWarnings lists the progressive rollouts of the rules that the steps applied so far named, as the flag
+// holds them after those steps, whose end date is not after the initial date: a step that brings one date can reverse
+// a rollout whose other date the flag, or an earlier step, holds. A flag without steps gets the same warning for the
+// rollout it holds (see rulesWarnings), so the merged result is treated the same way: it loads, with a warning.
+func (f *InternalFlag) touchedRolloutWarnings(prefix string, touched *touchedRules) []string {
+	var out []string
+
+	if touched.defaultRule {
+		out = appendReversedRollout(out, prefix+"defaultRule", f.DefaultRule)
+	}
+
+	rules := f.GetRules()
+	for i := range rules {
+		if touched.has(&rules[i]) {
+			out = appendReversedRollout(out, prefix+"targeting["+strconv.Itoa(i)+"]", &rules[i])
+		}
+	}
+
+	return out
 }

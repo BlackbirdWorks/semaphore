@@ -101,9 +101,25 @@ scheduled-flag:
   - Why: the relay checks the rollout once the steps are merged, not each step alone.
   - A flag is refused when a rollout is incomplete once the steps are applied: a missing `initial` or `end`, or a half
     without a `date` or a `variation`.
-  - A flag is also refused when the end percentage is lower than the initial one, or a variation is not declared.
-  - The error names the step. A YAML or JSON file with such a flag is refused as a whole, and the relay serves the last
-    good version of the file. In a TOML file the flag is refused alone and the other flags load.
+  - A flag is refused when a rollout it holds after the steps breaks a rule of the table below.
+  - A rollout whose end date is not after the initial date loads with a warning, with or without steps. Its
+    evaluation fails from then on and the caller gets its own default value.
+  - The relay judges the result after each date, in date order, wherever the steps stand in the file.
+  - Steps with the same date apply together, so two steps on one date may bring one half each.
+  - A first step that leaves the rollout incomplete is refused, even when a later step completes it.
+  - Why: between the two dates the rule could not be served.
+  - The error names a step: when several steps share a date, the last of them.
+  - A YAML or JSON file with such a flag is refused as a whole, and the relay serves the last good version of the
+    file. In a TOML file the flag is refused alone and the other flags load.
+
+| Setting after the steps | Result |
+| --- | --- |
+| `initial` percentage below 0 or above 100 | Refused |
+| `end` percentage below 0 | Refused |
+| `end` percentage lower than the `initial` one | Refused |
+| `end` percentage above 100, or 0 | Accepted, served as 100 |
+| `variation` that the flag does not declare | Refused |
+| `end` date not after the `initial` date | Accepted with a warning |
 
 ## Experimentation
 
