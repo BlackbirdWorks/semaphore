@@ -283,7 +283,11 @@ func (s *OtelService) InitMetrics(ctx context.Context, cfg *Settings) error {
 
 	err = runtime.Start(runtime.WithMeterProvider(provider))
 	if err != nil {
-		_ = provider.Shutdown(ctx)
+		shutdownErr := provider.Shutdown(ctx)
+		if shutdownErr != nil {
+			logctx.From(ctx).LogAttrs(ctx, slog.LevelWarn, "the meter provider did not shut down cleanly",
+				slogkit.Err(shutdownErr))
+		}
 
 		return fmt.Errorf("starting the Go runtime metrics: %w", err)
 	}

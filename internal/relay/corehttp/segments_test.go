@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json/jsontext"
 	jsonv2 "encoding/json/v2"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
@@ -693,7 +694,7 @@ func infoOf(t *testing.T, rig *v2) *model.ConfigInfo {
 
 // tryInfo reads /info and returns its status code and config (nil when the body has none) and the error of the read,
 // instead of failing a test: it is safe in a function that is polled.
-func tryInfo(ctx context.Context, rig *v2) (*model.ConfigInfo, int, error) {
+func tryInfo(ctx context.Context, rig *v2) (_ *model.ConfigInfo, _ int, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, rig.opsURL+"/info", http.NoBody)
 	if err != nil {
 		return nil, 0, fmt.Errorf("request: %w", err)
@@ -704,7 +705,12 @@ func tryInfo(ctx context.Context, rig *v2) (*model.ConfigInfo, int, error) {
 		return nil, 0, fmt.Errorf("info: %w", err)
 	}
 
-	defer resp.Body.Close()
+	defer func() {
+		closeErr := resp.Body.Close()
+		if closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("close: %w", closeErr))
+		}
+	}()
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {

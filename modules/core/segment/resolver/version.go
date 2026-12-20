@@ -69,15 +69,15 @@ func forgetOn(sst *segState, gen uint64) bool {
 }
 
 // setVersionLocked sets the version of the cache and, when it changed, starts the new generation. The caller holds mu.
-func (sst *segState) setVersionLocked(token string) bool {
-	if !sst.cache.SetVersion(token) {
+func (s *segState) setVersionLocked(token string) bool {
+	if !s.cache.SetVersion(token) {
 		return false
 	}
 
-	sst.epoch.Add(1)
-	sst.flights = make(map[string]*flight)
-	sst.notLoadedUntil = time.Time{}
-	sst.dropHeld() // a changed version means a changed set: it is read again at the next step
+	s.epoch.Add(1)
+	s.flights = make(map[string]*flight)
+	s.notLoadedUntil = time.Time{}
+	s.dropHeld() // a changed version means a changed set: it is read again at the next step
 
 	return true
 }
