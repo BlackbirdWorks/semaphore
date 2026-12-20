@@ -36,9 +36,9 @@ func TestAdapter_UsageOfAnAnswerAcrossASwap(t *testing.T) {
 
 	counter := held.Capabilities().Usage
 
-	assert.True(t, counter.CountUsage(keyZero), "a flag of both generations")
-	assert.True(t, counter.CountUsage(keyOne), "a flag only the replaced generation had, answered by it")
-	assert.False(t, counter.CountUsage("nope"), "a flag nothing has")
+	counter.CountUsage(keyZero) // a flag of both generations
+	counter.CountUsage(keyOne)  // a flag only the replaced generation had, answered by it
+	counter.CountUsage("nope")  // a flag nothing has: no record below
 
 	counter.CountUsageList([]string{keyZero})
 
@@ -49,7 +49,10 @@ func TestAdapter_UsageOfAnAnswerAcrossASwap(t *testing.T) {
 	next, err := adapter.FlagSet(tenantKey)
 	require.NoError(t, err)
 
-	assert.False(t, next.Capabilities().Usage.CountUsage(keyOne), "the live generation has no such flag")
+	next.Capabilities().Usage.CountUsage(keyOne) // the live generation has no such flag: it is not counted
+
+	after := rig.endWindow(t, 2*time.Minute, 0)
+	assert.Empty(t, recordCounts(after), "the live generation counts nothing for a flag it removed")
 }
 
 // Requests that route while the runtime is replaced are answered from a live table: none meets a view without usage
@@ -68,7 +71,7 @@ func TestAdapter_UsageOfRequestsDuringSwaps(t *testing.T) {
 	adapter := corehttp.NewAdapter(rig.core)
 	adapter.UsageWith(rig.core.Usage())
 
-	type tally struct{ calls, counted, failed int64 }
+	type tally struct{ calls, failed int64 }
 
 	var (
 		wg      sync.WaitGroup
@@ -95,9 +98,7 @@ func TestAdapter_UsageOfRequestsDuringSwaps(t *testing.T) {
 				// flag-0 is in every generation, so every call must be counted
 				tallies[worker].calls++
 
-				if view.Capabilities().Usage.CountUsage(keyZero) {
-					tallies[worker].counted++
-				}
+				view.Capabilities().Usage.CountUsage(keyZero)
 			}
 		})
 	}
@@ -115,12 +116,10 @@ func TestAdapter_UsageOfRequestsDuringSwaps(t *testing.T) {
 
 	for _, one := range tallies {
 		sum.calls += one.calls
-		sum.counted += one.counted
 		sum.failed += one.failed
 	}
 
 	assert.Zero(t, sum.failed, "every request finds its flag set")
-	assert.Equal(t, sum.calls, sum.counted, "every call for a flag of every generation is counted")
 
 	got := rig.endWindow(t, time.Minute, 1)
 	assert.Equal(t, sum.calls, recordCounts(got)[keyFlag0], "no count is lost")

@@ -137,11 +137,11 @@ func TestSet_Count(t *testing.T) {
 	set := ledger.Retain("s", 2, slices.Values(names("a", "b")))
 
 	clk.Set(epoch().Add(5 * time.Second))
-	assert.True(t, set.Count("a"))
-	assert.False(t, set.Count("nope"), "a missing flag is not usage")
+	set.Count("a")
+	set.Count("nope") // a missing flag is not usage: the records below hold no row for it
 
 	clk.Set(epoch().Add(9 * time.Second))
-	assert.True(t, set.Count("a"))
+	set.Count("a")
 
 	recs := ledger.Drain(epoch().Add(time.Minute))
 	require.Len(t, recs, 1)
@@ -179,7 +179,7 @@ func TestLedger_Disabled(t *testing.T) {
 	ledger := usage.NewLedger(nil)
 	set := ledger.Retain("s", 1, slices.Values(names("a")))
 
-	assert.True(t, set.Count("a"), "the flag is held: the answer is the same with the counting off")
+	set.Count("a")
 	set.CountList(names("a"))
 	set.CountAll()
 
@@ -198,7 +198,7 @@ func TestLedger_NilCountsNothing(t *testing.T) {
 
 	ledger.SetEnabled(true)
 	assert.Nil(t, ledger.Retain("s", 1, slices.Values(names("a"))))
-	assert.False(t, set.Count("a"))
+	set.Count("a")
 	assert.False(t, set.Holds("a"))
 	assert.Zero(t, set.Len())
 
@@ -523,9 +523,9 @@ func TestSet_Count_LateCountOfAPrunedSlot(t *testing.T) {
 	require.Equal(t, 1, back.Len())
 
 	clk.Advance(time.Second)
-	assert.True(t, old.Count("x"), "a request that still holds the old generation")
-	assert.True(t, old.Count("x"))
-	assert.True(t, back.Count("x"))
+	old.Count("x") // a request that still holds the old generation
+	old.Count("x")
+	back.Count("x")
 
 	recs := ledger.Drain(clk.Now())
 	assert.Equal(t, map[string]int64{"s/x": 3}, counts(recs))
@@ -642,7 +642,7 @@ func TestSet_Count_InFlightWhileTurnedOffAndReleased(t *testing.T) {
 
 	ledger.SetEnabled(true)
 	// the same set counts again (the request that began before the release)
-	assert.True(t, set.Count("a"))
+	set.Count("a")
 
 	clk.Advance(time.Minute)
 	assert.Equal(t, map[string]int64{keyA: 1}, counts(ledger.Drain(clk.Now())))
