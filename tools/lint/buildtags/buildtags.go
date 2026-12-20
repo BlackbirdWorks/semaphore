@@ -2,9 +2,10 @@
 package buildtags
 
 import (
-	"bufio"
-	"bytes"
+	"fmt"
 	"go/build/constraint"
+	"go/parser"
+	"go/token"
 	"regexp"
 	"strings"
 )
@@ -27,32 +28,48 @@ var release = regexp.MustCompile(`^go1\.[0-9]+$`)
 // Custom returns the tags the //go:build line of a Go source file uses that the toolchain does not set itself.
 // A file with no //go:build line, or one that does not parse as a constraint, gives an error only for the latter.
 func Custom(src []byte) ([]string, error) {
-	sc := bufio.NewScanner(bytes.NewReader(src))
-	sc.Buffer(make([]byte, 0, 64*1024), 1024*1024)
-	for sc.Scan() {
-		line := strings.TrimSpace(sc.Text())
-		if strings.HasPrefix(line, "package ") || line == "package" {
-			return nil, nil
-		}
-		if !constraint.IsGoBuild(line) {
-			continue
-		}
-		expr, err := constraint.Parse(line)
-		if err != nil {
-			return nil, err
-		}
-		var custom []string
-		seen := map[string]bool{}
-		walk(expr, func(tag string) {
-			if automatic[tag] || release.MatchString(tag) || seen[tag] {
-				return
-			}
-			seen[tag] = true
-			custom = append(custom, tag)
-		})
-		return custom, nil
+	fset := token.NewFileSet()
+
+	file, err := parser.ParseFile(fset, "", src, parser.PackageClauseOnly|parser.ParseComments)
+	if err != nil {
+		return nil, fmt.Errorf("find the package clause: %w", err)
 	}
-	return nil, sc.Err()
+
+	for _, group := range file.Comments {
+		if group.End() > file.Package {
+			break
+		}
+
+		for _, comment := range group.List {
+			// A build line is a line comment: the text of a block comment is never one, whatever its lines say.
+			line := strings.TrimSpace(comment.Text)
+			if !strings.HasPrefix(line, "//") || !constraint.IsGoBuild(line) {
+				continue
+			}
+
+			expr, err := constraint.Parse(line)
+			if err != nil {
+				return nil, fmt.Errorf("parse the build line: %w", err)
+			}
+
+			var custom []string
+
+			seen := map[string]bool{}
+
+			walk(expr, func(tag string) {
+				if automatic[tag] || release.MatchString(tag) || seen[tag] {
+					return
+				}
+
+				seen[tag] = true
+				custom = append(custom, tag)
+			})
+
+			return custom, nil
+		}
+	}
+
+	return nil, nil
 }
 
 func walk(expr constraint.Expr, visit func(string)) {
