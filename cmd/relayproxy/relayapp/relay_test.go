@@ -319,7 +319,7 @@ func bootstrapDoc(dir, extra string) string {
 }
 
 type relayRig struct {
-	ctx        context.Context //nolint:containedctx // the context the relay runs with, read by the drain hook
+	signalErr  func() error // the Err of the context the relay runs with, read by the drain hook
 	drainErr   error
 	hardStop   chan context.CancelFunc
 	store      *store
@@ -472,7 +472,7 @@ func startRelay(t *testing.T, ropts *rigOptions) *relayRig {
 
 	ctx, cancel := context.WithCancel(t.Context())
 	rig.cancel = cancel
-	rig.ctx = ctx
+	rig.signalErr = ctx.Err
 
 	if ropts.listenFails {
 		serverOpts = []api.Option{api.WithListenFunc(func(context.Context, string, string) (net.Listener, error) {

@@ -129,7 +129,7 @@ func TestProvider_Contains_BudgetOwner(t *testing.T) {
 // pastDeadline is the context of a caller whose deadline has passed while its Err() still reports nothing: the window
 // in which the socket and the context of the caller end at one instant and the client reports the socket first.
 type pastDeadline struct {
-	context.Context //nolint:containedctx // a test context
+	context.Context //nolint:containedctx // it wraps a context to report a deadline that Err() does not yet
 
 	at time.Time
 }

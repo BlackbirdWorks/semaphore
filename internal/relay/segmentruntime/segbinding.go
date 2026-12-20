@@ -55,10 +55,10 @@ type segBinding struct {
 	srcs           map[string]*switchSource
 	refused        map[string]error
 	versionKeys    map[string]bool
-	metaErr        string
+	metaErr        failureNote
 	connection     string
-	probeErr       string
-	holdErr        string
+	probeErr       failureNote
+	holdErr        failureNote
 	holds          []string
 	lookups        []string
 	snapshots      []string
@@ -759,16 +759,14 @@ func (b *segBinding) probe(ctx context.Context, env *pollEnv) []error {
 
 	if err == nil {
 		b.probed.Store(true)
-		b.probeErr = ""
+		b.probeErr.clear()
 
 		return nil
 	}
 
-	if err.Error() == b.probeErr {
+	if b.probeErr.repeats(err) {
 		return nil
 	}
-
-	b.probeErr = err.Error()
 
 	return []error{&passError{err: fmt.Errorf("connection %q: %w", b.connection, err), span: pass}}
 }
@@ -970,16 +968,14 @@ func (b *segBinding) refreshHeld(ctx context.Context, now time.Time, env *pollEn
 	b.endSpan(ctx, span, err)
 
 	if err == nil {
-		b.holdErr = ""
+		b.holdErr.clear()
 
 		return nil
 	}
 
-	if err.Error() == b.holdErr {
+	if b.holdErr.repeats(err) {
 		return nil
 	}
-
-	b.holdErr = err.Error()
 
 	return []error{&passError{err: fmt.Errorf("connection %q: %w", b.connection, err), span: pass}}
 }
@@ -1056,16 +1052,14 @@ func (b *segBinding) refreshMeta(ctx context.Context) []error {
 	cancel()
 
 	if err == nil {
-		b.metaErr = ""
+		b.metaErr.clear()
 
 		return nil
 	}
 
-	if err.Error() == b.metaErr {
+	if b.metaErr.repeats(err) {
 		return nil
 	}
-
-	b.metaErr = err.Error()
 
 	return []error{fmt.Errorf("connection %q: %w", b.connection, err)}
 }
@@ -1234,3 +1228,23 @@ func connectionFailing(bindings []*segBinding) bool {
 
 	return total > 0 && failing == total
 }
+
+// failureNote remembers the last failure of one step of a binding, so that a failure that repeats is reported once
+// and not at every pass. It compares the text of the two attempts, not their types: a store builds a new error value
+// for each attempt, so the values are never equal, and the text is the one thing that two attempts of the same failure
+// share. It is the single place that compares it, and it never decides a class.
+type failureNote struct{ text string }
+
+// repeats tells whether err has the text of the failure noted last; if not, it notes err.
+func (n *failureNote) repeats(err error) bool {
+	if err.Error() == n.text {
+		return true
+	}
+
+	n.text = err.Error()
+
+	return false
+}
+
+// clear forgets the failure: the step succeeded.
+func (n *failureNote) clear() { n.text = "" }
