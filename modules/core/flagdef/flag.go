@@ -34,4 +34,9 @@ type Flag interface {
 	// Internal returns the internal flag that this flag is or wraps (a wrapper carries, for example, the signature of
 	// the segments the flag uses): the notifiers read the flag inside. It is nil for a flag that has none.
 	Internal() *InternalFlag
+
+	// InProcessForm is the flag as a change notice carries it to an in-process provider: a flag whose rules use
+	// segments is shown in its refused form (see [InternalFlag.ServedRefused]), as the configuration route serves
+	// it. It tells false for a flag that is shown as it is.
+	InProcessForm() (*InternalFlag, bool)
 }

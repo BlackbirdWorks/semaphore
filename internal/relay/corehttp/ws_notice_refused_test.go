@@ -244,3 +244,125 @@ func dialNotice(t *testing.T, base string) <-chan []byte {
 
 	return frames
 }
+
+// A flag set with no segment source has no segment signature, but the configuration route still refuses a flag whose
+// rules name a segment (the name cannot be resolved). The notice follows the same fact: every side of such a flag is in
+// its refused form, added, deleted and both sides of an update, and the frames hold no rule text and no segment name.
+func TestE2E_WebsocketNoticeRefusesSegmentFlagsWithoutSource(t *testing.T) {
+	t.Parallel()
+
+	plain := noticeFlag(noticePlainKey, "v1", `tier eq "vip"`)
+
+	tests := []struct {
+		name          string
+		before, after string
+		// wantIn is the part of the frame that holds the flag: added, deleted or updated
+		wantIn string
+		// wantOldRefused says that the old side of an update is refused (a flag that has the rule before)
+		wantOldRefused bool
+		wantNewRefused bool
+	}{
+		{
+			name:           "a flag that is added is refused",
+			before:         plain,
+			after:          plain + noticeFlag(noticeSegKey, "v1", noticeRule),
+			wantIn:         "added",
+			wantNewRefused: true,
+		},
+		{
+			name:           "a flag that is deleted is refused",
+			before:         plain + noticeFlag(noticeSegKey, "v1", noticeRule),
+			after:          plain,
+			wantIn:         "deleted",
+			wantOldRefused: true,
+		},
+		{
+			name:           "both sides of an updated flag are refused",
+			before:         plain + noticeFlag(noticeSegKey, "v1", noticeRule),
+			after:          plain + noticeFlag(noticeSegKey, "v2", noticeRule),
+			wantIn:         "updated",
+			wantOldRefused: true,
+			wantNewRefused: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			rig := newV2With(t, &v2Options{
+				connections: deadConnection(t), cold: true, streamOpts: []stream.Option{stream.WithFlagDetails(true)},
+			})
+			rig.flags[compatFlagsObject] = []byte(tt.before)
+			rig.sets = []flagspec.FlagSet{{
+				Name: setName, Sources: []string{compatFlagsObject}, APIKeys: []string{tenantKey},
+			}}
+
+			rig.publish(t)
+			rig.poll(t)
+
+			frames := dialNotice(t, rig.url)
+
+			rig.flags[compatFlagsObject] = []byte(tt.after)
+			rig.publish(t)
+			rig.poll(t)
+
+			var (
+				raws  []string
+				frame noticeFrame
+				found bool
+			)
+
+			deadline := time.After(noticeWait)
+
+			for !found {
+				select {
+				case raw := <-frames:
+					raws = append(raws, string(raw))
+					frame = noticeFrame{}
+
+					require.NoError(t, jsonv2.Unmarshal(raw, &frame, jsonkit.Lenient()))
+				case <-deadline:
+					require.FailNow(t, "the change notice did not arrive")
+				}
+
+				switch tt.wantIn {
+				case "added":
+					_, found = frame.Added[noticeSegKey]
+				case "deleted":
+					_, found = frame.Deleted[noticeSegKey]
+				default:
+					_, found = frame.Updated[noticeSegKey]
+				}
+			}
+
+			for _, raw := range raws {
+				assert.NotContains(t, raw, "segment(")
+				assert.NotContains(t, raw, noticeSegment)
+			}
+
+			var oldSide, newSide jsontext.Value
+
+			switch tt.wantIn {
+			case "added":
+				newSide = frame.Added[noticeSegKey]
+			case "deleted":
+				oldSide = frame.Deleted[noticeSegKey]
+			default:
+				oldSide = frame.Updated[noticeSegKey]["old_value"]
+				newSide = frame.Updated[noticeSegKey]["new_value"]
+			}
+
+			if tt.wantOldRefused {
+				assert.Contains(t, string(oldSide), noticeRefused)
+				assert.NotContains(t, string(oldSide), noticeRuleField)
+			}
+
+			if tt.wantNewRefused {
+				assert.Contains(t, string(newSide), noticeRefused)
+				assert.NotContains(t, string(newSide), noticeRuleField)
+				assertNoticeMatchesConfiguration(t, rig, noticeSegKey, newSide)
+			}
+		})
+	}
+}
