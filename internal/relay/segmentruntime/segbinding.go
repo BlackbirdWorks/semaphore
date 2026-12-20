@@ -1230,8 +1230,9 @@ func connectionFailing(bindings []*segBinding) bool {
 }
 
 // failureNote remembers the last failure of one step of a binding, so that a failure that repeats is reported once
-// and not at every pass. A store builds a new error value for each attempt, so two errors of the same failure are
-// told apart by the text only: this is the single place that compares it, and it never decides a class.
+// and not at every pass. It compares the text of the two attempts, not their types: a store builds a new error value
+// for each attempt, so the values are never equal, and the text is the one thing that two attempts of the same failure
+// share. It is the single place that compares it, and it never decides a class.
 type failureNote struct{ text string }
 
 // repeats tells whether err has the text of the failure noted last; if not, it notes err.

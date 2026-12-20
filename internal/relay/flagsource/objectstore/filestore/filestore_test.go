@@ -558,7 +558,7 @@ func (f *faultFile) Stat() (fs.FileInfo, error) {
 // countdownContext reports an error after a number of looks at it: the context ends "during the read", whatever
 // the speed of the machine.
 type countdownContext struct {
-	context.Context //nolint:containedctx // it wraps a context to change its Err
+	context.Context //nolint:containedctx // it is a context itself (embedded, not kept): only Err differs, as the interface needs
 
 	err  error
 	left atomic.Int64

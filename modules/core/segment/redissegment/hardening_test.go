@@ -58,12 +58,16 @@ func TestScriptIsLoadedOnceAndThenCalledBySHA(t *testing.T) {
 }
 
 // denying is a store that refuses the commands with a permission error, as an ACL does.
-func denying(names ...string) *fakeStore {
+func denying(names ...string) *fakeStore { return denyingWith("", names...) }
+
+// denyingWith is [denying] for a server that puts a prefix before the code word of the reply: KVRocks answers
+// "ERR NOPERM ...", which go-redis reads as NOPERM too.
+func denyingWith(prefix string, names ...string) *fakeStore {
 	return &fakeStore{reply: func(args []any) *fakeReply {
 		name, _ := args[0].(string)
 
 		if slices.Contains(names, name) {
-			msg := "NOPERM this user has no permissions to run the '" + name + "' command"
+			msg := prefix + "NOPERM this user has no permissions to run the '" + name + "' command"
 
 			return &fakeReply{err: serverError{msg: msg}}
 		}
@@ -293,6 +297,17 @@ func TestInit(t *testing.T) {
 		{
 			name:  "PING refused by the ACL: the other probes tell that the store answers",
 			store: denying("ping"),
+			opts: &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
+				MissingKey: redissegment.MissingUnknown,
+				Atomic:     new(false),
+				Segments:   setSegs,
+			},
+			wantPipelines: [][]string{{pingCmd, smis, exists}},
+		},
+		{
+			name:  "PING refused with the code word after ERR, as KVRocks answers",
+			store: denyingWith("ERR ", "ping"),
 			opts: &redissegment.Options{
 				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: redissegment.MissingUnknown,

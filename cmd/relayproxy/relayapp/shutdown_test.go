@@ -587,7 +587,7 @@ func TestShutdownContextIsNotTheSignalContext(t *testing.T) {
 	var rig *relayRig
 
 	rig = startRelay(t, &rigOptions{onDraining: func(ctx context.Context) {
-		got <- seen{shutdownErr: ctx.Err(), signalErr: rig.ctx.Err()}
+		got <- seen{shutdownErr: ctx.Err(), signalErr: rig.signalErr()}
 	}})
 	rig.awaitGeneration(1)
 	rig.cancel()
