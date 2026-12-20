@@ -39,6 +39,14 @@ var (
 	errNoFlagSetOfKey  = errors.New("no flag set associated to the API key")
 )
 
+// adminKeyError is the error of the lookup with an admin key: the text of a flag set that is not found, and it wraps
+// [service.ErrAdminKey], so the handlers answer 401.
+type adminKeyError struct{}
+
+func (adminKeyError) Error() string { return errFlagSetNotFound.Error() }
+
+func (adminKeyError) Unwrap() error { return service.ErrAdminKey }
+
 // pollingInterval is the polling of the clients of the fixtures: the files of the tests do not change.
 const pollingInterval = time.Hour
 
@@ -315,7 +323,7 @@ func (f *FlagSets) FlagSet(apiKey string) (service.FlagSet, error) {
 	}
 
 	if _, isAdmin := f.admin[apiKey]; isAdmin {
-		return nil, fmt.Errorf("flag set of an admin key: %w", service.NewAdminKeyError(errFlagSetNotFound.Error()))
+		return nil, adminKeyError{}
 	}
 
 	name, found := f.byKey[apiKey]
@@ -401,7 +409,7 @@ type monitoring struct {
 // NewMonitoring returns the monitoring service of the flag sets: /health says it is initialized, /info lists the
 // refresh dates of the flag sets.
 //
-//nolint:ireturn // implements service.Monitoring
+//nolint:ireturn // service.Monitoring fixes the return type: the result feeds the interface-typed MonitoringService
 func NewMonitoring(flags *FlagSets) service.Monitoring { return monitoring{flags: flags} }
 
 func (monitoring) Health() model.HealthResponse { return model.HealthResponse{Initialized: true} }

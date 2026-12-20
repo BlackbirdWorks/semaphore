@@ -1421,6 +1421,113 @@ func TestDispatcher_RetryWaitEndsAtTheDrainDeadline(t *testing.T) {
 	}
 }
 
+// TestDispatcher_RetryWaitEnds: a retry wait that ends because the context ended, or because the timer and the drain
+// deadline came together, ends the retries with the failure of the last attempt: no second attempt starts.
+func TestDispatcher_RetryWaitEnds(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		// wait builds the injected pause; it signals entered when the retry waits
+		wait         func(entered chan<- struct{}) func(context.Context, time.Duration, <-chan struct{}) error
+		name         string
+		wantDropped  uint64
+		wantAttempts int64
+		closeAtWait  bool
+	}{
+		{
+			name: "the context ends the wait",
+			wait: func(entered chan<- struct{}) func(context.Context, time.Duration, <-chan struct{}) error {
+				return func(context.Context, time.Duration, <-chan struct{}) error {
+					entered <- struct{}{}
+
+					return fmt.Errorf("wait: %w", context.Canceled)
+				}
+			},
+			closeAtWait:  false,
+			wantDropped:  0,
+			wantAttempts: 1,
+		},
+		{
+			name: "the timer and the drain deadline together",
+			wait: func(entered chan<- struct{}) func(context.Context, time.Duration, <-chan struct{}) error {
+				return func(_ context.Context, _ time.Duration, wake <-chan struct{}) error {
+					entered <- struct{}{}
+
+					<-wake
+
+					// the timer fired as well: the wait reports a normal end
+					return nil
+				}
+			},
+			closeAtWait:  true,
+			wantDropped:  1,
+			wantAttempts: 1,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			tim := newTimers(false)
+			entered := make(chan struct{}, 1)
+			disp := newDispatcher(
+				t,
+				&events.DispatcherConfig{After: tim.after, Wait: tt.wait(entered), Now: tim.now, Rand: halfRand},
+			)
+			require.NoError(t, disp.Start(context.Background()))
+
+			sink := &flaky{failFirst: -1}
+			expDef := events.NewExporterDef(&events.ExporterDefParams{
+				Name:     "a",
+				Kind:     kindFile,
+				Identity: "v1",
+				Exporter: sink,
+				Closer:   nil,
+				Config: exporter.Config{
+					MaxEventInMemory: 1,
+					Exporter:         nil,
+					Now:              nil,
+					FlushInterval:    0,
+					MaxQueuedEvents:  0,
+					MaxBytes:         0,
+					MaxFlushBackoff:  0,
+					RetryMaxElapsed:  0,
+				},
+			})
+			expDef.Pipeline = events.Pipeline{
+				DrainTimeout: time.Nanosecond,
+				Retry: events.RetryPolicy{
+					MaxAttempts:    5,
+					InitialBackoff: 5 * time.Second,
+					MaxBackoff:     5 * time.Second,
+				},
+			}
+
+			_, err := disp.Apply(context.Background(), []events.ExporterDef{expDef})
+			require.NoError(t, err)
+			require.True(t, disp.Collect(ev(0)))
+			await(t, entered, "the retry to wait")
+
+			if tt.closeAtWait {
+				_, err = disp.Apply(context.Background(), nil)
+				require.NoError(t, err)
+				waitDrains(t, disp)
+
+				got := statusOf(t, new(disp.Status()), "a")
+				assert.Equal(t, tt.wantDropped, got.Dropped.Drain)
+			} else {
+				// the failed flush ends and its error is the last error of the exporter
+				require.Eventually(t, func() bool {
+					return statusOf(t, new(disp.Status()), "a").LastError != events.ErrorNone
+				}, 10*time.Second, time.Millisecond, "the flush to end with its error")
+			}
+
+			assert.Equal(t, tt.wantAttempts, sink.calls.Load())
+		})
+	}
+}
+
 // TestDispatcher_BlockedExporterDoesNotDelayOthers: an exporter with the block policy whose queue is full costs only
 // its own events: the other exporter keeps receiving, and the shared channel drops nothing.
 func TestDispatcher_BlockedExporterDoesNotDelayOthers(t *testing.T) {
