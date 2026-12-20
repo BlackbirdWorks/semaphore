@@ -106,10 +106,6 @@ const folderKept = "\x00folder\x00"
 // warnPasses is the number of passes a round may need before the lane tells that the limit is small for its layout.
 const warnPasses = 3
 
-// idlePasses is the number of cut passes in a row that paid for no request (the budget was spent by another lane or
-// an asked pass) before the round is dropped.
-const idlePasses = 3
-
 // roundMark is what the counters of the lane were at the start of a pass.
 type roundMark struct {
 	refused, spent, hard int64
@@ -163,7 +159,6 @@ func (s *lane) roundOpen() bool {
 	return s.roundPasses > 0 || s.roundIdle > 0 || len(s.partial) > 0 || s.anyValidated()
 }
 
-// dropRound forgets what the round kept: the next pass lists fresh.
 // beginRound starts a pass for the round: a round that was kept for other places is not the round of these. It returns
 // the mark of the counters.
 func (s *lane) beginRound(all, sources []SourceSpec) roundMark {
@@ -176,6 +171,7 @@ func (s *lane) beginRound(all, sources []SourceSpec) roundMark {
 	return s.mark()
 }
 
+// dropRound forgets what the round kept: the next pass lists fresh.
 func (s *lane) dropRound() {
 	clear(s.partial)
 	s.validatedMu.Lock()
@@ -199,21 +195,13 @@ func (s *lane) carry(ctx context.Context, lists *listCache, from roundMark) {
 	}
 
 	if now.spent == from.spent {
-		// no request was paid: the budget was spent before the pass (an asked pass in the same second); the round stays,
-		// but a run of such passes is dropped
+		// No request was paid: the budget was spent before the pass (another lane, or an asked pass in the same second).
+		// Such a pass changes nothing and the round stays open, however many come in a row. There is no idle limit on
+		// purpose: passes that come faster than the limiter refills would otherwise drop the round every time and
+		// never serve a set. Nothing needs one to end the round: the first pass the limit does not cut ends it, and
+		// the limiter refills (limit x elapsed seconds), so a cut pass that comes after a full second pays for a
+		// request. A limiter that never lets a request through has nothing to serve and nothing to lose.
 		s.roundIdle++
-
-		if s.roundIdle > idlePasses {
-			s.log.LogAttrs(
-				ctx,
-				slog.LevelWarn,
-				"flag source: the request limit let no request through for several polls, the round of reads starts again",
-				slog.Int("passes", s.roundPasses),
-			)
-			s.dropRound()
-
-			return
-		}
 	} else {
 		s.roundIdle = 0
 		s.roundPasses++

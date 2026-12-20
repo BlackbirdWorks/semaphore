@@ -33,6 +33,8 @@ type carryRig struct {
 	present map[string]bool
 	logs    *lineLog
 	now     time.Time
+	// every is how far the clock moves at a pass.
+	every time.Duration
 }
 
 // lineLog collects the lines that the source logs.
@@ -95,12 +97,22 @@ type backendStore interface {
 func newCarryRigOn(t *testing.T, store *memStore, backend backendStore, perSecond int) *carryRig {
 	t.Helper()
 
+	return newCarryRigEvery(t, store, backend, perSecond, carryStep)
+}
+
+// newCarryRigEvery is a rig whose poll interval, and clock step, is every.
+func newCarryRigEvery(
+	t *testing.T, store *memStore, backend backendStore, perSecond int, every time.Duration,
+) *carryRig {
+	t.Helper()
+
 	rig := &carryRig{
 		store:   store,
 		served:  map[string]int{},
 		present: map[string]bool{},
 		logs:    &lineLog{},
 		now:     time.Date(2025, 6, 15, 12, 0, 0, 0, time.UTC),
+		every:   every,
 	}
 
 	clockFn := func() time.Time { return rig.now }
@@ -113,7 +125,7 @@ func newCarryRigOn(t *testing.T, store *memStore, backend backendStore, perSecon
 		Backends:     map[string]polling.Backend{connSrc: {Store: rig.limited, Lister: lister}},
 		Sources:      []polling.SourceSpec{sourceSpec()},
 		Concurrency:  1,
-		PollInterval: carryStep,
+		PollInterval: every,
 		Now:          clockFn,
 		Logger:       slog.New(slog.NewTextHandler(rig.logs, nil)),
 	})
@@ -145,7 +157,7 @@ func (r *carryRig) step(t *testing.T) {
 		}
 	}
 
-	r.now = r.now.Add(carryStep)
+	r.now = r.now.Add(r.every)
 }
 
 // run runs passes until done says so or max passes ran, and returns how many ran.
@@ -510,4 +522,70 @@ func TestSource_Poll_NoLimitRequests(t *testing.T) {
 
 	// lists, heads and reads of each pass
 	assert.Equal(t, [][3]int64{{5, 2, 12}, {3, 6, 0}, {3, 6, 0}}, got)
+}
+
+// Passes that come faster than the limiter refills do not drop the round: a pass that paid nothing changes nothing.
+// With a limit of one request a second and a pass every 200 ms, four passes in five pay nothing, and the round still
+// ends: every request is paid once, no file is read twice, and the passes are the ones that the limiter allows (one
+// request per second, so 5 passes for each request, and the pass after the last request ends the round).
+func TestSource_Poll_RateLimitFasterThanRefill(t *testing.T) {
+	t.Parallel()
+
+	const sets = 6
+
+	store := newMemStore(nil)
+	store.pageSize = 2
+	fillSets(store, sets)
+
+	rig := newCarryRigEvery(t, store, store, 1, 200*time.Millisecond)
+	first, _ := roundRequests(t, sets)
+
+	passes := rig.run(t, 5*first+20, rig.allServed(sets))
+
+	assert.Len(t, rig.served, sets)
+	assert.LessOrEqual(t, rig.requests(), first, "a round asks no more than an unlimited pass does")
+	assert.GreaterOrEqual(t, rig.requests(), first-2)
+	assert.InDelta(t, 5*rig.requests(), passes, 5, "the limiter allows one request a second: five passes for each")
+
+	for key := range rig.store.objects {
+		assert.LessOrEqual(t, rig.store.getsOf(key), 1, "reads of %s", key)
+	}
+
+	assert.Equal(t, 0, rig.logs.lines("let no request through"), "no round was dropped: %s", rig.logs.text())
+}
+
+// Asked passes in the same second as a poll pay nothing and do not drop the round: 50 passes with no time between
+// them, then the round goes on.
+func TestSource_Poll_RateLimitAskedPassesKeepRound(t *testing.T) {
+	t.Parallel()
+
+	const sets = 6
+
+	rig := newCarryRig(t, sets, 1)
+	first, _ := roundRequests(t, sets)
+
+	rig.step(t)
+	rig.step(t)
+
+	rig.every = 0
+
+	rig.step(t)
+
+	paid := rig.requests()
+
+	for range 50 {
+		rig.step(t)
+	}
+
+	assert.Equal(t, paid, rig.requests(), "passes with no time between them pay nothing")
+
+	rig.every = carryStep
+	rig.run(t, ceilDiv(first, 1)+5, rig.allServed(sets))
+
+	assert.Len(t, rig.served, sets)
+	assert.LessOrEqual(t, rig.requests(), first, "nothing was asked twice")
+
+	for key := range rig.store.objects {
+		assert.LessOrEqual(t, rig.store.getsOf(key), 1, "reads of %s", key)
+	}
 }
