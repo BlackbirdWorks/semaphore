@@ -51,6 +51,12 @@ INSERT INTO flags (flag_name, flagset, config) VALUES (
 | `timeouts.request` | duration | `30s` | Time for one read, at most `10m` |
 | `maxRequestsPerSecond` | integer | none | Caps the requests of the connection |
 
+Options of the `uri` (driver parameters):
+
+- `sslmode` (default `prefer`: TLS if the server offers it). Use `verify-full` for a database on another host, or set `tls.caBundleFile`.
+- `pool_max_conns` and `pool_min_conns` set the pool size; the `client` section, when it names them, wins.
+- `target_session_attrs` and `application_name` are passed to the driver.
+
 ## Credentials and permissions
 
 The relay only reads: it needs `SELECT` on the table, and nothing more. Each pass is one statement; the first time it

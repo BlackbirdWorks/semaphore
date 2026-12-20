@@ -20,10 +20,10 @@ example with a file store is in `testdata/dockerhub-example`. `SIGHUP` reloads t
 stop the relay in order.
 
 Documentation:
-- [Getting started](../../docs/relay-proxy/getting-started.md)
-- [Installation](../../docs/relay-proxy/install.md)
-- [Bootstrap file reference](../../docs/relay-proxy/bootstrap-config.md)
-- [API endpoints](../../docs/relay-proxy/endpoints.md)
+- [Getting started](../../docs/userguide/relay-proxy/getting-started.md)
+- [Installation](../../docs/userguide/relay-proxy/install.md)
+- [Bootstrap file reference](../../docs/userguide/relay-proxy/bootstrap-config.md)
+- [API endpoints](../../docs/userguide/relay-proxy/endpoints.md)
 
 ## Container image
 `make build-relayproxy-docker` builds a local image from source. Released images are published as

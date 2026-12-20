@@ -1,6 +1,6 @@
 # Segments: engine internals
 
-For people who work on the segment engine or write a segment provider. A user of the relay needs [Segments](../configure-flags/segments.md) only.
+For people who work on the segment engine or write a segment provider. A user of the relay needs [Segments](../userguide/configure-flags/segments.md) only.
 
 ## Typed Go values as attributes
 

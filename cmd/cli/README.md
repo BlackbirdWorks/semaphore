@@ -11,7 +11,7 @@ For now it supports the following commands:
 - `segment` to load and edit the members of a dynamic segment.
 - `config validate` and `config print --effective` to check the bootstrap file of the relay.
 
-See [config](../../docs/tooling/config.md) and [segment](../../docs/tooling/segment.md).
+See [config](../../docs/userguide/tooling/config.md) and [segment](../../docs/userguide/tooling/segment.md).
 
 ## How to build the cli
 

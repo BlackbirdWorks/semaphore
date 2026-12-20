@@ -34,7 +34,7 @@ endpoints (they would bypass the exporter). Unknown `-endpoint`/`-exporter` valu
 with `server.enableH2C`; a response that does not use the expected protocol counts as an error). For the bulk endpoints the
 report gives flags evaluated per second next to calls per second (one probe request counts the flags of a response), and the last
 lines print the window after the warm-up: calls/s, flags/s, errors and p50/p95/p99 latency. See
-[the performance page](../../docs/performance.md) for a measured matrix.
+[the performance page](../../docs/userguide/reference/performance.md) for a measured matrix.
 For the relay target the proxy runs in the same process as the load generator (the heap and the
 CPU are shared), the exporter is the webhook exporter pointed at a local sink with the chosen
 behaviour.

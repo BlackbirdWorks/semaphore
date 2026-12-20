@@ -1,7 +1,7 @@
 name: 📚 Documentation
 description: Any documentation related issue/addition. 📒
 title: "(doc) <title>"
-labels: [documentation, needs-triage]
+labels: [documentation]
 body:
   - type: textarea
     attributes:

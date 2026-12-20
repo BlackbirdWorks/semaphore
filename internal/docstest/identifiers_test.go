@@ -15,8 +15,10 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/adaptermetric"
 	"github.com/blackbirdworks/semaphore/internal/relay/corehttp"
+	"github.com/blackbirdworks/semaphore/internal/relay/events"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentobs"
+	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
 )
 
 const repoRoot = "../.."
@@ -24,10 +26,10 @@ const repoRoot = "../.."
 // identifierPages are the pages that quote metrics, fields, codes and log messages of the code.
 func identifierPages() []string {
 	return []string{
-		docsRoot + "/relay-proxy/runbook.md",
-		docsRoot + "/relay-proxy/security.md",
-		docsRoot + "/concepts/live-reload.md",
-		docsRoot + "/concepts/picking-up-changes.md",
+		guideRoot + "/reference/runbook.md",
+		guideRoot + "/relay-proxy/security.md",
+		guideRoot + "/reference/live-reload.md",
+		guideRoot + "/reference/picking-up-changes.md",
 	}
 }
 
@@ -222,4 +224,71 @@ func TestIdentifierConventions(t *testing.T) {
 			assert.Equal(t, tt.want, closedCode.MatchString(tt.word))
 		})
 	}
+}
+
+// registeredMetricNames returns the names of the series that the relay registers on its own registry, from the
+// descriptions of the collectors (no scrape, so no source is read).
+func registeredMetricNames(t *testing.T) map[string]bool {
+	t.Helper()
+
+	reg := &namesOnly{names: map[string]bool{}}
+
+	_, err := metric.NewFlagSource(reg, func() metric.FlagSourceStatus { return metric.FlagSourceStatus{} })
+	require.NoError(t, err)
+
+	_, err = adaptermetric.NewS3Requests(reg)
+	require.NoError(t, err)
+
+	_, err = adaptermetric.NewConnectionChecks(reg)
+	require.NoError(t, err)
+
+	_, err = adaptermetric.NewEventAccelerator(reg, "events", nil)
+	require.NoError(t, err)
+
+	_, err = metric.NewStreams(reg, func() stream.Stats { return stream.Stats{} })
+	require.NoError(t, err)
+
+	_, err = metric.NewWebsocketBroadcast(reg, func() stream.WebsocketStats { return stream.WebsocketStats{} })
+	require.NoError(t, err)
+
+	collectors := []prometheus.Collector{
+		corehttp.NewConfigCollector(nil),
+		corehttp.NewSegmentCollector(nil),
+		events.NewCollector(nil),
+		segmentobs.New(segmentobs.Options{PerSegment: true}),
+	}
+	for _, collector := range collectors {
+		require.NoError(t, reg.Register(collector))
+	}
+
+	custom, err := metric.NewMetrics()
+	require.NoError(t, err)
+
+	require.NoError(t, reg.Register(custom.Registry))
+
+	return reg.names
+}
+
+// The metrics page lists every series that the relay registers, so a new metric needs a row.
+func TestMetricsPageListsEveryMetric(t *testing.T) {
+	t.Parallel()
+
+	raw, err := os.ReadFile(guideRoot + "/relay-proxy/probes-and-metrics.md")
+	require.NoError(t, err)
+
+	page := string(raw)
+	names := registeredMetricNames(t)
+	require.Contains(t, names, "semaphore_flag_evaluations_total")
+	require.Contains(t, names, "semaphore_exporter_state")
+
+	var missing []string
+
+	for name := range names {
+		if strings.HasPrefix(name, "semaphore_") && !strings.Contains(page, "`"+name+"`") &&
+			!strings.Contains(page, "`"+name+"{") {
+			missing = append(missing, name)
+		}
+	}
+
+	assert.Empty(t, missing, "metrics that the page probes-and-metrics.md does not list")
 }

@@ -49,7 +49,7 @@ content `version` (with a `<file>.degraded` sidecar listing `<kind> <name> <code
 
 `flagspec/testdata/v1/invalid/` holds the documents that every reader must reject, with the expected error class in a
 sidecar `<file>.error`. Any other implementation of the format can run both sets, see the
-[package page](../go-module/flagspec.md).
+[package page](../userguide/go-module/flagspec.md).
 
 A test pins every exported field of the structs with its `json` and `yaml` tags, so a change of the wire format fails
 the build.

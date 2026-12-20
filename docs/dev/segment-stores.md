@@ -1,8 +1,8 @@
 # Segment stores: internals
 
-For developers. The user pages are [Segments - dynamic: Redis](../configure-flags/segments-redis.md) and
-[Segments - dynamic: Valkey](../configure-flags/segments-valkey.md); the Go options are in
-[Segment stores in the Go module](../go-module/segment-stores.md).
+For developers. The user pages are [Segments - dynamic: Redis](../userguide/configure-flags/segments-dynamic.md) and
+[Segments - dynamic: Valkey](../userguide/configure-flags/segments-dynamic.md); the Go options are in
+[Segment stores in the Go module](../userguide/configure-flags/segments-dynamic.md).
 
 ## Cache, coalescing and breaker (`resolver`)
 
