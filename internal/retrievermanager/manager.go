@@ -218,12 +218,14 @@ func (m *Manager) Shutdown(ctx context.Context) error {
 		}
 	}()
 
-	onErrorRetriever := make([]retriever.Retriever, 0)
+	// the retrievers that fail are named by their type: a retriever value can hold credentials, which a "%v" of it
+	// would print
+	onErrorRetriever := make([]string, 0)
 
 	for _, managed := range m.managed {
 		err := managed.Shutdown(ctx)
 		if err != nil {
-			onErrorRetriever = append(onErrorRetriever, managed.Source)
+			onErrorRetriever = append(onErrorRetriever, fmt.Sprintf("%T", managed.Source))
 		}
 	}
 

@@ -15,7 +15,6 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
-	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
@@ -50,7 +49,7 @@ func TestServer_PanicAnswerHeaders(t *testing.T) {
 	mainCORS := http.Header{
 		"Access-Control-Allow-Origin":   {"*"},
 		"Access-Control-Expose-Headers": {"ETag, Retry-After"},
-		"Vary":                          {protocol.HeaderOrigin},
+		"Vary":                          {varyKeyed},
 	}
 
 	tests := []struct {

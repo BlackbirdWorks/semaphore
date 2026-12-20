@@ -99,7 +99,11 @@ func NewWithContext(ctx context.Context, given *Config) (*Client, error) {
 	if err != nil && (retrieverManager == nil || !config.StartWithRetrieverError) {
 		if retrieverManager != nil {
 			// the retrievers that started are released: the client that was refused is not there to close them
-			_ = retrieverManager.Shutdown(ctx)
+			shutdownErr := retrieverManager.Shutdown(ctx)
+			if shutdownErr != nil {
+				client.config.internalLogger.LogAttrs(ctx, slog.LevelWarn,
+					"The retrievers of the refused client did not stop cleanly", slog.Any("error", shutdownErr))
+			}
 		}
 
 		return nil, err
@@ -229,7 +233,11 @@ func (g *Client) CloseWithContext(ctx context.Context) {
 	ctx = nilguard.ContextOrBackground(ctx)
 
 	if g.retrieverManager != nil {
-		_ = g.retrieverManager.Shutdown(ctx)
+		err := g.retrieverManager.Shutdown(ctx)
+		if err != nil {
+			g.config.internalLogger.LogAttrs(ctx, slog.LevelWarn,
+				"The retrievers did not stop cleanly", slog.Any("error", err))
+		}
 	}
 	// we have to wait for the event worker (it drains the queue) before stopping the exporter
 	g.closeOnce.Do(func() {

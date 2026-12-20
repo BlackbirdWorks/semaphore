@@ -132,7 +132,7 @@ func TestBuilder_PostgresReader(t *testing.T) {
 			reader, closer, err := built[0].Usage.Open(t.Context())
 			require.NoError(t, err)
 
-			defer closer.Close()
+			defer func() { assert.NoError(t, closer.Close()) }()
 
 			at := time.Date(2099, 6, 16, 12, 0, 0, 0, time.UTC)
 
@@ -199,7 +199,7 @@ func TestBuilder_MongoReader(t *testing.T) {
 			reader, closer, err := built[0].Usage.Open(t.Context())
 			require.NoError(t, err)
 
-			defer closer.Close()
+			defer func() { assert.NoError(t, closer.Close()) }()
 
 			at := time.Date(2099, 6, 16, 12, 0, 0, 0, time.UTC)
 

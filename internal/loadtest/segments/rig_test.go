@@ -233,7 +233,7 @@ func (a answer) status() string {
 }
 
 // eval evaluates a boolean flag for a targeting key over HTTP (OFREP).
-func (r *rig) eval(flag, key string) (answer, error) {
+func (r *rig) eval(flag, key string) (_ answer, err error) {
 	body := `{"context":{"targetingKey":"` + key + `"}}`
 
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost,
@@ -250,7 +250,12 @@ func (r *rig) eval(flag, key string) (answer, error) {
 		return answer{}, fmt.Errorf("evaluate: %w", err)
 	}
 
-	defer resp.Body.Close()
+	defer func() {
+		closeErr := resp.Body.Close()
+		if closeErr != nil {
+			err = errors.Join(err, fmt.Errorf("close: %w", closeErr))
+		}
+	}()
 
 	raw, err := io.ReadAll(resp.Body)
 	if err != nil {
@@ -281,7 +286,7 @@ func (r *rig) get(tb testing.TB, path string) (int, []byte) {
 	resp, err := r.client.Do(req)
 	require.NoError(tb, err)
 
-	defer resp.Body.Close()
+	defer func() { assert.NoError(tb, resp.Body.Close()) }()
 
 	raw, err := io.ReadAll(resp.Body)
 	require.NoError(tb, err)

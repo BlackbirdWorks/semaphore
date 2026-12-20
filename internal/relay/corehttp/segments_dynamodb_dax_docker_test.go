@@ -180,7 +180,7 @@ func fetchAccelerator(t *testing.T, rig *v2) (*model.SegmentAcceleratorInfo, int
 		return nil, 0, fmt.Errorf("get /info: %w", err)
 	}
 
-	defer resp.Body.Close()
+	defer func() { assert.NoError(t, resp.Body.Close()) }()
 
 	body, err := io.ReadAll(resp.Body)
 	if err != nil {

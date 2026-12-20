@@ -92,7 +92,7 @@ func readUsageParquet(t *testing.T, path string) []exporter.UsageEvent {
 	file, err := local.NewLocalFileReader(path)
 	require.NoError(t, err)
 
-	defer file.Close()
+	defer func() { assert.NoError(t, file.Close()) }()
 
 	pqReader, err := reader.NewParquetReader(file, new(exporter.UsageEvent), int64(runtime.NumCPU()))
 	require.NoError(t, err)

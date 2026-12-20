@@ -65,7 +65,7 @@ func (p *gateProxy) accept() {
 }
 
 func (p *gateProxy) forward(client net.Conn) {
-	defer client.Close()
+	defer func() { _ = client.Close() }() // the proxy stop or the peer may have closed it first
 
 	// the connection is held until the gate opens, or until the test ends
 	select {
@@ -79,7 +79,7 @@ func (p *gateProxy) forward(client net.Conn) {
 		return
 	}
 
-	defer upstream.Close()
+	defer func() { _ = upstream.Close() }() // the proxy stop or the peer may have closed it first
 
 	done := make(chan struct{}, 2)
 
