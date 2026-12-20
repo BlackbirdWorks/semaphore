@@ -467,6 +467,27 @@ func TestKafkaSettingsErrors(t *testing.T) {
 			wantErr:  events.ErrInvalidSettings,
 		},
 		{
+			name: "a sasl version of 2",
+			settings: &bootstrap.KafkaSettings{Topic: "t", Addresses: []string{kafkaBroker}, Net: &bootstrap.KafkaNet{
+				SASL: &bootstrap.KafkaSASL{Version: 2},
+			}},
+			wantErr: events.ErrInvalidSettings,
+		},
+		{
+			name: "a negative sasl version",
+			settings: &bootstrap.KafkaSettings{Topic: "t", Addresses: []string{kafkaBroker}, Net: &bootstrap.KafkaNet{
+				SASL: &bootstrap.KafkaSASL{Version: -1},
+			}},
+			wantErr: events.ErrInvalidSettings,
+		},
+		{
+			name: "a large sasl version",
+			settings: &bootstrap.KafkaSettings{Topic: "t", Addresses: []string{kafkaBroker}, Net: &bootstrap.KafkaNet{
+				SASL: &bootstrap.KafkaSASL{Version: 40000},
+			}},
+			wantErr: events.ErrInvalidSettings,
+		},
+		{
 			name: "a password that does not resolve",
 			settings: &bootstrap.KafkaSettings{Topic: "t", Addresses: []string{kafkaBroker}, Net: &bootstrap.KafkaNet{
 				SASL: &bootstrap.KafkaSASL{Password: mustSecret(t, "{fromEnv: NOT_SET}")},

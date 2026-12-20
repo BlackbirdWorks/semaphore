@@ -68,9 +68,23 @@ func TestKafkaSettings(t *testing.T) {
 			wantErr:  bootstrap.ErrInvalidValue,
 			wantPath: "exporters.e.kafka.net.sasl.mechanism",
 		},
+		{name: "sasl version 0", extra: "      net: {sasl: {version: 0}}\n"},
+		{name: "sasl version 1", extra: "      net: {sasl: {version: 1}}\n"},
+		{
+			name:     "sasl version 2",
+			extra:    "      net: {sasl: {version: 2}}\n",
+			wantErr:  bootstrap.ErrInvalidValue,
+			wantPath: "exporters.e.kafka.net.sasl.version",
+		},
 		{
 			name:     "a negative sasl version",
 			extra:    "      net: {sasl: {version: -1}}\n",
+			wantErr:  bootstrap.ErrInvalidValue,
+			wantPath: "exporters.e.kafka.net.sasl.version",
+		},
+		{
+			name:     "a large sasl version",
+			extra:    "      net: {sasl: {version: 40000}}\n",
 			wantErr:  bootstrap.ErrInvalidValue,
 			wantPath: "exporters.e.kafka.net.sasl.version",
 		},

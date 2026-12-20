@@ -16,10 +16,7 @@ const (
 	nameNone  = "no error"
 )
 
-var (
-	errBoom     = errors.New("boom")
-	errBusyText = errors.New("BUSYGROUP in a plain error")
-)
+var errBoom = errors.New("boom")
 
 func TestIsNil(t *testing.T) {
 	t.Parallel()
@@ -48,19 +45,18 @@ func TestIsNil(t *testing.T) {
 func TestReply(t *testing.T) {
 	t.Parallel()
 
+	// an error reply of the server: the same type as valkey.Nil, but not that value
+	reply := (*valkey.ValkeyError)(&valkey.ValkeyMessage{})
+
 	tests := []struct {
 		err       error
 		name      string
-		wantText  string
-		wantReply bool
+		wantReply *valkey.ValkeyError
 	}{
-		{name: "bare nil reply", err: valkey.Nil, wantReply: true, wantText: valkey.Nil.Error()},
-		{
-			name:      "wrapped nil reply",
-			err:       fmt.Errorf("x: %w", valkey.Nil),
-			wantReply: true,
-			wantText:  valkey.Nil.Error(),
-		},
+		{name: "bare nil reply", err: valkey.Nil},
+		{name: "wrapped nil reply", err: fmt.Errorf("x: %w", valkey.Nil)},
+		{name: "bare reply error", err: reply, wantReply: reply},
+		{name: "wrapped reply error", err: fmt.Errorf("x: %w", reply), wantReply: reply},
 		{name: nameOther, err: errBoom},
 		{name: nameNone},
 	}
@@ -69,34 +65,9 @@ func TestReply(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			reply, ok := valkeyerr.Reply(tt.err)
-			assert.Equal(t, tt.wantReply, ok)
-
-			if tt.wantReply {
-				assert.Equal(t, tt.wantText, reply.Error())
-			}
-		})
-	}
-}
-
-func TestIsBusyGroup(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		err  error
-		name string
-		want bool
-	}{
-		{name: "nil reply", err: valkey.Nil},
-		{name: nameOther, err: errBusyText},
-		{name: nameNone},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			assert.Equal(t, tt.want, valkeyerr.IsBusyGroup(tt.err))
+			got, ok := valkeyerr.Reply(tt.err)
+			assert.Equal(t, tt.wantReply != nil, ok)
+			assert.Same(t, tt.wantReply, got)
 		})
 	}
 }

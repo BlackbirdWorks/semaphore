@@ -11,6 +11,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
+	"github.com/blackbirdworks/semaphore/pkgs/valkeyerr"
 )
 
 // The snapshot limits are the ones of package redisproto.
@@ -302,7 +303,7 @@ func scanPage(res valkey.ValkeyResult) (uint64, []string, error) {
 // isWrongType reports whether the store answered that the key holds another kind of value, see
 // [redisproto.IsWrongTypeReply].
 func isWrongType(err error) bool {
-	verr, ok := errorReplyOf(err)
+	verr, ok := valkeyerr.Reply(err)
 
 	return ok && redisproto.IsWrongTypeReply(verr.Error())
 }

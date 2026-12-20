@@ -437,7 +437,7 @@ func (p *Provider) probePlan() ([]string, []string, []redisproto.SnapshotProbe) 
 // replyCodeOf is the [ReplyError] of an error reply of the store, found through any wrap of the step that failed: the
 // code word is the first word of the reply itself, not of the text of the wrapping error.
 func replyCodeOf(err error) ReplyError {
-	reply, ok := errorReplyOf(err)
+	reply, ok := valkeyerr.Reply(err)
 	if !ok {
 		return ReplyError(replycode.Fallback)
 	}
