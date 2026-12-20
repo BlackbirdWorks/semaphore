@@ -72,7 +72,7 @@ func TestExporter_Export_ShortOutageThroughTheManager(t *testing.T) {
 	close(immediate)
 
 	disp := events.NewDispatcher(&events.DispatcherConfig{
-		After: func(time.Duration) <-chan time.Time { return immediate },
+		After: func(time.Duration) (<-chan time.Time, func()) { return immediate, func() {} },
 		Now:   now,
 		Rand:  func() float64 { return 0.5 },
 	})

@@ -46,6 +46,8 @@ new-checkout:
 | `client` | block | none | HTTP transport settings, see [Client settings](#client-settings) |
 | `maxRequestsPerSecond` | integer | none | Caps the requests of the connection |
 
+When `maxRequestsPerSecond` is smaller than what one poll needs, the next poll continues where the last one stopped: a round of reads keeps everything it paid for (the listing, the pages of a folder, the files it read) until a poll finishes without being cut, so no request is made twice in a round. Any value of 1 or more works. A full round takes about the requests of a round divided by the limit, in poll intervals, and a change in the bucket can take up to twice that to be served. The relay logs a warning, once for the round, when a round needs more than 3 polls: the limit is small for the number of flag set files.
+
 ## Client settings
 
 The optional `client` block tunes the HTTP transport of the connection. Leave it out, or omit a key, and the relay keeps the transport it

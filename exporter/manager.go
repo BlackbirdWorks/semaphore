@@ -463,7 +463,11 @@ func (m *exportManager[T]) addEventsUntilBudget(store EventStore[T], events []T)
 	var (
 		timer <-chan time.Time
 		armed time.Time
+		held  stoppable
 	)
+
+	// the one timer that is armed is stopped on every way out of the wait
+	defer held.release()
 
 	for len(rest) > 0 {
 		// taken before the attempt: a flush that ends after the attempt wakes the wait below
@@ -493,7 +497,7 @@ func (m *exportManager[T]) addEventsUntilBudget(store EventStore[T], events []T)
 		// one timer for the next deadline, kept while that deadline stays the same
 		if next := slices.MinFunc(deadlines, time.Time.Compare); timer == nil || !next.Equal(armed) {
 			armed = next
-			timer = budget.After(max(next.Sub(budget.Now()), 0))
+			timer = held.replace(budget.After(max(next.Sub(budget.Now()), 0)))
 		}
 
 		select {
@@ -511,6 +515,27 @@ func (m *exportManager[T]) addEventsUntilBudget(store EventStore[T], events []T)
 
 			return
 		}
+	}
+}
+
+// stoppable holds the stop function of the one timer of a wait that is armed.
+type stoppable struct {
+	stop func()
+}
+
+// replace stops the timer that is held, holds the stop function of the new one and returns its channel.
+func (s *stoppable) replace(fired <-chan time.Time, stop func()) <-chan time.Time {
+	s.release()
+	s.stop = stop
+
+	return fired
+}
+
+// release stops the timer that is held, if any.
+func (s *stoppable) release() {
+	if s.stop != nil {
+		s.stop()
+		s.stop = nil
 	}
 }
 

@@ -91,6 +91,12 @@ func (s *lane) compute(ctx context.Context) (*passResult, error) {
 		dead: map[string]struct{}{},
 	}
 
+	from := s.beginRound(all, sources)
+
+	s.seed(lists)
+
+	defer s.carry(ctx, lists, from)
+
 	found, err := s.discover(ctx, sources, all, lists)
 	if err != nil {
 		return nil, err
@@ -135,7 +141,7 @@ func (s *lane) compute(ctx context.Context) (*passResult, error) {
 
 	offers := offersOf(units, fileEntries)
 
-	s.keep(setEntries, fileEntries)
+	s.keep(setEntries, fileEntries, s.refusals.Load() != from.refused)
 
 	// what the lane lists is present, whether it reads the file or another lane does (see [merged])
 	present := presentOf(units, found.listed)
@@ -1002,8 +1008,9 @@ func refsOf(wants []want) []flagsource.Ref {
 	return out
 }
 
-// keep makes the cache of the lane what this pass used, and the floors the dates of the bytes that it applied.
-func (s *lane) keep(setEntries, fileEntries map[string]*entry) {
+// keep makes the cache of the lane what this pass used, and the floors the dates of the bytes that it applied. A pass
+// that the limit cut (cut) also keeps what the lane held that the pass did not use.
+func (s *lane) keep(setEntries, fileEntries map[string]*entry, cut bool) {
 	next := map[string]*entry{}
 	floors := map[string]time.Time{}
 
@@ -1024,9 +1031,30 @@ func (s *lane) keep(setEntries, fileEntries map[string]*entry) {
 		}
 	}
 
+	if cut {
+		s.holdUnused(next, floors)
+	}
+
 	s.cache, s.floors = next, floors
 
 	s.forgetLate()
+}
+
+// holdUnused keeps what the lane held that a pass that the limit cut did not use: it may not have asked for every file,
+// or its read was refused. It stays until a pass that was not cut. Every use of an entry checks it against the listing,
+// so a held entry that is out of date is read again, not served.
+func (s *lane) holdUnused(next map[string]*entry, floors map[string]time.Time) {
+	for key, ent := range s.cache {
+		if _, kept := next[key]; kept {
+			continue
+		}
+
+		next[key] = ent
+
+		if floor, known := s.floors[key]; known {
+			floors[key] = floor
+		}
+	}
 }
 
 // noteTouched remembers the connections of the objects that the pass asks for (see [lane.reads]): what the last pass
