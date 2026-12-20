@@ -77,6 +77,7 @@ RELAY_PIDS+=($!)
 # the extras relay: one flag set per provider suite, each with its own flags, published by extras/publish.sh
 export PROVIDER_EXTRAS_DIR="${WORK}/extras"
 export PROVIDER_EXTRAS_URL="http://127.0.0.1:1033"
+export PROVIDER_EXTRAS_OPS_URL="http://127.0.0.1:2033"
 mkdir -p "${PROVIDER_EXTRAS_DIR}"
 for suite in go js js-web java dotnet; do
   "${TESTS}/extras/publish.sh" "${PROVIDER_EXTRAS_DIR}/store" "${suite}" "${TESTS}/extras/flags-v1.yaml"

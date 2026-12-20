@@ -74,11 +74,11 @@ func (f *FlagSet) encodeConfig() *configEncoding {
 // encodeConfigMember encodes one flag as the configuration answer shows it: a flag that does not say whether it tracks
 // events tracks them, and a flag that uses segments names them and says whether it needs the server.
 func (f *FlagSet) encodeConfigMember(key string, flag *flagdef.InternalFlag) ([]byte, error) {
-	shown := flag
-	if flag.TrackEvents == nil {
-		tracked := *flag
-		tracked.TrackEvents = new(true)
-		shown = &tracked
+	shown := flag.WithDefaultTracking()
+
+	names, requires := f.SegmentUse(key)
+	if len(names) > 0 {
+		shown = flag.ServedRefused()
 	}
 
 	keyJSON, err := jsonv2.Marshal(key, jsonkit.Wire())
@@ -91,7 +91,6 @@ func (f *FlagSet) encodeConfigMember(key string, flag *flagdef.InternalFlag) ([]
 		return nil, fmt.Errorf("encoding the flag %q: %w", key, err)
 	}
 
-	names, requires := f.SegmentUse(key)
 	if len(names) > 0 {
 		extra, extraErr := jsonv2.Marshal(
 			segmentsSuffix{Segments: names, RequiresServerEvaluation: requires},

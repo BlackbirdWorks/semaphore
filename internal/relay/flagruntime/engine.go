@@ -981,6 +981,7 @@ func (e *Engine) finish(ctx context.Context, results []Reload, applied *Reload, 
 
 	if applied != nil {
 		e.logApplied(ctx, applied, e.roundStats, e.roundDuration())
+		e.logInProcessRefused(ctx, e.roundStats)
 
 		final = *applied
 	}

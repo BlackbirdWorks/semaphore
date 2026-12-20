@@ -62,27 +62,26 @@ func diffFlagSets(oldSet, newSet *FlagSet) notifier.DiffCache {
 		Updated: map[string]notifier.DiffUpdated{},
 	}
 
-	var (
-		oldFlags, newFlags map[string]*flagdef.InternalFlag
-		oldSigs, newSigs   map[string]uint64
-	)
+	var oldFlags, newFlags map[string]*flagdef.InternalFlag
 
 	if oldSet != nil {
-		oldFlags, oldSigs = oldSet.Flags, oldSet.flagSigs
+		oldFlags = oldSet.Flags
 	}
 
 	if newSet != nil {
-		newFlags, newSigs = newSet.Flags, newSet.flagSigs
+		newFlags = newSet.Flags
 	}
+
+	sets := [2]*FlagSet{oldSet, newSet}
 
 	for key, now := range newFlags {
 		before, ok := oldFlags[key]
 
 		switch {
 		case !ok:
-			addSigned(diff.Added, key, now, newSigs)
+			addSigned(diff.Added, key, now, newSet)
 		case before != now:
-			diff.Updated[key] = notifier.DiffUpdated{Before: before, After: now}
+			setUpdated(diff.Updated, key, before, now, sets)
 		}
 	}
 
@@ -93,18 +92,48 @@ func diffFlagSets(oldSet, newSet *FlagSet) notifier.DiffCache {
 
 	for key, before := range oldFlags {
 		if _, ok := newFlags[key]; !ok {
-			addSigned(diff.Deleted, key, before, oldSigs)
+			addSigned(diff.Deleted, key, before, oldSet)
 		}
 	}
 
 	return diff
 }
 
+// segmentSignature tells whether the rules of the flag name a segment in the flag set, and the signature of the
+// segments it uses. A flag set with no segment source has no signature (zero), but a flag that names a segment there is
+// still one that uses segments: the configuration route refuses it, so the notice does as well.
+func (f *FlagSet) segmentSignature(key string) (uint64, bool) {
+	if f == nil || !f.usesSegments(key) {
+		return 0, false
+	}
+
+	return f.flagSigs[key], true
+}
+
+// setUpdated records the update of a flag: a side that uses segments carries the signature of its segments, so that it
+// is shown in its refused form in a change notice (see [reevaluated.InProcessForm]) and two sides compare the same way
+// as the sides of a re-evaluation; a side that uses none is the flag itself. sets are the old and the new flag set.
+func setUpdated(
+	into map[string]notifier.DiffUpdated, key string, before, after *flagdef.InternalFlag, sets [2]*FlagSet,
+) {
+	update := notifier.DiffUpdated{Before: before, After: after}
+
+	if sig, ok := sets[0].segmentSignature(key); ok {
+		update.Before = reevaluated{Flag: before, sig: sig}
+	}
+
+	if sig, ok := sets[1].segmentSignature(key); ok {
+		update.After = reevaluated{Flag: after, sig: sig}
+	}
+
+	into[key] = update
+}
+
 // addSigned records the flag as a side of an added or deleted change: a flag that uses segments carries the signature
 // of its segments, so that a flag that is removed and restored with the same segments composes to no change. A flag
 // that uses no segment is the flag itself.
-func addSigned(into map[string]flagdef.Flag, key string, flag *flagdef.InternalFlag, sigs map[string]uint64) {
-	if sig, ok := sigs[key]; ok {
+func addSigned(into map[string]flagdef.Flag, key string, flag *flagdef.InternalFlag, set *FlagSet) {
+	if sig, ok := set.segmentSignature(key); ok {
 		into[key] = reevaluated{Flag: flag, sig: sig}
 
 		return
@@ -164,6 +193,17 @@ func (r reevaluated) Internal() *flagdef.InternalFlag {
 	internal, _ := r.Flag.(*flagdef.InternalFlag)
 
 	return internal
+}
+
+// InProcessForm is the flag in its refused form: a flag that carries the signature of its segments uses segments, and
+// the evaluator of an in-process provider cannot run their rules.
+func (r reevaluated) InProcessForm() (*flagdef.InternalFlag, bool) {
+	internal := r.Internal()
+	if internal == nil {
+		return nil, false
+	}
+
+	return internal.ServedRefused(), true
 }
 
 // MarshalJSON encodes the flag.
