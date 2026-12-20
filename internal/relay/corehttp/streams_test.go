@@ -625,9 +625,12 @@ func TestStreams_Revalidate(t *testing.T) {
 		runtime       *flagruntime.Runtime
 		name          string
 		wantWebsocket int
+		cancelled     bool
 	}{
 		{name: "no public flags", runtime: publicRuntime(false), wantWebsocket: 1},
 		{name: "public flags", runtime: publicRuntime(true), wantWebsocket: 2},
+		{name: "no public flags, cancelled round", runtime: publicRuntime(false), cancelled: true, wantWebsocket: 1},
+		{name: "public flags, cancelled round", runtime: publicRuntime(true), cancelled: true, wantWebsocket: 2},
 	}
 
 	for _, tt := range tests {
@@ -648,7 +651,14 @@ func TestStreams_Revalidate(t *testing.T) {
 
 			require.Equal(t, corehttp.ClientCounts{Websocket: 2, SSE: 0}, streams.Connected())
 
-			streams.Revalidate(t.Context(), tt.runtime)
+			ctx, cancel := context.WithCancel(t.Context())
+			if tt.cancelled {
+				cancel()
+			}
+
+			defer cancel()
+
+			streams.Revalidate(ctx, tt.runtime)
 
 			assert.Equal(t, corehttp.ClientCounts{Websocket: tt.wantWebsocket, SSE: 0}, streams.Connected())
 		})

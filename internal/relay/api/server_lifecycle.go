@@ -58,7 +58,7 @@ func (s *Server) StartWithContext(ctx context.Context) {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 
-	stopWatching := context.AfterFunc(s.stopCtx, cancel) //nolint:contextcheck // the stop request is the server's own
+	stopWatching := context.AfterFunc(s.stopCtx, cancel) //nolint:contextcheck // the stop request is no child of ctx
 	defer stopWatching()
 
 	// Initialize OpenTelemetry before starting configGate and listeners so providers exist when routes build.
@@ -678,7 +678,7 @@ func (s *Server) initTelemetry(ctx context.Context) {
 	}
 
 	if s.otelService.TracerProvider() != nil || s.otelService.MeterProvider() != nil {
-		//nolint:contextcheck // initRoutes builds static mux/huma handlers not bound to startup ctx
+		//nolint:contextcheck // routes are built once; huma error transformer reads the request ctx
 		err = s.initRoutes()
 		if err != nil {
 			s.logger.LogAttrs(ctx, slog.LevelError, "error while rebuilding the routes", slogkit.Err(err))

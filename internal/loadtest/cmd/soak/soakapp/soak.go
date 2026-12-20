@@ -142,7 +142,7 @@ func newTarget(ctx context.Context, opts *Command, workers int) (soakTarget, err
 			return soakTarget{}, fmt.Errorf("%w %q (want http1 or h2c)", errUnknownProtocol, opts.Protocol)
 		}
 
-		//nolint:contextcheck // the relay of the target owns its loopback server, Target.Close stops it (ctx does not)
+		//nolint:contextcheck // the loopback relay is stopped by Target.Close, which takes no context, not by ctx
 		relayTarget, relayErr := relay.NewTarget(relay.Options{
 			FlagsYAML: loadtest.FlagsYAML(), ExporterMode: mode, H2C: opts.Protocol == "h2c",
 			FlushIntervalMs: opts.FlushMs, MaxEventInMemory: opts.MaxEvents,

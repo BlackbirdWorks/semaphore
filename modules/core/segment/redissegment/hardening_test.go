@@ -58,12 +58,16 @@ func TestScriptIsLoadedOnceAndThenCalledBySHA(t *testing.T) {
 }
 
 // denying is a store that refuses the commands with a permission error, as an ACL does.
-func denying(names ...string) *fakeStore {
+func denying(names ...string) *fakeStore { return denyingWith("", names...) }
+
+// denyingWith is [denying] for a server that puts a prefix before the code word of the reply: KVRocks answers
+// "ERR NOPERM ...", which go-redis reads as NOPERM too.
+func denyingWith(prefix string, names ...string) *fakeStore {
 	return &fakeStore{reply: func(args []any) *fakeReply {
 		name, _ := args[0].(string)
 
 		if slices.Contains(names, name) {
-			msg := "NOPERM this user has no permissions to run the '" + name + "' command"
+			msg := prefix + "NOPERM this user has no permissions to run the '" + name + "' command"
 
 			return &fakeReply{err: serverError{msg: msg}}
 		}
@@ -347,6 +351,25 @@ func TestInit(t *testing.T) {
 			assert.True(t, strings.HasPrefix(cmds[len(cmds)-1][0], tt.wantScriptCmd+" "), cmds[len(cmds)-1][0])
 		})
 	}
+}
+
+// A server that puts ERR before the code word of the refusal (KVRocks answers "ERR NOPERM ...") refuses PING for the
+// ACL just the same: Init goes on with the other probes.
+func TestInit_PingRefusedAfterERR(t *testing.T) {
+	t.Parallel()
+
+	store := denyingWith("ERR ", cmdPing)
+	prov := newProvider(t, store, &redissegment.Options{
+		Deployment: redissegment.DeploymentStandalone,
+		MissingKey: redissegment.MissingUnknown,
+		Atomic:     new(false),
+		Segments:   map[string]redissegment.SegmentOptions{segBeta: {}},
+	})
+
+	require.NoError(t, prov.Init(context.Background()))
+	assert.Equal(t, [][]string{{
+		cmdPing, "smismember semaphore:segment:{beta} init-probe", "exists semaphore:segment:{beta}",
+	}}, store.commands())
 }
 
 func TestInitScriptFallbackSharesTheTimeoutOfInit(t *testing.T) {

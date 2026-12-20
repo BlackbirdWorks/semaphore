@@ -404,7 +404,7 @@
             "examples": [
               {
                 "company": "Semaphore",
-                "email": "contact@gofeatureflag.org",
+                "email": "contact@example.com",
                 "firstname": "John",
                 "lastname": "Doe"
               }

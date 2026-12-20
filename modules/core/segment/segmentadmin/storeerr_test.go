@@ -27,6 +27,7 @@ func TestStoreErr(t *testing.T) {
 		wantClass    error
 		wantNotClass error
 		name         string
+		noReply      bool
 	}{
 		{
 			name: "refused command", reply: errReplyNoPerm,
@@ -49,13 +50,22 @@ func TestStoreErr(t *testing.T) {
 			name: "other reply", reply: errReplyOther,
 			wantClass: segmentadmin.ErrStore, wantNotClass: segmentadmin.ErrNoPermission,
 		},
+		{
+			name: "no reply given: no class, whatever the text", reply: errReplyNoPerm, noReply: true,
+			wantClass: segmentadmin.ErrStore, wantNotClass: segmentadmin.ErrNoPermission,
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			err := segmentadmin.StoreErr("EVAL", tt.reply)
+			reply := tt.reply.Error()
+			if tt.noReply {
+				reply = ""
+			}
+
+			err := segmentadmin.StoreErr("EVAL", tt.reply, reply)
 
 			require.ErrorIs(t, err, segmentadmin.ErrStore)
 			require.ErrorIs(t, err, tt.wantClass)

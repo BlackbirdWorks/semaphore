@@ -28,7 +28,7 @@ type deniedMeta struct {
 func (d *deniedMeta) WriteMeta(context.Context, *store.Lease, string, *store.MetaWrite) (int64, error) {
 	d.writes++
 
-	return 0, fmt.Errorf("write meta: %w", segmentadmin.StoreErr("EVAL", errNoPerm))
+	return 0, fmt.Errorf("write meta: %w", segmentadmin.StoreErr("EVAL", errNoPerm, errNoPerm.Error()))
 }
 
 // TestWriter_noPermission: an ACL refusal has its own class and is not tried again: one write of the metadata.

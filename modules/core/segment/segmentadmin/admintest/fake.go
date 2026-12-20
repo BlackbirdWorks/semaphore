@@ -928,7 +928,7 @@ func (f *Fake) enter(ctx context.Context, command, key string) error {
 	f.seen[command]++
 
 	if f.readOnly && !answersReadOnly(command) {
-		return fmt.Errorf("fake store: %w", segmentadmin.StoreErr(command, errReadOnlyReply))
+		return fmt.Errorf("fake store: %w", segmentadmin.StoreErr(command, errReadOnlyReply, readOnlyReply))
 	}
 
 	if from := f.failFrom[command]; from > 0 && f.seen[command] >= from {
