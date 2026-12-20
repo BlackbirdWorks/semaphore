@@ -55,6 +55,73 @@ const (
 	segFlags   = "semaphore:segment:flags:"
 )
 
+const (
+	segRows   = "semaphore:segment:{rows}"
+	rowsLock  = segRows + ":import:lock"
+	rowsLast  = segRows + ":import:last"
+	rowsDone  = segRows + ":import:committed"
+	rowsTheir = memberTheirs
+)
+
+const (
+	sdkEdit  = "edit"
+	sdkFlags = "flags"
+	sdkSwap  = "lookup"
+)
+
+const lookupTimeout = 5 * time.Second
+
+var errBadRepair = errors.New("the damaged version was not repaired")
+
+var errNoInfoField = errors.New("the INFO reply has no such field")
+
+// firstError keeps the first error that a goroutine meets, for the test goroutine to assert.
+type firstError struct {
+	err error
+	mu  sync.Mutex
+}
+
+// backend is a store that the write side and the relay provider both reach, in the way that the relay does: a
+// provider of the kind of the client, behind the resolver with the normalization of the segment.
+type backend struct {
+	store    segmentadmin.Store
+	relay    segment.Provider
+	provider *resolver.Resolver
+	info     func(ctx context.Context, field string) (int64, error)
+	// admin runs a command (ACL SETUSER ...) on every node of the store.
+	admin func(ctx context.Context, args ...string) error
+	// sdk is the store of the SDK writer over the same client library, on a cluster too.
+	sdk segments.Store
+	// seed and unseed put test data in a set through the client, as the store has no such write.
+	seed   admintest.SeedFunc
+	unseed admintest.UnseedFunc
+	// cluster is true for a cluster: the one path that needs a single node (the damaged version) does not run.
+	cluster bool
+}
+
+// credentials is the user that a backend connects as. Nil means the default user.
+type credentials struct {
+	user string
+	pass string
+}
+
+type backendMaker struct {
+	start func(tb testing.TB) *segmenttest.Server
+	build func(tb testing.TB, srv *segmenttest.Server, segs map[string]string, as *credentials) *backend
+	name  string
+}
+
+// idSource is an input of n ids, "<prefix>-<i>" one for each line, that calls onLine after each line it has produced.
+type idSource struct {
+	onLine func(line int)
+	prefix string
+	rest   []byte
+	n      int
+	i      int
+	mu     sync.Mutex
+	ended  bool
+}
+
 func e2eSegments() map[string]string {
 	return map[string]string{
 		"rows":  segRows,
@@ -71,12 +138,6 @@ func e2eTarget(key string, layout redissegment.Layout) *segmentadmin.Target {
 	return &segmentadmin.Target{
 		Key: key, Layout: layout, VersionKey: versionKeyOf(key), Normalize: resolver.NormalizeTrimLower,
 	}
-}
-
-// firstError keeps the first error that a goroutine meets, for the test goroutine to assert.
-type firstError struct {
-	err error
-	mu  sync.Mutex
 }
 
 func (f *firstError) set(err error) {
@@ -483,14 +544,6 @@ func e2eGlob(t *testing.T, back *backend) {
 	}
 }
 
-const (
-	segRows   = "semaphore:segment:{rows}"
-	rowsLock  = segRows + ":import:lock"
-	rowsLast  = segRows + ":import:last"
-	rowsDone  = segRows + ":import:committed"
-	rowsTheir = memberTheirs
-)
-
 // importRows imports size rows with a batch of one and the token of the protocol; onLine runs for each line read.
 func importRows(
 	t *testing.T, admin segmentadmin.Store, target *segmentadmin.Target, onLine func(line int), size int,
@@ -706,12 +759,6 @@ func writerPassword(t *testing.T) string {
 	return string(raw)
 }
 
-const (
-	sdkEdit  = "edit"
-	sdkFlags = "flags"
-	sdkSwap  = "lookup"
-)
-
 // sdkDefinitions are the segments of the SDK paths: a snapshot set with a version key, a lookup set with one, and a
 // lookup segment of the keys layout.
 func sdkDefinitions() []segments.Definition {
@@ -843,8 +890,6 @@ func damagedVersionPath(ctx context.Context, back *backend, target *segmentadmin
 
 	return nil
 }
-
-var errBadRepair = errors.New("the damaged version was not repaired")
 
 // markUnderLock sets a pending mark under the token of a lock that the caller holds, as the import of the CLI does.
 func markUnderLock(
@@ -1182,38 +1227,6 @@ func e2eContract(t *testing.T, back *backend) {
 	require.NoError(t, err)
 }
 
-const lookupTimeout = 5 * time.Second
-
-// backend is a store that the write side and the relay provider both reach, in the way that the relay does: a
-// provider of the kind of the client, behind the resolver with the normalization of the segment.
-type backend struct {
-	store    segmentadmin.Store
-	relay    segment.Provider
-	provider *resolver.Resolver
-	info     func(ctx context.Context, field string) (int64, error)
-	// admin runs a command (ACL SETUSER ...) on every node of the store.
-	admin func(ctx context.Context, args ...string) error
-	// sdk is the store of the SDK writer over the same client library, on a cluster too.
-	sdk segments.Store
-	// seed and unseed put test data in a set through the client, as the store has no such write.
-	seed   admintest.SeedFunc
-	unseed admintest.UnseedFunc
-	// cluster is true for a cluster: the one path that needs a single node (the damaged version) does not run.
-	cluster bool
-}
-
-// credentials is the user that a backend connects as. Nil means the default user.
-type credentials struct {
-	user string
-	pass string
-}
-
-type backendMaker struct {
-	start func(tb testing.TB) *segmenttest.Server
-	build func(tb testing.TB, srv *segmenttest.Server, segs map[string]string, as *credentials) *backend
-	name  string
-}
-
 // providerSegments is the options of the segments in the provider of each client library. A key that ends with a
 // colon is a prefix of member keys.
 func providerSegments(
@@ -1518,17 +1531,6 @@ func splitLines(text string) []string {
 	return append(out, text[start:])
 }
 
-// idSource is an input of n ids, "<prefix>-<i>" one for each line, that calls onLine after each line it has produced.
-type idSource struct {
-	onLine func(line int)
-	prefix string
-	rest   []byte
-	n      int
-	i      int
-	mu     sync.Mutex
-	ended  bool
-}
-
 func (s *idSource) Read(buf []byte) (int, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -1600,8 +1602,6 @@ func states(ctx context.Context, prov segment.Provider, name string, ids ...stri
 
 	return out, nil
 }
-
-var errNoInfoField = errors.New("the INFO reply has no such field")
 
 func stringsReader(text string) io.Reader { return strings.NewReader(text) }
 

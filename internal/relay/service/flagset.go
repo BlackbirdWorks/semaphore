@@ -13,6 +13,27 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/spanattr"
 )
 
+// The results of the poll that a refresh reports.
+const (
+	// PollUpdated: the poll found changes.
+	PollUpdated = "updated"
+	// PollNotModified: the poll found nothing new.
+	PollNotModified = "not_modified"
+	// PollError: the poll failed; the previous generation stays.
+	PollError = "error"
+)
+
+// ErrFlagSetNotFound is what an error of [FlagSetResolver.FlagSet] wraps (errors.Is) when no flag set is linked to the
+// key: it is unknown, or a reload removed it.
+var ErrFlagSetNotFound = errors.New("flagset not found for API key")
+
+// ErrAdminKey is what an error of [FlagSetResolver.FlagSet] wraps (errors.Is) when the key is an admin key: it
+// authenticates, and it is linked to no flag set.
+var ErrAdminKey = errors.New("the key is an admin key")
+
+// ErrNotPolling is the error of [Refresher.Refresh] when the relay does not poll (not started, or stopped).
+var ErrNotPolling = errors.New("the relay is not polling its flag sources")
+
 // FlagSet is what the HTTP handlers use of one flag set: the evaluation, the flag configuration, the collection of
 // events and the refresh. The config v2 core satisfies it (corehttp.Adapter). The evaluations take the context of the
 // request: the lookups of the dynamic segments end with it.
@@ -64,23 +85,7 @@ type PublicScope interface {
 	DropNotPublic(count int)
 }
 
-// ErrFlagSetNotFound is what an error of [FlagSetResolver.FlagSet] wraps (errors.Is) when no flag set is linked to the
-// key: it is unknown, or a reload removed it.
-var ErrFlagSetNotFound = errors.New("flagset not found for API key")
-
-// ErrAdminKey is what an error of [FlagSetResolver.FlagSet] wraps (errors.Is) when the key is an admin key: it
-// authenticates, and it is linked to no flag set.
-var ErrAdminKey = errors.New("the key is an admin key")
-
 type adminKeyError struct{ msg string }
-
-func (e *adminKeyError) Error() string { return e.msg }
-
-func (*adminKeyError) Unwrap() error { return ErrAdminKey }
-
-// NewAdminKeyError returns the error of a resolver for an admin key, with the message of the answer: it wraps
-// [ErrAdminKey].
-func NewAdminKeyError(msg string) error { return &adminKeyError{msg: msg} }
 
 // FlagSetResolver finds the flag set of an API key. It is the seam of the HTTP layer: the config v2 core implements
 // it, the tests of the handlers implement it on engine clients.
@@ -131,12 +136,6 @@ type ConfigVersioned interface {
 // UnorderedConfig is the default of [ConfigVersioned.ConfigSnapshot] for a flag set that does not know the order of its
 // configurations: the streams then announce every change.
 type UnorderedConfig struct{}
-
-// ConfigSnapshot is zero: unknown.
-func (UnorderedConfig) ConfigSnapshot() uint64 { return 0 }
-
-// ConfigStamp is empty: no step is known.
-func (UnorderedConfig) ConfigStamp() string { return "" }
 
 // EventAcceptor is a [FlagSet] that tells whether it accepted an event (feature or tracking): its queue to the
 // exporters is bounded
@@ -288,16 +287,6 @@ type RefreshOutcome struct {
 	Applied           bool
 }
 
-// The results of the poll that a refresh reports.
-const (
-	// PollUpdated: the poll found changes.
-	PollUpdated = "updated"
-	// PollNotModified: the poll found nothing new.
-	PollNotModified = "not_modified"
-	// PollError: the poll failed; the previous generation stays.
-	PollError = "error"
-)
-
 // Refresher is a [FlagSetResolver] that polls its flag sources on request, through the poll of the schedule: calls
 // that arrive together share one poll, and ctx bounds the wait for it.
 type Refresher interface {
@@ -316,12 +305,23 @@ type RefreshScoped interface {
 	RefreshName() string
 }
 
-// ErrNotPolling is the error of [Refresher.Refresh] when the relay does not poll (not started, or stopped).
-var ErrNotPolling = errors.New("the relay is not polling its flag sources")
-
 // RefreshUnsupported is a [FlagSetResolver] whose flag sets can not be refreshed on request: the refresh endpoint
 // answers 501 with the reason.
 type RefreshUnsupported interface {
 	// RefreshUnsupported is the reason, sent to the client.
 	RefreshUnsupported() string
 }
+
+func (e *adminKeyError) Error() string { return e.msg }
+
+func (*adminKeyError) Unwrap() error { return ErrAdminKey }
+
+// NewAdminKeyError returns the error of a resolver for an admin key, with the message of the answer: it wraps
+// [ErrAdminKey].
+func NewAdminKeyError(msg string) error { return &adminKeyError{msg: msg} }
+
+// ConfigSnapshot is zero: unknown.
+func (UnorderedConfig) ConfigSnapshot() uint64 { return 0 }
+
+// ConfigStamp is empty: no step is known.
+func (UnorderedConfig) ConfigStamp() string { return "" }

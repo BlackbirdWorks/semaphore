@@ -22,6 +22,22 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
+// testHostname is the machine name that the notifiers under test are given.
+const testHostname = "test-host"
+
+var errTeamsDown = errors.New("teams is down")
+
+type mockRoundTripper struct {
+	response    *http.Response
+	requestBody string
+}
+
+// otherFlag is a [flagdef.Flag] that DescribeChanges cannot describe.
+type otherFlag struct{ flagdef.Flag }
+
+// failingRoundTripper fails every request.
+type failingRoundTripper struct{}
+
 func TestNotifier_Notify(t *testing.T) {
 	t.Parallel()
 
@@ -222,11 +238,6 @@ func newMockRoundTripper(status int) *mockRoundTripper {
 	}
 }
 
-type mockRoundTripper struct {
-	response    *http.Response
-	requestBody string
-}
-
 func (rt *mockRoundTripper) RoundTrip(req *http.Request) (*http.Response, error) {
 	body, err := io.ReadAll(req.Body)
 	if err != nil {
@@ -239,16 +250,8 @@ func (rt *mockRoundTripper) RoundTrip(req *http.Request) (*http.Response, error)
 	return rt.response, nil
 }
 
-// otherFlag is a [flagdef.Flag] that DescribeChanges cannot describe.
-type otherFlag struct{ flagdef.Flag }
-
 // Internal says that the flag has no internal flag inside.
 func (otherFlag) Internal() *flagdef.InternalFlag { return nil }
-
-// failingRoundTripper fails every request.
-type failingRoundTripper struct{}
-
-var errTeamsDown = errors.New("teams is down")
 
 func (failingRoundTripper) RoundTrip(*http.Request) (*http.Response, error) { return nil, errTeamsDown }
 
@@ -273,6 +276,3 @@ func TestNotifier_Notify_NoSecretPathInErrors(t *testing.T) {
 	assert.Contains(t, err.Error(), "https://hooks.webhook.office.com")
 	assert.NotContains(t, err.Error(), "/workflows")
 }
-
-// testHostname is the machine name that the notifiers under test are given.
-const testHostname = "test-host"

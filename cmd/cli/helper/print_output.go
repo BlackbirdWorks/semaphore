@@ -11,9 +11,6 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
-// Level is the severity of a line of command output.
-type Level = string
-
 const (
 	// WarnLevel is the severity of a warning line of command output.
 	WarnLevel Level = "WARNING"
@@ -28,6 +25,9 @@ const (
 	DefaultLevel Level = "DEFAULT"
 )
 
+// Level is the severity of a line of command output.
+type Level = string
+
 // OutputLine is a line of command output with its severity.
 type OutputLine struct {
 	Text  string
@@ -37,6 +37,12 @@ type OutputLine struct {
 // Output collects the lines printed by a command.
 type Output struct {
 	Lines []OutputLine
+}
+
+// PrefixPrinter writes error lines with the label of [ErrorLevel] to its writer.
+type PrefixPrinter struct {
+	writer io.Writer
+	color  bool
 }
 
 // Add appends a line with the given level to the output and returns it.
@@ -73,12 +79,6 @@ func (o *Output) PrintLines(stdout, stderr io.Writer) error {
 // carries results only.
 func FatalPrinter(stderr io.Writer) *PrefixPrinter {
 	return &PrefixPrinter{writer: stderr, color: ColorEnabled(os.Getenv)}
-}
-
-// PrefixPrinter writes error lines with the label of [ErrorLevel] to its writer.
-type PrefixPrinter struct {
-	writer io.Writer
-	color  bool
 }
 
 // Printf formats like [fmt.Sprintf] and writes the result as an [ErrorLevel] line. A trailing newline of the text

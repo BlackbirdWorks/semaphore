@@ -46,6 +46,9 @@ connections:
 	sourceKey   = liveKey + ":import:source"
 )
 
+// errCut is the failure of a read that was cut.
+var errCut = errors.New("the read was cut")
+
 // fakeS3 is an in-memory bucket behind the S3 client interface of the source.
 type fakeS3 struct {
 	objs  map[string][]byte
@@ -54,6 +57,9 @@ type fakeS3 struct {
 	calls []string
 	mu    sync.Mutex
 }
+
+// cutReader fails every read with errCut: what follows the data of a body that breaks.
+type cutReader struct{}
 
 func newFakeS3() *fakeS3 {
 	return &fakeS3{objs: map[string][]byte{}, gzip: map[string]bool{}, cut: map[string]bool{}}
@@ -137,12 +143,6 @@ func (f *fakeS3) ListObjectsV2(
 
 	return out, nil
 }
-
-// errCut is the failure of a read that was cut.
-var errCut = errors.New("the read was cut")
-
-// cutReader fails every read with errCut: what follows the data of a body that breaks.
-type cutReader struct{}
 
 func (cutReader) Read([]byte) (int, error) { return 0, errCut }
 

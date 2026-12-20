@@ -32,6 +32,8 @@ const (
 	msgReadyAt     = "exists; reads only the documents changed"
 )
 
+const wantTwoFlags = `{"a":{},"b":{}}`
+
 // stamped is a flag document with its update time, in UTC milliseconds.
 func stamped(id int, name string, ms int64) bson.D {
 	return flagDoc(id, name, bson.E{Key: fieldUpdatedAt, Value: bson.DateTime(ms)})
@@ -154,8 +156,6 @@ func TestMongoStore_Get_UpdatedAt(t *testing.T) {
 	assert.True(t, stats.StoreNowSupplied)
 	assert.Equal(t, 1, strings.Count(out.String(), msgReadyAt))
 }
-
-const wantTwoFlags = `{"a":{},"b":{}}`
 
 func TestMongoStore_Get_Changes(t *testing.T) {
 	t.Parallel()

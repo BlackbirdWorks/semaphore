@@ -18,17 +18,17 @@ import (
 
 const goffKey = "goff/flags.json"
 
+const (
+	flagOne = `{"variations":{"on":true,"off":false},"defaultRule":{"variation":"on"}}`
+	flagTwo = `{"variations":{"a":1,"b":2},"defaultRule":{"variation":"b"}}`
+)
+
 // goffFile is the setting of the layout of GO Feature Flag under the prefix prefixGOFF.
 func goffFile(prefix string) func(*redisstore.Config) {
 	return func(cfg *redisstore.Config) {
 		cfg.FlagFiles = []redisstore.FlagFile{{Key: goffKey, Prefix: prefix}}
 	}
 }
-
-const (
-	flagOne = `{"variations":{"on":true,"off":false},"defaultRule":{"variation":"on"}}`
-	flagTwo = `{"variations":{"a":1,"b":2},"defaultRule":{"variation":"b"}}`
-)
 
 // The keys under the prefix are the flags of one JSON object, sorted by name, each value as it is stored (white space
 // aside), with the name that the key has once the prefix is cut.

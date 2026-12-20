@@ -22,6 +22,9 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 )
 
+// maxReplyText is the most of the answer of the webhook that an error carries.
+const maxReplyText = 512
+
 var (
 	errErrorWhileCallingThe = errors.New("error while calling the webhook, HTTP Code")
 )
@@ -163,9 +166,6 @@ func (f *Exporter) Export(
 func (*Exporter) IsBulk() bool {
 	return true
 }
-
-// maxReplyText is the most of the answer of the webhook that an error carries.
-const maxReplyText = 512
 
 // replyText is the first bytes of the answer of the remote as one line: a control character and a run of spaces
 // become one space.

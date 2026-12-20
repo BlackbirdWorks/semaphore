@@ -7,6 +7,12 @@ import (
 // nowDay is the day of the month of [now]: the first argument of [day] counts days like it.
 const nowDay = 16
 
+// flagCheckout is a flag key of the tests.
+const (
+	flagCheckout = "checkout"
+	realGhost    = "ghost"
+)
+
 // now is the one instant of these tests: the clock of the fake server and of the real one, the clock of the exporter
 // and of the reader. It lies far in the future so that a real server does not drop a bucket that expires on it.
 func now() time.Time { return time.Date(2099, 6, nowDay, 12, 0, 0, 0, time.UTC) }
@@ -15,9 +21,3 @@ func now() time.Time { return time.Date(2099, 6, nowDay, 12, 0, 0, 0, time.UTC) 
 func day(d, hour int) time.Time {
 	return now().Truncate(24 * time.Hour).Add(time.Duration(d-nowDay)*24*time.Hour + time.Duration(hour)*time.Hour)
 }
-
-// flagCheckout is a flag key of the tests.
-const (
-	flagCheckout = "checkout"
-	realGhost    = "ghost"
-)

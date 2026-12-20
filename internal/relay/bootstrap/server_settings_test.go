@@ -27,6 +27,20 @@ const evaluationBodyRefused = "server.evaluation.maxBodySize (line 7): " +
 const opsListeners = "server:\n  listeners:\n    - {name: api, address: \":1031\"}\n" +
 	"    - {name: ops, address: \":1032\", role: ops}\n"
 
+// A cache directory flag that is given empty means "no cache directory" and wins over the variable and the file; a
+// flag that is not given leaves them in charge.
+const fromEnvDir = "/from-env"
+
+const enrichmentPath = "evaluation.contextEnrichment"
+
+const (
+	accelPlane = "version: 2\nconnections:\n" +
+		"  s3c: {type: s3, region: r, bucket: b}\n" +
+		"  events: {type: sqs, region: r, queueUrl: \"https://sqs.r.amazonaws.com/1/flagset-events\"}\n" +
+		"  noqueue: {type: sqs, region: r}\n  disk: {type: file, path: /srv/control}\n"
+	acceleratorPath = "flagSets.eventAccelerator"
+)
+
 // serverSettingsRow is one row of the tables of TestServerSettings and TestServerSettings_Streams.
 type serverSettingsRow struct {
 	wantEvents     *bootstrap.EventLimit
@@ -441,10 +455,6 @@ func TestAddressPortRuleOfBrokersAndOTLPEndpoint(t *testing.T) {
 	}
 }
 
-// A cache directory flag that is given empty means "no cache directory" and wins over the variable and the file; a
-// flag that is not given leaves them in charge.
-const fromEnvDir = "/from-env"
-
 func TestCacheDirFlagGivenEmpty(t *testing.T) {
 	t.Parallel()
 
@@ -498,8 +508,6 @@ func TestStateDirIsAnUnknownKey(t *testing.T) {
 	require.ErrorIs(t, err, bootstrap.ErrUnknownKey)
 	assert.Contains(t, err.Error(), "flagSets.stateDir")
 }
-
-const enrichmentPath = "evaluation.contextEnrichment"
 
 func enrichmentDoc(body string) string {
 	return "version: 2\nevaluation:\n  contextEnrichment:\n" + body
@@ -609,14 +617,6 @@ func TestContextEnrichmentRejections(t *testing.T) {
 		})
 	}
 }
-
-const (
-	accelPlane = "version: 2\nconnections:\n" +
-		"  s3c: {type: s3, region: r, bucket: b}\n" +
-		"  events: {type: sqs, region: r, queueUrl: \"https://sqs.r.amazonaws.com/1/flagset-events\"}\n" +
-		"  noqueue: {type: sqs, region: r}\n  disk: {type: file, path: /srv/control}\n"
-	acceleratorPath = "flagSets.eventAccelerator"
-)
 
 func accelDoc(conn, accelerator string) string {
 	return accelPlane + "flagSets:\n  sources:\n    - {connection: " + conn + "}\n" + accelerator

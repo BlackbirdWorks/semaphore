@@ -16,9 +16,6 @@ type Monitoring interface {
 // NoProbes is the default of the method Probes of [Monitoring]: a service that serves no probe endpoint embeds it.
 type NoProbes struct{}
 
-// Probes returns no probe.
-func (NoProbes) Probes() Probes { return Probes{} }
-
 // Probes is the part of a monitoring service that serves the probe endpoints /readyz and /startupz. A service that
 // has none does not serve the endpoints.
 type Probes struct {
@@ -30,6 +27,9 @@ type Probes struct {
 	// makes it answer 503 until the connection is reachable).
 	Live func() (int, model.LiveResponse)
 }
+
+// Probes returns no probe.
+func (NoProbes) Probes() Probes { return Probes{} }
 
 // Served reports whether the service serves the probe endpoints.
 func (p Probes) Served() bool { return p.Ready != nil && p.Started != nil }

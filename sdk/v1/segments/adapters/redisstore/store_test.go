@@ -22,6 +22,9 @@ import (
 
 const keyN = "k:{n}"
 
+// unreachable is an address that no test connects to: the clients are made and never used.
+const unreachable = "127.0.0.1:1"
+
 // clientOf returns a client of the server that the test closes.
 func clientOf(t *testing.T, addr string) *redis.Client {
 	t.Helper()
@@ -95,9 +98,6 @@ func TestNew(t *testing.T) {
 	require.ErrorIs(t, err, redisstore.ErrNilClient)
 	assert.Nil(t, backend)
 }
-
-// unreachable is an address that no test connects to: the clients are made and never used.
-const unreachable = "127.0.0.1:1"
 
 func TestNew_retries(t *testing.T) {
 	t.Parallel()

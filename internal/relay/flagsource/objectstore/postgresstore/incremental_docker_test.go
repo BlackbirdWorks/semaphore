@@ -16,6 +16,13 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
 )
 
+const touchFunction = "semaphore_touch_updated_at"
+
+// separateSQL lets the clock of the server pass 20 ms: it loops on clock_timestamp(), bounded by a counter, so that the
+// update times written before and after differ by more than the overlap of the tests.
+const separateSQL = `DO $$ DECLARE t0 timestamptz := clock_timestamp(); n bigint := 0; BEGIN
+WHILE clock_timestamp() < t0 + interval '20 milliseconds' AND n < 1000000000 LOOP n := n + 1; END LOOP; END $$`
+
 // get reads the file of the key and keeps nothing.
 func fetch(t *testing.T, store *postgresstore.Store, key, etag string) (objectstore.Object, error) {
 	t.Helper()
@@ -35,13 +42,6 @@ func incrementalDDL(name string) []string { return migration(name, touchFunction
 
 // sharedDDL is the migration as the documentation gives it, with the one function that all tables share.
 func sharedDDL(name string) []string { return migration(name, touchFunction) }
-
-const touchFunction = "semaphore_touch_updated_at"
-
-// separateSQL lets the clock of the server pass 20 ms: it loops on clock_timestamp(), bounded by a counter, so that the
-// update times written before and after differ by more than the overlap of the tests.
-const separateSQL = `DO $$ DECLARE t0 timestamptz := clock_timestamp(); n bigint := 0; BEGIN
-WHILE clock_timestamp() < t0 + interval '20 milliseconds' AND n < 1000000000 LOOP n := n + 1; END LOOP; END $$`
 
 func migration(name, function string) []string {
 	return []string{

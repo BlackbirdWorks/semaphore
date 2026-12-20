@@ -37,6 +37,24 @@ const (
 	reservedBytes = "\x01\x02"
 )
 
+const (
+	// SegmentUnknown means the membership could not be determined (store down, timeout, no provider).
+	SegmentUnknown SegmentState = iota
+	// SegmentNotMember means the value is not in the segment.
+	SegmentNotMember
+	// SegmentMember means the value is in the segment.
+	SegmentMember
+)
+
+const (
+	// MatchUnknown means the result depends on a segment term whose membership is unknown.
+	MatchUnknown Match = iota
+	// MatchNo means the rule does not match, whatever the unknown terms are.
+	MatchNo
+	// MatchYes means the rule matches, whatever the unknown terms are.
+	MatchYes
+)
+
 var (
 	// ErrSegmentSyntax is wrapped by the errors of a segment() term that is not valid.
 	ErrSegmentSyntax = errors.New("invalid segment() term")
@@ -57,6 +75,29 @@ type SegmentError struct {
 	Reason string
 	// Offset is the byte offset in the rule of the problem.
 	Offset int
+}
+
+// SegmentState is what is known of the membership of an attribute value in a segment.
+// The zero value is SegmentUnknown, so a new vector reads as "nothing is known".
+type SegmentState uint8
+
+// Match is the three-valued result of a rule with segment terms.
+type Match uint8
+
+// SegmentTerm is a segment term of a rule: the attribute whose value is looked up, in the segment Name.
+// Two equal terms of a rule are one term.
+type SegmentTerm struct {
+	// Name is the segment.
+	Name string
+	// Path is the attribute, one element for each level of a nested attribute ("user.email" is {"user", "email"}).
+	Path []string
+}
+
+// segmentCompiler collects the segment terms of a rule while its parse tree is compiled.
+type segmentCompiler struct {
+	err   error
+	index map[string]int
+	terms []SegmentTerm
 }
 
 // Error implements error.
@@ -83,19 +124,6 @@ func ValidSegmentName(name string) bool {
 	return true
 }
 
-// SegmentState is what is known of the membership of an attribute value in a segment.
-// The zero value is SegmentUnknown, so a new vector reads as "nothing is known".
-type SegmentState uint8
-
-const (
-	// SegmentUnknown means the membership could not be determined (store down, timeout, no provider).
-	SegmentUnknown SegmentState = iota
-	// SegmentNotMember means the value is not in the segment.
-	SegmentNotMember
-	// SegmentMember means the value is in the segment.
-	SegmentMember
-)
-
 // String implements [fmt.Stringer].
 func (s SegmentState) String() string {
 	switch s {
@@ -109,18 +137,6 @@ func (s SegmentState) String() string {
 
 	return "SegmentState(" + strconv.Itoa(int(s)) + ")"
 }
-
-// Match is the three-valued result of a rule with segment terms.
-type Match uint8
-
-const (
-	// MatchUnknown means the result depends on a segment term whose membership is unknown.
-	MatchUnknown Match = iota
-	// MatchNo means the rule does not match, whatever the unknown terms are.
-	MatchNo
-	// MatchYes means the rule matches, whatever the unknown terms are.
-	MatchYes
-)
 
 // String implements [fmt.Stringer].
 func (m Match) String() string {
@@ -170,15 +186,6 @@ func (m Match) Not() Match {
 	}
 
 	return MatchUnknown
-}
-
-// SegmentTerm is a segment term of a rule: the attribute whose value is looked up, in the segment Name.
-// Two equal terms of a rule are one term.
-type SegmentTerm struct {
-	// Name is the segment.
-	Name string
-	// Path is the attribute, one element for each level of a nested attribute ("user.email" is {"user", "email"}).
-	Path []string
 }
 
 // HasSegmentCall reports whether the rule calls segment(), validly or not. It is the test that the evaluator
@@ -363,13 +370,6 @@ func appendMarkerLiteral(out []byte, name string, n int) []byte {
 	}
 
 	return append(out, '"')
-}
-
-// segmentCompiler collects the segment terms of a rule while its parse tree is compiled.
-type segmentCompiler struct {
-	err   error
-	index map[string]int
-	terms []SegmentTerm
 }
 
 // termFor returns the index of the term of the attribute path in the segment name.

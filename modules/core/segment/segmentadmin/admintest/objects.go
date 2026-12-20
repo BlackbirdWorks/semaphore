@@ -18,6 +18,8 @@ import (
 // ErrReadFailed is the failure that an [Objects] body gives after the bytes that [Objects.BreakAfter] allows.
 var ErrReadFailed = errors.New("the connection broke")
 
+var _ segmentadmin.ObjectAPI = (*Objects)(nil)
+
 type object struct {
 	data   []byte
 	gzip   bool
@@ -36,7 +38,7 @@ type Objects struct {
 	headFails int
 }
 
-var _ segmentadmin.ObjectAPI = (*Objects)(nil)
+type errReader struct{}
 
 // NewObjects returns an empty bucket whose listing pages hold pageSize objects (3 when zero).
 func NewObjects(pageSize int) *Objects {
@@ -222,7 +224,5 @@ func (o *Objects) fail() error {
 
 	return nil
 }
-
-type errReader struct{}
 
 func (errReader) Read([]byte) (int, error) { return 0, ErrReadFailed }

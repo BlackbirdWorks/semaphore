@@ -28,6 +28,18 @@ const (
 	redacted    = "[REDACTED]"
 )
 
+const (
+	redactURL    = "https://hook.example/CANARY-URL-0001"
+	redactHeader = "CANARY-HEADER-0003"
+	redactUser   = "svc-user"
+)
+
+var errRemote = errors.New("remote refused")
+
+// echoExporter fails with an error that carries the text it was built with, like an HTTP client that names the
+// URL it called.
+type echoExporter struct{ err error }
+
 // jsonEscaped encodes a string as JSON, with or without the escaping of HTML characters, and returns it without its
 // quotes.
 func jsonEscaped(value string, escapeHTML bool) string {
@@ -44,17 +56,11 @@ func jsonEscaped(value string, escapeHTML bool) string {
 	return strings.TrimSuffix(string(out), `"`)[1:]
 }
 
-// echoExporter fails with an error that carries the text it was built with, like an HTTP client that names the
-// URL it called.
-type echoExporter struct{ err error }
-
 func (echoExporter) IsBulk() bool { return true }
 
 func (e echoExporter) Export(context.Context, []exporter.ExportableEvent) error {
 	return e.err
 }
-
-var errRemote = errors.New("remote refused")
 
 // The message of an error of an exporter hides a secret in each form it can take, and the cause stays reachable. A
 // secret shorter than eight characters is not looked for, and of two secrets where one contains the other the longer
@@ -217,12 +223,6 @@ func TestSeal(t *testing.T) {
 	assert.Equal(t, redacted, sealed.GoString())
 	assert.Equal(t, redacted, sealed.LogValue().String())
 }
-
-const (
-	redactURL    = "https://hook.example/CANARY-URL-0001"
-	redactHeader = "CANARY-HEADER-0003"
-	redactUser   = "svc-user"
-)
 
 // An error that a failing exporter returns is scrubbed before the engine manager logs it: no record of the logger has
 // a secret of the definition, in the forms it can take (raw, in a Basic header as a user and password pair), and the

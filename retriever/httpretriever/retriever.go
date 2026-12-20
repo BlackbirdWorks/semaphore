@@ -23,6 +23,8 @@ var (
 	errFailedToParseCA            = errors.New("failed to parse CA certificate")
 )
 
+var _ retriever.InitializableRetriever = (*Retriever)(nil)
+
 // Retriever is a configuration struct for an HTTP endpoint retriever.
 type Retriever struct {
 	httpClient httpclient.HTTPClient
@@ -88,8 +90,6 @@ func (r *Retriever) Init(_ context.Context, _ *string) error {
 
 	return nil
 }
-
-var _ retriever.InitializableRetriever = (*Retriever)(nil)
 
 // Shutdown gracefully shutdown the retriever and set the status as not ready.
 func (r *Retriever) Shutdown(_ context.Context) error {

@@ -26,6 +26,36 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
+// builtStores are the stores of the connections of a file: the object store and the lister of each kind that can list,
+// and the ConfigMap stores whose watch is on, all by connection name.
+type builtStores struct {
+	stores  map[string]objectstore.ObjectStore
+	listers map[string]objectstore.Lister
+	watched map[string]*configmapstore.Store
+	// configMaps are all the ConfigMap stores, whether their watch is on or not.
+	configMaps map[string]*configmapstore.Store
+	// mongos are all the MongoDB stores, whether their watch is on or not; mongoWatched the ones whose watch is on.
+	mongos       map[string]*mongostore.Store
+	mongoWatched map[string]*mongostore.Store
+	// incremental are the stores that read only what changed, by connection name.
+	incremental map[string]incrementalStore
+	// checks are the startup checks of the connections that have one, in name order.
+	checks []connectcheck.Target
+}
+
+// storeSetting is what the build of the store of a connection takes from the relay, and where it puts the store.
+type storeSetting struct {
+	factory   *connection.Factory
+	providers tracing.Providers
+	now       func() time.Time
+	trip      http.RoundTripper
+	mongoDial func(context.Context, string, string) (net.Conn, error)
+	// getenv is the environment of the relay for the stores that read it; nil is the variables of the process
+	getenv func(string) string
+	built  *builtStores
+	opts   bootstrap.LoadOptions
+}
+
 // registerConnections loads the AWS backed connections into the factory, in name order. A file connection is no
 // client and is skipped.
 func registerConnections(factory *connection.Factory, cfg *bootstrap.Config, opts bootstrap.LoadOptions) error {
@@ -48,23 +78,6 @@ func registerConnections(factory *connection.Factory, cfg *bootstrap.Config, opt
 	}
 
 	return nil
-}
-
-// builtStores are the stores of the connections of a file: the object store and the lister of each kind that can list,
-// and the ConfigMap stores whose watch is on, all by connection name.
-type builtStores struct {
-	stores  map[string]objectstore.ObjectStore
-	listers map[string]objectstore.Lister
-	watched map[string]*configmapstore.Store
-	// configMaps are all the ConfigMap stores, whether their watch is on or not.
-	configMaps map[string]*configmapstore.Store
-	// mongos are all the MongoDB stores, whether their watch is on or not; mongoWatched the ones whose watch is on.
-	mongos       map[string]*mongostore.Store
-	mongoWatched map[string]*mongostore.Store
-	// incremental are the stores that read only what changed, by connection name.
-	incremental map[string]incrementalStore
-	// checks are the startup checks of the connections that have one, in name order.
-	checks []connectcheck.Target
 }
 
 // objectStores builds the store of every connection that can hold objects: the S3, file, http, github, gitlab,
@@ -149,19 +162,6 @@ func objectStores(
 	}
 
 	return built, nil
-}
-
-// storeSetting is what the build of the store of a connection takes from the relay, and where it puts the store.
-type storeSetting struct {
-	factory   *connection.Factory
-	providers tracing.Providers
-	now       func() time.Time
-	trip      http.RoundTripper
-	mongoDial func(context.Context, string, string) (net.Conn, error)
-	// getenv is the environment of the relay for the stores that read it; nil is the variables of the process
-	getenv func(string) string
-	built  *builtStores
-	opts   bootstrap.LoadOptions
 }
 
 // addCloudStore builds the store of a github, gitlab, bitbucket, googleStorage, azureBlobStorage, kubernetesConfigMap,

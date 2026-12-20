@@ -19,6 +19,9 @@ import (
 // benchFlagKey is the key of the flag of the events that the tests and benchmarks of the exporters make.
 const benchFlagKey = "flag"
 
+// resetEvery is the number of adds after which BenchmarkEventStoreAdd releases the events.
+const resetEvery = 1_000_000
+
 func benchEvent() *exporter.FeatureEvent {
 	return exporter.NewFeatureEvent(&exporter.FeatureEventParams{
 		Context:   ffcontext.NewEvaluationContext("user-1"),
@@ -31,9 +34,6 @@ func benchEvent() *exporter.FeatureEvent {
 		Metadata:  nil,
 	})
 }
-
-// resetEvery is the number of adds after which BenchmarkEventStoreAdd releases the events.
-const resetEvery = 1_000_000
 
 // resetStore consumes and releases every event of the store, so that the benchmark memory stays
 // bounded whatever b.N is. It is cheap compared to the resetEvery adds it amortizes over.

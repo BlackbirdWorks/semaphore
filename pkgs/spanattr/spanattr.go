@@ -38,6 +38,44 @@ var (
 	ErrInvalidKey = errors.New("empty metadata key")
 )
 
+// Refusals are the header names that the operator refuses besides the built-in ones. The zero value and nil refuse
+// nothing more. It is read only after it is made.
+type Refusals struct {
+	names map[string]struct{}
+}
+
+// AttributeLists are the entries that an operator chose.
+type AttributeLists struct {
+	// RequestHeaders are the names of request headers: each goes on the span as http.request.header.<lowercase name>
+	// with the values of the header.
+	RequestHeaders []string `json:"requestHeaders,omitempty" yaml:"requestHeaders,omitempty"`
+	// FlagMetadata are keys of the metadata of the evaluated flag: each goes on the span as
+	// flagEvaluation.metadata.<key> when its value is a string, boolean or number.
+	FlagMetadata []string `json:"flagMetadata,omitempty" yaml:"flagMetadata,omitempty"`
+}
+
+// Span is what this package needs of a span.
+type Span interface {
+	SetAttributes(kv ...attribute.KeyValue)
+}
+
+type header struct {
+	// canonical is the key of the header in a [http.Header].
+	canonical string
+	attr      attribute.Key
+}
+
+type metaKey struct {
+	key  string
+	attr attribute.Key
+}
+
+// Set is the resolved lists: what the request path looks up. It is built once and never changed.
+type Set struct {
+	headers []header
+	keys    []metaKey
+}
+
 // isCredentialHeader reports whether the lower case name is a header that never goes on a span: a header whose value
 // is a credential (a password, a token, a session, a signed identity). The operator adds more names with
 // [NewRefusals]. The names, sorted:
@@ -70,12 +108,6 @@ func isCredentialHeader(lower string) bool {
 	default:
 		return false
 	}
-}
-
-// Refusals are the header names that the operator refuses besides the built-in ones. The zero value and nil refuse
-// nothing more. It is read only after it is made.
-type Refusals struct {
-	names map[string]struct{}
 }
 
 // NewRefusals makes the refusals of the names (any case). It returns nil when there is no name.
@@ -115,16 +147,6 @@ func (r *Refusals) CheckHeader(name string) error {
 	}
 
 	return nil
-}
-
-// AttributeLists are the entries that an operator chose.
-type AttributeLists struct {
-	// RequestHeaders are the names of request headers: each goes on the span as http.request.header.<lowercase name>
-	// with the values of the header.
-	RequestHeaders []string `json:"requestHeaders,omitempty" yaml:"requestHeaders,omitempty"`
-	// FlagMetadata are keys of the metadata of the evaluated flag: each goes on the span as
-	// flagEvaluation.metadata.<key> when its value is a string, boolean or number.
-	FlagMetadata []string `json:"flagMetadata,omitempty" yaml:"flagMetadata,omitempty"`
 }
 
 // Keys are the keys of the spanAttributes block of a flag, as the flag file writes them: the one list, read from the
@@ -225,28 +247,6 @@ func (l *AttributeLists) CheckWith(refusals *Refusals) error {
 // IsEmpty reports whether the lists name nothing.
 func (l *AttributeLists) IsEmpty() bool {
 	return l == nil || len(l.RequestHeaders) == 0 && len(l.FlagMetadata) == 0
-}
-
-// Span is what this package needs of a span.
-type Span interface {
-	SetAttributes(kv ...attribute.KeyValue)
-}
-
-type header struct {
-	// canonical is the key of the header in a [http.Header].
-	canonical string
-	attr      attribute.Key
-}
-
-type metaKey struct {
-	key  string
-	attr attribute.Key
-}
-
-// Set is the resolved lists: what the request path looks up. It is built once and never changed.
-type Set struct {
-	headers []header
-	keys    []metaKey
 }
 
 // Resolve merges the lists of the bootstrap and the ones of a flag (either may be nil): the entries of both, the

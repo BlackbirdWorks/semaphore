@@ -37,14 +37,6 @@ type Writer struct {
 	mu      sync.Mutex
 }
 
-// New returns a writer that hands what the runtime serves to save, once the engine stored the content. taken tells the
-// revision the engine took last.
-func New(save func(cachestate.Persist), taken func() uint64) *Writer {
-	return &Writer{
-		save: save, taken: taken, pending: map[uint64]cachestate.Persist{}, held: map[string]content{},
-	}
-}
-
 // appliedRound is a round that stored content: its revision and what the runtime holds per object.
 type appliedRound struct {
 	objects  map[string]*flagruntime.ObjectStatus
@@ -66,6 +58,23 @@ type Stats struct {
 	// Indexed counts the objects of the snapshots that the writer visited to find the bytes of the content the runtime
 	// holds. A write costs about one visit per object of its document.
 	Indexed uint64 `json:"indexed"`
+}
+
+// finder looks the bytes of a kind and checksum up: in the snapshot being written, in what was written last, and
+// only when both miss in the other snapshots that wait (indexed once, on the first miss).
+type finder struct {
+	p      *Writer
+	own    map[string]content
+	others map[string]content
+	built  bool
+}
+
+// New returns a writer that hands what the runtime serves to save, once the engine stored the content. taken tells the
+// revision the engine took last.
+func New(save func(cachestate.Persist), taken func() uint64) *Writer {
+	return &Writer{
+		save: save, taken: taken, pending: map[uint64]cachestate.Persist{}, held: map[string]content{},
+	}
 }
 
 // Stats returns the statistics of the writer. It is safe to call from any goroutine.
@@ -215,15 +224,6 @@ func (p *Writer) index(snap *cachestate.Snapshot) map[string]content {
 	}
 
 	return out
-}
-
-// finder looks the bytes of a kind and checksum up: in the snapshot being written, in what was written last, and
-// only when both miss in the other snapshots that wait (indexed once, on the first miss).
-type finder struct {
-	p      *Writer
-	own    map[string]content
-	others map[string]content
-	built  bool
 }
 
 func (f *finder) find(kind, sum string) (content, bool) {

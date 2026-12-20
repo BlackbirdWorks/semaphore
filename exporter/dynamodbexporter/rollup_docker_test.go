@@ -24,6 +24,9 @@ import (
 // its final pass is.
 const rollSet = "set"
 
+// poisonedFlag is a flag that no packed item holds: it can only come from a shard item.
+const poisonedFlag = "poisoned-x"
+
 func rollHour() time.Time { return time.Date(2099, 6, 16, 2, 0, 0, 0, time.UTC) }
 
 func rollSeed(t *testing.T, seed exporterSeeder) {
@@ -193,9 +196,6 @@ func wholeCounts(t *testing.T, reader *dynamodbstore.Store) map[string]int64 {
 
 	return countsOf(series)
 }
-
-// poisonedFlag is a flag that no packed item holds: it can only come from a shard item.
-const poisonedFlag = "poisoned-x"
 
 func countsOf(series []store.KeySeries) map[string]int64 {
 	out := map[string]int64{}

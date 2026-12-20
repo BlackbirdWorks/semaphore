@@ -9,6 +9,21 @@ import (
 	"strings"
 )
 
+// wordsWithKey is the words of a command that takes a key and nothing else: the command and the key.
+const wordsWithKey = 2
+
+// zeroReply is the integer 0.
+const zeroReply = ":0\r\n"
+
+// oneReply is the integer 1.
+const oneReply = ":1\r\n"
+
+// scoreRange is the bounds of a ZRANGEBYSCORE.
+type scoreRange struct {
+	low, high         int64
+	lowOpen, highOpen bool
+}
+
 func (s *Store) run(name string, args []string) (string, bool) {
 	switch name {
 	case "HELLO":
@@ -103,9 +118,6 @@ func minArgs(name string) int {
 		return 1
 	}
 }
-
-// wordsWithKey is the words of a command that takes a key and nothing else: the command and the key.
-const wordsWithKey = 2
 
 func (s *Store) roleReply() string {
 	s.mu.Lock()
@@ -211,12 +223,6 @@ func (s *Store) hincrby(args []string) string {
 
 	return ":" + strconv.FormatInt(held.hash[args[2]], 10) + "\r\n"
 }
-
-// zeroReply is the integer 0.
-const zeroReply = ":0\r\n"
-
-// oneReply is the integer 1.
-const oneReply = ":1\r\n"
 
 // set is SET key value [EX seconds | EXAT unix-seconds]: the options that the exporter sends.
 func (s *Store) set(args []string) string {
@@ -506,12 +512,6 @@ func scoreBound(text string) (int64, bool, bool) {
 	value, err := strconv.ParseInt(strings.TrimPrefix(text, "("), 10, 64)
 
 	return value, strings.HasPrefix(text, "("), err == nil
-}
-
-// scoreRange is the bounds of a ZRANGEBYSCORE.
-type scoreRange struct {
-	low, high         int64
-	lowOpen, highOpen bool
 }
 
 // has reports that the score is inside the bounds.

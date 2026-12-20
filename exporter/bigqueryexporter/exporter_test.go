@@ -54,6 +54,22 @@ const (
 	maxRowsPerInsert = 10000
 )
 
+// The names of the columns that the rows of several tables share.
+const (
+	rowKind     = "kind"
+	rowKey      = "key"
+	rowCreation = "creation_date"
+)
+
+// kindString is the column of the kind, in the form the schemas of the tests have it.
+const kindString = "kind:STRING"
+
+// keyString is the column of the key of the flag or of the event, in the form the schemas of the tests have it.
+const keyString = "key:STRING"
+
+// creationDateInteger is the column of the creation date, in the form the schemas of the tests have it.
+const creationDateInteger = "creation_date:INTEGER"
+
 // sentRow is a row of an insertAll request.
 type sentRow struct {
 	JSON     map[string]any `json:"json"`
@@ -82,6 +98,9 @@ type statuses struct {
 	// garbledTable makes the answer of the table creation a body that is not JSON.
 	garbledTable bool
 }
+
+// unsupportedEvent is an exportable event this exporter does not handle.
+type unsupportedEvent struct{ key string }
 
 func newFakeBigQuery(tb testing.TB, status statuses) *fakeBigQuery {
 	tb.Helper()
@@ -202,30 +221,15 @@ func (f *fakeBigQuery) schemas(tb testing.TB) [][]string {
 	return schemas
 }
 
-// unsupportedEvent is an exportable event this exporter does not handle.
-type unsupportedEvent struct{ key string }
+func (unsupportedEvent) GetUserKey() string { return "" }
 
-func (unsupportedEvent) GetUserKey() string                               { return "" }
-func (u unsupportedEvent) GetKey() string                                 { return u.key }
-func (unsupportedEvent) GetCreationDate() int64                           { return 0 }
-func (unsupportedEvent) FormatInJSON() ([]byte, error)                    { return nil, nil }
+func (u unsupportedEvent) GetKey() string { return u.key }
+
+func (unsupportedEvent) GetCreationDate() int64 { return 0 }
+
+func (unsupportedEvent) FormatInJSON() ([]byte, error) { return nil, nil }
+
 func (unsupportedEvent) FormatInCSV(_ *template.Template) ([]byte, error) { return nil, nil }
-
-// The names of the columns that the rows of several tables share.
-const (
-	rowKind     = "kind"
-	rowKey      = "key"
-	rowCreation = "creation_date"
-)
-
-// kindString is the column of the kind, in the form the schemas of the tests have it.
-const kindString = "kind:STRING"
-
-// keyString is the column of the key of the flag or of the event, in the form the schemas of the tests have it.
-const keyString = "key:STRING"
-
-// creationDateInteger is the column of the creation date, in the form the schemas of the tests have it.
-const creationDateInteger = "creation_date:INTEGER"
 
 func featureColumns() []string {
 	return []string{

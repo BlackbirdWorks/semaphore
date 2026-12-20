@@ -15,6 +15,9 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
+// claimedBy is the words of the reason of a file that lost a claim, before the name of the file that has it.
+const claimedBy = " is claimed by "
+
 // result is what a pass computed.
 type result struct {
 	bodies map[string][]byte
@@ -23,6 +26,35 @@ type result struct {
 	dates    string
 	objects  []flagspec.Object
 	flagSets int
+	flags    int
+}
+
+// claimant is a flag set file in the choice of what to serve.
+type claimant struct {
+	// chosen is what the file serves: nil when it is invalid, a stub when it holds its claims with nothing to serve.
+	chosen *variant
+	// keep is the version that the file falls back to in the next pass: its last good version.
+	keep   *variant
+	unt    *unit
+	reason string
+	kind   ProblemKind
+}
+
+// picked is what the claimants chose: the versions to build into the generation, and the files that are not served as
+// they are.
+type picked struct {
+	invalid  []Problem
+	selected []*variant
+	origins  []string
+}
+
+// collected is what the chosen versions are made of: the flag set documents, the distinct objects with their bodies,
+// and the sizes by checksum.
+type collected struct {
+	bodies   map[string][]byte
+	distinct map[string]int64
+	objects  []flagspec.Object
+	docs     []*flagspec.FlagSetFile
 	flags    int
 }
 
@@ -43,25 +75,6 @@ func (r *result) content() map[string]flagruntime.Object {
 	}
 
 	return out
-}
-
-// claimant is a flag set file in the choice of what to serve.
-type claimant struct {
-	// chosen is what the file serves: nil when it is invalid, a stub when it holds its claims with nothing to serve.
-	chosen *variant
-	// keep is the version that the file falls back to in the next pass: its last good version.
-	keep   *variant
-	unt    *unit
-	reason string
-	kind   ProblemKind
-}
-
-// picked is what the claimants chose: the versions to build into the generation, and the files that are not served as
-// they are.
-type picked struct {
-	invalid  []Problem
-	selected []*variant
-	origins  []string
 }
 
 // pick collects the chosen version of each claimant.
@@ -154,9 +167,6 @@ func (c *Consumer) choose(units []*unit) (*result, []Problem, error) {
 
 	return res, invalid, nil
 }
-
-// claimedBy is the words of the reason of a file that lost a claim, before the name of the file that has it.
-const claimedBy = " is claimed by "
 
 // claimOrder sorts the files in the order that decides every claim: the earlier source first, then the smaller object
 // key.
@@ -424,16 +434,6 @@ func sumOf(sizes map[string]int64) int64 {
 	}
 
 	return total
-}
-
-// collected is what the chosen versions are made of: the flag set documents, the distinct objects with their bodies,
-// and the sizes by checksum.
-type collected struct {
-	bodies   map[string][]byte
-	distinct map[string]int64
-	objects  []flagspec.Object
-	docs     []*flagspec.FlagSetFile
-	flags    int
 }
 
 // collectObjects lists the objects of the chosen versions once each, in the order of the names of their files.

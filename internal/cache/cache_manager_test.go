@@ -34,6 +34,10 @@ const (
 	updateCacheErrorVWantErr = "UpdateCache() error = %v, wantErr %v"
 )
 
+const (
+	persistYaml = "persist.yaml"
+)
+
 func Test_FlagCacheNotInit(t *testing.T) {
 	t.Parallel()
 
@@ -883,10 +887,6 @@ func readCompleteCache(t *testing.T, mgr *cache.Manager, wantFlags int, mayFail 
 		assert.Fail(t, "get all the flags", "%v", err)
 	}
 }
-
-const (
-	persistYaml = "persist.yaml"
-)
 
 func persistFlags(t *testing.T) map[string]dto.DTO {
 	t.Helper()

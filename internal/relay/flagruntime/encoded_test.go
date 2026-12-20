@@ -36,6 +36,14 @@ scheduled:
       defaultRule: {variation: B}
 `
 
+const (
+	// the encoding of {"s":"<<<"} is the six bytes of {"s":" and the two of "}, and six bytes for each "<".
+	bigValueChars = 10000
+	bigValueBytes = 6*bigValueChars + 8
+	// a flags object may hold 16 MiB of encodings.
+	encodedBudget = 16 << 20
+)
+
 func yamlObject(text string) flagruntime.Object {
 	return obj(flagruntime.KindFlags, []byte(text))
 }
@@ -150,14 +158,6 @@ func bigFlag(name, extra string) string {
 	return fmt.Sprintf("%s:\n  variations: {A: {s: %q}%s}\n  defaultRule: {variation: A}\n",
 		name, strings.Repeat("<", bigValueChars), extra)
 }
-
-const (
-	// the encoding of {"s":"<<<"} is the six bytes of {"s":" and the two of "}, and six bytes for each "<".
-	bigValueChars = 10000
-	bigValueBytes = 6*bigValueChars + 8
-	// a flags object may hold 16 MiB of encodings.
-	encodedBudget = 16 << 20
-)
 
 // A build encodes the object and array values of the flags that are new or changed. A flag that did not change keeps
 // its encodings, and a flag that was rejected keeps the ones of its last good definition: neither is encoded again.

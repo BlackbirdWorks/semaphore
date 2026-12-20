@@ -11,12 +11,12 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 )
 
-// lookupKey identifies one membership question.
-type lookupKey struct{ segment, id string }
-
 // smallBatch is the most lookups of a batch that are found by a scan of the slice: a map of that many entries costs
 // more to build than a scan of them to read.
 const smallBatch = 8
+
+// lookupKey identifies one membership question.
+type lookupKey struct{ segment, id string }
 
 // prefetched is the provider of one evaluation: the memberships that were fetched in one batch before the rules ran.
 // A question that was not fetched (an attribute that the batch could not read) goes to the view, as a lookup does.
@@ -26,6 +26,22 @@ type prefetched struct {
 	index map[lookupKey]int
 	// fetched are the lookups of the batch with their answers.
 	fetched []segment.Lookup
+}
+
+// batch collects the memberships that the flags of an evaluation need.
+type batch struct {
+	view *segmentruntime.View
+	// prepared is the context of the request, shared with the evaluations of its flags: read only.
+	prepared *flagdef.PreparedContext
+	seen     map[lookupKey]struct{}
+	lookups  []segment.Lookup
+}
+
+// prefetches are the providers of the batches of an evaluation of many flags: one for each view that its flags use.
+// A flag set of one source has one view, so it has one provider and no table.
+type prefetches struct {
+	single *prefetched
+	byView map[*segmentruntime.View]*prefetched
 }
 
 // Contains implements [segment.Provider].
@@ -84,15 +100,6 @@ func (p *prefetched) find(segmentName, id string) (int, bool) {
 	}
 
 	return 0, false
-}
-
-// batch collects the memberships that the flags of an evaluation need.
-type batch struct {
-	view *segmentruntime.View
-	// prepared is the context of the request, shared with the evaluations of its flags: read only.
-	prepared *flagdef.PreparedContext
-	seen     map[lookupKey]struct{}
-	lookups  []segment.Lookup
 }
 
 func (b *batch) add(terms []segment.Term) {
@@ -213,13 +220,6 @@ func (f *FlagSet) viewOf(key string) *segmentruntime.View {
 	}
 
 	return f.Segments.View
-}
-
-// prefetches are the providers of the batches of an evaluation of many flags: one for each view that its flags use.
-// A flag set of one source has one view, so it has one provider and no table.
-type prefetches struct {
-	single *prefetched
-	byView map[*segmentruntime.View]*prefetched
 }
 
 // of returns the provider for a flag served by the view, nil for none.

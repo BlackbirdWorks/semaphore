@@ -37,6 +37,9 @@ const (
 	cmdAuth       = "AUTH"
 )
 
+// pipelinedBuffer is how many reads of the watchers [Stub.Pipelined] holds before it drops the news of one.
+const pipelinedBuffer = 64
+
 var errProtocol = errors.New("not a command")
 
 // Stub is a loopback store. Its listener is open from the start and it is closed when the test ends. It speaks the
@@ -136,9 +139,6 @@ func listen(t *testing.T, sets map[string][]string, values map[string]string, tl
 
 	return stub
 }
-
-// pipelinedBuffer is how many reads of the watchers [Stub.Pipelined] holds before it drops the news of one.
-const pipelinedBuffer = 64
 
 // Pipelined gets the number of bytes of each read that a hold made while the client sent more input behind the held
 // command: a test that pipelines waits on it until the stub has seen what it sent. A read that finds the channel full

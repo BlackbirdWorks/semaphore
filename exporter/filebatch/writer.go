@@ -23,6 +23,28 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
+const (
+	// kindCount is the number of kinds that have their own default templates: usage records, tracking events and
+	// every other event.
+	kindCount    = 3
+	kindOthers   = 0
+	kindUsage    = 1
+	kindTracking = 2
+)
+
+// dirMode and fileMode are the modes of what the writer creates: the files hold user keys, so only the owner writes
+// them and the group at most reads the directory. A file or directory that exists keeps its mode.
+const (
+	dirMode  = 0o750
+	fileMode = 0o600
+)
+
+const writeBufferSize = 32 * 1024
+
+// ErrMixedKinds is the error of a Parquet batch, or a CSV batch with the default template, that holds events of two
+// kinds: write each kind to its own exporter (or, for CSV, set csvTemplate).
+var ErrMixedKinds = errors.New("a batch of this format mixes kinds of events")
+
 // Writer writes a batch of evaluation events to one file of a directory in the format of its fields: the part of the
 // file exporter that the exporters of the object stores share (they write the batch to a temporary directory and
 // upload the file). The zero value is ready to use and not safe for concurrent use.
@@ -82,15 +104,6 @@ type Settings struct {
 	CsvTemplate             string
 	ParquetCompressionCodec string
 }
-
-const (
-	// kindCount is the number of kinds that have their own default templates: usage records, tracking events and
-	// every other event.
-	kindCount    = 3
-	kindOthers   = 0
-	kindUsage    = 1
-	kindTracking = 2
-)
 
 // Write saves a collection of events in a new file: the file name comes from the filename template and the file is
 // in OutputDir (the current directory when empty). The Format is set to its default and lower cased.
@@ -210,10 +223,6 @@ func (f *Writer) writeInto(dir string, events []exporter.ExportableEvent) (strin
 	return filePath, f.writeFile(filePath, templates.csv, events)
 }
 
-// ErrMixedKinds is the error of a Parquet batch, or a CSV batch with the default template, that holds events of two
-// kinds: write each kind to its own exporter (or, for CSV, set csvTemplate).
-var ErrMixedKinds = errors.New("a batch of this format mixes kinds of events")
-
 // mixedKinds is an error when the batch holds events of two kinds: their default CSV templates have other columns, so
 // one file of both would have lines of different shapes. A template of the user is applied to every kind and is not
 // checked.
@@ -332,15 +341,6 @@ func createParquetFile(filePath string) (*local.LocalFile, error) {
 
 	return &local.LocalFile{FilePath: filePath, File: file}, nil
 }
-
-// dirMode and fileMode are the modes of what the writer creates: the files hold user keys, so only the owner writes
-// them and the group at most reads the directory. A file or directory that exists keeps its mode.
-const (
-	dirMode  = 0o750
-	fileMode = 0o600
-)
-
-const writeBufferSize = 32 * 1024
 
 func flushErr(out *bufio.Writer) error {
 	err := out.Flush()

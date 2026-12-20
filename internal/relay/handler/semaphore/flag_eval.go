@@ -36,6 +36,15 @@ type FlagEval struct {
 	allowContextDateTime bool
 }
 
+// evalAnswer is the answer of the evaluation of a flag. It writes the fields, tags and order of
+// [coremodel.RawVarResult] by token: the stock encoder reads a result by reflection, which costs it an allocation for
+// every field and for the value that is boxed in an interface. The value is a stored encoding (written as the stored
+// bytes) or any value (plain kinds by token, anything else by the default encoding). It holds a copy of the result: a
+// pointer to the result of the handler would move that result to the heap for every request.
+type evalAnswer struct {
+	result coremodel.RawVarResult
+}
+
 // NewFlagEval initializes the controller for the /v1/feature/{flagKey}/eval endpoint.
 func NewFlagEval(flagsetMngr service.FlagSetResolver, metrics *metric.Metrics, opts ...Option) *FlagEval {
 	return &FlagEval{
@@ -132,15 +141,6 @@ func (h *FlagEval) HandlerResolved(w http.ResponseWriter, r *http.Request, resol
 	}
 
 	return nil
-}
-
-// evalAnswer is the answer of the evaluation of a flag. It writes the fields, tags and order of
-// [coremodel.RawVarResult] by token: the stock encoder reads a result by reflection, which costs it an allocation for
-// every field and for the value that is boxed in an interface. The value is a stored encoding (written as the stored
-// bytes) or any value (plain kinds by token, anything else by the default encoding). It holds a copy of the result: a
-// pointer to the result of the handler would move that result to the heap for every request.
-type evalAnswer struct {
-	result coremodel.RawVarResult
 }
 
 // MarshalJSONTo is the streaming method that encoding/json calls (see [flagstate.ObjectWriter]).

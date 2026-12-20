@@ -27,6 +27,18 @@ const (
 	bigPayload = 9 << 20
 )
 
+// The bytes and the ETag that the build of main (before the incremental reads) serves for the collection of
+// mongooseDocuments on a real server: a collection without the index must serve the same, byte for byte.
+const (
+	mongooseBody = `{"alpha":{"__v":0,"createdAt":"2023-11-14T22:13:20Z","defaultRule":{"variation":"on"},` +
+		`"updatedAt":"2023-11-14T22:21:40Z","variations":{"off":false,"on":true}},` +
+		`"beta":{"createdAt":"2023-11-14T22:15:00Z","percentage":12.5,"updatedAt":"2023-11-14T22:28:20Z"}}`
+	mongooseETag = "9b4bf5b761cda71b9a65b80cfee01593cc66bd46d506f0872b02d6237b0aad6b"
+)
+
+// elapsed is a clock the test moves.
+type elapsed struct{ nanos atomic.Int64 }
+
 // stamp writes one flag document with the clock of the server in updatedAt ($currentDate), as a writer does.
 func (m *realMongo) stamp(t *testing.T, coll, name string, fields ...bson.E) {
 	t.Helper()
@@ -46,15 +58,6 @@ func (m *realMongo) remove(t *testing.T, coll, name string) {
 	_, err := m.admin.Database(database).Collection(coll).DeleteOne(t.Context(), bson.D{{Key: fieldFlag, Value: name}})
 	require.NoError(t, err)
 }
-
-// The bytes and the ETag that the build of main (before the incremental reads) serves for the collection of
-// mongooseDocuments on a real server: a collection without the index must serve the same, byte for byte.
-const (
-	mongooseBody = `{"alpha":{"__v":0,"createdAt":"2023-11-14T22:13:20Z","defaultRule":{"variation":"on"},` +
-		`"updatedAt":"2023-11-14T22:21:40Z","variations":{"off":false,"on":true}},` +
-		`"beta":{"createdAt":"2023-11-14T22:15:00Z","percentage":12.5,"updatedAt":"2023-11-14T22:28:20Z"}}`
-	mongooseETag = "9b4bf5b761cda71b9a65b80cfee01593cc66bd46d506f0872b02d6237b0aad6b"
-)
 
 // mongooseDocuments are documents as Mongoose writes them: a Date createdAt and updatedAt on every document.
 func mongooseDocuments() []any {
@@ -98,9 +101,6 @@ func (m *realMongo) dropIn(t *testing.T, coll string) {
 
 	m.run(t, bson.D{{Key: "dropIndexes", Value: coll}, {Key: "index", Value: indexName}})
 }
-
-// elapsed is a clock the test moves.
-type elapsed struct{ nanos atomic.Int64 }
 
 func (e *elapsed) now() time.Duration { return time.Duration(e.nanos.Load()) }
 

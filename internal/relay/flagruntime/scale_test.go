@@ -17,6 +17,11 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 )
 
+const (
+	scaleFlagsPerSet   = 100
+	scaleSetsPerObject = 10
+)
+
 // TestScaleOneObjectChange: a change of some flags objects rebuilds exactly the flag sets that list them. Every other
 // flag set keeps its pointer, and an object is parsed once per checksum.
 func TestScaleOneObjectChange(t *testing.T) {
@@ -313,11 +318,6 @@ func TestScaleReadersDuringContinuousReloads(t *testing.T) {
 	assert.Equal(t, uint64(generations), harness.holder.Load().Generation)
 	assert.Empty(t, mixedSets(harness.holder.Load(), generations, sets))
 }
-
-const (
-	scaleFlagsPerSet   = 100
-	scaleSetsPerObject = 10
-)
 
 // scaleObjectName, scaleSetName and scaleKey name the parts of a generated fleet.
 func scaleObjectName(idx int) string { return fmt.Sprintf("obj-%04d", idx) }

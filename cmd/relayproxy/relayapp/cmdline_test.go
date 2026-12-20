@@ -15,15 +15,6 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 )
 
-//go:embed testdata/fixtures
-var fixturesFS embed.FS
-
-// TestMain pins the clock once for the whole package.
-func TestMain(m *testing.M) {
-	clocktest.Freeze()
-	m.Run()
-}
-
 const (
 	configXYaml = "--config=/x.yaml"
 	configFlag  = "--config"
@@ -41,6 +32,15 @@ const (
 	// exitUsage is the exit code of a command line that does not parse.
 	exitUsage = 2
 )
+
+//go:embed testdata/fixtures
+var fixturesFS embed.FS
+
+// TestMain pins the clock once for the whole package.
+func TestMain(m *testing.M) {
+	clocktest.Freeze()
+	m.Run()
+}
 
 // The help text and the usage printed with an unknown flag are pinned by a fixture file.
 func TestHelp(t *testing.T) {

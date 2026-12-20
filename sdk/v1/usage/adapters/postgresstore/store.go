@@ -45,6 +45,12 @@ const (
 // keyChunk is the number of named keys of one statement.
 const keyChunk = 1000
 
+// maxName is the longest flag set or key, in bytes, that the exporter stores (it leaves out a longer one).
+const maxName = 1024
+
+// maxIdentifier is the longest name PostgreSQL keeps (NAMEDATALEN - 1), in bytes.
+const maxIdentifier = 63
+
 var (
 	// ErrNilClient is returned by [New] when the query function (the Query method of the pool or connection) is nil.
 	ErrNilClient = errors.New("usage: nil postgres client")
@@ -52,6 +58,8 @@ var (
 	// is added.
 	ErrInvalidTablePrefix = errors.New("usage: the table prefix is not a valid PostgreSQL name")
 )
+
+var _ store.Store = (*Store)(nil)
 
 // QueryFunc is what the adapter needs of the driver: a function that runs a query and returns its rows. The method
 // Query of a [*pgxpool.Pool], of a [*pgx.Conn] and of a [pgx.Tx] is one: pass it as a method value, as in
@@ -66,6 +74,15 @@ type config struct {
 
 // Option changes how [New] builds the store.
 type Option func(*config)
+
+// Store implements [store.Store] on a [QueryFunc]. It is safe for concurrent use when the function is.
+type Store struct {
+	query   QueryFunc
+	now     func() time.Time
+	buckets string
+	last    string
+	timeout time.Duration
+}
 
 // WithTablePrefix sets the table prefix of the exporter: the tables read are <prefix>_buckets and <prefix>_last. The
 // default is [DefaultTablePrefix]; a prefix that makes no valid table name is [ErrInvalidTablePrefix] from [New].
@@ -88,17 +105,6 @@ func WithNow(now func() time.Time) Option {
 func WithReadTimeout(timeout time.Duration) Option {
 	return func(c *config) { c.timeout = max(timeout, 0) }
 }
-
-// Store implements [store.Store] on a [QueryFunc]. It is safe for concurrent use when the function is.
-type Store struct {
-	query   QueryFunc
-	now     func() time.Time
-	buckets string
-	last    string
-	timeout time.Duration
-}
-
-var _ store.Store = (*Store)(nil)
 
 // New returns the adapter on the query function of the caller's pool, connection or transaction, which it never
 // closes. A nil function is [ErrNilClient]; a table prefix that makes no valid table name is [ErrInvalidTablePrefix];
@@ -134,18 +140,12 @@ func New(query QueryFunc, opts ...Option) (*Store, error) {
 	}, nil
 }
 
-// maxName is the longest flag set or key, in bytes, that the exporter stores (it leaves out a longer one).
-const maxName = 1024
-
 // holdable reports whether the tables can hold the name: valid UTF-8, no NUL byte and at most [maxName] bytes. Such a
 // name is never in the tables (the exporter leaves it out). A NUL byte or invalid UTF-8 fails the statement (SQLSTATE
 // 22021) and a long name only costs a query that finds nothing: it is answered as absent without a statement.
 func holdable(name string) bool {
 	return len(name) <= maxName && utf8.ValidString(name) && strings.IndexByte(name, 0) < 0
 }
-
-// maxIdentifier is the longest name PostgreSQL keeps (NAMEDATALEN - 1), in bytes.
-const maxIdentifier = 63
 
 // validIdentifier is the check of the exporter for a table name: not empty, at most [maxIdentifier] bytes (PostgreSQL
 // cuts a longer name without a word, so it would name another table), valid UTF-8 and no NUL byte. The adapter quotes

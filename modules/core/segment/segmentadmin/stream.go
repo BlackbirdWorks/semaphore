@@ -13,6 +13,8 @@ import (
 // gzipMagic is the start of a gzip stream.
 const gzipMagic = "\x1f\x8b"
 
+var _ Source = (*ObjectStream)(nil)
+
 // ObjectStream is the ids of the objects of a source.
 type ObjectStream struct {
 	reader      *Reader
@@ -21,7 +23,20 @@ type ObjectStream struct {
 	fingerprint string
 }
 
-var _ Source = (*ObjectStream)(nil)
+// objectBody reads the objects one after the other as one stream.
+type objectBody struct {
+	open    func(ObjectInfo) (Object, error)
+	current io.Reader
+	closers []io.Closer
+	objects []ObjectInfo
+	next    int
+	count   byteCount
+	want    int64
+	last    byte
+}
+
+// byteCount counts the bytes that were written to it.
+type byteCount int64
 
 // Fingerprint is the fingerprint of the listing that the stream reads.
 func (s *ObjectStream) Fingerprint() string { return s.fingerprint }
@@ -44,18 +59,6 @@ func (s *ObjectStream) Next() (Record, error) {
 
 // Close closes the object that is open.
 func (s *ObjectStream) Close() error { return s.body.close() }
-
-// objectBody reads the objects one after the other as one stream.
-type objectBody struct {
-	open    func(ObjectInfo) (Object, error)
-	current io.Reader
-	closers []io.Closer
-	objects []ObjectInfo
-	next    int
-	count   byteCount
-	want    int64
-	last    byte
-}
 
 func (b *objectBody) Read(buf []byte) (int, error) {
 	if len(buf) == 0 {
@@ -180,9 +183,6 @@ func (b *objectBody) close() error {
 
 	return errors.Join(errs...)
 }
-
-// byteCount counts the bytes that were written to it.
-type byteCount int64
 
 func (c *byteCount) Write(data []byte) (int, error) {
 	*c += byteCount(len(data))

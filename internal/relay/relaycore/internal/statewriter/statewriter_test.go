@@ -20,6 +20,23 @@ const (
 	guard = 64
 )
 
+// step is one thing that happens to the writer: the reader offers a snapshot, or the engine decides a round.
+type step struct {
+	offer   *cachestate.Persist
+	result  *flagruntime.RoundResult
+	objects map[string]*flagruntime.ObjectStatus
+}
+
+// written is what one write handed to the store: the revision, the snapshot and, per object, the state and the
+// content.
+type written struct {
+	flags, sets   string
+	snapshot      string
+	flagsChecksum string
+	flagsState    cachestate.State
+	revision      uint64
+}
+
 // objectOf is the content of an object: its bytes are its own checksum, so a test reads which content it holds.
 func objectOf(kind, content string) *cachestate.ObjectState {
 	return &cachestate.ObjectState{
@@ -67,23 +84,6 @@ func held(flags, sets string, flagsState flagruntime.ObjectState) map[string]*fl
 }
 
 func never() uint64 { return 0 }
-
-// step is one thing that happens to the writer: the reader offers a snapshot, or the engine decides a round.
-type step struct {
-	offer   *cachestate.Persist
-	result  *flagruntime.RoundResult
-	objects map[string]*flagruntime.ObjectStatus
-}
-
-// written is what one write handed to the store: the revision, the snapshot and, per object, the state and the
-// content.
-type written struct {
-	flags, sets   string
-	snapshot      string
-	flagsChecksum string
-	flagsState    cachestate.State
-	revision      uint64
-}
 
 func writtenOf(persist *cachestate.Persist) written {
 	return written{

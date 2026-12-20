@@ -18,6 +18,11 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
+var (
+	_ objectstore.ObjectStore = (*Store)(nil)
+	_ objectstore.Lister      = (*Store)(nil)
+)
+
 // FlagFile is a virtual flag file: the keys under Prefix are the flags of one flag file named Key, one flag for each
 // key, as GO Feature Flag lays them out in Redis (see [Store]).
 type FlagFile = storekit.KeyFlagFile
@@ -68,10 +73,15 @@ type Store struct {
 	closed bool
 }
 
-var (
-	_ objectstore.ObjectStore = (*Store)(nil)
-	_ objectstore.Lister      = (*Store)(nil)
-)
+// dialCall is a call of the dialer that reads wait for.
+type dialCall struct {
+	client valkey.Client
+	err    error
+	done   chan struct{}
+}
+
+// connection is the client of the store, as a value that a read passes on.
+type connection struct{ valkey.Client }
 
 // New checks the setting and returns the store. It sends no command and makes no client.
 func New(cfg *Config) (*Store, error) {
@@ -246,13 +256,6 @@ func (s *Store) rawConn(ctx context.Context) (*connection, error) {
 	}
 }
 
-// dialCall is a call of the dialer that reads wait for.
-type dialCall struct {
-	client valkey.Client
-	err    error
-	done   chan struct{}
-}
-
 // makeClient calls the dialer and keeps the client, unless the store was closed meanwhile: then it closes it.
 func (s *Store) makeClient(ctx context.Context, call *dialCall) {
 	var client valkey.Client
@@ -290,6 +293,3 @@ func (s *Store) makeClient(ctx context.Context, call *dialCall) {
 		client.Close()
 	}
 }
-
-// connection is the client of the store, as a value that a read passes on.
-type connection struct{ valkey.Client }

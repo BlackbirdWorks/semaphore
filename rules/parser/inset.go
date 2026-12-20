@@ -6,6 +6,17 @@ import (
 	"github.com/blackbirdworks/semaphore/rules/parser/internal/hashset"
 )
 
+// sourceText gives the rule text the lexer read, once per compile.
+type sourceText struct {
+	// seg is set when the rule has segment() terms.
+	seg  *segmentCompiler
+	text string
+	// maxPath is the most segments of an attribute path of the rule.
+	maxPath int
+	done    bool
+	isASCII bool
+}
+
 // packStrings packs the STRING tokens (quotes stripped like getString) into a hash set, or returns nil when the
 // list is too large for 32 bit offsets.
 func packStrings(tokens []antlr.Token, src *sourceText) *hashset.StrSet {
@@ -47,17 +58,6 @@ func packStrings(tokens []antlr.Token, src *sourceText) *hashset.StrSet {
 	}
 
 	return builder.Build()
-}
-
-// sourceText gives the rule text the lexer read, once per compile.
-type sourceText struct {
-	// seg is set when the rule has segment() terms.
-	seg  *segmentCompiler
-	text string
-	// maxPath is the most segments of an attribute path of the rule.
-	maxPath int
-	done    bool
-	isASCII bool
 }
 
 // ascii returns the whole rule text if every character is one byte, so token

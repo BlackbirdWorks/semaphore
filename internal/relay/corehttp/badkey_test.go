@@ -32,6 +32,28 @@ const (
 	badKeyBearer  = `{"message":"authenticating the API key: code=401, message=invalid key"}` + "\n"
 )
 
+// wireBodySize is the size of the body that a refused raw request offers to the server.
+const wireBodySize = 8 << 20
+
+// countingListener counts the bytes that the server reads from its connections.
+type countingListener struct {
+	net.Listener
+
+	closed chan struct{}
+	// closeOnce closes closed when the first connection is closed: the listener serves more than one connection
+	// (a client may open a second one), and a channel is closed once.
+	closeOnce sync.Once
+	read      atomic.Int64
+}
+
+type countingConn struct {
+	net.Conn
+
+	owner *countingListener
+}
+
+type zeroReader struct{}
+
 // publicRig is a rig with a flag set that has a UUID shaped key and a flag set that has no key (the public flags).
 func publicRig(tb testing.TB) *v2 {
 	tb.Helper()
@@ -139,23 +161,6 @@ func TestBadKey(t *testing.T) {
 			}
 		})
 	}
-}
-
-// countingListener counts the bytes that the server reads from its connections.
-type countingListener struct {
-	net.Listener
-
-	closed chan struct{}
-	// closeOnce closes closed when the first connection is closed: the listener serves more than one connection
-	// (a client may open a second one), and a channel is closed once.
-	closeOnce sync.Once
-	read      atomic.Int64
-}
-
-type countingConn struct {
-	net.Conn
-
-	owner *countingListener
 }
 
 func (l *countingListener) Accept() (net.Conn, error) {
@@ -270,8 +275,6 @@ func TestBadKey_UnreadBody(t *testing.T) {
 		})
 	}
 }
-
-type zeroReader struct{}
 
 func (zeroReader) Read(p []byte) (int, error) {
 	clear(p)
@@ -402,9 +405,6 @@ func TestBadKey_Flood(t *testing.T) {
 	assert.Equal(t, baseSeries, midSeries, "the number of series after 100k distinct keys")
 	assert.Equal(t, baseSeries, endSeries, "the number of series after 200k distinct keys")
 }
-
-// wireBodySize is the size of the body that a refused raw request offers to the server.
-const wireBodySize = 8 << 20
 
 // startCounting serves the handler on a listener that counts the bytes the server reads.
 func startCounting(t *testing.T, handler http.Handler) (*httptest.Server, *countingListener) {

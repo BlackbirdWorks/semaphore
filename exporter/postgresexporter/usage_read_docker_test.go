@@ -23,15 +23,24 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/usagetest"
 )
 
-// readNow is the one instant of the read tests: the clock of the exporter and of the reader. The contract writes
-// around the 15th of June 2099.
-func readNow() time.Time { return time.Date(2099, 6, 16, 12, 0, 0, 0, time.UTC) }
-
 // exporterSeeder writes through the real exporter: every Add is one flush.
 type exporterSeeder struct {
 	tb  testing.TB
 	exp *postgresexporter.Exporter
 }
+
+// databases hands out a database of its own to every case of the contract, with the tables of the fixture.
+type databases struct {
+	admin *pgxpool.Pool
+	uri   string
+	next  atomic.Int32
+	// locale gives the key columns of the tables a locale collation instead of the "C" of the guide.
+	locale bool
+}
+
+// readNow is the one instant of the read tests: the clock of the exporter and of the reader. The contract writes
+// around the 15th of June 2099.
+func readNow() time.Time { return time.Date(2099, 6, 16, 12, 0, 0, 0, time.UTC) }
 
 func (s exporterSeeder) Add(flag usage.Flag, when time.Time, count int64) {
 	s.tb.Helper()
@@ -49,15 +58,6 @@ func (s exporterSeeder) Add(flag usage.Flag, when time.Time, count int64) {
 			WindowEnd:   when,
 		}),
 	}))
-}
-
-// databases hands out a database of its own to every case of the contract, with the tables of the fixture.
-type databases struct {
-	admin *pgxpool.Pool
-	uri   string
-	next  atomic.Int32
-	// locale gives the key columns of the tables a locale collation instead of the "C" of the guide.
-	locale bool
 }
 
 func (d *databases) fresh(t *testing.T) *pgxpool.Pool {

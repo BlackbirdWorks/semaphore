@@ -21,6 +21,16 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
+const codeBuildFailed = "build-failed"
+
+// refresherResolver is a resolver that polls on request.
+type refresherResolver struct {
+	service.FlagSetResolver
+
+	err     error
+	outcome service.RefreshOutcome
+}
+
 func Test_retriever_refresh_Handler_no_goff(t *testing.T) {
 	t.Parallel()
 
@@ -77,16 +87,6 @@ func Test_retriever_refresh_Handler_span(t *testing.T) {
 	spans := recorder.Ended()
 	require.Len(t, spans, 1)
 	assert.Equal(t, "retrieverRefresh", spans[0].Name())
-}
-
-const codeBuildFailed = "build-failed"
-
-// refresherResolver is a resolver that polls on request.
-type refresherResolver struct {
-	service.FlagSetResolver
-
-	err     error
-	outcome service.RefreshOutcome
 }
 
 func (r *refresherResolver) Refresh(context.Context) (service.RefreshOutcome, error) {

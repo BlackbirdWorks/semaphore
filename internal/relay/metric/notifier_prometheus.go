@@ -6,6 +6,9 @@ import (
 	"github.com/blackbirdworks/semaphore/notifier"
 )
 
+// compile-time check of the interface implemented by the type.
+var _ notifier.Notifier = (*NotifierPrometheus)(nil)
+
 // NotifierPrometheus records flag changes as Prometheus metrics.
 type NotifierPrometheus struct {
 	metricsService *Metrics
@@ -40,6 +43,3 @@ func (n *NotifierPrometheus) Notify(_ context.Context, diff notifier.DiffCache) 
 
 	return nil
 }
-
-// compile-time check of the interface implemented by the type.
-var _ notifier.Notifier = (*NotifierPrometheus)(nil)

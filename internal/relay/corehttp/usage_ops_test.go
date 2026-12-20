@@ -35,6 +35,17 @@ const (
 	opsUsagePrefix = "ops"
 )
 
+// opsBounded is the part of an answer that the bounded period test reads.
+type opsBounded struct {
+	Series *struct {
+		Flags map[string][]any `json:"flags"`
+	} `json:"series"`
+	Period struct {
+		From time.Time `json:"from"`
+	} `json:"period"`
+	Partial bool `json:"partial"`
+}
+
 // opsUsageWindow is the query of the window that holds the records of [opsUsageStore] in its first hour: from one
 // hour before the static instant of the package to one hour after it.
 func opsUsageWindow() string {
@@ -387,17 +398,6 @@ func readStatus(ctx context.Context, client *http.Client, url string) (int, erro
 	defer func() { _ = resp.Body.Close() }()
 
 	return resp.StatusCode, nil
-}
-
-// opsBounded is the part of an answer that the bounded period test reads.
-type opsBounded struct {
-	Series *struct {
-		Flags map[string][]any `json:"flags"`
-	} `json:"series"`
-	Period struct {
-		From time.Time `json:"from"`
-	} `json:"period"`
-	Partial bool `json:"partial"`
 }
 
 // TestUsageOps_BoundedPeriod: a period that starts in the year 1 is clamped to what the store keeps and answers 200

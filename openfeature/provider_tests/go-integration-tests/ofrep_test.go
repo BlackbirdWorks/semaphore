@@ -21,6 +21,14 @@ const (
 	ofrepDefaultNum = -1
 )
 
+const (
+	ofrepString = "string"
+	ofrepInt    = "int"
+	ofrepFloat  = "float"
+	ofrepObject = "object"
+	ofrepBool   = "bool"
+)
+
 // ofrepScenario is one entry of ofrep-scenarios/scenarios.json. The bulk fields of the file are not used: the Go
 // provider evaluates one flag per call and has no bulk call.
 type ofrepScenario struct {
@@ -35,6 +43,15 @@ type ofrepScenario struct {
 	AbsentMetadata []string       `json:"absentMetadata"`
 	Absent         []string       `json:"absent"`
 	Status         int            `json:"status"`
+}
+
+// ofrepDetails is what the OpenFeature Go SDK surfaces of an evaluation, whatever its type.
+type ofrepDetails struct {
+	metadata  openfeature.FlagMetadata
+	value     any
+	variant   string
+	reason    openfeature.Reason
+	errorCode openfeature.ErrorCode
 }
 
 func loadOFREPScenarios(t *testing.T) []ofrepScenario {
@@ -72,15 +89,6 @@ func ofrepEvaluationContext(scenarioCtx map[string]any) openfeature.EvaluationCo
 	}
 
 	return openfeature.NewEvaluationContext(targetingKey, attrs)
-}
-
-// ofrepDetails is what the OpenFeature Go SDK surfaces of an evaluation, whatever its type.
-type ofrepDetails struct {
-	metadata  openfeature.FlagMetadata
-	value     any
-	variant   string
-	reason    openfeature.Reason
-	errorCode openfeature.ErrorCode
 }
 
 func detailsOf(value any, details *openfeature.EvaluationDetails) ofrepDetails {
@@ -127,14 +135,6 @@ func evaluateOFREP(t *testing.T, client *openfeature.Client, scen *ofrepScenario
 		return detailsOf(got.Value, &got.EvaluationDetails), fallback
 	}
 }
-
-const (
-	ofrepString = "string"
-	ofrepInt    = "int"
-	ofrepFloat  = "float"
-	ofrepObject = "object"
-	ofrepBool   = "bool"
-)
 
 // ofrepKind is the type the scenario is evaluated as: the type of its value, and for an answer with no value the type
 // its flag key names (a string for disabled_string, a boolean otherwise).

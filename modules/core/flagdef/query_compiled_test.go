@@ -27,6 +27,43 @@ const (
 	multiLineVarKeyAbc = "{\n  \"==\": [{\"var\": \"key\"}, \"abc\"]\n}"
 )
 
+const (
+	quotedBracketBreak = "key eq \"ab[\nc\""
+	quotedLetterBreak  = "key eq \"ab\nc\""
+)
+
+const newlineInString = "{\"==\": [{\"var\": \"key\"}, \"a\nbc\"]}"
+
+const consecutiveOperands = "{\"in\": [{\"var\": \"n\"}, [1\n2]]}"
+
+const (
+	nikunjyPlanPro   = `plan eq "pro"`
+	nikunjyPlanFree  = `plan eq "free"`
+	jsonlogicPlanPro = `{"==": [{"var": "plan"}, "pro"]}`
+	teamPlan         = "team"
+)
+
+const (
+	anyone   = "anyone"
+	user42   = "user-42"
+	variantB = "variant-b"
+)
+
+const (
+	nobody      = "nobody"
+	user0000001 = "user-0000001"
+	userRepl    = "user-replaced"
+	idPrefix    = "user-"
+)
+
+// countingContext counts how often the evaluation reads the attributes of the context, which is what converting the
+// context for the query engines does (once, for every query rule of the evaluation).
+type countingContext struct {
+	ffcontext.Context
+
+	reads atomic.Int64
+}
+
 func TestRule_GetQueryFormat(t *testing.T) {
 	t.Parallel()
 
@@ -157,15 +194,6 @@ func TestInternalFlag_Value_RecycledQueryMapDoesNotLeak(t *testing.T) {
 		})
 	}
 }
-
-const (
-	quotedBracketBreak = "key eq \"ab[\nc\""
-	quotedLetterBreak  = "key eq \"ab\nc\""
-)
-
-const newlineInString = "{\"==\": [{\"var\": \"key\"}, \"a\nbc\"]}"
-
-const consecutiveOperands = "{\"in\": [{\"var\": \"n\"}, [1\n2]]}"
 
 func multilineFlag(query string, scheduled bool) *flagdef.InternalFlag {
 	rule := flagdef.Rule{Query: &query, VariationResult: new("A")}
@@ -340,13 +368,6 @@ func TestInternalFlag_MultilineQueries(t *testing.T) {
 	}
 }
 
-const (
-	nikunjyPlanPro   = `plan eq "pro"`
-	nikunjyPlanFree  = `plan eq "free"`
-	jsonlogicPlanPro = `{"==": [{"var": "plan"}, "pro"]}`
-	teamPlan         = "team"
-)
-
 func TestRule_Evaluate_ContextAttributes(t *testing.T) {
 	t.Parallel()
 
@@ -496,14 +517,6 @@ func TestInternalFlag_Value_RulesOfBothQueryFormats(t *testing.T) {
 	}
 }
 
-// countingContext counts how often the evaluation reads the attributes of the context, which is what converting the
-// context for the query engines does (once, for every query rule of the evaluation).
-type countingContext struct {
-	ffcontext.Context
-
-	reads atomic.Int64
-}
-
 func (c *countingContext) GetCustom() map[string]any {
 	c.reads.Add(1)
 
@@ -569,12 +582,6 @@ func TestInternalFlag_Value_ContextConversions(t *testing.T) {
 		})
 	}
 }
-
-const (
-	anyone   = "anyone"
-	user42   = "user-42"
-	variantB = "variant-b"
-)
 
 func TestNikunjyPool_Evaluate(t *testing.T) {
 	t.Parallel()
@@ -942,13 +949,6 @@ func TestNikunjyPool_ConcurrentInvalidQueries(t *testing.T) {
 		assert.Empty(t, results[i], "goroutine %d should return empty variation", i)
 	}
 }
-
-const (
-	nobody      = "nobody"
-	user0000001 = "user-0000001"
-	userRepl    = "user-replaced"
-	idPrefix    = "user-"
-)
 
 // idList returns `key in ["user-0000000", ...]` with count ids, where the id at position replaced (if it is not
 // negative) is changed to replacement. A query of 200 ids is long enough to be given a key by validation.

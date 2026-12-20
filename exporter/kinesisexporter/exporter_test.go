@@ -42,6 +42,11 @@ const (
 	profileVar            = "AWS_PROFILE"
 )
 
+const (
+	okEntry  = `{"SequenceNumber":"1"}`
+	badEntry = `{"ErrorCode":"InternalFailure"}`
+)
+
 var credentialScope = regexp.MustCompile(`Credential=([^/]+)/[^/]+/([^/]+)/`)
 
 // call is one PutRecords request the fake endpoint received.
@@ -63,6 +68,41 @@ type fakeKinesis struct {
 	url     string
 	calls   []call
 	mu      sync.Mutex
+}
+
+// unencodableEvent is an event whose JSON encoding fails.
+type unencodableEvent struct{ exporter.FeatureEvent }
+
+type exportCase struct {
+	name     string
+	events   []exporter.ExportableEvent
+	settings *kinesisexporter.Settings
+	respond  func(int, *call) (int, string)
+	// wantData is the data of the records of each call, as the indexes of the events.
+	wantData [][]int
+	// wantCounts is the number of records of each call, when only the sizes matter.
+	wantCounts []int
+	wantStream string
+	wantArn    string
+	// wantPartitionKey and wantHashKey are what every record carries, when the case sets them.
+	wantPartitionKey string
+	wantHashKey      string
+	wantErr          []string
+	// backoff is the pause between two attempts; the default is a millisecond.
+	backoff time.Duration
+	// cancelOnFirstAnswer cancels the context of the export when the endpoint has sent its first answer.
+	cancelOnFirstAnswer bool
+}
+
+// environment is a row of TestExporter_Export_Environment: the environment before the call and the one before the
+// second call. "{url}" stands for the address of the fake endpoint.
+type environment struct {
+	env        map[string]string
+	thenEnv    map[string]string
+	name       string
+	wantErr    string
+	wantKeyIDs []string
+	noConfig   bool
 }
 
 // accepted is the answer of a Kinesis that stores every record of the request.
@@ -193,9 +233,6 @@ func encoded(t *testing.T, idx ...int) []string {
 	return out
 }
 
-// unencodableEvent is an event whose JSON encoding fails.
-type unencodableEvent struct{ exporter.FeatureEvent }
-
 func (unencodableEvent) MarshalJSON() ([]byte, error) { return nil, assert.AnError }
 
 func TestExporter_IsBulk(t *testing.T) {
@@ -264,11 +301,6 @@ func TestNewSettings(t *testing.T) {
 	}
 }
 
-const (
-	okEntry  = `{"SequenceNumber":"1"}`
-	badEntry = `{"ErrorCode":"InternalFailure"}`
-)
-
 // reject answers every record where failing says so with the error code, and accepts the others.
 func reject(code string, failing func(call, rec int) bool) func(int, *call) (int, string) {
 	return func(index int, got *call) (int, string) {
@@ -301,27 +333,6 @@ func answer(first string) func(int, *call) (int, string) {
 
 		return acceptAll(index, got)
 	}
-}
-
-type exportCase struct {
-	name     string
-	events   []exporter.ExportableEvent
-	settings *kinesisexporter.Settings
-	respond  func(int, *call) (int, string)
-	// wantData is the data of the records of each call, as the indexes of the events.
-	wantData [][]int
-	// wantCounts is the number of records of each call, when only the sizes matter.
-	wantCounts []int
-	wantStream string
-	wantArn    string
-	// wantPartitionKey and wantHashKey are what every record carries, when the case sets them.
-	wantPartitionKey string
-	wantHashKey      string
-	wantErr          []string
-	// backoff is the pause between two attempts; the default is a millisecond.
-	backoff time.Duration
-	// cancelOnFirstAnswer cancels the context of the export when the endpoint has sent its first answer.
-	cancelOnFirstAnswer bool
 }
 
 func exportCases() []exportCase {
@@ -612,17 +623,6 @@ func checkExport(t *testing.T, tt *exportCase) {
 			assert.Equal(t, tt.wantHashKey, sent.hashKey)
 		}
 	}
-}
-
-// environment is a row of TestExporter_Export_Environment: the environment before the call and the one before the
-// second call. "{url}" stands for the address of the fake endpoint.
-type environment struct {
-	env        map[string]string
-	thenEnv    map[string]string
-	name       string
-	wantErr    string
-	wantKeyIDs []string
-	noConfig   bool
 }
 
 // Export reads the AWS_* variables of the process when it has no configuration, and tries again at the next call when

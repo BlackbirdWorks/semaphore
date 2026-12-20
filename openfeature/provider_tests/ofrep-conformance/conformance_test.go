@@ -64,6 +64,19 @@ type singleFlagCase struct {
 	wantStatus       int
 }
 
+type bulkTestCase struct {
+	headers             map[string]string
+	wantFlagErrors      map[string]string
+	wantReasonByKey     map[string]string
+	name                string
+	targetURL           string
+	body                string
+	wantErrorCode       string
+	wantFlagKeys        []string
+	wantAbsentValueKeys []string
+	wantStatus          int
+}
+
 func singleFlagTestCases(baseURL, authURL string) []singleFlagCase {
 	return []singleFlagCase{
 		{
@@ -432,19 +445,6 @@ func assertActiveBulkFlags(t *testing.T, body []byte) {
 		require.True(t, ok, "missing flag %q in bulk response", key)
 		assert.Equal(t, wantVal, entry[jsonValueField], "flag %q", key)
 	}
-}
-
-type bulkTestCase struct {
-	headers             map[string]string
-	wantFlagErrors      map[string]string
-	wantReasonByKey     map[string]string
-	name                string
-	targetURL           string
-	body                string
-	wantErrorCode       string
-	wantFlagKeys        []string
-	wantAbsentValueKeys []string
-	wantStatus          int
 }
 
 func assertBulkValidResponse(t *testing.T, body []byte, valErr error, testCase *bulkTestCase) {

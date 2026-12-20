@@ -12,15 +12,6 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 )
 
-// Errors of the fold. They are the only sentinels of the usage exporters: an exporter wraps them with its own prefix
-// ("valkeyexporter: %w") and a caller matches them with [errors.Is]. The texts carry no prefix of their own.
-var (
-	// ErrUnsupportedEvent is returned for an event that is not a usage record.
-	ErrUnsupportedEvent = errors.New("only usage records are exported")
-	// ErrBadRecord is returned for a usage record whose lastUsed is not an RFC 3339 instant.
-	ErrBadRecord = errors.New("unreadable usage record")
-)
-
 // Defaults of the usage exporters, used by the relay when the entry does not set them. They are the constants of the
 // reader ([usage.DefaultHourlyRetention] and its siblings), so the two sides cannot drift.
 const (
@@ -33,6 +24,15 @@ const (
 const (
 	hour = time.Hour
 	day  = 24 * time.Hour
+)
+
+// Errors of the fold. They are the only sentinels of the usage exporters: an exporter wraps them with its own prefix
+// ("valkeyexporter: %w") and a caller matches them with [errors.Is]. The texts carry no prefix of their own.
+var (
+	// ErrUnsupportedEvent is returned for an event that is not a usage record.
+	ErrUnsupportedEvent = errors.New("only usage records are exported")
+	// ErrBadRecord is returned for a usage record whose lastUsed is not an RFC 3339 instant.
+	ErrBadRecord = errors.New("unreadable usage record")
 )
 
 // Options say which buckets the fold makes. The zero value makes no hourly and no daily bucket (a retention of zero
@@ -50,14 +50,6 @@ type Options struct {
 	LastUsedRetention time.Duration
 }
 
-func (o Options) now() time.Time {
-	if o.Now != nil {
-		return o.Now()
-	}
-
-	return clock.Now()
-}
-
 // Bucket is the counts of one hourly or daily bucket of one flag set.
 type Bucket struct {
 	// Start is the first instant of the bucket, an hour or day boundary in UTC.
@@ -67,9 +59,6 @@ type Bucket struct {
 	// Counts is the sum of the counts of each flag key in the bucket.
 	Counts map[string]int64
 }
-
-// FlagKeys are the flag keys of the bucket in bytewise order.
-func (b Bucket) FlagKeys() []string { return sortedKeys(b.Counts) }
 
 // Set is what one flush writes for one flag set.
 type Set struct {
@@ -83,6 +72,30 @@ type Set struct {
 	// Days are the daily buckets, oldest first.
 	Days []Bucket
 }
+
+// Batch is what one flush writes, by flag set name. The caller owns it: the fold keeps no reference to the maps and
+// slices it returns. [Fold] never stores a nil set; a nil entry of a batch built by hand is a set with no keys and no
+// buckets for the methods of [Set]. Sets holds pointers, so that a method of a set is called on a map element
+// (batch.Sets[name].FlagKeys()) and a set is not copied.
+type Batch struct {
+	Sets map[string]*Set
+}
+
+type accum struct {
+	hours, days map[int64]*Bucket
+	last        map[string]int64
+}
+
+func (o Options) now() time.Time {
+	if o.Now != nil {
+		return o.Now()
+	}
+
+	return clock.Now()
+}
+
+// FlagKeys are the flag keys of the bucket in bytewise order.
+func (b Bucket) FlagKeys() []string { return sortedKeys(b.Counts) }
 
 // FlagKeys are the flag keys of Last in bytewise order. A nil set has none.
 func (s *Set) FlagKeys() []string {
@@ -181,14 +194,6 @@ func sortedKeys[V any](from map[string]V) []string {
 	return keys
 }
 
-// Batch is what one flush writes, by flag set name. The caller owns it: the fold keeps no reference to the maps and
-// slices it returns. [Fold] never stores a nil set; a nil entry of a batch built by hand is a set with no keys and no
-// buckets for the methods of [Set]. Sets holds pointers, so that a method of a set is called on a map element
-// (batch.Sets[name].FlagKeys()) and a set is not copied.
-type Batch struct {
-	Sets map[string]*Set
-}
-
 // SetNames are the names of the flag sets in bytewise order.
 func (b Batch) SetNames() []string { return slices.Sorted(maps.Keys(b.Sets)) }
 
@@ -244,11 +249,6 @@ func Fold(events []exporter.ExportableEvent, opts Options) (Batch, error) {
 	}
 
 	return batch, nil
-}
-
-type accum struct {
-	hours, days map[int64]*Bucket
-	last        map[string]int64
 }
 
 // add counts the record in the bucket that starts at start; the bucket expires span after its start.

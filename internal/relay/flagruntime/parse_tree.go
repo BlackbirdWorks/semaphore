@@ -27,6 +27,24 @@ type resolvedTree struct {
 	taken  bool
 }
 
+// heldFlags is what the previous state of an object holds to take flags over.
+type heldFlags struct {
+	prev *objState
+}
+
+// checkResults are the format checks of the flags of a file, in the order of its entries.
+type checkResults struct {
+	// results holds the check of every entry that was run now, by index.
+	results map[int]flagspec.FlagCheck
+	// held says that the previous record of the entry stands.
+	held map[int]flagSource
+	// reused is the number of checks that came from the read of the tree that the caller handed over, not from a
+	// second read of the flag.
+	reused int
+	// skipped is true when no check applies: the file has a second document, or one flag failed its check.
+	skipped bool
+}
+
 func parseTree(ctx context.Context, svc *flagdef.Service, obj *Object, prev *objState, maxSteps int) *parsedFlags {
 	resolved, errResult := resolveFlagsTree(ctx, svc, obj, maxSteps)
 	if errResult != nil {
@@ -328,11 +346,6 @@ func (p *parsedFlags) accept(ctx context.Context, svc *flagdef.Service, name, su
 	return exact
 }
 
-// heldFlags is what the previous state of an object holds to take flags over.
-type heldFlags struct {
-	prev *objState
-}
-
 // heldSources returns the flags that the previous state of an object can give back, none when it holds none read by
 // the same reader.
 func heldSources(prev *objState, format string) heldFlags {
@@ -359,19 +372,6 @@ func (h heldFlags) source(name string) (flagSource, bool) {
 	}
 
 	return src, true
-}
-
-// checkResults are the format checks of the flags of a file, in the order of its entries.
-type checkResults struct {
-	// results holds the check of every entry that was run now, by index.
-	results map[int]flagspec.FlagCheck
-	// held says that the previous record of the entry stands.
-	held map[int]flagSource
-	// reused is the number of checks that came from the read of the tree that the caller handed over, not from a
-	// second read of the flag.
-	reused int
-	// skipped is true when no check applies: the file has a second document, or one flag failed its check.
-	skipped bool
 }
 
 // checkEntries runs the format check of the flags whose check the previous state does not hold. The checks must run

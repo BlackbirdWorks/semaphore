@@ -11,6 +11,19 @@ import (
 	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
+const manifestHead = "apiVersion: semaphore/v1\nkind: Manifest\nchannel: stable\n"
+
+const (
+	decodeFlagSet decoderUnderTest = iota
+	decodeManifest
+	decodeFlags
+)
+
+// TestErrorsNeverQuoteValues feeds malformed documents whose values are canaries and asserts that no canary
+// appears in any error.
+// decoderUnderTest names the decoder that a malformed document is aimed at.
+type decoderUnderTest int
+
 func TestUnmarshal(t *testing.T) {
 	t.Parallel()
 
@@ -196,8 +209,6 @@ func TestUnmarshalFlagsNamesTheUnsupportedFormat(t *testing.T) {
 	require.ErrorIs(t, err, flagspec.ErrUnsupportedFormat)
 	assert.EqualError(t, err, `flagspec: unsupported format: "toml"`)
 }
-
-const manifestHead = "apiVersion: semaphore/v1\nkind: Manifest\nchannel: stable\n"
 
 func TestDecodeRulesOfBothFormats(t *testing.T) {
 	t.Parallel()
@@ -402,17 +413,6 @@ func TestJSONIsReadLikeYAML(t *testing.T) {
 		require.Error(t, err)
 	})
 }
-
-// TestErrorsNeverQuoteValues feeds malformed documents whose values are canaries and asserts that no canary
-// appears in any error.
-// decoderUnderTest names the decoder that a malformed document is aimed at.
-type decoderUnderTest int
-
-const (
-	decodeFlagSet decoderUnderTest = iota
-	decodeManifest
-	decodeFlags
-)
 
 // decodeWith runs one decoder and returns its error.
 func decodeWith(which decoderUnderTest, data string) error {

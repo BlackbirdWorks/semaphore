@@ -36,6 +36,55 @@ const (
 	collectorPath = "/v1/data/collector"
 )
 
+const (
+	anonymousBulkPath = "/ofrep/v1/evaluate/flags"
+	adminValidatePath = "/admin/v1/flags/validate"
+	infoPath          = "/info"
+	bannerText        = "Semaphore Relay Proxy"
+	bannerArt         = "█▀ █▀▀ █▀▄▀█ ▄▀█ █▀█ █ █ █▀█ █▀█ █▀▀\n▄█ ██▄ █ ▀ █ █▀█ █▀▀ █▀█ █▄█ █▀▄ ██▄\n"
+	bulkBody          = `{"context":{"targetingKey":"u"}}`
+	headerAPIKey      = "X-Api-Key"
+	headerAccept      = "Accept"
+	headerContentType = "Content-Type"
+	mimeJSON          = "application/json"
+)
+
+const (
+	openSet     = "open"
+	openObject  = "flags-open"
+	otherObject = "flags-other"
+)
+
+const opsListeners = "server:\n  listeners:\n    - {name: api, address: \":1031\"}\n" +
+	"    - {name: ops, address: \":1032\", role: ops}\n"
+
+const (
+	wsPath  = "/stream/v1/ws/flag/change"
+	ssePath = "/stream/v1/sse/flag/change"
+)
+
+const refreshPath = "/admin/v1/retriever/refresh"
+
+const (
+	rotatedKey   = "66666666-6666-4666-8666-666666666666"
+	otherSetName = "other-set"
+	otherSetKey  = "77777777-7777-4777-8777-777777777777"
+	otherFlags   = "flags-other-set"
+)
+
+const (
+	ofrepBody     = `{"context":{"targetingKey":"u"}}`
+	directSetFile = "apiKeys: [" + tenantKey + "]\nflags:\n  - {key: flags/a.yaml}\n"
+)
+
+// streamClient is a client of the change streams: it reads what the relay sends until it is closed.
+type streamClient struct {
+	events chan string
+	closed chan error
+	// received counts every message the client got.
+	received atomic.Int64
+}
+
 // keysOf returns the sorted keys of the object at the path of a JSON body.
 func keysOf(t *testing.T, body, path string) []string {
 	t.Helper()
@@ -219,19 +268,6 @@ func TestRunKeylessCollectorDropsTheEventsOfPrivateFlags(t *testing.T) {
 	assert.Equal(t, notPublicLine(2), droppedNotPublic(t, rig))
 }
 
-const (
-	anonymousBulkPath = "/ofrep/v1/evaluate/flags"
-	adminValidatePath = "/admin/v1/flags/validate"
-	infoPath          = "/info"
-	bannerText        = "Semaphore Relay Proxy"
-	bannerArt         = "█▀ █▀▀ █▀▄▀█ ▄▀█ █▀█ █ █ █▀█ █▀█ █▀▀\n▄█ ██▄ █ ▀ █ █▀█ █▀▀ █▀█ █▄█ █▀▄ ██▄\n"
-	bulkBody          = `{"context":{"targetingKey":"u"}}`
-	headerAPIKey      = "X-Api-Key"
-	headerAccept      = "Accept"
-	headerContentType = "Content-Type"
-	mimeJSON          = "application/json"
-)
-
 func jsonHeader() http.Header { return http.Header{headerContentType: {mimeJSON}} }
 
 // pollNext is poll for a relay that already polled: the reader waits for its tick, the first round signal was taken.
@@ -268,12 +304,6 @@ func (r *relayRig) infoPublic(t *testing.T) string {
 
 	return after[:end+1]
 }
-
-const (
-	openSet     = "open"
-	openObject  = "flags-open"
-	otherObject = "flags-other"
-)
 
 // publicSets are the flag sets of the tests: the tenant, with its key, and flag sets without keys.
 func publicSets(open ...string) []flagspec.FlagSet {
@@ -407,9 +437,6 @@ func TestRunHideBanner(t *testing.T) {
 	}
 }
 
-const opsListeners = "server:\n  listeners:\n    - {name: api, address: \":1031\"}\n" +
-	"    - {name: ops, address: \":1032\", role: ops}\n"
-
 // startWithOps starts a relay from a file with an api and an ops listener; the ops listener is open from the start.
 func startWithOps(t *testing.T, extra string) (*relayRig, string) {
 	t.Helper()
@@ -521,19 +548,6 @@ func TestRunAppliesTheStreamAndValidateSettings(t *testing.T) {
 
 	status, _ = doRequest(t, http.MethodPost, rig.opsURL+adminValidatePath, `{"x":1}`, headers)
 	assert.NotEqual(t, http.StatusRequestEntityTooLarge, status, "a small body is read")
-}
-
-const (
-	wsPath  = "/stream/v1/ws/flag/change"
-	ssePath = "/stream/v1/sse/flag/change"
-)
-
-// streamClient is a client of the change streams: it reads what the relay sends until it is closed.
-type streamClient struct {
-	events chan string
-	closed chan error
-	// received counts every message the client got.
-	received atomic.Int64
 }
 
 func dialWebsocket(t *testing.T, base, key string) *streamClient {
@@ -731,8 +745,6 @@ func TestRunClosesThePublicStreamsWhenTheFlagsAreWithdrawn(t *testing.T) {
 	rig.awaitOpen(t, corehttp.ClientCounts{Websocket: 1, SSE: 1}, "the streams that are open")
 }
 
-const refreshPath = "/admin/v1/retriever/refresh"
-
 // The answer of a refresh is about what the relay serves: the evaluation that follows it already sees the new value.
 func TestRunRefreshAnswersWhatIsServed(t *testing.T) {
 	t.Parallel()
@@ -760,13 +772,6 @@ func TestRunRefreshAnswersWhatIsServed(t *testing.T) {
 		assert.InDelta(t, value, got, 0, "the evaluation after the refresh serves the new generation")
 	}
 }
-
-const (
-	rotatedKey   = "66666666-6666-4666-8666-666666666666"
-	otherSetName = "other-set"
-	otherSetKey  = "77777777-7777-4777-8777-777777777777"
-	otherFlags   = "flags-other-set"
-)
 
 // keyedSets are the flag sets with keys: the tenant with the given keys, and another flag set with its own key.
 func keyedSets(tenantKeys ...string) []flagspec.FlagSet {
@@ -904,11 +909,6 @@ func TestRunKeepsTheFirstPublicFlagSetWhenAnotherDefinesTheSameFlag(t *testing.T
 	assert.Contains(t, info, "a flag key of the public flag sets")
 	assert.NotContains(t, rig.stderr.String(), tenantKey)
 }
-
-const (
-	ofrepBody     = `{"context":{"targetingKey":"u"}}`
-	directSetFile = "apiKeys: [" + tenantKey + "]\nflags:\n  - {key: flags/a.yaml}\n"
-)
 
 // The plain form of the bootstrap file: the `flags` section names the flag files, and there is no flag set file
 // anywhere. With no API key the flag set is public; a changed flag file and a new one below the prefix are served

@@ -33,6 +33,13 @@ type prefixedBackend struct {
 	prefix string
 }
 
+// listHandler answers the objects.list request with the pages it is given, and counts the requests.
+type listHandler struct {
+	pages map[string]string
+	query []string
+	count atomic.Int64
+}
+
 func (b prefixedBackend) Put(key string, content []byte) error {
 	return b.fakeGCSBackend.Put(b.prefix+key, content)
 }
@@ -83,13 +90,6 @@ func TestConformance_FakeGCSServerLister(t *testing.T) {
 
 	storetest.RunLister(t, "fake-gcs-server", fakeListerFixture(""))
 	storetest.RunLister(t, "fake-gcs-server with a prefix", fakeListerFixture("teams/a"))
-}
-
-// listHandler answers the objects.list request with the pages it is given, and counts the requests.
-type listHandler struct {
-	pages map[string]string
-	query []string
-	count atomic.Int64
 }
 
 func (h *listHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {

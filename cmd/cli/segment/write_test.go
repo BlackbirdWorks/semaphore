@@ -64,6 +64,29 @@ type env struct {
 	name  string
 }
 
+// step is one command of a row.
+type step struct {
+	stdin string
+	args  []string
+}
+
+// writeCase is a row: the steps run in order, and the checks are about the state after the last one.
+type writeCase struct {
+	wantErr       error
+	name          string
+	segment       string
+	versionKey    string
+	wantMembers   []string
+	wantOut       []string
+	wantNotOut    []string
+	steps         []step
+	wantMeta      store.Meta
+	wantCode      int
+	wantAnnounced bool
+	wantMetaKnown bool
+	hold          bool
+}
+
 // envs are the stores of the rows without docker: the in-memory store, and the Valkey adapter over a stub server that
 // speaks the protocol (the same adapter that the docker rows run against a real server).
 func envs() []env {
@@ -110,29 +133,6 @@ func runOn(t *testing.T, connect connectFunc, stdin string, args ...string) *out
 		}, strings.NewReader(stdin), files(), &helper.Streams{Stdout: &out, Stderr: &errOut}, args)
 
 	return &outcome{stdout: out.String(), stderr: errOut.String(), err: err}
-}
-
-// step is one command of a row.
-type step struct {
-	stdin string
-	args  []string
-}
-
-// writeCase is a row: the steps run in order, and the checks are about the state after the last one.
-type writeCase struct {
-	wantErr       error
-	name          string
-	segment       string
-	versionKey    string
-	wantMembers   []string
-	wantOut       []string
-	wantNotOut    []string
-	steps         []step
-	wantMeta      store.Meta
-	wantCode      int
-	wantAnnounced bool
-	wantMetaKnown bool
-	hold          bool
 }
 
 func cmdArgs(cmd, name string, extra ...string) []string {

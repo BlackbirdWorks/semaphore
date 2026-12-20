@@ -12,6 +12,10 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
 )
 
+var errVerifyFailed = errors.New("verification failed")
+
+type brokenWriter struct{}
+
 func TestExitCodeOf(t *testing.T) {
 	t.Parallel()
 
@@ -86,8 +90,6 @@ func TestJSONErrorName(t *testing.T) {
 	}
 }
 
-type brokenWriter struct{}
-
 func (brokenWriter) Write([]byte) (int, error) { return 0, errBoom }
 
 func TestWriteJSONError(t *testing.T) {
@@ -151,5 +153,3 @@ func TestFatalPrinterWritesToStderr(t *testing.T) {
 		})
 	}
 }
-
-var errVerifyFailed = errors.New("verification failed")

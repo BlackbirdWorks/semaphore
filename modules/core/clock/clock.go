@@ -30,6 +30,9 @@ var (
 	mono = time.Now
 )
 
+// Mark is the start of a measured duration. It has no date: it cannot be printed or compared with one.
+type Mark struct{ at time.Time }
+
 // utcNow is [time.Now] in UTC, with no monotonic reading.
 func utcNow() time.Time { return time.Now().UTC() }
 
@@ -42,9 +45,6 @@ func Now() time.Time { return wall() }
 // [time.Time.Add], [time.Time.Before] and [time.Time.After] between them, are not changed by a step of the system
 // clock. Its zone is the one of the machine: never format it, store it for output or compare it with a date.
 func Mono() time.Time { return mono() }
-
-// Mark is the start of a measured duration. It has no date: it cannot be printed or compared with one.
-type Mark struct{ at time.Time }
 
 // Start begins the measure of an elapsed time.
 func Start() Mark { return Mark{at: mono()} }

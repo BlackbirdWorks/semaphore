@@ -12,12 +12,6 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 )
 
-// ErrNilSource is returned by [New] for a nil source.
-var ErrNilSource = errors.New("snapshot: nil source")
-
-// Class is the class of the last failure of a holder. It never holds a member id.
-type Class string
-
 const (
 	// ClassNone means the last refresh succeeded.
 	ClassNone Class = ""
@@ -38,6 +32,18 @@ const (
 
 // checkEvery is how many members are read between two looks at the context.
 const checkEvery = 1024
+
+// ErrNilSource is returned by [New] for a nil source.
+var ErrNilSource = errors.New("snapshot: nil source")
+
+var (
+	_ segment.Provider      = (*Holder)(nil)
+	_ segment.StaleReporter = (*Holder)(nil)
+	_ segment.Live          = (*Holder)(nil)
+)
+
+// Class is the class of the last failure of a holder. It never holds a member id.
+type Class string
 
 // Options bounds the memory of one holder. A zero field means the default of the segment package.
 type Options struct {
@@ -77,9 +83,6 @@ type snap struct {
 	missing  bool // the store answered that the segment does not exist: no set is held
 }
 
-// failing reports whether the last refresh failed: an error that is not the answer "the segment is missing".
-func (s *snap) failing() bool { return s.lastErr != ClassNone && s.lastErr != ClassMissing }
-
 // Holder keeps the member set of one segment. Reads are lock-free; Refresh is driven by the caller (it starts no
 // goroutine and no timer) and calls are serialised.
 type Holder struct {
@@ -90,6 +93,9 @@ type Holder struct {
 	refresh sync.Mutex
 	overdue atomic.Bool
 }
+
+// failing reports whether the last refresh failed: an error that is not the answer "the segment is missing".
+func (s *snap) failing() bool { return s.lastErr != ClassNone && s.lastErr != ClassMissing }
 
 // New returns a holder of the segment name, empty until the first successful Refresh.
 func New(name string, src segment.SnapshotSource, opts Options) (*Holder, error) {
@@ -107,12 +113,6 @@ func New(name string, src segment.SnapshotSource, opts Options) (*Holder, error)
 
 	return &Holder{src: src, name: name, opts: opts}, nil
 }
-
-var (
-	_ segment.Provider      = (*Holder)(nil)
-	_ segment.StaleReporter = (*Holder)(nil)
-	_ segment.Live          = (*Holder)(nil)
-)
 
 // Capabilities implements [segment.Provider]: the holder can answer from a set that is older than it should be.
 func (h *Holder) Capabilities() segment.Capabilities { return segment.Capabilities{Stale: h} }

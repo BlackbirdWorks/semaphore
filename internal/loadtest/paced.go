@@ -35,22 +35,6 @@ type Windows struct {
 	mu    sync.Mutex
 }
 
-// Begin marks the start of a disturbance.
-func (w *Windows) Begin() {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-
-	w.open = time.Since(w.start)
-}
-
-// End marks the end of the disturbance that Begin started.
-func (w *Windows) End() {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-
-	w.spans = append(w.spans, [2]time.Duration{w.open, time.Since(w.start)})
-}
-
 // Latency summarises the answers of one class of requests.
 type Latency struct {
 	Requests int
@@ -73,6 +57,22 @@ type pacedSample struct {
 	due     time.Duration
 	latency time.Duration
 	failed  bool
+}
+
+// Begin marks the start of a disturbance.
+func (w *Windows) Begin() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	w.open = time.Since(w.start)
+}
+
+// End marks the end of the disturbance that Begin started.
+func (w *Windows) End() {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+
+	w.spans = append(w.spans, [2]time.Duration{w.open, time.Since(w.start)})
 }
 
 // RunPaced sends opts.Rate requests per second to t for opts.Duration while disturb runs on its own goroutine (it

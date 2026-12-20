@@ -35,21 +35,6 @@ const (
 	tinyEvents = 1_000_000
 )
 
-// requestOf is the body of a request with the events.
-func requestOf(events ...string) string {
-	return `{"meta":{},"events":[` + strings.Join(events, ",") + `]}`
-}
-
-// limitEvents is count copies of limitEvent.
-func limitEvents(count int) []string {
-	out := make([]string, count)
-	for i := range out {
-		out[i] = limitEvent
-	}
-
-	return out
-}
-
 // collectLimitRow is a row of [TestCollectEvalData_Handle]: a body, and what the collector does with it.
 type collectLimitRow struct {
 	name        string
@@ -73,6 +58,21 @@ type collectLimitRow struct {
 	wantExact bool
 	// recorded says that the row is a recorded body: only wantResult is checked.
 	recorded bool
+}
+
+// requestOf is the body of a request with the events.
+func requestOf(events ...string) string {
+	return `{"meta":{},"events":[` + strings.Join(events, ",") + `]}`
+}
+
+// limitEvents is count copies of limitEvent.
+func limitEvents(count int) []string {
+	out := make([]string, count)
+	for i := range out {
+		out[i] = limitEvent
+	}
+
+	return out
 }
 
 // TestCollectEvalData_Handle checks the limit of events of one request: a request up to the limit is ingested whole,

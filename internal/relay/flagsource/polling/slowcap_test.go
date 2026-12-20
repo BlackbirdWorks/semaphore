@@ -19,6 +19,14 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/polling"
 )
 
+// closableStore counts the reads that begin after its Close.
+type closableStore struct {
+	*hangStore
+
+	closed    atomic.Bool
+	usedAfter atomic.Int64
+}
+
 // setOfFiles is a flag set file that names the flag files.
 func setOfFiles(apiKey string, names ...string) string {
 	var set strings.Builder
@@ -424,14 +432,6 @@ func TestSource_Run_ALateAnswerNobodyAskedForIsDroppedAfterAFewPasses(t *testing
 
 		run.stop(t)
 	})
-}
-
-// closableStore counts the reads that begin after its Close.
-type closableStore struct {
-	*hangStore
-
-	closed    atomic.Bool
-	usedAfter atomic.Int64
 }
 
 func (c *closableStore) Close(context.Context) error {

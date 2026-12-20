@@ -17,10 +17,29 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/httpsettings"
 )
 
+// maxCloudErrorBody bounds the body of an answer that is no success: the libraries read it whole to build their error,
+// before the reader and its size limit see it.
+const maxCloudErrorBody = 64 << 10
+
 // ErrCloudRangeRefused is the cause of a request that a cloud client was about to send to resume a read that broke: one
 // with a Range header, or a second one in a call. The stores ask for whole objects, so it would be a request behind the
 // back of the reader and its budget.
 var ErrCloudRangeRefused = errors.New("objectstore: a cloud store does not resume a broken read")
+
+// callKey is the key of the count of requests of one call in its context.
+type callKey struct{}
+
+type wholeObjectsOnly struct {
+	next      http.RoundTripper
+	closeIdle func()
+}
+
+// cappedBody reads at most the bytes its limit allows and closes the original body.
+type cappedBody struct {
+	io.Reader
+
+	body io.Closer
+}
 
 // cloudCleartext reports whether the endpoint is a cleartext one (a loopback emulator).
 func cloudCleartext(endpoint string) bool {
@@ -77,13 +96,6 @@ func NewCloudClient(rt http.RoundTripper) *http.Client {
 	return &http.Client{Transport: rt, CheckRedirect: HTTPRedirectPolicy(DefaultHTTPMaxRedirects)}
 }
 
-// maxCloudErrorBody bounds the body of an answer that is no success: the libraries read it whole to build their error,
-// before the reader and its size limit see it.
-const maxCloudErrorBody = 64 << 10
-
-// callKey is the key of the count of requests of one call in its context.
-type callKey struct{}
-
 // WithOneRequest returns a context for one call of a store: the transport lets one request through for it (the
 // redirects the client follows to the same host are part of that request).
 func WithOneRequest(ctx context.Context) context.Context {
@@ -96,11 +108,6 @@ func WithOneRequest(ctx context.Context) context.Context {
 // It also caps the body of an answer that is no success.
 func WholeObjectsOnly(next http.RoundTripper) http.RoundTripper {
 	return wholeObjectsOnly{next: next, closeIdle: httpclient.IdleCloserOf(next)}
-}
-
-type wholeObjectsOnly struct {
-	next      http.RoundTripper
-	closeIdle func()
 }
 
 // CloseIdleConnections closes the idle connections of the transport below, which [http.Client] looks for.
@@ -128,13 +135,6 @@ func (w wholeObjectsOnly) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 
 	return resp, nil
-}
-
-// cappedBody reads at most the bytes its limit allows and closes the original body.
-type cappedBody struct {
-	io.Reader
-
-	body io.Closer
 }
 
 // Close implements [io.Closer].

@@ -11,6 +11,12 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 )
 
+const (
+	flightAnswered flightVerdict = iota
+	flightTimedOut
+	callerGone
+)
+
 // Inflight is a call of [Resolver.Begin] that waits for the store.
 type Inflight struct {
 	start   time.Time
@@ -22,6 +28,16 @@ type Inflight struct {
 	accs    segAccs
 	obs     CallObservation
 }
+
+// decision is what the breaker of a segment said to this call.
+type decision struct {
+	sst *segState
+	gen uint64
+	ok  bool
+}
+
+// flightVerdict is how the wait for one flight ended.
+type flightVerdict uint8
 
 // Begin is the first half of [Resolver.Contains]: it answers the lookups that the cache has and starts the call to the
 // store for the others, without waiting for it. It returns nil when the call does not wait (every lookup was answered,
@@ -89,13 +105,6 @@ func (in *Inflight) Wait(ctx context.Context) error {
 	}
 
 	return err
-}
-
-// decision is what the breaker of a segment said to this call.
-type decision struct {
-	sst *segState
-	gen uint64
-	ok  bool
 }
 
 // waitFor reads the answers of the flights. Each lookup waits for its own flight, until the context of the caller
@@ -231,15 +240,6 @@ func keepAnswered(
 
 	return storeErrs, waitErrs
 }
-
-// flightVerdict is how the wait for one flight ended.
-type flightVerdict uint8
-
-const (
-	flightAnswered flightVerdict = iota
-	flightTimedOut
-	callerGone
-)
 
 // awaitFlight waits for a flight, and tells how the wait ended: a flight that timed out ended with the context of its
 // call, a caller that is gone with its own context.

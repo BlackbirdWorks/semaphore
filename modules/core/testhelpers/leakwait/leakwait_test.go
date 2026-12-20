@@ -12,6 +12,11 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/leakwait"
 )
 
+const (
+	stackA  = "a.b"
+	noFrame = "no-such-frame-anywhere-xyz"
+)
+
 // Each row starts a goroutine whose frame is its own marker, so the parallel rows do not see each other.
 type marker func(stop <-chan struct{}, started chan<- struct{})
 
@@ -149,11 +154,6 @@ func TestMatching(t *testing.T) {
 		})
 	}
 }
-
-const (
-	stackA  = "a.b"
-	noFrame = "no-such-frame-anywhere-xyz"
-)
 
 func TestContains(t *testing.T) {
 	t.Parallel()

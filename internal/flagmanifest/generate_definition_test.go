@@ -28,6 +28,21 @@ const (
 	one                         = "One"
 )
 
+//go:embed testdata/fixtures
+var fixturesFS embed.FS
+
+type generateDefinitionCase struct {
+	flags   map[string]flagdef.InternalFlag
+	name    string
+	fixture string
+	// wantErr, when non-empty, asserts the returned error contains it.
+	// In that case the manifest output (and fixture) are not checked.
+	wantErr string
+	// wantLogs is the set of expected slog messages. Map iteration is
+	// non-deterministic, so order is not asserted.
+	wantLogs []string
+}
+
 // variationsOf builds the map[string]*any value expected by InternalFlag.Variations
 // from a plain map[string]any literal.
 func variationsOf(values map[string]any) map[string]*any {
@@ -74,21 +89,6 @@ func boolFlagWithExperimentation(
 	}
 
 	return internalFlag
-}
-
-//go:embed testdata/fixtures
-var fixturesFS embed.FS
-
-type generateDefinitionCase struct {
-	flags   map[string]flagdef.InternalFlag
-	name    string
-	fixture string
-	// wantErr, when non-empty, asserts the returned error contains it.
-	// In that case the manifest output (and fixture) are not checked.
-	wantErr string
-	// wantLogs is the set of expected slog messages. Map iteration is
-	// non-deterministic, so order is not asserted.
-	wantLogs []string
 }
 
 func runGenerateDefinitionTests(t *testing.T, tests []generateDefinitionCase) {

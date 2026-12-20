@@ -26,6 +26,10 @@ type backgroundUpdater struct {
 	closed  bool
 }
 
+// Ticker is the source of the moments at which the manager polls its retrievers: it returns the channel of the
+// ticks for an interval, and the function that stops them. The default is a [time.Ticker].
+type Ticker func(interval time.Duration) (ticks <-chan time.Time, stop func())
+
 // loopContext returns the context of a loop of the poll: it has the values of parent but not its end, and it ends
 // when the updater is closed (at once when it is closed already). The returned function releases it, and must be
 // called when the loop returns.
@@ -43,10 +47,6 @@ func (bgu *backgroundUpdater) loopContext(parent context.Context) (context.Conte
 
 	return ctx, cancel
 }
-
-// Ticker is the source of the moments at which the manager polls its retrievers: it returns the channel of the
-// ticks for an interval, and the function that stops them. The default is a [time.Ticker].
-type Ticker func(interval time.Duration) (ticks <-chan time.Time, stop func())
 
 // realTicker is the default [Ticker].
 func realTicker(interval time.Duration) (<-chan time.Time, func()) {

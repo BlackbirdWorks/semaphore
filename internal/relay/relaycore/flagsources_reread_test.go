@@ -26,6 +26,16 @@ const (
 	rereadSetNew = "name: one\napiKeys: [key-one]\nflags:\n  - {key: flags/b.yaml}\n"
 )
 
+// changingStub is a Valkey stub whose flag set file changes under the read while it is armed: each attempt of the read
+// starts with an empty value, and a writer lands the new file before the check of the empty answer, for the first
+// `changes` attempts; the attempt after those sees the new file whole.
+type changingStub struct {
+	stub    *dialtest.Stub
+	armed   atomic.Bool
+	exists  atomic.Int32
+	changes int32
+}
+
 // scrape is the text of the metrics endpoint of the relay, as the ops port serves it.
 func scrape(t *testing.T, registry *prometheus.Registry) string {
 	t.Helper()
@@ -52,16 +62,6 @@ func series(t *testing.T, text, name string) (float64, bool) {
 	}
 
 	return 0, false
-}
-
-// changingStub is a Valkey stub whose flag set file changes under the read while it is armed: each attempt of the read
-// starts with an empty value, and a writer lands the new file before the check of the empty answer, for the first
-// `changes` attempts; the attempt after those sees the new file whole.
-type changingStub struct {
-	stub    *dialtest.Stub
-	armed   atomic.Bool
-	exists  atomic.Int32
-	changes int32
 }
 
 func newChangingStub(t *testing.T, changes int32) *changingStub {

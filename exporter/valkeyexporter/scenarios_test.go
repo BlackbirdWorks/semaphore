@@ -17,16 +17,6 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
 )
 
-// env is a store that the scenarios run against: the fake of the untagged tests, a real server in the docker tests.
-// entry is what a key holds, read from the fake or from a real server.
-type entry = valkeyfake.Entry
-
-type env struct {
-	dial func() (valkey.Client, error)
-	// snapshot reads every key under the prefix.
-	snapshot func(t *testing.T, prefix string) map[string]entry
-}
-
 const (
 	setSpaced  = "a b:c"
 	setBraced  = "a}:{b"
@@ -38,17 +28,45 @@ const (
 	dailyDefault  = usagefold.DefaultDailyRetention
 )
 
-// now is the one instant of the exporter tests, given to every exporter as its clock. It is not clocktest.Instant: the
-// docker tests run against a real server, which drops a key whose expiry is already past on the clock of the machine,
-// so the instant lies far in the future. Every other instant of the tests is an offset of it.
-func now() time.Time { return time.Date(2099, 6, 15, 12, 0, 0, 0, time.UTC) }
-
 const (
 	hourText = "2006-01-02T15"
 	dayText  = "2006-01-02"
 	// stampText is the layout of the instants of a usage record.
 	stampText = "2006-01-02T15:04:05.000Z07:00"
 )
+
+// env is a store that the scenarios run against: the fake of the untagged tests, a real server in the docker tests.
+// entry is what a key holds, read from the fake or from a real server.
+type entry = valkeyfake.Entry
+
+type env struct {
+	dial func() (valkey.Client, error)
+	// snapshot reads every key under the prefix.
+	snapshot func(t *testing.T, prefix string) map[string]entry
+}
+
+// batch is one flush of one exporter instance (one replica, or one exporter entry).
+type batch struct {
+	prefix string
+	events []exporter.ExportableEvent
+	hourly time.Duration
+	daily  time.Duration
+	// last is the retention of the last-use set; zero never prunes.
+	last time.Duration
+}
+
+type scenario struct {
+	want    func(prefix string) map[string]entry
+	name    string
+	batches []batch
+	// fakeOnly rows need an instant that is past for the store: a real server has the clock of the machine.
+	fakeOnly bool
+}
+
+// now is the one instant of the exporter tests, given to every exporter as its clock. It is not clocktest.Instant: the
+// docker tests run against a real server, which drops a key whose expiry is already past on the clock of the machine,
+// so the instant lies far in the future. Every other instant of the tests is an offset of it.
+func now() time.Time { return time.Date(2099, 6, 15, 12, 0, 0, 0, time.UTC) }
 
 // lastSeenOf is the instant the records of the scenarios were last used: half a minute before the end of the hour
 // that holds now.
@@ -71,32 +89,16 @@ func usage(set, flag string, count int64, lastUsed time.Time) *exporter.UsageEve
 	})
 }
 
-// batch is one flush of one exporter instance (one replica, or one exporter entry).
-type batch struct {
-	prefix string
-	events []exporter.ExportableEvent
-	hourly time.Duration
-	daily  time.Duration
-	// last is the retention of the last-use set; zero never prunes.
-	last time.Duration
-}
-
 func std(events ...exporter.ExportableEvent) batch {
 	return batch{events: events, hourly: hourlyDefault, daily: dailyDefault, last: dailyDefault}
 }
 
-type scenario struct {
-	want    func(prefix string) map[string]entry
-	name    string
-	batches []batch
-	// fakeOnly rows need an instant that is past for the store: a real server has the clock of the machine.
-	fakeOnly bool
-}
-
 // keys: the layout under test, written out here and not computed by the code under test.
 func hourKey(prefix, set, bucket string) string { return prefix + ":v1:{" + set + "}:h:" + bucket }
-func dayKey(prefix, set, bucket string) string  { return prefix + ":v1:{" + set + "}:d:" + bucket }
-func lastKey(prefix, set string) string         { return prefix + ":v1:{" + set + "}:last" }
+
+func dayKey(prefix, set, bucket string) string { return prefix + ":v1:{" + set + "}:d:" + bucket }
+
+func lastKey(prefix, set string) string { return prefix + ":v1:{" + set + "}:last" }
 
 func unix(t time.Time) int64 { return t.Unix() }
 

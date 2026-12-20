@@ -22,6 +22,15 @@ import (
 // pairWidth is the items of a name and a value.
 const pairWidth = 2
 
+// keysChunk is how many member keys one request of the keys layout carries. The lock is renewed strictly right before
+// each request, so a lock that is lost lets through at most one chunk.
+const keysChunk = 500
+
+var _ store.Store = (*Store)(nil)
+
+// errCounted stops the scan of countKeys when its counter is full.
+var errCounted = errors.New("counted")
+
 // Backend is what the core needs of a client library: the admin store (every script and scan), and the two commands
 // that a segment write sends outside it. Each command is sent through the caller's client, so a client that is
 // instrumented gives each of them a span.
@@ -41,7 +50,11 @@ type Store struct {
 	backend Backend
 }
 
-var _ store.Store = (*Store)(nil)
+// pulled is a [segmentadmin.Source] over a pull iterator of ids.
+type pulled struct {
+	next func() (string, bool)
+	line int
+}
 
 // New returns the core over the backend.
 func New(backend Backend) *Store { return &Store{backend: backend} }
@@ -247,12 +260,6 @@ func (s *Store) Replace(ctx context.Context, ref *store.Ref, rep *store.Replacem
 	}
 
 	return writes, nil
-}
-
-// pulled is a [segmentadmin.Source] over a pull iterator of ids.
-type pulled struct {
-	next func() (string, bool)
-	line int
 }
 
 // Next implements [segmentadmin.Source].
@@ -486,13 +493,6 @@ func (s *Store) countKeys(ctx context.Context, ref *store.Ref, limit int) (int64
 
 	return int64(counter.Count()), counter.More(), nil
 }
-
-// errCounted stops the scan of countKeys when its counter is full.
-var errCounted = errors.New("counted")
-
-// keysChunk is how many member keys one request of the keys layout carries. The lock is renewed strictly right before
-// each request, so a lock that is lost lets through at most one chunk.
-const keysChunk = 500
 
 // applyKeys writes the member keys in chunks of [keysChunk], each preceded by a strict check of the lock with its own
 // script. A script cannot do the write too: the member keys lie in other cluster slots than the lock key (and than

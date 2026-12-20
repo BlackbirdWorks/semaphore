@@ -21,6 +21,11 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
+type syncBuffer struct {
+	buf bytes.Buffer
+	mu  sync.Mutex
+}
+
 // generationContent builds a content in which every flag of every flag set, and every API key, carries the
 // generation: a reader that sees two generations in one runtime sees two numbers.
 func generationContent(t *testing.T, gen uint64, sets int) *flagruntime.Content {
@@ -276,11 +281,6 @@ func TestSwapBuildsOnlyTheChangedFlagSetsAndSharesTheRest(t *testing.T) {
 	assert.Equal(t, flagruntime.OutcomeApplied, res.Outcome)
 	assert.Same(t, candidate, r.holder.Load())
 	assert.Len(t, r.parsed, 4, "the swap parses nothing more")
-}
-
-type syncBuffer struct {
-	buf bytes.Buffer
-	mu  sync.Mutex
 }
 
 func (b *syncBuffer) Write(p []byte) (int, error) {

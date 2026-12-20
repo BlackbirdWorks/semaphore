@@ -123,16 +123,6 @@ progressive-flag:
         date: 2022-02-01T00:00:00Z
 `
 
-// wireRequest is one request of the wire golden test.
-type wireRequest struct {
-	headers http.Header
-	name    string
-	method  string
-	path    string
-	body    string
-	ops     bool
-}
-
 const (
 	extJSON        = "json"
 	pathBulk       = "/ofrep/v1/evaluate/flags"
@@ -144,6 +134,25 @@ const (
 	pathEvalObject = "/v1/feature/obj-flag/eval"
 	etagHeader     = "If-None-Match"
 )
+
+// wireRequest is one request of the wire golden test.
+type wireRequest struct {
+	headers http.Header
+	name    string
+	method  string
+	path    string
+	body    string
+	ops     bool
+}
+
+// numberLiteral is a number as a flag file spells it.
+type numberLiteral struct {
+	name string
+	text string
+	// noTOML marks a spelling that TOML cannot hold, and the relay refuses the others it can not type (an integer
+	// beyond int64): those are pinned through the validate endpoint only.
+	noTOML bool
+}
 
 func wireGet(name, path string, hdr http.Header, ops bool) wireRequest {
 	return wireRequest{name: name, method: http.MethodGet, path: path, headers: hdr, ops: ops}
@@ -494,15 +503,6 @@ func TestWireGolden_Streams(t *testing.T) {
 	case <-time.After(waitBound):
 		require.FailNow(t, "no websocket message")
 	}
-}
-
-// numberLiteral is a number as a flag file spells it.
-type numberLiteral struct {
-	name string
-	text string
-	// noTOML marks a spelling that TOML cannot hold, and the relay refuses the others it can not type (an integer
-	// beyond int64): those are pinned through the validate endpoint only.
-	noTOML bool
 }
 
 func numberLiterals() []numberLiteral {

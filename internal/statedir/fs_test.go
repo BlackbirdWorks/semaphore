@@ -19,6 +19,13 @@ import (
 
 var errSpy = errors.New("sync failed")
 
+var errBusy = errors.New("flush busy")
+
+var errNoFlush = errors.New("cannot flush a directory on this system")
+
+// victimCheck says what must be under a name after a save: the tree under it as it was before the save, or a file.
+type victimCheck func(t *testing.T, victim string, before map[string]string)
+
 // TestOSFS_OpenFlushesTheParentOfEachDirectoryItCreates: a cache directory that Open creates is reachable after a
 // power loss only when the entry of every created directory is durable, so the parent of each is flushed, top down;
 // an existing directory costs no flush.
@@ -76,8 +83,6 @@ func TestOSFS_OpenFlushesTheParentOfEachDirectoryItCreates(t *testing.T) {
 		})
 	}
 }
-
-var errBusy = errors.New("flush busy")
 
 // TestOSFS_AFailedFlushIsRememberedAndRetriedByTheNextOpen: the path exists after a failed flush, and that does not
 // mean its entry is durable. The next Open flushes what is left (not what was done) until it works, and then no more.
@@ -204,8 +209,6 @@ func TestNew_RetriesAFailedParentFlushWithItsOwnOpener(t *testing.T) {
 		})
 	}
 }
-
-var errNoFlush = errors.New("cannot flush a directory on this system")
 
 // TestOSRoot_TheLayoutStepFollowsTheDirectoryFlushOfThePlatform: the layout step flushes the directory through the
 // one function of the platform (flushDir). When the platform cannot flush a directory and says so with an error, the
@@ -459,9 +462,6 @@ func TestOS_ADirectoryWhereAFileBelongsDoesNotBlockTheSaves(t *testing.T) {
 		})
 	}
 }
-
-// victimCheck says what must be under a name after a save: the tree under it as it was before the save, or a file.
-type victimCheck func(t *testing.T, victim string, before map[string]string)
 
 // untouchedVictim: what was there is byte-identical: the same names, types, modes, contents and link targets.
 func untouchedVictim(t *testing.T, victim string, before map[string]string) {

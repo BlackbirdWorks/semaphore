@@ -14,6 +14,13 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
+// DefaultCollectorMaxBodyBytes is the default largest body of the data collector (16 MiB). An official provider
+// flushes at 10000 pending events and keeps at most twice that after a failed flush: 20000 events of about 800 bytes.
+const DefaultCollectorMaxBodyBytes int64 = 16 << 20
+
+// compile-time check of the interface implemented by the type.
+var _ huma.Resolver = (*Request)(nil)
+
 // Option customizes a controller of this package.
 type Option func(*options)
 
@@ -27,6 +34,25 @@ type options struct {
 	// allowContextDateTime keeps the currentDateTime that a client sends in its context.
 	allowContextDateTime bool
 }
+
+// RawHandler is the handler of an endpoint that is served without huma: it reads the request and writes the
+// response itself, and returns the error to send when it did not write the response.
+type RawHandler interface {
+	Handler(w http.ResponseWriter, r *http.Request) error
+}
+
+// Request holds what the typed handlers read from the request besides their parameters: the API key and the
+// content type of the body. huma fills it (it is not part of the description of the API).
+type Request struct {
+	apiKey      string
+	contentType string
+	source      helper.KeySource
+}
+
+// LevelCheck tells whether a log level is on, from the logger of the relay, without building the logger of a request
+// (the request logger is built the first time it is asked for, and a record that the level drops would have built it
+// for nothing). The zero value says every level is on, so that a handler built without one logs as before.
+type LevelCheck func(ctx context.Context, level slog.Level) bool
 
 // WithAllowContextDateTime lets the currentDateTime of the context of a request move the clock of its evaluation. Off
 // by default: a caller must not be able to open a scheduled rollout early.
@@ -84,20 +110,6 @@ func optionsOf(opts []Option) options {
 	return chosen
 }
 
-// RawHandler is the handler of an endpoint that is served without huma: it reads the request and writes the
-// response itself, and returns the error to send when it did not write the response.
-type RawHandler interface {
-	Handler(w http.ResponseWriter, r *http.Request) error
-}
-
-// Request holds what the typed handlers read from the request besides their parameters: the API key and the
-// content type of the body. huma fills it (it is not part of the description of the API).
-type Request struct {
-	apiKey      string
-	contentType string
-	source      helper.KeySource
-}
-
 // NewRequest returns the Request of a request with the API key and the content type.
 func NewRequest(apiKey, contentType string) Request {
 	return Request{apiKey: apiKey, contentType: contentType}
@@ -120,10 +132,6 @@ func (r *Request) KeySource() helper.KeySource { return r.source }
 // ContentType returns the content type of the body of the request.
 func (r *Request) ContentType() string { return r.contentType }
 
-// DefaultCollectorMaxBodyBytes is the default largest body of the data collector (16 MiB). An official provider
-// flushes at 10000 pending events and keeps at most twice that after a failed flush: 20000 events of about 800 bytes.
-const DefaultCollectorMaxBodyBytes int64 = 16 << 20
-
 // BodyOpts configures an operation that reads its own body: huma reads the bytes (the handler decodes them, so
 // the error bodies stay the ones of the relay proxy). The read stops at maxBodyBytes and the answer is 413; zero or
 // less means no size limit. The read is also bound by readTimeout (the read timeout of the server): a slow or
@@ -145,14 +153,6 @@ func BodyOpts(operation *huma.Operation, readTimeout time.Duration, maxBodyBytes
 	operation.SkipValidateBody = true
 	operation.SkipValidateParams = true
 }
-
-// compile-time check of the interface implemented by the type.
-var _ huma.Resolver = (*Request)(nil)
-
-// LevelCheck tells whether a log level is on, from the logger of the relay, without building the logger of a request
-// (the request logger is built the first time it is asked for, and a record that the level drops would have built it
-// for nothing). The zero value says every level is on, so that a handler built without one logs as before.
-type LevelCheck func(ctx context.Context, level slog.Level) bool
 
 // On reports whether level is logged.
 func (c LevelCheck) On(ctx context.Context, level slog.Level) bool {

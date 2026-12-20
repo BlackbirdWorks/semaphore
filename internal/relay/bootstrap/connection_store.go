@@ -1,5 +1,11 @@
 package bootstrap
 
+// Pipelining modes of a valkey connection.
+const (
+	PipeliningAlways = "always"
+	PipeliningAuto   = "auto"
+)
+
 // StoreTLS is the TLS setting of a redis or valkey connection. TLS is off unless Enable is true.
 type StoreTLS struct {
 	// ServerName overrides the name the server certificate is checked against.
@@ -78,12 +84,6 @@ type RedisConnection struct {
 	// Script makes the atomic check one Lua script instead of MULTI/EXEC. It has no effect with atomic false.
 	Script bool `json:"script,omitzero" validate:"-" yaml:"script,omitempty"`
 }
-
-// Pipelining modes of a valkey connection.
-const (
-	PipeliningAlways = "always"
-	PipeliningAuto   = "auto"
-)
 
 // ValkeyConnection is a connection of type valkey: a store of dynamic segments and of flag set files and flag files,
 // reached through valkey-go. One connection serves the segments and the flags: both are dialled from its settings, so

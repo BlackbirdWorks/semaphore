@@ -22,6 +22,17 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
+const emptyObject = "{}"
+
+const (
+	// FlagConfigErrorInvalidRequest is the error code of a request that cannot be parsed.
+	FlagConfigErrorInvalidRequest FlagConfigurationError = "INVALID_REQUEST"
+	// FlagConfigErrorRetrievingFlags is the error code returned when the flags cannot be retrieved.
+	FlagConfigErrorRetrievingFlags FlagConfigurationError = "RETRIEVING_FLAGS_ERROR"
+)
+
+var errNotAnObject = errors.New("the flag is not encoded as a JSON object")
+
 // FlagConfigurationAPICtrl serves the flag configuration API of the relay proxy.
 type FlagConfigurationAPICtrl struct {
 	flagsetManager service.FlagSetResolver
@@ -29,6 +40,50 @@ type FlagConfigurationAPICtrl struct {
 	tracing        tracing.Providers
 	// exposeErrors puts the text of a read or decode error in the answer (the debug level).
 	exposeErrors bool
+}
+
+// FlagConfigurationRequest is the request body of the flag configuration API.
+type FlagConfigurationRequest struct {
+	Flags []string `json:"flags" required:"false"`
+}
+
+// FlagConfigurationError is the error code returned by the flag configuration API.
+type FlagConfigurationError = string
+
+// FlagConfigurationResponse is the response body of the flag configuration API.
+type FlagConfigurationResponse struct {
+	Flags                       map[string]flagdef.Flag `json:"flags,omitempty"`
+	EvaluationContextEnrichment map[string]any          `json:"evaluationContextEnrichment,omitempty"`
+	ErrorCode                   string                  `json:"errorCode,omitempty"`
+	ErrorDetails                string                  `json:"errorDetails,omitempty"`
+	// stored is the encoded body, assembled from the encodings the flag set keeps; empty when the response is encoded
+	// from its fields.
+	stored []byte
+}
+
+// flagWithSegments is a flag of the configuration that uses segments: the flag as it is encoded, with the names of the
+// segments its rules use and whether one is dynamic. No member and no key pattern is ever listed.
+type flagWithSegments struct {
+	flagdef.Flag
+
+	segments       []string
+	requiresServer bool
+}
+
+// FlagConfigurationInput is the request of the flag configuration endpoint.
+type FlagConfigurationInput struct {
+	Request
+
+	IfNoneMatch string `doc:"The request will be processed only if ETag doesn't match." header:"If-None-Match"`
+	// RawBody is the JSON document of a FlagConfigurationRequest, the handler decodes it.
+	RawBody []byte `contentType:"application/json"`
+}
+
+// FlagConfigurationOutput is the response of the flag configuration endpoint.
+type FlagConfigurationOutput struct {
+	LastModified string `header:"Last-Modified"`
+	Body         FlagConfigurationResponse
+	Status       int
 }
 
 // NewAPIFlagConfiguration returns the controller that serves the flag configuration API.
@@ -41,36 +96,6 @@ func NewAPIFlagConfiguration(
 		tracing:        TracingOf(opts),
 		exposeErrors:   ExposeErrorsOf(opts),
 	}
-}
-
-const emptyObject = "{}"
-
-var errNotAnObject = errors.New("the flag is not encoded as a JSON object")
-
-// FlagConfigurationRequest is the request body of the flag configuration API.
-type FlagConfigurationRequest struct {
-	Flags []string `json:"flags" required:"false"`
-}
-
-// FlagConfigurationError is the error code returned by the flag configuration API.
-type FlagConfigurationError = string
-
-const (
-	// FlagConfigErrorInvalidRequest is the error code of a request that cannot be parsed.
-	FlagConfigErrorInvalidRequest FlagConfigurationError = "INVALID_REQUEST"
-	// FlagConfigErrorRetrievingFlags is the error code returned when the flags cannot be retrieved.
-	FlagConfigErrorRetrievingFlags FlagConfigurationError = "RETRIEVING_FLAGS_ERROR"
-)
-
-// FlagConfigurationResponse is the response body of the flag configuration API.
-type FlagConfigurationResponse struct {
-	Flags                       map[string]flagdef.Flag `json:"flags,omitempty"`
-	EvaluationContextEnrichment map[string]any          `json:"evaluationContextEnrichment,omitempty"`
-	ErrorCode                   string                  `json:"errorCode,omitempty"`
-	ErrorDetails                string                  `json:"errorDetails,omitempty"`
-	// stored is the encoded body, assembled from the encodings the flag set keeps; empty when the response is encoded
-	// from its fields.
-	stored []byte
 }
 
 // StoredJSON returns the encoded body that was assembled for the request, or nil.
@@ -107,15 +132,6 @@ func (r FlagConfigurationResponse) MarshalJSON() ([]byte, error) {
 	}
 
 	return out, nil
-}
-
-// flagWithSegments is a flag of the configuration that uses segments: the flag as it is encoded, with the names of the
-// segments its rules use and whether one is dynamic. No member and no key pattern is ever listed.
-type flagWithSegments struct {
-	flagdef.Flag
-
-	segments       []string
-	requiresServer bool
 }
 
 // MarshalJSON encodes the flag with its two fields added at the end.
@@ -237,22 +253,6 @@ func withSegments(flags map[string]flagdef.Flag, user service.SegmentUser) map[s
 	}
 
 	return out
-}
-
-// FlagConfigurationInput is the request of the flag configuration endpoint.
-type FlagConfigurationInput struct {
-	Request
-
-	IfNoneMatch string `doc:"The request will be processed only if ETag doesn't match." header:"If-None-Match"`
-	// RawBody is the JSON document of a FlagConfigurationRequest, the handler decodes it.
-	RawBody []byte `contentType:"application/json"`
-}
-
-// FlagConfigurationOutput is the response of the flag configuration endpoint.
-type FlagConfigurationOutput struct {
-	LastModified string `header:"Last-Modified"`
-	Body         FlagConfigurationResponse
-	Status       int
 }
 
 // Handle is the endpoint to poll if you want to get the configuration of the flags. A request that can not be

@@ -12,6 +12,16 @@ import (
 // Redacted is the marker that a [Default] sealed value prints instead of its content.
 const Redacted = "[REDACTED]"
 
+var (
+	_ encoding.TextMarshaler = Secret{}
+	_ interface {
+		MarshalJSON() ([]byte, error)
+	} = Secret{}
+	_ interface {
+		MarshalYAML() (any, error)
+	} = Secret{}
+)
+
 // Marker names the text that a sealed value prints. It is a type parameter so that the zero value of a sealed value
 // prints the text too, with no field to forget.
 type Marker interface {
@@ -22,14 +32,8 @@ type Marker interface {
 // Default is the marker [Redacted].
 type Default struct{}
 
-// Text implements [Marker].
-func (Default) Text() string { return Redacted }
-
 // Lower is the marker "[redacted]", for a value whose output was in lower case before the types were shared.
 type Lower struct{}
-
-// Text implements [Marker].
-func (Lower) Text() string { return "[redacted]" }
 
 // Sealed is a value that prints its marker with every fmt verb (%v %+v %#v %s %q %d %x %c %U ...), every encoder
 // (JSON, text, YAML, as a value, a field, a map value or a map key) and every slog handler. It is a struct with one
@@ -50,6 +54,12 @@ type Of[T any] = Sealed[T, Default]
 
 // Secret is a string credential sealed with the [Default] marker.
 type Secret = Of[string]
+
+// Text implements [Marker].
+func (Default) Text() string { return Redacted }
+
+// Text implements [Marker].
+func (Lower) Text() string { return "[redacted]" }
 
 // New seals a string credential.
 func New(value string) Secret { return Secret{value: value} }
@@ -92,13 +102,3 @@ func (s Sealed[T, M]) MarshalText() ([]byte, error) { return []byte(s.text()), n
 
 // MarshalYAML implements the Marshaler interface of the YAML encoders.
 func (s Sealed[T, M]) MarshalYAML() (any, error) { return s.text(), nil }
-
-var (
-	_ encoding.TextMarshaler = Secret{}
-	_ interface {
-		MarshalJSON() ([]byte, error)
-	} = Secret{}
-	_ interface {
-		MarshalYAML() (any, error)
-	} = Secret{}
-)

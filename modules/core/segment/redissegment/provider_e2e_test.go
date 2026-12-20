@@ -44,6 +44,39 @@ const (
 	redisImage  = "docker.io/redis:8-alpine"
 )
 
+const e2eFlags = `beta-feature:
+  variations:
+    enabled: true
+    disabled: false
+  targeting:
+    - name: beta
+      query: targetingKey in segment("beta")
+      variation: enabled
+  defaultRule:
+    variation: disabled
+
+deny-list:
+  variations:
+    allowed: true
+    denied: false
+  targeting:
+    - name: deny
+      query: targetingKey in segment("blocked")
+      onError: match
+      variation: denied
+  defaultRule:
+    variation: allowed
+`
+
+const (
+	clusterNodes    = 3
+	clusterBasePort = 7000
+)
+
+const seedChunk = 10_000
+
+var errInjected = errors.New("injected store failure")
+
 type server struct {
 	container *testcontainerredis.RedisContainer
 	client    *redis.Client
@@ -51,8 +84,6 @@ type server struct {
 	fault     *faultHook
 	address   string
 }
-
-var errInjected = errors.New("injected store failure")
 
 // faultHook counts the pipelines that the client sends (one pipeline is one round trip) and injects the faults of
 // the conformance suite between the client and the real server.
@@ -63,6 +94,14 @@ type faultHook struct {
 	count   atomic.Int64
 	mu      sync.Mutex
 	failed  bool
+}
+
+// snapEnv is a real store with a provider whose keys are private to one case.
+type snapEnv struct {
+	prov   *redissegment.Provider
+	srv    *server
+	prefix string
+	bumps  int
 }
 
 func (*faultHook) DialHook(next redis.DialHook) redis.DialHook { return next }
@@ -542,30 +581,6 @@ func TestE2ESwapWhileLookups(t *testing.T) {
 	}
 }
 
-const e2eFlags = `beta-feature:
-  variations:
-    enabled: true
-    disabled: false
-  targeting:
-    - name: beta
-      query: targetingKey in segment("beta")
-      variation: enabled
-  defaultRule:
-    variation: disabled
-
-deny-list:
-  variations:
-    allowed: true
-    denied: false
-  targeting:
-    - name: deny
-      query: targetingKey in segment("blocked")
-      onError: match
-      variation: denied
-  defaultRule:
-    variation: allowed
-`
-
 func TestE2EEngine(t *testing.T) {
 	t.Parallel()
 
@@ -774,11 +789,6 @@ func heldCall(
 
 	return <-errs
 }
-
-const (
-	clusterNodes    = 3
-	clusterBasePort = 7000
-)
 
 // startCluster starts one container that runs three Valkey masters on fixed internal ports and joins them in one
 // cluster. No port is chosen by the test and the container is on the default bridge network: the nodes announce
@@ -1016,16 +1026,6 @@ func TestE2ECluster(t *testing.T) {
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "CROSSSLOT")
 	})
-}
-
-const seedChunk = 10_000
-
-// snapEnv is a real store with a provider whose keys are private to one case.
-type snapEnv struct {
-	prov   *redissegment.Provider
-	srv    *server
-	prefix string
-	bumps  int
 }
 
 func newSnapEnv(tb testing.TB, srv *server, id int64) *snapEnv {

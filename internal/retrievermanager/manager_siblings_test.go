@@ -21,6 +21,22 @@ import (
 	"github.com/blackbirdworks/semaphore/retriever"
 )
 
+var errNotYet = errors.New("not yet")
+
+// untilCancelled returns when its context ends, and says so.
+type untilCancelled struct {
+	finished *atomic.Bool
+}
+
+// gatedBody answers its body once its gate is closed.
+type gatedBody struct {
+	gate chan struct{}
+	body string
+}
+
+// failsInit cannot be initialised: it stays in the list of retrievers that the manager initialises again.
+type failsInit struct{}
+
 func newManager(retrievers ...retriever.Retriever) (*retrievermanager.Manager, *cache.Manager) {
 	logger := slog.New(slog.DiscardHandler)
 	cacheManager := cache.New(notification.NewDispatcher([]notifier.Notifier{}), "", logger)
@@ -37,11 +53,6 @@ func newManager(retrievers ...retriever.Retriever) (*retrievermanager.Manager, *
 	}, retrievers, cacheManager, logger)
 
 	return manager, cacheManager
-}
-
-// untilCancelled returns when its context ends, and says so.
-type untilCancelled struct {
-	finished *atomic.Bool
 }
 
 func (r untilCancelled) Retrieve(ctx context.Context) ([]byte, error) {
@@ -83,12 +94,6 @@ func TestManager_ForceRefresh_ErrorCancelsAndJoinsSiblings(t *testing.T) {
 	}
 
 	assert.Zero(t, goroutinesLabeled("siblings", label), "no goroutine of the call is left")
-}
-
-// gatedBody answers its body once its gate is closed.
-type gatedBody struct {
-	gate chan struct{}
-	body string
 }
 
 func (r gatedBody) Retrieve(context.Context) ([]byte, error) {
@@ -138,15 +143,13 @@ func TestManager_ForceRefresh_MergeOrderIsTheOrderOfTheList(t *testing.T) {
 	}
 }
 
-var errNotYet = errors.New("not yet")
-
-// failsInit cannot be initialised: it stays in the list of retrievers that the manager initialises again.
-type failsInit struct{}
-
 func (failsInit) Retrieve(context.Context) ([]byte, error) { return []byte(singleFlagBody), nil }
-func (failsInit) Init(context.Context, *string) error      { return errNotYet }
-func (failsInit) Shutdown(context.Context) error           { return nil }
-func (failsInit) Status() retriever.Status                 { return retriever.RetrieverNotReady }
+
+func (failsInit) Init(context.Context, *string) error { return errNotYet }
+
+func (failsInit) Shutdown(context.Context) error { return nil }
+
+func (failsInit) Status() retriever.Status { return retriever.RetrieverNotReady }
 
 // Refreshes that run at the same time read and write the list of retrievers that failed to initialise: under -race this
 // fails without a lock.

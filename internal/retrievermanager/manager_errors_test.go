@@ -23,12 +23,6 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
-var (
-	errTheSourceIsDown = errors.New("the source is down")
-	errCannotClose     = errors.New("cannot close")
-	errNo              = errors.New("no")
-)
-
 const persistedFlags = `test-flag:
   variations:
     A: true
@@ -37,19 +31,32 @@ const persistedFlags = `test-flag:
     variation: A
 `
 
+var (
+	errTheSourceIsDown = errors.New("the source is down")
+	errCannotClose     = errors.New("cannot close")
+	errNo              = errors.New("no")
+)
+
 // failingRetriever never retrieves anything.
 type failingRetriever struct{}
+
+// shutdownFailingRetriever retrieves flags but cannot be shut down.
+type shutdownFailingRetriever struct{ countingRetriever }
+
+// secretRetriever holds a credential in a field that a "%v" of the struct would print, and cannot be shut down.
+type secretRetriever struct{ Token string }
+
+type initFailingRetriever struct{ countingRetriever }
 
 func (failingRetriever) Retrieve(context.Context) ([]byte, error) {
 	return nil, errTheSourceIsDown
 }
 
-// shutdownFailingRetriever retrieves flags but cannot be shut down.
-type shutdownFailingRetriever struct{ countingRetriever }
-
 func (*shutdownFailingRetriever) Init(context.Context, *string) error { return nil }
-func (*shutdownFailingRetriever) Shutdown(context.Context) error      { return errCannotClose }
-func (*shutdownFailingRetriever) Status() retriever.Status            { return retriever.RetrieverReady }
+
+func (*shutdownFailingRetriever) Shutdown(context.Context) error { return errCannotClose }
+
+func (*shutdownFailingRetriever) Status() retriever.Status { return retriever.RetrieverReady }
 
 func newErrorManager(r retriever.Retriever, conf retrievermanager.ManagerConfig) *retrievermanager.Manager {
 	logger := slog.New(slog.DiscardHandler)
@@ -213,13 +220,13 @@ func TestManagerShutdownReportsTheRetrieversThatFail(t *testing.T) {
 	assert.ErrorContains(t, mgr.Shutdown(context.Background()), "error while shutting down the retrievers")
 }
 
-// secretRetriever holds a credential in a field that a "%v" of the struct would print, and cannot be shut down.
-type secretRetriever struct{ Token string }
-
 func (secretRetriever) Retrieve(context.Context) ([]byte, error) { return []byte(singleFlagBody), nil }
-func (secretRetriever) Init(context.Context, *string) error      { return nil }
-func (secretRetriever) Shutdown(context.Context) error           { return errCannotClose }
-func (secretRetriever) Status() retriever.Status                 { return retriever.RetrieverReady }
+
+func (secretRetriever) Init(context.Context, *string) error { return nil }
+
+func (secretRetriever) Shutdown(context.Context) error { return errCannotClose }
+
+func (secretRetriever) Status() retriever.Status { return retriever.RetrieverReady }
 
 // TestManagerShutdownErrorNamesTheTypeNotTheValue: the error of a failed shutdown and the log of the manager never
 // carry the fields of the retriever that failed.
@@ -271,11 +278,11 @@ func TestManagerInitFailsWhenARetrieverCannotInitialise(t *testing.T) {
 	assert.ErrorContains(t, err, "retriever *retrievermanager_test.initFailingRetriever: no")
 }
 
-type initFailingRetriever struct{ countingRetriever }
-
 func (*initFailingRetriever) Init(context.Context, *string) error { return errNo }
-func (*initFailingRetriever) Shutdown(context.Context) error      { return nil }
-func (*initFailingRetriever) Status() retriever.Status            { return retriever.RetrieverNotReady }
+
+func (*initFailingRetriever) Shutdown(context.Context) error { return nil }
+
+func (*initFailingRetriever) Status() retriever.Status { return retriever.RetrieverNotReady }
 
 // TestManagerShutdown_ClosesTheCacheWhenARetrieverFails: a retriever that cannot be shut down is reported, and
 // the cache manager is closed all the same.

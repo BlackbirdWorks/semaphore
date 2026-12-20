@@ -9,10 +9,6 @@ import (
 	"strconv"
 )
 
-// State is what a Provider knows of one lookup. The zero value is Unknown. A provider must only set one of the
-// three constants; the engine treats any other value as Unknown.
-type State uint8
-
 const (
 	// Unknown means the provider could not tell: the store is down, the lookup timed out, the segment is not loaded.
 	Unknown State = iota
@@ -22,43 +18,46 @@ const (
 	Member
 )
 
-// String implements [fmt.Stringer].
-func (s State) String() string {
-	switch s {
-	case Unknown:
-		return "unknown"
-	case NotMember:
-		return "notMember"
-	case Member:
-		return "member"
-	}
-
-	return "State(" + strconv.Itoa(int(s)) + ")"
-}
-
-// Valid reports whether the state is one of the three constants.
-func (s State) Valid() bool { return s <= Member }
-
 const (
 	// MaxNameLen is the longest name of a segment.
 	MaxNameLen = 64
 )
 
-// ValidName reports whether name is a segment name: 1 to 64 characters of a-z, 0-9, "_" and "-".
-func ValidName(name string) bool {
-	if name == "" || len(name) > MaxNameLen {
-		return false
-	}
+const (
+	// OnErrorUnknown keeps the lookup Unknown (the opt-in of the three-valued logic): the rule that depends on it does
+	// not match, unless the rule says onError: match. It is not the default: the default is OnErrorNotMember.
+	OnErrorUnknown OnError = "unknown"
+	// OnErrorNotMember turns an Unknown lookup into NotMember. It is the default, as in LaunchDarkly.
+	OnErrorNotMember OnError = "notMember"
+	// OnErrorMember turns an Unknown lookup into Member.
+	OnErrorMember OnError = "member"
+)
 
-	for i := range len(name) {
-		c := name[i]
-		if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '_' && c != '-' {
-			return false
-		}
-	}
+const (
+	// StatusNone means the evaluation did not look any segment up.
+	StatusNone Status = iota
+	// StatusHealthy means every lookup was answered.
+	StatusHealthy
+	// StatusStale means the answers were given from data that is older than it should be (a snapshot that could not be
+	// refreshed): they are used, the way a last known good set is.
+	StatusStale
+	// StatusNotConfigured means a rule used a segment but the evaluation had no provider.
+	StatusNotConfigured
+	// StatusStoreError means a lookup could not be answered by the provider.
+	StatusStoreError
+)
 
-	return true
-}
+var (
+	// ErrInvalidDefinition is wrapped by the errors of the definitions that are not valid.
+	ErrInvalidDefinition = errors.New("invalid segment definition")
+	errInvalidName       = errors.New("invalid name: use 1 to 64 characters of a-z, 0-9, _ and -")
+	errInvalidOnError    = errors.New("invalid onError: want unknown, notMember or member")
+	errDuplicate         = errors.New("duplicated name")
+)
+
+// State is what a Provider knows of one lookup. The zero value is Unknown. A provider must only set one of the
+// three constants; the engine treats any other value as Unknown.
+type State uint8
 
 // Term is a segment term of a flag: the attribute whose value is looked up, in the segment Name.
 type Term struct {
@@ -105,24 +104,6 @@ type Provider interface {
 // OnError is what a lookup of a segment that is Unknown becomes, see Definition.OnError.
 type OnError string
 
-const (
-	// OnErrorUnknown keeps the lookup Unknown (the opt-in of the three-valued logic): the rule that depends on it does
-	// not match, unless the rule says onError: match. It is not the default: the default is OnErrorNotMember.
-	OnErrorUnknown OnError = "unknown"
-	// OnErrorNotMember turns an Unknown lookup into NotMember. It is the default, as in LaunchDarkly.
-	OnErrorNotMember OnError = "notMember"
-	// OnErrorMember turns an Unknown lookup into Member.
-	OnErrorMember OnError = "member"
-)
-
-var (
-	// ErrInvalidDefinition is wrapped by the errors of the definitions that are not valid.
-	ErrInvalidDefinition = errors.New("invalid segment definition")
-	errInvalidName       = errors.New("invalid name: use 1 to 64 characters of a-z, 0-9, _ and -")
-	errInvalidOnError    = errors.New("invalid onError: want unknown, notMember or member")
-	errDuplicate         = errors.New("duplicated name")
-)
-
 // Definition is a segment: its name, where its members are and what an unanswered lookup becomes. It holds no
 // member and no connection detail; the provider that serves the segment holds those.
 type Definition struct {
@@ -142,6 +123,58 @@ type Definition struct {
 	// Dynamic is true for a segment whose members live in a store and are looked up there (see Mode), false for a
 	// segment whose members are loaded in memory from a file.
 	Dynamic bool
+}
+
+// Catalog is the set of the segments that a flag set defines. It is immutable and safe for concurrent use: a change
+// of the definitions is a new Catalog.
+type Catalog struct {
+	defs   map[string]Definition
+	static map[string]*MemberSet
+	live   map[string]Live
+}
+
+// Live answers the membership of one segment from memory that something else keeps current (a snapshot of a store,
+// refreshed off the request path). Answer must not allocate, must not block and must be safe for concurrent use. The
+// status says how far the answer can be trusted: StatusStale for a set that is older than it should be,
+// StatusStoreError with Unknown for a set that was never loaded.
+type Live interface {
+	Answer(id string) (State, Status)
+}
+
+// Status tells how healthy the segment lookups of an evaluation were. The worst status of the lookups wins.
+type Status uint8
+
+// String implements [fmt.Stringer].
+func (s State) String() string {
+	switch s {
+	case Unknown:
+		return "unknown"
+	case NotMember:
+		return "notMember"
+	case Member:
+		return "member"
+	}
+
+	return "State(" + strconv.Itoa(int(s)) + ")"
+}
+
+// Valid reports whether the state is one of the three constants.
+func (s State) Valid() bool { return s <= Member }
+
+// ValidName reports whether name is a segment name: 1 to 64 characters of a-z, 0-9, "_" and "-".
+func ValidName(name string) bool {
+	if name == "" || len(name) > MaxNameLen {
+		return false
+	}
+
+	for i := range len(name) {
+		c := name[i]
+		if (c < 'a' || c > 'z') && (c < '0' || c > '9') && c != '_' && c != '-' {
+			return false
+		}
+	}
+
+	return true
 }
 
 // Validate returns an error that wraps ErrInvalidDefinition when the definition is not valid.
@@ -174,22 +207,6 @@ func (d *Definition) Resolve(state State) State {
 	}
 
 	return Unknown
-}
-
-// Catalog is the set of the segments that a flag set defines. It is immutable and safe for concurrent use: a change
-// of the definitions is a new Catalog.
-type Catalog struct {
-	defs   map[string]Definition
-	static map[string]*MemberSet
-	live   map[string]Live
-}
-
-// Live answers the membership of one segment from memory that something else keeps current (a snapshot of a store,
-// refreshed off the request path). Answer must not allocate, must not block and must be safe for concurrent use. The
-// status says how far the answer can be trusted: StatusStale for a set that is older than it should be,
-// StatusStoreError with Unknown for a set that was never loaded.
-type Live interface {
-	Answer(id string) (State, Status)
 }
 
 // NewCatalogWithLive is [NewCatalogWithSets] with live segments: the catalog answers them from their [Live] source,
@@ -354,23 +371,6 @@ func (c *Catalog) Names() []string {
 
 	return names
 }
-
-// Status tells how healthy the segment lookups of an evaluation were. The worst status of the lookups wins.
-type Status uint8
-
-const (
-	// StatusNone means the evaluation did not look any segment up.
-	StatusNone Status = iota
-	// StatusHealthy means every lookup was answered.
-	StatusHealthy
-	// StatusStale means the answers were given from data that is older than it should be (a snapshot that could not be
-	// refreshed): they are used, the way a last known good set is.
-	StatusStale
-	// StatusNotConfigured means a rule used a segment but the evaluation had no provider.
-	StatusNotConfigured
-	// StatusStoreError means a lookup could not be answered by the provider.
-	StatusStoreError
-)
 
 // String implements [fmt.Stringer] with the values of the evaluation metadata.
 func (s Status) String() string {

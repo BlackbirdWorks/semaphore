@@ -15,6 +15,10 @@ import (
 
 const noneName = "none"
 
+var errDial = errors.New("dial refused")
+
+type timeoutError struct{}
+
 func TestClass(t *testing.T) {
 	t.Parallel()
 
@@ -119,11 +123,8 @@ func TestCounters(t *testing.T) {
 	}
 }
 
-var errDial = errors.New("dial refused")
-
-type timeoutError struct{}
-
 func (timeoutError) Error() string { return "i/o timeout" }
+
 func (timeoutError) Timeout() bool { return true }
 
 func (timeoutError) Temporary() bool { return true }

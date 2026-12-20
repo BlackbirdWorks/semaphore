@@ -14,6 +14,14 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 )
 
+// handedTreeCase is a flags text that a build reads from its tree.
+type handedTreeCase struct {
+	name string
+	text string
+	// check says that the tree was read by the validation before the hand-over.
+	check bool
+}
+
 // treeHandoffContent is treeContent with the tree of the text on the flags object.
 func treeHandoffContent(t *testing.T, gen uint64, text string, tree *flagspec.FlagsTree) *flagruntime.Content {
 	t.Helper()
@@ -41,14 +49,6 @@ func heldTreeOf(t *testing.T, text string, check bool) *flagspec.FlagsTree {
 	}
 
 	return tree
-}
-
-// handedTreeCase is a flags text that a build reads from its tree.
-type handedTreeCase struct {
-	name string
-	text string
-	// check says that the tree was read by the validation before the hand-over.
-	check bool
 }
 
 func TestBuilder_Build_HandedTree(t *testing.T) {

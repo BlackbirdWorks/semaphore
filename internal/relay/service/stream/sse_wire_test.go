@@ -21,16 +21,13 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
+const wirePreamble = ": connected\n\nretry: 3000\n\n"
+
 // wireFixtures hold the bytes that the service of the previous release (the library based one) wrote to a client: the
 // hub must write the same ones.
 //
 //go:embed testdata/fixtures
 var wireFixtures embed.FS
-
-// wireChange is the configuration of the events of the fixtures.
-func wireChange(etag string) stream.ConfigIdentity {
-	return stream.ConfigIdentity{ETag: etag, ModifiedAt: time.Date(2026, time.January, 2, 3, 4, 5, 0, time.UTC)}
-}
 
 // wireClient reads one stream over a real connection.
 type wireClient struct {
@@ -38,6 +35,18 @@ type wireClient struct {
 	body strings.Builder
 	// mark is how much of the body earlier reads consumed.
 	mark int
+}
+
+// plainWriter is a response that cannot flush and cannot set a deadline.
+type plainWriter struct {
+	header http.Header
+	body   strings.Builder
+	status int
+}
+
+// wireChange is the configuration of the events of the fixtures.
+func wireChange(etag string) stream.ConfigIdentity {
+	return stream.ConfigIdentity{ETag: etag, ModifiedAt: time.Date(2026, time.January, 2, 3, 4, 5, 0, time.UTC)}
 }
 
 func openWire(t *testing.T, svc *stream.SSEBroker, state stream.State, lastID string) *wireClient {
@@ -120,8 +129,6 @@ func newWireService(opts ...stream.Option) *stream.SSEBroker {
 	return stream.NewSSEBroker(append(base, opts...)...)
 }
 
-const wirePreamble = ": connected\n\nretry: 3000\n\n"
-
 // The bytes of a stream: the headers, the opening of the body, an event, the catch-up of a client that resumes and a
 // heartbeat are the ones the previous implementation wrote.
 func TestSSEServiceWritesTheBytesOfTheLibraryServer(t *testing.T) {
@@ -196,14 +203,8 @@ func TestSSEServiceWritesTheBytesOfTheLibraryServer(t *testing.T) {
 	}
 }
 
-// plainWriter is a response that cannot flush and cannot set a deadline.
-type plainWriter struct {
-	header http.Header
-	body   strings.Builder
-	status int
-}
+func (w *plainWriter) Header() http.Header { return w.header }
 
-func (w *plainWriter) Header() http.Header    { return w.header }
 func (w *plainWriter) WriteHeader(status int) { w.status = status }
 
 func (w *plainWriter) Write(data []byte) (int, error) {

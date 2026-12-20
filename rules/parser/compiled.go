@@ -19,8 +19,6 @@ const (
 	trueLiteral = "true"
 )
 
-type nodeKind int
-
 // The list length from which IN uses a hash set instead of a linear scan. Below it the scan is as fast and the set
 // only costs memory. A scan of strings costs about 2.7 ns for each element whose length is the one looked for, and a
 // lookup in the set about 40 ns: the set is faster from 16 elements, and holds less than the list from 16 elements
@@ -40,14 +38,25 @@ const (
 	nodeSegment
 )
 
-type valueKind int
-
 const (
 	valueConst valueKind = iota
 	valueInts
 	valueDoubles
 	valueStrings
 )
+
+const (
+	kindNull operationKind = iota
+	kindBool
+	kindString
+	kindFloat
+	kindVersion
+	kindInt
+)
+
+type nodeKind int
+
+type valueKind int
 
 // node is one immutable node of a rule compiled from the ANTLR parse tree.
 // Everything that does not depend on the input object (operators, constants,
@@ -96,14 +105,6 @@ type compareNode struct {
 	keyOpSet bool
 }
 
-func newCompareNode(kind nodeKind, path []string) *compareNode {
-	c := &compareNode{path: path}
-	c.kind = kind
-	c.cmp = c
-
-	return c
-}
-
 // evalState mirrors the mutable state the visitor keeps while walking a
 // rule, including the attribute stack.
 type evalState struct {
@@ -115,6 +116,32 @@ type evalState struct {
 	stack   attrstack.Stack
 	// reached is set by the first pass of a rule with segment terms when it reaches a segment term, see evalToSegment.
 	reached bool
+}
+
+// debugFacts is what an evaluation keeps of the last term that failed, to build its debug error when it is asked for.
+type debugFacts struct {
+	term        *compareNode
+	err         error
+	left, right Operand
+}
+
+// versionCompare is a VersionOperation comparison whose rule version was
+// parsed at compile time.
+type versionCompare struct {
+	// want reports whether left.Compare(right) satisfies the operator.
+	want  func(cmp int) bool
+	right semver.Version
+}
+
+// operationKind is the kind of operation that compares a value: the type of the value on the right of the comparison.
+type operationKind uint8
+
+func newCompareNode(kind nodeKind, path []string) *compareNode {
+	c := &compareNode{path: path}
+	c.kind = kind
+	c.cmp = c
+
+	return c
 }
 
 // resolve reads the attribute at path into leftOp. A path whose parent, at any depth, is absent resolves as an absent
@@ -447,13 +474,6 @@ func (n *compareNode) setDebugErr(state *evalState, err error) {
 	state.debug = debugFacts{term: n, err: err, left: state.leftOp, right: state.rightOp}
 }
 
-// debugFacts is what an evaluation keeps of the last term that failed, to build its debug error when it is asked for.
-type debugFacts struct {
-	term        *compareNode
-	err         error
-	left, right Operand
-}
-
 // build is the debug error of the facts, or nil when no term failed.
 func (f *debugFacts) build() *NestedError {
 	term := f.term
@@ -697,14 +717,6 @@ func applyFor(operation Operation, opType int) func(Operand, Operand) (bool, err
 	return nil
 }
 
-// versionCompare is a VersionOperation comparison whose rule version was
-// parsed at compile time.
-type versionCompare struct {
-	// want reports whether left.Compare(right) satisfies the operator.
-	want  func(cmp int) bool
-	right semver.Version
-}
-
 // compileVersionCompare returns a comparison against the pre-parsed version
 // right for the six comparison operators, or nil to keep VersionOperation
 // (other operators, or a rule version semver rejects: its error is then
@@ -843,18 +855,6 @@ func compileValue(target *compareNode, v IValueContext, src *sourceText) bool {
 
 	return isVersion
 }
-
-// operationKind is the kind of operation that compares a value: the type of the value on the right of the comparison.
-type operationKind uint8
-
-const (
-	kindNull operationKind = iota
-	kindBool
-	kindString
-	kindFloat
-	kindVersion
-	kindInt
-)
 
 // applyForKind is applyFor for the operation of a kind. The compiler asks for compiled operations, see
 // [NullOperation].

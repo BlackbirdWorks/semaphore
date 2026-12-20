@@ -16,6 +16,14 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
+// scanRig is a last-use set that a hook changes between the round trips of a scan.
+type scanRig struct {
+	server fakeServer
+	store  *redisstore.Store
+	key    string
+	calls  atomic.Int64
+}
+
 // usagetestCursor is a cursor of the flag set "s" that names a member.
 func usagetestCursor() string { return store.EncodeCursor("s", 3, "c") }
 
@@ -78,14 +86,6 @@ func TestStore_ScanPageCost(t *testing.T) {
 			assert.Equal(t, ties, seen, "every flag is listed once")
 		})
 	}
-}
-
-// scanRig is a last-use set that a hook changes between the round trips of a scan.
-type scanRig struct {
-	server fakeServer
-	store  *redisstore.Store
-	key    string
-	calls  atomic.Int64
 }
 
 // newScanRig holds the members (score by member) and runs hook before every ZRANGE with the number of the call.

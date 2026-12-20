@@ -23,6 +23,27 @@ const (
 	language = "language"
 )
 
+const (
+	keyEqUserOneAnd = `key eq "user-1" and plan eq "pro"`
+	someoneElse     = "someone-else"
+	targetingKey    = "targeting"
+)
+
+// typedLeaf is a struct whose attribute sits at the depth of its nesting: the typed object of a context that the
+// segment lookup converts to its JSON form and walks.
+type typedLeaf[T any] struct {
+	ID T `json:"id"`
+}
+
+type typedNest[T any] struct {
+	Next T `json:"next"`
+}
+
+type wideObject struct {
+	Rest map[string]int    `json:"rest"`
+	Next typedLeaf[string] `json:"next"`
+}
+
 // BenchmarkRuleEvaluate_NikunjyComplex measures the per-call cost of evaluating a
 // nikunjy targeting query. Before the parser cache, every call re-parses the query
 // via ANTLR; after the cache, parsing happens once per distinct query string.
@@ -344,21 +365,6 @@ func BenchmarkSegmentRuleEvaluation(b *testing.B) {
 	}
 }
 
-// typedLeaf is a struct whose attribute sits at the depth of its nesting: the typed object of a context that the
-// segment lookup converts to its JSON form and walks.
-type typedLeaf[T any] struct {
-	ID T `json:"id"`
-}
-
-type typedNest[T any] struct {
-	Next T `json:"next"`
-}
-
-type wideObject struct {
-	Rest map[string]int    `json:"rest"`
-	Next typedLeaf[string] `json:"next"`
-}
-
 // BenchmarkTypedAttributeSegment measures a segment lookup on an attribute that is read out of a typed object (a
 // struct), by the depth of the attribute, the kind of its leaf and the width of the object.
 func BenchmarkTypedAttributeSegment(b *testing.B) {
@@ -474,12 +480,6 @@ func BenchmarkStaticSegmentRule(b *testing.B) {
 		})
 	}
 }
-
-const (
-	keyEqUserOneAnd = `key eq "user-1" and plan eq "pro"`
-	someoneElse     = "someone-else"
-	targetingKey    = "targeting"
-)
 
 // largeInQuery returns `key in ["user-0000000", ...]` with 300000 ids, a ~4.5 MB query.
 func largeInQuery() string {
@@ -777,7 +777,8 @@ func BenchmarkInternalFlagIsValid_ColdLoad(b *testing.B) {
 	}
 }
 
-func BenchmarkInternalFlagIsValid_Load1000SmallFlags(b *testing.B)  { benchLoad(b, 1000) }
+func BenchmarkInternalFlagIsValid_Load1000SmallFlags(b *testing.B) { benchLoad(b, 1000) }
+
 func BenchmarkInternalFlagIsValid_Load10000SmallFlags(b *testing.B) { benchLoad(b, 10000) }
 
 // BenchmarkInternalFlagValue_Small10000DistinctFlags evaluates 10000 validated flags with

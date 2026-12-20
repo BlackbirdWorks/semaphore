@@ -20,6 +20,8 @@ var (
 	errDatabaseConnectionIsNot = errors.New("database connection is not initialized")
 )
 
+var _ retriever.InitializableRetriever = (*Retriever)(nil)
+
 // Retriever is a configuration struct for a MongoDB connection and Collection.
 type Retriever struct {
 	dbConnection *mongo.Database
@@ -162,5 +164,3 @@ func (r *Retriever) Retrieve(ctx context.Context) ([]byte, error) {
 func (*Retriever) OutputFormat() string {
 	return "json"
 }
-
-var _ retriever.InitializableRetriever = (*Retriever)(nil)

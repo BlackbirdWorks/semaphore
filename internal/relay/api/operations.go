@@ -40,6 +40,15 @@ const keylessNote = "\n\nThe key is optional when a flag set file has no API key
 	"a request without a key is then served by those flags. Without such a flag set every request needs a key. " +
 	"A wrong key is always refused."
 
+const usageWindowDoc = "The period is `[from, to)` in UTC: `from` and `to` are RFC 3339 times, a time without a zone " +
+	"is UTC. " +
+	"`to` is now when absent. The answer gives the effective period (the asked one rounded outward to whole hours, or " +
+	"whole days), its `resolution` (`hour`, `mixed` or `day`) and `partial`: true when the retention of the exporter " +
+	"says a bucket of the period may have expired, so a count can be too low. With `granularity` (`hour` or `day`) it " +
+	"also carries a zero-filled series. The counters are those of the exporter entry of `kind: valkey` named by " +
+	"`exporter`, the first by name when absent; the answers are the ones of the public `sdk/v1/usage` package. " +
+	"Only an admin key may call it."
+
 // securityAll is the security of the endpoints that accept an API key in any of the two headers.
 func securityAll() []map[string][]string {
 	return []map[string][]string{{securityAPIKey: {}}, {securityXAPIKey: {}}}
@@ -604,15 +613,6 @@ func operationCollector() *huma.Operation {
 		Errors: []int{http.StatusBadRequest, http.StatusRequestEntityTooLarge, http.StatusInternalServerError},
 	}
 }
-
-const usageWindowDoc = "The period is `[from, to)` in UTC: `from` and `to` are RFC 3339 times, a time without a zone " +
-	"is UTC. " +
-	"`to` is now when absent. The answer gives the effective period (the asked one rounded outward to whole hours, or " +
-	"whole days), its `resolution` (`hour`, `mixed` or `day`) and `partial`: true when the retention of the exporter " +
-	"says a bucket of the period may have expired, so a count can be too low. With `granularity` (`hour` or `day`) it " +
-	"also carries a zero-filled series. The counters are those of the exporter entry of `kind: valkey` named by " +
-	"`exporter`, the first by name when absent; the answers are the ones of the public `sdk/v1/usage` package. " +
-	"Only an admin key may call it."
 
 func usageErrors() []int {
 	return []int{http.StatusBadRequest, http.StatusUnauthorized, http.StatusNotFound, http.StatusServiceUnavailable}

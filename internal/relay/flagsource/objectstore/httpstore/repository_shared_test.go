@@ -33,6 +33,19 @@ type repositoryFake interface {
 	Counts() httpfake.Counts
 }
 
+// statusGateRow is one answer of a server that does not serve files, and how long the store keeps closed after it.
+type statusGateRow struct {
+	header   http.Header
+	name     string
+	status   int
+	wantWait time.Duration
+}
+
+// storeSettings is a setting of a kind that makes the settings of the store.
+type storeSettings interface {
+	StoreConfig() (*httpstore.Config, error)
+}
+
 // assertNoValidatorMeansBytesCompare checks that a server that sends no validator never turns an unchanged file into a
 // change: the same bytes are the same state, and different bytes are a new read.
 func assertNoValidatorMeansBytesCompare(t *testing.T, store *httpstore.Store, fake repositoryFake) {
@@ -116,14 +129,6 @@ func assertRateLimitHoldsTheStore(
 	assert.Equal(t, 2, requests(), "the read after the reset time went out")
 }
 
-// statusGateRow is one answer of a server that does not serve files, and how long the store keeps closed after it.
-type statusGateRow struct {
-	header   http.Header
-	name     string
-	status   int
-	wantWait time.Duration
-}
-
 // assertStatusClosesTheStore serves the row from a bare server, reads twice, and checks that the second read sent no
 // request when the answer closes the store, that it did otherwise, and that the store reads again after the wait.
 // newStore makes the store of a kind on the address, with the clock of the test.
@@ -186,11 +191,6 @@ func recordedTracing(t *testing.T) (*tracetest.SpanRecorder, tracing.Providers) 
 	t.Cleanup(func() { assert.NoError(t, provider.Shutdown(context.WithoutCancel(t.Context()))) })
 
 	return sink, tracing.New(provider, nil, nil)
-}
-
-// storeSettings is a setting of a kind that makes the settings of the store.
-type storeSettings interface {
-	StoreConfig() (*httpstore.Config, error)
 }
 
 // assertTokenNeverShown checks, after a refused read, that the planted token is in no text the store, its settings, its

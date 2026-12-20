@@ -33,17 +33,17 @@ const (
 	keyReadmeFile = "key=f/readme.txt"
 )
 
-var (
-	errNoSuchKey = errors.New("no such key")
-	errBoom      = errors.New("boom")
-	errKaboom    = errors.New("kaboom")
-)
-
 const (
 	yamlA = "flagA:\n  variations:\n    on: true\n    off: false\n  defaultRule:\n    variation: on\n"
 	yamlB = "flagB:\n  variations:\n    on: true\n    off: false\n  defaultRule:\n    variation: off\n"
 	jsonC = `{"flagC": {"variations": {"on": true, "off": false}, "defaultRule": {"variation": "on"}}}`
 	tomlD = "[flagD]\n[flagD.variations]\non = true\noff = false\n[flagD.defaultRule]\nvariation = \"on\"\n"
+)
+
+var (
+	errNoSuchKey = errors.New("no such key")
+	errBoom      = errors.New("boom")
+	errKaboom    = errors.New("kaboom")
 )
 
 // fakeStore is an in-memory Store. The version of a file is derived from its content.
@@ -66,6 +66,28 @@ type fakeStore struct {
 	getNoVersion bool
 	// noVersion lists the files with an empty version, and Get returns an empty one too.
 	noVersion bool
+}
+
+type step struct {
+	mutate         func(s *fakeStore)
+	check          func(t *testing.T, flags map[string]dto.DTO)
+	wantGets       map[string]int // cumulative number of Get per key
+	wantFormat     string         // expected OutputFormat after the step, "" means not checked
+	wantLog        string
+	wantNoLog      string
+	wantLogCountOf string
+	wantErr        string
+	wantContent    string   // exact content expected for the flag file(s), "" means not checked
+	wantFlags      []string // flag names of the merged flag set, nil means not checked
+	wantSameAs     []string // local files whose decoding (merged) must equal the decoded result
+	wantLogCount   int
+}
+
+type loadCase struct {
+	name  string
+	setup func(s *fakeStore)
+	opts  folderloader.Options
+	steps []step
 }
 
 func (f *fakeStore) List(_ context.Context, prefix string, recursive bool) ([]folderloader.Entry, error) {
@@ -196,28 +218,6 @@ func options(prefix string) folderloader.Options {
 		Provider:    "",
 		Recursive:   false,
 	}
-}
-
-type step struct {
-	mutate         func(s *fakeStore)
-	check          func(t *testing.T, flags map[string]dto.DTO)
-	wantGets       map[string]int // cumulative number of Get per key
-	wantFormat     string         // expected OutputFormat after the step, "" means not checked
-	wantLog        string
-	wantNoLog      string
-	wantLogCountOf string
-	wantErr        string
-	wantContent    string   // exact content expected for the flag file(s), "" means not checked
-	wantFlags      []string // flag names of the merged flag set, nil means not checked
-	wantSameAs     []string // local files whose decoding (merged) must equal the decoded result
-	wantLogCount   int
-}
-
-type loadCase struct {
-	name  string
-	setup func(s *fakeStore)
-	opts  folderloader.Options
-	steps []step
 }
 
 func TestLoader_Load(t *testing.T) {

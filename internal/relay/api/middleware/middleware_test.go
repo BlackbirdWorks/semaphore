@@ -37,6 +37,37 @@ const (
 	basicGood           = "Basic good"
 )
 
+const badKey = "bad"
+
+const (
+	headerUpper = "X-API-Key"
+	headerLower = "x-api-key"
+)
+
+// key is the context key under which the tests of the authentication read the key that was validated.
+type key struct{}
+
+// document is the output of the operation the huma entry points of the middleware are tested with.
+type document struct {
+	Body struct {
+		Name string `json:"name"`
+	}
+	Status int
+}
+
+// resolvedSet is the flag set that the resolver of the tests hands to the handler.
+type resolvedSet struct{ service.FlagSet }
+
+// observedContext is the huma context that counts how often a header is read through it.
+type observedContext struct {
+	humaContext
+
+	reads *int
+}
+
+// humaContext names the embedded interface: the embedded field of that name would hide its Context method.
+type humaContext = huma.Context
+
 // newOK returns a handler that answers a JSON document.
 func newOK() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
@@ -50,17 +81,6 @@ func serve(h http.Handler, req *http.Request) *httptest.ResponseRecorder {
 	h.ServeHTTP(rec, req)
 
 	return rec
-}
-
-// key is the context key under which the tests of the authentication read the key that was validated.
-type key struct{}
-
-// document is the output of the operation the huma entry points of the middleware are tested with.
-type document struct {
-	Body struct {
-		Name string `json:"name"`
-	}
-	Status int
 }
 
 // humaHandler serves one operation, GET /doc, behind a huma API, with the middleware: the same behaviours as the
@@ -243,8 +263,6 @@ func TestKeyAuth(t *testing.T) {
 		})
 	}
 }
-
-const badKey = "bad"
 
 // keyAuthHandler is the handler behind the key authentication, as a huma operation or a plain handler. It writes the
 // key that reached it to gotKey.
@@ -671,11 +689,6 @@ func bearerGood() string {
 	return "Bearer " + testsecret.Decode("Z29vZA==")
 }
 
-const (
-	headerUpper = "X-API-Key"
-	headerLower = "x-api-key"
-)
-
 // The documentation of an operation says whether its key is optional: that is the AllowAnonymous of the configuration.
 func TestKeyAuth_AllowsAnonymous(t *testing.T) {
 	t.Parallel()
@@ -704,9 +717,6 @@ func TestKeyAuth_AllowsAnonymous(t *testing.T) {
 
 // bearerOf is the Authorization header of a bearer token.
 func bearerOf(token string) string { return fmt.Sprintf("%s %s", "Bearer", token) }
-
-// resolvedSet is the flag set that the resolver of the tests hands to the handler.
-type resolvedSet struct{ service.FlagSet }
 
 // TestKeyAuth_Resolved checks that the entry that hands the flag set to the handler refuses and accepts exactly as
 // [middleware.KeyAuth.HTTP] does, and that the handler gets the flag set of the key.
@@ -840,16 +850,6 @@ func TestNewResolvingKeyAuth_NoResolver(t *testing.T) {
 		})
 	}
 }
-
-// observedContext is the huma context that counts how often a header is read through it.
-type observedContext struct {
-	humaContext
-
-	reads *int
-}
-
-// humaContext names the embedded interface: the embedded field of that name would hide its Context method.
-type humaContext = huma.Context
 
 func (o observedContext) Header(name string) string {
 	*o.reads++

@@ -26,6 +26,31 @@ const (
 	hacked  = "hacked"
 )
 
+const nestedFlagYAML = `nested:
+  variations:
+    A: {k: [1, 2, {deep: x}]}
+    B: {k: []}
+  metadata:
+    owner: {team: [a, b]}
+  targeting:
+    - name: r1
+      query: key eq "u"
+      variation: A
+      percentage: {A: 60, B: 40}
+      progressiveRollout:
+        initial: {variation: A, percentage: 0, date: 2021-01-01T00:00:00Z}
+        end: {variation: B, percentage: 100, date: 2022-01-01T00:00:00Z}
+  defaultRule:
+    percentage: {A: 50, B: 50}
+  experimentation:
+    start: 2021-01-01T00:00:00Z
+    end: 2022-01-01T00:00:00Z
+  scheduledRollout:
+    - date: 2021-06-01T00:00:00Z
+      variations: {A: {k: [9]}, B: {k: []}}
+      metadata: {owner: {team: [c]}}
+`
+
 // Test_AllFlags_ReturnsDetachedFlags checks that the flags returned by the public snapshot
 // (AllFlags, which feeds GetFlagsFromCache and the notifier diff) are copies: mutating them must
 // not change what the cache serves to the evaluations or to the next snapshot.
@@ -134,31 +159,6 @@ func Test_AllFlags_HeldSnapshotWhileUpdating(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, live.IsDisable())
 }
-
-const nestedFlagYAML = `nested:
-  variations:
-    A: {k: [1, 2, {deep: x}]}
-    B: {k: []}
-  metadata:
-    owner: {team: [a, b]}
-  targeting:
-    - name: r1
-      query: key eq "u"
-      variation: A
-      percentage: {A: 60, B: 40}
-      progressiveRollout:
-        initial: {variation: A, percentage: 0, date: 2021-01-01T00:00:00Z}
-        end: {variation: B, percentage: 100, date: 2022-01-01T00:00:00Z}
-  defaultRule:
-    percentage: {A: 50, B: 50}
-  experimentation:
-    start: 2021-01-01T00:00:00Z
-    end: 2022-01-01T00:00:00Z
-  scheduledRollout:
-    - date: 2021-06-01T00:00:00Z
-      variations: {A: {k: [9]}, B: {k: []}}
-      metadata: {owner: {team: [c]}}
-`
 
 // Test_AllFlags_ReturnsDeepCopies checks that the nested data of the flags of the public snapshot
 // (variations, rules, metadata, rollouts) is not shared with the live flags.

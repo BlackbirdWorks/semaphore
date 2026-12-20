@@ -72,48 +72,6 @@ type DispatcherConfig struct {
 	DrainTimeout time.Duration
 }
 
-func (c *DispatcherConfig) defaults() {
-	c.Logger = nilguard.LoggerOrDiscard(c.Logger)
-
-	if c.NewManager == nil {
-		c.NewManager = func(_ string, cfg exporter.Config, logger *slog.Logger) EventManager {
-			return exporter.NewManager[Event]([]exporter.Config{cfg}, 0, logger)
-		}
-	}
-
-	if c.After == nil {
-		c.After = newTimer
-	}
-
-	if c.Wait == nil {
-		c.Wait = poller.Wait
-	}
-
-	if c.Now == nil {
-		c.Now = clock.Mono
-	}
-
-	if c.Rand == nil {
-		c.Rand = rand.Float64
-	}
-
-	if c.QueueSize <= 0 {
-		c.QueueSize = DefaultQueueSize
-	}
-
-	if c.BatchSize <= 0 {
-		c.BatchSize = DefaultBatchSize
-	}
-
-	if c.HandoffSize <= 0 {
-		c.HandoffSize = DefaultHandoffSize
-	}
-
-	if c.DrainTimeout <= 0 {
-		c.DrainTimeout = DefaultDrainTimeout
-	}
-}
-
 // Dispatcher owns the one bounded event channel, the one worker that hands every event to every exporter, and the
 // exporters. It is safe for concurrent use.
 //
@@ -171,6 +129,51 @@ type Dispatcher struct {
 type dispatchState struct {
 	active  []*managed
 	retired []*managed
+}
+
+// lockedRead is what [nameEntry.readLocked] reads.
+type lockedRead struct{ held, heldBytes, overflow, exported, drain uint64 }
+
+func (c *DispatcherConfig) defaults() {
+	c.Logger = nilguard.LoggerOrDiscard(c.Logger)
+
+	if c.NewManager == nil {
+		c.NewManager = func(_ string, cfg exporter.Config, logger *slog.Logger) EventManager {
+			return exporter.NewManager[Event]([]exporter.Config{cfg}, 0, logger)
+		}
+	}
+
+	if c.After == nil {
+		c.After = newTimer
+	}
+
+	if c.Wait == nil {
+		c.Wait = poller.Wait
+	}
+
+	if c.Now == nil {
+		c.Now = clock.Mono
+	}
+
+	if c.Rand == nil {
+		c.Rand = rand.Float64
+	}
+
+	if c.QueueSize <= 0 {
+		c.QueueSize = DefaultQueueSize
+	}
+
+	if c.BatchSize <= 0 {
+		c.BatchSize = DefaultBatchSize
+	}
+
+	if c.HandoffSize <= 0 {
+		c.HandoffSize = DefaultHandoffSize
+	}
+
+	if c.DrainTimeout <= 0 {
+		c.DrainTimeout = DefaultDrainTimeout
+	}
 }
 
 // NewDispatcher returns a dispatcher with no exporter. It takes events as soon as it has one, and delivers them
@@ -360,9 +363,6 @@ func (e *nameEntry) readLocked(running []*managed) lockedRead {
 
 	return out
 }
-
-// lockedRead is what [nameEntry.readLocked] reads.
-type lockedRead struct{ held, heldBytes, overflow, exported, drain uint64 }
 
 // status returns the cumulative state of the name; running are the instances that may still hold events.
 //

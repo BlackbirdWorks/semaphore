@@ -63,6 +63,31 @@ const (
 	fullContexts = 2
 )
 
+// paceTick is the interval at which a driver that waits for its exporters looks again.
+const paceTick = 5 * time.Millisecond
+
+const (
+	// flakyExporter is the exporter whose endpoint fails for a while, steadyFile and steadyHook the two exporters of the
+	// same relay that must not feel it.
+	flakyExporter = "flaky"
+	steadyFile    = "steady-file"
+	steadyHook    = "steady-hook"
+	// batchSize is the maxEventInMemory of the exporters: a flush is triggered by that many events.
+	batchSize = 64
+	// pauseStep is how far the clock of the flaky exporter moves to end the pause that follows a failed flush: longer
+	// than any pause (the longest is the maximum back-off of the exporter, 30 seconds by default).
+	pauseStep = time.Hour
+	// outageContexts is the contexts of each flag set that a pass evaluates.
+	outageContexts = 1
+)
+
+// Modes of the endpoint of the flaky exporter.
+const (
+	modeUp int32 = iota
+	modeError
+	modeRefuse
+)
+
 // eventSink is where an exporter of the relay writes, and how the test reads it back.
 type eventSink struct {
 	env    map[string]string
@@ -91,6 +116,61 @@ type eventSink struct {
 type lockedBuffer struct {
 	buf bytes.Buffer
 	mu  sync.Mutex
+}
+
+// eventDriver sends the requests of the run and counts them.
+type eventDriver struct {
+	client  *http.Client
+	trigger chan struct{}
+	// gate holds the last evaluation of the passes until the reload is served: traffic is left for the new generation.
+	gate chan struct{}
+	// ready says whether the exporters can take more events (nil: always). The driver waits for it before each
+	// evaluation: an exporter that sends a message at a time is slower than the relay is fast, and its queue would
+	// overflow and drop, which is what it is meant to do but not what the accounting of this test is about.
+	ready func() bool
+	base  string
+	once  sync.Once
+	sent  atomic.Int64
+	// ingested sums ingestedContentCount of the answers of the collector.
+	ingested atomic.Int64
+	// at is the number of requests after which the reload is published.
+	at int64
+}
+
+// stepClock is the clock of the manager of the flaky exporter: it stands still until the test moves it, so a pause that
+// follows a failed flush ends when the test says and not when the machine is slow.
+type stepClock struct {
+	offset atomic.Int64
+}
+
+// keyLog is a list of event keys that lives in a file: 120000 keys kept in memory would be a large slice for no
+// reason.
+type keyLog struct {
+	file *os.File
+	out  *bufio.Writer
+	mu   sync.Mutex
+}
+
+// flakyEndpoint is the webhook of the flaky exporter: the test sets its mode, and it keeps what it received.
+type flakyEndpoint struct {
+	srv  *httptest.Server
+	got  *keyLog
+	mode atomic.Int32
+	// failed counts the requests that it answered with an error or by closing the connection.
+	failed atomic.Int64
+	// served counts the requests that it took.
+	served atomic.Int64
+}
+
+// outageRow is one row of the outage test.
+type outageRow struct {
+	name string
+	// mode is how the endpoint fails.
+	mode int32
+	// queueLimit is the limit of events that the manager of the flaky exporter keeps, 0 for its default.
+	queueLimit int64
+	// outagePasses is the passes of traffic during the outage.
+	outagePasses int
 }
 
 func (l *lockedBuffer) Write(p []byte) (int, error) {
@@ -257,28 +337,6 @@ func publicFiles() []fleet.File {
 		{Key: fleet.FlagSetKey(publicSet), Body: []byte(setFile)},
 	}
 }
-
-// eventDriver sends the requests of the run and counts them.
-type eventDriver struct {
-	client  *http.Client
-	trigger chan struct{}
-	// gate holds the last evaluation of the passes until the reload is served: traffic is left for the new generation.
-	gate chan struct{}
-	// ready says whether the exporters can take more events (nil: always). The driver waits for it before each
-	// evaluation: an exporter that sends a message at a time is slower than the relay is fast, and its queue would
-	// overflow and drop, which is what it is meant to do but not what the accounting of this test is about.
-	ready func() bool
-	base  string
-	once  sync.Once
-	sent  atomic.Int64
-	// ingested sums ingestedContentCount of the answers of the collector.
-	ingested atomic.Int64
-	// at is the number of requests after which the reload is published.
-	at int64
-}
-
-// paceTick is the interval at which a driver that waits for its exporters looks again.
-const paceTick = 5 * time.Millisecond
 
 // pace waits until the exporters can take more events, or the context ends.
 func (d *eventDriver) pace(ctx context.Context) {
@@ -719,47 +777,11 @@ func TestE2E_FleetEvents_LogExporter(t *testing.T) {
 	runEvents(t, logSink())
 }
 
-const (
-	// flakyExporter is the exporter whose endpoint fails for a while, steadyFile and steadyHook the two exporters of the
-	// same relay that must not feel it.
-	flakyExporter = "flaky"
-	steadyFile    = "steady-file"
-	steadyHook    = "steady-hook"
-	// batchSize is the maxEventInMemory of the exporters: a flush is triggered by that many events.
-	batchSize = 64
-	// pauseStep is how far the clock of the flaky exporter moves to end the pause that follows a failed flush: longer
-	// than any pause (the longest is the maximum back-off of the exporter, 30 seconds by default).
-	pauseStep = time.Hour
-	// outageContexts is the contexts of each flag set that a pass evaluates.
-	outageContexts = 1
-)
-
-// stepClock is the clock of the manager of the flaky exporter: it stands still until the test moves it, so a pause that
-// follows a failed flush ends when the test says and not when the machine is slow.
-type stepClock struct {
-	offset atomic.Int64
-}
-
 func (c *stepClock) Now() time.Time {
 	return clocktest.Instant().Add(time.Duration(c.offset.Load()))
 }
 
 func (c *stepClock) advance(step time.Duration) { c.offset.Add(int64(step)) }
-
-// Modes of the endpoint of the flaky exporter.
-const (
-	modeUp int32 = iota
-	modeError
-	modeRefuse
-)
-
-// keyLog is a list of event keys that lives in a file: 120000 keys kept in memory would be a large slice for no
-// reason.
-type keyLog struct {
-	file *os.File
-	out  *bufio.Writer
-	mu   sync.Mutex
-}
 
 func newKeyLog(t *testing.T) *keyLog {
 	t.Helper()
@@ -802,17 +824,6 @@ func (k *keyLog) keys(t *testing.T) []string {
 	slices.Sort(out)
 
 	return out
-}
-
-// flakyEndpoint is the webhook of the flaky exporter: the test sets its mode, and it keeps what it received.
-type flakyEndpoint struct {
-	srv  *httptest.Server
-	got  *keyLog
-	mode atomic.Int32
-	// failed counts the requests that it answered with an error or by closing the connection.
-	failed atomic.Int64
-	// served counts the requests that it took.
-	served atomic.Int64
 }
 
 func newFlakyEndpoint(t *testing.T) *flakyEndpoint {
@@ -900,17 +911,6 @@ func exporterMetric(t *testing.T, base, name, exporterName, reason string) uint6
 	require.NoError(t, err)
 
 	return value
-}
-
-// outageRow is one row of the outage test.
-type outageRow struct {
-	name string
-	// mode is how the endpoint fails.
-	mode int32
-	// queueLimit is the limit of events that the manager of the flaky exporter keeps, 0 for its default.
-	queueLimit int64
-	// outagePasses is the passes of traffic during the outage.
-	outagePasses int
 }
 
 // TestE2E_FleetEvents_FailingExporter runs the fleet with one exporter whose endpoint fails for a while, and then

@@ -16,6 +16,10 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
+// DefaultCloseTimeout is how long [Dispatcher.Close] lets the sends in flight finish before it cancels them. It is the
+// drain timeout of the notifiers of the relay (10 seconds).
+const DefaultCloseTimeout = 10 * time.Second
+
 var _ Service = (*Dispatcher)(nil)
 
 // Service dispatches flag change notifications to the notifiers.
@@ -24,10 +28,6 @@ type Service interface {
 	Close(ctx context.Context) error
 	Notify(ctx context.Context, oldCache, newCache map[string]flagdef.Flag)
 }
-
-// DefaultCloseTimeout is how long [Dispatcher.Close] lets the sends in flight finish before it cancels them. It is the
-// drain timeout of the notifiers of the relay (10 seconds).
-const DefaultCloseTimeout = 10 * time.Second
 
 // Dispatcher is the default Service implementation.
 type Dispatcher struct {

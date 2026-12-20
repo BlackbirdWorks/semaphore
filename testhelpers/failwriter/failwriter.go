@@ -11,6 +11,8 @@ import (
 // ErrFailed is the error of the body writes of a [Writer].
 var ErrFailed = errors.New("write failed: i/o timeout")
 
+var _ http.ResponseWriter = (*Writer)(nil)
+
 // Writer is a response writer whose body writes fail (a write deadline, a broken pipe) after the status was
 // accepted. It records every status that was written.
 type Writer struct {
@@ -33,5 +35,3 @@ func (w *Writer) WriteHeader(code int) {
 
 // Write fails.
 func (*Writer) Write([]byte) (int, error) { return 0, ErrFailed }
-
-var _ http.ResponseWriter = (*Writer)(nil)

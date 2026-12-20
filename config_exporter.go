@@ -6,15 +6,15 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 )
 
-// ExporterEventType is the type of event sent by an exporter.
-type ExporterEventType = string
-
 const (
 	// TrackingEventExporter is the event type of tracking events sent to the exporters.
 	TrackingEventExporter ExporterEventType = "tracking"
 	// FeatureEventExporter is the event type of feature events sent to the exporters.
 	FeatureEventExporter ExporterEventType = "feature"
 )
+
+// ExporterEventType is the type of event sent by an exporter.
+type ExporterEventType = string
 
 // DataExporter is the configuration of your export target.
 type DataExporter struct {

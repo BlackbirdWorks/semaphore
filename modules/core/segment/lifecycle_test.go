@@ -16,9 +16,9 @@ type atomicProvider struct {
 	atomic bool
 }
 
-func (p atomicProvider) AtomicExistence() bool { return p.atomic }
-
 type plainProvider struct{ segment.NoCapabilities }
+
+func (p atomicProvider) AtomicExistence() bool { return p.atomic }
 
 func (plainProvider) Contains(context.Context, []segment.Lookup) error { return nil }
 

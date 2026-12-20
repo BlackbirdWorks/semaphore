@@ -17,12 +17,6 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
 )
 
-// errBroken is the failure of a connection, not a reply of a server.
-var errBroken = errors.New("connection broke")
-
-// execReply is how the answer of the first transaction that a client carries is damaged after the server applied it.
-type execReply int
-
 const (
 	// replyBroken is a failure of the connection, with the server having run the transaction.
 	replyBroken execReply = iota
@@ -32,6 +26,12 @@ const (
 	replyNull
 )
 
+// errBroken is the failure of a connection, not a reply of a server.
+var errBroken = errors.New("connection broke")
+
+// execReply is how the answer of the first transaction that a client carries is damaged after the server applied it.
+type execReply int
+
 // damagedExec is a client whose first transaction (not the probe of two commands) is applied by the server and whose
 // EXEC answer is replaced by a failure while MULTI and the queued commands answer as the server did.
 type damagedExec struct {
@@ -39,6 +39,14 @@ type damagedExec struct {
 
 	armed *atomic.Bool
 	kind  execReply
+}
+
+// cancelOnRead is a client whose first read ends the context of the flush (a read that used up the deadline) and fails.
+type cancelOnRead struct {
+	valkey.Client
+
+	cancel context.CancelFunc
+	armed  *atomic.Bool
 }
 
 func (c damagedExec) DoMulti(ctx context.Context, multi ...valkey.Completed) []valkey.ValkeyResult {
@@ -147,14 +155,6 @@ func TestExporter_Export_MarkerOfAnotherTransaction(t *testing.T) {
 
 	require.NoError(t, exp.Export(t.Context(), events))
 	assert.EqualValues(t, 10, held(fake, "s"), "the marker is not the id of the frozen transaction: sent again")
-}
-
-// cancelOnRead is a client whose first read ends the context of the flush (a read that used up the deadline) and fails.
-type cancelOnRead struct {
-	valkey.Client
-
-	cancel context.CancelFunc
-	armed  *atomic.Bool
 }
 
 func (c cancelOnRead) Do(ctx context.Context, cmd valkey.Completed) valkey.ValkeyResult {

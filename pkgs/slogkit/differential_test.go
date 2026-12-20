@@ -26,6 +26,18 @@ const randomRecords = 150
 
 var errRandom = errors.New("random failure")
 
+// randomValuer is a LogValuer with a fixed answer.
+type randomValuer struct{ value slog.Value }
+
+type randomSource struct {
+	rnd     *rand.Rand
+	keys    []string
+	strings []string
+}
+
+// countingValuer counts how often it is resolved.
+type countingValuer struct{ calls *atomic.Int64 }
+
 // randomKeys holds keys that need care: the empty key (a group with it is inlined), the trace keys, keys with spaces,
 // equal signs, quotes, control characters, invalid bytes and non-ASCII characters, and keys that repeat.
 func randomKeys() []string {
@@ -42,16 +54,7 @@ func randomStrings() []string {
 	}
 }
 
-// randomValuer is a LogValuer with a fixed answer.
-type randomValuer struct{ value slog.Value }
-
 func (v randomValuer) LogValue() slog.Value { return v.value }
-
-type randomSource struct {
-	rnd     *rand.Rand
-	keys    []string
-	strings []string
-}
 
 func (s randomSource) key() string { return s.keys[s.rnd.IntN(len(s.keys))] }
 
@@ -196,9 +199,6 @@ func TestHandler_RandomRecords(t *testing.T) {
 		})
 	}
 }
-
-// countingValuer counts how often it is resolved.
-type countingValuer struct{ calls *atomic.Int64 }
 
 func (v countingValuer) LogValue() slog.Value {
 	v.calls.Add(1)

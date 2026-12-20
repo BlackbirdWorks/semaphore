@@ -28,6 +28,29 @@ const (
 	KindDynamoDB = "dynamodb"
 )
 
+// The credentials types.
+const (
+	// CredentialsChain is the SDK default chain (environment, shared files, container, instance role).
+	// It is the default when the type is empty.
+	CredentialsChain CredentialsType = "chain"
+	// CredentialsStatic is a fixed access key.
+	CredentialsStatic CredentialsType = "static"
+	// CredentialsAssumeRole assumes a role with the chain credentials as the source.
+	CredentialsAssumeRole CredentialsType = "assumeRole"
+	// CredentialsWebIdentity assumes a role with a web identity token file.
+	CredentialsWebIdentity CredentialsType = "webIdentity"
+)
+
+// The checksum modes. The empty value keeps the SDK default.
+const (
+	// ChecksumDefault keeps the SDK default.
+	ChecksumDefault ChecksumMode = ""
+	// ChecksumWhenSupported computes (or validates) a checksum whenever the operation supports it.
+	ChecksumWhenSupported ChecksumMode = "whenSupported"
+	// ChecksumWhenRequired computes (or validates) a checksum only when the operation requires it.
+	ChecksumWhenRequired ChecksumMode = "whenRequired"
+)
+
 // Spec describes one connection. The AWS backed kinds ([S3Spec], [AWSSpec]) live in this package and are the
 // only ones the [Factory] can build clients for; a backend that is not AWS gets its own spec type and its own
 // factory method later, without changing the callers of the existing ones.
@@ -46,19 +69,6 @@ type Spec interface {
 
 // CredentialsType selects how the credentials of a connection are resolved.
 type CredentialsType string
-
-// The credentials types.
-const (
-	// CredentialsChain is the SDK default chain (environment, shared files, container, instance role).
-	// It is the default when the type is empty.
-	CredentialsChain CredentialsType = "chain"
-	// CredentialsStatic is a fixed access key.
-	CredentialsStatic CredentialsType = "static"
-	// CredentialsAssumeRole assumes a role with the chain credentials as the source.
-	CredentialsAssumeRole CredentialsType = "assumeRole"
-	// CredentialsWebIdentity assumes a role with a web identity token file.
-	CredentialsWebIdentity CredentialsType = "webIdentity"
-)
 
 // Credentials holds the credentials settings of a connection. secret.Secret material is already resolved.
 type Credentials struct {
@@ -83,16 +93,6 @@ type Credentials struct {
 
 // ChecksumMode is the value of a checksum setting.
 type ChecksumMode string
-
-// The checksum modes. The empty value keeps the SDK default.
-const (
-	// ChecksumDefault keeps the SDK default.
-	ChecksumDefault ChecksumMode = ""
-	// ChecksumWhenSupported computes (or validates) a checksum whenever the operation supports it.
-	ChecksumWhenSupported ChecksumMode = "whenSupported"
-	// ChecksumWhenRequired computes (or validates) a checksum only when the operation requires it.
-	ChecksumWhenRequired ChecksumMode = "whenRequired"
-)
 
 // Retry holds the retry settings. A zero value keeps the SDK default.
 type Retry struct {
@@ -156,6 +156,12 @@ type AWSSpec struct {
 	// DAXEndpoint is the endpoint of the DAX cluster of a [KindDynamoDB] connection (dax://host:port, daxs://host:port or
 	// host:port); empty means no DAX. Only [Factory.DAX] reads it.
 	DAXEndpoint string `json:"daxEndpoint"`
+}
+
+// fingerprint writes length prefixed fields (so no two field lists collide) to a SHA-256. A secret enters
+// as its own SHA-256, and the result is hashed again: the identity never contains a secret in clear.
+type fingerprint struct {
+	h hash.Hash
 }
 
 // Kind implements [Spec].
@@ -240,7 +246,8 @@ func (s *AWSSpec) Identity() string {
 	return fprint.sum()
 }
 
-func (s *S3Spec) common() *Common  { return &s.Common }
+func (s *S3Spec) common() *Common { return &s.Common }
+
 func (s *AWSSpec) common() *Common { return &s.Common }
 
 func errNilSpec() error { return &SpecError{Field: "spec", Reason: "is nil"} }
@@ -383,12 +390,6 @@ func (c *Credentials) fingerprint(fprint *fingerprint) {
 		fprint.str("credentials.stsEndpoint", c.STSEndpoint)
 	case CredentialsChain:
 	}
-}
-
-// fingerprint writes length prefixed fields (so no two field lists collide) to a SHA-256. A secret enters
-// as its own SHA-256, and the result is hashed again: the identity never contains a secret in clear.
-type fingerprint struct {
-	h hash.Hash
 }
 
 func newFingerprint(kind string) *fingerprint {

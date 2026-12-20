@@ -12,9 +12,6 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
-// itemState says what became of an item of the table.
-type itemState int
-
 const (
 	// itemKept is a flag or a tombstone, as the delta set takes it.
 	itemKept itemState = iota
@@ -26,6 +23,9 @@ const (
 	// is, so nothing is invented and it is counted and left out.
 	itemNoKey
 )
+
+// itemState says what became of an item of the table.
+type itemState int
 
 // itemOf maps an item of the table, or of a BatchGetItem, to the item of the delta set.
 //

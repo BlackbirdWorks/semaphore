@@ -25,10 +25,80 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
+// The connection lifetime of a sentinel connection. go-redis follows a failover by the +switch-master message of the
+// sentinels only: it checks no role when it connects. A connection that outlives a missed message would stay on a
+// demoted master, so every connection is closed at this age and the next one asks the sentinels for the master again
+// (every dial of the failover client does). The client section may set connMaxLifetime, up to the maximum.
+const (
+	sentinelLifetime    = 30 * time.Second
+	sentinelLifetimeMax = 5 * time.Minute
+)
+
+// The limits of the ranges of the client section: the sizes of the library that it allocates up front, in bytes and
+// connections, and the spans of time. A connection holds a read and a write buffer, so the most buffer memory that
+// the ranges allow for MaxIdleConns and MaxActiveConns is 256 connections times two buffers of 1 MiB: 512 MiB.
+const (
+	protocolMin      = 2
+	protocolMax      = 3
+	dialerRetriesMax = 10
+	bufferMin        = 1 << 10
+	bufferMax        = 1 << 20
+	smallPoolMax     = 64
+	idleMax          = 64
+	connsMax         = 256
+	redirectsMax     = 100
+	failingMax       = 3600
+	milli            = int64(time.Millisecond)
+	second           = int64(time.Second)
+	minute           = int64(time.Minute)
+	hour             = int64(time.Hour)
+	day              = 24 * hour
+)
+
+// The reasons that a key of the client section is refused. A client section tunes a connection: it never changes where
+// the connection goes, how it logs in, the topology mode, or which node answers a read.
+const (
+	reasonSecret   = "a secret is never written inline: use password (a secret reference)"
+	reasonReplicas = "replica reads can deliver an older flag state, and the relay keeps the newest state"
+	reasonTopology = "the client section never changes where the connection goes or the topology mode: use addresses"
+	reasonSentinel = "the master and the sentinels change where the connection goes and carry credentials: use sentinel"
+	reasonCache    = "a client-side cache can serve a value older than the server state, and the relay keeps the newest"
+	reasonSizes    = "its sizes are not bounded for the relay: use the typed settings and the other keys of the section"
+)
+
+var _ segmentstore.Kind = Kind{}
+
 // Kind is the [segmentstore.Kind] of the connections of type redis.
 type Kind struct{}
 
-var _ segmentstore.Kind = Kind{}
+// redisHandle is a go-redis client shared by every generation.
+type redisHandle struct {
+	client  *redissegment.Universal
+	atomic  *bool
+	prefix  string
+	timeout time.Duration
+	script  bool
+}
+
+// Passwords are the resolved passwords of a connection.
+type Passwords struct {
+	// Password is the password of the server: empty when the connection names none.
+	Password secret.Secret
+	// Sentinel is the password of the sentinels: empty when the connection names none.
+	Sentinel secret.Secret
+}
+
+// passwordError is the failure to read the password of a setting. It names the setting and wraps the cause, and
+// reads "<setting>: <cause>".
+type passwordError struct {
+	err     error
+	setting string
+}
+
+// Client is the go-redis client of a connection.
+type Client struct {
+	*redissegment.Universal
+}
 
 // New returns the Kind of the redis connections: the line that registers it in the relay.
 func New() Kind { return Kind{} }
@@ -63,23 +133,6 @@ func (Kind) Plan(conn *bootstrap.Connection, env *segmentstore.Env) segmentstore
 	}
 }
 
-// redisHandle is a go-redis client shared by every generation.
-type redisHandle struct {
-	client  *redissegment.Universal
-	atomic  *bool
-	prefix  string
-	timeout time.Duration
-	script  bool
-}
-
-// Passwords are the resolved passwords of a connection.
-type Passwords struct {
-	// Password is the password of the server: empty when the connection names none.
-	Password secret.Secret
-	// Sentinel is the password of the sentinels: empty when the connection names none.
-	Sentinel secret.Secret
-}
-
 // ResolvePasswords reads the passwords that the connection names (an unset one is empty). A secret that the
 // connection names but that reads as nothing or only white space is an error that names the setting and carries
 // nothing of the value: it must never become a login without a password. The usage exporter hashes the result into its
@@ -97,13 +150,6 @@ func ResolvePasswords(conn *bootstrap.RedisConnection, secrets bootstrap.LoadOpt
 	}
 
 	return Passwords{Password: password, Sentinel: sentinel}, nil
-}
-
-// passwordError is the failure to read the password of a setting. It names the setting and wraps the cause, and
-// reads "<setting>: <cause>".
-type passwordError struct {
-	err     error
-	setting string
 }
 
 func (e *passwordError) Error() string { return e.setting + ": " + e.err.Error() }
@@ -210,15 +256,6 @@ func applySentinel(
 	opts.SentinelUsername, opts.SentinelPassword = sentinel.Username, password.Reveal()
 }
 
-// The connection lifetime of a sentinel connection. go-redis follows a failover by the +switch-master message of the
-// sentinels only: it checks no role when it connects. A connection that outlives a missed message would stay on a
-// demoted master, so every connection is closed at this age and the next one asks the sentinels for the master again
-// (every dial of the failover client does). The client section may set connMaxLifetime, up to the maximum.
-const (
-	sentinelLifetime    = 30 * time.Second
-	sentinelLifetimeMax = 5 * time.Minute
-)
-
 // boundSentinelLifetime sets the default lifetime of the connections of a sentinel connection, and refuses a longer
 // one from the client section. go-redis closes a connection at the lifetime plus or minus a random jitter, so the
 // bound is on the lifetime plus the jitter: the oldest connection that can serve a read is that old.
@@ -239,38 +276,6 @@ func boundSentinelLifetime(opts *redis.UniversalOptions) error {
 
 	return nil
 }
-
-// The limits of the ranges of the client section: the sizes of the library that it allocates up front, in bytes and
-// connections, and the spans of time. A connection holds a read and a write buffer, so the most buffer memory that
-// the ranges allow for MaxIdleConns and MaxActiveConns is 256 connections times two buffers of 1 MiB: 512 MiB.
-const (
-	protocolMin      = 2
-	protocolMax      = 3
-	dialerRetriesMax = 10
-	bufferMin        = 1 << 10
-	bufferMax        = 1 << 20
-	smallPoolMax     = 64
-	idleMax          = 64
-	connsMax         = 256
-	redirectsMax     = 100
-	failingMax       = 3600
-	milli            = int64(time.Millisecond)
-	second           = int64(time.Second)
-	minute           = int64(time.Minute)
-	hour             = int64(time.Hour)
-	day              = 24 * hour
-)
-
-// The reasons that a key of the client section is refused. A client section tunes a connection: it never changes where
-// the connection goes, how it logs in, the topology mode, or which node answers a read.
-const (
-	reasonSecret   = "a secret is never written inline: use password (a secret reference)"
-	reasonReplicas = "replica reads can deliver an older flag state, and the relay keeps the newest state"
-	reasonTopology = "the client section never changes where the connection goes or the topology mode: use addresses"
-	reasonSentinel = "the master and the sentinels change where the connection goes and carry credentials: use sentinel"
-	reasonCache    = "a client-side cache can serve a value older than the server state, and the relay keeps the newest"
-	reasonSizes    = "its sizes are not bounded for the relay: use the typed settings and the other keys of the section"
-)
 
 // ClientPolicy classifies the fields of [redis.UniversalOptions] for the client section of a connection: the ones the
 // connection has a setting of its own for, the credentials, the ones that change where or how the client connects or
@@ -404,11 +409,6 @@ func dialError(err error) error {
 	}
 
 	return fmt.Errorf("probe the redis store: %w", sentinel)
-}
-
-// Client is the go-redis client of a connection.
-type Client struct {
-	*redissegment.Universal
 }
 
 // NewClient builds the go-redis client of a connection, with the tracing hook when the providers are enabled. It

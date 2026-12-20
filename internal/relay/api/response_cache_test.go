@@ -29,11 +29,37 @@ const (
 	flagKeyParam   = "{flagKey}"
 )
 
+// varyKeyed is the Vary of the answers of the main listener: the credential headers, then the Origin that its CORS
+// layer adds to every answer.
+const varyKeyed = "Authorization, X-API-Key, Origin"
+
+var pathParameter = regexp.MustCompile(`\{[^}]*\}`)
+
 // cacheServer serves the handlers of a relay proxy with no listener of its own: the main and the ops listener.
 type cacheServer struct {
 	main   *httptest.Server
 	ops    *httptest.Server
 	server api.Server
+}
+
+// cacheAnswer is what a route answered: the status and the headers (the body is read and closed).
+type cacheAnswer struct {
+	header http.Header
+	status string
+	code   int
+}
+
+// walk is one pass over the routes of a listener with the credential of a request.
+type walk struct {
+	headersOf func(path string) map[string]string
+	// protected are the routes that a key protects (a security entry in the OpenAPI document)
+	protected map[string]bool
+	base      string
+	patterns  []string
+	// only limits the pass to the protected routes
+	only bool
+	// wantStore is whether an answer is "private, no-store"; false: a public answer, with no Cache-Control
+	wantStore bool
 }
 
 func newCacheServer(t *testing.T, keys relaymock.Keys) cacheServer {
@@ -65,8 +91,6 @@ func newCacheServer(t *testing.T, keys relaymock.Keys) cacheServer {
 
 	return cacheServer{server: srv, main: main, ops: ops}
 }
-
-var pathParameter = regexp.MustCompile(`\{[^}]*\}`)
 
 // shape is a path without the names of its parameters: the router and the OpenAPI document name them differently.
 func shape(path string) string { return pathParameter.ReplaceAllString(path, "{}") }
@@ -100,13 +124,6 @@ func protectedPaths(t *testing.T) map[string]bool {
 	}
 
 	return paths
-}
-
-// cacheAnswer is what a route answered: the status and the headers (the body is read and closed).
-type cacheAnswer struct {
-	header http.Header
-	status string
-	code   int
 }
 
 // askCache sends the request of a route and reads the answer (a stream: the headers only).
@@ -154,19 +171,6 @@ func varyTokens(h http.Header) []string {
 	return out
 }
 
-// walk is one pass over the routes of a listener with the credential of a request.
-type walk struct {
-	headersOf func(path string) map[string]string
-	// protected are the routes that a key protects (a security entry in the OpenAPI document)
-	protected map[string]bool
-	base      string
-	patterns  []string
-	// only limits the pass to the protected routes
-	only bool
-	// wantStore is whether an answer is "private, no-store"; false: a public answer, with no Cache-Control
-	wantStore bool
-}
-
 // run asks every route of the pass and checks the cache headers of its answer, whatever its status.
 func (w walk) run(t *testing.T) {
 	t.Helper()
@@ -211,10 +215,6 @@ func (w walk) run(t *testing.T) {
 		}
 	}
 }
-
-// varyKeyed is the Vary of the answers of the main listener: the credential headers, then the Origin that its CORS
-// layer adds to every answer.
-const varyKeyed = "Authorization, X-API-Key, Origin"
 
 // TestServer_ProtectedAnswersCarryCacheHeaders walks every route that the relay serves (the routes of the routers, not
 // a list of the test) and checks the cache headers of the answer, whatever its status, for each way to send a key. A

@@ -17,11 +17,11 @@ import (
 
 const setupWait = 30 * time.Second
 
+const panicValue = "secret-uri-in-a-panic"
+
 // panicValue must never reach an error.
 // errSetupHost quotes a host, as a driver error can.
 var errSetupHost = errors.New("host db.secret.example refused")
-
-const panicValue = "secret-uri-in-a-panic"
 
 // closing is a [mongoexporter.Database] that counts its closes and can hold the first one until released.
 type closing struct {

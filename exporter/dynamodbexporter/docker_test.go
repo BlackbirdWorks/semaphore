@@ -32,6 +32,21 @@ type table struct {
 	name   string
 }
 
+// poisoner puts a counter whose version is not a number under the key of the first write of a flag, as a damaged table
+// would.
+type poisoner struct {
+	*dynamodb.Client
+
+	flag string
+}
+
+// lostAnswer applies every write and then answers with an error while it is on.
+type lostAnswer struct {
+	*dynamodb.Client
+
+	on atomic.Bool
+}
+
 func newTable(t *testing.T, create bool) table {
 	t.Helper()
 
@@ -380,14 +395,6 @@ func TestDocker_MissingTable(t *testing.T) {
 	assert.Positive(t, exp.Stats().Dirty, "the counts are kept for the next flush")
 }
 
-// poisoner puts a counter whose version is not a number under the key of the first write of a flag, as a damaged table
-// would.
-type poisoner struct {
-	*dynamodb.Client
-
-	flag string
-}
-
 func (p poisoner) UpdateItem(
 	ctx context.Context, req *dynamodb.UpdateItemInput, opts ...func(*dynamodb.Options),
 ) (*dynamodb.UpdateItemOutput, error) {
@@ -446,13 +453,6 @@ func TestDocker_DamagedItemDoesNotBlockTheRest(t *testing.T) {
 
 	day, _ := tbl.total(t, dayBase("web", used.Truncate(24*time.Hour)), "bad")
 	assert.EqualValues(t, 1, day, "the daily counter of the same flag is no part of the damage")
-}
-
-// lostAnswer applies every write and then answers with an error while it is on.
-type lostAnswer struct {
-	*dynamodb.Client
-
-	on atomic.Bool
 }
 
 func (l *lostAnswer) UpdateItem(

@@ -25,6 +25,14 @@ const (
 	defaultMaxEventInMemory = int64(100000)
 )
 
+// MinFlushDeadline is the shortest deadline of a flush: a send that needs a few seconds (a large batch to a slow
+// endpoint) must not be cut for ever by a short flush interval.
+const MinFlushDeadline = 30 * time.Second
+
+// errFlushDeadline is the cause of a flush context that its own deadline ended. It wraps [context.DeadlineExceeded], so
+// [errors.Is] still finds that, and differs from the cause of a context of the caller.
+var errFlushDeadline = fmt.Errorf("flush deadline: %w", context.DeadlineExceeded)
+
 // Config is the configuration of an exporter.
 type Config struct {
 	Exporter Exporter
@@ -85,16 +93,6 @@ type HandoffBudget struct {
 	Deadlines []time.Time
 }
 
-// MinFlushDeadline is the shortest deadline of a flush: a send that needs a few seconds (a large batch to a slow
-// endpoint) must not be cut for ever by a short flush interval.
-const MinFlushDeadline = 30 * time.Second
-
-// FlushDeadline is how long one flush may take before its call of the exporter is cancelled and the events stay queued
-// for the next flush: the largest of the flush interval, [MinFlushDeadline] and the retry budget (RetryMaxElapsed).
-func (c Config) FlushDeadline() time.Duration {
-	return max(c.FlushInterval, MinFlushDeadline, c.RetryMaxElapsed)
-}
-
 // DataExporter receives the events of type T from the shared event store and flushes them to one exporter, every
 // flush interval and when the exporter holds enough events.
 type DataExporter[T ExportableEvent] struct {
@@ -122,6 +120,12 @@ type DataExporter[T ExportableEvent] struct {
 	// follows.
 	timingOut atomic.Bool
 	stopped   bool
+}
+
+// FlushDeadline is how long one flush may take before its call of the exporter is cancelled and the events stay queued
+// for the next flush: the largest of the flush interval, [MinFlushDeadline] and the retry budget (RetryMaxElapsed).
+func (c Config) FlushDeadline() time.Duration {
+	return max(c.FlushInterval, MinFlushDeadline, c.RetryMaxElapsed)
 }
 
 // NewDataExporter create a new DataExporter with the given exporter and his consumer information to consume the data
@@ -352,10 +356,6 @@ func (d *DataExporter[T]) runFlush(ctx context.Context, bounded bool) error {
 
 	return nil
 }
-
-// errFlushDeadline is the cause of a flush context that its own deadline ended. It wraps [context.DeadlineExceeded], so
-// [errors.Is] still finds that, and differs from the cause of a context of the caller.
-var errFlushDeadline = fmt.Errorf("flush deadline: %w", context.DeadlineExceeded)
 
 // deadlineEnded says whether the flush ended because its own deadline passed first, not because its parent (the abort
 // of Stop, or the context of the caller) ended: the cause of a context is the first that ended it, so a caller that

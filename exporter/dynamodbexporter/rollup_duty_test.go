@@ -30,6 +30,23 @@ type relay struct {
 	rollTicks chan time.Time
 }
 
+type fleetOf struct {
+	east, west []*relay
+}
+
+// denying refuses the queries of the fold, as a relay without the permission is refused.
+type denying struct {
+	*ddbglobal.Client
+}
+
+// hanging blocks the query of a fold until its context ends.
+type hanging struct {
+	*ddbglobal.Client
+
+	started chan struct{}
+	once    sync.Once
+}
+
 func (w *world) relayOn(t *testing.T, client dynamodbexporter.Client) *relay {
 	t.Helper()
 
@@ -71,10 +88,6 @@ func (w *world) count(t *testing.T, r *relay, flag string, n int64) {
 	t.Helper()
 
 	export(t, r.exp, w.record(flag, n))
-}
-
-type fleetOf struct {
-	east, west []*relay
 }
 
 func (f fleetOf) all() []*relay { return slices.Concat(f.east, f.west) }
@@ -213,11 +226,6 @@ func TestExporter_RollUpDuty_FinalPassCorrects(t *testing.T) {
 	assert.Equal(t, map[string]int64{flagA: 12}, w.whole(t, eastRegion))
 }
 
-// denying refuses the queries of the fold, as a relay without the permission is refused.
-type denying struct {
-	*ddbglobal.Client
-}
-
 func (denying) Query(
 	context.Context, *dynamodb.QueryInput, ...func(*dynamodb.Options),
 ) (*dynamodb.QueryOutput, error) {
@@ -285,14 +293,6 @@ func TestExporter_RollUpDuty_Off(t *testing.T) {
 	assert.Equal(t, before.Batches, after.Batches)
 	assert.Equal(t, before.BatchWrites, after.BatchWrites)
 	assert.Equal(t, dynamodbexporter.Stats{}.RollUpPasses, r.exp.Stats().RollUpPasses)
-}
-
-// hanging blocks the query of a fold until its context ends.
-type hanging struct {
-	*ddbglobal.Client
-
-	started chan struct{}
-	once    sync.Once
 }
 
 func (h *hanging) Query(

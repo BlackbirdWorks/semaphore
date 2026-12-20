@@ -31,8 +31,6 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
-type item = dynamoitems.Item
-
 // The codes of the answers of the service that are about the items of one bucket.
 const (
 	codeValidation     = "ValidationException"
@@ -44,6 +42,9 @@ const retainFloor = 24 * time.Hour
 
 // putChunk is the most puts of one BatchWriteItem (the limit of DynamoDB).
 const putChunk = 25
+
+// DefaultTable is the table of [New] for an empty name: the one that the exporter writes by default.
+const DefaultTable = dynamoschema.DefaultTable
 
 var (
 	// ErrNoFlagSets is returned by [Roller.RollUp] when the options name no flag set: this version does not discover
@@ -58,6 +59,10 @@ var (
 	// a-z, 0-9, _, - and dot.
 	ErrInvalidTable = errors.New("usage: the table name is not 3 to 255 characters of A-Z, a-z, 0-9, _, - and dot")
 )
+
+var _ Client = (*dynamodb.Client)(nil)
+
+type item = dynamoitems.Item
 
 // Client is what the roll-up needs of the DynamoDB client: Query and BatchGetItem for the reads, BatchWriteItem (the
 // shard aggregates) and UpdateItem (the marker, which a lower pass must not overwrite). [*dynamodb.Client] is one.
@@ -76,11 +81,6 @@ type Client interface {
 	) (*dynamodb.BatchWriteItemOutput, error)
 }
 
-var _ Client = (*dynamodb.Client)(nil)
-
-// DefaultTable is the table of [New] for an empty name: the one that the exporter writes by default.
-const DefaultTable = dynamoschema.DefaultTable
-
 type config struct {
 	now            func() time.Time
 	table          string
@@ -89,6 +89,56 @@ type config struct {
 
 // Option changes how [New] builds the roller.
 type Option func(*config)
+
+// Roller folds the closed buckets of the table of the exporter into aggregates, so that the reader adapter
+// (package dynamodbstore) reads a flag of
+// a closed bucket from one small item. It is safe for concurrent use when the client is, and several rollers (in
+// several regions, at once) may fold the same bucket: a fold is a pure function of the packed items it finds, writes
+// absolute values, and never changes or deletes a packed item.
+type Roller struct {
+	client Client
+	items  dynamoitems.Reader
+}
+
+// counters is the calls of one RollUp, safe for the parallel shards.
+type counters struct {
+	report store.RollUpReport
+	mu     sync.Mutex
+}
+
+// markerReads collects what the parallel reads of marker chunks find.
+type markerReads struct {
+	failure     error
+	byPartition map[string][]int
+	out         []store.Marker
+	mu          sync.Mutex
+	now         int64
+}
+
+// folding names one bucket of one pass.
+type folding struct {
+	start time.Time
+	set   string
+	res   store.Granularity
+	now   int64
+	force bool
+}
+
+// legacyShard is the shared items of earlier versions of one shard: the total of each flag and the latest expiry.
+type legacyShard struct {
+	counts map[string]int64
+	expire int64
+}
+
+// shardPlan is what one shard of one pass found: the totals the shard aggregate must hold, the expiry it must have,
+// and whether it has to be written (what is stored differs, is not a whole answer, or is missing).
+type shardPlan struct {
+	totals map[string]int64
+	shard  string
+	expire int64
+	write  bool
+	stored bool
+}
 
 // WithTable sets the table of the exporter (the default is [DefaultTable]); a name that DynamoDB does not accept is
 // [ErrInvalidTable] from [New].
@@ -110,16 +160,6 @@ func WithNow(now func() time.Time) Option {
 // context ends. Zero or less sets no bound.
 func WithRequestTimeout(timeout time.Duration) Option {
 	return func(c *config) { c.requestTimeout = max(timeout, 0) }
-}
-
-// Roller folds the closed buckets of the table of the exporter into aggregates, so that the reader adapter
-// (package dynamodbstore) reads a flag of
-// a closed bucket from one small item. It is safe for concurrent use when the client is, and several rollers (in
-// several regions, at once) may fold the same bucket: a fold is a pure function of the packed items it finds, writes
-// absolute values, and never changes or deletes a packed item.
-type Roller struct {
-	client Client
-	items  dynamoitems.Reader
 }
 
 // New returns the roller on the caller's client for the table of the exporter ([WithTable], the default is
@@ -151,12 +191,6 @@ func New(client Client, opts ...Option) (*Roller, error) {
 	}
 
 	return &Roller{client: client, items: dynamoitems.Reader{Client: client, Now: cfg.now, Table: cfg.table}}, nil
-}
-
-// counters is the calls of one RollUp, safe for the parallel shards.
-type counters struct {
-	report store.RollUpReport
-	mu     sync.Mutex
 }
 
 func (c *counters) add(change func(*store.RollUpReport)) {
@@ -322,15 +356,6 @@ func (r *Roller) readMarkers(ctx context.Context, refs []store.BucketRef, consis
 	return out, nil
 }
 
-// markerReads collects what the parallel reads of marker chunks find.
-type markerReads struct {
-	failure     error
-	byPartition map[string][]int
-	out         []store.Marker
-	mu          sync.Mutex
-	now         int64
-}
-
 func (m *markerReads) take(held item) {
 	partition, _ := dynamoitems.Text(held, dynamoschema.AttrPK)
 
@@ -422,15 +447,6 @@ func (r *Roller) kind(
 	}
 
 	return skipped, nil
-}
-
-// folding names one bucket of one pass.
-type folding struct {
-	start time.Time
-	set   string
-	res   store.Granularity
-	now   int64
-	force bool
 }
 
 func (f folding) end() time.Time { return f.start.Add(f.res.Step()) }
@@ -528,12 +544,6 @@ func (r *Roller) readStored(
 	return aggs.ByPos[0], wrapped(err)
 }
 
-// legacyShard is the shared items of earlier versions of one shard: the total of each flag and the latest expiry.
-type legacyShard struct {
-	counts map[string]int64
-	expire int64
-}
-
 // readLegacy reads the shared partition of earlier versions once and sorts it into the shards.
 func (r *Roller) readLegacy(ctx context.Context, run *counters, fold folding) (map[string]*legacyShard, error) {
 	out := map[string]*legacyShard{}
@@ -564,16 +574,6 @@ func (r *Roller) readLegacy(ctx context.Context, run *counters, fold folding) (m
 	})
 
 	return out, wrapped(err)
-}
-
-// shardPlan is what one shard of one pass found: the totals the shard aggregate must hold, the expiry it must have,
-// and whether it has to be written (what is stored differs, is not a whole answer, or is missing).
-type shardPlan struct {
-	totals map[string]int64
-	shard  string
-	expire int64
-	write  bool
-	stored bool
 }
 
 // shard computes one shard: the packed items are read and summed (with the shared items of earlier versions) and

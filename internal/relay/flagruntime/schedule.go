@@ -16,6 +16,9 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
+// stampBase is the base of the text of a [FlagSet.Stamp].
+const stampBase = 36
+
 // schedule is the hand-off of the changes that time makes: a flag whose scheduled step took effect, or whose
 // experimentation window opened or closed, since the last tick.
 type schedule struct {
@@ -35,6 +38,22 @@ type dated struct {
 	set      *FlagSet
 	from, to time.Time
 	change   Change
+}
+
+// timedFlag is a flag as it was served at a date: another value than the flag itself, so that a change between two
+// dates is not dropped when changes are composed even when the flag is the same definition (an experimentation window
+// that closed). It is the flag when it is encoded.
+type timedFlag struct {
+	flagdef.Flag
+
+	at time.Time
+	// stored is the flag as the flag set stores it when the flag uses segments, nil when it uses none: a change notice
+	// shows a flag that uses segments as the configuration route serves it, the stored flag refused, and not the flag
+	// as it is served at the date (a step may set its version, metadata or tracking of events, which that route does not
+	// show).
+	stored *flagdef.InternalFlag
+	// refusal is the reason of the refused form of the flag (see [reevaluated]).
+	refusal string
 }
 
 // datedKeys is the sorted keys of the flags of the set that depend on the date, computed once: a flag set is immutable.
@@ -63,9 +82,6 @@ func (f *FlagSet) boundDates() []time.Time {
 
 	return f.bounds
 }
-
-// stampBase is the base of the text of a [FlagSet.Stamp].
-const stampBase = 36
 
 // Stamp names the scheduled steps of the flag set that have taken effect at the time: empty when no date of the flag
 // set has passed, else the latest date (a step, the start or the end of an experimentation window) that is not after
@@ -295,22 +311,6 @@ func (e *Engine) servedBefore(diff *notifier.DiffCache, old *FlagSet, from time.
 		}
 		diff.Updated[key] = update
 	}
-}
-
-// timedFlag is a flag as it was served at a date: another value than the flag itself, so that a change between two
-// dates is not dropped when changes are composed even when the flag is the same definition (an experimentation window
-// that closed). It is the flag when it is encoded.
-type timedFlag struct {
-	flagdef.Flag
-
-	at time.Time
-	// stored is the flag as the flag set stores it when the flag uses segments, nil when it uses none: a change notice
-	// shows a flag that uses segments as the configuration route serves it, the stored flag refused, and not the flag
-	// as it is served at the date (a step may set its version, metadata or tracking of events, which that route does not
-	// show).
-	stored *flagdef.InternalFlag
-	// refusal is the reason of the refused form of the flag (see [reevaluated]).
-	refusal string
 }
 
 // InProcessForm is the flag in its refused form when the configuration route refuses it (see

@@ -46,6 +46,9 @@ type cmdEvaluateCase struct {
 	args           []string
 }
 
+// failingWriter is a stdout that cannot be written to.
+type failingWriter struct{}
+
 func runCmdEvaluateTests(t *testing.T, tests []cmdEvaluateCase) {
 	t.Helper()
 
@@ -584,9 +587,6 @@ func TestCmdEvaluate_Validation(t *testing.T) {
 
 	assert.NotEmpty(t, (&evaluate.Cmd{}).Help())
 }
-
-// failingWriter is a stdout that cannot be written to.
-type failingWriter struct{}
 
 func (failingWriter) Write([]byte) (int, error) { return 0, assert.AnError }
 

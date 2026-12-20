@@ -21,6 +21,58 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
+const (
+	keyFormat      = "format"
+	keyAutoMigrate = "autoMigrate"
+)
+
+const (
+	envRef  = "{fromEnv: X}"
+	slugKey = "repositorySlug"
+)
+
+const (
+	typeInteger = "integer"
+	typeNumber  = "number"
+)
+
+// emptyValueCase writes an empty string for one enumerated setting. The loader treats an empty value as unset and
+// applies the default, except for the discriminators, which have no default.
+type emptyValueCase struct {
+	// got reads the effective value from the loaded configuration, for the cases that are accepted
+	got         func(*bootstrap.Config) string
+	setting     string
+	doc         string
+	wantDefault string
+	wantAccept  bool
+}
+
+// yamlKeys lists the yaml keys of a struct, with a sample value and an empty value of the type of each.
+type keyCase struct {
+	name   string
+	value  string
+	empty  string
+	hasEmp bool
+}
+
+// keysSpec is one table case: a base document that is valid, the keys documented as allowed for it besides the
+// ones already in the base, and a builder of the document with one more key.
+type keysSpec struct {
+	build   func(extra string) string
+	skip    []string
+	allowed []string
+}
+
+// schemaChecker is a small JSON Schema validator for the keywords the bootstrap schema uses. The repository has no
+// JSON Schema validation dependency and none is added for a test. Patterns that need a lookahead are skipped:
+// the regexp package of the standard library does not support them.
+type schemaChecker struct {
+	defs map[string]any
+}
+
+// schemaObject is a decoded JSON object.
+type schemaObject = map[string]any
+
 // TestCommittedSchemaIsCurrent fails when .schema/bootstrap-schema.json is stale. Regenerate it with
 // go run ./cmd/jsonschema-generator --schema-location .schema/flag-schema.json
 // --bootstrap-schema-location .schema/bootstrap-schema.json.
@@ -514,17 +566,6 @@ func TestSchemaByteSizeKnownLimitations(t *testing.T) {
 	}
 }
 
-// emptyValueCase writes an empty string for one enumerated setting. The loader treats an empty value as unset and
-// applies the default, except for the discriminators, which have no default.
-type emptyValueCase struct {
-	// got reads the effective value from the loaded configuration, for the cases that are accepted
-	got         func(*bootstrap.Config) string
-	setting     string
-	doc         string
-	wantDefault string
-	wantAccept  bool
-}
-
 // emptyValueCases is the one list of the enumerated settings: it is the source of the paired loader and schema
 // cases, and of the completeness guard below. The defaults are the documented ones, written out here.
 func emptyValueCases() []emptyValueCase {
@@ -779,24 +820,6 @@ func TestEveryEnumSettingHasAnEmptyValueCase(t *testing.T) {
 	assert.ElementsMatch(t, slices.Sorted(maps.Keys(wantReject)), slices.Sorted(maps.Keys(rejectsEmpty)))
 }
 
-const (
-	keyFormat      = "format"
-	keyAutoMigrate = "autoMigrate"
-)
-
-const (
-	envRef  = "{fromEnv: X}"
-	slugKey = "repositorySlug"
-)
-
-// yamlKeys lists the yaml keys of a struct, with a sample value and an empty value of the type of each.
-type keyCase struct {
-	name   string
-	value  string
-	empty  string
-	hasEmp bool
-}
-
 func keyCases(t *testing.T, typ reflect.Type) []keyCase {
 	t.Helper()
 
@@ -866,14 +889,6 @@ func secretFields() []string {
 		tcSessiontoken(),
 		tcExternalid,
 	}
-}
-
-// keysSpec is one table case: a base document that is valid, the keys documented as allowed for it besides the
-// ones already in the base, and a builder of the document with one more key.
-type keysSpec struct {
-	build   func(extra string) string
-	skip    []string
-	allowed []string
 }
 
 // checkKeys writes every key of the universe, with a value and with an empty value, and asserts the verdict of
@@ -1206,16 +1221,6 @@ func TestRedshiftExclusions(t *testing.T) {
 	}
 }
 
-// schemaChecker is a small JSON Schema validator for the keywords the bootstrap schema uses. The repository has no
-// JSON Schema validation dependency and none is added for a test. Patterns that need a lookahead are skipped:
-// the regexp package of the standard library does not support them.
-type schemaChecker struct {
-	defs map[string]any
-}
-
-// schemaObject is a decoded JSON object.
-type schemaObject = map[string]any
-
 func newSchemaChecker(raw []byte) (*schemaChecker, schemaObject, error) {
 	var doc schemaObject
 
@@ -1372,11 +1377,6 @@ func (c *schemaChecker) checkItems(path string, schema schemaObject, value any) 
 
 	return out
 }
-
-const (
-	typeInteger = "integer"
-	typeNumber  = "number"
-)
 
 func checkType(path string, schema schemaObject, value any) []string {
 	want, found := schema["type"].(string)

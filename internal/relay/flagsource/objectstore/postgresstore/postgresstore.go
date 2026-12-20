@@ -64,6 +64,8 @@ var (
 	ErrUnavailable = errors.New("objectstore: PostgreSQL is not available")
 )
 
+var _ objectstore.ObjectStore = (*Store)(nil)
+
 // Columns are the names of the columns of the tables. An empty name is the default of GO Feature Flag.
 type Columns struct {
 	// FlagName holds the name of the flag; the default is flag_name.
@@ -72,20 +74,6 @@ type Columns struct {
 	Flagset string
 	// Config holds the JSON definition of the flag; the default is config.
 	Config string
-}
-
-// withDefaults fills the empty names.
-func (c Columns) withDefaults() Columns {
-	return Columns{
-		FlagName: cmp.Or(c.FlagName, defaultFlagName), Flagset: cmp.Or(c.Flagset, defaultFlagset),
-		Config: cmp.Or(c.Config, defaultConfig),
-	}
-}
-
-// valid reports whether every name is an identifier that the store accepts.
-func (c Columns) valid() bool {
-	return storename.ValidPostgresIdentifier(c.FlagName) && storename.ValidPostgresIdentifier(c.Flagset) &&
-		storename.ValidPostgresIdentifier(c.Config)
 }
 
 // Config is the setting of a [Store].
@@ -160,7 +148,19 @@ type assembled struct {
 	body  []byte
 }
 
-var _ objectstore.ObjectStore = (*Store)(nil)
+// withDefaults fills the empty names.
+func (c Columns) withDefaults() Columns {
+	return Columns{
+		FlagName: cmp.Or(c.FlagName, defaultFlagName), Flagset: cmp.Or(c.Flagset, defaultFlagset),
+		Config: cmp.Or(c.Config, defaultConfig),
+	}
+}
+
+// valid reports whether every name is an identifier that the store accepts.
+func (c Columns) valid() bool {
+	return storename.ValidPostgresIdentifier(c.FlagName) && storename.ValidPostgresIdentifier(c.Flagset) &&
+		storename.ValidPostgresIdentifier(c.Config)
+}
 
 // New checks the setting and returns the store. The pool opens no connection before the first Get. ctx is for the start
 // of the pool only: the reads take their own.

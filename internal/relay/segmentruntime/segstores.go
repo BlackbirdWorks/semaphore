@@ -30,19 +30,19 @@ type Stores interface {
 // StoreTable is a [Stores] held in a map by connection name.
 type StoreTable map[string]Store
 
-// Store returns the facts of the named connection.
-func (t StoreTable) Store(connection string) (Store, bool) {
-	facts, ok := t[connection]
-
-	return facts, ok
-}
-
 // DynamicCheck is the outcome of checking the dynamic definitions of a document against the connections.
 type DynamicCheck struct {
 	// Reasons are the path addressed reasons, in document order.
 	Reasons []string
 	// Names are the names of the definitions that have a reason, in document order.
 	Names []string
+}
+
+// Store returns the facts of the named connection.
+func (t StoreTable) Store(connection string) (Store, bool) {
+	facts, ok := t[connection]
+
+	return facts, ok
 }
 
 // CheckDynamic checks every dynamic definition of the document against the connections of the bootstrap file: the

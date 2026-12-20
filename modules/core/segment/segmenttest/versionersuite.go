@@ -11,19 +11,6 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 )
 
-// VersionerFixture is a store under test: the versioner, and the way to write to the store behind it.
-type VersionerFixture struct {
-	// Versioner is the implementation under test.
-	Versioner segment.Versioner
-	// Seed writes members to the store and must change the version of the segment.
-	Seed Seed
-	// Close (optional) releases the store after the case.
-	Close func()
-}
-
-// VersionerFactory builds a fixture of an empty store for a case.
-type VersionerFactory func() (VersionerFixture, error)
-
 // The names of the cases of [RunVersioner].
 const (
 	CaseVerStable      = "an-unchanged-segment-has-a-stable-version"
@@ -38,6 +25,24 @@ const (
 	verWorkers = 8
 	verRounds  = 25
 )
+
+// VersionerFixture is a store under test: the versioner, and the way to write to the store behind it.
+type VersionerFixture struct {
+	// Versioner is the implementation under test.
+	Versioner segment.Versioner
+	// Seed writes members to the store and must change the version of the segment.
+	Seed Seed
+	// Close (optional) releases the store after the case.
+	Close func()
+}
+
+// VersionerFactory builds a fixture of an empty store for a case.
+type VersionerFactory func() (VersionerFixture, error)
+
+type versionerCase struct {
+	run  func(caseT, VersionerFixture)
+	name string
+}
 
 // RunVersioner runs the conformance suite of [segment.Versioner] against the implementation that the factory
 // builds, once per case. Tokens are opaque: the suite only compares them for equality.
@@ -95,11 +100,6 @@ func CheckVersioner(factory VersionerFactory) map[string][]string {
 	}
 
 	return failed
-}
-
-type versionerCase struct {
-	run  func(caseT, VersionerFixture)
-	name string
 }
 
 func versionerCases() []versionerCase {

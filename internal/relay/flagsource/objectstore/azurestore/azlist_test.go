@@ -21,6 +21,17 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/cloudfake"
 )
 
+const (
+	listPrefix = "sets/"
+	blobA      = "sets/a.yaml"
+	nextMarker = "next"
+)
+
+const listXML = `<?xml version="1.0" encoding="utf-8"?><EnumerationResults ContainerName="control"><Blobs>` +
+	`<Blob><Name>%s</Name><Properties><Last-Modified>Fri, 02 Jan 2026 03:04:05 GMT</Last-Modified>` +
+	`<Etag>0x8D</Etag><Content-Length>3</Content-Length></Properties></Blob>` +
+	`<Blob><Name>nil-properties</Name></Blob></Blobs><NextMarker>%s</NextMarker></EnumerationResults>`
+
 // azListerFixture is a store on the fake of the Blob service with the prefix of the connection (empty: none). Objects
 // outside the prefix are in the container whatever the case does.
 func azListerFixture(prefix string) storetest.ListerFactory {
@@ -57,17 +68,6 @@ func TestConformance_FakeAzureLister(t *testing.T) {
 	storetest.RunLister(t, "fake azure", azListerFixture(""))
 	storetest.RunLister(t, "fake azure with a prefix", azListerFixture("teams/a"))
 }
-
-const (
-	listPrefix = "sets/"
-	blobA      = "sets/a.yaml"
-	nextMarker = "next"
-)
-
-const listXML = `<?xml version="1.0" encoding="utf-8"?><EnumerationResults ContainerName="control"><Blobs>` +
-	`<Blob><Name>%s</Name><Properties><Last-Modified>Fri, 02 Jan 2026 03:04:05 GMT</Last-Modified>` +
-	`<Etag>0x8D</Etag><Content-Length>3</Content-Length></Properties></Blob>` +
-	`<Blob><Name>nil-properties</Name></Blob></Blobs><NextMarker>%s</NextMarker></EnumerationResults>`
 
 // quotedETagXML is a listing that writes the ETag with quotes, as a properties request does.
 func quotedETagXML() string {

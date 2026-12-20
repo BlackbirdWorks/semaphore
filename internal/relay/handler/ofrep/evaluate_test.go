@@ -48,6 +48,47 @@ const (
 	configFlagsLocation = testdataDir + "/semaphore/config_flags.yaml"
 )
 
+const (
+	ofrepBulkPath         = "/ofrep/v1/evaluate/flags"
+	errInvalidContextCode = "INVALID_CONTEXT"
+	tooLargeText          = "too large"
+	setKey                = "set-key"
+)
+
+const (
+	metaOwner             = "owner"
+	metaCacheable         = "semaphore_cacheable"
+	metaLegacyCacheable   = "gofeatureflag_cacheable"
+	metadataFlagsLocation = testdataDir + "/ofrep/metadata_flags.yaml"
+	raceWorkers           = 8
+	raceRounds            = 100
+)
+
+const (
+	arrayFlag    = "array-flag"
+	arrayVariant = "Default"
+	splicedValue = `["spliced"]`
+	ofrepContext = `{"context":{"targetingKey":"u"}}`
+)
+
+// unknownLengthReader hides the length of the body, like a chunked request does.
+type unknownLengthReader struct{ io.Reader }
+
+// A parsed OFREP success response, reduced to what the tests compare.
+type evaluateResponse struct {
+	Value    any            `json:"value"`
+	Metadata map[string]any `json:"metadata"`
+	Reason   string         `json:"reason"`
+}
+
+// encodedSet is a flag set that stores the encoding of one variation: a value that the handlers can only have taken
+// from the stored bytes (it is not what the flag holds).
+type encodedSet struct {
+	service.FlagSet
+
+	stored flagstate.EncodedValue
+}
+
 func Test_Bulk_Evaluation(t *testing.T) {
 	t.Parallel()
 
@@ -908,16 +949,6 @@ func Test_BulkEvaluate_AllFlagMetric(t *testing.T) {
 	}
 }
 
-const (
-	ofrepBulkPath         = "/ofrep/v1/evaluate/flags"
-	errInvalidContextCode = "INVALID_CONTEXT"
-	tooLargeText          = "too large"
-	setKey                = "set-key"
-)
-
-// unknownLengthReader hides the length of the body, like a chunked request does.
-type unknownLengthReader struct{ io.Reader }
-
 func TestEvaluate_BodyLimit(t *testing.T) {
 	t.Parallel()
 
@@ -1134,22 +1165,6 @@ func TestEvaluate_FlagSetFailureStatus(t *testing.T) {
 	}
 }
 
-const (
-	metaOwner             = "owner"
-	metaCacheable         = "semaphore_cacheable"
-	metaLegacyCacheable   = "gofeatureflag_cacheable"
-	metadataFlagsLocation = testdataDir + "/ofrep/metadata_flags.yaml"
-	raceWorkers           = 8
-	raceRounds            = 100
-)
-
-// A parsed OFREP success response, reduced to what the tests compare.
-type evaluateResponse struct {
-	Value    any            `json:"value"`
-	Metadata map[string]any `json:"metadata"`
-	Reason   string         `json:"reason"`
-}
-
 // requireRaceRunsClean checks that every worker ran every round, without an error, and that every evaluation was
 // answered with a 200.
 func requireRaceRunsClean(t *testing.T, evalResults [][]int, evalErrs, pollErrs [][]error) {
@@ -1321,21 +1336,6 @@ func TestEvaluate_DoesNotWriteIntoTheCachedFlag(t *testing.T) {
 			assert.Equal(t, tt.wantCachedMetadata, out.Body.Flags[tt.flagKey].GetMetadata())
 		})
 	}
-}
-
-const (
-	arrayFlag    = "array-flag"
-	arrayVariant = "Default"
-	splicedValue = `["spliced"]`
-	ofrepContext = `{"context":{"targetingKey":"u"}}`
-)
-
-// encodedSet is a flag set that stores the encoding of one variation: a value that the handlers can only have taken
-// from the stored bytes (it is not what the flag holds).
-type encodedSet struct {
-	service.FlagSet
-
-	stored flagstate.EncodedValue
 }
 
 func (e encodedSet) EncodedValue(flagKey, variation string) flagstate.EncodedValue {

@@ -33,6 +33,19 @@ type s3Server struct {
 	mu     sync.Mutex
 }
 
+type listResult struct {
+	XMLName     xml.Name     `xml:"ListBucketResult"`
+	NextToken   string       `xml:"NextContinuationToken,omitempty"`
+	Contents    []listObject `xml:"Contents"`
+	IsTruncated bool         `xml:"IsTruncated"`
+}
+
+type listObject struct {
+	Key  string `xml:"Key"`
+	ETag string `xml:"ETag"`
+	Size int    `xml:"Size"`
+}
+
 func newS3Server(t *testing.T) *s3Server {
 	t.Helper()
 
@@ -53,19 +66,6 @@ func s3Error(w http.ResponseWriter, status int, code string) {
 	w.Header().Set("Content-Type", "application/xml")
 	w.WriteHeader(status)
 	_, _ = fmt.Fprintf(w, `<?xml version="1.0"?><Error><Code>%s</Code><Message>%s</Message></Error>`, code, code)
-}
-
-type listResult struct {
-	XMLName     xml.Name     `xml:"ListBucketResult"`
-	NextToken   string       `xml:"NextContinuationToken,omitempty"`
-	Contents    []listObject `xml:"Contents"`
-	IsTruncated bool         `xml:"IsTruncated"`
-}
-
-type listObject struct {
-	Key  string `xml:"Key"`
-	ETag string `xml:"ETag"`
-	Size int    `xml:"Size"`
 }
 
 func (s *s3Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {

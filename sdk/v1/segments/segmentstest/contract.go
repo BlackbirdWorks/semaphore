@@ -38,6 +38,9 @@ const (
 	counted       = 42
 )
 
+// errStop ends a scan in the contract.
+var errStop = errors.New("stop")
+
 // ExpireFunc ends the life of the lock of a segment in the store under test, as its ttl does when it has passed: the
 // contract cannot wait for a ttl. A store that runs on a server deletes the lock key.
 type ExpireFunc func(ctx context.Context, t *testing.T, ref *store.Ref)
@@ -51,9 +54,6 @@ type harness struct {
 	noUnlockedWrite bool
 }
 
-// metaKeyOf is the metadata key of the segment of a reference, as the writer makes it.
-func metaKeyOf(ref *store.Ref) string { return redisproto.MetaKey("contract:", ref.Name) }
-
 // ContractOption changes what [RunContract] expects of a store.
 type ContractOption func(*contractConfig)
 
@@ -61,6 +61,15 @@ type contractConfig struct {
 	replaceWrites   int
 	noUnlockedWrite bool
 }
+
+// contractCase is one behaviour that every store has, for both layouts.
+type contractCase struct {
+	run  func(ctx context.Context, t *testing.T, backend *harness, ref *store.Ref)
+	name string
+}
+
+// metaKeyOf is the metadata key of the segment of a reference, as the writer makes it.
+func metaKeyOf(ref *store.Ref) string { return redisproto.MetaKey("contract:", ref.Name) }
 
 // WithoutUnlockedWrite says that the store cannot write without a lock: [store.Store.Add] and [store.Store.Remove]
 // must answer [store.ErrNoUnlockedWrite].
@@ -72,15 +81,6 @@ func WithoutUnlockedWrite() ContractOption {
 // staged batches and the swap). A store that swaps in one request reports 1.
 func WithReplaceWrites(writes int) ContractOption {
 	return func(c *contractConfig) { c.replaceWrites = writes }
-}
-
-// errStop ends a scan in the contract.
-var errStop = errors.New("stop")
-
-// contractCase is one behaviour that every store has, for both layouts.
-type contractCase struct {
-	run  func(ctx context.Context, t *testing.T, backend *harness, ref *store.Ref)
-	name string
 }
 
 // refOf names a segment of its own for a test, so that cases share one server: the key is made of the name of the test.

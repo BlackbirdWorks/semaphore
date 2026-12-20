@@ -3,6 +3,20 @@ package bootstrap
 // Version is the only schema version of the bootstrap file.
 const Version = 2
 
+// Listener roles and protocols.
+const (
+	RoleAPI = "api"
+	RoleOps = "ops"
+
+	ProtocolHTTP1 = "http1"
+	ProtocolH2C   = "h2c"
+	ProtocolH2    = "h2"
+
+	// TLSVersion12 and TLSVersion13 are the values of server.listeners[].tls.minVersion.
+	TLSVersion12 = "1.2"
+	TLSVersion13 = "1.3"
+)
+
 // Config is the bootstrap file, version 2.
 //
 //nolint:govet // the field order is the order of the effective print
@@ -30,20 +44,6 @@ type Config struct {
 	// badEnv holds the shutdown variables that did not parse, by setting path, for the validation.
 	badEnv map[string]string
 }
-
-// Listener roles and protocols.
-const (
-	RoleAPI = "api"
-	RoleOps = "ops"
-
-	ProtocolHTTP1 = "http1"
-	ProtocolH2C   = "h2c"
-	ProtocolH2    = "h2"
-
-	// TLSVersion12 and TLSVersion13 are the values of server.listeners[].tls.minVersion.
-	TLSVersion12 = "1.2"
-	TLSVersion13 = "1.3"
-)
 
 // Server is the network side of the relay.
 //
@@ -88,15 +88,6 @@ type Server struct {
 	HideBanner bool `json:"hideBanner,omitzero" validate:"-" yaml:"hideBanner,omitempty"`
 }
 
-// AllowContextDateTimeOn says if a client may move the clock of its evaluation: it may unless allowContextDateTime is
-// false.
-func (s *Server) AllowContextDateTimeOn() bool {
-	return s.AllowContextDateTime == nil || *s.AllowContextDateTime
-}
-
-// VersionHeaderOn says if the listeners send the version headers: it does unless versionHeader is false.
-func (s *Server) VersionHeaderOn() bool { return s.VersionHeader == nil || *s.VersionHeader }
-
 // Listener is one address the relay listens on.
 type Listener struct {
 	// TLS makes the listener serve TLS. The unix socket never does.
@@ -127,3 +118,12 @@ type Evaluation struct {
 	// legacy gofeatureflag_cacheable key is always sent.
 	DisableSemaphoreMetadata bool `json:"disableSemaphoreMetadata,omitzero" yaml:"disableSemaphoreMetadata,omitempty"`
 }
+
+// AllowContextDateTimeOn says if a client may move the clock of its evaluation: it may unless allowContextDateTime is
+// false.
+func (s *Server) AllowContextDateTimeOn() bool {
+	return s.AllowContextDateTime == nil || *s.AllowContextDateTime
+}
+
+// VersionHeaderOn says if the listeners send the version headers: it does unless versionHeader is false.
+func (s *Server) VersionHeaderOn() bool { return s.VersionHeader == nil || *s.VersionHeader }

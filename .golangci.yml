@@ -205,6 +205,15 @@ linters:
     - unqueryvet # SELECT * in SQL queries
 
   settings:
+    decorder:
+      # Declaration order of each file: const, var, type, func; an init function comes first among the functions.
+      dec-order:
+        - const
+        - var
+        - type
+        - func
+      disable-dec-order-check: false
+      disable-init-func-first-check: false
     grouper:
       # One grouped import block per file.
       import-require-single-import: true

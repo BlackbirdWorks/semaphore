@@ -20,6 +20,9 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
 )
 
+// goffPrefix is the prefix of the keys of the tests.
+const goffPrefix = "goff:"
+
 // countingDialer counts the connections that the client opens and closes, and the writes it makes.
 type countingDialer struct {
 	// beforeGet runs once, before the first write that holds a GET command, with the connection it goes to.
@@ -27,8 +30,12 @@ type countingDialer struct {
 	opened, closed, writes atomic.Int64
 }
 
-// goffPrefix is the prefix of the keys of the tests.
-const goffPrefix = "goff:"
+type countedConn struct {
+	net.Conn
+
+	dialer *countingDialer
+	once   atomic.Bool
+}
 
 func (d *countingDialer) dial(ctx context.Context, network, addr string) (net.Conn, error) {
 	conn, err := (&net.Dialer{}).DialContext(ctx, network, addr)
@@ -39,13 +46,6 @@ func (d *countingDialer) dial(ctx context.Context, network, addr string) (net.Co
 	d.opened.Add(1)
 
 	return &countedConn{Conn: conn, dialer: d}, nil
-}
-
-type countedConn struct {
-	net.Conn
-
-	dialer *countingDialer
-	once   atomic.Bool
 }
 
 func (c *countedConn) Write(payload []byte) (int, error) {

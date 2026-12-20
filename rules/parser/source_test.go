@@ -17,6 +17,20 @@ const (
 	ruleKeyK1          = `key eq "k1"`
 )
 
+// wantNilSourceError is the text of the error that a nil Source gets from the two entry points that recover: the
+// recovered nil dereference, as it has been since the recover was added.
+const wantNilSourceError = `"runtime error: invalid memory address or nil pointer dereference"`
+
+// wantNoRootError is the error of an Evaluator without a rule, which a call gets before it reads the Source.
+const wantNoRootError = "Invalid rule"
+
+// nilSourceResult is what a call with a nil Source gives back.
+type nilSourceResult struct {
+	err     error
+	match   parser.Match
+	reached bool
+}
+
 func TestSource_ProcessSource(t *testing.T) {
 	t.Parallel()
 
@@ -297,20 +311,6 @@ func TestKeyBox_SharedBySources(t *testing.T) {
 	for range cap(results) {
 		assert.True(t, <-results)
 	}
-}
-
-// wantNilSourceError is the text of the error that a nil Source gets from the two entry points that recover: the
-// recovered nil dereference, as it has been since the recover was added.
-const wantNilSourceError = `"runtime error: invalid memory address or nil pointer dereference"`
-
-// wantNoRootError is the error of an Evaluator without a rule, which a call gets before it reads the Source.
-const wantNoRootError = "Invalid rule"
-
-// nilSourceResult is what a call with a nil Source gives back.
-type nilSourceResult struct {
-	err     error
-	match   parser.Match
-	reached bool
 }
 
 func TestSource_NilSource(t *testing.T) {

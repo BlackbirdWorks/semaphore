@@ -30,6 +30,17 @@ type store struct {
 	prefix string
 }
 
+// adapter reads one flag file as the polling engine does: it holds the ETag.
+type adapter struct {
+	storetest.NoAdapterCapabilities
+
+	env   *Env
+	flags map[string]string
+	other *adapter
+	file  string
+	etag  string
+}
+
 func (s *store) Put(key, definition string, updated, _ int64) {
 	s.env.Stub.Put(s.prefix+key, jsonText(s.env.t, definition))
 	s.member(key, updated)
@@ -79,17 +90,6 @@ func (s *store) PutUnreadable(key string, updated int64) bool {
 
 func (s *store) member(key string, updated int64) {
 	s.env.Stub.PutMember(keysync.SetKey(s.prefix), s.prefix+key, updated)
-}
-
-// adapter reads one flag file as the polling engine does: it holds the ETag.
-type adapter struct {
-	storetest.NoAdapterCapabilities
-
-	env   *Env
-	flags map[string]string
-	other *adapter
-	file  string
-	etag  string
 }
 
 func (*adapter) Mode() deltaset.Mode { return deltaset.CountMode }

@@ -25,6 +25,40 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
+const (
+	universeDomainEnv     = "GOOGLE_CLOUD_UNIVERSE_DOMAIN"
+	defaultUniverseDomain = "googleapis.com"
+	googleAccountsHost    = "accounts.google.com"
+	googleAPIsSuffix      = ".googleapis.com"
+)
+
+// bucketMissing is the start of the message of the 404 for a bucket that does not exist; the one for an object
+// starts with "No such object".
+const bucketMissing = "the specified bucket does not exist"
+
+// ErrCloudEmulatorEnv is the cause of a refused configuration: the library reads STORAGE_EMULATOR_HOST and would send
+// the requests to that host with no credentials and no check of its address.
+var ErrCloudEmulatorEnv = fmt.Errorf(
+	"%w: STORAGE_EMULATOR_HOST is set: unset it and use the endpoint setting",
+	objectstore.ErrInvalidConfig,
+)
+
+// ErrCloudUniverseEnv is the cause of a refused configuration: with no endpoint the library builds the host of the
+// requests from GOOGLE_CLOUD_UNIVERSE_DOMAIN (storage.<domain>), and the token goes to that host.
+var ErrCloudUniverseEnv = fmt.Errorf(
+	"%w: GOOGLE_CLOUD_UNIVERSE_DOMAIN is set: unset it and use the endpoint setting",
+	objectstore.ErrInvalidConfig,
+)
+
+// ErrCloudTokenURI is the cause of a refused key file: its token_uri is not a Google token endpoint, so the signed
+// assertion would be sent to another host.
+var ErrCloudTokenURI = fmt.Errorf(
+	"%w: the token_uri of the key file is not a Google token endpoint",
+	objectstore.ErrInvalidConfig,
+)
+
+var _ objectstore.ObjectStore = (*Store)(nil)
+
 // Config is the setting of a [Store].
 type Config struct {
 	// Tracing are the OpenTelemetry providers of the store: with them enabled every request has a client span and
@@ -77,36 +111,6 @@ type Store struct {
 	name      string
 	timeout   time.Duration
 }
-
-// ErrCloudEmulatorEnv is the cause of a refused configuration: the library reads STORAGE_EMULATOR_HOST and would send
-// the requests to that host with no credentials and no check of its address.
-var ErrCloudEmulatorEnv = fmt.Errorf(
-	"%w: STORAGE_EMULATOR_HOST is set: unset it and use the endpoint setting",
-	objectstore.ErrInvalidConfig,
-)
-
-// ErrCloudUniverseEnv is the cause of a refused configuration: with no endpoint the library builds the host of the
-// requests from GOOGLE_CLOUD_UNIVERSE_DOMAIN (storage.<domain>), and the token goes to that host.
-var ErrCloudUniverseEnv = fmt.Errorf(
-	"%w: GOOGLE_CLOUD_UNIVERSE_DOMAIN is set: unset it and use the endpoint setting",
-	objectstore.ErrInvalidConfig,
-)
-
-// ErrCloudTokenURI is the cause of a refused key file: its token_uri is not a Google token endpoint, so the signed
-// assertion would be sent to another host.
-var ErrCloudTokenURI = fmt.Errorf(
-	"%w: the token_uri of the key file is not a Google token endpoint",
-	objectstore.ErrInvalidConfig,
-)
-
-const (
-	universeDomainEnv     = "GOOGLE_CLOUD_UNIVERSE_DOMAIN"
-	defaultUniverseDomain = "googleapis.com"
-	googleAccountsHost    = "accounts.google.com"
-	googleAPIsSuffix      = ".googleapis.com"
-)
-
-var _ objectstore.ObjectStore = (*Store)(nil)
 
 // Option changes how [New] builds the store; it is not part of the serialisable [Config].
 type Option func(*options)
@@ -413,10 +417,6 @@ func (s *Store) handle(req objectstore.GetRequest) (*storage.ObjectHandle, int64
 
 	return handle, 0, nil
 }
-
-// bucketMissing is the start of the message of the 404 for a bucket that does not exist; the one for an object
-// starts with "No such object".
-const bucketMissing = "the specified bucket does not exist"
 
 // missingBucket reports the 404 for a bucket. The library keeps the raw JSON document of a failed download in Body and
 // fills Message for the other calls only, so both are read.

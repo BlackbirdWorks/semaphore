@@ -24,6 +24,12 @@ type wrongTypeMeta struct {
 	store.Store
 }
 
+// wrongTypeAll is a store whose metadata commands (read and mark) are refused as a real server refuses them for a key
+// of another type: the error wraps the store root and the wrong type, as the real stores wrap it.
+type wrongTypeAll struct {
+	wrongTypeMeta
+}
+
 func (wrongTypeMeta) Meta(context.Context, string) (store.Meta, bool, error) {
 	return store.Meta{}, false, fmt.Errorf(
 		"read the metadata: %w: EVAL: %w: WRONGTYPE",
@@ -99,12 +105,6 @@ func TestRun_bumpMetaReadFailures(t *testing.T) {
 			assert.Zero(t, countOf(mem.Calls(), "WRITEMETA"), "no metadata is written")
 		})
 	}
-}
-
-// wrongTypeAll is a store whose metadata commands (read and mark) are refused as a real server refuses them for a key
-// of another type: the error wraps the store root and the wrong type, as the real stores wrap it.
-type wrongTypeAll struct {
-	wrongTypeMeta
 }
 
 func (wrongTypeAll) SetPending(context.Context, *store.Lease, string, string) (string, error) {

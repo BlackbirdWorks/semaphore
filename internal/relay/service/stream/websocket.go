@@ -39,6 +39,13 @@ const DefaultWebsocketWriters = 64
 // the pool to itself.
 const flagsetCapShare = 4
 
+const (
+	// shrinkFactor is how many times longer than its clients the slice of a flag set may be before it is copied.
+	shrinkFactor = 4
+	// shrinkFloor is the length under which a slice is never copied: it is of the size of a few clients.
+	shrinkFloor = 16
+)
+
 // WebsocketConnector is an interface to be able to mock websocket.Conn.
 type WebsocketConnector interface {
 	// WritePrepared sends msg to the client and fails when the client does not take it within timeout. The service
@@ -780,13 +787,6 @@ func (w *WebsocketBroker) unindexLocked(client *wsClient) {
 
 	w.dropIndexedLocked(client)
 }
-
-const (
-	// shrinkFactor is how many times longer than its clients the slice of a flag set may be before it is copied.
-	shrinkFactor = 4
-	// shrinkFloor is the length under which a slice is never copied: it is of the size of a few clients.
-	shrinkFloor = 16
-)
 
 // dropIndexedLocked is unindexLocked for a caller that holds indexMu.
 func (w *WebsocketBroker) dropIndexedLocked(client *wsClient) {

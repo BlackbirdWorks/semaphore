@@ -13,6 +13,10 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/yamlsafe"
 )
 
+var errPanicOnPurpose = errors.New("never reached")
+
+type panicsOnDecode struct{}
+
 func TestUnmarshalAndDecode(t *testing.T) {
 	t.Parallel()
 
@@ -75,10 +79,6 @@ func TestUnmarshalNamesThePanicOfOurOwnCode(t *testing.T) {
 	require.ErrorContains(t, err, "UnmarshalYAML")
 	require.NotContains(t, err.Error(), "secret-looking-text")
 }
-
-var errPanicOnPurpose = errors.New("never reached")
-
-type panicsOnDecode struct{}
 
 func (*panicsOnDecode) UnmarshalYAML(node *yaml.Node) error {
 	return fmt.Errorf("%w: %c", errPanicOnPurpose, node.Value[len(node.Value)+1])

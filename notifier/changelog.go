@@ -12,6 +12,9 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
+// ChangesUnavailable labels a notification entry for an update whose changes could not be computed.
+const ChangesUnavailable = "Changes could not be computed"
+
 // FieldChange is a single field that changed in a flag, ready to be displayed in a notification.
 type FieldChange struct {
 	// Path is the dot-separated path of the field that changed.
@@ -21,9 +24,6 @@ type FieldChange struct {
 	// To is the readable value after the change, "null" if the field was removed.
 	To string
 }
-
-// ChangesUnavailable labels a notification entry for an update whose changes could not be computed.
-const ChangesUnavailable = "Changes could not be computed"
 
 // FlagChanges returns every field that changed between two versions of a flag,
 // sorted by path, including fields that were added or removed.

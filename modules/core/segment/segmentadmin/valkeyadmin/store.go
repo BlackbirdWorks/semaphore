@@ -24,6 +24,20 @@ const (
 	stageArgs = 4
 )
 
+// pairLen is the length of the reply of the set-pending script: a status and the replaced id.
+const pairLen = 2
+
+// unlinkBatch is how many keys one UNLINK or DEL carries on a client that is not a cluster.
+const unlinkBatch = 1000
+
+var _ segmentadmin.Store = (*Store)(nil)
+
+// errBadReply is a reply that is not the shape of the script.
+var errBadReply = errors.New("unexpected reply")
+
+// errCounted stops the scan of CountKeys when its counter is full.
+var errCounted = errors.New("counted")
+
 // Store is a [segmentadmin.Store] over valkey-go: a single node, a sentinel set or a cluster.
 type Store struct {
 	client   valkey.Client
@@ -40,7 +54,11 @@ type Store struct {
 	apply    *valkey.Lua
 }
 
-var _ segmentadmin.Store = (*Store)(nil)
+// masterNode is a master of the cluster, by the address that names it in an error.
+type masterNode struct {
+	client valkey.Client
+	name   string
+}
 
 // New returns a [segmentadmin.Store] over a valkey-go client. Close closes the client.
 func New(client valkey.Client) *Store {
@@ -59,12 +77,6 @@ func New(client valkey.Client) *Store {
 		apply:    valkey.NewLuaScript(segmentadmin.ApplyScript, valkey.WithLoadSHA1(true)),
 	}
 }
-
-// pairLen is the length of the reply of the set-pending script: a status and the replaced id.
-const pairLen = 2
-
-// errBadReply is a reply that is not the shape of the script.
-var errBadReply = errors.New("unexpected reply")
 
 // storeErr classes an error of a store command (see [segmentadmin.StoreErr]); the text is the one of the class.
 func storeErr(command string, err error) error {
@@ -234,9 +246,6 @@ func (s *Store) Unlink(ctx context.Context, keys ...string) (int64, bool, error)
 	return removed, true, err
 }
 
-// unlinkBatch is how many keys one UNLINK or DEL carries on a client that is not a cluster.
-const unlinkBatch = 1000
-
 // deleteKeys removes the keys in one pipeline: on a single node many keys to a command, on a cluster one command for
 // each key (they lie in different slots), which the client sends to the nodes at once.
 func deleteKeys(ctx context.Context, client valkey.Client, keys []string, del bool) (int64, error) {
@@ -340,9 +349,6 @@ func (s *Store) CountKeys(ctx context.Context, prefix string, limit int) (int, b
 
 	return counter.Count(), counter.More(), nil
 }
-
-// errCounted stops the scan of CountKeys when its counter is full.
-var errCounted = errors.New("counted")
 
 // EachKey implements [segmentadmin.Store]. The masters of a cluster are read at the same time (at most
 // [segmentadmin.MaxScanConcurrency] of them); visit is called by this goroutine only, one page after the other.
@@ -473,12 +479,6 @@ func guardedCall(ctx context.Context, name string, call func() error) error {
 	}
 
 	return callErr
-}
-
-// masterNode is a master of the cluster, by the address that names it in an error.
-type masterNode struct {
-	client valkey.Client
-	name   string
 }
 
 // scanNode reads the keys of one node.

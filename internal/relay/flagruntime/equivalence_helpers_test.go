@@ -52,6 +52,25 @@ const (
 	unknownStr      = "unknown"
 )
 
+// minPairs is the least number of flag and context pairs the single evaluation table checks.
+const minPairs = 3800
+
+// The kinds of value of a variation, as the audit of the tables names them.
+const (
+	kindBool   = "bool"
+	kindNumber = "number"
+	kindString = "string"
+	kindMap    = "object"
+	kindList   = "array"
+	kindNone   = "none"
+)
+
+// collector keeps the evaluation events that the version 1 client exports.
+type collector struct {
+	events []*exporter.FeatureEvent
+	mu     sync.Mutex
+}
+
 // formatOf is the format of a flag file, by its extension.
 func formatOf(path string) string {
 	switch filepath.Ext(path) {
@@ -62,12 +81,6 @@ func formatOf(path string) string {
 	default:
 		return flagspec.FormatYAML
 	}
-}
-
-// collector keeps the evaluation events that the version 1 client exports.
-type collector struct {
-	events []*exporter.FeatureEvent
-	mu     sync.Mutex
 }
 
 func (*collector) IsBulk() bool { return true }
@@ -227,19 +240,6 @@ func keyOf(ctx ffcontext.Context) string {
 
 	return ctx.GetKey()
 }
-
-// minPairs is the least number of flag and context pairs the single evaluation table checks.
-const minPairs = 3800
-
-// The kinds of value of a variation, as the audit of the tables names them.
-const (
-	kindBool   = "bool"
-	kindNumber = "number"
-	kindString = "string"
-	kindMap    = "object"
-	kindList   = "array"
-	kindNone   = "none"
-)
 
 // valueKind names the kind of a value: a table row that is named for the kind of its value asserts it with this.
 func valueKind(val any) string {

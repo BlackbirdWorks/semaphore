@@ -38,6 +38,13 @@ type otlpReceiver struct {
 	mu  sync.Mutex
 }
 
+// chainCase is a request to the relay: a bulk or a single evaluation, with a traceparent (flags) or without.
+type chainCase struct {
+	traceparent string
+	name        string
+	bulk        bool
+}
+
 func startOTLPReceiver(t *testing.T) (*otlpReceiver, string) {
 	t.Helper()
 
@@ -97,13 +104,6 @@ func spanAttribute(span *tracepb.Span, key string) string {
 	}
 
 	return ""
-}
-
-// chainCase is a request to the relay: a bulk or a single evaluation, with a traceparent (flags) or without.
-type chainCase struct {
-	traceparent string
-	name        string
-	bulk        bool
 }
 
 // The span chain as the backend receives it: the relay starts with tracing on and an OTLP endpoint (the start of the

@@ -45,6 +45,14 @@ type keeperLine struct {
 	once    sync.Once
 }
 
+// firstLockUncertain answers the first try of the lock with a failure that may hide a taken lock, and the next with
+// a read-only refusal.
+type firstLockUncertain struct {
+	store.Store
+
+	locks int
+}
+
 func newKeeperLine() *keeperLine {
 	return &keeperLine{ticks: make(chan time.Time), renewed: make(chan struct{}, 16), gone: make(chan struct{})}
 }
@@ -430,14 +438,6 @@ func nonNilStrings(in []string) []string {
 	}
 
 	return in
-}
-
-// firstLockUncertain answers the first try of the lock with a failure that may hide a taken lock, and the next with
-// a read-only refusal.
-type firstLockUncertain struct {
-	store.Store
-
-	locks int
 }
 
 func (f *firstLockUncertain) Lock(context.Context, *store.Ref, string, time.Duration) (bool, error) {

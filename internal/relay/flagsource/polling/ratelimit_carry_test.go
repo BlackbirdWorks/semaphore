@@ -43,6 +43,16 @@ type lineLog struct {
 	mu  sync.Mutex
 }
 
+// backendStore is what a connection is made of.
+type backendStore interface {
+	objectstore.ObjectStore
+	objectstore.Lister
+}
+
+// markerless is a store whose listing and probes carry no marker, as some S3 compatible stores do: a held file is
+// revalidated with a conditional read.
+type markerless struct{ *memStore }
+
 func (l *lineLog) Write(p []byte) (int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -85,12 +95,6 @@ func newCarryRig(t *testing.T, sets, perSecond int) *carryRig {
 	fillSets(store, sets)
 
 	return newCarryRigOn(t, store, store, perSecond)
-}
-
-// backendStore is what a connection is made of.
-type backendStore interface {
-	objectstore.ObjectStore
-	objectstore.Lister
 }
 
 // newCarryRigOn is a rig on a store that the backend wraps; store is the one that counts the requests.
@@ -394,10 +398,6 @@ func TestSource_Poll_RateLimitErrorDropsRound(t *testing.T) {
 
 	assert.Empty(t, rig.store.listTokens()[tokens], "the next pass lists from the first page")
 }
-
-// markerless is a store whose listing and probes carry no marker, as some S3 compatible stores do: a held file is
-// revalidated with a conditional read.
-type markerless struct{ *memStore }
 
 func (m markerless) List(ctx context.Context, req objectstore.ListRequest) (objectstore.ListPage, error) {
 	page, err := m.memStore.List(ctx, req)

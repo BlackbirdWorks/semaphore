@@ -14,18 +14,19 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
-// answer is an error that carries the code of an answer of the service, as the errors of the AWS SDK do.
-type answer struct{ code, text string }
-
-func (a *answer) Error() string     { return a.text }
-func (a *answer) ErrorCode() string { return a.code }
+const secretText = "table secret_table key secret-flag https://secret-host.example:8000"
 
 var (
 	errNoAnswer = errors.New(secretText)
 	errPlain    = errors.New("plain")
 )
 
-const secretText = "table secret_table key secret-flag https://secret-host.example:8000"
+// answer is an error that carries the code of an answer of the service, as the errors of the AWS SDK do.
+type answer struct{ code, text string }
+
+func (a *answer) Error() string { return a.text }
+
+func (a *answer) ErrorCode() string { return a.code }
 
 func TestReduce(t *testing.T) {
 	t.Parallel()

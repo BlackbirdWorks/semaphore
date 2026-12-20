@@ -8,6 +8,14 @@ import (
 	"sync"
 )
 
+// Kinds of legacy names, one warning is logged per kind.
+const (
+	KindConfigFile        = "config-file"
+	KindFlagFile          = "flag-file"
+	KindEnvPrefix         = "env-prefix"
+	KindEvaluationContext = "evaluation-context-key"
+)
+
 // LogFunc receives the warning for one kind of legacy name.
 type LogFunc func(kind, message string)
 
@@ -41,11 +49,3 @@ func (w *Warner) Warn(kind, message string) {
 
 	w.logf(kind, message)
 }
-
-// Kinds of legacy names, one warning is logged per kind.
-const (
-	KindConfigFile        = "config-file"
-	KindFlagFile          = "flag-file"
-	KindEnvPrefix         = "env-prefix"
-	KindEvaluationContext = "evaluation-context-key"
-)

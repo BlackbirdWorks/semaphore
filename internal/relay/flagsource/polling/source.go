@@ -22,6 +22,9 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
+// defaultLaneKey is the key of the lane of the flag set of the bootstrap file.
+const defaultLaneKey = "$default"
+
 // Source is the polling change source. It implements [flagsource.Source].
 //
 // [Source.Run] gives each place to look at (each entry of the sources, and the flag set of the bootstrap file) a loop
@@ -68,6 +71,22 @@ type Source struct {
 	mu     sync.Mutex
 	// running tells that a [Source.Run] runs.
 	running atomic.Bool
+}
+
+// laneSet is the lanes that a [Source.Run] has started.
+type laneSet struct {
+	src     *Source
+	out     *merged
+	cancels map[string]*laneRun
+	failed  chan error
+	wg      sync.WaitGroup
+}
+
+// laneRun is a lane that runs.
+type laneRun struct {
+	lane   *lane
+	cancel context.CancelFunc
+	done   chan struct{}
 }
 
 // New returns a source. It makes no request.
@@ -433,22 +452,6 @@ func (s *Source) Run(ctx context.Context, out chan<- flagsource.Event) error {
 	}
 }
 
-// laneSet is the lanes that a [Source.Run] has started.
-type laneSet struct {
-	src     *Source
-	out     *merged
-	cancels map[string]*laneRun
-	failed  chan error
-	wg      sync.WaitGroup
-}
-
-// laneRun is a lane that runs.
-type laneRun struct {
-	lane   *lane
-	cancel context.CancelFunc
-	done   chan struct{}
-}
-
 // follow starts the lanes of the places that are not looked at yet, and ends the ones of the places that are gone.
 func (ls *laneSet) follow(ctx context.Context) {
 	ls.src.mu.Lock()
@@ -531,9 +534,6 @@ func (ls *laneSet) stopAll() {
 	ls.src.forgetFiles()
 	ls.src.emitMu.Unlock()
 }
-
-// defaultLaneKey is the key of the lane of the flag set of the bootstrap file.
-const defaultLaneKey = "$default"
 
 // Poll runs one pass over every place and sends its events on out, in one batch. It is what a caller uses when it wants
 // one pass of its own: [Source.Run] runs a lane for each place instead. A failed pass sends nothing and returns an

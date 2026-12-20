@@ -40,6 +40,8 @@ var (
 	ErrInvalidKeyPrefix = layout.ErrInvalidKeyPrefix
 )
 
+var _ store.Store = (*Store)(nil)
+
 // Store implements [store.Store] on a Redis client. It is safe for concurrent use.
 //
 // The cursor of Scan names the last entry of the previous page by (score, member), so a write between two pages moves
@@ -47,6 +49,14 @@ var (
 // flags share one second. A page is exact or the call fails with [store.ErrScanMoved].
 type Store struct {
 	inner *kvstore.Store
+}
+
+// Option changes how [New] builds the store.
+type Option func(*config)
+
+type config struct {
+	prefix  string
+	timeout time.Duration
 }
 
 // New returns the adapter on the caller's client, which it never closes. A nil client is [ErrNilClient]; a prefix
@@ -103,16 +113,6 @@ func (s *Store) Scan(ctx context.Context, flagSet string, before time.Time, page
 	}
 
 	return res, nil
-}
-
-var _ store.Store = (*Store)(nil)
-
-// Option changes how [New] builds the store.
-type Option func(*config)
-
-type config struct {
-	prefix  string
-	timeout time.Duration
 }
 
 // WithKeyPrefix sets the key prefix of the keys to read; it must be the prefix of the exporter (the default is

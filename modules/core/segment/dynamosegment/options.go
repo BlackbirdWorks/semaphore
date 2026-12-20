@@ -11,23 +11,6 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentcall"
 )
 
-// The observability types are the ones of package segmentcall, which the Redis providers share too, so one metrics
-// wiring serves all of them.
-type (
-	// Class is the kind of failure of a call.
-	Class = segmentcall.Class
-	// Observation describes one call of Contains.
-	Observation = segmentcall.Observation
-	// Observer receives one Observation per call of Contains that reached the provider.
-	Observer = segmentcall.Observer
-	// Counters is an Observer that counts with atomics.
-	Counters = segmentcall.Counters
-	// MissingKey is what a lookup of a segment with no metadata item and no member becomes.
-	MissingKey = segment.MissingKey
-	// Layout is how the members of a segment are stored.
-	Layout = segment.Layout
-)
-
 // The classes and the missing key modes, as in package segmentcall.
 const (
 	ClassNone        = segmentcall.ClassNone
@@ -66,6 +49,23 @@ const (
 	AcceleratedLagAllowance = 5 * time.Second
 	// DefaultMetaInterval is the interval of the metadata read when Options.MetaInterval is zero.
 	DefaultMetaInterval = 5 * time.Second
+)
+
+// The observability types are the ones of package segmentcall, which the Redis providers share too, so one metrics
+// wiring serves all of them.
+type (
+	// Class is the kind of failure of a call.
+	Class = segmentcall.Class
+	// Observation describes one call of Contains.
+	Observation = segmentcall.Observation
+	// Observer receives one Observation per call of Contains that reached the provider.
+	Observer = segmentcall.Observer
+	// Counters is an Observer that counts with atomics.
+	Counters = segmentcall.Counters
+	// MissingKey is what a lookup of a segment with no metadata item and no member becomes.
+	MissingKey = segment.MissingKey
+	// Layout is how the members of a segment are stored.
+	Layout = segment.Layout
 )
 
 // SegmentOptions says where the members of one segment are.

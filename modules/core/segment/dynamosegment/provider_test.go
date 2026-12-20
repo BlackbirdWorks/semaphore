@@ -28,6 +28,12 @@ const (
 	memBob   = "bob"
 )
 
+const (
+	segLenient = "lenient"
+	segPlain   = "plain"
+	segHeld    = "held"
+)
+
 func newProvider(
 	t *testing.T, fake *fakeClient, opts *dynamosegment.Options,
 ) (*dynamosegment.Provider, *dynamosegment.Counters) {
@@ -64,12 +70,6 @@ func keysOnly(names ...string) map[string]dynamosegment.SegmentOptions {
 
 	return out
 }
-
-const (
-	segLenient = "lenient"
-	segPlain   = "plain"
-	segHeld    = "held"
-)
 
 func TestProvider_Contains(t *testing.T) {
 	t.Parallel()

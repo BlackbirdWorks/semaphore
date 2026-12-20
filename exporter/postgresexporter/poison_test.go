@@ -21,13 +21,13 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
-var errBadURI = errors.New("cannot parse")
-
 const (
 	poisonNUL     = "a\x00b"
 	poisonUTF8    = "a\xffb"
 	poisonSetName = "bad\xc3set"
 )
+
+var errBadURI = errors.New("cannot parse")
 
 // A flag key or flag set that PostgreSQL text cannot hold is left out of both statements; the rest of the flush is
 // written, in order.

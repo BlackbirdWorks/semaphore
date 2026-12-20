@@ -15,8 +15,15 @@ import (
 // non-zero digit. It uses a lookahead, which JSON Schema (ECMA 262) allows.
 const durationPattern = flagspec.DurationPattern
 
+// retentionPattern is the string form of a [Retention]: a duration pattern without the non-zero digit rule, or 0.
+const retentionPattern = `^(0|\+?(([0-9]+(\.[0-9]*)?|\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$`
+
 // Duration is a positive duration written as a string such as "60s" or "1m30s".
 type Duration time.Duration
+
+// Retention is a duration that may be zero, written as a string such as "720h" or "0s". Zero has a meaning of its
+// own for the field (a retention of zero never prunes); a negative value is rejected.
+type Retention Duration
 
 // UnmarshalYAML implements [yaml.Unmarshaler]. Only strings are accepted: a bare number is rejected.
 func (d *Duration) UnmarshalYAML(node *yaml.Node) error {
@@ -61,13 +68,6 @@ func (Duration) JSONSchema() *jsonschema.Schema {
 		Description: "Positive duration string, for example 60s or 1m30s. Zero and negative durations are rejected.",
 	}
 }
-
-// retentionPattern is the string form of a [Retention]: a duration pattern without the non-zero digit rule, or 0.
-const retentionPattern = `^(0|\+?(([0-9]+(\.[0-9]*)?|\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+)$`
-
-// Retention is a duration that may be zero, written as a string such as "720h" or "0s". Zero has a meaning of its
-// own for the field (a retention of zero never prunes); a negative value is rejected.
-type Retention Duration
 
 // UnmarshalYAML implements [yaml.Unmarshaler]. Only strings are accepted: a bare number is rejected.
 func (r *Retention) UnmarshalYAML(node *yaml.Node) error {

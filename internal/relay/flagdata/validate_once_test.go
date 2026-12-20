@@ -19,6 +19,14 @@ const (
 	oneFlagText  = "variations: {v: 1}\ndefaultRule: {variation: v}\n"
 )
 
+// refusal is a flag file that the relay refuses, with the reason it gives (the text is the one of the version before
+// the validation read each file once).
+type refusal struct {
+	name   string
+	body   string
+	reason string
+}
+
 // reasonOf is the reason that the status gives for the flag set file, or "" when it is not invalid.
 func reasonOf(status *flagdata.Status) (string, bool) {
 	for _, p := range status.Invalid {
@@ -28,14 +36,6 @@ func reasonOf(status *flagdata.Status) (string, bool) {
 	}
 
 	return "", false
-}
-
-// refusal is a flag file that the relay refuses, with the reason it gives (the text is the one of the version before
-// the validation read each file once).
-type refusal struct {
-	name   string
-	body   string
-	reason string
 }
 
 // refusals are flag files that the relay refuses. Each one is read as a first version, as a change of a good file, and

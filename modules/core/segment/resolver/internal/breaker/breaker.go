@@ -7,9 +7,6 @@ import (
 	"time"
 )
 
-// State is the state of the circuit breaker of a segment.
-type State uint8
-
 const (
 	// Closed lets every call through.
 	Closed State = iota
@@ -18,23 +15,6 @@ const (
 	// HalfOpen lets one probe call through; its result closes or reopens the breaker.
 	HalfOpen
 )
-
-// String implements [fmt.Stringer].
-func (s State) String() string {
-	switch s {
-	case Closed:
-		return "closed"
-	case Open:
-		return "open"
-	case HalfOpen:
-		return "half-open"
-	}
-
-	return "invalid"
-}
-
-// Outcome is how a call to the store went for a segment.
-type Outcome uint8
 
 const (
 	// Success means the store answered.
@@ -45,6 +25,12 @@ const (
 	// about the health of the store.
 	Neutral
 )
+
+// State is the state of the circuit breaker of a segment.
+type State uint8
+
+// Outcome is how a call to the store went for a segment.
+type Outcome uint8
 
 // Transition is a change of state, reported to the observer.
 type Transition struct {
@@ -66,6 +52,20 @@ type Breaker struct {
 	probing   bool
 	// revived is true when an open breaker may probe before the cool-down has passed, see Revive.
 	revived bool
+}
+
+// String implements [fmt.Stringer].
+func (s State) String() string {
+	switch s {
+	case Closed:
+		return "closed"
+	case Open:
+		return "open"
+	case HalfOpen:
+		return "half-open"
+	}
+
+	return "invalid"
 }
 
 // New returns a closed breaker that opens after threshold consecutive failures and stays open for cooldown.

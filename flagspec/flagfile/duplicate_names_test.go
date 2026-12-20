@@ -21,6 +21,8 @@ const (
 	formatTOML    = "toml"
 )
 
+const flagKey = "flag"
+
 type wantDuplicate struct {
 	flag    string
 	message string
@@ -465,5 +467,3 @@ func TestDuplicateNames_YAMLPathsAreIndependent(t *testing.T) {
 		{flagKey, "h"},
 	}, paths)
 }
-
-const flagKey = "flag"

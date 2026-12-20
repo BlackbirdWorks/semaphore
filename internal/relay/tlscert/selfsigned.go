@@ -36,9 +36,6 @@ const (
 	organization = "Semaphore"
 )
 
-// Source says where the certificate of a listener comes from.
-type Source string
-
 const (
 	// SourceFiles is a pair of PEM files, looked at again at an interval.
 	SourceFiles Source = "files"
@@ -54,6 +51,14 @@ var ErrExpired = errors.New("tlscert: the generated certificate has expired and 
 
 // ErrGenerate is wrapped by the error of the generation of a certificate. It never holds key material.
 var ErrGenerate = errors.New("tlscert: cannot generate the certificate")
+
+// dnsNameRE is a DNS name of labels of at most 63 letters, digits and hyphens.
+var dnsNameRE = regexp.MustCompile(
+	`^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$`,
+)
+
+// Source says where the certificate of a listener comes from.
+type Source string
 
 // Info describes the leaf certificate a store serves right now. It holds no private key.
 type Info struct {
@@ -283,11 +288,6 @@ func (g *generator) names() ([]string, []net.IP) {
 
 	return dns, ips
 }
-
-// dnsNameRE is a DNS name of labels of at most 63 letters, digits and hyphens.
-var dnsNameRE = regexp.MustCompile(
-	`^[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?(\.[A-Za-z0-9]([A-Za-z0-9-]{0,61}[A-Za-z0-9])?)*$`,
-)
 
 // isDNSName reports whether host is a DNS name that a certificate can hold.
 func isDNSName(host string) bool {

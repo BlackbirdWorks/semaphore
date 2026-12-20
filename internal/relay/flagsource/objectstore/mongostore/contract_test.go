@@ -36,6 +36,28 @@ type deltaEnv struct {
 	mu      sync.Mutex
 }
 
+// contractStore is the documents of one file behind the contract.
+type contractStore struct {
+	storetest.NoStoreCapabilities
+
+	env  *deltaEnv
+	file string
+}
+
+// contractAdapter reads one file through a store, as the polling engine does: it holds the ETag.
+type contractAdapter struct {
+	storetest.NoAdapterCapabilities
+
+	env     *deltaEnv
+	t       *testing.T
+	store   *mongostore.Store
+	flags   map[string]string
+	other   *contractAdapter
+	file    string
+	etag    string
+	failing bool
+}
+
 func newDeltaEnv(t *testing.T) *deltaEnv {
 	t.Helper()
 
@@ -75,14 +97,6 @@ func (e *deltaEnv) storeOn(t *testing.T) *mongostore.Store {
 	})
 }
 
-// contractStore is the documents of one file behind the contract.
-type contractStore struct {
-	storetest.NoStoreCapabilities
-
-	env  *deltaEnv
-	file string
-}
-
 func (s *contractStore) Put(key, definition string, updated, _ int64) {
 	s.env.srv.Upsert(database, s.file, s.doc(key, definition,
 		bson.E{Key: fieldUpdatedAt, Value: bson.DateTime(updated)}))
@@ -118,20 +132,6 @@ func (*contractStore) doc(key, definition string, rest ...bson.E) bson.D {
 	return append(
 		bson.D{{Key: fieldID, Value: key}, {Key: fieldFlag, Value: key}, {Key: "v", Value: definition}},
 		rest...)
-}
-
-// contractAdapter reads one file through a store, as the polling engine does: it holds the ETag.
-type contractAdapter struct {
-	storetest.NoAdapterCapabilities
-
-	env     *deltaEnv
-	t       *testing.T
-	store   *mongostore.Store
-	flags   map[string]string
-	other   *contractAdapter
-	file    string
-	etag    string
-	failing bool
 }
 
 func (*contractAdapter) Mode() deltaset.Mode { return deltaset.CountMode }

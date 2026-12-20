@@ -32,6 +32,30 @@ type plainManager struct {
 	mu    sync.Mutex
 }
 
+// closerExporter is an engine exporter that holds a resource.
+type closerExporter struct {
+	log *orderLog
+	err error
+}
+
+// loggingManager records when it is stopped.
+type loggingManager struct {
+	exporter.NoDrops
+
+	log *orderLog
+}
+
+type orderLog struct {
+	order []string
+	mu    sync.Mutex
+}
+
+// syncBuffer is a log sink that several goroutines can write.
+type syncBuffer struct {
+	buf bytes.Buffer
+	mu  sync.Mutex
+}
+
 func (p *plainManager) AddEvent(event events.Event) {
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -41,7 +65,8 @@ func (p *plainManager) AddEvent(event events.Event) {
 
 func (p *plainManager) QueueEvents(batch []events.Event) { exporter.AddEach(p, batch) }
 
-func (*plainManager) Start()                     {}
+func (*plainManager) Start() {}
+
 func (*plainManager) Stop(context.Context) error { return nil }
 
 func (p *plainManager) keys() []string {
@@ -58,12 +83,6 @@ func (p *plainManager) keys() []string {
 	return out
 }
 
-// closerExporter is an engine exporter that holds a resource.
-type closerExporter struct {
-	log *orderLog
-	err error
-}
-
 func (closerExporter) IsBulk() bool { return true }
 
 func (closerExporter) Export(context.Context, []exporter.ExportableEvent) error {
@@ -76,25 +95,16 @@ func (c closerExporter) Close() error {
 	return c.err
 }
 
-// loggingManager records when it is stopped.
-type loggingManager struct {
-	exporter.NoDrops
+func (*loggingManager) AddEvent(events.Event) {}
 
-	log *orderLog
-}
-
-func (*loggingManager) AddEvent(events.Event)      {}
 func (*loggingManager) QueueEvents([]events.Event) {}
-func (*loggingManager) Start()                     {}
+
+func (*loggingManager) Start() {}
+
 func (l *loggingManager) Stop(context.Context) error {
 	l.log.add(stepStop)
 
 	return nil
-}
-
-type orderLog struct {
-	order []string
-	mu    sync.Mutex
 }
 
 func (o *orderLog) add(entry string) {
@@ -338,12 +348,6 @@ func TestDispatcher_ShutdownAccountsForEveryCollect(t *testing.T) {
 	assert.Equal(t, uint64(sentTotal), accounted)
 	assert.Equal(t, status.Queue.Accepted, status.Exporters[0].Handed, "what the queue accepted reached the exporter")
 	assert.Equal(t, 0, status.Queue.Length, "nothing is left in the queue")
-}
-
-// syncBuffer is a log sink that several goroutines can write.
-type syncBuffer struct {
-	buf bytes.Buffer
-	mu  sync.Mutex
 }
 
 func (s *syncBuffer) Write(p []byte) (int, error) {

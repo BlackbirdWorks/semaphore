@@ -8,6 +8,9 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 )
 
+// UsageAll is what [Counted.Usage] holds for an answer of every flag.
+const UsageAll = "*"
+
 // Counted is an [Engine] that counts on series of its own, as the flag sets of the relay do: it holds the flags that
 // are named in Held, takes the count of them and records it, and leaves the others to the caller (the count by name).
 type Counted struct {
@@ -39,9 +42,6 @@ func (c *Counted) Capabilities() service.FlagSetCapabilities {
 
 	return caps
 }
-
-// UsageAll is what [Counted.Usage] holds for an answer of every flag.
-const UsageAll = "*"
 
 // CountUsage implements [service.UsageCounter]: it takes the flags that are held, and records them.
 func (c *Counted) CountUsage(flagKey string) {

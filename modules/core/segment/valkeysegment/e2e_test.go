@@ -45,11 +45,73 @@ const (
 	e2eTimeout      = 5 * time.Second
 )
 
+const (
+	loadIDSpace = 400 // ids m0..m399, the even ones are members
+	loadTotal   = 12000
+	// loadSlowdown is how many times the slowest call of the steady runs of the same test (no fault, same machine, same
+	// load) a call under a fault may take beyond its timeout: the bound follows the speed of the runner, not a clock.
+	loadSlowdown  = 10
+	loadSteadyTTL = 5 * time.Second
+	loadSlowTTL   = 100 * time.Millisecond
+	loadPauseMS   = "300"
+	loadRecovery  = 200
+)
+
+const (
+	seedChunk    = 10_000
+	userLookup   = "lookup"
+	userSnapshot = "snapshot"
+)
+
 // e2eServer is a real store and the options of a client of it that counts the writes of its connections.
 type e2eServer struct {
 	container *testcontainerredis.RedisContainer
 	writes    *atomic.Int64
 	address   string
+}
+
+// writeGate holds the writes of the connections of a client while it is armed: the command of a call stays in the
+// client until the test opens the gate or the connection closes. It is a gate that the test controls, not a delay.
+type writeGate struct {
+	open    chan struct{}
+	entered chan struct{}
+	mu      sync.Mutex
+}
+
+type gatedConn struct {
+	net.Conn
+
+	gate   *writeGate
+	closed chan struct{}
+	once   sync.Once
+}
+
+// loadProvider builds a provider of one type and mode over a store.
+type loadProvider struct {
+	build func(tb testing.TB, srv *e2eServer, timeout time.Duration) (segment.Provider, func())
+	name  string
+}
+
+// loadStats is what a run of the load saw.
+type loadStats struct {
+	classes map[string]int
+	latency []time.Duration
+	elapsed time.Duration
+	wrong   int64
+	unknown int64
+	failed  int64
+	maxCall time.Duration
+	allocs  uint64
+	calls   int64
+	lookups int64
+}
+
+// snapEnv is a real store with a provider whose keys are private to one case.
+type snapEnv struct {
+	prov   *valkeysegment.Provider
+	writer valkey.Client
+	prefix string
+	bumps  int
 }
 
 func startServerImage(tb testing.TB, image string) *e2eServer {
@@ -520,14 +582,6 @@ func TestE2ECluster(t *testing.T) {
 	}, got)
 }
 
-// writeGate holds the writes of the connections of a client while it is armed: the command of a call stays in the
-// client until the test opens the gate or the connection closes. It is a gate that the test controls, not a delay.
-type writeGate struct {
-	open    chan struct{}
-	entered chan struct{}
-	mu      sync.Mutex
-}
-
 // arm makes the next writes wait, and returns the channel that tells that one is waiting.
 func (g *writeGate) arm() <-chan struct{} {
 	g.mu.Lock()
@@ -554,14 +608,6 @@ func (g *writeGate) state() (chan struct{}, chan struct{}) {
 	defer g.mu.Unlock()
 
 	return g.open, g.entered
-}
-
-type gatedConn struct {
-	net.Conn
-
-	gate   *writeGate
-	closed chan struct{}
-	once   sync.Once
 }
 
 func (c *gatedConn) Write(buf []byte) (int, error) {
@@ -805,26 +851,8 @@ func TestE2EAtomicExistence(t *testing.T) {
 	}
 }
 
-const (
-	loadIDSpace = 400 // ids m0..m399, the even ones are members
-	loadTotal   = 12000
-	// loadSlowdown is how many times the slowest call of the steady runs of the same test (no fault, same machine, same
-	// load) a call under a fault may take beyond its timeout: the bound follows the speed of the runner, not a clock.
-	loadSlowdown  = 10
-	loadSteadyTTL = 5 * time.Second
-	loadSlowTTL   = 100 * time.Millisecond
-	loadPauseMS   = "300"
-	loadRecovery  = 200
-)
-
 // loadSize is the batch size of a call: 1, 10 or 100 ids.
 func loadSize(n int) int { return []int{1, 10, 100}[n%3] }
-
-// loadProvider builds a provider of one type and mode over a store.
-type loadProvider struct {
-	build func(tb testing.TB, srv *e2eServer, timeout time.Duration) (segment.Provider, func())
-	name  string
-}
 
 func loadProviders() []loadProvider {
 	valkeyMode := func(mode valkeysegment.Pipelining) loadProvider {
@@ -910,20 +938,6 @@ func seedLoad(tb testing.TB, client valkey.Client) {
 	for _, res := range client.DoMulti(context.Background(), sets...) {
 		require.NoError(tb, res.Error())
 	}
-}
-
-// loadStats is what a run of the load saw.
-type loadStats struct {
-	classes map[string]int
-	latency []time.Duration
-	elapsed time.Duration
-	wrong   int64
-	unknown int64
-	failed  int64
-	maxCall time.Duration
-	allocs  uint64
-	calls   int64
-	lookups int64
 }
 
 func classOf(err error) string {
@@ -1243,20 +1257,6 @@ func TestE2ELoad(t *testing.T) {
 			}
 		})
 	}
-}
-
-const (
-	seedChunk    = 10_000
-	userLookup   = "lookup"
-	userSnapshot = "snapshot"
-)
-
-// snapEnv is a real store with a provider whose keys are private to one case.
-type snapEnv struct {
-	prov   *valkeysegment.Provider
-	writer valkey.Client
-	prefix string
-	bumps  int
 }
 
 func newSnapEnv(tb testing.TB, srv *e2eServer, id int64) *snapEnv {

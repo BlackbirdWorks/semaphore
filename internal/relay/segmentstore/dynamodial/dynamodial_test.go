@@ -48,6 +48,28 @@ type recorder struct {
 	mu     sync.Mutex
 }
 
+// keyOf is what the one BatchGetItem request asked for: the table, the partition key, the sort key and the read mode.
+type keyOf struct {
+	Table      string
+	PK         string
+	SK         string
+	Consistent bool
+}
+
+// clients gives the DynamoDB client of the factory.
+type clients struct {
+	client   *dynamodb.Client
+	accel    *dynamodb.Client
+	err      error
+	daxErr   error
+	names    []string
+	daxNames []string
+	mu       sync.Mutex
+}
+
+// hangDoer is an HTTP client whose requests end only with their context.
+type hangDoer struct{}
+
 func (r *recorder) Do(req *http.Request) (*http.Response, error) {
 	body, err := io.ReadAll(req.Body)
 	if err != nil {
@@ -71,14 +93,6 @@ func (r *recorder) requests() [][]byte {
 	defer r.mu.Unlock()
 
 	return append([][]byte(nil), r.bodies...)
-}
-
-// keyOf is what the one BatchGetItem request asked for: the table, the partition key, the sort key and the read mode.
-type keyOf struct {
-	Table      string
-	PK         string
-	SK         string
-	Consistent bool
 }
 
 func (r *recorder) asked(t *testing.T) keyOf {
@@ -108,17 +122,6 @@ func (r *recorder) asked(t *testing.T) keyOf {
 	}
 
 	return keyOf{}
-}
-
-// clients gives the DynamoDB client of the factory.
-type clients struct {
-	client   *dynamodb.Client
-	accel    *dynamodb.Client
-	err      error
-	daxErr   error
-	names    []string
-	daxNames []string
-	mu       sync.Mutex
 }
 
 func (c *clients) DAX(_ context.Context, name string) (*dynamodb.Client, error) {
@@ -387,9 +390,6 @@ func TestHandle_SnapshotOfAKeysSegmentIsRefused(t *testing.T) {
 
 	require.ErrorIs(t, got, dynamosegment.ErrSnapshotLayout)
 }
-
-// hangDoer is an HTTP client whose requests end only with their context.
-type hangDoer struct{}
 
 func (hangDoer) Do(req *http.Request) (*http.Response, error) {
 	<-req.Context().Done()

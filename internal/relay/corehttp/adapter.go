@@ -28,11 +28,42 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/spanattr"
 )
 
+// configTagPrefix starts the tag of a configuration: it is not the form of the tag of a body.
+const configTagPrefix = "cfg-"
+
+// hexBase is the base of the digits of a configuration tag.
+const hexBase = 16
+
 // The errors of the lookup of a flag set. The texts are part of the contract: the handlers answer
 // them in the body of the 400 of a key that has no flag set.
 var (
 	errNoAPIKey        = errors.New("no API key provided")
 	errFlagSetNotFound = service.ErrFlagSetNotFound
+)
+
+var (
+	_ service.FlagSetResolver = (*Adapter)(nil)
+	_ service.KeySource       = (*Adapter)(nil)
+	_ service.Refresher       = (*Adapter)(nil)
+)
+
+var _ service.PublicScope = (*view)(nil)
+
+var (
+	_ service.UsageCounter     = (*view)(nil)
+	_ service.FlagSet          = (*view)(nil)
+	_ service.EventAcceptor    = (*view)(nil)
+	_ service.FlagChanger      = (*view)(nil)
+	_ service.FlagChangeTagger = (*view)(nil)
+	_ service.FlagChangeBodier = (*view)(nil)
+	_ service.ConfigTagger     = (*view)(nil)
+	_ service.ConfigBodier     = (*view)(nil)
+	_ service.SegmentUser      = (*view)(nil)
+	_ service.ConfigVersioned  = (*view)(nil)
+	_ service.EvaluationTagger = (*view)(nil)
+	_ service.OrderedEvaluator = (*view)(nil)
+	_ service.FlagCounter      = (*view)(nil)
+	_ service.SpanAttributer   = (*view)(nil)
 )
 
 // Source is what the adapter needs of a core.
@@ -84,11 +115,41 @@ type Adapter struct {
 	rebuild sync.Mutex
 }
 
-var (
-	_ service.FlagSetResolver = (*Adapter)(nil)
-	_ service.KeySource       = (*Adapter)(nil)
-	_ service.Refresher       = (*Adapter)(nil)
-)
+// viewTable holds the views of the flag sets of one runtime.
+type viewTable struct {
+	rt    *flagruntime.Runtime
+	views map[*flagruntime.FlagSet]*view
+}
+
+// view is the flag set of one runtime, the handlers read from.
+type view struct {
+	// date is the configuration date of the runtime the view was made for: read with the flag set and its ETag from
+	// that one runtime, never from a newer one.
+	date    time.Time
+	adapter *Adapter
+	set     *flagruntime.FlagSet
+	// series are the series of the flags of the flag set, held from the moment the view is kept in the table until
+	// the table drops it; nil before and without metrics.
+	series atomic.Pointer[metric.FlagSeries]
+	// spans are the span attributes of the flags, resolved when the view was made; nil when none is configured.
+	spans atomic.Pointer[spanTable]
+	// usage are the usage counters of the flags of the flag set, held like the series; nil before and without a ledger.
+	usage atomic.Pointer[usage.Set]
+	// snapshot is the snapshot of the swap that made the view: the one that rebuilt the flag set.
+	snapshot uint64
+}
+
+// viewsByName finds the views of the table that a reload replaces by the name of their flag set. The index is made
+// by the first lookup (one map for the views of the table) and never when no new view needs one: a reload that keeps
+// every flag set as it was has no new view, and costs nothing here.
+type viewsByName struct {
+	table  *viewTable
+	byName map[string]*view
+}
+
+// adminKeyError is the error of a flag set lookup with an admin key. Its text is the message of the answer (pinned
+// by the fixtures), so it is not prefixed; it keeps the inner error for [errors.Is] with [service.ErrAdminKey].
+type adminKeyError struct{ err error }
 
 // NewAdapter returns the adapter of a core.
 func NewAdapter(src Source) *Adapter {
@@ -158,12 +219,6 @@ func (a *Adapter) UsageWith(ledger *usage.Ledger) {
 	for _, held := range a.table.Load().viewsOf() {
 		held.attachUsage(ledger, nil)
 	}
-}
-
-// viewTable holds the views of the flag sets of one runtime.
-type viewTable struct {
-	rt    *flagruntime.Runtime
-	views map[*flagruntime.FlagSet]*view
 }
 
 // viewOf returns the view of a flag set of the table; a nil table has none.
@@ -407,24 +462,6 @@ func (a *Adapter) lookup(apiKey string) (*view, error) {
 	}
 }
 
-// view is the flag set of one runtime, the handlers read from.
-type view struct {
-	// date is the configuration date of the runtime the view was made for: read with the flag set and its ETag from
-	// that one runtime, never from a newer one.
-	date    time.Time
-	adapter *Adapter
-	set     *flagruntime.FlagSet
-	// series are the series of the flags of the flag set, held from the moment the view is kept in the table until
-	// the table drops it; nil before and without metrics.
-	series atomic.Pointer[metric.FlagSeries]
-	// spans are the span attributes of the flags, resolved when the view was made; nil when none is configured.
-	spans atomic.Pointer[spanTable]
-	// usage are the usage counters of the flags of the flag set, held like the series; nil before and without a ledger.
-	usage atomic.Pointer[usage.Set]
-	// snapshot is the snapshot of the swap that made the view: the one that rebuilt the flag set.
-	snapshot uint64
-}
-
 // CountEvaluation implements [service.FlagCounter].
 func (v *view) CountEvaluation(flagKey string) bool { return v.series.Load().CountEvaluation(flagKey) }
 
@@ -605,12 +642,6 @@ func (v *view) ConfigBody(flagsToList []string) ([]byte, int, bool) {
 	return v.adapter.eval.ConfigBody(v.set, flagsToList)
 }
 
-// configTagPrefix starts the tag of a configuration: it is not the form of the tag of a body.
-const configTagPrefix = "cfg-"
-
-// hexBase is the base of the digits of a configuration tag.
-const hexBase = 16
-
 // EncodedValue returns the encoding of a variation value that the flag set made when its flags were loaded, or nil.
 func (v *view) EncodedValue(flagKey, variation string) flagstate.EncodedValue {
 	return v.set.EncodedValue(flagKey, variation)
@@ -633,8 +664,6 @@ func rejection(decided *flagruntime.Reload) string {
 	return ""
 }
 
-var _ service.PublicScope = (*view)(nil)
-
 // IsPublic reports that the view is the public flag set.
 func (v *view) IsPublic() bool { return v.set.Name == flagruntime.PublicName }
 
@@ -647,14 +676,6 @@ func (v *view) HasFlag(key string) bool {
 
 // DropNotPublic counts events refused for a flag that is not public.
 func (v *view) DropNotPublic(count int) { v.adapter.drop(count) }
-
-// viewsByName finds the views of the table that a reload replaces by the name of their flag set. The index is made
-// by the first lookup (one map for the views of the table) and never when no new view needs one: a reload that keeps
-// every flag set as it was has no new view, and costs nothing here.
-type viewsByName struct {
-	table  *viewTable
-	byName map[string]*view
-}
 
 // named returns the view of the flag set of that name, nil when there is none. A nil index finds nothing.
 func (i *viewsByName) named(name string) *view {
@@ -713,27 +734,6 @@ func (v *view) attachUsage(ledger *usage.Ledger, before *viewsByName) {
 
 	v.usage.Store(ledger.Retain(v.set.Name, len(v.set.Flags), maps.Keys(v.set.Flags)))
 }
-
-var (
-	_ service.UsageCounter     = (*view)(nil)
-	_ service.FlagSet          = (*view)(nil)
-	_ service.EventAcceptor    = (*view)(nil)
-	_ service.FlagChanger      = (*view)(nil)
-	_ service.FlagChangeTagger = (*view)(nil)
-	_ service.FlagChangeBodier = (*view)(nil)
-	_ service.ConfigTagger     = (*view)(nil)
-	_ service.ConfigBodier     = (*view)(nil)
-	_ service.SegmentUser      = (*view)(nil)
-	_ service.ConfigVersioned  = (*view)(nil)
-	_ service.EvaluationTagger = (*view)(nil)
-	_ service.OrderedEvaluator = (*view)(nil)
-	_ service.FlagCounter      = (*view)(nil)
-	_ service.SpanAttributer   = (*view)(nil)
-)
-
-// adminKeyError is the error of a flag set lookup with an admin key. Its text is the message of the answer (pinned
-// by the fixtures), so it is not prefixed; it keeps the inner error for [errors.Is] with [service.ErrAdminKey].
-type adminKeyError struct{ err error }
 
 func (e adminKeyError) Error() string { return e.err.Error() }
 

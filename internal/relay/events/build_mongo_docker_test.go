@@ -35,6 +35,9 @@ connections:
   db: {type: mongodb, uri: {fromEnv: ` + envMongoURI + `}, database: conndb7, timeouts: {request: 60s}}
 `
 
+// relayAppName is the application name that the relay gives every client it makes to a mongodb server.
+const relayAppName = "semaphore"
+
 // The exporter that the relay builds from a mongodb entry writes through the client of the connection, into the
 // database of the entry when it names one and into the one of the connection when it does not, and its close
 // disconnects the client.
@@ -98,9 +101,6 @@ func startMongoWire(t *testing.T, customize ...testcontainers.ContainerCustomize
 
 	return uri, admin
 }
-
-// relayAppName is the application name that the relay gives every client it makes to a mongodb server.
-const relayAppName = "semaphore"
 
 // clientConnections is the number of connections that the server holds for the clients that named themselves appName,
 // idle ones included. The relay names its clients; the admin client of the test does not, so its pool and the monitor

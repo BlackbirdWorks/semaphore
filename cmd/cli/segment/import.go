@@ -35,6 +35,21 @@ type ImportCmd struct {
 	Diff             bool          `help:"${helpSegDiff}"  name:"diff"`
 }
 
+// recordPoint is the state of the metadata that a fingerprint is recorded for: the identity of the record and its
+// version.
+type recordPoint struct {
+	epoch   string
+	version int64
+}
+
+// diffOptions are the settings of a diff import.
+type diffOptions struct {
+	Segment    string
+	Batch      int
+	AllowEmpty bool
+	DryRun     bool
+}
+
 // Run imports the ids. A file or standard input is opened before the store is, so that a bad input fails first; an
 // s3 source needs the bootstrap file, which the session has read.
 func (cmd *ImportCmd) Run(ctx context.Context, parent *Cmd, streams *helper.Streams, deps *Deps) error {
@@ -212,13 +227,6 @@ func (s *session) swap(
 // more than the source.
 func exclusive(rep *segments.Report, adopted bool) bool { return rep.MetaWritten != 0 && !adopted }
 
-// recordPoint is the state of the metadata that a fingerprint is recorded for: the identity of the record and its
-// version.
-type recordPoint struct {
-	epoch   string
-	version int64
-}
-
 // stampOf is the record that rep names, at version.
 func stampOf(rep *segments.Report, version int64) recordPoint {
 	return recordPoint{epoch: rep.MetaEpoch, version: version}
@@ -348,14 +356,6 @@ func (cmd *ImportCmd) diffIn(ctx context.Context, sess *session, src segmentadmi
 	}
 
 	return wrapErr(sess.hint(ctx, err))
-}
-
-// diffOptions are the settings of a diff import.
-type diffOptions struct {
-	Segment    string
-	Batch      int
-	AllowEmpty bool
-	DryRun     bool
 }
 
 // diff makes the segment the ids of src through the writer. The fingerprint of the members that were there is removed

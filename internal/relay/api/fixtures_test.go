@@ -56,6 +56,13 @@ const (
 	v1FlagConfiguration         = "/v1/flag/configuration"
 )
 
+const (
+	fixtureVersion  = "v0.0.0-fixture"
+	fixtureEvalKey  = "fixture-eval-key"
+	fixtureAdminKey = "fixture-admin-key"
+	flagBody        = `{"evaluationContext":{"key":"user-1"},"defaultValue":false}`
+)
+
 // The fixture tests pin what the relay proxy sends for every route and for the requests that no route (or no
 // method of a route) serves: status, the headers that are part of the contract and the body. The files in
 // testdata/fixtures were captured from the echo implementation, the router migration must not change them.
@@ -63,13 +70,6 @@ const (
 
 //go:embed testdata/fixtures
 var fixturesFS embed.FS
-
-const (
-	fixtureVersion  = "v0.0.0-fixture"
-	fixtureEvalKey  = "fixture-eval-key"
-	fixtureAdminKey = "fixture-admin-key"
-	flagBody        = `{"evaluationContext":{"key":"user-1"},"defaultValue":false}`
-)
 
 type fixtureCase struct {
 	headers map[string]string

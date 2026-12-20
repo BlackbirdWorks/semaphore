@@ -7,6 +7,9 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
+// minSlab is the size of the first block of states of a value that was not told how many flags it holds.
+const minSlab = 8
+
 // AllFlags is a snapshot of the state of multiple feature flags with regard to a specific user.
 // This is the return type of the AllFlagsState method of the client.
 // Serializing this object to JSON MarshalJSON() will produce a JSON you can sent to your front-end.
@@ -31,6 +34,12 @@ type flagSet struct {
 	// valid if false it means there was an error (such as the data store not being available),
 	// in which case no flag data is in this object.
 	valid bool
+}
+
+// allFlagsWire is the JSON of the flags: the states and whether they are valid.
+type allFlagsWire struct {
+	Flags flagStates `json:"flags,omitempty"`
+	Valid bool       `json:"valid"`
 }
 
 // NewAllFlags will create a new AllFlags for a specific user.
@@ -62,15 +71,6 @@ func (a *AllFlags) AddFlag(flagKey string, state *FlagState) {
 	if set.valid && state.Failed {
 		set.valid = false
 	}
-}
-
-// minSlab is the size of the first block of states of a value that was not told how many flags it holds.
-const minSlab = 8
-
-// allFlagsWire is the JSON of the flags: the states and whether they are valid.
-type allFlagsWire struct {
-	Flags flagStates `json:"flags,omitempty"`
-	Valid bool       `json:"valid"`
 }
 
 // MarshalJSON is serializing the object to JSON, it will produce a JSON you can sent to your front-end.

@@ -28,12 +28,27 @@ const (
 	flagKey   = "my-flag"
 )
 
+// docs:end retriever
+
+var _ retriever.InitializableRetriever = (*stringRetriever)(nil)
+
+// docs:end exporter
+
+var _ exporter.Exporter = (*countExporter)(nil)
+
 // docs:begin retriever
 
 // stringRetriever serves a flag file that it holds in memory.
 type stringRetriever struct {
 	flags string
 	ready atomic.Bool
+}
+
+// docs:begin exporter
+
+// countExporter counts the events that it receives.
+type countExporter struct {
+	count atomic.Int64
 }
 
 // Init prepares the retriever. The flagset is nil when the retriever has none.
@@ -65,17 +80,6 @@ func (r *stringRetriever) Status() retriever.Status {
 	return retriever.RetrieverNotReady
 }
 
-// docs:end retriever
-
-var _ retriever.InitializableRetriever = (*stringRetriever)(nil)
-
-// docs:begin exporter
-
-// countExporter counts the events that it receives.
-type countExporter struct {
-	count atomic.Int64
-}
-
 // IsBulk is false: each event is sent as soon as it is produced.
 func (*countExporter) IsBulk() bool { return false }
 
@@ -86,10 +90,6 @@ func (e *countExporter) Export(ctx context.Context, events []exporter.Exportable
 
 	return nil
 }
-
-// docs:end exporter
-
-var _ exporter.Exporter = (*countExporter)(nil)
 
 // The custom retriever and the custom exporter of the pages work in the library, and each page shows exactly this code.
 func TestCustomPortExamplesWorkAndArePublishedAsWritten(t *testing.T) {

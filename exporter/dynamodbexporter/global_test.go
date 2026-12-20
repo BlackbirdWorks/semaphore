@@ -31,15 +31,52 @@ const (
 	lag         = 5 * time.Second
 )
 
-// start is the first instant of the global table scenarios: ten past the hour, so that nothing crosses an hour.
-func start() time.Time { return time.Date(2099, 6, 15, 10, 10, 0, 0, time.UTC) }
-
-func hourOfStart() time.Time { return start().Truncate(time.Hour) }
+const (
+	outageNone outageMode = iota
+	outageNotApplied
+	outageLostAnswer
+)
 
 // world is a global table with replicas in two regions, and what each scenario needs to use it.
 type world struct {
 	table *ddbglobal.Table
 }
+
+// routing sends each call to the region that is set: one name in front of the replicas.
+type routing struct {
+	region string
+	mu     sync.Mutex
+}
+
+// applyThenFail applies the calls to the table and answers with an error: the answer is lost.
+type applyThenFail struct {
+	client dynamodbexporter.Client
+	mu     sync.Mutex
+	lose   int
+}
+
+// recorder keeps the calls that it passes on.
+type recorder struct {
+	client dynamodbexporter.Client
+	calls  []*dynamodb.UpdateItemInput
+	mu     sync.Mutex
+}
+
+// outage is a client that fails the counter writes of one flag ("" for every flag): not applied (the request never
+// arrived) or applied with a lost answer.
+type outage struct {
+	client dynamodbexporter.Client
+	flag   string
+	mu     sync.Mutex
+	mode   outageMode
+}
+
+type outageMode int
+
+// start is the first instant of the global table scenarios: ten past the hour, so that nothing crosses an hour.
+func start() time.Time { return time.Date(2099, 6, 15, 10, 10, 0, 0, time.UTC) }
+
+func hourOfStart() time.Time { return start().Truncate(time.Hour) }
 
 func newWorld() *world {
 	table := ddbglobal.New(start(), eastRegion, westRegion)
@@ -213,12 +250,6 @@ func TestGlobalTable_OldWriteShapeLosesCounts(t *testing.T) {
 	assert.Equal(t, int64(7), got[0].Buckets[0].Count)
 }
 
-// routing sends each call to the region that is set: one name in front of the replicas.
-type routing struct {
-	region string
-	mu     sync.Mutex
-}
-
 func (r *routing) set(region string) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -253,13 +284,6 @@ func TestGlobalTable_RoutingFlipsMidBucket(t *testing.T) {
 	for _, region := range []string{eastRegion, westRegion} {
 		assert.Equal(t, int64(12), w.read(t, region, "f1"), region)
 	}
-}
-
-// applyThenFail applies the calls to the table and answers with an error: the answer is lost.
-type applyThenFail struct {
-	client dynamodbexporter.Client
-	mu     sync.Mutex
-	lose   int
 }
 
 func (a *applyThenFail) UpdateItem(
@@ -327,13 +351,6 @@ func TestGlobalTable_RetryAfterLostAnswerCountsOnce(t *testing.T) {
 			}
 		})
 	}
-}
-
-// recorder keeps the calls that it passes on.
-type recorder struct {
-	client dynamodbexporter.Client
-	calls  []*dynamodb.UpdateItemInput
-	mu     sync.Mutex
 }
 
 func (r *recorder) UpdateItem(
@@ -466,23 +483,6 @@ func TestGlobalTable_LateRecords(t *testing.T) {
 
 	assert.Equal(t, int64(5+4+4), w.read(t, westRegion, "f1"))
 }
-
-// outage is a client that fails the counter writes of one flag ("" for every flag): not applied (the request never
-// arrived) or applied with a lost answer.
-type outage struct {
-	client dynamodbexporter.Client
-	flag   string
-	mu     sync.Mutex
-	mode   outageMode
-}
-
-type outageMode int
-
-const (
-	outageNone outageMode = iota
-	outageNotApplied
-	outageLostAnswer
-)
 
 func (o *outage) UpdateItem(
 	ctx context.Context, req *dynamodb.UpdateItemInput, opts ...func(*dynamodb.Options),

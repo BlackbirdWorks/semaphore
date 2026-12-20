@@ -29,6 +29,10 @@ const (
 	errorLiteral = "error"
 )
 
+// persistentFileFormat is the format of the persistent flag configuration file: the cache manager always writes
+// YAML, whatever the format of the retrievers.
+const persistentFileFormat = protocol.FormatYAML
+
 var errPersistentFile = errors.New("impossible to use the persistent flag configuration file")
 
 var (
@@ -74,6 +78,17 @@ type Manager struct {
 	// paused is true while the client is offline: a tick of the poll then reads no retriever. The ticker keeps
 	// running, so the polling goes on at the next tick once the manager is resumed.
 	paused atomic.Bool
+}
+
+// persistentFile is the retriever of the persistent flag configuration file: it reads the file the way the file
+// retriever does.
+type persistentFile struct{ path string }
+
+// retrieveResult is the result of one retriever of a call to all of them.
+type retrieveResult struct {
+	Error error
+	Value map[string]dto.DTO
+	Index int
 }
 
 // NewManager create a new Manager.
@@ -454,14 +469,6 @@ func (m *Manager) retrievePersistentLocalDisk(ctx context.Context) error {
 	return errNoPersistentFlagAvailable
 }
 
-// persistentFileFormat is the format of the persistent flag configuration file: the cache manager always writes
-// YAML, whatever the format of the retrievers.
-const persistentFileFormat = protocol.FormatYAML
-
-// persistentFile is the retriever of the persistent flag configuration file: it reads the file the way the file
-// retriever does.
-type persistentFile struct{ path string }
-
 // Retrieve implements [retriever.Retriever].
 func (p persistentFile) Retrieve(context.Context) ([]byte, error) {
 	content, err := shared.ReadFile(nil, p.path)
@@ -591,11 +598,4 @@ func readOne(
 	}
 
 	return retrieveResult{Error: err, Value: convertedFlag, Index: index}
-}
-
-// retrieveResult is the result of one retriever of a call to all of them.
-type retrieveResult struct {
-	Error error
-	Value map[string]dto.DTO
-	Index int
 }

@@ -7,28 +7,6 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
-// The port of an adapter and its data types, re-exported so that a caller imports only this package.
-type (
-	// Store is the port that an adapter implements; see [store.Store].
-	Store = store.Store
-	// Granularity is the bucket size of a call: [Hour] or [Day].
-	Granularity = store.Granularity
-	// Bucket is the count of one bucket.
-	Bucket = store.Bucket
-	// KeySeries is the buckets of one flag key.
-	KeySeries = store.KeySeries
-	// KeyLastUsed is the last use of one flag key.
-	KeyLastUsed = store.KeyLastUsed
-	// Page selects a window of a list.
-	Page = store.Page
-	// KeyPage is a page of keys last used before an instant.
-	KeyPage = store.KeyPage
-	// Retentions is how long the writer keeps what it writes, as it announced it; see [retentions.Note].
-	Retentions = retentions.Note
-	// RetentionSource is a store whose writer announces its retentions; see [WithRetentionSource].
-	RetentionSource = retentions.Source
-)
-
 // The granularities.
 const (
 	// Hour buckets cover one UTC hour.
@@ -66,6 +44,28 @@ var (
 	ErrStore = errors.New("usage: store failed")
 )
 
+// The port of an adapter and its data types, re-exported so that a caller imports only this package.
+type (
+	// Store is the port that an adapter implements; see [store.Store].
+	Store = store.Store
+	// Granularity is the bucket size of a call: [Hour] or [Day].
+	Granularity = store.Granularity
+	// Bucket is the count of one bucket.
+	Bucket = store.Bucket
+	// KeySeries is the buckets of one flag key.
+	KeySeries = store.KeySeries
+	// KeyLastUsed is the last use of one flag key.
+	KeyLastUsed = store.KeyLastUsed
+	// Page selects a window of a list.
+	Page = store.Page
+	// KeyPage is a page of keys last used before an instant.
+	KeyPage = store.KeyPage
+	// Retentions is how long the writer keeps what it writes, as it announced it; see [retentions.Note].
+	Retentions = retentions.Note
+	// RetentionSource is a store whose writer announces its retentions; see [WithRetentionSource].
+	RetentionSource = retentions.Source
+)
+
 // Selector names flags in a call: a [Flag] is one flag, a [FlagSet] is every flag of a set that has usage data. The
 // interface is sealed: only this package implements it.
 type Selector interface {
@@ -82,5 +82,6 @@ type FlagSet struct {
 	Name string
 }
 
-func (Flag) selector()    {}
+func (Flag) selector() {}
+
 func (FlagSet) selector() {}

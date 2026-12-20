@@ -20,6 +20,11 @@ const (
 	day  = 24 * time.Hour
 )
 
+var (
+	_ usage.Store = (*Store)(nil)
+	_ Seeder      = (*Store)(nil)
+)
+
 // Seeder adds usage to a store the way the writer would: the count goes to the hourly and the daily bucket of the
 // instant, and the last use of the flag moves forward (never back).
 type Seeder interface {
@@ -37,11 +42,6 @@ type Store struct {
 	err  error
 	mu   sync.Mutex
 }
-
-var (
-	_ usage.Store = (*Store)(nil)
-	_ Seeder      = (*Store)(nil)
-)
 
 // NewStore returns an empty store.
 func NewStore() *Store { return &Store{sets: map[string]map[string]*entry{}} }

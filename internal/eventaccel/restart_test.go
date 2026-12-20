@@ -18,9 +18,9 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/eventaccel"
 )
 
-var errDelete = errors.New("the queue refused the delete")
-
 const panicText = "the queue failed with a secret value"
+
+var errDelete = errors.New("the queue refused the delete")
 
 // action is one answer of a [scriptQueue]: a panic, or messages.
 type action struct {
@@ -39,6 +39,24 @@ type scriptQueue struct {
 	mu       sync.Mutex
 	// failDeletes makes every delete fail.
 	failDeletes bool
+}
+
+// sourceModel is a change source as the accelerator sees it: Nudge reads the current version of the store, the way
+// the polling source reads the object, and serves it. It carries no version of the event.
+type sourceModel struct {
+	current atomic.Value
+	served  []string
+	panics  atomic.Int64
+	mu      sync.Mutex
+}
+
+// panicQueue panics at each of its first limit receives, then waits for the end of the
+// context; it counts the receives that are in flight, so that a receiver that outlived a restart shows.
+type panicQueue struct {
+	limit  int64
+	calls  atomic.Int64
+	active atomic.Int64
+	most   atomic.Int64
 }
 
 func newScriptQueue(script []action) *scriptQueue {
@@ -101,15 +119,6 @@ func (q *scriptQueue) receiveTimes() []time.Duration {
 	defer q.mu.Unlock()
 
 	return append([]time.Duration(nil), q.receives...)
-}
-
-// sourceModel is a change source as the accelerator sees it: Nudge reads the current version of the store, the way
-// the polling source reads the object, and serves it. It carries no version of the event.
-type sourceModel struct {
-	current atomic.Value
-	served  []string
-	panics  atomic.Int64
-	mu      sync.Mutex
 }
 
 func (s *sourceModel) Nudge() bool {
@@ -450,15 +459,6 @@ func TestAccelerator_PollerPanicOnEveryEvent(t *testing.T) {
 		cancel()
 		require.NoError(t, <-done)
 	})
-}
-
-// panicQueue panics at each of its first limit receives, then waits for the end of the
-// context; it counts the receives that are in flight, so that a receiver that outlived a restart shows.
-type panicQueue struct {
-	limit  int64
-	calls  atomic.Int64
-	active atomic.Int64
-	most   atomic.Int64
 }
 
 func (q *panicQueue) Receive(ctx context.Context) ([]eventaccel.Message, error) {

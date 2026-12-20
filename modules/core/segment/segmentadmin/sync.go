@@ -28,9 +28,6 @@ const (
 	maxBackoffShift = 4
 )
 
-// Outcome is how a round of a sync ended.
-type Outcome string
-
 const (
 	// OutcomeUnchanged means that the source has the fingerprint of the live set: nothing was written.
 	OutcomeUnchanged Outcome = "unchanged"
@@ -46,6 +43,15 @@ const (
 
 // componentSegmentSync is the value of the component attribute of the line of a round.
 const componentSegmentSync = "segmentsync"
+
+// errNeedApply is the refusal of a sync with no [Store] and no Apply.
+var errNeedApply = fmt.Errorf("%w: a sync with no store of commands needs Apply", ErrBadOptions)
+
+// errRoundFailed tells the poller that a round failed, which makes the next pause longer.
+var errRoundFailed = errors.New("segmentadmin: sync round failed")
+
+// Outcome is how a round of a sync ended.
+type Outcome string
 
 // SyncOptions set how a sync runs.
 type SyncOptions struct {
@@ -67,15 +73,6 @@ type SyncOptions struct {
 	Interval time.Duration
 }
 
-// Validate checks the interval.
-func (o *SyncOptions) Validate() error {
-	if o.Interval != 0 && (o.Interval < MinSyncInterval || o.Interval > MaxSyncInterval) {
-		return fmt.Errorf("%w: the interval must be %s to %s", ErrBadOptions, MinSyncInterval, MaxSyncInterval)
-	}
-
-	return nil
-}
-
 // Round is the result of one round.
 type Round struct {
 	// Err is why the round failed or was stopped, nil for the other outcomes.
@@ -86,15 +83,6 @@ type Round struct {
 	Outcome Outcome
 }
 
-// SyncRound checks the source once and imports it when it changed. The fingerprint of the source that is recorded
-// next to the live set is compared first, with one read and no write; an import writes the new fingerprint in the step
-// of its swap, so a crash can neither skip a change nor leave a fingerprint that does not describe the live set.
-func SyncRound(
-	ctx context.Context, store Store, target *Target, src *ObjectSource, opts *SyncOptions,
-) Round {
-	return runOneRound(ctx, store, store, target, src, opts)
-}
-
 // RoundStore is what a round reads of a store to decide whether the source changed: the stored fingerprint and the
 // metadata of the segment. A [Store] is one; a store with no Redis shape (DynamoDB) gives its own.
 type RoundStore interface {
@@ -103,6 +91,24 @@ type RoundStore interface {
 	// Fields reads the metadata of the segment at key (the fields version and pending); ok is false when it does not
 	// exist.
 	Fields(ctx context.Context, key string) (fields []Field, ok bool, err error)
+}
+
+// Validate checks the interval.
+func (o *SyncOptions) Validate() error {
+	if o.Interval != 0 && (o.Interval < MinSyncInterval || o.Interval > MaxSyncInterval) {
+		return fmt.Errorf("%w: the interval must be %s to %s", ErrBadOptions, MinSyncInterval, MaxSyncInterval)
+	}
+
+	return nil
+}
+
+// SyncRound checks the source once and imports it when it changed. The fingerprint of the source that is recorded
+// next to the live set is compared first, with one read and no write; an import writes the new fingerprint in the step
+// of its swap, so a crash can neither skip a change nor leave a fingerprint that does not describe the live set.
+func SyncRound(
+	ctx context.Context, store Store, target *Target, src *ObjectSource, opts *SyncOptions,
+) Round {
+	return runOneRound(ctx, store, store, target, src, opts)
 }
 
 // SyncRoundWith is [SyncRound] for a store that is not a [Store]: opts.Apply is required, it makes the segment the ids
@@ -292,12 +298,6 @@ func backoffCap(interval time.Duration) time.Duration {
 
 	return interval << maxBackoffShift
 }
-
-// errNeedApply is the refusal of a sync with no [Store] and no Apply.
-var errNeedApply = fmt.Errorf("%w: a sync with no store of commands needs Apply", ErrBadOptions)
-
-// errRoundFailed tells the poller that a round failed, which makes the next pause longer.
-var errRoundFailed = errors.New("segmentadmin: sync round failed")
 
 // logRound writes the line of a round: counts and the duration, never an id. A skipped round and a failed one are
 // warnings with their reason; a round that the end of the context stopped is information.

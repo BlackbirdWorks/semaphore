@@ -33,6 +33,9 @@ const kafkaBase = `exporters:
       addresses: ["h:9092"]
 `
 
+const kafkaTLSFull = "      net: {tls: {enable: true, insecureSkipVerify: true, serverName: broker.example,\n" +
+	"        caFile: /ca.pem, certFile: /cert.pem, keyFile: /key.pem}}\n"
+
 // pemPair returns a self-signed certificate and its key, as PEM.
 func pemPair(tb testing.TB) ([]byte, []byte) {
 	tb.Helper()
@@ -345,9 +348,6 @@ func TestKafkaWithoutProducerSettingsKeepsTheSaramaDefaults(t *testing.T) {
 	assert.True(t, cfg.Producer.Return.Successes)
 	assert.True(t, cfg.Producer.Return.Errors)
 }
-
-const kafkaTLSFull = "      net: {tls: {enable: true, insecureSkipVerify: true, serverName: broker.example,\n" +
-	"        caFile: /ca.pem, certFile: /cert.pem, keyFile: /key.pem}}\n"
 
 // pemFiles returns the files of a certificate authority and a client certificate, and a file that is no PEM.
 func pemFiles(tb testing.TB) map[string][]byte {

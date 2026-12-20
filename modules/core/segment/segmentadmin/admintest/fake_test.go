@@ -30,6 +30,9 @@ const (
 	token      = "t"
 )
 
+// errStopScan is what a page callback returns to end a scan.
+var errStopScan = errors.New("stop")
+
 func commitOf(want int64) *segmentadmin.Commit {
 	return &segmentadmin.Commit{
 		Lock:      lock,
@@ -375,9 +378,6 @@ func TestFake_scans(t *testing.T) {
 
 	assert.Equal(t, []string{memberKey1, memberKey2, memberKey3, live, "q:1"}, fake.Keys())
 }
-
-// errStopScan is what a page callback returns to end a scan.
-var errStopScan = errors.New("stop")
 
 // TestFake_lockTTL: the lock of the fake records the ttl that it is taken with, a refresh by the stage step records the
 // new one, and another holder is refused: no lock of the fake lives for ever.

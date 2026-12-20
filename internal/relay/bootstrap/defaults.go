@@ -54,6 +54,14 @@ const (
 	MaxShutdownDuration = 10 * time.Minute
 )
 
+// The bounds of the polling of the flag set sources.
+const (
+	// MinPollInterval is the shortest accepted poll interval.
+	MinPollInterval = time.Second
+	// MaxJitterFraction is the exclusive upper bound of the jitter fraction.
+	MaxJitterFraction = 1.0
+)
+
 func orDefault[T comparable](v *T, def T) *T {
 	if v == nil {
 		return &def
@@ -228,11 +236,3 @@ func (e *Exporter) applyDefaults() {
 		}
 	}
 }
-
-// The bounds of the polling of the flag set sources.
-const (
-	// MinPollInterval is the shortest accepted poll interval.
-	MinPollInterval = time.Second
-	// MaxJitterFraction is the exclusive upper bound of the jitter fraction.
-	MaxJitterFraction = 1.0
-)

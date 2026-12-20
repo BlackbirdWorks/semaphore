@@ -31,6 +31,14 @@ import (
 // process, so a restart does the same.
 const preTagScheme = "bulk-v1"
 
+// ifNoneMatchHeader is the canonical name of the header that carries the tags a client holds: the request is read for
+// it once, by its canonical key, as the server stores it.
+const ifNoneMatchHeader = "If-None-Match"
+
+// canonicalETag is the key of the ETag header as [http.Header.Set] spells it (the canonical MIME header key of
+// "ETag"), so that the header map is written directly and the key is not canonicalized for every answer.
+const canonicalETag = "Etag"
+
 // bulkKey returns the key of the memo for a bulk request, and whether the request has one: every flag it evaluates is
 // pre-taggable, and every value of its context is a JSON value (the memo is not used otherwise).
 func (h *EvaluateCtrl) bulkKey(
@@ -82,14 +90,6 @@ func (h *EvaluateCtrl) bulkKey(
 
 	return sum, true
 }
-
-// ifNoneMatchHeader is the canonical name of the header that carries the tags a client holds: the request is read for
-// it once, by its canonical key, as the server stores it.
-const ifNoneMatchHeader = "If-None-Match"
-
-// canonicalETag is the key of the ETag header as [http.Header.Set] spells it (the canonical MIME header key of
-// "ETag"), so that the header map is written directly and the key is not canonicalized for every answer.
-const canonicalETag = "Etag"
 
 // answerNotModified answers 304 when the request carries the tag that the memo holds for the key, and reports it.
 func (h *EvaluateCtrl) answerNotModified(w http.ResponseWriter, held []string, key tagHash) bool {

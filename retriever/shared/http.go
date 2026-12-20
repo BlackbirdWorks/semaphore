@@ -26,6 +26,25 @@ const (
 
 var errURLIsAMandatory = errors.New("URL is a mandatory parameter when using httpretriever.Retriever")
 
+// errRequestTo starts the error of a response with an error status.
+var errRequestTo = errors.New("request to")
+
+// Request is one HTTP call of a retriever that reads a flag file: see [Fetch].
+type Request struct {
+	// Client sends the request. A nil client is created with the Timeout, as [CallHTTPAPI] does.
+	Client httpclient.HTTPClient
+	// Header is sent with the request.
+	Header http.Header
+	// URL is the address to call. It is mandatory.
+	URL string
+	// Method is the HTTP method, GET when empty.
+	Method string
+	// Body is the body of the request, empty by default.
+	Body string
+	// Timeout bounds the call when no client is given, 10 seconds when not positive.
+	Timeout time.Duration
+}
+
 // CallHTTPAPI is the default function to make an HTTP call in the retrievers.
 func CallHTTPAPI(
 	ctx context.Context,
@@ -73,25 +92,6 @@ func CallHTTPAPI(
 	}
 
 	return resp, nil
-}
-
-// errRequestTo starts the error of a response with an error status.
-var errRequestTo = errors.New("request to")
-
-// Request is one HTTP call of a retriever that reads a flag file: see [Fetch].
-type Request struct {
-	// Client sends the request. A nil client is created with the Timeout, as [CallHTTPAPI] does.
-	Client httpclient.HTTPClient
-	// Header is sent with the request.
-	Header http.Header
-	// URL is the address to call. It is mandatory.
-	URL string
-	// Method is the HTTP method, GET when empty.
-	Method string
-	// Body is the body of the request, empty by default.
-	Body string
-	// Timeout bounds the call when no client is given, 10 seconds when not positive.
-	Timeout time.Duration
 }
 
 // Fetch sends the request and returns the body of the response: the call of the HTTP retriever and of the retrievers

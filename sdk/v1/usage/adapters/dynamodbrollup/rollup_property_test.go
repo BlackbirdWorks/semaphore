@@ -46,14 +46,6 @@ const (
 
 type propWriter struct{ name, region string }
 
-func propWriters() []propWriter {
-	return []propWriter{{"w1", propEast}, {"w2", propEast}, {"w3", propWest}, {"w4", propWest}}
-}
-
-func propRegions() []string { return []string{propEast, propWest} }
-
-func propSmallFlags() []string { return []string{"flag-a", rollFlagB, rollFlagC, "flag-d"} }
-
 // propLag draws the replication time of every write on its own, from the seed, the item and the number of writes of
 // that item, so that two writes of one item can reach the other region out of order.
 type propLag struct {
@@ -62,6 +54,50 @@ type propLag struct {
 	bound time.Duration
 	mu    sync.Mutex
 }
+
+// propWorld is a two-region table, four writers, and what the writers have written (the true totals).
+type propWorld struct {
+	table  *ddbglobal.Table
+	rng    *rand.Rand
+	totals map[string]map[string]int64 // writer -> flag -> running total
+	truth  map[string]int64
+	vers   map[string]int64
+	rolls  map[string]*dynamodbrollup.Roller
+	reads  map[string]*dynamodbstore.Store
+	cursor map[string]int
+	flags  []string
+	big    bool
+}
+
+// aggItem is one part item of an aggregate that a replica holds.
+type aggItem struct {
+	counts map[string]types.AttributeValue
+	gen    string
+	parts  int
+}
+
+// lastRead is what the previous read of a flag in a region saw.
+type lastRead struct {
+	count int64
+	item  bool
+}
+
+// propRun is one seed of the property test.
+type propRun struct {
+	*propWorld
+
+	last map[string]lastRead
+	owed map[string]bool
+	held map[string]map[string]int64
+}
+
+func propWriters() []propWriter {
+	return []propWriter{{"w1", propEast}, {"w2", propEast}, {"w3", propWest}, {"w4", propWest}}
+}
+
+func propRegions() []string { return []string{propEast, propWest} }
+
+func propSmallFlags() []string { return []string{"flag-a", rollFlagB, rollFlagC, "flag-d"} }
 
 func newPropLag(seed uint64, bound time.Duration) *propLag {
 	return &propLag{seed: seed, bound: bound, count: map[string]int{}}
@@ -78,20 +114,6 @@ func (l *propLag) of(partition, sort string) (time.Duration, bool) {
 	_, _ = fmt.Fprintf(sum, "%d|%s|%d", l.seed, key, l.count[key])
 
 	return time.Duration(sum.Sum64()%uint64(l.bound/time.Second)) * time.Second, true
-}
-
-// propWorld is a two-region table, four writers, and what the writers have written (the true totals).
-type propWorld struct {
-	table  *ddbglobal.Table
-	rng    *rand.Rand
-	totals map[string]map[string]int64 // writer -> flag -> running total
-	truth  map[string]int64
-	vers   map[string]int64
-	rolls  map[string]*dynamodbrollup.Roller
-	reads  map[string]*dynamodbstore.Store
-	cursor map[string]int
-	flags  []string
-	big    bool
 }
 
 func newPropWorld(
@@ -233,13 +255,6 @@ func (w *propWorld) fold(t *testing.T, region string) {
 	}
 }
 
-// aggItem is one part item of an aggregate that a replica holds.
-type aggItem struct {
-	counts map[string]types.AttributeValue
-	gen    string
-	parts  int
-}
-
 // aggParts are the part items of the aggregate of the bucket in a region, by shard and part number.
 func (w *propWorld) aggParts(region string) map[string]map[int]aggItem {
 	partition := dynamoschema.AggHourPK(rollSet, rollHour())
@@ -341,21 +356,6 @@ func (w *propWorld) count(t *testing.T, region string, keys ...string) map[strin
 	}
 
 	return out
-}
-
-// lastRead is what the previous read of a flag in a region saw.
-type lastRead struct {
-	count int64
-	item  bool
-}
-
-// propRun is one seed of the property test.
-type propRun struct {
-	*propWorld
-
-	last map[string]lastRead
-	owed map[string]bool
-	held map[string]map[string]int64
 }
 
 // step moves the clock to a random instant (or to a special one: the passes, the start of the quiet time before the

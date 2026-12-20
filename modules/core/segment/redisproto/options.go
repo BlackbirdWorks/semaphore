@@ -6,22 +6,6 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 )
 
-// DefaultKey is the key of a segment whose definition names none: <prefix>{<name>} for a set (the name is a hash tag,
-// so a temporary key with the same tag lands in the same cluster slot and RENAME works) and <prefix><name>: for the
-// keys layout. The layout is [segment.Layout] or a string type with the same values. An empty prefix means
-// [DefaultKeyPrefix]. The providers and the tools that write members use it.
-func DefaultKey[L ~string](prefix, name string, layout L) string {
-	if prefix == "" {
-		prefix = DefaultKeyPrefix
-	}
-
-	if string(layout) == string(segment.LayoutKeys) {
-		return prefix + name + ":"
-	}
-
-	return prefix + "{" + name + "}"
-}
-
 const (
 	// DefaultTimeout is the per-call timeout when Options.Timeout is zero.
 	DefaultTimeout = 100 * time.Millisecond
@@ -32,6 +16,27 @@ const (
 	// MaxIDsPerCommand is the most ids that one SMISMEMBER (or script) carries: a segment with more ids in a call is
 	// several commands in the same pipeline.
 	MaxIDsPerCommand = 1000
+)
+
+// MetaVersionPrefix starts the version token that is made of the version of the metadata of a segment.
+const MetaVersionPrefix = "m:"
+
+// The bounds of the socket timeouts of the clients of the Redis-protocol providers. The bootstrap file checks its
+// settings against them, so they are here and not in a provider.
+const (
+	// MinSocketTimeout is the least positive read, write or dial timeout of a go-redis client that is accepted.
+	// go-redis runs the handshake that opens a connection (HELLO and the init pipeline) under the read and write
+	// timeouts, and the dial, TLS handshake included, under the dial timeout, and has no separate handshake
+	// timeout: the bound is one second so that a value that is accepted does not fail the connection on a link with
+	// ordinary latency (TLS, another region, a loaded host).
+	MinSocketTimeout = time.Second
+	// MinConnWriteTimeout is the least ConnWriteTimeout of a valkey-go client that is accepted. valkey-go applies the
+	// timeout to every command of a connection, the commands of its handshake (HELLO, CLIENT SETINFO) included, and
+	// has no separate handshake timeout: the bound is one second so that a value that is accepted does not fail the
+	// handshake on a link with ordinary latency (TLS, another region, a loaded host).
+	MinConnWriteTimeout = time.Second
+	// MaxConnWriteTimeout is the most ConnWriteTimeout that is accepted.
+	MaxConnWriteTimeout = time.Minute
 )
 
 // SegmentOptions says where the members of one segment are.
@@ -61,23 +66,18 @@ type SegmentOptions struct {
 	MetaVersion bool
 }
 
-// MetaVersionPrefix starts the version token that is made of the version of the metadata of a segment.
-const MetaVersionPrefix = "m:"
+// DefaultKey is the key of a segment whose definition names none: <prefix>{<name>} for a set (the name is a hash tag,
+// so a temporary key with the same tag lands in the same cluster slot and RENAME works) and <prefix><name>: for the
+// keys layout. The layout is [segment.Layout] or a string type with the same values. An empty prefix means
+// [DefaultKeyPrefix]. The providers and the tools that write members use it.
+func DefaultKey[L ~string](prefix, name string, layout L) string {
+	if prefix == "" {
+		prefix = DefaultKeyPrefix
+	}
 
-// The bounds of the socket timeouts of the clients of the Redis-protocol providers. The bootstrap file checks its
-// settings against them, so they are here and not in a provider.
-const (
-	// MinSocketTimeout is the least positive read, write or dial timeout of a go-redis client that is accepted.
-	// go-redis runs the handshake that opens a connection (HELLO and the init pipeline) under the read and write
-	// timeouts, and the dial, TLS handshake included, under the dial timeout, and has no separate handshake
-	// timeout: the bound is one second so that a value that is accepted does not fail the connection on a link with
-	// ordinary latency (TLS, another region, a loaded host).
-	MinSocketTimeout = time.Second
-	// MinConnWriteTimeout is the least ConnWriteTimeout of a valkey-go client that is accepted. valkey-go applies the
-	// timeout to every command of a connection, the commands of its handshake (HELLO, CLIENT SETINFO) included, and
-	// has no separate handshake timeout: the bound is one second so that a value that is accepted does not fail the
-	// handshake on a link with ordinary latency (TLS, another region, a loaded host).
-	MinConnWriteTimeout = time.Second
-	// MaxConnWriteTimeout is the most ConnWriteTimeout that is accepted.
-	MaxConnWriteTimeout = time.Minute
-)
+	if string(layout) == string(segment.LayoutKeys) {
+		return prefix + name + ":"
+	}
+
+	return prefix + "{" + name + "}"
+}

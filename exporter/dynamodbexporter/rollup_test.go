@@ -30,6 +30,14 @@ const (
 	flagB        = "flag-b"
 )
 
+// failingWrites refuses the writes of the shard aggregate of one flag.
+type failingWrites struct {
+	*ddbglobal.Client
+
+	flag string
+	fail atomic.Bool
+}
+
 // firstPass is the time of the tests when the hour of the start is due for its first roll-up pass (it ended at 11h):
 // 12h20 and a little more.
 func firstPass() time.Duration {
@@ -283,14 +291,6 @@ func TestRollUp_LegacyItemsAreFolded(t *testing.T) {
 
 	assert.Equal(t, want, w.whole(t, eastRegion))
 	assert.Equal(t, int64(10), w.read(t, eastRegion, "mixed"))
-}
-
-// failingWrites refuses the writes of the shard aggregate of one flag.
-type failingWrites struct {
-	*ddbglobal.Client
-
-	flag string
-	fail atomic.Bool
 }
 
 func (f *failingWrites) BatchWriteItem(

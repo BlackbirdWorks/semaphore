@@ -41,6 +41,29 @@ type emulatorEnv struct {
 	mu      sync.Mutex
 }
 
+// emulatorStore is the data of one file behind the contract: the items of the emulator table.
+type emulatorStore struct {
+	storetest.NoStoreCapabilities
+
+	env  *emulatorEnv
+	t    *testing.T
+	file string
+}
+
+// emulatorAdapter reads one file through a store, as the polling engine does: it holds the ETag.
+type emulatorAdapter struct {
+	storetest.NoAdapterCapabilities
+
+	env   *emulatorEnv
+	t     *testing.T
+	store *dynamostore.Store
+	flags map[string]string
+	other *emulatorAdapter
+	file  string
+	etag  string
+	fail  bool
+}
+
 func newEmulatorEnv(t *testing.T) *emulatorEnv {
 	t.Helper()
 
@@ -195,15 +218,6 @@ func (e *emulatorEnv) storeOn(t *testing.T) *dynamostore.Store {
 	return store
 }
 
-// emulatorStore is the data of one file behind the contract: the items of the emulator table.
-type emulatorStore struct {
-	storetest.NoStoreCapabilities
-
-	env  *emulatorEnv
-	t    *testing.T
-	file string
-}
-
 func (s *emulatorStore) Put(key, definition string, updated, rev int64) {
 	s.env.put(s.t, emulatorFlag(s.file, key, definition, strconv.FormatInt(updated, 10), rev))
 }
@@ -239,20 +253,6 @@ func (s *emulatorStore) PutUnreadable(key string, updated int64) bool {
 	s.env.put(s.t, item)
 
 	return true
-}
-
-// emulatorAdapter reads one file through a store, as the polling engine does: it holds the ETag.
-type emulatorAdapter struct {
-	storetest.NoAdapterCapabilities
-
-	env   *emulatorEnv
-	t     *testing.T
-	store *dynamostore.Store
-	flags map[string]string
-	other *emulatorAdapter
-	file  string
-	etag  string
-	fail  bool
 }
 
 func (*emulatorAdapter) Mode() deltaset.Mode { return deltaset.TombstoneMode }

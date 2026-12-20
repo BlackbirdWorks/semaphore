@@ -33,6 +33,13 @@ type Key struct {
 
 type object = map[string]any
 
+type walker struct {
+	defs object
+	keys map[string]*Key
+	// order keeps the first sight of a path.
+	order []string
+}
+
 // leafType returns the type name of the definitions that are values with a format, not objects to descend into.
 func leafType(name string) (string, bool) {
 	switch name {
@@ -45,13 +52,6 @@ func leafType(name string) (string, bool) {
 	default:
 		return "", false
 	}
-}
-
-type walker struct {
-	defs object
-	keys map[string]*Key
-	// order keeps the first sight of a path.
-	order []string
 }
 
 // Keys returns the keys of the schema, in the order of first sight.

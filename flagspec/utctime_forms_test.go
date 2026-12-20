@@ -18,6 +18,20 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
+// dateShape is the documented forms of a date, written apart from the parser: a day, or a day and a time (with a
+// space or more, or a T; the hour has one digit or two, as the layouts of the library read it) with
+// optional fractional seconds, and a zone (Z or an offset) only behind a T.
+var dateShape = regexp.MustCompile(
+	`^\d{4}-\d{2}-\d{2}$|^\d{4}-\d{2}-\d{2}(T| +)\d{1,2}:\d{2}:\d{2}([.,]\d+)?$|` +
+		`^\d{4}-\d{2}-\d{2}T\d{1,2}:\d{2}:\d{2}([.,]\d+)?(Z|[+-]\d{2}:\d{2})$`,
+)
+
+// formRead is what one reader of a date makes of a text.
+type formRead struct {
+	err  error
+	when flagspec.UTCTime
+}
+
 // TestParseUTC_extremeDates: the edges of the years that the text forms write, and what is not a date. A date is
 // read as written or refused: no year wraps, no zone of the machine is read, no space is trimmed.
 func TestParseUTC_extremeDates(t *testing.T) {
@@ -66,12 +80,6 @@ func TestParseUTC_extremeDates(t *testing.T) {
 	}
 }
 
-// formRead is what one reader of a date makes of a text.
-type formRead struct {
-	err  error
-	when flagspec.UTCTime
-}
-
 // plainText tells whether a TOML basic string holds text as it is: printable ASCII with no quote and no backslash.
 func plainText(text string) bool {
 	return !strings.ContainsFunc(text, func(r rune) bool {
@@ -118,14 +126,6 @@ func readForms(t *testing.T, text string) map[string]formRead {
 
 	return out
 }
-
-// dateShape is the documented forms of a date, written apart from the parser: a day, or a day and a time (with a
-// space or more, or a T; the hour has one digit or two, as the layouts of the library read it) with
-// optional fractional seconds, and a zone (Z or an offset) only behind a T.
-var dateShape = regexp.MustCompile(
-	`^\d{4}-\d{2}-\d{2}$|^\d{4}-\d{2}-\d{2}(T| +)\d{1,2}:\d{2}:\d{2}([.,]\d+)?$|` +
-		`^\d{4}-\d{2}-\d{2}T\d{1,2}:\d{2}:\d{2}([.,]\d+)?(Z|[+-]\d{2}:\d{2})$`,
-)
 
 // FuzzDateForms: the same text is the same instant, or the same refusal, in a JSON string, a YAML string, a quoted TOML
 // string and the plain parser: no format reads a date that another one refuses. A date is in UTC, in the years 0 to

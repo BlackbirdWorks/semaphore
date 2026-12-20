@@ -39,6 +39,30 @@ const (
 	pathFlag  = "_id.f"
 )
 
+type bucketID struct {
+	Set   string `bson:"s"`
+	Res   string `bson:"r"`
+	Flag  string `bson:"f"`
+	Start int64  `bson:"b"`
+}
+
+type bucketDoc struct {
+	Exp time.Time `bson:"exp"`
+	ID  bucketID  `bson:"_id"`
+	N   int64     `bson:"n"`
+}
+
+type lastID struct {
+	Set  string `bson:"s"`
+	Flag string `bson:"f"`
+}
+
+type lastDoc struct {
+	Exp *time.Time `bson:"exp"`
+	ID  lastID     `bson:"_id"`
+	At  int64      `bson:"at"`
+}
+
 // startMongo starts a server and returns a client of it. The container is removed when the test ends.
 func startMongo(t *testing.T) (*mongo.Client, string) {
 	t.Helper()
@@ -76,30 +100,6 @@ func newReal(t *testing.T, uri string, clock *testClock) *mongoexporter.Exporter
 		Now: clock.Now, KeyPrefix: "p", Timeout: bound,
 		HourlyRetention: time.Hour, DailyRetention: 2 * time.Hour, LastUsedRetention: 3 * time.Hour,
 	}
-}
-
-type bucketID struct {
-	Set   string `bson:"s"`
-	Res   string `bson:"r"`
-	Flag  string `bson:"f"`
-	Start int64  `bson:"b"`
-}
-
-type bucketDoc struct {
-	Exp time.Time `bson:"exp"`
-	ID  bucketID  `bson:"_id"`
-	N   int64     `bson:"n"`
-}
-
-type lastID struct {
-	Set  string `bson:"s"`
-	Flag string `bson:"f"`
-}
-
-type lastDoc struct {
-	Exp *time.Time `bson:"exp"`
-	ID  lastID     `bson:"_id"`
-	At  int64      `bson:"at"`
 }
 
 func readAll[T any](t *testing.T, client *mongo.Client, collection string, filter any) []T {

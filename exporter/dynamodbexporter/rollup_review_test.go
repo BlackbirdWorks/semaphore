@@ -31,6 +31,20 @@ type refusingKey struct {
 	partition string
 }
 
+// stale answers every eventually consistent marker read with "none", as a replica that has not seen the markers.
+type stale struct {
+	dynamodbexporter.Roller
+
+	folded, skipped *atomic.Int64
+}
+
+// advancing moves the clock of the table by a minute at each fold, as a fold that takes a while does.
+type advancing struct {
+	dynamodbexporter.Roller
+
+	table *ddbglobal.Table
+}
+
 func (c refusingKey) BatchGetItem(
 	ctx context.Context, input *dynamodb.BatchGetItemInput, opts ...func(*dynamodb.Options),
 ) (*dynamodb.BatchGetItemOutput, error) {
@@ -77,13 +91,6 @@ func TestExporter_RollUpDuty_OneUnreadMarkerDoesNotBlockTheSet(t *testing.T) {
 
 	newest := now.Add(-dynamoschema.FirstPassAge - time.Hour).Truncate(time.Hour)
 	assert.True(t, markerAt(t, w.roller(t, w.table.Region(eastRegion)), store.Hour, newest).Found)
-}
-
-// stale answers every eventually consistent marker read with "none", as a replica that has not seen the markers.
-type stale struct {
-	dynamodbexporter.Roller
-
-	folded, skipped *atomic.Int64
 }
 
 func (s stale) RollUp(
@@ -136,13 +143,6 @@ func TestExporter_RollUpDuty_SkipIsNotAFold(t *testing.T) {
 	require.Positive(t, skipped.Load(), "the first relay folded some of the buckets before")
 	assert.Equal(t, int(folded.Load()), stats.RollUpPasses, "only the folds are counted as folds")
 	assert.GreaterOrEqual(t, stats.RollUpSkippedMarker, int(skipped.Load()))
-}
-
-// advancing moves the clock of the table by a minute at each fold, as a fold that takes a while does.
-type advancing struct {
-	dynamodbexporter.Roller
-
-	table *ddbglobal.Table
 }
 
 func (a advancing) RollUp(

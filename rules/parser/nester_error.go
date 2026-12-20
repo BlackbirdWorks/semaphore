@@ -16,6 +16,13 @@ const (
 // ErrVals holds the key-value context attached to a NestedError.
 type ErrVals map[string]any
 
+// NestedError wraps an error with a message and the values that describe it.
+type NestedError struct {
+	Err  error
+	Vals ErrVals
+	Msg  string
+}
+
 // Dupe returns a shallow copy of the values.
 func (e ErrVals) Dupe() ErrVals {
 	ret := make(ErrVals)
@@ -27,13 +34,6 @@ func (e ErrVals) Dupe() ErrVals {
 // Merge copies the entries of vals into e.
 func (e ErrVals) Merge(vals ErrVals) {
 	maps.Copy(e, vals)
-}
-
-// NestedError wraps an error with a message and the values that describe it.
-type NestedError struct {
-	Err  error
-	Vals ErrVals
-	Msg  string
 }
 
 // Original returns the innermost error of a chain of NestedError values.

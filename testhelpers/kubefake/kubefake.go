@@ -25,6 +25,12 @@ import (
 // openedBuffer is the number of stream openings that [Server.WatchOpened] holds.
 const openedBuffer = 64
 
+// The kind and the status of the document of a failed answer.
+const (
+	kindStatus    = "Status"
+	statusFailure = "Failure"
+)
+
 // Request is what one request carried.
 type Request struct {
 	// Method is the HTTP method.
@@ -65,12 +71,6 @@ type configMapDoc struct {
 	APIVersion string            `json:"apiVersion"`
 	Metadata   metadata          `json:"metadata"`
 }
-
-// The kind and the status of the document of a failed answer.
-const (
-	kindStatus    = "Status"
-	statusFailure = "Failure"
-)
 
 // statusDoc is the document of a failed answer.
 type statusDoc struct {

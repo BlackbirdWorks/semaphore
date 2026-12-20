@@ -12,8 +12,24 @@ import (
 // delayPattern is the string form of a [Delay]: like [durationPattern], and zero is allowed.
 const delayPattern = `^\+?(([0-9]+(\.[0-9]*)?|\.[0-9]+)(ns|us|µs|μs|ms|s|m|h))+$`
 
+// The paths of the shutdown settings in the messages of the loader.
+const (
+	pathDrainDelay = "server.shutdown.drainDelay"
+	pathTimeout    = "server.shutdown.timeout"
+)
+
 // Delay is a duration written as a string such as "10s", where zero ("0s") is allowed and means no delay.
 type Delay time.Duration
+
+// Shutdown is how the relay stops: it fails the readiness, waits the drain delay while it keeps serving, then stops
+// the listeners and the core within the timeout.
+type Shutdown struct {
+	// DrainDelay is how long the relay keeps serving after the readiness answered 503, so that load balancers stop
+	// sending traffic. Zero, or unset, means no delay.
+	DrainDelay *Delay `json:"drainDelay,omitempty" validate:"-" yaml:"drainDelay,omitempty"`
+	// Timeout bounds the stop that follows the drain delay (default 15s). When it ends the relay stops hard.
+	Timeout *Duration `json:"timeout,omitempty" validate:"-" yaml:"timeout,omitempty"`
+}
 
 // UnmarshalYAML implements [yaml.Unmarshaler]. Only strings are accepted, and a negative value is rejected.
 func (d *Delay) UnmarshalYAML(node *yaml.Node) error {
@@ -57,20 +73,4 @@ func (Delay) JSONSchema() *jsonschema.Schema {
 		Pattern:     delayPattern,
 		Description: "Duration string, for example 10s or 1m30s. Zero (0s) means no delay; negative durations are rejected.",
 	}
-}
-
-// The paths of the shutdown settings in the messages of the loader.
-const (
-	pathDrainDelay = "server.shutdown.drainDelay"
-	pathTimeout    = "server.shutdown.timeout"
-)
-
-// Shutdown is how the relay stops: it fails the readiness, waits the drain delay while it keeps serving, then stops
-// the listeners and the core within the timeout.
-type Shutdown struct {
-	// DrainDelay is how long the relay keeps serving after the readiness answered 503, so that load balancers stop
-	// sending traffic. Zero, or unset, means no delay.
-	DrainDelay *Delay `json:"drainDelay,omitempty" validate:"-" yaml:"drainDelay,omitempty"`
-	// Timeout bounds the stop that follows the drain delay (default 15s). When it ends the relay stops hard.
-	Timeout *Duration `json:"timeout,omitempty" validate:"-" yaml:"timeout,omitempty"`
 }

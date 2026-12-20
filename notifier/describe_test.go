@@ -34,6 +34,9 @@ type describeChangesCase struct {
 	want   []string
 }
 
+// otherFlag is a [flag.Flag] that is not a *flag.InternalFlag.
+type otherFlag struct{ flagdef.Flag }
+
 func TestDescribeChanges(t *testing.T) {
 	t.Parallel()
 
@@ -746,9 +749,6 @@ func TestChangeList(t *testing.T) {
 		})
 	}
 }
-
-// otherFlag is a [flag.Flag] that is not a *flag.InternalFlag.
-type otherFlag struct{ flagdef.Flag }
 
 // Internal says that the flag has no internal flag inside.
 func (otherFlag) Internal() *flagdef.InternalFlag { return nil }

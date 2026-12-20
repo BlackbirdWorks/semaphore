@@ -45,6 +45,12 @@ type heldStore struct {
 	unknown   bool
 }
 
+type growingSizer struct {
+	*heldStore
+
+	size int
+}
+
 func newHeldStore(ids ...string) *heldStore {
 	store := &heldStore{set: map[string]bool{}}
 	for _, id := range ids {
@@ -548,12 +554,6 @@ func TestResolver_RefreshHeld_GrowsWhileRead(t *testing.T) {
 	assert.False(t, res.Status().Segments[heldSeg].Held)
 	assert.Equal(t, []segment.State{segment.Member}, askHeld(t, res, "a"))
 	assert.Equal(t, 1, store.counts()[0])
-}
-
-type growingSizer struct {
-	*heldStore
-
-	size int
 }
 
 func (g growingSizer) Size(context.Context, string) (int, error) { return g.size, nil }

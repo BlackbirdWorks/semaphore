@@ -17,19 +17,6 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 )
 
-// Causes of the HTTP side of the stores (the HTTP store and the two cloud stores, which send their requests the same
-// way). They are for [errors.Is]; the reader reports only the reason.
-var (
-	// ErrHTTPRedirectRefused is the cause of a redirect that the store does not follow: to another origin, to a lower
-	// scheme, to an address with credentials, or past the limit.
-	ErrHTTPRedirectRefused = errors.New("objectstore: http redirect refused")
-	// ErrHTTPCleartextRefused is the cause of a connection that a cleartext store was about to open to an address that
-	// is not a loopback address: the address that the host name resolved to is checked when the connection is made.
-	ErrHTTPCleartextRefused = errors.New("objectstore: http cleartext connection refused")
-	// ErrHTTPHeader is the cause of a header that cannot be configured. It never names a value.
-	ErrHTTPHeader = errors.New("objectstore: invalid http header")
-)
-
 // Limits and defaults of the settings of the HTTP stores.
 const (
 	// DefaultHTTPMaxRedirects is the number of redirects an http store follows when the setting is left out.
@@ -60,6 +47,19 @@ const (
 	// SchemeHTTP and SchemeHTTPS are the two schemes of a store address.
 	SchemeHTTP  = "http"
 	SchemeHTTPS = "https"
+)
+
+// Causes of the HTTP side of the stores (the HTTP store and the two cloud stores, which send their requests the same
+// way). They are for [errors.Is]; the reader reports only the reason.
+var (
+	// ErrHTTPRedirectRefused is the cause of a redirect that the store does not follow: to another origin, to a lower
+	// scheme, to an address with credentials, or past the limit.
+	ErrHTTPRedirectRefused = errors.New("objectstore: http redirect refused")
+	// ErrHTTPCleartextRefused is the cause of a connection that a cleartext store was about to open to an address that
+	// is not a loopback address: the address that the host name resolved to is checked when the connection is made.
+	ErrHTTPCleartextRefused = errors.New("objectstore: http cleartext connection refused")
+	// ErrHTTPHeader is the cause of a header that cannot be configured. It never names a value.
+	ErrHTTPHeader = errors.New("objectstore: invalid http header")
 )
 
 // LoopbackOnly is the Control of the dialer of a cleartext store: only a loopback address is connected to.

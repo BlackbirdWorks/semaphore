@@ -15,6 +15,12 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
 )
 
+const (
+	hostA   = "https://a.example/x"
+	hostAY  = "https://a.example/y"
+	limitOK = 5
+)
+
 func mustURL(t *testing.T, raw string) *url.URL {
 	t.Helper()
 
@@ -23,12 +29,6 @@ func mustURL(t *testing.T, raw string) *url.URL {
 
 	return parsed
 }
-
-const (
-	hostA   = "https://a.example/x"
-	hostAY  = "https://a.example/y"
-	limitOK = 5
-)
 
 func TestSameOrigin_Policy(t *testing.T) {
 	t.Parallel()

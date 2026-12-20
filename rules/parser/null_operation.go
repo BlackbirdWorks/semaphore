@@ -5,6 +5,10 @@ import (
 	"fmt"
 )
 
+// errOperand stands for the error of an operand of the wrong type in a compiled operation. It is never returned
+// to a caller: the evaluator replaces it with the error of the operation of the zero value, when it is asked for it.
+var errOperand = errors.New("operand of the wrong type")
+
 // NullOperation compares operands that may be null.
 //
 // The zero value is the operation that a caller of the package uses: its errors are complete. The compiler of the rules
@@ -67,10 +71,6 @@ func (*NullOperation) EW(_, _ Operand) (bool, error) {
 func (*NullOperation) IN(_, _ Operand) (bool, error) {
 	return false, ErrInvalidOperation
 }
-
-// errOperand stands for the error of an operand of the wrong type in a compiled operation. It is never returned
-// to a caller: the evaluator replaces it with the error of the operation of the zero value, when it is asked for it.
-var errOperand = errors.New("operand of the wrong type")
 
 // invalid is the error of an operand of the wrong type, see [NullOperation].
 func (o *NullOperation) invalid(val Operand, typeObj any) error {

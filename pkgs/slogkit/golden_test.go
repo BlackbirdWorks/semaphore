@@ -19,20 +19,16 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
+var goldenLine = regexp.MustCompile(`golden_test\.go:\d+`)
+
 // valuer is a [slog.LogValuer] that resolves to a group.
 type valuer struct{}
-
-func (valuer) LogValue() slog.Value {
-	return slog.GroupValue(slog.String("a", "1"), slog.Int("b", 2))
-}
 
 type nested struct {
 	Name  string   `json:"name"`
 	Link  *url.URL `json:"link"`
 	Value url.URL  `json:"value"`
 }
-
-var goldenLine = regexp.MustCompile(`golden_test\.go:\d+`)
 
 // goldenRecord is one record of the golden output.
 type goldenRecord struct {
@@ -43,6 +39,10 @@ type goldenRecord struct {
 	level  slog.Level
 	traced bool
 	noCall bool
+}
+
+func (valuer) LogValue() slog.Value {
+	return slog.GroupValue(slog.String("a", "1"), slog.Int("b", 2))
 }
 
 func goldenRecords() []goldenRecord {

@@ -35,6 +35,22 @@ const (
 	corsPreflightStatus = http.StatusNoContent
 )
 
+// reply is what a handler answered: the status, the headers and the body.
+type reply struct {
+	header http.Header
+	body   string
+	status int
+}
+
+// grant is what an answer says to a browser.
+type grant struct {
+	allowOrigin string
+	expose      string
+	retryAfter  string
+	noSniff     string
+	status      int
+}
+
 // corsServer is a server with both listeners (opsPort 1) or the main one only (opsPort 0), the evaluation key, the
 // admin key, the profiler, the Swagger UI and the given stream limiter.
 func corsServer(t *testing.T, opsPort int, limiter *stream.Limiter) *api.Server {
@@ -66,13 +82,6 @@ func corsServer(t *testing.T, opsPort int, limiter *stream.Limiter) *api.Server 
 	return &srv
 }
 
-// reply is what a handler answered: the status, the headers and the body.
-type reply struct {
-	header http.Header
-	body   string
-	status int
-}
-
 // serve sends one request to the handler and returns the answer.
 func serve(t *testing.T, handler http.Handler, method, path, body string, headers map[string]string) reply {
 	t.Helper()
@@ -86,15 +95,6 @@ func serve(t *testing.T, handler http.Handler, method, path, body string, header
 	handler.ServeHTTP(rec, req)
 
 	return reply{status: rec.Code, header: rec.Header(), body: rec.Body.String()}
-}
-
-// grant is what an answer says to a browser.
-type grant struct {
-	allowOrigin string
-	expose      string
-	retryAfter  string
-	noSniff     string
-	status      int
 }
 
 func grantOf(resp reply) grant {

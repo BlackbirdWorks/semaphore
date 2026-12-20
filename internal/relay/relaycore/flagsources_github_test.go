@@ -25,6 +25,9 @@ const (
 	githubTokenEnv = "GH_TOKEN"
 )
 
+// ghOrigin is the address of the GitHub Enterprise Server of the tests.
+const ghOrigin = "https://gh.test"
+
 // githubConn is the body of a github connection named by the tests, on a GitHub Enterprise Server address.
 func githubConn(address, more string) string {
 	return "    type: github\n    repositorySlug: acme/flags\n    endpoint: " + address + "/api/v3\n" +
@@ -106,9 +109,6 @@ func TestE2E_FlagSourcesGitHub(t *testing.T) {
 		assertGitHubURLs(t, sink, ghOrigin)
 	})
 }
-
-// ghOrigin is the address of the GitHub Enterprise Server of the tests.
-const ghOrigin = "https://gh.test"
 
 // assertGitHubURLs checks the url.full of every client span: the endpoint, the contents path of the repository, no user
 // info and no query (the ref is not recorded).

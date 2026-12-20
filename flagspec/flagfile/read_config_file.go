@@ -18,23 +18,6 @@ var (
 	errImpossibleToFindConfigFile = errors.New("impossible to find config file in the default locations")
 )
 
-// DefaultLocations returns the folders searched for the flag file when no path is given.
-func DefaultLocations() []string {
-	return []string{
-		"./",
-		"/semaphore/",
-		"/etc/opt/semaphore/",
-		"/goff/",
-		"/etc/opt/goff/",
-	}
-}
-
-// flagFileNames returns the names of the flag file searched in the default locations, in this order. The
-// first one is the name of Semaphore.
-func flagFileNames() []string {
-	return []string{"flags.semaphore", "flags.goff"}
-}
-
 // File is the content of a flag file and the format to read it in.
 type File struct {
 	// Path is the file that was read.
@@ -56,6 +39,23 @@ type Reader struct {
 	Stat func(name string) (fs.FileInfo, error)
 	// Warner receives the use of a legacy file name; nil drops it.
 	Warner *legacy.Warner
+}
+
+// DefaultLocations returns the folders searched for the flag file when no path is given.
+func DefaultLocations() []string {
+	return []string{
+		"./",
+		"/semaphore/",
+		"/etc/opt/semaphore/",
+		"/goff/",
+		"/etc/opt/goff/",
+	}
+}
+
+// flagFileNames returns the names of the flag file searched in the default locations, in this order. The
+// first one is the name of Semaphore.
+func flagFileNames() []string {
+	return []string{"flags.semaphore", "flags.goff"}
 }
 
 // LoadConfigFile reads the flag file at inputFilePath, or the first one found in defaultLocations (the

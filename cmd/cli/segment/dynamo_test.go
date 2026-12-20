@@ -50,8 +50,27 @@ type memPlain struct {
 	mu     sync.Mutex
 }
 
+// tooLarge refuses every write of a set, as the DynamoDB adapter does for a set that does not fit in an item.
+type tooLarge struct {
+	store.Store
+}
+
+// fullAfterOne takes the first Apply and refuses the next ones as a set that has grown too large for its item.
+type fullAfterOne struct {
+	store.Store
+
+	applies *atomic.Int64
+}
+
+type ddbWorld struct {
+	mem   *segmentstest.Memory
+	plain *memPlain
+	s3    *fakeS3
+}
+
 func (*memPlain) Ping(context.Context) error { return nil }
-func (*memPlain) Close()                     {}
+
+func (*memPlain) Close() {}
 
 func (m *memPlain) Fingerprint(_ context.Context, name string) (string, bool, error) {
 	m.mu.Lock()
@@ -80,24 +99,12 @@ func (m *memPlain) ForgetFingerprint(_ context.Context, name string) error {
 	return nil
 }
 
-// tooLarge refuses every write of a set, as the DynamoDB adapter does for a set that does not fit in an item.
-type tooLarge struct {
-	store.Store
-}
-
 func (tooLarge) Apply(context.Context, *store.Ref, *store.Change) (int64, bool, error) {
 	return 0, true, fmt.Errorf("%w: %w: too many", store.ErrRefused, dynamoproto.ErrSetTooLarge)
 }
 
 func (tooLarge) Replace(context.Context, *store.Ref, *store.Replacement) (int64, error) {
 	return 0, fmt.Errorf("%w: %w: too many", store.ErrRefused, dynamoproto.ErrSetTooLarge)
-}
-
-// fullAfterOne takes the first Apply and refuses the next ones as a set that has grown too large for its item.
-type fullAfterOne struct {
-	store.Store
-
-	applies *atomic.Int64
 }
 
 func (f fullAfterOne) Apply(ctx context.Context, ref *store.Ref, change *store.Change) (int64, bool, error) {
@@ -111,12 +118,6 @@ func (f fullAfterOne) Apply(ctx context.Context, ref *store.Ref, change *store.C
 	}
 
 	return 0, true, fmt.Errorf("%w: %w: too many", store.ErrRefused, dynamoproto.ErrSetTooLarge)
-}
-
-type ddbWorld struct {
-	mem   *segmentstest.Memory
-	plain *memPlain
-	s3    *fakeS3
 }
 
 func newWorld() *ddbWorld {

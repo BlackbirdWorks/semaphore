@@ -39,6 +39,12 @@ connections:
   kvconn: {type: valkey, addresses: ["127.0.0.1:2"]}
 `
 
+// refusingTransport fails every request with err and touches no network.
+type refusingTransport struct{ err error }
+
+// stallingTransport never answers: the call ends only when its context does.
+type stallingTransport struct{}
+
 // dynamoEnv is the environment of the secrets of the connection.
 func dynamoEnv() map[string]string {
 	return map[string]string{"AK": testsecret.Decode("QUtJQUVYQU1QTEVLRVk="), "SK": "s3cret-dynamo-key-value"}
@@ -198,13 +204,7 @@ func TestBuilder_DynamoDBExporter_Errors(t *testing.T) {
 	}
 }
 
-// refusingTransport fails every request with err and touches no network.
-type refusingTransport struct{ err error }
-
 func (r refusingTransport) RoundTrip(*http.Request) (*http.Response, error) { return nil, r.err }
-
-// stallingTransport never answers: the call ends only when its context does.
-type stallingTransport struct{}
 
 func (stallingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	<-req.Context().Done()

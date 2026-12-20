@@ -9,6 +9,12 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
 )
 
+const (
+	offerSkip  offerVerdict = iota // the lane is not the owner, or the state was sent already
+	offerSend                      // the state goes out
+	offerStale                     // the pass read it before a newer state went out: it reads again
+)
+
 // outlet is where the passes of the lanes send what they read.
 type outlet interface {
 	// send delivers what one pass of a lane read: its offers (the states of the flag set files it reads) and its end.
@@ -30,55 +36,10 @@ type sentFile struct {
 // offerVerdict is what the outlet decides about an offer.
 type offerVerdict int
 
-const (
-	offerSkip  offerVerdict = iota // the lane is not the owner, or the state was sent already
-	offerSend                      // the state goes out
-	offerStale                     // the pass read it before a newer state went out: it reads again
-)
-
 // direct sends the states of a pass as they are: the pass of [Source.Poll] looks at every place and owns every file.
 type direct struct {
 	out chan<- flagsource.Event
 }
-
-func (d *direct) send(ctx context.Context, from *lane, res *passResult) error {
-	src := from.Source
-
-	src.emitMu.Lock()
-	defer src.emitMu.Unlock()
-
-	for i := range res.offers {
-		if rec := src.files[res.offers[i].event.Set]; rec != nil && rec.sig == res.offers[i].sig {
-			continue
-		}
-
-		err := deliver(ctx, d.out, &res.offers[i].event)
-		if err != nil {
-			return err
-		}
-
-		src.note(from, &res.offers[i])
-
-		res.changed++
-	}
-
-	var gone []flagsource.Ref
-
-	for ref := range src.files {
-		if !slices.Contains(res.end.Present, ref) && !inIncomplete(res.end.Incomplete, ref) {
-			gone = append(gone, ref)
-		}
-	}
-
-	err := sendGone(ctx, d.out, src, gone)
-	if err != nil {
-		return err
-	}
-
-	return from.deliverEnd(ctx, d.out, &res.end)
-}
-
-func (*direct) failed(context.Context, *lane) {}
 
 // laneView is what a lane said at the end of its last pass: the flag set files it found, and the places it could not
 // list or read.
@@ -125,6 +86,45 @@ type merged struct {
 	src *Source
 	out chan<- flagsource.Event
 }
+
+func (d *direct) send(ctx context.Context, from *lane, res *passResult) error {
+	src := from.Source
+
+	src.emitMu.Lock()
+	defer src.emitMu.Unlock()
+
+	for i := range res.offers {
+		if rec := src.files[res.offers[i].event.Set]; rec != nil && rec.sig == res.offers[i].sig {
+			continue
+		}
+
+		err := deliver(ctx, d.out, &res.offers[i].event)
+		if err != nil {
+			return err
+		}
+
+		src.note(from, &res.offers[i])
+
+		res.changed++
+	}
+
+	var gone []flagsource.Ref
+
+	for ref := range src.files {
+		if !slices.Contains(res.end.Present, ref) && !inIncomplete(res.end.Incomplete, ref) {
+			gone = append(gone, ref)
+		}
+	}
+
+	err := sendGone(ctx, d.out, src, gone)
+	if err != nil {
+		return err
+	}
+
+	return from.deliverEnd(ctx, d.out, &res.end)
+}
+
+func (*direct) failed(context.Context, *lane) {}
 
 func (m *merged) send(ctx context.Context, from *lane, res *passResult) error {
 	src := m.src

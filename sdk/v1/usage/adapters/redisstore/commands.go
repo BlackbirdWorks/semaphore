@@ -15,12 +15,12 @@ import (
 // zmscoreHead is the number of words of a ZMSCORE before its members: the command and the key.
 const zmscoreHead = 2
 
+var _ kvstore.Commands = commands{}
+
 // commands are the reads of the shared store in the dialect of the go-redis client.
 type commands struct {
 	client redis.UniversalClient
 }
-
-var _ kvstore.Commands = commands{}
 
 // reduce turns the error of a command into a class, see [kvstore.Reduce].
 func reduce(ctx context.Context, err error) error {

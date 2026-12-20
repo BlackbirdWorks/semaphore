@@ -13,6 +13,13 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 )
 
+// setStep describes the flag set "tmp" in one generation of the set-level composition test.
+type setStep struct {
+	flags  []string
+	value  int
+	exists bool
+}
+
 func sortedKeys[V any](m map[string]V) []string {
 	out := slices.AppendSeq(make([]string, 0, len(m)), maps.Keys(m))
 
@@ -356,13 +363,6 @@ func TestEngineShutdownLeavesNoGoroutine(t *testing.T) {
 	}
 
 	assert.False(t, open, "the change channel is closed")
-}
-
-// setStep describes the flag set "tmp" in one generation of the set-level composition test.
-type setStep struct {
-	flags  []string
-	value  int
-	exists bool
 }
 
 // changesOfTmpUntilEnd reads the changes up to the one of the end flag set, and returns those of the flag set tmp.

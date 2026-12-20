@@ -26,8 +26,17 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 )
 
+// outerBound is how long a test waits for a read whose own bound did not work.
+const outerBound = 5 * time.Second
+
+// hashFlag is a flag key that holds the separator of the sort key.
+const hashFlag = "a#b"
+
 //go:embed testdata/fixtures
 var fixturesFS embed.FS
+
+// partitionOf is the partition key a rendered query names.
+var partitionOf = regexp.MustCompile(`:p="([^"]+)"`)
 
 func TestNew(t *testing.T) {
 	t.Parallel()
@@ -814,12 +823,6 @@ func TestStore_Errors(t *testing.T) {
 	}
 }
 
-// outerBound is how long a test waits for a read whose own bound did not work.
-const outerBound = 5 * time.Second
-
-// hashFlag is a flag key that holds the separator of the sort key.
-const hashFlag = "a#b"
-
 func TestStore_WithReadTimeout(t *testing.T) {
 	t.Parallel()
 
@@ -1035,9 +1038,6 @@ func TestStore_Counts_WholeSetEqualsFlags(t *testing.T) {
 		assert.Equal(t, map[string][]int64{flag: series}, counts(one))
 	}
 }
-
-// partitionOf is the partition key a rendered query names.
-var partitionOf = regexp.MustCompile(`:p="([^"]+)"`)
 
 // A read of the whole flag set of one bucket is 257 queries (256 shards and the shared partition of earlier versions),
 // all the same but for the partition key, and at most 32 of them are in flight at once. The fake holds each call until

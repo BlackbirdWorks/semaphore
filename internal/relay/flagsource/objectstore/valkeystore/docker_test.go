@@ -23,6 +23,25 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
+const reasonOneServer = "a real server cannot be made to fail, hold or throttle the read of one key: the stub rows do"
+
+// admin is the client of the rows that write.
+type admin struct{ valkey.Client }
+
+// namespaced is a store whose keys all live under a prefix of its own, so that the cases of a suite, which run together
+// on one server and each expect an empty server, do not see each other.
+type namespaced struct {
+	*valkeystore.Store
+
+	ns string
+}
+
+// realBackend writes the keys of the namespace of a fixture.
+type realBackend struct {
+	admin *admin
+	ns    string
+}
+
 // The servers the rows run against: a real Valkey, and a real Redis, which a connection of type redis reads through
 // go-redis with the same layout.
 func serverImages() []struct{ name, image string } {
@@ -60,9 +79,6 @@ func adminOn(tb testing.TB, server *segmenttest.Server) *admin {
 	return &admin{Client: client}
 }
 
-// admin is the client of the rows that write.
-type admin struct{ valkey.Client }
-
 // set writes a string key.
 func set(tb testing.TB, admin *admin, key, value string) {
 	tb.Helper()
@@ -88,14 +104,6 @@ func realStore(tb testing.TB, server *segmenttest.Server, cfg func(*valkeystore.
 	tb.Cleanup(func() { require.NoError(tb, store.Close(context.Background())) })
 
 	return store
-}
-
-// namespaced is a store whose keys all live under a prefix of its own, so that the cases of a suite, which run together
-// on one server and each expect an empty server, do not see each other.
-type namespaced struct {
-	*valkeystore.Store
-
-	ns string
 }
 
 func (n namespaced) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
@@ -149,12 +157,6 @@ func (n namespaced) key(key string) string {
 	return n.ns + key
 }
 
-// realBackend writes the keys of the namespace of a fixture.
-type realBackend struct {
-	admin *admin
-	ns    string
-}
-
 func (b realBackend) Put(key string, content []byte) error {
 	err := b.admin.Do(context.Background(), b.admin.B().Set().Key(b.ns+key).Value(string(content)).Build()).Error()
 	if err != nil {
@@ -182,8 +184,6 @@ func (realBackend) Hang(string) (*storetest.Hang, error) { return nil, storetest
 func (realBackend) HangBody(string) (*storetest.Hang, error) { return nil, storetest.ErrUnsupported }
 
 func (realBackend) PutVersion(string, []byte) (string, error) { return "", storetest.ErrUnsupported }
-
-const reasonOneServer = "a real server cannot be made to fail, hold or throttle the read of one key: the stub rows do"
 
 func realWaivers() storetest.Waivers {
 	return waivers().With(storetest.CapDeny, reasonOneServer).With(storetest.CapTransient, reasonOneServer).

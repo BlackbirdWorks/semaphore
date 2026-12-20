@@ -54,6 +54,28 @@ type appClock struct {
 	now atomic.Int64
 }
 
+// appEnv is a store on a fake that exchanges JWTs for installation tokens that last an hour.
+type appEnv struct {
+	store *httpstore.Store
+	fake  *githubfake.Server
+	key   *rsa.PrivateKey
+	clock *appClock
+	// slow, when set, makes a refusal of the exchange send its status at once and its body when release closes.
+	slow      atomic.Pointer[slowAnswer]
+	pem       string
+	exchanged atomic.Int64
+	fail      atomic.Int64
+	lifetime  time.Duration
+	// slowPosts counts the exchanges that reached the fake while slow was set.
+	slowPosts atomic.Int64
+}
+
+// slowAnswer is a refusal whose body comes late: sent is closed when the status went out.
+type slowAnswer struct {
+	sent    chan struct{}
+	release chan struct{}
+}
+
 func newAppClock() *appClock {
 	c := &appClock{}
 	c.now.Store(time.Date(2026, 12, 5, 10, 0, 0, 0, time.UTC).UnixNano())
@@ -82,28 +104,6 @@ func appKey(t *testing.T, pkcs8 bool) (*rsa.PrivateKey, string) {
 	}
 
 	return key, string(pem.EncodeToMemory(block))
-}
-
-// appEnv is a store on a fake that exchanges JWTs for installation tokens that last an hour.
-type appEnv struct {
-	store *httpstore.Store
-	fake  *githubfake.Server
-	key   *rsa.PrivateKey
-	clock *appClock
-	// slow, when set, makes a refusal of the exchange send its status at once and its body when release closes.
-	slow      atomic.Pointer[slowAnswer]
-	pem       string
-	exchanged atomic.Int64
-	fail      atomic.Int64
-	lifetime  time.Duration
-	// slowPosts counts the exchanges that reached the fake while slow was set.
-	slowPosts atomic.Int64
-}
-
-// slowAnswer is a refusal whose body comes late: sent is closed when the status went out.
-type slowAnswer struct {
-	sent    chan struct{}
-	release chan struct{}
 }
 
 // handler is the fake, except that an exchange answered while slow is set sends its body late.

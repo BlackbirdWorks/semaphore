@@ -9,6 +9,8 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
 )
 
+var _ prometheus.Collector = (*ConnectionChecks)(nil)
+
 // ConnectionChecks shows the result of the startup check of each connection in
 // semaphore_connection_check{connection,kind,use,result}: 1 for the result of the check (passed, failed, skipped),
 // absent until the check ended. The labels are the name and the kind of the connection (fixed by the bootstrap file),
@@ -17,8 +19,6 @@ import (
 type ConnectionChecks struct {
 	gauge *prometheus.GaugeVec
 }
-
-var _ prometheus.Collector = (*ConnectionChecks)(nil)
 
 // NewConnectionChecks creates the gauge and registers it on reg.
 func NewConnectionChecks(reg prometheus.Registerer) (*ConnectionChecks, error) {

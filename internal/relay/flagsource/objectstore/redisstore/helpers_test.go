@@ -48,6 +48,9 @@ const (
 	replyReadOnly = "-READONLY You can't write against a read only replica.\r\n"
 )
 
+// backend arranges the keys of a stub for the conformance suites.
+type backend struct{ stub *dialtest.Stub }
+
 // clientOn is a go-redis client of the address with no retry of its own, so that every test sees one command for one
 // call.
 func clientOn(address string, mod func(*redis.UniversalOptions)) *redis.Client {
@@ -90,9 +93,6 @@ func read(ctx context.Context, store objectstore.ObjectStore, key, etag string) 
 
 	return got, nil
 }
-
-// backend arranges the keys of a stub for the conformance suites.
-type backend struct{ stub *dialtest.Stub }
 
 func (b backend) Put(key string, content []byte) error {
 	b.stub.Put(key, string(content))

@@ -12,6 +12,12 @@ import (
 // formattedDate is the one field a template reads that is not a field of the event: the formatting adds it.
 const formattedDate = "FormattedDate"
 
+// fieldChecker walks a parse tree and keeps the first field of the event that does not exist.
+type fieldChecker struct {
+	event   reflect.Type
+	unknown string
+}
+
 // checkTemplate checks the CSV template or the log format of an exporter statically: the template must parse, and
 // every field it reads from the event must be an exported field or method of the event type of the exporter (or the
 // formatted date). The template is never executed, so a template that is valid on real events is not rejected
@@ -60,12 +66,6 @@ func checkTemplate(field, text, eventType string) error {
 	}
 
 	return nil
-}
-
-// fieldChecker walks a parse tree and keeps the first field of the event that does not exist.
-type fieldChecker struct {
-	event   reflect.Type
-	unknown string
 }
 
 func (c *fieldChecker) has(name string) bool {

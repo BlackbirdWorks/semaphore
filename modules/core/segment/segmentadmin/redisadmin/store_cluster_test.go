@@ -18,9 +18,6 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
-// errStop is what a callback returns to end a scan.
-var errStop = errors.New("stop")
-
 // keyA, keyB and keyC are keys under the prefix of the scans.
 const (
 	keyA = "p:a"
@@ -30,6 +27,9 @@ const (
 
 // panicText is the value of the panic of the callback: it must not reach the error.
 const panicText = "boom from the client"
+
+// errStop is what a callback returns to end a scan.
+var errStop = errors.New("stop")
 
 // TestStore_EachKey_panic: a panic while a master is scanned (go-redis runs the masters in goroutines of its own, which
 // no caller could recover) is the error of the scan, which names the node and never shows the value of the panic.

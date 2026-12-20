@@ -59,9 +59,6 @@ type FlagSetCapabilities struct {
 // behaviour embeds it. A type that has some defines the method itself, which wins over the embedded one.
 type NoFlagSetCapabilities struct{}
 
-// Capabilities returns none.
-func (NoFlagSetCapabilities) Capabilities() FlagSetCapabilities { return FlagSetCapabilities{} }
-
 // ResolverCapabilities is the optional behaviour of a [FlagSetResolver]: a nil field is a behaviour that the resolver
 // has not.
 type ResolverCapabilities struct {
@@ -73,6 +70,9 @@ type ResolverCapabilities struct {
 
 // NoResolverCapabilities is the default of the method Capabilities of [FlagSetResolver].
 type NoResolverCapabilities struct{}
+
+// Capabilities returns none.
+func (NoFlagSetCapabilities) Capabilities() FlagSetCapabilities { return FlagSetCapabilities{} }
 
 // Capabilities returns none.
 func (NoResolverCapabilities) Capabilities() ResolverCapabilities { return ResolverCapabilities{} }

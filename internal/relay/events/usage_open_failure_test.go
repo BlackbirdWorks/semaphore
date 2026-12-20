@@ -34,6 +34,10 @@ type lockedBuffer struct {
 	mu  sync.Mutex
 }
 
+type fakeClient struct{ closed *int }
+
+type closeNotifier struct{ done chan struct{} }
+
 func (b *lockedBuffer) Write(p []byte) (int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -104,8 +108,6 @@ func assertNoSecretInOpenSpans(t *testing.T, sink *tracetest.SpanRecorder) {
 	}
 }
 
-type fakeClient struct{ closed *int }
-
 func (c fakeClient) Close() { *c.closed++ }
 
 // A dial that panics is the open error of a panic, and the panic value is nowhere in it.
@@ -150,8 +152,6 @@ func TestDialWithin_ResultAndContext(t *testing.T) {
 	close(release)
 	<-closes
 }
-
-type closeNotifier struct{ done chan struct{} }
 
 func (c closeNotifier) Close() { c.done <- struct{}{} }
 

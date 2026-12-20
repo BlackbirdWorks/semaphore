@@ -29,6 +29,14 @@ type blindReads struct {
 	blind *atomic.Bool
 }
 
+// lostRig is an exporter over the fake with reads that a test can turn blind, and the clock of the exporter.
+type lostRig struct {
+	exp   *valkeyexporter.Exporter
+	fake  *valkeyfake.Store
+	blind *atomic.Bool
+	clk   *stepClock
+}
+
 func (c blindReads) Do(ctx context.Context, cmd valkey.Completed) valkey.ValkeyResult {
 	if c.blind.Load() {
 		dead, cancel := context.WithCancel(ctx)
@@ -38,14 +46,6 @@ func (c blindReads) Do(ctx context.Context, cmd valkey.Completed) valkey.ValkeyR
 	}
 
 	return c.Client.Do(ctx, cmd)
-}
-
-// lostRig is an exporter over the fake with reads that a test can turn blind, and the clock of the exporter.
-type lostRig struct {
-	exp   *valkeyexporter.Exporter
-	fake  *valkeyfake.Store
-	blind *atomic.Bool
-	clk   *stepClock
 }
 
 func lostEnv(t *testing.T) lostRig {

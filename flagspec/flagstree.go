@@ -13,6 +13,12 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// decodeChunk is how many entries are decoded as one mapping. The YAML decoder compares every key of a mapping with
+// every key after it, to find a duplicate: the time of a mapping of n keys grows with n squared (10,000 flags took
+// 70% of a reload). The keys of the entries are different (see [FlagsTree.Entries]), so they are decoded a chunk at a
+// time and the time grows with n.
+const decodeChunk = 128
+
 // FlagsTree is a YAML flag file that was read once into a node tree. The relay reads a flag file for two jobs, the
 // flags themselves and the report of the unknown fields; the tree lets both use one parse, and lets a reader that
 // holds the previous generation decode only the flags whose text changed (see [FlagsTree.Entries]).
@@ -209,12 +215,6 @@ func appendNode(buf []byte, node *yaml.Node) ([]byte, bool) {
 
 	return buf, true
 }
-
-// decodeChunk is how many entries are decoded as one mapping. The YAML decoder compares every key of a mapping with
-// every key after it, to find a duplicate: the time of a mapping of n keys grows with n squared (10,000 flags took
-// 70% of a reload). The keys of the entries are different (see [FlagsTree.Entries]), so they are decoded a chunk at a
-// time and the time grows with n.
-const decodeChunk = 128
 
 // DecodeEntries decodes the given entries, and only them, into out, a pointer to a map from flag name to the value
 // type. It reports what [FlagsTree.Decode] reports for the same flags, except that the position of an error is not

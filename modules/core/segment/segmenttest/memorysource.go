@@ -12,9 +12,6 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 )
 
-// Op names a call of [MemorySource] that a test can make fail or count.
-type Op string
-
 const (
 	// OpVersion is [MemorySource.Version].
 	OpVersion Op = "version"
@@ -25,6 +22,18 @@ const (
 	// OpSize is [MemorySource.Size].
 	OpSize Op = "size"
 )
+
+var (
+	_ segment.Provider       = (*MemorySource)(nil)
+	_ segment.SnapshotSource = (*MemorySource)(nil)
+	_ segment.Versioner      = (*MemorySource)(nil)
+	_ segment.Sizer          = (*MemorySource)(nil)
+	_ segment.Existencer     = (*MemorySource)(nil)
+	_ segment.ChangeNotifier = (*MemorySource)(nil)
+)
+
+// Op names a call of [MemorySource] that a test can make fail or count.
+type Op string
 
 // MemorySource is the in-memory reference implementation of every store interface of package segment: a
 // [segment.Provider] (lookup), a [segment.SnapshotSource], a [segment.Versioner], an [segment.Existencer] and a
@@ -46,14 +55,12 @@ type MemorySource struct {
 	mu       sync.Mutex
 }
 
-var (
-	_ segment.Provider       = (*MemorySource)(nil)
-	_ segment.SnapshotSource = (*MemorySource)(nil)
-	_ segment.Versioner      = (*MemorySource)(nil)
-	_ segment.Sizer          = (*MemorySource)(nil)
-	_ segment.Existencer     = (*MemorySource)(nil)
-	_ segment.ChangeNotifier = (*MemorySource)(nil)
-)
+// subscription is one consumer of Changes: the latest version of each changed segment, and a signal.
+type subscription struct {
+	pending map[string]string
+	signal  chan struct{}
+	mu      sync.Mutex
+}
 
 // NewMemorySource returns a source holding the members, each segment at a fresh version.
 func NewMemorySource(members map[string][]string) *MemorySource {
@@ -288,13 +295,6 @@ func (m *MemorySource) Exists(_ context.Context, names []string) ([]segment.Stat
 	}
 
 	return states, nil
-}
-
-// subscription is one consumer of Changes: the latest version of each changed segment, and a signal.
-type subscription struct {
-	pending map[string]string
-	signal  chan struct{}
-	mu      sync.Mutex
 }
 
 // Changes implements [segment.ChangeNotifier]. Changes of one segment between two reads are coalesced into the

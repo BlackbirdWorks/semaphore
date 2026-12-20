@@ -23,27 +23,10 @@ type flapVersion struct {
 	live         bool
 }
 
-func (v flapVersion) newerThan(o flapVersion) bool {
-	return v.updated > o.updated || v.updated == o.updated && v.rev > o.rev
-}
-
 // flapRemoval is the version the relay held when it removed the key, and when.
 type flapRemoval struct {
 	at  time.Duration
 	ver flapVersion
-}
-
-// TestSet_RemovedMemoryModel drives one key through delete and re-create cycles with versions that are close together
-// (the same update time with a higher revision too), full and delta reads from the current store or a lagging
-// replica, primary reads and the grace passing in between. A key the relay removed is not served again at the version
-// it held or a lower one until a primary read or the grace; a key re-created at a newer version is served by the
-// first read of the current store (no entry blocks a newer version).
-func TestSet_RemovedMemoryModel(t *testing.T) {
-	t.Parallel()
-
-	for seed := range flapSeeds {
-		runFlapSeed(t, seed)
-	}
 }
 
 type flapModel struct {
@@ -57,6 +40,23 @@ type flapModel struct {
 	last    flapVersion
 	now     int64
 	seed    int
+}
+
+func (v flapVersion) newerThan(o flapVersion) bool {
+	return v.updated > o.updated || v.updated == o.updated && v.rev > o.rev
+}
+
+// TestSet_RemovedMemoryModel drives one key through delete and re-create cycles with versions that are close together
+// (the same update time with a higher revision too), full and delta reads from the current store or a lagging
+// replica, primary reads and the grace passing in between. A key the relay removed is not served again at the version
+// it held or a lower one until a primary read or the grace; a key re-created at a newer version is served by the
+// first read of the current store (no entry blocks a newer version).
+func TestSet_RemovedMemoryModel(t *testing.T) {
+	t.Parallel()
+
+	for seed := range flapSeeds {
+		runFlapSeed(t, seed)
+	}
 }
 
 func (m *flapModel) failf(format string, args ...any) {

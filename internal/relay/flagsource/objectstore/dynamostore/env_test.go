@@ -52,6 +52,8 @@ const (
 	callAny   = "any"
 )
 
+const bubbleHost = "dynamodb.test"
+
 // fault is a call to refuse: the kind, the status and the error code.
 type fault struct {
 	kind   string
@@ -80,6 +82,25 @@ type spyTransport struct {
 	stripDate bool
 	endless   bool
 	duplicate bool
+}
+
+// answerGate holds the answer of one call after the table was read: reached is closed when the answer is held, and
+// the test closes release to let it through.
+type answerGate struct {
+	reached chan struct{}
+	release chan struct{}
+}
+
+// direct gives a client that is already built.
+type direct struct{ client *dynamodb.Client }
+
+// deltaEnv is a fake with the single table, a client that goes through the spy and a way to make stores over them.
+type deltaEnv struct {
+	srv     *dynamofake.Server
+	spy     *spyTransport
+	client  *dynamodb.Client
+	elapsed time.Duration
+	mu      sync.Mutex
 }
 
 func (s *spyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -154,13 +175,6 @@ func (s *spyTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 
 	return answered, nil
-}
-
-// answerGate holds the answer of one call after the table was read: reached is closed when the answer is held, and
-// the test closes release to let it through.
-type answerGate struct {
-	reached chan struct{}
-	release chan struct{}
 }
 
 // holdNextAnswer holds the answer of the next call that reaches the table (and of no other).
@@ -433,19 +447,7 @@ func (*spyTransport) encode(answer map[string]jsontext.Value, fallback []byte) [
 	return out
 }
 
-// direct gives a client that is already built.
-type direct struct{ client *dynamodb.Client }
-
 func (d direct) DynamoDB(context.Context, string) (*dynamodb.Client, error) { return d.client, nil }
-
-// deltaEnv is a fake with the single table, a client that goes through the spy and a way to make stores over them.
-type deltaEnv struct {
-	srv     *dynamofake.Server
-	spy     *spyTransport
-	client  *dynamodb.Client
-	elapsed time.Duration
-	mu      sync.Mutex
-}
 
 func newDeltaEnv(t *testing.T) *deltaEnv {
 	t.Helper()
@@ -476,8 +478,6 @@ func newBubbleEnv() *deltaEnv {
 
 	return newEnvOn(srv, "http://"+bubbleHost, network)
 }
-
-const bubbleHost = "dynamodb.test"
 
 func newEnvOn(srv *dynamofake.Server, endpoint string, next http.RoundTripper) *deltaEnv {
 	spy := &spyTransport{next: next}

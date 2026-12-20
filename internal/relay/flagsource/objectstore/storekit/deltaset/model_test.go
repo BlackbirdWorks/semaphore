@@ -30,6 +30,21 @@ type modelStore struct {
 	rows map[string]modelRecord
 }
 
+type model struct {
+	t         *testing.T
+	rng       *rand.Rand
+	store     *modelStore
+	set       *deltaset.Set
+	clk       *elapsed
+	mode      deltaset.Mode
+	now       int64
+	fullTombs bool
+	wild      bool
+	// writes since the last pass, to know which disciplined cases the rule may miss
+	inserted, hardDeleted bool
+	lastModified          int64
+}
+
 func (m *modelStore) read(since int64, fullTombs bool) []deltaset.Item {
 	var out []deltaset.Item
 
@@ -56,21 +71,6 @@ func (m *modelStore) live() map[string]string {
 	}
 
 	return out
-}
-
-type model struct {
-	t         *testing.T
-	rng       *rand.Rand
-	store     *modelStore
-	set       *deltaset.Set
-	clk       *elapsed
-	mode      deltaset.Mode
-	now       int64
-	fullTombs bool
-	wild      bool
-	// writes since the last pass, to know which disciplined cases the rule may miss
-	inserted, hardDeleted bool
-	lastModified          int64
 }
 
 // write is one writer action.

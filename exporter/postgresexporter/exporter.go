@@ -17,6 +17,17 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
+// DefaultTablePrefix is the table prefix of an entry that sets none.
+const DefaultTablePrefix = "semaphore_usage"
+
+// pruneEvery is the least time between two deletes of expired rows.
+const pruneEvery = time.Hour
+
+// defaultPruneTimeout is the upper bound for one expired-row delete when PruneTimeout is zero.
+const defaultPruneTimeout = 10 * time.Second
+
+const componentExporter = "exporter"
+
 // Errors of the exporter. A record that cannot be exported fails with [usagefold.ErrUnsupportedEvent] or
 // [usagefold.ErrBadRecord], wrapped with the prefix "postgresexporter: ". The classes of a failure of the server
 // are [store.ErrUnavailable] and [store.ErrReplied].
@@ -35,16 +46,11 @@ var (
 	ErrInvalidTablePrefix = errors.New("postgresexporter: the table prefix is not a valid PostgreSQL name")
 )
 
-// DefaultTablePrefix is the table prefix of an entry that sets none.
-const DefaultTablePrefix = "semaphore_usage"
+// The exporter closes as an [io.Closer]: callers hold it as one, so the signature of Close is part of the API.
+var _ io.Closer = (*Exporter)(nil)
 
-// pruneEvery is the least time between two deletes of expired rows.
-const pruneEvery = time.Hour
-
-// defaultPruneTimeout is the upper bound for one expired-row delete when PruneTimeout is zero.
-const defaultPruneTimeout = 10 * time.Second
-
-const componentExporter = "exporter"
+// errDialAborted is what the flushes that wait for a dial get when the dial ended without a result (a panic).
+var errDialAborted = errors.New("postgresexporter: the dial did not finish")
 
 // Exporter writes usage records to PostgreSQL. See the package documentation. Build it as a literal; it must not be
 // copied after its first use.
@@ -70,11 +76,14 @@ type Exporter struct {
 	skipping          bool
 }
 
+// dialCall is the one dial in flight: the callers that come meanwhile wait on done.
+type dialCall struct {
+	err  error
+	done chan struct{}
+}
+
 // IsBulk reports true: the records are written once for each flush.
 func (*Exporter) IsBulk() bool { return true }
-
-// The exporter closes as an [io.Closer]: callers hold it as one, so the signature of Close is part of the API.
-var _ io.Closer = (*Exporter)(nil)
 
 // Close closes the client, if one was made. Exports after it fail with [ErrClosed]; a second Close does nothing. It
 // returns nil.
@@ -136,15 +145,6 @@ func (e *Exporter) Export(ctx context.Context, events []exporter.ExportableEvent
 
 		return nil
 	})
-}
-
-// errDialAborted is what the flushes that wait for a dial get when the dial ended without a result (a panic).
-var errDialAborted = errors.New("postgresexporter: the dial did not finish")
-
-// dialCall is the one dial in flight: the callers that come meanwhile wait on done.
-type dialCall struct {
-	err  error
-	done chan struct{}
 }
 
 // connect runs use with the client, made when there is none. The lock is held to read and to set the client, never

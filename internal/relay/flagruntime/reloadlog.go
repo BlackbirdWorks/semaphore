@@ -12,6 +12,9 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
+// objectStateCount is the number of states of a source object.
+const objectStateCount = 5
+
 // reloadStats is what one applied round changed. It is computed once per applied round, off the request path.
 type reloadStats struct {
 	setsCreated, setsUpdated, setsDeleted    int
@@ -69,9 +72,6 @@ func objectCounts(status *Status) (map[ObjectState]int, int) {
 
 	return byState, rejected
 }
-
-// objectStateCount is the number of states of a source object.
-const objectStateCount = 5
 
 // logApplied writes the one line of an applied reload: what changed, the state of the objects and how long the
 // round took. It carries counts and names of states only, never an API key or flag content. A rejected round is

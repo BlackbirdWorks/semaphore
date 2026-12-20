@@ -45,15 +45,54 @@ const (
 	queryEqAlice       = `targetingKey eq "alice"`
 )
 
+const (
+	nikunjyInclude = `targetingKey in segment("beta")`
+	jsonInclude    = `{"inSegment": [{"var": "targetingKey"}, "beta"]}`
+	nikunjyMixed   = `targetingKey in segment("beta") and not (targetingKey in segment("churned"))`
+	jsonMixed      = `{"and": [{"inSegment": [{"var": "targetingKey"}, "beta"]}, ` +
+		`{"!": {"inSegment": [{"var": "targetingKey"}, "churned"]}}]}`
+	nikunjyOr = `targetingKey in segment("beta") or targetingKey in segment("churned")`
+	jsonOr    = `{"or": [{"inSegment": [{"var": "targetingKey"}, "beta"]}, ` +
+		`{"inSegment": [{"var": "targetingKey"}, "churned"]}]}`
+	nikunjyPlan    = `plan eq "pro" or targetingKey in segment("beta")`
+	jsonPlan       = `{"or": [{"==": [{"var": "plan"}, "pro"]}, {"inSegment": [{"var": "targetingKey"}, "beta"]}]}`
+	nikunjyPlanAnd = `plan eq "pro" and targetingKey in segment("beta")`
+	nikunjyExclude = `not (targetingKey in segment("beta"))`
+	jsonPlanAnd    = `{"and": [{"==": [{"var": "plan"}, "pro"]}, {"inSegment": [{"var": "targetingKey"}, "beta"]}]}`
+)
+
 var errStoreDown = errors.New("store down")
 
 // failingProvider is a provider whose store is down.
 type failingProvider struct{ segment.NoCapabilities }
 
-func (failingProvider) Contains(context.Context, []segment.Lookup) error { return errStoreDown }
-
 // silentProvider answers nothing and reports no error: every lookup stays unknown.
 type silentProvider struct{ segment.NoCapabilities }
+
+// evalCase is a flag with one targeting rule, evaluated for one key.
+type evalCase struct {
+	provider      segment.Provider
+	makeCtx       func(context.Context) context.Context // nil: the evaluation has no request context
+	catalog       *segment.Catalog
+	onError       *string
+	name          string
+	query         string
+	key           string
+	plan          string
+	wantVariant   string
+	wantStatus    segment.Status
+	wantCacheable bool
+}
+
+// nilProvider marks the cases that run without a provider.
+type nilProvider struct{ segment.NoCapabilities }
+
+type syncBuffer struct {
+	buf bytes.Buffer
+	mu  sync.Mutex
+}
+
+func (failingProvider) Contains(context.Context, []segment.Lookup) error { return errStoreDown }
 
 func (silentProvider) Contains(context.Context, []segment.Lookup) error { return nil }
 
@@ -78,37 +117,6 @@ func mustCatalog(t *testing.T, defs ...segment.Definition) *segment.Catalog {
 	require.NoError(t, err)
 
 	return catalog
-}
-
-const (
-	nikunjyInclude = `targetingKey in segment("beta")`
-	jsonInclude    = `{"inSegment": [{"var": "targetingKey"}, "beta"]}`
-	nikunjyMixed   = `targetingKey in segment("beta") and not (targetingKey in segment("churned"))`
-	jsonMixed      = `{"and": [{"inSegment": [{"var": "targetingKey"}, "beta"]}, ` +
-		`{"!": {"inSegment": [{"var": "targetingKey"}, "churned"]}}]}`
-	nikunjyOr = `targetingKey in segment("beta") or targetingKey in segment("churned")`
-	jsonOr    = `{"or": [{"inSegment": [{"var": "targetingKey"}, "beta"]}, ` +
-		`{"inSegment": [{"var": "targetingKey"}, "churned"]}]}`
-	nikunjyPlan    = `plan eq "pro" or targetingKey in segment("beta")`
-	jsonPlan       = `{"or": [{"==": [{"var": "plan"}, "pro"]}, {"inSegment": [{"var": "targetingKey"}, "beta"]}]}`
-	nikunjyPlanAnd = `plan eq "pro" and targetingKey in segment("beta")`
-	nikunjyExclude = `not (targetingKey in segment("beta"))`
-	jsonPlanAnd    = `{"and": [{"==": [{"var": "plan"}, "pro"]}, {"inSegment": [{"var": "targetingKey"}, "beta"]}]}`
-)
-
-// evalCase is a flag with one targeting rule, evaluated for one key.
-type evalCase struct {
-	provider      segment.Provider
-	makeCtx       func(context.Context) context.Context // nil: the evaluation has no request context
-	catalog       *segment.Catalog
-	onError       *string
-	name          string
-	query         string
-	key           string
-	plan          string
-	wantVariant   string
-	wantStatus    segment.Status
-	wantCacheable bool
 }
 
 // optInCatalog defines the segments with the explicit opt-in of the three-valued path: what the store cannot answer is
@@ -552,9 +560,6 @@ func TestSegmentRuleEvaluation(t *testing.T) {
 	}
 }
 
-// nilProvider marks the cases that run without a provider.
-type nilProvider struct{ segment.NoCapabilities }
-
 func (nilProvider) Contains(context.Context, []segment.Lookup) error { return nil }
 
 func TestSegmentEvaluationReasonStaysTheSame(t *testing.T) {
@@ -935,11 +940,6 @@ func TestSegmentWarningForAnUndefinedSegment(t *testing.T) {
 			}
 		})
 	}
-}
-
-type syncBuffer struct {
-	buf bytes.Buffer
-	mu  sync.Mutex
 }
 
 func (b *syncBuffer) Write(p []byte) (int, error) {

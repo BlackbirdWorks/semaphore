@@ -25,16 +25,16 @@ const (
 	ddbFlagSnap = "f-snap"
 )
 
-func ddbWriterFlags() map[string]string {
-	return map[string]string{ddbFlagKeys: ddbKeysSeg, ddbFlagSet: ddbSetSeg, ddbFlagSnap: ddbSnapSeg}
-}
-
 // ddbWriterRig is a relay that serves the table that the SDK writer changes.
 type ddbWriterRig struct {
 	rig    *v2
 	tbl    *ddbTable
 	backed *dynamodbstore.Store
 	writer *segments.Writer
+}
+
+func ddbWriterFlags() map[string]string {
+	return map[string]string{ddbFlagKeys: ddbKeysSeg, ddbFlagSet: ddbSetSeg, ddbFlagSnap: ddbSnapSeg}
 }
 
 func newDDBWriterRig(t *testing.T) *ddbWriterRig {

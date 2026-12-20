@@ -32,6 +32,21 @@ type result struct {
 	deadlineRace bool
 }
 
+// decoded is the reply of one step, read once: the error of the command (an error reply or a transport error, which
+// fail only that command), or the values.
+type decoded struct {
+	err     error
+	members []int64 // kindMembers
+	flag    bool    // kindSetExists and kindKey: the key exists
+}
+
+// reply is what the store answered to one step: the message, and the error of the command (an error reply or a
+// transport error).
+type reply struct {
+	err error
+	msg valkey.ValkeyMessage
+}
+
 // newResult starts the reading of the replies of one call.
 func newResult(ctx, callCtx context.Context, closed bool) result {
 	callerDl, hasCaller := ctx.Deadline()
@@ -102,21 +117,6 @@ func (r *result) fail(n int, class Class) {
 	if r.class == ClassNone || class < r.class {
 		r.class = class
 	}
-}
-
-// decoded is the reply of one step, read once: the error of the command (an error reply or a transport error, which
-// fail only that command), or the values.
-type decoded struct {
-	err     error
-	members []int64 // kindMembers
-	flag    bool    // kindSetExists and kindKey: the key exists
-}
-
-// reply is what the store answered to one step: the message, and the error of the command (an error reply or a
-// transport error).
-type reply struct {
-	err error
-	msg valkey.ValkeyMessage
 }
 
 // replyOf reads the result of one command.

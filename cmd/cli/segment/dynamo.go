@@ -20,6 +20,12 @@ import (
 // dynamoConnectionName names the connection in the factory: the command has one.
 const dynamoConnectionName = "segments"
 
+// dynamoPlain keeps the fingerprint of a source in the item of the segment that the table reserves for it.
+type dynamoPlain struct {
+	api   dynamodbstore.API
+	table string
+}
+
 // dynamoBackend connects to a dynamodb connection of the bootstrap file. The client is the one that the connection
 // factory of the relay builds for the connection (region, endpoint, credentials, timeouts, retry, request limit and
 // client spans), and the SDK adapter takes it as the caller's.
@@ -59,12 +65,6 @@ func NewDynamoBackend(client dynamodbstore.API, table string) (*Backend, error) 
 	}
 
 	return &Backend{Plain: &dynamoPlain{api: client, table: table}, Segments: seg}, nil
-}
-
-// dynamoPlain keeps the fingerprint of a source in the item of the segment that the table reserves for it.
-type dynamoPlain struct {
-	api   dynamodbstore.API
-	table string
 }
 
 func fingerprintKey(segment string) map[string]types.AttributeValue {

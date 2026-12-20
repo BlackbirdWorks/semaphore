@@ -31,6 +31,26 @@ type chunk struct {
 	records []exporter.ExportableEvent
 }
 
+// setOutcome is what the transactions of one flag set did in one send.
+type setOutcome struct {
+	err     error
+	settled []exporter.ExportableEvent
+	retry   bool
+}
+
+// sender sends the transactions of one flag set.
+type sender struct {
+	eng    *Engine
+	cfg    *Config
+	client Client
+	state  *flushState
+	now    time.Time
+	keys   layout.Layout
+	name   string
+	out    setOutcome
+	use    bool
+}
+
 // chunksOf cuts the records of a flag set into transactions by the position of the flag key in the sorted list of keys
 // (500 keys each), so the same records always make the same chunks. A set that fits one transaction is sent as it is.
 // The set of each chunk is cut from the folded set: the records are not folded again.
@@ -76,26 +96,6 @@ func chunksOf(set *usagefold.Set, records []exporter.ExportableEvent) []chunk {
 	}
 
 	return out
-}
-
-// setOutcome is what the transactions of one flag set did in one send.
-type setOutcome struct {
-	err     error
-	settled []exporter.ExportableEvent
-	retry   bool
-}
-
-// sender sends the transactions of one flag set.
-type sender struct {
-	eng    *Engine
-	cfg    *Config
-	client Client
-	state  *flushState
-	now    time.Time
-	keys   layout.Layout
-	name   string
-	out    setOutcome
-	use    bool
 }
 
 func (e *Engine) transmit(

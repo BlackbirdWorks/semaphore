@@ -34,17 +34,27 @@ const (
 	offsetSeconds = 5*3600 + 1800
 )
 
-// base is a UTC midnight far from any real clock; the contract only uses instants around it.
-func base() time.Time { return time.Date(2099, 6, 15, 0, 0, 0, 0, time.UTC) }
-
 // DefaultMaxKeyBytes is the longest flag key that a store must hold unless [Config] says less: the flag-file bound.
 const DefaultMaxKeyBytes = 1024
+
+// Sizes of the many-ties row: ties far larger than a page.
+const (
+	manyTies          = 5000
+	manyTiesLimit     = 100
+	pagesBeforeWrites = 5
+	tooLongCursor     = 4096 // far above store.MaxCursorLen
+	earlyTie          = 200
+	lateTie           = 3000
+)
 
 // Config tells the contract what a store can hold.
 type Config struct {
 	// MaxKeyBytes is the longest flag key the store holds; zero means [DefaultMaxKeyBytes].
 	MaxKeyBytes int
 }
+
+// base is a UTC midnight far from any real clock; the contract only uses instants around it.
+func base() time.Time { return time.Date(2099, 6, 15, 0, 0, 0, 0, time.UTC) }
 
 // RunStoreContract runs the behaviour every [usage.Store] must have. newStore returns a fresh, empty store and a
 // seeder that writes to it the way the writer does (see [Seeder]). Every case runs in parallel on its own store.
@@ -318,16 +328,6 @@ func contractScanTies(t *testing.T, store usage.Store, seed Seeder) {
 
 	assert.Equal(t, want, got)
 }
-
-// Sizes of the many-ties row: ties far larger than a page.
-const (
-	manyTies          = 5000
-	manyTiesLimit     = 100
-	pagesBeforeWrites = 5
-	tooLongCursor     = 4096 // far above store.MaxCursorLen
-	earlyTie          = 200
-	lateTie           = 3000
-)
 
 // contractScanManyTies: 5,000 flags share one second (a whole flag set first used in one flush), pages of 100, and
 // writes between the pages. Every flag that stays stale and sorts after the cursor comes back exactly once, in order.

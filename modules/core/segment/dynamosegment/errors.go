@@ -12,6 +12,13 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentcall"
 )
 
+// daxUnknownCode is the code that the DAX client of the library gives to an error it cannot name: a connection that the
+// cluster closed comes back as "unknown error: EOF" with this code, and the cause is flattened to text, so the code is
+// the only signal that is left. The library also gives the code to a server reply whose code it does not map and to a
+// decode error, so the class (unavailable, cause network) is a decision by the code only: anything the DAX client
+// reports without a known code counts as an unavailable cluster, and the DAX client tries such a read again.
+const daxUnknownCode = "Unknown"
+
 var (
 	// ErrCanceled is wrapped by a LookupError of ClassCanceled: the caller left. It matches [context.Canceled].
 	ErrCanceled = newContextError("dynamodb segment: context ended", context.Canceled)
@@ -64,6 +71,25 @@ type LookupError struct {
 	Total int
 }
 
+// contextError is the sentinel of a context that ended: it matches the context error it stands for.
+type contextError struct {
+	cause error
+	text  string
+}
+
+// unreachableError is the error of a read through the DAX client that came back with [daxUnknownCode]: no answer of
+// the cluster, as for a connection that was closed. It wraps the error of the library.
+type unreachableError struct {
+	error
+}
+
+// daxReads is the DAX client of the provider: it marks the reads that failed with [daxUnknownCode]. Only the errors
+// of this client are marked: a reply of the table that carries the same
+// code stays a reply.
+type daxReads struct {
+	Client
+}
+
 // Error implements error.
 func (e *LookupError) Error() string {
 	return fmt.Sprintf("dynamodb segment: %s: %d of %d lookups failed", e.Class, e.Failed, e.Total)
@@ -94,12 +120,6 @@ func sentinelOf(class Class, callerDeadline bool) error {
 	return nil
 }
 
-// contextError is the sentinel of a context that ended: it matches the context error it stands for.
-type contextError struct {
-	cause error
-	text  string
-}
-
 func newContextError(text string, cause error) *contextError {
 	return &contextError{text: text, cause: cause}
 }
@@ -121,28 +141,8 @@ func throttled(code string) bool {
 	return false
 }
 
-// daxUnknownCode is the code that the DAX client of the library gives to an error it cannot name: a connection that the
-// cluster closed comes back as "unknown error: EOF" with this code, and the cause is flattened to text, so the code is
-// the only signal that is left. The library also gives the code to a server reply whose code it does not map and to a
-// decode error, so the class (unavailable, cause network) is a decision by the code only: anything the DAX client
-// reports without a known code counts as an unavailable cluster, and the DAX client tries such a read again.
-const daxUnknownCode = "Unknown"
-
-// unreachableError is the error of a read through the DAX client that came back with [daxUnknownCode]: no answer of
-// the cluster, as for a connection that was closed. It wraps the error of the library.
-type unreachableError struct {
-	error
-}
-
 // Unwrap returns the error of the library.
 func (e *unreachableError) Unwrap() error { return e.error }
-
-// daxReads is the DAX client of the provider: it marks the reads that failed with [daxUnknownCode]. Only the errors
-// of this client are marked: a reply of the table that carries the same
-// code stays a reply.
-type daxReads struct {
-	Client
-}
 
 // BatchGetItem implements [Client].
 func (d daxReads) BatchGetItem(

@@ -22,6 +22,20 @@ type stepExporter struct {
 	mu      sync.Mutex
 }
 
+// fakeClock is an injected clock whose timers fire when the test moves it; it counts the timers that are live.
+type fakeClock struct {
+	pending map[int]fakeTimer
+	armed   chan time.Duration
+	at      time.Time
+	mu      sync.Mutex
+	next    int
+}
+
+type fakeTimer struct {
+	due time.Time
+	ch  chan time.Time
+}
+
 func (*stepExporter) IsBulk() bool { return true }
 
 func (s *stepExporter) Export(ctx context.Context, batch []exporter.ExportableEvent) error {
@@ -51,20 +65,6 @@ func (s *stepExporter) seen() []string {
 	defer s.mu.Unlock()
 
 	return slices.Clone(s.keys)
-}
-
-// fakeClock is an injected clock whose timers fire when the test moves it; it counts the timers that are live.
-type fakeClock struct {
-	pending map[int]fakeTimer
-	armed   chan time.Duration
-	at      time.Time
-	mu      sync.Mutex
-	next    int
-}
-
-type fakeTimer struct {
-	due time.Time
-	ch  chan time.Time
 }
 
 func (c *fakeClock) now() time.Time {

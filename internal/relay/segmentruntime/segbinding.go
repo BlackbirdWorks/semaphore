@@ -25,8 +25,37 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
+// The cadence of the check of a cache (DAX), which keeps its state true when no lookup does: while the state is not
+// ok, the first check is at once, then after acceleratorRetry, doubling up to acceleratorIdle (the doubling starts
+// again when the state is ok); while it is ok, one check for each acceleratorIdle, and none when a lookup went through
+// the cache in that time.
+const (
+	acceleratorRetry = 5 * time.Second
+	acceleratorIdle  = time.Minute
+	acceleratorGrow  = 2
+)
+
+// firstPollSpread bounds the jitter of the first poll of a binding, and the pause before a holder that never loaded is
+// read again.
+const firstPollSpread = time.Second
+
+// overdueAfter is how many intervals a held set may go without a refresh that worked before it answers STALE.
+const overdueAfter = 3
+
+// The spans of the background work of a binding: the check of the version keys, and the refresh of the snapshot sets.
+// The requests to the store that they make are their children, so none is an orphan.
+const (
+	versionOperation     = "version check"
+	probeOperation       = "store check"
+	acceleratorOperation = "accelerator check"
+	snapshotOperation    = "snapshot refresh"
+	holdOperation        = "hold refresh"
+)
+
 // ErrNoSnapshotSource is the reason of a snapshot definition on a connection that cannot read the members of a set.
 var ErrNoSnapshotSource = errors.New("the connection cannot read the members of a segment: use mode: lookup")
+
+var errAcceleratorFailing = errors.New("the accelerator check failed")
 
 // bindKey is what one binding serves: the definitions of one segments object on one connection, the name of the
 // connection. It is all that separates two bindings of one object: the missing key of a segment is a property of the
@@ -109,6 +138,48 @@ type carriedLookup struct {
 	res *resolver.Resolver
 }
 
+type bound struct {
+	b   *segBinding
+	err error
+}
+
+// buildCarry is what a binding takes over from the previous generation of its object.
+type buildCarry struct {
+	holders map[string]carriedHolder
+	lookup  carriedLookup
+	// missing is what a missing key means for each snapshot segment.
+	missing map[string]segment.MissingKey
+}
+
+// passError is a failure of a pass with the span context of the pass step that failed: the loop logs the failure
+// after the pass has ended its span, and gives the line the IDs of that span (the handler of the service logger reads
+// them from the context). The text is the one of the failure.
+type passError struct {
+	err  error
+	span trace.SpanContext
+}
+
+// holderError is the failure of the refresh of one holder: the class says whether the store failed or answered with
+// an error about this set.
+type holderError struct {
+	err   error
+	name  string
+	class snapshot.Class
+}
+
+// pollEnv is what a poll needs of the loop: the time of the loop, read when an operation ends, and a call before each
+// operation that tells the pass is alive.
+type pollEnv struct {
+	now      func() time.Time
+	progress func()
+}
+
+// failureNote remembers the last failure of one step of a binding, so that a failure that repeats is reported once
+// and not at every pass. It compares the text of the two attempts, not their types: a store builds a new error value
+// for each attempt, so the values are never equal, and the text is the one thing that two attempts of the same failure
+// share. It is the single place that compares it, and it never decides a class.
+type failureNote struct{ text string }
+
 // defIdentity is what a binding needs to serve a definition the same way: everything of the definition except its name
 // and its failure policy (the catalog applies that one). The definition is compared as it is written, with the
 // omitted mode, missing key and layout read as their defaults: a lookup segment whose definition changed in any field
@@ -180,11 +251,6 @@ func carryOf(prev *Cache, snapshots map[string]string, keys map[bindKey]struct{}
 	}
 
 	return out
-}
-
-type bound struct {
-	b   *segBinding
-	err error
 }
 
 // NewCache groups the definitions of a document that the relay can serve. It binds nothing.
@@ -485,14 +551,6 @@ func (b *segBinding) arm(segs map[string]resolver.SegmentOptions, binding *Bindi
 	}
 }
 
-// buildCarry is what a binding takes over from the previous generation of its object.
-type buildCarry struct {
-	holders map[string]carriedHolder
-	lookup  carriedLookup
-	// missing is what a missing key means for each snapshot segment.
-	missing map[string]segment.MissingKey
-}
-
 func (b *segBinding) build(
 	env *Env, binding *Binding, key bindKey, segs map[string]resolver.SegmentOptions, values map[string]string,
 	take *buildCarry,
@@ -665,16 +723,6 @@ func (b *segBinding) holdsSets() bool { return b.res != nil && len(b.holds) > 0 
 // needsProbe reports whether the provider has an Init that has not worked yet.
 func (b *segBinding) needsProbe() bool { return b.initer != nil && !b.probed.Load() }
 
-// The cadence of the check of a cache (DAX), which keeps its state true when no lookup does: while the state is not
-// ok, the first check is at once, then after acceleratorRetry, doubling up to acceleratorIdle (the doubling starts
-// again when the state is ok); while it is ok, one check for each acceleratorIdle, and none when a lookup went through
-// the cache in that time.
-const (
-	acceleratorRetry = 5 * time.Second
-	acceleratorIdle  = time.Minute
-	acceleratorGrow  = 2
-)
-
 // checkAccelerator checks the cache when it is due, under a root span of its own (an error status when the check
 // finds the cache failing). The pass runs it after the refresh of every binding of the connection and after the
 // connection is free for the next pass, so that a cache that does not answer delays neither; the check is bound by the
@@ -736,8 +784,6 @@ func (b *segBinding) checkAccelerator(ctx context.Context, now time.Time, env *p
 	return true
 }
 
-var errAcceleratorFailing = errors.New("the accelerator check failed")
-
 // probe calls Init of the provider, off the request path and under a span of its own. A provider that checks its
 // permissions there (the Valkey one: MULTI and EXEC) turns a missing one into a warning, or into this failure when
 // the connection asks for it. It is tried again at each poll until it works.
@@ -782,10 +828,6 @@ func (b *segBinding) loaded() bool {
 	return true
 }
 
-// firstPollSpread bounds the jitter of the first poll of a binding, and the pause before a holder that never loaded is
-// read again.
-const firstPollSpread = time.Second
-
 // due reports whether the binding is polled at now, and schedules its next poll. The first poll of a binding is spread
 // by jitter so that the bindings of a process do not read the stores in the same tick.
 func (b *segBinding) due(now time.Time, jitter func(time.Duration) time.Duration) bool {
@@ -806,15 +848,8 @@ func (b *segBinding) due(now time.Time, jitter func(time.Duration) time.Duration
 	return now.UnixNano() >= b.next.Load()
 }
 
-// passError is a failure of a pass with the span context of the pass step that failed: the loop logs the failure
-// after the pass has ended its span, and gives the line the IDs of that span (the handler of the service logger reads
-// them from the context). The text is the one of the failure.
-type passError struct {
-	err  error
-	span trace.SpanContext
-}
-
 func (e *passError) Error() string { return e.err.Error() }
+
 func (e *passError) Unwrap() error { return e.err }
 
 // logContext is ctx with the span of the pass that the failure came from, ctx itself for a failure that has none.
@@ -835,26 +870,9 @@ func withoutPass(err error) error {
 	return err
 }
 
-// holderError is the failure of the refresh of one holder: the class says whether the store failed or answered with
-// an error about this set.
-type holderError struct {
-	err   error
-	name  string
-	class snapshot.Class
-}
-
 func (f *holderError) Error() string { return f.err.Error() }
+
 func (f *holderError) Unwrap() error { return f.err }
-
-// overdueAfter is how many intervals a held set may go without a refresh that worked before it answers STALE.
-const overdueAfter = 3
-
-// pollEnv is what a poll needs of the loop: the time of the loop, read when an operation ends, and a call before each
-// operation that tells the pass is alive.
-type pollEnv struct {
-	now      func() time.Time
-	progress func()
-}
 
 func (e *pollEnv) alive() {
 	if e.progress != nil {
@@ -1013,16 +1031,6 @@ func (b *segBinding) nextWake(now time.Time) int64 {
 
 	return next
 }
-
-// The spans of the background work of a binding: the check of the version keys, and the refresh of the snapshot sets.
-// The requests to the store that they make are their children, so none is an orphan.
-const (
-	versionOperation     = "version check"
-	probeOperation       = "store check"
-	acceleratorOperation = "accelerator check"
-	snapshotOperation    = "snapshot refresh"
-	holdOperation        = "hold refresh"
-)
 
 // endSpan ends a span of the binding: it names the connection (a name of the bootstrap file) and, for a failure, sets
 // the error status with a description that is no text of the error.
@@ -1228,12 +1236,6 @@ func connectionFailing(bindings []*segBinding) bool {
 
 	return total > 0 && failing == total
 }
-
-// failureNote remembers the last failure of one step of a binding, so that a failure that repeats is reported once
-// and not at every pass. It compares the text of the two attempts, not their types: a store builds a new error value
-// for each attempt, so the values are never equal, and the text is the one thing that two attempts of the same failure
-// share. It is the single place that compares it, and it never decides a class.
-type failureNote struct{ text string }
 
 // repeats tells whether err has the text of the failure noted last; if not, it notes err.
 func (n *failureNote) repeats(err error) bool {

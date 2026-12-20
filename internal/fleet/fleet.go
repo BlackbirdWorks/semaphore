@@ -28,6 +28,33 @@ const (
 	Reload = 2
 )
 
+// The names of the sizes.
+const (
+	NameSmall = "small"
+	NameFull  = "full"
+)
+
+// The dimensions of the two sizes.
+const (
+	smallSets      = 6
+	smallFlags     = 26
+	fullSets       = 300
+	fullFlags      = 100
+	contextsPerSet = 8
+)
+
+// maxSets bounds the number of flag sets (the names have four digits).
+const maxSets = 9999
+
+// The lengths of the parts of a key.
+const (
+	uuidA    = 8
+	uuidB    = 4
+	uuidC    = 3
+	uuidD    = 12
+	tokenLen = 16
+)
+
 // ErrUnknownSize is returned for a size name that is neither small nor full.
 var ErrUnknownSize = errors.New("unknown fleet size")
 
@@ -44,43 +71,6 @@ type Size struct {
 	FlagsPerSet int
 	// Contexts is the number of evaluation contexts of each flag set.
 	Contexts int
-}
-
-// SizeSmall is the size of the pull request run.
-func SizeSmall() Size {
-	return Size{Name: NameSmall, FlagSets: smallSets, FlagsPerSet: smallFlags, Contexts: contextsPerSet}
-}
-
-// SizeFull is the size of the scheduled run: hundreds of flag sets, tens of thousands of flags.
-func SizeFull() Size {
-	return Size{Name: NameFull, FlagSets: fullSets, FlagsPerSet: fullFlags, Contexts: contextsPerSet}
-}
-
-// The names of the sizes.
-const (
-	NameSmall = "small"
-	NameFull  = "full"
-)
-
-// The dimensions of the two sizes.
-const (
-	smallSets      = 6
-	smallFlags     = 26
-	fullSets       = 300
-	fullFlags      = 100
-	contextsPerSet = 8
-)
-
-// SizeNamed returns the size with the given name.
-func SizeNamed(name string) (Size, error) {
-	switch name {
-	case NameSmall:
-		return SizeSmall(), nil
-	case NameFull:
-		return SizeFull(), nil
-	default:
-		return Size{}, fmt.Errorf("%w: %q (want small or full)", ErrUnknownSize, name)
-	}
 }
 
 // Config is the input of [New].
@@ -117,8 +107,27 @@ type Set struct {
 	track    bool
 }
 
-// maxSets bounds the number of flag sets (the names have four digits).
-const maxSets = 9999
+// SizeSmall is the size of the pull request run.
+func SizeSmall() Size {
+	return Size{Name: NameSmall, FlagSets: smallSets, FlagsPerSet: smallFlags, Contexts: contextsPerSet}
+}
+
+// SizeFull is the size of the scheduled run: hundreds of flag sets, tens of thousands of flags.
+func SizeFull() Size {
+	return Size{Name: NameFull, FlagSets: fullSets, FlagsPerSet: fullFlags, Contexts: contextsPerSet}
+}
+
+// SizeNamed returns the size with the given name.
+func SizeNamed(name string) (Size, error) {
+	switch name {
+	case NameSmall:
+		return SizeSmall(), nil
+	case NameFull:
+		return SizeFull(), nil
+	default:
+		return Size{}, fmt.Errorf("%w: %q (want small or full)", ErrUnknownSize, name)
+	}
+}
 
 // New generates the fleet of cfg.
 func New(cfg *Config) (*Fleet, error) {
@@ -180,15 +189,6 @@ func pad(n int) string {
 
 	return s
 }
-
-// The lengths of the parts of a key.
-const (
-	uuidA    = 8
-	uuidB    = 4
-	uuidC    = 3
-	uuidD    = 12
-	tokenLen = 16
-)
 
 // apiKey is a plain string key. The first set uses the shape of a UUID, the others a prefixed token; none is the
 // hashed entry form.

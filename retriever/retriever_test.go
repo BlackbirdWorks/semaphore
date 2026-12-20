@@ -13,6 +13,11 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/mock/mockretriever"
 )
 
+const (
+	simpleName   = "simple"
+	standardName = "standard"
+)
+
 func TestMixTypesOfRetrievers(t *testing.T) {
 	t.Parallel()
 
@@ -42,8 +47,3 @@ func TestMixTypesOfRetrievers(t *testing.T) {
 	assert.True(t, intRetrieverFlagset.RetrieveCalled)
 	assert.True(t, intRetrieverFlagset.ShutdownCalled)
 }
-
-const (
-	simpleName   = "simple"
-	standardName = "standard"
-)

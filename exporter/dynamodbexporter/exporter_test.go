@@ -24,13 +24,16 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
+// hostile is the text of an answer of the service that quotes things that must never reach an error or a log.
+const hostile = "arn:aws:dynamodb:eu-west-1:123456789012:table/secret-table at https://10.9.8.7:8000 key secret-flag"
+
+// flushBound is the timeout of a flush that is meant to end by its deadline.
+const flushBound = 50 * time.Millisecond
+
 //go:embed testdata/fixtures
 var fixturesFS embed.FS
 
 var errRefused = errors.New("dial tcp 10.9.8.7:8000: connect: refused secret-host")
-
-// hostile is the text of an answer of the service that quotes things that must never reach an error or a log.
-const hostile = "arn:aws:dynamodb:eu-west-1:123456789012:table/secret-table at https://10.9.8.7:8000 key secret-flag"
 
 // api is an answer of the service with that code and a hostile message.
 func api(code string) error {
@@ -413,9 +416,6 @@ func TestExporter_Export_MissingTable(t *testing.T) {
 		assert.NotContains(t, entry.Message+fmt.Sprint(entry.ContextMap()), "secret")
 	}
 }
-
-// flushBound is the timeout of a flush that is meant to end by its deadline.
-const flushBound = 50 * time.Millisecond
 
 func TestExporter_Export_Context(t *testing.T) {
 	t.Parallel()

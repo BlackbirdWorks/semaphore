@@ -16,6 +16,11 @@ import (
 
 var errFaultArranged = errors.New("the fault arranged by the suite")
 
+var (
+	_ objectstore.ObjectStore = (*faultyFake)(nil)
+	_ storetest.Backend       = (*faultyFake)(nil)
+)
+
 // faultyFake is the in-memory fake with the faults of the conformance suite in front of it.
 type faultyFake struct {
 	*fakeStore
@@ -24,11 +29,6 @@ type faultyFake struct {
 	hangs  map[string]*storetest.Hang
 	mu     sync.Mutex
 }
-
-var (
-	_ objectstore.ObjectStore = (*faultyFake)(nil)
-	_ storetest.Backend       = (*faultyFake)(nil)
-)
 
 func (f *faultyFake) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
 	if req.VersionID != "" {

@@ -39,6 +39,14 @@ const (
 // FlagNotFoundLabelValue is the value of the flag_name label used for the evaluation of flags that do not exist.
 const FlagNotFoundLabelValue = "FLAG_NOT_FOUND"
 
+const (
+	// SubSystem is the name of the prefix we are using for all the metrics.
+	SubSystem = "semaphore"
+	// LegacySubSystem is the prefix GO Feature Flag used for the same metrics. The series are only
+	// exposed under it when the configuration asks for it (exposeLegacyMetrics), see Metrics.Gatherer.
+	LegacySubSystem = "gofeatureflag"
+)
+
 // MetricsOpts holds the options used to create the metrics.
 type MetricsOpts struct {
 	// Version is the version that semaphore_build_info reports (the one of the binary, set at build
@@ -47,14 +55,6 @@ type MetricsOpts struct {
 	// enables per-flag metrics for bulk evaluation endpoints
 	EnableBulkMetricFlagNames bool
 }
-
-const (
-	// SubSystem is the name of the prefix we are using for all the metrics.
-	SubSystem = "semaphore"
-	// LegacySubSystem is the prefix GO Feature Flag used for the same metrics. The series are only
-	// exposed under it when the configuration asks for it (exposeLegacyMetrics), see Metrics.Gatherer.
-	LegacySubSystem = "gofeatureflag"
-)
 
 // Metrics is a struct containing all custom prometheus metrics.
 type Metrics struct {
@@ -110,6 +110,14 @@ type metricCounterVecs struct {
 	validateFlagsCounterVec *prometheus.CounterVec
 	tlsCertExpiry           *prometheus.GaugeVec
 	httpPanics              *prometheus.CounterVec
+}
+
+// MetricsGatherer gathers the source once and, when exposeLegacy is enabled, serves its families with, next to
+// each family of the SubSystem, a copy named with the LegacySubSystem prefix. Both names carry the values of the
+// same collection.
+type MetricsGatherer struct {
+	source       prometheus.Gatherer
+	exposeLegacy bool
 }
 
 func newMetricCounters() metricCounters {
@@ -535,14 +543,6 @@ func (m *Metrics) Gatherer(exposeLegacy bool) MetricsGatherer {
 		source:       m.Registry,
 		exposeLegacy: exposeLegacy,
 	}
-}
-
-// MetricsGatherer gathers the source once and, when exposeLegacy is enabled, serves its families with, next to
-// each family of the SubSystem, a copy named with the LegacySubSystem prefix. Both names carry the values of the
-// same collection.
-type MetricsGatherer struct {
-	source       prometheus.Gatherer
-	exposeLegacy bool
 }
 
 // Gather returns the metric families from the source, adding LegacySubSystem copies when exposeLegacy is enabled.

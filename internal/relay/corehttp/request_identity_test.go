@@ -34,6 +34,19 @@ const (
 	pathSingleBool    = "/ofrep/v1/evaluate/flags/bool-flag"
 )
 
+const (
+	// modePanic makes the collection of an event panic.
+	modePanic identityMode = iota + 1
+	// modeRefreshError makes a refresh of the sources fail.
+	modeRefreshError
+)
+
+const collectedEvent = `{"events":[{"kind":"feature","contextKind":"user","userKey":"u","creationDate":1680246000,` +
+	`"key":"bool-flag","variation":"enabled","value":true,"default":false,"version":"1","source":"SERVER"}]}`
+
+// errIdentityRefresh is the error of a refresh in modeRefreshError.
+var errIdentityRefresh = errors.New("the store is down")
+
 // identityRequest is one request of the identity run.
 type identityRequest struct {
 	// headers are sent with the request.
@@ -50,16 +63,6 @@ type identityRequest struct {
 
 // identityMode is the failure that the source of the identity run makes on purpose.
 type identityMode int
-
-const (
-	// modePanic makes the collection of an event panic.
-	modePanic identityMode = iota + 1
-	// modeRefreshError makes a refresh of the sources fail.
-	modeRefreshError
-)
-
-// errIdentityRefresh is the error of a refresh in modeRefreshError.
-var errIdentityRefresh = errors.New("the store is down")
 
 // identitySource is the source of the core with the failures of the identity run: it is used from the test goroutine
 // only (the requests are served on it), so the mode needs no lock.
@@ -91,9 +94,6 @@ func (s *identitySource) Refresh(ctx context.Context) (relaycore.RefreshResult, 
 
 	return result, nil
 }
-
-const collectedEvent = `{"events":[{"kind":"feature","contextKind":"user","userKey":"u","creationDate":1680246000,` +
-	`"key":"bool-flag","variation":"enabled","value":true,"default":false,"version":"1","source":"SERVER"}]}`
 
 func identityRequests(tag string) []identityRequest {
 	key := map[string]string{identityKeyName: tenantKey}

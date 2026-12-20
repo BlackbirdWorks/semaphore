@@ -17,6 +17,17 @@ const unixSocketRenameName = "s"
 // alone: the relay never removes a regular file or a directory.
 var ErrNotASocket = errors.New("the path exists and is not a socket")
 
+var errNotUnixListener = errors.New("the listener is not a unix listener")
+
+// socketListener removes the socket file when it is closed.
+type socketListener struct {
+	*net.UnixListener
+
+	// placed is the file this listener put at path: Close removes only that file.
+	placed os.FileInfo
+	path   string
+}
+
 // ListenUnix binds a unix socket at path with the permission bits mode and returns its listener.
 //
 // A stale socket at path (a socket file left by a process that did not clean up) is removed first. Anything else at
@@ -77,8 +88,6 @@ func ListenUnix(ctx context.Context, path string, mode fs.FileMode) (net.Listene
 	return &socketListener{UnixListener: unixListener, path: path, placed: placed}, nil
 }
 
-var errNotUnixListener = errors.New("the listener is not a unix listener")
-
 // removeStaleSocket removes the socket at path. It reports ErrNotASocket for any other file type.
 func removeStaleSocket(path string) error {
 	info, err := os.Lstat(path)
@@ -98,15 +107,6 @@ func removeStaleSocket(path string) error {
 	}
 
 	return nil
-}
-
-// socketListener removes the socket file when it is closed.
-type socketListener struct {
-	*net.UnixListener
-
-	// placed is the file this listener put at path: Close removes only that file.
-	placed os.FileInfo
-	path   string
 }
 
 // Close closes the listener and removes the socket file, when it is still the socket this listener created: a socket

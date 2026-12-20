@@ -12,6 +12,43 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/storename"
 )
 
+// maxUsageTablePrefix is the longest tableName of a postgresql usage exporter: the longer suffix, _buckets, must fit in
+// a PostgreSQL name.
+const maxUsageTablePrefix = storename.MaxPostgresIdentifier - len("_buckets")
+
+// maxUsageCollectionPrefix is the longest keyPrefix of a mongodb usage exporter: the longer suffix, _buckets, and the
+// longest database name must make a namespace that MongoDB accepts.
+const maxUsageCollectionPrefix = storename.MaxMongoNamespace - storename.MaxMongoDatabase - 1 - len("_buckets")
+
+// The paths of the settings of the event accelerator.
+const (
+	pathAccelerator   = "flagSets.eventAccelerator"
+	pathAccelInterval = pathAccelerator + ".minInterval"
+)
+
+// The keys of the retry of an exporter that the schema names.
+const (
+	keyInitialBackoff = "initialBackoff"
+	keyMaxBackoff     = "maxBackoff"
+)
+
+// keyOnlyTypes names the connection types that cannot be listed: the text of the two refusals below.
+const keyOnlyTypes = "http, github, gitlab, bitbucket, kubernetesConfigMap, mongodb, postgresql or dynamodb"
+
+// errKeyKind is why a connection that lists takes no key.
+const errKeyKind = "connection %q is not of type " + keyOnlyTypes + ": use prefix"
+
+// errHTTPPrefix is why a connection that cannot be listed (see keyOnlyTypes) takes no prefix.
+const errHTTPPrefix = "connection %q is of type " + keyOnlyTypes + ": it cannot be listed, so name the file with key"
+
+// maxRedisKeyBytes is the longest key or prefix that the redis store reads (storekit.MaxCloudKeyBytes).
+const maxRedisKeyBytes = 1024
+
+type exporterSpec struct {
+	connType string
+	allowed  []string
+}
+
 // commonExporterKeys returns the keys that are valid for every exporter kind.
 func commonExporterKeys() []string {
 	return []string{
@@ -26,11 +63,6 @@ func commonExporterKeys() []string {
 		"drainTimeout",
 		"retry",
 	}
-}
-
-type exporterSpec struct {
-	connType string
-	allowed  []string
 }
 
 // exporterKind returns the keys of an exporter kind and the connection type it needs.
@@ -104,10 +136,6 @@ func tableUsageSpec(connType string) exporterSpec {
 		"dailyBuckets",
 	}}
 }
-
-// maxUsageTablePrefix is the longest tableName of a postgresql usage exporter: the longer suffix, _buckets, must fit in
-// a PostgreSQL name.
-const maxUsageTablePrefix = storename.MaxPostgresIdentifier - len("_buckets")
 
 // validUsageTablePrefix reports whether name is a table prefix that the postgresql usage exporter accepts.
 func validUsageTablePrefix(name string) bool {
@@ -339,10 +367,6 @@ func (v *validator) databaseExporter(path string, exp *Exporter) {
 	}
 }
 
-// maxUsageCollectionPrefix is the longest keyPrefix of a mongodb usage exporter: the longer suffix, _buckets, and the
-// longest database name must make a namespace that MongoDB accepts.
-const maxUsageCollectionPrefix = storename.MaxMongoNamespace - storename.MaxMongoDatabase - 1 - len("_buckets")
-
 // mongoExporter checks the keys of a mongodb exporter: eventType, then the database and the prefix of the collection
 // names (a prefix of letters, digits and underscores), then the buckets.
 func (v *validator) mongoExporter(path string, exp *Exporter) {
@@ -440,12 +464,6 @@ func (v *validator) flagSetsSection() {
 	v.eventAccelerator(sets.Sources, sets.EventAccelerator)
 }
 
-// The paths of the settings of the event accelerator.
-const (
-	pathAccelerator   = "flagSets.eventAccelerator"
-	pathAccelInterval = pathAccelerator + ".minInterval"
-)
-
 // eventAccelerator checks the notification of a change: it needs an S3 source (S3 sends the events) and an sqs
 // connection that sets the queue.
 func (v *validator) eventAccelerator(sources []FlagSetSource, accel *EventAccelerator) {
@@ -502,12 +520,6 @@ func (v *validator) pollingBounds(sets *FlagSets) {
 	}
 }
 
-// The keys of the retry of an exporter that the schema names.
-const (
-	keyInitialBackoff = "initialBackoff"
-	keyMaxBackoff     = "maxBackoff"
-)
-
 // flagSets checks the sources.
 func (v *validator) flagSets() {
 	sources := v.cfg.FlagSets.Sources
@@ -554,15 +566,6 @@ func (v *validator) flagSets() {
 	}
 }
 
-// keyOnlyTypes names the connection types that cannot be listed: the text of the two refusals below.
-const keyOnlyTypes = "http, github, gitlab, bitbucket, kubernetesConfigMap, mongodb, postgresql or dynamodb"
-
-// errKeyKind is why a connection that lists takes no key.
-const errKeyKind = "connection %q is not of type " + keyOnlyTypes + ": use prefix"
-
-// errHTTPPrefix is why a connection that cannot be listed (see keyOnlyTypes) takes no prefix.
-const errHTTPPrefix = "connection %q is of type " + keyOnlyTypes + ": it cannot be listed, so name the file with key"
-
 // sourceKey checks the key of a flag set source: an http, github, gitlab, bitbucket, kubernetesConfigMap or mongodb
 // connection must take one (none can be listed, so a prefix is refused), a redis connection may take one instead of a
 // prefix, and no other connection takes one.
@@ -605,9 +608,6 @@ func (v *validator) sourceKey(base string, src FlagSetSource, conn Connection, k
 
 	v.setFileKey(base, src.Key)
 }
-
-// maxRedisKeyBytes is the longest key or prefix that the redis store reads (storekit.MaxCloudKeyBytes).
-const maxRedisKeyBytes = 1024
 
 // redisPlace checks a key and a prefix of a redis source the way the store does, so that a source that could never
 // be read is refused at the start: no control character, at most 1024 bytes.

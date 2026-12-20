@@ -34,6 +34,12 @@ type scriptedRetriever struct {
 	next     int
 }
 
+// deletionRecorder records the keys that the notifications report as deleted.
+type deletionRecorder struct {
+	deleted []string
+	mu      sync.Mutex
+}
+
 func (r *scriptedRetriever) Retrieve(_ context.Context) ([]byte, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -42,12 +48,6 @@ func (r *scriptedRetriever) Retrieve(_ context.Context) ([]byte, error) {
 	r.next++
 
 	return []byte(r.contents[idx]), nil
-}
-
-// deletionRecorder records the keys that the notifications report as deleted.
-type deletionRecorder struct {
-	deleted []string
-	mu      sync.Mutex
 }
 
 func (n *deletionRecorder) Notify(_ context.Context, diff notifier.DiffCache) error {

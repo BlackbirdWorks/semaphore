@@ -26,6 +26,9 @@ const (
 	flagSetName = "flag-change"
 )
 
+// plainFlagSet is a flag set that keeps no hashes of its flags: only the methods of service.FlagSet are promoted.
+type plainFlagSet struct{ service.FlagSet }
+
 // writeFlagFile writes the file of the flags atomically (temporary file in the same directory, then rename), so that
 // a refresh never reads a truncated or half written file.
 func writeFlagFile(t *testing.T, path string, content []byte) {
@@ -173,9 +176,6 @@ func TestPIFlagChange_WithoutConfigChange(t *testing.T) {
 		})
 	}
 }
-
-// plainFlagSet is a flag set that keeps no hashes of its flags: only the methods of service.FlagSet are promoted.
-type plainFlagSet struct{ service.FlagSet }
 
 // The endpoint never computes the hashes itself: a flag set that keeps none fails the request.
 func TestAPIFlagChange_FlagSetWithoutHashesFails(t *testing.T) {

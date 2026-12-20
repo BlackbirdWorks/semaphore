@@ -25,11 +25,30 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
+const (
+	allFlagsRequest = "POST /v1/allflags HTTP/1.1\r\nHost: relay\r\nContent-Type: application/json\r\n" +
+		"Content-Length: %d\r\n\r\n%s"
+	allFlagsBody = `{"evaluationContext":{"key":"user-1"}}`
+	// the answer is larger than the buffers of a loopback socket (the send and the receive buffer reach 4 and 6 MiB).
+	bigAnswerBytes = 15 << 20
+	// the write timeout of the tests: the time that a reader that stops has to wait.
+	shortWriteTimeout = 300 * time.Millisecond
+	// the bound of a wait for an event that must come: only a hang reaches it.
+	waitBound = 30 * time.Second
+)
+
 // closeWatcher is a listener that tells when a connection that it accepted is closed by the server.
 type closeWatcher struct {
 	net.Listener
 
 	closed chan struct{}
+}
+
+type watchedCloseConn struct {
+	net.Conn
+
+	closed chan<- struct{}
+	once   sync.Once
 }
 
 func (l *closeWatcher) Accept() (net.Conn, error) {
@@ -39,13 +58,6 @@ func (l *closeWatcher) Accept() (net.Conn, error) {
 	}
 
 	return &watchedCloseConn{Conn: conn, closed: l.closed}, nil
-}
-
-type watchedCloseConn struct {
-	net.Conn
-
-	closed chan<- struct{}
-	once   sync.Once
 }
 
 func (c *watchedCloseConn) Close() error {
@@ -82,18 +94,6 @@ func bigFlagsConfig(t *testing.T, size int) *testConf {
 
 	return conf
 }
-
-const (
-	allFlagsRequest = "POST /v1/allflags HTTP/1.1\r\nHost: relay\r\nContent-Type: application/json\r\n" +
-		"Content-Length: %d\r\n\r\n%s"
-	allFlagsBody = `{"evaluationContext":{"key":"user-1"}}`
-	// the answer is larger than the buffers of a loopback socket (the send and the receive buffer reach 4 and 6 MiB).
-	bigAnswerBytes = 15 << 20
-	// the write timeout of the tests: the time that a reader that stops has to wait.
-	shortWriteTimeout = 300 * time.Millisecond
-	// the bound of a wait for an event that must come: only a hang reaches it.
-	waitBound = 30 * time.Second
-)
 
 func dial(t *testing.T, base string) net.Conn {
 	t.Helper()

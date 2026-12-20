@@ -7,15 +7,6 @@ import (
 	"math/bits"
 )
 
-// A tagHash is a 128-bit non cryptographic hash, two 64-bit lanes that mix every word differently. It is a content
-// fingerprint of a request, not a security feature: the tag goes back to the client that sent the inputs. The API key,
-// which is one of them, is only mixed in, the tag does not carry it, and it is no SHA family hash of a secret.
-//
-// It stays hand-written: a two-seed hash/maphash version of hashValue (one Hash per node and lane) measured about 17
-// times slower with 66 allocations where this one has none, and the hash is a per-process memo key that is never sent
-// or compared across instances.
-type tagHash struct{ lo, hi uint64 }
-
 // The kinds of value: each is mixed first, so that "1", 1, true and a list that holds them do not meet.
 const (
 	tagScheme uint64 = iota + 1
@@ -39,6 +30,20 @@ const (
 	wordBytes          = 8
 	byteBits           = 8
 )
+
+// maxHashDepth is the deepest nesting that is hashed. A context that nests deeper is not memoized (it has no hash):
+// the body of such a request is decoded by the standard decoder, whose own limit is far above what the stack of a
+// request should follow.
+const maxHashDepth = 64
+
+// A tagHash is a 128-bit non cryptographic hash, two 64-bit lanes that mix every word differently. It is a content
+// fingerprint of a request, not a security feature: the tag goes back to the client that sent the inputs. The API key,
+// which is one of them, is only mixed in, the tag does not carry it, and it is no SHA family hash of a secret.
+//
+// It stays hand-written: a two-seed hash/maphash version of hashValue (one Hash per node and lane) measured about 17
+// times slower with 66 allocations where this one has none, and the hash is a per-process memo key that is never sent
+// or compared across instances.
+type tagHash struct{ lo, hi uint64 }
 
 // A tagSeed makes the hashes of one memo its own. The mixer is public and the combination of the entries of an object
 // is a sum, so with the constants alone a caller could build two contexts of one hash (a sum of 128-bit values is a
@@ -129,11 +134,6 @@ func (h *tagHash) sub(part tagHash) {
 func (s tagSeed) hashValue(value any) (tagHash, bool) {
 	return s.hashAt(value, 0)
 }
-
-// maxHashDepth is the deepest nesting that is hashed. A context that nests deeper is not memoized (it has no hash):
-// the body of such a request is decoded by the standard decoder, whose own limit is far above what the stack of a
-// request should follow.
-const maxHashDepth = 64
 
 // hashAt is hashValue for a value at depth levels of nesting.
 func (s tagSeed) hashAt(value any, depth int) (tagHash, bool) {

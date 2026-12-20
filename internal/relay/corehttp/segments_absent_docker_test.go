@@ -15,13 +15,13 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
-// absentOnErrors returns the values of onError of a segment.
-func absentOnErrors() []string { return []string{onErrNot, onErrMember, unknownKey} }
-
 const (
 	ruleBase  = "base"
 	ruleMatch = "match"
 )
+
+// absentOnErrors returns the values of onError of a segment.
+func absentOnErrors() []string { return []string{onErrNot, onErrMember, unknownKey} }
 
 // absentName is the name of the segment of a mode (lk or sn) and an onError: segment names are lower case.
 func absentName(mode, onError string) string { return mode + "-" + strings.ToLower(onError) }

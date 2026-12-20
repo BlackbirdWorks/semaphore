@@ -12,6 +12,24 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
 
+const keyA = "key-a"
+
+const audienceSegmentName = "audience"
+
+const memberAlice = "alice"
+
+const memberBob = "bob"
+
+const segTwo = "second"
+
+const segHeader = "apiVersion: semaphore/v1\nkind: Segments\nsegments:\n"
+
+const segObject = "people"
+
+const setsName = "sets"
+
+type objs map[string]flagruntime.Object
+
 // buildAndCommit builds a content and commits it, as the engine does after the store.
 func buildAndCommit(
 	t *testing.T, b *flagruntime.Builder, c *flagruntime.Content,
@@ -49,13 +67,9 @@ func setsObj(tb testing.TB, sets ...flagspec.FlagSet) flagruntime.Object {
 
 func src(names ...string) []string { return names }
 
-const keyA = "key-a"
-
 func content(gen uint64, in objs) *flagruntime.Content {
 	return &flagruntime.Content{Generation: gen, Objects: in}
 }
-
-type objs map[string]flagruntime.Object
 
 func newService(tb testing.TB) *flagdef.Service {
 	tb.Helper()
@@ -66,21 +80,7 @@ func newService(tb testing.TB) *flagdef.Service {
 	return svc
 }
 
-const audienceSegmentName = "audience"
-
-const memberAlice = "alice"
-
-const memberBob = "bob"
-
-const segTwo = "second"
-
-const segHeader = "apiVersion: semaphore/v1\nkind: Segments\nsegments:\n"
-
-const segObject = "people"
-
 func segObj(body string) flagruntime.Object { return obj(flagruntime.KindSegments, []byte(body)) }
-
-const setsName = "sets"
 
 // viewsOf is what the relay hands to the loop: the dynamic segment views of the runtime that the holder serves now.
 func viewsOf(holder *flagruntime.Holder) func() []*segmentruntime.View {

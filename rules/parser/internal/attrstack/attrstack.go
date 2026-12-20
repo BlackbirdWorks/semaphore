@@ -1,5 +1,11 @@
 package attrstack
 
+// Inline is the number of entries that live in the struct itself.
+//
+// A path of n segments pushes n-1 entries, so a path of up to Inline+1 segments makes no allocation. A longer one
+// spills: [Stack.Reserve] makes room for the spill in one allocation.
+const Inline = 8
+
 // Stack is the visitor's attribute stack. The first Inline
 // entries live in the struct itself so that, with evalState on the
 // goroutine stack, nested paths do not allocate; deeper entries spill to
@@ -11,12 +17,6 @@ type Stack struct {
 	n      int
 	hint   int
 }
-
-// Inline is the number of entries that live in the struct itself.
-//
-// A path of n segments pushes n-1 entries, so a path of up to Inline+1 segments makes no allocation. A longer one
-// spills: [Stack.Reserve] makes room for the spill in one allocation.
-const Inline = 8
 
 // Push adds value on top of the stack.
 func (s *Stack) Push(value any) {

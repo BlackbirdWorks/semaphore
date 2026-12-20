@@ -74,6 +74,28 @@ type flagSource struct {
 	err  error
 }
 
+// staticRetriever returns the same flag file on every call.
+type staticRetriever struct {
+	content []byte
+}
+
+type variationArgs[T any] struct {
+	defaultValue  T
+	evaluationCtx ffcontext.Context
+	cacheMock     flagSource
+	flagKey       string
+	offline       bool
+	disableInit   bool
+}
+
+type variationCase[T any, R any] struct {
+	name        string
+	expectedLog string
+	want        R
+	args        variationArgs[T]
+	wantErr     bool
+}
+
 // disabledFlag is a valid flag (it has a variation and a default rule) that is switched off.
 func disabledFlag() *flagdef.InternalFlag {
 	return &flagdef.InternalFlag{
@@ -113,29 +135,7 @@ func mapRolloutFlag(query string, falsePercent, truePercent float64) *flagdef.In
 	}
 }
 
-// staticRetriever returns the same flag file on every call.
-type staticRetriever struct {
-	content []byte
-}
-
 func (r staticRetriever) Retrieve(_ context.Context) ([]byte, error) { return r.content, nil }
-
-type variationArgs[T any] struct {
-	defaultValue  T
-	evaluationCtx ffcontext.Context
-	cacheMock     flagSource
-	flagKey       string
-	offline       bool
-	disableInit   bool
-}
-
-type variationCase[T any, R any] struct {
-	name        string
-	expectedLog string
-	want        R
-	args        variationArgs[T]
-	wantErr     bool
-}
 
 // assertExpectedLog asserts that the logs exporter wrote a line containing expectedLog. The events are flushed by
 // the client's Close, which the caller has run, so the lines are in the observer already. With an empty expectedLog

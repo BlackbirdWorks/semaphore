@@ -75,12 +75,32 @@ var (
 	ErrInvalidKeyPrefix = errors.New("usage: the key prefix is not 1 to 183 characters of A-Z, a-z, 0-9 and _")
 )
 
+var _ store.Store = (*Store)(nil)
+
 // FindFunc is what the adapter needs of the driver: a function that runs a find on the named collection and returns
 // its cursor. [DatabaseFind] makes one of a database; a test passes a function that answers with
 // [mongo.NewCursorFromDocuments]. The adapter closes the cursor of every call.
 type FindFunc func(
 	ctx context.Context, collection string, filter bson.D, opts *options.FindOptionsBuilder,
 ) (*mongo.Cursor, error)
+
+type config struct {
+	now     func() time.Time
+	prefix  string
+	timeout time.Duration
+}
+
+// Option changes how [New] builds the store.
+type Option func(*config)
+
+// Store implements [store.Store] on a [FindFunc]. It is safe for concurrent use when the function is.
+type Store struct {
+	find    FindFunc
+	now     func() time.Time
+	buckets string
+	last    string
+	timeout time.Duration
+}
 
 // DatabaseFind is the [FindFunc] of a database of the driver, for [New]. A nil database gives a nil function.
 func DatabaseFind(database *mongo.Database) FindFunc {
@@ -94,15 +114,6 @@ func DatabaseFind(database *mongo.Database) FindFunc {
 		return database.Collection(collection).Find(ctx, filter, opts)
 	}
 }
-
-type config struct {
-	now     func() time.Time
-	prefix  string
-	timeout time.Duration
-}
-
-// Option changes how [New] builds the store.
-type Option func(*config)
 
 // WithKeyPrefix sets the key prefix of the exporter: the collections read are <prefix>_buckets and <prefix>_last. The
 // default is [DefaultKeyPrefix]; a prefix that makes no valid collection name is [ErrInvalidKeyPrefix] from [New].
@@ -126,17 +137,6 @@ func WithNow(now func() time.Time) Option {
 func WithReadTimeout(timeout time.Duration) Option {
 	return func(c *config) { c.timeout = max(timeout, 0) }
 }
-
-// Store implements [store.Store] on a [FindFunc]. It is safe for concurrent use when the function is.
-type Store struct {
-	find    FindFunc
-	now     func() time.Time
-	buckets string
-	last    string
-	timeout time.Duration
-}
-
-var _ store.Store = (*Store)(nil)
 
 // New returns the adapter on the find function of the caller's database, which it never closes. A nil function is
 // [ErrNilClient]; a key prefix that makes no valid collection name is [ErrInvalidKeyPrefix]; both are reported here,

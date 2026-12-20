@@ -34,6 +34,61 @@ const (
 	garbage     = "apiVersion: semaphore/v1\nkind: Segments\nsegments: [\n"
 )
 
+const editedFlagYAML = `
+edited-flag:
+  variations: {on: true, off: false}
+  metadata: {updatedBy: jane}
+  targeting:
+    - {name: members, query: 'targetingKey in segment("beta")', variation: on}
+  defaultRule: {name: default, variation: off}
+plain-edited-flag:
+  variations: {on: true, off: false}
+  metadata: {updatedBy: john}
+  defaultRule: {name: default, variation: off}
+`
+
+const docBetaThree = segHeader +
+	"  - name: beta\n    members: [alice, bob, carol]\n  - name: unused\n    members: [x]\n"
+
+const (
+	connNowhere     = "nowhere"
+	policyFlagsYAML = `
+member-flag:
+  variations: {on: true, off: false}
+  targeting:
+    - {name: audience, query: 'targetingKey in segment("lenient")', variation: on}
+  defaultRule: {name: default, variation: off}
+match-flag:
+  variations: {on: true, off: false}
+  targeting:
+    - {name: audience, query: 'targetingKey in segment("strict")', variation: on, onError: match}
+  defaultRule: {name: default, variation: off}
+negated-flag:
+  variations: {on: true, off: false}
+  targeting:
+    - {name: outside, query: 'not (targetingKey in segment("keyed"))', variation: on}
+  defaultRule: {name: default, variation: off}
+`
+	// lenient grants membership when a lookup cannot be answered, strict leaves it unknown (the rule decides).
+	policySegments = segHeader +
+		"  - name: lenient\n    connection: audiences\n    onError: member\n" +
+		"  - name: strict\n    connection: audiences\n    onError: unknown\n" +
+		"  - name: keyed\n    connection: audiences\n    onError: member\n    missingKey: unknown\n"
+)
+
+// staffName is a segment that the flags of several fixtures use and no document of them defines.
+const staffName = "staff"
+
+type spanCase struct {
+	fail           error
+	name           string
+	wantResult     string
+	wantUnanswered int64
+	wantSpans      int
+	wantStatus     codes.Code
+	traced         bool
+}
+
 func segObj(body string) flagruntime.Object { return obj(flagruntime.KindSegments, []byte(body)) }
 
 // withSegmentSources is a flag-set document of two flag sets: a lists the segments object, b does not.
@@ -297,19 +352,6 @@ func TestTheLaterSourceWinsOnADuplicateFlag(t *testing.T) {
 	}
 }
 
-const editedFlagYAML = `
-edited-flag:
-  variations: {on: true, off: false}
-  metadata: {updatedBy: jane}
-  targeting:
-    - {name: members, query: 'targetingKey in segment("beta")', variation: on}
-  defaultRule: {name: default, variation: off}
-plain-edited-flag:
-  variations: {on: true, off: false}
-  metadata: {updatedBy: john}
-  defaultRule: {name: default, variation: off}
-`
-
 // The notifiers read the editor of a flag in the change events: a new flag that uses segments is wrapped by the engine
 // (it carries the signature of its segments), and the editor is still found, as for a flag that uses none.
 func TestNotifierSeesTheEditorOfANewFlagThatUsesSegments(t *testing.T) {
@@ -380,9 +422,6 @@ func TestNotifierDescribesAnUpdateOfAFlagWhoseSegmentChanged(t *testing.T) {
 	assert.Empty(t, lines)
 	assert.Equal(t, "jane", notifier.UpdatedBy(update.After))
 }
-
-const docBetaThree = segHeader +
-	"  - name: beta\n    members: [alice, bob, carol]\n  - name: unused\n    members: [x]\n"
 
 // A segment source that is detached from a flag set, with the flag file unchanged, changes the evaluations of the
 // flags that use the segment: they are reported as updated and the hashes of /v1/flag/change change.
@@ -592,32 +631,6 @@ func TestQueuedRemovalAndRestoreOfAFlagThatUsesSegments(t *testing.T) {
 	}
 }
 
-const (
-	connNowhere     = "nowhere"
-	policyFlagsYAML = `
-member-flag:
-  variations: {on: true, off: false}
-  targeting:
-    - {name: audience, query: 'targetingKey in segment("lenient")', variation: on}
-  defaultRule: {name: default, variation: off}
-match-flag:
-  variations: {on: true, off: false}
-  targeting:
-    - {name: audience, query: 'targetingKey in segment("strict")', variation: on, onError: match}
-  defaultRule: {name: default, variation: off}
-negated-flag:
-  variations: {on: true, off: false}
-  targeting:
-    - {name: outside, query: 'not (targetingKey in segment("keyed"))', variation: on}
-  defaultRule: {name: default, variation: off}
-`
-	// lenient grants membership when a lookup cannot be answered, strict leaves it unknown (the rule decides).
-	policySegments = segHeader +
-		"  - name: lenient\n    connection: audiences\n    onError: member\n" +
-		"  - name: strict\n    connection: audiences\n    onError: unknown\n" +
-		"  - name: keyed\n    connection: audiences\n    onError: member\n    missingKey: unknown\n"
-)
-
 func policyRuntime(t *testing.T, connection string) *flagruntime.Runtime {
 	t.Helper()
 
@@ -796,16 +809,6 @@ func TestDynamicSegmentsLookupSpan(t *testing.T) {
 	}
 }
 
-type spanCase struct {
-	fail           error
-	name           string
-	wantResult     string
-	wantUnanswered int64
-	wantSpans      int
-	wantStatus     codes.Code
-	traced         bool
-}
-
 func checkSpan(t *testing.T, tt *spanCase) {
 	t.Helper()
 
@@ -905,6 +908,3 @@ func TestRuntimeDynamicSegmentNames(t *testing.T) {
 	assert.Equal(t, []string{audienceSegmentName}, built.Runtime.DynamicSegmentNames())
 	assert.Empty(t, flagruntime.NewHolder().Load().DynamicSegmentNames())
 }
-
-// staffName is a segment that the flags of several fixtures use and no document of them defines.
-const staffName = "staff"

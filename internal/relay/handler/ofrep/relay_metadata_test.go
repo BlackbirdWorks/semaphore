@@ -40,6 +40,13 @@ type metadataFlagSet struct {
 	result model.RawVarResult
 }
 
+// usageMetadataFlagSet is a metadataFlagSet that counts the answers for usage.
+type usageMetadataFlagSet struct {
+	*metadataFlagSet
+
+	usage *usageRecorder
+}
+
 func (s *metadataFlagSet) RawVariation(
 	_ context.Context, _ string, _ ffcontext.Context, _ any,
 ) (model.RawVarResult, error) {
@@ -278,13 +285,6 @@ func TestEvaluate_OwnedMetadataGetsTheKeysInPlace(t *testing.T) {
 			assert.Equal(t, tt.wantWritten, metadata[keyCacheable] != nil)
 		})
 	}
-}
-
-// usageMetadataFlagSet is a metadataFlagSet that counts the answers for usage.
-type usageMetadataFlagSet struct {
-	*metadataFlagSet
-
-	usage *usageRecorder
 }
 
 func (s *usageMetadataFlagSet) Capabilities() service.FlagSetCapabilities {

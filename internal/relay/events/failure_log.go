@@ -16,9 +16,6 @@ const (
 	failureRemindEvery = 15 * time.Minute
 )
 
-// failureKind says what the failure log of an exporter does with a failed batch.
-type failureKind int
-
 const (
 	// failureQuiet logs nothing: the failure is the one the last line told.
 	failureQuiet failureKind = iota
@@ -29,6 +26,9 @@ const (
 	// failureReminder logs a failure that goes on, the same message as the last line.
 	failureReminder
 )
+
+// failureKind says what the failure log of an exporter does with a failed batch.
+type failureKind int
 
 // failureLog throttles the lines of a failure that goes on: one line for a new class, one when the message changes
 // (at most one a minute), a reminder every fifteen minutes, and nothing else. A flush that passes ends the run.
@@ -47,6 +47,13 @@ type failureLog struct {
 type failureVerdict struct {
 	kind   failureKind
 	failed int
+}
+
+// failureEnd is the run of failures that a passing flush ended.
+type failureEnd struct {
+	since  time.Time
+	failed int
+	told   bool
 }
 
 // note records one failed batch of the given class and message, at the given time, and says whether a line is due.
@@ -82,13 +89,6 @@ func (f *failureLog) note(class ErrorClass, message string, now time.Time) failu
 	f.active, f.class, f.text, f.lineAt, f.failed = true, class, text, now, 0
 
 	return verdict
-}
-
-// failureEnd is the run of failures that a passing flush ended.
-type failureEnd struct {
-	since  time.Time
-	failed int
-	told   bool
 }
 
 // end ends the run of a failure and says whether a line had told it, how many flushes failed and since when.

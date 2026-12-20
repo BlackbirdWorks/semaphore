@@ -45,27 +45,10 @@ const (
 // ones by name. The counts in semaphore_resource_count are never capped.
 const maxNamedResources = 100
 
-// objectStates are the states of a source object, as /info reports them.
-func objectStates() []string {
-	return []string{
-		string(flagruntime.ObjectOK), string(flagruntime.ObjectStale), string(flagruntime.ObjectMissing),
-		string(flagruntime.ObjectPending), string(flagruntime.ObjectInvalid),
-	}
-}
-
 // nanosPerSecond converts a Unix time in nanoseconds to seconds.
 const nanosPerSecond = 1e9
 
-// MetricNames are the metrics this collector exports.
-func MetricNames() []string {
-	return []string{
-		metricGeneration, metricSnapshot, metricReloads, metricLastSuccess, metricAge, metricResources,
-		metricResource, metricPending, metricRejected, metricPresent, metricObjects, metricObjectAge,
-		metricSummaries, metricUnknownFields, metricEncodedBytes, metricStateWaiting,
-		metricStateIndexed, metricRefreshWaiting, metricCompiledQueries, metricParsedQueries, metricValidatedQueries,
-		metricScheduledFlags, metricQueriesCompiled, metricQueriesParsed, metricRefused,
-	}
-}
+var _ prometheus.Collector = (*ConfigCollector)(nil)
 
 // ConfigCollector exposes the status of a core: generations, reloads by outcome, staleness and the resources that
 // are not ready. Series by resource name exist only for resources that are not ready (capped), the counts by state
@@ -84,7 +67,24 @@ type ConfigCollector struct {
 	queriesCompiled, queriesParsed                                          *prometheus.Desc
 }
 
-var _ prometheus.Collector = (*ConfigCollector)(nil)
+// objectStates are the states of a source object, as /info reports them.
+func objectStates() []string {
+	return []string{
+		string(flagruntime.ObjectOK), string(flagruntime.ObjectStale), string(flagruntime.ObjectMissing),
+		string(flagruntime.ObjectPending), string(flagruntime.ObjectInvalid),
+	}
+}
+
+// MetricNames are the metrics this collector exports.
+func MetricNames() []string {
+	return []string{
+		metricGeneration, metricSnapshot, metricReloads, metricLastSuccess, metricAge, metricResources,
+		metricResource, metricPending, metricRejected, metricPresent, metricObjects, metricObjectAge,
+		metricSummaries, metricUnknownFields, metricEncodedBytes, metricStateWaiting,
+		metricStateIndexed, metricRefreshWaiting, metricCompiledQueries, metricParsedQueries, metricValidatedQueries,
+		metricScheduledFlags, metricQueriesCompiled, metricQueriesParsed, metricRefused,
+	}
+}
 
 // NewConfigCollector returns the collector of the status of src.
 func NewConfigCollector(src StatusSource) *ConfigCollector {

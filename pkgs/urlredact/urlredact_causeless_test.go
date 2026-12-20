@@ -22,12 +22,24 @@ import (
 
 const dialOp = "dial"
 
-func joined(errs ...error) error { return errors.Join(errs...) }
-
 type timeoutError struct{ timeout, temporary bool }
 
-func (timeoutError) Error() string     { return "timed" }
-func (e timeoutError) Timeout() bool   { return e.timeout }
+type netAnswers interface {
+	error
+	Timeout() bool
+	Temporary() bool
+}
+
+type plainError string
+
+type wrapped struct{ err error }
+
+func joined(errs ...error) error { return errors.Join(errs...) }
+
+func (timeoutError) Error() string { return "timed" }
+
+func (e timeoutError) Timeout() bool { return e.timeout }
+
 func (e timeoutError) Temporary() bool { return e.temporary }
 
 // A tree that holds a [net.OpError] without a cause (whose text can not be read, nor the text of a parent that does not
@@ -132,12 +144,6 @@ func TestRedactURLError_TimeoutAndTemporaryAsTheOriginal(t *testing.T) {
 	}
 }
 
-type netAnswers interface {
-	error
-	Timeout() bool
-	Temporary() bool
-}
-
 // topAnswers are Timeout and Temporary of the top node itself, as a [net.Error] answers them.
 func topAnswers(err error) [2]bool {
 	var node any = err
@@ -164,11 +170,8 @@ func TestRedactURLError_TypedErrorAboveAURLIsReplaced(t *testing.T) {
 	require.ErrorIs(t, got, io.EOF)
 }
 
-type plainError string
-
 func (e plainError) Error() string { return string(e) }
 
-type wrapped struct{ err error }
-
 func (w *wrapped) Error() string { return "typed: " + w.err.Error() }
+
 func (w *wrapped) Unwrap() error { return w.err }

@@ -14,6 +14,16 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
 )
 
+type countingTransport struct{ closed *int }
+
+type plainTransport struct{}
+
+// stuckBody is a body whose read blocks until it is closed. ended is closed when the read has returned.
+type stuckBody struct {
+	closed chan struct{}
+	ended  chan struct{}
+}
+
 func TestNewHTTPClient(t *testing.T) {
 	t.Parallel()
 
@@ -82,14 +92,11 @@ func TestHelperConstructors(t *testing.T) {
 	}
 }
 
-type countingTransport struct{ closed *int }
-
 func (countingTransport) RoundTrip(*http.Request) (*http.Response, error) {
 	return nil, http.ErrNotSupported
 }
-func (c countingTransport) CloseIdleConnections() { *c.closed++ }
 
-type plainTransport struct{}
+func (c countingTransport) CloseIdleConnections() { *c.closed++ }
 
 func (plainTransport) RoundTrip(*http.Request) (*http.Response, error) {
 	return nil, http.ErrNotSupported
@@ -158,12 +165,6 @@ func TestDrain(t *testing.T) {
 			assert.Equal(t, tcase.wantRead, tcase.size-body.Len())
 		})
 	}
-}
-
-// stuckBody is a body whose read blocks until it is closed. ended is closed when the read has returned.
-type stuckBody struct {
-	closed chan struct{}
-	ended  chan struct{}
 }
 
 func (b *stuckBody) Read([]byte) (int, error) {

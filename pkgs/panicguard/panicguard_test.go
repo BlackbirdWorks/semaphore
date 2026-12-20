@@ -17,11 +17,14 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
+const typeString = "string"
+
 var errBad = errors.New("bad")
 
 type custom struct{ code int }
 
-const typeString = "string"
+// panicHandler is a log handler that panics when it writes a record.
+type panicHandler struct{ slog.Handler }
 
 func TestCall(t *testing.T) {
 	t.Parallel()
@@ -102,9 +105,6 @@ func TestGo(t *testing.T) {
 		assert.Fail(t, "goroutine did not run")
 	}
 }
-
-// panicHandler is a log handler that panics when it writes a record.
-type panicHandler struct{ slog.Handler }
 
 func (panicHandler) Enabled(context.Context, slog.Level) bool { return true }
 

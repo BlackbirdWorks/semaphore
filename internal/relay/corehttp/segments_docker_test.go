@@ -62,6 +62,17 @@ f-rejected:
 		"  - name: arejected\n    connection: nowhere\n    mode: lookup\n"
 )
 
+// cliRig is a relay on a real Valkey, an S3 emulator with a bucket, and the bootstrap file of the command line: the
+// relay's own (it holds the flag sources and the store), plus the connection of the sources.
+type cliRig struct {
+	rig      *v2
+	store    *valkeyStore
+	srv      *gopherstack.Server
+	config   string
+	segments string
+	bucket   string
+}
+
 // A recognisable member id is evaluated through every path of the dynamic segments (a lookup that hits, one that
 // misses, a snapshot, a definition that is rejected, a typed attribute, a store that is gone, a request that is
 // refused), at debug level, and the password of the store is read from a file and used: neither the id nor the
@@ -201,17 +212,6 @@ func TestE2E_NoMemberIDAndNoPasswordInAnyOutput(t *testing.T) {
 			assert.NotContains(t, out, secret, name)
 		}
 	}
-}
-
-// cliRig is a relay on a real Valkey, an S3 emulator with a bucket, and the bootstrap file of the command line: the
-// relay's own (it holds the flag sources and the store), plus the connection of the sources.
-type cliRig struct {
-	rig      *v2
-	store    *valkeyStore
-	srv      *gopherstack.Server
-	config   string
-	segments string
-	bucket   string
 }
 
 func newCLIRig(t *testing.T) *cliRig {

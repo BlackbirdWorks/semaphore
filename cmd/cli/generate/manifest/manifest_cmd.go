@@ -10,6 +10,13 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
 )
 
+// Cmd generates an OpenFeature flag manifest from a flag configuration file.
+type Cmd struct {
+	Format                  string `default:"yaml"     help:"${helpFormat}"             name:"format"   short:"f"`
+	Config                  string `help:"${helpCfg}"  name:"config"                    short:"c"`
+	FlagManifestDestination string `help:"${helpDest}" name:"flag_manifest_destination" required:"true"`
+}
+
 // HelpVars returns the kong interpolation variables used by [Cmd] help tags.
 func HelpVars() kong.Vars {
 	return kong.Vars{
@@ -18,13 +25,6 @@ func HelpVars() kong.Vars {
 		"helpDest": "Destination of your flag manifest file. " +
 			"If not provided, the manifest will be printed to the console.",
 	}
-}
-
-// Cmd generates an OpenFeature flag manifest from a flag configuration file.
-type Cmd struct {
-	Format                  string `default:"yaml"     help:"${helpFormat}"             name:"format"   short:"f"`
-	Config                  string `help:"${helpCfg}"  name:"config"                    short:"c"`
-	FlagManifestDestination string `help:"${helpDest}" name:"flag_manifest_destination" required:"true"`
 }
 
 // Help returns the detailed description of generate manifest for kong's help output.

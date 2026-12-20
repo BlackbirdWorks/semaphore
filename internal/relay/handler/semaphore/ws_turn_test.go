@@ -21,6 +21,15 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
+// heldFlagsetMgr holds the handler in its read of the baseline: FlagSet blocks until release is closed.
+type heldFlagsetMgr struct {
+	*mockFlagsetManagerSSE
+
+	entered chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
 // wsFleet connects clients websocket clients that read and count every message to a relay handler.
 func wsFleet(tb testing.TB, clients int, opts ...semaphore.WSOption) (*stream.WebsocketBroker, *atomic.Int64) {
 	tb.Helper()
@@ -108,15 +117,6 @@ func TestWSFlagChange_BroadcastersShareConnections(t *testing.T) {
 	wg.Wait()
 
 	require.Positive(t, received.Load(), "the clients read messages")
-}
-
-// heldFlagsetMgr holds the handler in its read of the baseline: FlagSet blocks until release is closed.
-type heldFlagsetMgr struct {
-	*mockFlagsetManagerSSE
-
-	entered chan struct{}
-	release chan struct{}
-	once    sync.Once
 }
 
 //nolint:ireturn // implements service.FlagSetResolver

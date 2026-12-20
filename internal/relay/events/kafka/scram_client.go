@@ -9,18 +9,18 @@ import (
 	"github.com/xdg-go/scram"
 )
 
-// SHA256 is the scram.HashGeneratorFcn of SCRAM-SHA-256.
-func SHA256() hash.Hash { return sha256.New() }
-
-// SHA512 is the scram.HashGeneratorFcn of SCRAM-SHA-512.
-func SHA512() hash.Hash { return sha512.New() }
-
 // XDGSCRAMClient is a SCRAM client used to authenticate against Kafka.
 type XDGSCRAMClient struct {
 	*scram.Client
 	*scram.ClientConversation
 	scram.HashGeneratorFcn
 }
+
+// SHA256 is the scram.HashGeneratorFcn of SCRAM-SHA-256.
+func SHA256() hash.Hash { return sha256.New() }
+
+// SHA512 is the scram.HashGeneratorFcn of SCRAM-SHA-512.
+func SHA512() hash.Hash { return sha512.New() }
 
 // Begin starts a SCRAM exchange with the user name, password and authorization ID.
 func (x *XDGSCRAMClient) Begin(userName, password, authzID string) error {

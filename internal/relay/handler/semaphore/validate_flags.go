@@ -41,23 +41,6 @@ type ValidateFlagsLimits struct {
 	MaxTOMLBodySize int64
 }
 
-// WithDefaults returns a copy where the unset (zero) limits are replaced by their default.
-func (l ValidateFlagsLimits) WithDefaults() ValidateFlagsLimits {
-	if l.MaxJSONBodySize == 0 {
-		l.MaxJSONBodySize = DefaultMaxJSONBodySize
-	}
-
-	if l.MaxYAMLBodySize == 0 {
-		l.MaxYAMLBodySize = DefaultMaxYAMLBodySize
-	}
-
-	if l.MaxTOMLBodySize == 0 {
-		l.MaxTOMLBodySize = DefaultMaxTOMLBodySize
-	}
-
-	return l
-}
-
 // ValidateFlags is the controller for the /admin/v1/flags/validate endpoint.
 type ValidateFlags struct {
 	tracing tracing.Providers
@@ -77,6 +60,23 @@ type FlagValidationResponse struct {
 	Version string                `example:"v1.0.0" json:"version"`
 	Errors  []FlagValidationError `json:"errors"`
 	Valid   bool                  `json:"valid"`
+}
+
+// WithDefaults returns a copy where the unset (zero) limits are replaced by their default.
+func (l ValidateFlagsLimits) WithDefaults() ValidateFlagsLimits {
+	if l.MaxJSONBodySize == 0 {
+		l.MaxJSONBodySize = DefaultMaxJSONBodySize
+	}
+
+	if l.MaxYAMLBodySize == 0 {
+		l.MaxYAMLBodySize = DefaultMaxYAMLBodySize
+	}
+
+	if l.MaxTOMLBodySize == 0 {
+		l.MaxTOMLBodySize = DefaultMaxTOMLBodySize
+	}
+
+	return l
 }
 
 // NewValidateFlags initializes the controller for the /admin/v1/flags/validate endpoint.

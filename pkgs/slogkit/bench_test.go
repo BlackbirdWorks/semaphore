@@ -19,6 +19,9 @@ import (
 // logger of the standard library has no handler made to discard the output of another handler.
 type sink struct{}
 
+// benchValuer is a LogValuer that resolves to a string.
+type benchValuer struct{}
+
 func (sink) Write(p []byte) (int, error) { return len(p), nil }
 
 // logFiveAttrs is the record of the benchmarks: 5 typed attributes, like a request log line.
@@ -103,9 +106,6 @@ func BenchmarkHandler_CallerParallel(b *testing.B) {
 		}
 	})
 }
-
-// benchValuer is a LogValuer that resolves to a string.
-type benchValuer struct{}
 
 func (benchValuer) LogValue() slog.Value { return slog.StringValue("resolved") }
 

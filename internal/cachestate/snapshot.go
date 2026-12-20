@@ -8,9 +8,6 @@ import (
 	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
-// State is the state of one object name in a [Snapshot]. The set is closed.
-type State string
-
 const (
 	// StateOK means the bytes are the verified content of the checksum the listing of this generation names.
 	StateOK State = "ok"
@@ -24,6 +21,9 @@ const (
 // ReasonNotRestored is the reason of an object that the restored state did not have: it is fetched after the first poll
 // of the live source.
 const ReasonNotRestored = "not-restored"
+
+// State is the state of one object name in a [Snapshot]. The set is closed.
+type State string
 
 // ObjectState is what a snapshot says about one object name.
 type ObjectState struct {

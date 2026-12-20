@@ -16,6 +16,17 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
+const (
+	// backoffFactor is the growth of the wait of a retry.
+	backoffFactor = 2
+	// jitterFloor is the share of the backoff that a wait always keeps: the wait is in [floor, 1] of it.
+	jitterFloor = 0.5
+)
+
+// errHalted is returned instead of an attempt that the drain deadline of the exporter forbids: the events stay with
+// the engine manager, which is closing, and the instance counts them as drain drops.
+var errHalted = errors.New("events: the drain deadline passed, no new attempt")
+
 // Pipeline is the behaviour of the queue of one exporter: what a full queue does, the limit of a batch in bytes, the
 // retry of a failed export and the drain deadline. The zero value is the behaviour before these settings existed:
 // a full queue drops the new event, no byte limit, a failed batch stays for the next flush, the drain deadline of the
@@ -86,10 +97,6 @@ func PipelineOf(exp *bootstrap.Exporter) Pipeline {
 	return pipe
 }
 
-// errHalted is returned instead of an attempt that the drain deadline of the exporter forbids: the events stay with
-// the engine manager, which is closing, and the instance counts them as drain drops.
-var errHalted = errors.New("events: the drain deadline passed, no new attempt")
-
 // halted says whether the drain deadline of the exporter passed.
 func (c *countingExporter) halted() bool {
 	select {
@@ -99,13 +106,6 @@ func (c *countingExporter) halted() bool {
 		return false
 	}
 }
-
-const (
-	// backoffFactor is the growth of the wait of a retry.
-	backoffFactor = 2
-	// jitterFloor is the share of the backoff that a wait always keeps: the wait is in [floor, 1] of it.
-	jitterFloor = 0.5
-)
 
 // policy is the overflow policy, with the default.
 func (p *Pipeline) policy() string {

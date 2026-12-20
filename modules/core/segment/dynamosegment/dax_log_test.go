@@ -27,30 +27,40 @@ const daxHost = "dax.cluster-secret.example:8111"
 
 var errNoRoutes = errors.New("no routes found")
 
-func apiError(code, message string) error {
-	return &smithy.GenericAPIError{Code: code, Message: message}
-}
-
-// buildingError is the error of a DAX client that is still being built (the connection package returns the same shape).
-type buildingError struct{}
-
-func (buildingError) Error() string {
-	return "DAX client is not ready: " + context.DeadlineExceeded.Error()
-}
-func (buildingError) Unwrap() error  { return context.DeadlineExceeded }
-func (buildingError) NotReady() bool { return true }
-
-// networkError is a [net.Error] that can be a timeout or not.
-type networkError struct{ timeout bool }
-
-func (networkError) Error() string   { return "network failure at " + daxHost }
-func (e networkError) Timeout() bool { return e.timeout }
-func (networkError) Temporary() bool { return false }
-
 var (
 	_ net.Error = networkError{}
 	_ error     = buildingError{}
 )
+
+// buildingError is the error of a DAX client that is still being built (the connection package returns the same shape).
+type buildingError struct{}
+
+// networkError is a [net.Error] that can be a timeout or not.
+type networkError struct{ timeout bool }
+
+// cancelingClient is a DAX client that is still being built: the caller leaves while the call waits for it.
+type cancelingClient struct {
+	cancel context.CancelFunc
+	armed  *atomic.Bool
+}
+
+func apiError(code, message string) error {
+	return &smithy.GenericAPIError{Code: code, Message: message}
+}
+
+func (buildingError) Error() string {
+	return "DAX client is not ready: " + context.DeadlineExceeded.Error()
+}
+
+func (buildingError) Unwrap() error { return context.DeadlineExceeded }
+
+func (buildingError) NotReady() bool { return true }
+
+func (networkError) Error() string { return "network failure at " + daxHost }
+
+func (e networkError) Timeout() bool { return e.timeout }
+
+func (networkError) Temporary() bool { return false }
 
 func daxLookup(ctx context.Context, rig *daxRig) error {
 	err := rig.prov.Contains(ctx, []segment.Lookup{{Segment: segHand, ID: memAlice}})
@@ -280,12 +290,6 @@ func TestProvider_AcceleratorBuiltAfterTheStart(t *testing.T) {
 	assert.Equal(t, segment.AcceleratorOK, got.State)
 	assert.Empty(t, got.Failures)
 	assert.Zero(t, logs.count(), "a start that was slow is no failure and no recovery")
-}
-
-// cancelingClient is a DAX client that is still being built: the caller leaves while the call waits for it.
-type cancelingClient struct {
-	cancel context.CancelFunc
-	armed  *atomic.Bool
 }
 
 func (c cancelingClient) BatchGetItem(

@@ -24,6 +24,13 @@ type heldRouting struct {
 	sets  map[string]*FlagSetStatus
 }
 
+// disabledKeys is what a generation had disabled among the admin keys.
+type disabledKeys struct {
+	// count is the number of disabled admin keys, and all says that none was left.
+	count int
+	all   bool
+}
+
 // held returns the routing of the content that runs, before the admin keys.
 func (e *Engine) held() heldRouting {
 	if e.heldByKey == nil {
@@ -146,13 +153,6 @@ func (e *Engine) logCollisions(
 			slog.Int("disabledAdminKeys", disabled),
 		)
 	}
-}
-
-// disabledKeys is what a generation had disabled among the admin keys.
-type disabledKeys struct {
-	// count is the number of disabled admin keys, and all says that none was left.
-	count int
-	all   bool
 }
 
 // disabledAdminKeys reads what the running generation disabled. Call it before the swap of the next one.

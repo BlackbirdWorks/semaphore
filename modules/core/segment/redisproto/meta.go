@@ -30,20 +30,14 @@ const (
 	MetaFieldEpoch = "epoch"
 )
 
+// requiredMetaFields is how many fields a metadata hash must have: all but the count of members.
+const requiredMetaFields = 4
+
+// metaPairWidth is the items of a name and its value in the list that [DecodeMeta] reads.
+const metaPairWidth = 2
+
 // ErrBadMeta is returned for a metadata hash that cannot be read: a missing or malformed field.
 var ErrBadMeta = errors.New("the segment metadata is malformed")
-
-// MetaKey is the key of the metadata hash of a segment: <prefix>{<name>}:meta. An empty prefix means
-// [DefaultKeyPrefix]. The name is the hash tag, as in the default key of a set, so the metadata of a segment that
-// uses the default key lands in the cluster slot of the set. For the keys layout the key is outside the prefix of the
-// member keys (<prefix><name>:), so it is never taken for a member.
-func MetaKey(prefix, name string) string {
-	if prefix == "" {
-		prefix = DefaultKeyPrefix
-	}
-
-	return prefix + "{" + name + "}:meta"
-}
 
 // Meta is what the SDK records about a segment after every change.
 type Meta struct {
@@ -63,6 +57,26 @@ type Meta struct {
 	// HasMembers says that the hash has a count: a change that could not count the members (a huge keys layout
 	// segment) leaves the field out.
 	HasMembers bool
+}
+
+// MetaReply is a metadata hash that [DecodeMetaReply] read.
+type MetaReply struct {
+	// Meta is what the SDK records after a change.
+	Meta Meta
+	// Pending is true when the hash has the pending field: a change that is begun and not yet announced.
+	Pending bool
+}
+
+// MetaKey is the key of the metadata hash of a segment: <prefix>{<name>}:meta. An empty prefix means
+// [DefaultKeyPrefix]. The name is the hash tag, as in the default key of a set, so the metadata of a segment that
+// uses the default key lands in the cluster slot of the set. For the keys layout the key is outside the prefix of the
+// member keys (<prefix><name>:), so it is never taken for a member.
+func MetaKey(prefix, name string) string {
+	if prefix == "" {
+		prefix = DefaultKeyPrefix
+	}
+
+	return prefix + "{" + name + "}:meta"
 }
 
 // DecodeMeta reads the reply of HGETALL of a metadata key as a flat list of names and values (the shape of a RESP2
@@ -123,9 +137,6 @@ func DecodeMeta(pairs []string) (Meta, error) {
 	return meta, nil
 }
 
-// requiredMetaFields is how many fields a metadata hash must have: all but the count of members.
-const requiredMetaFields = 4
-
 // MetaReadFields are the fields that a reader asks of the metadata hash, in the order of the reply that
 // [DecodeMetaReply] reads: the five that [DecodeMeta] needs and [MetaFieldPending].
 func MetaReadFields() []string {
@@ -133,17 +144,6 @@ func MetaReadFields() []string {
 		MetaFieldVersion, MetaFieldUpdatedAt, MetaFieldMembers, MetaFieldLayout, MetaFieldMode, MetaFieldPending,
 	}
 }
-
-// MetaReply is a metadata hash that [DecodeMetaReply] read.
-type MetaReply struct {
-	// Meta is what the SDK records after a change.
-	Meta Meta
-	// Pending is true when the hash has the pending field: a change that is begun and not yet announced.
-	Pending bool
-}
-
-// metaPairWidth is the items of a name and its value in the list that [DecodeMeta] reads.
-const metaPairWidth = 2
 
 // DecodeMetaReply reads the reply of HMGET of the fields of [MetaReadFields]: one value for each field, present
 // says which of them the hash has. A hash that has none of them is absent (found is false, no error); one that has

@@ -20,16 +20,16 @@ const (
 	noPolling = -1
 )
 
+// ShutdownTimeout is the longest that the command waits for the retriever to shut down, after the evaluation is done:
+// a store that keeps the connection open and never answers must not hold the result back.
+const ShutdownTimeout = 5 * time.Second
+
 type evaluate struct {
 	retriever     retriever.Retriever
 	fileFormat    string
 	flag          string
 	evaluationCtx string
 }
-
-// ShutdownTimeout is the longest that the command waits for the retriever to shut down, after the evaluation is done:
-// a store that keeps the connection open and never answers must not hold the result back.
-const ShutdownTimeout = 5 * time.Second
 
 // Evaluate evaluates the flags that the retriever reads, for the evaluation context given as JSON; flag names the one
 // flag to evaluate, empty for all of them.

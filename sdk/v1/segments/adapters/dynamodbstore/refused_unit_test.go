@@ -27,6 +27,9 @@ import (
 // han is three characters of the Han script (three bytes each), spelled as escapes.
 const han = "\u65e5\u672c\u8a9e"
 
+// headroom is the part of the limit that the adapter keeps free for the attributes of the item besides the ids.
+const headroom = 1024
+
 func TestWriter_callThatWritesNothingLeavesTheTable(t *testing.T) {
 	t.Parallel()
 
@@ -260,9 +263,6 @@ func TestStore_Lock_itemIsNoRecordForTheRelay(t *testing.T) {
 	assert.False(t, meta.HasVersion())
 	assert.Empty(t, meta.Pending)
 }
-
-// headroom is the part of the limit that the adapter keeps free for the attributes of the item besides the ids.
-const headroom = 1024
 
 // TestStore_sizeEstimateIsNeverBelowTheRule: the adapter judges a set by an estimate; the fake applies the size rule of
 // the service as its documentation gives it (written apart from the estimate). For lists around the boundary, in

@@ -12,18 +12,18 @@ import (
 
 var errInvalidSemaphoreConfiguration = errors.New("invalid Semaphore configuration")
 
+// Cmd lints a Semaphore flag configuration file.
+type Cmd struct {
+	ConfigFile string `arg:""         help:"${helpLintConfig}" name:"config_file" optional:""`
+	Format     string `default:"yaml" help:"${helpLintFormat}" name:"format"      short:"f"`
+}
+
 // HelpVars returns the kong interpolation variables used by [Cmd] help tags.
 func HelpVars() kong.Vars {
 	return kong.Vars{
 		"helpLintConfig": "Path to your Semaphore configuration file.",
 		"helpLintFormat": "Format of your input file (YAML, JSON or TOML)",
 	}
-}
-
-// Cmd lints a Semaphore flag configuration file.
-type Cmd struct {
-	ConfigFile string `arg:""         help:"${helpLintConfig}" name:"config_file" optional:""`
-	Format     string `default:"yaml" help:"${helpLintFormat}" name:"format"      short:"f"`
 }
 
 // Help returns the detailed description of lint for kong's help output.

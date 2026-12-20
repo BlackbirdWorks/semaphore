@@ -46,6 +46,34 @@ type collections struct {
 	buckets, last string
 }
 
+// count is the $inc of a bucket.
+type count struct {
+	N int64 `bson:"n"`
+}
+
+// expiry is the $max of a bucket: the later expiry wins.
+type expiry struct {
+	Exp time.Time `bson:"exp"`
+}
+
+// lastUse is the $max of a last use: the use time never moves back, and neither does the expiry. A nil expiry is
+// "never" and is not part of the update.
+type lastUse struct {
+	Exp *time.Time `bson:"exp,omitempty"`
+	At  int64      `bson:"at"`
+}
+
+// noExpiry is the $unset of a last use that never expires: the field goes, so that the time to live index leaves the
+// document alone.
+type noExpiry struct {
+	Exp string `bson:"exp"`
+}
+
+// models are the write models of one flush, one slice for each collection.
+type models struct {
+	buckets, last []mongo.WriteModel
+}
+
 // collectionsOf checks the prefix (the default for an empty one) and names the two collections.
 func collectionsOf(prefix string) (collections, error) {
 	names, ok := mongoschema.CollectionsOf(prefix)
@@ -80,34 +108,6 @@ func lastKey(flagSet, flag string) bson.D {
 // idFilter is the filter of an upsert: the _id alone.
 func idFilter(id bson.D) bson.D {
 	return bson.D{{Key: "_id", Value: id}}
-}
-
-// count is the $inc of a bucket.
-type count struct {
-	N int64 `bson:"n"`
-}
-
-// expiry is the $max of a bucket: the later expiry wins.
-type expiry struct {
-	Exp time.Time `bson:"exp"`
-}
-
-// lastUse is the $max of a last use: the use time never moves back, and neither does the expiry. A nil expiry is
-// "never" and is not part of the update.
-type lastUse struct {
-	Exp *time.Time `bson:"exp,omitempty"`
-	At  int64      `bson:"at"`
-}
-
-// noExpiry is the $unset of a last use that never expires: the field goes, so that the time to live index leaves the
-// document alone.
-type noExpiry struct {
-	Exp string `bson:"exp"`
-}
-
-// models are the write models of one flush, one slice for each collection.
-type models struct {
-	buckets, last []mongo.WriteModel
 }
 
 // modelsOf builds the upserts of one flush. The order is fixed (flag sets, then resolution, then bucket start, then

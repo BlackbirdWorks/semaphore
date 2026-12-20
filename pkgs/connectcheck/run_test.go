@@ -34,12 +34,12 @@ const (
 // testError is an error with a text that the test builds.
 type testError string
 
-func (e testError) Error() string { return string(e) }
-
 type syncBuffer struct {
 	buf bytes.Buffer
 	mu  sync.Mutex
 }
+
+func (e testError) Error() string { return string(e) }
 
 func (b *syncBuffer) Write(p []byte) (int, error) {
 	b.mu.Lock()

@@ -22,6 +22,19 @@ type announced struct {
 	found bool
 }
 
+// flaky is a retention source that fails until it is told to work.
+type flaky struct {
+	works atomic.Bool
+	reads atomic.Int64
+}
+
+// slowSource blocks every read until it is told to go on, and ignores the context of the read.
+type slowSource struct {
+	release chan struct{}
+	failing atomic.Bool
+	reads   atomic.Int64
+}
+
 func (a *announced) Retentions(context.Context) (usage.Retentions, bool, error) {
 	a.reads.Add(1)
 
@@ -74,12 +87,6 @@ func TestClient_RetentionSource(t *testing.T) {
 	}
 }
 
-// flaky is a retention source that fails until it is told to work.
-type flaky struct {
-	works atomic.Bool
-	reads atomic.Int64
-}
-
 func (f *flaky) Retentions(context.Context) (usage.Retentions, bool, error) {
 	f.reads.Add(1)
 
@@ -111,13 +118,6 @@ func TestClient_RetentionSourceRecovers(t *testing.T) {
 	_, err = with.client.Horizon(t.Context())
 	require.NoError(t, err)
 	assert.Equal(t, int64(2), source.reads.Load(), "one failed read, one that worked, none after it")
-}
-
-// slowSource blocks every read until it is told to go on, and ignores the context of the read.
-type slowSource struct {
-	release chan struct{}
-	failing atomic.Bool
-	reads   atomic.Int64
 }
 
 func (s *slowSource) Retentions(context.Context) (usage.Retentions, bool, error) {

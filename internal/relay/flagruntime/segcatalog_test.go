@@ -42,6 +42,35 @@ staff-flag:
 	peopleBeta = "apiVersion: semaphore/v1\nkind: Segments\nsegments:\n  - name: beta\n    members: [alice]\n"
 )
 
+const (
+	segTwo      = "second"
+	peopleTwo   = "apiVersion: semaphore/v1\nkind: Segments\nsegments:\n  - name: other\n    members: [dave]\n"
+	peopleBeta2 = "apiVersion: semaphore/v1\nkind: Segments\nsegments:\n  - name: beta\n    members: [alice, bob, carol]\n"
+)
+
+const (
+	otherFlagYAML = `
+other-flag:
+  variations:
+    on: true
+    off: false
+  targeting:
+    - name: members
+      query: targetingKey in segment("beta")
+      variation: on
+  defaultRule:
+    variation: off
+`
+	peopleBob = "apiVersion: semaphore/v1\nkind: Segments\nsegments:\n  - name: beta\n    members: [bob]\n"
+)
+
+const (
+	segHeader        = "apiVersion: semaphore/v1\nkind: Segments\nsegments:\n"
+	docBetaUnused    = segHeader + "  - name: beta\n    members: [alice]\n  - name: unused\n    members: [x]\n"
+	docBetaUnusedTwo = segHeader + "  - name: beta\n    members: [alice]\n  - name: unused\n    members: [x, y]\n"
+	docBetaTwo       = segHeader + "  - name: beta\n    members: [alice, bob]\n  - name: unused\n    members: [x]\n"
+)
+
 func segmentRig(t *testing.T) (*flagruntime.Builder, *flagruntime.Evaluator, objs) {
 	t.Helper()
 
@@ -197,12 +226,6 @@ func TestAChangedSegmentsObjectRebuildsItsFlagSetOnAFullPass(t *testing.T) {
 	assert.True(t, value)
 }
 
-const (
-	segTwo      = "second"
-	peopleTwo   = "apiVersion: semaphore/v1\nkind: Segments\nsegments:\n  - name: other\n    members: [dave]\n"
-	peopleBeta2 = "apiVersion: semaphore/v1\nkind: Segments\nsegments:\n  - name: beta\n    members: [alice, bob, carol]\n"
-)
-
 func twoSegmentSources(t *testing.T) flagruntime.Object {
 	t.Helper()
 
@@ -281,22 +304,6 @@ func TestAFlagSetWithAnUnresolvedSegmentSourceIsNotBuiltByAChangeOfAnother(t *te
 	}
 }
 
-const (
-	otherFlagYAML = `
-other-flag:
-  variations:
-    on: true
-    off: false
-  targeting:
-    - name: members
-      query: targetingKey in segment("beta")
-      variation: on
-  defaultRule:
-    variation: off
-`
-	peopleBob = "apiVersion: semaphore/v1\nkind: Segments\nsegments:\n  - name: beta\n    members: [bob]\n"
-)
-
 // The public flag set keeps, for each flag, the catalog of the flag set that it comes from: with one public flag set
 // the static segments work for the keyless requests, and with two public flag sets that define the same segment name
 // with other members a flag is targeted by its own set's members, never by a merged namespace.
@@ -367,13 +374,6 @@ func TestThePublicFlagSetEvaluatesEachFlagAgainstTheCatalogOfItsOwnFlagSet(t *te
 		})
 	}
 }
-
-const (
-	segHeader        = "apiVersion: semaphore/v1\nkind: Segments\nsegments:\n"
-	docBetaUnused    = segHeader + "  - name: beta\n    members: [alice]\n  - name: unused\n    members: [x]\n"
-	docBetaUnusedTwo = segHeader + "  - name: beta\n    members: [alice]\n  - name: unused\n    members: [x, y]\n"
-	docBetaTwo       = segHeader + "  - name: beta\n    members: [alice, bob]\n  - name: unused\n    members: [x]\n"
-)
 
 // A publish that only changes the members of a segment changes the evaluations of the flags that use it: they are
 // reported as updated (and no other flag is), and the hashes of /v1/flag/change change; a segment that no flag uses

@@ -21,52 +21,13 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/leakwait"
 )
 
-// TestMain pins the clock. It then fails the run when a goroutine of the package is still running after the tests: an
-// accelerator ends the loops it starts before Run returns (the product frames are named eventaccel.(...), the test
-// frames eventaccel_test.(...)).
-func TestMain(m *testing.M) {
-	clocktest.Freeze()
-
-	code := m.Run()
-
-	os.Exit(leakwait.Finish(os.Stderr, leakwait.Bound, code, "code of the eventaccel package",
-		leakwait.Contains("/internal/eventaccel.")))
-}
-
 const (
 	bucket  = "flags"
 	key     = "flagsets/stable.yaml"
 	etagABC = "abc"
 )
 
-// messageCounts is the count of the messages of a run, by result.
-func messageCounts(matched, skipped, malformed uint64) map[string]uint64 {
-	return map[string]uint64{
-		eventaccel.ResultMatched: matched, eventaccel.ResultSkipped: skipped, eventaccel.ResultMalformed: malformed,
-	}
-}
-
-// pollCounts is the count of the requests of a poll of a run, by result.
-func pollCounts(requested, unneeded uint64) map[string]uint64 {
-	return map[string]uint64{eventaccel.PollRequested: requested, eventaccel.PollUnneeded: unneeded}
-}
-
 var errQueueDown = errors.New("the queue is down")
-
-// s3Event is the notification S3 writes for an object, with the ETag of the object.
-func s3Event(name, objectKey, etag string) string {
-	return `{"Records":[{"eventSource":"aws:s3","eventName":"` + name + `","s3":{"bucket":{"name":"` + bucket +
-		`"},"object":{"key":"` + objectKey + `","eTag":"` + etag + `"}}}]}`
-}
-
-// snsWrap is the envelope that SNS puts around a message in a queue.
-func snsWrap(message string) string {
-	return `{"Type":"Notification","MessageId":"m","Message":` + quote(message) + `}`
-}
-
-func quote(text string) string {
-	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(text) + `"`
-}
 
 // step is one answer of the scripted queue: messages, or an error.
 type step struct {
@@ -88,6 +49,78 @@ type scriptedQueue struct {
 	next        int
 	begin       sync.Once
 	mu          sync.Mutex
+}
+
+// recordingPoller records the nudges, and answers them.
+type recordingPoller struct {
+	got    chan string
+	answer bool
+}
+
+// runCase is one run of the accelerator on a scripted queue.
+type runCase struct {
+	deleteErr    error
+	wantPolls    map[string]uint64
+	wantMessages map[string]uint64
+	name         string
+	wantMidState string
+	wantState    string
+	wantNudges   []string
+	steps        []step
+	// deleteFails limits the failed deletes to the first ones, zero for all.
+	deleteFails int64
+	// wantDeleteErrors is the count of failed deletes; wantDegradedLogs the lines about the degraded state.
+	wantDeleteErrors uint64
+	wantDegradedLogs int
+	wantErrors       uint64
+	wantBackoffs     int
+	runTwice         bool
+	pollerAnswer     bool
+}
+
+// lockedBuffer is a log destination that the accelerator and the test use from two goroutines.
+type lockedBuffer struct {
+	buf bytes.Buffer
+	mu  sync.Mutex
+}
+
+// TestMain pins the clock. It then fails the run when a goroutine of the package is still running after the tests: an
+// accelerator ends the loops it starts before Run returns (the product frames are named eventaccel.(...), the test
+// frames eventaccel_test.(...)).
+func TestMain(m *testing.M) {
+	clocktest.Freeze()
+
+	code := m.Run()
+
+	os.Exit(leakwait.Finish(os.Stderr, leakwait.Bound, code, "code of the eventaccel package",
+		leakwait.Contains("/internal/eventaccel.")))
+}
+
+// messageCounts is the count of the messages of a run, by result.
+func messageCounts(matched, skipped, malformed uint64) map[string]uint64 {
+	return map[string]uint64{
+		eventaccel.ResultMatched: matched, eventaccel.ResultSkipped: skipped, eventaccel.ResultMalformed: malformed,
+	}
+}
+
+// pollCounts is the count of the requests of a poll of a run, by result.
+func pollCounts(requested, unneeded uint64) map[string]uint64 {
+	return map[string]uint64{eventaccel.PollRequested: requested, eventaccel.PollUnneeded: unneeded}
+}
+
+// s3Event is the notification S3 writes for an object, with the ETag of the object.
+func s3Event(name, objectKey, etag string) string {
+	return `{"Records":[{"eventSource":"aws:s3","eventName":"` + name + `","s3":{"bucket":{"name":"` + bucket +
+		`"},"object":{"key":"` + objectKey + `","eTag":"` + etag + `"}}}]}`
+}
+
+// snsWrap is the envelope that SNS puts around a message in a queue.
+func snsWrap(message string) string {
+	return `{"Type":"Notification","MessageId":"m","Message":` + quote(message) + `}`
+}
+
+func quote(text string) string {
+	return `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(text) + `"`
 }
 
 func (q *scriptedQueue) Receive(ctx context.Context) ([]eventaccel.Message, error) {
@@ -145,39 +178,12 @@ func (q *scriptedQueue) Delete(_ context.Context, messages []eventaccel.Message)
 	return nil
 }
 
-// recordingPoller records the nudges, and answers them.
-type recordingPoller struct {
-	got    chan string
-	answer bool
-}
-
 func (p *recordingPoller) Nudge() bool {
 	etag := ""
 
 	p.got <- etag
 
 	return p.answer
-}
-
-// runCase is one run of the accelerator on a scripted queue.
-type runCase struct {
-	deleteErr    error
-	wantPolls    map[string]uint64
-	wantMessages map[string]uint64
-	name         string
-	wantMidState string
-	wantState    string
-	wantNudges   []string
-	steps        []step
-	// deleteFails limits the failed deletes to the first ones, zero for all.
-	deleteFails int64
-	// wantDeleteErrors is the count of failed deletes; wantDegradedLogs the lines about the degraded state.
-	wantDeleteErrors uint64
-	wantDegradedLogs int
-	wantErrors       uint64
-	wantBackoffs     int
-	runTwice         bool
-	pollerAnswer     bool
 }
 
 // runCases are the runs of TestAccelerator_Run.
@@ -557,12 +563,6 @@ func TestNew(t *testing.T) {
 			assert.Equal(t, eventaccel.StateStarting, acc.Status().State)
 		})
 	}
-}
-
-// lockedBuffer is a log destination that the accelerator and the test use from two goroutines.
-type lockedBuffer struct {
-	buf bytes.Buffer
-	mu  sync.Mutex
 }
 
 func (b *lockedBuffer) Write(p []byte) (int, error) {

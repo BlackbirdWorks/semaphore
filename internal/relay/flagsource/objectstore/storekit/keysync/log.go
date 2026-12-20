@@ -9,9 +9,6 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
-// setState is what the sorted set of a flag file is, for the text of a line.
-type setState int
-
 const (
 	// setFound is a set that works: the transitions of the pass are logged as they are.
 	setFound setState = iota
@@ -52,6 +49,9 @@ const (
 	msgReread    = "flag file: a full read went over the file again, as its keys and its sorted set differed"
 	msgJSONAgain = "flag file: every flag value is JSON again"
 )
+
+// setState is what the sorted set of a flag file is, for the text of a line.
+type setState int
 
 // unavailable marks the file as one that is read in full at every pass and says why, once for each reason: the lines
 // name the store and the file, and nothing of a key or of the server.

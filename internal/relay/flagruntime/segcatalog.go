@@ -14,6 +14,9 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
+// MaxUnresolvedNames bounds the unresolved names that /info and the log list.
+const MaxUnresolvedNames = 5
+
 // SetSegments is what the rules of a flag set can use as segments: the catalog of the generation, with the members
 // of the static segments in memory. It is built when the flag set is built and never changed; an unchanged flag set
 // keeps the same one, and the member sets are shared with the segments objects that hold them.
@@ -51,8 +54,19 @@ type SegmentCounts struct {
 	Unresolved int `json:"unresolved,omitzero"`
 }
 
-// MaxUnresolvedNames bounds the unresolved names that /info and the log list.
-const MaxUnresolvedNames = 5
+// segUse is what the rules of one flag use of the segments: the names, sorted, whether one is dynamic (its members are
+// in a store) and whether one cannot be resolved by the flag set (no source defines it).
+type segUse struct {
+	// wide is the reason that the flag holds an integer outside the 32-bit range (see
+	// [flagdef.InternalFlag.WideNumberRefusal]), empty for a flag that does not. It is made once, when the flag set is
+	// built; a flag that uses no segment and holds no such number has no entry.
+	wide       string
+	names      []string
+	missing    []string
+	dynamic    bool
+	unresolved bool
+	kind       flagdef.SegmentKind
+}
 
 // unresolvedSegments returns the sorted, distinct segment names that the flags use and the flag set cannot resolve.
 func unresolvedSegments(uses map[string]segUse) []string {
@@ -281,20 +295,6 @@ func flagSignatures(refs map[string][]string, segments *SetSegments) map[string]
 	}
 
 	return sigs
-}
-
-// segUse is what the rules of one flag use of the segments: the names, sorted, whether one is dynamic (its members are
-// in a store) and whether one cannot be resolved by the flag set (no source defines it).
-type segUse struct {
-	// wide is the reason that the flag holds an integer outside the 32-bit range (see
-	// [flagdef.InternalFlag.WideNumberRefusal]), empty for a flag that does not. It is made once, when the flag set is
-	// built; a flag that uses no segment and holds no such number has no entry.
-	wide       string
-	names      []string
-	missing    []string
-	dynamic    bool
-	unresolved bool
-	kind       flagdef.SegmentKind
 }
 
 // flagUses is, for each flag that uses segments, the segments it uses. A client cannot hold the answer of a flag that

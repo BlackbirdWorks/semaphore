@@ -67,6 +67,51 @@ type Ledger struct {
 	deferred atomic.Int64
 }
 
+// Set is the counters of the flags of one flag set generation, resolved when the generation is built. The set is
+// immutable: many requests read it at once. A nil set counts nothing.
+type Set struct {
+	ledger *Ledger
+	// index is the position of each flag in list.
+	index map[string]int
+	name  string
+	list  []*slot
+	// all counts the answers that held every flag of the set: a drain adds it to the counter of each flag, so that the
+	// cost of counting a whole flag set does not depend on its size. allLast is the instant of the latest.
+	all     atomic.Int64
+	allLast atomic.Int64
+	// released is set when the generation is replaced; gone when a drain made the last fold of all.
+	released atomic.Bool
+	gone     atomic.Bool
+}
+
+// Record is the use of one flag in one window.
+type Record struct {
+	Last  time.Time
+	Start time.Time
+	// End is the end of the window: the date that the records of one drain share, never before Start.
+	End     time.Time
+	FlagSet string
+	Key     string
+	Count   int64
+}
+
+// Stats is a snapshot of the ledger.
+type Stats struct {
+	// Flags is the number of flags the ledger keeps a counter for: the flags of the live flag sets, and the removed
+	// ones whose count is not drained yet.
+	Flags int
+	// Pending is the number of flags that hold a count the next drain will report.
+	Pending int
+	// Drains is the number of windows that ended: their records were handed over to the exporters.
+	Drains int64
+	// Queued is the number of records that the exporters took, and Deferred the number that they refused (their
+	// counts were carried into the next window).
+	Queued   int64
+	Deferred int64
+	// Enabled is true while an exporter takes usage records.
+	Enabled bool
+}
+
 // NewLedger returns a ledger, disabled. now is the clock of the dates (nil reads [clock.Now]): the last use of a flag
 // and the start of the first window are stamps. It is not read before the counting is turned on, and the first window
 // starts then. How long a window lasted is elapsed time (see [Ledger.Drain]).
@@ -103,23 +148,6 @@ func (l *Ledger) SetEnabled(enable bool) {
 
 // Enabled reports whether the ledger counts.
 func (l *Ledger) Enabled() bool { return l != nil && l.enabled.Load() }
-
-// Set is the counters of the flags of one flag set generation, resolved when the generation is built. The set is
-// immutable: many requests read it at once. A nil set counts nothing.
-type Set struct {
-	ledger *Ledger
-	// index is the position of each flag in list.
-	index map[string]int
-	name  string
-	list  []*slot
-	// all counts the answers that held every flag of the set: a drain adds it to the counter of each flag, so that the
-	// cost of counting a whole flag set does not depend on its size. allLast is the instant of the latest.
-	all     atomic.Int64
-	allLast atomic.Int64
-	// released is set when the generation is replaced; gone when a drain made the last fold of all.
-	released atomic.Bool
-	gone     atomic.Bool
-}
 
 // Retain returns the set of the named flags of the flag set called name (size is how many there are). The caller calls
 // [Set.Release] when the generation is replaced. The counters of a flag that an earlier generation held are the same.
@@ -311,17 +339,6 @@ func storeMax(value *atomic.Int64, v int64) {
 	}
 }
 
-// Record is the use of one flag in one window.
-type Record struct {
-	Last  time.Time
-	Start time.Time
-	// End is the end of the window: the date that the records of one drain share, never before Start.
-	End     time.Time
-	FlagSet string
-	Key     string
-	Count   int64
-}
-
 // Event is the usage record for the exporters.
 func (r *Record) Event() *exporter.UsageEvent {
 	return exporter.NewUsageEvent(&exporter.UsageEventParams{
@@ -455,23 +472,6 @@ func (l *Ledger) Ended(taken int) {
 
 	l.queued.Add(int64(max(taken, 0)))
 	l.drains.Add(1)
-}
-
-// Stats is a snapshot of the ledger.
-type Stats struct {
-	// Flags is the number of flags the ledger keeps a counter for: the flags of the live flag sets, and the removed
-	// ones whose count is not drained yet.
-	Flags int
-	// Pending is the number of flags that hold a count the next drain will report.
-	Pending int
-	// Drains is the number of windows that ended: their records were handed over to the exporters.
-	Drains int64
-	// Queued is the number of records that the exporters took, and Deferred the number that they refused (their
-	// counts were carried into the next window).
-	Queued   int64
-	Deferred int64
-	// Enabled is true while an exporter takes usage records.
-	Enabled bool
 }
 
 // Stats returns a snapshot of the ledger.

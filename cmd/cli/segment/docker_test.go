@@ -22,6 +22,15 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
 
+// hookStore runs a step when the writer of the record takes its lock: the swap has released the lock of the import and
+// has not recorded yet, which is when another writer can come in.
+type hookStore struct {
+	store.Store
+
+	between func()
+	armed   bool
+}
+
 // TestDocker_write runs the rows of the write commands against a real Valkey and a real Redis: the keys layout import,
 // the diff on both layouts, the dry run that writes nothing, add, remove and bump, and the metadata that they agree on.
 func TestDocker_write(t *testing.T) {
@@ -94,15 +103,6 @@ func TestDocker_swapRecordsTheMetadata(t *testing.T) {
 			return &segment.Backend{Admin: redisadmin.New(client), Segments: seg}
 		})
 	})
-}
-
-// hookStore runs a step when the writer of the record takes its lock: the swap has released the lock of the import and
-// has not recorded yet, which is when another writer can come in.
-type hookStore struct {
-	store.Store
-
-	between func()
-	armed   bool
 }
 
 func (h *hookStore) SetPending(ctx context.Context, lease *store.Lease, key, id string) (string, error) {

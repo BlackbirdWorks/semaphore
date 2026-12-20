@@ -35,6 +35,17 @@ type PollReport struct {
 	Done bool
 }
 
+// Calls makes the calls of one step. Each call gets its own context, cut at the per-call bound and never later than
+// the deadline of the whole wait, so a call that is slow does not take the time of the next one, and nothing runs past
+// the deadline. A step cannot share one context across calls by mistake: it has no other way to call.
+type Calls struct {
+	ctx     context.Context //nolint:containedctx // the deadline of the whole wait, for the calls of one step
+	rep     *PollReport
+	perCall time.Duration
+	failed  int
+	stopped bool
+}
+
 // String says what happened, for a failure message built after the polling ended.
 func (r *PollReport) String() string {
 	var b strings.Builder
@@ -76,17 +87,6 @@ func (r *PollReport) record(name string, err error) {
 	}
 
 	r.Errors = append(r.Errors, OpError{Op: name, Err: err, Count: 1})
-}
-
-// Calls makes the calls of one step. Each call gets its own context, cut at the per-call bound and never later than
-// the deadline of the whole wait, so a call that is slow does not take the time of the next one, and nothing runs past
-// the deadline. A step cannot share one context across calls by mistake: it has no other way to call.
-type Calls struct {
-	ctx     context.Context //nolint:containedctx // the deadline of the whole wait, for the calls of one step
-	rep     *PollReport
-	perCall time.Duration
-	failed  int
-	stopped bool
 }
 
 // Do runs fn with its own call context. An error is recorded in the report under name (the operation) and returned.

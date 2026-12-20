@@ -12,6 +12,20 @@ import (
 	"time"
 )
 
+const (
+	// ModeSnapshot is a segment that the relay pulls whole into memory.
+	ModeSnapshot Mode = "snapshot"
+	// ModeLookup is a segment that the relay asks the store for.
+	ModeLookup Mode = "lookup"
+)
+
+const (
+	// LayoutSet stores the members in one set.
+	LayoutSet Layout = "set"
+	// LayoutKeys stores one key for each member under a prefix.
+	LayoutKeys Layout = "keys"
+)
+
 // ErrBadOptions is returned for a call that cannot be sent: a mutating call with no token, or with no segment;
 // the adapter of the port answers it before it sends anything.
 var ErrBadOptions = errors.New("segments: invalid call")
@@ -30,25 +44,28 @@ var ErrRefused = errors.New("segments: the store refused the change before writi
 // lock as lost.
 var ErrLockNotHeld = errors.New("segments: the lock is held by another token")
 
+// ErrUnsupported is returned by a store for a call that the layout of the segment cannot do: a whole replacement of
+// the keys layout. Every adapter returns this one value.
+var ErrUnsupported = errors.New("segments: the keys layout cannot be replaced whole")
+
+// ErrNoUnlockedWrite is returned by a store that cannot write without a lock (see [Store.Add] and
+// [Store.Remove]): a
+// streamed [segments.Writer.ApplyFrom] needs it, the other calls do not.
+var ErrNoUnlockedWrite = errors.New("segments: this store cannot write without a lock, so it cannot stream a list")
+
+// ErrBadReply is returned when a store answers with something that is not what was asked, for example the wrong number
+// of answers. Every adapter returns this one value, and [segments.ErrBadReply] is the same value.
+var ErrBadReply = errors.New("segments: the store gave an unexpected reply")
+
+// ErrBadMeta is returned by a store for a metadata record that cannot be read: a missing or malformed field. The error
+// also matches the cause of the adapter. [segments.ErrBadMeta] is the same value.
+var ErrBadMeta = errors.New("segments: the segment metadata is malformed")
+
 // Mode is how the relay reads a segment, and so what a change must do: see [segments.Mode].
 type Mode string
 
-const (
-	// ModeSnapshot is a segment that the relay pulls whole into memory.
-	ModeSnapshot Mode = "snapshot"
-	// ModeLookup is a segment that the relay asks the store for.
-	ModeLookup Mode = "lookup"
-)
-
 // Layout is how the members of a segment are stored.
 type Layout string
-
-const (
-	// LayoutSet stores the members in one set.
-	LayoutSet Layout = "set"
-	// LayoutKeys stores one key for each member under a prefix.
-	LayoutKeys Layout = "keys"
-)
 
 // Ref names the segment that a call is about.
 type Ref struct {
@@ -242,20 +259,3 @@ type Store interface {
 	Reader
 	Writer
 }
-
-// ErrUnsupported is returned by a store for a call that the layout of the segment cannot do: a whole replacement of
-// the keys layout. Every adapter returns this one value.
-var ErrUnsupported = errors.New("segments: the keys layout cannot be replaced whole")
-
-// ErrNoUnlockedWrite is returned by a store that cannot write without a lock (see [Store.Add] and
-// [Store.Remove]): a
-// streamed [segments.Writer.ApplyFrom] needs it, the other calls do not.
-var ErrNoUnlockedWrite = errors.New("segments: this store cannot write without a lock, so it cannot stream a list")
-
-// ErrBadReply is returned when a store answers with something that is not what was asked, for example the wrong number
-// of answers. Every adapter returns this one value, and [segments.ErrBadReply] is the same value.
-var ErrBadReply = errors.New("segments: the store gave an unexpected reply")
-
-// ErrBadMeta is returned by a store for a metadata record that cannot be read: a missing or malformed field. The error
-// also matches the cause of the adapter. [segments.ErrBadMeta] is the same value.
-var ErrBadMeta = errors.New("segments: the segment metadata is malformed")

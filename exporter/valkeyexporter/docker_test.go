@@ -22,6 +22,14 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 )
 
+// answerLost is a client whose next transaction, while arm is set, is applied by the real server and then reported as
+// lost: the exporter gets an error for each reply, as after a connection that broke before the answer arrived.
+type answerLost struct {
+	valkey.Client
+
+	arm *atomic.Bool
+}
+
 // realEnv is a real Valkey server: the same scenarios as the fake, read back with plain commands.
 func realEnv(t *testing.T, srv *segmenttest.Server) env {
 	t.Helper()
@@ -309,14 +317,6 @@ func TestExporter_Export_ACLWithoutTransactions(t *testing.T) {
 			assert.Equal(t, int64(6), readAll(t, admin, "p")[hourKey("p", "s", hourOf(used))].Hash["a"], "once")
 		})
 	}
-}
-
-// answerLost is a client whose next transaction, while arm is set, is applied by the real server and then reported as
-// lost: the exporter gets an error for each reply, as after a connection that broke before the answer arrived.
-type answerLost struct {
-	valkey.Client
-
-	arm *atomic.Bool
 }
 
 func (c answerLost) DoMulti(ctx context.Context, multi ...valkey.Completed) []valkey.ValkeyResult {

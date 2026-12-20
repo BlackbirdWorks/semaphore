@@ -16,9 +16,16 @@ import (
 // discardManager takes the events and keeps nothing: the cost measured is the one of the dispatcher.
 type discardManager struct{ exporter.NoDrops }
 
-func (discardManager) AddEvent(events.Event)      {}
+// flushSink is an exporter that discards its batches. The benchmark does not wait for a call of it: the batch is
+// finished when the dispatcher counts its events as exported, which is after the flush returned.
+type flushSink struct{}
+
+func (discardManager) AddEvent(events.Event) {}
+
 func (discardManager) QueueEvents([]events.Event) {}
-func (discardManager) Start()                     {}
+
+func (discardManager) Start() {}
+
 func (discardManager) Stop(context.Context) error { return nil }
 
 func benchDispatcher(b *testing.B, exporters int, gate chan struct{}) *events.Dispatcher {
@@ -124,10 +131,6 @@ func BenchmarkCollect(b *testing.B) {
 		require.Equal(b, before+uint64(iterations), disp.Status().Queue.Dropped.QueueFull)
 	})
 }
-
-// flushSink is an exporter that discards its batches. The benchmark does not wait for a call of it: the batch is
-// finished when the dispatcher counts its events as exported, which is after the flush returned.
-type flushSink struct{}
 
 func (flushSink) IsBulk() bool { return true }
 
