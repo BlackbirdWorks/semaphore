@@ -33,7 +33,12 @@ func storeDef(name, identity string, exp exporter.Exporter, pipe events.Pipeline
 // shortWaitManager is the engine manager with a flush wait budget of one nanosecond: the wait of the other policies
 // for a running flush is over at once, so only the block policy can wait for room.
 func shortWaitManager(_ string, cfg exporter.Config, logger *slog.Logger) events.EventManager {
-	return exporter.NewManager[events.Event]([]exporter.Config{cfg}, 0, logger, exporter.WithFlushWaitBudget(time.Nanosecond))
+	return exporter.NewManager[events.Event](
+		[]exporter.Config{cfg},
+		0,
+		logger,
+		exporter.WithFlushWaitBudget(time.Nanosecond),
+	)
 }
 
 func TestDispatcher_BlockWaitsForRoomInTheStore(t *testing.T) {
@@ -104,7 +109,13 @@ func TestDispatcher_BlockWaitsForRoomInTheStore(t *testing.T) {
 
 			status := func() events.ExporterStatus { return statusOf(t, new(disp.Status()), "a") }
 
-			require.Eventually(t, func() bool { return status().Handed == 3 }, wait, time.Millisecond, "the events to be handed")
+			require.Eventually(
+				t,
+				func() bool { return status().Handed == 3 },
+				wait,
+				time.Millisecond,
+				"the events to be handed",
+			)
 
 			shutdown := make(chan error, 1)
 			stop := func(ctx context.Context) {
@@ -138,7 +149,12 @@ func TestDispatcher_BlockWaitsForRoomInTheStore(t *testing.T) {
 
 				go func() {
 					_, applyErr := disp.Apply(context.Background(), []events.ExporterDef{
-						storeDef("a", "v2", &nopExporter{}, events.Pipeline{Overflow: tt.policy, BlockTimeout: timeout}),
+						storeDef(
+							"a",
+							"v2",
+							&nopExporter{},
+							events.Pipeline{Overflow: tt.policy, BlockTimeout: timeout},
+						),
 					})
 					applied <- applyErr
 				}()
@@ -171,7 +187,12 @@ func TestDispatcher_BlockWaitsForRoomInTheStore(t *testing.T) {
 
 			// every offered event is exported or counted in one drop reason, none twice and none uncounted
 			assert.Equal(t, uint64(3), got.Handed)
-			assert.Equal(t, got.Handed, got.Exported+got.Dropped.Total()+got.Queued, "delivered plus dropped is offered")
+			assert.Equal(
+				t,
+				got.Handed,
+				got.Exported+got.Dropped.Total()+got.Queued,
+				"delivered plus dropped is offered",
+			)
 		})
 	}
 }

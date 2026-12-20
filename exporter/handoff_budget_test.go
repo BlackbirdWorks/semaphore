@@ -113,13 +113,13 @@ func TestManager_HandoffGivesUpEachEventAtItsOwnDeadline(t *testing.T) {
 
 			return exporter.HandoffBudget{
 				Deadlines: deadlines, Now: clockNow,
-				After: func(d time.Duration) <-chan time.Time {
+				After: func(d time.Duration) (<-chan time.Time, func()) {
 					fire := make(chan time.Time, 1)
 					timers <- fire
 
 					waits <- d
 
-					return fire
+					return fire, func() {}
 				},
 			}
 		},

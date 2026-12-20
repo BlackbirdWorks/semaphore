@@ -28,7 +28,7 @@ type managed struct {
 	finished chan struct{}
 	name     *nameEntry
 	// after is the timer of the block deadline and now the clock that stamps it, injected.
-	after func(time.Duration) <-chan time.Time
+	after func(time.Duration) (<-chan time.Time, func())
 	now   func() time.Time
 	// retired is closed when the instance leaves the set: the goroutine that waits for room stops waiting. retire
 	// closes it.
@@ -242,12 +242,12 @@ func (m *managed) beginWait() exporter.HandoffBudget {
 }
 
 // afterOrNow is the timer of the instance, or a channel that delivers at once for a wait that is over.
-func (m *managed) afterOrNow(wait time.Duration) <-chan time.Time {
+func (m *managed) afterOrNow(wait time.Duration) (<-chan time.Time, func()) {
 	if wait <= 0 {
 		over := make(chan time.Time)
 		close(over)
 
-		return over
+		return over, func() {}
 	}
 
 	return m.after(wait)
@@ -281,7 +281,7 @@ func (m *managed) fill(batch []Event) []Event {
 
 // limits are the sizes and the clock of the dispatcher that an instance takes.
 type limits struct {
-	after func(time.Duration) <-chan time.Time
+	after func(time.Duration) (<-chan time.Time, func())
 	now   func() time.Time
 	// stopRetries ends the retries of the exporter; it may be nil.
 	stopRetries    context.CancelFunc
@@ -473,8 +473,12 @@ func (m *managed) place(events []Event, until time.Time) {
 	expired := remaining <= 0
 
 	var deadline <-chan time.Time
+
 	if !expired {
-		deadline = m.after(remaining)
+		var stop func()
+
+		deadline, stop = m.after(remaining)
+		defer stop()
 	}
 
 	for _, event := range events {
