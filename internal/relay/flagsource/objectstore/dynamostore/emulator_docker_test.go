@@ -497,3 +497,11 @@ func TestEmulator_IndexMissing(t *testing.T) {
 	assert.True(t, adapter.Stats().DeltaUnavailable)
 	assert.Equal(t, deltaset.ReasonDeltaUnavailable, adapter.Stats().LastFullReason)
 }
+
+// setFixedDate stamps every answer from now on with this Date, unless setDates gives one.
+func (s *spyTransport) setFixedDate(at time.Time) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	s.fixed = at
+}
