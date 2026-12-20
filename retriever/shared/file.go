@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
 
 	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
 )
@@ -58,7 +57,7 @@ func open(fsys fs.FS, path string) (fs.File, error) {
 	if fsys != nil {
 		file, err = fsys.Open(path)
 	} else {
-		file, err = os.Open(filepath.Clean(path))
+		file, err = os.Open(path)
 	}
 
 	if err != nil {

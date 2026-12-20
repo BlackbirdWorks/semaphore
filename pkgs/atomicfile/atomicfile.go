@@ -157,7 +157,7 @@ func createTemp(dir, base string, perm fs.FileMode) (*os.File, error) {
 
 		name := tempPrefix(base) + strconv.Itoa(os.Getpid()) + "-" + hex.EncodeToString(raw[:])
 
-		file, err := os.OpenFile(filepath.Clean(filepath.Join(dir, name)), os.O_RDWR|os.O_CREATE|os.O_EXCL, perm)
+		file, err := os.OpenFile(filepath.Join(dir, name), os.O_RDWR|os.O_CREATE|os.O_EXCL, perm)
 		if errors.Is(err, fs.ErrExist) {
 			continue
 		}

@@ -7,7 +7,6 @@ import (
 	"io"
 	"log/slog"
 	"os"
-	"path/filepath"
 	"runtime"
 	"runtime/pprof"
 	"time"
@@ -160,7 +159,7 @@ func newTarget(ctx context.Context, opts *Command, workers int) (soakTarget, err
 
 // startCPUProfile starts a CPU profile written to path and returns the function that stops it.
 func startCPUProfile(path string) (func(), error) {
-	file, err := os.Create(filepath.Clean(path))
+	file, err := os.Create(path)
 	if err != nil {
 		return nil, fmt.Errorf("create CPU profile file: %w", err)
 	}

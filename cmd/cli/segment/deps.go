@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"os"
-	"path/filepath"
 	"time"
 
 	"github.com/redis/go-redis/v9"
@@ -80,7 +79,7 @@ type Deps struct {
 func DefaultDeps() Deps {
 	return Deps{
 		LookupEnv: os.LookupEnv, ReadFile: os.ReadFile, Stdin: os.Stdin, Connect: connector(),
-		Open: func(name string) (io.ReadCloser, error) { return os.Open(filepath.Clean(name)) },
+		Open: func(name string) (io.ReadCloser, error) { return os.Open(name) },
 	}
 }
 
