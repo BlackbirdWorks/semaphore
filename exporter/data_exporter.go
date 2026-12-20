@@ -70,9 +70,11 @@ type HandoffWait struct {
 
 // HandoffBudget is what one QueueEvents may wait for.
 type HandoffBudget struct {
-	// Now is the clock the deadlines are measured on, and After the timer on that clock.
+	// Now is the clock the deadlines are measured on, and After the timer on that clock: it returns the channel
+	// that delivers when the wait is over and the function that stops the timer. The manager stops every timer it
+	// arms, when the deadline it waits for moves and when the wait ends.
 	Now   func() time.Time
-	After func(time.Duration) <-chan time.Time
+	After func(time.Duration) (<-chan time.Time, func())
 	// Abort is closed when the owner stops: the wait ends at once and what is left is offered to the store with
 	// its drop policy.
 	Abort <-chan struct{}

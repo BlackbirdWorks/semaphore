@@ -58,9 +58,10 @@ type DispatcherConfig struct {
 	DrainContext DrainContextFunc
 	// After is the timer of the block deadline, Wait the pause between the attempts of a retry (it returns early
 	// when the wake channel, the drain deadline, delivers), Now the clock of the time budget of a retry and Rand the
-	// source of the jitter of the waits (a value in [0, 1)). The defaults are [time.After], [poller.Wait],
+	// source of the jitter of the waits (a value in [0, 1)). The timer returns its channel and the function that
+	// stops it (a timer that is not needed any more must be stopped). The defaults are [time.NewTimer], [poller.Wait],
 	// [clock.Mono] (elapsed time) and [rand.Float64]; a test injects them.
-	After        func(time.Duration) <-chan time.Time
+	After        func(time.Duration) (<-chan time.Time, func())
 	Wait         poller.Waiter
 	Now          func() time.Time
 	Rand         func() float64
@@ -81,7 +82,7 @@ func (c *DispatcherConfig) defaults() {
 	}
 
 	if c.After == nil {
-		c.After = time.After
+		c.After = newTimer
 	}
 
 	if c.Wait == nil {
@@ -565,4 +566,11 @@ func (d *Dispatcher) admit(event Event, within func(exporter.ExportableEvent) bo
 
 		return false
 	}
+}
+
+// newTimer is the default timer of the block deadline: the channel of a [time.Timer] and its Stop.
+func newTimer(wait time.Duration) (<-chan time.Time, func()) {
+	timer := time.NewTimer(wait)
+
+	return timer.C, func() { timer.Stop() }
 }

@@ -294,12 +294,12 @@ func (e *Evaluator) ConfigTag(set *FlagSet, keys []string) (uint64, bool) {
 
 // configTagScheme is part of every configuration tag: a change of what the body looks like for the same flags must
 // change it.
-const configTagScheme = "config-v1"
+const configTagScheme = "config-v2"
 
 // configRefusedForm marks, in the tag, a flag that the configuration answer serves in its refused form. The tag hashes
 // the content of the flags (not the served bytes, which are built later and once per flag set), so every change of the
 // served form of a flag needs its own marker here or a new scheme above.
-const configRefusedForm = "in-process-refused-v2"
+const configRefusedForm = "in-process-refused-v3"
 
 // mixConfigFlag mixes a flag of the configuration answer into the hash; a key the flag set does not hold is not in the
 // answer, so it adds nothing.
@@ -312,6 +312,12 @@ func (f *FlagSet) mixConfigFlag(sum uint64, memo *changeMemo, key string) uint64
 	sum = mixUint(mixString(sum, key), plain)
 
 	use := f.uses[key]
+
+	if use.wide != "" {
+		// the body shows the flag refused for a number a 32-bit client reads wrongly: the reason is what it shows
+		sum = mixString(mixString(sum, configRefusedForm), use.wide)
+	}
+
 	if len(use.names) > 0 {
 		// the body shows such a flag in its refused form (see [flagdef.InternalFlag.RefusedInProcess]), not the
 		// plain one that the hash above stands for: a tag made before the refusal existed must not match

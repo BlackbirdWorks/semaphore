@@ -101,7 +101,7 @@ POST /v1/flag/configuration
 body sent: "{}"
 status: 200
 Content-Type: application/json
-Etag: "cfg-30d868d524d186d5"
+Etag: "cfg-36e83c50bdb2a314"
 Cache-Control: private, no-store
 
 {"flags":{"bool-flag":{"variations":{"off":false,"on":true},"targeting":[{"name":"rule\u003c1\u003e\u0026","query":"key eq \"a\u0026b\u003cc\u003e\"","variation":"on"}],"defaultRule":{"variation":"off"},"trackEvents":true,"metadata":{"alpha":"\u003cb\u003e\u0026amp;","big":12345678901234567890,"empty":{},"flt":1.5,"mid":[3,["x",null]],"none":[],"zeta":1}},"disabled-flag":{"variations":{"v":1},"defaultRule":{"variation":"v"},"trackEvents":true,"disable":true},"empty-lists-flag":{"variations":{"v":1,"w":2},"targeting":[],"defaultRule":{"variation":"v"},"trackEvents":false,"disable":false,"version":"","metadata":{}},"obj-flag":{"variations":{"a":{"html":"\u003cscript\u003ealert('x')\u0026\u003c/script\u003e","list":[],"nothing":null,"num":1e+21,"sep":"line\u2028para\u2029","small":0.000001,"text":"","zero":0},"b":{"arr":[1,2.5,"three",true,null]},"c":{"plain":"x"}},"defaultRule":{"variation":"a"},"trackEvents":true},"progressive-flag":{"variations":{"off":false,"on":true},"defaultRule":{"name":"ramp","progressiveRollout":{"initial":{"variation":"off","percentage":0,"date":<time>},"end":{"variation":"on","percentage":100,"date":<time>}}},"trackEvents":true},"scheduled-flag":{"variations":{"off":false,"on":true},"defaultRule":{"variation":"off"},"scheduledRollout":[{"targeting":[{"name":"base","query":"beta eq \"true\"","percentage":{"off":0,"on":100},"disable":false}],"date":<time>},{"defaultRule":{"variation":"on"},"date":<time>}],"trackEvents":true},"str-flag":{"variations":{"html":"\u003ca href=\"x\"\u003e\u0026\u003c/a\u003e","uni":"café 😀"},"bucketingKey":"team","defaultRule":{"percentage":{"html":40,"uni":60}},"trackEvents":true}}}
@@ -111,7 +111,7 @@ POST /v1/flag/configuration
 body sent: "{\"flags\":[\"bool-flag\",\"nope\",\"obj-flag\"]}"
 status: 200
 Content-Type: application/json
-Etag: "cfg-7548a2f4382ac31f"
+Etag: "cfg-f600fe664a82f55a"
 Cache-Control: private, no-store
 
 {"flags":{"bool-flag":{"variations":{"off":false,"on":true},"targeting":[{"name":"rule\u003c1\u003e\u0026","query":"key eq \"a\u0026b\u003cc\u003e\"","variation":"on"}],"defaultRule":{"variation":"off"},"trackEvents":true,"metadata":{"alpha":"\u003cb\u003e\u0026amp;","big":12345678901234567890,"empty":{},"flt":1.5,"mid":[3,["x",null]],"none":[],"zeta":1}},"obj-flag":{"variations":{"a":{"html":"\u003cscript\u003ealert('x')\u0026\u003c/script\u003e","list":[],"nothing":null,"num":1e+21,"sep":"line\u2028para\u2029","small":0.000001,"text":"","zero":0},"b":{"arr":[1,2.5,"three",true,null]},"c":{"plain":"x"}},"defaultRule":{"variation":"a"},"trackEvents":true}}}

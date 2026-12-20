@@ -21,6 +21,26 @@ compat_gt_max31m1:
     - {query: 'n gt 2147483647', variation: hit}
   defaultRule: {variation: miss}
 
+# JSON Logic arithmetic on literals that are in the 32-bit range, whose result is not: the flag holds no wide literal,
+# so it is served; the 32-bit client and the relay must agree on the comparison with a wide attribute
+compat_logic_mult:
+  variations: {hit: hit, miss: miss}
+  targeting:
+    - {query: '{"==":[{"*":[100000,100000]},{"var":"n"}]}', variation: hit}
+  defaultRule: {variation: miss}
+
+compat_logic_sum:
+  variations: {hit: hit, miss: miss}
+  targeting:
+    - {query: '{"==":[{"+":[2000000000,2000000000]},{"var":"n"}]}', variation: hit}
+  defaultRule: {variation: miss}
+
+compat_object_nested:
+  variations:
+    big: {n: 3000000000, list: [3000000000, 1.5]}
+    small: {n: 1, list: [1]}
+  defaultRule: {variation: big}
+
 compat_int_p31:
   variations: {big: 2147483648, small: 1}
   defaultRule: {variation: big}

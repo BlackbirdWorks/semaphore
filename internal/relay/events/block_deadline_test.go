@@ -31,6 +31,14 @@ func (d *dueTimers) armedAt(start time.Time, offset time.Duration) bool {
 	return false
 }
 
+// live is the number of timers that are armed and neither fired nor stopped.
+func (d *dueTimers) live() int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	return len(d.pending)
+}
+
 // deadlineStep is one move of the clock of the block deadline test.
 type deadlineStep struct {
 	// at is the time on the clock, from the offer of the first event, the clock moves to
@@ -218,6 +226,9 @@ func TestDispatcher_BlockDeadlineIsPerEvent(t *testing.T) {
 			// the exporter takes every event that was kept before the shutdown, which would offer what still waits
 			require.Eventually(t, func() bool { return held.exported.Load() == tt.wantExported }, wait,
 				time.Millisecond)
+
+			// every timer that was armed is stopped or fired once the batch is handled
+			require.Eventually(t, func() bool { return tim.live() == 0 }, wait, time.Millisecond, "live timers")
 
 			_, err = disp.Shutdown(bounded(t))
 			require.NoError(t, err)

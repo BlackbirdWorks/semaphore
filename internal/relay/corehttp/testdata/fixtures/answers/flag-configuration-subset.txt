@@ -1,6 +1,6 @@
 status: 200
 Content-Type: application/json
-Etag: "cfg-2a921b30e2e678ee"
+Etag: "cfg-9a2d9a96da868845"
 Last-Modified: Sun, 15 Jun 2025 12:00:00 GMT
 Cache-Control: private, no-store
 Vary: Authorization, X-API-Key, Origin
