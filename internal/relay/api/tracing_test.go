@@ -155,8 +155,8 @@ func Test_Tracing(t *testing.T) {
 			span := spans[0]
 			assert.Equal(t, tt.wantName, span.Name())
 			assert.Equal(t, trace.SpanKindServer, span.SpanKind())
-			assert.Equal(t, "github.com/blackbirdworks/huma-middleware/middleware/tracing", span.InstrumentationScope().Name,
-				"the server span carries the scope of the middleware")
+			assert.Equal(t, "github.com/blackbirdworks/huma-middleware/middleware/tracing",
+				span.InstrumentationScope().Name, "the server span carries the scope of the middleware")
 
 			callerTrace := "4bf92f3577b34da6a3ce929d0e0e4736"
 			callerSpan := "00f067aa0e0e0e0e"
@@ -725,10 +725,10 @@ func requireNoSecretInLogs(t *testing.T, entries []slogutil.Entry, secret string
 	}
 }
 
-// Test_TracingSampling checks what the sampler and the incoming traceparent decide: a request without one starts a trace
-// that the ratio sampler decides on, a sampled parent is joined and recorded, an unsampled parent is joined and not
-// recorded, and the trace ID of the parent reaches the context of the handlers (the log lines read it from there, the
-// same context the propagator injects from into an outgoing call) only when the caller is trusted.
+// Test_TracingSampling checks what the sampler and the incoming traceparent decide: a request without one starts a
+// trace that the ratio sampler decides on, a sampled parent is joined and recorded, an unsampled parent is joined and
+// not recorded, and the trace ID of the parent reaches the context of the handlers (the log lines read it from there,
+// the same context the propagator injects from into an outgoing call) only when the caller is trusted.
 func Test_TracingSampling(t *testing.T) {
 	t.Parallel()
 
@@ -742,8 +742,8 @@ func Test_TracingSampling(t *testing.T) {
 		name        string
 		traceparent string
 		ratio       float64
-		trusted     bool
 		wantSpans   int
+		trusted     bool
 		// wantJoined: the trace of the request is the trace of the caller.
 		wantJoined bool
 	}{
