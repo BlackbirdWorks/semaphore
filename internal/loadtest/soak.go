@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/internal/loadtest/internal/latency"
+	"github.com/blackbirdworks/semaphore/pkgs/poller"
 )
 
 const (
@@ -180,11 +181,11 @@ func Run(ctx context.Context, t Target, options *Options, out io.Writer) Report 
 
 	ticks := opts.Ticks
 	if ticks == nil {
-		// The soak report windows must close every opts.Interval exactly; pkgs/poller.Run adds jitter and backoff.
-		ticker := time.NewTicker(opts.Interval) //nolint:forbidigo // reason in the comment above
-		defer ticker.Stop()
+		// The soak report windows close every opts.Interval exactly, with no jitter.
+		var stopTicks func()
 
-		ticks = ticker.C
+		ticks, stopTicks = poller.NewTicker(opts.Interval)
+		defer stopTicks()
 	}
 
 	hist := make([]int64, latency.Buckets)
@@ -297,11 +298,11 @@ func watchdog(
 	start := time.Now()
 
 	if heapTicks == nil {
-		// The heap watchdog samples at a fixed heapPollInterval; pkgs/poller.Run adds jitter and backoff.
-		ticker := time.NewTicker(heapPollInterval) //nolint:forbidigo // reason in the comment above
-		defer ticker.Stop()
+		// The heap watchdog samples at a fixed heapPollInterval, with no jitter.
+		var stopTicks func()
 
-		heapTicks = ticker.C
+		heapTicks, stopTicks = poller.NewTicker(heapPollInterval)
+		defer stopTicks()
 	}
 
 	for {
