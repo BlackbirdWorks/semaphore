@@ -29,7 +29,7 @@ import (
 // This file is the one place where the middleware that wrap a whole listener are assembled. They are plain
 // http.Handler wrappers around the mux, the first one is the outermost:
 //
-//  1. tracing (OpenTelemetry server span, the library does it with otelhttp), only when OpenTelemetry is
+//  1. tracing (OpenTelemetry server span, started by the library's tracing middleware), only when OpenTelemetry is
 //     configured: without an exporter there is nothing to send and the middleware is not installed. It is outside
 //     the logging, so the request logger and the access log know the trace and span IDs;
 //  2. the request logger: the logger of the request, in the context of every request, with the request ID;
@@ -160,7 +160,7 @@ func (s *Server) tracingEnabled() bool {
 	return s.tracerProvider != nil || s.otelService.Enabled(&s.settings.Telemetry)
 }
 
-// origURLKey carries the URL of a request around the tracing middleware. The span of otelhttp records the query of
+// origURLKey carries the URL of a request around the tracing middleware. The server span records the query of
 // the URL (url.query), and the API key of a stream request is in its query: the middleware sees the URL without
 // secrets, the handlers the real one (Test_TracingAndLogsDoNotRecordTheAPIKey).
 type origURLKey struct{}

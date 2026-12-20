@@ -9,6 +9,7 @@ import (
 	"github.com/valkey-io/valkey-go"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/keysync"
+	"github.com/blackbirdworks/semaphore/pkgs/valkeyerr"
 )
 
 // msPerSecond and usPerMilli turn the answer of TIME into milliseconds.
@@ -73,7 +74,7 @@ func (s *Store) probeWith(ctx context.Context, prefix string, since int64, withR
 			continue
 		}
 
-		reply, replied := replyOf(resErr)
+		reply, replied := valkeyerr.Reply(resErr)
 		if replied && (refused(reply.Error()) || unknownRole(reply.Error(), withRole)) {
 			return keysync.Snapshot{}, refusal(reply.Error(), withRole)
 		}
@@ -163,7 +164,7 @@ func unknownRole(text string, withRole bool) bool {
 // nestedFailure is the refusal or the wrong type that a command reports inside the answer of EXEC, nil when none does.
 func nestedFailure(replies []valkey.ValkeyMessage, withRole bool) error {
 	for _, reply := range replies {
-		nested, replied := replyOf(reply.Error())
+		nested, replied := valkeyerr.Reply(reply.Error())
 		if replied && (refused(nested.Error()) || unknownRole(nested.Error(), withRole)) {
 			return refusal(nested.Error(), withRole)
 		}

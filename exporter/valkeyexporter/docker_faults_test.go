@@ -17,6 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/testproxy"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
+	"github.com/blackbirdworks/semaphore/pkgs/valkeyerr"
 )
 
 const (
@@ -245,7 +246,7 @@ func TestExporter_Export_RealServerRefusals(t *testing.T) {
 					require.NoError(t, getErr)
 					assert.Equal(t, "x", held, "the key of the other type is untouched")
 				} else {
-					assert.True(t, valkey.IsValkeyNil(getErr), fmt.Sprint("nothing was applied: ", getErr))
+					assert.True(t, valkeyerr.IsNil(getErr), fmt.Sprint("nothing was applied: ", getErr))
 					assert.Empty(t, rig.hash(t, "bad"))
 				}
 			})

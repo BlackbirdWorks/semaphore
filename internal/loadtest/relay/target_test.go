@@ -204,7 +204,7 @@ func TestRelay_CloseRemovesTempDir(t *testing.T) {
 	r.Close()
 
 	_, err = os.Stat(dir)
-	assert.True(t, os.IsNotExist(err), "the temp dir must be removed by Close, got %v", err)
+	assert.ErrorIs(t, err, os.ErrNotExist, "the temp dir must be removed by Close")
 }
 
 // A directory name with YAML syntax characters must not break the bootstrap file of the relay.

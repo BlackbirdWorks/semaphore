@@ -93,6 +93,77 @@ func (s *Set) FlagKeys() []string {
 	return sortedKeys(s.Last)
 }
 
+// Partition splits the set into count sets by the part that group gives for each flag key (a number from 0 to count-1;
+// another number drops the key). The part holds the flags of its keys with the counts and last uses that the set holds
+// for them, and the buckets that have a count of one of them: it is the set that [Fold] makes of the records of those
+// flags alone, without reading the records again. A part that holds no flag is nil. A nil set has no parts.
+func (s *Set) Partition(count int, group func(flagKey string) int) []*Set {
+	if s == nil || count <= 0 {
+		return nil
+	}
+
+	parts := make([]*Set, count)
+
+	for key, last := range s.Last {
+		idx := group(key)
+		if idx < 0 || idx >= count {
+			continue
+		}
+
+		partOf(parts, idx, s).Last[key] = last
+	}
+
+	for _, held := range s.Hours {
+		for idx, counts := range partCounts(held, count, group) {
+			if counts != nil {
+				part := partOf(parts, idx, s)
+				part.Hours = append(part.Hours, Bucket{Start: held.Start, ExpireAt: held.ExpireAt, Counts: counts})
+			}
+		}
+	}
+
+	for _, held := range s.Days {
+		for idx, counts := range partCounts(held, count, group) {
+			if counts != nil {
+				part := partOf(parts, idx, s)
+				part.Days = append(part.Days, Bucket{Start: held.Start, ExpireAt: held.ExpireAt, Counts: counts})
+			}
+		}
+	}
+
+	return parts
+}
+
+// partOf is the part at idx; the first use makes it, with the maps sized for an even share of the set.
+func partOf(parts []*Set, idx int, from *Set) *Set {
+	if parts[idx] == nil {
+		parts[idx] = &Set{Last: make(map[string]int64, len(from.Last)/len(parts)+1), LastExpireAt: from.LastExpireAt}
+	}
+
+	return parts[idx]
+}
+
+// partCounts are the counts of the bucket by the part of their key, in one pass over the bucket; a part that the bucket
+// has no count for is nil.
+func partCounts(held Bucket, count int, group func(flagKey string) int) []map[string]int64 {
+	out := make([]map[string]int64, count)
+
+	for key, total := range held.Counts {
+		idx := group(key)
+		if idx < 0 || idx >= count {
+			continue
+		}
+
+		if out[idx] == nil {
+			out[idx] = make(map[string]int64, len(held.Counts)/count+1)
+		}
+
+		out[idx][key] = total
+	}
+
+	return out
+}
+
 // sortedKeys are the keys of the map in bytewise order, collected into a slice of the right size from the start. A map
 // without keys has no slice (nil), as [slices.Sorted] gives.
 func sortedKeys[V any](from map[string]V) []string {

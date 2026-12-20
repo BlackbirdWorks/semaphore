@@ -264,8 +264,12 @@ func (b Builder) applyKafkaSASL(id *identity, cfg *sarama.Config, spec *bootstra
 		sasl.SCRAMAuthzID = spec.SCRAMAuthzID
 	}
 
-	if spec.Version != 0 {
-		sasl.Version = int16(spec.Version) //nolint:gosec // a SASL version is 0 or 1
+	switch spec.Version {
+	case 0:
+	case int(sarama.SASLHandshakeV1):
+		sasl.Version = sarama.SASLHandshakeV1
+	default:
+		return settingsError("kafka.net.sasl.version", "must be 0 or 1")
 	}
 
 	password, err := b.secret(id, "kafka.net.sasl.password", spec.Password)

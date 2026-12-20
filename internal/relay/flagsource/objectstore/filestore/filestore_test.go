@@ -970,9 +970,12 @@ func (f *scriptedFile) Read(buf []byte) (int, error) {
 	return count, nil
 }
 
+// errScriptedSeek is what a scriptedFile answers to a seek other than back to the start.
+var errScriptedSeek = errors.New("scriptedFile: unsupported seek")
+
 func (f *scriptedFile) Seek(offset int64, whence int) (int64, error) {
 	if offset != 0 || whence != io.SeekStart {
-		return 0, fmt.Errorf("scriptedFile: seek %d %d", offset, whence) //nolint:err113 // a test file
+		return 0, fmt.Errorf("%w: seek %d %d", errScriptedSeek, offset, whence)
 	}
 
 	f.pos = 0

@@ -11,6 +11,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redisproto"
+	"github.com/blackbirdworks/semaphore/pkgs/valkeyerr"
 )
 
 // The snapshot limits are the ones of package redisproto.
@@ -73,7 +74,7 @@ func (p *Provider) run(ctx context.Context, build func(valkey.Builder) valkey.Co
 	err = results[0].Error()
 	if err != nil && !errors.Is(err, valkey.Nil) {
 		res := newResult(ctx, callCtx, p.closed.Load())
-		p.record(res.classify(err))
+		p.record(res.classify(ctx, callCtx, err))
 
 		if isWrongType(err) {
 			// the store answered about this set: the key does not hold a set. A consumer tells that from a store that fails.
@@ -302,7 +303,7 @@ func scanPage(res valkey.ValkeyResult) (uint64, []string, error) {
 // isWrongType reports whether the store answered that the key holds another kind of value, see
 // [redisproto.IsWrongTypeReply].
 func isWrongType(err error) bool {
-	verr, ok := errorReplyOf(err)
+	verr, ok := valkeyerr.Reply(err)
 
 	return ok && redisproto.IsWrongTypeReply(verr.Error())
 }
