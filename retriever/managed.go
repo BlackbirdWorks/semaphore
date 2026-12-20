@@ -12,6 +12,8 @@ import (
 type Managed struct {
 	// Source is the retriever that was adapted.
 	Source Retriever
+	// init is the Init of the lifecycle, held as a function so that its error is returned as the retriever made it.
+	init      func(ctx context.Context, flagset *string) error
 	lifecycle InitializableRetriever
 	hinter    FormatHinter
 }
@@ -24,6 +26,7 @@ func Adapt(r Retriever) Managed {
 
 	if lifecycle, ok := r.(InitializableRetriever); ok {
 		managed.lifecycle = lifecycle
+		managed.init = lifecycle.Init
 	}
 
 	if hinter, ok := r.(FormatHinter); ok {
@@ -35,11 +38,11 @@ func Adapt(r Retriever) Managed {
 
 // Init initialises the retriever with the flagset. It does nothing for a retriever that cannot be initialised.
 func (m Managed) Init(ctx context.Context, flagset *string) error {
-	if m.lifecycle == nil {
+	if m.init == nil {
 		return nil
 	}
 
-	return m.lifecycle.Init(ctx, flagset)
+	return m.init(ctx, flagset)
 }
 
 // Shutdown shuts the retriever down; it does nothing for a retriever that has no lifecycle.

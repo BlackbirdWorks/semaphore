@@ -83,7 +83,7 @@ type jlCompiler struct {
 
 // compileJSONLogicSegments compiles the query, which is decoded JSON. found is false, with a nil result, when the query
 // has no inSegment operation.
-func compileJSONLogicSegments(query any) (compiled *jlSegments, found bool, err error) {
+func compileJSONLogicSegments(query any) (*jlSegments, bool, error) {
 	if !hasInSegment(query) {
 		return nil, false, nil
 	}

@@ -108,10 +108,12 @@ func readFlags(data []byte, format string, limit int) (*flagsRead, error) {
 		return nil, &formatError{format: format}
 	}
 
-	root, _, err := parse(data, requireJSON)
+	parsed, err := parse(data, requireJSON)
 	if err != nil {
 		return nil, err
 	}
+
+	root := parsed.node
 
 	flags := Flags{}
 
@@ -133,10 +135,12 @@ func (e *formatError) Error() string {
 func (*formatError) Is(target error) bool { return target == ErrUnsupportedFormat }
 
 func decodeDocument(data []byte, wantKind string, out any) (DecodeInfo, error) {
-	root, _, err := parse(data, false)
+	parsed, err := parse(data, false)
 	if err != nil {
 		return DecodeInfo{}, err
 	}
+
+	root := parsed.node
 
 	apiVersion, kind, readable := headerOf(root)
 	if !readable {
@@ -196,39 +200,42 @@ func validJSON(data []byte) bool {
 	return jsontext.Value(data).IsValid(jsontext.AllowDuplicateNames(true), jsontext.AllowInvalidUTF8(true))
 }
 
-// parse reads one YAML or JSON document into a node tree. found is false, with a nil root, for an empty document.
-func parse(data []byte, requireJSON bool) (root *yaml.Node, found bool, err error) {
-	if validJSON(data) {
-		root, err = jsonTree(data)
+// document is the node tree of one document; node is nil for an empty one.
+type document struct{ node *yaml.Node }
 
-		return root, root != nil, err
+// parse reads one YAML or JSON document into a node tree. the node of the result is nil for an empty document.
+func parse(data []byte, requireJSON bool) (document, error) {
+	if validJSON(data) {
+		root, err := jsonTree(data)
+
+		return document{node: root}, err
 	}
 
 	if requireJSON {
-		return nil, false, &DecodeError{Reason: reasonInvalidJSON}
+		return document{}, &DecodeError{Reason: reasonInvalidJSON}
 	}
 
 	dec := yaml.NewDecoder(bytes.NewReader(data))
 
 	var doc yaml.Node
 
-	err = dec.Decode(&doc)
+	err := dec.Decode(&doc)
 	if errors.Is(err, io.EOF) {
-		return nil, false, nil
+		return document{}, nil
 	}
 
 	if err != nil {
-		return nil, false, &DecodeError{Reason: "syntax error", Line: errorLine(err)}
+		return document{}, &DecodeError{Reason: "syntax error", Line: errorLine(err)}
 	}
 
 	var extra yaml.Node
 
 	err = dec.Decode(&extra)
 	if !errors.Is(err, io.EOF) {
-		return nil, false, &DecodeError{Reason: "only one YAML document is allowed", Line: extra.Line}
+		return document{}, &DecodeError{Reason: "only one YAML document is allowed", Line: extra.Line}
 	}
 
-	return &doc, true, nil
+	return document{node: &doc}, nil
 }
 
 // errorLine extracts the line number of a yaml.v3 syntax error ("yaml: line 3: ...") and nothing else.

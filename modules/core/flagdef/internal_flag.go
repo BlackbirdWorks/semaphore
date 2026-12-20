@@ -828,10 +828,14 @@ func (f *InternalFlag) validateRules(ctx context.Context, svc *Service) ([]*Reso
 		var err error
 
 		// held[i] stays nil when the rule has no nikunjy query
-		held[i], _, err = rule.validate(svc, isDefaultRule, f.GetVariations())
+		var kept heldQuery
+
+		kept, err = rule.validate(svc, isDefaultRule, f.GetVariations())
 		if err != nil {
 			return nil, wrapSegmentError(err, ruleLabel(i, rule))
 		}
+
+		held[i] = kept.query
 
 		svc.warnUndefinedSegments(ctx, rule, i, evaluatorOfResolved(held[i]))
 

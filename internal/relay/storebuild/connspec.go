@@ -16,7 +16,12 @@ import (
 func ConnectionSpec(
 	conn bootstrap.Connection,
 	opts bootstrap.LoadOptions,
-) (spec connection.Spec, found bool, err error) {
+) (connection.Spec, bool, error) {
+	var (
+		spec connection.Spec
+		err  error
+	)
+
 	// a failed build returns the typed nil of its spec, as the connection of its kind did before found existed
 	switch {
 	case conn.S3 != nil:

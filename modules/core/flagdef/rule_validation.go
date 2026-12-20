@@ -40,51 +40,55 @@ var (
 
 // IsValid is checking if the rule is valid.
 func (r *Rule) IsValid(svc *Service, defaultRule bool, variations map[string]*any) error {
-	_, _, err := r.validate(svc, defaultRule, variations)
+	_, err := r.validate(svc, defaultRule, variations)
 
 	return err
 }
 
+// heldQuery is the resolved query that a validation keeps alive: it is empty (nil query) for a rule without a nikunjy
+// query.
+type heldQuery struct{ query *ResolvedQuery }
+
 // validate is IsValid. It also returns the resolved query of a nikunjy query, with the evaluator that validated it, so
-// that the caller does not look the query up again and keeps it alive until a rule points to it. found is false, with a
-// nil result, if the rule has no nikunjy query to validate.
+// that the caller does not look the query up again and keeps it alive until a rule points to it. The held query is
+// empty if the rule has no nikunjy query to validate.
 func (r *Rule) validate(
 	svc *Service, defaultRule bool, variations map[string]*any,
-) (resolved *ResolvedQuery, found bool, err error) {
+) (heldQuery, error) {
 	if !defaultRule && r.IsDisable() {
-		return nil, false, nil
+		return heldQuery{}, nil
 	}
 
 	if r.Percentages == nil && r.ProgressiveRollout == nil && r.VariationResult == nil {
-		return nil, false, errImpossibleToReturnValue
+		return heldQuery{}, errImpossibleToReturnValue
 	}
 
-	resolved, found, err = r.validateQuery(svc, defaultRule)
+	held, err := r.validateQuery(svc, defaultRule)
 	if err != nil {
-		return nil, false, err
+		return heldQuery{}, err
 	}
 
 	err = r.validateOnError()
 	if err != nil {
-		return nil, false, err
+		return heldQuery{}, err
 	}
 
 	err = r.validatePercentages(variations)
 	if err != nil {
-		return nil, false, err
+		return heldQuery{}, err
 	}
 
 	err = r.validateProgressiveRollout(variations)
 	if err != nil {
-		return nil, false, err
+		return heldQuery{}, err
 	}
 
 	err = r.validateVariationResult(variations)
 	if err != nil {
-		return nil, false, err
+		return heldQuery{}, err
 	}
 
-	return resolved, found, nil
+	return held, nil
 }
 
 // validatePercentages validates the percentage configuration of the rule.
@@ -211,19 +215,19 @@ func (r *Rule) validateVariationResult(variations map[string]*any) error {
 }
 
 // validateQuery validates the query configuration of the rule: that the query is not empty and that its format is
-// valid, JSONLogic or Nikunjy. It also returns the resolved query of a nikunjy query; found is false, with a nil result,
-// for the query of a default rule and for a JSONLogic query.
-func (r *Rule) validateQuery(svc *Service, defaultRule bool) (resolved *ResolvedQuery, found bool, err error) {
+// valid, JSONLogic or Nikunjy. It also returns the resolved query of a nikunjy query; the held query is empty for the
+// query of a default rule and for a JSONLogic query.
+func (r *Rule) validateQuery(svc *Service, defaultRule bool) (heldQuery, error) {
 	if defaultRule {
 		if r.Query != nil && hasSegmentTerm(r.GetQuery()) {
-			return nil, false, errSegmentInDefaultRule
+			return heldQuery{}, errSegmentInDefaultRule
 		}
 
-		return nil, false, nil
+		return heldQuery{}, nil
 	}
 
 	if r.Query == nil {
-		return nil, false, errEachTargetingShouldHave
+		return heldQuery{}, errEachTargetingShouldHave
 	}
 
 	// Validate the query with the parser
@@ -232,20 +236,20 @@ func (r *Rule) validateQuery(svc *Service, defaultRule bool) (resolved *Resolved
 		// the JsonLogic library does not know inSegment: the compilation of the decoded query validates it
 		compiled, segErr := compileQuery(r.GetQuery())
 		if segErr != nil || compiled.jlSeg != nil {
-			return nil, false, segErr
+			return heldQuery{}, segErr
 		}
 
 		if !jsonlogic.IsValid(strings.NewReader(r.GetQuery())) {
-			return nil, false, errInvalidJsonlogicQuery
+			return heldQuery{}, errInvalidJsonlogicQuery
 		}
 
-		return nil, false, nil
+		return heldQuery{}, nil
 	default:
-		resolved, err = svc.validateNikunjy(r.GetQuery())
+		resolved, err := svc.validateNikunjy(r.GetQuery())
 		if err != nil {
-			return nil, false, err
+			return heldQuery{}, err
 		}
 
-		return resolved, true, nil
+		return heldQuery{query: resolved}, nil
 	}
 }
