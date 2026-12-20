@@ -14,7 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/ofrep"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
 
@@ -23,8 +23,8 @@ func TestEvaluate_DecodeRequestEdgeCases(t *testing.T) {
 
 	const targetFlag = "array-flag"
 
-	cfg := mock.FileConfig(configFlagsLocation)
-	ctrl := ofrep.NewOFREPEvaluate(mock.NewDefault(t, &cfg), &metric.Metrics{}, ofrep.EventStream{})
+	cfg := relaymock.FileConfig(configFlagsLocation)
+	ctrl := ofrep.NewOFREPEvaluate(relaymock.NewDefault(t, &cfg), &metric.Metrics{}, ofrep.EventStream{})
 	mux := http.NewServeMux()
 	mux.Handle(postOfrepVOneEvaluate, helper.Handle(ctrl.Evaluate, false))
 
@@ -168,8 +168,8 @@ rule-flag:
 	flagPath := filepath.Join(t.TempDir(), "flags.yaml")
 	require.NoError(t, os.WriteFile(flagPath, []byte(flagYAML), 0o600))
 
-	cfg := mock.FileConfig(flagPath)
-	ctrl := ofrep.NewOFREPEvaluate(mock.NewDefault(t, &cfg), &metric.Metrics{}, ofrep.EventStream{})
+	cfg := relaymock.FileConfig(flagPath)
+	ctrl := ofrep.NewOFREPEvaluate(relaymock.NewDefault(t, &cfg), &metric.Metrics{}, ofrep.EventStream{})
 	mux := http.NewServeMux()
 	mux.Handle(postOfrepVOneEvaluate, helper.Handle(ctrl.Evaluate, false))
 

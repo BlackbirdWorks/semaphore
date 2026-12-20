@@ -26,7 +26,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
@@ -69,10 +69,10 @@ func newTestLogger(t *testing.T) *slogkit.Logger {
 
 // testConf is what a server test configures: the settings of the HTTP layer, the API keys and the flag sets.
 type testConf struct {
-	flags *mock.FlagSets
+	flags *relaymock.FlagSets
 	// live, when set, is the source of the API keys instead of keys: the test replaces them while the server runs.
-	live *mock.LiveKeys
-	keys mock.Keys
+	live *relaymock.LiveKeys
+	keys relaymock.Keys
 	// opsURL is the base URL of the ops listener, set by the servers that start one.
 	opsURL   string
 	settings api.Settings
@@ -114,13 +114,13 @@ func (c *testConf) serverURL(baseURL, path string) string {
 }
 
 // newDefaultFlags serves fixtures.FlagConfigYAMLParentPath as the only flag set; the notifiers hear its changes.
-func newDefaultFlags(tb testing.TB, notifiers []notifier.Notifier) *mock.FlagSets {
+func newDefaultFlags(tb testing.TB, notifiers []notifier.Notifier) *relaymock.FlagSets {
 	tb.Helper()
 
-	cfg := mock.FileConfig(fixtures.FlagConfigYAMLParentPath)
+	cfg := relaymock.FileConfig(fixtures.FlagConfigYAMLParentPath)
 	cfg.Notifiers = notifiers
 
-	return mock.NewDefault(tb, &cfg)
+	return relaymock.NewDefault(tb, &cfg)
 }
 
 // newTestServer builds a server whose fatal errors (a failed bind, ...) fail the test and end the goroutine of
@@ -152,7 +152,7 @@ func newTestServer(
 		all = append(all, api.WithFlagSetResolver(conf.flags))
 
 		if svc.MonitoringService == nil {
-			svc.MonitoringService = mock.NewMonitoring(conf.flags)
+			svc.MonitoringService = relaymock.NewMonitoring(conf.flags)
 		}
 	}
 
@@ -300,7 +300,7 @@ func Test_CheckOFREPAPIExists(t *testing.T) {
 	listener, port := testhelpers.ListenLocal(t)
 	proxyConf := &testConf{
 		settings: api.Settings{Mode: api.ServerModeHTTP, Port: port},
-		keys: mock.Keys{
+		keys: relaymock.Keys{
 			Admin:      nil,
 			Evaluation: []string{fixtures.PlaceholderTest},
 		},
@@ -477,17 +477,17 @@ func Test_AuthenticationMiddleware(t *testing.T) {
 			},
 			{
 				name:          "Evaluation key provided",
-				configAPIKeys: &mock.Keys{Evaluation: []string{fixtures.PlaceholderTest}},
+				configAPIKeys: &relaymock.Keys{Evaluation: []string{fixtures.PlaceholderTest}},
 				want:          http.StatusUnauthorized,
 			},
 			{
 				name:          "Admin key provided, no evaluation key provided",
-				configAPIKeys: &mock.Keys{Admin: []string{fixtures.PlaceholderTest}},
+				configAPIKeys: &relaymock.Keys{Admin: []string{fixtures.PlaceholderTest}},
 				want:          http.StatusOK,
 			},
 			{
 				name: "Evaluation and Admin key provided",
-				configAPIKeys: &mock.Keys{
+				configAPIKeys: &relaymock.Keys{
 					Evaluation: []string{fixtures.PlaceholderTest},
 					Admin:      []string{fixtures.PlaceholderTest},
 				},
@@ -526,17 +526,17 @@ func Test_AuthenticationMiddleware(t *testing.T) {
 			},
 			{
 				name:          "Evaluation key provided",
-				configAPIKeys: &mock.Keys{Evaluation: []string{fixtures.PlaceholderTest}},
+				configAPIKeys: &relaymock.Keys{Evaluation: []string{fixtures.PlaceholderTest}},
 				want:          http.StatusUnauthorized,
 			},
 			{
 				name:          "Admin key provided, no evaluation key provided",
-				configAPIKeys: &mock.Keys{Admin: []string{fixtures.PlaceholderTest}},
+				configAPIKeys: &relaymock.Keys{Admin: []string{fixtures.PlaceholderTest}},
 				want:          http.StatusOK,
 			},
 			{
 				name: "Evaluation and Admin key provided",
-				configAPIKeys: &mock.Keys{
+				configAPIKeys: &relaymock.Keys{
 					Evaluation: []string{fixtures.PlaceholderTest},
 					Admin:      []string{fixtures.PlaceholderTest},
 				},
@@ -569,7 +569,7 @@ func Test_AuthenticationMiddleware(t *testing.T) {
 }
 
 type authMiddlewareTestCase struct {
-	configAPIKeys *mock.Keys
+	configAPIKeys *relaymock.Keys
 	name          string
 	want          int // http status code
 }
@@ -839,7 +839,7 @@ func Test_Starting_RelayProxy_UnixSocket_OFREP_API(t *testing.T) {
 
 	proxyConf := &testConf{
 		settings: api.Settings{Mode: api.ServerModeUnixSocket, UnixSocketPath: socketPath},
-		keys: mock.Keys{
+		keys: relaymock.Keys{
 			Admin:      nil,
 			Evaluation: []string{fixtures.PlaceholderTest},
 		},
@@ -990,7 +990,7 @@ func TestStartingRelayProxyUnixSocketAuthentication(t *testing.T) {
 
 	tests := []struct {
 		name          string
-		configAPIKeys *mock.Keys
+		configAPIKeys *relaymock.Keys
 		endpoint      string
 		method        string
 		body          string
@@ -1006,7 +1006,7 @@ func TestStartingRelayProxyUnixSocketAuthentication(t *testing.T) {
 		},
 		{
 			name:          "Evaluation endpoint - with valid key",
-			configAPIKeys: &mock.Keys{Evaluation: []string{"test-key"}},
+			configAPIKeys: &relaymock.Keys{Evaluation: []string{"test-key"}},
 			endpoint:      httpUnixOfrepV,
 			method:        http.MethodPost,
 			body:          contextTargetingKeySomeKeyCompact,
@@ -1015,7 +1015,7 @@ func TestStartingRelayProxyUnixSocketAuthentication(t *testing.T) {
 		},
 		{
 			name:          "Evaluation endpoint - without key (should fail)",
-			configAPIKeys: &mock.Keys{Evaluation: []string{"test-key"}},
+			configAPIKeys: &relaymock.Keys{Evaluation: []string{"test-key"}},
 			endpoint:      httpUnixOfrepV,
 			method:        http.MethodPost,
 			body:          contextTargetingKeySomeKeyCompact,
@@ -1024,7 +1024,7 @@ func TestStartingRelayProxyUnixSocketAuthentication(t *testing.T) {
 		},
 		{
 			name:          "Admin endpoint - with valid admin key",
-			configAPIKeys: &mock.Keys{Admin: []string{adminKey}},
+			configAPIKeys: &relaymock.Keys{Admin: []string{adminKey}},
 			endpoint:      "http://ops/admin/v1/retriever/refresh",
 			method:        http.MethodPost,
 			authHeader:    bearerAdminKey,
@@ -1032,7 +1032,7 @@ func TestStartingRelayProxyUnixSocketAuthentication(t *testing.T) {
 		},
 		{
 			name:          "Admin endpoint - without admin key (should fail)",
-			configAPIKeys: &mock.Keys{Admin: []string{adminKey}},
+			configAPIKeys: &relaymock.Keys{Admin: []string{adminKey}},
 			endpoint:      "http://ops/admin/v1/retriever/refresh",
 			method:        http.MethodPost,
 			authHeader:    "",
@@ -1040,7 +1040,7 @@ func TestStartingRelayProxyUnixSocketAuthentication(t *testing.T) {
 		},
 		{
 			name:          "Admin validate endpoint - with valid admin key",
-			configAPIKeys: &mock.Keys{Admin: []string{adminKey}},
+			configAPIKeys: &relaymock.Keys{Admin: []string{adminKey}},
 			endpoint:      opsValidateURL,
 			method:        http.MethodPost,
 			body:          `{"my-flag":{"variations":{"a":true,"b":false},"defaultRule":{"variation":"a"}}}`,
@@ -1049,7 +1049,7 @@ func TestStartingRelayProxyUnixSocketAuthentication(t *testing.T) {
 		},
 		{
 			name:          "Admin validate endpoint - a flag name written twice is invalid",
-			configAPIKeys: &mock.Keys{Admin: []string{adminKey}},
+			configAPIKeys: &relaymock.Keys{Admin: []string{adminKey}},
 			endpoint:      opsValidateURL,
 			method:        http.MethodPost,
 			body: `{"my-flag":{"variations":{"a":true,"b":false},"defaultRule":{"variation":"a"}},` +
@@ -1059,7 +1059,7 @@ func TestStartingRelayProxyUnixSocketAuthentication(t *testing.T) {
 		},
 		{
 			name:          "Admin validate endpoint - without admin key (should fail)",
-			configAPIKeys: &mock.Keys{Admin: []string{adminKey}},
+			configAPIKeys: &relaymock.Keys{Admin: []string{adminKey}},
 			endpoint:      opsValidateURL,
 			method:        http.MethodPost,
 			body:          `{"my-flag":{"variations":{"a":true,"b":false},"defaultRule":{"variation":"a"}}}`,

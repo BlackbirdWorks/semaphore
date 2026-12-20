@@ -15,7 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
@@ -42,8 +42,8 @@ func (nanStates) Capabilities() service.FlagSetCapabilities { return service.Fla
 func TestAllFlags_UnencodableValueIsNotAnOKAnswer(t *testing.T) {
 	t.Parallel()
 
-	cfg := mock.LogExporter(mock.FileConfig(testdataDir + configFlagsYaml))
-	sets := mock.NewDefault(t, &cfg).WithWrap(func(engine mock.Engine) service.FlagSet {
+	cfg := relaymock.LogFileConfig(testdataDir + configFlagsYaml)
+	sets := relaymock.NewDefault(t, &cfg).WithWrap(func(engine relaymock.Engine) service.FlagSet {
 		return nanStates{FlagSet: engine}
 	})
 	ctrl := semaphore.NewAllFlags(sets, &metric.Metrics{})
@@ -65,7 +65,7 @@ func TestFlagConfiguration_UnencodableFlagIsAnErrorAnswer(t *testing.T) {
 	t.Parallel()
 
 	set := &stubSet{flags: map[string]flagdef.Flag{"bad": stubFlag{}}}
-	ctrl := semaphore.NewAPIFlagConfiguration(&mock.Resolver{Set: set}, &metric.Metrics{})
+	ctrl := semaphore.NewAPIFlagConfiguration(&relaymock.Resolver{Set: set}, &metric.Metrics{})
 
 	out, err := ctrl.Handle(t.Context(), &semaphore.FlagConfigurationInput{
 		Request: semaphore.NewRequest("", protocol.MIMEApplicationJSON),

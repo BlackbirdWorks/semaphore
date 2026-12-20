@@ -15,7 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/requestlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
@@ -31,7 +31,7 @@ var (
 
 // namedManager is a flag set manager that routes the keys of names to a flag set name.
 type namedManager struct {
-	*mock.Resolver
+	*relaymock.Resolver
 
 	names map[string]string
 }
@@ -48,23 +48,25 @@ func TestRequestFlagSetOf(t *testing.T) {
 	t.Parallel()
 
 	routed := &semaphore.Client{}
-	manager := &mock.Resolver{Set: mock.Engine{Client: routed}}
-	unrouted := &mock.Resolver{Err: errNotFound}
+	manager := &relaymock.Resolver{Set: relaymock.Engine{Client: routed}}
+	unrouted := &relaymock.Resolver{Err: errNotFound}
 
 	tests := []struct {
-		manager     *mock.Resolver
+		manager     *relaymock.Resolver
 		resolved    service.FlagSet
 		wantFlagSet service.FlagSet
 		name        string
 		wantErr     bool
 	}{
 		{
-			name:    "the flag set the authentication handed over is used, the routing changed since",
-			manager: unrouted, resolved: mock.Engine{Client: routed}, wantFlagSet: mock.Engine{Client: routed},
+			name:        "the flag set the authentication handed over is used, the routing changed since",
+			manager:     unrouted,
+			resolved:    relaymock.Engine{Client: routed},
+			wantFlagSet: relaymock.Engine{Client: routed},
 		},
 		{
 			name: "the flag set of the key is looked up when none was handed over", manager: manager,
-			wantFlagSet: mock.Engine{Client: routed},
+			wantFlagSet: relaymock.Engine{Client: routed},
 		},
 		{name: "a key without flag set is an error when none was handed over", manager: unrouted, wantErr: true},
 	}
@@ -85,7 +87,7 @@ func TestRequestFlagSetOf(t *testing.T) {
 func TestRequestFlagSetName(t *testing.T) {
 	t.Parallel()
 
-	manager := &namedManager{Resolver: &mock.Resolver{}, names: map[string]string{fixtures.MetadataKey: tenant}}
+	manager := &namedManager{Resolver: &relaymock.Resolver{}, names: map[string]string{fixtures.MetadataKey: tenant}}
 
 	tests := []struct {
 		name         string

@@ -11,7 +11,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/ofrep"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/model"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
@@ -38,7 +38,9 @@ func TestEvaluateCtrl_WriteFailureAfterTheHeader(t *testing.T) {
 					},
 					usage: &usageRecorder{},
 				}
-				resolver := &mock.Resolver{Keyed: map[string]mock.KeyedAnswer{"": {Set: set}, goldenKey: {Set: set}}}
+				resolver := &relaymock.Resolver{
+					Keyed: map[string]relaymock.KeyedAnswer{"": {Set: set}, goldenKey: {Set: set}},
+				}
 				ctrl := ofrep.NewOFREPEvaluate(resolver, &metric.Metrics{}, ofrep.EventStream{})
 
 				return ctrl.Evaluate

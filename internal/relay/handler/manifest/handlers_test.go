@@ -17,7 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
@@ -37,8 +37,8 @@ const (
 func TestManifestCtrl_GetManifest_DefaultMode(t *testing.T) {
 	t.Parallel()
 
-	cfg := mock.FileConfig(manifestConfigFlags)
-	flagsetManager := mock.NewDefault(t, &cfg)
+	cfg := relaymock.FileConfig(manifestConfigFlags)
+	flagsetManager := relaymock.NewDefault(t, &cfg)
 
 	defer flagsetManager.Close()
 
@@ -108,17 +108,17 @@ func TestManifestCtrl_GetManifest_FlagsetMode(t *testing.T) {
 		},
 	}
 
-	flagsetManager := mock.NewNamed(
+	flagsetManager := relaymock.NewNamed(
 		t,
-		mock.Named{
+		relaymock.Named{
 			Name:    "flagset1",
 			APIKeys: []string{"flagset1-api-key"},
-			Config:  mock.FileConfig(manifestConfigFlags),
+			Config:  relaymock.FileConfig(manifestConfigFlags),
 		},
-		mock.Named{
+		relaymock.Named{
 			Name:    "flagset2",
 			APIKeys: []string{"flagset2-api-key"},
-			Config:  mock.FileConfig(manifestConfigFlagsV2),
+			Config:  relaymock.FileConfig(manifestConfigFlagsV2),
 		},
 	)
 	t.Cleanup(func() { flagsetManager.Close() })
@@ -219,7 +219,7 @@ func TestManifestCtrl_GetManifest_Failures(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			ctrl := manifest.NewManifest(&mock.Resolver{Set: tt.set, Default: true}, &metric.Metrics{})
+			ctrl := manifest.NewManifest(&relaymock.Resolver{Set: tt.set, Default: true}, &metric.Metrics{})
 			_, err := ctrl.GetManifest(t.Context(), &manifest.Input{})
 
 			httpErr, ok := errors.AsType[*helper.HTTPError](err)

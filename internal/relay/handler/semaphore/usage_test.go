@@ -15,7 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
 
@@ -52,7 +52,7 @@ func Test_flag_eval_Handler_CountsUsage(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			served, sets := mock.NewCountedSets(t, configFlagsLocation, flagOnlyForAdmin)
+			served, sets := relaymock.NewCountedSets(t, configFlagsLocation, flagOnlyForAdmin)
 
 			metrics, err := metric.NewMetrics()
 			require.NoError(t, err)
@@ -95,7 +95,7 @@ func Test_all_flag_Handler_CountsUsage(t *testing.T) {
 		bodyFile  string
 		wantUsage []string
 	}{
-		{name: "every flag", wantUsage: []string{mock.UsageAll}},
+		{name: "every flag", wantUsage: []string{relaymock.UsageAll}},
 		{name: "a malformed body", bodyFile: "/all_flags/invalid_json_request.json"},
 		{name: "a request that holds the retired user field", bodyFile: "/all_flags/legacy_user_request.json"},
 		{
@@ -109,7 +109,7 @@ func Test_all_flag_Handler_CountsUsage(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			served, sets := mock.NewCountedSets(t, configFlagsLocation, flagOnlyForAdmin)
+			served, sets := relaymock.NewCountedSets(t, configFlagsLocation, flagOnlyForAdmin)
 
 			metrics, err := metric.NewMetrics()
 			require.NoError(t, err)
@@ -137,7 +137,7 @@ func Test_all_flag_Handler_CountsUsage(t *testing.T) {
 }
 
 // usageOf is what the answers counted as used; nothing when the request never reached its flag set.
-func usageOf(served *mock.Counted) []string {
+func usageOf(served *relaymock.Counted) []string {
 	if served == nil {
 		return nil
 	}
@@ -154,32 +154,36 @@ func Test_Handlers_CountNoUsageWithoutAFlagSet(t *testing.T) {
 	tests := []struct {
 		name   string
 		path   string
-		handle func(sets *mock.FlagSets, metrics *metric.Metrics) func(http.ResponseWriter, *http.Request) error
+		handle func(sets *relaymock.FlagSets, metrics *metric.Metrics) func(http.ResponseWriter, *http.Request) error
 		apiKey string
 	}{
 		{
 			name:   "single evaluation, unknown key",
 			path:   "/v1/feature/" + flagOnlyForAdmin + "/eval",
 			apiKey: unknownName,
-			handle: func(sets *mock.FlagSets, metrics *metric.Metrics) func(http.ResponseWriter, *http.Request) error {
+			handle: func(sets *relaymock.FlagSets, metrics *metric.Metrics) func(http.ResponseWriter, *http.Request) error {
 				return semaphore.NewFlagEval(sets, metrics).Handler
 			},
 		},
 		{
-			name: "single evaluation, no key", path: "/v1/feature/" + flagOnlyForAdmin + "/eval",
-			handle: func(sets *mock.FlagSets, metrics *metric.Metrics) func(http.ResponseWriter, *http.Request) error {
+			name: "single evaluation, no key",
+			path: "/v1/feature/" + flagOnlyForAdmin + "/eval",
+			handle: func(sets *relaymock.FlagSets, metrics *metric.Metrics) func(http.ResponseWriter, *http.Request) error {
 				return semaphore.NewFlagEval(sets, metrics).Handler
 			},
 		},
 		{
-			name: "all flags, unknown key", path: "/v1/allflags", apiKey: unknownName,
-			handle: func(sets *mock.FlagSets, metrics *metric.Metrics) func(http.ResponseWriter, *http.Request) error {
+			name:   "all flags, unknown key",
+			path:   "/v1/allflags",
+			apiKey: unknownName,
+			handle: func(sets *relaymock.FlagSets, metrics *metric.Metrics) func(http.ResponseWriter, *http.Request) error {
 				return semaphore.NewAllFlags(sets, metrics).Handler
 			},
 		},
 		{
-			name: "all flags, no key", path: "/v1/allflags",
-			handle: func(sets *mock.FlagSets, metrics *metric.Metrics) func(http.ResponseWriter, *http.Request) error {
+			name: "all flags, no key",
+			path: "/v1/allflags",
+			handle: func(sets *relaymock.FlagSets, metrics *metric.Metrics) func(http.ResponseWriter, *http.Request) error {
 				return semaphore.NewAllFlags(sets, metrics).Handler
 			},
 		},
@@ -191,12 +195,12 @@ func Test_Handlers_CountNoUsageWithoutAFlagSet(t *testing.T) {
 
 			var served atomic.Int32
 
-			sets := mock.NewNamed(t, mock.Named{
-				Name: "set", APIKeys: []string{flagSetKey}, Config: mock.FileConfig(configFlagsLocation),
-			}).WithWrap(func(engine mock.Engine) service.FlagSet {
+			sets := relaymock.NewNamed(t, relaymock.Named{
+				Name: "set", APIKeys: []string{flagSetKey}, Config: relaymock.FileConfig(configFlagsLocation),
+			}).WithWrap(func(engine relaymock.Engine) service.FlagSet {
 				served.Add(1)
 
-				return mock.NewCounted(engine, flagOnlyForAdmin)
+				return relaymock.NewCounted(engine, flagOnlyForAdmin)
 			})
 
 			metrics, err := metric.NewMetrics()

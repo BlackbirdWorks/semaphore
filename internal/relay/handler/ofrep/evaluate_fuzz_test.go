@@ -17,7 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/ofrep"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
@@ -41,9 +41,9 @@ func FuzzOFREPEvaluate(f *testing.F) {
 		f.Add("", string(content), true)
 	}
 
-	cfg := mock.FileConfig(configFlagsLocation)
+	cfg := relaymock.FileConfig(configFlagsLocation)
 	cfg.FileFormat = protocol.FormatYAML
-	flagsetManager := mock.NewDefault(f, &cfg)
+	flagsetManager := relaymock.NewDefault(f, &cfg)
 
 	ctrl := ofrep.NewOFREPEvaluate(flagsetManager, &metric.Metrics{}, ofrep.EventStream{})
 	mux := http.NewServeMux()
@@ -120,9 +120,9 @@ func FuzzOFREPFastDecodeAgrees(f *testing.F) {
 	f.Add(numberFlag, `{"context":{"targetingKey":[1,2],"key":{"a":[]}}}`, false)
 	f.Add(numberFlag, strings.Repeat(`{"context":`, 64)+`{}`+strings.Repeat(`}`, 64), false)
 
-	cfg := mock.FileConfig(configFlagsLocation)
+	cfg := relaymock.FileConfig(configFlagsLocation)
 	cfg.FileFormat = protocol.FormatYAML
-	flagsetManager := mock.NewDefault(f, &cfg)
+	flagsetManager := relaymock.NewDefault(f, &cfg)
 
 	ctrl := ofrep.NewOFREPEvaluate(flagsetManager, &metric.Metrics{}, ofrep.EventStream{})
 	mux := http.NewServeMux()

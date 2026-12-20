@@ -82,7 +82,7 @@ func TestDispatcher_RetryHandsAFreshSlice(t *testing.T) {
 			tim := newTimers(true)
 			sink := &owningExporter{}
 			disp := newDispatcher(t, &events.DispatcherConfig{
-				After: tim.after, Now: tim.now, Rand: halfRand, NewManager: storeManagers(),
+				After: tim.after, Wait: tim.wait, Now: tim.now, Rand: halfRand, NewManager: storeManagers(),
 			})
 			require.NoError(t, disp.Start(context.Background()))
 

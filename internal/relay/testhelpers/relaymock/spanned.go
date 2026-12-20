@@ -1,4 +1,4 @@
-package mock
+package relaymock
 
 import (
 	"context"
@@ -11,6 +11,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/model"
+	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/pkgs/spanattr"
 )
 
@@ -21,10 +22,10 @@ type Spanned struct {
 
 	// Metadata is the metadata of every answer.
 	Metadata map[string]any
+	base     *spanattr.Set
+	flags    map[string]*spanattr.Set
 	// Missing is the key of the flag that does not exist: its evaluation fails with the error "flag not found".
 	Missing string
-	base    *spanattr.Set
-	flags   map[string]*spanattr.Set
 }
 
 // NewSpanned returns the flag set. perFlag are the entries that flags add to base.
@@ -69,17 +70,21 @@ func (s *Spanned) RawVariation(
 		return model.RawVarResult{
 			Value: sdkDefault, Reason: flagdef.ReasonError, ErrorCode: flagdef.ErrorCodeFlagNotFound,
 			VariationType: flagdef.VariationSDKDefault, Failed: true, TrackEvents: true,
+			Version: "", ErrorDetails: "", Cacheable: false, Metadata: nil, SegmentStatus: segment.StatusNone,
+			MetadataOwned: false,
 		}, fmt.Errorf("flag %v %w", key, flagruntime.ErrFlagNotPresent)
 	}
 
 	return model.RawVarResult{
 		Value: true, VariationType: "on", Reason: "STATIC", Metadata: maps.Clone(s.Metadata),
+		TrackEvents: false, Failed: false, Version: "", ErrorCode: "", ErrorDetails: "", Cacheable: false,
+		SegmentStatus: segment.StatusNone, MetadataOwned: false,
 	}, nil
 }
 
 // GetFlagStates answers one flag, "f".
-func (s *Spanned) GetFlagStates(_ context.Context, _ ffcontext.Context, _ []string) flagstate.AllFlags {
-	return s.AllFlagsState(context.Background(), nil)
+func (s *Spanned) GetFlagStates(ctx context.Context, evalCtx ffcontext.Context, _ []string) flagstate.AllFlags {
+	return s.AllFlagsState(ctx, evalCtx)
 }
 
 // AllFlagsState answers one flag, "f".
@@ -87,7 +92,11 @@ func (s *Spanned) AllFlagsState(_ context.Context, _ ffcontext.Context) flagstat
 	all := flagstate.NewAllFlags()
 	all.AddFlag(
 		"f",
-		&flagstate.FlagState{Value: true, VariationType: "on", Reason: "STATIC", Metadata: maps.Clone(s.Metadata)},
+		&flagstate.FlagState{
+			Value: true, VariationType: "on", Reason: "STATIC", Metadata: maps.Clone(s.Metadata),
+			Timestamp: 0, TrackEvents: false, Failed: false, ErrorCode: "", ErrorDetails: "",
+			SegmentStatus: segment.StatusNone,
+		},
 	)
 
 	return all

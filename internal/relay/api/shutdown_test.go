@@ -19,7 +19,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/model"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
@@ -83,7 +83,7 @@ func (g *gate) pass() {
 type heldMonitoring struct {
 	service.NoProbes
 
-	mock.MockMonitoringService
+	*relaymock.MockMonitoringService
 
 	gate *gate
 }
@@ -143,7 +143,11 @@ func newHeldRig(t *testing.T) *heldRig {
 
 	conf := &testConf{settings: api.Settings{Mode: api.ServerModeHTTP, Port: apiPort, MonitoringPort: monitoringPort}}
 	monitor := &heldMonitoring{
-		HealthResponse: model.HealthResponse{Initialized: true}, gate: rig.gate}
+		MockMonitoringService: &relaymock.MockMonitoringService{
+			HealthResponse: model.HealthResponse{Initialized: true},
+		},
+		gate: rig.gate,
+	}
 
 	var err error
 

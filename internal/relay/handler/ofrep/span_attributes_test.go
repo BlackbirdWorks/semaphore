@@ -16,7 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/ofrep"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
-	"github.com/blackbirdworks/semaphore/internal/relay/testdata/mock"
+	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/pkgs/spanattr"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
@@ -52,7 +52,7 @@ func evaluationAttributes() []attribute.KeyValue {
 
 // send makes the request on a handler whose spans are recorded and returns the spans.
 func sendSpanned(
-	t *testing.T, set *mock.Spanned, sampler sdktrace.Sampler, path string, headers http.Header,
+	t *testing.T, set *relaymock.Spanned, sampler sdktrace.Sampler, path string, headers http.Header,
 ) []tracetest.SpanStub {
 	t.Helper()
 
@@ -64,7 +64,7 @@ func sendSpanned(
 
 // sendSpannedCode is sendSpanned for a request of any answer: it returns the status as well.
 func sendSpannedCode(
-	t *testing.T, set *mock.Spanned, sampler sdktrace.Sampler, path string, headers http.Header,
+	t *testing.T, set *relaymock.Spanned, sampler sdktrace.Sampler, path string, headers http.Header,
 ) (int, []tracetest.SpanStub) {
 	t.Helper()
 
@@ -72,7 +72,7 @@ func sendSpannedCode(
 	provider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter), sdktrace.WithSampler(sampler))
 	providers := tracing.New(provider, nil, nil)
 
-	resolver := &mock.Resolver{Set: set, Name: spanSetName, Default: true}
+	resolver := &relaymock.Resolver{Set: set, Name: spanSetName, Default: true}
 	ctrl := ofrep.NewOFREPEvaluate(resolver, &metric.Metrics{}, ofrep.EventStream{}, ofrep.WithTracing(providers))
 	mux := http.NewServeMux()
 	mux.Handle(postOfrepVOneEvaluate, helper.Handle(ctrl.Evaluate, false))
@@ -95,7 +95,7 @@ func sendSpannedCode(
 func TestEvaluate_SpanAttributesOnError(t *testing.T) {
 	t.Parallel()
 
-	set := mock.NewSpanned(map[string]any{spanTeamKey: spanTeamCore},
+	set := relaymock.NewSpanned(map[string]any{spanTeamKey: spanTeamCore},
 		&spanattr.AttributeLists{RequestHeaders: []string{spanTenantName}, FlagMetadata: []string{spanTeamKey}}, nil)
 	set.Missing = "gone"
 
@@ -179,7 +179,7 @@ func TestEvaluate_SpanAttributes(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			set := mock.NewSpanned(metadata, tt.base, tt.perFlag)
+			set := relaymock.NewSpanned(metadata, tt.base, tt.perFlag)
 			spans := sendSpanned(t, set, sdktrace.AlwaysSample(), ofrepEvaluatePrefix+"f", headers)
 			require.Len(t, spans, 1)
 			assert.Equal(t, append(evaluationAttributes(), tt.want...), spans[0].Attributes)
@@ -191,7 +191,7 @@ func TestEvaluate_SpanAttributes(t *testing.T) {
 func TestEvaluate_SpanAttributesNotRecording(t *testing.T) {
 	t.Parallel()
 
-	set := mock.NewSpanned(map[string]any{spanTeamKey: spanTeamCore},
+	set := relaymock.NewSpanned(map[string]any{spanTeamKey: spanTeamCore},
 		&spanattr.AttributeLists{RequestHeaders: []string{spanTenantName}, FlagMetadata: []string{spanTeamKey}}, nil)
 	spans := sendSpanned(
 		t,
@@ -209,7 +209,7 @@ func TestBulkEvaluate_SpanAttributes(t *testing.T) {
 
 	metadata := map[string]any{spanTeamKey: spanTeamCore}
 	headers := http.Header{spanTenantHeader: {spanAcme}, "X-Client-Name": {"a"}}
-	set := mock.NewSpanned(
+	set := relaymock.NewSpanned(
 		metadata,
 		&spanattr.AttributeLists{
 			RequestHeaders: []string{spanTenantName, "x-absent"},
@@ -225,7 +225,7 @@ func TestBulkEvaluate_SpanAttributes(t *testing.T) {
 		attribute.Int("AllFlagsState.numberEvaluation", 1),
 	}, spans[0].Attributes)
 
-	none := mock.NewSpanned(metadata, nil, nil)
+	none := relaymock.NewSpanned(metadata, nil, nil)
 	spans = sendSpanned(t, none, sdktrace.AlwaysSample(), "/ofrep/v1/evaluate/flags", headers)
 	require.Len(t, spans, 1)
 	assert.Equal(t, []attribute.KeyValue{attribute.Int("AllFlagsState.numberEvaluation", 1)}, spans[0].Attributes)
