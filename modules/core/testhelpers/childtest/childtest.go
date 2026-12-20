@@ -8,7 +8,6 @@ import (
 	"flag"
 	"fmt"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -28,15 +27,15 @@ func Run(t *testing.T, env ...string) {
 
 	function, _, _ := strings.Cut(t.Name(), "/")
 
-	cmd := exec.CommandContext(t.Context(), selfExe)
+	cmd, err := selfCommand(t.Context())
+	require.NoError(t, err)
+
 	cmd.Args = append(cmd.Args, "-test.run=^"+regexp.QuoteMeta(function)+"$", "-test.v")
 	coverDir := t.TempDir()
 	parentDir := parentCoverDir()
 
 	if parentDir != "" {
 		// inside the directory of the parent, so that a rename moves a file of the child
-		var err error
-
 		coverDir, err = childCoverDir(parentDir)
 		require.NoError(t, err)
 

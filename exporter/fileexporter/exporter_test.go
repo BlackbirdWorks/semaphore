@@ -977,7 +977,7 @@ func readParquetFeatureEvents(t *testing.T, filePath string) []exporter.FeatureE
 	fr, err := local.NewLocalFileReader(filePath)
 	require.NoError(t, err)
 
-	defer fr.Close()
+	defer func() { assert.NoError(t, fr.Close()) }()
 
 	parquetReader, err := reader.NewParquetReader(fr, new(exporter.FeatureEvent), int64(runtime.NumCPU()))
 	require.NoError(t, err)
@@ -999,7 +999,7 @@ func readParquetTrackingEvents(t *testing.T, filePath string) []exporter.Trackin
 	fr, err := local.NewLocalFileReader(filePath)
 	require.NoError(t, err)
 
-	defer fr.Close()
+	defer func() { assert.NoError(t, fr.Close()) }()
 
 	parquetReader, err := reader.NewParquetReader(fr, new(exporter.TrackingEvent), int64(runtime.NumCPU()))
 	require.NoError(t, err)

@@ -5,12 +5,15 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
 	"github.com/blackbirdworks/semaphore/internal/segmentpending"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 )
 
@@ -52,7 +55,13 @@ func (cmd *ImportCmd) Run(ctx context.Context, parent *Cmd, streams *helper.Stre
 		if err != nil {
 			return wrapErr(err)
 		}
-		defer stream.Close()
+		defer func() {
+			closeErr := stream.Close()
+			if closeErr != nil {
+				logctx.From(ctx).LogAttrs(ctx, slog.LevelWarn, "closing the segment object stream failed",
+					slogkit.Err(closeErr))
+			}
+		}()
 
 		return cmd.load(ctx, sess, stream, stream.Fingerprint())
 	}

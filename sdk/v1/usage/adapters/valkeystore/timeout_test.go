@@ -59,7 +59,7 @@ func TestStore_ContextAgainstOutage(t *testing.T) {
 			ctx, cancel := tt.ctx(t.Context())
 			defer cancel()
 
-			from := day(nowDay-1, 9)
+			from := yesterday(9)
 
 			_, err = reader.Counts(ctx, "s", usage.Hour, from, from.Add(time.Hour), []string{"f"})
 			require.ErrorIs(t, err, tt.wantIs)
@@ -78,7 +78,7 @@ func TestStore_ContextAgainstOutage(t *testing.T) {
 func TestStore_ReadTimeout(t *testing.T) {
 	t.Parallel()
 
-	from := day(nowDay-1, 9)
+	from := yesterday(9)
 	tests := map[string]func(ctx context.Context, reader *valkeystore.Store) error{
 		"a counts read": func(ctx context.Context, reader *valkeystore.Store) error {
 			_, err := reader.Counts(ctx, "s", usage.Hour, from, from.Add(time.Hour), []string{"f"})

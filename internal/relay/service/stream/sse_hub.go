@@ -105,17 +105,17 @@ func (o *sseObserver) signal() {
 // sseHub is the set of the clients of the streams, by stream id. A publication reaches every client of the stream
 // without waiting for any of them; the hub never replays an event to a client that subscribes later.
 type sseHub struct {
-	streams map[string]map[*sseObserver]struct{}
+	streams map[streamKey]map[*sseObserver]struct{}
 	mu      sync.RWMutex
 	closed  bool
 }
 
 func newSSEHub() *sseHub {
-	return &sseHub{streams: map[string]map[*sseObserver]struct{}{}}
+	return &sseHub{streams: map[streamKey]map[*sseObserver]struct{}{}}
 }
 
 // subscribe adds a client to the stream; it reports false when the hub is closed.
-func (h *sseHub) subscribe(streamID string) (*sseObserver, bool) {
+func (h *sseHub) subscribe(key streamKey) (*sseObserver, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
@@ -125,35 +125,56 @@ func (h *sseHub) subscribe(streamID string) (*sseObserver, bool) {
 
 	observer := &sseObserver{wake: make(chan struct{}, 1), quit: make(chan struct{})}
 
-	if h.streams[streamID] == nil {
-		h.streams[streamID] = map[*sseObserver]struct{}{}
+	if h.streams[key] == nil {
+		h.streams[key] = map[*sseObserver]struct{}{}
 	}
 
-	h.streams[streamID][observer] = struct{}{}
+	h.streams[key][observer] = struct{}{}
 
 	return observer, true
 }
 
 // unsubscribe removes a client; a stream with no client is forgotten.
-func (h *sseHub) unsubscribe(streamID string, observer *sseObserver) {
+func (h *sseHub) unsubscribe(key streamKey, observer *sseObserver) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 
-	delete(h.streams[streamID], observer)
+	delete(h.streams[key], observer)
 
-	if len(h.streams[streamID]) == 0 {
-		delete(h.streams, streamID)
+	if len(h.streams[key]) == 0 {
+		delete(h.streams, key)
 	}
 }
 
+// hasClients reports whether the stream has a client.
+func (h *sseHub) hasClients(key streamKey) bool {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+
+	return len(h.streams[key]) > 0
+}
+
+// clients is the number of subscribed clients of all the streams.
+func (h *sseHub) clients() int {
+	h.mu.RLock()
+	defer h.mu.RUnlock()
+
+	total := 0
+	for _, observers := range h.streams {
+		total += len(observers)
+	}
+
+	return total
+}
+
 // publish hands the event to every client of the stream and returns how many events were dropped or superseded.
-func (h *sseHub) publish(streamID string, event *sseEvent) uint64 {
+func (h *sseHub) publish(key streamKey, event *sseEvent) uint64 {
 	h.mu.RLock()
 	defer h.mu.RUnlock()
 
 	var stale uint64
 
-	for observer := range h.streams[streamID] {
+	for observer := range h.streams[key] {
 		dropped, superseded := observer.offer(event)
 		if dropped || superseded {
 			stale++

@@ -90,6 +90,8 @@ at, and never of an older one. A late event of an older state is not sent.
 ## Metrics and logs
 
 - `semaphore_streams_open{transport}` is the number of open streams (`sse`, `websocket`).
+- `semaphore_streams_registered{transport}` is the number of those streams that are registered for events: a change
+  published now reaches them. A stream counts in `open` a moment before it counts here.
 - `semaphore_streams_refused_total{transport,reason}` counts the refusals (`cap`, `draining`).
 - `semaphore_streams_max` is the cap, `0` for none. Alert on `semaphore_streams_open` near it.
 - `semaphore_streams_websocket_writes_total` counts the flag change messages that WebSocket clients took.

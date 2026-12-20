@@ -106,7 +106,7 @@ func resp(args ...string) string {
 // serveLoopbackConn refuses the HELLO of go-redis as an old store does, answers a first command when warm, reads the
 // request, hands it to received and writes the reply.
 func serveLoopbackConn(conn net.Conn, request, reply string, closeAfter, warm bool, received chan<- string) {
-	defer conn.Close()
+	defer func() { _ = conn.Close() }() // the client or the stop may have closed it first
 
 	// go-redis opens with HELLO: refuse it as an old store does, and it goes on without
 	hello := make([]byte, len(resp("hello", "2")))
@@ -642,7 +642,7 @@ func TestAnExtraReplyIsAnErrorNotAPanic(t *testing.T) {
 			}
 
 			conns.Go(func() {
-				defer conn.Close()
+				defer func() { _ = conn.Close() }() // the client or the stop may have closed it first
 
 				reader := bufio.NewReader(conn)
 

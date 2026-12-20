@@ -21,9 +21,10 @@ const (
 	// shortCallTimeout is the call timeout of the rows that measure it.
 	shortCallTimeout = 50 * time.Millisecond
 	// initFloor is the least call timeout under which a row initialises the provider: Init runs under the call timeout
-	// of the provider, so a row that measures a shorter one would measure the speed of its runner (init failed:
-	// timeout). The connection is open from Dial, and a provider needs no Init to serve a call.
-	initFloor = 200 * time.Millisecond
+	// of the provider (the options have no separate set-up bound), so a row that measures a shorter one would measure
+	// the speed of its runner (init failed: timeout, seen with the 300 ms of autoCancelTimeout on a starved runner).
+	// The connection is open from Dial, and a provider needs no Init to serve a call.
+	initFloor = time.Second
 	// autoCancelTimeout is the call timeout of the rows where a cancel waits for it (pipelining auto).
 	autoCancelTimeout = 300 * time.Millisecond
 	// returnBound is the upper bound for a lookup to return: far below cancelRemote and far above every timer here.

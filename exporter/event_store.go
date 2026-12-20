@@ -10,6 +10,8 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/blackbirdworks/semaphore/pkgs/poller"
 )
 
 const (
@@ -917,19 +919,25 @@ func (e *memoryEventStore[T]) cleanQueueLocked() {
 
 // periodicCleanQueue periodically cleans the queue.
 func (e *memoryEventStore[T]) periodicCleanQueue() {
-	// Fixed-period queue purge that ends when Stop closes stopPeriodicCleaning; it polls no source, so the jitter,
-	// backoff and context stop of pkgs/poller.Run do not fit.
-	ticker := time.NewTicker(e.cleanQueueInterval) //nolint:forbidigo // reason in the comment above
-	defer ticker.Stop()
+	// Fixed-period queue purge on the ticker of pkgs/poller (no jitter, no backoff), first purge after one interval;
+	// it ends when Stop closes stopPeriodicCleaning (the wake of the loop), and a panicking purge is logged and the
+	// loop goes on.
+	ticks, stopTicks := poller.NewTicker(e.cleanQueueInterval)
+	defer stopTicks()
 
-	for {
+	cfg := &poller.Config{Ticks: ticks, Wake: e.stopPeriodicCleaning}
+
+	_ = poller.Run(context.Background(), cfg, func(context.Context) error {
 		select {
-		case <-ticker.C:
-			e.purgeQueue()
 		case <-e.stopPeriodicCleaning:
-			return
+			return poller.ErrStop
+		default:
 		}
-	}
+
+		e.purgeQueue()
+
+		return nil
+	})
 }
 
 // Stop is closing the Event store and stop the periodic cleaning; it returns when that goroutine ended.

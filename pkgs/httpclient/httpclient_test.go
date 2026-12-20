@@ -248,3 +248,33 @@ func TestNewHTTPClient_WithoutTimeout(t *testing.T) {
 
 	require.ErrorIs(t, client.CheckRedirect(other, []*http.Request{first}), httpclient.ErrRedirectRefused)
 }
+
+func TestNewTransport(t *testing.T) {
+	t.Parallel()
+
+	first, second := httpclient.NewTransport(), httpclient.NewTransport()
+
+	assert.NotSame(t, first, second, "every call has its own transport and pool")
+
+	tests := []struct {
+		got  *http.Transport
+		name string
+	}{
+		{name: "first", got: first},
+		{name: "second", got: second},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.NotNil(t, tt.got.Proxy, "the proxy comes from the environment")
+			assert.NotNil(t, tt.got.DialContext, "the dial is bound")
+			assert.True(t, tt.got.ForceAttemptHTTP2)
+			assert.Equal(t, 100, tt.got.MaxIdleConns)
+			assert.Equal(t, 90*time.Second, tt.got.IdleConnTimeout)
+			assert.Equal(t, 10*time.Second, tt.got.TLSHandshakeTimeout)
+			assert.Equal(t, time.Second, tt.got.ExpectContinueTimeout)
+		})
+	}
+}

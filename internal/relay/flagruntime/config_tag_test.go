@@ -14,6 +14,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -339,6 +340,26 @@ func TestFlagSet_ChangeBody(t *testing.T) {
 	}
 }
 
+// servedMembers is the members of a flag as the configuration route shows them, before the fields it adds: a flag that
+// uses segments (names) is refused for an in-process provider.
+func servedMembers(tb testing.TB, set *flagruntime.FlagSet, key string, names []string) map[string]jsontext.Value {
+	tb.Helper()
+
+	expected := set.Flags[key]
+	if len(names) > 0 {
+		expected = expected.RefusedInProcess(flagdef.SegmentRefusal)
+	}
+
+	want, err := jsonv2.Marshal(expected, jsonkit.Wire())
+	require.NoError(tb, err)
+
+	var members map[string]jsontext.Value
+
+	require.NoError(tb, jsonv2.Unmarshal(want, &members, jsonkit.Lenient()))
+
+	return members
+}
+
 // ConfigBody assembles the configuration answer from the encodings that the flag set made of its flags: the flags that
 // are listed and that the flag set holds, in key order, each with the default of trackEvents and the segments its rules
 // use, then the shown enrichment. It reports false for a flag set that is not there and for an enrichment that has no
@@ -424,17 +445,16 @@ func TestEvaluator_ConfigBody(t *testing.T) {
 			withSegments := 0
 
 			for key, raw := range got.Flags {
-				want, err := jsonv2.Marshal(tt.set.Flags[key], jsonkit.Wire())
-				require.NoError(t, err)
+				names, _ := tt.set.SegmentUse(key)
 
-				var shown, plainFlag map[string]jsontext.Value
+				plainFlag := servedMembers(t, tt.set, key, names)
+
+				var shown map[string]jsontext.Value
 
 				require.NoError(t, jsonv2.Unmarshal(raw, &shown, jsonkit.Lenient()))
-				require.NoError(t, jsonv2.Unmarshal(want, &plainFlag, jsonkit.Lenient()))
 
 				assert.Contains(t, shown, "trackEvents", key)
 
-				names, _ := tt.set.SegmentUse(key)
 				assert.Equal(t, len(names) > 0, shown["segments"] != nil, key)
 
 				if len(names) > 0 {

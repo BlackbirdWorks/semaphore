@@ -372,6 +372,10 @@ type Stats struct {
 	// already had a newer state (it connected at one, or was told of one), or a newer event took the place of the one
 	// that waited for it. A client always ends on the newest state; this counts the events it skipped.
 	Stale [transports]uint64
+	// Registered are the clients that an event published now reaches, by transport in the order of [Transport]. The
+	// limiter does not count them (a stream holds a slot before it is registered, and the slot is its own count): the
+	// owner of the services fills it in, see corehttp.Streams.Stats.
+	Registered [transports]int64
 	// ResumeStateErrors are the resumed SSE streams whose flag set state could not be read: they connected and got no
 	// catch-up.
 	ResumeStateErrors uint64

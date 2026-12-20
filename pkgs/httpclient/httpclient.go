@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"strings"
 	"time"
@@ -128,6 +129,31 @@ func NewHTTPClient(timeout time.Duration, transport http.RoundTripper, opts ...O
 	}
 
 	return client
+}
+
+// Settings of the transport of [NewTransport]: the ones of the stock [http.DefaultTransport].
+const (
+	dialTimeout           = 30 * time.Second
+	dialKeepAlive         = 30 * time.Second
+	maxIdleConns          = 100
+	idleConnTimeout       = 90 * time.Second
+	tlsHandshakeTimeout   = 10 * time.Second
+	expectContinueTimeout = 1 * time.Second
+)
+
+// NewTransport returns a new transport with the settings of the stock [http.DefaultTransport] (proxy from the
+// environment, dial and TLS handshake bounds, HTTP/2, idle pool limits). Every call returns its own transport and its
+// own connection pool, so the caller can change it and close its idle connections without touching another client.
+func NewTransport() *http.Transport {
+	return &http.Transport{
+		Proxy:                 http.ProxyFromEnvironment,
+		DialContext:           (&net.Dialer{Timeout: dialTimeout, KeepAlive: dialKeepAlive}).DialContext,
+		ForceAttemptHTTP2:     true,
+		MaxIdleConns:          maxIdleConns,
+		IdleConnTimeout:       idleConnTimeout,
+		TLSHandshakeTimeout:   tlsHandshakeTimeout,
+		ExpectContinueTimeout: expectContinueTimeout,
+	}
 }
 
 // IdleCloser is the one capability of a transport that a wrapper must pass on: closing the idle connections of the

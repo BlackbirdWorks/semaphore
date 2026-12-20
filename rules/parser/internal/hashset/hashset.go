@@ -86,8 +86,7 @@ func (builder *StrBuilder) Init(count, total int) bool {
 // the builder was started with.
 func (builder *StrBuilder) Add(s string) {
 	_, _ = builder.b.WriteString(s)
-	// Len() <= total < MaxUint32, checked in Init
-	end := uint32(builder.b.Len()) //nolint:gosec // G115
+	end := uint32(builder.b.Len()) //nolint:gosec // G115: Len() <= total < MaxUint32, checked in Init
 	builder.ends = append(builder.ends, end)
 }
 

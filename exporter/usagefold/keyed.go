@@ -1,8 +1,6 @@
 package usagefold
 
 import (
-	"maps"
-	"slices"
 	"time"
 
 	"github.com/blackbirdworks/semaphore/internal/usagekit/layout"
@@ -24,7 +22,7 @@ func (s *Set) KeyedBuckets(keys layout.Layout, flagSet string) []KeyedBucket {
 		return nil
 	}
 
-	byKey := map[string]Bucket{}
+	byKey := make(map[string]Bucket, len(s.Hours)+len(s.Days))
 
 	for _, held := range s.Hours {
 		byKey[keys.HourBucket(flagSet, held.Start).Key] = held
@@ -35,7 +33,7 @@ func (s *Set) KeyedBuckets(keys layout.Layout, flagSet string) []KeyedBucket {
 	}
 
 	out := make([]KeyedBucket, 0, len(byKey))
-	for _, key := range slices.Sorted(maps.Keys(byKey)) {
+	for _, key := range sortedKeys(byKey) {
 		out = append(out, KeyedBucket{Bucket: byKey[key], Key: key})
 	}
 

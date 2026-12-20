@@ -149,7 +149,7 @@ func Test_CORS_SimpleRequest(t *testing.T) {
 				t.Cleanup(func() { require.NoError(t, resp.Body.Close()) })
 				assert.Equal(t, tt.wantStatus, resp.StatusCode)
 				assert.Equal(t, tt.wantAllowOrigin, resp.Header.Get(accessControlAllowOrigin))
-				assert.Contains(t, resp.Header.Values(vary), protocol.HeaderOrigin)
+				assert.Contains(t, strings.Join(resp.Header.Values(vary), ", "), protocol.HeaderOrigin)
 				assert.Empty(t, resp.Header.Get("Access-Control-Allow-Credentials"))
 				assert.Equal(t, "ETag, Retry-After", resp.Header.Get("Access-Control-Expose-Headers"))
 			})
@@ -486,7 +486,7 @@ func TestDeprecatedAliasHeaders(t *testing.T) {
 	resp, err := testclient.New(t).Do(req)
 	require.NoError(t, err)
 
-	defer resp.Body.Close()
+	defer func() { assert.NoError(t, resp.Body.Close()) }()
 
 	assert.Equal(t, "true", resp.Header.Get("Deprecation"))
 	assert.Equal(t, `</stream/v1/ws/flag/change>; rel="successor-version"`, resp.Header.Get("Link"))

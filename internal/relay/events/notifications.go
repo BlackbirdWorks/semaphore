@@ -116,7 +116,11 @@ func (n *Notifications) Start(ctx context.Context, changes <-chan flagruntime.Ch
 		drain, cancel := context.WithTimeout(context.WithoutCancel(ctx), n.cfg.DrainTimeout)
 		defer cancel()
 
-		_ = n.Shutdown(drain)
+		err := n.Shutdown(drain)
+		if err != nil {
+			n.cfg.Logger.LogAttrs(drain, slog.LevelWarn,
+				"The notifications did not shut down cleanly after the end of the context", slogkit.Err(err))
+		}
 	})
 
 	return nil

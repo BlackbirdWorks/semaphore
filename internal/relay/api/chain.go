@@ -20,6 +20,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/api/middleware"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/requestlog"
+	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 	reltracing "github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
@@ -28,7 +29,7 @@ import (
 // This file is the one place where the middleware that wrap a whole listener are assembled. They are plain
 // http.Handler wrappers around the mux, the first one is the outermost:
 //
-//  1. tracing (OpenTelemetry server span, the library does it with otelhttp), only when OpenTelemetry is
+//  1. tracing (OpenTelemetry server span, started by the library's tracing middleware), only when OpenTelemetry is
 //     configured: without an exporter there is nothing to send and the middleware is not installed. It is outside
 //     the logging, so the request logger and the access log know the trace and span IDs;
 //  2. the request logger: the logger of the request, in the context of every request, with the request ID;
@@ -36,7 +37,9 @@ import (
 //     outside cleanpath: it logs the request as the client sent it, an unclean path included;
 //  4. cleanpath: the path is cleaned (double slash, dot segments) before the mux routes it;
 //  5. the version header and X-Content-Type-Options: nosniff (the library's nosniff middleware), so that every answer
-//     carries them, the 500 of a recovered panic included;
+//     carries them, the 500 of a recovered panic included; then Vary and, for a request with a credential or when
+//     keys are required, Cache-Control ([middleware.ProtectedResponses]), on the main listener for every answer and on
+//     the ops listener for the admin API and the manifest;
 //  6. the HTTP metrics (API listener only);
 //  7. CORS (the library's, see [browserPolicy]; it answers the preflight requests, so these are logged, traced and
 //     counted too, and it is outside the recovery, so the 500 of a panic carries the grant). The main listener only:
@@ -157,7 +160,7 @@ func (s *Server) tracingEnabled() bool {
 	return s.tracerProvider != nil || s.otelService.Enabled(&s.settings.Telemetry)
 }
 
-// origURLKey carries the URL of a request around the tracing middleware. The span of otelhttp records the query of
+// origURLKey carries the URL of a request around the tracing middleware. The server span records the query of
 // the URL (url.query), and the API key of a stream request is in its query: the middleware sees the URL without
 // secrets, the handlers the real one (Test_TracingAndLogsDoNotRecordTheAPIKey).
 type origURLKey struct{}
@@ -326,6 +329,18 @@ func IsAdminPath(escapedPath string) bool {
 	return err == nil && decoded == "admin"
 }
 
+// keyedOpsPath reports whether a request of the ops listener is for a route that a key protects: the admin API and the
+// manifest of the OpenFeature tooling.
+func keyedOpsPath(r *http.Request) bool {
+	return IsAdminPath(r.URL.EscapedPath()) || strings.HasPrefix(r.URL.Path, "/openfeature/")
+}
+
+// keyedMainPath reports whether a request of the main listener is for a route that a key may protect: every route but
+// the health and the probes, which stay plain.
+func keyedMainPath(r *http.Request) bool {
+	return !IsHealthPath(r.URL.EscapedPath())
+}
+
 // adminTracing traces the requests of the admin API of the ops listener, and no other: the probes, the scrapes and the
 // other ops endpoints are noise that would flood the traces. The span is the one of the main chain (same middleware,
 // outermost), so the calls that the handler makes are its children.
@@ -372,6 +387,9 @@ func (s *Server) apiChain(mux http.Handler, httpMetrics middleware.Func) http.Ha
 		cleanpath.Handler(),
 		middleware.VersionHeader(s.settings.Version, s.settings.DisableVersionHeader),
 		nosniff.Handler(),
+		// every answer of the main listener is the answer of a route that a key may protect, but the health and the probes:
+		// no key protects them, and their answers stay as they were
+		middleware.ProtectedResponses(s.keys.AuthenticationEnabled, keyedMainPath, protocol.HeaderOrigin),
 	)
 	if httpMetrics != nil {
 		chain = append(chain, httpMetrics)
@@ -425,6 +443,8 @@ func (s *Server) monitoringChain(mux http.Handler, httpMetrics middleware.Func) 
 		cleanpath.Handler(),
 		middleware.VersionHeader(s.settings.Version, s.settings.DisableVersionHeader),
 		nosniff.Handler(),
+		// the admin API and the manifest are behind a key
+		middleware.ProtectedResponses(func() bool { return true }, keyedOpsPath),
 	)
 	if httpMetrics != nil {
 		chain = append(chain, httpMetrics)

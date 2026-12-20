@@ -168,7 +168,7 @@ func (s *Stub) accept() {
 }
 
 func (s *Stub) serve(conn net.Conn) {
-	defer conn.Close()
+	defer func() { _ = conn.Close() }() // Stop may have closed it first, a stub has no one to tell
 
 	held := &stashConn{Conn: conn, pipelined: s.pipelined}
 	reader := bufio.NewReader(held)

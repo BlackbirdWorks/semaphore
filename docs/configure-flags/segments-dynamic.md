@@ -193,7 +193,7 @@ work, the other dynamic ones too), and the flag set is served, on the first load
   - Why: its members live in a store and change without a new flag.
   - The bulk endpoints never send the cacheable keys of an evaluation.
   - A flag with static segments only, and a flag with none, answer as before.
-- `POST /v1/flag/configuration` adds two fields to a flag whose rules use segments:
+- `POST /v1/flag/configuration` serves a flag whose rules use segments disabled, without rules, with the reason in its metadata under `semaphore_in_process_refused` (an in-process provider has no `segment` function, so it would answer the default for a member; see [endpoints](../userguide/relay-proxy/endpoints.md)), and adds two fields to it:
   - `segments`: the sorted names, also when the flag set cannot resolve a name.
   - `requiresServerEvaluation`: `true` when one of them is dynamic or cannot be resolved by the flag set (a client that
     evaluates the flag itself cannot answer it).

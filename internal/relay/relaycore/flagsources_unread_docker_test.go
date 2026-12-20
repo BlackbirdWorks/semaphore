@@ -273,3 +273,6 @@ func TestE2E_FlagSourceValkeyUnreachableAtStart(t *testing.T) {
 	assert.EqualValues(t, 1, got)
 	assert.Empty(t, harness.core.Status().FlagSources.Data.Incomplete)
 }
+
+// observed is what settle and refresh found so far, one line each.
+func (r *rig) observed() string { return strings.Join(r.seen, "\n") }

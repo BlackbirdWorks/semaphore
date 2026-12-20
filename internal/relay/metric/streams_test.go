@@ -19,6 +19,10 @@ const refusedHelp = "Change streams refused with 503 and a Retry-After, by trans
 	"key holds as many streams as server.streams.maxConnectionsPerKey, anonymous_cap: the callers without a key " +
 	"hold as many as server.streams.maxAnonymousConnections)."
 
+// registeredHelp is the help text of semaphore_streams_registered.
+const registeredHelp = "Change streams registered for events on this replica, by transport (sse, websocket): a " +
+	"change published now reaches them. A stream counts in semaphore_streams_open a moment before this."
+
 // resumeErrorsHelp is the help text of semaphore_streams_resume_state_errors_total.
 const resumeErrorsHelp = "SSE streams that resumed with a Last-Event-ID while the state of their flag set could " +
 	"not be read: they connected and got no catch-up."
@@ -60,6 +64,10 @@ semaphore_streams_refused_total{reason="draining",transport="sse"} 0
 semaphore_streams_refused_total{reason="draining",transport="websocket"} 0
 semaphore_streams_refused_total{reason="key_cap",transport="sse"} 0
 semaphore_streams_refused_total{reason="key_cap",transport="websocket"} 0
+# HELP semaphore_streams_registered ` + registeredHelp + `
+# TYPE semaphore_streams_registered gauge
+semaphore_streams_registered{transport="sse"} 0
+semaphore_streams_registered{transport="websocket"} 0
 # HELP semaphore_streams_resume_state_errors_total ` + resumeErrorsHelp + `
 # TYPE semaphore_streams_resume_state_errors_total counter
 semaphore_streams_resume_state_errors_total 0
@@ -77,7 +85,7 @@ semaphore_streams_stale_events_total{transport="websocket"} 0
 			stats: stream.Stats{
 				Max: 100, Open: [2]int64{7, 3},
 				Refused: [2][4]uint64{{5, 1, 3, 4}, {2, 0, 0, 6}}, ResumeStateErrors: 4, StartWriteErrors: 2,
-				Stale: [2]uint64{9, 2},
+				Stale: [2]uint64{9, 2}, Registered: [2]int64{5, 2},
 			},
 			want: `
 # HELP semaphore_streams_max The cap of open change streams of this replica (server.streams.maxConnections), 0 for none.
@@ -97,6 +105,10 @@ semaphore_streams_refused_total{reason="draining",transport="sse"} 1
 semaphore_streams_refused_total{reason="draining",transport="websocket"} 0
 semaphore_streams_refused_total{reason="key_cap",transport="sse"} 3
 semaphore_streams_refused_total{reason="key_cap",transport="websocket"} 0
+# HELP semaphore_streams_registered ` + registeredHelp + `
+# TYPE semaphore_streams_registered gauge
+semaphore_streams_registered{transport="sse"} 5
+semaphore_streams_registered{transport="websocket"} 2
 # HELP semaphore_streams_resume_state_errors_total ` + resumeErrorsHelp + `
 # TYPE semaphore_streams_resume_state_errors_total counter
 semaphore_streams_resume_state_errors_total 4

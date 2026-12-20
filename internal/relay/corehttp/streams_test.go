@@ -163,7 +163,7 @@ func added(set, key string, flag flagdef.Flag) flagruntime.Change {
 	return flagruntime.Change{FlagSet: set, Diff: notifier.DiffCache{Added: map[string]flagdef.Flag{key: flag}}}
 }
 
-//nolint:ireturn // a generic receive helper of the tests
+//nolint:ireturn // generic helper: the type parameter is the result
 func recv[T any](t *testing.T, ch <-chan T, what string) T {
 	t.Helper()
 

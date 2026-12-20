@@ -4,6 +4,10 @@ package relaycore_test
 
 import (
 	"crypto/rand"
+	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"strings"
 	"testing"
 
@@ -86,4 +90,32 @@ func TestE2E_FlagSourcesAzure(t *testing.T) {
 			})
 		})
 	}
+}
+
+// startCloudWire starts a [cloudWire] in front of the emulator at target.
+func startCloudWire(t *testing.T, target string) *cloudWire {
+	t.Helper()
+
+	upstream, err := url.Parse(target)
+	require.NoError(t, err)
+
+	wire := &cloudWire{}
+	proxy := httputil.NewSingleHostReverseProxy(upstream)
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch {
+		case r.URL.Query().Get("comp") == "list", strings.HasSuffix(r.URL.Path, "/o"):
+			wire.lists.Add(1)
+		case r.Method == http.MethodHead:
+			wire.heads.Add(1)
+		case r.Method == http.MethodGet:
+			wire.reads.Add(1)
+		}
+
+		proxy.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+
+	wire.URL = srv.URL
+
+	return wire
 }

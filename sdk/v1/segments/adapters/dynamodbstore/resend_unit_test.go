@@ -16,7 +16,6 @@ import (
 )
 
 const (
-	opRenew = "UpdateItem"
 	opWrite = "BatchWriteItem"
 	opRead  = "BatchGetItem"
 
@@ -40,15 +39,15 @@ func (u *unit) loseLockAtResend(name string) *int {
 	writes := new(int)
 	stolen := false
 
-	u.fake.before = func(op string, _ int) error {
+	u.fake.before = func(operation string, _ int) error {
 		switch {
-		case op == opWrite:
+		case operation == opWrite:
 			*writes++
 
 			if *writes == 2 {
 				u.fake.leaveWrites = 1
 			}
-		case op == opRenew && *writes == 2 && !stolen:
+		case operation == opUpdate && *writes == 2 && !stolen:
 			stolen = true
 
 			u.fake.items[dynamoproto.MetaPK(name)+"\x00"+dynamoproto.SKMeta][dynamoproto.AttrLockOwner] = str(ownerB)
@@ -99,7 +98,7 @@ func TestStore_Apply_renewsBeforeEveryResend(t *testing.T) {
 
 			want := []string{opRead}
 			for range tt.wantRenewed {
-				want = append(want, opRenew, opWrite)
+				want = append(want, opUpdate, opWrite)
 			}
 
 			assert.Equal(t, want, env.fake.operations()[before:], "one renewal immediately before each request")
@@ -133,9 +132,10 @@ func TestStore_Apply_lockLostBetweenResends(t *testing.T) {
 	ops := env.fake.operations()[before:]
 	assert.Equal(
 		t,
-		[]string{opRead, opRenew, opWrite, opRenew, opWrite, opRenew, opRenew},
+		[]string{opRead, opUpdate, opWrite, opUpdate, opWrite, opUpdate, opUpdate},
 		ops,
-		"the renewal before the resend (a refused one is asked again, without extension) is the last operation: no write follows it",
+		"the renewal before the resend (a refused one is asked again, without extension) is the last operation: "+
+			"no write follows it",
 	)
 	assert.Len(t, env.members(t, segKeys), 25, "the chunk whose resend was refused wrote nothing")
 
@@ -154,7 +154,7 @@ func TestWriter_lockLostBetweenResends(t *testing.T) {
 	_, err := env.writer(t).Add(instantCtx(t), segKeys, memberIDs(chunkIDs))
 	require.ErrorIs(t, err, segments.ErrLockLost)
 	require.ErrorIs(t, err, segments.ErrPartial)
-	assert.ErrorContains(t, err, "25 added and 0 removed were confirmed")
+	require.ErrorContains(t, err, "25 added and 0 removed were confirmed")
 	assert.Len(t, env.members(t, segKeys), 25)
 	assert.Equal(t, 2, *writes, "no request after the lost renewal")
 }
