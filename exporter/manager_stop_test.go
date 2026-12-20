@@ -202,7 +202,7 @@ func runStopCase(t *testing.T, tt *stopCase) {
 	second, endSecond := context.WithTimeout(t.Context(), stopDeadline)
 	defer endSecond()
 
-	_ = mgr.Stop(second)
+	require.NoError(t, mgr.Stop(second))
 
 	if tt.wantErr {
 		assert.Equal(t, calls, exp.calls.Load(), "an abandoned manager calls no exporter again")

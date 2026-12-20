@@ -165,7 +165,7 @@ func Test_Manager_QueueLimitIsPerExporter(t *testing.T) {
 
 			small.recovered.Store(true)
 
-			_ = mgr.Stop(context.Background())
+			require.NoError(t, mgr.Stop(context.Background()))
 			// The limit is on the backlog, not on the total delivered: a flush that was running when the exporter
 			// recovered delivers the backlog it had read, and the final flush the events that came after it.
 			// Every batch is the backlog at the moment it was read, so none may be above the limit.
@@ -250,7 +250,7 @@ func TestNewManager_MaxBytes(t *testing.T) {
 
 			assert.Equal(t, tt.wantFlush, flushed)
 
-			_ = mgr.Stop(context.Background())
+			require.NoError(t, mgr.Stop(context.Background()))
 
 			sink.mu.Lock()
 			defer sink.mu.Unlock()
@@ -465,7 +465,7 @@ func TestNewManager_SizesAnEventOnce(t *testing.T) {
 				mgr.AddEvent(event)
 			}
 
-			_ = mgr.Stop(context.Background())
+			require.NoError(t, mgr.Stop(context.Background()))
 
 			sink.mu.Lock()
 			defer sink.mu.Unlock()
@@ -603,7 +603,7 @@ func Test_Manager_BrokenExporterDoesNotStarveHealthyOne(t *testing.T) {
 
 			release()
 
-			_ = mgr.Stop(context.Background())
+			require.NoError(t, mgr.Stop(context.Background()))
 
 			assert.Equal(t, tt.wantHealthy, healthy.events.Load(), "the healthy exporter receives everything")
 
@@ -663,7 +663,7 @@ func Test_Manager_QueueLimitBelowFlushThreshold(t *testing.T) {
 			dc := mgr
 			assert.Zero(t, dc.DroppedEvents())
 
-			_ = mgr.Stop(context.Background())
+			require.NoError(t, mgr.Stop(context.Background()))
 		})
 	}
 }
@@ -737,7 +737,7 @@ func Test_Manager_QueueEvents_OneEventWaitsForRoom(t *testing.T) {
 		close(exp.gate)
 		handed.Wait()
 
-		_ = mgr.Stop(context.Background())
+		require.NoError(t, mgr.Stop(context.Background()))
 
 		assert.Zero(t, mgr.DroppedEvents(), "the event waited for the flush instead of being dropped")
 		assert.EqualValues(t, limit+1, exp.events.Load(), "every event is delivered")

@@ -200,8 +200,8 @@ func TestManager_ExporterLoggersAreIndependent(t *testing.T) {
 		}}, exporter.DefaultExporterCleanQueueInterval, service)
 
 	t.Cleanup(func() {
-		_ = mgrFirst.Stop(context.Background())
-		_ = mgrSecond.Stop(context.Background())
+		require.NoError(t, mgrFirst.Stop(context.Background()))
+		require.NoError(t, mgrSecond.Stop(context.Background()))
 	})
 
 	mgrFirst.AddEvent(probeEvent())

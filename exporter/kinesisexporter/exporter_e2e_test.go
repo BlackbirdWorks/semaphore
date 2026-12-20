@@ -110,7 +110,7 @@ func readAll(t *testing.T, client *kinesis.Client, stream string, want int) []*e
 	rep := gopherstack.Poll(ctx, callTimeout, 200*time.Millisecond, func(calls *gopherstack.Calls) bool {
 		for id, it := range iterators {
 			// Each shard gets its own call, with its own bound.
-			_ = calls.Do("GetRecords", func(ctx context.Context) error {
+			require.NoError(t, calls.Do("GetRecords", func(ctx context.Context) error {
 				out, getRecordsErr := client.GetRecords(
 					ctx,
 					&kinesis.GetRecordsInput{ShardIterator: it, Limit: aws.Int32(10000)},
@@ -133,7 +133,7 @@ func readAll(t *testing.T, client *kinesis.Client, stream string, want int) []*e
 				}
 
 				return nil
-			})
+			}))
 		}
 
 		return len(got) >= want

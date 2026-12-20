@@ -107,7 +107,7 @@ func Test_SingleConsumer(t *testing.T) {
 	cancel() // stop producing
 
 	// Consume
-	err := eventStore.ProcessPendingEvents(context.Background(), consumerName,
+	err = eventStore.ProcessPendingEvents(context.Background(), consumerName,
 		func(_ context.Context, events []testhelpers.ExportableMockEvent) error {
 			assert.Len(t, events, 100)
 

@@ -217,7 +217,7 @@ func TestExporter_Export_Rollback(t *testing.T) {
 			if tt.wantPanic {
 				assert.Panics(t, func() { _ = exp.Export(ctx, events) })
 			} else {
-				_ = exp.Export(ctx, events)
+				require.NoError(t, exp.Export(ctx, events))
 			}
 
 			var rollbacks []call
@@ -446,7 +446,7 @@ func TestExporter_Export_RollbackFailure(t *testing.T) {
 			logger, logs := slogutil.NewObserver(-8)
 			ctx := logctx.With(t.Context(), logger)
 
-			_ = exp.Export(ctx, []exporter.ExportableEvent{usageEvent("a", "f", 1, now().Add(-time.Second))})
+			require.NoError(t, exp.Export(ctx, []exporter.ExportableEvent{usageEvent("a", "f", 1, now().Add(-time.Second))}))
 
 			assert.Equal(t, tt.wantLogged, logs.FilterMessageSnippet("rollback of the failed transaction").Len())
 		})

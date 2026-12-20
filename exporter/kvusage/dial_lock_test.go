@@ -139,7 +139,7 @@ func TestEngine_PanickingDialSettlesTheReservation(t *testing.T) {
 		go func() {
 			defer func() { panicked <- recover() }()
 
-			_ = eng.Export(t.Context(), cfg, events)
+			assert.NoError(t, eng.Export(t.Context(), cfg, events))
 		}()
 
 		<-dialing

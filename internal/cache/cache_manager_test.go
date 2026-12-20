@@ -303,7 +303,8 @@ variation = "false_var"
 			require.NoError(t, err, updateCacheErrorVWantErr, err, tt.wantErr)
 			// If no error we compare with expected
 			for key, expected := range tt.expected {
-				got, _ := fCache.GetFlag(key)
+				got, err := fCache.GetFlag(key)
+				require.NoError(t, err)
 				assert.Equal(
 					t,
 					&expected,

@@ -103,7 +103,8 @@ func flushedEvents(flushes, perFlush int) ([][]exporter.ExportableEvent, []strin
 func TestE2E_Export(t *testing.T) {
 	t.Parallel()
 	srv := gopherstack.Connect(t)
-	hostname, _ := os.Hostname()
+	hostname, err := os.Hostname()
+	require.NoError(t, err)
 
 	flushes, flushLines := flushedEvents(6, 3)
 

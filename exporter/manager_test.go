@@ -308,7 +308,8 @@ func TestDataExporterManager_exporterReturnError(t *testing.T) {
 		},
 	}
 
-	file, _ := os.CreateTemp(t.TempDir(), "log")
+	file, err := os.CreateTemp(t.TempDir(), "log")
+	require.NoError(t, err)
 	defer func() { _ = file.Close() }()
 	defer func() { _ = os.Remove(file.Name()) }()
 
@@ -843,7 +844,7 @@ func TestDataExporterManager_StopReleasesEverything(t *testing.T) {
 
 					started = max(started, goroutinesLabeled(leakcheck, label))
 
-					_ = mgr.Stop(ctx)
+					require.NoError(t, mgr.Stop(ctx))
 					// Close() can legitimately be called twice, and Stop() used to panic with
 					// "close of closed channel" on the second call.
 					if tt.wantStopTwice {
@@ -995,7 +996,7 @@ func Test_Manager_QueueEvents(t *testing.T) {
 				total += tt.batchSize
 			}
 
-			_ = mgr.Stop(context.Background())
+			require.NoError(t, mgr.Stop(context.Background()))
 
 			if tt.wantAll {
 				assert.Equal(t, int64(total), tt.exp.events.Load())
@@ -1106,7 +1107,7 @@ func Test_Manager_QueuedFlushRespectsBackoff(t *testing.T) {
 			assert.GreaterOrEqual(t, gap, tt.wantMinGap,
 				"the retry of a failed export must wait for the backoff")
 
-			_ = mgr.Stop(context.Background())
+			require.NoError(t, mgr.Stop(context.Background()))
 		})
 	}
 }
@@ -1208,7 +1209,7 @@ func Test_Manager_DropWarningDoesNotBlockAddEvent(t *testing.T) {
 
 			sink.Release()
 
-			_ = mgr.Stop(context.Background())
+			require.NoError(t, mgr.Stop(context.Background()))
 		})
 	}
 }
@@ -1365,7 +1366,7 @@ func Test_Manager_QueueEventsLargerThanTheQueueLimit(t *testing.T) {
 				total += n
 			}
 
-			_ = mgr.Stop(context.Background())
+			require.NoError(t, mgr.Stop(context.Background()))
 			dc := mgr
 			assert.Zero(t, dc.DroppedEvents())
 
