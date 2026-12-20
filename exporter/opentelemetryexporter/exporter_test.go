@@ -8,7 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/codes"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/blackbirdworks/semaphore/exporter"
@@ -166,7 +166,7 @@ func TestExporter_Export(t *testing.T) {
 			exp := &opentelemetryexporter.Exporter{TracerName: tt.tracerName}
 
 			if !tt.noProvider {
-				exp.TracerProvider = sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+				exp.TracerProvider = trace.NewTracerProvider(trace.WithSpanProcessor(recorder))
 			}
 
 			require.NoError(t, exp.Export(logctx.With(t.Context(), slog.New(slog.DiscardHandler)), tt.events))

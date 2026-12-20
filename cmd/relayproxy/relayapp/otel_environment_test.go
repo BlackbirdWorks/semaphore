@@ -2,7 +2,7 @@ package relayapp_test
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -170,7 +170,7 @@ func logLine(t *testing.T, logs, msg string) map[string]any {
 	for row := range strings.SplitSeq(logs, "\n") {
 		var line map[string]any
 
-		if jsonv2.Unmarshal([]byte(row), &line, jsonkit.Lenient()) == nil && line["msg"] == msg {
+		if json.Unmarshal([]byte(row), &line, jsonkit.Lenient()) == nil && line["msg"] == msg {
 			return line
 		}
 	}
@@ -252,7 +252,7 @@ func TestRun_OpenTelemetryInfoIsTheStartLine(t *testing.T) {
 				OpenTelemetry map[string]any `json:"openTelemetry"`
 			}
 
-			require.NoError(t, jsonv2.Unmarshal([]byte(body), &info, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal([]byte(body), &info, jsonkit.Lenient()))
 			require.NotNil(t, info.OpenTelemetry)
 
 			line := logLine(t, rig.stdout.String()+rig.stderr.String(), "OpenTelemetry")

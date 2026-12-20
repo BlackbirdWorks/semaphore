@@ -2,7 +2,7 @@ package evaluate
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"math"
@@ -279,7 +279,7 @@ func runEvaluate(
 		return err
 	}
 
-	detailed, err := jsonv2.Marshal(result, jsonkit.Indented("  "))
+	detailed, err := json.Marshal(result, jsonkit.Indented("  "))
 	if err != nil {
 		return fmt.Errorf("encoding the evaluation result: %w", err)
 	}
@@ -297,7 +297,7 @@ func runEvaluate(
 func runCheck(streams *helper.Streams, retrieverConf *retrieverconf.RetrieverConf) error {
 	output := helper.Output{}
 
-	detailed, err := jsonv2.Marshal(retrieverConf, jsonkit.Indented("  "))
+	detailed, err := json.Marshal(retrieverConf, jsonkit.Indented("  "))
 	if err != nil {
 		return fmt.Errorf("encoding the retriever configuration: %w", err)
 	}

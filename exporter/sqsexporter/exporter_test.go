@@ -2,7 +2,7 @@ package sqsexporter_test
 
 import (
 	"bytes"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"io"
 	"log/slog"
@@ -137,7 +137,7 @@ func newFakeSQS(tb testing.TB, status int) *fakeSQS {
 			Entries  []requestEntry
 		}
 
-		assert.NoError(tb, jsonv2.Unmarshal(raw, &body, jsonkit.Lenient()))
+		assert.NoError(tb, json.Unmarshal(raw, &body, jsonkit.Lenient()))
 
 		target := r.Header.Get("X-Amz-Target")
 		keyID, region := "", ""
@@ -236,7 +236,7 @@ func event(userKey string) *exporter.FeatureEvent {
 func body(t *testing.T, evt exporter.ExportableEvent) string {
 	t.Helper()
 
-	raw, err := jsonv2.Marshal(evt, jsonkit.Wire())
+	raw, err := json.Marshal(evt, jsonkit.Wire())
 	require.NoError(t, err)
 
 	return string(raw)

@@ -2,7 +2,7 @@ package exporter
 
 import (
 	"bytes"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"text/template"
 	"time"
@@ -88,7 +88,7 @@ func (f *TrackingEvent) FormatInText(textTemplate *template.Template) ([]byte, e
 
 // FormatInJSON returns the tracking event formatted as JSON.
 func (f *TrackingEvent) FormatInJSON() ([]byte, error) {
-	b, err := jsonv2.Marshal(f, jsonkit.Wire())
+	b, err := json.Marshal(f, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("marshal tracking event JSON: %w", err)
 	}

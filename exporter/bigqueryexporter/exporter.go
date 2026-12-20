@@ -5,7 +5,7 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/http"
@@ -530,7 +530,7 @@ func usageEventRow(event *exporter.UsageEvent, instance string) rowSaver {
 }
 
 func jsonString(value any) (string, error) {
-	b, err := jsonv2.Marshal(value, jsonkit.Wire())
+	b, err := json.Marshal(value, jsonkit.Wire())
 	if err != nil {
 		return "", fmt.Errorf("marshal BigQuery JSON field: %w", err)
 	}

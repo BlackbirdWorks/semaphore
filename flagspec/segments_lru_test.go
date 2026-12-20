@@ -1,7 +1,7 @@
 package flagspec_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"testing"
 	"time"
 
@@ -159,7 +159,7 @@ func TestUnmarshalSegments_LRUJSON(t *testing.T) {
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantLRU, doc.Segments[0].LRU)
 
-			out, err := jsonv2.Marshal(doc.Segments[0].LRU, jsonkit.Wire())
+			out, err := json.Marshal(doc.Segments[0].LRU, jsonkit.Wire())
 			require.NoError(t, err)
 
 			again, _, err := flagspec.UnmarshalSegments([]byte(head + string(out) + "}]}"))

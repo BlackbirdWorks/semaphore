@@ -5,7 +5,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	"go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
 	"github.com/blackbirdworks/semaphore/exporter/opentelemetryexporter"
@@ -18,7 +18,7 @@ func TestExporter_Export_Usage(t *testing.T) {
 	t.Parallel()
 
 	recorder := tracetest.NewSpanRecorder()
-	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
+	provider := trace.NewTracerProvider(trace.WithSpanProcessor(recorder))
 	exp := &opentelemetryexporter.Exporter{TracerProvider: provider}
 
 	require.NoError(t, exp.Export(t.Context(), usagefixture.Records()))

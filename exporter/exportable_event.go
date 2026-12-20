@@ -3,7 +3,7 @@ package exporter
 import (
 	"bytes"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"io"
 	"text/template"
@@ -85,7 +85,7 @@ func WriteJSONLines(out io.Writer, events []ExportableEvent) error {
 	for _, event := range events {
 		buf.Reset()
 
-		err := jsonv2.MarshalEncode(enc, event)
+		err := json.MarshalEncode(enc, event)
 		if err != nil {
 			return fmt.Errorf("marshal event JSON: %w", err)
 		}

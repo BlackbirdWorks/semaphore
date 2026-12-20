@@ -2,7 +2,7 @@ package kafkaexporter
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"sync"
@@ -11,7 +11,7 @@ import (
 	"go.opentelemetry.io/otel/baggage"
 	"go.opentelemetry.io/otel/codes"
 	"go.opentelemetry.io/otel/propagation"
-	semconv "go.opentelemetry.io/otel/semconv/v1.40.0"
+	"go.opentelemetry.io/otel/semconv/v1.40.0"
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/blackbirdworks/semaphore/exporter"
@@ -370,7 +370,7 @@ func (e *Exporter) dialProducer(call *dialCall, addresses []string, config *sara
 
 // formatMessage returns the event encoded in the selected format. Will always use JSON for now.
 func (*Exporter) formatMessage(event exporter.ExportableEvent) ([]byte, error) {
-	b, err := jsonv2.Marshal(event, jsonkit.Wire())
+	b, err := json.Marshal(event, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("marshal kafka event: %w", err)
 	}

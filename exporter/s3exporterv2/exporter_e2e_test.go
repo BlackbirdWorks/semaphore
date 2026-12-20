@@ -4,7 +4,7 @@ package s3exporterv2_test
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"os"
@@ -260,7 +260,7 @@ func checkJSON(t *testing.T, content []byte, n int) {
 
 	for i, l := range lines {
 		var e *exporter.FeatureEvent
-		require.NoError(t, jsonv2.Unmarshal([]byte(l), &e, jsonkit.Lenient()))
+		require.NoError(t, json.Unmarshal([]byte(l), &e, jsonkit.Lenient()))
 		assert.Equal(t, fmt.Sprintf(fixtures.UserKeyFormat, i), e.UserKey)
 		assert.Equal(t, fixtures.FlagKeyMy, e.Key)
 		assert.Equal(t, fmt.Sprintf("value-%d", i), e.Value)

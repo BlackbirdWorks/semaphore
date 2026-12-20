@@ -2,7 +2,7 @@ package bigqueryexporter_test
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"io"
 	"log/slog"
@@ -177,7 +177,7 @@ func (f *fakeBigQuery) rows(tb testing.TB, line string) [][]sentRow {
 			Rows []sentRow `json:"rows"`
 		}
 
-		require.NoError(tb, jsonv2.Unmarshal(req.body, &body, jsonkit.Lenient()))
+		require.NoError(tb, json.Unmarshal(req.body, &body, jsonkit.Lenient()))
 
 		batches = append(batches, body.Rows)
 	}
@@ -208,7 +208,7 @@ func (f *fakeBigQuery) schemas(tb testing.TB) [][]string {
 			} `json:"schema"`
 		}
 
-		require.NoError(tb, jsonv2.Unmarshal(req.body, &body, jsonkit.Lenient()))
+		require.NoError(tb, json.Unmarshal(req.body, &body, jsonkit.Lenient()))
 
 		columns := make([]string, 0, len(body.Schema.Fields))
 		for _, field := range body.Schema.Fields {

@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -728,7 +728,7 @@ func (r *relayRig) awaitFirstPull() {
 
 	var info model.InfoResponse
 
-	require.NoError(t, jsonv2.Unmarshal([]byte(body), &info, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal([]byte(body), &info, jsonkit.Lenient()))
 	require.NotNil(t, info.Config)
 
 	r.pulled, r.extraGen = true, info.Config.Generation-1
@@ -795,7 +795,7 @@ func (r *relayRig) evaluate(key string) (int, any) {
 		Value any `json:"value"`
 	}
 
-	_ = jsonv2.Unmarshal([]byte(body), &out, jsonkit.Lenient())
+	_ = json.Unmarshal([]byte(body), &out, jsonkit.Lenient())
 
 	return status, out.Value
 }

@@ -2,7 +2,7 @@ package exporter
 
 import (
 	"bytes"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"text/template"
 	"time"
@@ -121,7 +121,7 @@ func (u *UsageEvent) FormatInText(textTemplate *template.Template) ([]byte, erro
 
 // FormatInJSON returns the usage record formatted as JSON.
 func (u *UsageEvent) FormatInJSON() ([]byte, error) {
-	b, err := jsonv2.Marshal(u, jsonkit.Wire())
+	b, err := json.Marshal(u, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("marshal usage event JSON: %w", err)
 	}

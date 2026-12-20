@@ -3,7 +3,7 @@ package kinesisexporter_test
 import (
 	"context"
 	"encoding/base64"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"io"
 	"log/slog"
@@ -125,7 +125,7 @@ func newFakeKinesis(tb testing.TB, respond func(index int, got *call) (int, stri
 
 		var body map[string]any
 
-		assert.NoError(tb, jsonv2.Unmarshal(raw, &body, jsonkit.Lenient()))
+		assert.NoError(tb, json.Unmarshal(raw, &body, jsonkit.Lenient()))
 
 		got := call{}
 		got.streamName, _ = body["StreamName"].(string)
@@ -224,7 +224,7 @@ func encoded(t *testing.T, idx ...int) []string {
 
 	out := make([]string, 0, len(idx))
 	for _, i := range idx {
-		raw, err := jsonv2.Marshal(newEvents(i + 1)[i], jsonkit.Wire())
+		raw, err := json.Marshal(newEvents(i + 1)[i], jsonkit.Wire())
 		require.NoError(t, err)
 
 		out = append(out, string(raw))

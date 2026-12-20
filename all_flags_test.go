@@ -1,7 +1,7 @@
 package semaphore_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"log/slog"
 	"os"
 	"path/filepath"
@@ -37,12 +37,12 @@ func compareJSONWithTimestampHandling(t *testing.T, expectedFilePath string, act
 
 	var expectedFlags map[string]any
 
-	err = jsonv2.Unmarshal(expected, &expectedFlags, jsonkit.Lenient())
+	err = json.Unmarshal(expected, &expectedFlags, jsonkit.Lenient())
 	require.NoError(t, err, "Failed to unmarshal expected JSON")
 
 	var actualFlags map[string]any
 
-	err = jsonv2.Unmarshal(actualJSON, &actualFlags, jsonkit.Lenient())
+	err = json.Unmarshal(actualJSON, &actualFlags, jsonkit.Lenient())
 	require.NoError(t, err, "Failed to unmarshal actual JSON")
 
 	// Handle cases where there might not be a "flags" field (e.g., offline, module_not_init)
@@ -84,7 +84,7 @@ func compareJSONWithTimestampHandling(t *testing.T, expectedFilePath string, act
 	}
 
 	// Now compare the full JSON structures
-	expectedJSON, err := jsonv2.Marshal(expectedFlags, jsonkit.Wire())
+	expectedJSON, err := json.Marshal(expectedFlags, jsonkit.Wire())
 	require.NoError(t, err, "Failed to marshal normalized expected JSON")
 	assert.JSONEq(
 		t,

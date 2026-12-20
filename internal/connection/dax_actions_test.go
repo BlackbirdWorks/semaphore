@@ -1,7 +1,7 @@
 package connection_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -49,7 +49,7 @@ func TestDAXActions_UserGuide(t *testing.T) {
 					Action []string `json:"action"`
 				}
 
-				require.NoError(t, jsonv2.Unmarshal(match[1], &statement, jsonkit.Lenient()))
+				require.NoError(t, json.Unmarshal(match[1], &statement, jsonkit.Lenient()))
 
 				for _, action := range statement.Action {
 					if strings.HasPrefix(action, "dax:") {

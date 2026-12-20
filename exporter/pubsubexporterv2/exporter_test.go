@@ -2,7 +2,7 @@ package pubsubexporterv2_test
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"log/slog"
 	"testing"
 
@@ -233,7 +233,7 @@ func assertMessages(
 
 		var event *exporter.FeatureEvent
 
-		err := jsonv2.Unmarshal(message.Data, &event, jsonkit.Lenient())
+		err := json.Unmarshal(message.Data, &event, jsonkit.Lenient())
 		require.NoError(t, err)
 
 		events[i] = event

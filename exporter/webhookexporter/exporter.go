@@ -3,7 +3,7 @@ package webhookexporter
 import (
 	"bytes"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -110,7 +110,7 @@ func (f *Exporter) Export(
 		Events: events,
 	}
 
-	payload, err := jsonv2.Marshal(body, jsonkit.Wire())
+	payload, err := json.Marshal(body, jsonkit.Wire())
 	if err != nil {
 		return fmt.Errorf("marshal webhook payload: %w", err)
 	}

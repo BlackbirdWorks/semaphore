@@ -2,7 +2,7 @@ package cache_test
 
 import (
 	"bytes"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"log/slog"
 	"maps"
 	"slices"
@@ -246,7 +246,7 @@ func Test_AllFlags_ReturnsDeepCopies(t *testing.T) {
 			mgr.UpdateCache(t.Context(), flags, false)
 			live, err := mgr.GetFlag(fixtures.NestedKey)
 			require.NoError(t, err)
-			before, err := jsonv2.Marshal(live, jsonkit.Wire())
+			before, err := json.Marshal(live, jsonkit.Wire())
 			require.NoError(t, err)
 
 			snap, err := mgr.AllFlags()
@@ -258,7 +258,7 @@ func Test_AllFlags_ReturnsDeepCopies(t *testing.T) {
 
 			live, err = mgr.GetFlag(fixtures.NestedKey)
 			require.NoError(t, err)
-			after, err := jsonv2.Marshal(live, jsonkit.Wire())
+			after, err := json.Marshal(live, jsonkit.Wire())
 			require.NoError(t, err)
 			assert.Equal(
 				t,

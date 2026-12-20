@@ -2,7 +2,7 @@ package kafkaexporter_test
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"log/slog"
 	"sync"
 	"testing"
@@ -197,7 +197,7 @@ func TestExporter_Export(t *testing.T) {
 			var want []sentMessage
 
 			for _, event := range tt.events {
-				body, marshalErr := jsonv2.Marshal(event, jsonkit.Wire())
+				body, marshalErr := json.Marshal(event, jsonkit.Wire())
 				require.NoError(t, marshalErr)
 
 				want = append(want, sentMessage{topic: tt.topic, key: event.GetUserKey(), value: string(body)})
