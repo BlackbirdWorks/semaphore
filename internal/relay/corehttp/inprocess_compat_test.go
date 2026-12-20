@@ -75,6 +75,11 @@ unresolved-segment-flag:
   targeting:
     - {name: members, query: 'targetingKey in segment("nobody-defined-this")', variation: on}
   defaultRule: {name: default, variation: off}
+snapshot-segment-flag:
+  variations: {on: true, off: false}
+  targeting:
+    - {name: members, query: 'targetingKey in segment("audience-snap")', variation: on}
+  defaultRule: {name: default, variation: off}
 disabled-rule-segment-flag:
   variations: {on: true, off: false}
   targeting:
@@ -82,7 +87,8 @@ disabled-rule-segment-flag:
   defaultRule: {name: default, variation: off}
 `
 	compatSegmentsYAML = segHeaderYAML + "  - name: beta\n    members: [alice]\n" +
-		"  - name: audience\n    connection: audiences\n    mode: lookup\n"
+		"  - name: audience\n    connection: audiences\n    mode: lookup\n" +
+		"  - name: audience-snap\n    connection: audiences\n    mode: snapshot\n"
 )
 
 // POST /v1/flag/configuration is read by the in-process providers of GO Feature Flag, which evaluate the flags
@@ -117,6 +123,7 @@ func TestE2E_FlagConfigurationInProcessCompatibility(t *testing.T) {
 
 	tests := []struct {
 		flag          string
+		wantReason    string
 		wantFragments []string
 		wantRefused   bool
 	}{
@@ -137,18 +144,31 @@ func TestE2E_FlagConfigurationInProcessCompatibility(t *testing.T) {
 			`"scheduledRollout":[{`, `"date":"2030-04-10T00:00:00Z"`,
 		}},
 		{flag: "large-number-flag", wantFragments: []string{`"big":9007199254740993`}},
-		{flag: "static-segment-flag", wantRefused: true, wantFragments: []string{
+		{flag: "static-segment-flag", wantRefused: true, wantReason: flagdef.SegmentRefusal, wantFragments: []string{
 			betaStaticUse,
 		}},
-		{flag: "lookup-segment-flag", wantRefused: true, wantFragments: []string{
-			`"segments":["audience"],"requiresServerEvaluation":true`,
-		}},
-		{flag: "disabled-rule-segment-flag", wantRefused: true, wantFragments: []string{
-			betaStaticUse,
-		}},
-		{flag: "unresolved-segment-flag", wantRefused: true, wantFragments: []string{
-			`"segments":["nobody-defined-this"],"requiresServerEvaluation":true`,
-		}},
+		{
+			flag: "lookup-segment-flag", wantRefused: true, wantReason: flagdef.LookupSegmentRefusal,
+			wantFragments: []string{`"segments":["audience"],"requiresServerEvaluation":true`},
+		},
+		{flag: "snapshot-segment-flag", wantRefused: true, wantReason: flagdef.SnapshotSegmentRefusal,
+			wantFragments: []string{`"segments":["audience-snap"],"requiresServerEvaluation":true`}},
+		{
+			flag:        "disabled-rule-segment-flag",
+			wantRefused: true,
+			wantReason:  flagdef.SegmentRefusal,
+			wantFragments: []string{
+				betaStaticUse,
+			},
+		},
+		{
+			flag:        "unresolved-segment-flag",
+			wantRefused: true,
+			wantReason:  flagdef.SegmentRefusal,
+			wantFragments: []string{
+				`"segments":["nobody-defined-this"],"requiresServerEvaluation":true`,
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -160,7 +180,7 @@ func TestE2E_FlagConfigurationInProcessCompatibility(t *testing.T) {
 
 			if tt.wantRefused {
 				assert.Contains(t, string(raw), `"disable":true`)
-				assert.Contains(t, string(raw), `"semaphore_in_process_refused":"`+flagdef.SegmentRefusal+`"`)
+				assert.Contains(t, string(raw), `"semaphore_in_process_refused":"`+tt.wantReason+`"`)
 				assert.NotContains(t, string(raw), `"targeting"`)
 				assert.NotContains(t, string(raw), `segment(`)
 			} else {
@@ -200,7 +220,7 @@ func TestE2E_FlagConfigurationInProcessRefusalOFREP(t *testing.T) {
 	assert.NotContains(t, string(body), `semaphore_in_process_refused`)
 
 	assert.Equal(t, 1, strings.Count(logs.all(), "served disabled to in-process providers"))
-	assert.Contains(t, logs.all(), "flags_in_reloaded_flag_sets=4")
+	assert.Contains(t, logs.all(), "flags_in_reloaded_flag_sets=5")
 }
 
 // The tag of the configuration answer follows the refusal: it changes when a flag starts to name a segment and when it

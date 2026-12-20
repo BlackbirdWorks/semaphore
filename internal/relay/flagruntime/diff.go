@@ -119,11 +119,11 @@ func setUpdated(
 	update := notifier.DiffUpdated{Before: before, After: after}
 
 	if sig, ok := sets[0].segmentSignature(key); ok {
-		update.Before = reevaluated{Flag: before, sig: sig}
+		update.Before = reevaluated{Flag: before, sig: sig, kind: sets[0].SegmentKind(key)}
 	}
 
 	if sig, ok := sets[1].segmentSignature(key); ok {
-		update.After = reevaluated{Flag: after, sig: sig}
+		update.After = reevaluated{Flag: after, sig: sig, kind: sets[1].SegmentKind(key)}
 	}
 
 	into[key] = update
@@ -134,7 +134,7 @@ func setUpdated(
 // that uses no segment is the flag itself.
 func addSigned(into map[string]flagdef.Flag, key string, flag *flagdef.InternalFlag, set *FlagSet) {
 	if sig, ok := set.segmentSignature(key); ok {
-		into[key] = reevaluated{Flag: flag, sig: sig}
+		into[key] = reevaluated{Flag: flag, sig: sig, kind: set.SegmentKind(key)}
 
 		return
 	}
@@ -164,8 +164,8 @@ func updateReevaluated(
 		}
 
 		diff.Updated[key] = notifier.DiffUpdated{
-			Before: reevaluated{Flag: before, sig: oldSigs[key]},
-			After:  reevaluated{Flag: before, sig: newSigs[key]},
+			Before: reevaluated{Flag: before, sig: oldSigs[key], kind: oldSet.SegmentKind(key)},
+			After:  reevaluated{Flag: before, sig: newSigs[key], kind: newSet.SegmentKind(key)},
 		}
 	}
 
@@ -186,6 +186,8 @@ type reevaluated struct {
 	flagdef.Flag
 
 	sig uint64
+	// kind is the kind of segments the flag uses, which decides the reason of its refused form.
+	kind flagdef.SegmentKind
 }
 
 // Internal returns the flag itself, so that a notifier reads it (its editor, its changes).
@@ -203,7 +205,7 @@ func (r reevaluated) InProcessForm() (*flagdef.InternalFlag, bool) {
 		return nil, false
 	}
 
-	return internal.ServedRefused(), true
+	return internal.ServedRefused(r.kind), true
 }
 
 // MarshalJSON encodes the flag.

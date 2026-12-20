@@ -498,6 +498,11 @@ func (v *view) FlagSegments(flagKey string) ([]string, bool) {
 	return v.set.SegmentUse(flagKey)
 }
 
+// FlagSegmentKind returns the kind of the segments that the rules of a flag use.
+func (v *view) FlagSegmentKind(flagKey string) flagdef.SegmentKind {
+	return v.set.SegmentKind(flagKey)
+}
+
 // GetFlagsFromCache returns the flags of the flag set. The flags are the ones the evaluations use: the caller reads
 // them and never changes them.
 func (v *view) GetFlagsFromCache() (map[string]flagdef.Flag, error) {
