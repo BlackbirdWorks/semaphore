@@ -7,7 +7,7 @@ package kubefake
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"maps"
 	"net/http"
 	"strconv"
@@ -344,7 +344,7 @@ func (s *Server) publish(namespace, name string, entry *state) {
 
 // render stores the document of the ConfigMap as it is now. The caller holds the lock.
 func (s *Server) render(namespace, name string, entry *state) {
-	doc, err := jsonv2.Marshal(configMapDoc{
+	doc, err := json.Marshal(configMapDoc{
 		Kind: "ConfigMap", APIVersion: "v1", Data: entry.data, BinaryData: entry.binaryData,
 		Metadata: metadata{
 			Name: name, Namespace: namespace, UID: entry.uid, ResourceVersion: entry.resourceVersion,
@@ -365,7 +365,7 @@ func status(w http.ResponseWriter, code int, reason, echo string) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(code)
 
-	body, err := jsonv2.Marshal(statusDoc{
+	body, err := json.Marshal(statusDoc{
 		Kind:       "Status",
 		APIVersion: "v1",
 		Status:     statusFailure,

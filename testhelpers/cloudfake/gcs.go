@@ -1,7 +1,7 @@
 package cloudfake
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"net/http"
 	"net/url"
 	"strconv"
@@ -53,7 +53,7 @@ func gcsError(w http.ResponseWriter, status int, message string, header map[stri
 
 	doc.Error.Code, doc.Error.Message = status, message
 
-	body, err := jsonv2.Marshal(doc, jsonkit.Wire())
+	body, err := json.Marshal(doc, jsonkit.Wire())
 	if err == nil {
 		_, _ = w.Write(body)
 	}

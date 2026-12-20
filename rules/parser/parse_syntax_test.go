@@ -1,7 +1,7 @@
 package parser_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"sync"
@@ -592,7 +592,7 @@ func TestNestedError(t *testing.T) {
 			assert.Equal(t, tt.original, tt.err.Original())
 
 			m := make(map[string]any)
-			require.NoError(t, jsonv2.Unmarshal([]byte(tt.err.Error()), &m, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal([]byte(tt.err.Error()), &m, jsonkit.Lenient()))
 			// concurrent Error calls must not race (run with -race) and
 			// must not write to Vals
 			var wg sync.WaitGroup

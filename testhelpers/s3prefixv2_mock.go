@@ -12,7 +12,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/aws-sdk-go-v2/feature/s3/transfermanager"
 	"github.com/aws/aws-sdk-go-v2/service/s3"
-	s3types "github.com/aws/aws-sdk-go-v2/service/s3/types"
+	"github.com/aws/aws-sdk-go-v2/service/s3/types"
 )
 
 var (
@@ -160,13 +160,13 @@ func (m *S3PrefixMock) ListObjectsV2(
 		if cp := commonPrefix(key, prefix, delimiter); cp != "" {
 			if !seenPrefixes[cp] {
 				seenPrefixes[cp] = true
-				out.CommonPrefixes = append(out.CommonPrefixes, s3types.CommonPrefix{Prefix: aws.String(cp)})
+				out.CommonPrefixes = append(out.CommonPrefixes, types.CommonPrefix{Prefix: aws.String(cp)})
 			}
 
 			continue
 		}
 
-		obj := s3types.Object{Key: aws.String(key)}
+		obj := types.Object{Key: aws.String(key)}
 		if !m.NoETag {
 			obj.ETag = aws.String(etagOf(m.objects[key]))
 		}
