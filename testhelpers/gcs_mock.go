@@ -35,7 +35,7 @@ func (m MockedStorage) WithFiles(t *testing.T, bucketName string, files map[stri
 	t.Helper()
 
 	for filename, name := range files {
-		content, err := os.ReadFile(filename)
+		content, err := os.ReadFile(filename) //nolint:gosec // operator-configured path
 		require.NoError(t, err, "could not read testfile")
 
 		object := fakestorage.Object{
