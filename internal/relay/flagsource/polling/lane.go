@@ -69,6 +69,10 @@ type lane struct {
 	// again after perKeyRetryPasses passes. Nothing is shared.
 	perKeyFolders map[string]uint64
 	partial       map[string]*partialList
+	// validated are the objects that a read of the open round read or revalidated: the round does not ask for them again.
+	validated map[string]struct{}
+	// roundAll and roundSpecs are the places the open round was started for.
+	roundAll, roundSpecs []SourceSpec
 	// nudge asks for a pass now; endCh is closed when a pass ends; retired is closed when the lane is stopped for good
 	// (its place is not looked at any more).
 	nudge   chan struct{}
@@ -132,6 +136,15 @@ type lane struct {
 	// passes started by a nudge that failed one after the other: the floor between two nudges grows with it.
 	forcedPass  atomic.Bool
 	forcedFails atomic.Int64
+	// refusals counts the requests that the request limit of a connection refused: a pass that moved it was cut.
+	refusals atomic.Int64
+	// spent counts the requests that the store answered, and hard the ones that failed for another reason than the limit;
+	// the passes read them to tell progress, and a failure, of the round that the limit cut.
+	spent, hard atomic.Int64
+	// roundPasses is the number of cut passes that paid for requests in the open round, and roundIdle the cut passes in a
+	// row that paid for none.
+	roundPasses, roundIdle int
+	validatedMu            sync.Mutex
 	// clearMisses asks the next pass to forget the backoff of the flag files that were missing.
 	clearMisses atomic.Bool
 	// starting is true while the first pass of the lane runs before the start deadline: its requests carry the deadline.
@@ -143,6 +156,8 @@ type lane struct {
 	// of the bootstrap file only.
 	whole       bool
 	withDefault bool
+	// roundWarned tells that the open round was warned of.
+	roundWarned bool
 }
 
 func newLane(src *Source, key string, scope flagsource.Scope, specs []SourceSpec) *lane {
@@ -154,6 +169,7 @@ func newLane(src *Source, key string, scope flagsource.Scope, specs []SourceSpec
 		cache:         map[string]*entry{},
 		misses:        map[string]miss{},
 		partial:       map[string]*partialList{},
+		validated:     map[string]struct{}{},
 		perKeyFolders: map[string]uint64{},
 		nudge: make(
 			chan struct{},
