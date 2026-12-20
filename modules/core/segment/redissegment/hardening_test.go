@@ -353,8 +353,8 @@ func TestInit(t *testing.T) {
 	}
 }
 
-// A server that puts ERR before the code word of the refusal (KVRocks answers "ERR NOPERM ...") refuses PING for the ACL
-// just the same: Init goes on with the other probes.
+// A server that puts ERR before the code word of the refusal (KVRocks answers "ERR NOPERM ...") refuses PING for the
+// ACL just the same: Init goes on with the other probes.
 func TestInit_PingRefusedAfterERR(t *testing.T) {
 	t.Parallel()
 

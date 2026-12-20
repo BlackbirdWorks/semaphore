@@ -25,13 +25,13 @@ func TestReplyText(t *testing.T) {
 
 	tests := []struct {
 		wantClass error
-		fail      func(ctx context.Context, t *testing.T, store *admintest.Subject, srv *admintest.Stub) error
+		fail      func(ctx context.Context, store *admintest.Subject, srv *admintest.Stub) error
 		name      string
 		wantText  string
 	}{
 		{
 			name: "refused by the ACL", wantText: "NOPERM", wantClass: segmentadmin.ErrNoPermission,
-			fail: func(ctx context.Context, _ *testing.T, store *admintest.Subject, srv *admintest.Stub) error {
+			fail: func(ctx context.Context, store *admintest.Subject, srv *admintest.Stub) error {
 				srv.DenyScript(unlockScriptStart, "del")
 
 				return store.Unlock(ctx, "lock:{s}", "last:{s}", "committed:{s}", "token")
@@ -39,17 +39,20 @@ func TestReplyText(t *testing.T) {
 		},
 		{
 			name: "key of another type", wantText: "WRONGTYPE", wantClass: segmentadmin.ErrWrongType,
-			fail: func(ctx context.Context, t *testing.T, store *admintest.Subject, _ *admintest.Stub) error {
-				require.NoError(t, store.SetValue(ctx, "k:{s}", "a string"))
+			fail: func(ctx context.Context, store *admintest.Subject, _ *admintest.Stub) error {
+				err := store.SetValue(ctx, "k:{s}", "a string")
+				if err != nil {
+					return fmt.Errorf("set: %w", err)
+				}
 
-				_, _, err := store.Fields(ctx, "k:{s}")
+				_, _, err = store.Fields(ctx, "k:{s}")
 
 				return fmt.Errorf("fields: %w", err)
 			},
 		},
 		{
 			name: "no reply: the call never reached the server",
-			fail: func(ctx context.Context, _ *testing.T, store *admintest.Subject, _ *admintest.Stub) error {
+			fail: func(ctx context.Context, store *admintest.Subject, _ *admintest.Stub) error {
 				canceled, cancel := context.WithCancel(ctx)
 				cancel()
 
@@ -69,7 +72,7 @@ func TestReplyText(t *testing.T) {
 			ctx, cancel := context.WithTimeout(t.Context(), time.Minute)
 			defer cancel()
 
-			err := tt.fail(ctx, t, store, srv)
+			err := tt.fail(ctx, store, srv)
 			require.ErrorIs(t, err, segmentadmin.ErrStore)
 
 			text := valkeyadmin.ReplyText(err)
