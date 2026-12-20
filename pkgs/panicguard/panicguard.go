@@ -70,7 +70,7 @@ func Go(ctx context.Context, name string, work func()) {
 // Report logs a recovered panic value v of the work called name. It must be called by the deferred function that
 // recovered, so that the stack still shows the panic.
 func Report(ctx context.Context, name string, v any) {
-	defer func() { _ = recover() }()
+	defer func() { recover() }()
 
 	logctx.From(ctx).LogAttrs(ctx, slog.LevelError, Message, attrs(name, v)...)
 }

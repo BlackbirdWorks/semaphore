@@ -137,7 +137,12 @@ func (b *objectBody) start(info ObjectInfo) error {
 
 	plain := bufio.NewReader(b.current)
 
-	magic, _ := plain.Peek(len(gzipMagic)) // a transport may have decompressed it already: then it is plain
+	// a transport may have decompressed it already: then it is plain, and shorter than the magic when it is tiny
+	magic, peekErr := plain.Peek(len(gzipMagic))
+	if peekErr != nil && !errors.Is(peekErr, io.EOF) {
+		return fmt.Errorf("read the start of the object: %w", peekErr)
+	}
+
 	if string(magic) != gzipMagic {
 		b.current = plain
 

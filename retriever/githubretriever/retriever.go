@@ -485,11 +485,11 @@ func (r *Retriever) mintOnce(ctx context.Context) (tokenGrant, error) {
 
 	if resp.StatusCode != http.StatusCreated {
 		// GitHub explains the failure in the body (bad app id, suspended installation, clock skew...).
-		msg, _ := boundedio.ReadPrefix(resp.Body, maxErrorBodyBytes)
+		msg, readErr := boundedio.ReadPrefix(resp.Body, maxErrorBodyBytes)
 
-		return tokenGrant{status: resp.StatusCode}, fmt.Errorf("%w %d for installation %d: %s",
+		return tokenGrant{status: resp.StatusCode}, errors.Join(fmt.Errorf("%w %d for installation %d: %s",
 			errGithubAppAccessTokens, resp.StatusCode, r.InstallationID, strings.TrimSpace(string(msg)),
-		)
+		), readErr)
 	}
 
 	body, err := boundedio.Read(resp.Body, maxTokenBodyBytes)

@@ -460,9 +460,9 @@ func Evaluate(rule string, items map[string]any) bool {
 		return false
 	}
 
-	result, _ := ev.Process(items)
+	result, err := ev.Process(items)
 
-	return result
+	return err == nil && result
 }
 
 // checkSegmentStates is the check of the number of states of a second pass.

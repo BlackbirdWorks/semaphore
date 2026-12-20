@@ -270,10 +270,15 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 	var obj objectstore.Object
 
 	err = s.group.Pass(ctx, file, func(set *deltaset.Set) error {
+		pk, pkErr := dynamokey.FilePK(file)
+		if pkErr != nil {
+			return pkErr
+		}
+
 		var passErr error
 
 		obj, passErr = s.pass(ctx, set, file, &reader{
-			store: s, client: cli, clock: &storeClock{}, limit: max(req.Limit, 0), pk: pkOf(file),
+			store: s, client: cli, clock: &storeClock{}, limit: max(req.Limit, 0), pk: pk,
 			known: s.knows(file, set),
 		}, req)
 
@@ -309,13 +314,6 @@ func (s *Store) knows(file string, set *deltaset.Set) func(key string, listed in
 
 		return bad && at == listed
 	}
-}
-
-// pkOf is the partition key of a file that [fileOf] accepted.
-func pkOf(file string) string {
-	pk, _ := dynamokey.FilePK(file) // the file was checked
-
-	return pk
 }
 
 // pass is one pass of one file: the read the plan asks for, then the answer.
