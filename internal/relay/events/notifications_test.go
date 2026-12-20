@@ -457,7 +457,7 @@ func TestNotifications_ClosedChannelAndContextStopTheConsumer(t *testing.T) {
 			tt.stop(changes, cancel)
 
 			require.NoError(t, notes.Shutdown(bounded(t)))
-			assert.Zero(t, labelled(label))
+			assertNoLabelled(t, label, "the consumer goroutine exits")
 		})
 	}
 }
