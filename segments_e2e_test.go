@@ -115,10 +115,32 @@ func newSegmentClient(t *testing.T, catalog *segment.Catalog, provider segment.P
 	require.NoError(t, os.WriteFile(path, []byte(segmentFlags), 0o600))
 
 	client, err := semaphore.New(&semaphore.Config{
-		PollingInterval: time.Hour,
-		Retriever:       &fileretriever.Retriever{Path: path},
-		Segments:        catalog,
-		SegmentProvider: provider,
+		PollingInterval:                 time.Hour,
+		Retriever:                       &fileretriever.Retriever{Path: path},
+		Segments:                        catalog,
+		SegmentProvider:                 provider,
+		LeveledLogger:                   nil,
+		Name:                            nil,
+		EvaluationContextEnrichment:     nil,
+		PersistentFlagConfigurationFile: "",
+		FileFormat:                      "",
+		Environment:                     "",
+		Notifiers:                       nil,
+		DataExporters:                   nil,
+		Retrievers:                      nil,
+		DataExporter: semaphore.DataExporter{
+			Exporter:          nil,
+			ExporterEventType: "",
+			FlushInterval:     0,
+			MaxEventInMemory:  0,
+			MaxQueuedEvents:   0,
+		},
+		EventQueueSize:             0,
+		ExporterCleanQueueInterval: 0,
+		StartWithRetrieverError:    false,
+		Offline:                    false,
+		DisableNotifierOnInit:      false,
+		EnablePollingJitter:        false,
 	})
 	require.NoError(t, err)
 	t.Cleanup(client.Close)

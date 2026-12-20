@@ -45,6 +45,15 @@ func runRedisReadBack(t *testing.T, newClient func(t *testing.T) *redis.Client) 
 				Segments: map[string]redissegment.SegmentOptions{
 					def.Name: {Key: def.Key, Layout: layout, VersionKey: def.VersionKey},
 				},
+				Primaries:  nil,
+				Sockets:    nil,
+				Observer:   nil,
+				Atomic:     nil,
+				KeyPrefix:  "",
+				MissingKey: "",
+				MaxIDBytes: 0,
+				Timeout:    0,
+				Script:     false,
 			})
 			require.NoError(t, provErr)
 

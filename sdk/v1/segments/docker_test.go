@@ -5,6 +5,7 @@ package segments_test
 import (
 	"context"
 	"errors"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -177,6 +178,24 @@ func relayOf(t *testing.T, client *box, clk *manualClock) (*valkeysegment.Provid
 			segVIP:  {Key: vipKey, VersionKey: versionOf, Snapshot: true},
 			segCats: {Key: catsKey, Layout: valkeysegment.LayoutKeys},
 		},
+		Observer: nil,
+		Atomic:   nil,
+		Logger:   nil,
+		Tracing: tracing.Providers{
+			TracerProvider: nil,
+			MeterProvider:  nil,
+			Propagator:     nil,
+		},
+		Now:              nil,
+		Reconnects:       nil,
+		KeyPrefix:        "",
+		MissingKey:       "",
+		Pipelining:       "",
+		MaxIDBytes:       0,
+		BlockingPipeline: 0,
+		ConnWriteTimeout: 0,
+		ConnectTimeout:   0,
+		Retry:            false,
 	})
 	require.NoError(t, err)
 	require.NoError(t, prov.Init(instantCtx(t)))
