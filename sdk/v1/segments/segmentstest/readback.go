@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
@@ -39,6 +40,20 @@ type ReadBackRig func(t *testing.T) (writerSide store.Store, relaySide RelaySide
 
 // RelaySide makes the relay-side reader of one segment.
 type RelaySide func(spec ReadBackSpec) ReadBack
+
+// ReadBackOption changes what [RunReadBack] runs.
+type ReadBackOption func(*readBackConfig)
+
+type readBackConfig struct {
+	caps *segment.StoreCapabilities
+}
+
+// WithReadBackCapabilities gives the capabilities that the relay-side adapter states (for example
+// redissegment.Capabilities()). A shape whose mode the adapter does not serve is skipped, and the name of the skipped
+// shape says so. Without it every shape runs.
+func WithReadBackCapabilities(caps *segment.StoreCapabilities) ReadBackOption {
+	return func(c *readBackConfig) { c.caps = caps }
+}
 
 const (
 	readBackMaxID = 8
@@ -95,8 +110,14 @@ func readBackRows() []readBackRow {
 // members removed are absent, an id over the limit is refused on both sides by the one rule
 // ([resolver.KeyWithin]) and an empty set has no member. The rig gives a store for the writer and the reader of the
 // relay on the same store, so the two cannot drift apart without a row failing.
-func RunReadBack(t *testing.T, rig ReadBackRig) {
+func RunReadBack(t *testing.T, rig ReadBackRig, opts ...ReadBackOption) {
 	t.Helper()
+
+	var cfg readBackConfig
+
+	for _, opt := range opts {
+		opt(&cfg)
+	}
 
 	layouts := []struct {
 		name   string
@@ -109,8 +130,20 @@ func RunReadBack(t *testing.T, rig ReadBackRig) {
 	}
 
 	for shapeNo, shape := range layouts {
-		t.Run(shape.name, func(t *testing.T) {
+		name := shape.name
+		skip := ""
+
+		if cfg.caps != nil && !segment.SupportsMode(cfg.caps, segment.Mode(shape.mode)) {
+			skip = "the adapter does not serve the " + string(shape.mode) + " mode"
+			name += " (skipped: " + skip + ")"
+		}
+
+		t.Run(name, func(t *testing.T) {
 			t.Parallel()
+
+			if skip != "" {
+				t.Skip(skip)
+			}
 
 			rows := readBackRows()
 			for i := range rows {

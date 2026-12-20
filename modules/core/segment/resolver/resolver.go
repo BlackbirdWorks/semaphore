@@ -873,6 +873,7 @@ func (r *Resolver) refuseOversized(
 func (r *Resolver) prepare(
 	ctx context.Context, lookups []segment.Lookup, now time.Time, obs *CallObservation, accs *segAccs,
 ) ([]pending, error, error) {
+	// the misses are at most the lookups: the slice is made once, at the first miss, and never grows
 	var pend []pending
 
 	for i := range lookups {
@@ -904,6 +905,10 @@ func (r *Resolver) prepare(
 			acc.hits++
 
 			continue
+		}
+
+		if pend == nil {
+			pend = make([]pending, 0, len(lookups)-i)
 		}
 
 		pend = append(pend, pending{sst: sst, key: key, idx: i})
