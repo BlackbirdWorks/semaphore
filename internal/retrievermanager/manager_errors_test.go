@@ -200,7 +200,7 @@ func TestManagerGetFlagsFromCacheWithoutManager(t *testing.T) {
 func TestManagerShutdownReportsTheRetrieversThatFail(t *testing.T) {
 	t.Parallel()
 
-	m := newErrorManager(&shutdownFailingRetriever{}, retrievermanager.ManagerConfig{FileFormat: protocol.FormatJSON,
+	mgr := newErrorManager(&shutdownFailingRetriever{}, retrievermanager.ManagerConfig{FileFormat: protocol.FormatJSON,
 		Name:                            nil,
 		Ticker:                          nil,
 		PersistentFlagConfigurationFile: "",
@@ -209,8 +209,8 @@ func TestManagerShutdownReportsTheRetrieversThatFail(t *testing.T) {
 		StartWithRetrieverError:         false,
 		EnablePollingJitter:             false,
 	})
-	require.NoError(t, m.Init(context.Background()))
-	assert.ErrorContains(t, m.Shutdown(context.Background()), "error while shutting down the retrievers")
+	require.NoError(t, mgr.Init(context.Background()))
+	assert.ErrorContains(t, mgr.Shutdown(context.Background()), "error while shutting down the retrievers")
 }
 
 // secretRetriever holds a credential in a field that a "%v" of the struct would print, and cannot be shut down.
@@ -255,7 +255,7 @@ func TestManagerShutdownErrorNamesTheTypeNotTheValue(t *testing.T) {
 func TestManagerInitFailsWhenARetrieverCannotInitialise(t *testing.T) {
 	t.Parallel()
 
-	m := newErrorManager(&initFailingRetriever{}, retrievermanager.ManagerConfig{FileFormat: protocol.FormatJSON,
+	mgr := newErrorManager(&initFailingRetriever{}, retrievermanager.ManagerConfig{FileFormat: protocol.FormatJSON,
 		Name:                            nil,
 		Ticker:                          nil,
 		PersistentFlagConfigurationFile: "",
@@ -264,7 +264,7 @@ func TestManagerInitFailsWhenARetrieverCannotInitialise(t *testing.T) {
 		StartWithRetrieverError:         false,
 		EnablePollingJitter:             false,
 	})
-	err := m.Init(context.Background())
+	err := mgr.Init(context.Background())
 	require.ErrorContains(t, err, "error while initializing the retrievers")
 	// the cause and the retriever that failed are in the error, and errors.Is reaches the cause.
 	require.ErrorIs(t, err, errNo)
