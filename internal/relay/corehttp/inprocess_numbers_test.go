@@ -18,6 +18,10 @@ import (
 const (
 	numbersFlagsObject = "flags-numbers"
 
+	// the places of a wide number that the reason of a refusal names.
+	whereBigVariation = `variation \"big\"`
+	whereRule0        = "rule 0"
+
 	// The numbers of the check of a 32-bit evaluator, as a variation of each value type and as a literal of a query.
 	numbersFlagsYAML = `
 int-max31m1:
@@ -127,18 +131,18 @@ func TestE2E_FlagConfigurationInProcessNumbersAndExperimentation(t *testing.T) {
 	}{
 		{flag: "int-max31m1", wantBig: "2147483647", wantBigInteger: true},
 		{flag: "int-min31", wantBig: "-2147483648", wantBigInteger: true},
-		{flag: "int-min31m1", wantRefusal: `variation \"big\" is -2147483649`},
-		{flag: "int-p31", wantRefusal: `variation \"big\" is 2147483648`},
-		{flag: "int-p32p1", wantRefusal: `variation \"big\" is 4294967297`},
-		{flag: "int-p53", wantRefusal: `variation \"big\" is 9007199254740992`},
-		{flag: "float-1e10", wantRefusal: `variation \"big\" is 15000000000`},
-		{flag: "float-1e10-zero", wantRefusal: `variation \"big\" is 15000000000`},
-		{flag: "float-1e10-exp", wantRefusal: `variation \"big\" is 10000000000`},
+		{flag: "int-min31m1", wantRefusal: whereBigVariation},
+		{flag: "int-p31", wantRefusal: whereBigVariation},
+		{flag: "int-p32p1", wantRefusal: whereBigVariation},
+		{flag: "int-p53", wantRefusal: whereBigVariation},
+		{flag: "float-1e10", wantRefusal: whereBigVariation},
+		{flag: "float-1e10-zero", wantRefusal: whereBigVariation},
+		{flag: "float-1e10-exp", wantRefusal: whereBigVariation},
 		{flag: "float-p31", wantBig: "2147483648.5"},
 		{flag: "float-p51", wantBig: "2251799813685248.5"},
 		{flag: "literal-max31m1", wantQuery: "n gt 2147483647"},
-		{flag: "literal-p32p1", wantRefusal: "rule 0 holds the number 4294967297"},
-		{flag: "literal-p53", wantRefusal: "rule 0 holds the number 9007199254740992"},
+		{flag: "literal-p32p1", wantRefusal: whereRule0},
+		{flag: "literal-p53", wantRefusal: whereRule0},
 		{
 			flag: "experiment-running", wantWindowStart: "2000-01-01T00:00:00Z", wantWindowEnd: "2100-01-01T00:00:00Z",
 		},
@@ -237,7 +241,7 @@ func TestE2E_FlagConfigurationInProcessWideNumberReload(t *testing.T) {
 	assert.Contains(
 		t,
 		second.body,
-		`"semaphore_in_process_refused":"`+flagdef.WideNumberRefusalPrefix+`variation \"big\" is 2147483648"`,
+		`"semaphore_in_process_refused":"`+flagdef.WideNumberRefusalPrefix+`variation \"big\""`,
 	)
 
 	rig.flags[numbersFlagsObject] = []byte(narrow)

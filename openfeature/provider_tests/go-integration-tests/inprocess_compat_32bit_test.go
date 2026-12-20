@@ -20,6 +20,7 @@ import (
 const (
 	// child32Test is the test of inprocess_compat_386_test.go that the 32-bit build runs.
 	child32Test    = "TestCompat32BitChild"
+	valueHit       = "hit" // the variation of a rule that matches in the compatibility flags
 	child32Timeout = 8 * time.Minute
 )
 
@@ -137,9 +138,9 @@ func testCompatAgreesWithRemote(t *testing.T, env extrasEnv) {
 			both(kindFloat, "compat_float_"+row.tag, attr,
 				compatAnswer{Value: float64(row.value) + 0.5, Reason: openfeature.StaticReason}, wideFloat),
 			both(kindString, "compat_eq_"+row.tag, attr,
-				compatAnswer{Value: "hit", Reason: openfeature.TargetingMatchReason}, wide),
+				compatAnswer{Value: valueHit, Reason: openfeature.TargetingMatchReason}, wide),
 			both(kindString, "compat_gt_"+row.tag, next,
-				compatAnswer{Value: "hit", Reason: openfeature.TargetingMatchReason}, wide),
+				compatAnswer{Value: valueHit, Reason: openfeature.TargetingMatchReason}, wide),
 		)
 
 		// the same value; the reason of a default rule that follows targeting rules is the one the remote path
@@ -155,6 +156,15 @@ func testCompatAgreesWithRemote(t *testing.T, env extrasEnv) {
 
 		tests = append(tests, noMatch)
 	}
+
+	// JSON Logic arithmetic on narrow literals whose result is wide, compared with a wide attribute: both sides do
+	// the arithmetic on float64, so the flag is served and the answers are the same
+	tests = append(tests,
+		same(kindString, "compat_logic_mult", map[string]any{attrNumber: int64(10_000_000_000)},
+			compatAnswer{Value: valueHit, Reason: openfeature.TargetingMatchReason}),
+		same(kindString, "compat_logic_sum", map[string]any{attrNumber: int64(4_000_000_000)},
+			compatAnswer{Value: valueHit, Reason: openfeature.TargetingMatchReason}),
+	)
 
 	vip := map[string]any{attrTier: tierVIP}
 	tests = append(tests,

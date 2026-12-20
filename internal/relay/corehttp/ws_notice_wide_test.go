@@ -13,7 +13,7 @@ import (
 )
 
 const (
-	wideOn3          = `variation \"on\" is 3000000000`
+	wideOn3          = `variation \"on\"`
 	noticeWideReason = "the flag holds an integer outside the 32-bit range"
 	noticeWideRule   = `age gt 3000000000`
 	noticeWideUpdate = "updated"
@@ -26,8 +26,10 @@ func noticeWideFlag(key, number string) string {
 }
 
 // A flag that holds an integer outside the 32-bit range is refused by the configuration route, so the websocket change
-// notice shows it in the same refused form on every side (added, deleted, both sides of an update), with no variation
-// value and no rule text in the frame; a flag that stops or starts to hold one is shown refused on the side that has it
+// notice shows it in the same refused form on every side (added, deleted, both sides of an update): the flag is
+// disabled and its rules, experimentation and schedule are cleared, as for a segment refusal; the frame still carries
+// the variations and the default rule (flag-file data, as for a segment), and the reason names the variation or the
+// rule but not the number; a flag that stops or starts to hold one is shown refused on the side that has it
 // and in full on the other. The answers of the relay (OFREP, single and bulk) do not change.
 func TestE2E_WebsocketNoticeRefusesWideNumberFlags(t *testing.T) {
 	t.Parallel()
@@ -74,7 +76,7 @@ func TestE2E_WebsocketNoticeRefusesWideNumberFlags(t *testing.T) {
 			wantIn:         noticeWideUpdate,
 			wantOldRefused: true,
 			wantNewRefused: true,
-			wantReason:     `variation \"on\" is 4000000000`,
+			wantReason:     `variation \"on\"`,
 			wantOldReason:  wideOn3,
 		},
 		{
@@ -84,7 +86,7 @@ func TestE2E_WebsocketNoticeRefusesWideNumberFlags(t *testing.T) {
 			wantIn:         noticeWideUpdate,
 			wantOldFull:    true,
 			wantNewRefused: true,
-			wantReason:     `rule 0 holds the number 3000000000`,
+			wantReason:     whereRule0,
 		},
 		{
 			name:           "a wide flag that is added is refused",

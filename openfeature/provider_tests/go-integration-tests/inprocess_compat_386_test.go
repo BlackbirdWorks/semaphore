@@ -62,6 +62,18 @@ func TestCompat32BitChild(t *testing.T) {
 			name: "eq p53 is refused", kind: kindString, flag: "compat_eq_p53",
 			attrs: map[string]any{attrNumber: int64(1) << 53}, want: refusedAnswer(kindString),
 		},
+		// JSON Logic arithmetic on narrow literals with a wide result: the 32-bit client does it on float64 too and
+		// answers what the relay answers
+		{
+			name: "logic mult agrees", kind: kindString, flag: "compat_logic_mult",
+			attrs: map[string]any{attrNumber: int64(10_000_000_000)},
+			want:  compatAnswer{Value: "hit", Reason: openfeature.TargetingMatchReason},
+		},
+		{
+			name: "logic sum agrees", kind: kindString, flag: "compat_logic_sum",
+			attrs: map[string]any{attrNumber: int64(4_000_000_000)},
+			want:  compatAnswer{Value: "hit", Reason: openfeature.TargetingMatchReason},
+		},
 		// what a 32-bit client sees; the relay's own answer is hit
 		{
 			name: "gt max31m1 with 2^31 misses", kind: kindString, flag: "compat_gt_max31m1",

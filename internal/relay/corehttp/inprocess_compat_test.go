@@ -145,7 +145,7 @@ func TestE2E_FlagConfigurationInProcessCompatibility(t *testing.T) {
 		}},
 		{
 			flag: "large-number-flag", wantRefused: true,
-			wantReason: flagdef.WideNumberRefusalPrefix + `variation \"big\" is 9007199254740993`,
+			wantReason: flagdef.WideNumberRefusalPrefix + whereBigVariation,
 		},
 		{flag: "static-segment-flag", wantRefused: true, wantReason: flagdef.SegmentRefusal, wantFragments: []string{
 			betaStaticUse,

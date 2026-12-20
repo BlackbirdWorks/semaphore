@@ -5,6 +5,8 @@ import (
 	"math"
 	"slices"
 	"strconv"
+
+	"github.com/blackbirdworks/semaphore/rules/parser"
 )
 
 // A client that evaluates in a 32-bit process (the WebAssembly module of the in-process providers is built for a
@@ -18,7 +20,7 @@ const (
 
 // WideNumberRefusalPrefix starts the reason of a flag that is refused for a number outside the 32-bit range.
 const WideNumberRefusalPrefix = "the flag holds an integer outside the 32-bit range (-2147483648 to 2147483647), " +
-	"which an in-process client built for 32 bits reads wrongly; evaluate it on the relay: "
+	"which an in-process client built for 32 bits reads wrongly; evaluate it on the relay; the number is in: "
 
 // WideNumberRefusal returns the reason to refuse the flag to in-process clients because it holds an integer outside
 // the 32-bit range, or an empty string for a flag that is safe. It looks at the value of every variation (a number
@@ -38,15 +40,15 @@ func wideNumberRefusal(flag *InternalFlag, where string) string {
 
 	if flag.Rules != nil {
 		for i := range *flag.Rules {
-			if literal := wideLiteral((*flag.Rules)[i].GetQuery()); literal != "" {
-				return fmt.Sprintf("%s%srule %d holds the number %s", WideNumberRefusalPrefix, where, i, literal)
+			if wideLiteral((*flag.Rules)[i].GetQuery()) {
+				return fmt.Sprintf("%s%srule %d", WideNumberRefusalPrefix, where, i)
 			}
 		}
 	}
 
 	if flag.DefaultRule != nil {
-		if literal := wideLiteral(flag.DefaultRule.GetQuery()); literal != "" {
-			return fmt.Sprintf("%s%sthe default rule holds the number %s", WideNumberRefusalPrefix, where, literal)
+		if wideLiteral(flag.DefaultRule.GetQuery()) {
+			return fmt.Sprintf("%s%sthe default rule", WideNumberRefusalPrefix, where)
 		}
 	}
 
@@ -78,24 +80,11 @@ func wideVariation(flag *InternalFlag, where string) string {
 	for _, name := range names {
 		value := (*flag.Variations)[name]
 		if value != nil && wideValue(*value) {
-			return fmt.Sprintf("%s%svariation %q is %s", WideNumberRefusalPrefix, where, name, numberText(*value))
+			return fmt.Sprintf("%s%svariation %q", WideNumberRefusalPrefix, where, name)
 		}
 	}
 
 	return ""
-}
-
-// numberText is the number as the reason shows it: a float with no fraction is written in digits (1.5e10 is
-// 15000000000), as the wire form writes it.
-func numberText(value any) string {
-	switch number := value.(type) {
-	case float32:
-		return strconv.FormatFloat(float64(number), 'f', -1, 32)
-	case float64:
-		return strconv.FormatFloat(number, 'f', -1, 64)
-	}
-
-	return fmt.Sprint(value)
 }
 
 // wideValue tells whether the value of a variation is an integer outside the 32-bit range.
@@ -147,23 +136,32 @@ func wideNumberText(text string) bool {
 	return wideFloat(number)
 }
 
-// wideLiteral returns the first number literal of the query (as written) that is an integer outside the 32-bit
-// range, or an empty string. Text in quotes (a string literal or a key of a JSON Logic query) and the names of
-// attributes are skipped; the scan reads the nikunjy and the JSON Logic form alike.
-func wideLiteral(query string) string {
+// wideLiteral tells whether a query holds a number literal that is an integer outside the 32-bit range. A rule in
+// the JSON Logic form is scanned for the numbers outside its quoted text; any other rule is read with the lexer of
+// the rule grammar ([parser.NumberLiterals]), so that the digits of an attribute name or of a version literal are no
+// number: a version part is read as a 64-bit number by every client, whatever its build.
+func wideLiteral(query string) bool {
+	if queryFormatOf(query) == NikunjyQueryFormat {
+		return slices.ContainsFunc(parser.NumberLiterals(query), wideNumberText)
+	}
+
+	return wideJSONLogicLiteral(query)
+}
+
+// wideJSONLogicLiteral tells whether a JSON Logic query holds a number literal outside the 32-bit range; the text
+// in quotes (a string or a key) is skipped.
+func wideJSONLogicLiteral(query string) bool {
 	for i := 0; i < len(query); {
 		char := query[i]
 
 		switch {
-		case char == '\'' || char == '"':
+		case char == '"':
 			i = skipQuoted(query, i)
-		case isNameStart(char):
-			i = skipName(query, i)
 		case isDigit(char) || (char == '-' && i+1 < len(query) && isDigit(query[i+1])):
 			end := scanNumber(query, i)
 
 			if wideNumberText(query[i:end]) {
-				return query[i:end]
+				return true
 			}
 
 			i = end
@@ -172,31 +170,20 @@ func wideLiteral(query string) string {
 		}
 	}
 
-	return ""
+	return false
 }
 
 func skipQuoted(query string, start int) int {
-	quote := query[start]
-
 	for i := start + 1; i < len(query); i++ {
 		switch query[i] {
 		case '\\':
 			i++
-		case quote:
+		case '"':
 			return i + 1
 		}
 	}
 
 	return len(query)
-}
-
-func skipName(query string, start int) int {
-	i := start
-	for i < len(query) && (isNameStart(query[i]) || isDigit(query[i]) || query[i] == '.') {
-		i++
-	}
-
-	return i
 }
 
 // scanNumber returns the end of the number literal that starts at start (an optional sign, digits, an optional
@@ -245,7 +232,3 @@ func scanExponent(query string, from int) int {
 }
 
 func isDigit(char byte) bool { return char >= '0' && char <= '9' }
-
-func isNameStart(char byte) bool {
-	return char == '_' || (char >= 'a' && char <= 'z') || (char >= 'A' && char <= 'Z')
-}
