@@ -858,6 +858,8 @@ func TestBulkEvaluationAnonymousConfigSync_SharedGate(t *testing.T) {
 	assert.GreaterOrEqual(t, checks, int64(1))
 	assert.LessOrEqual(t, checks, int64(elapsed()/configsync.MinInterval)+1,
 		"at most one check per interval of the gate, whoever asks")
+	// sharing is not asserted here (overlap depends on scheduling): TestGateSharesTheCheckThatHasNotStarted,
+	// TestGate_CheckNow_IdleCoalescing and TestGateNoSecondCheckWhenARequestJoinsWhileRunStarts pin it
 }
 
 func TestBulkEvaluationNamesAConfiguration(t *testing.T) {

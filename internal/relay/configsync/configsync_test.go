@@ -647,3 +647,96 @@ func TestGate_CheckNow_IdleCoalescing(t *testing.T) {
 		})
 	}
 }
+
+// A request that joins between the state change of Run and the start of the check that was queued before Run must not
+// get a free slot: under a frozen clock no slot is ever free again after the first check, so a gate runs one check.
+func TestGateNoSecondCheckWhenARequestJoinsWhileRunStarts(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name                  string
+		gates                 int
+		callers               int
+		wantGatesOverOneCheck int
+	}{
+		{name: "few callers", gates: 4000, callers: 2},
+		{name: "many callers", gates: 4000, callers: 8},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var (
+				clk       manualClock
+				over      atomic.Int64
+				all       sync.WaitGroup
+				ctx, stop = context.WithCancel(t.Context())
+			)
+
+			defer stop()
+
+			for range tt.gates {
+				all.Go(func() {
+					var (
+						refresher countingRefresher
+						settled   sync.WaitGroup
+						callers   sync.WaitGroup
+					)
+
+					// every caller settles once: it armed its slot timer (a timer of a frozen clock never fires, so it
+					// waits for the end), or its check finished
+					settled.Add(tt.callers + 1)
+
+					gate := configsync.NewGateWith(clk.Now, func(time.Duration) <-chan time.Time {
+						settled.Done()
+
+						return make(chan time.Time)
+					})
+
+					runCtx, cancel := context.WithCancel(ctx)
+					defer cancel()
+
+					call := func() {
+						defer callers.Done()
+
+						if gate.CheckNow(ctx, &refresher) {
+							settled.Done()
+						}
+					}
+
+					callers.Add(1)
+
+					go call()
+
+					running := make(chan struct{})
+
+					go func() {
+						defer close(running)
+
+						assert.NoError(t, gate.Run(runCtx))
+					}()
+
+					for range tt.callers {
+						callers.Add(1)
+
+						go call()
+					}
+
+					settled.Wait()
+					cancel()
+					<-running
+					callers.Wait()
+
+					if refresher.calls.Load() > 1 {
+						over.Add(1)
+					}
+				})
+			}
+
+			all.Wait()
+
+			assert.EqualValues(t, tt.wantGatesOverOneCheck, over.Load(), "gates that ran a second check with no interval")
+		})
+	}
+}
