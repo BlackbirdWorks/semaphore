@@ -126,10 +126,20 @@ func runOneRound(
 	}
 
 	if opts.Log != nil {
-		logRound(logctx.With(ctx, logctx.Component(opts.Log, componentSegmentSync)), &round, clock.Since(started))
+		logRound(syncLogContext(ctx, opts), &round, clock.Since(started))
 	}
 
 	return round
+}
+
+// syncLogContext is the context for the lines of a sync: the logger of opts.Log with component=segmentsync, or, with
+// no logger, one that drops them.
+func syncLogContext(ctx context.Context, opts *SyncOptions) context.Context {
+	if opts.Log == nil {
+		return logctx.With(ctx, slog.New(slog.DiscardHandler))
+	}
+
+	return logctx.With(ctx, logctx.Component(opts.Log, componentSegmentSync))
 }
 
 func runRound(
@@ -170,7 +180,7 @@ func runRound(
 		return Round{Outcome: OutcomeFailed, Err: err}
 	}
 
-	defer closeStream(ctx, stream)
+	defer closeStream(syncLogContext(ctx, opts), stream)
 
 	importOpts := opts.Import
 	importOpts.Fingerprint = stamp
