@@ -185,7 +185,7 @@ func (s *Streams) Drain(
 // it as the AfterSwap hook of the core: it runs before the changes of the swap are queued, so a closed client gets
 // none of them. It never waits for a client: the clients are out of the lists when it returns, and the sockets are
 // closed by a worker of their own.
-func (s *Streams) Revalidate(current *flagruntime.Runtime) {
+func (s *Streams) Revalidate(ctx context.Context, current *flagruntime.Runtime) {
 	keep := ""
 	if current.Public != nil {
 		keep = flagruntime.PublicName
@@ -201,7 +201,7 @@ func (s *Streams) Revalidate(current *flagruntime.Runtime) {
 		}
 	}
 
-	ctx := logctx.With(context.Background(), s.log)
+	ctx = logctx.With(ctx, s.log)
 
 	if s.ws != nil {
 		_ = panicguard.Call(ctx, "corehttp revalidate websocket anonymous", func() {

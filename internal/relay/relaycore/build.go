@@ -32,12 +32,12 @@ func registerConnections(factory *connection.Factory, cfg *bootstrap.Config, opt
 	for _, name := range slices.Sorted(maps.Keys(cfg.Connections)) {
 		path := "connections." + name
 
-		spec, err := storebuild.ConnectionSpec(cfg.Connections[name], opts)
+		spec, found, err := storebuild.ConnectionSpec(cfg.Connections[name], opts)
 		if err != nil {
 			return &BuildError{Path: path, Err: err}
 		}
 
-		if spec == nil {
+		if !found {
 			continue
 		}
 

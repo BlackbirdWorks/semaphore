@@ -205,6 +205,23 @@ func (s *Set) Holds(flag string) bool {
 	return ok
 }
 
+// HoldsAll reports whether the set holds exactly the named flags (size of them) and is still live: a generation with
+// the same flags takes the set over and retains nothing. The names must be distinct (the keys of a map are): the
+// check is that the count matches and that every name is held.
+func (s *Set) HoldsAll(size int, names iter.Seq[string]) bool {
+	if s == nil || len(s.list) != size || s.released.Load() {
+		return false
+	}
+
+	for name := range names {
+		if _, ok := s.index[name]; !ok {
+			return false
+		}
+	}
+
+	return true
+}
+
 // Count counts one answer that held the flag. It reports whether the set holds the flag: false for a flag that is not
 // one (a missing flag is not usage).
 func (s *Set) Count(flag string) bool {
