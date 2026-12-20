@@ -7,6 +7,8 @@ import (
 
 	"github.com/redis/go-redis/v9"
 	"github.com/valkey-io/valkey-go"
+
+	"github.com/blackbirdworks/semaphore/pkgs/valkeyerr"
 )
 
 // multiExecFrame is the MULTI and the EXEC around the commands of a transaction.
@@ -37,7 +39,7 @@ func (r *ValkeyRaw) Set(ctx context.Context, key, value string) error {
 // Get reads a string key.
 func (r *ValkeyRaw) Get(ctx context.Context, key string) (string, bool, error) {
 	value, err := r.client.Do(ctx, r.client.B().Get().Key(key).Build()).ToString()
-	if valkey.IsValkeyNil(err) {
+	if valkeyerr.IsNil(err) {
 		return "", false, nil
 	}
 

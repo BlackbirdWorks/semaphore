@@ -78,12 +78,9 @@ func oneLookup() [][]string { return [][]string{{"beta:alice"}} }
 func TestSegmentFailureMatrix(t *testing.T) {
 	t.Parallel()
 
-	cancelled, cancel := context.WithCancel(context.Background())
-	cancel()
-
 	tests := []struct {
 		provider   segment.Provider
-		reqCtx     context.Context //nolint:containedctx // the table carries the request context of each case
+		makeCtx    func(context.Context) context.Context // nil: the evaluation has no request context
 		name       string
 		wantCalls  [][]string
 		wantStatus segment.Status
@@ -105,7 +102,7 @@ func TestSegmentFailureMatrix(t *testing.T) {
 		},
 		{
 			name:     "cancelled context: no call",
-			provider: segment.NewMemoryProvider(map[string][]string{segBeta: {keyAlice}}), reqCtx: cancelled,
+			provider: segment.NewMemoryProvider(map[string][]string{segBeta: {keyAlice}}), makeCtx: endedContext,
 			wantStatus: segment.StatusStoreError, wantCalls: nil,
 		},
 	}
@@ -127,8 +124,13 @@ func TestSegmentFailureMatrix(t *testing.T) {
 					t.Run(name, func(t *testing.T) {
 						t.Parallel()
 
+						var reqCtx context.Context
+						if tt.makeCtx != nil {
+							reqCtx = tt.makeCtx(t.Context())
+						}
+
 						assertMatrixCell(
-							t, flagdef.Context{RequestContext: tt.reqCtx}, tt.provider, policy, query, onError,
+							t, flagdef.Context{RequestContext: reqCtx}, tt.provider, policy, query, onError,
 							tt.wantStatus, tt.wantCalls,
 						)
 					})

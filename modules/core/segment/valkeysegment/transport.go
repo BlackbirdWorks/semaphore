@@ -14,6 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
+	"github.com/blackbirdworks/semaphore/pkgs/valkeyerr"
 )
 
 // commands builds the command of each step.
@@ -218,7 +219,7 @@ func (p *Provider) transaction(ctx context.Context, cmds []valkey.Completed, idx
 // isDenied tells whether err is the reply of a store that refuses a command to this user: a permission error (NOPERM)
 // or a command that the server does not know. No other error says anything of the permissions of the user.
 func isDenied(err error) bool {
-	reply, ok := errorReplyOf(err)
+	reply, ok := valkeyerr.Reply(err)
 	if !ok {
 		return false
 	}

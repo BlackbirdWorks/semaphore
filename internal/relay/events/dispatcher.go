@@ -384,7 +384,7 @@ func (e *nameEntry) status(running []*managed) ExporterStatus {
 		Exported:      exported,
 		FlushFailures: stats.failures.Load(),
 		Flushes:       stats.flushes.Load(),
-		FlushSeconds:  float64(stats.flushNanos.Load()) / 1e9, //nolint:mnd // nanoseconds per second
+		FlushSeconds:  time.Duration(stats.flushNanos.Load()).Seconds(),
 	}
 
 	if gone := exported + overflow + drain + blocked + exhausted + skipped; handed > gone {

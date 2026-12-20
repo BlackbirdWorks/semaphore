@@ -866,23 +866,30 @@ func caseEndedContext(t TB, fixture Fixture) {
 	mustPut(t, fixture, keyMain, []byte("x"))
 	etag := mustGet(t, fixture, keyMain, "", bigLimit).ETag
 
-	canceled, cancel := context.WithCancel(t.Context())
-	cancel()
+	canceled := func(parent context.Context) context.Context {
+		ctx, cancel := context.WithCancel(parent)
+		cancel()
 
-	expired := newManualDeadline(t.Context())
-	expired.expire()
+		return ctx
+	}
+	expired := func(parent context.Context) context.Context {
+		ctx := newManualDeadline(parent)
+		ctx.expire()
+
+		return ctx
+	}
 
 	tests := []struct {
-		ctx     context.Context //nolint:containedctx // the table is the list of contexts
+		makeCtx func(context.Context) context.Context
 		want    error
 		name    string
 		etag    string
 		missing bool
 	}{
-		{name: "canceled", ctx: canceled, want: context.Canceled},
-		{name: "canceled, conditional", ctx: canceled, etag: etag, want: context.Canceled},
-		{name: "expired", ctx: expired, want: context.DeadlineExceeded},
-		{name: "canceled, object missing", ctx: canceled, want: context.Canceled, missing: true},
+		{name: "canceled", makeCtx: canceled, want: context.Canceled},
+		{name: "canceled, conditional", makeCtx: canceled, etag: etag, want: context.Canceled},
+		{name: "expired", makeCtx: expired, want: context.DeadlineExceeded},
+		{name: "canceled, object missing", makeCtx: canceled, want: context.Canceled, missing: true},
 	}
 
 	for _, tt := range tests {
@@ -891,7 +898,7 @@ func caseEndedContext(t TB, fixture Fixture) {
 			key = keyThird
 		}
 
-		_, err := get(tt.ctx, t, fixture, key, tt.etag, bigLimit)
+		_, err := get(tt.makeCtx(t.Context()), t, fixture, key, tt.etag, bigLimit)
 		require.ErrorIs(t, err, tt.want, "[ended-context-error] "+tt.name)
 		require.NotErrorIs(t, err, objectstore.ErrNotFound, tt.name)
 		require.NotErrorIs(t, err, objectstore.ErrNotModified, tt.name)

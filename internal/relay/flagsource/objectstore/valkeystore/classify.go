@@ -8,11 +8,10 @@ import (
 	"strings"
 	"time"
 
-	"github.com/valkey-io/valkey-go"
-
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialkit"
+	"github.com/blackbirdworks/semaphore/pkgs/valkeyerr"
 )
 
 // The causes of a failed command. None holds text of the server or of the connection: an address, a user name or a
@@ -51,16 +50,9 @@ func exhausted(err error) error {
 
 // isWrongType reports whether the server answered that the key holds no string.
 func isWrongType(err error) bool {
-	reply, ok := replyOf(err)
+	reply, ok := valkeyerr.Reply(err)
 
 	return ok && strings.HasPrefix(reply.Error(), "WRONGTYPE")
-}
-
-// replyOf returns the error answer of the server that err is or wraps; the nil answer of a missing key is none.
-func replyOf(err error) (*valkey.ValkeyError, bool) {
-	reply, ok := errors.AsType[*valkey.ValkeyError](err)
-
-	return reply, ok && reply != valkey.Nil
 }
 
 // classify maps the error of a command to the results of [objectstore.ObjectStore]. No result holds an address, a user
@@ -99,7 +91,7 @@ func classify(ctx context.Context, err error) error {
 // answerClass is the result for an error that is an answer of the server, or a refusal at the login; nil for any other
 // error.
 func answerClass(err error) error {
-	reply, replied := replyOf(err)
+	reply, replied := valkeyerr.Reply(err)
 
 	switch {
 	case errors.Is(err, dialkit.ErrCredentials), replied && refused(reply.Error()):

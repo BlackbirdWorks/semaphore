@@ -1600,3 +1600,8 @@ func TestStreams_PerKeyShare(t *testing.T) {
 	second := openStream(t, server.URL)
 	require.NoError(t, second.Body.Close())
 }
+
+// RefreshFlagSet is Refresh: the double has one place to look at.
+func (s *refreshSource) RefreshFlagSet(ctx context.Context, _ string) (relaycore.RefreshResult, error) {
+	return s.Refresh(ctx)
+}

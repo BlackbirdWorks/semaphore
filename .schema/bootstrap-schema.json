@@ -2442,6 +2442,7 @@
                 },
                 "version": {
                     "type": "integer",
+                    "maximum": 1,
                     "minimum": 0
                 }
             },

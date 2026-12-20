@@ -300,6 +300,17 @@ const (
 type Refresher interface {
 	// Refresh polls now and returns what the poll found.
 	Refresh(ctx context.Context) (RefreshOutcome, error)
+	// RefreshFlagSet polls the sources of one flag set now ("" is the one that serves without a key), and no other. A
+	// place is polled at most once per server.configSync.minInterval, however many flag sets share it: a call that finds
+	// the interval of a place running waits for its end.
+	RefreshFlagSet(ctx context.Context, flagSet string) (RefreshOutcome, error)
+}
+
+// RefreshScoped is a [FlagSet] that names the flag sources a refresh for it looks at: its own, see
+// [Refresher.RefreshFlagSet].
+type RefreshScoped interface {
+	// RefreshName is the name that [Refresher.RefreshFlagSet] takes for the flag set.
+	RefreshName() string
 }
 
 // ErrNotPolling is the error of [Refresher.Refresh] when the relay does not poll (not started, or stopped).

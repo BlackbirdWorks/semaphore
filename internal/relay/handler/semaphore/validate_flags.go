@@ -235,9 +235,8 @@ func (h *ValidateFlags) validate(w http.ResponseWriter, r *http.Request) (string
 // size of the body for this format.
 // tooLargeMessage is the error message returned when the body exceeds the limit of its format.
 func tooLargeMessage(maxSize int64, format string) string {
-	// limits are validated as non-negative, the conversion cannot overflow.
-	//nolint:gosec // G115: limits are validated as non-negative, so uint64(maxSize) cannot overflow
-	size := bytesize.FormatIEC(uint64(maxSize))
+	// limits are validated as non-negative; a negative one would print as 0 bytes
+	size := bytesize.FormatIEC(uint64(max(maxSize, 0)))
 
 	return fmt.Sprintf("request body too large (max %s for %s)", size, format)
 }
