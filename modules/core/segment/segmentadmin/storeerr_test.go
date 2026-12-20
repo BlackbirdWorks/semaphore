@@ -55,7 +55,7 @@ func TestStoreErr(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			err := segmentadmin.StoreErr("EVAL", tt.reply)
+			err := segmentadmin.StoreErr("EVAL", tt.reply, tt.reply.Error())
 
 			require.ErrorIs(t, err, segmentadmin.ErrStore)
 			require.ErrorIs(t, err, tt.wantClass)

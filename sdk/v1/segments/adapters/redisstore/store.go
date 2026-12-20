@@ -134,7 +134,7 @@ func answers(sets []*redis.BoolSliceCmd, exists []*redis.IntCmd, want int) ([]bo
 
 // storeErr classes an error of a store command (see [segmentadmin.StoreErr]); the text is the one of the class.
 func storeErr(command string, err error) error {
-	return fmt.Errorf("redis store: %w", segmentadmin.StoreErr(command, err))
+	return fmt.Errorf("redis store: %w", segmentadmin.StoreErr(command, err, redisadmin.ReplyText(err)))
 }
 
 // Put implements [storecore.Backend]: SADD or SREM of the ids.
