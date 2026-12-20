@@ -42,7 +42,7 @@ made with the secret as key. Check it on your side before you trust a request.
 With `eventType: usage` the `events` list holds usage records, one for each flag used in a window. A record has the fields `kind`, `flagSet`, `key`, `count`, `lastUsed`, `windowStart`, `windowEnd` and `creationDate` (the end of the window in unix seconds):
 
 ```json
-{"kind":"usage","flagSet":"default","key":"new-checkout","count":42,"lastUsed":"2026-12-09T10:00:42.017Z","windowStart":"2026-12-09T10:00:00.000Z","windowEnd":"2026-12-09T10:01:00.000Z","creationDate":1780999260}
+{"kind":"usage","flagSet":"default","key":"new-checkout","count":42,"lastUsed":"2026-12-09T10:00:42.017Z","windowStart":"2026-12-09T10:00:00.000Z","windowEnd":"2026-12-09T10:01:00.000Z","creationDate":1796810460}
 ```
 
 ## Options

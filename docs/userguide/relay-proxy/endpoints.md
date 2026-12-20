@@ -111,8 +111,9 @@ answers would point clients at a stream that is not served: the relay refuses to
 ### Limits for each caller
 
 One caller cannot take every stream. `server.streams.maxConnectionsPerKey` limits the streams of one API key
-(default: half of `maxConnections`, at least 1). `server.streams.maxAnonymousConnections` limits all callers without a
-key together (default: a quarter, at least 1). `0` turns a limit off. With `maxConnections: 10000` the defaults are 5,000
+(default: half of `maxConnections`, at least 1; none when `maxConnections` is `0`).
+`server.streams.maxAnonymousConnections` limits all callers without a key together (default: a quarter, at least 1; none
+when `maxConnections` is `0`). `0` turns a limit off. With `maxConnections: 10000` the defaults are 5,000
 for each key and 2,500 without a key.
 
 ```yaml
