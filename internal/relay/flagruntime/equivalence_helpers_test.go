@@ -105,11 +105,32 @@ func versionOne(
 	tb.Helper()
 
 	cfg := semaphore.Config{
-		PollingInterval:             time.Hour,
-		Retriever:                   &fileretriever.Retriever{Path: path},
-		FileFormat:                  formatOf(path),
-		EvaluationContextEnrichment: enrichment,
-		Environment:                 env,
+		PollingInterval:                 time.Hour,
+		Retriever:                       &fileretriever.Retriever{Path: path},
+		FileFormat:                      formatOf(path),
+		EvaluationContextEnrichment:     enrichment,
+		Environment:                     env,
+		LeveledLogger:                   nil,
+		Name:                            nil,
+		Segments:                        nil,
+		SegmentProvider:                 nil,
+		PersistentFlagConfigurationFile: "",
+		Notifiers:                       nil,
+		DataExporters:                   nil,
+		Retrievers:                      nil,
+		DataExporter: semaphore.DataExporter{
+			Exporter:          nil,
+			ExporterEventType: "",
+			FlushInterval:     0,
+			MaxEventInMemory:  0,
+			MaxQueuedEvents:   0,
+		},
+		EventQueueSize:             0,
+		ExporterCleanQueueInterval: 0,
+		StartWithRetrieverError:    false,
+		Offline:                    false,
+		DisableNotifierOnInit:      false,
+		EnablePollingJitter:        false,
 	}
 
 	if sink != nil {

@@ -198,7 +198,7 @@ func newEnrichment(configured map[string]any, environment string) *enrichment {
 // NewEvaluator returns an Evaluator. svc is the service that the Engine of the same runtime is built with.
 func NewEvaluator(svc *flagdef.Service, cfg *EvaluatorConfig) *Evaluator {
 	if cfg == nil {
-		cfg = &EvaluatorConfig{}
+		cfg = &EvaluatorConfig{EvaluationContextEnrichment: nil, FlagSetEnrichment: nil, TrackEvent: nil, Environment: "", DisableSemaphoreMetadata: false}
 	}
 
 	eval := &Evaluator{

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"encoding/json/v2"
 	"fmt"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -325,6 +326,34 @@ func httpFixtureOf(kind validators) func(*testing.T) storetest.Fixture {
 
 		store, err := httpstore.New(&httpstore.Config{
 			BaseURL: srv.URL + httpBasePath, MaxRedirects: -1,
+			Tracing: tracing.Providers{
+				TracerProvider: nil,
+				MeterProvider:  nil,
+				Propagator:     nil,
+			},
+			DialContext:      nil,
+			RoundTripper:     nil,
+			Headers:          nil,
+			Authorize:        nil,
+			Reject:           nil,
+			Now:              nil,
+			ListingBody:      nil,
+			Client:           nil,
+			Accept:           "",
+			Query:            "",
+			DirectoryMedia:   "",
+			RemainingHeaders: nil,
+			KeySuffix:        "",
+			RateLimitPrefix:  "",
+			CABundlePEM:      nil,
+			ConnectTimeout:   0,
+			HeaderTimeout:    0,
+			RequestTimeout:   0,
+			MaxRetryAfter:    0,
+			MinTLSVersion:    0,
+			AllowCleartext:   false,
+			RateLimitHeaders: false,
+			KeyAsSegment:     false,
 		})
 		require.NoError(t, err)
 
@@ -530,7 +559,11 @@ func TestHTTPStore_ErrorsHoldNoSecret(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cfg := &httpstore.Config{Headers: secret, MaxRedirects: -1}
+			cfg := &httpstore.Config{Headers: secret, MaxRedirects: -1, Tracing: tracing.Providers{
+				TracerProvider: nil,
+				MeterProvider:  nil,
+				Propagator:     nil,
+			}, DialContext: nil, RoundTripper: nil, Authorize: nil, Reject: nil, Now: nil, ListingBody: nil, Client: nil, BaseURL: "", Accept: "", Query: "", DirectoryMedia: "", RemainingHeaders: nil, KeySuffix: "", RateLimitPrefix: "", CABundlePEM: nil, ConnectTimeout: 0, HeaderTimeout: 0, RequestTimeout: 0, MaxRetryAfter: 0, MinTLSVersion: 0, AllowCleartext: false, RateLimitHeaders: false, KeyAsSegment: false}
 			cfg.BaseURL = tt.setup(t, cfg)
 
 			store, err := httpstore.New(cfg)
@@ -604,6 +637,34 @@ func TestHTTPStore_RefusedHeaderHoldsNoValue(t *testing.T) {
 
 			_, err := httpstore.New(&httpstore.Config{
 				BaseURL: "https://example.test/" + markerPath, Headers: headers,
+				Tracing: tracing.Providers{
+					TracerProvider: nil,
+					MeterProvider:  nil,
+					Propagator:     nil,
+				},
+				DialContext:      nil,
+				RoundTripper:     nil,
+				Authorize:        nil,
+				Reject:           nil,
+				Now:              nil,
+				ListingBody:      nil,
+				Client:           nil,
+				Accept:           "",
+				Query:            "",
+				DirectoryMedia:   "",
+				RemainingHeaders: nil,
+				KeySuffix:        "",
+				RateLimitPrefix:  "",
+				CABundlePEM:      nil,
+				ConnectTimeout:   0,
+				HeaderTimeout:    0,
+				RequestTimeout:   0,
+				MaxRetryAfter:    0,
+				MaxRedirects:     0,
+				MinTLSVersion:    0,
+				AllowCleartext:   false,
+				RateLimitHeaders: false,
+				KeyAsSegment:     false,
 			})
 
 			require.ErrorIs(t, err, storekit.ErrHTTPHeader)

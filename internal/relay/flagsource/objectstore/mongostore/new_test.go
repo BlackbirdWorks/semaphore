@@ -10,6 +10,7 @@ import (
 	"crypto/x509/pkix"
 	"encoding/pem"
 	"errors"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"math/big"
 	"net"
 	"strings"
@@ -49,19 +50,74 @@ func TestMongoStore_New(t *testing.T) {
 		wantMsg string
 		cfg     mongostore.Config
 	}{
-		{name: "a valid setting", cfg: mongostore.Config{URI: storekit.NewSecret(uri), Database: database}},
+		{name: "a valid setting", cfg: mongostore.Config{URI: storekit.NewSecret(uri), Database: database, Tracing: tracing.Providers{
+			TracerProvider: nil,
+			MeterProvider:  nil,
+			Propagator:     nil,
+		}, Wait: nil, Logger: nil, Jitter: nil, DialContext: nil, Client: nil, CABundlePEM: nil, Timing: deltaset.Config{
+			Elapsed:        nil,
+			Mode:           0,
+			Overlap:        0,
+			BackstopEvery:  0,
+			ReconcileEvery: 0,
+			StaleGrace:     0,
+		}, RequestTimeout: 0, MinTLSVersion: 0, RequireAcknowledged: false, InsecureSkipVerify: false}},
 		{
 			name: "a request timeout at the bound",
 			cfg: mongostore.Config{
 				URI: storekit.NewSecret(uri), Database: database, RequestTimeout: storekit.MaxCloudRequestTimeout,
+				Tracing: tracing.Providers{
+					TracerProvider: nil,
+					MeterProvider:  nil,
+					Propagator:     nil,
+				},
+				Wait:        nil,
+				Logger:      nil,
+				Jitter:      nil,
+				DialContext: nil,
+				Client:      nil,
+				CABundlePEM: nil,
+				Timing: deltaset.Config{
+					Elapsed:        nil,
+					Mode:           0,
+					Overlap:        0,
+					BackstopEvery:  0,
+					ReconcileEvery: 0,
+					StaleGrace:     0,
+				},
+				MinTLSVersion:       0,
+				RequireAcknowledged: false,
+				InsecureSkipVerify:  false,
 			},
 		},
 		{
-			name: "no database", cfg: mongostore.Config{URI: storekit.NewSecret(uri)},
+			name: "no database", cfg: mongostore.Config{URI: storekit.NewSecret(uri), Tracing: tracing.Providers{
+				TracerProvider: nil,
+				MeterProvider:  nil,
+				Propagator:     nil,
+			}, Wait: nil, Logger: nil, Jitter: nil, DialContext: nil, Client: nil, Database: "", CABundlePEM: nil, Timing: deltaset.Config{
+				Elapsed:        nil,
+				Mode:           0,
+				Overlap:        0,
+				BackstopEvery:  0,
+				ReconcileEvery: 0,
+				StaleGrace:     0,
+			}, RequestTimeout: 0, MinTLSVersion: 0, RequireAcknowledged: false, InsecureSkipVerify: false},
 			wantErr: objectstore.ErrInvalidConfig, wantMsg: "database",
 		},
 		{
-			name: "a database name with a dot", cfg: mongostore.Config{URI: storekit.NewSecret(uri), Database: "a.b"},
+			name: "a database name with a dot", cfg: mongostore.Config{URI: storekit.NewSecret(uri), Database: "a.b", Tracing: tracing.Providers{
+				TracerProvider: nil,
+				MeterProvider:  nil,
+				Propagator:     nil,
+			}, Wait: nil, Logger: nil, Jitter: nil, DialContext: nil, Client: nil, CABundlePEM: nil, Timing: deltaset.Config{
+				Elapsed:        nil,
+				Mode:           0,
+				Overlap:        0,
+				BackstopEvery:  0,
+				ReconcileEvery: 0,
+				StaleGrace:     0,
+			}, RequestTimeout: 0, MinTLSVersion: 0, RequireAcknowledged: false, InsecureSkipVerify: false},
 			wantErr: objectstore.ErrInvalidConfig, wantMsg: "database",
 		},
 		{
@@ -73,6 +129,28 @@ func TestMongoStore_New(t *testing.T) {
 			name: "a negative request timeout",
 			cfg: mongostore.Config{
 				URI: storekit.NewSecret(uri), Database: database, RequestTimeout: -time.Second,
+				Tracing: tracing.Providers{
+					TracerProvider: nil,
+					MeterProvider:  nil,
+					Propagator:     nil,
+				},
+				Wait:        nil,
+				Logger:      nil,
+				Jitter:      nil,
+				DialContext: nil,
+				Client:      nil,
+				CABundlePEM: nil,
+				Timing: deltaset.Config{
+					Elapsed:        nil,
+					Mode:           0,
+					Overlap:        0,
+					BackstopEvery:  0,
+					ReconcileEvery: 0,
+					StaleGrace:     0,
+				},
+				MinTLSVersion:       0,
+				RequireAcknowledged: false,
+				InsecureSkipVerify:  false,
 			},
 			wantErr: objectstore.ErrInvalidConfig, wantMsg: "request timeout",
 		},
@@ -80,6 +158,21 @@ func TestMongoStore_New(t *testing.T) {
 			name: "a negative overlap",
 			cfg: mongostore.Config{
 				URI: storekit.NewSecret(uri), Database: database, Timing: deltaset.Config{Overlap: -time.Second},
+				Tracing: tracing.Providers{
+					TracerProvider: nil,
+					MeterProvider:  nil,
+					Propagator:     nil,
+				},
+				Wait:                nil,
+				Logger:              nil,
+				Jitter:              nil,
+				DialContext:         nil,
+				Client:              nil,
+				CABundlePEM:         nil,
+				RequestTimeout:      0,
+				MinTLSVersion:       0,
+				RequireAcknowledged: false,
+				InsecureSkipVerify:  false,
 			},
 			wantErr: deltaset.ErrInvalidConfig, wantMsg: "overlap",
 		},
@@ -87,6 +180,28 @@ func TestMongoStore_New(t *testing.T) {
 			name: "a request timeout over the bound",
 			cfg: mongostore.Config{
 				URI: storekit.NewSecret(uri), Database: database, RequestTimeout: storekit.MaxCloudRequestTimeout + 1,
+				Tracing: tracing.Providers{
+					TracerProvider: nil,
+					MeterProvider:  nil,
+					Propagator:     nil,
+				},
+				Wait:        nil,
+				Logger:      nil,
+				Jitter:      nil,
+				DialContext: nil,
+				Client:      nil,
+				CABundlePEM: nil,
+				Timing: deltaset.Config{
+					Elapsed:        nil,
+					Mode:           0,
+					Overlap:        0,
+					BackstopEvery:  0,
+					ReconcileEvery: 0,
+					StaleGrace:     0,
+				},
+				MinTLSVersion:       0,
+				RequireAcknowledged: false,
+				InsecureSkipVerify:  false,
 			},
 			wantErr: objectstore.ErrInvalidConfig, wantMsg: "request timeout",
 		},
@@ -97,6 +212,29 @@ func TestMongoStore_New(t *testing.T) {
 					"http://user:" + testsecret.Decode("cGxhbnRlZA==") + "@host",
 				),
 				Database: database,
+				Tracing: tracing.Providers{
+					TracerProvider: nil,
+					MeterProvider:  nil,
+					Propagator:     nil,
+				},
+				Wait:        nil,
+				Logger:      nil,
+				Jitter:      nil,
+				DialContext: nil,
+				Client:      nil,
+				CABundlePEM: nil,
+				Timing: deltaset.Config{
+					Elapsed:        nil,
+					Mode:           0,
+					Overlap:        0,
+					BackstopEvery:  0,
+					ReconcileEvery: 0,
+					StaleGrace:     0,
+				},
+				RequestTimeout:      0,
+				MinTLSVersion:       0,
+				RequireAcknowledged: false,
+				InsecureSkipVerify:  false,
 			},
 			wantErr: mongostore.ErrURI,
 		},
@@ -106,6 +244,29 @@ func TestMongoStore_New(t *testing.T) {
 				URI: storekit.NewSecret(
 					"mongodb://user:" + testsecret.Decode("cGxhbnRlZA==") + "@127.0.0.1/?maxPoolSize=-5",
 				), Database: database,
+				Tracing: tracing.Providers{
+					TracerProvider: nil,
+					MeterProvider:  nil,
+					Propagator:     nil,
+				},
+				Wait:        nil,
+				Logger:      nil,
+				Jitter:      nil,
+				DialContext: nil,
+				Client:      nil,
+				CABundlePEM: nil,
+				Timing: deltaset.Config{
+					Elapsed:        nil,
+					Mode:           0,
+					Overlap:        0,
+					BackstopEvery:  0,
+					ReconcileEvery: 0,
+					StaleGrace:     0,
+				},
+				RequestTimeout:      0,
+				MinTLSVersion:       0,
+				RequireAcknowledged: false,
+				InsecureSkipVerify:  false,
 			},
 			wantErr: mongostore.ErrURI,
 		},
@@ -113,6 +274,28 @@ func TestMongoStore_New(t *testing.T) {
 			name: "a CA bundle without a certificate",
 			cfg: mongostore.Config{
 				URI: storekit.NewSecret(uri), Database: database, CABundlePEM: []byte("not a certificate"),
+				Tracing: tracing.Providers{
+					TracerProvider: nil,
+					MeterProvider:  nil,
+					Propagator:     nil,
+				},
+				Wait:        nil,
+				Logger:      nil,
+				Jitter:      nil,
+				DialContext: nil,
+				Client:      nil,
+				Timing: deltaset.Config{
+					Elapsed:        nil,
+					Mode:           0,
+					Overlap:        0,
+					BackstopEvery:  0,
+					ReconcileEvery: 0,
+					StaleGrace:     0,
+				},
+				RequestTimeout:      0,
+				MinTLSVersion:       0,
+				RequireAcknowledged: false,
+				InsecureSkipVerify:  false,
 			},
 			wantErr: mongostore.ErrTLS,
 		},
@@ -120,6 +303,28 @@ func TestMongoStore_New(t *testing.T) {
 			name: "a TLS version with a TLS URI",
 			cfg: mongostore.Config{
 				URI: storekit.NewSecret(uri + "/?tls=true"), Database: database, MinTLSVersion: tls.VersionTLS13,
+				Tracing: tracing.Providers{
+					TracerProvider: nil,
+					MeterProvider:  nil,
+					Propagator:     nil,
+				},
+				Wait:        nil,
+				Logger:      nil,
+				Jitter:      nil,
+				DialContext: nil,
+				Client:      nil,
+				CABundlePEM: nil,
+				Timing: deltaset.Config{
+					Elapsed:        nil,
+					Mode:           0,
+					Overlap:        0,
+					BackstopEvery:  0,
+					ReconcileEvery: 0,
+					StaleGrace:     0,
+				},
+				RequestTimeout:      0,
+				RequireAcknowledged: false,
+				InsecureSkipVerify:  false,
 			},
 		},
 	}
@@ -151,6 +356,29 @@ func TestMongoStore_Format(t *testing.T) {
 		URI: storekit.NewSecret(
 			"mongodb://user:" + testsecret.Decode("cGxhbnRlZA==") + "@127.0.0.1:1",
 		), Database: database,
+		Tracing: tracing.Providers{
+			TracerProvider: nil,
+			MeterProvider:  nil,
+			Propagator:     nil,
+		},
+		Wait:        nil,
+		Logger:      nil,
+		Jitter:      nil,
+		DialContext: nil,
+		Client:      nil,
+		CABundlePEM: nil,
+		Timing: deltaset.Config{
+			Elapsed:        nil,
+			Mode:           0,
+			Overlap:        0,
+			BackstopEvery:  0,
+			ReconcileEvery: 0,
+			StaleGrace:     0,
+		},
+		RequestTimeout:      0,
+		MinTLSVersion:       0,
+		RequireAcknowledged: false,
+		InsecureSkipVerify:  false,
 	})
 	require.NoError(t, err)
 
@@ -311,6 +539,27 @@ func TestMongoStore_New_InsecureTLS(t *testing.T) {
 
 			store, err := mongostore.New(&mongostore.Config{
 				URI: storekit.NewSecret(uri), Database: database, Logger: logger, InsecureSkipVerify: tt.insecure,
+				Tracing: tracing.Providers{
+					TracerProvider: nil,
+					MeterProvider:  nil,
+					Propagator:     nil,
+				},
+				Wait:        nil,
+				Jitter:      nil,
+				DialContext: nil,
+				Client:      nil,
+				CABundlePEM: nil,
+				Timing: deltaset.Config{
+					Elapsed:        nil,
+					Mode:           0,
+					Overlap:        0,
+					BackstopEvery:  0,
+					ReconcileEvery: 0,
+					StaleGrace:     0,
+				},
+				RequestTimeout:      0,
+				MinTLSVersion:       0,
+				RequireAcknowledged: false,
 			})
 			if tt.wantErr != nil {
 				require.ErrorIs(t, err, tt.wantErr)
@@ -342,6 +591,29 @@ func TestMongoStore_New_UnparsableURI(t *testing.T) {
 			) + "@127.0.0.1:27017/?tls=true&tlsInsecure=%zz",
 		),
 		Database: database,
+		Tracing: tracing.Providers{
+			TracerProvider: nil,
+			MeterProvider:  nil,
+			Propagator:     nil,
+		},
+		Wait:        nil,
+		Logger:      nil,
+		Jitter:      nil,
+		DialContext: nil,
+		Client:      nil,
+		CABundlePEM: nil,
+		Timing: deltaset.Config{
+			Elapsed:        nil,
+			Mode:           0,
+			Overlap:        0,
+			BackstopEvery:  0,
+			ReconcileEvery: 0,
+			StaleGrace:     0,
+		},
+		RequestTimeout:      0,
+		MinTLSVersion:       0,
+		RequireAcknowledged: false,
+		InsecureSkipVerify:  false,
 	})
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), "planted")
@@ -374,6 +646,28 @@ func TestMongoStore_NewClient_Acknowledged(t *testing.T) {
 
 			client, err := mongostore.NewClient(&mongostore.Config{
 				URI: storekit.NewSecret(tt.uri), Database: "db", RequireAcknowledged: tt.require,
+				Tracing: tracing.Providers{
+					TracerProvider: nil,
+					MeterProvider:  nil,
+					Propagator:     nil,
+				},
+				Wait:        nil,
+				Logger:      nil,
+				Jitter:      nil,
+				DialContext: nil,
+				Client:      nil,
+				CABundlePEM: nil,
+				Timing: deltaset.Config{
+					Elapsed:        nil,
+					Mode:           0,
+					Overlap:        0,
+					BackstopEvery:  0,
+					ReconcileEvery: 0,
+					StaleGrace:     0,
+				},
+				RequestTimeout:     0,
+				MinTLSVersion:      0,
+				InsecureSkipVerify: false,
 			})
 
 			if tt.wantErr != nil {

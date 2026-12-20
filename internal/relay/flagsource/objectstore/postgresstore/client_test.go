@@ -1,6 +1,8 @@
 package postgresstore_test
 
 import (
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"maps"
 	"reflect"
 	"slices"
@@ -244,6 +246,28 @@ func TestPostgresStore_New_ClientSection(t *testing.T) {
 			"postgres://u:" + testsecret.Decode("aHVudGVyMg==") + "@127.0.0.1:5432/flags",
 		),
 		Client: map[string]any{keyMaxConns: 100},
+		Tracing: tracing.Providers{
+			TracerProvider: nil,
+			MeterProvider:  nil,
+			Propagator:     nil,
+		},
+		Logger: nil,
+		Columns: postgresstore.Columns{
+			FlagName: "",
+			Flagset:  "",
+			Config:   "",
+		},
+		CABundlePEM: nil,
+		Timing: deltaset.Config{
+			Elapsed:        nil,
+			Mode:           0,
+			Overlap:        0,
+			BackstopEvery:  0,
+			ReconcileEvery: 0,
+			StaleGrace:     0,
+		},
+		MinTLSVersion:  0,
+		RequestTimeout: 0,
 	})
 
 	require.ErrorIs(t, err, objectstore.ErrInvalidConfig)

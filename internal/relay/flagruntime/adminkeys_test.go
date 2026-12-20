@@ -314,7 +314,11 @@ func TestResolveAdminKeys(t *testing.T) {
 				v, ok := env[name]
 
 				return v, ok
-			}}
+			},
+				ReadFile:           nil,
+				AllowInlineSecrets: false,
+				SkipRelayChecks:    false,
+			}
 
 			cfg, err := bootstrap.Parse([]byte("version: 2\nauth:\n  adminKeys: "+tt.doc+"\n"), nil, opts)
 			require.NoError(t, err)

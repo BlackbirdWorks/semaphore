@@ -167,6 +167,20 @@ func RunVersions(ctx context.Context, views func() []*View, poll *Poll) {
 	cfg := poller.Config{
 		Interval: poll.Tick,
 		Wait:     func(ctx context.Context, d time.Duration, _ <-chan struct{}) error { return poll.Wait(ctx, d) },
+		Wake:     nil,
+		Rand:     nil,
+		Ticks:    nil,
+		Backoff: poller.Backoff{
+			Rand:   nil,
+			Base:   0,
+			Factor: 0,
+			Max:    0,
+			Floor:  0,
+		},
+		Spread:      0,
+		MinWait:     0,
+		StartSpread: 0,
+		Immediate:   false,
 	}
 
 	err := poller.Run(ctx, &cfg, func(ctx context.Context) error {

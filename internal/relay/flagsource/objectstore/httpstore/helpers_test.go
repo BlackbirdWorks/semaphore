@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -101,7 +102,11 @@ func startHTTP(t *testing.T, handler http.Handler) (*httptest.Server, *httpLog) 
 func storeOn(t *testing.T, base string, mod func(*httpstore.Config)) *httpstore.Store {
 	t.Helper()
 
-	cfg := &httpstore.Config{BaseURL: base, MaxRedirects: -1}
+	cfg := &httpstore.Config{BaseURL: base, MaxRedirects: -1, Tracing: tracing.Providers{
+		TracerProvider: nil,
+		MeterProvider:  nil,
+		Propagator:     nil,
+	}, DialContext: nil, RoundTripper: nil, Headers: nil, Authorize: nil, Reject: nil, Now: nil, ListingBody: nil, Client: nil, Accept: "", Query: "", DirectoryMedia: "", RemainingHeaders: nil, KeySuffix: "", RateLimitPrefix: "", CABundlePEM: nil, ConnectTimeout: 0, HeaderTimeout: 0, RequestTimeout: 0, MaxRetryAfter: 0, MinTLSVersion: 0, AllowCleartext: false, RateLimitHeaders: false, KeyAsSegment: false}
 	if mod != nil {
 		mod(cfg)
 	}

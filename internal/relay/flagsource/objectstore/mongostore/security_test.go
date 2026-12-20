@@ -3,6 +3,8 @@ package mongostore_test
 import (
 	"context"
 	"fmt"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"net"
 	"strings"
 	"testing"
@@ -58,6 +60,27 @@ func TestMongoStore_Security(t *testing.T) {
 				uri := plainURI(srv.Host(), plantedUser, password) + "&directConnection=true"
 				cfg := &mongostore.Config{
 					URI: storekit.NewSecret(uri), Database: database, Logger: logger, DialContext: srv.DialContext,
+					Tracing: tracing.Providers{
+						TracerProvider: nil,
+						MeterProvider:  nil,
+						Propagator:     nil,
+					},
+					Wait:        nil,
+					Jitter:      nil,
+					Client:      nil,
+					CABundlePEM: nil,
+					Timing: deltaset.Config{
+						Elapsed:        nil,
+						Mode:           0,
+						Overlap:        0,
+						BackstopEvery:  0,
+						ReconcileEvery: 0,
+						StaleGrace:     0,
+					},
+					RequestTimeout:      0,
+					MinTLSVersion:       0,
+					RequireAcknowledged: false,
+					InsecureSkipVerify:  false,
 				}
 
 				store, err := mongostore.New(cfg)
@@ -99,6 +122,29 @@ func TestMongoStore_Security(t *testing.T) {
 				"mongodb://" + plantedUser + ":" + plantedPassword() + "@h:1/?maxPoolSize=-1",
 			),
 			Database: database,
+			Tracing: tracing.Providers{
+				TracerProvider: nil,
+				MeterProvider:  nil,
+				Propagator:     nil,
+			},
+			Wait:        nil,
+			Logger:      nil,
+			Jitter:      nil,
+			DialContext: nil,
+			Client:      nil,
+			CABundlePEM: nil,
+			Timing: deltaset.Config{
+				Elapsed:        nil,
+				Mode:           0,
+				Overlap:        0,
+				BackstopEvery:  0,
+				ReconcileEvery: 0,
+				StaleGrace:     0,
+			},
+			RequestTimeout:      0,
+			MinTLSVersion:       0,
+			RequireAcknowledged: false,
+			InsecureSkipVerify:  false,
 		})
 		require.Error(t, err)
 		assert.NotContains(t, err.Error(), plantedPassword())

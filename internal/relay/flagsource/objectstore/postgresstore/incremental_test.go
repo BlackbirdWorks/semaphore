@@ -3,6 +3,7 @@ package postgresstore_test
 import (
 	"context"
 	"fmt"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"strings"
 	"testing"
 	"time"
@@ -420,6 +421,21 @@ func TestStore_Get_Config_Timing(t *testing.T) {
 	_, err := postgresstore.New(t.Context(), &postgresstore.Config{
 		URI:    storekit.NewSecret(srv.URI(reader, readerPW)),
 		Timing: deltaset.Config{Overlap: -time.Second},
+		Tracing: tracing.Providers{
+			TracerProvider: nil,
+			MeterProvider:  nil,
+			Propagator:     nil,
+		},
+		Logger: nil,
+		Client: nil,
+		Columns: postgresstore.Columns{
+			FlagName: "",
+			Flagset:  "",
+			Config:   "",
+		},
+		CABundlePEM:    nil,
+		MinTLSVersion:  0,
+		RequestTimeout: 0,
 	})
 	require.ErrorIs(t, err, deltaset.ErrInvalidConfig)
 }

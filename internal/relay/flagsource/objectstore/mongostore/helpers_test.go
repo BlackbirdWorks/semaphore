@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"log/slog"
 	"net/url"
 	"strings"
@@ -61,7 +63,18 @@ func read(ctx context.Context, store *mongostore.Store, key, etag string) (objec
 func storeOn(t *testing.T, uri string, mod func(*mongostore.Config)) *mongostore.Store {
 	t.Helper()
 
-	cfg := &mongostore.Config{URI: storekit.NewSecret(uri), Database: database}
+	cfg := &mongostore.Config{URI: storekit.NewSecret(uri), Database: database, Tracing: tracing.Providers{
+		TracerProvider: nil,
+		MeterProvider:  nil,
+		Propagator:     nil,
+	}, Wait: nil, Logger: nil, Jitter: nil, DialContext: nil, Client: nil, CABundlePEM: nil, Timing: deltaset.Config{
+		Elapsed:        nil,
+		Mode:           0,
+		Overlap:        0,
+		BackstopEvery:  0,
+		ReconcileEvery: 0,
+		StaleGrace:     0,
+	}, RequestTimeout: 0, MinTLSVersion: 0, RequireAcknowledged: false, InsecureSkipVerify: false}
 	if mod != nil {
 		mod(cfg)
 	}

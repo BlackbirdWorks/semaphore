@@ -7,6 +7,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"net"
 	"slices"
 	"strings"
@@ -632,7 +634,18 @@ func TestMongoStore_Close(t *testing.T) {
 	srv.Set(database, collection, goffDocs()...)
 
 	store, err := mongostore.New(
-		&mongostore.Config{URI: storekit.NewSecret(srv.URI()), Database: database},
+		&mongostore.Config{URI: storekit.NewSecret(srv.URI()), Database: database, Tracing: tracing.Providers{
+			TracerProvider: nil,
+			MeterProvider:  nil,
+			Propagator:     nil,
+		}, Wait: nil, Logger: nil, Jitter: nil, DialContext: nil, Client: nil, CABundlePEM: nil, Timing: deltaset.Config{
+			Elapsed:        nil,
+			Mode:           0,
+			Overlap:        0,
+			BackstopEvery:  0,
+			ReconcileEvery: 0,
+			StaleGrace:     0,
+		}, RequestTimeout: 0, MinTLSVersion: 0, RequireAcknowledged: false, InsecureSkipVerify: false},
 	)
 	require.NoError(t, err)
 

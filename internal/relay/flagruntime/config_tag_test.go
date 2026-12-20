@@ -59,30 +59,63 @@ func TestEvaluator_ConfigTag(t *testing.T) {
 	plain := flagruntime.NewEvaluator(newService(t), nil)
 	enriched := flagruntime.NewEvaluator(newService(t), &flagruntime.EvaluatorConfig{
 		EvaluationContextEnrichment: map[string]any{regionKey: "eu"},
+		FlagSetEnrichment:           nil,
+		TrackEvent:                  nil,
+		Environment:                 "",
+		DisableSemaphoreMetadata:    false,
 	})
 	sameEnrichment := flagruntime.NewEvaluator(newService(t), &flagruntime.EvaluatorConfig{
 		EvaluationContextEnrichment: map[string]any{regionKey: "eu"},
+		FlagSetEnrichment:           nil,
+		TrackEvent:                  nil,
+		Environment:                 "",
+		DisableSemaphoreMetadata:    false,
 	})
 	otherEnrichment := flagruntime.NewEvaluator(newService(t), &flagruntime.EvaluatorConfig{
 		EvaluationContextEnrichment: map[string]any{regionKey: "us"},
+		FlagSetEnrichment:           nil,
+		TrackEvent:                  nil,
+		Environment:                 "",
+		DisableSemaphoreMetadata:    false,
 	})
 	envA := flagruntime.NewEvaluator(newService(t), &flagruntime.EvaluatorConfig{
 		Environment: "prod", EvaluationContextEnrichment: map[string]any{enrichmentEnvKey: "A"},
+		FlagSetEnrichment:        nil,
+		TrackEvent:               nil,
+		DisableSemaphoreMetadata: false,
 	})
 	envB := flagruntime.NewEvaluator(newService(t), &flagruntime.EvaluatorConfig{
 		Environment: "prod", EvaluationContextEnrichment: map[string]any{enrichmentEnvKey: "B"},
+		FlagSetEnrichment:        nil,
+		TrackEvent:               nil,
+		DisableSemaphoreMetadata: false,
 	})
 	noEnvA := flagruntime.NewEvaluator(newService(t), &flagruntime.EvaluatorConfig{
 		EvaluationContextEnrichment: map[string]any{enrichmentEnvKey: "A"},
+		FlagSetEnrichment:           nil,
+		TrackEvent:                  nil,
+		Environment:                 "",
+		DisableSemaphoreMetadata:    false,
 	})
 	noEnvB := flagruntime.NewEvaluator(newService(t), &flagruntime.EvaluatorConfig{
 		EvaluationContextEnrichment: map[string]any{enrichmentEnvKey: "B"},
+		FlagSetEnrichment:           nil,
+		TrackEvent:                  nil,
+		Environment:                 "",
+		DisableSemaphoreMetadata:    false,
 	})
 	otherEnvA := flagruntime.NewEvaluator(newService(t), &flagruntime.EvaluatorConfig{
 		Environment: "staging", EvaluationContextEnrichment: map[string]any{enrichmentEnvKey: "A"},
+		FlagSetEnrichment:        nil,
+		TrackEvent:               nil,
+		DisableSemaphoreMetadata: false,
 	})
 	unhashable := flagruntime.NewEvaluator(newService(t), &flagruntime.EvaluatorConfig{
 		EvaluationContextEnrichment: map[string]any{"fn": func() {}},
+		FlagSetEnrichment:           nil,
+		TrackEvent:                  nil,
+		Environment:                 "",
+		DisableSemaphoreMetadata:    false,
 	})
 
 	type tagged struct {
@@ -373,9 +406,16 @@ func TestEvaluator_ConfigBody(t *testing.T) {
 	plain := flagruntime.NewEvaluator(newService(t), nil)
 	enriched := flagruntime.NewEvaluator(newService(t), &flagruntime.EvaluatorConfig{
 		Environment: prodEnv, EvaluationContextEnrichment: map[string]any{regionKey: "eu", enrichmentEnvKey: "A<"},
+		FlagSetEnrichment:        nil,
+		TrackEvent:               nil,
+		DisableSemaphoreMetadata: false,
 	})
 	unencodable := flagruntime.NewEvaluator(newService(t), &flagruntime.EvaluatorConfig{
 		EvaluationContextEnrichment: map[string]any{"fn": func() {}},
+		FlagSetEnrichment:           nil,
+		TrackEvent:                  nil,
+		Environment:                 "",
+		DisableSemaphoreMetadata:    false,
 	})
 
 	type answer struct {
@@ -492,6 +532,10 @@ func TestEvaluator_ConfigBodyOfEveryFlagIsMadeOnce(t *testing.T) {
 	plain := flagruntime.NewEvaluator(newService(t), nil)
 	enriched := flagruntime.NewEvaluator(newService(t), &flagruntime.EvaluatorConfig{
 		EvaluationContextEnrichment: map[string]any{regionKey: "eu"},
+		FlagSetEnrichment:           nil,
+		TrackEvent:                  nil,
+		Environment:                 "",
+		DisableSemaphoreMetadata:    false,
 	})
 
 	first, _, built := plain.ConfigBody(set, nil)

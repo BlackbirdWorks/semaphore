@@ -3,6 +3,8 @@ package postgresstore_test
 import (
 	"context"
 	"fmt"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"strings"
 	"testing"
 
@@ -56,6 +58,23 @@ func TestPostgresStore_Security(t *testing.T) {
 
 			cfg := &postgresstore.Config{
 				URI: storekit.NewSecret(srv.URI(plantedUser, password)), Logger: logger, Tracing: providers,
+				Client: nil,
+				Columns: postgresstore.Columns{
+					FlagName: "",
+					Flagset:  "",
+					Config:   "",
+				},
+				CABundlePEM: nil,
+				Timing: deltaset.Config{
+					Elapsed:        nil,
+					Mode:           0,
+					Overlap:        0,
+					BackstopEvery:  0,
+					ReconcileEvery: 0,
+					StaleGrace:     0,
+				},
+				MinTLSVersion:  0,
+				RequestTimeout: 0,
 			}
 
 			store, err := postgresstore.New(t.Context(), cfg)
@@ -100,6 +119,29 @@ func TestPostgresStore_Security(t *testing.T) {
 
 		_, err := postgresstore.New(t.Context(), &postgresstore.Config{
 			URI: storekit.NewSecret("postgres://" + plantedUser + ":" + plantedPassword() + "@h:1/db?sslmode=bogus"),
+			Tracing: tracing.Providers{
+				TracerProvider: nil,
+				MeterProvider:  nil,
+				Propagator:     nil,
+			},
+			Logger: nil,
+			Client: nil,
+			Columns: postgresstore.Columns{
+				FlagName: "",
+				Flagset:  "",
+				Config:   "",
+			},
+			CABundlePEM: nil,
+			Timing: deltaset.Config{
+				Elapsed:        nil,
+				Mode:           0,
+				Overlap:        0,
+				BackstopEvery:  0,
+				ReconcileEvery: 0,
+				StaleGrace:     0,
+			},
+			MinTLSVersion:  0,
+			RequestTimeout: 0,
 		})
 		require.Error(t, err)
 		assert.NotContains(t, err.Error(), plantedPassword())

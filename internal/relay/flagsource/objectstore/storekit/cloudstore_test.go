@@ -7,6 +7,7 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"log/slog"
 	"net"
 	"net/http"
@@ -387,7 +388,11 @@ func TestHTTPStore_CloseIdleConnections(t *testing.T) {
 
 	srv, closed := connectionServer(t, storetest.Answer{Status: http.StatusOK, Body: "x"})
 
-	store, err := httpstore.New(&httpstore.Config{BaseURL: srv.URL + "/", MaxRedirects: -1})
+	store, err := httpstore.New(&httpstore.Config{BaseURL: srv.URL + "/", MaxRedirects: -1, Tracing: tracing.Providers{
+		TracerProvider: nil,
+		MeterProvider:  nil,
+		Propagator:     nil,
+	}, DialContext: nil, RoundTripper: nil, Headers: nil, Authorize: nil, Reject: nil, Now: nil, ListingBody: nil, Client: nil, Accept: "", Query: "", DirectoryMedia: "", RemainingHeaders: nil, KeySuffix: "", RateLimitPrefix: "", CABundlePEM: nil, ConnectTimeout: 0, HeaderTimeout: 0, RequestTimeout: 0, MaxRetryAfter: 0, MinTLSVersion: 0, AllowCleartext: false, RateLimitHeaders: false, KeyAsSegment: false})
 	require.NoError(t, err)
 
 	obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: keyYAML, Limit: 10})

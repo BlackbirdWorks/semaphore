@@ -694,7 +694,11 @@ func TestRoute_AdminKeyFromEnvB64(t *testing.T) {
 		value, ok := env[name]
 
 		return value, ok
-	}}
+	},
+		ReadFile:           nil,
+		AllowInlineSecrets: false,
+		SkipRelayChecks:    false,
+	}
 
 	harness := newRigLogger(t, slog.New(slog.DiscardHandler), flagruntime.Hooks{}, flagruntime.WithSecretOptions(opts))
 	harness.start()

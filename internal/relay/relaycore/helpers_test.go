@@ -317,7 +317,11 @@ func secretOptions(env map[string]string) bootstrap.LoadOptions {
 		v, ok := env[name]
 
 		return v, ok
-	}}
+	},
+		ReadFile:           nil,
+		AllowInlineSecrets: false,
+		SkipRelayChecks:    false,
+	}
 }
 
 func parse(t *testing.T, doc string, opts bootstrap.LoadOptions) *bootstrap.Config {

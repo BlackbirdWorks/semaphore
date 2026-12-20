@@ -82,6 +82,33 @@ func TestHTTPStore_BaseURLRules(t *testing.T) {
 
 			store, err := httpstore.New(&httpstore.Config{
 				BaseURL: tt.base, AllowCleartext: tt.allow, MaxRedirects: -1,
+				Tracing: tracing.Providers{
+					TracerProvider: nil,
+					MeterProvider:  nil,
+					Propagator:     nil,
+				},
+				DialContext:      nil,
+				RoundTripper:     nil,
+				Headers:          nil,
+				Authorize:        nil,
+				Reject:           nil,
+				Now:              nil,
+				ListingBody:      nil,
+				Client:           nil,
+				Accept:           "",
+				Query:            "",
+				DirectoryMedia:   "",
+				RemainingHeaders: nil,
+				KeySuffix:        "",
+				RateLimitPrefix:  "",
+				CABundlePEM:      nil,
+				ConnectTimeout:   0,
+				HeaderTimeout:    0,
+				RequestTimeout:   0,
+				MaxRetryAfter:    0,
+				MinTLSVersion:    0,
+				RateLimitHeaders: false,
+				KeyAsSegment:     false,
 			})
 			checkErr := storekit.ValidHTTPBaseURL(tt.base, tt.allow)
 
@@ -155,6 +182,33 @@ func TestHTTPStore_HeaderRules(t *testing.T) {
 
 			store, err := httpstore.New(&httpstore.Config{
 				BaseURL: "https://files.example.com/c", Headers: tt.headers, MaxRedirects: -1,
+				Tracing: tracing.Providers{
+					TracerProvider: nil,
+					MeterProvider:  nil,
+					Propagator:     nil,
+				},
+				DialContext:      nil,
+				RoundTripper:     nil,
+				Authorize:        nil,
+				Reject:           nil,
+				Now:              nil,
+				ListingBody:      nil,
+				Client:           nil,
+				Accept:           "",
+				Query:            "",
+				DirectoryMedia:   "",
+				RemainingHeaders: nil,
+				KeySuffix:        "",
+				RateLimitPrefix:  "",
+				CABundlePEM:      nil,
+				ConnectTimeout:   0,
+				HeaderTimeout:    0,
+				RequestTimeout:   0,
+				MaxRetryAfter:    0,
+				MinTLSVersion:    0,
+				AllowCleartext:   false,
+				RateLimitHeaders: false,
+				KeyAsSegment:     false,
 			})
 
 			if tt.wantErr == "" {
@@ -231,7 +285,11 @@ func TestHTTPStore_OtherSettingRules(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cfg := &httpstore.Config{BaseURL: "https://files.example.com/c", MaxRedirects: -1}
+			cfg := &httpstore.Config{BaseURL: "https://files.example.com/c", MaxRedirects: -1, Tracing: tracing.Providers{
+				TracerProvider: nil,
+				MeterProvider:  nil,
+				Propagator:     nil,
+			}, DialContext: nil, RoundTripper: nil, Headers: nil, Authorize: nil, Reject: nil, Now: nil, ListingBody: nil, Client: nil, Accept: "", Query: "", DirectoryMedia: "", RemainingHeaders: nil, KeySuffix: "", RateLimitPrefix: "", CABundlePEM: nil, ConnectTimeout: 0, HeaderTimeout: 0, RequestTimeout: 0, MaxRetryAfter: 0, MinTLSVersion: 0, AllowCleartext: false, RateLimitHeaders: false, KeyAsSegment: false}
 			tt.mod(cfg)
 
 			store, err := httpstore.New(cfg)
@@ -403,6 +461,34 @@ func TestHTTPStoreConfig_PrintsNoHeaderValue(t *testing.T) {
 
 	cfg := &httpstore.Config{
 		BaseURL: "https://example.test", Headers: map[string]string{headerAuth: secretAuth()},
+		Tracing: tracing.Providers{
+			TracerProvider: nil,
+			MeterProvider:  nil,
+			Propagator:     nil,
+		},
+		DialContext:      nil,
+		RoundTripper:     nil,
+		Authorize:        nil,
+		Reject:           nil,
+		Now:              nil,
+		ListingBody:      nil,
+		Client:           nil,
+		Accept:           "",
+		Query:            "",
+		DirectoryMedia:   "",
+		RemainingHeaders: nil,
+		KeySuffix:        "",
+		RateLimitPrefix:  "",
+		CABundlePEM:      nil,
+		ConnectTimeout:   0,
+		HeaderTimeout:    0,
+		RequestTimeout:   0,
+		MaxRetryAfter:    0,
+		MaxRedirects:     0,
+		MinTLSVersion:    0,
+		AllowCleartext:   false,
+		RateLimitHeaders: false,
+		KeyAsSegment:     false,
 	}
 
 	var logged bytes.Buffer

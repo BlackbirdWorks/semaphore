@@ -2,6 +2,7 @@ package httpstore_test
 
 import (
 	"fmt"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"maps"
 	"math"
 	"net/http"
@@ -361,7 +362,11 @@ func TestHTTPStore_Get_NoWaitWithoutRateLimitHeaders(t *testing.T) {
 	}))
 	t.Cleanup(srv.Close)
 
-	store, err := httpstore.New(&httpstore.Config{BaseURL: srv.URL, Now: newGateClock().Now})
+	store, err := httpstore.New(&httpstore.Config{BaseURL: srv.URL, Now: newGateClock().Now, Tracing: tracing.Providers{
+		TracerProvider: nil,
+		MeterProvider:  nil,
+		Propagator:     nil,
+	}, DialContext: nil, RoundTripper: nil, Headers: nil, Authorize: nil, Reject: nil, ListingBody: nil, Client: nil, Accept: "", Query: "", DirectoryMedia: "", RemainingHeaders: nil, KeySuffix: "", RateLimitPrefix: "", CABundlePEM: nil, ConnectTimeout: 0, HeaderTimeout: 0, RequestTimeout: 0, MaxRetryAfter: 0, MaxRedirects: 0, MinTLSVersion: 0, AllowCleartext: false, RateLimitHeaders: false, KeyAsSegment: false})
 	require.NoError(t, err)
 	t.Cleanup(store.CloseIdleConnections)
 
@@ -423,7 +428,11 @@ func TestHTTPStore_Get_DirectoryMedia(t *testing.T) {
 			}))
 			t.Cleanup(srv.Close)
 
-			store, err := httpstore.New(&httpstore.Config{BaseURL: srv.URL, DirectoryMedia: tt.media})
+			store, err := httpstore.New(&httpstore.Config{BaseURL: srv.URL, DirectoryMedia: tt.media, Tracing: tracing.Providers{
+				TracerProvider: nil,
+				MeterProvider:  nil,
+				Propagator:     nil,
+			}, DialContext: nil, RoundTripper: nil, Headers: nil, Authorize: nil, Reject: nil, Now: nil, ListingBody: nil, Client: nil, Accept: "", Query: "", RemainingHeaders: nil, KeySuffix: "", RateLimitPrefix: "", CABundlePEM: nil, ConnectTimeout: 0, HeaderTimeout: 0, RequestTimeout: 0, MaxRetryAfter: 0, MaxRedirects: 0, MinTLSVersion: 0, AllowCleartext: false, RateLimitHeaders: false, KeyAsSegment: false})
 			require.NoError(t, err)
 			t.Cleanup(store.CloseIdleConnections)
 

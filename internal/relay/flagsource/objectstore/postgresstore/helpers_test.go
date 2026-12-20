@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"log/slog"
 	"strings"
 	"sync"
@@ -56,7 +58,22 @@ func read(ctx context.Context, store *postgresstore.Store, key, etag string) (ob
 func storeOn(t *testing.T, uri string, mod func(*postgresstore.Config)) *postgresstore.Store {
 	t.Helper()
 
-	cfg := &postgresstore.Config{URI: storekit.NewSecret(uri)}
+	cfg := &postgresstore.Config{URI: storekit.NewSecret(uri), Tracing: tracing.Providers{
+		TracerProvider: nil,
+		MeterProvider:  nil,
+		Propagator:     nil,
+	}, Logger: nil, Client: nil, Columns: postgresstore.Columns{
+		FlagName: "",
+		Flagset:  "",
+		Config:   "",
+	}, CABundlePEM: nil, Timing: deltaset.Config{
+		Elapsed:        nil,
+		Mode:           0,
+		Overlap:        0,
+		BackstopEvery:  0,
+		ReconcileEvery: 0,
+		StaleGrace:     0,
+	}, MinTLSVersion: 0, RequestTimeout: 0}
 	if mod != nil {
 		mod(cfg)
 	}

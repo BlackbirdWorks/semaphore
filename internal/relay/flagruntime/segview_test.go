@@ -194,6 +194,10 @@ func TestPrefetchReadsTheEnrichedAttributes(t *testing.T) {
 			set := buildAndCommit(t, viewBuilderWith(t, env), viewContent(t, uncachedDoc)).Runtime.FlagSets["a"]
 			eval := flagruntime.NewEvaluator(newService(t), &flagruntime.EvaluatorConfig{
 				EvaluationContextEnrichment: tt.enrich,
+				FlagSetEnrichment:           nil,
+				TrackEvent:                  nil,
+				Environment:                 "",
+				DisableSemaphoreMetadata:    false,
 			})
 
 			evalCtx := ffcontext.NewEvaluationContextBuilder("k")
