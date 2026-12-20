@@ -443,7 +443,11 @@ func start(ctx context.Context, cfg *bootstrap.Config, opts *Options) (*relay, e
 	if err != nil {
 		rel.drainDelay = 0 // the start failed: there is no traffic to drain
 
-		_ = rel.Shutdown(context.WithoutCancel(ctx))
+		shutdownErr := rel.Shutdown(context.WithoutCancel(ctx))
+		if shutdownErr != nil {
+			rel.log.LogAttrs(ctx, slog.LevelWarn, "shutdown after a failed start did not finish cleanly",
+				slogkit.Err(shutdownErr))
+		}
 
 		return nil, fmt.Errorf("server: %w", err)
 	}
@@ -587,7 +591,7 @@ func newStreams(
 	streams := corehttp.NewStreamsFor(ctx, enabled, streamOptions(cfg, logctx.From(ctx))...)
 
 	if metrics.Enabled() && (enabled.SSE || enabled.Websocket) {
-		_, err := metric.NewStreams(metrics.Registry, streams.Limiter().Stats, transports(enabled)...)
+		_, err := metric.NewStreams(metrics.Registry, streams.Stats, transports(enabled)...)
 		if err == nil && enabled.Websocket {
 			_, err = metric.NewWebsocketBroadcast(metrics.Registry, streams.WebsocketStats)
 		}

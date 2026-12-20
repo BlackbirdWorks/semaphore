@@ -74,7 +74,7 @@ func TestStore_ErrorNames(t *testing.T) {
 			fail: func(t *testing.T) error {
 				t.Helper()
 
-				moment := day(nowDay-1, 9)
+				moment := yesterday(9)
 				reader := storeOn(t, "", "")
 
 				_, err := reader.Counts(t.Context(), "s", store.Granularity(9), moment, moment.Add(time.Hour), nil)

@@ -16,6 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/admintest"
+	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
 )
 
@@ -336,6 +337,67 @@ func TestSyncRound(t *testing.T) {
 			assert.True(t, strings.HasSuffix(strings.TrimSpace(logs.String()), `msg="service line"`))
 			assert.Contains(t, logs.String(), tt.wantLog)
 			assert.NotContains(t, logs.String(), "a1")
+		})
+	}
+}
+
+// TestSyncRound_streamCloseWarning: the warning of a stream that does not close goes to the logger of the options,
+// with the component of the sync; with no logger it is dropped.
+func TestSyncRound_streamCloseWarning(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name    string
+		logged  bool
+		wantLog bool
+	}{
+		{name: "with a logger", logged: true, wantLog: true},
+		{name: "with no logger"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store, objs := admintest.New(), admintest.NewObjects(1)
+			_, err := store.Seed(t.Context(), liveKey, []string{memberJunk}, 0)
+			require.NoError(t, err)
+
+			// a truncated gzip stream fails the round and does not close cleanly
+			objs.Put(keyA, gz(t, "a1\na2\n")[:12], true)
+
+			var logs bytes.Buffer
+
+			opts := &segmentadmin.SyncOptions{}
+			if tt.logged {
+				opts.Log = slog.New(slog.NewTextHandler(&logs, nil))
+			}
+
+			// the logger of the caller's context must not receive the line either
+			var ctxLogs bytes.Buffer
+
+			ctx := logctx.With(t.Context(), slog.New(slog.NewTextHandler(&ctxLogs, nil)))
+
+			round := segmentadmin.SyncRound(ctx, store, vipTarget(), syncSource(objs), opts)
+
+			require.Equal(t, segmentadmin.OutcomeFailed, round.Outcome)
+			assert.Empty(t, ctxLogs.String())
+
+			if !tt.wantLog {
+				assert.Empty(t, logs.String())
+
+				return
+			}
+
+			var closeLine string
+
+			for line := range strings.SplitSeq(logs.String(), "\n") {
+				if strings.Contains(line, "closing the segment object stream failed") {
+					closeLine = line
+				}
+			}
+
+			assert.Contains(t, closeLine, "component=segmentsync")
 		})
 	}
 }

@@ -27,6 +27,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
 const (
@@ -122,9 +123,7 @@ func newTrustRig(t *testing.T, opts *trustRigOptions) *trustRig {
 	metrics, err := metric.NewMetrics()
 	require.NoError(t, err)
 
-	// The base transport is wrapped by the span transport under test and only calls a loopback test server, so no
-	// timeout is needed.
-	base := http.DefaultTransport //nolint:forbidigo // reason in the comment above
+	base := testclient.New(t).Transport
 	source := &callingSource{
 		Source: rig.core, client: providers.HTTPClient(waitBound, base), downstream: down.URL,
 	}

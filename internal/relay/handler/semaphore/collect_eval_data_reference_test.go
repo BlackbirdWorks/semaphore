@@ -676,7 +676,7 @@ type publicResolver struct {
 	set service.FlagSet
 }
 
-//nolint:ireturn // the seam of the HTTP layer
+//nolint:ireturn // implements service.FlagSetResolver
 func (r publicResolver) FlagSet(string) (service.FlagSet, error) { return r.set, nil }
 
 // The events of a caller of the public flag set are accepted for its flags only: the others are dropped and counted,

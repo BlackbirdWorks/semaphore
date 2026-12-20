@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -416,6 +417,38 @@ func TestExporter_Export_PruneTimeout(t *testing.T) {
 			// Because the previous prune failed, lastPrune stays unset and the next flush retries immediately.
 			require.NoError(t, exp.Export(ctx, events))
 			assert.Equal(t, 1, logs.FilterMessageSnippet("deletes the expired rows again").Len())
+		})
+	}
+}
+
+// A rollback that fails is logged once, the closed transaction of a pool that already discarded it is not.
+func TestExporter_Export_RollbackFailure(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		rollbackErr error
+		name        string
+		wantLogged  int
+	}{
+		{name: "failing rollback", rollbackErr: errRefused, wantLogged: 1},
+		{name: "closed transaction", rollbackErr: pgx.ErrTxClosed, wantLogged: 0},
+		{name: "rollback done", rollbackErr: nil, wantLogged: 0},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var dials atomic.Int32
+
+			conn := &stub{execErr: map[string]error{insertStatement: errRefused}, rollbackErr: tt.rollbackErr}
+			exp := newExporter(conn, &dials, newClock(now()))
+			logger, logs := slogutil.NewObserver(-8)
+			ctx := logctx.With(t.Context(), logger)
+
+			_ = exp.Export(ctx, []exporter.ExportableEvent{usageEvent("a", "f", 1, now().Add(-time.Second))})
+
+			assert.Equal(t, tt.wantLogged, logs.FilterMessageSnippet("rollback of the failed transaction").Len())
 		})
 	}
 }

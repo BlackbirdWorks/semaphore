@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
+	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
 // Defaults of the dispatcher.
@@ -232,7 +233,11 @@ func (d *Dispatcher) Start(ctx context.Context) error {
 		drain, cancel := context.WithTimeout(context.WithoutCancel(ctx), d.longestDrain())
 		defer cancel()
 
-		_, _ = d.Shutdown(drain)
+		_, err := d.Shutdown(drain)
+		if err != nil {
+			d.cfg.Logger.LogAttrs(drain, slog.LevelWarn,
+				"The dispatcher did not shut down cleanly after the end of the context", slogkit.Err(err))
+		}
 	})
 
 	return nil

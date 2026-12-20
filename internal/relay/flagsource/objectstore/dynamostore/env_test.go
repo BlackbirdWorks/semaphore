@@ -240,14 +240,6 @@ func (s *spyTransport) setDuplicate() {
 	s.cursor, s.duplicate = callIndex, true
 }
 
-// setFixedDate stamps every answer from now on with this Date, unless setDates gives one.
-func (s *spyTransport) setFixedDate(at time.Time) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-
-	s.fixed = at
-}
-
 // setDates gives the next answers these Date headers, in order.
 func (s *spyTransport) setDates(dates ...time.Time) {
 	s.mu.Lock()

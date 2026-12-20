@@ -525,7 +525,10 @@ func (s *Server) Stop(ctx context.Context) {
 	bounded, cancel := boundedStop(ctx, gracefulShutdownTimeout)
 	defer cancel()
 
-	_ = s.Shutdown(bounded)
+	err := s.Shutdown(bounded)
+	if err != nil {
+		s.logger.LogAttrs(bounded, slog.LevelWarn, "The API server did not shut down cleanly", slogkit.Err(err))
+	}
 }
 
 // otelStopBound bounds the stop of an OpenTelemetry service that the server owns (none was handed in): a collector that

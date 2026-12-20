@@ -17,6 +17,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
 const (
@@ -30,14 +31,13 @@ const (
 )
 
 // ready reports whether the ready route of the relay answers 200.
-func ready(ctx context.Context, url string) bool {
+func ready(ctx context.Context, client *http.Client, url string) bool {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, http.NoBody)
 	if err != nil {
 		return false
 	}
 
-	// The request goes to a local server on loopback, so the timeouts of pkgs/httpclient add nothing.
-	resp, err := http.DefaultClient.Do(req) //nolint:forbidigo // reason in the comment above
+	resp, err := client.Do(req)
 	if err != nil {
 		return false
 	}
@@ -89,7 +89,9 @@ func startExampleRelay(t *testing.T) string {
 	ticker := time.NewTicker(exampleReadyTick) //nolint:forbidigo // reason in the comment above
 	defer ticker.Stop()
 
-	for !ready(readyCtx, "http://"+ops+"/readyz") {
+	client := testclient.New(t)
+
+	for !ready(readyCtx, client, "http://"+ops+"/readyz") {
 		select {
 		case <-readyCtx.Done():
 			require.FailNow(t, "the relay of the example is not ready", "log:\n%s", logs.String())
