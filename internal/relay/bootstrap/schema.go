@@ -521,13 +521,17 @@ func describePipeline(root *jsonschema.Schema) {
 		"Largest batch handed to the exporter, in bytes of its events as JSON. A batch is cut when this or "+
 			"maxEventInMemory is reached; an event larger than this goes alone. Unset or zero: no byte limit.", nil, nil)
 
-	for key, value := range map[string]any{
-		"maxAttempts":     DefaultRetryAttempts,
-		keyInitialBackoff: Duration(DefaultRetryInitialBackoff).String(),
-		keyMaxBackoff:     Duration(DefaultRetryMaxBackoff).String(),
-		"maxElapsed":      Duration(DefaultRetryMaxElapsed).String(),
+	for _, retry := range []struct {
+		key          string
+		defaultValue any
+	}{
+		{"maxAttempts", DefaultRetryAttempts},
+		{keyInitialBackoff, Duration(DefaultRetryInitialBackoff).String()},
+		{keyMaxBackoff, Duration(DefaultRetryMaxBackoff).String()},
+		{"maxElapsed", Duration(DefaultRetryMaxElapsed).String()},
 	} {
-		describe("ExporterRetry", key, "Retry of a failed export, with exponential backoff and jitter.", nil, value)
+		describe("ExporterRetry", retry.key, "Retry of a failed export, with exponential backoff and jitter.", nil,
+			retry.defaultValue)
 	}
 
 	describe("ExporterRetry", "onExhausted",
