@@ -750,7 +750,7 @@ func Test_TracingSampling(t *testing.T) {
 		{name: "no traceparent, ratio 1", ratio: 1, wantSpans: 1},
 		{name: "no traceparent, ratio 0", ratio: 0, wantSpans: 0},
 		{name: "sampled parent, trusted", traceparent: sampledParent, trusted: true, wantSpans: 1, wantJoined: true},
-		{name: "unsampled parent, trusted", traceparent: notSampledParent, trusted: true, wantSpans: 0, wantJoined: true},
+		{name: "unsampled parent, trusted", traceparent: notSampledParent, trusted: true, wantJoined: true},
 		{name: "sampled parent, untrusted", traceparent: sampledParent, ratio: 1, wantSpans: 1},
 		{name: "unsampled parent, untrusted, ratio 0", traceparent: notSampledParent, ratio: 0, wantSpans: 0},
 	}
