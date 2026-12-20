@@ -72,6 +72,7 @@ user.country in ["FR", "DE"]
 - Version numbers like `0.4.0-beta.1` are compared as versions.
 - A query can run over several lines.
 - An attribute that is not in the context does not match.
+- A nested attribute whose parent is missing is missing too: `company.id` with no `company` in the context is treated like a missing `id`, whatever the conditions before it said. So `plan eq "pro" and org.tier eq "pro"` does not match a user that has `plan: "pro"` and no `org`.
 
 ## JsonLogic
 
