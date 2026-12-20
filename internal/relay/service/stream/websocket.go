@@ -77,6 +77,10 @@ type WebsocketStats struct {
 	// Visited are the clients that broadcasts looked at: a broadcast looks at the clients of its own flag set only, so a
 	// broadcast to a flag set of n clients adds n, whatever the other flag sets hold.
 	Visited uint64
+	// Held are the clients that are registered but were not given their baseline yet (see
+	// [WebsocketService.Baseline]): a change published now is queued for them, and it is written only if it is not
+	// older than their baseline. A client that waits for a change it must get waits for this to be zero first.
+	Held int64
 }
 
 // KeyedWebsocketService is what a websocket service does for the connections that authenticated with an API key.
@@ -248,6 +252,7 @@ type WebsocketBroker struct {
 	maxWriters         int
 	timeouts           atomic.Uint64
 	visited            atomic.Uint64
+	held               atomic.Int64
 	hasher             keyHasher
 	closeOnce          sync.Once
 	closedOnce         sync.Once
@@ -408,6 +413,7 @@ func (w *WebsocketBroker) Stats() WebsocketStats {
 		FlagSets:      flagSets,
 		IndexSlots:    slots,
 		Visited:       w.visited.Load(),
+		Held:          w.held.Load(),
 	}
 }
 
@@ -428,6 +434,10 @@ func (w *WebsocketBroker) Baseline(conn WebsocketConnector, snapshot uint64) {
 	dropped := client.dropOlderLocked()
 
 	release := client.held && !client.dead
+	if client.held {
+		w.held.Add(-1)
+	}
+
 	client.held = false
 
 	// what was queued while the client was held, and is not older than the floor, is written now
@@ -496,6 +506,7 @@ func (w *WebsocketBroker) RegisterAnonymous(conn WebsocketConnector, flagsetName
 		return
 	}
 
+	w.held.Add(1)
 	w.addLocked(&wsClient{conn: conn, flagset: flagsetName, held: true})
 	w.anonymous[conn] = struct{}{}
 }
@@ -513,6 +524,7 @@ func (w *WebsocketBroker) RegisterKeyed(conn WebsocketConnector, flagsetName, ap
 
 	// the client is in the list at once and held: a change that is broadcast before the key is checked again, or
 	// before the baseline is read, waits for the connection, so none falls between the registration and the baseline
+	w.held.Add(1)
 	w.addLocked(&wsClient{conn: conn, flagset: flagsetName, held: true})
 	w.keyed[conn] = id
 }
@@ -1189,6 +1201,11 @@ func (w *WebsocketBroker) retire(client *wsClient) bool {
 		client.mu.Unlock()
 
 		return false
+	}
+
+	if client.held {
+		client.held = false
+		w.held.Add(-1)
 	}
 
 	dropped := client.size

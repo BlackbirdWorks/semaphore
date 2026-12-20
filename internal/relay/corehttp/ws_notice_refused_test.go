@@ -253,9 +253,11 @@ func dialNotice(t *testing.T, rig *v2) <-chan []byte {
 	require.NoError(t, resp.Body.Close())
 	t.Cleanup(func() { _ = conn.Close() })
 
+	// registered is not enough: a change published before the client got its baseline is older than the state that
+	// the baseline stands for, and is not sent to it
 	require.Eventually(t, func() bool {
-		return rig.streams.Stats().Registered[stream.TransportWebsocket] == 1
-	}, noticeWait, time.Millisecond, "the relay registers the client")
+		return rig.streams.Stats().Registered[stream.TransportWebsocket] == 1 && rig.streams.WebsocketStats().Held == 0
+	}, noticeWait, time.Millisecond, "the relay registers the client and gives it its baseline")
 
 	frames := make(chan []byte, noticeFrames)
 
