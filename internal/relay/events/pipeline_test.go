@@ -39,7 +39,7 @@ func newTimers(fired bool) *timers {
 	return tim
 }
 
-func (t *timers) after(wait time.Duration) <-chan time.Time {
+func (t *timers) after(wait time.Duration) (<-chan time.Time, func()) {
 	t.mu.Lock()
 	t.waits = append(t.waits, wait)
 	t.clock = t.clock.Add(wait)
@@ -50,14 +50,21 @@ func (t *timers) after(wait time.Duration) <-chan time.Time {
 	default:
 	}
 
-	return t.fire
+	return t.fire, func() {}
+}
+
+// afterChan is after without the stop function.
+func (t *timers) afterChan(wait time.Duration) <-chan time.Time {
+	fired, _ := t.after(wait)
+
+	return fired
 }
 
 // wait is the injected pause between the retries: it records the wait like after does, then blocks until the test
 // fires the timers, the drain deadline wakes it, or the context ends.
 func (t *timers) wait(ctx context.Context, wait time.Duration, wake <-chan struct{}) error {
 	select {
-	case <-t.after(wait):
+	case <-t.afterChan(wait):
 		return nil
 	case <-wake:
 		return nil
@@ -729,7 +736,7 @@ func TestDispatcher_RetryWhileRunning(t *testing.T) {
 type dueTimers struct {
 	at      time.Time
 	armed   chan struct{}
-	pending []dueTimer
+	pending []*dueTimer
 	mu      sync.Mutex
 }
 
@@ -749,15 +756,22 @@ func (d *dueTimers) now() time.Time {
 	return d.at
 }
 
-func (d *dueTimers) after(wait time.Duration) <-chan time.Time {
+func (d *dueTimers) after(wait time.Duration) (<-chan time.Time, func()) {
 	d.mu.Lock()
-	wake := make(chan time.Time, 1)
-	d.pending = append(d.pending, dueTimer{due: d.at.Add(wait), ch: wake})
+	timer := &dueTimer{due: d.at.Add(wait), ch: make(chan time.Time, 1)}
+	d.pending = append(d.pending, timer)
 	d.mu.Unlock()
 
 	d.armed <- struct{}{}
 
-	return wake
+	stop := func() {
+		d.mu.Lock()
+		defer d.mu.Unlock()
+
+		d.pending = slices.DeleteFunc(d.pending, func(other *dueTimer) bool { return other == timer })
+	}
+
+	return timer.ch, stop
 }
 
 func (d *dueTimers) advance(by time.Duration) {

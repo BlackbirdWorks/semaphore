@@ -29,7 +29,7 @@ type RuntimeConfig struct {
 	NewManager NewManagerFunc
 	// After, Wait and Rand are the timer of the block deadline, the pause of the retries and the source of their
 	// jitter, see [DispatcherConfig.After].
-	After func(time.Duration) <-chan time.Time
+	After func(time.Duration) (<-chan time.Time, func())
 	Wait  poller.Waiter
 	Now   func() time.Time
 	Rand  func() float64

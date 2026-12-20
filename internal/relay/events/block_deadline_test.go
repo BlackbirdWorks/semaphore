@@ -31,6 +31,14 @@ func (d *dueTimers) armedAt(start time.Time, offset time.Duration) bool {
 	return false
 }
 
+// live is the number of timers that are armed and neither fired nor stopped.
+func (d *dueTimers) live() int {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	return len(d.pending)
+}
+
 // TestDispatcher_BlockDeadlineIsPerEvent: every event waits for room in the store until one block timeout after IT
 // was offered, also when it shares a batch with older events and when it first waited in the hand-off queue.
 func TestDispatcher_BlockDeadlineIsPerEvent(t *testing.T) {
@@ -171,8 +179,14 @@ func TestDispatcher_BlockDeadlineIsPerEvent(t *testing.T) {
 
 			for _, st := range tt.steps {
 				// the timer of the next deadline waits before the clock moves to it
-				require.Eventually(t, func() bool { return tim.armedAt(start, cmp.Or(st.armed, st.at)) }, wait, time.Millisecond,
-					"a timer for %s", st.at)
+				require.Eventually(
+					t,
+					func() bool { return tim.armedAt(start, cmp.Or(st.armed, st.at)) },
+					wait,
+					time.Millisecond,
+					"a timer for %s",
+					st.at,
+				)
 
 				tim.advance(st.at - clock)
 				clock = st.at
@@ -196,7 +210,15 @@ func TestDispatcher_BlockDeadlineIsPerEvent(t *testing.T) {
 			}
 
 			// the exporter takes every event that was kept before the shutdown, which would offer what still waits
-			require.Eventually(t, func() bool { return held.exported.Load() == tt.wantExported }, wait, time.Millisecond)
+			require.Eventually(
+				t,
+				func() bool { return held.exported.Load() == tt.wantExported },
+				wait,
+				time.Millisecond,
+			)
+
+			// every timer that was armed is stopped or fired once the batch is handled
+			require.Eventually(t, func() bool { return tim.live() == 0 }, wait, time.Millisecond, "live timers")
 
 			_, err = disp.Shutdown(bounded(t))
 			require.NoError(t, err)
@@ -206,7 +228,12 @@ func TestDispatcher_BlockDeadlineIsPerEvent(t *testing.T) {
 			assert.Equal(t, tt.wantBlocked, got.Dropped.BlockTimeout)
 			assert.Zero(t, got.Dropped.Overflow)
 			assert.Equal(t, uint64(offered), got.Handed)
-			assert.Equal(t, got.Handed, got.Exported+got.Dropped.Total()+got.Queued, "delivered plus dropped is offered")
+			assert.Equal(
+				t,
+				got.Handed,
+				got.Exported+got.Dropped.Total()+got.Queued,
+				"delivered plus dropped is offered",
+			)
 		})
 	}
 }
