@@ -480,3 +480,34 @@ func TestProvider_Capabilities_Accelerator(t *testing.T) {
 	assert.Equal(t, rig.prov, rig.prov.Capabilities().Accelerator)
 	assert.Nil(t, plain.Capabilities().Accelerator)
 }
+
+// The DAX client names a socket timeout of a call by an API error with the code ResponseTimeout (or RequestTimeout):
+// the cluster did not answer in time, so the failure is of class timeout and counts as one, and it is no reply of the
+// store (class server).
+func TestProvider_AcceleratorCountsALibraryTimeoutAsTimeout(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		code string
+	}{
+		{name: "response timeout", code: "ResponseTimeout"},
+		{name: "request timeout", code: "RequestTimeout"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			rig := newDAXRig(t)
+			rig.plain.member(segHand, memAlice)
+			rig.dax.fail(apiError(tt.code, "network error"))
+
+			require.Error(t, daxLookup(t.Context(), rig))
+
+			assert.Equal(
+				t, map[string]uint64{dynamosegment.ClassTimeout.String(): 1}, rig.prov.AcceleratorStatus().Failures,
+			)
+		})
+	}
+}

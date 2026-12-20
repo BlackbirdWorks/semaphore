@@ -52,7 +52,9 @@ func extras(t *testing.T, set string) extrasEnv {
 
 // publish writes a generation of the flag set of this suite (the flags of the file ../extras/<file>) and waits
 // until the relay serves it: the flag extras_string answers wantString.
-func (e extrasEnv) publish(t *testing.T, file, wantString string) {
+//
+// A segments file (also under ../extras) given after the probe value is published with the flags.
+func (e extrasEnv) publish(t *testing.T, file, wantString string, segmentFiles ...string) {
 	t.Helper()
 
 	script, err := filepath.Abs(filepath.Join("..", "extras", "publish.sh"))
@@ -61,7 +63,17 @@ func (e extrasEnv) publish(t *testing.T, file, wantString string) {
 	flags, err := filepath.Abs(filepath.Join("..", "extras", file))
 	require.NoError(t, err)
 
-	out, err := exec.CommandContext(t.Context(), script, filepath.Join(e.dir, "store"), e.set, flags).CombinedOutput()
+	args := make([]string, 0, 3+len(segmentFiles))
+	args = append(args, filepath.Join(e.dir, "store"), e.set, flags)
+
+	for _, name := range segmentFiles {
+		segments, absErr := filepath.Abs(filepath.Join("..", "extras", name))
+		require.NoError(t, absErr)
+
+		args = append(args, segments)
+	}
+
+	out, err := exec.CommandContext(t.Context(), script, args...).CombinedOutput()
 	require.NoError(t, err, string(out))
 
 	// This module does not import the packages of the relay: the probe has a transport of its own, closed with the test.
@@ -226,7 +238,7 @@ func TestExtras_EvaluationEvent(t *testing.T) {
 	client := openfeature.NewClient(domain)
 	user := fmt.Sprintf("go-user-%d", time.Now().UnixNano())
 	value, err := client.StringValueDetails(t.Context(), "extras_targeted", "default",
-		openfeature.NewEvaluationContext(user, map[string]any{attrTier: "vip"}))
+		openfeature.NewEvaluationContext(user, map[string]any{attrTier: tierVIP}))
 	require.NoError(t, err)
 	assert.Equal(t, "vip-plan", value.Value)
 
@@ -283,7 +295,7 @@ func TestExtras_BulkConfiguration(t *testing.T) {
 	assert.Equal(t, "config", gotObject.Variant)
 
 	vip, err := client.StringValueDetails(t.Context(), "extras_targeted", "default",
-		openfeature.NewEvaluationContext("go-user-3", map[string]any{attrTier: "vip"}))
+		openfeature.NewEvaluationContext("go-user-3", map[string]any{attrTier: tierVIP}))
 	require.NoError(t, err)
 	assert.Equal(t, "vip-plan", vip.Value)
 	assert.Equal(t, openfeature.TargetingMatchReason, vip.Reason)

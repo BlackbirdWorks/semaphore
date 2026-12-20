@@ -180,6 +180,10 @@ func readingOf(err error) segmentcall.Reading {
 
 	api, ok := errors.AsType[smithy.APIError](err)
 
+	if ok && causeOfCode(api.ErrorCode()) == CauseTimeout {
+		return segmentcall.Reading{Timeout: true} // the DAX client names the timeout of its socket so: no reply
+	}
+
 	return segmentcall.Reading{Reply: ok && !throttled(api.ErrorCode())}
 }
 

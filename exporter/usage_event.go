@@ -47,7 +47,7 @@ type UsageEvent struct {
 	WindowEnd string `example:"2026-12-09T10:01:00.000Z" json:"windowEnd" parquet:"name=windowEnd, type=BYTE_ARRAY, convertedtype=UTF8"`
 
 	// CreationDate is the end of the window at Unix epoch time in seconds.
-	CreationDate int64 `example:"1780999260" json:"creationDate" parquet:"name=creationDate, type=INT64"`
+	CreationDate int64 `example:"1796810460" json:"creationDate" parquet:"name=creationDate, type=INT64"`
 }
 
 // UsageEventParams are the values of the record of the use of a flag.

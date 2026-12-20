@@ -92,6 +92,9 @@ type Reading struct {
 	Protocol bool
 	// Reply: the store answered with an error reply (no permission, wrong key type, loading, cluster down).
 	Reply bool
+	// Timeout: the client library reports a timeout of the call in its own error type (an API error that is no reply
+	// of the store), as the DAX client does for the timeout of its socket.
+	Timeout bool
 }
 
 // endedBy tells whether the error or one of the contexts of the call ended with cause.
@@ -107,7 +110,7 @@ func endedBy(err error, call Call, cause error) bool {
 //   - a reply that is not the one of the command: [ClassProtocol];
 //   - the deadline of the caller bounded the call ([Call].CallerBound) and the error is the end of a deadline:
 //     [ClassCanceled] whichever of the socket and the context reported it, so the class never depends on which
-//     error came first;
+//     error came first (a [Reading].Timeout counts as the end of a deadline);
 //   - the timeout of the provider passed while the caller was still waiting, or a network timeout: [ClassTimeout];
 //   - an error reply of the store: [ClassServer];
 //   - anything else (a lost or refused connection): [ClassUnavailable].
@@ -117,9 +120,9 @@ func Classify(err error, call Call, reading Reading) Class {
 		return ClassCanceled
 	case reading.Protocol:
 		return ClassProtocol
-	case call.CallerBound && DeadlineError(err, call):
+	case call.CallerBound && (DeadlineError(err, call) || reading.Timeout):
 		return ClassCanceled
-	case endedBy(err, call, context.DeadlineExceeded):
+	case endedBy(err, call, context.DeadlineExceeded), reading.Timeout:
 		return ClassTimeout
 	}
 
