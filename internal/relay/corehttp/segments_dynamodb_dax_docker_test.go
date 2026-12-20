@@ -77,7 +77,10 @@ func throughDAX(t *testing.T, control *clocktest.Control) {
 
 			return value, ok
 		}},
-		extra: resolverSection + "observability:\n  metrics: {enabled: true}\n", cold: true,
+		// the call timeout of the resolver caps the lookup bound of the connection (the lower of the two applies), so
+		// it is raised above the 10s lookupTimeout of the connection for this rig
+		extra: "segments:\n  resolver:\n    callTimeout: 15s\n    default: {noBreaker: true}\n" +
+			"observability:\n  metrics: {enabled: true}\n", cold: true,
 	})
 	rig.flagLines = []string{"{connection: " + ddbConn + ", key: " + ddbFlagFile + ".json}"}
 	rig.sets = valkeyRigSets()

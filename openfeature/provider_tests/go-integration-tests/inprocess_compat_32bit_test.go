@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"os/exec"
+	"path/filepath"
 	"testing"
 	"time"
 
@@ -42,9 +43,11 @@ func TestCompat(t *testing.T) {
 	})
 }
 
-// testCompatClient32Bit builds this package for a 32-bit target (GOARCH=386, no cgo, no race detector) and runs
-// TestCompat32BitChild in it against the relay of this run: the numbers a 32-bit in-process client sees are pinned
-// there. The build must work: a toolchain that cannot build for 386 fails the test, it does not skip it.
+// testCompatClient32Bit builds the test binary of this package for a 32-bit target (GOARCH=386, no cgo, no race
+// detector) and runs TestCompat32BitChild with it against the relay of this run: the numbers a 32-bit in-process
+// client sees are pinned there. The build must work: a toolchain that cannot build for 386 fails the test, it does not
+// skip it. The binary is run directly (not through `go test`), so the deadline kills the test itself, not only the go
+// tool that would leave the test running.
 func testCompatClient32Bit(t *testing.T) {
 	t.Helper()
 
@@ -54,18 +57,29 @@ func testCompatClient32Bit(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), child32Timeout)
 	defer cancel()
 
-	cmd := exec.CommandContext(ctx, goTool, "test", "-count=1", "-v", "-run", "^"+child32Test+"$", ".")
 	// the environment of this run (the relay addresses, the module and build cache), with the target of the child; the
 	// race detector does not exist for 386, so no flag of the parent is handed down
-	cmd.Env = append(os.Environ(), "GOARCH=386", "CGO_ENABLED=0", "GOFLAGS=")
+	env := append(os.Environ(), "GOARCH=386", "CGO_ENABLED=0", "GOFLAGS=")
+	binary := filepath.Join(t.TempDir(), "compat32.test")
 
 	var out bytes.Buffer
 
-	cmd.Stdout = &out
-	cmd.Stderr = &out
+	build := exec.CommandContext(ctx, goTool, "test", "-c", "-o", binary, ".")
+	build.Env = env
+	build.Stdout = &out
+	build.Stderr = &out
 
-	runErr := cmd.Run()
-	require.NoError(t, runErr, "the 32-bit client (GOARCH=386) did not build or did not pass:\n%s", out.String())
+	require.NoError(t, build.Run(), "the 32-bit client (GOARCH=386) did not build:\n%s", out.String())
+
+	out.Reset()
+
+	run := exec.CommandContext(ctx, binary, "-test.count=1", "-test.v", "-test.run", "^"+child32Test+"$")
+	run.Env = env
+	run.Stdout = &out
+	run.Stderr = &out
+
+	runErr := run.Run()
+	require.NoError(t, runErr, "the 32-bit client (GOARCH=386) did not pass:\n%s", out.String())
 	require.NoError(t, ctx.Err())
 	assert.Contains(t, out.String(), "--- PASS: "+child32Test, "the 32-bit test ran")
 	assert.NotContains(t, out.String(), "--- SKIP", "the 32-bit test is not skipped")

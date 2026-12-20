@@ -29,6 +29,11 @@ func TestCompat32BitChild(t *testing.T) {
 		name, kind, flag string
 		attrs            map[string]any
 		want             compatAnswer
+		// wide is the relay's own answer of a number that does not fit 32 bits: the Go spec leaves the conversion of
+		// such a float64 to int to the implementation (a wrap with the soft-float toolchain, the "integer indefinite"
+		// -2^31 of the hardware conversion), so the row pins what holds on every toolchain: the 32-bit client answers
+		// a number of 32 bits that is not the relay's answer, with the reason of the relay.
+		wide int64
 	}{
 		// what a 32-bit client sees; the relay's own answer is 2147483647
 		{
@@ -43,12 +48,12 @@ func TestCompat32BitChild(t *testing.T) {
 		// what a 32-bit client sees; the relay's own answer is 4294967297
 		{
 			name: "int p32p1 wraps", kind: kindInt, flag: "compat_int_p32p1",
-			want: compatAnswer{Value: int64(1), Reason: openfeature.StaticReason},
+			wide: 1<<32 + 1,
 		},
 		// what a 32-bit client sees; the relay's own answer is 9007199254740992
 		{
 			name: "int p53 wraps", kind: kindInt, flag: "compat_int_p53",
-			want: compatAnswer{Value: int64(0), Reason: openfeature.StaticReason},
+			wide: 1 << 53,
 		},
 		// what a 32-bit client sees; the relay's own answer is 2147483648.5
 		{
@@ -84,7 +89,20 @@ func TestCompat32BitChild(t *testing.T) {
 
 			ctx := openfeature.NewEvaluationContext(memberKey, tt.attrs)
 
-			assert.Equal(t, tt.want, answer(t, pair.inProcess, tt.kind, tt.flag, ctx))
+			got := answer(t, pair.inProcess, tt.kind, tt.flag, ctx)
+
+			if tt.wide != 0 {
+				assert.Equal(t, openfeature.StaticReason, got.Reason)
+				assert.Empty(t, got.Err)
+				require.IsType(t, int64(0), got.Value)
+				assert.GreaterOrEqual(t, got.Value, int64(math.MinInt32), "a 32-bit number")
+				assert.LessOrEqual(t, got.Value, int64(math.MaxInt32), "a 32-bit number")
+				assert.NotEqual(t, tt.wide, got.Value, "not the relay's answer")
+
+				return
+			}
+
+			assert.Equal(t, tt.want, got)
 		})
 	}
 
