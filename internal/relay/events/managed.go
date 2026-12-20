@@ -46,26 +46,34 @@ type managed struct {
 	in       chan Event
 	queue    func([]Event)
 	consumed chan struct{}
-	def      ExporterDef
-	pipe     Pipeline
-	blockers sync.WaitGroup
-	queued   atomic.Int64
+	// deadlines are the block deadlines of the events of the batch the hand-off goroutine is queueing, one for each
+	// event (block policy only); the manager reads and shortens them in the same goroutine.
+	deadlines []time.Time
+	def       ExporterDef
+	pipe      Pipeline
+	blockers  sync.WaitGroup
+	queued    atomic.Int64
 	// mgrFinal is the number of events the manager dropped, once it stopped.
 	mgrFinal atomic.Uint64
 	// undelivered is the number of events the instance could not deliver, known once it finished.
 	undelivered atomic.Uint64
-	// abandoned says that the drain deadline of the instance passed before its last flush was done, so that the
-	// flush was cancelled: set before the instance finishes, by the goroutine that finishes it.
-	abandoned atomic.Bool
 	// drain is the deadline of the drain of the instance.
-	drain     time.Duration
-	batch     int
+	drain time.Duration
+	batch int
+	// timedOut is the number of events of that batch the manager gave up at the deadline; only the hand-off
+	// goroutine reads and writes it (the manager calls back from QueueEvents, in that goroutine).
+	timedOut  uint64
 	closeOnce sync.Once
 	state     atomic.Int32
 	// eventType is the one type of events the exporter takes.
 	eventType eventKind
 	// finalized says that the counters of the instance were folded in those of its name.
 	finalized atomic.Bool
+	// abandoned says that the drain deadline of the instance passed before its last flush was done, so that the
+	// flush was cancelled: set before the instance finishes, by the goroutine that finishes it.
+	abandoned atomic.Bool
+	// blocking says that the policy is block: the events of the hand-off carry their deadline.
+	blocking bool
 }
 
 // nameEntry is the exporter name: the counters that survive the reloads, and its latest instance.
@@ -120,6 +128,7 @@ func newManaged(
 		batch:       sizes.batch,
 		logger:      logctx.From(ctx),
 		eventType:   kindOfType(def.EventType),
+		blocking:    def.Pipeline.policy() == bootstrap.OverflowBlock,
 	}
 
 	inst.queue = mgr.QueueEvents
@@ -147,9 +156,16 @@ func (m *managed) run(ctx context.Context) {
 	for event := range m.in {
 		batch = append(batch[:0], event)
 		batch = m.fill(batch)
-		// counted once the manager returned: the events are in its store or counted as dropped by it
+
+		if m.blocking {
+			m.deadlines = unstamp(batch, m.deadlines[:0])
+			m.timedOut = 0
+		}
+
+		// counted once the manager returned: the events are in its store or counted as dropped by it (or, for the block
+		// policy, as a block timeout)
 		if m.queueGuarded(ctx, batch) {
-			m.instance.taken.Add(uint64(len(batch)))
+			m.instance.taken.Add(uint64(len(batch)) - m.timedOut)
 		}
 
 		// the batch lives as long as the hand-off: it must not hold the events that it passed on
@@ -166,12 +182,83 @@ func (m *managed) queueGuarded(ctx context.Context, batch []Event) bool {
 		return true
 	}
 
-	lost := uint64(len(batch))
+	lost := uint64(len(batch)) - m.timedOut
 
 	m.instance.handoff.Add(lost)
 	m.name.stats.handoff.Add(lost)
 
 	return false
+}
+
+// stamped is an event of the hand-off of a block policy instance with the time its block deadline ends: the manager
+// gets the event itself, the hand-off goroutine takes the stamp off.
+type stamped struct {
+	Event
+
+	until time.Time
+}
+
+// tryHandOff puts the event in the hand-off without waiting, with its deadline when the policy is block; any other
+// policy hands the event over as it is. It says whether the hand-off had room.
+func (m *managed) tryHandOff(event Event, until time.Time) bool {
+	if m.blocking {
+		select {
+		case m.in <- &stamped{Event: event, until: until}:
+			return true
+		default:
+			return false
+		}
+	}
+
+	select {
+	case m.in <- event:
+		return true
+	default:
+		return false
+	}
+}
+
+// unstamp takes the stamps off the batch, in place, and appends the deadline of each event to deadlines: the one it
+// was offered with (a zero time for an event that carries none, which is then already late).
+func unstamp(batch []Event, deadlines []time.Time) []time.Time {
+	for i, event := range batch {
+		var until time.Time
+
+		if st, ok := event.(*stamped); ok {
+			batch[i], until = st.Event, st.until
+		}
+
+		deadlines = append(deadlines, until)
+	}
+
+	return deadlines
+}
+
+// beginWait is the start of the wait of the manager for room in its store (see [exporter.HandoffWait]): the deadline of
+// each event of the batch, counted from when that event was offered (the one budget of the queue and the store), the
+// clock and the end of the instance.
+func (m *managed) beginWait() exporter.HandoffBudget {
+	return exporter.HandoffBudget{Deadlines: m.deadlines, Now: m.now, After: m.afterOrNow, Abort: m.retired}
+}
+
+// afterOrNow is the timer of the instance, or a channel that delivers at once for a wait that is over.
+func (m *managed) afterOrNow(wait time.Duration) <-chan time.Time {
+	if wait <= 0 {
+		over := make(chan time.Time)
+		close(over)
+
+		return over
+	}
+
+	return m.after(wait)
+}
+
+// waitDropped counts the events the manager gave up at their block deadline, as block timeouts like the ones of the
+// hand-off queue.
+func (m *managed) waitDropped(count uint64) {
+	m.timedOut += count
+	m.instance.blocked.Add(count)
+	m.name.stats.blocked.Add(count)
 }
 
 // fill appends the events that are already waiting, up to the batch size.
@@ -300,10 +387,8 @@ func (m *managed) offer(events []Event) {
 			continue
 		}
 
-		select {
-		case m.in <- event:
+		if m.tryHandOff(event, parkedAt.Add(m.pipe.BlockTimeout)) {
 			continue
-		default:
 		}
 
 		switch policy {
@@ -399,15 +484,15 @@ func (m *managed) place(events []Event, until time.Time) {
 		default:
 		}
 
-		select {
-		case m.in <- event:
+		stampedEvent := &stamped{Event: event, until: until}
+
+		if m.tryHandOff(event, until) {
 			continue
-		default:
 		}
 
 		if !expired {
 			select {
-			case m.in <- event:
+			case m.in <- stampedEvent:
 				continue
 			case <-deadline:
 				expired = true
@@ -614,5 +699,23 @@ func (m *managed) release(ctx context.Context) {
 	if err != nil {
 		m.logger.LogAttrs(ctx, slog.LevelWarn, "closing the exporter failed",
 			slog.String("exporter", m.def.Name), slog.String("class", string(classify(err))))
+	}
+}
+
+// waitLink hands the wait of a manager to its instance, which is built after the manager.
+type waitLink struct{ inst atomic.Pointer[managed] }
+
+func (l *waitLink) begin() exporter.HandoffBudget {
+	if inst := l.inst.Load(); inst != nil {
+		return inst.beginWait()
+	}
+
+	// no instance yet: nothing was offered; a budget without deadlines makes the manager not wait
+	return exporter.HandoffBudget{}
+}
+
+func (l *waitLink) dropped(count uint64) {
+	if inst := l.inst.Load(); inst != nil {
+		inst.waitDropped(count)
 	}
 }
