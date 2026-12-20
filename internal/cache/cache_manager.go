@@ -188,8 +188,9 @@ func changedFlags(old, current *InMemoryCache) (map[string]flagdef.Flag, map[str
 	return oldFlags, newFlags
 }
 
-// Close releases the resources of the cache manager.
-func (c *Manager) Close() {
+// Close releases the resources of the cache manager. ctx bounds the wait for the notifications in flight: when it ends
+// first the error wraps its cause.
+func (c *Manager) Close(ctx context.Context) error {
 	// Wait for the in-flight persistence goroutines: nothing must write the persistent flag
 	// configuration file after Close() returned. This cannot deadlock nor race with a new
 	// PersistCache because the retriever manager stops the polling before calling Close(),
@@ -199,9 +200,16 @@ func (c *Manager) Close() {
 	// Clear the cache
 	c.inMemoryCache.Store(nil)
 
-	if c.notificationService != nil {
-		c.notificationService.Close()
+	if c.notificationService == nil {
+		return nil
 	}
+
+	err := c.notificationService.Close(ctx)
+	if err != nil {
+		return fmt.Errorf("closing the notification service: %w", err)
+	}
+
+	return nil
 }
 
 // GetFlag returns the cached flag with the given key, or an error if the flag does not exist.

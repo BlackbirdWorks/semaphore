@@ -68,7 +68,6 @@ type Config struct {
 // An object stored with Content-Encoding gzip is sent compressed and decoded on the way (the answer says nothing of
 // its length), so the bytes the reader sees are the ones that were uploaded before they were compressed.
 type Store struct {
-	objectstore.NoLifecycle
 	objectstore.NoHead
 
 	client    *storage.Client
