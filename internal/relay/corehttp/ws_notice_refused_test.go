@@ -189,8 +189,10 @@ func TestE2E_WebsocketNoticeRefusesSegmentFlags(t *testing.T) {
 	}
 }
 
-// assertNoticeMatchesConfiguration checks that the flag of the notice is the flag the configuration route serves, but
-// for the fields that only the route adds to a flag that uses segments.
+// assertNoticeMatchesConfiguration checks that the flag of the notice and the flag the configuration route serves
+// agree as decoded values, but for the fields that only the route adds to a flag that uses segments (`segments` and
+// `requiresServerEvaluation` are fields of this relay's route, GO Feature Flag sends neither, and its notice carries the
+// flag body only). The two bodies are not byte for byte equal.
 func assertNoticeMatchesConfiguration(t *testing.T, rig *v2, key string, notice jsontext.Value) {
 	t.Helper()
 

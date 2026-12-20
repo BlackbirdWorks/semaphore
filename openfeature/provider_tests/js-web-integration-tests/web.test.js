@@ -13,7 +13,7 @@ const { OpenFeature, ProviderEvents } = require('@openfeature/web-sdk');
 
 const { extras, until } = require('../extras/js/helper');
 
-const { relay: RELAY, key: KEY, publish, eventWith } = extras('js-web');
+const { relay: RELAY, key: KEY, publish, eventWith, streamsOpenReach } = extras('js-web');
 
 const newProvider = (mode) => new GoFeatureFlagWebProvider({
   endpoint: RELAY, apiKey: KEY, mode, dataFlushInterval: 200,
@@ -52,7 +52,12 @@ describe('GO Feature Flag web provider for JavaScript, against the extras relay'
     const changes = [];
     OpenFeature.addHandler(ProviderEvents.ConfigurationChanged, (event) => changes.push(event.flagsChanged));
     await OpenFeature.setContext({ targetingKey: `web-user-${mode}` });
+    // the stream of the test before is closed, then the stream of this provider is registered on the relay: a change
+    // that is published before that is not told to this client
+    const transport = mode === 'ws' ? 'websocket' : 'sse';
+    await streamsOpenReach(transport, 0);
     await OpenFeature.setProviderAndWait(`web-change-${mode}`, newProvider(mode));
+    await streamsOpenReach(transport, 1);
     const client = OpenFeature.getClient(`web-change-${mode}`);
 
     assert.equal(client.getStringDetails('extras_string', 'default').value, 'before');

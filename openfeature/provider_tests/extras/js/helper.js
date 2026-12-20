@@ -37,6 +37,10 @@ function extras(set) {
     throw new Error('PROVIDER_EXTRAS_URL and PROVIDER_EXTRAS_DIR are required (integration_tests.sh sets them)');
   }
   const key = `extras-${set}`;
+  const ops = process.env.PROVIDER_EXTRAS_OPS_URL;
+  if (!ops) {
+    throw new Error('PROVIDER_EXTRAS_OPS_URL is required (integration_tests.sh sets it)');
+  }
 
   // publish writes a generation of the flag set and waits until the relay serves it: the flag extras_string answers
   // wantString.
@@ -66,9 +70,22 @@ function extras(set) {
       .map((line) => JSON.parse(line));
   }
 
+  // streamsOpen is the number of change streams the relay reports open for a transport ("websocket" or "sse"): the
+  // gauge semaphore_streams_open of its ops port.
+  async function streamsOpen(transport) {
+    const res = await fetch(`${ops}/metrics`);
+    const line = (await res.text()).split('\n').find((l) => l.startsWith(`semaphore_streams_open{transport="${transport}"} `));
+    return line === undefined ? 0 : Number(line.split(' ')[1]);
+  }
+
+  // streamsOpenReach waits until the relay reports exactly that many streams open for the transport: a change that is
+  // published before the stream of a client is registered is not told to that client.
+  const streamsOpenReach = (transport, want) =>
+    until(`${want} open ${transport} streams`, async () => ((await streamsOpen(transport)) === want ? true : undefined));
+
   const eventWith = (exporterDir, match) => until(`an event in ${exporterDir}`, async () => eventsOf(exporterDir).find(match));
 
-  return { relay, key, publish, eventsOf, eventWith };
+  return { relay, key, publish, eventsOf, eventWith, streamsOpenReach };
 }
 
 module.exports = { extras, sleep, until };
