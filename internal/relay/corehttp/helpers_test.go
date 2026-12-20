@@ -425,13 +425,15 @@ func newV2(tb testing.TB) *v2 {
 // v2Options shape a v2 rig: a cache directory, and a cold start (nothing is written, so the first poll finds no
 // manifest). dir is the store directory; empty makes a new one.
 type v2Options struct {
-	tracer        *sdktrace.TracerProvider
-	otel          *opentelemetry.OtelService
-	logger        *slog.Logger
-	listPanics    *atomic.Bool
-	usage         *usageOptions
-	beforeSwap    func(*flagruntime.Runtime) error
-	secrets       bootstrap.LoadOptions
+	tracer     *sdktrace.TracerProvider
+	otel       *opentelemetry.OtelService
+	logger     *slog.Logger
+	listPanics *atomic.Bool
+	usage      *usageOptions
+	beforeSwap func(*flagruntime.Runtime) error
+	secrets    bootstrap.LoadOptions
+	// parseSecrets is how the bootstrap file is read (the environment that its fromEnv values come from).
+	parseSecrets  bootstrap.LoadOptions
 	dir           string
 	cacheDir      string
 	connections   string
@@ -565,7 +567,7 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 		"  jitter: 0\n" + stateLine + exportersLine +
 		adminLine + opts.extra
 
-	cfg, err := bootstrap.Parse([]byte(doc), nil, opts.secrets)
+	cfg, err := bootstrap.Parse([]byte(doc), nil, opts.parseSecrets)
 	require.NoError(tb, err)
 
 	if newManager == nil {

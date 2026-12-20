@@ -53,7 +53,7 @@ func TestProbes_S3SourceDeniedFromTheStartThenAccepted(t *testing.T) {
 	}}
 
 	rig := newV2With(t, &v2Options{
-		secrets: secrets,
+		parseSecrets: secrets, secrets: secrets,
 		connections: "  remote:\n    type: s3\n    endpoint: " + wire.URL + "\n    region: " + gopherstack.Region +
 			"\n    bucket: " + bucket + "\n    pathStyle: true\n    credentials:\n      type: static\n" +
 			"      accessKeyId: {fromEnv: AK}\n      secretAccessKey: {fromEnv: SK}\n",
