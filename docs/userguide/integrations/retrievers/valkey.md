@@ -110,6 +110,10 @@ The relay reads the prefix of a `flagFiles` entry at every `flagSets.pollInterva
 
 A key that changes at every read of a poll (four by default, see `retry.attempts`) is logged as `the key kept changing while it was read`: the flags stay as they were and the next poll reads it again.
 
+A server that answers `LOADING` (it is still loading its dataset after a restart) is not an error of your setting. `/info`
+says `the store could not be read now (the server is still loading its dataset)`. The relay keeps the flags it serves and
+reads again at the next poll.
+
 ### The index: a sorted set `<prefix>:updated`
 
 A prefix that has the sorted set `<prefix>:updated` (a writer keeps it: its members are the flag keys, its scores the time of the change) is read from that set:
@@ -122,6 +126,18 @@ A prefix that has the sorted set `<prefix>:updated` (a writer keeps it: its memb
   - A deleted key is gone at the next read, listed or not. A member whose key is gone is not served, and the relay logs once that the set and the keys differ.
   - To add a flag, add its member first (with the time of the server), then its key (the writer rule is in the package documentation of `keysync`).
 - Every command of the read is a read command, so a read-only replica serves it (the secondary region of a Global Datastore).
+
+The key `<prefix>:updated` is never a flag. A flag that once had that name (a string at the key) is no flag any more, and
+the string is no set: the file is read in full at every poll and one error is logged until you remove the key. Check for
+such a key before you add the set to a prefix that is in use.
+
+A value that is not JSON keeps the last good definition of its flag (a flag with none is absent on a cold start). The relay
+serves the rest of the file, logs one warning with the number of such keys and one info line when they read well again.
+A rewrite is seen at the first poll that runs after its `SET` and no more than 2 minutes after its `ZADD`.
+
+- A `SET` that lands within 2 minutes of its `ZADD`, with a poll in that time after it, shows at that poll.
+- A rewrite that misses this (the `SET` is later, or no poll runs in the 2 minutes after it) waits for the next full read.
+  - Why: a poll skips a key whose score is more than 2 minutes old and did not change since the last read.
 
 ### A prefix with no index
 

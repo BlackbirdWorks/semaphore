@@ -143,7 +143,7 @@ The roll-up that folds closed DynamoDB buckets is a writer with its own package,
 `Total(ctx, from, flag)` is the count of one flag from `from` to the end of the current hour. A flag with no usage is a zero count, not an
 error. `from` must be before now (`usage.ErrInvalidPeriod` otherwise). The count covers whole buckets: `from` is rounded
 down to the start of its hour (to the start of its day when only daily buckets can answer), and `total.From` and
-`total.To` say which period the number is for (`sdk/v1/usage/query.go:277`, `doc.go`).
+`total.To` say which period the number is for.
 
 `FlagsFrom(ctx, from, selectors...)` is the same for many flags: pass `usage.FlagSet{Name: "shop"}` for every flag of the
 set that has usage. Both answer with the sum that the store holds, whatever the number of relays that wrote it.
@@ -154,6 +154,23 @@ set that has usage. Both answer with the sum that the store holds, whatever the 
 bounds and `Partial`, `LastUsed` the last use, `UnusedSince` and `NeverUsed` the flags nobody uses. Pass
 `usage.FlagSet{Name: ...}` for every flag of a set, or `usage.Flag{...}` for one. A call with no selector returns an
 empty result and asks the store nothing.
+
+`Horizon(ctx)` returns the oldest time the last-use data can tell about.
+
+- The zero time means unknown, not "nothing is older". It comes back when the writer never prunes, when the client was
+  told no `lastUsedRetention`, or when the retention source could not be read (no error then).
+  - Why: a zero does not show that older last-use data exists.
+- With `WithRetentionSource(backend)` the first call may read the retention key of the store before it returns. That
+  call can wait for the source, or for the end of your context. Without a source it asks the store nothing.
+
+Every adapter takes `WithReadTimeout(d)`: the longest one call of the store takes, all its round trips together, with
+zero or less for no bound.
+
+- With the Redis adapter, build the `go-redis` client with `ContextTimeoutEnabled: true`.
+  - Why: without it the timeout does not end a read that waits on a stalled socket. That read lasts until the client's
+    own `ReadTimeout` (3 seconds by default), or for ever with `ReadTimeout: -1`.
+
+`usage.New` takes `usage.WithClock(now)`, a clock for tests.
 
 Build the client with the retention that the exporter has, so that it can tell an expired count from a flag nobody uses
 (the exporter's `hourlyRetention`, `dailyRetention` and `lastUsedRetention`):
@@ -173,8 +190,9 @@ With the Valkey exporter you can leave this to the store. The exporter writes it
 reader := usage.New(backend, usage.WithRetentionSource(backend)) // backend is a *valkeystore.Store
 ```
 
-The client reads the note once, at its first call, with the context of that call; a failed first read is final for that
-client, which then behaves as without a note. A retention that you pass with `WithHourlyRetention`, `WithDailyRetention`
+The client reads the note at its first call that selects a flag, and waits for it up to the end of that call's context.
+A read that fails or finds no note leaves the client as it was, without an error, and the next call reads again. The
+first read that works is the last. A retention that you pass with `WithHourlyRetention`, `WithDailyRetention`
 or `WithLastUsedRetention` wins over the note. Without a note, or with one that cannot be read, the client behaves as if
 it was told nothing and returns no error. The exporter writes the note once when it starts, so after you change a
 retention of the exporter, restart the relay and create a new client. This is tested against the fake Valkey server of
@@ -187,14 +205,13 @@ Test errors with `errors.Is`. `usage.ErrNilStore` is a client built on a nil sto
 `ErrPeriodTooLarge` are mistakes of the call: a retry does not help. `usage.ErrStore` wraps a failure of the store; it
 is also `usage.ErrUnavailable` (could not reach it, retry) or `usage.ErrReplied` (the server answered with an error, read
 the code with `usage.ReplyCode(err)`). A key prefix with a brace is refused by the adapter's `New` with
-`ErrInvalidKeyPrefix`; an empty prefix means `DefaultKeyPrefix` of that adapter (`sdk/v1/usage/errors.go`,
-`adapters/valkeystore/client.go:28-36`).
+`ErrInvalidKeyPrefix`; an empty prefix means `DefaultKeyPrefix` of that adapter.
 
 ## DynamoDB on a global table
 
 The caller sees one number for each flag, whichever relay in whichever region counted it. Underneath, every relay
 instance writes its own items (one for each hour or day, flag set and shard of flags), so two regions never write the
-same item, and the reader adds the items of all the writers (`dynamodbstore/store.go`, "Layout"). On a global table
+same item, and the reader adds the items of all the writers. On a global table
 this means:
 
 - A reader sees what its own replica has received. A count can be a little low while a write is on its way between
@@ -247,7 +264,7 @@ _, err = reader.Total(ctx, time.Now().UTC().Add(-24*time.Hour), usage.Flag{FlagS
 
 ## Write an adapter for another store
 
-An adapter implements `usage.Store` (`sdk/v1/usage/store/store.go:234`): `Counts`, `LastUsed` and `Scan`, all read-only.
+An adapter implements `usage.Store`: `Counts`, `LastUsed` and `Scan`, all read-only.
 Make it pass the contract suite that every adapter passes, in a test of your package:
 
 ```go
@@ -266,7 +283,7 @@ exporter writes.
 The contract suite runs on the in-memory store and on every adapter. The runs that need Docker (`-tags docker`) use
 real servers for Valkey and Redis (`valkeystore`, `redisstore`), PostgreSQL (`postgresexporter`) and MongoDB
 (`mongoexporter`), with records written by the real exporter. DynamoDB runs on the gopherstack emulator and on a model
-of a global table, never on AWS (`exporter/dynamodbexporter/usage_read_docker_test.go`). The roll-up is tested on the
+of a global table, never on AWS. The roll-up is tested on the
 emulator and its fakes too.
 
 ## Limits
