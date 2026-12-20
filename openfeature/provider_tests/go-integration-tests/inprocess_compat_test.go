@@ -28,8 +28,12 @@ const (
 
 	attrNumber  = "n"
 	compatBig31 = int64(math.MaxInt32)
-	// refusedReason is what the application sees for a flag the configuration route serves disabled
+	// refusedReason is what the application sees for a flag the configuration route serves disabled.
 	refusedReason = openfeature.DisabledReason
+
+	tierVIP     = "vip"
+	codeDefault = "code-default"
+	memberKey   = "alice"
 )
 
 // compatAnswer is what one provider answers for one flag: the value, its reason, and the error code of the evaluation.
@@ -86,7 +90,7 @@ func answer(
 
 		return compatAnswer{Value: got.Value, Reason: got.Reason, Err: got.ErrorCode}
 	case kindString:
-		got, _ := client.StringValueDetails(t.Context(), flag, "code-default", ctx)
+		got, _ := client.StringValueDetails(t.Context(), flag, codeDefault, ctx)
 
 		return compatAnswer{Value: got.Value, Reason: got.Reason, Err: got.ErrorCode}
 	default:
@@ -131,52 +135,59 @@ func TestCompat_InProcessAgreesWithRemote(t *testing.T) {
 		return compatRow{name: flag, kind: kind, flag: flag, attrs: attrs, wantRemote: want, wantProc: want}
 	}
 
-	tests := []compatRow{
-		same(kindString, "extras_string", nil, compatAnswer{Value: "compat-ready", Reason: openfeature.StaticReason}),
-	}
+	tests := make([]compatRow, 0, 40)
+	tests = append(tests,
+		same(kindString, "extras_string", nil, compatAnswer{Value: "compat-ready", Reason: openfeature.StaticReason}))
 
-	for _, v := range numberRows() {
-		attr := map[string]any{attrNumber: v.value}
+	for _, row := range numberRows() {
+		attr := map[string]any{attrNumber: row.value}
 		// the next number that a float64 holds: above 2^53 the number after it is not representable
-		next := map[string]any{attrNumber: v.value + 1 + v.value>>53}
+		next := map[string]any{attrNumber: row.value + 1 + row.value>>53}
 
-		tests = append(tests,
-			same(kindInt, "compat_int_"+v.tag, attr, compatAnswer{Value: v.value, Reason: openfeature.StaticReason}),
-			same(kindFloat, "compat_float_"+v.tag, attr,
-				compatAnswer{Value: float64(v.value) + 0.5, Reason: openfeature.StaticReason}),
-			same(kindString, "compat_eq_"+v.tag, attr,
+		tests = append(
+			tests,
+			same(
+				kindInt,
+				"compat_int_"+row.tag,
+				attr,
+				compatAnswer{Value: row.value, Reason: openfeature.StaticReason},
+			),
+			same(kindFloat, "compat_float_"+row.tag, attr,
+				compatAnswer{Value: float64(row.value) + 0.5, Reason: openfeature.StaticReason}),
+			same(kindString, "compat_eq_"+row.tag, attr,
 				compatAnswer{Value: "hit", Reason: openfeature.TargetingMatchReason}),
-			same(kindString, "compat_gt_"+v.tag, next,
+			same(kindString, "compat_gt_"+row.tag, next,
 				compatAnswer{Value: "hit", Reason: openfeature.TargetingMatchReason}),
 			// the same value; the reason of a default rule that follows targeting rules is the one the remote path
 			// documents (TARGETING_MATCH, OFREP) in one and the one of the evaluator (DEFAULT) in the other
 			compatRow{
-				name: "compat_gt_" + v.tag + " no match", kind: kindString, flag: "compat_gt_" + v.tag, attrs: attr,
+				name: "compat_gt_" + row.tag + " no match", kind: kindString, flag: "compat_gt_" + row.tag, attrs: attr,
 				wantRemote: compatAnswer{Value: "miss", Reason: openfeature.TargetingMatchReason},
 				wantProc:   compatAnswer{Value: "miss", Reason: openfeature.DefaultReason},
 			},
 		)
 	}
 
-	vip := map[string]any{attrTier: "vip"}
+	vip := map[string]any{attrTier: tierVIP}
 	tests = append(tests,
 		same(kindString, "compat_experiment_running", vip,
 			compatAnswer{Value: "on", Reason: openfeature.TargetingMatchReason}),
-		same(kindString, "compat_experiment_ended", vip, compatAnswer{Value: "code-default", Reason: openfeature.DisabledReason}),
+		same(kindString, "compat_experiment_ended", vip,
+			compatAnswer{Value: codeDefault, Reason: openfeature.DisabledReason}),
 		same(kindString, "compat_experiment_pending", vip,
-			compatAnswer{Value: "code-default", Reason: openfeature.DisabledReason}),
+			compatAnswer{Value: codeDefault, Reason: openfeature.DisabledReason}),
 	)
 
 	// a flag that names a segment: the remote path answers a member, an in-process provider answers the code default
 	// with the reason DISABLED, whoever asks
-	refused := compatAnswer{Value: "code-default", Reason: refusedReason}
+	refused := compatAnswer{Value: codeDefault, Reason: refusedReason}
 
 	remoteOn := compatAnswer{Value: "on", Reason: openfeature.TargetingMatchReason}
 	remoteOff := compatAnswer{Value: "off", Reason: openfeature.TargetingMatchReason}
 
 	tests = append(tests,
 		compatRow{
-			name: "static member", kind: kindString, flag: "compat_segment_static", key: "alice",
+			name: "static member", kind: kindString, flag: "compat_segment_static", key: memberKey,
 			wantRemote: remoteOn, wantProc: refused,
 		},
 		compatRow{
@@ -184,7 +195,7 @@ func TestCompat_InProcessAgreesWithRemote(t *testing.T) {
 			wantRemote: remoteOff, wantProc: refused,
 		},
 		compatRow{
-			name: "unresolved", kind: kindString, flag: "compat_segment_unresolved", key: "alice",
+			name: "unresolved", kind: kindString, flag: "compat_segment_unresolved", key: memberKey,
 			wantRemote: remoteOff, wantProc: refused,
 		},
 	)
@@ -195,7 +206,7 @@ func TestCompat_InProcessAgreesWithRemote(t *testing.T) {
 
 			key := tt.key
 			if key == "" {
-				key = "alice"
+				key = memberKey
 			}
 
 			ctx := openfeature.NewEvaluationContext(key, tt.attrs)
@@ -225,6 +236,6 @@ func TestCompat_PercentageBuckets(t *testing.T) {
 		counts[remote.Value]++
 	}
 
-	assert.Equal(t, 2, len(counts), "both variations are served: %v", counts)
+	assert.Len(t, counts, 2, "both variations are served: %v", counts)
 	assert.Equal(t, keys, counts["on"]+counts["off"])
 }

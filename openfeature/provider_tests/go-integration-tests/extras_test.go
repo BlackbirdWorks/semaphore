@@ -63,7 +63,8 @@ func (e extrasEnv) publish(t *testing.T, file, wantString string, segmentFiles .
 	flags, err := filepath.Abs(filepath.Join("..", "extras", file))
 	require.NoError(t, err)
 
-	args := []string{filepath.Join(e.dir, "store"), e.set, flags}
+	args := make([]string, 0, 3+len(segmentFiles))
+	args = append(args, filepath.Join(e.dir, "store"), e.set, flags)
 
 	for _, name := range segmentFiles {
 		segments, absErr := filepath.Abs(filepath.Join("..", "extras", name))
@@ -237,7 +238,7 @@ func TestExtras_EvaluationEvent(t *testing.T) {
 	client := openfeature.NewClient(domain)
 	user := fmt.Sprintf("go-user-%d", time.Now().UnixNano())
 	value, err := client.StringValueDetails(t.Context(), "extras_targeted", "default",
-		openfeature.NewEvaluationContext(user, map[string]any{attrTier: "vip"}))
+		openfeature.NewEvaluationContext(user, map[string]any{attrTier: tierVIP}))
 	require.NoError(t, err)
 	assert.Equal(t, "vip-plan", value.Value)
 
@@ -294,7 +295,7 @@ func TestExtras_BulkConfiguration(t *testing.T) {
 	assert.Equal(t, "config", gotObject.Variant)
 
 	vip, err := client.StringValueDetails(t.Context(), "extras_targeted", "default",
-		openfeature.NewEvaluationContext("go-user-3", map[string]any{attrTier: "vip"}))
+		openfeature.NewEvaluationContext("go-user-3", map[string]any{attrTier: tierVIP}))
 	require.NoError(t, err)
 	assert.Equal(t, "vip-plan", vip.Value)
 	assert.Equal(t, openfeature.TargetingMatchReason, vip.Reason)
