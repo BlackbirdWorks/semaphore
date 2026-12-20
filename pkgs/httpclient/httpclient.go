@@ -1,6 +1,7 @@
 package httpclient
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"io"
@@ -8,6 +9,8 @@ import (
 	"net/http"
 	"strings"
 	"time"
+
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 )
 
 const (
@@ -205,7 +208,7 @@ func Drain(body io.Reader) {
 	go func() {
 		defer close(done)
 
-		_, _ = io.CopyN(io.Discard, body, MaxDrain)
+		errlog.Debug(context.Background(), "CopyN", errlog.ErrRead(io.CopyN(io.Discard, body, MaxDrain)))
 	}()
 
 	timer := time.NewTimer(MaxDrainTime)

@@ -158,7 +158,7 @@ func NewGitHubAppTokens(cfg GitHubAppConfig, opts ...GitHubAppOption) (*GitHubAp
 
 // Format implements [fmt.Formatter]: no verb prints the token or the key.
 func (*GitHubAppTokens) Format(f fmt.State, _ rune) {
-	_, _ = f.Write([]byte("githubAppTokens{[redacted]}"))
+	errlog.Debug(context.Background(), "Write", errlog.Err(f.Write([]byte("githubAppTokens{[redacted]}"))))
 }
 
 // LogValue implements [slog.LogValuer].

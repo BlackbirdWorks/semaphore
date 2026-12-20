@@ -9,6 +9,7 @@ import (
 
 	"github.com/redis/go-redis/v9"
 
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
@@ -118,7 +119,9 @@ func New(cfg *Config) (*Store, error) {
 }
 
 // Format implements [fmt.Formatter]: every verb prints the kind of the store and nothing of the setting.
-func (*Store) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte("RedisStore{}")) }
+func (*Store) Format(f fmt.State, _ rune) {
+	errlog.Debug(context.Background(), "Write", errlog.Err(f.Write([]byte("RedisStore{}"))))
+}
 
 // Close closes the client.
 func (s *Store) Close(context.Context) error {

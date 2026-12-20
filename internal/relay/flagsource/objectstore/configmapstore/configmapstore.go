@@ -20,6 +20,7 @@ import (
 	"k8s.io/apimachinery/pkg/util/net"
 	"k8s.io/client-go/rest"
 
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/pkgs/cloudtimeout"
@@ -245,7 +246,7 @@ func (s *Store) InsecureTLS() bool { return s.insecure }
 
 // Format implements [fmt.Formatter]: every verb prints the ConfigMap and nothing of the setting.
 func (s *Store) Format(f fmt.State, _ rune) {
-	_, _ = f.Write([]byte("ConfigMapStore{" + s.namespace + "/" + s.name + "}"))
+	errlog.Debug(context.Background(), "Write", errlog.Err(f.Write([]byte("ConfigMapStore{"+s.namespace+"/"+s.name+"}"))))
 }
 
 // Close ends the watches of the store and releases the idle connections of the client.

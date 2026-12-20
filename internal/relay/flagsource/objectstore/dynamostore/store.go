@@ -14,6 +14,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb"
 
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
@@ -178,7 +179,7 @@ func New(provider Provider, connectionName string, logger *slog.Logger, opts ...
 
 // Format implements [fmt.Formatter]: every verb prints the name of the connection and nothing else.
 func (s *Store) Format(f fmt.State, _ rune) {
-	_, _ = f.Write([]byte("DynamoDBStore{" + s.connection + "}"))
+	errlog.Debug(context.Background(), "Write", errlog.Err(f.Write([]byte("DynamoDBStore{"+s.connection+"}"))))
 }
 
 // Stats is the state of the file sets the store holds, sorted by file: passes, items applied, tombstones held, the

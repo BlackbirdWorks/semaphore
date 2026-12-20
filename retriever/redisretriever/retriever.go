@@ -176,7 +176,7 @@ func (r *Retriever) readFlags(
 	}
 
 	// the error of Exec is the first error of a command: each one is read below, with the name of its key
-	_, _ = pipe.Exec(ctx)
+	errlog.Debug(ctx, "Exec", errlog.Err(pipe.Exec(ctx)))
 
 	for i, key := range keys {
 		value, err := gets[i].Result()

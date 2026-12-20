@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"io"
 	"log/slog"
 	"testing"
 
@@ -48,4 +50,16 @@ func TestLogs(t *testing.T) {
 			assert.Contains(t, buf.String(), "call=Close")
 		})
 	}
+}
+
+func TestErr(t *testing.T) {
+	t.Parallel()
+
+	boom := errors.New("boom")
+
+	assert.Equal(t, boom, errlog.Err(1, boom))
+	assert.NoError(t, errlog.Err("x", nil))
+	assert.Equal(t, boom, errlog.ErrRead(1, boom))
+	assert.NoError(t, errlog.ErrRead(1, io.EOF))
+	assert.NoError(t, errlog.ErrRead(1, fmt.Errorf("copy: %w", io.EOF)))
 }

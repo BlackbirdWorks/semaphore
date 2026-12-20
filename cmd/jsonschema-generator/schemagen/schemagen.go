@@ -16,6 +16,7 @@ import (
 	"github.com/alecthomas/kong"
 	"github.com/invopop/jsonschema"
 
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/schemadoc"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
@@ -66,7 +67,7 @@ func Main(args []string, stdout, stderr io.Writer) int {
 		return 0
 	}
 
-	_, _ = fmt.Fprintln(stderr, err)
+	errlog.Debug(context.Background(), "Fprintln", errlog.Err(fmt.Fprintln(stderr, err)))
 
 	return 1
 }
@@ -120,7 +121,7 @@ func Generate(cfg *Config, stdout, stderr io.Writer) error {
 		return fmt.Errorf("impossible to prettify jsonschema: %w", err)
 	}
 
-	_, _ = fmt.Fprintln(stdout, "Writing jsonschema to", cfg.SchemaLocation)
+	errlog.Debug(context.Background(), "Fprintln", errlog.Err(fmt.Fprintln(stdout, "Writing jsonschema to", cfg.SchemaLocation)))
 
 	err = cfg.write(cfg.SchemaLocation, pretty)
 	if err != nil {

@@ -14,6 +14,7 @@ import (
 	"go.mongodb.org/mongo-driver/v2/mongo"
 	"go.mongodb.org/mongo-driver/v2/mongo/options"
 
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
@@ -271,7 +272,7 @@ func (c *Config) clientOptions(timeout time.Duration) (*options.ClientOptions, e
 
 // Format implements [fmt.Formatter]: every verb prints the database and nothing of the setting.
 func (s *Store) Format(f fmt.State, _ rune) {
-	_, _ = f.Write([]byte("MongoStore{" + s.name + "}"))
+	errlog.Debug(context.Background(), "Write", errlog.Err(f.Write([]byte("MongoStore{"+s.name+"}"))))
 }
 
 // Close disconnects from the servers.

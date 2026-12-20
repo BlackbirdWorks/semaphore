@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
@@ -157,7 +158,9 @@ func (*countingExporter) String() string { return bootstrap.RedactedValue }
 func (*countingExporter) GoString() string { return bootstrap.RedactedValue }
 
 // Format implements [fmt.Formatter].
-func (*countingExporter) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(bootstrap.RedactedValue)) }
+func (*countingExporter) Format(f fmt.State, _ rune) {
+	errlog.Debug(context.Background(), "Write", errlog.Err(f.Write([]byte(bootstrap.RedactedValue))))
+}
 
 // Export implements [exporter.Exporter]: it exports the batch, retrying a failure (see exportBatch). The byte limit is
 // the engine manager's: it hands the exporter batches that respect it.

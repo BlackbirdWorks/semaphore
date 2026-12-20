@@ -233,7 +233,7 @@ type unauthorizedError struct{}
 
 // Format implements [fmt.Formatter]: every verb prints the count and never a value.
 func (h HTTPHeaders) Format(f fmt.State, _ rune) {
-	_, _ = f.Write([]byte("HTTPHeaders{" + strconv.Itoa(len(h)) + " " + headersRedacted + "}"))
+	errlog.Debug(context.Background(), "Write", errlog.Err(f.Write([]byte("HTTPHeaders{"+strconv.Itoa(len(h))+" "+headersRedacted+"}"))))
 }
 
 // MarshalJSON implements [json.Marshaler]: a value is never written.
@@ -441,7 +441,7 @@ func positiveOr(value, fallback time.Duration) time.Duration {
 
 // Format implements [fmt.Formatter]: the store prints its origin and base path, never a header.
 func (s *Store) Format(f fmt.State, _ rune) {
-	_, _ = f.Write([]byte("HTTPStore{" + s.origin + s.base + "}"))
+	errlog.Debug(context.Background(), "Write", errlog.Err(f.Write([]byte("HTTPStore{"+s.origin+s.base+"}"))))
 }
 
 // CloseIdleConnections closes the idle connections of the pool.

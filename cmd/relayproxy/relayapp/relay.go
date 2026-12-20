@@ -288,7 +288,7 @@ func run(ctx context.Context, opts *Options) int {
 	// one strict parse decides: --version does not excuse an unknown flag, and --help wins over --version
 	line, err := cmdline.Parse(opts.Args)
 	if err != nil {
-		_, _ = fmt.Fprintf(opts.Stderr, "semaphore: %v\n\n%s", err, cmdline.Usage())
+		errlog.Debug(ctx, "Fprintf", errlog.Err(fmt.Fprintf(opts.Stderr, "semaphore: %v\n\n%s", err, cmdline.Usage())))
 
 		return exitUsage
 	}
@@ -300,7 +300,7 @@ func run(ctx context.Context, opts *Options) int {
 	}
 
 	if line.Version {
-		_, _ = fmt.Fprint(opts.Stdout, cmdline.VersionText(opts.Build))
+		errlog.Debug(ctx, "Fprint", errlog.Err(fmt.Fprint(opts.Stdout, cmdline.VersionText(opts.Build))))
 
 		return 0
 	}
@@ -322,7 +322,7 @@ func run(ctx context.Context, opts *Options) int {
 	}
 
 	if !cfg.Server.HideBanner {
-		_, _ = fmt.Fprintf(opts.Stdout, banner+"\n", opts.Build.Version)
+		errlog.Debug(ctx, "Fprintf", errlog.Err(fmt.Fprintf(opts.Stdout, banner+"\n", opts.Build.Version)))
 	}
 
 	logger.Slog.LogAttrs(ctx, slog.LevelInfo, "crypto mode", slog.Bool("fips140", fips140.Enabled()))

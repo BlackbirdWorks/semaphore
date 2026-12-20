@@ -296,7 +296,9 @@ func loopbackHost(host string) bool {
 }
 
 // Format implements [fmt.Formatter]: every verb prints the bucket and nothing of the setting.
-func (s *Store) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte("GCSStore{" + s.name + "}")) }
+func (s *Store) Format(f fmt.State, _ rune) {
+	errlog.Debug(context.Background(), "Write", errlog.Err(f.Write([]byte("GCSStore{"+s.name+"}"))))
+}
 
 // transportOf returns cfg.RoundTripper when supplied, or builds a new transport from Endpoint and Client.
 func transportOf(cfg *Config) (*http.Transport, http.RoundTripper, error) {

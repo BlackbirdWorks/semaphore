@@ -173,7 +173,7 @@ func (*Exporter) IsBulk() bool {
 func replyText(body io.Reader) string {
 	var text bytes.Buffer
 
-	_, _ = io.CopyN(&text, body, maxReplyText)
+	errlog.Debug(context.Background(), "CopyN", errlog.ErrRead(io.CopyN(&text, body, maxReplyText)))
 
 	return strings.Join(strings.Fields(strings.Map(func(r rune) rune {
 		if unicode.IsControl(r) {

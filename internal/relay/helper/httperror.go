@@ -197,7 +197,7 @@ func WriteJSON(w http.ResponseWriter, code int, body any) error {
 
 		failure, failed := jsonkit.MarshalWireLine(ErrorBody{Message: http.StatusText(http.StatusInternalServerError)})
 		if failed == nil {
-			_, _ = w.Write(failure)
+			errlog.Debug(context.Background(), "Write", errlog.Err(w.Write(failure)))
 		}
 
 		return fmt.Errorf("encoding the JSON response: %w: %w", errResponseSent, err)

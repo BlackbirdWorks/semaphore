@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/cmd/cli/helper"
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 )
@@ -129,8 +130,8 @@ func apply(
 	locked := sess.res.conn.Cloud.DynamoDB() != nil
 	if args.verbose && !locked {
 		opts = append(opts, segments.WithOnBatch(func(res segments.BatchResult) {
-			_, _ = fmt.Fprintf(sess.out, "batch: %d\nsize: %d\npresent: %d\nmissing: %d\nfailed: %t\n", res.Index,
-				res.Size, res.Present, res.Missing, res.Err != nil)
+			errlog.Debug(ctx, "Fprintf", errlog.Err(fmt.Fprintf(sess.out, "batch: %d\nsize: %d\npresent: %d\nmissing: %d\nfailed: %t\n", res.Index,
+				res.Size, res.Present, res.Missing, res.Err != nil)))
 		}))
 	}
 

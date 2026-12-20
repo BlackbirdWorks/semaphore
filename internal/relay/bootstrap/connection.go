@@ -1,6 +1,7 @@
 package bootstrap
 
 import (
+	"context"
 	jsonv2 "encoding/json/v2"
 	"fmt"
 	"reflect"
@@ -8,6 +9,7 @@ import (
 	"github.com/invopop/jsonschema"
 	"gopkg.in/yaml.v3"
 
+	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
@@ -185,7 +187,7 @@ func (c Connection) Type() string {
 // Format implements [fmt.Formatter]: a connection prints its type only, so that no verb reaches a secret of a member
 // (fmt does not call the Format method of a field while it prints a value for a verb that does not fit).
 func (c Connection) Format(f fmt.State, _ rune) {
-	_, _ = f.Write([]byte("Connection{" + c.Type() + "}"))
+	errlog.Debug(context.Background(), "Write", errlog.Err(f.Write([]byte("Connection{"+c.Type()+"}"))))
 }
 
 // connectionVariant maps a type name to the Go type of its settings. Types that are planned but not built yet

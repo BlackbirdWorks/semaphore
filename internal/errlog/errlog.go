@@ -9,6 +9,7 @@ package errlog
 import (
 	"context"
 	"errors"
+	"io"
 	"log/slog"
 
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
@@ -38,4 +39,19 @@ func Debug(ctx context.Context, call string, err error) {
 	}
 
 	logctx.From(ctx).LogAttrs(ctx, slog.LevelDebug, "ignored error", slog.String("call", call), slog.Any("error", err))
+}
+
+// Err returns err and drops the first result. It lets a call that returns a count and an error, such as a Write, pass
+// its error on: errlog.Warn(ctx, "Write", errlog.Err(w.Write(p))).
+func Err[T any](_ T, err error) error {
+	return err
+}
+
+// ErrRead is [Err] for a read: the end of the data ([io.EOF]) is the normal end of a bounded read, not an error.
+func ErrRead[T any](_ T, err error) error {
+	if errors.Is(err, io.EOF) {
+		return nil
+	}
+
+	return err
 }
