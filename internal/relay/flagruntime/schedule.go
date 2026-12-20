@@ -306,7 +306,7 @@ type timedFlag struct {
 
 // InProcessForm is the flag in its refused form when its rules use segments (see
 // [flagdef.InternalFlag.ServedRefused]); false for a flag that uses none.
-func (t timedFlag) InProcessForm() (flagdef.Flag, bool) {
+func (t timedFlag) InProcessForm() (*flagdef.InternalFlag, bool) {
 	internal := t.Internal()
 	if !t.segments || internal == nil {
 		return nil, false

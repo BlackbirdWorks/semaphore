@@ -240,31 +240,38 @@ func mapKeys[T any](values map[string]T) map[string]struct{} {
 // segments, see [flagdef.InProcessFormer]) in that form, the configuration route's refused form. The diff it is given
 // is not changed; a diff with no such side is returned as it is.
 func inProcessForms(diff notifier.DiffCache) notifier.DiffCache {
-	out := diff
+	return notifier.DiffCache{
+		Added:   formsOf(diff.Added),
+		Deleted: formsOf(diff.Deleted),
+		Updated: updatedFormsOf(diff.Updated),
+	}
+}
 
-	var addedCopied, deletedCopied, updatedCopied bool
+// formsOf is the flags with the forms for an in-process provider; the map it is given when none has one.
+func formsOf(flags map[string]flagdef.Flag) map[string]flagdef.Flag {
+	out, copied := flags, false
 
-	for key, flag := range diff.Added {
-		if shown, ok := inProcessForm(flag); ok {
-			if !addedCopied {
-				out.Added, addedCopied = maps.Clone(diff.Added), true
-			}
-
-			out.Added[key] = shown
+	for key, flag := range flags {
+		shown, ok := inProcessForm(flag)
+		if !ok {
+			continue
 		}
+
+		if !copied {
+			out, copied = maps.Clone(flags), true
+		}
+
+		out[key] = shown
 	}
 
-	for key, flag := range diff.Deleted {
-		if shown, ok := inProcessForm(flag); ok {
-			if !deletedCopied {
-				out.Deleted, deletedCopied = maps.Clone(diff.Deleted), true
-			}
+	return out
+}
 
-			out.Deleted[key] = shown
-		}
-	}
+// updatedFormsOf is formsOf for the two sides of each update.
+func updatedFormsOf(updates map[string]notifier.DiffUpdated) map[string]notifier.DiffUpdated {
+	out, copied := updates, false
 
-	for key, update := range diff.Updated {
+	for key, update := range updates {
 		before, okBefore := inProcessForm(update.Before)
 		after, okAfter := inProcessForm(update.After)
 
@@ -272,8 +279,8 @@ func inProcessForms(diff notifier.DiffCache) notifier.DiffCache {
 			continue
 		}
 
-		if !updatedCopied {
-			out.Updated, updatedCopied = maps.Clone(diff.Updated), true
+		if !copied {
+			out, copied = maps.Clone(updates), true
 		}
 
 		if okBefore {
@@ -284,13 +291,14 @@ func inProcessForms(diff notifier.DiffCache) notifier.DiffCache {
 			update.After = after
 		}
 
-		out.Updated[key] = update
+		out[key] = update
 	}
 
 	return out
 }
 
-func inProcessForm(flag flagdef.Flag) (flagdef.Flag, bool) {
+// inProcessForm is the form of a side for an in-process provider, false when the side is shown as it is.
+func inProcessForm(flag flagdef.Flag) (*flagdef.InternalFlag, bool) {
 	former, ok := flag.(flagdef.InProcessFormer)
 	if !ok {
 		return nil, false

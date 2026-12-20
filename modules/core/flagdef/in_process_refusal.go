@@ -36,7 +36,7 @@ const SegmentRefusal = "the flag uses segments, which an in-process provider can
 // rules use segments is shown in its refused form (see [InternalFlag.RefusedInProcess]), as the configuration route
 // serves it. It tells false for a flag that is shown as it is.
 type InProcessFormer interface {
-	InProcessForm() (Flag, bool)
+	InProcessForm() (*InternalFlag, bool)
 }
 
 // ServedRefused returns the flag as the configuration route serves a flag that uses segments: the default of the

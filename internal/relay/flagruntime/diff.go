@@ -82,9 +82,7 @@ func diffFlagSets(oldSet, newSet *FlagSet) notifier.DiffCache {
 		case !ok:
 			addSigned(diff.Added, key, now, newSigs)
 		case before != now:
-			diff.Updated[key] = notifier.DiffUpdated{
-				Before: signedSide(key, before, oldSigs), After: signedSide(key, now, newSigs),
-			}
+			setUpdated(diff.Updated, key, before, now, [2]map[string]uint64{oldSigs, newSigs})
 		}
 	}
 
@@ -102,15 +100,24 @@ func diffFlagSets(oldSet, newSet *FlagSet) notifier.DiffCache {
 	return diff
 }
 
-// signedSide is a flag as a side of an update: a flag that uses segments carries the signature of its segments, so
-// that it is shown in its refused form in a change notice (see [reevaluated.InProcessForm]) and two sides compare the
-// same way as the sides of a re-evaluation; a flag that uses none is the flag itself.
-func signedSide(key string, flag *flagdef.InternalFlag, sigs map[string]uint64) flagdef.Flag {
-	if sig, ok := sigs[key]; ok {
-		return reevaluated{Flag: flag, sig: sig}
+// setUpdated records the update of a flag: a side that uses segments carries the signature of its segments, so that it
+// is shown in its refused form in a change notice (see [reevaluated.InProcessForm]) and two sides compare the same way
+// as the sides of a re-evaluation; a side that uses none is the flag itself. sigs are those of the old and the new flag
+// set.
+func setUpdated(
+	into map[string]notifier.DiffUpdated, key string, before, after *flagdef.InternalFlag, sigs [2]map[string]uint64,
+) {
+	update := notifier.DiffUpdated{Before: before, After: after}
+
+	if sig, ok := sigs[0][key]; ok {
+		update.Before = reevaluated{Flag: before, sig: sig}
 	}
 
-	return flag
+	if sig, ok := sigs[1][key]; ok {
+		update.After = reevaluated{Flag: after, sig: sig}
+	}
+
+	into[key] = update
 }
 
 // addSigned records the flag as a side of an added or deleted change: a flag that uses segments carries the signature
@@ -181,7 +188,7 @@ func (r reevaluated) Internal() *flagdef.InternalFlag {
 
 // InProcessForm is the flag in its refused form: a flag that carries the signature of its segments uses segments, and
 // the evaluator of an in-process provider cannot run their rules.
-func (r reevaluated) InProcessForm() (flagdef.Flag, bool) {
+func (r reevaluated) InProcessForm() (*flagdef.InternalFlag, bool) {
 	internal := r.Internal()
 	if internal == nil {
 		return nil, false

@@ -26,6 +26,9 @@ const (
 	noticePlainRule = `tier eq`
 	noticeWait      = 30 * time.Second
 	noticeFrames    = 16
+	noticePlainKey  = "nosegment"
+	noticeSegKey    = "withsegment"
+	noticeRuleField = "targeting"
 )
 
 // noticeFlag is a flag document for the rows of the change notice: the variation values tell the versions apart.
@@ -39,10 +42,7 @@ func noticeFlag(key, value, rule string) string {
 }
 
 // noticeSide is one side of an updated flag in the notice.
-type noticeSide struct {
-	Old jsontext.Value `json:"old_value"`
-	New jsontext.Value `json:"new_value"`
-}
+type noticeSide map[string]jsontext.Value
 
 type noticeFrame struct {
 	Added   map[string]jsontext.Value `json:"added"`
@@ -58,50 +58,52 @@ func TestE2E_WebsocketNoticeRefusesSegmentFlags(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name          string
-		before, after string
-		wantOld       string
-		wantNew       string
-		wantOldAbsent string
-		wantNewAbsent string
-		wantPlainFull bool
-		// wantAsConfiguration says that the new side is the body of the configuration route (a refused flag): a flag that
-		// uses no segment is shown as loaded in the notice, as GO Feature Flag does, and the route adds defaults to it
+		name           string
+		before, after  string
+		wantOld        string
+		wantNew        string
+		wantOldAbsent  string
+		wantNewAbsent  string
+		wantNoticeKeys []string
+		wantPlainFull  bool
+		// wantAsConfiguration says that the new side is the body of the configuration route (a refused flag): a flag
+		// that uses no segment is shown as loaded in the notice, as GO Feature Flag does, and the route adds defaults
 		wantAsConfiguration bool
-		wantNoticeKeys      []string
 	}{
 		{
-			name:                "a segment flag that changes is refused on both sides, a plain flag keeps its body",
-			before:              noticeFlag("seg", "v1", noticeRule) + noticeFlag("plain", "v1", `tier eq "vip"`),
-			after:               noticeFlag("seg", "v2", noticeRule) + noticeFlag("plain", "v2", `tier eq "vip"`),
+			name: "a segment flag that changes is refused on both sides, a plain flag keeps its body",
+			before: noticeFlag(noticeSegKey, "v1", noticeRule) +
+				noticeFlag(noticePlainKey, "v1", `tier eq "vip"`),
+			after: noticeFlag(noticeSegKey, "v2", noticeRule) +
+				noticeFlag(noticePlainKey, "v2", `tier eq "vip"`),
 			wantOld:             noticeRefused,
 			wantNew:             noticeRefused,
-			wantOldAbsent:       "targeting",
-			wantNewAbsent:       "targeting",
+			wantOldAbsent:       noticeRuleField,
+			wantNewAbsent:       noticeRuleField,
 			wantPlainFull:       true,
 			wantAsConfiguration: true,
-			wantNoticeKeys:      []string{"plain", "seg"},
+			wantNoticeKeys:      []string{noticePlainKey, noticeSegKey},
 		},
 		{
 			name:                "a flag that gains a segment rule is updated, the new side is refused",
-			before:              noticeFlag("seg", "v1", `tier eq "vip"`),
-			after:               noticeFlag("seg", "v1", noticeRule),
+			before:              noticeFlag(noticeSegKey, "v1", `tier eq "vip"`),
+			after:               noticeFlag(noticeSegKey, "v1", noticeRule),
 			wantOld:             noticePlainRule,
 			wantNew:             noticeRefused,
 			wantOldAbsent:       noticeRefused,
-			wantNewAbsent:       "targeting",
+			wantNewAbsent:       noticeRuleField,
 			wantAsConfiguration: true,
-			wantNoticeKeys:      []string{"seg"},
+			wantNoticeKeys:      []string{noticeSegKey},
 		},
 		{
 			name:           "a flag that loses its segment rule is updated, the new side is full",
-			before:         noticeFlag("seg", "v1", noticeRule),
-			after:          noticeFlag("seg", "v1", `tier eq "vip"`),
+			before:         noticeFlag(noticeSegKey, "v1", noticeRule),
+			after:          noticeFlag(noticeSegKey, "v1", `tier eq "vip"`),
 			wantOld:        noticeRefused,
 			wantNew:        noticePlainRule,
-			wantOldAbsent:  "targeting",
+			wantOldAbsent:  noticeRuleField,
 			wantNewAbsent:  noticeRefused,
-			wantNoticeKeys: []string{"seg"},
+			wantNoticeKeys: []string{noticeSegKey},
 		},
 	}
 
@@ -161,17 +163,17 @@ func TestE2E_WebsocketNoticeRefusesSegmentFlags(t *testing.T) {
 
 			assert.ElementsMatch(t, tt.wantNoticeKeys, keys)
 
-			seg := frame.Updated["seg"]
-			assert.Contains(t, string(seg.Old), tt.wantOld)
-			assert.Contains(t, string(seg.New), tt.wantNew)
-			assert.NotContains(t, string(seg.Old), tt.wantOldAbsent)
-			assert.NotContains(t, string(seg.New), tt.wantNewAbsent)
+			seg := frame.Updated[noticeSegKey]
+			assert.Contains(t, string(seg["old_value"]), tt.wantOld)
+			assert.Contains(t, string(seg["new_value"]), tt.wantNew)
+			assert.NotContains(t, string(seg["old_value"]), tt.wantOldAbsent)
+			assert.NotContains(t, string(seg["new_value"]), tt.wantNewAbsent)
 
 			if tt.wantPlainFull {
-				plain := frame.Updated["plain"]
-				assert.Contains(t, string(plain.Old), noticePlainRule)
-				assert.Contains(t, string(plain.New), noticePlainRule)
-				assert.NotContains(t, string(plain.New), noticeRefused)
+				plain := frame.Updated[noticePlainKey]
+				assert.Contains(t, string(plain["old_value"]), noticePlainRule)
+				assert.Contains(t, string(plain["new_value"]), noticePlainRule)
+				assert.NotContains(t, string(plain["new_value"]), noticeRefused)
 			}
 
 			if strings.Contains(tt.after, noticeSegment) {
@@ -181,7 +183,7 @@ func TestE2E_WebsocketNoticeRefusesSegmentFlags(t *testing.T) {
 			}
 
 			if tt.wantAsConfiguration {
-				assertNoticeMatchesConfiguration(t, rig, "seg", seg.New)
+				assertNoticeMatchesConfiguration(t, rig, noticeSegKey, seg["new_value"])
 			}
 		})
 	}
