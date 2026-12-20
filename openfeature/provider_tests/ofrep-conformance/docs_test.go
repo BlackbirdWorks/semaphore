@@ -293,7 +293,9 @@ func compatibilityTable(t *testing.T) string {
 func TestClientCompatibilityPageHoldsTheTableOfTheSuites(t *testing.T) {
 	t.Parallel()
 
-	raw, err := os.ReadFile(filepath.Join("..", "..", "..", "docs", "relay-proxy", "client-compatibility.md"))
+	raw, err := os.ReadFile(
+		filepath.Join("..", "..", "..", "docs", "userguide", "reference", "client-compatibility.md"),
+	)
 	require.NoError(t, err)
 
 	page := string(raw)

@@ -4,6 +4,9 @@ A flag file holds flags as a map from flag key to flag. Write it in YAML, JSON o
 extension. The relay reads flag files from the sources of a flag set, see [flag sources](../relay-proxy/flag-sources.md).
 Every key is listed in the [schema reference](../reference/schema.md).
 
+For editor auto-completion and checks, point your editor (for example the YAML language server) at the JSON schema of the
+flag file, [`.schema/flag-schema.json`](https://github.com/BlackbirdWorks/semaphore/blob/main/.schema/flag-schema.json).
+
 ```yaml
 display-banner:
   variations:

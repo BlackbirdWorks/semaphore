@@ -235,7 +235,7 @@ func assertRowsDocumentLabels(t *testing.T, page string, declared map[string][]s
 func TestDocs_SegmentMetricsMatchTheCode(t *testing.T) {
 	t.Parallel()
 
-	raw, err := os.ReadFile("../../../docs/relay-proxy/probes.md")
+	raw, err := os.ReadFile("../../../docs/userguide/reference/probes.md")
 	require.NoError(t, err)
 
 	page := string(raw)

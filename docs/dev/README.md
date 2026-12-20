@@ -1,7 +1,7 @@
 # Developer documentation
 
 For people who work on Semaphore itself. Users of the relay or of the Go module do not need these pages: start at the
-[documentation index](../README.md).
+[documentation index](../userguide/overview.md).
 
 - [Architecture](architecture.md) (the layers, the import rules the tests enforce, where a new adapter goes)
 - [The change source and the flag data](change-source.md) (the port between a store and the flag data, events, claim rules, dates, the object store port)

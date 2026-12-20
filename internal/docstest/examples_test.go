@@ -91,7 +91,7 @@ func TestGettingStartedBlocksAreMarked(t *testing.T) {
 		{lang: "text", wantMarker: markerOutput},
 	}
 
-	pagesToCheck := []string{gettingPage, gettingFilePage, guideGettingPage, guideGettingFilePage}
+	pagesToCheck := []string{guideGettingPage, guideGettingFilePage}
 	blocks := make([]fence, 0, 2*len(pagesToCheck))
 
 	for _, page := range pagesToCheck {
@@ -123,7 +123,7 @@ func TestGettingStartedBlocksAreMarked(t *testing.T) {
 func TestGettingStartedUsesThePinnedEmulator(t *testing.T) {
 	t.Parallel()
 
-	for _, path := range []string{gettingPage, guideGettingPage} {
+	for _, path := range []string{guideGettingPage} {
 		page, err := os.ReadFile(path)
 		require.NoError(t, err)
 

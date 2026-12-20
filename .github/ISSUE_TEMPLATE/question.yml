@@ -1,7 +1,7 @@
 name: 🤔 Question
 description: Have a burning question?🔥 Drop it like it's hot and get the answers you seek.
 title: "(question) <title>"
-labels: [question, needs-triage]
+labels: [question]
 body:
   - type: textarea
     attributes:

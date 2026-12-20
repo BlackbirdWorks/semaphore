@@ -326,7 +326,7 @@ type AWS struct {
 	// Client sets more options of the AWS client of this connection: retryMode, useDualStackEndpoint,
 	// useFIPSEndpoint, disableRequestCompression, requestMinCompressSizeBytes, and for an s3 connection useAccelerate,
 	// useARNRegion and disableMultiRegionAccessPoints; the http key holds the options of the HTTP transport. The
-	// decoding is strict and typed. See docs/relay-proxy/connection-client-settings.md.
+	// decoding is strict and typed. See docs/userguide/reference/connection-client-settings.md.
 	Client map[string]any `json:"client,omitempty" validate:"-" yaml:"client,omitempty"`
 	// Endpoint overrides the service endpoint, for emulators.
 	Endpoint string `json:"endpoint,omitempty" validate:"-" yaml:"endpoint,omitempty"`

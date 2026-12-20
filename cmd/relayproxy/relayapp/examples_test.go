@@ -30,14 +30,16 @@ func TestDocumentedFullExamplesLoad(t *testing.T) {
 		wantMaxStreams  int
 	}{
 		{
-			page: "docs/integrations/retrievers/minio.md", wantBucket: "my-featureflag-bucket", wantPathStyle: true,
+			page:           "docs/userguide/reference/minio-retriever.md",
+			wantBucket:     "my-featureflag-bucket",
+			wantPathStyle:  true,
 			wantMaxStreams: bootstrap.DefaultMaxStreams,
 		},
 		{
-			page: "docs/relay-proxy/event-accelerator.md", wantBucket: "my-flags", wantAccelerator: "events",
+			page: "docs/userguide/reference/event-accelerator.md", wantBucket: "my-flags", wantAccelerator: "events",
 			wantMaxStreams: bootstrap.DefaultMaxStreams,
 		},
-		{page: "docs/relay-proxy/stream-limits.md", wantMaxStreams: 5000},
+		{page: "docs/userguide/reference/stream-limits.md", wantMaxStreams: 5000},
 	}
 
 	secrets := map[string]string{"MINIO_ACCESS_KEY": "a", "MINIO_SECRET_KEY": "b", "SEMAPHORE_ADMIN_KEY": "c"}

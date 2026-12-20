@@ -88,7 +88,9 @@ func startPlaces(t *testing.T) *rig {
 
 	harness := startFlags(t, conns+quietTail(strings.Join(entries, ""), ""), secretOptions(nil),
 		&flagStore{bubble: true})
-	harness.awaitGeneration(t, 1)
+	// the three sources are independent: how many generations the first pull took depends on the order of their
+	// answers, so the test counts from the generation that is served once every source reported.
+	harness.awaitFirstPull(t)
 
 	require.Len(t, harness.core.Holder().Load().Status.FlagSets, 3)
 

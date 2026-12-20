@@ -69,6 +69,9 @@ The connection must use TLS (`tls=true` or `mongodb+srv` in the URI, or a `tls.c
 URI with `tlsInsecure=true`, `sslInsecure=true`, `tlsAllowInvalidCertificates=true` or `tlsAllowInvalidHostnames=true` is
 refused, and the error names this option.
 
+Other options of the `uri` (`replicaSet`, `authSource`, `readConcernLevel`, ...) are the ones of the MongoDB driver.
+`retryReads` and `retryWrites` are always off: the relay tries again at the next poll.
+
 ## Client settings
 
 The optional `client` block tunes the MongoDB client. Leave it out, or omit a key, and the relay keeps what the `uri` sets for that key (for example `maxPoolSize=5`), or the driver default. The relay
