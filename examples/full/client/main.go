@@ -3,6 +3,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"flag"
 	"fmt"
 	"os"
@@ -14,7 +15,6 @@ import (
 	"github.com/open-feature/go-sdk/openfeature"
 
 	"github.com/blackbirdworks/semaphore/examples/full/client/demo"
-	"github.com/blackbirdworks/semaphore/internal/errlog"
 )
 
 const (
@@ -35,14 +35,17 @@ func main() {
 	stop()
 
 	if err != nil {
-		_, _ = fmt.Fprintln(os.Stderr, "client:", err)
+		_, writeErr := fmt.Fprintln(os.Stderr, "client:", err)
+		if writeErr != nil {
+			os.Exit(2)
+		}
 
 		os.Exit(1)
 	}
 }
 
 // run is the program: register the OFREP provider with the OpenFeature SDK, evaluate the flags, shut the SDK down.
-func run(ctx context.Context, url, key string) error {
+func run(ctx context.Context, url, key string) (runErr error) {
 	provider := ofrep.NewProvider(url, ofrep.WithApiKeyAuth(key), ofrep.WithTimeout(requestTimeout))
 
 	err := openfeature.SetProviderWithContextAndWait(ctx, provider)
@@ -55,7 +58,7 @@ func run(ctx context.Context, url, key string) error {
 		down, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
 		defer cancel()
 
-		errlog.Warn(ctx, "ShutdownWithContext", openfeature.ShutdownWithContext(down))
+		runErr = errors.Join(runErr, openfeature.ShutdownWithContext(down))
 	}()
 
 	err = demo.Print(ctx, openfeature.NewDefaultClient(), os.Stdout)
