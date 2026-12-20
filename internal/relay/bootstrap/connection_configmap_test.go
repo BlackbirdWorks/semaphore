@@ -152,7 +152,7 @@ func TestKubernetesConfigMapConnection_Validation(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cfg, err := bootstrap.Parse([]byte(tt.doc), nil, bootstrap.LoadOptions{})
+			cfg, err := bootstrap.Parse([]byte(tt.doc), nil, bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false})
 
 			if tt.wantErr == nil {
 				require.NoError(t, err)
@@ -175,7 +175,7 @@ func TestKubernetesConfigMapConnection_Validation(t *testing.T) {
 func TestKubernetesConfigMapConnection_Defaults(t *testing.T) {
 	t.Parallel()
 
-	cfg, err := bootstrap.Parse([]byte(cmDocHead+cmNames), nil, bootstrap.LoadOptions{})
+	cfg, err := bootstrap.Parse([]byte(cmDocHead+cmNames), nil, bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false})
 	require.NoError(t, err)
 
 	conn := cfg.Connections["cm"].Cloud.KubernetesConfigMap()
@@ -222,7 +222,7 @@ func TestKubernetesConfigMapConnection_Dumps(t *testing.T) {
 
 	cfg, err := bootstrap.Parse(
 		[]byte(cmDocHead+cmNames+"    endpoint: https://kube.example.com\n    tokenFile: /run/token\n"), nil,
-		bootstrap.LoadOptions{},
+		bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false},
 	)
 	require.NoError(t, err)
 
@@ -295,7 +295,7 @@ func TestConnections_CleartextEndpointText(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			_, err := bootstrap.Parse([]byte(tt.doc), nil, bootstrap.LoadOptions{})
+			_, err := bootstrap.Parse([]byte(tt.doc), nil, bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false})
 
 			require.ErrorIs(t, err, bootstrap.ErrInvalidValue)
 			assert.Contains(t, err.Error(), tt.wantContains)

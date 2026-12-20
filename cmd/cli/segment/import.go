@@ -113,6 +113,9 @@ func (cmd *ImportCmd) swapIn(ctx context.Context, sess *session, src segmentadmi
 	rep, err := sess.swap(ctx, src, &segmentadmin.ImportOptions{
 		BatchSize: cmd.BatchSize, TempTTL: cmd.TempTTL, LockTTL: cmd.LockTTL, AllowEmpty: cmd.AllowEmpty,
 		DryRun: cmd.DryRun, Fingerprint: fingerprint,
+		AfterLock: nil,
+		Token:     "",
+		Held:      false,
 	})
 	if rep != nil {
 		reportErr := sess.report(ctx, cmd.Segment, rep)

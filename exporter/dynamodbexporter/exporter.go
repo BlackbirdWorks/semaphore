@@ -304,6 +304,20 @@ func (e *Exporter) startRetry(ctx context.Context) {
 
 		err := poller.Run(loopCtx, &poller.Config{
 			Interval: cmp.Or(e.RetryInterval, DefaultRetryInterval), Ticks: e.Ticks,
+			Wake: nil,
+			Wait: nil,
+			Rand: nil,
+			Backoff: poller.Backoff{
+				Rand:   nil,
+				Base:   0,
+				Factor: 0,
+				Max:    0,
+				Floor:  0,
+			},
+			Spread:      0,
+			MinWait:     0,
+			StartSpread: 0,
+			Immediate:   false,
 		}, e.retry)
 		// the end of the context (Close) is the normal stop; a refused interval means the loop never ran
 		if poller.Refused(err) {

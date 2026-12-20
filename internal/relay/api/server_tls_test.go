@@ -435,7 +435,7 @@ func resolvedFromEnv(t *testing.T, value string) secret.Secret {
 	var ref bootstrap.Secret
 	require.NoError(t, yaml.Unmarshal([]byte("{fromEnv: K}"), &ref))
 
-	resolved, err := ref.Resolve(bootstrap.LoadOptions{LookupEnv: func(string) (string, bool) { return value, true }})
+	resolved, err := ref.Resolve(bootstrap.LoadOptions{LookupEnv: func(string) (string, bool) { return value, true }, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false})
 	require.NoError(t, err)
 
 	return resolved

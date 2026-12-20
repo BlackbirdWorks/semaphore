@@ -63,6 +63,9 @@ func TestDocumentedFullExamplesLoad(t *testing.T) {
 
 					return v, ok
 				},
+				ReadFile:           nil,
+				AllowInlineSecrets: false,
+				SkipRelayChecks:    false,
 			})
 			require.NoError(t, err)
 
@@ -128,6 +131,8 @@ func TestShippedExamplesStart(t *testing.T) {
 
 			return v, ok
 		},
+		AllowInlineSecrets: false,
+		SkipRelayChecks:    false,
 	}
 
 	for _, tt := range tests {

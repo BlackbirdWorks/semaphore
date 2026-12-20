@@ -123,7 +123,32 @@ func TestConfig_Initialize(t *testing.T) {
 				t.Parallel()
 
 				c := semaphore.Config{
-					PollingInterval: tt.pollingInterval,
+					PollingInterval:                 tt.pollingInterval,
+					Retriever:                       nil,
+					LeveledLogger:                   nil,
+					Name:                            nil,
+					EvaluationContextEnrichment:     nil,
+					Segments:                        nil,
+					SegmentProvider:                 nil,
+					PersistentFlagConfigurationFile: "",
+					FileFormat:                      "",
+					Environment:                     "",
+					Notifiers:                       nil,
+					DataExporters:                   nil,
+					Retrievers:                      nil,
+					DataExporter: semaphore.DataExporter{
+						Exporter:          nil,
+						ExporterEventType: "",
+						FlushInterval:     0,
+						MaxEventInMemory:  0,
+						MaxQueuedEvents:   0,
+					},
+					EventQueueSize:             0,
+					ExporterCleanQueueInterval: 0,
+					StartWithRetrieverError:    false,
+					Offline:                    false,
+					DisableNotifierOnInit:      false,
+					EnablePollingJitter:        false,
 				}
 				c.Initialize()
 
@@ -220,8 +245,32 @@ func TestConfig_GetRetrievers(t *testing.T) {
 			t.Parallel()
 
 			c := &semaphore.Config{
-				PollingInterval: tt.fields.PollingInterval,
-				Retriever:       tt.fields.Retriever,
+				PollingInterval:                 tt.fields.PollingInterval,
+				Retriever:                       tt.fields.Retriever,
+				LeveledLogger:                   nil,
+				Name:                            nil,
+				EvaluationContextEnrichment:     nil,
+				Segments:                        nil,
+				SegmentProvider:                 nil,
+				PersistentFlagConfigurationFile: "",
+				FileFormat:                      "",
+				Environment:                     "",
+				Notifiers:                       nil,
+				DataExporters:                   nil,
+				Retrievers:                      nil,
+				DataExporter: semaphore.DataExporter{
+					Exporter:          nil,
+					ExporterEventType: "",
+					FlushInterval:     0,
+					MaxEventInMemory:  0,
+					MaxQueuedEvents:   0,
+				},
+				EventQueueSize:             0,
+				ExporterCleanQueueInterval: 0,
+				StartWithRetrieverError:    false,
+				Offline:                    false,
+				DisableNotifierOnInit:      false,
+				EnablePollingJitter:        false,
 			}
 			got, err := c.GetRetrievers()
 			assert.Equal(t, tt.wantErr, err != nil)
@@ -237,7 +286,32 @@ func TestOfflineConfig(t *testing.T) {
 	t.Parallel()
 
 	c := semaphore.Config{
-		Offline: true,
+		Offline:                         true,
+		Retriever:                       nil,
+		LeveledLogger:                   nil,
+		Name:                            nil,
+		EvaluationContextEnrichment:     nil,
+		Segments:                        nil,
+		SegmentProvider:                 nil,
+		PersistentFlagConfigurationFile: "",
+		FileFormat:                      "",
+		Environment:                     "",
+		Notifiers:                       nil,
+		DataExporters:                   nil,
+		Retrievers:                      nil,
+		DataExporter: semaphore.DataExporter{
+			Exporter:          nil,
+			ExporterEventType: "",
+			FlushInterval:     0,
+			MaxEventInMemory:  0,
+			MaxQueuedEvents:   0,
+		},
+		PollingInterval:            0,
+		EventQueueSize:             0,
+		ExporterCleanQueueInterval: 0,
+		StartWithRetrieverError:    false,
+		DisableNotifierOnInit:      false,
+		EnablePollingJitter:        false,
 	}
 	assert.True(t, c.IsOffline())
 	c.SetOffline(false)
@@ -342,8 +416,26 @@ func TestConfig_GetDataExporters(t *testing.T) {
 			t.Parallel()
 
 			c := &semaphore.Config{
-				DataExporter:  tt.fields.DataExporter,
-				DataExporters: tt.fields.DataExporters,
+				DataExporter:                    tt.fields.DataExporter,
+				DataExporters:                   tt.fields.DataExporters,
+				Retriever:                       nil,
+				LeveledLogger:                   nil,
+				Name:                            nil,
+				EvaluationContextEnrichment:     nil,
+				Segments:                        nil,
+				SegmentProvider:                 nil,
+				PersistentFlagConfigurationFile: "",
+				FileFormat:                      "",
+				Environment:                     "",
+				Notifiers:                       nil,
+				Retrievers:                      nil,
+				PollingInterval:                 0,
+				EventQueueSize:                  0,
+				ExporterCleanQueueInterval:      0,
+				StartWithRetrieverError:         false,
+				Offline:                         false,
+				DisableNotifierOnInit:           false,
+				EnablePollingJitter:             false,
 			}
 			got := c.GetDataExporters()
 			assert.Equal(t, tt.want, got)
@@ -392,8 +484,32 @@ func TestNewWithContext(t *testing.T) {
 			}
 
 			client, err := semaphore.NewWithContext(initCtx, &semaphore.Config{
-				PollingInterval: 10 * time.Second,
-				Retriever:       rec,
+				PollingInterval:                 10 * time.Second,
+				Retriever:                       rec,
+				LeveledLogger:                   nil,
+				Name:                            nil,
+				EvaluationContextEnrichment:     nil,
+				Segments:                        nil,
+				SegmentProvider:                 nil,
+				PersistentFlagConfigurationFile: "",
+				FileFormat:                      "",
+				Environment:                     "",
+				Notifiers:                       nil,
+				DataExporters:                   nil,
+				Retrievers:                      nil,
+				DataExporter: semaphore.DataExporter{
+					Exporter:          nil,
+					ExporterEventType: "",
+					FlushInterval:     0,
+					MaxEventInMemory:  0,
+					MaxQueuedEvents:   0,
+				},
+				EventQueueSize:             0,
+				ExporterCleanQueueInterval: 0,
+				StartWithRetrieverError:    false,
+				Offline:                    false,
+				DisableNotifierOnInit:      false,
+				EnablePollingJitter:        false,
 			})
 			require.NoError(t, err)
 			client.CloseWithContext(closeCtx)
@@ -435,9 +551,32 @@ func TestNew_Logger(t *testing.T) {
 			require.NoError(t, err)
 
 			cfg := &semaphore.Config{
-				Segments:        catalog,
-				PollingInterval: time.Hour,
-				Retriever:       textRetriever{text: undefinedSegmentFlags},
+				Segments:                        catalog,
+				PollingInterval:                 time.Hour,
+				Retriever:                       textRetriever{text: undefinedSegmentFlags},
+				LeveledLogger:                   nil,
+				Name:                            nil,
+				EvaluationContextEnrichment:     nil,
+				SegmentProvider:                 nil,
+				PersistentFlagConfigurationFile: "",
+				FileFormat:                      "",
+				Environment:                     "",
+				Notifiers:                       nil,
+				DataExporters:                   nil,
+				Retrievers:                      nil,
+				DataExporter: semaphore.DataExporter{
+					Exporter:          nil,
+					ExporterEventType: "",
+					FlushInterval:     0,
+					MaxEventInMemory:  0,
+					MaxQueuedEvents:   0,
+				},
+				EventQueueSize:             0,
+				ExporterCleanQueueInterval: 0,
+				StartWithRetrieverError:    false,
+				Offline:                    false,
+				DisableNotifierOnInit:      false,
+				EnablePollingJitter:        false,
 			}
 
 			if !tt.noLogger {

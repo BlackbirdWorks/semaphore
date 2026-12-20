@@ -567,7 +567,7 @@ func (r *Relay) checkServed(ctx context.Context) error {
 // secrets reads the address of the sink from a variable that only the relay sees, not from the process environment.
 func (r *Relay) secrets() bootstrap.LoadOptions {
 	if r.lookupEnv != nil {
-		return bootstrap.LoadOptions{LookupEnv: r.lookupEnv}
+		return bootstrap.LoadOptions{LookupEnv: r.lookupEnv, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false}
 	}
 
 	return bootstrap.LoadOptions{LookupEnv: func(name string) (string, bool) {

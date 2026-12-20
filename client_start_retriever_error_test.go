@@ -46,8 +46,32 @@ func TestNew_StartWithRetrieverErrorOnInitError(t *testing.T) {
 			t.Parallel()
 
 			client, err := semaphore.New(&semaphore.Config{
-				Retriever:               failingInitRetriever{},
-				StartWithRetrieverError: tt.start,
+				Retriever:                       failingInitRetriever{},
+				StartWithRetrieverError:         tt.start,
+				LeveledLogger:                   nil,
+				Name:                            nil,
+				EvaluationContextEnrichment:     nil,
+				Segments:                        nil,
+				SegmentProvider:                 nil,
+				PersistentFlagConfigurationFile: "",
+				FileFormat:                      "",
+				Environment:                     "",
+				Notifiers:                       nil,
+				DataExporters:                   nil,
+				Retrievers:                      nil,
+				DataExporter: semaphore.DataExporter{
+					Exporter:          nil,
+					ExporterEventType: "",
+					FlushInterval:     0,
+					MaxEventInMemory:  0,
+					MaxQueuedEvents:   0,
+				},
+				PollingInterval:            0,
+				EventQueueSize:             0,
+				ExporterCleanQueueInterval: 0,
+				Offline:                    false,
+				DisableNotifierOnInit:      false,
+				EnablePollingJitter:        false,
 			})
 
 			if tt.wantErr {

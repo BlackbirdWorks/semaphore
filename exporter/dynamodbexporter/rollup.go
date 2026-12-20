@@ -76,6 +76,17 @@ func (e *Exporter) startRollUp(ctx context.Context) {
 	cfg := &poller.Config{
 		Interval: RollUpInterval, Spread: rollUpSpread, StartSpread: RollUpInterval, Ticks: e.RollUpTicks,
 		Rand: func() float64 { return float64(e.jitter()) / float64(RollUpInterval) },
+		Wake: nil,
+		Wait: nil,
+		Backoff: poller.Backoff{
+			Rand:   nil,
+			Base:   0,
+			Factor: 0,
+			Max:    0,
+			Floor:  0,
+		},
+		MinWait:   0,
+		Immediate: false,
 	}
 
 	go func() {
