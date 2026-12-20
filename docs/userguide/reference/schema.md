@@ -225,7 +225,7 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `exporters.<name>.maxEventInMemory` | integer |  | `100000` | restart | at least 1 |  |
 | `exporters.<name>.meta` | map of string |  |  | restart |  |  |
 | `exporters.<name>.outputDir` | string | for `file` |  | restart |  | Only for `file`. |
-| `exporters.<name>.overflowPolicy` | string |  | `dropNewest` | restart | one of `dropNewest`, `dropOldest`, `block` | What a full queue of the exporter does: dropNewest drops the new event, dropOldest drops the oldest queued one, block waits up to blockTimeout for room and then drops the new event. An empty value is the default. |
+| `exporters.<name>.overflowPolicy` | string |  | `dropNewest` | restart | one of `dropNewest`, `dropOldest`, `block` | What a full queue of the exporter does: dropNewest drops the new event, dropOldest drops the oldest queued one, block waits up to blockTimeout for room (in the queue and in the event store) and then drops the new event. An empty value is the default. |
 | `exporters.<name>.parquetCompressionCodec` | string |  |  | restart |  | Only for `azureBlobStorage`, `file`, `googleStorage`, `s3`. |
 | `exporters.<name>.path` | string |  |  | restart |  | Only for `azureBlobStorage`, `googleStorage`, `s3`. |
 | `exporters.<name>.projectId` | string | for `bigquery`, `pubsub` |  | restart |  | Only for `bigquery`, `pubsub`. |
