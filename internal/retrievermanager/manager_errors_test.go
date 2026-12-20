@@ -1,6 +1,7 @@
 package retrievermanager_test
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"errors"
@@ -15,6 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/cache"
 	"github.com/blackbirdworks/semaphore/internal/notification"
 	"github.com/blackbirdworks/semaphore/internal/retrievermanager"
+	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/retriever"
@@ -188,6 +190,37 @@ func TestManagerShutdownReportsTheRetrieversThatFail(t *testing.T) {
 	m := newErrorManager(&shutdownFailingRetriever{}, retrievermanager.ManagerConfig{FileFormat: protocol.FormatJSON})
 	require.NoError(t, m.Init(context.Background()))
 	assert.ErrorContains(t, m.Shutdown(context.Background()), "error while shutting down the retrievers")
+}
+
+// secretRetriever holds a credential in a field that a "%v" of the struct would print, and cannot be shut down.
+type secretRetriever struct{ Token string }
+
+func (secretRetriever) Retrieve(context.Context) ([]byte, error) { return []byte(singleFlagBody), nil }
+func (secretRetriever) Init(context.Context, *string) error      { return nil }
+func (secretRetriever) Shutdown(context.Context) error           { return errCannotClose }
+func (secretRetriever) Status() retriever.Status                 { return retriever.RetrieverReady }
+
+// TestManagerShutdownErrorNamesTheTypeNotTheValue: the error of a failed shutdown and the log of the manager never
+// carry the fields of the retriever that failed.
+func TestManagerShutdownErrorNamesTheTypeNotTheValue(t *testing.T) {
+	t.Parallel()
+
+	token := testsecret.Decode("c2hoLW5vdC1hLXJlYWwtdG9rZW4=")
+
+	var logs bytes.Buffer
+
+	logger := slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	cacheManager := cache.New(notification.NewDispatcher([]notifier.Notifier{}), "", logger)
+	manager := retrievermanager.NewManager(retrievermanager.ManagerConfig{FileFormat: protocol.FormatJSON},
+		[]retriever.Retriever{secretRetriever{Token: token}}, cacheManager, logger)
+
+	require.NoError(t, manager.Init(context.Background()))
+
+	err := manager.Shutdown(context.Background())
+
+	require.ErrorContains(t, err, "error while shutting down the retrievers: [retrievermanager_test.secretRetriever]")
+	assert.NotContains(t, err.Error(), token)
+	assert.NotContains(t, logs.String(), token)
 }
 
 func TestManagerInitFailsWhenARetrieverCannotInitialise(t *testing.T) {

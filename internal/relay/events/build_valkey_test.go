@@ -256,7 +256,7 @@ func TestBuilder_ValkeyExporter_OpenHonoursContext(t *testing.T) {
 			return
 		}
 
-		defer conn.Close()
+		defer func() { assert.NoError(t, conn.Close()) }()
 
 		close(accepted)
 

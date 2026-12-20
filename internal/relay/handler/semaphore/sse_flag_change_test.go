@@ -67,7 +67,7 @@ func (m *mockFlagsetManagerSSE) FlagSetName(key string) (string, error) {
 
 func (m *mockFlagsetManagerSSE) IsDefaultFlagSet() bool { return m.isDefault }
 
-//nolint:ireturn // the seam of the HTTP layer: the core adapter and the engine clients of the tests are implementations
+//nolint:ireturn // implements service.FlagSetResolver
 func (*mockFlagsetManagerSSE) FlagSet(_ string) (service.FlagSet, error) {
 	return nil, assert.AnError
 }
@@ -166,7 +166,7 @@ func Test_SSE_FlagChange(t *testing.T) {
 			resp, err := testclient.New(t).Do(req)
 			require.NoError(t, err)
 
-			defer resp.Body.Close()
+			defer func() { assert.NoError(t, resp.Body.Close()) }()
 
 			assert.Equal(t, http.StatusOK, resp.StatusCode)
 			assert.Contains(t, resp.Header.Get(protocol.HeaderContentType), "text/event-stream")
@@ -253,7 +253,7 @@ func Test_SSE_FlagChange_FlagsetScoping(t *testing.T) {
 			resp, err := testclient.New(t).Do(req)
 			require.NoError(t, err)
 
-			defer resp.Body.Close()
+			defer func() { assert.NoError(t, resp.Body.Close()) }()
 
 			assert.Equal(t, http.StatusOK, resp.StatusCode)
 
@@ -367,7 +367,7 @@ func Test_SSE_FlagChange_Errors(t *testing.T) {
 			resp, err := testclient.New(t).Do(req)
 			require.NoError(t, err)
 
-			defer resp.Body.Close()
+			defer func() { assert.NoError(t, resp.Body.Close()) }()
 
 			assert.Equal(t, tt.expectedStatus, resp.StatusCode)
 		})

@@ -74,7 +74,7 @@ func (s *respServer) accept() {
 		}
 
 		s.wg.Go(func() {
-			defer conn.Close()
+			defer func() { _ = conn.Close() }() // Stop may have closed it first
 
 			s.serve(conn)
 		})

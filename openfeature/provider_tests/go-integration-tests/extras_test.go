@@ -64,6 +64,12 @@ func (e extrasEnv) publish(t *testing.T, file, wantString string) {
 	out, err := exec.CommandContext(t.Context(), script, filepath.Join(e.dir, "store"), e.set, flags).CombinedOutput()
 	require.NoError(t, err, string(out))
 
+	// This module does not import the packages of the relay: the probe has a transport of its own, closed with the test.
+	probeTransport := &http.Transport{}
+	t.Cleanup(probeTransport.CloseIdleConnections)
+
+	probeClient := &http.Client{Transport: probeTransport}
+
 	require.Eventually(t, func() bool {
 		req, reqErr := http.NewRequestWithContext(t.Context(), http.MethodPost,
 			e.url+"/ofrep/v1/evaluate/flags/extras_string", strings.NewReader(`{"context":{"targetingKey":"probe"}}`))
@@ -74,8 +80,7 @@ func (e extrasEnv) publish(t *testing.T, file, wantString string) {
 		req.Header.Set("X-Api-Key", extrasAccess(e.set))
 		req.Header.Set("Content-Type", "application/json")
 
-		// The request goes to a local server on loopback, so the timeouts of pkgs/httpclient add nothing.
-		resp, doErr := http.DefaultClient.Do(req) //nolint:forbidigo // reason in the comment above
+		resp, doErr := probeClient.Do(req)
 		if doErr != nil {
 			return false
 		}

@@ -49,7 +49,7 @@ func command(t *testing.T, stub *dialtest.Stub, raw string) string {
 	conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", stub.Address())
 	require.NoError(t, err)
 
-	defer conn.Close()
+	defer func() { assert.NoError(t, conn.Close()) }()
 
 	_, err = conn.Write([]byte(raw))
 	require.NoError(t, err)
@@ -126,7 +126,7 @@ func TestStub_endlessLine(t *testing.T) {
 	conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", stub.Address())
 	require.NoError(t, err)
 
-	defer conn.Close()
+	defer func() { assert.NoError(t, conn.Close()) }()
 
 	chunk := []byte(strings.Repeat("a", 1<<20))
 

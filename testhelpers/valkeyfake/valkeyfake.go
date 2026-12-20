@@ -300,7 +300,7 @@ func (s *Store) openConns() (int, <-chan struct{}) {
 
 func (s *Store) serve(conn net.Conn) {
 	defer s.track(conn, false)
-	defer conn.Close()
+	defer func() { _ = conn.Close() }() // Stop may have closed it first, a stub has no one to tell
 
 	reader := bufio.NewReader(conn)
 	block := &transaction{}

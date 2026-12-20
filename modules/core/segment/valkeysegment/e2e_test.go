@@ -33,6 +33,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/snapshot"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
+	"github.com/blackbirdworks/semaphore/pkgs/poller"
 )
 
 const (
@@ -100,7 +101,7 @@ func plainDial(ctx context.Context, addr string, dialer *net.Dialer) (net.Conn, 
 
 // seed returns a client for loading the data of a test, closed at the end of it.
 //
-//nolint:ireturn // the valkey-go client is an interface
+//nolint:ireturn // valkey.NewClient returns the valkey.Client interface
 func seed(tb testing.TB, opt *valkey.ClientOption) valkey.Client {
 	tb.Helper()
 
@@ -1105,14 +1106,13 @@ func goroutinesBack(t *testing.T, baseline int) {
 	deadline := time.NewTimer(30 * time.Second)
 	defer deadline.Stop()
 
-	// E2e test checks the goroutine count every 100ms until a deadline; it polls no flag source, so pkgs/poller.Run
-	// (jitter, backoff) is not wanted.
-	tick := time.NewTicker(100 * time.Millisecond) //nolint:forbidigo // reason in the comment above
-	defer tick.Stop()
+	// E2e test checks the goroutine count every 100ms until a deadline.
+	ticks, stopTicks := poller.NewTicker(100 * time.Millisecond)
+	defer stopTicks()
 
 	for runtime.NumGoroutine() > baseline {
 		select {
-		case <-tick.C:
+		case <-ticks:
 		case <-deadline.C:
 			const goroutineDumpMode = 2
 

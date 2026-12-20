@@ -97,7 +97,7 @@ func TestSSEService_BroadcastAndReceive(t *testing.T) {
 			resp, err := testclient.New(t).Do(req)
 			require.NoError(t, err)
 
-			defer resp.Body.Close()
+			defer func() { assert.NoError(t, resp.Body.Close()) }()
 
 			assert.Equal(t, http.StatusOK, resp.StatusCode)
 
@@ -321,7 +321,7 @@ func TestSSEService_Comments(t *testing.T) {
 			resp, err := testclient.New(t).Do(req)
 			require.NoError(t, err)
 
-			defer resp.Body.Close()
+			defer func() { assert.NoError(t, resp.Body.Close()) }()
 
 			require.Equal(t, tt.wantStatus, resp.StatusCode)
 
@@ -472,7 +472,7 @@ func TestSSEService_BroadcastConfigChange(t *testing.T) {
 			resp, err := testclient.New(t).Do(req)
 			require.NoError(t, err)
 
-			defer resp.Body.Close()
+			defer func() { assert.NoError(t, resp.Body.Close()) }()
 
 			<-subscribed
 

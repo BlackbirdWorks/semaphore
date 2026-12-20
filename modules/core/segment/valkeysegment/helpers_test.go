@@ -389,7 +389,7 @@ func command(reader *bufio.Reader) ([]string, error) {
 
 func (s *stubServer) serve(conn net.Conn) {
 	defer s.wg.Done()
-	defer conn.Close()
+	defer func() { _ = conn.Close() }() // the stub may have closed it first, there is no test to tell
 
 	reader, writer := bufio.NewReader(conn), bufio.NewWriter(conn)
 	block := &txState{}

@@ -18,7 +18,7 @@ import (
 // with the providers and the propagator of the relay: every request has a client span (name, kind and attributes are
 // what otelhttp emits, following the HTTP semantic conventions) and carries the trace context and the baggage of its
 // context as headers. The client metrics of otelhttp go to the meter provider when there is one, with the defaults of
-// the library. When tracing is off it returns base itself. A nil base means [http.DefaultTransport].
+// the library. When tracing is off it returns base itself. A nil base means [httpclient.NewTransport].
 //
 // The instrumentation never sees a secret of the URL: it records the URL of the request as the span attribute
 // url.full, query included, and the text of a transport error in the status of the span, and a signed URL (S3
@@ -39,9 +39,8 @@ func (p Providers) Transport(base http.RoundTripper, opts ...TransportOption) ht
 	}
 
 	if base == nil {
-		// A caller that passes no base gets the stock transport, which this wrapper only wraps and never mutates;
-		// pkgs/httpclient builds clients, not a bare transport.
-		base = http.DefaultTransport //nolint:forbidigo // reason in the comment above
+		// A caller that passes no base gets a transport of its own with the settings of the stock one.
+		base = httpclient.NewTransport()
 	}
 
 	var cfg transportConfig

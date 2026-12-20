@@ -424,7 +424,7 @@ type fakeCluster struct {
 	primaryCalls atomic.Int64
 }
 
-func (c *fakeCluster) Pipeline() redis.Pipeliner { //nolint:ireturn // the Client interface returns it
+func (c *fakeCluster) Pipeline() redis.Pipeliner { //nolint:ireturn // implements redissegment.Client
 	c.routed.Add(1)
 
 	return c.store.Pipeline()

@@ -49,13 +49,13 @@ func TestStore_ScanPageCost(t *testing.T) {
 			require.NoError(t, err)
 
 			seed := seeder{tb: t, client: server.client, keys: keys}
-			stale := day(nowDay-1, 1)
+			stale := yesterday(1)
 
 			for i := range ties {
 				seed.Add(usage.Flag{FlagSet: "s", Key: fmt.Sprintf("t%04d", i)}, stale, 1)
 			}
 
-			before := day(nowDay-1, 12)
+			before := yesterday(12)
 			page := usage.Page{Limit: limit}
 			seen := 0
 
