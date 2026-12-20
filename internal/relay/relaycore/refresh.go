@@ -39,7 +39,7 @@ type RefreshResult struct {
 // generation the pass left: what the relay serves is known when it returns. Calls that arrive together share one pass,
 // and ctx bounds both waits.
 func (c *Core) Refresh(ctx context.Context) (RefreshResult, error) {
-	return c.refreshPlaces(ctx, nil)
+	return c.refreshPlaces(ctx, nil, false)
 }
 
 // RefreshFlagSet is [Core.Refresh] for one flag set ([flagruntime.PublicName] for the one that serves without a key):
@@ -56,10 +56,12 @@ func (c *Core) RefreshFlagSet(ctx context.Context, flagSet string) (RefreshResul
 		}
 	}
 
-	return c.refreshPlaces(ctx, files)
+	return c.refreshPlaces(ctx, files, true)
 }
 
-func (c *Core) refreshPlaces(ctx context.Context, files []flagsource.Ref) (RefreshResult, error) {
+// refreshPlaces looks at the places that hold the files, or at every place; a scoped look keeps the interval of each
+// place (see [polling.Source.RefreshFiles]), the look of [Core.Refresh] does not.
+func (c *Core) refreshPlaces(ctx context.Context, files []flagsource.Ref, scoped bool) (RefreshResult, error) {
 	c.mu.Lock()
 	running := c.phase == phaseRunning
 	c.mu.Unlock()
@@ -73,7 +75,13 @@ func (c *Core) refreshPlaces(ctx context.Context, files []flagsource.Ref) (Refre
 
 	before := c.data.Status().Generation
 
-	passErr := c.poll.RefreshFiles(ctx, files)
+	var passErr error
+	if scoped {
+		passErr = c.poll.RefreshFiles(ctx, files)
+	} else {
+		passErr = c.poll.Refresh(ctx)
+	}
+
 	if passErr != nil && ctx.Err() != nil {
 		return RefreshResult{}, fmt.Errorf("refresh: %w", passErr)
 	}

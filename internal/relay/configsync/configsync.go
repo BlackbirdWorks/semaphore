@@ -99,7 +99,9 @@ func (t Target) Behind(set service.ConfigVersioned) bool {
 // that started after it arrived (or when its wait ends), so it never takes the state it found as the answer to a
 // notification. The checks of one flag set are at least [MinInterval] apart: a request that finds no slot free waits
 // for the next one, and the requests of that flag set that arrive before that check starts share it. Each flag set
-// has its slot: a check of one flag set neither delays nor replaces the check of another.
+// has its slot: a check of one flag set neither delays nor replaces the check of another. The slot of a flag set that
+// is idle is dropped. The refresher bounds the checks of each place the same way (see [service.Refresher]): flag
+// sets that share a place share its checks.
 //
 // The checks run in the goroutines of [Gate.Run], which the server starts with its own run context: a check never
 // runs on the context of a request, so nothing of the request (its values, its logger, its cancellation) is reachable
@@ -394,6 +396,17 @@ func (g *Gate) queued(flagSet string) *round {
 	return nil
 }
 
+// forgetIdle drops the slots that hold nothing: no check waits for them and their interval is over, so a flag set that
+// asks again finds the same state as a new one. A flag set that was renamed or removed by a reload leaves no slot
+// behind, and the map is as large as the flag sets that asked within one interval. The caller holds the lock.
+func (g *Gate) forgetIdle(now time.Time) {
+	for name, one := range g.slots {
+		if one.next == nil && (!one.started || !one.last.Add(g.interval).After(now)) && g.queued(name) == nil {
+			delete(g.slots, name)
+		}
+	}
+}
+
 // join returns the check the request waits for, and how long until its slot. A check that has not started yet is
 // shared: it starts after every request that joins it arrived.
 func (g *Gate) join(flagSet string) (*round, time.Duration) {
@@ -401,6 +414,8 @@ func (g *Gate) join(flagSet string) (*round, time.Duration) {
 	defer g.mu.Unlock()
 
 	now := g.now()
+
+	g.forgetIdle(now)
 
 	if g.state == stateIdle {
 		// Coalesce concurrent callers arriving before Run starts onto the single queued check of the flag set.

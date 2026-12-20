@@ -18,6 +18,7 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jitter"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
+	"github.com/blackbirdworks/semaphore/pkgs/poller"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
@@ -211,14 +212,18 @@ func (s *Source) NudgeConnection(connection string) bool {
 // lanes of Run, as it always did. It waits for the sources that exist when it is called: the lanes are made by
 // [Source.Run] only, so a source that [Source.SetSources] just added is read by the next pass ([Source.Nudge]), and a
 // Refresh at once may return before it.
-func (s *Source) Refresh(ctx context.Context) error { return s.refreshPlaces(ctx, nil) }
+func (s *Source) Refresh(ctx context.Context) error { return s.refreshPlaces(ctx, nil, false) }
 
 // RefreshFiles is [Source.Refresh] for the places that hold the flag set files: it runs a pass of the places that
 // contain one of the files, and no other. A place that is shared by several of the files has one pass. Where no place
 // contains any of the files (a flag set that no running place lists), or none is given, it is a [Source.Refresh] of
 // every place.
+//
+// A place is asked for a pass at most once per [Config.RefreshInterval], however many calls and flag sets share it: a
+// call that finds the interval of a place running waits for its end and shares the pass that then starts with the
+// calls that waited for it. Like [Source.Refresh], the pass that answers a call started after the call arrived.
 func (s *Source) RefreshFiles(ctx context.Context, files []flagsource.Ref) error {
-	return s.refreshPlaces(ctx, files)
+	return s.refreshPlaces(ctx, files, s.cfg.RefreshInterval > 0)
 }
 
 // holding are the lanes that contain one of the files, in the order of lanes; all of them when none does.
@@ -538,17 +543,99 @@ func (s *Source) Poll(ctx context.Context, out chan<- flagsource.Event) error {
 	return s.whole.runPass(ctx, &direct{out: out})
 }
 
-func (s *Source) refreshPlaces(ctx context.Context, files []flagsource.Ref) error {
-	// the call is made under the lock that a pass takes when it starts: the pass that starts after it is the one that
-	// answers it, and the one that started before it is not mistaken for it
+// waitSlot waits until the time at, which is not later than the interval of a place away.
+func (s *Source) waitSlot(ctx context.Context, at time.Time) error {
+	delay := at.Sub(s.now())
+	if delay <= 0 {
+		return nil
+	}
+
+	// not the scheduler of the passes: that one is the seam of the loops, and the interval of a place is not a poll
+	err := poller.Wait(ctx, delay, nil)
+	if err != nil {
+		return fmt.Errorf("polling: refresh: %w", err)
+	}
+
+	return nil
+}
+
+// askFree asks the places that have no interval running at once, in the step that reads their interval, so that two
+// callers that arrive together cannot both find a place free. It returns, for each of the other places, the time that
+// its interval ends, and the zero time for the places that it asked.
+func (s *Source) askFree(ctx context.Context, targets []*lane, need []uint64) []time.Time {
 	s.mu.Lock()
-	targets := holding(s.targets(), files)
-	need := make([]uint64, len(targets))
+	defer s.mu.Unlock()
+
+	now := s.now()
+	slots := make([]time.Time, len(targets))
 
 	for i, one := range targets {
-		need[i] = one.started + 1
+		if next := one.askedAt.Add(s.cfg.RefreshInterval); next.After(now) {
+			slots[i] = next
 
-		one.wakeFor(ctx)
+			continue
+		}
+
+		need[i] = s.askPlace(ctx, one, now)
+	}
+
+	return slots
+}
+
+// askPlace wakes the lane for the call that waited for the slot, unless a call that waited for the same slot did, and
+// returns the number of the pass that answers the call. The caller holds the lock.
+func (s *Source) askPlace(ctx context.Context, one *lane, slot time.Time) uint64 {
+	if !one.askedAt.Before(slot) {
+		return one.askedNeed
+	}
+
+	one.askedAt, one.askedNeed = s.now(), one.started+1
+
+	one.wakeFor(ctx)
+
+	return one.askedNeed
+}
+
+func (s *Source) refreshPlaces(ctx context.Context, files []flagsource.Ref, throttled bool) error {
+	s.mu.Lock()
+	targets := holding(s.targets(), files)
+	s.mu.Unlock()
+
+	need := make([]uint64, len(targets))
+
+	if throttled {
+		slots := s.askFree(ctx, targets, need)
+		// a place is asked when its own slot comes: the one that is free is not held back by a place that is not
+		order := make([]int, 0, len(targets))
+		for i := range targets {
+			if !slots[i].IsZero() {
+				order = append(order, i)
+			}
+		}
+
+		slices.SortStableFunc(order, func(a, b int) int { return slots[a].Compare(slots[b]) })
+
+		for _, i := range order {
+			if err := s.waitSlot(ctx, slots[i]); err != nil {
+				return err
+			}
+
+			s.mu.Lock()
+			need[i] = s.askPlace(ctx, targets[i], slots[i])
+			s.mu.Unlock()
+		}
+	}
+
+	s.mu.Lock()
+
+	if !throttled {
+		// the call is made under the lock that a pass takes when it starts: the pass that starts after it is the one
+		// that answers it, and the one that started before it is not mistaken for it
+		for i, one := range targets {
+			need[i] = one.started + 1
+
+			one.wakeFor(ctx)
+		}
 	}
 
 	ready := s.lanesUp

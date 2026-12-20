@@ -1,6 +1,8 @@
 package relaycore_test
 
 import (
+	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -9,58 +11,76 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// RefreshFlagSet looks at the places of one flag set only, not at the places of the other flag sets.
+// RefreshFlagSet looks at the places of one flag set only, not at the places of the other flag sets: a flag set that is
+// public (no key) is looked for in the places of the public flag sets, a keyed one in its own place.
 func TestCore_RefreshFlagSet(t *testing.T) {
 	t.Parallel()
 
-	synctest.Test(t, func(t *testing.T) {
-		dir := t.TempDir()
-		put := filePut(t, dir)
-		conns := "version: 2\nconnections:\n  src: {type: file, path: " + dir + "}\n"
-		list := []string{"one/", "two/"}
-		entries := make([]string, 0, len(list))
+	tests := []struct {
+		name    string
+		flagSet string
+		// wantPlaces are the places that the call looked at.
+		wantPlaces []string
+	}{
+		{name: "a keyless flag set", flagSet: "pub-a", wantPlaces: []string{"src/one/"}},
+		{name: "another keyless flag set", flagSet: "pub-b", wantPlaces: []string{"src/two/"}},
+		{name: "a keyed flag set", flagSet: "keyed-c", wantPlaces: []string{"src/three/"}},
+		{name: "the public flag set", flagSet: "@public", wantPlaces: []string{"src/one/", "src/two/"}},
+	}
 
-		for _, prefix := range list {
-			entries = append(entries, "    - {connection: src, prefix: "+prefix+"}\n")
-		}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 
-		put("flags/a.yaml", flagsYAML(1))
-		put("flags/b.yaml", flagsYAML(2))
-		put("one/one.yaml", []byte(setFileOne))
-		put("two/two.yaml", []byte("apiKeys: [key-two]\nflags:\n  - {key: flags/b.yaml}\n"))
+			synctest.Test(t, func(t *testing.T) {
+				dir := t.TempDir()
+				put := filePut(t, dir)
+				conns := "version: 2\nconnections:\n  src: {type: file, path: " + dir + "}\n"
+				entries := make([]string, 0, 3)
 
-		harness := startFlags(t, conns+quietTail(strings.Join(entries, ""), ""), secretOptions(nil),
-			&flagStore{bubble: true})
-		harness.awaitGeneration(t, 1)
-
-		status := harness.core.Holder().Load().Status
-		require.Len(t, status.FlagSets, 2, "two flag sets from two places")
-
-		attempts := func() map[string]uint64 {
-			out := map[string]uint64{}
-			for _, one := range harness.core.Status().FlagSources.Source.Sources {
-				out[one.Source] = one.Attempts
-			}
-
-			return out
-		}
-
-		for name := range status.FlagSets {
-			before := attempts()
-
-			_, err := harness.core.RefreshFlagSet(t.Context(), name)
-			require.NoError(t, err)
-
-			after := attempts()
-			moved := 0
-
-			for place, count := range after {
-				if count > before[place] {
-					moved++
+				for _, prefix := range []string{"one/", "two/", "three/"} {
+					entries = append(entries, "    - {connection: src, prefix: "+prefix+"}\n")
 				}
-			}
 
-			assert.Equal(t, 1, moved, "the request for %s asked one place, not both", name)
-		}
-	})
+				for _, one := range []struct{ prefix, name, keys string }{
+					{"one", "pub-a", ""}, {"two", "pub-b", ""}, {"three", "keyed-c", "apiKeys: [key-c]\n"},
+				} {
+					flags := fmt.Sprintf("flags/%s.yaml", one.name)
+					put(flags, []byte(strings.Replace(string(flagsYAML(1)), flagName, one.name, 1)))
+					put(one.prefix+"/"+one.name+".yaml", []byte("name: "+one.name+"\n"+one.keys+"flags:\n  - {key: "+flags+"}\n"))
+				}
+
+				harness := startFlags(t, conns+quietTail(strings.Join(entries, ""), ""), secretOptions(nil),
+					&flagStore{bubble: true})
+				harness.awaitGeneration(t, 1)
+
+				require.Len(t, harness.core.Holder().Load().Status.FlagSets, 3)
+
+				attempts := func() map[string]uint64 {
+					out := map[string]uint64{}
+					for _, one := range harness.core.Status().FlagSources.Source.Sources {
+						out[one.Source] = one.Attempts
+					}
+
+					return out
+				}
+
+				before := attempts()
+
+				_, err := harness.core.RefreshFlagSet(t.Context(), tt.flagSet)
+				require.NoError(t, err)
+
+				var moved []string
+
+				for place, count := range attempts() {
+					if count > before[place] {
+						moved = append(moved, place)
+					}
+				}
+
+				slices.Sort(moved)
+				assert.Equal(t, tt.wantPlaces, moved)
+			})
+		})
+	}
 }

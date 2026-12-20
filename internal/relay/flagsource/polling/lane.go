@@ -115,6 +115,10 @@ type lane struct {
 	roundNo uint64
 	started uint64
 	ended   uint64
+	// askedAt is when a call of [Source.RefreshFiles] last asked this lane for a pass, and askedNeed the number of the
+	// pass that answers it; both under the lock of the source.
+	askedAt   time.Time
+	askedNeed uint64
 	// slowRunning counts the slow reads that still run.
 	slowRunning int
 	// delivering is the number of the last pass that began to deliver what it read: it ends with the consumer or the

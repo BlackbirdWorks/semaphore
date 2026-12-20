@@ -2,13 +2,14 @@ package configsync_test
 
 import (
 	"context"
+	"slices"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/internal/relay/configsync"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 )
 
@@ -68,92 +69,151 @@ func (s *scopedRefresher) count(flagSet string) int {
 	return s.asked[flagSet]
 }
 
-// Each flag set has its own slot: a check of one flag set does not delay the check of another, and the next check of
-// the first still waits for its interval.
-func TestGate_CheckNow_EachFlagSetHasItsOwnSlot(t *testing.T) {
-	t.Parallel()
-
-	var clk manualClock
-
-	slots := newTimers()
-	gate := newGate(t, &clk, slots)
-	refresher := newScopedRefresher()
-
-	assert.True(t, gate.CheckNow(t.Context(), refresher, "a"))
-	assert.True(t, gate.CheckNow(t.Context(), refresher, "b"))
-	assert.True(t, gate.CheckNow(t.Context(), refresher, "@public"))
-	assert.Empty(t, slots.armed, "no flag set waited for another one")
-	assert.Equal(t, 1, refresher.count("a"))
-	assert.Equal(t, 1, refresher.count("b"))
-	assert.Equal(t, 1, refresher.count("@public"))
-
-	// the second check of a flag set waits for its own interval
-	done := make(chan bool, 1)
-
-	go func() { done <- gate.CheckNow(t.Context(), refresher, "a") }()
-
-	assert.Equal(t, time.Second, <-slots.armed)
-	slots.fire()
-	assert.True(t, <-done)
-	assert.Equal(t, 2, refresher.count("a"))
-	assert.Equal(t, 1, refresher.count("b"))
+// gateOutcome is what a script of calls saw.
+type gateOutcome struct {
+	asked map[string]int
+	// results are the answers of CheckNow, in the order the script gives them.
+	results []bool
+	// waits are the slot timers that the gate armed.
+	waits []time.Duration
 }
 
-// Many requests of one flag set cause one check of it in the interval, and none of another flag set.
-func TestGate_CheckNow_ManyRequestsOfOneFlagSetShareOneCheck(t *testing.T) {
-	t.Parallel()
-
-	var clk manualClock
-
-	slots := newTimers()
-	gate := newGate(t, &clk, slots)
-	refresher := newScopedRefresher()
-
-	require.True(t, gate.CheckNow(t.Context(), refresher, "a"))
-
-	results := make(chan bool, concurrentCallers)
-
-	var callers sync.WaitGroup
-
-	for range concurrentCallers {
-		callers.Go(func() { results <- gate.CheckNow(t.Context(), refresher, "a") })
+func (o *gateOutcome) timers(slots *timers) {
+	for {
+		select {
+		case d := <-slots.armed:
+			o.waits = append(o.waits, d)
+		default:
+			return
+		}
 	}
-
-	// every request waits for the one slot: a timer each
-	for range concurrentCallers {
-		assert.Equal(t, time.Second, <-slots.armed)
-	}
-
-	slots.fire()
-	callers.Wait()
-	close(results)
-
-	for ok := range results {
-		assert.True(t, ok)
-	}
-
-	assert.Equal(t, 2, refresher.count("a"), "the first check and one more for all the requests")
-	assert.Equal(t, 0, refresher.count("b"))
 }
 
-// A flag set whose sources fail or hang neither delays nor fails the request of another flag set.
-func TestGate_CheckNow_AFailingFlagSetDoesNotHoldAnother(t *testing.T) {
+// CheckNow gives each flag set its own slot: a check of one flag set does not delay the check of another, the next
+// check of the first waits for its interval, and many requests of one flag set share one check. Every row has its own
+// gate, clock and timers, so the rows run in parallel.
+func TestGate_CheckNow_FlagSets(t *testing.T) {
 	t.Parallel()
 
-	var clk manualClock
+	tests := []struct {
+		name   string
+		script func(t *testing.T, gate *configsync.Gate, refresher *scopedRefresher, slots *timers) gateOutcome
+		want   gateOutcome
+	}{
+		{
+			name: "each flag set has its own slot",
+			script: func(t *testing.T, gate *configsync.Gate, refresher *scopedRefresher, slots *timers) gateOutcome {
+				var out gateOutcome
 
-	gate := newGate(t, &clk, newTimers())
-	refresher := newScopedRefresher()
-	refresher.fail["a"] = true
-	refresher.hold["a"] = make(chan struct{})
+				for _, name := range []string{"a", "b", "@public"} {
+					out.results = append(out.results, gate.CheckNow(t.Context(), refresher, name))
+				}
 
-	failed := make(chan bool, 1)
+				out.timers(slots)
 
-	go func() { failed <- gate.CheckNow(t.Context(), refresher, "a") }()
+				return out
+			},
+			want: gateOutcome{asked: map[string]int{"a": 1, "b": 1, "@public": 1}, results: []bool{true, true, true}},
+		},
+		{
+			name: "the second check of a flag set waits for its own interval",
+			script: func(t *testing.T, gate *configsync.Gate, refresher *scopedRefresher, slots *timers) gateOutcome {
+				var out gateOutcome
 
-	assert.Equal(t, "a", <-refresher.entered, "the check of a is in flight")
-	assert.True(t, gate.CheckNow(t.Context(), refresher, "b"), "b is answered while a hangs")
+				out.results = append(out.results, gate.CheckNow(t.Context(), refresher, "a"))
 
-	close(refresher.release)
-	assert.False(t, <-failed, "a failed check is reported to its own request")
+				done := make(chan bool, 1)
+
+				go func() { done <- gate.CheckNow(t.Context(), refresher, "a") }()
+
+				out.waits = append(out.waits, <-slots.armed)
+				slots.fire()
+				out.results = append(out.results, <-done)
+
+				return out
+			},
+			want: gateOutcome{asked: map[string]int{"a": 2}, results: []bool{true, true}, waits: []time.Duration{time.Second}},
+		},
+		{
+			name: "many requests of one flag set share one check",
+			script: func(t *testing.T, gate *configsync.Gate, refresher *scopedRefresher, slots *timers) gateOutcome {
+				var out gateOutcome
+
+				out.results = append(out.results, gate.CheckNow(t.Context(), refresher, "a"))
+
+				results := make(chan bool, concurrentCallers)
+
+				var callers sync.WaitGroup
+
+				for range concurrentCallers {
+					callers.Go(func() { results <- gate.CheckNow(t.Context(), refresher, "a") })
+				}
+
+				// every request waits for the one slot: a timer each
+				for range concurrentCallers {
+					out.waits = append(out.waits, <-slots.armed)
+				}
+
+				slots.fire()
+				callers.Wait()
+				close(results)
+
+				for ok := range results {
+					out.results = append(out.results, ok)
+				}
+
+				return out
+			},
+			want: gateOutcome{
+				asked:   map[string]int{"a": 2},
+				results: slices.Repeat([]bool{true}, concurrentCallers+1),
+				waits:   slices.Repeat([]time.Duration{time.Second}, concurrentCallers),
+			},
+		},
+		{
+			name: "a failing flag set does not hold another",
+			script: func(t *testing.T, gate *configsync.Gate, refresher *scopedRefresher, _ *timers) gateOutcome {
+				var out gateOutcome
+
+				refresher.fail["a"] = true
+				refresher.hold["a"] = make(chan struct{})
+
+				failed := make(chan bool, 1)
+
+				go func() { failed <- gate.CheckNow(t.Context(), refresher, "a") }()
+
+				assert.Equal(t, "a", <-refresher.entered, "the check of a is in flight")
+
+				out.results = append(out.results, gate.CheckNow(t.Context(), refresher, "b"))
+
+				close(refresher.release)
+
+				out.results = append(out.results, <-failed)
+
+				return out
+			},
+			want: gateOutcome{asked: map[string]int{"a": 1, "b": 1}, results: []bool{true, false}},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			var clk manualClock
+
+			slots := newTimers()
+			gate := newGate(t, &clk, slots)
+			refresher := newScopedRefresher()
+
+			got := tt.script(t, gate, refresher, slots)
+			got.asked = map[string]int{}
+
+			for name := range tt.want.asked {
+				got.asked[name] = refresher.count(name)
+			}
+
+			assert.Equal(t, tt.want, got)
+		})
+	}
 }

@@ -300,7 +300,9 @@ const (
 type Refresher interface {
 	// Refresh polls now and returns what the poll found.
 	Refresh(ctx context.Context) (RefreshOutcome, error)
-	// RefreshFlagSet polls the sources of one flag set now ("" is the one that serves without a key), and no other.
+	// RefreshFlagSet polls the sources of one flag set now ("" is the one that serves without a key), and no other. A
+	// place is polled at most once per server.configSync.minInterval, however many flag sets share it: a call that finds
+	// the interval of a place running waits for its end.
 	RefreshFlagSet(ctx context.Context, flagSet string) (RefreshOutcome, error)
 }
 
