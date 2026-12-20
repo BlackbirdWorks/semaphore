@@ -231,6 +231,14 @@ linters:
         - pattern: '^http\.(DefaultClient|DefaultTransport|Get|Post|Head|PostForm)$'
           pkg: '^net/http$'
           msg: build a client with pkgs/httpclient, the net/http defaults have no timeouts
+        # These calls read an error with == or a type assertion and so do not see a wrapped error: use errors.Is and
+        # errors.As, the valkey replies go through pkgs/valkeyerr.
+        - pattern: '^os\.(IsNotExist|IsExist|IsPermission|IsTimeout)$'
+          pkg: '^os$'
+          msg: os.Is* does not unwrap an error, use errors.Is with the fs.Err* value (fs.ErrNotExist, fs.ErrExist, fs.ErrPermission, os.ErrDeadlineExceeded)
+        - pattern: '^valkey\.(IsValkeyNil|IsValkeyErr|IsValkeyBusyGroup)$'
+          pkg: '^github\.com/valkey-io/valkey-go$'
+          msg: valkey.IsValkey* does not unwrap an error, use pkgs/valkeyerr (IsNil, Reply)
         - pattern: '^sync\.Pool$'
           pkg: '^sync$'
           msg: allocate, a pool is only for an object that nothing can hold after it is given back (pkgs/slogkit)
@@ -1065,6 +1073,8 @@ linters:
             - "!${base-path}/internal/jsoncompat/**"
             - "!${base-path}/sdk/v1/segments/segmentstest/**"
             - "!${base-path}/sdk/v1/usage/usagetest/**"
+            - "!${base-path}/internal/relay/testhelpers/**"
+            - "!${base-path}/openfeature/provider_tests/ofrep-conformance/**"
           deny:
             - pkg: github.com/blackbirdworks/semaphore/testhelpers$
             - pkg: github.com/blackbirdworks/semaphore/testhelpers/
@@ -1094,6 +1104,10 @@ linters:
             - pkg: github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest/
             - pkg: github.com/blackbirdworks/semaphore/sdk/v1/usage/usagetest$
             - pkg: github.com/blackbirdworks/semaphore/sdk/v1/usage/usagetest/
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/testhelpers$
+            - pkg: github.com/blackbirdworks/semaphore/internal/relay/testhelpers/
+            - pkg: github.com/blackbirdworks/semaphore/openfeature/provider_tests/ofrep-conformance$
+            - pkg: github.com/blackbirdworks/semaphore/openfeature/provider_tests/ofrep-conformance/
         "exporter names no flag source":
           # An exporter writes events; it never reads a flag set source. Closed: every package below flagsource.
           files:
@@ -1453,6 +1467,9 @@ linters:
   exclusions:
     # Log a warning if an exclusion rule is unused.
     warn-unused: true
+    # testhelpers/apisurface/testdata/sample is a fixture written to be odd (the apisurface tests read it): the Go tool leaves
+    # every testdata directory out of ./..., so no lint run sees it, and it stays that way. Hand-written Go code that tests
+    # import does not live under testdata (see internal/relay/testhelpers/relaymock).
     # Generated files ("Code generated ... DO NOT EDIT") are skipped by default (generated: lax).
     # antlr-generated files in rules/parser carry a "Code generated" header and are
     # skipped by the default generated: lax; hand-written files there are linted.
