@@ -90,6 +90,12 @@ func (h *CollectEvalData) Handle(ctx context.Context, input *CollectEvalDataInpu
 				http.StatusRequestEntityTooLarge, "collectEvalData: "+tooMany.Error()))
 		}
 
+		// The text of the answer is the one of the decoder: the library words an error of its own types as it is, and
+		// puts the Go type and the path before the others, so the decode error gives its cause back.
+		if failure, ok := errors.AsType[*decodeError](bindErr); ok {
+			bindErr = helper.WrapHTTPError(http.StatusBadRequest, failure.cause)
+		}
+
 		return nil, fmt.Errorf("binding the evaluation data: %w", helper.WrapHTTPErrorMessage(
 			http.StatusBadRequest, "collectEvalData: invalid input data", bindErr))
 	}
