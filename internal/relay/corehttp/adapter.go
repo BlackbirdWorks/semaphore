@@ -432,7 +432,7 @@ func (v *view) CountEvaluation(flagKey string) bool { return v.series.Load().Cou
 func (v *view) CountBulk(flagKey string) bool { return v.series.Load().CountBulk(flagKey) }
 
 // CountUsage implements [service.UsageCounter].
-func (v *view) CountUsage(flagKey string) bool { return v.usage.Load().Count(flagKey) }
+func (v *view) CountUsage(flagKey string) { v.usage.Load().Count(flagKey) }
 
 // CountUsageList implements [service.UsageCounter].
 func (v *view) CountUsageList(flagKeys []string) { v.usage.Load().CountList(flagKeys) }

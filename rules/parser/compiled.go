@@ -105,7 +105,7 @@ func newCompareNode(kind nodeKind, path []string) *compareNode {
 }
 
 // evalState mirrors the mutable state the visitor keeps while walking a
-// rule, including its quirks (stale leftOp/rightOp, the attribute stack).
+// rule, including the attribute stack.
 type evalState struct {
 	leftOp  Operand
 	rightOp Operand
@@ -117,22 +117,9 @@ type evalState struct {
 	reached bool
 }
 
-// pendingKey is put into leftOp by a key comparison that did not box the key (see evalKey): it says that the left
-// operand is the targeting key of src, which is boxed when something reads leftOp (see materialize). The marker is
-// checked only where a term leaves leftOp as it was, so the paths that assign leftOp have no extra work.
-type pendingKey struct{}
-
-// materialize puts the key into leftOp, when an evaluation left it unboxed: the quirk of a stale left operand that a
-// later term reads is kept as it was.
-//
-// It stays out of line on purpose: inlined into resolve, the Process rows of the parser benchmarks were slower
-// (geomean +5.2%, ProcessParallel +20%, ComplexProcess/miss +13%, 6 alternating rounds, PGO off).
-//
-//go:noinline
-func (st *evalState) materialize() {
-	st.leftOp = st.src.Attribute("key")
-}
-
+// resolve reads the attribute at path into leftOp. A path whose parent, at any depth, is absent resolves as an absent
+// attribute, exactly as a missing top-level attribute does: leftOp is nil and the attribute stack is empty, so nothing
+// of an earlier term is read. A parent that is present but not a map is an error, see assertMap.
 func (st *evalState) resolve(path []string) {
 	last := len(path) - 1
 	for _, name := range path[:last] {
@@ -144,11 +131,9 @@ func (st *evalState) resolve(path []string) {
 
 		item := st.stack.Top()
 		if item == nil {
-			if _, pending := st.leftOp.(pendingKey); pending {
-				st.materialize()
-			}
+			st.stack.Push(nil)
 
-			return
+			continue
 		}
 
 		st.stack.Push(assertMap(item)[name])
@@ -161,18 +146,15 @@ func (st *evalState) resolve(path []string) {
 	}
 
 	item := st.stack.Top()
-	st.stack.Pop()
+	st.stack.Clear()
 
 	if item == nil {
-		if _, pending := st.leftOp.(pendingKey); pending {
-			st.materialize()
-		}
+		st.leftOp = nil
 
 		return
 	}
 
 	st.leftOp = assertMap(item)[path[last]]
-	st.stack.Clear()
 }
 
 func (n *node) eval(state *evalState) bool {
@@ -346,12 +328,7 @@ func (n *compareNode) evalKey(state *evalState) (bool, bool) {
 
 	literal, _ := n.folded.(string)
 
-	result, ok := n.keyOp.compareStrings(n.opType, state.src.Key, literal)
-	if ok {
-		state.leftOp = pendingKey{}
-	}
-
-	return result, ok
+	return n.keyOp.compareStrings(n.opType, state.src.Key, literal)
 }
 
 func (n *compareNode) evalCompare(state *evalState) bool {
