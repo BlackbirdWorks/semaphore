@@ -523,11 +523,6 @@ func flagUses(
 
 		switch {
 		case use.lookup || use.unserved || use.unresolved:
-			if use.unserved && !use.lookup && !use.unresolved && !build.public {
-				// the segment has no binding yet (its store is not dialled): the flag waits for the first pull like one
-				// whose segment is bound and not loaded
-				use.awaits = awaitedSnapshots(flags[flag], &use, segments, left)
-			}
 		case build.public:
 			use.refusal = PublicSetRefusal
 		default:
@@ -538,8 +533,13 @@ func flagUses(
 				use.inlined = inlined
 			} else {
 				use.refusal = reason
-				use.awaits = awaitedSnapshots(flags[flag], &use, segments, left)
 			}
+		}
+
+		// a snapshot segment that has no binding yet (its store is not dialled) or no members yet: the flag waits for the
+		// first pull, unless something else refuses it
+		if use.inlined == nil && !build.public && !use.lookup && !use.unresolved {
+			use.awaits = awaitedSnapshots(flags[flag], &use, segments, left)
 		}
 
 		uses[flag] = use
