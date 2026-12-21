@@ -2,7 +2,7 @@ package kafkaexporter
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"sync"
@@ -341,6 +341,7 @@ func (e *Exporter) dialProducer(call *dialCall, addresses []string, config *sara
 
 		sender, ok = producer.(sarama.SyncProducerContext)
 		if !ok {
+			//nolint:errcheck // best-effort close during teardown or error rollback
 			_ = producer.Close()
 
 			err = errNoContext
@@ -360,6 +361,7 @@ func (e *Exporter) dialProducer(call *dialCall, addresses []string, config *sara
 	close(call.done)
 
 	if err == nil && closed {
+		//nolint:errcheck // best-effort close during teardown or error rollback
 		_ = producer.Close()
 
 		return ErrClosed
@@ -370,7 +372,7 @@ func (e *Exporter) dialProducer(call *dialCall, addresses []string, config *sara
 
 // formatMessage returns the event encoded in the selected format. Will always use JSON for now.
 func (*Exporter) formatMessage(event exporter.ExportableEvent) ([]byte, error) {
-	b, err := jsonv2.Marshal(event, jsonkit.Wire())
+	b, err := json.Marshal(event, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("marshal kafka event: %w", err)
 	}

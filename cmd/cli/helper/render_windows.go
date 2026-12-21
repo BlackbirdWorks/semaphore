@@ -34,6 +34,7 @@ func enableConsole(handle syscall.Handle) bool {
 
 	setMode := syscall.NewLazyDLL("kernel32.dll").NewProc("SetConsoleMode")
 
+	//nolint:errcheck // Win32 SetConsoleMode reports success via non-zero result
 	result, _, _ := setMode.Call(uintptr(handle), uintptr(mode|enableVirtualTerminalProcessing))
 
 	return result != 0

@@ -84,6 +84,7 @@ func FatalPrinter(stderr io.Writer) *PrefixPrinter {
 // Printf formats like [fmt.Sprintf] and writes the result as an [ErrorLevel] line. A trailing newline of the text
 // ends the line: no second one is added.
 func (p *PrefixPrinter) Printf(format string, a ...any) {
+	//nolint:errcheck // best-effort CLI error/warning write
 	_, _ = io.WriteString(p.writer, renderPrefixed(ErrorLevel, fmt.Sprintf(format, a...), p.color))
 }
 

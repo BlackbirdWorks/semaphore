@@ -2,7 +2,7 @@ package filebatch
 
 import (
 	"bufio"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -500,7 +500,7 @@ func stringValues(values map[string]any) (map[string]any, error) {
 			continue
 		}
 
-		encoded, err := jsonv2.Marshal(value, jsonkit.Wire())
+		encoded, err := json.Marshal(value, jsonkit.Wire())
 		if err != nil {
 			return nil, fmt.Errorf("encode the value of %q: %w", key, err)
 		}

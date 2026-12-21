@@ -376,6 +376,7 @@ func (e *Engine) dialOne(call *dialCall, cfg *Config) (*clientConn, error) {
 	case call.err != nil:
 		return nil, call.err
 	case closed:
+		//nolint:errcheck // best-effort close during teardown or error rollback
 		_ = client.Close()
 
 		return nil, cfg.ErrClosed

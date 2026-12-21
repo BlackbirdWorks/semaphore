@@ -2,7 +2,7 @@ package redshiftexporter
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -19,7 +19,7 @@ import (
 	"github.com/aws/aws-sdk-go-v2/service/redshiftdata"
 	"github.com/aws/aws-sdk-go-v2/service/redshiftdata/types"
 	"github.com/aws/smithy-go"
-	"github.com/aws/smithy-go/encoding/json"
+	smithyjson "github.com/aws/smithy-go/encoding/json"
 
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
@@ -530,12 +530,14 @@ func (e *Exporter) cancelStatement(ctx context.Context, id *string, lastErr erro
 func (e *Exporter) finishedAfterCancel(ctx context.Context, id *string) bool {
 	finished := false
 
+	//nolint:errcheck // poll failure leaves finished false; caller handles cancel outcome
 	_ = e.pollStatement(ctx, func(ctx context.Context) error {
 		output, err := e.client.DescribeStatement(ctx, &redshiftdata.DescribeStatementInput{Id: id})
 		if err != nil {
 			return errDescribeFailed
 		}
 
+		//nolint:errcheck // optional extraction; zero value indicates absent or non-matching type
 		if done, _ := statementResult(id, output); done {
 			finished = output.Status == types.StatusStringFinished
 
@@ -681,12 +683,12 @@ func columnsForEventType(eventType string) []column {
 }
 
 func featureEventRow(event *exporter.FeatureEvent) ([]string, error) {
-	value, err := jsonv2.Marshal(event.Value, jsonkit.Wire())
+	value, err := json.Marshal(event.Value, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("marshal feature event value: %w", err)
 	}
 
-	metadata, err := jsonv2.Marshal(event.Metadata, jsonkit.Wire())
+	metadata, err := json.Marshal(event.Metadata, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("marshal feature event metadata: %w", err)
 	}
@@ -720,12 +722,12 @@ func usageEventRow(event *exporter.UsageEvent) []string {
 }
 
 func trackingEventRow(event *exporter.TrackingEvent) ([]string, error) {
-	trackingDetails, err := jsonv2.Marshal(event.TrackingDetails, jsonkit.Wire())
+	trackingDetails, err := json.Marshal(event.TrackingDetails, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("marshal tracking details: %w", err)
 	}
 
-	evaluationContext, err := jsonv2.Marshal(event.EvaluationContext, jsonkit.Wire())
+	evaluationContext, err := json.Marshal(event.EvaluationContext, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("marshal evaluation context: %w", err)
 	}
@@ -934,7 +936,7 @@ func rowCost(columns []column, values []string) (int, int, int) {
 	textSize := sqlSize
 	size := sqlSize + names
 	// one encoder for the values of the row: the names are plain ASCII, which JSON writes between two quotes
-	enc := json.NewEncoder()
+	enc := smithyjson.NewEncoder()
 
 	for _, value := range params {
 		size += len(value)

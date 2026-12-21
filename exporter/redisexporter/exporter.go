@@ -142,6 +142,7 @@ func (e *Exporter) config() *kvusage.Config {
 
 			err = checkClient(client)
 			if err != nil {
+				//nolint:errcheck // best-effort close during teardown or error rollback
 				_ = client.Close()
 
 				return nil, err
@@ -247,6 +248,7 @@ func (c redisClient) Replica(ctx context.Context) (bool, error) {
 		return false, nil
 	}
 
+	//nolint:errcheck // optional extraction; zero value indicates absent or non-matching type
 	role, _ := reply[0].(string)
 
 	return role == "slave" || role == "replica", nil
@@ -304,6 +306,7 @@ func (c redisClient) execOne(ctx context.Context, ops []kvusage.Op) kvusage.TxRe
 	exec := pipe.Do(ctx, "EXEC")
 
 	// the reply of each command is on its own command: the error of the call is the first of them
+	//nolint:errcheck // each pipelined command error is inspected individually below
 	_, _ = pipe.Exec(ctx)
 
 	out := kvusage.TxResult{MultiErr: classifyErr(multi.Err()), ExecErr: classifyErr(exec.Err())}

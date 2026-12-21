@@ -37,6 +37,8 @@ func (p redactedProvider) Retrieve(ctx context.Context) (aws.Credentials, error)
 func (p redactedProvider) Invalidate() { p.invalidate() }
 
 // Format implements [fmt.Formatter]: every verb prints [RedactedValue].
+//
+//nolint:errcheck // fmt.State.Write errors cannot be returned from Format
 func (redactedProvider) Format(state fmt.State, _ rune) { _, _ = io.WriteString(state, RedactedValue) }
 
 // String implements [fmt.Stringer].

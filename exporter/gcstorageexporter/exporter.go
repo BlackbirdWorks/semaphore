@@ -94,6 +94,7 @@ func (f *Exporter) Export(
 	if err != nil {
 		return fmt.Errorf("create temp dir for GCS export: %w", err)
 	}
+	//nolint:errcheck // best-effort temp file/directory cleanup
 	defer func() { _ = os.RemoveAll(outputDir) }()
 
 	// We call the file batch writer to get the file in the right format.
@@ -158,6 +159,7 @@ func (f *Exporter) uploadFile(
 	fileHandle *os.File,
 	fileName string,
 ) error {
+	//nolint:errcheck // best-effort close during teardown or error rollback
 	defer func() { _ = fileHandle.Close() }()
 
 	// prepend the path

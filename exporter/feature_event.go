@@ -2,7 +2,7 @@ package exporter
 
 import (
 	"bytes"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"text/template"
 	"time"
@@ -146,7 +146,7 @@ func (f *FeatureEvent) FormatInText(textTemplate *template.Template) ([]byte, er
 
 // FormatInJSON returns the feature event formatted as JSON.
 func (f *FeatureEvent) FormatInJSON() ([]byte, error) {
-	b, err := jsonv2.Marshal(f, jsonkit.Wire())
+	b, err := json.Marshal(f, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("marshal feature event JSON: %w", err)
 	}
@@ -159,7 +159,7 @@ func (f *FeatureEvent) FormatInJSON() ([]byte, error) {
 // ConvertValueForParquet converts the value of the event to a string to be stored in a parquet file: its JSON text. A
 // nil value (a client can send a value of null) is the text null.
 func (f *FeatureEvent) ConvertValueForParquet() (string, error) {
-	b, err := jsonv2.Marshal(f.Value, jsonkit.Wire())
+	b, err := json.Marshal(f.Value, jsonkit.Wire())
 	if err != nil {
 		return "", fmt.Errorf("marshal feature event value for parquet: %w", err)
 	}

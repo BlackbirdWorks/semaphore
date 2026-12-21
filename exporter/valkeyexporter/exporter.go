@@ -382,7 +382,9 @@ func classifyReply(reply answer) error {
 		return nil
 	}
 
+	//nolint:errcheck // reply value is unused; only the boolean match is checked
 	if _, ok := valkeyerr.Reply(err); ok {
+		//nolint:errcheck // optional extraction; zero value indicates absent or non-matching type
 		if raw, _ := reply.ToString(); raw != "" {
 			return fmt.Errorf("server reply: %w", kvusage.NewReplyError(raw))
 		}

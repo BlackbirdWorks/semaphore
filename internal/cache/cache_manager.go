@@ -308,7 +308,7 @@ func (c *Manager) persistAsync(ctx context.Context, seq uint64, newCache map[str
 		// record of it carries the trace of the poll that caused it
 		detached := trace.ContextWithSpanContext(context.WithoutCancel(ctx), trace.SpanContext{})
 		guarded := c.withLogger(detached)
-		_ = panicguard.Call(guarded, "persist the flag cache", func() { c.persist(guarded, seq, newCache) })
+		panicguard.Run(guarded, "persist the flag cache", func() { c.persist(guarded, seq, newCache) })
 	})
 }
 
@@ -384,7 +384,9 @@ func writeFileAtomic(path string, data []byte, perm os.FileMode) (err error) {
 
 	defer func() {
 		if err != nil {
+			//nolint:errcheck // best-effort close during teardown or error rollback
 			_ = tmp.Close()
+			//nolint:errcheck // best-effort temp file/directory cleanup
 			_ = os.Remove(tmp.Name())
 		}
 	}()

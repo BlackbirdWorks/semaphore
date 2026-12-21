@@ -142,6 +142,7 @@ func handleParseError(err error, opts *runOptions) (int, error) {
 	if parseErr.Context.Selected() == nil {
 		prevStdout := parseErr.Context.Kong.Stdout
 		parseErr.Context.Kong.Stdout = opts.Stderr
+		//nolint:errcheck // best-effort CLI/report output write
 		_ = parseErr.Context.PrintUsage(false)
 		parseErr.Context.Kong.Stdout = prevStdout
 	}

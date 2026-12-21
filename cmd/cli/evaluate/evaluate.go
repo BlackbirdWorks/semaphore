@@ -2,7 +2,7 @@ package evaluate
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"time"
 
@@ -96,7 +96,7 @@ func (e evaluate) parseEvaluationContext() (ffcontext.EvaluationContext, error) 
 
 	var ctxAsMap map[string]any
 
-	err := jsonv2.Unmarshal([]byte(e.evaluationCtx), &ctxAsMap, jsonkit.Lenient())
+	err := json.Unmarshal([]byte(e.evaluationCtx), &ctxAsMap, jsonkit.Lenient())
 	if err != nil {
 		return ffcontext.EvaluationContext{}, fmt.Errorf("parsing the evaluation context: %w", err)
 	}

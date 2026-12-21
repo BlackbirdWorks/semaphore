@@ -2,7 +2,7 @@ package pubsubexporterv2
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"sync"
 	"time"
@@ -51,7 +51,7 @@ func (e *Exporter) Export(
 
 	results := make([]*pubsub.PublishResult, 0, len(events))
 	for _, event := range events {
-		messageBody, err := jsonv2.Marshal(event, jsonkit.Wire())
+		messageBody, err := json.Marshal(event, jsonkit.Wire())
 		if err != nil {
 			return fmt.Errorf("marshal pubsub event: %w", err)
 		}

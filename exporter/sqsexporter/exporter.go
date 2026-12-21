@@ -2,7 +2,7 @@ package sqsexporter
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -94,7 +94,7 @@ func (f *Exporter) Export(
 	logger := logctx.From(ctx)
 
 	for position, event := range events {
-		messageBody, err := jsonv2.Marshal(event, jsonkit.Wire())
+		messageBody, err := json.Marshal(event, jsonkit.Wire())
 		if err != nil {
 			// an event that cannot be sent is skipped, not reported as an error: the others were delivered, and an
 			// error would make the caller send them again at every flush. The error text of an encoder can hold

@@ -245,6 +245,7 @@ func (c *DAXClient) attach(inner DAXBackend, err error) {
 	close(c.ready)
 
 	if closed && inner != nil {
+		//nolint:errcheck // best-effort close during teardown or error rollback
 		_ = inner.Close()
 	}
 }

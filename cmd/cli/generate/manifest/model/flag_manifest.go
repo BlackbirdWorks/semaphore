@@ -1,7 +1,7 @@
 package model
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 
 	"github.com/blackbirdworks/semaphore/internal/flagmanifest/model"
@@ -22,7 +22,7 @@ type FlagManifest struct {
 // MarshalJSON always includes "$schema" so manifest files validate against the
 // published Open Feature CLI schema.
 func (m FlagManifest) MarshalJSON() ([]byte, error) {
-	data, err := jsonv2.Marshal(
+	data, err := json.Marshal(
 		struct { //nolint:govet // fieldalignment: field order is the order of the keys of the generated manifest
 			Schema string                          `json:"$schema"`
 			Flags  map[string]model.FlagDefinition `json:"flags"`

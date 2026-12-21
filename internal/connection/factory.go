@@ -147,6 +147,7 @@ func (e *entry) retire() {
 		}
 
 		if e.dax != nil {
+			//nolint:errcheck // best-effort close during teardown or error rollback
 			_ = e.dax.Close() // the client only stops its background refresh and drops its connections
 		}
 	})
@@ -315,6 +316,7 @@ func (f *Factory) S3(ctx context.Context, name string) (*s3.Client, error) {
 				opts.UsePathStyle = spec.PathStyle
 
 				// the section was checked when the spec was accepted
+				//nolint:errcheck // optional extraction; zero value indicates absent or non-matching type
 				section, _ := decodeClient(KindS3, spec.Client)
 				opts.UseAccelerate = section.settings.UseAccelerate
 				opts.UseARNRegion = section.settings.UseARNRegion
