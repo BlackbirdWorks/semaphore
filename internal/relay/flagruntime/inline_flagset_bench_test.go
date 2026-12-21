@@ -44,7 +44,12 @@ func BenchmarkBuild_InlinedSegmentManyFlags(b *testing.B) {
 
 				built, err := builder.Build(b.Context(), audienceContent(b, flags, doc, []string{keyA}))
 				require.NoError(b, err)
-				require.NotNil(b, built.Runtime.FlagSets["a"])
+
+				set := built.Runtime.FlagSets["a"]
+				require.NotNil(b, set)
+
+				inlined, _ := set.InProcess("f00")
+				_ = inlined
 			}
 		})
 	}

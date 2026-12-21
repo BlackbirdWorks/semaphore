@@ -581,29 +581,8 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 		rig.publish(tb)
 	}
 
-	stateLine := ""
-	if opts.cacheDir != "" {
-		stateLine = "cacheDir: " + opts.cacheDir + "\n"
-	}
-
-	exportersLine := opts.exportersYAML()
-
-	rig.base = "version: 2\nconnections:\n  " + connName + ": {type: file, path: " + dir + "}\n" + opts.connections +
-		"flagSets:\n  sources:\n    - {connection: " + connName + ", prefix: flagsets/}\n" + opts.moreSources +
-		"  jitter: 0\n" + stateLine + exportersLine
-
-	adminLine := "auth:\n  adminKeys: [" + adminKey + "]\n"
-	if opts.noAdminKeys {
-		adminLine = ""
-	}
-
-	doc := "version: 2\nconnections:\n  " + connName + ": {type: file, path: " + dir + "}\n" + opts.connections +
-		"flagSets:\n  sources:\n    - {connection: " + connName + ", prefix: flagsets/}\n" + opts.moreSources +
-		"  jitter: 0\n" + stateLine + exportersLine +
-		adminLine + opts.extra
-
-	cfg, err := bootstrap.Parse([]byte(doc), nil, opts.parseSecrets)
-	require.NoError(tb, err)
+	base, cfg := parseRigBootstrap(tb, dir, opts)
+	rig.base = base
 
 	if newManager == nil {
 		newManager = func(name string, _ exporter.Config, _ *slog.Logger) events.EventManager {
@@ -720,6 +699,36 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 	rig.handler = srv.Handler()
 
 	return rig
+}
+
+func parseRigBootstrap(tb testing.TB, dir string, opts *v2Options) (string, *bootstrap.Config) {
+	tb.Helper()
+
+	stateLine := ""
+	if opts.cacheDir != "" {
+		stateLine = "cacheDir: " + opts.cacheDir + "\n"
+	}
+
+	exportersLine := opts.exportersYAML()
+	base := "version: 2\nconnections:\n  " + connName + ": {type: file, path: " + dir + "}\n" + opts.connections +
+		"flagSets:\n  sources:\n    - {connection: " + connName + ", prefix: flagsets/}\n" + opts.moreSources +
+		"  jitter: 0\n" + stateLine + exportersLine
+
+	adminLine := "auth:\n  adminKeys: [" + adminKey + "]\n"
+	if opts.noAdminKeys {
+		adminLine = ""
+	}
+
+	doc := base + adminLine + opts.extra
+
+	cfg, err := bootstrap.Parse([]byte(doc), nil, opts.parseSecrets)
+	require.NoError(tb, err)
+
+	if !opts.noInProcess && !strings.Contains(opts.extra, "inProcessEvaluation") {
+		cfg.Server.InProcessEvaluation.Enabled = true
+	}
+
+	return base, cfg
 }
 
 // holdFirstLook makes the stores that can list wait for open before their first look.

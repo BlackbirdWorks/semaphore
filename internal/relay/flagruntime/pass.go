@@ -231,6 +231,10 @@ func (st *stage) fullPass(ctx context.Context, namesVer uint64) (*state, error) 
 			continue // its sources are not read: a changed source does not rebuild it
 		}
 
+		if set.fs != nil && set.fs.Segments != nil && len(set.fs.Segments.snaps) > 0 {
+			next.snapSets = append(next.snapSets, name)
+		}
+
 		for _, source := range set.spec.sources {
 			next.rev[source] = append(next.rev[source], name)
 		}

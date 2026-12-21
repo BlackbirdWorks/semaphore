@@ -443,10 +443,6 @@ func (s *Server) addOpsRoutes(routes *routeSet, userAuth middleware.ResolvingKey
 	}
 }
 
-// healthPaths are the health and probe endpoints. The main listener serves them always, so that a load balancer or an
-// orchestrator needs no ops listener: they need no API key, they are not traced and their body is not dumped.
-func healthPaths() []string { return []string{"/health", "/livez", "/readyz", "/startupz"} }
-
 // addHealthRoutes registers the health and the probes: the routes that both listeners serve.
 func (s *Server) addHealthRoutes(routes *routeSet) {
 	register(routes, operationHealth(), semaphore.NewHealth(s.services.MonitoringService).Handle)

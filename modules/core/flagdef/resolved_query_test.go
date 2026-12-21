@@ -2,6 +2,7 @@ package flagdef_test
 
 import (
 	"fmt"
+	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -288,4 +289,46 @@ func TestInternalFlag_ResolvedQueryIsDerived(t *testing.T) {
 			evaluateRuleOf(svc, &(*validated.Rules)[i], resolvedContexts()[1]),
 			evaluateRuleOf(svc, &(*copied.Rules)[i], resolvedContexts()[1]))
 	}
+}
+
+// Flags validated with distinct copies of the same query text share the resolved query and keep using it without
+// recompiling after Close; replacing Rule.Query still invalidates it.
+func TestRule_Evaluate_SharedClonedQueryInterned(t *testing.T) {
+	t.Parallel()
+
+	const raw = `plan eq "pro" and age gt 17`
+
+	svc := flagdef.NewService()
+	first := validatedFlag(t, svc, strings.Clone(raw))
+	second := validatedFlag(t, svc, strings.Clone(raw))
+
+	firstRule := &(*first.Rules)[0]
+	secondRule := &(*second.Rules)[0]
+
+	require.NotNil(t, firstRule.Resolved)
+	assert.Same(t, firstRule.Resolved, secondRule.Resolved)
+
+	origQuery := strings.Clone(raw)
+	other := &flagdef.InternalFlag{
+		Variations:  &map[string]*any{"on": new(any(true)), variantOff: new(any(false))},
+		Rules:       &[]flagdef.Rule{{Name: new("r"), Query: &origQuery, VariationResult: new("on")}},
+		DefaultRule: &flagdef.Rule{VariationResult: new(variantOff)},
+	}
+	origPtr := (*other.Rules)[0].Query
+	require.NoError(t, other.IsValid(svc))
+	assert.NotSame(t, origPtr, (*other.Rules)[0].Query, "resolve replaces the *string rather than mutating in place")
+
+	svc.Close()
+
+	before := svc.Stats()
+	pro := resolvedContexts()[1]
+	assert.Equal(t, "on", evaluateRuleOf(svc, firstRule, pro))
+	assert.Equal(t, "on", evaluateRuleOf(svc, secondRule, pro))
+	assert.Equal(t, "on", evaluateRuleOf(svc, &(*other.Rules)[0], pro))
+	assert.Equal(t, before, svc.Stats(), "evaluating shared cloned rules compiles nothing")
+
+	replaced := *secondRule
+	replaced.Query = new(`plan eq "free"`)
+	assert.Equal(t, "on", evaluateRuleOf(svc, &replaced, resolvedContexts()[2]))
+	assert.Contains(t, evaluateRuleOf(svc, &replaced, pro), "error")
 }

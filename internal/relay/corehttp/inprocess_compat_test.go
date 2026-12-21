@@ -215,7 +215,9 @@ func TestE2E_FlagConfigurationInProcessRefusalOFREP(t *testing.T) {
 	t.Parallel()
 
 	logs := &lockedBuffer{}
-	rig := newV2With(t, &v2Options{connections: deadConnection(t), cold: true, logger: newTestLogger(logs)})
+	rig := newV2With(t, &v2Options{
+		connections: deadConnection(t), cold: true, logger: newTestLogger(logs),
+	})
 	rig.flags[compatFlagsObject] = []byte(compatFlagsYAML)
 	rig.segments = map[string][]byte{compatSegObject: []byte(compatSegmentsYAML)}
 	rig.sets = []flagspec.FlagSet{{
@@ -312,4 +314,128 @@ func TestE2E_FlagConfigurationInProcessRefusalOldTag(t *testing.T) {
 
 	again, _ := conditionalGet(t, rig, http.MethodPost, pathConfig, `{}`, tenantKey, got.tag)
 	assert.Equal(t, http.StatusNotModified, again.status)
+}
+
+// TestE2E_FlagConfigurationInProcessSegmentBounds checks maxInlinedSegmentSize (ids and bytes) through
+// POST /v1/flag/configuration while verifying OFREP remote evaluation still serves members of every flag.
+func TestE2E_FlagConfigurationInProcessSegmentBounds(t *testing.T) {
+	t.Parallel()
+
+	const (
+		boundsFlagsYAML = `
+within-bound-flag:
+  variations: {on: true, off: false}
+  targeting:
+    - {name: members, query: 'targetingKey in segment("small")', variation: on}
+  defaultRule: {name: default, variation: off}
+over-ids-flag:
+  variations: {on: true, off: false}
+  targeting:
+    - {name: members, query: 'targetingKey in segment("many")', variation: on}
+  defaultRule: {name: default, variation: off}
+over-bytes-flag:
+  variations: {on: true, off: false}
+  targeting:
+    - {name: members, query: 'targetingKey in segment("long")', variation: on}
+  defaultRule: {name: default, variation: off}
+`
+		boundsSegmentsYAML = segHeaderYAML +
+			"  - name: small\n    members: [alice, bob]\n" +
+			"  - name: many\n    members: [a, b, c]\n" +
+			"  - name: long\n    members: [abcdefghijklm]\n"
+		configYAML = "server:\n  inProcessEvaluation:\n    enabled: true\n" +
+			"    maxInlinedSegmentSize: {ids: 2, bytes: 12B}\n"
+	)
+
+	rig := newV2With(t, &v2Options{extra: configYAML, cold: true})
+	rig.flags[compatFlagsObject] = []byte(boundsFlagsYAML)
+	rig.segments = map[string][]byte{compatSegObject: []byte(boundsSegmentsYAML)}
+	rig.sets = []flagspec.FlagSet{{
+		Name: setName, Sources: []string{compatFlagsObject}, SegmentSources: []string{compatSegObject},
+		APIKeys: []string{tenantKey},
+	}}
+
+	rig.publish(t)
+	rig.poll(t)
+
+	code, _, body := do(t, http.MethodPost, rig.url+pathConfig, `{}`, keyHeader(tenantKey))
+	require.Equal(t, http.StatusOK, code, string(body))
+
+	var got struct {
+		Flags map[string]jsontext.Value `json:"flags"`
+	}
+
+	require.NoError(t, jsonv2.Unmarshal(body, &got, jsonkit.Lenient()))
+
+	tests := []struct {
+		flag          string
+		member        string
+		wantFragments []string
+		wantRefused   bool
+	}{
+		{
+			flag:   "within-bound-flag",
+			member: "alice",
+			wantFragments: []string{
+				`"segments":["small"],"requiresServerEvaluation":false`,
+				`"query":"(targetingKey in [\"alice\",\"bob\"])"`,
+			},
+		},
+		{
+			flag:        "over-ids-flag",
+			member:      "a",
+			wantRefused: true,
+			wantFragments: []string{
+				`"disable":true`,
+				`"segments":["many"],"requiresServerEvaluation":false`,
+				"semaphore_in_process_refused",
+				"a segment has 3 ids, the bound is 2",
+				"evaluate it on the relay",
+			},
+		},
+		{
+			flag:        "over-bytes-flag",
+			member:      "abcdefghijklm",
+			wantRefused: true,
+			wantFragments: []string{
+				`"disable":true`,
+				`"segments":["long"],"requiresServerEvaluation":false`,
+				"semaphore_in_process_refused",
+				"a segment has 13 bytes of ids, the bound is 12",
+				"evaluate it on the relay",
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.flag, func(t *testing.T) {
+			t.Parallel()
+
+			raw, found := got.Flags[tt.flag]
+			require.True(t, found, "the flag is in the answer")
+			assertConfigBoundEntry(t, string(raw), tt.wantRefused, tt.wantFragments)
+
+			ofrepCode, ofrepBody := ofrepValue(t, rig, tt.flag, tt.member)
+			assert.Equal(t, http.StatusOK, ofrepCode, string(ofrepBody))
+			assert.Contains(t, string(ofrepBody), `"value":true`)
+			assert.Contains(t, string(ofrepBody), `"reason":"TARGETING_MATCH"`)
+		})
+	}
+}
+
+func assertConfigBoundEntry(t *testing.T, raw string, wantRefused bool, wantFragments []string) {
+	t.Helper()
+
+	if wantRefused {
+		assert.NotContains(t, raw, `"targeting"`)
+		assert.NotContains(t, raw, `segment(`)
+	} else {
+		assert.NotContains(t, raw, `semaphore_in_process_refused`)
+		assert.NotContains(t, raw, `"disable"`)
+		assert.NotContains(t, raw, `segment(`)
+	}
+
+	for _, fragment := range wantFragments {
+		assert.Contains(t, raw, fragment)
+	}
 }

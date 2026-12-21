@@ -5,7 +5,6 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
-	"slices"
 	"strings"
 
 	"github.com/blackbirdworks/huma-middleware/middleware/accesslog"
@@ -298,11 +297,42 @@ func cleanedPath(escapedPath string) string {
 	return strings.Join(segments, "/")
 }
 
+// isCleanHealthPath reports whether an already-cleaned path matches one of the health or probe endpoints.
+func isCleanHealthPath(cleaned string) bool {
+	switch cleaned {
+	case "/health", "/livez", "/readyz", "/startupz":
+		return true
+	default:
+		return false
+	}
+}
+
+// isSimplePath reports whether path contains no percent-escape, double slash, or dot segment prefix, so cleanpath
+// would return it unchanged.
+func isSimplePath(path string) bool {
+	if path == "" || path[0] != '/' {
+		return false
+	}
+
+	for i := range len(path) {
+		c := path[i]
+		if c == '%' {
+			return false
+		}
+
+		if c == '/' && i+1 < len(path) && (path[i+1] == '/' || path[i+1] == '.') {
+			return false
+		}
+	}
+
+	return true
+}
+
 // IsHealthPath reports whether the escaped path of a request is one of the health and probe endpoints, as the router
 // sees it ([cleanedPath]); a trailing slash is kept, so "/health/" is not the health endpoint (the router answers 404).
 // The router, the tracing filter and the access log skip ([IsQuietPath]) all decide with it.
 func IsHealthPath(escapedPath string) bool {
-	return slices.Contains(healthPaths(), cleanedPath(escapedPath))
+	return isCleanHealthPath(cleanedPath(escapedPath))
 }
 
 // IsQuietPath reports whether the access log skips a request for that escaped path: the health and probe endpoints
@@ -310,7 +340,7 @@ func IsHealthPath(escapedPath string) bool {
 func IsQuietPath(escapedPath string) bool {
 	cleaned := cleanedPath(escapedPath)
 
-	return slices.Contains(healthPaths(), cleaned) || cleaned == "/info" || cleaned == "/metrics"
+	return isCleanHealthPath(cleaned) || cleaned == "/info" || cleaned == "/metrics"
 }
 
 // IsAdminPath reports whether the escaped path of a request is under /admin/, once cleaned like the listener does
@@ -338,6 +368,10 @@ func keyedOpsPath(r *http.Request) bool {
 // keyedMainPath reports whether a request of the main listener is for a route that a key may protect: every route but
 // the health and the probes, which stay plain.
 func keyedMainPath(r *http.Request) bool {
+	if r.URL.RawPath == "" && isSimplePath(r.URL.Path) {
+		return !isCleanHealthPath(r.URL.Path)
+	}
+
 	return !IsHealthPath(r.URL.EscapedPath())
 }
 

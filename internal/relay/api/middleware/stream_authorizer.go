@@ -5,6 +5,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
+	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
 
 // StreamAuthorizer is a middleware that checks the API key of a streaming connection (websocket / SSE): the X-API-Key
@@ -14,9 +15,16 @@ import (
 func StreamAuthorizer(keys service.APIKeys, flagsetManager service.FlagSetResolver, exposeError bool) Func {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			apiKey := helper.StreamAPIKey(r)
 			if keys.AuthenticationEnabled() {
-				req, ok := streamKeyAccepted(r, keys, flagsetManager, apiKey)
+				key, source, _ := parseCredentials(
+					firstValue(r.Header[helper.XAPIKeyHeader]),
+					r.Header[protocol.HeaderAuthorization],
+				)
+				if source != helper.KeyFromXAPIKey && source != helper.KeyFromBearer {
+					key = helper.QueryValue(r.URL.RawQuery, "apiKey")
+				}
+
+				req, ok := streamKeyAccepted(r, keys, flagsetManager, key)
 				if !ok {
 					helper.WriteRefusal(w, r, http.StatusUnauthorized, streamRefusal(exposeError))
 

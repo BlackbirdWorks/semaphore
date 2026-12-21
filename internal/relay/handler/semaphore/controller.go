@@ -159,15 +159,16 @@ func (c LevelCheck) On(ctx context.Context, level slog.Level) bool {
 	return c == nil || c(ctx, level)
 }
 
-// apiKeyOf reads the API key of a huma request with the one rule of the authentication ([helper.ParseAPIKey]), from
-// all the Authorization headers: the first one holds the bearer token of nearly every request, the others are
-// collected only when it does not.
+// apiKeyOf reads the API key of a huma request with the one rule of the authentication ([helper.ParseAPIKey]):
+// X-API-Key first, then the first Authorization header, and all Authorization headers only when neither matched.
 func apiKeyOf(ctx huma.Context) (string, helper.KeySource) {
-	var first [1]string
+	if xAPIKey := ctx.Header(helper.XAPIKeyHeader); helper.IsKey(xAPIKey) {
+		return xAPIKey, helper.KeyFromXAPIKey
+	}
 
-	first[0] = ctx.Header(protocol.HeaderAuthorization)
-	if _, ok := helper.BearerToken(first[0]); ok {
-		return helper.ParseAPIKey(ctx.Header(helper.XAPIKeyHeader), first[:])
+	first := ctx.Header(protocol.HeaderAuthorization)
+	if token, ok := helper.BearerToken(first); ok {
+		return token, helper.KeyFromBearer
 	}
 
 	var values []string
@@ -178,5 +179,5 @@ func apiKeyOf(ctx huma.Context) (string, helper.KeySource) {
 		}
 	})
 
-	return helper.ParseAPIKey(ctx.Header(helper.XAPIKeyHeader), values)
+	return helper.ParseAPIKey("", values)
 }

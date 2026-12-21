@@ -89,9 +89,12 @@ type FlagSet struct {
 	// dynTerms is, for each flag that uses a served dynamic segment, the terms that the view serves: what an
 	// evaluation fetches in one batch before the rules run.
 	dynTerms map[string][]segment.Term
-	// uses is, for each flag of the set that uses segments, the segments it uses and whether one is dynamic.
-	uses   map[string]segUse
-	change *changeMemo
+	// uses is, for each flag of the set that uses segments or holds a wide number, the segments it uses and whether one
+	// is dynamic or refused without inlining.
+	uses map[string]segUse
+	// inlined holds the lazily computed inlining outcomes for flags in uses, populated once by inlineOnce.
+	inlined map[string]inlineOutcome
+	change  *changeMemo
 	// config is the stored encoding of the flags of the configuration answer, made by the first call of ConfigBody.
 	config *configEncoding
 	// fullTag is the configuration tag of the answer that lists every flag, made by the first call of ConfigTag.
@@ -109,16 +112,19 @@ type FlagSet struct {
 	dated []string
 	// bounds is the sorted dates at which a flag of the set may be served differently (steps, experimentation windows),
 	// each once, made by the first call of boundDates.
-	bounds     []time.Time
-	Hash       uint64
-	APIKeys    int
-	Rejected   int
-	changeOnce sync.Once
-	configOnce sync.Once
-	preTagOnce sync.Once
-	sortedOnce sync.Once
-	datedOnce  sync.Once
-	boundsOnce sync.Once
+	bounds           []time.Time
+	inlineLimits     InlineLimits
+	Hash             uint64
+	APIKeys          int
+	Rejected         int
+	hasPendingInline bool
+	changeOnce       sync.Once
+	configOnce       sync.Once
+	inlineOnce       sync.Once
+	preTagOnce       sync.Once
+	sortedOnce       sync.Once
+	datedOnce        sync.Once
+	boundsOnce       sync.Once
 }
 
 // Holder is the one place readers get the current Runtime from. The zero value is usable: the first Load stores
@@ -285,7 +291,15 @@ func (f *FlagSet) SegmentUse(flagKey string) ([]string, bool) {
 
 	// a segment that is written into the rules needs no server; a public flag set never writes its members, so the
 	// relay evaluates its flags
-	return use.names, use.dynamic && use.inlined == nil || use.unresolved || use.public
+	if use.unresolved || use.public || use.lookup || use.unserved {
+		return use.names, true
+	}
+
+	if !use.dynamic {
+		return use.names, false
+	}
+
+	return use.names, f.inlineOutcomeOf(flagKey).inlined == nil
 }
 
 // SegmentKind tells the kind of the segments that the rules of a flag use: lookup when one is a lookup segment, else
@@ -314,14 +328,16 @@ func (f *FlagSet) WideNumberRefusal(flagKey string) string {
 // else refuses the flag. A segment is listed once, however many flags use it. It is empty once the flag set is built
 // with the members.
 func (f *FlagSet) AwaitedSnapshots() []string {
-	if f == nil {
+	if f == nil || !f.hasPendingInline {
 		return nil
 	}
 
+	f.ensureInlined()
+
 	names := map[string]struct{}{}
 
-	for _, use := range f.uses {
-		for _, name := range use.awaits {
+	for _, out := range f.inlined {
+		for _, name := range out.awaits {
 			names[name] = struct{}{}
 		}
 	}
@@ -356,7 +372,56 @@ func (f *FlagSet) InProcess(flagKey string) (*flagdef.InternalFlag, string) {
 		return nil, refusal
 	}
 
-	return use.inlined, ""
+	return f.inlineOutcomeOf(flagKey).inlined, ""
+}
+
+// ensureInlined computes the inlining outcome and awaited snapshots for every keyed candidate flag of the set, once,
+// in sorted flag-key order so FlagSetBytes is spent deterministically.
+func (f *FlagSet) ensureInlined() {
+	f.inlineOnce.Do(func() {
+		var frags memberFragments
+
+		build := &inlineBuild{frags: &frags, limits: f.inlineLimits}
+		left := f.inlineLimits.FlagSetBytes
+		out := make(map[string]inlineOutcome, len(f.uses))
+
+		for _, key := range slices.Sorted(maps.Keys(f.uses)) {
+			use := f.uses[key]
+			if len(use.names) == 0 {
+				continue
+			}
+
+			var res inlineOutcome
+
+			if use.staticRefusal == "" {
+				inlined, used, reason := inlineFlag(f.Flags[key], f.Segments, build, left)
+				left -= used
+
+				if inlined != nil {
+					res.inlined = inlined
+				} else {
+					res.refusal = reason
+				}
+			}
+
+			res.awaits = awaitedSnapshots(f.Flags[key], &use, res.inlined, f.Segments, left)
+			if res.inlined != nil || res.refusal != "" || len(res.awaits) > 0 {
+				out[key] = res
+			}
+		}
+
+		f.inlined = out
+	})
+}
+
+func (f *FlagSet) inlineOutcomeOf(flagKey string) inlineOutcome {
+	if f == nil || !f.hasPendingInline {
+		return inlineOutcome{}
+	}
+
+	f.ensureInlined()
+
+	return f.inlined[flagKey]
 }
 
 // inProcessRefusal is the reason that the configuration route refuses the flag to in-process clients, empty for a flag
@@ -368,11 +433,29 @@ func (f *FlagSet) inProcessRefusal(flagKey string) string {
 	}
 
 	use := f.uses[flagKey]
-	if len(use.names) > 0 && use.inlined == nil {
-		return use.refusal
+	if len(use.names) > 0 {
+		if use.staticRefusal != "" {
+			return use.staticRefusal
+		}
+
+		if out := f.inlineOutcomeOf(flagKey); out.inlined == nil {
+			return out.refusal
+		}
 	}
 
 	return use.wide
+}
+
+// hasInProcessForm reports whether the flag has a refusal or inlined form for in-process clients, without triggering
+// lazy segment inlining.
+func (f *FlagSet) hasInProcessForm(flagKey string) bool {
+	if f == nil {
+		return false
+	}
+
+	use := f.uses[flagKey]
+
+	return len(use.names) > 0 || use.wide != ""
 }
 
 // inProcessRefusedCount is the number of flags of the flag set whose rules use segments or that hold an integer
@@ -384,8 +467,18 @@ func (f *FlagSet) inProcessRefusedCount() int {
 
 	count := 0
 
-	for _, use := range f.uses {
-		if len(use.names) > 0 && use.inlined == nil || use.wide != "" {
+	for key, use := range f.uses {
+		if use.wide != "" {
+			count++
+
+			continue
+		}
+
+		if len(use.names) == 0 {
+			continue
+		}
+
+		if use.staticRefusal != "" || f.inlineOutcomeOf(key).inlined == nil {
 			count++
 		}
 	}
@@ -416,7 +509,7 @@ func (f *FlagSet) inProcessFormOf(flagKey string) inProcessForm {
 
 	use := f.uses[flagKey]
 	if len(use.names) > 0 {
-		return inProcessForm{inlined: use.inlined}
+		return inProcessForm{inlined: f.inlineOutcomeOf(flagKey).inlined}
 	}
 
 	return inProcessForm{}

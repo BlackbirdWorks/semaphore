@@ -254,6 +254,7 @@ func (c *Core) newEngine(
 			Tracing: deps.Tracing,
 		}),
 		flagruntime.WithInlineLimits(inlineLimits(cfg)),
+		flagruntime.WithInProcessEvaluation(cfg.Server.InProcessEvaluation.Enabled),
 		flagruntime.WithSecretOptions(deps.Secrets),
 		flagruntime.WithInitialBootstrap(cfg),
 	), nil

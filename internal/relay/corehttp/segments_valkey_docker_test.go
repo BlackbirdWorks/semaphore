@@ -722,6 +722,7 @@ func aclRig(t *testing.T, store *valkeyStore, kind, user, password string, hold 
 			connections: conn,
 			extra:       resolverSection,
 			cold:        true,
+			noInProcess: true,
 			secrets:     bootstrap.LoadOptions{ReadFile: os.ReadFile},
 		},
 	)
@@ -1129,7 +1130,7 @@ func TestE2E_SegmentStoreTLS(t *testing.T) {
 					}
 
 					rig := newV2With(t, &v2Options{
-						connections: conn + "}\n", extra: resolverSection, cold: true,
+						connections: conn + "}\n", extra: resolverSection, cold: true, noInProcess: true,
 						secrets: bootstrap.LoadOptions{ReadFile: os.ReadFile},
 						logger:  slog.New(slog.NewJSONHandler(logs, nil)),
 					})

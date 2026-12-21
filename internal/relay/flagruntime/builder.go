@@ -109,6 +109,9 @@ type BuilderOptions struct {
 	// that the caller hands over with an object is checked with the limit it was read with: hand trees read with the
 	// same limit.
 	MaxSteps int
+	// DisableInProcess skips in-process-only work (wide-number scans, snapshot member capture, and lazy segment
+	// inlining).
+	DisableInProcess bool
 }
 
 // Builder turns a [Content] into the candidate of a [Runtime], with structural sharing against the last
@@ -140,9 +143,7 @@ type stage struct {
 	segByOrigin map[uint64]*segState
 	// stamps are the modification times that the store reported, by object name: the date of a flag set is the newest
 	// of the objects it is made of, so it is the same on every replica.
-	stamps map[string]time.Time
-	// frags are the lists of members that this build made for the rules: one for each member set.
-	frags   memberFragments
+	stamps  map[string]time.Time
 	built   *Built
 	indexed *flagspec.Document
 	changed []string // names of objects (any kind) whose state changed or that were removed
@@ -674,17 +675,19 @@ func (st *stage) redate(next *state) {
 // that must not be copied.
 func withDate(old *FlagSet, date time.Time) *FlagSet {
 	return &FlagSet{
-		Flags:      old.Flags,
-		Segments:   old.Segments,
-		flagSigs:   old.flagSigs,
-		enc:        old.enc,
-		uses:       old.uses,
-		dynTerms:   old.dynTerms,
-		Name:       old.Name,
-		State:      old.State,
-		Hash:       old.Hash,
-		APIKeys:    old.APIKeys,
-		Rejected:   old.Rejected,
-		ModifiedAt: date,
+		Flags:            old.Flags,
+		Segments:         old.Segments,
+		flagSigs:         old.flagSigs,
+		enc:              old.enc,
+		uses:             old.uses,
+		dynTerms:         old.dynTerms,
+		inlineLimits:     old.inlineLimits,
+		hasPendingInline: old.hasPendingInline,
+		Name:             old.Name,
+		State:            old.State,
+		Hash:             old.Hash,
+		APIKeys:          old.APIKeys,
+		Rejected:         old.Rejected,
+		ModifiedAt:       date,
 	}
 }

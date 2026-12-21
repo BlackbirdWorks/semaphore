@@ -10,6 +10,10 @@ import (
 // goroutine; a burst is one wake-up, and the build of the round reads the members when it runs, so a change that comes
 // while a round runs is seen by the next one.
 func (e *Engine) SnapshotChanged() {
+	if !e.inProcess {
+		return
+	}
+
 	select {
 	case e.resnap <- struct{}{}:
 	default:
@@ -22,7 +26,7 @@ func (e *Engine) SnapshotChanged() {
 // reads the other's result, so the flag set that is served always matches the latest flags and the latest members. A
 // round that finds no flag set to build changes nothing and stores nothing.
 func (e *Engine) snapshotRound(ctx context.Context) {
-	if e.running == nil || e.lastContent == nil {
+	if !e.inProcess || e.running == nil || e.lastContent == nil {
 		return
 	}
 

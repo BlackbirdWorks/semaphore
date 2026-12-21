@@ -36,6 +36,8 @@ var _ EventStore[*FeatureEvent] = (*memoryEventStore[*FeatureEvent])(nil)
 type memoryEventStore[T ExportableEvent] struct {
 	// consumers is a map of consumers with their name as key
 	consumers map[string]*consumer
+	// consumerList mirrors the values of consumers for allocation-free, hash-free iteration on hot paths.
+	consumerList []*consumer
 	// stopPeriodicCleaning is a channel to stop the periodic cleaning goroutine
 	stopPeriodicCleaning chan struct{}
 	// sizer gives the size of an event, for the byte limit of the consumers; nil when no consumer has one.
@@ -178,6 +180,8 @@ type EventStoreItem[T ExportableEvent] struct {
 // Never acquire consumer.mutex while holding memoryEventStore.mutex.
 type consumer struct {
 	Offset int64
+	// offsetBytes is the cumulative size of all events up to and including Offset, so PendingBytes is O(1).
+	offsetBytes int64
 	// limit is the maximum number of pending events of the consumer, 0 means no limit of its own
 	// (see SetConsumerLimit). The events of the batch being exported are not given up, so while a batch is in
 	// flight the consumer can hold its limit plus that batch.
@@ -221,6 +225,12 @@ func NewEventStoreWithLimit[T ExportableEvent](
 func NewEventStoreWithByteLimit[T ExportableEvent](
 	cleanQueueInterval time.Duration, maxEvents, maxBytes int64, onDrop func(totalDropped int64),
 ) EventStore[T] {
+	return newMemoryEventStore[T](cleanQueueInterval, maxEvents, maxBytes, onDrop)
+}
+
+func newMemoryEventStore[T ExportableEvent](
+	cleanQueueInterval time.Duration, maxEvents, maxBytes int64, onDrop func(totalDropped int64),
+) *memoryEventStore[T] {
 	store := &memoryEventStore[T]{
 		maxEvents:            maxEvents,
 		maxBytes:             maxBytes,
@@ -240,10 +250,58 @@ func NewEventStoreWithByteLimit[T ExportableEvent](
 // AddConsumer is adding a new consumer to the Event store.
 // note that you can't add a consumer after the Event store has been started.
 func (e *memoryEventStore[T]) AddConsumer(consumerID string) {
+	e.registerConsumer(consumerID)
+}
+
+// registerConsumer registers a consumer and returns its handle for direct hot-path pending checks.
+func (e *memoryEventStore[T]) registerConsumer(consumerID string) *consumer {
 	e.mutex.Lock()
 	defer e.mutex.Unlock()
 
-	e.consumers[consumerID] = &consumer{Offset: e.lastOffset, inFlight: minOffset}
+	cons := &consumer{Offset: e.lastOffset, offsetBytes: e.totalBytes, inFlight: minOffset}
+	if prev, exists := e.consumers[consumerID]; exists {
+		for i, item := range e.consumerList {
+			if item == prev {
+				e.consumerList[i] = cons
+
+				break
+			}
+		}
+	} else {
+		e.consumerList = append(e.consumerList, cons)
+	}
+
+	e.consumers[consumerID] = cons
+
+	return cons
+}
+
+// consumerPending returns a consumer's pending event count and pending byte count under one read lock.
+func (e *memoryEventStore[T]) consumerPending(cons *consumer) (int64, int64) {
+	e.mutex.RLock()
+	defer e.mutex.RUnlock()
+
+	return e.lastOffset - cons.Offset, e.totalBytes - cons.offsetBytes
+}
+
+// setConsumerOffsetLocked moves cons.Offset to newOffset while keeping cons.offsetBytes synchronized.
+// WARNING: please call this function only in a function that has locked the mutex first.
+func (e *memoryEventStore[T]) setConsumerOffsetLocked(cons *consumer, newOffset int64) {
+	cons.Offset = newOffset
+	if newOffset == e.lastOffset {
+		cons.offsetBytes = e.totalBytes
+
+		return
+	}
+
+	start := e.firstAfter(newOffset)
+	if start == len(e.events) {
+		cons.offsetBytes = e.totalBytes
+
+		return
+	}
+
+	cons.offsetBytes = e.events[start].Cum - int64(e.events[start].Size)
 }
 
 // SetConsumerLimit sets the maximum number of events that the consumer may have pending. When
@@ -515,16 +573,11 @@ func (e *memoryEventStore[T]) PendingBytes(consumerID string) int64 {
 	defer e.mutex.RUnlock()
 
 	currentConsumer, err := e.getConsumer(consumerID)
-	if err != nil || len(e.events) == 0 {
+	if err != nil {
 		return 0
 	}
 
-	start := e.firstAfter(currentConsumer.Offset)
-	if start == len(e.events) {
-		return 0
-	}
-
-	return e.events[len(e.events)-1].Cum - (e.events[start].Cum - int64(e.events[start].Size))
+	return e.totalBytes - currentConsumer.offsetBytes
 }
 
 // ProcessPendingBatches is ProcessPendingEvents in batches of at most maxBytes (an event larger than that goes
@@ -629,7 +682,7 @@ func (e *memoryEventStore[T]) nextBatch(currentConsumer *consumer, maxBytes, upT
 func (e *memoryEventStore[T]) enforceConsumerLimitsLocked() int64 {
 	var dropped int64
 
-	for _, consumer := range e.consumers {
+	for _, consumer := range e.consumerList {
 		if consumer.limit <= 0 {
 			continue
 		}
@@ -639,7 +692,7 @@ func (e *memoryEventStore[T]) enforceConsumerLimitsLocked() int64 {
 			// the events of the batch being exported are delivered: they are not given up
 			if floor := max(consumer.inFlight, consumer.Offset); target > floor {
 				dropped += target - floor
-				consumer.Offset = target
+				e.setConsumerOffsetLocked(consumer, target)
 			}
 		}
 	}
@@ -713,7 +766,7 @@ func (e *memoryEventStore[T]) roomLocked(want int) int {
 		room = min(room, e.maxEvents-int64(len(e.events)))
 	}
 
-	for _, c := range e.consumers {
+	for _, c := range e.consumerList {
 		if c.limit > 0 {
 			room = min(room, c.limit-(e.lastOffset-c.Offset))
 		}
@@ -730,12 +783,12 @@ func (e *memoryEventStore[T]) roomLocked(want int) int {
 // A store can therefore hold more than its limit while a batch is in flight (by that batch, at most maxBytes).
 // WARNING: please call this function only in a function that has locked the mutex first.
 func (e *memoryEventStore[T]) evictLaggardsLocked() int64 {
-	if len(e.events) == 0 || len(e.consumers) < 2 {
+	if len(e.events) == 0 || len(e.consumerList) < 2 {
 		return 0
 	}
 
 	lowest, highest := int64(math.MaxInt64), int64(math.MinInt64)
-	for _, c := range e.consumers {
+	for _, c := range e.consumerList {
 		lowest = min(lowest, c.Offset)
 		highest = max(highest, c.Offset)
 	}
@@ -754,7 +807,7 @@ func (e *memoryEventStore[T]) evictLaggardsLocked() int64 {
 
 	moved := false
 
-	for _, laggard := range e.consumers {
+	for _, laggard := range e.consumerList {
 		// the oldest event of a batch that is being exported is not given up: it stays until the batch ends
 		if laggard.Offset != lowest || laggard.Offset >= oldest {
 			continue
@@ -762,13 +815,15 @@ func (e *memoryEventStore[T]) evictLaggardsLocked() int64 {
 
 		switch {
 		case oldest > laggard.inFlight:
-			laggard.Offset = oldest
+			e.setConsumerOffsetLocked(laggard, oldest)
+
 			evicted++
 			moved = true
 		case laggard.pullsAll:
 			// the consumer exports all its backlog in one call: sparing it would pin the whole store behind a stuck
 			// exporter. The event is not counted now: the call settles it (delivered, or counted when it fails).
-			laggard.Offset = oldest
+			e.setConsumerOffsetLocked(laggard, oldest)
+
 			moved = true
 		}
 	}
@@ -787,7 +842,7 @@ func (e *memoryEventStore[T]) evictLaggardsLocked() int64 {
 // batch), skipping it for the others would lose their delivery and free nothing.
 // WARNING: please call this function only in a function that has locked the mutex first.
 func (e *memoryEventStore[T]) reclaimableLocked(oldest, lowest int64) bool {
-	for _, laggard := range e.consumers {
+	for _, laggard := range e.consumerList {
 		if laggard.Offset < oldest && (laggard.Offset != lowest || oldest <= laggard.inFlight && !laggard.pullsAll) {
 			return false
 		}
@@ -839,7 +894,9 @@ func (e *memoryEventStore[T]) updateConsumerOffset(currentConsumer *consumer, of
 		)
 	}
 	// the offset may have been moved forward while the events were exported (see evictLaggardsLocked)
-	currentConsumer.Offset = max(currentConsumer.Offset, offset)
+	if next := max(currentConsumer.Offset, offset); next != currentConsumer.Offset {
+		e.setConsumerOffsetLocked(currentConsumer, next)
+	}
 
 	return nil
 }
@@ -867,11 +924,11 @@ func (e *memoryEventStore[T]) cleanQueueLocked() {
 	// minOffset is also the offset of a consumer that has not consumed anything yet, so it can not be
 	// used as the "not set" marker of the minimum.
 	consumerMinOffset := int64(math.MaxInt64)
-	for _, currentConsumer := range e.consumers {
+	for _, currentConsumer := range e.consumerList {
 		consumerMinOffset = min(consumerMinOffset, currentConsumer.Offset)
 	}
 
-	if len(e.consumers) == 0 {
+	if len(e.consumerList) == 0 {
 		return
 	}
 
