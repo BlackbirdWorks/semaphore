@@ -735,3 +735,70 @@ func TestCapabilities_HolderStatesStale(t *testing.T) {
 	assert.Nil(t, caps.Atomic)
 	assert.False(t, caps.AnswersFromMemory)
 }
+
+// A refresh that brings the same members leaves the held set as it is, whatever the store says of its version, and a
+// segment that stays missing keeps the one empty set: whoever compares the held set by identity sees no change. Other
+// members are another set.
+func TestHolder_Held_IdenticalRefreshKeepsTheSet(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		unversioned bool
+		missing     bool
+		samePulls   int
+		wantSame    bool
+	}{
+		{name: "same members, new version token", samePulls: 3, wantSame: true},
+		{name: "store without versions", unversioned: true, samePulls: 3, wantSame: true},
+		{name: "segment missing, polled repeatedly", missing: true, samePulls: 3, wantSame: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx := context.Background()
+			inner := segmenttest.NewMemorySource(map[string][]string{segAlpha: {"a", "b"}})
+
+			var src segment.SnapshotSource = inner
+			if tt.unversioned {
+				src = unversioned{inner: inner}
+			}
+
+			holder, err := snapshot.New(segAlpha, src, snapshot.Options{})
+			require.NoError(t, err)
+
+			if tt.missing {
+				inner.Delete(segAlpha)
+			}
+
+			_ = holder.Refresh(ctx) // the first answer that the segment is missing is an error
+
+			first, _ := holder.Held()
+			require.NotNil(t, first)
+
+			for range tt.samePulls {
+				if !tt.missing {
+					inner.Set(segAlpha, []string{"b", "a"})
+				}
+
+				_ = holder.Refresh(ctx)
+
+				again, _ := holder.Held()
+				assert.Same(t, first, again)
+			}
+
+			if tt.missing {
+				return
+			}
+
+			inner.Set(segAlpha, []string{"a", "b", "c"})
+			require.NoError(t, holder.Refresh(ctx))
+
+			changed, _ := holder.Held()
+			assert.NotSame(t, first, changed)
+			assert.Equal(t, 3, changed.Len())
+		})
+	}
+}

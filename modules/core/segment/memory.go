@@ -84,13 +84,42 @@ func NewMemberSet(members []string) *MemberSet {
 }
 
 // Len is the number of distinct members.
-func (s *MemberSet) Len() int { return len(s.set) }
+func (s *MemberSet) Len() int {
+	if s == nil {
+		return 0
+	}
+
+	return len(s.set)
+}
 
 // Contains reports whether id is a member.
 func (s *MemberSet) Contains(id string) bool {
 	_, ok := s.set[id]
 
 	return ok
+}
+
+// Equal reports whether the two sets hold the same members. A nil set is the empty set.
+func (s *MemberSet) Equal(other *MemberSet) bool {
+	if s == other {
+		return true
+	}
+
+	if s.Len() != other.Len() {
+		return false
+	}
+
+	if s == nil || other == nil {
+		return true
+	}
+
+	for id := range s.set {
+		if _, ok := other.set[id]; !ok {
+			return false
+		}
+	}
+
+	return true
 }
 
 // All yields the members, in no particular order.
