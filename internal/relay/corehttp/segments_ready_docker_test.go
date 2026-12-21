@@ -26,7 +26,7 @@ func TestE2E_ReadyMeansTheSnapshotMemberIsInTheConfiguration(t *testing.T) {
 
 	rig := newV2With(t, &v2Options{
 		connections: "  acl: {type: valkey, addresses: [\"" + store.address + "\"], forceSingleClient: true}\n",
-		extra:       resolverSection,
+		extra:       resolverSection + "server:\n  inProcessEvaluation: true\n",
 		cold:        true,
 	})
 	rig.flags[dynFlagsObject] = []byte(canaryFlagsYAML)
