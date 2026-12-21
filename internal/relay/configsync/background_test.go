@@ -3,7 +3,7 @@ package configsync_test
 import (
 	"bytes"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"strings"
@@ -102,7 +102,7 @@ func TestGate_CheckNow_RunsApartFromTheRequest(t *testing.T) {
 
 	require.NoError(
 		t,
-		jsonv2.Unmarshal([]byte(strings.TrimSpace(logged.String())), &line, jsonkit.Lenient()),
+		json.Unmarshal([]byte(strings.TrimSpace(logged.String())), &line, jsonkit.Lenient()),
 		logged.String(),
 	)
 	assert.Equal(t, "configsync", line["component"])

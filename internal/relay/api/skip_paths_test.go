@@ -49,6 +49,7 @@ func (r *skipRow) serve(t *testing.T) (*tracetest.SpanRecorder, *slogutil.Observ
 	recorder := tracetest.NewSpanRecorder()
 	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(tracing.NewSuppressFilter(recorder)))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = provider.Shutdown(context.WithoutCancel(t.Context())) })
 
 	metrics, err := metric.NewMetrics()

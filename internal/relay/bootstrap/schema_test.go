@@ -2,7 +2,7 @@ package bootstrap_test
 
 import (
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"maps"
 	"os"
@@ -104,7 +104,7 @@ func TestSchemaDescribesTheContextEnrichmentValues(t *testing.T) {
 		} `json:"$defs"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal(raw, &doc, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(raw, &doc, jsonkit.Lenient()))
 
 	description := doc.Defs["Evaluation"].Properties["contextEnrichment"].Description
 	kinds := []string{"strings", "integers", "finite numbers", "booleans", "lists", "mappings with string keys"}
@@ -128,7 +128,7 @@ func TestSchemaShape(t *testing.T) {
 		} `json:"$defs"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal(raw, &doc, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(raw, &doc, jsonkit.Lenient()))
 
 	tests := []struct {
 		name         string
@@ -387,7 +387,7 @@ func TestSchemaDefaults(t *testing.T) {
 		} `json:"$defs"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal(raw, &doc, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(raw, &doc, jsonkit.Lenient()))
 
 	tests := []struct {
 		want     any
@@ -426,7 +426,7 @@ func TestSchemaDurationPattern(t *testing.T) {
 		} `json:"$defs"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal(raw, &doc, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(raw, &doc, jsonkit.Lenient()))
 
 	// the pattern is written with a lookahead for "at least one non-zero digit", which the regexp package does
 	// not run: split it into the lookahead and the rest
@@ -485,7 +485,7 @@ func TestSchemaByteSizePattern(t *testing.T) {
 		} `json:"$defs"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal(raw, &doc, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(raw, &doc, jsonkit.Lenient()))
 
 	pattern := regexp.MustCompile(doc.Defs["ByteSize"].Pattern)
 
@@ -546,7 +546,7 @@ func TestSchemaByteSizeKnownLimitations(t *testing.T) {
 		} `json:"$defs"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal(raw, &doc, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(raw, &doc, jsonkit.Lenient()))
 
 	pattern := regexp.MustCompile(doc.Defs["ByteSize"].Pattern)
 
@@ -784,7 +784,7 @@ func TestEveryEnumSettingHasAnEmptyValueCase(t *testing.T) {
 		} `json:"$defs"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal(raw, &doc, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(raw, &doc, jsonkit.Lenient()))
 
 	acceptsEmpty, rejectsEmpty := map[string]bool{}, map[string]bool{}
 
@@ -1224,11 +1224,12 @@ func TestRedshiftExclusions(t *testing.T) {
 func newSchemaChecker(raw []byte) (*schemaChecker, schemaObject, error) {
 	var doc schemaObject
 
-	err := jsonv2.Unmarshal(raw, &doc, jsonkit.Lenient())
+	err := json.Unmarshal(raw, &doc, jsonkit.Lenient())
 	if err != nil {
 		return nil, nil, fmt.Errorf("decode schema: %w", err)
 	}
 
+	//nolint:errcheck // optional type assertion in test fake or helper
 	defs, _ := doc["$defs"].(schemaObject)
 
 	return &schemaChecker{defs: defs}, doc, nil
@@ -1240,6 +1241,7 @@ func (c *schemaChecker) resolve(schema schemaObject) schemaObject {
 		return schema
 	}
 
+	//nolint:errcheck // optional type assertion in test fake or helper
 	target, _ := c.defs[strings.TrimPrefix(ref, "#/$defs/")].(schemaObject)
 
 	merged := schemaObject{}
@@ -1283,8 +1285,10 @@ func (c *schemaChecker) checkNot(path string, schema schemaObject, value any) []
 func (c *schemaChecker) checkAllOf(path string, schema schemaObject, value any) []string {
 	var out []string
 
+	//nolint:errcheck // optional type assertion in test fake or helper
 	all, _ := schema["allOf"].([]any)
 	for _, item := range all {
+		//nolint:errcheck // optional type assertion in test fake or helper
 		condition, _ := item.(schemaObject)
 		ifSchema, hasIf := condition["if"].(schemaObject)
 		thenSchema, hasThen := condition["then"].(schemaObject)
@@ -1308,6 +1312,7 @@ func (c *schemaChecker) checkAnyOf(path string, schema schemaObject, value any) 
 	}
 
 	for _, item := range alternatives {
+		//nolint:errcheck // optional type assertion in test fake or helper
 		alternative, _ := item.(schemaObject)
 		if len(c.check(path, alternative, value)) == 0 {
 			return nil
@@ -1328,6 +1333,7 @@ func (c *schemaChecker) checkOneOf(path string, schema schemaObject, value any) 
 	var nested []string
 
 	for _, item := range alternatives {
+		//nolint:errcheck // optional type assertion in test fake or helper
 		alternative, _ := item.(schemaObject)
 
 		violations := c.check(path, alternative, value)
@@ -1368,6 +1374,7 @@ func (c *schemaChecker) checkItems(path string, schema schemaObject, value any) 
 	for i, item := range list {
 		out = append(out, c.check(fmt.Sprintf("%s[%d]", path, i), items, item)...)
 
+		//nolint:errcheck // optional type assertion in test fake or helper
 		if unique, _ := schema["uniqueItems"].(bool); unique && slices.IndexFunc(list, func(other any) bool {
 			return reflect.DeepEqual(other, item)
 		}) != i {
@@ -1498,8 +1505,10 @@ func (c *schemaChecker) checkObject(path string, schema schemaObject, value any)
 
 	var out []string
 
+	//nolint:errcheck // optional type assertion in test fake or helper
 	required, _ := schema["required"].([]any)
 	for _, item := range required {
+		//nolint:errcheck // optional type assertion in test fake or helper
 		name, _ := item.(string)
 		if _, present := obj[name]; !present {
 			out = append(out, path+": missing "+name)
@@ -1514,6 +1523,7 @@ func (c *schemaChecker) checkObject(path string, schema schemaObject, value any)
 
 	out = append(out, checkPropertyCount(path, schema, len(obj))...)
 
+	//nolint:errcheck // optional type assertion in test fake or helper
 	props, _ := schema["properties"].(schemaObject)
 
 	for name, item := range obj {

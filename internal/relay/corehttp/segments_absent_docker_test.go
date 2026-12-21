@@ -3,7 +3,7 @@
 package corehttp_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"net/http"
 	"strings"
 	"testing"
@@ -88,7 +88,7 @@ func answerOf(t *testing.T, rig *v2, flag string) map[string]any {
 
 	var got map[string]any
 
-	require.NoError(t, jsonv2.Unmarshal(body, &got, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(body, &got, jsonkit.Lenient()))
 	delete(got, "key")
 
 	return got
@@ -127,6 +127,7 @@ func TestE2E_AbsentKeyAnswersTheSameInLookupAndSnapshot(t *testing.T) {
 
 						assert.Equal(t, snapshot, lookup)
 
+						//nolint:errcheck // optional type assertion in test fake or helper
 						meta, _ := lookup["metadata"].(map[string]any)
 						assert.NotEqual(t, "STORE_ERROR", meta[flagruntime.MetadataSegmentStatus])
 						assert.NotContains(t, lookup, "errorCode")

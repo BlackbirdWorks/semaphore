@@ -254,6 +254,7 @@ func (c eventCheck) end(b *testing.B) {
 		return
 	}
 
+	//idioms:allow wallclock: measures real wall-clock elapsed duration
 	deadline := time.Now().Add(deliveryDeadline)
 
 	for {
@@ -265,6 +266,7 @@ func (c eventCheck) end(b *testing.B) {
 			break
 		}
 
+		//idioms:allow wallclock: measures real wall-clock elapsed duration
 		if time.Now().After(deadline) {
 			require.Failf(b, "the benchmark is not valid",
 				"%d events are neither delivered (%d) nor counted as dropped (%d)",

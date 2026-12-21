@@ -1,7 +1,7 @@
 package corehttp_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"net/http"
 	"strings"
 	"testing"
@@ -703,7 +703,7 @@ func getChange(t *testing.T, url string, headers http.Header) changeAnswer {
 	require.Equal(t, http.StatusOK, status, string(body))
 
 	var got changeAnswer
-	require.NoError(t, jsonv2.Unmarshal(body, &got, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(body, &got, jsonkit.Lenient()))
 
 	return got
 }

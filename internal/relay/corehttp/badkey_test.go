@@ -263,6 +263,7 @@ func TestBadKey_UnreadBody(t *testing.T) {
 			// the server may close the connection while the client still writes: the answer is still read.
 			require.NoError(t, err)
 
+			//nolint:errcheck // drains response body for connection reuse in test
 			_, _ = io.Copy(io.Discard, resp.Body)
 			require.NoError(t, resp.Body.Close())
 
@@ -460,6 +461,7 @@ func TestBadKey_UnreadChunkedBody(t *testing.T) {
 			conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", server.Listener.Addr().String())
 			require.NoError(t, err)
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = conn.Close() })
 
 			head := "POST " + endpoint.path + " HTTP/1.1\r\nHost: example\r\nX-Api-Key: wrong\r\n" +
@@ -472,6 +474,7 @@ func TestBadKey_UnreadChunkedBody(t *testing.T) {
 			resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
 			require.NoError(t, err)
 
+			//nolint:errcheck // drains response body for connection reuse in test
 			_, _ = io.Copy(io.Discard, resp.Body)
 			require.NoError(t, resp.Body.Close())
 
@@ -505,6 +508,7 @@ func TestBadKey_ExpectContinue(t *testing.T) {
 			conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", server.Listener.Addr().String())
 			require.NoError(t, err)
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = conn.Close() })
 
 			head := fmt.Sprintf("POST %s HTTP/1.1\r\nHost: example\r\nX-Api-Key: wrong\r\n"+
@@ -557,6 +561,7 @@ func TestBadKey_KeepAliveWithoutBody(t *testing.T) {
 			conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", server.Listener.Addr().String())
 			require.NoError(t, err)
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = conn.Close() })
 
 			reader := bufio.NewReader(conn)
@@ -568,6 +573,7 @@ func TestBadKey_KeepAliveWithoutBody(t *testing.T) {
 				resp, readErr := http.ReadResponse(reader, nil)
 				require.NoError(t, readErr)
 
+				//nolint:errcheck // drains response body for connection reuse in test
 				_, _ = io.Copy(io.Discard, resp.Body)
 				require.NoError(t, resp.Body.Close())
 
@@ -624,6 +630,7 @@ func TestBadKey_HTTP2StreamReset(t *testing.T) {
 		resp, doErr := client.Do(req)
 		require.NoError(t, doErr)
 
+		//nolint:errcheck // drains response body for connection reuse in test
 		_, _ = io.Copy(io.Discard, resp.Body)
 		require.NoError(t, resp.Body.Close())
 

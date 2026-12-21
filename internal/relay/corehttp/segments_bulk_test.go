@@ -136,6 +136,7 @@ func TestE2E_TimedOutLookupInBulkAndAllFlags(t *testing.T) {
 			awaitConnected()
 			store.awaitProbe(t)
 
+			//idioms:allow wallclock: measures real wall-clock elapsed duration
 			started := time.Now()
 
 			store.note("first request sent")

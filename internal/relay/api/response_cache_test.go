@@ -76,12 +76,19 @@ func newCacheServer(t *testing.T, keys relaymock.Keys) cacheServer {
 	conf.settings.Swagger = true
 
 	sse := stream.NewSSEBroker()
-	ws := stream.NewWebsocketBroker()
+	wsBroker := stream.NewWebsocketBroker()
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = sse.Close(context.Background()) })
-	t.Cleanup(func() { _ = ws.Close(context.Background()) })
+	//nolint:errcheck // best-effort cleanup in test teardown
+	t.Cleanup(func() { _ = wsBroker.Close(context.Background()) })
 
-	srv := newTestServer(t, conf, &service.Services{Metrics: metrics, SSEService: sse, WebsocketService: ws}, logger)
+	srv := newTestServer(
+		t,
+		conf,
+		&service.Services{Metrics: metrics, SSEService: sse, WebsocketService: wsBroker},
+		logger,
+	)
 
 	main := httptest.NewServer(srv.Handler())
 	t.Cleanup(main.Close)
@@ -153,6 +160,7 @@ func askCache(t *testing.T, base, pattern, body string, headers map[string]strin
 	resp, err := testclient.New(t).Do(req)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = resp.Body.Close() }()
 
 	return cacheAnswer{header: resp.Header, status: resp.Status, code: resp.StatusCode}

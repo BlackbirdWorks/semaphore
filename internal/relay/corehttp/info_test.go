@@ -3,7 +3,7 @@ package corehttp_test
 import (
 	"context"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"net/http"
 	"os"
@@ -107,7 +107,7 @@ func infoConfig(t *testing.T, status *relaycore.Status) []byte {
 		Config jsontext.Value `json:"config"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal(body, &info, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(body, &info, jsonkit.Lenient()))
 
 	return info.Config
 }
@@ -117,7 +117,7 @@ func infoOfStatus(t *testing.T, status *relaycore.Status) model.ConfigInfo {
 
 	var cfg model.ConfigInfo
 
-	require.NoError(t, jsonv2.Unmarshal(infoConfig(t, status), &cfg, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(infoConfig(t, status), &cfg, jsonkit.Lenient()))
 
 	return cfg
 }
@@ -258,7 +258,7 @@ func TestInfo(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			want, err := jsonv2.Marshal(tt.want, jsonkit.Wire())
+			want, err := json.Marshal(tt.want, jsonkit.Wire())
 			require.NoError(t, err)
 
 			assert.JSONEq(t, string(want), string(infoConfig(t, tt.status)))
@@ -537,7 +537,7 @@ func TestInfo_SegmentStoreAccelerator(t *testing.T) {
 
 			var cfg model.ConfigInfo
 
-			require.NoError(t, jsonv2.Unmarshal(raw, &cfg, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal(raw, &cfg, jsonkit.Lenient()))
 			require.Len(t, cfg.SegmentStores, 1)
 			assert.Equal(t, tt.wantAccelerator, cfg.SegmentStores[0].Accelerator)
 			assert.Equal(t, tt.wantAccelerator != nil, strings.Contains(string(raw), `"accelerator"`))
@@ -567,7 +567,7 @@ func configInfoOf(t *testing.T, base string) *model.InfoResponse {
 	require.Equal(t, http.StatusOK, code)
 
 	var info model.InfoResponse
-	require.NoError(t, jsonv2.Unmarshal(body, &info, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(body, &info, jsonkit.Lenient()))
 	require.NotNil(t, info.Config)
 
 	return &info
@@ -777,7 +777,7 @@ func TestE2E_UnknownFieldsInFlagAndSegmentFiles(t *testing.T) {
 		assert.NotContains(t, string(body), secretValue)
 
 		var info model.InfoResponse
-		require.NoError(t, jsonv2.Unmarshal(body, &info, jsonkit.Lenient()))
+		require.NoError(t, json.Unmarshal(body, &info, jsonkit.Lenient()))
 		require.NotNil(t, info.Config)
 
 		return info.Config.UnknownFields

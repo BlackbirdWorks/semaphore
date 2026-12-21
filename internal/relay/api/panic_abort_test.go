@@ -238,6 +238,7 @@ func TestServer_PanicAfterResponseStarted(t *testing.T) {
 
 			resp := get(t, server.URL+streamV1Sse, http.Header{"X-Request-Id": {longID}})
 
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = resp.Body.Close() }()
 
 			assert.Equal(t, tt.wantStatus, resp.StatusCode)
@@ -276,6 +277,7 @@ func TestServer_PanicAfterResponseStarted(t *testing.T) {
 			require.Len(t, panics, 1, "the panic is logged once")
 			assert.Equal(t, slog.LevelError, panics[0].Level)
 
+			//nolint:errcheck // optional type assertion in test fake or helper
 			text, _ := panics[0].ContextMap()["panic"].(string)
 			assert.Equal(t, 1024, utf8.RuneCountInString(text))
 
@@ -331,6 +333,7 @@ func TestServer_SSEPanicMidStream(t *testing.T) {
 
 	broker := stream.NewSSEBroker()
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = broker.Close(context.Background()) })
 
 	srv := newTestServer(t, conf, &service.Services{Metrics: metrics, SSEService: breakingSSE{broker}}, logger)
@@ -338,6 +341,7 @@ func TestServer_SSEPanicMidStream(t *testing.T) {
 
 	resp := get(t, server.URL+streamV1Sse, nil)
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = resp.Body.Close() }()
 
 	require.Equal(t, http.StatusOK, resp.StatusCode)
@@ -383,6 +387,7 @@ func TestServer_WebsocketPanicAfterUpgrade(t *testing.T) {
 
 	broker := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = broker.Close(context.Background()) })
 
 	srv := newTestServer(t, conf,
@@ -394,7 +399,9 @@ func TestServer_WebsocketPanicAfterUpgrade(t *testing.T) {
 	conn, resp, err := websocket.DefaultDialer.DialContext(t.Context(), url, nil)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = resp.Body.Close() }()
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = conn.Close() }()
 
 	messageType, message, err := conn.ReadMessage()
@@ -440,6 +447,7 @@ func TestServer_WebsocketNormalClose(t *testing.T) {
 
 	broker := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = broker.Close(context.Background()) })
 
 	srv := newTestServer(t, conf, &service.Services{Metrics: metrics, WebsocketService: broker}, logger)
@@ -450,6 +458,7 @@ func TestServer_WebsocketNormalClose(t *testing.T) {
 	conn, resp, err := websocket.DefaultDialer.DialContext(t.Context(), url, nil)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, http.StatusSwitchingProtocols, resp.StatusCode, "the client got 101")
@@ -471,7 +480,9 @@ func TestServer_WebsocketNormalClose(t *testing.T) {
 }
 
 func (w breakAfterFirstWrite) Write(p []byte) (int, error) {
+	//nolint:errcheck // best-effort write in test handler or fake
 	_, _ = w.ResponseWriter.Write(p)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	_ = http.NewResponseController(w.ResponseWriter).Flush()
 
 	panic("bulk answer failed")
@@ -506,6 +517,7 @@ func TestServer_BulkPanicAfterFirstBytes(t *testing.T) {
 	resp, err := testclient.New(t).Do(req)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = resp.Body.Close() }()
 
 	require.Equal(t, http.StatusOK, resp.StatusCode)
@@ -527,7 +539,9 @@ func (s streamFunc) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.fn(w, 
 
 // flushText sends text and puts it on the wire.
 func flushText(w http.ResponseWriter, text string) {
+	//nolint:errcheck // best-effort write in test handler or fake
 	_, _ = w.Write([]byte(text))
+	//nolint:errcheck // best-effort cleanup in test teardown
 	_ = http.NewResponseController(w).Flush()
 }
 
@@ -591,6 +605,7 @@ func TestServer_RequestEndings(t *testing.T) {
 			name: "handler flushes before any write, then returns",
 			serve: func(chan struct{}) *service.Services {
 				return &service.Services{SSEService: streamFunc{fn: func(w http.ResponseWriter, _ *http.Request) {
+					//nolint:errcheck // best-effort cleanup in test teardown
 					_ = http.NewResponseController(w).Flush()
 				}}}
 			},
@@ -601,6 +616,7 @@ func TestServer_RequestEndings(t *testing.T) {
 			name: "handler flushes before any write, writes, then returns",
 			serve: func(chan struct{}) *service.Services {
 				return &service.Services{SSEService: streamFunc{fn: func(w http.ResponseWriter, _ *http.Request) {
+					//nolint:errcheck // best-effort cleanup in test teardown
 					_ = http.NewResponseController(w).Flush()
 					flushText(w, "late")
 				}}}
@@ -612,6 +628,7 @@ func TestServer_RequestEndings(t *testing.T) {
 			name: "handler flushes before any write, then panics",
 			serve: func(chan struct{}) *service.Services {
 				return &service.Services{SSEService: streamFunc{fn: func(w http.ResponseWriter, _ *http.Request) {
+					//nolint:errcheck // best-effort cleanup in test teardown
 					_ = http.NewResponseController(w).Flush()
 
 					panic("boom")
@@ -732,6 +749,7 @@ func clientSees(t *testing.T, client *http.Client, req *http.Request, leaveAfter
 		return "no response"
 	}
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
@@ -789,6 +807,7 @@ func TestServer_PanicAfterResponseStartedHTTP2(t *testing.T) {
 	resp, err := server.Client().Do(req)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = resp.Body.Close() }()
 
 	require.Equal(t, 2, resp.ProtoMajor)

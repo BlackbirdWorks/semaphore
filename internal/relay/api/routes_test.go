@@ -30,6 +30,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/notifier"
+	"github.com/blackbirdworks/semaphore/pkgs/poller"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
@@ -117,6 +118,7 @@ func startTestServer(t *testing.T, conf *testConf, withMonitoring bool) (string,
 
 	wsService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = wsService.Close(context.Background()) })
 
 	flagsetManager := newDefaultFlags(t, nil)
@@ -343,6 +345,7 @@ func TestPprofEndpointsStarts(t *testing.T) {
 			resp, err := testclient.New(t).Do(req)
 			require.NoError(t, err)
 
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = resp.Body.Close() }()
 
 			require.Equal(t, tt.expectedStatusCode, resp.StatusCode)
@@ -465,10 +468,13 @@ func TestListenersBindTheirOwnAddresses(t *testing.T) {
 				close(done)
 			}()
 
+			boundTimer := time.NewTimer(10 * time.Second)
+			defer boundTimer.Stop()
+
 			for range 2 {
 				select {
 				case <-bound:
-				case <-time.After(10 * time.Second):
+				case <-boundTimer.C:
 					require.FailNow(t, "a listener was not bound")
 				}
 			}
@@ -498,6 +504,7 @@ func TestDeprecatedAliasHeaders(t *testing.T) {
 	cfg.flags = flagsetManager
 
 	sseService := stream.NewSSEBroker()
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = sseService.Close(context.Background()) }()
 
 	apiServer := newTestServer(t, cfg, &service.Services{
@@ -564,19 +571,23 @@ func readWSFrames(conn *websocket.Conn) <-chan string {
 func changeFlagUntilFrame(t *testing.T, path, flagName string, frames <-chan string) string {
 	t.Helper()
 
-	deadline := time.After(20 * time.Second)
+	deadline := time.NewTimer(20 * time.Second)
+	defer deadline.Stop()
 
-	for {
-		writeFlagFile(t, path, flagName, fmt.Sprintf("value-%d", time.Now().UnixNano()))
+	retryTicks, stopRetry := poller.NewTicker(3 * time.Second)
+	defer stopRetry()
+
+	for attempt := 1; ; attempt++ {
+		writeFlagFile(t, path, flagName, fmt.Sprintf("value-%d", attempt))
 
 		select {
 		case frame, ok := <-frames:
 			require.True(t, ok, "websocket connection closed before receiving a frame")
 
 			return frame
-		case <-deadline:
+		case <-deadline.C:
 			require.Failf(t, "no websocket frame received", "after changing %s", flagName)
-		case <-time.After(3 * time.Second):
+		case <-retryTicks:
 		}
 	}
 }
@@ -600,6 +611,7 @@ func TestWebsocketFlagChangeWithFlagsets(t *testing.T) {
 	logger := slog.New(slog.DiscardHandler)
 	wsService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = wsService.Close(context.Background()) })
 
 	flagset := func(name, apiKey, path string) relaymock.Named {
@@ -648,8 +660,10 @@ func TestWebsocketFlagChangeWithFlagsets(t *testing.T) {
 				conn, resp, dialErr := websocket.DefaultDialer.Dial(wsURL+tt.path+apiKeyQuery()+apiKey, nil)
 				require.NoError(t, dialErr)
 
+				//nolint:errcheck // best-effort cleanup in test teardown
 				_ = resp.Body.Close()
 
+				//nolint:errcheck // best-effort cleanup in test teardown
 				t.Cleanup(func() { _ = conn.Close() })
 
 				return readWSFrames(conn)
@@ -689,11 +703,13 @@ func TestWebsocketFlagChangeWithFlagsets(t *testing.T) {
 
 				ws, resp, dialErr := websocket.DefaultDialer.Dial(wsURL+endpoint.path+apiKeyQuery()+tt.apiKey, nil)
 				if ws != nil {
+					//nolint:errcheck // best-effort cleanup in test teardown
 					_ = ws.Close()
 				}
 
 				require.ErrorIs(t, dialErr, websocket.ErrBadHandshake)
 
+				//nolint:errcheck // best-effort cleanup in defer
 				defer func() { _ = resp.Body.Close() }()
 
 				assert.Equal(t, tt.want, resp.StatusCode)

@@ -7,7 +7,7 @@ import (
 	"crypto/tls"
 	"crypto/x509"
 	"encoding/hex"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -137,6 +137,7 @@ func TestServerTLS(t *testing.T) {
 			require.NoError(t, err)
 
 			wsSvc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = wsSvc.Close(context.Background()) }()
 
 			conf := &testConf{
@@ -180,6 +181,7 @@ func TestServerTLS(t *testing.T) {
 
 			require.NoError(t, err)
 
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = resp.Body.Close() }()
 
 			assert.Equal(t, http.StatusOK, resp.StatusCode)
@@ -310,10 +312,11 @@ func reportedFingerprint(t *testing.T, opsURL string) string {
 	resp, err := testclient.New(t).Do(req)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = resp.Body.Close() }()
 
 	var body model.InfoResponse
-	require.NoError(t, jsonv2.UnmarshalRead(resp.Body, &body, jsonkit.Lenient()))
+	require.NoError(t, json.UnmarshalRead(resp.Body, &body, jsonkit.Lenient()))
 	require.Len(t, body.Listeners, 1)
 
 	return body.Listeners[0].Fingerprint
@@ -390,6 +393,7 @@ func TestServerTLS_reloadReport(t *testing.T) {
 				conn, dialErr := dialer.DialContext(t.Context(), "tcp", address)
 				require.NoError(t, dialErr)
 
+				//nolint:errcheck // best-effort cleanup in defer
 				defer func() { _ = conn.Close() }()
 
 				tlsConn, ok := conn.(*tls.Conn)
@@ -457,6 +461,7 @@ func peerCertificate(t *testing.T, port int) *x509.Certificate {
 
 	resp, err := client.Do(req)
 	if err == nil {
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = resp.Body.Close()
 	}
 
@@ -566,6 +571,7 @@ func TestServerTLS_sources(t *testing.T) {
 			// a client that does not pin the certificate refuses it
 			refused, err := get(&tls.Config{Time: clocktest.Instant, MinVersion: tls.VersionTLS12}, true)
 			if err == nil {
+				//nolint:errcheck // best-effort cleanup in test teardown
 				_ = refused.Body.Close()
 			}
 
@@ -575,6 +581,7 @@ func TestServerTLS_sources(t *testing.T) {
 			resp, err := get(pinned, true)
 			require.NoError(t, err)
 
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = resp.Body.Close() }()
 
 			assert.Equal(t, 2, resp.ProtoMajor)
@@ -582,6 +589,7 @@ func TestServerTLS_sources(t *testing.T) {
 			resp1, err := get(pinned, false)
 			require.NoError(t, err)
 
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = resp1.Body.Close() }()
 
 			assert.Equal(t, 1, resp1.ProtoMajor)
@@ -595,10 +603,11 @@ func TestServerTLS_sources(t *testing.T) {
 			infoResp, err := testclient.New(t).Do(infoReq)
 			require.NoError(t, err)
 
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = infoResp.Body.Close() }()
 
 			var body model.InfoResponse
-			require.NoError(t, jsonv2.UnmarshalRead(infoResp.Body, &body, jsonkit.Lenient()))
+			require.NoError(t, json.UnmarshalRead(infoResp.Body, &body, jsonkit.Lenient()))
 			require.Len(t, body.Listeners, 1)
 
 			got := body.Listeners[0]
@@ -677,6 +686,7 @@ func TestServerEnableH2C(t *testing.T) {
 			require.NoError(t, err)
 
 			wsSvc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = wsSvc.Close(context.Background()) }()
 
 			flagsetMgr := newDefaultFlags(t, []notifier.Notifier{metric.NewPrometheusNotifier(metrics)})
@@ -714,6 +724,7 @@ func TestServerEnableH2C(t *testing.T) {
 			resp, err := client.Do(req)
 			if tt.wantErr {
 				if err == nil {
+					//nolint:errcheck // best-effort cleanup in test teardown
 					_ = resp.Body.Close()
 				}
 
@@ -724,6 +735,7 @@ func TestServerEnableH2C(t *testing.T) {
 
 			require.NoError(t, err)
 
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = resp.Body.Close() }()
 
 			assert.Equal(t, http.StatusOK, resp.StatusCode)
@@ -853,6 +865,7 @@ func sendWithKey(t *testing.T, method, target, body, key string, keyInQuery bool
 	resp, requestWithContextErr := testclient.New(t).Do(req)
 	require.NoError(t, requestWithContextErr)
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = resp.Body.Close() }()
 
 	raw, requestWithContextErr := io.ReadAll(resp.Body)
@@ -879,10 +892,12 @@ func TestFlagsetMode_EvaluationKeysOutsideFlagsets(t *testing.T) {
 
 	wsService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = wsService.Close(context.Background()) })
 
 	sseService := stream.NewSSEBroker()
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = sseService.Close(context.Background()) })
 	proxyConf.flags = relaymock.NewNamed(t, relaymock.Named{
 		Name: "tenant", APIKeys: []string{flagSetKey}, Config: relaymock.FileConfig(fixtures.FlagConfigYAMLParentPath),

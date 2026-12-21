@@ -2,7 +2,7 @@ package corehttp_test
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -76,7 +76,7 @@ func tryEval(rig *v2, flag, key string) (_ evalBody, err error) {
 
 	var got evalBody
 
-	err = jsonv2.Unmarshal(body, &got, jsonkit.Lenient())
+	err = json.Unmarshal(body, &got, jsonkit.Lenient())
 	if err != nil {
 		return got, fmt.Errorf("unmarshal: %w", err)
 	}

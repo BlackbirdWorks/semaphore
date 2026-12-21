@@ -5,7 +5,7 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"os"
 	"reflect"
@@ -129,7 +129,7 @@ func checkResolvedCanary(tb testing.TB, doc []byte, inline, allowResolveErrors b
 		require.NotContains(tb, fmt.Sprintf(verb, cfg), canary)
 	}
 
-	asJSON, err := jsonv2.Marshal(cfg, jsonkit.Wire())
+	asJSON, err := json.Marshal(cfg, jsonkit.Wire())
 	require.NoError(tb, err)
 	require.NotContains(tb, string(asJSON), canary)
 

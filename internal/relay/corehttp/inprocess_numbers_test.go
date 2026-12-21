@@ -2,7 +2,7 @@ package corehttp_test
 
 import (
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"net/http"
 	"strings"
 	"testing"
@@ -118,7 +118,7 @@ func TestE2E_FlagConfigurationInProcessNumbersAndExperimentation(t *testing.T) {
 		Flags map[string]jsontext.Value `json:"flags"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal(body, &got, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(body, &got, jsonkit.Lenient()))
 
 	tests := []struct {
 		flag, wantQuery string
@@ -186,7 +186,7 @@ func TestE2E_FlagConfigurationInProcessNumbersAndExperimentation(t *testing.T) {
 				} `json:"targeting"`
 			}
 
-			require.NoError(t, jsonv2.Unmarshal(raw, &flag, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal(raw, &flag, jsonkit.Lenient()))
 
 			if tt.wantBig != "" {
 				big := flag.Variations["big"]

@@ -3,7 +3,7 @@ package corehttp_test
 import (
 	"context"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"net"
@@ -133,7 +133,7 @@ func assertBasicProbeBody(t *testing.T, body []byte, msg string) {
 
 	var got probeBody
 
-	require.NoError(t, jsonv2.Unmarshal(body, &got, jsonkit.Strict()), msg)
+	require.NoError(t, json.Unmarshal(body, &got, jsonkit.Strict()), msg)
 
 	if got.State != "" {
 		assert.Contains(t, corehttp.ReadyStates(), got.State, msg)
@@ -356,14 +356,14 @@ func TestReadiness(t *testing.T) {
 				}
 
 				code, body := ready.Ready()
-				got, err := jsonv2.Marshal(body, jsonkit.Wire())
+				got, err := json.Marshal(body, jsonkit.Wire())
 				require.NoError(t, err, stp.name)
 				assert.Equal(t, stp.wantReadyz, code, stp.name)
 				assert.JSONEq(t, stp.wantReadyBod, string(got), stp.name)
 				assertBasicProbeBody(t, got, stp.name)
 
 				code, body = ready.Started()
-				got, err = jsonv2.Marshal(body, jsonkit.Wire())
+				got, err = json.Marshal(body, jsonkit.Wire())
 				require.NoError(t, err, stp.name)
 				assert.Equal(t, stp.wantStartz, code, stp.name)
 				assert.JSONEq(t, stp.wantStartBod, string(got), stp.name)
@@ -476,7 +476,7 @@ func (r *storeRig) ask() (int, string) {
 
 	code, body := r.ready.Ready()
 
-	got, err := jsonv2.Marshal(body, jsonkit.Wire())
+	got, err := json.Marshal(body, jsonkit.Wire())
 	if err != nil {
 		return code, err.Error()
 	}
@@ -623,6 +623,7 @@ func holdingListener(tb testing.TB) string {
 	})
 
 	tb.Cleanup(func() {
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = listener.Close()
 
 		wg.Wait()
@@ -631,6 +632,7 @@ func holdingListener(tb testing.TB) string {
 		defer mu.Unlock()
 
 		for _, conn := range conns {
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = conn.Close()
 		}
 	})
@@ -739,7 +741,7 @@ func TestProbes_OutageAfterGoodLoadNeverUnready(t *testing.T) {
 	require.Equal(t, http.StatusOK, code)
 
 	var info model.InfoResponse
-	require.NoError(t, jsonv2.Unmarshal(body, &info, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(body, &info, jsonkit.Lenient()))
 	require.NotNil(t, info.Config)
 	assert.Equal(t, uint64(1), info.Config.Generation)
 	assert.NotNil(t, info.Config.Staleness.LastConfirmed)
@@ -815,7 +817,7 @@ func TestInfo_CompatAndZeroFlagSets(t *testing.T) {
 	require.Equal(t, http.StatusOK, code)
 
 	var raw map[string]jsontext.Value
-	require.NoError(t, jsonv2.Unmarshal(body, &raw, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(body, &raw, jsonkit.Lenient()))
 	assert.Contains(t, raw, "cacheRefresh")
 	assert.Contains(t, raw, "config")
 }
@@ -859,7 +861,7 @@ func TestInfo_Degraded(t *testing.T) {
 	}
 
 	var info model.InfoResponse
-	require.NoError(t, jsonv2.Unmarshal(body, &info, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(body, &info, jsonkit.Lenient()))
 	require.NotNil(t, info.Config)
 
 	// the dates come from the clocks of the stores: the fixture pins the rest, except the two counters of polling rounds
@@ -868,7 +870,7 @@ func TestInfo_Degraded(t *testing.T) {
 	info.Config.Staleness = model.StalenessInfo{}
 	roundCounters(t, info.Config.FlagSources)
 
-	got, err := jsonv2.Marshal(info, jsonkit.Indented("  "))
+	got, err := json.Marshal(info, jsonkit.Indented("  "))
 	require.NoError(t, err)
 
 	fixture.Assert(t, fixturesFS, "info_degraded.json", append(got, '\n'))
@@ -946,7 +948,7 @@ semaphore_resource_count{kind="object",state="stale"} 0
 	_, _, body := do(t, http.MethodGet, rig.opsURL+"/info", "", nil)
 
 	var info model.InfoResponse
-	require.NoError(t, jsonv2.Unmarshal(body, &info, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(body, &info, jsonkit.Lenient()))
 	require.NotNil(t, info.Config)
 	require.NotNil(t, info.Config.LastRejected)
 
@@ -1065,7 +1067,7 @@ func TestInfo_LostClaimIsListed(t *testing.T) {
 	assert.Equal(t, connName+"/flagsets/two.yaml", info.Invalid[0].File)
 	assert.Contains(t, info.Invalid[0].Reason, "is claimed by "+connName+"/flagsets/one.yaml")
 
-	raw, err := jsonv2.Marshal(info, jsonkit.Wire())
+	raw, err := json.Marshal(info, jsonkit.Wire())
 	require.NoError(t, err)
 	assert.NotContains(t, string(raw), tenantKey, "an API key is never in /info")
 }
@@ -1119,19 +1121,19 @@ func TestReadiness_StartWaiting(t *testing.T) {
 			src.set(status)
 
 			code, body := corehttp.NewReadiness(src).Ready()
-			got, err := jsonv2.Marshal(body, jsonkit.Wire())
+			got, err := json.Marshal(body, jsonkit.Wire())
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantCode, code)
 			assert.JSONEq(t, tt.wantBody, string(got))
 
 			liveCode, live := corehttp.NewReadiness(src).Live()
-			gotLive, err := jsonv2.Marshal(live, jsonkit.Wire())
+			gotLive, err := json.Marshal(live, jsonkit.Wire())
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantCode, liveCode, "the liveness follows the wait")
 			assert.JSONEq(t, tt.wantLive, string(gotLive))
 
 			startCode, started := corehttp.NewReadiness(src).Started()
-			gotStarted, err := jsonv2.Marshal(started, jsonkit.Wire())
+			gotStarted, err := json.Marshal(started, jsonkit.Wire())
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantCode, startCode, "the start is not complete while a gated connection is waited for")
 			assert.JSONEq(t, tt.wantStart, string(gotStarted))
@@ -1182,7 +1184,7 @@ func TestReadiness_WaitsForTheSnapshotSegments(t *testing.T) {
 			ready := corehttp.NewReadiness(src)
 
 			code, body := ready.Ready()
-			got, err := jsonv2.Marshal(body, jsonkit.Wire())
+			got, err := json.Marshal(body, jsonkit.Wire())
 			require.NoError(t, err)
 			assert.Equal(t, tt.wantCode, code)
 			assert.JSONEq(t, tt.wantBody, string(got))

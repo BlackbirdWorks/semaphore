@@ -2,7 +2,7 @@ package corehttp_test
 
 import (
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"net/http"
 	"strings"
@@ -158,7 +158,7 @@ func outcomeOf(tb testing.TB, raw jsontext.Value) string {
 		Reason string `json:"reason"`
 	}
 
-	require.NoError(tb, jsonv2.Unmarshal(raw, &answer, jsonkit.Lenient()))
+	require.NoError(tb, json.Unmarshal(raw, &answer, jsonkit.Lenient()))
 
 	if answer.Reason == "DISABLED" {
 		return outcomeDisabled
@@ -189,14 +189,14 @@ func scheduleEndpoints() []scheduleEndpoint {
 				Flags []jsontext.Value `json:"flags"`
 			}
 
-			require.NoError(tb, jsonv2.Unmarshal(out, &answer, jsonkit.Lenient()))
+			require.NoError(tb, json.Unmarshal(out, &answer, jsonkit.Lenient()))
 
 			for _, raw := range answer.Flags {
 				var named struct {
 					Key string `json:"key"`
 				}
 
-				require.NoError(tb, jsonv2.Unmarshal(raw, &named, jsonkit.Lenient()))
+				require.NoError(tb, json.Unmarshal(raw, &named, jsonkit.Lenient()))
 
 				if named.Key == flag {
 					return outcomeOf(tb, raw)
@@ -228,7 +228,7 @@ func scheduleEndpoints() []scheduleEndpoint {
 				Flags map[string]jsontext.Value `json:"flags"`
 			}
 
-			require.NoError(tb, jsonv2.Unmarshal(out, &answer, jsonkit.Lenient()))
+			require.NoError(tb, json.Unmarshal(out, &answer, jsonkit.Lenient()))
 			require.Contains(tb, answer.Flags, flag)
 
 			return outcomeOf(tb, answer.Flags[flag])
@@ -484,7 +484,7 @@ func TestSchedule_FlagConfigurationCarriesTheSchedules(t *testing.T) {
 		} `json:"flags"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal(out, &answer, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(out, &answer, jsonkit.Lenient()))
 
 	step := answer.Flags[flagStep].ScheduledRollout
 	require.Len(t, step, 1)

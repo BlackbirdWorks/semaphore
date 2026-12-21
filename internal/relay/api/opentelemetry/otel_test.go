@@ -272,6 +272,7 @@ func TestOtelService_Init_JaegerRemoteSampler(t *testing.T) {
 				default:
 				}
 
+				//nolint:errcheck // best-effort write in test handler or fake
 				_, _ = w.Write([]byte(`{"strategyType":"PROBABILISTIC","probabilisticSampling":{"samplingRate":0}}`))
 			}))
 			t.Cleanup(srv.Close)

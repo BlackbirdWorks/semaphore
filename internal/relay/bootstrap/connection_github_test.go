@@ -1,7 +1,7 @@
 package bootstrap_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"testing"
 	"time"
@@ -202,7 +202,7 @@ func TestGitHubConnection_DumpsShowReferencesOnly(t *testing.T) {
 	cfg, err := bootstrap.Parse([]byte(doc), nil, options(nil, nil, true))
 	require.NoError(t, err)
 
-	asJSON, err := jsonv2.Marshal(cfg, jsonkit.Wire())
+	asJSON, err := json.Marshal(cfg, jsonkit.Wire())
 	require.NoError(t, err)
 
 	asYAML, err := yaml.Marshal(cfg)

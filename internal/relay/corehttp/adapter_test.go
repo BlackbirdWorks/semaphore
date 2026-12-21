@@ -3,7 +3,7 @@ package corehttp_test
 import (
 	"bufio"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"net/http"
 	"runtime"
 	"strconv"
@@ -215,7 +215,7 @@ func TestServer_Monitoring(t *testing.T) {
 		Flagsets map[string]string `json:"flagsets"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal(body, &info, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(body, &info, jsonkit.Lenient()))
 	assert.Contains(t, info.Flagsets, setName)
 }
 
@@ -262,7 +262,7 @@ func TestServer_HandlersDoNotChangeResults(t *testing.T) {
 	rig := newV2(t)
 	set := rig.core.Holder().Load().FlagSets[setName]
 
-	tableBefore, err := jsonv2.Marshal(set.Flags, jsonkit.Wire())
+	tableBefore, err := json.Marshal(set.Flags, jsonkit.Wire())
 	require.NoError(t, err)
 
 	cases := allCases()
@@ -278,7 +278,7 @@ func TestServer_HandlersDoNotChangeResults(t *testing.T) {
 		assert.Equal(t, string(first[idx]), string(again), tt.name)
 	}
 
-	tableAfter, err := jsonv2.Marshal(set.Flags, jsonkit.Wire())
+	tableAfter, err := json.Marshal(set.Flags, jsonkit.Wire())
 	require.NoError(t, err)
 	assert.JSONEq(t, string(tableBefore), string(tableAfter), "the shared table is unchanged")
 	assert.Same(t, set, rig.core.Holder().Load().FlagSets[setName], "no new runtime was needed")
@@ -310,7 +310,7 @@ func TestE2E_ChangeAfterOnePoll(t *testing.T) {
 			Value string `json:"value"`
 		}
 
-		require.NoError(t, jsonv2.Unmarshal(body, &res, jsonkit.Lenient()))
+		require.NoError(t, json.Unmarshal(body, &res, jsonkit.Lenient()))
 
 		return res.Value
 	}
@@ -370,6 +370,7 @@ func released(runtimePtr weak.Pointer[flagruntime.Runtime]) bool {
 	const collections = 5
 
 	for range collections {
+		//nolint:revive // forces GC to assert weak pointer to old runtime is cleared
 		runtime.GC()
 
 		if runtimePtr.Value() == nil {

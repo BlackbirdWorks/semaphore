@@ -3,7 +3,7 @@ package corehttp_test
 import (
 	"bytes"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -23,7 +23,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/api"
 	"github.com/blackbirdworks/semaphore/internal/relay/corehttp"
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
-	ofrephandler "github.com/blackbirdworks/semaphore/internal/relay/handler/ofrep"
+	"github.com/blackbirdworks/semaphore/internal/relay/handler/ofrep"
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
@@ -157,7 +157,7 @@ type sinkManager struct{ exporter.NoDrops }
 type valueRoutes struct {
 	eval   *semaphore.FlagEval
 	all    *semaphore.AllFlags
-	ofrep  ofrephandler.EvaluateCtrl
+	ofrep  ofrep.EvaluateCtrl
 	status int
 }
 
@@ -358,7 +358,7 @@ func newBulkRouteOf(tb testing.TB, flagsYAML string) bulkRoute {
 	tb.Helper()
 
 	rig := newV2With(tb, &v2Options{flags: flagsYAML})
-	ctrl := ofrephandler.NewOFREPEvaluate(corehttp.NewAdapter(rig.core), &metric.Metrics{}, ofrephandler.EventStream{})
+	ctrl := ofrep.NewOFREPEvaluate(corehttp.NewAdapter(rig.core), &metric.Metrics{}, ofrep.EventStream{})
 	route := bulkRoute{handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		err := ctrl.BulkEvaluate(w, r)
 		if err != nil {
@@ -572,7 +572,7 @@ func newFlagChangeRoute(tb testing.TB, flags int) (*semaphore.FlagChangeAPICtrl,
 
 	var got changeAnswer
 
-	require.NoError(tb, jsonv2.Unmarshal(out.Body.StoredJSON(), &got, jsonkit.Lenient()))
+	require.NoError(tb, json.Unmarshal(out.Body.StoredJSON(), &got, jsonkit.Lenient()))
 	require.Len(tb, got.Flags, flags)
 
 	return ctrl, input
@@ -1012,7 +1012,7 @@ func newValueRoutes(tb testing.TB, flags int, value string) *valueRoutes {
 	adapter := corehttp.NewAdapter(rig.source)
 
 	return &valueRoutes{
-		ofrep: ofrephandler.NewOFREPEvaluate(adapter, &metric.Metrics{}, ofrephandler.EventStream{}),
+		ofrep: ofrep.NewOFREPEvaluate(adapter, &metric.Metrics{}, ofrep.EventStream{}),
 		eval:  semaphore.NewFlagEval(adapter, &metric.Metrics{}),
 		all:   semaphore.NewAllFlags(adapter, &metric.Metrics{}),
 	}

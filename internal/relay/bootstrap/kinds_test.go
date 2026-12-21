@@ -286,6 +286,7 @@ func TestExporterKinds(t *testing.T) {
 
 				wantEvents := bootstrap.DefaultMaxEvents
 				if explicit := bodyValue(tcase.body, "maxEventInMemory"); explicit != "" {
+					//nolint:errcheck // test helper parses controlled fixture input
 					wantEvents, _ = strconv.Atoi(explicit)
 				}
 

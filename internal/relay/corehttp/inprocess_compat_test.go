@@ -2,7 +2,7 @@ package corehttp_test
 
 import (
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"net/http"
 	"strings"
 	"testing"
@@ -125,7 +125,7 @@ func TestE2E_FlagConfigurationInProcessCompatibility(t *testing.T) {
 		Flags map[string]jsontext.Value `json:"flags"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal(body, &got, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(body, &got, jsonkit.Lenient()))
 
 	tests := []struct {
 		flag          string
@@ -365,7 +365,7 @@ over-bytes-flag:
 		Flags map[string]jsontext.Value `json:"flags"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal(body, &got, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(body, &got, jsonkit.Lenient()))
 
 	tests := []struct {
 		flag          string
