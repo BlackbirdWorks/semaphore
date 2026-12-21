@@ -78,6 +78,7 @@ func TestSSEService_ScheduleEventHasItsOwnID(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				svc := stream.NewSSEBroker()
 
+				//nolint:errcheck // best-effort cleanup in test teardown
 				t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 				client := bubbleClient(t, svc, resumeStream, tt.state, tt.lastID)

@@ -223,6 +223,7 @@ func TestAPIKey_RawLowerCaseLineOnTheWire(t *testing.T) {
 	conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", srv.Listener.Addr().String())
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = conn.Close() })
 
 	_, err = io.WriteString(conn, "GET / HTTP/1.1\r\nHost: x\r\nx-api-key: raw-line-key\r\nConnection: close\r\n\r\n")

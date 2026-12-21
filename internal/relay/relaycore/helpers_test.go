@@ -3,7 +3,7 @@ package relaycore_test
 import (
 	"bytes"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -566,6 +566,7 @@ func (r *rig) value(key string) (any, flagruntime.Route) {
 		return nil, route
 	}
 
+	//nolint:errcheck // test asserts returned value or details directly
 	res, _ := r.core.Evaluator().
 		RawVariation(context.Background(), set, flagName, ffcontext.NewEvaluationContext("user"), nil)
 
@@ -576,6 +577,7 @@ func (r *rig) value(key string) (any, flagruntime.Route) {
 func goroutinesLabelled(key, value string) []string {
 	var profile bytes.Buffer
 
+	//nolint:errcheck // in-memory buffer write never fails
 	_ = pprof.Lookup("goroutine").WriteTo(&profile, 1)
 
 	var out []string
@@ -588,7 +590,7 @@ func goroutinesLabelled(key, value string) []string {
 			}
 
 			var labels map[string]string
-			if jsonv2.Unmarshal([]byte(raw), &labels, jsonkit.Lenient()) == nil && labels[key] == value {
+			if json.Unmarshal([]byte(raw), &labels, jsonkit.Lenient()) == nil && labels[key] == value {
 				out = append(out, group)
 			}
 		}

@@ -232,6 +232,7 @@ func TestBindBody_DeclaredOverTheLimitClosesTheConnection(t *testing.T) {
 
 			var target map[string]any
 
+			//nolint:errcheck // error ignored; test checks side effects or faults
 			_ = helper.BindBody(rec, req, &target, limit)
 
 			assert.Equal(t, tt.wantClose, rec.Header().Get("Connection") == "close")

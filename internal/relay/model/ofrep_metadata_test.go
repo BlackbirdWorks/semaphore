@@ -1,7 +1,7 @@
 package model_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"strconv"
 	"testing"
 
@@ -68,10 +68,10 @@ func TestRelayMetadata_SameBytesAsMap(t *testing.T) {
 				Key: "k", Value: true, Reason: reasonStatic, Variant: "A", Metadata: asMap,
 			}
 
-			got, err := jsonv2.Marshal(typed, jsonkit.Wire())
+			got, err := json.Marshal(typed, jsonkit.Wire())
 			require.NoError(t, err)
 
-			want, err := jsonv2.Marshal(mapped, jsonkit.Wire())
+			want, err := json.Marshal(mapped, jsonkit.Wire())
 			require.NoError(t, err)
 
 			assert.Equal(t, string(want), string(got))
@@ -84,14 +84,14 @@ func TestRelayMetadata_SameBytesAsMap(t *testing.T) {
 func containsMetadata(body []byte) bool {
 	var parsed map[string]any
 
-	return jsonv2.Unmarshal(body, &parsed, jsonkit.Lenient()) == nil && parsed["metadata"] != nil
+	return json.Unmarshal(body, &parsed, jsonkit.Lenient()) == nil && parsed["metadata"] != nil
 }
 
 // A status that is not one of the reported ones is a defect of the caller: the encoding refuses it.
 func TestRelayMetadata_UnknownSegmentStatusIsRefused(t *testing.T) {
 	t.Parallel()
 
-	_, err := jsonv2.Marshal(model.RelayMetadata{SegmentStatus: model.SegmentStatus(200)}, jsonkit.Wire())
+	_, err := json.Marshal(model.RelayMetadata{SegmentStatus: model.SegmentStatus(200)}, jsonkit.Wire())
 	require.Error(t, err)
 }
 
@@ -164,7 +164,7 @@ func TestOFREPEvaluateResponses_StoredValueMetadata(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			body, marshalErr := jsonv2.Marshal(tt.response, jsonkit.Wire())
+			body, marshalErr := json.Marshal(tt.response, jsonkit.Wire())
 			require.NoError(t, marshalErr)
 			assert.JSONEq(t, tt.want, string(body))
 		})
@@ -202,10 +202,10 @@ func TestBulkItem_RelayKeysSameBytesAsMap(t *testing.T) {
 			ErrorDetails: "", Relay: model.RelayMetadata{},
 		}
 
-		got, err := jsonv2.Marshal(&item, jsonkit.Wire())
+		got, err := json.Marshal(&item, jsonkit.Wire())
 		require.NoError(t, err)
 
-		wantBytes, err := jsonv2.Marshal(&want, jsonkit.Wire())
+		wantBytes, err := json.Marshal(&want, jsonkit.Wire())
 		require.NoError(t, err)
 
 		assert.JSONEq(t, string(wantBytes), string(got), "combo %d", combo)

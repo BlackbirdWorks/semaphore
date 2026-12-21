@@ -93,6 +93,7 @@ func (l holdListener) Accept() (net.Conn, error) {
 func handlerWaits(row string) bool {
 	var dump strings.Builder
 
+	//nolint:errcheck // in-memory buffer write never fails
 	_ = pprof.Lookup("goroutine").WriteTo(&dump, 1)
 
 	for stack := range strings.SplitSeq(dump.String(), "\n\n") {
@@ -117,7 +118,8 @@ func TestWSFlagChange_Handler_WaitsForThePingLoop(t *testing.T) {
 	}{
 		{
 			name: "the client disconnects",
-			end:  func(client *websocket.Conn, _ context.CancelFunc) { _ = client.Close() },
+			//nolint:errcheck // best-effort cleanup in test teardown
+			end: func(client *websocket.Conn, _ context.CancelFunc) { _ = client.Close() },
 		},
 		{
 			name: "the server ends the request",
@@ -131,6 +133,7 @@ func TestWSFlagChange_Handler_WaitsForThePingLoop(t *testing.T) {
 
 			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			ctrl := semaphore.NewWsFlagChange(svc, newDefaultFlagsetMgr(), semaphore.WithPingInterval(1))

@@ -31,6 +31,7 @@ func BenchmarkWebsocketBroadcast(b *testing.B) {
 		b.Run("clients="+strconv.Itoa(clients), func(b *testing.B) {
 			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+			//nolint:errcheck // benchmark measures steady-state call
 			b.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			var total, count atomic.Int64
@@ -77,6 +78,7 @@ func BenchmarkWebsocketSwapOtherSets(b *testing.B) {
 		b.Run("others="+strconv.Itoa(others), func(b *testing.B) {
 			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+			//nolint:errcheck // benchmark measures steady-state call
 			b.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			var total, count atomic.Int64
@@ -110,6 +112,7 @@ func BenchmarkWebsocketRegisterDeregister(b *testing.B) {
 		b.Run("others="+strconv.Itoa(others), func(b *testing.B) {
 			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+			//nolint:errcheck // benchmark measures steady-state call
 			b.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			registerOthers(b, svc, others)
@@ -131,6 +134,7 @@ func BenchmarkWebsocketRegisterDeregister(b *testing.B) {
 
 // spinUntil waits, without allocating, until the counter reaches target; it reports false after anonBound.
 func spinUntil(counter *atomic.Int64, target int64) bool {
+	//idioms:allow wallclock: measures real wall-clock elapsed duration
 	start := time.Now()
 
 	for counter.Load() < target {

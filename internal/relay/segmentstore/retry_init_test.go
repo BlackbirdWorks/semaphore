@@ -173,6 +173,7 @@ func TestConnections_CheckFollowsTheLaterAttemptsOfInit(t *testing.T) {
 			got := make([]bool, 0, len(tt.script))
 
 			for range tt.script {
+				//nolint:errcheck // error ignored; test checks side effects or faults
 				_ = init() // one attempt of the poll of the relay
 
 				got = append(got, target.Check(t.Context()) != nil)

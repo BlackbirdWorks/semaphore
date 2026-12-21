@@ -106,6 +106,7 @@ func TestNew_EveryFlagSourceKindGetsTheStartDeadline(t *testing.T) {
 
 			doc := "version: 2\nconnections:\n  src: " + tcase.connection + "\n" + tcase.sources
 
+			//idioms:allow wallclock: measures real wall-clock elapsed duration
 			begin := time.Now()
 			core, err := relaycore.New(t.Context(), parse(t, doc, opts), deps)
 			require.NoError(t, err)

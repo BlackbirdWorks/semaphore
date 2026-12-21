@@ -60,6 +60,7 @@ func TestConnections_HungServerEndsTheCallAtTheLookupBound(t *testing.T) {
 				return
 			}
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = conn.Close() })
 
 			select {
@@ -69,6 +70,7 @@ func TestConnections_HungServerEndsTheCallAtTheLookupBound(t *testing.T) {
 		}
 	}()
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = lis.Close() })
 
 	doc := "version: 2\nconnections:\n  db:\n    type: mongodb\n    database: " + database + "\n" +

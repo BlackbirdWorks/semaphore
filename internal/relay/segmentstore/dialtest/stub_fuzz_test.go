@@ -41,8 +41,10 @@ func FuzzStubWire(f *testing.F) {
 		conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", stub.Address())
 		require.NoError(t, err)
 
+		//nolint:errcheck // best-effort cleanup in defer
 		defer func() { _ = conn.Close() }()
 
+		//idioms:allow wallclock: socket deadline uses Go runtime poller clock
 		require.NoError(t, conn.SetDeadline(time.Now().Add(10*time.Second)))
 
 		tcp, ok := conn.(*net.TCPConn)

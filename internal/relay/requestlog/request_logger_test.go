@@ -486,7 +486,8 @@ func TestRequestLoggerReturnedErrors(t *testing.T) {
 			wantErr: true,
 		},
 		{
-			name:        "no status is a 200",
+			name: "no status is a 200",
+			//nolint:errcheck // best-effort write in test handler or fake
 			handler:     func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("x")) },
 			wantStatus:  http.StatusOK,
 			wantLevel:   slog.LevelDebug,

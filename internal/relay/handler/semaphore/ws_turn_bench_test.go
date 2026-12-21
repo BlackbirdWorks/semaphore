@@ -28,6 +28,7 @@ func BenchmarkWSBroadcast(b *testing.B) {
 
 		service.BroadcastFlagChanges(fixtures.FlagsetDefault, diff)
 
+		//idioms:allow wallclock: measures real wall-clock elapsed duration
 		start := time.Now()
 		for received.Load() < target {
 			// a plain comparison: an assertion call allocates on every spin and the spins would be counted as the

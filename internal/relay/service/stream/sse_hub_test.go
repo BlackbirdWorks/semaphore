@@ -50,6 +50,7 @@ func TestSSEServiceEndsTheStreamOfAClientThatDoesNotTakeAWrite(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		svc := stream.NewSSEBroker()
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 		writer := &brokenWriter{bubbleWriter: newBubbleWriter()}
@@ -78,6 +79,7 @@ func TestSSEServiceTakesNoClientOnceClosed(t *testing.T) {
 
 	synctest.Test(t, func(t *testing.T) {
 		svc := stream.NewSSEBroker()
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = svc.Close(context.Background())
 
 		client := bubbleClient(t, svc, resumeStream, atSnapshot(etagA, 1), "")
@@ -117,6 +119,7 @@ func TestSSEServiceRevocationDuringTheDeadlineOfAWrite(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				svc := stream.NewSSEBroker()
 
+				//nolint:errcheck // best-effort cleanup in test teardown
 				t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 				writer := &deadlineHook{
@@ -157,6 +160,7 @@ func TestSSEServiceCloseDuringAHeldWriteDoesNotWait(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		svc := stream.NewSSEBroker()
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 		held := bubbleClient(t, svc, resumeStream, atSnapshot(etagA, 1), "")
@@ -169,6 +173,7 @@ func TestSSEServiceCloseDuringAHeldWriteDoesNotWait(t *testing.T) {
 		// the idle client is told of the event before the service closes
 		synctest.Wait()
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = svc.Close(context.Background())
 
 		synctest.Wait()
@@ -193,6 +198,7 @@ func TestSSEServiceCloseEndsEveryStream(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		svc := stream.NewSSEBroker()
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 		const clients = 50
@@ -214,6 +220,7 @@ func TestSSEServiceCloseEndsEveryStream(t *testing.T) {
 		<-held.entered
 		assert.Equal(t, clients+1, svc.Connections())
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = svc.Close(context.Background())
 
 		synctest.Wait()
@@ -237,6 +244,7 @@ func TestSSEServiceAClientLeavingDuringPublicationsDoesNotBlockThem(t *testing.T
 	synctest.Test(t, func(t *testing.T) {
 		svc := stream.NewSSEBroker()
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 		ctx, leave := context.WithCancel(t.Context())

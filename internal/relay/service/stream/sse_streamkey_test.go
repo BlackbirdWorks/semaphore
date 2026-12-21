@@ -75,6 +75,7 @@ func TestSSEService_FlagSetNamedLikeAnAnonymousStream(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				svc := stream.NewSSEBroker()
 
+				//nolint:errcheck // best-effort cleanup in test teardown
 				t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 				public := bubblePublicClient(t, svc, resumeStream, atSnapshot(etagA, 1), etagA)

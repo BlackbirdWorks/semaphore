@@ -2,7 +2,7 @@ package segmentruntime_test
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"io"
 	"log/slog"
 	"strings"
@@ -149,7 +149,7 @@ func TestRunVersions_BackgroundSpans_LogLine(t *testing.T) {
 	for line := range strings.SplitSeq(strings.TrimSpace(text), "\n") {
 		var fields map[string]any
 
-		require.NoError(t, jsonv2.Unmarshal([]byte(line), &fields, jsonkit.Lenient()), line)
+		require.NoError(t, json.Unmarshal([]byte(line), &fields, jsonkit.Lenient()), line)
 
 		if fields["msg"] != "a segment could not be refreshed" {
 			continue
@@ -157,6 +157,7 @@ func TestRunVersions_BackgroundSpans_LogLine(t *testing.T) {
 
 		refreshLines++
 
+		//nolint:errcheck // optional type assertion in test fake or helper
 		traceID, _ := fields["trace_id"].(string)
 		assert.Equal(t, "segments", fields["component"], line)
 		assert.Equal(t, failed[traceID], fields["span_id"], "the line has the span of a pass that failed: %s", line)
@@ -178,7 +179,7 @@ func TestView_RefreshVersions_Failure(t *testing.T) {
 	views := viewsOf(rig.holder)()
 	require.NotEmpty(t, views)
 
-	err := views[0].RefreshVersions(t.Context(), time.Now().Add(time.Hour))
+	err := views[0].RefreshVersions(t.Context(), time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC))
 
 	require.ErrorIs(t, err, errStoreDown)
 	assert.Equal(t, "current segment source: memory source version: "+errStoreDown.Error(), err.Error())
