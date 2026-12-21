@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -172,10 +173,41 @@ func TestInternalFlag_InlineSegments_Refuses(t *testing.T) {
 	t.Parallel()
 
 	tests := map[string]struct {
-		flag    *flagdef.InternalFlag
-		lookup  flagdef.MemberLookup
-		wantErr error
+		flag     *flagdef.InternalFlag
+		lookup   flagdef.MemberLookup
+		wantErr  error
+		wantMsg  string
+		maxBytes int
 	}{
+		"over the bound of bytes": {
+			flag:     onOffFlag(queryRule("r", `targetingKey in segment("beta")`)),
+			lookup:   func(string) ([]string, error) { return []string{keyAlice, inlRobert}, nil },
+			maxBytes: 10,
+			wantErr:  flagdef.ErrInlineBudget,
+			wantMsg:  "more than 10 bytes of ids",
+		},
+		"a scheduled step is refused too": {
+			flag: inlineScheduledFlag(queryRule("r", `targetingKey in segment("beta")`)),
+			lookup: func(string) ([]string, error) {
+				return []string{`say "hi"`}, nil
+			},
+			wantErr: flagdef.ErrNotInlinable,
+			wantMsg: "cannot be written into a rule",
+		},
+		"the rewritten rule is over a limit of the query language": {
+			flag: onOffFlag(queryRule("r", `targetingKey in segment("beta")`)),
+			lookup: func(string) ([]string, error) {
+				ids := make([]string, 2100)
+				for i := range ids {
+					ids[i] = strings.Repeat("a", 4000)
+				}
+
+				return ids, nil
+			},
+			maxBytes: 16 << 20,
+			wantErr:  flagdef.ErrNotInlinable,
+			wantMsg:  "over a limit of the query language",
+		},
 		"json logic": {
 			flag:    onOffFlag(queryRule("r", `{"inSegment": [{"var": "targetingKey"}, "beta"]}`)),
 			lookup:  lookupInline,
@@ -212,9 +244,39 @@ func TestInternalFlag_InlineSegments_Refuses(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			t.Parallel()
 
-			_, err := tt.flag.InlineSegments(tt.lookup, testInlineBytes)
+			maxBytes := tt.maxBytes
+			if maxBytes == 0 {
+				maxBytes = testInlineBytes
+			}
+
+			_, err := tt.flag.InlineSegments(tt.lookup, maxBytes)
 			require.Error(t, err)
 			require.ErrorIs(t, err, tt.wantErr)
+			assert.Contains(t, err.Error(), tt.wantMsg)
 		})
 	}
+}
+
+func inlineScheduledFlag(rules ...flagdef.Rule) *flagdef.InternalFlag {
+	flag := onOffFlag()
+	flag.Scheduled = &[]flagdef.ScheduledStep{{InternalFlag: *onOffFlag(rules...)}}
+
+	return flag
+}
+
+func TestInternalFlag_InlineLists_CountsTheBytesOfAScheduledStep(t *testing.T) {
+	t.Parallel()
+
+	flag := inlineScheduledFlag(queryRule("r", `targetingKey in segment("beta")`))
+
+	list, err := flagdef.NewMemberList([]string{keyAlice})
+	require.NoError(t, err)
+
+	inlined, bytes, err := flag.InlineLists(func(string) (*flagdef.MemberList, error) { return list, nil }, testInlineBytes)
+	require.NoError(t, err)
+
+	step := (*inlined.Scheduled)[0]
+	assert.Equal(t, `(targetingKey in ["`+keyAlice+`"])`, *(*step.Rules)[0].Query)
+	assert.Equal(t, len(`targetingKey in ["`+keyAlice+`"]`), bytes)
+	assert.Contains(t, *(*(*flag.Scheduled)[0].Rules)[0].Query, `segment("beta")`, "the flag it is called on is not changed")
 }

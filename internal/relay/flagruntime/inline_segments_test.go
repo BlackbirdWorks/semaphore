@@ -267,3 +267,43 @@ func TestFlagSet_InProcess_FlagByteBound(t *testing.T) {
 		})
 	}
 }
+
+// The members that all the flags of one flag set write into their rules are bounded together, in the order of the flag
+// keys: big-flag (the first that is written, 33 bytes) leaves 27 of a bound of 60, so the flags after it keep the
+// refused form with the bound of the flag set in the reason. The limit that is not set is the default of 8 MiB, which
+// holds them all.
+func TestFlagSet_InProcess_FlagSetByteBound(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		limits     *flagruntime.InlineLimits
+		wantBigIn  bool
+		wantMember bool
+	}{
+		{name: "the bound of the flag set is used up", limits: &flagruntime.InlineLimits{FlagSetBytes: 60}, wantBigIn: true},
+		{name: "the default bound holds all", limits: &flagruntime.InlineLimits{}, wantBigIn: true, wantMember: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			set := inlineRuntime(t, `alice, bob, "007"`, &flagruntime.BuilderOptions{
+				Inline: &flagruntime.InlineLimits{IDs: 4, FlagSetBytes: tt.limits.FlagSetBytes},
+			})
+
+			big, _ := set.InProcess("big-flag")
+			assert.Equal(t, tt.wantBigIn, big != nil)
+
+			for _, key := range []string{memberFlag, "two-flag"} {
+				inlined, refusal := set.InProcess(key)
+				assert.Equal(t, tt.wantMember, inlined != nil, key)
+
+				if !tt.wantMember {
+					assert.Contains(t, refusal, "the flags of the flag set would take more than 60 bytes of ids", key)
+				}
+			}
+		})
+	}
+}

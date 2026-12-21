@@ -84,3 +84,30 @@ func TestMemoryProvidersStateTheirCapabilities(t *testing.T) {
 		})
 	}
 }
+
+func TestMemberSetEqual(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name string
+		a, b *segment.MemberSet
+		want bool
+	}{
+		{name: "the same set", a: segment.NewMemberSet([]string{"a", "b"}), b: segment.NewMemberSet([]string{"b", "a"}), want: true},
+		{name: "two nil sets", a: nil, b: nil, want: true},
+		{name: "nil and empty", a: nil, b: segment.NewMemberSet(nil), want: true},
+		{name: "empty and nil", a: segment.NewMemberSet(nil), b: nil, want: true},
+		{name: "different size", a: segment.NewMemberSet([]string{"a"}), b: segment.NewMemberSet([]string{"a", "b"}), want: false},
+		{name: "nil and not empty", a: nil, b: segment.NewMemberSet([]string{"a"}), want: false},
+		{name: "same size, another member", a: segment.NewMemberSet([]string{"a", "b"}), b: segment.NewMemberSet([]string{"a", "c"}), want: false},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, tt.a.Equal(tt.b))
+			assert.Equal(t, tt.want, tt.b.Equal(tt.a), "Equal is symmetric")
+		})
+	}
+}

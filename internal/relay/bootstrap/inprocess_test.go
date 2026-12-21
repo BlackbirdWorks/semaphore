@@ -123,6 +123,31 @@ func TestParse_InProcessEvaluation(t *testing.T) {
 			wantErr: pathFlagSet,
 		},
 		{
+			name:    "enabled that is not a boolean",
+			doc:     settingsBase + "server:\n  inProcessEvaluation: {enabled: [1]}\n",
+			wantErr: pathInProcess,
+		},
+		{
+			name:    "a segment size that is a number",
+			doc:     settingsBase + "server:\n  inProcessEvaluation: {maxInlinedSegmentSize: 5}\n",
+			wantErr: pathInProcess + ".maxInlinedSegmentSize",
+		},
+		{
+			name:    "ids that are text",
+			doc:     settingsBase + "server:\n  inProcessEvaluation: {maxInlinedSegmentSize: {ids: many}}\n",
+			wantErr: pathIDs,
+		},
+		{
+			name:    "an unknown key of the segment size",
+			doc:     settingsBase + "server:\n  inProcessEvaluation: {maxInlinedSegmentSize: {count: 5}}\n",
+			wantErr: pathInProcess + ".maxInlinedSegmentSize.count",
+		},
+		{
+			name:    "flag set bytes as a bare number",
+			doc:     settingsBase + "server:\n  inProcessEvaluation: {maxInlinedFlagSetBytes: 100}\n",
+			wantErr: pathFlagSet,
+		},
+		{
 			name:    "flag bytes above the ceiling",
 			doc:     settingsBase + "server:\n  inProcessEvaluation: {maxInlinedFlagBytes: 5MiB}\n",
 			wantErr: pathFlag,

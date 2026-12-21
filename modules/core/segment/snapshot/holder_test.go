@@ -800,3 +800,59 @@ func TestHolder_Held_IdenticalRefreshKeepsTheSet(t *testing.T) {
 		})
 	}
 }
+
+// Before the first pull the holder holds no set; a missing segment is held as the empty set. The answers say which: a
+// missing segment is an answer, a store that failed is not.
+func TestHolder_Held_BeforeAnySet(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		prepare    func(src *segmenttest.MemorySource)
+		wantErr    error
+		wantHeld   bool
+		wantPulls  uint64
+		wantState  segment.State
+		wantStatus segment.Status
+	}{
+		{
+			name: "never pulled", prepare: func(*segmenttest.MemorySource) {},
+			wantState: segment.Unknown, wantStatus: segment.StatusStoreError,
+		},
+		{
+			name: "the segment is missing", prepare: func(src *segmenttest.MemorySource) { src.Delete(segAlpha) },
+			wantErr: segment.ErrSegmentMissing, wantHeld: true,
+			wantState: segment.NotMember, wantStatus: segment.StatusHealthy,
+		},
+		{
+			name: "the store fails", prepare: func(src *segmenttest.MemorySource) { src.Fail(segmenttest.OpVersion, assert.AnError) },
+			wantErr:   assert.AnError,
+			wantState: segment.Unknown, wantStatus: segment.StatusStoreError,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			src := segmenttest.NewMemorySource(map[string][]string{segAlpha: {"a"}})
+			holder, err := snapshot.New(segAlpha, src, snapshot.Options{})
+			require.NoError(t, err)
+
+			tt.prepare(src)
+
+			if tt.wantErr != nil {
+				require.ErrorIs(t, holder.Refresh(context.Background()), tt.wantErr)
+			}
+
+			set, pulls := holder.Held()
+			assert.Equal(t, tt.wantHeld, set != nil)
+			assert.Equal(t, tt.wantPulls, pulls)
+			assert.Equal(t, 0, set.Len())
+
+			state, status := holder.AnswerEither("a", "b")
+			assert.Equal(t, tt.wantState, state)
+			assert.Equal(t, tt.wantStatus, status)
+		})
+	}
+}
