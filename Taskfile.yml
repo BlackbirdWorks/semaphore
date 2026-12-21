@@ -560,8 +560,9 @@ tasks:
         [ "$want" = "$have" ] || { echo "LINT_LEGS differs from the legs that GO_TAG_SETS asks for:"; diff <(echo "$want") <(echo "$have"); exit 1; }
         ci=$(sed -n 's/^ *- leg: *//p' .github/workflows/ci.yml | sort)
         [ "$ci" = "$have" ] || { echo "the matrix of the lint job in ci.yml differs from LINT_LEGS:"; diff <(echo "$have") <(echo "$ci"); exit 1; }
+        # Without colour: on a CI runner the list carries colour codes, which the pattern below does not match.
         # The list is read whole first: grep -q on a pipe ends early and fails the pipe under pipefail.
-        tasks=$({{.TASK_EXE}} --list-all)
+        tasks=$({{.TASK_EXE}} --color=false --list-all)
         for leg in $have; do
           grep -q "^\* lint:$leg:" <<< "$tasks" || { echo "no task lint:$leg"; exit 1; }
         done
