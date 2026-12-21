@@ -15,6 +15,12 @@ import (
 const InlineRefusalPrefix = "the flag uses segments that an in-process provider cannot evaluate and that cannot " +
 	"be written into its rules: "
 
+// wrapBytes is what the parser adds around each replacement: the two parentheses that keep it in its place.
+const wrapBytes = len("()")
+
+// maxExponentSign is the longest text between the "e" and the digits of an exponent: one sign.
+const maxExponentSign = 1
+
 // firstGraphicAbove is the first rune above the C1 controls (U+0080 to U+009F).
 const firstGraphicAbove = 0xA0
 
@@ -62,7 +68,7 @@ func NewMemberList(ids []string) (*MemberList, error) {
 
 		if !InlinableMember(id) {
 			return nil, fmt.Errorf("%w: a member holds text that cannot be written into a rule as it is (a control "+
-				"character, a quote, a backslash, invalid text) or is a whole number", ErrNotInlinable)
+				"character, a quote, a backslash, invalid text) or is spelled as a number", ErrNotInlinable)
 		}
 
 		if out.Len() > 0 {
@@ -75,14 +81,14 @@ func NewMemberList(ids []string) (*MemberList, error) {
 	return &MemberList{text: out.String()}, nil
 }
 
-// size is the number of bytes that the list adds to a rule with an attribute of the given length, the test around it
-// included.
+// size is the number of bytes that the list adds to a rule with an attribute of the given length: the test around it
+// and the parentheses of the parser included, so the bytes counted are the bytes written.
 func (l *MemberList) size(attribute string) int {
 	if l.text == "" {
-		return len(emptyMembership(attribute))
+		return len(emptyMembership(attribute)) + wrapBytes
 	}
 
-	return len(attribute) + len(" in []") + len(l.text)
+	return len(attribute) + len(" in []") + len(l.text) + wrapBytes
 }
 
 // query is the query that holds when the attribute is one of the members. An empty list holds for no value.
@@ -105,7 +111,8 @@ func emptyMembership(attribute string) string {
 //
 // A flag is refused (the error wraps [ErrNotInlinable]) when it could be answered differently in process than on the
 // relay: a JSON Logic query that uses a segment, a member that the query language cannot carry as it is (see
-// [InlinableMember]), a member that reads as a whole number (see [InlinableMember]), a rewritten rule that does not
+// [InlinableMember]), a segment of a nested attribute ("user.id"), a member that is spelled as a number (see
+// [InlinableMember]), a rewritten rule that does not
 // pass the limits of the query language, or more than maxBytes bytes written into the rules of the flag. A refusal is
 // always safe, a wrong value is not. The flag it is called on is not changed, and the copy shares what it does not
 // rewrite.
@@ -190,18 +197,7 @@ func inlineRules(rules []Rule, members MemberListLookup, budget *inlineBudget) (
 		}
 
 		query, err := parser.InlineSegments(*rule.Query, func(name, attribute string) (string, error) {
-			list, lookupErr := members(name)
-			if lookupErr != nil {
-				return "", lookupErr
-			}
-
-			// the bytes are taken before the text is made: a flag over its bound costs nothing more
-			takeErr := budget.take(list.size(attribute))
-			if takeErr != nil {
-				return "", takeErr
-			}
-
-			return list.query(attribute), nil
+			return inlineTerm(name, attribute, members, budget)
 		})
 		if err != nil {
 			return nil, fmt.Errorf("rewriting the rule: %w", err)
@@ -226,16 +222,38 @@ func inlineRules(rules []Rule, members MemberListLookup, budget *inlineBudget) (
 	return out, nil
 }
 
+// inlineTerm is the text that replaces one segment term: the membership test of the attribute against the list.
+func inlineTerm(name, attribute string, members MemberListLookup, budget *inlineBudget) (string, error) {
+	if strings.Contains(attribute, ".") {
+		return "", fmt.Errorf("%w: a segment of a nested attribute (the relay reads the parent object of a typed "+
+			"context through its JSON form, a rule of the query language reads a map only)", ErrNotInlinable)
+	}
+
+	list, err := members(name)
+	if err != nil {
+		return "", err
+	}
+
+	// the bytes are taken before the text is made: a flag over its bound costs nothing more
+	err = budget.take(list.size(attribute))
+	if err != nil {
+		return "", err
+	}
+
+	return list.query(attribute), nil
+}
+
 // InlinableMember tells whether a segment member can be written into a rule so that an in-process evaluator answers
 // as the relay does. The set is an allow-list: a member qualifies only when
 //   - every rune is printable text that the query lexer reads inside a quoted string as it is written (a graphic rune
 //     other than the quote and the backslash, which the lexer reads as the start of an escape that the evaluator does
 //     not unescape): no control character (the line feed is read as a different text by the parser, the carriage
 //     return becomes a line feed), no format character, no invalid UTF-8;
-//   - it is not a whole number in decimal ("-?[1-9][0-9]*" or "0"): the relay reads the identifier of any number type
-//     of the context as that text (all integer widths, whole floats), and the numeric comparisons of the query language
-//     do not read all of them (uint64, float32, ...), so a member that a number can be would give another answer for
-//     some Go types of the context. It is refused.
+//   - it is not spelled as a JSON number ("-?(0|[1-9][0-9]*)(.[0-9]+)?([eE][+-]?[0-9]+)?"): the relay reads the
+//     identifier of a number of the context as its canonical digits ("42" for 42, 42.0 and 4.2e1; a number with a
+//     fraction is no identifier), while the query language reads a number that is a [jsonkit.Number] as the text it was
+//     written with and cannot read the other number types of the context at all, so a member that a number can be
+//     would give another answer for some types of the context. It is refused.
 //
 // The empty member is no identifier and is skipped by the caller, not refused.
 func InlinableMember(id string) bool {
@@ -249,7 +267,7 @@ func InlinableMember(id string) bool {
 		}
 	}
 
-	return !isWholeNumber(id)
+	return !isNumberText(id)
 }
 
 // inlinableRune is the allow-list of the runes: printable ASCII except the quote and the backslash, and the graphic
@@ -269,12 +287,40 @@ func inlinableRune(r rune) bool {
 	}
 }
 
-// isWholeNumber reports whether the text is a whole number as the relay writes the identifier of a number.
-func isWholeNumber(id string) bool {
-	digits := strings.TrimPrefix(id, "-")
-	if digits == "" || strings.Trim(digits, "0123456789") != "" {
+// isNumberText reports whether the text is spelled as a JSON number ("-?(0|[1-9][0-9]*)(.[0-9]+)?([eE][+-]?[0-9]+)?"):
+// a number of the context is a text of that form for the query language (the literal of a [jsonkit.Number]) and a
+// canonical identifier for the relay (a whole number as digits, a number with a fraction no identifier).
+func isNumberText(id string) bool {
+	rest := strings.TrimPrefix(id, "-")
+
+	switch {
+	case rest == "":
+		return false
+	case rest[0] == '0':
+		rest = rest[1:]
+	case rest[0] >= '1' && rest[0] <= '9':
+		rest = strings.TrimLeft(rest, "0123456789")
+	default:
 		return false
 	}
 
-	return digits == "0" && id == "0" || digits[0] != '0'
+	if after, found := strings.CutPrefix(rest, "."); found {
+		trimmed := strings.TrimLeft(after, "0123456789")
+		if len(trimmed) == len(after) {
+			return false
+		}
+
+		rest = trimmed
+	}
+
+	if rest != "" && (rest[0] == 'e' || rest[0] == 'E') {
+		exponent := strings.TrimPrefix(strings.TrimPrefix(rest[1:], "+"), "-")
+		if len(rest[1:])-len(exponent) > maxExponentSign {
+			return false
+		}
+
+		return exponent != "" && strings.Trim(exponent, "0123456789") == ""
+	}
+
+	return rest == ""
 }

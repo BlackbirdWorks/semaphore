@@ -120,7 +120,7 @@ func TestFlagSet_InProcess_Inlining(t *testing.T) {
 		{flag: "big-flag", wantReasons: []string{"a segment has 4 ids, the bound is 3", "evaluate it on the relay"}},
 		{flag: "long-flag", wantReasons: []string{"a segment has 25 bytes of ids, the bound is 20"}},
 		{flag: "quote-flag", wantReasons: []string{"a member holds text that cannot be written"}},
-		{flag: "number-flag", wantReasons: []string{"or is a whole number"}},
+		{flag: "number-flag", wantReasons: []string{"or is spelled as a number"}},
 		{flag: "linefeed-flag", wantReasons: []string{"a control character"}},
 		{flag: "store-flag", wantReasons: []string{flagdef.LookupSegmentRefusal}},
 	}

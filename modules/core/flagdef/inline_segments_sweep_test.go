@@ -19,6 +19,12 @@ import (
 
 // The members of the rows, as constants (the same text is used in many rows).
 const (
+	inlFrac      = "42.5"
+	inlFracZero  = "42.0"
+	inlCapE      = "1E3"
+	inlExpThree  = "1e3"
+	inlHuge      = "123456789012345678901234567890"
+	inlNested    = "nested attribute"
 	inlSayHi     = "say hi"
 	inlUnicode   = "ünï ☃"
 	inlLineFeed  = "a\nb"
@@ -162,7 +168,7 @@ func TestInlinableMember_Table(t *testing.T) {
 		member string
 		want   bool
 	}{
-		"plain":           {"alice", true},
+		"plain":           {keyAlice, true},
 		"space":           {inlSayHi, true},
 		"unicode":         {inlUnicode, true},
 		"emoji":           {"a😀b", true},
@@ -180,11 +186,18 @@ func TestInlinableMember_Table(t *testing.T) {
 		"whole number":    {"42", false},
 		"negative number": {"-5", false},
 		"zero":            {"0", false},
-		"huge number":     {"123456789012345678901234567890", false},
+		"huge number":     {inlHuge, false},
 		"leading zero":    {"007", true},
 		"plus":            {"+5", true},
-		"fraction":        {inlExp, true},
-		"minus zero":      {"-0", true},
+		"exponent":        {inlExp, false},
+		"fraction":        {inlFrac, false},
+		"fraction zero":   {inlFracZero, false},
+		"minus zero":      {"-0", false},
+		"capital E":       {inlCapE, false},
+		"dot only":        {"1.", true},
+		"bare exponent":   {"1e", true},
+		"sign only":       {"-", true},
+		"hex":             {"0x2a", true},
 		"mixed":           {"42a", true},
 	}
 
@@ -221,7 +234,7 @@ func TestInternalFlag_InlineSegments_EveryAttributeKind(t *testing.T) {
 	sets := [][]string{
 		{inlABC}, {"007"}, {inlExp}, {"-0"}, {"+5"}, {"42"}, {"7"}, {"-5"}, {"0"}, {inlABC, "42", "007"},
 		{"1000000000000000000000"}, {"9223372036854775807"}, {"18446744073709551615"}, {"9007199254740992"},
-		{inlSpaced, "42.5"}, {},
+		{inlSpaced, "42.5x"}, {},
 	}
 
 	probes := make([]map[string]any, 0, len(numbers)+len(others)+1)
@@ -255,7 +268,7 @@ func FuzzInlineSegmentMember(f *testing.F) {
 	for _, seed := range []string{
 		inlLineFeed, "ab", inlSpaced, "\n", "1\n", "42", "007", "-0", "a\rb", "a\tb", "a\x00b", "a\u0085b", "a b", "a b",
 		"\ufeff", `a"b`, inlBackslash, inlBadUTF8, inlBracket, "a,b", "or", "in", "//", "/*", "--", "#", "(", ")",
-		inlUnicode, "1e3",
+		inlUnicode, inlExpThree,
 		"1.2.3", "2024-01-02", "0x2a", "+5", "x]",
 	} {
 		f.Add(seed)

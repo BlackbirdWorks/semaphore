@@ -110,7 +110,7 @@ func TestInlineSegments(t *testing.T) {
 			if tt.want.err != "" {
 				require.Error(t, err)
 				assert.Contains(t, err.Error(), tt.want.err)
-				assert.Empty(t, got)
+				assert.Equal(t, tt.rule, got, "the original rule comes back with the error")
 				assert.Equal(t, tt.want.calls, calls)
 
 				return

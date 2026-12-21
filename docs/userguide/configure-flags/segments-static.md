@@ -39,11 +39,11 @@ Use it in a rule: `query: targetingKey in segment("beta-testers")`, see [segment
 
 A flag that uses static segments works in an in-process provider of GO Feature Flag. The relay writes the members of the
 segment into the rules it hands to the provider, so the provider needs no store. A segment of more than 1000 ids or
-64 KiB of ids (the defaults of `server.inProcessEvaluation.maxInlinedSegmentSize`), a member with a quote, a backslash, a control character or a whole number (such as `42`), or a JSON Logic
+64 KiB of ids (the defaults of `server.inProcessEvaluation.maxInlinedSegmentSize`), a member with a quote, a backslash, a control character or a number spelling (such as `42`, `42.5` or `1e3`), a segment test on a nested attribute (such as `user.id`), or a JSON Logic
 query that uses a segment, is not written. The flag is then served disabled to the in-process provider with the reason
 in its metadata, and evaluates on the relay as before. See [endpoints](../relay-proxy/endpoints.md#in-process-providers).
 
-With `server.inProcessEvaluation` on, the segment members of every inlined (static or snapshot) segment are sent to the clients that hold the API key of that flag set. A flag set without API keys is public: its members are never inlined, and its flags that use segments are evaluated on the relay. Lookup segments are never sent: their members stay in the store.
+With `server.inProcessEvaluation` on, the segment members of every inlined (static or snapshot) segment are sent to the clients that hold the API key of that flag set. A flag set without API keys is public: its members are never inlined, and its flags that use segments are evaluated on the relay. Lookup segments are never sent: their members stay in the store. Every holder of a key of the flag set receives the member list of each eligible segment, so keep the key private, and leave `server.inProcessEvaluation` off if the members must not leave the relay.
 
 ## Limits
 

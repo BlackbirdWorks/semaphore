@@ -110,7 +110,7 @@ func TestFlagSet_InProcess_SnapshotSegment(t *testing.T) {
 		},
 		{
 			name: "member that is a number", doc: snapshotDoc, members: []string{"42"}, pull: true,
-			wantReason: "whole number",
+			wantReason: "spelled as a number",
 		},
 	}
 

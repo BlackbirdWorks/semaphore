@@ -29,7 +29,7 @@ type inlineSpan struct {
 func InlineSegments(rule string, replace func(name, attribute string) (string, error)) (string, error) {
 	text, hasSegments, err := scanSegments(rule)
 	if err != nil {
-		return "", err
+		return rule, err
 	}
 
 	if !hasSegments {
@@ -40,14 +40,14 @@ func InlineSegments(rule string, replace func(name, attribute string) (string, e
 
 	parsed, err := parseRuleText(rule, text)
 	if err != nil {
-		return "", err
+		return rule, err
 	}
 
 	var spans []inlineSpan
 
 	err = collectSegmentSpans(parsed.tree, replace, &spans)
 	if err != nil {
-		return "", err
+		return rule, err
 	}
 
 	runes := []rune(text)
@@ -58,7 +58,7 @@ func InlineSegments(rule string, replace func(name, attribute string) (string, e
 
 	for _, span := range spans {
 		if span.start < last || span.stop >= len(runes) {
-			return "", fmt.Errorf("%w: a term of the rule is out of place", ErrInlineRefused)
+			return rule, fmt.Errorf("%w: a term of the rule is out of place", ErrInlineRefused)
 		}
 
 		_, _ = out.WriteString(string(runes[last:span.start]))

@@ -38,8 +38,6 @@ func inlineMembers() map[string][]string {
 			"or",
 			"in",
 			"007",
-			"-0",
-			inlExp,
 			"x]",
 			"",
 		},
@@ -89,7 +87,6 @@ func TestInternalFlag_InlineSegments_EqualsTheRelayAnswer(t *testing.T) {
 		"not empty":      `not (targetingKey in segment("nobody"))`,
 		"attribute":      `uid in segment("beta")`,
 		"not attribute":  `not (uid in segment("beta"))`,
-		"nested path":    `user.id in segment("beta")`,
 		"nested group":   `(plan eq "platinum" and (uid in segment("beta") or uid in segment("other"))) or not (uid pr)`,
 		"unicode before": `note eq "ünï ☃ ñandú" or targetingKey in segment("beta")`,
 		"spaced":         "targetingKey   in  segment( \"beta\" )",
@@ -209,6 +206,24 @@ func TestInternalFlag_InlineSegments_Refuses(t *testing.T) {
 			wantErr:  flagdef.ErrNotInlinable,
 			wantMsg:  "over a limit of the query language",
 		},
+		"over the bound by the parentheses": {
+			flag:     onOffFlag(queryRule("r", `uid in segment("beta")`)),
+			lookup:   func(string) ([]string, error) { return []string{"a"}, nil },
+			maxBytes: len(`(uid in ["a"])`) - 1,
+			wantErr:  flagdef.ErrInlineBudget,
+			wantMsg:  "more than 13 bytes of ids",
+		},
+		inlNested: {
+			flag:    onOffFlag(queryRule("r", `user.id in segment("beta")`)),
+			lookup:  lookupInline,
+			wantErr: flagdef.ErrNotInlinable,
+			wantMsg: inlNested,
+		},
+		"fraction": {
+			flag:    onOffFlag(queryRule("r", `uid in segment("beta")`)),
+			lookup:  func(string) ([]string, error) { return []string{inlFrac}, nil },
+			wantErr: flagdef.ErrNotInlinable,
+		},
 		"json logic": {
 			flag:    onOffFlag(queryRule("r", `{"inSegment": [{"var": "targetingKey"}, "beta"]}`)),
 			lookup:  lookupInline,
@@ -281,11 +296,29 @@ func TestInternalFlag_InlineLists_CountsTheBytesOfAScheduledStep(t *testing.T) {
 
 	step := (*inlined.Scheduled)[0]
 	assert.Equal(t, `(targetingKey in ["`+keyAlice+`"])`, *(*step.Rules)[0].Query)
-	assert.Equal(t, len(`targetingKey in ["`+keyAlice+`"]`), bytes)
+	assert.Equal(t, len(`(targetingKey in ["`+keyAlice+`"])`), bytes, "the parentheses of the parser are counted")
 	assert.Contains(
 		t,
 		*(*(*flag.Scheduled)[0].Rules)[0].Query,
 		`segment("beta")`,
 		"the flag it is called on is not changed",
 	)
+}
+
+// The bytes counted are the bytes written: a flag that ends exactly at the bound is accepted, one byte less is not.
+func TestInternalFlag_InlineLists_BoundIsInclusive(t *testing.T) {
+	t.Parallel()
+
+	const written = `(uid in ["a"]) or (uid in ["a"])`
+
+	flag := onOffFlag(queryRule("r", `uid in segment("beta") or uid in segment("beta")`))
+	lookup := func(string) ([]string, error) { return []string{"a"}, nil }
+	exact := len(`(uid in ["a"])`) * 2
+
+	inlined, err := flag.InlineSegments(lookup, exact)
+	require.NoError(t, err)
+	assert.Equal(t, written, *inlined.GetRules()[0].Query)
+
+	_, err = flag.InlineSegments(lookup, exact-1)
+	require.ErrorIs(t, err, flagdef.ErrInlineBudget)
 }
