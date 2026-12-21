@@ -34,9 +34,9 @@ func (panickingID) String() string { panic("no text") }
 // member lists below can collide with.
 func differentialValues() map[string]any {
 	values := map[string]any{
-		"string 42": "42", "string 42.5": inlFrac, "string 42.0": inlFracZero, "string 1e3": inlExpThree, "string 1E3": inlCapE,
-		"string true": "true", "string TRUE": "TRUE", "string x": "x", "string X": "X", "string x padded": " x ",
-		"string x tab padded": "\tx\t", "string empty": "", "string é NFC": "é", "string é NFD": "é",
+		"string 42": "42", "string 42.5": inlFrac, "string 42.0": inlFracZero, "string 1e3": inlExpThree,
+		"string 1E3": inlCapE, "string true": "true", "string TRUE": "TRUE", "string x": "x", "string X": "X", "string x padded": " x ",
+		"string x tab padded": "\tx\t", "string empty": "", "string é NFC": "\u00e9", "string é NFD": "e\u0301",
 		"string unicode": "ünï ☃", "string UNICODE": "ÜNÏ ☃", "string time": "2020-01-01 00:00:00 +0000 UTC",
 		"string -0": "-0", "string 0.0": "0.0",
 		"int 42": 42, "int8 42": int8(42), "int16 42": int16(42), "int32 42": int32(42), "int64 42": int64(42),
@@ -50,7 +50,7 @@ func differentialValues() map[string]any {
 		"number 1e3": jsonkit.Number(inlExpThree), "number 1E3": jsonkit.Number(inlCapE), "number -0": jsonkit.Number("-0"),
 		"number 0.0": jsonkit.Number("0.0"), "number 1.5e1": jsonkit.Number("1.5e1"),
 		"number large": jsonkit.Number(inlHuge),
-		"bool true":    true, "bool false": false, "absent": nil,
+		"bool true":    true, "bool false": false, "null value": nil,
 		"any list": []any{"x"}, "string list": []string{"x"}, "map object": map[string]any{"id": "x"}, "bytes": []byte("x"),
 		"stringer x": textStringer("x"), "stringer 42.5": textStringer(inlFrac), "stringer 42": textStringer("42"),
 		"time":     time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC),
@@ -136,7 +136,7 @@ func TestInternalFlag_InlineSegments_DifferentialTypedParent(t *testing.T) {
 
 	parents := map[string]any{
 		"map any": map[string]any{"id": keyAlice}, "map string": map[string]string{"id": keyAlice},
-		"struct": typedUser{ID: keyAlice}, "struct pointer": &typedUser{ID: keyAlice}, "text": keyAlice, "absent": nil,
+		"struct": typedUser{ID: keyAlice}, "struct pointer": &typedUser{ID: keyAlice}, "text": keyAlice, "null value": nil,
 	}
 
 	for _, member := range []string{keyAlice, "bob", "x y"} {
