@@ -30,6 +30,7 @@ func (r *run) start(ctx context.Context) (context.Context, error) {
 	})
 	if err != nil {
 		r.hold.locked = true // it may have been taken: release it by token
+		//nolint:errcheck // best-effort lock release during teardown
 		_ = r.unlock(ctx)
 
 		return ctx, fmt.Errorf("take the lock: %w", err)

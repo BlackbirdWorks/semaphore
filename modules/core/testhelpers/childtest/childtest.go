@@ -45,6 +45,7 @@ func Run(t *testing.T, env ...string) {
 		coverDir, err = childCoverDir(parentDir)
 		require.NoError(t, err)
 
+		//nolint:errcheck // best-effort temp file/directory cleanup
 		t.Cleanup(func() { _ = os.RemoveAll(coverDir) })
 	}
 

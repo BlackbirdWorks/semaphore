@@ -125,6 +125,7 @@ func (c *Notifier) hostname() string {
 		return c.Hostname
 	}
 
+	//nolint:errcheck // hostname is optional metadata; empty string is valid fallback
 	name, _ := os.Hostname()
 
 	return name

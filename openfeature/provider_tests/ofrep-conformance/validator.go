@@ -3,7 +3,7 @@ package ofrepconformance
 import (
 	"bytes"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -381,7 +381,7 @@ func decodeSingleJSON(body []byte) (any, error) {
 
 	var val literal
 
-	err := jsonv2.UnmarshalDecode(dec, &val)
+	err := json.UnmarshalDecode(dec, &val)
 	if err != nil {
 		return nil, fmt.Errorf("decode JSON body: %w", err)
 	}

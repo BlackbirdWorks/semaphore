@@ -44,6 +44,7 @@ func WithTally(ctx context.Context, tally *Tally) context.Context {
 func TallyFromContext(ctx context.Context) *Tally { return tallyOf(ctx) }
 
 func tallyOf(ctx context.Context) *Tally {
+	//nolint:errcheck // nil check handles context without tally
 	tally, _ := ctx.Value(tallyKey{}).(*Tally)
 
 	return tally

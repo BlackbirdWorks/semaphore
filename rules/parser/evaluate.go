@@ -460,7 +460,10 @@ func Evaluate(rule string, items map[string]any) bool {
 		return false
 	}
 
-	result, _ := ev.Process(items)
+	result, err := ev.Process(items)
+	if err != nil {
+		return false
+	}
 
 	return result
 }

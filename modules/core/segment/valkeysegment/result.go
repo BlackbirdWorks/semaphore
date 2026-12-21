@@ -65,6 +65,7 @@ func isMalformed(err error) bool {
 		return false
 	}
 
+	//nolint:errcheck // reply value is unused; only the boolean match is checked
 	_, isReply := valkeyerr.Reply(err)
 
 	return !isReply && !isTransportErr(err)
@@ -78,10 +79,12 @@ func isTransportErr(err error) bool {
 
 // classify gives the class of an error of the call by the rule of [segmentcall.Classify].
 func (r *result) classify(ctx, callCtx context.Context, err error) Class {
+	//nolint:errcheck // reply value is unused; only the boolean match is checked
 	_, isReply := valkeyerr.Reply(err)
 
 	// the socket reports the deadline of the caller at that instant at the earliest: an error before it (the timeout of
 	// the connection, which can be shorter) is the store's, however the deadlines are ordered
+	//nolint:forbidigo // compares against Go runtime clock used by ctx.Deadline
 	bound := r.callerBound && !time.Now().Before(r.callerDl)
 	call := segmentcall.Call{Caller: r.callerErr(ctx), Timer: callCtx.Err(), Closed: r.closed, CallerBound: bound}
 	class := segmentcall.Classify(err, call, segmentcall.Reading{Protocol: isMalformed(err), Reply: isReply})
@@ -321,6 +324,7 @@ func connectionFailed(replies []reply) bool {
 			return false
 		}
 
+		//nolint:errcheck // reply value is unused; only the boolean match is checked
 		_, answered := valkeyerr.Reply(rep.err)
 
 		return !answered

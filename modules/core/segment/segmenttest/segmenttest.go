@@ -730,6 +730,7 @@ func (f *faultProvider) Contains(ctx context.Context, lookups []segment.Lookup) 
 		back = append(back, i)
 	}
 
+	//nolint:errcheck // conformance suite checks observed call metrics rather than return error
 	_ = f.inner.Contains(ctx, sub)
 
 	for j := range sub {
@@ -848,6 +849,7 @@ func caseInputUntouched(cas *scene) {
 	lookups := []segment.Lookup{lookup(alpha, " M1 "), lookup(beta, "only-beta"), lookup(ghost, "x")}
 	want := slices.Clone(lookups)
 
+	//nolint:errcheck // conformance suite checks observed call metrics rather than return error
 	_ = cas.call(background(), lookups)
 
 	for i := range lookups {
@@ -902,6 +904,7 @@ func caseOddIDs(cas *scene) {
 		lookups[i] = lookup(alpha, id)
 	}
 
+	//nolint:errcheck // conformance suite checks observed call metrics rather than return error
 	_ = cas.call(background(), lookups)
 
 	for i := range lookups {
@@ -1134,6 +1137,7 @@ func caseLongID(cas *scene) {
 	long := strings.Repeat("m1", longIDRepeats)
 	lookups := []segment.Lookup{lookup(alpha, long), lookup(alpha, "m1")}
 
+	//nolint:errcheck // conformance suite checks observed call metrics rather than return error
 	_ = cas.call(background(), lookups)
 
 	cas.assert.NotEqual(segment.Member, lookups[0].State, "an id that is not a member must not be one")

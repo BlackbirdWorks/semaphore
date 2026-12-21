@@ -280,6 +280,7 @@ func isPeerAlert(err error) bool {
 
 		// an OpError may carry no cause, and its cause may hold one
 		return ok && opErr != nil && opErr.Err != nil && !errtree.Causeless(opErr.Err) &&
+			//idioms:allow errtext: Go keeps the fatal TCP TLS alert error type unexported
 			strings.HasPrefix(opErr.Err.Error(), "remote error: tls:")
 	})
 }

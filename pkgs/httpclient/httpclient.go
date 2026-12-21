@@ -205,6 +205,7 @@ func Drain(body io.Reader) {
 	go func() {
 		defer close(done)
 
+		//nolint:errcheck // best-effort connection drain before close
 		_, _ = io.CopyN(io.Discard, body, MaxDrain)
 	}()
 

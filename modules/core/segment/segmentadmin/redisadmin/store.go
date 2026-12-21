@@ -103,6 +103,8 @@ func ReplyText(err error) string {
 }
 
 // Close implements [segmentadmin.Store].
+//
+//nolint:errcheck // best-effort close during teardown or error rollback
 func (s *Store) Close() { _ = s.client.Close() }
 
 // Ping implements [segmentadmin.Store].
@@ -270,6 +272,7 @@ func deleteKeys(ctx context.Context, client redis.UniversalClient, keys []string
 		}
 	}
 
+	//nolint:errcheck // each pipelined command error is inspected individually below
 	_, _ = pipe.Exec(ctx) // each command has its own result
 
 	var (
@@ -681,6 +684,7 @@ func (s *Store) applyPipe(
 		}
 	}
 
+	//nolint:errcheck // each pipelined command error is inspected individually below
 	_, _ = pipe.Exec(ctx) // each command has its own result
 
 	var (

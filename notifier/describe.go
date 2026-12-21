@@ -125,6 +125,7 @@ func UpdatedBy(f flagdef.Flag) string {
 		return ""
 	}
 
+	//nolint:errcheck // missing or non-string metadata defaults to empty string
 	name, _ := internalFlag.GetMetadata()[UpdatedByMetadataKey].(string)
 
 	return strings.TrimSpace(name)

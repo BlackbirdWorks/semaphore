@@ -185,6 +185,7 @@ func one(ctx context.Context, target *Target) Result {
 	checkCtx, cancel := context.WithTimeout(ctx, bound)
 	defer cancel()
 
+	//nolint:forbidigo // leaf pkgs package cannot import modules/core/clock; measures real check duration
 	start := time.Now()
 	done := make(chan error, 1)
 

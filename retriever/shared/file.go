@@ -23,6 +23,7 @@ func ReadFile(fsys fs.FS, path string) ([]byte, error) {
 		return nil, err
 	}
 
+	//nolint:errcheck // best-effort close during teardown or error rollback
 	defer func() { _ = file.Close() }()
 
 	before, err := file.Stat()

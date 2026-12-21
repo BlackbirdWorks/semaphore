@@ -123,6 +123,7 @@ func uriSkipsVerification(uri string) bool {
 
 	// the driver takes ";" as a separator too. A query that does not parse leaves the values that did parse: the
 	// driver refuses such a URI after this check.
+	//nolint:errcheck // best-effort query parsing for optional connection parameters
 	values, _ := url.ParseQuery(strings.ReplaceAll(query, ";", "&"))
 
 	for key, list := range values {

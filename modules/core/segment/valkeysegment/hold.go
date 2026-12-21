@@ -120,7 +120,9 @@ func parseShards(msg valkey.ValkeyMessage) (*shardTable, error) {
 				ErrProtocol, from, last)
 		}
 
+		//nolint:errcheck // sentinel address parsing ignores malformed entry
 		host, _ := node[0].ToString()
+		//nolint:errcheck // sentinel address parsing ignores malformed entry
 		port, _ := node[1].AsInt64()
 
 		table.ranges = append(table.ranges, shardRange{
@@ -138,6 +140,7 @@ func (p *Provider) loadShards(ctx context.Context) {
 		return
 	}
 
+	//nolint:errcheck // discards recovered panic value in defer
 	defer func() { _ = recover() }() // a client that panics leaves the table as it was
 
 	callCtx, cancel := p.callContext(ctx)
