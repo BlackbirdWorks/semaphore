@@ -91,7 +91,7 @@ func TestInlineSegments(t *testing.T) {
 		},
 		{
 			name: "a rule that does not parse is refused", rule: ruleSegmentS + ` and`,
-			replace: replaceWithList, want: want{err: "unexpected input"},
+			replace: replaceWithList, want: want{err: "mismatched input"},
 		},
 	}
 
