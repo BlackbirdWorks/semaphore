@@ -702,7 +702,31 @@ func identifier(current any) (string, bool) {
 		return numberID(val)
 	}
 
-	return jsonNumberText(current)
+	if text, ok := jsonNumberText(current); ok {
+		return text, true
+	}
+
+	return stringerID(current)
+}
+
+// stringerID is the text of a value of another type that has a String method (a time, a duration, a named text
+// type): the query language reads such a value as that text, so a segment written into the rules of an in-process
+// client answers the same. A String method that panics makes the value no identifier.
+func stringerID(current any) (string, bool) {
+	stringer, isStringer := current.(fmt.Stringer)
+	if !isStringer {
+		return "", false
+	}
+
+	var id string
+
+	func() {
+		defer func() { _ = recover() }()
+
+		id = stringer.String()
+	}()
+
+	return id, id != ""
 }
 
 // jsonNumberText reads the number of encoding/json (a string kind) as the text it holds: the query language reads it

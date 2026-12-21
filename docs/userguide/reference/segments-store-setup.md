@@ -198,7 +198,7 @@ work, the other dynamic ones too), and the flag set is served, on the first load
   - `requiresServerEvaluation`: `true` when one of them is dynamic or cannot be resolved by the flag set (a client that
     evaluates the flag itself cannot answer it).
   - A flag that uses no segment has neither field.
-  - Members, keys and key patterns are never listed.
+  - The members, keys and key patterns of a dynamic segment are never listed. The members of a static or snapshot segment that the relay writes into the rules of a flag are (see endpoints), and only for the holders of the key of the flag set.
 
 ## Which type to choose
 

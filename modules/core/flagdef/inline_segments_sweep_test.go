@@ -183,8 +183,15 @@ func TestInlinableMember_Table(t *testing.T) {
 		"huge number":     {"123456789012345678901234567890", false},
 		"leading zero":    {"007", true},
 		"plus":            {"+5", true},
-		"fraction":        {inlExp, true},
-		"minus zero":      {"-0", true},
+		"exponent":        {inlExp, false},
+		"fraction":        {"42.5", false},
+		"fraction zero":   {"42.0", false},
+		"minus zero":      {"-0", false},
+		"capital E":       {"1E3", false},
+		"dot only":        {"1.", true},
+		"bare exponent":   {"1e", true},
+		"sign only":       {"-", true},
+		"hex":             {"0x2a", true},
 		"mixed":           {"42a", true},
 	}
 
@@ -221,7 +228,7 @@ func TestInternalFlag_InlineSegments_EveryAttributeKind(t *testing.T) {
 	sets := [][]string{
 		{inlABC}, {"007"}, {inlExp}, {"-0"}, {"+5"}, {"42"}, {"7"}, {"-5"}, {"0"}, {inlABC, "42", "007"},
 		{"1000000000000000000000"}, {"9223372036854775807"}, {"18446744073709551615"}, {"9007199254740992"},
-		{inlSpaced, "42.5"}, {},
+		{inlSpaced, "42.5x"}, {},
 	}
 
 	probes := make([]map[string]any, 0, len(numbers)+len(others)+1)

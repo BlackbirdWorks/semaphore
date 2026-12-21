@@ -15,8 +15,8 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 )
 
-// the bytes that one use of the audience segment writes into a rule: `targetingKey in ["alice","carol"]`.
-const audienceUseBytes = 33
+// the bytes that one use of the audience segment writes into a rule: `(targetingKey in ["alice","carol"])`, the two parentheses of the parser included.
+const audienceUseBytes = 35
 
 // manyFlagsYAML is count flags, f00 to f99 at most, that each use the segment audience.
 func manyFlagsYAML(count int) string {
