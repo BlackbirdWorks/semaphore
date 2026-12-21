@@ -72,6 +72,7 @@ type humaContext = huma.Context
 func newOK() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = w.Write([]byte(okTrue))
 	})
 }
@@ -278,6 +279,7 @@ func keyAuthHandler(viaHuma, skip bool, gotKey *string) http.Handler {
 
 	if viaHuma {
 		return humaHandler(func(ctx context.Context, in *struct{}) (*document, error) {
+			//nolint:errcheck // optional type assertion in test fake or helper
 			*gotKey, _ = ctx.Value(key{}).(string)
 
 			return okDocument(ctx, in)
@@ -285,6 +287,7 @@ func keyAuthHandler(viaHuma, skip bool, gotKey *string) http.Handler {
 	}
 
 	return auth.HTTP()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		//nolint:errcheck // optional type assertion in test fake or helper
 		*gotKey, _ = r.Context().Value(key{}).(string)
 		newOK().ServeHTTP(w, r)
 	}))
@@ -403,12 +406,14 @@ func TestKeyAuth_Anonymous(t *testing.T) {
 			)
 			if tt.entry == humaName {
 				handler = humaHandler(func(ctx context.Context, in *struct{}) (*document, error) {
+					//nolint:errcheck // optional type assertion in test fake or helper
 					gotKey, _ = ctx.Value(key{}).(string)
 
 					return okDocument(ctx, in)
 				}, auth.Huma())
 			} else {
 				handler = auth.HTTP()(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+					//nolint:errcheck // optional type assertion in test fake or helper
 					gotKey, _ = r.Context().Value(key{}).(string)
 					newOK().ServeHTTP(w, r)
 				}))

@@ -43,6 +43,7 @@ func ready(ctx context.Context, client *http.Client, url string) bool {
 		return false
 	}
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	_ = resp.Body.Close()
 
 	return resp.StatusCode == http.StatusOK
@@ -79,6 +80,7 @@ func startExampleRelay(t *testing.T) string {
 	t.Cleanup(func() {
 		cancel()
 
+		//nolint:errcheck // best-effort subprocess cleanup in test
 		_ = cmd.Wait()
 	})
 

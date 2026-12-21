@@ -73,6 +73,7 @@ func TestServer_HTTP2AnswerHeaders(t *testing.T) {
 		resp, doErr := client.Do(req)
 		require.NoError(t, doErr)
 
+		//nolint:errcheck // best-effort cleanup in defer
 		defer func() { _ = resp.Body.Close() }()
 
 		got, readErr := io.ReadAll(resp.Body)

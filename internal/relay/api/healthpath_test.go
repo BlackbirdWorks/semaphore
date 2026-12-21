@@ -142,6 +142,7 @@ func TestServer_HealthPathRouting(t *testing.T) {
 			recorder := tracetest.NewSpanRecorder()
 			provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = provider.Shutdown(context.WithoutCancel(t.Context())) })
 
 			logger, logs := slogutil.NewObserver(slog.LevelDebug)

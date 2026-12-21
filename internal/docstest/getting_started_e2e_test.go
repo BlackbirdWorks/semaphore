@@ -26,6 +26,7 @@ func TestGettingStartedRunsAsWritten(t *testing.T) {
 			t.Parallel()
 
 			runPage(t, tt.page, tt.slot, func(ctx context.Context) {
+				//nolint:errcheck // best-effort subprocess cleanup in test
 				_ = exec.CommandContext(ctx, "docker", "rm", "-f", tt.emulator).Run()
 			})
 		})

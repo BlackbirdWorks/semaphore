@@ -198,6 +198,7 @@ func TestObserver_OperationLabels(t *testing.T) {
 			client, err := fac.S3(t.Context(), connC)
 			require.NoError(t, err)
 
+			//nolint:errcheck // error is intentionally ignored; test asserts resulting state or logs
 			_ = tt.call(t.Context(), client)
 
 			assert.Equal(t, 1, transport.count())
@@ -311,6 +312,7 @@ func TestObserver_RetryMaxAttemptsIsHonoured(t *testing.T) {
 // dieOnSecondRequest answers every request of the connection with an empty 200, except the second one that the server
 // receives (hits counts them all): it dies without a response byte.
 func dieOnSecondRequest(conn net.Conn, hits *atomic.Int32) {
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = conn.Close() }()
 
 	reader := bufio.NewReader(conn)
@@ -325,8 +327,10 @@ func dieOnSecondRequest(conn net.Conn, hits *atomic.Int32) {
 			return // the second request dies without a response byte
 		}
 
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = conn.Write([]byte("HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"))
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = req.Body.Close()
 	}
 }
@@ -366,10 +370,12 @@ func TestObserver_TransportReplayIsNotObserved(t *testing.T) {
 	})
 
 	t.Cleanup(func() {
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = listener.Close()
 
 		mu.Lock()
 		for _, conn := range open {
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = conn.Close()
 		}
 		mu.Unlock()

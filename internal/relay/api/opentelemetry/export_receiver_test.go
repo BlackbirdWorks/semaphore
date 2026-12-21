@@ -38,6 +38,7 @@ func exporting(t *testing.T) (func(), *slogutil.ObservedLogs) {
 		_, span := svc.TracerProvider().Tracer("test").Start(ctx, "work")
 		span.End()
 
+		//nolint:errcheck // failing exporter flush is the subject of the test
 		_ = svc.TracerProvider().ForceFlush(ctx) // a failing receiver is the subject of the rows
 	}, logs
 }
@@ -75,6 +76,7 @@ func TestExportState_GRPCReceiverAnswersUnimplemented(t *testing.T) {
 
 	server := grpc.NewServer()
 
+	//nolint:errcheck // listener close stops Serve during teardown
 	go func() { _ = server.Serve(listener) }()
 
 	t.Cleanup(server.Stop)

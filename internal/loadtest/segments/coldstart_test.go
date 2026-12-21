@@ -34,6 +34,7 @@ func TestColdStart_FirstRequestsOnAHealthyStore(t *testing.T) {
 	backend.add(t, "aud", "alice")
 	backend.add(t, "snap", "alice")
 
+	//idioms:allow wallclock: measures real wall-clock elapsed duration
 	started := time.Now()
 	r := startRig(t, &rigOptions{
 		address: backend.address, settings: "forceSingleClient: true", resolver: chaosResolver(5),

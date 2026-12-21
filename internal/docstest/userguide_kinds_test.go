@@ -1,7 +1,7 @@
 package docstest_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"os"
 	"path/filepath"
 	"testing"
@@ -98,7 +98,7 @@ func schemaKinds(t *testing.T) map[string][]string {
 		Defs map[string]schemaDef `json:"$defs"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal(raw, &doc, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(raw, &doc, jsonkit.Lenient()))
 
 	conns := make([]string, 0, len(doc.Defs["Connection"].OneOf))
 

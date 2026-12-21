@@ -60,6 +60,7 @@ type panicQueue struct {
 }
 
 func newScriptQueue(script []action) *scriptQueue {
+	//idioms:allow wallclock: scriptQueue tracks real elapsed time between events
 	return &scriptQueue{script: script, live: make(chan []string), start: time.Now()}
 }
 
@@ -133,6 +134,7 @@ func (s *sourceModel) Nudge() bool {
 
 // poll is a poll of the source: it serves what the store holds now.
 func (s *sourceModel) poll() {
+	//nolint:errcheck // optional type assertion; zero value fails assertion
 	version, _ := s.current.Load().(string)
 
 	s.mu.Lock()
@@ -425,13 +427,16 @@ func TestAccelerator_PollerPanicOnEveryEvent(t *testing.T) {
 
 		go func() { done <- acc.Run(ctx) }()
 
+		timer := time.NewTimer(time.Minute)
+		defer timer.Stop()
+
 		// one event every 10 seconds, each asked of the source after the window of a second
 		for range events {
 			synctest.Wait()
 
 			select {
 			case queue.live <- []string{event()}:
-			case <-time.After(time.Minute):
+			case <-timer.C:
 				require.FailNow(t, "the accelerator did not read the queue again")
 			}
 

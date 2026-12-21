@@ -4,7 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"io"
 	"log/slog"
@@ -202,7 +202,7 @@ func (l *lockedBuffer) events(t *testing.T) []string {
 			Event string `json:"event"`
 		}
 
-		require.NoError(t, jsonv2.Unmarshal(scanner.Bytes(), &line, jsonkit.Lenient()))
+		require.NoError(t, json.Unmarshal(scanner.Bytes(), &line, jsonkit.Lenient()))
 
 		if line.Event != "" {
 			out = append(out, line.Event)
@@ -247,7 +247,7 @@ func eventIDs(t *testing.T, r io.Reader) []string {
 			UserKey string `json:"userKey"`
 		}
 
-		require.NoError(t, jsonv2.Unmarshal(scanner.Bytes(), &event, jsonkit.Lenient()))
+		require.NoError(t, json.Unmarshal(scanner.Bytes(), &event, jsonkit.Lenient()))
 
 		out = append(out, event.Key+"|"+event.UserKey)
 	}
@@ -291,7 +291,7 @@ func webhookSink(t *testing.T) *eventSink {
 			} `json:"events"`
 		}
 
-		if jsonv2.UnmarshalRead(r.Body, &body, jsonkit.Lenient()) != nil {
+		if json.UnmarshalRead(r.Body, &body, jsonkit.Lenient()) != nil {
 			w.WriteHeader(http.StatusBadRequest)
 
 			return
@@ -358,7 +358,7 @@ func (d *eventDriver) pace(ctx context.Context) {
 }
 
 func (d *eventDriver) post(ctx context.Context, path, key string, body any) ([]byte, error) {
-	data, err := jsonv2.Marshal(body, jsonkit.Wire())
+	data, err := json.Marshal(body, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("encode: %w", err)
 	}
@@ -379,6 +379,7 @@ func (d *eventDriver) post(ctx context.Context, path, key string, body any) ([]b
 		return nil, fmt.Errorf("send: %w", err)
 	}
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = resp.Body.Close() }()
 
 	raw, err := io.ReadAll(resp.Body)
@@ -404,7 +405,7 @@ func (d *eventDriver) collect(ctx context.Context, key string, evs []map[string]
 		Ingested int `json:"ingestedContentCount"`
 	}
 
-	err = jsonv2.Unmarshal(raw, &out, jsonkit.Lenient())
+	err = json.Unmarshal(raw, &out, jsonkit.Lenient())
 	if err != nil {
 		return fmt.Errorf("answer: %w", err)
 	}
@@ -789,6 +790,7 @@ func newKeyLog(t *testing.T) *keyLog {
 	file, err := os.Create(filepath.Join(t.TempDir(), "keys"))
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = file.Close() })
 
 	return &keyLog{file: file, out: bufio.NewWriter(file)}
@@ -800,6 +802,7 @@ func (k *keyLog) add(keys ...string) {
 	defer k.mu.Unlock()
 
 	for _, key := range keys {
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = k.out.WriteString(key + "\n")
 	}
 }
@@ -835,6 +838,7 @@ func newFlakyEndpoint(t *testing.T) *flakyEndpoint {
 		case modeError:
 			endpoint.failed.Add(1)
 
+			//nolint:errcheck // drains response body for connection reuse in test
 			_, _ = io.Copy(io.Discard, r.Body)
 
 			w.WriteHeader(http.StatusInternalServerError)
@@ -850,6 +854,7 @@ func newFlakyEndpoint(t *testing.T) *flakyEndpoint {
 
 			conn, _, err := hijacker.Hijack()
 			if err == nil {
+				//nolint:errcheck // best-effort cleanup in test teardown
 				_ = conn.Close()
 			}
 
@@ -863,7 +868,7 @@ func newFlakyEndpoint(t *testing.T) *flakyEndpoint {
 			} `json:"events"`
 		}
 
-		if jsonv2.UnmarshalRead(r.Body, &body, jsonkit.Lenient()) != nil {
+		if json.UnmarshalRead(r.Body, &body, jsonkit.Lenient()) != nil {
 			w.WriteHeader(http.StatusBadRequest)
 
 			return
@@ -891,6 +896,7 @@ func exporterMetric(t *testing.T, base, name, exporterName, reason string) uint6
 	resp, err := testclient.New(t).Do(req)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = resp.Body.Close() }()
 
 	body, err := io.ReadAll(resp.Body)

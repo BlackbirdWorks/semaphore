@@ -244,7 +244,9 @@ func TestTimeouts(t *testing.T) {
 
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Length", "11")
+			//nolint:errcheck // best-effort write in test handler or fake
 			_, _ = io.WriteString(w, "hello")
+			//nolint:errcheck // optional type assertion; zero value fails assertion
 			flusher, _ := w.(http.Flusher)
 
 			if flusher != nil {
@@ -259,6 +261,7 @@ func TestTimeouts(t *testing.T) {
 				return
 			}
 
+			//nolint:errcheck // best-effort write in test handler or fake
 			_, _ = io.WriteString(w, " world")
 		}))
 		t.Cleanup(srv.Close)

@@ -224,6 +224,7 @@ func TestServer_WithListener(t *testing.T) {
 
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), protocol.NetworkTCP, "127.0.0.1:0")
 	require.NoError(t, err)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = listener.Close() })
 
 	tcpAddr, ok := listener.Addr().(*net.TCPAddr)
@@ -253,6 +254,7 @@ func TestServer_WithListener(t *testing.T) {
 	resp, err := testclient.New(t).Do(req)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = resp.Body.Close() }()
 
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
@@ -939,6 +941,7 @@ func TestListenUnix(t *testing.T) {
 				require.True(t, ok)
 
 				ul.SetUnlinkOnClose(false)
+				//nolint:errcheck // best-effort cleanup in test teardown
 				t.Cleanup(func() { _ = ul.Close() })
 			},
 		},
@@ -1030,6 +1033,7 @@ func serveOnce(t *testing.T, listener net.Listener, path string) string {
 
 	srv := &http.Server{
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			//nolint:errcheck // best-effort write in test handler or fake
 			_, _ = io.WriteString(w, hello)
 		}),
 		ReadHeaderTimeout: time.Minute,
@@ -1040,10 +1044,12 @@ func serveOnce(t *testing.T, listener net.Listener, path string) string {
 	go func() {
 		defer close(done)
 
+		//nolint:errcheck // listener close stops Serve during teardown
 		_ = srv.Serve(listener)
 	}()
 
 	t.Cleanup(func() {
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = srv.Close()
 
 		<-done
@@ -1055,6 +1061,7 @@ func serveOnce(t *testing.T, listener net.Listener, path string) string {
 	resp, err := newUnixSocketHTTPClient(path).Do(req)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = resp.Body.Close() }()
 
 	body, err := io.ReadAll(resp.Body)
@@ -1181,6 +1188,7 @@ func TestServer_UnixSocket(t *testing.T) {
 					return false
 				}
 
+				//nolint:errcheck // best-effort cleanup in test teardown
 				_ = resp.Body.Close()
 
 				return resp.StatusCode == http.StatusOK

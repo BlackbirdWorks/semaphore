@@ -200,7 +200,9 @@ func runPhase(t *testing.T, backend *store, r *rig, tgt *loadTarget, rate, secon
 }
 
 func heapAfterGC() uint64 {
+	//nolint:revive // forced double GC before reading live heap MemStats
 	runtime.GC()
+	//nolint:revive // second GC pass clears weak pointers and finalizers before MemStats
 	runtime.GC()
 
 	var m runtime.MemStats
@@ -264,6 +266,7 @@ func TestSegmentLoad(t *testing.T) {
 
 	backend := startStore(t)
 
+	//idioms:allow wallclock: measures real wall-clock elapsed duration
 	seedStart := time.Now()
 
 	for j := range segmentsMax {
@@ -327,6 +330,7 @@ func runSnapshot(t *testing.T, backend *store, members, rate, seconds int) {
 	{
 		// one set first: the time to the first load of 1 set, and the heap that it holds
 		base := heapAfterGC()
+		//idioms:allow wallclock: measures real wall-clock elapsed duration
 		start := time.Now()
 
 		one := startRig(t, &rigOptions{
@@ -348,6 +352,7 @@ func runSnapshot(t *testing.T, backend *store, members, rate, seconds int) {
 		one.Close()
 
 		base = heapAfterGC()
+		//idioms:allow wallclock: measures real wall-clock elapsed duration
 		start = time.Now()
 
 		r := startRig(t, &rigOptions{

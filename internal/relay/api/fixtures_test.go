@@ -945,7 +945,9 @@ func startStreamingServer(
 
 	t.Cleanup(func() { srv.Stop(context.Background()) })
 	// cleanups run last in, first out: the streams end first, so the graceful shutdown has nothing to wait for.
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = wsService.Close(context.Background()) })
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = sseService.Close(context.Background()) })
 
 	baseURL := fmt.Sprintf(httpLocalhostD, port)
@@ -1013,12 +1015,15 @@ func recordFixture(t *testing.T, baseURL string, tt *fixtureCase) string {
 	resp := doReq(nil)
 	if tt.followETag {
 		etag := resp.Header.Get("ETag")
+		//nolint:errcheck // drains response body for connection reuse in test
 		_, _ = io.Copy(io.Discard, resp.Body)
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = resp.Body.Close()
 
 		require.NotEmpty(t, etag, "the first response has no ETag")
 		resp = doReq(map[string]string{protocol.HeaderIfNoneMatch: etag})
 	}
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = resp.Body.Close() }()
 
 	var buf strings.Builder
@@ -1036,15 +1041,18 @@ func recordFixture(t *testing.T, baseURL string, tt *fixtureCase) string {
 	case tt.headersOnly:
 		_, _ = buf.WriteString("(stream, body not recorded)\n")
 	case tt.noBody:
+		//nolint:errcheck // drains response body for connection reuse in test
 		_, _ = io.Copy(io.Discard, resp.Body)
 
 		_, _ = buf.WriteString(bodyNotRecordedN)
 	case strings.HasPrefix(tt.fixture, "swagger_"):
 		// the document changes with the swagger library, status and content type are what is pinned.
+		//nolint:errcheck // drains response body for connection reuse in test
 		_, _ = io.Copy(io.Discard, resp.Body)
 
 		_, _ = buf.WriteString(bodyNotRecordedN)
 	case strings.HasPrefix(tt.path, debugPprof) && resp.StatusCode == http.StatusOK:
+		//nolint:errcheck // drains response body for connection reuse in test
 		_, _ = io.Copy(io.Discard, resp.Body)
 
 		_, _ = buf.WriteString(bodyNotRecordedN)
@@ -1091,6 +1099,7 @@ func checkMetricSeries(t *testing.T, conf *testConf, baseURL string) {
 	resp, err := testclient.New(t).Do(req)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = resp.Body.Close() }()
 
 	var lines []string

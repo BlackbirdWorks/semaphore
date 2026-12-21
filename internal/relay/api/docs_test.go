@@ -2,7 +2,7 @@ package api_test
 
 import (
 	"bufio"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -220,7 +220,7 @@ func assertConcurrentDocuments(t *testing.T, handler http.Handler, concurrent in
 		// has the operations
 		var doc swaggerDocument
 		if strings.HasSuffix(path, ".json") {
-			require.NoError(t, jsonv2.Unmarshal([]byte(bodies[path][0]), &doc, jsonkit.Lenient()), path)
+			require.NoError(t, json.Unmarshal([]byte(bodies[path][0]), &doc, jsonkit.Lenient()), path)
 		} else {
 			require.NoError(t, yaml.Unmarshal([]byte(bodies[path][0]), &doc), path)
 		}
@@ -247,7 +247,7 @@ func assertSwaggerDocument(t *testing.T, handler http.Handler, wantPaths []strin
 	require.Equal(t, http.StatusOK, rec.Code)
 
 	var doc swaggerDocument
-	require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &doc, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &doc, jsonkit.Lenient()))
 	assert.Equal(t, versionNineNineNine, doc.Info.Version)
 	assert.Equal(t, openAPIVersion, doc.OpenAPI)
 	assert.Empty(t, doc.Servers)
@@ -362,10 +362,12 @@ func Test_Upload(t *testing.T) {
 			rec := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
 			// real time on purpose: huma sets the deadline from the real clock, and the network deadlines are enforced
 			// by the runtime poller, not by clock.Now.
+			//idioms:allow wallclock: measures real wall-clock elapsed duration
 			before := time.Now()
 
 			srv.Handler().ServeHTTP(rec, req)
 
+			//idioms:allow wallclock: measures real wall-clock elapsed duration
 			after := time.Now()
 
 			require.NotEmpty(
@@ -412,8 +414,10 @@ func Test_Upload(t *testing.T) {
 			require.NoError(t, err)
 			postReq.Header.Set("Content-Type", protocol.MIMEApplicationJSON)
 
+			//idioms:allow wallclock: measures real wall-clock elapsed duration
 			beforeServe := time.Now()
 			resp, err := testclient.New(t).Do(postReq)
+			//idioms:allow wallclock: measures real wall-clock elapsed duration
 			afterServe := time.Now()
 
 			require.NoError(t, err)
@@ -459,11 +463,13 @@ func Test_Upload(t *testing.T) {
 				baseURL[len("http://"):],
 			)
 			require.NoError(t, err)
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = conn.Close() })
 
 			_, err = fmt.Fprintf(conn, "POST %s HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n"+
 				"Content-Length: 100000\r\n\r\n{\"events\":[", tt.path)
 			require.NoError(t, err, "the request was sent in full")
+			//idioms:allow wallclock: socket deadline uses Go runtime poller clock
 			require.NoError(t, conn.SetReadDeadline(time.Now().Add(30*time.Second)))
 			line, err := bufio.NewReader(conn).ReadString('\n')
 
@@ -592,7 +598,7 @@ func TestSettings_CollectorMaxBodyBytes(t *testing.T) {
 				Ingested int `json:"ingestedContentCount"`
 			}
 
-			require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &got, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got, jsonkit.Lenient()))
 			assert.Equal(t, tt.wantIngested, got.Ingested)
 		})
 	}
@@ -672,7 +678,7 @@ func TestSettings_CollectorMaxEvents(t *testing.T) {
 				Ingested int `json:"ingestedContentCount"`
 			}
 
-			require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &got, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got, jsonkit.Lenient()))
 			assert.Equal(t, tt.wantIngested, got.Ingested)
 		})
 	}
@@ -921,7 +927,9 @@ func TestSettings_EvaluationMaxBodyBytes_ClosesTheConnection(t *testing.T) {
 
 			conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", srv.Listener.Addr().String())
 			require.NoError(t, err)
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = conn.Close() })
+			//idioms:allow wallclock: socket deadline uses Go runtime poller clock
 			require.NoError(t, conn.SetDeadline(time.Now().Add(10*time.Second)))
 
 			_, err = fmt.Fprintf(conn, "POST %s HTTP/1.1\r\nHost: relay\r\nContent-Type: application/json\r\n"+
@@ -931,6 +939,7 @@ func TestSettings_EvaluationMaxBodyBytes_ClosesTheConnection(t *testing.T) {
 			resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
 			require.NoError(t, err)
 
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = resp.Body.Close() }()
 
 			assert.Equal(t, tt.wantStatus, resp.StatusCode)
@@ -977,9 +986,10 @@ func TestSwagger_WebsocketDescription(t *testing.T) {
 			require.Equal(t, http.StatusOK, rec.Code)
 
 			var doc swaggerDocument
-			require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &doc, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &doc, jsonkit.Lenient()))
 
 			for _, path := range []string{"/stream/v1/ws/flag/change", "/ws/v1/flag/change"} {
+				//nolint:errcheck // optional type assertion in test fake or helper
 				description, _ := doc.Paths[path]["get"].(map[string]any)["description"].(string)
 				assert.Contains(t, description, tt.want, path)
 				assert.NotContains(t, description, tt.notWant, path)
