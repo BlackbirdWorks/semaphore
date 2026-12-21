@@ -139,6 +139,7 @@ func TestDispatcher_StopPanic(t *testing.T) {
 	go func() {
 		defer close(done)
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_, _ = disp.Shutdown(bound)
 	}()
 
@@ -185,6 +186,7 @@ func TestDispatcher_DroppedCountPanicKeepsStatusReadable(t *testing.T) {
 	bound, stop := context.WithTimeout(t.Context(), 20*time.Second)
 	defer stop()
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	_, _ = disp.Shutdown(bound)
 
 	read := make(chan events.Status, 1)

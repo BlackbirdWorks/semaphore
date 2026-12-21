@@ -90,6 +90,7 @@ func (s *callingSource) Refresh(ctx context.Context) (relaycore.RefreshResult, e
 		return relaycore.RefreshResult{}, fmt.Errorf("downstream call: %w", err)
 	}
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	_ = resp.Body.Close()
 
 	result, err := s.Source.Refresh(ctx)

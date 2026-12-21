@@ -77,6 +77,7 @@ func TestRuntime_ShutdownWinsOverConcurrentReload(t *testing.T) {
 			wg.Go(func() {
 				<-start
 
+				//nolint:errcheck // error ignored; test checks state, report, or logs
 				_, _ = runtime.Apply(context.Background(), []events.ExporterDef{def}, nil)
 			})
 		}

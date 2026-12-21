@@ -51,6 +51,7 @@ func benchDispatcher(b *testing.B, exporters int, gate chan struct{}) *events.Di
 			close(gate)
 		}
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_, _ = disp.Shutdown(canceled())
 	})
 
@@ -106,6 +107,7 @@ func BenchmarkCollect(b *testing.B) {
 		_, err := disp.Apply(context.Background(), defs("a"))
 		require.NoError(b, err)
 
+		//nolint:errcheck // benchmark measures steady-state call
 		b.Cleanup(func() { _, _ = disp.Shutdown(canceled()) })
 
 		for range queueSize {
@@ -158,6 +160,7 @@ func BenchmarkExportBatch(b *testing.B) {
 			_, err := disp.Apply(context.Background(), []events.ExporterDef{expDef})
 			require.NoError(b, err)
 
+			//nolint:errcheck // benchmark measures steady-state call
 			b.Cleanup(func() { _, _ = disp.Shutdown(canceled()) })
 
 			batchEvents := make([]*exporter.FeatureEvent, batch)

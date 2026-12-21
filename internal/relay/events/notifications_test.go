@@ -53,6 +53,7 @@ func startNotifications(
 	notes := newNotifications(tb, cfg)
 
 	require.NoError(tb, notes.Start(context.Background(), changes))
+	//nolint:errcheck // best-effort cleanup in test teardown
 	cleanupBounded(tb, func() { _ = notes.Shutdown(canceled()) })
 
 	return notes, changes
@@ -795,6 +796,7 @@ func TestNotifications_ReloadFromSpecs(t *testing.T) {
 	notes := newNotifications(t, &events.NotificationsConfig{Builder: events.Builder{Secrets: opts}})
 
 	require.NoError(t, notes.Start(context.Background(), nil), "a nil channel is allowed")
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = notes.Shutdown(canceled()) })
 
 	set, err := notes.Reload(context.Background(), events.SpecsFrom(cfg))
@@ -1013,6 +1015,7 @@ func TestNotifications_ReloadKeepsTheOrderOfAFlagSet(t *testing.T) {
 		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 		defer cancel()
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = notes.Shutdown(ctx)
 	})
 
@@ -1119,6 +1122,7 @@ func TestNotificationsWaitDrainsSeesTheDrainOfAShutdown(t *testing.T) {
 				ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 				defer cancel()
 
+				//nolint:errcheck // best-effort cleanup in test teardown
 				_ = notes.Shutdown(ctx)
 			})
 
@@ -1132,6 +1136,7 @@ func TestNotificationsWaitDrainsSeesTheDrainOfAShutdown(t *testing.T) {
 
 			await(t, stuck.entered, "the notifier to take its change")
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			go func() { _ = notes.Shutdown(context.Background()) }()
 
 			// the shutdown published the notifier as draining

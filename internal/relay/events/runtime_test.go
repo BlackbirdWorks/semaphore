@@ -131,6 +131,7 @@ func TestRuntime_ReloadErrors(t *testing.T) {
 			runtime := newRuntime(t, &events.RuntimeConfig{})
 			require.NoError(t, runtime.Start(context.Background(), nil))
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _, _ = runtime.Shutdown(canceled()) })
 
 			if tt.prepare != nil {

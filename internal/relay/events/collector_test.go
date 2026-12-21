@@ -84,6 +84,7 @@ func TestCollector(t *testing.T) {
 	changes := make(chan flagruntime.Change)
 
 	require.NoError(t, runtime.Start(context.Background(), changes))
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _, _ = runtime.Shutdown(canceled()) })
 
 	_, err := runtime.Dispatcher.Apply(context.Background(), []events.ExporterDef{def("a", "v1"), def("b", "v1")})

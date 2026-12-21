@@ -4,7 +4,7 @@ import (
 	"bufio"
 	"bytes"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"io"
 	"maps"
@@ -281,6 +281,7 @@ func labelled(value string) []string {
 
 	var profile bytes.Buffer
 
+	//nolint:errcheck // in-memory buffer write never fails
 	_ = pprof.Lookup("goroutine").WriteTo(&profile, 1)
 
 	for group := range strings.SplitSeq(profile.String(), "\n\n") {
@@ -291,7 +292,7 @@ func labelled(value string) []string {
 			}
 
 			var labels map[string]string
-			if jsonv2.Unmarshal([]byte(raw), &labels, jsonkit.Lenient()) == nil &&
+			if json.Unmarshal([]byte(raw), &labels, jsonkit.Lenient()) == nil &&
 				strings.HasPrefix(labels[labelKey], value) {
 				left = append(left, group)
 			}
@@ -721,6 +722,7 @@ func TestStreams_Revalidate(t *testing.T) {
 				&corehttp.StreamsConfig{Websocket: websockets, SSE: sse, Label: t.Name()},
 			)
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = streams.Close(context.Background()) })
 
 			anonymous := &noopConn{}
@@ -796,6 +798,7 @@ func TestStreams_QueuedPublicChangesDieWithTheWithdrawal(t *testing.T) {
 	t.Cleanup(func() {
 		close(gated.release)
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = streams.Close(context.Background())
 	})
 
@@ -935,6 +938,7 @@ func TestStreams_RevalidateKeys(t *testing.T) {
 				Websocket: websockets, SSE: stream.NewSSEBroker(), Label: t.Name(),
 			})
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = streams.Close(context.Background()) })
 
 			conns := map[string]*closeSignal{
@@ -955,10 +959,14 @@ func TestStreams_RevalidateKeys(t *testing.T) {
 					revoked = revoked || want == name
 				}
 
+				//idioms:allow loopwait: stopped timer duration varies per connection revocation state
+				timer := time.NewTimer(waitForClose(revoked))
+
 				select {
 				case <-conn.closed:
+					timer.Stop()
 					assert.True(t, revoked, "%s was closed but is still valid", name)
-				case <-time.After(waitForClose(revoked)):
+				case <-timer.C:
 					assert.False(t, revoked, "%s is revoked and was not closed", name)
 				}
 			}
@@ -1088,6 +1096,7 @@ func simultaneousStreams(t *testing.T, base string, clients int) (int, int) {
 			}
 
 			// the streams that were served stay open until the test ends: they hold the slots
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = resp.Body.Close() })
 
 			answers <- answer{status: resp.StatusCode}

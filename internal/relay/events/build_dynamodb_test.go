@@ -231,6 +231,7 @@ func TestBuilder_DynamoDBExporter_RollUpCallsAreBounded(t *testing.T) {
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()
 
+	//idioms:allow wallclock: measures real wall-clock elapsed duration
 	started := time.Now()
 	_, err = roller.PeekMarkers(ctx, []store.BucketRef{{
 		FlagSet: "s", Kind: store.Hour, Start: time.Date(2030, 1, 2, 3, 0, 0, 0, time.UTC),

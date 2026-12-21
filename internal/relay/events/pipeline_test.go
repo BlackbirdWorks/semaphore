@@ -199,11 +199,13 @@ func (m *storeManager) Stop(ctx context.Context) error {
 
 	batches, ok := store.(batchStore)
 	if ok && m.cfg.MaxBytes > 0 {
+		//nolint:errcheck // error ignored; test checks state, report, or logs
 		_ = batches.ProcessPendingBatches(ctx, "c", m.cfg.MaxBytes, export)
 
 		return nil
 	}
 
+	//nolint:errcheck // error ignored; test checks state, report, or logs
 	_ = store.ProcessPendingEvents(ctx, "c", export)
 
 	return nil

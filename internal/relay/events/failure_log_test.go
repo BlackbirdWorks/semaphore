@@ -116,6 +116,7 @@ func TestExporter_FailureLog(t *testing.T) {
 			batch := []exporter.ExportableEvent{ev(0)}
 
 			for range tt.script {
+				//nolint:errcheck // error ignored; test checks state, report, or logs
 				_ = expDef.Config.Exporter.Export(ctx, batch)
 			}
 
@@ -312,6 +313,7 @@ func TestExporter_FailureLogText(t *testing.T) {
 			for _, step := range tt.script {
 				offset.Add(int64(step.elapsed))
 
+				//nolint:errcheck // error ignored; test checks state, report, or logs
 				_ = expDef.Config.Exporter.Export(ctx, batch)
 			}
 

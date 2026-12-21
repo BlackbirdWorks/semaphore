@@ -3,7 +3,7 @@
 package corehttp_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -102,7 +102,7 @@ func TestUsageOps_RealValkeyEqualsPublicReader(t *testing.T) {
 		Partial    bool             `json:"partial"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal([]byte(body), &totals, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal([]byte(body), &totals, jsonkit.Lenient()))
 	assert.Equal(t, wantCounts, totals.Counts)
 	assert.Equal(t, want.Granularity.String(), totals.Resolution)
 	assert.Equal(t, want.Partial, totals.Partial)
@@ -122,7 +122,7 @@ func TestUsageOps_RealValkeyEqualsPublicReader(t *testing.T) {
 		LastUsed map[string]time.Time `json:"lastUsed"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal([]byte(body), &last, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal([]byte(body), &last, jsonkit.Lenient()))
 	assert.Equal(t, wantLast, last.LastUsed)
 
 	known := make([]string, 0, 4)
@@ -150,7 +150,7 @@ func TestUsageOps_RealValkeyEqualsPublicReader(t *testing.T) {
 		NeverUsed []string `json:"neverUsed"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal([]byte(body), &unused, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal([]byte(body), &unused, jsonkit.Lenient()))
 
 	never := unused.NeverUsed
 	if never == nil {

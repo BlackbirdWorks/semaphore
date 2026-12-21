@@ -96,6 +96,7 @@ exporters:
 	require.NoError(t, err)
 	require.Len(t, built, 1)
 
+	//idioms:allow wallclock: usage event timestamp must fall within real retention window
 	used := time.Now().UTC()
 	flushCtx := logctx.With(ctx, slog.New(slog.DiscardHandler))
 
