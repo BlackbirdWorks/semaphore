@@ -141,6 +141,25 @@ func analyzeSynctest(pass *analysis.Pass) synctestInfo {
 					}
 					return false
 				}
+				// t.Cleanup, wg.Go, and AfterFunc run in the caller's bubble (testing/synctest.Test runs T.Cleanup
+				// inside the bubble). Following t.Run also propagates non-bubble context to shared helpers.
+				if isSameContextCallbackCall(pass, x) && len(x.Args) > 0 {
+					switch a := x.Args[len(x.Args)-1].(type) {
+					case *ast.FuncLit:
+						m.callLits = append(m.callLits, a)
+					case *ast.Ident:
+						if v, ok := pass.TypesInfo.Uses[a].(*types.Var); ok {
+							m.callLits = append(m.callLits, localLit[v]...)
+						}
+						if fn, ok := pass.TypesInfo.Uses[a].(*types.Func); ok && fn.Pkg() == pass.Pkg {
+							m.callees = append(m.callees, fn)
+						}
+					case *ast.SelectorExpr:
+						if fn, ok := pass.TypesInfo.Uses[a.Sel].(*types.Func); ok && fn.Pkg() == pass.Pkg {
+							m.callees = append(m.callees, fn)
+						}
+					}
+				}
 				if lit, ok := x.Fun.(*ast.FuncLit); ok {
 					m.callLits = append(m.callLits, lit)
 					return true
@@ -257,6 +276,23 @@ func isSynctestEntry(pass *analysis.Pass, call *ast.CallExpr) bool {
 func isSynctestWait(pass *analysis.Pass, call *ast.CallExpr) bool {
 	fn := calledFunc(pass, call)
 	return fn != nil && fn.Pkg() != nil && fn.Pkg().Path() == "testing/synctest" && fn.Name() == "Wait"
+}
+
+func isSameContextCallbackCall(pass *analysis.Pass, call *ast.CallExpr) bool {
+	fn := calledFunc(pass, call)
+	if fn == nil || fn.Pkg() == nil {
+		return false
+	}
+	switch fn.Pkg().Path() {
+	case "testing":
+		return fn.Name() == "Run" || fn.Name() == "Cleanup"
+	case "sync":
+		return fn.Name() == "Go"
+	case "context", "time":
+		return fn.Name() == "AfterFunc"
+	default:
+		return false
+	}
 }
 
 func calledFunc(pass *analysis.Pass, call *ast.CallExpr) *types.Func {

@@ -207,11 +207,13 @@ func runGoRequire(pass *analysis.Pass) (any, error) {
 		case *ast.FuncLit:
 			localFn[v] = append(localFn[v], r)
 		case *ast.Ident:
-			if fn, ok := pass.TypesInfo.Uses[r].(*types.Func); ok && fn.Pkg() == pass.Pkg {
+			if fn, ok := pass.TypesInfo.Uses[r].(*types.Func); ok &&
+				(fn.Pkg() == pass.Pkg || isRequireOrFatalFunc(fn)) {
 				localObj[v] = append(localObj[v], fn)
 			}
 		case *ast.SelectorExpr:
-			if fn, ok := pass.TypesInfo.Uses[r.Sel].(*types.Func); ok && fn.Pkg() == pass.Pkg {
+			if fn, ok := pass.TypesInfo.Uses[r.Sel].(*types.Func); ok &&
+				(fn.Pkg() == pass.Pkg || isRequireOrFatalFunc(fn)) {
 				localObj[v] = append(localObj[v], fn)
 			}
 		}
@@ -334,20 +336,22 @@ func runGoRequire(pass *analysis.Pass) (any, error) {
 				return true
 			}
 			call := goStmt.Call
-			bad := false
-			switch fun := call.Fun.(type) {
-			case *ast.FuncLit:
-				bad = badLit[fun]
-			case *ast.Ident:
-				if fn, ok := pass.TypesInfo.Uses[fun].(*types.Func); ok && badObj[fn] {
-					bad = true
-				}
-				if v, ok := pass.TypesInfo.Uses[fun].(*types.Var); ok {
-					bad = reachesBad(localObj[v], localFn[v], badObj, badLit)
-				}
-			case *ast.SelectorExpr:
-				if fn, ok := pass.TypesInfo.Uses[fun.Sel].(*types.Func); ok && badObj[fn] {
-					bad = true
+			bad := isRequireOrFatalCall(pass, call)
+			if !bad {
+				switch fun := call.Fun.(type) {
+				case *ast.FuncLit:
+					bad = badLit[fun]
+				case *ast.Ident:
+					if fn, ok := pass.TypesInfo.Uses[fun].(*types.Func); ok && badObj[fn] {
+						bad = true
+					}
+					if v, ok := pass.TypesInfo.Uses[fun].(*types.Var); ok {
+						bad = reachesBad(localObj[v], localFn[v], badObj, badLit)
+					}
+				case *ast.SelectorExpr:
+					if fn, ok := pass.TypesInfo.Uses[fun.Sel].(*types.Func); ok && badObj[fn] {
+						bad = true
+					}
 				}
 			}
 			if bad && !allows.isAllowed(goStmt.Pos()) {
@@ -372,7 +376,7 @@ func reachesBad(
 	badLit map[*ast.FuncLit]bool,
 ) bool {
 	for _, fn := range callees {
-		if badObj[fn] {
+		if badObj[fn] || isRequireOrFatalFunc(fn) {
 			return true
 		}
 	}
@@ -385,7 +389,10 @@ func reachesBad(
 }
 
 func isRequireOrFatalCall(pass *analysis.Pass, call *ast.CallExpr) bool {
-	fn := calledFunc(pass, call)
+	return isRequireOrFatalFunc(calledFunc(pass, call))
+}
+
+func isRequireOrFatalFunc(fn *types.Func) bool {
 	if fn == nil || fn.Pkg() == nil {
 		return false
 	}

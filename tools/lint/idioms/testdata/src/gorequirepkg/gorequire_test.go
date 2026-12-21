@@ -31,6 +31,11 @@ func TestGoRequire(t *testing.T) {
 	go wrapReq(t)   // want "goroutine calls testify require or testing fatal"
 	go callFatal(t) // want "goroutine calls testify require or testing fatal"
 	go okHelper(t)
+	go require.NoError(t, nil) // want "goroutine calls testify require or testing fatal"
+	go t.Fatal("boom")         // want "goroutine calls testify require or testing fatal"
+	go t.FailNow()             // want "goroutine calls testify require or testing fatal"
+	fatalFn := t.Fatal
+	go fatalFn("boom") // want "goroutine calls testify require or testing fatal"
 	//idioms:allow gorequire: intentionally allowed in fixture
 	go callReq(t)
 }
