@@ -183,7 +183,7 @@ func testCompatAgreesWithRemote(t *testing.T, env extrasEnv) {
 	refused := compatAnswer{Value: codeDefault, Reason: refusedReason}
 
 	remoteOn := compatAnswer{Value: "on", Reason: openfeature.TargetingMatchReason}
-	remoteOff := compatAnswer{Value: "off", Reason: openfeature.TargetingMatchReason}
+	remoteOff := compatAnswer{Value: valueOff, Reason: openfeature.TargetingMatchReason}
 
 	tests = append(tests,
 		compatRow{
@@ -192,7 +192,7 @@ func testCompatAgreesWithRemote(t *testing.T, env extrasEnv) {
 		},
 		compatRow{
 			name: "static non-member", kind: kindString, flag: "compat_segment_static", key: "bob",
-			wantRemote: remoteOff, wantProc: compatAnswer{Value: "off", Reason: openfeature.DefaultReason},
+			wantRemote: remoteOff, wantProc: compatAnswer{Value: valueOff, Reason: openfeature.DefaultReason},
 		},
 		compatRow{
 			name: "unresolved", kind: kindString, flag: "compat_segment_unresolved", key: memberKey,
