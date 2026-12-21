@@ -184,7 +184,6 @@ func (s *Server) userKeyAuth() (middleware.ResolvingKeyAuth, error) {
 
 			return ctx, ok
 		},
-		MaxKeyLen: s.keys.MaxKeyLen,
 	})
 	if err != nil {
 		return middleware.ResolvingKeyAuth{}, fmt.Errorf("the authentication of the user keys: %w", err)
@@ -198,7 +197,6 @@ func (s *Server) adminKeyAuth() middleware.KeyAuth {
 		Skipper:        nil,
 		AllowAnonymous: false,
 		Resolve:        nil,
-		MaxKeyLen:      s.keys.MaxKeyLen,
 		Validator: func(ctx context.Context, key string) (context.Context, bool) {
 			return ctx, s.keys.AdminKeyExists(key)
 		},

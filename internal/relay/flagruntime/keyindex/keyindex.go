@@ -63,15 +63,6 @@ func (idx *Index) Find(key string) (int, bool) {
 	return 0, false
 }
 
-// MaxLen returns the length of the longest key in the index, or 0 when the index is empty.
-func (idx *Index) MaxLen() int {
-	if idx == nil {
-		return 0
-	}
-
-	return idx.maxLen
-}
-
 // equal reports whether two keys are equal. It reads every byte of both when the lengths are equal, with no branch on
 // the data (the same as [crypto/subtle.ConstantTimeCompare], without the copy of the strings to byte slices that
 // allocates for a key longer than 32 bytes, a UUID among them). The lengths are compared first: the hashes are equal

@@ -49,6 +49,14 @@ const (
 	delKeyByte = 0x7F
 	// asciiLowerBit folds an ASCII upper-case letter to lower case.
 	asciiLowerBit = 0x20
+
+	swarWord    = 8
+	swarWord2   = 2 * swarWord
+	swarWord3   = 3 * swarWord
+	swarStride  = 4 * swarWord
+	swarMinByte = uint64(0x2020202020202020)
+	swarOneByte = uint64(0x0101010101010101)
+	swarHighBit = uint64(0x8080808080808080)
 )
 
 // KeySource tells where [ParseAPIKey] found the key of a request.
@@ -97,18 +105,108 @@ func BearerToken(value string) (string, bool) {
 // takes the tab, vertical tab and form feed with it, or 0x7F). Letters of any script are fine. A candidate that
 // fails is no key: the caller is keyless, as for a missing header, and the value is never logged.
 func IsKey(candidate string) bool {
-	var nonSpace byte
+	if len(candidate) < swarWord {
+		nonSpace, ok := isKeyBytes(candidate)
 
-	for i := range len(candidate) {
-		c := candidate[i]
-		if c < minKeyByte || c == delKeyByte {
-			return false
-		}
-
-		nonSpace |= c ^ ' '
+		return ok && nonSpace != 0
 	}
 
-	return nonSpace != 0
+	return isKeySWAR(candidate)
+}
+
+func isKeyBytes(segment string) (byte, bool) {
+	var nonSpace byte
+
+	for i := range len(segment) {
+		ch := segment[i]
+		if ch < minKeyByte || ch == delKeyByte {
+			return 0, false
+		}
+
+		nonSpace |= ch ^ ' '
+	}
+
+	return nonSpace, true
+}
+
+// loadLE64 loads eight bytes in little-endian order; Go's compiler combines the shifts into one load without unsafe.
+func loadLE64(segment string) uint64 {
+	const (
+		byte1, byte2, byte3, byte4, byte5, byte6, byte7        = 1, 2, 3, 4, 5, 6, 7
+		shift1, shift2, shift3, shift4, shift5, shift6, shift7 = 8, 16, 24, 32, 40, 48, 56
+	)
+
+	_ = segment[byte7]
+
+	return uint64(segment[0]) |
+		uint64(segment[byte1])<<shift1 |
+		uint64(segment[byte2])<<shift2 |
+		uint64(segment[byte3])<<shift3 |
+		uint64(segment[byte4])<<shift4 |
+		uint64(segment[byte5])<<shift5 |
+		uint64(segment[byte6])<<shift6 |
+		uint64(segment[byte7])<<shift7
+}
+
+// isKeySWAR checks printable ASCII 32 bytes then 8 bytes at a time, falling back to isKeyBytes for any chunk that
+// contains a byte below 0x20, equal to 0x7F, or non-ASCII (>= 0x80).
+func isKeySWAR(remaining string) bool {
+	var nonSpace uint64
+
+	for len(remaining) >= swarStride {
+		word0 := loadLE64(remaining[:swarWord])
+		word1 := loadLE64(remaining[swarWord:swarWord2])
+		word2 := loadLE64(remaining[swarWord2:swarWord3])
+		word3 := loadLE64(remaining[swarWord3:swarStride])
+
+		diff0 := word0 - swarMinByte
+		diff1 := word1 - swarMinByte
+		diff2 := word2 - swarMinByte
+		diff3 := word3 - swarMinByte
+		diffs := diff0 | diff1 | diff2 | diff3
+		bad := word0 | word1 | word2 | word3 | diffs |
+			(word0 + swarOneByte) | (word1 + swarOneByte) |
+			(word2 + swarOneByte) | (word3 + swarOneByte)
+
+		if bad&swarHighBit != 0 {
+			chunkNonSpace, ok := isKeyBytes(remaining[:swarStride])
+			if !ok {
+				return false
+			}
+
+			nonSpace |= uint64(chunkNonSpace)
+		} else {
+			nonSpace |= diffs
+		}
+
+		remaining = remaining[swarStride:]
+	}
+
+	for len(remaining) >= swarWord {
+		word := loadLE64(remaining[:swarWord])
+		diff := word - swarMinByte
+		bad := word | diff | (word + swarOneByte)
+
+		if bad&swarHighBit != 0 {
+			chunkNonSpace, ok := isKeyBytes(remaining[:swarWord])
+			if !ok {
+				return false
+			}
+
+			nonSpace |= uint64(chunkNonSpace)
+		} else {
+			nonSpace |= diff
+		}
+
+		remaining = remaining[swarWord:]
+	}
+
+	tailNonSpace, ok := isKeyBytes(remaining)
+	if !ok {
+		return false
+	}
+
+	return (nonSpace | uint64(tailNonSpace)) != 0
 }
 
 // bareKey reports whether an Authorization value is a key sent without a scheme: it has no whitespace inside (a

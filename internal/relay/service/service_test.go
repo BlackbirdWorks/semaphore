@@ -26,18 +26,6 @@ type keySource struct {
 func (s *keySource) AuthenticationEnabled() bool       { return s.enabled }
 func (s *keySource) KeyExists(apiKey string) bool      { return s.keys[apiKey] }
 func (s *keySource) AdminKeyExists(apiKey string) bool { return s.admins[apiKey] }
-func (s *keySource) MaxKeyLen() int {
-	maxLen := 0
-	for k := range s.keys {
-		maxLen = max(maxLen, len(k))
-	}
-
-	for k := range s.admins {
-		maxLen = max(maxLen, len(k))
-	}
-
-	return maxLen
-}
 
 func TestAPIKeys(t *testing.T) {
 	t.Parallel()
@@ -52,7 +40,6 @@ func TestAPIKeys(t *testing.T) {
 		name        string
 		keys        service.APIKeys
 		key         string
-		wantMaxLen  int
 		wantEnabled bool
 		wantExists  bool
 		wantAdmin   bool
@@ -61,16 +48,13 @@ func TestAPIKeys(t *testing.T) {
 		{name: "a nil source is the same", keys: service.NewAPIKeysFrom(nil), key: "k"},
 		{
 			name: "a known key", keys: service.NewAPIKeysFrom(live), key: "k",
-			wantMaxLen: len(keyRoot), wantEnabled: true, wantExists: true,
+			wantEnabled: true, wantExists: true,
 		},
 		{
 			name: "an admin key is a key and an admin key", keys: service.NewAPIKeysFrom(live), key: keyRoot,
-			wantMaxLen: len(keyRoot), wantEnabled: true, wantExists: true, wantAdmin: true,
+			wantEnabled: true, wantExists: true, wantAdmin: true,
 		},
-		{
-			name: "an unknown key", keys: service.NewAPIKeysFrom(live), key: "other",
-			wantMaxLen: len(keyRoot), wantEnabled: true,
-		},
+		{name: "an unknown key", keys: service.NewAPIKeysFrom(live), key: "other", wantEnabled: true},
 	}
 
 	for _, tt := range tests {
@@ -80,7 +64,6 @@ func TestAPIKeys(t *testing.T) {
 			assert.Equal(t, tt.wantEnabled, tt.keys.AuthenticationEnabled())
 			assert.Equal(t, tt.wantExists, tt.keys.KeyExists(tt.key))
 			assert.Equal(t, tt.wantAdmin, tt.keys.AdminKeyExists(tt.key))
-			assert.Equal(t, tt.wantMaxLen, tt.keys.MaxKeyLen())
 		})
 	}
 }

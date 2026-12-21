@@ -19,7 +19,6 @@ func StreamAuthorizer(keys service.APIKeys, flagsetManager service.FlagSetResolv
 				key, source, _ := parseCredentials(
 					firstValue(r.Header[helper.XAPIKeyHeader]),
 					r.Header[protocol.HeaderAuthorization],
-					keys.MaxKeyLen(),
 				)
 				if source != helper.KeyFromXAPIKey && source != helper.KeyFromBearer {
 					key = helper.QueryValue(r.URL.RawQuery, "apiKey")

@@ -116,6 +116,13 @@ func TestStreamAuthorizer(t *testing.T) {
 			wantBody:   messageUnauthorized + "\n",
 		},
 		{
+			name:       "a malformed long X-API-Key falls back to a valid key in the query",
+			conf:       authenticated(),
+			xAPIKey:    strings.Repeat("x", 64) + "\tx",
+			query:      queryValidKey(),
+			wantStatus: http.StatusOK,
+		},
+		{
 			name: "an Authorization header that is not a bearer token is ignored", conf: authenticated(),
 			authorization: "Basic " + testsecret.Decode(
 				"ZFhObGNqcHdZWE56",

@@ -121,8 +121,6 @@ func (h heldKeys) KeyExists(string) bool {
 
 func (heldKeys) AdminKeyExists(string) bool { return false }
 
-func (heldKeys) MaxKeyLen() int { return 0 }
-
 func newHeldRig(t *testing.T) *heldRig {
 	t.Helper()
 

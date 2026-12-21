@@ -36,20 +36,6 @@ func (k Keys) KeyExists(apiKey string) bool {
 // AdminKeyExists reports whether the key is an admin key.
 func (k Keys) AdminKeyExists(apiKey string) bool { return slices.Contains(k.Admin, apiKey) }
 
-// MaxKeyLen returns the length of the longest configured key, or 0 when none is configured.
-func (k Keys) MaxKeyLen() int {
-	maxLen := 0
-	for _, key := range k.Evaluation {
-		maxLen = max(maxLen, len(key))
-	}
-
-	for _, key := range k.Admin {
-		maxLen = max(maxLen, len(key))
-	}
-
-	return maxLen
-}
-
 // NewLiveKeys returns a source that starts with the keys.
 func NewLiveKeys(keys Keys) *LiveKeys { return &LiveKeys{keys: keys} }
 
@@ -83,12 +69,4 @@ func (l *LiveKeys) AdminKeyExists(apiKey string) bool {
 	defer l.mu.RUnlock()
 
 	return l.keys.AdminKeyExists(apiKey)
-}
-
-// MaxKeyLen returns the length of the longest configured key, or 0 when none is configured.
-func (l *LiveKeys) MaxKeyLen() int {
-	l.mu.RLock()
-	defer l.mu.RUnlock()
-
-	return l.keys.MaxKeyLen()
 }

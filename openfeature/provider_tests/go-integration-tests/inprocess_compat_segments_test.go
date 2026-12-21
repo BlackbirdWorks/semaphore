@@ -24,8 +24,7 @@ import (
 )
 
 const (
-	segCompatAPIKey = "seg-compat-key"
-	segCompatSet    = "seg-compat"
+	segCompatSet = "seg-compat"
 
 	segFlagPlain       = "seg_plain"
 	segFlagStaticSmall = "seg_static_small"
@@ -457,7 +456,7 @@ func writeSegCompatStore(t *testing.T) string {
 	put("segments/seg.yaml", segCompatSegmentsYAML)
 	put("flagsets/seg.yaml",
 		"name: "+segCompatSet+"\n"+
-			"apiKeys: ["+segCompatAPIKey+"]\n"+
+			"apiKeys: ["+ofrepAPIKey+"]\n"+
 			"flags:\n  - {key: flags/seg.yaml}\n"+
 			"segments:\n  - {key: segments/seg.yaml}\n")
 
@@ -472,7 +471,7 @@ func startSegCompatRelay(t *testing.T, stubAddr string) string {
 	var lastErr error
 
 	for range ofrepStartTries {
-		port, opsPort := freeLoopbackPort(t), freeLoopbackPort(t)
+		port, opsPort := freeLoopbackPortPair(t)
 		cfg := fmt.Sprintf(`version: 2
 server:
   inProcessEvaluation:
@@ -518,7 +517,7 @@ func newSegCompatClient(
 
 	provider, err := gofeatureflag.NewProvider(gofeatureflag.ProviderOptions{
 		Endpoint:                     baseURL,
-		APIKey:                       segCompatAPIKey,
+		APIKey:                       ofrepAPIKey,
 		EvaluationType:               evalType,
 		FlagChangePollingInterval:    extrasChangeEach,
 		DataCollectorCollectInterval: extrasFlushEvery,

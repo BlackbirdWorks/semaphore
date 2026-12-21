@@ -273,7 +273,6 @@ func keyAuthHandler(viaHuma, skip bool, gotKey *string) http.Handler {
 			return context.WithValue(ctx, key{}, k), k == good || k == plainKey || k == uuidKey()
 		},
 		Skipper:        func() bool { return skip },
-		MaxKeyLen:      nil,
 		AllowAnonymous: false,
 	})
 
@@ -395,8 +394,7 @@ func TestKeyAuth_Anonymous(t *testing.T) {
 
 					return context.WithValue(ctx, key{}, k), k == good || (k == "" && tt.anonymousOK)
 				},
-				Skipper:   nil,
-				MaxKeyLen: nil,
+				Skipper: nil,
 			})
 
 			var (
@@ -618,7 +616,6 @@ func TestResolvingKeyAuth_HumaKeyOnlyValidated(t *testing.T) {
 					},
 					Validator:      nil,
 					Skipper:        nil,
-					MaxKeyLen:      nil,
 					AllowAnonymous: tt.anonymous,
 				})
 				require.NoError(t, err)
@@ -710,7 +707,7 @@ func TestKeyAuth_AllowsAnonymous(t *testing.T) {
 
 			auth := middleware.NewKeyAuth(middleware.KeyAuthConfig{
 				Resolve:   nil,
-				Validator: nil, Skipper: nil, MaxKeyLen: nil, AllowAnonymous: tt.anonymous,
+				Validator: nil, Skipper: nil, AllowAnonymous: tt.anonymous,
 			})
 
 			assert.Equal(t, tt.anonymous, auth.AllowsAnonymous())
@@ -769,8 +766,7 @@ func TestKeyAuth_Resolved(t *testing.T) {
 
 					return nil, false
 				},
-				Skipper:   func() bool { return tt.skip },
-				MaxKeyLen: nil,
+				Skipper: func() bool { return tt.skip },
 			}
 			resolving, err := middleware.NewResolvingKeyAuth(cfg)
 			require.NoError(t, err)
@@ -847,7 +843,7 @@ func TestNewResolvingKeyAuth_NoResolver(t *testing.T) {
 			}
 
 			_, err := middleware.NewResolvingKeyAuth(middleware.KeyAuthConfig{
-				Resolve: resolve, Validator: nil, Skipper: nil, MaxKeyLen: nil, AllowAnonymous: false,
+				Resolve: resolve, Validator: nil, Skipper: nil, AllowAnonymous: false,
 			})
 
 			require.ErrorIs(t, err, tt.want)
@@ -925,7 +921,6 @@ func TestKeyAuth_HumaEntries(t *testing.T) {
 						return context.WithValue(ctx, key{}, k), k == plainKey
 					},
 					Skipper:        func() bool { return tt.skip },
-					MaxKeyLen:      nil,
 					AllowAnonymous: false,
 				})
 				require.NoError(t, err)
@@ -972,60 +967,63 @@ func TestKeyAuth_HumaEntries(t *testing.T) {
 	}
 }
 
-func TestKeyAuth_MaxKeyLen(t *testing.T) {
+func TestKeyAuth_MalformedLongHeaders(t *testing.T) {
 	t.Parallel()
 
-	overWithCtrl := strings.Repeat("x", len(good)) + "\x01"
-	overSpaces := strings.Repeat(" ", len(good)+1)
+	longWithTab := strings.Repeat("x", 64) + "\tx"
+	longWithCtrl := strings.Repeat("x", 64) + "\x01"
+	longSpaces := strings.Repeat(" ", 64)
 
 	tests := []struct {
-		headers    map[string]string
-		name       string
-		wantBody   string
-		wantSeen   []string
-		maxLen     int
-		wantStatus int
+		headers        map[string][]string
+		name           string
+		wantBody       string
+		wantSeen       []string
+		wantStatus     int
+		allowAnonymous bool
 	}{
 		{
-			name:       "x-api-key at limit accepted",
-			headers:    map[string]string{headerUpper: good},
-			maxLen:     len(good),
+			name: "long x-api-key with tab falls back to valid bearer",
+			headers: map[string][]string{
+				headerUpper:                  {longWithTab},
+				protocol.HeaderAuthorization: {bearerGood()},
+			},
 			wantStatus: http.StatusOK,
 			wantSeen:   []string{good},
 		},
 		{
-			name:       "bearer at limit accepted",
-			headers:    map[string]string{protocol.HeaderAuthorization: bearerGood()},
-			maxLen:     len(good),
+			name: "long x-api-key with control byte falls back to valid bearer",
+			headers: map[string][]string{
+				headerUpper:                  {longWithCtrl},
+				protocol.HeaderAuthorization: {bearerGood()},
+			},
 			wantStatus: http.StatusOK,
 			wantSeen:   []string{good},
 		},
 		{
-			name: "over-limit x-api-key bypasses IsKey scan",
-			headers: map[string]string{
-				headerUpper:                  overWithCtrl,
-				protocol.HeaderAuthorization: bearerGood(),
-			},
-			maxLen:     len(good),
+			name:       "long spaces-only bearer returns invalid value refusal",
+			headers:    map[string][]string{protocol.HeaderAuthorization: {bearerOf(longSpaces)}},
 			wantStatus: http.StatusUnauthorized,
-			wantBody:   messageUnauthorized + "\n",
-			wantSeen:   []string{overWithCtrl},
+			wantBody:   `{"message":"invalid value in request header"}` + "\n",
 		},
 		{
-			name:       "over-limit bearer bypasses IsKey scan",
-			headers:    map[string]string{protocol.HeaderAuthorization: bearerOf(overSpaces)},
-			maxLen:     len(good),
+			name:       "long spaces-only x-api-key returns missing value refusal",
+			headers:    map[string][]string{headerUpper: {longSpaces}},
 			wantStatus: http.StatusUnauthorized,
-			wantBody:   `{"message":"authenticating the API key: code=401, message=invalid key"}` + "\n",
-			wantSeen:   []string{overSpaces},
+			wantBody:   `{"message":"missing value in request header"}` + "\n",
 		},
 		{
-			name: "zero maxLen falls back to IsKey",
-			headers: map[string]string{
-				headerUpper:                  overWithCtrl,
-				protocol.HeaderAuthorization: bearerGood(),
+			name:           "long spaces-only x-api-key allows anonymous",
+			headers:        map[string][]string{headerUpper: {longSpaces}},
+			allowAnonymous: true,
+			wantStatus:     http.StatusOK,
+			wantSeen:       []string{""},
+		},
+		{
+			name: "malformed long bearer falls back to second valid bearer",
+			headers: map[string][]string{
+				protocol.HeaderAuthorization: {bearerOf(longWithTab), bearerGood()},
 			},
-			maxLen:     0,
 			wantStatus: http.StatusOK,
 			wantSeen:   []string{good},
 		},
@@ -1043,11 +1041,10 @@ func TestKeyAuth_MaxKeyLen(t *testing.T) {
 					Validator: func(ctx context.Context, k string) (context.Context, bool) {
 						seen = append(seen, k)
 
-						return ctx, k == good
+						return ctx, k == good || (tt.allowAnonymous && k == "")
 					},
 					Skipper:        nil,
-					MaxKeyLen:      func() int { return tt.maxLen },
-					AllowAnonymous: false,
+					AllowAnonymous: tt.allowAnonymous,
 				})
 
 				var handler http.Handler
@@ -1058,9 +1055,7 @@ func TestKeyAuth_MaxKeyLen(t *testing.T) {
 				}
 
 				req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, doc, nil)
-				for k, v := range tt.headers {
-					req.Header.Set(k, v)
-				}
+				addHeaders(req, tt.headers)
 
 				rec := serve(handler, req)
 
@@ -1071,6 +1066,14 @@ func TestKeyAuth_MaxKeyLen(t *testing.T) {
 					assert.Equal(t, tt.wantBody, rec.Body.String())
 				}
 			})
+		}
+	}
+}
+
+func addHeaders(req *http.Request, headers map[string][]string) {
+	for k, values := range headers {
+		for _, v := range values {
+			req.Header.Add(k, v)
 		}
 	}
 }

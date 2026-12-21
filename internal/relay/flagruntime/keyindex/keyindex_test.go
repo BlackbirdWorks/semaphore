@@ -206,29 +206,6 @@ func TestIndex_ConcurrentReads(t *testing.T) {
 	wg.Wait()
 }
 
-func TestIndex_MaxLen(t *testing.T) {
-	t.Parallel()
-
-	tests := []struct {
-		idx  *keyindex.Index
-		name string
-		want int
-	}{
-		{name: "nil index"},
-		{name: "empty index", idx: keyindex.New(nil)},
-		{name: "single key", idx: keyindex.New([]string{"alpha"}), want: len("alpha")},
-		{name: "multiple keys", idx: keyindex.New([]string{"a", "longest-key", "mid"}), want: len("longest-key")},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			assert.Equal(t, tt.want, tt.idx.MaxLen())
-		})
-	}
-}
-
 // A lookup of a key of a UUID's length, a hit, a miss and a key longer than every configured key.
 func BenchmarkIndex_Find(b *testing.B) {
 	const uuid = "0b3c1a52-9f1e-4d5a-8f0e-2a6d7c1b9e44"

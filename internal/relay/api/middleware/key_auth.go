@@ -41,9 +41,6 @@ type KeyAuthConfig struct {
 	Resolve func(key string) (service.FlagSet, bool)
 	// Skipper reports that the requests need no authentication.
 	Skipper func() bool
-	// MaxKeyLen returns the length of the longest configured key (0 means no bound). Candidates longer than it are
-	// passed straight to Resolve or Validator without scanning them in helper.IsKey.
-	MaxKeyLen func() int
 	// AllowAnonymous makes the Validator decide a request that carries no key at all: it is called with an empty
 	// key. A request with a key, right or wrong, is never given to it that way.
 	AllowAnonymous bool
@@ -101,7 +98,6 @@ func (k KeyAuth) HTTP() Func {
 			key, source, hasAuth := parseCredentials(
 				firstValue(r.Header[helper.XAPIKeyHeader]),
 				r.Header[protocol.HeaderAuthorization],
-				k.maxKeyLen(),
 			)
 
 			ctx, refusal := k.authenticateParsed(r.Context(), key, source, hasAuth)
@@ -132,7 +128,6 @@ func (k ResolvingKeyAuth) Resolved(
 			key, source, hasAuth := parseCredentials(
 				firstValue(r.Header[helper.XAPIKeyHeader]),
 				r.Header[protocol.HeaderAuthorization],
-				k.maxKeyLen(),
 			)
 
 			auth = k.resolveParsed(key, source, hasAuth)
@@ -165,15 +160,6 @@ func (k KeyAuth) Huma() func(huma.Context, func(huma.Context)) { return k.chain(
 // skipped reports that the request needs no authentication. It is asked before any header is read.
 func (k KeyAuth) skipped() bool { return k.cfg.Skipper != nil && k.cfg.Skipper() }
 
-// maxKeyLen returns the configured upper bound on key length, or 0 when unset.
-func (k KeyAuth) maxKeyLen() int {
-	if k.cfg.MaxKeyLen == nil {
-		return 0
-	}
-
-	return k.cfg.MaxKeyLen()
-}
-
 // HumaKeyOnly is [KeyAuth.Huma] for an operation whose handler does not read what the authentication resolved: the
 // key is checked with [KeyAuthConfig.Resolve] and the request goes on as it is, with no context derived from it.
 func (k ResolvingKeyAuth) HumaKeyOnly() func(huma.Context, func(huma.Context)) {
@@ -197,7 +183,7 @@ func (k ResolvingKeyAuth) keyOnly(
 			return
 		}
 
-		key, source, hasAuth := humaParseCredentials(hctx, k.maxKeyLen())
+		key, source, hasAuth := humaParseCredentials(hctx)
 
 		if refusal := k.resolveParsed(key, source, hasAuth).refusal; refusal != "" {
 			refuseHuma(hctx, refusal)
@@ -261,7 +247,7 @@ func (k KeyAuth) chain(
 			return
 		}
 
-		key, source, hasAuth := humaParseCredentials(hctx, k.maxKeyLen())
+		key, source, hasAuth := humaParseCredentials(hctx)
 
 		ctx, refusal := k.authenticateParsed(hctx.Context(), key, source, hasAuth)
 		if refusal != "" {
@@ -274,22 +260,16 @@ func (k KeyAuth) chain(
 	}
 }
 
-// overLimit reports whether candidate is strictly longer than maxLen when a positive bound is known.
-func overLimit(candidate string, maxLen int) bool {
-	return maxLen > 0 && len(candidate) > maxLen
-}
-
-// parseCredentials extracts an X-API-Key or Bearer token in one pass. Candidates longer than maxLen (when positive)
-// bypass helper.IsKey so they are refused in O(1) by the key lookup instead of being scanned byte by byte.
-func parseCredentials(xAPIKey string, authorization []string, maxLen int) (string, helper.KeySource, bool) {
-	if xAPIKey != "" && (overLimit(xAPIKey, maxLen) || helper.IsKey(xAPIKey)) {
+// parseCredentials extracts a valid X-API-Key or Bearer token in one pass.
+func parseCredentials(xAPIKey string, authorization []string) (string, helper.KeySource, bool) {
+	if xAPIKey != "" && helper.IsKey(xAPIKey) {
 		return xAPIKey, helper.KeyFromXAPIKey, len(authorization) > 0
 	}
 
 	for _, value := range authorization {
 		if helper.HasBearerPrefix(value) {
 			token := value[len(protocol.BearerPrefix):]
-			if overLimit(token, maxLen) || helper.IsKey(token) {
+			if helper.IsKey(token) {
 				return token, helper.KeyFromBearer, true
 			}
 		}
@@ -300,23 +280,23 @@ func parseCredentials(xAPIKey string, authorization []string, maxLen int) (strin
 
 // humaParseCredentials reads the key of a huma request once: X-API-Key first, then the first Authorization header,
 // and only scans all headers via EachHeader when neither matched.
-func humaParseCredentials(hctx huma.Context, maxLen int) (string, helper.KeySource, bool) {
+func humaParseCredentials(hctx huma.Context) (string, helper.KeySource, bool) {
 	xAPIKey := hctx.Header(helper.XAPIKeyHeader)
-	if xAPIKey != "" && (overLimit(xAPIKey, maxLen) || helper.IsKey(xAPIKey)) {
+	if xAPIKey != "" && helper.IsKey(xAPIKey) {
 		return xAPIKey, helper.KeyFromXAPIKey, false
 	}
 
 	first := hctx.Header(protocol.HeaderAuthorization)
 	if helper.HasBearerPrefix(first) {
 		token := first[len(protocol.BearerPrefix):]
-		if overLimit(token, maxLen) || helper.IsKey(token) {
+		if helper.IsKey(token) {
 			return token, helper.KeyFromBearer, true
 		}
 	}
 
 	authorization := headerValues(hctx, protocol.HeaderAuthorization)
 
-	return parseCredentials("", authorization, maxLen)
+	return parseCredentials("", authorization)
 }
 
 // refuseHuma answers a huma request with the refusal. The request is refused before huma reads its parameters or its

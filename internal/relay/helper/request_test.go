@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -306,7 +307,7 @@ func TestHasBearerPrefix(t *testing.T) {
 		{name: "scheme and space without token", value: "Bearer "},
 		{name: "canonical prefix", value: "Bearer x", want: true},
 		{name: "mixed case prefix", value: "bEaReR x", want: true},
-		{name: "lower case prefix", value: "bearer token", want: true},
+		{name: "lower case prefix", value: "bearer x", want: true},
 		{name: "wrong scheme", value: "Basic abc"},
 		{name: "wrong separator", value: "Bearer\tx"},
 		{name: "nul separator", value: "Bearer\x00x"},
@@ -338,6 +339,55 @@ func TestIsKey(t *testing.T) {
 		{name: "simple key", candidate: "abc", want: true},
 		{name: "key with surrounding spaces", candidate: " abc ", want: true},
 		{name: "key with non-ASCII letter", candidate: "k\u00e9", want: true},
+		{name: "length 7 spaces only", candidate: strings.Repeat(" ", 7)},
+		{name: "length 8 spaces only", candidate: strings.Repeat(" ", 8)},
+		{name: "length 31 spaces only", candidate: strings.Repeat(" ", 31)},
+		{name: "length 32 spaces only", candidate: strings.Repeat(" ", 32)},
+		{name: "length 33 spaces only", candidate: strings.Repeat(" ", 33)},
+		{name: "length 64 spaces only", candidate: strings.Repeat(" ", 64)},
+		{name: "length 65536 spaces only", candidate: strings.Repeat(" ", 65536)},
+		{name: "length 7 printable", candidate: "abcdefg", want: true},
+		{name: "length 8 printable", candidate: "abcdefgh", want: true},
+		{name: "length 31 printable", candidate: strings.Repeat("a", 31), want: true},
+		{name: "length 32 printable", candidate: strings.Repeat("a", 32), want: true},
+		{name: "length 33 printable", candidate: strings.Repeat("a", 33), want: true},
+		{name: "length 64 printable", candidate: strings.Repeat("a", 64), want: true},
+		{name: "length 65536 printable", candidate: strings.Repeat("k", 65536), want: true},
+		{name: "single non-space at start of 32 spaces", candidate: "x" + strings.Repeat(" ", 31), want: true},
+		{name: "single non-space at end of 32 spaces", candidate: strings.Repeat(" ", 31) + "x", want: true},
+		{name: "single non-space at start of 64 spaces", candidate: "x" + strings.Repeat(" ", 63), want: true},
+		{name: "single non-space at end of 64 spaces", candidate: strings.Repeat(" ", 63) + "x", want: true},
+		{name: "single non-space at end of 33 spaces", candidate: strings.Repeat(" ", 32) + "x", want: true},
+		{name: "single non-space in 8-byte tail after 32 spaces", candidate: strings.Repeat(" ", 39) + "x", want: true},
+		{name: "nul at lane 0 of 8 bytes", candidate: "\x00" + strings.Repeat(" ", 7)},
+		{name: "nul at lane 7 of 8 bytes", candidate: strings.Repeat(" ", 7) + "\x00"},
+		{name: "tab at lane 0 of 8 bytes", candidate: "\t" + strings.Repeat("a", 7)},
+		{name: "tab at lane 7 of 8 bytes", candidate: strings.Repeat("a", 7) + "\t"},
+		{name: "0x1f borrow neighbor in 8 bytes", candidate: "\x1f" + strings.Repeat(" ", 7)},
+		{name: "0x1f at lane 7 of 8 bytes", candidate: strings.Repeat(" ", 7) + "\x1f"},
+		{name: "0x7f carry neighbor in 8 bytes", candidate: "\x7f" + strings.Repeat("~", 7)},
+		{name: "0x7f at lane 7 of 8 bytes", candidate: strings.Repeat("~", 7) + "\x7f"},
+		{name: "nul at lane 0 of 32 bytes", candidate: "\x00" + strings.Repeat("a", 31)},
+		{name: "tab at lane 31 of 32 bytes", candidate: strings.Repeat("a", 31) + "\t"},
+		{name: "0x1f at lane 15 of 32 bytes", candidate: strings.Repeat("a", 15) + "\x1f" + strings.Repeat("a", 16)},
+		{name: "0x7f at lane 24 of 32 bytes", candidate: strings.Repeat("~", 24) + "\x7f" + strings.Repeat("~", 7)},
+		{name: "0x7f at end of 65536 bytes", candidate: strings.Repeat("k", 65535) + "\x7f"},
+		{name: "0x80 alone in 8-byte chunk", candidate: "\x80" + strings.Repeat(" ", 7), want: true},
+		{
+			name:      "0x80 surrounded by spaces in 32-byte chunk",
+			candidate: strings.Repeat(" ", 16) + "\x80" + strings.Repeat(" ", 15),
+			want:      true,
+		},
+		{name: "non-ASCII letter in 8-byte chunk", candidate: "abcde\u00e9f", want: true},
+		{
+			name:      "non-ASCII letter in 32-byte chunk",
+			candidate: strings.Repeat(" ", 10) + "\u00e9" + strings.Repeat(" ", 20),
+			want:      true,
+		},
+		{
+			name:      "non-ASCII paired with control in 32-byte chunk",
+			candidate: strings.Repeat(" ", 5) + "\u00e9" + strings.Repeat(" ", 10) + "\t" + strings.Repeat(" ", 14),
+		},
 	}
 
 	for _, tt := range tests {

@@ -274,11 +274,6 @@ func (a *Adapter) AdminKeyExists(apiKey string) bool {
 	return route == flagruntime.RouteAdmin
 }
 
-// MaxKeyLen returns the length of the longest configured API key, or 0 when no key is configured.
-func (a *Adapter) MaxKeyLen() int {
-	return a.holder.Load().MaxKeyLen()
-}
-
 // Refresh looks at the sources now, through the loop of the schedule.
 func (a *Adapter) Refresh(ctx context.Context) (service.RefreshOutcome, error) {
 	result, err := a.refresh(ctx)

@@ -49,7 +49,6 @@ func BenchmarkKeyAuth(b *testing.B) {
 			Resolve:        nil,
 			Validator:      accept,
 			Skipper:        testCase.skipper,
-			MaxKeyLen:      nil,
 			AllowAnonymous: testCase.anonymous,
 		})
 
