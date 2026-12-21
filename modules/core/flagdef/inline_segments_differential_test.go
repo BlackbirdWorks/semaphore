@@ -161,7 +161,7 @@ func TestInternalFlag_InlineSegments_DifferentialAttributeTypes(t *testing.T) {
 
 					_, want := original.Value("f", evalCtx, flagdef.Context{Service: svc, SegmentCatalog: catalog})
 					_, got := inlined.Value("f", evalCtx, flagdef.Context{Service: svc})
-					assert.Equal(t, want.Variant, got.Variant, "member %q, attribute with a String method that panics", member)
+					assert.Equal(t, want.Variant, got.Variant, "member %q, a String method that panics", member)
 				}
 
 				missing := ffcontext.NewEvaluationContext("key")
