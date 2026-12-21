@@ -135,6 +135,7 @@ func (s *Server) signal() {
 
 // left closes a connection that the server is done with.
 func (s *Server) left(conn net.Conn) {
+	//nolint:errcheck // best-effort close in test fake/helper
 	_ = conn.Close()
 
 	s.mu.Lock()
@@ -176,10 +177,12 @@ func (s *Server) waiting(backend *pgproto3.Backend, conn net.Conn, hook func(con
 
 	err := hook(ctx)
 
+	//nolint:errcheck // best-effort socket deadline update
 	_ = conn.SetReadDeadline(time.Unix(1, 0))
 
 	<-gone
 
+	//nolint:errcheck // best-effort socket deadline update
 	_ = conn.SetReadDeadline(time.Time{})
 
 	return err == nil && ctx.Err() == nil

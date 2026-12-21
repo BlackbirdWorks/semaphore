@@ -125,6 +125,7 @@ func (n *Net) RoundTrip(req *http.Request) (*http.Response, error) {
 	if !ok {
 		// a transport closes the body of the request on every path, an error included
 		if req.Body != nil {
+			//nolint:errcheck // best-effort HTTP body close after reading or on error path
 			_ = req.Body.Close()
 		}
 
@@ -137,6 +138,7 @@ func (n *Net) RoundTrip(req *http.Request) (*http.Response, error) {
 		var err error
 
 		body, err = boundedio.Read(req.Body, maxBody)
+		//nolint:errcheck // best-effort HTTP body close after reading or on error path
 		_ = req.Body.Close()
 
 		if err != nil {
@@ -233,7 +235,9 @@ func roundTripStream(req, served *http.Request, handler http.Handler) (*http.Res
 	select {
 	case <-writer.ready:
 	case <-req.Context().Done():
+		//nolint:errcheck // best-effort close in test fake/helper
 		_ = pipeReader.Close()
+		//nolint:errcheck // best-effort close in test fake/helper
 		_ = pipeWriter.Close()
 
 		return nil, fmt.Errorf("memhttp: %w", req.Context().Err())

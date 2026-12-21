@@ -455,6 +455,7 @@ func (s *Server) scan(w http.ResponseWriter, input *input) {
 			return
 		}
 
+		//nolint:errcheck // test fake parses/encodes controlled fixture input
 		from, _ = strconv.Atoi(typed["N"])
 	}
 
@@ -514,6 +515,7 @@ func (c copyBody) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 
 	body, err := boundedio.Read(req.Body, maxRequestBytes)
+	//nolint:errcheck // best-effort HTTP body close after reading or on error path
 	_ = req.Body.Close()
 
 	if err != nil {
@@ -552,5 +554,6 @@ func (*Server) writeJSON(w http.ResponseWriter, value any) {
 		return
 	}
 
+	//nolint:errcheck // best-effort write in test fake server
 	_, _ = w.Write(body)
 }

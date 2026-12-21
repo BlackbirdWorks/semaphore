@@ -58,6 +58,7 @@ func azError(w http.ResponseWriter, status int, code string, header map[string]s
 	w.Header().Set("Content-Type", "application/xml")
 	w.WriteHeader(status)
 
+	//nolint:errcheck // best-effort write in test fake server
 	_, _ = w.Write([]byte("<?xml version=\"1.0\" encoding=\"utf-8\"?><Error><Code>" + code + "</Code></Error>"))
 }
 

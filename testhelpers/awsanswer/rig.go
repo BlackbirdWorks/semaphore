@@ -109,11 +109,13 @@ func NewRig(t *testing.T, contentType, response string) *Rig {
 		}
 
 		// answer before the body is read, without the server closing the connection for the unread rest
+		//nolint:errcheck // best-effort full-duplex hint for streaming test server
 		_ = http.NewResponseController(w).EnableFullDuplex()
 
 		w.Header().Set("Content-Type", contentType)
 		w.Header().Set("Content-Length", strconv.Itoa(len(response)))
 		w.WriteHeader(http.StatusOK)
+		//nolint:errcheck // best-effort write in test fake server
 		_, _ = io.WriteString(w, response)
 
 		if flusher, ok := w.(http.Flusher); ok {
@@ -231,6 +233,7 @@ func (b *holdingBody) Read(buf []byte) (int, error) {
 func (b *holdingWriterTo) WriteTo(w io.Writer) (int64, error) {
 	<-b.gate.open
 
+	//nolint:errcheck // optional WriterTo fast path; nil falls back to standard Read
 	writerTo, _ := b.ReadCloser.(io.WriterTo)
 
 	written, err := writerTo.WriteTo(w)

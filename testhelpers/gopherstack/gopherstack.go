@@ -28,6 +28,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
 	"github.com/testcontainers/testcontainers-go/wait"
+
+	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 )
 
 const (
@@ -117,6 +119,7 @@ func startContainer(ctx context.Context, extraPorts []string, env map[string]str
 
 	for range bindAttempts {
 		srv, err = startContainerOnce(ctx, extraPorts, env)
+		//idioms:allow errtext: Docker daemon returns port-in-use as untyped text
 		if err == nil || !strings.Contains(err.Error(), bindInUse) {
 			return srv, err
 		}
@@ -143,6 +146,7 @@ func startContainerOnce(ctx context.Context, extraPorts []string, env map[string
 	})
 	if err != nil {
 		if container != nil {
+			//nolint:errcheck // best-effort test container cleanup
 			_ = testcontainers.TerminateContainer(container)
 		}
 
@@ -151,6 +155,7 @@ func startContainerOnce(ctx context.Context, extraPorts []string, env map[string
 
 	host, err := container.Host(ctx)
 	if err != nil {
+		//nolint:errcheck // best-effort test container cleanup
 		_ = testcontainers.TerminateContainer(container)
 
 		return nil, fmt.Errorf("get gopherstack host: %w", err)
@@ -162,6 +167,7 @@ func startContainerOnce(ctx context.Context, extraPorts []string, env map[string
 
 	port, err := container.MappedPort(ctx, Port)
 	if err != nil {
+		//nolint:errcheck // best-effort test container cleanup
 		_ = testcontainers.TerminateContainer(container)
 
 		return nil, fmt.Errorf("get gopherstack mapped port: %w", err)
@@ -188,16 +194,16 @@ func waitHealthy(ctx context.Context, endpoint string) error {
 		//nolint:gosec // G107/G704: probes the testcontainer or GOPHERSTACK_ENDPOINT health URL
 		resp, err := client.Do(req)
 		if err == nil {
+			//nolint:errcheck // best-effort HTTP body close after reading or on error path
 			_ = resp.Body.Close()
 			if resp.StatusCode == http.StatusOK {
 				return nil
 			}
 		}
 
-		select {
-		case <-ctx.Done():
-			return fmt.Errorf("gopherstack at %s is not healthy: %w", endpoint, ctx.Err())
-		case <-time.After(probeInterval):
+		err = ctxwait.Sleep(ctx, probeInterval)
+		if err != nil {
+			return fmt.Errorf("gopherstack at %s is not healthy: %w", endpoint, err)
 		}
 	}
 }
@@ -262,6 +268,7 @@ func Main(m *testing.M) int {
 			return m.Run() // Connect skips the tests
 		}
 
+		//nolint:errcheck // best-effort close in test fake/helper
 		_ = provider.Close()
 
 		srv, err := Start(ctx)
@@ -271,6 +278,7 @@ func Main(m *testing.M) int {
 			return 1
 		}
 
+		//nolint:errcheck // best-effort test container cleanup
 		defer func() { _ = srv.Terminate() }()
 
 		setenvErr := os.Setenv(EnvEndpoint, srv.Endpoint)
@@ -316,6 +324,7 @@ func printLog(ctx context.Context, srv *Server) {
 		return
 	}
 
+	//nolint:errcheck // best-effort close in test fake/helper
 	defer func() { _ = logs.Close() }()
 
 	_, _ = fmt.Fprintln(os.Stderr, "gopherstack:", TailLog(logs, logLines, logMaxLine))

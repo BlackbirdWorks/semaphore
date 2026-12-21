@@ -2,7 +2,7 @@ package fixture
 
 import (
 	"embed"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"io/fs"
 	"os"
 	"path"
@@ -53,7 +53,7 @@ func JSON[T any](tb testing.TB, fsys embed.FS, name string) *T {
 
 	require.NoError(
 		tb,
-		jsonv2.Unmarshal(Read(tb, fsys, name), &out, jsonkit.Lenient()),
+		json.Unmarshal(Read(tb, fsys, name), &out, jsonkit.Lenient()),
 		"fixture %q is not valid JSON",
 		name,
 	)

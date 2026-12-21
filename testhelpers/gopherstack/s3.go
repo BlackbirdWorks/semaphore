@@ -48,6 +48,7 @@ func (s *Server) GetObject(tb testing.TB, bucket, key string) []byte {
 	})
 	require.NoError(tb, err)
 
+	//nolint:errcheck // best-effort HTTP body close after reading or on error path
 	defer func() { _ = out.Body.Close() }()
 
 	b, err := boundedio.Read(out.Body, maxObjectBytes)

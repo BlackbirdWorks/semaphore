@@ -186,5 +186,6 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, found file) {
 
 	s.bodies.Add(1)
 	w.Header().Set("Content-Length", strconv.Itoa(len(found.data)))
+	//nolint:errcheck // best-effort write in test fake server
 	_, _ = w.Write(found.data)
 }

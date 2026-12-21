@@ -340,11 +340,13 @@ func (s *Server) runStage(database string, docs []bson.Raw, stage bson.RawElemen
 // addFields adds the computed fields to every document.
 func (s *Server) addFields(docs []bson.Raw, spec bson.RawValue) []bson.Raw {
 	body, _ := spec.DocumentOK()
+	//nolint:errcheck // in-memory mongo fake ignores malformed BSON shape
 	elements, _ := body.Elements()
 	out := make([]bson.Raw, 0, len(docs))
 
 	for _, doc := range docs {
 		fields := make(bson.D, 0, len(elements)+1)
+		//nolint:errcheck // in-memory mongo fake ignores malformed BSON shape
 		_ = bson.Unmarshal(doc, &fields)
 
 		for _, element := range elements {
@@ -360,6 +362,7 @@ func (s *Server) addFields(docs []bson.Raw, spec bson.RawValue) []bson.Raw {
 // project builds a document from the specification: 0 leaves a field out, 1 keeps it, anything else is computed.
 func (s *Server) project(docs []bson.Raw, spec bson.RawValue) []bson.Raw {
 	body, _ := spec.DocumentOK()
+	//nolint:errcheck // in-memory mongo fake ignores malformed BSON shape
 	elements, _ := body.Elements()
 	out := make([]bson.Raw, 0, len(docs))
 
@@ -440,6 +443,7 @@ func (one *groupBucket) result(elements []bson.RawElement) bson.D {
 
 	for _, element := range elements {
 		accumulator, isDoc := element.Value().DocumentOK()
+		//nolint:errcheck // in-memory mongo fake ignores malformed BSON shape
 		first, _ := accumulator.IndexErr(0)
 
 		switch {
@@ -463,6 +467,7 @@ func (one *groupBucket) result(elements []bson.RawElement) bson.D {
 // An empty input gives no document, as on a real server.
 func (s *Server) group(docs []bson.Raw, spec bson.RawValue) ([]bson.Raw, *stageError) {
 	body, _ := spec.DocumentOK()
+	//nolint:errcheck // in-memory mongo fake ignores malformed BSON shape
 	elements, _ := body.Elements()
 
 	var groups grouping
@@ -476,6 +481,7 @@ func (s *Server) group(docs []bson.Raw, spec bson.RawValue) ([]bson.Raw, *stageE
 			}
 
 			accumulator, _ := element.Value().DocumentOK()
+			//nolint:errcheck // in-memory mongo fake ignores malformed BSON shape
 			first, _ := accumulator.IndexErr(0)
 
 			groups.accumulate(one, element.Key(), first.Key(), s.eval(doc, first.Value()))
@@ -568,8 +574,10 @@ func (s *Server) eval(doc bson.Raw, expr bson.RawValue) bson.RawValue {
 		return expr
 	}
 
+	//nolint:errcheck // in-memory mongo fake ignores malformed BSON shape
 	first, _ := operators.IndexErr(0)
 	args, _ := first.Value().ArrayOK()
+	//nolint:errcheck // in-memory mongo fake ignores malformed BSON shape
 	list, _ := args.Values()
 
 	switch first.Key() {
@@ -581,6 +589,7 @@ func (s *Server) eval(doc bson.Raw, expr bson.RawValue) bson.RawValue {
 		return s.cond(doc, list)
 	case "$size":
 		array, _ := s.eval(doc, first.Value()).ArrayOK()
+		//nolint:errcheck // in-memory mongo fake ignores malformed BSON shape
 		items, _ := array.Values()
 
 		return rawOf(int32Of(int64(len(items))))
@@ -640,6 +649,7 @@ func fieldMatches(got bson.RawValue, present bool, cond bson.RawValue) bool {
 		return present && got.Type == cond.Type && bytes.Equal(got.Value, cond.Value)
 	}
 
+	//nolint:errcheck // in-memory mongo fake ignores malformed BSON shape
 	elements, _ := operators.Elements()
 
 	for _, operator := range elements {
@@ -689,6 +699,7 @@ func hasType(got bson.RawValue, name string) bool {
 		return false
 	}
 
+	//nolint:errcheck // in-memory mongo fake ignores malformed BSON shape
 	values, _ := array.Values()
 
 	return slices.ContainsFunc(values, func(element bson.RawValue) bool { return typeName(element.Type) == name })

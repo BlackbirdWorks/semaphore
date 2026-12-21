@@ -51,6 +51,7 @@ func (w *Writer) setHeld(
 		return r.rep, err
 	}
 
+	//nolint:errcheck // best-effort lock release during teardown
 	defer func() { _ = r.unlock(ctx) }() // also when the source panics: the lock does not stay until its ttl
 
 	err = r.execute(ctx, src)
@@ -113,6 +114,7 @@ func (w *Writer) change(
 		return r.rep, err
 	}
 
+	//nolint:errcheck // best-effort lock release during teardown
 	defer func() { _ = r.unlock(ctx) }()
 
 	err = r.checkList(ctx, listed)

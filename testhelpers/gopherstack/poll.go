@@ -5,6 +5,8 @@ import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 )
 
 // maxDistinctErrors bounds the list of distinct errors of a PollReport; the others are only counted.
@@ -73,6 +75,7 @@ func (r *PollReport) String() string {
 
 func (r *PollReport) record(name string, err error) {
 	for i := range r.Errors {
+		//idioms:allow errtext: deduplicates repeated poll errors by formatted message
 		if r.Errors[i].Op == name && r.Errors[i].Err.Error() == err.Error() {
 			r.Errors[i].Count++
 
@@ -136,14 +139,9 @@ func Poll(ctx context.Context, perCall, interval time.Duration, step func(c *Cal
 			rep.Incomplete++
 		}
 
-		timer := time.NewTimer(interval)
-
-		select {
-		case <-ctx.Done():
-			timer.Stop()
-
+		err := ctxwait.Sleep(ctx, interval)
+		if err != nil {
 			return rep
-		case <-timer.C:
 		}
 	}
 }

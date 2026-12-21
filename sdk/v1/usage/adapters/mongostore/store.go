@@ -146,6 +146,7 @@ func New(find FindFunc, opts ...Option) (*Store, error) {
 		return nil, ErrNilClient
 	}
 
+	//nolint:forbidigo // public SDK default clock; callers can inject WithClock
 	cfg := config{now: time.Now}
 
 	for _, opt := range opts {
@@ -215,6 +216,7 @@ func (s *Store) run(
 		closeCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), closeTimeout)
 		defer cancel()
 
+		//nolint:errcheck // best-effort cursor/stream close on return
 		_ = cursor.Close(closeCtx)
 	}()
 

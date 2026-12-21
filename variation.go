@@ -241,6 +241,7 @@ func ownedObject(val map[string]any) map[string]any {
 	}
 
 	// CloneValue returns the type it receives for an object or an array.
+	//nolint:errcheck // CloneValue preserves the concrete container type
 	owned, _ := flagdef.CloneValue(val).(map[string]any)
 
 	return owned
@@ -253,6 +254,7 @@ func ownedArray(val []any) []any {
 	}
 
 	// CloneValue returns the type it receives for an object or an array.
+	//nolint:errcheck // CloneValue preserves the concrete container type
 	owned, _ := flagdef.CloneValue(val).([]any)
 
 	return owned
@@ -483,7 +485,7 @@ func (g *Client) runEventWorker(ctx context.Context) {
 // that batch: the worker goes on with the next one, so that a bug of an exporter never crashes the application that
 // embeds the client.
 func (g *Client) queueGuarded(ctx context.Context, batch []*exporter.FeatureEvent) {
-	_ = panicguard.Call(ctx, "queue evaluation events", func() { g.queueEvents(batch) })
+	panicguard.Run(ctx, "queue evaluation events", func() { g.queueEvents(batch) })
 }
 
 // enqueueEvent hands the event to the worker without ever blocking the evaluation. The caller checked that the

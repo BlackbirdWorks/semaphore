@@ -77,6 +77,7 @@ func StartDAX(ctx context.Context) (*Server, error) {
 
 	_, port, err := net.SplitHostPort(advertised)
 	if err != nil {
+		//nolint:errcheck // best-effort close in test fake/helper
 		_ = lis.Close()
 
 		return nil, fmt.Errorf("read the free port of DAX: %w", err)
@@ -87,6 +88,7 @@ func StartDAX(ctx context.Context) (*Server, error) {
 		"DAX_ADVERTISE_PORT": port,
 	})
 	if err != nil {
+		//nolint:errcheck // best-effort close in test fake/helper
 		_ = lis.Close()
 
 		return nil, err
@@ -94,7 +96,9 @@ func StartDAX(ctx context.Context) (*Server, error) {
 
 	mapped, err := srv.container.PortEndpoint(ctx, daxContainerPort+"/tcp", "")
 	if err != nil {
+		//nolint:errcheck // best-effort close in test fake/helper
 		_ = lis.Close()
+		//nolint:errcheck // best-effort test container cleanup
 		_ = srv.Terminate()
 
 		return nil, fmt.Errorf("get the mapped DAX port: %w", err)
@@ -145,6 +149,7 @@ func (f *forwarder) admit(conn net.Conn) bool {
 	defer f.mu.Unlock()
 
 	if f.stopped || f.closed {
+		//nolint:errcheck // best-effort close in test fake/helper
 		_ = conn.Close()
 
 		return false
@@ -162,6 +167,7 @@ func (f *forwarder) track(conn net.Conn) bool {
 	defer f.mu.Unlock()
 
 	if f.stopped || f.closed {
+		//nolint:errcheck // best-effort close in test fake/helper
 		_ = conn.Close()
 
 		return false
@@ -178,6 +184,7 @@ func (f *forwarder) release(conn net.Conn) {
 	delete(f.conns, conn)
 	f.mu.Unlock()
 
+	//nolint:errcheck // best-effort close in test fake/helper
 	_ = conn.Close()
 }
 
@@ -199,7 +206,9 @@ func (f *forwarder) pipe(ctx context.Context, inbound net.Conn) {
 	done := make(chan struct{}, pipeEnds)
 	copyTo := func(dst, src net.Conn) {
 		relay(dst, src)
+		//nolint:errcheck // best-effort close in test fake/helper
 		_ = dst.Close()
+		//nolint:errcheck // best-effort close in test fake/helper
 		_ = src.Close()
 
 		done <- struct{}{}
@@ -261,6 +270,7 @@ func (f *forwarder) close() {
 	}
 
 	f.closed = true
+	//nolint:errcheck // best-effort close in test fake/helper
 	_ = f.lis.Close()
 	f.closeConnsLocked()
 	f.mu.Unlock()
@@ -271,6 +281,7 @@ func (f *forwarder) close() {
 
 func (f *forwarder) closeConnsLocked() {
 	for conn := range f.conns {
+		//nolint:errcheck // best-effort close in test fake/helper
 		_ = conn.Close()
 	}
 
@@ -376,8 +387,10 @@ func (s *Server) daxCall(ctx context.Context, operation string, body any) error 
 		return fmt.Errorf("DAX %s: %w", operation, err)
 	}
 
+	//nolint:errcheck // best-effort HTTP body close after reading or on error path
 	defer func() { _ = resp.Body.Close() }()
 
+	//nolint:errcheck // best-effort diagnostic output read
 	answer, _ := boundedio.Read(resp.Body, logMaxLine)
 	if resp.StatusCode != http.StatusOK {
 		return fmt.Errorf("%w: DAX %s: status %d: %s", errDAXControl, operation, resp.StatusCode, answer)

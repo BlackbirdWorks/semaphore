@@ -171,12 +171,14 @@ func serveBody(w http.ResponseWriter, r *http.Request, content []byte, stall han
 	w.WriteHeader(http.StatusOK)
 
 	if stall.hang == nil || !stall.body {
+		//nolint:errcheck // best-effort write in test fake server
 		_, _ = w.Write(content)
 
 		return
 	}
 
 	half := len(content) / halfDivisor
+	//nolint:errcheck // best-effort write in test fake server
 	_, _ = w.Write(content[:half])
 
 	if flusher, ok := w.(http.Flusher); ok {
@@ -187,5 +189,6 @@ func serveBody(w http.ResponseWriter, r *http.Request, content []byte, stall han
 		return
 	}
 
+	//nolint:errcheck // best-effort write in test fake server
 	_, _ = w.Write(content[half:])
 }

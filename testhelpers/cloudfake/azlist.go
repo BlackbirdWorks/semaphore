@@ -108,8 +108,11 @@ func (a *Azure) serveList(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Type", "application/xml")
 	w.WriteHeader(http.StatusOK)
 
+	//nolint:errcheck // test fake parses/encodes controlled fixture input
 	out, _ := xml.Marshal(result)
+	//nolint:errcheck // best-effort write in test fake server
 	_, _ = w.Write([]byte(xml.Header))
+	//nolint:errcheck // best-effort write in test fake server
 	_, _ = w.Write(out)
 }
 
