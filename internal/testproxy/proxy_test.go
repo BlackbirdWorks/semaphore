@@ -18,6 +18,21 @@ import (
 
 const ioBound = 5 * time.Second
 
+// manualClock is a clock that only moves when the test advances it. It reports every read of the time and every wait
+// that was asked for, so a test waits for what the proxy did instead of for the wall clock.
+type manualClock struct {
+	reads   chan struct{}
+	asked   chan time.Duration
+	now     time.Time
+	waiters []*manualWait
+	mu      sync.Mutex
+}
+
+type manualWait struct {
+	fire chan time.Time
+	due  time.Time
+}
+
 // echoServer answers every line with the same line.
 func echoServer(t *testing.T) string {
 	t.Helper()
@@ -95,21 +110,6 @@ func TestProxy_ForwardsBothWays(t *testing.T) {
 	got, err := roundTrip(dial(t, startProxy(t)), "ping")
 	require.NoError(t, err)
 	assert.Equal(t, "ping\n", got)
-}
-
-// manualClock is a clock that only moves when the test advances it. It reports every read of the time and every wait
-// that was asked for, so a test waits for what the proxy did instead of for the wall clock.
-type manualClock struct {
-	reads   chan struct{}
-	asked   chan time.Duration
-	now     time.Time
-	waiters []*manualWait
-	mu      sync.Mutex
-}
-
-type manualWait struct {
-	fire chan time.Time
-	due  time.Time
 }
 
 func newManualClock() *manualClock {

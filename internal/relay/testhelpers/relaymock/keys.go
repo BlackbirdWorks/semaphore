@@ -7,6 +7,10 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 )
 
+var _ service.KeySource = Keys{}
+
+var _ service.KeySource = (*LiveKeys)(nil)
+
 // Keys is the [service.KeySource] of a test: the keys are fixed.
 type Keys struct {
 	// Admin are the admin keys.
@@ -15,7 +19,11 @@ type Keys struct {
 	Evaluation []string
 }
 
-var _ service.KeySource = Keys{}
+// LiveKeys is a [service.KeySource] whose keys a test replaces while the server runs, as a reload does.
+type LiveKeys struct {
+	keys Keys
+	mu   sync.RWMutex
+}
 
 // AuthenticationEnabled reports whether the evaluation requests must carry an accepted key: there is an evaluation key.
 func (k Keys) AuthenticationEnabled() bool { return len(k.Evaluation) > 0 }
@@ -27,14 +35,6 @@ func (k Keys) KeyExists(apiKey string) bool {
 
 // AdminKeyExists reports whether the key is an admin key.
 func (k Keys) AdminKeyExists(apiKey string) bool { return slices.Contains(k.Admin, apiKey) }
-
-// LiveKeys is a [service.KeySource] whose keys a test replaces while the server runs, as a reload does.
-type LiveKeys struct {
-	keys Keys
-	mu   sync.RWMutex
-}
-
-var _ service.KeySource = (*LiveKeys)(nil)
 
 // NewLiveKeys returns a source that starts with the keys.
 func NewLiveKeys(keys Keys) *LiveKeys { return &LiveKeys{keys: keys} }

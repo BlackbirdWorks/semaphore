@@ -1,6 +1,8 @@
 package model
 
-import "time"
+import (
+	"time"
+)
 
 // SegmentStoreInfo is the state of one connection that can serve dynamic segments: idle (no segment uses it),
 // connecting, connected or error (the last dial failed; it is dialled again until it works).

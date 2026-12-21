@@ -5,9 +5,6 @@ import (
 	"time"
 )
 
-// Reason is why the lookups of a segment in a call stayed Unknown, for the observers. The first reason wins.
-type Reason uint8
-
 const (
 	// ReasonNone means every lookup was answered.
 	ReasonNone Reason = iota
@@ -32,33 +29,11 @@ const (
 	ReasonTimeout
 )
 
-// String implements [fmt.Stringer].
-func (r Reason) String() string {
-	switch r {
-	case ReasonNone:
-		return "none"
-	case ReasonStore:
-		return "store"
-	case ReasonCircuitOpen:
-		return "circuit_open"
-	case ReasonWaiting:
-		return "waiting"
-	case ReasonNotLoaded:
-		return "not_loaded"
-	case ReasonOversized:
-		return "oversized"
-	case ReasonInvalid:
-		return "invalid"
-	case ReasonOverdue:
-		return "overdue"
-	case ReasonUnanswered:
-		return "unanswered"
-	case ReasonTimeout:
-		return "timeout"
-	}
+// MaxObservedSegments is the number of segments of one call that are reported one by one.
+const MaxObservedSegments = 8
 
-	return "invalid_reason"
-}
+// Reason is why the lookups of a segment in a call stayed Unknown, for the observers. The first reason wins.
+type Reason uint8
 
 // CallObservation describes one call of Contains. It holds counts only, never an id.
 type CallObservation struct {
@@ -109,9 +84,6 @@ type SegmentObservation struct {
 	Failure Reason
 }
 
-// MaxObservedSegments is the number of segments of one call that are reported one by one.
-const MaxObservedSegments = 8
-
 // BreakerEvent is a change of state of the breaker of a segment.
 type BreakerEvent struct {
 	Segment  string
@@ -150,6 +122,34 @@ type Counters struct {
 	opened, halfOpened, closed                                                                               atomic.Uint64
 	duration                                                                                                 atomic.Int64
 	dist                                                                                                     distribution
+}
+
+// String implements [fmt.Stringer].
+func (r Reason) String() string {
+	switch r {
+	case ReasonNone:
+		return "none"
+	case ReasonStore:
+		return "store"
+	case ReasonCircuitOpen:
+		return "circuit_open"
+	case ReasonWaiting:
+		return "waiting"
+	case ReasonNotLoaded:
+		return "not_loaded"
+	case ReasonOversized:
+		return "oversized"
+	case ReasonInvalid:
+		return "invalid"
+	case ReasonOverdue:
+		return "overdue"
+	case ReasonUnanswered:
+		return "unanswered"
+	case ReasonTimeout:
+		return "timeout"
+	}
+
+	return "invalid_reason"
 }
 
 // ObserveCall implements [Observer].

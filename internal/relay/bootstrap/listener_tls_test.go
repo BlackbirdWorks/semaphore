@@ -16,6 +16,19 @@ const (
 	tlsKeyPath  = "/k.pem"
 )
 
+const (
+	serverDoc    = "version: 2\nserver:\n"
+	socketKey    = "server.unixSocketPath"
+	socketModeKy = "server.unixSocketMode"
+	socketOK     = "  unixSocketPath: /run/semaphore/api.sock\n"
+	opsName      = "ops"
+	apiAddr      = ":9000"
+	opsListener  = "  listeners:\n    - {name: ops, address: \":1032\", role: ops}\n"
+)
+
+// path90 is 90 bytes: the longest path that is accepted.
+const path90 = "/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+
 func TestListener_TLS(t *testing.T) {
 	t.Parallel()
 
@@ -249,19 +262,6 @@ func quoted(host string) string {
 
 	return `"` + host + `"`
 }
-
-const (
-	serverDoc    = "version: 2\nserver:\n"
-	socketKey    = "server.unixSocketPath"
-	socketModeKy = "server.unixSocketMode"
-	socketOK     = "  unixSocketPath: /run/semaphore/api.sock\n"
-	opsName      = "ops"
-	apiAddr      = ":9000"
-	opsListener  = "  listeners:\n    - {name: ops, address: \":1032\", role: ops}\n"
-)
-
-// path90 is 90 bytes: the longest path that is accepted.
-const path90 = "/aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 
 func TestServer_UnixSocket(t *testing.T) {
 	t.Parallel()

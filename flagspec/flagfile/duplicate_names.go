@@ -47,6 +47,9 @@ type DuplicateNameError struct {
 	ByteOffset int64
 }
 
+// parseProblemError is a parse failure shown on one line: the text of the YAML reader has a line for each failure.
+type parseProblemError struct{ err error }
+
 // Error implements the error interface.
 func (e *DuplicateNameError) Error() string {
 	where := ""
@@ -105,9 +108,6 @@ func DuplicateNames(data []byte, format string) []FlagError {
 		return yamlDuplicates(data)
 	}
 }
-
-// parseProblemError is a parse failure shown on one line: the text of the YAML reader has a line for each failure.
-type parseProblemError struct{ err error }
 
 func (p *parseProblemError) Error() string { return stringsx.SingleLine(p.err.Error()) }
 

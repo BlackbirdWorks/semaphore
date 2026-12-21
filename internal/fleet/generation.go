@@ -8,14 +8,6 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// File is a file of the store of a generation: a flag file or a flag set file.
-type File struct {
-	// Key is the key of the file in the store.
-	Key string
-	// Body is the YAML document.
-	Body []byte
-}
-
 // keyDate is the key of the date of a scheduled step.
 const (
 	keyDate      = "date"
@@ -30,14 +22,22 @@ const (
 	FlagsPrefix = "flags/"
 )
 
+// filesPerSet is the number of files of a flag set: its flag file and its flag set file.
+const filesPerSet = 2
+
+// File is a file of the store of a generation: a flag file or a flag set file.
+type File struct {
+	// Key is the key of the file in the store.
+	Key string
+	// Body is the YAML document.
+	Body []byte
+}
+
 // FlagsKey is the key of the flag file of a set.
 func FlagsKey(set string) string { return FlagsPrefix + set + ".yaml" }
 
 // FlagSetKey is the key of the flag set file of a set.
 func FlagSetKey(set string) string { return FlagSetsPrefix + set + ".yaml" }
-
-// filesPerSet is the number of files of a flag set: its flag file and its flag set file.
-const filesPerSet = 2
 
 // Files returns the files of generation gen: the flag set file and the flag file of each set, in name order.
 func (f *Fleet) Files(gen int) ([]File, error) {

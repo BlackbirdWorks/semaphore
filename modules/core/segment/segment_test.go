@@ -21,6 +21,15 @@ const (
 	segEmpty = "empty"
 )
 
+var errRead = errors.New("read failed")
+
+var errNotAnswered = errors.New("the store is down")
+
+type errReader struct{}
+
+// answeredError is a failure of a store that answered about one set.
+type answeredError string
+
 func TestDefinitionValidate(t *testing.T) {
 	t.Parallel()
 
@@ -260,10 +269,6 @@ func TestMemoryProviderCancelledContext(t *testing.T) {
 	assert.Equal(t, segment.Unknown, lookups[0].State)
 }
 
-type errReader struct{}
-
-var errRead = errors.New("read failed")
-
 func (errReader) Read([]byte) (int, error) { return 0, errRead }
 
 func TestReadMemberSet(t *testing.T) {
@@ -483,8 +488,6 @@ func TestCatalogOwnsAndReturnsCopiesOfTheVersionSpec(t *testing.T) {
 	assert.Nil(t, none.Version)
 }
 
-var errNotAnswered = errors.New("the store is down")
-
 func TestIsStoreAnswered(t *testing.T) {
 	t.Parallel()
 
@@ -507,9 +510,6 @@ func TestIsStoreAnswered(t *testing.T) {
 		})
 	}
 }
-
-// answeredError is a failure of a store that answered about one set.
-type answeredError string
 
 func (e answeredError) Error() string { return string(e) }
 

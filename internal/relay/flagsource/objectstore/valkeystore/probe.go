@@ -24,6 +24,12 @@ const probeReplies = 4
 // rolePrimary is the first element of the answer of ROLE of a primary.
 const rolePrimary = "master"
 
+// errRoleRefused is the refusal of ROLE by the ACL of the user.
+var errRoleRefused = errors.New("valkey: ROLE is refused")
+
+// errBadProbe is the cause of an answer of EXEC that is not the three answers of a probe.
+var errBadProbe = errors.New("valkey: the answer of the sorted set read is not understood")
+
 // probe is the atomic read of the sorted set of a prefix: one MULTI with ZCARD, ZRANGEBYSCORE from since (every member
 // for [keysync.AllScores]), TIME and ROLE, then EXEC, so that no write lands between the count and the members. On a
 // cluster all of it is one key, so one slot. A refused command is [keysync.ErrRefused]; a key of the set that holds
@@ -141,9 +147,6 @@ func snapshotOf(exec valkey.ValkeyResult, withRole bool) (keysync.Snapshot, erro
 	return snap, nil
 }
 
-// errRoleRefused is the refusal of ROLE by the ACL of the user.
-var errRoleRefused = errors.New("valkey: ROLE is refused")
-
 // refusal is the error of a command the server refused: that of ROLE when the probe asked for it and the text names it.
 func refusal(text string, withRole bool) error {
 	if withRole && strings.Contains(strings.ToLower(text), "'role'") {
@@ -189,6 +192,3 @@ func isPrimary(role valkey.ValkeyMessage) bool {
 
 	return err == nil && name == rolePrimary
 }
-
-// errBadProbe is the cause of an answer of EXEC that is not the three answers of a probe.
-var errBadProbe = errors.New("valkey: the answer of the sorted set read is not understood")

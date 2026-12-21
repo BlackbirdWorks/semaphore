@@ -6,6 +6,8 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 )
 
+var _ service.FlagSetResolver = (*Resolver)(nil)
+
 // Resolver is a [service.FlagSetResolver] that answers what a test gives it.
 type Resolver struct {
 	service.NoResolverCapabilities
@@ -40,8 +42,6 @@ func (r *Resolver) FlagSetLookups(key string) int {
 
 	return r.lookups[key]
 }
-
-var _ service.FlagSetResolver = (*Resolver)(nil)
 
 // FlagSet returns the flag set of the key.
 //

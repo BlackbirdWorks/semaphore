@@ -6,6 +6,12 @@ import (
 	"time"
 )
 
+// MaxPage is the largest page of a listing.
+const MaxPage = 1000
+
+// ErrHeadUnsupported is the answer of Head for a store that has none.
+var ErrHeadUnsupported = errors.New("objectstore: the store cannot describe one key")
+
 // ListRequest is one List: one page of a listing. It is a struct so that it can grow without breaking the
 // implementations.
 type ListRequest struct {
@@ -22,19 +28,6 @@ type ListRequest struct {
 	Token string
 	// Limit is the largest number of entries of the page. Zero or negative means the largest page the store has: 1000.
 	Limit int
-}
-
-// MaxPage is the largest page of a listing.
-const MaxPage = 1000
-
-// PageSize is the number of entries of the page that a limit of a [ListRequest] asks for: [MaxPage] for a limit that is
-// zero, negative or above it.
-func PageSize(limit int) int {
-	if limit <= 0 || limit > MaxPage {
-		return MaxPage
-	}
-
-	return limit
 }
 
 // ListEntry is one key of a listing.
@@ -81,14 +74,21 @@ type Lister interface {
 	Head(ctx context.Context, key string) (ListEntry, error)
 }
 
-// ErrHeadUnsupported is the answer of Head for a store that has none.
-var ErrHeadUnsupported = errors.New("objectstore: the store cannot describe one key")
-
 // NoHead is the Head of a lister that has no cheap request for one key: embed it to give [Lister] its CanHead and
 // Head, and define both when the store has them (a method of the store wins over the embedded one).
 //
 // A wrapper of a lister never embeds it: it forwards both methods to the lister it wraps.
 type NoHead struct{}
+
+// PageSize is the number of entries of the page that a limit of a [ListRequest] asks for: [MaxPage] for a limit that is
+// zero, negative or above it.
+func PageSize(limit int) int {
+	if limit <= 0 || limit > MaxPage {
+		return MaxPage
+	}
+
+	return limit
+}
 
 // CanHead is false: there is no request for one key.
 func (NoHead) CanHead() bool { return false }

@@ -30,6 +30,19 @@ const (
 	pemText          = "PEM"
 )
 
+const (
+	gcsDocHead = "version: 2\nconnections:\n  g:\n    type: googleStorage\n    bucket: control\n"
+	azDocHead  = "version: 2\nconnections:\n  g:\n    type: azureBlobStorage\n    accountName: acct\n" +
+		"    container: control\n"
+	pathBucket   = "connections.g.bucket"
+	pathPrefix   = "connections.g.prefix"
+	pathEnd      = "connections.g.endpoint"
+	pathTime     = "connections.g.timeouts.request"
+	keyCredsJSON = "credentialsJson"
+	kindYAML     = "yaml"
+	plane        = "flagSets: {sources: [{connection: g}]}\n"
+)
+
 func TestHTTPConnection_Validation(t *testing.T) {
 	t.Parallel()
 
@@ -235,19 +248,6 @@ func TestHTTPConnection_DumpsShowReferencesOnly(t *testing.T) {
 
 	assert.Contains(t, string(asJSON), `"fromEnv":"TOKEN"`)
 }
-
-const (
-	gcsDocHead = "version: 2\nconnections:\n  g:\n    type: googleStorage\n    bucket: control\n"
-	azDocHead  = "version: 2\nconnections:\n  g:\n    type: azureBlobStorage\n    accountName: acct\n" +
-		"    container: control\n"
-	pathBucket   = "connections.g.bucket"
-	pathPrefix   = "connections.g.prefix"
-	pathEnd      = "connections.g.endpoint"
-	pathTime     = "connections.g.timeouts.request"
-	keyCredsJSON = "credentialsJson"
-	kindYAML     = "yaml"
-	plane        = "flagSets: {sources: [{connection: g}]}\n"
-)
 
 func TestCloudConnection_Validation(t *testing.T) {
 	t.Parallel()

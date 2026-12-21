@@ -39,6 +39,12 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
+// maxReadyNamed is the most flag sets that one round tells as ready by name at INFO: more are told as one count.
+const maxReadyNamed = 20
+
+// maxLoggedUnresolved bounds the names of the line that reports unresolved segment names.
+const maxLoggedUnresolved = 10
+
 // New builds the core of a validated bootstrap file. The context bounds the build (the exporters and notifiers); it
 // does not outlive New. It starts no goroutine of the loops (see [Core.Run]), but it
 // opens the cache directory and starts the exporters and notifiers, so a core that was built must be stopped with
@@ -98,6 +104,7 @@ func New(ctx context.Context, cfg *bootstrap.Config, deps *Deps) (*Core, error) 
 		holder:      flagruntime.NewHolder(),
 		// the start deadline runs from here, once, for every component that must come up
 		startDeadline: time.Now().Add(startTimeoutOf(cfg)),
+		inProcess:     cfg.Server.InProcessEvaluation.Enabled,
 		registry:      deps.Registerer,
 		runDone:       make(chan struct{}),
 		finished:      make(chan struct{}),
@@ -246,6 +253,7 @@ func (c *Core) newEngine(
 			}),
 			Tracing: deps.Tracing,
 		}),
+		flagruntime.WithInlineLimits(inlineLimits(cfg)),
 		flagruntime.WithSecretOptions(deps.Secrets),
 		flagruntime.WithInitialBootstrap(cfg),
 	), nil
@@ -408,9 +416,6 @@ func (c *Core) firstPullComplete(ctx context.Context) {
 	c.reportUnknownFields(ctx)
 }
 
-// maxReadyNamed is the most flag sets that one round tells as ready by name at INFO: more are told as one count.
-const maxReadyNamed = 20
-
 // noteReadySets tells, once for each flag set that the applied runtime serves, that it is ready: the line follows the
 // swap of the runtime, so a request that comes after it finds the flag set. A flag set that goes and comes back is told
 // again. More than [maxReadyNamed] flag sets that become ready in one round are told as one record with the count (the
@@ -471,6 +476,24 @@ func (c *Core) noteLiveSegments(ctx context.Context, res *flagruntime.RoundResul
 	c.segObs.SetLive(runtime.DynamicSegmentNames())
 	c.warnUnresolved(ctx, runtime)
 	c.warnUnusedAccelerators(ctx, runtime)
+	c.logAwaitedSnapshots(ctx, runtime)
+}
+
+// logAwaitedSnapshots writes, once, how many snapshot segments the readiness waits for in the first runtime that has
+// some. It never names a segment.
+func (c *Core) logAwaitedSnapshots(ctx context.Context, runtime *flagruntime.Runtime) {
+	if !c.inProcess || c.awaitLogged.Load() {
+		return
+	}
+
+	count := len(rawAwaited(runtime))
+	if count == 0 || !c.awaitLogged.CompareAndSwap(false, true) {
+		return
+	}
+
+	c.log.LogAttrs(ctx, slog.LevelInfo,
+		"the relay is not ready until the snapshot segments that in-process clients are served are loaded",
+		slog.Int("snapshotSegments", count))
 }
 
 // acceleratorStates is the state of the DAX client of each connection that has one, by name.
@@ -583,9 +606,6 @@ func (c *Core) warnUnresolved(ctx context.Context, current *flagruntime.Runtime)
 		slog.Any("names", entries[:min(len(entries), maxLoggedUnresolved)]))
 }
 
-// maxLoggedUnresolved bounds the names of the line that reports unresolved segment names.
-const maxLoggedUnresolved = 10
-
 // collectStores remembers the stores in the order of their names, so that releasing the core closes them.
 func (c *Core) collectStores(stores map[string]objectstore.ObjectStore) {
 	for _, name := range slices.Sorted(maps.Keys(stores)) {
@@ -644,4 +664,31 @@ func startupWaits(cfg *bootstrap.Config) map[string]bool {
 	}
 
 	return waits
+}
+
+// inlineLimits are the bounds of server.inProcessEvaluation for the segments that are written into the rules of a flag.
+func inlineLimits(cfg *bootstrap.Config) flagruntime.InlineLimits {
+	var limits flagruntime.InlineLimits
+
+	setting := &cfg.Server.InProcessEvaluation
+
+	if size := setting.MaxInlinedSegmentSize; size != nil {
+		if size.IDs != nil {
+			limits.IDs = *size.IDs
+		}
+
+		if size.Bytes != nil {
+			limits.Bytes = int(*size.Bytes)
+		}
+	}
+
+	if setting.MaxInlinedFlagBytes != nil {
+		limits.FlagBytes = int(*setting.MaxInlinedFlagBytes)
+	}
+
+	if setting.MaxInlinedFlagSetBytes != nil {
+		limits.FlagSetBytes = int(*setting.MaxInlinedFlagSetBytes)
+	}
+
+	return limits
 }

@@ -24,6 +24,25 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 )
 
+// conformanceTimeout bounds one lookup under loaded conformance runs: a cold pool in TestE2EConformance can
+// pay DialTimeout (1s) + initConn ReadTimeout (1s) + up to 2 pipelines (2 * ReadTimeout = 2s) = 4s client
+// worst-case, plus 1s scheduling headroom under 51 parallel subtests, strictly below segmenttest's 10s bound.
+const conformanceTimeout = 5 * time.Second
+
+// breakerCooldown is the cool-down of the breaker of the test; the test moves its clock past it.
+const breakerCooldown = 10 * time.Minute
+
+// outageProxy forwards to an address. Its listener stays open from the start: while it is down it accepts and
+// closes at once and drops the connections that it forwards, so the client sees a store that resets.
+type outageProxy struct {
+	listener net.Listener
+	conns    map[net.Conn]struct{}
+	upstream string
+	wg       sync.WaitGroup
+	mu       sync.Mutex
+	down     atomic.Bool
+}
+
 // seed loads the data of the suite into the server in the layout of the provider. The factory of the suite runs on
 // the goroutine of each case, so a failure is returned and never asserted on the test of a parent.
 func seed(
@@ -75,11 +94,6 @@ func seed(
 
 	return segs, nil
 }
-
-// conformanceTimeout bounds one lookup under loaded conformance runs: a cold pool in TestE2EConformance can
-// pay DialTimeout (1s) + initConn ReadTimeout (1s) + up to 2 pipelines (2 * ReadTimeout = 2s) = 4s client
-// worst-case, plus 1s scheduling headroom under 51 parallel subtests, strictly below segmenttest's 10s bound.
-const conformanceTimeout = 5 * time.Second
 
 func TestE2EConformance(t *testing.T) {
 	t.Parallel()
@@ -251,17 +265,6 @@ func TestE2EInitStatusExists(t *testing.T) {
 	assert.Equal(t, []segment.State{segment.Member, segment.NotMember, segment.Unknown}, got)
 }
 
-// outageProxy forwards to an address. Its listener stays open from the start: while it is down it accepts and
-// closes at once and drops the connections that it forwards, so the client sees a store that resets.
-type outageProxy struct {
-	listener net.Listener
-	conns    map[net.Conn]struct{}
-	upstream string
-	wg       sync.WaitGroup
-	mu       sync.Mutex
-	down     atomic.Bool
-}
-
 func newOutageProxy(t *testing.T, upstream string) *outageProxy {
 	t.Helper()
 
@@ -346,9 +349,6 @@ func (p *outageProxy) accept() {
 		})
 	}
 }
-
-// breakerCooldown is the cool-down of the breaker of the test; the test moves its clock past it.
-const breakerCooldown = 10 * time.Minute
 
 // The test runs alone in a process of its own with a clock that it drives (clocktest.Isolated): the breaker reads the
 // elapsed time, and the test lets the cool-down pass by stepping it.

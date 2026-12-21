@@ -1,6 +1,8 @@
 package flagdef
 
-import "github.com/blackbirdworks/semaphore/modules/core/segment"
+import (
+	"github.com/blackbirdworks/semaphore/modules/core/segment"
+)
 
 // variationSelection is an internal struct used when selecting the variation
 // for a flag.

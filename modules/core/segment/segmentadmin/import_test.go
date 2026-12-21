@@ -50,9 +50,7 @@ const (
 	memberTheirs = "theirs"
 )
 
-func vipTarget() *segmentadmin.Target {
-	return &segmentadmin.Target{Name: "vip", Key: liveKey, VersionKey: versionKey}
-}
+var errAfterLock = errors.New("the step of the caller failed")
 
 // genSource is an input of n ids, "id-<i>", one for each line. It calls onLine(i) when it starts line i, and
 // onLine(n+1) when the input ends.
@@ -62,32 +60,6 @@ type genSource struct {
 	n      int
 	i      int
 	ended  bool
-}
-
-func (g *genSource) Read(buf []byte) (int, error) {
-	if len(g.rest) == 0 {
-		if g.i >= g.n {
-			if !g.ended && g.onLine != nil {
-				g.onLine(g.n + 1)
-			}
-
-			g.ended = true
-
-			return 0, io.EOF
-		}
-
-		g.i++
-		if g.onLine != nil {
-			g.onLine(g.i)
-		}
-
-		g.rest = []byte(fmt.Sprintf("id-%d\n", g.i))
-	}
-
-	copied := copy(buf, g.rest)
-	g.rest = g.rest[copied:]
-
-	return copied, nil
 }
 
 // importCase is one row of TestImport.
@@ -129,6 +101,50 @@ type importCase struct {
 	noUnlink       bool
 	wantSwapped    bool
 	wantFellBack   bool
+}
+
+// gate is an input that tells when it started and waits to be released.
+type gate struct {
+	started chan struct{}
+	release chan struct{}
+	done    bool
+}
+
+// startedReader tells when the first read of its source begins.
+type startedReader struct {
+	src     io.Reader
+	started chan struct{}
+	once    sync.Once
+}
+
+func vipTarget() *segmentadmin.Target {
+	return &segmentadmin.Target{Name: "vip", Key: liveKey, VersionKey: versionKey}
+}
+
+func (g *genSource) Read(buf []byte) (int, error) {
+	if len(g.rest) == 0 {
+		if g.i >= g.n {
+			if !g.ended && g.onLine != nil {
+				g.onLine(g.n + 1)
+			}
+
+			g.ended = true
+
+			return 0, io.EOF
+		}
+
+		g.i++
+		if g.onLine != nil {
+			g.onLine(g.i)
+		}
+
+		g.rest = []byte(fmt.Sprintf("id-%d\n", g.i))
+	}
+
+	copied := copy(buf, g.rest)
+	g.rest = g.rest[copied:]
+
+	return copied, nil
 }
 
 // arrange sets the keys, the failures and the hooks of a row on the store.
@@ -613,13 +629,6 @@ func TestImport_oldSetExpires(t *testing.T) {
 	assert.Zero(t, store.TTLOf(liveKey), "the live set does not inherit the expiry of the temporary key")
 }
 
-// gate is an input that tells when it started and waits to be released.
-type gate struct {
-	started chan struct{}
-	release chan struct{}
-	done    bool
-}
-
 func (g *gate) Read(buf []byte) (int, error) {
 	if g.done {
 		return 0, io.EOF
@@ -728,13 +737,6 @@ func TestImport_blockedInput(t *testing.T) {
 	assert.Empty(t, store.Keys(), "the lock and the temporary key are gone")
 }
 
-// startedReader tells when the first read of its source begins.
-type startedReader struct {
-	src     io.Reader
-	started chan struct{}
-	once    sync.Once
-}
-
 func (r *startedReader) Read(buf []byte) (int, error) {
 	r.once.Do(func() { close(r.started) })
 
@@ -813,8 +815,6 @@ func TestImport_lostReply(t *testing.T) {
 		})
 	}
 }
-
-var errAfterLock = errors.New("the step of the caller failed")
 
 // TestImport_afterLock: the step of the caller runs once, with the lock held, before the input is read; an error of it
 // ends the run with nothing changed, as it is; a dry run and a run that is refused the lock never run it.

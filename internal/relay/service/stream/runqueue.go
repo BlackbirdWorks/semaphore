@@ -10,6 +10,16 @@ type fifo[T any] struct {
 	head  int
 }
 
+// flagsetRun is the run queue of one flag set: the clients of the flag set that wait for a writer, and the number of
+// writers that serve the flag set now. A flag set holds at most the cap of the service: the clients of one flag set
+// that do not read cannot hold every writer of the pool.
+type flagsetRun struct {
+	queue    fifo[*wsClient]
+	inflight int
+	// listed is set while the flag set is in the rotation: it has clients waiting and is under its cap.
+	listed bool
+}
+
 func (f *fifo[T]) len() int { return len(f.items) - f.head }
 
 func (f *fifo[T]) push(item T) { f.items = append(f.items, item) }
@@ -33,14 +43,4 @@ func (f *fifo[T]) drop() {
 		f.items = f.items[:copy(f.items, f.items[f.head:])]
 		f.head = 0
 	}
-}
-
-// flagsetRun is the run queue of one flag set: the clients of the flag set that wait for a writer, and the number of
-// writers that serve the flag set now. A flag set holds at most the cap of the service: the clients of one flag set
-// that do not read cannot hold every writer of the pool.
-type flagsetRun struct {
-	queue    fifo[*wsClient]
-	inflight int
-	// listed is set while the flag set is in the rotation: it has clients waiting and is under its cap.
-	listed bool
 }

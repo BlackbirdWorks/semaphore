@@ -26,6 +26,13 @@ type limitedManager struct {
 	dropped atomic.Int64
 }
 
+// snapshotReader reads the status without pause until stop is closed and keeps the first broken invariant.
+type snapshotReader struct {
+	first     chan string
+	done      chan struct{}
+	snapshots atomic.Uint64
+}
+
 func (l *limitedManager) AddEvent(event events.Event) { l.QueueEvents([]events.Event{event}) }
 
 func (l *limitedManager) QueueEvents(batch []events.Event) {
@@ -47,9 +54,11 @@ func (l *limitedManager) QueueEvents(batch []events.Event) {
 	}
 }
 
-func (*limitedManager) Start()                     {}
+func (*limitedManager) Start() {}
+
 func (*limitedManager) Stop(context.Context) error { return nil }
-func (l *limitedManager) DroppedEvents() int64     { return l.dropped.Load() }
+
+func (l *limitedManager) DroppedEvents() int64 { return l.dropped.Load() }
 
 func (*limitedManager) QueuedBytes() int64 { return 0 }
 
@@ -192,13 +201,6 @@ func TestDispatcher_StatusIsConsistentInEverySnapshot(t *testing.T) {
 			}
 		})
 	}
-}
-
-// snapshotReader reads the status without pause until stop is closed and keeps the first broken invariant.
-type snapshotReader struct {
-	first     chan string
-	done      chan struct{}
-	snapshots atomic.Uint64
 }
 
 // startSnapshotReader starts the reader goroutine; done is closed when it returned.

@@ -29,6 +29,13 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
+const (
+	resultAnswered = "answered"
+	resultTimeout  = "timeout"
+)
+
+var errStoreRefused = errors.New("the store refused")
+
 // connStore is the store client of one connection: it answers after delay (the clock of the bubble) and counts its
 // round trips; a stalled one answers nothing until its context ends; a panicking one panics.
 type connStore struct {
@@ -45,12 +52,10 @@ type connStore struct {
 	boom  bool
 }
 
-var errStoreRefused = errors.New("the store refused")
-
-const (
-	resultAnswered = "answered"
-	resultTimeout  = "timeout"
-)
+type multiBinder struct {
+	stores map[string]*connStore
+	bound  time.Duration
+}
 
 // isMember is the data of every store: a pure function, so the expected answer needs no copy of a store.
 func isMember(name, id string) bool {
@@ -107,11 +112,6 @@ func wait(length time.Duration) {
 	for start := time.Now(); time.Since(start) < length; {
 		runtime.Gosched()
 	}
-}
-
-type multiBinder struct {
-	stores map[string]*connStore
-	bound  time.Duration
 }
 
 func (b *multiBinder) Bind(

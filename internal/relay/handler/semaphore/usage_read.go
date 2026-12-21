@@ -22,6 +22,8 @@ const (
 	maxUnusedLimit     = 1000
 )
 
+var errInstant = errors.New("not an RFC 3339 time")
+
 // UsageRead is the controller of the usage endpoints of the admin API. It answers from the usage package, the same
 // code that a control plane calls with its own client, so that an answer is the one the package gives.
 type UsageRead struct {
@@ -32,6 +34,13 @@ type UsageRead struct {
 	// when it leaves it, not once for each request.
 	down map[string]struct{}
 	mu   sync.Mutex
+}
+
+// usageSpan is a parsed window: the granularity is zero when absent.
+type usageSpan struct {
+	from  time.Time
+	until time.Time
+	gran  usage.Granularity
 }
 
 // NewUsageRead returns the controller. now is the clock of the default end of a period.
@@ -292,13 +301,6 @@ func (h *UsageRead) usageFailure(ctx context.Context, name string, err error) er
 	return httpFailure(http.StatusServiceUnavailable, "the usage store is not available")
 }
 
-// usageSpan is a parsed window: the granularity is zero when absent.
-type usageSpan struct {
-	from  time.Time
-	until time.Time
-	gran  usage.Granularity
-}
-
 // parse reads the period and the granularity of a window.
 func (h *UsageRead) parse(win *UsageWindow) (usageSpan, error) {
 	var span usageSpan
@@ -337,8 +339,6 @@ func (h *UsageRead) parse(win *UsageWindow) (usageSpan, error) {
 func instantLayouts() []string {
 	return []string{"2006-01-02T15:04:05.999999999", "2006-01-02T15:04", "2006-01-02"}
 }
-
-var errInstant = errors.New("not an RFC 3339 time")
 
 // parseInstant reads an RFC 3339 time; a time without a zone is UTC. The result is UTC.
 func parseInstant(text string) (time.Time, error) {

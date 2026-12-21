@@ -29,6 +29,28 @@ type loggingRefresher struct {
 	span chan trace.SpanContext
 }
 
+// requestValueKey keys a value that only the request context carries.
+type requestValueKey struct{}
+
+// serverValueKey keys a value that only the run context of the server carries.
+type serverValueKey struct{}
+
+// valuesRefresher reports the values and the state of the context a check runs on.
+type valuesRefresher struct {
+	seen chan checkContext
+}
+
+type checkContext struct {
+	fromRequest any
+	fromServer  any
+}
+
+// blockedRefresher holds a check until its context ends.
+type blockedRefresher struct {
+	entered chan struct{}
+	ended   chan error
+}
+
 func (r *loggingRefresher) Refresh(ctx context.Context) (service.RefreshOutcome, error) {
 	logctx.From(ctx).InfoContext(ctx, "checking")
 
@@ -102,22 +124,6 @@ func TestGate_CheckNow_RunsApartFromTheRequest(t *testing.T) {
 	assert.Equal(t, request.SpanContext().SpanID(), check.Links()[0].SpanContext.SpanID())
 }
 
-// requestValueKey keys a value that only the request context carries.
-type requestValueKey struct{}
-
-// serverValueKey keys a value that only the run context of the server carries.
-type serverValueKey struct{}
-
-// valuesRefresher reports the values and the state of the context a check runs on.
-type valuesRefresher struct {
-	seen chan checkContext
-}
-
-type checkContext struct {
-	fromRequest any
-	fromServer  any
-}
-
 func (r *valuesRefresher) Refresh(ctx context.Context) (service.RefreshOutcome, error) {
 	r.seen <- checkContext{
 		fromRequest: ctx.Value(requestValueKey{}),
@@ -161,12 +167,6 @@ func TestGate_CheckNow_SeesNothingOfTheRequest(t *testing.T) {
 	seen := <-refresher.seen
 	assert.Nil(t, seen.fromRequest, "no value of the request reaches the check")
 	assert.Equal(t, "server", seen.fromServer, "the check derives from the context of the server")
-}
-
-// blockedRefresher holds a check until its context ends.
-type blockedRefresher struct {
-	entered chan struct{}
-	ended   chan error
 }
 
 func (r *blockedRefresher) Refresh(ctx context.Context) (service.RefreshOutcome, error) {

@@ -18,6 +18,44 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
+// errorKey is the name of the attribute that carries the error of the request.
+const errorKey = "error"
+
+// StatusClientClosed is the status of a request that its client cancelled (the convention of the proxies): the client
+// is gone and reads nothing. The access log records it at the debug level, as it records a cancelled request that sent
+// no answer at all: nobody failed.
+const StatusClientClosed = 499
+
+// StatusNone is the status of a request that ended by a panic before it sent anything (the access log reports 0): the
+// client got no answer, so the line is a server error, not a success.
+const StatusNone = 0
+
+// fallbackRoute is the pattern of the route that answers every request no other route serves.
+const fallbackRoute = "/"
+
+// MaxFieldBytes is the longest value of a request that a log record carries. The caller of a request chooses the
+// path, the query, the host and the user agent, and the server reads up to 1 MiB of them, so a record must not hold
+// them whole: a caller without a key would write a line of that size per request.
+const MaxFieldBytes = 2048
+
+// Record is what the request logger logs about a request. It holds no framework type, so the logging is
+// the same whatever the router that fills it.
+type Record struct {
+	Err       error
+	RemoteIP  string
+	Host      string
+	Method    string
+	URI       string
+	UserAgent string
+	RequestID string
+	Latency   time.Duration
+	Size      int64
+	Status    int
+	// Unmatched is true for a request that no route serves (the fallback route answers it): its client error is
+	// logged at the debug level, like a refused key.
+	Unmatched bool
+}
+
 // From returns the logger of the code that serves a request: the logger the context carries ([logctx.With], as the
 // access log puts the one of its record), else the request logger of the logging middleware, which it builds the
 // first time it is asked for and keeps for the whole request, else [slog.Default]. Code of the relay that runs in the
@@ -45,9 +83,6 @@ func RecordError(ctx context.Context, err error) {
 		logging.AddAttrs(ctx, slog.Any(errorKey, err))
 	}
 }
-
-// errorKey is the name of the attribute that carries the error of the request.
-const errorKey = "error"
 
 // AccessLog writes the access log record of a request, the one [Log] defines, from what the accesslog
 // middleware of huma-middleware knows about it. It is the function given to accesslog.WithRecordFunc: the record is
@@ -86,33 +121,6 @@ func remoteIP(addr string) string {
 
 	return host
 }
-
-// Record is what the request logger logs about a request. It holds no framework type, so the logging is
-// the same whatever the router that fills it.
-type Record struct {
-	Err       error
-	RemoteIP  string
-	Host      string
-	Method    string
-	URI       string
-	UserAgent string
-	RequestID string
-	Latency   time.Duration
-	Size      int64
-	Status    int
-	// Unmatched is true for a request that no route serves (the fallback route answers it): its client error is
-	// logged at the debug level, like a refused key.
-	Unmatched bool
-}
-
-// StatusClientClosed is the status of a request that its client cancelled (the convention of the proxies): the client
-// is gone and reads nothing. The access log records it at the debug level, as it records a cancelled request that sent
-// no answer at all: nobody failed.
-const StatusClientClosed = 499
-
-// StatusNone is the status of a request that ended by a panic before it sent anything (the access log reports 0): the
-// client got no answer, so the line is a server error, not a success.
-const StatusNone = 0
 
 // requestLevel is the level of the line of a request with that status.
 func requestLevel(status int, unmatched bool) slog.Level {
@@ -175,9 +183,6 @@ func Log(ctx context.Context, r *Record) {
 	}
 }
 
-// fallbackRoute is the pattern of the route that answers every request no other route serves.
-const fallbackRoute = "/"
-
 // unmatched says if the route of a request, as the access log reports it, is the fallback route.
 func unmatched(route string) bool { return route == fallbackRoute }
 
@@ -207,11 +212,6 @@ func redactAPIKey(uri string) string {
 
 	return path + "?" + strings.Join(params, "&")
 }
-
-// MaxFieldBytes is the longest value of a request that a log record carries. The caller of a request chooses the
-// path, the query, the host and the user agent, and the server reads up to 1 MiB of them, so a record must not hold
-// them whole: a caller without a key would write a line of that size per request.
-const MaxFieldBytes = 2048
 
 // Bound returns the value as it is when it has at most [MaxFieldBytes] bytes (no allocation), else its first
 // [MaxFieldBytes] bytes, cut at a character boundary so that the text stays valid UTF-8, followed by a marker that

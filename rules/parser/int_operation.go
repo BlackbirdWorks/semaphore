@@ -1,6 +1,8 @@
 package parser
 
-import "slices"
+import (
+	"slices"
+)
 
 // IntOperation compares integer operands.
 type IntOperation struct {

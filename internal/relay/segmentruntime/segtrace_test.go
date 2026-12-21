@@ -25,6 +25,18 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
+// cutSource is a source whose version read stops the relay (calls stop) and fails: the failure is the cut.
+type cutSource struct {
+	*segmenttest.MemorySource
+
+	stop func()
+}
+
+// cutBinder binds the connection to a [cutSource].
+type cutBinder struct {
+	source *cutSource
+}
+
 // The refresh of a snapshot set is a root span of its own, apart from the requests that evaluate against the set; a
 // refresh that fails has the error status, and no span holds the name of a segment or a member.
 func TestRunVersions_BackgroundSpans(t *testing.T) {
@@ -174,24 +186,12 @@ func TestView_RefreshVersions_Failure(t *testing.T) {
 
 func attributeString(key, value string) attribute.KeyValue { return attribute.String(key, value) }
 
-// cutSource is a source whose version read stops the relay (calls stop) and fails: the failure is the cut.
-type cutSource struct {
-	*segmenttest.MemorySource
-
-	stop func()
-}
-
 func (c *cutSource) Version(context.Context, string) (string, error) {
 	if c.stop != nil {
 		c.stop()
 	}
 
 	return "", errStoreDown
-}
-
-// cutBinder binds the connection to a [cutSource].
-type cutBinder struct {
-	source *cutSource
 }
 
 func (b *cutBinder) Bind(

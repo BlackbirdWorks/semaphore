@@ -1,9 +1,8 @@
 package flagruntime
 
-import "github.com/blackbirdworks/semaphore/flagspec"
-
-// Outcome is the result of one reconcile round.
-type Outcome string
+import (
+	"github.com/blackbirdworks/semaphore/flagspec"
+)
 
 // The outcomes of a round.
 const (
@@ -35,6 +34,9 @@ const CodeSourceDegraded flagspec.Code = "source-degraded"
 // CodeDefinitionKept is the code of a [Problem] that says the flag set keeps its last valid definition because
 // its entry in the new document is invalid.
 const CodeDefinitionKept flagspec.Code = "definition-kept"
+
+// Outcome is the result of one reconcile round.
+type Outcome string
 
 // Reload is the result of one round. It never contains an API key.
 type Reload struct {

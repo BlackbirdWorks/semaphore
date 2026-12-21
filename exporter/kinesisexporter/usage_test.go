@@ -14,6 +14,9 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/usagefixture"
 )
 
+// wantDefault is the partition key that Kinesis gets when a record has no key of its own.
+const wantDefault = "default"
+
 func TestExporter_Export_Usage(t *testing.T) {
 	t.Parallel()
 
@@ -27,9 +30,6 @@ func TestExporter_Export_Usage(t *testing.T) {
 
 	assert.Equal(t, [][]string{{usagefixture.JSONFirst(), usagefixture.JSONSecond()}}, fake.dataOf())
 }
-
-// wantDefault is the partition key that Kinesis gets when a record has no key of its own.
-const wantDefault = "default"
 
 // A usage record has the key of its flag as partition key, the name of its flag set without a key, and "default" with
 // neither; a feature event keeps "default", as in GO Feature Flag. A key over the 256 characters that Kinesis takes is

@@ -28,6 +28,14 @@ type stepClock struct {
 	mu  sync.Mutex
 }
 
+// testRig is a resolver over the provider over the fake table.
+type testRig struct {
+	fake  *fakeClient
+	prov  *dynamosegment.Provider
+	res   *resolver.Resolver
+	clock *stepClock
+}
+
 func (c *stepClock) Now() time.Time {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -56,14 +64,6 @@ func (f *fakeClient) setMetaVersion(name string, version int) {
 		dynamoproto.AttrVersion:   num(version),
 		dynamoproto.AttrUpdatedAt: &types.AttributeValueMemberN{Value: strconv.Itoa(1_796_000_000_000 + version)},
 	})
-}
-
-// testRig is a resolver over the provider over the fake table.
-type testRig struct {
-	fake  *fakeClient
-	prov  *dynamosegment.Provider
-	res   *resolver.Resolver
-	clock *stepClock
 }
 
 func newRig(

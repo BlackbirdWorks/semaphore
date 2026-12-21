@@ -23,6 +23,8 @@ const (
 	dbPath = "connections.v.db"
 )
 
+const ioPath = "connections.v.timeouts.io"
+
 func TestSegmentConfigErrors(t *testing.T) {
 	t.Parallel()
 
@@ -289,8 +291,6 @@ func TestSegmentDefaults(t *testing.T) {
 	assert.False(t, *res.Default.NoBreaker)
 	assert.Equal(t, bootstrap.PipeliningAuto, cfg.Connections["v"].Valkey.Pipelining)
 }
-
-const ioPath = "connections.v.timeouts.io"
 
 func TestValkeyAtomic(t *testing.T) {
 	t.Parallel()

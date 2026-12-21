@@ -51,6 +51,44 @@ type gate struct {
 	openOnce sync.Once
 }
 
+// countedConn counts the reads that wait on the socket: one that waits after a call is the connection waiting for
+// its next request in the idle pool of the transport.
+type countedConn struct {
+	net.Conn
+
+	waiting *atomic.Int32
+}
+
+// holdingTransport gives the body of each request to a body that holds back the read after the last byte.
+type holdingTransport struct {
+	base *http.Transport
+	rig  *Rig
+}
+
+// holdingBody has the Read of the body of the SDK, and waits for the SDK to be done before it reads past the end.
+type holdingBody struct {
+	io.ReadCloser
+
+	gate  *gate
+	total int64
+	read  int64
+}
+
+// holdingWriterTo is a holdingBody that has WriteTo as the body of the SDK has it (only when its stream has it).
+type holdingWriterTo struct{ *holdingBody }
+
+// openGate is the step that opens the gate of the attempt when the HTTP client has returned and the SDK has closed
+// the request body (it does that right after the client returns, before it reads the response).
+type openGate struct{ rig *Rig }
+
+// Scenario sends one request with a body of BodySize bytes to a rig.
+type Scenario struct {
+	Call     func(ctx context.Context, cfg aws.Config, body []byte) error
+	Name     string
+	Protocol string
+	Response string
+}
+
 func newGate() *gate { return &gate{sent: make(chan struct{}), open: make(chan struct{})} }
 
 func (g *gate) bodySent() { g.sendOnce.Do(func() { close(g.sent) }) }
@@ -148,25 +186,11 @@ func passed(count int, err error) (int, error) {
 	return count, nil
 }
 
-// countedConn counts the reads that wait on the socket: one that waits after a call is the connection waiting for
-// its next request in the idle pool of the transport.
-type countedConn struct {
-	net.Conn
-
-	waiting *atomic.Int32
-}
-
 func (c *countedConn) Read(buf []byte) (int, error) {
 	c.waiting.Add(1)
 	defer c.waiting.Add(-1)
 
 	return passed(c.Conn.Read(buf))
-}
-
-// holdingTransport gives the body of each request to a body that holds back the read after the last byte.
-type holdingTransport struct {
-	base *http.Transport
-	rig  *Rig
 }
 
 func (h *holdingTransport) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -189,15 +213,6 @@ func (h *holdingTransport) RoundTrip(req *http.Request) (*http.Response, error) 
 	return resp, nil
 }
 
-// holdingBody has the Read of the body of the SDK, and waits for the SDK to be done before it reads past the end.
-type holdingBody struct {
-	io.ReadCloser
-
-	gate  *gate
-	total int64
-	read  int64
-}
-
 func (b *holdingBody) Read(buf []byte) (int, error) {
 	if b.read >= b.total {
 		<-b.gate.open
@@ -212,9 +227,6 @@ func (b *holdingBody) Read(buf []byte) (int, error) {
 
 	return passed(got, err)
 }
-
-// holdingWriterTo is a holdingBody that has WriteTo as the body of the SDK has it (only when its stream has it).
-type holdingWriterTo struct{ *holdingBody }
 
 func (b *holdingWriterTo) WriteTo(w io.Writer) (int64, error) {
 	<-b.gate.open
@@ -233,10 +245,6 @@ func (b *holdingWriterTo) WriteTo(w io.Writer) (int64, error) {
 	return written, nil
 }
 
-// openGate is the step that opens the gate of the attempt when the HTTP client has returned and the SDK has closed
-// the request body (it does that right after the client returns, before it reads the response).
-type openGate struct{ rig *Rig }
-
 func (openGate) ID() string { return "TestOpenGate" }
 
 func (o openGate) HandleDeserialize(
@@ -253,14 +261,6 @@ func (o openGate) HandleDeserialize(
 	}
 
 	return out, metadata, nil
-}
-
-// Scenario sends one request with a body of BodySize bytes to a rig.
-type Scenario struct {
-	Call     func(ctx context.Context, cfg aws.Config, body []byte) error
-	Name     string
-	Protocol string
-	Response string
 }
 
 // Scenarios are the four operations whose bodies the SDK sends as a stream: S3 PutObject, SQS SendMessageBatch,

@@ -34,6 +34,14 @@ type recorder struct {
 	mu       sync.Mutex
 }
 
+type document struct {
+	Name  string `json:"name"  yaml:"name"`
+	Count int    `json:"count" yaml:"count"`
+}
+
+// layout is a source tree for CheckUsage: file name to content.
+type layout map[string]string
+
 func (r *recorder) Errorf(format string, args ...any) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -62,11 +70,6 @@ func failures(t *testing.T, check func(tb testing.TB)) string {
 	defer rec.mu.Unlock()
 
 	return strings.Join(rec.failures, "\n")
-}
-
-type document struct {
-	Name  string `json:"name"  yaml:"name"`
-	Count int    `json:"count" yaml:"count"`
 }
 
 func TestRead(t *testing.T) {
@@ -260,9 +263,6 @@ func TestAssert_Environment(t *testing.T) {
 		})
 	}
 }
-
-// layout is a source tree for CheckUsage: file name to content.
-type layout map[string]string
 
 // at is the path of a fixture of the package p of a layout.
 func at(name string) string { return "p/" + fixture.Dir + "/" + name }

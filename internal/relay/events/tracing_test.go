@@ -51,6 +51,12 @@ const (
 	exporterTrace = "traced-exporter"
 )
 
+// foundSpans are the last flush span and the last SQS send span a sink ended; a field is nil when none ended.
+type foundSpans struct {
+	flush sdktrace.ReadOnlySpan
+	send  sdktrace.ReadOnlySpan
+}
+
 func tracedProviders(t *testing.T) (tracing.Providers, *tracetest.SpanRecorder) {
 	t.Helper()
 
@@ -188,12 +194,6 @@ func TestExporterFlushSpan(t *testing.T) {
 			assertNoSecretInSpans(t, sink, tracedSecret(), tracedKeyID)
 		})
 	}
-}
-
-// foundSpans are the last flush span and the last SQS send span a sink ended; a field is nil when none ended.
-type foundSpans struct {
-	flush sdktrace.ReadOnlySpan
-	send  sdktrace.ReadOnlySpan
 }
 
 func findSpans(sink *tracetest.SpanRecorder) foundSpans {

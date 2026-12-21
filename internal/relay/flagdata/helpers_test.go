@@ -25,6 +25,25 @@ const (
 	setNoName = "apiKeys: [key-a]\nflags:\n  - {key: flags/a.yaml}\n"
 )
 
+// recorder is the applier of a test: it keeps the content of every generation.
+type recorder struct {
+	contents []*flagruntime.Content
+	mu       sync.Mutex
+}
+
+// fakeClock is a clock a test moves, so nothing sleeps.
+type fakeClock struct{ now atomic.Int64 }
+
+// rig is a consumer on a recorder and a fake clock.
+type rig struct {
+	cons *flagdata.Consumer
+	rec  *recorder
+	clk  *fakeClock
+	// startFailed counts the calls of OnStartFailed, and startErr holds the last error it got.
+	startErr    atomic.Pointer[error]
+	startFailed atomic.Int32
+}
+
 func flagFile(value int) string {
 	return fmt.Sprintf("f:\n  variations: {v: %d}\n  defaultRule: {variation: v}\n", value)
 }
@@ -74,12 +93,6 @@ func pass(keys ...string) flagsource.Event {
 	return event
 }
 
-// recorder is the applier of a test: it keeps the content of every generation.
-type recorder struct {
-	contents []*flagruntime.Content
-	mu       sync.Mutex
-}
-
 func (r *recorder) Submit(content *flagruntime.Content) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -94,9 +107,6 @@ func (r *recorder) all() []*flagruntime.Content {
 	return append([]*flagruntime.Content(nil), r.contents...)
 }
 
-// fakeClock is a clock a test moves, so nothing sleeps.
-type fakeClock struct{ now atomic.Int64 }
-
 func newFakeClock() *fakeClock {
 	clk := &fakeClock{}
 	clk.now.Store(time.Date(2025, 6, 15, 12, 0, 0, 0, time.UTC).UnixNano())
@@ -107,16 +117,6 @@ func newFakeClock() *fakeClock {
 func (c *fakeClock) Now() time.Time { return time.Unix(0, c.now.Load()).UTC() }
 
 func (c *fakeClock) Advance(d time.Duration) { c.now.Add(int64(d)) }
-
-// rig is a consumer on a recorder and a fake clock.
-type rig struct {
-	cons *flagdata.Consumer
-	rec  *recorder
-	clk  *fakeClock
-	// startFailed counts the calls of OnStartFailed, and startErr holds the last error it got.
-	startErr    atomic.Pointer[error]
-	startFailed atomic.Int32
-}
 
 func newRig(t *testing.T) *rig {
 	t.Helper()

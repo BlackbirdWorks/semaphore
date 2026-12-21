@@ -14,6 +14,13 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/metric"
 )
 
+const (
+	help = "S3 requests by connection, operation (get, list, head, put, delete, other) and result (ok, " +
+		"not_modified, not_found, throttled, client_error, redirect, server_error, error); " +
+		"one count per attempt of the SDK."
+	connControl = "control"
+)
+
 func TestS3Requests_Observe(t *testing.T) {
 	t.Parallel()
 
@@ -109,10 +116,3 @@ func TestNewMetrics_DoesNotExposeS3Requests(t *testing.T) {
 		assert.NotEqual(t, "semaphore_s3_requests_total", family.GetName())
 	}
 }
-
-const (
-	help = "S3 requests by connection, operation (get, list, head, put, delete, other) and result (ok, " +
-		"not_modified, not_found, throttled, client_error, redirect, server_error, error); " +
-		"one count per attempt of the SDK."
-	connControl = "control"
-)

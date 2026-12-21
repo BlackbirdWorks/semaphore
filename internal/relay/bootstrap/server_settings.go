@@ -18,28 +18,6 @@ const (
 	pathStreamDelay = "server.ofrepEventStream.inactivityDelaySec"
 )
 
-// Ops holds the settings of the ops listener (the listener with the role ops).
-type Ops struct {
-	// Pprof serves the Go profiler on the ops listener, never on the api listener.
-	Pprof Pprof `json:"pprof,omitzero" yaml:"pprof,omitempty"`
-}
-
-// Pprof is the profiler endpoint, under /debug/pprof/ of the ops listener.
-type Pprof struct {
-	// Enabled needs a listener with the role ops. Default false.
-	Enabled bool `json:"enabled,omitzero" jsonschema:"default=false" validate:"-" yaml:"enabled,omitempty"`
-}
-
-// OFREPEventStream makes the OFREP bulk evaluation advertise the endpoint of the flag changes (OpenFeature ADR-0008),
-// so that a provider subscribes instead of polling. It is on when BaseURL is set.
-type OFREPEventStream struct {
-	// BaseURL is the public base URL clients use to reach the relay, for example https://flags.example.com: an
-	// absolute http or https URL without credentials, query or fragment. Empty means off.
-	BaseURL string `json:"baseUrl,omitempty" validate:"-" yaml:"baseUrl,omitempty"`
-	// InactivityDelaySec is the delay in seconds after which a client takes the stream as inactive; 0 omits it.
-	InactivityDelaySec int `json:"inactivityDelaySec,omitzero" jsonschema:"minimum=0" validate:"-" yaml:"inactivityDelaySec,omitempty"` //nolint:lll // struct tags can not be wrapped
-}
-
 // The defaults of the change streams.
 const (
 	// DefaultMaxStreams is the cap of open change streams of a replica.
@@ -64,6 +42,28 @@ const (
 	// pathConfigSyncMin is the path of the shortest time between two checks that clients start.
 	pathConfigSyncMin = "server.configSync.minInterval"
 )
+
+// Ops holds the settings of the ops listener (the listener with the role ops).
+type Ops struct {
+	// Pprof serves the Go profiler on the ops listener, never on the api listener.
+	Pprof Pprof `json:"pprof,omitzero" yaml:"pprof,omitempty"`
+}
+
+// Pprof is the profiler endpoint, under /debug/pprof/ of the ops listener.
+type Pprof struct {
+	// Enabled needs a listener with the role ops. Default false.
+	Enabled bool `json:"enabled,omitzero" jsonschema:"default=false" validate:"-" yaml:"enabled,omitempty"`
+}
+
+// OFREPEventStream makes the OFREP bulk evaluation advertise the endpoint of the flag changes (OpenFeature ADR-0008),
+// so that a provider subscribes instead of polling. It is on when BaseURL is set.
+type OFREPEventStream struct {
+	// BaseURL is the public base URL clients use to reach the relay, for example https://flags.example.com: an
+	// absolute http or https URL without credentials, query or fragment. Empty means off.
+	BaseURL string `json:"baseUrl,omitempty" validate:"-" yaml:"baseUrl,omitempty"`
+	// InactivityDelaySec is the delay in seconds after which a client takes the stream as inactive; 0 omits it.
+	InactivityDelaySec int `json:"inactivityDelaySec,omitzero" jsonschema:"minimum=0" validate:"-" yaml:"inactivityDelaySec,omitempty"` //nolint:lll // struct tags can not be wrapped
+}
 
 // ValidateFlags are the limits of the body of POST /admin/v1/flags/validate, by format.
 type ValidateFlags struct {
@@ -118,6 +118,7 @@ func (v *validator) serverSettings() {
 	v.collector(&server.Collector)
 	v.configSync()
 	v.evaluation(&server.Evaluation)
+	v.inProcessEvaluation(&server.InProcessEvaluation)
 }
 
 // configSync checks the interval of the checks that clients start: not shorter than a second, not longer than the wait

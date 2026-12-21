@@ -14,7 +14,7 @@ curl -s http://localhost:1031/readyz
 | Endpoint | 200 | 503 |
 | --- | --- | --- |
 | `/livez` | `{"live": true}` while the process serves. Never depends on the bucket | `{"live": false, "reason": "waiting-for-connections"}` only while a `startup: wait` connection has not passed its check |
-| `/readyz` | `{"ready": true, "state": "empty"}` (or `serving`, `degraded`) | `{"ready": false, "reason": "starting"}` (or `waiting-for-flag-sets`, `flag-source-unread`, `waiting-for-segment-stores`, `waiting-for-connections`, `shutting-down`) |
+| `/readyz` | `{"ready": true, "state": "empty"}` (or `serving`, `degraded`) | `{"ready": false, "reason": "starting"}` (or `waiting-for-flag-sets`, `flag-source-unread`, `waiting-for-segment-stores`, `waiting-for-snapshot-segments`, `waiting-for-connections`, `shutting-down`) |
 | `/startupz` | `{"ready": true}` once the first bootstrap round has ended and no `startup: wait` connection is awaited | `{"ready": false, "reason": "starting"}` (or `waiting-for-connections` while a `startup: wait` connection is awaited) |
 | `/health` | `{"initialized": true}`, always | never |
 | `/info` | The status of the relay, with a `config` section | never |
@@ -51,6 +51,7 @@ curl -s http://localhost:1031/readyz
   at most `timeouts.connect` of the connection (5 seconds when unset), and never beyond `startTimeout`. A store that is down counts as an outcome: it
   does not keep the relay out of rotation, and its segments answer by their failure policy. Set
   `segments.waitForStores: false` in the [bootstrap file](../relay-proxy/bootstrap-config.md#segments) to skip the wait.
+- With `server.inProcessEvaluation` on, `/readyz` also waits for the snapshot segments that the flags of the served flag sets need inlined: the relay is ready once each has completed its first pull and the flag sets are built with its members, so the first configuration answer after ready already carries them. The wait ends at `startTimeout`, and does not apply to a segment whose store failed its first dial or whose flags are refused for another reason (a public flag set, a lookup segment). A connection with `startup: wait` fails the start at `startTimeout` as before, and one with `startup: skip` (the default) does not hold the relay. A flag set that is loaded later and uses a snapshot segment that is not loaded yet does not make a ready relay unready: readiness is about the start. The reason is `waiting-for-snapshot-segments`.
 - `startup: skip` (the default, accepted on every connection type) does not wait: the start-up check only logs its line.
 - A valkey or redis connection with `startup: wait` holds `/livez` and `/startupz` at 503 `waiting-for-connections` until its start-up check passed.
 - `/readyz` gives the same reason once every flag source has been read. Before that it can name `starting`, `waiting-for-flag-sets` or `flag-source-unread`.

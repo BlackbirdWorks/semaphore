@@ -28,10 +28,77 @@ const (
 	oddFlagYAML = "\"odd<&>flag\":\n  variations: {on: true}\n  defaultRule: {variation: on}\n"
 )
 
+const (
+	plainBody    = `{"context":{"targetingKey":"u"}}`
+	otherKey     = "other-key"
+	otherSetName = "other"
+)
+
+// timeFlagsYAML adds to the flags of the equivalence tests the flags that a pre-evaluation tag must not cover: an
+// experimentation, a progressive rollout of the default rule and of a rule, and a segment that no source defines.
+const timeFlagsYAML = flagsYAML + `
+experiment-flag:
+  variations: {on: true, off: false}
+  defaultRule: {name: default, variation: on}
+  experimentation:
+    start: 2025-06-10T00:00:00Z
+    end: 2025-06-20T00:00:00Z
+ramp-default-flag:
+  variations: {on: true, off: false}
+  defaultRule:
+    name: ramp
+    progressiveRollout:
+      initial: {variation: off, percentage: 0, date: 2025-06-01T00:00:00Z}
+      end: {variation: on, percentage: 100, date: 2025-07-01T00:00:00Z}
+ramp-rule-flag:
+  variations: {on: true, off: false}
+  targeting:
+    - name: ramp
+      query: 'tier eq "vip"'
+      progressiveRollout:
+        initial: {variation: off, percentage: 0, date: 2025-06-01T00:00:00Z}
+        end: {variation: on, percentage: 100, date: 2025-07-01T00:00:00Z}
+  defaultRule: {name: default, variation: off}
+ghost-segment-flag:
+  variations: {on: true, off: false}
+  targeting:
+    - {name: ghost, query: 'targetingKey in segment("ghost")', variation: on}
+  defaultRule: {name: default, variation: off}
+`
+
+// stringFlagYAML is the string-flag of flagsYAML, and scheduledStringFlagYAML the same flag with a rollout that is not
+// due yet: the answer stays the same, and the flag is no longer pre-taggable.
+const (
+	stringFlagYAML = "string-flag:\n  variations: {a: alpha, b: beta}\n" +
+		"  defaultRule: {name: default, variation: a}\n"
+	scheduledStep = "  scheduledRollout:\n    - date: 2030-01-01T00:00:00Z\n" +
+		"      defaultRule: {name: default, variation: b}\n"
+	addedFlagYAML = "added-flag:\n  variations: {on: true}\n  defaultRule: {variation: on}\n"
+)
+
+const (
+	changeOpenObject = "flags-open"
+	changeOpenSet    = "public-set"
+	changeTenantFlag = "string-flag"
+	changeOpenYAML   = `
+open-a:
+  variations: {on: true, off: false}
+  defaultRule: {name: default, variation: on}
+open-b:
+  variations: {x: 1, y: 2}
+  defaultRule: {name: default, variation: x}
+`
+)
+
 type conditional struct {
 	tag    string
 	body   string
 	status int
+}
+
+type changeAnswer struct {
+	Flags map[string]uint32 `json:"flags"`
+	Hash  uint32            `json:"hash"`
 }
 
 // conditionalGet sends the request with the tag (none when empty) and returns what the relay answered.
@@ -346,54 +413,6 @@ func TestE2E_FlagConfigurationTagsOfLists(t *testing.T) {
 	assert.Equal(t, http.StatusNotModified, several.status, "a list of tags that holds it")
 }
 
-const (
-	plainBody    = `{"context":{"targetingKey":"u"}}`
-	otherKey     = "other-key"
-	otherSetName = "other"
-)
-
-// timeFlagsYAML adds to the flags of the equivalence tests the flags that a pre-evaluation tag must not cover: an
-// experimentation, a progressive rollout of the default rule and of a rule, and a segment that no source defines.
-const timeFlagsYAML = flagsYAML + `
-experiment-flag:
-  variations: {on: true, off: false}
-  defaultRule: {name: default, variation: on}
-  experimentation:
-    start: 2025-06-10T00:00:00Z
-    end: 2025-06-20T00:00:00Z
-ramp-default-flag:
-  variations: {on: true, off: false}
-  defaultRule:
-    name: ramp
-    progressiveRollout:
-      initial: {variation: off, percentage: 0, date: 2025-06-01T00:00:00Z}
-      end: {variation: on, percentage: 100, date: 2025-07-01T00:00:00Z}
-ramp-rule-flag:
-  variations: {on: true, off: false}
-  targeting:
-    - name: ramp
-      query: 'tier eq "vip"'
-      progressiveRollout:
-        initial: {variation: off, percentage: 0, date: 2025-06-01T00:00:00Z}
-        end: {variation: on, percentage: 100, date: 2025-07-01T00:00:00Z}
-  defaultRule: {name: default, variation: off}
-ghost-segment-flag:
-  variations: {on: true, off: false}
-  targeting:
-    - {name: ghost, query: 'targetingKey in segment("ghost")', variation: on}
-  defaultRule: {name: default, variation: off}
-`
-
-// stringFlagYAML is the string-flag of flagsYAML, and scheduledStringFlagYAML the same flag with a rollout that is not
-// due yet: the answer stays the same, and the flag is no longer pre-taggable.
-const (
-	stringFlagYAML = "string-flag:\n  variations: {a: alpha, b: beta}\n" +
-		"  defaultRule: {name: default, variation: a}\n"
-	scheduledStep = "  scheduledRollout:\n    - date: 2030-01-01T00:00:00Z\n" +
-		"      defaultRule: {name: default, variation: b}\n"
-	addedFlagYAML = "added-flag:\n  variations: {on: true}\n  defaultRule: {variation: on}\n"
-)
-
 func bulkList(keys ...string) string {
 	return `{"context":{"targetingKey":"u","tier":"vip","semaphore":{"flagList":["` + strings.Join(
 		keys,
@@ -675,25 +694,6 @@ func TestBulkEvaluate_EveryFlagAfterAReload(t *testing.T) {
 	status, _, _ = bulkPost(t, rig, tenantKey, plainBody, tag)
 	assert.Equal(t, http.StatusNotModified, status)
 	assert.InDelta(t, evaluated+1, bulkCount(t, rig), 0, "and remembered")
-}
-
-const (
-	changeOpenObject = "flags-open"
-	changeOpenSet    = "public-set"
-	changeTenantFlag = "string-flag"
-	changeOpenYAML   = `
-open-a:
-  variations: {on: true, off: false}
-  defaultRule: {name: default, variation: on}
-open-b:
-  variations: {x: 1, y: 2}
-  defaultRule: {name: default, variation: x}
-`
-)
-
-type changeAnswer struct {
-	Flags map[string]uint32 `json:"flags"`
-	Hash  uint32            `json:"hash"`
 }
 
 func getChange(t *testing.T, url string, headers http.Header) changeAnswer {

@@ -18,6 +18,11 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
+// redactingEvent embeds a feature event and redacts the user key in its own CSV formatting.
+type redactingEvent struct {
+	*exporter.FeatureEvent
+}
+
 func TestLog_Export(t *testing.T) {
 	t.Parallel()
 
@@ -159,11 +164,6 @@ func TestLog_IsBulk(t *testing.T) {
 
 	exp := logsexporter.Exporter{}
 	assert.False(t, exp.IsBulk(), "File exporter is not a bulk exporter")
-}
-
-// redactingEvent embeds a feature event and redacts the user key in its own CSV formatting.
-type redactingEvent struct {
-	*exporter.FeatureEvent
 }
 
 func (redactingEvent) FormatInCSV(*template.Template) ([]byte, error) {

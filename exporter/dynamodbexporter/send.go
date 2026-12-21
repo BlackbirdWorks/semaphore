@@ -7,9 +7,6 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
-// state is what the exporter makes of the answer to one item.
-type state int
-
 const (
 	// stateRetry is a failure that may pass: throttling, a network error, a deadline, an answer that is not known to be
 	// final. The zero value, so that an item with no answer is sent again.
@@ -23,6 +20,9 @@ const (
 	// stateMissing is the answer that the table does not exist.
 	stateMissing
 )
+
+// state is what the exporter makes of the answer to one item.
+type state int
 
 // outcome is the settled answer to one item; class is the reduced error of a retry, code the error code of a refusal.
 type outcome struct {

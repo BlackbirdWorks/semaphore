@@ -28,6 +28,10 @@ const (
 	updateRelease  = "REMOVE #o, #e"
 )
 
+// condBare is the condition of the delete of a metadata item that holds nothing: no owner (a new owner has not taken
+// the lock since it was released), no version and no pending mark.
+const condBare = "attribute_not_exists(#o) AND attribute_not_exists(#v) AND attribute_not_exists(#p)"
+
 func lockNames() map[string]string {
 	return map[string]string{"#o": dynamoproto.AttrLockOwner, "#e": dynamoproto.AttrLockExp}
 }
@@ -82,10 +86,6 @@ func (s *Store) Renew(ctx context.Context, ref *store.Ref, token string, ttl tim
 
 	return nil
 }
-
-// condBare is the condition of the delete of a metadata item that holds nothing: no owner (a new owner has not taken
-// the lock since it was released), no version and no pending mark.
-const condBare = "attribute_not_exists(#o) AND attribute_not_exists(#v) AND attribute_not_exists(#p)"
 
 // Unlock releases the lock if, and only if, it holds the token. The lock lives in the metadata item, which a first Lock
 // creates; when the release leaves an item with nothing but its keys (a call that was refused or changed nothing on

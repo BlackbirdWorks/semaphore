@@ -22,8 +22,22 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
+const (
+	keyedSet  = "keyed"
+	pubOneSet = "pub-one"
+)
+
 // errRemoteDown is the cause of a failing notifier.
 var errRemoteDown = errors.New("remote down")
+
+// gatedNotifier records the keys of the diffs it gets, after an optional gate.
+type gatedNotifier struct {
+	gate    chan struct{}
+	entered chan struct{}
+	got     chan struct{}
+	log     *orderLog
+	label   string
+}
 
 func ndef(name, identity string, n notifier.Notifier) events.NotifierDef {
 	return events.NewNotifierDef(name, kindWebhook, identity, n)
@@ -900,11 +914,6 @@ func TestNotifications_WaitDrains(t *testing.T) {
 	}
 }
 
-const (
-	keyedSet  = "keyed"
-	pubOneSet = "pub-one"
-)
-
 // The public flag set is a view for the streams: the notifiers get a change once, under the flag set that owns the
 // flag, and get nothing for the public view (neither the same edit again, nor a deletion because a flag set became
 // private). The broadcast hook gets all of them.
@@ -957,15 +966,6 @@ func TestNotifications_PublicViewIsForTheStreamsOnly(t *testing.T) {
 	assert.Equal(t, map[string][]int{pubOneSet: {1}, keyedSet: {3}},
 		seqs(t, recorded.received(), map[string]string{"1": pubOneSet, "2": flagruntime.PublicName, "3": keyedSet}),
 		"the notifier got each change of a real flag set once, and nothing of the public view")
-}
-
-// gatedNotifier records the keys of the diffs it gets, after an optional gate.
-type gatedNotifier struct {
-	gate    chan struct{}
-	entered chan struct{}
-	got     chan struct{}
-	log     *orderLog
-	label   string
 }
 
 func (g *gatedNotifier) Notify(_ context.Context, diff notifier.DiffCache) error {

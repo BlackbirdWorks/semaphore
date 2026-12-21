@@ -24,6 +24,11 @@ const lineBreakID = "a\nb"
 
 const memberPrefix = "semaphore:segment:members:"
 
+// opLock is the operation of the lock in the fake store.
+const opLock = "LOCK"
+
+var errApply = errors.New("apply failed")
+
 func TestStat(t *testing.T) {
 	t.Parallel()
 
@@ -582,9 +587,6 @@ func TestStat_showsTheImportLock(t *testing.T) {
 	}
 }
 
-// opLock is the operation of the lock in the fake store.
-const opLock = "LOCK"
-
 // TestImport_retryPauses checks the whole sequence of pauses of each step that is tried three times when its reply may
 // be lost (the lock, a staged batch, the bump of the version): 100 ms, then 200 ms, and none after the last try.
 func TestImport_retryPauses(t *testing.T) {
@@ -632,8 +634,6 @@ func TestImport_retryPauses(t *testing.T) {
 		})
 	}
 }
-
-var errApply = errors.New("apply failed")
 
 // TestSyncRound_apply: a round with an Apply takes the place of the import for a changed source, and its report and
 // error are the round's.

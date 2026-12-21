@@ -16,6 +16,40 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/snapshot"
 )
 
+// The names of the cases of [RunSnapshotSource].
+const (
+	CaseSnapEmptyVsMissing  = "empty-is-a-set-and-missing-is-unknown"
+	CaseSnapStreamsMembers  = "members-are-streamed-exactly"
+	CaseSnapVersionMoves    = "version-is-stable-and-moves-with-a-write"
+	CaseSnapCtxEnded        = "an-ended-context-fails-both-calls"
+	CaseSnapNoRepull        = "an-unchanged-version-is-not-pulled-again"
+	CaseSnapLastKnownGood   = "a-failed-pull-keeps-the-last-known-good"
+	CaseSnapVersionFails    = "a-failed-version-keeps-the-last-known-good"
+	CaseSnapCancelMidStream = "a-cancel-during-the-stream-keeps-the-last-known-good"
+	CaseSnapMemoryGuard     = "the-memory-guard-refuses-and-keeps-the-last-known-good"
+	CaseSnapGone            = "a-segment-gone-from-the-store-is-unknown-not-last-known-good"
+	CaseSnapNeverLoaded     = "a-holder-that-never-loaded-answers-unknown"
+	CaseSnapLargePulled     = "a-large-set-is-pulled-whole"
+)
+
+const (
+	snapLarge     = 200_000
+	snapMid       = 5_000
+	snapSmall     = 10
+	snapStream    = 300
+	snapMedium    = 50
+	snapOver      = snapSmall + 1
+	snapByteLimit = 20
+	snapPulls     = 3
+	snapTwoPulls  = 2
+	snapListed    = 20
+)
+
+var (
+	errStreamBroke = errors.New("the stream broke")
+	errStoreDown   = errors.New("store down")
+)
+
 // Seed creates or replaces the members of a segment in the store behind a source, and must change the version that
 // the source reports for it. It is how the suites write to a store.
 type Seed func(name string, ids []string) error
@@ -46,52 +80,8 @@ type SnapshotFixture struct {
 	MaxMembers int
 }
 
-func (f SnapshotFixture) options(opts snapshot.Options) snapshot.Options {
-	opts.Missing = f.Missing
-
-	return opts
-}
-
-// SnapshotSegments returns the names of the segments that the suite uses, for a factory whose store must be told its
-// segments before it starts.
-func SnapshotSegments() []string { return []string{"alpha", "beta", "empty", "ghost"} }
-
 // SnapshotFactory builds a fixture of an empty store for a case.
 type SnapshotFactory func() (SnapshotFixture, error)
-
-// The names of the cases of [RunSnapshotSource].
-const (
-	CaseSnapEmptyVsMissing  = "empty-is-a-set-and-missing-is-unknown"
-	CaseSnapStreamsMembers  = "members-are-streamed-exactly"
-	CaseSnapVersionMoves    = "version-is-stable-and-moves-with-a-write"
-	CaseSnapCtxEnded        = "an-ended-context-fails-both-calls"
-	CaseSnapNoRepull        = "an-unchanged-version-is-not-pulled-again"
-	CaseSnapLastKnownGood   = "a-failed-pull-keeps-the-last-known-good"
-	CaseSnapVersionFails    = "a-failed-version-keeps-the-last-known-good"
-	CaseSnapCancelMidStream = "a-cancel-during-the-stream-keeps-the-last-known-good"
-	CaseSnapMemoryGuard     = "the-memory-guard-refuses-and-keeps-the-last-known-good"
-	CaseSnapGone            = "a-segment-gone-from-the-store-is-unknown-not-last-known-good"
-	CaseSnapNeverLoaded     = "a-holder-that-never-loaded-answers-unknown"
-	CaseSnapLargePulled     = "a-large-set-is-pulled-whole"
-)
-
-var (
-	errStreamBroke = errors.New("the stream broke")
-	errStoreDown   = errors.New("store down")
-)
-
-const (
-	snapLarge     = 200_000
-	snapMid       = 5_000
-	snapSmall     = 10
-	snapStream    = 300
-	snapMedium    = 50
-	snapOver      = snapSmall + 1
-	snapByteLimit = 20
-	snapPulls     = 3
-	snapTwoPulls  = 2
-	snapListed    = 20
-)
 
 // probe wraps a source: it counts the calls, can fail the stream after n members and calls a hook inside it.
 type probe struct {
@@ -104,6 +94,27 @@ type probe struct {
 	versions  int
 	pulls     int
 }
+
+// caseT is what a case needs of a test: assertions and Helper. A [*testing.T] and the reporter of Check satisfy it.
+type caseT interface {
+	require.TestingT
+	Helper()
+}
+
+type snapshotCase struct {
+	run  func(caseT, SnapshotFixture)
+	name string
+}
+
+func (f SnapshotFixture) options(opts snapshot.Options) snapshot.Options {
+	opts.Missing = f.Missing
+
+	return opts
+}
+
+// SnapshotSegments returns the names of the segments that the suite uses, for a factory whose store must be told its
+// segments before it starts.
+func SnapshotSegments() []string { return []string{"alpha", "beta", "empty", "ghost"} }
 
 func (p *probe) Version(ctx context.Context, name string) (string, error) {
 	p.mu.Lock()
@@ -231,17 +242,6 @@ func CheckSnapshotSource(factory SnapshotFactory) map[string][]string {
 	}
 
 	return failed
-}
-
-// caseT is what a case needs of a test: assertions and Helper. A [*testing.T] and the reporter of Check satisfy it.
-type caseT interface {
-	require.TestingT
-	Helper()
-}
-
-type snapshotCase struct {
-	run  func(caseT, SnapshotFixture)
-	name string
 }
 
 func snapshotCases() []snapshotCase {

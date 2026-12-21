@@ -92,6 +92,13 @@ type Loader struct {
 	opts   Options
 }
 
+// lastResult is what the last successful Load returned, and the files it was made from.
+type lastResult struct {
+	content []byte
+	format  string
+	keys    []string
+}
+
 // New creates a Loader reading the files from store.
 func New(store Store, opts *Options) *Loader {
 	return &Loader{
@@ -213,13 +220,6 @@ func (l *Loader) Load(ctx context.Context) ([]byte, error) {
 	l.last = lastResult{content: slices.Clone(content), format: format, keys: keys}
 
 	return content, nil
-}
-
-// lastResult is what the last successful Load returned, and the files it was made from.
-type lastResult struct {
-	content []byte
-	format  string
-	keys    []string
 }
 
 // from returns " from <Provider>" for the error messages, or "" if there is no provider.

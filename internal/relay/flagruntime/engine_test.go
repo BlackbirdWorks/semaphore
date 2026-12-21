@@ -22,6 +22,32 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
+// bootstrapBase is the configuration the process started with in the pendingRestart tests.
+// socketLine is the unix socket line of bootstrapBase.
+const socketLine = "unixSocketPath: /run/a.sock"
+
+const bootstrapBase = `
+version: 2
+auth:
+  adminKeys: [admin-1]
+server:
+  unixSocketPath: /run/a.sock
+  listeners:
+    - {name: api, address: ":8080"}
+connections:
+  main: {type: s3, bucket: b}
+  cache: {type: valkey, addresses: ["h:1"], client: {maxFlushDelay: 20us}}
+  web: {type: http, url: "https://flags.example.com", client: {maxIdleConns: 4}}
+  db: {type: postgresql, uri: {fromEnv: PG_URI}, client: {maxConns: 4}}
+flagSets:
+  sources: [{connection: main}]
+  pollInterval: 30s
+cacheDir: /var/a
+`
+
+// valueNeverLogged stands for a value of a setting that needs a restart (a path, a connection string).
+const valueNeverLogged = "value-that-must-stay-out-of-the-log"
+
 // errRefused is what the veto hook of the tests returns.
 var errRefused = errors.New("refused by the hook")
 
@@ -378,29 +404,6 @@ func TestEngineContentAndBootstrapInOneRound(t *testing.T) {
 	assert.False(t, isAdmin(current, "other"))
 	assert.Len(t, current.FlagSets, 1)
 }
-
-// bootstrapBase is the configuration the process started with in the pendingRestart tests.
-// socketLine is the unix socket line of bootstrapBase.
-const socketLine = "unixSocketPath: /run/a.sock"
-
-const bootstrapBase = `
-version: 2
-auth:
-  adminKeys: [admin-1]
-server:
-  unixSocketPath: /run/a.sock
-  listeners:
-    - {name: api, address: ":8080"}
-connections:
-  main: {type: s3, bucket: b}
-  cache: {type: valkey, addresses: ["h:1"], client: {maxFlushDelay: 20us}}
-  web: {type: http, url: "https://flags.example.com", client: {maxIdleConns: 4}}
-  db: {type: postgresql, uri: {fromEnv: PG_URI}, client: {maxConns: 4}}
-flagSets:
-  sources: [{connection: main}]
-  pollInterval: 30s
-cacheDir: /var/a
-`
 
 func TestEngineBootstrapAdminKeysAreLiveAndOthersPendRestart(t *testing.T) {
 	t.Parallel()
@@ -1299,9 +1302,6 @@ func TestWithdrawnSetsEmitARemovedEventAndFreeTheirKeys(t *testing.T) {
 	require.True(t, routed)
 	assert.Equal(t, "c", owner.Name, "the freed key goes to the new flag set")
 }
-
-// valueNeverLogged stands for a value of a setting that needs a restart (a path, a connection string).
-const valueNeverLogged = "value-that-must-stay-out-of-the-log"
 
 // A change that needs a restart is logged once, by name, at warn level; the same change in the next reload, and a
 // change of the admin keys alone, say nothing more.

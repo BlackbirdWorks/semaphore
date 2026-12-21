@@ -31,6 +31,12 @@ type tracedQueue struct {
 	tracer trace.Tracer
 }
 
+// syncBuffer is a buffer that the logger of the accelerator and the test share.
+type syncBuffer struct {
+	buf bytes.Buffer
+	mu  sync.Mutex
+}
+
 func (q *tracedQueue) Receive(ctx context.Context) ([]eventaccel.Message, error) {
 	_, span := q.tracer.Start(ctx, "queue.receive", trace.WithSpanKind(trace.SpanKindClient))
 	defer span.End()
@@ -261,12 +267,6 @@ func assertLineOfTurn(t *testing.T, logs string, turn sdktrace.ReadOnlySpan) {
 	}
 
 	assert.Fail(t, "no line has the component and the IDs of the turn", logs)
-}
-
-// syncBuffer is a buffer that the logger of the accelerator and the test share.
-type syncBuffer struct {
-	buf bytes.Buffer
-	mu  sync.Mutex
 }
 
 func (b *syncBuffer) Write(p []byte) (int, error) {

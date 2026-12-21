@@ -16,6 +16,16 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/childtest"
 )
 
+// childEnv marks the process that runs the body of [Isolated].
+const childEnv = "SEMAPHORE_CLOCKTEST_CHILD"
+
+// Control drives the two readings of the clock apart, for [Isolated]: a step of the system clock moves the dates and
+// leaves the elapsed time alone, as NTP or a resumed virtual machine does.
+type Control struct {
+	wall    atomic.Int64
+	elapsed atomic.Int64
+}
+
 // Instant is the fixed instant that Freeze pins the clock to.
 func Instant() time.Time {
 	return time.Date(2025, 6, 15, 12, 0, 0, 0, time.UTC)
@@ -47,21 +57,11 @@ func FreezeStepping(step time.Duration) {
 	clock.Pin(next, next)
 }
 
-// Control drives the two readings of the clock apart, for [Isolated]: a step of the system clock moves the dates and
-// leaves the elapsed time alone, as NTP or a resumed virtual machine does.
-type Control struct {
-	wall    atomic.Int64
-	elapsed atomic.Int64
-}
-
 // StepWall moves the dates of the clock by d, which may be negative: the system clock was set.
 func (c *Control) StepWall(d time.Duration) { c.wall.Add(int64(d)) }
 
 // StepElapsed moves the elapsed time by d: time passed.
 func (c *Control) StepElapsed(d time.Duration) { c.elapsed.Add(int64(d)) }
-
-// childEnv marks the process that runs the body of [Isolated].
-const childEnv = "SEMAPHORE_CLOCKTEST_CHILD"
 
 // Isolated runs body in a new process of the test binary, in which only this test runs, with a clock that body
 // drives: the two readings start at [Instant] and move only by [Control.StepWall] and [Control.StepElapsed]. The test

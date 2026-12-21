@@ -44,6 +44,17 @@ const (
 	canaryKey = "AKIA-CANARY-ACCESS-KEY"
 )
 
+// fixture is a relay in a bubble on a directory of two published flag sets, with its webhook in memory.
+type fixture struct {
+	*rig
+
+	deps *relaycore.Deps
+	pub  *publication
+	hook *memhttp.Net
+	opts bootstrap.LoadOptions
+	dir  string
+}
+
 func twoSets(t *testing.T, put func(string, []byte)) *publication {
 	t.Helper()
 
@@ -55,17 +66,6 @@ func twoSets(t *testing.T, put func(string, []byte)) *publication {
 			{Name: flagSetTwo, Sources: []string{objB}, APIKeys: []string{"key-two"}},
 		},
 	}
-}
-
-// fixture is a relay in a bubble on a directory of two published flag sets, with its webhook in memory.
-type fixture struct {
-	*rig
-
-	deps *relaycore.Deps
-	pub  *publication
-	hook *memhttp.Net
-	opts bootstrap.LoadOptions
-	dir  string
 }
 
 func newFixture(t *testing.T) *fixture {

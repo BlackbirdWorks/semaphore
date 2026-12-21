@@ -28,6 +28,8 @@ const (
 	dynamoSecretEnv = "DYNAMO_SECRET_KEY"
 )
 
+const plainDynamo = "flags:\n  sources:\n    - {connection: " + connName + ", key: " + dynamoFlagKey + "}\n"
+
 // dynamoRemote is the flag store of a relay on the single table of the fake DynamoDB service: the plain form of the
 // bootstrap file (flags.sources) names the file, and a flag file that the test puts (the YAML of the shared rig) is
 // written as one item for each flag, with a growing update time. A flag that the new file lacks gets a tombstone.
@@ -147,8 +149,6 @@ func typed(value any) map[string]any {
 
 	return map[string]any{"NULL": true}
 }
-
-const plainDynamo = "flags:\n  sources:\n    - {connection: " + connName + ", key: " + dynamoFlagKey + "}\n"
 
 func (r *dynamoRemote) options(extra string) *rigOptions {
 	return &rigOptions{

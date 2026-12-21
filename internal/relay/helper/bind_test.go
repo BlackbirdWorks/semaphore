@@ -20,6 +20,9 @@ const textPlain = "text/plain"
 // failingReader fails every read with err.
 type failingReader struct{ err error }
 
+// countingReader serves an endless stream of spaces and counts what it served.
+type countingReader struct{ served int64 }
+
 func (f failingReader) Read([]byte) (int, error) { return 0, f.err }
 
 func TestBindBody_ReadFailure(t *testing.T) {
@@ -59,9 +62,6 @@ func TestBindBody_ReadFailure(t *testing.T) {
 		})
 	}
 }
-
-// countingReader serves an endless stream of spaces and counts what it served.
-type countingReader struct{ served int64 }
 
 func (c *countingReader) Read(buf []byte) (int, error) {
 	for i := range buf {

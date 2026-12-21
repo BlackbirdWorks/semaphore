@@ -15,6 +15,8 @@ import (
 // halfDivisor splits a body in two: a stalled body leaves after its first half.
 const halfDivisor = 2
 
+var _ storetest.Backend = (*objects)(nil)
+
 // object is one version of an object of the fakes.
 type object struct {
 	content []byte
@@ -41,8 +43,6 @@ type objects struct {
 	mu        sync.Mutex
 	down      atomic.Bool
 }
-
-var _ storetest.Backend = (*objects)(nil)
 
 func newObjects(prefix string, versionID func(int64) string) *objects {
 	out := &objects{

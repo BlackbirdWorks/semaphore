@@ -43,6 +43,16 @@ var (
 	ErrTLS = fmt.Errorf("%w: the TLS setting cannot be used", objectstore.ErrInvalidConfig)
 )
 
+// ErrTokenFile is the cause of a request that could not read the token file: it is gone, or empty.
+var ErrTokenFile = errors.New("objectstore: the token file cannot be read")
+
+// fileToken sends the token of its file with every request. It reads the file each time: a token that the kubelet
+// rotates, or an operator replaces, is used by the next request. (client-go reads a token file once a minute.)
+type fileToken struct {
+	next http.RoundTripper
+	path string
+}
+
 // restConfig is the setting of the client for the way to reach the cluster that the config names: a kubeconfig file, an
 // explicit endpoint, or (none) the service account of the pod.
 func (c *Config) restConfig() (*rest.Config, string, error) {
@@ -150,16 +160,6 @@ func (c *Config) withTransport(cfg *rest.Config, tokenFile string) (*http.Transp
 	cfg.QPS = -1
 
 	return base, nil
-}
-
-// ErrTokenFile is the cause of a request that could not read the token file: it is gone, or empty.
-var ErrTokenFile = errors.New("objectstore: the token file cannot be read")
-
-// fileToken sends the token of its file with every request. It reads the file each time: a token that the kubelet
-// rotates, or an operator replaces, is used by the next request. (client-go reads a token file once a minute.)
-type fileToken struct {
-	next http.RoundTripper
-	path string
 }
 
 func newFileToken(next http.RoundTripper, path string) fileToken {

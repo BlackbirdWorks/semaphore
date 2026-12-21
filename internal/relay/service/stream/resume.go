@@ -33,6 +33,17 @@ type State func() (ConfigIdentity, error)
 
 type stateKey struct{}
 
+// frame is an event of the stream: its id and its data.
+type frame struct {
+	id   string
+	data []byte
+}
+
+// resume reads the state of the flag set of a stream when its client is subscribed.
+type resume struct {
+	state State
+}
+
 // ContextWithState returns a context that makes the stream of the request resumable: the service compares the
 // Last-Event-ID of the client with the configuration that state reports, once the client is subscribed.
 func ContextWithState(ctx context.Context, state State) context.Context {
@@ -49,12 +60,6 @@ func Behind(lastEventID, current string) bool {
 	}
 
 	return lastEventID != current
-}
-
-// frame is an event of the stream: its id and its data.
-type frame struct {
-	id   string
-	data []byte
 }
 
 // eventFrame builds the event that announces a configuration. The id is the ETag of the configuration: derived from the
@@ -90,11 +95,6 @@ func eventFrame(config ConfigIdentity) (frame, error) {
 // wire is the event as it is written on the stream.
 func (f frame) wire() string {
 	return idPrefix + f.id + "\ndata: " + string(f.data) + "\nevent: " + eventName + "\n\n"
-}
-
-// resume reads the state of the flag set of a stream when its client is subscribed.
-type resume struct {
-	state State
 }
 
 // newResume returns the start of a request, nil when the stream has no state (a stream with no state behaves as it

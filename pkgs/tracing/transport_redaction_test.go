@@ -45,6 +45,9 @@ type recorder struct {
 	mu   sync.Mutex
 }
 
+// urlErrorTransport returns a [url.Error] that quotes the URL with its query, as a transport that wraps a client does.
+type urlErrorTransport struct{}
+
 func (r *recorder) ServeHTTP(w http.ResponseWriter, req *http.Request) {
 	r.mu.Lock()
 	r.seen = append(r.seen, seenRequest{requestURI: req.RequestURI, traceparent: req.Header.Get("Traceparent")})
@@ -71,9 +74,6 @@ func refusingTransport() *http.Transport {
 		return nil, errRefused
 	}}
 }
-
-// urlErrorTransport returns a [url.Error] that quotes the URL with its query, as a transport that wraps a client does.
-type urlErrorTransport struct{}
 
 func (urlErrorTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	return nil, &url.Error{Op: "Get", URL: req.URL.String(), Err: errBoom}

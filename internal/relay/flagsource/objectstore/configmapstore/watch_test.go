@@ -21,6 +21,21 @@ import (
 // halfJitter makes the pauses 3/4 of their base: delay times (0.5 + 0.5 * 0.5). The length of a stream is fixed too.
 const halfJitter = 0.5
 
+// waitBound bounds every wait of the tests for a signal; it is a failure bound, never a pause.
+const waitBound = time.Minute
+
+// rig is a watch that the test steps: the pause between two streams waits for the test, and the events are a channel.
+type rig struct {
+	api     *kubefake.Server
+	store   *configmapstore.Store
+	logs    *slogutil.ObservedLogs
+	events  chan struct{}
+	waits   chan time.Duration
+	proceed chan struct{}
+	done    chan struct{}
+	stop    context.CancelFunc
+}
+
 // warnings returns the warnings that the watch logged.
 func warnings(logs *slogutil.ObservedLogs) []slogutil.Entry {
 	var out []slogutil.Entry
@@ -44,18 +59,6 @@ func texts(logs *slogutil.ObservedLogs) []string {
 	}
 
 	return out
-}
-
-// rig is a watch that the test steps: the pause between two streams waits for the test, and the events are a channel.
-type rig struct {
-	api     *kubefake.Server
-	store   *configmapstore.Store
-	logs    *slogutil.ObservedLogs
-	events  chan struct{}
-	waits   chan time.Duration
-	proceed chan struct{}
-	done    chan struct{}
-	stop    context.CancelFunc
 }
 
 // startWatch runs the watch of a store on a fake that holds the ConfigMap. A pause waits for the test twice: it reports
@@ -120,9 +123,6 @@ func startWatch(t *testing.T, mod func(*configmapstore.Config), prep ...func(*ku
 
 	return r
 }
-
-// waitBound bounds every wait of the tests for a signal; it is a failure bound, never a pause.
-const waitBound = time.Minute
 
 // waitFor waits for a signal for at most waitBound, and fails at the missing signal.
 func waitFor(t *testing.T, signal <-chan struct{}, what string) {

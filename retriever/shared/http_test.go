@@ -25,6 +25,11 @@ var (
 
 type failingClient struct{}
 
+type redirectRejectingClient struct{ resp *http.Response }
+
+// headerWriterClient is a client that sets a header on the request, as a redirect or an instrumented transport does.
+type headerWriterClient struct{}
+
 func (failingClient) Do(req *http.Request) (*http.Response, error) {
 	return nil, &url.Error{Op: "Get", URL: req.URL.String(), Err: errConnectionRefused}
 }
@@ -85,8 +90,6 @@ func TestCallHTTPAPI_ErrorsDoNotLeakURL(t *testing.T) {
 	}
 }
 
-type redirectRejectingClient struct{ resp *http.Response }
-
 func (c redirectRejectingClient) Do(req *http.Request) (*http.Response, error) {
 	return c.resp, &url.Error{Op: "Get", URL: req.URL.String(), Err: errStoppedAfter10Redirects}
 }
@@ -115,9 +118,6 @@ func TestCallHTTPAPI_KeepsResponseOnClientError(t *testing.T) {
 	assert.NotContains(t, err.Error(), "SECRETMARKER")
 	require.Same(t, want, resp)
 }
-
-// headerWriterClient is a client that sets a header on the request, as a redirect or an instrumented transport does.
-type headerWriterClient struct{}
 
 func (headerWriterClient) Do(req *http.Request) (*http.Response, error) {
 	req.Header.Set("X-Added-By-Client", "1")

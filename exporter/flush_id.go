@@ -1,6 +1,8 @@
 package exporter
 
-import "context"
+import (
+	"context"
+)
 
 type flushIDKey struct{}
 

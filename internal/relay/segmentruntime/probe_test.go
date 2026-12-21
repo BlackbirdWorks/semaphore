@@ -35,6 +35,33 @@ type initProvider struct {
 	owner *initBinder
 }
 
+// accelBinder binds a provider with a cache in front of its store. Each check answers the next state of the script (the
+// last one for ever); the provider says that a lookup kept the state fresh when traffic is set. The binder counts the
+// questions (NeedsAcceleratorCheck) and the checks, each with the number of the tick that it came at.
+type accelBinder struct {
+	// when gated, the first check tells it has begun and waits to be released: the loop goes on while it takes its time
+	reached chan struct{}
+	release chan struct{}
+
+	source *segmenttest.MemorySource
+	tick   *atomic.Int32
+	script []string
+	asks   []int
+	checks []int
+
+	// lookups go through the cache from the tick trafficFrom up to the tick trafficTo
+	trafficFrom, trafficTo int
+
+	mu      sync.Mutex
+	noAccel bool
+}
+
+type accelProvider struct {
+	*segmenttest.MemorySource
+
+	owner *accelBinder
+}
+
 func (p initProvider) Capabilities() segment.Capabilities {
 	return segment.Capabilities{Initializer: p}
 }
@@ -115,33 +142,6 @@ func TestRunVersions_ProbesTheProvider(t *testing.T) {
 			assert.Len(t, rig.drained(), tt.wantReported, "failures reported")
 		})
 	}
-}
-
-// accelBinder binds a provider with a cache in front of its store. Each check answers the next state of the script (the
-// last one for ever); the provider says that a lookup kept the state fresh when traffic is set. The binder counts the
-// questions (NeedsAcceleratorCheck) and the checks, each with the number of the tick that it came at.
-type accelBinder struct {
-	// when gated, the first check tells it has begun and waits to be released: the loop goes on while it takes its time
-	reached chan struct{}
-	release chan struct{}
-
-	source *segmenttest.MemorySource
-	tick   *atomic.Int32
-	script []string
-	asks   []int
-	checks []int
-
-	// lookups go through the cache from the tick trafficFrom up to the tick trafficTo
-	trafficFrom, trafficTo int
-
-	mu      sync.Mutex
-	noAccel bool
-}
-
-type accelProvider struct {
-	*segmenttest.MemorySource
-
-	owner *accelBinder
 }
 
 func (p accelProvider) Capabilities() segment.Capabilities {

@@ -28,9 +28,6 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 )
 
-//go:embed testdata/fixtures
-var goldenFS embed.FS
-
 const (
 	goldenCold   = "differential-cold.txt"
 	goldenReload = "differential-reload.txt"
@@ -45,6 +42,36 @@ const (
 	// noonUnix is 2030-01-01T12:00:00Z, the instant whose offset in the zone of the process the helper reports.
 	noonUnix = 1893499200
 )
+
+const (
+	loadCold loadMode = iota
+	loadReload
+	loadRevision
+)
+
+// minCorpus is a floor for the size of the corpus that does not come from the golden files: a loader that skips cases,
+// with the golden files rewritten to match, would shrink both, and this number would still hold. Raise it when cases
+// are added; lower it only when cases are removed on purpose.
+const minCorpus = 280
+
+//go:embed testdata/fixtures
+var goldenFS embed.FS
+
+// dateOf are the dates (the date of a step or a progressive rollout, the start and the end of an experimentation) that
+// the canonical text of a built flag holds, in the order of the text.
+var dateOf = regexp.MustCompile(`"(?:date|start|end)":"[^"]*"`)
+
+// loadMode is what a case loads before its files: nothing, an unrelated version, or an earlier revision of the same
+// files (the flags are the same texts, so a reader that keeps what it read of a flag finds them again).
+type loadMode int
+
+// outcome is what outcomeOf found: the text of the answer, the canonical text of the flags built, and the number of
+// flags objects that the builders read from a tree that the consumer handed over.
+type outcome struct {
+	text   string
+	detail string
+	trees  int
+}
 
 // setText is the flag set file of a case.
 func setText(tcase *corpusCase) string {
@@ -103,16 +130,6 @@ func eventOf(tcase *corpusCase, bodyOf func(*corpusFile) string) flagsource.Even
 	return event
 }
 
-// loadMode is what a case loads before its files: nothing, an unrelated version, or an earlier revision of the same
-// files (the flags are the same texts, so a reader that keeps what it read of a flag finds them again).
-type loadMode int
-
-const (
-	loadCold loadMode = iota
-	loadReload
-	loadRevision
-)
-
 // revisionOf is the file with a comment or a space added at its end (other bytes, the same flags), or the earlier
 // revision that the case names (some flags changed, the others the same).
 func revisionOf(file *corpusFile) string {
@@ -125,14 +142,6 @@ func revisionOf(file *corpusFile) string {
 	}
 
 	return file.body + "\n# earlier\n"
-}
-
-// outcome is what outcomeOf found: the text of the answer, the canonical text of the flags built, and the number of
-// flags objects that the builders read from a tree that the consumer handed over.
-type outcome struct {
-	text   string
-	detail string
-	trees  int
 }
 
 // outcomeOf loads one flag set file as the relay does: the consumer validates its files, the builder builds what the
@@ -279,11 +288,6 @@ func describeSet(t *testing.T, out, detail *strings.Builder, name string, set *f
 		fmt.Fprintf(out, "  all flags %s\n", hex.EncodeToString(all.Sum(nil)[:8]))
 	}
 }
-
-// minCorpus is a floor for the size of the corpus that does not come from the golden files: a loader that skips cases,
-// with the golden files rewritten to match, would shrink both, and this number would still hold. Raise it when cases
-// are added; lower it only when cases are removed on purpose.
-const minCorpus = 280
 
 // assertCorpusSize checks that the corpus is no smaller than the floor, also while the golden files are being
 // rewritten, and that every golden file has one section for each case of the corpus. The second check is not made
@@ -454,10 +458,6 @@ func reportChanged(t *testing.T, golden string, cases []corpusCase, results, det
 		t.Logf("the answer for %s differs from the golden file; its flags are now:\n%s", cases[i].name, details[i])
 	}
 }
-
-// dateOf are the dates (the date of a step or a progressive rollout, the start and the end of an experimentation) that
-// the canonical text of a built flag holds, in the order of the text.
-var dateOf = regexp.MustCompile(`"(?:date|start|end)":"[^"]*"`)
 
 // datesWant is each case of the corpus that holds a TOML date, with the dates that its built flag has: a date or a
 // date-time with no offset is UTC, a date with an offset is the instant it names, a string is untouched. These are the

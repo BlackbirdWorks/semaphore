@@ -25,6 +25,19 @@ type contractStore struct {
 	file string
 }
 
+// contractAdapter reads one file through a store, as the polling engine does: it holds the ETag.
+type contractAdapter struct {
+	storetest.NoAdapterCapabilities
+
+	env   *deltaEnv
+	t     *testing.T
+	store *dynamostore.Store
+	flags map[string]string
+	other *contractAdapter
+	file  string
+	etag  string
+}
+
 func (s *contractStore) Put(key, definition string, updated, rev int64) {
 	s.env.put(s.t, flagItem(s.file, key, definition, strconv.FormatInt(updated, 10), rev))
 }
@@ -56,19 +69,6 @@ func (s *contractStore) SetStoreNow(ms int64) bool {
 	s.env.srv.SetDate(time.UnixMilli(ms))
 
 	return true
-}
-
-// contractAdapter reads one file through a store, as the polling engine does: it holds the ETag.
-type contractAdapter struct {
-	storetest.NoAdapterCapabilities
-
-	env   *deltaEnv
-	t     *testing.T
-	store *dynamostore.Store
-	flags map[string]string
-	other *contractAdapter
-	file  string
-	etag  string
 }
 
 func (*contractAdapter) Mode() deltaset.Mode { return deltaset.TombstoneMode }

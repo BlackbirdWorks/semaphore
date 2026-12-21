@@ -19,6 +19,12 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
+// served is a connection of the suite that is dialled and bound.
+type served struct {
+	handle  segmentstore.Handle
+	binding *segmentruntime.Binding
+}
+
 // plan is the plan of the kind for the connection, with the secrets and the CA bundles of the suite.
 func plan(
 	t *testing.T, suite Suite, conn *bootstrap.Connection, providers tracing.Providers,
@@ -138,12 +144,6 @@ func bind(t *testing.T, handle segmentstore.Handle) *segmentruntime.Binding {
 	require.NotNil(t, binding.Source)
 
 	return binding
-}
-
-// served is a connection of the suite that is dialled and bound.
-type served struct {
-	handle  segmentstore.Handle
-	binding *segmentruntime.Binding
 }
 
 // serve dials the stub through the plan of the kind and binds the segment.

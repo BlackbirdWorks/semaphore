@@ -1,6 +1,8 @@
 package bootstrap
 
-import "github.com/blackbirdworks/semaphore/pkgs/spanattr"
+import (
+	"github.com/blackbirdworks/semaphore/pkgs/spanattr"
+)
 
 // Observability groups logging, metrics and tracing.
 type Observability struct {

@@ -25,6 +25,16 @@ const (
 	listA      = "sets/a.yaml"
 )
 
+// flagsFolder is the folder of the delimiter tests.
+const (
+	flagsFolder = "flags/"
+	flagsTop    = "top.yaml"
+	flagsA      = "flags/a.yaml"
+	flagsB      = "flags/b.yaml"
+	flagsC      = "flags/sub/c.yaml"
+	flagsD      = "flags/sub/deep/d.yaml"
+)
+
 func TestFileStore_List(t *testing.T) {
 	t.Parallel()
 
@@ -275,16 +285,6 @@ func TestNoHead(t *testing.T) {
 	_, err := none.Head(t.Context(), "k")
 	require.ErrorIs(t, err, objectstore.ErrHeadUnsupported)
 }
-
-// flagsFolder is the folder of the delimiter tests.
-const (
-	flagsFolder = "flags/"
-	flagsTop    = "top.yaml"
-	flagsA      = "flags/a.yaml"
-	flagsB      = "flags/b.yaml"
-	flagsC      = "flags/sub/c.yaml"
-	flagsD      = "flags/sub/deep/d.yaml"
-)
 
 // With the delimiter a listing keeps to the keys of the folder: the sub-folders are not entered.
 func TestFileStore_List_Delimiter(t *testing.T) {

@@ -28,6 +28,17 @@ const (
 // storeLoginB64 is the login text of the store, in base64: the text itself never appears in the source.
 const storeLoginB64 = "bG9naW4tb2YtdGhlLXN0b3Jl"
 
+// storeRow is one row of the table of the check line of a segment store.
+type storeRow struct {
+	tune      func(*dialtest.Stub)
+	address   func(t *testing.T) string
+	name      string
+	wantLine  string
+	wantError string
+	connect   string
+	tls       bool
+}
+
 func storeLogin(t *testing.T) string {
 	t.Helper()
 
@@ -234,17 +245,6 @@ func dumpStoreRun(
 	t.Logf("lookups sent in the loop: %d, status codes seen: %v, SMISMEMBER commands the stub received: %d",
 		sent, codes, reads)
 	t.Logf("segments status of the core: %+v", rig.core.Status().Segments)
-}
-
-// storeRow is one row of the table of the check line of a segment store.
-type storeRow struct {
-	tune      func(*dialtest.Stub)
-	address   func(t *testing.T) string
-	name      string
-	wantLine  string
-	wantError string
-	connect   string
-	tls       bool
 }
 
 // run starts a relay with a store as the row says and checks the line of its check.

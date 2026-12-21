@@ -18,6 +18,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// continuationIndent is the indent of the lines after the first line of a multiline log message.
+const continuationIndent = "        "
+
 // skipReason matches a log line of a test in the verbose output: the file and line, then the text.
 var skipReason = regexp.MustCompile(`^\s+\S+\.go:\d+: ?(.*)$`)
 
@@ -116,9 +119,6 @@ func skipped(output, function string) (string, bool) {
 
 	return "", false
 }
-
-// continuationIndent is the indent of the lines after the first line of a multiline log message.
-const continuationIndent = "        "
 
 // logLine tells if the line is a line of the log output of a test: indented, and not the line of a test or a subtest.
 func logLine(line string) bool {

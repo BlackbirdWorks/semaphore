@@ -21,6 +21,8 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
+const legacyName = "legacy name"
+
 func serviceTestFlag() *flagdef.InternalFlag {
 	return &flagdef.InternalFlag{
 		Variations: &map[string]*any{"on": new(any(true)), fixtures.VariationOff: new(any(false))},
@@ -184,8 +186,6 @@ func withDate(ctx ffcontext.Context, date time.Time) ffcontext.EvaluationContext
 
 	return out
 }
-
-const legacyName = "legacy name"
 
 // newFlagWithQueries returns a flag whose rules have the queries, all with the variation "on".
 func newFlagWithQueries(queries ...string) *flagdef.InternalFlag {

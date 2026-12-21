@@ -1,6 +1,8 @@
 package ofrep
 
-import "sync"
+import (
+	"sync"
+)
 
 // DefaultBulkTagMemo is the number of answers whose tag a controller remembers (see [WithBulkTagMemo]).
 const DefaultBulkTagMemo = 8192

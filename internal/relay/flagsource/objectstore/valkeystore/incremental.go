@@ -10,10 +10,10 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/keysync"
 )
 
+var _ keysync.Source = source{}
+
 // source is the client of the store as the reader of the flag files sees it.
 type source struct{ store *Store }
-
-var _ keysync.Source = source{}
 
 func (s source) Probe(ctx context.Context, prefix string, since int64) (keysync.Snapshot, error) {
 	return s.store.probe(ctx, prefix, since)

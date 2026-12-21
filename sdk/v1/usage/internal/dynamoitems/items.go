@@ -27,6 +27,25 @@ const (
 	ValEnd       = ":end"
 )
 
+// maxNumberText bounds the text of a number that is read: DynamoDB numbers have at most 38 digits and a short
+// exponent.
+const maxNumberText = 64
+
+// maxShift is the largest power of ten that is applied to read a whole number: an int64 has 19 digits.
+const maxShift = 19
+
+// BucketItem is a counter of the exporter.
+type BucketItem struct {
+	Flag string
+	N    int64
+}
+
+// LastItem is a last use of the exporter.
+type LastItem struct {
+	Flag string
+	At   int64
+}
+
 // Names are the placeholders of the attribute names that the expressions use.
 func Names() map[string]string {
 	return map[string]string{
@@ -75,13 +94,6 @@ func Number(item map[string]types.AttributeValue, name string) (int64, bool) {
 
 	return wholeNumber(got.Value)
 }
-
-// maxNumberText bounds the text of a number that is read: DynamoDB numbers have at most 38 digits and a short
-// exponent.
-const maxNumberText = 64
-
-// maxShift is the largest power of ten that is applied to read a whole number: an int64 has 19 digits.
-const maxShift = 19
 
 // wholeNumber reads the number of DynamoDB (a decimal that may have a fraction and an exponent, such as "42", "1.0" or
 // "1E+3") when it is a whole number within int64, exactly: no float is involved.
@@ -174,12 +186,6 @@ func Live(item map[string]types.AttributeValue, now int64) bool {
 	return ok && expires > now
 }
 
-// BucketItem is a counter of the exporter.
-type BucketItem struct {
-	Flag string
-	N    int64
-}
-
 // ReadBucket reads an item of a counter of the shared layout of earlier versions at the partition: a flag that was
 // storable then, a count that is a whole number
 // that is not negative, a live expiry.
@@ -224,12 +230,6 @@ func ReadPacked(item map[string]types.AttributeValue, partition string, now int6
 	}
 
 	return out
-}
-
-// LastItem is a last use of the exporter.
-type LastItem struct {
-	Flag string
-	At   int64
 }
 
 // ReadLast reads an item of a last use of the flag set: the key, the time and the keys of the index agree.

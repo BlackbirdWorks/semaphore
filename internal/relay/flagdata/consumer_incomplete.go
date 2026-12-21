@@ -9,6 +9,9 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
 )
 
+// startCutDetail is the cause of a place whose first read the start deadline cut.
+const startCutDetail = "the read took longer than the start deadline allowed"
+
 // expire ends the wait of the first pull when its bound is over. A place that was never read keeps the relay not ready,
 // and the owner is told (the relay stops with the error). The consumer goes on reading: a later pass that reads the
 // place makes the relay ready, when nobody stopped it. When every place was read or restored from the cache directory
@@ -53,9 +56,6 @@ func (c *Consumer) expire(ctx context.Context) {
 		)
 	}
 }
-
-// startCutDetail is the cause of a place whose first read the start deadline cut.
-const startCutDetail = "the read took longer than the start deadline allowed"
 
 // startCauses is the cause of each place that was never read when the start bound is over, in one form whichever came
 // first, the pass of the read that the bound cut or the timer of the bound: the causes that the passes told, except a

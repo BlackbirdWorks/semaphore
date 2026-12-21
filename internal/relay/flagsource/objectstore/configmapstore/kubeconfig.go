@@ -39,6 +39,9 @@ var (
 	ErrKubeconfigContext = fmt.Errorf("%w: the kubeconfig context is not defined", objectstore.ErrInvalidConfig)
 )
 
+// ErrServerScheme is the cause of a kubeconfig server that is not an https URL, or an http URL of a loopback host.
+var ErrServerScheme = errors.New("the server must be an https URL (http only on a loopback address)")
+
 // fromKubeconfig is the access by a kubeconfig file. Only the file that the operator named is read: the loading rules
 // have an explicit path and no precedence list, so the KUBECONFIG variable and ~/.kube/config are never consulted, and
 // a file with no usable context is an error, never the in-cluster fallback of the deferred loader.
@@ -98,9 +101,6 @@ func (c *Config) fromKubeconfig() (*rest.Config, string, error) {
 
 	return cfg, "", nil
 }
-
-// ErrServerScheme is the cause of a kubeconfig server that is not an https URL, or an http URL of a loopback host.
-var ErrServerScheme = errors.New("the server must be an https URL (http only on a loopback address)")
 
 // checkServer refuses the server of the cluster of the context when it has no scheme.
 func checkServer(raw *api.Config, name string) error {

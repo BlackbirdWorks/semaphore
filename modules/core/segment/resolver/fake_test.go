@@ -36,6 +36,18 @@ type fakeStore struct {
 	deaf         bool
 }
 
+// storeUnderTest is a store with the call list of the fake.
+type storeUnderTest interface {
+	segment.Provider
+	callList() [][]string
+}
+
+// existsStore is a fake store that also answers Exists, the way a store that can tell does: a segment that its data
+// do not hold is not loaded (NotMember).
+type existsStore struct {
+	*fakeStore
+}
+
 func (f *fakeStore) Contains(ctx context.Context, lookups []segment.Lookup) error {
 	rendered := make([]string, len(lookups))
 	for i := range lookups {
@@ -221,18 +233,6 @@ func gateFor(t *testing.T) chan struct{} {
 	})
 
 	return gate
-}
-
-// storeUnderTest is a store with the call list of the fake.
-type storeUnderTest interface {
-	segment.Provider
-	callList() [][]string
-}
-
-// existsStore is a fake store that also answers Exists, the way a store that can tell does: a segment that its data
-// do not hold is not loaded (NotMember).
-type existsStore struct {
-	*fakeStore
 }
 
 func (e existsStore) Exists(

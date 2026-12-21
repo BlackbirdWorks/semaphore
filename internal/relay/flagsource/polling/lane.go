@@ -46,6 +46,11 @@ const maxCauseLinks = 8
 // resultsKept is how many finished passes a lane remembers the result of.
 const resultsKept = 64
 
+// nudgeFloor is the shortest time between two passes that a nudge starts in a lane that waits after a failed pass: a
+// stream of events cannot defeat the backoff of a store that fails. It doubles with each pass in a row that a nudge
+// started and that failed, up to the backoff cap of the lane, and goes back to this value when a pass works.
+const nudgeFloor = time.Second
+
 // lane is the passes of one place to look at: a source of the sources, the flag set of the bootstrap file, or (for
 // [Source.Poll]) all of them together. A lane runs one pass at a time, so a read that hangs is one attempt, never a
 // pile
@@ -198,11 +203,6 @@ func (s *lane) label() string {
 
 	return s.scope.String()
 }
-
-// nudgeFloor is the shortest time between two passes that a nudge starts in a lane that waits after a failed pass: a
-// stream of events cannot defeat the backoff of a store that fails. It doubles with each pass in a row that a nudge
-// started and that failed, up to the backoff cap of the lane, and goes back to this value when a pass works.
-const nudgeFloor = time.Second
 
 // floorAfter is the floor between two nudges after fails passes in a row that a nudge started and that failed.
 func (s *lane) floorAfter(fails int64) time.Duration {

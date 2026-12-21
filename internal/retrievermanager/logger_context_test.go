@@ -28,6 +28,19 @@ const (
 	serviceMessage = "service"
 )
 
+// loggerRetriever is a retriever with a lifecycle that hands the logger of each Retrieve to the test.
+type loggerRetriever struct {
+	retrieved chan *slog.Logger
+}
+
+// heldRetriever hands the logger of each retrieval to the test, and holds every retrieval after the first (the one of
+// Init) until release is closed.
+type heldRetriever struct {
+	retrieved chan *slog.Logger
+	release   chan struct{}
+	calls     atomic.Int64
+}
+
 // The retriever gets, through the context of Init and of Shutdown, a child of the service logger that carries its
 // type, whatever logger the caller's context carries, and the service logger is left as it was.
 func TestManager_RetrieverLoggerFromContext(t *testing.T) {
@@ -95,14 +108,11 @@ func TestManager_RetrieverLoggerFromContext(t *testing.T) {
 	}
 }
 
-// loggerRetriever is a retriever with a lifecycle that hands the logger of each Retrieve to the test.
-type loggerRetriever struct {
-	retrieved chan *slog.Logger
-}
-
 func (*loggerRetriever) Init(context.Context, *string) error { return nil }
-func (*loggerRetriever) Shutdown(context.Context) error      { return nil }
-func (*loggerRetriever) Status() retriever.Status            { return retriever.RetrieverReady }
+
+func (*loggerRetriever) Shutdown(context.Context) error { return nil }
+
+func (*loggerRetriever) Status() retriever.Status { return retriever.RetrieverReady }
 
 func (r *loggerRetriever) Retrieve(ctx context.Context) ([]byte, error) {
 	r.retrieved <- logctx.From(ctx)
@@ -176,17 +186,11 @@ func TestManager_RetrieveLoggerFromContext(t *testing.T) {
 	}
 }
 
-// heldRetriever hands the logger of each retrieval to the test, and holds every retrieval after the first (the one of
-// Init) until release is closed.
-type heldRetriever struct {
-	retrieved chan *slog.Logger
-	release   chan struct{}
-	calls     atomic.Int64
-}
-
 func (*heldRetriever) Init(context.Context, *string) error { return nil }
-func (*heldRetriever) Shutdown(context.Context) error      { return nil }
-func (*heldRetriever) Status() retriever.Status            { return retriever.RetrieverReady }
+
+func (*heldRetriever) Shutdown(context.Context) error { return nil }
+
+func (*heldRetriever) Status() retriever.Status { return retriever.RetrieverReady }
 
 func (r *heldRetriever) Retrieve(ctx context.Context) ([]byte, error) {
 	r.retrieved <- logctx.From(ctx)

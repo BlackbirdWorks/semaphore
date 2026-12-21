@@ -27,6 +27,34 @@ const (
 	snapMissing = "ghost-set"
 )
 
+const scanNover = "SSCAN seg:{nover} 0 COUNT 1000"
+
+const (
+	nodeAddr  = "127.0.0.1:1" // never dialed: the hook answers
+	notNumber = "the cursor of a scan reply is not a number"
+	notList   = "not a cursor and a list of strings"
+	cmdSScan  = "sscan"
+)
+
+var errServer = errors.New("ERR boom")
+
+// primaryHook is the hook of a node client: it plays the commands from the fake store and counts the pipelines.
+type primaryHook struct {
+	store     *fakeStore
+	pipelines *atomic.Int64
+}
+
+// fakeCluster is a cluster client with replica routing: its own Pipeline may land on any node (here it is counted
+// and answers from the store), and MasterForKey gives the client of the primary.
+type fakeCluster struct {
+	store        *fakeStore
+	primary      *redis.Client
+	err          error // the answer of MasterForKey when it fails
+	keys         []string
+	routed       atomic.Int64 // pipelines that were sent through the routing client
+	primaryCalls atomic.Int64
+}
+
 // snapStore is a fake store with the version key of every segment of the suite.
 func snapStore(pageSize int) (*fakeStore, map[string]redissegment.SegmentOptions) {
 	store := &fakeStore{
@@ -246,8 +274,6 @@ func TestVersionReadsTheVersionKey(t *testing.T) {
 	assert.Equal(t, [][]string{{"GET " + snapVerKey}, {"GET " + snapVerKey}}, store.commands())
 }
 
-var errServer = errors.New("ERR boom")
-
 func TestSnapshotFailures(t *testing.T) {
 	t.Parallel()
 
@@ -360,8 +386,6 @@ func TestTheDefaultMeaningOfAMissingSetIsNoMember(t *testing.T) {
 	}
 }
 
-const scanNover = "SSCAN seg:{nover} 0 COUNT 1000"
-
 func TestWithoutAVersionKeyTheHolderPullsOnEveryRefresh(t *testing.T) {
 	t.Parallel()
 
@@ -382,19 +406,6 @@ func TestWithoutAVersionKeyTheHolderPullsOnEveryRefresh(t *testing.T) {
 	assert.Equal(t, segment.Member, holder.Lookup("a"))
 }
 
-const (
-	nodeAddr  = "127.0.0.1:1" // never dialed: the hook answers
-	notNumber = "the cursor of a scan reply is not a number"
-	notList   = "not a cursor and a list of strings"
-	cmdSScan  = "sscan"
-)
-
-// primaryHook is the hook of a node client: it plays the commands from the fake store and counts the pipelines.
-type primaryHook struct {
-	store     *fakeStore
-	pipelines *atomic.Int64
-}
-
 func (primaryHook) DialHook(next redis.DialHook) redis.DialHook { return next }
 
 func (primaryHook) ProcessHook(next redis.ProcessHook) redis.ProcessHook { return next }
@@ -411,17 +422,6 @@ func (h primaryHook) ProcessPipelineHook(redis.ProcessPipelineHook) redis.Proces
 
 		return nil
 	}
-}
-
-// fakeCluster is a cluster client with replica routing: its own Pipeline may land on any node (here it is counted
-// and answers from the store), and MasterForKey gives the client of the primary.
-type fakeCluster struct {
-	store        *fakeStore
-	primary      *redis.Client
-	err          error // the answer of MasterForKey when it fails
-	keys         []string
-	routed       atomic.Int64 // pipelines that were sent through the routing client
-	primaryCalls atomic.Int64
 }
 
 func (c *fakeCluster) Pipeline() redis.Pipeliner { //nolint:ireturn // implements redissegment.Client

@@ -23,6 +23,8 @@ const azListOK = `<?xml version="1.0" encoding="utf-8"?><EnumerationResults Cont
 	`<Etag>0x8D</Etag><Content-Length>2</Content-Length></Properties></Blob></Blobs><NextMarker></NextMarker>` +
 	`</EnumerationResults>`
 
+const plantedAccountKey = "PLANTED-ACCOUNT-KEY-0123456789"
+
 func azList(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/xml")
 	_, _ = w.Write([]byte(azListOK))
@@ -129,8 +131,6 @@ func TestCloudStore_AzureEndpointWithoutKeyOverHTTPSendsNothing(t *testing.T) {
 
 	assert.Zero(t, hits.Load(), "a request reached the server")
 }
-
-const plantedAccountKey = "PLANTED-ACCOUNT-KEY-0123456789"
 
 // A failed listing and a failed properties request say nothing of the credentials: the answer of the service is made to
 // echo every header the request had, and the account key shows neither in the errors nor in their printed forms.

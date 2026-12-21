@@ -17,13 +17,47 @@ import (
 // sends more.
 const DefaultCollectorMaxEvents = 20000
 
+// sourceProviderCache is the source of an event that has none.
+const sourceProviderCache = "PROVIDER_CACHE"
+
+// minEvents is the number of events the list of a request has room for at first.
+const minEvents = 64
+
+// The bits of the members in wrong, and the members of each kind of event.
+const (
+	bitKind uint32 = 1 << iota
+	bitContextKind
+	bitUserKey
+	bitKey
+	bitCreationDate
+	bitVariation
+	bitVersion
+	bitSource
+	bitDefault
+	bitMetadata
+	bitEvaluationContext
+	bitTrackingDetails
+
+	wrongCommon  = bitKind | bitContextKind | bitUserKey | bitKey | bitCreationDate
+	wrongFeature = bitVariation | bitVersion | bitSource | bitDefault | bitMetadata
+	wrongTracked = bitEvaluationContext | bitTrackingDetails
+)
+
+// kindTracking is the kind of a tracking event.
+const kindTracking = "tracking"
+
+// maxWholeDate is 2^63, the first float64 that is no int64.
+const maxWholeDate = 1 << 63
+
+// errEventsNotArray is the error of an events value that is neither null nor an array, when the decoder has none.
+var errEventsNotArray = errors.New("events must be an array")
+
+// errNumberRange is the refusal of a number out of range of a float64.
+var errNumberRange = fmt.Errorf("a number is out of range of a float64: %w", strconv.ErrRange)
+
 // tooManyEventsError is the error of a request that holds more events than the limit.
 type tooManyEventsError struct {
 	limit int
-}
-
-func (e *tooManyEventsError) Error() string {
-	return fmt.Sprintf("too many events in the request: the limit is %d", e.limit)
 }
 
 // Events is the list of events of a request. It reads the array one element at a time and stops at the first element
@@ -50,11 +84,43 @@ type collectedEvent struct {
 	isTracking bool
 }
 
-// sourceProviderCache is the source of an event that has none.
-const sourceProviderCache = "PROVIDER_CACHE"
+// decodeError is the error of a body the decoder cannot read. Its text is the one of the library: v2 passes the syntax
+// error of the decoder on as it is, and words the others with the Go type and the path of the value, so the text a
+// client reads does not change. It unwraps to the error of the decoder.
+type decodeError struct {
+	cause error
+}
 
-// errEventsNotArray is the error of an events value that is neither null nor an array, when the decoder has none.
-var errEventsNotArray = errors.New("events must be an array")
+// eventObject is the Go type that names an element which is not an object, in the message of the decoder.
+type eventObject struct{}
+
+// eventFields holds the members of one element, whatever its kind: the members of a feature event and of a tracking
+// event do not share a name with a different meaning, so one set of fields reads both. A member is matched by its
+// name as the library matches the name of a field (the exact name first, then without case, dashes and underscores);
+// a name that is written again, in any spelling, is read again and the last one wins, for the key and the kind as for
+// any other member, but a member of the wrong type makes the event invalid whatever comes after it. The event that is
+// built from these fields is the only place the flag key is taken from.
+type eventFields struct {
+	metadata, evaluationContext, tracking map[string]any
+	value                                 any
+	kind, contextKind, userKey, key       string
+	variation, version, source            string
+	creationDate                          float64
+	isDefault                             bool
+	// wrong has a bit for each member whose last value is of the wrong type.
+	wrong uint32
+}
+
+// CollectEvalDataRequest is the body of a request of the data collector, decoded with a limit on its events. Its name
+// is the one of the model: the decoder puts it in the text of an error, and a client may read it.
+type CollectEvalDataRequest struct {
+	Meta   exporter.FeatureEventMetadata `json:"meta"`
+	Events Events                        `json:"events"`
+}
+
+func (e *tooManyEventsError) Error() string {
+	return fmt.Sprintf("too many events in the request: the limit is %d", e.limit)
+}
 
 // UnmarshalJSONFrom reads a JSON array of objects straight from the stream of the request body, and refuses an array
 // of more than the limit.
@@ -129,13 +195,6 @@ func (b *Events) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	return nil
 }
 
-// decodeError is the error of a body the decoder cannot read. Its text is the one of the library: v2 passes the syntax
-// error of the decoder on as it is, and words the others with the Go type and the path of the value, so the text a
-// client reads does not change. It unwraps to the error of the decoder.
-type decodeError struct {
-	cause error
-}
-
 func (e *decodeError) Error() string { return e.cause.Error() }
 
 func (e *decodeError) Unwrap() error { return e.cause }
@@ -157,52 +216,6 @@ func decodeFailure(err error) error {
 
 	return &decodeError{cause: err}
 }
-
-// minEvents is the number of events the list of a request has room for at first.
-const minEvents = 64
-
-// eventObject is the Go type that names an element which is not an object, in the message of the decoder.
-type eventObject struct{}
-
-// eventFields holds the members of one element, whatever its kind: the members of a feature event and of a tracking
-// event do not share a name with a different meaning, so one set of fields reads both. A member is matched by its
-// name as the library matches the name of a field (the exact name first, then without case, dashes and underscores);
-// a name that is written again, in any spelling, is read again and the last one wins, for the key and the kind as for
-// any other member, but a member of the wrong type makes the event invalid whatever comes after it. The event that is
-// built from these fields is the only place the flag key is taken from.
-type eventFields struct {
-	metadata, evaluationContext, tracking map[string]any
-	value                                 any
-	kind, contextKind, userKey, key       string
-	variation, version, source            string
-	creationDate                          float64
-	isDefault                             bool
-	// wrong has a bit for each member whose last value is of the wrong type.
-	wrong uint32
-}
-
-// The bits of the members in wrong, and the members of each kind of event.
-const (
-	bitKind uint32 = 1 << iota
-	bitContextKind
-	bitUserKey
-	bitKey
-	bitCreationDate
-	bitVariation
-	bitVersion
-	bitSource
-	bitDefault
-	bitMetadata
-	bitEvaluationContext
-	bitTrackingDetails
-
-	wrongCommon  = bitKind | bitContextKind | bitUserKey | bitKey | bitCreationDate
-	wrongFeature = bitVariation | bitVersion | bitSource | bitDefault | bitMetadata
-	wrongTracked = bitEvaluationContext | bitTrackingDetails
-)
-
-// kindTracking is the kind of a tracking event.
-const kindTracking = "tracking"
 
 // readEvent reads one element from the stream. The decoder does all the lexing, the checking of the text and the
 // decoding of strings; a member of the wrong type makes the event invalid (no feature, no tracking), which the handler
@@ -578,9 +591,6 @@ func readNull(dec *jsontext.Decoder) error {
 	return nil
 }
 
-// errNumberRange is the refusal of a number out of range of a float64.
-var errNumberRange = fmt.Errorf("a number is out of range of a float64: %w", strconv.ErrRange)
-
 // skipChecked reads over a value that no field takes: a member of the wrong type, or one that no field names. A number
 // out of range of a float64 in it still refuses the request, as the decoder of GO Feature Flag does: it is looked for
 // with the tokens, which only a member that is not read into a field pays for.
@@ -616,9 +626,6 @@ func skipChecked(dec *jsontext.Decoder) error {
 	}
 }
 
-// maxWholeDate is 2^63, the first float64 that is no int64.
-const maxWholeDate = 1 << 63
-
 // wholeDate converts a creation date of a tracking event, which must be a whole number.
 func wholeDate(number float64) (int64, bool) {
 	if number <= -maxWholeDate || number >= maxWholeDate {
@@ -628,13 +635,6 @@ func wholeDate(number float64) (int64, bool) {
 	date := int64(number)
 
 	return date, float64(date) == number
-}
-
-// CollectEvalDataRequest is the body of a request of the data collector, decoded with a limit on its events. Its name
-// is the one of the model: the decoder puts it in the text of an error, and a client may read it.
-type CollectEvalDataRequest struct {
-	Meta   exporter.FeatureEventMetadata `json:"meta"`
-	Events Events                        `json:"events"`
 }
 
 // readValue reads the value of a feature event. A string, a boolean and null are read as tokens; a number, an object

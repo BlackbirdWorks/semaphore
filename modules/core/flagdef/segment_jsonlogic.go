@@ -32,6 +32,15 @@ const (
 	inSegmentArgs = 2
 )
 
+const (
+	jlLeaf jlKind = iota
+	jlTerm
+	jlAnd
+	jlOr
+	jlNot
+	jlTruthy
+)
+
 // ErrInvalidSegment is wrapped by the errors of a segment term that is not valid, in both query formats.
 var ErrInvalidSegment = parser.ErrSegmentSyntax
 
@@ -43,24 +52,7 @@ type SegmentQueryError struct {
 	Reason string
 }
 
-// Error implements error.
-func (e *SegmentQueryError) Error() string {
-	return fmt.Sprintf("%s at %s: %s", ErrInvalidSegment.Error(), e.Path, e.Reason)
-}
-
-// Unwrap returns ErrInvalidSegment.
-func (*SegmentQueryError) Unwrap() error { return ErrInvalidSegment }
-
 type jlKind uint8
-
-const (
-	jlLeaf jlKind = iota
-	jlTerm
-	jlAnd
-	jlOr
-	jlNot
-	jlTruthy
-)
 
 // jlNode is a node of the logical skeleton of a JsonLogic query that has segment terms. It is immutable.
 type jlNode struct {
@@ -80,6 +72,14 @@ type jlCompiler struct {
 	index map[string]int
 	terms []parser.SegmentTerm
 }
+
+// Error implements error.
+func (e *SegmentQueryError) Error() string {
+	return fmt.Sprintf("%s at %s: %s", ErrInvalidSegment.Error(), e.Path, e.Reason)
+}
+
+// Unwrap returns ErrInvalidSegment.
+func (*SegmentQueryError) Unwrap() error { return ErrInvalidSegment }
 
 // compileJSONLogicSegments compiles the query, which is decoded JSON. found is false, with a nil result, when the query
 // has no inSegment operation.

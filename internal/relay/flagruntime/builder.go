@@ -14,6 +14,23 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
 
+const (
+	// DefaultMaxInlinedSegmentIDs is the default most ids of a segment that is written into the rules of a flag.
+	DefaultMaxInlinedSegmentIDs = 1000
+	// DefaultMaxInlinedSegmentBytes is the default most bytes of the ids of a segment that is written into the rules.
+	DefaultMaxInlinedSegmentBytes = 64 << 10
+	// DefaultMaxInlinedFlagBytes is the default most bytes that the segments of one flag write into its rules, counted
+	// as emitted in the rewritten rules, over all its rules and all the uses of its segments.
+	DefaultMaxInlinedFlagBytes = 256 << 10
+	// DefaultMaxInlinedFlagSetBytes is the default most bytes that the segments of all the flags of one flag set write
+	// into their rules. It bounds what one flag set holds (the rewritten rules of its flags, in the running state and in
+	// the answer that is served): 8 MiB is thirty flags of the default bound of a flag, or many more small ones.
+	DefaultMaxInlinedFlagSetBytes = 8 << 20
+)
+
+// DefaultWithdrawnCap is the default size of the list of withdrawn flag sets in the status.
+const DefaultWithdrawnCap = 256
+
 // ParseEvent tells that an object was parsed. It is delivered to [BuilderOptions.OnParse].
 type ParseEvent struct {
 	// Name is the object name.
@@ -76,6 +93,9 @@ type BuilderOptions struct {
 	// Segments binds the served dynamic segments to the providers of the process. The zero value serves none: they
 	// answer not a member, NOT_CONFIGURED.
 	Segments *segmentruntime.Env
+	// Inline bounds the segments that the configuration answer writes into the rules of a flag for an in-process
+	// client (see [InlineLimits]). Nil, or a zero field, means the default.
+	Inline *InlineLimits
 	// OnParse is called once for every object that is parsed (not for an object served from the cache).
 	OnParse func(ParseEvent)
 	// Now returns the time of a build: when an object left the state ok. Nil means
@@ -91,9 +111,6 @@ type BuilderOptions struct {
 	MaxSteps int
 }
 
-// DefaultWithdrawnCap is the default size of the list of withdrawn flag sets in the status.
-const DefaultWithdrawnCap = 256
-
 // Builder turns a [Content] into the candidate of a [Runtime], with structural sharing against the last
 // committed build. It is not safe for concurrent use: the engine goroutine owns it.
 type Builder struct {
@@ -102,22 +119,78 @@ type Builder struct {
 	flags refCache[*parsedFlags]
 	docs  refCache[*parsedDoc]
 	opts  BuilderOptions
+	// inline are the bounds of the segments written into the rules, with the defaults applied.
+	inline InlineLimits
 	// committedGeneration is the generation of the last candidate that was committed.
 	committedGeneration uint64
 }
 
+// stage is the working state of one Build.
+type stage struct {
+	now     time.Time  // the clock at the start of the build: when an object left the state ok
+	nowAt   clock.Mark // the elapsed-time mark of now, for the age of the state
+	b       *Builder
+	prev    *state
+	objects map[string]*objState
+	docs    map[string]*docState
+	segs    map[string]*segState
+	// byOrigin indexes the running flags objects by their origin, made when a new name first needs it.
+	byOrigin map[uint64]*objState
+	// segByOrigin is the same for the running segments objects.
+	segByOrigin map[uint64]*segState
+	// stamps are the modification times that the store reported, by object name: the date of a flag set is the newest
+	// of the objects it is made of, so it is the same on every replica.
+	stamps map[string]time.Time
+	// frags are the lists of members that this build made for the rules: one for each member set.
+	frags   memberFragments
+	built   *Built
+	indexed *flagspec.Document
+	changed []string // names of objects (any kind) whose state changed or that were removed
+	chFlags []string // names of flags objects that changed or were removed
+	chSegs  []string // names of segments objects that changed or were removed
+	gen     uint64
+	cloneO  bool
+	cloneD  bool
+	cloneS  bool
+	segGood bool // a segments object became resolvable or stopped being so
+	docsChg bool
+}
+
+// scanSums are the counts found by a scan, and whether it met a name that the running state does not have.
+type scanSums struct {
+	nFlags     int
+	nDocs      int
+	nSegs      int
+	addedSegs  bool
+	addedFlags bool
+	addedDocs  bool
+}
+
 // NewBuilder returns a Builder that validates flags with svc, which the caller owns.
 func NewBuilder(svc *flagdef.Service, opts BuilderOptions) *Builder {
+	inline := InlineLimits{
+		IDs: DefaultMaxInlinedSegmentIDs, Bytes: DefaultMaxInlinedSegmentBytes, FlagBytes: DefaultMaxInlinedFlagBytes,
+		FlagSetBytes: DefaultMaxInlinedFlagSetBytes,
+	}
+
+	if given := opts.Inline; given != nil {
+		inline.IDs = cmp.Or(max(given.IDs, 0), inline.IDs)
+		inline.Bytes = cmp.Or(max(given.Bytes, 0), inline.Bytes)
+		inline.FlagBytes = cmp.Or(max(given.FlagBytes, 0), inline.FlagBytes)
+		inline.FlagSetBytes = cmp.Or(max(given.FlagSetBytes, 0), inline.FlagSetBytes)
+	}
+
 	if opts.WithdrawnCap <= 0 {
 		opts.WithdrawnCap = DefaultWithdrawnCap
 	}
 
 	return &Builder{
-		svc:   svc,
-		cur:   emptyState(),
-		flags: newRefCache[*parsedFlags](),
-		docs:  newRefCache[*parsedDoc](),
-		opts:  opts,
+		svc:    svc,
+		cur:    emptyState(),
+		flags:  newRefCache[*parsedFlags](),
+		docs:   newRefCache[*parsedDoc](),
+		opts:   opts,
+		inline: inline,
 	}
 }
 
@@ -144,35 +217,6 @@ func (b *Builder) Commit(built *Built) {
 	b.flags.apply(built.flagSet, built.incF, built.decF)
 	b.docs.apply(built.docSet, built.incD, built.decD)
 	b.cur = built.next
-}
-
-// stage is the working state of one Build.
-type stage struct {
-	now     time.Time  // the clock at the start of the build: when an object left the state ok
-	nowAt   clock.Mark // the elapsed-time mark of now, for the age of the state
-	b       *Builder
-	prev    *state
-	objects map[string]*objState
-	docs    map[string]*docState
-	segs    map[string]*segState
-	// byOrigin indexes the running flags objects by their origin, made when a new name first needs it.
-	byOrigin map[uint64]*objState
-	// segByOrigin is the same for the running segments objects.
-	segByOrigin map[uint64]*segState
-	// stamps are the modification times that the store reported, by object name: the date of a flag set is the newest
-	// of the objects it is made of, so it is the same on every replica.
-	stamps  map[string]time.Time
-	built   *Built
-	indexed *flagspec.Document
-	changed []string // names of objects (any kind) whose state changed or that were removed
-	chFlags []string // names of flags objects that changed or were removed
-	chSegs  []string // names of segments objects that changed or were removed
-	gen     uint64
-	cloneO  bool
-	cloneD  bool
-	cloneS  bool
-	segGood bool // a segments object became resolvable or stopped being so
-	docsChg bool
 }
 
 func (st *stage) putObj(name string, held *objState) {
@@ -302,16 +346,6 @@ func (b *Builder) buildUnindexed(ctx context.Context, content *Content) (*Built,
 	stg.finish(content, next, namesVersion)
 
 	return stg.built, nil
-}
-
-// scanSums are the counts found by a scan, and whether it met a name that the running state does not have.
-type scanSums struct {
-	nFlags     int
-	nDocs      int
-	nSegs      int
-	addedSegs  bool
-	addedFlags bool
-	addedDocs  bool
 }
 
 // scan reads every object of the content once: it detects the changed ones and parses what is new.

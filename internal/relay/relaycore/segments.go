@@ -6,6 +6,7 @@ import (
 	"slices"
 	"time"
 
+	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
@@ -22,6 +23,11 @@ type SegmentsStatus struct {
 	Bindings segmentruntime.BindingsStatus `json:"bindings"`
 	// Resolver sums what the resolvers of every generation did since the start.
 	Resolver resolver.Stats `json:"resolver"`
+	// AwaitedSnapshots is the number of snapshot segments that the readiness waits for: with in-process evaluation on,
+	// the segments that a flag of a served flag set needs inlined, whose first pull is not complete or whose members
+	// the flag set was not built with yet. It is zero when in-process evaluation is off, once the start deadline
+	// passed, and for a segment whose connection failed its first dial. It is not part of the JSON.
+	AwaitedSnapshots int `json:"-"`
 }
 
 // SegmentSetHealth is the number of served dynamic segments of a flag set that are healthy and that have a store
@@ -79,6 +85,8 @@ func (c *Core) segmentsStatus() SegmentsStatus {
 		}
 	}
 
+	out.AwaitedSnapshots = c.awaitedSnapshots(served, out.Stores)
+
 	for name, set := range served.FlagSets {
 		if set.Segments == nil || set.Segments.View == nil {
 			continue
@@ -95,6 +103,41 @@ func (c *Core) segmentsStatus() SegmentsStatus {
 			Lookups:    lookupStates(set.Segments.View),
 			Snapshots:  set.Segments.View.SnapshotStatus(),
 		}
+	}
+
+	return out
+}
+
+// awaitedSnapshots counts the snapshot segments of the served flag sets that in-process clients wait for (see
+// [SegmentsStatus.AwaitedSnapshots]).
+func (c *Core) awaitedSnapshots(served *flagruntime.Runtime, stores []segmentstore.ConnectionState) int {
+	if !c.inProcess || !time.Now().Before(c.startDeadline) {
+		return 0
+	}
+
+	var total int
+
+	for _, conn := range rawAwaited(served) {
+		// a connection whose first dial failed is not waited for: a connection that says startup: wait fails the start
+		// by itself, and the others serve the flag from the relay until the snapshot arrives
+		i := slices.IndexFunc(stores, func(s segmentstore.ConnectionState) bool { return s.Name == conn })
+		if i < 0 || stores[i].State == "error" || stores[i].State == "closed" {
+			continue
+		}
+
+		total++
+	}
+
+	return total
+}
+
+// rawAwaited is the connection of each snapshot segment that a served flag set waits for, one entry for each segment
+// of each flag set.
+func rawAwaited(served *flagruntime.Runtime) []string {
+	var out []string
+
+	for _, set := range served.FlagSets {
+		out = append(out, set.AwaitedSnapshots()...)
 	}
 
 	return out

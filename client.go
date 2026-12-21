@@ -17,6 +17,12 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/nilguard"
 )
 
+// DefaultEventQueueSize is the default value of Config.EventQueueSize.
+const DefaultEventQueueSize = 65536
+
+// errInitRetrieversFormat is the format of the error of the initialization of the retrievers.
+const errInitRetrieversFormat = "impossible to initialize the retrievers, please check your configuration: %w"
+
 // Client is the main object of the library:
 // it contains the cache, the config, the updater and the exporter.
 type Client struct {
@@ -55,9 +61,6 @@ type Client struct {
 	// event is only put in eventQueue while it is false, so that nothing is queued after the final drain.
 	closing bool
 }
-
-// DefaultEventQueueSize is the default value of Config.EventQueueSize.
-const DefaultEventQueueSize = 65536
 
 // New creates a new semaphore instances that retrieve the config from a YAML file
 // and return everything you need to manage your flags.
@@ -124,9 +127,6 @@ func initializeNotificationService(config *Config) *notification.Dispatcher {
 
 	return notification.NewDispatcher(notifiers)
 }
-
-// errInitRetrieversFormat is the format of the error of the initialization of the retrievers.
-const errInitRetrieversFormat = "impossible to initialize the retrievers, please check your configuration: %w"
 
 // initializeRetrieverManager is a function that will initialize the retriever manager with the retrievers.
 func initializeRetrieverManager(

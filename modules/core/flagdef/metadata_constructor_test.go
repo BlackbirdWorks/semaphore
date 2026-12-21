@@ -24,6 +24,8 @@ const (
 	sharedValue  = "value1"
 )
 
+const ownerKey = "owner"
+
 // metadataFlag is a flag that serves "on" to metadataUser through the rule ruleName, and "off" to the others.
 func metadataFlag(metadata map[string]any, ruleName *string) *flagdef.InternalFlag {
 	flag := &flagdef.InternalFlag{
@@ -128,8 +130,6 @@ func TestInternalFlag_Value_MetadataSharedByFlags(t *testing.T) {
 		})
 	}
 }
-
-const ownerKey = "owner"
 
 // the details handed to the caller belong to the evaluation: editing the metadata or the rule name
 // must not change the next evaluations (the scheduled flag is memoized and shared).

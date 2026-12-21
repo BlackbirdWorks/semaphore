@@ -17,11 +17,11 @@ const multiExecFrame = 2
 // ValkeyRaw is a [Raw] over a valkey-go client.
 type ValkeyRaw struct{ client valkey.Client }
 
-// NewValkeyRaw returns a [ValkeyRaw] over the client.
-func NewValkeyRaw(client valkey.Client) *ValkeyRaw { return &ValkeyRaw{client: client} }
-
 // RedisRaw is a [Raw] over a go-redis client.
 type RedisRaw struct{ client redis.UniversalClient }
+
+// NewValkeyRaw returns a [ValkeyRaw] over the client.
+func NewValkeyRaw(client valkey.Client) *ValkeyRaw { return &ValkeyRaw{client: client} }
 
 // NewRedisRaw returns a [RedisRaw] over the client.
 func NewRedisRaw(client redis.UniversalClient) *RedisRaw { return &RedisRaw{client: client} }

@@ -28,6 +28,13 @@ import (
 
 var errDial = errors.New("dial refused")
 
+// countingConn counts the closes of the connection it wraps: closing the client closes its connections.
+type countingConn struct {
+	net.Conn
+
+	closes *atomic.Int32
+}
+
 // now is the one instant of the tests, the clock of every exporter.
 func now() time.Time { return time.Date(2099, 6, 15, 12, 0, 0, 0, time.UTC) }
 
@@ -361,13 +368,6 @@ func TestExporter_Export_StoreFaults(t *testing.T) {
 			}
 		})
 	}
-}
-
-// countingConn counts the closes of the connection it wraps: closing the client closes its connections.
-type countingConn struct {
-	net.Conn
-
-	closes *atomic.Int32
 }
 
 func (c countingConn) Close() error {

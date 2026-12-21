@@ -35,6 +35,12 @@ type switchedS3 struct {
 	denied   atomic.Bool
 }
 
+// logSink is a log handler target that keeps the text of the lines.
+type logSink struct {
+	lines []string
+	mu    sync.Mutex
+}
+
 func startSwitchedS3(t *testing.T, target, code string) *switchedS3 {
 	t.Helper()
 
@@ -64,12 +70,6 @@ func startSwitchedS3(t *testing.T, target, code string) *switchedS3 {
 	wire.url = srv.URL
 
 	return wire
-}
-
-// logSink is a log handler target that keeps the text of the lines.
-type logSink struct {
-	lines []string
-	mu    sync.Mutex
 }
 
 func (l *logSink) Write(line []byte) (int, error) {

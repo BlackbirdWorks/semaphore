@@ -17,6 +17,8 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/cloudfake"
 )
 
+const closeWait = 10 * time.Second
+
 // countingTransport counts the calls of CloseIdleConnections and answers every request with the fake of the API.
 type countingTransport struct {
 	inner  http.RoundTripper
@@ -33,8 +35,6 @@ func (c *countingTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 }
 
 func (c *countingTransport) CloseIdleConnections() { c.closed <- struct{}{} }
-
-const closeWait = 10 * time.Second
 
 func TestStore_CloseIdleConnections(t *testing.T) {
 	t.Parallel()

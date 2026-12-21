@@ -10,14 +10,6 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 )
 
-var (
-	errUnknownExporter           = errors.New("unknown exporter")
-	errLoadtestExporterIsFailing = errors.New("loadtest: exporter is failing")
-)
-
-// ExporterMode selects the behaviour of the exporter used by the harness and the benchmarks.
-type ExporterMode string
-
 const (
 	// ExporterDiscard accepts and drops every batch immediately.
 	ExporterDiscard ExporterMode = "discard"
@@ -27,18 +19,18 @@ const (
 	ExporterFailing ExporterMode = "failing"
 )
 
-// ParseExporterMode validates an exporter mode name.
-func ParseExporterMode(s string) (ExporterMode, error) {
-	switch m := ExporterMode(s); m {
-	case ExporterDiscard, ExporterSlow, ExporterFailing:
-		return m, nil
-	default:
-		return "", fmt.Errorf("%w %q (want discard | slow | failing)", errUnknownExporter, s)
-	}
-}
-
 // SlowDelay is the time the "slow" exporter blocks on each Export call.
 const SlowDelay = 2 * time.Second
+
+var (
+	errUnknownExporter           = errors.New("unknown exporter")
+	errLoadtestExporterIsFailing = errors.New("loadtest: exporter is failing")
+)
+
+var _ exporter.Exporter = (*Exporter)(nil)
+
+// ExporterMode selects the behaviour of the exporter used by the harness and the benchmarks.
+type ExporterMode string
 
 // Exporter is a bulk exporter with a configurable behaviour that counts what it received.
 type Exporter struct {
@@ -49,7 +41,15 @@ type Exporter struct {
 	Failures atomic.Int64
 }
 
-var _ exporter.Exporter = (*Exporter)(nil)
+// ParseExporterMode validates an exporter mode name.
+func ParseExporterMode(s string) (ExporterMode, error) {
+	switch m := ExporterMode(s); m {
+	case ExporterDiscard, ExporterSlow, ExporterFailing:
+		return m, nil
+	default:
+		return "", fmt.Errorf("%w %q (want discard | slow | failing)", errUnknownExporter, s)
+	}
+}
 
 // NewExporter creates an Exporter for the mode.
 func NewExporter(mode ExporterMode) *Exporter {

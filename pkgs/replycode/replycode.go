@@ -3,7 +3,9 @@
 // address) reaches an error or a log. It imports only the standard library, as the public usage family must.
 package replycode
 
-import "strings"
+import (
+	"strings"
+)
 
 const (
 	// Fallback is the code of a reply whose first word is not a code.

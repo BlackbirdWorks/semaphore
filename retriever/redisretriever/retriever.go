@@ -20,6 +20,8 @@ var (
 	errRedisClientIsNot = errors.New("redis client is not initialized")
 )
 
+var _ retriever.InitializableRetriever = (*Retriever)(nil)
+
 // Retriever is the interface to fetch the flags from Redis.
 type Retriever struct {
 	// Options to connect to Redis
@@ -191,5 +193,3 @@ func (r *Retriever) readFlags(
 
 	return flagsData, nil
 }
-
-var _ retriever.InitializableRetriever = (*Retriever)(nil)

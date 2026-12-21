@@ -12,6 +12,8 @@ import (
 
 const shortURI = "/v1/feature/x/eval?a=b"
 
+type discard struct{}
+
 func BenchmarkRequestLogger(b *testing.B) {
 	for _, testCase := range []struct {
 		name   string
@@ -41,7 +43,5 @@ func BenchmarkRequestLogger(b *testing.B) {
 		})
 	}
 }
-
-type discard struct{}
 
 func (discard) Write(p []byte) (int, error) { return len(p), nil }

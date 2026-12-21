@@ -11,6 +11,9 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 )
 
+// maxClusterTx is the most transactions of one call that run at the same time on a cluster.
+const maxClusterTx = 8
+
 // pipes are the commands of one call. All of them go in one pipeline, except on a cluster with the MULTI/EXEC
 // check: a transaction is one key (go-redis refuses one that spans slots), so each set has a transaction of its own.
 // The commands are built first and added to a pipeline, or to a transaction, when the call runs.
@@ -23,6 +26,9 @@ type pipes struct {
 	mainTx bool           // the main commands are one transaction
 	split  bool           // each set segment is a transaction of its own
 }
+
+// outcome is the result of one pipeline or transaction: the client error, as the client gave it.
+type outcome struct{ err error }
 
 // newPipes returns the commands of a call. Without a cluster, the one pipeline is a transaction when the
 // provider checks in MULTI/EXEC.
@@ -59,9 +65,6 @@ func (ps *pipes) doMain(ctx context.Context, args []any) *redis.Cmd {
 	return cmd
 }
 
-// outcome is the result of one pipeline or transaction: the client error, as the client gave it.
-type outcome struct{ err error }
-
 // run sends cmds in one pipeline, or in one MULTI/EXEC.
 func (ps *pipes) run(ctx context.Context, cmds []*redis.Cmd, inTx bool) outcome {
 	fill := func(pipe redis.Pipeliner) error {
@@ -93,9 +96,6 @@ func (ps *pipes) run(ctx context.Context, cmds []*redis.Cmd, inTx bool) outcome 
 
 	return out
 }
-
-// maxClusterTx is the most transactions of one call that run at the same time on a cluster.
-const maxClusterTx = 8
 
 // exec runs the pipelines and keeps their errors joined in ps.err, the main pipeline first. A pipeline with no
 // command is not sent. A single pipeline keeps the client error as it is: the classification of a reply compares it.

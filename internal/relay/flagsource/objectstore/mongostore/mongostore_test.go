@@ -26,6 +26,9 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/mongofake"
 )
 
+const goffWant = `{"alpha":{"off":false,"percentage":12.5,"steps":[1,2,"three",null]},` +
+	`"zeta":{"defaultRule":{"variation":"on"},"variations":{"on":true}}}`
+
 // docs of the GOFF-shaped collection of the tests, and the flag set file they make.
 func goffDocs() []bson.D {
 	return []bson.D{
@@ -36,9 +39,6 @@ func goffDocs() []bson.D {
 			bson.E{Key: fieldOff, Value: false}),
 	}
 }
-
-const goffWant = `{"alpha":{"off":false,"percentage":12.5,"steps":[1,2,"three",null]},` +
-	`"zeta":{"defaultRule":{"variation":"on"},"variations":{"on":true}}}`
 
 func TestMongoStore_Get(t *testing.T) {
 	t.Parallel()

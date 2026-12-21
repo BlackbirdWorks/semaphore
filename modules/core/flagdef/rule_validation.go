@@ -13,6 +13,10 @@ const (
 	wrapNotExistFormat = "%w %s does not exist"
 )
 
+// maxProgressivePercentage is the largest percentage that a progressive rollout starts from. An end percentage above
+// it reads as it, as GO Feature Flag does.
+const maxProgressivePercentage = 100
+
 var (
 	errRolloutInitialNotLowerThanEnd = errors.New(
 		"invalid progressive rollout, initial percentage should be lower than end percentage",
@@ -38,16 +42,16 @@ var (
 	)
 )
 
+// heldQuery is the resolved query that a validation keeps alive: it is empty (nil query) for a rule without a nikunjy
+// query.
+type heldQuery struct{ query *ResolvedQuery }
+
 // IsValid is checking if the rule is valid.
 func (r *Rule) IsValid(svc *Service, defaultRule bool, variations map[string]*any) error {
 	_, err := r.validate(svc, defaultRule, variations)
 
 	return err
 }
-
-// heldQuery is the resolved query that a validation keeps alive: it is empty (nil query) for a rule without a nikunjy
-// query.
-type heldQuery struct{ query *ResolvedQuery }
 
 // validate is IsValid. It also returns the resolved query of a nikunjy query, with the evaluator that validated it, so
 // that the caller does not look the query up again and keeps it alive until a rule points to it. The held query is
@@ -140,10 +144,6 @@ func (*Rule) validateSinglePercentage(p float64, errCtx string) error {
 
 	return nil
 }
-
-// maxProgressivePercentage is the largest percentage that a progressive rollout starts from. An end percentage above
-// it reads as it, as GO Feature Flag does.
-const maxProgressivePercentage = 100
 
 // validateProgressiveRollout validates the progressive rollout configuration of the rule.
 // It checks that the initial percentage is lower than the end percentage, and that

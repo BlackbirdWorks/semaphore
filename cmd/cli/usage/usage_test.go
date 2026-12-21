@@ -22,8 +22,6 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/ddbglobal"
 )
 
-var errConnect = errors.New("connect failed")
-
 const (
 	region        = "r1"
 	bootstrapFile = `version: 2
@@ -41,6 +39,12 @@ connections:
 	day16           = "2099-06-16"
 	kindHr          = "hour"
 )
+
+var errConnect = errors.New("connect failed")
+
+var errDiskFull = errors.New("disk full")
+
+type failingWriter struct{}
 
 func start() time.Time { return time.Date(2099, 6, 15, 10, 10, 0, 0, time.UTC) }
 
@@ -281,10 +285,6 @@ func TestRollupCmd_Run_EmptyTable(t *testing.T) {
 	assert.Contains(t, out, oneBucketFolded)
 	assert.Contains(t, out, "items written: 1")
 }
-
-type failingWriter struct{}
-
-var errDiskFull = errors.New("disk full")
 
 func (failingWriter) Write([]byte) (int, error) { return 0, errDiskFull }
 

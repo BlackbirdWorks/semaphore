@@ -25,6 +25,20 @@ import (
 
 const containerName = "testcontainer"
 
+type exportCase struct {
+	wantErr      assert.ErrorAssertionFunc
+	exporter     *azureexporter.Exporter
+	name         string
+	wantBlobName string
+	events       []exporter.ExportableEvent
+	// batches, when set, replaces events: one Export call per batch, all inside the frozen clock of the package.
+	batches [][]exporter.ExportableEvent
+	// wantLines are all the lines of all the blobs of a row with batches (in any order).
+	wantLines []string
+	// wantBlobs is the number of blobs in the container; zero means one blob.
+	wantBlobs int
+}
+
 // flushedEvents returns flushes batches of perFlush events with different user keys, and their JSON lines.
 func flushedEvents(flushes, perFlush int) ([][]exporter.ExportableEvent, []string) {
 	batches := make([][]exporter.ExportableEvent, 0, flushes)
@@ -53,20 +67,6 @@ func flushedEvents(flushes, perFlush int) ([][]exporter.ExportableEvent, []strin
 	}
 
 	return batches, lines
-}
-
-type exportCase struct {
-	wantErr      assert.ErrorAssertionFunc
-	exporter     *azureexporter.Exporter
-	name         string
-	wantBlobName string
-	events       []exporter.ExportableEvent
-	// batches, when set, replaces events: one Export call per batch, all inside the frozen clock of the package.
-	batches [][]exporter.ExportableEvent
-	// wantLines are all the lines of all the blobs of a row with batches (in any order).
-	wantLines []string
-	// wantBlobs is the number of blobs in the container; zero means one blob.
-	wantBlobs int
 }
 
 func TestAzureBlobStorage_Export(t *testing.T) {

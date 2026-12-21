@@ -1,8 +1,5 @@
 package flagdef
 
-// ResolutionReason is an enum following the open-feature specs about resolution reasons.
-type ResolutionReason = string
-
 const (
 	// ReasonTargetingMatch The resolved value was the result of a dynamic evaluation,
 	// such as a rule or specific user-targeting.
@@ -41,3 +38,6 @@ const (
 	// ReasonOffline Indicates that Semaphore is currently evaluating in offline mode.
 	ReasonOffline ResolutionReason = "OFFLINE"
 )
+
+// ResolutionReason is an enum following the open-feature specs about resolution reasons.
+type ResolutionReason = string

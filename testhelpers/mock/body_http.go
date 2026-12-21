@@ -16,6 +16,9 @@ type BodyHTTP struct {
 	Size int64
 }
 
+// repeatedByte is a reader of the byte "a" without an end.
+type repeatedByte struct{}
+
 // Do answers the request.
 func (c BodyHTTP) Do(*http.Request) (*http.Response, error) {
 	if c.Size < 0 {
@@ -30,9 +33,6 @@ func (c BodyHTTP) Do(*http.Request) (*http.Response, error) {
 		Header:        http.Header{},
 	}, nil
 }
-
-// repeatedByte is a reader of the byte "a" without an end.
-type repeatedByte struct{}
 
 func (repeatedByte) Read(p []byte) (int, error) {
 	for i := range p {

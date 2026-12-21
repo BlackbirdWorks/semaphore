@@ -12,6 +12,14 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentcall"
 )
 
+const (
+	// shapeNone is the shape of a reply that is never recovered from a failed pipeline: the probes of Init.
+	shapeNone = -2
+	// shapeInt is the shape of an integer reply that is 0 or 1. A shape of zero or more is a list of that length of
+	// such integers.
+	shapeInt = -1
+)
+
 // result accumulates the outcome of the commands of one call.
 type result struct {
 	execErr   error
@@ -22,6 +30,12 @@ type result struct {
 	closed    bool // the provider was shut down when the call ended
 	// deadlineRace: the call ended as ClassCanceled by the deadline of the caller before its context reported it
 	deadlineRace bool
+}
+
+// keyCheck is what the EXISTS of a set key says.
+type keyCheck struct {
+	known  bool // false when the key was not checked or the check failed
+	exists bool
 }
 
 // isMalformed tells whether err is a parse or protocol error: not a transport, context or connection error and not
@@ -84,14 +98,6 @@ func (r *result) noteClass(class Class) {
 		r.class = class
 	}
 }
-
-const (
-	// shapeNone is the shape of a reply that is never recovered from a failed pipeline: the probes of Init.
-	shapeNone = -2
-	// shapeInt is the shape of an integer reply that is 0 or 1. A shape of zero or more is a list of that length of
-	// such integers.
-	shapeInt = -1
-)
 
 // validShape tells whether a reply value is the one a command of the shape returns.
 func validShape(val any, shape int) bool {
@@ -215,12 +221,6 @@ func readInt(reply any) (int64, bool) {
 	}
 
 	return val, true
-}
-
-// keyCheck is what the EXISTS of a set key says.
-type keyCheck struct {
-	known  bool // false when the key was not checked or the check failed
-	exists bool
 }
 
 // checkKey reads the EXISTS of the key of a set. With MissingNotMember a missing key is an empty segment, so the

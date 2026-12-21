@@ -14,9 +14,6 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/tlsroots"
 )
 
-// Class is the closed set of failure classes an operator can act on.
-type Class string
-
 // The classes.
 const (
 	// ClassRefused is a host that answered that nothing listens on the port.
@@ -36,6 +33,33 @@ const (
 	// ClassOther is any other failure.
 	ClassOther Class = "other"
 )
+
+// causelessText is the text that stands for an error whose own text can not be read.
+const causelessText = "an error without a cause"
+
+var _ fmt.Stringer = Class("")
+
+// Class is the closed set of failure classes an operator can act on.
+type Class string
+
+// Error is a failure with its class. Its text is the class: it never holds a secret.
+type Error struct {
+	wrapped error
+	class   Class
+	detail  string
+}
+
+// fixedTextError is a failure of a client whose text is fixed: a sentinel of the library, never an address or a secret.
+type fixedTextError struct {
+	err  error
+	text string
+}
+
+type tagged struct {
+	sentinel error
+	detail   string
+	class    Class
+}
 
 // Cause is the fixed phrase of a class: what the class means, never the text of a client.
 func Cause(class Class) string {
@@ -59,13 +83,6 @@ func Cause(class Class) string {
 	}
 
 	return "the check failed"
-}
-
-// Error is a failure with its class. Its text is the class: it never holds a secret.
-type Error struct {
-	wrapped error
-	class   Class
-	detail  string
 }
 
 // Error implements error.
@@ -123,9 +140,6 @@ func Describe(raw error) string {
 	return fmt.Sprintf("error type %T", root)
 }
 
-// causelessText is the text that stands for an error whose own text can not be read.
-const causelessText = "an error without a cause"
-
 // text is the text of err, [causelessText] when err holds a [net.OpError] without a cause anywhere in its tree: the
 // Error method of such an error dereferences its nil cause, and so does the one of every error that holds it. Every
 // text of a foreign error that this package reads comes through here.
@@ -149,13 +163,8 @@ func replyWord(raw error) string {
 	return word
 }
 
-// fixedTextError is a failure of a client whose text is fixed: a sentinel of the library, never an address or a secret.
-type fixedTextError struct {
-	err  error
-	text string
-}
-
 func (f *fixedTextError) Error() string { return text(f.err) }
+
 func (f *fixedTextError) Unwrap() error { return f.err }
 
 // Fixed marks err as a sentinel of a client whose text is fixed: [Describe] then tells its text, not only its Go type.
@@ -182,13 +191,8 @@ func Tag(sentinel, raw error) error {
 	return &tagged{sentinel: sentinel, class: Classify(raw), detail: Describe(raw)}
 }
 
-type tagged struct {
-	sentinel error
-	detail   string
-	class    Class
-}
-
 func (t *tagged) Error() string { return text(t.sentinel) }
+
 func (t *tagged) Unwrap() error { return t.sentinel }
 
 // Wrap returns err with class attached: [errors.Is] still matches what err wraps and its text is unchanged, so a caller
@@ -243,8 +247,6 @@ func isAs[E error](err error) bool {
 
 // String implements [fmt.Stringer].
 func (c Class) String() string { return string(c) }
-
-var _ fmt.Stringer = Class("")
 
 // OfReplyCode is the class of the code word of an error reply of a Redis-compatible server (the first word of the
 // reply, see the replycode package): a refused login is [ClassAuth], a command that the ACL forbids is

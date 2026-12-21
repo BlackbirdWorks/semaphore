@@ -11,6 +11,28 @@ import (
 	"github.com/blackbirdworks/semaphore/flagspec"
 )
 
+const (
+	sourceNope = "nope"
+	setTwo     = "two"
+)
+
+const canaryKeyAcrossDocs = "canary-cross-document-key-77"
+
+// problem is the machine-readable part of a FieldError, as a test expects it.
+type problem struct {
+	code  flagspec.Code
+	kind  flagspec.EntryKind
+	name  string
+	path  string
+	index int
+}
+
+type flagCase struct {
+	mutate func(flagspec.Flags)
+	name   string
+	want   []problem
+}
+
 func validDocument() *flagspec.Document {
 	m := fixtureDocument()
 	m.APIVersion, m.Kind = flagspec.APIVersion, flagspec.DocumentKindManifest
@@ -23,15 +45,6 @@ func validFlagSet() *flagspec.FlagSetFile {
 	d.APIVersion, d.Kind = flagspec.APIVersion, flagspec.DocumentKindFlagSet
 
 	return d
-}
-
-// problem is the machine-readable part of a FieldError, as a test expects it.
-type problem struct {
-	code  flagspec.Code
-	kind  flagspec.EntryKind
-	name  string
-	path  string
-	index int
 }
 
 // problemsOf lists the problems of a validation error.
@@ -347,12 +360,6 @@ func TestValidateFlagSet(t *testing.T) {
 			}
 		})
 	}
-}
-
-type flagCase struct {
-	mutate func(flagspec.Flags)
-	name   string
-	want   []problem
 }
 
 func goodFlags() flagspec.Flags {
@@ -682,13 +689,6 @@ func emptyNamedFlag() flagspec.Flag {
 		DefaultRule: &flagspec.Rule{Variation: new("")},
 	}
 }
-
-const (
-	sourceNope = "nope"
-	setTwo     = "two"
-)
-
-const canaryKeyAcrossDocs = "canary-cross-document-key-77"
 
 func docOf(sets ...flagspec.FlagSet) *flagspec.FlagSetFile {
 	return &flagspec.FlagSetFile{FlagSets: sets}

@@ -180,7 +180,6 @@ linters:
     # ---- kept from the previous configuration (extra relative to gopherstack) ----
     - decorder
     - dogsled
-    - ginkgolinter
     - godox
     - goheader
     - gomodguard_v2
@@ -188,11 +187,8 @@ linters:
     - importas
     - interfacebloat
     - misspell
-    - zerologlint
 
     # ---- candidate linters, enabled once their findings were fixed ----
-    - arangolint # ArangoDB client best practices
-    - clickhouselint # ClickHouse native driver mistakes
     - dupword # duplicated words in comments and strings
     - embeddedstructfieldcheck # embedded fields first, separated from the regular ones
     - err113 # dynamic errors: sentinel or typed errors
@@ -209,6 +205,34 @@ linters:
     - unqueryvet # SELECT * in SQL queries
 
   settings:
+    decorder:
+      # Declaration order of each file: const, var, type, func; an init function comes first among the functions.
+      dec-order:
+        - const
+        - var
+        - type
+        - func
+      disable-dec-order-check: false
+      disable-init-func-first-check: false
+    grouper:
+      # One grouped import block per file.
+      import-require-single-import: true
+      import-require-grouping: true
+    gomodguard_v2:
+      blocked:
+        - module: github.com/thomaspoignant/go-feature-flag
+          match-type: prefix
+          reason: the upstream project is only a dependency of the provider tests module, never of the engine or the relay
+        - module: github.com/pkg/errors
+          reason: use the standard library errors package and fmt.Errorf with %w
+        - module: github.com/golang/protobuf
+          recommendations:
+            - google.golang.org/protobuf
+          reason: superseded by google.golang.org/protobuf
+        - module: github.com/satori/go.uuid
+          recommendations:
+            - github.com/google/uuid
+          reason: unmaintained
     forbidigo:
       # Forbid ad-hoc/global logging so every record goes through the
       # context-aware logger (pkgs/logctx, pkgs/slogkit). slog.Default and slog.New are not banned here: they live in

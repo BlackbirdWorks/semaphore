@@ -32,17 +32,6 @@ type Ctrl struct {
 	tracing        tracing.Providers
 }
 
-// NewManifest returns the handler that serves the flag manifest of a flagset.
-func NewManifest(
-	flagsetManager service.FlagSetResolver, metrics *metric.Metrics, opts ...semaphore.Option,
-) *Ctrl {
-	return &Ctrl{
-		flagsetManager: flagsetManager,
-		metrics:        metrics,
-		tracing:        semaphore.TracingOf(opts),
-	}
-}
-
 // Input is the request of the manifest endpoint.
 type Input struct {
 	semaphore.Request
@@ -52,6 +41,17 @@ type Input struct {
 type Output struct {
 	Capabilities string `header:"X-Manifest-Capabilities"`
 	Body         model.ManifestSuccessResponse
+}
+
+// NewManifest returns the handler that serves the flag manifest of a flagset.
+func NewManifest(
+	flagsetManager service.FlagSetResolver, metrics *metric.Metrics, opts ...semaphore.Option,
+) *Ctrl {
+	return &Ctrl{
+		flagsetManager: flagsetManager,
+		metrics:        metrics,
+		tracing:        semaphore.TracingOf(opts),
+	}
 }
 
 // GetManifest returns the flags configured in Semaphore as an OpenFeature flag manifest: the active flags,

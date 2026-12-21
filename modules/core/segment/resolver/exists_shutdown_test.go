@@ -18,20 +18,6 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 )
 
-// farDeadline is a deadline that no run of the tests reaches: a caller's context ends only when the test cancels it,
-// so no timer decides the outcome. It is also an exact value to assert on.
-func farDeadline() time.Time { return time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC) }
-
-// bubbleStart is the instant at which the clock of a [synctest] bubble starts: the context of the store's Shutdown
-// runs on it, so its deadline is that instant plus the time that the resolver leaves to the store.
-func bubbleStart() time.Time { return time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC) }
-
-// resolverNow is the instant that the clock of the resolver reports in the test of the shutdown grace: a large, odd
-// offset (26 h 17 min 3 s) from the clock of the bubble. The resolver counts the grace from its own clock at the
-// first call and at the store's start (the same instant: the grace is left whole), while a clock read from
-// [time.Now] in either place would be off by the offset and move the deadline by it.
-func resolverNow() time.Time { return time.Date(2000, 1, 2, 2, 17, 3, 0, time.UTC) }
-
 // storeCall is what the store's Shutdown saw of its context.
 type storeCall struct {
 	deadline time.Time
@@ -48,6 +34,33 @@ type stoppedByContext struct {
 	stopped chan struct{}
 	once    sync.Once
 }
+
+// hungExistsStore answers the lookups at once (Member for the segment segOther, Unknown for any other, so the
+// resolver asks Exists) and never returns from Exists until it is released, whatever its context says.
+type hungExistsStore struct {
+	segment.NoCapabilities
+
+	gate     chan struct{}
+	entered  chan struct{}
+	calls    []string
+	mu       sync.Mutex
+	once     sync.Once
+	existsOf atomic.Int64
+}
+
+// farDeadline is a deadline that no run of the tests reaches: a caller's context ends only when the test cancels it,
+// so no timer decides the outcome. It is also an exact value to assert on.
+func farDeadline() time.Time { return time.Date(2100, 1, 1, 0, 0, 0, 0, time.UTC) }
+
+// bubbleStart is the instant at which the clock of a [synctest] bubble starts: the context of the store's Shutdown
+// runs on it, so its deadline is that instant plus the time that the resolver leaves to the store.
+func bubbleStart() time.Time { return time.Date(2000, 1, 1, 0, 0, 0, 0, time.UTC) }
+
+// resolverNow is the instant that the clock of the resolver reports in the test of the shutdown grace: a large, odd
+// offset (26 h 17 min 3 s) from the clock of the bubble. The resolver counts the grace from its own clock at the
+// first call and at the store's start (the same instant: the grace is left whole), while a clock read from
+// [time.Now] in either place would be off by the offset and move the deadline by it.
+func resolverNow() time.Time { return time.Date(2000, 1, 2, 2, 17, 3, 0, time.UTC) }
 
 // newStoppedByContext returns the store; its Shutdown is released when the test ends, so a failed assertion leaves
 // nothing waiting.
@@ -349,19 +362,6 @@ func TestResolver_Shutdown_GraceCountsFromTheFirstCall(t *testing.T) {
 
 	receive(t, secondDone, &secondErr, "the second Shutdown did not end")
 	require.NoError(t, secondErr)
-}
-
-// hungExistsStore answers the lookups at once (Member for the segment segOther, Unknown for any other, so the
-// resolver asks Exists) and never returns from Exists until it is released, whatever its context says.
-type hungExistsStore struct {
-	segment.NoCapabilities
-
-	gate     chan struct{}
-	entered  chan struct{}
-	calls    []string
-	mu       sync.Mutex
-	once     sync.Once
-	existsOf atomic.Int64
 }
 
 func (s *hungExistsStore) Contains(_ context.Context, lookups []segment.Lookup) error {

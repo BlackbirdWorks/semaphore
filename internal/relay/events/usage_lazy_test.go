@@ -25,6 +25,21 @@ import (
 // countCloser counts its closes.
 type countCloser struct{ closes atomic.Int32 }
 
+type readResult struct {
+	reader *usage.Client
+	err    error
+}
+
+// gateCloser is a closer that waits for its gate, as the close of a store waits for the network.
+type gateCloser struct {
+	gate    chan struct{}
+	closing chan struct{}
+}
+
+// panicTracerProvider is a tracer provider whose tracer panics (the embedded provider is nil): a failure in the code
+// around the Open of the source.
+type panicTracerProvider struct{ trace.TracerProvider }
+
 func (c *countCloser) Close() error {
 	c.closes.Add(1)
 
@@ -74,11 +89,6 @@ func lazyRuntime(t *testing.T, defs ...events.ExporterDef) *events.Runtime {
 	require.NoError(t, err)
 
 	return runtime
-}
-
-type readResult struct {
-	reader *usage.Client
-	err    error
 }
 
 func readAsync(ctx context.Context, runtime *events.Runtime) <-chan readResult {
@@ -278,7 +288,7 @@ func TestRuntime_UsageReader_ClosedDuringOpenAndAfterClose(t *testing.T) {
 	require.ErrorIs(t, got.err, usage.ErrStore)
 
 	// the open closes the orphan after it released the waiter, so the close is awaited, not assumed
-	<-closer.closed
+	await(t, closer.closed, "the orphan store to be closed")
 
 	reader, _, err := runtime.UsageReader(context.Background(), "u")
 	require.NoError(t, err)
@@ -414,12 +424,6 @@ func TestRuntime_UsageReader_OpenContextHoldsNoRequestLogger(t *testing.T) {
 	assert.NotSame(t, logger, <-seen)
 }
 
-// gateCloser is a closer that waits for its gate, as the close of a store waits for the network.
-type gateCloser struct {
-	gate    chan struct{}
-	closing chan struct{}
-}
-
 func (c *gateCloser) Close() error {
 	close(c.closing)
 	<-c.gate
@@ -470,10 +474,6 @@ func TestRuntime_UsageReader_OrphanStoreCloseDoesNotHoldWaiters(t *testing.T) {
 
 	close(closer.gate)
 }
-
-// panicTracerProvider is a tracer provider whose tracer panics (the embedded provider is nil): a failure in the code
-// around the Open of the source.
-type panicTracerProvider struct{ trace.TracerProvider }
 
 // A panic outside the Open of the source (here in the tracer of the open) is an error of that open: the lock is
 // released, every request that waits for the open gets a store error and the process lives.

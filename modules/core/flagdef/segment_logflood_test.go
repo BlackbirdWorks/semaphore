@@ -32,6 +32,9 @@ type leavingProvider struct {
 	leave context.CancelFunc
 }
 
+// panicCapsProvider is a provider whose Capabilities panics: the one method of a provider that no call recovers.
+type panicCapsProvider struct{}
+
 func (p leavingProvider) Contains(ctx context.Context, _ []segment.Lookup) error {
 	p.leave()
 
@@ -70,9 +73,6 @@ func TestQueryContext_LookupSegments_RequestEndsDuringTheCall(t *testing.T) {
 		})
 	}
 }
-
-// panicCapsProvider is a provider whose Capabilities panics: the one method of a provider that no call recovers.
-type panicCapsProvider struct{}
 
 func (panicCapsProvider) Contains(context.Context, []segment.Lookup) error { return nil }
 

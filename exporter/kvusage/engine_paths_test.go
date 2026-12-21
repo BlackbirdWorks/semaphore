@@ -20,6 +20,34 @@ import (
 
 var errLost = errors.New("connection lost")
 
+// opTally counts the commands of a flush by kind.
+type opTally struct {
+	hIncrBy, expireAt, zAdd, persist, zRemRange, setEx int
+}
+
+// sentOps is what a flush sent, by kind.
+type sentOps struct {
+	hashes  map[string]map[string]int64
+	expiry  map[string]int64
+	members []kvusage.ZMember
+	ranges  []kvusage.Op
+	persist []kvusage.Op
+	markers []kvusage.Op
+}
+
+// lostCase is a flush whose first transaction loses its answer.
+type lostCase struct {
+	getErr      error
+	wantErr     error
+	name        string
+	afterHours  int
+	wantCount   int64
+	wantDropped int64
+	wantExecs   int
+	applied     bool
+	markerKnown bool
+}
+
 func usageAt(now time.Time, flagSet, key string, count int64) *exporter.UsageEvent {
 	used := now.Add(-time.Minute)
 
@@ -143,11 +171,6 @@ func TestEngine_Export_RoundTripsGrowByChunksNotFlags(t *testing.T) {
 			)
 		})
 	}
-}
-
-// opTally counts the commands of a flush by kind.
-type opTally struct {
-	hIncrBy, expireAt, zAdd, persist, zRemRange, setEx int
 }
 
 func (o *opTally) add(kind kvusage.OpKind) {
@@ -276,16 +299,6 @@ func TestEngine_Export_CommandsOfTenThousandFlags(t *testing.T) {
 
 // tenThousandCount is the count of the flag number i: it varies, so that a count written to the wrong flag is seen.
 func tenThousandCount(i int) int64 { return int64(i%5 + 1) }
-
-// sentOps is what a flush sent, by kind.
-type sentOps struct {
-	hashes  map[string]map[string]int64
-	expiry  map[string]int64
-	members []kvusage.ZMember
-	ranges  []kvusage.Op
-	persist []kvusage.Op
-	markers []kvusage.Op
-}
 
 // byMember sorts the members of a ZADD by name, the order of the test.
 func byMember(a, b kvusage.ZMember) int { return strings.Compare(a.Member, b.Member) }
@@ -706,19 +719,6 @@ func lostAnswer(client *fakeClient, applied bool) func([]kvusage.Op) kvusage.TxR
 
 		return kvusage.TxResult{ExecErr: errLost}
 	}
-}
-
-// lostCase is a flush whose first transaction loses its answer.
-type lostCase struct {
-	getErr      error
-	wantErr     error
-	name        string
-	afterHours  int
-	wantCount   int64
-	wantDropped int64
-	wantExecs   int
-	applied     bool
-	markerKnown bool
 }
 
 // lostRig is a client whose first transaction loses its answer, with the number of transactions that it got, and the

@@ -22,6 +22,10 @@ const (
 	flagManifestDest           = "--flag_manifest_destination"
 )
 
+var errWrite = errors.New("disk full")
+
+type failingWriter struct{}
+
 func TestMain(m *testing.M) {
 	err := os.Setenv("NO_COLOR", "1")
 	if err != nil {
@@ -156,10 +160,6 @@ func TestManifestMissingRequiredFlag(t *testing.T) {
 	)
 	require.ErrorContains(t, err, flagManifestDest)
 }
-
-type failingWriter struct{}
-
-var errWrite = errors.New("disk full")
 
 func (failingWriter) Write([]byte) (int, error) { return 0, errWrite }
 

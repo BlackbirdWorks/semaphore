@@ -38,10 +38,48 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
+const (
+	acceleratorInterval = time.Second
+	acceleratorOn       = "  eventAccelerator: {connection: events, minInterval: 1s}\n"
+)
+
+const s3RequestsSeries = "semaphore_s3_requests_total"
+
+var errStoreDown = errors.New("the store is down")
+
 // requestCounter counts the requests of the relay to the store, by kind.
 type requestCounter struct {
 	next                            http.RoundTripper
 	lists, heads, gets, conditional atomic.Int64
+}
+
+// outage is a round tripper that can make the emulator unreachable.
+type outage struct {
+	next http.RoundTripper
+	down atomic.Bool
+}
+
+// windows is the timer of the accelerator that the test drives: a window of a burst ends when the test says so, and
+// the wait after a failed receive is recorded and never ends (the test needs no second try).
+type windows struct {
+	end      chan struct{}
+	backoffs chan time.Duration
+	interval time.Duration
+}
+
+// acceleratorRig is a core on an S3 bucket that notifies an SQS queue of every object written to it.
+type acceleratorRig struct {
+	*rig
+
+	srv  *gopherstack.Server
+	sqs  *sqs.Client
+	win  *windows
+	wire *requestCounter
+	// docFor is the bootstrap file of the rig with the given eventAccelerator setting.
+	docFor func(setting string) string
+	queue  string
+	bucket string
+	opts   bootstrap.LoadOptions
 }
 
 func (c *requestCounter) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -109,14 +147,6 @@ func TestE2E_FlagSourcesS3(t *testing.T) {
 	}
 
 	runFlags(t, store)
-}
-
-var errStoreDown = errors.New("the store is down")
-
-// outage is a round tripper that can make the emulator unreachable.
-type outage struct {
-	next http.RoundTripper
-	down atomic.Bool
 }
 
 func (o *outage) RoundTrip(req *http.Request) (*http.Response, error) {
@@ -323,14 +353,6 @@ func TestE2E_FlagSourcesUnchangedPassReadsNothing(t *testing.T) {
 	trigger(func() { harness.poll(t) }, 1, 1, 0)
 }
 
-// windows is the timer of the accelerator that the test drives: a window of a burst ends when the test says so, and
-// the wait after a failed receive is recorded and never ends (the test needs no second try).
-type windows struct {
-	end      chan struct{}
-	backoffs chan time.Duration
-	interval time.Duration
-}
-
 func newWindows(interval time.Duration) *windows {
 	return &windows{end: make(chan struct{}), backoffs: make(chan time.Duration, 64), interval: interval}
 }
@@ -347,26 +369,6 @@ func (w *windows) wait(ctx context.Context, d time.Duration) error {
 		return fmt.Errorf("windows: %w", ctx.Err())
 	}
 }
-
-// acceleratorRig is a core on an S3 bucket that notifies an SQS queue of every object written to it.
-type acceleratorRig struct {
-	*rig
-
-	srv  *gopherstack.Server
-	sqs  *sqs.Client
-	win  *windows
-	wire *requestCounter
-	// docFor is the bootstrap file of the rig with the given eventAccelerator setting.
-	docFor func(setting string) string
-	queue  string
-	bucket string
-	opts   bootstrap.LoadOptions
-}
-
-const (
-	acceleratorInterval = time.Second
-	acceleratorOn       = "  eventAccelerator: {connection: events, minInterval: 1s}\n"
-)
 
 // startAccelerated starts a core whose flag set files are a gopherstack bucket and whose event accelerator reads a
 // queue that the bucket notifies.
@@ -637,8 +639,6 @@ func TestE2E_FlagsSectionS3(t *testing.T) {
 	got, _ = harness.value("")
 	assert.EqualValues(t, 5, got)
 }
-
-const s3RequestsSeries = "semaphore_s3_requests_total"
 
 // s3Requests scrapes the metrics endpoint and returns the count of one series of the S3 request metric, by its labels
 // (for example `connection="src",operation="get",result="ok"`).

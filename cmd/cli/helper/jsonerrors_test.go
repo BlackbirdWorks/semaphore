@@ -34,6 +34,10 @@ const (
 
 var errRun = errors.New("run failed")
 
+var errWrite = errors.New("disk full")
+
+type failingWriter struct{}
+
 func kongTestFlags(t *testing.T) []*kong.Flag {
 	t.Helper()
 
@@ -344,10 +348,6 @@ func TestPrintLinesRoutesResultsToStdoutAndDiagnosticsToStderr(t *testing.T) {
 		})
 	}
 }
-
-type failingWriter struct{}
-
-var errWrite = errors.New("disk full")
 
 func (failingWriter) Write([]byte) (int, error) { return 0, errWrite }
 

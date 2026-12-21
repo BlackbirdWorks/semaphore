@@ -38,19 +38,55 @@ const (
 	envKeyJSON           = "env.json"
 )
 
+const (
+	tcKafka       = "kafka"
+	tcConnections = "connections"
+	tcAdminkeys   = "adminKeys"
+	tcAccesskeyid = "accessKeyId"
+	tcExporters   = "exporters"
+	tcAccountkey  = "accountKey"
+	tcHeaders     = "headers"
+	tcRolearn     = "roleArn"
+	tcBucket      = "bucket"
+	tcMeta        = "meta"
+	tcPath        = "path"
+	tcExternalid  = "externalId"
+	tcTablename   = "tableName"
+	tcKind        = "kind"
+	tcConnection  = "connection"
+)
+
+const (
+	tcAuth              = "auth"
+	tcCredentials       = "credentials"
+	tcNotifiers         = "notifiers"
+	tcGooglecredentials = "googleCredentials"
+)
+
+const (
+	tcConnectionsABucket               = "connections.a.bucket"
+	tcConnectionsARetryMaxattempts     = "connections.a.retry.maxAttempts"
+	tcAuthAdminkeys0                   = "auth.adminKeys[0]"
+	tcConnectionsAEndpoint             = "connections.a.endpoint"
+	tcObservabilityTracingOtlpendpoint = "observability.tracing.otlpEndpoint"
+	tcExportersEKafkaAddresses0        = "exporters.e.kafka.addresses[0]"
+	tcServerListeners0Address          = "server.listeners[0].address"
+	tc60S                              = "60s"
+)
+
 var errNoFile = errors.New("file does not exist")
 
 // envMap is an injected environment.
 type envMap map[string]string
+
+// fileMap is an injected file system.
+type fileMap map[string]string
 
 func (e envMap) lookup(name string) (string, bool) {
 	v, ok := e[name]
 
 	return v, ok
 }
-
-// fileMap is an injected file system.
-type fileMap map[string]string
 
 func (f fileMap) read(name string) ([]byte, error) {
 	if content, ok := f[name]; ok {
@@ -103,42 +139,6 @@ func findError(t *testing.T, err, sentinel error, path string) *bootstrap.Error 
 
 	return nil
 }
-
-const (
-	tcKafka       = "kafka"
-	tcConnections = "connections"
-	tcAdminkeys   = "adminKeys"
-	tcAccesskeyid = "accessKeyId"
-	tcExporters   = "exporters"
-	tcAccountkey  = "accountKey"
-	tcHeaders     = "headers"
-	tcRolearn     = "roleArn"
-	tcBucket      = "bucket"
-	tcMeta        = "meta"
-	tcPath        = "path"
-	tcExternalid  = "externalId"
-	tcTablename   = "tableName"
-	tcKind        = "kind"
-	tcConnection  = "connection"
-)
-
-const (
-	tcAuth              = "auth"
-	tcCredentials       = "credentials"
-	tcNotifiers         = "notifiers"
-	tcGooglecredentials = "googleCredentials"
-)
-
-const (
-	tcConnectionsABucket               = "connections.a.bucket"
-	tcConnectionsARetryMaxattempts     = "connections.a.retry.maxAttempts"
-	tcAuthAdminkeys0                   = "auth.adminKeys[0]"
-	tcConnectionsAEndpoint             = "connections.a.endpoint"
-	tcObservabilityTracingOtlpendpoint = "observability.tracing.otlpEndpoint"
-	tcExportersEKafkaAddresses0        = "exporters.e.kafka.addresses[0]"
-	tcServerListeners0Address          = "server.listeners[0].address"
-	tc60S                              = "60s"
-)
 
 // isOverrideName reports whether the name is one of the seven variables that the loader reads as overrides. The
 // injected environments leave exactly these unset, so that they keep their validated values; any other name, with

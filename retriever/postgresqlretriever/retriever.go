@@ -30,14 +30,8 @@ var (
 	errDatabaseConnectionPoolIs = errors.New("database connection pool is not initialized")
 )
 
-// defaultColumns returns the names of the columns when the configuration does not set them.
-func defaultColumns() map[string]string {
-	return map[string]string{
-		flagNameColumn: flagNameColumn,
-		flagsetKey:     flagsetKey,
-		configKey:      configKey,
-	}
-}
+// compile-time check of the interface implemented by the type.
+var _ retriever.InitializableRetriever = (*Retriever)(nil)
 
 // Retriever retrieves flag configurations from PostgreSQL.
 type Retriever struct {
@@ -65,6 +59,15 @@ type session struct {
 	pool        *pgxpool.Pool
 	columnNames map[string]string
 	flagset     string
+}
+
+// defaultColumns returns the names of the columns when the configuration does not set them.
+func defaultColumns() map[string]string {
+	return map[string]string{
+		flagNameColumn: flagNameColumn,
+		flagsetKey:     flagsetKey,
+		configKey:      configKey,
+	}
 }
 
 // Init connects to PostgreSQL and prepares the retriever for the flagset.
@@ -288,6 +291,3 @@ func flagsetName(flagset *string) string {
 
 	return ""
 }
-
-// compile-time check of the interface implemented by the type.
-var _ retriever.InitializableRetriever = (*Retriever)(nil)

@@ -13,15 +13,23 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
 )
 
-// keyState is what the store holds for a segment of one lookup.
-type keyState string
-
 const (
 	holdsMember    keyState = "holds the id" // the set holds the id (the member key exists)
 	holdsOther     keyState = "holds others" // the set exists and holds other ids
 	holdsNothing   keyState = "no key"       // the key does not exist
 	missingDefault          = valkeysegment.MissingKey("")
 )
+
+// keyState is what the store holds for a segment of one lookup.
+type keyState string
+
+type modelSegment struct {
+	name    string
+	key     string
+	layout  valkeysegment.Layout
+	missing valkeysegment.MissingKey
+	held    keyState
+}
 
 // wantState is the answer that a segment owes for what the store holds: the one place of the model.
 func wantState(layout valkeysegment.Layout, missing valkeysegment.MissingKey, held keyState) segment.State {
@@ -35,14 +43,6 @@ func wantState(layout valkeysegment.Layout, missing valkeysegment.MissingKey, he
 	}
 
 	return segment.NotMember
-}
-
-type modelSegment struct {
-	name    string
-	key     string
-	layout  valkeysegment.Layout
-	missing valkeysegment.MissingKey
-	held    keyState
 }
 
 // seed writes what the segment holds to the store and returns its options.

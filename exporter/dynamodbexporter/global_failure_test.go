@@ -19,6 +19,13 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
+// slowClient runs a hook inside the first last-use call of a flush.
+type slowClient struct {
+	client dynamodbexporter.Client
+	hook   func()
+	once   sync.Once
+}
+
 // export delivers records to the exporter once, the way the manager does: it never delivers them again.
 func export(t *testing.T, exp *dynamodbexporter.Exporter, records ...*exporter.UsageEvent) {
 	t.Helper()
@@ -523,13 +530,6 @@ func TestGlobalTable_ClockSkewIsHealedForLateItem(t *testing.T) {
 	w.converge()
 
 	w.both(t, "f1", 8)
-}
-
-// slowClient runs a hook inside the first last-use call of a flush.
-type slowClient struct {
-	client dynamodbexporter.Client
-	hook   func()
-	once   sync.Once
 }
 
 func (c *slowClient) UpdateItem(

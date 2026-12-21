@@ -72,6 +72,14 @@ type txState struct {
 	active bool
 }
 
+// countingConn counts the writes of the client to the server: one write is one flush of a pipeline.
+type countingConn struct {
+	net.Conn
+
+	writes *atomic.Int64
+	closed chan<- struct{} // optional: gets a value when the client closes the connection
+}
+
 // OnCommand makes the server call fn after it served a data command outside a transaction, and when a data command
 // is queued inside one (before EXEC runs them): the test removes a key there, between the two commands of a lookup.
 func (s *stubServer) OnCommand(fn func(name string)) {
@@ -663,14 +671,6 @@ func (s *stubServer) setKey(key string) {
 	defer s.mu.Unlock()
 
 	s.keys[key] = true
-}
-
-// countingConn counts the writes of the client to the server: one write is one flush of a pipeline.
-type countingConn struct {
-	net.Conn
-
-	writes *atomic.Int64
-	closed chan<- struct{} // optional: gets a value when the client closes the connection
 }
 
 func (c *countingConn) Close() error {

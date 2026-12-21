@@ -20,6 +20,9 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 )
 
+//go:embed testdata/fixtures
+var fixturesFS embed.FS
+
 // countingMarshaler counts how often a flag is encoded.
 type countingMarshaler struct {
 	calls *atomic.Int64
@@ -199,9 +202,6 @@ func TestChange_MemoFollowsThePointer(t *testing.T) {
 	assert.NotEqual(t, changeA1.Flags["f"], changeA2.Flags["f"])
 	assert.NotEqual(t, mapID(changeA1.Flags), mapID(changeA2.Flags))
 }
-
-//go:embed testdata/fixtures
-var fixturesFS embed.FS
 
 // The answer of the flag change endpoint is a client contract: its bytes stay what they were, for a flag set with
 // plain flags and for one whose flags use segments (their hashes carry the members of the segments).

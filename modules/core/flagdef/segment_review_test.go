@@ -25,6 +25,117 @@ const (
 	pathInnerID = "user.inner.id"
 )
 
+type userID struct {
+	ID string `json:"id"`
+}
+
+type scored struct {
+	ID    string  `json:"id"`
+	Score float64 `json:"score"`
+}
+
+type cycle struct {
+	*cycle
+
+	ID string `json:"id"`
+}
+
+type loop struct {
+	Next *loop  `json:"next"`
+	ID   string `json:"id"`
+}
+
+type deeper struct {
+	ID string `json:"id"`
+}
+
+type shallow struct {
+	deeper
+
+	ID string `json:"id"`
+}
+
+type first struct {
+	ID string
+}
+
+type second struct {
+	ID string
+}
+
+type sameDepth struct {
+	first
+	second
+}
+
+type plainID struct {
+	ID string
+}
+
+type taggedID struct {
+	Other string `json:"ID"` //nolint:tagliatelle // the tie of names needs the exact name ID
+}
+
+type taggedTie struct {
+	plainID
+	taggedID
+}
+
+type embedsTime struct {
+	*time.Time
+
+	ID string `json:"id"`
+}
+
+type panicsOnMarshal struct{}
+
+type withMarshaler struct {
+	Inner *marshaled `json:"inner"`
+}
+
+type marshaled struct{}
+
+type hiddenFields struct {
+	id      string
+	Skipped string `json:"-"`
+	Renamed string `json:"uid"`
+}
+
+type base struct {
+	ID string `json:"id"`
+}
+
+type embeds struct{ base }
+
+type embedsPointer struct{ *base }
+
+type withPointer struct {
+	User *userID `json:"user"`
+}
+
+type numbered struct {
+	N int64 `json:"n"`
+}
+
+type userName string
+
+type profile struct {
+	User userID `json:"user"`
+}
+
+type deepNumber struct {
+	Inner struct {
+		ID jsonkit.Number `json:"id"`
+	} `json:"inner"`
+}
+
+// countingObject counts how many times it is converted to JSON.
+type countingObject struct {
+	conversions *atomic.Int32
+	id          string
+	email       string
+}
+
 func TestScheduledStepSegmentsAreValidated(t *testing.T) {
 	t.Parallel()
 
@@ -291,31 +402,11 @@ func TestSegmentOperandErrorsAreOnlyReportedWhenReached(t *testing.T) {
 	}
 }
 
-type userID struct {
-	ID string `json:"id"`
-}
-
-type scored struct {
-	ID    string  `json:"id"`
-	Score float64 `json:"score"`
-}
-
-type cycle struct {
-	*cycle
-
-	ID string `json:"id"`
-}
-
 func newCycle() *cycle {
 	c := &cycle{ID: keyAlice}
 	c.cycle = c
 
 	return c
-}
-
-type loop struct {
-	Next *loop  `json:"next"`
-	ID   string `json:"id"`
 }
 
 func newLoop() *loop {
@@ -325,94 +416,10 @@ func newLoop() *loop {
 	return l
 }
 
-type deeper struct {
-	ID string `json:"id"`
-}
-
-type shallow struct {
-	deeper
-
-	ID string `json:"id"`
-}
-
-type first struct {
-	ID string
-}
-
-type second struct {
-	ID string
-}
-
-type sameDepth struct {
-	first
-	second
-}
-
-type plainID struct {
-	ID string
-}
-
-type taggedID struct {
-	Other string `json:"ID"` //nolint:tagliatelle // the tie of names needs the exact name ID
-}
-
-type taggedTie struct {
-	plainID
-	taggedID
-}
-
-type embedsTime struct {
-	*time.Time
-
-	ID string `json:"id"`
-}
-
-type panicsOnMarshal struct{}
-
 func (panicsOnMarshal) MarshalJSON() ([]byte, error) { panic(secretID()) }
-
-type withMarshaler struct {
-	Inner *marshaled `json:"inner"`
-}
-
-type marshaled struct{}
 
 //nolint:unparam // the interface needs the error
 func (marshaled) MarshalJSON() ([]byte, error) { return []byte(`{"id": "alice"}`), nil }
-
-type hiddenFields struct {
-	id      string
-	Skipped string `json:"-"`
-	Renamed string `json:"uid"`
-}
-
-type base struct {
-	ID string `json:"id"`
-}
-
-type embeds struct{ base }
-
-type embedsPointer struct{ *base }
-
-type withPointer struct {
-	User *userID `json:"user"`
-}
-
-type numbered struct {
-	N int64 `json:"n"`
-}
-
-type userName string
-
-type profile struct {
-	User userID `json:"user"`
-}
-
-type deepNumber struct {
-	Inner struct {
-		ID jsonkit.Number `json:"id"`
-	} `json:"inner"`
-}
 
 // A number of a typed object keeps every digit where it sits (the last member of the path, at any depth), and the
 // text of the object is read once for the path: a null, a repeated name and a long decimal give what they gave.
@@ -901,13 +908,6 @@ func TestSegmentUnknownTermDoesNotHideAnOperandError(t *testing.T) {
 			assert.Equal(t, segment.StatusStoreError, details.SegmentStatus)
 		})
 	}
-}
-
-// countingObject counts how many times it is converted to JSON.
-type countingObject struct {
-	conversions *atomic.Int32
-	id          string
-	email       string
 }
 
 //nolint:unparam // the interface needs the error

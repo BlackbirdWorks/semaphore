@@ -18,6 +18,51 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
 
+// The bounds of a writer.
+const (
+	// DefaultBatchSize is the members of one command.
+	DefaultBatchSize = 1000
+	// DefaultConcurrency is how many batches of a streamed call run at once.
+	DefaultConcurrency = 4
+	// DefaultPipeline is how many commands go out in one round trip.
+	DefaultPipeline = 16
+	// DefaultSwapShare is the share of changed ids from which a snapshot set is replaced whole: half.
+	DefaultSwapShare = 0.5
+	// DefaultLockTTL is the life of the lock of a writer: one minute. A keeper renews it every third of its life
+	// while a call works, whatever blocks (a slow input, a long scan), so the life only bounds how long a writer that
+	// died holds the segment.
+	DefaultLockTTL = segmentadmin.DefaultLockTTL
+)
+
+const (
+	// maxBatchSize is the most members of one command (the bound of [WithBatchSize]).
+	maxBatchSize = 100_000
+	// maxConcurrency is the most batches of a streamed call that run at once (the bound of [WithConcurrency]).
+	maxConcurrency = 256
+	// unsetConcurrency marks a writer whose caller did not call WithConcurrency.
+	unsetConcurrency = -1
+	// maxPipeline is the most commands of one round trip (the bound of [WithPipeline]).
+	maxPipeline = 1024
+	// finishTimeout bounds the steps that run once the members are changed, on a context of their own.
+	finishTimeout = 10 * time.Second
+	tries         = 3
+	retryDelay    = 100 * time.Millisecond
+	tokenBytes    = 16
+	versionBytes  = 8
+	// epochBytes is the size of the random identity that a new metadata record gets (see [Report.MetaEpoch]).
+	epochBytes = 16
+)
+
+const (
+	// PathBatched is a check, then a write of what differs, batch by batch, in place.
+	PathBatched Path = "batched"
+	// PathSwap is a load into a fresh key of the run, then one atomic swap.
+	PathSwap Path = "swap"
+)
+
+// kindImport names the import keys of a segment in an error.
+const kindImport = "import key"
+
 var (
 	// ErrWriterRunning is returned when another writer of the segment holds its lock. A lock that a dead writer left
 	// expires by itself.
@@ -76,41 +121,6 @@ var (
 	ErrBadOptions = segmentadmin.ErrBadOptions
 )
 
-// The bounds of a writer.
-const (
-	// DefaultBatchSize is the members of one command.
-	DefaultBatchSize = 1000
-	// DefaultConcurrency is how many batches of a streamed call run at once.
-	DefaultConcurrency = 4
-	// DefaultPipeline is how many commands go out in one round trip.
-	DefaultPipeline = 16
-	// DefaultSwapShare is the share of changed ids from which a snapshot set is replaced whole: half.
-	DefaultSwapShare = 0.5
-	// DefaultLockTTL is the life of the lock of a writer: one minute. A keeper renews it every third of its life
-	// while a call works, whatever blocks (a slow input, a long scan), so the life only bounds how long a writer that
-	// died holds the segment.
-	DefaultLockTTL = segmentadmin.DefaultLockTTL
-)
-
-const (
-	// maxBatchSize is the most members of one command (the bound of [WithBatchSize]).
-	maxBatchSize = 100_000
-	// maxConcurrency is the most batches of a streamed call that run at once (the bound of [WithConcurrency]).
-	maxConcurrency = 256
-	// unsetConcurrency marks a writer whose caller did not call WithConcurrency.
-	unsetConcurrency = -1
-	// maxPipeline is the most commands of one round trip (the bound of [WithPipeline]).
-	maxPipeline = 1024
-	// finishTimeout bounds the steps that run once the members are changed, on a context of their own.
-	finishTimeout = 10 * time.Second
-	tries         = 3
-	retryDelay    = 100 * time.Millisecond
-	tokenBytes    = 16
-	versionBytes  = 8
-	// epochBytes is the size of the random identity that a new metadata record gets (see [Report.MetaEpoch]).
-	epochBytes = 16
-)
-
 // Report is what a call did. It holds counts only, never a member. A call that is refused before it touched the store
 // (an unknown segment, a bad option) returns a nil Report; every other call returns its Report with its error, with
 // what was done until then.
@@ -155,13 +165,6 @@ type Report struct {
 // Path is the way that a streamed call wrote, which the SDK picks from the definition of the segment.
 type Path string
 
-const (
-	// PathBatched is a check, then a write of what differs, batch by batch, in place.
-	PathBatched Path = "batched"
-	// PathSwap is a load into a fresh key of the run, then one atomic swap.
-	PathSwap Path = "swap"
-)
-
 // config is what the options of [New] set.
 type config struct {
 	prefix      string
@@ -176,6 +179,41 @@ type config struct {
 
 // Option changes a [Writer].
 type Option func(*config)
+
+// CallOption changes one call of a [Writer].
+type CallOption func(*callConfig)
+
+type callConfig struct {
+	beforeWrite func(ctx context.Context) error
+	onBatch     func(BatchResult)
+	allowEmpty  bool
+	dryRun      bool
+}
+
+// segment is a definition with what is derived from it.
+type segment struct {
+	metaKey    string
+	versionKey string
+	mode       Mode
+	runKeys    segmentadmin.RunKeys
+	used       []usedKey
+	ref        store.Ref
+}
+
+// usedKey is a key that a segment uses, with what it is for.
+type usedKey struct {
+	kind   string
+	key    string
+	prefix bool
+}
+
+// Writer reads and writes the members of the segments it was made with. It is safe for concurrent use: two writes to
+// one segment are two writers, and the second one is refused while the first runs.
+type Writer struct {
+	store    Store
+	segments map[string]*segment
+	cfg      config
+}
 
 // WithKeyPrefix sets the key prefix of the connection of the relay (the default is the one of the relay), from which
 // the default key and the metadata key of a segment are made.
@@ -212,16 +250,6 @@ func WithLockTTL(ttl time.Duration) Option { return func(c *config) { c.lockTTL 
 // the list.
 func WithSwapShare(share float64) Option { return func(c *config) { c.swapShare = share } }
 
-// CallOption changes one call of a [Writer].
-type CallOption func(*callConfig)
-
-type callConfig struct {
-	beforeWrite func(ctx context.Context) error
-	onBatch     func(BatchResult)
-	allowEmpty  bool
-	dryRun      bool
-}
-
 // WithAllowEmpty lets an empty list empty the segment.
 func WithAllowEmpty() CallOption { return func(c *callConfig) { c.allowEmpty = true } }
 
@@ -233,16 +261,6 @@ func WithDryRun() CallOption { return func(c *callConfig) { c.dryRun = true } }
 // but fn is never called by two batches at once, so it needs no lock of its own. A slow fn holds back the workers that
 // wait to report.
 func WithOnBatch(fn func(BatchResult)) CallOption { return func(c *callConfig) { c.onBatch = fn } }
-
-// segment is a definition with what is derived from it.
-type segment struct {
-	metaKey    string
-	versionKey string
-	mode       Mode
-	runKeys    segmentadmin.RunKeys
-	used       []usedKey
-	ref        store.Ref
-}
 
 // unreadable is the error of a read of the metadata that failed: [ErrMetaKeyType] when the key holds a value that is
 // not a hash (it names the key, which is configuration and no secret), else [ErrMetaUnreadable] with the cause kept.
@@ -267,24 +285,6 @@ func (seg *segment) markFailure(err error) error {
 	}
 
 	return err
-}
-
-// kindImport names the import keys of a segment in an error.
-const kindImport = "import key"
-
-// usedKey is a key that a segment uses, with what it is for.
-type usedKey struct {
-	kind   string
-	key    string
-	prefix bool
-}
-
-// Writer reads and writes the members of the segments it was made with. It is safe for concurrent use: two writes to
-// one segment are two writers, and the second one is refused while the first runs.
-type Writer struct {
-	store    Store
-	segments map[string]*segment
-	cfg      config
 }
 
 // New returns a writer of the segments, over a store adapter.

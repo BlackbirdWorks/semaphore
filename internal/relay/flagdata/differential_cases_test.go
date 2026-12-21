@@ -19,12 +19,6 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
-// corpusFS holds the flag files and segments files that the differential test reads in the three formats: each file
-// is written in YAML and is converted to JSON and to TOML by the test, so that the files stay small.
-//
-//go:embed testdata/corpus
-var corpusFS embed.FS
-
 const (
 	corpusDir = "testdata/corpus"
 	extYAML   = "yaml"
@@ -39,6 +33,18 @@ const (
 	// deepest is how deep the YAML library lets a flow collection nest.
 	deepest = 10000
 )
+
+// corpusFS holds the flag files and segments files that the differential test reads in the three formats: each file
+// is written in YAML and is converted to JSON and to TOML by the test, so that the files stay small.
+//
+//go:embed testdata/corpus
+var corpusFS embed.FS
+
+// oddFiles are the odd and the malformed flag files that no corpus file holds, in one data file for each format: a
+// line is the name of the case and the text of the file as a Go quoted string.
+//
+//go:embed testdata/odd
+var oddFS embed.FS
 
 // corpusFile is one flag file or segments file of a flag set file of a case.
 type corpusFile struct {
@@ -120,12 +126,6 @@ func deepBlock(depth int) string {
 
 	return text.String()
 }
-
-// oddFiles are the odd and the malformed flag files that no corpus file holds, in one data file for each format: a
-// line is the name of the case and the text of the file as a Go quoted string.
-//
-//go:embed testdata/odd
-var oddFS embed.FS
 
 // oddCases reads the odd files of a format.
 func oddCases(t *testing.T, ext string) []corpusCase {

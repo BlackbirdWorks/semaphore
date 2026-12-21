@@ -7,6 +7,9 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 )
 
+// compile-time check of the huma handler signature of the method.
+var _ func(context.Context, *struct{}) (*HealthOutput, error) = (*Health)(nil).Handle
+
 // Health is the controller of the health endpoint.
 type Health struct {
 	monitoringService service.Monitoring
@@ -30,6 +33,3 @@ func (h *Health) Handle(_ context.Context, _ *struct{}) (*HealthOutput, error) {
 
 	return &HealthOutput{Body: h.monitoringService.Health()}, nil
 }
-
-// compile-time check of the huma handler signature of the method.
-var _ func(context.Context, *struct{}) (*HealthOutput, error) = (*Health)(nil).Handle

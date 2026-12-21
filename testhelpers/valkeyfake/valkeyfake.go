@@ -43,10 +43,13 @@ const (
 	cmdSet     = "SET"
 )
 
-var errProtocol = errors.New("not a command")
-
 // ScanPage is how many elements a scan returns before it hands out a cursor: small, so that tests walk several pages.
 const ScanPage = 3
+
+// maxWordBytes is the longest word of a command that the stub reads: a client that announces more is refused.
+const maxWordBytes = 1 << 28
+
+var errProtocol = errors.New("not a command")
 
 type entry struct {
 	hash     map[string]int64
@@ -89,6 +92,15 @@ type Store struct {
 	served      int
 	// noteWrites counts the SETs of the retentions note, which are not in the log.
 	noteWrites int
+}
+
+// Entry is what a key holds: a hash, a sorted set (member to score) or a string, and its expiry (Unix seconds, zero for
+// none).
+type Entry struct {
+	Hash     map[string]int64
+	ZSet     map[string]int64
+	Text     string
+	ExpireAt int64
 }
 
 // Start runs a store until the end of the test. now is the clock that EXPIREAT compares with.
@@ -189,15 +201,6 @@ func (s *Store) Keys() int {
 	defer s.mu.Unlock()
 
 	return len(s.data)
-}
-
-// Entry is what a key holds: a hash, a sorted set (member to score) or a string, and its expiry (Unix seconds, zero for
-// none).
-type Entry struct {
-	Hash     map[string]int64
-	ZSet     map[string]int64
-	Text     string
-	ExpireAt int64
 }
 
 // RetentionNoteWrites is the number of SETs of the retentions note of the usage exporter that the server has received.
@@ -344,9 +347,6 @@ func (s *Store) dispatch(block *transaction, args []string) (string, bool) {
 
 	return s.run(name, args)
 }
-
-// maxWordBytes is the longest word of a command that the stub reads: a client that announces more is refused.
-const maxWordBytes = 1 << 28
 
 func readCommand(reader *bufio.Reader) ([]string, error) {
 	line, err := reader.ReadString('\n')

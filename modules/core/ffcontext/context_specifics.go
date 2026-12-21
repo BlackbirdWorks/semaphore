@@ -1,6 +1,8 @@
 package ffcontext
 
-import "time"
+import (
+	"time"
+)
 
 // ContextSpecifics holds the context fields that Semaphore reads from the evaluation context
 // (the "semaphore" key, or the legacy GO Feature Flag key).

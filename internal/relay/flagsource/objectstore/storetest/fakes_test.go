@@ -17,12 +17,6 @@ const (
 	flagSetKey = "tenant/a/flagsets/stable.yaml"
 )
 
-func hexSum(content []byte) []byte {
-	sum := sha256.Sum256(content)
-
-	return []byte(hex.EncodeToString(sum[:]))
-}
-
 // call is one request the fake store received.
 type call struct {
 	Key       string
@@ -46,6 +40,20 @@ type fakeStore struct {
 	inFlight    int
 	maxInFlight int
 	mu          sync.Mutex
+}
+
+// orderLog records, for all the stores that share it, whether an object was requested before the flag set file of its
+// round: a round always reads the flag set file first.
+type orderLog struct {
+	sawFlagSet bool
+	badOrder   bool
+	mu         sync.Mutex
+}
+
+func hexSum(content []byte) []byte {
+	sum := sha256.Sum256(content)
+
+	return []byte(hex.EncodeToString(sum[:]))
 }
 
 func newFakeStore() *fakeStore {
@@ -135,14 +143,6 @@ func (f *fakeStore) remove(key string) {
 
 	delete(f.objects, key)
 	delete(f.etags, key)
-}
-
-// orderLog records, for all the stores that share it, whether an object was requested before the flag set file of its
-// round: a round always reads the flag set file first.
-type orderLog struct {
-	sawFlagSet bool
-	badOrder   bool
-	mu         sync.Mutex
 }
 
 func (o *orderLog) note(key string) {

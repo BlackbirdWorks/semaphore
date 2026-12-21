@@ -24,6 +24,22 @@ type Providers struct {
 	Propagator propagation.TextMapPropagator
 }
 
+// Tracer is the standard [trace.Tracer] of the relay: it embeds the tracer of the provider, or the no-op tracer of
+// OpenTelemetry when tracing is off, so it is never nil and its Start is the plain OpenTelemetry one. It is a struct
+// and not the interface so that [Providers.Tracer] returns a concrete type.
+type Tracer struct {
+	trace.Tracer
+}
+
+// offTracer is the tracer when tracing is off. It embeds the no-op tracer of OpenTelemetry for the interface, and its
+// Start puts nothing in the context (the no-op one allocates a span for it) and returns the span the context already
+// holds when that span does not record, or the shared non-recording span of OpenTelemetry otherwise: a start with
+// tracing off allocates nothing, and it never hands back a recording span of the caller, so the End, SetStatus,
+// RecordError or SetAttributes of the site cannot end or change the span of the caller.
+type offTracer struct {
+	noop.Tracer
+}
+
 // New returns the providers of the relay. A nil tracer provider means that tracing is off, whatever the other
 // arguments are. A nil propagator is W3C trace context and baggage.
 func New(tracer trace.TracerProvider, meter metric.MeterProvider, propagator propagation.TextMapPropagator) Providers {
@@ -40,22 +56,6 @@ func New(tracer trace.TracerProvider, meter metric.MeterProvider, propagator pro
 
 // Enabled reports whether tracing is configured: the clients are instrumented only then.
 func (p Providers) Enabled() bool { return p.TracerProvider != nil }
-
-// Tracer is the standard [trace.Tracer] of the relay: it embeds the tracer of the provider, or the no-op tracer of
-// OpenTelemetry when tracing is off, so it is never nil and its Start is the plain OpenTelemetry one. It is a struct
-// and not the interface so that [Providers.Tracer] returns a concrete type.
-type Tracer struct {
-	trace.Tracer
-}
-
-// offTracer is the tracer when tracing is off. It embeds the no-op tracer of OpenTelemetry for the interface, and its
-// Start puts nothing in the context (the no-op one allocates a span for it) and returns the span the context already
-// holds when that span does not record, or the shared non-recording span of OpenTelemetry otherwise: a start with
-// tracing off allocates nothing, and it never hands back a recording span of the caller, so the End, SetStatus,
-// RecordError or SetAttributes of the site cannot end or change the span of the caller.
-type offTracer struct {
-	noop.Tracer
-}
 
 // Start returns ctx unchanged and a span that does not record; nothing new is started.
 //

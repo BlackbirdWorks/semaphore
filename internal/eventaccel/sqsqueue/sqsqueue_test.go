@@ -15,9 +15,9 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/eventaccel/sqsqueue"
 )
 
-var errQueueDown = errors.New("the queue is down")
-
 const queueURL = "http://queue.example/000000000000/flagset-events"
+
+var errQueueDown = errors.New("the queue is down")
 
 // fakeSQS answers a receive with its messages and records the calls.
 type fakeSQS struct {

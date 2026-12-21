@@ -10,6 +10,16 @@ import (
 	"github.com/pelletier/go-toml/v2/unstable"
 )
 
+// tomlCutter notes the flags of a TOML file as the parser reads them, and where a group of them starts.
+type tomlCutter struct {
+	seen map[string]struct{}
+	last string
+	// cuts are the offsets of the starts of the groups after the first.
+	cuts  []int
+	size  int
+	flags int
+}
+
 // Cut cuts a TOML file at the header of a table, every size flags (a flag is a top-level table, with its
 // sub-tables and its arrays of tables). The groups, put end to end, are the file. It gives nil, so that the file
 // is decoded whole, when the file has a key outside a table, when a flag is written in two places that do not touch,
@@ -45,16 +55,6 @@ func Cut(data []byte, size int) [][]byte {
 	}
 
 	return append(groups, data[from:])
-}
-
-// tomlCutter notes the flags of a TOML file as the parser reads them, and where a group of them starts.
-type tomlCutter struct {
-	seen map[string]struct{}
-	last string
-	// cuts are the offsets of the starts of the groups after the first.
-	cuts  []int
-	size  int
-	flags int
 }
 
 // read notes an expression of the file. It reports false when the file cannot be cut.

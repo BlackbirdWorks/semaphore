@@ -24,6 +24,9 @@ const (
 	promMetricsPath  = "/metrics"
 )
 
+// plainMongo is the flags section of the bootstrap file for the collection.
+const plainMongo = "flags:\n  sources:\n    - {connection: " + connName + ", key: " + mongoFlagKey + "}\n"
+
 // newMongoRemote is the flag store of a relay on a collection of the fake MongoDB server, written as one document for
 // each flag.
 func newMongoRemote(t *testing.T) *docRemote {
@@ -90,9 +93,6 @@ func mapsKeys[V any](m map[string]V) func(func(string) bool) {
 		}
 	}
 }
-
-// plainMongo is the flags section of the bootstrap file for the collection.
-const plainMongo = "flags:\n  sources:\n    - {connection: " + connName + ", key: " + mongoFlagKey + "}\n"
 
 func mongoPassword() string {
 	return testsecret.Decode("UExBTlRFRC1NT05HTy1QQVNTV09SRC0zMTQx")

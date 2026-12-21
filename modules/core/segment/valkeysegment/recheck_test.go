@@ -39,6 +39,16 @@ type stepClock struct {
 	mu  sync.Mutex
 }
 
+// retryStep is one call at a moment: what the server answers from now on (reply: allow lets the command through, ""
+// leaves the answer as it was), the commands that reached the server in all since Init, and the state afterwards.
+type retryStep struct {
+	reply         string
+	at            time.Duration
+	wantCommands  int
+	wantRefused   bool
+	wantRecovered int
+}
+
 func (c *stepClock) Now() time.Time {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -51,16 +61,6 @@ func (c *stepClock) at(since time.Duration) {
 	defer c.mu.Unlock()
 
 	c.now = clocktest.Instant().Add(since)
-}
-
-// retryStep is one call at a moment: what the server answers from now on (reply: allow lets the command through, ""
-// leaves the answer as it was), the commands that reached the server in all since Init, and the state afterwards.
-type retryStep struct {
-	reply         string
-	at            time.Duration
-	wantCommands  int
-	wantRefused   bool
-	wantRecovered int
 }
 
 // metaSchedule: Init finds the denial at time 0, the first try is due after one minute and the wait doubles to the cap

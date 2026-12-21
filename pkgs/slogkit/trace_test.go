@@ -20,6 +20,9 @@ const (
 	formatJSON  = "json"
 )
 
+// idsValuer is a value that resolves to a group of no key with the IDs.
+type idsValuer struct{}
+
 func spanContext() context.Context {
 	sc := trace.NewSpanContext(trace.SpanContextConfig{
 		TraceID: trace.TraceID{1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16},
@@ -105,9 +108,6 @@ func TestHandler_TraceIDs(t *testing.T) {
 		})
 	}
 }
-
-// idsValuer is a value that resolves to a group of no key with the IDs.
-type idsValuer struct{}
 
 func (idsValuer) LogValue() slog.Value {
 	return slog.GroupValue(slog.String("trace_id", wantTraceID), slog.String("span_id", wantSpanID))

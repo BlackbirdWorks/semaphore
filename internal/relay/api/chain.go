@@ -26,6 +26,18 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 )
 
+// origURLKey carries the URL of a request around the tracing middleware. The server span records the query of
+// the URL (url.query), and the API key of a stream request is in its query: the middleware sees the URL without
+// secrets, the handlers the real one (Test_TracingAndLogsDoNotRecordTheAPIKey).
+type origURLKey struct{}
+
+// origURL is what the tracing middleware sees instead of the URL and the host of a request, and what the handlers get
+// back.
+type origURL struct {
+	url  *url.URL
+	host string
+}
+
 // This file is the one place where the middleware that wrap a whole listener are assembled. They are plain
 // http.Handler wrappers around the mux, the first one is the outermost:
 //
@@ -158,18 +170,6 @@ func (s *Server) accessLog() middleware.Func {
 // spans nobody receives.
 func (s *Server) tracingEnabled() bool {
 	return s.tracerProvider != nil || s.otelService.Enabled(&s.settings.Telemetry)
-}
-
-// origURLKey carries the URL of a request around the tracing middleware. The server span records the query of
-// the URL (url.query), and the API key of a stream request is in its query: the middleware sees the URL without
-// secrets, the handlers the real one (Test_TracingAndLogsDoNotRecordTheAPIKey).
-type origURLKey struct{}
-
-// origURL is what the tracing middleware sees instead of the URL and the host of a request, and what the handlers get
-// back.
-type origURL struct {
-	url  *url.URL
-	host string
 }
 
 // tracedTooLong says that the path or the host of a request is longer than a span should carry: the caller of a

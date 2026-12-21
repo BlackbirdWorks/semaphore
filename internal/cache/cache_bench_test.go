@@ -23,6 +23,8 @@ const (
 	flagFive = "flag-5"
 )
 
+type nopNotifier struct{}
+
 func benchFlags(b *testing.B, n int) map[string]dto.DTO {
 	b.Helper()
 
@@ -153,8 +155,6 @@ func BenchmarkUpdateCache(b *testing.B) {
 		cacheMgr.UpdateCache(b.Context(), flags, false)
 	}
 }
-
-type nopNotifier struct{}
 
 func (nopNotifier) Notify(context.Context, notifier.DiffCache) error { return nil }
 

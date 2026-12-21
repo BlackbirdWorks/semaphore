@@ -35,6 +35,51 @@ const (
 
 var errLifeStore = errors.New("the store failed")
 
+// gatedBinder serves one in-memory source whose lookups wait for the test.
+type gatedBinder struct {
+	source  *segmenttest.MemorySource
+	entered chan struct{}
+	gate    chan struct{}
+}
+
+type gatedProvider struct {
+	segment.NoCapabilities
+
+	owner *gatedBinder
+}
+
+// liveView is the view that the lookups use: the reload swaps it, as the engine swaps its runtime.
+type liveView struct {
+	view atomic.Pointer[segmentruntime.View]
+}
+
+// vetoRig is an engine that runs on the segments of the tests, with a hook that refuses the swap on demand.
+type vetoRig struct {
+	holder *flagruntime.Holder
+	eng    *flagruntime.Engine
+	veto   atomic.Bool
+	vetoed atomic.Int64
+	rev    uint64
+}
+
+// freshBinder binds a new in-memory store at each call, so that the store of a generation is told from the one before.
+type freshBinder struct {
+	sources []*segmenttest.MemorySource
+	mu      sync.Mutex
+}
+
+// layoutBinder is a store that says which layout a lookup definition with no layout gets.
+type layoutBinder struct {
+	inner  *memBinder
+	layout segment.Layout
+}
+
+// seenBinder records the largest id limit that the bind call was given.
+type seenBinder struct {
+	inner *memBinder
+	max   atomic.Int64
+}
+
 // lifeSeg is the lookup segment of the given name with the given lines after its mode.
 func lifeSeg(name, extra string) string {
 	return "  - name: " + name + "\n" + lifeLookup + extra
@@ -349,19 +394,6 @@ func TestLifetime_TheVersionOfADocumentIsCarried(t *testing.T) {
 	}
 }
 
-// gatedBinder serves one in-memory source whose lookups wait for the test.
-type gatedBinder struct {
-	source  *segmenttest.MemorySource
-	entered chan struct{}
-	gate    chan struct{}
-}
-
-type gatedProvider struct {
-	segment.NoCapabilities
-
-	owner *gatedBinder
-}
-
 // Contains reads the store, then holds the answer until the test lets it go: the answer is the one of its time.
 func (p gatedProvider) Contains(ctx context.Context, lookups []segment.Lookup) error {
 	err := p.owner.source.Contains(ctx, lookups)
@@ -503,11 +535,6 @@ func TestLifetime_ReloadsWhileLookupsRun(t *testing.T) {
 	assert.Nil(t, dropped.Value(), "a dropped generation is garbage")
 }
 
-// liveView is the view that the lookups use: the reload swaps it, as the engine swaps its runtime.
-type liveView struct {
-	view atomic.Pointer[segmentruntime.View]
-}
-
 func newLiveView(view *segmentruntime.View) *liveView {
 	l := &liveView{}
 	l.view.Store(view)
@@ -636,15 +663,6 @@ func TestLifetime_ACandidateThatStopsAfterThePrepareChangesNothing(t *testing.T)
 	})
 }
 
-// vetoRig is an engine that runs on the segments of the tests, with a hook that refuses the swap on demand.
-type vetoRig struct {
-	holder *flagruntime.Holder
-	eng    *flagruntime.Engine
-	veto   atomic.Bool
-	vetoed atomic.Int64
-	rev    uint64
-}
-
 func startVetoRig(t *testing.T, binder segmentruntime.Binder) *vetoRig {
 	t.Helper()
 
@@ -733,12 +751,6 @@ func TestLifetime_AVetoedSwapChangesNothing(t *testing.T) {
 	assert.Equal(t, 1, after[segLRUB].Entries, "the neighbour keeps its entries")
 }
 
-// freshBinder binds a new in-memory store at each call, so that the store of a generation is told from the one before.
-type freshBinder struct {
-	sources []*segmenttest.MemorySource
-	mu      sync.Mutex
-}
-
 func (b *freshBinder) Bind(
 	string, []segmentruntime.BoundDefinition,
 ) (*segmentruntime.Binding, error) {
@@ -784,12 +796,6 @@ func TestLifetime_AChangedSegmentIsServedByTheNewProvider(t *testing.T) {
 	assert.Equal(t, 1, askOne(t, next, newSource, segLRUA), "the changed segment asks the new store")
 	assert.Equal(t, 0, askOne(t, next, newSource, segLRUB), "the neighbour answers from its entries")
 	assert.Equal(t, 2, oldSource.Calls(segmenttest.OpContains), "the old store is not asked again")
-}
-
-// layoutBinder is a store that says which layout a lookup definition with no layout gets.
-type layoutBinder struct {
-	inner  *memBinder
-	layout segment.Layout
 }
 
 func (b *layoutBinder) Bind(
@@ -851,12 +857,6 @@ func TestLifetime_AnOmittedLayoutIsTheLayoutOfTheStore(t *testing.T) {
 			assert.Equal(t, want, status.Entries, "entries")
 		})
 	}
-}
-
-// seenBinder records the largest id limit that the bind call was given.
-type seenBinder struct {
-	inner *memBinder
-	max   atomic.Int64
 }
 
 func (b *seenBinder) Bind(

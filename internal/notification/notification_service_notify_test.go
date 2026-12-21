@@ -21,6 +21,13 @@ var (
 	errBoom = errors.New("boom")
 )
 
+type notifierMock struct {
+	err   error
+	calls atomic.Int32
+}
+
+type panicNotifier struct{}
+
 func TestNotificationServiceNotify(t *testing.T) {
 	t.Parallel()
 
@@ -73,18 +80,11 @@ func TestNotificationServiceNotify(t *testing.T) {
 	}
 }
 
-type notifierMock struct {
-	err   error
-	calls atomic.Int32
-}
-
 func (n *notifierMock) Notify(context.Context, notifier.DiffCache) error {
 	n.calls.Add(1)
 
 	return n.err
 }
-
-type panicNotifier struct{}
 
 func (panicNotifier) Notify(context.Context, notifier.DiffCache) error { panic("the notifier panics") }
 

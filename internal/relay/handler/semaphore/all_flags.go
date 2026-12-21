@@ -37,6 +37,21 @@ type AllFlags struct {
 	exposeErrors bool
 }
 
+// allFlagsStream is the answer of an ordered flag set: it evaluates the flags and writes each state to the encoder as
+// it comes (see [flagstate.AllFlagsWriter]), and keeps what the request notes after the answer.
+type allFlagsStream struct {
+	// each evaluates the flags and visits each state in turn.
+	each     func()
+	values   service.ValueEncoder
+	writer   flagstate.AllFlagsWriter
+	keys     []string
+	count    int
+	keepKeys bool
+	valid    bool
+	// exposeErrors keeps the text of an evaluation error that names internal values.
+	exposeErrors bool
+}
+
 // NewAllFlags initializes the controller for the /v1/allflags endpoint.
 func NewAllFlags(flagsetManager service.FlagSetResolver, metrics *metric.Metrics, opts ...Option) *AllFlags {
 	return &AllFlags{
@@ -202,21 +217,6 @@ func (h *AllFlags) countBulk(flagset service.FlagSet, keys []string) {
 			h.metrics.IncBulkFlag(key)
 		}
 	}
-}
-
-// allFlagsStream is the answer of an ordered flag set: it evaluates the flags and writes each state to the encoder as
-// it comes (see [flagstate.AllFlagsWriter]), and keeps what the request notes after the answer.
-type allFlagsStream struct {
-	// each evaluates the flags and visits each state in turn.
-	each     func()
-	values   service.ValueEncoder
-	writer   flagstate.AllFlagsWriter
-	keys     []string
-	count    int
-	keepKeys bool
-	valid    bool
-	// exposeErrors keeps the text of an evaluation error that names internal values.
-	exposeErrors bool
 }
 
 // redactEvaluationError puts the text of [helper.EvaluationErrorDetails] in the place of the text of an evaluation

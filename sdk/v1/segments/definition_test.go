@@ -13,6 +13,8 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
 )
 
+const connWest = "west"
+
 func TestNew(t *testing.T) {
 	t.Parallel()
 
@@ -149,8 +151,6 @@ func TestNewFromDocument(t *testing.T) {
 	)
 	require.Error(t, err)
 }
-
-const connWest = "west"
 
 func TestDefinitionsOf_connections(t *testing.T) {
 	t.Parallel()

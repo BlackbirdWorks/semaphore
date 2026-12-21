@@ -16,6 +16,12 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
+// ClusterSlots is the number of hash slots of a Redis or Valkey cluster.
+const ClusterSlots = 16384
+
+// globMeta are the characters of the pattern of MATCH that a prefix must not carry as they are.
+const globMeta = `\*?[]`
+
 // The shared rules of the stores of string keys (Redis and Valkey): the layout of the keys, the ETag, the virtual flag
 // files of the layout of GO Feature Flag and the pages of a listing. The stores differ in their client only.
 
@@ -26,29 +32,9 @@ var ErrFlagNotJSON = errors.New("objectstore: a value of a flag file is not JSON
 // listing would read as every object deleted.
 var ErrNoPrimary = errors.New("objectstore: the scan of the cluster reached no primary")
 
-// NoPrimaryScanned is the failure of a cluster scan that reached no primary: retryable, so that the last good state of
-// the flag sets is kept.
-func NoPrimaryScanned() error {
-	return &objectstore.FetchError{Err: ErrNoPrimary, Reason: objectstore.ReasonError, Retryable: true}
-}
-
 // ErrSlotsUncovered is the cause of a scan of a cluster whose slot ranges do not cover every slot: the primaries that
 // the view names hold only part of the keys, and a short listing would read as the keys of the rest deleted.
 var ErrSlotsUncovered = errors.New("objectstore: the slot ranges of the cluster do not cover every slot")
-
-// ClusterSlots is the number of hash slots of a Redis or Valkey cluster.
-const ClusterSlots = 16384
-
-// CheckSlotCoverage fails the listing of a cluster whose ranges of slots cover covered slots, not all of them
-// (ClusterSlots): a cluster in a failover or a resharding, or a node that sees only part of it. The failure is
-// retryable, so that the last good state of the flag sets is kept.
-func CheckSlotCoverage(covered int64) error {
-	if covered == ClusterSlots {
-		return nil
-	}
-
-	return &objectstore.FetchError{Err: ErrSlotsUncovered, Reason: objectstore.ReasonError, Retryable: true}
-}
 
 // KeyFlagFile is a virtual flag file: the keys under Prefix are the flags of one flag file named Key, one flag for each
 // key, as GO Feature Flag lays them out in Redis.
@@ -61,8 +47,31 @@ type KeyFlagFile struct {
 	Prefix string
 }
 
-// globMeta are the characters of the pattern of MATCH that a prefix must not carry as they are.
-const globMeta = `\*?[]`
+// FlagDocument builds the document of a virtual flag file: one JSON object, the key without the prefix is the name of
+// a flag, its value the flag.
+type FlagDocument struct {
+	prefix string
+	doc    bytes.Buffer
+	limit  int64
+	flags  int
+}
+
+// NoPrimaryScanned is the failure of a cluster scan that reached no primary: retryable, so that the last good state of
+// the flag sets is kept.
+func NoPrimaryScanned() error {
+	return &objectstore.FetchError{Err: ErrNoPrimary, Reason: objectstore.ReasonError, Retryable: true}
+}
+
+// CheckSlotCoverage fails the listing of a cluster whose ranges of slots cover covered slots, not all of them
+// (ClusterSlots): a cluster in a failover or a resharding, or a node that sees only part of it. The failure is
+// retryable, so that the last good state of the flag sets is kept.
+func CheckSlotCoverage(covered int64) error {
+	if covered == ClusterSlots {
+		return nil
+	}
+
+	return &objectstore.FetchError{Err: ErrSlotsUncovered, Reason: objectstore.ReasonError, Retryable: true}
+}
 
 // KeyPattern is the MATCH of the keys that start with prefix: its glob characters are taken as they are.
 func KeyPattern(prefix string) string {
@@ -115,15 +124,6 @@ func KeyFlagFiles(files []KeyFlagFile) (map[string]string, error) {
 	}
 
 	return virtual, nil
-}
-
-// FlagDocument builds the document of a virtual flag file: one JSON object, the key without the prefix is the name of
-// a flag, its value the flag.
-type FlagDocument struct {
-	prefix string
-	doc    bytes.Buffer
-	limit  int64
-	flags  int
 }
 
 // NewFlagDocument starts the document of the keys under prefix, of at most limit bytes.

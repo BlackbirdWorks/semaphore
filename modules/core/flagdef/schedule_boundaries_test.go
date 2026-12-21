@@ -23,6 +23,9 @@ const (
 	vipRule  = "vip-rule"
 )
 
+const reversedRollout = "the end date is not after the initial date: " +
+	"the rule has no rollout to follow and its evaluation fails"
+
 // boundaryFlag is a flag that serves "old" through the variation A and "new" through B.
 func boundaryFlag() *flagdef.InternalFlag {
 	return &flagdef.InternalFlag{
@@ -600,6 +603,3 @@ func TestInternalFlag_Warnings_ProgressiveDates(t *testing.T) {
 		})
 	}
 }
-
-const reversedRollout = "the end date is not after the initial date: " +
-	"the rule has no rollout to follow and its evaluation fails"

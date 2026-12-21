@@ -36,20 +36,6 @@ const (
 	maxShortTextBytes = 64
 )
 
-var errRedshiftExporter = errors.New("redshift exporter")
-
-var (
-	errRedshiftExporterInvalidTable = errors.New("redshift exporter: invalid table name")
-	errRedshiftExporterDatabaseIs   = errors.New("redshift exporter: Database is required")
-	errRedshiftExporterOneOf        = errors.New(
-		"redshift exporter: one of ClusterIdentifier or WorkgroupName is required",
-	)
-	errRedshiftExporterClusterIdentifierAnd = errors.New(
-		"redshift exporter: ClusterIdentifier and WorkgroupName are mutually exclusive",
-	)
-	errRedshiftExporterReceivedMixed = errors.New("redshift exporter received mixed event types")
-)
-
 const (
 	defaultFeatureTableName  = "feature_flag_evaluations"
 	defaultTrackingTableName = "tracking_events"
@@ -86,20 +72,6 @@ const (
 	defaultCancelTimeout = 10 * time.Second
 )
 
-// tableNameRegex accepts an unquoted Redshift identifier, optionally prefixed by a schema.
-// The table name cannot be sent as a parameter, so we validate it before using it in the SQL.
-var tableNameRegex = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_$]*(\.[A-Za-z_][A-Za-z0-9_$]*)?$`)
-
-// IsValidTableName returns true if the name can be used as TableName.
-// An empty name is valid, the default table name is used in that case.
-func IsValidTableName(name string) bool {
-	return name == "" || tableNameRegex.MatchString(name)
-}
-
-var _ exporter.Exporter = &Exporter{}
-
-type columnType int
-
 const (
 	textColumn columnType = iota
 	bigintColumn
@@ -107,67 +79,43 @@ const (
 	superColumn
 )
 
-type column struct {
-	name    string
-	sqlType string
-	kind    columnType
-	// maxBytes is the size of a text column, VARCHAR lengths are in bytes.
-	maxBytes int
-}
-
 const (
 	sqlTypeBigint  = "BIGINT"
 	sqlTypeBoolean = "BOOLEAN"
 	sqlTypeSuper   = "SUPER"
 )
 
-func creationDateColumn() column {
-	return column{name: "creation_date", sqlType: sqlTypeBigint, kind: bigintColumn}
-}
+var errRedshiftExporter = errors.New("redshift exporter")
 
-func textCol(name string, maxBytes int) column {
-	return column{name: name, sqlType: fmt.Sprintf("VARCHAR(%d)", maxBytes), kind: textColumn, maxBytes: maxBytes}
-}
+var (
+	errRedshiftExporterInvalidTable = errors.New("redshift exporter: invalid table name")
+	errRedshiftExporterDatabaseIs   = errors.New("redshift exporter: Database is required")
+	errRedshiftExporterOneOf        = errors.New(
+		"redshift exporter: one of ClusterIdentifier or WorkgroupName is required",
+	)
+	errRedshiftExporterClusterIdentifierAnd = errors.New(
+		"redshift exporter: ClusterIdentifier and WorkgroupName are mutually exclusive",
+	)
+	errRedshiftExporterReceivedMixed = errors.New("redshift exporter received mixed event types")
+)
 
-func featureEventColumns() []column {
-	return []column{
-		textCol("kind", maxKindBytes),
-		textCol("context_kind", maxKindBytes),
-		textCol("user_key", maxUserKeyBytes),
-		creationDateColumn(),
-		textCol("key", maxKeyBytes),
-		textCol("variation", maxKeyBytes),
-		{name: "value", sqlType: sqlTypeSuper, kind: superColumn},
-		{name: "default", sqlType: sqlTypeBoolean, kind: booleanColumn},
-		textCol("version", maxShortTextBytes),
-		textCol("source", maxShortTextBytes),
-		{name: "metadata", sqlType: sqlTypeSuper, kind: superColumn},
-	}
-}
+// tableNameRegex accepts an unquoted Redshift identifier, optionally prefixed by a schema.
+// The table name cannot be sent as a parameter, so we validate it before using it in the SQL.
+var tableNameRegex = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_$]*(\.[A-Za-z_][A-Za-z0-9_$]*)?$`)
 
-func trackingEventColumns() []column {
-	return []column{
-		textCol("kind", maxKindBytes),
-		textCol("context_kind", maxKindBytes),
-		textCol("user_key", maxUserKeyBytes),
-		creationDateColumn(),
-		textCol("key", maxKeyBytes),
-		{name: "tracking_details", sqlType: sqlTypeSuper, kind: superColumn},
-		{name: "evaluation_context", sqlType: sqlTypeSuper, kind: superColumn},
-	}
-}
+var _ exporter.Exporter = &Exporter{}
 
-func usageEventColumns() []column {
-	return []column{
-		textCol("kind", maxKindBytes),
-		textCol("flag_set", maxUserKeyBytes),
-		textCol("key", maxKeyBytes),
-		{name: "count", sqlType: sqlTypeBigint, kind: bigintColumn},
-		textCol("last_used", maxKindBytes),
-		textCol("window_start", maxKindBytes),
-		textCol("window_end", maxKindBytes),
-		creationDateColumn(),
-	}
+// errDescribeFailed tells the poller that a describe failed: the next one comes at the next tick.
+var errDescribeFailed = errors.New("redshift exporter: describe statement failed")
+
+type columnType int
+
+type column struct {
+	name    string
+	sqlType string
+	kind    columnType
+	// maxBytes is the size of a text column, VARCHAR lengths are in bytes.
+	maxBytes int
 }
 
 // Exporter inserts events in an AWS Redshift table using the Redshift Data API.
@@ -242,6 +190,61 @@ type chunk struct {
 type batch struct {
 	sqls   []string
 	params []types.SqlParameter
+}
+
+// IsValidTableName returns true if the name can be used as TableName.
+// An empty name is valid, the default table name is used in that case.
+func IsValidTableName(name string) bool {
+	return name == "" || tableNameRegex.MatchString(name)
+}
+
+func creationDateColumn() column {
+	return column{name: "creation_date", sqlType: sqlTypeBigint, kind: bigintColumn}
+}
+
+func textCol(name string, maxBytes int) column {
+	return column{name: name, sqlType: fmt.Sprintf("VARCHAR(%d)", maxBytes), kind: textColumn, maxBytes: maxBytes}
+}
+
+func featureEventColumns() []column {
+	return []column{
+		textCol("kind", maxKindBytes),
+		textCol("context_kind", maxKindBytes),
+		textCol("user_key", maxUserKeyBytes),
+		creationDateColumn(),
+		textCol("key", maxKeyBytes),
+		textCol("variation", maxKeyBytes),
+		{name: "value", sqlType: sqlTypeSuper, kind: superColumn},
+		{name: "default", sqlType: sqlTypeBoolean, kind: booleanColumn},
+		textCol("version", maxShortTextBytes),
+		textCol("source", maxShortTextBytes),
+		{name: "metadata", sqlType: sqlTypeSuper, kind: superColumn},
+	}
+}
+
+func trackingEventColumns() []column {
+	return []column{
+		textCol("kind", maxKindBytes),
+		textCol("context_kind", maxKindBytes),
+		textCol("user_key", maxUserKeyBytes),
+		creationDateColumn(),
+		textCol("key", maxKeyBytes),
+		{name: "tracking_details", sqlType: sqlTypeSuper, kind: superColumn},
+		{name: "evaluation_context", sqlType: sqlTypeSuper, kind: superColumn},
+	}
+}
+
+func usageEventColumns() []column {
+	return []column{
+		textCol("kind", maxKindBytes),
+		textCol("flag_set", maxUserKeyBytes),
+		textCol("key", maxKeyBytes),
+		{name: "count", sqlType: sqlTypeBigint, kind: bigintColumn},
+		textCol("last_used", maxKindBytes),
+		textCol("window_start", maxKindBytes),
+		textCol("window_end", maxKindBytes),
+		creationDateColumn(),
+	}
 }
 
 // Export inserts the events in the configured Redshift table.
@@ -493,9 +496,6 @@ func (e *Exporter) pollStatement(ctx context.Context, describe func(ctx context.
 
 	return nil
 }
-
-// errDescribeFailed tells the poller that a describe failed: the next one comes at the next tick.
-var errDescribeFailed = errors.New("redshift exporter: describe statement failed")
 
 // cancelStatement cancels a statement that did not complete before the context was done.
 // The cancellation is asynchronous, the statement is polled until it completes: it returns nil

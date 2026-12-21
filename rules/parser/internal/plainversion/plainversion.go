@@ -10,9 +10,6 @@ import (
 // versionDots is the number of dots of a semantic version: the last number has no dot after it.
 const versionDots = 2
 
-// Result is what Parse found.
-type Result uint8
-
 const (
 	// Invalid means that semver.Make rejects the string.
 	Invalid Result = iota
@@ -25,6 +22,9 @@ const (
 
 // MaxPrerelease is the most prerelease identifiers that Parse keeps in the buffer that it is given.
 const MaxPrerelease = 4
+
+// Result is what Parse found.
+type Result uint8
 
 // Parse parses "MAJOR.MINOR.PATCH" with optional "-prerelease" and "+build" metadata without allocating, and decides
 // what semver.Make decides: Valid for a string it accepts, with the same Major, Minor, Patch and Pre, and Invalid for

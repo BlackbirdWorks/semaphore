@@ -31,8 +31,6 @@ const (
 	clockBudget = 3 * time.Hour
 )
 
-type fault string
-
 const (
 	faultNone        fault = "none"
 	faultRefused     fault = "refused"
@@ -43,28 +41,13 @@ const (
 	faultReadSlow    fault = "read-slow"
 )
 
+type fault string
+
 // flakyReads is a client whose reads fail while mode is set: 1 like a broken connection, 2 like a missed deadline.
 type flakyReads struct {
 	valkey.Client
 
 	mode *atomic.Int32
-}
-
-func (c flakyReads) Do(ctx context.Context, cmd valkey.Completed) valkey.ValkeyResult {
-	switch c.mode.Load() {
-	case 1:
-		dead, cancel := context.WithCancel(ctx)
-		cancel()
-
-		return c.Client.Do(dead, cmd)
-	case 2:
-		dead, cancel := context.WithDeadline(ctx, time.Unix(0, 0))
-		defer cancel()
-
-		return c.Client.Do(dead, cmd)
-	}
-
-	return c.Client.Do(ctx, cmd)
 }
 
 // sequence is one run: the exporter, the queue of the manager and the model.
@@ -103,6 +86,23 @@ type sequence struct {
 	// evicted is the sum of the counts of the records that the queue evicted: the manager counts them, not the
 	// exporter, so the balance may miss them (when they were not on the server yet) and never exceeds the exported.
 	evicted int64
+}
+
+func (c flakyReads) Do(ctx context.Context, cmd valkey.Completed) valkey.ValkeyResult {
+	switch c.mode.Load() {
+	case 1:
+		dead, cancel := context.WithCancel(ctx)
+		cancel()
+
+		return c.Client.Do(dead, cmd)
+	case 2:
+		dead, cancel := context.WithDeadline(ctx, time.Unix(0, 0))
+		defer cancel()
+
+		return c.Client.Do(dead, cmd)
+	}
+
+	return c.Client.Do(ctx, cmd)
 }
 
 func newSequence(t *testing.T, seed uint64) *sequence {

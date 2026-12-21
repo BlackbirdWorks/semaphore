@@ -65,6 +65,27 @@ type FlagSetStatus struct { //nolint:govet // fieldalignment: the field order is
 	Doc string `json:"-"`
 }
 
+// Problem is one reported problem of a flag set. Subject is a source name or empty.
+type Problem struct {
+	Code    flagspec.Code `json:"code"`
+	Subject string        `json:"subject,omitempty"`
+	Reason  string        `json:"reason"`
+}
+
+// EntryProblem is a problem of one entry of a flag-set document.
+type EntryProblem struct {
+	// Object is the name of the document object.
+	Object string `json:"object"`
+	// Name is the flag set name (may be empty or invalid).
+	Name string `json:"name"`
+	// Reason says what is wrong; it never contains an API key.
+	Reason string `json:"reason"`
+	// Code is the stable reason.
+	Code flagspec.Code `json:"code"`
+	// Index is the position in the document.
+	Index int `json:"index"`
+}
+
 // DocsOf returns the names of the flag set documents that define the flag set: one for a named flag set, those of
 // every flag set that serves without a key for [PublicName]. A name that is not a flag set has none.
 func (s *Status) DocsOf(name string) []string {
@@ -93,25 +114,4 @@ func (s *Status) DocsOf(name string) []string {
 	}
 
 	return docs
-}
-
-// Problem is one reported problem of a flag set. Subject is a source name or empty.
-type Problem struct {
-	Code    flagspec.Code `json:"code"`
-	Subject string        `json:"subject,omitempty"`
-	Reason  string        `json:"reason"`
-}
-
-// EntryProblem is a problem of one entry of a flag-set document.
-type EntryProblem struct {
-	// Object is the name of the document object.
-	Object string `json:"object"`
-	// Name is the flag set name (may be empty or invalid).
-	Name string `json:"name"`
-	// Reason says what is wrong; it never contains an API key.
-	Reason string `json:"reason"`
-	// Code is the stable reason.
-	Code flagspec.Code `json:"code"`
-	// Index is the position in the document.
-	Index int `json:"index"`
 }

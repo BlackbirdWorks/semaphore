@@ -33,6 +33,8 @@ type brokenFS struct {
 	mu       sync.Mutex
 }
 
+type brokenRoot struct{ statedir.Root }
+
 //nolint:ireturn // implements the FS seam, which returns an interface
 func (b *brokenFS) Open(dir string) (statedir.Root, error) {
 	root, err := b.FS.Open(dir)
@@ -51,8 +53,6 @@ func (b *brokenFS) Open(dir string) (statedir.Root, error) {
 
 	return &brokenRoot{Root: root}, nil
 }
-
-type brokenRoot struct{ statedir.Root }
 
 func (*brokenRoot) Rename(string, string) error { return errDiskGone }
 

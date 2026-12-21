@@ -25,6 +25,9 @@ const (
 	helpName      = "help"
 )
 
+// brokenWriter fails every write.
+type brokenWriter struct{}
+
 func TestParse_HelpAndVersion(t *testing.T) {
 	t.Parallel()
 
@@ -196,9 +199,6 @@ func TestUsage(t *testing.T) {
 		})
 	}
 }
-
-// brokenWriter fails every write.
-type brokenWriter struct{}
 
 func (brokenWriter) Write([]byte) (int, error) { return 0, io.ErrClosedPipe }
 

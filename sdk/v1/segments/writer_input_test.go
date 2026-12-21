@@ -18,6 +18,10 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
 )
 
+var (
+	errStep = errors.New("step failed")
+)
+
 // breaking gives its ids and then fails: a file that is cut, a connection that drops.
 type breaking struct {
 	ids []string
@@ -33,10 +37,6 @@ func (b *breaking) Next() (segmentadmin.Record, error) {
 
 	return segmentadmin.Record{ID: id}, nil
 }
-
-var (
-	errStep = errors.New("step failed")
-)
 
 // writeCalls are the calls of the store that change members, metadata or the version key (the lock is not one).
 func writeCalls(mem *segmentstest.Memory) []string {

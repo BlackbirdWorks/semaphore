@@ -27,6 +27,16 @@ const (
 	tracePoll     = 5 * time.Millisecond
 )
 
+// tracedCase is one request of the table: run sends it with the traceparent and returns the status that the client saw.
+type tracedCase struct {
+	run        func(t *testing.T, rig *v2, traceparent string) int
+	name       string
+	wantName   string
+	wantStatus int
+	// wantSpanStatus is the status attribute of the span, when it is not the status of the answer.
+	wantSpanStatus int
+}
+
 // tracedRig is a relay whose flag set has a static segment, with a tracer provider that records in memory.
 func tracedRig(t *testing.T) (*v2, *tracetest.SpanRecorder) {
 	t.Helper()
@@ -99,16 +109,6 @@ func clientSpans(sink *tracetest.SpanRecorder, traceID string) int {
 	}
 
 	return count
-}
-
-// tracedCase is one request of the table: run sends it with the traceparent and returns the status that the client saw.
-type tracedCase struct {
-	run        func(t *testing.T, rig *v2, traceparent string) int
-	name       string
-	wantName   string
-	wantStatus int
-	// wantSpanStatus is the status attribute of the span, when it is not the status of the answer.
-	wantSpanStatus int
 }
 
 func plain(path, body string, headers http.Header) func(t *testing.T, rig *v2, traceparent string) int {

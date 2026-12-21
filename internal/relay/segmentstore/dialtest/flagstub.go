@@ -30,6 +30,9 @@ const (
 	halves        = 2 // a value is answered in two halves
 )
 
+// readChunk is the size of one read of the watcher.
+const readChunk = 4096
+
 // extras is what the tests of a flag source arrange on a [Stub]: the string keyspace, per-key and per-command faults,
 // credentials, and the log of the commands it received. Its zero value does nothing.
 type extras struct {
@@ -60,6 +63,39 @@ type session struct {
 	inTx   bool
 	// aborted is a transaction with a command that was refused: EXEC discards it.
 	aborted bool
+}
+
+// stalledRead is what a stalled read answers: the value, and whether the key is there.
+type stalledRead struct {
+	value string
+	found bool
+}
+
+// stashConn is a connection that hands back first what [stashConn.watch] read while a hold was waiting.
+type stashConn struct {
+	net.Conn
+
+	// pipelined gets the size of each read of the watcher.
+	pipelined chan<- int
+	stash     []byte
+	mu        sync.Mutex
+}
+
+// intake is what the stub decides about a command while it holds the lock of the arrangements: the faults that apply,
+// whether a login is due, and the hold or stall of the key.
+type intake struct {
+	before   func()
+	hold     func(context.Context)
+	stall    func(context.Context)
+	fault    string
+	needAuth bool
+}
+
+// scanRequest is a SCAN: where it starts, which keys it wants and how many it looks at.
+type scanRequest struct {
+	pattern string
+	cursor  int
+	count   int
 }
 
 // Put sets the string value of a key, as SET does.
@@ -280,12 +316,6 @@ func stalledReply(conn *stashConn, read stalledRead, stall func(context.Context)
 	return value[half:] + "\r\n", true
 }
 
-// stalledRead is what a stalled read answers: the value, and whether the key is there.
-type stalledRead struct {
-	value string
-	found bool
-}
-
 // readOf is the value that a GET or a GETRANGE of the arguments answers.
 func (s *Stub) readOf(name string, args []string) stalledRead {
 	s.mu.Lock()
@@ -297,16 +327,6 @@ func (s *Stub) readOf(name string, args []string) stalledRead {
 	}
 
 	return stalledRead{value: value, found: found}
-}
-
-// stashConn is a connection that hands back first what [stashConn.watch] read while a hold was waiting.
-type stashConn struct {
-	net.Conn
-
-	// pipelined gets the size of each read of the watcher.
-	pipelined chan<- int
-	stash     []byte
-	mu        sync.Mutex
 }
 
 func (c *stashConn) Read(buf []byte) (int, error) {
@@ -364,9 +384,6 @@ func (c *stashConn) watch() {
 	}
 }
 
-// readChunk is the size of one read of the watcher.
-const readChunk = 4096
-
 // waitHeld calls the hold of the key of a GET, while a watcher ends its context when the client closes the connection
 // (or the stub does). The deadline in the past ends the watcher before the next command is read.
 func waitHeld(conn *stashConn, hold func(context.Context)) {
@@ -411,16 +428,6 @@ func (s *Stub) Commands() [][]string {
 	}
 
 	return out
-}
-
-// intake is what the stub decides about a command while it holds the lock of the arrangements: the faults that apply,
-// whether a login is due, and the hold or stall of the key.
-type intake struct {
-	before   func()
-	hold     func(context.Context)
-	stall    func(context.Context)
-	fault    string
-	needAuth bool
 }
 
 // take logs the command and reads the arrangements that apply to it.
@@ -640,13 +647,6 @@ func (s *Stub) login(sess *session, name string, args []string) (string, bool) {
 	sess.authed = true
 
 	return "", false
-}
-
-// scanRequest is a SCAN: where it starts, which keys it wants and how many it looks at.
-type scanRequest struct {
-	pattern string
-	cursor  int
-	count   int
 }
 
 // scanArgs reads SCAN cursor [MATCH pattern] [COUNT n]; the second result is the error reply of a bad command.

@@ -54,6 +54,14 @@ type ShutdownReport struct {
 	Undelivered int64
 }
 
+// exporterSwap is what a swap leaves for the end of a reload: the set, the instances to wait for and the cancel
+// function of the context that bounds their drain.
+type exporterSwap struct {
+	cancel  context.CancelFunc
+	leaving []*managed
+	set     ReloadSet
+}
+
 // Reload builds the exporters of the specs and applies them in place, see [Dispatcher.Apply]. A build error
 // changes nothing.
 func (d *Dispatcher) Reload(ctx context.Context, specs Specs) (ReloadSet, error) {
@@ -148,14 +156,6 @@ func (d *Dispatcher) swapSet(ctx context.Context, defs []ExporterDef) (*exporter
 	drainCtx, cancel := d.newDrainContext(ctx, d.longestDrainOf(leaving))
 
 	return &exporterSwap{set: set, leaving: leaving, cancel: cancel}, drainCtx, nil
-}
-
-// exporterSwap is what a swap leaves for the end of a reload: the set, the instances to wait for and the cancel
-// function of the context that bounds their drain.
-type exporterSwap struct {
-	cancel  context.CancelFunc
-	leaving []*managed
-	set     ReloadSet
 }
 
 // swapSetLocked publishes the new set and starts the closing of the instances that left. The caller holds the

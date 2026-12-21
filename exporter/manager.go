@@ -45,6 +45,20 @@ const QueuedBytesFactor = 2
 // dropLogInterval is the minimum delay between two warnings about dropped events.
 const dropLogInterval = 10 * time.Second
 
+// flushWaitBudget is the longest a handoff waits for the flush of a consumer to make room in the
+// store before it drops what does not fit.
+const flushWaitBudget = 200 * time.Millisecond
+
+// flushRetryBackoff is the delay before the event-count trigger retries a failed flush: without
+// it, a failing exporter would be called (with all the pending events) on every added event.
+// The periodic flush (FlushInterval) is not affected.
+const flushRetryBackoff = 1 * time.Second
+
+// flushBackoffFactor is the growth of the pause with each failed flush in a row.
+const flushBackoffFactor = 2
+
+var _ Manager[ExportableEvent] = (*exportManager[ExportableEvent])(nil)
+
 // Manager collects evaluation events and sends them to the exporters.
 type Manager[T ExportableEvent] interface {
 	AddEvent(event T)
@@ -78,32 +92,9 @@ type StopError struct {
 	Pending int64
 }
 
-// Error says what was abandoned, with the count and never the events.
-func (e *StopError) Error() string {
-	return fmt.Sprintf("exporter stop abandoned %d pending event(s): %v", e.Pending, e.Err)
-}
-
-// Unwrap returns the cause.
-func (e *StopError) Unwrap() error { return e.Err }
-
-// AddEach adds the events to the manager one by one: the QueueEvents of a manager that has no faster way.
-func AddEach[T ExportableEvent](m interface{ AddEvent(event T) }, events []T) {
-	for _, event := range events {
-		m.AddEvent(event)
-	}
-}
-
 // NoDrops is the default of the methods DroppedEvents and QueuedBytes of [Manager] for a manager that never drops an
 // event and does not measure its events. Embed it.
 type NoDrops struct{}
-
-// QueuedBytes returns 0.
-func (NoDrops) QueuedBytes() int64 { return 0 }
-
-// DroppedEvents returns 0.
-func (NoDrops) DroppedEvents() int64 { return 0 }
-
-var _ Manager[ExportableEvent] = (*exportManager[ExportableEvent])(nil)
 
 type exportManager[T ExportableEvent] struct {
 	// dropSignal wakes up reportDrops, which writes the warning outside of the callers.
@@ -157,10 +148,6 @@ type consumerSlot[T ExportableEvent] struct {
 	flushStalled atomic.Bool
 }
 
-// flushWaitBudget is the longest a handoff waits for the flush of a consumer to make room in the
-// store before it drops what does not fit.
-const flushWaitBudget = 200 * time.Millisecond
-
 // ManagerOption changes a setting of the manager that has a default.
 type ManagerOption func(*managerSettings)
 
@@ -168,20 +155,38 @@ type managerSettings struct {
 	flushWaitBudget time.Duration
 }
 
+// stoppable holds the stop function of the one timer of a wait that is armed.
+type stoppable struct {
+	stop func()
+}
+
+// Error says what was abandoned, with the count and never the events.
+func (e *StopError) Error() string {
+	return fmt.Sprintf("exporter stop abandoned %d pending event(s): %v", e.Pending, e.Err)
+}
+
+// Unwrap returns the cause.
+func (e *StopError) Unwrap() error { return e.Err }
+
+// AddEach adds the events to the manager one by one: the QueueEvents of a manager that has no faster way.
+func AddEach[T ExportableEvent](m interface{ AddEvent(event T) }, events []T) {
+	for _, event := range events {
+		m.AddEvent(event)
+	}
+}
+
+// QueuedBytes returns 0.
+func (NoDrops) QueuedBytes() int64 { return 0 }
+
+// DroppedEvents returns 0.
+func (NoDrops) DroppedEvents() int64 { return 0 }
+
 // WithFlushWaitBudget sets the longest a handoff (QueueEvents) waits for a running flush to make room in the store
 // before it drops what does not fit; the default is 200 ms. A test that needs every event kept, whatever the load of
 // the machine, sets a long one: the wait ends as soon as the flush does.
 func WithFlushWaitBudget(budget time.Duration) ManagerOption {
 	return func(settings *managerSettings) { settings.flushWaitBudget = budget }
 }
-
-// flushRetryBackoff is the delay before the event-count trigger retries a failed flush: without
-// it, a failing exporter would be called (with all the pending events) on every added event.
-// The periodic flush (FlushInterval) is not affected.
-const flushRetryBackoff = 1 * time.Second
-
-// flushBackoffFactor is the growth of the pause with each failed flush in a row.
-const flushBackoffFactor = 2
 
 // NewManager returns a manager that sends evaluation events to the exporters.
 func NewManager[T ExportableEvent](exporters []Config,
@@ -516,11 +521,6 @@ func (m *exportManager[T]) addEventsUntilBudget(store EventStore[T], events []T)
 			return
 		}
 	}
-}
-
-// stoppable holds the stop function of the one timer of a wait that is armed.
-type stoppable struct {
-	stop func()
 }
 
 // replace stops the timer that is held, holds the stop function of the new one and returns its channel.

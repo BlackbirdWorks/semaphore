@@ -31,6 +31,17 @@ const (
 	resDay  = int16(store.Day)
 )
 
+// maxNameBytes is the longest flag key or flag set name that is stored. Both names are columns of one primary key, and
+// PostgreSQL refuses a B-tree entry above 2,704 bytes (SQLSTATE 54000, program_limit_exceeded; checked on a real
+// server with names that do not compress: 1,300 bytes each pass, 1,500 each fail at a row size of 3,032). With two
+// names of 1,024 bytes, the 8 bytes of the bucket start, the 2 of the resolution and the 32 of overhead that the
+// server reported are 2,138 bytes at most, under the limit with a wide margin. One longer name would fail the whole
+// multi-row statement on every flush, so it is left out like a name that the text type cannot hold.
+const maxNameBytes = 1024
+
+// rollbackTimeout bounds the rollback of a failed transaction, which runs after the context of the flush ended.
+const rollbackTimeout = 5 * time.Second
+
 // statement is one SQL statement with its arguments: every value is an argument, and the text holds only the
 // identifiers that [tablesOf] checked, quoted by the driver.
 type statement struct {
@@ -41,6 +52,24 @@ type statement struct {
 // tables are the two tables of the exporter, as quoted identifiers.
 type tables struct {
 	buckets, last string
+}
+
+// bucketRows are the columns of the buckets table of one flush, as the arrays of one unnest.
+type bucketRows struct {
+	flagSets []string
+	res      []int16
+	starts   []time.Time
+	flags    []string
+	counts   []int64
+	expires  []time.Time
+}
+
+// lastRows are the columns of the last use table of one flush.
+type lastRows struct {
+	flagSets []string
+	flags    []string
+	used     []int64
+	expires  []*time.Time
 }
 
 // tablesOf checks the prefix (the default for an empty one) and quotes the names of the two tables. A name is quoted
@@ -68,24 +97,6 @@ func CheckTablePrefix(prefix string) error {
 	_, err := tablesOf(prefix)
 
 	return err
-}
-
-// bucketRows are the columns of the buckets table of one flush, as the arrays of one unnest.
-type bucketRows struct {
-	flagSets []string
-	res      []int16
-	starts   []time.Time
-	flags    []string
-	counts   []int64
-	expires  []time.Time
-}
-
-// lastRows are the columns of the last use table of one flush.
-type lastRows struct {
-	flagSets []string
-	flags    []string
-	used     []int64
-	expires  []*time.Time
 }
 
 // upserts are the statements of one flush, in the order they run. The rows are sorted by the primary key of their
@@ -146,14 +157,6 @@ func (t tables) upserts(batch usagefold.Batch) ([]statement, int) {
 	return out, skipped
 }
 
-// maxNameBytes is the longest flag key or flag set name that is stored. Both names are columns of one primary key, and
-// PostgreSQL refuses a B-tree entry above 2,704 bytes (SQLSTATE 54000, program_limit_exceeded; checked on a real
-// server with names that do not compress: 1,300 bytes each pass, 1,500 each fail at a row size of 3,032). With two
-// names of 1,024 bytes, the 8 bytes of the bucket start, the 2 of the resolution and the 32 of overhead that the
-// server reported are 2,138 bytes at most, under the limit with a wide margin. One longer name would fail the whole
-// multi-row statement on every flush, so it is left out like a name that the text type cannot hold.
-const maxNameBytes = 1024
-
 // holdable reports whether the tables can hold the name: valid UTF-8, no NUL byte (SQLSTATE 22021 for the whole unnest
 // otherwise) and at most [maxNameBytes] bytes.
 func holdable(name string) bool {
@@ -212,9 +215,6 @@ func (t tables) deletes(now time.Time, timeout time.Duration) []statement {
 		{sql: "DELETE FROM " + t.last + " WHERE expires_at < $1", args: []any{now.UTC()}},
 	}
 }
-
-// rollbackTimeout bounds the rollback of a failed transaction, which runs after the context of the flush ended.
-const rollbackTimeout = 5 * time.Second
 
 // write runs the statements in one transaction. The transaction is rolled back on every exit that is not a committed
 // one: a failed statement or commit, and a panic of a statement.

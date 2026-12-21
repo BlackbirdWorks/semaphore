@@ -16,11 +16,11 @@ import (
 // backstop is the interval of the full read that the store uses when the setting gives none.
 const backstop = 10 * time.Minute
 
-// hasLine tells whether the log has a line of the level that holds the text.
-func hasLine(logs fmtLogs, level, text string) bool { return countLines(logs, level, text) > 0 }
-
 // fmtLogs is what a captured logger wrote.
 type fmtLogs interface{ String() string }
+
+// hasLine tells whether the log has a line of the level that holds the text.
+func hasLine(logs fmtLogs, level, text string) bool { return countLines(logs, level, text) > 0 }
 
 // countLines counts the lines of the level that hold the text.
 func countLines(logs fmtLogs, level, text string) int {

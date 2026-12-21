@@ -14,35 +14,18 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
-// Configuration returns the flags of the flag set as the flag configuration endpoint lists them. A name in keys that
-// the flag set does not hold is left out; with no keys every flag is returned. The map is new for each call, never
-// nil, and the caller may change it; the flags in it are the flags of the flag set itself, shared with every other
-// flag set that lists the same object and with the next generation, and are READ-ONLY: encode them, do not change
-// them. A caller that must change a flag takes a copy with its DeepCopy method.
-func (f *FlagSet) Configuration(keys []string) map[string]flagdef.Flag {
-	if f == nil {
-		return map[string]flagdef.Flag{}
-	}
+// configTagScheme is part of every configuration tag: a change of what the body looks like for the same flags must
+// change it.
+const configTagScheme = "config-v2"
 
-	if len(keys) == 0 {
-		out := make(map[string]flagdef.Flag, len(f.Flags))
-		for key, flag := range f.Flags {
-			out[key] = flag
-		}
+// configRefusedForm marks, in the tag, a flag that the configuration answer serves in its refused form. The tag hashes
+// the content of the flags (not the served bytes, which are built later and once per flag set), so every change of the
+// served form of a flag needs its own marker here or a new scheme above.
+const configRefusedForm = "in-process-refused-v3"
 
-		return out
-	}
-
-	out := make(map[string]flagdef.Flag, len(keys))
-
-	for _, key := range keys {
-		if flag, ok := f.Flags[key]; ok {
-			out[key] = flag
-		}
-	}
-
-	return out
-}
+// configInlinedForm marks, in the tag, a flag that the configuration answer serves with the members of its segments
+// written in its rules.
+const configInlinedForm = "in-process-inlined-v1"
 
 // FlagChange is the answer of the flag change endpoint: a hash of the flag set and one of every flag.
 type FlagChange struct {
@@ -82,6 +65,36 @@ type changeBody struct {
 type changeTag struct {
 	err error
 	tag string
+}
+
+// Configuration returns the flags of the flag set as the flag configuration endpoint lists them. A name in keys that
+// the flag set does not hold is left out; with no keys every flag is returned. The map is new for each call, never
+// nil, and the caller may change it; the flags in it are the flags of the flag set itself, shared with every other
+// flag set that lists the same object and with the next generation, and are READ-ONLY: encode them, do not change
+// them. A caller that must change a flag takes a copy with its DeepCopy method.
+func (f *FlagSet) Configuration(keys []string) map[string]flagdef.Flag {
+	if f == nil {
+		return map[string]flagdef.Flag{}
+	}
+
+	if len(keys) == 0 {
+		out := make(map[string]flagdef.Flag, len(f.Flags))
+		for key, flag := range f.Flags {
+			out[key] = flag
+		}
+
+		return out
+	}
+
+	out := make(map[string]flagdef.Flag, len(keys))
+
+	for _, key := range keys {
+		if flag, ok := f.Flags[key]; ok {
+			out[key] = flag
+		}
+	}
+
+	return out
 }
 
 // Change returns the flag change answer: the hashes are those of the JSON encoding of the flags, byte for byte as
@@ -292,15 +305,6 @@ func (e *Evaluator) ConfigTag(set *FlagSet, keys []string) (uint64, bool) {
 	return sum, true
 }
 
-// configTagScheme is part of every configuration tag: a change of what the body looks like for the same flags must
-// change it.
-const configTagScheme = "config-v2"
-
-// configRefusedForm marks, in the tag, a flag that the configuration answer serves in its refused form. The tag hashes
-// the content of the flags (not the served bytes, which are built later and once per flag set), so every change of the
-// served form of a flag needs its own marker here or a new scheme above.
-const configRefusedForm = "in-process-refused-v3"
-
 // mixConfigFlag mixes a flag of the configuration answer into the hash; a key the flag set does not hold is not in the
 // answer, so it adds nothing.
 func (f *FlagSet) mixConfigFlag(sum uint64, memo *changeMemo, key string) uint64 {
@@ -318,11 +322,19 @@ func (f *FlagSet) mixConfigFlag(sum uint64, memo *changeMemo, key string) uint64
 		sum = mixString(mixString(sum, configRefusedForm), use.wide)
 	}
 
-	if len(use.names) > 0 {
+	if use.inlined != nil {
+		// the body shows the flag with the members of its segments in its rules: it follows them (the signature of the
+		// flag holds their hashes)
+		sum = mixUint(mixString(sum, configInlinedForm), f.flagSigs[key])
+	} else if len(use.names) > 0 {
 		// the body shows such a flag in its refused form (see [flagdef.InternalFlag.RefusedInProcess]), not the
 		// plain one that the hash above stands for: a tag made before the refusal existed must not match
 		// the kind of the segments picks the reason text of that form: a change of kind changes the body
 		sum = mixUint(mixString(sum, configRefusedForm), uint64(use.kind))
+
+		if use.refusal != use.kind.Refusal() {
+			sum = mixString(sum, use.refusal) // a segment above a bound: the reason says which and by how much
+		}
 	}
 
 	for _, name := range use.names {

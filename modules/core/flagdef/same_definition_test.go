@@ -12,6 +12,10 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/spanattr"
 )
 
+// SameDefinition reads every field of the flag: this fails when a field is added, until it is compared and listed.
+// planField is the derived percentage plan of a rule, which SameDefinition does not read.
+const planField = "plan"
+
 // baseDefinition is a flag that sets every field that a configuration can set.
 func baseDefinition() *flagdef.InternalFlag {
 	step := time.Date(2030, 1, 1, 0, 0, 0, 0, time.UTC)
@@ -147,10 +151,6 @@ func TestInternalFlag_SameDefinition_Validated(t *testing.T) {
 	assert.False(t, (*flagdef.InternalFlag)(nil).SameDefinition(one))
 	assert.True(t, (*flagdef.InternalFlag)(nil).SameDefinition(nil))
 }
-
-// SameDefinition reads every field of the flag: this fails when a field is added, until it is compared and listed.
-// planField is the derived percentage plan of a rule, which SameDefinition does not read.
-const planField = "plan"
 
 func TestInternalFlag_SameDefinition_CoversEveryField(t *testing.T) {
 	t.Parallel()

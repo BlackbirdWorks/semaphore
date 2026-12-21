@@ -26,6 +26,11 @@ const v1Prefix = "/v1/*"
 
 const callerTraceID = "4bf92f3577b34da6a3ce929d0e0e4736"
 
+const (
+	skipEvalBody     = `{"evaluationContext":{"key":"u"}}`
+	skipValidateBody = `{"test-flag":{"variations":{"a":1},"defaultRule":{"variation":"a"}}}`
+)
+
 // skipRow is one request against a server with a skip list.
 type skipRow struct {
 	name      string
@@ -79,11 +84,6 @@ func (r *skipRow) serve(t *testing.T) (*tracetest.SpanRecorder, *slogutil.Observ
 
 	return recorder, logs, metrics
 }
-
-const (
-	skipEvalBody     = `{"evaluationContext":{"key":"u"}}`
-	skipValidateBody = `{"test-flag":{"variations":{"a":1},"defaultRule":{"variation":"a"}}}`
-)
 
 // assertSpans checks that the request is traced, with the span of its handler and the trace of a trusted caller, or
 // that no span of it was exported.

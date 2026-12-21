@@ -9,6 +9,13 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
+const (
+	msgIndexUnusable = "dynamodb file: the index changed cannot be used (it is missing, or the request or the " +
+		"permission to query it is refused); every pass reads the whole file until it works: create the index on the " +
+		"table named by the setting table"
+	msgIndexWorks = "dynamodb file: the index changed works again"
+)
+
 // logTransitions logs the changes of state of one pass, once each: the lines name the connection, the table and the
 // file (configuration), and count; nothing of an item.
 func (s *Store) logTransitions(ctx context.Context, file string, res deltaset.Result) {
@@ -104,13 +111,6 @@ func (s *Store) reportLeftOut(ctx context.Context, file string, set *deltaset.Se
 			append(where, slog.Int("items", notFlag))...)
 	}
 }
-
-const (
-	msgIndexUnusable = "dynamodb file: the index changed cannot be used (it is missing, or the request or the " +
-		"permission to query it is refused); every pass reads the whole file until it works: create the index on the " +
-		"table named by the setting table"
-	msgIndexWorks = "dynamodb file: the index changed works again"
-)
 
 // logIndex logs the change of state of the index changed: the ERROR once when a delta cannot use it (the pass read the
 // file in full instead), the INFO once when a delta works again.

@@ -23,6 +23,19 @@ type metaStub struct {
 	seen int
 }
 
+// metaKind is a kind that reads the metadata of the segment writer.
+type metaKind struct{ fakeKind }
+
+// metaHandle binds the segments of a connection with, or without, the reader of the metadata.
+type metaHandle struct {
+	inner  *fakeHandle
+	stub   *metaStub
+	noMeta bool
+}
+
+// layoutKind is a kind whose lookup segments are keys when the definition names no layout.
+type layoutKind struct{ fakeKind }
+
 func (m *metaStub) RefreshMeta(context.Context) error {
 	m.seen++
 
@@ -33,21 +46,11 @@ func (*metaStub) MetaOf(name string) (segment.SDKMeta, bool) {
 	return segment.SDKMeta{Version: 7}, name == segAudience
 }
 
-// metaKind is a kind that reads the metadata of the segment writer.
-type metaKind struct{ fakeKind }
-
 func (metaKind) Capabilities() segment.StoreCapabilities {
 	caps := fakeKind{}.Capabilities()
 	caps.Meta = (*metaStub)(nil)
 
 	return caps
-}
-
-// metaHandle binds the segments of a connection with, or without, the reader of the metadata.
-type metaHandle struct {
-	inner  *fakeHandle
-	stub   *metaStub
-	noMeta bool
 }
 
 func (h *metaHandle) Close() error { return h.inner.Close() }
@@ -164,9 +167,6 @@ func TestConnectionsBind_Meta(t *testing.T) {
 		})
 	}
 }
-
-// layoutKind is a kind whose lookup segments are keys when the definition names no layout.
-type layoutKind struct{ fakeKind }
 
 func (layoutKind) Capabilities() segment.StoreCapabilities {
 	caps := fakeKind{}.Capabilities()

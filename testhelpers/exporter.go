@@ -6,6 +6,9 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 )
 
+// compile-time check of the interface implemented by the type.
+var _ exporter.ExportableEvent = ExportableMockEvent{}
+
 // ExportableMockEvent is an exportable evaluation event used in tests.
 type ExportableMockEvent struct {
 	name string
@@ -40,6 +43,3 @@ func (e ExportableMockEvent) FormatInCSV(_ *template.Template) ([]byte, error) {
 func (e ExportableMockEvent) FormatInJSON() ([]byte, error) {
 	return []byte(`{"name":"` + e.name + `"}`), nil
 }
-
-// compile-time check of the interface implemented by the type.
-var _ exporter.ExportableEvent = ExportableMockEvent{}

@@ -34,6 +34,16 @@ import (
 // larger than that.
 const maxAnswerBytes = 16 << 20
 
+var _ objectstore.ObjectStore = (*Store)(nil)
+
+// ErrConfigMapMissing is the cause of a read whose ConfigMap does not exist (the API server answers 404): the container
+// of every key is gone, as a bucket or a table can be. It is a retryable failure, never [objectstore.ErrNotFound]: that
+// is for a data key that a ConfigMap which is there does not have.
+var ErrConfigMapMissing = errors.New("objectstore: the ConfigMap does not exist")
+
+// ErrNotConfigMap is the cause of an answer that is no ConfigMap: something other than the API server answered.
+var ErrNotConfigMap = errors.New("objectstore: the answer is not a ConfigMap")
+
 // Config is the setting of a [Store].
 type Config struct {
 	// Tracing are the OpenTelemetry providers of the store: with them enabled every request has a client span and
@@ -109,7 +119,27 @@ type Store struct {
 	insecure  bool
 }
 
-var _ objectstore.ObjectStore = (*Store)(nil)
+// configMap is the part of the answer the store reads.
+type configMap struct {
+	Metadata struct {
+		Created         time.Time `json:"creationTimestamp"`
+		UID             string    `json:"uid"`
+		ResourceVersion string    `json:"resourceVersion"`
+	} `json:"metadata"`
+	Data       map[string]string `json:"data"`
+	BinaryData map[string][]byte `json:"binaryData"`
+	Kind       string            `json:"kind"`
+}
+
+// answerCap bounds the body of a successful answer to [maxAnswerBytes]: client-go reads it whole.
+type answerCap struct {
+	next http.RoundTripper
+}
+
+type limited struct {
+	io.Reader
+	io.Closer
+}
 
 // New checks the setting and returns the store. It sends no request.
 func New(cfg *Config) (*Store, error) {
@@ -237,18 +267,6 @@ func (s *Store) Close(context.Context) error {
 // CloseIdleConnections closes the idle connections of the transport of the client.
 func (s *Store) CloseIdleConnections() { s.closeIdle() }
 
-// configMap is the part of the answer the store reads.
-type configMap struct {
-	Metadata struct {
-		Created         time.Time `json:"creationTimestamp"`
-		UID             string    `json:"uid"`
-		ResourceVersion string    `json:"resourceVersion"`
-	} `json:"metadata"`
-	Data       map[string]string `json:"data"`
-	BinaryData map[string][]byte `json:"binaryData"`
-	Kind       string            `json:"kind"`
-}
-
 // value returns the value of a key of data or binaryData.
 func (c *configMap) value(key string) ([]byte, bool) {
 	text, ok := c.Data[key]
@@ -331,14 +349,6 @@ func (s *Store) fetch(ctx context.Context) (*configMap, error) {
 	return &doc, nil
 }
 
-// ErrConfigMapMissing is the cause of a read whose ConfigMap does not exist (the API server answers 404): the container
-// of every key is gone, as a bucket or a table can be. It is a retryable failure, never [objectstore.ErrNotFound]: that
-// is for a data key that a ConfigMap which is there does not have.
-var ErrConfigMapMissing = errors.New("objectstore: the ConfigMap does not exist")
-
-// ErrNotConfigMap is the cause of an answer that is no ConfigMap: something other than the API server answered.
-var ErrNotConfigMap = errors.New("objectstore: the answer is not a ConfigMap")
-
 // hashOf is the ETag and the marker of a value.
 func hashOf(value []byte) string {
 	sum := sha256.Sum256(value)
@@ -373,11 +383,6 @@ func classify(ctx context.Context, err error) error {
 	return fmt.Errorf("configmap read: %w", storekit.StatusResult(int(status.Status().Code), wait, false))
 }
 
-// answerCap bounds the body of a successful answer to [maxAnswerBytes]: client-go reads it whole.
-type answerCap struct {
-	next http.RoundTripper
-}
-
 func newAnswerCap(next http.RoundTripper) answerCap {
 	return answerCap{next: next}
 }
@@ -394,9 +399,4 @@ func (a answerCap) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 
 	return resp, nil
-}
-
-type limited struct {
-	io.Reader
-	io.Closer
 }

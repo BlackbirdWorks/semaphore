@@ -14,6 +14,11 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
+// errBrokenWriter is the failure of the writer of a test.
+var errBrokenWriter = errors.New("the writer is broken")
+
+type brokenWriter struct{}
+
 func TestOFREPEvaluateSuccessResponse_MarshalJSON(t *testing.T) {
 	t.Parallel()
 
@@ -268,11 +273,6 @@ func TestOFREPResponses_StoredValueSameBytes(t *testing.T) {
 		})
 	}
 }
-
-// errBrokenWriter is the failure of the writer of a test.
-var errBrokenWriter = errors.New("the writer is broken")
-
-type brokenWriter struct{}
 
 func (brokenWriter) Write([]byte) (int, error) { return 0, errBrokenWriter }
 

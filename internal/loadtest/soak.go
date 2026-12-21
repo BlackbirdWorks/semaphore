@@ -39,6 +39,11 @@ const (
 	tabPadding         = 2
 )
 
+// latSample: 1 evaluation out of latSample is timed.
+const latSample = 16
+
+const header = "  t     evals/s   err   p50(us)  p99(us)  heapAlloc(MiB) heapInuse(MiB)  heapObjs  numGC  goroutines"
+
 // Target is something we can evaluate flags against.
 type Target interface {
 	// Eval does one evaluation. i is a per-worker increasing counter.
@@ -54,9 +59,6 @@ type Target interface {
 
 // OneFlagPerCall is the default of the method FlagsPerCall of [Target], for a target whose call evaluates one flag.
 type OneFlagPerCall struct{}
-
-// FlagsPerCall returns 1.
-func (OneFlagPerCall) FlagsPerCall() int { return 1 }
 
 // Options configure Run.
 type Options struct {
@@ -136,15 +138,15 @@ type Report struct {
 	MaxHeapBytes uint64
 }
 
-// latSample: 1 evaluation out of latSample is timed.
-const latSample = 16
-
 type workerStats struct {
 	count atomic.Int64
 	errs  atomic.Int64
 	hist  [latency.Buckets]atomic.Int64
 	_     [64]byte
 }
+
+// FlagsPerCall returns 1.
+func (OneFlagPerCall) FlagsPerCall() int { return 1 }
 
 // Run evaluates the target at max rate with Workers goroutines for Duration and samples the
 // throughput, the latency, the heap and the goroutine count every Interval. If out is not nil,
@@ -367,8 +369,6 @@ func drain(stats []*workerStats, hist []int64) (int64, int64, int64) {
 
 	return count, errs, nLat
 }
-
-const header = "  t     evals/s   err   p50(us)  p99(us)  heapAlloc(MiB) heapInuse(MiB)  heapObjs  numGC  goroutines"
 
 func (s *Sample) line() string {
 	return fmt.Sprintf("%4ds %10.0f %5d %9.1f %8.1f %14.1f %14.1f %9d %6d %11d",

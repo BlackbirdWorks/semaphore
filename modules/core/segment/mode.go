@@ -6,10 +6,6 @@ import (
 	"time"
 )
 
-// Mode is how a segment that lives in a store is served. The mode is a property of the definition; the store kind
-// decides which modes it can serve (see [RequireMode]).
-type Mode string
-
 const (
 	// ModeSnapshot pulls the whole member set from the store like a retriever, holds it in memory, polls a version
 	// token for change and swaps the set atomically. It is the default. When the store is down the last good set
@@ -30,9 +26,6 @@ const (
 	MaxVersionInterval = 24 * time.Hour
 )
 
-// MissingKey is what a segment that does not exist in the store means.
-type MissingKey string
-
 const (
 	// MissingNotMember means a segment that does not exist has no member: every lookup answers NotMember. It is the
 	// default, for both modes. An expired or deleted segment is then "nobody is in the segment": replace a segment
@@ -42,23 +35,6 @@ const (
 	// segment (onError). It is an explicit opt-in.
 	MissingUnknown MissingKey = "unknown"
 )
-
-// Effective returns the policy that applies: MissingNotMember when empty.
-func (m MissingKey) Effective() MissingKey {
-	if m == "" {
-		return MissingNotMember
-	}
-
-	return m
-}
-
-// Valid reports whether the policy is empty (the default), notMember or unknown.
-func (m MissingKey) Valid() bool {
-	return m == "" || m == MissingNotMember || m == MissingUnknown
-}
-
-// Layout is how the members of a segment are stored in a key-value store.
-type Layout string
 
 const (
 	// LayoutSet stores the members in one set. It serves both modes.
@@ -80,19 +56,15 @@ var (
 	errVersionInterval    = errors.New("invalid version: interval must be between 100ms and 24h")
 )
 
-// Effective returns the mode that applies: ModeSnapshot when the mode is empty.
-func (m Mode) Effective() Mode {
-	if m == "" {
-		return ModeSnapshot
-	}
+// Mode is how a segment that lives in a store is served. The mode is a property of the definition; the store kind
+// decides which modes it can serve (see [RequireMode]).
+type Mode string
 
-	return m
-}
+// MissingKey is what a segment that does not exist in the store means.
+type MissingKey string
 
-// Valid reports whether the mode is empty (the default), snapshot or lookup.
-func (m Mode) Valid() bool {
-	return m == "" || m == ModeSnapshot || m == ModeLookup
-}
+// Layout is how the members of a segment are stored in a key-value store.
+type Layout string
 
 // VersionSpec says how the version of a segment is learned. The version is an opaque token that is compared for
 // equality: a cached answer or a pulled member set is valid for the version it was read under.
@@ -107,6 +79,34 @@ type VersionSpec struct {
 	Key string
 	// Interval is the poll period of Key.
 	Interval time.Duration
+}
+
+// Effective returns the policy that applies: MissingNotMember when empty.
+func (m MissingKey) Effective() MissingKey {
+	if m == "" {
+		return MissingNotMember
+	}
+
+	return m
+}
+
+// Valid reports whether the policy is empty (the default), notMember or unknown.
+func (m MissingKey) Valid() bool {
+	return m == "" || m == MissingNotMember || m == MissingUnknown
+}
+
+// Effective returns the mode that applies: ModeSnapshot when the mode is empty.
+func (m Mode) Effective() Mode {
+	if m == "" {
+		return ModeSnapshot
+	}
+
+	return m
+}
+
+// Valid reports whether the mode is empty (the default), snapshot or lookup.
+func (m Mode) Valid() bool {
+	return m == "" || m == ModeSnapshot || m == ModeLookup
 }
 
 // Validate returns an error when the spec is not valid. A nil or zero spec is valid.

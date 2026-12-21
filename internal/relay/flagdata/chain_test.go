@@ -36,6 +36,15 @@ type chainStore struct {
 	mu       sync.Mutex
 }
 
+// chain is a change source on a store, joined to a consumer, with the passes run one at a time and no goroutine.
+type chain struct {
+	src  *polling.Source
+	cons *flagdata.Consumer
+	rec  *recorder
+	clk  *fakeClock
+	logs *bytes.Buffer
+}
+
 func newChainStore(files map[string]string) *chainStore {
 	store := &chainStore{objects: map[string][]byte{}, modified: map[string]time.Time{}}
 	for key, body := range files {
@@ -110,15 +119,6 @@ func (s *chainStore) remove(key string) {
 	defer s.mu.Unlock()
 
 	delete(s.objects, key)
-}
-
-// chain is a change source on a store, joined to a consumer, with the passes run one at a time and no goroutine.
-type chain struct {
-	src  *polling.Source
-	cons *flagdata.Consumer
-	rec  *recorder
-	clk  *fakeClock
-	logs *bytes.Buffer
 }
 
 func newChain(t *testing.T, store *chainStore, tune func(*polling.Config)) *chain {

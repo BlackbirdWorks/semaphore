@@ -25,6 +25,27 @@ const (
 // expiry, and the marker.
 const opsAfterBuckets = 4
 
+const (
+	markerSet markerCommand = iota
+	markerGet
+)
+
+type marker struct {
+	id  string
+	key string
+	use bool
+}
+
+type markerCommand int
+
+// attempt is one transaction whose answer was lost: the records it carried, and the key and id of its marker.
+type attempt struct {
+	records map[*exporter.UsageEvent]struct{}
+	at      time.Time
+	id      string
+	key     string
+}
+
 func buildOps(
 	horizon time.Duration, keys layout.Layout, name string, set *usagefold.Set, now time.Time, mark marker,
 ) []Op {
@@ -117,12 +138,6 @@ func buildOps(
 	return ops
 }
 
-type marker struct {
-	id  string
-	key string
-	use bool
-}
-
 func (marker) without() marker { return marker{} }
 
 // newMarker makes the marker of one transaction (chunk number idx of the flag set): a unique id, written to a key of
@@ -167,13 +182,6 @@ func (e *Engine) markerDue(now time.Time) bool {
 	return true
 }
 
-type markerCommand int
-
-const (
-	markerSet markerCommand = iota
-	markerGet
-)
-
 func (e *Engine) noteMarker(ctx context.Context, command markerCommand, refused bool, now time.Time) {
 	if !refused && !e.markerRefused.Load() {
 		return
@@ -217,14 +225,6 @@ func (e *Engine) noteMarker(ctx context.Context, command markerCommand, refused 
 	}
 
 	logger.LogAttrs(ctx, slog.LevelInfo, "the usage exporter writes its delivery markers again")
-}
-
-// attempt is one transaction whose answer was lost: the records it carried, and the key and id of its marker.
-type attempt struct {
-	records map[*exporter.UsageEvent]struct{}
-	at      time.Time
-	id      string
-	key     string
 }
 
 func (a attempt) counts() int64 {

@@ -31,7 +31,21 @@ const (
 )
 
 var errWrite = errors.New("write refused")
+
 var errCancelCause = errors.New("shutting down")
+
+// rollWorld is a one-region table with a clock at the end of the hour of the tests.
+type rollWorld struct {
+	table  *ddbglobal.Table
+	client *ddbglobal.Client
+}
+
+// batchFault replaces the BatchWriteItem of the client.
+type batchFault struct {
+	*ddbglobal.Client
+
+	answer func(*dynamodb.BatchWriteItemInput) (*dynamodb.BatchWriteItemOutput, error)
+}
 
 func rollHour() time.Time { return time.Date(2099, 6, 15, 10, 0, 0, 0, time.UTC) }
 
@@ -42,12 +56,6 @@ func nattr(n int64) *types.AttributeValueMemberN {
 }
 
 func sattr(s string) *types.AttributeValueMemberS { return &types.AttributeValueMemberS{Value: s} }
-
-// rollWorld is a one-region table with a clock at the end of the hour of the tests.
-type rollWorld struct {
-	table  *ddbglobal.Table
-	client *ddbglobal.Client
-}
 
 func newRollWorld() *rollWorld {
 	table := ddbglobal.New(rollEnd(), rollRegn)
@@ -415,13 +423,6 @@ func TestRoller_RollUp_Day(t *testing.T) {
 	series, err := w.reader(t).Counts(t.Context(), rollSet, store.Day, day, day.Add(24*time.Hour), []string{rollFlag})
 	require.NoError(t, err)
 	assert.Equal(t, int64(6), series[0].Buckets[0].Count)
-}
-
-// batchFault replaces the BatchWriteItem of the client.
-type batchFault struct {
-	*ddbglobal.Client
-
-	answer func(*dynamodb.BatchWriteItemInput) (*dynamodb.BatchWriteItemOutput, error)
 }
 
 func (f batchFault) BatchWriteItem(

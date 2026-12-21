@@ -69,6 +69,8 @@ const (
 	logTimeout = 20 * time.Second
 )
 
+var nonDNS = regexp.MustCompile(`[^a-z0-9]+`)
+
 // Server is a running gopherstack instance.
 type Server struct {
 	container testcontainers.Container
@@ -318,8 +320,6 @@ func printLog(ctx context.Context, srv *Server) {
 
 	_, _ = fmt.Fprintln(os.Stderr, "gopherstack:", TailLog(logs, logLines, logMaxLine))
 }
-
-var nonDNS = regexp.MustCompile(`[^a-z0-9]+`)
 
 // UniqueName returns a name unique to the test and the run (lowercase, DNS valid, <= 63 chars),
 // usable as bucket, queue or stream name.

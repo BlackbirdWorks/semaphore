@@ -17,6 +17,9 @@ import (
 
 const segName = "vip"
 
+// lockedOnly is a store that cannot write without a lock.
+type lockedOnly struct{ *segmentstest.Memory }
+
 func TestMemory_contract(t *testing.T) {
 	t.Parallel()
 
@@ -310,9 +313,6 @@ func TestMemory_Writes(t *testing.T) {
 
 	assert.Equal(t, 1, mem.Writes(), "only the write counts")
 }
-
-// lockedOnly is a store that cannot write without a lock.
-type lockedOnly struct{ *segmentstest.Memory }
 
 func (lockedOnly) Add(context.Context, *store.Ref, []string) (int64, error) {
 	return 0, store.ErrNoUnlockedWrite

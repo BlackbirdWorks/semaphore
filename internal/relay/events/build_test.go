@@ -47,6 +47,28 @@ connections:
   rs: {type: redshift, region: us-east-2}
 `
 
+const (
+	featureOnlyField = "{{ .Variation}}"
+	noSuchField      = "{{ .NoSuchField}}"
+	brokenTemplate   = "{{ .Value"
+	csvSetting       = "csvTemplate"
+	logSetting       = "logFormat"
+)
+
+const headerXA = "X-A"
+
+// exporterDefaultValues are the defaults of an exporter that the loader does not fill in: the ones of version 1 of the
+// configuration, which the relay kept.
+type exporterDefaultValues struct {
+	Format                  string
+	LogFormat               string
+	FileName                string
+	CsvFormat               string
+	ParquetCompressionCodec string
+	FlushInterval           time.Duration
+	MaxEventInMemory        int64
+}
+
 // buildEnv is the environment the configurations of these tests are read with: a new map on every call.
 func buildEnv() map[string]string {
 	return map[string]string{
@@ -60,18 +82,6 @@ func parse(tb testing.TB, body string) (*bootstrap.Config, bootstrap.LoadOptions
 	tb.Helper()
 
 	return parseDoc(tb, connections+body, buildEnv())
-}
-
-// exporterDefaultValues are the defaults of an exporter that the loader does not fill in: the ones of version 1 of the
-// configuration, which the relay kept.
-type exporterDefaultValues struct {
-	Format                  string
-	LogFormat               string
-	FileName                string
-	CsvFormat               string
-	ParquetCompressionCodec string
-	FlushInterval           time.Duration
-	MaxEventInMemory        int64
 }
 
 func exporterDefaults() exporterDefaultValues {
@@ -876,14 +886,6 @@ func TestBuilder_DefaultsOfVersion1(t *testing.T) {
 	assert.Equal(t, defaults.MaxEventInMemory, built[0].Config.MaxEventInMemory)
 }
 
-const (
-	featureOnlyField = "{{ .Variation}}"
-	noSuchField      = "{{ .NoSuchField}}"
-	brokenTemplate   = "{{ .Value"
-	csvSetting       = "csvTemplate"
-	logSetting       = "logFormat"
-)
-
 // TestBuilder_TemplatesOfTheEventType checks that a template that does not parse, or that reads a field the events of
 // the exporter do not have, is rejected when the exporter is built, with an error that names the entry and the setting.
 func TestBuilder_TemplatesOfTheEventType(t *testing.T) {
@@ -1041,8 +1043,6 @@ func TestBuilder_TemplatesAreCheckedStatically(t *testing.T) {
 		})
 	}
 }
-
-const headerXA = "X-A"
 
 // A header set twice under names that differ only in case is refused at build time, and the error names the header.
 func TestBuilder_HeaderSetTwiceNamesTheHeader(t *testing.T) {

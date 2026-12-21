@@ -57,6 +57,11 @@ const (
 	stateReady    = "ready"
 )
 
+// Unknown fields of the flag files and of the segments files are counted per kind: /info shows the count and bounded
+// paths (never a value), the gauge exports every kind, the log says it once per kind when the count changes, and a file
+// that is clean again clears all three.
+const segsName = "segs"
+
 // statusSource is a core that has a fixed status and no flag set: /info answers from the status.
 type statusSource struct {
 	corehttp.NoWork
@@ -65,12 +70,18 @@ type statusSource struct {
 	status relaycore.Status
 }
 
-func (s *statusSource) Holder() *flagruntime.Holder     { return s.holder }
+func (s *statusSource) Holder() *flagruntime.Holder { return s.holder }
+
 func (*statusSource) Evaluator() *flagruntime.Evaluator { return nil }
-func (s *statusSource) Status() relaycore.Status        { return s.status }
-func (*statusSource) Collect(events.Event) bool         { return false }
-func (*statusSource) CollectClient(events.Event) bool   { return false }
-func (*statusSource) DropNotPublic(int)                 {}
+
+func (s *statusSource) Status() relaycore.Status { return s.status }
+
+func (*statusSource) Collect(events.Event) bool { return false }
+
+func (*statusSource) CollectClient(events.Event) bool { return false }
+
+func (*statusSource) DropNotPublic(int) {}
+
 func (*statusSource) Refresh(context.Context) (relaycore.RefreshResult, error) {
 	return relaycore.RefreshResult{}, nil
 }
@@ -731,11 +742,6 @@ func TestInfo_EarlierSourceWinsAClaim(t *testing.T) {
 		})
 	}
 }
-
-// Unknown fields of the flag files and of the segments files are counted per kind: /info shows the count and bounded
-// paths (never a value), the gauge exports every kind, the log says it once per kind when the count changes, and a file
-// that is clean again clears all three.
-const segsName = "segs"
 
 func TestE2E_UnknownFieldsInFlagAndSegmentFiles(t *testing.T) {
 	t.Parallel()

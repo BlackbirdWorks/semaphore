@@ -29,10 +29,10 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
+const insertStatement = "INSERT"
+
 //go:embed testdata/fixtures
 var fixturesFS embed.FS
-
-const insertStatement = "INSERT"
 
 // The exporter stays an [io.Closer], as its Close returned an error before.
 var _ io.Closer = (*postgresexporter.Exporter)(nil)

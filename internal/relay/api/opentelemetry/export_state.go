@@ -19,6 +19,10 @@ import (
 // exportRemindEvery is the time after which an export that keeps failing logs a reminder.
 const exportRemindEvery = 15 * time.Minute
 
+// httpStatusText finds the status of a response of the OTLP HTTP exporter in its error text ("...: 404 Not Found"); the
+// text is never logged, only the number.
+var httpStatusText = regexp.MustCompile(`: ([1-5]\d\d) [A-Za-z]`)
+
 // stateExporter tells the state of the export of the spans in the log, and only when it changes: the first batch that
 // was delivered, the export starting to fail (one warning however many batches fail, a reminder every fifteen
 // minutes) and its recovery. It wraps the exporter of the SDK, so every failure is seen where it is returned.
@@ -32,6 +36,10 @@ type stateExporter struct {
 	working  bool
 	failing  bool
 }
+
+// toldError is a failed export that the state lines report: the error handler of the SDK, which sees the same
+// error, leaves it out, so that it is neither lost nor logged for every batch.
+type toldError struct{ err error }
 
 // withExportState wraps exporter; the lines go to log.
 func withExportState(log *slog.Logger, exporter sdktrace.SpanExporter) *stateExporter {
@@ -51,19 +59,11 @@ func (e *stateExporter) ExportSpans(ctx context.Context, spans []sdktrace.ReadOn
 	return nil
 }
 
-// toldError is a failed export that the state lines report: the error handler of the SDK, which sees the same
-// error, leaves it out, so that it is neither lost nor logged for every batch.
-type toldError struct{ err error }
-
 // Error implements error.
 func (e *toldError) Error() string { return e.err.Error() }
 
 // Unwrap returns the error of the exporter.
 func (e *toldError) Unwrap() error { return e.err }
-
-// httpStatusText finds the status of a response of the OTLP HTTP exporter in its error text ("...: 404 Not Found"); the
-// text is never logged, only the number.
-var httpStatusText = regexp.MustCompile(`: ([1-5]\d\d) [A-Za-z]`)
 
 // httpStatusOf is the HTTP status the receiver answered with, 0 when the error holds none.
 func httpStatusOf(err error) int {

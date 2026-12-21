@@ -1,6 +1,8 @@
 package model
 
-import "github.com/blackbirdworks/semaphore/internal/flagmanifest/model"
+import (
+	"github.com/blackbirdworks/semaphore/internal/flagmanifest/model"
+)
 
 // ManifestSuccessResponse is the machine-readable manifest envelope for CLI and tooling.
 type ManifestSuccessResponse struct {

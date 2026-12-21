@@ -38,11 +38,6 @@ const (
 	tcpBlockedWrite = time.Minute
 )
 
-// tcpEvent is the ETag of event i: a short head the clients find, and the padding.
-func tcpEvent(i int) string {
-	return fmt.Sprintf("e%02d-", i) + strings.Repeat("x", bigPad)
-}
-
 // tcpServer is the SSE service on a real listener (127.0.0.1:0). closed gets the remote address of every connection the
 // server ended.
 type tcpServer struct {
@@ -50,6 +45,30 @@ type tcpServer struct {
 	srv    *httptest.Server
 	closed chan string
 	subs   chan string
+}
+
+// tcpCase is a row of TestSSEService_SlowReaderOnARealSocket.
+type tcpCase struct {
+	name string
+	// wantFastLast is the head of the last event the fast client reads; empty without a fast client.
+	wantFastLast string
+	// wantSlowLast is the head of the last event the slow client reads when it reads again; empty when the server
+	// ends its connection first.
+	wantSlowLast string
+	writeTimeout time.Duration
+	// wantMinSuperseded is the least number of events that took the place of one that waited.
+	wantMinSuperseded int
+	// wantConnections is the number of clients the service counts when the row ends the slow connection.
+	wantConnections int
+	// withFast starts a client that keeps up with the stream next to the slow one.
+	withFast bool
+	// wantSlowSkipped is that the slow client was told of fewer changes than were published.
+	wantSlowSkipped bool
+}
+
+// tcpEvent is the ETag of event i: a short head the clients find, and the padding.
+func tcpEvent(i int) string {
+	return fmt.Sprintf("e%02d-", i) + strings.Repeat("x", bigPad)
 }
 
 func startTCPServer(ctx context.Context, svc *stream.SSEBroker) *tcpServer {
@@ -213,25 +232,6 @@ func TestSSEService_SlowReaderOnARealSocket(t *testing.T) {
 				"goroutines of the server, the service or the clients are left")
 		})
 	}
-}
-
-// tcpCase is a row of TestSSEService_SlowReaderOnARealSocket.
-type tcpCase struct {
-	name string
-	// wantFastLast is the head of the last event the fast client reads; empty without a fast client.
-	wantFastLast string
-	// wantSlowLast is the head of the last event the slow client reads when it reads again; empty when the server
-	// ends its connection first.
-	wantSlowLast string
-	writeTimeout time.Duration
-	// wantMinSuperseded is the least number of events that took the place of one that waited.
-	wantMinSuperseded int
-	// wantConnections is the number of clients the service counts when the row ends the slow connection.
-	wantConnections int
-	// withFast starts a client that keeps up with the stream next to the slow one.
-	withFast bool
-	// wantSlowSkipped is that the slow client was told of fewer changes than were published.
-	wantSlowSkipped bool
 }
 
 func (c *tcpCase) run(ctx context.Context, t *testing.T) {

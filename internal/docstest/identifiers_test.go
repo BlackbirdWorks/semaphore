@@ -23,6 +23,23 @@ import (
 
 const repoRoot = "../.."
 
+var (
+	codeSpan   = regexp.MustCompile("`([^`\n]+)`")
+	closedCode = regexp.MustCompile(`^[a-z]+(-[a-z]+)+$`)
+	jsonTag    = regexp.MustCompile(`json:"([A-Za-z0-9_]+)[,"]`)
+)
+
+var fqName = regexp.MustCompile(`fqName: "([^"]+)"`)
+
+// sourceIndex is the names of the json tags and the text of the Go files of the program (no tests).
+type sourceIndex struct {
+	tags map[string]bool
+	text string
+}
+
+// namesOnly is a registry that records the names of the metrics that are registered on it.
+type namesOnly struct{ names map[string]bool }
+
 // identifierPages are the pages that quote metrics, fields, codes and log messages of the code.
 func identifierPages() []string {
 	return []string{
@@ -31,18 +48,6 @@ func identifierPages() []string {
 		guideRoot + "/reference/live-reload.md",
 		guideRoot + "/reference/picking-up-changes.md",
 	}
-}
-
-var (
-	codeSpan   = regexp.MustCompile("`([^`\n]+)`")
-	closedCode = regexp.MustCompile(`^[a-z]+(-[a-z]+)+$`)
-	jsonTag    = regexp.MustCompile(`json:"([A-Za-z0-9_]+)[,"]`)
-)
-
-// sourceIndex is the names of the json tags and the text of the Go files of the program (no tests).
-type sourceIndex struct {
-	tags map[string]bool
-	text string
 }
 
 func loadSources(t *testing.T) *sourceIndex {
@@ -90,11 +95,6 @@ func loadSources(t *testing.T) *sourceIndex {
 
 	return index
 }
-
-// namesOnly is a registry that records the names of the metrics that are registered on it.
-type namesOnly struct{ names map[string]bool }
-
-var fqName = regexp.MustCompile(`fqName: "([^"]+)"`)
 
 func (n *namesOnly) Register(c prometheus.Collector) error {
 	descs := make(chan *prometheus.Desc, 64)

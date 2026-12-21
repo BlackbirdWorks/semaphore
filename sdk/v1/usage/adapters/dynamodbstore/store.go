@@ -101,6 +101,10 @@ var (
 	ErrInvalidTable = errors.New("usage: the table name is not 3 to 255 characters of A-Z, a-z, 0-9, _, - and dot")
 )
 
+var _ Client = (*dynamodb.Client)(nil)
+
+var _ store.Store = (*Store)(nil)
+
 type item = dynamoitems.Item
 
 // Client is what the adapter needs of the DynamoDB client: two calls. [*dynamodb.Client] is one; a test passes a fake.
@@ -113,8 +117,6 @@ type Client interface {
 	) (*dynamodb.BatchGetItemOutput, error)
 }
 
-var _ Client = (*dynamodb.Client)(nil)
-
 type config struct {
 	now     func() time.Time
 	table   string
@@ -123,6 +125,12 @@ type config struct {
 
 // Option changes how [New] builds the store.
 type Option func(*config)
+
+// Store implements [store.Store] on a [Client]. It is safe for concurrent use when the client is.
+type Store struct {
+	items   dynamoitems.Reader
+	timeout time.Duration
+}
 
 // WithTable sets the table of the exporter (the default is [DefaultTable]); a name that DynamoDB does not accept is
 // [ErrInvalidTable] from [New].
@@ -145,14 +153,6 @@ func WithNow(now func() time.Time) Option {
 func WithReadTimeout(timeout time.Duration) Option {
 	return func(c *config) { c.timeout = max(timeout, 0) }
 }
-
-// Store implements [store.Store] on a [Client]. It is safe for concurrent use when the client is.
-type Store struct {
-	items   dynamoitems.Reader
-	timeout time.Duration
-}
-
-var _ store.Store = (*Store)(nil)
 
 // New returns the adapter on the caller's DynamoDB client, which it never closes. A nil client is [ErrNilClient]; a
 // table name that DynamoDB does not accept is [ErrInvalidTable]; both are reported here, not at the first call. The

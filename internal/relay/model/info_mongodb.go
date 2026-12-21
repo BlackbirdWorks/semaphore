@@ -1,6 +1,8 @@
 package model
 
-import "time"
+import (
+	"time"
+)
 
 // MongoDBWatchInfo is the change stream of one mongodb connection. A watch that fails never takes a flag away: the
 // polling goes on and the last good state is kept.

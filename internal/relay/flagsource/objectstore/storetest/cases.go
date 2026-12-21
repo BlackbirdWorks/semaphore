@@ -42,6 +42,14 @@ const (
 	keyThird = "conformance/third.json"
 )
 
+// deadlineInstant is the one deadline the context reports for its whole life, as a context must: a fixed instant,
+// far ahead. The test signals that the deadline has passed through Done and Err, as a timer would, and a store that
+// copies Deadline() once into an I/O deadline and ignores Done never sees it.
+const deadlineInstant = 1 << 40
+
+// bitsPerByte is the number of single-bit masks of a byte.
+const bitsPerByte = 8
+
 // manualDeadline is a context whose deadline passes when the test says so: it ends with
 // [context.DeadlineExceeded] without a timer and without reading the clock, so "the deadline passes while the
 // store is reading" does not depend on the speed of the machine.
@@ -52,16 +60,20 @@ type manualDeadline struct {
 	once sync.Once
 }
 
+// readResult is what a read returned.
+type readResult struct {
+	err error
+	obj objectstore.Object
+}
+
+// waitBoundKey is the key of the context value that carries a shorter wait bound.
+type waitBoundKey struct{}
+
 func newManualDeadline(parent context.Context) *manualDeadline {
 	return &manualDeadline{Context: parent, done: make(chan struct{})}
 }
 
 func (m *manualDeadline) Done() <-chan struct{} { return m.done }
-
-// deadlineInstant is the one deadline the context reports for its whole life, as a context must: a fixed instant,
-// far ahead. The test signals that the deadline has passed through Done and Err, as a timer would, and a store that
-// copies Deadline() once into an I/O deadline and ignores Done never sees it.
-const deadlineInstant = 1 << 40
 
 // Deadline implements [context.Context]: the same result on every call.
 func (*manualDeadline) Deadline() (time.Time, bool) { return time.Unix(deadlineInstant, 0), true }
@@ -651,9 +663,6 @@ func caseETagStable(t TB, fixture Fixture) {
 	}
 }
 
-// bitsPerByte is the number of single-bit masks of a byte.
-const bitsPerByte = 8
-
 // randomBit is a byte with one bit set.
 func randomBit(rng *rand.Rand) byte { return byte(1) << rng.IntN(bitsPerByte) }
 
@@ -945,15 +954,6 @@ func hungRead(ctx context.Context, t TB, fixture Fixture, hang *Hang) <-chan rea
 
 	return done
 }
-
-// readResult is what a read returned.
-type readResult struct {
-	err error
-	obj objectstore.Object
-}
-
-// waitBoundKey is the key of the context value that carries a shorter wait bound.
-type waitBoundKey struct{}
 
 // waitBound is how long a case waits for a read to return after its context ended: [wait], unless the context of the
 // test carries a shorter bound (see [CheckWithin]), which a store that is known to ignore its context does not need to

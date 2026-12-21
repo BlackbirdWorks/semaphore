@@ -12,11 +12,11 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef/internal/scheduledmemo"
 )
 
+var errBuild = errors.New("build failed")
+
 type step struct{ name string }
 
 type flag struct{ built int }
-
-var errBuild = errors.New("build failed")
 
 // builder counts its calls and fails the calls whose number is in failing.
 type builder struct {

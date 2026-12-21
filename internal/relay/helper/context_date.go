@@ -1,6 +1,8 @@
 package helper
 
-import "github.com/blackbirdworks/semaphore/modules/core/ffcontext"
+import (
+	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
+)
 
 // contextDateTimeKey is the field of the reserved attribute that moves the clock of an evaluation.
 const contextDateTimeKey = "currentDateTime"

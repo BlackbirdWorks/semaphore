@@ -21,6 +21,8 @@ import (
 //go:embed testdata/fixtures
 var fixturesFS embed.FS
 
+var camel = regexp.MustCompile(`"([a-z])([A-Za-z]*)":`)
+
 // target is one decoder family: how a document is decoded and what a valid document of it looks like.
 type target struct {
 	decode func(doc string) decoded
@@ -116,8 +118,6 @@ func targets() []target {
 		},
 	}
 }
-
-var camel = regexp.MustCompile(`"([a-z])([A-Za-z]*)":`)
 
 func variants(spec *target) []struct{ name, doc string } {
 	base := "{" + `"` + spec.firstKey + `":` + spec.firstVal + "," + spec.rest + "}"

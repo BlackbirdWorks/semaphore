@@ -33,6 +33,20 @@ const (
 	tlsKey       = "/k.pem"
 )
 
+// The sources a listener can end up with, as the server sees them.
+const (
+	srcCleartext  = "cleartext"
+	srcSelfSigned = "selfSigned"
+	srcFiles      = "files"
+	srcEnv        = "env"
+)
+
+// outcome is what a file gives: a source, or an error that names the keys.
+type outcome struct {
+	source  string
+	wantErr string
+}
+
 func listeners(l ...bootstrap.Listener) bootstrap.Config {
 	return bootstrap.Config{Server: bootstrap.Server{Listeners: l}}
 }
@@ -543,20 +557,6 @@ func TestListenerTLS_emptySecrets(t *testing.T) {
 	}
 }
 
-// The sources a listener can end up with, as the server sees them.
-const (
-	srcCleartext  = "cleartext"
-	srcSelfSigned = "selfSigned"
-	srcFiles      = "files"
-	srcEnv        = "env"
-)
-
-// outcome is what a file gives: a source, or an error that names the keys.
-type outcome struct {
-	source  string
-	wantErr string
-}
-
 func src(source string) outcome { return outcome{source: source} }
 
 func fails(keys string) outcome { return outcome{wantErr: keys} }
@@ -726,7 +726,7 @@ func TestSettingsFrom_InProcessEvaluation(t *testing.T) {
 			t.Parallel()
 
 			cfg := listeners(bootstrap.Listener{Name: roleAPI, Address: apiAddress, Role: bootstrap.RoleAPI})
-			cfg.Server.InProcessEvaluation = tt.on
+			cfg.Server.InProcessEvaluation.Enabled = tt.on
 
 			got, err := corehttp.SettingsFrom(&cfg, "v")
 			require.NoError(t, err)

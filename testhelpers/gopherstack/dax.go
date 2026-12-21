@@ -37,8 +37,30 @@ const (
 	recordTTLParameter = "record-ttl-millis"
 )
 
+// relayBuffer is the size of the buffer of a copy.
+const relayBuffer = 32 << 10
+
+// pipeEnds is the number of copies of a connection: one for each direction.
+const pipeEnds = 2
+
 // errDAXControl is the error of an operation of the control plane that the emulator refused.
 var errDAXControl = errors.New("gopherstack: DAX control plane refused the operation")
+
+// forwarder copies the connections of one address of this machine to the DAX port that Docker mapped. Its listener is
+// open from the start to [forwarder.close]: the port is never released, so nothing else can take it while the cluster
+// is stopped. A stopped cluster accepts a connection and closes it at once, which is what a client sees of a cluster
+// that is down behind a proxy.
+type forwarder struct {
+	lis   net.Listener
+	conns map[net.Conn]struct{}
+	// accepted is closed when the accept loop ends, which only [forwarder.close] causes.
+	accepted chan struct{}
+	target   string
+	pipes    sync.WaitGroup
+	mu       sync.Mutex
+	stopped  bool
+	closed   bool
+}
 
 // StartDAX starts an emulator of its own whose DAX data plane a client on this machine can reach: [Server.DAXEndpoint]
 // names it. A DAX client dials the address that the emulator advertises, not the one it was given, and the emulator
@@ -83,22 +105,6 @@ func StartDAX(ctx context.Context) (*Server, error) {
 	srv.dax.begin(ctx, lis)
 
 	return srv, nil
-}
-
-// forwarder copies the connections of one address of this machine to the DAX port that Docker mapped. Its listener is
-// open from the start to [forwarder.close]: the port is never released, so nothing else can take it while the cluster
-// is stopped. A stopped cluster accepts a connection and closes it at once, which is what a client sees of a cluster
-// that is down behind a proxy.
-type forwarder struct {
-	lis   net.Listener
-	conns map[net.Conn]struct{}
-	// accepted is closed when the accept loop ends, which only [forwarder.close] causes.
-	accepted chan struct{}
-	target   string
-	pipes    sync.WaitGroup
-	mu       sync.Mutex
-	stopped  bool
-	closed   bool
 }
 
 // begin forwards the connections of lis. The forwarding does not end with ctx: only [forwarder.close] ends it.
@@ -174,12 +180,6 @@ func (f *forwarder) release(conn net.Conn) {
 
 	_ = conn.Close()
 }
-
-// relayBuffer is the size of the buffer of a copy.
-const relayBuffer = 32 << 10
-
-// pipeEnds is the number of copies of a connection: one for each direction.
-const pipeEnds = 2
 
 // pipe connects inbound to the target and copies both ways until both directions ended.
 func (f *forwarder) pipe(ctx context.Context, inbound net.Conn) {

@@ -29,6 +29,30 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
+// cacheableKeys is the number of keys that the cacheable answer adds to its metadata.
+const cacheableKeys = 2
+
+// ofrepSSEPath is the path of the relay proxy endpoint streaming flag changes over SSE.
+const (
+	// MetadataCacheable is the response metadata key telling a provider that it can cache the value.
+	MetadataCacheable = "semaphore_cacheable"
+	// MetadataDefaultRule is the response metadata key that is true when the default rule answered after the targeting
+	// rules of the flag were evaluated and none matched. The reason of such an answer is TARGETING_MATCH, as the
+	// answer is the result of a dynamic evaluation; the key tells it from the match of a rule. It is absent otherwise.
+	MetadataDefaultRule = flagstate.MetadataDefaultRule
+	// LegacyMetadataCacheable is the key GO Feature Flag used for the same information. The upstream
+	// providers read it, so it is still sent next to MetadataCacheable.
+	LegacyMetadataCacheable = "gofeatureflag_cacheable"
+)
+
+const ofrepSSEPath = "/stream/v1/sse/flag/change"
+
+// bulkKeyCount is the number of keys that a bulk answer can add to the metadata of a flag.
+const bulkKeyCount = 2
+
+// ErrBodyTooLarge is the error of a request body larger than the limit of the controller (see [WithMaxBodyBytes]).
+var ErrBodyTooLarge = errors.New("the request body is too large")
+
 // EvaluateCtrl serves the OFREP evaluation requests of the relay proxy.
 type EvaluateCtrl struct {
 	// configGate starts the flag source checks that a bulk evaluation naming a newer configuration asks for.
@@ -60,6 +84,24 @@ type EvaluateCtrl struct {
 
 // Option customizes an EvaluateCtrl.
 type Option func(*EvaluateCtrl)
+
+// bulkRun is what a bulk request builds: the answer and, for a flag set that evaluates in order, the collector that
+// writes its items. They are one allocation, and they live as long as the answer is encoded.
+type bulkRun struct {
+	response  model.OFREPBulkEvaluateSuccessResponse
+	collector bulkCollector
+}
+
+// bulkCollector writes the states of an ordered bulk evaluation to the encoder of the answer as they are evaluated.
+type bulkCollector struct {
+	ctrl     *EvaluateCtrl
+	values   service.ValueEncoder
+	enc      *jsontext.Encoder
+	err      error
+	keys     []string
+	keepKeys bool
+	count    int
+}
 
 // WithTracing gives the controller the providers its spans are started from (the ones the server was given). Without
 // it the controller starts spans that record nothing: it never reads the global provider of OpenTelemetry.
@@ -327,9 +369,6 @@ func (h *EvaluateCtrl) noteNotModified(ctx context.Context, flagset service.Flag
 	countUsageList(flagset, flagList)
 }
 
-// cacheableKeys is the number of keys that the cacheable answer adds to its metadata.
-const cacheableKeys = 2
-
 // writeSingle writes the answer of a single evaluation. A typed answer and its metadata are on the stack, so the
 // response struct is not heap-allocated; the standard encoder writes it into one newline-terminated buffer.
 func (h *EvaluateCtrl) writeSingle(
@@ -566,24 +605,6 @@ func (h *EvaluateCtrl) bulkItem(
 	}
 }
 
-// bulkRun is what a bulk request builds: the answer and, for a flag set that evaluates in order, the collector that
-// writes its items. They are one allocation, and they live as long as the answer is encoded.
-type bulkRun struct {
-	response  model.OFREPBulkEvaluateSuccessResponse
-	collector bulkCollector
-}
-
-// bulkCollector writes the states of an ordered bulk evaluation to the encoder of the answer as they are evaluated.
-type bulkCollector struct {
-	ctrl     *EvaluateCtrl
-	values   service.ValueEncoder
-	enc      *jsontext.Encoder
-	err      error
-	keys     []string
-	keepKeys bool
-	count    int
-}
-
 // Expect makes room for the keys, once.
 func (c *bulkCollector) Expect(count int) {
 	if c.keepKeys {
@@ -677,21 +698,6 @@ func (h *EvaluateCtrl) checkFlagSources(ctx context.Context, flagset service.Fla
 
 	return h.configGate.CheckNow(ctx, refresher, name)
 }
-
-// ofrepSSEPath is the path of the relay proxy endpoint streaming flag changes over SSE.
-const (
-	// MetadataCacheable is the response metadata key telling a provider that it can cache the value.
-	MetadataCacheable = "semaphore_cacheable"
-	// MetadataDefaultRule is the response metadata key that is true when the default rule answered after the targeting
-	// rules of the flag were evaluated and none matched. The reason of such an answer is TARGETING_MATCH, as the
-	// answer is the result of a dynamic evaluation; the key tells it from the match of a rule. It is absent otherwise.
-	MetadataDefaultRule = flagstate.MetadataDefaultRule
-	// LegacyMetadataCacheable is the key GO Feature Flag used for the same information. The upstream
-	// providers read it, so it is still sent next to MetadataCacheable.
-	LegacyMetadataCacheable = "gofeatureflag_cacheable"
-)
-
-const ofrepSSEPath = "/stream/v1/sse/flag/change"
 
 // buildEventStreams returns the eventStreams advertised in the OFREP bulk evaluation
 // response (OpenFeature ADR-0008).
@@ -801,9 +807,6 @@ func countUsageList(flagset service.FlagSet, flagList []string) {
 	}
 }
 
-// ErrBodyTooLarge is the error of a request body larger than the limit of the controller (see [WithMaxBodyBytes]).
-var ErrBodyTooLarge = errors.New("the request body is too large")
-
 // flagSetError turns the failure to find the flag set of a request into the error to send. A key that
 // authenticated and is an admin key may not evaluate flags: the client is forbidden to. Every other failure keeps
 // its own status.
@@ -860,9 +863,6 @@ func (h *EvaluateCtrl) bulkKeys(val *flagstate.FlagState) (bool, model.SegmentSt
 
 	return val.Reason == flagdef.ReasonDefault, reportedStatus(val.SegmentStatus)
 }
-
-// bulkKeyCount is the number of keys that a bulk answer can add to the metadata of a flag.
-const bulkKeyCount = 2
 
 // withBulkKeys is the metadata of a state with the keys of a bulk answer, in one copy: the map of a state can be
 // shared by its flag, so the keys go into a copy that belongs to the answer, made once whatever keys it adds.

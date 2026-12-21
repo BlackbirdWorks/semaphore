@@ -29,6 +29,17 @@ func TestCustom(t *testing.T) {
 		{name: "negated custom", src: "//go:build !docker\n\npackage a\n", want: []string{"docker"}},
 		{name: "repeated tag once", src: "//go:build docker || !docker\n\npackage a\n", want: []string{"docker"}},
 		{name: "after the package clause is no constraint", src: "package a\n\n//go:build docker\n", want: nil},
+		{
+			name: "block comment with package before a custom tag",
+			src:  "/*\npackage fake\n*/\n//go:build docker\n\npackage a\n",
+			want: []string{"docker"},
+		},
+		{
+			name: "line comment with package before a custom tag",
+			src:  "// package fake\n//go:build docker\n\npackage a\n",
+			want: []string{"docker"},
+		},
+		{name: "build line inside a block comment is ignored", src: "/*\n//go:build docker\n*/\n\npackage a\n", want: nil},
 	}
 
 	for _, tt := range tests {

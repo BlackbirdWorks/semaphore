@@ -1,6 +1,8 @@
 package csvfield
 
-import "strings"
+import (
+	"strings"
+)
 
 // formulaPrefixes are the first characters that a spreadsheet reads as the start of a formula.
 const formulaPrefixes = "=+-@\t\r"

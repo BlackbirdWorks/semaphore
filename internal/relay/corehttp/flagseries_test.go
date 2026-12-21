@@ -24,6 +24,21 @@ const (
 	steadyFlag        = "bool-flag"
 )
 
+const (
+	otherObject   = "flags-other"
+	revisedSuffix = "# revision "
+)
+
+// reloadRun is a rig with an adapter that counts on the registry of its metrics, and the count that each flag must
+// have in it.
+type reloadRun struct {
+	t       *testing.T
+	rig     *v2
+	adapter *corehttp.Adapter
+	metrics *metric.Metrics
+	want    map[string]float64
+}
+
 // The views of the adapter count on series resolved when the view is made: across reloads that rename a flag the
 // registry holds the series of the flags of the current runtime only, and a flag that stays keeps its count.
 func TestAdapter_CountWith_SeriesFollowTheRuntime(t *testing.T) {
@@ -218,11 +233,6 @@ func TestServer_MetricsCountPerFlagThroughTheViews(t *testing.T) {
 	}
 }
 
-const (
-	otherObject   = "flags-other"
-	revisedSuffix = "# revision "
-)
-
 // otherSet is a second flag set of a scenario, with its own flag object.
 func otherSet(name string) flagspec.FlagSet {
 	return flagspec.FlagSet{Name: name, Sources: []string{otherObject}, APIKeys: []string{otherKey}}
@@ -332,16 +342,6 @@ func TestAdapter_CountWith_SeriesAcrossReloads(t *testing.T) {
 			run.check()
 		})
 	}
-}
-
-// reloadRun is a rig with an adapter that counts on the registry of its metrics, and the count that each flag must
-// have in it.
-type reloadRun struct {
-	t       *testing.T
-	rig     *v2
-	adapter *corehttp.Adapter
-	metrics *metric.Metrics
-	want    map[string]float64
 }
 
 func newReloadRun(t *testing.T) *reloadRun {

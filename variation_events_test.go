@@ -25,6 +25,50 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
+const (
+	team = "team"
+)
+
+const (
+	regionName = "region"
+)
+
+const ownedValueFlags = `
+object-flag:
+  variations:
+    Default:
+      theme: light
+      limits:
+        max: 3
+      tags:
+        - a
+  defaultRule:
+    variation: Default
+  metadata:
+    owner: team-b
+array-flag:
+  variations:
+    Default:
+      - a
+      - nested:
+          k: v
+  defaultRule:
+    variation: Default
+disabled-flag:
+  variations:
+    Default:
+      theme: light
+  defaultRule:
+    variation: Default
+  disable: true
+  metadata:
+    owner: team-a
+`
+
+var (
+	errFailing = errors.New("failing")
+)
+
 // gatedContext blocks the blockAt-th call of ExtractProtectedFields (0: never) until gate is
 // closed. The last call of an evaluation is the one that builds its event, right before the event
 // is handed to the exporters, which lets a test hold an evaluation at that point.
@@ -37,6 +81,31 @@ type gatedContext struct {
 	blockAt int64
 }
 
+// finalFlushHookExporter runs onFinalFlush the first time it is called: it is the first exporter of
+// the client and it only exports when the client is closed, after the event workers have exited.
+type finalFlushHookExporter struct {
+	onFinalFlush func()
+	once         sync.Once
+}
+
+type collectingExporter struct {
+	events []*exporter.FeatureEvent
+	mu     sync.Mutex
+}
+
+type queueTestExporter struct {
+	block  chan struct{} // when not nil, Export blocks until it is closed
+	events atomic.Int64
+	bulk   bool
+	fail   bool
+}
+
+// captureExporter keeps the events it exports.
+type captureExporter struct {
+	events []exporter.ExportableEvent
+	mu     sync.Mutex
+}
+
 func (c gatedContext) ExtractProtectedFields() ffcontext.ContextSpecifics {
 	if n := c.calls.Add(1); c.blockAt > 0 && n == c.blockAt {
 		close(c.reached)
@@ -46,14 +115,8 @@ func (c gatedContext) ExtractProtectedFields() ffcontext.ContextSpecifics {
 	return c.Context.ExtractProtectedFields()
 }
 
-// finalFlushHookExporter runs onFinalFlush the first time it is called: it is the first exporter of
-// the client and it only exports when the client is closed, after the event workers have exited.
-type finalFlushHookExporter struct {
-	onFinalFlush func()
-	once         sync.Once
-}
-
 func (*finalFlushHookExporter) IsBulk() bool { return true }
+
 func (e *finalFlushHookExporter) Export(ctx context.Context, _ []exporter.ExportableEvent) error {
 	e.once.Do(e.onFinalFlush)
 
@@ -275,10 +338,6 @@ func awaitEach(evaluated <-chan int, count, each int, bound <-chan time.Time) bo
 	return true
 }
 
-const (
-	team = "team"
-)
-
 // the evaluation context enrichment (and the environment) is shared by all the evaluations:
 // evaluating concurrently must not write it, nor modify the evaluation context of the callers.
 func Test_EvaluationContextEnrichment_ConcurrentEvaluations(t *testing.T) {
@@ -345,16 +404,8 @@ func Test_EvaluationContextEnrichment_ConcurrentEvaluations(t *testing.T) {
 	}
 }
 
-const (
-	regionName = "region"
-)
-
-type collectingExporter struct {
-	events []*exporter.FeatureEvent
-	mu     sync.Mutex
-}
-
 func (*collectingExporter) IsBulk() bool { return true }
+
 func (c *collectingExporter) Export(_ context.Context, ev []exporter.ExportableEvent) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -452,18 +503,8 @@ func Test_EvaluationEvents_UseTheEnrichedContext(t *testing.T) {
 	}
 }
 
-var (
-	errFailing = errors.New("failing")
-)
-
-type queueTestExporter struct {
-	block  chan struct{} // when not nil, Export blocks until it is closed
-	events atomic.Int64
-	bulk   bool
-	fail   bool
-}
-
 func (e *queueTestExporter) IsBulk() bool { return e.bulk }
+
 func (e *queueTestExporter) Export(_ context.Context, events []exporter.ExportableEvent) error {
 	if e.block != nil {
 		<-e.block
@@ -616,38 +657,6 @@ func evaluateConcurrently(client *semaphore.Client, evals int, maxG *atomic.Int6
 
 	return &wg
 }
-
-const ownedValueFlags = `
-object-flag:
-  variations:
-    Default:
-      theme: light
-      limits:
-        max: 3
-      tags:
-        - a
-  defaultRule:
-    variation: Default
-  metadata:
-    owner: team-b
-array-flag:
-  variations:
-    Default:
-      - a
-      - nested:
-          k: v
-  defaultRule:
-    variation: Default
-disabled-flag:
-  variations:
-    Default:
-      theme: light
-  defaultRule:
-    variation: Default
-  disable: true
-  metadata:
-    owner: team-a
-`
 
 // asMap and asSlice read a fixture container without failing the goroutine of the caller.
 func asMap(t *testing.T, v any) map[string]any {
@@ -912,12 +921,6 @@ func TestJSONVariation_MissingFlagReturnsTheDefault(t *testing.T) {
 			assert.Equal(t, tt.want, got)
 		})
 	}
-}
-
-// captureExporter keeps the events it exports.
-type captureExporter struct {
-	events []exporter.ExportableEvent
-	mu     sync.Mutex
 }
 
 func (*captureExporter) IsBulk() bool { return true }

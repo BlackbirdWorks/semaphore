@@ -51,6 +51,19 @@ type UsageEmitter struct {
 	stopped bool
 }
 
+// UsageStatus is the state of the per-flag usage counters.
+type UsageStatus struct {
+	// Flags is the number of flags that have a counter, Pending the number of them that hold a count the next window
+	// will report.
+	Flags   int `json:"flags"`
+	Pending int `json:"pending"`
+	// Windows is the number of windows that ended. Queued is the number of usage records the exporters took, Deferred
+	// the number they refused (their counts are carried into the next window).
+	Windows  int64 `json:"windows"`
+	Queued   int64 `json:"queued"`
+	Deferred int64 `json:"deferred"`
+}
+
 // NewUsageEmitter returns an emitter that is not running: [UsageEmitter.Start] runs its windows.
 func NewUsageEmitter(cfg *UsageEmitterConfig) *UsageEmitter {
 	return &UsageEmitter{
@@ -177,17 +190,4 @@ func (e *UsageEmitter) run(ctx context.Context, done chan<- struct{}) {
 	if poller.Refused(err) {
 		e.logger.LogAttrs(ctx, slog.LevelError, "the usage window loop did not start", slog.Any("error", err))
 	}
-}
-
-// UsageStatus is the state of the per-flag usage counters.
-type UsageStatus struct {
-	// Flags is the number of flags that have a counter, Pending the number of them that hold a count the next window
-	// will report.
-	Flags   int `json:"flags"`
-	Pending int `json:"pending"`
-	// Windows is the number of windows that ended. Queued is the number of usage records the exporters took, Deferred
-	// the number they refused (their counts are carried into the next window).
-	Windows  int64 `json:"windows"`
-	Queued   int64 `json:"queued"`
-	Deferred int64 `json:"deferred"`
 }

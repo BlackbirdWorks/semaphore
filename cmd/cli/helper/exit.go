@@ -35,6 +35,12 @@ type ExitError struct {
 	Code int
 }
 
+type jsonErrorBody struct {
+	Code    string   `json:"code"`
+	Message string   `json:"message"`
+	Details []string `json:"details"`
+}
+
 // Error implements error.
 func (e *ExitError) Error() string { return e.Err.Error() }
 
@@ -76,12 +82,6 @@ func JSONErrorName(code int) string {
 	}
 
 	return "failure"
-}
-
-type jsonErrorBody struct {
-	Code    string   `json:"code"`
-	Message string   `json:"message"`
-	Details []string `json:"details"`
 }
 
 // WriteJSONError writes the error of a failed command as one JSON object on w:

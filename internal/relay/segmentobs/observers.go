@@ -39,6 +39,21 @@ type Observers struct {
 	mu    sync.Mutex
 }
 
+// ConnObserver counts the calls of the resolvers of one connection. The embedded counters count with atomics only,
+// so a call takes no lock and allocates nothing; the segments are added to the per-segment series when they are on.
+type ConnObserver struct {
+	*resolver.Counters
+
+	named *named
+}
+
+// reading is what one connection counted.
+type reading struct {
+	name  string
+	stats resolver.Stats
+	dist  resolver.Distribution
+}
+
 // New returns observers with the options.
 func New(opts Options) *Observers {
 	obs := &Observers{conns: map[string]*ConnObserver{}, desc: newDescs()}
@@ -53,14 +68,6 @@ func New(opts Options) *Observers {
 	}
 
 	return obs
-}
-
-// ConnObserver counts the calls of the resolvers of one connection. The embedded counters count with atomics only,
-// so a call takes no lock and allocates nothing; the segments are added to the per-segment series when they are on.
-type ConnObserver struct {
-	*resolver.Counters
-
-	named *named
 }
 
 // ObserveSegment implements [resolver.Observer].
@@ -130,13 +137,6 @@ func (o *Observers) Stats() resolver.Stats {
 	}
 
 	return out
-}
-
-// reading is what one connection counted.
-type reading struct {
-	name  string
-	stats resolver.Stats
-	dist  resolver.Distribution
 }
 
 // snapshot reads the counters of each connection, sorted by name.

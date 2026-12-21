@@ -38,6 +38,12 @@ type unit struct {
 	store *dynamodbstore.Store
 }
 
+// recordedWaits notes the pauses of a call, which end at once.
+type recordedWaits struct {
+	list []time.Duration
+	mu   sync.Mutex
+}
+
 func newUnit(t *testing.T) *unit {
 	t.Helper()
 
@@ -1305,12 +1311,6 @@ func TestStore_lockEndsAtItsInstant(t *testing.T) {
 			ctl.StepWall(-tt.step)
 		}
 	})
-}
-
-// recordedWaits notes the pauses of a call, which end at once.
-type recordedWaits struct {
-	list []time.Duration
-	mu   sync.Mutex
 }
 
 func (r *recordedWaits) ctx(t *testing.T) context.Context {

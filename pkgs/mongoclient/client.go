@@ -11,6 +11,20 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/optyaml"
 )
 
+const (
+	maxPoolLimit          = 256
+	maxConnectingLimit    = 64
+	maxIdleDuration       = 24 * time.Hour
+	minHeartbeat          = time.Second
+	maxHeartbeat          = time.Hour
+	minConnect            = time.Second
+	maxConnect            = time.Minute
+	defaultMaxPool        = 100
+	defaultMaxConnecting  = 2
+	defaultConnectTimeout = 30 * time.Second
+	defaultHeartbeat      = 10 * time.Second
+)
+
 // ClientSettings are the keys of the client section of a mongodb connection: the plain pool, heartbeat, timeout and
 // compression options of the MongoDB driver that are safe for a connection whose host, credentials, TLS and read
 // preference belong to the typed settings. The section is decoded into this struct, not into [options.ClientOptions],
@@ -30,20 +44,6 @@ type ClientSettings struct {
 	// HeartbeatInterval is the pause between background server checks.
 	HeartbeatInterval time.Duration
 }
-
-const (
-	maxPoolLimit          = 256
-	maxConnectingLimit    = 64
-	maxIdleDuration       = 24 * time.Hour
-	minHeartbeat          = time.Second
-	maxHeartbeat          = time.Hour
-	minConnect            = time.Second
-	maxConnect            = time.Minute
-	defaultMaxPool        = 100
-	defaultMaxConnecting  = 2
-	defaultConnectTimeout = 30 * time.Second
-	defaultHeartbeat      = 10 * time.Second
-)
 
 // ClientPolicy gives every numeric field of [ClientSettings] its range. A test walks the struct and fails for a
 // numeric field without one.

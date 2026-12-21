@@ -33,6 +33,55 @@ const (
 	msgProtocolVersion = "protocol version"
 )
 
+const (
+	redirectKeyHeader = "X-Api-Key"
+	redirectKeyValue  = "redirect-CANARY-key"
+	redirectHost      = "files.example.com"
+)
+
+// The origins of the policy table. A row has a base origin ("from") and a target origin ("to"); the base URL is
+// from + pathBase and the target is to + pathTarget unless the row names more.
+const (
+	pathBase   = "/c"
+	pathTarget = "/x"
+	pathA      = "/a"
+	pathB      = "/b"
+	pathOut    = "/outside/a"
+
+	oHTTPS       = "https://h"
+	oHTTPS443    = "https://h:443"
+	oHTTPS8443   = "https://h:8443"
+	oHTTP        = "http://h"
+	oHTTP80      = "http://h:80"
+	oHTTP8080    = "http://h:8080"
+	oOther       = "https://other"
+	oFiles       = "https://files.example.com"
+	oFilesDot    = "https://files.example.com."
+	oV6          = "https://[2001:db8::1]"
+	oV6Zone      = "https://[fe80::1%25eth0]:8443"
+	oV6NoZone    = "https://[fe80::1]:8443"
+	oLoopback    = "https://127.0.0.1"
+	hostLocal    = "localhost"
+	hopOther     = "other"
+	pathFirstHop = "/c/a"
+)
+
+// pipeServer is an HTTP server on in-memory connections: the store dials it through HTTPStoreConfig.DialContext, so a
+// test inside a synctest bubble runs every timer of the store and of the server in fake time.
+type pipeServer struct {
+	conns chan net.Conn
+}
+
+type pipeAddr struct{}
+
+// timeoutGates are the signals between a handler of TestHTTPStore_Timeouts and the test.
+type timeoutGates struct {
+	// headersFlushed is closed when the handler has sent the headers.
+	headersFlushed chan struct{}
+	// releaseBody lets the handler send the body.
+	releaseBody chan struct{}
+}
+
 // pemOf is the certificate of a TLS test server as a CA bundle.
 func pemOf(srv *httptest.Server) []byte {
 	return pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: srv.Certificate().Raw})
@@ -423,12 +472,6 @@ func holdingListener(t *testing.T) string {
 	return lis.Addr().String()
 }
 
-// pipeServer is an HTTP server on in-memory connections: the store dials it through HTTPStoreConfig.DialContext, so a
-// test inside a synctest bubble runs every timer of the store and of the server in fake time.
-type pipeServer struct {
-	conns chan net.Conn
-}
-
 func (p *pipeServer) Accept() (net.Conn, error) {
 	conn, ok := <-p.conns
 	if !ok {
@@ -441,8 +484,6 @@ func (p *pipeServer) Accept() (net.Conn, error) {
 func (*pipeServer) Close() error { return nil }
 
 func (*pipeServer) Addr() net.Addr { return pipeAddr{} }
-
-type pipeAddr struct{}
 
 func (pipeAddr) Network() string { return "pipe" }
 
@@ -768,47 +809,6 @@ func TestHTTPStore_RequestShape(t *testing.T) {
 	assert.Equal(t, []string{encodingIdentity}, seen.header.Values("Accept-Encoding"))
 	assert.Empty(t, seen.header.Get("Authorization"), "no header that was not configured")
 }
-
-// timeoutGates are the signals between a handler of TestHTTPStore_Timeouts and the test.
-type timeoutGates struct {
-	// headersFlushed is closed when the handler has sent the headers.
-	headersFlushed chan struct{}
-	// releaseBody lets the handler send the body.
-	releaseBody chan struct{}
-}
-
-const (
-	redirectKeyHeader = "X-Api-Key"
-	redirectKeyValue  = "redirect-CANARY-key"
-	redirectHost      = "files.example.com"
-)
-
-// The origins of the policy table. A row has a base origin ("from") and a target origin ("to"); the base URL is
-// from + pathBase and the target is to + pathTarget unless the row names more.
-const (
-	pathBase   = "/c"
-	pathTarget = "/x"
-	pathA      = "/a"
-	pathB      = "/b"
-	pathOut    = "/outside/a"
-
-	oHTTPS       = "https://h"
-	oHTTPS443    = "https://h:443"
-	oHTTPS8443   = "https://h:8443"
-	oHTTP        = "http://h"
-	oHTTP80      = "http://h:80"
-	oHTTP8080    = "http://h:8080"
-	oOther       = "https://other"
-	oFiles       = "https://files.example.com"
-	oFilesDot    = "https://files.example.com."
-	oV6          = "https://[2001:db8::1]"
-	oV6Zone      = "https://[fe80::1%25eth0]:8443"
-	oV6NoZone    = "https://[fe80::1]:8443"
-	oLoopback    = "https://127.0.0.1"
-	hostLocal    = "localhost"
-	hopOther     = "other"
-	pathFirstHop = "/c/a"
-)
 
 // TestHTTPRedirectPolicy is the truth table of the redirect rule. The principle: the headers and the request never
 // reach an origin (scheme, host, port) other than the configured one, except the upgrade from http on port 80 to

@@ -27,6 +27,11 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 )
 
+const (
+	setFileOne     = "name: one\napiKeys: [key-one]\nflags:\n  - {key: flags/a.yaml}\n"
+	closedMongoURI = "mongodb://127.0.0.1:1"
+)
+
 // flagStore is a store of flag set files and flag files for the flag sources.
 type flagStore struct {
 	// env holds the secrets the file refers to.
@@ -42,11 +47,6 @@ type flagStore struct {
 	// bubble runs the core inside the synctest bubble of the test: nothing in the store is a socket.
 	bubble bool
 }
-
-const (
-	setFileOne     = "name: one\napiKeys: [key-one]\nflags:\n  - {key: flags/a.yaml}\n"
-	closedMongoURI = "mongodb://127.0.0.1:1"
-)
 
 // shown keeps what the status document shows of each problem (the fields the log keeps for itself are dropped), so a
 // test compares what an operator sees.

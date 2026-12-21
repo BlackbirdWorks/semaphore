@@ -59,6 +59,15 @@ type record struct {
 	mu  sync.Mutex
 }
 
+// forwardWriter records what it is given and forwards it to the broker; a write that the broker side refuses is taken
+// out of the record again, so that the record holds only forwarded requests. The lock of the record is held for the
+// edits of the buffer, not for the write: a broker that stops reading blocks this connection only. The writes of one
+// connection are serial (io.Copy), so the length that the failed write cuts back to is still the end of its data.
+type forwardWriter struct {
+	rec    *record
+	server io.Writer
+}
+
 func newTap(t *testing.T, upstream string) *tap {
 	t.Helper()
 
@@ -106,15 +115,6 @@ func (p *tap) accept(ctx context.Context) {
 			_ = client.Close()
 		})
 	}
-}
-
-// forwardWriter records what it is given and forwards it to the broker; a write that the broker side refuses is taken
-// out of the record again, so that the record holds only forwarded requests. The lock of the record is held for the
-// edits of the buffer, not for the write: a broker that stops reading blocks this connection only. The writes of one
-// connection are serial (io.Copy), so the length that the failed write cuts back to is still the end of its data.
-type forwardWriter struct {
-	rec    *record
-	server io.Writer
 }
 
 func (w *forwardWriter) Write(data []byte) (int, error) {

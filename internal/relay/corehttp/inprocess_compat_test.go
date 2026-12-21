@@ -91,6 +91,12 @@ disabled-rule-segment-flag:
 		"  - name: audience-snap\n    connection: audiences\n    mode: snapshot\n"
 )
 
+// snapshotNotLoadedRefusal is the reason of a flag that names a snapshot segment whose store was never reached: the
+// relay holds no members, so nothing is written into the rules.
+const snapshotNotLoadedRefusal = flagdef.InlineRefusalPrefix +
+	"rewriting the rule: a segment cannot be written into the rules: the segment is not loaded yet; " +
+	"evaluate it on the relay"
+
 // POST /v1/flag/configuration is read by the in-process providers of GO Feature Flag, which evaluate the flags
 // themselves with the evaluator of GO Feature Flag. A flag that evaluator answers like the relay is served unchanged.
 // A flag whose rules name a segment is served disabled, without rules, with the reason in its metadata, and keeps
@@ -126,6 +132,8 @@ func TestE2E_FlagConfigurationInProcessCompatibility(t *testing.T) {
 		wantReason    string
 		wantFragments []string
 		wantRefused   bool
+		// ruleDisabled is a flag that is served as it is and holds a rule that is disabled.
+		ruleDisabled bool
 	}{
 		{flag: "bool-flag", wantFragments: []string{
 			`"variations":{"off":false,"on":true}`, `"defaultRule":{"name":"default","variation":"on"}`,
@@ -147,21 +155,20 @@ func TestE2E_FlagConfigurationInProcessCompatibility(t *testing.T) {
 			flag: "large-number-flag", wantRefused: true,
 			wantReason: flagdef.WideNumberRefusalPrefix + whereBigVariation,
 		},
-		{flag: "static-segment-flag", wantRefused: true, wantReason: flagdef.SegmentRefusal, wantFragments: []string{
-			betaStaticUse,
+		{flag: "static-segment-flag", wantFragments: []string{
+			betaStaticUse, `"query":"(targetingKey in [\"alice\"])"`,
 		}},
 		{
 			flag: "lookup-segment-flag", wantRefused: true, wantReason: flagdef.LookupSegmentRefusal,
 			wantFragments: []string{`"segments":["audience"],"requiresServerEvaluation":true`},
 		},
-		{flag: "snapshot-segment-flag", wantRefused: true, wantReason: flagdef.SnapshotSegmentRefusal,
+		{flag: "snapshot-segment-flag", wantRefused: true, wantReason: snapshotNotLoadedRefusal,
 			wantFragments: []string{`"segments":["audience-snap"],"requiresServerEvaluation":true`}},
 		{
-			flag:        "disabled-rule-segment-flag",
-			wantRefused: true,
-			wantReason:  flagdef.SegmentRefusal,
+			flag:         "disabled-rule-segment-flag",
+			ruleDisabled: true,
 			wantFragments: []string{
-				betaStaticUse,
+				betaStaticUse, `"query":"(targetingKey in [\"alice\"])"`,
 			},
 		},
 		{
@@ -187,8 +194,12 @@ func TestE2E_FlagConfigurationInProcessCompatibility(t *testing.T) {
 				assert.NotContains(t, string(raw), `"targeting"`)
 				assert.NotContains(t, string(raw), `segment(`)
 			} else {
-				assert.NotContains(t, string(raw), `"disable"`)
 				assert.NotContains(t, string(raw), `semaphore_in_process_refused`)
+				assert.NotContains(t, string(raw), `segment(`)
+
+				if !tt.ruleDisabled {
+					assert.NotContains(t, string(raw), `"disable"`)
+				}
 			}
 
 			for _, fragment := range tt.wantFragments {
@@ -223,7 +234,7 @@ func TestE2E_FlagConfigurationInProcessRefusalOFREP(t *testing.T) {
 	assert.NotContains(t, string(body), `semaphore_in_process_refused`)
 
 	assert.Equal(t, 1, strings.Count(logs.all(), "served disabled to in-process providers"))
-	assert.Contains(t, logs.all(), "flags_in_reloaded_flag_sets=6")
+	assert.Contains(t, logs.all(), "flags_in_reloaded_flag_sets=4")
 }
 
 // The tag of the configuration answer follows the refusal: it changes when a flag starts to name a segment and when it

@@ -24,6 +24,15 @@ type delayStore struct {
 	deaf     bool
 }
 
+// boundRun is what `runs` lookups of one id got from a store: the answers, the timeouts, and the reasons that the
+// resolver gave for the segment of each call.
+type boundRun struct {
+	reasons  [resolver.ReasonCount]int
+	answered int
+	timedOut int
+	calls    int
+}
+
 func (*delayStore) Capabilities() segment.Capabilities { return segment.Capabilities{} }
 
 func (s *delayStore) Contains(ctx context.Context, lookups []segment.Lookup) error {
@@ -54,15 +63,6 @@ func (s *delayStore) Contains(ctx context.Context, lookups []segment.Lookup) err
 	}
 
 	return nil
-}
-
-// boundRun is what `runs` lookups of one id got from a store: the answers, the timeouts, and the reasons that the
-// resolver gave for the segment of each call.
-type boundRun struct {
-	reasons  [resolver.ReasonCount]int
-	answered int
-	timedOut int
-	calls    int
 }
 
 // askAtTheBound asks the store `runs` times, one lookup at a time, and counts what came back.

@@ -23,6 +23,23 @@ import (
 
 const shapeDisabled = "rule disabled"
 
+const (
+	exprTerm  = "term"
+	exprPlain = "plain"
+	exprFails = "fails"
+	exprNot   = "not"
+	exprAnd   = "and"
+	exprOr    = "or"
+)
+
+// expr is a generated rule: an operator over operands, or a leaf.
+type expr struct {
+	left, right *expr
+	kind        string // term, plain, fails, not, and, or
+	segment     int
+	pass        bool
+}
+
 // shapeFlag builds a flag with one targeting rule (query) of the given rollout shape.
 func shapeFlag(shape, query string) *flagdef.InternalFlag {
 	now := clocktest.Instant()
@@ -135,23 +152,6 @@ func TestSegmentRuleIsEquivalentToTheListOfItsMembers(t *testing.T) {
 		}
 	}
 }
-
-// expr is a generated rule: an operator over operands, or a leaf.
-type expr struct {
-	left, right *expr
-	kind        string // term, plain, fails, not, and, or
-	segment     int
-	pass        bool
-}
-
-const (
-	exprTerm  = "term"
-	exprPlain = "plain"
-	exprFails = "fails"
-	exprNot   = "not"
-	exprAnd   = "and"
-	exprOr    = "or"
-)
 
 // jsonList is a list of strings as a JSON array, which the Rules format reads as a list too.
 func jsonList(ids []string) string {

@@ -17,6 +17,26 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 )
 
+// deadlineStep is one move of the clock of the block deadline test.
+type deadlineStep struct {
+	// at is the time on the clock, from the offer of the first event, the clock moves to
+	at time.Duration
+	// armed is the instant a timer waits for before the clock moves (zero: at)
+	armed       time.Duration
+	wantBlocked uint64
+	// release opens the gate (the exporter acknowledges) after the step
+	release bool
+}
+
+// deadlineRig is the clock and the gate of one row of the block deadline test.
+type deadlineRig struct {
+	tim    *dueTimers
+	gate   chan struct{}
+	status func() events.ExporterStatus
+	start  time.Time
+	clock  time.Duration
+}
+
 // armedAt says whether a timer is waiting for the instant that is offset after the start of the clock.
 func (d *dueTimers) armedAt(start time.Time, offset time.Duration) bool {
 	d.mu.Lock()
@@ -37,17 +57,6 @@ func (d *dueTimers) live() int {
 	defer d.mu.Unlock()
 
 	return len(d.pending)
-}
-
-// deadlineStep is one move of the clock of the block deadline test.
-type deadlineStep struct {
-	// at is the time on the clock, from the offer of the first event, the clock moves to
-	at time.Duration
-	// armed is the instant a timer waits for before the clock moves (zero: at)
-	armed       time.Duration
-	wantBlocked uint64
-	// release opens the gate (the exporter acknowledges) after the step
-	release bool
 }
 
 // runDeadlineSteps moves the clock through the steps, and reports whether one of them opened the gate.
@@ -75,15 +84,6 @@ func runDeadlineSteps(t *testing.T, rig *deadlineRig, steps []deadlineStep) bool
 	}
 
 	return released
-}
-
-// deadlineRig is the clock and the gate of one row of the block deadline test.
-type deadlineRig struct {
-	tim    *dueTimers
-	gate   chan struct{}
-	status func() events.ExporterStatus
-	start  time.Time
-	clock  time.Duration
 }
 
 // TestDispatcher_BlockDeadlineIsPerEvent: every event waits for room in the store until one block timeout after IT

@@ -37,6 +37,102 @@ const (
 
 const bindingDoc = lookupDoc + "    version: {key: v}\n"
 
+const (
+	thirdName  = "third"
+	freshName  = "fresh"
+	interval10 = "10s"
+	manyNames  = 50
+	ttl30      = "30s"
+)
+
+const threeDoc = "  - name: second\n    connection: audiences\n  - name: third\n    connection: audiences\n"
+
+// A slow read of a version does not keep a snapshot set of the same connection waiting: the sets are refreshed first,
+// so they are loaded and answer while the read is still in the store.
+const snapName = "snap"
+
+// ticker drives RunSegmentVersions one tick at a time. The loop never waits for the passes of the connections, so the
+// ticker follows them through the OnPass hook: tick joins the passes that the ticks started, step does not.
+type ticker struct {
+	ticks   chan struct{}
+	entered chan struct{}
+	ends    chan string
+	freed   chan struct{}
+	starts  map[string]int
+	started atomic.Int32
+	mu      sync.Mutex
+}
+
+// logLines is a buffer of the JSON lines that the loop logs.
+type logLines struct {
+	buf bytes.Buffer
+	mu  sync.Mutex
+}
+
+type snapshotRig struct {
+	logs    *logLines
+	source  *segmenttest.MemorySource
+	holder  *flagruntime.Holder
+	tick    *ticker
+	eval    *flagruntime.Evaluator
+	reports chan string
+}
+
+// gateSource is a source whose members of a set are held until the test opens its gate, and that remembers the deadline
+// of the context of each version read and each pull.
+type gateSource struct {
+	*segmenttest.MemorySource
+
+	gates      map[string]chan struct{}
+	vgates     map[string]chan struct{}
+	deadlines  map[string][]time.Time
+	asks       map[string]int
+	versionErr map[string]error
+	membersErr map[string]error
+	hang       chan struct{}
+	entered    chan string
+	blocked    chan string
+	mu         sync.Mutex
+}
+
+type twoBinder struct {
+	sources map[string]segment.SnapshotSource
+}
+
+// pollRig is a runtime with the loop of the segments running on it.
+type pollRig struct {
+	holder *flagruntime.Holder
+	eng    *flagruntime.Engine
+	stop   func()
+	rev    uint64
+}
+
+// noSourceBinder binds a connection that can look members up but not list them.
+type noSourceBinder struct{ source *segmenttest.MemorySource }
+
+// sourceOnlyBinder binds a connection that can list members but not look them up.
+type sourceOnlyBinder struct{ source *segmenttest.MemorySource }
+
+// manyDoc is one segments object: a static segment, a lookup segment and fifty snapshot segments.
+type manyDoc struct {
+	beta      string
+	lookupTTL string
+	// interval is the interval of the version of seg3; empty means no version.
+	interval   string
+	changedKey int
+	extra      bool
+	layout     bool // write layout: set on seg5
+}
+
+// answeredError is a failure of a store that answered about one set.
+type answeredError string
+
+// lookupOnlyBinder binds a connection that has a provider and a versioner but cannot list members.
+type lookupOnlyBinder struct{ source *segmenttest.MemorySource }
+
+// gateBinder binds one gate source as provider, versioner and source of the members.
+type gateBinder struct{ source *gateSource }
+
 // manyContent is n flag sets, each with a key of its own, that use one segments object.
 func manyContent(tb testing.TB, gen uint64, n int, flags, doc string) *flagruntime.Content {
 	tb.Helper()
@@ -127,18 +223,6 @@ func TestSharedBinding(t *testing.T) {
 			assert.Equal(t, tt.wantContains, source.Calls(segmenttest.OpContains))
 		})
 	}
-}
-
-// ticker drives RunSegmentVersions one tick at a time. The loop never waits for the passes of the connections, so the
-// ticker follows them through the OnPass hook: tick joins the passes that the ticks started, step does not.
-type ticker struct {
-	ticks   chan struct{}
-	entered chan struct{}
-	ends    chan string
-	freed   chan struct{}
-	starts  map[string]int
-	started atomic.Int32
-	mu      sync.Mutex
 }
 
 func newTicker() *ticker {
@@ -298,12 +382,6 @@ func (k *ticker) awaitEnd(t *testing.T) {
 	}
 }
 
-// logLines is a buffer of the JSON lines that the loop logs.
-type logLines struct {
-	buf bytes.Buffer
-	mu  sync.Mutex
-}
-
 func (l *logLines) Write(p []byte) (int, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -344,15 +422,6 @@ func (l *logLines) all(t *testing.T) []string {
 	}
 
 	return out
-}
-
-type snapshotRig struct {
-	logs    *logLines
-	source  *segmenttest.MemorySource
-	holder  *flagruntime.Holder
-	tick    *ticker
-	eval    *flagruntime.Evaluator
-	reports chan string
 }
 
 func startSnapshotRig(t *testing.T, doc string) *snapshotRig {
@@ -524,23 +593,6 @@ func TestRunSegmentVersionsSnapshot(t *testing.T) {
 	)
 
 	assert.Equal(t, []string{down, up, down, up}, rig.logs.all(t))
-}
-
-// gateSource is a source whose members of a set are held until the test opens its gate, and that remembers the deadline
-// of the context of each version read and each pull.
-type gateSource struct {
-	*segmenttest.MemorySource
-
-	gates      map[string]chan struct{}
-	vgates     map[string]chan struct{}
-	deadlines  map[string][]time.Time
-	asks       map[string]int
-	versionErr map[string]error
-	membersErr map[string]error
-	hang       chan struct{}
-	entered    chan string
-	blocked    chan string
-	mu         sync.Mutex
 }
 
 func newGateSource(source *segmenttest.MemorySource, gated ...string) *gateSource {
@@ -737,10 +789,6 @@ func (g *gateSource) asked(name string) int {
 	return g.asks[name]
 }
 
-type twoBinder struct {
-	sources map[string]segment.SnapshotSource
-}
-
 func (b *twoBinder) Bind(
 	connection string, _ []segmentruntime.BoundDefinition,
 ) (*segmentruntime.Binding, error) {
@@ -750,14 +798,6 @@ func (b *twoBinder) Bind(
 	}
 
 	return &segmentruntime.Binding{Source: source}, nil
-}
-
-// pollRig is a runtime with the loop of the segments running on it.
-type pollRig struct {
-	holder *flagruntime.Holder
-	eng    *flagruntime.Engine
-	stop   func()
-	rev    uint64
 }
 
 // submit publishes the content as the next revision and waits until the engine applied it.
@@ -937,9 +977,6 @@ func TestRandomSpread(t *testing.T) {
 	}
 }
 
-// noSourceBinder binds a connection that can look members up but not list them.
-type noSourceBinder struct{ source *segmenttest.MemorySource }
-
 func (b *noSourceBinder) Bind(
 	string, []segmentruntime.BoundDefinition,
 ) (*segmentruntime.Binding, error) {
@@ -1013,9 +1050,6 @@ func TestSegmentBindings(t *testing.T) {
 		})
 	}
 }
-
-// sourceOnlyBinder binds a connection that can list members but not look them up.
-type sourceOnlyBinder struct{ source *segmenttest.MemorySource }
 
 func (b *sourceOnlyBinder) Bind(
 	string, []segmentruntime.BoundDefinition,
@@ -1098,25 +1132,6 @@ func TestMissingSegmentWithUnknownPolicyIsHealthy(t *testing.T) {
 	assert.Equal(t, 1, rig.source.Calls(segmenttest.OpVersion), "polled at its interval, not every second")
 	assert.Empty(t, rig.drained())
 	assert.Empty(t, strings.TrimSpace(rig.logs.buf.String()), "a store that works writes no line")
-}
-
-const (
-	thirdName  = "third"
-	freshName  = "fresh"
-	interval10 = "10s"
-	manyNames  = 50
-	ttl30      = "30s"
-)
-
-// manyDoc is one segments object: a static segment, a lookup segment and fifty snapshot segments.
-type manyDoc struct {
-	beta      string
-	lookupTTL string
-	// interval is the interval of the version of seg3; empty means no version.
-	interval   string
-	changedKey int
-	extra      bool
-	layout     bool // write layout: set on seg5
 }
 
 func (d manyDoc) String() string {
@@ -1308,8 +1323,6 @@ func TestStoreDownWritesOneLineForAllSets(t *testing.T) {
 	assert.Equal(t, []string{"a segment store fails: its segments are STORE_ERROR or STALE"}, rig.logs.all(t))
 	assert.Contains(t, rig.drained(), reportError, "the failures of the sets reach OnError, joined")
 }
-
-const threeDoc = "  - name: second\n    connection: audiences\n  - name: third\n    connection: audiences\n"
 
 func threeSets() map[string][]string {
 	return map[string][]string{
@@ -1633,15 +1646,9 @@ func TestRemovedConnectionLookupCacheIsNotKept(t *testing.T) {
 	assert.Equal(t, 2, source.Calls(segmenttest.OpContains), "the third generation starts with a cold cache")
 }
 
-// answeredError is a failure of a store that answered about one set.
-type answeredError string
-
 func (e answeredError) Error() string { return string(e) }
 
 func (answeredError) StoreAnswered() bool { return true }
-
-// lookupOnlyBinder binds a connection that has a provider and a versioner but cannot list members.
-type lookupOnlyBinder struct{ source *segmenttest.MemorySource }
 
 func (b *lookupOnlyBinder) Bind(
 	string, []segmentruntime.BoundDefinition,
@@ -1716,10 +1723,6 @@ func TestLookupVersionBudgetIsNotTheInterval(t *testing.T) {
 	assert.False(t, deadline.After(after.Add(callTimeout)), "the call timeout of the resolver (2s)")
 }
 
-// A slow read of a version does not keep a snapshot set of the same connection waiting: the sets are refreshed first,
-// so they are loaded and answer while the read is still in the store.
-const snapName = "snap"
-
 func TestSlowVersionReadDoesNotStaleTheSnapshotSets(t *testing.T) {
 	t.Parallel()
 
@@ -1759,9 +1762,6 @@ func TestSlowVersionReadDoesNotStaleTheSnapshotSets(t *testing.T) {
 	open()
 	tick.awaitEnd(t)
 }
-
-// gateBinder binds one gate source as provider, versioner and source of the members.
-type gateBinder struct{ source *gateSource }
 
 func (b *gateBinder) Bind(
 	string, []segmentruntime.BoundDefinition,

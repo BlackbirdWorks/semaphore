@@ -22,6 +22,9 @@ const (
 	pgFlagKey = pgTable + ".json"
 )
 
+// plainPG is the flags section of the bootstrap file for the table.
+const plainPG = "flags:\n  sources:\n    - {connection: " + connName + ", key: " + pgFlagKey + "}\n"
+
 // newPGRemote is the flag store of a relay on a table of the fake PostgreSQL server, written as one row for each flag.
 func newPGRemote(t *testing.T) *docRemote {
 	t.Helper()
@@ -70,9 +73,6 @@ func newPGRemote(t *testing.T) *docRemote {
 
 	return remote
 }
-
-// plainPG is the flags section of the bootstrap file for the table.
-const plainPG = "flags:\n  sources:\n    - {connection: " + connName + ", key: " + pgFlagKey + "}\n"
 
 func pgPassword() string {
 	return testsecret.Decode("UExBTlRFRC1QRy1QQVNTV09SRC0zMTQx")

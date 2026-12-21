@@ -14,6 +14,9 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
+// defaultConstructionBound limits the construction of the client when the flush has no deadline of its own.
+const defaultConstructionBound = 30 * time.Second
+
 var _ exporter.Exporter = &Exporter{}
 
 // Exporter publishes events on a PubSub topic using the v2 API.
@@ -100,9 +103,6 @@ func (e *Exporter) Close() error {
 
 	return nil
 }
-
-// defaultConstructionBound limits the construction of the client when the flush has no deadline of its own.
-const defaultConstructionBound = 30 * time.Second
 
 // constructionBound is the time left to the flush, or defaultConstructionBound when it has no deadline.
 func constructionBound(ctx context.Context) time.Duration {

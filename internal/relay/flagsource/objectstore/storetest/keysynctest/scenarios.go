@@ -63,6 +63,18 @@ const (
 	old = now - int64(10*time.Minute/time.Millisecond)
 )
 
+// crashCase is a state a writer leaves, and what the store does about it.
+type crashCase struct {
+	arrange func(env *Env)
+	// finish is the command the writer would have sent next.
+	finish         func(env *Env)
+	name           string
+	wantBody       string
+	wantAfterBody  string
+	wantFullGrowth bool
+	wantStale      bool
+}
+
 // seeded is an env with the flags a and b written the way a writer does, and read once in full and once as a delta.
 func seeded(t *testing.T, factory Factory) (*Env, string) {
 	t.Helper()
@@ -631,18 +643,6 @@ func scenarioDriftMemberWithoutKey(t *testing.T, factory Factory) {
 	assert.True(t, stats.Unreconciled)
 	assert.Positive(t, stats.Delta, "deltas go on with a constant offset")
 	assert.Equal(t, 1, out.Count(logNoKey), "once, not at every pass")
-}
-
-// crashCase is a state a writer leaves, and what the store does about it.
-type crashCase struct {
-	arrange func(env *Env)
-	// finish is the command the writer would have sent next.
-	finish         func(env *Env)
-	name           string
-	wantBody       string
-	wantAfterBody  string
-	wantFullGrowth bool
-	wantStale      bool
 }
 
 // crashCases are the states of a writer that stops between its two commands, in both orders.

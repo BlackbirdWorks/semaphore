@@ -8,11 +8,11 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 )
 
+const consumerNameError = "error"
+
 var (
 	errError = errors.New("error")
 )
-
-const consumerNameError = "error"
 
 type implMockEventStore[T exporter.ExportableEvent] struct {
 	store []T

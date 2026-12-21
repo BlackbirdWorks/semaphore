@@ -9,6 +9,13 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
 
+// parseKey identifies one parse: the checksum of the bytes, the cache key (format plus checksum), and whether the
+// parse was made for this object just now.
+type parseKey struct {
+	sum, key string
+	fresh    bool
+}
+
 // flagObject computes the state of one flags object; it returns prev itself when nothing changed.
 func (st *stage) flagObject(ctx context.Context, name string, obj *Object, prev *objState) *objState {
 	state := obj.state()
@@ -89,13 +96,6 @@ func (st *stage) parsedFlags(
 	}
 
 	return parsed, !cached
-}
-
-// parseKey identifies one parse: the checksum of the bytes, the cache key (format plus checksum), and whether the
-// parse was made for this object just now.
-type parseKey struct {
-	sum, key string
-	fresh    bool
 }
 
 // flagNext is the state of an object whose bytes changed. It returns prev when an undecodable object stays so:

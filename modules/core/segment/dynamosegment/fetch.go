@@ -17,6 +17,11 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
+// backoffFloor is the least share of the backoff that a draw leaves.
+const backoffFloor = 0.5
+
+var _ Client = (*dynamodb.Client)(nil)
+
 // Client is the part of the DynamoDB client that the provider calls: a *dynamodb.Client satisfies it.
 type Client interface {
 	BatchGetItem(
@@ -24,11 +29,6 @@ type Client interface {
 	) (*dynamodb.BatchGetItemOutput, error)
 	Query(ctx context.Context, in *dynamodb.QueryInput, opts ...func(*dynamodb.Options)) (*dynamodb.QueryOutput, error)
 }
-
-var _ Client = (*dynamodb.Client)(nil)
-
-// backoffFloor is the least share of the backoff that a draw leaves.
-const backoffFloor = 0.5
 
 // itemKey is the primary key of an item.
 type itemKey struct{ pk, sk string }
@@ -46,6 +46,22 @@ type item struct {
 	// for an emptied set, so an item without ids is an empty set. An empty List is bad: a List is never a valid ids.
 	idsBad bool
 }
+
+// fetched is the outcome of the reads of one call.
+type fetched struct {
+	items map[itemKey]item
+	// failed are the keys that were asked and not answered: the call failed, or the service left them unprocessed.
+	failed map[itemKey]struct{}
+	// cause is the cause of the failure that set class, empty for none.
+	cause Cause
+	// class is the most severe class of the failures, ClassNone for none.
+	class Class
+	// trips is the number of BatchGetItem requests that were sent.
+	trips int
+}
+
+// classifier maps the error of a call to its class: the provider knows the contexts and the state of the call.
+type classifier func(err error) Class
 
 // The expression names of the projection: every attribute that a reader needs, so that one projection serves the
 // member items (which hold only their key), the set items and the metadata items of one BatchGetItem.
@@ -159,19 +175,6 @@ func (it *item) takeAttr(name string, val types.AttributeValue) {
 	}
 }
 
-// fetched is the outcome of the reads of one call.
-type fetched struct {
-	items map[itemKey]item
-	// failed are the keys that were asked and not answered: the call failed, or the service left them unprocessed.
-	failed map[itemKey]struct{}
-	// cause is the cause of the failure that set class, empty for none.
-	cause Cause
-	// class is the most severe class of the failures, ClassNone for none.
-	class Class
-	// trips is the number of BatchGetItem requests that were sent.
-	trips int
-}
-
 // fail marks the key as asked and not answered; it makes the map the first time.
 func (f *fetched) fail(key itemKey) {
 	if f.failed == nil {
@@ -208,9 +211,6 @@ func worse(first, second Class) Class {
 
 	return min(first, second)
 }
-
-// classifier maps the error of a call to its class: the provider knows the contexts and the state of the call.
-type classifier func(err error) Class
 
 // fetchKeys reads the items of the keys with BatchGetItem: chunks of 100 keys, at most [MaxParallelChunks] of them in
 // flight at once. The keys must be distinct.

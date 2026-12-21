@@ -1,6 +1,8 @@
 package middleware
 
-import "net/http"
+import (
+	"net/http"
+)
 
 const (
 	// VersionHeaderName is the response header carrying the version of the relay proxy.

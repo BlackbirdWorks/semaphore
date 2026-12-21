@@ -143,7 +143,7 @@
         "ByteSize": {
             "type": "string",
             "pattern": "^(\\d+ ?[bB]?|\\d+(\\.\\d+)? ?[kKmMgGtT]i?[bB]?)$",
-            "description": "Size string, for example 64KiB or 1MiB. A fraction is allowed above the byte (1.5MiB), not of a byte. The value is at least one byte, or exactly zero, which means the default of the setting."
+            "description": "Size string, for example 64KiB or 1MiB. A fraction is allowed above the byte (1.5MiB), not of a byte. The value is at least one byte; exactly zero is allowed only where the setting says that zero means its default."
         },
         "CloudTimeouts": {
             "properties": {
@@ -2205,6 +2205,36 @@
             "additionalProperties": false,
             "type": "object"
         },
+        "InProcess": {
+            "oneOf": [
+                {
+                    "type": "boolean"
+                },
+                {
+                    "$ref": "#/$defs/InProcessObject"
+                }
+            ]
+        },
+        "InProcessObject": {
+            "properties": {
+                "maxInlinedSegmentSize": {
+                    "$ref": "#/$defs/SegmentSize"
+                },
+                "maxInlinedFlagBytes": {
+                    "$ref": "#/$defs/ByteSize",
+                    "description": "The most bytes that the segments of one flag write into its rules. From one byte up to 4MiB; default 256KiB."
+                },
+                "maxInlinedFlagSetBytes": {
+                    "$ref": "#/$defs/ByteSize",
+                    "description": "The most bytes that the segments of all the flags of one flag set write into their rules. From one byte up to 64MiB; default 8MiB."
+                },
+                "enabled": {
+                    "type": "boolean"
+                }
+            },
+            "additionalProperties": false,
+            "type": "object"
+        },
         "KafkaFlush": {
             "properties": {
                 "frequency": {
@@ -3460,6 +3490,21 @@
             "additionalProperties": false,
             "type": "object"
         },
+        "SegmentSize": {
+            "properties": {
+                "ids": {
+                    "type": "integer",
+                    "maximum": 10000,
+                    "minimum": 1
+                },
+                "bytes": {
+                    "$ref": "#/$defs/ByteSize",
+                    "description": "The most bytes of the ids of one segment. From one byte up to 1MiB; default 64KiB."
+                }
+            },
+            "additionalProperties": false,
+            "type": "object"
+        },
         "SegmentTuning": {
             "properties": {
                 "breakerCooldown": {
@@ -3551,7 +3596,7 @@
                     "$ref": "#/$defs/ConfigSync"
                 },
                 "inProcessEvaluation": {
-                    "type": "boolean"
+                    "$ref": "#/$defs/InProcess"
                 },
                 "allowContextDateTime": {
                     "type": "boolean",

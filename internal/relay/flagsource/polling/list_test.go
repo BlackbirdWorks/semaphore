@@ -15,6 +15,18 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/polling"
 )
 
+const (
+	connOther = "other"
+	fileSetA  = "flagsets/a.yaml"
+	fileSetB  = "flagsets/b.yaml"
+	teamOne   = "teams/a/one.yaml"
+	teamTwo   = "teams/b/two.yaml"
+)
+
+const connB = "bucket-b"
+
+var _ objectstore.Lister = (*memStore)(nil)
+
 // counts are the requests of a store.
 type counts struct{ lists, heads, gets int64 }
 
@@ -485,8 +497,6 @@ func TestSource_Poll_FlagFilesOutsideTheSources_RateLimited(t *testing.T) {
 	}
 }
 
-var _ objectstore.Lister = (*memStore)(nil)
-
 // A folder that needed a request for each key is listed again after ten passes: one that shrank goes back to one list.
 func TestSource_Poll_FlagFilesOutsideTheSources_FolderRecovers(t *testing.T) {
 	t.Parallel()
@@ -648,14 +658,6 @@ func TestSource_Poll_FlagFilesOutsideTheSources_MissingBucket(t *testing.T) {
 	assert.Equal(t, counts{lists: 1, heads: 1, gets: 4}, second.counts(),
 		"one HEAD, one list that names the bucket, and a read of each key for the reason; no other HEAD or list")
 }
-
-const (
-	connOther = "other"
-	fileSetA  = "flagsets/a.yaml"
-	fileSetB  = "flagsets/b.yaml"
-	teamOne   = "teams/a/one.yaml"
-	teamTwo   = "teams/b/two.yaml"
-)
 
 // newTwoSources is a source on two connections (or two prefixes), in the given order.
 func newTwoSources(
@@ -947,8 +949,6 @@ func TestSource_Poll_LoneKeyListIsAskedOncePerPass(t *testing.T) {
 		})
 	}
 }
-
-const connB = "bucket-b"
 
 func twoBuckets(t *testing.T, storeA, storeB *memStore) *polling.Source {
 	t.Helper()

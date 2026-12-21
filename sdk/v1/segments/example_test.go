@@ -22,6 +22,9 @@ const (
 	linus = "linus"
 )
 
+// readOnlyReplica is a store whose endpoint refuses writes, as a read-only replica does.
+type readOnlyReplica struct{ store.Store }
+
 func exampleWriter() *segments.Writer {
 	writer, err := segments.New(segmentstest.NewMemory(), []segments.Definition{
 		{Name: "beta-testers", Mode: segments.ModeLookup},
@@ -166,9 +169,6 @@ func ExampleDiff_Apply() {
 	// the segment changed: compute the diff again
 	// remove [grace]
 }
-
-// readOnlyReplica is a store whose endpoint refuses writes, as a read-only replica does.
-type readOnlyReplica struct{ store.Store }
 
 func (readOnlyReplica) Lock(context.Context, *store.Ref, string, time.Duration) (bool, error) {
 	return false, fmt.Errorf("lock: %w", segments.ErrReadOnly)

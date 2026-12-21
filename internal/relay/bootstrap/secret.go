@@ -23,8 +23,6 @@ const (
 // RedactedValue is what every secret prints instead of its content.
 const RedactedValue = secret.Redacted
 
-type secretKind uint8
-
 const (
 	secretUnset secretKind = iota
 	secretInline
@@ -32,6 +30,18 @@ const (
 	secretFromFile
 	secretFromEnvB64
 )
+
+// pairWidth is the number of nodes of one key and its value in a mapping.
+const pairWidth = 2
+
+const (
+	// quantum is the length of a group of base64 characters.
+	quantum = 4
+	// maxPadding is the most "=" that a group carries.
+	maxPadding = 2
+)
+
+type secretKind uint8
 
 // Secret is a reference to a sensitive value, written in the file as {fromEnv: NAME}, {fromEnvB64: NAME} (the
 // variable holds the value base64-encoded) or {fromFile: PATH}.
@@ -41,6 +51,12 @@ const (
 type Secret struct {
 	value string
 	kind  secretKind
+}
+
+// AdminKey is an entry of auth.adminKeys: a plain string (API keys are UUIDs set dynamically, not secrets in the
+// sense of connection credentials) or a secret reference. It is redacted everywhere like a [Secret].
+type AdminKey struct {
+	Secret
 }
 
 // IsSet reports whether the secret has a value or a reference.
@@ -81,9 +97,6 @@ func (s *Secret) UnmarshalYAML(node *yaml.Node) error {
 
 	return fmt.Errorf("%w: expected a mapping with fromEnv, fromEnvB64 or fromFile", ErrInvalidSecret)
 }
-
-// pairWidth is the number of nodes of one key and its value in a mapping.
-const pairWidth = 2
 
 // parseSecretRef reads the mapping form. A mapping with several forms is refused and names the keys.
 func parseSecretRef(node *yaml.Node) (Secret, error) {
@@ -153,12 +166,6 @@ func (Secret) LogValue() slog.Value { return slog.StringValue(RedactedValue) }
 
 // JSONSchema describes the reference form of a secret.
 func (Secret) JSONSchema() *jsonschema.Schema { return secretSchema(false) }
-
-// AdminKey is an entry of auth.adminKeys: a plain string (API keys are UUIDs set dynamically, not secrets in the
-// sense of connection credentials) or a secret reference. It is redacted everywhere like a [Secret].
-type AdminKey struct {
-	Secret
-}
 
 // JSONSchema describes a plain string or a reference.
 func (AdminKey) JSONSchema() *jsonschema.Schema { return secretSchema(true) }
@@ -238,13 +245,6 @@ func (s Secret) resolveB64(opts LoadOptions) (secret.Secret, error) {
 
 	return secret.Secret{}, fmt.Errorf("%w: environment variable %s is not set", ErrSecretUnresolved, s.value)
 }
-
-const (
-	// quantum is the length of a group of base64 characters.
-	quantum = 4
-	// maxPadding is the most "=" that a group carries.
-	maxPadding = 2
-)
 
 // decodeBase64 accepts the standard and the URL-safe alphabet, with or without padding, and ignores white space
 // anywhere (a value wrapped by base64 without -w0 has line breaks). Trailing CR and LF of the decoded value are

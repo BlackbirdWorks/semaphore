@@ -16,6 +16,18 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 )
 
+// blockRig is one dispatcher whose exporter holds its first flush, with the third event waiting for room.
+type blockRig struct {
+	disp    *events.Dispatcher
+	held    *gatedExporter
+	tim     *dueTimers
+	gate    chan struct{}
+	status  func() events.ExporterStatus
+	stop    func(ctx context.Context)
+	policy  string
+	timeout time.Duration
+}
+
 // storeDef is an exporter whose store holds two events and flushes at one: a stuck exporter fills it at once.
 func storeDef(name, identity string, exp exporter.Exporter, pipe *events.Pipeline) events.ExporterDef {
 	exporterDef := events.NewExporterDef(&events.ExporterDefParams{
@@ -38,18 +50,6 @@ func shortWaitManager() func(string, exporter.Config, *slog.Logger) events.Event
 			[]exporter.Config{cfg}, 0, logger, exporter.WithFlushWaitBudget(time.Nanosecond),
 		)
 	}
-}
-
-// blockRig is one dispatcher whose exporter holds its first flush, with the third event waiting for room.
-type blockRig struct {
-	disp    *events.Dispatcher
-	held    *gatedExporter
-	tim     *dueTimers
-	gate    chan struct{}
-	status  func() events.ExporterStatus
-	stop    func(ctx context.Context)
-	policy  string
-	timeout time.Duration
 }
 
 // act runs what the row does after the third event found the store full, and opens the gate where the row needs it.

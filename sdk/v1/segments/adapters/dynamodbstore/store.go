@@ -26,6 +26,16 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
 
+const (
+	maxUnprocessedTries = 6
+	unprocessedDelay    = 50 * time.Millisecond
+	batchGetLimit       = 100
+	batchWriteLimit     = 25
+	setPageSize         = 1000
+	// itemHeadroom is the room that a set item keeps for the attributes the adapter does not count.
+	itemHeadroom = 1024
+)
+
 var (
 	// ErrNilClient is returned by [New] for a nil client.
 	ErrNilClient = errors.New("segments: nil dynamodb client")
@@ -42,25 +52,7 @@ var (
 	ErrBadMetaName = errors.New("segments: not a metadata key of a segment")
 )
 
-const (
-	maxUnprocessedTries = 6
-	unprocessedDelay    = 50 * time.Millisecond
-	batchGetLimit       = 100
-	batchWriteLimit     = 25
-	setPageSize         = 1000
-	// itemHeadroom is the room that a set item keeps for the attributes the adapter does not count.
-	itemHeadroom = 1024
-)
-
-// RequiredActions lists the IAM actions that a writer needs on the table (and Query also on its index members_idx):
-// the user guide shows them as a policy, and the tests refuse every call outside this list. PutItem and DeleteItem are
-// there because BatchWriteItem and TransactWriteItems are authorised by the action of each item that they write.
-func RequiredActions() []string {
-	return []string{
-		"dynamodb:GetItem", "dynamodb:BatchGetItem", "dynamodb:Query", "dynamodb:UpdateItem",
-		"dynamodb:PutItem", "dynamodb:DeleteItem", "dynamodb:BatchWriteItem", "dynamodb:TransactWriteItems",
-	}
-}
+var _ store.Store = (*Store)(nil)
 
 // API is the part of the DynamoDB client that the adapter uses; *dynamodb.Client implements it.
 type API interface {
@@ -93,7 +85,15 @@ type Store struct {
 	table string
 }
 
-var _ store.Store = (*Store)(nil)
+// RequiredActions lists the IAM actions that a writer needs on the table (and Query also on its index members_idx):
+// the user guide shows them as a policy, and the tests refuse every call outside this list. PutItem and DeleteItem are
+// there because BatchWriteItem and TransactWriteItems are authorised by the action of each item that they write.
+func RequiredActions() []string {
+	return []string{
+		"dynamodb:GetItem", "dynamodb:BatchGetItem", "dynamodb:Query", "dynamodb:UpdateItem",
+		"dynamodb:PutItem", "dynamodb:DeleteItem", "dynamodb:BatchWriteItem", "dynamodb:TransactWriteItems",
+	}
+}
 
 // New returns a store over the client and the table of the relay. The client is the caller's: the store builds no
 // client, reads no AWS configuration or environment and never closes it. A nil client is refused with [ErrNilClient].

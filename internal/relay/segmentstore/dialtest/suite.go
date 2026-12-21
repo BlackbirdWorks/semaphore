@@ -40,6 +40,20 @@ const (
 	setBound     = 10 * time.Millisecond
 )
 
+// servedBound is the lookupTimeout of every connection that a case dials to be served by a stub. Those cases prove
+// that a dialled store answers (and what it reports), not the bound of a lookup, so the bound is wide: on a loaded race
+// runner the first command after a (TLS) handshake is cut at the default 100ms, because the handshake of a cold
+// connection runs inside the deadline of that command. Only the cases that assert the bound (runPlan, and the 10ms and
+// 50ms rows of the connection tests) use [Connection] and keep their own.
+const servedBound = "lookupTimeout: 10s"
+
+const (
+	// WaitFor is the bound of a wait of a test for an outcome that must come.
+	WaitFor = 10 * time.Second
+	// Tick is the retry interval of the dial loop in the tests.
+	Tick = 5 * time.Millisecond
+)
+
 var errNoFile = errors.New("no such file")
 
 // Suite describes a kind for [Run].
@@ -113,13 +127,6 @@ func Connection(t *testing.T, suite Suite, address, extra string) *bootstrap.Con
 	return &conn
 }
 
-// servedBound is the lookupTimeout of every connection that a case dials to be served by a stub. Those cases prove
-// that a dialled store answers (and what it reports), not the bound of a lookup, so the bound is wide: on a loaded race
-// runner the first command after a (TLS) handshake is cut at the default 100ms, because the handshake of a cold
-// connection runs inside the deadline of that command. Only the cases that assert the bound (runPlan, and the 10ms and
-// 50ms rows of the connection tests) use [Connection] and keep their own.
-const servedBound = "lookupTimeout: 10s"
-
 // ServedConnection is [Connection] with the wide bound of the cases that serve lookups.
 func ServedConnection(t *testing.T, suite Suite, address, extra string) *bootstrap.Connection {
 	t.Helper()
@@ -170,13 +177,6 @@ func Run(t *testing.T, suite Suite) {
 	t.Run("Dial_Traced", func(t *testing.T) { runTraced(t, suite) })
 	t.Run("Dial_TLS", func(t *testing.T) { runTLS(t, suite) })
 }
-
-const (
-	// WaitFor is the bound of a wait of a test for an outcome that must come.
-	WaitFor = 10 * time.Second
-	// Tick is the retry interval of the dial loop in the tests.
-	Tick = 5 * time.Millisecond
-)
 
 // StateOf is the state of the connection of that name, empty for a name that has none.
 func StateOf(conns *segmentstore.Connections, name string) string {

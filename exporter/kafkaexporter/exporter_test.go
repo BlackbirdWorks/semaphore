@@ -32,8 +32,6 @@ const (
 // unencodableEvent is an event whose JSON encoding fails.
 type unencodableEvent struct{ exporter.FeatureEvent }
 
-func (unencodableEvent) MarshalJSON() ([]byte, error) { return nil, assert.AnError }
-
 // sentMessage is what the producer handed to the broker.
 type sentMessage struct {
 	topic string
@@ -46,6 +44,8 @@ type recorder struct {
 	messages []sentMessage
 	mu       sync.Mutex
 }
+
+func (unencodableEvent) MarshalJSON() ([]byte, error) { return nil, assert.AnError }
 
 func (r *recorder) OnSend(msg *sarama.ProducerMessage) {
 	key, _ := msg.Key.Encode()

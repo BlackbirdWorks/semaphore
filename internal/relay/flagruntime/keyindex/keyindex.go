@@ -12,7 +12,9 @@
 // An index is immutable once built: any number of goroutines may read it.
 package keyindex
 
-import "hash/maphash"
+import (
+	"hash/maphash"
+)
 
 // Index is the lookup table of a list of keys: Find returns the position of a key in the list.
 type Index struct {

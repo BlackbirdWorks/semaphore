@@ -23,6 +23,12 @@ import (
 	"github.com/blackbirdworks/semaphore/retriever"
 )
 
+// gatedRetriever retrieves valid flags once its gate is closed, then marks itself done.
+type gatedRetriever struct {
+	gate <-chan struct{}
+	done *sync.WaitGroup
+}
+
 // goroutinesLabeled counts the goroutines that carry the pprof label key=value. The goroutines started by
 // code that runs under [pprof.Do] inherit its labels, so the count is scoped to what one test started
 // and does not depend on the other tests running in parallel.
@@ -53,12 +59,6 @@ func goroutinesLabeled(key, value string) int {
 	}
 
 	return total
-}
-
-// gatedRetriever retrieves valid flags once its gate is closed, then marks itself done.
-type gatedRetriever struct {
-	gate <-chan struct{}
-	done *sync.WaitGroup
 }
 
 func (r gatedRetriever) Retrieve(ctx context.Context) ([]byte, error) {

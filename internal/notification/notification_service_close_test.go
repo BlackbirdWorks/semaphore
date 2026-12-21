@@ -25,6 +25,12 @@ type gateNotifier struct {
 	ended   chan error
 }
 
+// ctxOnlyNotifier returns only when its context ends.
+type ctxOnlyNotifier struct{ calls atomic.Int64 }
+
+// gateOnlyNotifier ignores its context: it returns only when its gate is closed.
+type gateOnlyNotifier struct{ gate chan struct{} }
+
 func newGateNotifier() *gateNotifier {
 	return &gateNotifier{gate: make(chan struct{}), entered: make(chan struct{}, 1), ended: make(chan error, 1)}
 }
@@ -136,18 +142,12 @@ func TestDispatcher_Close_RacingNotify(t *testing.T) {
 	assert.Equal(t, calls, hook.calls.Load(), "a Notify after Close sends nothing")
 }
 
-// ctxOnlyNotifier returns only when its context ends.
-type ctxOnlyNotifier struct{ calls atomic.Int64 }
-
 func (n *ctxOnlyNotifier) Notify(ctx context.Context, _ notifier.DiffCache) error {
 	n.calls.Add(1)
 	<-ctx.Done()
 
 	return nil
 }
-
-// gateOnlyNotifier ignores its context: it returns only when its gate is closed.
-type gateOnlyNotifier struct{ gate chan struct{} }
 
 func (n *gateOnlyNotifier) Notify(context.Context, notifier.DiffCache) error {
 	<-n.gate

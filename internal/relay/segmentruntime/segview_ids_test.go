@@ -23,6 +23,12 @@ const idsSnap = "snap"
 
 const idsDoc = segHeader + "  - name: snap\n    connection: audiences\n    version: {key: w, interval: 1s}\n"
 
+const (
+	idsNever  = "never loaded"
+	idsLoaded = "loaded"
+	idsStale  = "stale"
+)
+
 // idsRig is a snapshot segment "snap" on an in-memory store, served with the given normalization.
 type idsRig struct {
 	source  *segmenttest.MemorySource
@@ -127,12 +133,6 @@ func TestSnapshotLookup_BothFormsAreAskedOfOneGeneration(t *testing.T) {
 		assert.Fail(t, "an answer that matches neither generation", "state %s", got)
 	}
 }
-
-const (
-	idsNever  = "never loaded"
-	idsLoaded = "loaded"
-	idsStale  = "stale"
-)
 
 // holderIn brings the snapshot holder of the rig to the named state.
 func (r *idsRig) holderIn(t *testing.T, state string) {

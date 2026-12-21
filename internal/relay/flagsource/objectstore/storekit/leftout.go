@@ -1,6 +1,18 @@
 package storekit
 
-import "sync"
+import (
+	"sync"
+)
+
+// The changes of what a read leaves out.
+const (
+	// LeftOutSame: the counts are the ones of the last read.
+	LeftOutSame LeftOutChange = iota
+	// LeftOutChanged: something is left out, and it is new or its counts changed.
+	LeftOutChanged
+	// LeftOutCleared: nothing is left out any more, and the read before left something out.
+	LeftOutCleared
+)
 
 // LeftOut remembers, for each table a store reads, what the last read left out of the flag set file (the rows or items
 // that are no flag, and the names that more than one row used), so that a store logs a condition once when it appears
@@ -12,16 +24,6 @@ type LeftOut struct {
 
 // LeftOutChange is what a read says of the rows left out, compared with the read before.
 type LeftOutChange int
-
-// The changes of what a read leaves out.
-const (
-	// LeftOutSame: the counts are the ones of the last read.
-	LeftOutSame LeftOutChange = iota
-	// LeftOutChanged: something is left out, and it is new or its counts changed.
-	LeftOutChanged
-	// LeftOutCleared: nothing is left out any more, and the read before left something out.
-	LeftOutCleared
-)
 
 // Observe compares the counts of the table with the ones of the last read, and remembers them. The first read of a
 // table with something left out is a change, and so is the first one after a read that left nothing out. Two reads with

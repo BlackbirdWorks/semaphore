@@ -31,6 +31,18 @@ var errInvalidRetrieverKind = errors.New("invalid retriever: kind")
 // retrieverFactory defines the signature for retriever factory functions.
 type retrieverFactory func(context.Context, *retrieverconf.RetrieverConf, time.Duration) (retriever.Retriever, error)
 
+// Option customizes InitRetriever.
+type Option func(*options)
+
+type options struct {
+	postgresPools *postgresqlretriever.PoolRegistry
+}
+
+// Built is the retriever that Retriever built: the implementation of the kind of the configuration.
+type Built struct {
+	retriever.Retriever
+}
+
 // wrapFactory adapts a concrete retriever constructor into a retrieverFactory.
 func wrapFactory[T retriever.Retriever](
 	fn func(*retrieverconf.RetrieverConf, time.Duration) (T, error),
@@ -80,23 +92,11 @@ func postgresFactory(pools *postgresqlretriever.PoolRegistry) retrieverFactory {
 	)
 }
 
-// Option customizes InitRetriever.
-type Option func(*options)
-
-type options struct {
-	postgresPools *postgresqlretriever.PoolRegistry
-}
-
 // WithPostgresPools makes the PostgreSQL retrievers that InitRetriever creates share the connection pools
 // of pools (a registry owned by the caller, e.g. the relay proxy, which shares them between its flag sets).
 // Without it each PostgreSQL retriever owns its pool.
 func WithPostgresPools(pools *postgresqlretriever.PoolRegistry) Option {
 	return func(o *options) { o.postgresPools = pools }
-}
-
-// Built is the retriever that Retriever built: the implementation of the kind of the configuration.
-type Built struct {
-	retriever.Retriever
 }
 
 // Retriever initialize the retriever based on the configuration.

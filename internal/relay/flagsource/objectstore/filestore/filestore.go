@@ -18,6 +18,22 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 )
 
+const (
+	// fileChunk is the size of one read: the context is looked at between two reads, and it is the buffer of the
+	// hashing pass, which therefore allocates nothing that grows with the file.
+	fileChunk = 32 << 10
+	// maxPrealloc bounds the buffer reserved from the size the file had when it was opened.
+	maxPrealloc = 64 << 20
+	// escapeMessage is the text of the error [os.Root] returns for a path that leaves the root. The standard
+	// library has no exported value for it; a test pins this text so a change of it is noticed.
+	escapeMessage = "path escapes from parent"
+)
+
+// FileOpenFlags are the flags with which a store opens a key to read it: read-only, and on Unix without blocking, so
+// that a FIFO that took the place of a file is refused (after the type is read from the open handle) instead of
+// waiting for a writer. The publisher opens keys with the same flags as the reader.
+const FileOpenFlags = openFlags
+
 // Causes carried by the [*objectstore.FetchError] of a [Store]. They are for [errors.Is]; the reader reports only the
 // reason.
 var (
@@ -32,16 +48,7 @@ var (
 	ErrRootUnavailable = errors.New("objectstore: root directory unavailable")
 )
 
-const (
-	// fileChunk is the size of one read: the context is looked at between two reads, and it is the buffer of the
-	// hashing pass, which therefore allocates nothing that grows with the file.
-	fileChunk = 32 << 10
-	// maxPrealloc bounds the buffer reserved from the size the file had when it was opened.
-	maxPrealloc = 64 << 20
-	// escapeMessage is the text of the error [os.Root] returns for a path that leaves the root. The standard
-	// library has no exported value for it; a test pins this text so a change of it is noticed.
-	escapeMessage = "path escapes from parent"
-)
+var _ objectstore.ObjectStore = (*Store)(nil)
 
 // Store is an [objectstore.ObjectStore] over a directory of the local file system (a development directory, a volume
 // mount, a Kubernetes ConfigMap or Secret mount).
@@ -95,6 +102,9 @@ type FileSystem interface {
 // with [FileOpenFlags], so the key cannot leave the root and a FIFO does not block.
 type OSFileSystem struct{}
 
+// Option configures [New].
+type Option func(*Store)
+
 // OpenFile implements [FileSystem].
 func (OSFileSystem) OpenFile(root, key string) (File, error) {
 	dir, err := OpenFileRoot(root)
@@ -112,15 +122,10 @@ func (OSFileSystem) OpenFile(root, key string) (File, error) {
 	return File{ReadSeekCloser: file, Stater: file}, nil
 }
 
-// Option configures [New].
-type Option func(*Store)
-
 // WithFileSystem sets the file system of the store (default [OSFileSystem]).
 func WithFileSystem(fsys FileSystem) Option {
 	return func(s *Store) { s.fsys = fsys }
 }
-
-var _ objectstore.ObjectStore = (*Store)(nil)
 
 // New returns the store of the directory root. It checks that root is a directory now; a root that
 // disappears later (an unmounted volume) makes Get fail with a retryable [*objectstore.FetchError] whose causes include
@@ -249,11 +254,6 @@ func OpenFileRoot(dir string) (*os.Root, error) {
 
 	return root, nil
 }
-
-// FileOpenFlags are the flags with which a store opens a key to read it: read-only, and on Unix without blocking, so
-// that a FIFO that took the place of a file is refused (after the type is read from the open handle) instead of
-// waiting for a writer. The publisher opens keys with the same flags as the reader.
-const FileOpenFlags = openFlags
 
 // FileKeyPath maps a valid key (see [storekit.ValidKey]) to the path below the root of the store. It is the only
 // key-to-path mapping of reader and publisher.

@@ -27,6 +27,18 @@ type sinkWriter struct {
 	status int
 }
 
+// rewind is a request body that is read again and again.
+type rewind struct{ reader bytes.Reader }
+
+// benchRequest is one request that a benchmark sends over and over: building a request and a recorder per iteration
+// would be most of what the benchmark measures.
+type benchRequest struct {
+	req  *http.Request
+	body *rewind
+	sink sinkWriter
+	data []byte
+}
+
 func (w *sinkWriter) Header() http.Header { return w.header }
 
 func (w *sinkWriter) Write(p []byte) (int, error) {
@@ -38,9 +50,6 @@ func (w *sinkWriter) Write(p []byte) (int, error) {
 }
 
 func (w *sinkWriter) WriteHeader(status int) { w.status = status }
-
-// rewind is a request body that is read again and again.
-type rewind struct{ reader bytes.Reader }
 
 func (r *rewind) Read(p []byte) (int, error) {
 	got, err := r.reader.Read(p)
@@ -54,16 +63,8 @@ func (r *rewind) Read(p []byte) (int, error) {
 
 	return got, nil
 }
-func (*rewind) Close() error { return nil }
 
-// benchRequest is one request that a benchmark sends over and over: building a request and a recorder per iteration
-// would be most of what the benchmark measures.
-type benchRequest struct {
-	req  *http.Request
-	body *rewind
-	sink sinkWriter
-	data []byte
-}
+func (*rewind) Close() error { return nil }
 
 func newBenchRequest(tb testing.TB, target string, data []byte, pathValue string) *benchRequest {
 	tb.Helper()

@@ -17,6 +17,12 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
 )
 
+// containsProvider is a provider of BenchmarkContains with the name of its rows.
+type containsProvider struct {
+	prov segment.Provider
+	name string
+}
+
 // BenchmarkContains compares the go-redis provider (type redis) and the valkey-go provider (type valkey) on one
 // Valkey node, for 1, 10 and 100 ids of a set segment in one call, one caller and many concurrent callers, with
 // the two pipelining modes of the valkey provider. Run it with -cpu 1,4,8 for the scaling of the parallel runs.
@@ -45,12 +51,6 @@ func BenchmarkContains(b *testing.B) {
 			})
 		}
 	}
-}
-
-// containsProvider is a provider of BenchmarkContains with the name of its rows.
-type containsProvider struct {
-	prov segment.Provider
-	name string
 }
 
 // containsProviders dials the valkey provider in both pipelining modes and the redis provider on the same node.

@@ -17,6 +17,16 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/valkeyerr"
 )
 
+// DefaultKeyPrefix is the key prefix of an entry that sets none.
+const DefaultKeyPrefix = layout.DefaultPrefix
+
+// DefaultMaxRemembered is the drop threshold for written records retained across failed flushes. While failing flag
+// sets accumulate 3 failures spanning at least one minute before being dropped (counted in [Exporter.Dropped]),
+// [Exporter.Remembered] may exceed this threshold; the memory clears when a flush leaves no set to resend.
+const DefaultMaxRemembered = kvusage.DefaultMaxRemembered
+
+const multiExecOverhead = 2
+
 // Errors of the exporter. A record that cannot be exported fails with [usagefold.ErrUnsupportedEvent] or
 // [usagefold.ErrBadRecord], wrapped with the prefix "valkeyexporter: ".
 var (
@@ -32,14 +42,6 @@ var (
 	// run MULTI (a missing permission class, "transaction" commands). Nothing was sent, dropped or remembered.
 	ErrTransactionsRefused = errors.New("valkeyexporter: transactions refused (the user needs MULTI, EXEC and DISCARD)")
 )
-
-// DefaultKeyPrefix is the key prefix of an entry that sets none.
-const DefaultKeyPrefix = layout.DefaultPrefix
-
-// DefaultMaxRemembered is the drop threshold for written records retained across failed flushes. While failing flag
-// sets accumulate 3 failures spanning at least one minute before being dropped (counted in [Exporter.Dropped]),
-// [Exporter.Remembered] may exceed this threshold; the memory clears when a flush leaves no set to resend.
-const DefaultMaxRemembered = kvusage.DefaultMaxRemembered
 
 // Exporter writes usage records to Valkey. See the package documentation. Build it as a literal; it must not be
 // copied after its first use.
@@ -66,6 +68,14 @@ type Exporter struct {
 	// failed flush leaves more than that, flag sets that failed three flushes in a row over at least a minute are dropped
 	// (see [Exporter.Dropped]); until then [Exporter.Remembered] may exceed the threshold.
 	MaxRemembered int
+}
+
+type valkeyClient struct{ client valkey.Client }
+
+// answer is a reply of the server: [valkey.ValkeyResult] and [valkey.ValkeyMessage] both are.
+type answer interface {
+	Error() error
+	ToString() (string, error)
 }
 
 // Dropped is the sum of the counts that this exporter lost for good since it was built: the increments that the
@@ -178,8 +188,6 @@ func (e *Exporter) announce(ctx context.Context, conn kvusage.Announcer) error {
 	return nil
 }
 
-type valkeyClient struct{ client valkey.Client }
-
 func (c valkeyClient) Close() error {
 	c.client.Close()
 
@@ -241,8 +249,6 @@ func (c valkeyClient) Get(ctx context.Context, key string) (string, bool, error)
 
 	return "", false, classifyErr(err)
 }
-
-const multiExecOverhead = 2
 
 // Exec sends the transactions in one pipeline on one connection: MULTI, the commands and EXEC of each in turn. The
 // server runs them one after the other and reads other clients between them.
@@ -364,12 +370,6 @@ func (c valkeyClient) buildOp(item *kvusage.Op) valkey.Completed {
 	default:
 		return valkey.Completed{}
 	}
-}
-
-// answer is a reply of the server: [valkey.ValkeyResult] and [valkey.ValkeyMessage] both are.
-type answer interface {
-	Error() error
-	ToString() (string, error)
 }
 
 // classifyReply is the error of a reply of a transaction, nil for one that is not an error. The client drops the

@@ -49,8 +49,6 @@ const (
 		`"tracking_details", "evaluation_context") VALUES `
 )
 
-var paramRegex = regexp.MustCompile(`:p\d+`)
-
 const (
 	maliciousText  = "x'); DROP TABLE feature_flag_evaluations; --"
 	didNotComplete = "did not complete"
@@ -58,6 +56,35 @@ const (
 	nullJSON       = "null"
 	trueJSON       = "true"
 )
+
+var paramRegex = regexp.MustCompile(`:p\d+`)
+
+type exportCase struct {
+	cfg         *settings
+	name        string
+	events      []exporter.ExportableEvent
+	wantErr     []string
+	wantNotErr  []string
+	wantTargets []string
+	wantBatches []wantBatch
+	script      behaviour
+	runs        int
+}
+
+type statementCase struct {
+	wantErrIs      error
+	cfg            *settings
+	name           string
+	events         []exporter.ExportableEvent
+	wantErr        []string
+	wantNotErr     []string
+	wantCancelled  []string
+	script         behaviour
+	wantDescribes  int
+	wantBatches    int
+	wantWaitSecond int
+	cancelContext  bool
+}
 
 func featureOnly() []exporter.ExportableEvent {
 	return []exporter.ExportableEvent{newFeatureEvent(0)}
@@ -153,18 +180,6 @@ func TestIsValidTableName(t *testing.T) {
 			assert.Equal(t, tt.want, redshiftexporter.IsValidTableName(tt.table))
 		})
 	}
-}
-
-type exportCase struct {
-	cfg         *settings
-	name        string
-	events      []exporter.ExportableEvent
-	wantErr     []string
-	wantNotErr  []string
-	wantTargets []string
-	wantBatches []wantBatch
-	script      behaviour
-	runs        int
 }
 
 func exportRows() []exportCase {
@@ -823,21 +838,6 @@ func TestExporter_Export_Concurrent(t *testing.T) {
 
 	assert.Equal(t, make([]error, callers), errs)
 	assert.Len(t, fake.batches(), callers)
-}
-
-type statementCase struct {
-	wantErrIs      error
-	cfg            *settings
-	name           string
-	events         []exporter.ExportableEvent
-	wantErr        []string
-	wantNotErr     []string
-	wantCancelled  []string
-	script         behaviour
-	wantDescribes  int
-	wantBatches    int
-	wantWaitSecond int
-	cancelContext  bool
 }
 
 func outcomeRows() []statementCase {

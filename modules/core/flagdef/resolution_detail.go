@@ -1,6 +1,8 @@
 package flagdef
 
-import "github.com/blackbirdworks/semaphore/modules/core/segment"
+import (
+	"github.com/blackbirdworks/semaphore/modules/core/segment"
+)
 
 // ResolutionDetails is the object used to manipulate the data internally, it allows to retrieve
 // the details of your evaluation.

@@ -18,12 +18,6 @@ import (
 	"github.com/blackbirdworks/semaphore/rules/parser"
 )
 
-// ruleError is an error with a fixed text. The texts are the ones of the evaluator, which callers observe, so they
-// keep their capital letter.
-type ruleError string
-
-func (e ruleError) Error() string { return string(e) }
-
 const (
 	errInvalidRule      ruleError = "Invalid rule"
 	errUnknownOperation ruleError = "Unknown operation"
@@ -37,6 +31,16 @@ const (
 	errValAttrPath      = "attr_path"
 )
 
+// quoteChars is the number of characters of the quotes around a string literal.
+const quoteChars = 2
+
+// compile-time check of the interface implemented by the type.
+var _ parser.JsonQueryVisitor = (*visitor)(nil)
+
+// ruleError is an error with a fixed text. The texts are the ones of the evaluator, which callers observe, so they
+// keep their capital letter.
+type ruleError string
+
 // Result is what Evaluate returns.
 type Result struct {
 	// Err is the error of the rule.
@@ -46,6 +50,28 @@ type Result struct {
 	// Match is the result of the rule: false when Err is set.
 	Match bool
 }
+
+type objStack struct {
+	items []any
+}
+
+// visitor walks a parsed JSON query tree and evaluates it against an item.
+type visitor struct {
+	antlr.ParseTreeVisitor
+
+	item map[string]any
+
+	stack *objStack
+
+	currentOperation parser.Operation
+	leftOp           parser.Operand
+	rightOp          parser.Operand
+
+	err      error
+	debugErr error
+}
+
+func (e ruleError) Error() string { return string(e) }
 
 // Evaluate evaluates a parse tree of the grammar against items by walking it with the visitor. It does not
 // recover from the panics of the antlr runtime or of a failed type assertion: the caller does.
@@ -98,19 +124,12 @@ func panicConversion(v any, want string) {
 	panic(fmt.Sprintf("interface conversion: %T is not %s", v, want))
 }
 
-// quoteChars is the number of characters of the quotes around a string literal.
-const quoteChars = 2
-
 func getString(s string) string {
 	if len(s) > quoteChars {
 		return s[1 : len(s)-1]
 	}
 
 	return ""
-}
-
-type objStack struct {
-	items []any
 }
 
 func (o *objStack) empty() bool {
@@ -134,22 +153,6 @@ func (o *objStack) push(item any) {
 
 func (o *objStack) clear() {
 	o.items = nil
-}
-
-// visitor walks a parsed JSON query tree and evaluates it against an item.
-type visitor struct {
-	antlr.ParseTreeVisitor
-
-	item map[string]any
-
-	stack *objStack
-
-	currentOperation parser.Operation
-	leftOp           parser.Operand
-	rightOp          parser.Operand
-
-	err      error
-	debugErr error
 }
 
 // newVisitor returns a visitor that evaluates queries against item.
@@ -560,6 +563,3 @@ func (j *visitor) recordCompareError(ctx *parser.CompareExpContext, err error) {
 		)
 	}
 }
-
-// compile-time check of the interface implemented by the type.
-var _ parser.JsonQueryVisitor = (*visitor)(nil)

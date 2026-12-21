@@ -30,25 +30,13 @@ const usageTheFlag = "the-flag"
 // usageTenant is the value of a test record that several rows share.
 const usageTenant = "tenant"
 
-// usageEpoch() is the start of the first window of the tests: the one static instant of the clock of the package
-// (see TestMain), the other instants of the tests are offsets of it.
-func usageEpoch() time.Time { return clocktest.Instant() }
+// labelResult is the label of the outcome of a usage record.
+const labelResult = "result"
 
-// usageText is an instant as a usage record writes it: RFC 3339, UTC, to the millisecond.
-func usageText(at time.Time) string { return at.UTC().Format("2006-01-02T15:04:05.000Z07:00") }
+const usageDoc = "version: 2\nexporters:\n"
 
 // usageClock is a clock the test sets.
 type usageClock struct{ ns atomic.Int64 }
-
-func (c *usageClock) Now() time.Time   { return time.Unix(0, c.ns.Load()).UTC() }
-func (c *usageClock) Set(at time.Time) { c.ns.Store(at.UnixNano()) }
-
-func newUsageClock() *usageClock {
-	clk := &usageClock{}
-	clk.Set(usageEpoch())
-
-	return clk
-}
 
 // usageRuntime is a runtime with a ledger, the exporters of the document, and ticks that end the windows.
 type usageRuntime struct {
@@ -58,10 +46,23 @@ type usageRuntime struct {
 	ticks   chan time.Time
 }
 
-// labelResult is the label of the outcome of a usage record.
-const labelResult = "result"
+// usageEpoch() is the start of the first window of the tests: the one static instant of the clock of the package
+// (see TestMain), the other instants of the tests are offsets of it.
+func usageEpoch() time.Time { return clocktest.Instant() }
 
-const usageDoc = "version: 2\nexporters:\n"
+// usageText is an instant as a usage record writes it: RFC 3339, UTC, to the millisecond.
+func usageText(at time.Time) string { return at.UTC().Format("2006-01-02T15:04:05.000Z07:00") }
+
+func (c *usageClock) Now() time.Time { return time.Unix(0, c.ns.Load()).UTC() }
+
+func (c *usageClock) Set(at time.Time) { c.ns.Store(at.UnixNano()) }
+
+func newUsageClock() *usageClock {
+	clk := &usageClock{}
+	clk.Set(usageEpoch())
+
+	return clk
+}
 
 func newUsageRuntime(tb testing.TB, exporters string, queue int) *usageRuntime {
 	tb.Helper()

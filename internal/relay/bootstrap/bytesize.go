@@ -16,14 +16,14 @@ import (
 // byteSizePattern is the string form of a [ByteSize]: a number and an optional unit, such as "1MiB" or "64KiB".
 const byteSizePattern = `^(\d+ ?[bB]?|\d+(\.\d+)? ?[kKmMgGtT]i?[bB]?)$`
 
-// byteSizeRE is [byteSizePattern]: a fraction is only allowed with a unit above the byte.
-var byteSizeRE = regexp.MustCompile(byteSizePattern)
-
 // Byte units of the printed form of a [ByteSize].
 const (
 	kib = 1 << 10
 	mib = 1 << 20
 )
+
+// byteSizeRE is [byteSizePattern]: a fraction is only allowed with a unit above the byte.
+var byteSizeRE = regexp.MustCompile(byteSizePattern)
 
 // ByteSize is a size in bytes written as a string such as "1MiB" or "64KiB". A bare number is rejected.
 type ByteSize int64
@@ -80,6 +80,7 @@ func (ByteSize) JSONSchema() *jsonschema.Schema {
 		Type:    jsonString,
 		Pattern: byteSizePattern,
 		Description: "Size string, for example 64KiB or 1MiB. A fraction is allowed above the byte (1.5MiB), not of a " +
-			"byte. The value is at least one byte, or exactly zero, which means the default of the setting.",
+			"byte. The value is at least one byte; exactly zero is allowed only where the setting says that zero means its " +
+			"default.",
 	}
 }

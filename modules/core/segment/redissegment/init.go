@@ -11,8 +11,18 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/replycode"
 )
 
+// scriptShape is the reply of the script for one id: the key check, then the answer of the id.
+const scriptShape = 2
+
 // ErrInit is wrapped, with the sentinel of the class, by the error of Init.
 var ErrInit = errors.New("redis segment: init failed")
+
+// initCheck is one probe of Init: the command, the name that an error of Init gives, and the shape of its reply.
+type initCheck struct {
+	cmd   *redis.Cmd
+	name  string
+	shape int
+}
 
 // Init checks that the store answers (a PING under the timeout of the provider) and that it has the commands that
 // the layouts need: SMISMEMBER for a set segment, EXISTS for a keys segment, EVAL for Atomic. It also learns
@@ -41,16 +51,6 @@ func (p *Provider) Init(ctx context.Context) (err error) {
 
 	return p.probe(ctx)
 }
-
-// initCheck is one probe of Init: the command, the name that an error of Init gives, and the shape of its reply.
-type initCheck struct {
-	cmd   *redis.Cmd
-	name  string
-	shape int
-}
-
-// scriptShape is the reply of the script for one id: the key check, then the answer of the id.
-const scriptShape = 2
 
 // probe sends the probes of Init: exactly the commands that the provider will use, on the keys of each configured
 // namespace (at most MaxInitProbes of them). A set segment is probed with SMISMEMBER and EXISTS, or with the script

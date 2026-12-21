@@ -1,10 +1,8 @@
 package docstest_test
 
 import (
-	"context"
 	"log/slog"
 	"strings"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -12,105 +10,40 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore"
-	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
-	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/retriever"
 )
 
 const (
-	customRetrieverPage = guideRoot + "/reference/custom-retriever-ports.md"
-	customExporterPage  = guideRoot + "/reference/custom-exporter-ports.md"
-	customPortsSource   = "custom_ports_test.go"
+	customRetrieverPage   = guideRoot + "/reference/custom-retriever-ports.md"
+	customExporterPage    = guideRoot + "/reference/custom-exporter-ports.md"
+	customRetrieverSource = "custom_retriever_ports_test.go"
+	customExporterSource  = "custom_exporter_ports_test.go"
 
 	beginMark = "// docs:begin "
 	endMark   = "// docs:end "
 	flagKey   = "my-flag"
 )
 
-// docs:begin retriever
-
-// stringRetriever serves a flag file that it holds in memory.
-type stringRetriever struct {
-	flags string
-	ready atomic.Bool
-}
-
-// Init prepares the retriever. The flagset is nil when the retriever has none.
-func (r *stringRetriever) Init(ctx context.Context, _ *string) error {
-	logctx.From(ctx).InfoContext(ctx, "string retriever ready")
-	r.ready.Store(true)
-
-	return nil
-}
-
-// Retrieve returns the content of the flag file.
-func (r *stringRetriever) Retrieve(context.Context) ([]byte, error) {
-	return []byte(r.flags), nil
-}
-
-// Shutdown releases what Init acquired.
-func (r *stringRetriever) Shutdown(context.Context) error {
-	r.ready.Store(false)
-
-	return nil
-}
-
-// Status tells whether the retriever may be used.
-func (r *stringRetriever) Status() retriever.Status {
-	if r.ready.Load() {
-		return retriever.RetrieverReady
-	}
-
-	return retriever.RetrieverNotReady
-}
-
-// docs:end retriever
-
-var _ retriever.InitializableRetriever = (*stringRetriever)(nil)
-
-// docs:begin exporter
-
-// countExporter counts the events that it receives.
-type countExporter struct {
-	count atomic.Int64
-}
-
-// IsBulk is false: each event is sent as soon as it is produced.
-func (*countExporter) IsBulk() bool { return false }
-
-// Export receives the events. The logger of the exporter is in the context.
-func (e *countExporter) Export(ctx context.Context, events []exporter.ExportableEvent) error {
-	logctx.From(ctx).InfoContext(ctx, "events received", slog.Int("events", len(events)))
-	e.count.Add(int64(len(events)))
-
-	return nil
-}
-
-// docs:end exporter
-
-var _ exporter.Exporter = (*countExporter)(nil)
-
 // The custom retriever and the custom exporter of the pages work in the library, and each page shows exactly this code.
 func TestCustomPortExamplesWorkAndArePublishedAsWritten(t *testing.T) {
 	t.Parallel()
-
-	source := readText(t, customPortsSource)
 
 	tests := []struct {
 		name string
 		page string
 		mark string
+		file string
 	}{
-		{name: "retriever", page: customRetrieverPage, mark: "retriever"},
-		{name: "exporter", page: customExporterPage, mark: "exporter"},
+		{name: "retriever", page: customRetrieverPage, mark: "retriever", file: customRetrieverSource},
+		{name: "exporter", page: customExporterPage, mark: "exporter", file: customExporterSource},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			code := region(t, source, tt.mark)
+			code := region(t, readText(t, tt.file), tt.mark)
 			assert.Contains(t, readText(t, tt.page), "```go\n"+code+"```\n")
 		})
 	}

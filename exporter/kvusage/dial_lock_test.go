@@ -14,6 +14,8 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter/kvusage"
 )
 
+var errDialPanic = errors.New("the dial panicked")
+
 // gatedDial gives a Dial whose first call tells it is running and blocks until release is closed; the calls after the
 // first answer at once with second.
 func gatedDial(first, second kvusage.Client) (func() (kvusage.Client, error), chan struct{}, chan struct{}) {
@@ -105,8 +107,6 @@ func TestEngine_SecondFlushWaitsForTheDialInFlight(t *testing.T) {
 	assert.Zero(t, first.closes, "the one client stays open")
 	assert.Zero(t, second.closes)
 }
-
-var errDialPanic = errors.New("the dial panicked")
 
 // A dial that panics settles its reservation, and the panic goes on to its caller: the flush that waited for the dial
 // gets an error at once (not when its own context ends), and the next flush dials again.

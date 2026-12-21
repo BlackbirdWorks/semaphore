@@ -40,6 +40,18 @@ const (
 	scriptLoadArgs = 3
 )
 
+// errWrongType is the reply of a server to a hash command on a key that holds a string.
+const errWrongType = "-WRONGTYPE Operation against a key holding the wrong kind of value\r\n"
+
+// stubPage is how many members a page of SSCAN holds, so that a client has to follow the cursor.
+const stubPage = 2
+
+// versionOnlyArg is the place of the version-only flag among the arguments of the metadata script.
+const versionOnlyArg = 7
+
+// epochArg is the place of the epoch among the arguments of the metadata script.
+const epochArg = 8
+
 // Stub is a loopback server that speaks the RESP of the commands that the write side sends, over a small
 // keyspace. Its listener is open from the start. It lets the two client implementations run without a container.
 type Stub struct {
@@ -476,9 +488,6 @@ func unknownCommand(name string, args []string) string {
 	return "-ERR unknown command '" + name + "', with args beginning with: " + list.String() + "\r\n"
 }
 
-// errWrongType is the reply of a server to a hash command on a key that holds a string.
-const errWrongType = "-WRONGTYPE Operation against a key holding the wrong kind of value\r\n"
-
 // isString tells whether the key holds a string.
 func (s *Stub) isString(key string) bool {
 	_, str := s.strs[key]
@@ -539,9 +548,6 @@ func btoi(on bool) int {
 
 	return 0
 }
-
-// stubPage is how many members a page of SSCAN holds, so that a client has to follow the cursor.
-const stubPage = 2
 
 // sscan answers the members a page at a time, in order; the cursor is the index of the next member.
 func (s *Stub) sscan(key, cursor string) string {
@@ -844,18 +850,12 @@ func (s *Stub) scriptLoad(args []string) string {
 	return bulk(sha)
 }
 
-// versionOnlyArg is the place of the version-only flag among the arguments of the metadata script.
-const versionOnlyArg = 7
-
 // setIfAbsent is the set of a field that is missing and not empty.
 func setIfAbsent(hash map[string]string, field, value string) {
 	if _, has := hash[field]; !has && value != "" {
 		hash[field] = value
 	}
 }
-
-// epochArg is the place of the epoch among the arguments of the metadata script.
-const epochArg = 8
 
 // setLayoutAndMode sets the layout and mode of a record; a writer that lost its lock sets them only where they are
 // missing (HGET, then HSET), so that the record always decodes.

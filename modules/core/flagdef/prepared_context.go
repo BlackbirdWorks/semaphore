@@ -10,6 +10,8 @@ import (
 	"github.com/blackbirdworks/semaphore/rules/parser"
 )
 
+var _ ffcontext.Context = (*PreparedContext)(nil)
+
 // PreparedContext is the evaluation context of one request, prepared once for every flag of the request: the
 // enrichment is merged in once, and the attribute map that the targeting queries read is built once, at the first rule
 // that needs it, instead of once per flag.
@@ -51,8 +53,6 @@ type PreparedContext struct {
 	writing sync.Mutex
 	once    sync.Once
 }
-
-var _ ffcontext.Context = (*PreparedContext)(nil)
 
 // overlayContext is one snapshot of the attributes of a prepared context after a write. It is immutable once stored.
 type overlayContext struct {

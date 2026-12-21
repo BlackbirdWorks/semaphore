@@ -15,6 +15,11 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 )
 
+// heldExistsStore is a held store that can tell that a segment is not loaded.
+type heldExistsStore struct {
+	*heldStore
+}
+
 // A held set is used while it is younger than the TTL, on the time of the lookup, whether or not a step runs: at the
 // TTL it is not used and is dropped, and the lookups go to the store one id at a time.
 func TestResolver_Held_AgeOnTheAnswerPath(t *testing.T) {
@@ -161,11 +166,6 @@ func TestResolver_Held_LongMembersAreNotKept(t *testing.T) {
 	assert.True(t, status.Held)
 	assert.Equal(t, 2, status.HeldMembers)
 	assert.Equal(t, []segment.State{segment.Member, segment.Member, segment.NotMember}, askHeld(t, res, "a", "b", "c"))
-}
-
-// heldExistsStore is a held store that can tell that a segment is not loaded.
-type heldExistsStore struct {
-	*heldStore
 }
 
 func (e heldExistsStore) Exists(_ context.Context, names []string) ([]segment.State, error) {

@@ -18,6 +18,9 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 )
 
+// gateRounds is how many gates the stress test runs at once.
+const gateRounds = 16
+
 type versioned struct {
 	service.UnorderedConfig
 
@@ -25,7 +28,40 @@ type versioned struct {
 	etag     string
 }
 
-func (v versioned) ConfigETag() string        { return v.etag }
+type countingRefresher struct {
+	deadline atomic.Pointer[time.Time]
+	err      atomic.Pointer[errBox]
+	calls    atomic.Int64
+}
+
+type errBox struct{ err error }
+
+// manualClock is the clock of a gate that a test moves.
+type manualClock struct{ nanos atomic.Int64 }
+
+// timers are the slot timers of a gate: the test sees how long each waits for, and fires it.
+type timers struct {
+	armed chan time.Duration
+	fired chan chan time.Time
+}
+
+type failingRefresher struct{ err error }
+
+// blockingRefresher holds every check until it is released.
+type blockingRefresher struct {
+	release chan struct{}
+	entered chan struct{}
+	calls   atomic.Int64
+}
+
+// setRefresher counts the checks by flag set.
+type setRefresher struct {
+	calls map[string]int
+	mu    sync.Mutex
+}
+
+func (v versioned) ConfigETag() string { return v.etag }
+
 func (v versioned) ConfigModified() time.Time { return v.modified }
 
 func TestFromRequestAndBehind(t *testing.T) {
@@ -70,12 +106,6 @@ func TestFromRequestAndBehind(t *testing.T) {
 	}
 }
 
-type countingRefresher struct {
-	deadline atomic.Pointer[time.Time]
-	err      atomic.Pointer[errBox]
-	calls    atomic.Int64
-}
-
 func (c *countingRefresher) Refresh(ctx context.Context) (service.RefreshOutcome, error) {
 	c.calls.Add(1)
 
@@ -88,20 +118,9 @@ func (c *countingRefresher) Refresh(ctx context.Context) (service.RefreshOutcome
 	return service.RefreshOutcome{}, nil
 }
 
-type errBox struct{ err error }
-
-// manualClock is the clock of a gate that a test moves.
-type manualClock struct{ nanos atomic.Int64 }
-
 func (m *manualClock) Now() time.Time { return time.Unix(0, m.nanos.Load()) }
 
 func (m *manualClock) advance(d time.Duration) { m.nanos.Add(int64(d)) }
-
-// timers are the slot timers of a gate: the test sees how long each waits for, and fires it.
-type timers struct {
-	armed chan time.Duration
-	fired chan chan time.Time
-}
 
 func newTimers() *timers {
 	return &timers{armed: make(chan time.Duration, 128), fired: make(chan chan time.Time, 128)}
@@ -412,8 +431,6 @@ func TestGateWaitersAreBoundedByTheirOwnContext(t *testing.T) {
 	assert.EqualValues(t, 1, refresher.calls.Load(), "one check for both")
 }
 
-type failingRefresher struct{ err error }
-
 func (f failingRefresher) Refresh(context.Context) (service.RefreshOutcome, error) {
 	return service.RefreshOutcome{}, f.err
 }
@@ -426,13 +443,6 @@ func TestGateReportsAFailedCheck(t *testing.T) {
 	gate := newGate(t, &clk, newTimers())
 
 	assert.False(t, gate.CheckNow(t.Context(), failingRefresher{err: service.ErrNotPolling}, ""))
-}
-
-// blockingRefresher holds every check until it is released.
-type blockingRefresher struct {
-	release chan struct{}
-	entered chan struct{}
-	calls   atomic.Int64
 }
 
 func (b *blockingRefresher) Refresh(context.Context) (service.RefreshOutcome, error) {
@@ -725,9 +735,6 @@ func TestGateNoSecondCheckWhenARequestJoinsWhileRunStarts(t *testing.T) {
 	}
 }
 
-// gateRounds is how many gates the stress test runs at once.
-const gateRounds = 16
-
 // oneGateRound runs one gate with a request that claims before Run starts and callers that join while it starts. It
 // adds to off when the gate ran no check or a second check of a flag set, and reports false when a request timed out
 // before every request had decided (the round says nothing and is run again).
@@ -818,12 +825,6 @@ func oneGateRound(
 	}
 
 	return true
-}
-
-// setRefresher counts the checks by flag set.
-type setRefresher struct {
-	calls map[string]int
-	mu    sync.Mutex
 }
 
 func (*setRefresher) Refresh(context.Context) (service.RefreshOutcome, error) {

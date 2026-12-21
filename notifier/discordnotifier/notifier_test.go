@@ -60,6 +60,9 @@ type discordNotifyCase struct {
 	expected discordNotifyExpected
 }
 
+// otherFlag is a [flagdef.Flag] that DescribeChanges cannot describe.
+type otherFlag struct{ flagdef.Flag }
+
 func runDiscordNotifyCases(t *testing.T, tests []discordNotifyCase) {
 	t.Helper()
 
@@ -399,9 +402,6 @@ func TestNotifier_Notify(t *testing.T) {
 		},
 	})
 }
-
-// otherFlag is a [flagdef.Flag] that DescribeChanges cannot describe.
-type otherFlag struct{ flagdef.Flag }
 
 // Internal says that the flag has no internal flag inside.
 func (otherFlag) Internal() *flagdef.InternalFlag { return nil }

@@ -24,17 +24,17 @@ const (
 	segmentsA  = "apiVersion: semaphore/v1\nkind: Segments\nsegments:\n  - name: beta\n    members: [user]\n"
 )
 
-// namedFlagDoc is a flag file with the flag name, valued v.
-func namedFlagDoc(name string, value int) []byte {
-	return fmt.Appendf(nil, "%s:\n  variations:\n    v: %d\n  defaultRule:\n    variation: v\n", name, value)
-}
-
 // sectionRig is a core whose flags section names the files in order; the files live in a directory.
 type sectionRig struct {
 	*rig
 
 	put func(string, []byte)
 	dir string
+}
+
+// namedFlagDoc is a flag file with the flag name, valued v.
+func namedFlagDoc(name string, value int) []byte {
+	return fmt.Appendf(nil, "%s:\n  variations:\n    v: %d\n  defaultRule:\n    variation: v\n", name, value)
 }
 
 // newSection starts a core whose flags section lists the flag files (keys of the directory) and the segments files, in

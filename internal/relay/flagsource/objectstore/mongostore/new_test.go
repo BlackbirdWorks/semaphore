@@ -28,6 +28,16 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/mongofake"
 )
 
+// failFast is the request timeout of a read that is meant to fail: the driver tries to connect until the timeout.
+const failFast = 300 * time.Millisecond
+
+// The option tls.insecureSkipVerify turns the verification of the server certificate off, and the store says so (the
+// core warns once at the start and shows it in /info). A URI that does the same is refused, with no word of the URI.
+// plainQuery is a query with no TLS.
+const plainQuery = "appName=x"
+
+type pairPEM struct{ CertPEM, KeyPEM []byte }
+
 func TestMongoStore_New(t *testing.T) {
 	t.Parallel()
 
@@ -234,9 +244,6 @@ func TestMongoStore_TLS(t *testing.T) {
 	})
 }
 
-// failFast is the request timeout of a read that is meant to fail: the driver tries to connect until the timeout.
-const failFast = 300 * time.Millisecond
-
 // longLivedPair is a self-signed certificate for 127.0.0.1 that is valid from 2000 to 2100: the driver checks it
 // against the real clock, which the tests do not control.
 func longLivedPair(t *testing.T) pairPEM {
@@ -264,14 +271,7 @@ func longLivedPair(t *testing.T) pairPEM {
 	}
 }
 
-type pairPEM struct{ CertPEM, KeyPEM []byte }
-
 func sprintf(verb string, value any) string { return strings.TrimSpace(fmtSprintf(verb, value)) }
-
-// The option tls.insecureSkipVerify turns the verification of the server certificate off, and the store says so (the
-// core warns once at the start and shows it in /info). A URI that does the same is refused, with no word of the URI.
-// plainQuery is a query with no TLS.
-const plainQuery = "appName=x"
 
 func TestMongoStore_New_InsecureTLS(t *testing.T) {
 	t.Parallel()

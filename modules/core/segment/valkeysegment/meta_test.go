@@ -29,6 +29,18 @@ const (
 	metaBasePairs = 8
 )
 
+// lateClient lets the first DoMulti read from the server and then holds its reply until the test lets it go: the
+// reply is late for the caller, as when a goroutine is descheduled between the read and the write of the state.
+type lateClient struct {
+	valkey.Client
+
+	got     chan struct{}
+	release chan struct{}
+	calls   atomic.Int32
+	// short drops the replies of the held call: the caller sees a reply that does not fit its commands.
+	short bool
+}
+
 func metaKeyOf(name string) string { return redisproto.MetaKey(metaPrefix, name) }
 
 // writeMeta stores the metadata that the SDK writes after a change.
@@ -681,18 +693,6 @@ func TestProvider_RefreshMeta_HolderGoesStaleInAnOutage(t *testing.T) {
 		assert.Equal(t, step.wantClass, holder.Status().LastError, step.name)
 		assert.Equal(t, step.wantPulls, holder.Status().Pulls, step.name)
 	}
-}
-
-// lateClient lets the first DoMulti read from the server and then holds its reply until the test lets it go: the
-// reply is late for the caller, as when a goroutine is descheduled between the read and the write of the state.
-type lateClient struct {
-	valkey.Client
-
-	got     chan struct{}
-	release chan struct{}
-	calls   atomic.Int32
-	// short drops the replies of the held call: the caller sees a reply that does not fit its commands.
-	short bool
 }
 
 func (c *lateClient) DoMulti(ctx context.Context, multi ...valkey.Completed) []valkey.ValkeyResult {

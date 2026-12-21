@@ -27,6 +27,20 @@ type guideKind struct {
 	file    string
 }
 
+type enumProperty struct {
+	Enum []string `json:"enum"`
+}
+
+type schemaDef struct {
+	Properties struct {
+		Type enumProperty `json:"type"`
+		Kind enumProperty `json:"kind"`
+	} `json:"properties"`
+	OneOf []struct {
+		Ref string `json:"$ref"`
+	} `json:"oneOf"`
+}
+
 // guidePages is the one table of kind to page. Every kind of the schema has exactly one row here.
 func guidePages() []guideKind {
 	return []guideKind{
@@ -70,20 +84,6 @@ func guidePages() []guideKind {
 		{kind: "webhook", section: sectionNotif, file: "integrations/notifiers/webhook.md"},
 		{kind: "discord", section: sectionNotif, file: "integrations/notifiers/discord.md"},
 	}
-}
-
-type enumProperty struct {
-	Enum []string `json:"enum"`
-}
-
-type schemaDef struct {
-	Properties struct {
-		Type enumProperty `json:"type"`
-		Kind enumProperty `json:"kind"`
-	} `json:"properties"`
-	OneOf []struct {
-		Ref string `json:"$ref"`
-	} `json:"oneOf"`
 }
 
 // schemaKinds reads the kinds of each section from the bootstrap schema: the `type` of every connection, the `kind`

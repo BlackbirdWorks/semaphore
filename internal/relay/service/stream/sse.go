@@ -19,6 +19,13 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
 )
 
+// stampSeparator joins the ETag and the stamp in an event id; an ETag is hexadecimal and a stamp is base 36, so neither
+// holds it.
+const stampSeparator = "~"
+
+// heartbeatFrame is the comment that keeps a quiet stream open.
+const heartbeatFrame = ": heartbeat\n\n"
+
 // SSEService is the service interface that handles SSE connections.
 // It dispatches OFREP flag change events (OpenFeature ADR-0008) scoped to specific
 // flagset names so that only clients connected with an API key belonging to a given
@@ -99,6 +106,62 @@ type SSEBroker struct {
 	heartbeatInterval time.Duration
 }
 
+// ConfigIdentity names the configuration of a flag set that a change leads to: the ETag the OFREP bulk evaluation
+// compares with the one a replica serves, and the date the configuration was built.
+type ConfigIdentity struct {
+	ModifiedAt time.Time
+	ETag       string
+	// Stamp names the scheduled steps that have taken effect (see [service.ConfigVersioned.ConfigStamp]): empty for
+	// none. It does not change the ETag the event carries, only the id of the event.
+	Stamp string
+	// Snapshot orders the configurations of a flag set: the number of the swap of the relay that produced it, which only
+	// grows. A stream never announces a change that is older than the state its client connected at, nor older than
+	// one it announced already. Zero is the lowest number, not a wildcard: an event with no order known (zero) is
+	// dropped for a client that has a state or an event of any swap.
+	Snapshot uint64
+}
+
+// anonymousClient is a connected client without a key: the way to end its request.
+type anonymousClient struct {
+	cancel  context.CancelFunc
+	flagset string
+}
+
+// keyedClient is a connected client with an API key: the identifier of the key, the flag set of its stream, and the
+// way to end its request.
+type keyedClient struct {
+	cancel  context.CancelFunc
+	rc      *http.ResponseController
+	flagset string
+	keyID   uint64
+	revoked atomic.Bool
+	// mu guards done: the handler sets it before it returns, and a revocation touches the response only while it is
+	// not set (the server clears the state of a response when its request ends).
+	mu   sync.Mutex
+	done bool
+}
+
+// streamWriter is the writer of one stream: it sets the write deadline before every write and clears it after, and
+// drops what is written to a client whose key was revoked. A deadline left armed would reset a quiet stream (HTTP/2)
+// between two heartbeats.
+type streamWriter struct {
+	http.ResponseWriter
+
+	rc      *http.ResponseController
+	revoked *atomic.Bool
+	now     func() time.Time
+	timeout time.Duration
+}
+
+// frameSink is where the frames of a stream are written: the response of the client.
+type frameSink interface {
+	http.ResponseWriter
+	// writeFrame writes the frames and reports whether the client took them.
+	writeFrame(frame string) bool
+	// Flush sends what was written to the client.
+	Flush()
+}
+
 // NewSSEBroker creates a new SSEService.
 func NewSSEBroker(opts ...Option) *SSEBroker {
 	cfg := newOptions(opts...)
@@ -133,21 +196,6 @@ func (s *SSEBroker) BroadcastFlagChanges(flagsetName string, _ notifier.DiffCach
 	return s.BroadcastConfigChange(flagsetName, ConfigIdentity{ModifiedAt: clock.Now()})
 }
 
-// ConfigIdentity names the configuration of a flag set that a change leads to: the ETag the OFREP bulk evaluation
-// compares with the one a replica serves, and the date the configuration was built.
-type ConfigIdentity struct {
-	ModifiedAt time.Time
-	ETag       string
-	// Stamp names the scheduled steps that have taken effect (see [service.ConfigVersioned.ConfigStamp]): empty for
-	// none. It does not change the ETag the event carries, only the id of the event.
-	Stamp string
-	// Snapshot orders the configurations of a flag set: the number of the swap of the relay that produced it, which only
-	// grows. A stream never announces a change that is older than the state its client connected at, nor older than
-	// one it announced already. Zero is the lowest number, not a wildcard: an event with no order known (zero) is
-	// dropped for a client that has a state or an event of any swap.
-	Snapshot uint64
-}
-
 // ID is the id of the event that announces the configuration, and the id a client resumes with: the ETag, followed by
 // "~" and the stamp when a scheduled step has taken effect. A step changes what the flag set serves with no change of
 // its ETag, so the stamp makes the event of the step another event than the one of the configuration, and a client that
@@ -159,10 +207,6 @@ func (c ConfigIdentity) ID() string {
 
 	return c.ETag + stampSeparator + c.Stamp
 }
-
-// stampSeparator joins the ETag and the stamp in an event id; an ETag is hexadecimal and a stamp is base 36, so neither
-// holds it.
-const stampSeparator = "~"
 
 // BroadcastConfigChange sends the refetchEvaluation event with the identity of the configuration. The event id is
 // [ConfigIdentity.ID] (see [eventFrame]), so a client can resume with it on any replica.
@@ -209,38 +253,6 @@ func (s *SSEBroker) DisconnectAnonymous(keep string) {
 	for _, cancel := range revoked {
 		cancel()
 	}
-}
-
-// anonymousClient is a connected client without a key: the way to end its request.
-type anonymousClient struct {
-	cancel  context.CancelFunc
-	flagset string
-}
-
-// keyedClient is a connected client with an API key: the identifier of the key, the flag set of its stream, and the
-// way to end its request.
-type keyedClient struct {
-	cancel  context.CancelFunc
-	rc      *http.ResponseController
-	flagset string
-	keyID   uint64
-	revoked atomic.Bool
-	// mu guards done: the handler sets it before it returns, and a revocation touches the response only while it is
-	// not set (the server clears the state of a response when its request ends).
-	mu   sync.Mutex
-	done bool
-}
-
-// streamWriter is the writer of one stream: it sets the write deadline before every write and clears it after, and
-// drops what is written to a client whose key was revoked. A deadline left armed would reset a quiet stream (HTTP/2)
-// between two heartbeats.
-type streamWriter struct {
-	http.ResponseWriter
-
-	rc      *http.ResponseController
-	revoked *atomic.Bool
-	now     func() time.Time
-	timeout time.Duration
 }
 
 // revokedDeadline is the write deadline of a revoked stream: in the past, so a blocked write ends at once.
@@ -625,9 +637,6 @@ func (s *SSEBroker) begin(ctx context.Context, observer *sseObserver, start *res
 	return catchUp.wire()
 }
 
-// heartbeatFrame is the comment that keeps a quiet stream open.
-const heartbeatFrame = ": heartbeat\n\n"
-
 // deliver writes what waits for the client and reports whether the client still takes writes.
 func (s *SSEBroker) deliver(w frameSink, observer *sseObserver) bool {
 	event, heartbeat, dropped := observer.take()
@@ -674,15 +683,6 @@ func (w *streamWriter) writeFrame(frame string) bool {
 
 // flush sends what was written to the client.
 func flush(w frameSink) { w.Flush() }
-
-// frameSink is where the frames of a stream are written: the response of the client.
-type frameSink interface {
-	http.ResponseWriter
-	// writeFrame writes the frames and reports whether the client took them.
-	writeFrame(frame string) bool
-	// Flush sends what was written to the client.
-	Flush()
-}
 
 // sendHeartbeats periodically sends an SSE comment on every stream with connected clients,
 // so that proxies and load balancers do not close the connections while no flag changes.

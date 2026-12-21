@@ -9,6 +9,9 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
+// ErrNoEncoding is the error of encoding the zero EncodedValue: it holds nothing, so it must not be put in a response.
+var ErrNoEncoding = errors.New("the value holds no encoding")
+
 // EncodedValue is the canonical JSON of a variation value, encoded once when the flag is loaded. A response that holds
 // it in a value field writes the stored bytes instead of encoding the value again, and the bytes are those that the
 // encoder writes for the value (the same key order, number form and escaping). The bytes are immutable and shared by
@@ -46,9 +49,6 @@ func (e EncodedValue) Len() int {
 
 	return len(e.held.raw)
 }
-
-// ErrNoEncoding is the error of encoding the zero EncodedValue: it holds nothing, so it must not be put in a response.
-var ErrNoEncoding = errors.New("the value holds no encoding")
 
 // Raw returns the stored encoding as the raw JSON that a wire struct holds in its value field: the slice is shared and
 // read only, and its capacity is its length so that nothing appended to it can write into the stored bytes. It is nil

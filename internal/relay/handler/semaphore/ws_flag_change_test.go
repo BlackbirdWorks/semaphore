@@ -37,11 +37,35 @@ const (
 	headerAuthorization           = "Authorization"
 )
 
-var errNoFlagSetAssociated = errors.New("no flag set associated to the API key")
-
 // newDefaultFlagsetMgr is a flagset manager in default mode (no flagsets configured).
 // registerBound is the budget of one wait of these tests; every wait ends on its signal.
 const registerBound = 5 * time.Second
+
+var errNoFlagSetAssociated = errors.New("no flag set associated to the API key")
+
+// deadlineRecorder keeps the write deadlines that were set on the connections of a server.
+type deadlineRecorder struct {
+	reached   chan struct{}
+	deadlines []time.Time
+	// first is the wanted number of deadlines, copied when the last of them was set: pings go on while the test reads.
+	first []time.Time
+	want  int
+	mu    sync.Mutex
+	// failWrites makes every write fail: its deadline has passed.
+	failWrites bool
+}
+
+type recordingConn struct {
+	net.Conn
+
+	recorder *deadlineRecorder
+}
+
+type recordingListener struct {
+	net.Listener
+
+	recorder *deadlineRecorder
+}
 
 func newDefaultFlagsetMgr() *mockFlagsetManagerSSE {
 	return &mockFlagsetManagerSSE{flagsetName: fixtures.FlagsetDefault, isDefault: true}
@@ -798,18 +822,6 @@ func TestWSFlagChange_Handler(t *testing.T) {
 	}
 }
 
-// deadlineRecorder keeps the write deadlines that were set on the connections of a server.
-type deadlineRecorder struct {
-	reached   chan struct{}
-	deadlines []time.Time
-	// first is the wanted number of deadlines, copied when the last of them was set: pings go on while the test reads.
-	first []time.Time
-	want  int
-	mu    sync.Mutex
-	// failWrites makes every write fail: its deadline has passed.
-	failWrites bool
-}
-
 // set records a deadline; a deadline that is not zero is a deadline of a write, and the recorder tells when it has
 // seen the wanted number of them.
 func (r *deadlineRecorder) set(deadline time.Time) {
@@ -839,12 +851,6 @@ func (r *deadlineRecorder) seen() []time.Time {
 	return append([]time.Time(nil), r.deadlines...)
 }
 
-type recordingConn struct {
-	net.Conn
-
-	recorder *deadlineRecorder
-}
-
 // SetWriteDeadline records the deadline and sets it; a recorder that fails the writes sets a deadline that has passed.
 func (c recordingConn) SetWriteDeadline(deadline time.Time) error {
 	c.recorder.set(deadline)
@@ -859,12 +865,6 @@ func (c recordingConn) SetWriteDeadline(deadline time.Time) error {
 	}
 
 	return nil
-}
-
-type recordingListener struct {
-	net.Listener
-
-	recorder *deadlineRecorder
 }
 
 func (l recordingListener) Accept() (net.Conn, error) {

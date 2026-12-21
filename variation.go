@@ -30,6 +30,12 @@ const (
 	workersDivisor = 2
 )
 
+// eventBatchSize is the maximum number of events a worker hands to the exporter at once.
+const eventBatchSize = 256
+
+// dropLogInterval is the minimum delay between two warnings about dropped evaluation events.
+const dropLogInterval = 10 * time.Second
+
 var (
 	errSemaphoreIsNotInitialised = errors.New("semaphore is not initialised, default value is used")
 )
@@ -430,9 +436,6 @@ func (g *Client) startEventWorker(ctx context.Context) {
 	}
 }
 
-// eventBatchSize is the maximum number of events a worker hands to the exporter at once.
-const eventBatchSize = 256
-
 // runEventWorker moves the events of the queue to the exporters until the client is closed,
 // then drains what is left in the queue. The events that are already waiting are handed over
 // together, which takes the lock of the exporter's store once per batch instead of once per event.
@@ -512,9 +515,6 @@ func (g *Client) enqueueEvent(event *exporter.FeatureEvent) {
 		}
 	}
 }
-
-// dropLogInterval is the minimum delay between two warnings about dropped evaluation events.
-const dropLogInterval = 10 * time.Second
 
 // reportDrops writes (at most once every dropLogInterval) the warning about the events dropped
 // because the queue was full. It runs in its own goroutine, which is not waited by Close, so that

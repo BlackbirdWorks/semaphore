@@ -14,6 +14,44 @@ import (
 // suppressedKey is the context key of a request that starts no trace.
 type suppressedKey struct{}
 
+// PathSet matches request paths against a list of entries: an exact path, or a prefix when the entry ends in `*`.
+// It is built once; a match builds nothing. The zero value matches nothing.
+type PathSet struct {
+	exact    map[string]struct{}
+	prefixes []string
+}
+
+// spanKey identifies a span: its trace and its own id.
+type spanKey struct {
+	trace trace.TraceID
+	span  trace.SpanID
+}
+
+// SuppressFilter is the span processor that sits in front of the exporting one: a span that was started below a
+// [Suppress]ed context is not handed on, so it is never exported. It decides on the context of the parent, before and
+// without any sampler, so a sampler that ignores the parent (always_on, a ratio) cannot keep a span of a request whose
+// path skips tracing, and every instrumentation of a client that takes the tracer provider (go-redis, valkey-go, the
+// AWS SDK, pgx, the HTTP transport, a plain tracer) follows without knowing the mark.
+//
+// The decision is kept in the filter, not on the span: an attribute would be discarded by the attribute limits of the
+// provider (OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT=0), and would show on an exported span. The filter holds the ids of the
+// suppressed spans that have started and not ended; OnEnd removes each one, and the SDK ends every span once, so the
+// set holds the suppressed spans in flight and no more (a span that never ends is held by its caller as well).
+//
+// The set is empty almost always, so the filter counts its members in an atomic and takes the lock only when the count
+// is not zero, or when the context of the span is marked: a relay without suppressed requests starts and ends its spans
+// with no lock. The guarantee is the one of a lock around the whole set: a span that is started after OnStart of a
+// suppressed span has returned, on any goroutine, finds that span in the set if it is its parent, and a span whose
+// parent has ended finds nothing. The count is raised under the lock before OnStart of the suppressed span returns,
+// and lowered under the lock after its OnEnd removed the id, so a count of zero read by a span that comes after
+// means that its parent is not in the set.
+type SuppressFilter struct {
+	suppressed map[spanKey]struct{}
+	inner      sdktrace.SpanProcessor
+	inFlight   atomic.Int64
+	mu         sync.Mutex
+}
+
 // Suppress returns a context whose spans are never exported, whoever starts them: the request of a path that the
 // operator asked not to trace has no server span, so a span started below it would be the root of a trace of its
 // own. The provider of the relay has a [SuppressFilter] in front of its exporting processor, which exports no span
@@ -27,13 +65,6 @@ func Suppressed(ctx context.Context) bool {
 	_, ok := ctx.Value(suppressedKey{}).(bool)
 
 	return ok
-}
-
-// PathSet matches request paths against a list of entries: an exact path, or a prefix when the entry ends in `*`.
-// It is built once; a match builds nothing. The zero value matches nothing.
-type PathSet struct {
-	exact    map[string]struct{}
-	prefixes []string
 }
 
 // NewPathSet returns the set of the entries: "/" matches only "/", "/internal/*" matches every path that starts with
@@ -74,37 +105,6 @@ func (s *PathSet) Match(path string) bool {
 	}
 
 	return false
-}
-
-// spanKey identifies a span: its trace and its own id.
-type spanKey struct {
-	trace trace.TraceID
-	span  trace.SpanID
-}
-
-// SuppressFilter is the span processor that sits in front of the exporting one: a span that was started below a
-// [Suppress]ed context is not handed on, so it is never exported. It decides on the context of the parent, before and
-// without any sampler, so a sampler that ignores the parent (always_on, a ratio) cannot keep a span of a request whose
-// path skips tracing, and every instrumentation of a client that takes the tracer provider (go-redis, valkey-go, the
-// AWS SDK, pgx, the HTTP transport, a plain tracer) follows without knowing the mark.
-//
-// The decision is kept in the filter, not on the span: an attribute would be discarded by the attribute limits of the
-// provider (OTEL_SPAN_ATTRIBUTE_COUNT_LIMIT=0), and would show on an exported span. The filter holds the ids of the
-// suppressed spans that have started and not ended; OnEnd removes each one, and the SDK ends every span once, so the
-// set holds the suppressed spans in flight and no more (a span that never ends is held by its caller as well).
-//
-// The set is empty almost always, so the filter counts its members in an atomic and takes the lock only when the count
-// is not zero, or when the context of the span is marked: a relay without suppressed requests starts and ends its spans
-// with no lock. The guarantee is the one of a lock around the whole set: a span that is started after OnStart of a
-// suppressed span has returned, on any goroutine, finds that span in the set if it is its parent, and a span whose
-// parent has ended finds nothing. The count is raised under the lock before OnStart of the suppressed span returns,
-// and lowered under the lock after its OnEnd removed the id, so a count of zero read by a span that comes after
-// means that its parent is not in the set.
-type SuppressFilter struct {
-	suppressed map[spanKey]struct{}
-	inner      sdktrace.SpanProcessor
-	inFlight   atomic.Int64
-	mu         sync.Mutex
 }
 
 // NewSuppressFilter returns the filter in front of inner.

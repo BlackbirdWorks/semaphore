@@ -25,9 +25,6 @@ const codeValidation = "ValidationException"
 // answer is an error of the service with a code, as the SDK reports one.
 type answer struct{ code string }
 
-func (a answer) Error() string     { return "answer " + a.code }
-func (a answer) ErrorCode() string { return a.code }
-
 // refusing is a client whose first BatchWriteItem answers with the code (the later ones go through), and which records
 // the deadline of every call.
 type refusing struct {
@@ -38,6 +35,10 @@ type refusing struct {
 	writes    int
 	mu        sync.Mutex
 }
+
+func (a answer) Error() string { return "answer " + a.code }
+
+func (a answer) ErrorCode() string { return a.code }
 
 func (r *refusing) Query(
 	ctx context.Context, input *dynamodb.QueryInput, opts ...func(*dynamodb.Options),

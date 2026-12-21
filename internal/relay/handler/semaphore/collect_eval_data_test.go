@@ -44,20 +44,43 @@ const (
 	invalidExportedData  = "Invalid exported data"
 )
 
-// requestContext returns the context of a request that went through the request logger, as the relay proxy installs
-// it: the logger of the context writes to logger and carries the request ID.
-func requestContext(t *testing.T, logger *slog.Logger, requestID string) context.Context {
-	t.Helper()
+const (
+	wantEvalEvent = "{\"kind\":\"feature\",\"contextKind\":\"user\",\"userKey\":\"94a25909-20d8-40cc-8500-fee99b" +
+		"569345\",\"creationDate\":1680246000,\"key\":\"my-feature-flag\",\"variation\":\"admin-variation\",\"value\":" +
+		"\"string\",\"default\":false,\"version\":\"v1.0.0\",\"source\":\"PROVIDER_CACHE\",\"metadata\":{\"environment" +
+		"\":\"production\",\"sdkVersion\":\"v1.0.0\",\"source\":\"my-source\",\"timestamp\":1680246000}}\n"
+	wantTrackingEvent = "{\"kind\":\"tracking\",\"contextKind\":\"user\",\"userKey\":\"94a25909-20d8-40cc-8500-fee99" +
+		"b569345\",\"creationDate\":1680246020,\"key\":\"my-feature-flag\",\"evaluationContext\":{\"admin\":true,\"name" +
+		"\":\"john doe\",\"targetingKey\":\"94a25909-20d8-40cc-8500-fee99b569345\"},\"trackingEventDetails\":{\"value\"" +
+		":\"string\",\"version\":\"v1.0.0\"}}\n"
+)
 
-	var served *http.Request
+const (
+	collectInputsFile  = "collect_inputs/inputs.json"
+	collectOutputsFile = "collect_inputs/outputs.json"
+)
 
-	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", nil)
-	req.Header.Set("X-Request-ID", requestID)
-	logging.Handler(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { served = r }),
-		logging.WithLogger(logger)).ServeHTTP(httptest.NewRecorder(), req)
+const (
+	// hostileDepth is the nesting of the deep rows, under the 10,000 levels the JSON decoder allows.
+	hostileDepth = 9000
+	eventsOpen   = `{"events":[{"kind":"`
+	eventsClose  = `}]}`
+)
 
-	return served.Context()
-}
+// A caller with a key that ships in a client can send one request of the largest size the relay accepts, so that
+// request must cost time and memory in proportion to its size, and not more than the old reading cost. The rows send
+// the shapes that make a decoder work harder than its input: nesting around a large string, many spellings of the
+// name of one field, a key repeated a million times, keys that are not ASCII, a huge map, an element with a hundred
+// thousand unknown fields.
+
+const (
+	mebibyte = 1 << 20
+	// hostileMaxEvents lets the row of many small events through the limit of the count of events.
+	hostileMaxEvents = 1 << 20
+)
+
+//go:embed testdata/fixtures
+var collectFixtures embed.FS
 
 type collectEvalDataWant struct {
 	bodyFile          string
@@ -79,6 +102,81 @@ type collectEvalDataCase struct {
 	apiKey string
 	want   collectEvalDataWant
 	named  bool
+}
+
+// cancelingSet is a flag set that cancels the context of its request while it takes its cancelAfter-th event (never
+// when that is 0) and counts the events it was given, so that a test ends a request at a known event without a clock
+// or a second goroutine.
+type cancelingSet struct {
+	service.FlagSet
+
+	cancel      context.CancelFunc
+	cancelAfter int
+	seen        atomic.Int64
+}
+
+// collectInput is a body that was sent to the collector of the version that read events with a generic decoder, the
+// recorded answer of that version is in the outputs file under the same name. A body that is not valid UTF-8 is
+// kept as a Go string literal, because JSON cannot hold its bytes.
+type collectInput struct {
+	Name       string `json:"name"`
+	Body       string `json:"body"`
+	BodyQuoted string `json:"bodyQuoted"`
+}
+
+// recordingSet is a flag set that keeps every event it is given. It is the public flag set of the flag "pub" and
+// tells whether it accepted an event when told is true, a plain flag set otherwise.
+type recordingSet struct {
+	service.FlagSet
+
+	features []*exporter.FeatureEvent
+	tracking []*exporter.TrackingEvent
+	dropped  int
+	told     bool
+}
+
+// toldSet is the public flag set of the rows: it tells what it accepted, as the flag sets of the v2 core do.
+type toldSet struct{ recordingSet }
+
+// plainSet is a flag set that is not the public one and does not tell.
+type plainSet struct {
+	service.FlagSet
+
+	features []*exporter.FeatureEvent
+	tracking []*exporter.TrackingEvent
+	dropped  int
+}
+
+// collectRecorded are the rows of the recorded bodies: the answer of the collector for each, from the outputs file.
+type collectRecorded struct {
+	name       string
+	wantResult string
+	body       []byte
+}
+
+// hostileShape builds a request body of about the given number of bytes in one shape that a caller can send to make
+// a decoder work harder than the size of its body: the body must cost time and memory in proportion to its size.
+type hostileShape struct {
+	build func(size int) []byte
+	name  string
+}
+
+// discardSet is a flag set that takes every event and keeps none.
+type discardSet struct{ service.FlagSet }
+
+// requestContext returns the context of a request that went through the request logger, as the relay proxy installs
+// it: the logger of the context writes to logger and carries the request ID.
+func requestContext(t *testing.T, logger *slog.Logger, requestID string) context.Context {
+	t.Helper()
+
+	var served *http.Request
+
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/", nil)
+	req.Header.Set("X-Request-ID", requestID)
+	logging.Handler(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) { served = r }),
+		logging.WithLogger(logger)).ServeHTTP(httptest.NewRecorder(), req)
+
+	return served.Context()
 }
 
 func runCollectEvalDataTests(t *testing.T, tests []collectEvalDataCase) {
@@ -298,17 +396,6 @@ func assertCollectEvalDataHandlerError(t *testing.T, handlerErr error, errorCode
 	assert.Equal(t, errorMsg, httpErr.Message)
 }
 
-// cancelingSet is a flag set that cancels the context of its request while it takes its cancelAfter-th event (never
-// when that is 0) and counts the events it was given, so that a test ends a request at a known event without a clock
-// or a second goroutine.
-type cancelingSet struct {
-	service.FlagSet
-
-	cancel      context.CancelFunc
-	cancelAfter int
-	seen        atomic.Int64
-}
-
 func (s *cancelingSet) CollectEventData(*exporter.FeatureEvent) {
 	if s.seen.Add(1) == int64(s.cancelAfter) {
 		s.cancel()
@@ -388,17 +475,6 @@ func TestCollectEvalData_Handler_cancellation(t *testing.T) {
 	}
 }
 
-const (
-	wantEvalEvent = "{\"kind\":\"feature\",\"contextKind\":\"user\",\"userKey\":\"94a25909-20d8-40cc-8500-fee99b" +
-		"569345\",\"creationDate\":1680246000,\"key\":\"my-feature-flag\",\"variation\":\"admin-variation\",\"value\":" +
-		"\"string\",\"default\":false,\"version\":\"v1.0.0\",\"source\":\"PROVIDER_CACHE\",\"metadata\":{\"environment" +
-		"\":\"production\",\"sdkVersion\":\"v1.0.0\",\"source\":\"my-source\",\"timestamp\":1680246000}}\n"
-	wantTrackingEvent = "{\"kind\":\"tracking\",\"contextKind\":\"user\",\"userKey\":\"94a25909-20d8-40cc-8500-fee99" +
-		"b569345\",\"creationDate\":1680246020,\"key\":\"my-feature-flag\",\"evaluationContext\":{\"admin\":true,\"name" +
-		"\":\"john doe\",\"targetingKey\":\"94a25909-20d8-40cc-8500-fee99b569345\"},\"trackingEventDetails\":{\"value\"" +
-		":\"string\",\"version\":\"v1.0.0\"}}\n"
-)
-
 func Test_collect_tracking_and_evaluation_events(t *testing.T) {
 	t.Parallel()
 
@@ -471,23 +547,6 @@ func Test_collect_tracking_and_evaluation_events(t *testing.T) {
 	}
 }
 
-//go:embed testdata/fixtures
-var collectFixtures embed.FS
-
-const (
-	collectInputsFile  = "collect_inputs/inputs.json"
-	collectOutputsFile = "collect_inputs/outputs.json"
-)
-
-// collectInput is a body that was sent to the collector of the version that read events with a generic decoder, the
-// recorded answer of that version is in the outputs file under the same name. A body that is not valid UTF-8 is
-// kept as a Go string literal, because JSON cannot hold its bytes.
-type collectInput struct {
-	Name       string `json:"name"`
-	Body       string `json:"body"`
-	BodyQuoted string `json:"bodyQuoted"`
-}
-
 func (c collectInput) bytes(tb testing.TB) []byte {
 	tb.Helper()
 
@@ -499,17 +558,6 @@ func (c collectInput) bytes(tb testing.TB) []byte {
 	require.NoError(tb, err)
 
 	return []byte(body)
-}
-
-// recordingSet is a flag set that keeps every event it is given. It is the public flag set of the flag "pub" and
-// tells whether it accepted an event when told is true, a plain flag set otherwise.
-type recordingSet struct {
-	service.FlagSet
-
-	features []*exporter.FeatureEvent
-	tracking []*exporter.TrackingEvent
-	dropped  int
-	told     bool
 }
 
 func (r *recordingSet) CollectEventData(event *exporter.FeatureEvent) {
@@ -525,9 +573,6 @@ func (r *recordingSet) IsPublic() bool { return r.told }
 func (*recordingSet) HasFlag(key string) bool { return key == publicKey }
 
 func (r *recordingSet) DropNotPublic(count int) { r.dropped += count }
-
-// toldSet is the public flag set of the rows: it tells what it accepted, as the flag sets of the v2 core do.
-type toldSet struct{ recordingSet }
 
 func (r *toldSet) AcceptEventData(event *exporter.FeatureEvent) bool {
 	r.CollectEventData(event)
@@ -644,15 +689,6 @@ func loggedCount(fields map[string]any, name string) int64 {
 	return count
 }
 
-// plainSet is a flag set that is not the public one and does not tell.
-type plainSet struct {
-	service.FlagSet
-
-	features []*exporter.FeatureEvent
-	tracking []*exporter.TrackingEvent
-	dropped  int
-}
-
 func (p *plainSet) CollectEventData(event *exporter.FeatureEvent) {
 	p.features = append(p.features, event)
 }
@@ -743,13 +779,6 @@ func dumpValue(out *strings.Builder, value any) {
 	default:
 		fmt.Fprintf(out, "%T(%v)", typed, typed)
 	}
-}
-
-// collectRecorded are the rows of the recorded bodies: the answer of the collector for each, from the outputs file.
-type collectRecorded struct {
-	name       string
-	wantResult string
-	body       []byte
 }
 
 // recordedCollectRows reads the bodies and the answers recorded from the version that decoded events with a generic
@@ -899,20 +928,6 @@ func TestCollectEvalData_NumberRange(t *testing.T) {
 		})
 	}
 }
-
-// hostileShape builds a request body of about the given number of bytes in one shape that a caller can send to make
-// a decoder work harder than the size of its body: the body must cost time and memory in proportion to its size.
-type hostileShape struct {
-	build func(size int) []byte
-	name  string
-}
-
-const (
-	// hostileDepth is the nesting of the deep rows, under the 10,000 levels the JSON decoder allows.
-	hostileDepth = 9000
-	eventsOpen   = `{"events":[{"kind":"`
-	eventsClose  = `}]}`
-)
 
 // caseVariant is the spelling of name that has the letter at index k in lower case when bit k of number is set, the
 // first letter being the most significant bit: the variants are in the order of their bytes by their number.
@@ -1077,22 +1092,8 @@ func hostileShapes() []hostileShape {
 	}
 }
 
-// A caller with a key that ships in a client can send one request of the largest size the relay accepts, so that
-// request must cost time and memory in proportion to its size, and not more than the old reading cost. The rows send
-// the shapes that make a decoder work harder than its input: nesting around a large string, many spellings of the
-// name of one field, a key repeated a million times, keys that are not ASCII, a huge map, an element with a hundred
-// thousand unknown fields.
+func (discardSet) CollectEventData(*exporter.FeatureEvent) {}
 
-const (
-	mebibyte = 1 << 20
-	// hostileMaxEvents lets the row of many small events through the limit of the count of events.
-	hostileMaxEvents = 1 << 20
-)
-
-// discardSet is a flag set that takes every event and keeps none.
-type discardSet struct{ service.FlagSet }
-
-func (discardSet) CollectEventData(*exporter.FeatureEvent)          {}
 func (discardSet) CollectTrackingEventData(*exporter.TrackingEvent) {}
 
 // collectHostile is one request of the body to the collector. A body that the collector refuses as undecodable (a

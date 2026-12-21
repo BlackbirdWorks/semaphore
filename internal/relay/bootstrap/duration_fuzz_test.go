@@ -12,13 +12,13 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 )
 
-// delaySpelling is the text form the schema promises for a duration (the pattern of the generated schema, without the
-// lookahead that Go regular expressions lack).
-var delaySpelling = regexp.MustCompile(`^\+?((\d+(\.\d*)?|\.\d+)(ns|us|[µμ]s|ms|s|m|h))+$`)
-
 const tagString = "!!str"
 
 const durationSection = "version: 2\n"
+
+// delaySpelling is the text form the schema promises for a duration (the pattern of the generated schema, without the
+// lookahead that Go regular expressions lack).
+var delaySpelling = regexp.MustCompile(`^\+?((\d+(\.\d*)?|\.\d+)(ns|us|[µμ]s|ms|s|m|h))+$`)
 
 // FuzzDurationText holds the readers of a duration of the bootstrap file (a positive Duration, a Delay that may be
 // zero, a Retention that may be zero) and the two shutdown variables to: no panic; a text that is accepted gives a

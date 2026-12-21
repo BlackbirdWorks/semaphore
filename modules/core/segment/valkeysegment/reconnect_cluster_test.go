@@ -27,6 +27,26 @@ const (
 	clusterSlots = 16384
 )
 
+// lazyRefreshMax is the longest sleep before a delayed refresh of the topology of valkey-go for a cluster of fewer
+// than 100 nodes: clusterRefreshAutoMaxDelay in cluster.go of valkey-go v1.0.80 is one second, and DelayDo in
+// singleflight.go sleeps for a random part of it.
+const lazyRefreshMax = time.Second
+
+// shardRig is a cluster of three shards (one stub each, no replicas) whose nodes are in memory: a bubble of synctest
+// can run it. The first shard can be made to open its connections slowly.
+type shardRig struct {
+	stubs     [shardCount]*stubServer
+	client    valkey.Client
+	opt       *valkey.ClientOption
+	once      atomic.Pointer[string]
+	addrs     [shardCount]string
+	names     [shardCount]string
+	dials     [shardCount]atomic.Int64
+	handshake time.Duration
+	refuse    atomic.Int64
+	slow      atomic.Bool
+}
+
 // slotsOfRig is the reply of CLUSTER SLOTS of the shards of the rig, as the array of count entries (the last of them
 // is left for the caller to write).
 func slotsOfRig(count int) string {
@@ -42,21 +62,6 @@ func slotsOfRig(count int) string {
 	}
 
 	return out.String()
-}
-
-// shardRig is a cluster of three shards (one stub each, no replicas) whose nodes are in memory: a bubble of synctest
-// can run it. The first shard can be made to open its connections slowly.
-type shardRig struct {
-	stubs     [shardCount]*stubServer
-	client    valkey.Client
-	opt       *valkey.ClientOption
-	once      atomic.Pointer[string]
-	addrs     [shardCount]string
-	names     [shardCount]string
-	dials     [shardCount]atomic.Int64
-	handshake time.Duration
-	refuse    atomic.Int64
-	slow      atomic.Bool
 }
 
 func newShardRig(tb testing.TB, handshake time.Duration) *shardRig {
@@ -107,11 +112,6 @@ func newShardRig(tb testing.TB, handshake time.Duration) *shardRig {
 
 	return rig
 }
-
-// lazyRefreshMax is the longest sleep before a delayed refresh of the topology of valkey-go for a cluster of fewer
-// than 100 nodes: clusterRefreshAutoMaxDelay in cluster.go of valkey-go v1.0.80 is one second, and DelayDo in
-// singleflight.go sleeps for a random part of it.
-const lazyRefreshMax = time.Second
 
 // close ends the client with no goroutine of valkey-go left in the bubble, which a bubble cannot outlive (the root
 // function returns and a goroutine that sleeps is a deadlock).

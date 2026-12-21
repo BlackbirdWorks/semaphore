@@ -7,9 +7,6 @@ import (
 	"time"
 )
 
-// Shape is the template a flag was generated from.
-type Shape string
-
 // The shapes of the generated flags.
 const (
 	// ShapeStatic serves one variation to everyone (boolean, string, number or object values).
@@ -41,12 +38,8 @@ const (
 	ShapeWindowOut Shape = "experiment-out"
 )
 
-func shapes() []Shape {
-	return []Shape{
-		ShapeStatic, ShapeRule, ShapeRuleOrder, ShapeAll, ShapeSplit, ShapeRuleSplit, ShapeRampBefore,
-		ShapeRampInside, ShapeRampAfter, ShapeStepApplied, ShapeStepPending, ShapeWindowIn, ShapeWindowOut,
-	}
-}
+// Shape is the template a flag was generated from.
+type Shape string
 
 // Window is the experimentation window of a flag.
 type Window struct{ Start, End time.Time }
@@ -71,12 +64,6 @@ type Flag struct {
 	changed bool
 }
 
-// Def returns the definition of the flag in generation gen (First or Reload).
-func (f *Flag) Def(gen int) *Def { return &f.defs[gen-1] }
-
-// Changes reports whether the reload changes the definition of the flag.
-func (f *Flag) Changes() bool { return f.changed }
-
 // Context is an evaluation context of a flag set.
 type Context struct {
 	// Key is the targeting key.
@@ -84,6 +71,19 @@ type Context struct {
 	// Plan and Country are the attributes that the queries of the rules test.
 	Plan, Country string
 }
+
+func shapes() []Shape {
+	return []Shape{
+		ShapeStatic, ShapeRule, ShapeRuleOrder, ShapeAll, ShapeSplit, ShapeRuleSplit, ShapeRampBefore,
+		ShapeRampInside, ShapeRampAfter, ShapeStepApplied, ShapeStepPending, ShapeWindowIn, ShapeWindowOut,
+	}
+}
+
+// Def returns the definition of the flag in generation gen (First or Reload).
+func (f *Flag) Def(gen int) *Def { return &f.defs[gen-1] }
+
+// Changes reports whether the reload changes the definition of the flag.
+func (f *Flag) Changes() bool { return f.changed }
 
 // Attrs returns the attributes of the context without the key.
 func (c *Context) Attrs() map[string]any {
@@ -98,7 +98,8 @@ func (c *Context) attr(name string) string {
 	return c.Country
 }
 
-func plans() []string     { return []string{"free", "pro", "enterprise"} }
+func plans() []string { return []string{"free", "pro", "enterprise"} }
+
 func countries() []string { return []string{"FR", "DE", "US", "JP"} }
 
 // newContexts builds the contexts of a set: every plan and every country appears, so a rule on a value of a context

@@ -23,6 +23,9 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
+// formatCSV is the format of the file that the exporter writes in csv.
+const formatCSV = "csv"
+
 // blobSink is the Put Blob endpoint of the Blob service, in memory: it keeps what was uploaded and can refuse.
 type blobSink struct {
 	blobs  map[string]string
@@ -48,9 +51,6 @@ func (s *blobSink) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Last-Modified", "Fri, 02 Jan 2026 03:04:05 GMT")
 	w.WriteHeader(http.StatusCreated)
 }
-
-// formatCSV is the format of the file that the exporter writes in csv.
-const formatCSV = "csv"
 
 func oneEvent() []exporter.ExportableEvent {
 	return []exporter.ExportableEvent{

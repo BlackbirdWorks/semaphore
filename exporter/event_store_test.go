@@ -26,6 +26,22 @@ const (
 
 const defaultTestCleanQueueDuration = 100 * time.Millisecond
 
+var (
+	errBoom          = errors.New("boom")
+	errAlwaysFailing = errors.New("always failing")
+)
+
+type droppedCounter interface{ DroppedEvents() int64 }
+
+type failingExporter struct{ calls atomic.Int32 }
+
+type queueCleaner interface{ CleanQueue() }
+
+type consumerResult struct {
+	count   int
+	ordered bool
+}
+
 func Test_ConsumerNameInvalid(t *testing.T) {
 	t.Parallel()
 
@@ -931,13 +947,6 @@ func TestEventStore_ProcessPendingBatchesFailedFlushEnforcesLimit(t *testing.T) 
 	requireAccounted(t, store, "c", 2*limit, int64(len(retried)))
 }
 
-var (
-	errBoom          = errors.New("boom")
-	errAlwaysFailing = errors.New("always failing")
-)
-
-type droppedCounter interface{ DroppedEvents() int64 }
-
 // consumeAndKeys consumes everything for the consumer "c" with the given process error, checks the error
 // against wantErr and returns the keys that were exported, in order.
 func consumeAndKeys(
@@ -1180,16 +1189,13 @@ func Test_Manager_FailingExporterIsBounded(t *testing.T) {
 	}
 }
 
-type failingExporter struct{ calls atomic.Int32 }
-
 func (*failingExporter) IsBulk() bool { return true }
+
 func (f *failingExporter) Export(context.Context, []exporter.ExportableEvent) error {
 	f.calls.Add(1)
 
 	return errAlwaysFailing
 }
-
-type queueCleaner interface{ CleanQueue() }
 
 // events are only released once every consumer has processed them, even when one of the
 // consumers has not consumed anything yet (its offset is then the initial offset).
@@ -1276,11 +1282,6 @@ func TestEventStore_ConcurrentProducersAndConsumers(t *testing.T) {
 	}
 
 	assert.Zero(t, store.DroppedEvents())
-}
-
-type consumerResult struct {
-	count   int
-	ordered bool
 }
 
 // produce adds the events of one producer, through each way of adding.

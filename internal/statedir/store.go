@@ -67,6 +67,9 @@ const (
 	DisabledError = "error"
 )
 
+// componentStatedir is the value of the component attribute of the lines of the store.
+const componentStatedir = "statedir"
+
 // Config configures a [Store].
 type Config struct {
 	// FS is the file system; nil is the real one ([NewOSFS]).
@@ -207,9 +210,6 @@ func openRoot(fsys FS, dir string) (Root, error) { //nolint:ireturn // the FS se
 func componentLogger(logger *slog.Logger) *slog.Logger {
 	return logctx.Component(nilguard.LoggerOrDiscard(logger), componentStatedir)
 }
-
-// componentStatedir is the value of the component attribute of the lines of the store.
-const componentStatedir = "statedir"
 
 // openOwned is the one way to open a cache directory, for [New] and for a reopen by the writer. Nothing is created in
 // a directory before it is known to be ours:

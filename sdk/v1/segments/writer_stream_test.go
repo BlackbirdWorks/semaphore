@@ -24,6 +24,17 @@ import (
 // keepMember is a member that no streamed call of these tests names.
 const keepMember = "keep"
 
+const fourBytes = "abcd"
+
+// countingStore is a store that asks for a number of batches at once and counts the most that run together.
+type countingStore struct {
+	*segmentstest.Memory
+
+	running atomic.Int64
+	most    atomic.Int64
+	ask     int
+}
+
 func numbered(from, to int) []string {
 	out := make([]string, 0, to-from)
 
@@ -310,8 +321,6 @@ func TestWriter_AddFrom_inFlight(t *testing.T) {
 	require.NoError(t, <-done)
 	assert.Equal(t, numbered(0, 8), mem.Members(refOf(segPlain)))
 }
-
-const fourBytes = "abcd"
 
 // TestLines: ids one on each line, trimmed, blank lines skipped, a line over the bound ends the input.
 func TestLines(t *testing.T) {
@@ -793,15 +802,6 @@ func TestWriter_streams_failureStopsTheInput(t *testing.T) {
 		CheckStream(instantCtx(t), segPlain, iter.Seq2[string, error](input))
 	require.ErrorIs(t, err, segmentstest.ErrInjected)
 	assert.Less(t, pulled, tail, "the rest of the input was not read")
-}
-
-// countingStore is a store that asks for a number of batches at once and counts the most that run together.
-type countingStore struct {
-	*segmentstest.Memory
-
-	running atomic.Int64
-	most    atomic.Int64
-	ask     int
 }
 
 func (c *countingStore) Concurrency() int { return c.ask }

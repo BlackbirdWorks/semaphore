@@ -12,6 +12,13 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
+// tally collects the counts that the parallel reads find: one slice for each flag, in bucket order.
+type tally struct {
+	counts map[string][]int64
+	width  int
+	mu     sync.Mutex
+}
+
 // Counts implements [store.Store].
 func (s *Store) Counts(
 	ctx context.Context, flagSet string, res store.Granularity, from, until time.Time, keys []string,
@@ -47,13 +54,6 @@ func (s *Store) Counts(
 	}
 
 	return assemble(starts, found.counts, keys), nil
-}
-
-// tally collects the counts that the parallel reads find: one slice for each flag, in bucket order.
-type tally struct {
-	counts map[string][]int64
-	width  int
-	mu     sync.Mutex
 }
 
 func (t *tally) add(flag string, pos int, count int64) {
