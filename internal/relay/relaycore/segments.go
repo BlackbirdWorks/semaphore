@@ -120,8 +120,8 @@ func (c *Core) awaitedSnapshots(served *flagruntime.Runtime, stores []segmentsto
 	for _, conn := range rawAwaited(served) {
 		// a connection whose first dial failed is not waited for: a connection that says startup: wait fails the start
 		// by itself, and the others serve the flag from the relay until the snapshot arrives
-		if i := slices.IndexFunc(stores, func(s segmentstore.ConnectionState) bool { return s.Name == conn }); i >= 0 &&
-			(stores[i].State == "error" || stores[i].State == "closed") {
+		i := slices.IndexFunc(stores, func(s segmentstore.ConnectionState) bool { return s.Name == conn })
+		if i < 0 || stores[i].State == "error" || stores[i].State == "closed" {
 			continue
 		}
 

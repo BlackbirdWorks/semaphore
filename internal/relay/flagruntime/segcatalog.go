@@ -44,7 +44,7 @@ type SetSegments struct {
 	snaps map[string]*segment.MemberSet
 	// snapWhy is, for a snapshot segment that cannot be written into the rules whatever it holds, the reason.
 	snapWhy map[string]string
-	// snapConn is the connection of each snapshot segment of snaps.
+	// snapConn is the connection of each snapshot segment that the definitions serve, held or not yet bound.
 	snapConn map[string]string
 	// View binds the served dynamic definitions of the catalog to the providers of the process, nil when none is
 	// served. It is built with the catalog and carried over with it.
@@ -289,6 +289,12 @@ func (s *SetSegments) captureSnapshots(
 			continue
 		}
 
+		if s.snapConn == nil {
+			s.snapConn = map[string]string{}
+		}
+
+		s.snapConn[name] = def.Connection
+
 		held, served := s.View.SnapshotMembers(name)
 		if !served {
 			continue
@@ -297,7 +303,6 @@ func (s *SetSegments) captureSnapshots(
 		if s.snaps == nil {
 			s.snaps = map[string]*segment.MemberSet{}
 			s.snapWhy = map[string]string{}
-			s.snapConn = map[string]string{}
 			s.members = maps.Clone(s.members)
 
 			if s.members == nil {
@@ -306,7 +311,6 @@ func (s *SetSegments) captureSnapshots(
 		}
 
 		s.snaps[name] = held.Set
-		s.snapConn[name] = def.Connection
 		s.snapMaxID = held.MaxID
 
 		s.hashes[name] = mixUint(s.hashes[name], membersHash(held.Set, limits.IDs))
@@ -493,7 +497,8 @@ func awaitedSnapshots(flag *flagdef.InternalFlag, use *segUse, segments *SetSegm
 	var out []string
 
 	for _, name := range use.names {
-		if segments.snapWhy[name] == snapshotNotLoaded {
+		_, held := segments.snaps[name]
+		if _, known := segments.snapConn[name]; known && (!held || segments.snapWhy[name] == snapshotNotLoaded) {
 			out = append(out, name)
 		}
 	}
@@ -518,6 +523,11 @@ func flagUses(
 
 		switch {
 		case use.lookup || use.unserved || use.unresolved:
+			if use.unserved && !use.lookup && !use.unresolved && !build.public {
+				// the segment has no binding yet (its store is not dialled): the flag waits for the first pull like one
+				// whose segment is bound and not loaded
+				use.awaits = awaitedSnapshots(flags[flag], &use, segments, left)
+			}
 		case build.public:
 			use.refusal = PublicSetRefusal
 		default:
