@@ -45,78 +45,83 @@ func TestSegments_SnapshotSegmentsHoldTheReadiness(t *testing.T) {
 		"off":    {},
 		"public": {inProcess: true, public: true},
 		"down":   {inProcess: true, down: true},
-	}, func(t *testing.T, row awaitRow) {
-		source := segmenttest.NewMemorySource(map[string][]string{"audience": {"alice"}})
-		release := make(chan struct{})
+	}, runAwaitRow)
+}
 
-		source.SetMembersHook(func(string, int) { <-release })
+// runAwaitRow starts a relay with the row and follows its readiness count.
+func runAwaitRow(t *testing.T, row awaitRow) {
+	t.Helper()
 
-		opts := secretOptions(nil)
-		dir := t.TempDir()
-		put := filePut(t, dir)
-		put("segments/s.yaml", []byte("apiVersion: semaphore/v1\nkind: Segments\nsegments:\n"+
-			"  - {name: audience, connection: store, mode: snapshot}\n"))
-		put("flags/a.yaml", []byte(flagName+":\n  variations: {on: 1, off: 0}\n  targeting:\n"+
-			"    - {name: m, query: 'targetingKey in segment(\"audience\")', variation: on}\n  defaultRule: {variation: off}\n"))
+	source := segmenttest.NewMemorySource(map[string][]string{"audience": {"alice"}})
+	release := make(chan struct{})
 
-		keys := "apiKeys: [key-one]\n"
-		if row.public {
-			keys = ""
-		}
+	source.SetMembersHook(func(string, int) { <-release })
 
-		put("flagsets/one.yaml", []byte("name: one\n"+keys+"flags:\n  - {key: flags/a.yaml}\n"+
-			"segments:\n  - {key: segments/s.yaml}\n"))
+	opts := secretOptions(nil)
+	dir := t.TempDir()
+	put := filePut(t, dir)
+	put("segments/s.yaml", []byte("apiVersion: semaphore/v1\nkind: Segments\nsegments:\n"+
+		"  - {name: audience, connection: store, mode: snapshot}\n"))
+	put("flags/a.yaml", []byte(flagName+":\n  variations: {on: 1, off: 0}\n  targeting:\n"+
+		"    - {name: m, query: 'targetingKey in segment(\"audience\")', variation: on}\n  defaultRule: {variation: off}\n"))
 
-		deps, harness := newBubbleDeps(t, opts)
-		deps.SegmentKinds = []segmentstore.Kind{memoryKind{source: source}}
+	keys := "apiKeys: [key-one]\n"
+	if row.public {
+		keys = ""
+	}
 
-		if row.down {
-			deps.SegmentKinds = []segmentstore.Kind{downKind{memoryKind{source: source}}}
-		}
+	put("flagsets/one.yaml", []byte("name: one\n"+keys+"flags:\n  - {key: flags/a.yaml}\n"+
+		"segments:\n  - {key: segments/s.yaml}\n"))
 
-		gate := segmentGate{ticks: make(chan struct{})}
-		deps.SegmentWait = gate.wait
+	deps, harness := newBubbleDeps(t, opts)
+	deps.SegmentKinds = []segmentstore.Kind{memoryKind{source: source}}
 
-		doc := "version: 2\nconnections:\n  " + connName + ": {type: file, path: " + dir + "}\n" +
-			"  store: {type: redis, addresses: [\"127.0.0.1:1\"]}\n" +
-			quietTail("    - {connection: "+connName+", prefix: flagsets/}\n", "")
-		if row.inProcess {
-			doc += "server:\n  inProcessEvaluation: true\n"
-		}
+	if row.down {
+		deps.SegmentKinds = []segmentstore.Kind{downKind{memoryKind{source: source}}}
+	}
 
-		harness.start(t, parse(t, doc, opts), deps)
-		harness.settle(t)
-		harness.awaitGeneration(t, 1)
+	gate := segmentGate{ticks: make(chan struct{})}
+	deps.SegmentWait = gate.wait
 
-		// the first tick of the loop starts the pull, which the hook holds
+	doc := "version: 2\nconnections:\n  " + connName + ": {type: file, path: " + dir + "}\n" +
+		"  store: {type: redis, addresses: [\"127.0.0.1:1\"]}\n" +
+		quietTail("    - {connection: "+connName+", prefix: flagsets/}\n", "")
+	if row.inProcess {
+		doc += "server:\n  inProcessEvaluation: true\n"
+	}
+
+	harness.start(t, parse(t, doc, opts), deps)
+	harness.settle(t)
+	harness.awaitGeneration(t, 1)
+
+	// the first tick of the loop starts the pull, which the hook holds
+	offer(gate)
+	synctest.Wait()
+
+	assert.Equal(t, row.want, harness.core.Status().Segments.AwaitedSnapshots, "while the pull is held back")
+
+	close(release)
+
+	// ticks until the first pull is in and the flag set is built with the members: the loop of the segments takes a
+	// tick when it has no pass to start, and the count falls when the rebuild is served
+	awaited := func() int { return harness.core.Status().Segments.AwaitedSnapshots }
+
+	for tries := 0; awaited() > 0; tries++ {
+		require.Less(t, tries, 1000, "the first pull and the rebuild did not come")
+		synctest.Wait()
 		offer(gate)
-		synctest.Wait()
+	}
 
-		assert.Equal(t, row.want, harness.core.Status().Segments.AwaitedSnapshots, "while the pull is held back")
+	synctest.Wait()
+	assert.Zero(t, awaited(), "after the first pull and the rebuild")
 
-		close(release)
-
-		// ticks until the first pull is in and the flag set is built with the members: the loop of the segments takes a
-		// tick when it has no pass to start, and the count falls when the rebuild is served
-		awaited := func() int { return harness.core.Status().Segments.AwaitedSnapshots }
-
-		for tries := 0; awaited() > 0; tries++ {
-			require.Less(t, tries, 1000, "the first pull and the rebuild did not come")
-			synctest.Wait()
-			offer(gate)
-		}
-
-		synctest.Wait()
-		assert.Zero(t, awaited(), "after the first pull and the rebuild")
-
-		if row.inProcess && !row.public && !row.down {
-			set := harness.core.Holder().Load().FlagSets["one"]
-			inlined, refusal := set.InProcess(flagName)
-			require.Empty(t, refusal)
-			require.NotNil(t, inlined)
-			assert.Contains(t, *inlined.GetRules()[0].Query, "alice")
-		}
-	})
+	if row.inProcess && !row.public && !row.down {
+		set := harness.core.Holder().Load().FlagSets["one"]
+		inlined, refusal := set.InProcess(flagName)
+		require.Empty(t, refusal)
+		require.NotNil(t, inlined)
+		assert.Contains(t, *inlined.GetRules()[0].Query, "alice")
+	}
 }
 
 // offer gives the loop of the segments one tick if it takes one within a moment of fake time.
