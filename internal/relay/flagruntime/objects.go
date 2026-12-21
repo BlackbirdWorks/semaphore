@@ -83,7 +83,10 @@ func (st *stage) parsedFlags(
 ) (*parsedFlags, bool) {
 	parsed, cached := st.lookupFlags(key)
 	if !cached {
-		parsed = parseFlags(ctx, st.b.svc, obj, prev, st.b.opts.MaxSteps)
+		parsed = parseFlags(ctx, st.b.svc, obj, prev, parseConfig{
+			maxSteps:  st.b.opts.MaxSteps,
+			inProcess: !st.b.opts.DisableInProcess,
+		})
 		st.built.flagSet[key] = parsed
 		st.built.Stats.FlagsReused += parsed.reused
 		st.built.Stats.ChecksReused += parsed.checksReused
@@ -133,6 +136,7 @@ func flagNext(name string, obj *Object, prev *objState, parsed *parsedFlags, att
 		hashes:        table.hashes,
 		enc:           table.enc,
 		refs:          table.refs,
+		wide:          table.wide,
 		rejected:      table.rejected,
 		sources:       parsed.sources,
 		unknownFields: parsed.unknownFields,
@@ -160,6 +164,7 @@ func keepFrom(name string, prev *objState) *objState {
 		next.rejected, next.hashes, next.content, next.loaded = prev.rejected, prev.hashes, prev.content, true
 		next.enc = prev.enc
 		next.refs = prev.refs
+		next.wide = prev.wide
 		next.sources = prev.sources
 		next.unknownFields, next.unknownCount = prev.unknownFields, prev.unknownCount
 	}

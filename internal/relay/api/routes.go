@@ -184,6 +184,7 @@ func (s *Server) userKeyAuth() (middleware.ResolvingKeyAuth, error) {
 
 			return ctx, ok
 		},
+		MaxKeyLen: s.keys.MaxKeyLen,
 	})
 	if err != nil {
 		return middleware.ResolvingKeyAuth{}, fmt.Errorf("the authentication of the user keys: %w", err)
@@ -197,6 +198,7 @@ func (s *Server) adminKeyAuth() middleware.KeyAuth {
 		Skipper:        nil,
 		AllowAnonymous: false,
 		Resolve:        nil,
+		MaxKeyLen:      s.keys.MaxKeyLen,
 		Validator: func(ctx context.Context, key string) (context.Context, bool) {
 			return ctx, s.keys.AdminKeyExists(key)
 		},
@@ -442,10 +444,6 @@ func (s *Server) addOpsRoutes(routes *routeSet, userAuth middleware.ResolvingKey
 		routes.Handle("POST "+prefix+"/symbol", http.HandlerFunc(pprof.Symbol))
 	}
 }
-
-// healthPaths are the health and probe endpoints. The main listener serves them always, so that a load balancer or an
-// orchestrator needs no ops listener: they need no API key, they are not traced and their body is not dumped.
-func healthPaths() []string { return []string{"/health", "/livez", "/readyz", "/startupz"} }
 
 // addHealthRoutes registers the health and the probes: the routes that both listeners serve.
 func (s *Server) addHealthRoutes(routes *routeSet) {

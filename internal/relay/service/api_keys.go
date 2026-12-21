@@ -18,6 +18,8 @@ type KeySource interface {
 	KeyExists(apiKey string) bool
 	// AdminKeyExists reports whether the key is an admin key.
 	AdminKeyExists(apiKey string) bool
+	// MaxKeyLen returns the length of the longest configured key, or 0 when none is configured.
+	MaxKeyLen() int
 }
 
 // NewAPIKeysFrom returns the accessor of the API keys of a source.
@@ -36,4 +38,13 @@ func (k APIKeys) KeyExists(apiKey string) bool {
 // AdminKeyExists reports whether the key is an admin key.
 func (k APIKeys) AdminKeyExists(apiKey string) bool {
 	return k.src != nil && k.src.AdminKeyExists(apiKey)
+}
+
+// MaxKeyLen returns the length of the longest configured key, or 0 when none is configured.
+func (k APIKeys) MaxKeyLen() int {
+	if k.src == nil {
+		return 0
+	}
+
+	return k.src.MaxKeyLen()
 }

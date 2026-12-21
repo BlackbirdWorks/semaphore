@@ -78,6 +78,7 @@ func TestAdapter_Resolver(t *testing.T) {
 
 	assert.False(t, adapter.IsDefaultFlagSet())
 	assert.True(t, adapter.AuthenticationEnabled())
+	assert.Equal(t, max(len(tenantKey), len(adminKey)), adapter.MaxKeyLen())
 }
 
 func TestAdapter_FlagSetView(t *testing.T) {

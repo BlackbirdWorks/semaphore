@@ -107,11 +107,14 @@ func (r *Rule) resolve(svc *Service, held *ResolvedQuery) {
 
 	if held != nil && held.raw == raw {
 		r.Resolved = held
+		r.Query = new(held.raw)
 
 		return
 	}
 
-	r.Resolved = svc.resolveQuery(raw, nil)
+	resolved := svc.resolveQuery(raw, nil)
+	r.Resolved = resolved
+	r.Query = new(resolved.raw)
 }
 
 // resolveRules resolves the queries of the rules of the flag, held being the ones that the validation returned (nil

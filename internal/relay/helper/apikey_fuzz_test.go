@@ -52,7 +52,7 @@ func isKeySpec(candidate string) bool {
 func FuzzAPIKey(f *testing.F) {
 	for _, seed := range [][3]string{
 		{"", "", ""}, {"k", "", ""}, {"", bearerK, ""}, {"", "bearer  k ", ""}, {"", "BEARER k", ""}, {"", "Bearer ", ""},
-		{"", "Bearer", ""}, {"", basicAbc, queryQ}, {"", "Bearer \t", queryQ}, {"x", "Bearer y", queryQ},
+		{"", bareBearer, ""}, {"", basicAbc, queryQ}, {"", "Bearer \t", queryQ}, {"x", "Bearer y", queryQ},
 		{"", "plain", ""}, {"", "Bearer a b", ""}, {"", "Bearer\xff", ""}, {"", "Bear", ""}, {"", "", "apiKey=%zz"},
 		{"", "", "apiKey=a&apiKey=b"}, {" ", "", ""}, {"", bearerK, queryQ},
 		{"", "\v", ""}, {"", "\f", queryQ}, {"", "Bearer \v", queryQ}, {"", "a\tb", ""}, {"", "a\x7fb", ""},

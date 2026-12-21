@@ -273,6 +273,7 @@ func keyAuthHandler(viaHuma, skip bool, gotKey *string) http.Handler {
 			return context.WithValue(ctx, key{}, k), k == good || k == plainKey || k == uuidKey()
 		},
 		Skipper:        func() bool { return skip },
+		MaxKeyLen:      nil,
 		AllowAnonymous: false,
 	})
 
@@ -394,7 +395,8 @@ func TestKeyAuth_Anonymous(t *testing.T) {
 
 					return context.WithValue(ctx, key{}, k), k == good || (k == "" && tt.anonymousOK)
 				},
-				Skipper: nil,
+				Skipper:   nil,
+				MaxKeyLen: nil,
 			})
 
 			var (
@@ -616,6 +618,7 @@ func TestResolvingKeyAuth_HumaKeyOnlyValidated(t *testing.T) {
 					},
 					Validator:      nil,
 					Skipper:        nil,
+					MaxKeyLen:      nil,
 					AllowAnonymous: tt.anonymous,
 				})
 				require.NoError(t, err)
@@ -707,7 +710,7 @@ func TestKeyAuth_AllowsAnonymous(t *testing.T) {
 
 			auth := middleware.NewKeyAuth(middleware.KeyAuthConfig{
 				Resolve:   nil,
-				Validator: nil, Skipper: nil, AllowAnonymous: tt.anonymous,
+				Validator: nil, Skipper: nil, MaxKeyLen: nil, AllowAnonymous: tt.anonymous,
 			})
 
 			assert.Equal(t, tt.anonymous, auth.AllowsAnonymous())
@@ -766,7 +769,8 @@ func TestKeyAuth_Resolved(t *testing.T) {
 
 					return nil, false
 				},
-				Skipper: func() bool { return tt.skip },
+				Skipper:   func() bool { return tt.skip },
+				MaxKeyLen: nil,
 			}
 			resolving, err := middleware.NewResolvingKeyAuth(cfg)
 			require.NoError(t, err)
@@ -843,7 +847,7 @@ func TestNewResolvingKeyAuth_NoResolver(t *testing.T) {
 			}
 
 			_, err := middleware.NewResolvingKeyAuth(middleware.KeyAuthConfig{
-				Resolve: resolve, Validator: nil, Skipper: nil, AllowAnonymous: false,
+				Resolve: resolve, Validator: nil, Skipper: nil, MaxKeyLen: nil, AllowAnonymous: false,
 			})
 
 			require.ErrorIs(t, err, tt.want)
@@ -921,6 +925,7 @@ func TestKeyAuth_HumaEntries(t *testing.T) {
 						return context.WithValue(ctx, key{}, k), k == plainKey
 					},
 					Skipper:        func() bool { return tt.skip },
+					MaxKeyLen:      nil,
 					AllowAnonymous: false,
 				})
 				require.NoError(t, err)
@@ -961,6 +966,109 @@ func TestKeyAuth_HumaEntries(t *testing.T) {
 
 				if tt.wantStatus == http.StatusOK && !tt.skip {
 					assert.Equal(t, ent.wantSameContext, seen.before == seen.after)
+				}
+			})
+		}
+	}
+}
+
+func TestKeyAuth_MaxKeyLen(t *testing.T) {
+	t.Parallel()
+
+	overWithCtrl := strings.Repeat("x", len(good)) + "\x01"
+	overSpaces := strings.Repeat(" ", len(good)+1)
+
+	tests := []struct {
+		headers    map[string]string
+		name       string
+		wantBody   string
+		wantSeen   []string
+		maxLen     int
+		wantStatus int
+	}{
+		{
+			name:       "x-api-key at limit accepted",
+			headers:    map[string]string{headerUpper: good},
+			maxLen:     len(good),
+			wantStatus: http.StatusOK,
+			wantSeen:   []string{good},
+		},
+		{
+			name:       "bearer at limit accepted",
+			headers:    map[string]string{protocol.HeaderAuthorization: bearerGood()},
+			maxLen:     len(good),
+			wantStatus: http.StatusOK,
+			wantSeen:   []string{good},
+		},
+		{
+			name: "over-limit x-api-key bypasses IsKey scan",
+			headers: map[string]string{
+				headerUpper:                  overWithCtrl,
+				protocol.HeaderAuthorization: bearerGood(),
+			},
+			maxLen:     len(good),
+			wantStatus: http.StatusUnauthorized,
+			wantBody:   messageUnauthorized + "\n",
+			wantSeen:   []string{overWithCtrl},
+		},
+		{
+			name:       "over-limit bearer bypasses IsKey scan",
+			headers:    map[string]string{protocol.HeaderAuthorization: bearerOf(overSpaces)},
+			maxLen:     len(good),
+			wantStatus: http.StatusUnauthorized,
+			wantBody:   `{"message":"authenticating the API key: code=401, message=invalid key"}` + "\n",
+			wantSeen:   []string{overSpaces},
+		},
+		{
+			name: "zero maxLen falls back to IsKey",
+			headers: map[string]string{
+				headerUpper:                  overWithCtrl,
+				protocol.HeaderAuthorization: bearerGood(),
+			},
+			maxLen:     0,
+			wantStatus: http.StatusOK,
+			wantSeen:   []string{good},
+		},
+	}
+
+	for _, entry := range []string{fixtures.KindHTTP, humaName} {
+		for _, tt := range tests {
+			t.Run(entry+"/"+tt.name, func(t *testing.T) {
+				t.Parallel()
+
+				var seen []string
+
+				auth := middleware.NewKeyAuth(middleware.KeyAuthConfig{
+					Resolve: nil,
+					Validator: func(ctx context.Context, k string) (context.Context, bool) {
+						seen = append(seen, k)
+
+						return ctx, k == good
+					},
+					Skipper:        nil,
+					MaxKeyLen:      func() int { return tt.maxLen },
+					AllowAnonymous: false,
+				})
+
+				var handler http.Handler
+				if entry == humaName {
+					handler = humaHandler(okDocument, auth.Huma())
+				} else {
+					handler = auth.HTTP()(newOK())
+				}
+
+				req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, doc, nil)
+				for k, v := range tt.headers {
+					req.Header.Set(k, v)
+				}
+
+				rec := serve(handler, req)
+
+				assert.Equal(t, tt.wantStatus, rec.Code)
+				assert.Equal(t, tt.wantSeen, seen)
+
+				if tt.wantBody != "" {
+					assert.Equal(t, tt.wantBody, rec.Body.String())
 				}
 			})
 		}

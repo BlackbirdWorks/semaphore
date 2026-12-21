@@ -42,18 +42,48 @@ const flagSetLogKey = "flagset"
 // resolvedFlagSetNameKey is the key of the name of the flag set that the stream authentication resolved.
 const resolvedFlagSetNameKey contextKey = iota
 
+const (
+	// minKeyByte is the first printable ASCII byte (space); bytes below it are control characters.
+	minKeyByte = 0x20
+	// delKeyByte is ASCII DEL, the other control character a key may not hold.
+	delKeyByte = 0x7F
+	// asciiLowerBit folds an ASCII upper-case letter to lower case.
+	asciiLowerBit = 0x20
+)
+
 // KeySource tells where [ParseAPIKey] found the key of a request.
 type KeySource uint8
 
 // contextKey is the type of the keys of the values the authentication of a stream keeps in the context of a request.
 type contextKey int
 
+// HasBearerPrefix reports whether value starts with the Bearer scheme and its single space (case-insensitive for ASCII
+// letters, RFC 9110) followed by at least one byte.
+func HasBearerPrefix(value string) bool {
+	prefix := protocol.BearerPrefix
+	if len(value) <= len(prefix) {
+		return false
+	}
+
+	for i := range len(prefix) {
+		got, want := value[i], prefix[i]
+		if got == want {
+			continue
+		}
+
+		if want == ' ' || (got|asciiLowerBit) != (want|asciiLowerBit) {
+			return false
+		}
+	}
+
+	return true
+}
+
 // BearerToken returns the token of an Authorization value with the Bearer scheme (the scheme is case-insensitive,
 // RFC 9110) and whether the value is one. The token is what follows the scheme and its one space, as it is: blanks in
 // front of it make another key, which the authentication refused before and still does. An empty token is not one.
 func BearerToken(value string) (string, bool) {
-	if len(value) <= len(protocol.BearerPrefix) ||
-		!strings.EqualFold(value[:len(protocol.BearerPrefix)], protocol.BearerPrefix) {
+	if !HasBearerPrefix(value) {
 		return "", false
 	}
 
@@ -67,17 +97,18 @@ func BearerToken(value string) (string, bool) {
 // takes the tab, vertical tab and form feed with it, or 0x7F). Letters of any script are fine. A candidate that
 // fails is no key: the caller is keyless, as for a missing header, and the value is never logged.
 func IsKey(candidate string) bool {
-	if strings.Trim(candidate, " \t") == "" {
-		return false
-	}
+	var nonSpace byte
 
 	for i := range len(candidate) {
-		if c := candidate[i]; c < 0x20 || c == 0x7F {
+		c := candidate[i]
+		if c < minKeyByte || c == delKeyByte {
 			return false
 		}
+
+		nonSpace |= c ^ ' '
 	}
 
-	return true
+	return nonSpace != 0
 }
 
 // bareKey reports whether an Authorization value is a key sent without a scheme: it has no whitespace inside (a

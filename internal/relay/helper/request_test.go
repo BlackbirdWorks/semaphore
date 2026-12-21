@@ -22,6 +22,7 @@ import (
 const (
 	// basicAbc is the Authorization value of a proxy that adds its own credential.
 	basicAbc    = "Basic abc"
+	bareBearer  = "Bearer"
 	nameNothing = "nothing"
 	headerKey   = "header-key"
 )
@@ -256,7 +257,7 @@ func TestParseAPIKey(t *testing.T) {
 		{name: "proxy Basic in front of a bearer token", authorization: []string{basicAbc, "Bearer " + plain},
 			wantKey: plain, wantSource: helper.KeyFromBearer},
 		{name: "proxy Basic alone is no key", authorization: []string{basicAbc}, wantSource: helper.KeyNone},
-		{name: "the bare word Bearer is no key", authorization: []string{"Bearer"}, wantSource: helper.KeyNone},
+		{name: "the bare word Bearer is no key", authorization: []string{bareBearer}, wantSource: helper.KeyNone},
 		{name: "blank bearer token is no key", authorization: []string{"Bearer   "}, wantSource: helper.KeyNone},
 		{name: "plain string key without a scheme", authorization: []string{plain},
 			wantKey: plain, wantSource: helper.KeyFromBare},
@@ -288,6 +289,62 @@ func TestParseAPIKey(t *testing.T) {
 
 			assert.Equal(t, tt.wantKey, key)
 			assert.Equal(t, tt.wantSource, source)
+		})
+	}
+}
+
+func TestHasBearerPrefix(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name  string
+		value string
+		want  bool
+	}{
+		{name: "empty"},
+		{name: "scheme only without space", value: bareBearer},
+		{name: "scheme and space without token", value: "Bearer "},
+		{name: "canonical prefix", value: "Bearer x", want: true},
+		{name: "mixed case prefix", value: "bEaReR x", want: true},
+		{name: "lower case prefix", value: "bearer token", want: true},
+		{name: "wrong scheme", value: "Basic abc"},
+		{name: "wrong separator", value: "Bearer\tx"},
+		{name: "nul separator", value: "Bearer\x00x"},
+		{name: "non-letter byte does not fold to letter", value: "\x02eader x"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, helper.HasBearerPrefix(tt.value))
+		})
+	}
+}
+
+func TestIsKey(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		candidate string
+		want      bool
+	}{
+		{name: "empty"},
+		{name: "spaces only", candidate: "   "},
+		{name: "tab only", candidate: "\t"},
+		{name: "control byte below space", candidate: "abc\x1fdef"},
+		{name: "del byte", candidate: "abc\x7fdef"},
+		{name: "simple key", candidate: "abc", want: true},
+		{name: "key with surrounding spaces", candidate: " abc ", want: true},
+		{name: "key with non-ASCII letter", candidate: "k\u00e9", want: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			assert.Equal(t, tt.want, helper.IsKey(tt.candidate))
 		})
 	}
 }

@@ -52,8 +52,9 @@ type timedFlag struct {
 	// as it is served at the date (a step may set its version, metadata or tracking of events, which that route does not
 	// show).
 	stored *flagdef.InternalFlag
-	// form is what the configuration route serves for the flag (see [reevaluated]).
-	form inProcessForm
+	// set and key resolve the in-process form lazily when InProcessForm is called (see [reevaluated]).
+	set *FlagSet
+	key string
 }
 
 // datedKeys is the sorted keys of the flags of the set that depend on the date, computed once: a flag set is immutable.
@@ -212,11 +213,11 @@ func (e *Engine) datedDiff(set *FlagSet, from, now time.Time) (notifier.DiffCach
 			}
 		}
 
-		stored, form := set.storedRefused(key), set.inProcessFormOf(key)
+		stored := set.storedRefused(key)
 
 		diff.Updated[key] = notifier.DiffUpdated{
-			Before: timedFlag{Flag: before, at: from, stored: stored, form: form},
-			After:  timedFlag{Flag: after, at: now, stored: stored, form: form},
+			Before: timedFlag{Flag: before, at: from, stored: stored, set: set, key: key},
+			After:  timedFlag{Flag: after, at: now, stored: stored, set: set, key: key},
 		}
 	}
 
@@ -307,7 +308,7 @@ func (e *Engine) servedBefore(diff *notifier.DiffCache, old *FlagSet, from time.
 		}
 
 		update.Before = timedFlag{
-			Flag: served, at: from, stored: old.storedRefused(key), form: old.inProcessFormOf(key),
+			Flag: served, at: from, stored: old.storedRefused(key), set: old, key: key,
 		}
 		diff.Updated[key] = update
 	}
@@ -320,7 +321,12 @@ func (t timedFlag) InProcessForm() (*flagdef.InternalFlag, bool) {
 		return nil, false
 	}
 
-	return t.form.served(t.stored), true
+	form := t.set.inProcessFormOf(t.key)
+	if !form.active() {
+		return nil, false
+	}
+
+	return form.served(t.stored), true
 }
 
 // Internal returns the flag itself, so that a notifier reads it.
@@ -343,7 +349,7 @@ func (t timedFlag) MarshalJSON() ([]byte, error) {
 // storedRefused returns the flag as the set stores it when the configuration route refuses it (see
 // [FlagSet.inProcessRefusal]), nil when it does not.
 func (f *FlagSet) storedRefused(key string) *flagdef.InternalFlag {
-	if !f.inProcessFormOf(key).active() {
+	if !f.hasInProcessForm(key) {
 		return nil
 	}
 

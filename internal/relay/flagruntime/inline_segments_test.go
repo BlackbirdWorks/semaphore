@@ -2,15 +2,21 @@ package flagruntime_test
 
 import (
 	"fmt"
+	"log/slog"
 	"strings"
+	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
+	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 )
 
 const (
@@ -316,4 +322,299 @@ func TestFlagSet_InProcess_FlagSetByteBound(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Concurrent callers asking for InProcess, ConfigTag and ConfigBody on a lazily inlined FlagSet all agree.
+func TestFlagSet_InProcess_LazyConcurrent(t *testing.T) {
+	t.Parallel()
+
+	set := inlineRuntime(t, `alice, bob, "007"`, &flagruntime.BuilderOptions{
+		Inline: &flagruntime.InlineLimits{IDs: 3, Bytes: 20},
+	})
+	eval := flagruntime.NewEvaluator(newService(t), nil)
+
+	wantTag, ok := eval.ConfigTag(set, []string{memberFlag})
+	require.True(t, ok)
+
+	// Run on a fresh FlagSet so every goroutine races into ensureInlined together.
+	fresh := inlineRuntime(t, `alice, bob, "007"`, &flagruntime.BuilderOptions{
+		Inline: &flagruntime.InlineLimits{IDs: 3, Bytes: 20},
+	})
+
+	var wg sync.WaitGroup
+
+	for range 8 {
+		wg.Go(func() {
+			inlined, refusal := fresh.InProcess(memberFlag)
+			assert.NotNil(t, inlined)
+			assert.Empty(t, refusal)
+
+			if inlined != nil {
+				assert.Equal(t, wantMembers, *inlined.GetRules()[0].Query)
+			}
+
+			tag, tagOK := eval.ConfigTag(fresh, []string{memberFlag})
+			assert.True(t, tagOK)
+			assert.Equal(t, wantTag, tag)
+
+			body, count, bodyOK := eval.ConfigBody(fresh, []string{memberFlag})
+			assert.True(t, bodyOK)
+			assert.Equal(t, 1, count)
+			assert.Contains(t, string(body), `\"alice\",\"bob\"`)
+		})
+	}
+
+	wg.Wait()
+}
+
+// WithInProcessEvaluation(false) suppresses the in-process refusal warning log on reload.
+func TestEngine_WithInProcessEvaluation_SkipsRefusalLog(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name      string
+		inProcess bool
+		wantWarn  int
+	}{
+		{name: "enabled logs refusal warning", inProcess: true, wantWarn: 1},
+		{name: "disabled skips refusal warning", inProcess: false, wantWarn: 0},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			handler := newRecordingHandler()
+			rig := newRigLogger(t, slog.New(handler), flagruntime.Hooks{},
+				flagruntime.WithInProcessEvaluation(tt.inProcess))
+			rig.start()
+
+			rig.feed(content(1, objs{
+				"f1":      obj(flagruntime.KindFlags, []byte(inlineFlagsYAML)),
+				segObject: segObj(inlineSegments(`alice, bob`)),
+				setsName: setsObj(t, flagspec.FlagSet{
+					Name: "a", Sources: src("f1"), SegmentSources: []string{segObject}, APIKeys: []string{keyA},
+				}),
+			}))
+
+			handler.mu.Lock()
+			lines := append([]string(nil), *handler.records...)
+			handler.mu.Unlock()
+
+			warns := 0
+
+			for _, line := range lines {
+				if strings.Contains(line, "served disabled to in-process providers") {
+					warns++
+				}
+			}
+
+			assert.Equal(t, tt.wantWarn, warns)
+		})
+	}
+}
+
+// DisableInProcess skips wide-number refusal scans, snapshot capture, and lazy segment inlining while preserving
+// segment catalogs and remote evaluation.
+func TestBuilder_DisableInProcess(t *testing.T) {
+	t.Parallel()
+
+	const wideAndStaticYAML = `
+wide-num:
+  variations: {on: 3000000000, off: 7}
+  defaultRule: {name: default, variation: on}
+member-flag:
+  variations: {on: true, off: false}
+  targeting:
+    - {name: members, query: 'targetingKey in segment("small")', variation: on}
+  defaultRule: {name: default, variation: off}
+`
+
+	const wideAndStaticJSON = `{
+  "wide-num": {
+    "variations": {"on": 3000000000, "off": 7},
+    "defaultRule": {"name": "default", "variation": "on"}
+  },
+  "member-flag": {
+    "variations": {"on": true, "off": false},
+    "targeting": [{"name": "members", "query": "targetingKey in segment(\"small\")", "variation": "on"}],
+    "defaultRule": {"name": "default", "variation": "off"}
+  }
+}`
+
+	tests := []struct {
+		name             string
+		format           string
+		data             string
+		disableInProcess bool
+		wantWide         bool
+		wantInlined      bool
+	}{
+		{
+			name:             "yaml enabled scans wide and inlines",
+			format:           flagspec.FormatYAML,
+			data:             wideAndStaticYAML,
+			disableInProcess: false,
+			wantWide:         true,
+			wantInlined:      true,
+		},
+		{
+			name:             "yaml disabled skips wide and inlining",
+			format:           flagspec.FormatYAML,
+			data:             wideAndStaticYAML,
+			disableInProcess: true,
+		},
+		{
+			name:             "json disabled skips wide and inlining",
+			format:           flagspec.FormatJSON,
+			data:             wideAndStaticJSON,
+			disableInProcess: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			flagObj := obj(flagruntime.KindFlags, []byte(tt.data))
+			flagObj.Format = tt.format
+
+			svc := newService(t)
+			builder := flagruntime.NewBuilder(svc, flagruntime.BuilderOptions{
+				DisableInProcess: tt.disableInProcess,
+			})
+			run := buildAndCommit(t, builder, content(1, objs{
+				"f1":      flagObj,
+				segObject: segObj(inlineSegments(`alice, bob`)),
+				setsName: setsObj(t, flagspec.FlagSet{
+					Name: "a", Sources: src("f1"), SegmentSources: []string{segObject}, APIKeys: []string{keyA},
+				}),
+			})).Runtime
+			set := run.FlagSets["a"]
+
+			wideRefusal := set.WideNumberRefusal("wide-num")
+			assert.Equal(t, tt.wantWide, wideRefusal != "", "wide refusal: %q", wideRefusal)
+
+			inlined, refusal := set.InProcess(memberFlag)
+			assert.Equal(t, tt.wantInlined, inlined != nil, "inlined refusal: %q", refusal)
+			assert.Empty(t, refusal)
+			assert.Empty(t, set.AwaitedSnapshots())
+
+			assert.NotNil(t, set.SegmentCatalogFor(memberFlag))
+
+			eval := flagruntime.NewEvaluator(svc, nil)
+			got, err := eval.BoolVariationDetails(
+				t.Context(), set, memberFlag, ffcontext.NewEvaluationContext(memberAlice), false,
+			)
+			require.NoError(t, err)
+			assert.True(t, got.Value)
+		})
+	}
+}
+
+// WithInProcessEvaluation(false) skips snapshot capture and SnapshotChanged rebuilds while remote evaluation continues
+// to read live snapshot members from the view.
+func TestEngine_WithInProcessEvaluation_SkipsSnapshotAndWideWork(t *testing.T) {
+	t.Parallel()
+
+	source := segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: {memberAlice}})
+	harness := newRig(t, flagruntime.Hooks{},
+		flagruntime.WithInProcessEvaluation(false),
+		flagruntime.WithSegmentStores(segmentruntime.StoreTable{
+			connAudiences: {Kind: kindRedis, Capabilities: bothStore()},
+		}),
+		flagruntime.WithSegments(&segmentruntime.Env{Binder: &memBinder{source: source}}),
+	)
+	harness.start()
+
+	const wideAndSnapYAML = `
+wide-num:
+  variations: {on: 3000000000, off: 7}
+  defaultRule: {name: default, variation: on}
+audience-flag:
+  variations: {on: "v", off: "off"}
+  targeting:
+    - {name: audience, query: 'targetingKey in segment("audience")', variation: on}
+  defaultRule: {name: default, variation: off}
+`
+
+	doc := func(gen uint64) *flagruntime.Content {
+		return content(gen, objs{
+			"f1":      obj(flagruntime.KindFlags, []byte(wideAndSnapYAML)),
+			segObject: segObj(snapshotDoc),
+			setsName: setsObj(t, flagspec.FlagSet{
+				Name: "a", Sources: src("f1"), SegmentSources: []string{segObject}, APIKeys: []string{keyA},
+			}),
+		})
+	}
+
+	harness.feed(doc(1))
+	_ = harness.nextChange()
+
+	first := harness.holder.Load()
+	set := first.FlagSets["a"]
+	require.NotNil(t, set)
+	assert.Empty(t, set.WideNumberRefusal("wide-num"))
+	assert.Empty(t, set.AwaitedSnapshots())
+
+	inlined, refusal := set.InProcess(snapshotFlag)
+	assert.Nil(t, inlined)
+	assert.Empty(t, refusal)
+
+	source.Set(audienceSegmentName, []string{memberAlice, bobKey})
+	refresh(t, set, 1)
+
+	eval := flagruntime.NewEvaluator(newService(t), nil)
+	got, err := eval.StringVariationDetails(
+		t.Context(), set, snapshotFlag, ffcontext.NewEvaluationContext(bobKey), "default",
+	)
+	require.NoError(t, err)
+	assert.Equal(t, "v", got.Value)
+
+	harness.eng.SnapshotChanged()
+	harness.feed(doc(2))
+
+	after := harness.holder.Load()
+	assert.Equal(t, uint64(2), after.Generation)
+	assert.Equal(t, first.Snapshot+1, after.Snapshot, "only generation 2 swapped, no SnapshotChanged rebuild")
+	assert.Same(t, set, after.FlagSets["a"])
+	assert.Empty(t, harness.eng.Changes())
+}
+
+// An mtime-only redate (same content checksum, newer Modified timestamp) keeps lazy inlining intact.
+func TestBuilder_Redate_PreservesLazyInlining(t *testing.T) {
+	t.Parallel()
+
+	builder := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{
+		Inline: &flagruntime.InlineLimits{IDs: 3, Bytes: 20},
+	})
+
+	flag1 := obj(flagruntime.KindFlags, []byte(inlineFlagsYAML))
+	flag1.Modified = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+
+	gen1 := buildAndCommit(t, builder, content(1, objs{
+		"f1":      flag1,
+		segObject: segObj(inlineSegments(`alice, bob, "007"`)),
+		setsName: setsObj(t, flagspec.FlagSet{
+			Name: "a", Sources: src("f1"), SegmentSources: []string{segObject}, APIKeys: []string{keyA},
+		}),
+	})).Runtime.FlagSets["a"]
+
+	flag2 := obj(flagruntime.KindFlags, []byte(inlineFlagsYAML))
+	flag2.Modified = time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC)
+
+	gen2 := buildAndCommit(t, builder, content(2, objs{
+		"f1":      flag2,
+		segObject: segObj(inlineSegments(`alice, bob, "007"`)),
+		setsName: setsObj(t, flagspec.FlagSet{
+			Name: "a", Sources: src("f1"), SegmentSources: []string{segObject}, APIKeys: []string{keyA},
+		}),
+	})).Runtime.FlagSets["a"]
+
+	require.NotSame(t, gen1, gen2)
+
+	inlined, refusal := gen2.InProcess(memberFlag)
+	require.NotNil(t, inlined, refusal)
+	assert.Empty(t, refusal)
+	assert.Equal(t, wantMembers, *inlined.GetRules()[0].Query)
 }

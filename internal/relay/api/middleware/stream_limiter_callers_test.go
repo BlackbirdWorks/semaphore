@@ -29,6 +29,7 @@ type keySource struct{ authentication bool }
 func (k keySource) AuthenticationEnabled() bool { return k.authentication }
 func (keySource) KeyExists(string) bool         { return true }
 func (keySource) AdminKeyExists(string) bool    { return false }
+func (keySource) MaxKeyLen() int                { return 0 }
 
 // One caller that holds its share does not take the streams of the others, and its refusal says so: another body than
 // the refusal of the cap, and another reason in the stats.

@@ -322,19 +322,8 @@ func (f *FlagSet) mixConfigFlag(sum uint64, memo *changeMemo, key string) uint64
 		sum = mixString(mixString(sum, configRefusedForm), use.wide)
 	}
 
-	if use.inlined != nil {
-		// the body shows the flag with the members of its segments in its rules: it follows them (the signature of the
-		// flag holds their hashes)
-		sum = mixUint(mixString(sum, configInlinedForm), f.flagSigs[key])
-	} else if len(use.names) > 0 {
-		// the body shows such a flag in its refused form (see [flagdef.InternalFlag.RefusedInProcess]), not the
-		// plain one that the hash above stands for: a tag made before the refusal existed must not match
-		// the kind of the segments picks the reason text of that form: a change of kind changes the body
-		sum = mixUint(mixString(sum, configRefusedForm), uint64(use.kind))
-
-		if use.refusal != use.kind.Refusal() {
-			sum = mixString(sum, use.refusal) // a segment above a bound: the reason says which and by how much
-		}
+	if len(use.names) > 0 {
+		sum = f.mixSegmentConfig(sum, key, &use)
 	}
 
 	for _, name := range use.names {
@@ -346,4 +335,36 @@ func (f *FlagSet) mixConfigFlag(sum uint64, memo *changeMemo, key string) uint64
 	}
 
 	return mixUint(sum, uint64(len(use.names)))
+}
+
+// mixSegmentConfig mixes the in-process form (inlined or refused) of a flag that uses segments into the config tag.
+func (f *FlagSet) mixSegmentConfig(sum uint64, key string, use *segUse) uint64 {
+	var (
+		inlined *flagdef.InternalFlag
+		refusal string
+	)
+
+	if use.staticRefusal != "" {
+		refusal = use.staticRefusal
+	} else {
+		out := f.inlineOutcomeOf(key)
+		inlined, refusal = out.inlined, out.refusal
+	}
+
+	if inlined != nil {
+		// the body shows the flag with the members of its segments in its rules: it follows them (the signature of the
+		// flag holds their hashes)
+		return mixUint(mixString(sum, configInlinedForm), f.flagSigs[key])
+	}
+
+	// the body shows such a flag in its refused form (see [flagdef.InternalFlag.RefusedInProcess]), not the
+	// plain one that the hash above stands for: a tag made before the refusal existed must not match
+	// the kind of the segments picks the reason text of that form: a change of kind changes the body
+	sum = mixUint(mixString(sum, configRefusedForm), uint64(use.kind))
+
+	if refusal != use.kind.Refusal() {
+		sum = mixString(sum, refusal) // a segment above a bound: the reason says which and by how much
+	}
+
+	return sum
 }

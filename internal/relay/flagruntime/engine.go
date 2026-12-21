@@ -144,6 +144,7 @@ type Engine struct {
 	bootstrapped  atomic.Bool
 	roundContent  bool
 	roundHadBoot  bool
+	inProcess     bool
 	inline        InlineLimits
 }
 
@@ -234,6 +235,13 @@ func WithInlineLimits(limits InlineLimits) Option {
 	return func(e *Engine) { e.inline = limits }
 }
 
+// WithInProcessEvaluation sets whether the engine performs in-process-only work (wide-number refusal scans, snapshot
+// member capture and rebuilds, lazy segment inlining, and reload refusal logging). It defaults to true; an HTTP-only
+// relay passes false to skip all in-process-only work.
+func WithInProcessEvaluation(enabled bool) Option {
+	return func(e *Engine) { e.inProcess = enabled }
+}
+
 // NewEngine returns an engine that stores into holder. svc validates the flags and owns the compiled-query
 // caches; the caller owns it. A nil logger discards.
 func NewEngine(logger *slog.Logger, svc *flagdef.Service, holder *Holder, opts ...Option) *Engine {
@@ -249,6 +257,7 @@ func NewEngine(logger *slog.Logger, svc *flagdef.Service, holder *Holder, opts .
 		announced: map[string]struct{}{},
 		changeBuf: DefaultChangeBuffer,
 		cur:       holder.Load(),
+		inProcess: true,
 	}
 
 	for _, opt := range opts {
@@ -260,7 +269,7 @@ func NewEngine(logger *slog.Logger, svc *flagdef.Service, holder *Holder, opts .
 	eng.sched = &schedule{wake: make(chan struct{}, 1)}
 	eng.builder = NewBuilder(svc, BuilderOptions{
 		OnParse: eng.hooks.OnParse, WithdrawnCap: eng.withdrawnCap, SegmentStores: eng.stores, Segments: eng.segEnv,
-		Inline: &eng.inline,
+		Inline: &eng.inline, DisableInProcess: !eng.inProcess,
 	})
 	eng.snapshot = eng.cur.Snapshot
 
@@ -930,16 +939,18 @@ func (e *Engine) enqueue(ctx context.Context, built *Built, next *Runtime) (int,
 
 	var stats reloadStats
 
+	countRefused := e.inProcess && e.logger.Enabled(ctx, slog.LevelWarn)
+
 	for idx := range built.Rebuilt {
 		_ = panicguard.Call(ctx, "queue the flag set change", func() {
-			queuedEvents += e.enqueueRebuilt(next, &built.Rebuilt[idx], &stats)
+			queuedEvents += e.enqueueRebuilt(next, &built.Rebuilt[idx], &stats, countRefused)
 		})
 	}
 
 	return queuedEvents, stats
 }
 
-func (e *Engine) enqueueRebuilt(next *Runtime, item *Rebuilt, stats *reloadStats) int {
+func (e *Engine) enqueueRebuilt(next *Runtime, item *Rebuilt, stats *reloadStats, countRefused bool) int {
 	change := Change{
 		FlagSet: item.Name, Diff: diffFlagSets(item.Old, item.New), Removed: item.New.State == StateWithdrawn,
 		Generation: next.Generation, Snapshot: next.Snapshot,
@@ -948,7 +959,7 @@ func (e *Engine) enqueueRebuilt(next *Runtime, item *Rebuilt, stats *reloadStats
 		},
 	}
 
-	stats.tally(item, &change.Diff)
+	stats.tally(item, &change.Diff, countRefused)
 
 	_, known := e.announced[item.Name]
 	queued := e.queue.byName[item.Name]

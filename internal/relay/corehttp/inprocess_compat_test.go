@@ -215,7 +215,9 @@ func TestE2E_FlagConfigurationInProcessRefusalOFREP(t *testing.T) {
 	t.Parallel()
 
 	logs := &lockedBuffer{}
-	rig := newV2With(t, &v2Options{connections: deadConnection(t), cold: true, logger: newTestLogger(logs)})
+	rig := newV2With(t, &v2Options{
+		connections: deadConnection(t), cold: true, logger: newTestLogger(logs),
+	})
 	rig.flags[compatFlagsObject] = []byte(compatFlagsYAML)
 	rig.segments = map[string][]byte{compatSegObject: []byte(compatSegmentsYAML)}
 	rig.sets = []flagspec.FlagSet{{

@@ -125,6 +125,29 @@ func (r *Runtime) Route(key string) (*FlagSet, Route) {
 	return nil, RouteUnknown
 }
 
+// MaxKeyLen returns the length of the longest configured API key (flag set or admin), or 0 when no key is configured.
+// Callers use it to refuse over-long candidate keys before scanning or hashing them.
+func (r *Runtime) MaxKeyLen() int {
+	if r == nil {
+		return 0
+	}
+
+	if r.keys != nil {
+		return r.keys.index.MaxLen()
+	}
+
+	maxLen := 0
+	for key := range r.ByKey {
+		maxLen = max(maxLen, len(key))
+	}
+
+	for key := range r.AdminKeys {
+		maxLen = max(maxLen, len(key))
+	}
+
+	return maxLen
+}
+
 // indexKeys builds the key index from ByKey and AdminKeys: call it once both are final.
 func (r *Runtime) indexKeys() {
 	keys := make([]string, 0, len(r.ByKey)+len(r.AdminKeys))
