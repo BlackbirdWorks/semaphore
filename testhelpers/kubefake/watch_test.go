@@ -2,7 +2,7 @@ package kubefake_test
 
 import (
 	"bufio"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"io"
 	"net/http"
@@ -71,7 +71,7 @@ func (s *stream) next(t *testing.T) (event, bool) {
 
 	var got event
 
-	require.NoError(t, jsonv2.Unmarshal([]byte(strings.TrimSpace(line)), &got, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal([]byte(strings.TrimSpace(line)), &got, jsonkit.Lenient()))
 
 	return got, true
 }

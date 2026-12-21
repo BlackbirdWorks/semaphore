@@ -375,6 +375,7 @@ func runRetrieveCase(t *testing.T, setup func(*testhelpers.S3PrefixMock), conf c
 		r.SetLister(nil)
 	}
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = r.Shutdown(t.Context()) })
 
 	for i := range steps {

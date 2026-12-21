@@ -716,6 +716,7 @@ func testProcessDoesNotLeakRuleConstants(t *testing.T) {
 			require.NoError(t, err)
 			require.NotNil(t, ne)
 			tt.mutate(t, ne.Vals["rule_operand"])
+			//nolint:errcheck // test inspects evaluation result or debug trace directly
 			got, _ := eval.Process(tt.probe)
 			assert.Equal(t, tt.want, got, "rule constant was mutated through the debug error")
 		})
@@ -949,6 +950,7 @@ func testProcessVersionFastPath(t *testing.T) {
 			require.NoError(t, err)
 
 			items := map[string]any{"v": fixtures.VersionOneTwoThree}
+			//nolint:errcheck // test inspects evaluation result or debug trace directly
 			wantRet, wantErr, _ := visitorProcess(parseTree(t, tt.rule), items)
 			assert.Equal(t, tt.want, wantRet, "visitor")
 
@@ -991,6 +993,7 @@ func testProcessDebugErrIsOfTheCall(t *testing.T) {
 			require.NoError(t, err)
 
 			for round := range 3 {
+				//nolint:errcheck // test inspects evaluation result or debug trace directly
 				_, first, _ := eval.ProcessDebug(bad)
 				require.NotNil(t, first, "round %d: want a debug error", round)
 
@@ -1058,6 +1061,7 @@ func testProcessConcurrentStaleList(t *testing.T) {
 
 			wg.Wait()
 
+			//nolint:errcheck // test inspects evaluation result or debug trace directly
 			_, debug, _ := eval.ProcessDebug(tt.items)
 			assert.Equal(t, errString(wantDebug), debugString(debug), "debug err")
 		})
@@ -1128,6 +1132,7 @@ func FuzzNewEvaluator(f *testing.F) {
 		}
 
 		for _, ctx := range contexts {
+			//nolint:errcheck // test inspects evaluation result or debug trace directly
 			_, debug, _ := evaluator.ProcessDebug(ctx)
 			if debug != nil {
 				_ = debug.Error()
@@ -1276,6 +1281,7 @@ func TestIntegerLiteralBoundsBothImplementations(t *testing.T) {
 			require.NoError(t, err)
 
 			compiled, compiledErr := ev.Process(items)
+			//nolint:errcheck // test inspects evaluation result or debug trace directly
 			visited, visitedErr, _ := visitorProcess(parseTree(t, tt.rule), items)
 
 			if tt.wantErr {

@@ -111,6 +111,7 @@ func (l *propLag) of(partition, sort string) (time.Duration, bool) {
 	l.count[key]++
 
 	sum := fnv.New64a()
+	//nolint:errcheck // best-effort write in test handler or fake
 	_, _ = fmt.Fprintf(sum, "%d|%s|%d", l.seed, key, l.count[key])
 
 	return time.Duration(sum.Sum64()%uint64(l.bound/time.Second)) * time.Second, true
@@ -261,7 +262,9 @@ func (w *propWorld) aggParts(region string) map[string]map[int]aggItem {
 	out := map[string]map[int]aggItem{}
 
 	for _, held := range w.table.Items(region) {
+		//nolint:errcheck // optional type assertion in test fake or helper
 		pk, _ := held[dynamoschema.AttrPK].(*types.AttributeValueMemberS)
+		//nolint:errcheck // optional type assertion in test fake or helper
 		sortKey, _ := held[dynamoschema.AttrSK].(*types.AttributeValueMemberS)
 
 		if pk == nil || sortKey == nil || pk.Value != partition {
@@ -280,6 +283,7 @@ func (w *propWorld) aggParts(region string) map[string]map[int]aggItem {
 		}
 
 		if n, isNum := held[dynamoschema.AttrParts].(*types.AttributeValueMemberN); isNum {
+			//nolint:errcheck // test fake parses controlled numeric fixture
 			one.parts, _ = strconv.Atoi(n.Value)
 		}
 
@@ -335,6 +339,7 @@ func (w *propWorld) stored(region string) map[string]int64 {
 					continue
 				}
 
+				//nolint:errcheck // test fake parses controlled numeric fixture
 				n, _ := strconv.ParseInt(number.Value, 10, 64)
 				out[flag] = max(out[flag], n)
 			}

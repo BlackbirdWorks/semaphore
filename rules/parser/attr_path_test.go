@@ -18,6 +18,7 @@ func nestedItem(depth int) map[string]any {
 		item = map[string]any{"a": item}
 	}
 
+	//nolint:errcheck // optional type assertion; zero value fails assertion
 	m, _ := item.(map[string]any)
 
 	return m

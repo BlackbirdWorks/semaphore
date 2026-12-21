@@ -181,6 +181,7 @@ func Test_EvaluationFinishingWhileTheClientCloses(t *testing.T) {
 			// 1. a first evaluation, to learn how many calls build an event, and to have something to flush.
 			calls.Store(0)
 
+			//nolint:errcheck // test checks fallback value, details, or emitted events
 			_, _ = client.BoolVariation(fixtures.FlagKeyTest, newCtx(0, nil, nil), false)
 			perEvaluation := calls.Load()
 			require.Positive(t, perEvaluation)
@@ -191,6 +192,7 @@ func Test_EvaluationFinishingWhileTheClientCloses(t *testing.T) {
 			go func() {
 				defer close(lateDone)
 
+				//nolint:errcheck // test checks fallback value, details, or emitted events
 				_, _ = client.BoolVariation(fixtures.FlagKeyTest, newCtx(perEvaluation, reached, gate), false)
 			}()
 
@@ -296,6 +298,7 @@ func startEvaluators(
 
 				report := counting.Load()
 
+				//nolint:errcheck // test checks fallback value, details, or emitted events
 				_, _ = client.BoolVariation(
 					fixtures.FlagKeyTest,
 					ffcontext.NewEvaluationContext(fixtures.ContextKindUser),
@@ -389,6 +392,7 @@ func Test_EvaluationContextEnrichment_ConcurrentEvaluations(t *testing.T) {
 			for range 8 {
 				wg.Go(func() {
 					for range 100 {
+						//nolint:errcheck // test checks fallback value, details, or emitted events
 						_, _ = client.BoolVariation(fixtures.FlagKeyTest, shared, false)
 						_ = client.AllFlagsState(shared)
 					}
@@ -642,6 +646,7 @@ func evaluateConcurrently(client *semaphore.Client, evals int, maxG *atomic.Int6
 	for range 4 {
 		wg.Go(func() {
 			for range evals / 4 {
+				//nolint:errcheck // test checks fallback value, details, or emitted events
 				_, _ = client.BoolVariation(
 					fixtures.FlagKeyTest,
 					ffcontext.NewEvaluationContext(fixtures.ContextKindUser),
@@ -950,6 +955,7 @@ func TestJSONVariation_EventValueIsNotTheValueOfTheCaller(t *testing.T) {
 		{
 			name: "object",
 			evaluate: func(client *semaphore.Client) any {
+				//nolint:errcheck // test checks fallback value, details, or emitted events
 				v, _ := client.JSONVariation("object-flag", user, nil)
 
 				return v
@@ -968,6 +974,7 @@ func TestJSONVariation_EventValueIsNotTheValueOfTheCaller(t *testing.T) {
 		{
 			name: "array",
 			evaluate: func(client *semaphore.Client) any {
+				//nolint:errcheck // test checks fallback value, details, or emitted events
 				v, _ := client.JSONArrayVariation("array-flag", user, nil)
 
 				return v

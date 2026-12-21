@@ -36,6 +36,7 @@ func TestDocker_contract(t *testing.T) {
 			srv := segmenttest.StartServer(t, image)
 			client := redis.NewUniversalClient(srv.RedisOptions())
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = client.Close() })
 
 			segmentstest.RunContract(t, func(t *testing.T) (store.Store, segmentstest.ExpireFunc) {
@@ -71,6 +72,7 @@ func TestDocker_writerSuites(t *testing.T) {
 			srv := segmenttest.StartServer(t, image)
 			client := redis.NewUniversalClient(srv.RedisOptions())
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = client.Close() })
 
 			segmenttest.RunNoChange(t, func(t *testing.T) store.Store {

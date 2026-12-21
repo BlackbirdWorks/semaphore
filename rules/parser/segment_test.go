@@ -507,7 +507,9 @@ func FuzzSegmentRule(f *testing.F) {
 				states[i] = state
 			}
 
+			//nolint:errcheck // test inspects evaluation result or debug trace directly
 			first, _ := evaluator.ProcessSegments(map[string]any{}, states)
+			//nolint:errcheck // test inspects evaluation result or debug trace directly
 			second, _ := evaluator.ProcessSegments(map[string]any{}, states)
 
 			require.Equal(t, first, second, "evaluation is not stable")

@@ -32,6 +32,7 @@ func TestFetch(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/echo":
+			//nolint:errcheck // best-effort write in test handler or fake
 			_, _ = w.Write([]byte(r.Method + " " + r.Header.Get("X-Token") + " " + readAll(r.Body)))
 		default:
 			w.WriteHeader(http.StatusNotFound)
@@ -104,6 +105,7 @@ func TestFetch(t *testing.T) {
 func readAll(r io.Reader) string {
 	var sb strings.Builder
 
+	//nolint:errcheck // best-effort body read/copy in test fake
 	_, _ = io.Copy(&sb, r)
 
 	return sb.String()

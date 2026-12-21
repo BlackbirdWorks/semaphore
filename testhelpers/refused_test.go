@@ -23,6 +23,7 @@ func TestRefusedAddrRefuses(t *testing.T) {
 			for range 200 {
 				conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", addr)
 				if conn != nil {
+					//nolint:errcheck // best-effort cleanup in test teardown
 					_ = conn.Close()
 				}
 

@@ -193,6 +193,7 @@ func relayOf(t *testing.T, client *box, clk *manualClock) (*valkeysegment.Provid
 		ctx, cancel := context.WithTimeout(context.Background(), relayTimeout)
 		defer cancel()
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = res.Shutdown(ctx)
 	})
 
@@ -220,6 +221,7 @@ func newEnv(t *testing.T) *env {
 	require.NoError(t, err)
 
 	clk := &manualClock{}
+	//idioms:allow wallclock: seeds manual clock near real container wall time
 	clk.nanos.Store(time.Now().UnixNano()) // only a starting point: the clock then moves by the test alone
 	prov, relay := relayOf(t, client, clk)
 

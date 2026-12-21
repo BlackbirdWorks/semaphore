@@ -86,6 +86,7 @@ type fakeTable struct {
 }
 
 func strOf(attr types.AttributeValue) string {
+	//nolint:errcheck // optional type assertion in test fake or helper
 	got, _ := attr.(*types.AttributeValueMemberS)
 	if got == nil {
 		return ""
@@ -95,6 +96,7 @@ func strOf(attr types.AttributeValue) string {
 }
 
 func str(item item, name string) string {
+	//nolint:errcheck // optional type assertion in test fake or helper
 	got, _ := item[name].(*types.AttributeValueMemberS)
 	if got == nil {
 		return ""

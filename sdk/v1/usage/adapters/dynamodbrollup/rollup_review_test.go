@@ -211,6 +211,7 @@ func TestRoller_RollUp_ForcedFoldExtendsTheExpiryOfAnUnchangedShard(t *testing.T
 
 	expiry := func() int64 {
 		for _, held := range w.table.Items(rollRegn) {
+			//nolint:errcheck // optional type assertion in test fake or helper
 			sortKey, _ := held[dynamoschema.AttrSK].(*types.AttributeValueMemberS)
 			if sortKey == nil {
 				continue
@@ -218,6 +219,7 @@ func TestRoller_RollUp_ForcedFoldExtendsTheExpiryOfAnUnchangedShard(t *testing.T
 
 			shard, _, isShard := dynamoschema.ParseAggShardSK(sortKey.Value)
 			if isShard && shard == dynamoschema.Shard(rollFlag) {
+				//nolint:errcheck // optional type assertion in test fake or helper
 				exp, _ := held[dynamoschema.AttrExp].(*types.AttributeValueMemberN)
 				n, convErr := strconv.ParseInt(exp.Value, 10, 64)
 				require.NoError(t, convErr)
