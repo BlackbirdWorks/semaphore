@@ -501,6 +501,7 @@ func TestRefreshVersions_Order(t *testing.T) {
 				ctx, cancel := context.WithCancel(context.Background())
 				vers := &recordingVersioner{cancel: cancel, limit: step.limit}
 
+				//nolint:errcheck // test checks state or concurrency; return error not under test
 				_ = res.RefreshVersions(ctx, vers)
 
 				cancel()
@@ -651,6 +652,7 @@ func TestRefreshVersions_ADeletedVersion(t *testing.T) {
 			src.Fail(segmenttest.OpVersion, tt.fail)
 
 			for range tt.passes {
+				//nolint:errcheck // test checks state or concurrency; return error not under test
 				_ = res.RefreshVersions(ctx, src)
 
 				assert.Equal(t, segment.Member, ask(t, res))

@@ -128,6 +128,7 @@ func TestCounters_StoreCalls(t *testing.T) {
 			res := newResolver(t, store, &resolver.Options{Observer: counters})
 
 			for _, lookups := range tt.lookups {
+				//nolint:errcheck // test checks state or concurrency; return error not under test
 				_ = res.Contains(context.Background(), lookups)
 			}
 

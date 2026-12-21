@@ -61,6 +61,7 @@ func newHoldRig(t *testing.T, maxEntries int, missing valkeysegment.MissingKey, 
 		ctx, cancel := context.WithTimeout(context.Background(), shutdownBound)
 		defer cancel()
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = res.Shutdown(ctx)
 	})
 

@@ -108,6 +108,7 @@ func TestE2E_TheEndpointMovesToThePromotedReplica(t *testing.T) {
 	proxy.SetTarget(replicaAddr)
 	proxy.Cut()
 
+	//idioms:allow wallclock: measures real wall-clock elapsed duration
 	begun := time.Now()
 
 	var answered int

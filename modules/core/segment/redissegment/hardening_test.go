@@ -73,6 +73,7 @@ func denying(names ...string) *fakeStore { return denyingWith("", names...) }
 // "ERR NOPERM ...", which go-redis reads as NOPERM too.
 func denyingWith(prefix string, names ...string) *fakeStore {
 	return &fakeStore{reply: func(args []any) *fakeReply {
+		//nolint:errcheck // optional type assertion in test fake or helper
 		name, _ := args[0].(string)
 
 		if slices.Contains(names, name) {
@@ -88,6 +89,7 @@ func denyingWith(prefix string, names ...string) *fakeStore {
 // wrongTyping is a store whose key holds a value of another type: the commands named answer WRONGTYPE.
 func wrongTyping(names ...string) *fakeStore {
 	return &fakeStore{reply: func(args []any) *fakeReply {
+		//nolint:errcheck // optional type assertion in test fake or helper
 		name, _ := args[0].(string)
 
 		if slices.Contains(names, name) {
@@ -618,6 +620,7 @@ func TestAStateLeftInTheSliceNeverSurvivesAFailure(t *testing.T) {
 				{Segment: tt.seg, ID: tt.id, State: segment.NotMember},
 			}
 
+			//nolint:errcheck // test checks state or concurrency; return error not under test
 			_ = prov.Contains(context.Background(), lookups)
 
 			assert.Equal(t, []segment.State{segment.Unknown, segment.Unknown}, states(lookups))
@@ -715,6 +718,7 @@ func TestHealth(t *testing.T) {
 func denyingKey(prefix string) *fakeStore {
 	return &fakeStore{reply: func(args []any) *fakeReply {
 		for _, arg := range args[1:] {
+			//nolint:errcheck // optional type assertion in test fake or helper
 			if key, _ := arg.(string); strings.HasPrefix(key, prefix) {
 				return &fakeReply{err: serverError{msg: "NOPERM no permissions to access the key"}}
 			}
@@ -942,6 +946,7 @@ func TestInitChecksTheShapeOfTheReplies(t *testing.T) {
 				Script:     true,
 			},
 			reply: func(args []any) *fakeReply {
+				//nolint:errcheck // optional type assertion in test fake or helper
 				if name, _ := args[0].(string); strings.HasPrefix(name, "eval") {
 					return &fakeReply{value: "OK"}
 				}
@@ -1084,6 +1089,7 @@ func TestAParseErrorOfTheScriptRetryTrustsNothing(t *testing.T) {
 		},
 		reply: func(args []any) *fakeReply {
 			// the store has the script for the first set only
+			//nolint:errcheck // optional type assertion in test fake or helper
 			if name, _ := args[0].(string); name == cmdEvalSHA && args[3] == keyChurned {
 				return &fakeReply{err: serverError{msg: "NOSCRIPT No matching script"}}
 			}

@@ -57,6 +57,7 @@ func (b *brokenSource) Version(ctx context.Context, name string) (string, error)
 		var total int
 
 		for _, seg := range []string{"alpha", "beta", "empty", "ghost"} {
+			//nolint:errcheck // test checks state or concurrency; return error not under test
 			token, _ := b.inner.Version(ctx, seg)
 			total += len(token)
 

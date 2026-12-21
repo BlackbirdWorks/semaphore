@@ -75,6 +75,7 @@ func TestResolver_SlowStore_IsATimeoutWhicheverTimerFires(t *testing.T) {
 					})
 					require.NoError(t, err)
 
+					//nolint:errcheck // best-effort cleanup in test teardown
 					t.Cleanup(func() { _ = res.Shutdown(context.Background()) })
 
 					srv.Hang()

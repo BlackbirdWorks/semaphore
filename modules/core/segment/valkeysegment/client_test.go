@@ -425,6 +425,7 @@ func TestDialDefaultsAtomicByReplicaReads(t *testing.T) {
 
 			prov, err := valkeysegment.Dial(opt, opts)
 			require.NoError(t, err)
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = prov.Shutdown(context.Background()) })
 
 			lookups := []segment.Lookup{lk(segBeta, idAlice)}
@@ -1194,6 +1195,7 @@ func TestACancelledCallLeavesTheHealth(t *testing.T) {
 				srv.Fail()
 			}
 
+			//nolint:errcheck // test checks state or concurrency; return error not under test
 			_ = prov.Contains(context.Background(), []segment.Lookup{lk(segBeta, idAlice)})
 
 			ctx, cancel := context.WithCancel(context.Background())

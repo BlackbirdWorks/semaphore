@@ -36,6 +36,7 @@ func BenchmarkResolverHit(b *testing.B) {
 	b.ReportAllocs()
 
 	for b.Loop() {
+		//nolint:errcheck // benchmark measures steady-state call
 		_ = res.Contains(ctx, lookups)
 	}
 }
@@ -60,6 +61,7 @@ func BenchmarkResolverMiss(b *testing.B) {
 			b.ReportAllocs()
 
 			for b.Loop() {
+				//nolint:errcheck // benchmark measures steady-state call
 				_ = res.Contains(ctx, lookups)
 			}
 		})
@@ -80,6 +82,7 @@ func BenchmarkResolverHitParallel(b *testing.B) {
 			b.RunParallel(func(pb *testing.PB) {
 				lookups := benchLookups(8)
 				for pb.Next() {
+					//nolint:errcheck // benchmark measures steady-state call
 					_ = res.Contains(ctx, lookups)
 				}
 			})
@@ -98,11 +101,13 @@ func BenchmarkResolverBreakerOpen(b *testing.B) {
 	ctx := context.Background()
 	lookups := benchLookups(1)
 
+	//nolint:errcheck // benchmark measures steady-state call
 	_ = res.Contains(ctx, lookups) // opens the breaker
 
 	b.ReportAllocs()
 
 	for b.Loop() {
+		//nolint:errcheck // benchmark measures steady-state call
 		_ = res.Contains(ctx, lookups)
 	}
 }

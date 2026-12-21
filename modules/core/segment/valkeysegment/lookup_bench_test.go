@@ -57,6 +57,7 @@ func BenchmarkEvaluationLookups(b *testing.B) {
 				ctx, cancel := context.WithTimeout(context.Background(), shutdownBound)
 				defer cancel()
 
+				//nolint:errcheck // benchmark measures steady-state call
 				_ = res.Shutdown(ctx)
 			})
 
@@ -104,6 +105,7 @@ func BenchmarkEvaluationOneLookup(b *testing.B) {
 				ctx, cancel := context.WithTimeout(context.Background(), shutdownBound)
 				defer cancel()
 
+				//nolint:errcheck // benchmark measures steady-state call
 				_ = res.Shutdown(ctx)
 			})
 

@@ -103,6 +103,7 @@ func newMidReadStub(tb testing.TB) *midReadStub {
 
 		mu.Lock()
 		for _, conn := range conns {
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = conn.Close()
 		}
 		mu.Unlock()
@@ -115,6 +116,7 @@ func newMidReadStub(tb testing.TB) *midReadStub {
 
 func (s *midReadStub) serve(conn net.Conn) {
 	// a connection that the client dropped ends here, so the stub holds no descriptor for it
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = conn.Close() }()
 
 	reader := bufio.NewReader(conn)
@@ -155,26 +157,35 @@ func (s *midReadStub) exists(conn net.Conn, reader *bufio.Reader, key string) {
 
 	switch id[strings.LastIndexByte(id, ':')+1:] {
 	case "n":
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = io.WriteString(conn, reply)
 	case "c":
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = io.WriteString(conn, reply[:1])
 
 		s.halves[0].Add(1)
 
 		s.cancel(id)
 
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = io.WriteString(conn, reply[1:])
 	default:
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = io.WriteString(conn, reply[:1])
 
 		s.halves[1].Add(1)
 
 		// the client reacts to its deadline: the connection ends (the read fails) or the next command arrives on it
 		// (a client that reused a connection with a reply half read); only a stuck client reaches the bound
+		//idioms:allow wallclock: socket deadline uses Go runtime poller clock
+		//nolint:errcheck // best-effort socket deadline update
 		_ = conn.SetReadDeadline(time.Now().Add(reactionBound))
+		//nolint:errcheck // test checks connection state after peek/read
 		_, _ = reader.Peek(1)
+		//nolint:errcheck // best-effort socket deadline update
 		_ = conn.SetReadDeadline(time.Time{})
 
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = io.WriteString(conn, reply[1:])
 	}
 }

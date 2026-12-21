@@ -150,6 +150,7 @@ func TestProvider_Contains_CallerDeadlineBeforeItsContext(t *testing.T) {
 		MissingKey: redissegment.MissingUnknown, Segments: twoSegments(), Timeout: time.Minute,
 	})
 
+	//idioms:allow wallclock: matches Go runtime clock used by ctx.Deadline
 	ctx := pastDeadline{Context: context.Background(), at: time.Now().Add(-time.Second)}
 	err := prov.Contains(ctx, []segment.Lookup{lk(segBeta, idAlice)})
 
@@ -167,6 +168,7 @@ func TestProvider_Version_ShutdownDuringTheCall(t *testing.T) {
 
 	store := &fakeStore{values: map[string]string{}}
 	store.exec = func(ctx context.Context) error {
+		//nolint:errcheck // best-effort cleanup in test teardown
 		go func() { _ = prov.Shutdown(ctx) }()
 
 		for !prov.Status().Closed {

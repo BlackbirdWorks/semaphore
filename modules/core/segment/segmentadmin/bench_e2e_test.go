@@ -28,6 +28,7 @@ func TestImportLarge(t *testing.T) {
 	ctx := t.Context()
 	target := e2eTarget(segSwap, redissegment.LayoutSet)
 
+	//idioms:allow wallclock: measures real wall-clock elapsed duration
 	begin := time.Now()
 	_, err := segmentadmin.Import(ctx, back.store, target, newReader(t, &idSource{prefix: prefixOld, n: benchIDs}),
 		&segmentadmin.ImportOptions{})
@@ -52,6 +53,7 @@ func TestImportLarge(t *testing.T) {
 			default:
 			}
 
+			//idioms:allow wallclock: measures real wall-clock elapsed duration
 			start := time.Now()
 
 			pingErr := back.store.Ping(ctx)
@@ -67,6 +69,7 @@ func TestImportLarge(t *testing.T) {
 		}
 	})
 
+	//idioms:allow wallclock: measures real wall-clock elapsed duration
 	begin = time.Now()
 	rep, err := segmentadmin.Import(ctx, back.store, target, newReader(t, &idSource{prefix: prefixNew, n: benchIDs}),
 		&segmentadmin.ImportOptions{})

@@ -689,6 +689,7 @@ func stressRound(rng *rand.Rand, res *resolver.Resolver, store *fakeStore, worke
 
 	defer cancel()
 
+	//nolint:errcheck // test checks state or concurrency; return error not under test
 	_ = res.Contains(ctx, lookups)
 
 	var wrong []string

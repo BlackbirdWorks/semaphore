@@ -216,6 +216,7 @@ func (f *fakeStore) cached(sha any) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
+	//nolint:errcheck // optional type assertion in test fake or helper
 	name, _ := sha.(string)
 
 	return f.scripts[name]
@@ -227,6 +228,7 @@ func (f *fakeStore) cache(name string, args []any) {
 		return
 	}
 
+	//nolint:errcheck // optional type assertion in test fake or helper
 	if text, _ := args[1].(string); text == redissegment.Script {
 		f.mu.Lock()
 		defer f.mu.Unlock()
@@ -241,6 +243,7 @@ func (f *fakeStore) cache(name string, args []any) {
 
 // evalAnswer plays Script: the existence of the key, then the answer for each id.
 func (f *fakeStore) evalAnswer(args []any) any {
+	//nolint:errcheck // optional type assertion in test fake or helper
 	key, _ := args[3].(string)
 	out := []any{int64(0)}
 
@@ -249,6 +252,7 @@ func (f *fakeStore) evalAnswer(args []any) any {
 	}
 
 	for _, id := range args[4:] {
+		//nolint:errcheck // optional type assertion in test fake or helper
 		s, _ := id.(string)
 		if f.sets[key][s] {
 			out = append(out, int64(1))
@@ -261,6 +265,7 @@ func (f *fakeStore) evalAnswer(args []any) any {
 }
 
 func (f *fakeStore) answer(args []any) any {
+	//nolint:errcheck // optional type assertion in test fake or helper
 	name, _ := args[0].(string)
 	if len(args) < 2 {
 		return "PONG"
@@ -274,6 +279,7 @@ func (f *fakeStore) answer(args []any) any {
 		return f.evalAnswer(args)
 	}
 
+	//nolint:errcheck // optional type assertion in test fake or helper
 	key, _ := args[1].(string)
 
 	switch strings.ToLower(name) {
@@ -286,6 +292,7 @@ func (f *fakeStore) answer(args []any) any {
 		out := make([]any, 0, len(args)-2)
 
 		for _, id := range args[2:] {
+			//nolint:errcheck // optional type assertion in test fake or helper
 			s, _ := id.(string)
 			if set[s] {
 				out = append(out, int64(1))
@@ -311,6 +318,7 @@ func (f *fakeStore) answer(args []any) any {
 // play sets the reply of one command: the scripted one, a refusal, or what the data say.
 func (f *fakeStore) play(cmd *redis.Cmd) {
 	args := cmd.Args()
+	//nolint:errcheck // optional type assertion in test fake or helper
 	name, _ := args[0].(string)
 
 	scripted := (*fakeReply)(nil)
@@ -324,6 +332,7 @@ func (f *fakeStore) play(cmd *redis.Cmd) {
 	case scripted == nil && strings.HasPrefix(name, "evalsha") && !f.cached(args[1]):
 		cmd.SetErr(serverError{msg: "NOSCRIPT No matching script. Please use EVAL."})
 	case scripted == nil && strings.EqualFold(name, "get"):
+		//nolint:errcheck // optional type assertion in test fake or helper
 		key, _ := args[1].(string)
 
 		f.mu.Lock()
@@ -356,6 +365,7 @@ func (f *fakeStore) sscan(key string, args []any) any {
 		page = len(members) + 1 // one page with every member
 	}
 
+	//nolint:errcheck // test fake parses controlled numeric arg
 	start, _ := strconv.Atoi(fmt.Sprint(args[2]))
 	end := min(start+page, len(members))
 	next := "0"

@@ -450,7 +450,8 @@ func TestTheGoroutinesOfAnEarlierRunAreNotCountedByALaterOne(t *testing.T) {
 	const laterRuns = 300
 
 	for range laterRuns {
-		runtime.GC() // frees the values of the earlier run, so that their addresses are given out again
+		//nolint:revive // frees values of the earlier run so their addresses can be reused
+		runtime.GC()
 
 		report := segmenttest.Check(func(data segmenttest.Data) (segmenttest.Fixture, error) {
 			return segmenttest.Fixture{

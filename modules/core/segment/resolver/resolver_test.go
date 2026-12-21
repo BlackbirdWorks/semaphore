@@ -630,6 +630,7 @@ func TestShutdownWaitsForTheCallsInFlightUntilItsContextEnds(t *testing.T) {
 
 	var wg sync.WaitGroup
 
+	//nolint:errcheck // test checks state or concurrency; return error not under test
 	wg.Go(func() { _ = res.Contains(context.Background(), []segment.Lookup{lk(segBeta, idAlice)}) })
 
 	<-store.entered
@@ -818,6 +819,7 @@ func TestResolverConforms(t *testing.T) {
 					Close: func() {
 						store.Release()
 
+						//nolint:errcheck // best-effort cleanup in test teardown
 						_ = res.Shutdown(context.Background())
 					},
 				}, nil

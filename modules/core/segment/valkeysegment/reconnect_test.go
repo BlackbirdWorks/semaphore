@@ -158,6 +158,7 @@ func TestProvider_Contains_AConnectionCutUnderTrafficComesBackUnderATightTimeout
 				ask := func() (segment.State, time.Duration) {
 					lookups := []segment.Lookup{lk(segBeta, idAlice)}
 					started := time.Now()
+					//nolint:errcheck // test checks state or concurrency; return error not under test
 					_ = prov.Contains(t.Context(), lookups)
 
 					return lookups[0].State, time.Since(started)
@@ -246,12 +247,14 @@ func TestProvider_Shutdown_EndsTheReconnectInFlight(t *testing.T) {
 
 				rig.srv.Fail()
 
+				//nolint:errcheck // test checks state or concurrency; return error not under test
 				_ = prov.Contains(t.Context(), lookups)
 
 				rig.srv.Heal()
 				rig.slow.Store(true)
 
 				for range 3 { // two failures in a row start the reconnect, which waits for a dial that takes an hour
+					//nolint:errcheck // test checks state or concurrency; return error not under test
 					_ = prov.Contains(t.Context(), lookups)
 				}
 
@@ -282,11 +285,13 @@ func TestProvider_Contains_ACallerThatLeavesDuringAReconnectEndsAsCancelled(t *t
 
 		rig.srv.Fail()
 
+		//nolint:errcheck // test checks state or concurrency; return error not under test
 		_ = prov.Contains(t.Context(), lookups)
 
 		rig.srv.Heal()
 		rig.slow.Store(true)
 
+		//nolint:errcheck // test checks state or concurrency; return error not under test
 		_ = prov.Contains(t.Context(), lookups) // the second failure in a row starts the reconnect
 
 		caller, cancel := context.WithTimeout(t.Context(), time.Millisecond)
@@ -320,6 +325,7 @@ func TestProvider_Contains_AReconnectThatFailsIsRepeatedUntilItConnects(t *testi
 
 		rig.srv.Fail()
 
+		//nolint:errcheck // test checks state or concurrency; return error not under test
 		_ = prov.Contains(t.Context(), lookups)
 
 		rig.srv.Heal()
@@ -328,7 +334,9 @@ func TestProvider_Contains_AReconnectThatFailsIsRepeatedUntilItConnects(t *testi
 
 		before := rig.connected.Load()
 
+		//nolint:errcheck // test checks state or concurrency; return error not under test
 		_ = prov.Contains(t.Context(), lookups)
+		//nolint:errcheck // test checks state or concurrency; return error not under test
 		_ = prov.Contains(t.Context(), lookups) // the second failure in a row starts the reconnect
 
 		time.Sleep(10 * time.Second) // no lookup after this: the reconnect alone must connect
@@ -439,12 +447,15 @@ func TestProvider_Reconnect_HoldsEveryCallKindOffTheConnection(t *testing.T) {
 
 				rig.srv.Fail()
 
+				//nolint:errcheck // test checks state or concurrency; return error not under test
 				_ = prov.Contains(t.Context(), lookups)
 
 				rig.srv.Heal()
 				rig.slow.Store(true)
 
+				//nolint:errcheck // test checks state or concurrency; return error not under test
 				_ = prov.Contains(t.Context(), lookups)
+				//nolint:errcheck // test checks state or concurrency; return error not under test
 				_ = prov.Contains(t.Context(), lookups) // the second failure in a row starts the reconnect
 
 				synctest.Wait() // the reconnect is in its dial, which takes an hour
@@ -489,6 +500,7 @@ func TestProvider_Contains_ReconnectsAreOneAtATimeAndAGapApart(t *testing.T) {
 		require.NoError(t, err)
 
 		ask := func() {
+			//nolint:errcheck // test checks state or concurrency; return error not under test
 			_ = prov.Contains(t.Context(), []segment.Lookup{lk(segBeta, idAlice)})
 		}
 
@@ -571,6 +583,7 @@ func TestProvider_Shutdown_AFailingCallInFlightStartsNoReconnect(t *testing.T) {
 
 				rig.srv.Fail() // the first failure of the streak
 
+				//nolint:errcheck // test checks state or concurrency; return error not under test
 				_ = prov.Contains(t.Context(), lookups)
 
 				rig.srv.Heal()
@@ -627,6 +640,7 @@ func TestProvider_Shutdown_AReconnectThatHasStartedSendsNothing(t *testing.T) {
 		require.NoError(t, err)
 
 		ask := func() {
+			//nolint:errcheck // test checks state or concurrency; return error not under test
 			_ = prov.Contains(t.Context(), []segment.Lookup{lk(segBeta, idAlice)})
 		}
 

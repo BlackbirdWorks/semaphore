@@ -573,6 +573,7 @@ func TestObserverSeesTheReasons(t *testing.T) {
 			name: "an open breaker", store: &fakeStore{fail: errStore},
 			opts: &resolver.Options{Default: resolver.SegmentOptions{BreakerFailures: 1}},
 			prepare: func(res *resolver.Resolver) {
+				//nolint:errcheck // test checks state or concurrency; return error not under test
 				_ = res.Contains(context.Background(), []segment.Lookup{lk(segBeta, "warm")})
 			},
 			wantReason: resolver.ReasonCircuitOpen,
@@ -580,6 +581,7 @@ func TestObserverSeesTheReasons(t *testing.T) {
 		{
 			name: "a segment that is not loaded", store: existsStore{&fakeStore{data: members(map[string][]string{})}},
 			prepare: func(res *resolver.Resolver) {
+				//nolint:errcheck // test checks state or concurrency; return error not under test
 				_ = res.Contains(context.Background(), []segment.Lookup{lk(segBeta, "warm")})
 			},
 			wantReason: resolver.ReasonNotLoaded,
@@ -606,6 +608,7 @@ func TestObserverSeesTheReasons(t *testing.T) {
 				waitIdle(t, res)
 			}
 
+			//nolint:errcheck // test checks state or concurrency; return error not under test
 			_ = res.Contains(context.Background(), []segment.Lookup{lk(segBeta, idAlice)})
 
 			_, segs := rec.observed()
@@ -655,11 +658,13 @@ func TestNoSecretEverAppears(t *testing.T) {
 		{
 			name: "breaker open", store: &fakeStore{fail: leaky}, ids: []string{"secret-id-43"},
 			pre: func(res *resolver.Resolver) {
+				//nolint:errcheck // test checks state or concurrency; return error not under test
 				_ = res.Contains(context.Background(), []segment.Lookup{lk("vault", secretID())})
 			},
 		},
 		{
 			name: "closed", store: &fakeStore{}, ids: []string{secretID()},
+			//nolint:errcheck // best-effort cleanup in test teardown
 			pre: func(res *resolver.Resolver) { _ = res.Shutdown(context.Background()) },
 		},
 	}
@@ -1226,6 +1231,7 @@ func TestACallerThatLeavesAfterAStoreFailureIsAFailedCall(t *testing.T) {
 			hook.onFailed = cancel
 
 			// one caller holds the flight of segSlow, another the flight of segBad
+			//nolint:errcheck // test checks state or concurrency; return error not under test
 			wg.Go(func() { _ = res.Contains(context.Background(), []segment.Lookup{lk(segSlow, idAlice)}) })
 			require.Equal(t, segSlow, <-store.entered)
 
@@ -1235,6 +1241,7 @@ func TestACallerThatLeavesAfterAStoreFailureIsAFailedCall(t *testing.T) {
 			wg.Go(func() {
 				defer close(badCaller)
 
+				//nolint:errcheck // test checks state or concurrency; return error not under test
 				_ = res.Contains(context.Background(), []segment.Lookup{lk(segBad, idAlice)})
 			})
 			require.Equal(t, segBad, <-store.entered)

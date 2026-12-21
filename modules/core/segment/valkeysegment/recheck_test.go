@@ -270,6 +270,7 @@ func TestProvider_TransactionRecheckAnswers(t *testing.T) {
 
 		clk.at(60 * sec)
 
+		//nolint:errcheck // test checks state or concurrency; return error not under test
 		_ = prov.Contains(ctx, []segment.Lookup{lk(segBeta, idAlice)})
 		awaitTries(t, prov, 1)
 
@@ -390,6 +391,7 @@ func TestProvider_RecheckIgnoresACallerThatLeft(t *testing.T) {
 
 		clk.at(60 * sec)
 
+		//nolint:errcheck // test checks state or concurrency; return error not under test
 		_ = prov.RefreshMeta(gone)
 
 		srv.refuse("")

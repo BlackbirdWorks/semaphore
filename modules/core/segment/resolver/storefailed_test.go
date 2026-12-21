@@ -51,9 +51,11 @@ func TestCounters_StoreFailedCountsEachFailedCallOnce(t *testing.T) {
 
 				var wg sync.WaitGroup
 
+				//nolint:errcheck // test checks state or concurrency; return error not under test
 				wg.Go(func() { _ = res.Contains(context.Background(), []segment.Lookup{lk(segBeta, idAlice)}) })
 				synctest.Wait() // the first call is out, held by the gate
 
+				//nolint:errcheck // test checks state or concurrency; return error not under test
 				wg.Go(func() { _ = res.Contains(context.Background(), tt.second) })
 				synctest.Wait()
 
@@ -87,6 +89,7 @@ func TestCounters_StoreFailedCountsAFlightThatFailsAfterItsCallerLeft(t *testing
 
 		var wg sync.WaitGroup
 
+		//nolint:errcheck // test checks state or concurrency; return error not under test
 		wg.Go(func() { _ = res.Contains(ctx, []segment.Lookup{lk(segBeta, idAlice)}) })
 		synctest.Wait() // the call is out, held by the gate
 
@@ -118,6 +121,7 @@ func TestCounters_StoreFailedCountsASharedFlightOnce(t *testing.T) {
 		var wg sync.WaitGroup
 
 		for range 100 {
+			//nolint:errcheck // test checks state or concurrency; return error not under test
 			wg.Go(func() { _ = res.Contains(context.Background(), []segment.Lookup{lk(segBeta, idAlice)}) })
 		}
 
