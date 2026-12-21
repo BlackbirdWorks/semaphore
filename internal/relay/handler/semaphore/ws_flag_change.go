@@ -292,11 +292,7 @@ func (f *WSFlagChange) Handler(w http.ResponseWriter, r *http.Request) error {
 	// closed then, it just gets no more pings, and its read deadline closes it when the client sends nothing for the
 	// read deadline (the same as before the loop ran on pkgs/poller)
 	pings.Go(func() {
-		errlog.Debug(
-			ctx,
-			"panicguard.Call",
-			panicguard.Call(ctx, "websocket ping", func() { f.pingPongLoop(ctx, safeConn) }),
-		)
+		panicguard.Run(ctx, "websocket ping", func() { f.pingPongLoop(ctx, safeConn) })
 	})
 
 	const readDeadline = 60 * time.Second

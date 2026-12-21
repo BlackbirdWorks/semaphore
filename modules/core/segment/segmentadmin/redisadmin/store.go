@@ -271,7 +271,7 @@ func deleteKeys(ctx context.Context, client redis.UniversalClient, keys []string
 		}
 	}
 
-	errlog.Debug(ctx, "Exec", errlog.Err(pipe.Exec(ctx))) // each command has its own result
+	errlog.Kind(ctx, "Exec", errlog.Err(pipe.Exec(ctx))) // each command has its own result
 
 	var (
 		removed  int64
@@ -682,7 +682,7 @@ func (s *Store) applyPipe(
 		}
 	}
 
-	errlog.Debug(ctx, "Exec", errlog.Err(pipe.Exec(ctx))) // each command has its own result
+	errlog.Kind(ctx, "Exec", errlog.Err(pipe.Exec(ctx))) // each command has its own result
 
 	var (
 		missing  []int

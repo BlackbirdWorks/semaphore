@@ -305,7 +305,7 @@ func (c redisClient) execOne(ctx context.Context, ops []kvusage.Op) kvusage.TxRe
 	exec := pipe.Do(ctx, "EXEC")
 
 	// the reply of each command is on its own command: the error of the call is the first of them
-	errlog.Debug(ctx, "Exec", errlog.Err(pipe.Exec(ctx)))
+	errlog.Debug(ctx, "Exec", classifyErr(errlog.Err(pipe.Exec(ctx))))
 
 	out := kvusage.TxResult{MultiErr: classifyErr(multi.Err()), ExecErr: classifyErr(exec.Err())}
 	out.QueueErrs = make([]error, len(queued))

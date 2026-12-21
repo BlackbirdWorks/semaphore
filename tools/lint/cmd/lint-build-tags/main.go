@@ -34,7 +34,12 @@ func main() {
 		}
 		for _, tag := range tags {
 			if !covered[tag] {
-				fmt.Fprintf(os.Stderr, "%s: build tag '%s' is not in GO_TAG_SETS (Taskfile.yml): its files are not linted\n", file, tag)
+				fmt.Fprintf(
+					os.Stderr,
+					"%s: build tag '%s' is not in GO_TAG_SETS (Taskfile.yml): its files are not linted\n",
+					file,
+					tag,
+				)
 				failed = true
 			}
 		}

@@ -561,11 +561,7 @@ func (s *SSEBroker) stream(w frameSink, r *http.Request, key streamKey, start *r
 		callbackCtx := logctx.With(context.WithoutCancel(r.Context()), s.log)
 
 		s.callbacks.Go(func() {
-			errlog.Debug(
-				callbackCtx,
-				"panicguard.Call",
-				panicguard.Call(callbackCtx, "stream subscribe callback", func() { (*callback)(key.flagset) }),
-			)
+			panicguard.Run(callbackCtx, "stream subscribe callback", func() { (*callback)(key.flagset) })
 		})
 	}
 

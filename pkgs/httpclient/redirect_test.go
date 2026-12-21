@@ -23,12 +23,6 @@ const (
 	limitOK = 5
 )
 
-const (
-	hostA   = "https://a.example/x"
-	hostAY  = "https://a.example/y"
-	limitOK = 5
-)
-
 func mustURL(t *testing.T, raw string) *url.URL {
 	t.Helper()
 

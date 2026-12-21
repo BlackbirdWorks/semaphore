@@ -54,6 +54,18 @@ func Call(ctx context.Context, name string, work func()) (err error) {
 	return nil
 }
 
+// Run runs work like [Call] and has no result: a panic of work is logged (see [Report]) and the caller goes on. It is
+// for guarded work whose caller has nothing to do with the failure, so that no error is discarded.
+func Run(ctx context.Context, name string, work func()) {
+	defer func() {
+		if v := recover(); v != nil {
+			Report(ctx, name, v)
+		}
+	}()
+
+	work()
+}
+
 // Go starts f in a new goroutine under [Call]: a panic is logged and the goroutine ends, the process lives on.
 func Go(ctx context.Context, name string, work func()) {
 	go func() {

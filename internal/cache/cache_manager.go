@@ -17,7 +17,6 @@ import (
 	"go.opentelemetry.io/otel/trace"
 	"gopkg.in/yaml.v3"
 
-	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/internal/notification"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/dto"
@@ -309,11 +308,7 @@ func (c *Manager) persistAsync(ctx context.Context, seq uint64, newCache map[str
 		// record of it carries the trace of the poll that caused it
 		detached := trace.ContextWithSpanContext(context.WithoutCancel(ctx), trace.SpanContext{})
 		guarded := c.withLogger(detached)
-		errlog.Debug(
-			ctx,
-			"panicguard.Call",
-			panicguard.Call(guarded, "persist the flag cache", func() { c.persist(guarded, seq, newCache) }),
-		)
+		panicguard.Run(guarded, "persist the flag cache", func() { c.persist(guarded, seq, newCache) })
 	})
 }
 

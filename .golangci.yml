@@ -181,7 +181,6 @@ linters:
     - decorder
     - dogsled
     - godox
-    - goheader
     - gomodguard_v2
     - grouper
     - importas
@@ -1454,7 +1453,9 @@ linters:
         - name: comments-density
           disabled: true # taste, no idiom behind it
         - name: call-to-gc
-          disabled: true # taste, no idiom behind it
+          # Off on purpose: internal/loadtest/soak.go (product) and 27 test sites force a collection before they sample
+          # the memory in use, so that the sample shows live data only.
+          disabled: true
         - name: enforce-switch-style
           disabled: true # taste, no idiom behind it
         - name: struct-tag

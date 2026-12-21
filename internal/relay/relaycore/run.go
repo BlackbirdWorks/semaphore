@@ -136,11 +136,7 @@ func (c *Core) runConnectionChecks(ctx context.Context) {
 		}
 	}
 
-	errlog.Debug(
-		ctx,
-		"panicguard.Call",
-		panicguard.Call(ctx, "connection checks", func() { connectcheck.Run(ctx, c.connChecks, record) }),
-	)
+	panicguard.Run(ctx, "connection checks", func() { connectcheck.Run(ctx, c.connChecks, record) })
 }
 
 // runStateWriter starts the writer of the cache directory, if there is one, and returns the function that stops it

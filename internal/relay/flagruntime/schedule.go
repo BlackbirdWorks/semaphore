@@ -9,7 +9,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
@@ -238,11 +237,7 @@ func (e *Engine) takeScheduled(ctx context.Context) {
 	// again it would fail again at every wake, and the items after it are queued as usual. The next change of its flag
 	// set computes it anew.
 	for idx := range pending {
-		errlog.Debug(
-			ctx,
-			"panicguard.Call",
-			panicguard.Call(ctx, "queue a scheduled change", func() { e.takeOne(&pending[idx]) }),
-		)
+		panicguard.Run(ctx, "queue a scheduled change", func() { e.takeOne(&pending[idx]) })
 	}
 }
 

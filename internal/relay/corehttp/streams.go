@@ -239,15 +239,15 @@ func (s *Streams) Revalidate(ctx context.Context, current *flagruntime.Runtime) 
 	ctx = logctx.With(ctx, s.log)
 
 	if s.ws != nil {
-		errlog.Debug(ctx, "panicguard.Call", panicguard.Call(ctx, "corehttp revalidate websocket anonymous", func() {
+		panicguard.Run(ctx, "corehttp revalidate websocket anonymous", func() {
 			s.ws.DisconnectAnonymous(keep)
-		}))
+		})
 	}
 
 	if s.sse != nil {
-		errlog.Debug(ctx, "panicguard.Call", panicguard.Call(ctx, "corehttp revalidate sse anonymous", func() {
+		panicguard.Run(ctx, "corehttp revalidate sse anonymous", func() {
 			s.sse.DisconnectAnonymous(keep)
-		}))
+		})
 	}
 
 	routes := func(yield func(string, string) bool) {
@@ -259,15 +259,15 @@ func (s *Streams) Revalidate(ctx context.Context, current *flagruntime.Runtime) 
 	}
 
 	if s.sse != nil {
-		errlog.Debug(ctx, "panicguard.Call", panicguard.Call(ctx, "corehttp revalidate sse revoked", func() {
+		panicguard.Run(ctx, "corehttp revalidate sse revoked", func() {
 			s.sse.DisconnectRevoked(routes)
-		}))
+		})
 	}
 
 	if s.ws != nil {
-		errlog.Debug(ctx, "panicguard.Call", panicguard.Call(ctx, "corehttp revalidate websocket revoked", func() {
+		panicguard.Run(ctx, "corehttp revalidate websocket revoked", func() {
 			s.reaper.offer(s.ws.DisconnectRevoked(routes))
-		}))
+		})
 	}
 }
 
@@ -538,13 +538,9 @@ func (l *lane) run(ctx context.Context) {
 				l.dropped.Add(1)
 
 				if l.onPanic != nil {
-					errlog.Debug(
-						ctx,
-						"panicguard.Call",
-						panicguard.Call(ctx, "corehttp stream disconnect after panic", func() {
-							l.onPanic(change.FlagSet)
-						}),
-					)
+					panicguard.Run(ctx, "corehttp stream disconnect after panic", func() {
+						l.onPanic(change.FlagSet)
+					})
 				}
 			}
 		}

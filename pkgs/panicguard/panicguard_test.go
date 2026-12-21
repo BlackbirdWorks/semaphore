@@ -83,6 +83,32 @@ func TestCall(t *testing.T) {
 	}
 }
 
+// TestRun: a panic of the work is logged once and does not reach the caller; work that returns is not logged.
+func TestRun(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		run      func()
+		name     string
+		wantLogs int
+	}{
+		{name: "no panic", run: func() {}},
+		{name: "panic", run: func() { panic("boom") }, wantLogs: 1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			logger, logs := slogutil.NewObserver(slog.LevelDebug)
+
+			panicguard.Run(logctx.With(t.Context(), logger), "work", tt.run)
+
+			assert.Len(t, logs.All(), tt.wantLogs)
+		})
+	}
+}
+
 // TestGo: the goroutine of a panicking function ends and the test process lives on.
 func TestGo(t *testing.T) {
 	t.Parallel()

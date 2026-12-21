@@ -9,6 +9,7 @@ package errlog
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 
@@ -54,4 +55,16 @@ func ErrRead[T any](_ T, err error) error {
 	}
 
 	return err
+}
+
+// Kind logs that err happened, at the debug level, without its text: the record names the call and the type of the
+// error. It is for errors whose text can carry a key or an identifier, such as the reply of a data store.
+func Kind(ctx context.Context, call string, err error) {
+	if err == nil {
+		return
+	}
+
+	logctx.From(ctx).LogAttrs(
+		ctx, slog.LevelDebug, "ignored error", slog.String("call", call), slog.String("errorType", fmt.Sprintf("%T", err)),
+	)
 }

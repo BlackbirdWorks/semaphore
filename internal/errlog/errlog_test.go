@@ -22,6 +22,8 @@ func warn(c context.Context, e error) { errlog.Warn(c, "Close", e) }
 
 func debug(c context.Context, e error) { errlog.Debug(c, "Close", e) }
 
+func kind(c context.Context, e error) { errlog.Kind(c, "Close", e) }
+
 func TestLogs(t *testing.T) {
 	t.Parallel()
 
@@ -34,6 +36,8 @@ func TestLogs(t *testing.T) {
 		{"warn logs at warn", warn, errBoom, "level=WARN"},
 		{"warn of a cancel is debug", warn, context.Canceled, "level=DEBUG"},
 		{"debug logs at debug", debug, errBoom, "level=DEBUG"},
+		{"kind logs the type, not the text", kind, errBoom, "errorType=*errors.errorString"},
+		{"nil error is silent at kind", kind, nil, ""},
 		{"nil error is silent", warn, nil, ""},
 		{"nil error is silent at debug", debug, nil, ""},
 	}

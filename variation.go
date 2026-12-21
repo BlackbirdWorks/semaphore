@@ -10,7 +10,6 @@ import (
 	"time"
 
 	"github.com/blackbirdworks/semaphore/exporter"
-	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/modules/core/evaluation"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
@@ -484,11 +483,7 @@ func (g *Client) runEventWorker(ctx context.Context) {
 // that batch: the worker goes on with the next one, so that a bug of an exporter never crashes the application that
 // embeds the client.
 func (g *Client) queueGuarded(ctx context.Context, batch []*exporter.FeatureEvent) {
-	errlog.Debug(
-		ctx,
-		"panicguard.Call",
-		panicguard.Call(ctx, "queue evaluation events", func() { g.queueEvents(batch) }),
-	)
+	panicguard.Run(ctx, "queue evaluation events", func() { g.queueEvents(batch) })
 }
 
 // enqueueEvent hands the event to the worker without ever blocking the evaluation. The caller checked that the

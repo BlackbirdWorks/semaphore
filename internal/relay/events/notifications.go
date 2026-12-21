@@ -10,7 +10,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
@@ -261,11 +260,7 @@ func (n *Notifications) consume(ctx context.Context, changes <-chan flagruntime.
 			}
 
 			// a panic of the broadcast hook or of a notifier setup is logged; the next change is still handled
-			errlog.Debug(
-				ctx,
-				"panicguard.Call",
-				panicguard.Call(ctx, "notifications dispatch", func() { n.dispatch(ctx, change) }),
-			)
+			panicguard.Run(ctx, "notifications dispatch", func() { n.dispatch(ctx, change) })
 		case <-ctx.Done():
 			return
 		case <-n.stop:
@@ -301,11 +296,7 @@ func (n *Notifications) dispatch(ctx context.Context, change flagruntime.Change)
 func (n *Notifications) broadcast(ctx context.Context, change flagruntime.Change) {
 	guarded := logctx.With(ctx, n.cfg.Logger)
 
-	errlog.Debug(
-		ctx,
-		"panicguard.Call",
-		panicguard.Call(guarded, "notification broadcast hook", func() { n.cfg.Broadcast(change) }),
-	)
+	panicguard.Run(guarded, "notification broadcast hook", func() { n.cfg.Broadcast(change) })
 }
 
 // swapSet publishes the new set, closes the instances that left and makes the context that bounds their drain, all

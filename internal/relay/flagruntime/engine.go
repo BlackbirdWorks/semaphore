@@ -9,7 +9,6 @@ import (
 	"sync/atomic"
 	"time"
 
-	"github.com/blackbirdworks/semaphore/internal/errlog"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/clock"
@@ -398,17 +397,9 @@ func (e *Engine) Run(ctx context.Context) {
 		case out <- head:
 			e.delivered(ctx, front)
 		case <-e.sched.wake:
-			errlog.Debug(
-				ctx,
-				"panicguard.Call",
-				panicguard.Call(ctx, "take scheduled changes", func() { e.takeScheduled(ctx) }),
-			)
+			panicguard.Run(ctx, "take scheduled changes", func() { e.takeScheduled(ctx) })
 		case <-e.resnap:
-			errlog.Debug(
-				ctx,
-				"panicguard.Call",
-				panicguard.Call(ctx, "build the flag sets of the changed snapshots", func() { e.snapshotRound(ctx) }),
-			)
+			panicguard.Run(ctx, "build the flag sets of the changed snapshots", func() { e.snapshotRound(ctx) })
 		}
 	}
 }
@@ -432,11 +423,7 @@ func (e *Engine) guardedRound(ctx context.Context, content *Content, cfg *bootst
 	e.roundRejected = &rej
 
 	// the finish itself runs under a guard: a hook that panics there must not end the loop either
-	errlog.Debug(
-		ctx,
-		"panicguard.Call",
-		panicguard.Call(ctx, "end of the reconcile round", func() { e.finish(ctx, []Reload{rej}, nil, 0) }),
-	)
+	panicguard.Run(ctx, "end of the reconcile round", func() { e.finish(ctx, []Reload{rej}, nil, 0) })
 }
 
 // delivered takes a change that was handed to the consumer out of the queue.
@@ -449,7 +436,7 @@ func (e *Engine) delivered(ctx context.Context, item *pendingChange) {
 
 	if e.hooks.OnEmit != nil {
 		// the hook belongs to the caller: its panic is logged and the loop goes on with the next change
-		errlog.Debug(ctx, "panicguard.Call", panicguard.Call(ctx, "emit hook", func() { e.hooks.OnEmit(item.change) }))
+		panicguard.Run(ctx, "emit hook", func() { e.hooks.OnEmit(item.change) })
 	}
 }
 
@@ -587,16 +574,12 @@ func (e *Engine) swap(ctx context.Context, plan *contentPlan, boot *bootPlan) (*
 		e.running = plan.running
 	}
 
-	errlog.Debug(ctx, "panicguard.Call", panicguard.Call(ctx, "log the admin key collisions", func() {
+	panicguard.Run(ctx, "log the admin key collisions", func() {
 		e.logCollisions(ctx, candidate.Generation, e.nextCollided, candidate.Status.DisabledAdminKeys, prior)
-	}))
+	})
 
 	if e.hooks.AfterSwap != nil {
-		errlog.Debug(
-			ctx,
-			"panicguard.Call",
-			panicguard.Call(ctx, "after swap hook", func() { e.hooks.AfterSwap(ctx, candidate) }),
-		)
+		panicguard.Run(ctx, "after swap hook", func() { e.hooks.AfterSwap(ctx, candidate) })
 	}
 
 	events := 0
@@ -941,20 +924,16 @@ func validateObject(name string, obj *Object) error {
 // waiting (see [RoundResult.Events]).
 func (e *Engine) enqueue(ctx context.Context, built *Built, next *Runtime) (int, reloadStats) {
 	// the steps that fell in the window of this round go first: the change of the swap merges into them
-	errlog.Debug(
-		ctx,
-		"panicguard.Call",
-		panicguard.Call(ctx, "take scheduled changes", func() { e.takeScheduled(ctx) }),
-	)
+	panicguard.Run(ctx, "take scheduled changes", func() { e.takeScheduled(ctx) })
 
 	queuedEvents := 0
 
 	var stats reloadStats
 
 	for idx := range built.Rebuilt {
-		errlog.Debug(ctx, "panicguard.Call", panicguard.Call(ctx, "queue the flag set change", func() {
+		panicguard.Run(ctx, "queue the flag set change", func() {
 			queuedEvents += e.enqueueRebuilt(next, &built.Rebuilt[idx], &stats)
-		}))
+		})
 	}
 
 	return queuedEvents, stats

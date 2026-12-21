@@ -728,11 +728,7 @@ func (c *Connections) connect(ctx context.Context, dials *sync.WaitGroup) {
 			defer conn.dialing.Store(false)
 
 			// a panic of a dialer or a client constructor is a failed dial: the next tick dials again
-			errlog.Debug(
-				ctx,
-				"panicguard.Call",
-				panicguard.Call(ctx, "segment store dial", func() { c.dial(ctx, name, conn) }),
-			)
+			panicguard.Run(ctx, "segment store dial", func() { c.dial(ctx, name, conn) })
 		})
 	}
 }
