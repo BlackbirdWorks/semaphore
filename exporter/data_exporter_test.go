@@ -109,7 +109,7 @@ func TestDataExporterFlush_TriggerError(t *testing.T) {
 	textHandler := slogutil.PlainHandler{Writer: logFile}
 	logger := slog.New(&textHandler)
 
-	defer func() { _ = os.Remove(logFile.Name()) }()
+	defer func() { require.NoError(t, os.Remove(logFile.Name())) }()
 
 	exporterMock := mock.Exporter{}
 	exp := exporter.NewDataExporter[*exporter.FeatureEvent](exporter.Config{
@@ -173,7 +173,7 @@ func TestDataExporterFlush_TriggerErrorIfExporterFail(t *testing.T) {
 			textHandler := slogutil.PlainHandler{Writer: logFile}
 			logger := slog.New(&textHandler)
 
-			defer func() { _ = os.Remove(logFile.Name()) }()
+			defer func() { require.NoError(t, os.Remove(logFile.Name())) }()
 
 			exporterMock := tt.exporter
 			exp := exporter.NewDataExporter[*exporter.FeatureEvent](

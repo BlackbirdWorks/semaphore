@@ -21,6 +21,7 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/retriever"
 	"github.com/blackbirdworks/semaphore/retriever/fileretriever"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 	"github.com/blackbirdworks/semaphore/testhelpers/mock"
 	"github.com/blackbirdworks/semaphore/testhelpers/mock/mockretriever"
@@ -229,10 +230,12 @@ func TestValidUseCase(t *testing.T) {
 	defer client.Close()
 
 	user := ffcontext.NewEvaluationContext(fixtures.UserKeyRandom)
-	hasTestFlag, _ := client.BoolVariation(fixtures.FlagKeyTest, user, false)
+	hasTestFlag, err2 := client.BoolVariation(fixtures.FlagKeyTest, user, false)
+	require.NoError(t, err2)
 	assert.True(t, hasTestFlag, userShouldHaveTest)
 
-	hasUnknownFlag, _ := client.BoolVariation(unknownFlag, user, false)
+	hasUnknownFlag, err3 := client.BoolVariation(unknownFlag, user, false)
+	testhelpers.LogError(t, err3)
 	assert.False(t, hasUnknownFlag, userShouldUseDefault)
 	assert.NotEqual(t, time.Time{}, client.CacheRefreshDate())
 
@@ -291,7 +294,7 @@ func TestValidUseCaseToml(t *testing.T) {
 	assert.True(t, hasTestFlag, userShouldHaveTest)
 
 	hasUnknownFlag, err := gffClient.BoolVariation(unknownFlag, user, false)
-	require.NoError(t, err)
+	testhelpers.LogError(t, err)
 	assert.False(t, hasUnknownFlag, userShouldUseDefault)
 }
 
@@ -332,10 +335,12 @@ func TestValidUseCaseJson(t *testing.T) {
 	defer gffClient.Close()
 
 	user := ffcontext.NewEvaluationContext(fixtures.UserKeyRandom)
-	hasTestFlag, _ := gffClient.BoolVariation(fixtures.FlagKeyTest, user, false)
+	hasTestFlag, err2 := gffClient.BoolVariation(fixtures.FlagKeyTest, user, false)
+	require.NoError(t, err2)
 	assert.True(t, hasTestFlag, userShouldHaveTest)
 
-	hasUnknownFlag, _ := gffClient.BoolVariation(unknownFlag, user, false)
+	hasUnknownFlag, err3 := gffClient.BoolVariation(unknownFlag, user, false)
+	testhelpers.LogError(t, err3)
 	assert.False(t, hasUnknownFlag, userShouldUseDefault)
 	assert.NotEqual(t, time.Time{}, gffClient.CacheRefreshDate())
 }
@@ -379,10 +384,12 @@ func TestValidUseCaseMultilineQueryJson(t *testing.T) {
 	defer gffClient.Close()
 
 	user := ffcontext.NewEvaluationContext(fixtures.UserKeyRandom)
-	hasTestFlag, _ := gffClient.BoolVariation(fixtures.FlagKeyTest, user, false)
+	hasTestFlag, err2 := gffClient.BoolVariation(fixtures.FlagKeyTest, user, false)
+	require.NoError(t, err2)
 	assert.True(t, hasTestFlag, userShouldHaveTest)
 
-	hasUnknownFlag, _ := gffClient.BoolVariation(unknownFlag, user, false)
+	hasUnknownFlag, err3 := gffClient.BoolVariation(unknownFlag, user, false)
+	testhelpers.LogError(t, err3)
 	assert.False(t, hasUnknownFlag, userShouldUseDefault)
 	assert.NotEqual(t, time.Time{}, gffClient.CacheRefreshDate())
 }
@@ -462,7 +469,8 @@ func Test2ClientInstance(t *testing.T) {
 	assert.True(t, hasTestFlagClient1, userShouldHaveTest)
 
 	// Client2 is supposed to have the flag at true
-	hasTestFlagClient2, _ := gffClient2.BoolVariation(fixtures.FlagKeyTest, user, false)
+	hasTestFlagClient2, err3 := gffClient2.BoolVariation(fixtures.FlagKeyTest, user, false)
+	require.NoError(t, err3)
 	assert.False(t, hasTestFlagClient2, userShouldHaveTest)
 }
 
@@ -483,10 +491,12 @@ test-flag:
     variation: false_var`
 
 	synctest.Test(t, func(t *testing.T) {
-		flagFile, _ := os.CreateTemp(t.TempDir(), "")
-		_ = os.WriteFile(flagFile.Name(), []byte(initialFileContent), 0o600)
+		flagFile, err := os.CreateTemp(t.TempDir(), "")
+		require.NoError(t, err)
 
-		gffClient1, _ := semaphore.New(&semaphore.Config{
+		require.NoError(t, os.WriteFile(flagFile.Name(), []byte(initialFileContent), 0o600))
+
+		gffClient1, err2 := semaphore.New(&semaphore.Config{
 			PollingInterval:                 1 * time.Second,
 			Retriever:                       &fileretriever.Retriever{Path: flagFile.Name()},
 			LeveledLogger:                   slog.Default(),
@@ -514,13 +524,16 @@ test-flag:
 			DisableNotifierOnInit:      false,
 			EnablePollingJitter:        false,
 		})
+		require.NoError(t, err2)
+
 		defer gffClient1.Close()
 
-		flagValue, _ := gffClient1.BoolVariation(
+		flagValue, err3 := gffClient1.BoolVariation(
 			fixtures.FlagKeyTest,
 			ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 			false,
 		)
+		require.NoError(t, err3)
 		assert.True(t, flagValue)
 
 		updatedFileContent := `
@@ -536,13 +549,14 @@ test-flag:
   defaultRule:
     variation: false_var`
 
-		_ = os.WriteFile(flagFile.Name(), []byte(updatedFileContent), 0o600)
+		require.NoError(t, os.WriteFile(flagFile.Name(), []byte(updatedFileContent), 0o600))
 
-		flagValue, _ = gffClient1.BoolVariation(
+		flagValue, err = gffClient1.BoolVariation(
 			fixtures.FlagKeyTest,
 			ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 			false,
 		)
+		require.NoError(t, err)
 		assert.True(t, flagValue)
 
 		// the poller (every second) picks the new content up at its first tick
@@ -614,18 +628,20 @@ test-flag:
 
 		defer gffClient1.Close()
 
-		flagValue, _ := gffClient1.BoolVariation(
+		flagValue, err2 := gffClient1.BoolVariation(
 			fixtures.FlagKeyTest,
 			ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 			false,
 		)
+		require.NoError(t, err2)
 		assert.True(t, flagValue)
 
-		flagValue, _ = gffClient1.BoolVariation(
+		flagValue, err = gffClient1.BoolVariation(
 			fixtures.FlagKeyTest,
 			ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 			false,
 		)
+		require.NoError(t, err)
 		assert.True(t, flagValue)
 
 		// remove file we should still take the last version in consideration
@@ -639,11 +655,12 @@ test-flag:
 		// the polls ran, and failed on the missing file
 		assert.GreaterOrEqual(t, counted.calls.Load(), readsBefore+2, "the polling did not read the missing file")
 
-		flagValue, _ = gffClient1.BoolVariation(
+		flagValue, err = gffClient1.BoolVariation(
 			fixtures.FlagKeyTest,
 			ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 			false,
 		)
+		require.NoError(t, err)
 		assert.True(t, flagValue)
 	})
 }
@@ -700,11 +717,12 @@ test-flag:
 
 		defer gff.Close()
 
-		flagValue, _ := gff.StringVariation(
+		flagValue, err2 := gff.StringVariation(
 			fixtures.FlagKeyTest,
 			ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 			sdkDefaultUpper,
 		)
+		testhelpers.LogError(t, err2)
 		assert.Equal(t, sdkDefaultUpper, flagValue, "should use the SDK default value")
 
 		err = os.WriteFile(flagFilePath, []byte(initialFileContent), 0o600)
@@ -714,11 +732,12 @@ test-flag:
 		time.Sleep(time.Second)
 		synctest.Wait()
 
-		flagValue, _ = gff.StringVariation(
+		flagValue, err = gff.StringVariation(
 			fixtures.FlagKeyTest,
 			ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 			sdkDefaultUpper,
 		)
+		require.NoError(t, err)
 		assert.Equal(t, "true", flagValue, "should use the true value")
 
 		// the file becomes unreachable after a good read: the flags of the last good read stay
@@ -726,11 +745,12 @@ test-flag:
 		time.Sleep(3 * time.Second)
 		synctest.Wait()
 
-		flagValue, _ = gff.StringVariation(
+		flagValue, err = gff.StringVariation(
 			fixtures.FlagKeyTest,
 			ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 			sdkDefaultUpper,
 		)
+		require.NoError(t, err)
 		assert.Equal(t, "true", flagValue, "a file that became unreachable must keep the last good flags")
 	})
 }
@@ -922,10 +942,12 @@ func TestValidUseCaseBigFlagFile(t *testing.T) {
 	defer gff.Close()
 
 	user := ffcontext.NewEvaluationContext(fixtures.UserKeyRandom)
-	hasTestFlag, _ := gff.BoolVariation("test-flag99", user, false)
+	hasTestFlag, err2 := gff.BoolVariation("test-flag99", user, false)
+	require.NoError(t, err2)
 	assert.True(t, hasTestFlag, userShouldHaveTest)
 
-	hasUnknownFlag, _ := gff.BoolVariation(unknownFlag, user, false)
+	hasUnknownFlag, err3 := gff.BoolVariation(unknownFlag, user, false)
+	testhelpers.LogError(t, err3)
 	assert.False(t, hasUnknownFlag, userShouldUseDefault)
 }
 
@@ -972,7 +994,8 @@ func TestInitializableRetrieverWithRetrieverReady(t *testing.T) {
 	require.NoError(t, err)
 
 	user := ffcontext.NewEvaluationContext(fixtures.UserKeyRandom)
-	hasTestFlag, _ := gff.BoolVariation("flag-xxxx-123", user, false)
+	hasTestFlag, err2 := gff.BoolVariation("flag-xxxx-123", user, false)
+	require.NoError(t, err2)
 	assert.True(t, hasTestFlag, userShouldHaveTest)
 
 	gff.Close()
@@ -1026,7 +1049,8 @@ func TestInitializableRetrieverWithRetrieverNotReady(t *testing.T) {
 	defer gff.Close()
 
 	user := ffcontext.NewEvaluationContext(fixtures.UserKeyRandom)
-	hasTestFlag, _ := gff.BoolVariation("flag-xxxx-123", user, false)
+	hasTestFlag, err2 := gff.BoolVariation("flag-xxxx-123", user, false)
+	testhelpers.LogError(t, err2)
 	assert.False(t, hasTestFlag, "Should resolve to default value if retriever is not ready")
 }
 
@@ -1139,8 +1163,9 @@ func Test_PersistFlagConfigurationOnDisk(t *testing.T) {
 		// t.Cleanup runs after the deferred Close() calls below, so no handle is still open on
 		// these files when Windows deletes them.
 		t.Cleanup(func() {
-			_ = os.Remove(configFile1.Name())
-			_ = os.Remove(persistFile.Name())
+			require.NoError(t, os.Remove(configFile1.Name()))
+
+			require.NoError(t, os.Remove(persistFile.Name()))
 		})
 
 		content, err := os.ReadFile(fixtures.FlagConfigYAMLPath)
@@ -1211,7 +1236,7 @@ func Test_PersistFlagConfigurationOnDisk(t *testing.T) {
 		// close the handle before removing: Windows cannot delete a file that is still open
 		require.NoError(t, configFile2.Close())
 		require.NoError(t, os.Remove(configFile2.Name()))
-		t.Cleanup(func() { _ = os.Remove(configFile2.Name()) })
+		t.Cleanup(func() { require.NoError(t, os.Remove(configFile2.Name())) })
 
 		gffClient2, err := semaphore.New(&semaphore.Config{
 			PollingInterval:                 pollingInterval,
@@ -1247,11 +1272,12 @@ func Test_PersistFlagConfigurationOnDisk(t *testing.T) {
 
 		// 5. Checking that the flags have been loaded from the persistent file. The fallback is
 		// done synchronously by semaphore.New (retrievePersistentLocalDisk), nothing to wait for.
-		details, _ := gffClient2.BoolVariationDetails(
+		details, err2 := gffClient2.BoolVariationDetails(
 			fooFlag,
 			ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 			false,
 		)
+		require.NoError(t, err2)
 		assert.NotEqual(t, "ERROR", details.Reason)
 
 		// 5b. The retriever keeps failing: checking that the flags coming from the persistent file

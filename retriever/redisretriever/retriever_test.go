@@ -122,7 +122,7 @@ func startRedisAndAddData(t *testing.T, files []string, prefix string) *redis.Op
 	}
 
 	rdb := redis.NewClient(options)
-	defer func() { _ = rdb.Close() }()
+	defer func() { require.NoError(t, rdb.Close()) }()
 
 	for _, file := range files {
 		flagName, content := readFile(t, file)

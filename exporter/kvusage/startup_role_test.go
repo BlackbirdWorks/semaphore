@@ -11,6 +11,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/kvusage"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
@@ -96,7 +97,7 @@ func TestEngine_Export_StartupRole(t *testing.T) {
 			assert.Zero(t, logs.FilterMessageSnippet("accepts writes again").Len(), "no end of a state")
 			assert.Equal(t, tt.wantDebug, logs.FilterMessageSnippet("could not read the role").Len())
 
-			require.NoError(t, eng.Export(ctx, cfg, events))
+			testhelpers.LogError(t, eng.Export(ctx, cfg, events))
 
 			assert.Equal(t, int64(1), roles.Load(), "ROLE is asked once for a connection")
 			assert.Equal(t, tt.wantWarnings, logs.FilterMessageSnippet("read-only endpoint").Len(), "no second warning")

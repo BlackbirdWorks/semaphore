@@ -178,9 +178,9 @@ func TestExporter_ExportFake(t *testing.T) {
 				exp.AccountKey = cloudfake.AzureKey()
 			}
 
-			err := exp.Export(logctx.With(context.Background(), slog.Default()), oneEvent())
+			err2 := exp.Export(logctx.With(context.Background(), slog.Default()), oneEvent())
 
-			assert.Equal(t, tt.wantErr, err != nil, "error: %v", err)
+			assert.Equal(t, tt.wantErr, err2 != nil, "error: %v", err2)
 
 			sink.mu.Lock()
 			defer sink.mu.Unlock()

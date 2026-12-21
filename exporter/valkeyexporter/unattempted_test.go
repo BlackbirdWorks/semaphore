@@ -60,7 +60,7 @@ func TestExporter_Export_UnattemptedSetsCountForNothing(t *testing.T) {
 	exp.MaxRemembered = 3
 	exp.Now = clk.now
 
-	t.Cleanup(func() { _ = exp.Close() })
+	t.Cleanup(func() { require.NoError(t, exp.Close()) })
 
 	for _, on := range sets {
 		on.Store(true)

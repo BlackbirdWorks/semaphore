@@ -39,7 +39,7 @@ func readRows[T any](t *testing.T, path string) []T {
 	file, err := local.NewLocalFileReader(path)
 	require.NoError(t, err)
 
-	defer func() { _ = file.Close() }()
+	defer func() { require.NoError(t, file.Close()) }()
 
 	rows, err := reader.NewParquetReader(file, new(T), 1)
 	require.NoError(t, err)

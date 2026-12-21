@@ -291,7 +291,7 @@ func TestExporter_Export_ACLWithoutTransactions(t *testing.T) {
 
 			exp := hourOnly(env{dial: func() (valkey.Client, error) { return valkey.NewClient(option) }})
 
-			t.Cleanup(func() { _ = exp.Close() })
+			t.Cleanup(func() { require.NoError(t, exp.Close()) })
 
 			used := now().Add(-time.Minute)
 

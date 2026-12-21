@@ -64,7 +64,7 @@ func TestExporter_Export_RealServerDocumentedACL(t *testing.T) {
 	}})
 	exp.KeyPrefix = valkeyexporter.DefaultKeyPrefix
 
-	t.Cleanup(func() { _ = exp.Close() })
+	t.Cleanup(func() { require.NoError(t, exp.Close()) })
 
 	logger, logs := slogutil.NewObserver(-8)
 	ctx := logctx.With(t.Context(), logger)

@@ -39,9 +39,11 @@ func s3Endpoint(tb testing.TB) *httptest.Server {
 
 		if req.URL.Query().Get("list-type") == "2" {
 			writer.Header().Set("Content-Type", "application/xml")
-			_, _ = fmt.Fprintf(writer, `<?xml version="1.0" encoding="UTF-8"?><ListBucketResult>`+
+
+			_, err := fmt.Fprintf(writer, `<?xml version="1.0" encoding="UTF-8"?><ListBucketResult>`+
 				`<Name>b</Name><KeyCount>1</KeyCount><IsTruncated>false</IsTruncated>`+
 				`<Contents><Key>`+objectKey+`</Key><ETag>%s</ETag></Contents></ListBucketResult>`, etag)
+			assert.NoError(tb, err)
 
 			return
 		}
@@ -60,7 +62,8 @@ func s3Endpoint(tb testing.TB) *httptest.Server {
 			writer.WriteHeader(http.StatusPartialContent)
 		}
 
-		_, _ = writer.Write([]byte(flagsYAML))
+		_, err := writer.Write([]byte(flagsYAML))
+		assert.NoError(tb, err)
 	}))
 	tb.Cleanup(server.Close)
 

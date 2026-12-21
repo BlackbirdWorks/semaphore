@@ -18,7 +18,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/blackbirdworks/semaphore/openfeature/provider_tests/ofrep-conformance"
+	ofrepconformance "github.com/blackbirdworks/semaphore/openfeature/provider_tests/ofrep-conformance"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
@@ -203,7 +203,7 @@ func (h *harness) send(t *testing.T, call *request) *response {
 	resp, err := client.Do(req)
 	require.NoError(t, err)
 
-	defer func() { _ = resp.Body.Close() }()
+	defer func() { require.NoError(t, resp.Body.Close()) }()
 
 	respBody, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
@@ -234,9 +234,9 @@ func (h *harness) postRaw(
 	conn, err := (&net.Dialer{}).DialContext(ctx, "tcp", parsed.Host)
 	require.NoError(t, err)
 
-	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
+	stop := context.AfterFunc(ctx, func() { assert.NoError(t, conn.Close()) })
 	defer stop()
-	defer func() { _ = conn.Close() }()
+	defer func() { require.NoError(t, conn.Close()) }()
 
 	var reqBuf bytes.Buffer
 	fmt.Fprintf(&reqBuf, "POST %s HTTP/1.1\r\nHost: %s\r\nConnection: close\r\n", parsed.RequestURI(), parsed.Host)
@@ -271,7 +271,7 @@ func (h *harness) postRaw(
 	resp, err := http.ReadResponse(bufio.NewReader(bytes.NewReader(raw[:headerEnd+crlfPairLen])), req)
 	require.NoError(t, err)
 
-	defer func() { _ = resp.Body.Close() }()
+	defer func() { require.NoError(t, resp.Body.Close()) }()
 
 	wireBody := raw[headerEnd+crlfPairLen:]
 	template, observed := h.observe(t, req, resp.StatusCode, resp.Header, wireBody)

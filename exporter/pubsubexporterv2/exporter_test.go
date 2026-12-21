@@ -19,6 +19,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter/pubsubexporterv2"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
@@ -195,7 +196,7 @@ func TestExporter_Export(t *testing.T) {
 				}
 			}
 
-			t.Cleanup(func() { _ = exp.Close() })
+			t.Cleanup(func() { require.NoError(t, exp.Close()) })
 
 			err := exp.Export(logctx.With(ctx, logger), tt.events)
 
@@ -249,7 +250,7 @@ func newTestServer(ctx context.Context, t *testing.T, projectID, topic string) *
 
 	server := pstest.NewServer()
 
-	t.Cleanup(func() { _ = server.Close() })
+	t.Cleanup(func() { require.NoError(t, server.Close()) })
 
 	conn := dial(t, server)
 
@@ -271,7 +272,7 @@ func dial(t *testing.T, server *pstest.Server) *grpc.ClientConn {
 
 	conn, err := grpc.NewClient(server.Addr, grpc.WithTransportCredentials(insecure.NewCredentials()))
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = conn.Close() })
+	t.Cleanup(func() { testhelpers.LogError(t, conn.Close()) })
 
 	return conn
 }
@@ -343,7 +344,7 @@ func TestExporter_Export_ClientOutlivesTheFirstFlush(t *testing.T) {
 		Options: []option.ClientOption{option.WithGRPCConn(dial(t, server))},
 	}
 
-	t.Cleanup(func() { _ = exp.Close() })
+	t.Cleanup(func() { require.NoError(t, exp.Close()) })
 
 	events := []exporter.ExportableEvent{&exporter.FeatureEvent{
 		Kind: fixtures.KindFeature, ContextKind: "", UserKey: "", CreationDate: 0, Key: "k", Variation: "",

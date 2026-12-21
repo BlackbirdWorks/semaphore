@@ -127,7 +127,7 @@ func TestExporter_PanickingPreparationReleasesTheLock(t *testing.T) {
 		Topic: mockTopic, Addresses: []string{addr}, Config: config,
 	}}
 
-	require.PanicsWithValue(t, errStrategyPanic, func() { _ = exp.Export(t.Context(), oneEvent()) })
+	require.PanicsWithValue(t, errStrategyPanic, func() { assert.NoError(t, exp.Export(t.Context(), oneEvent())) })
 
 	ctx, cancel := context.WithTimeout(t.Context(), 20*time.Second)
 	defer cancel()

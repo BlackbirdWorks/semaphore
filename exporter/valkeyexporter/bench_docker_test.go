@@ -26,7 +26,7 @@ func BenchmarkExporter_Export_TenThousandFlagsRealServer(b *testing.B) {
 		KeyPrefix: "u", HourlyRetention: hourlyDefault, DailyRetention: hourlyDefault, Now: now,
 	}
 
-	b.Cleanup(func() { _ = exp.Close() })
+	b.Cleanup(func() { require.NoError(b, exp.Close()) })
 
 	pinger, err := valkey.NewClient(srv.ValkeyOption())
 	require.NoError(b, err)

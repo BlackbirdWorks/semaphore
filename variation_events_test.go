@@ -204,7 +204,9 @@ func Test_EvaluationFinishingWhileTheClientCloses(t *testing.T) {
 			// 1. a first evaluation, to learn how many calls build an event, and to have something to flush.
 			calls.Store(0)
 
-			_, _ = client.BoolVariation(fixtures.FlagKeyTest, newCtx(0, nil, nil), false)
+			_, err = client.BoolVariation(fixtures.FlagKeyTest, newCtx(0, nil, nil), false)
+			require.NoError(t, err)
+
 			perEvaluation := calls.Load()
 			require.Positive(t, perEvaluation)
 
@@ -214,7 +216,8 @@ func Test_EvaluationFinishingWhileTheClientCloses(t *testing.T) {
 			go func() {
 				defer close(lateDone)
 
-				_, _ = client.BoolVariation(fixtures.FlagKeyTest, newCtx(perEvaluation, reached, gate), false)
+				_, err2 := client.BoolVariation(fixtures.FlagKeyTest, newCtx(perEvaluation, reached, gate), false)
+				assert.NoError(t, err2)
 			}()
 
 			select {
@@ -449,8 +452,10 @@ func Test_EvaluationContextEnrichment_ConcurrentEvaluations(t *testing.T) {
 			for range 8 {
 				wg.Go(func() {
 					for range 100 {
-						_, _ = client.BoolVariation(fixtures.FlagKeyTest, shared, false)
+						_, err2 := client.BoolVariation(fixtures.FlagKeyTest, shared, false)
 						_ = client.AllFlagsState(shared)
+
+						assert.NoError(t, err2)
 					}
 				})
 			}
@@ -1066,7 +1071,8 @@ func TestJSONVariation_EventValueIsNotTheValueOfTheCaller(t *testing.T) {
 		{
 			name: "object",
 			evaluate: func(client *semaphore.Client) any {
-				v, _ := client.JSONVariation("object-flag", user, nil)
+				v, err := client.JSONVariation("object-flag", user, nil)
+				assert.NoError(t, err)
 
 				return v
 			},
@@ -1084,7 +1090,8 @@ func TestJSONVariation_EventValueIsNotTheValueOfTheCaller(t *testing.T) {
 		{
 			name: "array",
 			evaluate: func(client *semaphore.Client) any {
-				v, _ := client.JSONArrayVariation("array-flag", user, nil)
+				v, err := client.JSONArrayVariation("array-flag", user, nil)
+				assert.NoError(t, err)
 
 				return v
 			},
@@ -1106,9 +1113,13 @@ func TestJSONVariation_EventValueIsNotTheValueOfTheCaller(t *testing.T) {
 
 			exp := &captureExporter{}
 			client, err := semaphore.New(&semaphore.Config{
-				PollingInterval:                 time.Hour,
-				Retriever:                       &fileretriever.Retriever{Path: path},
-				DataExporter:                    semaphore.DataExporter{Exporter: exp, FlushInterval: time.Hour, MaxEventInMemory: 50},
+				PollingInterval: time.Hour,
+				Retriever:       &fileretriever.Retriever{Path: path},
+				DataExporter: semaphore.DataExporter{
+					Exporter:         exp,
+					FlushInterval:    time.Hour,
+					MaxEventInMemory: 50,
+				},
 				LeveledLogger:                   nil,
 				Name:                            nil,
 				EvaluationContextEnrichment:     nil,

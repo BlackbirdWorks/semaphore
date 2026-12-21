@@ -171,7 +171,7 @@ func TestExporter_Export_MultiRefusedIsBounded(t *testing.T) {
 	logger, logs := slogutil.NewObserver(-8)
 	ctx := logctx.With(t.Context(), logger)
 
-	t.Cleanup(func() { _ = exp.Close() })
+	t.Cleanup(func() { require.NoError(t, exp.Close()) })
 
 	used := now().Add(-1)
 

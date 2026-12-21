@@ -246,7 +246,8 @@ func TestE2E_RelayCloudSourceNeverShowsACredential(t *testing.T) {
 	token := testsecret.Decode("UExBTlRFRC1BQ0NFU1MtVE9LRU4tOTg3NjU0MzIxMA==")
 
 	tokens := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte(`{"access_token":"` + token + `","token_type":"Bearer","expires_in":3600}`))
+		_, err2 := w.Write([]byte(`{"access_token":"` + token + `","token_type":"Bearer","expires_in":3600}`))
+		assert.NoError(t, err2)
 	}))
 	t.Cleanup(tokens.Close)
 

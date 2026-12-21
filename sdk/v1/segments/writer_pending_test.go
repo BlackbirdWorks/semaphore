@@ -398,7 +398,8 @@ func TestWriter_Set_panickingSource(t *testing.T) {
 	writer := newWriter(t, mem)
 
 	require.PanicsWithValue(t, "source failed", func() {
-		_, _ = writer.SetFrom(instantCtx(t), segVIP, stream(panicSource{}))
+		_, err := writer.SetFrom(instantCtx(t), segVIP, stream(panicSource{}))
+		assert.NoError(t, err)
 	})
 	assert.False(t, mem.Held(ref))
 }

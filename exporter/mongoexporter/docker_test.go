@@ -79,7 +79,7 @@ func startMongo(t *testing.T) (*mongo.Client, string) {
 
 	client, err := mongo.Connect(options.Client().ApplyURI(uri))
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = client.Disconnect(context.WithoutCancel(t.Context())) })
+	t.Cleanup(func() { require.NoError(t, client.Disconnect(context.WithoutCancel(t.Context()))) })
 
 	return client, uri
 }
@@ -141,7 +141,7 @@ func TestExporter_Real_CountsAddAndLastNeverMovesBack(t *testing.T) {
 	clock := newClock(now())
 	exp := newReal(t, uri, clock)
 
-	t.Cleanup(func() { _ = exp.Close() })
+	t.Cleanup(func() { require.NoError(t, exp.Close()) })
 
 	keys := []string{flagPlain, "a.b", "$dollar", "é-\u65e5", "with\x00nul"}
 	used := now().Add(-time.Minute)
@@ -217,7 +217,7 @@ func TestExporter_Real_Indexes(t *testing.T) {
 	client, uri := startMongo(t)
 	exp := newReal(t, uri, newClock(now()))
 
-	t.Cleanup(func() { _ = exp.Close() })
+	t.Cleanup(func() { require.NoError(t, exp.Close()) })
 
 	events := make([]exporter.ExportableEvent, 0, 30)
 	for i := range 30 {
@@ -306,7 +306,7 @@ func TestExporter_Real_DroppedCollectionNeedsNoIndex(t *testing.T) {
 
 	for i := range all {
 		all[i] = newReal(t, uri, clock)
-		t.Cleanup(func() { _ = all[i].Close() })
+		t.Cleanup(func() { require.NoError(t, all[i].Close()) })
 
 		require.NoError(t, all[i].Export(t.Context(), events[:1]), "the first flush ensures the indexes")
 	}
@@ -360,7 +360,7 @@ func TestExporter_Real_IndexConflictLosesOnlyThatIndex(t *testing.T) {
 	client, uri := startMongo(t)
 	exp := newReal(t, uri, newClock(now()))
 
-	t.Cleanup(func() { _ = exp.Close() })
+	t.Cleanup(func() { require.NoError(t, exp.Close()) })
 
 	buckets := client.Database(dbName).Collection("p_buckets")
 	_, err := buckets.Indexes().CreateOne(t.Context(), mongo.IndexModel{
@@ -401,7 +401,7 @@ func TestExporter_Real_ConcurrentExportersLoseNothing(t *testing.T) {
 
 	for i := range exporters {
 		exp := newReal(t, uri, newClock(now()))
-		t.Cleanup(func() { _ = exp.Close() })
+		t.Cleanup(func() { require.NoError(t, exp.Close()) })
 
 		wg.Go(func() {
 			for range flushes {
@@ -437,7 +437,7 @@ func TestExporter_Real_RefusedDocumentIsDroppedAndTheRestCountsOnce(t *testing.T
 	client, uri := startMongo(t)
 	exp := newReal(t, uri, newClock(now()))
 
-	t.Cleanup(func() { _ = exp.Close() })
+	t.Cleanup(func() { require.NoError(t, exp.Close()) })
 
 	err := client.Database(dbName).CreateCollection(t.Context(), "p_buckets", options.CreateCollection().SetValidator(
 		bson.D{{Key: pathFlag, Value: bson.D{{Key: "$ne", Value: "bad"}}}}))
@@ -476,7 +476,7 @@ func TestExporter_Real_ValidatorRefusingEverythingFailsTheFlush(t *testing.T) {
 	client, uri := startMongo(t)
 	exp := newReal(t, uri, newClock(now()))
 
-	t.Cleanup(func() { _ = exp.Close() })
+	t.Cleanup(func() { require.NoError(t, exp.Close()) })
 
 	err := client.Database(dbName).CreateCollection(t.Context(), "p_buckets", options.CreateCollection().SetValidator(
 		bson.D{{Key: "absent", Value: bson.D{{Key: "$exists", Value: true}}}}))

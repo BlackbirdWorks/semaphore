@@ -85,7 +85,8 @@ func TestCmdEvaluate_RemoteRetrievers(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				record(r.Method + " " + r.URL.RequestURI())
 
-				_, _ = w.Write(content)
+				_, err := w.Write(content)
+				assert.NoError(t, err)
 			}))
 			t.Cleanup(srv.Close)
 

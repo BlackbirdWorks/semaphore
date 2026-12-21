@@ -104,7 +104,7 @@ func dialResume(t *testing.T, httpClient *http.Client, base, key, lastID string)
 
 	resp, err := httpClient.Do(req)
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = resp.Body.Close() })
+	t.Cleanup(func() { require.NoError(t, resp.Body.Close()) })
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 
 	client := &resumeClient{

@@ -65,7 +65,7 @@ func TestExporter_Export_RetentionNote(t *testing.T) {
 				LastUsedRetention: tt.lastUsed, Now: now,
 			}
 
-			t.Cleanup(func() { _ = exp.Close() })
+			t.Cleanup(func() { require.NoError(t, exp.Close()) })
 
 			used := now().Add(-time.Minute)
 
@@ -98,7 +98,7 @@ func TestExporter_Export_RetentionNoteCostsNoTripPerFlush(t *testing.T) {
 	store, fake := fakeEnv(t)
 	exp := hourOnly(store)
 
-	t.Cleanup(func() { _ = exp.Close() })
+	t.Cleanup(func() { require.NoError(t, exp.Close()) })
 
 	used := now().Add(-time.Minute)
 	trips := make([]int64, 0, 3)

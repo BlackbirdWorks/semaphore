@@ -59,7 +59,7 @@ func TestExporter_Export_WrappedReplyKeepsItsCode(t *testing.T) {
 				return wrappingClient{Client: client}, nil
 			}})
 
-			t.Cleanup(func() { _ = exp.Close() })
+			t.Cleanup(func() { require.NoError(t, exp.Close()) })
 
 			fake.InjectQueueReply(tt.reply, 0)
 

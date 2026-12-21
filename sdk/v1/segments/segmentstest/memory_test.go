@@ -13,6 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 const segName = "vip"
@@ -139,14 +140,14 @@ func TestMemory_injection(t *testing.T) {
 
 			down := segmentstest.NewMemory()
 			down.FailFrom(opName, 2)
-			_ = call(t.Context(), down) // the first call works
+			testhelpers.LogError(t, call(t.Context(), down)) // the first call works
 			require.ErrorIs(t, call(t.Context(), down), segmentstest.ErrInjected)
 
 			var after bool
 
 			hooked := segmentstest.NewMemory()
 			hooked.AfterCall(opName, func() { after = true })
-			_ = call(t.Context(), hooked)
+			require.NoError(t, call(t.Context(), hooked))
 
 			if opName == "LOCK" || opName == "APPLY" || opName == "REPLACE" {
 				assert.True(t, after)

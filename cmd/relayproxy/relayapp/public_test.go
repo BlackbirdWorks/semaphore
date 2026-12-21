@@ -25,6 +25,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
@@ -443,7 +444,7 @@ func startWithOps(t *testing.T, extra string) (*relayRig, string) {
 
 	ops, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = ops.Close() })
+	t.Cleanup(func() { testhelpers.LogError(t, ops.Close()) })
 
 	rig := startRelay(t, &rigOptions{
 		extra:         opsListeners + extra,
@@ -561,7 +562,7 @@ func dialWebsocket(t *testing.T, base, key string) *streamClient {
 	conn, resp, err := (&websocket.Dialer{}).DialContext(t.Context(), target, nil)
 	require.NoError(t, err)
 	require.NoError(t, resp.Body.Close())
-	t.Cleanup(func() { _ = conn.Close() })
+	t.Cleanup(func() { require.NoError(t, conn.Close()) })
 
 	client := &streamClient{events: make(chan string, 16), closed: make(chan error, 1)}
 	ponged := make(chan struct{}, 1)
@@ -618,7 +619,7 @@ func dialSSE(t *testing.T, base, key string) *streamClient {
 	resp, err := testclient.New(t).Do(req)
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, resp.StatusCode)
-	t.Cleanup(func() { _ = resp.Body.Close() })
+	t.Cleanup(func() { require.NoError(t, resp.Body.Close()) })
 
 	client := &streamClient{events: make(chan string, 16), closed: make(chan error, 1)}
 

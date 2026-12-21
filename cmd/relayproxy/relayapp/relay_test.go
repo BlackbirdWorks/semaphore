@@ -35,6 +35,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/relaycore"
 	"github.com/blackbirdworks/semaphore/internal/statedir"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
@@ -480,7 +481,9 @@ func startRelay(t *testing.T, ropts *rigOptions) *relayRig {
 
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = listener.Close() }) // the relay closes it when it serves; a failed bind never does
+	t.Cleanup(
+		func() { testhelpers.LogError(t, listener.Close()) },
+	) // the relay closes it when it serves; a failed bind never does
 
 	rig.url = "http://" + listener.Addr().String()
 
@@ -520,7 +523,12 @@ func startRelay(t *testing.T, ropts *rigOptions) *relayRig {
 	args = append(args, opsFlags...)
 
 	seams := relayapp.Options{
-		Load:   bootstrap.LoadOptions{ReadFile: readFileOf(ropts), LookupEnv: ropts.lookupEnv, AllowInlineSecrets: false, SkipRelayChecks: false},
+		Load: bootstrap.LoadOptions{
+			ReadFile:           readFileOf(ropts),
+			LookupEnv:          ropts.lookupEnv,
+			AllowInlineSecrets: false,
+			SkipRelayChecks:    false,
+		},
 		Reload: rig.reload,
 		Deps: relaycore.Deps{
 			Broadcast: ropts.broadcast,
@@ -603,7 +611,9 @@ func (r *relayRig) addOpsListener(t *testing.T, ropts *rigOptions, serverOpts *[
 
 	opsListener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = opsListener.Close() }) // the relay closes it when it serves; a failed bind never does
+	t.Cleanup(
+		func() { testhelpers.LogError(t, opsListener.Close()) },
+	) // the relay closes it when it serves; a failed bind never does
 
 	r.opsURL = "http://" + opsListener.Addr().String()
 	*serverOpts = append(*serverOpts, api.WithMonitoringListener(opsListener))
@@ -914,7 +924,7 @@ func TestRunRefusesWhatItCanNotServe(t *testing.T) {
 	taken, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 
-	t.Cleanup(func() { _ = taken.Close() })
+	t.Cleanup(func() { require.NoError(t, taken.Close()) })
 
 	dir := t.TempDir()
 	st := &store{t: t, dir: dir}

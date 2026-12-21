@@ -333,5 +333,5 @@ func takeDown(t *testing.T, held *store) {
 	}
 
 	require.NoError(t, os.Chmod(held.dir, 0o000))
-	t.Cleanup(func() { _ = os.Chmod(held.dir, 0o750) })
+	t.Cleanup(func() { require.NoError(t, os.Chmod(held.dir, 0o750)) })
 }

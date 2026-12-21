@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/retriever"
 	"github.com/blackbirdworks/semaphore/retriever/postgresqlretriever"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/pgfake"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
@@ -260,7 +261,10 @@ func TestRetriever_ShutdownBesideRetrieve(t *testing.T) {
 
 	var wg sync.WaitGroup
 
-	wg.Go(func() { _, _ = r.Retrieve(context.Background()) })
+	wg.Go(func() {
+		_, err := r.Retrieve(context.Background())
+		testhelpers.LogError(t, err)
+	})
 
 	wg.Go(func() { assert.NoError(t, r.Shutdown(context.Background())) })
 

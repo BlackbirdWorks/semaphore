@@ -60,7 +60,7 @@ func TestRoundTrip(t *testing.T) {
 		DailyRetention: usagefold.DefaultDailyRetention, Now: now,
 	}
 
-	t.Cleanup(func() { _ = exp.Close() })
+	t.Cleanup(func() { require.NoError(t, exp.Close()) })
 
 	for _, record := range roundTripRecords() {
 		require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{record}))

@@ -25,6 +25,7 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relayapp"
 	"github.com/blackbirdworks/semaphore/internal/relay/api"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
@@ -119,7 +120,7 @@ func startSlowRequest(t *testing.T, rig *relayRig, reads <-chan string) *slowReq
 
 	conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", strings.TrimPrefix(rig.url, "http://"))
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = conn.Close() })
+	t.Cleanup(func() { require.NoError(t, conn.Close()) })
 
 	head := fmt.Sprintf("POST %s HTTP/1.1\r\nHost: relay\r\nX-Api-Key: %s\r\nContent-Type: application/json\r\n"+
 		"Content-Length: %d\r\n\r\n", evalPath, tenantKey, len(slowBody))
@@ -800,13 +801,13 @@ func startSignalRelay(t *testing.T, tt *realSignalCase) *signalRun {
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 
-	t.Cleanup(func() { _ = listener.Close() }) // already closed by the relay when the test passes
+	t.Cleanup(func() { testhelpers.LogError(t, listener.Close()) }) // already closed by the relay when the test passes
 
 	// the probes are served by the ops listener, which a failed start does not reach
 	opsListener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 
-	t.Cleanup(func() { _ = opsListener.Close() })
+	t.Cleanup(func() { testhelpers.LogError(t, opsListener.Close()) })
 
 	opsAddress := opsListener.Addr().String()
 	args := []string{"--config", cfg}

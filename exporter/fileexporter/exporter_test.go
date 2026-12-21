@@ -871,16 +871,16 @@ func TestFile_Export_OutputDir(t *testing.T) {
 					t.Skip("directory permissions are not enforced the same way on Windows")
 				}
 
-				err := os.MkdirAll(fields.OutputDir, 0o750)
-				require.NoError(t, err)
-				err = os.Chmod(fields.OutputDir, 0o000) // Remove all permissions
-				assert.NoError(t, err)
+				err2 := os.MkdirAll(fields.OutputDir, 0o750)
+				require.NoError(t, err2)
+				err2 = os.Chmod(fields.OutputDir, 0o000) // Remove all permissions
+				assert.NoError(t, err2)
 			},
 			teardown: func(t *testing.T, fields fileExportFields) {
 				t.Helper()
 
-				err := os.Chmod(fields.OutputDir, 0o755) // Restore permissions for cleanup
-				assert.NoError(t, err)
+				err2 := os.Chmod(fields.OutputDir, 0o755) // Restore permissions for cleanup
+				assert.NoError(t, err2)
 			},
 		},
 		{
@@ -917,16 +917,16 @@ func TestFile_Export_OutputDir(t *testing.T) {
 				// Only the dedicated parent of this case loses its permissions, the other
 				// cases of this table run in parallel in sibling directories of tempDir.
 				parent := filepath.Dir(fields.OutputDir)
-				err := os.MkdirAll(parent, 0o750)
-				require.NoError(t, err)
-				err = os.Chmod(parent, 0o000) // Remove all permissions
-				assert.NoError(t, err)
+				err2 := os.MkdirAll(parent, 0o750)
+				require.NoError(t, err2)
+				err2 = os.Chmod(parent, 0o000) // Remove all permissions
+				assert.NoError(t, err2)
 			},
 			teardown: func(t *testing.T, fields fileExportFields) {
 				t.Helper()
 
-				err := os.Chmod(filepath.Dir(fields.OutputDir), 0o755) // Restore permissions for cleanup
-				assert.NoError(t, err)
+				err2 := os.Chmod(filepath.Dir(fields.OutputDir), 0o755) // Restore permissions for cleanup
+				assert.NoError(t, err2)
 			},
 		},
 		{
@@ -1042,8 +1042,11 @@ func assertExportOutput(
 		return
 	}
 
-	expectedContent, _ := os.ReadFile(expectedContentPath)
-	gotContent, _ := os.ReadFile(filePath)
+	expectedContent, err := os.ReadFile(expectedContentPath)
+	require.NoError(t, err)
+
+	gotContent, err2 := os.ReadFile(filePath)
+	require.NoError(t, err2)
 	assert.Equal(
 		t,
 		string(expectedContent),

@@ -11,6 +11,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 )
 
@@ -101,7 +102,7 @@ func FuzzUnmarshalFlags(f *testing.F) {
 			return
 		}
 
-		assert.NotPanics(t, func() { _ = flagspec.ValidateFlags(flags) })
+		assert.NotPanics(t, func() { testhelpers.LogError(t, flagspec.ValidateFlags(flags)) })
 	})
 }
 
@@ -129,7 +130,7 @@ func FuzzUnmarshalSegments(f *testing.F) {
 				continue
 			}
 
-			assert.NotPanics(t, func() { _ = flagspec.ValidateSegments(doc) })
+			assert.NotPanics(t, func() { testhelpers.LogError(t, flagspec.ValidateSegments(doc)) })
 		}
 	})
 }

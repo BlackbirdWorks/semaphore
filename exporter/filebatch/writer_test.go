@@ -329,7 +329,7 @@ func TestWriter_Write_ParquetUsageRoundTrip(t *testing.T) {
 	file, err := local.NewLocalFileReader(filepath.Join(dir, "usage.parquet"))
 	require.NoError(t, err)
 
-	defer func() { _ = file.Close() }()
+	defer func() { require.NoError(t, file.Close()) }()
 
 	rows, err := reader.NewParquetReader(file, new(exporter.UsageEvent), 1)
 	require.NoError(t, err)
@@ -507,7 +507,7 @@ func TestWriter_Write_PanicInFormatterClosesTheFile(t *testing.T) {
 			}}}
 
 			for range 100 {
-				assert.PanicsWithValue(t, "formatter bug", func() { _ = writer.Write(events) })
+				assert.PanicsWithValue(t, "formatter bug", func() { assert.NoError(t, writer.Write(events)) })
 			}
 
 			open, counted := openDescriptors(t, file)

@@ -16,6 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/notifier/webhooknotifier"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/pkgs/signer"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
@@ -103,7 +104,9 @@ func newBlockingEndpoint(t *testing.T) *blockingEndpoint {
 	server := &http.Server{
 		ReadHeaderTimeout: time.Minute,
 		Handler: http.HandlerFunc(func(_ http.ResponseWriter, req *http.Request) {
-			body, _ := io.ReadAll(req.Body)
+			body, err2 := io.ReadAll(req.Body)
+			assert.NoError(t, err2)
+
 			endpoint.arrived <- received{header: req.Header.Clone(), body: string(body)}
 
 			<-endpoint.release
@@ -114,11 +117,11 @@ func newBlockingEndpoint(t *testing.T) *blockingEndpoint {
 	go func() {
 		defer close(done)
 
-		_ = server.Serve(listener)
+		testhelpers.LogError(t, server.Serve(listener))
 	}()
 
 	t.Cleanup(func() {
-		_ = server.Close()
+		require.NoError(t, server.Close())
 
 		<-done
 	})

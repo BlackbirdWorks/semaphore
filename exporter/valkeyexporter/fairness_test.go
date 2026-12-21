@@ -65,7 +65,7 @@ func TestExporter_Export_AStalledNodeDoesNotKeepHealthySetsOut(t *testing.T) {
 		return stalledSet{Client: client, set: "a", down: &down, cancel: &cancel}, nil
 	}})
 
-	t.Cleanup(func() { _ = exp.Close() })
+	t.Cleanup(func() { require.NoError(t, exp.Close()) })
 
 	used := now().Add(-time.Minute)
 	events := []exporter.ExportableEvent{

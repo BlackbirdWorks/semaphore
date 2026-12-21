@@ -235,7 +235,8 @@ func TestAllFlagsState(t *testing.T) {
 				defer goff.Close()
 			} else {
 				// we close directly so we can test with module not init
-				goff, _ = semaphore.New(&tt.config)
+				goff, err = semaphore.New(&tt.config)
+				require.NoError(t, err)
 				goff.Close()
 			}
 
@@ -446,7 +447,8 @@ func TestFlagStates(t *testing.T) {
 				defer goff.Close()
 			} else {
 				// we close directly so we can test with module not init
-				goff, _ = semaphore.New(&tt.config)
+				goff, err = semaphore.New(&tt.config)
+				require.NoError(t, err)
 				goff.Close()
 			}
 
@@ -462,7 +464,8 @@ func TestFlagStates(t *testing.T) {
 			compareJSONWithTimestampHandling(t, tt.wantJSONFile, marshaled)
 
 			// no data exported
-			files, _ := os.ReadDir(exportDir)
+			files, err2 := os.ReadDir(exportDir)
+			require.NoError(t, err2)
 			assert.Empty(t, files)
 		})
 	}
@@ -605,7 +608,8 @@ func TestAllFlagsFromCache(t *testing.T) {
 				assert.Len(t, flags, tt.wantFlags)
 			} else {
 				// we close directly so we can test with module not init
-				goff, _ = semaphore.New(&tt.config)
+				goff, err = semaphore.New(&tt.config)
+				require.NoError(t, err)
 				goff.Close()
 
 				_, getFlagsFromCacheErr := goff.FlagsFromCache()
@@ -627,13 +631,36 @@ func TestFlagsFromCacheReadOnly(t *testing.T) {
     - date: 2999-01-01T00:00:00Z
       defaultRule: {variation: B}
 `), 0o600))
-	goff, err := semaphore.New(&semaphore.Config{Retriever: &fileretriever.Retriever{Path: path}, LeveledLogger: nil, Name: nil, EvaluationContextEnrichment: nil, Segments: nil, SegmentProvider: nil, PersistentFlagConfigurationFile: "", FileFormat: "", Environment: "", Notifiers: nil, DataExporters: nil, Retrievers: nil, DataExporter: semaphore.DataExporter{
-		Exporter:          nil,
-		ExporterEventType: "",
-		FlushInterval:     0,
-		MaxEventInMemory:  0,
-		MaxQueuedEvents:   0,
-	}, PollingInterval: 0, EventQueueSize: 0, ExporterCleanQueueInterval: 0, StartWithRetrieverError: false, Offline: false, DisableNotifierOnInit: false, EnablePollingJitter: false})
+	goff, err := semaphore.New(
+		&semaphore.Config{
+			Retriever:                       &fileretriever.Retriever{Path: path},
+			LeveledLogger:                   nil,
+			Name:                            nil,
+			EvaluationContextEnrichment:     nil,
+			Segments:                        nil,
+			SegmentProvider:                 nil,
+			PersistentFlagConfigurationFile: "",
+			FileFormat:                      "",
+			Environment:                     "",
+			Notifiers:                       nil,
+			DataExporters:                   nil,
+			Retrievers:                      nil,
+			DataExporter: semaphore.DataExporter{
+				Exporter:          nil,
+				ExporterEventType: "",
+				FlushInterval:     0,
+				MaxEventInMemory:  0,
+				MaxQueuedEvents:   0,
+			},
+			PollingInterval:            0,
+			EventQueueSize:             0,
+			ExporterCleanQueueInterval: 0,
+			StartWithRetrieverError:    false,
+			Offline:                    false,
+			DisableNotifierOnInit:      false,
+			EnablePollingJitter:        false,
+		},
+	)
 	require.NoError(t, err)
 
 	defer goff.Close()

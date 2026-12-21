@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/api"
@@ -72,7 +73,12 @@ func startRelayWithEventStream(t *testing.T, baseURL string, inactivityDelaySec 
 func startRelayAt(t *testing.T, cfgPath string, mutate func(*bootstrap.Config)) string {
 	t.Helper()
 
-	load := bootstrap.LoadOptions{ReadFile: os.ReadFile, LookupEnv: noEnv, AllowInlineSecrets: false, SkipRelayChecks: false}
+	load := bootstrap.LoadOptions{
+		ReadFile:           os.ReadFile,
+		LookupEnv:          noEnv,
+		AllowInlineSecrets: false,
+		SkipRelayChecks:    false,
+	}
 
 	cfg, err := bootstrap.Load(&bootstrap.Overrides{Config: cfgPath}, load)
 	require.NoError(t, err)
@@ -102,7 +108,12 @@ func startRelayWithFlagSet(t *testing.T, flagsYAML string, keyed bool) string {
 
 	storeDir := writeTempFlagStore(t, flagsYAML, keyed)
 	cfgPath := filepath.Join("..", "bootstrap.yaml")
-	load := bootstrap.LoadOptions{ReadFile: os.ReadFile, LookupEnv: noEnv, AllowInlineSecrets: false, SkipRelayChecks: false}
+	load := bootstrap.LoadOptions{
+		ReadFile:           os.ReadFile,
+		LookupEnv:          noEnv,
+		AllowInlineSecrets: false,
+		SkipRelayChecks:    false,
+	}
 
 	cfg, err := bootstrap.Load(&bootstrap.Overrides{Config: cfgPath}, load)
 	require.NoError(t, err)
@@ -165,17 +176,17 @@ func startRelayFromConfig(
 		defer stopCancel()
 
 		if streams != nil {
-			_ = streams.Close(stopCtx)
+			require.NoError(t, streams.Close(stopCtx))
 		}
 
 		if serverOwnsListener {
 			server.Stop(stopCtx)
 		} else if listener != nil {
-			_ = listener.Close()
+			require.NoError(t, listener.Close())
 		}
 
 		if core != nil {
-			_ = core.Shutdown(stopCtx)
+			require.NoError(t, core.Shutdown(stopCtx))
 		}
 
 		cancel()
@@ -218,7 +229,7 @@ func startRelayFromConfig(
 	// the probes are served by the ops listener, on a port of its own
 	opsListener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = opsListener.Close() })
+	t.Cleanup(func() { require.NoError(t, opsListener.Close()) })
 
 	opsAddr, ok := opsListener.Addr().(*net.TCPAddr)
 	require.True(t, ok, "expected *net.TCPAddr listener address")
@@ -245,7 +256,7 @@ func startRelayFromConfig(
 
 	serverOwnsListener = true
 
-	loops.Go(func() { _ = core.Run(ctx) })
+	loops.Go(func() { assert.NoError(t, core.Run(ctx)) })
 	loops.Go(func() { server.StartWithContext(ctx) })
 
 	waitGeneration(t, rounds, 1)
@@ -294,7 +305,7 @@ func waitReadyz(t *testing.T, baseURL string) {
 
 		resp, err := client.Do(req)
 		if err == nil {
-			_ = resp.Body.Close()
+			require.NoError(t, resp.Body.Close())
 
 			if resp.StatusCode == http.StatusOK && ctx.Err() == nil {
 				return

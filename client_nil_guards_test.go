@@ -21,10 +21,12 @@ func TestVariationWithoutContextRecordsItsEvent(t *testing.T) {
 		name string
 	}{
 		{name: "bool", call: func(c *semaphore.Client) {
-			_, _ = c.BoolVariation(fixtures.FlagKeyTest, nil, false)
+			_, err := c.BoolVariation(fixtures.FlagKeyTest, nil, false)
+			assert.NoError(t, err)
 		}},
 		{name: "bool details", call: func(c *semaphore.Client) {
-			_, _ = c.BoolVariationDetails(fixtures.FlagKeyTest, nil, false)
+			_, err := c.BoolVariationDetails(fixtures.FlagKeyTest, nil, false)
+			assert.NoError(t, err)
 		}},
 	}
 

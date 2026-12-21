@@ -134,7 +134,7 @@ func newSequence(t *testing.T, seed uint64) *sequence {
 		seq.exp.MaxRemembered = 6
 	}
 
-	t.Cleanup(func() { _ = seq.exp.Close() })
+	t.Cleanup(func() { require.NoError(t, seq.exp.Close()) })
 
 	return seq
 }

@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
@@ -41,7 +42,8 @@ func TestRetriever_ShutdownClosesTheIdleConnectionsOfItsTLSTransport(t *testing.
 			closed := make(chan struct{}, 8)
 
 			srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				_, _ = w.Write([]byte(tlsBody))
+				_, err := w.Write([]byte(tlsBody))
+				assert.NoError(t, err)
 			}))
 			srv.TLS = &tls.Config{Certificates: []tls.Certificate{serverCert.tls}, MinVersion: tls.VersionTLS12}
 			srv.Config.ConnState = func(_ net.Conn, state http.ConnState) {

@@ -62,7 +62,7 @@ func TestExporter_Export_StartupRole(t *testing.T) {
 			ctx := logctx.With(t.Context(), logger)
 			exp := &redisexporter.Exporter{Dial: dialTo(fake), KeyPrefix: "p", HourlyRetention: time.Hour, Now: now}
 
-			t.Cleanup(func() { _ = exp.Close() })
+			t.Cleanup(func() { require.NoError(t, exp.Close()) })
 
 			err := exp.Export(ctx, []exporter.ExportableEvent{usage("s", "a", 5, now().Add(-time.Minute))})
 
@@ -99,7 +99,7 @@ func TestExporter_RoundTrips(t *testing.T) {
 			fake := valkeyfake.Start(t, now)
 			exp := &redisexporter.Exporter{Dial: dialTo(fake), KeyPrefix: "p", HourlyRetention: time.Hour, Now: now}
 
-			t.Cleanup(func() { _ = exp.Close() })
+			t.Cleanup(func() { require.NoError(t, exp.Close()) })
 
 			used := now().Add(-time.Minute)
 			records := make([]exporter.ExportableEvent, 0, tt.flags)

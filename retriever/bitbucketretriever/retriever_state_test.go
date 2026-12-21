@@ -16,7 +16,13 @@ func newBitbucket() *http.Client {
 	network := memhttp.New()
 	network.Handle("api.bitbucket.org", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("X-Ratelimit-Limit", "100")
-		_, _ = w.Write([]byte("flag: {}\n"))
+
+		_, err := w.Write([]byte("flag: {}\n"))
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+
+			return
+		}
 	}))
 
 	return &http.Client{Transport: network}

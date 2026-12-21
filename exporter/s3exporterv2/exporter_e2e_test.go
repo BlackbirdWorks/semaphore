@@ -178,13 +178,13 @@ func TestE2E_Export(t *testing.T) {
 				t.Helper()
 				f := filepath.Join(t.TempDir(), "out.parquet")
 				require.NoError(t, os.WriteFile(f, content, 0o600))
-				fr, err := local.NewLocalFileReader(f)
-				require.NoError(t, err)
+				fr, err2 := local.NewLocalFileReader(f)
+				require.NoError(t, err2)
 
-				defer func() { _ = fr.Close() }()
+				defer func() { require.NoError(t, fr.Close()) }()
 
-				parquetReader, err := reader.NewParquetReader(fr, new(exporter.FeatureEvent), int64(runtime.NumCPU()))
-				require.NoError(t, err)
+				parquetReader, err2 := reader.NewParquetReader(fr, new(exporter.FeatureEvent), int64(runtime.NumCPU()))
+				require.NoError(t, err2)
 
 				defer parquetReader.ReadStop()
 

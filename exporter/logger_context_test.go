@@ -137,7 +137,7 @@ func TestManager_ExporterLoggerFromContext(t *testing.T) {
 				}},
 				exporter.DefaultExporterCleanQueueInterval, service)
 
-			t.Cleanup(func() { _ = mgr.Stop(context.Background()) })
+			t.Cleanup(func() { require.NoError(t, mgr.Stop(context.Background())) })
 
 			tt.act(t, mgr)
 

@@ -36,7 +36,7 @@ func TestRetriever_CursorFailsMidway(t *testing.T) {
 	ctx := logctx.With(context.Background(), slog.New(slog.DiscardHandler))
 
 	require.NoError(t, r.Init(ctx, nil))
-	t.Cleanup(func() { _ = r.Shutdown(context.Background()) })
+	t.Cleanup(func() { require.NoError(t, r.Shutdown(context.Background())) })
 
 	got, err := r.Retrieve(ctx)
 	require.Error(t, err, "a cursor that failed after the first batch must not return the flags read so far")

@@ -26,7 +26,7 @@ func TestExporter_Export_RefusedCommandWithoutCounts(t *testing.T) {
 	ctx := logctx.With(t.Context(), logger)
 	exp := hourOnly(store)
 
-	t.Cleanup(func() { _ = exp.Close() })
+	t.Cleanup(func() { require.NoError(t, exp.Close()) })
 
 	used := now().Add(-1)
 
@@ -56,7 +56,7 @@ func TestExporter_Export_RefusalGainsCounts(t *testing.T) {
 	ctx := logctx.With(t.Context(), logger)
 	exp := hourOnly(store)
 
-	t.Cleanup(func() { _ = exp.Close() })
+	t.Cleanup(func() { require.NoError(t, exp.Close()) })
 
 	used := now().Add(-1)
 
@@ -100,7 +100,7 @@ func TestExporter_Export_RecoveryLineMatchesWhatHappened(t *testing.T) {
 			ctx := logctx.With(t.Context(), logger)
 			exp := hourOnly(store)
 
-			t.Cleanup(func() { _ = exp.Close() })
+			t.Cleanup(func() { require.NoError(t, exp.Close()) })
 
 			used := now().Add(-1)
 

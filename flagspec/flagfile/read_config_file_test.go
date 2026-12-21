@@ -345,7 +345,7 @@ func TestRead_DefaultLocationThatCannotBeEntered(t *testing.T) {
 	require.NoError(t, os.Mkdir(closed, 0o700))
 	require.NoError(t, os.WriteFile(filepath.Join(closed, "flags.semaphore.yaml"), []byte("f: {}"), 0o600))
 	require.NoError(t, os.Chmod(closed, 0o000))
-	t.Cleanup(func() { _ = os.Chmod(closed, 0o700) })
+	t.Cleanup(func() { require.NoError(t, os.Chmod(closed, 0o700)) })
 
 	open := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(open, "flags.semaphore.yaml"), []byte("f: {}"), 0o600))

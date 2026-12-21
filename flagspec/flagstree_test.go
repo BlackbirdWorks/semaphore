@@ -11,6 +11,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 const flagAX = "a: {x: 1}\n"
@@ -376,7 +377,8 @@ func TestFlagsTree_Hostile(t *testing.T) {
 			assert.Len(t, entries, tt.wantCount)
 
 			for i := range entries {
-				_, _ = tree.CheckEntry(&entries[i])
+				_, err = tree.CheckEntry(&entries[i])
+				testhelpers.LogError(t, err)
 			}
 		})
 	}

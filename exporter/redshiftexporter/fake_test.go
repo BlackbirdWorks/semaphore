@@ -254,7 +254,13 @@ func writeFault(w http.ResponseWriter, fault *apiFault) {
 	w.Header().Set("Content-Type", "application/x-amz-json-1.1")
 	w.Header().Set("X-Amzn-Errortype", fault.Code)
 	w.WriteHeader(fault.Status)
-	_, _ = fmt.Fprintf(w, `{"__type":%q,"message":%q}`, fault.Code, fault.Message)
+
+	_, err := fmt.Fprintf(w, `{"__type":%q,"message":%q}`, fault.Code, fault.Message)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+
+		return
+	}
 }
 
 func (f *fakeRedshift) batch(w http.ResponseWriter) any {

@@ -31,7 +31,7 @@ func TestExporter_Export_PartialFailureCountsOnce(t *testing.T) {
 	store, fake := fakeEnv(t)
 	exp := hourOnly(store)
 
-	t.Cleanup(func() { _ = exp.Close() })
+	t.Cleanup(func() { require.NoError(t, exp.Close()) })
 
 	used := now().Add(-time.Minute)
 	events := []exporter.ExportableEvent{usage("s", "a", 5, used), usage("s", "b", 7, used)}
@@ -55,7 +55,7 @@ func TestExporter_Export_OnlyTheSetsThatDidNotCommitAreRepeated(t *testing.T) {
 	store, fake := fakeEnv(t)
 	exp := hourOnly(store)
 
-	t.Cleanup(func() { _ = exp.Close() })
+	t.Cleanup(func() { require.NoError(t, exp.Close()) })
 
 	used := now().Add(-time.Minute)
 	events := []exporter.ExportableEvent{usage("s1", "a", 5, used), usage("s2", "b", 7, used)}
@@ -83,7 +83,7 @@ func TestExporter_Export_RefusalForGoodDropsOnlyThatSet(t *testing.T) {
 	ctx := logctx.With(t.Context(), logger)
 	exp := hourOnly(store)
 
-	t.Cleanup(func() { _ = exp.Close() })
+	t.Cleanup(func() { require.NoError(t, exp.Close()) })
 
 	used := now().Add(-time.Minute)
 	events := []exporter.ExportableEvent{usage("s1", "a", 5, used), usage("s2", "b", 7, used)}
@@ -111,7 +111,7 @@ func TestExporter_Export_FlushIsBoundedByTimeout(t *testing.T) {
 	exp := hourOnly(store)
 	exp.Timeout = 100 * time.Millisecond
 
-	t.Cleanup(func() { _ = exp.Close() })
+	t.Cleanup(func() { require.NoError(t, exp.Close()) })
 
 	fake.Inject(valkeyfake.FaultHang, 0)
 
@@ -150,7 +150,7 @@ func TestExporter_Export_RefusalAtTheDoorIsNotLoss(t *testing.T) {
 			store, fake := fakeEnv(t)
 			exp := hourOnly(store)
 
-			t.Cleanup(func() { _ = exp.Close() })
+			t.Cleanup(func() { require.NoError(t, exp.Close()) })
 
 			used := now().Add(-time.Minute)
 			events := []exporter.ExportableEvent{usage("s", "a", 5, used)}
@@ -213,7 +213,7 @@ func TestExporter_Export_QueueRefusals(t *testing.T) {
 			store, fake := fakeEnv(t)
 			exp := hourOnly(store)
 
-			t.Cleanup(func() { _ = exp.Close() })
+			t.Cleanup(func() { require.NoError(t, exp.Close()) })
 
 			// a refusal for good is sent once; one that may pass is sent again in the second round of the flush
 			fake.InjectQueueReply(tt.code, 0)
@@ -261,7 +261,7 @@ func TestExporter_Export_ReplyWithoutCodeIsOwed(t *testing.T) {
 			store, fake := fakeEnv(t)
 			exp := hourOnly(store)
 
-			t.Cleanup(func() { _ = exp.Close() })
+			t.Cleanup(func() { require.NoError(t, exp.Close()) })
 
 			used := now().Add(-time.Minute)
 			events := []exporter.ExportableEvent{usage("s", "a", 5, used)}
@@ -302,7 +302,7 @@ func TestExporter_Export_MultiRefusedOnly(t *testing.T) {
 	store, fake := fakeEnv(t)
 	exp := hourOnly(store)
 
-	t.Cleanup(func() { _ = exp.Close() })
+	t.Cleanup(func() { require.NoError(t, exp.Close()) })
 
 	used := now().Add(-time.Minute)
 	events := []exporter.ExportableEvent{usage("s", "a", 5, used)}
@@ -360,7 +360,7 @@ func TestExporter_Export_ResendCountsOnce(t *testing.T) {
 			store, fake := fakeEnv(t)
 			exp := hourOnly(store)
 
-			t.Cleanup(func() { _ = exp.Close() })
+			t.Cleanup(func() { require.NoError(t, exp.Close()) })
 
 			used := now().Add(-time.Minute)
 			first := []exporter.ExportableEvent{usage("s1", "a", 5, used), usage("s2", "b", 7, used)}
@@ -392,7 +392,7 @@ func TestExporter_Export_MultiRefusedThenACommandFails(t *testing.T) {
 	ctx := logctx.With(t.Context(), logger)
 	exp := hourOnly(store)
 
-	t.Cleanup(func() { _ = exp.Close() })
+	t.Cleanup(func() { require.NoError(t, exp.Close()) })
 
 	used := now().Add(-time.Minute)
 	events := []exporter.ExportableEvent{usage("s", "a", 5, used), usage("s", "b", 7, used)}

@@ -115,7 +115,8 @@ func Test_SingleConsumer(t *testing.T) {
 		})
 	require.NoError(t, err)
 
-	got, _ = eventStore.GetPendingEventCount(consumerName)
+	got, err = eventStore.GetPendingEventCount(consumerName)
+	require.NoError(t, err)
 	assert.Equal(t, int64(0), got)
 
 	// restart producing
@@ -1164,7 +1165,7 @@ func Test_Manager_FailingExporterIsBounded(t *testing.T) {
 				MaxFlushBackoff: 0,
 				RetryMaxElapsed: 0,
 			}}, time.Hour, nil)
-			defer func() { _ = mgr.Stop(context.Background()) }()
+			defer func() { testhelpers.LogError(t, mgr.Stop(context.Background())) }()
 
 			const totalEvents = 100000
 			for range totalEvents {

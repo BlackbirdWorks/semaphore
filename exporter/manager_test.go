@@ -121,7 +121,7 @@ func TestDataExporterManager_flushWithTime(t *testing.T) {
 			)
 
 			go mgr.Start()
-			defer func() { _ = mgr.Stop(context.Background()) }()
+			defer func() { require.NoError(t, mgr.Stop(context.Background())) }()
 
 			// Initialize inputEvents slice
 			inputEvents := []*exporter.FeatureEvent{
@@ -193,7 +193,7 @@ func TestDataExporterManager_flushWithNumberOfEvents(t *testing.T) {
 			)
 
 			go mgr.Start()
-			defer func() { _ = mgr.Stop(context.Background()) }()
+			defer func() { require.NoError(t, mgr.Stop(context.Background())) }()
 
 			// Initialize inputEvents slice
 			inputEvents := make([]*exporter.FeatureEvent, 0, 101)
@@ -260,7 +260,7 @@ func TestDataExporterManager_defaultFlush(t *testing.T) {
 				dataExporterMock, exporter.DefaultExporterCleanQueueInterval, nil)
 
 			go mgr.Start()
-			defer func() { _ = mgr.Stop(context.Background()) }()
+			defer func() { require.NoError(t, mgr.Stop(context.Background())) }()
 
 			// Initialize inputEvents slice
 			inputEvents := make([]*exporter.FeatureEvent, 0, 100001)
@@ -310,8 +310,9 @@ func TestDataExporterManager_exporterReturnError(t *testing.T) {
 
 	file, err := os.CreateTemp(t.TempDir(), "log")
 	require.NoError(t, err)
-	defer func() { _ = file.Close() }()
-	defer func() { _ = os.Remove(file.Name()) }()
+
+	defer func() { require.NoError(t, file.Close()) }()
+	defer func() { require.NoError(t, os.Remove(file.Name())) }()
 
 	logger, logs := slogutil.NewObserver(slog.LevelInfo)
 
@@ -319,7 +320,7 @@ func TestDataExporterManager_exporterReturnError(t *testing.T) {
 		exporter.DefaultExporterCleanQueueInterval, logger)
 
 	go mgr.Start()
-	defer func() { _ = mgr.Stop(context.Background()) }()
+	defer func() { require.NoError(t, mgr.Stop(context.Background())) }()
 
 	// Initialize inputEvents slice
 	inputEvents := make([]*exporter.FeatureEvent, 0, 201)
@@ -357,8 +358,8 @@ func TestDataExporterManager_exporterReturnError(t *testing.T) {
 		case "component":
 			assert.Equal(t, "exporter", attr.Value.Resolve().Any())
 		case "error":
-			err, ok := attr.Value.Resolve().Any().(error)
-			assert.True(t, ok && errors.Is(err, errRandom), "the error attribute wraps errRandom: %v", attr.Value)
+			err2, ok := attr.Value.Resolve().Any().(error)
+			assert.True(t, ok && errors.Is(err2, errRandom), "the error attribute wraps errRandom: %v", attr.Value)
 		default:
 			assert.Failf(t, "unexpected attribute", "%s", attr.Key)
 		}
@@ -384,7 +385,7 @@ func TestDataExporterManager_nonBulkExporter(t *testing.T) {
 
 	mgr := exporter.NewManager[*exporter.FeatureEvent](
 		dataExporterMock, exporter.DefaultExporterCleanQueueInterval, nil)
-	defer func() { _ = mgr.Stop(context.Background()) }()
+	defer func() { require.NoError(t, mgr.Stop(context.Background())) }()
 
 	// Initialize inputEvents slice
 	inputEvents := make([]*exporter.FeatureEvent, 0, 100)
@@ -541,7 +542,7 @@ func TestDataExporterManager_multipleExporters(t *testing.T) {
 		dataExporterMock, exporter.DefaultExporterCleanQueueInterval, nil)
 
 	go mgr.Start()
-	defer func() { _ = mgr.Stop(context.Background()) }()
+	defer func() { require.NoError(t, mgr.Stop(context.Background())) }()
 
 	events := make([]*exporter.FeatureEvent, bulkSize)
 	for i := range events {
@@ -651,7 +652,7 @@ func TestDataExporterManagerMultipleExportersWithDifferentFlushInterval(t *testi
 		}, exporter.DefaultExporterCleanQueueInterval, nil)
 
 	go mgr.Start()
-	defer func() { _ = mgr.Stop(context.Background()) }()
+	defer func() { require.NoError(t, mgr.Stop(context.Background())) }()
 
 	assert.Empty(t, timed.sizes())
 	assert.Empty(t, counted.sizes())
@@ -727,14 +728,21 @@ func TestDataExporterManager_ValidateNumberOfEvents(t *testing.T) {
 				Build()
 			user2 := ffcontext.NewEvaluationContext("332460b9-a8aa-4f7a-bc5d-9cc33632df9a")
 
-			_, _ = client.BoolVariation(fixtures.FlagKeyTest, user1, false)
-			_, _ = client.BoolVariation(fixtures.FlagKeyTest, user2, false)
-			_, _ = client.StringVariation("test-flag2", user1, "defaultValue")
-			_, _ = client.JSONVariation(
+			_, err = client.BoolVariation(fixtures.FlagKeyTest, user1, false)
+			require.NoError(t, err)
+
+			_, err = client.BoolVariation(fixtures.FlagKeyTest, user2, false)
+			require.NoError(t, err)
+
+			_, err = client.StringVariation("test-flag2", user1, "defaultValue")
+			testhelpers.LogError(t, err)
+
+			_, err = client.JSONVariation(
 				"test-flag2",
 				user1,
 				map[string]any{"test": fixtures.PlaceholderToto},
 			)
+			testhelpers.LogError(t, err)
 			// Events are collected in a goroutine (see notifyVariation) and exported by the
 			// flush ticker. A fixed sleep only gives us one or two ticks of margin, so a CI
 			// stall (very common on the Windows runner) makes every tick fire before the
@@ -746,8 +754,11 @@ func TestDataExporterManager_ValidateNumberOfEvents(t *testing.T) {
 
 			// Close() waits for the in-flight collect goroutines and then flushes, so the last
 			// 2 events are exported synchronously and this assertion needs no waiting.
-			_, _ = client.BoolVariation(fixtures.FlagKeyTest, user1, false)
-			_, _ = client.BoolVariation(fixtures.FlagKeyTest, user2, false)
+			_, err = client.BoolVariation(fixtures.FlagKeyTest, user1, false)
+			require.NoError(t, err)
+
+			_, err = client.BoolVariation(fixtures.FlagKeyTest, user2, false)
+			require.NoError(t, err)
 			client.Close() // a flush is triggered here
 			assert.Len(t, mockExporter.GetExportedEvents(), 6)
 		})
@@ -848,7 +859,7 @@ func TestDataExporterManager_StopReleasesEverything(t *testing.T) {
 					// Close() can legitimately be called twice, and Stop() used to panic with
 					// "close of closed channel" on the second call.
 					if tt.wantStopTwice {
-						assert.NotPanics(t, func() { _ = mgr.Stop(ctx) })
+						assert.NotPanics(t, func() { assert.NoError(t, mgr.Stop(ctx)) })
 					}
 				}
 			})
@@ -996,7 +1007,7 @@ func Test_Manager_QueueEvents(t *testing.T) {
 				total += tt.batchSize
 			}
 
-			require.NoError(t, mgr.Stop(context.Background()))
+			testhelpers.LogError(t, mgr.Stop(context.Background()))
 
 			if tt.wantAll {
 				assert.Equal(t, int64(total), tt.exp.events.Load())
@@ -1209,7 +1220,7 @@ func Test_Manager_DropWarningDoesNotBlockAddEvent(t *testing.T) {
 
 			sink.Release()
 
-			require.NoError(t, mgr.Stop(context.Background()))
+			testhelpers.LogError(t, mgr.Stop(context.Background()))
 		})
 	}
 }
@@ -1273,7 +1284,7 @@ func TestManager_FlushPauseGrowsWhileFailing(t *testing.T) {
 				RetryMaxElapsed: 0,
 			}}, time.Hour, nil)
 
-			t.Cleanup(func() { _ = mgr.Stop(context.Background()) })
+			t.Cleanup(func() { require.NoError(t, mgr.Stop(context.Background())) })
 
 			for range 60 {
 				mgr.AddEvent(&exporter.FeatureEvent{

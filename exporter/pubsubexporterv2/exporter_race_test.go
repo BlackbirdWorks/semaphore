@@ -26,7 +26,7 @@ func TestExporter_ConcurrentFirstExport(t *testing.T) {
 		ProjectID: "project", Topic: "topic", Options: []option.ClientOption{option.WithGRPCConn(dial(t, server))},
 	}
 
-	t.Cleanup(func() { _ = exp.Close() })
+	t.Cleanup(func() { require.NoError(t, exp.Close()) })
 
 	events := []exporter.ExportableEvent{&exporter.FeatureEvent{
 		Kind: fixtures.KindFeature, ContextKind: "", UserKey: "", CreationDate: 0, Key: "k", Variation: "", Value: nil,

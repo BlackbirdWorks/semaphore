@@ -14,6 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/retriever"
 	"github.com/blackbirdworks/semaphore/retriever/mongodbretriever"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 func TestMongoDBRetriever_ShutdownWithoutInit(t *testing.T) {
@@ -71,7 +72,7 @@ func silentServer(t *testing.T) (string, chan net.Conn) {
 			select {
 			case accepted <- conn:
 			case <-stop:
-				_ = conn.Close()
+				assert.NoError(t, conn.Close())
 
 				return
 			}
@@ -82,14 +83,14 @@ func silentServer(t *testing.T) (string, chan net.Conn) {
 		// the loop ends first, then what it accepted is closed: no connection is left behind
 		close(stop)
 
-		_ = listener.Close()
+		require.NoError(t, listener.Close())
 
 		<-exited
 
 		for {
 			select {
 			case conn := <-accepted:
-				_ = conn.Close()
+				require.NoError(t, conn.Close())
 			default:
 				return
 			}
@@ -126,7 +127,8 @@ func TestMongoDBRetriever_Shutdown_DoesNotHoldStatus(t *testing.T) {
 	go func() {
 		defer close(retrieving)
 
-		_, _ = r.Retrieve(ctx)
+		_, err := r.Retrieve(ctx)
+		testhelpers.LogError(t, err)
 	}()
 
 	// the server has seen the connection and does not answer it
@@ -142,7 +144,7 @@ func TestMongoDBRetriever_Shutdown_DoesNotHoldStatus(t *testing.T) {
 	go func() {
 		defer close(shutdown)
 
-		_ = r.Shutdown(ctx)
+		assert.NoError(t, r.Shutdown(ctx))
 	}()
 
 	// Status turns to not ready as soon as Shutdown dropped the connection, whatever the disconnection does
@@ -171,7 +173,7 @@ func TestMongoDBRetriever_Shutdown_DoesNotHoldStatus(t *testing.T) {
 	// release the server: the connection attempt fails and the disconnection ends
 	select {
 	case conn := <-accepted:
-		_ = conn.Close()
+		require.NoError(t, conn.Close())
 	case <-ctx.Done():
 		require.Fail(t, "the connection is gone")
 	}

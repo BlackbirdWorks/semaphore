@@ -90,7 +90,7 @@ func TestExporter_Export_MemoryCapNeverHoldsAHealthySet(t *testing.T) {
 	clk := &stepClock{}
 	exp.Now = clk.now
 
-	t.Cleanup(func() { _ = exp.Close() })
+	t.Cleanup(func() { require.NoError(t, exp.Close()) })
 
 	used := now().Add(-time.Minute)
 	healthy := []string{"a-good", "bbb-good", "z-good"}
@@ -175,7 +175,7 @@ func TestExporter_Export_Remembered(t *testing.T) {
 			}})
 			exp.MaxRemembered = tt.limit
 
-			t.Cleanup(func() { _ = exp.Close() })
+			t.Cleanup(func() { require.NoError(t, exp.Close()) })
 
 			used := now().Add(-time.Minute)
 			events := []exporter.ExportableEvent{
@@ -220,7 +220,7 @@ func TestExporter_Export_EmptyBatchClearsMemory(t *testing.T) {
 		return failingSet{Client: client, set: "c", down: &down}, nil
 	}})
 
-	t.Cleanup(func() { _ = exp.Close() })
+	t.Cleanup(func() { require.NoError(t, exp.Close()) })
 
 	used := now().Add(-time.Minute)
 
@@ -244,7 +244,7 @@ func TestExporter_Export_TransactionsRefused(t *testing.T) {
 	ctx := logctx.With(t.Context(), logger)
 	exp := hourOnly(store)
 
-	t.Cleanup(func() { _ = exp.Close() })
+	t.Cleanup(func() { require.NoError(t, exp.Close()) })
 
 	used := now().Add(-time.Minute)
 

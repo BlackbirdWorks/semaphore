@@ -156,7 +156,7 @@ func TestRunServesH2WithoutCertificateFiles(t *testing.T) {
 				resp, err := testclient.New(t).Do(plain)
 				require.NoError(t, err)
 
-				defer func() { _ = resp.Body.Close() }()
+				defer func() { require.NoError(t, resp.Body.Close()) }()
 
 				assert.Nil(t, resp.TLS)
 				assert.Equal(t, 1, resp.ProtoMajor)
@@ -183,7 +183,7 @@ func TestRunServesH2WithoutCertificateFiles(t *testing.T) {
 			resp, err := client2.Do(req)
 			require.NoError(t, err)
 
-			defer func() { _ = resp.Body.Close() }()
+			defer func() { require.NoError(t, resp.Body.Close()) }()
 
 			var out struct {
 				Value any `json:"value"`
@@ -204,7 +204,7 @@ func TestRunServesH2WithoutCertificateFiles(t *testing.T) {
 			resp1, err := client1.Do(req1)
 			require.NoError(t, err)
 
-			defer func() { _ = resp1.Body.Close() }()
+			defer func() { require.NoError(t, resp1.Body.Close()) }()
 
 			raw, err := io.ReadAll(resp1.Body)
 			require.NoError(t, err)
@@ -253,7 +253,7 @@ func TestRunH2SelfSignedWithANonVerifyingClient(t *testing.T) {
 	resp, err := client.Do(req)
 	require.NoError(t, err)
 
-	defer func() { _ = resp.Body.Close() }()
+	defer func() { require.NoError(t, resp.Body.Close()) }()
 
 	leaf := resp.TLS.PeerCertificates[0]
 	assert.Equal(t, 2, resp.ProtoMajor)
@@ -274,7 +274,7 @@ func h2Call(t *testing.T, client *http.Client, method, url, body string) (int, i
 	resp, err := client.Do(req)
 	require.NoError(t, err)
 
-	defer func() { _ = resp.Body.Close() }()
+	defer func() { require.NoError(t, resp.Body.Close()) }()
 
 	data, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
@@ -326,7 +326,7 @@ func TestRunServesTheAPIAndTheStreamOverH2(t *testing.T) {
 	resp, err := client.Do(req)
 	require.NoError(t, err)
 
-	defer func() { _ = resp.Body.Close() }()
+	defer func() { require.NoError(t, resp.Body.Close()) }()
 
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 	assert.Equal(t, 2, resp.ProtoMajor)

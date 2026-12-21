@@ -46,9 +46,9 @@ func TestRetriever_ConcurrentLifecycle(t *testing.T) {
 	var wg sync.WaitGroup
 
 	for range 4 {
-		wg.Go(func() { _ = r.Init(t.Context(), nil) })
+		wg.Go(func() { assert.NoError(t, r.Init(t.Context(), nil)) })
 		wg.Go(func() { _ = r.Status() })
-		wg.Go(func() { _ = r.Shutdown(t.Context()) })
+		wg.Go(func() { assert.NoError(t, r.Shutdown(t.Context())) })
 	}
 
 	wg.Wait()

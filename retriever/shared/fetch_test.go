@@ -32,7 +32,8 @@ func TestFetch(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
 		case "/echo":
-			_, _ = w.Write([]byte(r.Method + " " + r.Header.Get("X-Token") + " " + readAll(r.Body)))
+			_, err := w.Write([]byte(r.Method + " " + r.Header.Get("X-Token") + " " + readAll(r.Body)))
+			assert.NoError(t, err)
 		default:
 			w.WriteHeader(http.StatusNotFound)
 		}

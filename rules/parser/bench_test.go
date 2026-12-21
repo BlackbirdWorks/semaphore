@@ -360,7 +360,8 @@ func BenchmarkComplexProcess(b *testing.B) {
 			b.ReportAllocs()
 
 			for range b.N {
-				_, _ = eval.Process(tt.items)
+				_, err2 := eval.Process(tt.items)
+				require.NoError(b, err2)
 			}
 		})
 	}
@@ -590,13 +591,15 @@ func BenchmarkOps(b *testing.B) {
 		eval, err := parser.NewEvaluator(tt.rule)
 		require.NoError(b, err)
 
-		_, _ = eval.Process(input)
+		_, err = eval.Process(input)
+		require.NoError(b, err)
 
 		b.Run(tt.name, func(b *testing.B) {
 			b.ReportAllocs()
 
 			for range b.N {
-				_, _ = eval.Process(input)
+				_, err2 := eval.Process(input)
+				require.NoError(b, err2)
 			}
 		})
 	}
@@ -649,7 +652,8 @@ func BenchmarkOpsIn(b *testing.B) {
 					b.ReportAllocs()
 
 					for range b.N {
-						_, _ = eval.Process(input)
+						_, err2 := eval.Process(input)
+						require.NoError(b, err2)
 					}
 				})
 			}
@@ -686,7 +690,8 @@ func BenchmarkProcessSegments(b *testing.B) {
 			b.ResetTimer()
 
 			for b.Loop() {
-				_, _ = evaluator.ProcessSegments(items, bench.states)
+				_, err = evaluator.ProcessSegments(items, bench.states)
+				require.NoError(b, err)
 			}
 		})
 	}

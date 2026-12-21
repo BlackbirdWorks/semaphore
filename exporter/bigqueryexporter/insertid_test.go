@@ -158,7 +158,8 @@ func TestExporter_Export_CloseDuringTheCallToBigQuery(t *testing.T) {
 
 		tablesSeen.Add(1)
 
-		_, _ = w.Write([]byte("{}"))
+		_, err := w.Write([]byte("{}"))
+		assert.NoError(t, err)
 	}))
 	t.Cleanup(srv.Close)
 

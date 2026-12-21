@@ -19,6 +19,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/exporter/dynamodbexporter"
 	"github.com/blackbirdworks/semaphore/internal/usagekit/dynamoschema"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 // writerMask hides the random part of a writer key, which differs in each run: what stays is its generation.
@@ -272,7 +273,7 @@ func newExporter(t *testing.T, client dynamodbexporter.Client) *dynamodbexporter
 		HourlyRetention: time.Hour, DailyRetention: 2 * time.Hour, LastUsedRetention: 3 * time.Hour,
 	}
 
-	t.Cleanup(func() { _ = exp.Close() })
+	t.Cleanup(func() { testhelpers.LogError(t, exp.Close()) })
 
 	return exp
 }

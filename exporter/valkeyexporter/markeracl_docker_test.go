@@ -79,7 +79,7 @@ func TestExporter_Export_RealServerOldACL(t *testing.T) {
 			}})
 			exp.Now = clk.now
 
-			t.Cleanup(func() { _ = exp.Close() })
+			t.Cleanup(func() { require.NoError(t, exp.Close()) })
 
 			logger, logs := slogutil.NewObserver(-8)
 			ctx := logctx.With(t.Context(), logger)

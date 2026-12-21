@@ -182,7 +182,7 @@ func TestExporter_Export(t *testing.T) {
 				Settings: kafkaexporter.Settings{Topic: tt.topic, Addresses: []string{addr}, Config: cfg},
 			}
 
-			t.Cleanup(func() { _ = exp.Close() })
+			t.Cleanup(func() { require.NoError(t, exp.Close()) })
 
 			err := exp.Export(logctx.With(context.Background(), slog.Default()), tt.events)
 			if tt.wantErr != "" {
@@ -219,7 +219,7 @@ func TestExporter_Export_defaultConfig(t *testing.T) {
 		Config:    nil,
 	}}
 
-	t.Cleanup(func() { _ = exp.Close() })
+	t.Cleanup(func() { require.NoError(t, exp.Close()) })
 
 	require.NoError(
 		t,

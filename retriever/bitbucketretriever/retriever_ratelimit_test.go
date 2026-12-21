@@ -96,7 +96,8 @@ func TestRetriever_Retrieve_Server(t *testing.T) {
 					w.WriteHeader(tt.status)
 				}
 
-				_, _ = w.Write([]byte("flag: {}\n"))
+				_, err := w.Write([]byte("flag: {}\n"))
+				assert.NoError(t, err)
 			}))
 			t.Cleanup(srv.Close)
 

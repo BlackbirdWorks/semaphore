@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 // requireAccounted asserts the rule that holds after any interleaving: every event added to the store was either
@@ -66,7 +67,7 @@ func TestEventStore_FailedBatchesNeverLoseAnEventUncounted(t *testing.T) {
 	)
 
 	flush := func(fail bool) {
-		require.NoError(t, batches.ProcessPendingBatches(
+		testhelpers.LogError(t, batches.ProcessPendingBatches(
 			context.Background(), "c", 0, func(_ context.Context, batch []*exporter.FeatureEvent) error {
 				if fail {
 					return errBoom

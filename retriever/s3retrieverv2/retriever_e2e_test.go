@@ -117,7 +117,7 @@ func TestE2E_SingleItem(t *testing.T) {
 
 			r := &s3retrieverv2.Retriever{Bucket: bucket, Item: item, AwsConfig: &cfg}
 			require.NoError(t, r.Init(logctx.With(context.Background(), slog.New(slog.DiscardHandler)), nil))
-			t.Cleanup(func() { _ = r.Shutdown(context.Background()) })
+			t.Cleanup(func() { require.NoError(t, r.Shutdown(context.Background())) })
 			assert.Equal(t, retriever.RetrieverReady, r.Status())
 
 			got, err := r.Retrieve(context.Background())
@@ -163,7 +163,7 @@ func TestE2E_SingleItem_UpdateVisibleOnNextRetrieve(t *testing.T) {
 	}
 	r := &s3retrieverv2.Retriever{Bucket: bucket, Item: flagsJSON, AwsConfig: &cfg}
 	require.NoError(t, r.Init(logctx.With(context.Background(), slog.New(slog.DiscardHandler)), nil))
-	t.Cleanup(func() { _ = r.Shutdown(context.Background()) })
+	t.Cleanup(func() { require.NoError(t, r.Shutdown(context.Background())) })
 	// steps are sequential by nature: each one depends on the previous object version.
 	for _, s := range steps {
 		srv.PutObject(t, bucket, flagsJSON, s.put)
@@ -280,7 +280,7 @@ func TestE2E_FolderMode(t *testing.T) {
 			}
 
 			require.NoError(t, err)
-			t.Cleanup(func() { _ = r.Shutdown(context.Background()) })
+			t.Cleanup(func() { require.NoError(t, r.Shutdown(context.Background())) })
 
 			got, err := r.Retrieve(context.Background())
 			require.NoError(t, err)
@@ -312,7 +312,7 @@ func TestE2E_FolderMode_ChangesAreSeen(t *testing.T) {
 
 	r := &s3retrieverv2.Retriever{Bucket: bucket, Prefix: "f/", Pattern: "*.json", AwsConfig: &cfg}
 	require.NoError(t, r.Init(logctx.With(context.Background(), slog.New(slog.DiscardHandler)), nil))
-	t.Cleanup(func() { _ = r.Shutdown(context.Background()) })
+	t.Cleanup(func() { require.NoError(t, r.Shutdown(context.Background())) })
 
 	got, err := r.Retrieve(context.Background())
 	require.NoError(t, err)

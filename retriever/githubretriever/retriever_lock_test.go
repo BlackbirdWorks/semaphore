@@ -128,7 +128,10 @@ func TestGitHubAppAuth_LockNotHeldAcrossTheTokenRequest(t *testing.T) {
 
 	var wg sync.WaitGroup
 
-	wg.Go(func() { _, _ = r.Retrieve(t.Context()) })
+	wg.Go(func() {
+		_, err := r.Retrieve(t.Context())
+		assert.NoError(t, err)
+	})
 
 	<-mock.entered
 

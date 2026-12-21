@@ -162,7 +162,9 @@ func newFakeSQS(tb testing.TB, status int) *fakeSQS {
 		if tooBig {
 			w.Header().Set("Content-Type", "application/x-amz-json-1.0")
 			w.WriteHeader(http.StatusBadRequest)
-			_, _ = w.Write([]byte(`{"__type":"com.amazonaws.sqs#BatchRequestTooLong","message":"too long"}`))
+
+			_, err = w.Write([]byte(`{"__type":"com.amazonaws.sqs#BatchRequestTooLong","message":"too long"}`))
+			assert.NoError(tb, err)
 
 			return
 		}
@@ -171,11 +173,12 @@ func newFakeSQS(tb testing.TB, status int) *fakeSQS {
 		w.WriteHeader(status)
 
 		if status != http.StatusOK {
-			_, _ = w.Write(
+			_, err = w.Write(
 				[]byte(
 					`{"__type":"com.amazonaws.sqs#QueueDoesNotExist","message":"no such queue"}`,
 				),
 			)
+			assert.NoError(tb, err)
 
 			return
 		}
@@ -193,12 +196,14 @@ func newFakeSQS(tb testing.TB, status int) *fakeSQS {
 				)
 			}
 
-			_, _ = w.Write([]byte(`{"Failed":[` + strings.Join(failed, ",") + `]}`))
+			_, err = w.Write([]byte(`{"Failed":[` + strings.Join(failed, ",") + `]}`))
+			assert.NoError(tb, err)
 
 			return
 		}
 
-		_, _ = w.Write([]byte(`{}`))
+		_, err = w.Write([]byte(`{}`))
+		assert.NoError(tb, err)
 	}))
 	tb.Cleanup(srv.Close)
 

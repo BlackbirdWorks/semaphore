@@ -157,7 +157,9 @@ func newFakeKinesis(tb testing.TB, respond func(index int, got *call) (int, stri
 
 		w.Header().Set("Content-Type", "application/x-amz-json-1.1")
 		w.WriteHeader(status)
-		_, _ = w.Write([]byte(answer))
+
+		_, err = w.Write([]byte(answer))
+		assert.NoError(tb, err)
 	}))
 	tb.Cleanup(srv.Close)
 

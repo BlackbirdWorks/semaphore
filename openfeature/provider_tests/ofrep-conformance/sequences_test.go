@@ -512,7 +512,7 @@ func (r *sequenceRun) connect(t *testing.T, stp *step) {
 	resp, err := testclient.New(t).Do(req)
 	require.NoError(t, err)
 
-	t.Cleanup(func() { _ = resp.Body.Close() })
+	t.Cleanup(func() { require.NoError(t, resp.Body.Close()) })
 
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 

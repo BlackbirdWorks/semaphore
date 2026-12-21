@@ -123,7 +123,8 @@ func tlsServer(tb testing.TB, server, clientCA *certificate) (*httptest.Server, 
 			seen.add(req.TLS.PeerCertificates[0].Subject.CommonName)
 		}
 
-		_, _ = writer.Write([]byte(tlsBody))
+		_, err := writer.Write([]byte(tlsBody))
+		assert.NoError(tb, err)
 	})
 
 	srv := httptest.NewUnstartedServer(handler)

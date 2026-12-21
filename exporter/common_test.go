@@ -71,7 +71,8 @@ func Test_ParseTemplate(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			defaultT, _ := template.New(randomName).Parse(tt.args.defaultTemplate)
+			defaultT, err := template.New(randomName).Parse(tt.args.defaultTemplate)
+			require.NoError(t, err)
 
 			assert.NotPanics(
 				t,
@@ -212,10 +213,10 @@ func TestComputeFilename(t *testing.T) {
 			seen := map[string]struct{}{}
 
 			for range tt.calls {
-				got, err := exporter.ComputeFilename(tt.args.template, tt.args.format, "")
+				got, err2 := exporter.ComputeFilename(tt.args.template, tt.args.format, "")
 				if !tt.wantErr(
 					t,
-					err,
+					err2,
 					fmt.Sprintf("ComputeFilename(%v, %v)", tt.args.template, tt.args.format),
 				) {
 					return
@@ -422,9 +423,9 @@ func TestComputeFilename_Hostname(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			got, err := exporter.ComputeFilename(
+			got, err2 := exporter.ComputeFilename(
 				template.Must(template.New("n").Parse("h-{{ .Hostname}}")), "json", tt.hostname)
-			require.NoError(t, err)
+			require.NoError(t, err2)
 			assert.Equal(t, "h-"+tt.want, got)
 		})
 	}

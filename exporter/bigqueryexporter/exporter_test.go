@@ -133,12 +133,14 @@ func newFakeBigQuery(tb testing.TB, status statuses) *fakeBigQuery {
 		w.WriteHeader(code)
 
 		if status.garbledTable && strings.HasSuffix(r.URL.Path, "/tables") {
-			_, _ = w.Write([]byte("not json"))
+			_, err = w.Write([]byte("not json"))
+			assert.NoError(tb, err)
 
 			return
 		}
 
-		_, _ = w.Write([]byte("{}"))
+		_, err = w.Write([]byte("{}"))
+		assert.NoError(tb, err)
 	}))
 	tb.Cleanup(srv.Close)
 

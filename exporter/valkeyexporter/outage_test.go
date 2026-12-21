@@ -89,7 +89,7 @@ func newOutageEnv(t *testing.T, limit int, names ...string) outageEnv {
 	out.exp.MaxRemembered = limit
 	out.exp.Now = out.clk.now
 
-	t.Cleanup(func() { _ = out.exp.Close() })
+	t.Cleanup(func() { require.NoError(t, out.exp.Close()) })
 
 	used := now().Add(-1)
 	out.read = func(set string) int64 {
@@ -172,7 +172,7 @@ func TestExporter_Export_MultiRefusedReleasesAtTheThirdFlush(t *testing.T) {
 	exp := hourOnly(store)
 	exp.MaxRemembered = 3
 
-	t.Cleanup(func() { _ = exp.Close() })
+	t.Cleanup(func() { require.NoError(t, exp.Close()) })
 
 	used := now().Add(-1)
 	queue := make([]exporter.ExportableEvent, 0, 12)

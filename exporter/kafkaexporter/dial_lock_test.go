@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/exporter/kafkaexporter"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 // A broker that accepts and never answers holds the dial of the producer. Meanwhile Close does not wait for it, and a
@@ -84,7 +85,7 @@ func TestExporter_Close_DoesNotWaitForTheDial(t *testing.T) {
 
 	select {
 	case conn = <-accepted:
-		t.Cleanup(func() { _ = conn.Close() })
+		t.Cleanup(func() { testhelpers.LogError(t, conn.Close()) })
 	case <-ctx.Done():
 		require.FailNow(t, "the producer did not dial")
 	}

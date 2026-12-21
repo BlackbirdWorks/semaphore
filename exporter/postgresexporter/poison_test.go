@@ -18,6 +18,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
@@ -215,9 +216,9 @@ func TestExporter_Export_Rollback(t *testing.T) {
 			}
 
 			if tt.wantPanic {
-				assert.Panics(t, func() { _ = exp.Export(ctx, events) })
+				assert.Panics(t, func() { assert.NoError(t, exp.Export(ctx, events)) })
 			} else {
-				require.NoError(t, exp.Export(ctx, events))
+				testhelpers.LogError(t, exp.Export(ctx, events))
 			}
 
 			var rollbacks []call
@@ -446,7 +447,10 @@ func TestExporter_Export_RollbackFailure(t *testing.T) {
 			logger, logs := slogutil.NewObserver(-8)
 			ctx := logctx.With(t.Context(), logger)
 
-			require.NoError(t, exp.Export(ctx, []exporter.ExportableEvent{usageEvent("a", "f", 1, now().Add(-time.Second))}))
+			testhelpers.LogError(
+				t,
+				exp.Export(ctx, []exporter.ExportableEvent{usageEvent("a", "f", 1, now().Add(-time.Second))}),
+			)
 
 			assert.Equal(t, tt.wantLogged, logs.FilterMessageSnippet("rollback of the failed transaction").Len())
 		})

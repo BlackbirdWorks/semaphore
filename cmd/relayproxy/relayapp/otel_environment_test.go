@@ -228,7 +228,8 @@ func TestRun_OpenTelemetryInfoIsTheStartLine(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			collector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-				_, _ = io.Copy(io.Discard, r.Body)
+				_, err := io.Copy(io.Discard, r.Body)
+				assert.NoError(t, err)
 
 				w.WriteHeader(http.StatusOK)
 			}))
@@ -285,7 +286,8 @@ func TestRun_OpenTelemetryHungCollectorDoesNotBlockTheStop(t *testing.T) {
 	release := make(chan struct{})
 
 	collector := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
-		_, _ = io.Copy(io.Discard, r.Body)
+		_, err := io.Copy(io.Discard, r.Body)
+		assert.NoError(t, err)
 
 		select {
 		case <-release:
@@ -417,7 +419,8 @@ func TestRun_OpenTelemetryNeverBlocksTheRequests(t *testing.T) {
 			}
 		}
 
-		_, _ = io.Copy(io.Discard, r.Body)
+		_, err := io.Copy(io.Discard, r.Body)
+		assert.NoError(t, err)
 
 		select {
 		case arrived <- struct{}{}:

@@ -5,7 +5,6 @@ package segments_test
 import (
 	"context"
 	"errors"
-	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -20,6 +19,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/valkeystore"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/segmentstest"
@@ -212,7 +212,7 @@ func relayOf(t *testing.T, client *box, clk *manualClock) (*valkeysegment.Provid
 		ctx, cancel := context.WithTimeout(context.Background(), relayTimeout)
 		defer cancel()
 
-		_ = res.Shutdown(ctx)
+		require.NoError(t, res.Shutdown(ctx))
 	})
 
 	return prov, res

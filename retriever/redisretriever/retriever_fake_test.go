@@ -17,6 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/retriever"
 	"github.com/blackbirdworks/semaphore/retriever/redisretriever"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/valkeyfake"
 )
 
@@ -109,7 +110,7 @@ func TestRetriever_RetrieveReadsAllKeysInOneRoundTrip(t *testing.T) {
 
 	seed := redis.NewClient(&redis.Options{Addr: store.Addr(), Protocol: 2})
 
-	t.Cleanup(func() { _ = seed.Close() })
+	t.Cleanup(func() { require.NoError(t, seed.Close()) })
 
 	for i := range flags {
 		key, value := fmt.Sprintf(goffPrefix+"flag%02d", i), fmt.Sprintf(`{"variations":{"a":%d}}`, i)
@@ -125,7 +126,7 @@ func TestRetriever_RetrieveReadsAllKeysInOneRoundTrip(t *testing.T) {
 	}
 
 	require.NoError(t, r.Init(ctx, nil))
-	t.Cleanup(func() { _ = r.Shutdown(ctx) })
+	t.Cleanup(func() { require.NoError(t, r.Shutdown(ctx)) })
 
 	// the first call may open more connections: measure the second
 	_, err := r.Retrieve(ctx)
@@ -159,7 +160,7 @@ func TestRetriever_KeyDeletedBetweenListingAndReading(t *testing.T) {
 	ctx := context.Background()
 	seed := redis.NewClient(&redis.Options{Addr: store.Addr(), Protocol: 2})
 
-	t.Cleanup(func() { _ = seed.Close() })
+	t.Cleanup(func() { require.NoError(t, seed.Close()) })
 	require.NoError(t, seed.Set(ctx, goffPrefix+"a", `{"x":1}`, 0).Err())
 	require.NoError(t, seed.Set(ctx, goffPrefix+"b", `{"x":2}`, time.Minute).Err())
 
@@ -169,7 +170,7 @@ func TestRetriever_KeyDeletedBetweenListingAndReading(t *testing.T) {
 	}
 
 	require.NoError(t, r.Init(ctx, nil))
-	t.Cleanup(func() { _ = r.Shutdown(ctx) })
+	t.Cleanup(func() { require.NoError(t, r.Shutdown(ctx)) })
 
 	hook := func(net.Conn) { offset.Store(int64(time.Hour)) }
 	dialer.beforeGet.Store(&hook)
@@ -191,7 +192,7 @@ func TestRetriever_ConnectionClosedMidPipeline(t *testing.T) {
 	ctx := context.Background()
 	seed := redis.NewClient(&redis.Options{Addr: store.Addr(), Protocol: 2})
 
-	t.Cleanup(func() { _ = seed.Close() })
+	t.Cleanup(func() { require.NoError(t, seed.Close()) })
 	require.NoError(t, seed.Set(ctx, goffPrefix+"a", `{"x":1}`, 0).Err())
 
 	dialer := &countingDialer{}
@@ -203,9 +204,9 @@ func TestRetriever_ConnectionClosedMidPipeline(t *testing.T) {
 	}
 
 	require.NoError(t, r.Init(ctx, nil))
-	t.Cleanup(func() { _ = r.Shutdown(ctx) })
+	t.Cleanup(func() { require.NoError(t, r.Shutdown(ctx)) })
 
-	hook := func(conn net.Conn) { _ = conn.Close() }
+	hook := func(conn net.Conn) { assert.NoError(t, conn.Close()) }
 	dialer.beforeGet.Store(&hook)
 
 	_, err := r.Retrieve(ctx)
@@ -232,7 +233,8 @@ func TestRetriever_ShutdownDuringRetrieve(t *testing.T) {
 		defer close(done)
 
 		for range 50 {
-			_, _ = r.Retrieve(ctx)
+			_, err := r.Retrieve(ctx)
+			testhelpers.LogError(t, err)
 		}
 	}()
 

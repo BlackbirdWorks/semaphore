@@ -20,6 +20,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/usagekit/dynamoschema"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbstore"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/ddbglobal"
 )
 
@@ -94,7 +95,7 @@ func (w *world) writer(t *testing.T, client dynamodbexporter.Client) *dynamodbex
 		HourlyRetention: 168 * time.Hour, DailyRetention: 720 * time.Hour, LastUsedRetention: 24 * time.Hour,
 	}
 
-	t.Cleanup(func() { _ = exp.Close() })
+	t.Cleanup(func() { testhelpers.LogError(t, exp.Close()) })
 
 	return exp
 }

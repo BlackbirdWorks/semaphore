@@ -60,7 +60,7 @@ func TestExporter_CloseDoesNotWaitForTheDial(t *testing.T) {
 
 	closed := make(chan struct{})
 
-	go func() { _ = exp.Close(); close(closed) }()
+	go func() { assert.NoError(t, exp.Close()); close(closed) }()
 
 	select {
 	case <-closed:

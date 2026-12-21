@@ -31,7 +31,7 @@ func clientOf(t *testing.T, addr string) *redis.Client {
 
 	client := redis.NewClient(&redis.Options{Addr: addr, MaxRetries: -1})
 
-	t.Cleanup(func() { _ = client.Close() })
+	t.Cleanup(func() { require.NoError(t, client.Close()) })
 
 	return client
 }
@@ -149,7 +149,7 @@ func TestNew_retries(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			t.Cleanup(func() { _ = tt.client.Close() })
+			t.Cleanup(func() { require.NoError(t, tt.client.Close()) })
 
 			backend, err := redisstore.New(tt.client)
 			if tt.wantErr != nil {

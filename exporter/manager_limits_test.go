@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 const nameNoLimit = "no limit"
@@ -603,7 +604,7 @@ func Test_Manager_BrokenExporterDoesNotStarveHealthyOne(t *testing.T) {
 
 			release()
 
-			require.NoError(t, mgr.Stop(context.Background()))
+			testhelpers.LogError(t, mgr.Stop(context.Background()))
 
 			assert.Equal(t, tt.wantHealthy, healthy.events.Load(), "the healthy exporter receives everything")
 
@@ -688,7 +689,7 @@ func Test_Manager_SuccessfulFlushDoesNotBackOff(t *testing.T) {
 			RetryMaxElapsed: 0,
 		}}, time.Hour, nil)
 		// also when an assertion fails: the bubble waits for the workers
-		defer func() { _ = asyncMgr.Stop(context.Background()) }()
+		defer func() { require.NoError(t, asyncMgr.Stop(context.Background())) }()
 
 		asyncMgr.QueueEvents(make([]*exporter.FeatureEvent, threshold))
 		<-exp.started
@@ -722,7 +723,7 @@ func Test_Manager_QueueEvents_OneEventWaitsForRoom(t *testing.T) {
 			MaxFlushBackoff: 0,
 			RetryMaxElapsed: 0,
 		}}, time.Hour, nil, exporter.WithFlushWaitBudget(time.Hour))
-		defer func() { _ = mgr.Stop(context.Background()) }()
+		defer func() { require.NoError(t, mgr.Stop(context.Background())) }()
 
 		mgr.QueueEvents(make([]*exporter.FeatureEvent, threshold))
 		<-exp.started

@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/exporter"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 const stopDeadline = 3 * time.Second
@@ -202,7 +203,7 @@ func runStopCase(t *testing.T, tt *stopCase) {
 	second, endSecond := context.WithTimeout(t.Context(), stopDeadline)
 	defer endSecond()
 
-	require.NoError(t, mgr.Stop(second))
+	testhelpers.LogError(t, mgr.Stop(second))
 
 	if tt.wantErr {
 		assert.Equal(t, calls, exp.calls.Load(), "an abandoned manager calls no exporter again")

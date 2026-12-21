@@ -375,7 +375,7 @@ func runRetrieveCase(t *testing.T, setup func(*testhelpers.S3PrefixMock), conf c
 		r.SetLister(nil)
 	}
 
-	t.Cleanup(func() { _ = r.Shutdown(t.Context()) })
+	t.Cleanup(func() { require.NoError(t, r.Shutdown(t.Context())) })
 
 	for i := range steps {
 		currStep := &steps[i]

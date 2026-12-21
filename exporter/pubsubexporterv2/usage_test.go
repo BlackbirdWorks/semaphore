@@ -24,7 +24,7 @@ func TestExporter_Export_Usage(t *testing.T) {
 		ProjectID: projectID, Topic: topic, Options: []option.ClientOption{option.WithGRPCConn(dial(t, server))},
 	}
 
-	t.Cleanup(func() { _ = exp.Close() })
+	t.Cleanup(func() { require.NoError(t, exp.Close()) })
 
 	require.NoError(t, exp.Export(t.Context(), usagefixture.Records()))
 

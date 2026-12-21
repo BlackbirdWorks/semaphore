@@ -162,7 +162,7 @@ func startPostgreSQLAndAddData(t *testing.T, files []string) string {
 
 	defer func() {
 		if conn != nil {
-			_ = conn.Close(ctx)
+			require.NoError(t, conn.Close(ctx))
 		}
 	}()
 
@@ -358,7 +358,7 @@ func TestRetrieverDataHandlingErrors(t *testing.T) {
 	ctx := context.Background()
 	conn, err := pgx.Connect(ctx, connectionString)
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = conn.Close(ctx) })
+	t.Cleanup(func() { require.NoError(t, conn.Close(ctx)) })
 
 	// Insert a row with malformed JSON that will cause unmarshaling issues
 	// Using a JSON string that contains control characters that may cause issues

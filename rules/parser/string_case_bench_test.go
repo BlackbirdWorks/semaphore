@@ -38,7 +38,8 @@ func BenchmarkStringCase(b *testing.B) {
 			b.ReportAllocs()
 
 			for range b.N {
-				_, _ = eval.Process(attrs)
+				_, err2 := eval.Process(attrs)
+				require.NoError(b, err2)
 			}
 		})
 	}

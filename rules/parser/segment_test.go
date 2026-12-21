@@ -507,8 +507,11 @@ func FuzzSegmentRule(f *testing.F) {
 				states[i] = state
 			}
 
-			first, _ := evaluator.ProcessSegments(map[string]any{}, states)
-			second, _ := evaluator.ProcessSegments(map[string]any{}, states)
+			first, err2 := evaluator.ProcessSegments(map[string]any{}, states)
+			require.NoError(t, err2)
+
+			second, err3 := evaluator.ProcessSegments(map[string]any{}, states)
+			require.NoError(t, err3)
 
 			require.Equal(t, first, second, "evaluation is not stable")
 		}

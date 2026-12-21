@@ -65,7 +65,7 @@ func lostEnv(t *testing.T) lostRig {
 	}})
 	exp.Now = clk.now
 
-	t.Cleanup(func() { _ = exp.Close() })
+	t.Cleanup(func() { require.NoError(t, exp.Close()) })
 
 	return lostRig{exp: exp, fake: fake, blind: blind, clk: clk}
 }

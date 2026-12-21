@@ -406,7 +406,9 @@ func (g *GoogleCloudStorageHandler) handler(t *testing.T) http.Handler {
 		// Return a minimal but valid GCS object response so the client's writer
 		// can decode it on Close() without reporting an upload error.
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"name":"test-object","bucket":"test"}`))
+
+		_, err = w.Write([]byte(`{"name":"test-object","bucket":"test"}`))
+		assert.NoError(t, err)
 	})
 }
 
@@ -449,7 +451,9 @@ func TestGoogleStorage_Export_UploadError(t *testing.T) {
 
 	serv := httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
-		_, _ = w.Write([]byte(`{"error":{"code":500,"message":"boom"}}`))
+
+		_, err := w.Write([]byte(`{"error":{"code":500,"message":"boom"}}`))
+		assert.NoError(t, err)
 	}))
 	httpclient := http.Client{
 		Transport: &http.Transport{
@@ -551,7 +555,9 @@ func TestGoogleStorage_Export_ConcurrentFlushesShareOneClient(t *testing.T) {
 		uploads.Add(1)
 
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"name":"o","bucket":"test"}`))
+
+		_, err := w.Write([]byte(`{"name":"o","bucket":"test"}`))
+		assert.NoError(t, err)
 	}))
 	t.Cleanup(serv.Close)
 
@@ -609,7 +615,9 @@ func TestGoogleStorage_Export_InitFailsTwiceThenWorks(t *testing.T) {
 		uploads.Add(1)
 
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"name":"o","bucket":"test"}`))
+
+		_, err := w.Write([]byte(`{"name":"o","bucket":"test"}`))
+		assert.NoError(t, err)
 	}))
 	t.Cleanup(serv.Close)
 

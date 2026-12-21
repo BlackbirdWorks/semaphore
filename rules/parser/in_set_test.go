@@ -401,10 +401,14 @@ func TestInSetConcurrent(t *testing.T) {
 			for range 16 {
 				wg.Go(func() {
 					for i := range 1000 {
-						got, _ := eval.Process(kv{"s": tt.val(i)})
+						got, err2 := eval.Process(kv{"s": tt.val(i)})
 						if !assert.Equal(t, tt.want(i), got, "i=%d", i) {
+							assert.NoError(t, err2)
+
 							return
 						}
+
+						assert.NoError(t, err2)
 					}
 				})
 			}

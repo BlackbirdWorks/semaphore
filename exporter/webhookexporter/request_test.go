@@ -107,7 +107,9 @@ func TestExporter_RefusalCarriesTheAnswer(t *testing.T) {
 
 			serverURL := httpsink.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.WriteHeader(http.StatusBadRequest)
-				_, _ = w.Write([]byte(tcase.reply))
+
+				_, err := w.Write([]byte(tcase.reply))
+				assert.NoError(t, err)
 			}))
 
 			hook := &webhookexporter.Exporter{HTTPClient: testclient.New(t), EndpointURL: serverURL}

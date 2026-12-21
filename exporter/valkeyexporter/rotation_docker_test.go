@@ -67,7 +67,7 @@ func TestExporter_Export_RotatedPassword(t *testing.T) {
 		HourlyRetention: time.Hour, Now: now,
 	}
 
-	t.Cleanup(func() { _ = exp.Close() })
+	t.Cleanup(func() { require.NoError(t, exp.Close()) })
 
 	used := now().Add(-time.Minute)
 	require.NoError(t, exp.Export(t.Context(), []exporter.ExportableEvent{usage("s", "a", 5, used)}))

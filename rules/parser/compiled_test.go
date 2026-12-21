@@ -16,6 +16,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/rules/parser"
 	"github.com/blackbirdworks/semaphore/rules/parser/internal/reference"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
@@ -716,7 +717,9 @@ func testProcessDoesNotLeakRuleConstants(t *testing.T) {
 			require.NoError(t, err)
 			require.NotNil(t, ne)
 			tt.mutate(t, ne.Vals["rule_operand"])
-			got, _ := eval.Process(tt.probe)
+
+			got, err2 := eval.Process(tt.probe)
+			require.NoError(t, err2)
 			assert.Equal(t, tt.want, got, "rule constant was mutated through the debug error")
 		})
 	}
@@ -949,7 +952,8 @@ func testProcessVersionFastPath(t *testing.T) {
 			require.NoError(t, err)
 
 			items := map[string]any{"v": fixtures.VersionOneTwoThree}
-			wantRet, wantErr, _ := visitorProcess(parseTree(t, tt.rule), items)
+			wantRet, wantErr, err2 := visitorProcess(parseTree(t, tt.rule), items)
+			testhelpers.LogError(t, err2)
 			assert.Equal(t, tt.want, wantRet, "visitor")
 
 			for call := range 2 {
@@ -991,7 +995,8 @@ func testProcessDebugErrIsOfTheCall(t *testing.T) {
 			require.NoError(t, err)
 
 			for round := range 3 {
-				_, first, _ := eval.ProcessDebug(bad)
+				_, first, err2 := eval.ProcessDebug(bad)
+				require.NoError(t, err2)
 				require.NotNil(t, first, "round %d: want a debug error", round)
 
 				_, second, secondErr := eval.ProcessDebug(tt.items)
@@ -1058,7 +1063,8 @@ func testProcessConcurrentStaleList(t *testing.T) {
 
 			wg.Wait()
 
-			_, debug, _ := eval.ProcessDebug(tt.items)
+			_, debug, err2 := eval.ProcessDebug(tt.items)
+			testhelpers.LogError(t, err2)
 			assert.Equal(t, errString(wantDebug), debugString(debug), "debug err")
 		})
 	}
@@ -1128,7 +1134,9 @@ func FuzzNewEvaluator(f *testing.F) {
 		}
 
 		for _, ctx := range contexts {
-			_, debug, _ := evaluator.ProcessDebug(ctx)
+			_, debug, err2 := evaluator.ProcessDebug(ctx)
+			testhelpers.LogError(t, err2)
+
 			if debug != nil {
 				_ = debug.Error()
 			}
@@ -1276,7 +1284,8 @@ func TestIntegerLiteralBoundsBothImplementations(t *testing.T) {
 			require.NoError(t, err)
 
 			compiled, compiledErr := ev.Process(items)
-			visited, visitedErr, _ := visitorProcess(parseTree(t, tt.rule), items)
+			visited, visitedErr, err2 := visitorProcess(parseTree(t, tt.rule), items)
+			require.NoError(t, err2)
 
 			if tt.wantErr {
 				require.Error(t, compiledErr, compiledName)

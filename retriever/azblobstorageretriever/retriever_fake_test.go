@@ -175,7 +175,9 @@ func TestRetriever_Retrieve_CutBody(t *testing.T) {
 		w.Header().Set("Content-Length", "100")
 		w.Header().Set("ETag", `"0x1"`)
 		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte("cut"))
+
+		_, err := w.Write([]byte("cut"))
+		assert.NoError(t, err)
 	}))
 	t.Cleanup(srv.Close)
 

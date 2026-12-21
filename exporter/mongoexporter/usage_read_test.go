@@ -64,7 +64,7 @@ func TestStore_NoServer(t *testing.T) {
 	client, err := mongo.Connect(options.Client().
 		ApplyURI("mongodb://nobody-secret-host.invalid:27017/?serverSelectionTimeoutMS=300"))
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = client.Disconnect(context.WithoutCancel(t.Context())) })
+	t.Cleanup(func() { require.NoError(t, client.Disconnect(context.WithoutCancel(t.Context()))) })
 
 	reader, err := mongostore.New(
 		mongostore.DatabaseFind(client.Database("usage")),
