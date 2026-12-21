@@ -50,7 +50,7 @@ func differentialValues() map[string]any {
 		"number 1e3": jsonkit.Number("1e3"), "number 1E3": jsonkit.Number("1E3"), "number -0": jsonkit.Number("-0"),
 		"number 0.0": jsonkit.Number("0.0"), "number 1.5e1": jsonkit.Number("1.5e1"),
 		"number large": jsonkit.Number("123456789012345678901234567890"),
-		"bool true": true, "bool false": false, "nil": nil,
+		"bool true":    true, "bool false": false, "nil": nil,
 		"list": []any{"x"}, "string list": []string{"x"}, "object": map[string]any{"id": "x"}, "bytes": []byte("x"),
 		"stringer x": textStringer("x"), "stringer 42.5": textStringer("42.5"), "stringer 42": textStringer("42"),
 		"time":     time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC),
