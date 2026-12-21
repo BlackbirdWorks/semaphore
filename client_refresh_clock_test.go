@@ -148,6 +148,7 @@ func TestStartWithNegativeIntervalToDisablePolling(t *testing.T) {
 		tempFile, err := os.CreateTemp(t.TempDir(), "")
 		require.NoError(t, err)
 
+		//nolint:errcheck // best-effort cleanup in defer
 		defer func() { _ = os.Remove(tempFile.Name()) }()
 
 		require.NoError(t, os.WriteFile(tempFile.Name(), content, 0o600))

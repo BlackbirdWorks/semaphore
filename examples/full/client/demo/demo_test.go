@@ -79,6 +79,7 @@ func relay(missing string) http.Handler {
 		}
 
 		w.Header().Set("Content-Type", "application/json")
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = io.WriteString(w, answer)
 	})
 }

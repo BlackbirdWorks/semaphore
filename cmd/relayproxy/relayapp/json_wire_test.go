@@ -449,6 +449,9 @@ func TestWireGolden_Streams(t *testing.T) {
 	rig.store.publishDocs(sets, map[string]string{flagsObject: wireFlags})
 	rig.pollNext(rig.store.gen)
 
+	deadline := time.NewTimer(waitBound)
+	defer deadline.Stop()
+
 	for seen := false; !seen; {
 		select {
 		case msg := <-witness.events:
@@ -457,7 +460,7 @@ func TestWireGolden_Streams(t *testing.T) {
 			// the flag with that value
 			seen = strings.Contains(msg, `"new_value":{"variations":{"v":1}`) ||
 				strings.Contains(msg, `"disabled-flag":{"variations":{"v":1}`)
-		case <-time.After(waitBound):
+		case <-deadline.C:
 			require.FailNow(t, "the witness got no diff of the golden flags")
 		}
 	}

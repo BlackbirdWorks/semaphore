@@ -328,6 +328,7 @@ func (l *lateExporter) Export(ctx context.Context, _ []exporter.ExportableEvent)
 	}
 
 	<-ctx.Done()
+	//idioms:allow nosleep: fake exporter cleanup delay runs inside synctest bubbles
 	time.Sleep(l.cleanup)
 
 	if mode == lateSucceedsLate {

@@ -1,7 +1,7 @@
 package relayapp_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"net/http"
@@ -164,7 +164,7 @@ func TestRunServesWhenTheCacheDirectoryCannotBeWritten(t *testing.T) {
 		} `json:"config"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal([]byte(body), &info, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal([]byte(body), &info, jsonkit.Lenient()))
 	assert.True(t, info.Config.State.Enabled)
 	assert.Equal(t, statedir.ReasonIO, info.Config.State.LastSaveError)
 	assert.GreaterOrEqual(t, info.Config.State.SaveErrors, uint64(1))
@@ -291,7 +291,7 @@ func (r *relayRig) awaitPassesHandled(apiKey string) {
 			} `json:"config"`
 		}
 
-		if jsonv2.Unmarshal([]byte(body), &info, jsonkit.Lenient()) != nil {
+		if json.Unmarshal([]byte(body), &info, jsonkit.Lenient()) != nil {
 			return false
 		}
 
@@ -333,5 +333,6 @@ func takeDown(t *testing.T, held *store) {
 	}
 
 	require.NoError(t, os.Chmod(held.dir, 0o000))
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = os.Chmod(held.dir, 0o750) })
 }

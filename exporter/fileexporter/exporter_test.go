@@ -152,6 +152,7 @@ func assertExportedFiles(t *testing.T, tt *fileExportCase, outputDir string) {
 	_, err := os.Stat(outputDir)
 	require.NoError(t, err, "Output directory should exist")
 
+	//nolint:errcheck // export directory may not exist when nothing is exported
 	files, _ := os.ReadDir(outputDir)
 	assert.Len(t, files, max(tt.wantFiles, 1), "Wrong number of files in %s", outputDir)
 
@@ -206,7 +207,9 @@ func flushedEvents(count, perFlush int) flushed {
 				Metadata:     nil,
 			}
 
+			//nolint:errcheck // controlled fixture event formatting in test
 			jsonLine, _ := event.FormatInJSON()
+			//nolint:errcheck // controlled fixture event formatting in test
 			csvLine, _ := event.FormatInCSV(csvTemplate)
 
 			batch = append(batch, event)
@@ -274,6 +277,7 @@ func assertFlushedEvents(
 func TestFile_Export(t *testing.T) {
 	t.Parallel()
 
+	//nolint:errcheck // hostname is optional metadata; empty string is valid fallback
 	hostname, _ := os.Hostname()
 
 	flushes := flushedEvents(5, 3)
@@ -488,6 +492,7 @@ func TestFile_Export(t *testing.T) {
 func TestFile_Export_FormatsAndEvents(t *testing.T) {
 	t.Parallel()
 
+	//nolint:errcheck // hostname is optional metadata; empty string is valid fallback
 	hostname, _ := os.Hostname()
 	runFileExportTests(t, []fileExportCase{
 		{
@@ -666,6 +671,7 @@ func TestFile_Export_FormatsAndEvents(t *testing.T) {
 func TestFile_Export_InvalidFormatAndTemplates(t *testing.T) {
 	t.Parallel()
 
+	//nolint:errcheck // hostname is optional metadata; empty string is valid fallback
 	hostname, _ := os.Hostname()
 	runFileExportTests(t, []fileExportCase{
 		{
@@ -791,6 +797,7 @@ func TestFile_Export_OutputDir(t *testing.T) {
 	t.Parallel()
 
 	tempDir := t.TempDir()
+	//nolint:errcheck // hostname is optional metadata; empty string is valid fallback
 	hostname, _ := os.Hostname()
 	runFileExportTests(t, []fileExportCase{
 		{
@@ -1037,8 +1044,10 @@ func assertExportOutput(
 		return
 	}
 
-	expectedContent, _ := os.ReadFile(expectedContentPath)
-	gotContent, _ := os.ReadFile(filePath)
+	expectedContent, err := os.ReadFile(expectedContentPath)
+	require.NoError(t, err)
+	gotContent, err := os.ReadFile(filePath)
+	require.NoError(t, err)
 	assert.Equal(
 		t,
 		string(expectedContent),

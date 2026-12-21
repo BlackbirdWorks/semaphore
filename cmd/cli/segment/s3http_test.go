@@ -65,6 +65,7 @@ func etagOf(data []byte) string {
 func s3Error(w http.ResponseWriter, status int, code string) {
 	w.Header().Set("Content-Type", "application/xml")
 	w.WriteHeader(status)
+	//nolint:errcheck // best-effort write in test handler or fake
 	_, _ = fmt.Fprintf(w, `<?xml version="1.0"?><Error><Code>%s</Code><Message>%s</Message></Error>`, code, code)
 }
 
@@ -104,6 +105,7 @@ func (s *s3Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if r.Method == http.MethodGet {
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = w.Write(data)
 	}
 }
@@ -139,6 +141,7 @@ func (s *s3Server) list(w http.ResponseWriter, r *http.Request) {
 	}
 
 	w.Header().Set("Content-Type", "application/xml")
+	//nolint:errcheck // best-effort write in test handler or fake
 	_ = xml.NewEncoder(w).Encode(out)
 }
 

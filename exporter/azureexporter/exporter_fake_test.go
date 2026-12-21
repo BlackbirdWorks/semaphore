@@ -34,6 +34,7 @@ type blobSink struct {
 }
 
 func (s *blobSink) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	//nolint:errcheck // best-effort body read/copy in test fake
 	body, _ := io.ReadAll(r.Body)
 
 	if s.refuse != 0 {
@@ -65,6 +66,7 @@ func oneEvent() []exporter.ExportableEvent {
 func TestExporter_ExportFake(t *testing.T) {
 	t.Parallel()
 
+	//nolint:errcheck // hostname is optional metadata; empty string is valid fallback
 	hostname, _ := os.Hostname()
 
 	tests := []struct {

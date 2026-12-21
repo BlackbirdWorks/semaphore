@@ -158,6 +158,7 @@ func TestExporter_Export_CloseDuringTheCallToBigQuery(t *testing.T) {
 
 		tablesSeen.Add(1)
 
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = w.Write([]byte("{}"))
 	}))
 	t.Cleanup(srv.Close)

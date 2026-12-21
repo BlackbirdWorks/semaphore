@@ -329,6 +329,7 @@ func TestWriter_Write_ParquetUsageRoundTrip(t *testing.T) {
 	file, err := local.NewLocalFileReader(filepath.Join(dir, "usage.parquet"))
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = file.Close() }()
 
 	rows, err := reader.NewParquetReader(file, new(exporter.UsageEvent), 1)
@@ -507,6 +508,7 @@ func TestWriter_Write_PanicInFormatterClosesTheFile(t *testing.T) {
 			}}}
 
 			for range 100 {
+				//nolint:errcheck // best-effort write in test handler or fake
 				assert.PanicsWithValue(t, "formatter bug", func() { _ = writer.Write(events) })
 			}
 

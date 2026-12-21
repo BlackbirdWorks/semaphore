@@ -2,7 +2,7 @@ package relayapp_test
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -61,6 +61,7 @@ func newExportBackendWithStatus(tb testing.TB, hang bool, gate chan struct{}, fa
 
 	backend.server = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// the whole body is read, so that the server notices a client that went away
+		//nolint:errcheck // best-effort parse; mismatch fails next assertion
 		body, _ := io.ReadAll(r.Body)
 
 		arrived.Do(func() { close(backend.arrived) })
@@ -90,7 +91,8 @@ func newExportBackendWithStatus(tb testing.TB, hang bool, gate chan struct{}, fa
 			Events []any `json:"events"`
 		}
 
-		_ = jsonv2.Unmarshal(body, &payload, jsonkit.Lenient())
+		//nolint:errcheck // best-effort parse; mismatch fails next assertion
+		_ = json.Unmarshal(body, &payload, jsonkit.Lenient())
 
 		backend.events.Add(int64(len(payload.Events)))
 		w.WriteHeader(http.StatusOK)

@@ -6,7 +6,7 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/base64"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"encoding/pem"
 	"net/http"
 	"net/http/httptest"
@@ -168,7 +168,7 @@ func plantedServiceAccount(t *testing.T, tokenURL string) (string, string) {
 	der, err := x509.MarshalPKCS8PrivateKey(key)
 	require.NoError(t, err)
 
-	doc, err := jsonv2.Marshal(map[string]string{
+	doc, err := json.Marshal(map[string]string{
 		"type": "service_account", "project_id": "p", "private_key_id": "k", "client_email": "sa@p.example",
 		"private_key": string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})), "token_uri": tokenURL,
 	}, jsonkit.Wire())
@@ -246,6 +246,7 @@ func TestE2E_RelayCloudSourceNeverShowsACredential(t *testing.T) {
 	token := testsecret.Decode("UExBTlRFRC1BQ0NFU1MtVE9LRU4tOTg3NjU0MzIxMA==")
 
 	tokens := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = w.Write([]byte(`{"access_token":"` + token + `","token_type":"Bearer","expires_in":3600}`))
 	}))
 	t.Cleanup(tokens.Close)

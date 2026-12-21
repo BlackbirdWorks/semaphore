@@ -3,7 +3,7 @@ package relayapp_test
 import (
 	"bufio"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"io"
 	"maps"
@@ -90,10 +90,10 @@ func keysOf(t *testing.T, body, path string) []string {
 	t.Helper()
 
 	var doc map[string]jsontext.Value
-	require.NoError(t, jsonv2.Unmarshal([]byte(body), &doc, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal([]byte(body), &doc, jsonkit.Lenient()))
 
 	var inner map[string]jsontext.Value
-	require.NoError(t, jsonv2.Unmarshal(doc[path], &inner, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(doc[path], &inner, jsonkit.Lenient()))
 
 	keys := slices.AppendSeq(make([]string, 0, len(inner)), maps.Keys(inner))
 
@@ -443,6 +443,7 @@ func startWithOps(t *testing.T, extra string) (*relayRig, string) {
 
 	ops, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = ops.Close() })
 
 	rig := startRelay(t, &rigOptions{
@@ -561,6 +562,7 @@ func dialWebsocket(t *testing.T, base, key string) *streamClient {
 	conn, resp, err := (&websocket.Dialer{}).DialContext(t.Context(), target, nil)
 	require.NoError(t, err)
 	require.NoError(t, resp.Body.Close())
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = conn.Close() })
 
 	client := &streamClient{events: make(chan string, 16), closed: make(chan error, 1)}
@@ -593,6 +595,7 @@ func dialWebsocket(t *testing.T, base, key string) *streamClient {
 	// the relay answers a ping only from the loop that reads the socket, which it enters after the socket got its
 	// baseline: the pong tells that the socket is registered and was given the state it is at, so a change that the
 	// test makes after this call is a change the socket gets (and none before it is)
+	//idioms:allow wallclock: socket deadline uses Go runtime poller clock
 	require.NoError(t, conn.WriteControl(websocket.PingMessage, nil, time.Now().Add(waitBound)))
 
 	select {
@@ -618,6 +621,7 @@ func dialSSE(t *testing.T, base, key string) *streamClient {
 	resp, err := testclient.New(t).Do(req)
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, resp.StatusCode)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = resp.Body.Close() })
 
 	client := &streamClient{events: make(chan string, 16), closed: make(chan error, 1)}

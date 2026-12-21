@@ -30,7 +30,9 @@ const (
 var errError = errors.New("error")
 
 type slowExporter struct {
-	delay      time.Duration
+	started    chan struct{}
+	release    chan struct{}
+	startOnce  sync.Once
 	exportCall atomic.Int32
 }
 
@@ -70,7 +72,18 @@ type valueExporter struct {
 
 func (s *slowExporter) Export(ctx context.Context, _ []exporter.ExportableEvent) error {
 	s.exportCall.Add(1)
-	time.Sleep(s.delay)
+
+	if s.started != nil {
+		s.startOnce.Do(func() { close(s.started) })
+	}
+
+	if s.release != nil {
+		select {
+		case <-s.release:
+		case <-ctx.Done():
+			return fmt.Errorf("context: %w", ctx.Err())
+		}
+	}
 
 	err := ctx.Err()
 	if err != nil {
@@ -104,10 +117,13 @@ func TestDataExporterFlush_TriggerError(t *testing.T) {
 		})
 	}
 
-	logFile, _ := os.CreateTemp(t.TempDir(), "")
+	logFile, err := os.CreateTemp(t.TempDir(), "")
+	require.NoError(t, err)
+
 	textHandler := slogutil.PlainHandler{Writer: logFile}
 	logger := slog.New(&textHandler)
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = os.Remove(logFile.Name()) }()
 
 	exporterMock := mock.Exporter{}
@@ -126,7 +142,8 @@ func TestDataExporterFlush_TriggerError(t *testing.T) {
 	// flush should error and not return any event
 	assert.Empty(t, exporterMock.GetExportedEvents())
 
-	logContent, _ := os.ReadFile(logFile.Name())
+	logContent, err := os.ReadFile(logFile.Name())
+	require.NoError(t, err)
 	assert.Equal(t, "error while exporting the pending events error=error\n", string(logContent))
 }
 
@@ -166,10 +183,13 @@ func TestDataExporterFlush_TriggerErrorIfExporterFail(t *testing.T) {
 				})
 			}
 
-			logFile, _ := os.CreateTemp(t.TempDir(), "")
+			logFile, err := os.CreateTemp(t.TempDir(), "")
+			require.NoError(t, err)
+
 			textHandler := slogutil.PlainHandler{Writer: logFile}
 			logger := slog.New(&textHandler)
 
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = os.Remove(logFile.Name()) }()
 
 			exporterMock := tt.exporter
@@ -189,7 +209,8 @@ func TestDataExporterFlush_TriggerErrorIfExporterFail(t *testing.T) {
 			// flush should error and not return any event
 			assert.Len(t, exporterMock.GetExportedEvents(), 100)
 
-			logContent, _ := os.ReadFile(logFile.Name())
+			logContent, err := os.ReadFile(logFile.Name())
+			require.NoError(t, err)
 			assert.Equal(t, tt.expectedLog, string(logContent))
 		})
 	}
@@ -219,7 +240,7 @@ func TestDataExporterFlush_ConcurrentFlushNoDuplicate(t *testing.T) {
 		})
 	}
 
-	slow := &slowExporter{delay: 200 * time.Millisecond}
+	slow := &slowExporter{started: make(chan struct{}), release: make(chan struct{})}
 	exp := exporter.NewDataExporter[*exporter.FeatureEvent](exporter.Config{
 		Exporter:         slow,
 		FlushInterval:    10 * time.Second,
@@ -237,12 +258,17 @@ func TestDataExporterFlush_ConcurrentFlushNoDuplicate(t *testing.T) {
 		exp.Flush(context.Background())
 	})
 
-	time.Sleep(10 * time.Millisecond)
+	<-slow.started
+
+	secondDone := make(chan struct{})
 
 	wg.Go(func() {
 		exp.Flush(context.Background())
+		close(secondDone)
 	})
 
+	close(slow.release)
+	<-secondDone
 	wg.Wait()
 
 	assert.Equal(t, int32(1), slow.exportCall.Load())
@@ -384,6 +410,7 @@ func stopJoinsThePeriodicWorker(t *testing.T) {
 	t.Cleanup(func() {
 		openGate()
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = consumer.Stop(context.Background())
 	})
 
@@ -407,6 +434,7 @@ func stopJoinsThePeriodicWorker(t *testing.T) {
 	go func() {
 		defer close(stopped)
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = consumer.Stop(context.Background())
 	}()
 

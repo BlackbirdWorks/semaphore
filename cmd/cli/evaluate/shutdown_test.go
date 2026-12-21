@@ -40,6 +40,7 @@ func TestEvaluate_ShutdownIsBounded(t *testing.T) {
 	t.Parallel()
 
 	hanging := hangingRetriever{shutdownEnded: make(chan error, 1)}
+	//idioms:allow wallclock: measures real wall-clock elapsed duration
 	start := time.Now()
 
 	result, err := evaluate.Evaluate(t.Context(), hanging, "yaml", "flag", `{"targetingKey":"u"}`)
