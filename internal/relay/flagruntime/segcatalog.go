@@ -490,7 +490,8 @@ func (use *segUse) classify(segments *SetSegments) {
 // awaitedSnapshots are the snapshot segments of a flag that wait for their first pull, when nothing else refuses the
 // flag: the flag set has bytes left, and the flag holds no number that a 32-bit client reads wrongly.
 func awaitedSnapshots(flag *flagdef.InternalFlag, use *segUse, segments *SetSegments, left int) []string {
-	if flag == nil || left <= 0 || flag.WideNumberRefusal() != "" {
+	if flag == nil || left <= 0 || use.inlined != nil || use.public || use.lookup || use.unresolved ||
+		flag.WideNumberRefusal() != "" {
 		return nil
 	}
 
@@ -538,9 +539,7 @@ func flagUses(
 
 		// a snapshot segment that has no binding yet (its store is not dialled) or no members yet: the flag waits for the
 		// first pull, unless something else refuses it
-		if use.inlined == nil && !build.public && !use.lookup && !use.unresolved {
-			use.awaits = awaitedSnapshots(flags[flag], &use, segments, left)
-		}
+		use.awaits = awaitedSnapshots(flags[flag], &use, segments, left)
 
 		uses[flag] = use
 	}
