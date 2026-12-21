@@ -735,3 +735,127 @@ func TestCapabilities_HolderStatesStale(t *testing.T) {
 	assert.Nil(t, caps.Atomic)
 	assert.False(t, caps.AnswersFromMemory)
 }
+
+// A refresh that brings the same members leaves the held set as it is, whatever the store says of its version, and a
+// segment that stays missing keeps the one empty set: whoever compares the held set by identity sees no change. Other
+// members are another set.
+func TestHolder_Held_IdenticalRefreshKeepsTheSet(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name        string
+		unversioned bool
+		missing     bool
+	}{
+		{name: "same members, new version token"},
+		{name: "store without versions", unversioned: true},
+		{name: "segment missing, polled repeatedly", missing: true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			ctx := context.Background()
+			inner := segmenttest.NewMemorySource(map[string][]string{segAlpha: {"a", "b"}})
+
+			var src segment.SnapshotSource = inner
+			if tt.unversioned {
+				src = unversioned{inner: inner}
+			}
+
+			holder, err := snapshot.New(segAlpha, src, snapshot.Options{})
+			require.NoError(t, err)
+
+			if tt.missing {
+				inner.Delete(segAlpha)
+			}
+
+			_ = holder.Refresh(ctx) // the first answer that the segment is missing is an error
+
+			first, _ := holder.Held()
+			require.NotNil(t, first)
+
+			for range 3 {
+				if !tt.missing {
+					inner.Set(segAlpha, []string{"b", "a"})
+				}
+
+				_ = holder.Refresh(ctx)
+
+				again, _ := holder.Held()
+				assert.Same(t, first, again)
+			}
+
+			if tt.missing {
+				return
+			}
+
+			inner.Set(segAlpha, []string{"a", "b", "c"})
+			require.NoError(t, holder.Refresh(ctx))
+
+			changed, _ := holder.Held()
+			assert.NotSame(t, first, changed)
+			assert.Equal(t, 3, changed.Len())
+		})
+	}
+}
+
+// Before the first pull the holder holds no set; a missing segment is held as the empty set. The answers say which: a
+// missing segment is an answer, a store that failed is not.
+func TestHolder_Held_BeforeAnySet(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		wantErr    error
+		prepare    func(src *segmenttest.MemorySource)
+		name       string
+		wantPulls  uint64
+		wantState  segment.State
+		wantStatus segment.Status
+		wantHeld   bool
+	}{
+		{
+			name: "never pulled", prepare: func(*segmenttest.MemorySource) {},
+			wantState: segment.Unknown, wantStatus: segment.StatusStoreError,
+		},
+		{
+			name: "the segment is missing", prepare: func(src *segmenttest.MemorySource) { src.Delete(segAlpha) },
+			wantErr: segment.ErrSegmentMissing, wantHeld: true,
+			wantState: segment.NotMember, wantStatus: segment.StatusHealthy,
+		},
+		{
+			name: "the store fails",
+			prepare: func(src *segmenttest.MemorySource) {
+				src.Fail(segmenttest.OpVersion, assert.AnError)
+			},
+			wantErr:   assert.AnError,
+			wantState: segment.Unknown, wantStatus: segment.StatusStoreError,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			src := segmenttest.NewMemorySource(map[string][]string{segAlpha: {"a"}})
+			holder, err := snapshot.New(segAlpha, src, snapshot.Options{})
+			require.NoError(t, err)
+
+			tt.prepare(src)
+
+			if tt.wantErr != nil {
+				require.ErrorIs(t, holder.Refresh(context.Background()), tt.wantErr)
+			}
+
+			set, pulls := holder.Held()
+			assert.Equal(t, tt.wantHeld, set != nil)
+			assert.Equal(t, tt.wantPulls, pulls)
+			assert.Equal(t, 0, set.Len())
+
+			state, status := holder.AnswerEither("a", "b")
+			assert.Equal(t, tt.wantState, state)
+			assert.Equal(t, tt.wantStatus, status)
+		})
+	}
+}

@@ -167,7 +167,11 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
+      # The rolling cache holds the analysis cache of golangci-lint too. Without it every run analysed the three
+      # modules under six settings (three tag sets, linux and windows) from nothing: about 25 minutes on a hosted runner.
       - uses: $/.github/actions/setup-go
+        with:
+          rolling-cache: lint
       - run: task lint
       - run: task vet
       - run: task fix-check
@@ -727,7 +731,7 @@ jobs:
         run: bash .github/ci-scripts/secrets-selftest.sh "$RUNNER_TEMP/gitleaks" .gitleaks.toml
 
   # Keep the repository Actions cache (10 GB limit) from filling up, so CI and releases are never evicted or blocked.
-  # Runs on main only, after build and build-cross: their cache entries are saved in the post step of the job, so
+  # Runs on main only, after build, build-cross and lint: their cache entries are saved in the post step of the job, so
   # they exist once those jobs have finished. `ci-ok` does not need this job and a failed delete is only a warning.
   # Pull requests only restore rolling caches, so there is nothing to clean for them.
   #  - rolling Go caches (`go-<name>-<os>-<go.sum hash>-<sha>`, one group for each `<name>`): keep the newest entry.
@@ -737,7 +741,7 @@ jobs:
   #  - `setup-go-*` entries stay: every job without `rolling-cache` still uses them.
   cache-cleanup:
     name: cache cleanup
-    needs: [build, build-cross]
+    needs: [build, build-cross, lint]
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10

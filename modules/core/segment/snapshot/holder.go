@@ -316,6 +316,12 @@ func (h *Holder) Refresh(ctx context.Context) error {
 	next := &snap{set: set, version: version, loadedAt: clock.Start(), pulls: 1}
 	if cur != nil {
 		next.pulls = cur.pulls + 1
+
+		// the same members under a new pointer would look like a change to whoever compares sets by identity: the held
+		// set stays, so a pull that brings nothing new changes nothing that a reader sees
+		if cur.set != nil && cur.set.Equal(set) {
+			next.set = cur.set
+		}
 	}
 
 	h.cur.Store(next)
@@ -406,6 +412,11 @@ func (h *Holder) markMissing(cur *snap, version string, err error) error {
 	if cur != nil {
 		next.pulls = cur.pulls
 		known = cur.missing && cur.version == version
+
+		// a segment that stays missing keeps the one empty set it had: a poll that finds it missing again is no change
+		if cur.missing && cur.set != nil && next.set != nil {
+			next.set = cur.set
+		}
 
 		if known {
 			next.loadedAt = cur.loadedAt

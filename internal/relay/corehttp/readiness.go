@@ -24,6 +24,10 @@ const (
 	// ReasonWaitingForSegmentStores: a generation is applied, and a segment store that it needs has no outcome of its
 	// first dial yet (connected or failed). The wait ends at the latest at the dial bound of the connection.
 	ReasonWaitingForSegmentStores = "waiting-for-segment-stores"
+	// ReasonWaitingForSnapshotSegments: server.inProcessEvaluation is on, and a snapshot segment that a flag of a served
+	// flag set needs inlined has not completed its first pull, or the flag sets are not built with its members yet. The
+	// wait ends at the latest at the start timeout, and not for a segment whose store failed its first dial.
+	ReasonWaitingForSnapshotSegments = "waiting-for-snapshot-segments"
 	// ReasonWaitingForConnections: a connection that says startup: wait has not finished its start-up check.
 	ReasonWaitingForConnections = "waiting-for-connections"
 	// ReasonShuttingDown: the relay stops.
@@ -79,6 +83,7 @@ func Reasons() []string {
 		ReasonWaitingForFlagSets,
 		ReasonFlagSourceUnread,
 		ReasonWaitingForSegmentStores,
+		ReasonWaitingForSnapshotSegments,
 		ReasonWaitingForConnections,
 		ReasonShuttingDown,
 	}
@@ -176,6 +181,10 @@ func (r *Readiness) firstPullWait(status *relaycore.Status) string {
 	// built late) goes on dialling in the background under its connect timeout, and its problem is in /info
 	if !r.noStoreWait && !status.FlagSources.Data.StartTimedOut && awaitingFirstDial(status.Segments.Stores) {
 		return ReasonWaitingForSegmentStores
+	}
+
+	if status.Segments.AwaitedSnapshots > 0 {
+		return ReasonWaitingForSnapshotSegments
 	}
 
 	if status.StartWaiting {

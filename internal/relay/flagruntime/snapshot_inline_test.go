@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
+	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
@@ -65,13 +66,17 @@ func TestFlagSet_InProcess_SnapshotSegment(t *testing.T) {
 		wantQuery  string
 		wantReason string
 		members    []string
-		maxIDs     int
-		pull       bool
-		failAfter  bool
+		// wantAwaited is the connection of each snapshot segment that a flag of the flag set still waits for
+		wantAwaited []string
+		maxIDs      int
+		maxBytes    int
+		maxIDBytes  int
+		pull        bool
+		failAfter   bool
 	}{
 		{
 			name: "before the first pull", doc: snapshotDoc, members: []string{memberAlice, bobKey},
-			wantReason: "not loaded yet",
+			wantReason: "not loaded yet", wantAwaited: []string{connAudiences},
 		},
 		{
 			name: "loaded", doc: snapshotDoc, members: []string{bobKey, memberAlice}, pull: true,
@@ -85,6 +90,19 @@ func TestFlagSet_InProcess_SnapshotSegment(t *testing.T) {
 		{
 			name: "above the bound", doc: snapshotDoc, members: []string{memberAlice, bobKey}, pull: true, maxIDs: 1,
 			wantReason: "a segment has 2 ids, the bound is 1",
+		},
+		{
+			name:       "above the bytes of one segment",
+			doc:        snapshotDoc,
+			members:    []string{memberAlice, bobKey},
+			pull:       true,
+			maxBytes:   7,
+			wantReason: "a segment has 8 bytes of ids, the bound is 7",
+		},
+		{
+			name: "a member longer than the relay looks up", doc: snapshotDoc, members: []string{memberAlice, bobKey},
+			pull: true, maxIDBytes: 4,
+			wantReason: "a member is longer than the 4 bytes that the relay looks up",
 		},
 		{
 			name: "failure policy member", doc: snapshotDoc + "    onError: member\n",
@@ -103,8 +121,11 @@ func TestFlagSet_InProcess_SnapshotSegment(t *testing.T) {
 			source := segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: tt.members})
 			builder := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{
 				SegmentStores: segmentruntime.StoreTable{connAudiences: {Kind: kindRedis, Capabilities: bothStore()}},
-				Segments:      &segmentruntime.Env{Binder: &memBinder{source: source}},
-				Inline:        &flagruntime.InlineLimits{IDs: tt.maxIDs},
+				Segments: &segmentruntime.Env{
+					Binder:   &memBinder{source: source},
+					Resolver: resolverOf(tt.maxIDBytes),
+				},
+				Inline: &flagruntime.InlineLimits{IDs: tt.maxIDs, Bytes: tt.maxBytes},
 			})
 
 			set := buildAndCommit(t, builder, snapshotContent(t, 1, tt.doc, "v")).Runtime.FlagSets["a"]
@@ -120,6 +141,8 @@ func TestFlagSet_InProcess_SnapshotSegment(t *testing.T) {
 
 				set = buildAndCommit(t, builder, snapshotContent(t, 2, tt.doc, "v")).Runtime.FlagSets["a"]
 			}
+
+			assert.Equal(t, tt.wantAwaited, set.AwaitedSnapshots())
 
 			inlined, reason := set.InProcess(snapshotFlag)
 
@@ -329,4 +352,13 @@ func TestFlagSet_InProcess_SnapshotEqualsTheRelayAnswer(t *testing.T) {
 			assert.Equal(t, want.VariationType, got.Variant)
 		})
 	}
+}
+
+// resolverOf is the resolver settings with the longest id that the relay looks up, nil (the defaults) for zero.
+func resolverOf(maxIDBytes int) *bootstrap.SegmentResolver {
+	if maxIDBytes == 0 {
+		return nil
+	}
+
+	return &bootstrap.SegmentResolver{MaxIDBytes: &maxIDBytes}
 }

@@ -138,10 +138,10 @@ type Status struct {
 	Source SourceStatus `json:"source"`
 	// FlagSources is the status of the change source and of the flag data it feeds.
 	FlagSources FlagSourcesStatus `json:"flagSources"`
-	// Segments is the state of the dynamic segments: the stores, the served segments of each flag set, the counters.
-	Segments SegmentsStatus `json:"segments"`
 	// Events is the status of the exporters and notifiers.
 	Events events.Status `json:"events"`
+	// Segments is the state of the dynamic segments: the stores, the served segments of each flag set, the counters.
+	Segments SegmentsStatus `json:"segments"`
 	// ShuttingDown is true from the first call of [Core.Shutdown].
 	ShuttingDown bool `json:"shuttingDown"`
 	// StartWaiting is true while a connection that says startup: wait has not finished its start-up check.
@@ -276,8 +276,12 @@ type Core struct {
 	mu sync.Mutex
 	// shutdownStarted lets the first Shutdown do the work.
 	shutdownStarted atomic.Bool
-	noChecks        bool
-	phase           phase
+	// awaitLogged is true once the start line about the snapshot segments was written.
+	awaitLogged atomic.Bool
+	noChecks    bool
+	// inProcess is server.inProcessEvaluation: the readiness waits for the snapshot segments that inlined flags use.
+	inProcess bool
+	phase     phase
 	// segObsRegistered is true when segObs is registered with the registry.
 	segObsRegistered bool
 }

@@ -33,6 +33,18 @@ func (e *Engine) snapshotRound(ctx context.Context) {
 
 	e.roundStats, e.roundRevision, e.roundContent, e.roundRejected = reloadStats{}, 0, false, nil
 
-	// a veto of the BeforeSwap hook stores nothing; the next change of the members asks again
-	_, _ = e.swap(ctx, &contentPlan{built: built, running: e.running}, &bootPlan{})
+	// a veto of the BeforeSwap hook stores nothing and is logged; the next change of the members asks again
+	res, _ := e.swap(ctx, &contentPlan{built: built, running: e.running}, &bootPlan{})
+	if res == nil {
+		return
+	}
+
+	if res.Outcome == OutcomeRejected {
+		e.logRejected(ctx, res)
+
+		return
+	}
+
+	// a flag that the new members refuse is told as a reload tells it
+	e.logInProcessRefused(ctx, e.roundStats)
 }

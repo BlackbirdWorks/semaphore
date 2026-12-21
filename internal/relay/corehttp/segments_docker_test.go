@@ -177,7 +177,16 @@ func TestE2E_NoMemberIDAndNoPasswordInAnyOutput(t *testing.T) {
 
 	evaluate("typed outage", "f-typed", `{"context":{"targetingKey":"x","user":{"id":"`+canaryOutage+`"}}}`)
 
-	_, _, config := do(t, http.MethodPost, rig.url+pathConfig, `{}`, keyHeader(tenantKey))
+	// the flag sets are built again with the held members after the pull, on the engine loop, a little after the
+	// evaluation sees them: the answer is read once it carries the member
+	var config []byte
+
+	require.EventuallyWithT(t, func(collect *assert.CollectT) {
+		_, _, config = do(t, http.MethodPost, rig.url+pathConfig, `{}`, keyHeader(tenantKey))
+
+		assert.Contains(collect, string(config), canarySnap)
+	}, eventually, poll, "the configuration answer carries the snapshot member")
+
 	bodies["flag configuration"] = string(config)
 
 	_, _, info := do(t, http.MethodGet, rig.opsURL+"/info", "", nil)
@@ -204,13 +213,119 @@ func TestE2E_NoMemberIDAndNoPasswordInAnyOutput(t *testing.T) {
 	assert.Contains(t, bodies["logs"], "dynamic segment definitions rejected", "the rejection is logged, without an id")
 	assert.Contains(t, bodies["metrics"], "semaphore_segment_named_lookups_total", "the opt-in series are on")
 
+	// With server.inProcessEvaluation on, the flag configuration is the one answer that carries members: those of
+	// the snapshot segment, written into the rule of f-snap for the in-process clients that hold the key. It carries
+	// no other id, and no lookup member.
+	assert.Contains(t, bodies["flag configuration"], canarySnap, "the snapshot member is written into the rule")
+
 	for name, out := range bodies {
 		for _, secret := range []string{
 			canaryMember, canaryOther, canarySnap, canaryOutage, canaryTyped, canaryBadBody, canaryPass,
 		} {
+			if name == "flag configuration" && secret == canarySnap {
+				continue
+			}
+
 			// a response may carry back nothing of the request but its own status: the ids are never echoed
 			assert.NotContains(t, out, secret, name)
 		}
+	}
+}
+
+// The members of an inlined segment are in the flag configuration only when server.inProcessEvaluation is on and the
+// caller holds the key of the flag set: with the setting off the route is not there, and a caller without the key, or
+// with another one, gets no body with a member. Logs, metrics and /info never carry the member, with the setting on.
+func TestE2E_InlinedMembersOnlyForInProcessAndKeyHolder(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		header      http.Header
+		name        string
+		wantStatus  int
+		noInProcess bool
+		wantMember  bool
+	}{
+		{name: "route absent", header: keyHeader(tenantKey), noInProcess: true, wantStatus: http.StatusNotFound},
+		{name: "on and key held", header: keyHeader(tenantKey), wantMember: true, wantStatus: http.StatusOK},
+		{name: "on and no key", wantStatus: http.StatusUnauthorized},
+		{name: "on and wrong key", header: keyHeader(wrongKey), wantStatus: http.StatusUnauthorized},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			store := startValkey(t)
+			store.add(t, "snap", canarySnap)
+			store.add(t, "aud", canaryMember)
+			require.NoError(
+				t,
+				store.client.Do(t.Context(), store.client.B().Set().Key("snap-version").Value("1").Build()).Error(),
+			)
+
+			logs := &logBuffer{}
+			rig := newV2With(t, &v2Options{
+				connections: "  acl: {type: valkey, addresses: [\"" + store.address + "\"], forceSingleClient: true}\n",
+				extra: resolverSection + "observability:\n  logging: {level: debug}\n" +
+					"  metrics: {enabled: true, perSegmentLabels: true}\n",
+				cold: true, noInProcess: tt.noInProcess,
+				logger: slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
+			})
+			rig.flags[dynFlagsObject] = []byte(canaryFlagsYAML)
+			rig.segments = map[string][]byte{segObjectName: []byte(canarySegmentsYAML)}
+			rig.sets = []flagspec.FlagSet{{
+				Name: setName, Sources: []string{flagsObject, dynFlagsObject}, SegmentSources: []string{segObjectName},
+				APIKeys: []string{tenantKey},
+			}}
+
+			rig.publish(t)
+			rig.poll(t)
+
+			// the snapshot is held once the relay evaluates with it
+			require.EventuallyWithT(t, func(collect *assert.CollectT) {
+				got, err := tryEval(rig, "f-snap", canarySnap)
+				if assert.NoError(collect, err) {
+					assert.True(collect, isMember(got), "%+v", got)
+				}
+			}, eventually, poll, "the snapshot is loaded")
+
+			// the flag sets are built again with the held members a little after the evaluation sees them: wait until the
+			// rebuild has happened (the answer for the key holder carries the member) before any row asserts on the
+			// answer, so an absent member is never absent for being early. A route that is off has no answer to wait on.
+			if !tt.noInProcess {
+				require.EventuallyWithT(t, func(collect *assert.CollectT) {
+					_, _, held := do(t, http.MethodPost, rig.url+pathConfig, `{}`, keyHeader(tenantKey))
+
+					assert.Contains(collect, string(held), canarySnap)
+				}, eventually, poll, "the configuration answer carries the snapshot member")
+			}
+
+			status, _, config := do(t, http.MethodPost, rig.url+pathConfig, `{}`, tt.header)
+			assert.Equal(t, tt.wantStatus, status)
+			assert.Equal(t, tt.wantMember, strings.Contains(string(config), canarySnap), string(config))
+			// a lookup segment is never sent
+			assert.NotContains(t, string(config), canaryMember)
+
+			// nothing else carries a member
+			families, err := rig.metrics.Registry.Gather()
+			require.NoError(t, err)
+
+			var scraped bytes.Buffer
+
+			for _, fam := range families {
+				_, _ = scraped.WriteString(fam.String())
+			}
+
+			_, _, info := do(t, http.MethodGet, rig.opsURL+"/info", "", nil)
+
+			for name, out := range map[string]string{
+				"logs": logs.String(), "metrics": scraped.String(), "info": string(info),
+			} {
+				for _, secret := range []string{canarySnap, canaryMember} {
+					assert.NotContains(t, out, secret, name)
+				}
+			}
+		})
 	}
 }
 

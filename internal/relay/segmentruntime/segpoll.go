@@ -545,7 +545,9 @@ func Bindings(views []*View) BindingsStatus {
 }
 
 // RefreshVersions polls the bindings of the view that are due at now: one step of the loop for one view, off the
-// request path. The error joins the failures; a segment whose version cannot be read keeps its version.
+// request path. The error joins the failures; a segment whose version cannot be read keeps its version. It refreshes
+// the holders and nothing more: it never calls the OnSnapshot hook of the poller, so a caller that needs the flag sets
+// built again from the new members tells the engine itself (the poller does, for every pass it runs).
 func (v *View) RefreshVersions(ctx context.Context, now time.Time) error {
 	if v == nil {
 		return nil

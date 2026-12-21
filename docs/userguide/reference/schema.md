@@ -324,9 +324,10 @@ The file of the relay proxy, `version: 2`. File: `.schema/bootstrap-schema.json`
 | `server.inProcessEvaluation` | boolean or object |  |  | restart |  |  |
 | `server.inProcessEvaluation.enabled` | boolean |  |  | restart |  |  |
 | `server.inProcessEvaluation.maxInlinedFlagBytes` | size |  |  | restart |  |  |
+| `server.inProcessEvaluation.maxInlinedFlagSetBytes` | size |  |  | restart |  |  |
 | `server.inProcessEvaluation.maxInlinedSegmentSize` | object |  |  | restart |  |  |
 | `server.inProcessEvaluation.maxInlinedSegmentSize.bytes` | size |  |  | restart |  |  |
-| `server.inProcessEvaluation.maxInlinedSegmentSize.ids` | integer |  |  | restart |  |  |
+| `server.inProcessEvaluation.maxInlinedSegmentSize.ids` | integer |  |  | restart | at least 1; at most 10000 |  |
 | `server.listeners` | list of object |  |  | restart |  |  |
 | `server.listeners[].address` | string |  |  | restart |  |  |
 | `server.listeners[].name` | string | yes |  | restart | matches `^[a-z][a-z0-9-]{0,62}$` |  |
