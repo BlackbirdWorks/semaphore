@@ -23,6 +23,7 @@ import (
 
 const (
 	flag1Json = "flag1.json"
+	flag2Json = "flag2.json"
 )
 
 func Test_Redis_Retrieve(t *testing.T) {
@@ -36,19 +37,19 @@ func Test_Redis_Retrieve(t *testing.T) {
 	}{
 		{
 			name:        "flags with prefix",
-			flagsToLoad: []string{flag1Json, "flag2.json"},
+			flagsToLoad: []string{flag1Json, flag2Json},
 			prefix:      goffPrefix,
 			wantErr:     assert.NoError,
 		},
 		{
 			name:        "flags without prefix",
-			flagsToLoad: []string{flag1Json, "flag2.json"},
+			flagsToLoad: []string{flag1Json, flag2Json},
 			prefix:      "",
 			wantErr:     assert.NoError,
 		},
 		{
 			name:        "flags with invalid json",
-			flagsToLoad: []string{flag1Json, " flag2.json", "invalid-json.json"},
+			flagsToLoad: []string{flag1Json, flag2Json, "invalid-json.json"},
 			prefix:      "",
 			wantErr:     assert.Error,
 		},

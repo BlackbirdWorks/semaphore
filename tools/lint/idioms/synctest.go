@@ -2,6 +2,7 @@ package idioms
 
 import (
 	"go/ast"
+	"go/token"
 	"go/types"
 	"strings"
 
@@ -43,27 +44,41 @@ func analyzeSynctest(pass *analysis.Pass) synctestInfo {
 	localLit := map[*types.Var][]*ast.FuncLit{}
 	funcDecls := map[*types.Func]*ast.FuncDecl{}
 	localCalls := map[*types.Func][]*ast.CallExpr{}
+	litCalls := map[*ast.FuncLit][]*ast.CallExpr{}
+	varCalls := map[*types.Var][]*ast.CallExpr{}
+	varUses := map[*types.Var]int{}
+	varCalleeUses := map[*types.Var]int{}
+	varAssignUses := map[*types.Var]int{}
 	var varAssigns []varAssign
 	var runCalls []*ast.CallExpr
 	var synctestTestCBs []ast.Expr
 	bubbleArgVars := map[*types.Var]bool{}
 
 	// First pass: map local variables to assigned FuncLits/vars, collect local func decls/calls,
-	// testing.Run calls, and synctest.Test/Run roots.
+	// closure call sites, testing.Run calls, and synctest.Test/Run roots.
 	for _, f := range pass.Files {
 		ast.Inspect(f, func(n ast.Node) bool {
 			switch x := n.(type) {
+			case *ast.Ident:
+				if v, ok := pass.TypesInfo.Uses[x].(*types.Var); ok {
+					varUses[v]++
+				}
 			case *ast.FuncDecl:
 				if obj, ok := pass.TypesInfo.Defs[x.Name].(*types.Func); ok {
 					funcDecls[obj] = x
 				}
 			case *ast.AssignStmt:
 				for i, lhs := range x.Lhs {
-					if i >= len(x.Rhs) {
-						continue
-					}
 					id, ok := lhs.(*ast.Ident)
 					if !ok {
+						continue
+					}
+					if x.Tok == token.ASSIGN {
+						if uv, ok := pass.TypesInfo.Uses[id].(*types.Var); ok {
+							varAssignUses[uv]++
+						}
+					}
+					if i >= len(x.Rhs) {
 						continue
 					}
 					v, ok := pass.TypesInfo.ObjectOf(id).(*types.Var)
@@ -98,6 +113,14 @@ func analyzeSynctest(pass *analysis.Pass) synctestInfo {
 					}
 				}
 			case *ast.CallExpr:
+				if lit, ok := x.Fun.(*ast.FuncLit); ok {
+					litCalls[lit] = append(litCalls[lit], x)
+				} else if id, ok := x.Fun.(*ast.Ident); ok {
+					if v, ok := pass.TypesInfo.Uses[id].(*types.Var); ok {
+						varCalls[v] = append(varCalls[v], x)
+						varCalleeUses[v]++
+					}
+				}
 				if isSynctestEntry(pass, x) && len(x.Args) > 0 {
 					arg := x.Args[len(x.Args)-1]
 					switch a := arg.(type) {
@@ -124,6 +147,19 @@ func analyzeSynctest(pass *analysis.Pass) synctestInfo {
 			}
 			return true
 		})
+	}
+
+	escapedLits := map[*ast.FuncLit]bool{}
+	for v, lits := range localLit {
+		if varUses[v] != varCalleeUses[v]+varAssignUses[v] || len(lits) != 1 {
+			for _, lit := range lits {
+				escapedLits[lit] = true
+			}
+			continue
+		}
+		if calls := varCalls[v]; len(calls) > 0 {
+			litCalls[lits[0]] = append(litCalls[lits[0]], calls...)
+		}
 	}
 
 	for v := range bubbleArgVars {
@@ -189,32 +225,16 @@ func analyzeSynctest(pass *analysis.Pass) synctestInfo {
 			if len(sites) == 0 {
 				continue
 			}
-			params := flattenParamVars(pass, decl.Type.Params)
-			for i, pv := range params {
-				if pv == nil || bubbleTestVars[pv] {
-					continue
-				}
-				allBubble := true
-				for _, site := range sites {
-					if i >= len(site.Args) {
-						allBubble = false
-						break
-					}
-					id, ok := site.Args[i].(*ast.Ident)
-					if !ok {
-						allBubble = false
-						break
-					}
-					av, ok := pass.TypesInfo.Uses[id].(*types.Var)
-					if !ok || !bubbleTestVars[av] {
-						allBubble = false
-						break
-					}
-				}
-				if allBubble {
-					bubbleTestVars[pv] = true
-					changed = true
-				}
+			if propagateParamVars(pass, decl.Type.Params, sites, bubbleTestVars) {
+				changed = true
+			}
+		}
+		for lit, sites := range litCalls {
+			if escapedLits[lit] || lit.Type.Params == nil || len(sites) == 0 {
+				continue
+			}
+			if propagateParamVars(pass, lit.Type.Params, sites, bubbleTestVars) {
+				changed = true
 			}
 		}
 	}
@@ -472,6 +492,42 @@ func flattenParamVars(pass *analysis.Pass, fields *ast.FieldList) []*types.Var {
 		}
 	}
 	return out
+}
+
+func propagateParamVars(
+	pass *analysis.Pass,
+	fields *ast.FieldList,
+	sites []*ast.CallExpr,
+	bubbleTestVars map[*types.Var]bool,
+) bool {
+	changed := false
+	for i, pv := range flattenParamVars(pass, fields) {
+		if pv == nil || bubbleTestVars[pv] {
+			continue
+		}
+		allBubble := true
+		for _, site := range sites {
+			if i >= len(site.Args) {
+				allBubble = false
+				break
+			}
+			id, ok := site.Args[i].(*ast.Ident)
+			if !ok {
+				allBubble = false
+				break
+			}
+			av, ok := pass.TypesInfo.Uses[id].(*types.Var)
+			if !ok || !bubbleTestVars[av] {
+				allBubble = false
+				break
+			}
+		}
+		if allBubble {
+			bubbleTestVars[pv] = true
+			changed = true
+		}
+	}
+	return changed
 }
 
 func recordCallback(

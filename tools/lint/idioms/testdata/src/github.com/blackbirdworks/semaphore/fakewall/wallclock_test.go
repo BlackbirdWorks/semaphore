@@ -29,5 +29,17 @@ func TestOuterCleanupWallClock(outer *testing.T) {
 		outer.Cleanup(func() {
 			_ = time.Now() // want "time.Now in non-synctest test"
 		})
+		registerBubble := func(tb testing.TB) {
+			tb.Cleanup(func() {
+				_ = time.Now()
+			})
+		}
+		registerBubble(inner)
+		registerOuter := func(tb testing.TB) {
+			tb.Cleanup(func() {
+				_ = time.Now() // want "time.Now in non-synctest test"
+			})
+		}
+		registerOuter(outer)
 	})
 }

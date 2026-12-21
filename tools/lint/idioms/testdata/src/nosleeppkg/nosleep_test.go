@@ -74,5 +74,25 @@ func TestOuterCleanup(outer *testing.T) {
 		outerCleanupHelper(outer)
 		outer.Cleanup(sharedCleanupHelper)
 		sharedCleanupHelper()
+		registerBubble := func(tb testing.TB) {
+			tb.Cleanup(func() { time.Sleep(time.Second) })
+		}
+		registerBubble(inner)
+		registerOuter := func(tb testing.TB) {
+			tb.Cleanup(func() {
+				time.Sleep(time.Second) // want "time.Sleep outside a testing/synctest bubble"
+			})
+		}
+		registerOuter(outer)
+		registerMixed := func(tb testing.TB) {
+			tb.Cleanup(func() {
+				time.Sleep(time.Second) // want "time.Sleep outside a testing/synctest bubble"
+			})
+		}
+		registerMixed(inner)
+		registerMixed(outer)
+		func(tb testing.TB) {
+			tb.Cleanup(func() { time.Sleep(time.Second) })
+		}(inner)
 	})
 }
