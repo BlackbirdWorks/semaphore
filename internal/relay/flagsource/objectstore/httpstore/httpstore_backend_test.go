@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -172,12 +172,14 @@ func serveContent(w http.ResponseWriter, r *http.Request, content []byte, hang h
 	w.WriteHeader(http.StatusOK)
 
 	if hang.hang == nil || !hang.body {
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = w.Write(content)
 
 		return
 	}
 
 	half := len(content) / 2
+	//nolint:errcheck // best-effort write in test handler or fake
 	_, _ = w.Write(content[:half])
 
 	flusher, canFlush := w.(http.Flusher)
@@ -189,6 +191,7 @@ func serveContent(w http.ResponseWriter, r *http.Request, content []byte, hang h
 		return
 	}
 
+	//nolint:errcheck // best-effort write in test handler or fake
 	_, _ = w.Write(content[half:])
 }
 
@@ -507,6 +510,7 @@ func TestHTTPStore_ErrorsHoldNoSecret(t *testing.T) {
 
 				srv, _ := startHTTP(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 					w.Header().Set("Content-Encoding", "gzip")
+					//nolint:errcheck // best-effort write in test handler or fake
 					_, _ = w.Write([]byte(bodyPayload))
 				}))
 
@@ -562,7 +566,7 @@ func TestHTTPStore_ErrorsHoldNoSecret(t *testing.T) {
 				t.Context(), slog.LevelInfo, "setting", slog.Any("cfg", cfg),
 			)
 
-			encoded, jsonErr := jsonv2.Marshal(cfg.Headers, jsonkit.Wire())
+			encoded, jsonErr := json.Marshal(cfg.Headers, jsonkit.Wire())
 			require.NoError(t, jsonErr)
 
 			for name, out := range map[string]string{

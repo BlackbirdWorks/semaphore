@@ -1,7 +1,7 @@
 package flagruntime_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"sync"
@@ -218,6 +218,7 @@ func TestEvaluator_EnrichmentIsCopied(t *testing.T) {
 		{
 			name: "nested map",
 			change: func(target map[string]any) {
+				//nolint:errcheck // optional type assertion in test fake or helper
 				nested, _ := target[orgKey].(map[string]any)
 				nested[nameKey] = mutated
 			},
@@ -230,6 +231,7 @@ func TestEvaluator_EnrichmentIsCopied(t *testing.T) {
 		{
 			name: "nested slice",
 			change: func(target map[string]any) {
+				//nolint:errcheck // optional type assertion in test fake or helper
 				tags, _ := target[tagsKey].([]any)
 				tags[0] = mutated
 			},
@@ -585,13 +587,16 @@ func evaluateAndEncode(
 ) {
 	t.Helper()
 
+	//nolint:errcheck // test asserts returned value or details directly
 	raw, _ := eval.RawVariation(t.Context(), set, "obj", ctx, nil)
+	//nolint:errcheck // test asserts returned value or details directly
 	num, _ := eval.IntVariationDetails(t.Context(), set, "num", ctx, -1)
+	//nolint:errcheck // test asserts returned value or details directly
 	typed, _ := eval.JSONVariationDetails(t.Context(), set, "obj", ctx, nil)
 	states := eval.AllFlagsState(t.Context(), set, ctx)
 	meta := eval.ResponseMetadata(&raw)
 
-	encoded, err := jsonv2.Marshal([]any{raw, typed, states, meta}, jsonkit.Wire())
+	encoded, err := json.Marshal([]any{raw, typed, states, meta}, jsonkit.Wire())
 	if err != nil {
 		assert.Fail(t, "the results do not encode", err.Error())
 
@@ -609,7 +614,7 @@ func evaluateAndEncode(
 
 	assert.Len(t, change.Flags, 2)
 
-	conf, err := jsonv2.Marshal(set.Configuration(nil), jsonkit.Wire())
+	conf, err := json.Marshal(set.Configuration(nil), jsonkit.Wire())
 	if err != nil {
 		assert.Fail(t, "the configuration does not encode", err.Error())
 
@@ -618,7 +623,9 @@ func evaluateAndEncode(
 
 	assert.NotEmpty(t, conf)
 
+	//nolint:errcheck // optional type assertion in test fake or helper
 	val, _ := raw.Value.(map[string]any)
+	//nolint:errcheck // optional type assertion in test fake or helper
 	nested, _ := raw.Metadata["nested"].(map[string]any)
 
 	// the value, the metadata and the number are those of the generation of the runtime that was loaded

@@ -102,6 +102,7 @@ func answer(status int, code, body string) http.Handler {
 		w.Header().Set("Content-Type", "application/xml")
 		w.Header().Set("X-Ms-Error-Code", code)
 		w.WriteHeader(status)
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = w.Write([]byte(body))
 	})
 }
@@ -286,6 +287,7 @@ func TestAzureStore_List_Trace(t *testing.T) {
 	exporter := tracetest.NewInMemoryExporter()
 	provider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = provider.Shutdown(context.Background()) })
 
 	backend := cloudfake.NewAzure("")

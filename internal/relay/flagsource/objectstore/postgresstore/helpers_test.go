@@ -64,6 +64,7 @@ func storeOn(t *testing.T, uri string, mod func(*postgresstore.Config)) *postgre
 	store, err := postgresstore.New(t.Context(), cfg)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = store.Close(context.Background()) })
 
 	return store

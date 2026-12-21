@@ -264,6 +264,7 @@ func TestStartup_ReadCutAtTheDeadlineIsReportedOnce(t *testing.T) {
 			go func() {
 				defer close(done)
 
+				//nolint:errcheck // test checks concurrency or faults; return error not under test
 				_ = cons.Run(ctx, events)
 			}()
 
@@ -346,6 +347,7 @@ func TestStartup_ReadCutAtTheDeadlineSaysTheSameInBothOrders(t *testing.T) {
 				go func() {
 					defer close(done)
 
+					//nolint:errcheck // test checks concurrency or faults; return error not under test
 					_ = cons.Run(ctx, events)
 				}()
 

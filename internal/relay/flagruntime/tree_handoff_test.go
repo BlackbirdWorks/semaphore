@@ -45,6 +45,7 @@ func heldTreeOf(t *testing.T, text string, check bool) *flagspec.FlagsTree {
 
 	if entries, plain := tree.Entries(); check && plain {
 		// the checks may refuse a flag: they rewrite time nodes of the tree on the way, as they do for a file that passes
+		//nolint:errcheck // test checks error path or returned state directly
 		_, _, _ = tree.ReadEntries(entries)
 	}
 

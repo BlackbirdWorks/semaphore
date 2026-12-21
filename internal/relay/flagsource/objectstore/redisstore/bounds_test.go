@@ -243,6 +243,7 @@ func TestRedisStore_Failures_PassedDeadline(t *testing.T) {
 
 	store := storeOn(t, stub.Address(), func(o *redis.UniversalOptions) { o.ReadTimeout = time.Minute }, nil)
 
+	//idioms:allow wallclock: matches Go runtime clock used by ctx.Deadline
 	ctx := deadlineOnly{at: time.Now().Add(100 * time.Millisecond)}
 
 	_, err := read(ctx, store, keyGrow, "")

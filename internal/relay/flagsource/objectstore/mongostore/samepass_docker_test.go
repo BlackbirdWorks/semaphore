@@ -40,7 +40,7 @@ func TestMongoStore_RealServer_DuplicateSameDelta(t *testing.T) {
 		{Key: fieldID, Value: bson.ObjectID{0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff}},
 		{Key: fieldFlag, Value: "x"},
 		{Key: fieldNote, Value: "B"},
-		{Key: fieldUpdatedAt, Value: bson.NewDateTimeFromTime(time.Now().UTC())},
+		{Key: fieldUpdatedAt, Value: bson.NewDateTimeFromTime(time.Date(2025, 6, 15, 12, 0, 0, 0, time.UTC))},
 	})
 
 	second, err := getKey(t, store, "dup.json", first.ETag)

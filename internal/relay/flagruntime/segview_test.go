@@ -82,6 +82,7 @@ func TestDynamicSegmentsAreFetchedInOneBatch(t *testing.T) {
 		{
 			name: "one flag", wantCalls: 1,
 			run: func(set *flagruntime.FlagSet) any {
+				//nolint:errcheck // test asserts returned value or details directly
 				got, _ := eval.BoolVariationDetails(t.Context(),
 					set,
 					"audience-flag",
@@ -95,6 +96,7 @@ func TestDynamicSegmentsAreFetchedInOneBatch(t *testing.T) {
 		{
 			name: "plain flag", wantCalls: 0,
 			run: func(set *flagruntime.FlagSet) any {
+				//nolint:errcheck // test asserts returned value or details directly
 				got, _ := eval.BoolVariationDetails(t.Context(),
 					set,
 					"plain-flag",

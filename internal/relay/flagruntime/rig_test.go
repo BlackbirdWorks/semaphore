@@ -113,12 +113,14 @@ func (r *rig) start() {
 func (r *rig) labelledGoroutines() int {
 	var buf bytes.Buffer
 
+	//nolint:errcheck // in-memory buffer write never fails
 	_ = pprof.Lookup("goroutine").WriteTo(&buf, 1)
 
 	count, group := 0, 0
 
 	for line := range strings.SplitSeq(buf.String(), "\n") {
 		if size, _, found := strings.Cut(line, " @ "); found {
+			//nolint:errcheck // test helper parses controlled fixture input
 			group, _ = strconv.Atoi(size)
 
 			continue

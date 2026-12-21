@@ -102,11 +102,13 @@ func (h *listHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	page, ok := h.pages[r.URL.Query().Get("pageToken")]
 	if !ok {
 		w.WriteHeader(http.StatusNotFound)
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = w.Write([]byte(jsonNoBucket))
 
 		return
 	}
 
+	//nolint:errcheck // best-effort write in test handler or fake
 	_, _ = w.Write([]byte(page))
 }
 
@@ -184,6 +186,7 @@ func TestGCSStore_List(t *testing.T) {
 				Bucket: gcsBucket, Prefix: tt.prefix, Endpoint: srv.URL + "/storage/v1/",
 			})
 			require.NoError(t, err)
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = store.Close(context.Background()) })
 
 			page, err := store.List(t.Context(), tt.req)
@@ -243,6 +246,7 @@ func TestGCSStore_List_Failures(t *testing.T) {
 			store := gcsStoreOn(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set(hdrContentType, "application/json")
 				w.WriteHeader(tt.status)
+				//nolint:errcheck // best-effort write in test handler or fake
 				_, _ = w.Write([]byte(`{"error":{"code":` + strconv.Itoa(tt.status) + `,"message":"no"}}`))
 			}))
 
@@ -265,6 +269,7 @@ func TestGCSStore_List_Trace(t *testing.T) {
 	exporter := tracetest.NewInMemoryExporter()
 	provider := sdktrace.NewTracerProvider(sdktrace.WithSyncer(exporter))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = provider.Shutdown(context.Background()) })
 
 	handler := &listHandler{pages: map[string]string{"": `{"items":[` + item("sets/a.yaml", 1, 1) + `]}`}}
@@ -276,6 +281,7 @@ func TestGCSStore_List_Trace(t *testing.T) {
 		Tracing: tracing.New(provider, nil, nil),
 	})
 	require.NoError(t, err)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = store.Close(context.Background()) })
 
 	_, err = store.List(t.Context(), objectstore.ListRequest{Prefix: listPrefix})

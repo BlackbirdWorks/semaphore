@@ -312,6 +312,7 @@ func (s *spyTransport) take(kind string, req *http.Request) (bool, *fault, bool)
 // observe counts the items of an answer that come from the table and strips the Date header when asked.
 func (s *spyTransport) observe(resp *http.Response, kind string, paged bool) *http.Response {
 	payload, err := boundedio.Read(resp.Body, maxBody)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	_ = resp.Body.Close()
 
 	if errors.Is(err, context.DeadlineExceeded) || errors.Is(err, context.Canceled) {

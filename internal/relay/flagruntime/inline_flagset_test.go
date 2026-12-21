@@ -219,6 +219,7 @@ func TestEngine_SnapshotChanged_MissingSegmentStoresOnce(t *testing.T) {
 	harness.nextChange()
 
 	// the first poll shows the segment missing (an empty set, no pull error for the engine)
+	//nolint:errcheck // test checks concurrency or faults; return error not under test
 	_ = harness.holder.Load().FlagSets["a"].Segments.View.RefreshVersions(t.Context(), time.Unix(100, 0))
 
 	harness.eng.SnapshotChanged()
@@ -228,6 +229,7 @@ func TestEngine_SnapshotChanged_MissingSegmentStoresOnce(t *testing.T) {
 
 	for step := 2; step < 8; step++ {
 		view := harness.holder.Load().FlagSets["a"].Segments.View
+		//nolint:errcheck // test checks concurrency or faults; return error not under test
 		_ = view.RefreshVersions(t.Context(), time.Unix(int64(step)*100, 0))
 
 		harness.eng.SnapshotChanged()

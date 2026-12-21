@@ -236,7 +236,9 @@ func startUp(
 	rig.src, rig.cons, rig.rec, rig.logs, rig.cancel = src, cons, rec, logs, cancel
 	events := make(chan flagsource.Event)
 
+	//nolint:errcheck // test checks concurrency or faults; return error not under test
 	rig.wg.Go(func() { _ = cons.Run(ctx, events) })
+	//nolint:errcheck // test checks concurrency or faults; return error not under test
 	rig.wg.Go(func() { _ = src.Run(ctx, events) })
 
 	synctest.Wait()

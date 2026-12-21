@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"crypto/tls"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"net"
@@ -275,6 +275,7 @@ func rawServer(t *testing.T, reply string) string {
 
 	lis, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = lis.Close() })
 
 	go func() {
@@ -285,10 +286,13 @@ func rawServer(t *testing.T, reply string) string {
 			}
 
 			go func() {
+				//nolint:errcheck // best-effort cleanup in defer
 				defer func() { _ = conn.Close() }()
 
 				buf := make([]byte, 4096)
+				//nolint:errcheck // best-effort read/decode in test handler or fake
 				_, _ = conn.Read(buf)
+				//nolint:errcheck // best-effort write in test handler or fake
 				_, _ = conn.Write([]byte(reply))
 			}()
 		}
@@ -369,6 +373,7 @@ func TestHTTPStore_ConcurrentUse(t *testing.T) {
 			return
 		}
 
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = w.Write([]byte(r.URL.Path))
 	}))
 	store := storeOn(t, srv.URL, nil)
@@ -409,7 +414,7 @@ func TestHTTPStoreConfig_PrintsNoHeaderValue(t *testing.T) {
 
 	slog.New(slog.NewJSONHandler(&logged, nil)).LogAttrs(t.Context(), slog.LevelInfo, "setting", slog.Any("cfg", cfg))
 
-	encoded, err := jsonv2.Marshal(cfg.Headers, jsonkit.Wire())
+	encoded, err := json.Marshal(cfg.Headers, jsonkit.Wire())
 	require.NoError(t, err)
 
 	yamlHeaders, err := yaml.Marshal(cfg.Headers)

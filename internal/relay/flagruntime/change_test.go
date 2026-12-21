@@ -2,7 +2,7 @@ package flagruntime_test
 
 import (
 	"embed"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"math"
 	"reflect"
 	"runtime"
@@ -118,6 +118,7 @@ func TestChange_EncodesEachFlagOnce(t *testing.T) {
 
 	settled := calls.Load()
 
+	//nolint:errcheck // test checks error path or returned state directly
 	_, _ = set.Change()
 
 	assert.Equal(t, settled, calls.Load(), "no encoding after the memo is set")
@@ -231,7 +232,7 @@ func TestChange_Bytes(t *testing.T) {
 		got[name] = change
 	}
 
-	gotJSON, err := jsonv2.Marshal(got, jsonkit.Indented("  "))
+	gotJSON, err := json.Marshal(got, jsonkit.Indented("  "))
 	require.NoError(t, err)
 
 	fixture.Assert(t, fixturesFS, "change.json", append(gotJSON, '\n'))

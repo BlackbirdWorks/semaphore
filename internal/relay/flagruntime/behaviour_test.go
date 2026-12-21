@@ -2,7 +2,7 @@ package flagruntime_test
 
 import (
 	"bytes"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"math"
@@ -359,7 +359,7 @@ func TestNoSecretInAnyOutput(t *testing.T) {
 	assert.Contains(t, problems, flagspec.CodeMissingValue)
 	assert.Contains(t, problems, flagspec.CodeUnresolvedSource)
 
-	statusJSON, err := jsonv2.Marshal(current.Status, jsonkit.Wire())
+	statusJSON, err := json.Marshal(current.Status, jsonkit.Wire())
 	require.NoError(t, err)
 
 	outputs := map[string]string{

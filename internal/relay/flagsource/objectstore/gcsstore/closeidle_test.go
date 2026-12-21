@@ -52,8 +52,10 @@ func TestStore_CloseIdleConnections(t *testing.T) {
 			Bucket: gcsBucket, Endpoint: cloudfake.NewGCS("").Endpoint(srv.URL),
 		})
 		require.NoError(t, err)
+		//nolint:errcheck // best-effort cleanup in test teardown
 		t.Cleanup(func() { _ = store.Close(context.Background()) })
 
+		//nolint:errcheck // error ignored; test checks side effects or faults
 		_, _ = store.Get(t.Context(), objectstore.GetRequest{Key: keyYAML, Limit: 10})
 
 		ctx, cancel := context.WithTimeout(t.Context(), closeWait)

@@ -2,7 +2,7 @@ package flagruntime_test
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"strings"
 	"sync"
@@ -226,7 +226,7 @@ func marshalSets(t *testing.T, built *flagruntime.Built) map[string]map[string]s
 		out[name] = map[string]string{}
 
 		for flagName, flag := range set.Flags {
-			data, err := jsonv2.Marshal(flag, jsonkit.Wire())
+			data, err := json.Marshal(flag, jsonkit.Wire())
 			require.NoError(t, err)
 
 			out[name][flagName] = string(data)
@@ -281,7 +281,7 @@ func TestBuilder_Build_ReusedFlagsConcurrent(t *testing.T) {
 					flag, ok := set.Flag(name)
 					assert.True(t, ok)
 
-					_, marshalErr := jsonv2.Marshal(flag, jsonkit.Wire())
+					_, marshalErr := json.Marshal(flag, jsonkit.Wire())
 					assert.NoError(t, marshalErr)
 				}
 			}

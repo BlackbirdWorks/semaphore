@@ -67,9 +67,11 @@ func TestFileStore_LeavesNoDescriptorOpen(t *testing.T) {
 
 	for range 25 {
 		for _, req := range requests {
+			//nolint:errcheck // error ignored; test checks side effects or faults
 			_, _ = store.Get(t.Context(), req)
 		}
 
+		//nolint:errcheck // error ignored; test checks side effects or faults
 		_, _ = store.Get(canceled, objectstore.GetRequest{Key: fileA, Limit: 100})
 	}
 

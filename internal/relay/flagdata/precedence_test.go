@@ -126,6 +126,7 @@ func (b *twoBuckets) pass(t *testing.T) {
 	t.Helper()
 
 	out := make(chan flagsource.Event, 1000)
+	//nolint:errcheck // test checks concurrency or faults; return error not under test
 	_ = b.src.Poll(t.Context(), out)
 
 	close(out)
@@ -566,6 +567,7 @@ func TestConsumer_SourcePrecedence_AnUnreadableEarlierFileOfOneSourceDoesNotHold
 
 	setEvents := func() map[told]int {
 		out := make(chan flagsource.Event, 1000)
+		//nolint:errcheck // test checks concurrency or faults; return error not under test
 		_ = rig.src.Poll(t.Context(), out)
 
 		close(out)

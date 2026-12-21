@@ -141,6 +141,7 @@ func TestHTTPStore_Redirects(t *testing.T) {
 					return
 				}
 
+				//nolint:errcheck // best-effort write in test handler or fake
 				_, _ = w.Write([]byte(bodyPayload))
 			}))
 			store := storeOn(t, srv.URL+"/c", func(cfg *httpstore.Config) {
@@ -191,6 +192,7 @@ func TestHTTPStore_Redirects(t *testing.T) {
 			t.Parallel()
 
 			srv, _ := startHTTP(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				//nolint:errcheck // test helper parses controlled fixture input
 				hop, _ := strconv.Atoi(strings.TrimPrefix(r.URL.Path, "/c/hop"))
 				if hop < tt.hops {
 					http.Redirect(w, r, "/c/hop"+strconv.Itoa(hop+1), http.StatusFound)
@@ -198,6 +200,7 @@ func TestHTTPStore_Redirects(t *testing.T) {
 					return
 				}
 
+				//nolint:errcheck // best-effort write in test handler or fake
 				_, _ = w.Write([]byte(bodyPayload))
 			}))
 			store := storeOn(
@@ -457,6 +460,7 @@ func holdingListener(t *testing.T) string {
 	}()
 
 	t.Cleanup(func() {
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = lis.Close()
 
 		<-done
@@ -465,6 +469,7 @@ func holdingListener(t *testing.T) string {
 		defer mu.Unlock()
 
 		for _, conn := range conns {
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = conn.Close()
 		}
 	})
@@ -513,12 +518,14 @@ func startPipeServer(t *testing.T, handler http.Handler) *pipeServer {
 	go func() {
 		defer close(done)
 
+		//nolint:errcheck // listener close stops Serve during teardown
 		_ = srv.Serve(pipe)
 	}()
 
 	t.Cleanup(func() {
 		close(pipe.conns)
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = srv.Close()
 
 		<-done
@@ -545,7 +552,9 @@ func TestHTTPStore_Timeouts(t *testing.T) {
 	// headersThenStall sends the headers and a part of the body, tells the test, and never finishes the body.
 	headersThenStall := func(w http.ResponseWriter, r *http.Request, gates *timeoutGates) {
 		w.Header().Set("Content-Length", "1000")
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = w.Write([]byte("partial"))
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = http.NewResponseController(w).Flush()
 
 		close(gates.headersFlushed)
@@ -557,12 +566,14 @@ func TestHTTPStore_Timeouts(t *testing.T) {
 	gatedBody := func(w http.ResponseWriter, r *http.Request, gates *timeoutGates) {
 		w.Header().Set("Content-Length", strconv.Itoa(len(bodyPayload)))
 		w.WriteHeader(http.StatusOK)
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = http.NewResponseController(w).Flush()
 
 		close(gates.headersFlushed)
 
 		select {
 		case <-gates.releaseBody:
+			//nolint:errcheck // best-effort write in test handler or fake
 			_, _ = w.Write([]byte(bodyPayload))
 		case <-r.Context().Done():
 		}
@@ -748,6 +759,7 @@ func TestHTTPStore_CredentialsStayOutOfErrors(t *testing.T) {
 			name: "a body that is cut", key: "a",
 			handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Length", "100")
+				//nolint:errcheck // best-effort write in test handler or fake
 				_, _ = w.Write([]byte("you sent " + r.Header.Get(headerAuth)))
 			}),
 		},
@@ -1036,6 +1048,7 @@ func TestHTTPStore_RedirectOrigins(t *testing.T) {
 					return
 				}
 
+				//nolint:errcheck // best-effort write in test handler or fake
 				_, _ = w.Write([]byte(bodyPayload))
 			}))
 
@@ -1120,6 +1133,7 @@ func TestHTTPStore_RedirectChains(t *testing.T) {
 					return
 				}
 
+				//nolint:errcheck // best-effort write in test handler or fake
 				_, _ = w.Write([]byte(bodyPayload))
 			}))
 			self = home.URL
@@ -1213,6 +1227,7 @@ func TestHTTPStore_GetRedirectedValidators(t *testing.T) {
 			target.Store(tt.first)
 
 			srv, log := startHTTP(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				//nolint:errcheck // optional type assertion in test fake or helper
 				if to, _ := target.Load().(string); r.URL.Path == ctlPath && to != direct {
 					http.Redirect(w, r, to, http.StatusFound)
 
@@ -1227,6 +1242,7 @@ func TestHTTPStore_GetRedirectedValidators(t *testing.T) {
 					return
 				}
 
+				//nolint:errcheck // best-effort write in test handler or fake
 				_, _ = w.Write([]byte("body of " + r.URL.Path))
 			}))
 
