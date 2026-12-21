@@ -385,6 +385,7 @@ func (m *Manager) retryFailedInit(ctx context.Context) {
 	defer m.initMu.Unlock()
 
 	if failed := m.failedRetrievers(); len(failed) > 0 {
+		//nolint:errcheck // initRetrievers records per-retriever errors and retries later
 		_ = m.initRetrievers(ctx, adaptAll(failed))
 	}
 }

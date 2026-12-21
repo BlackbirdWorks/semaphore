@@ -373,6 +373,7 @@ func dial(
 
 		err = client.Ping(ctx).Err()
 		if err != nil && (!serverReplied(err) || conn.Sentinel.IsSet() && joinedFailure(err)) {
+			//nolint:errcheck // best-effort close during teardown or error rollback
 			_ = client.Close()
 
 			_, secretErr := ResolvePasswords(conn, secrets)
@@ -450,6 +451,7 @@ func instrument(opts *redis.UniversalOptions, providers tracing.Providers) (*Cli
 	if providers.Enabled() {
 		err := redisotel.InstrumentTracing(client.UniversalClient, redisTracing(providers)...)
 		if err != nil {
+			//nolint:errcheck // best-effort close during teardown or error rollback
 			_ = client.Close()
 
 			return nil, fmt.Errorf("instrument the redis client: %w", err)

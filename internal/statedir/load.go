@@ -2,7 +2,7 @@ package statedir
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -160,7 +160,7 @@ func (s *Store) load(ctx context.Context) (*cachestate.Restored, int, error) {
 // validEnvelope decodes the state file and checks its version, the bounds of its lists, the form of its
 // entries, their order and its digest. A legacy file keeps its snapshot under the key "manifest".
 func (s *Store) validEnvelope(raw []byte, legacy bool, env *envelope) bool {
-	err := jsonv2.Unmarshal(raw, env, jsonkit.Lenient())
+	err := json.Unmarshal(raw, env, jsonkit.Lenient())
 
 	if legacy {
 		env.Snapshot = env.Legacy

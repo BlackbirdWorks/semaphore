@@ -32,6 +32,7 @@ func (s *Store) Check(ctx context.Context) error {
 
 	if reply, replied := valkeyerr.Reply(err); replied {
 		if refused(reply.Error()) {
+			//idioms:allow errtext: checks Redis/Valkey wire reply code after valkeyerr.Reply unwrap
 			if strings.HasPrefix(reply.Error(), "NOPERM") {
 				return fmt.Errorf("connection check: %w", connectcheck.Fail(connectcheck.ClassPermission))
 			}

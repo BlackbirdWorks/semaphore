@@ -82,6 +82,7 @@ func (p *Provider) probe(ctx context.Context) error {
 		return err
 	}
 
+	//nolint:errcheck // non-string ping reply fails equality check below
 	pong, _ := ping.Val().(string)
 	if pinged && pong != "PONG" {
 		return p.initProtocol()

@@ -2,7 +2,7 @@ package semaphore
 
 import (
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"slices"
@@ -140,7 +140,7 @@ func (b *Events) UnmarshalJSONFrom(dec *jsontext.Decoder) error {
 	if kind != '[' {
 		var list []eventObject
 
-		err := jsonv2.UnmarshalDecode(dec, &list)
+		err := json.UnmarshalDecode(dec, &list)
 		if err != nil {
 			return decodeFailure(err)
 		}
@@ -241,7 +241,7 @@ func readEvent(dec *jsontext.Decoder, fields *eventFields) (collectedEvent, erro
 	if kind != '{' {
 		var none eventObject
 
-		err := jsonv2.UnmarshalDecode(dec, &none)
+		err := json.UnmarshalDecode(dec, &none)
 		if err != nil {
 			return event, decodeFailure(err)
 		}
@@ -568,7 +568,7 @@ func readMap(dec *jsontext.Decoder, wrong *uint32, bit uint32) (map[string]any, 
 	if kind == '{' {
 		var object map[string]any
 
-		err := jsonv2.UnmarshalDecode(dec, &object)
+		err := json.UnmarshalDecode(dec, &object)
 		if err != nil {
 			return nil, decodeFailure(err)
 		}
@@ -664,7 +664,7 @@ func readValue(dec *jsontext.Decoder) (any, error) {
 
 	var value any
 
-	err := jsonv2.UnmarshalDecode(dec, &value)
+	err := json.UnmarshalDecode(dec, &value)
 
 	return value, decodeFailure(err)
 }

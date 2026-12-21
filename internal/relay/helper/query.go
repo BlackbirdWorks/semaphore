@@ -19,6 +19,7 @@ func QueryValue(rawQuery, name string) string {
 	// it): r.URL.Query() then holds nothing, so there is no key. Past that count the standard library answers, so the
 	// answer is its own, a lifted limit included. The count is a vectorised scan and allocates nothing.
 	if strings.Count(rawQuery, "&")+1 > maxQueryParams {
+		//nolint:errcheck // best-effort query parsing for optional connection parameters
 		parsed, _ := url.ParseQuery(rawQuery)
 
 		return parsed.Get(name)

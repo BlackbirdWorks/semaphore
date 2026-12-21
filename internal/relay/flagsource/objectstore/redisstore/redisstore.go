@@ -118,6 +118,8 @@ func New(cfg *Config) (*Store, error) {
 }
 
 // Format implements [fmt.Formatter]: every verb prints the kind of the store and nothing of the setting.
+//
+//nolint:errcheck // fmt.State.Write errors cannot be returned from Format
 func (*Store) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte("RedisStore{}")) }
 
 // Close closes the client.

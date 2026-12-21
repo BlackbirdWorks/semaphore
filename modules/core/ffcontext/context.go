@@ -1,7 +1,7 @@
 package ffcontext
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"maps"
 
@@ -60,7 +60,7 @@ func NewEvaluationContext(key string) EvaluationContext {
 // MarshalJSON is a custom JSON marshaller for EvaluationContext.
 // It will only marshal the targetingKey and the attributes of the context and avoid to expose the internal structure.
 func (u EvaluationContext) MarshalJSON() ([]byte, error) {
-	data, err := jsonv2.Marshal(&struct {
+	data, err := json.Marshal(&struct {
 		Attributes   value  `json:"attributes"`
 		TargetingKey string `json:"targetingKey"`
 	}{

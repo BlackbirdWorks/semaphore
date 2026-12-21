@@ -85,6 +85,7 @@ func (s *Service) resolveQuery(raw string, evaluator *parser.Evaluator) *Resolve
 	}
 
 	// a query that does not parse stays without an evaluator: the evaluation reports it, as it does for any rule
+	//nolint:errcheck // pre-warms evaluator cache; error is surfaced on evaluation
 	_, _ = s.evaluatorOf(compiled)
 
 	return compiled

@@ -721,6 +721,7 @@ func stringerID(current any) (string, bool) {
 	var id string
 
 	func() {
+		//nolint:errcheck // discards recovered panic value in defer
 		defer func() { _ = recover() }()
 
 		id = stringer.String()

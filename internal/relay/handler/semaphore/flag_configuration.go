@@ -3,7 +3,7 @@ package semaphore
 import (
 	"bytes"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"maps"
@@ -110,7 +110,7 @@ func (r FlagConfigurationResponse) MarshalJSON() ([]byte, error) {
 			ErrorDetails string `json:"errorDetails,omitempty"`
 		}
 
-		out, err := jsonv2.Marshal(failure{ErrorCode: r.ErrorCode, ErrorDetails: r.ErrorDetails}, jsonkit.Wire())
+		out, err := json.Marshal(failure{ErrorCode: r.ErrorCode, ErrorDetails: r.ErrorDetails}, jsonkit.Wire())
 		if err != nil {
 			return nil, fmt.Errorf("encoding the configuration error: %w", err)
 		}
@@ -123,7 +123,7 @@ func (r FlagConfigurationResponse) MarshalJSON() ([]byte, error) {
 		flags = map[string]flagdef.Flag{}
 	}
 
-	out, err := jsonv2.Marshal(struct {
+	out, err := json.Marshal(struct {
 		Flags                       map[string]flagdef.Flag `json:"flags"`
 		EvaluationContextEnrichment map[string]any          `json:"evaluationContextEnrichment,omitempty"`
 	}{Flags: flags, EvaluationContextEnrichment: r.EvaluationContextEnrichment}, jsonkit.Wire())
@@ -136,12 +136,12 @@ func (r FlagConfigurationResponse) MarshalJSON() ([]byte, error) {
 
 // MarshalJSON encodes the flag with its two fields added at the end.
 func (f flagWithSegments) MarshalJSON() ([]byte, error) {
-	data, err := jsonv2.Marshal(f.Flag, jsonkit.Wire())
+	data, err := json.Marshal(f.Flag, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("encoding the flag: %w", err)
 	}
 
-	extra, err := jsonv2.Marshal(struct {
+	extra, err := json.Marshal(struct {
 		Segments                 []string `json:"segments"`
 		RequiresServerEvaluation bool     `json:"requiresServerEvaluation"`
 	}{Segments: f.segments, RequiresServerEvaluation: f.requiresServer}, jsonkit.Wire())

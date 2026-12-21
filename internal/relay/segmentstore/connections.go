@@ -727,7 +727,7 @@ func (c *Connections) connect(ctx context.Context, dials *sync.WaitGroup) {
 			defer conn.dialing.Store(false)
 
 			// a panic of a dialer or a client constructor is a failed dial: the next tick dials again
-			_ = panicguard.Call(ctx, "segment store dial", func() { c.dial(ctx, name, conn) })
+			panicguard.Run(ctx, "segment store dial", func() { c.dial(ctx, name, conn) })
 		})
 	}
 }
@@ -743,6 +743,7 @@ func (c *Connections) dialContext(ctx context.Context, conn *connection) (contex
 	default:
 	}
 
+	//nolint:forbidigo // compares against runtime-clock startDeadline
 	if !time.Now().Before(c.startDeadline) {
 		return dialCtx, cancel
 	}
@@ -807,6 +808,7 @@ func (c *Connections) dial(ctx context.Context, name string, conn *connection) {
 	if conn.closed {
 		conn.closeMu.Unlock()
 
+		//nolint:errcheck // best-effort close during teardown or error rollback
 		_ = res.handle.Close()
 
 		return
@@ -861,6 +863,7 @@ func dialUntil(ctx context.Context, conn *connection) dialed {
 		// whatever the dial gives, now or later, is closed: nothing is left open
 		conn.owner.dialers.Go(func() {
 			if res := <-result; res.handle != nil {
+				//nolint:errcheck // best-effort close during teardown or error rollback
 				_ = res.handle.Close()
 			}
 		})

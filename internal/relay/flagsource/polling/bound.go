@@ -417,6 +417,7 @@ func (s *lane) timedOut() *entry {
 // startEnded tells that the first pass of the lane runs and the start deadline has passed: a deadline error of a read
 // is the one of [lane.request] then.
 func (s *lane) startEnded() bool {
+	//nolint:forbidigo // compares against runtime-clock StartDeadline
 	return s.starting.Load() && !time.Now().Before(s.cfg.StartDeadline)
 }
 

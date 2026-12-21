@@ -105,6 +105,7 @@ func (c *threadSafeConn) WritePrepared(msg *websocket.PreparedMessage, timeout t
 func (c *threadSafeConn) Close() error {
 	select {
 	case c.turn <- struct{}{}:
+		//nolint:forbidigo,errcheck // runtime poller clock; best-effort close frame
 		_ = c.conn.WriteControl(websocket.CloseMessage, websocket.FormatCloseMessage(websocket.CloseGoingAway, ""),
 			time.Now().Add(closeFrameDeadline))
 
@@ -138,6 +139,7 @@ func (c *threadSafeConn) write(timeout time.Duration, send func(writeConn) error
 	// real time on purpose: a network deadline is enforced by the runtime poller, not by clock.Now (which a program
 	// may pin). The service closes a client that misses its own timeout, this deadline ends the write that the
 	// close would otherwise have to interrupt.
+	//nolint:forbidigo // network write deadline uses Go runtime poller clock
 	deadline := time.Now().Add(timeout)
 
 	select {
@@ -156,6 +158,7 @@ func (c *threadSafeConn) write(timeout time.Duration, send func(writeConn) error
 
 	defer func() { <-c.turn }()
 
+	//nolint:errcheck // best-effort socket deadline update
 	_ = c.conn.SetWriteDeadline(deadline)
 
 	return send(c.conn)
@@ -228,6 +231,7 @@ func (f *WSFlagChange) Handler(w http.ResponseWriter, r *http.Request) error {
 
 		return nil
 	}
+	//nolint:errcheck // best-effort close during teardown or error rollback
 	defer func() { _ = conn.Close() }()
 
 	conn.SetReadLimit(maxReadBytes)
@@ -274,6 +278,7 @@ func (f *WSFlagChange) Handler(w http.ResponseWriter, r *http.Request) error {
 	ctx, cancel := context.WithCancel(r.Context())
 
 	// the end of the request (the drain of the shutdown, a revocation) ends the read below
+	//nolint:errcheck // best-effort close during teardown or error rollback
 	stop := context.AfterFunc(ctx, func() { _ = conn.Close() })
 	defer stop()
 
@@ -291,18 +296,20 @@ func (f *WSFlagChange) Handler(w http.ResponseWriter, r *http.Request) error {
 	// closed then, it just gets no more pings, and its read deadline closes it when the client sends nothing for the
 	// read deadline (the same as before the loop ran on pkgs/poller)
 	pings.Go(func() {
-		_ = panicguard.Call(ctx, "websocket ping", func() { f.pingPongLoop(ctx, safeConn) })
+		panicguard.Run(ctx, "websocket ping", func() { f.pingPongLoop(ctx, safeConn) })
 	})
 
 	const readDeadline = 60 * time.Second
 
 	conn.SetPongHandler(func(string) error {
 		// real time on purpose: a network deadline is enforced by the runtime poller, not by clock.Now.
+		//nolint:forbidigo,errcheck // runtime poller clock; best-effort deadline update
 		_ = conn.SetReadDeadline(time.Now().Add(readDeadline))
 
 		return nil
 	})
 
+	//nolint:forbidigo,errcheck // runtime poller clock; best-effort deadline update
 	_ = conn.SetReadDeadline(time.Now().Add(readDeadline))
 	for {
 		// ReadMessage is needed to process control messages like pongs and close messages.
