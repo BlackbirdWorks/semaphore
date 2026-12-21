@@ -880,7 +880,7 @@ func TestStore_OwnershipIsCheckedBeforeAnythingIsTouched(t *testing.T) {
 			t.Parallel()
 
 			dir := filepath.Join(t.TempDir(), "state")
-			run := openStore(t, statedir.NewOSFS(), statedir.Config{Dir: dir})
+			run := openStore(t, newNoSyncOSFS(), statedir.Config{Dir: dir})
 			run.saveAndFlush(persistOf(etagOne, snapshotOne, contentAlpha))
 
 			tt.damage(t, dir)

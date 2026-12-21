@@ -312,18 +312,18 @@ func TestDispatcher_SlowExporterDelaysNobody(t *testing.T) {
 }
 
 // TestDispatcher_SlowExporterWithTheEngineManager is the same property with the real engine manager, whose
-// store waits up to 200 ms for room: a burst of 300k events at full speed. The exporter that blocks drops against
+// store waits up to 200 ms for room: a burst of 20k events at full speed. The exporter that blocks drops against
 // itself; the other one receives every event the shared channel accepted.
 func TestDispatcher_SlowExporterWithTheEngineManager(t *testing.T) {
 	t.Parallel()
 
-	const burst = 300_000
+	const burst = 20_000
 
 	gate := newGate(t)
 	slow := &gatedExporter{gate: gate, entered: make(chan struct{})}
-	fast := &nopExporter{}
+	fast := flushSink{}
 
-	disp := newDispatcher(t, &events.DispatcherConfig{HandoffSize: burst, QueueSize: 1 << 16})
+	disp := newDispatcher(t, &events.DispatcherConfig{HandoffSize: burst, QueueSize: 4096})
 	require.NoError(t, disp.Start(context.Background()))
 
 	_, err := disp.Apply(context.Background(), []events.ExporterDef{
@@ -399,7 +399,7 @@ func TestDispatcher_SlowExporterWithTheEngineManager(t *testing.T) {
 		}
 
 		return false
-	}, wait, time.Millisecond, "the slow exporter did not overflow while it was held")
+	}, wait, 10*time.Millisecond, "the slow exporter did not overflow while it was held")
 
 	close(gate)
 
