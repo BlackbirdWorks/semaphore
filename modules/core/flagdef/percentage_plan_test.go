@@ -396,14 +396,17 @@ func TestPercentagePlan_ConcurrentEvaluationIsRaceFree(t *testing.T) {
 				)
 
 				_, details := flg.Value(planFlagName, ctx, flagdef.Context{Service: svc})
-				want, _ := oracleVariation(other, key)
+				want, errOracle := oracleVariation(other, key)
+
 				assert.Equal(t, want, details.Variant)
 
 				_, details = scheduled.Value(planFlagName, ctx, flagdef.Context{Service: svc})
 				assert.Equal(t, want, details.Variant)
 
-				_, _ = flg.DefaultRule.EvaluatePercentageRollout(key, planFlagName)
+				_, errRollout := flg.DefaultRule.EvaluatePercentageRollout(key, planFlagName)
 				_ = flg.DefaultRule.IsDynamic()
+
+				assert.NoError(t, errors.Join(errOracle, errRollout))
 			}
 		})
 	}
@@ -468,7 +471,8 @@ func TestPercentagePlan_ValidatingAgainWritesNothing(t *testing.T) {
 				}
 
 				_ = flg.DeepCopy()
-				_, _ = flg.DefaultRule.EvaluatePercentageRollout(fmt.Sprintf("u-%d-%d", worker, i), planFlagName)
+				_, err := flg.DefaultRule.EvaluatePercentageRollout(fmt.Sprintf("u-%d-%d", worker, i), planFlagName)
+				assert.NoError(t, err)
 			}
 		})
 	}

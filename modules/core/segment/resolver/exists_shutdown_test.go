@@ -221,7 +221,7 @@ func runShutdownGraceRow(
 	require.Eventually(t, func() bool {
 		var dump bytes.Buffer
 
-		_ = pprof.Lookup("goroutine").WriteTo(&dump, 1)
+		assert.NoError(t, pprof.Lookup("goroutine").WriteTo(&dump, 1))
 
 		return !bytes.Contains(dump.Bytes(), []byte(label))
 	}, eventuallyWait, eventuallyTick, "no goroutine of the shutdown is left")

@@ -44,7 +44,7 @@ func TestContainsObservesTheDurationOfTheCall(t *testing.T) {
 			Script:     false,
 		})
 
-		_ = prov.Contains(context.Background(), []segment.Lookup{lk(segBeta, idAlice)})
+		require.NoError(t, prov.Contains(context.Background(), []segment.Lookup{lk(segBeta, idAlice)}))
 
 		got := rec.all()
 		require.Len(t, got, 1)

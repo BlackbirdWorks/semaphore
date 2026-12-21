@@ -38,7 +38,7 @@ func call(t *testing.T, srv *dynamofake.Server, target, auth, body string) (int,
 	resp, err := testclient.New(t).Do(req)
 	require.NoError(t, err)
 
-	defer func() { _ = resp.Body.Close() }()
+	defer func() { require.NoError(t, resp.Body.Close()) }()
 
 	out, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
@@ -234,7 +234,7 @@ func TestServer_EndlessAndStall(t *testing.T) {
 	resp, err := testclient.New(t).Do(req)
 	require.NoError(t, err, "the headers come")
 
-	defer func() { _ = resp.Body.Close() }()
+	defer func() { require.NoError(t, resp.Body.Close()) }()
 
 	// the stall window starts when the headers are here, so a slow start of the request cannot end it
 	giveUp := time.AfterFunc(100*time.Millisecond, cancel)
@@ -295,7 +295,7 @@ func TestTransport_BodyReadError(t *testing.T) {
 
 	resp, err := client.Do(req)
 	if resp != nil {
-		_ = resp.Body.Close()
+		require.NoError(t, resp.Body.Close())
 	}
 
 	require.ErrorIs(t, err, io.ErrClosedPipe)
@@ -332,7 +332,7 @@ func TestNewHandler(t *testing.T) {
 	resp, err := client.Do(req)
 	require.NoError(t, err)
 
-	defer func() { _ = resp.Body.Close() }()
+	defer func() { require.NoError(t, resp.Body.Close()) }()
 
 	out, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)

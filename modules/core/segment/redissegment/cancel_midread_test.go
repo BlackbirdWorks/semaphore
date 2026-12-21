@@ -20,6 +20,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 // reactionBound ends the wait of the stub for a client that neither closes its connection nor sends on it; the client
@@ -103,7 +104,7 @@ func newMidReadStub(tb testing.TB) *midReadStub {
 
 		mu.Lock()
 		for _, conn := range conns {
-			_ = conn.Close()
+			testhelpers.LogError(tb, conn.Close())
 		}
 		mu.Unlock()
 

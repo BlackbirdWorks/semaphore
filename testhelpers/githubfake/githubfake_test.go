@@ -38,7 +38,7 @@ func get(t *testing.T, url string, header http.Header) answer {
 	resp, err := client.Do(req)
 	require.NoError(t, err)
 
-	defer func() { _ = resp.Body.Close() }()
+	defer func() { require.NoError(t, resp.Body.Close()) }()
 
 	body, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)

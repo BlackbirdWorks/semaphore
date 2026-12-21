@@ -55,7 +55,12 @@ func gcsError(w http.ResponseWriter, status int, message string, header map[stri
 
 	body, err := json.Marshal(doc, jsonkit.Wire())
 	if err == nil {
-		_, _ = w.Write(body)
+		_, err = w.Write(body)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+
+			return
+		}
 	}
 }
 

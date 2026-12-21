@@ -4,7 +4,6 @@ package valkeysegment_test
 
 import (
 	"context"
-	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"strconv"
 	"testing"
 
@@ -15,6 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 // BenchmarkEvaluationLookups is one evaluation of a flag that names ten lookup segments, sets and member keys mixed:
@@ -44,11 +44,32 @@ func BenchmarkEvaluationLookups(b *testing.B) {
 				}
 			}
 
-			prov := newProvider(b, srv, &valkeysegment.Options{Timeout: callTimeout, Segments: segs, Observer: nil, Atomic: nil, Logger: nil, Tracing: tracing.Providers{
-				TracerProvider: nil,
-				MeterProvider:  nil,
-				Propagator:     nil,
-			}, Now: nil, Reconnects: nil, KeyPrefix: "", MissingKey: "", Pipelining: "", MaxIDBytes: 0, BlockingPipeline: 0, ConnWriteTimeout: 0, ConnectTimeout: 0, Retry: false})
+			prov := newProvider(
+				b,
+				srv,
+				&valkeysegment.Options{
+					Timeout:  callTimeout,
+					Segments: segs,
+					Observer: nil,
+					Atomic:   nil,
+					Logger:   nil,
+					Tracing: tracing.Providers{
+						TracerProvider: nil,
+						MeterProvider:  nil,
+						Propagator:     nil,
+					},
+					Now:              nil,
+					Reconnects:       nil,
+					KeyPrefix:        "",
+					MissingKey:       "",
+					Pipelining:       "",
+					MaxIDBytes:       0,
+					BlockingPipeline: 0,
+					ConnWriteTimeout: 0,
+					ConnectTimeout:   0,
+					Retry:            false,
+				},
+			)
 			res, err := resolver.New(
 				prov,
 				&resolver.Options{
@@ -62,7 +83,7 @@ func BenchmarkEvaluationLookups(b *testing.B) {
 				ctx, cancel := context.WithTimeout(context.Background(), shutdownBound)
 				defer cancel()
 
-				_ = res.Shutdown(ctx)
+				require.NoError(b, res.Shutdown(ctx))
 			})
 
 			require.NoError(b, res.Contains(context.Background(), lookups)) // warms the cache of the warm row
@@ -95,11 +116,32 @@ func BenchmarkEvaluationOneLookup(b *testing.B) {
 				srv.setMembers("s:{seg}", idAlice)
 			}
 
-			prov := newProvider(b, srv, &valkeysegment.Options{Timeout: callTimeout, Segments: segs, Observer: nil, Atomic: nil, Logger: nil, Tracing: tracing.Providers{
-				TracerProvider: nil,
-				MeterProvider:  nil,
-				Propagator:     nil,
-			}, Now: nil, Reconnects: nil, KeyPrefix: "", MissingKey: "", Pipelining: "", MaxIDBytes: 0, BlockingPipeline: 0, ConnWriteTimeout: 0, ConnectTimeout: 0, Retry: false})
+			prov := newProvider(
+				b,
+				srv,
+				&valkeysegment.Options{
+					Timeout:  callTimeout,
+					Segments: segs,
+					Observer: nil,
+					Atomic:   nil,
+					Logger:   nil,
+					Tracing: tracing.Providers{
+						TracerProvider: nil,
+						MeterProvider:  nil,
+						Propagator:     nil,
+					},
+					Now:              nil,
+					Reconnects:       nil,
+					KeyPrefix:        "",
+					MissingKey:       "",
+					Pipelining:       "",
+					MaxIDBytes:       0,
+					BlockingPipeline: 0,
+					ConnWriteTimeout: 0,
+					ConnectTimeout:   0,
+					Retry:            false,
+				},
+			)
 			res, err := resolver.New(
 				prov,
 				&resolver.Options{
@@ -113,7 +155,7 @@ func BenchmarkEvaluationOneLookup(b *testing.B) {
 				ctx, cancel := context.WithTimeout(context.Background(), shutdownBound)
 				defer cancel()
 
-				_ = res.Shutdown(ctx)
+				require.NoError(b, res.Shutdown(ctx))
 			})
 
 			b.ReportAllocs()

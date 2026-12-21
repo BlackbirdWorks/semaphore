@@ -10,6 +10,8 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
 )
 
 // pieceSize is the size of one write of the body.
@@ -34,8 +36,10 @@ func Server(tb testing.TB, status int, body string) (string, func() int64) {
 			piece := body[:min(len(body), pieceSize)]
 			body = body[len(piece):]
 
-			_, _ = w.Write([]byte(piece))
-			_ = http.NewResponseController(w).Flush()
+			_, err := w.Write([]byte(piece))
+			assert.NoError(tb, err)
+
+			assert.NoError(tb, http.NewResponseController(w).Flush())
 		}
 	}))
 	srv.Config.ConnState = func(_ net.Conn, state http.ConnState) {

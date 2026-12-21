@@ -60,7 +60,7 @@ func newDAXEmulator(
 
 	srv, err := gopherstack.StartDAX(ctx)
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = srv.Terminate() })
+	t.Cleanup(func() { require.NoError(t, srv.Terminate()) })
 
 	if itemTTL > 0 {
 		require.NoError(t, srv.EnableDAXItemCache(ctx, itemTTL))
@@ -82,7 +82,9 @@ func newDAXEmulator(
 	require.NoError(t, fac.Set(daxConn, &connection.AWSSpec{
 		Type: connection.KindDynamoDB, Common: common, DAXEndpoint: "dax://" + srv.DAXEndpoint,
 	}))
-	t.Cleanup(func() { _ = fac.Replace(map[string]connection.Spec{}) }) // stops the background work of the DAX client
+	t.Cleanup(
+		func() { require.NoError(t, fac.Replace(map[string]connection.Spec{})) },
+	) // stops the background work of the DAX client
 
 	cluster, err := fac.DAX(ctx, daxConn)
 	require.NoError(t, err)

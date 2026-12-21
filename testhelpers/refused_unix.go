@@ -28,7 +28,7 @@ func RefusedAddr(tb testing.TB) string {
 
 	syscall.ForkLock.RUnlock()
 	require.NoError(tb, err)
-	tb.Cleanup(func() { _ = syscall.Close(sock) })
+	tb.Cleanup(func() { require.NoError(tb, syscall.Close(sock)) })
 
 	require.NoError(tb, syscall.Bind(sock, &syscall.SockaddrInet4{Addr: [4]byte{127, 0, 0, 1}}))
 

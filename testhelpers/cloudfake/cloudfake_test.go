@@ -122,7 +122,7 @@ func listBody(t *testing.T, srv *httptest.Server, query string) (int, string) {
 	resp, err := srv.Client().Do(req)
 	require.NoError(t, err)
 
-	defer func() { _ = resp.Body.Close() }()
+	defer func() { require.NoError(t, resp.Body.Close()) }()
 
 	body, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)

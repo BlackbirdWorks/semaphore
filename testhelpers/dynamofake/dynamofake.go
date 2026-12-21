@@ -552,5 +552,10 @@ func (*Server) writeJSON(w http.ResponseWriter, value any) {
 		return
 	}
 
-	_, _ = w.Write(body)
+	_, err = w.Write(body)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+
+		return
+	}
 }

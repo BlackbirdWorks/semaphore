@@ -4,6 +4,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/sdk/trace"
 
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
@@ -16,7 +17,7 @@ func BenchmarkSpanStartTracingOff(b *testing.B) {
 
 	provider := trace.NewTracerProvider()
 
-	b.Cleanup(func() { _ = provider.Shutdown(context.Background()) })
+	b.Cleanup(func() { require.NoError(b, provider.Shutdown(context.Background())) })
 
 	recording, parent := provider.Tracer("bench").Start(context.Background(), "parent")
 	defer parent.End()

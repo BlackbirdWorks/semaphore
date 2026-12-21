@@ -137,7 +137,7 @@ func TestSink_CheckRunsAfterShutdown(t *testing.T) {
 
 		resp, doErr := client.Do(req)
 		if doErr == nil {
-			_ = resp.Body.Close()
+			assert.NoError(t, resp.Body.Close())
 		}
 	}()
 
@@ -157,7 +157,7 @@ func TestSink_CheckRunsAfterShutdown(t *testing.T) {
 				return
 			}
 
-			_ = conn.Close()
+			assert.NoError(t, conn.Close())
 
 			runtime.Gosched()
 		}

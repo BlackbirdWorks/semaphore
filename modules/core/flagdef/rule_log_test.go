@@ -12,6 +12,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 // lockedLog is a log sink that is safe for the goroutines of the evaluation.
@@ -78,7 +79,8 @@ func TestRule_Evaluate_LogsNoQueryTextAndNoContext(t *testing.T) {
 			rule := flagdef.Rule{Name: new("r"), Query: new(tt.query), VariationResult: new("on")}
 			user := ffcontext.NewEvaluationContextBuilder("u").AddCustom("secret", tt.attrValue).Build()
 
-			_, _ = rule.Evaluate(svc, "u", atFixedNow(user), "flag-under-test", false)
+			_, err := rule.Evaluate(svc, "u", atFixedNow(user), "flag-under-test", false)
+			testhelpers.LogError(t, err)
 
 			assert.Contains(t, logs.String(), tt.wantLog)
 			assert.Contains(t, logs.String(), tt.wantExtra)

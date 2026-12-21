@@ -431,7 +431,7 @@ func BenchmarkRule_Evaluate_JSONLogic(b *testing.B) {
 
 			var result bytes.Buffer
 
-			_ = jsonlogic.Apply(strings.NewReader(query), bytes.NewReader(strCtx), &result)
+			require.NoError(b, jsonlogic.Apply(strings.NewReader(query), bytes.NewReader(strCtx), &result))
 		}
 	})
 	b.Run("cached", func(b *testing.B) {
@@ -441,7 +441,8 @@ func BenchmarkRule_Evaluate_JSONLogic(b *testing.B) {
 		b.ReportAllocs()
 
 		for b.Loop() {
-			_, _ = rule.Evaluate(svc, "request-1", ctx, fixtures.FlagKeyBare, false)
+			_, err := rule.Evaluate(svc, "request-1", ctx, fixtures.FlagKeyBare, false)
+			require.NoError(b, err)
 		}
 	})
 }

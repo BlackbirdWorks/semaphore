@@ -6,6 +6,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
@@ -36,7 +37,7 @@ func BenchmarkResolverHit(b *testing.B) {
 	b.ReportAllocs()
 
 	for b.Loop() {
-		_ = res.Contains(ctx, lookups)
+		require.NoError(b, res.Contains(ctx, lookups))
 	}
 }
 
@@ -60,7 +61,7 @@ func BenchmarkResolverMiss(b *testing.B) {
 			b.ReportAllocs()
 
 			for b.Loop() {
-				_ = res.Contains(ctx, lookups)
+				require.NoError(b, res.Contains(ctx, lookups))
 			}
 		})
 	}
@@ -80,7 +81,7 @@ func BenchmarkResolverHitParallel(b *testing.B) {
 			b.RunParallel(func(pb *testing.PB) {
 				lookups := benchLookups(8)
 				for pb.Next() {
-					_ = res.Contains(ctx, lookups)
+					assert.NoError(b, res.Contains(ctx, lookups))
 				}
 			})
 		})
@@ -98,12 +99,12 @@ func BenchmarkResolverBreakerOpen(b *testing.B) {
 	ctx := context.Background()
 	lookups := benchLookups(1)
 
-	_ = res.Contains(ctx, lookups) // opens the breaker
+	require.NoError(b, res.Contains(ctx, lookups)) // opens the breaker
 
 	b.ReportAllocs()
 
 	for b.Loop() {
-		_ = res.Contains(ctx, lookups)
+		require.NoError(b, res.Contains(ctx, lookups))
 	}
 }
 

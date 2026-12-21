@@ -14,6 +14,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 const (
@@ -100,14 +101,14 @@ func leave(t *testing.T, order []string) (*joinerObserver, *resolver.Counters) {
 
 	// the call of the segment that ignores its context starts first, so that it passes its deadline before the others
 	if slices.Contains(order, segDeaf) {
-		wg.Go(func() { _ = res.Contains(t.Context(), []segment.Lookup{lk(segDeaf, idAlice)}) })
+		wg.Go(func() { testhelpers.LogError(t, res.Contains(t.Context(), []segment.Lookup{lk(segDeaf, idAlice)})) })
 		synctest.Wait()
 		time.Sleep(callTimeout * 4 / 5)
 	}
 
 	for _, name := range order {
 		if name != segDeaf {
-			wg.Go(func() { _ = res.Contains(t.Context(), []segment.Lookup{lk(name, idAlice)}) })
+			wg.Go(func() { testhelpers.LogError(t, res.Contains(t.Context(), []segment.Lookup{lk(name, idAlice)})) })
 		}
 	}
 

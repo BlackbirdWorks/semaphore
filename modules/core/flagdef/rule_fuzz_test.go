@@ -68,12 +68,16 @@ func FuzzEvaluateRule(f *testing.F) {
 			strCtx, err := json.Marshal(mapCtx, jsonkit.Wire())
 			require.NoError(t, err)
 
-			_ = jsonlogic.Apply(strings.NewReader(r.GetTrimmedQuery()), bytes.NewReader(strCtx), io.Discard)
+			require.NoError(
+				t,
+				jsonlogic.Apply(strings.NewReader(r.GetTrimmedQuery()), bytes.NewReader(strCtx), io.Discard),
+			)
 		default:
 			ev, err := parser.NewEvaluator(r.GetTrimmedQuery())
 			require.NoError(t, err, "query passed validation but does not parse")
 
-			_, _ = ev.Process(mapCtx)
+			_, err = ev.Process(mapCtx)
+			require.NoError(t, err)
 		}
 	})
 }

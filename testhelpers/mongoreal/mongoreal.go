@@ -66,7 +66,7 @@ func Start(tb testing.TB, prefix string, replicaSet bool) *Server {
 
 	admin, err := mongo.Connect(options.Client().ApplyURI(uri))
 	require.NoError(tb, err)
-	tb.Cleanup(func() { _ = admin.Disconnect(context.WithoutCancel(tb.Context())) })
+	tb.Cleanup(func() { require.NoError(tb, admin.Disconnect(context.WithoutCancel(tb.Context()))) })
 
 	if replicaSet {
 		address, ipErr := ctr.ContainerIP(tb.Context())

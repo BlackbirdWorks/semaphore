@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/testhelpers"
 )
@@ -23,7 +24,7 @@ func TestRefusedAddrRefuses(t *testing.T) {
 			for range 200 {
 				conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", addr)
 				if conn != nil {
-					_ = conn.Close()
+					require.NoError(t, conn.Close())
 				}
 
 				assert.ErrorIs(t, err, syscall.ECONNREFUSED, "dial %d", i)

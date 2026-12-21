@@ -374,7 +374,12 @@ func status(w http.ResponseWriter, code int, reason, echo string) {
 		Code:       code,
 	}, jsonkit.Wire())
 	if err == nil { // the document holds strings and an integer only: it always encodes
-		_, _ = w.Write(body)
+		_, err = w.Write(body)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+
+			return
+		}
 	}
 }
 
@@ -395,13 +400,24 @@ func (s *Server) answer(
 	}
 
 	w.Header().Set("Content-Length", strconv.Itoa(len(doc)))
-	_, _ = w.Write(doc[:len(doc)/2])
+
+	_, err := w.Write(doc[:len(doc)/2])
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+
+		return
+	}
 
 	if flusher, ok := w.(http.Flusher); ok {
 		flusher.Flush()
 	}
 
 	if stall(r.Context()) == nil {
-		_, _ = w.Write(doc[len(doc)/2:])
+		_, err = w.Write(doc[len(doc)/2:])
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+
+			return
+		}
 	}
 }

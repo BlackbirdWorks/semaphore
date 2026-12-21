@@ -7,7 +7,6 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
-	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"io"
 	"math"
 	"net"
@@ -35,6 +34,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/snapshot"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 const (
@@ -214,11 +214,28 @@ func e2eProvider(tb testing.TB, opt *valkey.ClientOption, opts *valkeysegment.Op
 	tb.Helper()
 
 	if opts == nil {
-		opts = &valkeysegment.Options{MissingKey: valkeysegment.MissingUnknown, Segments: nil, Observer: nil, Atomic: nil, Logger: nil, Tracing: tracing.Providers{
-			TracerProvider: nil,
-			MeterProvider:  nil,
-			Propagator:     nil,
-		}, Now: nil, Reconnects: nil, KeyPrefix: "", Pipelining: "", MaxIDBytes: 0, Timeout: 0, BlockingPipeline: 0, ConnWriteTimeout: 0, ConnectTimeout: 0, Retry: false}
+		opts = &valkeysegment.Options{
+			MissingKey: valkeysegment.MissingUnknown,
+			Segments:   nil,
+			Observer:   nil,
+			Atomic:     nil,
+			Logger:     nil,
+			Tracing: tracing.Providers{
+				TracerProvider: nil,
+				MeterProvider:  nil,
+				Propagator:     nil,
+			},
+			Now:              nil,
+			Reconnects:       nil,
+			KeyPrefix:        "",
+			Pipelining:       "",
+			MaxIDBytes:       0,
+			Timeout:          0,
+			BlockingPipeline: 0,
+			ConnWriteTimeout: 0,
+			ConnectTimeout:   0,
+			Retry:            false,
+		}
 	}
 
 	if opts.Segments == nil {
@@ -359,11 +376,32 @@ func TestE2EOneRoundTrip(t *testing.T) {
 		lookups[i] = lk(segBeta, "id"+strconv.Itoa(i))
 	}
 
-	prov := e2eProvider(t, opt, &valkeysegment.Options{MissingKey: valkeysegment.MissingUnknown, Timeout: e2eTimeout, Segments: nil, Observer: nil, Atomic: nil, Logger: nil, Tracing: tracing.Providers{
-		TracerProvider: nil,
-		MeterProvider:  nil,
-		Propagator:     nil,
-	}, Now: nil, Reconnects: nil, KeyPrefix: "", Pipelining: "", MaxIDBytes: 0, BlockingPipeline: 0, ConnWriteTimeout: 0, ConnectTimeout: 0, Retry: false})
+	prov := e2eProvider(
+		t,
+		opt,
+		&valkeysegment.Options{
+			MissingKey: valkeysegment.MissingUnknown,
+			Timeout:    e2eTimeout,
+			Segments:   nil,
+			Observer:   nil,
+			Atomic:     nil,
+			Logger:     nil,
+			Tracing: tracing.Providers{
+				TracerProvider: nil,
+				MeterProvider:  nil,
+				Propagator:     nil,
+			},
+			Now:              nil,
+			Reconnects:       nil,
+			KeyPrefix:        "",
+			Pipelining:       "",
+			MaxIDBytes:       0,
+			BlockingPipeline: 0,
+			ConnWriteTimeout: 0,
+			ConnectTimeout:   0,
+			Retry:            false,
+		},
+	)
 
 	// the first use of a connection writes its setup: warm it before counting
 	require.NoError(t, prov.Init(context.Background()))
@@ -398,11 +436,28 @@ func TestE2EServerStopped(t *testing.T) {
 	prov := e2eProvider(
 		t,
 		opt,
-		&valkeysegment.Options{MissingKey: valkeysegment.MissingUnknown, Timeout: 2 * time.Second, Segments: nil, Observer: nil, Atomic: nil, Logger: nil, Tracing: tracing.Providers{
-			TracerProvider: nil,
-			MeterProvider:  nil,
-			Propagator:     nil,
-		}, Now: nil, Reconnects: nil, KeyPrefix: "", Pipelining: "", MaxIDBytes: 0, BlockingPipeline: 0, ConnWriteTimeout: 0, ConnectTimeout: 0, Retry: false},
+		&valkeysegment.Options{
+			MissingKey: valkeysegment.MissingUnknown,
+			Timeout:    2 * time.Second,
+			Segments:   nil,
+			Observer:   nil,
+			Atomic:     nil,
+			Logger:     nil,
+			Tracing: tracing.Providers{
+				TracerProvider: nil,
+				MeterProvider:  nil,
+				Propagator:     nil,
+			},
+			Now:              nil,
+			Reconnects:       nil,
+			KeyPrefix:        "",
+			Pipelining:       "",
+			MaxIDBytes:       0,
+			BlockingPipeline: 0,
+			ConnWriteTimeout: 0,
+			ConnectTimeout:   0,
+			Retry:            false,
+		},
 	)
 	before := []segment.Lookup{lk(segBeta, idAlice)}
 
@@ -484,7 +539,9 @@ func startCluster(t *testing.T) *valkey.ClientOption {
 
 	if out != nil {
 		buf := make([]byte, 4096)
-		n, _ := out.Read(buf)
+		n, err2 := out.Read(buf)
+		require.NoError(t, err2)
+
 		_, _ = body.Write(buf[:n])
 	}
 
@@ -626,11 +683,28 @@ func TestE2ECluster(t *testing.T) {
 	prov := e2eProvider(
 		t,
 		opt,
-		&valkeysegment.Options{MissingKey: valkeysegment.MissingUnknown, Segments: segs, Timeout: e2eTimeout, Observer: nil, Atomic: nil, Logger: nil, Tracing: tracing.Providers{
-			TracerProvider: nil,
-			MeterProvider:  nil,
-			Propagator:     nil,
-		}, Now: nil, Reconnects: nil, KeyPrefix: "", Pipelining: "", MaxIDBytes: 0, BlockingPipeline: 0, ConnWriteTimeout: 0, ConnectTimeout: 0, Retry: false},
+		&valkeysegment.Options{
+			MissingKey: valkeysegment.MissingUnknown,
+			Segments:   segs,
+			Timeout:    e2eTimeout,
+			Observer:   nil,
+			Atomic:     nil,
+			Logger:     nil,
+			Tracing: tracing.Providers{
+				TracerProvider: nil,
+				MeterProvider:  nil,
+				Propagator:     nil,
+			},
+			Now:              nil,
+			Reconnects:       nil,
+			KeyPrefix:        "",
+			Pipelining:       "",
+			MaxIDBytes:       0,
+			BlockingPipeline: 0,
+			ConnWriteTimeout: 0,
+			ConnectTimeout:   0,
+			Retry:            false,
+		},
 	)
 
 	require.NoError(t, prov.Init(context.Background()))
@@ -1395,18 +1469,38 @@ func newSnapEnv(tb testing.TB, srv *e2eServer, id int64) *snapEnv {
 		segs[name] = valkeysegment.SegmentOptions{Key: env.setKey(name), VersionKey: env.prefix + name + ":version"}
 	}
 
-	prov, err := valkeysegment.Dial(srv.defaultOption(), &valkeysegment.Options{Segments: segs, Timeout: e2eTimeout, Observer: nil, Atomic: nil, Logger: nil, Tracing: tracing.Providers{
-		TracerProvider: nil,
-		MeterProvider:  nil,
-		Propagator:     nil,
-	}, Now: nil, Reconnects: nil, KeyPrefix: "", MissingKey: "", Pipelining: "", MaxIDBytes: 0, BlockingPipeline: 0, ConnWriteTimeout: 0, ConnectTimeout: 0, Retry: false})
+	prov, err := valkeysegment.Dial(
+		srv.defaultOption(),
+		&valkeysegment.Options{
+			Segments: segs,
+			Timeout:  e2eTimeout,
+			Observer: nil,
+			Atomic:   nil,
+			Logger:   nil,
+			Tracing: tracing.Providers{
+				TracerProvider: nil,
+				MeterProvider:  nil,
+				Propagator:     nil,
+			},
+			Now:              nil,
+			Reconnects:       nil,
+			KeyPrefix:        "",
+			MissingKey:       "",
+			Pipelining:       "",
+			MaxIDBytes:       0,
+			BlockingPipeline: 0,
+			ConnWriteTimeout: 0,
+			ConnectTimeout:   0,
+			Retry:            false,
+		},
+	)
 	require.NoError(tb, err)
 
 	tb.Cleanup(func() {
 		ctx, cancel := context.WithTimeout(context.Background(), e2eTimeout)
 		defer cancel()
 
-		_ = prov.Shutdown(ctx)
+		require.NoError(tb, prov.Shutdown(ctx))
 	})
 
 	env.prov = prov
@@ -1469,7 +1563,11 @@ func TestSnapshotAgainstRealStores(t *testing.T) {
 
 			t.Run("a holder follows the writer", func(t *testing.T) {
 				env := newSnapEnv(t, srv, ids.Add(1))
-				holder, err := snapshot.New(snapAlpha, env.prov, snapshot.Options{Missing: "", MaxMembers: 0, MaxBytes: 0})
+				holder, err := snapshot.New(
+					snapAlpha,
+					env.prov,
+					snapshot.Options{Missing: "", MaxMembers: 0, MaxBytes: 0},
+				)
 				require.NoError(t, err)
 
 				const members = 25_000
@@ -1530,18 +1628,38 @@ func TestInitRefusesAUserWithoutTheSnapshotCommands(t *testing.T) {
 				opt := srv.defaultOption()
 				opt.Username, opt.Password = tt.user, "pw"
 
-				prov, err := valkeysegment.Dial(opt, &valkeysegment.Options{Segments: segs, Timeout: e2eTimeout, Observer: nil, Atomic: nil, Logger: nil, Tracing: tracing.Providers{
-					TracerProvider: nil,
-					MeterProvider:  nil,
-					Propagator:     nil,
-				}, Now: nil, Reconnects: nil, KeyPrefix: "", MissingKey: "", Pipelining: "", MaxIDBytes: 0, BlockingPipeline: 0, ConnWriteTimeout: 0, ConnectTimeout: 0, Retry: false})
+				prov, err := valkeysegment.Dial(
+					opt,
+					&valkeysegment.Options{
+						Segments: segs,
+						Timeout:  e2eTimeout,
+						Observer: nil,
+						Atomic:   nil,
+						Logger:   nil,
+						Tracing: tracing.Providers{
+							TracerProvider: nil,
+							MeterProvider:  nil,
+							Propagator:     nil,
+						},
+						Now:              nil,
+						Reconnects:       nil,
+						KeyPrefix:        "",
+						MissingKey:       "",
+						Pipelining:       "",
+						MaxIDBytes:       0,
+						BlockingPipeline: 0,
+						ConnWriteTimeout: 0,
+						ConnectTimeout:   0,
+						Retry:            false,
+					},
+				)
 				require.NoError(t, err)
 
 				t.Cleanup(func() {
 					shutdownCtx, cancel := context.WithTimeout(context.Background(), e2eTimeout)
 					defer cancel()
 
-					_ = prov.Shutdown(shutdownCtx)
+					require.NoError(t, prov.Shutdown(shutdownCtx))
 				})
 
 				err = prov.Init(ctx)

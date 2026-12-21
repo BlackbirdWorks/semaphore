@@ -263,23 +263,27 @@ func TestZoneHelper(t *testing.T) {
 	t.Parallel()
 
 	_, offset := time.Unix(noonUnix, 0).Zone()
-	_, _ = fmt.Fprintf(os.Stdout, "%szone=%d\n", rowPrefix, offset)
+	_, err := fmt.Fprintf(os.Stdout, "%szone=%d\n", rowPrefix, offset)
+	require.NoError(t, err)
 
 	for _, site := range dateSites() {
 		for _, row := range dateRows() {
-			flag, err := decodeSite(site, row.literal)
-			require.NoError(t, err, site.name, row.name)
+			flag, err2 := decodeSite(site, row.literal)
+			require.NoError(t, err2, site.name, row.name)
 
-			_, _ = fmt.Fprintf(os.Stdout, "%s%s / %s=%s\n", rowPrefix, site.name, row.name, render(site.get(flag)))
+			_, err2 = fmt.Fprintf(os.Stdout, "%s%s / %s=%s\n", rowPrefix, site.name, row.name, render(site.get(flag)))
+			require.NoError(t, err2)
 		}
 	}
 
 	for name, value := range evalRows() {
-		_, _ = fmt.Fprintf(os.Stdout, "%s%s=%s\n", rowPrefix, name, value)
+		_, err = fmt.Fprintf(os.Stdout, "%s%s=%s\n", rowPrefix, name, value)
+		require.NoError(t, err)
 	}
 
 	for _, row := range outcomeRows() {
-		_, _ = fmt.Fprintf(os.Stdout, "%soutcome / %s=%s\n", rowPrefix, row.name, outcomeOf(row.body))
+		_, err = fmt.Fprintf(os.Stdout, "%soutcome / %s=%s\n", rowPrefix, row.name, outcomeOf(row.body))
+		require.NoError(t, err)
 	}
 }
 

@@ -121,7 +121,7 @@ func TestServer_Answers(t *testing.T) {
 			conn, err := connect(t.Context(), t, srv.URI("any", "any"), tcase.mode)
 			require.NoError(t, err)
 
-			t.Cleanup(func() { _ = conn.Close(context.WithoutCancel(t.Context())) })
+			t.Cleanup(func() { require.NoError(t, conn.Close(context.WithoutCancel(t.Context()))) })
 
 			got, err := names(t.Context(), conn, tcase.sql, tcase.args...)
 			if tcase.wantState != "" {

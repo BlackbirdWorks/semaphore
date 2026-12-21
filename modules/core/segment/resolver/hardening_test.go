@@ -16,6 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 const (
@@ -573,14 +574,14 @@ func TestObserverSeesTheReasons(t *testing.T) {
 			name: "an open breaker", store: &fakeStore{fail: errStore},
 			opts: &resolver.Options{Default: resolver.SegmentOptions{BreakerFailures: 1}},
 			prepare: func(res *resolver.Resolver) {
-				_ = res.Contains(context.Background(), []segment.Lookup{lk(segBeta, "warm")})
+				testhelpers.LogError(t, res.Contains(context.Background(), []segment.Lookup{lk(segBeta, "warm")}))
 			},
 			wantReason: resolver.ReasonCircuitOpen,
 		},
 		{
 			name: "a segment that is not loaded", store: existsStore{&fakeStore{data: members(map[string][]string{})}},
 			prepare: func(res *resolver.Resolver) {
-				_ = res.Contains(context.Background(), []segment.Lookup{lk(segBeta, "warm")})
+				assert.NoError(t, res.Contains(context.Background(), []segment.Lookup{lk(segBeta, "warm")}))
 			},
 			wantReason: resolver.ReasonNotLoaded,
 		},
@@ -606,7 +607,7 @@ func TestObserverSeesTheReasons(t *testing.T) {
 				waitIdle(t, res)
 			}
 
-			_ = res.Contains(context.Background(), []segment.Lookup{lk(segBeta, idAlice)})
+			testhelpers.LogError(t, res.Contains(context.Background(), []segment.Lookup{lk(segBeta, idAlice)}))
 
 			_, segs := rec.observed()
 			require.NotEmpty(t, segs)
@@ -655,12 +656,12 @@ func TestNoSecretEverAppears(t *testing.T) {
 		{
 			name: "breaker open", store: &fakeStore{fail: leaky}, ids: []string{"secret-id-43"},
 			pre: func(res *resolver.Resolver) {
-				_ = res.Contains(context.Background(), []segment.Lookup{lk("vault", secretID())})
+				testhelpers.LogError(t, res.Contains(context.Background(), []segment.Lookup{lk("vault", secretID())}))
 			},
 		},
 		{
 			name: "closed", store: &fakeStore{}, ids: []string{secretID()},
-			pre: func(res *resolver.Resolver) { _ = res.Shutdown(context.Background()) },
+			pre: func(res *resolver.Resolver) { assert.NoError(t, res.Shutdown(context.Background())) },
 		},
 	}
 
@@ -1226,7 +1227,9 @@ func TestACallerThatLeavesAfterAStoreFailureIsAFailedCall(t *testing.T) {
 			hook.onFailed = cancel
 
 			// one caller holds the flight of segSlow, another the flight of segBad
-			wg.Go(func() { _ = res.Contains(context.Background(), []segment.Lookup{lk(segSlow, idAlice)}) })
+			wg.Go(
+				func() { assert.NoError(t, res.Contains(context.Background(), []segment.Lookup{lk(segSlow, idAlice)})) },
+			)
 			require.Equal(t, segSlow, <-store.entered)
 
 			// the caller of segBad accounts its own failed call after the observer ran the hook, so it is awaited
@@ -1235,7 +1238,7 @@ func TestACallerThatLeavesAfterAStoreFailureIsAFailedCall(t *testing.T) {
 			wg.Go(func() {
 				defer close(badCaller)
 
-				_ = res.Contains(context.Background(), []segment.Lookup{lk(segBad, idAlice)})
+				testhelpers.LogError(t, res.Contains(context.Background(), []segment.Lookup{lk(segBad, idAlice)}))
 			})
 			require.Equal(t, segBad, <-store.entered)
 

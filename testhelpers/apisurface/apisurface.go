@@ -18,6 +18,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 // nameImporter stands in for every imported package with an empty one that has the right name, which is all the
@@ -66,7 +68,8 @@ func Declarations(tb testing.TB, dir string) []string {
 		IgnoreFuncBodies: true,
 	}
 
-	pkg, _ := conf.Check("p", fset, checked, info)
+	pkg, err2 := conf.Check("p", fset, checked, info)
+	testhelpers.LogError(tb, err2)
 
 	imports := map[string]string{}
 

@@ -238,7 +238,12 @@ func (s *Server) serveWatch(w http.ResponseWriter, r *http.Request, namespace, n
 	for {
 		lines, done := stream.take()
 		for _, line := range lines {
-			_, _ = w.Write(line)
+			_, err := w.Write(line)
+			if err != nil {
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+
+				return
+			}
 		}
 
 		flush(w)

@@ -17,6 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
@@ -92,24 +93,43 @@ func TestRunWaits(t *testing.T) {
 		wantTicks int
 	}{
 		{
-			name: "no spread waits the interval", cfg: poller.Config{Interval: interval, Immediate: true, Wake: nil, Wait: nil, Rand: nil, Ticks: nil, Backoff: poller.Backoff{
-				Rand:   nil,
-				Base:   0,
-				Factor: 0,
-				Max:    0,
-				Floor:  0,
-			}, Spread: 0, MinWait: 0, StartSpread: 0},
-			result: failFirst(0), waits: 3, want: []time.Duration{interval, interval, interval}, wantTicks: 3,
+			name: "no spread waits the interval",
+			cfg: poller.Config{
+				Interval:  interval,
+				Immediate: true,
+				Wake:      nil,
+				Wait:      nil,
+				Rand:      nil,
+				Ticks:     nil,
+				Backoff: poller.Backoff{
+					Rand:   nil,
+					Base:   0,
+					Factor: 0,
+					Max:    0,
+					Floor:  0,
+				},
+				Spread:      0,
+				MinWait:     0,
+				StartSpread: 0,
+			},
+			result:    failFirst(0),
+			waits:     3,
+			want:      []time.Duration{interval, interval, interval},
+			wantTicks: 3,
 		},
 		{
-			name: "not immediate waits before the first tick", cfg: poller.Config{Interval: interval, Wake: nil, Wait: nil, Rand: nil, Ticks: nil, Backoff: poller.Backoff{
+			name: "not immediate waits before the first tick",
+			cfg: poller.Config{Interval: interval, Wake: nil, Wait: nil, Rand: nil, Ticks: nil, Backoff: poller.Backoff{
 				Rand:   nil,
 				Base:   0,
 				Factor: 0,
 				Max:    0,
 				Floor:  0,
 			}, Spread: 0, MinWait: 0, StartSpread: 0, Immediate: false},
-			result: failFirst(0), waits: 2, want: []time.Duration{interval, interval}, wantTicks: 1,
+			result:    failFirst(0),
+			waits:     2,
+			want:      []time.Duration{interval, interval},
+			wantTicks: 1,
 		},
 		{
 			name: "spread bounds", cfg: poller.Config{
@@ -135,24 +155,43 @@ func TestRunWaits(t *testing.T) {
 			wantTicks: 5,
 		},
 		{
-			name: "min wait", cfg: poller.Config{Interval: time.Millisecond, MinWait: time.Second, Immediate: true, Wake: nil, Wait: nil, Rand: nil, Ticks: nil, Backoff: poller.Backoff{
-				Rand:   nil,
-				Base:   0,
-				Factor: 0,
-				Max:    0,
-				Floor:  0,
-			}, Spread: 0, StartSpread: 0},
-			result: failFirst(0), waits: 2, want: []time.Duration{time.Second, time.Second}, wantTicks: 2,
+			name: "min wait",
+			cfg: poller.Config{
+				Interval:  time.Millisecond,
+				MinWait:   time.Second,
+				Immediate: true,
+				Wake:      nil,
+				Wait:      nil,
+				Rand:      nil,
+				Ticks:     nil,
+				Backoff: poller.Backoff{
+					Rand:   nil,
+					Base:   0,
+					Factor: 0,
+					Max:    0,
+					Floor:  0,
+				},
+				Spread:      0,
+				StartSpread: 0,
+			},
+			result:    failFirst(0),
+			waits:     2,
+			want:      []time.Duration{time.Second, time.Second},
+			wantTicks: 2,
 		},
 		{
-			name: "zero interval is a wait of zero", cfg: poller.Config{Immediate: true, Wake: nil, Wait: nil, Rand: nil, Ticks: nil, Backoff: poller.Backoff{
+			name: "zero interval is a wait of zero",
+			cfg: poller.Config{Immediate: true, Wake: nil, Wait: nil, Rand: nil, Ticks: nil, Backoff: poller.Backoff{
 				Rand:   nil,
 				Base:   0,
 				Factor: 0,
 				Max:    0,
 				Floor:  0,
 			}, Interval: 0, Spread: 0, MinWait: 0, StartSpread: 0},
-			result: failFirst(0), waits: 2, want: []time.Duration{0, 0}, wantTicks: 2,
+			result:    failFirst(0),
+			waits:     2,
+			want:      []time.Duration{0, 0},
+			wantTicks: 2,
 		},
 		{
 			name: "backoff grows, caps and resets", cfg: poller.Config{
@@ -215,17 +254,21 @@ func TestRunWaits(t *testing.T) {
 func TestRunRefusesNegativeInterval(t *testing.T) {
 	t.Parallel()
 
-	err := poller.Run(t.Context(), &poller.Config{Interval: -time.Second, Wake: nil, Wait: nil, Rand: nil, Ticks: nil, Backoff: poller.Backoff{
-		Rand:   nil,
-		Base:   0,
-		Factor: 0,
-		Max:    0,
-		Floor:  0,
-	}, Spread: 0, MinWait: 0, StartSpread: 0, Immediate: false}, func(context.Context) error {
-		require.Fail(t, "no tick")
+	err := poller.Run(
+		t.Context(),
+		&poller.Config{Interval: -time.Second, Wake: nil, Wait: nil, Rand: nil, Ticks: nil, Backoff: poller.Backoff{
+			Rand:   nil,
+			Base:   0,
+			Factor: 0,
+			Max:    0,
+			Floor:  0,
+		}, Spread: 0, MinWait: 0, StartSpread: 0, Immediate: false},
+		func(context.Context) error {
+			require.Fail(t, "no tick")
 
-		return nil
-	})
+			return nil
+		},
+	)
 
 	require.ErrorIs(t, err, poller.ErrInterval)
 }
@@ -350,17 +393,32 @@ func TestRunStops(t *testing.T) {
 		ctx, cancel := context.WithCancel(t.Context())
 		cancel()
 
-		err := poller.Run(ctx, &poller.Config{Interval: time.Second, Immediate: true, Wake: nil, Wait: nil, Rand: nil, Ticks: nil, Backoff: poller.Backoff{
-			Rand:   nil,
-			Base:   0,
-			Factor: 0,
-			Max:    0,
-			Floor:  0,
-		}, Spread: 0, MinWait: 0, StartSpread: 0}, func(context.Context) error {
-			require.Fail(t, "no tick")
+		err := poller.Run(
+			ctx,
+			&poller.Config{
+				Interval:  time.Second,
+				Immediate: true,
+				Wake:      nil,
+				Wait:      nil,
+				Rand:      nil,
+				Ticks:     nil,
+				Backoff: poller.Backoff{
+					Rand:   nil,
+					Base:   0,
+					Factor: 0,
+					Max:    0,
+					Floor:  0,
+				},
+				Spread:      0,
+				MinWait:     0,
+				StartSpread: 0,
+			},
+			func(context.Context) error {
+				require.Fail(t, "no tick")
 
-			return nil
-		})
+				return nil
+			},
+		)
 
 		require.ErrorIs(t, err, context.Canceled)
 	})
@@ -372,22 +430,37 @@ func TestRunStops(t *testing.T) {
 
 		var running, calls atomic.Int32
 
-		err := poller.Run(ctx, &poller.Config{Interval: time.Second, Immediate: true, Wake: nil, Wait: nil, Rand: nil, Ticks: nil, Backoff: poller.Backoff{
-			Rand:   nil,
-			Base:   0,
-			Factor: 0,
-			Max:    0,
-			Floor:  0,
-		}, Spread: 0, MinWait: 0, StartSpread: 0}, func(context.Context) error {
-			running.Add(1)
-			calls.Add(1)
+		err := poller.Run(
+			ctx,
+			&poller.Config{
+				Interval:  time.Second,
+				Immediate: true,
+				Wake:      nil,
+				Wait:      nil,
+				Rand:      nil,
+				Ticks:     nil,
+				Backoff: poller.Backoff{
+					Rand:   nil,
+					Base:   0,
+					Factor: 0,
+					Max:    0,
+					Floor:  0,
+				},
+				Spread:      0,
+				MinWait:     0,
+				StartSpread: 0,
+			},
+			func(context.Context) error {
+				running.Add(1)
+				calls.Add(1)
 
-			cancel()
+				cancel()
 
-			running.Add(-1)
+				running.Add(-1)
 
-			return nil
-		})
+				return nil
+			},
+		)
 
 		require.ErrorIs(t, err, context.Canceled)
 		assert.Equal(t, int32(0), running.Load())
@@ -446,21 +519,38 @@ func TestRunSpacingWithTheDefaultTimer(t *testing.T) {
 		go func() {
 			defer close(done)
 
-			_ = poller.Run(ctx, &poller.Config{Interval: interval, Spread: 0.1, Rand: sequence(0, 1, 0.5), Wake: nil, Wait: nil, Ticks: nil, Backoff: poller.Backoff{
-				Rand:   nil,
-				Base:   0,
-				Factor: 0,
-				Max:    0,
-				Floor:  0,
-			}, MinWait: 0, StartSpread: 0, Immediate: false},
-				func(context.Context) error {
-					times = append(times, time.Since(start))
-					if len(times) == 3 {
-						cancel()
-					}
+			testhelpers.LogError(
+				t,
+				poller.Run(
+					ctx,
+					&poller.Config{
+						Interval: interval,
+						Spread:   0.1,
+						Rand:     sequence(0, 1, 0.5),
+						Wake:     nil,
+						Wait:     nil,
+						Ticks:    nil,
+						Backoff: poller.Backoff{
+							Rand:   nil,
+							Base:   0,
+							Factor: 0,
+							Max:    0,
+							Floor:  0,
+						},
+						MinWait:     0,
+						StartSpread: 0,
+						Immediate:   false,
+					},
+					func(context.Context) error {
+						times = append(times, time.Since(start))
+						if len(times) == 3 {
+							cancel()
+						}
 
-					return nil
-				})
+						return nil
+					},
+				),
+			)
 		}()
 
 		<-done
@@ -491,18 +581,35 @@ func TestRunPokes(t *testing.T) {
 			go func() {
 				defer close(done)
 
-				_ = poller.Run(ctx, &poller.Config{Interval: time.Hour, Immediate: true, Wake: wake, Wait: nil, Rand: nil, Ticks: nil, Backoff: poller.Backoff{
-					Rand:   nil,
-					Base:   0,
-					Factor: 0,
-					Max:    0,
-					Floor:  0,
-				}, Spread: 0, MinWait: 0, StartSpread: 0},
-					func(context.Context) error {
-						calls.Add(1)
+				testhelpers.LogError(
+					t,
+					poller.Run(
+						ctx,
+						&poller.Config{
+							Interval:  time.Hour,
+							Immediate: true,
+							Wake:      wake,
+							Wait:      nil,
+							Rand:      nil,
+							Ticks:     nil,
+							Backoff: poller.Backoff{
+								Rand:   nil,
+								Base:   0,
+								Factor: 0,
+								Max:    0,
+								Floor:  0,
+							},
+							Spread:      0,
+							MinWait:     0,
+							StartSpread: 0,
+						},
+						func(context.Context) error {
+							calls.Add(1)
 
-						return nil
-					})
+							return nil
+						},
+					),
+				)
 			}()
 
 			synctest.Wait()
@@ -532,25 +639,42 @@ func TestRunPokes(t *testing.T) {
 			go func() {
 				defer close(done)
 
-				_ = poller.Run(ctx, &poller.Config{Interval: time.Hour, Immediate: true, Wake: wake, Wait: nil, Rand: nil, Ticks: nil, Backoff: poller.Backoff{
-					Rand:   nil,
-					Base:   0,
-					Factor: 0,
-					Max:    0,
-					Floor:  0,
-				}, Spread: 0, MinWait: 0, StartSpread: 0},
-					func(context.Context) error {
-						if calls.Add(1) == 1 {
-							for range 2 {
-								select {
-								case wake <- struct{}{}:
-								default:
+				testhelpers.LogError(
+					t,
+					poller.Run(
+						ctx,
+						&poller.Config{
+							Interval:  time.Hour,
+							Immediate: true,
+							Wake:      wake,
+							Wait:      nil,
+							Rand:      nil,
+							Ticks:     nil,
+							Backoff: poller.Backoff{
+								Rand:   nil,
+								Base:   0,
+								Factor: 0,
+								Max:    0,
+								Floor:  0,
+							},
+							Spread:      0,
+							MinWait:     0,
+							StartSpread: 0,
+						},
+						func(context.Context) error {
+							if calls.Add(1) == 1 {
+								for range 2 {
+									select {
+									case wake <- struct{}{}:
+									default:
+									}
 								}
 							}
-						}
 
-						return nil
-					})
+							return nil
+						},
+					),
+				)
 			}()
 
 			synctest.Wait()
@@ -742,7 +866,18 @@ func TestRefused(t *testing.T) {
 	t.Parallel()
 
 	tick := func(context.Context) error { return nil }
-	badBackoff := poller.Config{Backoff: poller.Backoff{Base: -time.Second}, Wake: nil, Wait: nil, Rand: nil, Ticks: nil, Interval: 0, Spread: 0, MinWait: 0, StartSpread: 0, Immediate: false}
+	badBackoff := poller.Config{
+		Backoff:     poller.Backoff{Base: -time.Second},
+		Wake:        nil,
+		Wait:        nil,
+		Rand:        nil,
+		Ticks:       nil,
+		Interval:    0,
+		Spread:      0,
+		MinWait:     0,
+		StartSpread: 0,
+		Immediate:   false,
+	}
 
 	tests := []struct {
 		name  string
@@ -750,22 +885,32 @@ func TestRefused(t *testing.T) {
 		ended bool
 		want  bool
 	}{
-		{"a negative interval", poller.Config{Interval: -time.Second, Wake: nil, Wait: nil, Rand: nil, Ticks: nil, Backoff: poller.Backoff{
-			Rand:   nil,
-			Base:   0,
-			Factor: 0,
-			Max:    0,
-			Floor:  0,
-		}, Spread: 0, MinWait: 0, StartSpread: 0, Immediate: false}, false, true},
+		{
+			"a negative interval",
+			poller.Config{Interval: -time.Second, Wake: nil, Wait: nil, Rand: nil, Ticks: nil, Backoff: poller.Backoff{
+				Rand:   nil,
+				Base:   0,
+				Factor: 0,
+				Max:    0,
+				Floor:  0,
+			}, Spread: 0, MinWait: 0, StartSpread: 0, Immediate: false},
+			false,
+			true,
+		},
 		{"a negative base", badBackoff, false, true},
 		{"a refused schedule on an ended context", badBackoff, true, true},
-		{"the end of the context", poller.Config{Interval: time.Second, Wake: nil, Wait: nil, Rand: nil, Ticks: nil, Backoff: poller.Backoff{
-			Rand:   nil,
-			Base:   0,
-			Factor: 0,
-			Max:    0,
-			Floor:  0,
-		}, Spread: 0, MinWait: 0, StartSpread: 0, Immediate: false}, true, false},
+		{
+			"the end of the context",
+			poller.Config{Interval: time.Second, Wake: nil, Wait: nil, Rand: nil, Ticks: nil, Backoff: poller.Backoff{
+				Rand:   nil,
+				Base:   0,
+				Factor: 0,
+				Max:    0,
+				Floor:  0,
+			}, Spread: 0, MinWait: 0, StartSpread: 0, Immediate: false},
+			true,
+			false,
+		},
 	}
 
 	for _, tt := range tests {

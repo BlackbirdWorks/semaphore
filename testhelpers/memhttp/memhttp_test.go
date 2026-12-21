@@ -30,10 +30,13 @@ func TestNet_RoundTrip(t *testing.T) {
 
 	network := memhttp.New()
 	network.Handle("api.test", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		body, _ := io.ReadAll(r.Body)
+		body, err := io.ReadAll(r.Body)
+		assert.NoError(t, err)
 
 		w.WriteHeader(http.StatusAccepted)
-		_, _ = w.Write([]byte(r.Method + " " + r.RequestURI + " " + string(body)))
+
+		_, err = w.Write([]byte(r.Method + " " + r.RequestURI + " " + string(body)))
+		assert.NoError(t, err)
 	}))
 
 	client := &http.Client{Transport: network}
@@ -72,7 +75,7 @@ func TestNet_RoundTrip_unknownHost(t *testing.T) {
 
 	resp, err := (&http.Client{Transport: memhttp.New()}).Do(req)
 	if err == nil {
-		_ = resp.Body.Close()
+		require.NoError(t, resp.Body.Close())
 	}
 
 	require.ErrorIs(t, err, memhttp.ErrNoHost)
@@ -89,7 +92,7 @@ func TestNet_RoundTrip_unknownHostClosesTheBody(t *testing.T) {
 
 	resp, err := memhttp.New().RoundTrip(req)
 	if err == nil {
-		_ = resp.Body.Close()
+		require.NoError(t, resp.Body.Close())
 	}
 
 	require.ErrorIs(t, err, memhttp.ErrNoHost)
@@ -134,7 +137,7 @@ func TestNet_RoundTrip_contextEnds(t *testing.T) {
 
 			resp, err := (&http.Client{Transport: network}).Do(req)
 			if err == nil {
-				_ = resp.Body.Close()
+				require.NoError(t, resp.Body.Close())
 			}
 
 			require.ErrorIs(t, err, context.Canceled)
@@ -198,14 +201,17 @@ func TestNet_HandleStream_FlushedChunks(t *testing.T) {
 			flusher.Flush()
 		}
 
-		_, _ = w.Write([]byte("one\n"))
+		_, err := w.Write([]byte("one\n"))
+		assert.NoError(t, err)
+
 		if flusher, ok := w.(http.Flusher); ok {
 			flusher.Flush()
 		}
 
 		select {
 		case <-gate:
-			_, _ = w.Write([]byte("two\n"))
+			_, err = w.Write([]byte("two\n"))
+			assert.NoError(t, err)
 		case <-r.Context().Done():
 		}
 	}))
@@ -269,13 +275,13 @@ func TestNet_HandleStream_BodyEndsWithTheContext(t *testing.T) {
 	tests := map[string]http.Handler{
 		"a handler that watches its context": http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.WriteHeader(http.StatusOK)
-			_ = http.NewResponseController(w).Flush()
+			assert.NoError(t, http.NewResponseController(w).Flush())
 
 			<-r.Context().Done()
 		}),
 		"a handler that ignores its context": http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusOK)
-			_ = http.NewResponseController(w).Flush()
+			assert.NoError(t, http.NewResponseController(w).Flush())
 
 			select {}
 		}),
@@ -297,7 +303,7 @@ func TestNet_HandleStream_BodyEndsWithTheContext(t *testing.T) {
 			resp, err := (&http.Client{Transport: network}).Do(req)
 			require.NoError(t, err)
 
-			defer func() { _ = resp.Body.Close() }()
+			defer func() { require.NoError(t, resp.Body.Close()) }()
 
 			cancel()
 

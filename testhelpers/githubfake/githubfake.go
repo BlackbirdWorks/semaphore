@@ -169,7 +169,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 	case dir:
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
-		_, _ = w.Write([]byte(`[{"name":"a.yaml","type":"file"}]`))
+
+		_, err := w.Write([]byte(`[{"name":"a.yaml","type":"file"}]`))
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+
+			return
+		}
 	default:
 		inner := r.Clone(r.Context())
 		inner.URL.Path = "/" + path
@@ -192,5 +198,11 @@ func (s *Server) exchange(w http.ResponseWriter, r *http.Request) {
 
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
-	_, _ = w.Write([]byte(body))
+
+	_, err := w.Write([]byte(body))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+
+		return
+	}
 }

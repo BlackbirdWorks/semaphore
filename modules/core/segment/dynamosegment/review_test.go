@@ -20,6 +20,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamoproto"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamosegment"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 const (
@@ -176,7 +177,7 @@ func TestProvider_Contains_WrongTypeIsLoggedOnce(t *testing.T) {
 
 	ctx := logctx.With(t.Context(), slog.New(slog.NewTextHandler(&out, nil)))
 	ask := func() {
-		_ = prov.Contains(ctx, []segment.Lookup{{Segment: segGamma, ID: memAlice}})
+		testhelpers.LogError(t, prov.Contains(ctx, []segment.Lookup{{Segment: segGamma, ID: memAlice}}))
 	}
 
 	ask()
@@ -638,8 +639,10 @@ func TestProvider_Contains_ConcurrentLookupsStatusAndShutdown(t *testing.T) {
 			wg.Go(func() {
 				<-start
 
-				_ = prov.Contains(ctx, []segment.Lookup{{Segment: segGamma, ID: memAlice}})
+				err := prov.Contains(ctx, []segment.Lookup{{Segment: segGamma, ID: memAlice}})
 				_ = prov.Status()
+
+				testhelpers.LogError(t, err)
 			})
 		}
 

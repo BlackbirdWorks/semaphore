@@ -19,6 +19,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 const (
@@ -872,7 +873,7 @@ func TestContainsObserver(t *testing.T) {
 				Script:     false,
 			})
 
-			_ = prov.Contains(context.Background(), tt.lookups)
+			testhelpers.LogError(t, prov.Contains(context.Background(), tt.lookups))
 
 			got := rec.all()
 			require.Len(t, got, 1)
@@ -1019,8 +1020,21 @@ func TestOptionsValidation(t *testing.T) {
 			wantErr: redissegment.ErrInvalidOptions,
 		},
 		{
-			name: "a stated deployment is the defaults", client: &fakeStore{},
-			opts: &redissegment.Options{Deployment: redissegment.DeploymentStandalone, Primaries: nil, Sockets: nil, Segments: nil, Observer: nil, Atomic: nil, KeyPrefix: "", MissingKey: "", MaxIDBytes: 0, Timeout: 0, Script: false},
+			name:   "a stated deployment is the defaults",
+			client: &fakeStore{},
+			opts: &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
+				Primaries:  nil,
+				Sockets:    nil,
+				Segments:   nil,
+				Observer:   nil,
+				Atomic:     nil,
+				KeyPrefix:  "",
+				MissingKey: "",
+				MaxIDBytes: 0,
+				Timeout:    0,
+				Script:     false,
+			},
 		},
 		{
 			name:   "negative timeout",
@@ -1041,9 +1055,21 @@ func TestOptionsValidation(t *testing.T) {
 			wantErr: redissegment.ErrInvalidOptions,
 		},
 		{
-			name:    "bad missing key",
-			client:  &fakeStore{},
-			opts:    &redissegment.Options{Deployment: redissegment.DeploymentStandalone, MissingKey: "x", Primaries: nil, Sockets: nil, Segments: nil, Observer: nil, Atomic: nil, KeyPrefix: "", MaxIDBytes: 0, Timeout: 0, Script: false},
+			name:   "bad missing key",
+			client: &fakeStore{},
+			opts: &redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
+				MissingKey: "x",
+				Primaries:  nil,
+				Sockets:    nil,
+				Segments:   nil,
+				Observer:   nil,
+				Atomic:     nil,
+				KeyPrefix:  "",
+				MaxIDBytes: 0,
+				Timeout:    0,
+				Script:     false,
+			},
 			wantErr: redissegment.ErrInvalidOptions,
 		},
 		{
@@ -1125,7 +1151,19 @@ func TestDial(t *testing.T) {
 
 	_, err := redissegment.Dial(
 		nil,
-		&redissegment.Options{Deployment: redissegment.DeploymentStandalone, MissingKey: redissegment.MissingUnknown, Primaries: nil, Sockets: nil, Segments: nil, Observer: nil, Atomic: nil, KeyPrefix: "", MaxIDBytes: 0, Timeout: 0, Script: false},
+		&redissegment.Options{
+			Deployment: redissegment.DeploymentStandalone,
+			MissingKey: redissegment.MissingUnknown,
+			Primaries:  nil,
+			Sockets:    nil,
+			Segments:   nil,
+			Observer:   nil,
+			Atomic:     nil,
+			KeyPrefix:  "",
+			MaxIDBytes: 0,
+			Timeout:    0,
+			Script:     false,
+		},
 	)
 	require.ErrorIs(t, err, redissegment.ErrNilClient)
 
@@ -1149,7 +1187,19 @@ func TestDial(t *testing.T) {
 
 	prov, err := redissegment.Dial(
 		&redis.UniversalOptions{Addrs: []string{unreachableAddr}},
-		&redissegment.Options{Deployment: redissegment.DeploymentStandalone, MissingKey: redissegment.MissingUnknown, Primaries: nil, Sockets: nil, Segments: nil, Observer: nil, Atomic: nil, KeyPrefix: "", MaxIDBytes: 0, Timeout: 0, Script: false},
+		&redissegment.Options{
+			Deployment: redissegment.DeploymentStandalone,
+			MissingKey: redissegment.MissingUnknown,
+			Primaries:  nil,
+			Sockets:    nil,
+			Segments:   nil,
+			Observer:   nil,
+			Atomic:     nil,
+			KeyPrefix:  "",
+			MaxIDBytes: 0,
+			Timeout:    0,
+			Script:     false,
+		},
 	)
 	require.NoError(t, err)
 	require.NoError(t, prov.Close())
@@ -1608,7 +1658,7 @@ func TestACancelledCallLeavesTheHealth(t *testing.T) {
 				Script:     false,
 			})
 
-			_ = prov.Contains(context.Background(), []segment.Lookup{lk(segBeta, idAlice)})
+			testhelpers.LogError(t, prov.Contains(context.Background(), []segment.Lookup{lk(segBeta, idAlice)}))
 
 			ctx, cancel := context.WithCancel(context.Background())
 			cancel()

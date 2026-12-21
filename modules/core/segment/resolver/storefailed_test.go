@@ -11,6 +11,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 // A failed round trip to the store is counted once. A caller that joins a flight that fails and also starts a call of
@@ -51,10 +52,17 @@ func TestCounters_StoreFailedCountsEachFailedCallOnce(t *testing.T) {
 
 				var wg sync.WaitGroup
 
-				wg.Go(func() { _ = res.Contains(context.Background(), []segment.Lookup{lk(segBeta, idAlice)}) })
+				wg.Go(
+					func() {
+						testhelpers.LogError(
+							t,
+							res.Contains(context.Background(), []segment.Lookup{lk(segBeta, idAlice)}),
+						)
+					},
+				)
 				synctest.Wait() // the first call is out, held by the gate
 
-				wg.Go(func() { _ = res.Contains(context.Background(), tt.second) })
+				wg.Go(func() { testhelpers.LogError(t, res.Contains(context.Background(), tt.second)) })
 				synctest.Wait()
 
 				close(store.gate)
@@ -87,7 +95,7 @@ func TestCounters_StoreFailedCountsAFlightThatFailsAfterItsCallerLeft(t *testing
 
 		var wg sync.WaitGroup
 
-		wg.Go(func() { _ = res.Contains(ctx, []segment.Lookup{lk(segBeta, idAlice)}) })
+		wg.Go(func() { testhelpers.LogError(t, res.Contains(ctx, []segment.Lookup{lk(segBeta, idAlice)})) })
 		synctest.Wait() // the call is out, held by the gate
 
 		cancel() // the caller leaves
@@ -118,7 +126,11 @@ func TestCounters_StoreFailedCountsASharedFlightOnce(t *testing.T) {
 		var wg sync.WaitGroup
 
 		for range 100 {
-			wg.Go(func() { _ = res.Contains(context.Background(), []segment.Lookup{lk(segBeta, idAlice)}) })
+			wg.Go(
+				func() {
+					testhelpers.LogError(t, res.Contains(context.Background(), []segment.Lookup{lk(segBeta, idAlice)}))
+				},
+			)
 		}
 
 		synctest.Wait()

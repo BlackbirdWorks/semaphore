@@ -14,6 +14,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
@@ -126,7 +127,7 @@ func TestCall_StackSkipsTheGuard(t *testing.T) {
 
 	logger, logs := slogutil.NewObserver(slog.LevelDebug)
 
-	_ = panicguard.Call(logctx.With(t.Context(), logger), "work", func() { panic("boom") })
+	testhelpers.LogError(t, panicguard.Call(logctx.With(t.Context(), logger), "work", func() { panic("boom") }))
 
 	entries := logs.All()
 	require.Len(t, entries, 1)

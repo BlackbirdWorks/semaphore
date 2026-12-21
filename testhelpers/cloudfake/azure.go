@@ -58,7 +58,12 @@ func azError(w http.ResponseWriter, status int, code string, header map[string]s
 	w.Header().Set("Content-Type", "application/xml")
 	w.WriteHeader(status)
 
-	_, _ = w.Write([]byte("<?xml version=\"1.0\" encoding=\"utf-8\"?><Error><Code>" + code + "</Code></Error>"))
+	_, err := w.Write([]byte("<?xml version=\"1.0\" encoding=\"utf-8\"?><Error><Code>" + code + "</Code></Error>"))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+
+		return
+	}
 }
 
 // azFault answers the fault of the blob and tells whether it did.

@@ -587,7 +587,7 @@ func TestServer_Date(t *testing.T) {
 		resp, err := testclient.New(t).Do(req)
 		require.NoError(t, err)
 
-		defer func() { _ = resp.Body.Close() }()
+		defer func() { assert.NoError(t, resp.Body.Close()) }()
 
 		return resp.Header.Get("Date")
 	}

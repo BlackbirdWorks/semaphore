@@ -11,6 +11,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamosegment"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 const attrMembers = "members"
@@ -263,7 +264,7 @@ func TestProvider_Version(t *testing.T) {
 			})
 
 			if tt.refresh {
-				_ = prov.RefreshMeta(context.Background())
+				testhelpers.LogError(t, prov.RefreshMeta(context.Background()))
 			}
 
 			got, err := prov.Version(context.Background(), "v")

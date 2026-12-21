@@ -5,7 +5,6 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
-	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"net"
 	"slices"
 	"strconv"
@@ -21,6 +20,8 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 const (
@@ -46,6 +47,15 @@ type shardRig struct {
 	handshake time.Duration
 	refuse    atomic.Int64
 	slow      atomic.Bool
+}
+
+// noteAnswer logs the error of a lookup that failed on purpose: the scenarios cut the connection under traffic.
+func noteAnswer(t *testing.T, err error) {
+	t.Helper()
+
+	if err != nil {
+		t.Logf("the lookup answered with an error: %v", err)
+	}
 }
 
 // slotsOfRig is the reply of CLUSTER SLOTS of the shards of the rig, as the array of count entries (the last of them
@@ -266,7 +276,9 @@ func TestProvider_Contains_AReconnectHoldsOnlyTheCallsOfItsShard(t *testing.T) {
 				ask := func(shard int) ([]segment.Lookup, time.Duration) {
 					lookups := []segment.Lookup{lk(rig.names[shard], idAlice)}
 					started := time.Now()
-					_ = prov.Contains(t.Context(), lookups)
+
+					// a failed answer is part of the scenarios (the store drops the connection), so it is logged, not asserted
+					noteAnswer(t, prov.Contains(t.Context(), lookups))
 
 					return lookups, time.Since(started)
 				}
@@ -378,7 +390,8 @@ func TestProvider_Contains_AReconnectIsNarrowedToTheShardsThatFail(t *testing.T)
 
 				both := func() {
 					pair := []segment.Lookup{lk(rig.names[0], idAlice), lk(rig.names[1], idAlice)}
-					_ = prov.Contains(t.Context(), pair)
+
+					testhelpers.LogError(t, prov.Contains(t.Context(), pair))
 				}
 
 				both()
@@ -394,7 +407,8 @@ func TestProvider_Contains_AReconnectIsNarrowedToTheShardsThatFail(t *testing.T)
 
 				lookups := []segment.Lookup{lk(rig.names[1], idAlice)}
 				started := time.Now()
-				_ = prov.Contains(t.Context(), lookups)
+
+				testhelpers.LogError(t, prov.Contains(t.Context(), lookups))
 
 				assert.Equal(t, tt.want, want{state: lookups[0].State, slow: time.Since(started) >= bound})
 
@@ -459,7 +473,8 @@ func TestProvider_TransactionTry_WaitsForTheReconnectOfItsShard(t *testing.T) {
 
 		ask := func(name string) segment.State {
 			lookups := []segment.Lookup{lk(name, idAlice)}
-			_ = prov.Contains(t.Context(), lookups)
+
+			testhelpers.LogError(t, prov.Contains(t.Context(), lookups))
 
 			return lookups[0].State
 		}
@@ -517,7 +532,10 @@ func (r *shardRig) reconnecting(t *testing.T, prov *valkeysegment.Provider) {
 	t.Helper()
 
 	both := func() {
-		_ = prov.Contains(t.Context(), []segment.Lookup{lk(r.names[0], idAlice), lk(r.names[1], idAlice)})
+		testhelpers.LogError(
+			t,
+			prov.Contains(t.Context(), []segment.Lookup{lk(r.names[0], idAlice), lk(r.names[1], idAlice)}),
+		)
 	}
 
 	both()

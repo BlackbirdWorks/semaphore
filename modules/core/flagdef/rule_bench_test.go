@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/flagspec"
@@ -69,7 +70,8 @@ func BenchmarkRuleEvaluate_NikunjyComplex(b *testing.B) {
 	b.ResetTimer()
 
 	for range b.N {
-		_, _ = rule.Evaluate(svc, fixtures.UserKeyOne, ctx, fixtures.FlagKeyTest, false)
+		_, err := rule.Evaluate(svc, fixtures.UserKeyOne, ctx, fixtures.FlagKeyTest, false)
+		require.NoError(b, err)
 	}
 }
 
@@ -88,13 +90,15 @@ func BenchmarkRuleEvaluate_NikunjyColdAfterGC(b *testing.B) {
 			VariationResult: new("on"),
 			Query:           new(fmt.Sprintf(`group eq "group-%d"`, i)),
 		}
-		_, _ = rules[i].Evaluate(
+
+		_, err := rules[i].Evaluate(
 			svc,
 			fixtures.UserKeyOne,
 			ffcontext.NewEvaluationContext(fixtures.UserKeyOne),
 			"warm-up",
 			false,
 		)
+		require.NoError(b, err)
 	}
 
 	ctx := ffcontext.NewEvaluationContextBuilder(fixtures.UserKeyOne).
@@ -112,7 +116,8 @@ func BenchmarkRuleEvaluate_NikunjyColdAfterGC(b *testing.B) {
 			b.StartTimer()
 		}
 
-		_, _ = rules[i%queries].Evaluate(svc, fixtures.UserKeyOne, ctx, fixtures.FlagKeyTest, false)
+		_, err := rules[i%queries].Evaluate(svc, fixtures.UserKeyOne, ctx, fixtures.FlagKeyTest, false)
+		require.NoError(b, err)
 	}
 }
 
@@ -132,7 +137,8 @@ func BenchmarkRuleEvaluate_NikunjySimple(b *testing.B) {
 	b.ResetTimer()
 
 	for range b.N {
-		_, _ = rule.Evaluate(svc, fixtures.UserKeyOne, ctx, fixtures.FlagKeyTest, false)
+		_, err := rule.Evaluate(svc, fixtures.UserKeyOne, ctx, fixtures.FlagKeyTest, false)
+		require.NoError(b, err)
 	}
 }
 
@@ -160,7 +166,8 @@ func BenchmarkRuleEvaluate_NikunjyLargeIn(b *testing.B) {
 	b.ResetTimer()
 
 	for range b.N {
-		_, _ = rule.Evaluate(svc, fixtures.UserKeyOne, ctx, fixtures.FlagKeyTest, false)
+		_, err := rule.Evaluate(svc, fixtures.UserKeyOne, ctx, fixtures.FlagKeyTest, false)
+		require.NoError(b, err)
 	}
 }
 
@@ -267,7 +274,8 @@ func BenchmarkRuleEvaluate_NikunjySimpleParallel(b *testing.B) {
 	b.ResetTimer()
 	b.RunParallel(func(pb *testing.PB) {
 		for pb.Next() {
-			_, _ = rule.Evaluate(svc, fixtures.UserKeyOne, ctx, fixtures.FlagKeyTest, false)
+			_, err := rule.Evaluate(svc, fixtures.UserKeyOne, ctx, fixtures.FlagKeyTest, false)
+			assert.NoError(b, err)
 		}
 	})
 }
@@ -300,7 +308,8 @@ func BenchmarkRuleEvaluate_Percentage(b *testing.B) {
 			b.ReportAllocs()
 
 			for b.Loop() {
-				_, _ = rule.Evaluate(svc, member, ctx, fixtures.FlagKeyMy, true)
+				_, err := rule.Evaluate(svc, member, ctx, fixtures.FlagKeyMy, true)
+				require.NoError(b, err)
 			}
 		})
 	}
@@ -322,7 +331,8 @@ func BenchmarkRuleEvaluate_JSONLogic(b *testing.B) {
 	b.ReportAllocs()
 
 	for b.Loop() {
-		_, _ = rule.Evaluate(svc, fixtures.UserKeyOne, ctx, fixtures.FlagKeyMy, false)
+		_, err := rule.Evaluate(svc, fixtures.UserKeyOne, ctx, fixtures.FlagKeyMy, false)
+		require.NoError(b, err)
 	}
 }
 
@@ -891,7 +901,8 @@ func BenchmarkRuleEvaluate_NotValidated(b *testing.B) {
 	b.ResetTimer()
 
 	for range b.N {
-		_, _ = r.Evaluate(svc, fixtures.UserKeyOne, ctx, fixtures.FlagKeyBare, false)
+		_, err := r.Evaluate(svc, fixtures.UserKeyOne, ctx, fixtures.FlagKeyBare, false)
+		require.NoError(b, err)
 	}
 }
 

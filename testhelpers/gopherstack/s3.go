@@ -48,7 +48,7 @@ func (s *Server) GetObject(tb testing.TB, bucket, key string) []byte {
 	})
 	require.NoError(tb, err)
 
-	defer func() { _ = out.Body.Close() }()
+	defer func() { require.NoError(tb, out.Body.Close()) }()
 
 	b, err := boundedio.Read(out.Body, maxObjectBytes)
 	require.NoError(tb, err)

@@ -186,5 +186,11 @@ func (s *Server) serve(w http.ResponseWriter, r *http.Request, found file) {
 
 	s.bodies.Add(1)
 	w.Header().Set("Content-Length", strconv.Itoa(len(found.data)))
-	_, _ = w.Write(found.data)
+
+	_, err := w.Write(found.data)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+
+		return
+	}
 }

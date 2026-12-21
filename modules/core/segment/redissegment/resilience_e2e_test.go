@@ -175,7 +175,7 @@ func TestE2EConformance(t *testing.T) {
 
 				closeCase := func() {
 					caseSrv.fault.Release()
-					_ = caseSrv.client.Close()
+					assert.NoError(t, caseSrv.client.Close())
 				}
 
 				return segmenttest.Fixture{
@@ -309,7 +309,7 @@ func newOutageProxy(t *testing.T, upstream string) *outageProxy {
 	proxy.wg.Go(proxy.accept)
 
 	t.Cleanup(func() {
-		_ = listener.Close()
+		require.NoError(t, listener.Close())
 
 		proxy.dropAll()
 		proxy.wg.Wait()
@@ -593,7 +593,7 @@ func BenchmarkE2EContains(b *testing.B) {
 			b.ReportAllocs()
 
 			for b.Loop() {
-				_ = prov.Contains(ctx, lookups)
+				require.NoError(b, prov.Contains(ctx, lookups))
 			}
 		})
 	}

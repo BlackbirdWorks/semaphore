@@ -187,7 +187,7 @@ func TestWithContext(t *testing.T) {
 
 		pipeReader, pipeWriter := io.Pipe()
 
-		t.Cleanup(func() { _ = pipeWriter.Close() })
+		t.Cleanup(func() { require.NoError(t, pipeWriter.Close()) })
 
 		ctx, cancel := context.WithCancel(t.Context())
 		result := make(chan error, 1)

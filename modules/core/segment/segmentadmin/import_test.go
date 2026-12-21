@@ -277,10 +277,30 @@ func importCases1() []importCase {
 			wantDuplicates: 1, wantBumps: 1,
 		},
 		{
-			name: "a lost reply of a batch is sent again and the swap still happens", input: inputABC,
-			opts: segmentadmin.ImportOptions{BatchSize: 1, AfterLock: nil, Token: "", Fingerprint: "", TempTTL: 0, LockTTL: 0, AllowEmpty: false, Held: false, DryRun: false}, lose: opSADD, loseNth: 2, preload: []string{"x"},
-			wantLive: []string{"a", "b", "c"}, wantKeys: []string{liveKey, versionKey}, wantRead: 3, wantAdded: 2,
-			wantDuplicates: 1, wantSwapped: true, wantBumps: 1, wantDupUnknown: true,
+			name:  "a lost reply of a batch is sent again and the swap still happens",
+			input: inputABC,
+			opts: segmentadmin.ImportOptions{
+				BatchSize:   1,
+				AfterLock:   nil,
+				Token:       "",
+				Fingerprint: "",
+				TempTTL:     0,
+				LockTTL:     0,
+				AllowEmpty:  false,
+				Held:        false,
+				DryRun:      false,
+			},
+			lose:           opSADD,
+			loseNth:        2,
+			preload:        []string{"x"},
+			wantLive:       []string{"a", "b", "c"},
+			wantKeys:       []string{liveKey, versionKey},
+			wantRead:       3,
+			wantAdded:      2,
+			wantDuplicates: 1,
+			wantSwapped:    true,
+			wantBumps:      1,
+			wantDupUnknown: true,
 		},
 		{
 			name:  "a lost reply of the swap is answered already swapped, and the version is bumped once",
@@ -294,14 +314,30 @@ func importCases1() []importCase {
 			wantKeys: []string{liveKey, oldKey}, wantRead: 1, wantAdded: 1,
 		},
 		{
-			name: "a temporary key that lost members is never swapped in", generate: 3, preload: []string{"x"},
-			opts: segmentadmin.ImportOptions{BatchSize: 1, AfterLock: nil, Token: "", Fingerprint: "", TempTTL: 0, LockTTL: 0, AllowEmpty: false, Held: false, DryRun: false}, wantErrs: []error{segmentadmin.ErrIncomplete},
+			name:     "a temporary key that lost members is never swapped in",
+			generate: 3,
+			preload:  []string{"x"},
+			opts: segmentadmin.ImportOptions{
+				BatchSize:   1,
+				AfterLock:   nil,
+				Token:       "",
+				Fingerprint: "",
+				TempTTL:     0,
+				LockTTL:     0,
+				AllowEmpty:  false,
+				Held:        false,
+				DryRun:      false,
+			},
+			wantErrs: []error{segmentadmin.ErrIncomplete},
 			hook: func(store *admintest.Fake, line int) {
 				if line == 4 {
 					_, _ = store.Unseed(context.Background(), tmpKey, []string{"id-1"})
 				}
 			},
-			wantLive: []string{"x"}, wantKeys: live, wantRead: 3, wantAdded: 3,
+			wantLive:  []string{"x"},
+			wantKeys:  live,
+			wantRead:  3,
+			wantAdded: 3,
 		},
 		{
 			name: "replaces the old set", input: "a\nb\na\n", preload: []string{"old1", "old2"},
@@ -335,9 +371,25 @@ func importCases2() []importCase {
 			wantRejected: segmentadmin.Rejections{Empty: 1, TooLong: 1, Invalid: 2},
 		},
 		{
-			name: "batches", input: "1\n2\n3\n4\n5\n", opts: segmentadmin.ImportOptions{BatchSize: 2, AfterLock: nil, Token: "", Fingerprint: "", TempTTL: 0, LockTTL: 0, AllowEmpty: false, Held: false, DryRun: false},
-			wantLive: []string{"1", "2", "3", "4", "5"}, wantKeys: []string{liveKey, versionKey}, wantRead: 5,
-			wantAdded: 5, wantSwapped: true, wantSADDCalls: 3,
+			name:  "batches",
+			input: "1\n2\n3\n4\n5\n",
+			opts: segmentadmin.ImportOptions{
+				BatchSize:   2,
+				AfterLock:   nil,
+				Token:       "",
+				Fingerprint: "",
+				TempTTL:     0,
+				LockTTL:     0,
+				AllowEmpty:  false,
+				Held:        false,
+				DryRun:      false,
+			},
+			wantLive:      []string{"1", "2", "3", "4", "5"},
+			wantKeys:      []string{liveKey, versionKey},
+			wantRead:      5,
+			wantAdded:     5,
+			wantSwapped:   true,
+			wantSADDCalls: 3,
 		},
 		{
 			name: "no version key", input: "a\n", noVersionKey: true, wantLive: []string{"a"},
@@ -349,16 +401,57 @@ func importCases2() []importCase {
 			wantRejected: segmentadmin.Rejections{Empty: 2},
 		},
 		{
-			name: "an empty input is allowed on request", input: "", preload: []string{"x"},
-			opts: segmentadmin.ImportOptions{AllowEmpty: true, AfterLock: nil, Token: "", Fingerprint: "", BatchSize: 0, TempTTL: 0, LockTTL: 0, Held: false, DryRun: false}, wantKeys: []string{versionKey}, wantSwapped: true,
+			name:    "an empty input is allowed on request",
+			input:   "",
+			preload: []string{"x"},
+			opts: segmentadmin.ImportOptions{
+				AllowEmpty:  true,
+				AfterLock:   nil,
+				Token:       "",
+				Fingerprint: "",
+				BatchSize:   0,
+				TempTTL:     0,
+				LockTTL:     0,
+				Held:        false,
+				DryRun:      false,
+			},
+			wantKeys:    []string{versionKey},
+			wantSwapped: true,
 		},
 		{
-			name: "a dry run writes nothing", input: "a\n\nb\n", preload: []string{"x"},
-			opts: segmentadmin.ImportOptions{DryRun: true, AfterLock: nil, Token: "", Fingerprint: "", BatchSize: 0, TempTTL: 0, LockTTL: 0, AllowEmpty: false, Held: false}, wantLive: []string{"x"}, wantKeys: live, wantRead: 3,
+			name:    "a dry run writes nothing",
+			input:   "a\n\nb\n",
+			preload: []string{"x"},
+			opts: segmentadmin.ImportOptions{
+				DryRun:      true,
+				AfterLock:   nil,
+				Token:       "",
+				Fingerprint: "",
+				BatchSize:   0,
+				TempTTL:     0,
+				LockTTL:     0,
+				AllowEmpty:  false,
+				Held:        false,
+			},
+			wantLive:     []string{"x"},
+			wantKeys:     live,
+			wantRead:     3,
 			wantRejected: segmentadmin.Rejections{Empty: 1},
 		},
 		{
-			name: "a dry run refuses an empty input", input: "", opts: segmentadmin.ImportOptions{DryRun: true, AfterLock: nil, Token: "", Fingerprint: "", BatchSize: 0, TempTTL: 0, LockTTL: 0, AllowEmpty: false, Held: false},
+			name:  "a dry run refuses an empty input",
+			input: "",
+			opts: segmentadmin.ImportOptions{
+				DryRun:      true,
+				AfterLock:   nil,
+				Token:       "",
+				Fingerprint: "",
+				BatchSize:   0,
+				TempTTL:     0,
+				LockTTL:     0,
+				AllowEmpty:  false,
+				Held:        false,
+			},
 			wantErrs: []error{segmentadmin.ErrEmptyInput},
 		},
 		{
@@ -371,10 +464,28 @@ func importCases2() []importCase {
 			wantRead: 1, wantDupUnknown: true,
 		},
 		{
-			name: "a failed second batch removes the temporary key", input: "a\nb\nc\nd\n", preload: []string{"x"},
-			opts: segmentadmin.ImportOptions{BatchSize: 2, AfterLock: nil, Token: "", Fingerprint: "", TempTTL: 0, LockTTL: 0, AllowEmpty: false, Held: false, DryRun: false}, failOp: opSADD, failFrom: 2,
-			wantErrs: []error{admintest.ErrInjected}, wantLive: []string{"x"}, wantKeys: live, wantRead: 4,
-			wantAdded: 2, wantDupUnknown: true,
+			name:    "a failed second batch removes the temporary key",
+			input:   "a\nb\nc\nd\n",
+			preload: []string{"x"},
+			opts: segmentadmin.ImportOptions{
+				BatchSize:   2,
+				AfterLock:   nil,
+				Token:       "",
+				Fingerprint: "",
+				TempTTL:     0,
+				LockTTL:     0,
+				AllowEmpty:  false,
+				Held:        false,
+				DryRun:      false,
+			},
+			failOp:         opSADD,
+			failFrom:       2,
+			wantErrs:       []error{admintest.ErrInjected},
+			wantLive:       []string{"x"},
+			wantKeys:       live,
+			wantRead:       4,
+			wantAdded:      2,
+			wantDupUnknown: true,
 		},
 	}
 }
@@ -408,9 +519,26 @@ func importCases3() []importCase {
 			wantSwapped: true,
 		},
 		{
-			name: "a cancelled run leaves the live set", preload: []string{"x"}, generate: 5, cancelLine: 3,
-			opts: segmentadmin.ImportOptions{BatchSize: 1, AfterLock: nil, Token: "", Fingerprint: "", TempTTL: 0, LockTTL: 0, AllowEmpty: false, Held: false, DryRun: false}, wantErrs: []error{context.Canceled},
-			wantLive: []string{"x"}, wantKeys: live, wantRead: 3, wantAdded: 2,
+			name:       "a cancelled run leaves the live set",
+			preload:    []string{"x"},
+			generate:   5,
+			cancelLine: 3,
+			opts: segmentadmin.ImportOptions{
+				BatchSize:   1,
+				AfterLock:   nil,
+				Token:       "",
+				Fingerprint: "",
+				TempTTL:     0,
+				LockTTL:     0,
+				AllowEmpty:  false,
+				Held:        false,
+				DryRun:      false,
+			},
+			wantErrs:  []error{context.Canceled},
+			wantLive:  []string{"x"},
+			wantKeys:  live,
+			wantRead:  3,
+			wantAdded: 2,
 		},
 		{
 			name: "the temporary key of a dead run is removed by its recorded name", input: "a\n", leftover: true,
@@ -430,7 +558,17 @@ func importCases3() []importCase {
 			name:     "a temporary key that expires between batches is never swapped in",
 			generate: 4,
 			preload:  []string{"x"},
-			opts:     segmentadmin.ImportOptions{BatchSize: 1, AfterLock: nil, Token: "", Fingerprint: "", TempTTL: 0, LockTTL: 0, AllowEmpty: false, Held: false, DryRun: false},
+			opts: segmentadmin.ImportOptions{
+				BatchSize:   1,
+				AfterLock:   nil,
+				Token:       "",
+				Fingerprint: "",
+				TempTTL:     0,
+				LockTTL:     0,
+				AllowEmpty:  false,
+				Held:        false,
+				DryRun:      false,
+			},
 			wantErrs: []error{segmentadmin.ErrTempGone},
 			hook: func(store *admintest.Fake, line int) {
 				if line == 3 {
@@ -469,8 +607,22 @@ func importCases3() []importCase {
 			wantAdded: 2,
 		},
 		{
-			name: "a run whose lock was taken over does not swap and leaves the other run's keys", generate: 3,
-			preload: []string{"x"}, opts: segmentadmin.ImportOptions{BatchSize: 1, AfterLock: nil, Token: "", Fingerprint: "", TempTTL: 0, LockTTL: 0, AllowEmpty: false, Held: false, DryRun: false},
+			name:     "a run whose lock was taken over does not swap and leaves the other run's keys",
+			generate: 3,
+			preload: []string{
+				"x",
+			},
+			opts: segmentadmin.ImportOptions{
+				BatchSize:   1,
+				AfterLock:   nil,
+				Token:       "",
+				Fingerprint: "",
+				TempTTL:     0,
+				LockTTL:     0,
+				AllowEmpty:  false,
+				Held:        false,
+				DryRun:      false,
+			},
 			wantErrs: []error{segmentadmin.ErrLockLost},
 			hook: func(store *admintest.Fake, line int) {
 				if line == 2 {
@@ -478,17 +630,36 @@ func importCases3() []importCase {
 					_, _ = store.Seed(context.Background(), otherTmp, []string{memberTheirs}, 0)
 				}
 			},
-			wantLive: []string{"x"}, wantKeys: []string{liveKey, lockKey, lastKey, otherTmp}, wantRead: 2, wantAdded: 1,
+			wantLive:  []string{"x"},
+			wantKeys:  []string{liveKey, lockKey, lastKey, otherTmp},
+			wantRead:  2,
+			wantAdded: 1,
 		},
 		{
-			name: "a lock taken over just before the swap is not swapped over", generate: 2, preload: []string{"x"},
-			opts: segmentadmin.ImportOptions{BatchSize: 1, AfterLock: nil, Token: "", Fingerprint: "", TempTTL: 0, LockTTL: 0, AllowEmpty: false, Held: false, DryRun: false}, wantErrs: []error{segmentadmin.ErrLockLost},
+			name:     "a lock taken over just before the swap is not swapped over",
+			generate: 2,
+			preload:  []string{"x"},
+			opts: segmentadmin.ImportOptions{
+				BatchSize:   1,
+				AfterLock:   nil,
+				Token:       "",
+				Fingerprint: "",
+				TempTTL:     0,
+				LockTTL:     0,
+				AllowEmpty:  false,
+				Held:        false,
+				DryRun:      false,
+			},
+			wantErrs: []error{segmentadmin.ErrLockLost},
 			hook: func(store *admintest.Fake, line int) {
 				if line == 3 {
 					store.Put(lockKey, otherToken)
 				}
 			},
-			wantLive: []string{"x"}, wantKeys: []string{liveKey, lockKey, lastKey}, wantRead: 2, wantAdded: 2,
+			wantLive:  []string{"x"},
+			wantKeys:  []string{liveKey, lockKey, lastKey},
+			wantRead:  2,
+			wantAdded: 2,
 		},
 	}
 }
@@ -585,12 +756,90 @@ func TestImport_badOptions(t *testing.T) {
 		name string
 		opts segmentadmin.ImportOptions
 	}{
-		{name: "batch too big", opts: segmentadmin.ImportOptions{BatchSize: segmentadmin.MaxBatchSize + 1, AfterLock: nil, Token: "", Fingerprint: "", TempTTL: 0, LockTTL: 0, AllowEmpty: false, Held: false, DryRun: false}},
-		{name: "negative batch", opts: segmentadmin.ImportOptions{BatchSize: -1, AfterLock: nil, Token: "", Fingerprint: "", TempTTL: 0, LockTTL: 0, AllowEmpty: false, Held: false, DryRun: false}},
-		{name: "negative ttl", opts: segmentadmin.ImportOptions{TempTTL: -1, AfterLock: nil, Token: "", Fingerprint: "", BatchSize: 0, LockTTL: 0, AllowEmpty: false, Held: false, DryRun: false}},
-		{name: "ttl under a second", opts: segmentadmin.ImportOptions{TempTTL: 500 * time.Millisecond, AfterLock: nil, Token: "", Fingerprint: "", BatchSize: 0, LockTTL: 0, AllowEmpty: false, Held: false, DryRun: false}},
-		{name: "negative lock ttl", opts: segmentadmin.ImportOptions{LockTTL: -1, AfterLock: nil, Token: "", Fingerprint: "", BatchSize: 0, TempTTL: 0, AllowEmpty: false, Held: false, DryRun: false}},
-		{name: "lock ttl under a second", opts: segmentadmin.ImportOptions{LockTTL: 500 * time.Millisecond, AfterLock: nil, Token: "", Fingerprint: "", BatchSize: 0, TempTTL: 0, AllowEmpty: false, Held: false, DryRun: false}},
+		{
+			name: "batch too big",
+			opts: segmentadmin.ImportOptions{
+				BatchSize:   segmentadmin.MaxBatchSize + 1,
+				AfterLock:   nil,
+				Token:       "",
+				Fingerprint: "",
+				TempTTL:     0,
+				LockTTL:     0,
+				AllowEmpty:  false,
+				Held:        false,
+				DryRun:      false,
+			},
+		},
+		{
+			name: "negative batch",
+			opts: segmentadmin.ImportOptions{
+				BatchSize:   -1,
+				AfterLock:   nil,
+				Token:       "",
+				Fingerprint: "",
+				TempTTL:     0,
+				LockTTL:     0,
+				AllowEmpty:  false,
+				Held:        false,
+				DryRun:      false,
+			},
+		},
+		{
+			name: "negative ttl",
+			opts: segmentadmin.ImportOptions{
+				TempTTL:     -1,
+				AfterLock:   nil,
+				Token:       "",
+				Fingerprint: "",
+				BatchSize:   0,
+				LockTTL:     0,
+				AllowEmpty:  false,
+				Held:        false,
+				DryRun:      false,
+			},
+		},
+		{
+			name: "ttl under a second",
+			opts: segmentadmin.ImportOptions{
+				TempTTL:     500 * time.Millisecond,
+				AfterLock:   nil,
+				Token:       "",
+				Fingerprint: "",
+				BatchSize:   0,
+				LockTTL:     0,
+				AllowEmpty:  false,
+				Held:        false,
+				DryRun:      false,
+			},
+		},
+		{
+			name: "negative lock ttl",
+			opts: segmentadmin.ImportOptions{
+				LockTTL:     -1,
+				AfterLock:   nil,
+				Token:       "",
+				Fingerprint: "",
+				BatchSize:   0,
+				TempTTL:     0,
+				AllowEmpty:  false,
+				Held:        false,
+				DryRun:      false,
+			},
+		},
+		{
+			name: "lock ttl under a second",
+			opts: segmentadmin.ImportOptions{
+				LockTTL:     500 * time.Millisecond,
+				AfterLock:   nil,
+				Token:       "",
+				Fingerprint: "",
+				BatchSize:   0,
+				TempTTL:     0,
+				AllowEmpty:  false,
+				Held:        false,
+				DryRun:      false,
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -613,7 +862,22 @@ func TestImport_noSlotTag(t *testing.T) {
 	require.NoError(t, err)
 
 	_, err = segmentadmin.Import(
-		t.Context(), admintest.New(), &segmentadmin.Target{Key: "{}x"}, reader, &segmentadmin.ImportOptions{AfterLock: nil, Token: "", Fingerprint: "", BatchSize: 0, TempTTL: 0, LockTTL: 0, AllowEmpty: false, Held: false, DryRun: false})
+		t.Context(),
+		admintest.New(),
+		&segmentadmin.Target{Key: "{}x"},
+		reader,
+		&segmentadmin.ImportOptions{
+			AfterLock:   nil,
+			Token:       "",
+			Fingerprint: "",
+			BatchSize:   0,
+			TempTTL:     0,
+			LockTTL:     0,
+			AllowEmpty:  false,
+			Held:        false,
+			DryRun:      false,
+		},
+	)
 	require.ErrorIs(t, err, segmentadmin.ErrNoSlotTag)
 }
 
@@ -629,7 +893,17 @@ func TestImport_oldSetExpires(t *testing.T) {
 
 	store.Fail(opUnlink, 1) // the removal of the old set fails: it stays, with the ttl that bounds its life
 
-	opts := segmentadmin.ImportOptions{TempTTL: 90 * time.Second, Token: runToken, AfterLock: nil, Fingerprint: "", BatchSize: 0, LockTTL: 0, AllowEmpty: false, Held: false, DryRun: false}
+	opts := segmentadmin.ImportOptions{
+		TempTTL:     90 * time.Second,
+		Token:       runToken,
+		AfterLock:   nil,
+		Fingerprint: "",
+		BatchSize:   0,
+		LockTTL:     0,
+		AllowEmpty:  false,
+		Held:        false,
+		DryRun:      false,
+	}
 	_, err = segmentadmin.Import(t.Context(), store, vipTarget(), reader, &opts)
 	require.ErrorIs(t, err, segmentadmin.ErrSwapped)
 
@@ -662,14 +936,25 @@ func TestImport_concurrent(t *testing.T) {
 	done := make(chan outcome, 1)
 
 	go func() {
-		reader, _ := segmentadmin.NewReader(first, segmentadmin.ReaderOptions{})
+		reader, err2 := segmentadmin.NewReader(first, segmentadmin.ReaderOptions{})
+		assert.NoError(t, err2)
 
 		_, err := segmentadmin.Import(
 			t.Context(),
 			store,
 			vipTarget(),
 			reader,
-			&segmentadmin.ImportOptions{Token: "first", AfterLock: nil, Fingerprint: "", BatchSize: 0, TempTTL: 0, LockTTL: 0, AllowEmpty: false, Held: false, DryRun: false},
+			&segmentadmin.ImportOptions{
+				Token:       "first",
+				AfterLock:   nil,
+				Fingerprint: "",
+				BatchSize:   0,
+				TempTTL:     0,
+				LockTTL:     0,
+				AllowEmpty:  false,
+				Held:        false,
+				DryRun:      false,
+			},
 		)
 		done <- outcome{err: err}
 	}()
@@ -688,7 +973,23 @@ func TestImport_concurrent(t *testing.T) {
 	reader, err := segmentadmin.NewReader(strings.NewReader("loser-1\n"), segmentadmin.ReaderOptions{})
 	require.NoError(t, err)
 
-	_, err = segmentadmin.Import(t.Context(), store, vipTarget(), reader, &segmentadmin.ImportOptions{Token: "second", AfterLock: nil, Fingerprint: "", BatchSize: 0, TempTTL: 0, LockTTL: 0, AllowEmpty: false, Held: false, DryRun: false})
+	_, err = segmentadmin.Import(
+		t.Context(),
+		store,
+		vipTarget(),
+		reader,
+		&segmentadmin.ImportOptions{
+			Token:       "second",
+			AfterLock:   nil,
+			Fingerprint: "",
+			BatchSize:   0,
+			TempTTL:     0,
+			LockTTL:     0,
+			AllowEmpty:  false,
+			Held:        false,
+			DryRun:      false,
+		},
+	)
 	require.ErrorIs(t, err, segmentadmin.ErrImportRunning)
 
 	releaseFirst()
@@ -702,7 +1003,7 @@ func TestImport_blockedInput(t *testing.T) {
 
 	pipeReader, pipeWriter := io.Pipe()
 
-	t.Cleanup(func() { _ = pipeWriter.Close() })
+	t.Cleanup(func() { require.NoError(t, pipeWriter.Close()) })
 
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()
@@ -722,7 +1023,17 @@ func TestImport_blockedInput(t *testing.T) {
 			store,
 			vipTarget(),
 			reader,
-			&segmentadmin.ImportOptions{Token: runToken, AfterLock: nil, Fingerprint: "", BatchSize: 0, TempTTL: 0, LockTTL: 0, AllowEmpty: false, Held: false, DryRun: false},
+			&segmentadmin.ImportOptions{
+				Token:       runToken,
+				AfterLock:   nil,
+				Fingerprint: "",
+				BatchSize:   0,
+				TempTTL:     0,
+				LockTTL:     0,
+				AllowEmpty:  false,
+				Held:        false,
+				DryRun:      false,
+			},
 		)
 		result <- importErr
 	}()
@@ -808,7 +1119,17 @@ func TestImport_lostReply(t *testing.T) {
 			reader, err := segmentadmin.NewReader(strings.NewReader("a\nb\n"), segmentadmin.ReaderOptions{})
 			require.NoError(t, err)
 
-			opts := segmentadmin.ImportOptions{Token: runToken, AfterLock: nil, Fingerprint: "", BatchSize: 0, TempTTL: 0, LockTTL: 0, AllowEmpty: false, Held: false, DryRun: false}
+			opts := segmentadmin.ImportOptions{
+				Token:       runToken,
+				AfterLock:   nil,
+				Fingerprint: "",
+				BatchSize:   0,
+				TempTTL:     0,
+				LockTTL:     0,
+				AllowEmpty:  false,
+				Held:        false,
+				DryRun:      false,
+			}
 			_, err = segmentadmin.Import(segmentstest.WithInstantWaits(t.Context()), store, vipTarget(), reader, &opts)
 			require.NoError(t, err)
 
@@ -848,7 +1169,20 @@ func TestImport_afterLock(t *testing.T) {
 			name: "an error of the step ends the run before any write", stepErr: errAfterLock, wantErr: errAfterLock,
 			wantRuns: 1, wantHeldInIt: []bool{true},
 		},
-		{name: "a dry run runs no step", opts: segmentadmin.ImportOptions{DryRun: true, AfterLock: nil, Token: "", Fingerprint: "", BatchSize: 0, TempTTL: 0, LockTTL: 0, AllowEmpty: false, Held: false}},
+		{
+			name: "a dry run runs no step",
+			opts: segmentadmin.ImportOptions{
+				DryRun:      true,
+				AfterLock:   nil,
+				Token:       "",
+				Fingerprint: "",
+				BatchSize:   0,
+				TempTTL:     0,
+				LockTTL:     0,
+				AllowEmpty:  false,
+				Held:        false,
+			},
+		},
 		{
 			name: "another run holds the lock", lockedBy: otherToken, wantErr: segmentadmin.ErrImportRunning,
 		},
@@ -872,7 +1206,9 @@ func TestImport_afterLock(t *testing.T) {
 			tt.opts.AfterLock = func(ctx context.Context, _ string) error {
 				runs++
 
-				holder, found, _ := store.Value(context.WithoutCancel(ctx), lockKey)
+				holder, found, err := store.Value(context.WithoutCancel(ctx), lockKey)
+				require.NoError(t, err)
+
 				held = append(held, found && holder == runToken)
 
 				return tt.stepErr

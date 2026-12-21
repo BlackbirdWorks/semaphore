@@ -13,6 +13,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 const (
@@ -198,7 +199,7 @@ func TestProvider_Shutdown_AfterAbandonedLookups(t *testing.T) {
 			var wg sync.WaitGroup
 
 			for range abandoned {
-				wg.Go(func() { _ = prov.Contains(ctx, []segment.Lookup{lk(segBeta, idAlice)}) })
+				wg.Go(func() { testhelpers.LogError(t, prov.Contains(ctx, []segment.Lookup{lk(segBeta, idAlice)})) })
 			}
 
 			select {

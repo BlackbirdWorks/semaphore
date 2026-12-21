@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -44,7 +45,9 @@ func StartDenyProxy(tb testing.TB, target, code string) *DenyProxy {
 
 			w.Header().Set("Content-Type", "application/xml")
 			w.WriteHeader(http.StatusForbidden)
-			_, _ = w.Write([]byte("<Error><Code>" + code + "</Code><Message>refused</Message></Error>"))
+
+			_, err2 := w.Write([]byte("<Error><Code>" + code + "</Code><Message>refused</Message></Error>"))
+			assert.NoError(tb, err2)
 
 			return
 		}

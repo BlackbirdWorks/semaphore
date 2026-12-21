@@ -9,6 +9,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -28,12 +29,12 @@ func Address(t *testing.T) string {
 				return
 			}
 
-			_ = conn.Close()
+			assert.NoError(t, conn.Close())
 		}
 	})
 
 	t.Cleanup(func() {
-		_ = lis.Close()
+		require.NoError(t, lis.Close())
 
 		wg.Wait()
 	})

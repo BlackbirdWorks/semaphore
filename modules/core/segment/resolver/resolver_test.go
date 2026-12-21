@@ -630,7 +630,7 @@ func TestShutdownWaitsForTheCallsInFlightUntilItsContextEnds(t *testing.T) {
 
 	var wg sync.WaitGroup
 
-	wg.Go(func() { _ = res.Contains(context.Background(), []segment.Lookup{lk(segBeta, idAlice)}) })
+	wg.Go(func() { assert.NoError(t, res.Contains(context.Background(), []segment.Lookup{lk(segBeta, idAlice)})) })
 
 	<-store.entered
 
@@ -818,7 +818,7 @@ func TestResolverConforms(t *testing.T) {
 					Close: func() {
 						store.Release()
 
-						_ = res.Shutdown(context.Background())
+						assert.NoError(t, res.Shutdown(context.Background()))
 					},
 				}, nil
 			}, nil)

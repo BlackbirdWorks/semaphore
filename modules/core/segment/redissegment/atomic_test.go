@@ -70,7 +70,7 @@ func newRespServer(t *testing.T) *respServer {
 	srv.wg.Go(srv.accept)
 
 	t.Cleanup(func() {
-		_ = lis.Close()
+		require.NoError(t, lis.Close())
 
 		srv.wg.Wait()
 	})
@@ -230,7 +230,7 @@ func dialRespServer(t *testing.T, srv *respServer, opts *redissegment.Options) *
 	}, opts)
 	require.NoError(t, err)
 
-	t.Cleanup(func() { _ = prov.Close() })
+	t.Cleanup(func() { require.NoError(t, prov.Close()) })
 
 	return prov
 }
@@ -434,8 +434,20 @@ func TestProviderAtomicExistence(t *testing.T) {
 		wantAtomic bool
 	}{
 		{
-			name:       "missingKey unknown, default",
-			opts:       redissegment.Options{Deployment: redissegment.DeploymentStandalone, MissingKey: unknown, Primaries: nil, Sockets: nil, Segments: nil, Observer: nil, Atomic: nil, KeyPrefix: "", MaxIDBytes: 0, Timeout: 0, Script: false},
+			name: "missingKey unknown, default",
+			opts: redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
+				MissingKey: unknown,
+				Primaries:  nil,
+				Sockets:    nil,
+				Segments:   nil,
+				Observer:   nil,
+				Atomic:     nil,
+				KeyPrefix:  "",
+				MaxIDBytes: 0,
+				Timeout:    0,
+				Script:     false,
+			},
 			wantAtomic: true,
 		},
 		{
@@ -519,7 +531,19 @@ func TestProviderAtomicExistence(t *testing.T) {
 		},
 		{
 			name: "missingKey unset is notMember",
-			opts: redissegment.Options{Deployment: redissegment.DeploymentStandalone, Primaries: nil, Sockets: nil, Segments: nil, Observer: nil, Atomic: nil, KeyPrefix: "", MissingKey: "", MaxIDBytes: 0, Timeout: 0, Script: false},
+			opts: redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
+				Primaries:  nil,
+				Sockets:    nil,
+				Segments:   nil,
+				Observer:   nil,
+				Atomic:     nil,
+				KeyPrefix:  "",
+				MissingKey: "",
+				MaxIDBytes: 0,
+				Timeout:    0,
+				Script:     false,
+			},
 		},
 		{
 			name: "script with missingKey notMember sends no existence check",
@@ -1086,7 +1110,22 @@ func TestInitProbesTheTransaction(t *testing.T) {
 func TestProvider_CapabilitiesStateTheLifecycle(t *testing.T) {
 	t.Parallel()
 
-	prov, err := redissegment.New(atomicData(), &redissegment.Options{Deployment: redissegment.DeploymentStandalone, Primaries: nil, Sockets: nil, Segments: nil, Observer: nil, Atomic: nil, KeyPrefix: "", MissingKey: "", MaxIDBytes: 0, Timeout: 0, Script: false})
+	prov, err := redissegment.New(
+		atomicData(),
+		&redissegment.Options{
+			Deployment: redissegment.DeploymentStandalone,
+			Primaries:  nil,
+			Sockets:    nil,
+			Segments:   nil,
+			Observer:   nil,
+			Atomic:     nil,
+			KeyPrefix:  "",
+			MissingKey: "",
+			MaxIDBytes: 0,
+			Timeout:    0,
+			Script:     false,
+		},
+	)
 	require.NoError(t, err)
 
 	caps := prov.Capabilities()

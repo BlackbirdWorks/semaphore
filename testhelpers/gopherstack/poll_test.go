@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/gopherstack"
 )
 
@@ -68,7 +69,7 @@ func TestPollReportsWhatItSawAndGivesEveryCallItsOwnBound(t *testing.T) {
 		{
 			name: "every call fails with the same error",
 			step: func(_ *testing.T, _ int, c *gopherstack.Calls) bool {
-				_ = c.Do(opRecv, fail(errBoom))
+				testhelpers.LogError(t, c.Do(opRecv, fail(errBoom)))
 
 				return false
 			},
@@ -86,11 +87,11 @@ func TestPollReportsWhatItSawAndGivesEveryCallItsOwnBound(t *testing.T) {
 		{
 			name: "every call hangs until its context ends",
 			step: func(_ *testing.T, _ int, c *gopherstack.Calls) bool {
-				_ = c.Do(opRecv, func(ctx context.Context) error {
+				testhelpers.LogError(t, c.Do(opRecv, func(ctx context.Context) error {
 					<-ctx.Done()
 
 					return ctx.Err()
-				})
+				}))
 
 				return false
 			},
@@ -126,7 +127,7 @@ func TestPollReportsWhatItSawAndGivesEveryCallItsOwnBound(t *testing.T) {
 			// the call would take an hour: it is cut at its bound (300 ms) and the polling ends at the overall deadline.
 			name: "a call is cut at the overall deadline, not at its own bound",
 			step: func(_ *testing.T, _ int, c *gopherstack.Calls) bool {
-				_ = c.Do(opRecv, work(time.Hour))
+				testhelpers.LogError(t, c.Do(opRecv, work(time.Hour)))
 
 				return false
 			},
@@ -136,9 +137,11 @@ func TestPollReportsWhatItSawAndGivesEveryCallItsOwnBound(t *testing.T) {
 		{
 			name: "different errors are kept with their operation and count",
 			step: func(_ *testing.T, _ int, c *gopherstack.Calls) bool {
-				_ = c.Do(opRecv, fail(errBoom))
-				_ = c.Do(opDelete, fail(errOther))
-				_ = c.Do(opRecv, fail(errOther))
+				testhelpers.LogError(t, c.Do(opRecv, fail(errBoom)))
+
+				testhelpers.LogError(t, c.Do(opDelete, fail(errOther)))
+
+				testhelpers.LogError(t, c.Do(opRecv, fail(errOther)))
 
 				return false
 			},
@@ -154,7 +157,7 @@ func TestPollReportsWhatItSawAndGivesEveryCallItsOwnBound(t *testing.T) {
 			// 15th poll ends the job, so the counts are exact. 15 distinct errors: 10 listed, 5 only counted.
 			name: "the list of distinct errors is bounded",
 			step: func(_ *testing.T, call int, c *gopherstack.Calls) bool {
-				_ = c.Do(opRecv, fail(fmt.Errorf("%w %d", errOther, call)))
+				testhelpers.LogError(t, c.Do(opRecv, fail(fmt.Errorf("%w %d", errOther, call))))
 
 				return call == 15
 			},
@@ -250,7 +253,7 @@ func TestNoCallOutlivesTheOverallDeadline(t *testing.T) {
 		outerDeadline, _ := outer.Deadline()
 
 		rep := gopherstack.Poll(outer, time.Hour, interval, func(c *gopherstack.Calls) bool {
-			_ = c.Do(opRecv, func(ctx context.Context) error {
+			testhelpers.LogError(t, c.Do(opRecv, func(ctx context.Context) error {
 				deadline, ok := ctx.Deadline()
 				require.True(t, ok)
 				assert.False(t, deadline.After(outerDeadline), "the call is cut at the overall deadline")
@@ -258,7 +261,7 @@ func TestNoCallOutlivesTheOverallDeadline(t *testing.T) {
 				<-ctx.Done()
 
 				return ctx.Err()
-			})
+			}))
 
 			return false
 		})

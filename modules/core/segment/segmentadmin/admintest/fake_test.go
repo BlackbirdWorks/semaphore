@@ -69,9 +69,13 @@ func TestFake_commit(t *testing.T) {
 		{
 			name: "swaps and keeps the old set",
 			prepare: func(ctx context.Context, store *admintest.Fake) {
-				_, _ = store.Seed(ctx, live, []string{"a"}, 0)
-				_, _ = store.Lock(ctx, lock, token, time.Hour)
-				_, _, _ = store.StageAdd(
+				_, err := store.Seed(ctx, live, []string{"a"}, 0)
+				require.NoError(t, err)
+
+				_, err = store.Lock(ctx, lock, token, time.Hour)
+				require.NoError(t, err)
+
+				_, _, err = store.StageAdd(
 					ctx,
 					&segmentadmin.Stage{
 						Lock:    lock,
@@ -83,31 +87,42 @@ func TestFake_commit(t *testing.T) {
 						First:   true,
 					},
 				)
+				require.NoError(t, err)
 			},
 			commit: commitOf(2), wantLive: []string{"b", "c"}, wantOld: []string{"a"},
 		},
 		{
 			name: "refuses a lock that is not the run's",
 			prepare: func(ctx context.Context, store *admintest.Fake) {
-				_, _ = store.Seed(ctx, live, []string{"a"}, 0)
-				_, _ = store.Lock(ctx, lock, "other", time.Hour)
+				_, err := store.Seed(ctx, live, []string{"a"}, 0)
+				require.NoError(t, err)
+
+				_, err = store.Lock(ctx, lock, "other", time.Hour)
+				require.NoError(t, err)
 			},
 			commit: commitOf(1), wantResult: segmentadmin.LockLost, wantLive: []string{"a"},
 		},
 		{
 			name: "refuses a missing temporary key",
 			prepare: func(ctx context.Context, store *admintest.Fake) {
-				_, _ = store.Seed(ctx, live, []string{"a"}, 0)
-				_, _ = store.Lock(ctx, lock, token, time.Hour)
+				_, err := store.Seed(ctx, live, []string{"a"}, 0)
+				require.NoError(t, err)
+
+				_, err = store.Lock(ctx, lock, token, time.Hour)
+				require.NoError(t, err)
 			},
 			commit: commitOf(1), wantResult: segmentadmin.TempGone, wantLive: []string{"a"},
 		},
 		{
 			name: "refuses another cardinality",
 			prepare: func(ctx context.Context, store *admintest.Fake) {
-				_, _ = store.Seed(ctx, live, []string{"a"}, 0)
-				_, _ = store.Lock(ctx, lock, token, time.Hour)
-				_, _, _ = store.StageAdd(
+				_, err := store.Seed(ctx, live, []string{"a"}, 0)
+				require.NoError(t, err)
+
+				_, err = store.Lock(ctx, lock, token, time.Hour)
+				require.NoError(t, err)
+
+				_, _, err = store.StageAdd(
 					ctx,
 					&segmentadmin.Stage{
 						Lock:    lock,
@@ -119,14 +134,18 @@ func TestFake_commit(t *testing.T) {
 						First:   true,
 					},
 				)
+				require.NoError(t, err)
 			},
 			commit: commitOf(2), wantResult: segmentadmin.CountMismatch, wantLive: []string{"a"},
 		},
 		{
 			name: "an empty import removes the live set",
 			prepare: func(ctx context.Context, store *admintest.Fake) {
-				_, _ = store.Seed(ctx, live, []string{"a"}, 0)
-				_, _ = store.Lock(ctx, lock, token, time.Hour)
+				_, err := store.Seed(ctx, live, []string{"a"}, 0)
+				require.NoError(t, err)
+
+				_, err = store.Lock(ctx, lock, token, time.Hour)
+				require.NoError(t, err)
 			},
 			commit: commitEmpty(),
 		},
@@ -182,8 +201,11 @@ func TestFake_lock(t *testing.T) {
 
 	require.NoError(t, store.Unlock(ctx, lock, last, committed, token))
 
-	_, afterLock, _ := store.Value(ctx, lock)
-	_, afterLast, _ := store.Value(ctx, last)
+	_, afterLock, err2 := store.Value(ctx, lock)
+	require.NoError(t, err2)
+
+	_, afterLast, err3 := store.Value(ctx, last)
+	require.NoError(t, err3)
 
 	assert.Equal(t, []any{true, false, token, true, false, false},
 		[]any{first, second, holder, held, afterLock, afterLast})
@@ -195,7 +217,8 @@ func TestFake_stageAdd(t *testing.T) {
 	store := admintest.New()
 	ctx := t.Context()
 
-	_, _ = store.Lock(ctx, lock, token, time.Hour)
+	_, err2 := store.Lock(ctx, lock, token, time.Hour)
+	require.NoError(t, err2)
 
 	added, held, err := store.StageAdd(
 		ctx,

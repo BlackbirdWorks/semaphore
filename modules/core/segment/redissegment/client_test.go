@@ -21,6 +21,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 // ordinaryLatency is the time that each step of the link of the test takes (the dial, each reply, each write): a TLS
@@ -188,7 +189,7 @@ func loopback(t *testing.T, request, reply string, closeAfter, warm bool) (strin
 	lis, err := (&net.ListenConfig{}).Listen(context.Background(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 
-	t.Cleanup(func() { _ = lis.Close() })
+	t.Cleanup(func() { require.NoError(t, lis.Close()) })
 
 	received := make(chan string, 4)
 
@@ -234,7 +235,7 @@ func dialLoopback(t *testing.T, addr string, timeout time.Duration) *redissegmen
 	})
 	require.NoError(t, err)
 
-	t.Cleanup(func() { _ = prov.Close() })
+	t.Cleanup(func() { require.NoError(t, prov.Close()) })
 
 	return prov
 }
@@ -261,7 +262,7 @@ func TestAClientEndsACallAtItsDeadlineOnTheSocket(t *testing.T) {
 		PipelinePoolSize:      1, // pipelines have a pool of their own: one connection, so the warm-up one is reused
 	})
 
-	t.Cleanup(func() { _ = client.Close() })
+	t.Cleanup(func() { require.NoError(t, client.Close()) })
 
 	warm := client.Pipeline()
 	pong := warm.Do(boundedCtx(t), "ping")
@@ -598,7 +599,7 @@ func TestNewSocketTimeoutsOfBothClientKinds(t *testing.T) {
 						Addr: addr, ContextTimeoutEnabled: true, ReadTimeout: tt.read, WriteTimeout: tt.write,
 					})
 
-					t.Cleanup(func() { _ = node.Close() })
+					t.Cleanup(func() { require.NoError(t, node.Close()) })
 
 					client = node
 				} else {
@@ -611,7 +612,7 @@ func TestNewSocketTimeoutsOfBothClientKinds(t *testing.T) {
 						WriteTimeout:          tt.write,
 					})
 
-					t.Cleanup(func() { _ = clust.Close() })
+					t.Cleanup(func() { require.NoError(t, clust.Close()) })
 
 					client, wantErr = clust, tt.wantClustErr
 				}
@@ -704,7 +705,7 @@ func TestAnExtraReplyIsAnErrorNotAPanic(t *testing.T) {
 			}
 
 			conns.Go(func() {
-				defer func() { _ = conn.Close() }() // the client or the stop may have closed it first
+				defer func() { assert.NoError(t, conn.Close()) }() // the client or the stop may have closed it first
 
 				reader := bufio.NewReader(conn)
 
@@ -725,14 +726,15 @@ func TestAnExtraReplyIsAnErrorNotAPanic(t *testing.T) {
 						once.Do(func() { reply += ":1\r\n" }) // a reply that nobody asked for
 					}
 
-					_, _ = conn.Write([]byte(reply))
+					_, err2 := conn.Write([]byte(reply))
+					assert.NoError(t, err2)
 				}
 			})
 		}
 	})
 
 	t.Cleanup(func() {
-		_ = listener.Close()
+		require.NoError(t, listener.Close())
 
 		conns.Wait()
 	})
@@ -752,7 +754,7 @@ func TestAnExtraReplyIsAnErrorNotAPanic(t *testing.T) {
 			Script:     false,
 		})
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = prov.Close() })
+	t.Cleanup(func() { require.NoError(t, prov.Close()) })
 
 	first := []segment.Lookup{{Segment: segBeta, ID: "alice"}}
 	require.NoError(t, prov.Contains(context.Background(), first))
@@ -914,11 +916,11 @@ func startStore(t *testing.T) string {
 	})
 
 	t.Cleanup(func() {
-		_ = lis.Close()
+		require.NoError(t, lis.Close())
 
 		mu.Lock()
 		for _, conn := range conns {
-			_ = conn.Close()
+			testhelpers.LogError(t, conn.Close())
 		}
 		mu.Unlock()
 
@@ -1054,7 +1056,7 @@ func TestNewSocketTimeoutBounds(t *testing.T) {
 						DialTimeout: tt.dial,
 					})
 
-					t.Cleanup(func() { _ = client.Close() })
+					t.Cleanup(func() { require.NoError(t, client.Close()) })
 
 					_, err = redissegment.New(
 						client, &redissegment.Options{
@@ -1076,7 +1078,7 @@ func TestNewSocketTimeoutBounds(t *testing.T) {
 						WriteTimeout: tt.write, DialTimeout: tt.dial,
 					})
 
-					t.Cleanup(func() { _ = client.Close() })
+					t.Cleanup(func() { require.NoError(t, client.Close()) })
 
 					_, err = redissegment.New(
 						client, &redissegment.Options{
@@ -1179,7 +1181,7 @@ func TestUniversal_Describe(t *testing.T) {
 
 			client := redissegment.NewUniversal(&settings)
 
-			t.Cleanup(func() { _ = client.Close() })
+			t.Cleanup(func() { require.NoError(t, client.Close()) })
 
 			var opts redissegment.Options
 
@@ -1250,7 +1252,7 @@ func TestNewUniversal_SameKindAsGoRedis(t *testing.T) {
 			want := redis.NewUniversalClient(&wantOpts)
 			got := redissegment.NewUniversal(&gotOpts)
 
-			t.Cleanup(func() { _ = want.Close(); _ = got.Close() })
+			t.Cleanup(func() { require.NoError(t, want.Close()); _ = got.Close() })
 
 			assert.Equal(t, fmt.Sprintf("%T", want), fmt.Sprintf("%T", got.UniversalClient))
 			// the settings of a cluster client are the ones go-redis builds for it
@@ -1290,7 +1292,7 @@ func TestNewDeploymentAndPrimariesAgree(t *testing.T) {
 			tt.settings.ContextTimeoutEnabled = true
 			client := redissegment.NewUniversal(tt.settings)
 
-			t.Cleanup(func() { _ = client.Close() })
+			t.Cleanup(func() { require.NoError(t, client.Close()) })
 
 			var opts redissegment.Options
 
@@ -1315,12 +1317,70 @@ func TestNewDeploymentMustBeStated(t *testing.T) {
 		opts    redissegment.Options
 		wantErr bool
 	}{
-		{name: "unstated", opts: redissegment.Options{Primaries: nil, Sockets: nil, Segments: nil, Observer: nil, Atomic: nil, KeyPrefix: "", MissingKey: "", MaxIDBytes: 0, Timeout: 0, Script: false, Deployment: 0}, wantErr: true},
-		{name: "standalone", opts: redissegment.Options{Deployment: redissegment.DeploymentStandalone, Primaries: nil, Sockets: nil, Segments: nil, Observer: nil, Atomic: nil, KeyPrefix: "", MissingKey: "", MaxIDBytes: 0, Timeout: 0, Script: false}},
-		{name: "sentinel", opts: redissegment.Options{Deployment: redissegment.DeploymentSentinel, Primaries: nil, Sockets: nil, Segments: nil, Observer: nil, Atomic: nil, KeyPrefix: "", MissingKey: "", MaxIDBytes: 0, Timeout: 0, Script: false}},
+		{
+			name: "unstated",
+			opts: redissegment.Options{
+				Primaries:  nil,
+				Sockets:    nil,
+				Segments:   nil,
+				Observer:   nil,
+				Atomic:     nil,
+				KeyPrefix:  "",
+				MissingKey: "",
+				MaxIDBytes: 0,
+				Timeout:    0,
+				Script:     false,
+				Deployment: 0,
+			},
+			wantErr: true,
+		},
+		{
+			name: "standalone",
+			opts: redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
+				Primaries:  nil,
+				Sockets:    nil,
+				Segments:   nil,
+				Observer:   nil,
+				Atomic:     nil,
+				KeyPrefix:  "",
+				MissingKey: "",
+				MaxIDBytes: 0,
+				Timeout:    0,
+				Script:     false,
+			},
+		},
+		{
+			name: "sentinel",
+			opts: redissegment.Options{
+				Deployment: redissegment.DeploymentSentinel,
+				Primaries:  nil,
+				Sockets:    nil,
+				Segments:   nil,
+				Observer:   nil,
+				Atomic:     nil,
+				KeyPrefix:  "",
+				MissingKey: "",
+				MaxIDBytes: 0,
+				Timeout:    0,
+				Script:     false,
+			},
+		},
 		{
 			name: "cluster",
-			opts: redissegment.Options{Deployment: redissegment.DeploymentCluster, Primaries: stubPrimaries{}, Sockets: nil, Segments: nil, Observer: nil, Atomic: nil, KeyPrefix: "", MissingKey: "", MaxIDBytes: 0, Timeout: 0, Script: false},
+			opts: redissegment.Options{
+				Deployment: redissegment.DeploymentCluster,
+				Primaries:  stubPrimaries{},
+				Sockets:    nil,
+				Segments:   nil,
+				Observer:   nil,
+				Atomic:     nil,
+				KeyPrefix:  "",
+				MissingKey: "",
+				MaxIDBytes: 0,
+				Timeout:    0,
+				Script:     false,
+			},
 		},
 	}
 
@@ -1330,7 +1390,7 @@ func TestNewDeploymentMustBeStated(t *testing.T) {
 
 			client := redis.NewClient(&redis.Options{Addr: addr, ContextTimeoutEnabled: true})
 
-			t.Cleanup(func() { _ = client.Close() })
+			t.Cleanup(func() { require.NoError(t, client.Close()) })
 
 			prov, err := redissegment.New(client, &tt.opts)
 			if tt.wantErr {

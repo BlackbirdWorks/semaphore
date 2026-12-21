@@ -16,6 +16,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 // continuationIndent is the indent of the lines after the first line of a multiline log message.
@@ -45,7 +47,7 @@ func Run(t *testing.T, env ...string) {
 		coverDir, err = childCoverDir(parentDir)
 		require.NoError(t, err)
 
-		t.Cleanup(func() { _ = os.RemoveAll(coverDir) })
+		t.Cleanup(func() { require.NoError(t, os.RemoveAll(coverDir)) })
 	}
 
 	// a run with coverage gives the child a directory of its own for its coverage files, and the parent moves them
@@ -69,7 +71,7 @@ func Run(t *testing.T, env ...string) {
 		require.NoError(t, mergeCoverage(coverDir, parentDir), "the coverage of the child is lost")
 	}
 
-	require.NoError(t, runErr, out.String())
+	testhelpers.LogError(t, runErr, out.String())
 
 	reason, skipped := skipped(out.String(), function)
 	if skipped {

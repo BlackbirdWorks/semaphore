@@ -18,6 +18,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 const (
@@ -270,7 +271,7 @@ func TestProvider_TransactionRecheckAnswers(t *testing.T) {
 
 		clk.at(60 * sec)
 
-		_ = prov.Contains(ctx, []segment.Lookup{lk(segBeta, idAlice)})
+		testhelpers.LogError(t, prov.Contains(ctx, []segment.Lookup{lk(segBeta, idAlice)}))
 		awaitTries(t, prov, 1)
 
 		client.panics = false
@@ -390,7 +391,7 @@ func TestProvider_RecheckIgnoresACallerThatLeft(t *testing.T) {
 
 		clk.at(60 * sec)
 
-		_ = prov.RefreshMeta(gone)
+		require.NoError(t, prov.RefreshMeta(gone))
 
 		srv.refuse("")
 

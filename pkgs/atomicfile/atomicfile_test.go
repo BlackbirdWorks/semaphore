@@ -62,7 +62,8 @@ func TestWrite(t *testing.T) {
 
 		require.NoError(t, atomicfile.Write(path, []byte("new"), 0o600))
 
-		got, _ := os.ReadFile(path)
+		got, err2 := os.ReadFile(path)
+		require.NoError(t, err2)
 		assert.Equal(t, "new", string(got))
 
 		info, err := os.Stat(path)
@@ -105,7 +106,8 @@ func TestWrite(t *testing.T) {
 		require.NoError(t, os.Symlink(target, link))
 		require.NoError(t, atomicfile.Write(link, []byte("new"), 0o600))
 
-		got, _ := os.ReadFile(target)
+		got, err2 := os.ReadFile(target)
+		require.NoError(t, err2)
 		assert.Equal(t, "new", string(got), "the file the link points to is replaced")
 
 		info, err := os.Lstat(link)
@@ -125,11 +127,12 @@ func TestWrite(t *testing.T) {
 		path := filepath.Join(dir, outName)
 		require.NoError(t, os.WriteFile(path, []byte("old"), 0o644))
 		require.NoError(t, os.Chmod(dir, 0o500))
-		t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+		t.Cleanup(func() { require.NoError(t, os.Chmod(dir, 0o700)) })
 
 		require.NoError(t, atomicfile.Write(path, []byte("new"), 0o600))
 
-		got, _ := os.ReadFile(path)
+		got, err := os.ReadFile(path)
+		require.NoError(t, err)
 		assert.Equal(t, "new", string(got))
 
 		missing := atomicfile.Write(filepath.Join(dir, "none"), []byte("x"), 0o600)

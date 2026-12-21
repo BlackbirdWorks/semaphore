@@ -6,6 +6,8 @@ import (
 	"net/url"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 )
@@ -30,7 +32,7 @@ func BenchmarkRedactURLError(b *testing.B) {
 			b.ReportAllocs()
 
 			for b.Loop() {
-				_ = urlredact.RedactURLError(tt.err)
+				require.NoError(b, urlredact.RedactURLError(tt.err))
 			}
 		})
 	}

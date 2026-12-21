@@ -2,7 +2,6 @@ package valkeysegment_test
 
 import (
 	"context"
-	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"strconv"
 	"sync"
 	"testing"
@@ -15,6 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 const (
@@ -199,7 +199,7 @@ func newLRURig(t *testing.T, lcase layoutCase, missing valkeysegment.MissingKey)
 		ctx, cancel := context.WithTimeout(context.Background(), shutdownBound)
 		defer cancel()
 
-		_ = res.Shutdown(ctx) // the provider is shut down by newProvider
+		require.NoError(t, res.Shutdown(ctx)) // the provider is shut down by newProvider
 	})
 
 	return rig
@@ -514,7 +514,7 @@ func TestLookupsOfOneEvaluationAreOneRoundTrip(t *testing.T) {
 				ctx, cancel := context.WithTimeout(context.Background(), shutdownBound)
 				defer cancel()
 
-				_ = res.Shutdown(ctx)
+				require.NoError(t, res.Shutdown(ctx))
 			})
 
 			if tt.warmFirst > 0 {

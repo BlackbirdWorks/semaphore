@@ -21,6 +21,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamosegment"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 const daxHost = "dax.cluster-secret.example:8111"
@@ -428,7 +429,10 @@ func TestProvider_NeedsAcceleratorCheck(t *testing.T) {
 			}
 
 			if tt.lookup {
-				_ = daxLookup(ctx, rig) // a failing cluster fails it: only its effect on the state counts
+				testhelpers.LogError(
+					t,
+					daxLookup(ctx, rig),
+				) // a failing cluster fails it: only its effect on the state counts
 			}
 
 			assert.Equal(t, tt.wantFirst, rig.prov.NeedsAcceleratorCheck(), "first")

@@ -171,13 +171,24 @@ func serveBody(w http.ResponseWriter, r *http.Request, content []byte, stall han
 	w.WriteHeader(http.StatusOK)
 
 	if stall.hang == nil || !stall.body {
-		_, _ = w.Write(content)
+		_, err := w.Write(content)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+
+			return
+		}
 
 		return
 	}
 
 	half := len(content) / halfDivisor
-	_, _ = w.Write(content[:half])
+
+	_, err := w.Write(content[:half])
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+
+		return
+	}
 
 	if flusher, ok := w.(http.Flusher); ok {
 		flusher.Flush()
@@ -187,5 +198,10 @@ func serveBody(w http.ResponseWriter, r *http.Request, content []byte, stall han
 		return
 	}
 
-	_, _ = w.Write(content[half:])
+	_, err = w.Write(content[half:])
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+
+		return
+	}
 }

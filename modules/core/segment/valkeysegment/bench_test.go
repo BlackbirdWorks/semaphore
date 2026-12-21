@@ -4,7 +4,6 @@ package valkeysegment_test
 
 import (
 	"context"
-	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"strconv"
 	"testing"
 
@@ -16,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 // containsProvider is a provider of BenchmarkContains with the name of its rows.
@@ -111,7 +111,7 @@ func containsProviders(b *testing.B, srv *e2eServer, opt *valkey.ClientOption) [
 		},
 	)
 	require.NoError(b, dialErr)
-	b.Cleanup(func() { _ = redisProv.Close() })
+	b.Cleanup(func() { require.NoError(b, redisProv.Close()) })
 
 	return append(providers, containsProvider{redisProv, "redis"})
 }

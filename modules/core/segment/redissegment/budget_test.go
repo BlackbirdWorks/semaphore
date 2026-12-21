@@ -12,6 +12,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 // pastDeadline is the context of a caller whose deadline has passed while its Err() still reports nothing: the window
@@ -181,7 +182,7 @@ func TestProvider_Version_ShutdownDuringTheCall(t *testing.T) {
 
 	store := &fakeStore{values: map[string]string{}}
 	store.exec = func(ctx context.Context) error {
-		go func() { _ = prov.Shutdown(ctx) }()
+		go func() { testhelpers.LogError(t, prov.Shutdown(ctx)) }()
 
 		for !prov.Status().Closed {
 			runtime.Gosched()

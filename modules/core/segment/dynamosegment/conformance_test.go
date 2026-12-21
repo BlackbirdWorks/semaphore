@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/aws/aws-sdk-go-v2/service/dynamodb/types"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
@@ -92,7 +93,7 @@ func TestProviderConforms(t *testing.T) {
 						ctx, cancel := context.WithTimeout(context.Background(), shutdownBound)
 						defer cancel()
 
-						_ = prov.Shutdown(ctx)
+						assert.NoError(t, prov.Shutdown(ctx))
 					},
 				}, nil
 			}, nil)
@@ -122,7 +123,7 @@ func snapshotProvider(tb testing.TB) (*fakeClient, *dynamosegment.Provider) {
 		ctx, cancel := context.WithTimeout(context.Background(), shutdownBound)
 		defer cancel()
 
-		_ = prov.Shutdown(ctx)
+		require.NoError(tb, prov.Shutdown(ctx))
 	})
 
 	return fake, prov

@@ -64,7 +64,8 @@ func TestFake_lostReplies(t *testing.T) {
 			t.Parallel()
 
 			store := admintest.New()
-			_, _ = store.Lock(t.Context(), lock, token, time.Hour)
+			_, err := store.Lock(t.Context(), lock, token, time.Hour)
+			require.NoError(t, err)
 			store.LoseReply(tt.op, 1, false)
 
 			require.ErrorIs(t, tt.call(store), admintest.ErrLostReply, "the call is applied and its reply is lost")
@@ -91,8 +92,10 @@ func TestFake_commitMore(t *testing.T) {
 	store := admintest.New()
 	ctx := t.Context()
 
-	_, _ = store.Lock(ctx, lock, token, time.Hour)
-	_, staged, _ := store.StageAdd(
+	_, err2 := store.Lock(ctx, lock, token, time.Hour)
+	require.NoError(t, err2)
+
+	_, staged, err3 := store.StageAdd(
 		ctx,
 		&segmentadmin.Stage{
 			Lock:    lock,
@@ -104,6 +107,7 @@ func TestFake_commitMore(t *testing.T) {
 			First:   true,
 		},
 	)
+	require.NoError(t, err3)
 	require.Equal(t, segmentadmin.Staged, staged)
 
 	first, _, err := store.Commit(ctx, commitOf(1))
@@ -172,12 +176,14 @@ func TestFake_claim(t *testing.T) {
 	ctx := t.Context()
 
 	stale := "p:{s}:import:dead:new"
-	_, _ = store.Seed(ctx, stale, []string{"junk"}, 0)
+	_, err2 := store.Seed(ctx, stale, []string{"junk"}, 0)
+	require.NoError(t, err2)
 
 	foreign, err := store.Claim(ctx, lock, last, stale, tmp, token) // no lock yet
 	require.NoError(t, err)
 
-	_, _ = store.Lock(ctx, lock, token, time.Hour)
+	_, err = store.Lock(ctx, lock, token, time.Hour)
+	require.NoError(t, err)
 
 	owned, err := store.Claim(ctx, lock, last, stale, tmp, token)
 	require.NoError(t, err)
@@ -198,9 +204,14 @@ func TestFake_lockAgain(t *testing.T) {
 	store := admintest.New()
 	ctx := t.Context()
 
-	first, _ := store.Lock(ctx, lock, token, time.Hour)
-	again, _ := store.Lock(ctx, lock, token, time.Hour)
-	other, _ := store.Lock(ctx, lock, "other", time.Hour)
+	first, err := store.Lock(ctx, lock, token, time.Hour)
+	require.NoError(t, err)
+
+	again, err2 := store.Lock(ctx, lock, token, time.Hour)
+	require.NoError(t, err2)
+
+	other, err3 := store.Lock(ctx, lock, "other", time.Hour)
+	require.NoError(t, err3)
 
 	assert.Equal(t, []bool{true, true, false}, []bool{first, again, other})
 }

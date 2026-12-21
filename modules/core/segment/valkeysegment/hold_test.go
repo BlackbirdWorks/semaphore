@@ -2,7 +2,6 @@ package valkeysegment_test
 
 import (
 	"context"
-	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"io"
 	"testing"
 	"time"
@@ -14,6 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 const (
@@ -79,7 +79,7 @@ func newHoldRig(t *testing.T, maxEntries int, missing valkeysegment.MissingKey, 
 		ctx, cancel := context.WithTimeout(context.Background(), shutdownBound)
 		defer cancel()
 
-		_ = res.Shutdown(ctx)
+		require.NoError(t, res.Shutdown(ctx))
 	})
 
 	return rig

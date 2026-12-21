@@ -18,7 +18,7 @@ func ListenLocal(t *testing.T) (net.Listener, int) {
 
 	listener, err := lc.Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = listener.Close() })
+	t.Cleanup(func() { LogError(t, listener.Close()) })
 
 	tcpAddr, ok := listener.Addr().(*net.TCPAddr)
 	require.True(t, ok, "tcp listener addr should be *net.TCPAddr")

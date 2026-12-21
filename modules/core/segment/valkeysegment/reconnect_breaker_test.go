@@ -14,6 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 // An open circuit breaker learns that the store answers again from the reconnect of the provider, not from its own
@@ -146,7 +147,10 @@ func TestProvider_Contains_ProvidersOnOneClientRecoverTogetherAfterACut(t *testi
 		rig.srv.Fail()
 
 		for i, prov := range provs {
-			_ = prov.Contains(t.Context(), lookups[i]) // the store drops the connection at this command
+			testhelpers.LogError(
+				t,
+				prov.Contains(t.Context(), lookups[i]),
+			) // the store drops the connection at this command
 		}
 
 		rig.srv.Heal()
@@ -157,7 +161,8 @@ func TestProvider_Contains_ProvidersOnOneClientRecoverTogetherAfterACut(t *testi
 
 		for begun := time.Now(); time.Since(begun) < 2*time.Second; time.Sleep(every) {
 			for i, prov := range provs {
-				_ = prov.Contains(t.Context(), lookups[i])
+				require.NoError(t, prov.Contains(t.Context(), lookups[i]))
+
 				answered[i] = answered[i] || lookups[i][0].State == segment.Member
 			}
 		}
@@ -259,13 +264,13 @@ func TestProvider_Contains_AWaitForTheReconnectIsForCallsThatNeedTheStore(t *tes
 
 				rig.srv.Fail()
 
-				_ = prov.Contains(t.Context(), warm)
+				testhelpers.LogError(t, prov.Contains(t.Context(), warm))
 
 				rig.srv.Heal()
 				rig.slow.Store(true)
 
-				_ = prov.Contains(t.Context(), warm)
-				_ = prov.Contains(t.Context(), warm) // the second failure in a row starts the reconnect
+				require.NoError(t, prov.Contains(t.Context(), warm))
+				require.NoError(t, prov.Contains(t.Context(), warm)) // the second failure in a row starts the reconnect
 
 				ctx := t.Context()
 

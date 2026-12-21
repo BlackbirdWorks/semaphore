@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
@@ -38,7 +39,7 @@ func TestProviders_Transport_NilURL(t *testing.T) {
 			require.NotPanics(t, func() {
 				resp, err := rt.RoundTrip(&http.Request{Method: http.MethodGet, Header: http.Header{}})
 				if resp != nil {
-					_ = resp.Body.Close()
+					assert.NoError(t, resp.Body.Close())
 				}
 
 				require.Error(t, err)

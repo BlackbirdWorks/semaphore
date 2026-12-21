@@ -18,6 +18,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/snapshot"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 const (
@@ -105,7 +106,19 @@ func snapProvider(
 
 	prov, err := redissegment.New(
 		store,
-		&redissegment.Options{Deployment: redissegment.DeploymentStandalone, Segments: segs, MissingKey: miss, Primaries: nil, Sockets: nil, Observer: nil, Atomic: nil, KeyPrefix: "", MaxIDBytes: 0, Timeout: 0, Script: false},
+		&redissegment.Options{
+			Deployment: redissegment.DeploymentStandalone,
+			Segments:   segs,
+			MissingKey: miss,
+			Primaries:  nil,
+			Sockets:    nil,
+			Observer:   nil,
+			Atomic:     nil,
+			KeyPrefix:  "",
+			MaxIDBytes: 0,
+			Timeout:    0,
+			Script:     false,
+		},
 	)
 	require.NoError(t, err)
 
@@ -119,7 +132,19 @@ func TestSnapshotSourceSuite(t *testing.T) {
 		store, segs := snapStore(0)
 		prov, err := redissegment.New(
 			store,
-			&redissegment.Options{Deployment: redissegment.DeploymentStandalone, Segments: segs, Primaries: nil, Sockets: nil, Observer: nil, Atomic: nil, KeyPrefix: "", MissingKey: "", MaxIDBytes: 0, Timeout: 0, Script: false},
+			&redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
+				Segments:   segs,
+				Primaries:  nil,
+				Sockets:    nil,
+				Observer:   nil,
+				Atomic:     nil,
+				KeyPrefix:  "",
+				MissingKey: "",
+				MaxIDBytes: 0,
+				Timeout:    0,
+				Script:     false,
+			},
 		)
 		require.NoError(t, err)
 
@@ -134,7 +159,19 @@ func TestVersionerSuite(t *testing.T) {
 		store, segs := snapStore(0)
 		prov, err := redissegment.New(
 			store,
-			&redissegment.Options{Deployment: redissegment.DeploymentStandalone, Segments: segs, Primaries: nil, Sockets: nil, Observer: nil, Atomic: nil, KeyPrefix: "", MissingKey: "", MaxIDBytes: 0, Timeout: 0, Script: false},
+			&redissegment.Options{
+				Deployment: redissegment.DeploymentStandalone,
+				Segments:   segs,
+				Primaries:  nil,
+				Sockets:    nil,
+				Observer:   nil,
+				Atomic:     nil,
+				KeyPrefix:  "",
+				MissingKey: "",
+				MaxIDBytes: 0,
+				Timeout:    0,
+				Script:     false,
+			},
 		)
 		require.NoError(t, err)
 
@@ -393,7 +430,11 @@ func TestWithoutAVersionKeyTheHolderPullsOnEveryRefresh(t *testing.T) {
 	segs["nover"] = redissegment.SegmentOptions{Key: "seg:{nover}"}
 	store.sets["seg:{nover}"] = map[string]bool{"a": true}
 
-	holder, err := snapshot.New("nover", snapProvider(t, store, segs, ""), snapshot.Options{Missing: "", MaxMembers: 0, MaxBytes: 0})
+	holder, err := snapshot.New(
+		"nover",
+		snapProvider(t, store, segs, ""),
+		snapshot.Options{Missing: "", MaxMembers: 0, MaxBytes: 0},
+	)
 	require.NoError(t, err)
 
 	for range 3 {
@@ -665,7 +706,8 @@ func TestSnapshotCallsFeedTheHealthOfTheProvider(t *testing.T) {
 				cancel()
 			}
 
-			_, _ = prov.Version(ctx, snapAlpha)
+			_, err := prov.Version(ctx, snapAlpha)
+			testhelpers.LogError(t, err)
 
 			health := prov.Health()
 			assert.Equal(t, tt.wantFail, health.Failure)
@@ -723,7 +765,19 @@ func TestInitProbesTheCommandsOfTheSnapshotMode(t *testing.T) {
 
 			prov, err := redissegment.New(
 				store,
-				&redissegment.Options{Deployment: redissegment.DeploymentStandalone, Segments: segs, Primaries: nil, Sockets: nil, Observer: nil, Atomic: nil, KeyPrefix: "", MissingKey: "", MaxIDBytes: 0, Timeout: 0, Script: false},
+				&redissegment.Options{
+					Deployment: redissegment.DeploymentStandalone,
+					Segments:   segs,
+					Primaries:  nil,
+					Sockets:    nil,
+					Observer:   nil,
+					Atomic:     nil,
+					KeyPrefix:  "",
+					MissingKey: "",
+					MaxIDBytes: 0,
+					Timeout:    0,
+					Script:     false,
+				},
 			)
 			require.NoError(t, err)
 
@@ -836,7 +890,19 @@ func TestSnapshotProbesAreDeduplicatedAndCountedInTheCap(t *testing.T) {
 
 			prov, err := redissegment.New(
 				store,
-				&redissegment.Options{Deployment: redissegment.DeploymentStandalone, Segments: tt.segs, Primaries: nil, Sockets: nil, Observer: nil, Atomic: nil, KeyPrefix: "", MissingKey: "", MaxIDBytes: 0, Timeout: 0, Script: false},
+				&redissegment.Options{
+					Deployment: redissegment.DeploymentStandalone,
+					Segments:   tt.segs,
+					Primaries:  nil,
+					Sockets:    nil,
+					Observer:   nil,
+					Atomic:     nil,
+					KeyPrefix:  "",
+					MissingKey: "",
+					MaxIDBytes: 0,
+					Timeout:    0,
+					Script:     false,
+				},
 			)
 			require.NoError(t, err)
 			require.NoError(t, prov.Init(context.Background()))
@@ -1052,7 +1118,11 @@ func TestASnapshotErrorIsTheClassOfTheSetOnlyForAWrongType(t *testing.T) {
 				return nil
 			}
 
-			holder, err := snapshot.New(snapAlpha, snapProvider(t, store, segs, ""), snapshot.Options{Missing: "", MaxMembers: 0, MaxBytes: 0})
+			holder, err := snapshot.New(
+				snapAlpha,
+				snapProvider(t, store, segs, ""),
+				snapshot.Options{Missing: "", MaxMembers: 0, MaxBytes: 0},
+			)
 			require.NoError(t, err)
 
 			require.Error(t, holder.Refresh(context.Background()))

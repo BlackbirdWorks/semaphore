@@ -101,7 +101,7 @@ func TestTransactionGoesToThePrimaryAsAWhole(t *testing.T) {
 
 			prov, err := valkeysegment.Dial(opt, opts)
 			require.NoError(t, err)
-			t.Cleanup(func() { _ = prov.Shutdown(context.Background()) })
+			t.Cleanup(func() { require.NoError(t, prov.Shutdown(context.Background())) })
 
 			require.NoError(t, prov.Contains(context.Background(), tt.lookups))
 			assert.Equal(t, tt.wantStates, states(tt.lookups))

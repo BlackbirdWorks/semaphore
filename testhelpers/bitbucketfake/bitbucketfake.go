@@ -134,7 +134,13 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 	case dir:
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(`{"pagelen":10,"page":1,"values":[{"path":"a.yaml","type":"commit_file"}]}`))
+
+		_, err := w.Write([]byte(`{"pagelen":10,"page":1,"values":[{"path":"a.yaml","type":"commit_file"}]}`))
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+
+			return
+		}
 	default:
 		// the media type follows the extension of the file
 		w.Header().Set("Content-Type", mediaOf(dest.file))

@@ -6,7 +6,6 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
-	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"io"
 	"log/slog"
 	"math"
@@ -26,6 +25,8 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 const (
@@ -426,7 +427,7 @@ func TestDialDefaultsAtomicByReplicaReads(t *testing.T) {
 
 			prov, err := valkeysegment.Dial(opt, opts)
 			require.NoError(t, err)
-			t.Cleanup(func() { _ = prov.Shutdown(context.Background()) })
+			t.Cleanup(func() { require.NoError(t, prov.Shutdown(context.Background())) })
 
 			lookups := []segment.Lookup{lk(segBeta, idAlice)}
 
@@ -620,11 +621,31 @@ func TestNewOwning(t *testing.T) {
 			client := newCloseClient(tt.hang)
 			t.Cleanup(client.release) // a failed case never leaves the close held
 
-			prov, err := valkeysegment.NewOwning(client, &valkeysegment.Options{Segments: nil, Observer: nil, Atomic: nil, Logger: nil, Tracing: tracing.Providers{
-				TracerProvider: nil,
-				MeterProvider:  nil,
-				Propagator:     nil,
-			}, Now: nil, Reconnects: nil, KeyPrefix: "", MissingKey: "", Pipelining: "", MaxIDBytes: 0, Timeout: 0, BlockingPipeline: 0, ConnWriteTimeout: 0, ConnectTimeout: 0, Retry: false})
+			prov, err := valkeysegment.NewOwning(
+				client,
+				&valkeysegment.Options{
+					Segments: nil,
+					Observer: nil,
+					Atomic:   nil,
+					Logger:   nil,
+					Tracing: tracing.Providers{
+						TracerProvider: nil,
+						MeterProvider:  nil,
+						Propagator:     nil,
+					},
+					Now:              nil,
+					Reconnects:       nil,
+					KeyPrefix:        "",
+					MissingKey:       "",
+					Pipelining:       "",
+					MaxIDBytes:       0,
+					Timeout:          0,
+					BlockingPipeline: 0,
+					ConnWriteTimeout: 0,
+					ConnectTimeout:   0,
+					Retry:            false,
+				},
+			)
 			require.NoError(t, err)
 
 			ctx, cancel := context.WithCancel(context.Background())
@@ -673,18 +694,58 @@ func TestNewOwningRejects(t *testing.T) {
 		opts    *valkeysegment.Options
 		name    string
 	}{
-		{name: "a nil client", opts: &valkeysegment.Options{Segments: nil, Observer: nil, Atomic: nil, Logger: nil, Tracing: tracing.Providers{
-			TracerProvider: nil,
-			MeterProvider:  nil,
-			Propagator:     nil,
-		}, Now: nil, Reconnects: nil, KeyPrefix: "", MissingKey: "", Pipelining: "", MaxIDBytes: 0, Timeout: 0, BlockingPipeline: 0, ConnWriteTimeout: 0, ConnectTimeout: 0, Retry: false}, wantErr: valkeysegment.ErrNilClient},
 		{
-			name: "invalid options", client: newCloseClient(false),
-			opts: &valkeysegment.Options{Timeout: -1, Segments: nil, Observer: nil, Atomic: nil, Logger: nil, Tracing: tracing.Providers{
-				TracerProvider: nil,
-				MeterProvider:  nil,
-				Propagator:     nil,
-			}, Now: nil, Reconnects: nil, KeyPrefix: "", MissingKey: "", Pipelining: "", MaxIDBytes: 0, BlockingPipeline: 0, ConnWriteTimeout: 0, ConnectTimeout: 0, Retry: false}, wantErr: valkeysegment.ErrInvalidOptions,
+			name: "a nil client",
+			opts: &valkeysegment.Options{
+				Segments: nil,
+				Observer: nil,
+				Atomic:   nil,
+				Logger:   nil,
+				Tracing: tracing.Providers{
+					TracerProvider: nil,
+					MeterProvider:  nil,
+					Propagator:     nil,
+				},
+				Now:              nil,
+				Reconnects:       nil,
+				KeyPrefix:        "",
+				MissingKey:       "",
+				Pipelining:       "",
+				MaxIDBytes:       0,
+				Timeout:          0,
+				BlockingPipeline: 0,
+				ConnWriteTimeout: 0,
+				ConnectTimeout:   0,
+				Retry:            false,
+			},
+			wantErr: valkeysegment.ErrNilClient,
+		},
+		{
+			name:   "invalid options",
+			client: newCloseClient(false),
+			opts: &valkeysegment.Options{
+				Timeout:  -1,
+				Segments: nil,
+				Observer: nil,
+				Atomic:   nil,
+				Logger:   nil,
+				Tracing: tracing.Providers{
+					TracerProvider: nil,
+					MeterProvider:  nil,
+					Propagator:     nil,
+				},
+				Now:              nil,
+				Reconnects:       nil,
+				KeyPrefix:        "",
+				MissingKey:       "",
+				Pipelining:       "",
+				MaxIDBytes:       0,
+				BlockingPipeline: 0,
+				ConnWriteTimeout: 0,
+				ConnectTimeout:   0,
+				Retry:            false,
+			},
+			wantErr: valkeysegment.ErrInvalidOptions,
 		},
 	}
 
@@ -919,11 +980,31 @@ func TestNew(t *testing.T) {
 			t.Parallel()
 
 			client := newCloseClient(false)
-			prov, err := valkeysegment.New(client, &valkeysegment.Options{Segments: nil, Observer: nil, Atomic: nil, Logger: nil, Tracing: tracing.Providers{
-				TracerProvider: nil,
-				MeterProvider:  nil,
-				Propagator:     nil,
-			}, Now: nil, Reconnects: nil, KeyPrefix: "", MissingKey: "", Pipelining: "", MaxIDBytes: 0, Timeout: 0, BlockingPipeline: 0, ConnWriteTimeout: 0, ConnectTimeout: 0, Retry: false})
+			prov, err := valkeysegment.New(
+				client,
+				&valkeysegment.Options{
+					Segments: nil,
+					Observer: nil,
+					Atomic:   nil,
+					Logger:   nil,
+					Tracing: tracing.Providers{
+						TracerProvider: nil,
+						MeterProvider:  nil,
+						Propagator:     nil,
+					},
+					Now:              nil,
+					Reconnects:       nil,
+					KeyPrefix:        "",
+					MissingKey:       "",
+					Pipelining:       "",
+					MaxIDBytes:       0,
+					Timeout:          0,
+					BlockingPipeline: 0,
+					ConnWriteTimeout: 0,
+					ConnectTimeout:   0,
+					Retry:            false,
+				},
+			)
 			require.NoError(t, err)
 
 			require.NoError(t, prov.Shutdown(context.Background()))
@@ -1215,7 +1296,7 @@ func TestACancelledCallLeavesTheHealth(t *testing.T) {
 				srv.Fail()
 			}
 
-			_ = prov.Contains(context.Background(), []segment.Lookup{lk(segBeta, idAlice)})
+			testhelpers.LogError(t, prov.Contains(context.Background(), []segment.Lookup{lk(segBeta, idAlice)}))
 
 			ctx, cancel := context.WithCancel(context.Background())
 			cancel()

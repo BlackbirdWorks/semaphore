@@ -20,6 +20,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 // reconnectRig is a store whose connections open slowly once it has cut the first one: the dial takes handshake, as a
@@ -158,7 +159,9 @@ func TestProvider_Contains_AConnectionCutUnderTrafficComesBackUnderATightTimeout
 				ask := func() (segment.State, time.Duration) {
 					lookups := []segment.Lookup{lk(segBeta, idAlice)}
 					started := time.Now()
-					_ = prov.Contains(t.Context(), lookups)
+
+					// a failed answer is part of the scenarios (the store drops the connection), so it is logged, not asserted
+					noteAnswer(t, prov.Contains(t.Context(), lookups))
 
 					return lookups[0].State, time.Since(started)
 				}
@@ -246,13 +249,13 @@ func TestProvider_Shutdown_EndsTheReconnectInFlight(t *testing.T) {
 
 				rig.srv.Fail()
 
-				_ = prov.Contains(t.Context(), lookups)
+				testhelpers.LogError(t, prov.Contains(t.Context(), lookups))
 
 				rig.srv.Heal()
 				rig.slow.Store(true)
 
 				for range 3 { // two failures in a row start the reconnect, which waits for a dial that takes an hour
-					_ = prov.Contains(t.Context(), lookups)
+					require.NoError(t, prov.Contains(t.Context(), lookups))
 				}
 
 				ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -282,12 +285,12 @@ func TestProvider_Contains_ACallerThatLeavesDuringAReconnectEndsAsCancelled(t *t
 
 		rig.srv.Fail()
 
-		_ = prov.Contains(t.Context(), lookups)
+		testhelpers.LogError(t, prov.Contains(t.Context(), lookups))
 
 		rig.srv.Heal()
 		rig.slow.Store(true)
 
-		_ = prov.Contains(t.Context(), lookups) // the second failure in a row starts the reconnect
+		require.NoError(t, prov.Contains(t.Context(), lookups)) // the second failure in a row starts the reconnect
 
 		caller, cancel := context.WithTimeout(t.Context(), time.Millisecond)
 		defer cancel()
@@ -320,7 +323,7 @@ func TestProvider_Contains_AReconnectThatFailsIsRepeatedUntilItConnects(t *testi
 
 		rig.srv.Fail()
 
-		_ = prov.Contains(t.Context(), lookups)
+		testhelpers.LogError(t, prov.Contains(t.Context(), lookups))
 
 		rig.srv.Heal()
 		rig.slow.Store(true)
@@ -328,8 +331,8 @@ func TestProvider_Contains_AReconnectThatFailsIsRepeatedUntilItConnects(t *testi
 
 		before := rig.connected.Load()
 
-		_ = prov.Contains(t.Context(), lookups)
-		_ = prov.Contains(t.Context(), lookups) // the second failure in a row starts the reconnect
+		testhelpers.LogError(t, prov.Contains(t.Context(), lookups))
+		require.NoError(t, prov.Contains(t.Context(), lookups)) // the second failure in a row starts the reconnect
 
 		time.Sleep(10 * time.Second) // no lookup after this: the reconnect alone must connect
 
@@ -439,13 +442,16 @@ func TestProvider_Reconnect_HoldsEveryCallKindOffTheConnection(t *testing.T) {
 
 				rig.srv.Fail()
 
-				_ = prov.Contains(t.Context(), lookups)
+				testhelpers.LogError(t, prov.Contains(t.Context(), lookups))
 
 				rig.srv.Heal()
 				rig.slow.Store(true)
 
-				_ = prov.Contains(t.Context(), lookups)
-				_ = prov.Contains(t.Context(), lookups) // the second failure in a row starts the reconnect
+				require.NoError(t, prov.Contains(t.Context(), lookups))
+				require.NoError(
+					t,
+					prov.Contains(t.Context(), lookups),
+				) // the second failure in a row starts the reconnect
 
 				synctest.Wait() // the reconnect is in its dial, which takes an hour
 
@@ -489,7 +495,7 @@ func TestProvider_Contains_ReconnectsAreOneAtATimeAndAGapApart(t *testing.T) {
 		require.NoError(t, err)
 
 		ask := func() {
-			_ = prov.Contains(t.Context(), []segment.Lookup{lk(segBeta, idAlice)})
+			testhelpers.LogError(t, prov.Contains(t.Context(), []segment.Lookup{lk(segBeta, idAlice)}))
 		}
 
 		ask()
@@ -571,7 +577,7 @@ func TestProvider_Shutdown_AFailingCallInFlightStartsNoReconnect(t *testing.T) {
 
 				rig.srv.Fail() // the first failure of the streak
 
-				_ = prov.Contains(t.Context(), lookups)
+				testhelpers.LogError(t, prov.Contains(t.Context(), lookups))
 
 				rig.srv.Heal()
 
@@ -627,7 +633,7 @@ func TestProvider_Shutdown_AReconnectThatHasStartedSendsNothing(t *testing.T) {
 		require.NoError(t, err)
 
 		ask := func() {
-			_ = prov.Contains(t.Context(), []segment.Lookup{lk(segBeta, idAlice)})
+			testhelpers.LogError(t, prov.Contains(t.Context(), []segment.Lookup{lk(segBeta, idAlice)}))
 		}
 
 		ask()

@@ -11,6 +11,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 // The duration of an observation is elapsed time: the system clock set back an hour during the call while five seconds
@@ -41,7 +42,7 @@ func TestObservation_DurationIgnoresASteppedSystemClock(t *testing.T) {
 			Script:     false,
 		})
 
-		_ = prov.Contains(context.Background(), []segment.Lookup{lk(segBeta, idAlice)})
+		testhelpers.LogError(t, prov.Contains(context.Background(), []segment.Lookup{lk(segBeta, idAlice)}))
 
 		got := rec.all()
 		require.Len(t, got, 1)

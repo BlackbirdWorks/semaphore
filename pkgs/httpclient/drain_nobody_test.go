@@ -115,7 +115,8 @@ func TestDrain_ConnectionReuse(t *testing.T) {
 				w.WriteHeader(tt.status)
 
 				if tt.status != http.StatusNotModified {
-					_, _ = w.Write([]byte(strings.Repeat("x", tt.size)))
+					_, err := w.Write([]byte(strings.Repeat("x", tt.size)))
+					assert.NoError(t, err)
 				}
 			}))
 			t.Cleanup(srv.Close)

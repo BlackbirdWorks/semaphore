@@ -19,6 +19,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/internalerror"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
@@ -107,13 +108,14 @@ func TestRule_GetQueryFormat(t *testing.T) {
 
 			assert.Equal(t, tt.want, r.GetQueryFormat(), "validation")
 
-			got, _ := r.Evaluate(
+			got, err := r.Evaluate(
 				flagdef.NewService(),
 				fixtures.UserKeyAbc,
 				ffcontext.NewEvaluationContext(fixtures.UserKeyAbc),
 				fixtures.FlagKeyBare,
 				false,
 			)
+			testhelpers.LogError(t, err)
 			assert.Equal(t, tt.wantVariation, got, "evaluation reads the query in the same format")
 		})
 	}
@@ -1333,6 +1335,8 @@ func BenchmarkRule_ValidateThenEvaluate(b *testing.B) {
 			Query:           new(fmt.Sprintf(`key eq "user-%d"`, i)),
 		}
 		require.NoError(b, r.IsValid(svc, false, variations))
-		_, _ = r.Evaluate(svc, fixtures.UserKeyOne, ctx, "test-flag", false)
+
+		_, err := r.Evaluate(svc, fixtures.UserKeyOne, ctx, "test-flag", false)
+		require.NoError(b, err)
 	}
 }

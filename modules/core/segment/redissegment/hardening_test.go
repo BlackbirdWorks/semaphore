@@ -19,6 +19,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/redissegment"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 const (
@@ -721,7 +722,19 @@ func TestCloseAndShutdownAreIdempotent(t *testing.T) {
 
 	prov, err := redissegment.Dial(
 		&redis.UniversalOptions{Addrs: []string{unreachableAddr}},
-		&redissegment.Options{Deployment: redissegment.DeploymentStandalone, MissingKey: redissegment.MissingUnknown, Primaries: nil, Sockets: nil, Segments: nil, Observer: nil, Atomic: nil, KeyPrefix: "", MaxIDBytes: 0, Timeout: 0, Script: false},
+		&redissegment.Options{
+			Deployment: redissegment.DeploymentStandalone,
+			MissingKey: redissegment.MissingUnknown,
+			Primaries:  nil,
+			Sockets:    nil,
+			Segments:   nil,
+			Observer:   nil,
+			Atomic:     nil,
+			KeyPrefix:  "",
+			MaxIDBytes: 0,
+			Timeout:    0,
+			Script:     false,
+		},
 	)
 	require.NoError(t, err)
 
@@ -802,7 +815,7 @@ func TestAStateLeftInTheSliceNeverSurvivesAFailure(t *testing.T) {
 				{Segment: tt.seg, ID: tt.id, State: segment.NotMember},
 			}
 
-			_ = prov.Contains(context.Background(), lookups)
+			testhelpers.LogError(t, prov.Contains(context.Background(), lookups))
 
 			assert.Equal(t, []segment.State{segment.Unknown, segment.Unknown}, states(lookups))
 		})

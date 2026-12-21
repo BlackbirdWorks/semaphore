@@ -5,6 +5,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/blackbirdworks/semaphore/modules/core/evalcore"
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
@@ -154,7 +156,8 @@ func BenchmarkGetNestedFieldValue(b *testing.B) {
 			b.ReportAllocs()
 
 			for b.Loop() {
-				_, _ = evalcore.GetNestedFieldValue(ctxMap, key)
+				_, err := evalcore.GetNestedFieldValue(ctxMap, key)
+				require.NoError(b, err)
 			}
 		})
 	}

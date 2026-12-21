@@ -81,7 +81,7 @@ func exchange(t *testing.T, addr string, data []byte) {
 	conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", addr)
 	require.NoError(t, err)
 
-	defer func() { _ = conn.Close() }()
+	defer func() { require.NoError(t, conn.Close()) }()
 
 	require.NoError(t, conn.SetDeadline(time.Now().Add(10*time.Second)))
 
@@ -127,7 +127,7 @@ func TestStoreRefusedArityChangesNothing(t *testing.T) {
 			conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", store.Addr())
 			require.NoError(t, err)
 
-			defer func() { _ = conn.Close() }()
+			defer func() { require.NoError(t, conn.Close()) }()
 
 			require.NoError(t, conn.SetDeadline(time.Now().Add(10*time.Second)))
 
@@ -166,7 +166,7 @@ func TestStoreSplitPipeline(t *testing.T) {
 			conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", store.Addr())
 			require.NoError(t, err)
 
-			defer func() { _ = conn.Close() }()
+			defer func() { require.NoError(t, conn.Close()) }()
 
 			require.NoError(t, conn.SetDeadline(time.Now().Add(10*time.Second)))
 

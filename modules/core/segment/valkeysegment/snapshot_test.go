@@ -3,7 +3,6 @@ package valkeysegment_test
 import (
 	"context"
 	"errors"
-	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"strconv"
 	"testing"
 	"testing/synctest"
@@ -17,6 +16,8 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/snapshot"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 const (
@@ -47,11 +48,31 @@ func snapServer(tb testing.TB, miss valkeysegment.MissingKey) (*stubServer, *val
 	segs["keyed"] = valkeysegment.SegmentOptions{Layout: valkeysegment.LayoutKeys, Key: "k:"}
 	segs["nover"] = valkeysegment.SegmentOptions{}
 
-	prov, err := valkeysegment.Dial(srv.clientOption(), &valkeysegment.Options{Segments: segs, MissingKey: miss, Observer: nil, Atomic: nil, Logger: nil, Tracing: tracing.Providers{
-		TracerProvider: nil,
-		MeterProvider:  nil,
-		Propagator:     nil,
-	}, Now: nil, Reconnects: nil, KeyPrefix: "", Pipelining: "", MaxIDBytes: 0, Timeout: 0, BlockingPipeline: 0, ConnWriteTimeout: 0, ConnectTimeout: 0, Retry: false})
+	prov, err := valkeysegment.Dial(
+		srv.clientOption(),
+		&valkeysegment.Options{
+			Segments:   segs,
+			MissingKey: miss,
+			Observer:   nil,
+			Atomic:     nil,
+			Logger:     nil,
+			Tracing: tracing.Providers{
+				TracerProvider: nil,
+				MeterProvider:  nil,
+				Propagator:     nil,
+			},
+			Now:              nil,
+			Reconnects:       nil,
+			KeyPrefix:        "",
+			Pipelining:       "",
+			MaxIDBytes:       0,
+			Timeout:          0,
+			BlockingPipeline: 0,
+			ConnWriteTimeout: 0,
+			ConnectTimeout:   0,
+			Retry:            false,
+		},
+	)
 	require.NoError(tb, err)
 
 	tb.Cleanup(func() {
@@ -60,7 +81,7 @@ func snapServer(tb testing.TB, miss valkeysegment.MissingKey) (*stubServer, *val
 		ctx, cancel := context.WithTimeout(context.Background(), shutdownBound)
 		defer cancel()
 
-		_ = prov.Shutdown(ctx)
+		require.NoError(tb, prov.Shutdown(ctx))
 	})
 
 	return srv, prov
@@ -360,7 +381,8 @@ func TestSnapshotCallsFeedTheHealthOfTheProvider(t *testing.T) {
 					cancel()
 				}
 
-				_, _ = prov.Version(ctx, snapAlpha)
+				_, err := prov.Version(ctx, snapAlpha)
+				testhelpers.LogError(t, err)
 
 				health := prov.Health()
 				assert.Equal(t, tt.wantFail, health.Failure)
@@ -396,18 +418,38 @@ func TestInitProbesTheCommandsOfTheSnapshotMode(t *testing.T) {
 					snapAlpha: {Key: snapSetKey, VersionKey: snapVerKey, Snapshot: tt.snapshot},
 				}
 
-				prov, err := valkeysegment.Dial(srv.clientOption(), &valkeysegment.Options{Segments: segs, Observer: nil, Atomic: nil, Logger: nil, Tracing: tracing.Providers{
-					TracerProvider: nil,
-					MeterProvider:  nil,
-					Propagator:     nil,
-				}, Now: nil, Reconnects: nil, KeyPrefix: "", MissingKey: "", Pipelining: "", MaxIDBytes: 0, Timeout: 0, BlockingPipeline: 0, ConnWriteTimeout: 0, ConnectTimeout: 0, Retry: false})
+				prov, err := valkeysegment.Dial(
+					srv.clientOption(),
+					&valkeysegment.Options{
+						Segments: segs,
+						Observer: nil,
+						Atomic:   nil,
+						Logger:   nil,
+						Tracing: tracing.Providers{
+							TracerProvider: nil,
+							MeterProvider:  nil,
+							Propagator:     nil,
+						},
+						Now:              nil,
+						Reconnects:       nil,
+						KeyPrefix:        "",
+						MissingKey:       "",
+						Pipelining:       "",
+						MaxIDBytes:       0,
+						Timeout:          0,
+						BlockingPipeline: 0,
+						ConnWriteTimeout: 0,
+						ConnectTimeout:   0,
+						Retry:            false,
+					},
+				)
 				require.NoError(t, err)
 
 				t.Cleanup(func() {
 					ctx, cancel := context.WithTimeout(context.Background(), shutdownBound)
 					defer cancel()
 
-					_ = prov.Shutdown(ctx)
+					require.NoError(t, prov.Shutdown(ctx))
 				})
 
 				if tt.refuse != "" {
@@ -483,11 +525,28 @@ func TestSnapshotProbesAreDeduplicatedAndCountedInTheCap(t *testing.T) {
 
 				prov, err := valkeysegment.Dial(
 					srv.clientOption(),
-					&valkeysegment.Options{Segments: tt.segs, Atomic: new(false), Observer: nil, Logger: nil, Tracing: tracing.Providers{
-						TracerProvider: nil,
-						MeterProvider:  nil,
-						Propagator:     nil,
-					}, Now: nil, Reconnects: nil, KeyPrefix: "", MissingKey: "", Pipelining: "", MaxIDBytes: 0, Timeout: 0, BlockingPipeline: 0, ConnWriteTimeout: 0, ConnectTimeout: 0, Retry: false},
+					&valkeysegment.Options{
+						Segments: tt.segs,
+						Atomic:   new(false),
+						Observer: nil,
+						Logger:   nil,
+						Tracing: tracing.Providers{
+							TracerProvider: nil,
+							MeterProvider:  nil,
+							Propagator:     nil,
+						},
+						Now:              nil,
+						Reconnects:       nil,
+						KeyPrefix:        "",
+						MissingKey:       "",
+						Pipelining:       "",
+						MaxIDBytes:       0,
+						Timeout:          0,
+						BlockingPipeline: 0,
+						ConnWriteTimeout: 0,
+						ConnectTimeout:   0,
+						Retry:            false,
+					},
 				)
 				require.NoError(t, err)
 
@@ -495,7 +554,7 @@ func TestSnapshotProbesAreDeduplicatedAndCountedInTheCap(t *testing.T) {
 					ctx, cancel := context.WithTimeout(context.Background(), shutdownBound)
 					defer cancel()
 
-					_ = prov.Shutdown(ctx)
+					require.NoError(t, prov.Shutdown(ctx))
 				})
 
 				require.NoError(t, prov.Init(context.Background()))

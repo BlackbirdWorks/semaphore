@@ -20,6 +20,7 @@ import (
 
 	"github.com/aws/aws-sdk-go-v2/aws"
 	"github.com/aws/smithy-go/middleware"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
 
@@ -109,12 +110,14 @@ func NewRig(t *testing.T, contentType, response string) *Rig {
 		}
 
 		// answer before the body is read, without the server closing the connection for the unread rest
-		_ = http.NewResponseController(w).EnableFullDuplex()
+		assert.NoError(t, http.NewResponseController(w).EnableFullDuplex())
 
 		w.Header().Set("Content-Type", contentType)
 		w.Header().Set("Content-Length", strconv.Itoa(len(response)))
 		w.WriteHeader(http.StatusOK)
-		_, _ = io.WriteString(w, response)
+
+		_, err := io.WriteString(w, response)
+		assert.NoError(t, err)
 
 		if flusher, ok := w.(http.Flusher); ok {
 			flusher.Flush()
@@ -123,8 +126,8 @@ func NewRig(t *testing.T, contentType, response string) *Rig {
 		buf := make([]byte, drainBuffer)
 
 		for {
-			_, err := r.Body.Read(buf)
-			if err != nil {
+			_, err2 := r.Body.Read(buf)
+			if err2 != nil {
 				break
 			}
 		}

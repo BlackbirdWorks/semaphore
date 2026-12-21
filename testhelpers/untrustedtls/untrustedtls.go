@@ -15,7 +15,10 @@ import (
 	"testing"
 	"time"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 // Serve listens on a free local port with a self-signed certificate, completes the handshake of each connection and
@@ -39,7 +42,7 @@ func Serve(tb testing.TB) string {
 	})
 	require.NoError(tb, err)
 
-	tb.Cleanup(func() { _ = lis.Close() })
+	tb.Cleanup(func() { require.NoError(tb, lis.Close()) })
 
 	go func() {
 		for {
@@ -49,10 +52,10 @@ func Serve(tb testing.TB) string {
 			}
 
 			go func() {
-				defer func() { _ = conn.Close() }()
+				defer func() { assert.NoError(tb, conn.Close()) }()
 
 				if tlsConn, ok := conn.(*tls.Conn); ok {
-					_ = tlsConn.HandshakeContext(tb.Context())
+					testhelpers.LogError(tb, tlsConn.HandshakeContext(tb.Context()))
 				}
 			}()
 		}

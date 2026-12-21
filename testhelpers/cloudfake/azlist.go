@@ -109,8 +109,19 @@ func (a *Azure) serveList(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusOK)
 
 	out, _ := xml.Marshal(result)
-	_, _ = w.Write([]byte(xml.Header))
-	_, _ = w.Write(out)
+	writeParts(w, []byte(xml.Header), out)
+}
+
+// writeParts writes the parts in order; a write that fails is answered with a 500, so the test that listed fails.
+func writeParts(w http.ResponseWriter, parts ...[]byte) {
+	for _, part := range parts {
+		_, err := w.Write(part)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+
+			return
+		}
+	}
 }
 
 // listItem is the entry of one blob; the metadata of a directory is shown only when the listing asks for it.

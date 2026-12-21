@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 // unreachableURL points at a port nothing listens on: ports below 1024 are never handed out as the ephemeral port of
@@ -83,11 +84,11 @@ func Serve(tb testing.TB, handler http.Handler) string {
 	go func() {
 		defer close(done)
 
-		_ = server.Serve(listener)
+		testhelpers.LogError(tb, server.Serve(listener))
 	}()
 
 	tb.Cleanup(func() {
-		_ = server.Shutdown(context.Background())
+		require.NoError(tb, server.Shutdown(context.Background()))
 
 		<-done
 	})

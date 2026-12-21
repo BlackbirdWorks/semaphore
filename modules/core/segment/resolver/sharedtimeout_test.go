@@ -12,6 +12,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/resolver"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 // Many callers ask the same id while the store blocks where its context does not reach: they share one call, all of
@@ -128,7 +129,7 @@ func TestCounters_StoreCalls(t *testing.T) {
 			res := newResolver(t, store, &resolver.Options{Observer: counters})
 
 			for _, lookups := range tt.lookups {
-				_ = res.Contains(context.Background(), lookups)
+				testhelpers.LogError(t, res.Contains(context.Background(), lookups))
 			}
 
 			stats := counters.Snapshot()

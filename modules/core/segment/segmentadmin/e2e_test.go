@@ -7,7 +7,6 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
-	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"io"
 	"iter"
 	"os"
@@ -36,6 +35,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/valkeyadmin"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/redisstore"
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/adapters/valkeystore"
@@ -236,8 +236,23 @@ func e2eFingerprint(t *testing.T, back *backend) {
 		{fingerprint: "sha256:empty", allowEmpty: true},
 		{fingerprint: "", ids: []string{"a", "b"}},
 	} {
-		_, err := segmentadmin.Import(ctx, back.store, target, segmentadmin.NewSliceSource(step.ids),
-			&segmentadmin.ImportOptions{Fingerprint: step.fingerprint, AllowEmpty: step.allowEmpty, AfterLock: nil, Token: "", BatchSize: 0, TempTTL: 0, LockTTL: 0, Held: false, DryRun: false})
+		_, err := segmentadmin.Import(
+			ctx,
+			back.store,
+			target,
+			segmentadmin.NewSliceSource(step.ids),
+			&segmentadmin.ImportOptions{
+				Fingerprint: step.fingerprint,
+				AllowEmpty:  step.allowEmpty,
+				AfterLock:   nil,
+				Token:       "",
+				BatchSize:   0,
+				TempTTL:     0,
+				LockTTL:     0,
+				Held:        false,
+				DryRun:      false,
+			},
+		)
 		require.NoError(t, err)
 
 		recorded(step.fingerprint)
@@ -292,8 +307,26 @@ func e2eEncoding(t *testing.T, back *backend) {
 	ctx := t.Context()
 	target := e2eTarget(segEnc, redissegment.LayoutSet)
 
-	rep, err := segmentadmin.Import(ctx, back.store, target,
-		newReader(t, stringsReader("\ufeff  Alice@Example.COM \nBOB\nÜnï\nbob\n\n")), &segmentadmin.ImportOptions{AfterLock: nil, Token: "", Fingerprint: "", BatchSize: 0, TempTTL: 0, LockTTL: 0, AllowEmpty: false, Held: false, DryRun: false})
+	rep, err := segmentadmin.Import(
+		ctx,
+		back.store,
+		target,
+		newReader(
+			t,
+			stringsReader("\ufeff  Alice@Example.COM \nBOB\nÜnï\nbob\n\n"),
+		),
+		&segmentadmin.ImportOptions{
+			AfterLock:   nil,
+			Token:       "",
+			Fingerprint: "",
+			BatchSize:   0,
+			TempTTL:     0,
+			LockTTL:     0,
+			AllowEmpty:  false,
+			Held:        false,
+			DryRun:      false,
+		},
+	)
 	require.NoError(t, err)
 	assert.Equal(t, int64(5), rep.Read)
 	assert.Equal(t, int64(3), rep.Added)
@@ -355,8 +388,23 @@ func e2eAtomic(t *testing.T, back *backend) {
 	ctx := t.Context()
 	target := e2eTarget(segSwap, redissegment.LayoutSet)
 
-	_, err := segmentadmin.Import(ctx, back.store, target, newReader(t, &idSource{prefix: prefixOld, n: e2eIDs}),
-		&segmentadmin.ImportOptions{AfterLock: nil, Token: "", Fingerprint: "", BatchSize: 0, TempTTL: 0, LockTTL: 0, AllowEmpty: false, Held: false, DryRun: false})
+	_, err := segmentadmin.Import(
+		ctx,
+		back.store,
+		target,
+		newReader(t, &idSource{prefix: prefixOld, n: e2eIDs}),
+		&segmentadmin.ImportOptions{
+			AfterLock:   nil,
+			Token:       "",
+			Fingerprint: "",
+			BatchSize:   0,
+			TempTTL:     0,
+			LockTTL:     0,
+			AllowEmpty:  false,
+			Held:        false,
+			DryRun:      false,
+		},
+	)
 	require.NoError(t, err)
 
 	probe := []string{"old-0", "old-1", "old-99999", "old-199999", "new-0", "new-1", "new-99999", "new-199999"}
@@ -404,8 +452,23 @@ func e2eAtomic(t *testing.T, back *backend) {
 
 	wg.Go(func() { pingUntil(ctx, back.store, stop, &pings, &slowest, &failed) })
 
-	rep, err := segmentadmin.Import(ctx, back.store, target, newReader(t, &idSource{prefix: prefixNew, n: e2eIDs}),
-		&segmentadmin.ImportOptions{AfterLock: nil, Token: "", Fingerprint: "", BatchSize: 0, TempTTL: 0, LockTTL: 0, AllowEmpty: false, Held: false, DryRun: false})
+	rep, err := segmentadmin.Import(
+		ctx,
+		back.store,
+		target,
+		newReader(t, &idSource{prefix: prefixNew, n: e2eIDs}),
+		&segmentadmin.ImportOptions{
+			AfterLock:   nil,
+			Token:       "",
+			Fingerprint: "",
+			BatchSize:   0,
+			TempTTL:     0,
+			LockTTL:     0,
+			AllowEmpty:  false,
+			Held:        false,
+			DryRun:      false,
+		},
+	)
 
 	close(stop)
 	wg.Wait()
@@ -434,8 +497,23 @@ func e2eInterrupted(t *testing.T, back *backend) {
 	ctx := t.Context()
 	target := e2eTarget(segCut, redissegment.LayoutSet)
 
-	_, err := segmentadmin.Import(ctx, back.store, target, newReader(t, &idSource{prefix: prefixOld, n: 1000}),
-		&segmentadmin.ImportOptions{AfterLock: nil, Token: "", Fingerprint: "", BatchSize: 0, TempTTL: 0, LockTTL: 0, AllowEmpty: false, Held: false, DryRun: false})
+	_, err := segmentadmin.Import(
+		ctx,
+		back.store,
+		target,
+		newReader(t, &idSource{prefix: prefixOld, n: 1000}),
+		&segmentadmin.ImportOptions{
+			AfterLock:   nil,
+			Token:       "",
+			Fingerprint: "",
+			BatchSize:   0,
+			TempTTL:     0,
+			LockTTL:     0,
+			AllowEmpty:  false,
+			Held:        false,
+			DryRun:      false,
+		},
+	)
 	require.NoError(t, err)
 
 	cutCtx, cancel := context.WithCancel(ctx)
@@ -447,7 +525,23 @@ func e2eInterrupted(t *testing.T, back *backend) {
 		}
 	}}
 
-	rep, err := segmentadmin.Import(cutCtx, back.store, target, newReader(t, src), &segmentadmin.ImportOptions{AfterLock: nil, Token: "", Fingerprint: "", BatchSize: 0, TempTTL: 0, LockTTL: 0, AllowEmpty: false, Held: false, DryRun: false})
+	rep, err := segmentadmin.Import(
+		cutCtx,
+		back.store,
+		target,
+		newReader(t, src),
+		&segmentadmin.ImportOptions{
+			AfterLock:   nil,
+			Token:       "",
+			Fingerprint: "",
+			BatchSize:   0,
+			TempTTL:     0,
+			LockTTL:     0,
+			AllowEmpty:  false,
+			Held:        false,
+			DryRun:      false,
+		},
+	)
 	require.ErrorIs(t, err, context.Canceled)
 	assert.False(t, rep.Swapped)
 
@@ -609,9 +703,10 @@ func e2eProtocol(t *testing.T, back *backend) {
 
 		err := run(func(line int) {
 			if line == 3 {
-				_, _, _ = back.store.Unlink(ctx, rowsTmp())
+				_, _, err := back.store.Unlink(ctx, rowsTmp())
+				assert.NoError(t, err)
 			}
-		}, 5, &segmentadmin.ImportOptions{AfterLock: nil, Token: "", Fingerprint: "", BatchSize: 0, TempTTL: 0, LockTTL: 0, AllowEmpty: false, Held: false, DryRun: false})
+		}, 5, noOptions())
 		require.ErrorIs(t, err, segmentadmin.ErrTempGone, "a batch after the first never recreates the key")
 		liveIntact(t)
 	})
@@ -621,9 +716,10 @@ func e2eProtocol(t *testing.T, back *backend) {
 
 		err := run(func(line int) {
 			if line == 6 {
-				_, _ = back.unseed(ctx, rowsTmp(), []string{"row-0"})
+				_, err := back.unseed(ctx, rowsTmp(), []string{"row-0"})
+				assert.NoError(t, err)
 			}
-		}, 5, &segmentadmin.ImportOptions{AfterLock: nil, Token: "", Fingerprint: "", BatchSize: 0, TempTTL: 0, LockTTL: 0, AllowEmpty: false, Held: false, DryRun: false})
+		}, 5, noOptions())
 		require.ErrorIs(t, err, segmentadmin.ErrIncomplete)
 		liveIntact(t)
 	})
@@ -633,9 +729,10 @@ func e2eProtocol(t *testing.T, back *backend) {
 
 		err := run(func(line int) {
 			if line == 6 {
-				_, _, _ = back.store.Unlink(ctx, rowsTmp())
+				_, _, err := back.store.Unlink(ctx, rowsTmp())
+				assert.NoError(t, err)
 			}
-		}, 5, &segmentadmin.ImportOptions{AfterLock: nil, Token: "", Fingerprint: "", BatchSize: 0, TempTTL: 0, LockTTL: 0, AllowEmpty: false, Held: false, DryRun: false})
+		}, 5, noOptions())
 		require.ErrorIs(t, err, segmentadmin.ErrTempGone)
 		liveIntact(t)
 	})
@@ -648,9 +745,9 @@ func e2eProtocol(t *testing.T, back *backend) {
 
 		err = run(func(line int) {
 			if line == 3 {
-				_ = back.store.SetValue(ctx, rowsLock, rowsTheir)
+				assert.NoError(t, back.store.SetValue(ctx, rowsLock, rowsTheir))
 			}
-		}, 5, &segmentadmin.ImportOptions{AfterLock: nil, Token: "", Fingerprint: "", BatchSize: 0, TempTTL: 0, LockTTL: 0, AllowEmpty: false, Held: false, DryRun: false})
+		}, 5, noOptions())
 		require.ErrorIs(t, err, segmentadmin.ErrLockLost)
 		liveIntact(t)
 
@@ -668,9 +765,9 @@ func e2eProtocol(t *testing.T, back *backend) {
 
 		err := run(func(line int) {
 			if line == 6 {
-				_ = back.store.SetValue(ctx, rowsLock, rowsTheir)
+				assert.NoError(t, back.store.SetValue(ctx, rowsLock, rowsTheir))
 			}
-		}, 5, &segmentadmin.ImportOptions{AfterLock: nil, Token: "", Fingerprint: "", BatchSize: 0, TempTTL: 0, LockTTL: 0, AllowEmpty: false, Held: false, DryRun: false})
+		}, 5, noOptions())
 		require.ErrorIs(t, err, segmentadmin.ErrLockLost)
 		liveIntact(t)
 	})
@@ -692,13 +789,38 @@ func e2eProtocol(t *testing.T, back *backend) {
 					close(started)
 					<-release
 				}
-			}, 3, &segmentadmin.ImportOptions{AfterLock: nil, Token: "", Fingerprint: "", BatchSize: 0, TempTTL: 0, LockTTL: 0, AllowEmpty: false, Held: false, DryRun: false})
+			}, 3, &segmentadmin.ImportOptions{
+				AfterLock:   nil,
+				Token:       "",
+				Fingerprint: "",
+				BatchSize:   0,
+				TempTTL:     0,
+				LockTTL:     0,
+				AllowEmpty:  false,
+				Held:        false,
+				DryRun:      false,
+			})
 		}()
 
 		<-started
 
-		_, err := segmentadmin.Import(ctx, back.store, target, newReader(t, stringsReader("loser\n")),
-			&segmentadmin.ImportOptions{Token: "second", AfterLock: nil, Fingerprint: "", BatchSize: 0, TempTTL: 0, LockTTL: 0, AllowEmpty: false, Held: false, DryRun: false})
+		_, err := segmentadmin.Import(
+			ctx,
+			back.store,
+			target,
+			newReader(t, stringsReader("loser\n")),
+			&segmentadmin.ImportOptions{
+				Token:       "second",
+				AfterLock:   nil,
+				Fingerprint: "",
+				BatchSize:   0,
+				TempTTL:     0,
+				LockTTL:     0,
+				AllowEmpty:  false,
+				Held:        false,
+				DryRun:      false,
+			},
+		)
 		require.ErrorIs(t, err, segmentadmin.ErrImportRunning)
 		releaseWinner()
 		require.NoError(t, <-winner)
@@ -718,7 +840,24 @@ func e2eProtocol(t *testing.T, back *backend) {
 		require.NoError(t, err)
 		require.NoError(t, back.store.SetValue(ctx, rowsLast, dead))
 
-		require.NoError(t, run(nil, 2, &segmentadmin.ImportOptions{AfterLock: nil, Token: "", Fingerprint: "", BatchSize: 0, TempTTL: 0, LockTTL: 0, AllowEmpty: false, Held: false, DryRun: false}))
+		require.NoError(
+			t,
+			run(
+				nil,
+				2,
+				&segmentadmin.ImportOptions{
+					AfterLock:   nil,
+					Token:       "",
+					Fingerprint: "",
+					BatchSize:   0,
+					TempTTL:     0,
+					LockTTL:     0,
+					AllowEmpty:  false,
+					Held:        false,
+					DryRun:      false,
+				},
+			),
+		)
 
 		exists, _, err := back.store.KeyTTL(ctx, dead)
 		require.NoError(t, err)
@@ -780,14 +919,44 @@ func writerPaths(ctx context.Context, back *backend) error {
 
 	steps := []func() error{
 		func() error {
-			_, err := segmentadmin.Import(ctx, back.store, set, mustReader(&idSource{prefix: "w", n: 3000}),
-				&segmentadmin.ImportOptions{AfterLock: nil, Token: "", Fingerprint: "", BatchSize: 0, TempTTL: 0, LockTTL: 0, AllowEmpty: false, Held: false, DryRun: false})
+			_, err := segmentadmin.Import(
+				ctx,
+				back.store,
+				set,
+				mustReader(&idSource{prefix: "w", n: 3000}),
+				&segmentadmin.ImportOptions{
+					AfterLock:   nil,
+					Token:       "",
+					Fingerprint: "",
+					BatchSize:   0,
+					TempTTL:     0,
+					LockTTL:     0,
+					AllowEmpty:  false,
+					Held:        false,
+					DryRun:      false,
+				},
+			)
 
 			return wrapStep("import", err)
 		},
 		func() error {
-			_, err := segmentadmin.Import(ctx, back.store, set, mustReader(&idSource{prefix: "v", n: 10}),
-				&segmentadmin.ImportOptions{AfterLock: nil, Token: "", Fingerprint: "", BatchSize: 0, TempTTL: 0, LockTTL: 0, AllowEmpty: false, Held: false, DryRun: false})
+			_, err := segmentadmin.Import(
+				ctx,
+				back.store,
+				set,
+				mustReader(&idSource{prefix: "v", n: 10}),
+				&segmentadmin.ImportOptions{
+					AfterLock:   nil,
+					Token:       "",
+					Fingerprint: "",
+					BatchSize:   0,
+					TempTTL:     0,
+					LockTTL:     0,
+					AllowEmpty:  false,
+					Held:        false,
+					DryRun:      false,
+				},
+			)
 
 			return wrapStep("import", err)
 		},
@@ -1152,12 +1321,42 @@ func TestE2EScriptRefusedByTheACL(t *testing.T) {
 				back := maker.build(t, srv, e2eSegments(), &credentials{user: tt.user, pass: password})
 
 				// a live segment that an earlier import (a user with every command) swapped in, without an expiry
-				_, err := segmentadmin.Import(t.Context(), admin.store, set, mustReader(&idSource{prefix: "old", n: 5}),
-					&segmentadmin.ImportOptions{AfterLock: nil, Token: "", Fingerprint: "", BatchSize: 0, TempTTL: 0, LockTTL: 0, AllowEmpty: false, Held: false, DryRun: false})
+				_, err := segmentadmin.Import(
+					t.Context(),
+					admin.store,
+					set,
+					mustReader(&idSource{prefix: "old", n: 5}),
+					&segmentadmin.ImportOptions{
+						AfterLock:   nil,
+						Token:       "",
+						Fingerprint: "",
+						BatchSize:   0,
+						TempTTL:     0,
+						LockTTL:     0,
+						AllowEmpty:  false,
+						Held:        false,
+						DryRun:      false,
+					},
+				)
 				require.NoError(t, err)
 
-				rep, err := segmentadmin.Import(t.Context(), back.store, set, mustReader(&idSource{prefix: "w", n: 10}),
-					&segmentadmin.ImportOptions{AfterLock: nil, Token: "", Fingerprint: "", BatchSize: 0, TempTTL: 0, LockTTL: 0, AllowEmpty: false, Held: false, DryRun: false})
+				rep, err := segmentadmin.Import(
+					t.Context(),
+					back.store,
+					set,
+					mustReader(&idSource{prefix: "w", n: 10}),
+					&segmentadmin.ImportOptions{
+						AfterLock:   nil,
+						Token:       "",
+						Fingerprint: "",
+						BatchSize:   0,
+						TempTTL:     0,
+						LockTTL:     0,
+						AllowEmpty:  false,
+						Held:        false,
+						DryRun:      false,
+					},
+				)
 
 				require.ErrorIs(t, err, segmentadmin.ErrNoPermission, "without %s", tt.command)
 				require.NotErrorIs(t, err, segmentadmin.ErrTempGone, "without %s", tt.command)
@@ -1261,7 +1460,7 @@ func wrap(tb testing.TB, inner segment.Provider) *resolver.Resolver {
 		ctx, cancel := context.WithTimeout(context.Background(), lookupTimeout)
 		defer cancel()
 
-		_ = res.Shutdown(ctx)
+		require.NoError(tb, res.Shutdown(ctx))
 	})
 
 	return res
@@ -1280,11 +1479,31 @@ func makers() []backendMaker {
 		require.NoError(tb, err)
 
 		valkeySegs, _ := providerSegments(segs)
-		prov, err := valkeysegment.New(client, &valkeysegment.Options{Segments: valkeySegs, Timeout: lookupTimeout, Observer: nil, Atomic: nil, Logger: nil, Tracing: tracing.Providers{
-			TracerProvider: nil,
-			MeterProvider:  nil,
-			Propagator:     nil,
-		}, Now: nil, Reconnects: nil, KeyPrefix: "", MissingKey: "", Pipelining: "", MaxIDBytes: 0, BlockingPipeline: 0, ConnWriteTimeout: 0, ConnectTimeout: 0, Retry: false})
+		prov, err := valkeysegment.New(
+			client,
+			&valkeysegment.Options{
+				Segments: valkeySegs,
+				Timeout:  lookupTimeout,
+				Observer: nil,
+				Atomic:   nil,
+				Logger:   nil,
+				Tracing: tracing.Providers{
+					TracerProvider: nil,
+					MeterProvider:  nil,
+					Propagator:     nil,
+				},
+				Now:              nil,
+				Reconnects:       nil,
+				KeyPrefix:        "",
+				MissingKey:       "",
+				Pipelining:       "",
+				MaxIDBytes:       0,
+				BlockingPipeline: 0,
+				ConnWriteTimeout: 0,
+				ConnectTimeout:   0,
+				Retry:            false,
+			},
+		)
 		require.NoError(tb, err)
 
 		adminStore := valkeyadmin.New(client)
@@ -1336,7 +1555,7 @@ func makers() []backendMaker {
 
 		sdkClient := redis.NewUniversalClient(&noRetry)
 
-		tb.Cleanup(func() { _ = sdkClient.Close() })
+		tb.Cleanup(func() { require.NoError(tb, sdkClient.Close()) })
 
 		sdk, err := redisstore.New(sdkClient)
 		require.NoError(tb, err)
@@ -1637,4 +1856,19 @@ func rowsTmp() string {
 
 func rowsOld() string {
 	return segRows + ":import:" + rowsToken() + ":old"
+}
+
+// noOptions is the import with every option at its zero value.
+func noOptions() *segmentadmin.ImportOptions {
+	return &segmentadmin.ImportOptions{
+		AfterLock:   nil,
+		Token:       "",
+		Fingerprint: "",
+		BatchSize:   0,
+		TempTTL:     0,
+		LockTTL:     0,
+		AllowEmpty:  false,
+		Held:        false,
+		DryRun:      false,
+	}
 }

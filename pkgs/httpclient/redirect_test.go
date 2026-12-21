@@ -176,7 +176,7 @@ func TestClients_Redirects(t *testing.T) {
 
 			resp, err := tt.build().Do(req)
 			if resp != nil {
-				_ = resp.Body.Close()
+				require.NoError(t, resp.Body.Close())
 			}
 
 			if tt.wantErr {

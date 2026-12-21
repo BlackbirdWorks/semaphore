@@ -241,7 +241,7 @@ func (srv *server) newClient(tb testing.TB, address string) *redis.Client {
 		ReadTimeout:           time.Second,
 	})
 	client.AddHook(srv.fault)
-	tb.Cleanup(func() { _ = client.Close() })
+	tb.Cleanup(func() { require.NoError(tb, client.Close()) })
 
 	return client
 }
@@ -409,7 +409,19 @@ func TestE2EOneRoundTrip(t *testing.T) {
 	prov := e2eProvider(
 		t,
 		srv,
-		&redissegment.Options{Deployment: redissegment.DeploymentStandalone, MissingKey: redissegment.MissingUnknown, Primaries: nil, Sockets: nil, Segments: nil, Observer: nil, Atomic: nil, KeyPrefix: "", MaxIDBytes: 0, Timeout: 0, Script: false},
+		&redissegment.Options{
+			Deployment: redissegment.DeploymentStandalone,
+			MissingKey: redissegment.MissingUnknown,
+			Primaries:  nil,
+			Sockets:    nil,
+			Segments:   nil,
+			Observer:   nil,
+			Atomic:     nil,
+			KeyPrefix:  "",
+			MaxIDBytes: 0,
+			Timeout:    0,
+			Script:     false,
+		},
 	)
 
 	// a new connection sends its handshake in pipelines: warm the pool with one call before counting
@@ -505,7 +517,7 @@ func TestE2ETimeout(t *testing.T) {
 			conns.Go(func() {
 				<-done
 
-				_ = conn.Close()
+				assert.NoError(t, conn.Close())
 			})
 		}
 	}()
@@ -513,7 +525,7 @@ func TestE2ETimeout(t *testing.T) {
 	t.Cleanup(func() {
 		close(done)
 
-		_ = listener.Close()
+		require.NoError(t, listener.Close())
 
 		// the accept loop calls conns.Go: wait for it to end before conns.Wait (a WaitGroup Add that is not ordered
 		// before Wait is a data race)
@@ -527,7 +539,7 @@ func TestE2ETimeout(t *testing.T) {
 		ReadTimeout:           time.Minute, DialTimeout: time.Minute,
 	})
 
-	t.Cleanup(func() { _ = client.Close() })
+	t.Cleanup(func() { require.NoError(t, client.Close()) })
 
 	prov, err := redissegment.New(client, &redissegment.Options{
 		Deployment: redissegment.DeploymentStandalone,
@@ -936,7 +948,9 @@ func startCluster(t *testing.T) *redis.ClusterClient {
 
 	if out != nil {
 		buf := make([]byte, 4096)
-		n, _ := out.Read(buf)
+		n, err2 := out.Read(buf)
+		require.NoError(t, err2)
+
 		_, _ = body.Write(buf[:n])
 	}
 
@@ -978,7 +992,7 @@ func startCluster(t *testing.T) *redis.ClusterClient {
 		},
 	})
 
-	t.Cleanup(func() { _ = client.Close() })
+	t.Cleanup(func() { require.NoError(t, client.Close()) })
 
 	// every node agrees that the cluster is up and a write goes through
 	require.Eventually(t, func() bool {
@@ -1136,7 +1150,19 @@ func newSnapEnv(tb testing.TB, srv *server, id int64) *snapEnv {
 
 	prov, err := redissegment.New(
 		srv.client,
-		&redissegment.Options{Deployment: redissegment.DeploymentStandalone, Segments: segs, Timeout: 5 * time.Second, Primaries: nil, Sockets: nil, Observer: nil, Atomic: nil, KeyPrefix: "", MissingKey: "", MaxIDBytes: 0, Script: false},
+		&redissegment.Options{
+			Deployment: redissegment.DeploymentStandalone,
+			Segments:   segs,
+			Timeout:    5 * time.Second,
+			Primaries:  nil,
+			Sockets:    nil,
+			Observer:   nil,
+			Atomic:     nil,
+			KeyPrefix:  "",
+			MissingKey: "",
+			MaxIDBytes: 0,
+			Script:     false,
+		},
 	)
 	require.NoError(tb, err)
 
@@ -1212,7 +1238,11 @@ func TestSnapshotAgainstRealStores(t *testing.T) {
 				t.Parallel()
 
 				env := newSnapEnv(t, srv, ids.Add(1))
-				holder, err := snapshot.New("alpha", env.prov, snapshot.Options{Missing: "", MaxMembers: 0, MaxBytes: 0})
+				holder, err := snapshot.New(
+					"alpha",
+					env.prov,
+					snapshot.Options{Missing: "", MaxMembers: 0, MaxBytes: 0},
+				)
 				require.NoError(t, err)
 
 				const members = 25_000
@@ -1273,7 +1303,7 @@ func TestInitRefusesAUserWithoutTheSnapshotCommands(t *testing.T) {
 					Addr: srv.address, Username: tt.user, Password: "pw", ContextTimeoutEnabled: true, MaxRetries: -1,
 				})
 
-				t.Cleanup(func() { _ = client.Close() })
+				t.Cleanup(func() { require.NoError(t, client.Close()) })
 
 				prov, err := redissegment.New(
 					client,

@@ -64,7 +64,7 @@ func startedDAX(t *testing.T) *gopherstack.Server {
 
 	srv, err := gopherstack.StartDAX(ctx)
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = srv.Terminate() })
+	t.Cleanup(func() { require.NoError(t, srv.Terminate()) })
 
 	return srv
 }
@@ -79,7 +79,7 @@ func TestServer_StopDAX(t *testing.T) {
 	live, err := dialDAX(t.Context(), srv.DAXEndpoint)
 	require.NoError(t, err)
 
-	defer func() { _ = live.Close() }()
+	defer func() { require.NoError(t, live.Close()) }()
 
 	assert.False(t, closedWithin(live, daxIdle), "the cluster forwards: the connection stays open")
 
@@ -96,7 +96,7 @@ func TestServer_StopDAX(t *testing.T) {
 				return
 			}
 
-			defer func() { _ = conn.Close() }()
+			defer func() { assert.NoError(t, conn.Close()) }()
 
 			// a connection that was let through before the stop is closed by it, a later one at once
 			closed[i] = closedWithin(conn, daxClosedBound)
@@ -113,7 +113,7 @@ func TestServer_StopDAX(t *testing.T) {
 
 	taken, listenErr := lc.Listen(t.Context(), "tcp", srv.DAXEndpoint)
 	if listenErr == nil {
-		_ = taken.Close()
+		require.NoError(t, taken.Close())
 	}
 
 	require.Error(t, listenErr, "the port stays bound to the helper while the cluster is stopped")
@@ -121,7 +121,7 @@ func TestServer_StopDAX(t *testing.T) {
 	late, err := dialDAX(t.Context(), srv.DAXEndpoint)
 	require.NoError(t, err, "a stopped cluster still accepts the connection")
 
-	defer func() { _ = late.Close() }()
+	defer func() { require.NoError(t, late.Close()) }()
 
 	assert.True(t, closedWithin(late, daxClosedBound), "and closes it at once")
 
@@ -130,7 +130,7 @@ func TestServer_StopDAX(t *testing.T) {
 	again, err := dialDAX(t.Context(), srv.DAXEndpoint)
 	require.NoError(t, err)
 
-	defer func() { _ = again.Close() }()
+	defer func() { require.NoError(t, again.Close()) }()
 
 	assert.False(t, closedWithin(again, daxIdle), "the cluster forwards again")
 }
@@ -160,7 +160,7 @@ func TestServer_Terminate_ReleasesDAX(t *testing.T) {
 			conn, err := dialDAX(ctx, srv.DAXEndpoint)
 			require.NoError(t, err)
 
-			defer func() { _ = conn.Close() }()
+			defer func() { require.NoError(t, conn.Close()) }()
 
 			if tt.stopped {
 				srv.StopDAX(t)
