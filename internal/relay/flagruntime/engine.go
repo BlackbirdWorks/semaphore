@@ -59,8 +59,9 @@ type Option func(*Engine)
 // field means its default.
 type InlineLimits struct {
 	// IDs is the most ids of one segment, Bytes the most bytes of the ids of one segment, FlagBytes the most bytes that
-	// the segments of one flag write into its rules.
-	IDs, Bytes, FlagBytes int
+	// the segments of one flag write into its rules, FlagSetBytes the most bytes that the segments of all the flags of
+	// one flag set write into their rules.
+	IDs, Bytes, FlagBytes, FlagSetBytes int
 }
 
 // Engine is the reconcile engine. One goroutine ([Engine.Run]) is the only writer of the [Holder]; the other

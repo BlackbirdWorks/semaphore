@@ -12,6 +12,7 @@ const (
 	pathInlinedIDs       = "server.inProcessEvaluation.maxInlinedSegmentSize.ids"
 	pathInlinedBytes     = "server.inProcessEvaluation.maxInlinedSegmentSize.bytes"
 	pathInlinedFlagBytes = "server.inProcessEvaluation.maxInlinedFlagBytes"
+	pathInlinedSetBytes  = "server.inProcessEvaluation.maxInlinedFlagSetBytes"
 
 	// MaxInlinedSegmentIDsCeiling is the largest value of maxInlinedSegmentSize.ids.
 	MaxInlinedSegmentIDsCeiling = 10000
@@ -19,6 +20,8 @@ const (
 	MaxInlinedSegmentBytesCeiling = 1 << 20
 	// MaxInlinedFlagBytesCeiling is the largest value of maxInlinedFlagBytes: 4 MiB.
 	MaxInlinedFlagBytesCeiling = 4 << 20
+	// MaxInlinedFlagSetBytesCeiling is the largest value of maxInlinedFlagSetBytes: 64 MiB.
+	MaxInlinedFlagSetBytesCeiling = 64 << 20
 
 	inProcessObjectDef = "InProcessObject"
 )
@@ -31,7 +34,11 @@ type InProcess struct {
 	MaxInlinedSegmentSize *SegmentSize `json:"maxInlinedSegmentSize,omitzero" validate:"-" yaml:"maxInlinedSegmentSize"`
 	// MaxInlinedFlagBytes is the most bytes that the segments of one flag write into its rules, over all its rules and
 	// all the uses of its segments. Default 256KiB, at most 4MiB.
-	MaxInlinedFlagBytes *ByteSize `json:"maxInlinedFlagBytes,omitempty" validate:"-" yaml:"maxInlinedFlagBytes,omitempty"`
+	MaxInlinedFlagBytes *ByteSize `json:"maxInlinedFlagBytes,omitempty" validate:"-" yaml:"maxInlinedFlagBytes,omitempty" jsonschema_description:"The most bytes that the segments of one flag write into its rules. From one byte up to 4MiB; default 256KiB."`
+	// MaxInlinedFlagSetBytes is the most bytes that the segments of all the flags of one flag set write into their
+	// rules. Past it the remaining flags (in the order of their keys) are served disabled to in-process clients and
+	// evaluated by the relay. Default 8MiB, at least one byte, at most 64MiB.
+	MaxInlinedFlagSetBytes *ByteSize `json:"maxInlinedFlagSetBytes,omitempty" validate:"-" yaml:"maxInlinedFlagSetBytes,omitempty" jsonschema_description:"The most bytes that the segments of all the flags of one flag set write into their rules. From one byte up to 64MiB; default 8MiB."`
 	// Enabled serves POST /v1/flag/configuration, which hands the flag configuration, with its targeting rules, to the
 	// in-process providers of GO Feature Flag. It is not part of OFREP. Default false: no route.
 	Enabled bool `json:"enabled,omitzero" validate:"-" yaml:"enabled,omitempty"`
@@ -43,9 +50,9 @@ type InProcessObject InProcess
 // SegmentSize is the bound of one segment that is written into the rules of a flag.
 type SegmentSize struct {
 	// IDs is the most ids of one segment. Default 1000, at least 1, at most 10000.
-	IDs *int `json:"ids,omitempty" validate:"-" yaml:"ids,omitempty"`
+	IDs *int `json:"ids,omitempty" validate:"-" yaml:"ids,omitempty" jsonschema:"minimum=1,maximum=10000"`
 	// Bytes is the most bytes of the ids of one segment. Default 64KiB, at least one byte, at most 1MiB.
-	Bytes *ByteSize `json:"bytes,omitempty" validate:"-" yaml:"bytes,omitempty"`
+	Bytes *ByteSize `json:"bytes,omitempty" validate:"-" yaml:"bytes,omitempty" jsonschema_description:"The most bytes of the ids of one segment. From one byte up to 1MiB; default 64KiB."`
 }
 
 // UnmarshalYAML implements [yaml.Unmarshaler]: a boolean, or an object. The bootstrap file is read as YAML (JSON is
@@ -100,5 +107,10 @@ func (v *validator) inProcessEvaluation(setting *InProcess) {
 	flag := setting.MaxInlinedFlagBytes
 	if flag != nil && (*flag < 1 || *flag > MaxInlinedFlagBytesCeiling) {
 		v.failf(pathInlinedFlagBytes, ErrInvalidValue, "expected a size from one byte up to 4MiB, such as \"256KiB\"")
+	}
+
+	flagSet := setting.MaxInlinedFlagSetBytes
+	if flagSet != nil && (*flagSet < 1 || *flagSet > MaxInlinedFlagSetBytesCeiling) {
+		v.failf(pathInlinedSetBytes, ErrInvalidValue, "expected a size from one byte up to 64MiB, such as \"8MiB\"")
 	}
 }

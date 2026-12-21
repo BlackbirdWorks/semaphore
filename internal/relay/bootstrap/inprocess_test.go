@@ -14,6 +14,7 @@ const (
 	pathIDs       = pathInProcess + ".maxInlinedSegmentSize.ids"
 	pathBytes     = pathInProcess + ".maxInlinedSegmentSize.bytes"
 	pathFlag      = pathInProcess + ".maxInlinedFlagBytes"
+	pathFlagSet   = pathInProcess + ".maxInlinedFlagSetBytes"
 )
 
 // server.inProcessEvaluation is a boolean, or an object with the bounds of the segments written into the rules.
@@ -28,6 +29,7 @@ func TestParse_InProcessEvaluation(t *testing.T) {
 		wantIDs      int
 		wantBytes    int64
 		wantFlagSize int64
+		wantSetSize  int64
 	}{
 		{name: "absent", doc: settingsBase},
 		{name: "enabled", doc: settingsBase + "server:\n  inProcessEvaluation: true\n", wantEnabled: true},
@@ -49,6 +51,12 @@ func TestParse_InProcessEvaluation(t *testing.T) {
 			doc: settingsBase + "server:\n  inProcessEvaluation:\n    enabled: true\n" +
 				"    maxInlinedSegmentSize: {ids: 10000, bytes: 1MiB}\n    maxInlinedFlagBytes: 4MiB\n",
 			wantEnabled: true, wantIDs: 10000, wantBytes: 1 << 20, wantFlagSize: 4 << 20,
+		},
+		{
+			name: "the flag set bound and its ceiling",
+			doc: settingsBase + "server:\n  inProcessEvaluation:\n    enabled: true\n" +
+				"    maxInlinedFlagSetBytes: 64MiB\n",
+			wantEnabled: true, wantSetSize: 64 << 20,
 		},
 		{
 			name:    "a bound without enabled leaves the route off",
@@ -99,6 +107,16 @@ func TestParse_InProcessEvaluation(t *testing.T) {
 			wantErr: pathFlag,
 		},
 		{
+			name:    "flag set bytes of zero",
+			doc:     settingsBase + "server:\n  inProcessEvaluation: {maxInlinedFlagSetBytes: 0B}\n",
+			wantErr: pathFlagSet,
+		},
+		{
+			name:    "flag set bytes above the ceiling",
+			doc:     settingsBase + "server:\n  inProcessEvaluation: {maxInlinedFlagSetBytes: 65MiB}\n",
+			wantErr: pathFlagSet,
+		},
+		{
 			name:    "flag bytes above the ceiling",
 			doc:     settingsBase + "server:\n  inProcessEvaluation: {maxInlinedFlagBytes: 5MiB}\n",
 			wantErr: pathFlag,
@@ -142,6 +160,13 @@ func TestParse_InProcessEvaluation(t *testing.T) {
 			assert.Equal(t, tt.wantIDs, ids)
 			assert.Equal(t, tt.wantBytes, bytes)
 			assert.Equal(t, tt.wantFlagSize, flag)
+
+			var flagSet int64
+			if setting.MaxInlinedFlagSetBytes != nil {
+				flagSet = int64(*setting.MaxInlinedFlagSetBytes)
+			}
+
+			assert.Equal(t, tt.wantSetSize, flagSet)
 		})
 	}
 }

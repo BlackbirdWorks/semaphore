@@ -667,5 +667,9 @@ func inlineLimits(cfg *bootstrap.Config) flagruntime.InlineLimits {
 		limits.FlagBytes = int(*setting.MaxInlinedFlagBytes)
 	}
 
+	if setting.MaxInlinedFlagSetBytes != nil {
+		limits.FlagSetBytes = int(*setting.MaxInlinedFlagSetBytes)
+	}
+
 	return limits
 }

@@ -26,6 +26,73 @@ var ErrNotInlinable = errors.New("a segment cannot be written into the rules")
 // that says why the segment cannot be inlined.
 type MemberLookup func(name string) ([]string, error)
 
+// ErrInlineBudget is wrapped (with [ErrNotInlinable]) by the error of a flag whose segments would take more bytes in its
+// rules than the bytes it was given.
+var ErrInlineBudget = errors.New("the members would take more bytes than the flag may hold")
+
+// MemberList is the text of the members of one segment, ready to be written into rules: sorted, quoted and joined once,
+// shared by every rule of every flag that uses the segment. It is immutable.
+type MemberList struct {
+	// text is `"a","b"`, empty for a segment with no usable member.
+	text string
+}
+
+// NewMemberList writes the ids as the list of a membership test: sorted, in the quoted form of the query language. The
+// empty id is skipped (the relay never reads an empty attribute as an identifier). An id that cannot be written as it is
+// refuses the list (the error wraps [ErrNotInlinable]). The slice is not changed.
+func NewMemberList(ids []string) (*MemberList, error) {
+	sorted := slices.Clone(ids)
+	slices.Sort(sorted)
+
+	var out strings.Builder
+
+	for _, id := range sorted {
+		if id == "" {
+			continue
+		}
+
+		if !InlinableMember(id) {
+			return nil, fmt.Errorf("%w: a member holds text that cannot be written into a rule as it is (a control "+
+				"character, a quote, a backslash, invalid text) or is a whole number", ErrNotInlinable)
+		}
+
+		if out.Len() > 0 {
+			_ = out.WriteByte(',')
+		}
+
+		_, _ = out.WriteString(`"` + id + `"`)
+	}
+
+	return &MemberList{text: out.String()}, nil
+}
+
+// size is the number of bytes that the list adds to a rule with an attribute of the given length, the test around it
+// included.
+func (l *MemberList) size(attribute string) int {
+	if l.text == "" {
+		return len(emptyMembership(attribute))
+	}
+
+	return len(attribute) + len(" in []") + len(l.text)
+}
+
+// query is the query that holds when the attribute is one of the members. An empty list holds for no value.
+func (l *MemberList) query(attribute string) string {
+	if l.text == "" {
+		return emptyMembership(attribute)
+	}
+
+	return attribute + " in [" + l.text + "]"
+}
+
+func emptyMembership(attribute string) string {
+	return attribute + " pr and not (" + attribute + " pr)"
+}
+
+// MemberListLookup gives the list of members of a segment, or an error (wrapping [ErrNotInlinable]) that says why the
+// segment cannot be inlined.
+type MemberListLookup func(name string) (*MemberList, error)
+
 // inlineBudget counts the bytes written into the rules of one flag.
 type inlineBudget struct {
 	left, limit int
@@ -43,21 +110,43 @@ type inlineBudget struct {
 // always safe, a wrong value is not. The flag it is called on is not changed, and the copy shares what it does not
 // rewrite.
 func (f *InternalFlag) InlineSegments(members MemberLookup, maxBytes int) (*InternalFlag, error) {
+	inlined, _, err := f.InlineLists(func(name string) (*MemberList, error) {
+		ids, err := members(name)
+		if err != nil {
+			return nil, err
+		}
+
+		return NewMemberList(ids)
+	}, maxBytes)
+
+	return inlined, err
+}
+
+// InlineLists is [InternalFlag.InlineSegments] for a caller that holds the lists of its segments, made once and shared
+// by many flags. It also returns the bytes that the segments take in the rules of the flag. Past maxBytes the error
+// wraps [ErrInlineBudget].
+func (f *InternalFlag) InlineLists(members MemberListLookup, maxBytes int) (*InternalFlag, int, error) {
 	budget := &inlineBudget{left: maxBytes, limit: maxBytes}
 
-	return f.withMembers(members, budget)
+	inlined, err := f.withMembers(members, budget)
+	if err != nil {
+		return nil, 0, err
+	}
+
+	return inlined, budget.limit - budget.left, nil
 }
 
 func (b *inlineBudget) take(n int) error {
 	b.left -= n
 	if b.left < 0 {
-		return fmt.Errorf("%w: the flag would take more than %d bytes of ids in its rules", ErrNotInlinable, b.limit)
+		return fmt.Errorf("%w: %w: the flag would take more than %d bytes of ids in its rules",
+			ErrNotInlinable, ErrInlineBudget, b.limit)
 	}
 
 	return nil
 }
 
-func (f *InternalFlag) withMembers(members MemberLookup, budget *inlineBudget) (*InternalFlag, error) {
+func (f *InternalFlag) withMembers(members MemberListLookup, budget *inlineBudget) (*InternalFlag, error) {
 	out := *f
 
 	if f.Rules != nil {
@@ -87,7 +176,7 @@ func (f *InternalFlag) withMembers(members MemberLookup, budget *inlineBudget) (
 	return &out, nil
 }
 
-func inlineRules(rules []Rule, members MemberLookup, budget *inlineBudget) ([]Rule, error) {
+func inlineRules(rules []Rule, members MemberListLookup, budget *inlineBudget) ([]Rule, error) {
 	out := slices.Clone(rules)
 
 	for i := range out {
@@ -101,17 +190,18 @@ func inlineRules(rules []Rule, members MemberLookup, budget *inlineBudget) ([]Ru
 		}
 
 		query, err := parser.InlineSegments(*rule.Query, func(name, attribute string) (string, error) {
-			ids, lookupErr := members(name)
+			list, lookupErr := members(name)
 			if lookupErr != nil {
 				return "", lookupErr
 			}
 
-			text, textErr := membershipQuery(attribute, ids)
-			if textErr != nil {
-				return "", textErr
+			// the bytes are taken before the text is made: a flag over its bound costs nothing more
+			takeErr := budget.take(list.size(attribute))
+			if takeErr != nil {
+				return "", takeErr
 			}
 
-			return text, budget.take(len(text))
+			return list.query(attribute), nil
 		})
 		if err != nil {
 			return nil, fmt.Errorf("rewriting the rule: %w", err)
@@ -187,29 +277,4 @@ func isWholeNumber(id string) bool {
 	}
 
 	return digits == "0" && id == "0" || digits[0] != '0'
-}
-
-// membershipQuery is the query that holds when the attribute is one of the ids, as the relay answers a segment term.
-// An empty segment holds for no value.
-func membershipQuery(attribute string, ids []string) (string, error) {
-	texts := make([]string, 0, len(ids))
-
-	for _, id := range ids {
-		if id == "" {
-			continue // the relay never reads an empty attribute as an identifier
-		}
-
-		if !InlinableMember(id) {
-			return "", fmt.Errorf("%w: a member holds text that cannot be written into a rule as it is (a control "+
-				"character, a quote, a backslash, invalid text) or is a whole number", ErrNotInlinable)
-		}
-
-		texts = append(texts, `"`+id+`"`)
-	}
-
-	if len(texts) == 0 {
-		return attribute + " pr and not (" + attribute + " pr)", nil
-	}
-
-	return attribute + " in [" + strings.Join(texts, ",") + "]", nil
 }

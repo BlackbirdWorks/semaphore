@@ -22,6 +22,10 @@ const (
 	// DefaultMaxInlinedFlagBytes is the default most bytes that the segments of one flag write into its rules, counted
 	// as emitted in the rewritten rules, over all its rules and all the uses of its segments.
 	DefaultMaxInlinedFlagBytes = 256 << 10
+	// DefaultMaxInlinedFlagSetBytes is the default most bytes that the segments of all the flags of one flag set write
+	// into their rules. It bounds what one flag set holds (the rewritten rules of its flags, in the running state and in
+	// the answer that is served): 8 MiB is thirty flags of the default bound of a flag, or many more small ones.
+	DefaultMaxInlinedFlagSetBytes = 8 << 20
 )
 
 // DefaultWithdrawnCap is the default size of the list of withdrawn flag sets in the status.
@@ -146,6 +150,8 @@ type stage struct {
 	cloneO  bool
 	cloneD  bool
 	cloneS  bool
+	// frags are the lists of members that this build made for the rules: one for each member set.
+	frags   memberFragments
 	segGood bool // a segments object became resolvable or stopped being so
 	docsChg bool
 }
@@ -164,12 +170,14 @@ type scanSums struct {
 func NewBuilder(svc *flagdef.Service, opts BuilderOptions) *Builder {
 	inline := InlineLimits{
 		IDs: DefaultMaxInlinedSegmentIDs, Bytes: DefaultMaxInlinedSegmentBytes, FlagBytes: DefaultMaxInlinedFlagBytes,
+		FlagSetBytes: DefaultMaxInlinedFlagSetBytes,
 	}
 
 	if given := opts.Inline; given != nil {
 		inline.IDs = cmp.Or(max(given.IDs, 0), inline.IDs)
 		inline.Bytes = cmp.Or(max(given.Bytes, 0), inline.Bytes)
 		inline.FlagBytes = cmp.Or(max(given.FlagBytes, 0), inline.FlagBytes)
+		inline.FlagSetBytes = cmp.Or(max(given.FlagSetBytes, 0), inline.FlagSetBytes)
 	}
 
 	if opts.WithdrawnCap <= 0 {

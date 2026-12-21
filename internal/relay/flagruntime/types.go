@@ -281,8 +281,9 @@ func (f *FlagSet) SegmentUse(flagKey string) ([]string, bool) {
 
 	use := f.uses[flagKey]
 
-	// a snapshot segment that is written into the rules needs no server
-	return use.names, use.dynamic && use.inlined == nil || use.unresolved
+	// a segment that is written into the rules needs no server; a public flag set never writes its members, so the
+	// relay evaluates its flags
+	return use.names, use.dynamic && use.inlined == nil || use.unresolved || use.public
 }
 
 // SegmentKind tells the kind of the segments that the rules of a flag use: lookup when one is a lookup segment, else
