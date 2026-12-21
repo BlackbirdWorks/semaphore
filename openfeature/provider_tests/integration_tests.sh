@@ -118,10 +118,19 @@ java_suites() {
   }
   export -f mvn_retry
   export settings
-  local dir
+  local dir surefire_version
   for dir in java-integration-tests ofrep-java-tests; do
+    surefire_version=$(awk '
+      /<artifactId>maven-surefire-plugin<\/artifactId>/ { found = 1; next }
+      found && /<version>/ { gsub(/.*<version>|<\/version>.*/, ""); gsub(/^[[:space:]]+|[[:space:]]+$/, ""); print; exit }
+      found && /<\/plugin>/ { exit }
+    ' "${TESTS}/${dir}/pom.xml")
+    if [[ -z "${surefire_version}" ]]; then
+      echo "ERROR: could not read maven-surefire-plugin version from ${TESTS}/${dir}/pom.xml" >&2
+      return 1
+    fi
     (cd "${TESTS}/${dir}" && RETRY_PAUSE=30 "${RETRY}" "${ATTEMPTS}" bash -c 'mvn_retry "$@"' _ test -Dtest=NoSuchTest -Dsurefire.failIfNoSpecifiedTests=false)
-    (cd "${TESTS}/${dir}" && RETRY_PAUSE=30 "${RETRY}" "${ATTEMPTS}" bash -c 'mvn_retry "$@"' _ -q dependency:get -Dartifact=org.apache.maven.surefire:surefire-junit-platform:3.6.1)
+    (cd "${TESTS}/${dir}" && RETRY_PAUSE=30 "${RETRY}" "${ATTEMPTS}" bash -c 'mvn_retry "$@"' _ -q dependency:get -Dartifact="org.apache.maven.surefire:surefire-junit-platform:${surefire_version}")
     (cd "${TESTS}/${dir}" && mvn -s "${settings}" -o test)
   done
 }
