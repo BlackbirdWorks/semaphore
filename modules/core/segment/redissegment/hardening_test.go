@@ -35,9 +35,9 @@ const (
 type initFixture struct {
 	setSegs, keySegs, bothSegs           map[string]redissegment.SegmentOptions
 	atomicOpts                           *redissegment.Options
-	roPipe, plainPipe                    []string
 	setKey, keyID, setID, pingCmd        string
 	smis, exists, existsKey, script, sha string
+	roPipe, plainPipe                    []string
 }
 
 type initCase struct {
@@ -196,7 +196,7 @@ func newInitFixture() initFixture {
 	}
 }
 
-func initCasesA(fx *initFixture) []initCase {
+func initCasesA(fixture *initFixture) []initCase {
 	return []initCase{
 		{
 			name:  "set layout probes SMISMEMBER and EXISTS of its own key",
@@ -205,7 +205,7 @@ func initCasesA(fx *initFixture) []initCase {
 				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: redissegment.MissingUnknown,
 				Atomic:     new(false),
-				Segments:   fx.setSegs,
+				Segments:   fixture.setSegs,
 				Primaries:  nil,
 				Sockets:    nil,
 				Observer:   nil,
@@ -214,14 +214,14 @@ func initCasesA(fx *initFixture) []initCase {
 				Timeout:    0,
 				Script:     false,
 			},
-			wantPipelines: [][]string{{fx.pingCmd, fx.smis, fx.exists}},
+			wantPipelines: [][]string{{fixture.pingCmd, fixture.smis, fixture.exists}},
 		},
 		{
 			name:  "set layout without the key check probes SMISMEMBER only",
 			store: &fakeStore{},
 			opts: &redissegment.Options{
 				Deployment: redissegment.DeploymentStandalone,
-				Segments:   fx.setSegs,
+				Segments:   fixture.setSegs,
 				MissingKey: redissegment.MissingNotMember,
 				Primaries:  nil,
 				Sockets:    nil,
@@ -232,7 +232,7 @@ func initCasesA(fx *initFixture) []initCase {
 				Timeout:    0,
 				Script:     false,
 			},
-			wantPipelines: [][]string{{fx.pingCmd, fx.smis}},
+			wantPipelines: [][]string{{fixture.pingCmd, fixture.smis}},
 		},
 		{
 			name:  "keys layout probes EXISTS under its prefix",
@@ -241,7 +241,7 @@ func initCasesA(fx *initFixture) []initCase {
 				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: redissegment.MissingUnknown,
 				Atomic:     new(false),
-				Segments:   fx.keySegs,
+				Segments:   fixture.keySegs,
 				Primaries:  nil,
 				Sockets:    nil,
 				Observer:   nil,
@@ -250,7 +250,7 @@ func initCasesA(fx *initFixture) []initCase {
 				Timeout:    0,
 				Script:     false,
 			},
-			wantPipelines: [][]string{{fx.pingCmd, fx.existsKey}},
+			wantPipelines: [][]string{{fixture.pingCmd, fixture.existsKey}},
 		},
 		{
 			name:  "both layouts probe both",
@@ -259,7 +259,7 @@ func initCasesA(fx *initFixture) []initCase {
 				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: redissegment.MissingUnknown,
 				Atomic:     new(false),
-				Segments:   fx.bothSegs,
+				Segments:   fixture.bothSegs,
 				Primaries:  nil,
 				Sockets:    nil,
 				Observer:   nil,
@@ -268,7 +268,7 @@ func initCasesA(fx *initFixture) []initCase {
 				Timeout:    0,
 				Script:     false,
 			},
-			wantPipelines: [][]string{{fx.pingCmd, fx.smis, fx.exists, fx.existsKey}},
+			wantPipelines: [][]string{{fixture.pingCmd, fixture.smis, fixture.exists, fixture.existsKey}},
 		},
 		{
 			name:  "the probe is in the configured namespace",
@@ -276,7 +276,7 @@ func initCasesA(fx *initFixture) []initCase {
 			opts: &redissegment.Options{
 				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: redissegment.MissingUnknown, Atomic: new(false),
-				Segments:   fx.setSegs,
+				Segments:   fixture.setSegs,
 				KeyPrefix:  "audience:",
 				Primaries:  nil,
 				Sockets:    nil,
@@ -286,30 +286,33 @@ func initCasesA(fx *initFixture) []initCase {
 				Script:     false,
 			},
 			wantPipelines: [][]string{{
-				fx.pingCmd, "smismember audience:{beta} " + fx.setID, "exists audience:{beta}",
+				fixture.pingCmd, "smismember audience:{beta} " + fixture.setID, "exists audience:{beta}",
 			}},
 		},
 		{
-			name: "atomic probes the script it runs, read-only", store: &fakeStore{}, opts: fx.atomicOpts,
-			wantPipelines: [][]string{fx.roPipe}, wantScriptCmd: "evalsha_ro",
+			name: "atomic probes the script it runs, read-only", store: &fakeStore{}, opts: fixture.atomicOpts,
+			wantPipelines: [][]string{fixture.roPipe}, wantScriptCmd: "evalsha_ro",
 		},
 		{
 			name:          "atomic falls back to the plain script commands",
 			store:         &fakeStore{unknown: map[string]bool{cmdEvalRO: true}},
-			opts:          fx.atomicOpts,
-			wantPipelines: [][]string{fx.roPipe, fx.plainPipe},
+			opts:          fixture.atomicOpts,
+			wantPipelines: [][]string{fixture.roPipe, fixture.plainPipe},
 			wantScriptCmd: cmdEvalSHA,
 		},
 		{
-			name: "atomic falls back when only EVALSHA_RO is refused", store: denying("evalsha_ro"),
-			opts: fx.atomicOpts, wantPipelines: [][]string{fx.roPipe, fx.plainPipe}, wantScriptCmd: cmdEvalSHA,
+			name:          "atomic falls back when only EVALSHA_RO is refused",
+			store:         denying("evalsha_ro"),
+			opts:          fixture.atomicOpts,
+			wantPipelines: [][]string{fixture.roPipe, fixture.plainPipe},
+			wantScriptCmd: cmdEvalSHA,
 		},
 		{
 			name:  "atomic without the key check uses SMISMEMBER, so it probes that",
 			store: &fakeStore{},
 			opts: &redissegment.Options{
 				Deployment: redissegment.DeploymentStandalone,
-				Segments:   fx.setSegs,
+				Segments:   fixture.setSegs,
 				Script:     true,
 				MissingKey: redissegment.MissingNotMember,
 				Primaries:  nil,
@@ -320,7 +323,7 @@ func initCasesA(fx *initFixture) []initCase {
 				MaxIDBytes: 0,
 				Timeout:    0,
 			},
-			wantPipelines: [][]string{{fx.pingCmd, fx.smis}},
+			wantPipelines: [][]string{{fixture.pingCmd, fixture.smis}},
 		},
 		{
 			name:  "no segment, nothing to probe but the store",
@@ -338,12 +341,12 @@ func initCasesA(fx *initFixture) []initCase {
 				Timeout:    0,
 				Script:     false,
 			},
-			wantPipelines: [][]string{{fx.pingCmd}},
+			wantPipelines: [][]string{{fixture.pingCmd}},
 		},
 	}
 }
 
-func initCasesB(fx *initFixture) []initCase {
+func initCasesB(fixture *initFixture) []initCase {
 	return []initCase{
 		{
 			name:  "set layout without SMISMEMBER",
@@ -352,7 +355,7 @@ func initCasesB(fx *initFixture) []initCase {
 				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: redissegment.MissingUnknown,
 				Atomic:     new(false),
-				Segments:   fx.setSegs,
+				Segments:   fixture.setSegs,
 				Primaries:  nil,
 				Sockets:    nil,
 				Observer:   nil,
@@ -364,7 +367,7 @@ func initCasesB(fx *initFixture) []initCase {
 			wantErr:       redissegment.ErrServer,
 			wantClass:     redissegment.ClassServer,
 			wantMsg:       msgInit + "the command SMISMEMBER is not available: " + msgServer,
-			wantPipelines: [][]string{{fx.pingCmd, fx.smis, fx.exists}},
+			wantPipelines: [][]string{{fixture.pingCmd, fixture.smis, fixture.exists}},
 		},
 		{
 			name:  "set layout without EXISTS",
@@ -373,7 +376,7 @@ func initCasesB(fx *initFixture) []initCase {
 				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: redissegment.MissingUnknown,
 				Atomic:     new(false),
-				Segments:   fx.setSegs,
+				Segments:   fixture.setSegs,
 				Primaries:  nil,
 				Sockets:    nil,
 				Observer:   nil,
@@ -385,7 +388,7 @@ func initCasesB(fx *initFixture) []initCase {
 			wantErr:       redissegment.ErrServer,
 			wantClass:     redissegment.ClassServer,
 			wantMsg:       msgInit + "the command EXISTS is not available: " + msgServer,
-			wantPipelines: [][]string{{fx.pingCmd, fx.smis, fx.exists}},
+			wantPipelines: [][]string{{fixture.pingCmd, fixture.smis, fixture.exists}},
 		},
 		{
 			name:  "keys layout without EXISTS",
@@ -394,7 +397,7 @@ func initCasesB(fx *initFixture) []initCase {
 				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: redissegment.MissingUnknown,
 				Atomic:     new(false),
-				Segments:   fx.keySegs,
+				Segments:   fixture.keySegs,
 				Primaries:  nil,
 				Sockets:    nil,
 				Observer:   nil,
@@ -406,19 +409,19 @@ func initCasesB(fx *initFixture) []initCase {
 			wantErr:       redissegment.ErrServer,
 			wantClass:     redissegment.ClassServer,
 			wantMsg:       msgInit + "the command EXISTS is not available: " + msgServer,
-			wantPipelines: [][]string{{fx.pingCmd, fx.existsKey}},
+			wantPipelines: [][]string{{fixture.pingCmd, fixture.existsKey}},
 		},
 		{
 			name: "atomic without any script command", store: denying("eval_ro", "eval"),
-			opts: fx.atomicOpts, wantErr: redissegment.ErrServer, wantClass: redissegment.ClassServer,
+			opts: fixture.atomicOpts, wantErr: redissegment.ErrServer, wantClass: redissegment.ClassServer,
 			wantMsg:       msgInit + "the command EVAL is not available: " + msgServer,
-			wantPipelines: [][]string{fx.roPipe, fx.plainPipe},
+			wantPipelines: [][]string{fixture.roPipe, fixture.plainPipe},
 		},
 		{
 			name: "atomic without EVALSHA", store: denying("eval_ro", "evalsha"),
-			opts: fx.atomicOpts, wantErr: redissegment.ErrServer, wantClass: redissegment.ClassServer,
+			opts: fixture.atomicOpts, wantErr: redissegment.ErrServer, wantClass: redissegment.ClassServer,
 			wantMsg:       msgInit + "the command EVALSHA is not available: " + msgServer,
-			wantPipelines: [][]string{fx.roPipe, fx.plainPipe},
+			wantPipelines: [][]string{fixture.roPipe, fixture.plainPipe},
 		},
 		{
 			name:  "PING refused by the ACL: the other probes tell that the store answers",
@@ -427,7 +430,7 @@ func initCasesB(fx *initFixture) []initCase {
 				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: redissegment.MissingUnknown,
 				Atomic:     new(false),
-				Segments:   fx.setSegs,
+				Segments:   fixture.setSegs,
 				Primaries:  nil,
 				Sockets:    nil,
 				Observer:   nil,
@@ -436,7 +439,7 @@ func initCasesB(fx *initFixture) []initCase {
 				Timeout:    0,
 				Script:     false,
 			},
-			wantPipelines: [][]string{{fx.pingCmd, fx.smis, fx.exists}},
+			wantPipelines: [][]string{{fixture.pingCmd, fixture.smis, fixture.exists}},
 		},
 		{
 			name:  nameStoreDown,
@@ -445,7 +448,7 @@ func initCasesB(fx *initFixture) []initCase {
 				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: redissegment.MissingUnknown,
 				Atomic:     new(false),
-				Segments:   fx.setSegs,
+				Segments:   fixture.setSegs,
 				Primaries:  nil,
 				Sockets:    nil,
 				Observer:   nil,
@@ -457,7 +460,7 @@ func initCasesB(fx *initFixture) []initCase {
 			wantErr:       redissegment.ErrUnavailable,
 			wantClass:     redissegment.ClassUnavailable,
 			wantMsg:       "redis segment: init failed: redis segment: store unavailable",
-			wantPipelines: [][]string{{fx.pingCmd, fx.smis, fx.exists}},
+			wantPipelines: [][]string{{fixture.pingCmd, fixture.smis, fixture.exists}},
 		},
 	}
 }
@@ -465,9 +468,9 @@ func initCasesB(fx *initFixture) []initCase {
 func TestInit(t *testing.T) {
 	t.Parallel()
 
-	fx := newInitFixture()
+	fixture := newInitFixture()
 
-	tests := slices.Concat(initCasesA(&fx), initCasesB(&fx))
+	tests := slices.Concat(initCasesA(&fixture), initCasesB(&fixture))
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
