@@ -202,7 +202,7 @@ exporters:
 		require.NotNil(t, built[0].Usage, tt.name)
 		t.Cleanup(func() {
 			if built[0].Closer != nil {
-				_ = built[0].Closer.Close()
+				require.NoError(t, built[0].Closer.Close())
 			}
 		})
 
@@ -215,7 +215,7 @@ exporters:
 			rollbackCtx, cancelRollback := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
 			defer cancelRollback()
 
-			_ = lockTx.Rollback(rollbackCtx)
+			require.NoError(t, lockTx.Rollback(rollbackCtx))
 		})
 
 		_, lockErr := lockTx.Exec(ctx, "LOCK TABLE "+tt.tablePrefix+"_last IN ACCESS EXCLUSIVE MODE")

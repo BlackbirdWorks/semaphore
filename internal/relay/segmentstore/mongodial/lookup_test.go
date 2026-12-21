@@ -60,7 +60,7 @@ func TestConnections_HungServerEndsTheCallAtTheLookupBound(t *testing.T) {
 				return
 			}
 
-			t.Cleanup(func() { _ = conn.Close() })
+			t.Cleanup(func() { assert.NoError(t, conn.Close()) })
 
 			select {
 			case entered <- struct{}{}:
@@ -69,7 +69,7 @@ func TestConnections_HungServerEndsTheCallAtTheLookupBound(t *testing.T) {
 		}
 	}()
 
-	t.Cleanup(func() { _ = lis.Close() })
+	t.Cleanup(func() { require.NoError(t, lis.Close()) })
 
 	doc := "version: 2\nconnections:\n  db:\n    type: mongodb\n    database: " + database + "\n" +
 		"    uri: {fromEnv: " + uriEnv + "}\n    lookupTimeout: 10ms\n    timeouts: {request: 10m}\n"

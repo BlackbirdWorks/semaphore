@@ -139,7 +139,8 @@ func TestDispatcher_StopPanic(t *testing.T) {
 	go func() {
 		defer close(done)
 
-		_, _ = disp.Shutdown(bound)
+		_, err2 := disp.Shutdown(bound)
+		assert.NoError(t, err2)
 	}()
 
 	select {
@@ -185,7 +186,8 @@ func TestDispatcher_DroppedCountPanicKeepsStatusReadable(t *testing.T) {
 	bound, stop := context.WithTimeout(t.Context(), 20*time.Second)
 	defer stop()
 
-	_, _ = disp.Shutdown(bound)
+	_, err = disp.Shutdown(bound)
+	require.NoError(t, err)
 
 	read := make(chan events.Status, 1)
 

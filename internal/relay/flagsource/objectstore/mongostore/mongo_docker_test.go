@@ -83,7 +83,7 @@ func scenarioGoff(t *testing.T, server *realMongo, reader string) {
 	old := &mongodbretriever.Retriever{URI: reader, Database: database, Collection: "goff"}
 	require.NoError(t, old.Init(logctx.With(t.Context(), nilguard.Discard()), nil))
 
-	t.Cleanup(func() { _ = old.Shutdown(t.Context()) })
+	t.Cleanup(func() { require.NoError(t, old.Shutdown(t.Context())) })
 
 	theirs, err := old.Retrieve(t.Context())
 	require.NoError(t, err)

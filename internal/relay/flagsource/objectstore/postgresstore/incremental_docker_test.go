@@ -188,7 +188,7 @@ func scenarioIncrementalLongTransaction(t *testing.T, server *realPostgres, _ st
 	writer, err := server.admin.Begin(t.Context())
 	require.NoError(t, err)
 
-	t.Cleanup(func() { _ = writer.Rollback(context.Background()) })
+	t.Cleanup(func() { require.NoError(t, writer.Rollback(context.Background())) })
 
 	_, err = writer.Exec(t.Context(), `UPDATE `+name+` SET config = '{"v":"2"}' WHERE flag_name = 'x'`)
 	require.NoError(t, err)
@@ -242,7 +242,7 @@ func scenarioIncrementalLongUpdate(t *testing.T, server *realPostgres, _ string)
 	writer, err := server.admin.Begin(t.Context())
 	require.NoError(t, err)
 
-	t.Cleanup(func() { _ = writer.Rollback(context.Background()) })
+	t.Cleanup(func() { require.NoError(t, writer.Rollback(context.Background())) })
 
 	_, err = writer.Exec(t.Context(), `UPDATE `+name+` SET config = '{"v":"2"}' WHERE flag_name = 'x'`)
 	require.NoError(t, err)

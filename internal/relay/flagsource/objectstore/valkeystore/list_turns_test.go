@@ -64,7 +64,7 @@ func (p *turnProxy) serve(t *testing.T, client net.Conn, target string) {
 
 	server, err := dialer.DialContext(t.Context(), "tcp", target)
 	if err != nil {
-		_ = client.Close()
+		require.NoError(t, client.Close())
 
 		return
 	}

@@ -138,7 +138,7 @@ func TestCloudStore_ClientSection(t *testing.T) {
 				return nil, fmt.Errorf("gcs: %w", err)
 			}
 
-			t.Cleanup(func() { _ = store.Close(context.Background()) })
+			t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
 
 			return store, nil
 		},

@@ -532,7 +532,9 @@ func TestAzureStore_Tracing(t *testing.T) {
 				headers.record(r)
 				w.Header().Set("ETag", tagOne)
 				w.WriteHeader(tt.status)
-				_, _ = w.Write([]byte(bodyABC))
+
+				_, err := w.Write([]byte(bodyABC))
+				assert.NoError(t, err)
 			}))
 			t.Cleanup(srv.Close)
 
@@ -599,7 +601,9 @@ func TestAzureBlobStore_ParallelGets(t *testing.T) {
 		}
 
 		w.Header().Set("ETag", tagOne)
-		_, _ = w.Write([]byte("ok"))
+
+		_, err := w.Write([]byte("ok"))
+		assert.NoError(t, err)
 	}))
 
 	var (

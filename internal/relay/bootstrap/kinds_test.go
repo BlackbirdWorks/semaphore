@@ -286,7 +286,8 @@ func TestExporterKinds(t *testing.T) {
 
 				wantEvents := bootstrap.DefaultMaxEvents
 				if explicit := bodyValue(tcase.body, "maxEventInMemory"); explicit != "" {
-					wantEvents, _ = strconv.Atoi(explicit)
+					wantEvents, err = strconv.Atoi(explicit)
+					require.NoError(t, err)
 				}
 
 				assert.Equal(t, wantEvents, *got.MaxEventInMemory)

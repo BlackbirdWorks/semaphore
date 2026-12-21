@@ -25,13 +25,13 @@ func TestBrokers_BroadcastAfterAndDuringCloseDropsTheChange(t *testing.T) {
 			svc.Register(newMockConn(), setA)
 
 			return func() { svc.BroadcastFlagChanges(setA, notifier.DiffCache{}) },
-				func() { _ = svc.Close(context.Background()) }
+				func() { assert.NoError(t, svc.Close(context.Background())) }
 		},
 		"sse broker": func() (func(), func()) {
 			svc := stream.NewSSEBroker()
 
-			return func() { _ = svc.BroadcastFlagChanges(setA, notifier.DiffCache{}) },
-				func() { _ = svc.Close(context.Background()) }
+			return func() { assert.NoError(t, svc.BroadcastFlagChanges(setA, notifier.DiffCache{})) },
+				func() { assert.NoError(t, svc.Close(context.Background())) }
 		},
 	}
 

@@ -14,6 +14,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/api/opentelemetry"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 const (
@@ -138,7 +139,7 @@ func TestOtelService_Environment_SwitchOn(t *testing.T) {
 			assert.Equal(t, tt.wantTraces, svc.Enabled(&tt.settings))
 			assert.Equal(t, tt.wantMetrics, svc.MeterProvider() != nil)
 
-			require.NoError(t, svc.Stop(t.Context()))
+			testhelpers.LogError(t, svc.Stop(t.Context()))
 		})
 	}
 }
@@ -390,7 +391,8 @@ func TestOtelService_Environment_Exporter(t *testing.T) {
 	)
 
 	collector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		_, _ = io.Copy(io.Discard, r.Body)
+		_, err := io.Copy(io.Discard, r.Body)
+		assert.NoError(t, err)
 
 		mu.Lock()
 

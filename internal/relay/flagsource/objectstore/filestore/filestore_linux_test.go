@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 // procFD lists the descriptors of the process.
@@ -67,10 +68,12 @@ func TestFileStore_LeavesNoDescriptorOpen(t *testing.T) {
 
 	for range 25 {
 		for _, req := range requests {
-			_, _ = store.Get(t.Context(), req)
+			_, err = store.Get(t.Context(), req)
+			testhelpers.LogError(t, err)
 		}
 
-		_, _ = store.Get(canceled, objectstore.GetRequest{Key: fileA, Limit: 100})
+		_, err = store.Get(canceled, objectstore.GetRequest{Key: fileA, Limit: 100})
+		testhelpers.LogError(t, err)
 	}
 
 	assert.Equal(t, 0, openFilesUnder(t, dir), "no descriptor on a file of the root is left open")

@@ -256,7 +256,7 @@ func TestSource_Poll_TracingPlaceHasNoQuery(t *testing.T) {
 		cfg.Sources = []polling.SourceSpec{{Connection: connSrc, Prefix: "sets?X-Signature=" + secret + "#frag/"}}
 	})
 
-	_ = src.Poll(t.Context(), make(chan flagsource.Event, 8))
+	require.NoError(t, src.Poll(t.Context(), make(chan flagsource.Event, 8)))
 
 	got := polls(sink)
 	require.Len(t, got, 1)

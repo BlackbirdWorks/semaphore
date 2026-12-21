@@ -945,8 +945,8 @@ func startStreamingServer(
 
 	t.Cleanup(func() { srv.Stop(context.Background()) })
 	// cleanups run last in, first out: the streams end first, so the graceful shutdown has nothing to wait for.
-	t.Cleanup(func() { _ = wsService.Close(context.Background()) })
-	t.Cleanup(func() { _ = sseService.Close(context.Background()) })
+	t.Cleanup(func() { require.NoError(t, wsService.Close(context.Background())) })
+	t.Cleanup(func() { require.NoError(t, sseService.Close(context.Background())) })
 
 	baseURL := fmt.Sprintf(httpLocalhostD, port)
 	// both listeners are bound and open: a request to the main one waits in its backlog until it serves. Waiting on
@@ -1013,13 +1013,14 @@ func recordFixture(t *testing.T, baseURL string, tt *fixtureCase) string {
 	resp := doReq(nil)
 	if tt.followETag {
 		etag := resp.Header.Get("ETag")
-		_, _ = io.Copy(io.Discard, resp.Body)
+		_, err := io.Copy(io.Discard, resp.Body)
+		require.NoError(t, err)
 		require.NoError(t, resp.Body.Close())
 
 		require.NotEmpty(t, etag, "the first response has no ETag")
 		resp = doReq(map[string]string{protocol.HeaderIfNoneMatch: etag})
 	}
-	defer func() { _ = resp.Body.Close() }()
+	defer func() { require.NoError(t, resp.Body.Close()) }()
 
 	var buf strings.Builder
 	fmt.Fprintf(&buf, "status: %d\n", resp.StatusCode)
@@ -1036,16 +1037,19 @@ func recordFixture(t *testing.T, baseURL string, tt *fixtureCase) string {
 	case tt.headersOnly:
 		_, _ = buf.WriteString("(stream, body not recorded)\n")
 	case tt.noBody:
-		_, _ = io.Copy(io.Discard, resp.Body)
+		_, err := io.Copy(io.Discard, resp.Body)
+		require.NoError(t, err)
 
 		_, _ = buf.WriteString(bodyNotRecordedN)
 	case strings.HasPrefix(tt.fixture, "swagger_"):
 		// the document changes with the swagger library, status and content type are what is pinned.
-		_, _ = io.Copy(io.Discard, resp.Body)
+		_, err := io.Copy(io.Discard, resp.Body)
+		require.NoError(t, err)
 
 		_, _ = buf.WriteString(bodyNotRecordedN)
 	case strings.HasPrefix(tt.path, debugPprof) && resp.StatusCode == http.StatusOK:
-		_, _ = io.Copy(io.Discard, resp.Body)
+		_, err := io.Copy(io.Discard, resp.Body)
+		require.NoError(t, err)
 
 		_, _ = buf.WriteString(bodyNotRecordedN)
 	default:
@@ -1091,7 +1095,7 @@ func checkMetricSeries(t *testing.T, conf *testConf, baseURL string) {
 	resp, err := testclient.New(t).Do(req)
 	require.NoError(t, err)
 
-	defer func() { _ = resp.Body.Close() }()
+	defer func() { require.NoError(t, resp.Body.Close()) }()
 
 	var lines []string
 

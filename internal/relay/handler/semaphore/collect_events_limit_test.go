@@ -373,7 +373,8 @@ func BenchmarkCollectEvalData_Handle(b *testing.B) {
 			b.ReportAllocs()
 
 			for b.Loop() {
-				_, _ = ctrl.Handle(b.Context(), input)
+				_, err := ctrl.Handle(b.Context(), input)
+				require.NoError(b, err)
 			}
 		})
 	}

@@ -39,7 +39,7 @@ func TestWebsocketBroadcastReachesOnlyItsFlagSet(t *testing.T) {
 
 			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
-			t.Cleanup(func() { _ = svc.Close(context.Background()) })
+			t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 			inA := make([]*mockConn, tt.inA)
 			inB := make([]*mockConn, tt.inB)
@@ -85,7 +85,7 @@ func TestWebsocketBroadcastToAnEmptyFlagSetVisitsNobody(t *testing.T) {
 
 	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
-	t.Cleanup(func() { _ = svc.Close(context.Background()) })
+	t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 	for i := range 100 {
 		svc.Register(newMockConn(), "other-"+strconv.Itoa(i%10))
@@ -116,7 +116,7 @@ func TestWebsocketBroadcastWhileClientsMove(t *testing.T) {
 
 	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
-	t.Cleanup(func() { _ = svc.Close(context.Background()) })
+	t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 	stayA := make([]*mockConn, stayers)
 	stayB := make([]*mockConn, stayers)
@@ -194,7 +194,7 @@ func TestWebsocketRegisteredClientNeverMissesALaterBroadcast(t *testing.T) {
 
 	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
-	t.Cleanup(func() { _ = svc.Close(context.Background()) })
+	t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 	done := budget(t).Done()
 
@@ -237,7 +237,7 @@ func TestWebsocketReRegistrationNeverHidesTheConnection(t *testing.T) {
 
 	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
-	t.Cleanup(func() { _ = svc.Close(context.Background()) })
+	t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 	conn := newMockConn()
 
@@ -283,7 +283,7 @@ func TestWebsocketReconnectMovesToTheRightFlagSet(t *testing.T) {
 
 	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
-	t.Cleanup(func() { _ = svc.Close(context.Background()) })
+	t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 	moved := newMockConn()
 	other := newMockConn()
@@ -360,7 +360,7 @@ func TestWebsocketIndexReturnsToEmpty(t *testing.T) {
 
 			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
-			t.Cleanup(func() { _ = svc.Close(context.Background()) })
+			t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 			conns := make([]*mockConn, sets)
 
@@ -439,7 +439,7 @@ func TestWebsocketFlagSetShrinks(t *testing.T) {
 
 			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
-			t.Cleanup(func() { _ = svc.Close(context.Background()) })
+			t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 			alive := registerPeak(t, svc, tt.peak, tt.keepEvery)
 

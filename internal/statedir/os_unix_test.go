@@ -570,7 +570,7 @@ func TestOS_AParentThatCannotBeReadDoesNotDisableThePersistence(t *testing.T) {
 	require.NoError(t, os.Mkdir(parent, 0o700))
 	require.NoError(t, os.Chmod(parent, 0o300))
 
-	t.Cleanup(func() { _ = os.Chmod(parent, 0o700) })
+	t.Cleanup(func() { require.NoError(t, os.Chmod(parent, 0o700)) })
 
 	dir := filepath.Join(parent, "state")
 
@@ -633,7 +633,7 @@ func TestOS_OwnershipIsCheckedAfterAForcedReopen(t *testing.T) {
 	objects := filepath.Join(dir, "objects")
 	require.NoError(t, os.Chmod(objects, 0o500))
 
-	t.Cleanup(func() { _ = os.Chmod(objects, 0o700) })
+	t.Cleanup(func() { require.NoError(t, os.Chmod(objects, 0o700)) })
 
 	run.saveAndFlush(persistOf(etagTwo, snapshotTwo, contentAlpha, contentBeta))
 	require.Equal(t, uint64(1), run.store.Hooks().StateStatus().SaveErrors, "the write fails")

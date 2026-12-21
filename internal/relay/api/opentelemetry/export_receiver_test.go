@@ -15,6 +15,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/api/opentelemetry"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
@@ -38,7 +39,7 @@ func exporting(t *testing.T) (func(), *slogutil.ObservedLogs) {
 		_, span := svc.TracerProvider().Tracer("test").Start(ctx, "work")
 		span.End()
 
-		_ = svc.TracerProvider().ForceFlush(ctx) // a failing receiver is the subject of the rows
+		testhelpers.LogError(t, svc.TracerProvider().ForceFlush(ctx)) // a failing receiver is the subject of the rows
 	}, logs
 }
 
@@ -75,7 +76,7 @@ func TestExportState_GRPCReceiverAnswersUnimplemented(t *testing.T) {
 
 	server := grpc.NewServer()
 
-	go func() { _ = server.Serve(listener) }()
+	go func() { assert.NoError(t, server.Serve(listener)) }()
 
 	t.Cleanup(server.Stop)
 

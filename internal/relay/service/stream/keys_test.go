@@ -233,7 +233,7 @@ func TestSSEDisconnectRevoked(t *testing.T) {
 
 			svc := stream.NewSSEBroker()
 
-			t.Cleanup(func() { _ = svc.Close(context.Background()) })
+			t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 			subscribed := make(chan string, 8)
 
@@ -333,7 +333,7 @@ func connectSSE(t *testing.T, base, key, set string) *sseClient {
 
 	resp, err := testclient.New(t).Do(req)
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = resp.Body.Close() })
+	t.Cleanup(func() { require.NoError(t, resp.Body.Close()) })
 
 	client := &sseClient{lines: make(chan string, 8), ended: make(chan struct{})}
 
@@ -358,7 +358,7 @@ func TestSSEServeKeyedRefusesAKeyRevokedWhileItRegisters(t *testing.T) {
 
 	svc := stream.NewSSEBroker()
 
-	t.Cleanup(func() { _ = svc.Close(context.Background()) })
+	t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 	recorder := httptest.NewRecorder()
 	req := httptest.NewRequestWithContext(t.Context(), http.MethodGet, "/?stream="+setOne, http.NoBody)
@@ -491,7 +491,7 @@ func TestSSEBlockedWriteEndsAtRevocation(t *testing.T) {
 
 	svc := stream.NewSSEBroker()
 
-	t.Cleanup(func() { _ = svc.Close(context.Background()) })
+	t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 	subscribed := make(chan string, 1)
 
@@ -609,7 +609,7 @@ func TestSSETeardownKeepsAWriteDeadline(t *testing.T) {
 				stream.WithClock(func() time.Time { return now }),
 			)
 
-			t.Cleanup(func() { _ = svc.Close(context.Background()) })
+			t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 			subscribed := make(chan string, 1)
 
@@ -709,7 +709,7 @@ func TestSSEQuietStreamKeepsItsConnection(t *testing.T) {
 
 			svc := stream.NewSSEBroker(stream.WithWriteTimeout(time.Minute), stream.WithSSEHeartbeatInterval(0))
 
-			t.Cleanup(func() { _ = svc.Close(context.Background()) })
+			t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 			subscribed := make(chan string, 1)
 			finished := make(chan struct{})
@@ -739,7 +739,7 @@ func TestSSEQuietStreamKeepsItsConnection(t *testing.T) {
 			resp, err := srv.Client().Do(req)
 			require.NoError(t, err)
 
-			t.Cleanup(func() { _ = resp.Body.Close() })
+			t.Cleanup(func() { require.NoError(t, resp.Body.Close()) })
 
 			assert.Equal(t, tt.wantProtocol, resp.ProtoMajor)
 
@@ -832,7 +832,7 @@ func TestWebsocketBroker_DisconnectFlagSet(t *testing.T) {
 
 			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
-			t.Cleanup(func() { _ = svc.Close(context.Background()) })
+			t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 			keyedOne := &closableConn{}
 			anonOne := &closableConn{}
@@ -900,7 +900,7 @@ func TestSSEBroker_DisconnectFlagSet(t *testing.T) {
 
 			svc := stream.NewSSEBroker()
 
-			t.Cleanup(func() { _ = svc.Close(context.Background()) })
+			t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 			subscribed := make(chan string, 4)
 

@@ -20,6 +20,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/polling"
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 const (
@@ -126,7 +127,7 @@ func (b *twoBuckets) pass(t *testing.T) {
 	t.Helper()
 
 	out := make(chan flagsource.Event, 1000)
-	require.NoError(t, b.src.Poll(t.Context(), out))
+	testhelpers.LogError(t, b.src.Poll(t.Context(), out))
 
 	close(out)
 
@@ -566,7 +567,7 @@ func TestConsumer_SourcePrecedence_AnUnreadableEarlierFileOfOneSourceDoesNotHold
 
 	setEvents := func() map[told]int {
 		out := make(chan flagsource.Event, 1000)
-		require.NoError(t, rig.src.Poll(t.Context(), out))
+		testhelpers.LogError(t, rig.src.Poll(t.Context(), out))
 
 		close(out)
 

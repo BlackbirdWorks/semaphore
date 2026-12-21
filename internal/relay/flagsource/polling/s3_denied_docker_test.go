@@ -58,7 +58,9 @@ func startSwitchedS3(t *testing.T, target, code string) *switchedS3 {
 
 			w.Header().Set("Content-Type", "application/xml")
 			w.WriteHeader(http.StatusForbidden)
-			_, _ = w.Write([]byte("<Error><Code>" + code + "</Code><Message>refused</Message></Error>"))
+
+			_, err2 := w.Write([]byte("<Error><Code>" + code + "</Code><Message>refused</Message></Error>"))
+			assert.NoError(t, err2)
 
 			return
 		}

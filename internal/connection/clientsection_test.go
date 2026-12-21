@@ -282,7 +282,8 @@ func TestFactory_ClientSectionHTTPReachesTheTransport(t *testing.T) {
 			var conns atomic.Int64
 
 			srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-				_, _ = w.Write([]byte(valueHello))
+				_, err := w.Write([]byte(valueHello))
+				assert.NoError(t, err)
 			}))
 			srv.Config.ConnState = func(_ net.Conn, state http.ConnState) {
 				if state == http.StateNew {
@@ -307,7 +308,8 @@ func TestFactory_ClientSectionHTTPReachesTheTransport(t *testing.T) {
 				)
 				require.NoError(t, getErr)
 
-				_, _ = io.Copy(io.Discard, out.Body)
+				_, err = io.Copy(io.Discard, out.Body)
+				require.NoError(t, err)
 				require.NoError(t, out.Body.Close())
 			}
 

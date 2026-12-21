@@ -14,6 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 const (
@@ -103,7 +104,7 @@ func TestLogStart(t *testing.T) {
 			require.NoError(t, svc.Init(t.Context(), &tt.settings))
 			require.NoError(t, svc.InitMetrics(t.Context(), &tt.settings))
 
-			t.Cleanup(func() { _ = svc.Stop(t.Context()) })
+			t.Cleanup(func() { testhelpers.LogError(t, svc.Stop(t.Context())) })
 
 			var out bytes.Buffer
 

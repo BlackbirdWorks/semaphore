@@ -161,7 +161,7 @@ func TestDAXClient_Retry(t *testing.T) {
 				connection.WithDAXDialer(func(*dax.Config) (connection.DAXBackend, error) { return fake, nil }),
 			)
 			require.NoError(t, fac.Set("accelerated", retrySpec(tt.maxAttempts)))
-			t.Cleanup(func() { _ = fac.Replace(map[string]connection.Spec{}) })
+			t.Cleanup(func() { require.NoError(t, fac.Replace(map[string]connection.Spec{})) })
 
 			client, err := fac.DAX(ctx, "accelerated")
 			require.NoError(t, err)

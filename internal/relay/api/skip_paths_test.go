@@ -49,7 +49,7 @@ func (r *skipRow) serve(t *testing.T) (*tracetest.SpanRecorder, *slogutil.Observ
 	recorder := tracetest.NewSpanRecorder()
 	provider := trace.NewTracerProvider(trace.WithSpanProcessor(tracing.NewSuppressFilter(recorder)))
 
-	t.Cleanup(func() { _ = provider.Shutdown(context.WithoutCancel(t.Context())) })
+	t.Cleanup(func() { require.NoError(t, provider.Shutdown(context.WithoutCancel(t.Context()))) })
 
 	metrics, err := metric.NewMetrics()
 	require.NoError(t, err)

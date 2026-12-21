@@ -21,6 +21,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/mongofake"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
@@ -62,7 +63,12 @@ func connectionIn(t *testing.T, db, extra string) (*bootstrap.Connection, bootst
 
 	doc := "version: 2\nconnections:\n  db:\n    type: mongodb\n    database: " + db + "\n" +
 		"    uri: {fromEnv: " + uriEnv + "}\n" + extra
-	opts := bootstrap.LoadOptions{LookupEnv: func(name string) (string, bool) { return "", name == "" }, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false}
+	opts := bootstrap.LoadOptions{
+		LookupEnv:          func(name string) (string, bool) { return "", name == "" },
+		ReadFile:           nil,
+		AllowInlineSecrets: false,
+		SkipRelayChecks:    false,
+	}
 
 	cfg, err := bootstrap.Parse([]byte(doc), nil, opts)
 	require.NoError(t, err)
@@ -94,7 +100,7 @@ func dialIn(t *testing.T, uri, db, extra string) (*dialed, error) {
 		return nil, fmt.Errorf("dial: %w", err)
 	}
 
-	t.Cleanup(func() { _ = handle.Close() })
+	t.Cleanup(func() { testhelpers.LogError(t, handle.Close()) })
 
 	return &dialed{Handle: handle}, nil
 }

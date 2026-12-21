@@ -440,8 +440,8 @@ func TestDispatcher_CancelledReloadDoesNotCutTheDrains(t *testing.T) {
 	done := make(chan events.ReloadSet, 1)
 
 	go func() {
-		set, err := disp.Apply(canceled(), nil)
-		assert.NoError(t, err)
+		set, err2 := disp.Apply(canceled(), nil)
+		assert.NoError(t, err2)
 		done <- set
 	}()
 
@@ -471,8 +471,8 @@ func TestDispatcher_ShutdownDoesNotWaitForAReload(t *testing.T) {
 
 	go func() {
 		// "a" leaves and its Stop hangs: the reload waits for it (for an hour)
-		set, err := disp.Apply(context.Background(), defs("b"))
-		assert.NoError(t, err)
+		set, err2 := disp.Apply(context.Background(), defs("b"))
+		assert.NoError(t, err2)
 		reloaded <- set
 	}()
 
@@ -481,8 +481,8 @@ func TestDispatcher_ShutdownDoesNotWaitForAReload(t *testing.T) {
 	finished := make(chan events.ShutdownReport, 1)
 
 	go func() {
-		report, err := disp.Shutdown(canceled())
-		assert.NoError(t, err)
+		report, err2 := disp.Shutdown(canceled())
+		assert.NoError(t, err2)
 		finished <- report
 	}()
 
@@ -554,7 +554,10 @@ func TestDispatcher_ReloadBuildErrorChangesNothing(t *testing.T) {
 	disp := newDispatcher(t, &events.DispatcherConfig{NewManager: fac.build})
 	require.NoError(t, disp.Start(context.Background()))
 
-	t.Cleanup(func() { _, _ = disp.Shutdown(canceled()) })
+	t.Cleanup(func() {
+		_, err := disp.Shutdown(canceled())
+		require.NoError(t, err)
+	})
 
 	_, err := disp.Apply(context.Background(), defs("a"))
 	require.NoError(t, err)
@@ -884,7 +887,10 @@ func TestDispatcher_WaitDrainsSeesTheDrainOfAShutdown(t *testing.T) {
 			_, err := disp.Apply(context.Background(), defs("a"))
 			require.NoError(t, err)
 
-			go func() { _, _ = disp.Shutdown(context.Background()) }()
+			go func() {
+				_, err2 := disp.Shutdown(context.Background())
+				assert.NoError(t, err2)
+			}()
 
 			// the exporter is being closed, and its Stop holds
 			await(t, fac.stopEntered, "the exporter to be closed")

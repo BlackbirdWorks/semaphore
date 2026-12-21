@@ -13,6 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/postgresstore"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/cutoff"
 	"github.com/blackbirdworks/semaphore/testhelpers/pgfake"
 )
@@ -127,7 +128,8 @@ func TestPostgresStore_Tracing(t *testing.T) {
 			srv.Inject(tcase.fault)
 
 			ctx, parent := provider.Tracer("test").Start(t.Context(), "poll")
-			_, _ = read(ctx, store, "flags/"+secretMarker+".json", "") // the flag set is a bind parameter
+			_, err := read(ctx, store, "flags/"+secretMarker+".json", "")
+			testhelpers.LogError(t, err) // the flag set is a bind parameter
 
 			parent.End()
 

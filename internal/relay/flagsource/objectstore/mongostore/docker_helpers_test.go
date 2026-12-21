@@ -46,7 +46,7 @@ func startMongo(t *testing.T) *realMongo {
 
 	admin, err := mongo.Connect(options.Client().ApplyURI(userURI(host, rootUser, rootPassword(), "admin")))
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = admin.Disconnect(context.WithoutCancel(t.Context())) })
+	t.Cleanup(func() { require.NoError(t, admin.Disconnect(context.WithoutCancel(t.Context()))) })
 
 	return &realMongo{admin: admin, host: host}
 }

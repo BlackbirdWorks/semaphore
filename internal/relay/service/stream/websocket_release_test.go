@@ -7,6 +7,7 @@ import (
 	"weak"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
 )
@@ -40,7 +41,7 @@ func TestWebsocketRemovedClientsAreReleased(t *testing.T) {
 
 			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
-			t.Cleanup(func() { _ = svc.Close(context.Background()) })
+			t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 			// the connections live only inside the helper and the broker: the test holds weak pointers
 			left, stayed := registerAndRemove(svc, tt.clients, tt.leaving)

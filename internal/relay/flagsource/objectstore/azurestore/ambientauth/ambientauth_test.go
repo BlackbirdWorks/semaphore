@@ -47,13 +47,15 @@ func TestAzureBlobStore_AnswerCannotSteerTheToken(t *testing.T) {
 		mu.Unlock()
 
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write(
+
+		_, err := w.Write(
 			[]byte(
 				`{"access_token":"` + testsecret.Decode(
 					"dGhlLXRva2Vu",
 				) + `","expires_on":"` + farFuture + `","token_type":"Bearer"}`,
 			),
 		)
+		assert.NoError(t, err)
 	}))
 	t.Cleanup(identity.Close)
 

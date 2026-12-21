@@ -17,6 +17,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/api/opentelemetry"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
@@ -51,13 +52,16 @@ func TestExportStateLines(t *testing.T) {
 
 	require.NoError(t, svc.Init(ctx, settings))
 
-	t.Cleanup(func() { _ = svc.Stop(context.WithoutCancel(ctx)) })
+	t.Cleanup(func() { require.NoError(t, svc.Stop(context.WithoutCancel(ctx))) })
 
 	flush := func() {
 		_, span := svc.TracerProvider().Tracer("test").Start(ctx, "work")
 		span.End()
 
-		_ = svc.TracerProvider().ForceFlush(ctx) // the error of a failing exporter is the subject of the test
+		testhelpers.LogError(
+			t,
+			svc.TracerProvider().ForceFlush(ctx),
+		) // the error of a failing exporter is the subject of the test
 	}
 
 	for range 50 {
@@ -92,13 +96,13 @@ func TestExportStateLines_Refused(t *testing.T) {
 	svc := opentelemetry.NewOtelService(opentelemetry.WithSpanExporter(exporter))
 	require.NoError(t, svc.Init(ctx, &opentelemetry.Settings{OTLPEndpoint: "http://127.0.0.1:4318"}))
 
-	t.Cleanup(func() { _ = svc.Stop(context.WithoutCancel(ctx)) })
+	t.Cleanup(func() { require.NoError(t, svc.Stop(context.WithoutCancel(ctx))) })
 
 	for range 50 {
 		_, span := svc.TracerProvider().Tracer("test").Start(ctx, "work")
 		span.End()
 
-		_ = svc.TracerProvider().ForceFlush(ctx) // the failing exporter is the subject of the test
+		testhelpers.LogError(t, svc.TracerProvider().ForceFlush(ctx)) // the failing exporter is the subject of the test
 	}
 
 	failing := logs.FilterMessageSnippet("trace export is failing").All()
@@ -111,7 +115,7 @@ func TestExportStateLines_Refused(t *testing.T) {
 	_, span := svc.TracerProvider().Tracer("test").Start(ctx, "work")
 	span.End()
 
-	_ = svc.TracerProvider().ForceFlush(ctx)
+	require.NoError(t, svc.TracerProvider().ForceFlush(ctx))
 
 	assert.Len(t, logs.FilterMessage("trace export recovered").All(), 1)
 }

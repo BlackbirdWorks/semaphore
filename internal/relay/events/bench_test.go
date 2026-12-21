@@ -51,7 +51,8 @@ func benchDispatcher(b *testing.B, exporters int, gate chan struct{}) *events.Di
 			close(gate)
 		}
 
-		_, _ = disp.Shutdown(canceled())
+		_, err2 := disp.Shutdown(canceled())
+		require.NoError(b, err2)
 	})
 
 	return disp
@@ -106,7 +107,10 @@ func BenchmarkCollect(b *testing.B) {
 		_, err := disp.Apply(context.Background(), defs("a"))
 		require.NoError(b, err)
 
-		b.Cleanup(func() { _, _ = disp.Shutdown(canceled()) })
+		b.Cleanup(func() {
+			_, err2 := disp.Shutdown(canceled())
+			require.NoError(b, err2)
+		})
 
 		for range queueSize {
 			require.True(b, disp.Collect(event))
@@ -158,7 +162,10 @@ func BenchmarkExportBatch(b *testing.B) {
 			_, err := disp.Apply(context.Background(), []events.ExporterDef{expDef})
 			require.NoError(b, err)
 
-			b.Cleanup(func() { _, _ = disp.Shutdown(canceled()) })
+			b.Cleanup(func() {
+				_, err2 := disp.Shutdown(canceled())
+				require.NoError(b, err2)
+			})
 
 			batchEvents := make([]*exporter.FeatureEvent, batch)
 			for i := range batchEvents {

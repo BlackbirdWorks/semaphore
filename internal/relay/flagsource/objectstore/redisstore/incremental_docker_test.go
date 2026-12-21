@@ -113,7 +113,7 @@ func TestDocker_RedisStore_IncrementalCluster(t *testing.T) {
 
 			admin := redis.NewUniversalClient(server.RedisOptions())
 
-			t.Cleanup(func() { _ = admin.Close() })
+			t.Cleanup(func() { require.NoError(t, admin.Close()) })
 
 			write := func(name, value string) {
 				t.Helper()

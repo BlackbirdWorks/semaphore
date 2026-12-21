@@ -14,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentstore/dialtest"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 // The keys and the commands that several tests use.
@@ -39,7 +40,7 @@ func clientOf(t *testing.T, address string, mod func(*redis.Options)) *redis.Cli
 
 	client := redis.NewClient(opts)
 
-	t.Cleanup(func() { _ = client.Close() })
+	t.Cleanup(func() { require.NoError(t, client.Close()) })
 
 	return client
 }
@@ -247,7 +248,8 @@ func TestStub_Hold(t *testing.T) {
 	got := make(chan string, 1)
 
 	go func() {
-		value, _ := client.Get(t.Context(), "a").Result()
+		value, err := client.Get(t.Context(), "a").Result()
+		assert.NoError(t, err)
 
 		got <- value
 	}()
@@ -394,7 +396,7 @@ func TestCluster(t *testing.T) {
 		Addrs: cluster.Addresses(), DisableIdentity: true, MaxRetries: -1,
 	})
 
-	t.Cleanup(func() { _ = client.Close() })
+	t.Cleanup(func() { require.NoError(t, client.Close()) })
 
 	value, err := client.Get(t.Context(), "key-b").Result()
 	require.NoError(t, err)
@@ -425,7 +427,7 @@ func TestCluster(t *testing.T) {
 	// a node that is asked for a key of another node says so
 	direct := redis.NewClient(&redis.Options{Addr: cluster.Nodes()[0].Address(), DisableIdentity: true, MaxRetries: -1})
 
-	t.Cleanup(func() { _ = direct.Close() })
+	t.Cleanup(func() { require.NoError(t, direct.Close()) })
 
 	moved := 0
 
@@ -467,7 +469,7 @@ func TestStub_HoldKeepsAPipelinedCommand(t *testing.T) {
 	conn, err := dialer.DialContext(t.Context(), "tcp", stub.Address())
 	require.NoError(t, err)
 
-	t.Cleanup(func() { _ = conn.Close() })
+	t.Cleanup(func() { require.NoError(t, conn.Close()) })
 
 	_, err = io.WriteString(conn, "*2\r\n$3\r\nGET\r\n$1\r\na\r\n")
 	require.NoError(t, err)
@@ -515,7 +517,7 @@ func TestStub_HoldEndsWhenAClientWithManyPipelinedCommandsCloses(t *testing.T) {
 	conn, err := dialer.DialContext(t.Context(), "tcp", stub.Address())
 	require.NoError(t, err)
 
-	t.Cleanup(func() { _ = conn.Close() })
+	t.Cleanup(func() { testhelpers.LogError(t, conn.Close()) })
 
 	const pings = 300 // 4,200 bytes: more than the 4,096 of a default buffer
 

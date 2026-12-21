@@ -731,7 +731,9 @@ func TestFactory_AssumeRoleHops(t *testing.T) {
 
 			sts := caSTS.startCounting(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set(headerType, contentXML)
-				_, _ = io.WriteString(w, assumeRoleXML())
+
+				_, err := io.WriteString(w, assumeRoleXML())
+				assert.NoError(t, err)
 			}))
 			s3srv := caS3.startCounting(t, okHandler())
 

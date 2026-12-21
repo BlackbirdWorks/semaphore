@@ -198,7 +198,7 @@ func newGate(t *testing.T, target string) *gate {
 	})
 
 	t.Cleanup(func() {
-		_ = listener.Close()
+		require.NoError(t, listener.Close())
 
 		gat.wg.Wait()
 	})
@@ -244,7 +244,7 @@ func TestE2E_FlagSourceValkeyUnreachableAtStart(t *testing.T) {
 
 	admin := redis.NewClient(&redis.Options{Addr: address, DisableIdentity: true})
 
-	t.Cleanup(func() { _ = admin.Close() })
+	t.Cleanup(func() { require.NoError(t, admin.Close()) })
 
 	require.NoError(t, admin.Set(t.Context(), "flags/a.yaml", flagsYAML(1), 0).Err())
 	require.NoError(t, admin.Set(t.Context(), "flagsets/one.yaml", setFileOne, 0).Err())

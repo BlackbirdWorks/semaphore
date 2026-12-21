@@ -210,7 +210,7 @@ func TestSentinel_DialFailures_Docker(t *testing.T) {
 
 				handle, err := plan.Dial(ctx)
 				if handle != nil {
-					_ = handle.Close()
+					require.NoError(t, handle.Close())
 				}
 
 				require.Error(t, err)

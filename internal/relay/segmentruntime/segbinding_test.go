@@ -26,6 +26,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 const (
@@ -1032,12 +1033,12 @@ func TestSegmentBindings(t *testing.T) {
 			set := built.Runtime.FlagSets["a"]
 			start := time.Unix(1_000, 0)
 
-			_ = set.Segments.View.RefreshVersions(t.Context(), start)
+			testhelpers.LogError(t, set.Segments.View.RefreshVersions(t.Context(), start))
 
 			if tt.poll2 {
 				source.Fail(segmenttest.OpVersion, errStoreDown)
 
-				_ = set.Segments.View.RefreshVersions(t.Context(), start.Add(time.Minute))
+				testhelpers.LogError(t, set.Segments.View.RefreshVersions(t.Context(), start.Add(time.Minute)))
 			}
 
 			healthy, failing := set.Segments.View.Health()

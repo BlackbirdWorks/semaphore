@@ -14,6 +14,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/gcsstore"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/cloudfake"
 )
 
@@ -52,9 +53,10 @@ func TestStore_CloseIdleConnections(t *testing.T) {
 			Bucket: gcsBucket, Endpoint: cloudfake.NewGCS("").Endpoint(srv.URL),
 		})
 		require.NoError(t, err)
-		t.Cleanup(func() { _ = store.Close(context.Background()) })
+		t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
 
-		_, _ = store.Get(t.Context(), objectstore.GetRequest{Key: keyYAML, Limit: 10})
+		_, err = store.Get(t.Context(), objectstore.GetRequest{Key: keyYAML, Limit: 10})
+		testhelpers.LogError(t, err)
 
 		ctx, cancel := context.WithTimeout(t.Context(), closeWait)
 		defer cancel()

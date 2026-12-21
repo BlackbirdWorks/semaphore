@@ -721,7 +721,7 @@ func TestStreams_Revalidate(t *testing.T) {
 				&corehttp.StreamsConfig{Websocket: websockets, SSE: sse, Label: t.Name()},
 			)
 
-			t.Cleanup(func() { _ = streams.Close(context.Background()) })
+			t.Cleanup(func() { require.NoError(t, streams.Close(context.Background())) })
 
 			anonymous := &noopConn{}
 			websockets.RegisterAnonymous(anonymous, flagruntime.PublicName)
@@ -935,7 +935,7 @@ func TestStreams_RevalidateKeys(t *testing.T) {
 				Websocket: websockets, SSE: stream.NewSSEBroker(), Label: t.Name(),
 			})
 
-			t.Cleanup(func() { _ = streams.Close(context.Background()) })
+			t.Cleanup(func() { require.NoError(t, streams.Close(context.Background())) })
 
 			conns := map[string]*closeSignal{
 				connOld: newCloseSignal(), connOther: newCloseSignal(), connWithout: newCloseSignal(),
@@ -1088,7 +1088,7 @@ func simultaneousStreams(t *testing.T, base string, clients int) (int, int) {
 			}
 
 			// the streams that were served stay open until the test ends: they hold the slots
-			t.Cleanup(func() { _ = resp.Body.Close() })
+			t.Cleanup(func() { assert.NoError(t, resp.Body.Close()) })
 
 			answers <- answer{status: resp.StatusCode}
 		})

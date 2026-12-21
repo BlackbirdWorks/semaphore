@@ -286,7 +286,7 @@ func (c *tcpCase) run(ctx context.Context, t *testing.T) {
 
 	transport.CloseIdleConnections()
 
-	_ = svc.Close(ctx)
+	require.NoError(t, svc.Close(ctx))
 	server.srv.Close()
 }
 

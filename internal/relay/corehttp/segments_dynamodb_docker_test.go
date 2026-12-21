@@ -69,7 +69,7 @@ func newDDBTableOn(t *testing.T, start func(context.Context) (*gopherstack.Serve
 
 	srv, err := start(ctx)
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = srv.Terminate() })
+	t.Cleanup(func() { require.NoError(t, srv.Terminate()) })
 
 	client := dynamodb.NewFromConfig(srv.MustAwsConfig(t))
 	name := "semaphore_e2e"

@@ -8,6 +8,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/polling"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 const setKey = "sets/a.yaml"
@@ -188,7 +189,8 @@ func TestSource_Poll_KeySourceRefusedAfterAFailedFirstReadKeepsNothing(t *testin
 
 	src := keyedSource(t, store)
 
-	events, _ := pass(t, src)
+	events, err2 := pass(t, src)
+	testhelpers.LogError(t, err2)
 	require.Equal(t, flagsource.KindUnreadable, events[0].Kind)
 	require.Equal(t, flagsource.ReasonUnavailable, events[0].Reason)
 

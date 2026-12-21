@@ -10,6 +10,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/polling"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 // repeating is a store that reads the object of its key again, as a store does when the value changes while it is read:
@@ -168,7 +169,8 @@ func TestSource_Stats_RereadsOfAListing(t *testing.T) {
 			require.NoError(t, err)
 
 			for range tt.passes {
-				_, _ = pass(t, src)
+				_, err = pass(t, src)
+				testhelpers.LogError(t, err)
 			}
 
 			stats := src.Stats()
@@ -203,7 +205,8 @@ func TestSource_Stats_RereadsExhaustedOnceForTheLookAndTheRead(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	_, _ = pass(t, src)
+	_, err = pass(t, src)
+	testhelpers.LogError(t, err)
 
 	assert.Equal(t, uint64(1), src.Stats().RereadsExhausted)
 }

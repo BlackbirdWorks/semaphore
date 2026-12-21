@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 // closeFlag is the closer of an exporter: it records that the exporter left.
@@ -93,7 +94,8 @@ func TestRuntime_Apply_OverlappingReloadsLeaveTheReadersOfTheirExporters(t *test
 			winner = idSecond
 		}
 
-		_, _, _ = runtime.UsageReader(context.Background(), "u")
+		_, _, err := runtime.UsageReader(context.Background(), "u")
+		testhelpers.LogError(t, err)
 
 		assert.Equal(t, winner, dialed.Load(), "round %d: the reader belongs to the exporter that stayed", round)
 	}

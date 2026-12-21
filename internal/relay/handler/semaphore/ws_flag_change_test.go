@@ -24,6 +24,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
@@ -175,7 +176,7 @@ func Test_websocket_flag_change(t *testing.T) {
 
 			websocketService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 			defer func() {
-				_ = websocketService.Close(context.Background())
+				require.NoError(t, websocketService.Close(context.Background()))
 				// Wait for cleanup to complete to avoid leaking goroutines in tests.
 				cleanupErr := websocketService.WaitForCleanup(cleanupContext(t))
 				if cleanupErr != nil {
@@ -202,7 +203,7 @@ func Test_websocket_flag_change(t *testing.T) {
 
 			defer func() {
 				require.NoError(t, wsConn.SetWriteDeadline(time.Now().Add(5*time.Second)))
-				_ = wsConn.Close()
+				require.NoError(t, wsConn.Close())
 			}()
 
 			// Set read deadline to prevent hanging
@@ -290,7 +291,7 @@ func Test_websocket_concurrent_writes(t *testing.T) {
 
 	websocketService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 	defer func() {
-		_ = websocketService.Close(context.Background())
+		require.NoError(t, websocketService.Close(context.Background()))
 
 		cleanupErr := websocketService.WaitForCleanup(cleanupContext(t))
 		if cleanupErr != nil {
@@ -313,8 +314,9 @@ func Test_websocket_concurrent_writes(t *testing.T) {
 	t.Cleanup(func() { require.NoError(t, resp.Body.Close()) })
 
 	defer func() {
-		_ = wsConn.SetWriteDeadline(time.Now().Add(5 * time.Second))
-		_ = wsConn.Close()
+		require.NoError(t, wsConn.SetWriteDeadline(time.Now().Add(5*time.Second)))
+
+		testhelpers.LogError(t, wsConn.Close())
 	}()
 
 	// Drain incoming messages so the server-side writes can make progress, and
@@ -378,7 +380,7 @@ func Test_websocket_concurrent_writes(t *testing.T) {
 	wg.Wait()
 
 	// Close the connection and make sure the client goroutine stops.
-	_ = wsConn.Close()
+	require.NoError(t, wsConn.Close())
 
 	waitCtx, cancelWait := context.WithTimeout(t.Context(), registerBound)
 	defer cancelWait()
@@ -400,7 +402,7 @@ func Test_websocket_legacy_handler(t *testing.T) {
 
 	websocketService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 	defer func() {
-		_ = websocketService.Close(context.Background())
+		require.NoError(t, websocketService.Close(context.Background()))
 
 		cleanupErr := websocketService.WaitForCleanup(cleanupContext(t))
 		if cleanupErr != nil {
@@ -421,7 +423,7 @@ func Test_websocket_legacy_handler(t *testing.T) {
 	require.NoError(t, err, failedToConnectTo)
 	t.Cleanup(func() { require.NoError(t, resp.Body.Close()) })
 
-	defer func() { _ = wsConn.Close() }()
+	defer func() { require.NoError(t, wsConn.Close()) }()
 
 	require.NoError(t, wsConn.SetReadDeadline(time.Now().Add(10*time.Second)))
 
@@ -480,7 +482,7 @@ func Test_websocket_flagset_scoping(t *testing.T) {
 			defer cancel()
 
 			websocketService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
-			defer func() { _ = websocketService.Close(context.Background()) }()
+			defer func() { require.NoError(t, websocketService.Close(context.Background())) }()
 
 			flagsetMgr := &mockFlagsetManagerSSE{flagsetName: fixtures.FlagsetCamel, isDefault: false}
 			ctrl := semaphore.NewWsFlagChange(websocketService, flagsetMgr)
@@ -500,7 +502,7 @@ func Test_websocket_flagset_scoping(t *testing.T) {
 			require.NoError(t, err)
 			t.Cleanup(func() { require.NoError(t, resp.Body.Close()) })
 
-			defer func() { _ = wsConn.Close() }()
+			defer func() { require.NoError(t, wsConn.Close()) }()
 
 			msgs := pumpMessages(wsConn)
 
@@ -616,7 +618,7 @@ func Test_websocket_flagset_not_resolved(t *testing.T) {
 			t.Parallel()
 
 			websocketService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
-			defer func() { _ = websocketService.Close(context.Background()) }()
+			defer func() { require.NoError(t, websocketService.Close(context.Background())) }()
 
 			flagsetMgr := &mockFlagsetManagerSSE{
 				isDefault: false,
@@ -633,12 +635,12 @@ func Test_websocket_flagset_not_resolved(t *testing.T) {
 
 			ws, resp, err := websocket.DefaultDialer.Dial(url, nil)
 			if ws != nil {
-				_ = ws.Close()
+				require.NoError(t, ws.Close())
 			}
 
 			require.ErrorIs(t, err, websocket.ErrBadHandshake)
 
-			defer func() { _ = resp.Body.Close() }()
+			defer func() { require.NoError(t, resp.Body.Close()) }()
 
 			assert.Equal(t, tt.wantStatus, resp.StatusCode)
 		})
@@ -653,7 +655,7 @@ func Test_websocket_anonymous_client_is_closed(t *testing.T) {
 	const bound = 10 * time.Second
 
 	websocketService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
-	defer func() { _ = websocketService.Close(context.Background()) }()
+	defer func() { require.NoError(t, websocketService.Close(context.Background())) }()
 
 	flagsetMgr := &mockFlagsetManagerSSE{flagsetName: fixtures.FlagsetCamel, isDefault: false}
 	ctrl := semaphore.NewWsFlagChange(websocketService, flagsetMgr)
@@ -669,7 +671,7 @@ func Test_websocket_anonymous_client_is_closed(t *testing.T) {
 		conn, resp, err := websocket.DefaultDialer.DialContext(t.Context(), base+query, nil)
 		require.NoError(t, err)
 		require.NoError(t, resp.Body.Close())
-		t.Cleanup(func() { _ = conn.Close() })
+		t.Cleanup(func() { assert.NoError(t, conn.Close()) })
 
 		return conn
 	}
@@ -749,7 +751,7 @@ func TestWSFlagChange_Handler(t *testing.T) {
 			t.Parallel()
 
 			websocketService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
-			defer func() { _ = websocketService.Close(context.Background()) }()
+			defer func() { require.NoError(t, websocketService.Close(context.Background())) }()
 
 			flagsetMgr := &mockFlagsetManagerSSE{flagsetName: fixtures.FlagsetCamel, wantKey: knownKey}
 			ctrl := semaphore.NewWsFlagChange(websocketService, flagsetMgr)
@@ -775,7 +777,7 @@ func TestWSFlagChange_Handler(t *testing.T) {
 
 			conn, resp, err := websocket.DefaultDialer.DialContext(t.Context(), url, tt.header)
 			if conn != nil {
-				t.Cleanup(func() { _ = conn.Close() })
+				t.Cleanup(func() { require.NoError(t, conn.Close()) })
 			}
 
 			assert.Equal(t, tt.wantStatus, resp.StatusCode)
@@ -905,7 +907,7 @@ func wsServer(
 	conn, resp, err := websocket.DefaultDialer.DialContext(t.Context(), url, nil)
 	require.NoError(t, err)
 	t.Cleanup(func() { require.NoError(t, resp.Body.Close()) })
-	t.Cleanup(func() { _ = conn.Close() })
+	t.Cleanup(func() { testhelpers.LogError(t, conn.Close()) })
 
 	return conn, finished
 }
@@ -932,7 +934,7 @@ func TestWSFlagChange_Handler_deadlines(t *testing.T) {
 
 			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
-			t.Cleanup(func() { _ = svc.Close(context.Background()) })
+			t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 			recorder := &deadlineRecorder{reached: make(chan struct{}), want: tt.wantCount}
 			conn, _ := wsServer(t, svc, recorder, semaphore.WithPingInterval(tt.interval))
@@ -977,7 +979,7 @@ func TestWSFlagChange_Handler_ends(t *testing.T) {
 
 			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
-			t.Cleanup(func() { _ = svc.Close(context.Background()) })
+			t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 			recorder := &deadlineRecorder{reached: make(chan struct{}), want: -1, failWrites: tt.failWrites}
 			conn, finished := wsServer(t, svc, recorder, semaphore.WithPingInterval(tt.interval))

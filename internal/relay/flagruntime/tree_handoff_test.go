@@ -12,6 +12,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 // handedTreeCase is a flags text that a build reads from its tree.
@@ -45,7 +46,8 @@ func heldTreeOf(t *testing.T, text string, check bool) *flagspec.FlagsTree {
 
 	if entries, plain := tree.Entries(); check && plain {
 		// the checks may refuse a flag: they rewrite time nodes of the tree on the way, as they do for a file that passes
-		_, _, _ = tree.ReadEntries(entries)
+		_, _, err = tree.ReadEntries(entries)
+		testhelpers.LogError(t, err)
 	}
 
 	return tree

@@ -17,6 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/ratelimit"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/polling"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 const otherFile = "other.yaml"
@@ -814,7 +815,8 @@ func TestSource_Poll_AProblemStaysInItsFlagSet(t *testing.T) {
 			tt.change(storeA, other)
 			storeA.put(fileB, flagFile(3))
 
-			events, _ = pass(t, src)
+			events, err = pass(t, src)
+			testhelpers.LogError(t, err)
 
 			end := passEvent(t, events)
 			assert.Empty(t, end.Incomplete, "no source is incomplete")
@@ -886,7 +888,9 @@ func TestSource_Poll_StoreErrorClass(t *testing.T) {
 			tt.setup(store)
 
 			src := newSource(t, store, nil)
-			events, _ := pass(t, src)
+			events, err := pass(t, src)
+			testhelpers.LogError(t, err)
+
 			end := passEvent(t, events)
 
 			assert.Empty(t, end.Incomplete)

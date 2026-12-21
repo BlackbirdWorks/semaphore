@@ -146,7 +146,7 @@ func TestWebsocketJoinInterleavings(t *testing.T) {
 			limiter := stream.NewLimiter()
 			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true), stream.WithLimiter(limiter))
 
-			t.Cleanup(func() { _ = svc.Close(context.Background()) })
+			t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 			client := dial(t)
 
@@ -207,7 +207,7 @@ func TestWebsocketHeldConnectionGetsNothingBeforeItsBaseline(t *testing.T) {
 
 			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
-			t.Cleanup(func() { _ = svc.Close(context.Background()) })
+			t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 			conn := newMockConn()
 			tt.register(svc, conn)
@@ -302,7 +302,7 @@ func TestWebsocketJoiningWhileGenerationsAdvance(t *testing.T) {
 
 	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
-	t.Cleanup(func() { _ = svc.Close(context.Background()) })
+	t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 	rig := &hammer{
 		svc: svc, conns: make([]*liveConn, hammerSockets), baselines: make([]uint64, hammerSockets),
@@ -357,7 +357,7 @@ func TestWebsocketHeldConnectionWithAFullQueueIsClosed(t *testing.T) {
 
 	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
-	t.Cleanup(func() { _ = svc.Close(context.Background()) })
+	t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 	conn := newMockConn()
 	svc.RegisterAnonymous(conn, "set")
@@ -379,7 +379,7 @@ func TestWebsocketWaitForCleanup(t *testing.T) {
 
 	require.Error(t, svc.WaitForCleanup(endedContext()), "the service is open")
 
-	_ = svc.Close(context.Background())
+	require.NoError(t, svc.Close(context.Background()))
 
 	require.NoError(t, svc.WaitForCleanup(boundedContext(t, anonBound)))
 }
@@ -391,7 +391,7 @@ func TestWebsocketBaselineDropsTheOlderMessagesAtOnce(t *testing.T) {
 
 	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
-	t.Cleanup(func() { _ = svc.Close(context.Background()) })
+	t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 	conn := newMockConn()
 	svc.RegisterAnonymous(conn, "set")

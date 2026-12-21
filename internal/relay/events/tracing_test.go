@@ -123,12 +123,17 @@ func TestExporterFlushSpan(t *testing.T) {
 					// the client checks the digest of the body it sent
 					var sent struct{ MessageBody string }
 
-					_ = json.UnmarshalRead(r.Body, &sent, jsonkit.Lenient())
+					assert.NoError(t, json.UnmarshalRead(r.Body, &sent, jsonkit.Lenient()))
+
 					sum := md5.Sum([]byte(sent.MessageBody))
 
-					_, _ = w.Write([]byte(`{"MessageId":"m","MD5OfMessageBody":"` + hex.EncodeToString(sum[:]) + `"}`))
+					_, err := w.Write(
+						[]byte(`{"MessageId":"m","MD5OfMessageBody":"` + hex.EncodeToString(sum[:]) + `"}`),
+					)
+					assert.NoError(t, err)
 				} else {
-					_, _ = w.Write([]byte(`{"__type":"InvalidParameterValue","message":"bad"}`))
+					_, err := w.Write([]byte(`{"__type":"InvalidParameterValue","message":"bad"}`))
+					assert.NoError(t, err)
 				}
 			}))
 			t.Cleanup(server.Close)
@@ -457,7 +462,9 @@ func TestExporterFlush_LogLineAndCancel(t *testing.T) {
 			server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set("Content-Type", "application/x-amz-json-1.0")
 				w.WriteHeader(http.StatusBadRequest)
-				_, _ = w.Write([]byte(`{"__type":"InvalidParameterValue","message":"bad"}`))
+
+				_, err := w.Write([]byte(`{"__type":"InvalidParameterValue","message":"bad"}`))
+				assert.NoError(t, err)
 			}))
 			t.Cleanup(server.Close)
 
@@ -485,7 +492,8 @@ func TestExporterFlush_LogLineAndCancel(t *testing.T) {
 			require.NoError(t, err)
 			require.True(t, disp.Collect(ev(1)))
 
-			_, _ = disp.Shutdown(bounded(t))
+			_, err = disp.Shutdown(bounded(t))
+			require.NoError(t, err)
 
 			flush := findSpans(sink).flush
 			require.NotNil(t, flush)

@@ -124,12 +124,23 @@ func (e *appEnv) handler() http.Handler {
 
 		w.Header().Set("Content-Length", "1000")
 		w.WriteHeader(http.StatusUnauthorized)
-		_ = http.NewResponseController(w).Flush()
+
+		err := http.NewResponseController(w).Flush()
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+
+			return
+		}
 
 		close(slow.sent)
 		<-slow.release
 
-		_, _ = w.Write([]byte(strings.Repeat("x", 1000)))
+		_, err = w.Write([]byte(strings.Repeat("x", 1000)))
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+
+			return
+		}
 	})
 }
 
@@ -1140,7 +1151,8 @@ func TestStore_Authorize(t *testing.T) {
 
 	log := &httpLog{}
 	srv := httptest.NewServer(logged(log, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte("x"))
+		_, err := w.Write([]byte("x"))
+		assert.NoError(t, err)
 	})))
 	t.Cleanup(srv.Close)
 
@@ -1232,7 +1244,8 @@ func TestStore_Reject(t *testing.T) {
 					return
 				}
 
-				_, _ = w.Write([]byte("x"))
+				_, err := w.Write([]byte("x"))
+				assert.NoError(t, err)
 			})))
 			t.Cleanup(srv.Close)
 

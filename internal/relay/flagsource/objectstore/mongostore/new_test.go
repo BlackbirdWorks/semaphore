@@ -10,7 +10,6 @@ import (
 	"crypto/x509/pkix"
 	"encoding/pem"
 	"errors"
-	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"math/big"
 	"net"
 	"strings"
@@ -26,6 +25,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/mongoclient"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/testhelpers/mongofake"
 )
 
@@ -50,18 +50,21 @@ func TestMongoStore_New(t *testing.T) {
 		wantMsg string
 		cfg     mongostore.Config
 	}{
-		{name: "a valid setting", cfg: mongostore.Config{URI: storekit.NewSecret(uri), Database: database, Tracing: tracing.Providers{
-			TracerProvider: nil,
-			MeterProvider:  nil,
-			Propagator:     nil,
-		}, Wait: nil, Logger: nil, Jitter: nil, DialContext: nil, Client: nil, CABundlePEM: nil, Timing: deltaset.Config{
-			Elapsed:        nil,
-			Mode:           0,
-			Overlap:        0,
-			BackstopEvery:  0,
-			ReconcileEvery: 0,
-			StaleGrace:     0,
-		}, RequestTimeout: 0, MinTLSVersion: 0, RequireAcknowledged: false, InsecureSkipVerify: false}},
+		{
+			name: "a valid setting",
+			cfg: mongostore.Config{URI: storekit.NewSecret(uri), Database: database, Tracing: tracing.Providers{
+				TracerProvider: nil,
+				MeterProvider:  nil,
+				Propagator:     nil,
+			}, Wait: nil, Logger: nil, Jitter: nil, DialContext: nil, Client: nil, CABundlePEM: nil, Timing: deltaset.Config{
+				Elapsed:        nil,
+				Mode:           0,
+				Overlap:        0,
+				BackstopEvery:  0,
+				ReconcileEvery: 0,
+				StaleGrace:     0,
+			}, RequestTimeout: 0, MinTLSVersion: 0, RequireAcknowledged: false, InsecureSkipVerify: false},
+		},
 		{
 			name: "a request timeout at the bound",
 			cfg: mongostore.Config{
@@ -106,7 +109,8 @@ func TestMongoStore_New(t *testing.T) {
 			wantErr: objectstore.ErrInvalidConfig, wantMsg: "database",
 		},
 		{
-			name: "a database name with a dot", cfg: mongostore.Config{URI: storekit.NewSecret(uri), Database: "a.b", Tracing: tracing.Providers{
+			name: "a database name with a dot",
+			cfg: mongostore.Config{URI: storekit.NewSecret(uri), Database: "a.b", Tracing: tracing.Providers{
 				TracerProvider: nil,
 				MeterProvider:  nil,
 				Propagator:     nil,
@@ -118,7 +122,8 @@ func TestMongoStore_New(t *testing.T) {
 				ReconcileEvery: 0,
 				StaleGrace:     0,
 			}, RequestTimeout: 0, MinTLSVersion: 0, RequireAcknowledged: false, InsecureSkipVerify: false},
-			wantErr: objectstore.ErrInvalidConfig, wantMsg: "database",
+			wantErr: objectstore.ErrInvalidConfig,
+			wantMsg: "database",
 		},
 		{
 			name:    "no URI",
@@ -382,7 +387,7 @@ func TestMongoStore_Format(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	t.Cleanup(func() { _ = store.Close(context.Background()) })
+	t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
 
 	for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q", "%d"} {
 		assert.Equal(t, "MongoStore{flags}", sprintf(verb, store), verb)
@@ -571,7 +576,7 @@ func TestMongoStore_New_InsecureTLS(t *testing.T) {
 			}
 
 			require.NoError(t, err)
-			t.Cleanup(func() { _ = store.Close(context.WithoutCancel(t.Context())) })
+			t.Cleanup(func() { require.NoError(t, store.Close(context.WithoutCancel(t.Context()))) })
 
 			assert.Equal(t, tt.want, store.InsecureTLS())
 			assert.NotContains(t, logs.String(), "planted")

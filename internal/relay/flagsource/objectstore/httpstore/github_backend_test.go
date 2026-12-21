@@ -128,20 +128,36 @@ func ghServeObject(w http.ResponseWriter, r *http.Request, content []byte, hang 
 	w.WriteHeader(http.StatusOK)
 
 	if hang.hang == nil || !hang.body {
-		_, _ = w.Write(content)
+		_, err := w.Write(content)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+
+			return
+		}
 
 		return
 	}
 
 	half := len(content) / 2
-	_, _ = w.Write(content[:half])
+
+	_, err := w.Write(content[:half])
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+
+		return
+	}
 
 	if flusher, ok := w.(http.Flusher); ok {
 		flusher.Flush()
 	}
 
 	if hang.hang.Block(r.Context()) == nil {
-		_, _ = w.Write(content[half:])
+		_, err = w.Write(content[half:])
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+
+			return
+		}
 	}
 }
 

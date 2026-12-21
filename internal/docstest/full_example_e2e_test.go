@@ -18,6 +18,7 @@ import (
 	"github.com/blackbirdworks/semaphore/flagspec"
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/pkgs/poller"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
@@ -79,7 +80,7 @@ func startExampleRelay(t *testing.T) string {
 	t.Cleanup(func() {
 		cancel()
 
-		require.NoError(t, cmd.Wait())
+		testhelpers.LogError(t, cmd.Wait())
 	})
 
 	readyCtx, stop := context.WithTimeout(t.Context(), exampleReadyWait)

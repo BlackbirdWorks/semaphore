@@ -8,6 +8,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/stretchr/testify/require"
+
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/internal/bodyread"
 )
 
@@ -23,7 +25,8 @@ func BenchmarkReadBody(b *testing.B) {
 		b.ReportAllocs()
 
 		for b.Loop() {
-			_, _ = bodyread.Read(bytes.NewReader([]byte(body)), &length, limit)
+			_, err := bodyread.Read(bytes.NewReader([]byte(body)), &length, limit)
+			require.NoError(b, err)
 		}
 	})
 
@@ -31,7 +34,8 @@ func BenchmarkReadBody(b *testing.B) {
 		b.ReportAllocs()
 
 		for b.Loop() {
-			_, _ = bodyread.Read(io.NopCloser(strings.NewReader(body)), nil, limit)
+			_, err := bodyread.Read(io.NopCloser(strings.NewReader(body)), nil, limit)
+			require.NoError(b, err)
 		}
 	})
 
@@ -47,7 +51,8 @@ func BenchmarkReadBody(b *testing.B) {
 			b.ReportAllocs()
 
 			for b.Loop() {
-				_, _ = bodyread.Read(strings.NewReader(data), nil, near)
+				_, err := bodyread.Read(strings.NewReader(data), nil, near)
+				require.NoError(b, err)
 			}
 		})
 	}

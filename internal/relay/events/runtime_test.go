@@ -59,7 +59,18 @@ func TestRuntime_ReloadFromBootstrapDocument(t *testing.T) {
 
 	rec, _ := newLogRecorder()
 	runtime := newRuntime(
-		t, &events.RuntimeConfig{Logger: slog.New(rec), Builder: events.Builder{Secrets: bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false}}},
+		t,
+		&events.RuntimeConfig{
+			Logger: slog.New(rec),
+			Builder: events.Builder{
+				Secrets: bootstrap.LoadOptions{
+					LookupEnv:          nil,
+					ReadFile:           nil,
+					AllowInlineSecrets: false,
+					SkipRelayChecks:    false,
+				},
+			},
+		},
 	)
 
 	changes := make(chan flagruntime.Change)
@@ -131,7 +142,10 @@ func TestRuntime_ReloadErrors(t *testing.T) {
 			runtime := newRuntime(t, &events.RuntimeConfig{})
 			require.NoError(t, runtime.Start(context.Background(), nil))
 
-			t.Cleanup(func() { _, _ = runtime.Shutdown(canceled()) })
+			t.Cleanup(func() {
+				_, err := runtime.Shutdown(canceled())
+				require.NoError(t, err)
+			})
 
 			if tt.prepare != nil {
 				tt.prepare(t, runtime)

@@ -251,7 +251,7 @@ func dialNotice(t *testing.T, rig *v2) <-chan []byte {
 	conn, resp, err := (&websocket.Dialer{}).DialContext(t.Context(), target, nil)
 	require.NoError(t, err)
 	require.NoError(t, resp.Body.Close())
-	t.Cleanup(func() { _ = conn.Close() })
+	t.Cleanup(func() { require.NoError(t, conn.Close()) })
 
 	// registered is not enough: a change published before the client got its baseline is older than the state that
 	// the baseline stands for, and is not sent to it

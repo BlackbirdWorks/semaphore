@@ -183,7 +183,8 @@ func TestNew_ClientSectionKeepsTheGuards(t *testing.T) {
 			return
 		}
 
-		_, _ = w.Write([]byte("0123456789"))
+		_, err := w.Write([]byte("0123456789"))
+		assert.NoError(t, err)
 	}))
 
 	store := storeOn(t, srv.URL, func(cfg *httpstore.Config) {
@@ -278,7 +279,8 @@ func TestNew_ClientSectionOneConnectionStall(t *testing.T) {
 
 		select {
 		case <-release:
-			_, _ = w.Write([]byte(helloBody))
+			_, err := w.Write([]byte(helloBody))
+			assert.NoError(t, err)
 		case <-r.Context().Done():
 		}
 	}))
@@ -319,7 +321,8 @@ func TestNew_RoundTripperIsTraced(t *testing.T) {
 
 	network := memhttp.New()
 	network.Handle("flags.test", http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = w.Write([]byte("from memory"))
+		_, err := w.Write([]byte("from memory"))
+		assert.NoError(t, err)
 	}))
 
 	store := storeOn(t, "https://flags.test", func(cfg *httpstore.Config) {

@@ -187,7 +187,7 @@ func waitForServer(t *testing.T, baseURL string) {
 			return false
 		}
 
-		require.NoError(t, resp.Body.Close())
+		assert.NoError(t, resp.Body.Close())
 
 		return true
 	}, 10*time.Second, 20*time.Millisecond, "server never became reachable on %s", baseURL)
@@ -214,7 +214,7 @@ func Test_Starting_RelayProxy_with_ops_port(t *testing.T) {
 	}
 
 	wsService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
-	defer func() { _ = wsService.Close(context.Background()) }() // close all the open connections
+	defer func() { require.NoError(t, wsService.Close(context.Background())) }() // close all the open connections
 
 	prometheusNotifier := metric.NewPrometheusNotifier(metricsV2)
 	flagsetManager := newDefaultFlags(t, []notifier.Notifier{
@@ -249,7 +249,7 @@ func Test_Starting_RelayProxy_with_ops_port(t *testing.T) {
 	response, err := testclient.New(t).Do(req5)
 	require.NoError(t, err)
 
-	defer func() { _ = response.Body.Close() }()
+	defer func() { require.NoError(t, response.Body.Close()) }()
 
 	// the health is served by the main listener too
 	assert.Equal(t, http.StatusOK, response.StatusCode)
@@ -259,7 +259,7 @@ func Test_Starting_RelayProxy_with_ops_port(t *testing.T) {
 	responseM, err := testclient.New(t).Do(req6)
 	require.NoError(t, err)
 
-	defer func() { _ = responseM.Body.Close() }()
+	defer func() { require.NoError(t, responseM.Body.Close()) }()
 
 	assert.Equal(t, http.StatusNotFound, responseM.StatusCode)
 
@@ -268,7 +268,7 @@ func Test_Starting_RelayProxy_with_ops_port(t *testing.T) {
 	responseI, err := testclient.New(t).Do(req7)
 	require.NoError(t, err)
 
-	defer func() { _ = responseI.Body.Close() }()
+	defer func() { require.NoError(t, responseI.Body.Close()) }()
 
 	assert.Equal(t, http.StatusNotFound, responseI.StatusCode)
 
@@ -277,7 +277,7 @@ func Test_Starting_RelayProxy_with_ops_port(t *testing.T) {
 	responseH1, err := testclient.New(t).Do(req8)
 	require.NoError(t, err)
 
-	defer func() { _ = responseH1.Body.Close() }()
+	defer func() { require.NoError(t, responseH1.Body.Close()) }()
 
 	assert.Equal(t, http.StatusOK, responseH1.StatusCode)
 
@@ -286,7 +286,7 @@ func Test_Starting_RelayProxy_with_ops_port(t *testing.T) {
 	responseM1, err := testclient.New(t).Do(req9)
 	require.NoError(t, err)
 
-	defer func() { _ = responseM1.Body.Close() }()
+	defer func() { require.NoError(t, responseM1.Body.Close()) }()
 
 	assert.Equal(t, http.StatusOK, responseM1.StatusCode)
 
@@ -295,7 +295,7 @@ func Test_Starting_RelayProxy_with_ops_port(t *testing.T) {
 	responseI1, err := testclient.New(t).Do(req10)
 	require.NoError(t, err)
 
-	defer func() { _ = responseI1.Body.Close() }()
+	defer func() { require.NoError(t, responseI1.Body.Close()) }()
 
 	assert.Equal(t, http.StatusOK, responseI1.StatusCode)
 }
@@ -324,7 +324,7 @@ func Test_CheckOFREPAPIExists(t *testing.T) {
 	}
 
 	wsService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
-	defer func() { _ = wsService.Close(context.Background()) }() // close all the open connections
+	defer func() { require.NoError(t, wsService.Close(context.Background())) }() // close all the open connections
 
 	prometheusNotifier := metric.NewPrometheusNotifier(metricsV2)
 	flagsetManager := newDefaultFlags(t, []notifier.Notifier{
@@ -354,7 +354,7 @@ func Test_CheckOFREPAPIExists(t *testing.T) {
 	response, err := testclient.New(t).Do(req)
 	require.NoError(t, err)
 
-	defer func() { _ = response.Body.Close() }()
+	defer func() { require.NoError(t, response.Body.Close()) }()
 
 	assert.Equal(t, http.StatusOK, response.StatusCode)
 
@@ -367,7 +367,7 @@ func Test_CheckOFREPAPIExists(t *testing.T) {
 	response, err = testclient.New(t).Do(req)
 	require.NoError(t, err)
 
-	defer func() { _ = response.Body.Close() }()
+	defer func() { require.NoError(t, response.Body.Close()) }()
 
 	assert.Equal(t, http.StatusNotFound, response.StatusCode)
 
@@ -380,7 +380,7 @@ func Test_CheckOFREPAPIExists(t *testing.T) {
 	response, err = testclient.New(t).Do(req)
 	require.NoError(t, err)
 
-	defer func() { _ = response.Body.Close() }()
+	defer func() { require.NoError(t, response.Body.Close()) }()
 
 	assert.Equal(t, http.StatusOK, response.StatusCode)
 }
@@ -398,7 +398,7 @@ func Test_Middleware_VersionHeader_Enabled_Default(t *testing.T) {
 	require.NoError(t, err)
 
 	wsService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
-	defer func() { _ = wsService.Close(context.Background()) }()
+	defer func() { require.NoError(t, wsService.Close(context.Background())) }()
 
 	flagsetManager := newDefaultFlags(t, nil)
 	proxyConf.flags = flagsetManager
@@ -421,7 +421,7 @@ func Test_Middleware_VersionHeader_Enabled_Default(t *testing.T) {
 	response, err := testclient.New(t).Do(req11)
 	require.NoError(t, err)
 
-	defer func() { _ = response.Body.Close() }()
+	defer func() { require.NoError(t, response.Body.Close()) }()
 
 	assert.Equal(t, http.StatusOK, response.StatusCode)
 	assert.Equal(t, proxyConf.settings.Version, response.Header.Get(xGofeatureflagVersion))
@@ -440,7 +440,7 @@ func Test_VersionHeader_Disabled(t *testing.T) {
 	require.NoError(t, err)
 
 	wsService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
-	defer func() { _ = wsService.Close(context.Background()) }()
+	defer func() { require.NoError(t, wsService.Close(context.Background())) }()
 
 	flagsetManager := newDefaultFlags(t, nil)
 	proxyConf.flags = flagsetManager
@@ -463,7 +463,7 @@ func Test_VersionHeader_Disabled(t *testing.T) {
 	response, err := testclient.New(t).Do(req12)
 	require.NoError(t, err)
 
-	defer func() { _ = response.Body.Close() }()
+	defer func() { require.NoError(t, response.Body.Close()) }()
 
 	assert.Equal(t, http.StatusOK, response.StatusCode)
 	assert.Empty(t, response.Header.Get(xGofeatureflagVersion))
@@ -602,7 +602,7 @@ func runAuthMiddlewareTests(
 			require.NoError(t, err)
 
 			wsService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
-			defer func() { _ = wsService.Close(context.Background()) }()
+			defer func() { require.NoError(t, wsService.Close(context.Background())) }()
 
 			flagsetManager := newDefaultFlags(t, nil)
 			proxyConf.flags = flagsetManager
@@ -623,7 +623,7 @@ func runAuthMiddlewareTests(
 			response, err := doRequest(t, tt, baseURL, opsURL)
 			require.NoError(t, err)
 
-			defer func() { _ = response.Body.Close() }()
+			defer func() { require.NoError(t, response.Body.Close()) }()
 
 			assert.Equal(t, tt.want, response.StatusCode)
 		})
@@ -678,7 +678,7 @@ func Test_Starting_RelayProxy_UnixSocket(t *testing.T) {
 	}
 
 	wsService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
-	defer func() { _ = wsService.Close(context.Background()) }()
+	defer func() { require.NoError(t, wsService.Close(context.Background())) }()
 
 	prometheusNotifier := metric.NewPrometheusNotifier(metricsV2)
 	flagsetManager := newDefaultFlags(t, []notifier.Notifier{
@@ -704,7 +704,7 @@ func Test_Starting_RelayProxy_UnixSocket(t *testing.T) {
 			return false
 		}
 
-		require.NoError(t, conn.Close())
+		assert.NoError(t, conn.Close())
 
 		return true
 	}, 1*time.Second, 10*time.Millisecond, unixSocketFileWas)
@@ -759,7 +759,7 @@ func Test_Starting_RelayProxy_UnixSocket_MonitoringPort(t *testing.T) {
 	}
 
 	wsService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
-	defer func() { _ = wsService.Close(context.Background()) }()
+	defer func() { require.NoError(t, wsService.Close(context.Background())) }()
 
 	prometheusNotifier := metric.NewPrometheusNotifier(metricsV2)
 	flagsetManager := newDefaultFlags(t, []notifier.Notifier{
@@ -785,7 +785,7 @@ func Test_Starting_RelayProxy_UnixSocket_MonitoringPort(t *testing.T) {
 			return false
 		}
 
-		require.NoError(t, conn.Close())
+		assert.NoError(t, conn.Close())
 
 		return true
 	}, 1*time.Second, 10*time.Millisecond, unixSocketFileWas)
@@ -857,7 +857,7 @@ func Test_Starting_RelayProxy_UnixSocket_OFREP_API(t *testing.T) {
 	}
 
 	wsService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
-	defer func() { _ = wsService.Close(context.Background()) }()
+	defer func() { require.NoError(t, wsService.Close(context.Background())) }()
 
 	prometheusNotifier := metric.NewPrometheusNotifier(metricsV2)
 	flagsetManager := newDefaultFlags(t, []notifier.Notifier{
@@ -883,7 +883,7 @@ func Test_Starting_RelayProxy_UnixSocket_OFREP_API(t *testing.T) {
 			return false
 		}
 
-		require.NoError(t, conn.Close())
+		assert.NoError(t, conn.Close())
 
 		return true
 	}, 1*time.Second, 10*time.Millisecond, unixSocketFileWas)
@@ -905,7 +905,7 @@ func Test_Starting_RelayProxy_UnixSocket_OFREP_API(t *testing.T) {
 	response, err := client.Do(req)
 	require.NoError(t, err)
 
-	defer func() { _ = response.Body.Close() }()
+	defer func() { require.NoError(t, response.Body.Close()) }()
 
 	assert.Equal(t, http.StatusOK, response.StatusCode)
 
@@ -919,7 +919,7 @@ func Test_Starting_RelayProxy_UnixSocket_OFREP_API(t *testing.T) {
 	response, err = client.Do(req)
 	require.NoError(t, err)
 
-	defer func() { _ = response.Body.Close() }()
+	defer func() { require.NoError(t, response.Body.Close()) }()
 
 	assert.Equal(t, http.StatusNotFound, response.StatusCode)
 
@@ -933,7 +933,7 @@ func Test_Starting_RelayProxy_UnixSocket_OFREP_API(t *testing.T) {
 	response, err = client.Do(req)
 	require.NoError(t, err)
 
-	defer func() { _ = response.Body.Close() }()
+	defer func() { require.NoError(t, response.Body.Close()) }()
 
 	assert.Equal(t, http.StatusOK, response.StatusCode)
 }
@@ -949,7 +949,7 @@ func awaitUnixSocket(t *testing.T, socketPath string) {
 			return false
 		}
 
-		require.NoError(t, conn.Close())
+		assert.NoError(t, conn.Close())
 
 		return true
 	}, 1*time.Second, 10*time.Millisecond, unixSocketFileWas)
@@ -1094,7 +1094,7 @@ func TestStartingRelayProxyUnixSocketAuthentication(t *testing.T) {
 			require.NoError(t, err)
 
 			wsService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
-			defer func() { _ = wsService.Close(context.Background()) }()
+			defer func() { require.NoError(t, wsService.Close(context.Background())) }()
 
 			flagsetManager := newDefaultFlags(t, nil)
 			proxyConf.flags = flagsetManager
@@ -1129,7 +1129,7 @@ func TestStartingRelayProxyUnixSocketAuthentication(t *testing.T) {
 			response, err := client.Do(req)
 			require.NoError(t, err)
 
-			defer func() { _ = response.Body.Close() }()
+			defer func() { require.NoError(t, response.Body.Close()) }()
 
 			assert.Equal(t, tt.want, response.StatusCode)
 		})
@@ -1184,7 +1184,7 @@ func TestStartingRelayProxyUnixSocketVersionHeader(t *testing.T) {
 			require.NoError(t, err)
 
 			wsService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
-			defer func() { _ = wsService.Close(context.Background()) }()
+			defer func() { require.NoError(t, wsService.Close(context.Background())) }()
 
 			flagsetManager := newDefaultFlags(t, nil)
 			proxyConf.flags = flagsetManager
@@ -1207,7 +1207,7 @@ func TestStartingRelayProxyUnixSocketVersionHeader(t *testing.T) {
 					return false
 				}
 
-				require.NoError(t, conn.Close())
+				assert.NoError(t, conn.Close())
 
 				return true
 			}, 1*time.Second, 10*time.Millisecond, unixSocketFileWas)
@@ -1225,7 +1225,7 @@ func TestStartingRelayProxyUnixSocketVersionHeader(t *testing.T) {
 			response, err := client.Do(req19)
 			require.NoError(t, err)
 
-			defer func() { _ = response.Body.Close() }()
+			defer func() { require.NoError(t, response.Body.Close()) }()
 
 			assert.Equal(t, http.StatusOK, response.StatusCode)
 
@@ -1256,7 +1256,7 @@ func Test_NativeHistograms_Enabled(t *testing.T) {
 	require.NoError(t, err)
 
 	wsService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
-	defer func() { _ = wsService.Close(context.Background()) }()
+	defer func() { require.NoError(t, wsService.Close(context.Background())) }()
 
 	prometheusNotifier := metric.NewPrometheusNotifier(metricsV2)
 
@@ -1305,7 +1305,7 @@ func Test_NativeHistograms_Enabled(t *testing.T) {
 	resp, err := client.Do(req)
 	require.NoError(t, err)
 
-	defer func() { _ = resp.Body.Close() }()
+	defer func() { require.NoError(t, resp.Body.Close()) }()
 
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 
@@ -1403,7 +1403,7 @@ func Test_PortFreedAfterShutdown(t *testing.T) {
 			return false
 		}
 
-		require.NoError(t, resp.Body.Close())
+		assert.NoError(t, resp.Body.Close())
 
 		return resp.StatusCode == http.StatusOK
 	}, 5*time.Second, 50*time.Millisecond)
@@ -1434,7 +1434,7 @@ func Test_StopBeforeStart(t *testing.T) {
 	// another test take the port in between, and the server closes it when it is stopped before it started.
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), protocol.NetworkTCP, "127.0.0.1:0")
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = listener.Close() })
+	t.Cleanup(func() { testhelpers.LogError(t, listener.Close()) })
 
 	tcpAddr, ok := listener.Addr().(*net.TCPAddr)
 	require.True(t, ok)
@@ -1498,7 +1498,7 @@ func shortSocketDir(tb testing.TB) string {
 	//nolint:usetesting // t.TempDir() embeds the test name, exceeding the ~104-byte unix socket path limit
 	dir, err := os.MkdirTemp("", "sock")
 	require.NoError(tb, err)
-	tb.Cleanup(func() { _ = os.RemoveAll(dir) })
+	tb.Cleanup(func() { require.NoError(tb, os.RemoveAll(dir)) })
 
 	return dir
 }

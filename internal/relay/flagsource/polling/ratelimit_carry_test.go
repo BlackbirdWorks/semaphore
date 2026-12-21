@@ -17,6 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/ratelimit"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/polling"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 // carryStep is the poll interval of every rig, and the time that its clock moves at every pass: a source polls once per
@@ -145,7 +146,8 @@ func (r *carryRig) step(t *testing.T) {
 	t.Helper()
 
 	// a pass that the limit cut may fail: the next one goes on
-	events, _ := pass(t, r.src)
+	events, err := pass(t, r.src)
+	testhelpers.LogError(t, err)
 
 	for i := range events {
 		switch events[i].Kind {

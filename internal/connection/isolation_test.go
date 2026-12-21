@@ -244,7 +244,10 @@ func TestTimeouts(t *testing.T) {
 
 		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			w.Header().Set("Content-Length", "11")
-			_, _ = io.WriteString(w, "hello")
+
+			_, err := io.WriteString(w, "hello")
+			assert.NoError(t, err)
+
 			flusher, _ := w.(http.Flusher)
 
 			if flusher != nil {
@@ -259,7 +262,8 @@ func TestTimeouts(t *testing.T) {
 				return
 			}
 
-			_, _ = io.WriteString(w, " world")
+			_, err = io.WriteString(w, " world")
+			assert.NoError(t, err)
 		}))
 		t.Cleanup(srv.Close)
 

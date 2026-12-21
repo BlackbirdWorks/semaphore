@@ -132,7 +132,11 @@ func secretEnv(name string) (string, bool) {
 func parseDoc(tb testing.TB) *bootstrap.Config {
 	tb.Helper()
 
-	cfg, err := bootstrap.Parse([]byte(fileDoc), nil, bootstrap.LoadOptions{LookupEnv: secretEnv, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false})
+	cfg, err := bootstrap.Parse(
+		[]byte(fileDoc),
+		nil,
+		bootstrap.LoadOptions{LookupEnv: secretEnv, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false},
+	)
 	require.NoError(tb, err)
 
 	return cfg
@@ -935,7 +939,7 @@ func BenchmarkLookupOnAConnectedStore(b *testing.B) {
 	b.ReportAllocs()
 
 	for b.Loop() {
-		_ = binding.Provider.Contains(ctx, lookups)
+		require.NoError(b, binding.Provider.Contains(ctx, lookups))
 	}
 }
 
@@ -1204,8 +1208,13 @@ func TestNewConnections_Plan(t *testing.T) {
 	providers := tracing.New(trace.NewTracerProvider(), nil, nil)
 
 	conns := segmentstore.NewConnections(parseDoc(t), &segmentstore.Options{
-		Kinds:   kindsOf(t, envKind{got: got}),
-		Secrets: bootstrap.LoadOptions{LookupEnv: secretEnv, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false},
+		Kinds: kindsOf(t, envKind{got: got}),
+		Secrets: bootstrap.LoadOptions{
+			LookupEnv:          secretEnv,
+			ReadFile:           nil,
+			AllowInlineSecrets: false,
+			SkipRelayChecks:    false,
+		},
 		Tracing: &providers,
 	})
 

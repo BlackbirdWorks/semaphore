@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 	"go.opentelemetry.io/otel/sdk/trace"
 	"go.opentelemetry.io/otel/sdk/trace/tracetest"
 
@@ -34,7 +35,7 @@ func TestOpsRequestsWithoutAServerSpanExportNoSpan(t *testing.T) {
 			recorder := tracetest.NewSpanRecorder()
 			provider := trace.NewTracerProvider(trace.WithSpanProcessor(tracing.NewSuppressFilter(recorder)))
 
-			t.Cleanup(func() { _ = provider.Shutdown(context.WithoutCancel(t.Context())) })
+			t.Cleanup(func() { require.NoError(t, provider.Shutdown(context.WithoutCancel(t.Context()))) })
 
 			srv := listenerServerTraced(t, provider)
 

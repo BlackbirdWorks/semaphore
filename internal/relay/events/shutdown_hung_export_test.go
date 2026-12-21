@@ -84,8 +84,8 @@ func TestDispatcher_ShutdownDeadlineCancelsAHungExport(t *testing.T) {
 	reports := make(chan events.ShutdownReport, 1)
 
 	go func() {
-		report, err := disp.Shutdown(ctx)
-		assert.NoError(t, err)
+		report, err2 := disp.Shutdown(ctx)
+		assert.NoError(t, err2)
 		reports <- report
 	}()
 

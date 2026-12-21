@@ -33,7 +33,7 @@ func opsDynamoUsageTable(tb testing.TB) (string, string) {
 
 	srv, err := gopherstack.StartIsolated(ctx)
 	require.NoError(tb, err)
-	tb.Cleanup(func() { _ = srv.Terminate() })
+	tb.Cleanup(func() { require.NoError(tb, srv.Terminate()) })
 
 	client := dynamodb.New(dynamodb.Options{
 		Region: gopherstack.Region, BaseEndpoint: aws.String(srv.Endpoint),

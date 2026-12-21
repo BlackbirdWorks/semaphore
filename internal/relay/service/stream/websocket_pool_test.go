@@ -85,7 +85,7 @@ func TestWebsocketSlowClientDoesNotDelayTheOthers(t *testing.T) {
 
 	svc := stream.NewWebsocketBroker(stream.WithWebsocketWriters(8))
 
-	t.Cleanup(func() { _ = svc.Close(context.Background()) })
+	t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 	stalled := newStalledConn()
 	svc.Register(stalled, setA)
@@ -158,7 +158,7 @@ func TestWebsocketQueueFullClosesTheClient(t *testing.T) {
 
 			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
-			t.Cleanup(func() { _ = svc.Close(context.Background()) })
+			t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 			stalled, other := newStalledConn(), newMockConn()
 			svc.Register(stalled, setA)
@@ -267,7 +267,7 @@ func TestWebsocketPoolBoundsTheWrites(t *testing.T) {
 			t.Cleanup(func() {
 				release()
 
-				_ = svc.Close(context.Background())
+				require.NoError(t, svc.Close(context.Background()))
 			})
 
 			// one flag set for each writer: the pool is the limit, not the share of a flag set
@@ -323,7 +323,7 @@ func TestWebsocketClientLeavesMidBroadcast(t *testing.T) {
 
 	svc := stream.NewWebsocketBroker(stream.WithWebsocketWriters(1))
 
-	t.Cleanup(func() { _ = svc.Close(context.Background()) })
+	t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 	stalled, leaving, staying := newStalledConn(), newMockConn(), newMockConn()
 	svc.Register(stalled, setA)
@@ -365,7 +365,7 @@ func TestWebsocketCloseMidBroadcast(t *testing.T) {
 	svc.BroadcastFlagChanges(setA, notifier.DiffCache{})
 	awaitSignal(t, stalled.entered, "the broadcast did not reach the stalled client")
 
-	closeBounded(t, svc, func() { _ = stalled.Close() })
+	closeBounded(t, svc, func() { assert.NoError(t, stalled.Close()) })
 
 	require.NoError(t, svc.WaitForCleanup(boundedContext(t, anonBound)))
 
@@ -417,7 +417,7 @@ func TestWebsocketWaitIdle(t *testing.T) {
 
 	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
-	t.Cleanup(func() { _ = svc.Close(context.Background()) })
+	t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 	require.NoError(t, svc.WaitIdle(t.Context()), "an idle service returns at once")
 
@@ -452,7 +452,7 @@ func TestWebsocketEncodesOncePerBroadcast(t *testing.T) {
 
 	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
-	t.Cleanup(func() { _ = svc.Close(context.Background()) })
+	t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 	for range clients {
 		svc.Register(newMockConn(), setA)

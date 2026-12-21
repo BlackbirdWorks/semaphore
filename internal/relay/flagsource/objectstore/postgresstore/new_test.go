@@ -10,8 +10,6 @@ import (
 	"crypto/x509/pkix"
 	"encoding/pem"
 	"errors"
-	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
-	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"math/big"
 	"net"
 	"strings"
@@ -24,7 +22,9 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/postgresstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
+	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/testhelpers/pgfake"
 )
 
@@ -114,22 +114,32 @@ func TestPostgresStore_New(t *testing.T) {
 		},
 		{
 			name: "a request timeout at the bound",
-			cfg: postgresstore.Config{URI: secret, RequestTimeout: storekit.MaxCloudRequestTimeout, Tracing: tracing.Providers{
-				TracerProvider: nil,
-				MeterProvider:  nil,
-				Propagator:     nil,
-			}, Logger: nil, Client: nil, Columns: postgresstore.Columns{
-				FlagName: "",
-				Flagset:  "",
-				Config:   "",
-			}, CABundlePEM: nil, Timing: deltaset.Config{
-				Elapsed:        nil,
-				Mode:           0,
-				Overlap:        0,
-				BackstopEvery:  0,
-				ReconcileEvery: 0,
-				StaleGrace:     0,
-			}, MinTLSVersion: 0},
+			cfg: postgresstore.Config{
+				URI:            secret,
+				RequestTimeout: storekit.MaxCloudRequestTimeout,
+				Tracing: tracing.Providers{
+					TracerProvider: nil,
+					MeterProvider:  nil,
+					Propagator:     nil,
+				},
+				Logger: nil,
+				Client: nil,
+				Columns: postgresstore.Columns{
+					FlagName: "",
+					Flagset:  "",
+					Config:   "",
+				},
+				CABundlePEM: nil,
+				Timing: deltaset.Config{
+					Elapsed:        nil,
+					Mode:           0,
+					Overlap:        0,
+					BackstopEvery:  0,
+					ReconcileEvery: 0,
+					StaleGrace:     0,
+				},
+				MinTLSVersion: 0,
+			},
 		},
 		{
 			name:    "no URI",
@@ -138,7 +148,8 @@ func TestPostgresStore_New(t *testing.T) {
 			wantMsg: "URI is required",
 		},
 		{
-			name: "a negative request timeout", cfg: postgresstore.Config{URI: secret, RequestTimeout: -time.Second, Tracing: tracing.Providers{
+			name: "a negative request timeout",
+			cfg: postgresstore.Config{URI: secret, RequestTimeout: -time.Second, Tracing: tracing.Providers{
 				TracerProvider: nil,
 				MeterProvider:  nil,
 				Propagator:     nil,
@@ -154,27 +165,39 @@ func TestPostgresStore_New(t *testing.T) {
 				ReconcileEvery: 0,
 				StaleGrace:     0,
 			}, MinTLSVersion: 0},
-			wantErr: objectstore.ErrInvalidConfig, wantMsg: "request timeout",
+			wantErr: objectstore.ErrInvalidConfig,
+			wantMsg: "request timeout",
 		},
 		{
 			name: "a request timeout over the bound",
-			cfg: postgresstore.Config{URI: secret, RequestTimeout: storekit.MaxCloudRequestTimeout + 1, Tracing: tracing.Providers{
-				TracerProvider: nil,
-				MeterProvider:  nil,
-				Propagator:     nil,
-			}, Logger: nil, Client: nil, Columns: postgresstore.Columns{
-				FlagName: "",
-				Flagset:  "",
-				Config:   "",
-			}, CABundlePEM: nil, Timing: deltaset.Config{
-				Elapsed:        nil,
-				Mode:           0,
-				Overlap:        0,
-				BackstopEvery:  0,
-				ReconcileEvery: 0,
-				StaleGrace:     0,
-			}, MinTLSVersion: 0},
-			wantErr: objectstore.ErrInvalidConfig, wantMsg: "request timeout",
+			cfg: postgresstore.Config{
+				URI:            secret,
+				RequestTimeout: storekit.MaxCloudRequestTimeout + 1,
+				Tracing: tracing.Providers{
+					TracerProvider: nil,
+					MeterProvider:  nil,
+					Propagator:     nil,
+				},
+				Logger: nil,
+				Client: nil,
+				Columns: postgresstore.Columns{
+					FlagName: "",
+					Flagset:  "",
+					Config:   "",
+				},
+				CABundlePEM: nil,
+				Timing: deltaset.Config{
+					Elapsed:        nil,
+					Mode:           0,
+					Overlap:        0,
+					BackstopEvery:  0,
+					ReconcileEvery: 0,
+					StaleGrace:     0,
+				},
+				MinTLSVersion: 0,
+			},
+			wantErr: objectstore.ErrInvalidConfig,
+			wantMsg: "request timeout",
 		},
 		{
 			name: "a flag name column that is a statement",
@@ -202,66 +225,109 @@ func TestPostgresStore_New(t *testing.T) {
 		},
 		{
 			name: "a flag set column with a dot and a dash",
-			cfg: postgresstore.Config{URI: secret, Columns: postgresstore.Columns{Flagset: "a.b-c"}, Tracing: tracing.Providers{
-				TracerProvider: nil,
-				MeterProvider:  nil,
-				Propagator:     nil,
-			}, Logger: nil, Client: nil, CABundlePEM: nil, Timing: deltaset.Config{
-				Elapsed:        nil,
-				Mode:           0,
-				Overlap:        0,
-				BackstopEvery:  0,
-				ReconcileEvery: 0,
-				StaleGrace:     0,
-			}, MinTLSVersion: 0, RequestTimeout: 0},
+			cfg: postgresstore.Config{
+				URI:     secret,
+				Columns: postgresstore.Columns{Flagset: "a.b-c"},
+				Tracing: tracing.Providers{
+					TracerProvider: nil,
+					MeterProvider:  nil,
+					Propagator:     nil,
+				},
+				Logger:      nil,
+				Client:      nil,
+				CABundlePEM: nil,
+				Timing: deltaset.Config{
+					Elapsed:        nil,
+					Mode:           0,
+					Overlap:        0,
+					BackstopEvery:  0,
+					ReconcileEvery: 0,
+					StaleGrace:     0,
+				},
+				MinTLSVersion:  0,
+				RequestTimeout: 0,
+			},
 		},
 		{
 			name: "a flag name column with a NUL",
-			cfg: postgresstore.Config{URI: secret, Columns: postgresstore.Columns{FlagName: "a\x00b"}, Tracing: tracing.Providers{
-				TracerProvider: nil,
-				MeterProvider:  nil,
-				Propagator:     nil,
-			}, Logger: nil, Client: nil, CABundlePEM: nil, Timing: deltaset.Config{
-				Elapsed:        nil,
-				Mode:           0,
-				Overlap:        0,
-				BackstopEvery:  0,
-				ReconcileEvery: 0,
-				StaleGrace:     0,
-			}, MinTLSVersion: 0, RequestTimeout: 0},
-			wantErr: objectstore.ErrInvalidConfig, wantMsg: msgColumn,
+			cfg: postgresstore.Config{
+				URI:     secret,
+				Columns: postgresstore.Columns{FlagName: "a\x00b"},
+				Tracing: tracing.Providers{
+					TracerProvider: nil,
+					MeterProvider:  nil,
+					Propagator:     nil,
+				},
+				Logger:      nil,
+				Client:      nil,
+				CABundlePEM: nil,
+				Timing: deltaset.Config{
+					Elapsed:        nil,
+					Mode:           0,
+					Overlap:        0,
+					BackstopEvery:  0,
+					ReconcileEvery: 0,
+					StaleGrace:     0,
+				},
+				MinTLSVersion:  0,
+				RequestTimeout: 0,
+			},
+			wantErr: objectstore.ErrInvalidConfig,
+			wantMsg: msgColumn,
 		},
 		{
 			name: "a config column that is no UTF-8",
-			cfg: postgresstore.Config{URI: secret, Columns: postgresstore.Columns{Config: "a\xffb"}, Tracing: tracing.Providers{
-				TracerProvider: nil,
-				MeterProvider:  nil,
-				Propagator:     nil,
-			}, Logger: nil, Client: nil, CABundlePEM: nil, Timing: deltaset.Config{
-				Elapsed:        nil,
-				Mode:           0,
-				Overlap:        0,
-				BackstopEvery:  0,
-				ReconcileEvery: 0,
-				StaleGrace:     0,
-			}, MinTLSVersion: 0, RequestTimeout: 0},
-			wantErr: objectstore.ErrInvalidConfig, wantMsg: msgColumn,
+			cfg: postgresstore.Config{
+				URI:     secret,
+				Columns: postgresstore.Columns{Config: "a\xffb"},
+				Tracing: tracing.Providers{
+					TracerProvider: nil,
+					MeterProvider:  nil,
+					Propagator:     nil,
+				},
+				Logger:      nil,
+				Client:      nil,
+				CABundlePEM: nil,
+				Timing: deltaset.Config{
+					Elapsed:        nil,
+					Mode:           0,
+					Overlap:        0,
+					BackstopEvery:  0,
+					ReconcileEvery: 0,
+					StaleGrace:     0,
+				},
+				MinTLSVersion:  0,
+				RequestTimeout: 0,
+			},
+			wantErr: objectstore.ErrInvalidConfig,
+			wantMsg: msgColumn,
 		},
 		{
 			name: "a config column that is too long",
-			cfg: postgresstore.Config{URI: secret, Columns: postgresstore.Columns{Config: strings.Repeat("c", 64)}, Tracing: tracing.Providers{
-				TracerProvider: nil,
-				MeterProvider:  nil,
-				Propagator:     nil,
-			}, Logger: nil, Client: nil, CABundlePEM: nil, Timing: deltaset.Config{
-				Elapsed:        nil,
-				Mode:           0,
-				Overlap:        0,
-				BackstopEvery:  0,
-				ReconcileEvery: 0,
-				StaleGrace:     0,
-			}, MinTLSVersion: 0, RequestTimeout: 0},
-			wantErr: objectstore.ErrInvalidConfig, wantMsg: msgColumn,
+			cfg: postgresstore.Config{
+				URI:     secret,
+				Columns: postgresstore.Columns{Config: strings.Repeat("c", 64)},
+				Tracing: tracing.Providers{
+					TracerProvider: nil,
+					MeterProvider:  nil,
+					Propagator:     nil,
+				},
+				Logger:      nil,
+				Client:      nil,
+				CABundlePEM: nil,
+				Timing: deltaset.Config{
+					Elapsed:        nil,
+					Mode:           0,
+					Overlap:        0,
+					BackstopEvery:  0,
+					ReconcileEvery: 0,
+					StaleGrace:     0,
+				},
+				MinTLSVersion:  0,
+				RequestTimeout: 0,
+			},
+			wantErr: objectstore.ErrInvalidConfig,
+			wantMsg: msgColumn,
 		},
 		{
 			name: "a string that is no connection string",
@@ -445,7 +511,7 @@ func TestPostgresStore_Format(t *testing.T) {
 	})
 	require.NoError(t, err)
 
-	t.Cleanup(func() { _ = store.Close(context.Background()) })
+	t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
 
 	for _, verb := range []string{"%v", "%+v", "%#v", "%s", "%q", "%d"} {
 		assert.Equal(t, "PostgresStore", sprintf(verb, store), verb)

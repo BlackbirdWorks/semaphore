@@ -61,7 +61,7 @@ func corsServer(t *testing.T, opsPort int, limiter *stream.Limiter) *api.Server 
 
 	sse := stream.NewSSEBroker()
 
-	t.Cleanup(func() { _ = sse.Close(context.Background()) })
+	t.Cleanup(func() { require.NoError(t, sse.Close(context.Background())) })
 
 	conf := testConfig(t)
 	conf.settings.MonitoringPort = opsPort

@@ -100,7 +100,7 @@ func gcsStoreOn(t *testing.T, handler http.Handler) *gcsstore.Store {
 		Bucket: gcsBucket, Endpoint: srv.URL + "/storage/v1/",
 	})
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = store.Close(context.Background()) })
+	t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
 
 	return store
 }
@@ -404,13 +404,15 @@ func TestGCSStore_CredentialsAreSent(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/token") {
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write(
+
+			_, err := w.Write(
 				[]byte(
 					`{"access_token":"` + testsecret.Decode(
 						"dGhlLXRva2Vu",
 					) + `","token_type":"Bearer","expires_in":3600}`,
 				),
 			)
+			assert.NoError(t, err)
 
 			return
 		}
@@ -418,7 +420,9 @@ func TestGCSStore_CredentialsAreSent(t *testing.T) {
 		auth <- r.Header.Get("Authorization")
 
 		w.Header().Set(hdrGeneration, "3")
-		_, _ = w.Write([]byte("ok"))
+
+		_, err := w.Write([]byte("ok"))
+		assert.NoError(t, err)
 	}))
 	t.Cleanup(srv.Close)
 
@@ -427,7 +431,7 @@ func TestGCSStore_CredentialsAreSent(t *testing.T) {
 		CredentialsJSON: storekit.NewSecret(serviceAccountKey(t, srv.URL+"/token")),
 	})
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = store.Close(context.Background()) })
+	t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
 
 	obj, err := store.Get(t.Context(), objectstore.GetRequest{Key: keyYAML, Limit: 10})
 	require.NoError(t, err)
@@ -594,7 +598,7 @@ func TestGCSStore_UnusableKeyQuotesNothing(t *testing.T) {
 		return
 	}
 
-	t.Cleanup(func() { _ = store.Close(context.Background()) })
+	t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
 
 	_, err = store.Get(t.Context(), objectstore.GetRequest{Key: keyYAML, Limit: 10})
 	require.Error(t, err)
@@ -812,13 +816,15 @@ func TestGCSStore_ParallelGets(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/token") {
 			w.Header().Set("Content-Type", "application/json")
-			_, _ = w.Write(
+
+			_, err := w.Write(
 				[]byte(
 					`{"access_token":"` + testsecret.Decode(
 						"dGhlLXRva2Vu",
 					) + `","token_type":"Bearer","expires_in":3600}`,
 				),
 			)
+			assert.NoError(t, err)
 
 			return
 		}
@@ -830,7 +836,9 @@ func TestGCSStore_ParallelGets(t *testing.T) {
 		}
 
 		w.Header().Set(hdrGeneration, "3")
-		_, _ = w.Write([]byte("ok"))
+
+		_, err := w.Write([]byte("ok"))
+		assert.NoError(t, err)
 	}))
 	t.Cleanup(srv.Close)
 
@@ -839,7 +847,7 @@ func TestGCSStore_ParallelGets(t *testing.T) {
 		CredentialsJSON: storekit.NewSecret(serviceAccountKey(t, srv.URL+"/token")),
 	})
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = store.Close(context.Background()) })
+	t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
 
 	const readers = 64
 
@@ -910,7 +918,9 @@ func TestStore_Tracing(t *testing.T) {
 				headers.record(r)
 				w.Header().Set(hdrGeneration, "7")
 				w.WriteHeader(tt.status)
-				_, _ = w.Write([]byte(bodyABC))
+
+				_, err := w.Write([]byte(bodyABC))
+				assert.NoError(t, err)
 			}))
 			t.Cleanup(srv.Close)
 
@@ -923,7 +933,7 @@ func TestStore_Tracing(t *testing.T) {
 				Bucket: gcsBucket, Endpoint: srv.URL + "/storage/v1/", Tracing: providers,
 			})
 			require.NoError(t, err)
-			t.Cleanup(func() { _ = store.Close(context.Background()) })
+			t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
 
 			ctx, parent := tracing.New(provider, nil, nil).
 				Tracer().
@@ -990,19 +1000,23 @@ func TestStore_TracingWithCredentials(t *testing.T) {
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				if strings.HasSuffix(r.URL.Path, "/token") {
 					w.Header().Set("Content-Type", "application/json")
-					_, _ = w.Write(
+
+					_, err := w.Write(
 						[]byte(
 							`{"access_token":"` + testsecret.Decode(
 								"dGhlLXRva2Vu",
 							) + `","token_type":"Bearer","expires_in":3600}`,
 						),
 					)
+					assert.NoError(t, err)
 
 					return
 				}
 
 				w.Header().Set(hdrGeneration, "7")
-				_, _ = w.Write([]byte(bodyABC))
+
+				_, err := w.Write([]byte(bodyABC))
+				assert.NoError(t, err)
 			}))
 			t.Cleanup(srv.Close)
 
@@ -1016,7 +1030,7 @@ func TestStore_TracingWithCredentials(t *testing.T) {
 				CredentialsJSON: storekit.NewSecret(serviceAccountKey(t, srv.URL+"/token")),
 			})
 			require.NoError(t, err)
-			t.Cleanup(func() { _ = store.Close(context.Background()) })
+			t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
 
 			ctx, parent := tracing.New(provider, nil, nil).
 				Tracer().
@@ -1051,7 +1065,9 @@ func siblingHost(t *testing.T, hits *atomic.Int32) string {
 		hits.Add(1)
 		w.Header().Set(hdrGeneration, "9")
 		w.Header().Set("ETag", tagOne)
-		_, _ = w.Write([]byte("elsewhere"))
+
+		_, err := w.Write([]byte("elsewhere"))
+		assert.NoError(t, err)
 	}))
 	t.Cleanup(srv.Close)
 
@@ -1068,13 +1084,14 @@ func TestGCSStore_RedirectDoesNotCarryTheToken(t *testing.T) {
 
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if strings.HasSuffix(r.URL.Path, "/token") {
-			_, _ = w.Write(
+			_, err := w.Write(
 				[]byte(
 					`{"access_token":"` + testsecret.Decode(
 						"dGhlLXRva2Vu",
 					) + `","token_type":"Bearer","expires_in":3600}`,
 				),
 			)
+			assert.NoError(t, err)
 
 			return
 		}
@@ -1088,7 +1105,7 @@ func TestGCSStore_RedirectDoesNotCarryTheToken(t *testing.T) {
 		CredentialsJSON: storekit.NewSecret(serviceAccountKey(t, srv.URL+"/token")),
 	})
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = store.Close(context.Background()) })
+	t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
 
 	_, err = store.Get(t.Context(), objectstore.GetRequest{Key: keyYAML, Limit: 100})
 
@@ -1105,7 +1122,8 @@ func TestGCSStore_GzipObject(t *testing.T) {
 		var buf bytes.Buffer
 
 		zw := gzip.NewWriter(&buf)
-		_, _ = zw.Write([]byte(content))
+		_, err := zw.Write([]byte(content))
+		assert.NoError(t, err)
 		require.NoError(t, zw.Close())
 
 		return buf.Bytes()
@@ -1116,7 +1134,9 @@ func TestGCSStore_GzipObject(t *testing.T) {
 			w.Header().Set(hdrGeneration, "4")
 			w.Header().Set("Content-Encoding", "gzip")
 			w.Header().Set("X-Goog-Stored-Content-Encoding", "gzip")
-			_, _ = w.Write(content)
+
+			_, err := w.Write(content)
+			assert.NoError(t, err)
 		})
 	}
 

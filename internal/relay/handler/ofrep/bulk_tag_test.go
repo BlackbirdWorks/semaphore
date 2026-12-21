@@ -856,7 +856,9 @@ func TestBulkEvaluationAnonymousConfigSync_SharedGate(t *testing.T) {
 
 	for i := range requests {
 		group.Go(func() {
-			rec, _ := bulkRequest(t, &ctrl, "?flagConfigEtag=made-up-"+strconv.Itoa(i))
+			rec, err := bulkRequest(t, &ctrl, "?flagConfigEtag=made-up-"+strconv.Itoa(i))
+			assert.NoError(t, err)
+
 			statuses[i] = rec.Code
 		})
 	}

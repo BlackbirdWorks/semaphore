@@ -263,7 +263,8 @@ func TestBadKey_UnreadBody(t *testing.T) {
 			// the server may close the connection while the client still writes: the answer is still read.
 			require.NoError(t, err)
 
-			_, _ = io.Copy(io.Discard, resp.Body)
+			_, err = io.Copy(io.Discard, resp.Body)
+			require.NoError(t, err)
 			require.NoError(t, resp.Body.Close())
 
 			<-listener.closed
@@ -460,7 +461,7 @@ func TestBadKey_UnreadChunkedBody(t *testing.T) {
 			conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", server.Listener.Addr().String())
 			require.NoError(t, err)
 
-			t.Cleanup(func() { _ = conn.Close() })
+			t.Cleanup(func() { require.NoError(t, conn.Close()) })
 
 			head := "POST " + endpoint.path + " HTTP/1.1\r\nHost: example\r\nX-Api-Key: wrong\r\n" +
 				"Content-Type: application/json\r\nTransfer-Encoding: chunked\r\n\r\n"
@@ -472,7 +473,8 @@ func TestBadKey_UnreadChunkedBody(t *testing.T) {
 			resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
 			require.NoError(t, err)
 
-			_, _ = io.Copy(io.Discard, resp.Body)
+			_, err = io.Copy(io.Discard, resp.Body)
+			require.NoError(t, err)
 			require.NoError(t, resp.Body.Close())
 
 			<-listener.closed
@@ -505,7 +507,7 @@ func TestBadKey_ExpectContinue(t *testing.T) {
 			conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", server.Listener.Addr().String())
 			require.NoError(t, err)
 
-			t.Cleanup(func() { _ = conn.Close() })
+			t.Cleanup(func() { require.NoError(t, conn.Close()) })
 
 			head := fmt.Sprintf("POST %s HTTP/1.1\r\nHost: example\r\nX-Api-Key: wrong\r\n"+
 				"Content-Type: application/json\r\nExpect: 100-continue\r\nContent-Length: %d\r\n\r\n",
@@ -557,7 +559,7 @@ func TestBadKey_KeepAliveWithoutBody(t *testing.T) {
 			conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", server.Listener.Addr().String())
 			require.NoError(t, err)
 
-			t.Cleanup(func() { _ = conn.Close() })
+			t.Cleanup(func() { require.NoError(t, conn.Close()) })
 
 			reader := bufio.NewReader(conn)
 
@@ -568,7 +570,8 @@ func TestBadKey_KeepAliveWithoutBody(t *testing.T) {
 				resp, readErr := http.ReadResponse(reader, nil)
 				require.NoError(t, readErr)
 
-				_, _ = io.Copy(io.Discard, resp.Body)
+				_, err = io.Copy(io.Discard, resp.Body)
+				require.NoError(t, err)
 				require.NoError(t, resp.Body.Close())
 
 				assert.Equal(t, http.StatusUnauthorized, resp.StatusCode)
@@ -624,7 +627,8 @@ func TestBadKey_HTTP2StreamReset(t *testing.T) {
 		resp, doErr := client.Do(req)
 		require.NoError(t, doErr)
 
-		_, _ = io.Copy(io.Discard, resp.Body)
+		_, err2 := io.Copy(io.Discard, resp.Body)
+		assert.NoError(t, err2)
 		require.NoError(t, resp.Body.Close())
 
 		return answer{

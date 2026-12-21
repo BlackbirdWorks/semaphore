@@ -147,7 +147,7 @@ func getObject(t *testing.T, c *s3.Client, bucket, key string) string {
 	out, err := c.GetObject(t.Context(), &s3.GetObjectInput{Bucket: aws.String(bucket), Key: aws.String(key)})
 	require.NoError(t, err)
 
-	defer func() { _ = out.Body.Close() }()
+	defer func() { require.NoError(t, out.Body.Close()) }()
 
 	b, err := io.ReadAll(out.Body)
 	require.NoError(t, err)

@@ -525,7 +525,9 @@ func TestConfigMapStore_Get_NotAConfigMap(t *testing.T) {
 
 			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set("Content-Type", "application/json")
-				_, _ = w.Write([]byte(tt.body))
+
+				_, err := w.Write([]byte(tt.body))
+				assert.NoError(t, err)
 			}))
 			t.Cleanup(srv.Close)
 

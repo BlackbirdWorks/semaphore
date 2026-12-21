@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 const (
@@ -53,7 +54,7 @@ func started(t *testing.T, settings *opentelemetry.Settings) (map[string]any, st
 	require.NoError(t, svc.Init(t.Context(), settings))
 	require.NoError(t, svc.InitMetrics(t.Context(), settings))
 
-	t.Cleanup(func() { _ = svc.Stop(t.Context()) })
+	t.Cleanup(func() { testhelpers.LogError(t, svc.Stop(t.Context())) })
 
 	described := svc.Describe(settings)
 

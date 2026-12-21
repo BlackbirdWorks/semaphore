@@ -32,7 +32,13 @@ const gcsListOK = `{"items":[{"name":"sets/a.yaml","generation":"3","size":"2","
 
 func gcsList(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
-	_, _ = w.Write([]byte(gcsListOK))
+
+	_, err := w.Write([]byte(gcsListOK))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+
+		return
+	}
 }
 
 // gcsListerOn builds the Google store on the handler, with the service account key file the test plants (empty: none).
@@ -49,7 +55,7 @@ func gcsListerOn(t *testing.T, handler http.Handler, keyFile string) *gcsstore.S
 
 	store, err := gcsstore.New(t.Context(), cfg)
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = store.Close(context.Background()) })
+	t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
 
 	return store
 }
@@ -126,7 +132,8 @@ func TestCloudStore_ListFailureNeverShowsACredential(t *testing.T) {
 	t.Parallel()
 
 	token := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		_, _ = fmt.Fprintf(w, `{"access_token":%q,"token_type":"Bearer","expires_in":3600}`, plantedToken())
+		_, err := fmt.Fprintf(w, `{"access_token":%q,"token_type":"Bearer","expires_in":3600}`, plantedToken())
+		assert.NoError(t, err)
 	}))
 	t.Cleanup(token.Close)
 
@@ -140,7 +147,8 @@ func TestCloudStore_ListFailureNeverShowsACredential(t *testing.T) {
 		w.Header().Set("Content-Type", "text/plain")
 		w.WriteHeader(http.StatusForbidden)
 
-		_, _ = fmt.Fprintf(w, "%s %v", r.URL.String(), r.Header)
+		_, err := fmt.Fprintf(w, "%s %v", r.URL.String(), r.Header)
+		assert.NoError(t, err)
 	}), keyFile)
 
 	_, err := store.List(t.Context(), objectstore.ListRequest{Prefix: listPrefix})

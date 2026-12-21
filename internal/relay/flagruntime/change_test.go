@@ -118,7 +118,8 @@ func TestChange_EncodesEachFlagOnce(t *testing.T) {
 
 	settled := calls.Load()
 
-	_, _ = set.Change()
+	_, err = set.Change()
+	require.NoError(t, err)
 
 	assert.Equal(t, settled, calls.Load(), "no encoding after the memo is set")
 }

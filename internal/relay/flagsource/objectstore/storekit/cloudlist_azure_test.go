@@ -27,7 +27,13 @@ const plantedAccountKey = "PLANTED-ACCOUNT-KEY-0123456789"
 
 func azList(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/xml")
-	_, _ = w.Write([]byte(azListOK))
+
+	_, err := w.Write([]byte(azListOK))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+
+		return
+	}
 }
 
 // azListerOn builds the Azure store on the handler, with the account key the test plants (base64).
@@ -147,7 +153,8 @@ func TestCloudStore_AzureFailureNeverShowsACredential(t *testing.T) {
 		w.Header().Set("Content-Type", "text/plain")
 		w.WriteHeader(http.StatusForbidden)
 
-		_, _ = fmt.Fprintf(w, "%s %v", r.URL.String(), r.Header)
+		_, err := fmt.Fprintf(w, "%s %v", r.URL.String(), r.Header)
+		assert.NoError(t, err)
 	}), encoded)
 
 	_, listErr := store.List(t.Context(), objectstore.ListRequest{Prefix: listPrefix})

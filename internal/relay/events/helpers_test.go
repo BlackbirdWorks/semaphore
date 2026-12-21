@@ -391,7 +391,10 @@ func startDispatcher(tb testing.TB, fac *factory, cfg *events.DispatcherConfig) 
 	disp := events.NewDispatcher(cfg)
 
 	require.NoError(tb, disp.Start(context.Background()))
-	cleanupBounded(tb, func() { _, _ = disp.Shutdown(canceled()) })
+	cleanupBounded(tb, func() {
+		_, err := disp.Shutdown(canceled())
+		assert.NoError(tb, err)
+	})
 
 	return disp
 }
@@ -794,7 +797,10 @@ func newDispatcher(tb testing.TB, cfg *events.DispatcherConfig) *events.Dispatch
 
 	disp := events.NewDispatcher(cfg)
 
-	cleanupBounded(tb, func() { _, _ = disp.Shutdown(canceled()) })
+	cleanupBounded(tb, func() {
+		_, err := disp.Shutdown(canceled())
+		assert.NoError(tb, err)
+	})
 
 	return disp
 }
@@ -805,7 +811,7 @@ func newNotifications(tb testing.TB, cfg *events.NotificationsConfig) *events.No
 
 	notes := events.NewNotifications(cfg)
 
-	cleanupBounded(tb, func() { _ = notes.Shutdown(canceled()) })
+	cleanupBounded(tb, func() { assert.NoError(tb, notes.Shutdown(canceled())) })
 
 	return notes
 }
@@ -814,11 +820,14 @@ func newNotifications(tb testing.TB, cfg *events.NotificationsConfig) *events.No
 func newRuntime(tb testing.TB, cfg *events.RuntimeConfig) *events.Runtime {
 	tb.Helper()
 
-	rt := events.NewRuntime(cfg)
+	rtm := events.NewRuntime(cfg)
 
-	cleanupBounded(tb, func() { _, _ = rt.Shutdown(canceled()) })
+	cleanupBounded(tb, func() {
+		_, err := rtm.Shutdown(canceled())
+		assert.NoError(tb, err)
+	})
 
-	return rt
+	return rtm
 }
 
 // leakedGoroutines returns the stacks of the goroutines of the package (the workers, the goroutines of the
@@ -973,7 +982,10 @@ func openOnCleanup(tb testing.TB, gates ...chan struct{}) {
 func shutdownOnCleanup(tb testing.TB, rt *events.Runtime) {
 	tb.Helper()
 
-	cleanupBounded(tb, func() { _, _ = rt.Shutdown(context.Background()) })
+	cleanupBounded(tb, func() {
+		_, err := rt.Shutdown(context.Background())
+		assert.NoError(tb, err)
+	})
 }
 
 func envSecret() string {

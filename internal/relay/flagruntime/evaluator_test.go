@@ -88,7 +88,13 @@ func TestEvaluator_TrackEventHook(t *testing.T) {
 
 			var events []*exporter.FeatureEvent
 
-			cfg := &flagruntime.EvaluatorConfig{EvaluationContextEnrichment: tt.enrichment, FlagSetEnrichment: nil, TrackEvent: nil, Environment: "", DisableSemaphoreMetadata: false}
+			cfg := &flagruntime.EvaluatorConfig{
+				EvaluationContextEnrichment: tt.enrichment,
+				FlagSetEnrichment:           nil,
+				TrackEvent:                  nil,
+				Environment:                 "",
+				DisableSemaphoreMetadata:    false,
+			}
 			if tt.withHook {
 				cfg.TrackEvent = func(event *exporter.FeatureEvent) { events = append(events, event) }
 			}
@@ -481,7 +487,13 @@ func TestEvaluator_ResponseMetadata(t *testing.T) {
 
 			eval := flagruntime.NewEvaluator(
 				newService(t),
-				&flagruntime.EvaluatorConfig{DisableSemaphoreMetadata: tt.disable, EvaluationContextEnrichment: nil, FlagSetEnrichment: nil, TrackEvent: nil, Environment: ""},
+				&flagruntime.EvaluatorConfig{
+					DisableSemaphoreMetadata:    tt.disable,
+					EvaluationContextEnrichment: nil,
+					FlagSetEnrichment:           nil,
+					TrackEvent:                  nil,
+					Environment:                 "",
+				},
 			)
 
 			assert.Equal(t, tt.wantKeys, eval.ResponseMetadata(&tt.in))
@@ -589,9 +601,15 @@ func evaluateAndEncode(
 ) {
 	t.Helper()
 
-	raw, _ := eval.RawVariation(t.Context(), set, "obj", ctx, nil)
-	num, _ := eval.IntVariationDetails(t.Context(), set, "num", ctx, -1)
-	typed, _ := eval.JSONVariationDetails(t.Context(), set, "obj", ctx, nil)
+	raw, err2 := eval.RawVariation(t.Context(), set, "obj", ctx, nil)
+	require.NoError(t, err2)
+
+	num, err3 := eval.IntVariationDetails(t.Context(), set, "num", ctx, -1)
+	require.NoError(t, err3)
+
+	typed, err4 := eval.JSONVariationDetails(t.Context(), set, "obj", ctx, nil)
+	require.NoError(t, err4)
+
 	states := eval.AllFlagsState(t.Context(), set, ctx)
 	meta := eval.ResponseMetadata(&raw)
 

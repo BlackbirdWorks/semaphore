@@ -87,7 +87,7 @@ func TestFlagSourcesMongoDB_InsecureURI(t *testing.T) {
 
 	core, err := relaycore.New(t.Context(), parse(t, doc, opts), deps)
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = core.Shutdown(context.WithoutCancel(t.Context())) })
+	t.Cleanup(func() { require.NoError(t, core.Shutdown(context.WithoutCancel(t.Context()))) })
 
 	warned := logs.FilterMessageSnippet("skips the verification").All()
 	require.Len(t, warned, 1)
@@ -147,7 +147,7 @@ func TestFlagSourcesMongoDB_InsecureURIOfASegmentConnection(t *testing.T) {
 
 	core, err := relaycore.New(t.Context(), parse(t, doc, opts), deps)
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = core.Shutdown(context.WithoutCancel(t.Context())) })
+	t.Cleanup(func() { require.NoError(t, core.Shutdown(context.WithoutCancel(t.Context()))) })
 
 	warned := logs.FilterMessageSnippet("skips the verification").All()
 	require.Len(t, warned, 1)

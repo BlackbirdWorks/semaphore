@@ -149,7 +149,7 @@ func TestGroup_Pass_NeverOverlapsOnOneKey(t *testing.T) {
 
 	for range 16 {
 		wg.Go(func() {
-			require.NoError(t, group.Pass(t.Context(), "a", func(*deltaset.Set) error {
+			assert.NoError(t, group.Pass(t.Context(), "a", func(*deltaset.Set) error {
 				if !inside.CompareAndSwap(false, true) {
 					overlaps.Add(1)
 				}

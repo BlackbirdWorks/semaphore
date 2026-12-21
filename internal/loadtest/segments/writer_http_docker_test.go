@@ -76,7 +76,7 @@ func TestWriterToRelayOverHTTP(t *testing.T) {
 			srv := segmenttest.StartServer(t, segmenttest.RedisImage)
 			client := redis.NewUniversalClient(srv.RedisOptions())
 
-			t.Cleanup(func() { _ = client.Close() })
+			t.Cleanup(func() { require.NoError(t, client.Close()) })
 
 			backend, err := redisstore.New(client)
 			require.NoError(t, err)

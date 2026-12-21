@@ -71,7 +71,7 @@ func openWire(t *testing.T, svc *stream.SSEBroker, state stream.State, lastID st
 
 	resp, err := testclient.New(t).Do(req)
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = resp.Body.Close() })
+	t.Cleanup(func() { require.NoError(t, resp.Body.Close()) })
 
 	return &wireClient{resp: resp}
 }
@@ -148,7 +148,7 @@ func TestSSEServiceWritesTheBytesOfTheLibraryServer(t *testing.T) {
 
 				svc := newWireService()
 
-				t.Cleanup(func() { _ = svc.Close(context.Background()) })
+				t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 				client := openWire(t, svc, nil, "")
 				client.readUntil(t, wirePreamble)
@@ -165,7 +165,7 @@ func TestSSEServiceWritesTheBytesOfTheLibraryServer(t *testing.T) {
 
 				svc := newWireService()
 
-				t.Cleanup(func() { _ = svc.Close(context.Background()) })
+				t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 				state := func() (stream.ConfigIdentity, error) { return wireChange("feed2"), nil }
 				client := openWire(t, svc, state, "feed1")
@@ -182,7 +182,7 @@ func TestSSEServiceWritesTheBytesOfTheLibraryServer(t *testing.T) {
 
 				svc := newWireService(stream.WithSSEHeartbeatInterval(5 * time.Millisecond))
 
-				t.Cleanup(func() { _ = svc.Close(context.Background()) })
+				t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 				client := openWire(t, svc, nil, "")
 				client.readUntil(t, wirePreamble)
@@ -223,7 +223,7 @@ func TestSSEServiceAnswersAResponseThatCannotFlushAsBefore(t *testing.T) {
 
 	svc := newWireService()
 
-	t.Cleanup(func() { _ = svc.Close(context.Background()) })
+	t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 	ctx, cancel := context.WithCancel(t.Context())
 	cancel()

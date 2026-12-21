@@ -102,7 +102,13 @@ func answer(status int, code, body string) http.Handler {
 		w.Header().Set("Content-Type", "application/xml")
 		w.Header().Set("X-Ms-Error-Code", code)
 		w.WriteHeader(status)
-		_, _ = w.Write([]byte(body))
+
+		_, err := w.Write([]byte(body))
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+
+			return
+		}
 	})
 }
 
@@ -286,7 +292,7 @@ func TestAzureStore_List_Trace(t *testing.T) {
 	exporter := tracetest.NewInMemoryExporter()
 	provider := trace.NewTracerProvider(trace.WithSyncer(exporter))
 
-	t.Cleanup(func() { _ = provider.Shutdown(context.Background()) })
+	t.Cleanup(func() { require.NoError(t, provider.Shutdown(context.Background())) })
 
 	backend := cloudfake.NewAzure("")
 	store := azStoreWith(t, backend, func(c *azurestore.Config) { c.Tracing = tracing.New(provider, nil, nil) })

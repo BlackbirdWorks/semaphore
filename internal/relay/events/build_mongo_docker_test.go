@@ -97,7 +97,7 @@ func startMongoWire(t *testing.T, customize ...testcontainers.ContainerCustomize
 
 	admin, err := mongo.Connect(options.Client().ApplyURI(uri))
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = admin.Disconnect(context.WithoutCancel(t.Context())) })
+	t.Cleanup(func() { require.NoError(t, admin.Disconnect(context.WithoutCancel(t.Context()))) })
 
 	return uri, admin
 }
@@ -285,7 +285,7 @@ exporters:
 		require.NotNil(t, built[0].Usage, tt.name)
 		t.Cleanup(func() {
 			if built[0].Closer != nil {
-				_ = built[0].Closer.Close()
+				require.NoError(t, built[0].Closer.Close())
 			}
 		})
 

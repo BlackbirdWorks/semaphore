@@ -61,7 +61,10 @@ func TestNewSelfSigned_RetryIgnoresASteppedSystemClock(t *testing.T) {
 		})
 		require.NoError(t, err)
 
-		handshake := func() { _, _ = store.TLSConfig(tls.VersionTLS12).GetCertificate(&tls.ClientHelloInfo{}) }
+		handshake := func() {
+			_, err2 := store.TLSConfig(tls.VersionTLS12).GetCertificate(&tls.ClientHelloInfo{})
+			assert.NoError(t, err2)
+		}
 
 		hosts[0] = "badé.example" // the generator can not build the certificate any more
 

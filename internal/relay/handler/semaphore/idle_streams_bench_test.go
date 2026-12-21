@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
@@ -92,7 +93,7 @@ func idleWebsocketRun(b *testing.B) (int, func()) {
 	return broker.Connections(), func() {
 		closeClients()
 		server.Close()
-		_ = broker.Close(context.Background())
+		assert.NoError(b, broker.Close(context.Background()))
 	}
 }
 
@@ -112,7 +113,7 @@ func idleSSERun(b *testing.B) (int, func()) {
 	return broker.Connections(), func() {
 		closeClients()
 		server.Close()
-		_ = broker.Close(context.Background())
+		assert.NoError(b, broker.Close(context.Background()))
 	}
 }
 
@@ -132,7 +133,7 @@ func openIdleWebsockets(b *testing.B, serverURL string) func() {
 
 	return func() {
 		for _, conn := range conns {
-			_ = conn.Close()
+			assert.NoError(b, conn.Close())
 		}
 	}
 }
@@ -157,7 +158,7 @@ func openIdleSSE(b *testing.B, serverURL string) func() {
 
 	return func() {
 		for _, conn := range conns {
-			_ = conn.Close()
+			assert.NoError(b, conn.Close())
 		}
 	}
 }

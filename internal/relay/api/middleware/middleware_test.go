@@ -72,7 +72,13 @@ type humaContext = huma.Context
 func newOK() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
-		_, _ = w.Write([]byte(okTrue))
+
+		_, err := w.Write([]byte(okTrue))
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+
+			return
+		}
 	})
 }
 

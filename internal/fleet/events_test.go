@@ -789,7 +789,7 @@ func newKeyLog(t *testing.T) *keyLog {
 	file, err := os.Create(filepath.Join(t.TempDir(), "keys"))
 	require.NoError(t, err)
 
-	t.Cleanup(func() { _ = file.Close() })
+	t.Cleanup(func() { require.NoError(t, file.Close()) })
 
 	return &keyLog{file: file, out: bufio.NewWriter(file)}
 }
@@ -835,7 +835,8 @@ func newFlakyEndpoint(t *testing.T) *flakyEndpoint {
 		case modeError:
 			endpoint.failed.Add(1)
 
-			_, _ = io.Copy(io.Discard, r.Body)
+			_, err := io.Copy(io.Discard, r.Body)
+			assert.NoError(t, err)
 
 			w.WriteHeader(http.StatusInternalServerError)
 
@@ -891,7 +892,7 @@ func exporterMetric(t *testing.T, base, name, exporterName, reason string) uint6
 	resp, err := testclient.New(t).Do(req)
 	require.NoError(t, err)
 
-	defer func() { _ = resp.Body.Close() }()
+	defer func() { require.NoError(t, resp.Body.Close()) }()
 
 	body, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)

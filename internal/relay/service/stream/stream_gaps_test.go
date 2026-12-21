@@ -56,7 +56,7 @@ func TestWebsocketBaselineAfterAWriterTookTheDiff(t *testing.T) {
 
 			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
-			t.Cleanup(func() { _ = svc.Close(context.Background()) })
+			t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 			client := &gatedLive{liveConn: dial(t), gate: make(chan struct{}), entered: make(chan struct{}, 8)}
 			svc.Register(client, "set")

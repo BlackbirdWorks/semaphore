@@ -135,7 +135,7 @@ func TestManagerInit_FirstRetrieverError(t *testing.T) {
 
 			require.NoError(t, err)
 
-			defer func() { _ = mgr.Shutdown(context.Background()) }()
+			defer func() { require.NoError(t, mgr.Shutdown(context.Background())) }()
 
 			flags, err := mgr.GetFlagsFromCache(context.Background())
 			readOnly, errReadOnly := mgr.GetFlagsFromCacheReadOnly(context.Background())
@@ -186,7 +186,7 @@ func TestManagerForceRefresh(t *testing.T) {
 			)
 
 			require.NoError(t, mgr.Init(context.Background()))
-			defer func() { _ = mgr.Shutdown(context.Background()) }()
+			defer func() { require.NoError(t, mgr.Shutdown(context.Background())) }()
 
 			assert.Equal(t, tt.want, mgr.ForceRefresh(context.Background()))
 		})

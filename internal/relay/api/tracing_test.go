@@ -120,7 +120,7 @@ func Test_Tracing(t *testing.T) {
 			recorder := tracetest.NewSpanRecorder()
 			provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
 
-			t.Cleanup(func() { _ = provider.Shutdown(context.WithoutCancel(t.Context())) })
+			t.Cleanup(func() { require.NoError(t, provider.Shutdown(context.WithoutCancel(t.Context()))) })
 
 			conf := testConfig(t)
 			// a successful request is not logged at the default level: the debug level logs everything.
@@ -226,7 +226,7 @@ func Test_TracingAndLogsDoNotRecordTheAPIKey(t *testing.T) {
 	recorder := tracetest.NewSpanRecorder()
 	provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
 
-	t.Cleanup(func() { _ = provider.Shutdown(context.WithoutCancel(t.Context())) })
+	t.Cleanup(func() { require.NoError(t, provider.Shutdown(context.WithoutCancel(t.Context()))) })
 
 	conf := testConfig(t)
 	conf.settings.Debug = true
@@ -312,7 +312,7 @@ func Test_TracingOps(t *testing.T) {
 			recorder := tracetest.NewSpanRecorder()
 			provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
 
-			t.Cleanup(func() { _ = provider.Shutdown(context.WithoutCancel(t.Context())) })
+			t.Cleanup(func() { require.NoError(t, provider.Shutdown(context.WithoutCancel(t.Context()))) })
 
 			srv := listenerServerTraced(t, provider)
 
@@ -373,7 +373,7 @@ func Test_TracingMainHealth(t *testing.T) {
 			recorder := tracetest.NewSpanRecorder()
 			provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
 
-			t.Cleanup(func() { _ = provider.Shutdown(context.WithoutCancel(t.Context())) })
+			t.Cleanup(func() { require.NoError(t, provider.Shutdown(context.WithoutCancel(t.Context()))) })
 
 			srv := listenerServerTraced(t, provider)
 
@@ -603,7 +603,7 @@ func Test_TracingHandlerSpans(t *testing.T) {
 			recorder := tracetest.NewSpanRecorder()
 			provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
 
-			t.Cleanup(func() { _ = provider.Shutdown(context.WithoutCancel(t.Context())) })
+			t.Cleanup(func() { require.NoError(t, provider.Shutdown(context.WithoutCancel(t.Context()))) })
 
 			srv := listenerServerTraced(t, provider)
 			handler, key := srv.Handler(), evalKey
@@ -663,7 +663,7 @@ func Test_TracingAndLogsDoNotRecordTheStreamKey(t *testing.T) {
 			recorder := tracetest.NewSpanRecorder()
 			provider := sdktrace.NewTracerProvider(sdktrace.WithSpanProcessor(recorder))
 
-			t.Cleanup(func() { _ = provider.Shutdown(context.WithoutCancel(t.Context())) })
+			t.Cleanup(func() { require.NoError(t, provider.Shutdown(context.WithoutCancel(t.Context()))) })
 
 			conf := testConfig(t)
 			conf.settings.Debug = true
@@ -764,7 +764,7 @@ func Test_TracingSampling(t *testing.T) {
 				sdktrace.WithSampler(sdktrace.ParentBased(sdktrace.TraceIDRatioBased(tt.ratio))),
 			)
 
-			t.Cleanup(func() { _ = provider.Shutdown(context.WithoutCancel(t.Context())) })
+			t.Cleanup(func() { require.NoError(t, provider.Shutdown(context.WithoutCancel(t.Context()))) })
 
 			conf := testConfig(t)
 			conf.settings.Debug = true

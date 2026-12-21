@@ -41,11 +41,11 @@ func startForwarder(tb testing.TB, target string) *forwarder {
 	go fwd.accept()
 
 	tb.Cleanup(func() {
-		_ = listener.Close()
+		require.NoError(tb, listener.Close())
 
 		fwd.mu.Lock()
 		for _, conn := range fwd.conns {
-			_ = conn.Close()
+			require.NoError(tb, conn.Close())
 		}
 		fwd.mu.Unlock()
 

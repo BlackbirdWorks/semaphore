@@ -198,8 +198,9 @@ func TestSource_Run_ANewOwnerThatHasNotListedYetKeepsTheFile(t *testing.T) {
 	// the key source keeps the last state of a file that is gone; the listing of the prefix says it is not there
 	store.remove(ownedKey)
 
-	_ = rig.src.Refresh(t.Context())
-	_ = rig.src.Refresh(t.Context())
+	require.NoError(t, rig.src.Refresh(t.Context()))
+
+	require.NoError(t, rig.src.Refresh(t.Context()))
 
 	drainEvents(rig.out)
 

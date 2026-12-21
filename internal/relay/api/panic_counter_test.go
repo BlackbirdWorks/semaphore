@@ -62,8 +62,20 @@ func TestServer_PanicCounterSharedMetrics(t *testing.T) {
 func (s panicAfterWriteStream) ServeHTTP(w http.ResponseWriter, _ *http.Request) {
 	if s.writeBeforePanic {
 		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte("partial"))
-		_ = http.NewResponseController(w).Flush()
+
+		_, err := w.Write([]byte("partial"))
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+
+			return
+		}
+
+		err = http.NewResponseController(w).Flush()
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+
+			return
+		}
 	}
 
 	panic(s.panicVal)

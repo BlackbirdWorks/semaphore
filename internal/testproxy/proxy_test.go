@@ -40,7 +40,7 @@ func echoServer(t *testing.T) string {
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 
-	t.Cleanup(func() { _ = listener.Close() })
+	t.Cleanup(func() { require.NoError(t, listener.Close()) })
 
 	go func() {
 		for {
@@ -60,7 +60,8 @@ func echoServer(t *testing.T) string {
 						return
 					}
 
-					_, _ = conn.Write([]byte(line))
+					_, err2 := conn.Write([]byte(line))
+					assert.NoError(t, err2)
 				}
 			}()
 		}
@@ -84,7 +85,7 @@ func dial(t *testing.T, proxy *testproxy.Proxy) net.Conn {
 
 	conn, err := (&net.Dialer{Timeout: ioBound}).DialContext(t.Context(), "tcp", proxy.Addr())
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = conn.Close() })
+	t.Cleanup(func() { require.NoError(t, conn.Close()) })
 	require.NoError(t, conn.SetDeadline(time.Now().Add(ioBound)))
 
 	return conn
@@ -215,7 +216,7 @@ func TestProxy_DelayIsLatencyNotARate(t *testing.T) {
 
 	sink, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = sink.Close() })
+	t.Cleanup(func() { require.NoError(t, sink.Close()) })
 
 	lines := make(chan string, 4)
 
@@ -409,7 +410,7 @@ func TestProxy_RefuseDoesNotDialTheTarget(t *testing.T) {
 
 	target, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = target.Close() })
+	t.Cleanup(func() { require.NoError(t, target.Close()) })
 
 	var dialled atomic.Int64
 
@@ -422,7 +423,7 @@ func TestProxy_RefuseDoesNotDialTheTarget(t *testing.T) {
 
 			dialled.Add(1)
 
-			_ = conn.Close()
+			assert.NoError(t, conn.Close())
 		}
 	}()
 
@@ -444,7 +445,7 @@ func TestProxy_HoldRepliesKeepsTheAnswerBack(t *testing.T) {
 
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = listener.Close() })
+	t.Cleanup(func() { require.NoError(t, listener.Close()) })
 
 	received := make(chan string, 1)
 
@@ -463,7 +464,8 @@ func TestProxy_HoldRepliesKeepsTheAnswerBack(t *testing.T) {
 
 		received <- line
 
-		_, _ = conn.Write([]byte(line))
+		_, err2 := conn.Write([]byte(line))
+		assert.NoError(t, err2)
 	}()
 
 	proxy, err := testproxy.Start(listener.Addr().String())

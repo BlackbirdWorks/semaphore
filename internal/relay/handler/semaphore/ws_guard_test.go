@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
@@ -31,7 +32,7 @@ func serveWS(t *testing.T, opts ...semaphore.WSOption) (string, string) {
 
 	svc := stream.NewWebsocketBroker()
 
-	t.Cleanup(func() { _ = svc.Close(t.Context()) })
+	t.Cleanup(func() { testhelpers.LogError(t, svc.Close(t.Context())) })
 
 	ctrl := semaphore.NewWsFlagChange(svc, newDefaultFlagsetMgr(), opts...)
 	mux := http.NewServeMux()
@@ -133,7 +134,7 @@ func TestWSFlagChange_Handler_origin(t *testing.T) {
 
 			conn, resp, err := websocket.DefaultDialer.DialContext(t.Context(), url, header)
 			if conn != nil {
-				t.Cleanup(func() { _ = conn.Close() })
+				t.Cleanup(func() { require.NoError(t, conn.Close()) })
 			}
 
 			if resp != nil {
@@ -175,7 +176,7 @@ func TestWSFlagChange_Handler_sameOriginScheme(t *testing.T) {
 
 			svc := stream.NewWebsocketBroker()
 
-			t.Cleanup(func() { _ = svc.Close(t.Context()) })
+			t.Cleanup(func() { testhelpers.LogError(t, svc.Close(t.Context())) })
 
 			ctrl := semaphore.NewWsFlagChange(svc, newDefaultFlagsetMgr())
 			mux := http.NewServeMux()
@@ -210,7 +211,7 @@ func TestWSFlagChange_Handler_sameOriginScheme(t *testing.T) {
 
 			conn, resp, err := dialer.DialContext(t.Context(), wsURL, header)
 			if conn != nil {
-				t.Cleanup(func() { _ = conn.Close() })
+				t.Cleanup(func() { require.NoError(t, conn.Close()) })
 			}
 
 			if resp != nil {
@@ -249,14 +250,14 @@ func TestWSFlagChange_Handler_readLimit(t *testing.T) {
 			conn, resp, err := websocket.DefaultDialer.DialContext(t.Context(), url, nil)
 			require.NoError(t, err)
 			require.NoError(t, resp.Body.Close())
-			t.Cleanup(func() { _ = conn.Close() })
+			t.Cleanup(func() { require.NoError(t, conn.Close()) })
 
 			require.NoError(t, conn.WriteMessage(websocket.TextMessage, []byte(strings.Repeat("x", tt.size))))
 			// the close frame of the client: the server answers it with the same code when it read the message
-			_ = conn.WriteMessage(
+			require.NoError(t, conn.WriteMessage(
 				websocket.CloseMessage,
 				websocket.FormatCloseMessage(websocket.CloseNormalClosure, ""),
-			)
+			))
 
 			for {
 				_, _, readErr := conn.ReadMessage()

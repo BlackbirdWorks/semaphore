@@ -26,7 +26,7 @@ func TestFlagSourcesValkey_Docker(t *testing.T) {
 
 	admin := redis.NewClient(&redis.Options{Addr: address, DisableIdentity: true})
 
-	t.Cleanup(func() { _ = admin.Close() })
+	t.Cleanup(func() { require.NoError(t, admin.Close()) })
 
 	runFlags(t, &flagStore{
 		env: map[string]string{},

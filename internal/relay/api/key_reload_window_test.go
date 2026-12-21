@@ -98,7 +98,7 @@ func TestRoutes_KeyRemovedByAReloadBetweenTheCheckAndTheHandlerIsRefused(t *test
 				resp, err := testclient.New(t).Do(req)
 				require.NoError(t, err)
 
-				defer func() { _ = resp.Body.Close() }()
+				defer func() { require.NoError(t, resp.Body.Close()) }()
 
 				body, err := io.ReadAll(resp.Body)
 				require.NoError(t, err)

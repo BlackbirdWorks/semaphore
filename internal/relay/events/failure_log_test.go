@@ -14,6 +14,7 @@ import (
 	"github.com/blackbirdworks/semaphore/exporter"
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
@@ -116,7 +117,7 @@ func TestExporter_FailureLog(t *testing.T) {
 			batch := []exporter.ExportableEvent{ev(0)}
 
 			for range tt.script {
-				require.NoError(t, expDef.Config.Exporter.Export(ctx, batch))
+				testhelpers.LogError(t, expDef.Config.Exporter.Export(ctx, batch))
 			}
 
 			assert.Equal(t, tt.wantKept, logs.FilterMessageSnippet("is kept for the next flush").Len())
@@ -312,7 +313,7 @@ func TestExporter_FailureLogText(t *testing.T) {
 			for _, step := range tt.script {
 				offset.Add(int64(step.elapsed))
 
-				require.NoError(t, expDef.Config.Exporter.Export(ctx, batch))
+				testhelpers.LogError(t, expDef.Config.Exporter.Export(ctx, batch))
 			}
 
 			first := logs.FilterMessageSnippet("the export failed through every attempt")

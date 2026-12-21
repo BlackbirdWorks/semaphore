@@ -16,6 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 const (
@@ -75,7 +76,11 @@ func (h *scriptedHandle) Bind([]segmentruntime.BoundDefinition) (*segmentruntime
 func retryStore(t *testing.T, conn string, script []error) (func() error, *connectcheck.Target) {
 	t.Helper()
 
-	cfg, err := bootstrap.Parse([]byte(retryDoc), nil, bootstrap.LoadOptions{LookupEnv: secretEnv, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false})
+	cfg, err := bootstrap.Parse(
+		[]byte(retryDoc),
+		nil,
+		bootstrap.LoadOptions{LookupEnv: secretEnv, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false},
+	)
 	require.NoError(t, err)
 
 	source := segmenttest.NewMemorySource(map[string][]string{segAudience: {memberAlice}})
@@ -173,7 +178,7 @@ func TestConnections_CheckFollowsTheLaterAttemptsOfInit(t *testing.T) {
 			got := make([]bool, 0, len(tt.script))
 
 			for range tt.script {
-				_ = init() // one attempt of the poll of the relay
+				testhelpers.LogError(t, init()) // one attempt of the poll of the relay
 
 				got = append(got, target.Check(t.Context()) != nil)
 			}

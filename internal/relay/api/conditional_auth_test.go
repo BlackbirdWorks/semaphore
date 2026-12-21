@@ -72,7 +72,8 @@ func TestConditionalRoutes_AnswerNotModifiedOnlyWithAValidKey(t *testing.T) {
 				}
 
 				first := send(fixtureEvalKey, "")
-				_, _ = io.Copy(io.Discard, first.Body)
+				_, err := io.Copy(io.Discard, first.Body)
+				require.NoError(t, err)
 				require.NoError(t, first.Body.Close())
 
 				tag := first.Header.Get(protocol.HeaderETag)
@@ -81,7 +82,7 @@ func TestConditionalRoutes_AnswerNotModifiedOnlyWithAValidKey(t *testing.T) {
 
 				resp := send(cred.apiKey, tag)
 
-				defer func() { _ = resp.Body.Close() }()
+				defer func() { require.NoError(t, resp.Body.Close()) }()
 
 				assert.Equal(t, cred.wantStatus, resp.StatusCode)
 

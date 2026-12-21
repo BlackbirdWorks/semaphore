@@ -66,8 +66,15 @@ func TestFunc_Run(t *testing.T) {
 				ran = true
 
 				ctx := t.Context()
-				mark, _ = acc.MarkPending(ctx, "s", "t")
-				rep, adopted, _ = acc.Record(ctx, "s", mark, false)
+
+				var err2 error
+
+				mark, err2 = acc.MarkPending(ctx, "s", "t")
+				require.NoError(t, err2)
+
+				rep, adopted, err2 = acc.Record(ctx, "s", mark, false)
+				require.NoError(t, err2)
+
 				err = acc.Unmark(ctx, "s", mark)
 				opt = acc.BeforeWrite(nil)
 			})

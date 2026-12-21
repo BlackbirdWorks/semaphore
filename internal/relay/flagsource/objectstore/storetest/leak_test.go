@@ -203,15 +203,19 @@ func newBodyStore(t *testing.T, leak bool) *bodyStore {
 		store.mu.Unlock()
 
 		if !leak {
-			_, _ = w.Write(body)
+			_, err := w.Write(body)
+			assert.NoError(t, err)
 
 			return
 		}
 
 		w.Header().Set("Content-Length", "100")
 		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write(bytes.Repeat([]byte("a"), 50))
-		_ = http.NewResponseController(w).Flush()
+
+		_, err := w.Write(bytes.Repeat([]byte("a"), 50))
+		assert.NoError(t, err)
+
+		assert.NoError(t, http.NewResponseController(w).Flush())
 
 		<-store.finish
 	}))

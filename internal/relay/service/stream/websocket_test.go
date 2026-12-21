@@ -149,7 +149,7 @@ func closeBounded(tb testing.TB, svc *stream.WebsocketBroker, release func()) {
 	done := make(chan struct{})
 
 	go func() {
-		_ = svc.Close(context.Background())
+		assert.NoError(tb, svc.Close(context.Background()))
 
 		close(done)
 	}()
@@ -217,9 +217,9 @@ func dial(tb testing.TB) *liveConn {
 	)
 	require.NoError(tb, err)
 
-	_ = resp.Body.Close()
+	require.NoError(tb, resp.Body.Close())
 
-	tb.Cleanup(func() { _ = client.Close() })
+	tb.Cleanup(func() { require.NoError(tb, client.Close()) })
 
 	var server *websocket.Conn
 
@@ -229,7 +229,7 @@ func dial(tb testing.TB) *liveConn {
 		require.FailNow(tb, "the server did not accept the connection")
 	}
 
-	tb.Cleanup(func() { _ = server.Close() })
+	tb.Cleanup(func() { require.NoError(tb, server.Close()) })
 
 	return &liveConn{server: server, client: client}
 }
@@ -251,7 +251,7 @@ func encoded(tb testing.TB, payload any) []byte {
 func (c *liveConn) next(tb testing.TB) []byte {
 	tb.Helper()
 
-	_ = c.client.SetReadDeadline(time.Now().Add(anonBound))
+	require.NoError(tb, c.client.SetReadDeadline(time.Now().Add(anonBound)))
 
 	kind, data, err := c.client.ReadMessage()
 	require.NoError(tb, err)
@@ -330,7 +330,7 @@ func TestBroadcastFlagChangesPayload(t *testing.T) {
 
 			svc := stream.NewWebsocketBroker(tt.options...)
 
-			t.Cleanup(func() { _ = svc.Close(context.Background()) })
+			t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 			conn := dial(t)
 			svc.Register(conn, fixtures.FlagsetDefault)
@@ -362,7 +362,7 @@ func TestBroadcastFlagChangesOrderAndIsolation(t *testing.T) {
 
 	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
-	t.Cleanup(func() { _ = svc.Close(context.Background()) })
+	t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 	mine := make([]*liveConn, clients)
 	for i := range mine {
@@ -426,7 +426,7 @@ func TestBroadcastFlagChangesPerFlagset(t *testing.T) {
 
 			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
-			t.Cleanup(func() { _ = svc.Close(context.Background()) })
+			t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 			conns := map[string]*mockConn{"a1": newMockConn(), "a2": newMockConn(), "b1": newMockConn()}
 			svc.Register(conns["a1"], fixtures.FlagsetLower)
@@ -451,7 +451,7 @@ func TestDeregister(t *testing.T) {
 
 	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
-	t.Cleanup(func() { _ = svc.Close(context.Background()) })
+	t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 	conn := newMockConn()
 	svc.Register(conn, fixtures.FlagsetDefault)
@@ -499,7 +499,7 @@ func TestBroadcastFlagChangesDeadLock(t *testing.T) {
 
 	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
-	t.Cleanup(func() { _ = svc.Close(context.Background()) })
+	t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 	good, bad := newMockConn(), newMockConn()
 	bad.failWith = errErrorWebsocketConnection
@@ -590,7 +590,7 @@ func TestWebsocketQueueFullCloseNeverBlocksTheBroadcast(t *testing.T) {
 
 			svc := stream.NewWebsocketBroker(stream.WithWebsocketWriters(8))
 
-			t.Cleanup(func() { _ = svc.Close(context.Background()) })
+			t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 			writeGate, closeGate := make(chan struct{}), make(chan struct{})
 
@@ -700,7 +700,7 @@ func TestWebsocketFlagsetCapKeepsFlagsetsApart(t *testing.T) {
 
 	svc := stream.NewWebsocketBroker(stream.WithWebsocketWriters(writers))
 
-	t.Cleanup(func() { _ = svc.Close(context.Background()) })
+	t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 	expire := make(chan struct{})
 
@@ -834,7 +834,7 @@ func TestWebsocketFlagsetsHammer(t *testing.T) {
 
 	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
-	t.Cleanup(func() { _ = svc.Close(context.Background()) })
+	t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 	registered := make(chan struct{}, clients)
 	upgrader := websocket.Upgrader{}
@@ -878,7 +878,7 @@ func TestWebsocketFlagsetsHammer(t *testing.T) {
 
 	t.Cleanup(func() {
 		for _, conn := range conns {
-			_ = conn.Close()
+			require.NoError(t, conn.Close())
 		}
 	})
 
@@ -1034,7 +1034,7 @@ func TestSSEDisconnectAnonymous(t *testing.T) {
 
 			svc := stream.NewSSEBroker()
 
-			t.Cleanup(func() { _ = svc.Close(context.Background()) })
+			t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 			subscribed := make(chan string, 3)
 
@@ -1121,7 +1121,7 @@ func TestSSEDisconnectAnonymousLeavesNoGoroutine(t *testing.T) {
 
 		resp, err := testclient.New(t).Do(req)
 		require.NoError(t, err)
-		t.Cleanup(func() { _ = resp.Body.Close() })
+		t.Cleanup(func() { require.NoError(t, resp.Body.Close()) })
 	}
 
 	for range clients {
@@ -1139,7 +1139,7 @@ func TestSSEDisconnectAnonymousLeavesNoGoroutine(t *testing.T) {
 
 	srv.CloseClientConnections()
 	srv.Close()
-	_ = svc.Close(context.Background())
+	require.NoError(t, svc.Close(context.Background()))
 
 	assert.Eventually(t, func() bool { return libraryGoroutines() <= baseline }, anonBound, 10*time.Millisecond,
 		"goroutines of the SSE broker are left after the revocation")

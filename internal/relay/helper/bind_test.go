@@ -13,6 +13,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 const textPlain = "text/plain"
@@ -232,7 +233,7 @@ func TestBindBody_DeclaredOverTheLimitClosesTheConnection(t *testing.T) {
 
 			var target map[string]any
 
-			_ = helper.BindBody(rec, req, &target, limit)
+			testhelpers.LogError(t, helper.BindBody(rec, req, &target, limit))
 
 			assert.Equal(t, tt.wantClose, rec.Header().Get("Connection") == "close")
 		})

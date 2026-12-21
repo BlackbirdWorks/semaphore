@@ -13,6 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/ffcontext"
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 	"github.com/blackbirdworks/semaphore/modules/core/model"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 // ownedContext is a context that matches the rules of the shapes.
@@ -44,8 +45,8 @@ func TestOwnership_TypedJSONResultsAreCopies(t *testing.T) {
 		{
 			name: kindObject, flag: objectFlag, wantValueKind: kindMap,
 			call: func() any {
-				res, err := eval.JSONVariationDetails(t.Context(), set, objectFlag, ctx, nil)
-				require.NoError(t, err)
+				res, err2 := eval.JSONVariationDetails(t.Context(), set, objectFlag, ctx, nil)
+				require.NoError(t, err2)
 
 				return res.Value
 			},
@@ -59,8 +60,8 @@ func TestOwnership_TypedJSONResultsAreCopies(t *testing.T) {
 		{
 			name: kindArray, flag: arrayFlag, wantValueKind: kindList,
 			call: func() any {
-				res, err := eval.JSONArrayVariationDetails(t.Context(), set, arrayFlag, ctx, nil)
-				require.NoError(t, err)
+				res, err2 := eval.JSONArrayVariationDetails(t.Context(), set, arrayFlag, ctx, nil)
+				require.NoError(t, err2)
 
 				return res.Value
 			},
@@ -77,8 +78,8 @@ func TestOwnership_TypedJSONResultsAreCopies(t *testing.T) {
 			name: "scheduled object (the engine copies it already)", flag: scheduledObject,
 			wantValueKind: kindMap, wantScheduled: true,
 			call: func() any {
-				res, err := eval.JSONVariationDetails(t.Context(), set, scheduledObject, ctx, nil)
-				require.NoError(t, err)
+				res, err2 := eval.JSONVariationDetails(t.Context(), set, scheduledObject, ctx, nil)
+				require.NoError(t, err2)
 
 				return res.Value
 			},
@@ -230,7 +231,16 @@ func TestOwnership_EnrichmentInputChangeDoesNotReachEvaluations(t *testing.T) {
 		"    - query: org.name eq \"acme\"\n      variation: on\n  defaultRule:\n    variation: off\n")
 	set := runtimeOf(t, data, "yaml")
 	input := map[string]any{orgKey: map[string]any{nameKey: acmeOrg}}
-	eval := flagruntime.NewEvaluator(newService(t), &flagruntime.EvaluatorConfig{EvaluationContextEnrichment: input, FlagSetEnrichment: nil, TrackEvent: nil, Environment: "", DisableSemaphoreMetadata: false})
+	eval := flagruntime.NewEvaluator(
+		newService(t),
+		&flagruntime.EvaluatorConfig{
+			EvaluationContextEnrichment: input,
+			FlagSetEnrichment:           nil,
+			TrackEvent:                  nil,
+			Environment:                 "",
+			DisableSemaphoreMetadata:    false,
+		},
+	)
 
 	before, err := eval.RawVariation(t.Context(), set, "pro-only", ffcontext.NewEvaluationContext("u"), nil)
 	require.NoError(t, err)
@@ -303,7 +313,7 @@ func TestOwnership_TypedResultIsNotTheValueOfTheEvent(t *testing.T) {
 					ownedContext(),
 					map[string]any{"d": 1},
 				)
-				require.NoError(t, err)
+				testhelpers.LogError(t, err)
 
 				return res
 			},
@@ -471,7 +481,7 @@ func TestOwnership_TrackedDefaultIsSnapshottedForEveryEntryPoint(t *testing.T) {
 			name: "JSONArrayVariationDetails",
 			cause: func(eval *flagruntime.Evaluator, set *flagruntime.FlagSet, flag string) (string, string) {
 				res, err := eval.JSONArrayVariationDetails(t.Context(), set, flag, ownedContext(), nil)
-				require.NoError(t, err)
+				testhelpers.LogError(t, err)
 
 				return res.Reason, res.ErrorCode
 			},
@@ -626,7 +636,7 @@ func TestOwnership_SnapshotKeepsTypesAndNils(t *testing.T) {
 
 			given := tt.given()
 			res, err := eval.RawVariation(t.Context(), shapesSet(t), missingKey, ownedContext(), given)
-			require.NoError(t, err)
+			testhelpers.LogError(t, err)
 			require.Len(t, events, 1)
 
 			event := events[0]

@@ -142,7 +142,7 @@ func TestServer_HealthPathRouting(t *testing.T) {
 			recorder := tracetest.NewSpanRecorder()
 			provider := trace.NewTracerProvider(trace.WithSpanProcessor(recorder))
 
-			t.Cleanup(func() { _ = provider.Shutdown(context.WithoutCancel(t.Context())) })
+			t.Cleanup(func() { require.NoError(t, provider.Shutdown(context.WithoutCancel(t.Context()))) })
 
 			logger, logs := slogutil.NewObserver(slog.LevelDebug)
 			conf := testConfig(t)

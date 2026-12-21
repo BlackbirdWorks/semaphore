@@ -628,7 +628,7 @@ func TestE2E_FlagSourcesCacheDirFailuresAreNeverFatal(t *testing.T) {
 			damage: func(t *testing.T, cacheDir string) {
 				t.Helper()
 				require.NoError(t, os.Chmod(cacheDir, 0o500))
-				t.Cleanup(func() { _ = os.Chmod(cacheDir, 0o700) })
+				t.Cleanup(func() { require.NoError(t, os.Chmod(cacheDir, 0o700)) })
 			},
 			want: cacheOutcome{Restore: cachestate.RestoreRestored, LastSaveError: deniedWrite},
 		},

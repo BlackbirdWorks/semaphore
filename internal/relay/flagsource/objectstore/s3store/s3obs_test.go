@@ -247,9 +247,12 @@ func TestS3Store_NoGoroutineLeak(t *testing.T) {
 			<-r.Context().Done()
 		case r.URL.Query().Get("list-type") == "2":
 			w.Header().Set("Content-Type", "application/xml")
-			_, _ = w.Write([]byte(xmlHead + `<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>`))
+
+			_, err := w.Write([]byte(xmlHead + `<ListBucketResult><IsTruncated>false</IsTruncated></ListBucketResult>`))
+			assert.NoError(t, err)
 		default:
-			_, _ = w.Write([]byte(helloBody))
+			_, err := w.Write([]byte(helloBody))
+			assert.NoError(t, err)
 		}
 	}))
 	t.Cleanup(srv.Close)

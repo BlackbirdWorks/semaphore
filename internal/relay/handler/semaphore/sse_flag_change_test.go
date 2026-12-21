@@ -159,7 +159,7 @@ func Test_SSE_FlagChange(t *testing.T) {
 			defer cancel()
 
 			sseService := stream.NewSSEBroker()
-			defer func() { _ = sseService.Close(context.Background()) }()
+			defer func() { require.NoError(t, sseService.Close(context.Background())) }()
 
 			subscribed := make(chan struct{}, 1)
 
@@ -244,7 +244,7 @@ func Test_SSE_FlagChange_FlagsetScoping(t *testing.T) {
 			defer cancel()
 
 			sseService := stream.NewSSEBroker()
-			defer func() { _ = sseService.Close(context.Background()) }()
+			defer func() { require.NoError(t, sseService.Close(context.Background())) }()
 
 			subscribed := make(chan struct{}, 1)
 
@@ -367,7 +367,7 @@ func Test_SSE_FlagChange_Errors(t *testing.T) {
 			t.Parallel()
 
 			sseService := stream.NewSSEBroker()
-			defer func() { _ = sseService.Close(context.Background()) }()
+			defer func() { require.NoError(t, sseService.Close(context.Background())) }()
 
 			ctrl := semaphore.NewSSEFlagChange(sseService, tt.flagsetMgr)
 			e := http.NewServeMux()
@@ -487,7 +487,7 @@ func TestSSEFlagChange_Resume(t *testing.T) {
 			limiter := stream.NewLimiter()
 			sseService := stream.NewSSEBroker(stream.WithLimiter(limiter))
 
-			t.Cleanup(func() { _ = sseService.Close(context.Background()) })
+			t.Cleanup(func() { require.NoError(t, sseService.Close(context.Background())) })
 
 			mux := http.NewServeMux()
 			mux.Handle(
@@ -509,7 +509,7 @@ func TestSSEFlagChange_Resume(t *testing.T) {
 			resp, err := testclient.New(t).Do(req)
 			require.NoError(t, err)
 
-			t.Cleanup(func() { _ = resp.Body.Close() })
+			t.Cleanup(func() { require.NoError(t, resp.Body.Close()) })
 			require.Equal(t, http.StatusOK, resp.StatusCode)
 
 			scanner := bufio.NewScanner(resp.Body)
@@ -565,7 +565,7 @@ func TestFlagChangeStreamsDropTheChangeOfAnOlderSwap(t *testing.T) {
 		limiter := stream.NewLimiter()
 		sseService := stream.NewSSEBroker(stream.WithLimiter(limiter))
 
-		t.Cleanup(func() { _ = sseService.Close(context.Background()) })
+		t.Cleanup(func() { require.NoError(t, sseService.Close(context.Background())) })
 
 		mux := http.NewServeMux()
 		mux.Handle(
@@ -583,7 +583,7 @@ func TestFlagChangeStreamsDropTheChangeOfAnOlderSwap(t *testing.T) {
 		resp, err := testclient.New(t).Do(req)
 		require.NoError(t, err)
 
-		t.Cleanup(func() { _ = resp.Body.Close() })
+		t.Cleanup(func() { require.NoError(t, resp.Body.Close()) })
 
 		scanner := bufio.NewScanner(resp.Body)
 		require.True(t, scanner.Scan())
@@ -609,7 +609,7 @@ func TestFlagChangeStreamsDropTheChangeOfAnOlderSwap(t *testing.T) {
 
 		websocketService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
-		t.Cleanup(func() { _ = websocketService.Close(context.Background()) })
+		t.Cleanup(func() { require.NoError(t, websocketService.Close(context.Background())) })
 
 		mux := http.NewServeMux()
 		mux.Handle(
@@ -625,7 +625,7 @@ func TestFlagChangeStreamsDropTheChangeOfAnOlderSwap(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, resp.Body.Close())
 
-		t.Cleanup(func() { _ = conn.Close() })
+		t.Cleanup(func() { require.NoError(t, conn.Close()) })
 
 		received, firstMsg := readFirstMessage(conn)
 

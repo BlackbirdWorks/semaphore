@@ -130,7 +130,7 @@ func TestServer_MiddlewarePanicKeepsServing(t *testing.T) {
 	resp, err = get(streamV1Sse)
 	require.NoError(t, err, "the next request, on a new connection, is served")
 
-	defer func() { _ = resp.Body.Close() }()
+	defer func() { require.NoError(t, resp.Body.Close()) }()
 
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
 	assert.Equal(t, map[string]float64{nameAPI: 0, nameOps: 0}, panicSeries(t, metrics.Registry))

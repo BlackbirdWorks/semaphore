@@ -722,7 +722,12 @@ func aclRig(t *testing.T, store *valkeyStore, kind, user, password string, hold 
 			connections: conn,
 			extra:       resolverSection,
 			cold:        true,
-			secrets:     bootstrap.LoadOptions{ReadFile: os.ReadFile, LookupEnv: nil, AllowInlineSecrets: false, SkipRelayChecks: false},
+			secrets: bootstrap.LoadOptions{
+				ReadFile:           os.ReadFile,
+				LookupEnv:          nil,
+				AllowInlineSecrets: false,
+				SkipRelayChecks:    false,
+			},
 		},
 	)
 	rig.flags[dynFlagsObject] = []byte(aclFlagsYAML)
@@ -908,12 +913,14 @@ func logACLDenials(t *testing.T, store *valkeyStore) {
 	t.Logf("ACL LOG has %d entries", len(entries))
 
 	for i := range entries {
-		fields, _ := entries[i].AsMap()
+		fields, err2 := entries[i].AsMap()
+		require.NoError(t, err2)
+
 		object, user := fields["object"], fields["username"]
-		objectText, err := object.ToString()
-		require.NoError(t, err)
-		userText, err := user.ToString()
-		require.NoError(t, err)
+		objectText, err3 := object.ToString()
+		require.NoError(t, err3)
+		userText, err3 := user.ToString()
+		require.NoError(t, err3)
 		t.Logf("denied for %s: %s", userText, objectText)
 	}
 }
@@ -1131,9 +1138,16 @@ func TestE2E_SegmentStoreTLS(t *testing.T) {
 					}
 
 					rig := newV2With(t, &v2Options{
-						connections: conn + "}\n", extra: resolverSection, cold: true,
-						secrets: bootstrap.LoadOptions{ReadFile: os.ReadFile, LookupEnv: nil, AllowInlineSecrets: false, SkipRelayChecks: false},
-						logger:  slog.New(slog.NewJSONHandler(logs, nil)),
+						connections: conn + "}\n",
+						extra:       resolverSection,
+						cold:        true,
+						secrets: bootstrap.LoadOptions{
+							ReadFile:           os.ReadFile,
+							LookupEnv:          nil,
+							AllowInlineSecrets: false,
+							SkipRelayChecks:    false,
+						},
+						logger: slog.New(slog.NewJSONHandler(logs, nil)),
 					})
 					rig.flags[dynFlagsObject] = []byte(aclFlagsYAML)
 					rig.segments = map[string][]byte{segObjectName: []byte(aclSegments(true))}

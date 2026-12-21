@@ -31,7 +31,7 @@ func BenchmarkWebsocketBroadcast(b *testing.B) {
 		b.Run("clients="+strconv.Itoa(clients), func(b *testing.B) {
 			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
-			b.Cleanup(func() { _ = svc.Close(context.Background()) })
+			b.Cleanup(func() { require.NoError(b, svc.Close(context.Background())) })
 
 			var total, count atomic.Int64
 
@@ -77,7 +77,7 @@ func BenchmarkWebsocketSwapOtherSets(b *testing.B) {
 		b.Run("others="+strconv.Itoa(others), func(b *testing.B) {
 			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
-			b.Cleanup(func() { _ = svc.Close(context.Background()) })
+			b.Cleanup(func() { require.NoError(b, svc.Close(context.Background())) })
 
 			var total, count atomic.Int64
 
@@ -110,7 +110,7 @@ func BenchmarkWebsocketRegisterDeregister(b *testing.B) {
 		b.Run("others="+strconv.Itoa(others), func(b *testing.B) {
 			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
-			b.Cleanup(func() { _ = svc.Close(context.Background()) })
+			b.Cleanup(func() { require.NoError(b, svc.Close(context.Background())) })
 
 			registerOthers(b, svc, others)
 

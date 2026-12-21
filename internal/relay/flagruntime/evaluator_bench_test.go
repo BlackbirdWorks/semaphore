@@ -116,7 +116,8 @@ func BenchmarkSingleEvaluation(b *testing.B) {
 			b.ReportAllocs()
 
 			for b.Loop() {
-				_, _ = legacy.RawVariation(flag, ctx, nil)
+				_, err := legacy.RawVariation(flag, ctx, nil)
+				require.NoError(b, err)
 			}
 		})
 
@@ -124,7 +125,8 @@ func BenchmarkSingleEvaluation(b *testing.B) {
 			b.ReportAllocs()
 
 			for b.Loop() {
-				_, _ = eval.RawVariation(b.Context(), set, flag, ctx, nil)
+				_, err := eval.RawVariation(b.Context(), set, flag, ctx, nil)
+				require.NoError(b, err)
 			}
 		})
 	}
@@ -133,7 +135,8 @@ func BenchmarkSingleEvaluation(b *testing.B) {
 		b.ReportAllocs()
 
 		for b.Loop() {
-			_, _ = legacy.BoolVariationDetails(boolRule, ctx, false)
+			_, err := legacy.BoolVariationDetails(boolRule, ctx, false)
+			require.NoError(b, err)
 		}
 	})
 
@@ -141,7 +144,8 @@ func BenchmarkSingleEvaluation(b *testing.B) {
 		b.ReportAllocs()
 
 		for b.Loop() {
-			_, _ = eval.BoolVariationDetails(b.Context(), set, boolRule, ctx, false)
+			_, err := eval.BoolVariationDetails(b.Context(), set, boolRule, ctx, false)
+			require.NoError(b, err)
 		}
 	})
 }
@@ -190,7 +194,8 @@ func BenchmarkNestedMetadata(b *testing.B) {
 		b.ReportAllocs()
 
 		for b.Loop() {
-			_, _ = legacy.RawVariation(boolRule, ctx, nil)
+			_, err := legacy.RawVariation(boolRule, ctx, nil)
+			require.NoError(b, err)
 		}
 	})
 
@@ -198,7 +203,8 @@ func BenchmarkNestedMetadata(b *testing.B) {
 		b.ReportAllocs()
 
 		for b.Loop() {
-			_, _ = eval.RawVariation(b.Context(), set, boolRule, ctx, nil)
+			_, err := eval.RawVariation(b.Context(), set, boolRule, ctx, nil)
+			require.NoError(b, err)
 		}
 	})
 }

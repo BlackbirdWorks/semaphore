@@ -55,7 +55,7 @@ func TestWebsocketRemovalFromAnyPlace(t *testing.T) {
 
 			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
-			t.Cleanup(func() { _ = svc.Close(context.Background()) })
+			t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 			conns := make([]*mockConn, tt.clients)
 
@@ -113,7 +113,7 @@ func TestWebsocketMovedClientsAreRemovedByTheirOwnPlace(t *testing.T) {
 
 	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
-	t.Cleanup(func() { _ = svc.Close(context.Background()) })
+	t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 	conns := make([]*mockConn, clients)
 
@@ -165,7 +165,7 @@ func TestWebsocketReRegistrationKeepsOnePlace(t *testing.T) {
 
 			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
-			t.Cleanup(func() { _ = svc.Close(context.Background()) })
+			t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 			conns := make([]*mockConn, 4)
 
@@ -213,7 +213,7 @@ func TestWebsocketRemovalDuringBroadcasts(t *testing.T) {
 
 	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
-	t.Cleanup(func() { _ = svc.Close(context.Background()) })
+	t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 	conns := make([]*mockConn, clients)
 
@@ -325,7 +325,7 @@ func TestWebsocketRemovalDuringBroadcastsKeepsEachClientsOrder(t *testing.T) {
 
 			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
-			t.Cleanup(func() { _ = svc.Close(context.Background()) })
+			t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 			conns := make([]*recordingConn, clients)
 

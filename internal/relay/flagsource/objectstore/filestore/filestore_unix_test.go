@@ -77,7 +77,7 @@ func TestFileStore_SocketIsRefused(t *testing.T) {
 	listener, err := lc.Listen(t.Context(), "unix", path)
 	require.NoError(t, err)
 
-	defer func() { _ = listener.Close() }()
+	defer func() { require.NoError(t, listener.Close()) }()
 
 	err = getBounded(t, newFileStoreAt(t, dir), "sock", func() {})
 	wantDenied(t, err, filestore.ErrNotRegular) // ENXIO on Linux, EOPNOTSUPP on macOS and the BSDs

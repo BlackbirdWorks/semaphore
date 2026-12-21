@@ -7,7 +7,6 @@ import (
 	"encoding/json/v2"
 	"errors"
 	"fmt"
-	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"log/slog"
 	"net"
 	"net/http"
@@ -30,6 +29,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storetest"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
 const (
@@ -59,7 +59,7 @@ func TestCloudStore_NeverPrintsASecret(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	t.Cleanup(func() { _ = gcs.Close(context.Background()) })
+	t.Cleanup(func() { require.NoError(t, gcs.Close(context.Background())) })
 
 	azStore, err := azurestore.New(&azurestore.Config{
 		AccountName: "a",
@@ -181,7 +181,9 @@ func TestCloudStore_AmbientVariablesAreInert(t *testing.T) {
 
 		w.Header().Set(hdrGeneration, "3")
 		w.Header().Set("ETag", tagOne)
-		_, _ = w.Write([]byte("ok"))
+
+		_, err2 := w.Write([]byte("ok"))
+		assert.NoError(t, err2)
 	})
 
 	// a slice, not a map: every store is read in turn and its header is checked in the same step
@@ -282,7 +284,7 @@ func gcsStoreOnPrefix(prefix string) func(*testing.T, http.Handler) objectstore.
 			Bucket: gcsBucket, Prefix: prefix, Endpoint: srv.URL + "/storage/v1/",
 		})
 		require.NoError(t, err)
-		t.Cleanup(func() { _ = store.Close(context.Background()) })
+		t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
 
 		return store
 	}

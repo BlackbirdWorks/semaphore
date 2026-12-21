@@ -15,6 +15,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/cachestate"
 	"github.com/blackbirdworks/semaphore/internal/statedir"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 var errSpy = errors.New("sync failed")
@@ -355,7 +356,8 @@ func TestOS_TornFilesAreIgnored(t *testing.T) {
 
 			defer func() { require.NoError(t, store.Close()) }()
 
-			_, _ = store.Hooks().Restore(t.Context())
+			_, err = store.Hooks().Restore(t.Context())
+			testhelpers.LogError(t, err)
 			assert.Equal(t, tt.wantRestore, store.Hooks().StateStatus().Restore)
 		})
 	}
@@ -442,7 +444,8 @@ func TestOS_ADirectoryWhereAFileBelongsDoesNotBlockTheSaves(t *testing.T) {
 
 			second := openStore(t, statedir.NewOSFS(), statedir.Config{Dir: dir})
 
-			_, _ = second.store.Hooks().Restore(t.Context())
+			_, err2 := second.store.Hooks().Restore(t.Context())
+			testhelpers.LogError(t, err2)
 			second.saveAndFlush(persist)
 
 			status := second.store.Hooks().StateStatus()

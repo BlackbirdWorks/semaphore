@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/tls"
 	"encoding/pem"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -24,6 +25,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/httpstore"
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 const (
@@ -141,7 +143,8 @@ func TestHTTPStore_Redirects(t *testing.T) {
 					return
 				}
 
-				_, _ = w.Write([]byte(bodyPayload))
+				_, err := w.Write([]byte(bodyPayload))
+				assert.NoError(t, err)
 			}))
 			store := storeOn(t, srv.URL+"/c", func(cfg *httpstore.Config) {
 				cfg.Headers = map[string]string{headerAuth: secretAuth()}
@@ -199,7 +202,8 @@ func TestHTTPStore_Redirects(t *testing.T) {
 					return
 				}
 
-				_, _ = w.Write([]byte(bodyPayload))
+				_, err = w.Write([]byte(bodyPayload))
+				assert.NoError(t, err)
 			}))
 			store := storeOn(
 				t,
@@ -514,7 +518,7 @@ func startPipeServer(t *testing.T, handler http.Handler) *pipeServer {
 	go func() {
 		defer close(done)
 
-		assert.NoError(t, srv.Serve(pipe))
+		testhelpers.LogError(t, srv.Serve(pipe))
 	}()
 
 	t.Cleanup(func() {
@@ -546,8 +550,11 @@ func TestHTTPStore_Timeouts(t *testing.T) {
 	// headersThenStall sends the headers and a part of the body, tells the test, and never finishes the body.
 	headersThenStall := func(w http.ResponseWriter, r *http.Request, gates *timeoutGates) {
 		w.Header().Set("Content-Length", "1000")
-		_, _ = w.Write([]byte("partial"))
-		_ = http.NewResponseController(w).Flush()
+
+		_, err := w.Write([]byte("partial"))
+		assert.NoError(t, err)
+
+		assert.NoError(t, http.NewResponseController(w).Flush())
 
 		close(gates.headersFlushed)
 
@@ -558,15 +565,19 @@ func TestHTTPStore_Timeouts(t *testing.T) {
 	gatedBody := func(w http.ResponseWriter, r *http.Request, gates *timeoutGates) {
 		w.Header().Set("Content-Length", strconv.Itoa(len(bodyPayload)))
 		w.WriteHeader(http.StatusOK)
-		_ = http.NewResponseController(w).Flush()
+		errFlush := http.NewResponseController(w).Flush()
 
 		close(gates.headersFlushed)
 
+		var errWrite error
+
 		select {
 		case <-gates.releaseBody:
-			_, _ = w.Write([]byte(bodyPayload))
+			_, errWrite = w.Write([]byte(bodyPayload))
 		case <-r.Context().Done():
 		}
+
+		assert.NoError(t, errors.Join(errFlush, errWrite))
 	}
 
 	tests := []struct {
@@ -749,7 +760,9 @@ func TestHTTPStore_CredentialsStayOutOfErrors(t *testing.T) {
 			name: "a body that is cut", key: "a",
 			handler: http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				w.Header().Set("Content-Length", "100")
-				_, _ = w.Write([]byte("you sent " + r.Header.Get(headerAuth)))
+
+				_, err := w.Write([]byte("you sent " + r.Header.Get(headerAuth)))
+				assert.NoError(t, err)
 			}),
 		},
 		{
@@ -1037,7 +1050,8 @@ func TestHTTPStore_RedirectOrigins(t *testing.T) {
 					return
 				}
 
-				_, _ = w.Write([]byte(bodyPayload))
+				_, err := w.Write([]byte(bodyPayload))
+				assert.NoError(t, err)
 			}))
 
 			base := home.URL + "/c"
@@ -1121,7 +1135,8 @@ func TestHTTPStore_RedirectChains(t *testing.T) {
 					return
 				}
 
-				_, _ = w.Write([]byte(bodyPayload))
+				_, err := w.Write([]byte(bodyPayload))
+				assert.NoError(t, err)
 			}))
 			self = home.URL
 
@@ -1228,7 +1243,8 @@ func TestHTTPStore_GetRedirectedValidators(t *testing.T) {
 					return
 				}
 
-				_, _ = w.Write([]byte("body of " + r.URL.Path))
+				_, err := w.Write([]byte("body of " + r.URL.Path))
+				assert.NoError(t, err)
 			}))
 
 			store := storeOn(t, srv.URL+"/ctl", nil)

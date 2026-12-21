@@ -63,7 +63,9 @@ func TestRequestLoggerAbortedRequest(t *testing.T) {
 			name: "the status that was sent",
 			handler: func(w http.ResponseWriter, _ *http.Request) {
 				w.WriteHeader(http.StatusAccepted)
-				_, _ = w.Write([]byte("partial"))
+
+				_, err := w.Write([]byte("partial"))
+				assert.NoError(t, err)
 
 				panic(http.ErrAbortHandler)
 			},

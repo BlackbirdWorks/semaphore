@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/gorilla/websocket"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore"
@@ -117,7 +118,7 @@ func TestWSFlagChange_Handler_WaitsForThePingLoop(t *testing.T) {
 	}{
 		{
 			name: "the client disconnects",
-			end:  func(client *websocket.Conn, _ context.CancelFunc) { _ = client.Close() },
+			end:  func(client *websocket.Conn, _ context.CancelFunc) { assert.NoError(t, client.Close()) },
 		},
 		{
 			name: "the server ends the request",
@@ -131,7 +132,7 @@ func TestWSFlagChange_Handler_WaitsForThePingLoop(t *testing.T) {
 
 			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
-			t.Cleanup(func() { _ = svc.Close(context.Background()) })
+			t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 			ctrl := semaphore.NewWsFlagChange(svc, newDefaultFlagsetMgr(), semaphore.WithPingInterval(1))
 			handle := helper.Handle(ctrl.Handler, false)

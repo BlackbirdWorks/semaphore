@@ -84,7 +84,10 @@ func TestCollector(t *testing.T) {
 	changes := make(chan flagruntime.Change)
 
 	require.NoError(t, runtime.Start(context.Background(), changes))
-	t.Cleanup(func() { _, _ = runtime.Shutdown(canceled()) })
+	t.Cleanup(func() {
+		_, err := runtime.Shutdown(canceled())
+		require.NoError(t, err)
+	})
 
 	_, err := runtime.Dispatcher.Apply(context.Background(), []events.ExporterDef{def("a", "v1"), def("b", "v1")})
 	require.NoError(t, err)

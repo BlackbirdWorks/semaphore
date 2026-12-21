@@ -67,7 +67,7 @@ func TestResponses_DoNotEchoMarkupAndForbidSniffing(t *testing.T) {
 			resp, err := testclient.New(t).Do(req)
 			require.NoError(t, err)
 
-			defer func() { _ = resp.Body.Close() }()
+			defer func() { require.NoError(t, resp.Body.Close()) }()
 
 			raw, err := io.ReadAll(resp.Body)
 			require.NoError(t, err)
@@ -92,7 +92,7 @@ func TestResponses_DoNotEchoMarkupAndForbidSniffing(t *testing.T) {
 		resp, err := testclient.New(t).Do(req)
 		require.NoError(t, err)
 
-		defer func() { _ = resp.Body.Close() }()
+		defer func() { require.NoError(t, resp.Body.Close()) }()
 
 		assert.Equal(t, http.StatusOK, resp.StatusCode)
 		assert.Equal(t, "text/event-stream", resp.Header.Get(protocol.HeaderContentType))
@@ -154,7 +154,7 @@ func TestResponses_AllForbidSniffing(t *testing.T) {
 			resp, err := testclient.New(t).Do(req)
 			require.NoError(t, err)
 
-			defer func() { _ = resp.Body.Close() }()
+			defer func() { require.NoError(t, resp.Body.Close()) }()
 
 			assert.Equal(t, tt.wantStatus, resp.StatusCode)
 			assert.Equal(t, protocol.NoSniff, resp.Header.Get(protocol.HeaderContentTypeOptions))

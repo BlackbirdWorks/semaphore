@@ -272,7 +272,8 @@ func TestOtelService_Init_JaegerRemoteSampler(t *testing.T) {
 				default:
 				}
 
-				_, _ = w.Write([]byte(`{"strategyType":"PROBABILISTIC","probabilisticSampling":{"samplingRate":0}}`))
+				_, err := w.Write([]byte(`{"strategyType":"PROBABILISTIC","probabilisticSampling":{"samplingRate":0}}`))
+				assert.NoError(t, err)
 			}))
 			t.Cleanup(srv.Close)
 

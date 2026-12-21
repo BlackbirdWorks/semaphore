@@ -333,7 +333,13 @@ func TestEquivalence_EnrichmentWinsOverTheRequest(t *testing.T) {
 	legacy := versionOne(t, path, enrichment, "", nil)
 	eval := flagruntime.NewEvaluator(
 		newService(t),
-		&flagruntime.EvaluatorConfig{EvaluationContextEnrichment: enrichment, FlagSetEnrichment: nil, TrackEvent: nil, Environment: "", DisableSemaphoreMetadata: false},
+		&flagruntime.EvaluatorConfig{
+			EvaluationContextEnrichment: enrichment,
+			FlagSetEnrichment:           nil,
+			TrackEvent:                  nil,
+			Environment:                 "",
+			DisableSemaphoreMetadata:    false,
+		},
 	)
 
 	ctx := ffcontext.NewEvaluationContext("user")
@@ -389,10 +395,17 @@ func TestEquivalence_TrackedEvents(t *testing.T) {
 						continue // an event describes its context: version 1 and the runtime both need one
 					}
 
-					_, _ = legacy.RawVariation(name, ctx, nil)
-					_, _ = eval.RawVariation(t.Context(), set, name, ctx, nil)
-					_, _ = legacy.BoolVariationDetails(name, ctx, false)
-					_, _ = eval.BoolVariationDetails(t.Context(), set, name, ctx, false)
+					_, err := legacy.RawVariation(name, ctx, nil)
+					require.NoError(t, err)
+
+					_, err = eval.RawVariation(t.Context(), set, name, ctx, nil)
+					require.NoError(t, err)
+
+					_, err = legacy.BoolVariationDetails(name, ctx, false)
+					require.NoError(t, err)
+
+					_, err = eval.BoolVariationDetails(t.Context(), set, name, ctx, false)
+					require.NoError(t, err)
 				}
 			}
 

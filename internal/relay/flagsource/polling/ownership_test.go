@@ -505,7 +505,7 @@ func TestSource_Refresh_BeforeRun(t *testing.T) {
 			after: func(t *testing.T, src *polling.Source, _ context.CancelFunc) {
 				t.Helper()
 
-				go func() { _ = src.Run(t.Context(), make(chan flagsource.Event, 64)) }()
+				go func() { assert.NoError(t, src.Run(t.Context(), make(chan flagsource.Event, 64))) }()
 			},
 		},
 		{

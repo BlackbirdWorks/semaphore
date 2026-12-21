@@ -39,7 +39,9 @@ func siblingHost(t *testing.T, hits *atomic.Int32) string {
 		hits.Add(1)
 		w.Header().Set(hdrGeneration, "9")
 		w.Header().Set("ETag", tagOne)
-		_, _ = w.Write([]byte("elsewhere"))
+
+		_, err := w.Write([]byte("elsewhere"))
+		assert.NoError(t, err)
 	}))
 	t.Cleanup(srv.Close)
 
@@ -81,7 +83,9 @@ func TestCloudStore_OneRequestPerGet(t *testing.T) {
 		w.Header().Set("ETag", tagOne)
 		w.Header().Set("Content-Length", "10")
 		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte("12345"))
+
+		_, err2 := w.Write([]byte("12345"))
+		assert.NoError(t, err2)
 
 		ctl := http.NewResponseController(w)
 		assert.NoError(t, ctl.Flush())
@@ -274,7 +278,7 @@ func TestCloudStore_BucketCreatedLater(t *testing.T) {
 					Bucket: cloudfake.GCSBucket, Endpoint: srv.URL + "/storage/v1/",
 				})
 				require.NoError(t, err)
-				t.Cleanup(func() { _ = gcs.Close(context.Background()) })
+				t.Cleanup(func() { require.NoError(t, gcs.Close(context.Background())) })
 
 				store = gcs
 			} else {

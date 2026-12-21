@@ -29,6 +29,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/model"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 const (
@@ -323,7 +324,7 @@ func Test_flag_eval_Handler_FlagEvaluationMetric(t *testing.T) {
 					http.MethodPost, "/v1/feature/"+flagKey+"/eval", strings.NewReader(string(bodyReqContent)))
 				req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
 				req.SetPathValue("flagKey", flagKey)
-				_ = flagEval.Handler(httptest.NewRecorder(), req)
+				testhelpers.LogError(t, flagEval.Handler(httptest.NewRecorder(), req))
 			}
 
 			assert.NoError(t, testutil.GatherAndCompare(metrics.Registry, strings.NewReader(tt.want), metricName))

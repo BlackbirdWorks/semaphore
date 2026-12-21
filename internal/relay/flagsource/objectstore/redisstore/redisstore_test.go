@@ -38,7 +38,7 @@ func TestNew(t *testing.T) {
 
 	client := clientOn("127.0.0.1:1", nil)
 
-	t.Cleanup(func() { _ = client.Close() })
+	t.Cleanup(func() { require.NoError(t, client.Close()) })
 
 	tests := []struct {
 		name string

@@ -41,7 +41,7 @@ func FuzzStubWire(f *testing.F) {
 		conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", stub.Address())
 		require.NoError(t, err)
 
-		defer func() { _ = conn.Close() }()
+		defer func() { require.NoError(t, conn.Close()) }()
 
 		require.NoError(t, conn.SetDeadline(time.Now().Add(10*time.Second)))
 

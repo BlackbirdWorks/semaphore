@@ -200,7 +200,7 @@ func TestServer_RefusedRequestSpanIsBounded(t *testing.T) {
 			recorder := tracetest.NewSpanRecorder()
 			provider := trace.NewTracerProvider(trace.WithSpanProcessor(recorder))
 
-			t.Cleanup(func() { _ = provider.Shutdown(context.WithoutCancel(t.Context())) })
+			t.Cleanup(func() { require.NoError(t, provider.Shutdown(context.WithoutCancel(t.Context()))) })
 
 			conf := testConfig(t)
 			conf.flags = newDefaultFlags(t, nil)

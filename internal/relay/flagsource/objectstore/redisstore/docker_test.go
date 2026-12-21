@@ -96,7 +96,7 @@ func adminOn(t *testing.T, address string) *redis.Client {
 
 	admin := redis.NewClient(&redis.Options{Addr: address, DisableIdentity: true})
 
-	t.Cleanup(func() { _ = admin.Close() })
+	t.Cleanup(func() { require.NoError(t, admin.Close()) })
 
 	return admin
 }

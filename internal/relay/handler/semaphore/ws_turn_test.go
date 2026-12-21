@@ -69,13 +69,14 @@ func wsFleet(tb testing.TB, clients int, opts ...semaphore.WSOption) (*stream.We
 
 	tb.Cleanup(func() {
 		for _, conn := range conns {
-			_ = conn.Close()
+			require.NoError(tb, conn.Close())
 		}
 
 		readers.Wait()
 		server.Close()
-		_ = broker.Close(context.Background())
-		_ = broker.WaitForCleanup(cleanupContext(tb))
+		require.NoError(tb, broker.Close(context.Background()))
+
+		require.NoError(tb, broker.WaitForCleanup(cleanupContext(tb)))
 	})
 
 	require.Eventually(tb, func() bool { return broker.Connections() == clients }, 30*time.Second, time.Millisecond)
@@ -147,7 +148,7 @@ func TestWSFlagChange_HeldClientOverflowIsClosed(t *testing.T) {
 
 	server := httptest.NewServer(mux)
 	t.Cleanup(server.Close)
-	t.Cleanup(func() { _ = broker.Close(context.Background()) })
+	t.Cleanup(func() { require.NoError(t, broker.Close(context.Background())) })
 
 	url := "ws" + strings.TrimPrefix(server.URL, fixtures.KindHTTP) + fixtures.WebsocketFlagChangePath
 
@@ -155,7 +156,7 @@ func TestWSFlagChange_HeldClientOverflowIsClosed(t *testing.T) {
 	require.NoError(t, err)
 	require.NoError(t, resp.Body.Close())
 
-	t.Cleanup(func() { _ = conn.Close() })
+	t.Cleanup(func() { require.NoError(t, conn.Close()) })
 
 	<-mgr.entered
 	require.Equal(t, 1, broker.Connections())

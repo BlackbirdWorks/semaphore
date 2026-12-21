@@ -389,7 +389,7 @@ func fileChain(t *testing.T, root string, store objectstore.ObjectStore) *chain 
 	files, err := filestore.New(root)
 	require.NoError(t, err)
 
-	t.Cleanup(func() { _ = files.Close(context.Background()) })
+	t.Cleanup(func() { require.NoError(t, files.Close(context.Background())) })
 
 	if store == nil {
 		store = files
@@ -542,7 +542,7 @@ func TestFileStore_TornReadIsUnreadableForThePass(t *testing.T) {
 	files, err := filestore.New(root)
 	require.NoError(t, err)
 
-	t.Cleanup(func() { _ = files.Close(context.Background()) })
+	t.Cleanup(func() { require.NoError(t, files.Close(context.Background())) })
 
 	tear := &tearingStore{ObjectStore: files, root: root}
 	chain := fileChain(t, root, tear)

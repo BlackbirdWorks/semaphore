@@ -49,7 +49,14 @@ type deadlineProbe struct {
 }
 
 func serveBody(body string) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte(body)) })
+	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, err := w.Write([]byte(body))
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+
+			return
+		}
+	})
 }
 
 // TestHTTPStore_KeyBecomesPath: every element of the key is one path segment, escaped. A character that is a
@@ -294,7 +301,8 @@ func TestHTTPStore_StatusMapping(t *testing.T) {
 				w.WriteHeader(tt.status)
 
 				if tt.status == http.StatusOK {
-					_, _ = w.Write([]byte("payload"))
+					_, err := w.Write([]byte("payload"))
+					assert.NoError(t, err)
 				}
 			}))
 			store := storeOn(t, srv.URL, nil)
@@ -390,7 +398,8 @@ func TestHTTPStore_Body(t *testing.T) {
 
 	chunked := func(body string) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			_, _ = w.Write([]byte(body[:len(body)/2]))
+			_, err := w.Write([]byte(body[:len(body)/2]))
+			assert.NoError(t, err)
 
 			// no Content-Length: the answer is chunked
 			flusher, canFlush := w.(http.Flusher)
@@ -398,13 +407,16 @@ func TestHTTPStore_Body(t *testing.T) {
 				flusher.Flush()
 			}
 
-			_, _ = w.Write([]byte(body[len(body)/2:]))
+			_, err = w.Write([]byte(body[len(body)/2:]))
+			assert.NoError(t, err)
 		})
 	}
 
 	short := http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Length", "20")
-		_, _ = w.Write([]byte("only ten b"))
+
+		_, err := w.Write([]byte("only ten b"))
+		assert.NoError(t, err)
 	})
 
 	tests := []struct {
@@ -487,12 +499,15 @@ func TestHTTPStore_Compression(t *testing.T) {
 		srv, log := startHTTP(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
 				w.Header().Set("Content-Encoding", "gzip")
-				_, _ = w.Write(packed)
+
+				_, err := w.Write(packed)
+				assert.NoError(t, err)
 
 				return
 			}
 
-			_, _ = w.Write([]byte(plain))
+			_, err := w.Write([]byte(plain))
+			assert.NoError(t, err)
 		}))
 		store := storeOn(t, srv.URL, nil)
 
@@ -526,7 +541,8 @@ func TestHTTPStore_Compression(t *testing.T) {
 					w.Header().Set("Content-Encoding", tt.encoding)
 				}
 
-				_, _ = w.Write(packed)
+				_, err := w.Write(packed)
+				assert.NoError(t, err)
 			}))
 			store := storeOn(t, srv.URL, nil)
 
@@ -558,7 +574,8 @@ func runValidatorCase(t *testing.T, tt *validatorCase) {
 		w.WriteHeader(tt.reply.status)
 
 		if tt.reply.body != "" {
-			_, _ = w.Write([]byte(tt.reply.body))
+			_, err := w.Write([]byte(tt.reply.body))
+			assert.NoError(t, err)
 		}
 	}))
 	store := storeOn(t, srv.URL, nil)
@@ -768,7 +785,8 @@ func TestHTTPStore_ALastModifiedTagCannotSeeARewriteThatKeepsTheDate(t *testing.
 			return
 		}
 
-		_, _ = w.Write([]byte(body))
+		_, err := w.Write([]byte(body))
+		assert.NoError(t, err)
 	}))
 	store := storeOn(t, srv.URL, nil)
 
@@ -808,7 +826,8 @@ func TestHTTPStore_ASecondWriteInTheSameSecondIsSeen(t *testing.T) {
 			return
 		}
 
-		_, _ = w.Write([]byte(body))
+		_, err := w.Write([]byte(body))
+		assert.NoError(t, err)
 	}))
 	store := storeOn(t, srv.URL, nil)
 
@@ -862,7 +881,8 @@ func TestHTTPStore_CostOfACheck(t *testing.T) {
 
 				bodies.Add(1)
 
-				_, _ = w.Write([]byte(body))
+				_, err := w.Write([]byte(body))
+				assert.NoError(t, err)
 			}))
 			store := storeOn(t, srv.URL, nil)
 
@@ -1015,7 +1035,9 @@ func TestHTTPStore_Get_CombinedTimeout(t *testing.T) {
 			srv, _ := startHTTP(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				served.Add(1)
 				w.WriteHeader(http.StatusOK)
-				_, _ = w.Write([]byte(`{"flag":"v1"}`))
+
+				_, err := w.Write([]byte(`{"flag":"v1"}`))
+				assert.NoError(t, err)
 			}))
 
 			store := storeOn(t, srv.URL, func(cfg *httpstore.Config) {
@@ -1070,7 +1092,9 @@ func TestHTTPStore_Get_FetchSharesTheDeadlineOfAuthorize(t *testing.T) {
 
 	srv, _ := startHTTP(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte(`{"flag":"v1"}`))
+
+		_, err := w.Write([]byte(`{"flag":"v1"}`))
+		assert.NoError(t, err)
 	}))
 
 	probe := &deadlineProbe{deadlines: make(chan time.Time, 4)}

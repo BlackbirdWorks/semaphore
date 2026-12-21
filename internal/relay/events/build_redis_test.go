@@ -16,6 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/respfake"
 )
 
@@ -250,7 +251,7 @@ func TestBuilder_RedisExporter_EveryConnectionReadsThePassword(t *testing.T) {
 	export := func() {
 		used := time.Date(2030, 1, 2, 3, 4, 5, 0, time.UTC)
 		// the fake answers every command with +OK, which the exporter may reject: only the login is looked at
-		_ = built[0].Config.Exporter.Export(t.Context(),
+		testhelpers.LogError(t, built[0].Config.Exporter.Export(t.Context(),
 			[]exporter.ExportableEvent{exporter.NewUsageEvent(&exporter.UsageEventParams{
 				FlagSet:     "s",
 				Key:         "f",
@@ -258,7 +259,7 @@ func TestBuilder_RedisExporter_EveryConnectionReadsThePassword(t *testing.T) {
 				LastUsed:    used,
 				WindowStart: used,
 				WindowEnd:   used,
-			})})
+			})}))
 	}
 
 	// the secret and the server change between the build and the first connection

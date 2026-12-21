@@ -35,14 +35,14 @@ func BenchmarkSSEBroadcastTCP(b *testing.B) {
 		srv.CloseClientConnections()
 		srv.Close()
 
-		_ = svc.Close(b.Context())
+		require.NoError(b, svc.Close(b.Context()))
 	})
 
 	for range clients {
 		conn, err := (&net.Dialer{}).DialContext(b.Context(), "tcp", srv.Listener.Addr().String())
 		require.NoError(b, err)
 
-		b.Cleanup(func() { _ = conn.Close() })
+		b.Cleanup(func() { require.NoError(b, conn.Close()) })
 
 		_, err = conn.Write([]byte("GET /?stream=set HTTP/1.1\r\nHost: bench\r\n\r\n"))
 		require.NoError(b, err)

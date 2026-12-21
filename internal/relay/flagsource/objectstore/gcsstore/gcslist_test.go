@@ -102,12 +102,23 @@ func (h *listHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	page, ok := h.pages[r.URL.Query().Get("pageToken")]
 	if !ok {
 		w.WriteHeader(http.StatusNotFound)
-		_, _ = w.Write([]byte(jsonNoBucket))
+
+		_, err := w.Write([]byte(jsonNoBucket))
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+
+			return
+		}
 
 		return
 	}
 
-	_, _ = w.Write([]byte(page))
+	_, err := w.Write([]byte(page))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+
+		return
+	}
 }
 
 func item(name string, generation, size int) string {
@@ -184,7 +195,7 @@ func TestGCSStore_List(t *testing.T) {
 				Bucket: gcsBucket, Prefix: tt.prefix, Endpoint: srv.URL + "/storage/v1/",
 			})
 			require.NoError(t, err)
-			t.Cleanup(func() { _ = store.Close(context.Background()) })
+			t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
 
 			page, err := store.List(t.Context(), tt.req)
 			if tt.wantErr != nil {
@@ -243,7 +254,9 @@ func TestGCSStore_List_Failures(t *testing.T) {
 			store := gcsStoreOn(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.Header().Set(hdrContentType, "application/json")
 				w.WriteHeader(tt.status)
-				_, _ = w.Write([]byte(`{"error":{"code":` + strconv.Itoa(tt.status) + `,"message":"no"}}`))
+
+				_, err := w.Write([]byte(`{"error":{"code":` + strconv.Itoa(tt.status) + `,"message":"no"}}`))
+				assert.NoError(t, err)
 			}))
 
 			_, err := store.List(t.Context(), objectstore.ListRequest{Prefix: listPrefix})
@@ -265,7 +278,7 @@ func TestGCSStore_List_Trace(t *testing.T) {
 	exporter := tracetest.NewInMemoryExporter()
 	provider := trace.NewTracerProvider(trace.WithSyncer(exporter))
 
-	t.Cleanup(func() { _ = provider.Shutdown(context.Background()) })
+	t.Cleanup(func() { require.NoError(t, provider.Shutdown(context.Background())) })
 
 	handler := &listHandler{pages: map[string]string{"": `{"items":[` + item("sets/a.yaml", 1, 1) + `]}`}}
 	srv := httptest.NewServer(handler)
@@ -276,7 +289,7 @@ func TestGCSStore_List_Trace(t *testing.T) {
 		Tracing: tracing.New(provider, nil, nil),
 	})
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = store.Close(context.Background()) })
+	t.Cleanup(func() { require.NoError(t, store.Close(context.Background())) })
 
 	_, err = store.List(t.Context(), objectstore.ListRequest{Prefix: listPrefix})
 	require.NoError(t, err)

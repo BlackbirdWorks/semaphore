@@ -236,8 +236,8 @@ func startUp(
 	rig.src, rig.cons, rig.rec, rig.logs, rig.cancel = src, cons, rec, logs, cancel
 	events := make(chan flagsource.Event)
 
-	rig.wg.Go(func() { _ = cons.Run(ctx, events) })
-	rig.wg.Go(func() { _ = src.Run(ctx, events) })
+	rig.wg.Go(func() { assert.NoError(t, cons.Run(ctx, events)) })
+	rig.wg.Go(func() { assert.NoError(t, src.Run(ctx, events)) })
 
 	synctest.Wait()
 

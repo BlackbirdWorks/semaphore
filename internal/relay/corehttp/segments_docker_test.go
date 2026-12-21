@@ -105,7 +105,13 @@ func TestE2E_NoMemberIDAndNoPasswordInAnyOutput(t *testing.T) {
 			"timeouts: {connect: 500ms}}\n",
 		extra: resolverSection + "observability:\n  logging: {level: debug}\n" +
 			"  metrics: {enabled: true, perSegmentLabels: true}\n",
-		cold: true, secrets: bootstrap.LoadOptions{ReadFile: os.ReadFile, LookupEnv: nil, AllowInlineSecrets: false, SkipRelayChecks: false},
+		cold: true,
+		secrets: bootstrap.LoadOptions{
+			ReadFile:           os.ReadFile,
+			LookupEnv:          nil,
+			AllowInlineSecrets: false,
+			SkipRelayChecks:    false,
+		},
 		logger: slog.New(slog.NewJSONHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug})),
 	})
 	rig.flags[dynFlagsObject] = []byte(canaryFlagsYAML)
@@ -219,7 +225,7 @@ func newCLIRig(t *testing.T) *cliRig {
 
 	srv, err := gopherstack.StartIsolated(t.Context())
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = srv.Terminate() })
+	t.Cleanup(func() { require.NoError(t, srv.Terminate()) })
 
 	bucket := srv.CreateBucket(t, "ids")
 	store := startValkey(t)

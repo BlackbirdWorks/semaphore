@@ -117,7 +117,7 @@ func startTestServer(t *testing.T, conf *testConf, withMonitoring bool) (string,
 
 	wsService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
-	t.Cleanup(func() { _ = wsService.Close(context.Background()) })
+	t.Cleanup(func() { require.NoError(t, wsService.Close(context.Background())) })
 
 	flagsetManager := newDefaultFlags(t, nil)
 	conf.flags = flagsetManager
@@ -343,7 +343,7 @@ func TestPprofEndpointsStarts(t *testing.T) {
 			resp, err := testclient.New(t).Do(req)
 			require.NoError(t, err)
 
-			defer func() { _ = resp.Body.Close() }()
+			defer func() { require.NoError(t, resp.Body.Close()) }()
 
 			require.Equal(t, tt.expectedStatusCode, resp.StatusCode)
 		})
@@ -498,7 +498,7 @@ func TestDeprecatedAliasHeaders(t *testing.T) {
 	cfg.flags = flagsetManager
 
 	sseService := stream.NewSSEBroker()
-	defer func() { _ = sseService.Close(context.Background()) }()
+	defer func() { require.NoError(t, sseService.Close(context.Background())) }()
 
 	apiServer := newTestServer(t, cfg, &service.Services{
 		WebsocketService: stream.NewWebsocketBroker(stream.WithFlagDetails(true)),
@@ -600,7 +600,7 @@ func TestWebsocketFlagChangeWithFlagsets(t *testing.T) {
 	logger := slog.New(slog.DiscardHandler)
 	wsService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
-	t.Cleanup(func() { _ = wsService.Close(context.Background()) })
+	t.Cleanup(func() { require.NoError(t, wsService.Close(context.Background())) })
 
 	flagset := func(name, apiKey, path string) relaymock.Named {
 		cfg := relaymock.FileConfig(path)
@@ -650,7 +650,7 @@ func TestWebsocketFlagChangeWithFlagsets(t *testing.T) {
 
 				require.NoError(t, resp.Body.Close())
 
-				t.Cleanup(func() { _ = conn.Close() })
+				t.Cleanup(func() { assert.NoError(t, conn.Close()) })
 
 				return readWSFrames(conn)
 			}
@@ -694,7 +694,7 @@ func TestWebsocketFlagChangeWithFlagsets(t *testing.T) {
 
 				require.ErrorIs(t, dialErr, websocket.ErrBadHandshake)
 
-				defer func() { _ = resp.Body.Close() }()
+				defer func() { require.NoError(t, resp.Body.Close()) }()
 
 				assert.Equal(t, tt.want, resp.StatusCode)
 			})

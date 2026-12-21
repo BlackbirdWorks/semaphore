@@ -71,7 +71,7 @@ func TestShutdownBeforeStart(t *testing.T) {
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
 
-	t.Cleanup(func() { _ = listener.Close() })
+	t.Cleanup(func() { testhelpers.LogError(t, listener.Close()) })
 
 	conf := testConfig(t)
 	conf.flags = newDefaultFlags(t, nil)
@@ -189,7 +189,7 @@ func (r *heldRig) hold(t *testing.T, names ...string) {
 		r.requests.Go(func() {
 			resp, doErr := testclient.New(t).Do(req)
 			if doErr == nil {
-				require.NoError(t, resp.Body.Close())
+				assert.NoError(t, resp.Body.Close())
 			}
 
 			r.outcomes <- doErr
@@ -235,7 +235,7 @@ func (r *heldRig) idleConnection(t *testing.T, name string) {
 
 	conn, err := dialer.DialContext(t.Context(), "tcp", strings.TrimPrefix(r.urls[name], "http://"))
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = conn.Close() })
+	t.Cleanup(func() { require.NoError(t, conn.Close()) })
 
 	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, r.urls[name]+r.paths[name], http.NoBody)
 	require.NoError(t, err)

@@ -238,7 +238,7 @@ func TestServer_PanicAfterResponseStarted(t *testing.T) {
 
 			resp := get(t, server.URL+streamV1Sse, http.Header{"X-Request-Id": {longID}})
 
-			defer func() { _ = resp.Body.Close() }()
+			defer func() { require.NoError(t, resp.Body.Close()) }()
 
 			assert.Equal(t, tt.wantStatus, resp.StatusCode)
 
@@ -331,14 +331,14 @@ func TestServer_SSEPanicMidStream(t *testing.T) {
 
 	broker := stream.NewSSEBroker()
 
-	t.Cleanup(func() { _ = broker.Close(context.Background()) })
+	t.Cleanup(func() { require.NoError(t, broker.Close(context.Background())) })
 
 	srv := newTestServer(t, conf, &service.Services{Metrics: metrics, SSEService: breakingSSE{broker}}, logger)
 	server, left := serveAborting(t, srv.Handler())
 
 	resp := get(t, server.URL+streamV1Sse, nil)
 
-	defer func() { _ = resp.Body.Close() }()
+	defer func() { require.NoError(t, resp.Body.Close()) }()
 
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 
@@ -383,7 +383,7 @@ func TestServer_WebsocketPanicAfterUpgrade(t *testing.T) {
 
 	broker := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
-	t.Cleanup(func() { _ = broker.Close(context.Background()) })
+	t.Cleanup(func() { require.NoError(t, broker.Close(context.Background())) })
 
 	srv := newTestServer(t, conf,
 		&service.Services{Metrics: metrics, WebsocketService: breakingWebsocket{broker}}, logger)
@@ -394,8 +394,8 @@ func TestServer_WebsocketPanicAfterUpgrade(t *testing.T) {
 	conn, resp, err := websocket.DefaultDialer.DialContext(t.Context(), url, nil)
 	require.NoError(t, err)
 
-	defer func() { _ = resp.Body.Close() }()
-	defer func() { _ = conn.Close() }()
+	defer func() { require.NoError(t, resp.Body.Close()) }()
+	defer func() { require.NoError(t, conn.Close()) }()
 
 	messageType, message, err := conn.ReadMessage()
 	require.Error(t, err, "no frame: nothing was written to the hijacked connection (got %d, %q)", messageType, message)
@@ -440,7 +440,7 @@ func TestServer_WebsocketNormalClose(t *testing.T) {
 
 	broker := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
-	t.Cleanup(func() { _ = broker.Close(context.Background()) })
+	t.Cleanup(func() { require.NoError(t, broker.Close(context.Background())) })
 
 	srv := newTestServer(t, conf, &service.Services{Metrics: metrics, WebsocketService: broker}, logger)
 	server, left := serveAborting(t, srv.Handler())
@@ -450,7 +450,7 @@ func TestServer_WebsocketNormalClose(t *testing.T) {
 	conn, resp, err := websocket.DefaultDialer.DialContext(t.Context(), url, nil)
 	require.NoError(t, err)
 
-	defer func() { _ = resp.Body.Close() }()
+	defer func() { require.NoError(t, resp.Body.Close()) }()
 
 	assert.Equal(t, http.StatusSwitchingProtocols, resp.StatusCode, "the client got 101")
 	require.NoError(t, conn.Close())
@@ -506,7 +506,7 @@ func TestServer_BulkPanicAfterFirstBytes(t *testing.T) {
 	resp, err := testclient.New(t).Do(req)
 	require.NoError(t, err)
 
-	defer func() { _ = resp.Body.Close() }()
+	defer func() { require.NoError(t, resp.Body.Close()) }()
 
 	require.Equal(t, http.StatusOK, resp.StatusCode)
 
@@ -527,8 +527,19 @@ func (s streamFunc) ServeHTTP(w http.ResponseWriter, r *http.Request) { s.fn(w, 
 
 // flushText sends text and puts it on the wire.
 func flushText(w http.ResponseWriter, text string) {
-	_, _ = w.Write([]byte(text))
-	_ = http.NewResponseController(w).Flush()
+	_, err := w.Write([]byte(text))
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+
+		return
+	}
+
+	err = http.NewResponseController(w).Flush()
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+
+		return
+	}
 }
 
 // TestServer_RequestEndings: every way a request can end, over a real server: what the client sees, how the request is
@@ -591,7 +602,7 @@ func TestServer_RequestEndings(t *testing.T) {
 			name: "handler flushes before any write, then returns",
 			serve: func(chan struct{}) *service.Services {
 				return &service.Services{SSEService: streamFunc{fn: func(w http.ResponseWriter, _ *http.Request) {
-					_ = http.NewResponseController(w).Flush()
+					assert.NoError(t, http.NewResponseController(w).Flush())
 				}}}
 			},
 			wantClient: "200 ", wantCount: map[string]float64{"200": 1},
@@ -601,7 +612,7 @@ func TestServer_RequestEndings(t *testing.T) {
 			name: "handler flushes before any write, writes, then returns",
 			serve: func(chan struct{}) *service.Services {
 				return &service.Services{SSEService: streamFunc{fn: func(w http.ResponseWriter, _ *http.Request) {
-					_ = http.NewResponseController(w).Flush()
+					assert.NoError(t, http.NewResponseController(w).Flush())
 					flushText(w, "late")
 				}}}
 			},
@@ -612,7 +623,7 @@ func TestServer_RequestEndings(t *testing.T) {
 			name: "handler flushes before any write, then panics",
 			serve: func(chan struct{}) *service.Services {
 				return &service.Services{SSEService: streamFunc{fn: func(w http.ResponseWriter, _ *http.Request) {
-					_ = http.NewResponseController(w).Flush()
+					assert.NoError(t, http.NewResponseController(w).Flush())
 
 					panic("boom")
 				}}}
@@ -732,7 +743,7 @@ func clientSees(t *testing.T, client *http.Client, req *http.Request, leaveAfter
 		return "no response"
 	}
 
-	defer func() { _ = resp.Body.Close() }()
+	defer func() { require.NoError(t, resp.Body.Close()) }()
 
 	if resp.StatusCode != http.StatusOK {
 		return strconv.Itoa(resp.StatusCode)
@@ -789,7 +800,7 @@ func TestServer_PanicAfterResponseStartedHTTP2(t *testing.T) {
 	resp, err := server.Client().Do(req)
 	require.NoError(t, err)
 
-	defer func() { _ = resp.Body.Close() }()
+	defer func() { require.NoError(t, resp.Body.Close()) }()
 
 	require.Equal(t, 2, resp.ProtoMajor)
 	assert.Equal(t, http.StatusOK, resp.StatusCode)

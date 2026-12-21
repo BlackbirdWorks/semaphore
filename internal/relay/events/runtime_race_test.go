@@ -16,6 +16,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 	"github.com/blackbirdworks/semaphore/notifier"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 // cancelFanOutChildren is how many child contexts the notifier below hangs on the context of its call: cancelling that
@@ -35,7 +36,19 @@ func TestRuntime_ReloadAndCheckTargetsDoNotRace(t *testing.T) {
 	t.Parallel()
 
 	doc := fmt.Sprintf("exporters:\n  files: {kind: file, outputDir: %s, flushInterval: 1h}\n", t.TempDir())
-	runtime := newRuntime(t, &events.RuntimeConfig{Builder: events.Builder{Secrets: bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false}}})
+	runtime := newRuntime(
+		t,
+		&events.RuntimeConfig{
+			Builder: events.Builder{
+				Secrets: bootstrap.LoadOptions{
+					LookupEnv:          nil,
+					ReadFile:           nil,
+					AllowInlineSecrets: false,
+					SkipRelayChecks:    false,
+				},
+			},
+		},
+	)
 
 	require.NoError(t, runtime.Start(context.Background(), make(chan flagruntime.Change)))
 
@@ -77,7 +90,8 @@ func TestRuntime_ShutdownWinsOverConcurrentReload(t *testing.T) {
 			wg.Go(func() {
 				<-start
 
-				_, _ = runtime.Apply(context.Background(), []events.ExporterDef{def}, nil)
+				_, err := runtime.Apply(context.Background(), []events.ExporterDef{def}, nil)
+				testhelpers.LogError(t, err)
 			})
 		}
 

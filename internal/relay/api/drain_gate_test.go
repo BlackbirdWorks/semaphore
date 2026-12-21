@@ -139,7 +139,7 @@ func TestServer_DrainKeepsTheCheckOfARequestInFlight(t *testing.T) {
 			return true
 		}
 
-		require.NoError(t, conn.Close())
+		assert.NoError(t, conn.Close())
 
 		return false
 	}, 10*time.Second, 5*time.Millisecond, "the server never began to drain")
@@ -186,7 +186,7 @@ func awaitListenerClosed(t *testing.T, addr string) {
 			return true
 		}
 
-		require.NoError(t, conn.Close())
+		assert.NoError(t, conn.Close())
 
 		return false
 	}, 10*time.Second, 5*time.Millisecond, "the server never began to drain")

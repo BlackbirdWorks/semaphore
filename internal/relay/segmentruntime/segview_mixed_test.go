@@ -126,6 +126,6 @@ func BenchmarkViewContainsSnapshotBeside(b *testing.B) {
 			lookups[k] = segment.Lookup{Segment: fmt.Sprintf("s%d", k), ID: fmt.Sprintf("u%d-%d", iter, k)}
 		}
 
-		_ = view.Contains(context.Background(), lookups)
+		require.NoError(b, view.Contains(context.Background(), lookups))
 	}
 }

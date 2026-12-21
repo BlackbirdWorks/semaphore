@@ -19,6 +19,7 @@ import (
 
 	"github.com/blackbirdworks/semaphore/internal/connection"
 	"github.com/blackbirdworks/semaphore/pkgs/awsnotmodified"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 func TestObserver_GetObject(t *testing.T) {
@@ -198,7 +199,7 @@ func TestObserver_OperationLabels(t *testing.T) {
 			client, err := fac.S3(t.Context(), connC)
 			require.NoError(t, err)
 
-			_ = tt.call(t.Context(), client)
+			require.NoError(t, tt.call(t.Context(), client))
 
 			assert.Equal(t, 1, transport.count())
 			require.NotEmpty(t, rec.all())
@@ -370,7 +371,7 @@ func TestObserver_TransportReplayIsNotObserved(t *testing.T) {
 
 		mu.Lock()
 		for _, conn := range open {
-			require.NoError(t, conn.Close())
+			testhelpers.LogError(t, conn.Close())
 		}
 		mu.Unlock()
 

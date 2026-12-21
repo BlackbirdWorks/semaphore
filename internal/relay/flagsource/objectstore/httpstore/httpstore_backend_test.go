@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json/v2"
 	"fmt"
-	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
@@ -26,6 +25,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storetest"
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
+	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 	"github.com/blackbirdworks/semaphore/testhelpers/cutoff"
 )
 
@@ -173,13 +173,24 @@ func serveContent(w http.ResponseWriter, r *http.Request, content []byte, hang h
 	w.WriteHeader(http.StatusOK)
 
 	if hang.hang == nil || !hang.body {
-		_, _ = w.Write(content)
+		_, err := w.Write(content)
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+
+			return
+		}
 
 		return
 	}
 
 	half := len(content) / 2
-	_, _ = w.Write(content[:half])
+
+	_, err := w.Write(content[:half])
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+
+		return
+	}
 
 	flusher, canFlush := w.(http.Flusher)
 	if canFlush {
@@ -190,7 +201,12 @@ func serveContent(w http.ResponseWriter, r *http.Request, content []byte, hang h
 		return
 	}
 
-	_, _ = w.Write(content[half:])
+	_, err = w.Write(content[half:])
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+
+		return
+	}
 }
 
 // failWith answers a fault of the key, and tells whether it did.
@@ -536,7 +552,9 @@ func TestHTTPStore_ErrorsHoldNoSecret(t *testing.T) {
 
 				srv, _ := startHTTP(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 					w.Header().Set("Content-Encoding", "gzip")
-					_, _ = w.Write([]byte(bodyPayload))
+
+					_, err := w.Write([]byte(bodyPayload))
+					assert.NoError(t, err)
 				}))
 
 				return srv.URL + path

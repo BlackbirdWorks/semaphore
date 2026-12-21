@@ -224,7 +224,7 @@ func TestServer_WithListener(t *testing.T) {
 
 	listener, err := (&net.ListenConfig{}).Listen(t.Context(), protocol.NetworkTCP, "127.0.0.1:0")
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = listener.Close() })
+	t.Cleanup(func() { testhelpers.LogError(t, listener.Close()) })
 
 	tcpAddr, ok := listener.Addr().(*net.TCPAddr)
 	require.True(t, ok)
@@ -253,7 +253,7 @@ func TestServer_WithListener(t *testing.T) {
 	resp, err := testclient.New(t).Do(req)
 	require.NoError(t, err)
 
-	defer func() { _ = resp.Body.Close() }()
+	defer func() { require.NoError(t, resp.Body.Close()) }()
 
 	assert.Equal(t, http.StatusOK, resp.StatusCode)
 }
@@ -939,7 +939,7 @@ func TestListenUnix(t *testing.T) {
 				require.True(t, ok)
 
 				ul.SetUnlinkOnClose(false)
-				t.Cleanup(func() { _ = ul.Close() })
+				t.Cleanup(func() { require.NoError(t, ul.Close()) })
 			},
 		},
 		{
@@ -1030,7 +1030,8 @@ func serveOnce(t *testing.T, listener net.Listener, path string) string {
 
 	srv := &http.Server{
 		Handler: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-			_, _ = io.WriteString(w, hello)
+			_, err := io.WriteString(w, hello)
+			assert.NoError(t, err)
 		}),
 		ReadHeaderTimeout: time.Minute,
 	}
@@ -1040,7 +1041,7 @@ func serveOnce(t *testing.T, listener net.Listener, path string) string {
 	go func() {
 		defer close(done)
 
-		assert.NoError(t, srv.Serve(listener))
+		testhelpers.LogError(t, srv.Serve(listener))
 	}()
 
 	t.Cleanup(func() {
@@ -1055,7 +1056,7 @@ func serveOnce(t *testing.T, listener net.Listener, path string) string {
 	resp, err := newUnixSocketHTTPClient(path).Do(req)
 	require.NoError(t, err)
 
-	defer func() { _ = resp.Body.Close() }()
+	defer func() { require.NoError(t, resp.Body.Close()) }()
 
 	body, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
@@ -1181,7 +1182,7 @@ func TestServer_UnixSocket(t *testing.T) {
 					return false
 				}
 
-				require.NoError(t, resp.Body.Close())
+				assert.NoError(t, resp.Body.Close())
 
 				return resp.StatusCode == http.StatusOK
 			}, waitSocket, pollSocket, unixSocketFileWas)

@@ -133,7 +133,7 @@ func TestManagerInit_RetrieverInitFailure(t *testing.T) {
 
 			require.NoError(t, mgr.Init(t.Context()))
 
-			defer func() { _ = mgr.Shutdown(context.Background()) }()
+			defer func() { require.NoError(t, mgr.Shutdown(context.Background())) }()
 
 			flags, err := mgr.GetFlagsFromCache(t.Context())
 			require.NoError(t, err)
@@ -177,7 +177,7 @@ func TestManager_ForceRefresh_SerializesInitRetries(t *testing.T) {
 
 	require.NoError(t, mgr.Init(t.Context()))
 
-	defer func() { _ = mgr.Shutdown(context.Background()) }()
+	defer func() { require.NoError(t, mgr.Shutdown(context.Background())) }()
 
 	var wg sync.WaitGroup
 

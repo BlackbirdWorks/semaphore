@@ -205,7 +205,8 @@ func (env *chaos) awaitBreaker(t *testing.T, state string, want func(float64) bo
 
 	require.EventuallyWithT(t, func(collect *assert.CollectT) {
 		// a closed breaker is the rest: it only changes state when a call reaches it
-		_, _ = env.eval(lookupFlag, env.key())
+		_, err := env.eval(lookupFlag, env.key())
+		assert.NoError(t, err)
 
 		open, _ := env.metric(t, "semaphore_segment_breaker_state", map[string]string{"state": state})
 		assert.True(collect, want(open), "%s: breaker gauge %v", msg, open)

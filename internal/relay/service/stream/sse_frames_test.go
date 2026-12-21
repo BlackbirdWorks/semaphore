@@ -85,7 +85,7 @@ func TestSSEBroker_FramesStayWholeWithHeartbeats(t *testing.T) {
 		cancel()
 		wg.Wait()
 
-		_ = svc.Close(context.Background())
+		require.NoError(t, svc.Close(context.Background()))
 	})
 
 	for svc.Connections() < clients {

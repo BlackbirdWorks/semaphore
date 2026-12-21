@@ -62,7 +62,7 @@ func Test_flag_eval_Handler_CountsOnTheSeriesOfTheFlagSet(t *testing.T) {
 					http.MethodPost, "/v1/feature/"+flagKey+"/eval", strings.NewReader(string(body)))
 				req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
 				req.SetPathValue("flagKey", flagKey)
-				_ = flagEval.Handler(httptest.NewRecorder(), req)
+				require.NoError(t, flagEval.Handler(httptest.NewRecorder(), req))
 			}
 
 			assert.Equal(t, tt.wantOnSeries, served().Evaluations())

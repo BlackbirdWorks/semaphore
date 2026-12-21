@@ -6,6 +6,8 @@ import (
 	"context"
 	"os/exec"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
 )
 
 // The getting-started pages are followed literally, with a gopherstack emulator that each page starts itself.
@@ -26,7 +28,7 @@ func TestGettingStartedRunsAsWritten(t *testing.T) {
 			t.Parallel()
 
 			runPage(t, tt.page, tt.slot, func(ctx context.Context) {
-				_ = exec.CommandContext(ctx, "docker", "rm", "-f", tt.emulator).Run()
+				assert.NoError(t, exec.CommandContext(ctx, "docker", "rm", "-f", tt.emulator).Run())
 			})
 		})
 	}

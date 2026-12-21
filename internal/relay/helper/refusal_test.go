@@ -13,6 +13,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/helper"
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 // badThenGood is a query whose first apiKey does not parse and whose second does.
@@ -207,7 +208,8 @@ func FuzzQueryValue(f *testing.F) {
 	}
 
 	f.Fuzz(func(t *testing.T, query string) {
-		parsed, _ := url.ParseQuery(query)
+		parsed, err := url.ParseQuery(query)
+		testhelpers.LogError(t, err)
 
 		assert.Equal(t, parsed.Get("apiKey"), helper.QueryValue(query, "apiKey"), "query %q", query)
 	})

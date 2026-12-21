@@ -105,7 +105,7 @@ func dial(t *testing.T, base string) net.Conn {
 
 	conn, err := dialer.DialContext(t.Context(), "tcp", parsed.Host)
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = conn.Close() })
+	t.Cleanup(func() { require.NoError(t, conn.Close()) })
 
 	return conn
 }
@@ -150,7 +150,7 @@ func TestServer_WriteTimeout_slowReader(t *testing.T) {
 				resp, readErr := http.ReadResponse(bufio.NewReader(conn), nil)
 				require.NoError(t, readErr)
 
-				defer func() { _ = resp.Body.Close() }()
+				defer func() { require.NoError(t, resp.Body.Close()) }()
 
 				n, copyErr := io.Copy(io.Discard, resp.Body)
 				require.NoError(t, copyErr)
@@ -188,7 +188,7 @@ func TestServer_WriteTimeout_streams(t *testing.T) {
 		resp, err := testclient.New(t).Do(mustGet(t, base+streamV1Sse))
 		require.NoError(t, err)
 
-		defer func() { _ = resp.Body.Close() }()
+		defer func() { require.NoError(t, resp.Body.Close()) }()
 
 		require.Equal(t, http.StatusOK, resp.StatusCode)
 
@@ -207,8 +207,8 @@ func TestServer_WriteTimeout_streams(t *testing.T) {
 			"ws"+strings.TrimPrefix(base, "http")+streamV1Ws, nil)
 		require.NoError(t, err)
 
-		defer func() { _ = resp.Body.Close() }()
-		defer func() { _ = conn.Close() }()
+		defer func() { require.NoError(t, resp.Body.Close()) }()
+		defer func() { require.NoError(t, conn.Close()) }()
 
 		var ponged atomic.Bool
 
@@ -253,7 +253,7 @@ func TestServer_WriteTimeout_opsPort(t *testing.T) {
 	resp, err := testclient.New(t).Do(mustGet(t, conf.opsURL+"/debug/pprof/trace?seconds=1"))
 	require.NoError(t, err)
 
-	defer func() { _ = resp.Body.Close() }()
+	defer func() { require.NoError(t, resp.Body.Close()) }()
 
 	body, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)

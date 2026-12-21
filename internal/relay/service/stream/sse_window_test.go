@@ -172,7 +172,7 @@ func TestSSEServiceTellsTheClientOfTheNewestSwapWhateverTheMomentItLandsIn(t *te
 			synctest.Test(t, func(t *testing.T) {
 				svc := stream.NewSSEBroker()
 
-				t.Cleanup(func() { _ = svc.Close(context.Background()) })
+				t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 				client := bubbleClient(t, svc, resumeStream, swapDuringRead(t, svc, tt.during, tt.read), tt.lastID)
 
@@ -200,7 +200,7 @@ func TestSSEServiceDeliversTheEventOfTheStateTheClientConnectedAt(t *testing.T) 
 		limiter := stream.NewLimiter()
 		svc := stream.NewSSEBroker(stream.WithLimiter(limiter))
 
-		t.Cleanup(func() { _ = svc.Close(context.Background()) })
+		t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 		client := bubbleClient(t, svc, resumeStream, atSnapshot(etagB, 6), "")
 
@@ -240,7 +240,7 @@ func TestWebsocketDeliversTheDiffOfTheSwapOfTheBaseline(t *testing.T) {
 
 			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
-			t.Cleanup(func() { _ = svc.Close(context.Background()) })
+			t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 			client := dial(t)
 			svc.Register(client, "set")
@@ -289,7 +289,7 @@ func TestSSEServiceDoesNotReplayEventsToANewClient(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				svc := stream.NewSSEBroker()
 
-				t.Cleanup(func() { _ = svc.Close(context.Background()) })
+				t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 				for _, config := range tt.before {
 					require.NoError(t, svc.BroadcastConfigChange(resumeStream, config))
@@ -316,7 +316,7 @@ func TestSSEServiceSupersedesAWaitingEventWithTheNewestOne(t *testing.T) {
 		limiter := stream.NewLimiter()
 		svc := stream.NewSSEBroker(stream.WithLimiter(limiter))
 
-		t.Cleanup(func() { _ = svc.Close(context.Background()) })
+		t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 		client := bubbleClient(t, svc, resumeStream, atSnapshot(etagA, 0), etagA)
 		release := client.holdWrites()

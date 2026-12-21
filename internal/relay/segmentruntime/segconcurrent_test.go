@@ -27,6 +27,7 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 const (
@@ -452,7 +453,7 @@ func BenchmarkViewContains(b *testing.B) {
 					lookups[k] = segment.Lookup{Segment: fmt.Sprintf("s%d", k), ID: fmt.Sprintf("u%d-%d", iter, k)}
 				}
 
-				_ = view.Contains(context.Background(), lookups)
+				require.NoError(b, view.Contains(context.Background(), lookups))
 			}
 		})
 	}
@@ -528,7 +529,8 @@ func TestView_Fetch_SpanOfATimedOutLookup(t *testing.T) {
 
 				ctx, request := provider.Tracer("test").Start(t.Context(), "request")
 				lookups := []segment.Lookup{{Segment: "s0", ID: "x"}}
-				_ = view.Fetch(ctx, lookups)
+
+				testhelpers.LogError(t, view.Fetch(ctx, lookups))
 
 				request.End()
 

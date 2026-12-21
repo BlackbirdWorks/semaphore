@@ -75,7 +75,7 @@ func TestSSEService_FlagSetNamedLikeAnAnonymousStream(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				svc := stream.NewSSEBroker()
 
-				t.Cleanup(func() { _ = svc.Close(context.Background()) })
+				t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 				public := bubblePublicClient(t, svc, resumeStream, atSnapshot(etagA, 1), etagA)
 				keyed := bubbleClient(t, svc, prefixedSet, atSnapshot(etagA, 1), etagA)

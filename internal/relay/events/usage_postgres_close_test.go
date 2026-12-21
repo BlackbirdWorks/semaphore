@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 // closeBound bounds the wait for the pool to close a socket.
@@ -48,11 +49,12 @@ func startStallServer(t *testing.T) *stallServer {
 			// a client that is still in the middle of its handshake when the test ends (the driver of MongoDB waits for
 			// its connect timeout, a minute in the tests that pin the bound of the open) is cut off here, so that
 			// nothing of the client outlives the test
-			cutOff := context.AfterFunc(t.Context(), func() { _ = conn.Close() })
+			cutOff := context.AfterFunc(t.Context(), func() { testhelpers.LogError(t, conn.Close()) })
 
 			go func() {
 				// reads the start-up message, answers nothing, ends when the client closes or the test ends
-				_, _ = io.Copy(io.Discard, conn)
+				_, err2 := io.Copy(io.Discard, conn)
+				assert.NoError(t, err2)
 
 				cutOff()
 

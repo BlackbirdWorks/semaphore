@@ -459,7 +459,7 @@ func Test_Upload(t *testing.T) {
 				baseURL[len("http://"):],
 			)
 			require.NoError(t, err)
-			t.Cleanup(func() { _ = conn.Close() })
+			t.Cleanup(func() { require.NoError(t, conn.Close()) })
 
 			_, err = fmt.Fprintf(conn, "POST %s HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\n"+
 				"Content-Length: 100000\r\n\r\n{\"events\":[", tt.path)
@@ -921,7 +921,7 @@ func TestSettings_EvaluationMaxBodyBytes_ClosesTheConnection(t *testing.T) {
 
 			conn, err := (&net.Dialer{}).DialContext(t.Context(), "tcp", srv.Listener.Addr().String())
 			require.NoError(t, err)
-			t.Cleanup(func() { _ = conn.Close() })
+			t.Cleanup(func() { require.NoError(t, conn.Close()) })
 			require.NoError(t, conn.SetDeadline(time.Now().Add(10*time.Second)))
 
 			_, err = fmt.Fprintf(conn, "POST %s HTTP/1.1\r\nHost: relay\r\nContent-Type: application/json\r\n"+
@@ -931,7 +931,7 @@ func TestSettings_EvaluationMaxBodyBytes_ClosesTheConnection(t *testing.T) {
 			resp, err := http.ReadResponse(bufio.NewReader(conn), nil)
 			require.NoError(t, err)
 
-			defer func() { _ = resp.Body.Close() }()
+			defer func() { require.NoError(t, resp.Body.Close()) }()
 
 			assert.Equal(t, tt.wantStatus, resp.StatusCode)
 			assert.True(t, resp.Close, "the answer says Connection: close")

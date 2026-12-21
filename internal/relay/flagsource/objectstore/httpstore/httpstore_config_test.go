@@ -285,11 +285,38 @@ func TestHTTPStore_OtherSettingRules(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cfg := &httpstore.Config{BaseURL: "https://files.example.com/c", MaxRedirects: -1, Tracing: tracing.Providers{
-				TracerProvider: nil,
-				MeterProvider:  nil,
-				Propagator:     nil,
-			}, DialContext: nil, RoundTripper: nil, Headers: nil, Authorize: nil, Reject: nil, Now: nil, ListingBody: nil, Client: nil, Accept: "", Query: "", DirectoryMedia: "", RemainingHeaders: nil, KeySuffix: "", RateLimitPrefix: "", CABundlePEM: nil, ConnectTimeout: 0, HeaderTimeout: 0, RequestTimeout: 0, MaxRetryAfter: 0, MinTLSVersion: 0, AllowCleartext: false, RateLimitHeaders: false, KeyAsSegment: false}
+			cfg := &httpstore.Config{
+				BaseURL:      "https://files.example.com/c",
+				MaxRedirects: -1,
+				Tracing: tracing.Providers{
+					TracerProvider: nil,
+					MeterProvider:  nil,
+					Propagator:     nil,
+				},
+				DialContext:      nil,
+				RoundTripper:     nil,
+				Headers:          nil,
+				Authorize:        nil,
+				Reject:           nil,
+				Now:              nil,
+				ListingBody:      nil,
+				Client:           nil,
+				Accept:           "",
+				Query:            "",
+				DirectoryMedia:   "",
+				RemainingHeaders: nil,
+				KeySuffix:        "",
+				RateLimitPrefix:  "",
+				CABundlePEM:      nil,
+				ConnectTimeout:   0,
+				HeaderTimeout:    0,
+				RequestTimeout:   0,
+				MaxRetryAfter:    0,
+				MinTLSVersion:    0,
+				AllowCleartext:   false,
+				RateLimitHeaders: false,
+				KeyAsSegment:     false,
+			}
 			tt.mod(cfg)
 
 			store, err := httpstore.New(cfg)
@@ -333,7 +360,7 @@ func rawServer(t *testing.T, reply string) string {
 
 	lis, err := (&net.ListenConfig{}).Listen(t.Context(), "tcp", "127.0.0.1:0")
 	require.NoError(t, err)
-	t.Cleanup(func() { _ = lis.Close() })
+	t.Cleanup(func() { require.NoError(t, lis.Close()) })
 
 	go func() {
 		for {
@@ -343,11 +370,14 @@ func rawServer(t *testing.T, reply string) string {
 			}
 
 			go func() {
-				defer func() { _ = conn.Close() }()
+				defer func() { assert.NoError(t, conn.Close()) }()
 
 				buf := make([]byte, 4096)
-				_, _ = conn.Read(buf)
-				_, _ = conn.Write([]byte(reply))
+				_, err2 := conn.Read(buf)
+				assert.NoError(t, err2)
+
+				_, err2 = conn.Write([]byte(reply))
+				assert.NoError(t, err2)
 			}()
 		}
 	}()
@@ -427,7 +457,8 @@ func TestHTTPStore_ConcurrentUse(t *testing.T) {
 			return
 		}
 
-		_, _ = w.Write([]byte(r.URL.Path))
+		_, err := w.Write([]byte(r.URL.Path))
+		assert.NoError(t, err)
 	}))
 	store := storeOn(t, srv.URL, nil)
 

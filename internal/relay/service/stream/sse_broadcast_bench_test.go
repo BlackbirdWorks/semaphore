@@ -74,7 +74,7 @@ func BenchmarkSSEBroadcast(b *testing.B) {
 		cancel()
 		wg.Wait()
 
-		_ = svc.Close(context.Background())
+		require.NoError(b, svc.Close(context.Background()))
 	})
 
 	require.True(b, spinUntil(&writes, clients), "the clients connected")
@@ -101,7 +101,7 @@ func BenchmarkSSEBroadcast(b *testing.B) {
 func BenchmarkSSEBroadcastNoClients(b *testing.B) {
 	svc := stream.NewSSEBroker()
 
-	b.Cleanup(func() { _ = svc.Close(context.Background()) })
+	b.Cleanup(func() { require.NoError(b, svc.Close(context.Background())) })
 
 	b.ReportAllocs()
 

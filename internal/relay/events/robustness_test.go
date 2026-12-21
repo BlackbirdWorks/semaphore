@@ -179,7 +179,10 @@ func TestRuntimeReloadIsAtomicAcrossBothSides(t *testing.T) {
 	runtime := newRuntime(t, &events.RuntimeConfig{Builder: events.Builder{Secrets: opts}})
 
 	require.NoError(t, runtime.Start(context.Background(), nil))
-	t.Cleanup(func() { _, _ = runtime.Shutdown(canceled()) })
+	t.Cleanup(func() {
+		_, err := runtime.Shutdown(canceled())
+		require.NoError(t, err)
+	})
 
 	// only the notifier side is closed
 	require.NoError(t, runtime.Notifications.Shutdown(bounded(t)))
@@ -328,8 +331,8 @@ func TestRuntimeShutdownClosesHealthyExportersWhileANotifierIsStuck(t *testing.T
 	finished := make(chan events.ShutdownReport, 1)
 
 	go func() {
-		report, err := runtime.Shutdown(ctx)
-		assert.NoError(t, err)
+		report, err2 := runtime.Shutdown(ctx)
+		assert.NoError(t, err2)
 		finished <- report
 	}()
 

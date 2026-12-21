@@ -17,6 +17,7 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/service"
 	"github.com/blackbirdworks/semaphore/internal/relay/testhelpers/relaymock"
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
+	"github.com/blackbirdworks/semaphore/testhelpers"
 )
 
 // An evaluation of a flag that the flag set holds counts it as used, once; a flag that is not one and a request that
@@ -78,7 +79,7 @@ func Test_flag_eval_Handler_CountsUsage(t *testing.T) {
 				http.MethodPost, "/v1/feature/"+tt.flagKey+"/eval", strings.NewReader(string(body)))
 			req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
 			req.SetPathValue("flagKey", tt.flagKey)
-			_ = semaphore.NewFlagEval(sets, metrics).Handler(httptest.NewRecorder(), req)
+			testhelpers.LogError(t, semaphore.NewFlagEval(sets, metrics).Handler(httptest.NewRecorder(), req))
 
 			assert.Equal(t, tt.wantUsage, usageOf(served()))
 		})
@@ -129,7 +130,7 @@ func Test_all_flag_Handler_CountsUsage(t *testing.T) {
 
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/allflags", strings.NewReader(body))
 			req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
-			_ = semaphore.NewAllFlags(sets, metrics).Handler(httptest.NewRecorder(), req)
+			testhelpers.LogError(t, semaphore.NewAllFlags(sets, metrics).Handler(httptest.NewRecorder(), req))
 
 			assert.Equal(t, tt.wantUsage, usageOf(served()))
 		})

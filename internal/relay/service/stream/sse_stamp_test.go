@@ -78,7 +78,7 @@ func TestSSEService_ScheduleEventHasItsOwnID(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				svc := stream.NewSSEBroker()
 
-				t.Cleanup(func() { _ = svc.Close(context.Background()) })
+				t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 				client := bubbleClient(t, svc, resumeStream, tt.state, tt.lastID)
 				assert.ElementsMatch(t, tt.catchUp, client.ids())

@@ -518,7 +518,8 @@ func TestZoneHelper(t *testing.T) {
 	t.Parallel()
 
 	_, offset := time.Unix(noonUnix, 0).Zone()
-	_, _ = fmt.Fprintf(os.Stdout, "%szone=%d\n", rowPrefix, offset)
+	_, err := fmt.Fprintf(os.Stdout, "%szone=%d\n", rowPrefix, offset)
+	require.NoError(t, err)
 
 	cases := corpusCases(t)
 
@@ -526,7 +527,8 @@ func TestZoneHelper(t *testing.T) {
 		index := slices.IndexFunc(cases, func(c corpusCase) bool { return c.name == name })
 		require.GreaterOrEqual(t, index, 0)
 
-		_, _ = fmt.Fprintf(os.Stdout, "%s%s=%s\n", rowPrefix, name, strings.Join(datesOf(t, &cases[index]), " "))
+		_, err = fmt.Fprintf(os.Stdout, "%s%s=%s\n", rowPrefix, name, strings.Join(datesOf(t, &cases[index]), " "))
+		require.NoError(t, err)
 	}
 }
 

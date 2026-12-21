@@ -79,7 +79,8 @@ func TestServer_IdleTimeout(t *testing.T) {
 				resp, err := client.Do(req)
 				require.NoError(t, err)
 
-				_, _ = io.Copy(io.Discard, resp.Body)
+				_, err = io.Copy(io.Discard, resp.Body)
+				assert.NoError(t, err)
 				require.NoError(t, resp.Body.Close())
 			}
 
@@ -127,7 +128,7 @@ func TestServer_ReadHeaderTimeout(t *testing.T) {
 
 			conn, err := dialer.DialContext(t.Context(), "tcp", parsed.Host)
 			require.NoError(t, err)
-			t.Cleanup(func() { _ = conn.Close() })
+			t.Cleanup(func() { require.NoError(t, conn.Close()) })
 
 			// the headers are never finished: the server answers 408 and closes, or just closes
 			_, err = fmt.Fprintf(conn, "GET %s HTTP/1.1\r\nHost: %s\r\nX-Slow: ", healthPath, parsed.Host)

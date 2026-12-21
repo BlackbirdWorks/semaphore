@@ -563,7 +563,7 @@ func settle(t *testing.T, baseline int, clients ...idler) {
 	if !ok {
 		var dump bytes.Buffer
 
-		_ = pprof.Lookup("goroutine").WriteTo(&dump, 1)
+		require.NoError(t, pprof.Lookup("goroutine").WriteTo(&dump, 1))
 
 		t.Logf("goroutines now %d, before the run %d:\n%s", runtime.NumGoroutine(), baseline, dump.String())
 	}

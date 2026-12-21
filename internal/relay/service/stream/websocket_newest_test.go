@@ -82,7 +82,7 @@ func TestWebsocketNeverWritesAMessageOlderThanTheStateOfTheClient(t *testing.T) 
 			limiter := stream.NewLimiter()
 			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true), stream.WithLimiter(limiter))
 
-			t.Cleanup(func() { _ = svc.Close(context.Background()) })
+			t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 			client := dial(t)
 			svc.Register(client, "set")
@@ -111,7 +111,7 @@ func TestWebsocketBaselineAfterTheMessagesWereQueued(t *testing.T) {
 
 	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
-	t.Cleanup(func() { _ = svc.Close(context.Background()) })
+	t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 	client := newHeldConn()
 	svc.Register(client, "set")
@@ -143,7 +143,7 @@ func TestWebsocketNoOrderKnownMessageQueuedBeforeTheBaselineIsDropped(t *testing
 
 	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
-	t.Cleanup(func() { _ = svc.Close(context.Background()) })
+	t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 	client := dial(t)
 	svc.RegisterAnonymous(client, "set")
@@ -167,7 +167,7 @@ func TestWebsocketStalledFlagSetDoesNotDelayTheNewestOfAnother(t *testing.T) {
 
 	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
-	t.Cleanup(func() { _ = svc.Close(context.Background()) })
+	t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 	stalled := newHeldConn()
 	svc.Register(stalled, "one")
@@ -195,7 +195,7 @@ func TestWebsocketKeyedConnectionBaseline(t *testing.T) {
 
 	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
-	t.Cleanup(func() { _ = svc.Close(context.Background()) })
+	t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 	client := dial(t)
 	svc.RegisterKeyed(client, "set", "key")

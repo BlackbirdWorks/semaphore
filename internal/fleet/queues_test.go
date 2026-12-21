@@ -15,6 +15,7 @@ import (
 	"cloud.google.com/go/pubsub/v2/apiv1/pubsubpb"
 	"cloud.google.com/go/pubsub/v2/pstest"
 	"github.com/IBM/sarama"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"google.golang.org/api/option"
 	"google.golang.org/grpc"
@@ -248,7 +249,7 @@ func pubsubSink(t *testing.T) *eventSink {
 
 			return out
 		},
-		release: func() { _ = srv.Close() },
+		release: func() { assert.NoError(t, srv.Close()) },
 	}
 }
 

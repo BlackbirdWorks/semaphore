@@ -916,7 +916,7 @@ func TestFactory_RetireRacesBuild(t *testing.T) {
 				fac.Remove("a")
 			}
 
-			require.NoError(t, fac.Set("a", other(func(s *connection.S3Spec) {
+			assert.NoError(t, fac.Set("a", other(func(s *connection.S3Spec) {
 				s.Bucket = []string{"one", "two"}[round%2]
 			})))
 		}

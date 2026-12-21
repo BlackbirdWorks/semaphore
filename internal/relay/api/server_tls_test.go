@@ -137,7 +137,7 @@ func TestServerTLS(t *testing.T) {
 			require.NoError(t, err)
 
 			wsSvc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
-			defer func() { _ = wsSvc.Close(context.Background()) }()
+			defer func() { require.NoError(t, wsSvc.Close(context.Background())) }()
 
 			conf := &testConf{
 				settings: settings,
@@ -180,7 +180,7 @@ func TestServerTLS(t *testing.T) {
 
 			require.NoError(t, err)
 
-			defer func() { _ = resp.Body.Close() }()
+			defer func() { require.NoError(t, resp.Body.Close()) }()
 
 			assert.Equal(t, http.StatusOK, resp.StatusCode)
 			assert.Equal(t, tt.wantProtoMajor, resp.ProtoMajor)
@@ -310,7 +310,7 @@ func reportedFingerprint(t *testing.T, opsURL string) string {
 	resp, err := testclient.New(t).Do(req)
 	require.NoError(t, err)
 
-	defer func() { _ = resp.Body.Close() }()
+	defer func() { require.NoError(t, resp.Body.Close()) }()
 
 	var body model.InfoResponse
 	require.NoError(t, json.UnmarshalRead(resp.Body, &body, jsonkit.Lenient()))
@@ -390,7 +390,7 @@ func TestServerTLS_reloadReport(t *testing.T) {
 				conn, dialErr := dialer.DialContext(t.Context(), "tcp", address)
 				require.NoError(t, dialErr)
 
-				defer func() { _ = conn.Close() }()
+				defer func() { assert.NoError(t, conn.Close()) }()
 
 				tlsConn, ok := conn.(*tls.Conn)
 				require.True(t, ok)
@@ -435,7 +435,14 @@ func resolvedFromEnv(t *testing.T, value string) secret.Secret {
 	var ref bootstrap.Secret
 	require.NoError(t, yaml.Unmarshal([]byte("{fromEnv: K}"), &ref))
 
-	resolved, err := ref.Resolve(bootstrap.LoadOptions{LookupEnv: func(string) (string, bool) { return value, true }, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false})
+	resolved, err := ref.Resolve(
+		bootstrap.LoadOptions{
+			LookupEnv:          func(string) (string, bool) { return value, true },
+			ReadFile:           nil,
+			AllowInlineSecrets: false,
+			SkipRelayChecks:    false,
+		},
+	)
 	require.NoError(t, err)
 
 	return resolved
@@ -575,14 +582,14 @@ func TestServerTLS_sources(t *testing.T) {
 			resp, err := get(pinned, true)
 			require.NoError(t, err)
 
-			defer func() { _ = resp.Body.Close() }()
+			defer func() { require.NoError(t, resp.Body.Close()) }()
 
 			assert.Equal(t, 2, resp.ProtoMajor)
 
 			resp1, err := get(pinned, false)
 			require.NoError(t, err)
 
-			defer func() { _ = resp1.Body.Close() }()
+			defer func() { require.NoError(t, resp1.Body.Close()) }()
 
 			assert.Equal(t, 1, resp1.ProtoMajor)
 
@@ -595,7 +602,7 @@ func TestServerTLS_sources(t *testing.T) {
 			infoResp, err := testclient.New(t).Do(infoReq)
 			require.NoError(t, err)
 
-			defer func() { _ = infoResp.Body.Close() }()
+			defer func() { require.NoError(t, infoResp.Body.Close()) }()
 
 			var body model.InfoResponse
 			require.NoError(t, json.UnmarshalRead(infoResp.Body, &body, jsonkit.Lenient()))
@@ -677,7 +684,7 @@ func TestServerEnableH2C(t *testing.T) {
 			require.NoError(t, err)
 
 			wsSvc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
-			defer func() { _ = wsSvc.Close(context.Background()) }()
+			defer func() { require.NoError(t, wsSvc.Close(context.Background())) }()
 
 			flagsetMgr := newDefaultFlags(t, []notifier.Notifier{metric.NewPrometheusNotifier(metrics)})
 			conf.flags = flagsetMgr
@@ -724,7 +731,7 @@ func TestServerEnableH2C(t *testing.T) {
 
 			require.NoError(t, err)
 
-			defer func() { _ = resp.Body.Close() }()
+			defer func() { require.NoError(t, resp.Body.Close()) }()
 
 			assert.Equal(t, http.StatusOK, resp.StatusCode)
 			assert.Equal(t, tt.wantProtoMaj, resp.ProtoMajor)
@@ -853,7 +860,7 @@ func sendWithKey(t *testing.T, method, target, body, key string, keyInQuery bool
 	resp, requestWithContextErr := testclient.New(t).Do(req)
 	require.NoError(t, requestWithContextErr)
 
-	defer func() { _ = resp.Body.Close() }()
+	defer func() { require.NoError(t, resp.Body.Close()) }()
 
 	raw, requestWithContextErr := io.ReadAll(resp.Body)
 	require.NoError(t, requestWithContextErr)
@@ -879,11 +886,11 @@ func TestFlagsetMode_EvaluationKeysOutsideFlagsets(t *testing.T) {
 
 	wsService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
-	t.Cleanup(func() { _ = wsService.Close(context.Background()) })
+	t.Cleanup(func() { require.NoError(t, wsService.Close(context.Background())) })
 
 	sseService := stream.NewSSEBroker()
 
-	t.Cleanup(func() { _ = sseService.Close(context.Background()) })
+	t.Cleanup(func() { require.NoError(t, sseService.Close(context.Background())) })
 	proxyConf.flags = relaymock.NewNamed(t, relaymock.Named{
 		Name: "tenant", APIKeys: []string{flagSetKey}, Config: relaymock.FileConfig(fixtures.FlagConfigYAMLParentPath),
 	}).WithAdminKeys(adminKey)

@@ -155,7 +155,7 @@ func openResume(
 	resp, err := testclient.New(t).Do(req)
 	require.NoError(t, err)
 	require.Equal(t, http.StatusOK, resp.StatusCode)
-	t.Cleanup(func() { _ = resp.Body.Close() })
+	t.Cleanup(func() { require.NoError(t, resp.Body.Close()) })
 
 	events := make(chan wireEvent, 16)
 
@@ -313,7 +313,7 @@ func TestSSEService_Resume(t *testing.T) {
 				stream.WithLimiter(limiter), stream.WithLogger(slog.New(slog.NewTextHandler(&logs, nil))),
 			)
 
-			t.Cleanup(func() { _ = svc.Close(context.Background()) })
+			t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 			state := func() (stream.ConfigIdentity, error) {
 				if tt.seam.during != nil {
@@ -370,7 +370,7 @@ func TestSSEService_ResumeStateErrorLogIsPaced(t *testing.T) {
 		stream.WithLogger(slog.New(slog.NewTextHandler(&logs, nil))),
 	)
 
-	t.Cleanup(func() { _ = svc.Close(context.Background()) })
+	t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 	failing := func() (stream.ConfigIdentity, error) { return stream.ConfigIdentity{}, errSecretLookup }
 
@@ -442,7 +442,7 @@ func TestSSEService_EventIDs(t *testing.T) {
 
 			svc := stream.NewSSEBroker(stream.WithSSEHeartbeatInterval(time.Millisecond))
 
-			t.Cleanup(func() { _ = svc.Close(context.Background()) })
+			t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 			events := openResume(t, svc, nil, "")
 			awaitConnected(t, events)
@@ -530,7 +530,7 @@ func TestSSEService_ResumeConfigurationThatGoesBack(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				svc := stream.NewSSEBroker()
 
-				t.Cleanup(func() { _ = svc.Close(context.Background()) })
+				t.Cleanup(func() { require.NoError(t, svc.Close(context.Background())) })
 
 				for _, id := range tt.before {
 					require.NoError(t, svc.BroadcastConfigChange(resumeStream, stream.ConfigIdentity{ETag: id}))
@@ -562,7 +562,7 @@ func serveOnce(t *testing.T, current string, header http.Header, query string) *
 	t.Helper()
 
 	svc := stream.NewSSEBroker()
-	defer func() { _ = svc.Close(context.Background()) }()
+	defer func() { require.NoError(t, svc.Close(context.Background())) }()
 
 	ctx, cancel := context.WithCancel(t.Context())
 	defer cancel()

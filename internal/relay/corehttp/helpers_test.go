@@ -572,7 +572,7 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 
 	if opts.down {
 		require.NoError(tb, os.Chmod(dir, 0o000))
-		tb.Cleanup(func() { _ = os.Chmod(dir, 0o750) })
+		tb.Cleanup(func() { require.NoError(tb, os.Chmod(dir, 0o750)) })
 	}
 
 	if !opts.cold && !opts.raw {
@@ -817,7 +817,11 @@ func (rig *v2) awaitRejected(tb testing.TB, gen uint64) {
 func (rig *v2) setAdmin(tb testing.TB, keys string) {
 	tb.Helper()
 
-	cfg, err := bootstrap.Parse([]byte(rig.base+"auth:\n  adminKeys: ["+keys+"]\n"), nil, bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false})
+	cfg, err := bootstrap.Parse(
+		[]byte(rig.base+"auth:\n  adminKeys: ["+keys+"]\n"),
+		nil,
+		bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false},
+	)
 	require.NoError(tb, err)
 	require.NoError(tb, rig.core.Reload(cfg))
 

@@ -510,8 +510,9 @@ func Test_collect_tracking_and_evaluation_events(t *testing.T) {
 			require.NoError(t, err)
 
 			defer func() {
-				_ = os.Remove(evalExporter.Name())
-				_ = os.Remove(trackingExporter.Name())
+				require.NoError(t, os.Remove(evalExporter.Name()))
+
+				require.NoError(t, os.Remove(trackingExporter.Name()))
 			}()
 
 			cfg := relaymock.FileConfig(configFlagsLocation)
