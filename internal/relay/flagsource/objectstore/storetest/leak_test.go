@@ -203,6 +203,7 @@ func newBodyStore(t *testing.T, leak bool) *bodyStore {
 		store.mu.Unlock()
 
 		if !leak {
+			//nolint:errcheck // best-effort write in test handler or fake
 			_, _ = w.Write(body)
 
 			return
@@ -210,7 +211,9 @@ func newBodyStore(t *testing.T, leak bool) *bodyStore {
 
 		w.Header().Set("Content-Length", "100")
 		w.WriteHeader(http.StatusOK)
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = w.Write(bytes.Repeat([]byte("a"), 50))
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = http.NewResponseController(w).Flush()
 
 		<-store.finish
@@ -250,6 +253,7 @@ func (s *bodyStore) Get(ctx context.Context, req objectstore.GetRequest) (object
 		return objectstore.Object{}, objectstore.ErrNotFound
 	}
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = resp.Body.Close() }()
 
 	data, err := io.ReadAll(resp.Body)

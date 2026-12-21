@@ -2,7 +2,7 @@ package manifest_test
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"net/http"
 	"os"
@@ -59,7 +59,7 @@ func TestManifestCtrl_GetManifest_DefaultMode(t *testing.T) {
 		out.Capabilities,
 		"capabilities header missing or wrong",
 	)
-	body, err := jsonv2.Marshal(out.Body, jsonkit.Wire())
+	body, err := json.Marshal(out.Body, jsonkit.Wire())
 	require.NoError(t, err)
 	assertManifestEqual(t, manifestSuccessResponse, body)
 }
@@ -162,7 +162,7 @@ func TestManifestCtrl_GetManifest_FlagsetMode(t *testing.T) {
 			)
 
 			if tt.want.bodyFile != "" {
-				body, marshalErr := jsonv2.Marshal(out.Body, jsonkit.Wire())
+				body, marshalErr := json.Marshal(out.Body, jsonkit.Wire())
 				require.NoError(t, marshalErr)
 				assertManifestEqual(t, tt.want.bodyFile, body)
 			}
@@ -241,10 +241,10 @@ func assertManifestEqual(t *testing.T, expectedFile string, actualBody []byte) {
 	assert.NoError(t, err, "Impossible to read expected body file %s", expectedFile)
 
 	var expected model.ManifestSuccessResponse
-	assert.NoError(t, jsonv2.Unmarshal(expectedRaw, &expected, jsonkit.Lenient()), "invalid expected manifest JSON")
+	assert.NoError(t, json.Unmarshal(expectedRaw, &expected, jsonkit.Lenient()), "invalid expected manifest JSON")
 
 	var actual model.ManifestSuccessResponse
-	assert.NoError(t, jsonv2.Unmarshal(actualBody, &actual, jsonkit.Lenient()), "invalid actual manifest JSON")
+	assert.NoError(t, json.Unmarshal(actualBody, &actual, jsonkit.Lenient()), "invalid actual manifest JSON")
 
 	assert.ElementsMatch(t, expected.Flags, actual.Flags, "manifest flags mismatch")
 }

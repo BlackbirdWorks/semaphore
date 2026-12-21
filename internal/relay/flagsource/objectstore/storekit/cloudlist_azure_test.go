@@ -27,6 +27,7 @@ const plantedAccountKey = "PLANTED-ACCOUNT-KEY-0123456789"
 
 func azList(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/xml")
+	//nolint:errcheck // best-effort write in test handler or fake
 	_, _ = w.Write([]byte(azListOK))
 }
 
@@ -147,6 +148,7 @@ func TestCloudStore_AzureFailureNeverShowsACredential(t *testing.T) {
 		w.Header().Set("Content-Type", "text/plain")
 		w.WriteHeader(http.StatusForbidden)
 
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = fmt.Fprintf(w, "%s %v", r.URL.String(), r.Header)
 	}), encoded)
 

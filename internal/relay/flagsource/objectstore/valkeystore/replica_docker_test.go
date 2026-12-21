@@ -41,10 +41,12 @@ func startForwarder(tb testing.TB, target string) *forwarder {
 	go fwd.accept()
 
 	tb.Cleanup(func() {
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = listener.Close()
 
 		fwd.mu.Lock()
 		for _, conn := range fwd.conns {
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = conn.Close()
 		}
 		fwd.mu.Unlock()
@@ -89,6 +91,7 @@ func (f *forwarder) serve(client net.Conn) {
 		size, err := client.Read(buf)
 		if err != nil {
 			if upstream != nil {
+				//nolint:errcheck // best-effort cleanup in test teardown
 				_ = upstream.Close()
 			}
 
@@ -101,11 +104,13 @@ func (f *forwarder) serve(client net.Conn) {
 
 		if upstream == nil || want != target {
 			if upstream != nil {
+				//nolint:errcheck // best-effort cleanup in test teardown
 				_ = upstream.Close()
 			}
 
 			upstream, err = (&net.Dialer{}).DialContext(context.Background(), "tcp", want)
 			if err != nil {
+				//nolint:errcheck // best-effort cleanup in test teardown
 				_ = client.Close()
 
 				return
@@ -118,6 +123,7 @@ func (f *forwarder) serve(client net.Conn) {
 			go func(from net.Conn) {
 				defer f.wg.Done()
 
+				//nolint:errcheck // best-effort proxy copy in test helper
 				_, _ = io.Copy(client, from)
 			}(upstream)
 		}

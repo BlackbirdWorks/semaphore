@@ -2,7 +2,7 @@ package ofrep_test
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"net/http"
 	"net/http/httptest"
@@ -140,15 +140,17 @@ func TestEvaluationMetadataHoldsOnlyWhatTheDocumentAllows(t *testing.T) {
 		require.Equal(t, http.StatusOK, rec.Code)
 
 		var body map[string]any
-		require.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &body, jsonkit.Lenient()))
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body, jsonkit.Lenient()))
 
 		if single {
 			return body
 		}
 
+		//nolint:errcheck // optional type assertion in test fake or helper
 		flags, _ := body["flags"].([]any)
 		require.Len(t, flags, 1)
 
+		//nolint:errcheck // optional type assertion in test fake or helper
 		item, _ := flags[0].(map[string]any)
 
 		return item
@@ -158,6 +160,7 @@ func TestEvaluationMetadataHoldsOnlyWhatTheDocumentAllows(t *testing.T) {
 	for range 2 {
 		for _, single := range []bool{true, false} {
 			item := send("/ofrep/v1/evaluate/flags/f", single)
+			//nolint:errcheck // optional type assertion in test fake or helper
 			got, _ := item["metadata"].(map[string]any)
 			assert.Subset(t, got, want, "single: %t", single)
 
@@ -506,7 +509,7 @@ func Test_OFREPReasonMapping_AllEngineReasons(t *testing.T) {
 
 			if tt.wantSingleStatus == http.StatusOK {
 				var rawSingle map[string]any
-				require.NoError(t, jsonv2.Unmarshal(singleRec.Body.Bytes(), &rawSingle, jsonkit.Lenient()))
+				require.NoError(t, json.Unmarshal(singleRec.Body.Bytes(), &rawSingle, jsonkit.Lenient()))
 				assert.Equal(t, tt.wantSingleReason, rawSingle["reason"])
 
 				if tt.wantOmitValue {
@@ -516,7 +519,7 @@ func Test_OFREPReasonMapping_AllEngineReasons(t *testing.T) {
 				}
 			} else {
 				var errResp model.OFREPEvaluateResponseError
-				require.NoError(t, jsonv2.Unmarshal(singleRec.Body.Bytes(), &errResp, jsonkit.Lenient()))
+				require.NoError(t, json.Unmarshal(singleRec.Body.Bytes(), &errResp, jsonkit.Lenient()))
 				assert.Equal(t, tt.errorCode, errResp.ErrorCode)
 			}
 
@@ -535,7 +538,7 @@ func Test_OFREPReasonMapping_AllEngineReasons(t *testing.T) {
 			var bulkRaw struct {
 				Flags []map[string]any `json:"flags"`
 			}
-			require.NoError(t, jsonv2.Unmarshal(bulkRec.Body.Bytes(), &bulkRaw, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal(bulkRec.Body.Bytes(), &bulkRaw, jsonkit.Lenient()))
 			require.Len(t, bulkRaw.Flags, 1)
 			assert.Equal(t, tt.wantBulkReason, bulkRaw.Flags[0]["reason"])
 
@@ -618,7 +621,7 @@ func TestSegmentStatusInTheResponses(t *testing.T) {
 			require.Equal(t, http.StatusOK, single.Code, single.Body.String())
 
 			var one evaluateResponse
-			require.NoError(t, jsonv2.Unmarshal(single.Body.Bytes(), &one, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal(single.Body.Bytes(), &one, jsonkit.Lenient()))
 			assertBulk(t, wantFor(tt.flag, tt.wantBeta), tt.flag, one.Metadata)
 
 			bulk := httptest.NewRecorder()
@@ -628,7 +631,7 @@ func TestSegmentStatusInTheResponses(t *testing.T) {
 			require.NoError(t, ctrl.BulkEvaluate(bulk, bulkReq))
 
 			var all model.OFREPBulkEvaluateSuccessResponse
-			require.NoError(t, jsonv2.Unmarshal(bulk.Body.Bytes(), &all, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal(bulk.Body.Bytes(), &all, jsonkit.Lenient()))
 
 			seen := map[string]bool{}
 

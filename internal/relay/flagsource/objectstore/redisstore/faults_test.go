@@ -195,6 +195,7 @@ func TestRedisStore_Failures_Ended(t *testing.T) {
 		stub := dialtest.StartStub(t, nil, nil)
 		store := storeOn(t, stub.Address(), nil, nil)
 
+		//idioms:allow wallclock: matches Go runtime clock used by ctx.Deadline
 		ctx, cancel := context.WithDeadline(t.Context(), time.Now().Add(-time.Second))
 		defer cancel()
 

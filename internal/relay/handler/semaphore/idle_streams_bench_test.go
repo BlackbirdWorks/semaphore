@@ -32,7 +32,9 @@ type memorySample struct {
 }
 
 func sampleMemory() memorySample {
+	//nolint:revive // forced double GC before reading live heap MemStats in benchmark
 	runtime.GC()
+	//nolint:revive // second GC pass clears weak pointers and finalizers before MemStats
 	runtime.GC()
 
 	var ms runtime.MemStats
@@ -89,6 +91,7 @@ func idleWebsocketRun(b *testing.B) (int, func()) {
 	return broker.Connections(), func() {
 		closeClients()
 		server.Close()
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = broker.Close(context.Background())
 	}
 }
@@ -109,6 +112,7 @@ func idleSSERun(b *testing.B) (int, func()) {
 	return broker.Connections(), func() {
 		closeClients()
 		server.Close()
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = broker.Close(context.Background())
 	}
 }
@@ -129,6 +133,7 @@ func openIdleWebsockets(b *testing.B, serverURL string) func() {
 
 	return func() {
 		for _, conn := range conns {
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = conn.Close()
 		}
 	}
@@ -154,6 +159,7 @@ func openIdleSSE(b *testing.B, serverURL string) func() {
 
 	return func() {
 		for _, conn := range conns {
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = conn.Close()
 		}
 	}

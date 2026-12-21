@@ -520,13 +520,16 @@ func TestSource_Run_StatesOfAFlagSetFileComeInOrder(t *testing.T) {
 
 	var states []string
 
+	deadline := time.NewTimer(lanesBound)
+	defer deadline.Stop()
+
 	for len(states) < 2 {
 		select {
 		case event := <-rig.out:
 			if event.Kind == flagsource.KindSet && event.Set == set {
 				states = append(states, string(event.Files[0].Bytes))
 			}
-		case <-time.After(lanesBound):
+		case <-deadline.C:
 			require.FailNow(t, "the states did not arrive", "%d of 2", len(states))
 		}
 	}

@@ -6,7 +6,7 @@ import (
 	"crypto/rsa"
 	"crypto/x509"
 	"encoding/base64"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"encoding/pem"
 	"fmt"
 	"net/http"
@@ -32,6 +32,7 @@ const gcsListOK = `{"items":[{"name":"sets/a.yaml","generation":"3","size":"2","
 
 func gcsList(w http.ResponseWriter, _ *http.Request) {
 	w.Header().Set("Content-Type", "application/json")
+	//nolint:errcheck // best-effort write in test handler or fake
 	_, _ = w.Write([]byte(gcsListOK))
 }
 
@@ -49,6 +50,7 @@ func gcsListerOn(t *testing.T, handler http.Handler, keyFile string) *gcsstore.S
 
 	store, err := gcsstore.New(t.Context(), cfg)
 	require.NoError(t, err)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = store.Close(context.Background()) })
 
 	return store
@@ -111,7 +113,7 @@ func plantedServiceAccount(t *testing.T, tokenURL string) (string, string) {
 	der, err := x509.MarshalPKCS8PrivateKey(key)
 	require.NoError(t, err)
 
-	doc, err := jsonv2.Marshal(map[string]string{
+	doc, err := json.Marshal(map[string]string{
 		"type": "service_account", "project_id": "p", "private_key_id": "k", "client_email": "sa@p.example",
 		"private_key": string(pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der})), "token_uri": tokenURL,
 	}, jsonkit.Wire())
@@ -126,6 +128,7 @@ func TestCloudStore_ListFailureNeverShowsACredential(t *testing.T) {
 	t.Parallel()
 
 	token := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = fmt.Fprintf(w, `{"access_token":%q,"token_type":"Bearer","expires_in":3600}`, plantedToken())
 	}))
 	t.Cleanup(token.Close)
@@ -140,6 +143,7 @@ func TestCloudStore_ListFailureNeverShowsACredential(t *testing.T) {
 		w.Header().Set("Content-Type", "text/plain")
 		w.WriteHeader(http.StatusForbidden)
 
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = fmt.Fprintf(w, "%s %v", r.URL.String(), r.Header)
 	}), keyFile)
 

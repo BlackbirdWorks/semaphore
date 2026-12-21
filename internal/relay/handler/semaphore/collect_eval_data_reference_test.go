@@ -4,7 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -164,6 +164,7 @@ func namesEventField(name string) bool {
 }
 
 func readPlainObject(dec *jsontext.Decoder, event bool) (any, error) {
+	//nolint:errcheck // best-effort read/decode in test handler or fake
 	_, _ = dec.ReadToken()
 
 	object := map[string]any{}
@@ -195,12 +196,14 @@ func readPlainObject(dec *jsontext.Decoder, event bool) (any, error) {
 		object[key] = member
 	}
 
+	//nolint:errcheck // best-effort read/decode in test handler or fake
 	_, _ = dec.ReadToken()
 
 	return object, nil
 }
 
 func readPlainList(dec *jsontext.Decoder) (any, error) {
+	//nolint:errcheck // best-effort read/decode in test handler or fake
 	_, _ = dec.ReadToken()
 
 	list := []any{}
@@ -214,6 +217,7 @@ func readPlainList(dec *jsontext.Decoder) (any, error) {
 		list = append(list, elem)
 	}
 
+	//nolint:errcheck // best-effort read/decode in test handler or fake
 	_, _ = dec.ReadToken()
 
 	return list, nil
@@ -272,6 +276,7 @@ func referenceCreationDate(input int64) int64 {
 	if input > maxSeconds {
 		var converted int64
 
+		//nolint:errcheck // test helper parses controlled fixture input
 		_, _ = fmt.Sscan(strconv.FormatInt(input, 10)[:10], &converted)
 
 		return converted
@@ -295,7 +300,7 @@ func referenceFeature(
 	present := maps.Clone(event)
 	maps.DeleteFunc(present, func(_ string, value any) bool { return value == nil })
 
-	marshalled, err := jsonv2.Marshal(present, jsonkit.Wire())
+	marshalled, err := json.Marshal(present, jsonkit.Wire())
 	if err != nil {
 		return nil, 0, fmt.Errorf("marshal feature event: %w", err)
 	}
@@ -306,7 +311,7 @@ func referenceFeature(
 		CreationDate float64 `json:"creationDate"`
 	}
 
-	err = jsonv2.Unmarshal(marshalled, &wire, jsonkit.Lenient())
+	err = json.Unmarshal(marshalled, &wire, jsonkit.Lenient())
 	if err != nil {
 		return nil, 0, fmt.Errorf("unmarshal feature event: %w", err)
 	}
@@ -336,12 +341,12 @@ func referenceTracking(event map[string]any) (*exporter.TrackingEvent, int, erro
 	present := maps.Clone(event)
 	maps.DeleteFunc(present, func(_ string, value any) bool { return value == nil })
 
-	marshalled, err := jsonv2.Marshal(present, jsonkit.Wire())
+	marshalled, err := json.Marshal(present, jsonkit.Wire())
 	if err != nil {
 		return nil, 0, fmt.Errorf("marshal tracking event: %w", err)
 	}
 
-	err = jsonv2.Unmarshal(marshalled, &trackingEv, jsonkit.Lenient())
+	err = json.Unmarshal(marshalled, &trackingEv, jsonkit.Lenient())
 	if err != nil {
 		return nil, 0, fmt.Errorf("unmarshal tracking event: %w", err)
 	}
@@ -383,7 +388,7 @@ func referenceOne(body []byte, told bool) (string, string) {
 	var request CollectEvalDataRequest
 
 	if len(body) > 0 {
-		err := jsonv2.Unmarshal(body, &request, jsonkit.Lenient())
+		err := json.Unmarshal(body, &request, jsonkit.Lenient())
 		if err != nil {
 			return fmt.Sprintf("%d %q\n", 400, referenceRefusal(err)), noCounters
 		}
@@ -415,6 +420,7 @@ func referenceOne(body []byte, told bool) (string, string) {
 			continue
 		}
 
+		//nolint:errcheck // optional type assertion in test fake or helper
 		key, _ := event[keyField].(string)
 		if told && key != publicKey {
 			dropped++
@@ -947,7 +953,7 @@ func (p *publicFlagSet) Capabilities() service.FlagSetCapabilities {
 func hasCaseVariants(body []byte) bool {
 	var request CollectEvalDataRequest
 
-	if jsonv2.Unmarshal(body, &request, jsonkit.Lenient()) != nil {
+	if json.Unmarshal(body, &request, jsonkit.Lenient()) != nil {
 		return false
 	}
 
@@ -992,7 +998,7 @@ func answerClass(answer string) string {
 func hasKindOrKeySpelledOtherwise(body []byte) bool {
 	var request CollectEvalDataRequest
 
-	if jsonv2.Unmarshal(body, &request, jsonkit.Lenient()) != nil {
+	if json.Unmarshal(body, &request, jsonkit.Lenient()) != nil {
 		return false
 	}
 

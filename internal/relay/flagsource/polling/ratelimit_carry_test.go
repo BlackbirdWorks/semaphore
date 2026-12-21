@@ -145,6 +145,7 @@ func (r *carryRig) step(t *testing.T) {
 	t.Helper()
 
 	// a pass that the limit cut may fail: the next one goes on
+	//nolint:errcheck // test checks concurrency or faults; return error not under test
 	events, _ := pass(t, r.src)
 
 	for i := range events {

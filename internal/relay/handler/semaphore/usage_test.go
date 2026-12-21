@@ -78,6 +78,7 @@ func Test_flag_eval_Handler_CountsUsage(t *testing.T) {
 				http.MethodPost, "/v1/feature/"+tt.flagKey+"/eval", strings.NewReader(string(body)))
 			req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
 			req.SetPathValue("flagKey", tt.flagKey)
+			//nolint:errcheck // error ignored; test checks side effects or faults
 			_ = semaphore.NewFlagEval(sets, metrics).Handler(httptest.NewRecorder(), req)
 
 			assert.Equal(t, tt.wantUsage, usageOf(served()))
@@ -129,6 +130,7 @@ func Test_all_flag_Handler_CountsUsage(t *testing.T) {
 
 			req := httptest.NewRequestWithContext(t.Context(), http.MethodPost, "/v1/allflags", strings.NewReader(body))
 			req.Header.Set(protocol.HeaderContentType, protocol.MIMEApplicationJSON)
+			//nolint:errcheck // error ignored; test checks side effects or faults
 			_ = semaphore.NewAllFlags(sets, metrics).Handler(httptest.NewRecorder(), req)
 
 			assert.Equal(t, tt.wantUsage, usageOf(served()))

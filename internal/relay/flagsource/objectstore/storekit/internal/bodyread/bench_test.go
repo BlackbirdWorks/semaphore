@@ -23,6 +23,7 @@ func BenchmarkReadBody(b *testing.B) {
 		b.ReportAllocs()
 
 		for b.Loop() {
+			//nolint:errcheck // benchmark measures steady-state call
 			_, _ = bodyread.Read(bytes.NewReader([]byte(body)), &length, limit)
 		}
 	})
@@ -31,6 +32,7 @@ func BenchmarkReadBody(b *testing.B) {
 		b.ReportAllocs()
 
 		for b.Loop() {
+			//nolint:errcheck // benchmark measures steady-state call
 			_, _ = bodyread.Read(io.NopCloser(strings.NewReader(body)), nil, limit)
 		}
 	})
@@ -47,6 +49,7 @@ func BenchmarkReadBody(b *testing.B) {
 			b.ReportAllocs()
 
 			for b.Loop() {
+				//nolint:errcheck // benchmark measures steady-state call
 				_, _ = bodyread.Read(strings.NewReader(data), nil, near)
 			}
 		})

@@ -814,6 +814,7 @@ func TestSource_Poll_AProblemStaysInItsFlagSet(t *testing.T) {
 			tt.change(storeA, other)
 			storeA.put(fileB, flagFile(3))
 
+			//nolint:errcheck // test checks concurrency or faults; return error not under test
 			events, _ = pass(t, src)
 
 			end := passEvent(t, events)
@@ -886,6 +887,7 @@ func TestSource_Poll_StoreErrorClass(t *testing.T) {
 			tt.setup(store)
 
 			src := newSource(t, store, nil)
+			//nolint:errcheck // test checks concurrency or faults; return error not under test
 			events, _ := pass(t, src)
 			end := passEvent(t, events)
 

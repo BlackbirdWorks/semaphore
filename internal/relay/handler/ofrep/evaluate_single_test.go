@@ -2,7 +2,7 @@ package ofrep_test
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -145,7 +145,7 @@ func assertOneGeneration(t *testing.T, ctrl *ofrep.EvaluateCtrl, metaKey string)
 		Value    string         `json:"value"`
 	}
 
-	if !assert.NoError(t, jsonv2.Unmarshal(rec.Body.Bytes(), &body, jsonkit.Lenient())) {
+	if !assert.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body, jsonkit.Lenient())) {
 		return false
 	}
 

@@ -4,7 +4,7 @@ import (
 	"bufio"
 	"cmp"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"maps"
 	"net/http"
@@ -159,6 +159,7 @@ func Test_SSE_FlagChange(t *testing.T) {
 			defer cancel()
 
 			sseService := stream.NewSSEBroker()
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = sseService.Close(context.Background()) }()
 
 			subscribed := make(chan struct{}, 1)
@@ -210,7 +211,7 @@ func Test_SSE_FlagChange(t *testing.T) {
 			assert.Equal(t, "message", event["event"])
 
 			var got model.OFREPSSEEvent
-			require.NoError(t, jsonv2.Unmarshal([]byte(event[dataKey]), &got, jsonkit.Lenient()))
+			require.NoError(t, json.Unmarshal([]byte(event[dataKey]), &got, jsonkit.Lenient()))
 			assert.Equal(t, tt.wantEvent, got.Type)
 			assert.Equal(t, before, got.LastModified, "the event carries the date of the broadcast")
 		})
@@ -244,6 +245,7 @@ func Test_SSE_FlagChange_FlagsetScoping(t *testing.T) {
 			defer cancel()
 
 			sseService := stream.NewSSEBroker()
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = sseService.Close(context.Background()) }()
 
 			subscribed := make(chan struct{}, 1)
@@ -367,6 +369,7 @@ func Test_SSE_FlagChange_Errors(t *testing.T) {
 			t.Parallel()
 
 			sseService := stream.NewSSEBroker()
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = sseService.Close(context.Background()) }()
 
 			ctrl := semaphore.NewSSEFlagChange(sseService, tt.flagsetMgr)
@@ -487,6 +490,7 @@ func TestSSEFlagChange_Resume(t *testing.T) {
 			limiter := stream.NewLimiter()
 			sseService := stream.NewSSEBroker(stream.WithLimiter(limiter))
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = sseService.Close(context.Background()) })
 
 			mux := http.NewServeMux()
@@ -509,6 +513,7 @@ func TestSSEFlagChange_Resume(t *testing.T) {
 			resp, err := testclient.New(t).Do(req)
 			require.NoError(t, err)
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = resp.Body.Close() })
 			require.Equal(t, http.StatusOK, resp.StatusCode)
 
@@ -565,6 +570,7 @@ func TestFlagChangeStreamsDropTheChangeOfAnOlderSwap(t *testing.T) {
 		limiter := stream.NewLimiter()
 		sseService := stream.NewSSEBroker(stream.WithLimiter(limiter))
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		t.Cleanup(func() { _ = sseService.Close(context.Background()) })
 
 		mux := http.NewServeMux()
@@ -583,6 +589,7 @@ func TestFlagChangeStreamsDropTheChangeOfAnOlderSwap(t *testing.T) {
 		resp, err := testclient.New(t).Do(req)
 		require.NoError(t, err)
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		t.Cleanup(func() { _ = resp.Body.Close() })
 
 		scanner := bufio.NewScanner(resp.Body)
@@ -609,6 +616,7 @@ func TestFlagChangeStreamsDropTheChangeOfAnOlderSwap(t *testing.T) {
 
 		websocketService := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		t.Cleanup(func() { _ = websocketService.Close(context.Background()) })
 
 		mux := http.NewServeMux()
@@ -625,6 +633,7 @@ func TestFlagChangeStreamsDropTheChangeOfAnOlderSwap(t *testing.T) {
 		require.NoError(t, err)
 		require.NoError(t, resp.Body.Close())
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		t.Cleanup(func() { _ = conn.Close() })
 
 		received, firstMsg := readFirstMessage(conn)

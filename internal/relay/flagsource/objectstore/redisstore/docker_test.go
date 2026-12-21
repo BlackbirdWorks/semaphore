@@ -96,6 +96,7 @@ func adminOn(t *testing.T, address string) *redis.Client {
 
 	admin := redis.NewClient(&redis.Options{Addr: address, DisableIdentity: true})
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = admin.Close() })
 
 	return admin

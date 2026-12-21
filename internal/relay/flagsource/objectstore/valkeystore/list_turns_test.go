@@ -64,6 +64,7 @@ func (p *turnProxy) serve(t *testing.T, client net.Conn, target string) {
 
 	server, err := dialer.DialContext(t.Context(), "tcp", target)
 	if err != nil {
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = client.Close()
 
 		return
@@ -90,6 +91,7 @@ func (p *turnProxy) serve(t *testing.T, client net.Conn, target string) {
 // pump copies from the source connection to the destination, calls seen for each chunk, and closes the destination at
 // the end.
 func pump(source, dest net.Conn, seen func()) {
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = dest.Close() }()
 
 	buf := make([]byte, 64*1024)
