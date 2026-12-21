@@ -180,8 +180,12 @@ func TestInternalFlag_InlineSegments_DifferentialTypedParent(t *testing.T) {
 	t.Parallel()
 
 	parents := map[string]any{
-		"map any": map[string]any{"id": keyAlice}, "map string": map[string]string{"id": keyAlice},
-		"struct": typedUser{ID: keyAlice}, "struct pointer": &typedUser{ID: keyAlice}, "text": keyAlice, "nil value": nil,
+		"map any":        map[string]any{"id": keyAlice},
+		"map string":     map[string]string{"id": keyAlice},
+		"struct":         typedUser{ID: keyAlice},
+		"struct pointer": &typedUser{ID: keyAlice},
+		"text":           keyAlice,
+		"nil value":      nil,
 	}
 
 	for _, member := range []string{keyAlice, "bob", "x y"} {
