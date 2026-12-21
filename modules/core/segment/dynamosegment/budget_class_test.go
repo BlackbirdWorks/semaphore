@@ -129,6 +129,7 @@ func TestProvider_Contains_CallerDeadlineBeforeItsContext(t *testing.T) {
 
 	prov, _ := newProvider(t, fake, &dynamosegment.Options{Segments: keysOnly(segBeta)})
 
+	//idioms:allow wallclock: matches Go runtime clock used by ctx.Deadline
 	ctx := pastDeadline{Context: context.Background(), at: time.Now().Add(-time.Second)}
 	err := prov.Contains(ctx, []segment.Lookup{{Segment: segBeta, ID: memAlice}})
 

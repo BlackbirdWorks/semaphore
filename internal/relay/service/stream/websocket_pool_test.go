@@ -85,6 +85,7 @@ func TestWebsocketSlowClientDoesNotDelayTheOthers(t *testing.T) {
 
 	svc := stream.NewWebsocketBroker(stream.WithWebsocketWriters(8))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	stalled := newStalledConn()
@@ -158,6 +159,7 @@ func TestWebsocketQueueFullClosesTheClient(t *testing.T) {
 
 			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			stalled, other := newStalledConn(), newMockConn()
@@ -267,6 +269,7 @@ func TestWebsocketPoolBoundsTheWrites(t *testing.T) {
 			t.Cleanup(func() {
 				release()
 
+				//nolint:errcheck // best-effort cleanup in test teardown
 				_ = svc.Close(context.Background())
 			})
 
@@ -323,6 +326,7 @@ func TestWebsocketClientLeavesMidBroadcast(t *testing.T) {
 
 	svc := stream.NewWebsocketBroker(stream.WithWebsocketWriters(1))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	stalled, leaving, staying := newStalledConn(), newMockConn(), newMockConn()
@@ -365,6 +369,7 @@ func TestWebsocketCloseMidBroadcast(t *testing.T) {
 	svc.BroadcastFlagChanges(setA, notifier.DiffCache{})
 	awaitSignal(t, stalled.entered, "the broadcast did not reach the stalled client")
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	closeBounded(t, svc, func() { _ = stalled.Close() })
 
 	require.NoError(t, svc.WaitForCleanup(boundedContext(t, anonBound)))
@@ -417,6 +422,7 @@ func TestWebsocketWaitIdle(t *testing.T) {
 
 	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	require.NoError(t, svc.WaitIdle(t.Context()), "an idle service returns at once")
@@ -452,6 +458,7 @@ func TestWebsocketEncodesOncePerBroadcast(t *testing.T) {
 
 	svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 	for range clients {

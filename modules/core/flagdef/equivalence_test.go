@@ -2,7 +2,7 @@ package flagdef_test
 
 import (
 	"embed"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"maps"
 	"os"
 	"path/filepath"
@@ -165,7 +165,7 @@ func collectEquivalence(t *testing.T) []equivalenceCase {
 func TestEquivalenceOfFlagsWithoutSegments(t *testing.T) {
 	t.Parallel()
 
-	got, err := jsonv2.Marshal(collectEquivalence(t), jsonkit.Indented(" "))
+	got, err := json.Marshal(collectEquivalence(t), jsonkit.Indented(" "))
 	require.NoError(t, err)
 
 	fixture.Assert(t, fixturesFS, equivalenceFixture, append(got, '\n'))

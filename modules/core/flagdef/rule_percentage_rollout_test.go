@@ -82,6 +82,7 @@ func assertRolloutMatchesLegacy(t *testing.T, r *flagdef.Rule, percentages map[s
 		variation, err := r.EvaluatePercentageRollout(key, fixtures.FlagKeyMy)
 		require.NoError(t, err, key)
 		require.Positive(t, percentages[variation], "variation without share for %s", key)
+		//nolint:errcheck // test checks evaluation result, determinism, or logged failure
 		again, _ := r.EvaluatePercentageRollout(key, fixtures.FlagKeyMy)
 		require.Equal(t, variation, again, "not deterministic for %s", key)
 

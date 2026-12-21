@@ -66,7 +66,9 @@ func TestFunc_Run(t *testing.T) {
 				ran = true
 
 				ctx := t.Context()
+				//nolint:errcheck // test exercises state transition or checks returned value directly
 				mark, _ = acc.MarkPending(ctx, "s", "t")
+				//nolint:errcheck // test exercises state transition or checks returned value directly
 				rep, adopted, _ = acc.Record(ctx, "s", mark, false)
 				err = acc.Unmark(ctx, "s", mark)
 				opt = acc.BeforeWrite(nil)

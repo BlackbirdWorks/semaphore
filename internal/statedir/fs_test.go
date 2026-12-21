@@ -355,6 +355,7 @@ func TestOS_TornFilesAreIgnored(t *testing.T) {
 
 			defer func() { require.NoError(t, store.Close()) }()
 
+			//nolint:errcheck // test exercises state transition or checks returned value directly
 			_, _ = store.Hooks().Restore(t.Context())
 			assert.Equal(t, tt.wantRestore, store.Hooks().StateStatus().Restore)
 		})
@@ -442,6 +443,7 @@ func TestOS_ADirectoryWhereAFileBelongsDoesNotBlockTheSaves(t *testing.T) {
 
 			second := openStore(t, statedir.NewOSFS(), statedir.Config{Dir: dir})
 
+			//nolint:errcheck // test exercises state transition or checks returned value directly
 			_, _ = second.store.Hooks().Restore(t.Context())
 			second.saveAndFlush(persist)
 

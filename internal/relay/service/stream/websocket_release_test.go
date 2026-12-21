@@ -40,6 +40,7 @@ func TestWebsocketRemovedClientsAreReleased(t *testing.T) {
 
 			svc := stream.NewWebsocketBroker(stream.WithFlagDetails(true))
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			// the connections live only inside the helper and the broker: the test holds weak pointers

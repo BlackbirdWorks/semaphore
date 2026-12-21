@@ -61,6 +61,7 @@ func TestNewSelfSigned_RetryIgnoresASteppedSystemClock(t *testing.T) {
 		})
 		require.NoError(t, err)
 
+		//nolint:errcheck // error ignored; test checks side effects or faults
 		handshake := func() { _, _ = store.TLSConfig(tls.VersionTLS12).GetCertificate(&tls.ClientHelloInfo{}) }
 
 		hosts[0] = "badé.example" // the generator can not build the certificate any more

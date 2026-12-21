@@ -168,6 +168,7 @@ func TestManager_RetrieveLoggerFromContext(t *testing.T) {
 			}, []retriever.Retriever{source}, cacheManager, service)
 
 			require.NoError(t, manager.Init(t.Context()))
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = manager.Shutdown(context.Background()) })
 
 			<-source.retrieved // the retrieval of Init

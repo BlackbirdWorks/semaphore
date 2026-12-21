@@ -585,6 +585,7 @@ func (p answersThenFails) Contains(ctx context.Context, lookups []segment.Lookup
 		}
 	}
 
+	//nolint:errcheck // test checks state or concurrency; return error not under test
 	_ = p.inner.Contains(ctx, answered)
 
 	next := 0

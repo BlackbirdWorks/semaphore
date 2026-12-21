@@ -69,6 +69,7 @@ func BenchmarkRuleEvaluate_NikunjyComplex(b *testing.B) {
 	b.ResetTimer()
 
 	for range b.N {
+		//nolint:errcheck // benchmark measures steady-state call
 		_, _ = rule.Evaluate(svc, fixtures.UserKeyOne, ctx, fixtures.FlagKeyTest, false)
 	}
 }
@@ -88,6 +89,7 @@ func BenchmarkRuleEvaluate_NikunjyColdAfterGC(b *testing.B) {
 			VariationResult: new("on"),
 			Query:           new(fmt.Sprintf(`group eq "group-%d"`, i)),
 		}
+		//nolint:errcheck // benchmark measures steady-state call
 		_, _ = rules[i].Evaluate(
 			svc,
 			fixtures.UserKeyOne,
@@ -107,11 +109,14 @@ func BenchmarkRuleEvaluate_NikunjyColdAfterGC(b *testing.B) {
 	for i := range b.N {
 		if i%queries == 0 {
 			b.StopTimer()
+			//nolint:revive // forced double GC before benchmarking cold query compilation
 			runtime.GC()
+			//nolint:revive // second GC pass clears weak pointers and finalizers before timing
 			runtime.GC()
 			b.StartTimer()
 		}
 
+		//nolint:errcheck // benchmark measures steady-state call
 		_, _ = rules[i%queries].Evaluate(svc, fixtures.UserKeyOne, ctx, fixtures.FlagKeyTest, false)
 	}
 }
@@ -132,6 +137,7 @@ func BenchmarkRuleEvaluate_NikunjySimple(b *testing.B) {
 	b.ResetTimer()
 
 	for range b.N {
+		//nolint:errcheck // benchmark measures steady-state call
 		_, _ = rule.Evaluate(svc, fixtures.UserKeyOne, ctx, fixtures.FlagKeyTest, false)
 	}
 }
@@ -160,6 +166,7 @@ func BenchmarkRuleEvaluate_NikunjyLargeIn(b *testing.B) {
 	b.ResetTimer()
 
 	for range b.N {
+		//nolint:errcheck // benchmark measures steady-state call
 		_, _ = rule.Evaluate(svc, fixtures.UserKeyOne, ctx, fixtures.FlagKeyTest, false)
 	}
 }
@@ -267,6 +274,7 @@ func BenchmarkRuleEvaluate_NikunjySimpleParallel(b *testing.B) {
 	b.ResetTimer()
 	b.RunParallel(func(pb *testing.PB) {
 		for pb.Next() {
+			//nolint:errcheck // benchmark measures steady-state call
 			_, _ = rule.Evaluate(svc, fixtures.UserKeyOne, ctx, fixtures.FlagKeyTest, false)
 		}
 	})
@@ -310,6 +318,7 @@ func BenchmarkRuleEvaluate_Percentage(b *testing.B) {
 			b.ReportAllocs()
 
 			for b.Loop() {
+				//nolint:errcheck // benchmark measures steady-state call
 				_, _ = flg.DefaultRule.Evaluate(svc, member, ctx, fixtures.FlagKeyMy, true)
 			}
 		})
@@ -332,6 +341,7 @@ func BenchmarkRuleEvaluate_JSONLogic(b *testing.B) {
 	b.ReportAllocs()
 
 	for b.Loop() {
+		//nolint:errcheck // benchmark measures steady-state call
 		_, _ = rule.Evaluate(svc, fixtures.UserKeyOne, ctx, fixtures.FlagKeyMy, false)
 	}
 }
@@ -700,7 +710,9 @@ func BenchmarkInternalFlagValue_LargeIn300kGCEvery10(b *testing.B) {
 	for i := range b.N {
 		if i%10 == 0 {
 			b.StopTimer()
+			//nolint:revive // forced double GC before benchmarking cold query compilation
 			runtime.GC()
+			//nolint:revive // second GC pass clears weak pointers and finalizers before timing
 			runtime.GC()
 			b.StartTimer()
 		}
@@ -855,7 +867,7 @@ func BenchmarkInternalFlagValue_ScheduledNotDue(b *testing.B) {
 	svc := flagdef.NewService()
 	flg := newSmallFlag(0, "")
 	flg.Scheduled = &[]flagdef.ScheduledStep{{
-		Date:        flagspec.UTCPtr(time.Now().Add(24 * time.Hour)),
+		Date:        flagspec.UTCPtr(time.Date(2099, 1, 1, 0, 0, 0, 0, time.UTC)),
 		DefaultRule: &flagdef.Rule{VariationResult: new("on")},
 	}}
 	require.NoError(b, flg.IsValid(svc))
@@ -903,6 +915,7 @@ func BenchmarkRuleEvaluate_NotValidated(b *testing.B) {
 	b.ResetTimer()
 
 	for range b.N {
+		//nolint:errcheck // benchmark measures steady-state call
 		_, _ = r.Evaluate(svc, fixtures.UserKeyOne, ctx, fixtures.FlagKeyBare, false)
 	}
 }
@@ -935,7 +948,9 @@ func BenchmarkInternalFlagValue_Scheduled(b *testing.B) {
 }
 
 func heapInUse() float64 {
+	//nolint:revive // forced double GC before reading live heap MemStats in benchmark
 	runtime.GC()
+	//nolint:revive // second GC pass clears weak pointers and finalizers before MemStats
 	runtime.GC()
 
 	var m runtime.MemStats

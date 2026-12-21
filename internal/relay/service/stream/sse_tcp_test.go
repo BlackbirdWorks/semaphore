@@ -179,12 +179,14 @@ func awaitSubscribed(t *testing.T, server *tcpServer, n int) {
 func labelled(value string) int {
 	var dump bytes.Buffer
 
+	//nolint:errcheck // in-memory buffer write never fails
 	_ = pprof.Lookup("goroutine").WriteTo(&dump, 1)
 
 	total, count := 0, 0
 
 	for line := range strings.SplitSeq(dump.String(), "\n") {
 		if n, _, found := strings.Cut(line, " @ "); found {
+			//nolint:errcheck // test helper parses controlled fixture input
 			count, _ = strconv.Atoi(n)
 
 			continue
@@ -286,6 +288,7 @@ func (c *tcpCase) run(ctx context.Context, t *testing.T) {
 
 	transport.CloseIdleConnections()
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	_ = svc.Close(ctx)
 	server.srv.Close()
 }

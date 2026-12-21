@@ -135,6 +135,7 @@ func TestManagerInit_FirstRetrieverError(t *testing.T) {
 
 			require.NoError(t, err)
 
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = mgr.Shutdown(context.Background()) }()
 
 			flags, err := mgr.GetFlagsFromCache(context.Background())
@@ -186,6 +187,7 @@ func TestManagerForceRefresh(t *testing.T) {
 			)
 
 			require.NoError(t, mgr.Init(context.Background()))
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = mgr.Shutdown(context.Background()) }()
 
 			assert.Equal(t, tt.want, mgr.ForceRefresh(context.Background()))

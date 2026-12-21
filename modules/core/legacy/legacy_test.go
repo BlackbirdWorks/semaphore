@@ -109,6 +109,7 @@ func panics(call func()) bool {
 	panicked := true
 
 	func() {
+		//nolint:errcheck // best-effort cleanup in defer
 		defer func() { _ = recover() }()
 
 		call()

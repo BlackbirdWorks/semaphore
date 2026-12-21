@@ -40,6 +40,7 @@ func TestWebsocketWriteErrorWithQueuedMessagesClosesAndEmptiesTheHub(t *testing.
 
 			svc := stream.NewWebsocketBroker(stream.WithWebsocketWriters(1))
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = svc.Close(context.Background()) })
 
 			conn := newMockConn()

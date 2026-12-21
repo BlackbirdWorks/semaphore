@@ -107,6 +107,7 @@ func TestRule_GetQueryFormat(t *testing.T) {
 
 			assert.Equal(t, tt.want, r.GetQueryFormat(), "validation")
 
+			//nolint:errcheck // test checks evaluation result, determinism, or logged failure
 			got, _ := r.Evaluate(
 				flagdef.NewService(),
 				fixtures.UserKeyAbc,
@@ -1241,6 +1242,7 @@ func TestInternalFlag_IsValid_Reloads(t *testing.T) {
 
 		current = next
 
+		//nolint:revive // forces GC between swaps to exercise compiled-query eviction
 		runtime.GC()
 	}
 
@@ -1302,6 +1304,7 @@ func TestInternalFlag_Value_DuringReloads(t *testing.T) {
 		current.mu.Lock()
 		current.flags = next
 		current.mu.Unlock()
+		//nolint:revive // forces GC during concurrent swap test to exercise compiled-query eviction
 		runtime.GC()
 	}
 
@@ -1333,6 +1336,7 @@ func BenchmarkRule_ValidateThenEvaluate(b *testing.B) {
 			Query:           new(fmt.Sprintf(`key eq "user-%d"`, i)),
 		}
 		require.NoError(b, r.IsValid(svc, false, variations))
+		//nolint:errcheck // benchmark measures steady-state call
 		_, _ = r.Evaluate(svc, fixtures.UserKeyOne, ctx, "test-flag", false)
 	}
 }

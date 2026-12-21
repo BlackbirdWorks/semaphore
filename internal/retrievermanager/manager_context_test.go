@@ -52,7 +52,7 @@ func TestManager_Polling_ContextOfThePoll(t *testing.T) {
 
 	endInit() // the startup context ends: the relay is up, the poll goes on
 
-	ticker.ticks <- time.Now()
+	ticker.ticks <- time.Date(2025, 6, 15, 12, 0, 0, 0, time.UTC)
 
 	assert.NoError(t, <-r.seen, "the retrieval of a poll after the startup context ended")
 
