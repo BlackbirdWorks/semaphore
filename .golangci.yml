@@ -181,7 +181,7 @@ linters:
     - decorder
     - dogsled
     - godox
-    - goheader
+    # goheader is omitted: Go source files in this repo carry no per-file license header (NOTICE, LICENSE, rules/LICENSE).
     - gomodguard_v2
     - grouper
     - importas
@@ -233,6 +233,66 @@ linters:
           recommendations:
             - github.com/google/uuid
           reason: unmaintained
+    importas:
+      no-extra-aliases: true
+      alias:
+        # Forced by name clashes with standard library, sibling packages, or reserved/keyword package names.
+        - pkg: go.opentelemetry.io/otel/sdk/trace
+          alias: sdktrace
+        - pkg: go.opentelemetry.io/otel/sdk/metric
+          alias: sdkmetric
+        - pkg: go.opentelemetry.io/otel/semconv/v1.40.0
+          alias: semconv
+        - pkg: github.com/atc0005/go-teams-notify/v2
+          alias: goteamsnotify
+        - pkg: github.com/open-feature/go-sdk-contrib/providers/go-feature-flag/pkg
+          alias: gofeatureflag
+        - pkg: github.com/blackbirdworks/semaphore/openfeature/provider_tests/ofrep-conformance
+          alias: ofrepconformance
+        - pkg: github.com/aws/aws-sdk-go-v2/aws/transport/http
+          alias: awshttp
+        - pkg: github.com/aws/smithy-go/transport/http
+          alias: smithyhttp
+        - pkg: github.com/aws/smithy-go/encoding/json
+          alias: smithyjson
+        - pkg: google.golang.org/api/transport/http
+          alias: htransport
+        - pkg: k8s.io/apimachinery/pkg/api/errors
+          alias: apierrors
+        - pkg: k8s.io/apimachinery/pkg/apis/meta/v1
+          alias: metav1
+        - pkg: k8s.io/apimachinery/pkg/util/net
+          alias: utilnet
+        - pkg: github.com/prometheus/client_model/go
+          alias: dto
+        - pkg: github.com/prometheus/client_golang/prometheus/collectors/version
+          alias: versioncollector
+        - pkg: github.com/testcontainers/testcontainers-go/modules/redis
+          alias: testcontainerredis
+        - pkg: github.com/aws/aws-sdk-go-v2/service/s3/types
+          alias: s3types
+        - pkg: github.com/aws/aws-sdk-go-v2/service/sqs/types
+          alias: sqstypes
+        - pkg: github.com/aws/aws-sdk-go-v2/service/kinesis/types
+          alias: kinesistypes
+        - pkg: go.opentelemetry.io/proto/otlp/collector/metrics/v1
+          alias: metricspb
+        - pkg: go.opentelemetry.io/proto/otlp/collector/trace/v1
+          alias: collectorpb
+        - pkg: go.opentelemetry.io/proto/otlp/trace/v1
+          alias: tracepb
+        - pkg: go.opentelemetry.io/proto/otlp/resource/v1
+          alias: resourcepb
+        - pkg: github.com/blackbirdworks/semaphore/cmd/cli/evaluate/retrieverconf/init
+          alias: initretriever
+        - pkg: github.com/blackbirdworks/semaphore/modules/core/model
+          alias: coremodel
+        - pkg: github.com/blackbirdworks/semaphore/internal/flagmanifest/model
+          alias: helpermodel
+        - pkg: github.com/blackbirdworks/semaphore/internal/relay/handler/semaphore
+          alias: controller
+        - pkg: github.com/blackbirdworks/semaphore/pkgs/tracing
+          alias: reltracing
     forbidigo:
       # Forbid ad-hoc/global logging so every record goes through the
       # context-aware logger (pkgs/logctx, pkgs/slogkit). slog.Default and slog.New are not banned here: they live in
@@ -275,6 +335,10 @@ linters:
         - pattern: '^otel\.(GetTracerProvider|Tracer)$'
           pkg: '^go\.opentelemetry\.io/otel$'
           msg: start spans from the injected tracing.Providers, never from the global otel tracer
+        # Non-test wall clock reads go through modules/core/clock; non-synctest tests are checked by tools/lint/idioms.
+        - pattern: '^time\.Now$'
+          pkg: '^time$'
+          msg: read time through modules/core/clock (clock.Now for dates, clock.Mono or clock.Start/clock.Since for elapsed time)
       analyze-types: true
 
     cyclop:
@@ -1216,6 +1280,9 @@ linters:
       # Such cases aren't reported by default.
       # Default: false
       check-type-assertions: true
+      # Report about assignment of errors to blank identifier: `num, _ := strconv.Atoi(numStr)`.
+      # Default: false
+      check-blank: true
 
     exhaustive:
       # Program elements to check for exhaustiveness.
@@ -1229,8 +1296,12 @@ linters:
 
     # Scoped per Issue #59: a full-repo run measured 6,350 findings (5,981 in minimal
     # test literals and 369 in production code), so exhaustruct_v5 is enforced only on
-    # configuration, options, settings, DTO, manifest, event, and response/document structs
+    # the listed DTO, manifest, event, response/document, and critical config/options structs
     # where an omitted field is a bug (test files are linted too: every enforced literal sets all its fields).
+    # Optional-field Config/Options/Settings structs with zero-value defaults (semaphore.Config,
+    # bootstrap.LoadOptions, redissegment.Options, valkeysegment.Options, snapshot.Options, api.Settings,
+    # poller.Config, segmentadmin.ImportOptions, httpstore.Config, mongostore.Config, postgresstore.Config,
+    # flagruntime.EvaluatorConfig, kvusage.Config) are intentionally left out of enforce-patterns.
     exhaustruct_v5:
       # List of regular expressions to match type names that should be skipped from checking.
       # Anonymous structs can be matched by '<anonymous>' alias.
@@ -1453,8 +1524,6 @@ linters:
           disabled: true # taste, no idiom behind it
         - name: comments-density
           disabled: true # taste, no idiom behind it
-        - name: call-to-gc
-          disabled: true # taste, no idiom behind it
         - name: enforce-switch-style
           disabled: true # taste, no idiom behind it
         - name: struct-tag
@@ -1499,6 +1568,11 @@ linters:
         # https://staticcheck.dev/docs/checks/#QF1008
         - -QF1008
 
+    testpackage:
+      # Default skips `(export|internal)_test\.go`, which are the exact names AGENTS.md forbids.
+      # Match nothing so every test file must use package <name>_test.
+      skip-regexp: '^$'
+
     testifylint:
       # Enable all checkers (go-require included).
       enable-all: true
@@ -1542,14 +1616,13 @@ linters:
     # antlr-generated files in rules/parser carry a "Code generated" header and are
     # skipped by the default generated: lax; hand-written files there are linted.
     rules:
-      # Scope of two NEW forbidigo rules, not an exemption of an existing finding: the removed internal/archtest checks
-      # for io.ReadAll and the global otel tracer read non-test code only (tests call io.ReadAll on their own servers'
-      # answers and assert the global tracer state), and forbidigo has no path filter of its own. This is the only scope
-      # entry: it hides no finding of any other rule (the text pattern matches only these two messages).
+      # Scope of three forbidigo rules, not an exemption of an existing finding: io.ReadAll and the global otel tracer
+      # read non-test code only (as the removed internal/archtest checks did); time.Now in non-synctest test files is
+      # checked by tools/lint/idioms (wallclock), because synctest bubbles intentionally use fake time.Now.
       - path: '_test\.go$'
         linters:
           - forbidigo
-        text: 'never io\.ReadAll|never from the global otel tracer'
+        text: 'never io\.ReadAll|never from the global otel tracer|read time through modules/core/clock'
       - path: '_test\.go$'
         # Owner's decision of 2026-12-05. gosec: findings in tests have no honest fix (test credentials, weak random
         # for fixtures). funlen: table tests are long by nature. gocognit and dupl are enforced in tests.
