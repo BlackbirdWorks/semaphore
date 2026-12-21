@@ -93,7 +93,7 @@ func TestGitLabConnection_Validation(t *testing.T) {
 			cfg, err := bootstrap.Parse(
 				[]byte(tt.doc),
 				nil,
-				bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false},
+				options(nil, nil, false),
 			)
 
 			if tt.wantErr == nil {
@@ -120,7 +120,7 @@ func TestGitLabConnection_Defaults(t *testing.T) {
 	cfg, err := bootstrap.Parse(
 		[]byte(glDocHead+glSlug),
 		nil,
-		bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false},
+		options(nil, nil, false),
 	)
 	require.NoError(t, err)
 

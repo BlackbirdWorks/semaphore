@@ -333,6 +333,7 @@ func TestRuntimeShutdownClosesHealthyExportersWhileANotifierIsStuck(t *testing.T
 	go func() {
 		report, err2 := runtime.Shutdown(ctx)
 		assert.NoError(t, err2)
+
 		finished <- report
 	}()
 

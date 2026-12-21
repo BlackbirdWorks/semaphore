@@ -12,6 +12,7 @@ import (
 	"errors"
 	"math/big"
 	"net"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -39,17 +40,15 @@ const plainQuery = "appName=x"
 
 type pairPEM struct{ CertPEM, KeyPEM []byte }
 
-func TestMongoStore_New(t *testing.T) {
-	t.Parallel()
+type newCase struct {
+	wantErr error
+	name    string
+	wantMsg string
+	cfg     mongostore.Config
+}
 
-	const uri = "mongodb://127.0.0.1:27017"
-
-	tests := []struct {
-		wantErr error
-		name    string
-		wantMsg string
-		cfg     mongostore.Config
-	}{
+func mongoNewCasesA(uri string) []newCase {
+	return []newCase{
 		{
 			name: "a valid setting",
 			cfg: mongostore.Config{URI: storekit.NewSecret(uri), Database: database, Tracing: tracing.Providers{
@@ -98,14 +97,22 @@ func TestMongoStore_New(t *testing.T) {
 				TracerProvider: nil,
 				MeterProvider:  nil,
 				Propagator:     nil,
-			}, Wait: nil, Logger: nil, Jitter: nil, DialContext: nil, Client: nil, Database: "", CABundlePEM: nil, Timing: deltaset.Config{
-				Elapsed:        nil,
-				Mode:           0,
-				Overlap:        0,
-				BackstopEvery:  0,
-				ReconcileEvery: 0,
-				StaleGrace:     0,
-			}, RequestTimeout: 0, MinTLSVersion: 0, RequireAcknowledged: false, InsecureSkipVerify: false},
+			},
+				Wait:        nil,
+				Logger:      nil,
+				Jitter:      nil,
+				DialContext: nil,
+				Client:      nil,
+				Database:    "",
+				CABundlePEM: nil,
+				Timing: deltaset.Config{
+					Elapsed:        nil,
+					Mode:           0,
+					Overlap:        0,
+					BackstopEvery:  0,
+					ReconcileEvery: 0,
+					StaleGrace:     0,
+				}, RequestTimeout: 0, MinTLSVersion: 0, RequireAcknowledged: false, InsecureSkipVerify: false},
 			wantErr: objectstore.ErrInvalidConfig, wantMsg: "database",
 		},
 		{
@@ -181,6 +188,11 @@ func TestMongoStore_New(t *testing.T) {
 			},
 			wantErr: deltaset.ErrInvalidConfig, wantMsg: "overlap",
 		},
+	}
+}
+
+func mongoNewCasesB(uri string) []newCase {
+	return []newCase{
 		{
 			name: "a request timeout over the bound",
 			cfg: mongostore.Config{
@@ -333,6 +345,14 @@ func TestMongoStore_New(t *testing.T) {
 			},
 		},
 	}
+}
+
+func TestMongoStore_New(t *testing.T) {
+	t.Parallel()
+
+	const uri = "mongodb://127.0.0.1:27017"
+
+	tests := slices.Concat(mongoNewCasesA(uri), mongoNewCasesB(uri))
 
 	for _, tcase := range tests {
 		t.Run(tcase.name, func(t *testing.T) {

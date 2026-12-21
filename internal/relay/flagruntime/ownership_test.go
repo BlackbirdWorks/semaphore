@@ -207,6 +207,7 @@ func TestOwnership_SharedPartsAreTheFlags(t *testing.T) {
 
 	again, err := eval.RawVariation(t.Context(), set, objectFlag, ctx, nil)
 	require.NoError(t, err)
+
 	seen, _ := again.Value.(map[string]any)
 
 	assert.Equal(t, true, seen["marker"], "the value is the flag's own")
@@ -217,6 +218,7 @@ func TestOwnership_SharedPartsAreTheFlags(t *testing.T) {
 
 	last, err := eval.RawVariation(t.Context(), set, objectFlag, ctx, nil)
 	require.NoError(t, err)
+
 	lastValue, _ := last.Value.(map[string]any)
 
 	assert.NotContains(t, lastValue, "private")

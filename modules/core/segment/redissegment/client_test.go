@@ -1099,7 +1099,18 @@ func TestNewSocketTimeoutBounds(t *testing.T) {
 
 					prov, err = redissegment.Dial(&redis.UniversalOptions{
 						Addrs: []string{addr}, ReadTimeout: tt.read, WriteTimeout: tt.write, DialTimeout: tt.dial,
-					}, &redissegment.Options{Deployment: redissegment.DeploymentStandalone, MissingKey: redissegment.MissingUnknown, Primaries: nil, Sockets: nil, Segments: nil, Observer: nil, Atomic: nil, KeyPrefix: "", MaxIDBytes: 0, Timeout: 0, Script: false})
+					},
+						&redissegment.Options{Deployment: redissegment.DeploymentStandalone,
+							MissingKey: redissegment.MissingUnknown,
+							Primaries:  nil,
+							Sockets:    nil,
+							Segments:   nil,
+							Observer:   nil,
+							Atomic:     nil,
+							KeyPrefix:  "",
+							MaxIDBytes: 0,
+							Timeout:    0,
+							Script:     false})
 					if prov != nil {
 						t.Cleanup(func() { assert.NoError(t, prov.Close()) })
 					}

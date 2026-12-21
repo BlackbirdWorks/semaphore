@@ -63,6 +63,7 @@ func TestGoogleStorage_Export(t *testing.T) {
 
 	hostname, err := os.Hostname()
 	require.NoError(t, err)
+
 	flushes, flushLines := flushedEvents(4, 3)
 
 	tests := []exportCase{

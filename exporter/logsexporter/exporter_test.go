@@ -142,6 +142,7 @@ func TestLog_Export(t *testing.T) {
 
 			logFile, err := os.CreateTemp(t.TempDir(), "")
 			require.NoError(t, err)
+
 			textHandler := slogutil.PlainHandler{Writer: logFile}
 			logger := slog.New(&textHandler)
 			err = logsExp.Export(logctx.With(context.Background(), logger), tt.args.featureEvents)

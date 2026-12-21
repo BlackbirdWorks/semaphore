@@ -242,7 +242,13 @@ func TestSecretResolveFromEnvB64(t *testing.T) {
 		_, err := secretOf(
 			t,
 			"{fromEnvB64: NOPE}",
-		).Resolve(bootstrap.LoadOptions{LookupEnv: func(string) (string, bool) { return "", false }, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false})
+		).Resolve(bootstrap.LoadOptions{LookupEnv: func(string) (string, bool) {
+			return "",
+				false
+		},
+			ReadFile:           nil,
+			AllowInlineSecrets: false,
+			SkipRelayChecks:    false})
 		require.ErrorIs(t, err, bootstrap.ErrSecretUnresolved)
 		assert.Contains(t, err.Error(), "environment variable NOPE is not set")
 	})

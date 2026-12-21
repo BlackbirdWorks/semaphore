@@ -581,7 +581,30 @@ func TestHTTPStore_ErrorsHoldNoSecret(t *testing.T) {
 				TracerProvider: nil,
 				MeterProvider:  nil,
 				Propagator:     nil,
-			}, DialContext: nil, RoundTripper: nil, Authorize: nil, Reject: nil, Now: nil, ListingBody: nil, Client: nil, BaseURL: "", Accept: "", Query: "", DirectoryMedia: "", RemainingHeaders: nil, KeySuffix: "", RateLimitPrefix: "", CABundlePEM: nil, ConnectTimeout: 0, HeaderTimeout: 0, RequestTimeout: 0, MaxRetryAfter: 0, MinTLSVersion: 0, AllowCleartext: false, RateLimitHeaders: false, KeyAsSegment: false}
+			},
+				DialContext:      nil,
+				RoundTripper:     nil,
+				Authorize:        nil,
+				Reject:           nil,
+				Now:              nil,
+				ListingBody:      nil,
+				Client:           nil,
+				BaseURL:          "",
+				Accept:           "",
+				Query:            "",
+				DirectoryMedia:   "",
+				RemainingHeaders: nil,
+				KeySuffix:        "",
+				RateLimitPrefix:  "",
+				CABundlePEM:      nil,
+				ConnectTimeout:   0,
+				HeaderTimeout:    0,
+				RequestTimeout:   0,
+				MaxRetryAfter:    0,
+				MinTLSVersion:    0,
+				AllowCleartext:   false,
+				RateLimitHeaders: false,
+				KeyAsSegment:     false}
 			cfg.BaseURL = tt.setup(t, cfg)
 
 			store, err := httpstore.New(cfg)

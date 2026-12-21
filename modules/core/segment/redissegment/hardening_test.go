@@ -136,9 +136,16 @@ func TestInit_KeyOfAnotherType(t *testing.T) {
 	assert.Equal(t, redissegment.ClassServer, prov.Status().LastFailure)
 }
 
-func TestInit(t *testing.T) {
-	t.Parallel()
+// initFixture holds the keys, commands and options that the rows of TestInit share.
+type initFixture struct {
+	setSegs, keySegs, bothSegs           map[string]redissegment.SegmentOptions
+	atomicOpts                           *redissegment.Options
+	roPipe, plainPipe                    []string
+	setKey, keyID, setID, pingCmd        string
+	smis, exists, existsKey, script, sha string
+}
 
+func newInitFixture() initFixture {
 	const (
 		setKey  = "semaphore:segment:{beta}"
 		keyID   = "flag:init-probe"
@@ -170,16 +177,27 @@ func TestInit(t *testing.T) {
 		Timeout:    0,
 	}
 
-	tests := []struct {
-		wantErr       error
-		store         *fakeStore
-		opts          *redissegment.Options
-		name          string
-		wantMsg       string
-		wantScriptCmd string
-		wantPipelines [][]string
-		wantClass     redissegment.Class
-	}{
+	return initFixture{
+		setSegs: setSegs, keySegs: keySegs, bothSegs: bothSegs, atomicOpts: atomicOpts,
+		roPipe: roPipe, plainPipe: plainPipe,
+		setKey: setKey, keyID: keyID, setID: setID, pingCmd: pingCmd,
+		smis: smis, exists: exists, existsKey: existsKey, script: script, sha: sha,
+	}
+}
+
+type initCase struct {
+	wantErr       error
+	store         *fakeStore
+	opts          *redissegment.Options
+	name          string
+	wantMsg       string
+	wantScriptCmd string
+	wantPipelines [][]string
+	wantClass     redissegment.Class
+}
+
+func initCasesA(fx initFixture) []initCase {
+	return []initCase{
 		{
 			name:  "set layout probes SMISMEMBER and EXISTS of its own key",
 			store: &fakeStore{},
@@ -187,7 +205,7 @@ func TestInit(t *testing.T) {
 				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: redissegment.MissingUnknown,
 				Atomic:     new(false),
-				Segments:   setSegs,
+				Segments:   fx.setSegs,
 				Primaries:  nil,
 				Sockets:    nil,
 				Observer:   nil,
@@ -196,14 +214,14 @@ func TestInit(t *testing.T) {
 				Timeout:    0,
 				Script:     false,
 			},
-			wantPipelines: [][]string{{pingCmd, smis, exists}},
+			wantPipelines: [][]string{{fx.pingCmd, fx.smis, fx.exists}},
 		},
 		{
 			name:  "set layout without the key check probes SMISMEMBER only",
 			store: &fakeStore{},
 			opts: &redissegment.Options{
 				Deployment: redissegment.DeploymentStandalone,
-				Segments:   setSegs,
+				Segments:   fx.setSegs,
 				MissingKey: redissegment.MissingNotMember,
 				Primaries:  nil,
 				Sockets:    nil,
@@ -214,7 +232,7 @@ func TestInit(t *testing.T) {
 				Timeout:    0,
 				Script:     false,
 			},
-			wantPipelines: [][]string{{pingCmd, smis}},
+			wantPipelines: [][]string{{fx.pingCmd, fx.smis}},
 		},
 		{
 			name:  "keys layout probes EXISTS under its prefix",
@@ -223,7 +241,7 @@ func TestInit(t *testing.T) {
 				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: redissegment.MissingUnknown,
 				Atomic:     new(false),
-				Segments:   keySegs,
+				Segments:   fx.keySegs,
 				Primaries:  nil,
 				Sockets:    nil,
 				Observer:   nil,
@@ -232,7 +250,7 @@ func TestInit(t *testing.T) {
 				Timeout:    0,
 				Script:     false,
 			},
-			wantPipelines: [][]string{{pingCmd, existsKey}},
+			wantPipelines: [][]string{{fx.pingCmd, fx.existsKey}},
 		},
 		{
 			name:  "both layouts probe both",
@@ -241,7 +259,7 @@ func TestInit(t *testing.T) {
 				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: redissegment.MissingUnknown,
 				Atomic:     new(false),
-				Segments:   bothSegs,
+				Segments:   fx.bothSegs,
 				Primaries:  nil,
 				Sockets:    nil,
 				Observer:   nil,
@@ -250,7 +268,7 @@ func TestInit(t *testing.T) {
 				Timeout:    0,
 				Script:     false,
 			},
-			wantPipelines: [][]string{{pingCmd, smis, exists, existsKey}},
+			wantPipelines: [][]string{{fx.pingCmd, fx.smis, fx.exists, fx.existsKey}},
 		},
 		{
 			name:  "the probe is in the configured namespace",
@@ -258,7 +276,7 @@ func TestInit(t *testing.T) {
 			opts: &redissegment.Options{
 				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: redissegment.MissingUnknown, Atomic: new(false),
-				Segments:   setSegs,
+				Segments:   fx.setSegs,
 				KeyPrefix:  "audience:",
 				Primaries:  nil,
 				Sockets:    nil,
@@ -268,30 +286,30 @@ func TestInit(t *testing.T) {
 				Script:     false,
 			},
 			wantPipelines: [][]string{{
-				pingCmd, "smismember audience:{beta} " + setID, "exists audience:{beta}",
+				fx.pingCmd, "smismember audience:{beta} " + fx.setID, "exists audience:{beta}",
 			}},
 		},
 		{
-			name: "atomic probes the script it runs, read-only", store: &fakeStore{}, opts: atomicOpts,
-			wantPipelines: [][]string{roPipe}, wantScriptCmd: "evalsha_ro",
+			name: "atomic probes the script it runs, read-only", store: &fakeStore{}, opts: fx.atomicOpts,
+			wantPipelines: [][]string{fx.roPipe}, wantScriptCmd: "evalsha_ro",
 		},
 		{
 			name:          "atomic falls back to the plain script commands",
 			store:         &fakeStore{unknown: map[string]bool{cmdEvalRO: true}},
-			opts:          atomicOpts,
-			wantPipelines: [][]string{roPipe, plainPipe},
+			opts:          fx.atomicOpts,
+			wantPipelines: [][]string{fx.roPipe, fx.plainPipe},
 			wantScriptCmd: cmdEvalSHA,
 		},
 		{
 			name: "atomic falls back when only EVALSHA_RO is refused", store: denying("evalsha_ro"),
-			opts: atomicOpts, wantPipelines: [][]string{roPipe, plainPipe}, wantScriptCmd: cmdEvalSHA,
+			opts: fx.atomicOpts, wantPipelines: [][]string{fx.roPipe, fx.plainPipe}, wantScriptCmd: cmdEvalSHA,
 		},
 		{
 			name:  "atomic without the key check uses SMISMEMBER, so it probes that",
 			store: &fakeStore{},
 			opts: &redissegment.Options{
 				Deployment: redissegment.DeploymentStandalone,
-				Segments:   setSegs,
+				Segments:   fx.setSegs,
 				Script:     true,
 				MissingKey: redissegment.MissingNotMember,
 				Primaries:  nil,
@@ -302,7 +320,7 @@ func TestInit(t *testing.T) {
 				MaxIDBytes: 0,
 				Timeout:    0,
 			},
-			wantPipelines: [][]string{{pingCmd, smis}},
+			wantPipelines: [][]string{{fx.pingCmd, fx.smis}},
 		},
 		{
 			name:  "no segment, nothing to probe but the store",
@@ -320,8 +338,13 @@ func TestInit(t *testing.T) {
 				Timeout:    0,
 				Script:     false,
 			},
-			wantPipelines: [][]string{{pingCmd}},
+			wantPipelines: [][]string{{fx.pingCmd}},
 		},
+	}
+}
+
+func initCasesB(fx initFixture) []initCase {
+	return []initCase{
 		{
 			name:  "set layout without SMISMEMBER",
 			store: denying("smismember"),
@@ -329,7 +352,7 @@ func TestInit(t *testing.T) {
 				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: redissegment.MissingUnknown,
 				Atomic:     new(false),
-				Segments:   setSegs,
+				Segments:   fx.setSegs,
 				Primaries:  nil,
 				Sockets:    nil,
 				Observer:   nil,
@@ -341,7 +364,7 @@ func TestInit(t *testing.T) {
 			wantErr:       redissegment.ErrServer,
 			wantClass:     redissegment.ClassServer,
 			wantMsg:       msgInit + "the command SMISMEMBER is not available: " + msgServer,
-			wantPipelines: [][]string{{pingCmd, smis, exists}},
+			wantPipelines: [][]string{{fx.pingCmd, fx.smis, fx.exists}},
 		},
 		{
 			name:  "set layout without EXISTS",
@@ -350,7 +373,7 @@ func TestInit(t *testing.T) {
 				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: redissegment.MissingUnknown,
 				Atomic:     new(false),
-				Segments:   setSegs,
+				Segments:   fx.setSegs,
 				Primaries:  nil,
 				Sockets:    nil,
 				Observer:   nil,
@@ -362,7 +385,7 @@ func TestInit(t *testing.T) {
 			wantErr:       redissegment.ErrServer,
 			wantClass:     redissegment.ClassServer,
 			wantMsg:       msgInit + "the command EXISTS is not available: " + msgServer,
-			wantPipelines: [][]string{{pingCmd, smis, exists}},
+			wantPipelines: [][]string{{fx.pingCmd, fx.smis, fx.exists}},
 		},
 		{
 			name:  "keys layout without EXISTS",
@@ -371,7 +394,7 @@ func TestInit(t *testing.T) {
 				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: redissegment.MissingUnknown,
 				Atomic:     new(false),
-				Segments:   keySegs,
+				Segments:   fx.keySegs,
 				Primaries:  nil,
 				Sockets:    nil,
 				Observer:   nil,
@@ -383,19 +406,19 @@ func TestInit(t *testing.T) {
 			wantErr:       redissegment.ErrServer,
 			wantClass:     redissegment.ClassServer,
 			wantMsg:       msgInit + "the command EXISTS is not available: " + msgServer,
-			wantPipelines: [][]string{{pingCmd, existsKey}},
+			wantPipelines: [][]string{{fx.pingCmd, fx.existsKey}},
 		},
 		{
 			name: "atomic without any script command", store: denying("eval_ro", "eval"),
-			opts: atomicOpts, wantErr: redissegment.ErrServer, wantClass: redissegment.ClassServer,
+			opts: fx.atomicOpts, wantErr: redissegment.ErrServer, wantClass: redissegment.ClassServer,
 			wantMsg:       msgInit + "the command EVAL is not available: " + msgServer,
-			wantPipelines: [][]string{roPipe, plainPipe},
+			wantPipelines: [][]string{fx.roPipe, fx.plainPipe},
 		},
 		{
 			name: "atomic without EVALSHA", store: denying("eval_ro", "evalsha"),
-			opts: atomicOpts, wantErr: redissegment.ErrServer, wantClass: redissegment.ClassServer,
+			opts: fx.atomicOpts, wantErr: redissegment.ErrServer, wantClass: redissegment.ClassServer,
 			wantMsg:       msgInit + "the command EVALSHA is not available: " + msgServer,
-			wantPipelines: [][]string{roPipe, plainPipe},
+			wantPipelines: [][]string{fx.roPipe, fx.plainPipe},
 		},
 		{
 			name:  "PING refused by the ACL: the other probes tell that the store answers",
@@ -404,7 +427,7 @@ func TestInit(t *testing.T) {
 				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: redissegment.MissingUnknown,
 				Atomic:     new(false),
-				Segments:   setSegs,
+				Segments:   fx.setSegs,
 				Primaries:  nil,
 				Sockets:    nil,
 				Observer:   nil,
@@ -413,7 +436,7 @@ func TestInit(t *testing.T) {
 				Timeout:    0,
 				Script:     false,
 			},
-			wantPipelines: [][]string{{pingCmd, smis, exists}},
+			wantPipelines: [][]string{{fx.pingCmd, fx.smis, fx.exists}},
 		},
 		{
 			name:  nameStoreDown,
@@ -422,7 +445,7 @@ func TestInit(t *testing.T) {
 				Deployment: redissegment.DeploymentStandalone,
 				MissingKey: redissegment.MissingUnknown,
 				Atomic:     new(false),
-				Segments:   setSegs,
+				Segments:   fx.setSegs,
 				Primaries:  nil,
 				Sockets:    nil,
 				Observer:   nil,
@@ -434,9 +457,17 @@ func TestInit(t *testing.T) {
 			wantErr:       redissegment.ErrUnavailable,
 			wantClass:     redissegment.ClassUnavailable,
 			wantMsg:       "redis segment: init failed: redis segment: store unavailable",
-			wantPipelines: [][]string{{pingCmd, smis, exists}},
+			wantPipelines: [][]string{{fx.pingCmd, fx.smis, fx.exists}},
 		},
 	}
+}
+
+func TestInit(t *testing.T) {
+	t.Parallel()
+
+	fx := newInitFixture()
+
+	tests := slices.Concat(initCasesA(fx), initCasesB(fx))
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

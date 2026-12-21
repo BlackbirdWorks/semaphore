@@ -122,7 +122,7 @@ func TestConfig_Initialize(t *testing.T) {
 			t.Run(tt.name, func(t *testing.T) {
 				t.Parallel()
 
-				c := semaphore.Config{
+				cfg := semaphore.Config{
 					PollingInterval:                 tt.pollingInterval,
 					Retriever:                       nil,
 					LeveledLogger:                   nil,
@@ -150,9 +150,9 @@ func TestConfig_Initialize(t *testing.T) {
 					DisableNotifierOnInit:      false,
 					EnablePollingJitter:        false,
 				}
-				c.Initialize()
+				cfg.Initialize()
 
-				assert.Equal(t, tt.want, c.PollingInterval)
+				assert.Equal(t, tt.want, cfg.PollingInterval)
 			})
 		}
 	})
@@ -244,7 +244,7 @@ func TestConfig_GetRetrievers(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			c := &semaphore.Config{
+			cfg := &semaphore.Config{
 				PollingInterval:                 tt.fields.PollingInterval,
 				Retriever:                       tt.fields.Retriever,
 				LeveledLogger:                   nil,
@@ -272,7 +272,7 @@ func TestConfig_GetRetrievers(t *testing.T) {
 				DisableNotifierOnInit:      false,
 				EnablePollingJitter:        false,
 			}
-			got, err := c.GetRetrievers()
+			got, err := cfg.GetRetrievers()
 			assert.Equal(t, tt.wantErr, err != nil)
 
 			if err == nil {
@@ -285,7 +285,7 @@ func TestConfig_GetRetrievers(t *testing.T) {
 func TestOfflineConfig(t *testing.T) {
 	t.Parallel()
 
-	c := semaphore.Config{
+	cfg := semaphore.Config{
 		Offline:                         true,
 		Retriever:                       nil,
 		LeveledLogger:                   nil,
@@ -313,9 +313,9 @@ func TestOfflineConfig(t *testing.T) {
 		DisableNotifierOnInit:      false,
 		EnablePollingJitter:        false,
 	}
-	assert.True(t, c.IsOffline())
-	c.SetOffline(false)
-	assert.False(t, c.IsOffline())
+	assert.True(t, cfg.IsOffline())
+	cfg.SetOffline(false)
+	assert.False(t, cfg.IsOffline())
 }
 
 func TestConfig_GetDataExporters(t *testing.T) {
@@ -415,7 +415,7 @@ func TestConfig_GetDataExporters(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			c := &semaphore.Config{
+			cfg := &semaphore.Config{
 				DataExporter:                    tt.fields.DataExporter,
 				DataExporters:                   tt.fields.DataExporters,
 				Retriever:                       nil,
@@ -437,7 +437,7 @@ func TestConfig_GetDataExporters(t *testing.T) {
 				DisableNotifierOnInit:           false,
 				EnablePollingJitter:             false,
 			}
-			got := c.GetDataExporters()
+			got := cfg.GetDataExporters()
 			assert.Equal(t, tt.want, got)
 		})
 	}

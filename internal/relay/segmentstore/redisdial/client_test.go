@@ -27,7 +27,11 @@ func TestOptions_ClientSection(t *testing.T) {
 
 	opts, err := redisdial.Options(redisConn(t, `addresses: ["a:1"], poolSize: 4, client: {minIdleConns: 2, `+
 		`connMaxIdleTime: 90s, clientName: sem, protocol: 3, maxRedirects: 5, poolTimeout: 2s, `+
-		`failingTimeoutSeconds: 20}`).Redis, bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false})
+		`failingTimeoutSeconds: 20}`).Redis,
+		bootstrap.LoadOptions{LookupEnv: nil,
+			ReadFile:           nil,
+			AllowInlineSecrets: false,
+			SkipRelayChecks:    false})
 	require.NoError(t, err)
 
 	assert.Equal(t, 2, opts.MinIdleConns)

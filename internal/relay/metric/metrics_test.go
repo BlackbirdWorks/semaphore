@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
-	io_prometheus_client "github.com/prometheus/client_model/go"
+	dto "github.com/prometheus/client_model/go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -340,7 +340,7 @@ func TestMetrics_IncValidateFlags(t *testing.T) {
 }
 
 // buildVersions returns the version label of every sample of the build info.
-func buildVersions(families []*io_prometheus_client.MetricFamily) []string {
+func buildVersions(families []*dto.MetricFamily) []string {
 	var versions []string
 
 	for _, family := range families {

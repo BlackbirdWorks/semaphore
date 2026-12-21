@@ -457,14 +457,14 @@ func TestCloudConnection_Defaults(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	az, err := bootstrap.Parse(
+	azure, err := bootstrap.Parse(
 		[]byte(azDocHead),
 		nil,
 		bootstrap.LoadOptions{LookupEnv: nil, ReadFile: nil, AllowInlineSecrets: false, SkipRelayChecks: false},
 	)
 	require.NoError(t, err)
 
-	gcsConn, azConn := gcs.Connections["g"].Cloud.Google, az.Connections["g"].Cloud.Azure
+	gcsConn, azConn := gcs.Connections["g"].Cloud.Google, azure.Connections["g"].Cloud.Azure
 
 	assert.Equal(t, 30*time.Second, time.Duration(*gcsConn.Timeouts.Request))
 	assert.Equal(t, 30*time.Second, time.Duration(*azConn.Timeouts.Request))

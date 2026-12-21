@@ -8,7 +8,7 @@ import (
 	"time"
 
 	"github.com/prometheus/client_golang/prometheus"
-	io_prometheus_client "github.com/prometheus/client_model/go"
+	dto "github.com/prometheus/client_model/go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -42,7 +42,7 @@ func gather(tb testing.TB, source events.StatusReader) map[string][]series {
 			}
 
 			value := int(metric.GetGauge().GetValue() + metric.GetCounter().GetValue())
-			if family.GetType() == io_prometheus_client.MetricType_SUMMARY {
+			if family.GetType() == dto.MetricType_SUMMARY {
 				value = int(metric.GetSummary().GetSampleSum())
 				labels["count"] = "" // the sample count is checked apart
 			}

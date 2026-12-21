@@ -298,13 +298,13 @@ func TestValidUseCaseToml(t *testing.T) {
 	assert.False(t, hasUnknownFlag, userShouldUseDefault)
 }
 
-func TestValidUseCaseJson(t *testing.T) {
-	t.Parallel()
+func checkValidJSONUseCase(t *testing.T, path string) {
+	t.Helper()
 
 	// Valid use case
 	gffClient, err := semaphore.New(&semaphore.Config{
 		PollingInterval:                 5 * time.Second,
-		Retriever:                       &fileretriever.Retriever{Path: "testdata/flag-config.json"},
+		Retriever:                       &fileretriever.Retriever{Path: path},
 		LeveledLogger:                   slog.Default(),
 		FileFormat:                      protocol.FormatJSON,
 		Name:                            nil,
@@ -345,53 +345,16 @@ func TestValidUseCaseJson(t *testing.T) {
 	assert.NotEqual(t, time.Time{}, gffClient.CacheRefreshDate())
 }
 
+func TestValidUseCaseJson(t *testing.T) {
+	t.Parallel()
+
+	checkValidJSONUseCase(t, "testdata/flag-config.json")
+}
+
 func TestValidUseCaseMultilineQueryJson(t *testing.T) {
 	t.Parallel()
 
-	// Valid use case
-	gffClient, err := semaphore.New(&semaphore.Config{
-		PollingInterval: 5 * time.Second,
-		Retriever: &fileretriever.Retriever{
-			Path: "testdata/flag-config-multiline-query.json",
-		},
-		LeveledLogger:                   slog.Default(),
-		FileFormat:                      protocol.FormatJSON,
-		Name:                            nil,
-		EvaluationContextEnrichment:     nil,
-		Segments:                        nil,
-		SegmentProvider:                 nil,
-		PersistentFlagConfigurationFile: "",
-		Environment:                     "",
-		Notifiers:                       nil,
-		DataExporters:                   nil,
-		Retrievers:                      nil,
-		DataExporter: semaphore.DataExporter{
-			Exporter:          nil,
-			ExporterEventType: "",
-			FlushInterval:     0,
-			MaxEventInMemory:  0,
-			MaxQueuedEvents:   0,
-		},
-		EventQueueSize:             0,
-		ExporterCleanQueueInterval: 0,
-		StartWithRetrieverError:    false,
-		Offline:                    false,
-		DisableNotifierOnInit:      false,
-		EnablePollingJitter:        false,
-	})
-	require.NoError(t, err)
-
-	defer gffClient.Close()
-
-	user := ffcontext.NewEvaluationContext(fixtures.UserKeyRandom)
-	hasTestFlag, err2 := gffClient.BoolVariation(fixtures.FlagKeyTest, user, false)
-	require.NoError(t, err2)
-	assert.True(t, hasTestFlag, userShouldHaveTest)
-
-	hasUnknownFlag, err3 := gffClient.BoolVariation(unknownFlag, user, false)
-	testhelpers.LogError(t, err3)
-	assert.False(t, hasUnknownFlag, userShouldUseDefault)
-	assert.NotEqual(t, time.Time{}, gffClient.CacheRefreshDate())
+	checkValidJSONUseCase(t, "testdata/flag-config-multiline-query.json")
 }
 
 func Test2ClientInstance(t *testing.T) {

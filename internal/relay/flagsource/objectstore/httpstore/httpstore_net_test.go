@@ -196,6 +196,7 @@ func TestHTTPStore_Redirects(t *testing.T) {
 			srv, _ := startHTTP(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 				hop, err := strconv.Atoi(strings.TrimPrefix(r.URL.Path, "/c/hop"))
 				assert.NoError(t, err)
+
 				if hop < tt.hops {
 					http.Redirect(w, r, "/c/hop"+strconv.Itoa(hop+1), http.StatusFound)
 

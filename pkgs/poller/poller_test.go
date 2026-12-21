@@ -477,13 +477,19 @@ func TestRunStops(t *testing.T) {
 			var calls atomic.Int32
 
 			go func() {
-				done <- poller.Run(ctx, &poller.Config{Interval: time.Hour, Immediate: true, Wake: nil, Wait: nil, Rand: nil, Ticks: nil, Backoff: poller.Backoff{
-					Rand:   nil,
-					Base:   0,
-					Factor: 0,
-					Max:    0,
-					Floor:  0,
-				}, Spread: 0, MinWait: 0, StartSpread: 0},
+				done <- poller.Run(ctx, &poller.Config{Interval: time.Hour,
+					Immediate: true,
+					Wake:      nil,
+					Wait:      nil,
+					Rand:      nil,
+					Ticks:     nil,
+					Backoff: poller.Backoff{
+						Rand:   nil,
+						Base:   0,
+						Factor: 0,
+						Max:    0,
+						Floor:  0,
+					}, Spread: 0, MinWait: 0, StartSpread: 0},
 					func(context.Context) error {
 						calls.Add(1)
 
@@ -805,13 +811,19 @@ func TestRun_PanicThenStop(t *testing.T) {
 	done := make(chan error, 1)
 
 	go func() {
-		done <- poller.Run(ctx, &poller.Config{Immediate: true, Interval: time.Hour, Wake: nil, Wait: nil, Rand: nil, Ticks: nil, Backoff: poller.Backoff{
-			Rand:   nil,
-			Base:   0,
-			Factor: 0,
-			Max:    0,
-			Floor:  0,
-		}, Spread: 0, MinWait: 0, StartSpread: 0}, func(context.Context) error {
+		done <- poller.Run(ctx, &poller.Config{Immediate: true,
+			Interval: time.Hour,
+			Wake:     nil,
+			Wait:     nil,
+			Rand:     nil,
+			Ticks:    nil,
+			Backoff: poller.Backoff{
+				Rand:   nil,
+				Base:   0,
+				Factor: 0,
+				Max:    0,
+				Floor:  0,
+			}, Spread: 0, MinWait: 0, StartSpread: 0}, func(context.Context) error {
 			cancel()
 			panic("boom")
 		})

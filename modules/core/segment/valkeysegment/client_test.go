@@ -860,11 +860,27 @@ func TestDialConnWriteTimeoutBounds(t *testing.T) {
 				DialCtxFn: func(context.Context, string, *net.Dialer, *tls.Config) (net.Conn, error) {
 					return nil, errRefusedDial
 				},
-			}, &valkeysegment.Options{ConnWriteTimeout: tt.timeout, Segments: nil, Observer: nil, Atomic: nil, Logger: nil, Tracing: tracing.Providers{
-				TracerProvider: nil,
-				MeterProvider:  nil,
-				Propagator:     nil,
-			}, Now: nil, Reconnects: nil, KeyPrefix: "", MissingKey: "", Pipelining: "", MaxIDBytes: 0, Timeout: 0, BlockingPipeline: 0, ConnectTimeout: 0, Retry: false})
+			},
+				&valkeysegment.Options{ConnWriteTimeout: tt.timeout,
+					Segments: nil,
+					Observer: nil,
+					Atomic:   nil,
+					Logger:   nil,
+					Tracing: tracing.Providers{
+						TracerProvider: nil,
+						MeterProvider:  nil,
+						Propagator:     nil,
+					},
+					Now:              nil,
+					Reconnects:       nil,
+					KeyPrefix:        "",
+					MissingKey:       "",
+					Pipelining:       "",
+					MaxIDBytes:       0,
+					Timeout:          0,
+					BlockingPipeline: 0,
+					ConnectTimeout:   0,
+					Retry:            false})
 
 			require.ErrorIs(t, err, tt.wantErr)
 			assert.Nil(t, prov)

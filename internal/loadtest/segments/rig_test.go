@@ -19,7 +19,7 @@ import (
 	"testing"
 	"time"
 
-	io_prometheus_client "github.com/prometheus/client_model/go"
+	dto "github.com/prometheus/client_model/go"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"github.com/testcontainers/testcontainers-go"
@@ -393,7 +393,7 @@ func (r *rig) metric(tb testing.TB, name string, labels map[string]string) (floa
 	return sum, count
 }
 
-func hasLabels(series *io_prometheus_client.Metric, want map[string]string) bool {
+func hasLabels(series *dto.Metric, want map[string]string) bool {
 	for name, value := range want {
 		found := false
 

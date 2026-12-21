@@ -12,6 +12,7 @@ import (
 	"errors"
 	"math/big"
 	"net"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -30,19 +31,15 @@ import (
 
 type pairPEM struct{ CertPEM, KeyPEM []byte }
 
-func TestPostgresStore_New(t *testing.T) {
-	t.Parallel()
+type newCase struct {
+	wantErr error
+	name    string
+	wantMsg string
+	cfg     postgresstore.Config
+}
 
-	const uri = "postgres://127.0.0.1:5432/flags"
-
-	secret := storekit.NewSecret(uri)
-
-	tests := []struct {
-		wantErr error
-		name    string
-		wantMsg string
-		cfg     postgresstore.Config
-	}{
+func pgNewCasesA(secret storekit.Secret) []newCase {
+	return []newCase{
 		{name: "a valid setting", cfg: postgresstore.Config{URI: secret, Tracing: tracing.Providers{
 			TracerProvider: nil,
 			MeterProvider:  nil,
@@ -223,6 +220,13 @@ func TestPostgresStore_New(t *testing.T) {
 				RequestTimeout: 0,
 			},
 		},
+	}
+}
+
+func pgNewCasesB(uri string) []newCase {
+	secret := storekit.NewSecret(uri)
+
+	return []newCase{
 		{
 			name: "a flag set column with a dot and a dash",
 			cfg: postgresstore.Config{
@@ -446,6 +450,16 @@ func TestPostgresStore_New(t *testing.T) {
 			},
 		},
 	}
+}
+
+func TestPostgresStore_New(t *testing.T) {
+	t.Parallel()
+
+	const uri = "postgres://127.0.0.1:5432/flags"
+
+	secret := storekit.NewSecret(uri)
+
+	tests := slices.Concat(pgNewCasesA(secret), pgNewCasesB(uri))
 
 	for _, tcase := range tests {
 		t.Run(tcase.name, func(t *testing.T) {
@@ -686,15 +700,15 @@ func longLivedPair(t *testing.T) pairPEM {
 	}
 }
 
-func TestNewPool(t *testing.T) {
-	t.Parallel()
+type newPoolCase struct {
+	wantErr error
+	name    string
+	cfg     postgresstore.Config
+	wantMax int32
+}
 
-	tests := []struct {
-		wantErr error
-		name    string
-		cfg     postgresstore.Config
-		wantMax int32
-	}{
+func newPoolCasesA() []newPoolCase {
+	return []newPoolCase{
 		{
 			name: "a valid setting",
 			cfg: postgresstore.Config{
@@ -853,6 +867,11 @@ func TestNewPool(t *testing.T) {
 			},
 			wantMax: 4,
 		},
+	}
+}
+
+func newPoolCasesB() []newPoolCase {
+	return []newPoolCase{
 		{
 			name: "pool_max_conns inside a quoted value of a URL is no setting",
 			cfg: postgresstore.Config{
@@ -1173,6 +1192,12 @@ func TestNewPool(t *testing.T) {
 			wantErr: objectstore.ErrInvalidConfig,
 		},
 	}
+}
+
+func TestNewPool(t *testing.T) {
+	t.Parallel()
+
+	tests := slices.Concat(newPoolCasesA(), newPoolCasesB())
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

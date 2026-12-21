@@ -442,6 +442,7 @@ func TestDispatcher_CancelledReloadDoesNotCutTheDrains(t *testing.T) {
 	go func() {
 		set, err2 := disp.Apply(canceled(), nil)
 		assert.NoError(t, err2)
+
 		done <- set
 	}()
 
@@ -473,6 +474,7 @@ func TestDispatcher_ShutdownDoesNotWaitForAReload(t *testing.T) {
 		// "a" leaves and its Stop hangs: the reload waits for it (for an hour)
 		set, err2 := disp.Apply(context.Background(), defs("b"))
 		assert.NoError(t, err2)
+
 		reloaded <- set
 	}()
 
@@ -483,6 +485,7 @@ func TestDispatcher_ShutdownDoesNotWaitForAReload(t *testing.T) {
 	go func() {
 		report, err2 := disp.Shutdown(canceled())
 		assert.NoError(t, err2)
+
 		finished <- report
 	}()
 

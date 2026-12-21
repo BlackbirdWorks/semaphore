@@ -86,6 +86,7 @@ func TestDispatcher_ShutdownDeadlineCancelsAHungExport(t *testing.T) {
 	go func() {
 		report, err2 := disp.Shutdown(ctx)
 		assert.NoError(t, err2)
+
 		reports <- report
 	}()
 

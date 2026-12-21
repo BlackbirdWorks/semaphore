@@ -106,6 +106,7 @@ func TestDataExporterFlush_TriggerError(t *testing.T) {
 
 	logFile, err := os.CreateTemp(t.TempDir(), "")
 	require.NoError(t, err)
+
 	textHandler := slogutil.PlainHandler{Writer: logFile}
 	logger := slog.New(&textHandler)
 
@@ -170,6 +171,7 @@ func TestDataExporterFlush_TriggerErrorIfExporterFail(t *testing.T) {
 
 			logFile, err := os.CreateTemp(t.TempDir(), "")
 			require.NoError(t, err)
+
 			textHandler := slogutil.PlainHandler{Writer: logFile}
 			logger := slog.New(&textHandler)
 

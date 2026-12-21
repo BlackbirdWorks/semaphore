@@ -382,6 +382,7 @@ func TestCancelledRequestDoesNotCancelTheSharedCall(t *testing.T) {
 	run := func(ctx context.Context) segment.Status {
 		res, err := rig.eval.BoolVariationDetails(ctx, rig.set, flagAudience, target, false)
 		require.NoError(t, err)
+
 		if res.Value {
 			return segment.StatusHealthy
 		}
