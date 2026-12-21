@@ -807,13 +807,13 @@ func TestHolder_Held_BeforeAnySet(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name       string
-		prepare    func(src *segmenttest.MemorySource)
 		wantErr    error
-		wantHeld   bool
+		prepare    func(src *segmenttest.MemorySource)
+		name       string
 		wantPulls  uint64
 		wantState  segment.State
 		wantStatus segment.Status
+		wantHeld   bool
 	}{
 		{
 			name: "never pulled", prepare: func(*segmenttest.MemorySource) {},
@@ -825,7 +825,10 @@ func TestHolder_Held_BeforeAnySet(t *testing.T) {
 			wantState: segment.NotMember, wantStatus: segment.StatusHealthy,
 		},
 		{
-			name: "the store fails", prepare: func(src *segmenttest.MemorySource) { src.Fail(segmenttest.OpVersion, assert.AnError) },
+			name: "the store fails",
+			prepare: func(src *segmenttest.MemorySource) {
+				src.Fail(segmenttest.OpVersion, assert.AnError)
+			},
 			wantErr:   assert.AnError,
 			wantState: segment.Unknown, wantStatus: segment.StatusStoreError,
 		},

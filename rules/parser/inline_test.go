@@ -1,7 +1,6 @@
 package parser_test
 
 import (
-	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -17,8 +16,8 @@ func TestInlineSegments(t *testing.T) {
 
 	type want struct {
 		rule  string
-		calls []call
 		err   string
+		calls []call
 	}
 
 	replaceWithList := func(name, attribute string) (string, error) {
@@ -92,7 +91,7 @@ func TestInlineSegments(t *testing.T) {
 		},
 		{
 			name: "a rule that does not parse is refused", rule: ruleSegmentS + ` and`,
-			replace: replaceWithList, want: want{err: "and"},
+			replace: replaceWithList, want: want{err: "unexpected input"},
 		},
 	}
 
@@ -130,5 +129,5 @@ func TestInlineSegmentsRefusalKeepsTheSentinel(t *testing.T) {
 		return "", parser.ErrInlineRefused
 	})
 
-	assert.True(t, errors.Is(err, parser.ErrInlineRefused))
+	assert.ErrorIs(t, err, parser.ErrInlineRefused)
 }

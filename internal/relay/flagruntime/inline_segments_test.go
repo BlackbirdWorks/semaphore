@@ -13,7 +13,10 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
 
-const memberFlag = "member-flag"
+const (
+	memberFlag = "member-flag"
+	twoFlag    = "two-flag"
+)
 
 // wantMembers is the term that replaces the segment of the members alice, bob and 007.
 const wantMembers = `(targetingKey in ["007","alice","bob"])`
@@ -113,7 +116,7 @@ func TestFlagSet_InProcess_Inlining(t *testing.T) {
 		wantReasons []string
 	}{
 		{flag: memberFlag, wantQuery: wantMembers},
-		{flag: "two-flag", wantQuery: wantMembers + ` and not ((targetingKey pr and not (targetingKey pr)))`},
+		{flag: twoFlag, wantQuery: wantMembers + ` and not ((targetingKey pr and not (targetingKey pr)))`},
 		{flag: "big-flag", wantReasons: []string{"a segment has 4 ids, the bound is 3", "evaluate it on the relay"}},
 		{flag: "long-flag", wantReasons: []string{"a segment has 25 bytes of ids, the bound is 20"}},
 		{flag: "quote-flag", wantReasons: []string{"a member holds text that cannot be written"}},
@@ -206,7 +209,7 @@ func TestEvaluator_ConfigBody_HasNoSegmentCall(t *testing.T) {
 	})
 	eval := flagruntime.NewEvaluator(newService(t), nil)
 	flags := []string{
-		memberFlag, "two-flag", "big-flag", "long-flag", "quote-flag", "number-flag", "linefeed-flag", "sched-flag",
+		memberFlag, twoFlag, "big-flag", "long-flag", "quote-flag", "number-flag", "linefeed-flag", "sched-flag",
 		"store-flag",
 	}
 
@@ -276,13 +279,20 @@ func TestFlagSet_InProcess_FlagSetByteBound(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name       string
 		limits     *flagruntime.InlineLimits
+		name       string
 		wantBigIn  bool
 		wantMember bool
 	}{
-		{name: "the bound of the flag set is used up", limits: &flagruntime.InlineLimits{FlagSetBytes: 60}, wantBigIn: true},
-		{name: "the default bound holds all", limits: &flagruntime.InlineLimits{}, wantBigIn: true, wantMember: true},
+		{
+			name:      "the bound of the flag set is used up",
+			limits:    &flagruntime.InlineLimits{FlagSetBytes: 60},
+			wantBigIn: true,
+		},
+		{
+			name:   "the default bound holds all",
+			limits: &flagruntime.InlineLimits{}, wantBigIn: true, wantMember: true,
+		},
 	}
 
 	for _, tt := range tests {
@@ -296,7 +306,7 @@ func TestFlagSet_InProcess_FlagSetByteBound(t *testing.T) {
 			big, _ := set.InProcess("big-flag")
 			assert.Equal(t, tt.wantBigIn, big != nil)
 
-			for _, key := range []string{memberFlag, "two-flag"} {
+			for _, key := range []string{memberFlag, twoFlag} {
 				inlined, refusal := set.InProcess(key)
 				assert.Equal(t, tt.wantMember, inlined != nil, key)
 

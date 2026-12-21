@@ -66,13 +66,13 @@ func TestFlagSet_InProcess_SnapshotSegment(t *testing.T) {
 		wantQuery  string
 		wantReason string
 		members    []string
-		maxIDs     int
-		maxBytes   int
-		maxIDBytes int
-		pull       bool
-		failAfter  bool
 		// wantAwaited is the connection of each snapshot segment that a flag of the flag set still waits for
 		wantAwaited []string
+		maxIDs      int
+		maxBytes    int
+		maxIDBytes  int
+		pull        bool
+		failAfter   bool
 	}{
 		{
 			name: "before the first pull", doc: snapshotDoc, members: []string{memberAlice, bobKey},
@@ -92,7 +92,10 @@ func TestFlagSet_InProcess_SnapshotSegment(t *testing.T) {
 			wantReason: "a segment has 2 ids, the bound is 1",
 		},
 		{
-			name: "above the bytes of one segment", doc: snapshotDoc, members: []string{memberAlice, bobKey}, pull: true,
+			name:       "above the bytes of one segment",
+			doc:        snapshotDoc,
+			members:    []string{memberAlice, bobKey},
+			pull:       true,
 			maxBytes:   7,
 			wantReason: "a segment has 8 bytes of ids, the bound is 7",
 		},
@@ -118,8 +121,11 @@ func TestFlagSet_InProcess_SnapshotSegment(t *testing.T) {
 			source := segmenttest.NewMemorySource(map[string][]string{audienceSegmentName: tt.members})
 			builder := flagruntime.NewBuilder(newService(t), flagruntime.BuilderOptions{
 				SegmentStores: segmentruntime.StoreTable{connAudiences: {Kind: kindRedis, Capabilities: bothStore()}},
-				Segments:      &segmentruntime.Env{Binder: &memBinder{source: source}, Resolver: resolverOf(tt.maxIDBytes)},
-				Inline:        &flagruntime.InlineLimits{IDs: tt.maxIDs, Bytes: tt.maxBytes},
+				Segments: &segmentruntime.Env{
+					Binder:   &memBinder{source: source},
+					Resolver: resolverOf(tt.maxIDBytes),
+				},
+				Inline: &flagruntime.InlineLimits{IDs: tt.maxIDs, Bytes: tt.maxBytes},
 			})
 
 			set := buildAndCommit(t, builder, snapshotContent(t, 1, tt.doc, "v")).Runtime.FlagSets["a"]

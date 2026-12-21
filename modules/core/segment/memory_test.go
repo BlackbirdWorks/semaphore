@@ -89,17 +89,26 @@ func TestMemberSetEqual(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name string
 		a, b *segment.MemberSet
+		name string
 		want bool
 	}{
-		{name: "the same set", a: segment.NewMemberSet([]string{"a", "b"}), b: segment.NewMemberSet([]string{"b", "a"}), want: true},
+		{
+			name: "the same set", want: true,
+			a: segment.NewMemberSet([]string{"a", "b"}), b: segment.NewMemberSet([]string{"b", "a"}),
+		},
 		{name: "two nil sets", a: nil, b: nil, want: true},
 		{name: "nil and empty", a: nil, b: segment.NewMemberSet(nil), want: true},
 		{name: "empty and nil", a: segment.NewMemberSet(nil), b: nil, want: true},
-		{name: "different size", a: segment.NewMemberSet([]string{"a"}), b: segment.NewMemberSet([]string{"a", "b"}), want: false},
-		{name: "nil and not empty", a: nil, b: segment.NewMemberSet([]string{"a"}), want: false},
-		{name: "same size, another member", a: segment.NewMemberSet([]string{"a", "b"}), b: segment.NewMemberSet([]string{"a", "c"}), want: false},
+		{
+			name: "different size",
+			a:    segment.NewMemberSet([]string{"a"}), b: segment.NewMemberSet([]string{"a", "b"}),
+		},
+		{name: "nil and not empty", a: nil, b: segment.NewMemberSet([]string{"a"})},
+		{
+			name: "same size, another member",
+			a:    segment.NewMemberSet([]string{"a", "b"}), b: segment.NewMemberSet([]string{"a", "c"}),
+		},
 	}
 
 	for _, tt := range tests {

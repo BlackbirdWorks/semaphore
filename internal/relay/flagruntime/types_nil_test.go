@@ -9,6 +9,8 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
 )
 
+const originKeyA = "a.yaml"
+
 // A flag set that does not exist answers the questions about the segments of a flag as a flag that uses none.
 func TestFlagSet_NilReceiverAnswersAsNoSegments(t *testing.T) {
 	t.Parallel()
@@ -63,9 +65,16 @@ func TestOriginOf(t *testing.T) {
 		otherKey     string
 		wantSameHash bool
 	}{
-		{name: "the same place", connection: "s3", key: "a.yaml", otherConn: "s3", otherKey: "a.yaml", wantSameHash: true},
-		{name: "another key", connection: "s3", key: "a.yaml", otherConn: "s3", otherKey: "b.yaml"},
-		{name: "another connection", connection: "s3", key: "a.yaml", otherConn: "gcs", otherKey: "a.yaml"},
+		{
+			name:         "an identical place",
+			connection:   "s3",
+			key:          originKeyA,
+			otherConn:    "s3",
+			otherKey:     originKeyA,
+			wantSameHash: true,
+		},
+		{name: "another key", connection: "s3", key: originKeyA, otherConn: "s3", otherKey: "b.yaml"},
+		{name: "another connection", connection: "s3", key: originKeyA, otherConn: "gcs", otherKey: originKeyA},
 		{name: "the split of the two parts counts", connection: "ab", key: "c", otherConn: "a", otherKey: "bc"},
 	}
 

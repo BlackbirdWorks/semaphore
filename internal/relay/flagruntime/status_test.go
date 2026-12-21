@@ -8,18 +8,28 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagruntime"
 )
 
+const (
+	docsOne     = "set-one"
+	docsTwo     = "set-two"
+	docsThree   = "set-three"
+	docsNone    = "set-without-doc"
+	docsUnknown = "set-that-is-not-there"
+	docOne      = "sets/one.yaml"
+	docTwo      = "sets/two.yaml"
+)
+
 func TestStatusDocsOf(t *testing.T) {
 	t.Parallel()
 
 	status := &flagruntime.Status{
 		FlagSets: map[string]*flagruntime.FlagSetStatus{
-			"alpha":    {Doc: "sets/one.yaml"},
-			"beta":     {Doc: "sets/one.yaml"},
-			"gamma":    {Doc: "sets/two.yaml"},
-			"no-doc":   {},
+			docsOne:    {Doc: docOne},
+			docsTwo:    {Doc: docOne},
+			docsThree:  {Doc: docTwo},
+			docsNone:   {},
 			"unlisted": {Doc: "sets/three.yaml"},
 		},
-		Public: &flagruntime.PublicStatus{Sets: []string{"alpha", "beta", "gamma", "no-doc", "missing"}},
+		Public: &flagruntime.PublicStatus{Sets: []string{docsOne, docsTwo, docsThree, docsNone, "missing"}},
 	}
 
 	tests := []struct {
@@ -28,13 +38,13 @@ func TestStatusDocsOf(t *testing.T) {
 		set    string
 		want   []string
 	}{
-		{name: "a nil status has no document", status: nil, set: "alpha", want: nil},
-		{name: "a named flag set has its document", status: status, set: "gamma", want: []string{"sets/two.yaml"}},
-		{name: "a flag set without a document has none", status: status, set: "no-doc", want: nil},
-		{name: "an unknown name has none", status: status, set: "nothing", want: nil},
+		{name: "a nil status has no document", status: nil, set: docsOne, want: nil},
+		{name: "a named flag set has its document", status: status, set: docsThree, want: []string{docTwo}},
+		{name: "a flag set without a document has none", status: status, set: docsNone, want: nil},
+		{name: "an unknown name has none", status: status, set: docsUnknown, want: nil},
 		{
 			name: "the public name lists each document once, in the order of the sets", status: status,
-			set: flagruntime.PublicName, want: []string{"sets/one.yaml", "sets/two.yaml"},
+			set: flagruntime.PublicName, want: []string{docOne, docTwo},
 		},
 		{
 			name: "the public name without a public status has none", status: &flagruntime.Status{},

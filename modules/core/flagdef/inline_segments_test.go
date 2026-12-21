@@ -19,6 +19,7 @@ import (
 const testInlineBytes = 256 << 10
 
 const (
+	inlQuoted   = `say "hi"`
 	inlUID      = "uid"
 	inlContact  = "contact"
 	inlPlatinum = "platinum"
@@ -96,7 +97,7 @@ func TestInternalFlag_InlineSegments_EqualsTheRelayAnswer(t *testing.T) {
 	}
 
 	keys := []string{
-		keyAlice, inlRobert, "mallory", inlSayHi, inlUnicode, inlBracket, "O'Neil", `say "hi"`, `back\slash`, "or",
+		keyAlice, inlRobert, "mallory", inlSayHi, inlUnicode, inlBracket, "O'Neil", inlQuoted, `back\slash`, "or",
 		"in",
 		"x]",
 		"42", "007", "-5", "Alice",
@@ -189,7 +190,7 @@ func TestInternalFlag_InlineSegments_Refuses(t *testing.T) {
 		"a scheduled step is refused too": {
 			flag: inlineScheduledFlag(queryRule("r", `targetingKey in segment("beta")`)),
 			lookup: func(string) ([]string, error) {
-				return []string{`say "hi"`}, nil
+				return []string{inlQuoted}, nil
 			},
 			wantErr: flagdef.ErrNotInlinable,
 			wantMsg: "cannot be written into a rule",
@@ -220,7 +221,7 @@ func TestInternalFlag_InlineSegments_Refuses(t *testing.T) {
 		},
 		"quote": {
 			flag:    onOffFlag(queryRule("r", `targetingKey in segment("beta")`)),
-			lookup:  func(string) ([]string, error) { return []string{`say "hi"`}, nil },
+			lookup:  func(string) ([]string, error) { return []string{inlQuoted}, nil },
 			wantErr: flagdef.ErrNotInlinable,
 		},
 		"backslash": {
@@ -272,11 +273,19 @@ func TestInternalFlag_InlineLists_CountsTheBytesOfAScheduledStep(t *testing.T) {
 	list, err := flagdef.NewMemberList([]string{keyAlice})
 	require.NoError(t, err)
 
-	inlined, bytes, err := flag.InlineLists(func(string) (*flagdef.MemberList, error) { return list, nil }, testInlineBytes)
+	inlined, bytes, err := flag.InlineLists(
+		func(string) (*flagdef.MemberList, error) { return list, nil },
+		testInlineBytes,
+	)
 	require.NoError(t, err)
 
 	step := (*inlined.Scheduled)[0]
 	assert.Equal(t, `(targetingKey in ["`+keyAlice+`"])`, *(*step.Rules)[0].Query)
 	assert.Equal(t, len(`targetingKey in ["`+keyAlice+`"]`), bytes)
-	assert.Contains(t, *(*(*flag.Scheduled)[0].Rules)[0].Query, `segment("beta")`, "the flag it is called on is not changed")
+	assert.Contains(
+		t,
+		*(*(*flag.Scheduled)[0].Rules)[0].Query,
+		`segment("beta")`,
+		"the flag it is called on is not changed",
+	)
 }
