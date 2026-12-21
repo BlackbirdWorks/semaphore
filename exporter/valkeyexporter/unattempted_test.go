@@ -60,6 +60,7 @@ func TestExporter_Export_UnattemptedSetsCountForNothing(t *testing.T) {
 	exp.MaxRemembered = 3
 	exp.Now = clk.now
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = exp.Close() })
 
 	for _, on := range sets {

@@ -67,6 +67,7 @@ func TestExporter_Export_RotatedPassword(t *testing.T) {
 		HourlyRetention: time.Hour, Now: now,
 	}
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = exp.Close() })
 
 	used := now().Add(-time.Minute)

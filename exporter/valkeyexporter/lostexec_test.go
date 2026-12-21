@@ -85,6 +85,7 @@ func damagedEnv(t *testing.T, kind execReply) (*valkeyfake.Store, *valkeyexporte
 		return damagedExec{Client: client, armed: armed, kind: kind}, nil
 	}})
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = exp.Close() })
 
 	return fake, exp
@@ -184,6 +185,7 @@ func TestExporter_Export_MarkerReadUsesTheDeadline(t *testing.T) {
 		return cancelOnRead{Client: client, cancel: cancel, armed: armed}, nil
 	}})
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = exp.Close() })
 
 	used := now().Add(-time.Minute)

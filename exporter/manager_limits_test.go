@@ -165,6 +165,7 @@ func Test_Manager_QueueLimitIsPerExporter(t *testing.T) {
 
 			small.recovered.Store(true)
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = mgr.Stop(context.Background())
 			// The limit is on the backlog, not on the total delivered: a flush that was running when the exporter
 			// recovered delivers the backlog it had read, and the final flush the events that came after it.
@@ -250,6 +251,7 @@ func TestNewManager_MaxBytes(t *testing.T) {
 
 			assert.Equal(t, tt.wantFlush, flushed)
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = mgr.Stop(context.Background())
 
 			sink.mu.Lock()
@@ -465,6 +467,7 @@ func TestNewManager_SizesAnEventOnce(t *testing.T) {
 				mgr.AddEvent(event)
 			}
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = mgr.Stop(context.Background())
 
 			sink.mu.Lock()
@@ -603,6 +606,7 @@ func Test_Manager_BrokenExporterDoesNotStarveHealthyOne(t *testing.T) {
 
 			release()
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = mgr.Stop(context.Background())
 
 			assert.Equal(t, tt.wantHealthy, healthy.events.Load(), "the healthy exporter receives everything")
@@ -663,6 +667,7 @@ func Test_Manager_QueueLimitBelowFlushThreshold(t *testing.T) {
 			dc := mgr
 			assert.Zero(t, dc.DroppedEvents())
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = mgr.Stop(context.Background())
 		})
 	}
@@ -688,6 +693,7 @@ func Test_Manager_SuccessfulFlushDoesNotBackOff(t *testing.T) {
 			RetryMaxElapsed: 0,
 		}}, time.Hour, nil)
 		// also when an assertion fails: the bubble waits for the workers
+		//nolint:errcheck // best-effort cleanup in defer
 		defer func() { _ = asyncMgr.Stop(context.Background()) }()
 
 		asyncMgr.QueueEvents(make([]*exporter.FeatureEvent, threshold))
@@ -722,6 +728,7 @@ func Test_Manager_QueueEvents_OneEventWaitsForRoom(t *testing.T) {
 			MaxFlushBackoff: 0,
 			RetryMaxElapsed: 0,
 		}}, time.Hour, nil, exporter.WithFlushWaitBudget(time.Hour))
+		//nolint:errcheck // best-effort cleanup in defer
 		defer func() { _ = mgr.Stop(context.Background()) }()
 
 		mgr.QueueEvents(make([]*exporter.FeatureEvent, threshold))
@@ -737,6 +744,7 @@ func Test_Manager_QueueEvents_OneEventWaitsForRoom(t *testing.T) {
 		close(exp.gate)
 		handed.Wait()
 
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = mgr.Stop(context.Background())
 
 		assert.Zero(t, mgr.DroppedEvents(), "the event waited for the flush instead of being dropped")

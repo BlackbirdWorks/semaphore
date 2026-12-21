@@ -60,6 +60,7 @@ func TestExporter_CloseDoesNotWaitForTheDial(t *testing.T) {
 
 	closed := make(chan struct{})
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	go func() { _ = exp.Close(); close(closed) }()
 
 	select {
@@ -205,6 +206,7 @@ func TestExporter_PanickingDialSettlesTheReservation(t *testing.T) {
 		go func() {
 			defer func() { panicked <- recover() }()
 
+			//nolint:errcheck // error ignored; test checks state or metrics
 			_ = exp.Export(t.Context(), events)
 		}()
 

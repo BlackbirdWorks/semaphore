@@ -291,6 +291,7 @@ func TestExporter_Export_ACLWithoutTransactions(t *testing.T) {
 
 			exp := hourOnly(env{dial: func() (valkey.Client, error) { return valkey.NewClient(option) }})
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = exp.Close() })
 
 			used := now().Add(-time.Minute)

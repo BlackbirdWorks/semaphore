@@ -59,6 +59,7 @@ func TestExporter_Export_WrappedReplyKeepsItsCode(t *testing.T) {
 				return wrappingClient{Client: client}, nil
 			}})
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = exp.Close() })
 
 			fake.InjectQueueReply(tt.reply, 0)

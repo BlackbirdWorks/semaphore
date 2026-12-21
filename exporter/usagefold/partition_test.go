@@ -69,6 +69,7 @@ func TestSet_Partition(t *testing.T) {
 				var own []exporter.ExportableEvent
 
 				for _, event := range events {
+					//nolint:errcheck // optional type assertion in test fake or helper
 					if rec, _ := event.(*exporter.UsageEvent); strings.HasPrefix(rec.Key, prefix) {
 						own = append(own, event)
 					}

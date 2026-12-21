@@ -43,6 +43,7 @@ func chunkOf(ops []kvusage.Op) int {
 
 	_, tail, found := strings.Cut(strings.TrimPrefix(ops[len(ops)-1].Key, "p:v1:{set}:m:"), "-")
 	if found {
+		//nolint:errcheck // test fake parses controlled numeric fixture
 		_, _ = fmt.Sscanf(tail, "%d", &num)
 	}
 

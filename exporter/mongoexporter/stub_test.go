@@ -139,6 +139,7 @@ func render(calls []call) string {
 		fmt.Fprintf(&out, "%s\n", c.collection)
 
 		for _, model := range c.writes {
+			//nolint:errcheck // optional type assertion in test fake or helper
 			upd, _ := model.(*mongo.UpdateOneModel)
 			fmt.Fprintf(&out, "  filter %s\n  update %s\n  upsert %v\n", ext(upd.Filter), ext(upd.Update), *upd.Upsert)
 		}

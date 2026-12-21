@@ -145,6 +145,7 @@ func TestExporter_Export_Tracing(t *testing.T) {
 				Topic: mockTopic, Addresses: []string{mock.Addr()}, Config: cfg,
 			}, Tracing: providers}
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = exp.Close() })
 
 			err := exp.Export(exportCtx, []exporter.ExportableEvent{event("u1"), event("u2")})
@@ -220,6 +221,7 @@ func TestExporter_Export_HeadersCarryTraceContextOnly(t *testing.T) {
 	exp := &kafkaexporter.Exporter{Settings: kafkaexporter.Settings{
 		Topic: mockTopic, Addresses: []string{broker(t, 0).Addr()}, Config: cfg,
 	}, Tracing: tracing.New(provider, nil, nil)}
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = exp.Close() })
 
 	events := []exporter.ExportableEvent{event("u1")}

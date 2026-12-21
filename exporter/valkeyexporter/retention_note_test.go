@@ -65,6 +65,7 @@ func TestExporter_Export_RetentionNote(t *testing.T) {
 				LastUsedRetention: tt.lastUsed, Now: now,
 			}
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = exp.Close() })
 
 			used := now().Add(-time.Minute)
@@ -98,6 +99,7 @@ func TestExporter_Export_RetentionNoteCostsNoTripPerFlush(t *testing.T) {
 	store, fake := fakeEnv(t)
 	exp := hourOnly(store)
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = exp.Close() })
 
 	used := now().Add(-time.Minute)

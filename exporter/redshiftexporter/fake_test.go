@@ -2,7 +2,7 @@ package redshiftexporter_test
 
 import (
 	"bytes"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"io"
 	"log/slog"
@@ -206,20 +206,20 @@ func (f *fakeRedshift) handle(tb testing.TB, w http.ResponseWriter, r *http.Requ
 
 	switch got.Target {
 	case targetBatch:
-		failOn(tb, jsonv2.Unmarshal(raw, &got.Batch, jsonkit.Lenient()))
+		failOn(tb, json.Unmarshal(raw, &got.Batch, jsonkit.Lenient()))
 
 		reply = f.batch(w)
 	case targetDescribe:
 		var req describeRequest
 
-		failOn(tb, jsonv2.Unmarshal(raw, &req, jsonkit.Lenient()))
+		failOn(tb, json.Unmarshal(raw, &req, jsonkit.Lenient()))
 
 		got.ID, got.WaitSeconds = req.ID, req.WaitSeconds
 		reply = f.describe(w, req.ID)
 	case targetCancel:
 		var req describeRequest
 
-		failOn(tb, jsonv2.Unmarshal(raw, &req, jsonkit.Lenient()))
+		failOn(tb, json.Unmarshal(raw, &req, jsonkit.Lenient()))
 
 		got.ID = req.ID
 		reply = f.cancel(w, req.ID)
@@ -247,13 +247,14 @@ func (f *fakeRedshift) handle(tb testing.TB, w http.ResponseWriter, r *http.Requ
 	}
 
 	w.Header().Set("Content-Type", "application/x-amz-json-1.1")
-	failOn(tb, jsonv2.MarshalWrite(w, reply, jsonkit.Wire()))
+	failOn(tb, json.MarshalWrite(w, reply, jsonkit.Wire()))
 }
 
 func writeFault(w http.ResponseWriter, fault *apiFault) {
 	w.Header().Set("Content-Type", "application/x-amz-json-1.1")
 	w.Header().Set("X-Amzn-Errortype", fault.Code)
 	w.WriteHeader(fault.Status)
+	//nolint:errcheck // best-effort write in test handler or fake
 	_, _ = fmt.Fprintf(w, `{"__type":%q,"message":%q}`, fault.Code, fault.Message)
 }
 

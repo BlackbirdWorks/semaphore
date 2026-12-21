@@ -215,8 +215,10 @@ func TestExporter_Export_Rollback(t *testing.T) {
 			}
 
 			if tt.wantPanic {
+				//nolint:errcheck // call is asserted for panic behavior, not return error
 				assert.Panics(t, func() { _ = exp.Export(ctx, events) })
 			} else {
+				//nolint:errcheck // error ignored; test checks state or metrics
 				_ = exp.Export(ctx, events)
 			}
 
@@ -377,6 +379,7 @@ func TestExporter_Export_PruneTimeout(t *testing.T) {
 			ctx := logctx.With(t.Context(), logger)
 			events := []exporter.ExportableEvent{usageEvent("a", "f", 1, now().Add(-time.Second))}
 
+			//idioms:allow wallclock: measures real wall-clock elapsed duration
 			before := time.Now()
 
 			require.NoError(t, exp.Export(ctx, events))
@@ -446,6 +449,7 @@ func TestExporter_Export_RollbackFailure(t *testing.T) {
 			logger, logs := slogutil.NewObserver(-8)
 			ctx := logctx.With(t.Context(), logger)
 
+			//nolint:errcheck // error ignored; test checks state or metrics
 			_ = exp.Export(ctx, []exporter.ExportableEvent{usageEvent("a", "f", 1, now().Add(-time.Second))})
 
 			assert.Equal(t, tt.wantLogged, logs.FilterMessageSnippet("rollback of the failed transaction").Len())

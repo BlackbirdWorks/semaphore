@@ -121,6 +121,7 @@ func TestDataExporterManager_flushWithTime(t *testing.T) {
 			)
 
 			go mgr.Start()
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = mgr.Stop(context.Background()) }()
 
 			// Initialize inputEvents slice
@@ -193,6 +194,7 @@ func TestDataExporterManager_flushWithNumberOfEvents(t *testing.T) {
 			)
 
 			go mgr.Start()
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = mgr.Stop(context.Background()) }()
 
 			// Initialize inputEvents slice
@@ -260,6 +262,7 @@ func TestDataExporterManager_defaultFlush(t *testing.T) {
 				dataExporterMock, exporter.DefaultExporterCleanQueueInterval, nil)
 
 			go mgr.Start()
+			//nolint:errcheck // best-effort cleanup in defer
 			defer func() { _ = mgr.Stop(context.Background()) }()
 
 			// Initialize inputEvents slice
@@ -308,8 +311,11 @@ func TestDataExporterManager_exporterReturnError(t *testing.T) {
 		},
 	}
 
-	file, _ := os.CreateTemp(t.TempDir(), "log")
+	file, createErr := os.CreateTemp(t.TempDir(), "log")
+	require.NoError(t, createErr)
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = file.Close() }()
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = os.Remove(file.Name()) }()
 
 	logger, logs := slogutil.NewObserver(slog.LevelInfo)
@@ -318,6 +324,7 @@ func TestDataExporterManager_exporterReturnError(t *testing.T) {
 		exporter.DefaultExporterCleanQueueInterval, logger)
 
 	go mgr.Start()
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = mgr.Stop(context.Background()) }()
 
 	// Initialize inputEvents slice
@@ -383,6 +390,7 @@ func TestDataExporterManager_nonBulkExporter(t *testing.T) {
 
 	mgr := exporter.NewManager[*exporter.FeatureEvent](
 		dataExporterMock, exporter.DefaultExporterCleanQueueInterval, nil)
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = mgr.Stop(context.Background()) }()
 
 	// Initialize inputEvents slice
@@ -522,6 +530,7 @@ func TestDataExporterManager_multipleExporters(t *testing.T) {
 		dataExporterMock, exporter.DefaultExporterCleanQueueInterval, nil)
 
 	go mgr.Start()
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = mgr.Stop(context.Background()) }()
 
 	events := make([]*exporter.FeatureEvent, bulkSize)
@@ -632,6 +641,7 @@ func TestDataExporterManagerMultipleExportersWithDifferentFlushInterval(t *testi
 		}, exporter.DefaultExporterCleanQueueInterval, nil)
 
 	go mgr.Start()
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = mgr.Stop(context.Background()) }()
 
 	assert.Empty(t, timed.sizes())
@@ -692,9 +702,13 @@ func TestDataExporterManager_ValidateNumberOfEvents(t *testing.T) {
 				Build()
 			user2 := ffcontext.NewEvaluationContext("332460b9-a8aa-4f7a-bc5d-9cc33632df9a")
 
+			//nolint:errcheck // test checks emitted events or fallback value
 			_, _ = client.BoolVariation(fixtures.FlagKeyTest, user1, false)
+			//nolint:errcheck // test checks emitted events or fallback value
 			_, _ = client.BoolVariation(fixtures.FlagKeyTest, user2, false)
+			//nolint:errcheck // test checks emitted events or fallback value
 			_, _ = client.StringVariation("test-flag2", user1, "defaultValue")
+			//nolint:errcheck // test checks emitted events or fallback value
 			_, _ = client.JSONVariation(
 				"test-flag2",
 				user1,
@@ -711,7 +725,9 @@ func TestDataExporterManager_ValidateNumberOfEvents(t *testing.T) {
 
 			// Close() waits for the in-flight collect goroutines and then flushes, so the last
 			// 2 events are exported synchronously and this assertion needs no waiting.
+			//nolint:errcheck // test checks emitted events or fallback value
 			_, _ = client.BoolVariation(fixtures.FlagKeyTest, user1, false)
+			//nolint:errcheck // test checks emitted events or fallback value
 			_, _ = client.BoolVariation(fixtures.FlagKeyTest, user2, false)
 			client.Close() // a flush is triggered here
 			assert.Len(t, mockExporter.GetExportedEvents(), 6)
@@ -809,10 +825,12 @@ func TestDataExporterManager_StopReleasesEverything(t *testing.T) {
 
 					started = max(started, goroutinesLabeled(leakcheck, label))
 
+					//nolint:errcheck // best-effort cleanup in test teardown
 					_ = mgr.Stop(ctx)
 					// Close() can legitimately be called twice, and Stop() used to panic with
 					// "close of closed channel" on the second call.
 					if tt.wantStopTwice {
+						//nolint:errcheck // call is asserted for panic behavior, not return error
 						assert.NotPanics(t, func() { _ = mgr.Stop(ctx) })
 					}
 				}
@@ -961,6 +979,7 @@ func Test_Manager_QueueEvents(t *testing.T) {
 				total += tt.batchSize
 			}
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = mgr.Stop(context.Background())
 
 			if tt.wantAll {
@@ -1072,6 +1091,7 @@ func Test_Manager_QueuedFlushRespectsBackoff(t *testing.T) {
 			assert.GreaterOrEqual(t, gap, tt.wantMinGap,
 				"the retry of a failed export must wait for the backoff")
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = mgr.Stop(context.Background())
 		})
 	}
@@ -1174,6 +1194,7 @@ func Test_Manager_DropWarningDoesNotBlockAddEvent(t *testing.T) {
 
 			sink.Release()
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = mgr.Stop(context.Background())
 		})
 	}
@@ -1238,6 +1259,7 @@ func TestManager_FlushPauseGrowsWhileFailing(t *testing.T) {
 				RetryMaxElapsed: 0,
 			}}, time.Hour, nil)
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = mgr.Stop(context.Background()) })
 
 			for range 60 {
@@ -1331,6 +1353,7 @@ func Test_Manager_QueueEventsLargerThanTheQueueLimit(t *testing.T) {
 				total += n
 			}
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = mgr.Stop(context.Background())
 			dc := mgr
 			assert.Zero(t, dc.DroppedEvents())

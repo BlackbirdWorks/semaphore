@@ -947,6 +947,7 @@ func TestEngine_Export_Edges(t *testing.T) {
 		cfg := testConfig(client, now)
 		cfg.Now = nil
 
+		//idioms:allow wallclock: usage event timestamp must fall within real retention window
 		used := time.Now().UTC().Add(-time.Minute)
 
 		require.NoError(t, kvusage.New().Export(t.Context(), cfg,

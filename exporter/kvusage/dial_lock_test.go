@@ -139,6 +139,7 @@ func TestEngine_PanickingDialSettlesTheReservation(t *testing.T) {
 		go func() {
 			defer func() { panicked <- recover() }()
 
+			//nolint:errcheck // error ignored; test checks state or metrics
 			_ = eng.Export(t.Context(), cfg, events)
 		}()
 

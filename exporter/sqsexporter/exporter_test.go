@@ -2,7 +2,7 @@ package sqsexporter_test
 
 import (
 	"bytes"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"io"
 	"log/slog"
@@ -137,7 +137,7 @@ func newFakeSQS(tb testing.TB, status int) *fakeSQS {
 			Entries  []requestEntry
 		}
 
-		assert.NoError(tb, jsonv2.Unmarshal(raw, &body, jsonkit.Lenient()))
+		assert.NoError(tb, json.Unmarshal(raw, &body, jsonkit.Lenient()))
 
 		target := r.Header.Get("X-Amz-Target")
 		keyID, region := "", ""
@@ -162,6 +162,7 @@ func newFakeSQS(tb testing.TB, status int) *fakeSQS {
 		if tooBig {
 			w.Header().Set("Content-Type", "application/x-amz-json-1.0")
 			w.WriteHeader(http.StatusBadRequest)
+			//nolint:errcheck // best-effort write in test handler or fake
 			_, _ = w.Write([]byte(`{"__type":"com.amazonaws.sqs#BatchRequestTooLong","message":"too long"}`))
 
 			return
@@ -171,6 +172,7 @@ func newFakeSQS(tb testing.TB, status int) *fakeSQS {
 		w.WriteHeader(status)
 
 		if status != http.StatusOK {
+			//nolint:errcheck // best-effort write in test handler or fake
 			_, _ = w.Write(
 				[]byte(
 					`{"__type":"com.amazonaws.sqs#QueueDoesNotExist","message":"no such queue"}`,
@@ -193,11 +195,13 @@ func newFakeSQS(tb testing.TB, status int) *fakeSQS {
 				)
 			}
 
+			//nolint:errcheck // best-effort write in test handler or fake
 			_, _ = w.Write([]byte(`{"Failed":[` + strings.Join(failed, ",") + `]}`))
 
 			return
 		}
 
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = w.Write([]byte(`{}`))
 	}))
 	tb.Cleanup(srv.Close)
@@ -236,7 +240,7 @@ func event(userKey string) *exporter.FeatureEvent {
 func body(t *testing.T, evt exporter.ExportableEvent) string {
 	t.Helper()
 
-	raw, err := jsonv2.Marshal(evt, jsonkit.Wire())
+	raw, err := json.Marshal(evt, jsonkit.Wire())
 	require.NoError(t, err)
 
 	return string(raw)

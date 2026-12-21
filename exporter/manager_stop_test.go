@@ -202,6 +202,7 @@ func runStopCase(t *testing.T, tt *stopCase) {
 	second, endSecond := context.WithTimeout(t.Context(), stopDeadline)
 	defer endSecond()
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	_ = mgr.Stop(second)
 
 	if tt.wantErr {

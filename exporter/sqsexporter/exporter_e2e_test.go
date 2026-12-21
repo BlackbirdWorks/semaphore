@@ -5,7 +5,7 @@ package sqsexporter_test
 import (
 	"cmp"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -135,7 +135,7 @@ func parseReceived(t *testing.T, msg *types.Message) received {
 	t.Helper()
 
 	var e *exporter.FeatureEvent
-	require.NoError(t, jsonv2.Unmarshal([]byte(aws.ToString(msg.Body)), &e, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal([]byte(aws.ToString(msg.Body)), &e, jsonkit.Lenient()))
 
 	r := received{event: e}
 	if a, ok := msg.MessageAttributes["emitter"]; ok {
