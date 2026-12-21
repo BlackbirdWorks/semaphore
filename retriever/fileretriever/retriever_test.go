@@ -170,6 +170,7 @@ func TestRetriever_Retrieve_Stability(t *testing.T) {
 		{
 			name: "rewrite in place that truncates",
 			during: func(path string) {
+				//nolint:errcheck // test fault-injection callback; Retrieve asserts ErrUnstable
 				_ = os.WriteFile(path, []byte("flag-a: {}\n"), 0o600)
 			},
 			wantErr:    fileretriever.ErrUnstable,
@@ -178,6 +179,7 @@ func TestRetriever_Retrieve_Stability(t *testing.T) {
 		{
 			name: "rewrite in place with the same size and a new modification time",
 			during: func(path string) {
+				//nolint:errcheck // test fault-injection callback; Retrieve asserts ErrUnstable
 				_ = os.Chtimes(path, time.Unix(2_000_000_000, 0), time.Unix(2_000_000_000, 0))
 			},
 			wantErr:    fileretriever.ErrUnstable,

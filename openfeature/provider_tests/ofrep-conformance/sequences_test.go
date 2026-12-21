@@ -3,7 +3,7 @@ package ofrepconformance_test
 import (
 	"bufio"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"io"
 	"maps"
@@ -120,7 +120,7 @@ func loadSequences(t *testing.T) *sequenceFile {
 
 	var file sequenceFile
 
-	require.NoError(t, jsonv2.Unmarshal(raw, &file, jsonkit.Strict()))
+	require.NoError(t, json.Unmarshal(raw, &file, jsonkit.Strict()))
 	require.NotEmpty(t, file.Sequences)
 
 	for idx := range file.Sequences {
@@ -208,7 +208,7 @@ func (r *sequenceRun) call(t *testing.T, stp *step) *request {
 	base, ok := r.relays[stp.Relay]
 	require.True(t, ok, "relay %q", stp.Relay)
 
-	body, err := jsonv2.Marshal(map[string]any{"context": r.file.Contexts[stp.Context]}, jsonkit.Wire())
+	body, err := json.Marshal(map[string]any{"context": r.file.Contexts[stp.Context]}, jsonkit.Wire())
 	require.NoError(t, err)
 
 	target := base + bulkFlagsPath
@@ -311,7 +311,7 @@ func (r *sequenceRun) failures(res *response, stp *step) []string {
 
 	var parsed map[string]any
 
-	err := jsonv2.Unmarshal(res.body, &parsed, jsonkit.Lenient())
+	err := json.Unmarshal(res.body, &parsed, jsonkit.Lenient())
 	if err != nil {
 		return append(out, "the body is not a JSON object: "+string(res.body))
 	}
@@ -405,6 +405,7 @@ func metadataFailures(parsed map[string]any, items map[string]map[string]any, wa
 	}
 
 	for key, entries := range want.FlagMetadata {
+		//nolint:errcheck // optional type assertion; zero value fails assertion
 		got, _ := items[key]["metadata"].(map[string]any)
 
 		for name, value := range entries {
@@ -437,6 +438,7 @@ func streamFailures(parsed map[string]any, want *expectation) []string {
 		return []string{fmt.Sprintf("eventStreams has %d entries, want 1", len(streams))}
 	}
 
+	//nolint:errcheck // optional type assertion; zero value fails assertion
 	entry, _ := streams[0].(map[string]any)
 
 	var out []string
@@ -445,6 +447,7 @@ func streamFailures(parsed map[string]any, want *expectation) []string {
 		out = append(out, fmt.Sprintf("the type of the stream is %v", entry["type"]))
 	}
 
+	//nolint:errcheck // optional type assertion; zero value fails assertion
 	if address, _ := entry["url"].(string); address == "" {
 		out = append(out, "the stream has no url")
 	}
@@ -468,6 +471,7 @@ func rawSend(ctx context.Context, client *http.Client, call *request) (*response
 		return nil, fmt.Errorf("sending the request: %w", err)
 	}
 
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = resp.Body.Close() }()
 
 	body, err := io.ReadAll(resp.Body)
@@ -495,7 +499,7 @@ func (r *sequenceRun) connect(t *testing.T, stp *step) {
 		} `json:"eventStreams"`
 	}
 
-	require.NoError(t, jsonv2.Unmarshal(res.body, &advertised, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(res.body, &advertised, jsonkit.Lenient()))
 
 	address, err := url.Parse(advertised.EventStreams[0].URL)
 	require.NoError(t, err)
@@ -512,6 +516,7 @@ func (r *sequenceRun) connect(t *testing.T, stp *step) {
 	resp, err := testclient.New(t).Do(req)
 	require.NoError(t, err)
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	t.Cleanup(func() { _ = resp.Body.Close() })
 
 	require.Equal(t, http.StatusOK, resp.StatusCode)
@@ -533,6 +538,7 @@ func newSSEClient(resp *http.Response) (*sseClient, <-chan struct{}) {
 
 	go func() {
 		defer close(done)
+		//nolint:errcheck // best-effort cleanup in defer
 		defer func() { _ = resp.Body.Close() }()
 
 		scanner := bufio.NewScanner(resp.Body)
@@ -543,7 +549,7 @@ func newSSEClient(resp *http.Response) (*sseClient, <-chan struct{}) {
 			}
 
 			var event sseEvent
-			if jsonv2.Unmarshal([]byte(data), &event, jsonkit.Lenient()) == nil {
+			if json.Unmarshal([]byte(data), &event, jsonkit.Lenient()) == nil {
 				client.events <- event
 			}
 		}

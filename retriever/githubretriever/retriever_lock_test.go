@@ -128,6 +128,7 @@ func TestGitHubAppAuth_LockNotHeldAcrossTheTokenRequest(t *testing.T) {
 
 	var wg sync.WaitGroup
 
+	//nolint:errcheck // test checks concurrency or faults; return error not under test
 	wg.Go(func() { _, _ = r.Retrieve(t.Context()) })
 
 	<-mock.entered

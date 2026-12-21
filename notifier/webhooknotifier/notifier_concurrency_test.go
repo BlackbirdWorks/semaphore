@@ -103,6 +103,7 @@ func newBlockingEndpoint(t *testing.T) *blockingEndpoint {
 	server := &http.Server{
 		ReadHeaderTimeout: time.Minute,
 		Handler: http.HandlerFunc(func(_ http.ResponseWriter, req *http.Request) {
+			//nolint:errcheck // best-effort body read/copy in test fake
 			body, _ := io.ReadAll(req.Body)
 			endpoint.arrived <- received{header: req.Header.Clone(), body: string(body)}
 
@@ -114,10 +115,12 @@ func newBlockingEndpoint(t *testing.T) *blockingEndpoint {
 	go func() {
 		defer close(done)
 
+		//nolint:errcheck // listener close stops Serve during teardown
 		_ = server.Serve(listener)
 	}()
 
 	t.Cleanup(func() {
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = server.Close()
 
 		<-done

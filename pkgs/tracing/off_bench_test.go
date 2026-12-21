@@ -16,6 +16,7 @@ func BenchmarkSpanStartTracingOff(b *testing.B) {
 
 	provider := sdktrace.NewTracerProvider()
 
+	//nolint:errcheck // benchmark measures steady-state call
 	b.Cleanup(func() { _ = provider.Shutdown(context.Background()) })
 
 	recording, parent := provider.Tracer("bench").Start(context.Background(), "parent")

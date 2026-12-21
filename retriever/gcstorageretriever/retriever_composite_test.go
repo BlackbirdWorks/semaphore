@@ -3,7 +3,7 @@ package gcstorageretriever_test
 import (
 	"bytes"
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"io"
 	"net/http"
@@ -15,7 +15,7 @@ import (
 	"google.golang.org/api/option"
 
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
-	retrieverport "github.com/blackbirdworks/semaphore/retriever"
+	"github.com/blackbirdworks/semaphore/retriever"
 	"github.com/blackbirdworks/semaphore/retriever/gcstorageretriever"
 	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
@@ -37,6 +37,7 @@ func (n noChecksum) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 
 	body, readErr := io.ReadAll(got.Body)
+	//nolint:errcheck // best-effort cleanup in test teardown
 	_ = got.Body.Close()
 
 	if readErr != nil {
@@ -44,10 +45,10 @@ func (n noChecksum) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 
 	var doc map[string]any
-	if jsonv2.Unmarshal(body, &doc, jsonkit.Lenient()) == nil {
+	if json.Unmarshal(body, &doc, jsonkit.Lenient()) == nil {
 		delete(doc, "md5Hash")
 
-		body, err = jsonv2.Marshal(doc, jsonkit.Wire())
+		body, err = json.Marshal(doc, jsonkit.Wire())
 		if err != nil {
 			return nil, fmt.Errorf("marshal attributes: %w", err)
 		}
@@ -66,7 +67,7 @@ func TestRetriever_CompositeObjectWithoutChecksum(t *testing.T) {
 	mocked := testhelpers.NewMockedGCS(t)
 	mocked.WithFiles(t, bucket, map[string]string{fixtures.FlagConfigYAMLPath: fixtures.FlagConfigFile})
 
-	retriever := &gcstorageretriever.Retriever{
+	ret := &gcstorageretriever.Retriever{
 		Bucket: bucket, Object: fixtures.FlagConfigFile,
 		Options: []option.ClientOption{
 			option.WithoutAuthentication(),
@@ -75,7 +76,7 @@ func TestRetriever_CompositeObjectWithoutChecksum(t *testing.T) {
 	}
 
 	for range 2 {
-		got, err := retriever.Retrieve(context.Background())
+		got, err := ret.Retrieve(context.Background())
 		require.NoError(t, err)
 		assert.NotEmpty(t, got, "an object without checksum must be read, not served from an empty cache")
 	}
@@ -87,22 +88,22 @@ func TestRetriever_ShutdownThenRetrieve(t *testing.T) {
 	mocked := testhelpers.NewMockedGCS(t)
 	mocked.WithFiles(t, bucket, map[string]string{fixtures.FlagConfigYAMLPath: fixtures.FlagConfigFile})
 
-	retriever := &gcstorageretriever.Retriever{
+	ret := &gcstorageretriever.Retriever{
 		Bucket: bucket, Object: fixtures.FlagConfigFile,
 		Options: []option.ClientOption{
 			option.WithoutAuthentication(), option.WithHTTPClient(mocked.Server.HTTPClient()),
 		},
 	}
 
-	require.NoError(t, retriever.Shutdown(context.Background()), "a retriever never used shuts down")
-	require.NoError(t, retriever.Init(context.Background(), nil))
-	assert.Equal(t, retrieverport.RetrieverReady, retriever.Status())
+	require.NoError(t, ret.Shutdown(context.Background()), "a retriever never used shuts down")
+	require.NoError(t, ret.Init(context.Background(), nil))
+	assert.Equal(t, retriever.RetrieverReady, ret.Status())
 
-	_, err := retriever.Retrieve(context.Background())
+	_, err := ret.Retrieve(context.Background())
 	require.NoError(t, err)
-	require.NoError(t, retriever.Shutdown(context.Background()))
+	require.NoError(t, ret.Shutdown(context.Background()))
 
-	_, err = retriever.Retrieve(context.Background())
+	_, err = ret.Retrieve(context.Background())
 	require.NoError(t, err, "a retriever opens a new client after Shutdown")
 }
 
@@ -113,7 +114,7 @@ func TestRetriever_ClientOutlivesTheFirstCall(t *testing.T) {
 	mocked := testhelpers.NewMockedGCS(t)
 	mocked.WithFiles(t, bucket, map[string]string{fixtures.FlagConfigYAMLPath: fixtures.FlagConfigFile})
 
-	retriever := &gcstorageretriever.Retriever{
+	ret := &gcstorageretriever.Retriever{
 		Bucket: bucket, Object: fixtures.FlagConfigFile,
 		Options: []option.ClientOption{
 			option.WithoutAuthentication(), option.WithHTTPClient(mocked.Server.HTTPClient()),
@@ -122,12 +123,12 @@ func TestRetriever_ClientOutlivesTheFirstCall(t *testing.T) {
 
 	first, cancel := context.WithCancel(context.Background())
 
-	got, err := retriever.Retrieve(first)
+	got, err := ret.Retrieve(first)
 	require.NoError(t, err)
 
 	cancel()
 
-	again, err := retriever.Retrieve(context.Background())
+	again, err := ret.Retrieve(context.Background())
 	require.NoError(t, err, "the client made in a call that is over still works")
 	assert.Equal(t, got, again)
 }

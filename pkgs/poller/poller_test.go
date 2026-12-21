@@ -336,6 +336,7 @@ func TestRunSpacingWithTheDefaultTimer(t *testing.T) {
 		go func() {
 			defer close(done)
 
+			//nolint:errcheck // poller runs until test context cancels
 			_ = poller.Run(ctx, &poller.Config{Interval: interval, Spread: 0.1, Rand: sequence(0, 1, 0.5)},
 				func(context.Context) error {
 					times = append(times, time.Since(start))
@@ -375,6 +376,7 @@ func TestRunPokes(t *testing.T) {
 			go func() {
 				defer close(done)
 
+				//nolint:errcheck // poller runs until test context cancels
 				_ = poller.Run(ctx, &poller.Config{Interval: time.Hour, Immediate: true, Wake: wake},
 					func(context.Context) error {
 						calls.Add(1)
@@ -410,6 +412,7 @@ func TestRunPokes(t *testing.T) {
 			go func() {
 				defer close(done)
 
+				//nolint:errcheck // poller runs until test context cancels
 				_ = poller.Run(ctx, &poller.Config{Interval: time.Hour, Immediate: true, Wake: wake},
 					func(context.Context) error {
 						if calls.Add(1) == 1 {

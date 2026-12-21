@@ -94,22 +94,27 @@ func answer(
 
 	switch kind {
 	case kindBool:
+		//nolint:errcheck // conformance test asserts details struct fields directly
 		got, _ := client.BooleanValueDetails(t.Context(), flag, false, ctx)
 
 		return compatAnswer{Value: got.Value, Reason: got.Reason, Err: got.ErrorCode}
 	case kindInt:
+		//nolint:errcheck // conformance test asserts details struct fields directly
 		got, _ := client.IntValueDetails(t.Context(), flag, -7, ctx)
 
 		return compatAnswer{Value: got.Value, Reason: got.Reason, Err: got.ErrorCode}
 	case kindFloat:
+		//nolint:errcheck // conformance test asserts details struct fields directly
 		got, _ := client.FloatValueDetails(t.Context(), flag, -7.5, ctx)
 
 		return compatAnswer{Value: got.Value, Reason: got.Reason, Err: got.ErrorCode}
 	case kindString:
+		//nolint:errcheck // conformance test asserts details struct fields directly
 		got, _ := client.StringValueDetails(t.Context(), flag, codeDefault, ctx)
 
 		return compatAnswer{Value: got.Value, Reason: got.Reason, Err: got.ErrorCode}
 	case kindObject:
+		//nolint:errcheck // conformance test asserts details struct fields directly
 		got, _ := client.ObjectValueDetails(t.Context(), flag, codeDefault, ctx)
 
 		return compatAnswer{Value: got.Value, Reason: got.Reason, Err: got.ErrorCode}

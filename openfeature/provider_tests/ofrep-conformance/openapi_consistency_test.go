@@ -1,7 +1,7 @@
 package ofrepconformance_test
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"maps"
 	"net/http"
 	"os"
@@ -42,7 +42,7 @@ func relayDocument(t *testing.T) object {
 
 	var doc object
 
-	require.NoError(t, jsonv2.Unmarshal(raw, &doc, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(raw, &doc, jsonkit.Lenient()))
 
 	return doc
 }
@@ -52,6 +52,7 @@ func sub(from object, keys ...string) object {
 	cur := from
 
 	for _, key := range keys {
+		//nolint:errcheck // optional type assertion; zero value fails assertion
 		next, _ := cur[key].(object)
 		cur = next
 	}
@@ -60,6 +61,7 @@ func sub(from object, keys ...string) object {
 }
 
 func text(val any) string {
+	//nolint:errcheck // optional type assertion; zero value fails assertion
 	str, _ := val.(string)
 
 	return str
@@ -75,11 +77,13 @@ func keysOf(from object) []string {
 
 // paramIDs lists the parameters of an operation as "in:name", resolving the references of the document.
 func paramIDs(doc, operation object) []string {
+	//nolint:errcheck // optional type assertion; zero value fails assertion
 	list, _ := operation["parameters"].([]any)
 
 	ids := make([]string, 0, len(list))
 
 	for _, raw := range list {
+		//nolint:errcheck // optional type assertion; zero value fails assertion
 		param, _ := raw.(object)
 		if ref := text(param["$ref"]); ref != "" {
 			param = sub(doc, "components", "parameters", strings.TrimPrefix(ref, "#/components/parameters/"))
@@ -109,12 +113,14 @@ func headerNames(resp object) []string {
 func securityKinds(doc, operation object) []string {
 	reqs, ok := operation["security"].([]any)
 	if !ok {
+		//nolint:errcheck // optional type assertion; zero value fails assertion
 		reqs, _ = doc["security"].([]any)
 	}
 
 	var kinds []string
 
 	for _, raw := range reqs {
+		//nolint:errcheck // optional type assertion; zero value fails assertion
 		req, _ := raw.(object)
 		for name := range req {
 			scheme := sub(doc, "components", "securitySchemes", name)

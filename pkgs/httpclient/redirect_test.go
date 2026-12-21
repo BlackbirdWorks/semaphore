@@ -176,6 +176,7 @@ func TestClients_Redirects(t *testing.T) {
 
 			resp, err := tt.build().Do(req)
 			if resp != nil {
+				//nolint:errcheck // best-effort cleanup in test teardown
 				_ = resp.Body.Close()
 			}
 
@@ -242,6 +243,7 @@ func TestClients_SharedTransportSurvivesServerChurn(t *testing.T) {
 				}
 
 				httpclient.Drain(resp.Body)
+				//nolint:errcheck // best-effort cleanup in test teardown
 				_ = resp.Body.Close()
 			}
 		})
@@ -272,7 +274,9 @@ func startAndStop(t *testing.T) {
 		Handler:           http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}),
 	}
 
+	//nolint:errcheck // listener close stops Serve during teardown
 	go func() { _ = server.Serve(listener) }()
 
+	//nolint:errcheck // best-effort cleanup in test teardown
 	_ = server.Shutdown(t.Context())
 }

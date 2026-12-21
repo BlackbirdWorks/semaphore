@@ -148,12 +148,14 @@ func startRESPStub(t *testing.T) *respStub {
 	stub.accepting.Go(stub.accept)
 
 	t.Cleanup(func() {
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = listener.Close()
 
 		stub.accepting.Wait()
 
 		stub.mu.Lock()
 		for conn := range stub.conns {
+			//nolint:errcheck // best-effort cleanup in test teardown
 			_ = conn.Close()
 		}
 		stub.mu.Unlock()
@@ -200,6 +202,7 @@ func (s *respStub) accept() {
 }
 
 func (s *respStub) serve(conn net.Conn) {
+	//nolint:errcheck // best-effort cleanup in defer
 	defer func() { _ = conn.Close() }()
 
 	reader := bufio.NewReader(conn)

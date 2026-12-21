@@ -29,7 +29,9 @@ func fifoIsFed(t *testing.T) {
 	read := make(chan []byte, 1)
 
 	go func() {
-		got, _ := os.ReadFile(path)
+		got, err := os.ReadFile(path)
+		assert.NoError(t, err)
+
 		read <- got
 	}()
 

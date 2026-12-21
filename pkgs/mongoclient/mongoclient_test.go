@@ -237,6 +237,7 @@ func TestRequirePrimary(t *testing.T) {
 			client, err := mongo.Connect(opts)
 			require.NoError(t, err)
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = client.Disconnect(context.Background()) })
 
 			if tt.stopped {
@@ -290,6 +291,7 @@ func TestRefused_RealDriverLogin(t *testing.T) {
 			client, err := mongo.Connect(opts)
 			require.NoError(t, err)
 
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = client.Disconnect(context.Background()) })
 
 			err = client.Database("flags").Collection("c").FindOne(t.Context(), map[string]any{}).Err()

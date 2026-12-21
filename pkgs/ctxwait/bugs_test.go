@@ -88,6 +88,7 @@ func TestWithTimeoutUnboundEndedParentFreesTheChain(t *testing.T) {
 	pointer := ended(time.Hour)
 
 	for range 5 {
+		//nolint:revive // forces GC to assert expired context timer is collected
 		runtime.GC()
 
 		if pointer.Value() == nil {

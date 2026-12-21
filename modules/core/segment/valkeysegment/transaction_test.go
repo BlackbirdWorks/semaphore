@@ -101,6 +101,7 @@ func TestTransactionGoesToThePrimaryAsAWhole(t *testing.T) {
 
 			prov, err := valkeysegment.Dial(opt, opts)
 			require.NoError(t, err)
+			//nolint:errcheck // best-effort cleanup in test teardown
 			t.Cleanup(func() { _ = prov.Shutdown(context.Background()) })
 
 			require.NoError(t, prov.Contains(context.Background(), tt.lookups))

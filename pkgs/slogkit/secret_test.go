@@ -2,7 +2,7 @@ package slogkit_test
 
 import (
 	"bytes"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"log/slog"
 	"testing"
@@ -51,7 +51,7 @@ func TestSecretIsNeverPrinted(t *testing.T) {
 		{name: protocol.FormatJSON, got: func(t *testing.T) string {
 			t.Helper()
 
-			b, err := jsonv2.Marshal(sample, jsonkit.Wire())
+			b, err := json.Marshal(sample, jsonkit.Wire())
 			require.NoError(t, err)
 
 			return string(b)

@@ -46,8 +46,10 @@ func TestRetriever_ConcurrentLifecycle(t *testing.T) {
 	var wg sync.WaitGroup
 
 	for range 4 {
+		//nolint:errcheck // test checks concurrency or faults; return error not under test
 		wg.Go(func() { _ = r.Init(t.Context(), nil) })
 		wg.Go(func() { _ = r.Status() })
+		//nolint:errcheck // best-effort cleanup in test teardown
 		wg.Go(func() { _ = r.Shutdown(t.Context()) })
 	}
 

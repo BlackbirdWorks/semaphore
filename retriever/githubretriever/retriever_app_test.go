@@ -12,7 +12,7 @@ import (
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"encoding/pem"
 	"errors"
 	"fmt"
@@ -90,7 +90,7 @@ type appMockHTTP struct {
 
 // tokenResponse builds a JSON access_tokens API response.
 func tokenResponse(token string, expiresAt time.Time) []byte {
-	b, err := jsonv2.Marshal(map[string]string{
+	b, err := json.Marshal(map[string]string{
 		"token":      token,
 		"expires_at": expiresAt.Format(time.RFC3339),
 	}, jsonkit.Wire())
@@ -211,7 +211,7 @@ func decodeJWTPart(t *testing.T, part string, v any) {
 
 	b, err := base64.RawURLEncoding.DecodeString(part)
 	require.NoError(t, err)
-	require.NoError(t, jsonv2.Unmarshal(b, v, jsonkit.Lenient()))
+	require.NoError(t, json.Unmarshal(b, v, jsonkit.Lenient()))
 }
 
 func TestGitHubAppAuth_Success(t *testing.T) {

@@ -186,6 +186,7 @@ func TestPolicy_BoundsAreSafe(t *testing.T) {
 	assert.Empty(t, stale, "these ranges name no numeric field")
 
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		//nolint:errcheck // best-effort write in test handler or fake
 		_, _ = w.Write([]byte("ok"))
 	}))
 	t.Cleanup(server.Close)

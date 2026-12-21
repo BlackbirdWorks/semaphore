@@ -228,6 +228,7 @@ func (d downloadFault) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 
 	if isDownload && d.mode == "break" {
+		//nolint:errcheck // best-effort cleanup in test teardown
 		_ = got.Body.Close()
 		got.Body = io.NopCloser(io.MultiReader(strings.NewReader("x"), errReader{}))
 		got.ContentLength = -1

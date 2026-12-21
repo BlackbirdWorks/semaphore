@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/blackbirdworks/semaphore/pkgs/ctxwait"
 	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
 	"github.com/blackbirdworks/semaphore/testhelpers/httpsink"
 )
@@ -183,6 +184,7 @@ func TestDrain_StuckBodyIsLeft(t *testing.T) {
 
 	body := &stuckBody{closed: make(chan struct{}), ended: make(chan struct{})}
 
+	//idioms:allow wallclock: measures real wall-clock elapsed duration
 	start := time.Now()
 
 	httpclient.Drain(body)
@@ -211,9 +213,8 @@ func TestDrain_SlowDripServer(t *testing.T) {
 				return
 			}
 
-			select {
-			case <-r.Context().Done():
-			case <-time.After(200 * time.Millisecond):
+			if ctxwait.Sleep(r.Context(), 200*time.Millisecond) != nil {
+				return
 			}
 		}
 	}))
@@ -227,6 +228,7 @@ func TestDrain_SlowDripServer(t *testing.T) {
 	resp, err := (&http.Client{Transport: transport}).Do(req)
 	require.NoError(t, err)
 
+	//idioms:allow wallclock: measures real wall-clock elapsed duration
 	start := time.Now()
 
 	httpclient.Drain(resp.Body)
