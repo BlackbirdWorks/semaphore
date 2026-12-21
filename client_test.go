@@ -21,7 +21,6 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 	"github.com/blackbirdworks/semaphore/retriever"
 	"github.com/blackbirdworks/semaphore/retriever/fileretriever"
-	"github.com/blackbirdworks/semaphore/testhelpers"
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 	"github.com/blackbirdworks/semaphore/testhelpers/mock"
 	"github.com/blackbirdworks/semaphore/testhelpers/mock/mockretriever"
@@ -235,7 +234,7 @@ func TestValidUseCase(t *testing.T) {
 	assert.True(t, hasTestFlag, userShouldHaveTest)
 
 	hasUnknownFlag, err3 := client.BoolVariation(unknownFlag, user, false)
-	testhelpers.LogError(t, err3)
+	require.Error(t, err3)
 	assert.False(t, hasUnknownFlag, userShouldUseDefault)
 	assert.NotEqual(t, time.Time{}, client.CacheRefreshDate())
 
@@ -294,7 +293,7 @@ func TestValidUseCaseToml(t *testing.T) {
 	assert.True(t, hasTestFlag, userShouldHaveTest)
 
 	hasUnknownFlag, err := gffClient.BoolVariation(unknownFlag, user, false)
-	testhelpers.LogError(t, err)
+	require.Error(t, err)
 	assert.False(t, hasUnknownFlag, userShouldUseDefault)
 }
 
@@ -340,7 +339,7 @@ func checkValidJSONUseCase(t *testing.T, path string) {
 	assert.True(t, hasTestFlag, userShouldHaveTest)
 
 	hasUnknownFlag, err3 := gffClient.BoolVariation(unknownFlag, user, false)
-	testhelpers.LogError(t, err3)
+	require.Error(t, err3)
 	assert.False(t, hasUnknownFlag, userShouldUseDefault)
 	assert.NotEqual(t, time.Time{}, gffClient.CacheRefreshDate())
 }
@@ -685,7 +684,7 @@ test-flag:
 			ffcontext.NewEvaluationContext(fixtures.UserKeyRandom),
 			sdkDefaultUpper,
 		)
-		testhelpers.LogError(t, err2)
+		require.Error(t, err2)
 		assert.Equal(t, sdkDefaultUpper, flagValue, "should use the SDK default value")
 
 		err = os.WriteFile(flagFilePath, []byte(initialFileContent), 0o600)
@@ -910,7 +909,7 @@ func TestValidUseCaseBigFlagFile(t *testing.T) {
 	assert.True(t, hasTestFlag, userShouldHaveTest)
 
 	hasUnknownFlag, err3 := gff.BoolVariation(unknownFlag, user, false)
-	testhelpers.LogError(t, err3)
+	require.Error(t, err3)
 	assert.False(t, hasUnknownFlag, userShouldUseDefault)
 }
 
@@ -1013,7 +1012,7 @@ func TestInitializableRetrieverWithRetrieverNotReady(t *testing.T) {
 
 	user := ffcontext.NewEvaluationContext(fixtures.UserKeyRandom)
 	hasTestFlag, err2 := gff.BoolVariation("flag-xxxx-123", user, false)
-	testhelpers.LogError(t, err2)
+	require.Error(t, err2)
 	assert.False(t, hasTestFlag, "Should resolve to default value if retriever is not ready")
 }
 

@@ -38,6 +38,13 @@ type newCase struct {
 	cfg     postgresstore.Config
 }
 
+type newPoolCase struct {
+	wantErr error
+	name    string
+	cfg     postgresstore.Config
+	wantMax int32
+}
+
 func pgNewCasesA(secret storekit.Secret) []newCase {
 	return []newCase{
 		{name: "a valid setting", cfg: postgresstore.Config{URI: secret, Tracing: tracing.Providers{
@@ -700,13 +707,6 @@ func longLivedPair(t *testing.T) pairPEM {
 	}
 }
 
-type newPoolCase struct {
-	wantErr error
-	name    string
-	cfg     postgresstore.Config
-	wantMax int32
-}
-
 func newPoolCasesA() []newPoolCase {
 	return []newPoolCase{
 		{
@@ -1032,6 +1032,11 @@ func newPoolCasesB() []newPoolCase {
 			},
 			wantErr: objectstore.ErrInvalidConfig,
 		},
+	}
+}
+
+func newPoolCasesC() []newPoolCase {
+	return []newPoolCase{
 		{
 			name: "pool_max_conns of the URI over the bound is replaced by the client section",
 			cfg: postgresstore.Config{
@@ -1197,7 +1202,7 @@ func newPoolCasesB() []newPoolCase {
 func TestNewPool(t *testing.T) {
 	t.Parallel()
 
-	tests := slices.Concat(newPoolCasesA(), newPoolCasesB())
+	tests := slices.Concat(newPoolCasesA(), newPoolCasesB(), newPoolCasesC())
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

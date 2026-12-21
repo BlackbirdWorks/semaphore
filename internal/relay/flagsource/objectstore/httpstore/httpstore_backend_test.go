@@ -419,6 +419,37 @@ func TestConformance_HTTPStore(t *testing.T) {
 // marker. Decision: the header value never appears, in any text; the path (the base path and the key) does not appear
 // either, because every error drops the request address (the S3 and file stores name the key in their reader
 // messages, but the store errors of the http store carry no address, which is the stricter rule).
+func noSecretConfig(headers map[string]string) *httpstore.Config {
+	return &httpstore.Config{Headers: headers, MaxRedirects: -1, Tracing: tracing.Providers{
+		TracerProvider: nil,
+		MeterProvider:  nil,
+		Propagator:     nil,
+	},
+		DialContext:      nil,
+		RoundTripper:     nil,
+		Authorize:        nil,
+		Reject:           nil,
+		Now:              nil,
+		ListingBody:      nil,
+		Client:           nil,
+		BaseURL:          "",
+		Accept:           "",
+		Query:            "",
+		DirectoryMedia:   "",
+		RemainingHeaders: nil,
+		KeySuffix:        "",
+		RateLimitPrefix:  "",
+		CABundlePEM:      nil,
+		ConnectTimeout:   0,
+		HeaderTimeout:    0,
+		RequestTimeout:   0,
+		MaxRetryAfter:    0,
+		MinTLSVersion:    0,
+		AllowCleartext:   false,
+		RateLimitHeaders: false,
+		KeyAsSegment:     false}
+}
+
 func TestHTTPStore_ErrorsHoldNoSecret(t *testing.T) {
 	t.Parallel()
 
@@ -577,34 +608,7 @@ func TestHTTPStore_ErrorsHoldNoSecret(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			cfg := &httpstore.Config{Headers: secret, MaxRedirects: -1, Tracing: tracing.Providers{
-				TracerProvider: nil,
-				MeterProvider:  nil,
-				Propagator:     nil,
-			},
-				DialContext:      nil,
-				RoundTripper:     nil,
-				Authorize:        nil,
-				Reject:           nil,
-				Now:              nil,
-				ListingBody:      nil,
-				Client:           nil,
-				BaseURL:          "",
-				Accept:           "",
-				Query:            "",
-				DirectoryMedia:   "",
-				RemainingHeaders: nil,
-				KeySuffix:        "",
-				RateLimitPrefix:  "",
-				CABundlePEM:      nil,
-				ConnectTimeout:   0,
-				HeaderTimeout:    0,
-				RequestTimeout:   0,
-				MaxRetryAfter:    0,
-				MinTLSVersion:    0,
-				AllowCleartext:   false,
-				RateLimitHeaders: false,
-				KeyAsSegment:     false}
+			cfg := noSecretConfig(secret)
 			cfg.BaseURL = tt.setup(t, cfg)
 
 			store, err := httpstore.New(cfg)

@@ -31,6 +31,26 @@ const (
 	cmdPing          = "ping"
 )
 
+// initFixture holds the keys, commands and options that the rows of TestInit share.
+type initFixture struct {
+	setSegs, keySegs, bothSegs           map[string]redissegment.SegmentOptions
+	atomicOpts                           *redissegment.Options
+	roPipe, plainPipe                    []string
+	setKey, keyID, setID, pingCmd        string
+	smis, exists, existsKey, script, sha string
+}
+
+type initCase struct {
+	wantErr       error
+	store         *fakeStore
+	opts          *redissegment.Options
+	name          string
+	wantMsg       string
+	wantScriptCmd string
+	wantPipelines [][]string
+	wantClass     redissegment.Class
+}
+
 func TestScriptSHAIsTheSHAOfTheScript(t *testing.T) {
 	t.Parallel()
 
@@ -136,15 +156,6 @@ func TestInit_KeyOfAnotherType(t *testing.T) {
 	assert.Equal(t, redissegment.ClassServer, prov.Status().LastFailure)
 }
 
-// initFixture holds the keys, commands and options that the rows of TestInit share.
-type initFixture struct {
-	setSegs, keySegs, bothSegs           map[string]redissegment.SegmentOptions
-	atomicOpts                           *redissegment.Options
-	roPipe, plainPipe                    []string
-	setKey, keyID, setID, pingCmd        string
-	smis, exists, existsKey, script, sha string
-}
-
 func newInitFixture() initFixture {
 	const (
 		setKey  = "semaphore:segment:{beta}"
@@ -185,18 +196,7 @@ func newInitFixture() initFixture {
 	}
 }
 
-type initCase struct {
-	wantErr       error
-	store         *fakeStore
-	opts          *redissegment.Options
-	name          string
-	wantMsg       string
-	wantScriptCmd string
-	wantPipelines [][]string
-	wantClass     redissegment.Class
-}
-
-func initCasesA(fx initFixture) []initCase {
+func initCasesA(fx *initFixture) []initCase {
 	return []initCase{
 		{
 			name:  "set layout probes SMISMEMBER and EXISTS of its own key",
@@ -343,7 +343,7 @@ func initCasesA(fx initFixture) []initCase {
 	}
 }
 
-func initCasesB(fx initFixture) []initCase {
+func initCasesB(fx *initFixture) []initCase {
 	return []initCase{
 		{
 			name:  "set layout without SMISMEMBER",
@@ -467,7 +467,7 @@ func TestInit(t *testing.T) {
 
 	fx := newInitFixture()
 
-	tests := slices.Concat(initCasesA(fx), initCasesB(fx))
+	tests := slices.Concat(initCasesA(&fx), initCasesB(&fx))
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

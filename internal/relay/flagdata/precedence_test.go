@@ -127,7 +127,7 @@ func (b *twoBuckets) pass(t *testing.T) {
 	t.Helper()
 
 	out := make(chan flagsource.Event, 1000)
-	testhelpers.LogError(t, b.src.Poll(t.Context(), out))
+	require.NoError(t, b.src.Poll(t.Context(), out))
 
 	close(out)
 
