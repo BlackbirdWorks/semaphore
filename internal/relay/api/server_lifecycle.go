@@ -134,6 +134,7 @@ func (s *Server) stopWasRequested() bool {
 
 	for _, l := range []net.Listener{s.listener, s.monitoringListener} {
 		if l != nil {
+			//nolint:errcheck // best-effort close during teardown or error rollback
 			_ = l.Close()
 		}
 	}
@@ -475,6 +476,7 @@ func (s *Server) serve(
 		if err != nil {
 			// the shutdown context ended: the requests still in flight are cut
 			cut := int(counter.inFlight.Load())
+			//nolint:errcheck // best-effort close during teardown or error rollback
 			_ = srv.Close()
 
 			s.shutdown.addCut(cut)

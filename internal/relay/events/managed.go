@@ -585,11 +585,11 @@ func (m *managed) startClose(ctx context.Context) {
 			// process: the steps after it still run and the channel of the instance is still closed
 			guarded := logctx.With(ctx, m.logger)
 
-			_ = panicguard.Call(guarded, "close the exporter instance: stop", func() { m.stopManager(drain) })
-			_ = panicguard.Call(guarded, "close the exporter instance: release", func() {
+			panicguard.Run(guarded, "close the exporter instance: stop", func() { m.stopManager(drain) })
+			panicguard.Run(guarded, "close the exporter instance: release", func() {
 				m.release(context.WithoutCancel(ctx))
 			})
-			_ = panicguard.Call(guarded, "close the exporter instance: finalize", m.finalize)
+			panicguard.Run(guarded, "close the exporter instance: finalize", m.finalize)
 		}()
 	})
 }
@@ -626,6 +626,7 @@ func (m *managed) stopManager(drain context.Context) {
 	m.abandoned.Store(true)
 
 	// the calls were cancelled: this waits for them to return and flushes nothing more
+	//nolint:errcheck // best-effort stop after drain deadline passed
 	_ = m.mgr.Stop(context.WithoutCancel(drain))
 }
 
@@ -649,14 +650,14 @@ func (m *managed) finalize() {
 	// and every later instance of the name would wait for ever); its drops are then counted as none
 	var dropped uint64
 
-	_ = panicguard.Call(logctx.With(context.Background(), m.logger), "close the exporter instance: dropped count",
+	panicguard.Run(logctx.With(context.Background(), m.logger), "close the exporter instance: dropped count",
 		func() { dropped = uint64(max(m.mgr.DroppedEvents(), 0)) })
 
 	// the instance of a replaced exporter keeps counting until it ends: its final count is kept in the name
 	var lost int64
 
 	if m.def.UsageLost != nil {
-		_ = panicguard.Call(logctx.With(context.Background(), m.logger), "close the exporter instance: usage lost",
+		panicguard.Run(logctx.With(context.Background(), m.logger), "close the exporter instance: usage lost",
 			func() { lost = max(m.def.UsageLost(), 0) })
 	}
 

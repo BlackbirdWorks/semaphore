@@ -1,7 +1,7 @@
 package flagruntime
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"maps"
@@ -421,7 +421,7 @@ func definitionHashes(doc *flagspec.SegmentsDocument) map[string]uint64 {
 	hashes := make(map[string]uint64, len(doc.Segments))
 
 	for i := range doc.Segments {
-		data, err := jsonv2.Marshal(&doc.Segments[i], jsonkit.Wire())
+		data, err := json.Marshal(&doc.Segments[i], jsonkit.Wire())
 		if err != nil {
 			data = []byte(doc.Segments[i].Name) // cannot happen for this struct; the name still tells the segment
 		}

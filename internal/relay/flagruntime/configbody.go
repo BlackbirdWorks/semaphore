@@ -1,7 +1,7 @@
 package flagruntime
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"slices"
@@ -82,18 +82,18 @@ func (f *FlagSet) encodeConfigMember(key string, flag *flagdef.InternalFlag) ([]
 		shown = form.served(flag)
 	}
 
-	keyJSON, err := jsonv2.Marshal(key, jsonkit.Wire())
+	keyJSON, err := json.Marshal(key, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("encoding the flag key %q: %w", key, err)
 	}
 
-	data, err := jsonv2.Marshal(shown, jsonkit.Wire())
+	data, err := json.Marshal(shown, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("encoding the flag %q: %w", key, err)
 	}
 
 	if len(names) > 0 {
-		extra, extraErr := jsonv2.Marshal(
+		extra, extraErr := json.Marshal(
 			segmentsSuffix{Segments: names, RequiresServerEvaluation: requires},
 			jsonkit.Wire(),
 		)

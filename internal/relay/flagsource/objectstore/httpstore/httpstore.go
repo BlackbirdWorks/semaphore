@@ -5,7 +5,7 @@ import (
 	"crypto/sha256"
 	"crypto/tls"
 	"encoding/hex"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -232,12 +232,13 @@ type unauthorizedError struct{}
 
 // Format implements [fmt.Formatter]: every verb prints the count and never a value.
 func (h HTTPHeaders) Format(f fmt.State, _ rune) {
+	//nolint:errcheck // fmt.State.Write errors cannot be returned from Format
 	_, _ = f.Write([]byte("HTTPHeaders{" + strconv.Itoa(len(h)) + " " + headersRedacted + "}"))
 }
 
 // MarshalJSON implements [json.Marshaler]: a value is never written.
 func (HTTPHeaders) MarshalJSON() ([]byte, error) {
-	out, err := jsonv2.Marshal(headersRedacted, jsonkit.Wire())
+	out, err := json.Marshal(headersRedacted, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("headers: %w", err)
 	}
@@ -440,6 +441,7 @@ func positiveOr(value, fallback time.Duration) time.Duration {
 
 // Format implements [fmt.Formatter]: the store prints its origin and base path, never a header.
 func (s *Store) Format(f fmt.State, _ rune) {
+	//nolint:errcheck // fmt.State.Write errors cannot be returned from Format
 	_, _ = f.Write([]byte("HTTPStore{" + s.origin + s.base + "}"))
 }
 
@@ -732,6 +734,7 @@ func (s *Store) fetch(httpReq *http.Request, held string, limit int64) (objectst
 
 	defer func() {
 		httpclient.Drain(resp.Body)
+		//nolint:errcheck // best-effort HTTP body close after reading or on error path
 		_ = resp.Body.Close()
 	}()
 

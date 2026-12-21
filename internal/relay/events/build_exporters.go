@@ -352,6 +352,7 @@ func (d *ExporterDef) GoString() string { return d.String() }
 
 // Format implements [fmt.Formatter] so that no verb prints the exporter or its configuration.
 func (d *ExporterDef) Format(f fmt.State, _ rune) {
+	//nolint:errcheck // fmt.State.Write errors cannot be returned from Format
 	_, _ = f.Write([]byte(d.String()))
 }
 
@@ -363,6 +364,7 @@ func (d *ExporterDef) LogValue() slog.Value {
 // wrapper returns the counting wrapper that NewExporterDef put in the configuration. It is not a field: a field of the
 // definition that holds the wrapper would print the secrets it scrubs when the definition is printed by value.
 func (d *ExporterDef) wrapper() *countingExporter {
+	//nolint:errcheck // optional extraction; zero value indicates absent or non-matching type
 	wrapper, _ := d.Config.Exporter.(*countingExporter)
 
 	return wrapper

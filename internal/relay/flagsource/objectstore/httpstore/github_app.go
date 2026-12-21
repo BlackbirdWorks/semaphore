@@ -157,6 +157,7 @@ func NewGitHubAppTokens(cfg GitHubAppConfig, opts ...GitHubAppOption) (*GitHubAp
 
 // Format implements [fmt.Formatter]: no verb prints the token or the key.
 func (*GitHubAppTokens) Format(f fmt.State, _ rune) {
+	//nolint:errcheck // fmt.State.Write errors cannot be returned from Format
 	_, _ = f.Write([]byte("githubAppTokens{[redacted]}"))
 }
 
@@ -359,6 +360,7 @@ func (t *GitHubAppTokens) exchange(
 
 	defer func() {
 		httpclient.Drain(resp.Body)
+		//nolint:errcheck // best-effort HTTP body close after reading or on error path
 		_ = resp.Body.Close()
 	}()
 

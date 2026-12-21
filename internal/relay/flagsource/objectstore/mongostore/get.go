@@ -364,6 +364,7 @@ func (s *Store) find(ctx context.Context, collection string, limit int64, strip 
 		return nil, classify(ctx, err)
 	}
 
+	//nolint:errcheck // best-effort cursor/stream close on return
 	defer func() { _ = cursor.Close(ctx) }()
 
 	got := newHarvest(strip)

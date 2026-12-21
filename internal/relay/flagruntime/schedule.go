@@ -2,7 +2,7 @@ package flagruntime
 
 import (
 	"context"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"slices"
 	"strconv"
@@ -238,7 +238,7 @@ func (e *Engine) takeScheduled(ctx context.Context) {
 	// again it would fail again at every wake, and the items after it are queued as usual. The next change of its flag
 	// set computes it anew.
 	for idx := range pending {
-		_ = panicguard.Call(ctx, "queue a scheduled change", func() { e.takeOne(&pending[idx]) })
+		panicguard.Run(ctx, "queue a scheduled change", func() { e.takeOne(&pending[idx]) })
 	}
 }
 
@@ -331,14 +331,16 @@ func (t timedFlag) InProcessForm() (*flagdef.InternalFlag, bool) {
 
 // Internal returns the flag itself, so that a notifier reads it.
 func (t timedFlag) Internal() *flagdef.InternalFlag {
-	internal, _ := t.Flag.(*flagdef.InternalFlag)
+	if internal, ok := t.Flag.(*flagdef.InternalFlag); ok {
+		return internal
+	}
 
-	return internal
+	return nil
 }
 
 // MarshalJSON encodes the flag.
 func (t timedFlag) MarshalJSON() ([]byte, error) {
-	data, err := jsonv2.Marshal(t.Flag, jsonkit.Wire())
+	data, err := json.Marshal(t.Flag, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("encoding the flag: %w", err)
 	}

@@ -252,6 +252,7 @@ func (s *Store) snapshot(ctx context.Context, collection string, limit int64, si
 		return nil, err
 	}
 
+	//nolint:errcheck // best-effort cursor/stream close on return
 	defer func() { _ = cursor.Close(ctx) }()
 
 	got := newHarvest(true)

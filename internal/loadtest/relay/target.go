@@ -2,7 +2,7 @@ package relay
 
 import (
 	"encoding/json/jsontext"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"io"
@@ -109,21 +109,21 @@ func countFlags(body []byte) (int, error) {
 		Flags jsontext.Value `json:"flags"`
 	}
 
-	err := jsonv2.Unmarshal(body, &resp, jsonkit.Lenient())
+	err := json.Unmarshal(body, &resp, jsonkit.Lenient())
 	if err != nil {
 		return 0, fmt.Errorf("invalid bulk response: %w", err)
 	}
 
 	var asArray []jsontext.Value
 
-	err = jsonv2.Unmarshal(resp.Flags, &asArray, jsonkit.Lenient())
+	err = json.Unmarshal(resp.Flags, &asArray, jsonkit.Lenient())
 	if err == nil {
 		return max(1, len(asArray)), nil
 	}
 
 	var asMap map[string]jsontext.Value
 
-	err = jsonv2.Unmarshal(resp.Flags, &asMap, jsonkit.Lenient())
+	err = json.Unmarshal(resp.Flags, &asMap, jsonkit.Lenient())
 	if err != nil {
 		return 0, fmt.Errorf("bulk response without flags: %w", err)
 	}
@@ -211,7 +211,7 @@ func checkResponse(endpoint Endpoint, body []byte) error {
 		Failed    bool   `json:"failed"`
 	}
 
-	err := jsonv2.Unmarshal(body, &evalResp, jsonkit.Lenient())
+	err := json.Unmarshal(body, &evalResp, jsonkit.Lenient())
 	if err != nil {
 		return fmt.Errorf("invalid response: %w", err)
 	}
@@ -235,15 +235,18 @@ func (t *Target) Eval(worker, i int) error {
 		return fmt.Errorf("execute relay eval request: %w", err)
 	}
 
+	//nolint:errcheck // best-effort HTTP body close after reading or on error path
 	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
+		//nolint:errcheck // best-effort connection drain before close
 		_, _ = io.Copy(io.Discard, resp.Body)
 
 		return fmt.Errorf("%w %d", errUnexpectedStatus, resp.StatusCode)
 	}
 
 	if want := 1 + btoi(t.h2c); resp.ProtoMajor != want {
+		//nolint:errcheck // best-effort connection drain before close
 		_, _ = io.Copy(io.Discard, resp.Body)
 
 		return fmt.Errorf("%w%d, expected HTTP/%d", errResponseProtocolIsHTTP, resp.ProtoMajor, want)
@@ -252,6 +255,7 @@ func (t *Target) Eval(worker, i int) error {
 	if t.endpoint != SemaphoreEval {
 		// the body is never inspected: drain it (to reuse the connection) without buffering it,
 		// a bulk response is large and would distort the memory measurements of the soak
+		//nolint:errcheck // best-effort connection drain before close
 		_, _ = io.Copy(io.Discard, resp.Body)
 
 		return nil
@@ -291,6 +295,7 @@ func (t *Target) countFlagsPerCall() (int, error) {
 		return 0, fmt.Errorf("execute relay count request: %w", err)
 	}
 
+	//nolint:errcheck // best-effort HTTP body close after reading or on error path
 	defer func() { _ = resp.Body.Close() }()
 
 	body, err := boundedio.Read(resp.Body, maxResponseBytes)

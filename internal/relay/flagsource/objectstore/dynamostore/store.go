@@ -178,6 +178,7 @@ func New(provider Provider, connectionName string, logger *slog.Logger, opts ...
 
 // Format implements [fmt.Formatter]: every verb prints the name of the connection and nothing else.
 func (s *Store) Format(f fmt.State, _ rune) {
+	//nolint:errcheck // fmt.State.Write errors cannot be returned from Format
 	_, _ = f.Write([]byte("DynamoDBStore{" + s.connection + "}"))
 }
 
@@ -312,6 +313,7 @@ func (s *Store) knows(file string, set *deltaset.Set) func(key string, listed in
 
 // pkOf is the partition key of a file that [fileOf] accepted.
 func pkOf(file string) string {
+	//nolint:errcheck // file key was already validated by fileOf
 	pk, _ := dynamokey.FilePK(file) // the file was checked
 
 	return pk

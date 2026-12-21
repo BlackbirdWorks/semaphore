@@ -48,6 +48,7 @@ func ListenUnix(ctx context.Context, path string, mode fs.FileMode) (net.Listene
 		return nil, fmt.Errorf("create the directory of the unix socket: %w", err)
 	}
 
+	//nolint:errcheck // best-effort temp file/directory cleanup
 	defer func() { _ = os.RemoveAll(dir) }()
 
 	staging := filepath.Join(dir, unixSocketRenameName)
@@ -59,6 +60,7 @@ func ListenUnix(ctx context.Context, path string, mode fs.FileMode) (net.Listene
 
 	unixListener, ok := listener.(*net.UnixListener)
 	if !ok {
+		//nolint:errcheck // best-effort close during teardown or error rollback
 		_ = listener.Close()
 
 		return nil, fmt.Errorf("listen on the unix socket %s: %w", path, errNotUnixListener)
@@ -73,6 +75,7 @@ func ListenUnix(ctx context.Context, path string, mode fs.FileMode) (net.Listene
 	}
 
 	if err != nil {
+		//nolint:errcheck // best-effort close during teardown or error rollback
 		_ = unixListener.Close()
 
 		return nil, fmt.Errorf("place the unix socket at %s: %w", path, err)
@@ -80,6 +83,7 @@ func ListenUnix(ctx context.Context, path string, mode fs.FileMode) (net.Listene
 
 	placed, err := os.Lstat(path)
 	if err != nil {
+		//nolint:errcheck // best-effort close during teardown or error rollback
 		_ = unixListener.Close()
 
 		return nil, fmt.Errorf("inspect the unix socket %s: %w", path, err)
@@ -116,6 +120,7 @@ func (l *socketListener) Close() error {
 
 	info, statErr := os.Lstat(l.path)
 	if statErr == nil && info.Mode().Type() == fs.ModeSocket && os.SameFile(l.placed, info) {
+		//nolint:errcheck // best-effort temp file/directory cleanup
 		_ = os.Remove(l.path)
 	}
 

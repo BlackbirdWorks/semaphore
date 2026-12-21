@@ -112,6 +112,7 @@ func (OSFileSystem) OpenFile(root, key string) (File, error) {
 		return File{}, err
 	}
 
+	//nolint:errcheck // best-effort close during teardown or error rollback
 	defer func() { _ = dir.Close() }()
 
 	file, err := dir.OpenFile(FileKeyPath(key), openFlags, 0)
@@ -180,6 +181,7 @@ func (s *Store) Get(ctx context.Context, req objectstore.GetRequest) (objectstor
 		return objectstore.Object{}, err
 	}
 
+	//nolint:errcheck // best-effort close during teardown or error rollback
 	defer func() { _ = file.Close() }()
 
 	size := info.Size()
@@ -227,12 +229,14 @@ func (s *Store) open(ctx context.Context, key string) (File, os.FileInfo, error)
 	// make the store read a file it did not look at
 	info, err := file.Stat()
 	if err != nil {
+		//nolint:errcheck // best-effort close during teardown or error rollback
 		_ = file.Close()
 
 		return File{}, nil, fileFailure(ctx, fmt.Errorf("stat: %w", err))
 	}
 
 	if !info.Mode().IsRegular() {
+		//nolint:errcheck // best-effort close during teardown or error rollback
 		_ = file.Close()
 
 		return File{}, nil, fileFailure(ctx, fmt.Errorf("%w: %s", ErrNotRegular, info.Mode().Type()))
@@ -392,6 +396,7 @@ func classifyFileError(err error) error {
 // "path escapes from parent.json" must not be taken for an escape.
 func isEscape(err error) bool {
 	for current := err; current != nil; current = errors.Unwrap(current) {
+		//idioms:allow errtext: os.Root returns an untyped error; exact leaf match avoids matching filenames
 		if current.Error() == escapeMessage {
 			return true
 		}

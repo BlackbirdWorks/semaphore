@@ -104,8 +104,10 @@ func disconnect(ctx context.Context, client MongoReaderClient) {
 		defer close(done)
 
 		// a panic of the driver must not take the process down from a goroutine nobody waits for
+		//nolint:errcheck // discards recovered panic value in defer
 		defer func() { _ = recover() }()
 
+		//nolint:errcheck // best-effort close during teardown or error rollback
 		_ = client.Disconnect(closeCtx)
 	}()
 

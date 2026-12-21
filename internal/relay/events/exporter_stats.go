@@ -3,7 +3,7 @@ package events
 import (
 	"context"
 	"encoding/base64"
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -157,6 +157,8 @@ func (*countingExporter) String() string { return bootstrap.RedactedValue }
 func (*countingExporter) GoString() string { return bootstrap.RedactedValue }
 
 // Format implements [fmt.Formatter].
+//
+//nolint:errcheck // fmt.State.Write errors cannot be returned from Format
 func (*countingExporter) Format(f fmt.State, _ rune) { _, _ = f.Write([]byte(bootstrap.RedactedValue)) }
 
 // Export implements [exporter.Exporter]: it exports the batch, retrying a failure (see exportBatch). The byte limit is
@@ -328,7 +330,7 @@ func jsonEscaped(secret string, escapeHTML bool) string {
 		opts = jsonkit.Wire()
 	}
 
-	encoded, err := jsonv2.Marshal(secret, opts)
+	encoded, err := json.Marshal(secret, opts)
 	if err != nil {
 		return ""
 	}

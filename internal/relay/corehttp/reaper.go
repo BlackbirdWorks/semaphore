@@ -103,6 +103,6 @@ func (r *reaper) run(ctx context.Context) {
 // serving, and the connection of the failed close is left to its own timeouts.
 func (r *reaper) closeAll(ctx context.Context) {
 	for _, closeOne := range r.take() {
-		_ = panicguard.Call(ctx, "corehttp stream close", closeOne)
+		panicguard.Run(ctx, "corehttp stream close", closeOne)
 	}
 }

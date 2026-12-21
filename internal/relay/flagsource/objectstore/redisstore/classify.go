@@ -73,6 +73,7 @@ func classify(ctx context.Context, err error) error {
 
 	// The socket deadline of the client is the deadline of the context, and it can fire before the context itself
 	// reports the end: a deadline that has passed is the same failure, whichever of the two is seen first.
+	//nolint:forbidigo // compares against Go runtime clock used by ctx.Deadline
 	if deadline, ok := ctx.Deadline(); ok && !time.Now().Before(deadline) {
 		return deadlineFailure()
 	}

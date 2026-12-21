@@ -61,6 +61,7 @@ func (c *Config) fromKubeconfig() (*rest.Config, string, error) {
 		return nil, "", fmt.Errorf("%w: %s", ErrKubeconfigUnreadable, c.Kubeconfig)
 	}
 
+	//nolint:errcheck // best-effort close during teardown or error rollback
 	_ = file.Close()
 
 	rules := &clientcmd.ClientConfigLoadingRules{ExplicitPath: c.Kubeconfig}

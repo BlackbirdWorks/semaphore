@@ -1,7 +1,7 @@
 package bootstrap
 
 import (
-	jsonv2 "encoding/json/v2"
+	"encoding/json/v2"
 	"fmt"
 	"reflect"
 
@@ -185,6 +185,7 @@ func (c Connection) Type() string {
 // Format implements [fmt.Formatter]: a connection prints its type only, so that no verb reaches a secret of a member
 // (fmt does not call the Format method of a field while it prints a value for a verb that does not fit).
 func (c Connection) Format(f fmt.State, _ rune) {
+	//nolint:errcheck // fmt.State.Write errors cannot be returned from Format
 	_, _ = f.Write([]byte("Connection{" + c.Type() + "}"))
 }
 
@@ -304,9 +305,12 @@ func (c Connection) MarshalYAML() (any, error) { //nolint:unparam // yaml.Marsha
 
 // MarshalJSON implements [json.Marshaler] through the YAML form.
 func (c Connection) MarshalJSON() ([]byte, error) {
-	v, _ := c.MarshalYAML()
+	v, err := c.MarshalYAML()
+	if err != nil {
+		return nil, fmt.Errorf("marshal connection yaml: %w", err)
+	}
 
-	out, err := jsonv2.Marshal(v, jsonkit.Wire())
+	out, err := json.Marshal(v, jsonkit.Wire())
 	if err != nil {
 		return nil, fmt.Errorf("marshal connection: %w", err)
 	}

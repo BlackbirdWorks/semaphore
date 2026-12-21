@@ -347,6 +347,7 @@ func fallbackTLS(conn *pgx.ConnConfig) []*tls.Config {
 
 // Format implements [fmt.Formatter]: every verb prints the name of the type and nothing of the setting.
 func (*Store) Format(f fmt.State, _ rune) {
+	//nolint:errcheck // fmt.State.Write errors cannot be returned from Format
 	_, _ = f.Write([]byte("PostgresStore"))
 }
 

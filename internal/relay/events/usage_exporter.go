@@ -143,6 +143,7 @@ func DialWithin[C interface{ Close() }](ctx context.Context, dial func() (C, err
 	case <-ctx.Done():
 		go func() {
 			// the dial that comes after the caller left has nobody to close its client
+			//nolint:errcheck // discards recovered panic value in defer
 			defer func() { _ = recover() }()
 
 			if got := <-done; got.Err == nil {
