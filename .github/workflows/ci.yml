@@ -812,11 +812,12 @@ jobs:
         run: |
           gh cache list --ref refs/heads/main --limit 1000 --json id,key,createdAt > caches.json \
             || { echo "::warning::could not list the caches"; exit 0; }
-          # Group id: the rolling name (`go-<name>`), or the CodeQL key without its trailing `-<sha>-<run>-<n>`.
+          # Group id: the whole rolling name (`go-<name>`, the key up to its `-<runner os>-` part, so `go-lint-none` and
+          # `go-lint-vet` are separate groups), or the CodeQL key without its trailing `-<sha>-<run>-<n>`.
           # Keep count: 1 for rolling caches, 3 for CodeQL overlay databases.
           jq -r '
             map(select(.key | startswith("go-") or startswith("codeql-overlay-base-database-")))
-            | map(. + {group: (if (.key | startswith("go-")) then (.key | split("-")[:2] | join("-"))
+            | map(. + {group: (if (.key | startswith("go-")) then (.key | sub("-(Linux|Windows|macOS)-.*$"; ""))
                                else (.key | sub("-[0-9a-f]{40}-[0-9]+-[0-9]+$"; "")) end)})
             | group_by(.group)[]
             | sort_by(.createdAt) | reverse
