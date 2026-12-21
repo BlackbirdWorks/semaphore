@@ -8,6 +8,15 @@ import (
 	"unicode/utf8"
 )
 
+const (
+	matchEqual matchKind = iota
+	matchPrefix
+	matchSuffix
+)
+
+// containsBuffer is the size of the buffers that [StringOperation.asciiContains] folds into, on the stack.
+const containsBuffer = 256
+
 // StringOperation compares string operands.
 type StringOperation struct {
 	NullOperation
@@ -16,6 +25,8 @@ type StringOperation struct {
 	// does not scan it on every call.
 	rhsASCII bool
 }
+
+type matchKind int
 
 // EQ reports whether two string operands are equal.
 func (o *StringOperation) EQ(left, right Operand) (bool, error) {
@@ -196,14 +207,6 @@ func (o *StringOperation) get(left, right Operand) (string, string, error) {
 	return strings.ToLower(leftVal), strings.ToLower(rightVal), nil
 }
 
-type matchKind int
-
-const (
-	matchEqual matchKind = iota
-	matchPrefix
-	matchSuffix
-)
-
 // asciiMatch answers EQ, SW and EW without the lower-cased copies of [StringOperation.get] when both operands are
 // ASCII strings: the bytes are folded one by one while they are compared. ok is false when an operand is not an
 // ASCII string (it is not a string, or has a byte of 0x80 or more, valid UTF-8 or not): the caller takes the path
@@ -306,9 +309,6 @@ func (o *StringOperation) asciiCompareStrings(lhs, rhs string) (int, bool) {
 
 	return len(lhs) - len(rhs), true
 }
-
-// containsBuffer is the size of the buffers that [StringOperation.asciiContains] folds into, on the stack.
-const containsBuffer = 256
 
 // asciiContains answers CO for two ASCII strings with no allocation: they are folded into buffers on the stack and
 // searched there. ok is false when an operand is not an ASCII string, or one of them is longer than the buffers;

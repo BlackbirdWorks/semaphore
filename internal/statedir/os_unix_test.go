@@ -23,6 +23,49 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/statedir"
 )
 
+const outsideContent = "outside"
+
+var errStepMissing = errors.New("a step of the arrangement did not happen")
+
+// refusalCause is a directory that is not ours: prepare makes it at path and returns the paths whose whole trees
+// must be the same after the refusal.
+type refusalCause struct {
+	prepare    func(t *testing.T, path string) []string
+	name       string
+	wantErr    error
+	wantReason string
+}
+
+// refusal is what happened when a directory that is not ours was opened: the error, and the trees of the watched
+// paths before and after.
+type refusal struct {
+	err    error
+	before map[string]string
+	after  map[string]string
+}
+
+// refusalMode is a way to open a cache directory that is refused.
+type refusalMode struct {
+	attempt func(t *testing.T, path string, cause refusalCause) refusal
+	name    string
+}
+
+// hookedFS is the file system of the process with two hooks on the lock of its roots: afterLock runs when a lock was
+// taken, before Lock returns, and afterRelease when it was released. Each runs at most once.
+type hookedFS struct {
+	afterLock    func()
+	afterRelease func()
+	inner        statedir.OSFS
+}
+
+type hookedRoot struct {
+	statedir.Root
+
+	fs       *hookedFS
+	locked   sync.Once
+	released sync.Once
+}
+
 // TestOS_RestoreDiscardsIrregularFilesWithoutBlocking puts a FIFO, a symbolic link, a directory and a sparse file
 // of a terabyte where a snapshot copy or an object is expected. A FIFO that is opened blocks until a writer comes:
 // the restore must return, with the file discarded, and must not read the sparse file.
@@ -417,8 +460,6 @@ func modeOf(tb testing.TB, name string) fs.FileMode {
 	return info.Mode()
 }
 
-const outsideContent = "outside"
-
 // TestOS_AnyWriteThatDoesNotCompleteOpensTheDirectoryAgainByPath: a write that was rejected (the directory is not ours
 // any more) leaves the store ready to open the path again. If the rejected directory is moved aside and another one
 // is made at the path, the next save writes to the replacement; if it stays, every later write stays rejected. The
@@ -609,15 +650,6 @@ func TestOS_OwnershipIsCheckedAfterAForcedReopen(t *testing.T) {
 	assert.Equal(t, before, treeImage(t, dir))
 }
 
-// refusalCause is a directory that is not ours: prepare makes it at path and returns the paths whose whole trees
-// must be the same after the refusal.
-type refusalCause struct {
-	prepare    func(t *testing.T, path string) []string
-	name       string
-	wantErr    error
-	wantReason string
-}
-
 func refusalCauses() []refusalCause {
 	return []refusalCause{
 		{
@@ -700,20 +732,6 @@ func imagesOf(tb testing.TB, paths []string) map[string]string {
 	}
 
 	return out
-}
-
-// refusal is what happened when a directory that is not ours was opened: the error, and the trees of the watched
-// paths before and after.
-type refusal struct {
-	err    error
-	before map[string]string
-	after  map[string]string
-}
-
-// refusalMode is a way to open a cache directory that is refused.
-type refusalMode struct {
-	attempt func(t *testing.T, path string, cause refusalCause) refusal
-	name    string
 }
 
 func refusalModes() []refusalMode {
@@ -1000,16 +1018,6 @@ func receive[T any](ctx context.Context, t *testing.T, ch <-chan T) T {
 	return zero
 }
 
-var errStepMissing = errors.New("a step of the arrangement did not happen")
-
-// hookedFS is the file system of the process with two hooks on the lock of its roots: afterLock runs when a lock was
-// taken, before Lock returns, and afterRelease when it was released. Each runs at most once.
-type hookedFS struct {
-	afterLock    func()
-	afterRelease func()
-	inner        statedir.OSFS
-}
-
 func (h *hookedFS) Open(dir string) (statedir.Root, error) { //nolint:ireturn // implements the FS seam
 	root, err := h.inner.Open(dir)
 	if err != nil {
@@ -1017,14 +1025,6 @@ func (h *hookedFS) Open(dir string) (statedir.Root, error) { //nolint:ireturn //
 	}
 
 	return &hookedRoot{Root: root, fs: h}, nil
-}
-
-type hookedRoot struct {
-	statedir.Root
-
-	fs       *hookedFS
-	locked   sync.Once
-	released sync.Once
 }
 
 func (r *hookedRoot) Lock() (func() error, bool, error) {

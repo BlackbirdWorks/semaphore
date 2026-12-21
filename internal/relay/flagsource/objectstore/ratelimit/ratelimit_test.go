@@ -14,11 +14,19 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/ratelimit"
 )
 
+var errClose = errors.New("close failed")
+
 type store struct {
 	objectstore.NoLifecycle
 
 	gets, lists, heads atomic.Int64
 	noHead             bool
+}
+
+type closing struct {
+	store
+
+	closed, idled atomic.Bool
 }
 
 func (s *store) CanHead() bool { return !s.noHead }
@@ -212,14 +220,6 @@ func TestLister_Head(t *testing.T) {
 			assert.EqualValues(t, tt.wantRefused, limited.Refused())
 		})
 	}
-}
-
-var errClose = errors.New("close failed")
-
-type closing struct {
-	store
-
-	closed, idled atomic.Bool
 }
 
 func (c *closing) Close(context.Context) error {

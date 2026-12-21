@@ -20,6 +20,14 @@ import (
 
 const offlineTestInterval = 30 * time.Second
 
+// offlineAnswer is what the tests below read of one evaluation.
+type offlineAnswer struct {
+	err    error
+	value  any
+	reason flagdef.ResolutionReason
+	code   flagdef.ErrorCode
+}
+
 // An offline client reads no retriever on a tick of its poll, and reads again at the first tick after it is back
 // online. The time of the tests is the time of the synctest bubble.
 
@@ -95,14 +103,6 @@ func TestClient_CreatedOffline(t *testing.T) {
 		synctest.Wait()
 		assert.Zero(t, retriever.calls.Load())
 	})
-}
-
-// offlineAnswer is what the tests below read of one evaluation.
-type offlineAnswer struct {
-	err    error
-	value  any
-	reason flagdef.ResolutionReason
-	code   flagdef.ErrorCode
 }
 
 func answerOf[T model.JSONType](res model.VariationResult[T], err error) offlineAnswer {

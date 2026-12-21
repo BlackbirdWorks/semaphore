@@ -5,21 +5,6 @@ import (
 	"time"
 )
 
-// Ref names one object of a store: a connection of the bootstrap file and a key in it.
-type Ref struct {
-	Connection string
-	Key        string
-}
-
-// String is "connection/key", how logs and messages name an object.
-func (r Ref) String() string {
-	if r.Connection == BootstrapConnection {
-		return "the flags section of the bootstrap file"
-	}
-
-	return r.Connection + "/" + r.Key
-}
-
 // BootstrapConnection is the connection of the Ref of the flag set that the bootstrap file defines itself (the `flags`
 // section): it is no object of a store, so a source sends it without reading anything for the flag set itself.
 const BootstrapConnection = "$bootstrap"
@@ -29,12 +14,6 @@ const BootstrapConnection = "$bootstrap"
 // may not take it.
 const DefaultFlagSetName = "default"
 
-// BootstrapRef is the Ref of the flag set of the `flags` section.
-func BootstrapRef() Ref { return Ref{Connection: BootstrapConnection, Key: "flags"} }
-
-// FileKind says what a flag set file names an object as.
-type FileKind string
-
 // The kinds of the files a flag set file names.
 const (
 	// FileFlags is a flag file.
@@ -42,24 +21,6 @@ const (
 	// FileSegments is a segments file.
 	FileSegments FileKind = "segments"
 )
-
-// File is one flag file or segments file with its content.
-type File struct {
-	// Modified is the modification time that the store reports for the object; zero when it does not say. It is the
-	// same for every reader of the store.
-	Modified time.Time
-	// Ref is where the file is.
-	Ref Ref
-	// Kind is [FileFlags] or [FileSegments].
-	Kind FileKind
-	// Marker is the version marker of the object: equal markers of the same object mean equal content.
-	Marker string
-	// Bytes is the content of the file. The consumer treats it as immutable, and so must the source after it sent it.
-	Bytes []byte
-}
-
-// Kind is the kind of an [Event].
-type Kind uint8
 
 // The kinds of event.
 const (
@@ -77,9 +38,6 @@ const (
 	// KindPass: the source finished a full pass. Pass and Present are set.
 	KindPass
 )
-
-// Reason says in a closed set why a flag set file could not be read or resolved.
-type Reason string
 
 // The reasons of a [KindUnreadable] event.
 const (
@@ -104,11 +62,38 @@ const (
 	ReasonTimeout Reason = "timeout"
 )
 
-// Transient tells that a retry may fix the problem: the store could not answer now, or the object changed under the
-// reader. The other reasons are definitive.
-func (r Reason) Transient() bool {
-	return r == ReasonUnavailable || r == ReasonUnstable || r == ReasonTimeout
+// MaxIgnored is the number of keys that [Event.Ignored] lists.
+const MaxIgnored = 20
+
+// Ref names one object of a store: a connection of the bootstrap file and a key in it.
+type Ref struct {
+	Connection string
+	Key        string
 }
+
+// FileKind says what a flag set file names an object as.
+type FileKind string
+
+// File is one flag file or segments file with its content.
+type File struct {
+	// Modified is the modification time that the store reports for the object; zero when it does not say. It is the
+	// same for every reader of the store.
+	Modified time.Time
+	// Ref is where the file is.
+	Ref Ref
+	// Kind is [FileFlags] or [FileSegments].
+	Kind FileKind
+	// Marker is the version marker of the object: equal markers of the same object mean equal content.
+	Marker string
+	// Bytes is the content of the file. The consumer treats it as immutable, and so must the source after it sent it.
+	Bytes []byte
+}
+
+// Kind is the kind of an [Event].
+type Kind uint8
+
+// Reason says in a closed set why a flag set file could not be read or resolved.
+type Reason string
 
 // Event is a change that a source tells the consumer. It is plain data. Which fields are set depends on Kind.
 type Event struct {
@@ -167,6 +152,34 @@ type Scope struct {
 	Key string
 }
 
+// Incomplete is a place of a pass that could not be listed.
+type Incomplete struct {
+	// Detail is bounded text about the failure, never content.
+	Detail string
+	// Scope is the place.
+	Scope Scope
+	// Reason says why in the closed set of [Reason].
+	Reason Reason
+}
+
+// String is "connection/key", how logs and messages name an object.
+func (r Ref) String() string {
+	if r.Connection == BootstrapConnection {
+		return "the flags section of the bootstrap file"
+	}
+
+	return r.Connection + "/" + r.Key
+}
+
+// BootstrapRef is the Ref of the flag set of the `flags` section.
+func BootstrapRef() Ref { return Ref{Connection: BootstrapConnection, Key: "flags"} }
+
+// Transient tells that a retry may fix the problem: the store could not answer now, or the object changed under the
+// reader. The other reasons are definitive.
+func (r Reason) Transient() bool {
+	return r == ReasonUnavailable || r == ReasonUnstable || r == ReasonTimeout
+}
+
 // Contains tells whether the flag set file is in the place.
 func (s Scope) Contains(ref Ref) bool {
 	if s.Key != "" {
@@ -178,16 +191,3 @@ func (s Scope) Contains(ref Ref) bool {
 
 // String is how a message names the place.
 func (s Scope) String() string { return Label(s.Connection + "/" + s.Prefix + s.Key) }
-
-// Incomplete is a place of a pass that could not be listed.
-type Incomplete struct {
-	// Detail is bounded text about the failure, never content.
-	Detail string
-	// Scope is the place.
-	Scope Scope
-	// Reason says why in the closed set of [Reason].
-	Reason Reason
-}
-
-// MaxIgnored is the number of keys that [Event.Ignored] lists.
-const MaxIgnored = 20

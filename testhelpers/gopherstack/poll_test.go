@@ -15,11 +15,6 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/gopherstack"
 )
 
-var (
-	errBoom  = errors.New(textBoom)
-	errOther = errors.New("other")
-)
-
 const (
 	overall  = time.Second
 	perCall  = 300 * time.Millisecond
@@ -28,6 +23,17 @@ const (
 	opRecv   = "Receive"
 	opDelete = "Delete"
 )
+
+var (
+	errBoom  = errors.New(textBoom)
+	errOther = errors.New("other")
+)
+
+type wantError struct {
+	op       string
+	text     string
+	minCount int
+}
 
 // work makes a call that takes d, unless its context ends first.
 func work(d time.Duration) func(ctx context.Context) error {
@@ -42,12 +48,6 @@ func work(d time.Duration) func(ctx context.Context) error {
 }
 
 func fail(err error) func(context.Context) error { return func(context.Context) error { return err } }
-
-type wantError struct {
-	op       string
-	text     string
-	minCount int
-}
 
 func TestPollReportsWhatItSawAndGivesEveryCallItsOwnBound(t *testing.T) {
 	t.Parallel()

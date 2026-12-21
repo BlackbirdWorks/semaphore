@@ -1,6 +1,8 @@
 package bootstrap
 
-import "fmt"
+import (
+	"fmt"
+)
 
 // TLS is the certificate of a listener. It has one source: a pair of files (read at start and again when they change),
 // a pair of secrets (certificate and key as PEM from fromEnv or fromEnvB64, read at start; fromFile is refused, use

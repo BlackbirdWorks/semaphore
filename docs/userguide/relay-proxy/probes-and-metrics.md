@@ -12,7 +12,7 @@ curl -s http://localhost:1031/readyz
 | Path | Answers 200 | Answers 503 |
 |---|---|---|
 | `/livez` | While the process serves. It never depends on a source | Only while a `startup: wait` connection has not answered: `reason` is `waiting-for-connections` |
-| `/readyz` | Ready. `state` is `empty`, `serving` or `degraded` | `reason` is `starting`, `waiting-for-flag-sets`, `flag-source-unread`, `waiting-for-segment-stores`, `waiting-for-connections` or `shutting-down` |
+| `/readyz` | Ready. `state` is `empty`, `serving` or `degraded` | `reason` is `starting`, `waiting-for-flag-sets`, `flag-source-unread`, `waiting-for-segment-stores`, `waiting-for-snapshot-segments`, `waiting-for-connections` or `shutting-down` |
 | `/startupz` | The bootstrap file is applied and no `startup: wait` connection is awaited (a source may not have answered yet) | `reason` is `starting` or `waiting-for-connections` |
 | `/health` | `{"initialized": true}` | Never |
 
@@ -29,6 +29,7 @@ During the wait the relay already answers evaluation requests (the listener is u
 - Once ready it stays ready through a source outage and serves the last good flags.
 - `degraded` means a source that was read before, or a file, has a problem now. Read `/info`.
 - A relay with no flag sets is ready (`empty`).
+- With `server.inProcessEvaluation` on, `/readyz` also waits (503 `waiting-for-snapshot-segments`) for the snapshot segments that the flags of the served flag sets need inlined, until each has completed its first pull and the flag sets are built with its members. The wait ends at `startTimeout` and does not apply to a segment whose store failed its first dial; a connection with `startup: wait` fails the start as before, and `startup: skip` (the default) does not hold the relay. A flag set loaded later does not make a ready relay unready.
 
 ## Kubernetes
 

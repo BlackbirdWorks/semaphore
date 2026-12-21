@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"math"
 	"math/big"
+	"reflect"
 	"strconv"
 	"strings"
 
@@ -25,6 +26,29 @@ const (
 	// statesInline is the number of segment terms of a rule whose states are kept on the stack.
 	statesInline = 8
 )
+
+// maxNumberLen is the longest [jsonkit.Number] that is read as an identifier.
+const maxNumberLen = 64
+
+// maxExponent is the largest exponent of a [jsonkit.Number] that is read as an identifier: 10^400 is far beyond any id,
+// and a larger one would make the conversion expensive.
+const maxExponent = 400
+
+// errProviderPanic is the error of a provider that panicked.
+var errProviderPanic = errors.New("the segment provider panicked")
+
+// typedObject is the JSON form of a typed object, decoded, or the fact that it cannot be read.
+type typedObject struct {
+	value jsontext.Value
+	ok    bool
+}
+
+// memberReader finds members in JSON objects with one decoder, reused for every level of a path.
+type memberReader struct {
+	dec    *jsontext.Decoder
+	reader *bytes.Reader
+	opts   jsontext.Options
+}
 
 // unknownMatches reports whether a rule whose result is unknown matches: that is the policy of the rule when a
 // segment lookup could not be answered. A rule that is not valid for it never matches (see validate).
@@ -419,9 +443,6 @@ func sanitize(lookups []segment.Lookup) {
 	}
 }
 
-// errProviderPanic is the error of a provider that panicked.
-var errProviderPanic = errors.New("the segment provider panicked")
-
 // guardProvider runs a call of the provider, a panic being an error. Only the type of the panic value is reported: it
 // can hold identifiers.
 func guardProvider(work func() error) error {
@@ -534,12 +555,6 @@ func (q *queryContext) typedAttribute(prefix []string, object any, rest []string
 	return walkDecoded(converted.value, rest)
 }
 
-// typedObject is the JSON form of a typed object, decoded, or the fact that it cannot be read.
-type typedObject struct {
-	value jsontext.Value
-	ok    bool
-}
-
 // convertTyped converts a typed object to its JSON form, kept as the text: a number keeps every digit, and it is read
 // as a [jsonkit.Number] only where the path ends (see [walkDecoded]). A panic of the conversion
 // (a nil pointer embedded in the struct whose type has a MarshalJSON method, a marshaler that panics) is an
@@ -597,13 +612,6 @@ func walkDecoded(root jsontext.Value, path []string) (any, bool) {
 	}
 
 	return nil, true
-}
-
-// memberReader finds members in JSON objects with one decoder, reused for every level of a path.
-type memberReader struct {
-	dec    *jsontext.Decoder
-	reader *bytes.Reader
-	opts   jsontext.Options
 }
 
 // lastMember returns the value of the member called name (exact match) of the JSON object obj, the last one when the
@@ -694,7 +702,45 @@ func identifier(current any) (string, bool) {
 		return numberID(val)
 	}
 
-	return "", false
+	if text, ok := jsonNumberText(current); ok {
+		return text, true
+	}
+
+	return stringerID(current)
+}
+
+// stringerID is the text of a value of another type that has a String method (a time, a duration, a named text
+// type): the query language reads such a value as that text, so a segment written into the rules of an in-process
+// client answers the same. A String method that panics makes the value no identifier.
+func stringerID(current any) (string, bool) {
+	stringer, isStringer := current.(fmt.Stringer)
+	if !isStringer {
+		return "", false
+	}
+
+	var id string
+
+	func() {
+		defer func() { _ = recover() }()
+
+		id = stringer.String()
+	}()
+
+	return id, id != ""
+}
+
+// jsonNumberText reads the number of encoding/json (a string kind) as the text it holds: the query language reads it
+// as a text, so a segment written into the rules of an in-process client answers the same. It is found by its type,
+// the package is not imported (the repository reads JSON through pkgs/jsonkit).
+func jsonNumberText(current any) (string, bool) {
+	value := reflect.ValueOf(current)
+	if value.Kind() != reflect.String || value.Type().PkgPath() != "encoding/json" || value.Type().Name() != "Number" {
+		return "", false
+	}
+
+	text := value.String()
+
+	return text, text != ""
 }
 
 // integerID formats an integer of any kind.
@@ -738,9 +784,6 @@ func wholeFloatID(val float64) (string, bool) {
 	return strconv.FormatFloat(val, 'f', 0, 64), true
 }
 
-// maxNumberLen is the longest [jsonkit.Number] that is read as an identifier.
-const maxNumberLen = 64
-
 // numberID is the identifier of a [jsonkit.Number]: the digits of a whole number, exactly, whatever its size and the
 // way it is written ("1.0" and "1e3" are "1" and "1000"). A number with a fraction is not an identifier.
 func numberID(num jsonkit.Number) (string, bool) {
@@ -755,10 +798,6 @@ func numberID(num jsonkit.Number) (string, bool) {
 
 	return exact.Num().String(), true
 }
-
-// maxExponent is the largest exponent of a [jsonkit.Number] that is read as an identifier: 10^400 is far beyond any id,
-// and a larger one would make the conversion expensive.
-const maxExponent = 400
 
 func exponentTooLarge(num string) bool {
 	_, exponent, found := strings.Cut(strings.ToLower(num), "e")

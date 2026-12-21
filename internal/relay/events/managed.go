@@ -16,6 +16,29 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
+const (
+	stateRunning int32 = iota
+	stateDraining
+	stateStopped
+	stateCut
+)
+
+// parkedBatches is the number of batches that wait for room in the hand-off of an exporter with the block policy.
+const parkedBatches = 64
+
+// defaultMaxFlushBackoff is the longest pause between the flushes of a failing exporter when the retry has no
+// maximum backoff.
+const defaultMaxFlushBackoff = 30 * time.Second
+
+const (
+	kindFeature eventKind = iota
+	kindTracking
+	kindUsage
+)
+
+// kindCount is the number of kinds of events.
+const kindCount = int(kindUsage) + 1
+
 // managed is a running instance of an exporter: its definition, its engine manager, its own bounded hand-off
 // and the goroutine that moves the events from the hand-off to the manager.
 //
@@ -83,12 +106,35 @@ type nameEntry struct {
 	stats  nameStats
 }
 
-const (
-	stateRunning int32 = iota
-	stateDraining
-	stateStopped
-	stateCut
-)
+// stamped is an event of the hand-off of a block policy instance with the time its block deadline ends: the manager
+// gets the event itself, the hand-off goroutine takes the stamp off.
+type stamped struct {
+	Event
+
+	until time.Time
+}
+
+// limits are the sizes and the clock of the dispatcher that an instance takes.
+type limits struct {
+	after func(time.Duration) (<-chan time.Time, func())
+	now   func() time.Time
+	// stopRetries ends the retries of the exporter; it may be nil.
+	stopRetries    context.CancelFunc
+	handoff, batch int
+	drain          time.Duration
+}
+
+// eventKind is the type of events of an exporter or of an event, as a number: the feature type is the zero value.
+type eventKind uint8
+
+// parkedBatch is a batch in the waiting room, with the time its block deadline ends.
+type parkedBatch struct {
+	deadline time.Time
+	events   []Event
+}
+
+// waitLink hands the wait of a manager to its instance, which is built after the manager.
+type waitLink struct{ inst atomic.Pointer[managed] }
 
 func stateName(state int32) string {
 	switch state {
@@ -144,9 +190,6 @@ func newManaged(
 	return inst
 }
 
-// parkedBatches is the number of batches that wait for room in the hand-off of an exporter with the block policy.
-const parkedBatches = 64
-
 // run moves the events of the hand-off to the manager, in batches, until the hand-off is closed and empty.
 func (m *managed) run(ctx context.Context) {
 	defer close(m.consumed)
@@ -188,14 +231,6 @@ func (m *managed) queueGuarded(ctx context.Context, batch []Event) bool {
 	m.name.stats.handoff.Add(lost)
 
 	return false
-}
-
-// stamped is an event of the hand-off of a block policy instance with the time its block deadline ends: the manager
-// gets the event itself, the hand-off goroutine takes the stamp off.
-type stamped struct {
-	Event
-
-	until time.Time
 }
 
 // tryHandOff puts the event in the hand-off without waiting, with its deadline when the policy is block; any other
@@ -279,20 +314,6 @@ func (m *managed) fill(batch []Event) []Event {
 	return batch
 }
 
-// limits are the sizes and the clock of the dispatcher that an instance takes.
-type limits struct {
-	after func(time.Duration) (<-chan time.Time, func())
-	now   func() time.Time
-	// stopRetries ends the retries of the exporter; it may be nil.
-	stopRetries    context.CancelFunc
-	handoff, batch int
-	drain          time.Duration
-}
-
-// defaultMaxFlushBackoff is the longest pause between the flushes of a failing exporter when the retry has no
-// maximum backoff.
-const defaultMaxFlushBackoff = 30 * time.Second
-
 // dropOverflow counts an event lost because the hand-off was full.
 func (m *managed) dropOverflow() {
 	m.instance.handoff.Add(1)
@@ -304,18 +325,6 @@ func (m *managed) dropOverflow() {
 func (m *managed) wants(event Event) bool {
 	return kindOf(event) == m.eventType
 }
-
-// eventKind is the type of events of an exporter or of an event, as a number: the feature type is the zero value.
-type eventKind uint8
-
-const (
-	kindFeature eventKind = iota
-	kindTracking
-	kindUsage
-)
-
-// kindCount is the number of kinds of events.
-const kindCount = int(kindUsage) + 1
 
 // kindOfType is the kind of the eventType of an entry: the feature kind when it names none.
 func kindOfType(eventType string) eventKind {
@@ -402,12 +411,6 @@ func (m *managed) offer(events []Event) {
 			m.dropOverflow()
 		}
 	}
-}
-
-// parkedBatch is a batch in the waiting room, with the time its block deadline ends.
-type parkedBatch struct {
-	deadline time.Time
-	events   []Event
 }
 
 // parkBatch puts a copy of the events in the waiting room, stamped with its deadline (the block timeout from the
@@ -705,9 +708,6 @@ func (m *managed) release(ctx context.Context) {
 			slog.String("exporter", m.def.Name), slog.String("class", string(classify(err))))
 	}
 }
-
-// waitLink hands the wait of a manager to its instance, which is built after the manager.
-type waitLink struct{ inst atomic.Pointer[managed] }
 
 func (l *waitLink) begin() exporter.HandoffBudget {
 	if inst := l.inst.Load(); inst != nil {

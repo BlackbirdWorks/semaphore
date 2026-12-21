@@ -47,6 +47,13 @@ type compatPair struct {
 	inProcess, remote *openfeature.Client
 }
 
+// compatRow is one flag evaluated by both providers, with what each must answer.
+type compatRow struct {
+	name, kind, flag, key string
+	attrs                 map[string]any
+	wantRemote, wantProc  compatAnswer
+}
+
 // publishCompat publishes the compatibility flag set once for all the rows that read it: a second publish would
 // reload the relay while another row evaluates.
 func publishCompat(t *testing.T) extrasEnv {
@@ -110,13 +117,6 @@ func answer(
 
 		return compatAnswer{}
 	}
-}
-
-// compatRow is one flag evaluated by both providers, with what each must answer.
-type compatRow struct {
-	name, kind, flag, key string
-	attrs                 map[string]any
-	wantRemote, wantProc  compatAnswer
 }
 
 // numberRows is the four values of the check of the 32-bit module on each value type of a flag.

@@ -14,6 +14,10 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
+// hungBound is shorter than the 20 seconds after which the request of a hung server ends by itself: a generation that
+// is applied within it did not wait for that request.
+const hungBound = 5 * time.Second
+
 // The relay with two http servers, one of which accepts a request and never answers it, and the default timeouts of
 // the connections (the request ends after 20 seconds without an answer: the test never waits for that). The flag set of
 // the server that answers is served, and told to an open change stream once, with the id of its new state, while the
@@ -119,10 +123,6 @@ func tick(t *testing.T, rig *relayRig) {
 		require.FailNow(t, "no loop of the change source is waiting for a tick")
 	}
 }
-
-// hungBound is shorter than the 20 seconds after which the request of a hung server ends by itself: a generation that
-// is applied within it did not wait for that request.
-const hungBound = 5 * time.Second
 
 // awaitApplied waits for the engine to apply the generation, for less than the timeout of a hung request.
 func awaitApplied(t *testing.T, rig *relayRig, gen uint64) {

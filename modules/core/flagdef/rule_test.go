@@ -25,6 +25,9 @@ const (
 	variationE = "variation_E"
 )
 
+// progressiveHashRange is the number of buckets of a progressive rollout: 100% is 100 * PercentageMultiplier.
+const progressiveHashRange = uint32(100 * flagdef.PercentageMultiplier)
+
 type ruleEvaluateArgs struct {
 	user      ffcontext.Context
 	isDefault bool
@@ -1197,9 +1200,6 @@ func TestRule_Evaluate_EmptyKey(t *testing.T) {
 		})
 	}
 }
-
-// progressiveHashRange is the number of buckets of a progressive rollout: 100% is 100 * PercentageMultiplier.
-const progressiveHashRange = uint32(100 * flagdef.PercentageMultiplier)
 
 // keyWithHash returns a bucketing key that the rollout of the flag puts in the bucket hash.
 func keyWithHash(tb testing.TB, flagName string, hash uint32) string {

@@ -20,15 +20,6 @@ import (
 
 var errBoom = errors.New("boom")
 
-// failed passes the error of a call under test on, wrapped, so that a table of calls can return it.
-func failed(err error) error {
-	if err != nil {
-		return fmt.Errorf("call: %w", err)
-	}
-
-	return nil
-}
-
 // memory is the commands of an adapter on maps: one sorted set, and hashes by key.
 type memory struct {
 	hashes map[string]map[string]int64
@@ -38,6 +29,15 @@ type memory struct {
 	// onRange runs before every ZRange, with its number.
 	onRange func(call int)
 	ranges  int
+}
+
+// failed passes the error of a call under test on, wrapped, so that a table of calls can return it.
+func failed(err error) error {
+	if err != nil {
+		return fmt.Errorf("call: %w", err)
+	}
+
+	return nil
 }
 
 func (m *memory) HMGet(_ context.Context, keys, flags []string) ([]map[string]int64, error) {

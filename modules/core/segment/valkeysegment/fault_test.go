@@ -17,16 +17,12 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/valkeysegment"
 )
 
-// timeoutError is a network error that is a timeout.
-type timeoutError struct{}
-
-func (timeoutError) Error() string   { return "i/o timeout" }
-func (timeoutError) Timeout() bool   { return true }
-func (timeoutError) Temporary() bool { return true }
-
 var _ net.Error = timeoutError{}
 
 var errBadByte = errors.New("unexpected byte")
+
+// timeoutError is a network error that is a timeout.
+type timeoutError struct{}
 
 // fakeClient is the seam of the provider: it builds commands with the builder of a real client, and lets a test
 // replace what the client answers.
@@ -36,6 +32,12 @@ type fakeClient struct {
 	panics bool
 	panicB bool
 }
+
+func (timeoutError) Error() string { return "i/o timeout" }
+
+func (timeoutError) Timeout() bool { return true }
+
+func (timeoutError) Temporary() bool { return true }
 
 func (f *fakeClient) B() valkey.Builder {
 	if f.panicB {

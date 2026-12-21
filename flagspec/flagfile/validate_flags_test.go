@@ -18,6 +18,10 @@ var (
 	errInternalValidationErrorFlag = errors.New("internal validation error: flag definition could not be validated")
 )
 
+var errSentinel = errors.New("sentinel")
+
+type customError struct{}
+
 func TestValidateFlags(t *testing.T) {
 	t.Parallel()
 
@@ -109,10 +113,6 @@ func TestValidateFlags(t *testing.T) {
 		})
 	}
 }
-
-var errSentinel = errors.New("sentinel")
-
-type customError struct{}
 
 func (customError) Error() string { return "custom" }
 

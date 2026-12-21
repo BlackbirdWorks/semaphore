@@ -8,9 +8,17 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
-var _ Context = (*EvaluationContext)(nil)
-
 const anonymousAttribute = "anonymous"
+
+// ReservedKey is the evaluation context attribute holding the Semaphore specific fields
+// (currentDateTime, flagList, exporterMetadata).
+const ReservedKey = "semaphore"
+
+// LegacyReservedKey is the name that GO Feature Flag clients send for ReservedKey. It is still
+// accepted, ReservedKey wins when both are set.
+const LegacyReservedKey = "gofeatureflag"
+
+var _ Context = (*EvaluationContext)(nil)
 
 // Context is the evaluation context interface used to evaluate the flags.
 type Context interface {
@@ -107,14 +115,6 @@ func (u EvaluationContext) ToMap() map[string]any {
 
 	return resMap
 }
-
-// ReservedKey is the evaluation context attribute holding the Semaphore specific fields
-// (currentDateTime, flagList, exporterMetadata).
-const ReservedKey = "semaphore"
-
-// LegacyReservedKey is the name that GO Feature Flag clients send for ReservedKey. It is still
-// accepted, ReservedKey wins when both are set.
-const LegacyReservedKey = "gofeatureflag"
 
 // HasReservedKey tells if the attributes carry the reserved attribute, under any of its names.
 func HasReservedKey(attributes map[string]any) bool {

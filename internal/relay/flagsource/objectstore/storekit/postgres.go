@@ -14,12 +14,6 @@ const (
 	postgresSchemaSep = "."
 )
 
-// validKeyName reports whether name can be written in a key: a name of the database that has no dot and no slash, which
-// the key uses to tell the schema, the table and the flag set apart.
-func validKeyName(name string) bool {
-	return storename.ValidPostgresIdentifier(name) && !strings.ContainsAny(name, postgresSchemaSep+postgresFlagset)
-}
-
 // PostgresKey is the flag set that a key of a postgresql connection names.
 type PostgresKey struct {
 	// Schema is the schema of the table; empty for the search path of the connection.
@@ -28,6 +22,12 @@ type PostgresKey struct {
 	Table string
 	// Flagset selects the rows of one flag set of the table; empty for every row.
 	Flagset string
+}
+
+// validKeyName reports whether name can be written in a key: a name of the database that has no dot and no slash, which
+// the key uses to tell the schema, the table and the flag set apart.
+func validKeyName(name string) bool {
+	return storename.ValidPostgresIdentifier(name) && !strings.ContainsAny(name, postgresSchemaSep+postgresFlagset)
 }
 
 // ParsePostgresKey reads the key of a flag set of a postgresql connection: <table>.json, <schema>.<table>.json, and

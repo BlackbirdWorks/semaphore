@@ -22,6 +22,14 @@ const (
 	lruSmall = "{maxEntries: 1, shards: 1}"
 )
 
+const lruDisabled = "{enabled: false}"
+
+// failsAfter is a context whose Err reports an error from the n-th call: a build that stops at a later step.
+type failsAfter struct {
+	calls atomic.Int64
+	limit int64
+}
+
 // lruDoc is two lookup segments of one connection (so of one resolver) with the given lru lines.
 func lruDoc(lruA, lruB string) string {
 	def := func(name, lru string) string {
@@ -68,8 +76,6 @@ func lruSource() *segmenttest.MemorySource {
 		segLRUA: {memberAlice, memberBob}, segLRUB: {memberAlice, memberBob},
 	})
 }
-
-const lruDisabled = "{enabled: false}"
 
 // Each key of the cache of a lookup segment is the key of its lru, then of segments.lru, then the built-in default; the
 // cache of a segment with `enabled: false` is never used.
@@ -265,12 +271,6 @@ func TestEnv_LRUReloadRebuildsOneSegment(t *testing.T) {
 			assert.Equal(t, tt.wantCallB, askOne(t, view, source, segLRUB))
 		})
 	}
-}
-
-// failsAfter is a context whose Err reports an error from the n-th call: a build that stops at a later step.
-type failsAfter struct {
-	calls atomic.Int64
-	limit int64
 }
 
 func (*failsAfter) Deadline() (time.Time, bool) { return time.Time{}, false }

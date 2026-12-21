@@ -30,11 +30,6 @@ type Specs struct {
 	Hostname string
 }
 
-// SpecsFrom takes the sections of a bootstrap configuration.
-func SpecsFrom(cfg *bootstrap.Config) Specs {
-	return Specs{Connections: cfg.Connections, Exporters: cfg.Exporters, Notifiers: cfg.Notifiers}
-}
-
 // Builder builds exporters and notifiers from [Specs].
 type Builder struct {
 	// Factory gives the AWS clients and configurations of the connections. It is required for the AWS kinds.
@@ -63,6 +58,11 @@ type identity struct {
 	hostname string
 	// secrets are the resolved secret values, to hide them from the errors of the exporter.
 	secrets []string
+}
+
+// SpecsFrom takes the sections of a bootstrap configuration.
+func SpecsFrom(cfg *bootstrap.Config) Specs {
+	return Specs{Connections: cfg.Connections, Exporters: cfg.Exporters, Notifiers: cfg.Notifiers}
 }
 
 func newIdentity(kind string, spec any) (*identity, error) {

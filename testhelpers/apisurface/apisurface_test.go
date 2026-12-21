@@ -14,6 +14,11 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 )
 
+// TestPackages: a directory is a package when it holds a production file of the build; internal and testdata
+// directories, test-only directories and directories of files that the build leaves out are not, and a package added to
+// the tree is found without being named anywhere.
+const deepDir = "a/deep"
+
 //go:embed testdata/fixtures
 var fixturesFS embed.FS
 
@@ -30,11 +35,6 @@ func TestDeclarations(t *testing.T) {
 	assert.NotContains(t, got, "WindowsOnly")
 	assert.NotContains(t, got, "Ignored")
 }
-
-// TestPackages: a directory is a package when it holds a production file of the build; internal and testdata
-// directories, test-only directories and directories of files that the build leaves out are not, and a package added to
-// the tree is found without being named anywhere.
-const deepDir = "a/deep"
 
 func TestPackages(t *testing.T) {
 	t.Parallel()

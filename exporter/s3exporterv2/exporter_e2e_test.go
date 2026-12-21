@@ -32,6 +32,23 @@ const (
 	jsonFileSuffixPattern = `-[0-9]+\.json$`
 )
 
+// e2eExportCase is a row of TestE2E_Export.
+type e2eExportCase struct {
+	check        func(t *testing.T, content []byte, nbEvents int)
+	name         string
+	format       string
+	s3Path       string
+	filename     string
+	csvTemplate  string
+	wantKeyRegex string
+	// batches, when set, replaces nbEvents: one Export call per batch, all inside the frozen clock of the package.
+	batches [][]exporter.ExportableEvent
+	// wantLines are all the lines of all the objects of a row with batches (in any order).
+	wantLines []string
+	nbEvents  int
+	wantKeys  int
+}
+
 func events(n int) []exporter.ExportableEvent {
 	res := make([]exporter.ExportableEvent, 0, n)
 	for i := range n {
@@ -81,23 +98,6 @@ func flushedEvents(flushes, perFlush int) ([][]exporter.ExportableEvent, []strin
 	}
 
 	return batches, lines
-}
-
-// e2eExportCase is a row of TestE2E_Export.
-type e2eExportCase struct {
-	check        func(t *testing.T, content []byte, nbEvents int)
-	name         string
-	format       string
-	s3Path       string
-	filename     string
-	csvTemplate  string
-	wantKeyRegex string
-	// batches, when set, replaces nbEvents: one Export call per batch, all inside the frozen clock of the package.
-	batches [][]exporter.ExportableEvent
-	// wantLines are all the lines of all the objects of a row with batches (in any order).
-	wantLines []string
-	nbEvents  int
-	wantKeys  int
 }
 
 func TestE2E_Export(t *testing.T) {

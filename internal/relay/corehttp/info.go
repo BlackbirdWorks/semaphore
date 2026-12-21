@@ -27,6 +27,9 @@ type monitoring struct {
 	holder *flagruntime.Holder
 }
 
+// path is the unknown field path "object/path" of an object, kept in two parts so that no string is built for it.
+type path struct{ object, field string }
+
 // Probes returns the readiness of the core, which serves /readyz and /startupz.
 func (m monitoring) Probes() service.Probes {
 	return service.Probes{Ready: m.Readiness.Ready, Started: m.Readiness.Started, Live: m.Readiness.Live}
@@ -180,9 +183,6 @@ func UnknownFieldsInfo(status *relaycore.Status) []model.UnknownFieldsInfo {
 
 	return out
 }
-
-// path is the unknown field path "object/path" of an object, kept in two parts so that no string is built for it.
-type path struct{ object, field string }
 
 func (p path) String() string { return p.object + "/" + p.field }
 

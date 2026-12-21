@@ -37,6 +37,14 @@ const (
 	advExhaustiveSteps = 6
 )
 
+// Modes of a held request: it answers with the data of the moment it was released (advFresh), of the moment it arrived
+// (advOld), or, for a read, with the version before the last write (advLag: a replica that is behind).
+const (
+	advFresh = "fresh"
+	advOld   = "old"
+	advLag   = "lag"
+)
+
 type advReq struct {
 	ch   chan struct{}
 	desc string
@@ -67,6 +75,70 @@ type advStore struct {
 	// content makes the marker of an object a hash of its bytes, as an S3 ETag is: two writes of the same bytes have the
 	// same marker, whatever came between them. Otherwise the marker is the number of the write.
 	content bool
+}
+
+// advLagged is the answer of a replica that is behind.
+type advLagged struct {
+	err error
+	obj objectstore.Object
+}
+
+type advChooser interface{ n(k int) int }
+
+type advRand struct{ r *rand.Rand }
+
+// advDFS replays a recorded path and then takes the first choice; next advances to the following path.
+type advDFS struct {
+	path  []int
+	arity []int
+	pos   int
+}
+
+type advVer struct {
+	flag    string
+	visible bool
+}
+
+type advFile struct {
+	lastFile time.Time
+	lastMod  time.Time
+	ref      flagsource.Ref
+	flagKey  string
+	flag     string
+	last     string
+	lastSig  string
+	setBody  string
+	setKey   string
+	hist     []advVer
+	lastRank int
+	ptr      int
+	setOn    bool
+}
+
+type advRun struct {
+	t        *testing.T
+	ch       advChooser
+	src      *polling.Source
+	sched    *tickScheduler
+	out      chan flagsource.Event
+	store    *advStore
+	files    []*advFile
+	specs    map[string]polling.SourceSpec
+	current  []string
+	ops      []string
+	counter  int
+	failures int
+	biased   bool
+}
+
+// addedAndRemoved is a running source on the store a (free), with the store b ready for a source that is added and the
+// store c for a source whose read does not stop when its context ends.
+type addedAndRemoved struct {
+	src    *polling.Source
+	out    chan flagsource.Event
+	b, c   *gatedStore
+	cancel context.CancelFunc
+	done   chan error
 }
 
 func newAdvStore() *advStore {
@@ -181,12 +253,6 @@ func (s *advStore) Head(ctx context.Context, key string) (objectstore.ListEntry,
 	return entry, err
 }
 
-// advLagged is the answer of a replica that is behind.
-type advLagged struct {
-	err error
-	obj objectstore.Object
-}
-
 // laggingRead is the answer of a replica that has not seen the last write of the key: the version before it, with its
 // own marker and date. It reports false when the key was written once only.
 func (s *advStore) laggingRead(req objectstore.GetRequest) (advLagged, bool) {
@@ -213,14 +279,6 @@ func (s *advStore) laggingRead(req objectstore.GetRequest) (advLagged, bool) {
 
 	return advLagged{obj: objectstore.Object{Bytes: body, ETag: tag, Marker: marker, Modified: prev.modified}}, true
 }
-
-// Modes of a held request: it answers with the data of the moment it was released (advFresh), of the moment it arrived
-// (advOld), or, for a read, with the version before the last write (advLag: a replica that is behind).
-const (
-	advFresh = "fresh"
-	advOld   = "old"
-	advLag   = "lag"
-)
 
 // hold blocks until the model releases the request, and returns its mode. early runs at arrival for the requests that
 // answer with old data.
@@ -388,18 +446,7 @@ func (s *advStore) heal() {
 	}
 }
 
-type advChooser interface{ n(k int) int }
-
-type advRand struct{ r *rand.Rand }
-
 func (a advRand) n(k int) int { return a.r.IntN(k) }
-
-// advDFS replays a recorded path and then takes the first choice; next advances to the following path.
-type advDFS struct {
-	path  []int
-	arity []int
-	pos   int
-}
 
 func (d *advDFS) n(arity int) int {
 	if d.pos < len(d.path) {
@@ -432,43 +479,6 @@ func (d *advDFS) advance() bool {
 	}
 
 	return false
-}
-
-type advVer struct {
-	flag    string
-	visible bool
-}
-
-type advFile struct {
-	lastFile time.Time
-	lastMod  time.Time
-	ref      flagsource.Ref
-	flagKey  string
-	flag     string
-	last     string
-	lastSig  string
-	setBody  string
-	setKey   string
-	hist     []advVer
-	lastRank int
-	ptr      int
-	setOn    bool
-}
-
-type advRun struct {
-	t        *testing.T
-	ch       advChooser
-	src      *polling.Source
-	sched    *tickScheduler
-	out      chan flagsource.Event
-	store    *advStore
-	files    []*advFile
-	specs    map[string]polling.SourceSpec
-	current  []string
-	ops      []string
-	counter  int
-	failures int
-	biased   bool
 }
 
 func (r *advRun) failf(format string, args ...any) {
@@ -1246,16 +1256,6 @@ func TestSource_Nudge_AfterASourceWasAddedReadsIt(t *testing.T) {
 
 		run.stop(t)
 	})
-}
-
-// addedAndRemoved is a running source on the store a (free), with the store b ready for a source that is added and the
-// store c for a source whose read does not stop when its context ends.
-type addedAndRemoved struct {
-	src    *polling.Source
-	out    chan flagsource.Event
-	b, c   *gatedStore
-	cancel context.CancelFunc
-	done   chan error
 }
 
 // onlyA(), withB and withC are the sources of a run: the place a alone, and with the place b or c.

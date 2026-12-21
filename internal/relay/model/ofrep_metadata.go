@@ -7,6 +7,14 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/flagstate"
 )
 
+// The statuses that an answer reports; the zero value reports none.
+const (
+	SegmentStatusNone SegmentStatus = iota
+	SegmentStatusStale
+	SegmentStatusNotConfigured
+	SegmentStatusStoreError
+)
+
 var errUnknownSegmentStatus = errors.New("unknown segment status")
 
 // The metadata member of an OFREP evaluation result holds one of two dynamic values: a *[RelayMetadata] for a flag that
@@ -33,6 +41,9 @@ type RelayMetadata struct {
 	// writes its name, which keeps the struct free of a second string.
 	SegmentStatus SegmentStatus `json:"semaphore_segmentStatus,omitzero"` //nolint:tagliatelle // client wire name
 }
+
+// SegmentStatus is the health of the segment lookups of an answer, for the keys of [RelayMetadata].
+type SegmentStatus uint8
 
 // Empty reports whether no key is set.
 func (m RelayMetadata) Empty() bool { return m == RelayMetadata{} }
@@ -78,17 +89,6 @@ func (m RelayMetadata) writeTo(w *flagstate.ObjectWriter) error {
 
 	return nil
 }
-
-// SegmentStatus is the health of the segment lookups of an answer, for the keys of [RelayMetadata].
-type SegmentStatus uint8
-
-// The statuses that an answer reports; the zero value reports none.
-const (
-	SegmentStatusNone SegmentStatus = iota
-	SegmentStatusStale
-	SegmentStatusNotConfigured
-	SegmentStatusStoreError
-)
 
 // MarshalText gives the name of the status, as the map of an answer holds it.
 func (s SegmentStatus) MarshalText() ([]byte, error) {

@@ -27,6 +27,14 @@ const (
 	ofrepFileMode     = 0o600
 )
 
+type ofrepRelayExitError struct{ output string }
+
+// ofrepLog is the output of the relay process: written by the process copy goroutines, read by the test.
+type ofrepLog struct {
+	text strings.Builder
+	mu   sync.Mutex
+}
+
 // ofrepRelayBinary is the relay the suite starts: RELAY_BIN, else the binary `task build-relayproxy` writes.
 func ofrepRelayBinary(t *testing.T) string {
 	t.Helper()
@@ -195,15 +203,7 @@ func ofrepReady(t *testing.T, client *http.Client, opsURL string) bool {
 	return resp.StatusCode == http.StatusOK
 }
 
-type ofrepRelayExitError struct{ output string }
-
 func (e ofrepRelayExitError) Error() string { return e.output }
-
-// ofrepLog is the output of the relay process: written by the process copy goroutines, read by the test.
-type ofrepLog struct {
-	text strings.Builder
-	mu   sync.Mutex
-}
 
 func (l *ofrepLog) Write(p []byte) (int, error) {
 	l.mu.Lock()

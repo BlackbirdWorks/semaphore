@@ -14,6 +14,8 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/postgresstore"
 )
 
+var errNoQuery = errors.New("not asked")
+
 // The exporter and the reader accept the same table prefixes: a prefix one of them takes and the other refuses would
 // write tables the reader can never open.
 func TestTablePrefix_ReaderAgrees(t *testing.T) {
@@ -52,5 +54,3 @@ func TestTablePrefix_ReaderAgrees(t *testing.T) {
 
 	assert.Equal(t, postgresexporter.DefaultTablePrefix, postgresstore.DefaultTablePrefix)
 }
-
-var errNoQuery = errors.New("not asked")

@@ -21,6 +21,8 @@ const (
 	ScanWindow = 32
 )
 
+var _ store.Store = (*Store)(nil)
+
 // Member is an entry of a sorted set: the flag and its score (whole seconds).
 type Member struct {
 	Name  string
@@ -66,8 +68,6 @@ type Store struct {
 	// timeout bounds each call of the store; zero or less sets no bound.
 	timeout time.Duration
 }
-
-var _ store.Store = (*Store)(nil)
 
 // New returns the store on the commands of an adapter of the given kind ("valkey", "redis"); the kind names the
 // adapter in the text of an error. A timeout above zero bounds each call of the store, all its round trips together.

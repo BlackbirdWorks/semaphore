@@ -27,6 +27,19 @@ const (
 	replyWrongType = "-WRONGTYPE Operation against a key holding the wrong kind of value\r\n"
 )
 
+// scoreRange is the range of a ZRANGEBYSCORE: its bounds, which of them are open, and whether the scores are asked.
+type scoreRange struct {
+	low, high         float64
+	lowOpen, highOpen bool
+	withScores        bool
+}
+
+// scored is a member with its score.
+type scored struct {
+	member string
+	score  int64
+}
+
 // PutMember sets the score of a member of the sorted set at key, as ZADD does, and makes the key a sorted set.
 func (s *Stub) PutMember(key, member string, score int64) {
 	if s.extra.topology != nil {
@@ -285,13 +298,6 @@ func bound(text string) (float64, bool, bool) {
 	return value, exclusive, err == nil
 }
 
-// scoreRange is the range of a ZRANGEBYSCORE: its bounds, which of them are open, and whether the scores are asked.
-type scoreRange struct {
-	low, high         float64
-	lowOpen, highOpen bool
-	withScores        bool
-}
-
 func (r scoreRange) has(score int64) bool {
 	value := float64(score)
 
@@ -313,12 +319,6 @@ func rangeOfArgs(args []string) (scoreRange, string) {
 	}
 
 	return scoreRange{low: low, high: high, lowOpen: lowOpen, highOpen: highOpen, withScores: withScores}, ""
-}
-
-// scored is a member with its score.
-type scored struct {
-	member string
-	score  int64
 }
 
 // zrangebyscore answers ZRANGEBYSCORE key min max [WITHSCORES]: the members in the range ordered by score and then by

@@ -45,7 +45,12 @@ func TestWriter_WriteIn_JSONLinesAreTheFormatInJSONBytes(t *testing.T) {
 			name: "every built-in type",
 			events: []exporter.ExportableEvent{
 				feature("a"),
-				&exporter.UsageEvent{Kind: "usage", FlagSet: "default", Key: "k", Count: 3},
+				&exporter.UsageEvent{Kind: "usage", FlagSet: "default", Key: "k", Count: 3,
+					LastUsed:     "",
+					WindowStart:  "",
+					WindowEnd:    "",
+					CreationDate: 0,
+				},
 				&exporter.TrackingEvent{
 					Kind: kindTracking, ContextKind: userContext, UserKey: "u", Key: "t", CreationDate: 1617970547,
 					EvaluationContext: nil, TrackingDetails: nil,

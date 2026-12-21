@@ -38,7 +38,8 @@ func (f *FlagSet) preTagTable() *preTagTable {
 		table := &preTagTable{}
 
 		for key, flag := range f.Flags {
-			if neverPreTaggable(flag, f.uses[key]) {
+			use := f.uses[key]
+			if neverPreTaggable(flag, &use) {
 				if table.never == nil {
 					table.never = make(map[string]struct{})
 				}
@@ -60,7 +61,7 @@ func (f *FlagSet) preTagTable() *preTagTable {
 //   - a rule or the default rule with a progressive rollout: the answer depends on the date of the evaluation;
 //   - a segment that is not a static file segment, or that no source defines: the members live in a store, or the
 //     evaluation reports a segment status, and the answer depends on the health of the store.
-func neverPreTaggable(flag *flagdef.InternalFlag, use segUse) bool {
+func neverPreTaggable(flag *flagdef.InternalFlag, use *segUse) bool {
 	if flag == nil || flag.Scheduled != nil || flag.Experimentation != nil {
 		return true
 	}

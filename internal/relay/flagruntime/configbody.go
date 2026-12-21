@@ -10,6 +10,15 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
+const (
+	emptyObjectLen = len("{}")
+	flagsOpen      = `{"flags":{`
+	enrichmentKey  = `,"evaluationContextEnrichment":`
+)
+
+// errNotAnObject is the failure of a flag that does not encode as a JSON object, so it cannot take segments.
+var errNotAnObject = errors.New("the flag is not encoded as a JSON object")
+
 // fullConfigTag is the configuration tag of the answer that lists every flag of a flag set, and the hash of the
 // shown enrichment it was made for.
 type fullConfigTag struct {
@@ -38,15 +47,6 @@ type segmentsSuffix struct {
 	Segments                 []string `json:"segments"`
 	RequiresServerEvaluation bool     `json:"requiresServerEvaluation"`
 }
-
-// errNotAnObject is the failure of a flag that does not encode as a JSON object, so it cannot take segments.
-var errNotAnObject = errors.New("the flag is not encoded as a JSON object")
-
-const (
-	emptyObjectLen = len("{}")
-	flagsOpen      = `{"flags":{`
-	enrichmentKey  = `,"evaluationContextEnrichment":`
-)
 
 // configEncoding returns the encoding of the flags of the flag set, made by the first call: each flag is encoded
 // once, and every configuration answer of the flag set is assembled from the pieces.
@@ -78,11 +78,8 @@ func (f *FlagSet) encodeConfigMember(key string, flag *flagdef.InternalFlag) ([]
 
 	names, requires := f.SegmentUse(key)
 
-	switch wide := f.WideNumberRefusal(key); {
-	case len(names) > 0:
-		shown = flag.ServedRefused(f.SegmentKind(key))
-	case wide != "":
-		shown = flag.ServedRefusedFor(wide)
+	if form := f.inProcessFormOf(key); form.active() {
+		shown = form.served(flag)
 	}
 
 	keyJSON, err := jsonv2.Marshal(key, jsonkit.Wire())

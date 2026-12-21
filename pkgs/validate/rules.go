@@ -12,6 +12,12 @@ import (
 // maxPort is the largest TCP port.
 const maxPort = 65535
 
+// The tags of the library whose texts and ranges this package knows.
+const (
+	keyMin = "min"
+	keyMax = "max"
+)
+
 type rule struct {
 	check   func(field reflect.Value, param string) bool
 	name    string
@@ -21,12 +27,6 @@ type rule struct {
 	// inner is true for a rule that only a [rule.parts] names: no tag of a struct uses it, so the linter need not know it.
 	inner bool
 }
-
-// The tags of the library whose texts and ranges this package knows.
-const (
-	keyMin = "min"
-	keyMax = "max"
-)
 
 // baseMessages are the texts of the tags of the library that the repository uses.
 func baseMessages() map[string]string {

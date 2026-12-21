@@ -46,6 +46,9 @@ const (
 	existsBeta         = "exists " + keyBeta
 )
 
+// healthTimeout is what the health and the failure counters name a timeout.
+const healthTimeout = "timeout"
+
 var (
 	errDialFailed = errors.New("dial failed")
 	// errDial is a transport failure: a [net.Error], as the failure of a connection is.
@@ -56,14 +59,56 @@ var (
 // serverError is a reply error of the store (the interface that go-redis uses to tell them from network errors).
 type serverError struct{ msg string }
 
-func (e serverError) Error() string { return e.msg }
-func (serverError) RedisError()     {}
-
 // timeoutError is a network error that is a timeout.
 type timeoutError struct{}
 
-func (timeoutError) Error() string   { return "i/o timeout" }
-func (timeoutError) Timeout() bool   { return true }
+type failureCase struct {
+	wantSentry  error
+	store       *fakeStore
+	ctx         func() (context.Context, context.CancelFunc)
+	name        string
+	wantMessage string
+	lookups     []segment.Lookup
+	wantStates  []segment.State
+	timeout     time.Duration
+	wantFailed  int
+	wantPipes   int
+	wantClass   redissegment.Class
+}
+
+type recorder struct {
+	obs []redissegment.Observation
+	mu  sync.Mutex
+}
+
+type multi []redissegment.Observer
+
+// faultBackend arranges the faults of the conformance suite in front of the fake store.
+type faultBackend struct {
+	store   *fakeStore
+	gate    chan struct{}
+	entered chan struct{}
+	failSeg map[string]bool
+	mu      sync.Mutex
+	failed  bool
+}
+
+// setRacer makes a set of the fake store appear when a command names its key.
+type setRacer struct{ store *fakeStore }
+
+// expiring is a context whose deadline passes when the test says so: the parent deadline of a call, without a clock.
+type expiring struct {
+	done chan struct{}
+}
+
+func (e serverError) Error() string { return e.msg }
+
+func (serverError) RedisError() {}
+
+func (timeoutError) Error() string { return "i/o timeout" }
+
+func (timeoutError) Timeout() bool { return true }
+
 func (timeoutError) Temporary() bool { return false }
 
 // errParse is the error of go-redis for a reply that is not an integer.
@@ -294,20 +339,6 @@ func TestContainsDoesNotChangeSegmentOrID(t *testing.T) {
 		{Segment: segBeta, ID: idAlice, State: segment.Member},
 		{Segment: segChurned, ID: "bob", State: segment.Unknown, Absent: true},
 	}, lookups)
-}
-
-type failureCase struct {
-	wantSentry  error
-	store       *fakeStore
-	ctx         func() (context.Context, context.CancelFunc)
-	name        string
-	wantMessage string
-	lookups     []segment.Lookup
-	wantStates  []segment.State
-	timeout     time.Duration
-	wantFailed  int
-	wantPipes   int
-	wantClass   redissegment.Class
 }
 
 func runFailureCases(t *testing.T, tests []failureCase) {
@@ -761,11 +792,6 @@ func TestNoLookupsIsNotObserved(t *testing.T) {
 	assert.Empty(t, rec.all())
 }
 
-type recorder struct {
-	obs []redissegment.Observation
-	mu  sync.Mutex
-}
-
 func (r *recorder) Observe(o redissegment.Observation) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -779,8 +805,6 @@ func (r *recorder) all() []redissegment.Observation {
 
 	return append([]redissegment.Observation{}, r.obs...)
 }
-
-type multi []redissegment.Observer
 
 func (m multi) Observe(o redissegment.Observation) {
 	for _, each := range m {
@@ -992,16 +1016,6 @@ func TestCountersIgnoreInvalidValues(t *testing.T) {
 	assert.Equal(t, redissegment.Stats{Calls: 1, Failures: map[string]uint64{}}, c.Snapshot())
 }
 
-// faultBackend arranges the faults of the conformance suite in front of the fake store.
-type faultBackend struct {
-	store   *fakeStore
-	gate    chan struct{}
-	entered chan struct{}
-	failSeg map[string]bool
-	mu      sync.Mutex
-	failed  bool
-}
-
 func newFaultBackend(store *fakeStore) *faultBackend {
 	backend := &faultBackend{store: store, failSeg: map[string]bool{}}
 
@@ -1052,9 +1066,6 @@ func (b *faultBackend) Heal() {
 	b.failed = false
 	b.failSeg = map[string]bool{}
 }
-
-// setRacer makes a set of the fake store appear when a command names its key.
-type setRacer struct{ store *fakeStore }
 
 func (r setRacer) LoadDuringLookup(seg string, members []string) {
 	key := "seg:{" + seg + "}"
@@ -1201,14 +1212,6 @@ func (b *faultBackend) reply(args []any) *fakeReply {
 	}
 
 	return nil
-}
-
-// healthTimeout is what the health and the failure counters name a timeout.
-const healthTimeout = "timeout"
-
-// expiring is a context whose deadline passes when the test says so: the parent deadline of a call, without a clock.
-type expiring struct {
-	done chan struct{}
 }
 
 func newExpiring() (*expiring, func()) {

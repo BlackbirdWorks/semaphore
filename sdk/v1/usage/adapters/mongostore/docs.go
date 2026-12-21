@@ -14,6 +14,10 @@ import (
 // fieldN is the count of a bucket.
 const fieldN = "n"
 
+// maxExactFloat is the largest number below which every whole number is a double of its own (2^53): a double that is
+// larger cannot be told from its neighbours, so it is no count and no time.
+const maxExactFloat = 1 << 53
+
 // A document that the exporter could not have written is skipped by every read, with no error: a count or use time
 // of another type (it is a 32-bit or 64-bit integer, or a double that is finite, whole and within 2^53; a double that
 // is not whole, NaN, infinite or larger is skipped), a negative count or use time, an _id that is not the exporter's
@@ -25,6 +29,25 @@ const fieldN = "n"
 // use time that a read takes (skipping one in the client could not move the position past it, and the entries behind it
 // would be hidden), so this is a defence against a reply that does not hold the filter; it never reaches the caller.
 var errShape = errors.New("document shape")
+
+// bucketRead is a document of the buckets collection of the shape of the exporter's.
+type bucketRead struct {
+	flag  string
+	res   string
+	start int64
+	n     int64
+}
+
+// lastRead is a document of the last use collection: the flag and its use time in unix seconds. held is false for a
+// document that the exporter could not have written; the flag and the time are still those of the document when the
+// query has made sure of their types, which is what a scan needs to move on past it.
+type lastRead struct {
+	flag string
+	secs int64
+	held bool
+	// placed is false when the document has no flag name or use time of the right type
+	placed bool
+}
 
 // projection keeps the fields that are read: the _id comes with it.
 func projection(field string) bson.D { return bson.D{{Key: field, Value: 1}} }
@@ -60,10 +83,6 @@ func stringField(doc bson.D, name string) (string, bool) {
 	return text, ok
 }
 
-// maxExactFloat is the largest number below which every whole number is a double of its own (2^53): a double that is
-// larger cannot be told from its neighbours, so it is no count and no time.
-const maxExactFloat = 1 << 53
-
 // int64Field is the value of a field that holds a whole number: a 64-bit or 32-bit integer, or a double that is finite,
 // whole and within 2^53 (a bucket that another tool made with a double stays a double under the exporter's $inc, and
 // is a count all the same). Any other double, and any other type, is not read.
@@ -88,7 +107,7 @@ func int64Field(doc bson.D, name string) (int64, bool) {
 
 // keyOf is the _id of the document when it is a document with the fields of the key, in the order of the key, and
 // false for anything else.
-func keyOf(doc, want bson.D) (bson.D, bool) {
+func keyOf(doc bson.D, want []string) (bson.D, bool) {
 	value := field(doc, "_id")
 
 	key, ok := value.(bson.D)
@@ -97,20 +116,12 @@ func keyOf(doc, want bson.D) (bson.D, bool) {
 	}
 
 	for i := range key {
-		if key[i].Key != want[i].Key {
+		if key[i].Key != want[i] {
 			return nil, false
 		}
 	}
 
 	return key, true
-}
-
-// bucketRead is a document of the buckets collection of the shape of the exporter's.
-type bucketRead struct {
-	flag  string
-	res   string
-	start int64
-	n     int64
 }
 
 // readBucket decodes a document of the buckets collection; it is false for a document that is not the exporter's.
@@ -120,7 +131,7 @@ func readBucket(cursor *mongo.Cursor) (bucketRead, bool, error) {
 		return bucketRead{}, false, err
 	}
 
-	key, ok := keyOf(doc, mongoschema.BucketKey("", "", 0, ""))
+	key, ok := keyOf(doc, mongoschema.BucketKeyFields())
 	if !ok {
 		return bucketRead{}, false, nil
 	}
@@ -133,17 +144,6 @@ func readBucket(cursor *mongo.Cursor) (bucketRead, bool, error) {
 
 	return bucketRead{flag: flag, res: res, start: start, n: n},
 		setOK && resOK && startOK && flagOK && nOK && n >= 0 && mongoschema.Holdable(flag), nil
-}
-
-// lastRead is a document of the last use collection: the flag and its use time in unix seconds. held is false for a
-// document that the exporter could not have written; the flag and the time are still those of the document when the
-// query has made sure of their types, which is what a scan needs to move on past it.
-type lastRead struct {
-	flag string
-	secs int64
-	held bool
-	// placed is false when the document has no flag name or use time of the right type
-	placed bool
 }
 
 // readLast decodes a document of the last use collection.
@@ -162,7 +162,7 @@ func readLast(cursor *mongo.Cursor) (lastRead, error) {
 		return lastRead{}, nil
 	}
 
-	_, keyOK := keyOf(doc, mongoschema.LastKey("", ""))
+	_, keyOK := keyOf(doc, mongoschema.LastKeyFields())
 	_, setOK := stringField(id, "s")
 
 	return lastRead{

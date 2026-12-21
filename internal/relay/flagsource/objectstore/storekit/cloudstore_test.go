@@ -31,6 +31,19 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
+const (
+	serviceAccountType = "service_account"
+	keyType            = "type"
+)
+
+const (
+	hdrRetryAfter = "Retry-After"
+	hdrGeneration = "X-Goog-Generation"
+	tagOne        = `"0x1"`
+	jsonNoBucket  = `{"error":{"code":404,"message":"The specified bucket does not exist."}}`
+	xmlCode       = "x-ms-error-code"
+)
+
 // TestCloudStore_NeverPrintsASecret: no way to print, encode or log the settings or the stores shows a credential.
 func TestCloudStore_NeverPrintsASecret(t *testing.T) {
 	t.Parallel()
@@ -118,11 +131,6 @@ func TestCloudStore_ContextEnds(t *testing.T) {
 	}
 }
 
-const (
-	serviceAccountType = "service_account"
-	keyType            = "type"
-)
-
 // TestCloudStore_AmbientVariablesAreInert: variables of the libraries that name a token source, a proxy or an endpoint
 // change nothing when the store was given its credentials or none. Nothing may reach the server a variable names. It
 // sets environment variables, so it cannot run in parallel.
@@ -199,14 +207,6 @@ func TestCloudStore_AmbientVariablesAreInert(t *testing.T) {
 
 	assert.Zero(t, elsewhere.Load())
 }
-
-const (
-	hdrRetryAfter = "Retry-After"
-	hdrGeneration = "X-Goog-Generation"
-	tagOne        = `"0x1"`
-	jsonNoBucket  = `{"error":{"code":404,"message":"The specified bucket does not exist."}}`
-	xmlCode       = "x-ms-error-code"
-)
 
 // TestCloudStore_Requests: what the stores send, asserted on the wire.
 func TestCloudStore_Requests(t *testing.T) {

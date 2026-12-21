@@ -8,15 +8,15 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
 
-// source gives the members of a call one at a time, and [io.EOF] at the end.
-type source = segmentadmin.Source
-
 // member states of the map that a diff builds.
 const (
 	stateStale uint8 = iota // in the store, not in the list: to remove
 	stateKept               // in the store and in the list
 	stateNew                // in the list, not in the store: to add
 )
+
+// source gives the members of a call one at a time, and [io.EOF] at the end.
+type source = segmentadmin.Source
 
 // run is the state of one call that writes. The mutable flags are in four groups; each group says which fields
 // change together, who sets them and which combinations can happen. A flag is read through its group:

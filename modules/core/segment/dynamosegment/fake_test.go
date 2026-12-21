@@ -26,6 +26,10 @@ const (
 	codeUnknown = "Unknown"
 )
 
+const hangBuffer = 64
+
+var errBoom = errors.New("connection refused: endpoint https://dynamodb.example:443")
+
 // attrs is the attributes of an item of the fake table.
 type attrs = map[string]types.AttributeValue
 
@@ -78,10 +82,6 @@ func text(val types.AttributeValue) string {
 func num(n int) *types.AttributeValueMemberN {
 	return &types.AttributeValueMemberN{Value: strconv.Itoa(n)}
 }
-
-var errBoom = errors.New("connection refused: endpoint https://dynamodb.example:443")
-
-const hangBuffer = 64
 
 func (f *fakeClient) BatchGetItem(
 	ctx context.Context, input *dynamodb.BatchGetItemInput, _ ...func(*dynamodb.Options),

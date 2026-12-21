@@ -21,6 +21,13 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
+// lateReleaseBound bounds the cleanup that follows the loops of a shutdown that passed its deadline.
+const lateReleaseBound = 5 * time.Second
+
+// segmentVersionTick is the resolution of the watcher of the version keys of the segments: a key is read when its
+// own interval is due (100ms is the shortest interval of a definition).
+const segmentVersionTick = 100 * time.Millisecond
+
 // Run starts the loops (the reader, the source, the engine, the notification worker and the cache directory
 // writer) and blocks until ctx is done or [Core.Shutdown] is called. It returns nil after the loops ended and the
 // cache directory wrote what it held. It does not stop the exporters and notifiers: [Core.Shutdown] drains them,
@@ -81,7 +88,7 @@ func (c *Core) Run(ctx context.Context) error {
 
 		segmentruntime.RunVersions(runCtx, views, &segmentruntime.Poll{
 			Wait: c.segWait, Tick: segmentVersionTick, Jitter: c.segJitter, Logger: c.log,
-			Settling: c.segs.Settling,
+			Settling: c.segs.Settling, OnSnapshot: c.engine.SnapshotChanged,
 		})
 	})
 	loops.Go(func() {
@@ -349,13 +356,6 @@ func (c *Core) closeStores(ctx context.Context) {
 		c.log.LogAttrs(ctx, slog.LevelError, "close an object store", slog.Any("error", err))
 	})
 }
-
-// lateReleaseBound bounds the cleanup that follows the loops of a shutdown that passed its deadline.
-const lateReleaseBound = 5 * time.Second
-
-// segmentVersionTick is the resolution of the watcher of the version keys of the segments: a key is read when its
-// own interval is due (100ms is the shortest interval of a definition).
-const segmentVersionTick = 100 * time.Millisecond
 
 // runWatches starts the watch of every ConfigMap and mongodb connection that has one: a change of the ConfigMap or
 // of a collection asks the places that read from that connection for a pass at once, and no other place (the pass

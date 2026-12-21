@@ -31,6 +31,23 @@ type tally struct {
 	told     int
 }
 
+type tallySSE struct {
+	stream.SSEService
+
+	*tally
+}
+
+type tallyWebsocket struct {
+	stream.WebsocketService
+
+	*tally
+}
+
+// idleSSE and idleWebsocket take every delivery and keep none.
+type idleSSE struct{ stream.SSEService }
+
+type idleWebsocket struct{ stream.WebsocketService }
+
 func newTally() *tally {
 	return &tally{
 		gate: make(chan struct{}), entered: make(chan struct{}), done: make(chan struct{}),
@@ -54,12 +71,6 @@ func (g *tally) record(name string, snapshot uint64) {
 	}
 }
 
-type tallySSE struct {
-	stream.SSEService
-
-	*tally
-}
-
 func (s tallySSE) BroadcastConfigChange(name string, config stream.ConfigIdentity) error {
 	s.record(name, config.Snapshot)
 
@@ -68,30 +79,23 @@ func (s tallySSE) BroadcastConfigChange(name string, config stream.ConfigIdentit
 
 func (tallySSE) Close(context.Context) error { return nil }
 
-type tallyWebsocket struct {
-	stream.WebsocketService
-
-	*tally
-}
-
 func (w tallyWebsocket) BroadcastChange(name string, snapshot uint64, _ notifier.DiffCache) {
 	w.record(name, snapshot)
 }
 
 func (tallyWebsocket) WaitIdle(context.Context) error { return nil }
-func (tallyWebsocket) Close(context.Context) error    { return nil }
 
-// idleSSE and idleWebsocket take every delivery and keep none.
-type idleSSE struct{ stream.SSEService }
+func (tallyWebsocket) Close(context.Context) error { return nil }
 
 func (idleSSE) BroadcastConfigChange(string, stream.ConfigIdentity) error { return nil }
-func (idleSSE) Close(context.Context) error                               { return nil }
 
-type idleWebsocket struct{ stream.WebsocketService }
+func (idleSSE) Close(context.Context) error { return nil }
 
 func (idleWebsocket) BroadcastChange(string, uint64, notifier.DiffCache) {}
-func (idleWebsocket) WaitIdle(context.Context) error                     { return nil }
-func (idleWebsocket) Close(context.Context) error                        { return nil }
+
+func (idleWebsocket) WaitIdle(context.Context) error { return nil }
+
+func (idleWebsocket) Close(context.Context) error { return nil }
 
 // TestStreams_EveryFlagSetIsToldItsNewestState: while a worker is blocked, more flag sets change than any fixed bound,
 // some of them twice; when the worker resumes, every flag set is told once with its newest state.

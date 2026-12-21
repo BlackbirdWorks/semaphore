@@ -34,6 +34,14 @@ type reconnectRig struct {
 	connected atomic.Int64
 }
 
+// gateWriter is the output of a logger that holds the first line of a reconnect ("opening the lost connection again")
+// until release is closed, and tells when it holds it: the reconnect is then between its start and its first command.
+type gateWriter struct {
+	reached chan struct{}
+	release chan struct{}
+	once    sync.Once
+}
+
 func newReconnectRig(tb testing.TB, handshake time.Duration) *reconnectRig {
 	tb.Helper()
 
@@ -590,14 +598,6 @@ func TestProvider_Shutdown_AFailingCallInFlightStartsNoReconnect(t *testing.T) {
 			})
 		})
 	}
-}
-
-// gateWriter is the output of a logger that holds the first line of a reconnect ("opening the lost connection again")
-// until release is closed, and tells when it holds it: the reconnect is then between its start and its first command.
-type gateWriter struct {
-	reached chan struct{}
-	release chan struct{}
-	once    sync.Once
 }
 
 func (w *gateWriter) Write(line []byte) (int, error) {

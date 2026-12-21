@@ -23,12 +23,12 @@ const (
 	fixedAttributes = 8
 )
 
-var _ exporter.Exporter = &Exporter{}
-
 const (
 	defaultTracerName = "semaphore"
 	spanName          = "feature_flag.evaluate"
 )
+
+var _ exporter.Exporter = &Exporter{}
 
 // Exporter sends evaluation events as OpenTelemetry logs.
 type Exporter struct {

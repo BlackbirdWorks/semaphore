@@ -15,6 +15,11 @@ const (
 	reasonNoThrottle = "Redis has no throttling answer"
 )
 
+// reasonNoTime is why the listing reports no modification time.
+const reasonNoTime = "Redis keeps no time for a key"
+
+var _ = redisstore.ErrAuth
+
 func waivers() storetest.Waivers {
 	return storetest.NewWaivers().With(storetest.CapVersions, reasonNoVersions).
 		With(storetest.CapThrottle, reasonNoThrottle)
@@ -56,8 +61,3 @@ func TestConformance_RedisStoreLister(t *testing.T) {
 		}
 	})
 }
-
-// reasonNoTime is why the listing reports no modification time.
-const reasonNoTime = "Redis keeps no time for a key"
-
-var _ = redisstore.ErrAuth

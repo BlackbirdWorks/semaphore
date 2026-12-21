@@ -1,8 +1,5 @@
 package flagdef
 
-// ErrorCode is an enum following the open-feature specs about error code.
-type ErrorCode = string
-
 const (
 	// ErrorCodeProviderNotReady and the next codes are proposed in the open-feature specs.
 	ErrorCodeProviderNotReady ErrorCode = "PROVIDER_NOT_READY"
@@ -24,3 +21,6 @@ const (
 	// ErrorFlagConfiguration is returned when we were not able to use the flag because of a misconfiguration.
 	ErrorFlagConfiguration ErrorCode = "FLAG_CONFIG"
 )
+
+// ErrorCode is an enum following the open-feature specs about error code.
+type ErrorCode = string

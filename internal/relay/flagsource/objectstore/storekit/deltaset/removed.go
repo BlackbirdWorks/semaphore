@@ -1,6 +1,8 @@
 package deltaset
 
-import "time"
+import (
+	"time"
+)
 
 // RemovedCap is the most removed keys a [Set] remembers; when a mass delete passes it the oldest are forgotten first.
 const RemovedCap = 10_000

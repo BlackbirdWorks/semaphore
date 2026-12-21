@@ -21,6 +21,39 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
+const exhaustiveCanary = "CANARY-exhaustive-5e1f"
+
+// secretRules is the table of fixtures, by position. Adding a Secret to any struct of the configuration fails
+// TestEverySecretPositionHasAFixture until a rule is written here.
+// posHTTPHeaders is the position of the header secrets of an http connection.
+const posHTTPHeaders = "HTTPConnection.Headers[*]"
+
+// secretFixture is a minimal valid document that sets a secret position. The builder gets the name of the
+// resource and the YAML of every secret value.
+type secretFixture struct {
+	build func(resource, value string) string
+	name  string
+	// writes is the exact list of secret positions the document sets, one entry per secret
+	writes []string
+	// noFromFile leaves out the fromFile variant: the position refuses that reference (the files of a pair are
+	// certFile and keyFile)
+	noFromFile bool
+}
+
+// secretVariant is how the secret values of a document are written.
+type secretVariant struct {
+	name   string
+	value  string
+	inline bool
+}
+
+// heldSecret is a secret of a loaded configuration and the struct that holds it.
+type heldSecret struct {
+	holder reflect.Value
+	key    string
+	secret bootstrap.Secret
+}
+
 func secretOf(t *testing.T, doc string) bootstrap.Secret {
 	t.Helper()
 
@@ -287,8 +320,6 @@ func TestResolvedSecretNeverPrints(t *testing.T) {
 	assert.Equal(t, sentinel, r.Reveal())
 }
 
-const exhaustiveCanary = "CANARY-exhaustive-5e1f"
-
 // secretLeafKey names a position of a secret by the Go struct that holds it, and whether it is in a list or map.
 func secretLeafKey(owner reflect.Type, name string, fieldType reflect.Type) (string, bool) {
 	suffix := ""
@@ -339,18 +370,6 @@ func findSecretPositions(root reflect.Type, seen map[reflect.Type]bool, out map[
 
 		findSecretPositions(field.Type, seen, out)
 	}
-}
-
-// secretFixture is a minimal valid document that sets a secret position. The builder gets the name of the
-// resource and the YAML of every secret value.
-type secretFixture struct {
-	build func(resource, value string) string
-	name  string
-	// writes is the exact list of secret positions the document sets, one entry per secret
-	writes []string
-	// noFromFile leaves out the fromFile variant: the position refuses that reference (the files of a pair are
-	// certFile and keyFile)
-	noFromFile bool
 }
 
 // variantsOf is the variants a fixture accepts.
@@ -445,11 +464,6 @@ func notifierFixture(kind, keys string, writes ...string) secretFixture {
 		},
 	}
 }
-
-// secretRules is the table of fixtures, by position. Adding a Secret to any struct of the configuration fails
-// TestEverySecretPositionHasAFixture until a rule is written here.
-// posHTTPHeaders is the position of the header secrets of an http connection.
-const posHTTPHeaders = "HTTPConnection.Headers[*]"
 
 func secretRules() map[string][]secretFixture {
 	static := "type: static, accessKeyId: V, secretAccessKey: V"
@@ -594,13 +608,6 @@ func TestEverySecretPositionHasAFixture(t *testing.T) {
 	}
 }
 
-// secretVariant is how the secret values of a document are written.
-type secretVariant struct {
-	name   string
-	value  string
-	inline bool
-}
-
 func secretVariants() []secretVariant {
 	return []secretVariant{
 		{name: "inline", value: exhaustiveCanary, inline: true},
@@ -628,13 +635,6 @@ func exhaustiveOptions(inline bool) bootstrap.LoadOptions {
 		ReadFile:           func(string) ([]byte, error) { return []byte(exhaustiveCanary), nil },
 		AllowInlineSecrets: inline,
 	}
-}
-
-// heldSecret is a secret of a loaded configuration and the struct that holds it.
-type heldSecret struct {
-	holder reflect.Value
-	key    string
-	secret bootstrap.Secret
 }
 
 // collectSecrets walks a loaded configuration and returns every set secret, with the struct that holds it and

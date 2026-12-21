@@ -19,6 +19,11 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
+const (
+	legacyStateName   = "manifest.json"
+	legacyVersionBody = "semaphore-manifest-state 1\n"
+)
+
 func flipByte(data []byte) []byte {
 	out := append([]byte(nil), data...)
 	out[len(out)/2] ^= 0xff
@@ -227,11 +232,6 @@ func TestStore_RestoreOfAnUnreadableDirectory(t *testing.T) {
 		})
 	}
 }
-
-const (
-	legacyStateName   = "manifest.json"
-	legacyVersionBody = "semaphore-manifest-state 1\n"
-)
 
 func wantLegacy() wantRestored {
 	return wantRestored{etag: etagOne, snapshot: snapshotOne, objects: []string{contentAlpha, contentBeta}}

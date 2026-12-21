@@ -21,11 +21,17 @@ import (
 	reltracing "github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
-// ErrNoDAX is returned by [Factory.DAX] for a connection that names no DAX endpoint.
-var ErrNoDAX = errors.New("connection: no DAX endpoint")
-
 // daxScope is the instrumentation scope of the spans of the DAX client.
 const daxScope = "semaphore/connection/dax"
+
+// daxUnknown is the code that the library gives to an error it cannot name. A connection that the cluster closed (a
+// pooled connection after an outage or a failover) comes back as "unknown error: EOF" with this code: the cause is
+// flattened to text, so the code is the only signal. The library retries throttles and its own codes only, so a closed
+// pooled connection would fail one call each.
+const daxUnknown = "Unknown"
+
+// ErrNoDAX is returned by [Factory.DAX] for a connection that names no DAX endpoint.
+var ErrNoDAX = errors.New("connection: no DAX endpoint")
 
 // ErrDAXClosed is returned by a call of a [DAXClient] after Close: the library is never touched then (a call of the
 // library after its Close panics). A caller classifies it as an unavailable cluster.
@@ -43,15 +49,6 @@ var ErrDAXNotReady = errors.New("connection: DAX client is not ready")
 type NotReadyError struct {
 	cause error
 }
-
-// Error implements error.
-func (e *NotReadyError) Error() string { return ErrDAXNotReady.Error() + ": " + e.cause.Error() }
-
-// Unwrap returns [ErrDAXNotReady] and the context error.
-func (e *NotReadyError) Unwrap() []error { return []error{ErrDAXNotReady, e.cause} }
-
-// NotReady is always true: the client has no answer yet because it is not built.
-func (*NotReadyError) NotReady() bool { return true }
 
 // DAXBackend is the part of the library client that [DAXClient] calls. The library client is the real one unless a
 // [DAXDialer] says otherwise, so a test can run the client against a fake cluster.
@@ -91,6 +88,15 @@ type DAXClient struct {
 	mu      sync.RWMutex
 	closed  bool
 }
+
+// Error implements error.
+func (e *NotReadyError) Error() string { return ErrDAXNotReady.Error() + ": " + e.cause.Error() }
+
+// Unwrap returns [ErrDAXNotReady] and the context error.
+func (e *NotReadyError) Unwrap() []error { return []error{ErrDAXNotReady, e.cause} }
+
+// NotReady is always true: the client has no answer yet because it is not built.
+func (*NotReadyError) NotReady() bool { return true }
 
 func newDAXClient(tracing reltracing.Providers, retries int) *DAXClient {
 	return &DAXClient{ready: make(chan struct{}), gone: make(chan struct{}), tracing: tracing, retries: retries}
@@ -214,12 +220,6 @@ func retryDAXRead(
 
 	return nil
 }
-
-// daxUnknown is the code that the library gives to an error it cannot name. A connection that the cluster closed (a
-// pooled connection after an outage or a failover) comes back as "unknown error: EOF" with this code: the cause is
-// flattened to text, so the code is the only signal. The library retries throttles and its own codes only, so a closed
-// pooled connection would fail one call each.
-const daxUnknown = "Unknown"
 
 // daxRetryable tells the errors that are tried again: an API error with the code [daxUnknown]. The code is broader
 // than a closed connection: the library also gives it to a server reply whose code it does not map and to a decode

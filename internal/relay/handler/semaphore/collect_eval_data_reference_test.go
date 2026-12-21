@@ -47,6 +47,15 @@ const (
 	evaluationContextField = "evaluationContext"
 )
 
+// noCounters is the counters of a request that logs no line.
+const noCounters = "invalid=0 millis=0\n"
+
+// unknownName is a key or field name no fixture defines.
+const unknownName = "unknown"
+
+// errNotObject is the error of an event that is not an object, when the stock read has none.
+var errNotObject = errors.New("event is not an object")
+
 // CollectEvalDataRequest has the name of the request of the handler: the decoder puts it in the text of an error.
 type CollectEvalDataRequest struct {
 	Meta   exporter.FeatureEventMetadata `json:"meta"`
@@ -59,12 +68,31 @@ type Events struct {
 	items []map[string]any
 }
 
-// errNotObject is the error of an event that is not an object, when the stock read has none.
-var errNotObject = errors.New("event is not an object")
-
 // plainValue is one JSON value read as v1 read an any: a number is a float64, a repeated member replaces the earlier
 // one whatever its kind (v2 merges two objects). Each kind is read by the stock decoder; the method picks the kind.
 type plainValue struct{ value any }
+
+// publicFlagSet is a flag set that is the public one, or not, and that holds some flags.
+type publicFlagSet struct {
+	service.FlagSet
+
+	flags map[string]struct{}
+	// keys are the flag keys of the feature events the flag set took, trackedKinds the kinds of its tracking events
+	keys         []string
+	trackedKinds []string
+	accepted     int
+	dropped      int
+	tracked      int
+	public       bool
+	// full is a queue that refuses the tracking events.
+	full bool
+}
+
+type publicResolver struct {
+	service.FlagSetResolver
+
+	set service.FlagSet
+}
 
 // UnmarshalJSON reads the value in one pass over its tokens: a method on every level of the nesting would make the
 // decoder scan the rest of the value once per level, which is the square of the depth for a deep body.
@@ -422,12 +450,6 @@ func referenceOne(body []byte, told bool) (string, string) {
 	return out.String(), fmt.Sprintf("invalid=%d millis=%d\n", invalid, millis)
 }
 
-// noCounters is the counters of a request that logs no line.
-const noCounters = "invalid=0 millis=0\n"
-
-// unknownName is a key or field name no fixture defines.
-const unknownName = "unknown"
-
 // referenceRefusal is the text of the answer to a body that does not decode.
 func referenceRefusal(_ error) string {
 	return "collectEvalData: invalid input data"
@@ -617,22 +639,6 @@ func TestCollectEvalData_CaseVariantKeys(t *testing.T) {
 	}
 }
 
-// publicFlagSet is a flag set that is the public one, or not, and that holds some flags.
-type publicFlagSet struct {
-	service.FlagSet
-
-	flags map[string]struct{}
-	// keys are the flag keys of the feature events the flag set took, trackedKinds the kinds of its tracking events
-	keys         []string
-	trackedKinds []string
-	accepted     int
-	dropped      int
-	tracked      int
-	public       bool
-	// full is a queue that refuses the tracking events.
-	full bool
-}
-
 func (p *publicFlagSet) CollectTrackingEventData(event *exporter.TrackingEvent) {
 	p.tracked++
 	p.trackedKinds = append(p.trackedKinds, event.Kind)
@@ -668,12 +674,6 @@ func (p *publicFlagSet) AcceptEventData(event *exporter.FeatureEvent) bool {
 func (p *publicFlagSet) CollectEventData(event *exporter.FeatureEvent) {
 	p.accepted++
 	p.keys = append(p.keys, event.Key)
-}
-
-type publicResolver struct {
-	service.FlagSetResolver
-
-	set service.FlagSet
 }
 
 //nolint:ireturn // implements service.FlagSetResolver

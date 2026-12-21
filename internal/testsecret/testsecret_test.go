@@ -10,6 +10,10 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/testsecret"
 )
 
+type failRecorder struct {
+	testing.TB
+}
+
 func TestDecode(t *testing.T) {
 	t.Parallel()
 
@@ -25,10 +29,6 @@ func TestDecodePanicsOnInvalidInput(t *testing.T) {
 	t.Parallel()
 
 	require.Panics(t, func() { testsecret.Decode("***") })
-}
-
-type failRecorder struct {
-	testing.TB
 }
 
 func (failRecorder) Helper() {}

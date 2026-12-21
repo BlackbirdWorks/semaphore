@@ -32,8 +32,25 @@ const (
 	versionOf    = "semaphore:segment:vip:version"
 )
 
+var errDied = errors.New("the process died")
+
 // box holds a client, so that a helper returns a type and not an interface.
 type box struct{ valkey.Client }
+
+// manualClock is the clock of the resolver of a test: it moves when the test says so.
+type manualClock struct{ nanos atomic.Int64 }
+
+// env is a real Valkey with a writer and the view of a relay of the same segments.
+type env struct {
+	clock   *manualClock
+	backend *valkeystore.Store
+	writer  *segments.Writer
+	prov    *valkeysegment.Provider
+	relay   *resolver.Resolver
+}
+
+// dyingStore applies what a writer sends, and then neither announces nor records: the process of the writer died.
+type dyingStore struct{ store.Store }
 
 // valkeyOf starts a real Valkey and returns a client of it that the test closes.
 func valkeyOf(t *testing.T) *box {
@@ -145,9 +162,6 @@ func runContract(t *testing.T, start func(testing.TB) *segmenttest.Server) {
 	})
 }
 
-// manualClock is the clock of the resolver of a test: it moves when the test says so.
-type manualClock struct{ nanos atomic.Int64 }
-
 func (c *manualClock) now() time.Time { return time.Unix(0, c.nanos.Load()) }
 
 func (c *manualClock) advance(d time.Duration) { c.nanos.Add(int64(d)) }
@@ -192,15 +206,6 @@ func stateOf(t *testing.T, res *resolver.Resolver, id string) segment.State {
 	require.NoError(t, res.Contains(instantCtx(t), lookups))
 
 	return lookups[0].State
-}
-
-// env is a real Valkey with a writer and the view of a relay of the same segments.
-type env struct {
-	clock   *manualClock
-	backend *valkeystore.Store
-	writer  *segments.Writer
-	prov    *valkeysegment.Provider
-	relay   *resolver.Resolver
 }
 
 func newEnv(t *testing.T) *env {
@@ -377,11 +382,6 @@ func TestDocker_largeChangeSwaps(t *testing.T) {
 	assert.Equal(t, int64(1002), stat.Count)
 	assert.Equal(t, int64(2), stat.Meta.Version)
 }
-
-var errDied = errors.New("the process died")
-
-// dyingStore applies what a writer sends, and then neither announces nor records: the process of the writer died.
-type dyingStore struct{ store.Store }
 
 func (dyingStore) Announce(context.Context, *store.Lease, string, string) error { return errDied }
 

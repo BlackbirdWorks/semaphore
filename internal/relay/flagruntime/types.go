@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -14,9 +16,6 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
-
-// SetState is the state of a flag set.
-type SetState string
 
 // The states of a flag set (issue 6).
 const (
@@ -32,6 +31,12 @@ const (
 	// of the Removed change event; a withdrawn flag set is not in FlagSets and its keys are not routed.
 	StateWithdrawn SetState = "withdrawn"
 )
+
+// hexBase is the base of the text form of [FlagSet.ConfigETag].
+const hexBase = 16
+
+// SetState is the state of a flag set.
+type SetState string
 
 // Runtime is one immutable generation of what the relay serves. Nothing may mutate a Runtime or anything it
 // reaches (the maps, the flag sets, the flags, the variation values, the status): they are shared between
@@ -58,18 +63,6 @@ type Runtime struct {
 	Generation uint64
 	// Snapshot is a local counter, strictly increasing with every successful swap.
 	Snapshot uint64
-}
-
-// FlagSetByName returns the flag set with a name; [PublicName] names the public flag set, when there is one. It does
-// not allocate.
-func (r *Runtime) FlagSetByName(name string) (*FlagSet, bool) {
-	if name == PublicName {
-		return r.Public, r.Public != nil
-	}
-
-	fs, ok := r.FlagSets[name]
-
-	return fs, ok
 }
 
 // FlagSet is the immutable flag table of one flag set. It is reused by pointer across generations while its
@@ -128,13 +121,40 @@ type FlagSet struct {
 	boundsOnce sync.Once
 }
 
+// Holder is the one place readers get the current Runtime from. The zero value is usable: the first Load stores
+// one empty Runtime, so Load does not allocate afterwards. [NewHolder] stores it up front.
+type Holder struct {
+	p atomic.Pointer[Runtime]
+	// subs are the functions called after each store, see [Holder.OnStore]. They are replaced as a whole, never
+	// changed, so the store reads them without a lock.
+	subs atomic.Pointer[[]func(*Runtime)]
+	// subscribe orders the callers of OnStore.
+	subscribe sync.Mutex
+}
+
+// inProcessForm is what the configuration route serves an in-process client for a flag: the refused form for the
+// reason, else the flag with the members of its segments written in its rules, else the flag as it is (neither set).
+type inProcessForm struct {
+	inlined *flagdef.InternalFlag
+	refusal string
+}
+
+// FlagSetByName returns the flag set with a name; [PublicName] names the public flag set, when there is one. It does
+// not allocate.
+func (r *Runtime) FlagSetByName(name string) (*FlagSet, bool) {
+	if name == PublicName {
+		return r.Public, r.Public != nil
+	}
+
+	fs, ok := r.FlagSets[name]
+
+	return fs, ok
+}
+
 // ConfigETag is the identity of the configuration the flag set serves: the hash of its flags (and of the segments
 // they use), in hexadecimal. It depends on the content only, so every replica that serves the same content has the
 // same value, and a rebuild that changes nothing keeps it.
 func (f *FlagSet) ConfigETag() string { return strconv.FormatUint(f.Hash, hexBase) }
-
-// hexBase is the base of the text form of [FlagSet.ConfigETag].
-const hexBase = 16
 
 // Flag returns the flag with a name. It does not allocate.
 func (f *FlagSet) Flag(name string) (*flagdef.InternalFlag, bool) {
@@ -164,17 +184,6 @@ func (f *FlagSet) SegmentCatalog() *segment.Catalog {
 	}
 
 	return f.Segments.Catalog
-}
-
-// Holder is the one place readers get the current Runtime from. The zero value is usable: the first Load stores
-// one empty Runtime, so Load does not allocate afterwards. [NewHolder] stores it up front.
-type Holder struct {
-	p atomic.Pointer[Runtime]
-	// subs are the functions called after each store, see [Holder.OnStore]. They are replaced as a whole, never
-	// changed, so the store reads them without a lock.
-	subs atomic.Pointer[[]func(*Runtime)]
-	// subscribe orders the callers of OnStore.
-	subscribe sync.Mutex
 }
 
 // NewHolder returns a Holder that holds a valid empty Runtime.
@@ -274,7 +283,9 @@ func (f *FlagSet) SegmentUse(flagKey string) ([]string, bool) {
 
 	use := f.uses[flagKey]
 
-	return use.names, use.dynamic || use.unresolved
+	// a segment that is written into the rules needs no server; a public flag set never writes its members, so the
+	// relay evaluates its flags
+	return use.names, use.dynamic && use.inlined == nil || use.unresolved || use.public
 }
 
 // SegmentKind tells the kind of the segments that the rules of a flag use: lookup when one is a lookup segment, else
@@ -298,22 +309,70 @@ func (f *FlagSet) WideNumberRefusal(flagKey string) string {
 	return f.uses[flagKey].wide
 }
 
+// AwaitedSnapshots returns the connection of each snapshot segment that a flag of the flag set is waiting for before it
+// can be written into the rules of an in-process client: the segment has not completed its first pull, and nothing
+// else refuses the flag. A segment is listed once, however many flags use it. It is empty once the flag set is built
+// with the members.
+func (f *FlagSet) AwaitedSnapshots() []string {
+	if f == nil {
+		return nil
+	}
+
+	names := map[string]struct{}{}
+
+	for _, use := range f.uses {
+		for _, name := range use.awaits {
+			names[name] = struct{}{}
+		}
+	}
+
+	if len(names) == 0 {
+		return nil
+	}
+
+	out := make([]string, 0, len(names))
+
+	for _, name := range slices.Sorted(maps.Keys(names)) {
+		out = append(out, f.Segments.snapConn[name])
+	}
+
+	return out
+}
+
+// InProcess returns what the configuration route serves an in-process client for a flag that uses segments: the flag
+// with the members of its segments written in its rules (and the empty reason), or the reason that the flag is refused
+// (and nil). Both are empty for a flag that uses no segment.
+func (f *FlagSet) InProcess(flagKey string) (*flagdef.InternalFlag, string) {
+	if f == nil {
+		return nil, ""
+	}
+
+	use := f.uses[flagKey]
+	if len(use.names) == 0 {
+		return nil, ""
+	}
+
+	if refusal := f.inProcessRefusal(flagKey); refusal != "" {
+		return nil, refusal
+	}
+
+	return use.inlined, ""
+}
+
 // inProcessRefusal is the reason that the configuration route refuses the flag to in-process clients, empty for a flag
 // it serves as it is: the reason of the kind of segments the flag uses, else the number outside the 32-bit range. The
 // configuration body, its tag and the change notice all follow it.
 func (f *FlagSet) inProcessRefusal(flagKey string) string {
-	if f.usesSegments(flagKey) {
-		return f.SegmentKind(flagKey).Refusal()
+	if f == nil {
+		return ""
 	}
 
-	return f.WideNumberRefusal(flagKey)
-}
+	use := f.uses[flagKey]
+	if len(use.names) > 0 && use.inlined == nil {
+		return use.refusal
+	}
 
-// usesSegments tells whether the rules of the flag name a segment.
-func (f *FlagSet) usesSegments(flagKey string) bool {
-	names, _ := f.SegmentUse(flagKey)
-
-	return len(names) > 0
+	return use.wide
 }
 
 // inProcessRefusedCount is the number of flags of the flag set whose rules use segments or that hold an integer
@@ -326,7 +385,7 @@ func (f *FlagSet) inProcessRefusedCount() int {
 	count := 0
 
 	for _, use := range f.uses {
-		if len(use.names) > 0 || use.wide != "" {
+		if len(use.names) > 0 && use.inlined == nil || use.wide != "" {
 			count++
 		}
 	}
@@ -342,4 +401,35 @@ func (f *FlagSet) usesDynamicSegment(flagKey string) bool {
 	}
 
 	return f.uses[flagKey].dynamic
+}
+
+// inProcessFormOf is the form of the flag in the flag set.
+func (f *FlagSet) inProcessFormOf(flagKey string) inProcessForm {
+	if f == nil {
+		return inProcessForm{}
+	}
+
+	refusal := f.inProcessRefusal(flagKey)
+	if refusal != "" {
+		return inProcessForm{refusal: refusal}
+	}
+
+	use := f.uses[flagKey]
+	if len(use.names) > 0 {
+		return inProcessForm{inlined: use.inlined}
+	}
+
+	return inProcessForm{}
+}
+
+// active tells whether the flag is served in another form than the one the flag set stores.
+func (p inProcessForm) active() bool { return p.refusal != "" || p.inlined != nil }
+
+// served is the flag in the form, the stored flag being the flag as the flag set stores it.
+func (p inProcessForm) served(stored *flagdef.InternalFlag) *flagdef.InternalFlag {
+	if p.refusal != "" {
+		return stored.ServedRefusedFor(p.refusal)
+	}
+
+	return p.inlined.WithDefaultTracking()
 }

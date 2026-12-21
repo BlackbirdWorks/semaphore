@@ -31,22 +31,6 @@ import (
 	"github.com/blackbirdworks/semaphore/retriever/fileretriever"
 )
 
-// The errors of the lookup of a flag set, the texts are the ones that the handlers answer in the body of a 400.
-var (
-	errNoAPIKey        = errors.New("no API key provided")
-	errFlagSetNotFound = service.ErrFlagSetNotFound
-	errKeyRequired     = errors.New("apiKey is required when using flagsets")
-	errNoFlagSetOfKey  = errors.New("no flag set associated to the API key")
-)
-
-// adminKeyError is the error of the lookup with an admin key: the text of a flag set that is not found, and it wraps
-// [service.ErrAdminKey], so the handlers answer 401.
-type adminKeyError struct{}
-
-func (adminKeyError) Error() string { return errFlagSetNotFound.Error() }
-
-func (adminKeyError) Unwrap() error { return service.ErrAdminKey }
-
 // pollingInterval is the polling of the clients of the fixtures: the files of the tests do not change.
 const pollingInterval = time.Hour
 
@@ -55,6 +39,68 @@ const (
 	logExporterMaxEvents  = 1000
 	fileExporterMaxEvents = 10000
 )
+
+// The errors of the lookup of a flag set, the texts are the ones that the handlers answer in the body of a 400.
+var (
+	errNoAPIKey        = errors.New("no API key provided")
+	errFlagSetNotFound = service.ErrFlagSetNotFound
+	errKeyRequired     = errors.New("apiKey is required when using flagsets")
+	errNoFlagSetOfKey  = errors.New("no flag set associated to the API key")
+)
+
+var (
+	_ service.FlagSet          = Engine{}
+	_ service.FlagChanger      = Engine{}
+	_ service.FlagChangeTagger = Engine{}
+	_ service.ConfigTagger     = Engine{}
+)
+
+var _ service.FlagSetResolver = (*FlagSets)(nil)
+
+// adminKeyError is the error of the lookup with an admin key: the text of a flag set that is not found, and it wraps
+// [service.ErrAdminKey], so the handlers answer 401.
+type adminKeyError struct{}
+
+// Engine serves an engine client as a [service.FlagSet]: the client has no evaluation that takes the context of the
+// request, so the context is not used.
+type Engine struct{ *semaphore.Client }
+
+// Named is a flag set of a fixture with several flag sets.
+type Named struct {
+	// Name is the name of the flag set.
+	Name string
+	// APIKeys are the keys that evaluate against the flag set.
+	APIKeys []string
+	// Config is the engine configuration of the flag set.
+	Config semaphore.Config
+}
+
+// FlagSets finds the flag set of an API key in engine clients. It is a [service.FlagSetResolver] for the tests of the
+// handlers and of the server: with one flag set it serves every key (the default mode), with named flag sets a key
+// finds its own.
+type FlagSets struct {
+	service.NoResolverCapabilities
+
+	byKey   map[string]string
+	admin   map[string]struct{}
+	wrap    func(Engine) service.FlagSet
+	sets    map[string]*semaphore.Client
+	def     *semaphore.Client
+	hook    func(apiKey string) error
+	defName string
+}
+
+// monitoring is the monitoring service of the flag sets of a fixture: the information is the refresh date of each
+// flag set.
+type monitoring struct {
+	service.NoProbes
+
+	flags *FlagSets
+}
+
+func (adminKeyError) Error() string { return errFlagSetNotFound.Error() }
+
+func (adminKeyError) Unwrap() error { return service.ErrAdminKey }
 
 // FileConfig is the engine configuration of a flag file: the file retriever and no logs.
 func FileConfig(path string) semaphore.Config {
@@ -75,17 +121,6 @@ func NewClient(tb testing.TB, cfg *semaphore.Config) *semaphore.Client {
 
 	return client
 }
-
-// Engine serves an engine client as a [service.FlagSet]: the client has no evaluation that takes the context of the
-// request, so the context is not used.
-type Engine struct{ *semaphore.Client }
-
-var (
-	_ service.FlagSet          = Engine{}
-	_ service.FlagChanger      = Engine{}
-	_ service.FlagChangeTagger = Engine{}
-	_ service.ConfigTagger     = Engine{}
-)
 
 // Capabilities implements [service.FlagSet]: the engine keeps the hashes of its flags and knows the tag of the
 // configuration answer, and has no other optional behaviour.
@@ -215,33 +250,6 @@ func (e Engine) ConfigTag(flagsToList []string) (string, bool) {
 
 	return `"cfg-` + fmt.Sprintf("%016x", evalcore.Hash(string(encoded))) + `"`, true
 }
-
-// Named is a flag set of a fixture with several flag sets.
-type Named struct {
-	// Name is the name of the flag set.
-	Name string
-	// APIKeys are the keys that evaluate against the flag set.
-	APIKeys []string
-	// Config is the engine configuration of the flag set.
-	Config semaphore.Config
-}
-
-// FlagSets finds the flag set of an API key in engine clients. It is a [service.FlagSetResolver] for the tests of the
-// handlers and of the server: with one flag set it serves every key (the default mode), with named flag sets a key
-// finds its own.
-type FlagSets struct {
-	service.NoResolverCapabilities
-
-	byKey   map[string]string
-	admin   map[string]struct{}
-	wrap    func(Engine) service.FlagSet
-	sets    map[string]*semaphore.Client
-	def     *semaphore.Client
-	hook    func(apiKey string) error
-	defName string
-}
-
-var _ service.FlagSetResolver = (*FlagSets)(nil)
 
 // NewDefault serves every key from one flag set.
 func NewDefault(tb testing.TB, cfg *semaphore.Config) *FlagSets {
@@ -396,14 +404,6 @@ func FileExporter(filename, eventType string) semaphore.DataExporter {
 		ExporterEventType: eventType,
 		Exporter:          &fileexporter.Exporter{Format: "json", Filename: filename},
 	}
-}
-
-// monitoring is the monitoring service of the flag sets of a fixture: the information is the refresh date of each
-// flag set.
-type monitoring struct {
-	service.NoProbes
-
-	flags *FlagSets
 }
 
 // NewMonitoring returns the monitoring service of the flag sets: /health says it is initialized, /info lists the

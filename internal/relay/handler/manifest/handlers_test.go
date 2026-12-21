@@ -34,6 +34,14 @@ const (
 	manifestEndpoint           = "/openfeature/v0/manifest"
 )
 
+// cacheFlagSet is a flag set whose cache answers what the test gives.
+type cacheFlagSet struct {
+	service.FlagSet
+
+	err   error
+	flags map[string]flagdef.Flag
+}
+
 func TestManifestCtrl_GetManifest_DefaultMode(t *testing.T) {
 	t.Parallel()
 
@@ -175,14 +183,6 @@ func TestManifestCtrl_GetManifest_NilFlagsetManager(t *testing.T) {
 	assert.True(t, ok, "handler error should be an helper.HTTPError")
 	assert.Equal(t, http.StatusInternalServerError, he.Code)
 	assert.Equal(t, "flagset manager is not initialized", he.Message)
-}
-
-// cacheFlagSet is a flag set whose cache answers what the test gives.
-type cacheFlagSet struct {
-	service.FlagSet
-
-	err   error
-	flags map[string]flagdef.Flag
 }
 
 func (s *cacheFlagSet) GetFlagsFromCacheWithContext(context.Context) (map[string]flagdef.Flag, error) {

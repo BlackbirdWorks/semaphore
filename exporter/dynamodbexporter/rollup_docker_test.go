@@ -24,6 +24,9 @@ import (
 // its final pass is.
 const rollSet = "set"
 
+// poisonedFlag is a flag that no packed item holds: it can only come from a shard item.
+const poisonedFlag = "poisoned-x"
+
 func rollHour() time.Time { return time.Date(2099, 6, 16, 2, 0, 0, 0, time.UTC) }
 
 func rollSeed(t *testing.T, seed exporterSeeder) {
@@ -50,7 +53,7 @@ func TestDocker_RollUpFoldsAndReads(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	report, err := roller.RollUp(t.Context(), &dynamodbrollup.RollUpOptions{
+	report, err := roller.RollUp(t.Context(), &store.RollUpOptions{
 		From: rollHour(), Until: rollHour().Add(time.Hour), FlagSets: []string{rollSet},
 		Kinds: []store.Granularity{store.Hour},
 	})
@@ -73,7 +76,7 @@ func TestDocker_RollUpFoldsAndReads(t *testing.T) {
 	assert.Equal(t, map[string]int64{flagA: 7, flagB: 5}, wholeCounts(t, reader))
 
 	// a second pass over the unchanged bucket writes nothing
-	again, err := roller.RollUp(t.Context(), &dynamodbrollup.RollUpOptions{
+	again, err := roller.RollUp(t.Context(), &store.RollUpOptions{
 		From: rollHour(), Until: rollHour().Add(time.Hour), FlagSets: []string{rollSet},
 		Kinds: []store.Granularity{store.Hour},
 	})
@@ -160,7 +163,7 @@ func TestDocker_RollUpFoldsAndReads(t *testing.T) {
 	)
 	require.NoError(t, err)
 
-	_, err = later.RollUp(t.Context(), &dynamodbrollup.RollUpOptions{
+	_, err = later.RollUp(t.Context(), &store.RollUpOptions{
 		From: rollHour(), Until: rollHour().Add(time.Hour), FlagSets: []string{rollSet},
 		Kinds: []store.Granularity{store.Hour}, Force: true,
 	})
@@ -172,7 +175,7 @@ func TestDocker_RollUpFoldsAndReads(t *testing.T) {
 			read = later.PeekMarkers
 		}
 
-		markers, errRead := read(t.Context(), []dynamodbrollup.BucketRef{
+		markers, errRead := read(t.Context(), []store.BucketRef{
 			{FlagSet: rollSet, Kind: store.Hour, Start: rollHour()},
 		})
 		require.NoError(t, errRead)
@@ -193,9 +196,6 @@ func wholeCounts(t *testing.T, reader *dynamodbstore.Store) map[string]int64 {
 
 	return countsOf(series)
 }
-
-// poisonedFlag is a flag that no packed item holds: it can only come from a shard item.
-const poisonedFlag = "poisoned-x"
 
 func countsOf(series []store.KeySeries) map[string]int64 {
 	out := map[string]int64{}

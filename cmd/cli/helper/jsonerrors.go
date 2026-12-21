@@ -23,6 +23,11 @@ var ErrUsage = errors.New("usage")
 // a verification report): it gets no second document.
 type reported struct{ err error }
 
+type outputScan struct {
+	last string
+	set  bool
+}
+
 func (r *reported) Error() string { return r.err.Error() }
 
 func (r *reported) Unwrap() error { return r.err }
@@ -113,11 +118,6 @@ func ScanOutputFlag(flags []*kong.Flag, args []string) (string, bool) {
 	}
 
 	return state.last, state.set
-}
-
-type outputScan struct {
-	last string
-	set  bool
 }
 
 func indexFlags(flags []*kong.Flag) (map[string]bool, map[rune]bool, bool) {

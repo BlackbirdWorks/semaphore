@@ -20,6 +20,12 @@ import (
 // and removed (a younger one may belong to a writer that is still running).
 const staleAfter = time.Hour
 
+// maxBase is the most bytes of the target name that a temporary name holds.
+const maxBase = 100
+
+// tempSuffix matches the part of a temporary name after [tempPrefix]: the process id and eight hex digits.
+var tempSuffix = regexp.MustCompile(`^\d+-[0-9a-f]{8}$`)
+
 // Write writes data to path through a temporary file of the same directory that it renames over path, so that a
 // failure leaves path as it was and leaves no temporary file behind. The file keeps the mode of the file that it
 // replaces; a new file gets perm (less the umask, as [os.WriteFile] does). A path that is a symbolic link is written
@@ -141,9 +147,6 @@ func tempPrefix(base string) string {
 // cleanup knows both; only a name cut inside a character differs from [tempPrefix].
 func legacyTempPrefix(base string) string { return "." + base[:min(len(base), maxBase)] + ".tmp-" }
 
-// maxBase is the most bytes of the target name that a temporary name holds.
-const maxBase = 100
-
 // createTemp creates the temporary file of a target under a name that holds the process id and a random part, so
 // that two writers never share one.
 func createTemp(dir, base string, perm fs.FileMode) (*os.File, error) {
@@ -157,7 +160,11 @@ func createTemp(dir, base string, perm fs.FileMode) (*os.File, error) {
 
 		name := tempPrefix(base) + strconv.Itoa(os.Getpid()) + "-" + hex.EncodeToString(raw[:])
 
-		file, err := os.OpenFile(filepath.Join(dir, name), os.O_RDWR|os.O_CREATE|os.O_EXCL, perm)
+		file, err := os.OpenFile( //nolint:gosec // operator-configured path
+			filepath.Join(dir, name),
+			os.O_RDWR|os.O_CREATE|os.O_EXCL,
+			perm,
+		)
 		if errors.Is(err, fs.ErrExist) {
 			continue
 		}
@@ -171,9 +178,6 @@ func createTemp(dir, base string, perm fs.FileMode) (*os.File, error) {
 
 	return nil, fmt.Errorf("create the temporary file: %w", fs.ErrExist)
 }
-
-// tempSuffix matches the part of a temporary name after [tempPrefix]: the process id and eight hex digits.
-var tempSuffix = regexp.MustCompile(`^\d+-[0-9a-f]{8}$`)
 
 // removeStale removes the temporary files of the target that are older than [staleAfter], by the time of the file
 // system: the age is measured against the time of the new temporary file. Only a name that this package gives to a

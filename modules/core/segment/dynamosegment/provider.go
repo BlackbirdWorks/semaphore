@@ -18,6 +18,16 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jitter"
 )
 
+var (
+	_ segment.Provider           = (*Provider)(nil)
+	_ segment.Initializer        = (*Provider)(nil)
+	_ segment.Shutdowner         = (*Provider)(nil)
+	_ segment.HealthReporter     = (*Provider)(nil)
+	_ segment.AcceleratorChecker = (*Provider)(nil)
+)
+
+var errNoSegment = errors.New("dynamodb segment: not configured")
+
 type segmentConfig struct {
 	versionKey string
 	layout     Layout
@@ -60,13 +70,22 @@ type Provider struct {
 	consistent bool
 }
 
-var (
-	_ segment.Provider           = (*Provider)(nil)
-	_ segment.Initializer        = (*Provider)(nil)
-	_ segment.Shutdowner         = (*Provider)(nil)
-	_ segment.HealthReporter     = (*Provider)(nil)
-	_ segment.AcceleratorChecker = (*Provider)(nil)
-)
+// Status is a snapshot of the health of the provider.
+type Status struct {
+	// LastFailure is the class of the failure of the last call, ClassNone when it succeeded.
+	LastFailure Class
+	// AcceleratorFailure is the class of the failure of the last request to the DAX client, ClassNone when it
+	// succeeded or none was sent: the state of the cluster apart from the table.
+	AcceleratorFailure Class
+	// Ready is true once a call succeeded.
+	Ready bool
+	// Closed is true after Shutdown.
+	Closed bool
+	// Accelerated is true when the provider has a DAX client.
+	Accelerated bool
+	// AcceleratorReady is true once a request to the DAX client succeeded.
+	AcceleratorReady bool
+}
 
 // New returns a Provider that reads through client. The caller owns the client: the provider never closes it.
 func New(client Client, opts *Options) (*Provider, error) {
@@ -180,23 +199,6 @@ func (p *Provider) Contains(ctx context.Context, lookups []segment.Lookup) error
 	}
 
 	return err
-}
-
-// Status is a snapshot of the health of the provider.
-type Status struct {
-	// LastFailure is the class of the failure of the last call, ClassNone when it succeeded.
-	LastFailure Class
-	// AcceleratorFailure is the class of the failure of the last request to the DAX client, ClassNone when it
-	// succeeded or none was sent: the state of the cluster apart from the table.
-	AcceleratorFailure Class
-	// Ready is true once a call succeeded.
-	Ready bool
-	// Closed is true after Shutdown.
-	Closed bool
-	// Accelerated is true when the provider has a DAX client.
-	Accelerated bool
-	// AcceleratorReady is true once a request to the DAX client succeeded.
-	AcceleratorReady bool
 }
 
 // AcceleratorStatus is the state of the DAX client with its counters; Configured is false without one.
@@ -358,8 +360,6 @@ func packStatus(last Class, ready bool) uint32 {
 }
 
 func unpackStatus(word uint32) (Class, bool) { return Class(word >> 1 & math.MaxUint8), word&1 == 1 }
-
-var errNoSegment = errors.New("dynamodb segment: not configured")
 
 func (p *Provider) segmentConfigOf(name string) (*segmentConfig, error) {
 	cfg, ok := p.segs[name]

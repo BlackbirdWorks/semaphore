@@ -17,6 +17,16 @@ type Journal[T any] struct {
 	mu   sync.Mutex
 }
 
+// Gate is the access token and the request limit of a fake. The zero value is a public repository without a limit.
+type Gate struct {
+	reset      time.Time
+	token      string
+	prefix     string
+	retryAfter string
+	status     int
+	mu         sync.Mutex
+}
+
 // Add appends a request.
 func (j *Journal[T]) Add(request T) {
 	j.mu.Lock()
@@ -31,16 +41,6 @@ func (j *Journal[T]) All() []T {
 	defer j.mu.Unlock()
 
 	return append([]T(nil), j.seen...)
-}
-
-// Gate is the access token and the request limit of a fake. The zero value is a public repository without a limit.
-type Gate struct {
-	reset      time.Time
-	token      string
-	prefix     string
-	retryAfter string
-	status     int
-	mu         sync.Mutex
 }
 
 // RequireToken makes the repository private: Token returns the token that a request must carry. Empty makes it

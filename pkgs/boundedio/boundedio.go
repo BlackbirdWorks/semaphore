@@ -8,6 +8,10 @@ import (
 	"net/http"
 )
 
+// smallBody is the largest declared length that [ReadSized] reads into a buffer of exactly that size. It bounds what a
+// connection that declares a body and then stalls can hold.
+const smallBody = 4096
+
 // ErrTooLarge is the error of a stream that has more bytes than the limit.
 var ErrTooLarge = errors.New("too large")
 
@@ -15,6 +19,14 @@ var ErrTooLarge = errors.New("too large")
 // the limit only, never what was read.
 type LimitError struct {
 	Limit int64
+}
+
+// ReadError is the error of a read of the stream that failed for a reason other than the limit. Its text is the text
+// of the reader's own error, byte for byte: answers to clients quote it (a 400 for a body that broke off), and their
+// golden files pin it. [errors.Is] and [errors.As] reach the reader's error through Unwrap. It is built only from a
+// non-nil error, and never from [io.EOF], which is the end of the stream.
+type ReadError struct {
+	err error
 }
 
 // Error describes the limit.
@@ -45,10 +57,6 @@ func Read(r io.Reader, limit int64) ([]byte, error) {
 
 	return data, nil
 }
-
-// smallBody is the largest declared length that [ReadSized] reads into a buffer of exactly that size. It bounds what a
-// connection that declares a body and then stalls can hold.
-const smallBody = 4096
 
 // ReadSized is [Read] for a stream whose length is declared (the Content-Length of a request). A declared length from
 // 1 to smallBody is read into one buffer of that size plus one byte (at most smallBody), so the common small body
@@ -175,14 +183,6 @@ func readMore(r io.Reader, buf []byte, failure error, more bool, limit int64) ([
 	}
 
 	return finishSized(buf, failure)
-}
-
-// ReadError is the error of a read of the stream that failed for a reason other than the limit. Its text is the text
-// of the reader's own error, byte for byte: answers to clients quote it (a 400 for a body that broke off), and their
-// golden files pin it. [errors.Is] and [errors.As] reach the reader's error through Unwrap. It is built only from a
-// non-nil error, and never from [io.EOF], which is the end of the stream.
-type ReadError struct {
-	err error
 }
 
 // Error returns the text of the reader's error.

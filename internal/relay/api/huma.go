@@ -37,6 +37,9 @@ const introduction = "# Introduction\n\n" +
 	"(`/admin`, `/info`, `/metrics`, `/debug/pprof`, `/openfeature`) are served by the ops listener only, " +
 	"which is off unless it is defined. This document is served by the ops listener."
 
+// detailError is a detail that huma reports about an error: the text it gave.
+type detailError string
+
 // jsonFormat is the JSON format of the relay proxy: the encoding of encoding/json, the one of the responses
 // before huma (HTML characters escaped, a newline after the document).
 func jsonFormat() huma.Format {
@@ -99,9 +102,6 @@ func errorTransformer(exposeError bool) huma.Transformer {
 		return body, nil
 	}
 }
-
-// detailError is a detail that huma reports about an error: the text it gave.
-type detailError string
 
 // Error returns the text of the detail.
 func (e detailError) Error() string { return string(e) }

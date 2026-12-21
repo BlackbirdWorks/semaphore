@@ -24,6 +24,15 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
+// DefaultJoinTimeout bounds the wait of [RunVersions] for the passes at its end: a store call that ignores its
+// context must not keep the relay from stopping.
+const DefaultJoinTimeout = 5 * time.Second
+
+// hungFactor is how many pull deadlines a pass may go without progress before it is hung. Every step of a pass (the
+// pull of one set, the reads of the versions of one binding) tells its start (see pollEnv.alive) and is bound by one
+// pull deadline, so the longest silence of a pass that only waits for its stores is one pull deadline.
+const hungFactor = 2
+
 // Poll configures [RunVersions].
 type Poll struct {
 	// Wait is the clock of the loop. Required.
@@ -46,6 +55,10 @@ type Poll struct {
 	// for each evaluation or poll. It is the only place that commits that state and runs on the loop, in order, from the
 	// current bindings: like Logger it must return promptly.
 	OnConnection func(connection string, down bool)
+	// OnSnapshot (optional) is called after a refresh changed the member set that a snapshot segment holds (the first
+	// pull, a new version, a segment that went missing). It runs in the pass of a connection and must return promptly: it
+	// only tells a consumer to look again.
+	OnSnapshot func()
 	// Settling (optional) says whether the start check of a connection still retries it: the state lines of a
 	// connection that goes down meanwhile (and the line of its return) stay quiet, as the check tells it once.
 	Settling func(connection string) bool
@@ -53,6 +66,62 @@ type Poll struct {
 	Tick time.Duration
 	// JoinTimeout bounds the wait for the passes when the loop ends. Zero means [DefaultJoinTimeout].
 	JoinTimeout time.Duration
+}
+
+// passState is the pass of one connection: whether it runs, and since when (the time of the loop) its current operation
+// started.
+type passState struct {
+	since   atomic.Int64
+	running atomic.Bool
+	warned  bool // only the loop touches it
+}
+
+// passRunner starts the passes of the loop and keeps what they share.
+type passRunner struct {
+	poll    *Poll
+	running map[string]*passState // only the loop touches the map
+	hung    map[string]bool       // only the loop touches hung and down: it is the one place that commits the state
+	down    map[string]bool
+	muted   map[string]bool // a connection whose down line was left out: its return is left out too
+	passes  ctxwait.Group
+	clock   atomic.Int64 // the time of the loop, for the passes
+}
+
+// BindingsStatus is the shared bindings of the dynamic segments that the views serve.
+type BindingsStatus struct {
+	// Connections is the state of the held sets of each connection, sorted by name.
+	Connections []ConnectionSnapshots `json:"connections,omitempty"`
+	// Breakers is the number of segments whose circuit breaker is open or half open, for each connection that has
+	// lookup segments, sorted by name.
+	Breakers []ConnectionBreakers `json:"breakers,omitempty"`
+	// Live is the number of bindings that the flag sets of the runtime use: one for each segments object, connection
+	// and reading of a missing key, however many flag sets share it.
+	Live int `json:"live"`
+}
+
+// ConnectionSnapshots counts the held sets (snapshot mode) of one connection by state, and their members.
+type ConnectionSnapshots struct {
+	// Connection is the name in the bootstrap file.
+	Connection string `json:"connection"`
+	// Loaded is the number of sets held and current.
+	Loaded int `json:"loaded"`
+	// Stale is the number of sets held after a refresh failed (or a set over the limit).
+	Stale int `json:"stale"`
+	// Missing is the number of segments that the store does not have.
+	Missing int `json:"missing"`
+	// NeverLoaded is the number of segments with no set yet.
+	NeverLoaded int `json:"neverLoaded"`
+	// Members is the number of members held, all the sets of the connection together.
+	Members int `json:"members"`
+}
+
+// ConnectionBreakers counts the segments of a connection by the state of their breaker.
+type ConnectionBreakers struct {
+	// Connection is the name in the bootstrap file.
+	Connection string `json:"connection"`
+	// Open and HalfOpen count the segments in that state; the others are closed.
+	Open     int `json:"open"`
+	HalfOpen int `json:"halfOpen"`
 }
 
 // RandomSpread returns a random duration in [0, limit), zero for a limit that is not positive: the production source of
@@ -69,10 +138,6 @@ func RandomSpread(limit time.Duration) time.Duration {
 
 	return time.Duration(n.Int64())
 }
-
-// DefaultJoinTimeout bounds the wait of [RunVersions] for the passes at its end: a store call that ignores its
-// context must not keep the relay from stopping.
-const DefaultJoinTimeout = 5 * time.Second
 
 // RunVersions refreshes the dynamic segments of the views that views returns (the ones of the current runtime) every
 // tick, off the request path, until ctx ends (or Wait fails): it reads the version keys of the lookup segments and
@@ -152,25 +217,6 @@ func RunVersions(ctx context.Context, views func() []*View, poll *Poll) {
 	}
 }
 
-// passState is the pass of one connection: whether it runs, and since when (the time of the loop) its current operation
-// started.
-type passState struct {
-	since   atomic.Int64
-	running atomic.Bool
-	warned  bool // only the loop touches it
-}
-
-// passRunner starts the passes of the loop and keeps what they share.
-type passRunner struct {
-	poll    *Poll
-	running map[string]*passState // only the loop touches the map
-	hung    map[string]bool       // only the loop touches hung and down: it is the one place that commits the state
-	down    map[string]bool
-	muted   map[string]bool // a connection whose down line was left out: its return is left out too
-	passes  ctxwait.Group
-	clock   atomic.Int64 // the time of the loop, for the passes
-}
-
 func (r *passRunner) busy(connection string) bool {
 	state := r.running[connection]
 
@@ -191,11 +237,6 @@ func (r *passRunner) join(ctx context.Context) {
 			slog.Int("passes", r.passes.Running()))
 	}
 }
-
-// hungFactor is how many pull deadlines a pass may go without progress before it is hung. Every step of a pass (the
-// pull of one set, the reads of the versions of one binding) tells its start (see pollEnv.alive) and is bound by one
-// pull deadline, so the longest silence of a pass that only waits for its stores is one pull deadline.
-const hungFactor = 2
 
 // checkHung marks a connection whose pass runs for more than twice the deadline of a refresh, and logs it once.
 func (r *passRunner) checkHung(ctx context.Context, connection string, bindings []*segBinding, now time.Time) {
@@ -268,6 +309,7 @@ func (r *passRunner) start(
 		env := &pollEnv{
 			now:      func() time.Time { return time.Unix(0, r.clock.Load()) },
 			progress: func() { state.since.Store(r.clock.Load()) },
+			changed:  r.poll.OnSnapshot,
 		}
 
 		for _, b := range list {
@@ -420,43 +462,6 @@ func ConnectionNames(views []*View) []string {
 	return slices.Sorted(maps.Keys(names))
 }
 
-// BindingsStatus is the shared bindings of the dynamic segments that the views serve.
-type BindingsStatus struct {
-	// Connections is the state of the held sets of each connection, sorted by name.
-	Connections []ConnectionSnapshots `json:"connections,omitempty"`
-	// Breakers is the number of segments whose circuit breaker is open or half open, for each connection that has
-	// lookup segments, sorted by name.
-	Breakers []ConnectionBreakers `json:"breakers,omitempty"`
-	// Live is the number of bindings that the flag sets of the runtime use: one for each segments object, connection
-	// and reading of a missing key, however many flag sets share it.
-	Live int `json:"live"`
-}
-
-// ConnectionSnapshots counts the held sets (snapshot mode) of one connection by state, and their members.
-type ConnectionSnapshots struct {
-	// Connection is the name in the bootstrap file.
-	Connection string `json:"connection"`
-	// Loaded is the number of sets held and current.
-	Loaded int `json:"loaded"`
-	// Stale is the number of sets held after a refresh failed (or a set over the limit).
-	Stale int `json:"stale"`
-	// Missing is the number of segments that the store does not have.
-	Missing int `json:"missing"`
-	// NeverLoaded is the number of segments with no set yet.
-	NeverLoaded int `json:"neverLoaded"`
-	// Members is the number of members held, all the sets of the connection together.
-	Members int `json:"members"`
-}
-
-// ConnectionBreakers counts the segments of a connection by the state of their breaker.
-type ConnectionBreakers struct {
-	// Connection is the name in the bootstrap file.
-	Connection string `json:"connection"`
-	// Open and HalfOpen count the segments in that state; the others are closed.
-	Open     int `json:"open"`
-	HalfOpen int `json:"halfOpen"`
-}
-
 // breakerCounts counts the segments of each connection by the state of their breaker, sorted by connection.
 func breakerCounts(bindings []*segBinding) []ConnectionBreakers {
 	byConn := map[string]*ConnectionBreakers{}
@@ -540,7 +545,9 @@ func Bindings(views []*View) BindingsStatus {
 }
 
 // RefreshVersions polls the bindings of the view that are due at now: one step of the loop for one view, off the
-// request path. The error joins the failures; a segment whose version cannot be read keeps its version.
+// request path. The error joins the failures; a segment whose version cannot be read keeps its version. It refreshes
+// the holders and nothing more: it never calls the OnSnapshot hook of the poller, so a caller that needs the flag sets
+// built again from the new members tells the engine itself (the poller does, for every pass it runs).
 func (v *View) RefreshVersions(ctx context.Context, now time.Time) error {
 	if v == nil {
 		return nil

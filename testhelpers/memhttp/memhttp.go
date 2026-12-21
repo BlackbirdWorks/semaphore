@@ -24,6 +24,13 @@ const maxBody = 1 << 20
 // ErrNoHost is the error of a request to a host that has no handler.
 var ErrNoHost = errors.New("memhttp: no such host")
 
+var _ http.RoundTripper = (*Net)(nil)
+
+var (
+	_ http.ResponseWriter = (*streamWriter)(nil)
+	_ http.Flusher        = (*streamWriter)(nil)
+)
+
 // Request is what a handler received: the request as sent, with its body read.
 type Request struct {
 	Header http.Header
@@ -45,12 +52,26 @@ type Net struct {
 	mu       sync.Mutex
 }
 
+type streamWriter struct {
+	header http.Header
+	snap   http.Header
+	pw     *io.PipeWriter
+	ready  chan struct{}
+	once   sync.Once
+	status int
+}
+
+// streamBody is the body of a streamed response: closing it also drops the watch on the context.
+type streamBody struct {
+	*io.PipeReader
+
+	stop func() bool
+}
+
 // New returns an empty network.
 func New() *Net {
 	return &Net{hosts: map[string]hostEntry{}, reached: map[int][]chan struct{}{}}
 }
-
-var _ http.RoundTripper = (*Net)(nil)
 
 // Handle serves the requests to host (name or name:port, as in the URL) with handler.
 func (n *Net) Handle(host string, handler http.Handler) {
@@ -165,20 +186,6 @@ func (n *Net) RoundTrip(req *http.Request) (*http.Response, error) {
 	return resp, nil
 }
 
-type streamWriter struct {
-	header http.Header
-	snap   http.Header
-	pw     *io.PipeWriter
-	ready  chan struct{}
-	once   sync.Once
-	status int
-}
-
-var (
-	_ http.ResponseWriter = (*streamWriter)(nil)
-	_ http.Flusher        = (*streamWriter)(nil)
-)
-
 func (w *streamWriter) Header() http.Header { return w.header }
 
 func (w *streamWriter) WriteHeader(code int) { w.commit(code) }
@@ -251,13 +258,6 @@ func roundTripStream(req, served *http.Request, handler http.Handler) (*http.Res
 		ContentLength: -1,
 		Request:       req,
 	}, nil
-}
-
-// streamBody is the body of a streamed response: closing it also drops the watch on the context.
-type streamBody struct {
-	*io.PipeReader
-
-	stop func() bool
 }
 
 func (b *streamBody) Close() error {

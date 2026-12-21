@@ -49,6 +49,11 @@ const (
 	metaVIP      = "WRITEMETA " + vipMeta
 )
 
+// pulling is an input that is read one record at a time, and ends with [io.EOF].
+type pulling interface {
+	Next() (segmentadmin.Record, error)
+}
+
 func definitions() []segments.Definition {
 	return []segments.Definition{
 		{Name: segVIP, Mode: segments.ModeSnapshot, VersionKey: vipVersion},
@@ -109,11 +114,6 @@ func markUnderLock(
 	}
 
 	return mark, nil
-}
-
-// pulling is an input that is read one record at a time, and ends with [io.EOF].
-type pulling interface {
-	Next() (segmentadmin.Record, error)
 }
 
 // stream gives a pulling input as the stream that the streaming calls take.

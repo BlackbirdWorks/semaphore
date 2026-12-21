@@ -20,17 +20,17 @@ type bombProvider struct {
 	armed *atomic.Bool
 }
 
+type bombBinder struct {
+	source *segmenttest.MemorySource
+	armed  *atomic.Bool
+}
+
 func (p bombProvider) Capabilities() segment.Capabilities {
 	if p.armed.Load() {
 		panic("capabilities crashed")
 	}
 
 	return p.MemorySource.Capabilities()
-}
-
-type bombBinder struct {
-	source *segmenttest.MemorySource
-	armed  *atomic.Bool
 }
 
 func (b bombBinder) Bind(string, []segmentruntime.BoundDefinition) (*segmentruntime.Binding, error) {

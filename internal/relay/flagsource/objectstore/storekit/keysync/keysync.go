@@ -100,9 +100,6 @@ import (
 // setSuffix follows the prefix in the key of the sorted set.
 const setSuffix = ":updated"
 
-// SetKey is the key of the sorted set of the flag keys under a prefix.
-func SetKey(prefix string) string { return prefix + setSuffix }
-
 // Member is one member of the sorted set: a flag key and its update time in milliseconds.
 type Member struct {
 	Key   string
@@ -121,6 +118,9 @@ type Snapshot struct {
 	// that does not say, is false, and a full read of such a node may lag.
 	Primary bool
 }
+
+// SetKey is the key of the sorted set of the flag keys under a prefix.
+func SetKey(prefix string) string { return prefix + setSuffix }
 
 // present tells whether the set exists: an absent set (and one that was emptied) is no opt-in.
 func (s Snapshot) present() bool { return s.Count > 0 }

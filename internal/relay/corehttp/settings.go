@@ -46,7 +46,7 @@ func SettingsWithSecrets(cfg *bootstrap.Config, version string, secrets bootstra
 		EvaluationMaxBodyBytes:   evaluationMaxBodyBytes(&cfg.Server.Evaluation),
 		CollectorMaxBodyBytes:    collectorMaxBodyBytes(&cfg.Server.Collector),
 		CollectorMaxEvents:       collectorMaxEvents(&cfg.Server.Collector),
-		InProcessEvaluation:      cfg.Server.InProcessEvaluation,
+		InProcessEvaluation:      cfg.Server.InProcessEvaluation.Enabled,
 		AllowContextDateTime:     cfg.Server.AllowContextDateTimeOn(),
 		DisableVersionHeader:     !cfg.Server.VersionHeaderOn(),
 		DisableSSE:               !cfg.Server.Streams.SSEOn(),

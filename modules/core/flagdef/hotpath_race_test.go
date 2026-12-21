@@ -20,6 +20,12 @@ const (
 	envEqProd = `env eq "prod"`
 )
 
+// customContext is a ffcontext.Context that exposes the map it was built with, as is.
+type customContext struct {
+	custom map[string]any
+	key    string
+}
+
 func progressiveFlag(endPercentage *float64) *flagdef.InternalFlag {
 	return &flagdef.InternalFlag{
 		Variations: &map[string]*any{
@@ -166,15 +172,12 @@ func TestInternalFlag_Value_DoesNotModifyTheEvaluationContext(t *testing.T) {
 	}
 }
 
-// customContext is a ffcontext.Context that exposes the map it was built with, as is.
-type customContext struct {
-	custom map[string]any
-	key    string
-}
+func (c *customContext) GetKey() string { return c.key }
 
-func (c *customContext) GetKey() string            { return c.key }
-func (*customContext) IsAnonymous() bool           { return false }
+func (*customContext) IsAnonymous() bool { return false }
+
 func (c *customContext) GetCustom() map[string]any { return c.custom }
+
 func (c *customContext) AddCustomAttribute(n string, v any) {
 	if c.custom != nil {
 		c.custom[n] = v

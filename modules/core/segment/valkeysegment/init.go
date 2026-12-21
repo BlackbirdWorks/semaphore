@@ -13,6 +13,16 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/valkeyerr"
 )
 
+// probe is one command of Init, the name that an error gives for it, and how the lookups use it.
+type probe struct {
+	name string
+	cmd  valkey.Completed
+	// lone is true for a command that a call sends outside a transaction on a cluster, see [Provider.do].
+	lone bool
+	// snapshot is true for a snapshot read: it never runs in a transaction.
+	snapshot bool
+}
+
 // Init checks that the store answers (a PING under the timeout of the provider; a user that has no PING permission
 // is not refused for it: the probes that follow tell that the store answers) and that it has the commands that
 // the layouts need: SMISMEMBER for a set segment, EXISTS for the others, on the keys of the configured namespaces
@@ -147,16 +157,6 @@ func probeReply(res valkey.ValkeyResult, name string) error {
 	_, err := flag(res)
 
 	return err
-}
-
-// probe is one command of Init, the name that an error gives for it, and how the lookups use it.
-type probe struct {
-	name string
-	cmd  valkey.Completed
-	// lone is true for a command that a call sends outside a transaction on a cluster, see [Provider.do].
-	lone bool
-	// snapshot is true for a snapshot read: it never runs in a transaction.
-	snapshot bool
 }
 
 // probeTransaction sends the commands of the lookups of the probes (not the snapshot reads) in the transaction of a

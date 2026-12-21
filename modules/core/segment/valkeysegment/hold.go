@@ -25,6 +25,15 @@ const (
 	wordBits = 64
 )
 
+const (
+	// heldNot: the call goes on.
+	heldNot holdEnd = iota
+	// heldTimeout: the wait used the whole timeout.
+	heldTimeout
+	// heldStopped: Shutdown began during the wait.
+	heldStopped
+)
+
 // errHeld is the error of a call that waited for a reconnect for its whole timeout: the store did not answer in time.
 var errHeld = fmt.Errorf("valkey segment: waiting for the connection to open again: %w", context.DeadlineExceeded)
 
@@ -43,6 +52,12 @@ type shardRange struct {
 	from, to int64
 }
 
+// slotSet is a set of the hash slots of a cluster, one bit each.
+type slotSet [slotCount / wordBits]uint64
+
+// holdEnd tells how the wait of [Provider.holdBack] ended.
+type holdEnd int
+
 // shardOf returns the shard of a slot, false when the table does not know the slot.
 func (t *shardTable) shardOf(slot uint16) (string, bool) {
 	for _, each := range t.ranges {
@@ -53,9 +68,6 @@ func (t *shardTable) shardOf(slot uint16) (string, bool) {
 
 	return "", false
 }
-
-// slotSet is a set of the hash slots of a cluster, one bit each.
-type slotSet [slotCount / wordBits]uint64
 
 // claim adds the slots from to last to the set; false when a slot is out of the cluster, the range is backwards or a
 // slot of it is in the set already.
@@ -231,18 +243,6 @@ func (p *Provider) holdBack(ctx context.Context, cmds []valkey.Completed) (time.
 
 	return 0, heldTimeout
 }
-
-// holdEnd tells how the wait of [Provider.holdBack] ended.
-type holdEnd int
-
-const (
-	// heldNot: the call goes on.
-	heldNot holdEnd = iota
-	// heldTimeout: the wait used the whole timeout.
-	heldTimeout
-	// heldStopped: Shutdown began during the wait.
-	heldStopped
-)
 
 // heldContext is the context of a store call that sends cmds: [Provider.callContext] after the wait of holdBack, so
 // that every call of the provider (lookups, snapshot reads, metadata, probes) stays off the connection that a reconnect

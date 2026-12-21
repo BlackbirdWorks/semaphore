@@ -34,6 +34,40 @@ type slowExporter struct {
 	exportCall atomic.Int32
 }
 
+// stopStore is an event store that records its calls in order and holds the first CleanQueue until a gate opens:
+// a periodic flush that is in flight while Stop is called.
+type stopStore struct {
+	gate    chan struct{}
+	entered chan struct{}
+	calls   []string
+	mu      sync.Mutex
+	once    sync.Once
+}
+
+// bulkExporter is an exporter that sends in bulk.
+type bulkExporter struct{}
+
+// signalHandler closes a channel when a record contains a text.
+type signalHandler struct {
+	signal chan struct{}
+	once   *sync.Once
+	text   string
+}
+
+// panicOnceExporter panics on its first Export and keeps what later calls deliver.
+type panicOnceExporter struct {
+	mu        sync.Mutex
+	exported  int
+	panicking bool
+}
+
+type ctxKey struct{}
+
+// valueExporter records the value that the context of the flush carries when the exporter is called.
+type valueExporter struct {
+	got atomic.Pointer[string]
+}
+
 func (s *slowExporter) Export(ctx context.Context, _ []exporter.ExportableEvent) error {
 	s.exportCall.Add(1)
 	time.Sleep(s.delay)
@@ -218,27 +252,27 @@ func TestDataExporterFlush_ConcurrentFlushNoDuplicate(t *testing.T) {
 	assert.Equal(t, int64(0), count)
 }
 
-// stopStore is an event store that records its calls in order and holds the first CleanQueue until a gate opens:
-// a periodic flush that is in flight while Stop is called.
-type stopStore struct {
-	gate    chan struct{}
-	entered chan struct{}
-	calls   []string
-	mu      sync.Mutex
-	once    sync.Once
-}
+func (*stopStore) AddConsumer(string) {}
 
-func (*stopStore) AddConsumer(string)                             {}
-func (*stopStore) Add(*exporter.FeatureEvent)                     {}
-func (*stopStore) GetPendingEventCount(string) (int64, error)     { return 0, nil }
-func (*stopStore) GetTotalEventCount() int64                      { return 0 }
-func (*stopStore) Stop()                                          {}
-func (*stopStore) SetConsumerLimit(string, int64)                 {}
-func (*stopStore) SetSizer(func(*exporter.FeatureEvent) int)      {}
-func (*stopStore) PendingBytes(string) int64                      { return 0 }
-func (*stopStore) AddAll([]*exporter.FeatureEvent)                {}
+func (*stopStore) Add(*exporter.FeatureEvent) {}
+
+func (*stopStore) GetPendingEventCount(string) (int64, error) { return 0, nil }
+
+func (*stopStore) GetTotalEventCount() int64 { return 0 }
+
+func (*stopStore) Stop() {}
+
+func (*stopStore) SetConsumerLimit(string, int64) {}
+
+func (*stopStore) SetSizer(func(*exporter.FeatureEvent) int) {}
+
+func (*stopStore) PendingBytes(string) int64 { return 0 }
+
+func (*stopStore) AddAll([]*exporter.FeatureEvent) {}
+
 func (*stopStore) AddWhileRoom(data []*exporter.FeatureEvent) int { return len(data) }
-func (*stopStore) DroppedEvents() int64                           { return 0 }
+
+func (*stopStore) DroppedEvents() int64 { return 0 }
 
 func (s *stopStore) ProcessPendingBatches(
 	ctx context.Context, consumerID string, _ int64, process func(context.Context, []*exporter.FeatureEvent) error,
@@ -284,20 +318,10 @@ func (s *stopStore) log() []string {
 	return append([]string(nil), s.calls...)
 }
 
-// bulkExporter is an exporter that sends in bulk.
-type bulkExporter struct{}
-
 func (bulkExporter) IsBulk() bool { return true }
 
 func (bulkExporter) Export(context.Context, []exporter.ExportableEvent) error {
 	return nil
-}
-
-// signalHandler closes a channel when a record contains a text.
-type signalHandler struct {
-	signal chan struct{}
-	once   *sync.Once
-	text   string
 }
 
 func (signalHandler) Enabled(context.Context, slog.Level) bool { return true }
@@ -311,7 +335,8 @@ func (h signalHandler) Handle(_ context.Context, record slog.Record) error { //n
 }
 
 func (h signalHandler) WithAttrs([]slog.Attr) slog.Handler { return h }
-func (h signalHandler) WithGroup(string) slog.Handler      { return h }
+
+func (h signalHandler) WithGroup(string) slog.Handler { return h }
 
 // TestDataExporter_StopJoinsThePeriodicWorker holds the periodic worker in a flush, calls Stop, and checks that
 // Stop waits for the worker: it does not return before the worker ended, the final flush starts after the worker
@@ -421,13 +446,6 @@ func stopJoinsThePeriodicWorker(t *testing.T) {
 		store.log(), "the flush in flight ends first, then the final flush of Stop, and nothing after it")
 }
 
-// panicOnceExporter panics on its first Export and keeps what later calls deliver.
-type panicOnceExporter struct {
-	mu        sync.Mutex
-	exported  int
-	panicking bool
-}
-
 func (*panicOnceExporter) IsBulk() bool { return true }
 
 func (p *panicOnceExporter) Export(_ context.Context, events []exporter.ExportableEvent) error {
@@ -489,13 +507,6 @@ func featureEvent() *exporter.FeatureEvent {
 		Kind: fixtures.KindFeature, ContextKind: "", UserKey: "", CreationDate: 0, Key: "", Variation: "", Value: nil,
 		Default: false, Version: "", Source: "", Metadata: nil,
 	}
-}
-
-type ctxKey struct{}
-
-// valueExporter records the value that the context of the flush carries when the exporter is called.
-type valueExporter struct {
-	got atomic.Pointer[string]
 }
 
 func (v *valueExporter) Export(ctx context.Context, _ []exporter.ExportableEvent) error {

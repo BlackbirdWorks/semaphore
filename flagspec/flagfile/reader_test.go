@@ -12,6 +12,13 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/legacy"
 )
 
+const (
+	pathBJSON = "/b/flags.semaphore.json"
+	pathAYAML = "/a/flags.semaphore.yaml"
+)
+
+const inFlags = "/in/flags.yaml"
+
 // The files are read through the seam and found by reading: no stat comes before the read.
 func TestReader_Read(t *testing.T) {
 	t.Parallel()
@@ -133,10 +140,3 @@ func TestRead_Directory(t *testing.T) {
 	require.Error(t, err)
 	assert.NotErrorIs(t, err, os.ErrNotExist)
 }
-
-const (
-	pathBJSON = "/b/flags.semaphore.json"
-	pathAYAML = "/a/flags.semaphore.yaml"
-)
-
-const inFlags = "/in/flags.yaml"

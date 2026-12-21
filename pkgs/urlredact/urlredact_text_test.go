@@ -15,17 +15,17 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/urlredact"
 )
 
-// message is an error that is only a text.
-type message string
-
-func (m message) Error() string { return string(m) }
-
 const (
 	quotedHost      = `'https://h'`
 	fetchHostEnd    = `fetch https://h end`
 	fetchProxyEnd   = `fetch https://proxy end`
 	fetchNestedPath = `fetch https://proxy/hooks/ABC/https://o/DEF end`
 )
+
+// message is an error that is only a text.
+type message string
+
+func (m message) Error() string { return string(m) }
 
 // Several URLs in one text are all reduced, also when one ends at a closing quote and the next one follows at once.
 func TestErrorText_SeveralURLs(t *testing.T) {

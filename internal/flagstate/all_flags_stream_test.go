@@ -14,6 +14,8 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
+type streamSink struct{ data []byte }
+
 // streamed writes the states, in ascending key order, as the writer does.
 func streamed(t *testing.T, keys []string, states map[string]*flagstate.FlagState) string {
 	t.Helper()
@@ -32,8 +34,6 @@ func streamed(t *testing.T, keys []string, states map[string]*flagstate.FlagStat
 
 	return strings.TrimSuffix(out.String(), "\n")
 }
-
-type streamSink struct{ data []byte }
 
 func (s *streamSink) Write(p []byte) (int, error) {
 	s.data = append(s.data, p...)

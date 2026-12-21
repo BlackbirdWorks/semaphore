@@ -27,6 +27,22 @@ const (
 	idZed          = "zed"
 )
 
+const spaced = " A "
+
+var _ segment.Provider = (*resolver.Resolver)(nil)
+
+type lifecycleStore struct {
+	*fakeStore
+
+	events []string
+}
+
+// atomicStore is a store that reports its atomic existence check.
+type atomicStore struct{ atomic bool }
+
+// plainStore is a store that does not implement the interface.
+type plainStore struct{ segment.NoCapabilities }
+
 func lk(seg, id string) segment.Lookup { return segment.Lookup{Segment: seg, ID: id} }
 
 func states(lookups []segment.Lookup) []segment.State {
@@ -636,12 +652,6 @@ func TestShutdownWaitsForTheCallsInFlightUntilItsContextEnds(t *testing.T) {
 	require.NoError(t, res.Shutdown(context.Background()))
 }
 
-type lifecycleStore struct {
-	*fakeStore
-
-	events []string
-}
-
 func (l *lifecycleStore) Init(context.Context) error {
 	l.events = append(l.events, evInit)
 
@@ -676,15 +686,9 @@ func (l *lifecycleStore) Capabilities() segment.Capabilities {
 	return segment.Capabilities{Existencer: l, Initializer: l, Shutdowner: l}
 }
 
-// atomicStore is a store that reports its atomic existence check.
-type atomicStore struct{ atomic bool }
-
 func (atomicStore) Contains(context.Context, []segment.Lookup) error { return nil }
 
 func (s atomicStore) AtomicExistence() bool { return s.atomic }
-
-// plainStore is a store that does not implement the interface.
-type plainStore struct{ segment.NoCapabilities }
 
 func (plainStore) Contains(context.Context, []segment.Lookup) error { return nil }
 
@@ -821,10 +825,6 @@ func TestResolverConforms(t *testing.T) {
 		})
 	}
 }
-
-var _ segment.Provider = (*resolver.Resolver)(nil)
-
-const spaced = " A "
 
 func TestNormalizeID(t *testing.T) {
 	t.Parallel()

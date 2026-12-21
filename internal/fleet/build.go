@@ -37,6 +37,14 @@ const (
 	pickedNum  = 2.5
 )
 
+// builder holds what the templates of the shapes share.
+type builder struct {
+	now   time.Time
+	r     *rng
+	ctxs  []Context
+	names []string
+}
+
 // newFlag builds flag number index of a set.
 func newFlag(r *rng, now time.Time, set string, index int, ctxs []Context) *Flag {
 	shape := shapes()[index%len(shapes())]
@@ -76,14 +84,6 @@ func variationsOf(r *rng) []Variation {
 			{Name: "c", Value: map[string]any{colorKey: "green", "nested": map[string]any{"on": true}}},
 		}
 	}
-}
-
-// builder holds what the templates of the shapes share.
-type builder struct {
-	now   time.Time
-	r     *rng
-	ctxs  []Context
-	names []string
 }
 
 // other is a variation that is not name.

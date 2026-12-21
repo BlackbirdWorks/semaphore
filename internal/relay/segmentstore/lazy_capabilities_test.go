@@ -25,6 +25,16 @@ type capProvider struct {
 	atomicV bool
 }
 
+// capHandle binds a [capProvider]. The first Bind waits for gate when it is set, so that callers can pile up.
+type capHandle struct {
+	provider *capProvider
+	gate     chan struct{}
+	binds    atomic.Int32
+}
+
+// snapshotHandle binds a store that serves snapshots only: a binding with a source and no provider of lookups.
+type snapshotHandle struct{}
+
 func (p *capProvider) Capabilities() segment.Capabilities {
 	return segment.Capabilities{Existencer: p.MemorySource, Atomic: p, Accelerator: p}
 }
@@ -37,13 +47,6 @@ func (p *capProvider) CheckAccelerator(context.Context) string {
 	p.checks.Add(1)
 
 	return segment.AcceleratorOK
-}
-
-// capHandle binds a [capProvider]. The first Bind waits for gate when it is set, so that callers can pile up.
-type capHandle struct {
-	provider *capProvider
-	gate     chan struct{}
-	binds    atomic.Int32
 }
 
 func (h *capHandle) Bind([]segmentruntime.BoundDefinition) (*segmentruntime.Binding, error) {
@@ -178,9 +181,6 @@ func TestConnections_BindingBindsOnce(t *testing.T) {
 
 	assert.Equal(t, int32(1), handle.binds.Load())
 }
-
-// snapshotHandle binds a store that serves snapshots only: a binding with a source and no provider of lookups.
-type snapshotHandle struct{}
 
 func (snapshotHandle) Bind([]segmentruntime.BoundDefinition) (*segmentruntime.Binding, error) {
 	return &segmentruntime.Binding{Source: segmenttest.NewMemorySource(nil)}, nil

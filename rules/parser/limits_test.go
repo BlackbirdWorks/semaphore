@@ -18,6 +18,15 @@ const (
 	termsAtTokenLimit = (parser.MaxTokens + 3) / 8
 )
 
+const (
+	tokenRecognition = "token recognition error"
+	bytesMark        = "bytes)"
+	// deep is how deep a hostile query recurses through a rule of the grammar.
+	deep = 1_000_000
+	// hostileSegments is the segments of the long paths of the hostile queries.
+	hostileSegments = 100_000
+)
+
 // parenNest wraps the term "a eq 1" in depth pairs of parentheses.
 func parenNest(depth int) string {
 	return strings.Repeat("(", depth) + aEqOne + strings.Repeat(")", depth)
@@ -271,15 +280,6 @@ func TestNewEvaluator_LimitsDeepestRule(t *testing.T) {
 	require.NoError(t, got.err)
 	assert.False(t, got.match, "not (a eq 1) with a = 1")
 }
-
-const (
-	tokenRecognition = "token recognition error"
-	bytesMark        = "bytes)"
-	// deep is how deep a hostile query recurses through a rule of the grammar.
-	deep = 1_000_000
-	// hostileSegments is the segments of the long paths of the hostile queries.
-	hostileSegments = 100_000
-)
 
 // repeatToLimit repeats unit up to deep times, and fewer when the text would pass the length limit: the length is
 // refused first then, which hides the rule that the row tests.

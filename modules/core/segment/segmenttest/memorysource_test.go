@@ -11,6 +11,11 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 )
 
+var errGone = errors.New("the collection is gone")
+
+// goneSource is a store that reports a segment that is not there as a failure of the read (KeepsGone).
+type goneSource struct{ inner *segmenttest.MemorySource }
+
 func seedOf(src *segmenttest.MemorySource) segmenttest.Seed {
 	return func(name string, ids []string) error {
 		src.Set(name, ids)
@@ -49,11 +54,6 @@ func TestMemorySourceVersionerSuite(t *testing.T) {
 		return segmenttest.VersionerFixture{Versioner: src, Seed: seedOf(src)}, nil
 	})
 }
-
-var errGone = errors.New("the collection is gone")
-
-// goneSource is a store that reports a segment that is not there as a failure of the read (KeepsGone).
-type goneSource struct{ inner *segmenttest.MemorySource }
 
 func (g goneSource) Version(ctx context.Context, name string) (string, error) {
 	version, err := g.inner.Version(ctx, name)

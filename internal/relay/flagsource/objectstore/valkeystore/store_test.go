@@ -27,6 +27,16 @@ const (
 	cmdStrlen    = "strlen"
 )
 
+var errNotDialled = errors.New("not dialled")
+
+// countingClient counts the closes of the client that it wraps.
+type countingClient struct {
+	valkey.Client
+
+	closes *int
+	done   chan struct{}
+}
+
 // dataCommands are the commands of the store as the server saw them: only the handshake of the client is left out, so
 // a command that the store should not send shows.
 func dataCommands(stub *dialtest.Stub) [][]string {
@@ -42,8 +52,6 @@ func dataCommands(stub *dialtest.Stub) [][]string {
 
 	return out
 }
-
-var errNotDialled = errors.New("not dialled")
 
 func TestNew(t *testing.T) {
 	t.Parallel()
@@ -483,14 +491,6 @@ func TestValkeyStore_Cluster_SlotsNotCovered(t *testing.T) {
 			assert.Len(t, page.Entries, 6)
 		})
 	}
-}
-
-// countingClient counts the closes of the client that it wraps.
-type countingClient struct {
-	valkey.Client
-
-	closes *int
-	done   chan struct{}
 }
 
 func (c countingClient) Close() {

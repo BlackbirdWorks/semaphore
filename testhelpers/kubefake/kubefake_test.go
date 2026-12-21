@@ -31,6 +31,19 @@ type answer struct {
 	status int
 }
 
+// configMapOf is the document of the answer.
+type configMapOf struct {
+	Data       map[string]string `json:"data"`
+	BinaryData map[string][]byte `json:"binaryData"`
+	Kind       string            `json:"kind"`
+	Metadata   struct {
+		ResourceVersion string `json:"resourceVersion"`
+		UID             string `json:"uid"`
+		Created         string `json:"creationTimestamp"`
+		Name            string `json:"name"`
+	} `json:"metadata"`
+}
+
 func ask(t *testing.T, srv *httptest.Server, method, token string) answer {
 	t.Helper()
 
@@ -50,19 +63,6 @@ func ask(t *testing.T, srv *httptest.Server, method, token string) answer {
 	require.NoError(t, err)
 
 	return answer{status: resp.StatusCode, body: string(body), header: resp.Header}
-}
-
-// configMapOf is the document of the answer.
-type configMapOf struct {
-	Data       map[string]string `json:"data"`
-	BinaryData map[string][]byte `json:"binaryData"`
-	Kind       string            `json:"kind"`
-	Metadata   struct {
-		ResourceVersion string `json:"resourceVersion"`
-		UID             string `json:"uid"`
-		Created         string `json:"creationTimestamp"`
-		Name            string `json:"name"`
-	} `json:"metadata"`
 }
 
 func decode(t *testing.T, got answer) configMapOf {

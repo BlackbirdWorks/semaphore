@@ -26,10 +26,38 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
+// The help lines of the new metrics, as the collector declares them.
+const (
+	helpRejected = "# HELP semaphore_flag_rejected_total Flags rejected at load, by what became of them: kept " +
+		"(the last valid definition keeps serving) or dropped (none to fall back on). Counted once per rejected " +
+		"flag, in the applied generation that brought the rejection."
+	helpPresent = "# HELP semaphore_flags_rejected Rejected flags present in the running generation, by what became " +
+		"of them: kept or dropped. Unlike the counter, it falls when the rejection is fixed."
+	helpObjectAge = "# HELP semaphore_object_oldest_unapplied_age_seconds Seconds since the oldest object that is " +
+		"not ok left that state; 0 when every object is ok."
+)
+
+const (
+	// flagsWithBad has a valid flag and one without variations.
+	flagsWithBad = "good:\n  variations: {a: 1}\n  defaultRule: {variation: a}\nbad:\n  defaultRule: {variation: a}\n"
+	// flagsAllBad has the two flags of flagsWithBad, both invalid.
+	flagsAllBad = "good:\n  defaultRule: {variation: a}\nbad:\n  defaultRule: {variation: a}\n"
+	flagsB      = "flags-b"
+	flagsC      = "flags-c"
+)
+
 // lockedBuffer is the writer of the injected log handler of the tests.
 type lockedBuffer struct {
 	buf bytes.Buffer
 	mu  sync.Mutex
+}
+
+type fixedSource struct {
+	corehttp.NoWork
+
+	status    relaycore.Status
+	work      relaycore.WorkStats
+	workCalls atomic.Int64
 }
 
 func (b *lockedBuffer) Write(data []byte) (int, error) {
@@ -54,26 +82,6 @@ func (b *lockedBuffer) all() string {
 func newTestLogger(buf *lockedBuffer) *slog.Logger {
 	return slog.New(slog.NewTextHandler(buf, &slog.HandlerOptions{Level: slog.LevelDebug}))
 }
-
-// The help lines of the new metrics, as the collector declares them.
-const (
-	helpRejected = "# HELP semaphore_flag_rejected_total Flags rejected at load, by what became of them: kept " +
-		"(the last valid definition keeps serving) or dropped (none to fall back on). Counted once per rejected " +
-		"flag, in the applied generation that brought the rejection."
-	helpPresent = "# HELP semaphore_flags_rejected Rejected flags present in the running generation, by what became " +
-		"of them: kept or dropped. Unlike the counter, it falls when the rejection is fixed."
-	helpObjectAge = "# HELP semaphore_object_oldest_unapplied_age_seconds Seconds since the oldest object that is " +
-		"not ok left that state; 0 when every object is ok."
-)
-
-const (
-	// flagsWithBad has a valid flag and one without variations.
-	flagsWithBad = "good:\n  variations: {a: 1}\n  defaultRule: {variation: a}\nbad:\n  defaultRule: {variation: a}\n"
-	// flagsAllBad has the two flags of flagsWithBad, both invalid.
-	flagsAllBad = "good:\n  defaultRule: {variation: a}\nbad:\n  defaultRule: {variation: a}\n"
-	flagsB      = "flags-b"
-	flagsC      = "flags-c"
-)
 
 // TestFlagSources_InvalidFlagFile: a flag file with an invalid flag is refused as a whole (a flag set that has no
 // earlier
@@ -263,14 +271,6 @@ func TestNew_AdminKeyCollision(t *testing.T) {
 	assert.Equal(t, 2, warnings, "once for each time the collision is new")
 	assert.Equal(t, strings.Count(logs.all(), "admin-key-collision"), strings.Count(logs.all(), adminKey))
 	assert.Equal(t, rig.gen, rig.core.Status().Source.Runtime.Generation, "no generation was rejected")
-}
-
-type fixedSource struct {
-	corehttp.NoWork
-
-	status    relaycore.Status
-	work      relaycore.WorkStats
-	workCalls atomic.Int64
 }
 
 func (f *fixedSource) Status() relaycore.Status { return f.status }

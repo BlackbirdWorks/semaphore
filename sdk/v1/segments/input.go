@@ -12,22 +12,12 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin"
 )
 
-// Normalization is how ids are normalised before they are written and looked up: the same as the resolver of the
-// relay.
-type Normalization string
-
 const (
 	// NormalizeNone leaves the id as it is. It is the default.
 	NormalizeNone Normalization = "none"
 	// NormalizeTrimLower trims the white space around the id and lowers it.
 	NormalizeTrimLower Normalization = "trimLower"
 )
-
-// String is the name of the normalization, as the relay configuration spells it.
-func (n Normalization) String() string { return string(n) }
-
-// Reason is why a line of an input was not taken as an id.
-type Reason string
 
 const (
 	// ReasonEmpty is a line with no id.
@@ -40,6 +30,25 @@ const (
 	ReasonColumn Reason = "column"
 )
 
+// lineBreakRoom is the room that the scanner needs after a line for its break (CR LF).
+const lineBreakRoom = 2
+
+// DefaultMaxLine is the longest line, in bytes, that [Lines] reads when it is given no bound: 64 KiB.
+const DefaultMaxLine = 64 * 1024
+
+// errYieldedEOF is the error of an input that yields an error that matches [io.EOF].
+var errYieldedEOF = errors.New("segments: the input yielded an end-of-file error")
+
+// ErrLineTooLong is yielded by [Lines] for a line over its bound; the input ends there.
+var ErrLineTooLong = errors.New("segments: a line of the input is longer than the bound")
+
+// Normalization is how ids are normalised before they are written and looked up: the same as the resolver of the
+// relay.
+type Normalization string
+
+// Reason is why a line of an input was not taken as an id.
+type Reason string
+
 // Rejections counts the lines of an input that were not an id, by reason.
 type Rejections struct {
 	// Empty counts the lines with no id.
@@ -51,6 +60,19 @@ type Rejections struct {
 	// Column counts the CSV records with no such column.
 	Column int64
 }
+
+// rejection is the error that [Reject] makes.
+type rejection struct{ reason Reason }
+
+// seqSource gives an input of ids ([iter.Seq2]) as the pull source that the engine reads.
+type seqSource struct {
+	next func() (string, error, bool)
+	stop func()
+	line int
+}
+
+// String is the name of the normalization, as the relay configuration spells it.
+func (n Normalization) String() string { return string(n) }
 
 func (r *Rejections) add(reason segmentadmin.Reason) {
 	switch reason {
@@ -65,9 +87,6 @@ func (r *Rejections) add(reason segmentadmin.Reason) {
 	}
 }
 
-// rejection is the error that [Reject] makes.
-type rejection struct{ reason Reason }
-
 func (r *rejection) Error() string { return "segments: the line is not an id: " + string(r.reason) }
 
 // Reject is the value to yield, in place of an id, for a line of an input that holds no id (a blank line, a line that
@@ -75,21 +94,11 @@ func (r *rejection) Error() string { return "segments: the line is not an id: " 
 // call.
 func Reject(reason Reason) error { return &rejection{reason: reason} }
 
-// seqSource gives an input of ids ([iter.Seq2]) as the pull source that the engine reads.
-type seqSource struct {
-	next func() (string, error, bool)
-	stop func()
-	line int
-}
-
 func newSeqSource(seq iter.Seq2[string, error]) *seqSource {
 	next, stop := iter.Pull2(seq)
 
 	return &seqSource{next: next, stop: stop}
 }
-
-// errYieldedEOF is the error of an input that yields an error that matches [io.EOF].
-var errYieldedEOF = errors.New("segments: the input yielded an end-of-file error")
 
 // Next implements [segmentadmin.Source].
 func (s *seqSource) Next() (segmentadmin.Record, error) {
@@ -120,15 +129,6 @@ func (s *seqSource) Next() (segmentadmin.Record, error) {
 
 // resolver is the name of the normalization in the resolver of the relay.
 func (n Normalization) resolver() resolver.Normalization { return resolver.Normalization(n) }
-
-// lineBreakRoom is the room that the scanner needs after a line for its break (CR LF).
-const lineBreakRoom = 2
-
-// DefaultMaxLine is the longest line, in bytes, that [Lines] reads when it is given no bound: 64 KiB.
-const DefaultMaxLine = 64 * 1024
-
-// ErrLineTooLong is yielded by [Lines] for a line over its bound; the input ends there.
-var ErrLineTooLong = errors.New("segments: a line of the input is longer than the bound")
 
 // Lines turns a reader of ids, one on each line, into an input for [Writer.CheckStream], [Writer.AddStream],
 // [Writer.RemoveStream], [Writer.AddFrom] and [Writer.RemoveFrom] without holding more than one line: it trims the

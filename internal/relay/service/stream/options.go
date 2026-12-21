@@ -49,6 +49,15 @@ type options struct {
 	includeFlagDetails bool
 }
 
+// Option configures flag change streams.
+type Option func(*options)
+
+type flagChangeNames struct {
+	Deleted map[string]struct{} `json:"deleted"`
+	Added   map[string]struct{} `json:"added"`
+	Updated map[string]struct{} `json:"updated"`
+}
+
 // WithLimiter makes the SSE service count in the limiter the resumed streams whose state could not be read, and both
 // services the events that a client skipped because it had a newer state, so that [Limiter.Stats] and the streams
 // metrics report them.
@@ -140,9 +149,6 @@ func WithLogger(logger *slog.Logger) Option {
 	}
 }
 
-// Option configures flag change streams.
-type Option func(*options)
-
 // WithFlagDetails controls whether stream payloads include flag definitions (targeting rules, variations). Off by
 // default: a payload then names the flags that changed, nothing more. The relay turns it on only with
 // server.inProcessEvaluation, which already serves the definitions.
@@ -207,12 +213,6 @@ func newOptions(opts ...Option) options {
 	}
 
 	return cfg
-}
-
-type flagChangeNames struct {
-	Deleted map[string]struct{} `json:"deleted"`
-	Added   map[string]struct{} `json:"added"`
-	Updated map[string]struct{} `json:"updated"`
 }
 
 func flagChangePayload(diff notifier.DiffCache, includeFlagDetails bool) any {

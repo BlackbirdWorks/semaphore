@@ -193,12 +193,12 @@ work, the other dynamic ones too), and the flag set is served, on the first load
   - Why: its members live in a store and change without a new flag.
   - The bulk endpoints never send the cacheable keys of an evaluation.
   - A flag with static segments only, and a flag with none, answer as before.
-- `POST /v1/flag/configuration` serves a flag whose rules use segments disabled, without rules, with the reason in its metadata under `semaphore_in_process_refused` (an in-process provider has no `segment` function, so it would answer the default for a member; see endpoints), and adds two fields to it:
+- `POST /v1/flag/configuration` writes the members of static segments into the rules of a flag (see endpoints). It serves a flag whose rules use a dynamic or unresolved segment, or a static segment it cannot write, disabled, without rules, with the reason in its metadata under `semaphore_in_process_refused` (an in-process provider has no `segment` function, so it would answer the default for a member; see endpoints), and adds two fields to it:
   - `segments`: the sorted names, also when the flag set cannot resolve a name.
   - `requiresServerEvaluation`: `true` when one of them is dynamic or cannot be resolved by the flag set (a client that
     evaluates the flag itself cannot answer it).
   - A flag that uses no segment has neither field.
-  - Members, keys and key patterns are never listed.
+  - The members, keys and key patterns of a dynamic segment are never listed. The members of a static or snapshot segment that the relay writes into the rules of a flag are (see endpoints), and only for the holders of the key of the flag set.
 
 ## Which type to choose
 

@@ -15,6 +15,43 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
 
+// seeded is the number of members that the guard table seeds a segment with.
+const seeded = 2
+
+// guardRow is one mutating method: call sends it with a token and says what the store answered, as an error that wraps
+// [store.ErrLockNotHeld] for a refusal.
+type guardRow struct {
+	call    func(ctx context.Context, backend store.Store, ref *store.Ref, token string) error
+	name    string
+	skipFor store.Layout
+}
+
+// segmentDump is everything of a segment that a port can read. The staging keys of a swap on Valkey and Redis (the
+// temporary and the old set, named by the token of the run) are out of it: the port has no method that lists them, and
+// a refused Replace stages nothing before the lock is checked (its first script is the claim). A key that a run left is
+// named by its token, so it can never mix with a later run, and it is reclaimed by the next import of the segment or
+// ends by its life. DynamoDB stages nothing: a swap is one transaction.
+type segmentDump struct {
+	Version  string
+	Members  []string
+	Meta     store.Meta
+	Found    bool
+	HasValue bool
+}
+
+// guardEnv is what a situation works on.
+type guardEnv struct {
+	backend store.Store
+	expire  ExpireFunc
+	ref     *store.Ref
+	row     *guardRow
+}
+
+type guardSituation struct {
+	run  func(ctx context.Context, t *testing.T, env *guardEnv)
+	name string
+}
+
 // The guard table. The lock rule is a property of the port: every method of [store.Store] that changes anything that
 // belongs to a segment takes the token of the lock of the call (a lease, or the token of its change) and the store
 // refuses a token that does not hold a live lock. This table runs every such method through four situations and
@@ -64,17 +101,6 @@ func guardedMethods(t *testing.T) {
 	assert.Equal(t, want, have,
 		"a method of the port is on neither list: a method that changes a segment needs a row of the guard table "+
 			"and a token; one that does not is named in lockFreeMethods")
-}
-
-// seeded is the number of members that the guard table seeds a segment with.
-const seeded = 2
-
-// guardRow is one mutating method: call sends it with a token and says what the store answered, as an error that wraps
-// [store.ErrLockNotHeld] for a refusal.
-type guardRow struct {
-	call    func(ctx context.Context, backend store.Store, ref *store.Ref, token string) error
-	name    string
-	skipFor store.Layout
 }
 
 // guardVersionKey is the version key of a segment under test.
@@ -139,19 +165,6 @@ func wrapStep(step string, err error) error {
 	}
 
 	return fmt.Errorf("%s: %w", step, err)
-}
-
-// segmentDump is everything of a segment that a port can read. The staging keys of a swap on Valkey and Redis (the
-// temporary and the old set, named by the token of the run) are out of it: the port has no method that lists them, and
-// a refused Replace stages nothing before the lock is checked (its first script is the claim). A key that a run left is
-// named by its token, so it can never mix with a later run, and it is reclaimed by the next import of the segment or
-// ends by its life. DynamoDB stages nothing: a swap is one transaction.
-type segmentDump struct {
-	Version  string
-	Members  []string
-	Meta     store.Meta
-	Found    bool
-	HasValue bool
 }
 
 func dumpOf(ctx context.Context, t *testing.T, backend store.Store, ref *store.Ref) segmentDump {
@@ -249,19 +262,6 @@ func runGuardTable(t *testing.T, newStore func(t *testing.T) (store.Store, Expir
 			}
 		}
 	}
-}
-
-// guardEnv is what a situation works on.
-type guardEnv struct {
-	backend store.Store
-	expire  ExpireFunc
-	ref     *store.Ref
-	row     *guardRow
-}
-
-type guardSituation struct {
-	run  func(ctx context.Context, t *testing.T, env *guardEnv)
-	name string
 }
 
 func guardSituations() []guardSituation {

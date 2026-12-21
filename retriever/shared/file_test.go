@@ -17,12 +17,23 @@ import (
 	"github.com/blackbirdworks/semaphore/retriever/shared"
 )
 
+const errUnstableMsg = "reading the file: the file changed while it was being read"
+
 // hookFS opens the files of dir and runs during(path) on the first Read, which is the moment a writer
 // rewrites the file in place in the tests. limit, when positive, caps the bytes that a read returns.
 type hookFS struct {
 	during func(path string)
 	dir    string
 	limit  int
+}
+
+type hookFile struct {
+	*os.File
+
+	during func(path string)
+	path   string
+	limit  int
+	once   sync.Once
 }
 
 func (h hookFS) Open(name string) (fs.File, error) {
@@ -34,15 +45,6 @@ func (h hookFS) Open(name string) (fs.File, error) {
 	}
 
 	return &hookFile{File: f, path: path, during: h.during, limit: h.limit}, nil
-}
-
-type hookFile struct {
-	*os.File
-
-	during func(path string)
-	path   string
-	limit  int
-	once   sync.Once
 }
 
 func (f *hookFile) Read(buf []byte) (int, error) {
@@ -74,8 +76,6 @@ func (f *hookFile) Read(buf []byte) (int, error) {
 
 	return got, nil
 }
-
-const errUnstableMsg = "reading the file: the file changed while it was being read"
 
 func TestReadFile_Stability(t *testing.T) {
 	t.Parallel()

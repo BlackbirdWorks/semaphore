@@ -17,6 +17,8 @@ import (
 // ErrRateLimited is the cause of a request that was not made because the limit of its connection was reached.
 var ErrRateLimited = errors.New("request rate limit reached")
 
+var _ objectstore.ObjectStore = (*Store)(nil)
+
 // limiter is a token bucket on the injected clock with a burst of one second's worth of requests.
 type limiter struct {
 	now        func() time.Time
@@ -28,6 +30,18 @@ type limiter struct {
 	mu         sync.Mutex
 	// refused counts the requests that were not made because the limit was reached.
 	refused atomic.Uint64
+}
+
+// Store is an object store whose requests, and the ones of its lister, go through one limit.
+type Store struct {
+	inner objectstore.ObjectStore
+	lim   *limiter
+}
+
+// Lister is a lister that shares the limit of a [Store].
+type Lister struct {
+	inner objectstore.Lister
+	lim   *limiter
 }
 
 // take uses one request of the limit, or fails with [ErrRateLimited] when none is left.
@@ -56,18 +70,6 @@ func (l *limiter) take() error {
 	l.tokens--
 
 	return nil
-}
-
-// Store is an object store whose requests, and the ones of its lister, go through one limit.
-type Store struct {
-	inner objectstore.ObjectStore
-	lim   *limiter
-}
-
-// Lister is a lister that shares the limit of a [Store].
-type Lister struct {
-	inner objectstore.Lister
-	lim   *limiter
 }
 
 // Wrap puts the store, and the lister when there is one, behind a limit of perSecond requests per second on the
@@ -164,5 +166,3 @@ func (s *Store) Close(ctx context.Context) error {
 
 	return nil
 }
-
-var _ objectstore.ObjectStore = (*Store)(nil)

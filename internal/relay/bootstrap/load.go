@@ -55,6 +55,12 @@ type Overrides struct {
 	CacheDirGiven bool
 }
 
+// source says where an override comes from, for the error messages.
+type source struct {
+	flag string
+	env  string
+}
+
 // orEmpty turns a nil Overrides into an empty one.
 func orEmpty(overrides *Overrides) *Overrides {
 	if overrides == nil {
@@ -125,12 +131,6 @@ func Parse(data []byte, overrides *Overrides, opts LoadOptions) (*Config, error)
 	}
 
 	return cfg, nil
-}
-
-// source says where an override comes from, for the error messages.
-type source struct {
-	flag string
-	env  string
 }
 
 // pickSource returns the value of the flag if set, else of the environment variable, with the name of its source.

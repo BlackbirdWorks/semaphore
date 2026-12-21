@@ -19,6 +19,13 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/fixtures"
 )
 
+const (
+	// basicAbc is the Authorization value of a proxy that adds its own credential.
+	basicAbc    = "Basic abc"
+	nameNothing = "nothing"
+	headerKey   = "header-key"
+)
+
 func TestAPIKey(t *testing.T) {
 	t.Parallel()
 
@@ -74,13 +81,6 @@ func TestAPIKey(t *testing.T) {
 		})
 	}
 }
-
-const (
-	// basicAbc is the Authorization value of a proxy that adds its own credential.
-	basicAbc    = "Basic abc"
-	nameNothing = "nothing"
-	headerKey   = "header-key"
-)
 
 func TestStreamAPIKey(t *testing.T) {
 	t.Parallel()

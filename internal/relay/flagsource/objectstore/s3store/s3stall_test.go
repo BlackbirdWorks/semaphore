@@ -22,6 +22,8 @@ type stallBody struct {
 	sent bool
 }
 
+type stallTransport struct{}
+
 func (b *stallBody) Read(p []byte) (int, error) {
 	if !b.sent {
 		b.sent = true
@@ -35,8 +37,6 @@ func (b *stallBody) Read(p []byte) (int, error) {
 }
 
 func (*stallBody) Close() error { return nil }
-
-type stallTransport struct{}
 
 func (stallTransport) RoundTrip(req *http.Request) (*http.Response, error) {
 	header := http.Header{etagHeader: {s3ETag}, "Content-Length": {strconv.Itoa(100)}}

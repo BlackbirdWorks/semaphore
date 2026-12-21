@@ -12,12 +12,6 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 )
 
-// ErrNilSource is returned by [New] for a nil source.
-var ErrNilSource = errors.New("snapshot: nil source")
-
-// Class is the class of the last failure of a holder. It never holds a member id.
-type Class string
-
 const (
 	// ClassNone means the last refresh succeeded.
 	ClassNone Class = ""
@@ -38,6 +32,18 @@ const (
 
 // checkEvery is how many members are read between two looks at the context.
 const checkEvery = 1024
+
+// ErrNilSource is returned by [New] for a nil source.
+var ErrNilSource = errors.New("snapshot: nil source")
+
+var (
+	_ segment.Provider      = (*Holder)(nil)
+	_ segment.StaleReporter = (*Holder)(nil)
+	_ segment.Live          = (*Holder)(nil)
+)
+
+// Class is the class of the last failure of a holder. It never holds a member id.
+type Class string
 
 // Options bounds the memory of one holder. A zero field means the default of the segment package.
 type Options struct {
@@ -77,9 +83,6 @@ type snap struct {
 	missing  bool // the store answered that the segment does not exist: no set is held
 }
 
-// failing reports whether the last refresh failed: an error that is not the answer "the segment is missing".
-func (s *snap) failing() bool { return s.lastErr != ClassNone && s.lastErr != ClassMissing }
-
 // Holder keeps the member set of one segment. Reads are lock-free; Refresh is driven by the caller (it starts no
 // goroutine and no timer) and calls are serialised.
 type Holder struct {
@@ -90,6 +93,9 @@ type Holder struct {
 	refresh sync.Mutex
 	overdue atomic.Bool
 }
+
+// failing reports whether the last refresh failed: an error that is not the answer "the segment is missing".
+func (s *snap) failing() bool { return s.lastErr != ClassNone && s.lastErr != ClassMissing }
 
 // New returns a holder of the segment name, empty until the first successful Refresh.
 func New(name string, src segment.SnapshotSource, opts Options) (*Holder, error) {
@@ -107,12 +113,6 @@ func New(name string, src segment.SnapshotSource, opts Options) (*Holder, error)
 
 	return &Holder{src: src, name: name, opts: opts}, nil
 }
-
-var (
-	_ segment.Provider      = (*Holder)(nil)
-	_ segment.StaleReporter = (*Holder)(nil)
-	_ segment.Live          = (*Holder)(nil)
-)
 
 // Capabilities implements [segment.Provider]: the holder can answer from a set that is older than it should be.
 func (h *Holder) Capabilities() segment.Capabilities { return segment.Capabilities{Stale: h} }
@@ -233,6 +233,18 @@ func (h *Holder) Stale() bool {
 	return cur != nil && cur.set != nil && (cur.failing() || h.overdue.Load())
 }
 
+// Held returns the member set that the holder holds now and the number of sets pulled so far. The set is nil before the
+// first pull, or while the segment is missing. The set is immutable: a refresh swaps in another one, so two calls that
+// return the same pointer saw the same members. It does not allocate and does not lock.
+func (h *Holder) Held() (*segment.MemberSet, uint64) {
+	cur := h.cur.Load()
+	if cur == nil || cur.set == nil {
+		return nil, 0
+	}
+
+	return cur.set, cur.pulls
+}
+
 // Status returns the state of the holder.
 func (h *Holder) Status() Status {
 	cur := h.cur.Load()
@@ -304,6 +316,12 @@ func (h *Holder) Refresh(ctx context.Context) error {
 	next := &snap{set: set, version: version, loadedAt: clock.Start(), pulls: 1}
 	if cur != nil {
 		next.pulls = cur.pulls + 1
+
+		// the same members under a new pointer would look like a change to whoever compares sets by identity: the held
+		// set stays, so a pull that brings nothing new changes nothing that a reader sees
+		if cur.set != nil && cur.set.Equal(set) {
+			next.set = cur.set
+		}
 	}
 
 	h.cur.Store(next)
@@ -394,6 +412,11 @@ func (h *Holder) markMissing(cur *snap, version string, err error) error {
 	if cur != nil {
 		next.pulls = cur.pulls
 		known = cur.missing && cur.version == version
+
+		// a segment that stays missing keeps the one empty set it had: a poll that finds it missing again is no change
+		if cur.missing && cur.set != nil && next.set != nil {
+			next.set = cur.set
+		}
 
 		if known {
 			next.loadedAt = cur.loadedAt

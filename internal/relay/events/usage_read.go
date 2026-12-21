@@ -22,6 +22,10 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage"
 )
 
+// usageOpenTimeout bounds one open of a usage store: the default connect timeout of the relay. The open runs under it
+// whatever the context of the request that started it.
+const usageOpenTimeout = bootstrap.DefaultConnectTimeout
+
 var (
 	// ErrNoUsageStore is returned when no exporter of the configuration writes usage to a store.
 	ErrNoUsageStore = service.ErrNoUsageStore
@@ -38,10 +42,6 @@ var ErrUsageOpenPanic = errors.New("events: usage store open panicked")
 
 // errOpenFailed is the error that a span of a failed open records, with the class of the failure.
 var errOpenFailed = errors.New("events: usage store open failed")
-
-// usageOpenTimeout bounds one open of a usage store: the default connect timeout of the relay. The open runs under it
-// whatever the context of the request that started it.
-const usageOpenTimeout = bootstrap.DefaultConnectTimeout
 
 // UsageSource is what reads back the counters that an exporter writes: how to open the store of the entry and the
 // retentions of the entry. It holds nothing of a kind of store.
@@ -97,6 +97,12 @@ type lazyReader struct {
 	lastClass string
 	mu        sync.Mutex
 	closed    bool
+}
+
+// usageReaders are the readers of the exporters of one generation, in the order of their names.
+type usageReaders struct {
+	byName map[string]*lazyReader
+	names  []string
 }
 
 func (l *lazyReader) get(ctx context.Context) (*usage.Client, error) {
@@ -348,12 +354,6 @@ func (l *lazyReader) close() {
 	if closer != nil {
 		_ = closer.Close()
 	}
-}
-
-// usageReaders are the readers of the exporters of one generation, in the order of their names.
-type usageReaders struct {
-	byName map[string]*lazyReader
-	names  []string
 }
 
 // syncReaders makes the readers of the exporters that write to a store and publishes them. A reader of an entry that

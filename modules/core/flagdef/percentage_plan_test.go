@@ -24,6 +24,13 @@ import (
 
 const planFlagName = "plan-flag"
 
+const (
+	planUserOne   = "user-1"
+	planEmpty     = "empty"
+	planProgress  = "progressive"
+	planVariantsN = 6
+)
+
 var errOracleNoVariation = errors.New("impossible to find the variation")
 
 // oracleVariation is the percentage rollout as it was computed from the percentages on every evaluation, before the
@@ -85,13 +92,6 @@ func oracleIsDynamic(r *flagdef.Rule) bool {
 	return r.ProgressiveRollout != nil ||
 		(r.Percentages != nil && len(r.GetPercentages()) > 0 && !hasPercentage100)
 }
-
-const (
-	planUserOne   = "user-1"
-	planEmpty     = "empty"
-	planProgress  = "progressive"
-	planVariantsN = 6
-)
 
 // planVariationNames are the variations that the random percentages share out.
 func planVariationNames() []string { return []string{"A", "B", "C", "D", "E", "F"} }

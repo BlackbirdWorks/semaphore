@@ -6,9 +6,7 @@ import (
 	"fmt"
 	"strconv"
 
-	"go.mongodb.org/mongo-driver/v2/mongo"
-	"go.mongodb.org/mongo-driver/v2/x/mongo/driver/topology"
-
+	"github.com/blackbirdworks/semaphore/pkgs/mongoerr"
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
@@ -24,18 +22,17 @@ func Reduce(err error) error {
 	switch {
 	case errors.Is(err, context.Canceled):
 		return context.Canceled
-	case isServerSelection(err):
+	case mongoerr.IsServerSelection(err):
 		return store.ErrUnavailable
 	case errors.Is(err, context.DeadlineExceeded):
 		return context.DeadlineExceeded
 	}
 
-	server, replied := errors.AsType[mongo.ServerError](err)
+	codes, replied := mongoerr.ServerCodes(err)
 	if !replied {
 		return store.ErrUnavailable
 	}
 
-	codes := server.ErrorCodes()
 	if len(codes) == 0 {
 		return store.ErrUnexpectedReply
 	}
@@ -50,10 +47,4 @@ func replyCode(code int) error {
 	}
 
 	return fmt.Errorf("reply of the store: %w", store.Replied(strconv.Itoa(code)))
-}
-
-func isServerSelection(err error) bool {
-	_, ok := errors.AsType[topology.ServerSelectionError](err)
-
-	return ok
 }

@@ -21,6 +21,8 @@ const (
 	httpLocalhostExampleFile = "http://localhost.example/file"
 )
 
+type statusClient struct{ code int }
+
 func Test_httpRetriever_Retrieve(t *testing.T) {
 	t.Parallel()
 
@@ -146,8 +148,6 @@ func Test_httpRetriever_Retrieve(t *testing.T) {
 		})
 	}
 }
-
-type statusClient struct{ code int }
 
 func (c statusClient) Do(_ *http.Request) (*http.Response, error) {
 	return &http.Response{StatusCode: c.code, Body: io.NopCloser(strings.NewReader(""))}, nil

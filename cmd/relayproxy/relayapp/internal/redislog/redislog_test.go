@@ -12,6 +12,8 @@ import (
 	"github.com/blackbirdworks/semaphore/cmd/relayproxy/relayapp/internal/redislog"
 )
 
+const withheld = "go-redis: message withheld"
+
 // A message of go-redis that quotes an address is logged without it, at debug level.
 func TestLogger_Printf_DropsTheArguments(t *testing.T) {
 	t.Parallel()
@@ -40,8 +42,6 @@ func TestLogger_Printf_QuietByDefault(t *testing.T) {
 
 	assert.Empty(t, out.String())
 }
-
-const withheld = "go-redis: message withheld"
 
 // A format that is only verbs and separators holds nothing to log without its arguments: a fixed text is logged.
 func TestLogger_Printf_WithholdsAFormatWithoutWords(t *testing.T) {

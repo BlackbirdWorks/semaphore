@@ -32,6 +32,13 @@ const (
 	connObjs = "objs"
 )
 
+// countingLister counts the requests that reach the S3 client, and forwards every method of the lister.
+type countingLister struct {
+	*s3store.Store
+
+	lists, heads atomic.Int64
+}
+
 func s3Spec(endpoint, bucket string) *connection.S3Spec {
 	return &connection.S3Spec{
 		Endpoint: endpoint, Region: gopherstack.Region, Bucket: bucket, PathStyle: true,
@@ -97,13 +104,6 @@ func TestSource_Poll_S3SecondConnectionWithTheSameBucketName(t *testing.T) {
 	events, err = pass(t, src)
 	require.NoError(t, err)
 	assert.Equal(t, []flagsource.Kind{flagsource.KindPass}, kinds(events))
-}
-
-// countingLister counts the requests that reach the S3 client, and forwards every method of the lister.
-type countingLister struct {
-	*s3store.Store
-
-	lists, heads atomic.Int64
 }
 
 func (c *countingLister) List(ctx context.Context, req objectstore.ListRequest) (objectstore.ListPage, error) {

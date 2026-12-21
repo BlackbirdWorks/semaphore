@@ -17,6 +17,8 @@ import (
 	"github.com/blackbirdworks/semaphore/retriever/shared"
 )
 
+var _ retriever.InitializableRetriever = (*Retriever)(nil)
+
 // Retriever is a configuration struct for a Google Cloud Storage retriever.
 type Retriever struct {
 	// Internal field used to fetch metadata of the file.
@@ -150,5 +152,3 @@ func (r *Retriever) handle(ctx context.Context) (*storage.ObjectHandle, error) {
 
 	return r.obj, nil
 }
-
-var _ retriever.InitializableRetriever = (*Retriever)(nil)

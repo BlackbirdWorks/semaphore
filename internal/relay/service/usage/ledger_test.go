@@ -16,23 +16,32 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 )
 
+// usageLayout is the documented layout of the instants of a usage record: RFC 3339 in UTC, to the millisecond.
+const usageLayout = "2006-01-02T15:04:05.000Z07:00"
+
+// The keys of the counts of the flags a, b and c of the flag set s.
+const (
+	keyA = "s/a"
+	keyB = "s/b"
+	keyC = "s/c"
+)
+
+// stepClock is a clock the test sets: nothing reads the wall clock.
+type stepClock struct{ ns atomic.Int64 }
+
 func TestMain(m *testing.M) {
 	clocktest.Freeze()
 	m.Run()
 }
 
-// stepClock is a clock the test sets: nothing reads the wall clock.
-type stepClock struct{ ns atomic.Int64 }
+func (c *stepClock) Now() time.Time { return time.Unix(0, c.ns.Load()).UTC() }
 
-func (c *stepClock) Now() time.Time          { return time.Unix(0, c.ns.Load()).UTC() }
-func (c *stepClock) Set(at time.Time)        { c.ns.Store(at.UnixNano()) }
+func (c *stepClock) Set(at time.Time) { c.ns.Store(at.UnixNano()) }
+
 func (c *stepClock) Advance(d time.Duration) { c.ns.Add(int64(d)) }
 
 // epoch is the start of the first window of the tests: the static instant of the package.
 func epoch() time.Time { return clocktest.Instant() }
-
-// usageLayout is the documented layout of the instants of a usage record: RFC 3339 in UTC, to the millisecond.
-const usageLayout = "2006-01-02T15:04:05.000Z07:00"
 
 // stamp is the text of an instant of a usage record.
 func stamp(at time.Time) string { return at.UTC().Format(usageLayout) }
@@ -64,13 +73,6 @@ func counts(recs []usage.Record) map[string]int64 {
 }
 
 func names(keys ...string) []string { return keys }
-
-// The keys of the counts of the flags a, b and c of the flag set s.
-const (
-	keyA = "s/a"
-	keyB = "s/b"
-	keyC = "s/c"
-)
 
 func TestSet_CountList(t *testing.T) {
 	t.Parallel()

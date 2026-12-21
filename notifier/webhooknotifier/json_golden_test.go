@@ -17,6 +17,9 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
+// testHostname is the machine name that the notifiers under test are given.
+const testHostname = "test-host"
+
 //go:embed testdata/fixtures
 var goldenFS embed.FS
 
@@ -75,6 +78,3 @@ func TestNotifier_Notify_Golden(t *testing.T) {
 	fixture.Assert(t, goldenFS, "json_golden/body.json", body)
 	fixture.Assert(t, goldenFS, "json_golden/signature.txt", reqs[0].Header.Get("X-Hub-Signature-256"))
 }
-
-// testHostname is the machine name that the notifiers under test are given.
-const testHostname = "test-host"

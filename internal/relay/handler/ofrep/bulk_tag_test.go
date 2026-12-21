@@ -44,27 +44,27 @@ const (
 	streamURL        = "https://relay.example.com"
 )
 
+const (
+	servedETag   = "etag-served"
+	loadedETag   = "etag-loaded"
+	valueOld     = "old"
+	valueFresh   = "fresh"
+	oldFlagYAML  = "f:\n  variations: {a: old}\n  defaultRule: {variation: a}\n"
+	newFlagYAML  = "f:\n  variations: {a: fresh}\n  defaultRule: {variation: a}\n"
+	nextFlagYAML = "f:\n  variations: {a: newest}\n  defaultRule: {variation: a}\n"
+	nextETag     = "etag-next"
+	valueNext    = "newest"
+)
+
+var errKeyRemoved = errors.New("flagset not found for API key")
+
+var errClientGone = errors.New("the client is gone")
+
 // probeSet is a flag set of the engine with the identity of the core: it counts the evaluations.
 type probeSet struct {
 	relaymock.Engine
 
 	relay *relay
-}
-
-func (p *probeSet) EvaluationIdentity([]string) (service.EvaluationIdentity, bool) {
-	return *p.relay.identity.Load(), !p.relay.cfg.notTaggable
-}
-
-func (p *probeSet) GetFlagStates(ctx context.Context, evalCtx ffcontext.Context, flags []string) flagstate.AllFlags {
-	p.relay.evaluations.Add(1)
-
-	return p.Engine.GetFlagStates(ctx, evalCtx, flags)
-}
-
-func (p *probeSet) AllFlagsState(ctx context.Context, evalCtx ffcontext.Context) flagstate.AllFlags {
-	p.relay.evaluations.Add(1)
-
-	return p.Engine.AllFlagsState(ctx, evalCtx)
 }
 
 // untaggedSet is a flag set of the engine that has no identity: it counts the evaluations.
@@ -74,40 +74,8 @@ type untaggedSet struct {
 	relay *relay
 }
 
-func (p *untaggedSet) GetFlagStates(ctx context.Context, evalCtx ffcontext.Context, flags []string) flagstate.AllFlags {
-	p.relay.evaluations.Add(1)
-
-	return p.Engine.GetFlagStates(ctx, evalCtx, flags)
-}
-
-func (p *untaggedSet) AllFlagsState(ctx context.Context, evalCtx ffcontext.Context) flagstate.AllFlags {
-	p.relay.evaluations.Add(1)
-
-	return p.Engine.AllFlagsState(ctx, evalCtx)
-}
-
 // orderedProbeSet also evaluates in key order, as the core does.
 type orderedProbeSet struct{ *probeSet }
-
-func (p *orderedProbeSet) EachFlagState(
-	ctx context.Context, evalCtx ffcontext.Context, flags []string, visit service.StateVisitor,
-) {
-	var states flagstate.AllFlags
-	if len(flags) > 0 {
-		states = p.GetFlagStates(ctx, evalCtx, flags)
-	} else {
-		states = p.AllFlagsState(ctx, evalCtx)
-	}
-
-	all := states.GetFlags()
-	visit.Expect(len(all))
-
-	keys := slices.Sorted(maps.Keys(all))
-
-	for _, key := range keys {
-		visit.Visit(key, all[key])
-	}
-}
 
 // relayConfig is the flag set and the controller of a relay of the tests.
 type relayConfig struct {
@@ -132,6 +100,102 @@ type relay struct {
 	usage       *usageRecorder
 	ctrl        ofrep.EvaluateCtrl
 	cfg         relayConfig
+}
+
+// request is one bulk request.
+type request struct {
+	// identity is the identity of the flag set for this request, the base one when nil.
+	identity    *service.EvaluationIdentity
+	body        string
+	apiKey      string
+	ifNoneMatch string
+}
+
+// answer is what a request got back.
+type answer struct {
+	header http.Header
+	body   string
+	status int
+}
+
+// versionedSet is a flag set that knows the configuration it serves.
+type versionedSet struct {
+	service.FlagSet
+	service.UnorderedConfig
+
+	etag string
+}
+
+// behindResolver is a replica that serves the old flags until its flag source check loads the new ones.
+type behindResolver struct {
+	*relaymock.Resolver
+
+	fresh     service.FlagSet
+	next      service.FlagSet
+	refreshes atomic.Int64
+	// removed makes the check load a generation that grants no flag set to the key
+	removed bool
+	// keep makes the check change nothing: only the count moves (a test that reads the flag set from many goroutines)
+	keep bool
+}
+
+// anonymousScope marks a flag set as the public one: the flag set of a caller without a key.
+type anonymousScope struct{}
+
+// publicVersioned is a versioned flag set that is the public one.
+type publicVersioned struct{ versionedSet }
+
+// failingWriter is a response writer whose body cannot be written: the connection of the client is gone.
+type failingWriter struct {
+	*httptest.ResponseRecorder
+}
+
+func (p *probeSet) EvaluationIdentity([]string) (service.EvaluationIdentity, bool) {
+	return *p.relay.identity.Load(), !p.relay.cfg.notTaggable
+}
+
+func (p *probeSet) GetFlagStates(ctx context.Context, evalCtx ffcontext.Context, flags []string) flagstate.AllFlags {
+	p.relay.evaluations.Add(1)
+
+	return p.Engine.GetFlagStates(ctx, evalCtx, flags)
+}
+
+func (p *probeSet) AllFlagsState(ctx context.Context, evalCtx ffcontext.Context) flagstate.AllFlags {
+	p.relay.evaluations.Add(1)
+
+	return p.Engine.AllFlagsState(ctx, evalCtx)
+}
+
+func (p *untaggedSet) GetFlagStates(ctx context.Context, evalCtx ffcontext.Context, flags []string) flagstate.AllFlags {
+	p.relay.evaluations.Add(1)
+
+	return p.Engine.GetFlagStates(ctx, evalCtx, flags)
+}
+
+func (p *untaggedSet) AllFlagsState(ctx context.Context, evalCtx ffcontext.Context) flagstate.AllFlags {
+	p.relay.evaluations.Add(1)
+
+	return p.Engine.AllFlagsState(ctx, evalCtx)
+}
+
+func (p *orderedProbeSet) EachFlagState(
+	ctx context.Context, evalCtx ffcontext.Context, flags []string, visit service.StateVisitor,
+) {
+	var states flagstate.AllFlags
+	if len(flags) > 0 {
+		states = p.GetFlagStates(ctx, evalCtx, flags)
+	} else {
+		states = p.AllFlagsState(ctx, evalCtx)
+	}
+
+	all := states.GetFlags()
+	visit.Expect(len(all))
+
+	keys := slices.Sorted(maps.Keys(all))
+
+	for _, key := range keys {
+		visit.Visit(key, all[key])
+	}
 }
 
 func baseIdentity() service.EvaluationIdentity {
@@ -178,15 +242,6 @@ func newRelay(tb testing.TB, cfg relayConfig) *relay {
 	return subject
 }
 
-// request is one bulk request.
-type request struct {
-	// identity is the identity of the flag set for this request, the base one when nil.
-	identity    *service.EvaluationIdentity
-	body        string
-	apiKey      string
-	ifNoneMatch string
-}
-
 func baseRequest() request { return request{body: vipBody, apiKey: testsecret.Decode("a2V5LTE=")} }
 
 // with returns a copy of the request that the edits changed.
@@ -210,13 +265,6 @@ func withIdentity(edit func(*service.EvaluationIdentity)) func(*request) {
 		edit(&identity)
 		r.identity = &identity
 	}
-}
-
-// answer is what a request got back.
-type answer struct {
-	header http.Header
-	body   string
-	status int
 }
 
 // send sends the request through the route of the relay: the handler tags the body it sends.
@@ -259,9 +307,13 @@ func (subject *relay) evaluationsOf(tb testing.TB, req request) (answer, int64) 
 }
 
 func strong(tag string) string { return tag }
-func weak(tag string) string   { return "W/" + tag }
-func star(string) string       { return "*" }
-func other(string) string      { return `"another"` }
+
+func weak(tag string) string { return "W/" + tag }
+
+func star(string) string { return "*" }
+
+func other(string) string { return `"another"` }
+
 func inList(tag string) string { return `"another", ` + tag }
 
 // A bulk request whose flags are all pre-taggable and that holds the tag of an answer that the controller sent is
@@ -682,44 +734,9 @@ func (p *orderedProbeSet) Capabilities() service.FlagSetCapabilities {
 	return caps
 }
 
-const (
-	servedETag   = "etag-served"
-	loadedETag   = "etag-loaded"
-	valueOld     = "old"
-	valueFresh   = "fresh"
-	oldFlagYAML  = "f:\n  variations: {a: old}\n  defaultRule: {variation: a}\n"
-	newFlagYAML  = "f:\n  variations: {a: fresh}\n  defaultRule: {variation: a}\n"
-	nextFlagYAML = "f:\n  variations: {a: newest}\n  defaultRule: {variation: a}\n"
-	nextETag     = "etag-next"
-	valueNext    = "newest"
-)
-
-var errKeyRemoved = errors.New("flagset not found for API key")
-
-// versionedSet is a flag set that knows the configuration it serves.
-type versionedSet struct {
-	service.FlagSet
-	service.UnorderedConfig
-
-	etag string
-}
-
 func (v versionedSet) ConfigETag() string { return v.etag }
 
 func (versionedSet) ConfigModified() time.Time { return time.Unix(1000, 0) }
-
-// behindResolver is a replica that serves the old flags until its flag source check loads the new ones.
-type behindResolver struct {
-	*relaymock.Resolver
-
-	fresh     service.FlagSet
-	next      service.FlagSet
-	refreshes atomic.Int64
-	// removed makes the check load a generation that grants no flag set to the key
-	removed bool
-	// keep makes the check change nothing: only the count moves (a test that reads the flag set from many goroutines)
-	keep bool
-}
 
 func (b *behindResolver) Refresh(ctx context.Context) (service.RefreshOutcome, error) {
 	b.refreshes.Add(1)
@@ -765,15 +782,11 @@ func newBehindResolver(t *testing.T) *behindResolver {
 	}
 }
 
-// anonymousScope marks a flag set as the public one: the flag set of a caller without a key.
-type anonymousScope struct{}
+func (anonymousScope) IsPublic() bool { return true }
 
-func (anonymousScope) IsPublic() bool          { return true }
-func (anonymousScope) HasFlag(string) bool     { return true }
+func (anonymousScope) HasFlag(string) bool { return true }
+
 func (anonymousScope) DropNotPublic(count int) { _ = count }
-
-// publicVersioned is a versioned flag set that is the public one.
-type publicVersioned struct{ versionedSet }
 
 func (p publicVersioned) Capabilities() service.FlagSetCapabilities {
 	capabilities := p.versionedSet.Capabilities()
@@ -1097,13 +1110,6 @@ func (v versionedSet) Capabilities() service.FlagSetCapabilities {
 func (b *behindResolver) Capabilities() service.ResolverCapabilities {
 	return service.ResolverCapabilities{Refresher: b}
 }
-
-// failingWriter is a response writer whose body cannot be written: the connection of the client is gone.
-type failingWriter struct {
-	*httptest.ResponseRecorder
-}
-
-var errClientGone = errors.New("the client is gone")
 
 func (failingWriter) Write([]byte) (int, error) { return 0, errClientGone }
 

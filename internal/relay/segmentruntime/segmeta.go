@@ -4,15 +4,15 @@ import (
 	"time"
 )
 
-// VersionSource says where the version of a snapshot segment comes from.
-type VersionSource string
-
 const (
 	// VersionFromKey is the version key of the definition.
 	VersionFromKey VersionSource = "key"
 	// VersionFromSDK is the metadata that the segment writer (the SDK) records: the definition declares no version.
 	VersionFromSDK VersionSource = "sdk"
 )
+
+// VersionSource says where the version of a snapshot segment comes from.
+type VersionSource string
 
 // SDKMetaStatus is the metadata of the segment writer as the relay last read it.
 type SDKMetaStatus struct {

@@ -22,6 +22,9 @@ var (
 	errMissingMandatoryInformationObject = errors.New("missing mandatory information object")
 )
 
+// compile-time check of the interface implemented by the type.
+var _ retriever.InitializableRetriever = (*Retriever)(nil)
+
 // Retriever is the interface to fetch the flags from Azure Blob Storage.
 type Retriever struct {
 	// Container is the name of your Azure Blob Storage Container.
@@ -172,6 +175,3 @@ func (r *Retriever) setStatus(status retriever.Status) {
 
 	r.status = status
 }
-
-// compile-time check of the interface implemented by the type.
-var _ retriever.InitializableRetriever = (*Retriever)(nil)

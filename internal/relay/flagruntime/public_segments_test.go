@@ -25,14 +25,20 @@ type keyBinder struct {
 	sources map[string]*segmenttest.MemorySource
 }
 
+// stateVisitor keeps the states of EachFlagState.
+type stateVisitor struct{ got map[string]any }
+
+// publicPath evaluates the flags of a public flag set for a user.
+type publicPath struct {
+	run  func(t *testing.T, eval *flagruntime.Evaluator, set *flagruntime.FlagSet, user string, count int) map[string]any
+	name string
+}
+
 func (b keyBinder) Bind(_ string, defs []segmentruntime.BoundDefinition) (*segmentruntime.Binding, error) {
 	source := b.sources[defs[0].Key]
 
 	return &segmentruntime.Binding{Provider: source, Versioner: source, Source: source}, nil
 }
-
-// stateVisitor keeps the states of EachFlagState.
-type stateVisitor struct{ got map[string]any }
 
 func (*stateVisitor) Expect(int) {}
 
@@ -106,12 +112,6 @@ func valuesOf(states flagstate.AllFlags) map[string]any {
 	}
 
 	return out
-}
-
-// publicPath evaluates the flags of a public flag set for a user.
-type publicPath struct {
-	run  func(t *testing.T, eval *flagruntime.Evaluator, set *flagruntime.FlagSet, user string, count int) map[string]any
-	name string
 }
 
 func publicPaths() []publicPath {

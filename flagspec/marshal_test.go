@@ -18,6 +18,8 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/fixture"
 )
 
+const hugeUnsigned uint64 = 12345678901234567890
+
 //go:embed testdata/fixtures
 var fixturesFS embed.FS
 
@@ -503,8 +505,6 @@ func TestMarshalRejectsUnwritableValues(t *testing.T) {
 		})
 	}
 }
-
-const hugeUnsigned uint64 = 12345678901234567890
 
 // TestNumberTypesAreReadAsWritten: an integer stays an integer and a float stays a float, in both formats, up
 // to the largest unsigned integer.

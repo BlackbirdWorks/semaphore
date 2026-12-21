@@ -40,9 +40,14 @@ const (
 	dupFlag    = "dup"
 )
 
-// readNow is the one instant of the read tests: the clock of the exporter and of the reader. The contract writes
-// around the 15th of June 2099.
-func readNow() time.Time { return time.Date(2099, 6, 16, 12, 0, 0, 0, time.UTC) }
+// The fields of the find that the server explains; the command name comes first.
+const (
+	cmdFind      = "find"
+	cmdFilter    = "filter"
+	cmdSort      = "sort"
+	cmdLimit     = "limit"
+	cmdCollation = "collation"
+)
 
 // exporterSeeder writes through the real exporter: every Add is one flush.
 type exporterSeeder struct {
@@ -50,37 +55,11 @@ type exporterSeeder struct {
 	exp *mongoexporter.Exporter
 }
 
-func (s exporterSeeder) Add(flag usage.Flag, when time.Time, count int64) {
-	s.tb.Helper()
-
-	ctx, cancel := context.WithTimeout(s.tb.Context(), bound)
-	defer cancel()
-
-	require.NoError(s.tb, s.exp.Export(ctx, []exporter.ExportableEvent{
-		exporter.NewUsageEvent(&exporter.UsageEventParams{
-			FlagSet:     flag.FlagSet,
-			Key:         flag.Key,
-			Count:       count,
-			LastUsed:    when,
-			WindowStart: when.Add(-time.Minute),
-			WindowEnd:   when,
-		}),
-	}))
-}
-
 // servers hands out a database of its own to every case, on one server.
 type servers struct {
 	admin *mongo.Client
 	uri   string
 	next  atomic.Int32
-}
-
-func newServers(t *testing.T) *servers {
-	t.Helper()
-
-	admin, uri := startMongo(t)
-
-	return &servers{admin: admin, uri: uri}
 }
 
 // pair is the exporter and the adapter on one fresh database, with the clock of both.
@@ -102,6 +81,36 @@ type findCall struct {
 	opts       *options.FindOptionsBuilder
 	collection string
 	filter     bson.D
+}
+
+// readNow is the one instant of the read tests: the clock of the exporter and of the reader. The contract writes
+// around the 15th of June 2099.
+func readNow() time.Time { return time.Date(2099, 6, 16, 12, 0, 0, 0, time.UTC) }
+
+func (s exporterSeeder) Add(flag usage.Flag, when time.Time, count int64) {
+	s.tb.Helper()
+
+	ctx, cancel := context.WithTimeout(s.tb.Context(), bound)
+	defer cancel()
+
+	require.NoError(s.tb, s.exp.Export(ctx, []exporter.ExportableEvent{
+		exporter.NewUsageEvent(&exporter.UsageEventParams{
+			FlagSet:     flag.FlagSet,
+			Key:         flag.Key,
+			Count:       count,
+			LastUsed:    when,
+			WindowStart: when.Add(-time.Minute),
+			WindowEnd:   when,
+		}),
+	}))
+}
+
+func newServers(t *testing.T) *servers {
+	t.Helper()
+
+	admin, uri := startMongo(t)
+
+	return &servers{admin: admin, uri: uri}
 }
 
 func (l *findLog) find(
@@ -165,15 +174,6 @@ func TestStore_ContractRealServer(t *testing.T) {
 		})
 	}
 }
-
-// The fields of the find that the server explains; the command name comes first.
-const (
-	cmdFind      = "find"
-	cmdFilter    = "filter"
-	cmdSort      = "sort"
-	cmdLimit     = "limit"
-	cmdCollation = "collation"
-)
 
 // explainStages is the winning plan that the server chooses for a find, as text.
 func explainStages(t *testing.T, database *mongo.Database, call findCall) string {

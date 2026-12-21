@@ -38,12 +38,86 @@ const (
 	QueryLastModified = "flagConfigLastModified"
 )
 
+const (
+	stateIdle runState = iota
+	stateRunning
+	stateStopped
+)
+
+// maxCauseLinks is how many requests the span of a check links to.
+const maxCauseLinks = 8
+
+// ErrRunTwice is returned by [Gate.Run] when the gate was run before: a gate runs once.
+var ErrRunTwice = errors.New("the flag sources gate was already run")
+
 // Target is the configuration a request names. The zero value names none.
 type Target struct {
 	etag string
 	// modified is the unix time in seconds of flagConfigLastModified, valid when hasModified is set.
 	modified    int64
 	hasModified bool
+}
+
+// Gate starts the flag source checks that requests ask for. A request that is behind is answered only after a check
+// that started after it arrived (or when its wait ends), so it never takes the state it found as the answer to a
+// notification. The checks of one flag set are at least [MinInterval] apart: a request that finds no slot free waits
+// for the next one, and the requests of that flag set that arrive before that check starts share it. Each flag set
+// has its slot: a check of one flag set neither delays nor replaces the check of another. The slot of a flag set that
+// is idle is dropped. The refresher bounds the checks of each place the same way (see [service.Refresher]): flag
+// sets that share a place share its checks.
+//
+// The checks run in the goroutines of [Gate.Run], which the server starts with its own run context: a check never
+// runs on the context of a request, so nothing of the request (its values, its logger, its cancellation) is reachable
+// from it, and it ends when the server stops. Once a round is claimed its check runs whatever happens to the request
+// that claimed it: the claim queues the check, and Run starts it. A gate whose Run has stopped answers every request
+// with false at once; one whose Run has not started yet keeps the check queued for it.
+type Gate struct {
+	now func() time.Time
+	// after is the timer of a slot, see [NewGateWith].
+	after func(time.Duration) <-chan time.Time
+	log   *slog.Logger
+	// wake tells Run that the queue has a check (a buffer of one: a signal is never lost).
+	wake chan struct{}
+	// stopped is closed when Run returns.
+	stopped chan struct{}
+	tracing tracing.Providers
+	// slots are the slots of the flag sets that asked for a check, by name, under mu.
+	slots map[string]*slot
+	// queue holds the claimed rounds that Run has not started yet, under mu.
+	queue []job
+	// interval is the shortest time between two checks, [MinInterval] unless [Gate.WithMinInterval] changed it.
+	interval time.Duration
+	mu       sync.Mutex
+	state    runState
+}
+
+// slot is the schedule of the checks of one flag set.
+type slot struct {
+	next    *round
+	last    time.Time
+	started bool
+}
+
+// runState is where the gate is in its life: not run yet, running, stopped.
+type runState int
+
+// job is a claimed round, with what its check needs.
+type job struct {
+	refresher service.Refresher
+	flagSet   string
+	rnd       *round
+	causes    []trace.Link
+}
+
+// round is one check that waits for its slot, or runs.
+type round struct {
+	at   time.Time
+	done chan struct{}
+	// ok is set before done closes: the check finished within its bound.
+	// causes are the span contexts of the requests that joined the round, for the links of its span.
+	causes  []trace.Link
+	ok      bool
+	claimed bool
 }
 
 // FromRequest reads the parameters of the request. It allocates nothing when the request carries neither of them
@@ -93,80 +167,6 @@ func (t Target) Behind(set service.ConfigVersioned) bool {
 	date := set.ConfigModified()
 
 	return t.hasModified && !date.IsZero() && t.modified > date.Unix()
-}
-
-// Gate starts the flag source checks that requests ask for. A request that is behind is answered only after a check
-// that started after it arrived (or when its wait ends), so it never takes the state it found as the answer to a
-// notification. The checks of one flag set are at least [MinInterval] apart: a request that finds no slot free waits
-// for the next one, and the requests of that flag set that arrive before that check starts share it. Each flag set
-// has its slot: a check of one flag set neither delays nor replaces the check of another. The slot of a flag set that
-// is idle is dropped. The refresher bounds the checks of each place the same way (see [service.Refresher]): flag
-// sets that share a place share its checks.
-//
-// The checks run in the goroutines of [Gate.Run], which the server starts with its own run context: a check never
-// runs on the context of a request, so nothing of the request (its values, its logger, its cancellation) is reachable
-// from it, and it ends when the server stops. Once a round is claimed its check runs whatever happens to the request
-// that claimed it: the claim queues the check, and Run starts it. A gate whose Run has stopped answers every request
-// with false at once; one whose Run has not started yet keeps the check queued for it.
-type Gate struct {
-	now func() time.Time
-	// after is the timer of a slot, see [NewGateWith].
-	after func(time.Duration) <-chan time.Time
-	log   *slog.Logger
-	// wake tells Run that the queue has a check (a buffer of one: a signal is never lost).
-	wake chan struct{}
-	// stopped is closed when Run returns.
-	stopped chan struct{}
-	tracing tracing.Providers
-	// slots are the slots of the flag sets that asked for a check, by name, under mu.
-	slots map[string]*slot
-	// queue holds the claimed rounds that Run has not started yet, under mu.
-	queue []job
-	// interval is the shortest time between two checks, [MinInterval] unless [Gate.WithMinInterval] changed it.
-	interval time.Duration
-	mu       sync.Mutex
-	state    runState
-}
-
-// slot is the schedule of the checks of one flag set.
-type slot struct {
-	next    *round
-	last    time.Time
-	started bool
-}
-
-// runState is where the gate is in its life: not run yet, running, stopped.
-type runState int
-
-const (
-	stateIdle runState = iota
-	stateRunning
-	stateStopped
-)
-
-// ErrRunTwice is returned by [Gate.Run] when the gate was run before: a gate runs once.
-var ErrRunTwice = errors.New("the flag sources gate was already run")
-
-// job is a claimed round, with what its check needs.
-type job struct {
-	refresher service.Refresher
-	flagSet   string
-	rnd       *round
-	causes    []trace.Link
-}
-
-// maxCauseLinks is how many requests the span of a check links to.
-const maxCauseLinks = 8
-
-// round is one check that waits for its slot, or runs.
-type round struct {
-	at   time.Time
-	done chan struct{}
-	// ok is set before done closes: the check finished within its bound.
-	// causes are the span contexts of the requests that joined the round, for the links of its span.
-	causes  []trace.Link
-	ok      bool
-	claimed bool
 }
 
 // NewGate returns a gate on the clock of the process and on real timers.

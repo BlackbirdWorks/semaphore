@@ -39,6 +39,9 @@ const (
 	msgLostClaim     = "flag data: a flag set file lost a name, API key or public flag key to another file"
 )
 
+// maxWaiting is the number of places that the status names while the relay waits for them.
+const maxWaiting = 10
+
 // ErrRunning is returned by a [Consumer.Run] while another one runs.
 var ErrRunning = errors.New("flagdata: the consumer runs already")
 
@@ -231,9 +234,6 @@ func scopesAsIncomplete(scopes []flagsource.Scope) []flagsource.Incomplete {
 
 	return out
 }
-
-// maxWaiting is the number of places that the status names while the relay waits for them.
-const maxWaiting = 10
 
 // firstOf is the first n of the list: the text of a start error and its log line stay short however many sources fail.
 func firstOf(list []IncompleteSource, n int) []IncompleteSource {

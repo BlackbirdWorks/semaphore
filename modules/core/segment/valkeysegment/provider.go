@@ -20,6 +20,25 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
+// stepsPerSet is the commands of a set segment: its SMISMEMBER and the EXISTS of its key.
+const stepsPerSet = 2
+
+const (
+	kindMembers   stepKind = iota // SMISMEMBER of the ids of one set segment
+	kindSetExists                 // EXISTS of the key of a set, the command after its kindMembers
+	kindKey                       // EXISTS of one member key
+)
+
+var (
+	_ segment.Provider       = (*Provider)(nil)
+	_ segment.Initializer    = (*Provider)(nil)
+	_ segment.Shutdowner     = (*Provider)(nil)
+	_ segment.Existencer     = (*Provider)(nil)
+	_ segment.HealthReporter = (*Provider)(nil)
+
+	_ segment.AtomicExistencer = (*Provider)(nil)
+)
+
 // Client is the part of a valkey-go client that the provider uses. A [valkey.Client] (a single node, a sentinel
 // set or a cluster) satisfies it. The contract for a client that you pass to [New]: DoMulti returns one result for
 // each command, in order, and when the connection fails inside a batch it keeps the results that were read and
@@ -101,15 +120,20 @@ type Provider struct {
 	checksKeys bool
 }
 
-var (
-	_ segment.Provider       = (*Provider)(nil)
-	_ segment.Initializer    = (*Provider)(nil)
-	_ segment.Shutdowner     = (*Provider)(nil)
-	_ segment.Existencer     = (*Provider)(nil)
-	_ segment.HealthReporter = (*Provider)(nil)
+// OwnedClient is a [Client] that the provider closes: see [NewOwning].
+type OwnedClient interface {
+	Client
+	Close()
+}
 
-	_ segment.AtomicExistencer = (*Provider)(nil)
-)
+type stepKind uint8
+
+// step is one command of a call and the lookups it answers.
+type step struct {
+	cfg  *segmentConfig
+	idx  []int
+	kind stepKind
+}
 
 // New returns a Provider that reads through client. The caller owns the client and closes it.
 func New(client Client, opts *Options) (*Provider, error) {
@@ -192,12 +216,6 @@ func newSegmentConfig(prefix, name string, segOpt *SegmentOptions, fallback Miss
 	}
 
 	return cfg
-}
-
-// OwnedClient is a [Client] that the provider closes: see [NewOwning].
-type OwnedClient interface {
-	Client
-	Close()
 }
 
 // NewOwning is [New] for a client that the provider owns: Close and Shutdown close it, in the background, so that a
@@ -339,24 +357,6 @@ func placements(segs map[string]*segmentConfig) map[string]redisproto.SegmentOpt
 	}
 
 	return out
-}
-
-// stepsPerSet is the commands of a set segment: its SMISMEMBER and the EXISTS of its key.
-const stepsPerSet = 2
-
-type stepKind uint8
-
-const (
-	kindMembers   stepKind = iota // SMISMEMBER of the ids of one set segment
-	kindSetExists                 // EXISTS of the key of a set, the command after its kindMembers
-	kindKey                       // EXISTS of one member key
-)
-
-// step is one command of a call and the lookups it answers.
-type step struct {
-	cfg  *segmentConfig
-	idx  []int
-	kind stepKind
 }
 
 // Contains implements [segment.Provider]. It sends all the lookups in one DoMulti and sets the state of each lookup

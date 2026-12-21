@@ -14,6 +14,14 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamosegment"
 )
 
+// pastDeadline is the context of a caller whose deadline has passed while its Err() still reports nothing: the window
+// in which the socket and the context of the caller end at one instant and the client reports the socket first.
+type pastDeadline struct {
+	context.Context //nolint:containedctx // it wraps a context to report a deadline that Err() does not yet
+
+	at time.Time
+}
+
 // A deadline that the relay set ([segment.WithBudget]) is no affair of the caller: a store that does not answer within
 // it is a timeout of the store (class, status, error). The deadline of a caller is the caller's. The context is the
 // one end of the wait: the fake holds the call until it ends.
@@ -107,14 +115,6 @@ func TestProvider_BudgetOwner(t *testing.T) {
 			})
 		}
 	}
-}
-
-// pastDeadline is the context of a caller whose deadline has passed while its Err() still reports nothing: the window
-// in which the socket and the context of the caller end at one instant and the client reports the socket first.
-type pastDeadline struct {
-	context.Context //nolint:containedctx // it wraps a context to report a deadline that Err() does not yet
-
-	at time.Time
 }
 
 func (c pastDeadline) Deadline() (time.Time, bool) { return c.at, true }

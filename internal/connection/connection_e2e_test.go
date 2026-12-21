@@ -34,6 +34,15 @@ const (
 	keyTwoB   = "AKIDTWOB"
 )
 
+// countingTransport counts the HTTP requests that reach the emulator and records who signed them.
+type countingTransport struct {
+	next    http.RoundTripper
+	hosts   []string
+	keyIDs  []string
+	methods []string
+	mu      sync.Mutex
+}
+
 // credentialKeyID returns the access key id of a SigV4 Authorization header, or an empty string.
 func credentialKeyID(authorization string) string {
 	match := regexp.MustCompile(`Credential=([^/]+)/`).FindStringSubmatch(authorization)
@@ -42,15 +51,6 @@ func credentialKeyID(authorization string) string {
 	}
 
 	return match[1]
-}
-
-// countingTransport counts the HTTP requests that reach the emulator and records who signed them.
-type countingTransport struct {
-	next    http.RoundTripper
-	hosts   []string
-	keyIDs  []string
-	methods []string
-	mu      sync.Mutex
 }
 
 func newCounting(tb testing.TB) *countingTransport {

@@ -42,6 +42,8 @@ const (
 // errIndexUnusable is the cause of a failed call to the index changed that no retry mends.
 var errIndexUnusable = errors.New("dynamostore: the index cannot be used")
 
+var _ client = (*dynamodb.Client)(nil)
+
 // client is the part of the DynamoDB client the store calls: *dynamodb.Client satisfies it.
 type client interface {
 	Query(ctx context.Context, in *dynamodb.QueryInput, opts ...func(*dynamodb.Options)) (*dynamodb.QueryOutput, error)
@@ -50,14 +52,24 @@ type client interface {
 	) (*dynamodb.BatchGetItemOutput, error)
 }
 
-var _ client = (*dynamodb.Client)(nil)
-
 // harvest is what a read collected: the items for the delta set (the unreadable ones among them, marked), how many
 // items were left out (see [itemState]) and the size of the definitions, against the size limit of the file.
 type harvest struct {
 	items   []deltaset.Item
 	notFlag int
 	size    int64
+}
+
+// reader is one pass of a store over one file: the client, the clock of the pass and the limit.
+type reader struct {
+	store  *Store
+	client client
+	clock  *storeClock
+	// known tells whether the store knows the item of a flag key with that update time already: the delta set holds it,
+	// or it was found unreadable at that update time.
+	known func(key string, listed int64) bool
+	pk    string
+	limit int64
 }
 
 // add maps the items of one answer.
@@ -85,18 +97,6 @@ func (h *harvest) add(attrs []map[string]types.AttributeValue, limit int64) erro
 	}
 
 	return nil
-}
-
-// reader is one pass of a store over one file: the client, the clock of the pass and the limit.
-type reader struct {
-	store  *Store
-	client client
-	clock  *storeClock
-	// known tells whether the store knows the item of a flag key with that update time already: the delta set holds it,
-	// or it was found unreadable at that update time.
-	known func(key string, listed int64) bool
-	pk    string
-	limit int64
 }
 
 // skPrefix is the prefix of the sort key of every flag of a file, taken from the key schema package, which keeps it to

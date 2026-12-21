@@ -44,6 +44,20 @@ var (
 	ErrUnavailable = errors.New("segment store unavailable")
 )
 
+// The binding states every capability that a store of a connection can have: the compiler checks that it has each.
+var (
+	_ segment.Provider       = (*lazyBinding)(nil)
+	_ segment.SnapshotSource = (*lazyBinding)(nil)
+	_ segment.Versioner      = (*lazyBinding)(nil)
+	_ segment.Sizer          = (*lazyBinding)(nil)
+	_ segment.MetaWatcher    = (*lazyBinding)(nil)
+	_ segment.Initializer    = (*lazyBinding)(nil)
+
+	_ segment.Existencer         = (*lazyBinding)(nil)
+	_ segment.AtomicExistencer   = (*lazyBinding)(nil)
+	_ segment.AcceleratorChecker = (*lazyBinding)(nil)
+)
+
 // Handle is a connected store: the client of one connection, shared by every generation. It binds the definitions of
 // a generation to a provider that reads through the client; closing the provider of a generation never closes it.
 type Handle interface {
@@ -164,6 +178,23 @@ type connection struct {
 }
 
 type handleBox struct{ h Handle }
+
+// lazyBinding is the provider of a generation on a connection: it binds the definitions to the client when the
+// connection is up, and answers ErrNotConnected before.
+type lazyBinding struct {
+	conn  *connection
+	inner atomic.Pointer[segmentruntime.Binding]
+	defs  []segmentruntime.BoundDefinition
+	// bindMu makes the first bind of the client the only one: callers that arrive together bind once, and no
+	// provider is built and thrown away.
+	bindMu sync.Mutex
+}
+
+// dialed is the result of a dial that runs apart from the loop.
+type dialed struct {
+	handle Handle
+	err    error
+}
 
 // NewConnections describes the connections of the bootstrap file and prepares their dialers. It opens nothing. Nil
 // options are the zero [Options].
@@ -394,31 +425,6 @@ func (c *Connections) Shutdown(ctx context.Context) error {
 
 	return errors.Join(errs...)
 }
-
-// lazyBinding is the provider of a generation on a connection: it binds the definitions to the client when the
-// connection is up, and answers ErrNotConnected before.
-type lazyBinding struct {
-	conn  *connection
-	inner atomic.Pointer[segmentruntime.Binding]
-	defs  []segmentruntime.BoundDefinition
-	// bindMu makes the first bind of the client the only one: callers that arrive together bind once, and no
-	// provider is built and thrown away.
-	bindMu sync.Mutex
-}
-
-// The binding states every capability that a store of a connection can have: the compiler checks that it has each.
-var (
-	_ segment.Provider       = (*lazyBinding)(nil)
-	_ segment.SnapshotSource = (*lazyBinding)(nil)
-	_ segment.Versioner      = (*lazyBinding)(nil)
-	_ segment.Sizer          = (*lazyBinding)(nil)
-	_ segment.MetaWatcher    = (*lazyBinding)(nil)
-	_ segment.Initializer    = (*lazyBinding)(nil)
-
-	_ segment.Existencer         = (*lazyBinding)(nil)
-	_ segment.AtomicExistencer   = (*lazyBinding)(nil)
-	_ segment.AcceleratorChecker = (*lazyBinding)(nil)
-)
 
 // Contains implements [segment.Provider].
 func (l *lazyBinding) Contains(ctx context.Context, lookups []segment.Lookup) error {
@@ -816,12 +822,6 @@ func (c *Connections) dial(ctx context.Context, name string, conn *connection) {
 
 	c.log.LogAttrs(ctx, slog.LevelInfo, "a segment store is connected",
 		slog.String("connection", name), slog.String("kind", conn.kind))
-}
-
-// dialed is the result of a dial that runs apart from the loop.
-type dialed struct {
-	handle Handle
-	err    error
 }
 
 // dialUntil runs a dial that may ignore its context (the client of a store that dials while it is created) and

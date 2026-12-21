@@ -18,6 +18,15 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/logctx"
 )
 
+// deltaPass is the answer of a delta read: the result, whether the pass read with the update column, and whether the
+// pass is over (a committed delta, or the pass of a table that lost its update column). A delta that the set refuses is
+// not over: the caller reads in full.
+type deltaPass struct {
+	res   deltaset.Result
+	ready bool
+	over  bool
+}
+
 // Stats is the state of the files the store holds, sorted by file: passes, items applied, the high water mark, whether
 // the clock of the server was supplied, and whether the table lacks what a delta needs (deltaUnavailable).
 func (s *Store) Stats() []deltaset.KeyStats { return s.group.Stats() }
@@ -179,15 +188,6 @@ func (s *Store) read(
 	}
 
 	return s.full(ctx, set, key, file, limit)
-}
-
-// deltaPass is the answer of a delta read: the result, whether the pass read with the update column, and whether the
-// pass is over (a committed delta, or the pass of a table that lost its update column). A delta that the set refuses is
-// not over: the caller reads in full.
-type deltaPass struct {
-	res   deltaset.Result
-	ready bool
-	over  bool
 }
 
 // delta reads the rows changed since the time.

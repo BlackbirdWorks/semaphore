@@ -26,6 +26,8 @@ const (
 	xIn           = "x in "
 )
 
+type kv = map[string]any
+
 // seqStrs returns the list literal ["u0", ..., "u<n-1>"].
 func seqStrs(n int) string {
 	parts := make([]string, n)
@@ -101,8 +103,6 @@ func randIntList(r *rand.Rand, count int, bad bool) string {
 
 	return "[" + strings.Join(parts, ", ") + "]"
 }
-
-type kv = map[string]any
 
 // TestInSet checks IN / NOT IN results on lists above the set threshold
 // against hand-written expectations and against the original visitor.

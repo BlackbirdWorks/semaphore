@@ -20,6 +20,12 @@ const (
 	bodyStreamDraining = `{"message":"Shutting down, retry later"}` + "\n"
 )
 
+// sinkWriter keeps the status only: the benchmark measures the middleware, not a recorder.
+type sinkWriter struct {
+	header http.Header
+	status int
+}
+
 // prepareLimiter opens streams on the limiter, and starts its drain when drain is set.
 func prepareLimiter(t *testing.T, limiter *stream.Limiter, preOpened int, drain bool) {
 	t.Helper()
@@ -160,12 +166,6 @@ func TestStreamLimiter(t *testing.T) {
 				stats.Refused[stream.TransportSSE][stream.ReasonDraining])
 		})
 	}
-}
-
-// sinkWriter keeps the status only: the benchmark measures the middleware, not a recorder.
-type sinkWriter struct {
-	header http.Header
-	status int
 }
 
 func (w *sinkWriter) Header() http.Header { return w.header }

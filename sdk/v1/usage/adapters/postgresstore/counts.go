@@ -12,6 +12,12 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
+// The res column of a bucket: the granularity of its width, as the exporter writes it.
+const (
+	resHour = int16(store.Hour)
+	resDay  = int16(store.Day)
+)
+
 // Counts implements [store.Store].
 func (s *Store) Counts(
 	ctx context.Context, flagSet string, res store.Granularity, from, until time.Time, keys []string,
@@ -46,12 +52,6 @@ func (s *Store) Counts(
 
 	return assemble(starts, found, keys), nil
 }
-
-// The res column of a bucket: the granularity of its width, as the exporter writes it.
-const (
-	resHour = int16(store.Hour)
-	resDay  = int16(store.Day)
-)
 
 // resColumn is the value of the res column of the granularity.
 func resColumn(res store.Granularity) int16 {

@@ -35,6 +35,11 @@ const (
 	userShouldUseDefault = "User should use default value if flag does not exists"
 )
 
+var errClientInitSentinel = errors.New("client init sentinel")
+
+// initFailingRetriever cannot be initialised.
+type initFailingRetriever struct{}
+
 func TestStartWithoutRetriever(t *testing.T) {
 	t.Parallel()
 
@@ -77,6 +82,7 @@ func TestMultipleRetrievers(t *testing.T) {
 	assert.True(t, flagRes2.Value)
 	assert.NotEqual(t, flagdef.ErrorCodeFlagNotFound, flagRes2.ErrorCode)
 }
+
 func TestMultipleRetrieversWithOverrideFlag(t *testing.T) {
 	t.Parallel()
 
@@ -475,15 +481,13 @@ func TestInvalidConf(t *testing.T) {
 	)
 }
 
-var errClientInitSentinel = errors.New("client init sentinel")
-
-// initFailingRetriever cannot be initialised.
-type initFailingRetriever struct{}
-
 func (initFailingRetriever) Retrieve(context.Context) ([]byte, error) { return nil, nil }
-func (initFailingRetriever) Init(context.Context, *string) error      { return errClientInitSentinel }
-func (initFailingRetriever) Shutdown(context.Context) error           { return nil }
-func (initFailingRetriever) Status() retriever.Status                 { return retriever.RetrieverNotReady }
+
+func (initFailingRetriever) Init(context.Context, *string) error { return errClientInitSentinel }
+
+func (initFailingRetriever) Shutdown(context.Context) error { return nil }
+
+func (initFailingRetriever) Status() retriever.Status { return retriever.RetrieverNotReady }
 
 func TestNewKeepsTheCauseOfAnInitError(t *testing.T) {
 	t.Parallel()
@@ -586,6 +590,7 @@ func TestInitializableRetrieverWithRetrieverReady(t *testing.T) {
 	_, err = os.Stat(tmpFile.Name())
 	assert.ErrorIs(t, err, os.ErrNotExist)
 }
+
 func TestInitializableRetrieverWithRetrieverNotReady(t *testing.T) {
 	t.Parallel()
 

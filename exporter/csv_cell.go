@@ -35,6 +35,12 @@ const (
 	funcCellQuoted = "__csv_cell_quoted"
 )
 
+// pair is the size of a field and its separator.
+const pair = 2
+
+// separators end a cell of a custom template: the semicolon of the default templates and the comma.
+const separators = ";,"
+
 // prepareCSV compiles the template for CSV output, once. It must run before the template is shared: it adds the cell
 // functions to the template and one associated template. A template that cannot be compiled gets a marker, and takes
 // the row pass.
@@ -215,9 +221,6 @@ func renderCSV(csvTemplate *template.Template, data any) ([]byte, error) {
 	return safeRow(buf.Bytes()), nil
 }
 
-// pair is the size of a field and its separator.
-const pair = 2
-
 // cellTemplate reports whether the template has the shape of the default CSV templates: one field of the event
 // (a plain field such as .UserKey, no function, no method call, no condition), then a semicolon, and so on, with a
 // line feed as the last text.
@@ -301,9 +304,6 @@ func csvCell(value any) any {
 		return csvfield.Field(fmt.Sprint(typed))
 	}
 }
-
-// separators end a cell of a custom template: the semicolon of the default templates and the comma.
-const separators = ";,"
 
 // safeRow makes the rows that a custom template with control structures rendered safe, line by line: each line is
 // split into cells at every semicolon and comma outside a quoted cell (RFC 4180 quoting), each cell is unquoted and

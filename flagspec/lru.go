@@ -1,5 +1,13 @@
 package flagspec
 
+// The keys of [LRUSettings] that a [LRUProblem] names.
+const (
+	LRUKeyTTL         = "ttl"
+	LRUKeyNegativeTTL = "negativeTtl"
+	LRUKeyMaxEntries  = "maxEntries"
+	LRUKeyShards      = "shards"
+)
+
 // LRUSettings are the settings of the cache of lookup segments: the bootstrap file gives them once for every segment
 // (segments.lru) and a segment overrides the keys it writes. A key that is left out is inherited: from the bootstrap
 // file, then from the built-in default (30s, 5s, 10000, 16). The same rules hold at both places, see
@@ -29,20 +37,6 @@ type SegmentLRU struct {
 	Hold *bool `json:"hold,omitempty" yaml:"hold,omitempty"`
 }
 
-// Disabled reports whether the segment is never cached (`enabled: false`).
-func (l *SegmentLRU) Disabled() bool { return l != nil && l.Enabled != nil && !*l.Enabled }
-
-// HoldOff reports whether the segment never holds its set whole (`hold: false`).
-func (l *SegmentLRU) HoldOff() bool { return l != nil && l.Hold != nil && !*l.Hold }
-
-// The keys of [LRUSettings] that a [LRUProblem] names.
-const (
-	LRUKeyTTL         = "ttl"
-	LRUKeyNegativeTTL = "negativeTtl"
-	LRUKeyMaxEntries  = "maxEntries"
-	LRUKeyShards      = "shards"
-)
-
 // LRUProblem is one setting of an [LRUSettings] that is not allowed.
 type LRUProblem struct {
 	// Key is the key of the setting, one of the LRUKey constants.
@@ -50,6 +44,12 @@ type LRUProblem struct {
 	// Reason says what is wrong.
 	Reason string
 }
+
+// Disabled reports whether the segment is never cached (`enabled: false`).
+func (l *SegmentLRU) Disabled() bool { return l != nil && l.Enabled != nil && !*l.Enabled }
+
+// HoldOff reports whether the segment never holds its set whole (`hold: false`).
+func (l *SegmentLRU) HoldOff() bool { return l != nil && l.Hold != nil && !*l.Hold }
 
 // Problems checks the settings that decoding cannot refuse (a value built in Go): a duration is above zero, maxEntries
 // and shards are 1 or more. There is no upper bound: the operator chooses the size. A key that is not written is not

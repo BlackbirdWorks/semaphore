@@ -3,8 +3,6 @@ package mongoschema
 import (
 	"regexp"
 	"unicode/utf8"
-
-	"go.mongodb.org/mongo-driver/v2/bson"
 )
 
 // The fields of the documents: the key fields are inside the _id, the others are at the top.
@@ -13,12 +11,20 @@ const (
 	FieldExp = "exp"
 )
 
+// The names of the key fields inside the _id.
+const (
+	KeySet   = "s"
+	KeyRes   = "r"
+	KeyStart = "b"
+	KeyFlag  = "f"
+)
+
 // The paths of the key fields, as the indexes and the reads name them.
 const (
-	PathSet   = "_id.s"
-	PathRes   = "_id.r"
-	PathStart = "_id.b"
-	PathFlag  = "_id.f"
+	PathSet   = "_id." + KeySet
+	PathRes   = "_id." + KeyRes
+	PathStart = "_id." + KeyStart
+	PathFlag  = "_id." + KeyFlag
 )
 
 // maxNameBytes is the longest flag key or flag set name that is stored. Longer names are left out, like the ones BSON
@@ -72,19 +78,14 @@ func CollectionsOf(prefix string) (Collections, bool) {
 	return Collections{Buckets: prefix + bucketsSuffix, Last: prefix + lastSuffix}, true
 }
 
-// BucketKey is the _id of a bucket document. The order of its fields is part of the key (MongoDB compares embedded
-// documents field by field, in order), so it is an ordered document and not a struct (the field alignment of a struct
-// would reorder it) and never a map.
-func BucketKey(flagSet, res string, start int64, flag string) bson.D {
-	return bson.D{
-		{Key: "s", Value: flagSet}, {Key: "r", Value: res}, {Key: "b", Value: start}, {Key: "f", Value: flag},
-	}
-}
+// BucketKeyFields are the names of the fields of the _id of a bucket document, in order. The order is part of the key
+// (MongoDB compares embedded documents field by field, in order), so the writer builds the _id as an ordered document
+// (never a struct, whose field alignment would reorder it, and never a map) with these names, and the reader checks a
+// document against them.
+func BucketKeyFields() []string { return []string{KeySet, KeyRes, KeyStart, KeyFlag} }
 
-// LastKey is the _id of a last use document (fixed field order, like [BucketKey]).
-func LastKey(flagSet, flag string) bson.D {
-	return bson.D{{Key: "s", Value: flagSet}, {Key: "f", Value: flag}}
-}
+// LastKeyFields are the names of the fields of the _id of a last use document, in order (like [BucketKeyFields]).
+func LastKeyFields() []string { return []string{KeySet, KeyFlag} }
 
 // Holdable reports whether a BSON string can hold the name: valid UTF-8 and at most 1,024 bytes. The exporter
 // leaves any other name out, so none is ever stored.

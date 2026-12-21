@@ -8,6 +8,11 @@ import (
 	"strings"
 )
 
+// DevVersion is the version of a build that was not given one (the default of main.version).
+const DevVersion = "localdev"
+
+const unknown = "unknown"
+
 // Linked holds the values a release build injects with
 // -ldflags "-X main.version=... -X main.commit=... -X main.date=...".
 // An empty field means "not injected".
@@ -16,11 +21,6 @@ type Linked struct {
 	Commit  string
 	Date    string
 }
-
-// DevVersion is the version of a build that was not given one (the default of main.version).
-const DevVersion = "localdev"
-
-const unknown = "unknown"
 
 // Text returns the version output: one "key: value" line each for the name, version, commit,
 // build date, Go version and FIPS 140 mode. Values missing from the link flags come from the

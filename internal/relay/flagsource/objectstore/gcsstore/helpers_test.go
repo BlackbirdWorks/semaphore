@@ -25,6 +25,12 @@ const (
 	hdrContentType = "Content-Type"
 )
 
+// The keys the tests of the cloud stores use.
+const (
+	keyBackslash    = "a\\b"
+	keyParentInside = "a/../b"
+)
+
 // gcsFixtureOf serves a store with the prefix (empty: none) on the fake of the JSON API.
 func gcsFixtureOf(prefix string) func(*testing.T) storetest.Fixture {
 	return func(t *testing.T) storetest.Fixture {
@@ -46,9 +52,3 @@ func gcsFixtureOf(prefix string) func(*testing.T) storetest.Fixture {
 		return storetest.Fixture{Store: store, Backend: backend, Unsupported: storetest.CloudWaivers()}
 	}
 }
-
-// The keys the tests of the cloud stores use.
-const (
-	keyBackslash    = "a\\b"
-	keyParentInside = "a/../b"
-)

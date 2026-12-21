@@ -41,6 +41,14 @@ type fakeStore struct {
 	unstamped bool // a failed exec leaves the completed commands without the error, as a cluster client does
 }
 
+type fakePipe struct {
+	redis.Pipeliner
+
+	store *fakeStore
+	cmds  []*redis.Cmd
+	tx    bool
+}
+
 func (f *fakeStore) Pipeline() redis.Pipeliner { //nolint:ireturn // implements redissegment.Client
 	return &fakePipe{store: f}
 }
@@ -68,14 +76,6 @@ func (f *fakeStore) commands() [][]string {
 	}
 
 	return out
-}
-
-type fakePipe struct {
-	redis.Pipeliner
-
-	store *fakeStore
-	cmds  []*redis.Cmd
-	tx    bool
 }
 
 func (p *fakePipe) Process(_ context.Context, cmd redis.Cmder) error {

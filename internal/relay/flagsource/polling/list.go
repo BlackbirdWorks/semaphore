@@ -13,6 +13,24 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/ratelimit"
 )
 
+// singleKept is the start of the key of a kept answer for one key; no connection name starts with it.
+const singleKept = "\x00single\x00"
+
+// folderKept is the start of the key of a kept scan of a folder of the flags.
+const folderKept = "\x00folder\x00"
+
+// warnPasses is the number of passes a round may need before the lane tells that the limit is small for its layout.
+const warnPasses = 3
+
+// maxGroupPages is the most pages one folder of wanted flag files is listed for in a pass. A folder that holds more
+// foreign keys than the pages cover (2,000 keys) does not make the pass page through all of them: the wanted keys not
+// yet seen are asked for one by one.
+const maxGroupPages = 2
+
+// perKeyRetryPasses is the number of passes a folder that needed a request for each key stays that way before one
+// list tries it again: a folder that shrank goes back to one list.
+const perKeyRetryPasses = 10
+
 // errCannotList is why a connection could not be listed: its kind has no listing.
 var errCannotList = errors.New("the connection cannot list")
 
@@ -25,20 +43,6 @@ type listed struct {
 	entries    []objectstore.ListEntry
 	// carried tells that the pass used a kept listing and made no request for it.
 	carried bool
-}
-
-// carriedListing is the listing that the last pass kept, used with no request.
-func carriedListing(connection, prefix string, part *partialList) *listed {
-	got := &listed{
-		connection: connection, prefix: prefix, carried: true, entries: part.entries,
-		keys: make(map[string]objectstore.ListEntry, len(part.entries)),
-	}
-
-	for _, item := range part.entries {
-		got.keys[item.Key] = item
-	}
-
-	return got
 }
 
 // listCache is the listings of one pass, by connection, prefix and limit.
@@ -61,22 +65,6 @@ type listCache struct {
 	dead  map[string]struct{}
 }
 
-// total is the number of objects that the listings of the pass returned; a kept listing that the pass used made no
-// request and is not counted.
-func (lc *listCache) total() int {
-	total := 0
-
-	for _, one := range lc.memo {
-		if one.carried {
-			continue
-		}
-
-		total += len(one.entries)
-	}
-
-	return total
-}
-
 // partialList is what a lane keeps of a pass that the request limit cut, so that the next pass does not pay again for
 // what the cut pass already had. It is one of three things:
 //   - a listing that the limit stopped (of the places, or of one folder of the flags): the pages it got and where the
@@ -97,18 +85,50 @@ type partialList struct {
 	answered bool
 }
 
-// singleKept is the start of the key of a kept answer for one key; no connection name starts with it.
-const singleKept = "\x00single\x00"
-
-// folderKept is the start of the key of a kept scan of a folder of the flags.
-const folderKept = "\x00folder\x00"
-
-// warnPasses is the number of passes a round may need before the lane tells that the limit is small for its layout.
-const warnPasses = 3
-
 // roundMark is what the counters of the lane were at the start of a pass.
 type roundMark struct {
 	refused, spent, hard int64
+}
+
+// wanted collects the keys that no listing of the pass covers, while the units are resolved for the first time.
+type wanted map[string]map[string]struct{}
+
+// folderScan is what a scan of a folder got: the entries of the wanted keys, what to keep when a page failed (the token
+// of that page and every entry seen), and whether the listing ended.
+type folderScan struct {
+	found    map[string]objectstore.ListEntry
+	keep     *partialList
+	complete bool
+}
+
+// carriedListing is the listing that the last pass kept, used with no request.
+func carriedListing(connection, prefix string, part *partialList) *listed {
+	got := &listed{
+		connection: connection, prefix: prefix, carried: true, entries: part.entries,
+		keys: make(map[string]objectstore.ListEntry, len(part.entries)),
+	}
+
+	for _, item := range part.entries {
+		got.keys[item.Key] = item
+	}
+
+	return got
+}
+
+// total is the number of objects that the listings of the pass returned; a kept listing that the pass used made no
+// request and is not counted.
+func (lc *listCache) total() int {
+	total := 0
+
+	for _, one := range lc.memo {
+		if one.carried {
+			continue
+		}
+
+		total += len(one.entries)
+	}
+
+	return total
 }
 
 func (s *lane) mark() roundMark {
@@ -295,18 +315,6 @@ func (lc *listCache) lookup(connection, key string) (bool, *objectstore.ListEntr
 	return covered, nil
 }
 
-// maxGroupPages is the most pages one folder of wanted flag files is listed for in a pass. A folder that holds more
-// foreign keys than the pages cover (2,000 keys) does not make the pass page through all of them: the wanted keys not
-// yet seen are asked for one by one.
-const maxGroupPages = 2
-
-// perKeyRetryPasses is the number of passes a folder that needed a request for each key stays that way before one
-// list tries it again: a folder that shrank goes back to one list.
-const perKeyRetryPasses = 10
-
-// wanted collects the keys that no listing of the pass covers, while the units are resolved for the first time.
-type wanted map[string]map[string]struct{}
-
 // add notes a key of a connection.
 func (w wanted) add(connection, key string) {
 	if w[connection] == nil {
@@ -437,14 +445,6 @@ func (s *lane) listFolder(
 	}
 
 	return fellBack
-}
-
-// folderScan is what a scan of a folder got: the entries of the wanted keys, what to keep when a page failed (the token
-// of that page and every entry seen), and whether the listing ended.
-type folderScan struct {
-	found    map[string]objectstore.ListEntry
-	keep     *partialList
-	complete bool
 }
 
 // scanFolder reads the pages of a folder, and returns the entries of the wanted keys that they show, what to keep when

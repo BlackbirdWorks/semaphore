@@ -22,6 +22,11 @@ type exampleEnv struct {
 	done   func()
 }
 
+// flagReader is the one method that quietFlags needs, defined where it is used; *usage.Client implements it.
+type flagReader interface {
+	UnusedSince(ctx context.Context, flagSet usage.FlagSet, since time.Time, page usage.Page) (usage.FlagPage, error)
+}
+
 // exampleClient writes a little usage with the relay's exporter and returns a Valkey client on the same store. A real
 // control plane has its own client and never runs the exporter.
 func exampleClient() exampleEnv {
@@ -101,11 +106,6 @@ func ExampleClient_UnusedSince() {
 	// Output:
 	// legacy 27h0m0s
 	// [{default brand-new}]
-}
-
-// flagReader is the one method that quietFlags needs, defined where it is used; *usage.Client implements it.
-type flagReader interface {
-	UnusedSince(ctx context.Context, flagSet usage.FlagSet, since time.Time, page usage.Page) (usage.FlagPage, error)
 }
 
 // quietFlags is a function of a control plane: it depends on a small interface of its own, not on a Valkey client.

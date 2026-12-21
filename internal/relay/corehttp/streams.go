@@ -64,6 +64,41 @@ type Transports struct {
 	SSE, Websocket bool
 }
 
+// ClientCounts are the clients connected to each stream service.
+type ClientCounts struct {
+	Websocket, SSE int
+}
+
+// DropCounts are the flag set changes that a stream service lost to a panic in its send, by service.
+type DropCounts struct {
+	Websocket, SSE uint64
+}
+
+// lane is the queue and the worker of one stream service. The queue holds one entry per flag set: a new change of a
+// set is merged into the entry that waits, so the queue is bounded by the number of flag sets and a set never loses
+// its newest state.
+type lane struct {
+	pending map[string]*flagruntime.Change
+	wake    chan struct{}
+	stop    chan struct{}
+	done    chan struct{}
+	// started is closed when the worker entered its run loop.
+	started chan struct{}
+	send    func(*flagruntime.Change)
+	onPanic func(string)
+	order   []string
+	dropped atomic.Uint64
+	sent    atomic.Uint64
+	mu      sync.Mutex
+	closed  bool
+}
+
+// keyState is what a diff says of one flag: its value before and after.
+type keyState struct {
+	before, after       flagdef.Flag
+	hadBefore, hasAfter bool
+}
+
 // NewStreams returns the streams of both transports on the stream package services, built with its options. The
 // workers carry the profiler labels of labels, so that what started them can find them (a leak test lists them by
 // label).
@@ -236,11 +271,6 @@ func (s *Streams) Revalidate(ctx context.Context, current *flagruntime.Runtime) 
 	}
 }
 
-// ClientCounts are the clients connected to each stream service.
-type ClientCounts struct {
-	Websocket, SSE int
-}
-
 // Connected is the number of clients connected to each stream service.
 func (s *Streams) Connected() ClientCounts {
 	var counts ClientCounts
@@ -292,6 +322,23 @@ func (s *Streams) WebsocketStats() stream.WebsocketStats {
 	return s.ws.Stats()
 }
 
+// Sent returns the number of flag set changes that the lane of the transport handed to its service, whatever the
+// clients did with them. A change that was broadcast is merged with the next one of its flag set until the lane takes
+// it, so a caller that must not have two changes merged waits for this count to reach the change before it
+// publishes the next.
+func (s *Streams) Sent(transport stream.Transport) uint64 {
+	idx := 0 // lane[0] is the websocket lane, lane[1] the SSE lane
+	if transport == stream.TransportSSE {
+		idx = 1
+	}
+
+	if l := s.lane[idx]; l != nil {
+		return l.sent.Load()
+	}
+
+	return 0
+}
+
 // Dropped returns the number of flag set changes that a service lost because its send panicked. The queues never drop
 // a change for being full: a flag set waits as one merged entry.
 func (s *Streams) Dropped() DropCounts {
@@ -306,11 +353,6 @@ func (s *Streams) Dropped() DropCounts {
 	}
 
 	return drops
-}
-
-// DropCounts are the flag set changes that a stream service lost to a panic in its send, by service.
-type DropCounts struct {
-	Websocket, SSE uint64
 }
 
 // Close stops the workers, then closes the SSE service and the websocket service, all within ctx. It returns when
@@ -394,24 +436,6 @@ func (s *Streams) lanes() []*lane {
 	}
 
 	return out
-}
-
-// lane is the queue and the worker of one stream service. The queue holds one entry per flag set: a new change of a
-// set is merged into the entry that waits, so the queue is bounded by the number of flag sets and a set never loses
-// its newest state.
-type lane struct {
-	pending map[string]*flagruntime.Change
-	wake    chan struct{}
-	stop    chan struct{}
-	done    chan struct{}
-	// started is closed when the worker entered its run loop.
-	started chan struct{}
-	send    func(*flagruntime.Change)
-	onPanic func(string)
-	order   []string
-	dropped atomic.Uint64
-	mu      sync.Mutex
-	closed  bool
 }
 
 func startLane(labels context.Context, label string, send func(*flagruntime.Change), onPanic func(string)) *lane {
@@ -536,14 +560,10 @@ func (l *lane) run(ctx context.Context) {
 					})
 				}
 			}
+
+			l.sent.Add(1)
 		}
 	}
-}
-
-// keyState is what a diff says of one flag: its value before and after.
-type keyState struct {
-	before, after       flagdef.Flag
-	hadBefore, hasAfter bool
 }
 
 // mergeChanges returns the change that has the net effect of the older change followed by the newer one. The

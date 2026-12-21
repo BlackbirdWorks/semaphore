@@ -13,12 +13,12 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 )
 
-var errBoom = errors.New("boom")
-
 const (
 	segAlpha = "alpha"
 	segGhost = "ghost"
 )
+
+var errBoom = errors.New("boom")
 
 func TestMemorySourceVersions(t *testing.T) {
 	t.Parallel()

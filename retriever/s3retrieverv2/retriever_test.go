@@ -31,16 +31,16 @@ const (
 	flagsOldZYaml  = "flags-old/z.yaml"
 )
 
-var (
-	errBoom   = errors.New("boom")
-	errKaboom = errors.New("kaboom")
-)
-
 const (
 	yamlA = "flagA:\n  variations:\n    on: true\n    off: false\n  defaultRule:\n    variation: on\n"
 	yamlB = "flagB:\n  variations:\n    on: true\n    off: false\n  defaultRule:\n    variation: off\n"
 	jsonC = `{"flagC": {"variations": {"on": true, "off": false}, "defaultRule": {"variation": "on"}}}`
 	tomlD = "[flagD]\n[flagD.variations]\non = true\noff = false\n[flagD.defaultRule]\nvariation = \"on\"\n"
+)
+
+var (
+	errBoom   = errors.New("boom")
+	errKaboom = errors.New("kaboom")
 )
 
 // cfg holds the settings of a retriever (Retriever contains a mutex, so it can't be copied).
@@ -51,12 +51,6 @@ type cfg struct {
 	Recursive bool
 	// noLister removes the lister after Init, so the folder mode finds none.
 	noLister bool
-}
-
-func (c cfg) build() *s3retrieverv2.Retriever {
-	return &s3retrieverv2.Retriever{
-		Bucket: "b", Item: c.Item, Prefix: c.Prefix, Pattern: c.Pattern, Recursive: c.Recursive,
-	}
 }
 
 type retrieveCase struct {
@@ -81,6 +75,12 @@ type step struct {
 	concurrent   int // number of concurrent Retrieve calls, 0 means one call
 	wantLogCount int // number of times wantLogCountOf is expected in the logs so far (all steps included)
 	nilCtx       bool
+}
+
+func (c cfg) build() *s3retrieverv2.Retriever {
+	return &s3retrieverv2.Retriever{
+		Bucket: "b", Item: c.Item, Prefix: c.Prefix, Pattern: c.Pattern, Recursive: c.Recursive,
+	}
 }
 
 func TestRetriever_Retrieve(t *testing.T) {

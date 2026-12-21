@@ -62,6 +62,53 @@ type listed struct {
 	Num   int      `validate:"filled" yaml:"num"`
 }
 
+type pair struct {
+	Names []string `yaml:"names"`
+	Max   int      `yaml:"max"`
+	Min   int      `yaml:"min"`
+}
+
+type holder struct {
+	Items []pair `validate:"dive" yaml:"items"`
+}
+
+type ranged struct {
+	Span  *span `validate:"omitempty,min=1s,max=1m" yaml:"span"`
+	Count int   `validate:"min=0,max=20"            yaml:"count"`
+}
+
+type choices struct {
+	One   string `validate:"oneof=a"     yaml:"one"`
+	Three string `validate:"oneof=a b c" yaml:"three"`
+}
+
+type entry struct {
+	Name string `validate:"required" yaml:"name"`
+}
+
+type mapped struct {
+	Entries map[string]entry `validate:"dive" yaml:"entries"`
+}
+
+type entryList struct {
+	Items []entry `validate:"dive" yaml:"items"`
+}
+
+type aliased struct {
+	Mode string `validate:"overflow" yaml:"mode"`
+}
+
+type nestedMaps struct {
+	Entries map[string]map[string]entry `validate:"dive,dive" yaml:"entries"`
+}
+
+// refToken is a piece of a path for the reference order: a number (an index in brackets, zeros ignored) or a byte.
+type refToken struct {
+	text  string
+	value string
+	isNum bool
+}
+
 // filled refuses what required lets through: an empty list.
 func TestNew_Filled(t *testing.T) {
 	t.Parallel()
@@ -303,16 +350,6 @@ func TestNew_Rules(t *testing.T) {
 	}
 }
 
-type pair struct {
-	Names []string `yaml:"names"`
-	Max   int      `yaml:"max"`
-	Min   int      `yaml:"min"`
-}
-
-type holder struct {
-	Items []pair `validate:"dive" yaml:"items"`
-}
-
 // pairChecker is a validator whose struct-level rule on pair is strict about the number of names when asked to.
 func pairChecker(t *testing.T, strict bool) *validate.Validator {
 	t.Helper()
@@ -370,11 +407,6 @@ func TestValidator_Errors(t *testing.T) {
 	got, err := checker.Validate("", unknown.Interface())
 	assert.Empty(t, got)
 	require.ErrorIs(t, err, validate.ErrValidation)
-}
-
-type ranged struct {
-	Span  *span `validate:"omitempty,min=1s,max=1m" yaml:"span"`
-	Count int   `validate:"min=0,max=20"            yaml:"count"`
 }
 
 // a field with a min and a max states both ends of a range, for a duration and for a number.
@@ -476,11 +508,6 @@ func TestTags_ListedForTheLinter(t *testing.T) {
 	}
 }
 
-type choices struct {
-	One   string `validate:"oneof=a"     yaml:"one"`
-	Three string `validate:"oneof=a b c" yaml:"three"`
-}
-
 // A oneof detail lists the values with commas and a final "or".
 func TestValidator_Validate_OneofList(t *testing.T) {
 	t.Parallel()
@@ -490,14 +517,6 @@ func TestValidator_Validate_OneofList(t *testing.T) {
 	require.Len(t, got, 2)
 	assert.Equal(t, "allowed values: a", got[0].Detail)
 	assert.Equal(t, "allowed values: a, b or c", got[1].Detail)
-}
-
-type entry struct {
-	Name string `validate:"required" yaml:"name"`
-}
-
-type mapped struct {
-	Entries map[string]entry `validate:"dive" yaml:"entries"`
 }
 
 // The violations come out sorted by path, whatever the order of a map: a file gives the same errors every time.
@@ -567,10 +586,6 @@ func TestValidator_Validate_KeysWithBrackets(t *testing.T) {
 	}
 }
 
-type entryList struct {
-	Items []entry `validate:"dive" yaml:"items"`
-}
-
 // A list index is ordered as a number: [2] comes before [12], whatever the number of digits.
 func TestValidator_Validate_ListIndexesAreNumeric(t *testing.T) {
 	t.Parallel()
@@ -609,10 +624,6 @@ func TestValidator_Validate_KeysThatContainOtherKeys(t *testing.T) {
 	assert.Equal(t, []string{"m.entries.a.name", "m.entries.a].b.name", "m.entries.a].name"}, paths)
 }
 
-type aliased struct {
-	Mode string `validate:"overflow" yaml:"mode"`
-}
-
 // A violation of an alias names the rule inside it, with its text and its parameter.
 func TestValidator_Alias(t *testing.T) {
 	t.Parallel()
@@ -628,10 +639,6 @@ func TestValidator_Alias(t *testing.T) {
 	assert.Equal(t, "allowed values: a or b", got[0].Detail)
 }
 
-type nestedMaps struct {
-	Entries map[string]map[string]entry `validate:"dive,dive" yaml:"entries"`
-}
-
 // A map of maps gives the path with one dot between the keys.
 func TestValidator_Validate_NestedMaps(t *testing.T) {
 	t.Parallel()
@@ -640,13 +647,6 @@ func TestValidator_Validate_NestedMaps(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, got, 1)
 	assert.Equal(t, "m.entries.a.b.name", got[0].Path)
-}
-
-// refToken is a piece of a path for the reference order: a number (an index in brackets, zeros ignored) or a byte.
-type refToken struct {
-	text  string
-	value string
-	isNum bool
 }
 
 func refTokens(path string) []refToken {

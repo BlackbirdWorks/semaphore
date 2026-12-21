@@ -117,6 +117,31 @@ type watchState struct {
 	mu     sync.Mutex
 }
 
+// watcher is one run of [Store.Watch].
+type watcher struct {
+	store   *Store
+	changed func()
+	log     *slog.Logger
+	// token is the resume token of the last event of the stream, where the next one resumes; nil starts at the
+	// current state. It lives in memory only.
+	token    bson.Raw
+	failures int
+	// warned tells that the outage in progress has been said in the log.
+	warned bool
+}
+
+// outcome is how one stream ended.
+type outcome struct {
+	err error
+	// state and reason are the state that the end leads to when it is not a plain failure; empty for a failure.
+	state, reason string
+	// healthy tells that the stream lived: it gave an event, or the server answered a read of it that had no event.
+	healthy bool
+	// restart tells that the stream was ended on purpose, to open it again with the collections that the store reads
+	// now: there is nothing to wait for.
+	restart bool
+}
+
 func (w *watchState) set(state, reason string) bool {
 	w.mu.Lock()
 	defer w.mu.Unlock()
@@ -306,31 +331,6 @@ func (s *Store) serves(collection string) bool {
 	_, found := s.served[collection]
 
 	return found
-}
-
-// watcher is one run of [Store.Watch].
-type watcher struct {
-	store   *Store
-	changed func()
-	log     *slog.Logger
-	// token is the resume token of the last event of the stream, where the next one resumes; nil starts at the
-	// current state. It lives in memory only.
-	token    bson.Raw
-	failures int
-	// warned tells that the outage in progress has been said in the log.
-	warned bool
-}
-
-// outcome is how one stream ended.
-type outcome struct {
-	err error
-	// state and reason are the state that the end leads to when it is not a plain failure; empty for a failure.
-	state, reason string
-	// healthy tells that the stream lived: it gave an event, or the server answered a read of it that had no event.
-	healthy bool
-	// restart tells that the stream was ended on purpose, to open it again with the collections that the store reads
-	// now: there is nothing to wait for.
-	restart bool
 }
 
 // guardedStream is [watcher.stream] under a recover: the unit of work of the loop is one stream. A panic is a failed

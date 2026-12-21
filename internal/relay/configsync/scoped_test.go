@@ -28,6 +28,15 @@ type scopedRefresher struct {
 	mu       sync.Mutex
 }
 
+// gateOutcome is what a script of calls saw.
+type gateOutcome struct {
+	asked map[string]int
+	// results are the answers of CheckNow, in the order the script gives them.
+	results []bool
+	// waits are the slot timers that the gate armed.
+	waits []time.Duration
+}
+
 func newScopedRefresher() *scopedRefresher {
 	return &scopedRefresher{
 		asked: map[string]int{}, fail: map[string]bool{}, hold: map[string]chan struct{}{},
@@ -67,15 +76,6 @@ func (s *scopedRefresher) count(flagSet string) int {
 	defer s.mu.Unlock()
 
 	return s.asked[flagSet]
-}
-
-// gateOutcome is what a script of calls saw.
-type gateOutcome struct {
-	asked map[string]int
-	// results are the answers of CheckNow, in the order the script gives them.
-	results []bool
-	// waits are the slot timers that the gate armed.
-	waits []time.Duration
 }
 
 func (o *gateOutcome) timers(slots *timers) {

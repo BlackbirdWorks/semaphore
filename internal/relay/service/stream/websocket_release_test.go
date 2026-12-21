@@ -11,6 +11,9 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/service/stream"
 )
 
+// collections is the most garbage collections that the test waits for the weak pointers to clear.
+const collections = 10
+
 // A client that left is not kept alive by the broker: the place that the removal frees at the end of the slice of its
 // flag set (the slice keeps its backing array) holds no client, so the connection of a client that left is released
 // once the caller lets go of it, whatever place the client had and however many others moved before it.
@@ -66,9 +69,6 @@ func TestWebsocketRemovedClientsAreReleased(t *testing.T) {
 		})
 	}
 }
-
-// collections is the most garbage collections that the test waits for the weak pointers to clear.
-const collections = 10
 
 // anyAlive reports whether one of the weak pointers still has its object.
 func anyAlive(pointers map[int]weak.Pointer[mockConn]) bool {

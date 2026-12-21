@@ -14,6 +14,25 @@ const (
 	crcTop  = 0x8000
 )
 
+// RunKeys are the keys of one import. All are in the cluster slot of the live key, which the script of the swap needs.
+type RunKeys struct {
+	// Lock holds the token of the run that may import the segment.
+	Lock string
+	// Last holds the name of the temporary key of the run that holds the lock, so that the next run removes exactly
+	// that key when the run died (no SCAN, no KEYS).
+	Last string
+	// Committed holds the token of the run whose swap was applied.
+	Committed string
+	// Source holds the fingerprint of the input that the live set was last imported from.
+	Source string
+	// Tmp is filled by the run; its name holds the token of the run, so nothing else can recreate or share it.
+	Tmp string
+	// Old holds the replaced set until it is removed.
+	Old string
+	// base is the prefix of the keys: the live key, or the live key wrapped in a hash tag.
+	base string
+}
+
 // hashTag returns the part of a key that a cluster hashes, and whether the key has a hash tag.
 func hashTag(key string) (string, bool) {
 	start := strings.IndexByte(key, '{')
@@ -48,25 +67,6 @@ func Slot(key string) int {
 	}
 
 	return int(crc) % slots
-}
-
-// RunKeys are the keys of one import. All are in the cluster slot of the live key, which the script of the swap needs.
-type RunKeys struct {
-	// Lock holds the token of the run that may import the segment.
-	Lock string
-	// Last holds the name of the temporary key of the run that holds the lock, so that the next run removes exactly
-	// that key when the run died (no SCAN, no KEYS).
-	Last string
-	// Committed holds the token of the run whose swap was applied.
-	Committed string
-	// Source holds the fingerprint of the input that the live set was last imported from.
-	Source string
-	// Tmp is filled by the run; its name holds the token of the run, so nothing else can recreate or share it.
-	Tmp string
-	// Old holds the replaced set until it is removed.
-	Old string
-	// base is the prefix of the keys: the live key, or the live key wrapped in a hash tag.
-	base string
 }
 
 // ImportKeys returns the keys of the run of an import with a token. They keep the hash tag of the live key, or, when

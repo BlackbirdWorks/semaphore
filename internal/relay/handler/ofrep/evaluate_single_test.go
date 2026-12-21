@@ -26,6 +26,13 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
 
+// swapFlagSet answers with the result that its holder points to now.
+type swapFlagSet struct {
+	service.FlagSet
+
+	current atomic.Pointer[model.RawVarResult]
+}
+
 // Every request that is answered counts its flag once for usage, whatever the shape of its body: a flat body, a body
 // of unknown length, and a body that the fast decoder hands to the general one.
 func TestEvaluate_SingleAnswersCountUsageOnce(t *testing.T) {
@@ -55,13 +62,6 @@ func TestEvaluate_SingleAnswersCountUsageOnce(t *testing.T) {
 			assert.Equal(t, []string{goldenFlagKey}, usage.all())
 		})
 	}
-}
-
-// swapFlagSet answers with the result that its holder points to now.
-type swapFlagSet struct {
-	service.FlagSet
-
-	current atomic.Pointer[model.RawVarResult]
 }
 
 func (s *swapFlagSet) RawVariation(

@@ -16,6 +16,9 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
+// stampBase is the base of the text of a [FlagSet.Stamp].
+const stampBase = 36
+
 // schedule is the hand-off of the changes that time makes: a flag whose scheduled step took effect, or whose
 // experimentation window opened or closed, since the last tick.
 type schedule struct {
@@ -35,6 +38,22 @@ type dated struct {
 	set      *FlagSet
 	from, to time.Time
 	change   Change
+}
+
+// timedFlag is a flag as it was served at a date: another value than the flag itself, so that a change between two
+// dates is not dropped when changes are composed even when the flag is the same definition (an experimentation window
+// that closed). It is the flag when it is encoded.
+type timedFlag struct {
+	flagdef.Flag
+
+	at time.Time
+	// stored is the flag as the flag set stores it when the flag uses segments, nil when it uses none: a change notice
+	// shows a flag that uses segments as the configuration route serves it, the stored flag refused, and not the flag
+	// as it is served at the date (a step may set its version, metadata or tracking of events, which that route does not
+	// show).
+	stored *flagdef.InternalFlag
+	// form is what the configuration route serves for the flag (see [reevaluated]).
+	form inProcessForm
 }
 
 // datedKeys is the sorted keys of the flags of the set that depend on the date, computed once: a flag set is immutable.
@@ -63,9 +82,6 @@ func (f *FlagSet) boundDates() []time.Time {
 
 	return f.bounds
 }
-
-// stampBase is the base of the text of a [FlagSet.Stamp].
-const stampBase = 36
 
 // Stamp names the scheduled steps of the flag set that have taken effect at the time: empty when no date of the flag
 // set has passed, else the latest date (a step, the start or the end of an experimentation window) that is not after
@@ -196,11 +212,11 @@ func (e *Engine) datedDiff(set *FlagSet, from, now time.Time) (notifier.DiffCach
 			}
 		}
 
-		stored, refusal := set.storedRefused(key), set.inProcessRefusal(key)
+		stored, form := set.storedRefused(key), set.inProcessFormOf(key)
 
 		diff.Updated[key] = notifier.DiffUpdated{
-			Before: timedFlag{Flag: before, at: from, stored: stored, refusal: refusal},
-			After:  timedFlag{Flag: after, at: now, stored: stored, refusal: refusal},
+			Before: timedFlag{Flag: before, at: from, stored: stored, form: form},
+			After:  timedFlag{Flag: after, at: now, stored: stored, form: form},
 		}
 	}
 
@@ -291,26 +307,10 @@ func (e *Engine) servedBefore(diff *notifier.DiffCache, old *FlagSet, from time.
 		}
 
 		update.Before = timedFlag{
-			Flag: served, at: from, stored: old.storedRefused(key), refusal: old.inProcessRefusal(key),
+			Flag: served, at: from, stored: old.storedRefused(key), form: old.inProcessFormOf(key),
 		}
 		diff.Updated[key] = update
 	}
-}
-
-// timedFlag is a flag as it was served at a date: another value than the flag itself, so that a change between two
-// dates is not dropped when changes are composed even when the flag is the same definition (an experimentation window
-// that closed). It is the flag when it is encoded.
-type timedFlag struct {
-	flagdef.Flag
-
-	at time.Time
-	// stored is the flag as the flag set stores it when the flag uses segments, nil when it uses none: a change notice
-	// shows a flag that uses segments as the configuration route serves it, the stored flag refused, and not the flag
-	// as it is served at the date (a step may set its version, metadata or tracking of events, which that route does not
-	// show).
-	stored *flagdef.InternalFlag
-	// refusal is the reason of the refused form of the flag (see [reevaluated]).
-	refusal string
 }
 
 // InProcessForm is the flag in its refused form when the configuration route refuses it (see
@@ -320,7 +320,7 @@ func (t timedFlag) InProcessForm() (*flagdef.InternalFlag, bool) {
 		return nil, false
 	}
 
-	return t.stored.ServedRefusedFor(t.refusal), true
+	return t.form.served(t.stored), true
 }
 
 // Internal returns the flag itself, so that a notifier reads it.
@@ -343,7 +343,7 @@ func (t timedFlag) MarshalJSON() ([]byte, error) {
 // storedRefused returns the flag as the set stores it when the configuration route refuses it (see
 // [FlagSet.inProcessRefusal]), nil when it does not.
 func (f *FlagSet) storedRefused(key string) *flagdef.InternalFlag {
-	if f.inProcessRefusal(key) == "" {
+	if !f.inProcessFormOf(key).active() {
 		return nil
 	}
 

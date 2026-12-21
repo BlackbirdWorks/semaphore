@@ -13,27 +13,6 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
 
-// stampOf returns the stored fingerprint of a source: the one key that ends in the import source suffix.
-func stampOf(t *testing.T, admin *admintest.Fake) (string, string) {
-	t.Helper()
-
-	for _, name := range admin.Keys() {
-		if !strings.HasSuffix(name, ":import:source") {
-			continue
-		}
-
-		value, found, err := admin.Value(t.Context(), name)
-		require.NoError(t, err)
-		require.True(t, found)
-
-		return name, value
-	}
-
-	require.Fail(t, "no fingerprint is stored")
-
-	return "", ""
-}
-
 const (
 	outcomeChanged   = "outcome=changed"
 	outcomeUnchanged = "outcome=unchanged"
@@ -61,6 +40,27 @@ type fpRow struct {
 	mem    *segmentstest.Memory
 	client *fakeS3
 	shape  fpShape
+}
+
+// stampOf returns the stored fingerprint of a source: the one key that ends in the import source suffix.
+func stampOf(t *testing.T, admin *admintest.Fake) (string, string) {
+	t.Helper()
+
+	for _, name := range admin.Keys() {
+		if !strings.HasSuffix(name, ":import:source") {
+			continue
+		}
+
+		value, found, err := admin.Value(t.Context(), name)
+		require.NoError(t, err)
+		require.True(t, found)
+
+		return name, value
+	}
+
+	require.Fail(t, "no fingerprint is stored")
+
+	return "", ""
 }
 
 func (r *fpRow) run(args ...string) *outcome {

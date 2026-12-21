@@ -42,9 +42,6 @@ const (
 	SpanIDKey  = "span_id"
 )
 
-// Format is an output format of the handler.
-type Format int32
-
 const (
 	// FormatJSON writes one JSON object per line.
 	FormatJSON Format = iota
@@ -65,6 +62,9 @@ const (
 	callerPathElements = 2
 )
 
+// Format is an output format of the handler.
+type Format int32
+
 // core is what the handlers derived from each other (With, WithGroup) share.
 type core struct {
 	out io.Writer
@@ -82,17 +82,6 @@ type core struct {
 	format atomic.Int32
 }
 
-func newCore(out io.Writer) *core {
-	loggerCore := &core{out: out, urls: nestedURLs()}
-	loggerCore.pool.New = func() any {
-		b := make([]byte, 0, initialBuffer)
-
-		return &b
-	}
-
-	return loggerCore
-}
-
 // handler is a [slog.Handler] writing the records in the format of the former zap based logger: the JSON
 // keys level, ts, caller and msg, then the attributes, or the logfmt pairs ts, level, caller, msg. It does not
 // allocate for the records of the usual attribute kinds.
@@ -102,6 +91,17 @@ type handler struct {
 	attrs  []slog.Attr
 	// hasTrace is true when attrs already holds the trace ID (a request logger has it): the handler adds none then.
 	hasTrace bool
+}
+
+func newCore(out io.Writer) *core {
+	loggerCore := &core{out: out, urls: nestedURLs()}
+	loggerCore.pool.New = func() any {
+		b := make([]byte, 0, initialBuffer)
+
+		return &b
+	}
+
+	return loggerCore
 }
 
 func (h *handler) Enabled(_ context.Context, l slog.Level) bool {

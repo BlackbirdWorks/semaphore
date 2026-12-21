@@ -5,9 +5,6 @@ import (
 	"strings"
 )
 
-// Code is a stable, machine-readable reason of a FieldError.
-type Code string
-
 // The codes of a FieldError.
 const (
 	// CodeUnresolvedSource: a flag set source names no flags object of the document.
@@ -32,9 +29,6 @@ const (
 	CodeUndeclaredVariation Code = "undeclared-variation"
 )
 
-// EntryKind says which entry of a document a FieldError belongs to.
-type EntryKind string
-
 // The entry kinds of a FieldError.
 const (
 	// EntryDocument: the document as a whole (header, channel, generation, object count).
@@ -51,6 +45,12 @@ const (
 
 // NoIndex is the Index of a FieldError whose entry has no position in a list.
 const NoIndex = -1
+
+// Code is a stable, machine-readable reason of a FieldError.
+type Code string
+
+// EntryKind says which entry of a document a FieldError belongs to.
+type EntryKind string
 
 // FieldError is one problem of a document. A caller can keep the entries without a problem and drop the others
 // with Kind, Name and Index, without parsing text. The Reason never contains a secret such as an API key.
@@ -69,15 +69,27 @@ type FieldError struct {
 	Index int
 }
 
-// Error implements error.
-func (e *FieldError) Error() string {
-	return e.Path + ": " + e.Reason
-}
-
 // ValidationError lists every problem found by a Validate function.
 type ValidationError struct {
 	// Problems are the problems in document order.
 	Problems []FieldError
+}
+
+// problems collects FieldErrors.
+type problems struct {
+	list []FieldError
+}
+
+// entry names the entry a problem belongs to.
+type entry struct {
+	kind  EntryKind
+	name  string
+	index int
+}
+
+// Error implements error.
+func (e *FieldError) Error() string {
+	return e.Path + ": " + e.Reason
 }
 
 // Error implements error.
@@ -93,18 +105,6 @@ func (e *ValidationError) Error() string {
 // Is reports a match with ErrInvalid.
 func (*ValidationError) Is(target error) bool {
 	return target == ErrInvalid
-}
-
-// problems collects FieldErrors.
-type problems struct {
-	list []FieldError
-}
-
-// entry names the entry a problem belongs to.
-type entry struct {
-	kind  EntryKind
-	name  string
-	index int
 }
 
 func (p *problems) addf(at entry, code Code, path, format string, args ...any) {

@@ -11,10 +11,17 @@ import (
 	"github.com/blackbirdworks/semaphore/rules/parser/internal/attrstack"
 )
 
+// quoteChars is the number of characters of the quotes around a string literal.
+const quoteChars = 2
+
 var (
 	errInvalidRule  = errors.New("invalid rule")
 	errInvalidRule2 = errors.New("Invalid rule") //nolint:staticcheck // ST1005: the text is observable
 )
+
+// errNilSource is what a nil Source gets from the entry points that return the recovered panic of a call: the error
+// that the nil dereference gave there, with the same text, found without the copy of the Source panicking first.
+var errNilSource error = recoveredPanicError{info: "runtime error: invalid memory address or nil pointer dereference"}
 
 // Source is the top level of the attributes that a rule reads: Attribute returns the value of a name, nil when there is
 // none. A nested value is a map[string]any. A Source is a concrete struct, so an evaluation reads it with no interface
@@ -45,6 +52,26 @@ type KeyBox struct {
 	value any
 	once  sync.Once
 }
+
+// Evaluator evaluates a single parsed rule against attribute maps.
+//
+// It is safe for concurrent Process calls: a call writes nothing to the evaluator, and the debug error of a call is a
+// result of that call, see ProcessDebug.
+type Evaluator struct {
+	root  *node
+	rule  string
+	terms []SegmentTerm
+	// spill is the entries that the attribute stack of an evaluation holds beyond the inline ones, for the longest
+	// path of the rule: the stack reserves them at once.
+	spill int
+}
+
+type parsedRule struct {
+	tree antlr.ParseTree
+}
+
+// recoveredPanicError is the error of a panic that the antlr runtime raised, in place of an error.
+type recoveredPanicError struct{ info any }
 
 func (b *KeyBox) get(key string) any {
 	b.once.Do(func() { b.value = key })
@@ -88,19 +115,6 @@ func (s *Source) reservedAttribute(name string) any {
 // keepKeyBox keeps the box of the key that the evaluation made in its copy of the Source, for the next evaluation.
 func (s *Source) keepKeyBox(st *evalState) {
 	s.keyBox, s.keyBoxed = st.src.keyBox, st.src.keyBoxed
-}
-
-// Evaluator evaluates a single parsed rule against attribute maps.
-//
-// It is safe for concurrent Process calls: a call writes nothing to the evaluator, and the debug error of a call is a
-// result of that call, see ProcessDebug.
-type Evaluator struct {
-	root  *node
-	rule  string
-	terms []SegmentTerm
-	// spill is the entries that the attribute stack of an evaluation holds beyond the inline ones, for the longest
-	// path of the rule: the stack reserves them at once.
-	spill int
 }
 
 // NewEvaluator parses and compiles a JSON query rule into an Evaluator. A rule that parses but cannot be compiled is
@@ -218,10 +232,6 @@ func (e *Evaluator) ProcessSegmentsSource(src *Source, states []SegmentState) (M
 	src.keepKeyBox(&state)
 
 	return match, err
-}
-
-type parsedRule struct {
-	tree antlr.ParseTree
 }
 
 // parseRuleText parses text, the rule once its segment() calls are replaced, and names rule in the errors. The lexer
@@ -435,9 +445,6 @@ func (e *Evaluator) run(state *evalState) (ret bool, retErr error) {
 	return result, nil
 }
 
-// quoteChars is the number of characters of the quotes around a string literal.
-const quoteChars = 2
-
 func getString(s string) string {
 	if len(s) > quoteChars {
 		return s[1 : len(s)-1]
@@ -457,9 +464,6 @@ func Evaluate(rule string, items map[string]any) bool {
 
 	return result
 }
-
-// recoveredPanicError is the error of a panic that the antlr runtime raised, in place of an error.
-type recoveredPanicError struct{ info any }
 
 // checkSegmentStates is the check of the number of states of a second pass.
 func (e *Evaluator) checkSegmentStates(states []SegmentState) error {
@@ -486,10 +490,6 @@ func (e *Evaluator) nilSourceError(states []SegmentState, second bool) error {
 
 	return errNilSource
 }
-
-// errNilSource is what a nil Source gets from the entry points that return the recovered panic of a call: the error
-// that the nil dereference gave there, with the same text, found without the copy of the Source panicking first.
-var errNilSource error = recoveredPanicError{info: "runtime error: invalid memory address or nil pointer dereference"}
 
 func (e recoveredPanicError) Error() string { return fmt.Sprintf("%q", e.info) }
 

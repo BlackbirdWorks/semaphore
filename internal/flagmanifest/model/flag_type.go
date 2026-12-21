@@ -1,8 +1,5 @@
 package model
 
-// FlagType is the type of a flag in the flag manifest.
-type FlagType string
-
 const (
 	// FlagTypeBoolean is the flag type of boolean flags.
 	FlagTypeBoolean FlagType = "boolean"
@@ -15,3 +12,6 @@ const (
 	// FlagTypeObject is the flag type of object flags.
 	FlagTypeObject FlagType = "object"
 )
+
+// FlagType is the type of a flag in the flag manifest.
+type FlagType string

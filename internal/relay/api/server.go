@@ -20,9 +20,6 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/slogkit"
 )
 
-// AuthMiddlewareType is the kind of authentication middleware of the API.
-type AuthMiddlewareType = string
-
 const (
 	// UserAuth is the authentication middleware that checks user API keys.
 	UserAuth AuthMiddlewareType = "USER"
@@ -30,8 +27,74 @@ const (
 	AdminAuth AuthMiddlewareType = "ADMIN"
 )
 
+// AuthMiddlewareType is the kind of authentication middleware of the API.
+type AuthMiddlewareType = string
+
 // Option customizes the Server that New creates.
 type Option func(*Server)
+
+// ListenFunc binds an address; the default binds with [net.ListenConfig].
+type ListenFunc func(ctx context.Context, network, address string) (net.Listener, error)
+
+// usageSource is what the usage endpoints read from.
+type usageSource struct {
+	readers service.UsageReaders
+	flags   service.FlagKeyLister
+	now     func() time.Time
+}
+
+// Server is the struct that represents the API server.
+type Server struct {
+	usage    usageSource
+	resolver service.FlagSetResolver
+	services service.Services
+	// otelService is shared by every copy of the server (New returns it by value): the routes read its state after Init.
+	otelService        *opentelemetry.OtelService
+	tracerProvider     trace.TracerProvider
+	meterProvider      metric.MeterProvider
+	listen             ListenFunc
+	listener           net.Listener
+	monitoringListener net.Listener
+	propagator         propagation.TextMapPropagator
+	apiHandler         http.Handler
+	monitoringHandler  http.Handler
+	listenerRoutes     ListenerRoutes
+	logger             *slog.Logger
+	stop               context.CancelFunc
+	stopped            chan struct{}
+	exit               func()
+	// stopCtx ends when Stop or Shutdown ran, stop ends it.
+	stopCtx     context.Context //nolint:containedctx // the stop request, read by the start and the servers
+	shutdown    *shutdownState
+	certs       *certRegistry
+	startupStep func(ctx context.Context)
+	// httpMetricsMw caches the registered Prometheus HTTP middleware so initTelemetry route rebuilds do not
+	// attempt to re-register the same collectors on the registry.
+	httpMetricsMw middleware.Func
+	// browser is the CORS middleware of the main listener, built once by [New].
+	browser middleware.Func
+	// configGate starts the flag source checks that requests ask for; StartWithContext runs it.
+	configGate             *configsync.Gate
+	keys                   service.APIKeys
+	settings               Settings
+	readTimeout            time.Duration
+	readHeaderTimeout      time.Duration
+	writeTimeout           time.Duration
+	idleTimeout            time.Duration
+	installGlobalTelemetry bool
+	// otelHandedIn is true when the caller gave the service (WithOtelService): it starts and stops it.
+	otelHandedIn   bool
+	httpMetricsSet bool
+}
+
+// ListenerRoutes are the routes each listener serves, as registered on its router: method and path, sorted, with the
+// route that answers 404 to every other request.
+type ListenerRoutes struct {
+	// Main are the routes of the main listener: the client SDK APIs.
+	Main []string
+	// Ops are the routes of the ops listener, empty when no ops port is defined.
+	Ops []string
+}
 
 // WithListener makes the HTTP server serve on an already bound listener instead of binding the configured
 // address. A caller that needs a free port keeps it bound until the server uses it, instead of closing it
@@ -40,9 +103,6 @@ type Option func(*Server)
 func WithListener(l net.Listener) Option {
 	return func(s *Server) { s.listener = l }
 }
-
-// ListenFunc binds an address; the default binds with [net.ListenConfig].
-type ListenFunc func(ctx context.Context, network, address string) (net.Listener, error)
 
 // WithListenFunc replaces the binding of the configured addresses. A test that checks the address the server binds
 // gives it a function that records the address and returns a listener that is already bound.
@@ -160,57 +220,6 @@ func WithUsage(readers service.UsageReaders, flags service.FlagKeyLister, now fu
 	return func(s *Server) { s.usage = usageSource{readers: readers, flags: flags, now: now} }
 }
 
-// usageSource is what the usage endpoints read from.
-type usageSource struct {
-	readers service.UsageReaders
-	flags   service.FlagKeyLister
-	now     func() time.Time
-}
-
-// Server is the struct that represents the API server.
-type Server struct {
-	usage    usageSource
-	resolver service.FlagSetResolver
-	services service.Services
-	// otelService is shared by every copy of the server (New returns it by value): the routes read its state after Init.
-	otelService        *opentelemetry.OtelService
-	tracerProvider     trace.TracerProvider
-	meterProvider      metric.MeterProvider
-	listen             ListenFunc
-	listener           net.Listener
-	monitoringListener net.Listener
-	propagator         propagation.TextMapPropagator
-	apiHandler         http.Handler
-	monitoringHandler  http.Handler
-	listenerRoutes     ListenerRoutes
-	logger             *slog.Logger
-	stop               context.CancelFunc
-	stopped            chan struct{}
-	exit               func()
-	// stopCtx ends when Stop or Shutdown ran, stop ends it.
-	stopCtx     context.Context //nolint:containedctx // the stop request, read by the start and the servers
-	shutdown    *shutdownState
-	certs       *certRegistry
-	startupStep func(ctx context.Context)
-	// httpMetricsMw caches the registered Prometheus HTTP middleware so initTelemetry route rebuilds do not
-	// attempt to re-register the same collectors on the registry.
-	httpMetricsMw middleware.Func
-	// browser is the CORS middleware of the main listener, built once by [New].
-	browser middleware.Func
-	// configGate starts the flag source checks that requests ask for; StartWithContext runs it.
-	configGate             *configsync.Gate
-	keys                   service.APIKeys
-	settings               Settings
-	readTimeout            time.Duration
-	readHeaderTimeout      time.Duration
-	writeTimeout           time.Duration
-	idleTimeout            time.Duration
-	installGlobalTelemetry bool
-	// otelHandedIn is true when the caller gave the service (WithOtelService): it starts and stops it.
-	otelHandedIn   bool
-	httpMetricsSet bool
-}
-
 // New is used to create a new instance of the API server.
 func New(settings *Settings,
 	keys service.APIKeys,
@@ -274,15 +283,6 @@ func (s *Server) Handler() http.Handler { return s.apiHandler }
 // OpsHandler returns the handler that serves the ops listener (admin, health, probes, info, metrics, profiler and API
 // documents), nil when no ops port is defined: the relay then serves none of them.
 func (s *Server) OpsHandler() http.Handler { return s.monitoringHandler }
-
-// ListenerRoutes are the routes each listener serves, as registered on its router: method and path, sorted, with the
-// route that answers 404 to every other request.
-type ListenerRoutes struct {
-	// Main are the routes of the main listener: the client SDK APIs.
-	Main []string
-	// Ops are the routes of the ops listener, empty when no ops port is defined.
-	Ops []string
-}
 
 // Routes returns the routes of both listeners. Every route is recorded when it is registered, so the list is what the
 // listeners serve.

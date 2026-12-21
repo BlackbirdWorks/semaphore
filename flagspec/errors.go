@@ -7,6 +7,8 @@ import (
 	"strings"
 )
 
+const maxEchoed = 64
+
 var (
 	// ErrUnsupportedAPIVersion is matched by an UnsupportedVersionError: a document whose apiVersion this
 	// package does not read.
@@ -41,6 +43,22 @@ type DecodeError struct {
 	Line int
 }
 
+// UnsupportedVersionError is returned for a document whose apiVersion is not supported.
+type UnsupportedVersionError struct {
+	// Got is the apiVersion of the document.
+	Got string
+	// Supported is the apiVersion this package reads.
+	Supported string
+}
+
+// KindError is returned for a document of another kind than the one asked for.
+type KindError struct {
+	// Got is the kind of the document.
+	Got string
+	// Want is the kind that was asked for.
+	Want string
+}
+
 // Error implements error.
 func (e *DecodeError) Error() string {
 	var out strings.Builder
@@ -65,14 +83,6 @@ func (*DecodeError) Is(target error) bool {
 	return target == ErrDecode
 }
 
-// UnsupportedVersionError is returned for a document whose apiVersion is not supported.
-type UnsupportedVersionError struct {
-	// Got is the apiVersion of the document.
-	Got string
-	// Supported is the apiVersion this package reads.
-	Supported string
-}
-
 // Error implements error.
 func (e *UnsupportedVersionError) Error() string {
 	return fmt.Sprintf("%s: got %q, supported %q", ErrUnsupportedAPIVersion.Error(), shorten(e.Got), e.Supported)
@@ -81,14 +91,6 @@ func (e *UnsupportedVersionError) Error() string {
 // Is reports a match with ErrUnsupportedAPIVersion and ErrInvalid.
 func (*UnsupportedVersionError) Is(target error) bool {
 	return target == ErrUnsupportedAPIVersion || target == ErrInvalid
-}
-
-// KindError is returned for a document of another kind than the one asked for.
-type KindError struct {
-	// Got is the kind of the document.
-	Got string
-	// Want is the kind that was asked for.
-	Want string
 }
 
 // Error implements error.
@@ -100,8 +102,6 @@ func (e *KindError) Error() string {
 func (*KindError) Is(target error) bool {
 	return target == ErrWrongKind || target == ErrInvalid
 }
-
-const maxEchoed = 64
 
 // shorten cuts a value that an error repeats.
 func shorten(text string) string {

@@ -77,6 +77,18 @@ type changed struct {
 	Added, Updated, Deleted []string
 }
 
+// step is a tick of the schedule loop at a time, with the changes that it broadcasts.
+type step struct {
+	at          time.Time
+	wantChanged []changed
+}
+
+// scheduleRun drives the schedule loop of a core: each wait of the loop takes the next time from the test.
+type scheduleRun struct {
+	changes chan flagruntime.Change
+	times   chan time.Time
+}
+
 // drain takes the changes that were broadcast so far, by flag set.
 func drain(changes <-chan flagruntime.Change) []changed {
 	var got []changed
@@ -96,18 +108,6 @@ func drain(changes <-chan flagruntime.Change) []changed {
 			return got
 		}
 	}
-}
-
-// step is a tick of the schedule loop at a time, with the changes that it broadcasts.
-type step struct {
-	at          time.Time
-	wantChanged []changed
-}
-
-// scheduleRun drives the schedule loop of a core: each wait of the loop takes the next time from the test.
-type scheduleRun struct {
-	changes chan flagruntime.Change
-	times   chan time.Time
 }
 
 // schedule starts the fixture with the flags in its first flag set and a schedule loop that the test paces. The clock

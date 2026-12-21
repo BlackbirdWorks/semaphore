@@ -33,6 +33,13 @@ const (
 	bodyAB   = `{"a":{"v":1},"b":{"v":2}}`
 )
 
+const (
+	keyGhost  = "p:ghost"
+	valGhost  = `{"v":7}`
+	bodyGhost = `{"a":{"v":1},"b":{"v":2},"ghost":{"v":7}}`
+	pendCap   = 256
+)
+
 var errSource = errors.New("the source failed")
 
 // fakeSource is a store of keys with a sorted set.
@@ -1067,13 +1074,6 @@ func TestReader_Get_RoleOfTheNode(t *testing.T) {
 		})
 	}
 }
-
-const (
-	keyGhost  = "p:ghost"
-	valGhost  = `{"v":7}`
-	bodyGhost = `{"a":{"v":1},"b":{"v":2},"ghost":{"v":7}}`
-	pendCap   = 256
-)
 
 // A member that a replicated store delivers before its key keeps its old score when the key lands later. The sync mark
 // has moved on by then (another flag changed), so the delta no longer lists the member; the reader follows the members

@@ -11,9 +11,6 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
 
-// Mode is how the relay reads a segment, and so what a change must do.
-type Mode = store.Mode
-
 const (
 	// ModeSnapshot is a segment that the relay pulls whole into memory. A change is announced.
 	ModeSnapshot = store.ModeSnapshot
@@ -21,9 +18,6 @@ const (
 	// expires.
 	ModeLookup = store.ModeLookup
 )
-
-// Layout is how the members of a segment are stored.
-type Layout = store.Layout
 
 const (
 	// LayoutSet stores the members in one set.
@@ -38,6 +32,15 @@ var (
 	// ErrUnknownSegment is returned for a name that no definition has.
 	ErrUnknownSegment = errors.New("segments: unknown segment")
 )
+
+// ErrBadReply is returned when a store answers with something that is not what was asked.
+var ErrBadReply = store.ErrBadReply
+
+// Mode is how the relay reads a segment, and so what a change must do.
+type Mode = store.Mode
+
+// Layout is how the members of a segment are stored.
+type Layout = store.Layout
 
 // Definition says how a segment is stored. It is the part of a segment definition of the relay that a writer needs.
 type Definition struct {
@@ -151,6 +154,3 @@ func DefinitionsOf(doc *flagspec.SegmentsDocument, connection string) ([]Definit
 
 	return out, nil
 }
-
-// ErrBadReply is returned when a store answers with something that is not what was asked.
-var ErrBadReply = store.ErrBadReply

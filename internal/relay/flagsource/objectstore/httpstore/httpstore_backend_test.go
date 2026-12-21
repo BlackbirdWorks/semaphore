@@ -28,9 +28,6 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/cutoff"
 )
 
-// validators is what a test server sends to let a client ask "has it changed?".
-type validators int
-
 const (
 	// validatorETag: an ETag that is the digest of the bytes, and If-None-Match.
 	validatorETag validators = iota
@@ -45,6 +42,25 @@ const (
 	headerLastModified = "Last-Modified"
 	headerETag         = "ETag"
 )
+
+const (
+	reasonHTTPNoVersions = "a file over HTTP has no versions"
+	reasonLastModified   = "the tag holds the modification time of the object: the same bytes written again " +
+		"give another tag"
+)
+
+const (
+	// markerValue is in the value of a header, markerPath in the base path and in the key of every request.
+	markerValue = "MARK-VALUE-1f3c9a"
+	markerPath  = "MARK-PATH-7be2d4"
+	verbPlus    = "%+v"
+	verbSharp   = "%#v"
+)
+
+var _ storetest.Backend = (*httpBackend)(nil)
+
+// validators is what a test server sends to let a client ask "has it changed?".
+type validators int
 
 type httpEntry struct {
 	mtime   time.Time
@@ -68,7 +84,19 @@ type httpBackend struct {
 	mu      sync.Mutex
 }
 
-var _ storetest.Backend = (*httpBackend)(nil)
+// httpView is what the server knows about a key at the moment of a request.
+type httpView struct {
+	mtime   time.Time
+	hang    httpHang
+	content []byte
+	fault   storetest.Fault
+	found   bool
+}
+
+type httpVariant struct {
+	name string
+	kind validators
+}
 
 func newHTTPBackend(kind validators) *httpBackend {
 	return &httpBackend{
@@ -162,15 +190,6 @@ func serveContent(w http.ResponseWriter, r *http.Request, content []byte, hang h
 	}
 
 	_, _ = w.Write(content[half:])
-}
-
-// httpView is what the server knows about a key at the moment of a request.
-type httpView struct {
-	mtime   time.Time
-	hang    httpHang
-	content []byte
-	fault   storetest.Fault
-	found   bool
 }
 
 // failWith answers a fault of the key, and tells whether it did.
@@ -287,12 +306,6 @@ func (b *httpBackend) hangOf(key string, body bool) *storetest.Hang {
 	return hang
 }
 
-const (
-	reasonHTTPNoVersions = "a file over HTTP has no versions"
-	reasonLastModified   = "the tag holds the modification time of the object: the same bytes written again " +
-		"give another tag"
-)
-
 func httpWaivers(kind validators) storetest.Waivers {
 	waivers := storetest.NewWaivers().With(storetest.CapVersions, reasonHTTPNoVersions)
 
@@ -322,11 +335,6 @@ func httpFixtureOf(kind validators) func(*testing.T) storetest.Fixture {
 
 		return storetest.Fixture{Store: store, Backend: backend, Unsupported: httpWaivers(kind)}
 	}
-}
-
-type httpVariant struct {
-	name string
-	kind validators
 }
 
 // httpVariants are the three kinds of server the suites run against.
@@ -361,14 +369,6 @@ func TestConformance_HTTPStore(t *testing.T) {
 		})
 	}
 }
-
-const (
-	// markerValue is in the value of a header, markerPath in the base path and in the key of every request.
-	markerValue = "MARK-VALUE-1f3c9a"
-	markerPath  = "MARK-PATH-7be2d4"
-	verbPlus    = "%+v"
-	verbSharp   = "%#v"
-)
 
 // TestHTTPStore_ErrorsHoldNoSecret drives every error path of the store with a header value and a path that carry a
 // marker. Decision: the header value never appears, in any text; the path (the base path and the key) does not appear

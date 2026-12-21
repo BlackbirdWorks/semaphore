@@ -14,6 +14,19 @@ const (
 	null         = "null"
 )
 
+const maxJSONDataDepth = 100
+
+// reservedAttributes is the room kept in the map for the names that are not custom attributes.
+const reservedAttributes = 3
+
+// jsonDataMemo is the JSON form of the attribute map of an immutable set of attributes (a prepared context, or one
+// snapshot of it), made at the first use and shared, read only, by every flag that is evaluated with it.
+type jsonDataMemo struct {
+	data any
+	once sync.Once
+	ok   bool
+}
+
 // isJSONLogicTruthy treats false, null, "", 0 and [] as falsy, as per the JsonLogic spec.
 func isJSONLogicTruthy(result any) bool {
 	switch val := result.(type) {
@@ -38,8 +51,6 @@ func isJSONLogicTruthy(result any) bool {
 
 	return true
 }
-
-const maxJSONDataDepth = 100
 
 // asJSONData returns v as a JSON round trip would, or false when only a real round trip can tell.
 func asJSONData(data any, depth int) (any, bool) {
@@ -104,17 +115,6 @@ func asJSONAttributes(custom map[string]any, key string, anonymous bool) (any, b
 	out[evalcore.TargetingKeyAttribute] = boxed
 
 	return out, true
-}
-
-// reservedAttributes is the room kept in the map for the names that are not custom attributes.
-const reservedAttributes = 3
-
-// jsonDataMemo is the JSON form of the attribute map of an immutable set of attributes (a prepared context, or one
-// snapshot of it), made at the first use and shared, read only, by every flag that is evaluated with it.
-type jsonDataMemo struct {
-	data any
-	once sync.Once
-	ok   bool
 }
 
 // getFrom returns the JSON form of the parts of a context, which must be the same at every call, converted in one pass

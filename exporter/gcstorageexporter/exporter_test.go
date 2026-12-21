@@ -50,6 +50,14 @@ type exportCase struct {
 	wantErr     bool
 }
 
+// GoogleCloudStorageHandler is a GCS server that keeps every uploaded object (name and content) and the path of the
+// last upload.
+type GoogleCloudStorageHandler struct {
+	objects  map[string]string
+	lastPath string
+	mu       sync.Mutex
+}
+
 func TestGoogleStorage_Export(t *testing.T) {
 	t.Parallel()
 
@@ -356,14 +364,6 @@ func runExportCase(t *testing.T, tt *exportCase) {
 
 	// check that the bucket name is in the URL
 	assert.Equal(t, "/upload/storage/v1/b/"+tt.fields.Bucket+"/o", handler.lastPath)
-}
-
-// GoogleCloudStorageHandler is a GCS server that keeps every uploaded object (name and content) and the path of the
-// last upload.
-type GoogleCloudStorageHandler struct {
-	objects  map[string]string
-	lastPath string
-	mu       sync.Mutex
 }
 
 func (g *GoogleCloudStorageHandler) handler(t *testing.T) http.Handler {

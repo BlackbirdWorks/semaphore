@@ -223,7 +223,7 @@ this means:
 - The last use of a flag is one shared item: the later write wins, so across regions it can be off by 10 minutes plus a
   flush interval plus the replication lag. Use it for "unused for days".
 
-Run the roll-up yourself, for example when the relays have `rollUp: false`, with the `dynamodbrollup` package. It needs
+Run the roll-up yourself, for example when the relays have `rollUp: false`, with the `dynamodbrollup` package (its options type is `store.RollUpOptions` of `sdk/v1/usage/store`). It needs
 `dynamodb:Query`, `dynamodb:BatchGetItem`, `dynamodb:BatchWriteItem` and `dynamodb:UpdateItem` on the table, and
 the flag sets are named by you:
 
@@ -232,7 +232,7 @@ roller, err := dynamodbrollup.New(client, dynamodbrollup.WithTable("semaphore_us
 if err != nil {
 	log.Fatal(err)
 }
-report, err := roller.RollUp(ctx, &dynamodbrollup.RollUpOptions{
+report, err := roller.RollUp(ctx, &store.RollUpOptions{
 	From:     time.Now().UTC().Add(-48 * time.Hour),
 	FlagSets: []string{"shop"},
 })
@@ -265,6 +265,7 @@ _, err = reader.Total(ctx, time.Now().UTC().Add(-24*time.Hour), usage.Flag{FlagS
 ## Write an adapter for another store
 
 An adapter implements `usage.Store`: `Counts`, `LastUsed` and `Scan`, all read-only.
+The port and its data types are defined in `github.com/blackbirdworks/semaphore/sdk/v1/usage/store`; package `usage` re-exports every name as an alias, so your adapter imports only `usage`.
 Make it pass the contract suite that every adapter passes, in a test of your package:
 
 ```go

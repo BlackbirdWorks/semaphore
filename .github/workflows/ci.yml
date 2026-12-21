@@ -148,15 +148,28 @@ jobs:
       - run: task build-relayproxy-fips
 
   # Three Go modules are linted (ALL_GO_MOD_DIRS in Taskfile.yml: the root module with modules/core, go-integration-tests
-  # and examples/full/client); tools/lint pins the golangci-lint version.
+  # and examples/full/client); tools/lint pins the golangci-lint version. `task lint` runs every pass in one process;
+  # here each leg (`task lint:<leg>`: a tag set of GO_TAG_SETS on linux, or for GOOS=windows) is a job of its own, so
+  # that no job holds all the passes and each has its own analysis cache. `task lint-legs-check` fails when this list,
+  # LINT_LEGS and GO_TAG_SETS differ. The result of the matrix is the result of the job `lint`, which ci-ok needs.
   lint:
-    name: lint
+    name: lint (${{ matrix.leg }})
     needs: [changes]
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - leg: none
+          - leg: docker
+          - leg: pgo
+          - leg: windows-none
+          - leg: windows-docker
+          - leg: windows-pgo
     env:
       # Tests, lint and vet do not need the PGO profile (cmd/relayproxy/default.pgo): without this, a go build of the relay
       # recompiles every dependency with it (docs/dev/pgo.md). The build and release-check jobs deliberately do not set it.
@@ -167,10 +180,58 @@ jobs:
         with:
           fetch-depth: 1
           persist-credentials: false
+      # The rolling cache holds the analysis cache of golangci-lint too, one per leg. The composite action only restores it
+      # (rolling-cache-save: none): a job that fails or hits its limit saves nothing through the post step of a cache
+      # action, so the cache is saved below, on main, whatever the result of the lint step.
       - uses: $/.github/actions/setup-go
-      - run: task lint
-      - run: task vet
-      - run: task fix-check
+        with:
+          rolling-cache: lint-${{ matrix.leg }}
+          rolling-cache-save: none
+      - name: Check that the legs are the passes of the tag sets
+        run: task lint-legs-check
+      - name: Lint leg ${{ matrix.leg }}
+        run: task lint:${{ matrix.leg }}
+      - name: Save the rolling Go caches (also when the lint failed or was cancelled)
+        if: ${{ always() && github.ref == 'refs/heads/main' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ${{ env.GOCACHE }}
+            ${{ env.GOLANGCI_LINT_CACHE }}
+          key: go-lint-${{ matrix.leg }}-${{ runner.os }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+
+  # go vet, go fix and the build tag guard: they rode in the lint job, which they made longer.
+  lint-vet:
+    name: lint (vet, fix-check, build tags)
+    needs: [changes]
+    if: needs.changes.outputs.code == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    env:
+      GOFLAGS: -pgo=off
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - uses: $/.github/actions/setup-go
+        with:
+          rolling-cache: lint-vet
+          rolling-cache-save: none
+      - run: task lint-checks
+      - name: Save the rolling Go caches (also when a check failed or was cancelled)
+        if: ${{ always() && github.ref == 'refs/heads/main' }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/go/pkg/mod
+            ${{ env.GOCACHE }}
+            ${{ env.GOLANGCI_LINT_CACHE }}
+          key: go-lint-vet-${{ runner.os }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
 
   modules:
     name: modules (tidy, verify)
@@ -727,7 +788,7 @@ jobs:
         run: bash .github/ci-scripts/secrets-selftest.sh "$RUNNER_TEMP/gitleaks" .gitleaks.toml
 
   # Keep the repository Actions cache (10 GB limit) from filling up, so CI and releases are never evicted or blocked.
-  # Runs on main only, after build and build-cross: their cache entries are saved in the post step of the job, so
+  # Runs on main only, after build, build-cross and lint: their cache entries are saved in the post step of the job, so
   # they exist once those jobs have finished. `ci-ok` does not need this job and a failed delete is only a warning.
   # Pull requests only restore rolling caches, so there is nothing to clean for them.
   #  - rolling Go caches (`go-<name>-<os>-<go.sum hash>-<sha>`, one group for each `<name>`): keep the newest entry.
@@ -737,7 +798,7 @@ jobs:
   #  - `setup-go-*` entries stay: every job without `rolling-cache` still uses them.
   cache-cleanup:
     name: cache cleanup
-    needs: [build, build-cross]
+    needs: [build, build-cross, lint]
     if: ${{ !cancelled() && github.ref == 'refs/heads/main' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
@@ -751,11 +812,12 @@ jobs:
         run: |
           gh cache list --ref refs/heads/main --limit 1000 --json id,key,createdAt > caches.json \
             || { echo "::warning::could not list the caches"; exit 0; }
-          # Group id: the rolling name (`go-<name>`), or the CodeQL key without its trailing `-<sha>-<run>-<n>`.
+          # Group id: the whole rolling name (`go-<name>`, the key up to its `-<runner os>-` part, so `go-lint-none` and
+          # `go-lint-vet` are separate groups), or the CodeQL key without its trailing `-<sha>-<run>-<n>`.
           # Keep count: 1 for rolling caches, 3 for CodeQL overlay databases.
           jq -r '
             map(select(.key | startswith("go-") or startswith("codeql-overlay-base-database-")))
-            | map(. + {group: (if (.key | startswith("go-")) then (.key | split("-")[:2] | join("-"))
+            | map(. + {group: (if (.key | startswith("go-")) then (.key | sub("-(Linux|Windows|macOS)-.*$"; ""))
                                else (.key | sub("-[0-9a-f]{40}-[0-9]+-[0-9]+$"; "")) end)})
             | group_by(.group)[]
             | sort_by(.createdAt) | reverse
@@ -781,6 +843,7 @@ jobs:
       - build-cross
       - build-fips
       - lint
+      - lint-vet
       - modules
       - vulncheck
       - test-unit-root

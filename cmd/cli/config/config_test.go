@@ -48,6 +48,13 @@ flagSets:
 `
 )
 
+//go:embed testdata/fixtures
+var fixturesFS embed.FS
+
+var errWrite = errors.New("disk full")
+
+type failingWriter struct{}
+
 func pollingFile(setting string) string {
 	return "version: 2\nconnections:\n  control: {type: s3, region: us-east-1, bucket: b}\n" +
 		"flagSets:\n  sources: [{connection: control}]\n  " + setting + "\n"
@@ -104,9 +111,6 @@ func run(t *testing.T, args ...string) (string, error) {
 
 	return out.String(), err
 }
-
-//go:embed testdata/fixtures
-var fixturesFS embed.FS
 
 func TestValidate(t *testing.T) {
 	t.Parallel()
@@ -356,10 +360,6 @@ func TestParseErrorsInJSONMode(t *testing.T) {
 		})
 	}
 }
-
-var errWrite = errors.New("disk full")
-
-type failingWriter struct{}
 
 func (failingWriter) Write([]byte) (int, error) { return 0, errWrite }
 

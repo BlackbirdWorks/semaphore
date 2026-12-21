@@ -20,6 +20,45 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
 
+// runNoLayout: a record with a version and a time but no layout and mode (left by a writer of an older release, or
+// by hand) is refused by a change like any damaged record, and one bump writes it whole.
+// storedVersion is the version that the damaged record of [runNoLayout] holds.
+const storedVersion = 3
+
+// errNoAnswer is the failure of a call that got no answer (the network).
+var errNoAnswer = errors.New("no answer from the store")
+
+// Raw writes keys of the server behind a store as they are, to damage what the writer keeps: a test double of a
+// record that another program, or a bug, left.
+type Raw interface {
+	// HSet sets a field of a hash.
+	HSet(ctx context.Context, key, field, value string) error
+	// Set sets a string key, replacing a key of any type.
+	Set(ctx context.Context, key, value string) error
+	// Get reads a string key.
+	Get(ctx context.Context, key string) (value string, found bool, err error)
+	// Del removes a key.
+	Del(ctx context.Context, key string) error
+	// PTTL reads the remaining life of a key in milliseconds: -2 for a key that does not exist, -1 for one without expiry.
+	PTTL(ctx context.Context, key string) (int64, error)
+	// PTTLs reads the remaining life of several keys in ONE transaction of the server, so that every reading is taken
+	// against the same instant of the server's clock: a step of that clock moves them all the same way and cancels in
+	// a difference between two of them.
+	PTTLs(ctx context.Context, keys ...string) ([]int64, error)
+}
+
+// DamagedOption changes what [RunDamagedMeta] asks of a store.
+type DamagedOption func(*damagedConfig)
+
+type damagedConfig struct{ noWrongType bool }
+
+// replaceDown is a store whose swap can be made to fail with no answer, before anything was sent.
+type replaceDown struct {
+	store.Store
+
+	down atomic.Bool
+}
+
 // RunNoChange pins that a writer call that changes nothing leaves no pending mark and writes nothing to the metadata
 // (not the version, not the member count, not the time of the last change) nor to the version key, on the layout of
 // the store: the mark is set before the first write of a call, so it must be taken away again when the call found
@@ -102,25 +141,6 @@ func RunNoChange(t *testing.T, newStore func(t *testing.T) store.Store) {
 	}
 }
 
-// Raw writes keys of the server behind a store as they are, to damage what the writer keeps: a test double of a
-// record that another program, or a bug, left.
-type Raw interface {
-	// HSet sets a field of a hash.
-	HSet(ctx context.Context, key, field, value string) error
-	// Set sets a string key, replacing a key of any type.
-	Set(ctx context.Context, key, value string) error
-	// Get reads a string key.
-	Get(ctx context.Context, key string) (value string, found bool, err error)
-	// Del removes a key.
-	Del(ctx context.Context, key string) error
-	// PTTL reads the remaining life of a key in milliseconds: -2 for a key that does not exist, -1 for one without expiry.
-	PTTL(ctx context.Context, key string) (int64, error)
-	// PTTLs reads the remaining life of several keys in ONE transaction of the server, so that every reading is taken
-	// against the same instant of the server's clock: a step of that clock moves them all the same way and cancels in
-	// a difference between two of them.
-	PTTLs(ctx context.Context, keys ...string) ([]int64, error)
-}
-
 // RunDamagedMeta pins what the writer does with a metadata record that was damaged on a real (or emulated) server: a
 // version that is not a number is rewritten by one bump, which sends one signal and leaves a record that the next
 // call reads; a key that holds a value that is not a hash is refused by every call with a typed error, nothing is
@@ -182,11 +202,6 @@ func RunDamagedMeta(t *testing.T, newStore func(t *testing.T) (store.Store, Raw)
 		runWrongType(t, newStore)
 	})
 }
-
-// DamagedOption changes what [RunDamagedMeta] asks of a store.
-type DamagedOption func(*damagedConfig)
-
-type damagedConfig struct{ noWrongType bool }
 
 // WithoutWrongType leaves out the row of a metadata key that holds a value of another type: the store has no such
 // state.
@@ -318,16 +333,6 @@ func runLostFirstWrite(t *testing.T, newStore func(t *testing.T) (store.Store, R
 	assert.Equal(t, [2]any{int64(wantVersion), int64(wantVersion)}, [2]any{stat.Meta.Version, stat.Meta.Members})
 }
 
-// errNoAnswer is the failure of a call that got no answer (the network).
-var errNoAnswer = errors.New("no answer from the store")
-
-// replaceDown is a store whose swap can be made to fail with no answer, before anything was sent.
-type replaceDown struct {
-	store.Store
-
-	down atomic.Bool
-}
-
 func (r *replaceDown) Replace(ctx context.Context, ref *store.Ref, rep *store.Replacement) (int64, error) {
 	if r.down.Load() {
 		return 0, errNoAnswer
@@ -390,11 +395,6 @@ func runSwapNoAnswer(t *testing.T, newStore func(t *testing.T) (store.Store, Raw
 	require.NoError(t, err)
 	assert.Empty(t, got.Pending)
 }
-
-// runNoLayout: a record with a version and a time but no layout and mode (left by a writer of an older release, or
-// by hand) is refused by a change like any damaged record, and one bump writes it whole.
-// storedVersion is the version that the damaged record of [runNoLayout] holds.
-const storedVersion = 3
 
 func runNoLayout(t *testing.T, newStore func(t *testing.T) (store.Store, Raw)) {
 	t.Helper()

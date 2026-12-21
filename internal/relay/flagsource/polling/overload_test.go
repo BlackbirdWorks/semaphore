@@ -30,16 +30,6 @@ type delayStore struct {
 	delay      time.Duration
 }
 
-func (d *delayStore) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
-	obj, err := d.memStore.Get(ctx, req)
-
-	if strings.HasPrefix(req.Key, d.slowPrefix) {
-		time.Sleep(d.delay)
-	}
-
-	return obj, err
-}
-
 // overloadRun is a source on a delayStore whose objects all change together, and the record of when each change
 // reached the events.
 type overloadRun struct {
@@ -52,6 +42,16 @@ type overloadRun struct {
 	changed []time.Time
 	served  []int
 	worst   []time.Duration
+}
+
+func (d *delayStore) Get(ctx context.Context, req objectstore.GetRequest) (objectstore.Object, error) {
+	obj, err := d.memStore.Get(ctx, req)
+
+	if strings.HasPrefix(req.Key, d.slowPrefix) {
+		time.Sleep(d.delay)
+	}
+
+	return obj, err
 }
 
 // startOverload runs the source on the store with the poll interval of 10 s and the given number of reader slots.

@@ -28,12 +28,6 @@ const (
 	segChurned   = "churned"
 )
 
-var errSegmentStoreDown = errors.New("segment store down")
-
-type downProvider struct{ segment.NoCapabilities }
-
-func (downProvider) Contains(context.Context, []segment.Lookup) error { return errSegmentStoreDown }
-
 // segmentFlags is the flag file of the tests of this file. It is written to a temporary directory, not kept in
 // testdata: it uses fields that only the engine knows.
 const segmentFlags = `beta-feature:
@@ -103,6 +97,16 @@ broken-flag:
   defaultRule:
     variation: disabled
 `
+
+var errSegmentStoreDown = errors.New("segment store down")
+
+type downProvider struct{ segment.NoCapabilities }
+
+type clientUser struct {
+	ID string `json:"id"`
+}
+
+func (downProvider) Contains(context.Context, []segment.Lookup) error { return errSegmentStoreDown }
 
 func newSegmentClient(t *testing.T, catalog *segment.Catalog, provider segment.Provider) *semaphore.Client {
 	t.Helper()
@@ -312,10 +316,6 @@ func TestSegmentsInAllFlagsState(t *testing.T) {
 	otherState := client.AllFlagsState(ffcontext.NewEvaluationContext("bob"))
 	other := otherState.GetFlags()
 	assert.Equal(t, false, other[flagBeta].Value)
-}
-
-type clientUser struct {
-	ID string `json:"id"`
 }
 
 func TestSegmentsReadTheAttributesOfTypedObjectsOfTheClient(t *testing.T) {

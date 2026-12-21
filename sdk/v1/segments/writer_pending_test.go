@@ -23,6 +23,19 @@ const (
 	versionID  = "version"
 )
 
+type panicSource struct{}
+
+// callResult is the result of a call of the writer, so that a row can hold the call.
+type callResult struct {
+	rep *segments.Report
+	err error
+}
+
+type markedCall func(context.Context, *segments.Writer, segmentpending.Mark) callResult
+
+// badMetaStore is a store whose metadata record cannot be decoded.
+type badMetaStore struct{ *segmentstest.Memory }
+
 func seedMeta(t *testing.T, mem *segmentstest.Memory, members int64) {
 	t.Helper()
 
@@ -390,8 +403,6 @@ func TestWriter_Set_panickingSource(t *testing.T) {
 	assert.False(t, mem.Held(ref))
 }
 
-type panicSource struct{}
-
 func (panicSource) Next() (segmentadmin.Record, error) { panic("source failed") }
 
 // TestWriter_Set_keysLostReply pins that after a keys layout update whose reply was lost the metadata keeps no count:
@@ -410,14 +421,6 @@ func TestWriter_Set_keysLostReply(t *testing.T) {
 	assert.Equal(t, int64(1), rep.MetaWritten)
 	assert.NotContains(t, mem.Hash(catsMeta), "members")
 }
-
-// callResult is the result of a call of the writer, so that a row can hold the call.
-type callResult struct {
-	rep *segments.Report
-	err error
-}
-
-type markedCall func(context.Context, *segments.Writer, segmentpending.Mark) callResult
 
 func call(rep *segments.Report, err error) callResult { return callResult{rep: rep, err: err} }
 
@@ -723,9 +726,6 @@ func TestWriter_noChange(t *testing.T) {
 
 	segmenttest.RunNoChange(t, func(*testing.T) store.Store { return segmentstest.NewMemory() })
 }
-
-// badMetaStore is a store whose metadata record cannot be decoded.
-type badMetaStore struct{ *segmentstest.Memory }
 
 func (badMetaStore) Meta(context.Context, string) (store.Meta, bool, error) {
 	return store.Meta{}, false, segments.ErrBadMeta

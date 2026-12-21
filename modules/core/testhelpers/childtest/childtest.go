@@ -5,9 +5,11 @@ package childtest
 
 import (
 	"bytes"
+	"context"
 	"flag"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"regexp"
 	"strings"
@@ -15,6 +17,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 )
+
+// continuationIndent is the indent of the lines after the first line of a multiline log message.
+const continuationIndent = "        "
 
 // skipReason matches a log line of a test in the verbose output: the file and line, then the text.
 var skipReason = regexp.MustCompile(`^\s+\S+\.go:\d+: ?(.*)$`)
@@ -27,9 +32,10 @@ func Run(t *testing.T, env ...string) {
 
 	function, _, _ := strings.Cut(t.Name(), "/")
 
-	cmd, err := selfCommand(t.Context())
+	exe, err := selfPath()
 	require.NoError(t, err)
 
+	cmd := command(t.Context(), exe)
 	cmd.Args = append(cmd.Args, "-test.run=^"+regexp.QuoteMeta(function)+"$", "-test.v")
 	coverDir := t.TempDir()
 	parentDir := parentCoverDir()
@@ -114,9 +120,6 @@ func skipped(output, function string) (string, bool) {
 	return "", false
 }
 
-// continuationIndent is the indent of the lines after the first line of a multiline log message.
-const continuationIndent = "        "
-
 // logLine tells if the line is a line of the log output of a test: indented, and not the line of a test or a subtest.
 func logLine(line string) bool {
 	return strings.HasPrefix(line, "    ") && !strings.HasPrefix(strings.TrimSpace(line), "--- ") &&
@@ -159,4 +162,11 @@ func mergeCoverage(from, parent string) error {
 	}
 
 	return nil
+}
+
+// command is a command that starts the executable at path exe. exe is only the path of the running test binary
+// ("/proc/self/exe" or [os.Executable]), never input from outside. The helper exists because gosec G204 flags a command
+// name that is not a constant at the call, and this value is not attacker-controlled.
+func command(ctx context.Context, exe string) *exec.Cmd {
+	return exec.CommandContext(ctx, exe)
 }

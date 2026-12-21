@@ -35,16 +35,6 @@ type VariationResult[T JSONType] struct {
 	MetadataOwned bool `json:"-"`
 }
 
-// ToJSONStr converts the VariationResult to a JSON string.
-func (v VariationResult[T]) ToJSONStr() string {
-	content, err := jsonv2.Marshal(v, jsonkit.Wire())
-	if err != nil {
-		return ""
-	}
-
-	return string(content)
-}
-
 // RawVarResult is the result of the raw variation call.
 // This is used by semaphore.RawVariation functions, this should be used only by internal calls.
 type RawVarResult struct { //nolint:govet // fieldalignment: field order is the key order of the CLI and API output
@@ -64,4 +54,14 @@ type RawVarResult struct { //nolint:govet // fieldalignment: field order is the 
 	// delete a key may write into it); false when it may be shared with other results, which is read-only. It is not part
 	// of the JSON output.
 	MetadataOwned bool `json:"-"`
+}
+
+// ToJSONStr converts the VariationResult to a JSON string.
+func (v VariationResult[T]) ToJSONStr() string {
+	content, err := jsonv2.Marshal(v, jsonkit.Wire())
+	if err != nil {
+		return ""
+	}
+
+	return string(content)
 }

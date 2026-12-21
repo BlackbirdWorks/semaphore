@@ -12,6 +12,9 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmentadmin/valkeyadmin"
 )
 
+// errStopScan is what a page callback returns to end a scan.
+var errStopScan = errors.New("stop")
+
 // maker returns the function that makes a store over the client library, for a server at an address.
 func maker() func(t *testing.T, addr string) segmentadmin.Store {
 	return func(t *testing.T, addr string) segmentadmin.Store {
@@ -86,6 +89,3 @@ func TestStore_pageErrors(t *testing.T) {
 	require.ErrorIs(t, store.EachMember(t.Context(), "k:{s}", func([]string) error { return stop }), stop)
 	require.ErrorIs(t, store.EachKey(t.Context(), "p:", func([]string) error { return stop }), stop)
 }
-
-// errStopScan is what a page callback returns to end a scan.
-var errStopScan = errors.New("stop")

@@ -20,6 +20,19 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storetest"
 )
 
+// bodyStore is a store over HTTP whose Get leaves the body of the answer open when leak is set, and reads and
+// closes it otherwise.
+type bodyStore struct {
+	objectstore.NoLifecycle
+
+	client  *http.Client
+	server  *httptest.Server
+	finish  chan struct{}
+	content map[string][]byte
+	mu      sync.Mutex
+	leak    bool
+}
+
 // TestCheck_UnknownAndUnsupportedCase: a name that is not a case does not run, and says so; a case that needs a
 // capability the fixture waives does not run, and is not a failure.
 func TestCheck_UnknownAndUnsupportedCase(t *testing.T) {
@@ -175,19 +188,6 @@ func TestCheck_OtherGoroutinesAreNotLeaks(t *testing.T) {
 	assert.Empty(t, failures)
 }
 
-// bodyStore is a store over HTTP whose Get leaves the body of the answer open when leak is set, and reads and
-// closes it otherwise.
-type bodyStore struct {
-	objectstore.NoLifecycle
-
-	client  *http.Client
-	server  *httptest.Server
-	finish  chan struct{}
-	content map[string][]byte
-	mu      sync.Mutex
-	leak    bool
-}
-
 func newBodyStore(t *testing.T, leak bool) *bodyStore {
 	t.Helper()
 
@@ -269,15 +269,20 @@ func (s *bodyStore) Put(key string, content []byte) error {
 	return nil
 }
 
-func (*bodyStore) Overwrite(string, []byte) error     { return storetest.ErrUnsupported }
-func (*bodyStore) Delete(string) error                { return storetest.ErrUnsupported }
+func (*bodyStore) Overwrite(string, []byte) error { return storetest.ErrUnsupported }
+
+func (*bodyStore) Delete(string) error { return storetest.ErrUnsupported }
+
 func (*bodyStore) Fail(string, storetest.Fault) error { return storetest.ErrUnsupported }
+
 func (*bodyStore) Hang(string) (*storetest.Hang, error) {
 	return nil, storetest.ErrUnsupported
 }
+
 func (*bodyStore) HangBody(string) (*storetest.Hang, error) {
 	return nil, storetest.ErrUnsupported
 }
+
 func (*bodyStore) PutVersion(string, []byte) (string, error) { return "", storetest.ErrUnsupported }
 
 // TestCheck_ResponseBodies: a store that returns without closing the body of an answer leaves the connection

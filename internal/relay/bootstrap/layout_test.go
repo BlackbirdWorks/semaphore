@@ -9,6 +9,13 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 )
 
+// API and ops listeners that can not both bind are refused at load: the same port with a wildcard host on a side. The
+// schema can not say it: it is a known limitation (the schema accepts these files).
+const (
+	wildcard1031 = "0.0.0.0:1031"
+	loopback1031 = "127.0.0.1:1031"
+)
+
 // The listener layouts the relay can not serve are refused by the validation that `config validate` and the relay
 // share, and accepted when a tool only reads the file (SkipRelayChecks, a tool of the command line).
 func TestListenerLayoutsTheRelayCanNotServe(t *testing.T) {
@@ -44,13 +51,6 @@ func TestListenerLayoutsTheRelayCanNotServe(t *testing.T) {
 		})
 	}
 }
-
-// API and ops listeners that can not both bind are refused at load: the same port with a wildcard host on a side. The
-// schema can not say it: it is a known limitation (the schema accepts these files).
-const (
-	wildcard1031 = "0.0.0.0:1031"
-	loopback1031 = "127.0.0.1:1031"
-)
 
 func TestOverlappingListenersAreRefused(t *testing.T) {
 	t.Parallel()

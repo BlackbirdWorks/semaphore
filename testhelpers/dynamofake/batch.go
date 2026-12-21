@@ -27,6 +27,12 @@ type unprocessedTable struct {
 	ConsistentRead bool
 }
 
+// batchKey is one key of a BatchGetItem, in the order of the request.
+type batchKey struct {
+	key   map[string]jsontext.Value
+	table string
+}
+
 // lookup finds the item of a key of the request.
 func (t *keyedTable) lookup(key map[string]jsontext.Value) (*row, error) {
 	probe, ok := keyOf(t, key)
@@ -35,12 +41,6 @@ func (t *keyedTable) lookup(key map[string]jsontext.Value) (*row, error) {
 	}
 
 	return t.rows[probe.id()], nil
-}
-
-// batchKey is one key of a BatchGetItem, in the order of the request.
-type batchKey struct {
-	key   map[string]jsontext.Value
-	table string
 }
 
 // LeaveUnprocessed scripts BatchGetItem: for each of the next calls, the last n keys of the request come back in

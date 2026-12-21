@@ -18,6 +18,18 @@ const (
 	team123    = "team-123"
 )
 
+// emptyContextCase is a row of the tests of a flag that is evaluated with an empty or a nil context.
+type emptyContextCase struct {
+	flag              flagdef.InternalFlag
+	evaluationCtx     ffcontext.Context
+	expectedValue     any
+	name              string
+	expectedErrorCode string
+	expectedReason    string
+	description       string
+	shouldSucceed     bool
+}
+
 func TestInternalFlag_RequiresBucketing(t *testing.T) {
 	t.Parallel()
 
@@ -238,18 +250,6 @@ func TestInternalFlag_RequiresBucketing(t *testing.T) {
 			assert.Equal(t, tt.expected, result)
 		})
 	}
-}
-
-// emptyContextCase is a row of the tests of a flag that is evaluated with an empty or a nil context.
-type emptyContextCase struct {
-	flag              flagdef.InternalFlag
-	evaluationCtx     ffcontext.Context
-	expectedValue     any
-	name              string
-	expectedErrorCode string
-	expectedReason    string
-	description       string
-	shouldSucceed     bool
 }
 
 // assertEmptyContextCase evaluates the flag of the case with its context (none when nil) and checks the outcome.

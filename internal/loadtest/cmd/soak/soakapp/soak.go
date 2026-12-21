@@ -26,12 +26,6 @@ var (
 	errUnknownTarget   = errors.New("unknown target")
 )
 
-// Main parses args and runs the soak harness until ctx is cancelled, returning the process exit code
-// (0 PASS, 1 FAIL or stopped by the memory safety limit, 2 usage or setup error, 130 interrupted).
-func Main(ctx context.Context, args []string, stdout, stderr io.Writer) int {
-	return Run(ctx, args, stdout, stderr, loadtest.Run)
-}
-
 // Runner executes the soak loop against target and returns its report. [Main] uses [loadtest.Run]; a test can
 // pass a deterministic sampler to [Run] instead of the one that waits for the clock.
 type Runner func(
@@ -45,6 +39,12 @@ type Runner func(
 // FlagsPerCall included, is the one of the wrapped target.
 type soakTarget struct {
 	loadtest.Target
+}
+
+// Main parses args and runs the soak harness until ctx is cancelled, returning the process exit code
+// (0 PASS, 1 FAIL or stopped by the memory safety limit, 2 usage or setup error, 130 interrupted).
+func Main(ctx context.Context, args []string, stdout, stderr io.Writer) int {
+	return Run(ctx, args, stdout, stderr, loadtest.Run)
 }
 
 // Run is [Main] with the soak loop that execute stands for.
@@ -159,7 +159,7 @@ func newTarget(ctx context.Context, opts *Command, workers int) (soakTarget, err
 
 // startCPUProfile starts a CPU profile written to path and returns the function that stops it.
 func startCPUProfile(path string) (func(), error) {
-	file, err := os.Create(path)
+	file, err := os.Create(path) //nolint:gosec // operator-configured path
 	if err != nil {
 		return nil, fmt.Errorf("create CPU profile file: %w", err)
 	}

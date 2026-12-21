@@ -21,12 +21,6 @@ const (
 	DefaultStaleGrace = 30 * time.Second
 )
 
-// ErrInvalidConfig is the error of a [Config] that [New] refuses.
-var ErrInvalidConfig = errors.New("deltaset: invalid config")
-
-// Mode is how a set learns of hard deletes.
-type Mode int
-
 const (
 	// CountMode is for a store that gives an exact count of live items with the delta.
 	CountMode Mode = iota + 1
@@ -34,17 +28,11 @@ const (
 	TombstoneMode
 )
 
-// String is the name of the mode.
-func (m Mode) String() string {
-	switch m {
-	case CountMode:
-		return "count"
-	case TombstoneMode:
-		return "tombstone"
-	default:
-		return "invalid"
-	}
-}
+// ErrInvalidConfig is the error of a [Config] that [New] refuses.
+var ErrInvalidConfig = errors.New("deltaset: invalid config")
+
+// Mode is how a set learns of hard deletes.
+type Mode int
 
 // Config is what an adapter chooses for a set. A zero duration means the default (so no overlap cannot be asked for:
 // use one millisecond); a negative one is refused.
@@ -62,6 +50,18 @@ type Config struct {
 	ReconcileEvery time.Duration
 	// StaleGrace is how long full reads older than the held state are refused (see [Set.Full]).
 	StaleGrace time.Duration
+}
+
+// String is the name of the mode.
+func (m Mode) String() string {
+	switch m {
+	case CountMode:
+		return "count"
+	case TombstoneMode:
+		return "tombstone"
+	default:
+		return "invalid"
+	}
 }
 
 // Validate refuses a mode that is not one of the two and a negative duration.

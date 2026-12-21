@@ -84,10 +84,40 @@ segments:
 
 var errConnect = errors.New("connect refused")
 
+var errWrite = errors.New("write failed")
+
 type outcome struct {
 	err    error
 	stdout string
 	stderr string
+}
+
+// runCase is one row of TestRun.
+type runCase struct {
+	wantErr     error
+	extra       map[string]string
+	failOp      string
+	stdin       string
+	name        string
+	lockedBy    string
+	loseOp      string
+	wantMembers []string
+	preload     []string
+	wantOut     []string
+	args        []string
+	wantCode    int
+	failAll     bool
+	noStore     bool
+	wantVersion bool
+}
+
+type failingWriter struct{}
+
+// startedReader tells when the first read of its source begins.
+type startedReader struct {
+	src     io.Reader
+	started chan struct{}
+	once    sync.Once
 }
 
 func (o *outcome) all() string { return o.stdout + o.stderr + errText(o.err) }
@@ -176,25 +206,6 @@ func files() map[string]string {
 
 func common(name string) []string {
 	return []string{flagConfig, bootstrapFile, flagSegments, segmentsFile, flagSegment, name}
-}
-
-// runCase is one row of TestRun.
-type runCase struct {
-	wantErr     error
-	extra       map[string]string
-	failOp      string
-	stdin       string
-	name        string
-	lockedBy    string
-	loseOp      string
-	wantMembers []string
-	preload     []string
-	wantOut     []string
-	args        []string
-	wantCode    int
-	failAll     bool
-	noStore     bool
-	wantVersion bool
 }
 
 func runCases1() []runCase {
@@ -650,10 +661,6 @@ func TestRun_inputThatNeverEnds(t *testing.T) {
 	assert.Empty(t, store.Keys(), "nothing is left in the store")
 }
 
-type failingWriter struct{}
-
-var errWrite = errors.New("write failed")
-
 func (failingWriter) Write([]byte) (int, error) { return 0, errWrite }
 
 func TestRun_resultWriteError(t *testing.T) {
@@ -664,13 +671,6 @@ func TestRun_resultWriteError(t *testing.T) {
 		&helper.Streams{Stdout: failingWriter{}, Stderr: io.Discard},
 		append([]string{cmdImport, flagFrom, "-"}, common(segVIP)...))
 	require.ErrorIs(t, err, errWrite)
-}
-
-// startedReader tells when the first read of its source begins.
-type startedReader struct {
-	src     io.Reader
-	started chan struct{}
-	once    sync.Once
 }
 
 func (r *startedReader) Read(buf []byte) (int, error) {

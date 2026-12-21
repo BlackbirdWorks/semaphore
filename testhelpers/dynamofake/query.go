@@ -14,11 +14,6 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
-// invalid is the ValidationException of the service with a message.
-func invalid(format string, args ...any) error {
-	return apiError{Failure{Status: http.StatusBadRequest, Code: codeValidation, Message: fmt.Sprintf(format, args...)}}
-}
-
 const (
 	opEquals     = "="
 	opBeginsWith = "begins_with"
@@ -35,17 +30,54 @@ var (
 	beginsRE    = regexp.MustCompile(`^begins_with\s*\(\s*(#?\w+)\s*,\s*(:\w+)\s*\)$`)
 )
 
-// notSupported is the refusal of what the fake does not model.
-func notSupported(what string) error {
-	return invalid("The fake does not support %s", what)
-}
-
 // exprScope resolves the names and values of an expression and tracks the ones used.
 type exprScope struct {
 	names      map[string]string
 	values     map[string]jsontext.Value
 	usedNames  map[string]bool
 	usedValues map[string]bool
+}
+
+// keyCondition is a parsed key condition: a hash key equality and optionally one condition on the range key.
+type keyCondition struct {
+	hashName string
+	rngName  string
+	rngOp    string
+	hash     scalar
+	rng      scalar
+}
+
+// view is the keys of one read target (the table or an index), and what it holds.
+type view struct {
+	hashKey   string
+	rangeKey  string
+	hashKind  byte
+	rangeKind byte
+	keysOnly  bool
+	index     bool
+}
+
+// entry is a row seen through a view.
+type entry struct {
+	row  *row
+	hash scalar
+	rng  scalar
+}
+
+// queryPlan is what a Query is run with.
+type queryPlan struct {
+	cond keyCondition
+	size int
+}
+
+// invalid is the ValidationException of the service with a message.
+func invalid(format string, args ...any) error {
+	return apiError{Failure{Status: http.StatusBadRequest, Code: codeValidation, Message: fmt.Sprintf(format, args...)}}
+}
+
+// notSupported is the refusal of what the fake does not model.
+func notSupported(what string) error {
+	return invalid("The fake does not support %s", what)
 }
 
 func (e *exprScope) name(token string) (string, error) {
@@ -108,15 +140,6 @@ func mapKeys[V any](m map[string]V) []string {
 	slices.Sort(keys)
 
 	return keys
-}
-
-// keyCondition is a parsed key condition: a hash key equality and optionally one condition on the range key.
-type keyCondition struct {
-	hashName string
-	rngName  string
-	rngOp    string
-	hash     scalar
-	rng      scalar
 }
 
 // resolve reads a name token and a value token.
@@ -182,16 +205,6 @@ func (c *keyCondition) matches(val scalar) bool {
 	}
 }
 
-// view is the keys of one read target (the table or an index), and what it holds.
-type view struct {
-	hashKey   string
-	rangeKey  string
-	hashKind  byte
-	rangeKind byte
-	keysOnly  bool
-	index     bool
-}
-
 func (t *keyedTable) view(name string) (view, error) {
 	if name == "" {
 		return view{hashKey: t.schema.HashKey, rangeKey: t.schema.RangeKey, hashKind: kindOf(t.schema.HashType),
@@ -206,13 +219,6 @@ func (t *keyedTable) view(name string) (view, error) {
 	}
 
 	return view{}, invalid("The table does not have the specified index: %s", name)
-}
-
-// entry is a row seen through a view.
-type entry struct {
-	row  *row
-	hash scalar
-	rng  scalar
 }
 
 func (e *entry) compare(other *entry) int {
@@ -365,12 +371,6 @@ func (s *Server) query(req *input) (any, error) {
 	}
 
 	return table.run(tgt, req, &queryPlan{cond: cond, size: s.pageItems})
-}
-
-// queryPlan is what a Query is run with.
-type queryPlan struct {
-	cond keyCondition
-	size int
 }
 
 func (t *keyedTable) run(tgt view, req *input, plan *queryPlan) (any, error) {

@@ -1,6 +1,8 @@
 package model
 
-import "time"
+import (
+	"time"
+)
 
 // SegmentVersionInfo is where the version of one snapshot segment comes from: the version key of its definition, or the
 // metadata that the segment writer (the SDK) records when the definition declares none. A segment that nothing versions

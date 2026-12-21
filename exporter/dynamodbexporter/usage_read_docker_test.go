@@ -29,9 +29,9 @@ import (
 // liveFlag is the flag of the items that a read must still return.
 const liveFlag = "live"
 
-// readNow is the one instant of the read tests: the clock of the exporter and of the reader. The contract writes
-// around the 15th of June 2099.
-func readNow() time.Time { return time.Date(2099, 6, 16, 12, 0, 0, 0, time.UTC) }
+// An item that has expired but is not deleted yet (the time to live of the service is lazy) is invisible to every read.
+// goneFlag is the flag of the item that expired but was not deleted.
+const goneFlag = "gone"
 
 // exporterSeeder writes through the real exporter: every Add is one flush.
 type exporterSeeder struct {
@@ -39,6 +39,10 @@ type exporterSeeder struct {
 	// exporter makes a relay that has just started: the writes of earlier Adds are the writes of other relays.
 	exporter func() *dynamodbexporter.Exporter
 }
+
+// readNow is the one instant of the read tests: the clock of the exporter and of the reader. The contract writes
+// around the 15th of June 2099.
+func readNow() time.Time { return time.Date(2099, 6, 16, 12, 0, 0, 0, time.UTC) }
 
 func (s exporterSeeder) Add(flag usage.Flag, when time.Time, count int64) {
 	s.tb.Helper()
@@ -205,10 +209,6 @@ func TestStore_ScanPagesEmulator(t *testing.T) {
 		assert.Equal(t, want, got, "page size %d", size)
 	}
 }
-
-// An item that has expired but is not deleted yet (the time to live of the service is lazy) is invisible to every read.
-// goneFlag is the flag of the item that expired but was not deleted.
-const goneFlag = "gone"
 
 func TestStore_LazyExpiryEmulator(t *testing.T) {
 	t.Parallel()

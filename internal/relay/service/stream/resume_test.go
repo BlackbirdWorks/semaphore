@@ -33,9 +33,24 @@ const (
 	etagLongBound = 200
 )
 
+const (
+	lastEventIDKey = "Last-Event-Id"
+	etagA          = "aaa1"
+	etagB          = "bbb2"
+)
+
+// errSecretLookup is a failed lookup whose text names a key: it must never reach the log.
+var errSecretLookup = errors.New("no flag set for secret-key")
+
 // wireEvent is what an EventSource reports: a dispatched event, or a comment (which carries no id).
 type wireEvent struct {
 	id, event, data, comment string
+}
+
+// syncBuffer is a log sink that the stream goroutines and the test share.
+type syncBuffer struct {
+	buf bytes.Buffer
+	mu  sync.Mutex
 }
 
 // splitLines splits at CRLF, LF or a lone CR, the three line endings of the SSE specification.
@@ -384,15 +399,6 @@ func TestSSEService_ResumeStateErrorLogIsPaced(t *testing.T) {
 	assert.NotContains(t, logs.String(), "secret-key")
 }
 
-// errSecretLookup is a failed lookup whose text names a key: it must never reach the log.
-var errSecretLookup = errors.New("no flag set for secret-key")
-
-// syncBuffer is a log sink that the stream goroutines and the test share.
-type syncBuffer struct {
-	buf bytes.Buffer
-	mu  sync.Mutex
-}
-
 func (b *syncBuffer) Write(p []byte) (int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -549,12 +555,6 @@ func TestSSEService_ResumeConfigurationThatGoesBack(t *testing.T) {
 		})
 	}
 }
-
-const (
-	lastEventIDKey = "Last-Event-Id"
-	etagA          = "aaa1"
-	etagB          = "bbb2"
-)
 
 // serveOnce serves one request on a service of its own and returns the response when the handler ends: the request
 // is over as soon as the client is subscribed, the comparison and the catch-up do not depend on it.

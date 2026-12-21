@@ -16,6 +16,9 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
 
+// setCasesTotal is the rows of the three tables.
+const setCasesTotal = 31
+
 type setCase struct {
 	prepare       func(mem *segmentstest.Memory, cancel context.CancelFunc)
 	wantErr       error
@@ -369,9 +372,6 @@ func setCases3() []setCase {
 		},
 	}
 }
-
-// setCasesTotal is the rows of the three tables.
-const setCasesTotal = 31
 
 func TestWriter_Set(t *testing.T) {
 	t.Parallel()

@@ -24,6 +24,10 @@ const (
 	// ReasonWaitingForSegmentStores: a generation is applied, and a segment store that it needs has no outcome of its
 	// first dial yet (connected or failed). The wait ends at the latest at the dial bound of the connection.
 	ReasonWaitingForSegmentStores = "waiting-for-segment-stores"
+	// ReasonWaitingForSnapshotSegments: server.inProcessEvaluation is on, and a snapshot segment that a flag of a served
+	// flag set needs inlined has not completed its first pull, or the flag sets are not built with its members yet. The
+	// wait ends at the latest at the start timeout, and not for a segment whose store failed its first dial.
+	ReasonWaitingForSnapshotSegments = "waiting-for-snapshot-segments"
 	// ReasonWaitingForConnections: a connection that says startup: wait has not finished its start-up check.
 	ReasonWaitingForConnections = "waiting-for-connections"
 	// ReasonShuttingDown: the relay stops.
@@ -41,21 +45,6 @@ const (
 	ReadyDegraded = "degraded"
 )
 
-// Reasons are the closed reasons of a 503.
-func Reasons() []string {
-	return []string{
-		ReasonStarting,
-		ReasonWaitingForFlagSets,
-		ReasonFlagSourceUnread,
-		ReasonWaitingForSegmentStores,
-		ReasonWaitingForConnections,
-		ReasonShuttingDown,
-	}
-}
-
-// ReadyStates are the closed states of a 200 of /readyz.
-func ReadyStates() []string { return []string{ReadyEmpty, ReadyServing, ReadyDegraded} }
-
 // StatusSource is what the readiness needs of a core: *relaycore.Core implements it.
 type StatusSource interface {
 	Status() relaycore.Status
@@ -66,9 +55,6 @@ type StatusSource interface {
 
 // NoWork is the default of the method WorkStats of [StatusSource]: a source that counts no work embeds it.
 type NoWork struct{}
-
-// WorkStats returns zero work.
-func (NoWork) WorkStats() relaycore.WorkStats { return relaycore.WorkStats{} }
 
 // Readiness is the readiness state machine of a core. It follows the uptime rules: the relay is not ready until
 // the bootstrap snapshot is applied, the first pull is complete (every source reported once, loaded or failed, or the
@@ -89,6 +75,25 @@ type Readiness struct {
 
 // ReadinessOption changes how [NewReadiness] builds the readiness.
 type ReadinessOption func(*Readiness)
+
+// Reasons are the closed reasons of a 503.
+func Reasons() []string {
+	return []string{
+		ReasonStarting,
+		ReasonWaitingForFlagSets,
+		ReasonFlagSourceUnread,
+		ReasonWaitingForSegmentStores,
+		ReasonWaitingForSnapshotSegments,
+		ReasonWaitingForConnections,
+		ReasonShuttingDown,
+	}
+}
+
+// ReadyStates are the closed states of a 200 of /readyz.
+func ReadyStates() []string { return []string{ReadyEmpty, ReadyServing, ReadyDegraded} }
+
+// WorkStats returns zero work.
+func (NoWork) WorkStats() relaycore.WorkStats { return relaycore.WorkStats{} }
 
 // WaitForSegmentStores sets whether /readyz waits for the first dial outcome of the segment stores in use (the default
 // is true: segments.waitForStores). False makes the relay ready as soon as a generation is applied.
@@ -176,6 +181,10 @@ func (r *Readiness) firstPullWait(status *relaycore.Status) string {
 	// built late) goes on dialling in the background under its connect timeout, and its problem is in /info
 	if !r.noStoreWait && !status.FlagSources.Data.StartTimedOut && awaitingFirstDial(status.Segments.Stores) {
 		return ReasonWaitingForSegmentStores
+	}
+
+	if status.Segments.AwaitedSnapshots > 0 {
+		return ReasonWaitingForSnapshotSegments
 	}
 
 	if status.StartWaiting {

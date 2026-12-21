@@ -12,6 +12,8 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
+const nilName = "nil"
+
 // stockResult has the fields of an evaluation result and none of its methods: the stock encoder writes it, the
 // reference that the token path of [model.OFREPEvaluateSuccessResponse] must give the same bytes as.
 //
@@ -45,8 +47,6 @@ type pinStruct struct {
 	List  []int     `json:"list"`
 	Count int       `json:"count"`
 }
-
-const nilName = "nil"
 
 func pinEncoded(t *testing.T, value any) flagstate.EncodedValue {
 	t.Helper()

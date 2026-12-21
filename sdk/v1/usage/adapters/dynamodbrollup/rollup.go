@@ -5,7 +5,7 @@
 // once) may fold the same bucket.
 //
 // Use: `roller, err := dynamodbrollup.New(client, dynamodbrollup.WithTable("semaphore_usage"))`, then
-// `roller.RollUp(ctx, &dynamodbrollup.RollUpOptions{From: from, FlagSets: sets})` on a schedule. The client needs
+// `roller.RollUp(ctx, &store.RollUpOptions{From: from, FlagSets: sets})` on a schedule. The client needs
 // dynamodb:Query, dynamodb:BatchGetItem, dynamodb:BatchWriteItem and dynamodb:UpdateItem on the table; the roller
 // never closes it and adds no spans (the caller's client carries the instrumentation).
 package dynamodbrollup
@@ -31,8 +31,6 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store"
 )
 
-type item = dynamoitems.Item
-
 // The codes of the answers of the service that are about the items of one bucket.
 const (
 	codeValidation     = "ValidationException"
@@ -44,6 +42,9 @@ const retainFloor = 24 * time.Hour
 
 // putChunk is the most puts of one BatchWriteItem (the limit of DynamoDB).
 const putChunk = 25
+
+// DefaultTable is the table of [New] for an empty name: the one that the exporter writes by default.
+const DefaultTable = dynamoschema.DefaultTable
 
 var (
 	// ErrNoFlagSets is returned by [Roller.RollUp] when the options name no flag set: this version does not discover
@@ -58,6 +59,10 @@ var (
 	// a-z, 0-9, _, - and dot.
 	ErrInvalidTable = errors.New("usage: the table name is not 3 to 255 characters of A-Z, a-z, 0-9, _, - and dot")
 )
+
+var _ Client = (*dynamodb.Client)(nil)
+
+type item = dynamoitems.Item
 
 // Client is what the roll-up needs of the DynamoDB client: Query and BatchGetItem for the reads, BatchWriteItem (the
 // shard aggregates) and UpdateItem (the marker, which a lower pass must not overwrite). [*dynamodb.Client] is one.
@@ -76,11 +81,6 @@ type Client interface {
 	) (*dynamodb.BatchWriteItemOutput, error)
 }
 
-var _ Client = (*dynamodb.Client)(nil)
-
-// DefaultTable is the table of [New] for an empty name: the one that the exporter writes by default.
-const DefaultTable = dynamoschema.DefaultTable
-
 type config struct {
 	now            func() time.Time
 	table          string
@@ -89,6 +89,56 @@ type config struct {
 
 // Option changes how [New] builds the roller.
 type Option func(*config)
+
+// Roller folds the closed buckets of the table of the exporter into aggregates, so that the reader adapter
+// (package dynamodbstore) reads a flag of
+// a closed bucket from one small item. It is safe for concurrent use when the client is, and several rollers (in
+// several regions, at once) may fold the same bucket: a fold is a pure function of the packed items it finds, writes
+// absolute values, and never changes or deletes a packed item.
+type Roller struct {
+	client Client
+	items  dynamoitems.Reader
+}
+
+// counters is the calls of one RollUp, safe for the parallel shards.
+type counters struct {
+	report store.RollUpReport
+	mu     sync.Mutex
+}
+
+// markerReads collects what the parallel reads of marker chunks find.
+type markerReads struct {
+	failure     error
+	byPartition map[string][]int
+	out         []store.Marker
+	mu          sync.Mutex
+	now         int64
+}
+
+// folding names one bucket of one pass.
+type folding struct {
+	start time.Time
+	set   string
+	res   store.Granularity
+	now   int64
+	force bool
+}
+
+// legacyShard is the shared items of earlier versions of one shard: the total of each flag and the latest expiry.
+type legacyShard struct {
+	counts map[string]int64
+	expire int64
+}
+
+// shardPlan is what one shard of one pass found: the totals the shard aggregate must hold, the expiry it must have,
+// and whether it has to be written (what is stored differs, is not a whole answer, or is missing).
+type shardPlan struct {
+	totals map[string]int64
+	shard  string
+	expire int64
+	write  bool
+	stored bool
+}
 
 // WithTable sets the table of the exporter (the default is [DefaultTable]); a name that DynamoDB does not accept is
 // [ErrInvalidTable] from [New].
@@ -110,47 +160,6 @@ func WithNow(now func() time.Time) Option {
 // context ends. Zero or less sets no bound.
 func WithRequestTimeout(timeout time.Duration) Option {
 	return func(c *config) { c.requestTimeout = max(timeout, 0) }
-}
-
-// RollUpOptions say what one call of [Roller.RollUp] folds.
-type RollUpOptions struct {
-	// From and Until are the window of the buckets that are folded: a bucket is in it when it starts at or after From
-	// and before Until (Until zero means now). From is required: it is what keeps the call from looking at every
-	// bucket there ever was.
-	From, Until time.Time
-	// FlagSets are the flag sets to fold (required: nothing here lists the flag sets of a table).
-	FlagSets []string
-	// Kinds are the bucket kinds, [store.Hour] and [store.Day]; empty means both.
-	Kinds []store.Granularity
-	// Force folds each bucket of the window as the pass that is due says, whatever its marker says (even one that is
-	// confirmed): the remedy for a replication outage longer than an hour (the confirm delay).
-	Force bool
-}
-
-// RollUpReport is what one call of [Roller.RollUp] did.
-type RollUpReport struct {
-	// BucketsFolded is the number of buckets that got a marker (or a new one); BucketsFinal how many of them got the
-	// final one; BucketsDone those that were final already and cost one read; BucketsWaiting those in the window that
-	// are too young for a first pass.
-	BucketsFolded, BucketsFinal, BucketsDone, BucketsWaiting int
-	// ShardsFolded is the number of shards whose aggregates were written, ShardsSkipped those that needed nothing
-	// (the same packed items as the last fold saw, or no counts at all).
-	ShardsFolded, ShardsSkipped int
-	// ItemsWritten is the number of items written (shard aggregates and markers).
-	ItemsWritten int
-	// Reads is the number of reads: one for each marker read, each Query of a partition (whatever its pages) and each
-	// BatchGetItem of the marker, Writes the number of BatchWriteItem calls that were sent (a failed one included).
-	Reads, Writes int
-}
-
-// Roller folds the closed buckets of the table of the exporter into aggregates, so that the reader adapter
-// (package dynamodbstore) reads a flag of
-// a closed bucket from one small item. It is safe for concurrent use when the client is, and several rollers (in
-// several regions, at once) may fold the same bucket: a fold is a pure function of the packed items it finds, writes
-// absolute values, and never changes or deletes a packed item.
-type Roller struct {
-	client Client
-	items  dynamoitems.Reader
 }
 
 // New returns the roller on the caller's client for the table of the exporter ([WithTable], the default is
@@ -184,13 +193,7 @@ func New(client Client, opts ...Option) (*Roller, error) {
 	return &Roller{client: client, items: dynamoitems.Reader{Client: client, Now: cfg.now, Table: cfg.table}}, nil
 }
 
-// counters is the calls of one RollUp, safe for the parallel shards.
-type counters struct {
-	report RollUpReport
-	mu     sync.Mutex
-}
-
-func (c *counters) add(change func(*RollUpReport)) {
+func (c *counters) add(change func(*store.RollUpReport)) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
@@ -208,14 +211,14 @@ func (c *counters) add(change func(*RollUpReport)) {
 // [store.ErrInvalidGranularity] (a kind that is not hour or day), or a failure of the service with the report of what
 // was done before it (the class is [store.ErrUnavailable], [store.ErrReplied] or [store.ErrUnexpectedReply], and the
 // end of the context passes through).
-func (r *Roller) RollUp(ctx context.Context, opts *RollUpOptions) (RollUpReport, error) {
+func (r *Roller) RollUp(ctx context.Context, opts *store.RollUpOptions) (store.RollUpReport, error) {
 	if len(opts.FlagSets) == 0 {
-		return RollUpReport{}, wrap("roll-up", ErrNoFlagSets)
+		return store.RollUpReport{}, wrap("roll-up", ErrNoFlagSets)
 	}
 
-	invalid := opts.check()
+	invalid := checkOptions(opts)
 	if invalid != nil {
-		return RollUpReport{}, wrap("roll-up", invalid)
+		return store.RollUpReport{}, wrap("roll-up", invalid)
 	}
 
 	now := r.items.Instant()
@@ -226,7 +229,7 @@ func (r *Roller) RollUp(ctx context.Context, opts *RollUpOptions) (RollUpReport,
 	}
 
 	if opts.From.IsZero() || !opts.From.Before(until) {
-		return RollUpReport{}, wrap("roll-up", store.ErrInvalidPeriod)
+		return store.RollUpReport{}, wrap("roll-up", store.ErrInvalidPeriod)
 	}
 
 	kinds := opts.Kinds
@@ -256,16 +259,16 @@ func (r *Roller) RollUp(ctx context.Context, opts *RollUpOptions) (RollUpReport,
 	return run.report, nil
 }
 
-// check refuses the options that name a flag set that cannot be stored or a kind that is neither hour nor day, before
-// anything is folded.
-func (o *RollUpOptions) check() error {
-	for i, name := range o.FlagSets {
+// checkOptions refuses the options that name a flag set that cannot be stored or a kind that is neither hour nor day,
+// before anything is folded.
+func checkOptions(opts *store.RollUpOptions) error {
+	for i, name := range opts.FlagSets {
 		if !dynamoschema.HoldableSet(name) {
-			return fmt.Errorf("%w: flag set %d of %d", ErrInvalidFlagSet, i+1, len(o.FlagSets))
+			return fmt.Errorf("%w: flag set %d of %d", ErrInvalidFlagSet, i+1, len(opts.FlagSets))
 		}
 	}
 
-	for _, res := range o.Kinds {
+	for _, res := range opts.Kinds {
 		if res != store.Hour && res != store.Day {
 			return store.ErrInvalidGranularity
 		}
@@ -283,36 +286,12 @@ func itemFailure(err error) bool {
 	return replied && (code == codeValidation || code == codeItemCollection)
 }
 
-// Marker is what the passes of the roll-up left on a bucket: Found says that some pass folded it, Pass is the number
-// of the last pass that did (1 first, 2 second, 3 final, 4 confirm), Final that the final pass ran
-// and Confirmed that the confirm pass did (nothing folds the bucket after it). It is the bookkeeping of the relays that
-// run the roll-up, and no read of counts uses it: a reader trusts one shard aggregate at a time. At is when the marker
-// was written.
-type Marker struct {
-	At        time.Time
-	Pass      int64
-	Found     bool
-	Final     bool
-	Confirmed bool
-	// Unread is true when the read of this marker failed (the answer says nothing about the bucket): the other
-	// markers of the same call are right. It is set only together with the error of [Roller.Markers] and
-	// [Roller.PeekMarkers].
-	Unread bool
-}
-
-// BucketRef names one bucket: its flag set, its kind and its start.
-type BucketRef struct {
-	Start   time.Time
-	FlagSet string
-	Kind    store.Granularity
-}
-
 // Markers reads the markers of the buckets, strongly consistently, in batches of up to 100 keys (BatchGetItem); the
 // answer is in the order of the buckets. A call has no bound as a whole (see [WithRequestTimeout] for each request).
 //
 // Errors: [store.ErrInvalidGranularity] or [store.ErrInvalidPeriod] for a bucket that cannot exist, or a failure of the
 // service (the markers that were read are returned too, and Unread is set on those that were not).
-func (r *Roller) Markers(ctx context.Context, refs []BucketRef) ([]Marker, error) {
+func (r *Roller) Markers(ctx context.Context, refs []store.BucketRef) ([]store.Marker, error) {
 	return r.readMarkers(ctx, refs, true)
 }
 
@@ -321,12 +300,12 @@ func (r *Roller) Markers(ctx context.Context, refs []BucketRef) ([]Marker, error
 // delays the answer by a round, or costs one claim that finds the bucket folded (the fold reads the marker strongly).
 //
 // Errors: those of [Roller.Markers].
-func (r *Roller) PeekMarkers(ctx context.Context, refs []BucketRef) ([]Marker, error) {
+func (r *Roller) PeekMarkers(ctx context.Context, refs []store.BucketRef) ([]store.Marker, error) {
 	return r.readMarkers(ctx, refs, false)
 }
 
-func (r *Roller) readMarkers(ctx context.Context, refs []BucketRef, consistent bool) ([]Marker, error) {
-	out := make([]Marker, len(refs))
+func (r *Roller) readMarkers(ctx context.Context, refs []store.BucketRef, consistent bool) ([]store.Marker, error) {
+	out := make([]store.Marker, len(refs))
 	keys := make([]item, 0, len(refs))
 	byPartition := make(map[string][]int, len(refs))
 
@@ -377,15 +356,6 @@ func (r *Roller) readMarkers(ctx context.Context, refs []BucketRef, consistent b
 	return out, nil
 }
 
-// markerReads collects what the parallel reads of marker chunks find.
-type markerReads struct {
-	failure     error
-	byPartition map[string][]int
-	out         []Marker
-	mu          sync.Mutex
-	now         int64
-}
-
 func (m *markerReads) take(held item) {
 	partition, _ := dynamoitems.Text(held, dynamoschema.AttrPK)
 
@@ -416,7 +386,7 @@ func (m *markerReads) chunk(ctx context.Context, from dynamoitems.Reader, keys [
 		m.failure = cmp.Or(m.failure, err)
 
 		for _, pos := range m.byPartition[partition] {
-			m.out[pos] = Marker{Unread: true}
+			m.out[pos] = store.Marker{Unread: true}
 		}
 
 		m.mu.Unlock()
@@ -424,11 +394,11 @@ func (m *markerReads) chunk(ctx context.Context, from dynamoitems.Reader, keys [
 }
 
 // markerOf reads the marker attributes of an item.
-func markerOf(held item) Marker {
+func markerOf(held item) store.Marker {
 	at, _ := dynamoitems.Number(held, dynamoschema.AttrAt)
 	pass, _ := dynamoitems.Number(held, dynamoschema.AttrPass)
 
-	return Marker{
+	return store.Marker{
 		Found: true, Pass: pass, At: time.Unix(at, 0).UTC(),
 		Final:     boolean(held, dynamoschema.AttrFinal),
 		Confirmed: boolean(held, dynamoschema.AttrConfirmed),
@@ -449,7 +419,7 @@ func (r *Roller) kind(
 	run *counters,
 	set string,
 	res store.Granularity,
-	opts *RollUpOptions,
+	opts *store.RollUpOptions,
 	until time.Time,
 	now int64,
 ) (error, error) {
@@ -479,15 +449,6 @@ func (r *Roller) kind(
 	return skipped, nil
 }
 
-// folding names one bucket of one pass.
-type folding struct {
-	start time.Time
-	set   string
-	res   store.Granularity
-	now   int64
-	force bool
-}
-
 func (f folding) end() time.Time { return f.start.Add(f.res.Step()) }
 
 // retainUntil is the least expiry (Unix seconds) of an aggregate and of a marker: it does not depend on the packed
@@ -507,20 +468,20 @@ func (f folding) aggregate() string { return dynamoitems.AggregateOf(f.res, f.se
 func (r *Roller) bucket(ctx context.Context, run *counters, fold folding) error {
 	pass := dynamoschema.PassDue(fold.end(), time.Unix(fold.now, 0))
 	if pass == 0 {
-		run.add(func(rep *RollUpReport) { rep.BucketsWaiting++ })
+		run.add(func(rep *store.RollUpReport) { rep.BucketsWaiting++ })
 
 		return nil
 	}
 
-	run.add(func(rep *RollUpReport) { rep.Reads++ })
+	run.add(func(rep *store.RollUpReport) { rep.Reads++ })
 
-	last, err := r.Markers(ctx, []BucketRef{{FlagSet: fold.set, Kind: fold.res, Start: fold.start}})
+	last, err := r.Markers(ctx, []store.BucketRef{{FlagSet: fold.set, Kind: fold.res, Start: fold.start}})
 	if err != nil {
 		return err
 	}
 
 	if !fold.force && last[0].Found && last[0].Pass >= int64(pass) {
-		run.add(func(rep *RollUpReport) { rep.BucketsDone++ })
+		run.add(func(rep *store.RollUpReport) { rep.BucketsDone++ })
 
 		return nil
 	}
@@ -571,7 +532,7 @@ func (r *Roller) readStored(
 	partition := fold.aggregate()
 
 	aggs.Track(0, partition)
-	run.add(func(rep *RollUpReport) { rep.Reads++ })
+	run.add(func(rep *store.RollUpReport) { rep.Reads++ })
 
 	each := aggs.Collect(fold.now)
 	err := r.items.QueryAll(ctx, r.items.PartitionQuery(partition, fold.now), func(held item) bool {
@@ -583,18 +544,12 @@ func (r *Roller) readStored(
 	return aggs.ByPos[0], wrapped(err)
 }
 
-// legacyShard is the shared items of earlier versions of one shard: the total of each flag and the latest expiry.
-type legacyShard struct {
-	counts map[string]int64
-	expire int64
-}
-
 // readLegacy reads the shared partition of earlier versions once and sorts it into the shards.
 func (r *Roller) readLegacy(ctx context.Context, run *counters, fold folding) (map[string]*legacyShard, error) {
 	out := map[string]*legacyShard{}
 	partition := dynamoitems.LegacyOf(fold.res, fold.set, fold.start)
 
-	run.add(func(rep *RollUpReport) { rep.Reads++ })
+	run.add(func(rep *store.RollUpReport) { rep.Reads++ })
 
 	err := r.items.QueryAll(ctx, r.items.PartitionQuery(partition, fold.now), func(held item) bool {
 		got, ok := dynamoitems.ReadBucket(held, partition, fold.now)
@@ -621,16 +576,6 @@ func (r *Roller) readLegacy(ctx context.Context, run *counters, fold folding) (m
 	return out, wrapped(err)
 }
 
-// shardPlan is what one shard of one pass found: the totals the shard aggregate must hold, the expiry it must have,
-// and whether it has to be written (what is stored differs, is not a whole answer, or is missing).
-type shardPlan struct {
-	totals map[string]int64
-	shard  string
-	expire int64
-	write  bool
-	stored bool
-}
-
 // shard computes one shard: the packed items are read and summed (with the shared items of earlier versions) and
 // merged with what is stored: a flag takes the greater of the two (a sum never legitimately goes down: packed items
 // expire, and a replica may lag), and a flag that is stored and no longer computable stays. Nothing is deleted.
@@ -641,7 +586,7 @@ func (r *Roller) shard(
 	sums := map[string]int64{}
 	expire := fold.retainUntil()
 
-	run.add(func(rep *RollUpReport) { rep.Reads++ })
+	run.add(func(rep *store.RollUpReport) { rep.Reads++ })
 
 	err := r.items.QueryAll(ctx, r.items.PartitionQuery(partition, fold.now), func(item item) bool {
 		for flag, count := range dynamoitems.ReadPacked(item, partition, fold.now) {
@@ -707,7 +652,7 @@ func (r *Roller) writePlans(
 		newest = max(newest, plan.expire)
 
 		if !plan.write || (!hasData && !plan.stored) {
-			run.add(func(rep *RollUpReport) { rep.ShardsSkipped++ })
+			run.add(func(rep *store.RollUpReport) { rep.ShardsSkipped++ })
 
 			continue
 		}
@@ -722,7 +667,7 @@ func (r *Roller) writePlans(
 	}
 
 	// a shard counts as folded when every one of its parts was accepted: the call that fails counts none
-	run.add(func(rep *RollUpReport) { rep.ShardsFolded += folded })
+	run.add(func(rep *store.RollUpReport) { rep.ShardsFolded += folded })
 
 	return newest, nil
 }
@@ -794,7 +739,7 @@ func (r *Roller) writeMarker(ctx context.Context, run *counters, fold folding, p
 	_, refused := errors.AsType[*types.ConditionalCheckFailedException](err)
 	if refused {
 		// a marker of a higher pass is there already (another fold got further): this call did not give the bucket one
-		run.add(func(rep *RollUpReport) { rep.BucketsDone++ })
+		run.add(func(rep *store.RollUpReport) { rep.BucketsDone++ })
 
 		return nil
 	}
@@ -803,7 +748,7 @@ func (r *Roller) writeMarker(ctx context.Context, run *counters, fold folding, p
 		return wrapped(dynamoitems.Reduced(err))
 	}
 
-	run.add(func(rep *RollUpReport) {
+	run.add(func(rep *store.RollUpReport) {
 		rep.BucketsFolded++
 		rep.ItemsWritten++
 
@@ -846,7 +791,7 @@ func (r *Roller) putChunk(ctx context.Context, run *counters, items []item) erro
 			RequestItems: map[string][]types.WriteRequest{r.items.Table: pending},
 		})
 
-		run.add(func(rep *RollUpReport) { rep.Writes++ })
+		run.add(func(rep *store.RollUpReport) { rep.Writes++ })
 
 		if err != nil {
 			return wrapped(dynamoitems.Reduced(err))
@@ -859,7 +804,7 @@ func (r *Roller) putChunk(ctx context.Context, run *counters, items []item) erro
 		left := out.UnprocessedItems[r.items.Table]
 		written := len(pending) - len(left)
 
-		run.add(func(rep *RollUpReport) { rep.ItemsWritten += written })
+		run.add(func(rep *store.RollUpReport) { rep.ItemsWritten += written })
 
 		pending = left
 		if len(pending) == 0 {

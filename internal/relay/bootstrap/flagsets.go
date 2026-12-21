@@ -47,11 +47,6 @@ type FlagEntry struct {
 	Prefix string `json:"prefix,omitempty" validate:"-" yaml:"prefix,omitempty"`
 }
 
-// HasFlagSources tells that the file names a place to read flags from: flagSets.sources or flags.sources.
-func (c *Config) HasFlagSources() bool {
-	return (c.FlagSets != nil && len(c.FlagSets.Sources) > 0) || (c.Flags != nil && len(c.Flags.Sources) > 0)
-}
-
 // FlagSetSource is one place that holds flag set files.
 type FlagSetSource struct {
 	// Connection names a connection of type s3, file, googleStorage, azureBlobStorage, kubernetesConfigMap, http, github,
@@ -74,4 +69,9 @@ type EventAccelerator struct {
 	MinInterval *Duration `json:"minInterval,omitempty" validate:"-" yaml:"minInterval,omitempty"`
 	// Connection names an sqs connection that sets queueUrl: the queue of this replica.
 	Connection string `json:"connection" validate:"-" yaml:"connection"`
+}
+
+// HasFlagSources tells that the file names a place to read flags from: flagSets.sources or flags.sources.
+func (c *Config) HasFlagSources() bool {
+	return (c.FlagSets != nil && len(c.FlagSets.Sources) > 0) || (c.Flags != nil && len(c.Flags.Sources) > 0)
 }

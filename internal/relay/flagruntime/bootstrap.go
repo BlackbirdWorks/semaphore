@@ -41,6 +41,22 @@ const (
 	SettingServerConfigSync   = "server.configSync"
 )
 
+// Reloadability says what a reload of the bootstrap file does with one setting.
+type Reloadability struct {
+	// Path is the bootstrap key path that the rule covers, with every key below it.
+	Path string
+	// Setting is the name in Status.PendingRestart; empty for a setting that applies live.
+	Setting string
+	// Live is true when a reload applies the setting in place.
+	Live bool
+}
+
+// rule is a row of the reload table: what it covers and how to tell that a reload changed it.
+type rule struct {
+	changed func(base, cfg *bootstrap.Config) bool
+	meta    Reloadability
+}
+
 // ResolveAdminKeys reads the admin keys of a bootstrap configuration. The error names an index, never a value.
 func ResolveAdminKeys(cfg *bootstrap.Config, opts bootstrap.LoadOptions) (map[string]struct{}, error) {
 	keys := make(map[string]struct{}, len(cfg.Auth.AdminKeys))
@@ -57,22 +73,6 @@ func ResolveAdminKeys(cfg *bootstrap.Config, opts bootstrap.LoadOptions) (map[st
 	}
 
 	return keys, nil
-}
-
-// Reloadability says what a reload of the bootstrap file does with one setting.
-type Reloadability struct {
-	// Path is the bootstrap key path that the rule covers, with every key below it.
-	Path string
-	// Setting is the name in Status.PendingRestart; empty for a setting that applies live.
-	Setting string
-	// Live is true when a reload applies the setting in place.
-	Live bool
-}
-
-// rule is a row of the reload table: what it covers and how to tell that a reload changed it.
-type rule struct {
-	changed func(base, cfg *bootstrap.Config) bool
-	meta    Reloadability
 }
 
 func differs[T any](get func(*bootstrap.Config) T) func(base, cfg *bootstrap.Config) bool {

@@ -176,10 +176,10 @@ func testCompatAgreesWithRemote(t *testing.T, env extrasEnv) {
 			compatAnswer{Value: codeDefault, Reason: openfeature.DisabledReason}),
 	)
 
-	// A flag that names a segment: the remote path answers a member, an in-process provider answers the code default
-	// with the reason DISABLED, whoever asks. These three rows pin the refusal of TODAY: they go red, on purpose, when
-	// #784 item 3 (inline the members of a static segment into the flag) and item 4 (the segment that cannot be
-	// resolved) are built; the builder of those items changes the wanted answers of the rows then.
+	// A flag that names a static segment: the relay writes the members into the rules it serves, so an in-process
+	// provider answers the same value as the remote path does (a member: the rule; a non-member: the default rule, which a
+	// provider reports as DEFAULT where the relay says TARGETING_MATCH). A flag that names a segment that no source
+	// defines is still refused: the application gets the code default with the reason DISABLED, whoever asks.
 	refused := compatAnswer{Value: codeDefault, Reason: refusedReason}
 
 	remoteOn := compatAnswer{Value: "on", Reason: openfeature.TargetingMatchReason}
@@ -188,11 +188,11 @@ func testCompatAgreesWithRemote(t *testing.T, env extrasEnv) {
 	tests = append(tests,
 		compatRow{
 			name: "static member", kind: kindString, flag: "compat_segment_static", key: memberKey,
-			wantRemote: remoteOn, wantProc: refused,
+			wantRemote: remoteOn, wantProc: remoteOn,
 		},
 		compatRow{
 			name: "static non-member", kind: kindString, flag: "compat_segment_static", key: "bob",
-			wantRemote: remoteOff, wantProc: refused,
+			wantRemote: remoteOff, wantProc: compatAnswer{Value: "off", Reason: openfeature.DefaultReason},
 		},
 		compatRow{
 			name: "unresolved", kind: kindString, flag: "compat_segment_unresolved", key: memberKey,

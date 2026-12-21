@@ -22,6 +22,14 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/segmentruntime"
 )
 
+var segmentFamily = regexp.MustCompile("`(semaphore_segment_[a-z_]+)`")
+
+type fixedStatus struct {
+	corehttp.NoWork
+
+	status *relaycore.Status
+}
+
 // series reads one series of a family of the metrics of the relay by one label; false when there is none.
 func series(t *testing.T, rig *v2, family, label, value string) (float64, bool) {
 	t.Helper()
@@ -167,15 +175,7 @@ func TestE2E_SnapshotSegmentsAreObservable(t *testing.T) {
 	}
 }
 
-type fixedStatus struct {
-	corehttp.NoWork
-
-	status *relaycore.Status
-}
-
 func (f fixedStatus) Status() relaycore.Status { return *f.status }
-
-var segmentFamily = regexp.MustCompile("`(semaphore_segment_[a-z_]+)`")
 
 // declaredFamilies describes the collectors: the names of the families, and the labels each family declares, to
 // compare with the cell of its own row.

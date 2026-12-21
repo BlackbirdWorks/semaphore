@@ -11,6 +11,11 @@ const pairWidth = 2
 
 var errUnsupportedKeyword = errors.New("schema keyword the validator does not implement")
 
+type schemaSpot struct {
+	node *yaml.Node
+	path string
+}
+
 // implementedKeywords are the schema keywords that [Spec.ValidateResponse] evaluates.
 func implementedKeywords() map[string]bool {
 	return map[string]bool{
@@ -53,11 +58,6 @@ func checkKeywords(raw []byte) error {
 	}
 
 	return nil
-}
-
-type schemaSpot struct {
-	node *yaml.Node
-	path string
 }
 
 // child returns the value of a key of a mapping node.

@@ -29,6 +29,9 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments/store"
 )
 
+// lookupBatch is how many ids one lookup command carries.
+const lookupBatch = 1000
+
 var (
 	// ErrNilClient is returned by [New] for a nil client.
 	ErrNilClient = errors.New("segments: nil redis client")
@@ -36,15 +39,19 @@ var (
 	ErrRetries = errors.New("segments: the redis client retries commands: set MaxRetries to -1")
 )
 
-// lookupBatch is how many ids one lookup command carries.
-const lookupBatch = 1000
+var _ store.Store = (*Store)(nil)
 
 // Store is a [store.Store] over a go-redis client.
 type Store struct {
 	core *storecore.Store
 }
 
-var _ store.Store = (*Store)(nil)
+// backend is the admin store of the client and the two plain commands of the core.
+type backend struct {
+	*redisadmin.Store
+
+	client redis.UniversalClient
+}
 
 // New returns a store over the client. A client that resends commands is refused with [ErrRetries].
 func New(client redis.UniversalClient) (*Store, error) {
@@ -69,13 +76,6 @@ func retries(client redis.UniversalClient) bool {
 	}
 
 	return false
-}
-
-// backend is the admin store of the client and the two plain commands of the core.
-type backend struct {
-	*redisadmin.Store
-
-	client redis.UniversalClient
 }
 
 // Lookup implements [storecore.Backend]: SMISMEMBER for a set, EXISTS for each member key, in one pipeline.

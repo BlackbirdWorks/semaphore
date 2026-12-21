@@ -14,6 +14,13 @@ import (
 // maxDepth bounds the nesting of lists and maps (DynamoDB itself allows 32 levels).
 const maxDepth = 64
 
+// writer writes JSON and remembers that a value was refused: after the first refusal it writes nothing.
+type writer struct {
+	enc    *jsontext.Encoder
+	failed bool
+	ok     bool
+}
+
 // encode is the JSON of an attribute value, and false for a value that JSON cannot hold.
 //
 //   - S is a string, N is a number with the literal DynamoDB sent (never parsed as a float), BOOL and NULL are
@@ -28,13 +35,6 @@ func encode(value types.AttributeValue, depth int) (jsontext.Value, bool) {
 	out.value(value, depth)
 
 	return jsontext.Value(bytes.TrimRight(buf.Bytes(), "\n")), out.ok
-}
-
-// writer writes JSON and remembers that a value was refused: after the first refusal it writes nothing.
-type writer struct {
-	enc    *jsontext.Encoder
-	failed bool
-	ok     bool
 }
 
 func (w *writer) token(tok jsontext.Token) {

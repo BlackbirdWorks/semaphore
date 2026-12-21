@@ -28,11 +28,30 @@ const (
 	percentageMultiplier = 1000
 )
 
+const typeNumber = "number"
+
+// NamePattern is the rule for the name of a flag set, a connection, an exporter, a notifier, a listener and an
+// object.
+const NamePattern = "^[a-z][a-z0-9-]{0,62}$"
+
 // ValidateOption changes how a Validate function checks.
 type ValidateOption func(*validateConfig)
 
 type validateConfig struct {
 	maxObjects int
+}
+
+// objectNames are the names of the objects of a Document that flag sets can reference, by kind.
+type objectNames struct {
+	flags    map[string]struct{}
+	segments map[string]struct{}
+}
+
+// flagCheck validates one flag; variations are the ones rules are checked against.
+type flagCheck struct {
+	probs      *problems
+	variations map[string]any
+	owner      entry
 }
 
 // WithMaxObjects sets the largest number of objects a Document may list (default DefaultMaxObjects). A value
@@ -214,12 +233,6 @@ func ValidateFlagSets(sets []*FlagSetFile, doc *Document) error {
 	return probs.err()
 }
 
-// objectNames are the names of the objects of a Document that flag sets can reference, by kind.
-type objectNames struct {
-	flags    map[string]struct{}
-	segments map[string]struct{}
-}
-
 func objectNamesOf(doc *Document) objectNames {
 	names := objectNames{flags: map[string]struct{}{}, segments: map[string]struct{}{}}
 
@@ -369,13 +382,6 @@ func ValidateFlags(flags Flags) error {
 	return probs.err()
 }
 
-// flagCheck validates one flag; variations are the ones rules are checked against.
-type flagCheck struct {
-	probs      *problems
-	variations map[string]any
-	owner      entry
-}
-
 func (c *flagCheck) flag(name string, flag *Flag) {
 	c.variations = flag.Variations
 
@@ -481,8 +487,6 @@ func ValidateVariationValues(flags Flags) error {
 
 	return probs.err()
 }
-
-const typeNumber = "number"
 
 // isJSONNumber reports whether text is exactly a JSON number (no sign other than "-", no leading zeros, not a
 // string, list or literal).
@@ -682,10 +686,6 @@ func (c *flagCheck) rolloutStep(path string, step *ProgressiveRolloutStep, parti
 		c.probs.addf(c.owner, CodeInvalidValue, path+".percentage", "must be a finite number, not negative")
 	}
 }
-
-// NamePattern is the rule for the name of a flag set, a connection, an exporter, a notifier, a listener and an
-// object.
-const NamePattern = "^[a-z][a-z0-9-]{0,62}$"
 
 // ValidName reports whether text matches [NamePattern].
 func ValidName(text string) bool {

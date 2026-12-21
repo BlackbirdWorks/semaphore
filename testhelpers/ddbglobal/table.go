@@ -21,10 +21,6 @@ type stored struct {
 	seq   uint64
 }
 
-func (s stored) after(other stored) bool {
-	return s.at.After(other.at) || (s.at.Equal(other.at) && s.seq > other.seq)
-}
-
 // change is a write on its way to the other replicas. A deleted item has nil attrs.
 type change struct {
 	due    time.Time
@@ -46,6 +42,10 @@ type Table struct {
 	mu       sync.Mutex
 	// PageBytes is the most bytes that one query evaluates for one page (DynamoDB: 1 MB).
 	pageBytes int
+}
+
+func (s stored) after(other stored) bool {
+	return s.at.After(other.at) || (s.at.Equal(other.at) && s.seq > other.seq)
 }
 
 // New makes a global table with a replica in each region, at the instant start, with a lag of zero and 1 MB pages.

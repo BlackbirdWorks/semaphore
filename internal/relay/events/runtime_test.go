@@ -25,6 +25,24 @@ const (
 	canaryAzure  = "CANARY-AZURE-1d8d"
 )
 
+// stopGateManager is a manager whose Stop signals that it was called and then waits for a gate.
+type stopGateManager struct {
+	exporter.NoDrops
+
+	gate    chan struct{}
+	entered chan struct{}
+}
+
+// managerSequence builds a manager per exporter instance: the first one has a Stop that waits for the gate, the others
+// are fake managers kept in the order they were built.
+type managerSequence struct {
+	gate    chan struct{}
+	entered chan struct{}
+	fakes   []*fakeManager
+	built   int
+	mu      sync.Mutex
+}
+
 // TestRuntime_ReloadFromBootstrapDocument builds a runtime from a bootstrap document and reloads it: the kept
 // exporter stays, the changed one is rebuilt, a document with a broken entry changes nothing.
 func TestRuntime_ReloadFromBootstrapDocument(t *testing.T) {
@@ -235,17 +253,11 @@ func TestExporterStatus(t *testing.T) {
 	}
 }
 
-// stopGateManager is a manager whose Stop signals that it was called and then waits for a gate.
-type stopGateManager struct {
-	exporter.NoDrops
+func (*stopGateManager) AddEvent(events.Event) {}
 
-	gate    chan struct{}
-	entered chan struct{}
-}
-
-func (*stopGateManager) AddEvent(events.Event)      {}
 func (*stopGateManager) QueueEvents([]events.Event) {}
-func (*stopGateManager) Start()                     {}
+
+func (*stopGateManager) Start() {}
 
 func (s *stopGateManager) Stop(context.Context) error {
 	if s.entered != nil {
@@ -257,16 +269,6 @@ func (s *stopGateManager) Stop(context.Context) error {
 	}
 
 	return nil
-}
-
-// managerSequence builds a manager per exporter instance: the first one has a Stop that waits for the gate, the others
-// are fake managers kept in the order they were built.
-type managerSequence struct {
-	gate    chan struct{}
-	entered chan struct{}
-	fakes   []*fakeManager
-	built   int
-	mu      sync.Mutex
 }
 
 func (m *managerSequence) factory() events.NewManagerFunc {

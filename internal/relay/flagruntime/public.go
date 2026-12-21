@@ -16,6 +16,9 @@ import (
 // file gives.
 const PublicName = "@public"
 
+// publicHashFactor mixes the hashes of the sources in order.
+const publicHashFactor = 1099511628211
+
 // ErrDuplicatePublicFlag is matched by the rejection of a generation in which two public flag sets define the same flag
 // key: they form one namespace.
 var ErrDuplicatePublicFlag = errors.New("runtime: a flag key is defined in two public flag sets")
@@ -218,9 +221,6 @@ func noteSegments(
 		uses[key] = use
 	}
 }
-
-// publicHashFactor mixes the hashes of the sources in order.
-const publicHashFactor = 1099511628211
 
 // publicStatus describes the public flag set for the status tree.
 func publicStatus(view *publicView) *PublicStatus {

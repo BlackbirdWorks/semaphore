@@ -25,13 +25,6 @@ import (
 // constructionBound limits the construction of the client when the flush has no deadline of its own.
 const constructionBound = 30 * time.Second
 
-// ErrClosed is returned by a flush that comes after Close: the exporter builds no client again.
-var ErrClosed = errors.New("the BigQuery exporter is closed")
-
-var (
-	errBigqueryExporterReceivedMixed = errors.New("bigquery exporter received mixed event types")
-)
-
 const (
 	defaultTableName      = "feature_flag_evaluations"
 	defaultUsageTableName = "flag_usage"
@@ -67,7 +60,20 @@ const (
 	colWindowEnd         = "window_end"
 )
 
+// decimal is the base of the lengths in the bytes that an insert id hashes.
+const decimal = 10
+
+// ErrClosed is returned by a flush that comes after Close: the exporter builds no client again.
+var ErrClosed = errors.New("the BigQuery exporter is closed")
+
+var (
+	errBigqueryExporterReceivedMixed = errors.New("bigquery exporter received mixed event types")
+)
+
 var _ exporter.Exporter = &Exporter{}
+
+// compile-time check of the interface implemented by the type.
+var _ bigquery.ValueSaver = rowSaver{}
 
 type bigQueryClient interface {
 	Put(ctx context.Context, dataset, table string, src any) error
@@ -78,14 +84,6 @@ type bigQueryClient interface {
 type rowSaver struct {
 	values   map[string]bigquery.Value
 	insertID string
-}
-
-func (r rowSaver) Save() (map[string]bigquery.Value, string, error) {
-	// Returning a deterministic insertID keeps BigQuery's best-effort
-	// de-duplication enabled: if Put retries a request that BigQuery already
-	// accepted, rows sharing the same insertID are dropped rather than
-	// duplicated. An empty insertID would disable de-duplication.
-	return r.values, r.insertID, nil
 }
 
 // Exporter streams events to Google BigQuery.
@@ -102,6 +100,39 @@ type Exporter struct {
 	initMu            sync.Mutex
 	AutoMigrate       bool
 	closed            bool
+}
+
+// rowBatch is the rows of the events of one type, with the schema and the type.
+type rowBatch struct {
+	schema    bigquery.Schema
+	eventType string
+	rows      []rowSaver
+}
+
+// evaluationKey is what the id of a row is made of besides the exporter: the flag, the user and the date.
+type evaluationKey struct {
+	flag string
+	user string
+	date int64
+}
+
+// rowPlace says where a row comes from: the exporter, and how many events of the same flag, user and second come
+// before it in the same batch (0 for the first).
+type rowPlace struct {
+	instance   string
+	occurrence int
+}
+
+type realBigQueryClient struct {
+	client *bigquery.Client
+}
+
+func (r rowSaver) Save() (map[string]bigquery.Value, string, error) {
+	// Returning a deterministic insertID keeps BigQuery's best-effort
+	// de-duplication enabled: if Put retries a request that BigQuery already
+	// accepted, rows sharing the same insertID are dropped rather than
+	// duplicated. An empty insertID would disable de-duplication.
+	return r.values, r.insertID, nil
 }
 
 // Export streams events to the configured BigQuery table.
@@ -271,13 +302,6 @@ func (e *Exporter) forgetTable(table string) {
 	e.initMu.Unlock()
 }
 
-// rowBatch is the rows of the events of one type, with the schema and the type.
-type rowBatch struct {
-	schema    bigquery.Schema
-	eventType string
-	rows      []rowSaver
-}
-
 func (e *Exporter) buildRows(events []exporter.ExportableEvent) (rowBatch, error) {
 	rows := make([]rowSaver, 0, len(events))
 	eventType := ""
@@ -379,20 +403,6 @@ func (e *Exporter) exportRows(
 	return nil
 }
 
-// evaluationKey is what the id of a row is made of besides the exporter: the flag, the user and the date.
-type evaluationKey struct {
-	flag string
-	user string
-	date int64
-}
-
-// rowPlace says where a row comes from: the exporter, and how many events of the same flag, user and second come
-// before it in the same batch (0 for the first).
-type rowPlace struct {
-	instance   string
-	occurrence int
-}
-
 // insertID builds the best-effort de-duplication ID of a row: BigQuery drops the rows that have an id it has seen
 // lately, so a retry of a request that it already took does not make duplicates. An evaluation has no identity of its
 // own (its date is in seconds, so the same flag and user can be evaluated twice in one second): the id is made of the
@@ -410,9 +420,6 @@ func insertID(event exporter.ExportableEvent, place rowPlace) string {
 		event.GetKey(), event.GetUserKey(), strconv.FormatInt(event.GetCreationDate(), 10),
 	)
 }
-
-// decimal is the base of the lengths in the bytes that an insert id hashes.
-const decimal = 10
 
 // hashFields is the hex SHA-256 sum of the fields, each written as its length, a colon and its text. The bytes go
 // through a scratch buffer on the stack (it grows only for fields that do not fit), so the cost of an id is the
@@ -585,10 +592,6 @@ func newBigQueryClient(
 	return &realBigQueryClient{client: client}, nil
 }
 
-type realBigQueryClient struct {
-	client *bigquery.Client
-}
-
 func (c *realBigQueryClient) Inserter(dataset, table string) *bigquery.Inserter {
 	return c.client.Dataset(dataset).Table(table).Inserter()
 }
@@ -636,6 +639,3 @@ func isAlreadyExists(err error) bool {
 
 	return false
 }
-
-// compile-time check of the interface implemented by the type.
-var _ bigquery.ValueSaver = rowSaver{}

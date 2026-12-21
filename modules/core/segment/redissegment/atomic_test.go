@@ -35,6 +35,15 @@ const (
 	lateStranger = "zed"
 )
 
+const (
+	modeScript     = "script"
+	existsGhostKey = "exists semaphore:segment:{ghost}"
+)
+
+var errClientPanic = errors.New("client panic")
+
+var errNoPrimaries = errors.New("no primaries in this test")
+
 // respServer is a loopback store that speaks enough RESP for the provider: SMISMEMBER and EXISTS over its sets,
 // MULTI and EXEC, and the refusal of HELLO. between runs when a data command has been served, or queued in a
 // transaction (before EXEC runs it): a test creates a set there, between the two commands of a lookup.
@@ -46,6 +55,9 @@ type respServer struct {
 	wg      sync.WaitGroup
 	mu      sync.Mutex
 }
+
+// noPrimaries is the finder of a cluster whose primaries are never asked: these rows read no snapshot.
+type noPrimaries struct{}
 
 func newRespServer(t *testing.T) *respServer {
 	t.Helper()
@@ -347,13 +359,6 @@ func TestAtomicExistenceOnTheWire(t *testing.T) {
 		})
 	}
 }
-
-const (
-	modeScript     = "script"
-	existsGhostKey = "exists semaphore:segment:{ghost}"
-)
-
-var errClientPanic = errors.New("client panic")
 
 func atomicData() *fakeStore {
 	return &fakeStore{
@@ -1284,11 +1289,6 @@ func TestDocumentedDefaults(t *testing.T) {
 		})
 	}
 }
-
-var errNoPrimaries = errors.New("no primaries in this test")
-
-// noPrimaries is the finder of a cluster whose primaries are never asked: these rows read no snapshot.
-type noPrimaries struct{}
 
 func (noPrimaries) MasterForKey(context.Context, string) (*redis.Client, error) {
 	return nil, errNoPrimaries

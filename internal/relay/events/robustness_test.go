@@ -25,6 +25,13 @@ type panicExporter struct {
 	calls  atomic.Int64
 }
 
+// passingExporter lets a second pass on the clock in every export.
+type passingExporter struct {
+	*nopExporter
+
+	ctl *clocktest.Control
+}
+
 func (*panicExporter) IsBulk() bool { return true }
 
 func (p *panicExporter) Export(context.Context, []exporter.ExportableEvent) error {
@@ -237,13 +244,6 @@ func TestFlushDurationIsMeasuredWithTheClock(t *testing.T) {
 
 		runFlushDuration(t, ctl)
 	})
-}
-
-// passingExporter lets a second pass on the clock in every export.
-type passingExporter struct {
-	*nopExporter
-
-	ctl *clocktest.Control
 }
 
 func (p *passingExporter) Export(ctx context.Context, batch []exporter.ExportableEvent) error {

@@ -17,6 +17,9 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/usage/adapters/dynamodbstore"
 )
 
+// rollUpByDefault is whether a dynamodb usage exporter rolls up closed buckets when the entry does not say (rollUp).
+const rollUpByDefault = true
+
 // dynamoExporter builds the exporter of the usage records of a dynamodb connection. The client is the one of the
 // connection factory (the same for every user of the connection, with the tracing of the SDK: one client span for each
 // call, under the root span of the flush, with no table name, key or item in it): building it makes no call, so a
@@ -101,9 +104,6 @@ func (b Builder) dynamoExporter(
 		),
 	}, nil
 }
-
-// rollUpByDefault is whether a dynamodb usage exporter rolls up closed buckets when the entry does not say (rollUp).
-const rollUpByDefault = true
 
 func rollUpOn(exp *bootstrap.Exporter) bool {
 	if exp.RollUp == nil {

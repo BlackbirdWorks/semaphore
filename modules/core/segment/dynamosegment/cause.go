@@ -9,10 +9,6 @@ import (
 	"github.com/aws/smithy-go"
 )
 
-// Cause is the reason of a failed call to the DAX client, from a fixed vocabulary. It is the only part of the error
-// that reaches the log: the text of an error can carry an endpoint, a host name or request data.
-type Cause string
-
 // The causes. A value that no error maps to is [CauseOther].
 const (
 	// CauseNotReady: the client of the cluster was still being built when the call ended.
@@ -48,6 +44,10 @@ const (
 	// CauseOther: nothing above applies.
 	CauseOther Cause = "other"
 )
+
+// Cause is the reason of a failed call to the DAX client, from a fixed vocabulary. It is the only part of the error
+// that reaches the log: the text of an error can carry an endpoint, a host name or request data.
+type Cause string
 
 // notReady is what the error of a client that is still being built says of itself.
 type notReady interface {

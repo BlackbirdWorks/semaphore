@@ -1,6 +1,8 @@
 package model
 
-import "time"
+import (
+	"time"
+)
 
 // EventAcceleratorInfo is the state of the event accelerator. It holds no queue address and no error text.
 type EventAcceleratorInfo struct {

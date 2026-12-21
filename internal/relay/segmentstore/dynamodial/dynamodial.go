@@ -21,6 +21,8 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/dynamosegment"
 )
 
+var _ segmentstore.Kind = Kind[*dynamodb.Client]{}
+
 // Provider gives the DynamoDB client of a named connection. The connection factory (internal/connection) implements
 // it.
 // DAX gives the client of the DAX cluster of the connection (asked only for a connection that sets daxEndpoint). Its
@@ -35,7 +37,20 @@ type Kind[C dynamosegment.Client] struct {
 	clients Provider[C]
 }
 
-var _ segmentstore.Kind = Kind[*dynamodb.Client]{}
+// handle is the client of a connection, shared by every generation.
+type handle struct {
+	// accel is the client of the DAX cluster, nil when the connection has no daxEndpoint.
+	accel dynamosegment.Client
+	// stats are the counters and the state of the DAX client, shared by the providers of every generation.
+	stats       *dynamosegment.Accelerator
+	client      *dynamodb.Client
+	table       string
+	itemTTL     time.Duration
+	timeout     time.Duration
+	lookup      time.Duration
+	accelerated bool
+	consistent  bool
+}
 
 // New returns the Kind of the dynamodb connections, with the clients of the factory: the line that registers it in
 // the relay.
@@ -105,21 +120,6 @@ func (k Kind[C]) Plan(conn *bootstrap.Connection, env *segmentstore.Env) segment
 	}
 
 	return plan
-}
-
-// handle is the client of a connection, shared by every generation.
-type handle struct {
-	// accel is the client of the DAX cluster, nil when the connection has no daxEndpoint.
-	accel dynamosegment.Client
-	// stats are the counters and the state of the DAX client, shared by the providers of every generation.
-	stats       *dynamosegment.Accelerator
-	client      *dynamodb.Client
-	table       string
-	itemTTL     time.Duration
-	timeout     time.Duration
-	lookup      time.Duration
-	accelerated bool
-	consistent  bool
 }
 
 // layoutOf is the layout of a definition: the one it names, else keys for a lookup segment (one item for each member,

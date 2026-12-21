@@ -22,11 +22,34 @@ var (
 	errCloseC = errors.New("close c failed")
 )
 
+var (
+	_ objectstore.ObjectStore = (*loggedStore)(nil)
+	_ objectstore.ObjectStore = (*idleOnlyStore)(nil)
+	_ objectstore.ObjectStore = bareStore{}
+)
+
 // lifecycleLog records the lifecycle calls of several stores in the order they happen.
 type lifecycleLog struct {
 	calls []string
 	mu    sync.Mutex
 }
+
+// loggedStore is a store that logs its lifecycle and fails Close with closeErr.
+type loggedStore struct {
+	log      *lifecycleLog
+	closeErr error
+	name     string
+}
+
+// idleOnlyStore has nothing to release but the idle connections: it embeds the default for Close.
+type idleOnlyStore struct {
+	objectstore.NoLifecycle
+
+	log *lifecycleLog
+}
+
+// bareStore embeds the whole default.
+type bareStore struct{ objectstore.NoLifecycle }
 
 func (l *lifecycleLog) add(call string) {
 	l.mu.Lock()
@@ -42,13 +65,6 @@ func (l *lifecycleLog) take() []string {
 	return l.calls
 }
 
-// loggedStore is a store that logs its lifecycle and fails Close with closeErr.
-type loggedStore struct {
-	log      *lifecycleLog
-	closeErr error
-	name     string
-}
-
 func (*loggedStore) Get(context.Context, objectstore.GetRequest) (objectstore.Object, error) {
 	return objectstore.Object{}, objectstore.ErrNotFound
 }
@@ -61,31 +77,15 @@ func (s *loggedStore) Close(context.Context) error {
 
 func (s *loggedStore) CloseIdleConnections() { s.log.add("idle " + s.name) }
 
-// idleOnlyStore has nothing to release but the idle connections: it embeds the default for Close.
-type idleOnlyStore struct {
-	objectstore.NoLifecycle
-
-	log *lifecycleLog
-}
-
 func (*idleOnlyStore) Get(context.Context, objectstore.GetRequest) (objectstore.Object, error) {
 	return objectstore.Object{}, objectstore.ErrNotFound
 }
 
 func (s *idleOnlyStore) CloseIdleConnections() { s.log.add("idle only") }
 
-// bareStore embeds the whole default.
-type bareStore struct{ objectstore.NoLifecycle }
-
 func (bareStore) Get(context.Context, objectstore.GetRequest) (objectstore.Object, error) {
 	return objectstore.Object{}, objectstore.ErrNotFound
 }
-
-var (
-	_ objectstore.ObjectStore = (*loggedStore)(nil)
-	_ objectstore.ObjectStore = (*idleOnlyStore)(nil)
-	_ objectstore.ObjectStore = bareStore{}
-)
 
 func TestReleaseStores(t *testing.T) {
 	t.Parallel()

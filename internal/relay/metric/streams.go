@@ -12,6 +12,10 @@ import (
 // labelTransport is the label of the kind of stream (sse, websocket).
 const labelTransport = "transport"
 
+var _ prometheus.Collector = (*Streams)(nil)
+
+var _ prometheus.Collector = (*WebsocketBroadcast)(nil)
+
 // Streams exposes the open change streams of the replica and the refused ones, read at scrape time: the stream
 // handlers write atomics of the limiter and nothing else. The labels are two closed sets, the transport (sse,
 // websocket) and the reason of a refusal (cap, draining, key_cap, anonymous_cap); there is no label of the key, the
@@ -28,7 +32,20 @@ type Streams struct {
 	transports   []stream.Transport
 }
 
-var _ prometheus.Collector = (*Streams)(nil)
+// WebsocketBroadcast exposes the counters of the broadcast to the websocket clients, read at scrape time: a client
+// that does not keep up is closed (it reconnects), and these series tell how often. The only label is the closed set
+// of the reasons of a close.
+type WebsocketBroadcast struct {
+	stats    func() stream.WebsocketStats
+	deferred *prometheus.Desc
+	writes   *prometheus.Desc
+	closed   *prometheus.Desc
+	pending  *prometheus.Desc
+	writers  *prometheus.Desc
+	flagsets *prometheus.Desc
+	slots    *prometheus.Desc
+	visited  *prometheus.Desc
+}
 
 // NewStreams registers the collector of the streams on reg. stats is called at every scrape and must not block
 // ([stream.Limiter.Stats] does not). The series are those of the transports given; none given means both.
@@ -142,23 +159,6 @@ func (s *Streams) Collect(metrics chan<- prometheus.Metric) {
 
 // sseOn reports whether the collector describes SSE streams.
 func (s *Streams) sseOn() bool { return slices.Contains(s.transports, stream.TransportSSE) }
-
-// WebsocketBroadcast exposes the counters of the broadcast to the websocket clients, read at scrape time: a client
-// that does not keep up is closed (it reconnects), and these series tell how often. The only label is the closed set
-// of the reasons of a close.
-type WebsocketBroadcast struct {
-	stats    func() stream.WebsocketStats
-	deferred *prometheus.Desc
-	writes   *prometheus.Desc
-	closed   *prometheus.Desc
-	pending  *prometheus.Desc
-	writers  *prometheus.Desc
-	flagsets *prometheus.Desc
-	slots    *prometheus.Desc
-	visited  *prometheus.Desc
-}
-
-var _ prometheus.Collector = (*WebsocketBroadcast)(nil)
 
 // NewWebsocketBroadcast registers the collector of the websocket broadcast on reg. stats is called at every scrape and
 // must not block ([stream.WebsocketService.Stats] does not).

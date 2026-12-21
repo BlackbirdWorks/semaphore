@@ -14,6 +14,19 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/objectstore/storekit/deltaset"
 )
 
+const (
+	deltaSecondRev = 2
+	deltaSkew      = 2
+	deltaBase      = int64(1_700_000_000_000)
+	deltaMinute    = int64(60_000)
+	deltaLater     = deltaBase + 10*60_000
+	deltaSeedSize  = 3
+	deltaLoopPass  = 40
+	deltaYear      = 365 * 24 * 60 * deltaMinute
+	// deltaFar is how far past the high water mark a change is put to leave the earlier items outside its overlap.
+	deltaFar = 10 * deltaMinute
+)
+
 // DeltaFixture is the seam through which [RunDeltaContract] drives an adapter that reads incrementally with a
 // [deltaset.Group]: one flag file in one store ([DeltaStore]), plus the adapter reading it ([DeltaAdapter]). All times
 // are the writer's update times in UTC milliseconds: the suite never reads a clock, and "time passes" only through
@@ -52,31 +65,8 @@ type DeltaStore interface {
 // the methods it can do. Each method returns whether the store did the thing.
 type NoStoreCapabilities struct{}
 
-// Tombstone marks the item deleted with an update time, for a store that has delete markers (tombstone mode
-// adapters).
-func (NoStoreCapabilities) Tombstone(string, int64) bool { return false }
-
-// SkewCount makes the count the store gives differ from the number of live items by n, for a store whose count can
-// differ from its items (a separate index or counter, as a Valkey sorted set has; a SQL or document store that counts
-// its own rows cannot).
-func (NoStoreCapabilities) SkewCount(int) bool { return false }
-
-// SetStoreNow sets the time of the store, in UTC milliseconds, for a store whose adapter reads the time of the store
-// with each pass (a database server clock) and gives it to the set.
-func (NoStoreCapabilities) SetStoreNow(int64) bool { return false }
-
-// PutUnreadable writes an item the adapter cannot read, for a store that can hold such an item.
-func (NoStoreCapabilities) PutUnreadable(string, int64) bool { return false }
-
 // NoAdapterCapabilities is embedded by a [DeltaAdapter] to say it has none of the optional capabilities.
 type NoAdapterCapabilities struct{}
-
-// PanicNextRead makes the next [DeltaAdapter.Get] panic while it reads, and reports whether it can.
-func (NoAdapterCapabilities) PanicNextRead() bool { return false }
-
-// SecondFile is a fixture over another file of the SAME adapter instance (its own data and read faults), and reports
-// whether the adapter serves more than one file.
-func (NoAdapterCapabilities) SecondFile() (DeltaFixture, bool) { return DeltaFixture{}, false }
 
 // DeltaAdapter is the adapter under test.
 type DeltaAdapter interface {
@@ -113,6 +103,42 @@ type deltaConfig struct {
 	synctest         bool
 }
 
+// deltaCase is one row's view of its fixture.
+type deltaCase struct {
+	t       *testing.T
+	store   DeltaStore
+	adapter DeltaAdapter
+	config  *deltaConfig
+}
+
+type deltaRow struct {
+	run  func(c deltaCase)
+	name string
+}
+
+// Tombstone marks the item deleted with an update time, for a store that has delete markers (tombstone mode
+// adapters).
+func (NoStoreCapabilities) Tombstone(string, int64) bool { return false }
+
+// SkewCount makes the count the store gives differ from the number of live items by n, for a store whose count can
+// differ from its items (a separate index or counter, as a Valkey sorted set has; a SQL or document store that counts
+// its own rows cannot).
+func (NoStoreCapabilities) SkewCount(int) bool { return false }
+
+// SetStoreNow sets the time of the store, in UTC milliseconds, for a store whose adapter reads the time of the store
+// with each pass (a database server clock) and gives it to the set.
+func (NoStoreCapabilities) SetStoreNow(int64) bool { return false }
+
+// PutUnreadable writes an item the adapter cannot read, for a store that can hold such an item.
+func (NoStoreCapabilities) PutUnreadable(string, int64) bool { return false }
+
+// PanicNextRead makes the next [DeltaAdapter.Get] panic while it reads, and reports whether it can.
+func (NoAdapterCapabilities) PanicNextRead() bool { return false }
+
+// SecondFile is a fixture over another file of the SAME adapter instance (its own data and read faults), and reports
+// whether the adapter serves more than one file.
+func (NoAdapterCapabilities) SecondFile() (DeltaFixture, bool) { return DeltaFixture{}, false }
+
 // WithoutStoreNow is the explicit opt-out of the rule that an adapter supplies the time of its store
 // ([deltaset.Read].StoreNow): for an adapter whose store has no clock at all. The reason is required and is what the
 // reader of the adapter's tests sees; an adapter that can read a store clock (PostgreSQL `clock_timestamp()`, MongoDB
@@ -135,32 +161,6 @@ func WithEarlyFullRead(reason string) DeltaOption {
 // transport with no real sockets.
 func WithSynctest() DeltaOption {
 	return func(c *deltaConfig) { c.synctest = true }
-}
-
-const (
-	deltaSecondRev = 2
-	deltaSkew      = 2
-	deltaBase      = int64(1_700_000_000_000)
-	deltaMinute    = int64(60_000)
-	deltaLater     = deltaBase + 10*60_000
-	deltaSeedSize  = 3
-	deltaLoopPass  = 40
-	deltaYear      = 365 * 24 * 60 * deltaMinute
-	// deltaFar is how far past the high water mark a change is put to leave the earlier items outside its overlap.
-	deltaFar = 10 * deltaMinute
-)
-
-// deltaCase is one row's view of its fixture.
-type deltaCase struct {
-	t       *testing.T
-	store   DeltaStore
-	adapter DeltaAdapter
-	config  *deltaConfig
-}
-
-type deltaRow struct {
-	run  func(c deltaCase)
-	name string
 }
 
 // RunDeltaContract runs the rows every incremental adapter must pass, in the mode the adapter reports. A row that a

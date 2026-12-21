@@ -14,15 +14,15 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/connectcheck"
 )
 
+// storeName is the connection of the rows.
+const storeName = "store"
+
 // gateWant is what a gated run ended with.
 type gateWant struct {
 	errs     []string
 	warnings int
 	attempts int32
 }
-
-// storeName is the connection of the rows.
-const storeName = "store"
 
 func TestGate(t *testing.T) {
 	t.Parallel()

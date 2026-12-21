@@ -56,6 +56,29 @@ type callingSource struct {
 	downstream string
 }
 
+// trustRig is a relay behind a real HTTP server, with an in-memory span recorder and a downstream server that records
+// what the relay sends it.
+type trustRig struct {
+	sink       *tracetest.SpanRecorder
+	downstream <-chan downstreamCall
+	mainURL    string
+	opsURL     string
+}
+
+// trustRigOptions shape a [trustRig]: whether the relay trusts its callers, the sampler of the tracer provider (nil
+// samples everything) and the logger of the server (nil discards the logs).
+type trustRigOptions struct {
+	sampler       sdktrace.Sampler
+	logger        *slog.Logger
+	trustedCaller bool
+}
+
+// syncBuffer is a log destination that the server goroutine and the test can use together.
+type syncBuffer struct {
+	buf bytes.Buffer
+	mu  sync.Mutex
+}
+
 func (s *callingSource) Refresh(ctx context.Context) (relaycore.RefreshResult, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, s.downstream, http.NoBody)
 	if err != nil {
@@ -75,23 +98,6 @@ func (s *callingSource) Refresh(ctx context.Context) (relaycore.RefreshResult, e
 	}
 
 	return result, nil
-}
-
-// trustRig is a relay behind a real HTTP server, with an in-memory span recorder and a downstream server that records
-// what the relay sends it.
-type trustRig struct {
-	sink       *tracetest.SpanRecorder
-	downstream <-chan downstreamCall
-	mainURL    string
-	opsURL     string
-}
-
-// trustRigOptions shape a [trustRig]: whether the relay trusts its callers, the sampler of the tracer provider (nil
-// samples everything) and the logger of the server (nil discards the logs).
-type trustRigOptions struct {
-	sampler       sdktrace.Sampler
-	logger        *slog.Logger
-	trustedCaller bool
 }
 
 func newTrustRig(t *testing.T, opts *trustRigOptions) *trustRig {
@@ -257,12 +263,6 @@ func TestTracing_TrustOfTheCaller(t *testing.T) {
 			assert.Empty(t, down.header.Get("Tracestate"), "no tracestate of the caller")
 		})
 	}
-}
-
-// syncBuffer is a log destination that the server goroutine and the test can use together.
-type syncBuffer struct {
-	buf bytes.Buffer
-	mu  sync.Mutex
 }
 
 func (b *syncBuffer) Write(p []byte) (int, error) {

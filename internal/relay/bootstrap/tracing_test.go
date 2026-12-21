@@ -9,6 +9,8 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/bootstrap"
 )
 
+const skipPathsText = "expected a path that starts with /, an entry ending in * is a prefix"
+
 // observability.tracing.trustedCaller is off unless the file turns it on, and it is a boolean.
 func TestTracing_TrustedCaller(t *testing.T) {
 	t.Parallel()
@@ -50,8 +52,6 @@ func TestTracing_TrustedCaller(t *testing.T) {
 		})
 	}
 }
-
-const skipPathsText = "expected a path that starts with /, an entry ending in * is a prefix"
 
 // observability.tracing.skipPaths is empty unless the file lists paths, and each entry starts with a slash.
 func TestTracing_SkipPaths(t *testing.T) {

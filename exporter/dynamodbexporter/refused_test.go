@@ -23,6 +23,12 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
+const (
+	blockNone blockMode = iota
+	blockFail
+	blockHold
+)
+
 // refuser is a client that answers the writes that hold a flag with an error while it is armed, and applies the others.
 // With lasts set it answers the last-use write of the flag too.
 type refuser struct {
@@ -31,6 +37,25 @@ type refuser struct {
 	flag   string
 	mu     sync.Mutex
 	lasts  bool
+}
+
+// blocker is a client that holds its calls (after the first one is made to fail) until release is called.
+type blocker struct {
+	client  dynamodbexporter.Client
+	entered chan struct{}
+	freed   chan struct{}
+	once    sync.Once
+	mu      sync.Mutex
+	mode    blockMode
+}
+
+type blockMode int
+
+// spanClient applies nothing: it fails or answers, and keeps the trace of the last call that succeeded.
+type spanClient struct {
+	trace trace.TraceID
+	mu    sync.Mutex
+	fail  bool
 }
 
 func (r *refuser) UpdateItem(
@@ -202,24 +227,6 @@ func TestExporter_Export_LateItemIsReused(t *testing.T) {
 	w.both(t, "f1", 7)
 }
 
-// blocker is a client that holds its calls (after the first one is made to fail) until release is called.
-type blocker struct {
-	client  dynamodbexporter.Client
-	entered chan struct{}
-	freed   chan struct{}
-	once    sync.Once
-	mu      sync.Mutex
-	mode    blockMode
-}
-
-type blockMode int
-
-const (
-	blockNone blockMode = iota
-	blockFail
-	blockHold
-)
-
 func (b *blocker) UpdateItem(
 	ctx context.Context, req *dynamodb.UpdateItemInput, opts ...func(*dynamodb.Options),
 ) (*dynamodb.UpdateItemOutput, error) {
@@ -329,13 +336,6 @@ func TestExporter_Close_RootSpan(t *testing.T) {
 	assert.Equal(t, tracing.ComponentExporter+" close", ended[0].Name())
 	assert.False(t, ended[0].Parent().IsValid(), "a root span")
 	assert.Equal(t, ended[0].SpanContext().TraceID(), spans.trace)
-}
-
-// spanClient applies nothing: it fails or answers, and keeps the trace of the last call that succeeded.
-type spanClient struct {
-	trace trace.TraceID
-	mu    sync.Mutex
-	fail  bool
 }
 
 func (s *spanClient) UpdateItem(

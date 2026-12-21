@@ -21,47 +21,6 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 )
 
-var (
-	errStoreDown    = errors.New("the store is down")
-	errNoConnection = errors.New("no such connection")
-)
-
-// memBinder binds every definition of the connection "audiences" to one in-memory source.
-type memBinder struct {
-	source  *segmenttest.MemorySource
-	missing []segment.MissingKey
-	mu      sync.Mutex
-	binds   atomic.Int32
-	failed  bool
-	// sized gives the binding the size check of a store that can count a set.
-	sized bool
-}
-
-func (b *memBinder) Bind(
-	connection string, defs []segmentruntime.BoundDefinition,
-) (*segmentruntime.Binding, error) {
-	b.binds.Add(1)
-
-	b.mu.Lock()
-
-	for i := range defs {
-		b.missing = append(b.missing, defs[i].Missing)
-	}
-
-	b.mu.Unlock()
-
-	if b.failed || connection != connAudiences {
-		return nil, errNoConnection
-	}
-
-	binding := &segmentruntime.Binding{Provider: b.source, Versioner: b.source, Source: b.source}
-	if b.sized {
-		binding.Sizer = b.source
-	}
-
-	return binding, nil
-}
-
 const (
 	viewFlagsYAML = `
 audience-flag:
@@ -108,6 +67,52 @@ plain-flag:
 `
 	lookupDoc = segHeader + "  - name: audience\n    connection: audiences\n    mode: lookup\n"
 )
+
+const (
+	tenantAttribute = "tenant"
+	audienceFlag    = "audience-flag"
+)
+
+var (
+	errStoreDown    = errors.New("the store is down")
+	errNoConnection = errors.New("no such connection")
+)
+
+// memBinder binds every definition of the connection "audiences" to one in-memory source.
+type memBinder struct {
+	source  *segmenttest.MemorySource
+	missing []segment.MissingKey
+	mu      sync.Mutex
+	binds   atomic.Int32
+	failed  bool
+	// sized gives the binding the size check of a store that can count a set.
+	sized bool
+}
+
+func (b *memBinder) Bind(
+	connection string, defs []segmentruntime.BoundDefinition,
+) (*segmentruntime.Binding, error) {
+	b.binds.Add(1)
+
+	b.mu.Lock()
+
+	for i := range defs {
+		b.missing = append(b.missing, defs[i].Missing)
+	}
+
+	b.mu.Unlock()
+
+	if b.failed || connection != connAudiences {
+		return nil, errNoConnection
+	}
+
+	binding := &segmentruntime.Binding{Provider: b.source, Versioner: b.source, Source: b.source}
+	if b.sized {
+		binding.Sizer = b.source
+	}
+
+	return binding, nil
+}
 
 func viewBuilder(tb testing.TB, binder segmentruntime.Binder) *flagruntime.Builder {
 	tb.Helper()
@@ -370,11 +375,6 @@ func TestSegmentViewWithoutVersionKeyIsNotPolled(t *testing.T) {
 	require.NoError(t, view.RefreshVersions(t.Context(), time.Unix(1_000, 0)))
 	assert.Equal(t, 0, source.Calls(segmenttest.OpVersion))
 }
-
-const (
-	tenantAttribute = "tenant"
-	audienceFlag    = "audience-flag"
-)
 
 // The interval of a group is the shortest effective interval of its definitions: the default of five seconds only
 // stands for a definition that gives none, so an explicit minute alone is a minute.

@@ -22,6 +22,9 @@ import (
 // a test server, so the connection is always refused.
 const unreachableURL = "http://127.0.0.1:1"
 
+// maxRequestBytes bounds the request body that the sink keeps (the size of a relay request body limit).
+const maxRequestBytes = 1 << 20
+
 // Request is what the sink received.
 type Request struct {
 	Header http.Header
@@ -111,9 +114,6 @@ func (s *Sink) Failures() []error {
 
 	return append([]error(nil), s.failures...)
 }
-
-// maxRequestBytes bounds the request body that the sink keeps (the size of a relay request body limit).
-const maxRequestBytes = 1 << 20
 
 // handler answers every request with the status and keeps what it received.
 func (s *Sink) handler(status int) http.Handler {

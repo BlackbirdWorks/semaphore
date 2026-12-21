@@ -34,6 +34,27 @@ const (
 	tableName = "usage_table"
 )
 
+// strOf is the string of an attribute value.
+// codeValidation is the code of an answer that is about the request, not the run.
+const codeValidation = "ValidationException"
+
+// writerA and writerB are the writer parts of two exporters.
+const (
+	writerA = "aaaaaaaaaaaaaaaaaaaaaaaa00000000"
+	writerB = "bbbbbbbbbbbbbbbbbbbbbbbb00000000"
+)
+
+var _ dynamodbstore.Client = (*fakeTable)(nil)
+
+// errStartKey is the refusal of a start key of an index query that lacks a key of the table or of the index (DynamoDB
+// answers ValidationException); refusing it here ends a mutated adapter at once instead of looping over one page.
+var errStartKey = errors.New("fake: the start key of an index query lacks a key")
+
+var _ usagetest.Seeder = (*fakeTable)(nil)
+
+// errRefused is the failure of a connection that was refused, with an address in its text.
+var errRefused = errors.New("dial tcp secret-host.example:8000: refused")
+
 type item = map[string]types.AttributeValue
 
 // fakeTable is an in-memory DynamoDB that answers the two calls of the adapter as the service does: a query on the
@@ -63,12 +84,6 @@ type fakeTable struct {
 	// stuck makes a query of the index answer with a LastEvaluatedKey and no item, for ever.
 	stuck bool
 }
-
-var _ dynamodbstore.Client = (*fakeTable)(nil)
-
-// strOf is the string of an attribute value.
-// codeValidation is the code of an answer that is about the request, not the run.
-const codeValidation = "ValidationException"
 
 func strOf(attr types.AttributeValue) string {
 	got, _ := attr.(*types.AttributeValueMemberS)
@@ -155,10 +170,6 @@ func (f *fakeTable) Query(
 
 	return out, nil
 }
-
-// errStartKey is the refusal of a start key of an index query that lacks a key of the table or of the index (DynamoDB
-// answers ValidationException); refusing it here ends a mutated adapter at once instead of looping over one page.
-var errStartKey = errors.New("fake: the start key of an index query lacks a key")
 
 // hasIndexKeys reports that the start key is none, or holds the keys of the table and of the index.
 func hasIndexKeys(start item) bool {
@@ -376,12 +387,6 @@ func numAttr(value string) *types.AttributeValueMemberN {
 	return &types.AttributeValueMemberN{Value: value}
 }
 
-// writerA and writerB are the writer parts of two exporters.
-const (
-	writerA = "aaaaaaaaaaaaaaaaaaaaaaaa00000000"
-	writerB = "bbbbbbbbbbbbbbbbbbbbbbbb00000000"
-)
-
 // bucketItem is the counter of one writer (writerA) as the exporter writes it, with the count as the text of a
 // DynamoDB number. The partition is the base of the bucket (the key of [dynamoschema.HourPK] with no shard, see
 // [hourBase]): the item goes to the shard of the flag.
@@ -449,8 +454,6 @@ func withAttr(held item, name string, value types.AttributeValue) item {
 
 	return out
 }
-
-var _ usagetest.Seeder = (*fakeTable)(nil)
 
 // Add writes the counters and the last use as the exporter does, leaving out what it cannot store.
 func (f *fakeTable) Add(flag usage.Flag, when time.Time, count int64) {
@@ -579,9 +582,6 @@ func (f *fakeTable) rendered() string {
 
 	return strings.Join(calls, "-- next call\n")
 }
-
-// errRefused is the failure of a connection that was refused, with an address in its text.
-var errRefused = errors.New("dial tcp secret-host.example:8000: refused")
 
 // passed hands the error of a call on, wrapped, so that it keeps its class and a nil stays nil.
 func passed(err error) error {

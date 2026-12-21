@@ -38,10 +38,23 @@ const (
 	getStreamV1Route = "GET /stream/v1/sse/flag/change"
 )
 
+const (
+	resumeKeyQuery = "?apiKey=k"
+	resumeSet      = "tenant"
+	resumeETag     = "1a2b3c"
+	resumeOldETag  = "4d5e6f"
+	resumeSentinel = "5e47e1"
+	otherSet       = "other-tenant"
+	otherETag      = "7a8b9c"
+	otherKey       = "other"
+)
+
 var (
 	errAPIKeyIsRequiredWhen = errors.New("apiKey is required when using flagsets")
 	errUnknownAPIKey        = errors.New("unknown api key")
 )
+
+var errStateLookup = errors.New("flag set lookup failed")
 
 type mockFlagsetManagerSSE struct {
 	service.NoResolverCapabilities
@@ -51,6 +64,16 @@ type mockFlagsetManagerSSE struct {
 	// wantKey, when set, is the only key that resolves: any other key is refused.
 	wantKey   string
 	isDefault bool
+}
+
+// versionedSet is a flag set that knows the configuration it serves.
+type versionedSet struct {
+	service.FlagSet
+
+	etag  string
+	stamp string
+	// snapshot is the order of the configuration, zero when unknown
+	snapshot uint64
 }
 
 func (m *mockFlagsetManagerSSE) FlagSetName(key string) (string, error) {
@@ -374,19 +397,6 @@ func Test_SSE_FlagChange_Errors(t *testing.T) {
 	}
 }
 
-const (
-	resumeKeyQuery = "?apiKey=k"
-	resumeSet      = "tenant"
-	resumeETag     = "1a2b3c"
-	resumeOldETag  = "4d5e6f"
-	resumeSentinel = "5e47e1"
-	otherSet       = "other-tenant"
-	otherETag      = "7a8b9c"
-	otherKey       = "other"
-)
-
-var errStateLookup = errors.New("flag set lookup failed")
-
 // resolver serves the tenant to the key "k" and to the public, and another tenant, with its own version, to "other".
 // A lookup that fails for a key is given in errs.
 func resolver(sets map[string]service.FlagSet, errs map[string]error) *relaymock.Resolver {
@@ -406,16 +416,6 @@ func versioned() map[string]service.FlagSet {
 		"":       versionedSet{etag: resumeETag},
 		otherKey: versionedSet{etag: otherETag},
 	}
-}
-
-// versionedSet is a flag set that knows the configuration it serves.
-type versionedSet struct {
-	service.FlagSet
-
-	etag  string
-	stamp string
-	// snapshot is the order of the configuration, zero when unknown
-	snapshot uint64
 }
 
 func (v versionedSet) ConfigSnapshot() uint64 { return v.snapshot }

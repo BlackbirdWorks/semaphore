@@ -102,64 +102,16 @@ scheduled-future-flag:
       defaultRule: {name: default, variation: new}
 `
 
-// isOpsPath says whether the ops listener serves the path: the admin API, the probes, the health, the info, the
-// metrics, the profiler, the API documents and the manifest of the OpenFeature tooling.
-func isOpsPath(path string) bool {
-	for _, prefix := range []string{
-		"/admin/", "/health", "/info", "/metrics", "/livez", "/readyz", "/startupz", "/debug/pprof", "/swagger",
-		"/openfeature/",
-	} {
-		if strings.HasPrefix(path, prefix) {
-			return true
-		}
-	}
-
-	return false
-}
-
 // opsPort makes the server build the ops listener; the tests serve its handler themselves, nothing binds this port.
 const opsPort = 1
 
-// serve starts a server on the handler of the API server; the listener is open from the start.
-func serve(tb testing.TB, srv *api.Server) string {
-	tb.Helper()
-
-	ts := httptest.NewServer(srv.Handler())
-	tb.Cleanup(ts.Close)
-
-	return ts.URL
-}
-
-// serveOps starts a server on the handler of the ops listener of the API server (health, probes, info, admin): the
-// settings of the server must have an ops port.
-func serveOps(tb testing.TB, srv *api.Server) string {
-	tb.Helper()
-
-	require.NotNil(tb, srv.OpsHandler(), "the server has no ops listener")
-
-	ts := httptest.NewServer(srv.OpsHandler())
-	tb.Cleanup(ts.Close)
-
-	return ts.URL
-}
+// panicMarker is the value of the panic of a [panicLister]; no answer of the relay may carry it.
+const panicMarker = "marker-of-the-panic-value"
 
 // tickScheduler is the scheduler of the reader that the test drives: a round per tick, no timer.
 type tickScheduler struct {
 	entered chan struct{}
 	release chan struct{}
-}
-
-func (s *tickScheduler) Wait(ctx context.Context, _ time.Duration, wake <-chan struct{}) error {
-	s.entered <- struct{}{}
-
-	select {
-	case <-ctx.Done():
-		return fmt.Errorf("tick scheduler: %w", ctx.Err())
-	case <-s.release:
-		return nil
-	case <-wake:
-		return nil
-	}
 }
 
 // recorder is the exporter manager of the tests: it keeps the events it is given.
@@ -168,19 +120,6 @@ type recorder struct {
 
 	got chan *exporter.FeatureEvent
 }
-
-// QueueEvents adds the events one by one.
-func (r *recorder) QueueEvents(batch []events.Event) { exporter.AddEach(r, batch) }
-
-// AddEvent keeps the feature events: the exporters of the tests take no other type.
-func (r *recorder) AddEvent(event events.Event) {
-	if feature, ok := event.(*exporter.FeatureEvent); ok {
-		r.got <- feature
-	}
-}
-
-func (*recorder) Start()                     {}
-func (*recorder) Stop(context.Context) error { return nil }
 
 // v2 is a core on a file store, driven by the test, and the HTTP server on it.
 type v2 struct {
@@ -222,6 +161,147 @@ type v2 struct {
 	awaited uint64
 	gen     uint64
 }
+
+// v2Options shape a v2 rig: a cache directory, and a cold start (nothing is written, so the first poll finds no
+// manifest). dir is the store directory; empty makes a new one.
+type v2Options struct {
+	tracer     *sdktrace.TracerProvider
+	otel       *opentelemetry.OtelService
+	logger     *slog.Logger
+	listPanics *atomic.Bool
+	usage      *usageOptions
+	beforeSwap func(*flagruntime.Runtime) error
+	secrets    bootstrap.LoadOptions
+	// parseSecrets is how the bootstrap file is read (the environment that its fromEnv values come from).
+	parseSecrets  bootstrap.LoadOptions
+	dir           string
+	cacheDir      string
+	connections   string
+	extra         string
+	moreSources   string
+	flags         string
+	flagsExt      string
+	streamOpts    []stream.Option
+	trustedCaller bool
+	// serverClock leaves the clock of an evaluation to the server: the currentDateTime of a request is removed (the
+	// default of the server); otherwise the rig allows it, as the tests of the schedules send it.
+	serverClock bool
+	cold        bool
+	noAdminKeys bool
+	noExporters bool
+	// noInProcess leaves server.inProcessEvaluation off: the flag configuration route is not served.
+	noInProcess bool
+	down        bool
+	raw         bool
+	bulkNames   bool
+}
+
+// usageOptions drive the usage windows of a rig: the clock of the instants (nil is the clock of the package) and the
+// ticks that end a window.
+type usageOptions struct {
+	// now is the clock of the core: the instants of the answers and the end of each window.
+	now func() time.Time
+	// ticks ends a window at each value sent; nil makes none.
+	ticks chan time.Time
+	// flushInterval is the flushInterval of the exporter of usage records, empty for the default.
+	flushInterval string
+	// more is more lines of the exporters block, indented by two spaces.
+	more string
+}
+
+// panicLister is a lister that panics while on is true.
+type panicLister struct {
+	objectstore.Lister
+
+	on *atomic.Bool
+}
+
+// logBuffer is a log destination that several goroutines write.
+type logBuffer struct {
+	buf bytes.Buffer
+	mu  sync.Mutex
+}
+
+// rawSource is the core of the rig with the engine of its own: the engine is given the flags as the content of a
+// generation, the way the flag data hands it, but without the checks of the flag data.
+type rawSource struct {
+	*relaycore.Core
+
+	holder *flagruntime.Holder
+	eval   *flagruntime.Evaluator
+}
+
+// heldLister is a lister whose listings wait until open is closed (or the request ends).
+type heldLister struct {
+	objectstore.Lister
+
+	open <-chan struct{}
+}
+
+// isOpsPath says whether the ops listener serves the path: the admin API, the probes, the health, the info, the
+// metrics, the profiler, the API documents and the manifest of the OpenFeature tooling.
+func isOpsPath(path string) bool {
+	for _, prefix := range []string{
+		"/admin/", "/health", "/info", "/metrics", "/livez", "/readyz", "/startupz", "/debug/pprof", "/swagger",
+		"/openfeature/",
+	} {
+		if strings.HasPrefix(path, prefix) {
+			return true
+		}
+	}
+
+	return false
+}
+
+// serve starts a server on the handler of the API server; the listener is open from the start.
+func serve(tb testing.TB, srv *api.Server) string {
+	tb.Helper()
+
+	ts := httptest.NewServer(srv.Handler())
+	tb.Cleanup(ts.Close)
+
+	return ts.URL
+}
+
+// serveOps starts a server on the handler of the ops listener of the API server (health, probes, info, admin): the
+// settings of the server must have an ops port.
+func serveOps(tb testing.TB, srv *api.Server) string {
+	tb.Helper()
+
+	require.NotNil(tb, srv.OpsHandler(), "the server has no ops listener")
+
+	ts := httptest.NewServer(srv.OpsHandler())
+	tb.Cleanup(ts.Close)
+
+	return ts.URL
+}
+
+func (s *tickScheduler) Wait(ctx context.Context, _ time.Duration, wake <-chan struct{}) error {
+	s.entered <- struct{}{}
+
+	select {
+	case <-ctx.Done():
+		return fmt.Errorf("tick scheduler: %w", ctx.Err())
+	case <-s.release:
+		return nil
+	case <-wake:
+		return nil
+	}
+}
+
+// QueueEvents adds the events one by one.
+func (r *recorder) QueueEvents(batch []events.Event) { exporter.AddEach(r, batch) }
+
+// AddEvent keeps the feature events: the exporters of the tests take no other type.
+func (r *recorder) AddEvent(event events.Event) {
+	if feature, ok := event.(*exporter.FeatureEvent); ok {
+		r.got <- feature
+	}
+}
+
+func (*recorder) Start() {}
+
+func (*recorder) Stop(context.Context) error { return nil }
 
 // serverFor is the base URL of the listener that serves the path.
 func (rig *v2) serverFor(path string) string {
@@ -422,51 +502,6 @@ func newV2(tb testing.TB) *v2 {
 	return newV2With(tb, &v2Options{})
 }
 
-// v2Options shape a v2 rig: a cache directory, and a cold start (nothing is written, so the first poll finds no
-// manifest). dir is the store directory; empty makes a new one.
-type v2Options struct {
-	tracer     *sdktrace.TracerProvider
-	otel       *opentelemetry.OtelService
-	logger     *slog.Logger
-	listPanics *atomic.Bool
-	usage      *usageOptions
-	beforeSwap func(*flagruntime.Runtime) error
-	secrets    bootstrap.LoadOptions
-	// parseSecrets is how the bootstrap file is read (the environment that its fromEnv values come from).
-	parseSecrets  bootstrap.LoadOptions
-	dir           string
-	cacheDir      string
-	connections   string
-	extra         string
-	moreSources   string
-	flags         string
-	flagsExt      string
-	streamOpts    []stream.Option
-	trustedCaller bool
-	// serverClock leaves the clock of an evaluation to the server: the currentDateTime of a request is removed (the
-	// default of the server); otherwise the rig allows it, as the tests of the schedules send it.
-	serverClock bool
-	cold        bool
-	noAdminKeys bool
-	noExporters bool
-	down        bool
-	raw         bool
-	bulkNames   bool
-}
-
-// usageOptions drive the usage windows of a rig: the clock of the instants (nil is the clock of the package) and the
-// ticks that end a window.
-type usageOptions struct {
-	// now is the clock of the core: the instants of the answers and the end of each window.
-	now func() time.Time
-	// ticks ends a window at each value sent; nil makes none.
-	ticks chan time.Time
-	// flushInterval is the flushInterval of the exporter of usage records, empty for the default.
-	flushInterval string
-	// more is more lines of the exporters block, indented by two spaces.
-	more string
-}
-
 // newV2With is [newV2] with options.
 func newV2With(tb testing.TB, opts *v2Options) *v2 {
 	tb.Helper()
@@ -663,7 +698,7 @@ func buildV2(tb testing.TB, opts *v2Options, newManager events.NewManagerFunc) *
 
 	srv, err := corehttp.New(rig.source, &corehttp.Config{
 		Settings: &api.Settings{
-			InProcessEvaluation: true,
+			InProcessEvaluation: !opts.noInProcess,
 			// the tests of the schedules send the date of the evaluation, the server with the setting off drops it
 			AllowContextDateTime: !opts.serverClock,
 			MonitoringPort:       opsPort,
@@ -697,16 +732,6 @@ func holdFirstLook(cfg *polling.Config, open <-chan struct{}) {
 		backend.Lister = &heldLister{Lister: backend.Lister, open: open}
 		cfg.Backends[name] = backend
 	}
-}
-
-// panicMarker is the value of the panic of a [panicLister]; no answer of the relay may carry it.
-const panicMarker = "marker-of-the-panic-value"
-
-// panicLister is a lister that panics while on is true.
-type panicLister struct {
-	objectstore.Lister
-
-	on *atomic.Bool
 }
 
 // List panics while on is true, else lists.
@@ -809,12 +834,6 @@ func (rig *v2) setAdmin(tb testing.TB, keys string) {
 	}
 }
 
-// logBuffer is a log destination that several goroutines write.
-type logBuffer struct {
-	buf bytes.Buffer
-	mu  sync.Mutex
-}
-
 func (b *logBuffer) Write(p []byte) (int, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
@@ -855,15 +874,6 @@ func (rig *v2) awaitStart(tb testing.TB, opts *v2Options) {
 
 		rig.gen = 1
 	}
-}
-
-// rawSource is the core of the rig with the engine of its own: the engine is given the flags as the content of a
-// generation, the way the flag data hands it, but without the checks of the flag data.
-type rawSource struct {
-	*relaycore.Core
-
-	holder *flagruntime.Holder
-	eval   *flagruntime.Evaluator
 }
 
 func (s rawSource) Holder() *flagruntime.Holder { return s.holder }
@@ -920,13 +930,6 @@ func (rig *v2) rawSource(ctx context.Context, tb testing.TB, cfg *bootstrap.Conf
 	require.Equal(tb, flagruntime.OutcomeApplied, reload.Outcome, "the engine applies the raw generation")
 
 	return rawSource{Core: rig.core, holder: holder, eval: eval}
-}
-
-// heldLister is a lister whose listings wait until open is closed (or the request ends).
-type heldLister struct {
-	objectstore.Lister
-
-	open <-chan struct{}
 }
 
 // List waits for the gate, then lists.

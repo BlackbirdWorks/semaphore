@@ -43,6 +43,45 @@ const (
 	vary                     = "Vary"
 )
 
+// The API listener and the ops listener bind the addresses of their own settings: another host for the ops listener
+// is its own address, and it is not the one of the API.
+const apiAddress = "127.0.0.1:1031"
+
+const (
+	flagTenantA = "flag-tenant-a"
+)
+
+const (
+	getHealthRoute = "GET /health"
+)
+
+const (
+	// bulkPath is the OFREP bulk evaluation route, which reads the body of its request.
+	bulkPath = "/ofrep/v1/evaluate/flags"
+	// plantedMarker is a recognisable value of an evaluation context: it must never reach a log line.
+	plantedMarker = "planted-marker-8f3a"
+)
+
+// wsNotifier forwards the changes of a flag set to the websocket service, as the relay does for each flag set.
+type wsNotifier struct {
+	service stream.WebsocketService
+	flagset string
+}
+
+// probeService is a monitoring service that serves the probes.
+type probeService struct {
+	relaymock.MockMonitoringService
+
+	// notLive makes the service answer 503 on the liveness probe, as a relay that waits for a connection does.
+	notLive bool
+}
+
+// panicMonitoring is a monitoring service whose health endpoint panics.
+type panicMonitoring struct{ service.NoProbes }
+
+// okMonitoring is a monitoring service that answers.
+type okMonitoring struct{ service.NoProbes }
+
 // testConfig returns a minimal HTTP relay proxy configuration. startTestServer gives it its port.
 func testConfig(t *testing.T) *testConf {
 	t.Helper()
@@ -362,10 +401,6 @@ func Test_VersionHeader_On_MonitoringServer(t *testing.T) {
 	}
 }
 
-// The API listener and the ops listener bind the addresses of their own settings: another host for the ops listener
-// is its own address, and it is not the one of the API.
-const apiAddress = "127.0.0.1:1031"
-
 func TestListenersBindTheirOwnAddresses(t *testing.T) {
 	t.Parallel()
 
@@ -448,10 +483,6 @@ func TestListenersBindTheirOwnAddresses(t *testing.T) {
 		})
 	}
 }
-
-const (
-	flagTenantA = "flag-tenant-a"
-)
 
 func TestDeprecatedAliasHeaders(t *testing.T) {
 	t.Parallel()
@@ -548,12 +579,6 @@ func changeFlagUntilFrame(t *testing.T, path, flagName string, frames <-chan str
 		case <-time.After(3 * time.Second):
 		}
 	}
-}
-
-// wsNotifier forwards the changes of a flag set to the websocket service, as the relay does for each flag set.
-type wsNotifier struct {
-	service stream.WebsocketService
-	flagset string
 }
 
 func (n wsNotifier) Notify(_ context.Context, diff notifier.DiffCache) error {
@@ -730,14 +755,6 @@ func TestSource_RoutesAreRecorded(t *testing.T) {
 // initialized is the answer of the health endpoint.
 func initialized() model.HealthResponse { return model.HealthResponse{Initialized: true} }
 
-// probeService is a monitoring service that serves the probes.
-type probeService struct {
-	relaymock.MockMonitoringService
-
-	// notLive makes the service answer 503 on the liveness probe, as a relay that waits for a connection does.
-	notLive bool
-}
-
 // Probes says that the service serves the probes itself.
 func (p *probeService) Probes() service.Probes {
 	return service.Probes{Ready: p.Ready, Started: p.Started, Live: p.live}
@@ -862,19 +879,9 @@ func TestProbeRoutes(t *testing.T) {
 	}
 }
 
-const (
-	getHealthRoute = "GET /health"
-)
-
-// panicMonitoring is a monitoring service whose health endpoint panics.
-type panicMonitoring struct{ service.NoProbes }
-
 func (panicMonitoring) Health() model.HealthResponse { panic("boom") }
 
 func (panicMonitoring) Info() (model.InfoResponse, error) { return model.InfoResponse{}, nil }
-
-// okMonitoring is a monitoring service that answers.
-type okMonitoring struct{ service.NoProbes }
 
 func (okMonitoring) Health() model.HealthResponse { return model.HealthResponse{Initialized: true} }
 
@@ -961,13 +968,6 @@ func Test_AccessLog(t *testing.T) {
 		})
 	}
 }
-
-const (
-	// bulkPath is the OFREP bulk evaluation route, which reads the body of its request.
-	bulkPath = "/ofrep/v1/evaluate/flags"
-	// plantedMarker is a recognisable value of an evaluation context: it must never reach a log line.
-	plantedMarker = "planted-marker-8f3a"
-)
 
 // No evaluation context, whatever the log level: a request that carries a planted marker in its evaluation context and
 // its targeting key leaves no log line that holds it. Every route answers the request with success, so the marker went

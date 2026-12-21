@@ -28,6 +28,9 @@ const (
 	refusedInvalid = `{"message":"invalid value in request header"}` + "\n"
 )
 
+// ErrNoResolver is returned by [NewResolvingKeyAuth] for a configuration without a [KeyAuthConfig.Resolve].
+var ErrNoResolver = errors.New("the key authentication has no resolver")
+
 // KeyAuthConfig defines the configuration of the API key authentication.
 type KeyAuthConfig struct {
 	// Validator reports whether the key is accepted. It returns the context to give to the handler, which may
@@ -51,17 +54,20 @@ type KeyAuth struct {
 	cfg KeyAuthConfig
 }
 
-// NewKeyAuth returns the authentication middleware of the configuration.
-func NewKeyAuth(cfg KeyAuthConfig) KeyAuth { return KeyAuth{cfg: cfg} }
-
-// ErrNoResolver is returned by [NewResolvingKeyAuth] for a configuration without a [KeyAuthConfig.Resolve].
-var ErrNoResolver = errors.New("the key authentication has no resolver")
-
 // ResolvingKeyAuth is a [KeyAuth] that has a [KeyAuthConfig.Resolve], so that it can hand the flag set of the key to
 // a handler. The resolver is checked once, when it is built, and not by each request.
 type ResolvingKeyAuth struct {
 	KeyAuth
 }
+
+// resolution is the outcome of [KeyAuth.resolve]: the flag set of an accepted key, or the body of the refusal.
+type resolution struct {
+	flagset service.FlagSet
+	refusal string
+}
+
+// NewKeyAuth returns the authentication middleware of the configuration.
+func NewKeyAuth(cfg KeyAuthConfig) KeyAuth { return KeyAuth{cfg: cfg} }
 
 // NewResolvingKeyAuth returns the authentication middleware of the configuration, or [ErrNoResolver] when the
 // configuration has no Resolve.
@@ -180,12 +186,6 @@ func (k ResolvingKeyAuth) keyOnly(
 
 		serve(hctx.Context(), hctx, next)
 	}
-}
-
-// resolution is the outcome of [KeyAuth.resolve]: the flag set of an accepted key, or the body of the refusal.
-type resolution struct {
-	flagset service.FlagSet
-	refusal string
 }
 
 // resolve is authenticate for [ResolvingKeyAuth.Resolved].

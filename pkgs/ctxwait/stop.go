@@ -1,6 +1,8 @@
 package ctxwait
 
-import "context"
+import (
+	"context"
+)
 
 // WithStop returns a context that ends when stop is closed, or when parent ends, or when the returned function is
 // called. It is for code that waits with a context-based call (such as [Sleep]) and is told to stop by a channel. The

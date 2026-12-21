@@ -21,6 +21,13 @@ const (
 	internalServerError   = "Internal Server Error"
 )
 
+type panicAfterWriteStream struct {
+	emptySSE
+
+	panicVal         string
+	writeBeforePanic bool
+}
+
 // TestServer_PanicCounterSharedMetrics: two servers built on the same metrics object register nothing twice (no error
 // record), and both count into the one series.
 func TestServer_PanicCounterSharedMetrics(t *testing.T) {
@@ -50,13 +57,6 @@ func TestServer_PanicCounterSharedMetrics(t *testing.T) {
 	assert.InDelta(t, 2, series["ops"], 0)
 	assert.InDelta(t, 0, series["api"], 0)
 	assert.Len(t, series, 2)
-}
-
-type panicAfterWriteStream struct {
-	emptySSE
-
-	panicVal         string
-	writeBeforePanic bool
 }
 
 func (s panicAfterWriteStream) ServeHTTP(w http.ResponseWriter, _ *http.Request) {

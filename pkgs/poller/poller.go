@@ -21,6 +21,21 @@ var ErrInterval = errors.New("poller: invalid interval")
 // passed or wake delivered, and an error otherwise.
 type Waiter func(ctx context.Context, d time.Duration, wake <-chan struct{}) error
 
+// Config configures [Run].
+type Config struct {
+	Wake     <-chan struct{}
+	Wait     Waiter
+	Rand     func() float64
+	Ticks    <-chan time.Time
+	Backoff  Backoff
+	Interval time.Duration
+	// Spread is the share of Interval that a wait varies by; a value that is NaN, infinite or negative is no spread.
+	Spread      float64
+	MinWait     time.Duration
+	StartSpread time.Duration
+	Immediate   bool
+}
+
 // Wait is the default [Waiter]: a timer.
 func Wait(ctx context.Context, d time.Duration, wake <-chan struct{}) error {
 	timer := time.NewTimer(d)
@@ -44,21 +59,6 @@ func NewTicker(interval time.Duration) (<-chan time.Time, func()) {
 	ticker := time.NewTicker(interval) //nolint:forbidigo // reason in the comment above
 
 	return ticker.C, ticker.Stop
-}
-
-// Config configures [Run].
-type Config struct {
-	Wake     <-chan struct{}
-	Wait     Waiter
-	Rand     func() float64
-	Ticks    <-chan time.Time
-	Backoff  Backoff
-	Interval time.Duration
-	// Spread is the share of Interval that a wait varies by; a value that is NaN, infinite or negative is no spread.
-	Spread      float64
-	MinWait     time.Duration
-	StartSpread time.Duration
-	Immediate   bool
 }
 
 // Run calls tick until ctx is done or tick returns [ErrStop]. It returns nil for a stop by tick, and an error that

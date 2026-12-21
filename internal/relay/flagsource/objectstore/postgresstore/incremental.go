@@ -16,9 +16,6 @@ import (
 // incremental reads by having it (a timestamptz that a trigger sets, see the package documentation).
 const UpdatedColumn = "updated_at"
 
-// capability is what the table of a key offers.
-type capability int
-
 const (
 	// capReady: the table has the column and the trigger, so a pass reads only the rows changed since the last one.
 	capReady capability = iota + 1
@@ -56,6 +53,16 @@ const probeSQL = "SELECT to_regclass($1) IS NOT NULL, " +
 	"AND (t.tgtype & " + triggerBits + ") = " + triggerBits + "), " +
 	"pg_catalog.pg_is_in_recovery()"
 
+// capability is what the table of a key offers.
+type capability int
+
+// entry is the capability of a table and the elapsed mark of the probe that found it.
+type entry struct {
+	at    time.Duration
+	asked time.Duration
+	cap   capability
+}
+
 // relation is the quoted name of the table of a key.
 func relation(key storekit.PostgresKey) string {
 	if key.Schema != "" {
@@ -67,13 +74,6 @@ func relation(key storekit.PostgresKey) string {
 
 // capabilityKey is the name the capability of a table is kept under.
 func capabilityKey(key storekit.PostgresKey) string { return relation(key) }
-
-// entry is the capability of a table and the elapsed mark of the probe that found it.
-type entry struct {
-	at    time.Duration
-	asked time.Duration
-	cap   capability
-}
 
 // capabilityOf tells what the table of the key offers. It asks the catalog at first use and again at every backstop
 // interval, whatever it found: a column or a trigger added later is found without a statement that fails at every

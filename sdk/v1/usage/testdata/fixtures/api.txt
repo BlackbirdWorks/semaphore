@@ -146,18 +146,13 @@ var (
 
 ## sdk/v1/usage/adapters/dynamodbrollup
 const DefaultTable = "github.com/blackbirdworks/semaphore/internal/usagekit/dynamoschema".DefaultTable
-func (r *Roller) Markers(ctx "context".Context, refs []BucketRef) ([]Marker, error)
-func (r *Roller) PeekMarkers(ctx "context".Context, refs []BucketRef) ([]Marker, error)
-func (r *Roller) RollUp(ctx "context".Context, opts *RollUpOptions) (RollUpReport, error)
+func (r *Roller) Markers(ctx "context".Context, refs []"github.com/blackbirdworks/semaphore/sdk/v1/usage/store".BucketRef) ([]"github.com/blackbirdworks/semaphore/sdk/v1/usage/store".Marker, error)
+func (r *Roller) PeekMarkers(ctx "context".Context, refs []"github.com/blackbirdworks/semaphore/sdk/v1/usage/store".BucketRef) ([]"github.com/blackbirdworks/semaphore/sdk/v1/usage/store".Marker, error)
+func (r *Roller) RollUp(ctx "context".Context, opts *"github.com/blackbirdworks/semaphore/sdk/v1/usage/store".RollUpOptions) ("github.com/blackbirdworks/semaphore/sdk/v1/usage/store".RollUpReport, error)
 func New(client Client, opts ...Option) (*Roller, error)
 func WithNow(now func() "time".Time) Option
 func WithRequestTimeout(timeout "time".Duration) Option
 func WithTable(table string) Option
-type BucketRef struct {
-	Start	"time".Time
-	FlagSet	string
-	Kind	"github.com/blackbirdworks/semaphore/sdk/v1/usage/store".Granularity
-}
 type Client interface {
 	Query(
 		ctx "context".Context, params *"github.com/aws/aws-sdk-go-v2/service/dynamodb".QueryInput, optFns ...func(*"github.com/aws/aws-sdk-go-v2/service/dynamodb".Options),
@@ -172,34 +167,7 @@ type Client interface {
 		ctx "context".Context, params *"github.com/aws/aws-sdk-go-v2/service/dynamodb".BatchWriteItemInput, optFns ...func(*"github.com/aws/aws-sdk-go-v2/service/dynamodb".Options),
 	) (*"github.com/aws/aws-sdk-go-v2/service/dynamodb".BatchWriteItemOutput, error)
 }
-type Marker struct {
-	At		"time".Time
-	Pass		int64
-	Found		bool
-	Final		bool
-	Confirmed	bool
-
-	Unread	bool
-}
 type Option func(*config)
-type RollUpOptions struct {
-	From, Until	"time".Time
-
-	FlagSets	[]string
-
-	Kinds	[]"github.com/blackbirdworks/semaphore/sdk/v1/usage/store".Granularity
-
-	Force	bool
-}
-type RollUpReport struct {
-	BucketsFolded, BucketsFinal, BucketsDone, BucketsWaiting	int
-
-	ShardsFolded, ShardsSkipped	int
-
-	ItemsWritten	int
-
-	Reads, Writes	int
-}
 type Roller struct {
 	// contains filtered or unexported fields
 }
@@ -368,6 +336,11 @@ type Bucket struct {
 
 	Count	int64
 }
+type BucketRef struct {
+	Start	"time".Time
+	FlagSet	string
+	Kind	Granularity
+}
 type Granularity int
 type KeyLastUsed struct {
 	At	"time".Time
@@ -384,9 +357,36 @@ type KeySeries struct {
 
 	Buckets	[]Bucket
 }
+type Marker struct {
+	At		"time".Time
+	Pass		int64
+	Found		bool
+	Final		bool
+	Confirmed	bool
+
+	Unread	bool
+}
 type Page struct {
 	Cursor	string
 	Limit	int
+}
+type RollUpOptions struct {
+	From, Until	"time".Time
+
+	FlagSets	[]string
+
+	Kinds	[]Granularity
+
+	Force	bool
+}
+type RollUpReport struct {
+	BucketsFolded, BucketsFinal, BucketsDone, BucketsWaiting	int
+
+	ShardsFolded, ShardsSkipped	int
+
+	ItemsWritten	int
+
+	Reads, Writes	int
 }
 type Store interface {
 	Counts(ctx "context".Context, flagSet string, res Granularity, from, to "time".Time, keys []string) ([]KeySeries, error)

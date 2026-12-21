@@ -13,6 +13,11 @@ import (
 // package, so a new value there can never create a new series by itself.
 const otherLabelValue = "other"
 
+var (
+	_ connection.RequestObserver = (*S3Requests)(nil)
+	_ prometheus.Collector       = (*S3Requests)(nil)
+)
+
 // S3Requests counts the requests of the S3 clients of the connection factory in
 // semaphore_s3_requests_total{connection,operation,result}. It implements [connection.RequestObserver]: the
 // factory calls it once per attempt of the SDK, so a request retried after a 503 is two observations and a
@@ -25,11 +30,6 @@ const otherLabelValue = "other"
 type S3Requests struct {
 	counter *prometheus.CounterVec
 }
-
-var (
-	_ connection.RequestObserver = (*S3Requests)(nil)
-	_ prometheus.Collector       = (*S3Requests)(nil)
-)
 
 // NewS3Requests creates the counter and registers it on reg.
 func NewS3Requests(reg prometheus.Registerer) (*S3Requests, error) {

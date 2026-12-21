@@ -15,6 +15,16 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/protocol"
 )
 
+// Predefined errors of the statuses used without a message of their own. Their message is the text of the status.
+var (
+	ErrUnauthorized = StatusError(http.StatusUnauthorized)
+	ErrNotFound     = StatusError(http.StatusNotFound)
+)
+
+// errResponseSent marks an error of [WriteJSON] whose response is already on its way: the status is sent, so
+// [Handle] must not write an error body behind it.
+var errResponseSent = errors.New("the response is sent")
+
 // HTTPError is an error that carries the status code of the response and the message sent to the client. The
 // body sent for it is {"message": ...}, plus {"error": ...} when the relay proxy runs with the debug level.
 type HTTPError struct {
@@ -22,6 +32,21 @@ type HTTPError struct {
 	cause   error
 	Message string
 	Code    int
+}
+
+// ErrorBody is the JSON body sent for an error.
+type ErrorBody struct {
+	Message string `example:"Not Found"                                  json:"message"`
+	Error   string `example:"the wrapped error, only at the debug level" json:"error,omitempty"`
+}
+
+// StatusError is the error of a status that has no HTTPError: the body is the text of the status.
+type StatusError int
+
+// StatusCoder is an error that carries the HTTP status to answer with.
+type StatusCoder interface {
+	error
+	StatusCode() int
 }
 
 // NewHTTPError returns an HTTPError with the given status code and message.
@@ -113,32 +138,11 @@ func (e *HTTPError) Error() string {
 	return fmt.Sprintf("code=%d, message=%v, err=%v", e.Code, msg, e.err.Error())
 }
 
-// ErrorBody is the JSON body sent for an error.
-type ErrorBody struct {
-	Message string `example:"Not Found"                                  json:"message"`
-	Error   string `example:"the wrapped error, only at the debug level" json:"error,omitempty"`
-}
-
-// StatusError is the error of a status that has no HTTPError: the body is the text of the status.
-type StatusError int
-
 // Error returns the text of the status.
 func (s StatusError) Error() string { return http.StatusText(int(s)) }
 
 // StatusCode returns the status code.
 func (s StatusError) StatusCode() int { return int(s) }
-
-// Predefined errors of the statuses used without a message of their own. Their message is the text of the status.
-var (
-	ErrUnauthorized = StatusError(http.StatusUnauthorized)
-	ErrNotFound     = StatusError(http.StatusNotFound)
-)
-
-// StatusCoder is an error that carries the HTTP status to answer with.
-type StatusCoder interface {
-	error
-	StatusCode() int
-}
 
 // ErrorResponse returns the status code and the body to send to the client for err: the status of the error
 // when it has one (500 otherwise) and its message. exposeError adds the wrapped error to the body.
@@ -171,10 +175,6 @@ func ErrorResponse(err error, exposeError bool) (int, ErrorBody) {
 
 	return code, body
 }
-
-// errResponseSent marks an error of [WriteJSON] whose response is already on its way: the status is sent, so
-// [Handle] must not write an error body behind it.
-var errResponseSent = errors.New("the response is sent")
 
 // ResponseSent wraps the error of a write that failed after the status of the response was sent: [Handle] then sends
 // nothing behind it (a second status, a second body). The error is kept for the access log.

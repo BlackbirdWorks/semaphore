@@ -42,18 +42,6 @@ type docFaults struct {
 	none     func()
 }
 
-func (r *docRemote) options(extra string) *rigOptions {
-	return &rigOptions{
-		remote: r.remoteStore, plain: r.plain, extra: extra,
-		direct: func(s *store) { s.put(r.flagFile, []byte(flagYAML(1))) },
-		lookupEnv: func(name string) (string, bool) {
-			value, ok := r.env[name]
-
-			return value, ok
-		},
-	}
-}
-
 // docRemoteKind is one of the kinds that keep a flag file as documents or rows: the tests below run for each.
 type docRemoteKind struct {
 	newRemote func(t *testing.T) *docRemote
@@ -64,6 +52,18 @@ type docRemoteKind struct {
 	// store, as the entry that follows it.
 	fileConnName string
 	fileConnBody string
+}
+
+func (r *docRemote) options(extra string) *rigOptions {
+	return &rigOptions{
+		remote: r.remoteStore, plain: r.plain, extra: extra,
+		direct: func(s *store) { s.put(r.flagFile, []byte(flagYAML(1))) },
+		lookupEnv: func(name string) (string, bool) {
+			value, ok := r.env[name]
+
+			return value, ok
+		},
+	}
 }
 
 func docRemoteKinds() []docRemoteKind {

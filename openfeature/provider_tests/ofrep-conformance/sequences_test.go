@@ -40,6 +40,9 @@ const (
 	etagDiffPrefix = "differs:"
 )
 
+// eventRefetch is the type of the notification that tells a client to evaluate again.
+const eventRefetch = "refetchEvaluation"
+
 // sequenceFile is ../ofrep-scenarios/sequences.json: the language neutral sequences that need a store that changes.
 type sequenceFile struct {
 	Documents   map[string]string         `json:"documents"`
@@ -86,6 +89,29 @@ type expectation struct {
 	EmptyBody    bool                      `json:"emptyBody"`
 }
 
+// sequenceRun is the state of one running sequence: its store, its relays, the variables the steps saved and the
+// streams they opened.
+type sequenceRun struct {
+	hns      *harness
+	file     *sequenceFile
+	store    *liveStore
+	relays   map[string]string
+	vars     map[string]map[string]string
+	streams  map[string]*sseClient
+	sequence *sequence
+}
+
+// sseClient is a client of the flag change stream a bulk response advertises.
+type sseClient struct {
+	events chan sseEvent
+}
+
+type sseEvent struct {
+	Type         string         `json:"type"`
+	ETag         string         `json:"etag"`
+	LastModified jsonkit.Number `json:"lastModified"`
+}
+
 func loadSequences(t *testing.T) *sequenceFile {
 	t.Helper()
 
@@ -103,18 +129,6 @@ func loadSequences(t *testing.T) *sequenceFile {
 	}
 
 	return &file
-}
-
-// sequenceRun is the state of one running sequence: its store, its relays, the variables the steps saved and the
-// streams they opened.
-type sequenceRun struct {
-	hns      *harness
-	file     *sequenceFile
-	store    *liveStore
-	relays   map[string]string
-	vars     map[string]map[string]string
-	streams  map[string]*sseClient
-	sequence *sequence
 }
 
 func conformanceSequences(t *testing.T, hns *harness) {
@@ -462,20 +476,6 @@ func rawSend(ctx context.Context, client *http.Client, call *request) (*response
 	}
 
 	return &response{status: resp.StatusCode, header: resp.Header, body: body}, nil
-}
-
-// eventRefetch is the type of the notification that tells a client to evaluate again.
-const eventRefetch = "refetchEvaluation"
-
-// sseClient is a client of the flag change stream a bulk response advertises.
-type sseClient struct {
-	events chan sseEvent
-}
-
-type sseEvent struct {
-	Type         string         `json:"type"`
-	ETag         string         `json:"etag"`
-	LastModified jsonkit.Number `json:"lastModified"`
 }
 
 // connect does what a provider does: it reads the stream the bulk response advertises and connects to its url.

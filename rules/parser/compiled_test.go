@@ -41,6 +41,20 @@ const (
 	yInOneToThree          = `y in [1, 2, 3]`
 )
 
+// randomRuleCount is the number of seeded random rules in the differential
+// run (a tenth of it with -short).
+const randomRuleCount = 2000
+
+const (
+	// maxErrorLen is the longest error text of a rule: the text quotes at most a few dozen bytes of it.
+	maxErrorLen = 1000
+)
+
+const (
+	compiledName = "compiled"
+	visitorName  = "visitor"
+)
+
 type (
 	diffKV    = map[string]any
 	diffGroup struct {
@@ -447,10 +461,6 @@ func deepMap(depth int) map[string]any {
 
 	return m
 }
-
-// randomRuleCount is the number of seeded random rules in the differential
-// run (a tenth of it with -short).
-const randomRuleCount = 2000
 
 func fuzzAttrs() []string {
 	return []string{"a", "b", "c", "x", "n", "s"}
@@ -1054,11 +1064,6 @@ func testProcessConcurrentStaleList(t *testing.T) {
 	}
 }
 
-const (
-	// maxErrorLen is the longest error text of a rule: the text quotes at most a few dozen bytes of it.
-	maxErrorLen = 1000
-)
-
 // FuzzNewEvaluator: every rule that the grammar accepts compiles. The compiler is the only evaluation path, so a
 // rule that parses and is refused with ErrNotCompiled is a bug of the compiler; a rule that is refused for another
 // reason is a syntax error. A rule that is accepted evaluates without a panic.
@@ -1215,11 +1220,6 @@ func TestFloatOperationOperandErrors(t *testing.T) {
 		})
 	}
 }
-
-const (
-	compiledName = "compiled"
-	visitorName  = "visitor"
-)
 
 func decimalPlusOne(n int) string {
 	return new(big.Int).Add(big.NewInt(int64(n)), big.NewInt(1)).String()

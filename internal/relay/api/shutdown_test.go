@@ -25,6 +25,44 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/testclient"
 )
 
+const (
+	nameAPI = "api"
+	nameOps = "ops"
+)
+
+// gate holds the requests of the test: once it is closed on, every call announces itself and waits.
+type gate struct {
+	entered chan struct{}
+	release chan struct{}
+	held    atomic.Bool
+}
+
+// heldMonitoring answers /health, which the monitoring listener serves, when the gate lets it.
+type heldMonitoring struct {
+	service.NoProbes
+
+	*relaymock.MockMonitoringService
+
+	gate *gate
+}
+
+// heldKeys is the source of the API keys: it accepts every key, when the gate lets it. The API listener checks the key
+// of an evaluation before it answers.
+type heldKeys struct {
+	gate *gate
+}
+
+// heldRig is a server with an API listener and a monitoring listener, each with a request that the test can hold.
+type heldRig struct {
+	logs     *slogutil.ObservedLogs
+	gate     *gate
+	urls     map[string]string
+	paths    map[string]string
+	outcomes chan error
+	srv      api.Server
+	requests sync.WaitGroup
+}
+
 // A shutdown that arrives before the server started returns at once without an error, and the start that follows
 // returns at once too and closes the listener it was given.
 func TestShutdownBeforeStart(t *testing.T) {
@@ -59,18 +97,6 @@ func TestShutdownBeforeStart(t *testing.T) {
 	assert.ErrorIs(t, acceptErr, net.ErrClosed, "the listener of the server was closed")
 }
 
-const (
-	nameAPI = "api"
-	nameOps = "ops"
-)
-
-// gate holds the requests of the test: once it is closed on, every call announces itself and waits.
-type gate struct {
-	entered chan struct{}
-	release chan struct{}
-	held    atomic.Bool
-}
-
 func (g *gate) pass() {
 	if g.held.Load() {
 		g.entered <- struct{}{}
@@ -79,25 +105,10 @@ func (g *gate) pass() {
 	}
 }
 
-// heldMonitoring answers /health, which the monitoring listener serves, when the gate lets it.
-type heldMonitoring struct {
-	service.NoProbes
-
-	*relaymock.MockMonitoringService
-
-	gate *gate
-}
-
 func (h *heldMonitoring) Health() model.HealthResponse {
 	h.gate.pass()
 
 	return model.HealthResponse{Initialized: true}
-}
-
-// heldKeys is the source of the API keys: it accepts every key, when the gate lets it. The API listener checks the key
-// of an evaluation before it answers.
-type heldKeys struct {
-	gate *gate
 }
 
 func (heldKeys) AuthenticationEnabled() bool { return true }
@@ -109,17 +120,6 @@ func (h heldKeys) KeyExists(string) bool {
 }
 
 func (heldKeys) AdminKeyExists(string) bool { return false }
-
-// heldRig is a server with an API listener and a monitoring listener, each with a request that the test can hold.
-type heldRig struct {
-	logs     *slogutil.ObservedLogs
-	gate     *gate
-	urls     map[string]string
-	paths    map[string]string
-	outcomes chan error
-	srv      api.Server
-	requests sync.WaitGroup
-}
 
 func newHeldRig(t *testing.T) *heldRig {
 	t.Helper()

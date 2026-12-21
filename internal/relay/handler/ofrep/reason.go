@@ -1,6 +1,8 @@
 package ofrep
 
-import "github.com/blackbirdworks/semaphore/modules/core/flagdef"
+import (
+	"github.com/blackbirdworks/semaphore/modules/core/flagdef"
+)
 
 // ofrepReason maps an internal engine resolution reason to the OFREP 0.4.0
 // evaluationSuccess.properties.reason enum (STATIC, TARGETING_MATCH, SPLIT, DISABLED, UNKNOWN): the enum is closed, so

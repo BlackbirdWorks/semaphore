@@ -1,6 +1,8 @@
 package flagruntime
 
-import "errors"
+import (
+	"errors"
+)
 
 var (
 	// ErrInvalidContent is matched by a rejection of a Content that is malformed (generation 0, an unknown

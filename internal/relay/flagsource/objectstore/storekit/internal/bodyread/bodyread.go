@@ -10,11 +10,11 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/boundedio"
 )
 
-// ErrTooLarge is the error of a body longer than the limit.
-var ErrTooLarge = errors.New("bodyread: body too large")
-
 // spareDivisor makes the spare capacity that [rightSize] keeps a quarter of the body.
 const spareDivisor = 4
+
+// ErrTooLarge is the error of a body longer than the limit.
+var ErrTooLarge = errors.New("bodyread: body too large")
 
 // Read reads the body. With a content length it reads into one buffer of exactly that size. Without one it reads
 // at most limit plus one byte (which tells an over-limit body from one at the limit), growing as the body arrives,

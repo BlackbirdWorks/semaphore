@@ -5,6 +5,8 @@ vars:
   DOCKERCMD: docker
   ALL_GO_MOD_DIRS: ./ ./openfeature/provider_tests/go-integration-tests/ ./examples/full/client/
   GO_TAG_SETS: none docker,bench pgo
+  # one lint leg per tag set, on linux and for windows (see lint-leg); task lint-legs-check keeps this and ci.yml in step
+  LINT_LEGS: none docker pgo windows-none windows-docker windows-pgo
   LINT_TOOLS_DIR: ./tools/lint/
   GOVULNCHECK: golang.org/x/vuln/cmd/govulncheck@v1.11.0
   APIDIFF: golang.org/x/exp/cmd/apidiff@v0.0.0-20261211212107-2c960c75c82f
@@ -415,6 +417,7 @@ tasks:
   lint-install:
     desc: Build the pinned golangci-lint (tools/lint/go.mod, the only place that names its version) into ./bin
     internal: true
+    run: once
     env:
       GOFLAGS: '{{.GOFLAGS_NOPGO}}'
     cmds:
@@ -427,8 +430,13 @@ tasks:
       - sh: 'test -n "{{.MODULE}}"'
         msg: 'usage: task lint-module MODULE=<dir>'
     cmds:
-      - echo "→ Linting {{.MODULE}}"
-      - 'cd "{{.MODULE}}" && "{{.ROOT_DIR}}/bin/golangci-lint" run --timeout=10m --config "{{.ROOT_DIR}}/.golangci.yml" ./...'
+      - |
+        rc=0
+        for tags in {{.GO_TAG_SETS}}; do
+          echo "→ Linting {{.MODULE}} (tags: $tags)"
+          (cd "{{.MODULE}}" && "{{.ROOT_DIR}}/bin/golangci-lint" run --timeout=10m --config "{{.ROOT_DIR}}/.golangci.yml" --build-tags="$tags" ./...) || rc=1
+        done
+        exit "$rc"
 
   lint-module:
     desc: Lint one module (MODULE=./)
@@ -459,19 +467,126 @@ tasks:
         bash .github/ci-scripts/secrets-selftest.sh "$(command -v gitleaks)" .gitleaks.toml
 
   lint:
-    desc: Use golangci-lint and mulint on all the modules of the project
+    desc: Use golangci-lint and mulint on all the modules of the project, once for each tag set and for GOOS=windows (every leg of CI, one after the other)
+    cmds:
+      - task: lint-build-tags
+      - task: lint-legs-check
+      - |
+        rc=0
+        for leg in {{.LINT_LEGS}}; do
+          "{{.TASK_EXE}}" "lint:$leg" GOCMD="{{.GOCMD}}" || rc=1
+        done
+        exit "$rc"
+
+  # The legs of `task lint`: CI runs each one as a job of its own (the matrix of the lint job in ci.yml), so that no job
+  # holds all the passes. A leg is one tag set of GO_TAG_SETS (the name is the part of the set before the first comma),
+  # on linux (golangci-lint and mulint) or for GOOS=windows (golangci-lint).
+  lint:none:
+    desc: Lint leg, tag set none, linux
+    cmds:
+      - task: lint-leg
+        vars: {LEG: none, LEG_OS: linux}
+
+  lint:docker:
+    desc: Lint leg, tag set docker,bench, linux
+    cmds:
+      - task: lint-leg
+        vars: {LEG: docker, LEG_OS: linux}
+
+  lint:pgo:
+    desc: Lint leg, tag set pgo, linux
+    cmds:
+      - task: lint-leg
+        vars: {LEG: pgo, LEG_OS: linux}
+
+  lint:windows-none:
+    desc: Lint leg, tag set none, GOOS=windows
+    cmds:
+      - task: lint-leg
+        vars: {LEG: none, LEG_OS: windows}
+
+  lint:windows-docker:
+    desc: Lint leg, tag set docker,bench, GOOS=windows
+    cmds:
+      - task: lint-leg
+        vars: {LEG: docker, LEG_OS: windows}
+
+  lint:windows-pgo:
+    desc: Lint leg, tag set pgo, GOOS=windows
+    cmds:
+      - task: lint-leg
+        vars: {LEG: pgo, LEG_OS: windows}
+
+  lint-leg:
+    internal: true
     env:
       GOFLAGS: '{{.GOFLAGS_NOPGO}}'
     deps: [lint-install]
+    preconditions:
+      - sh: 'test -n "{{.LEG}}" && test -n "{{.LEG_OS}}"'
+        msg: 'usage: a lint leg is run as task lint:<leg>'
     cmds:
       - |
         rc=0
-        for module in {{.ALL_GO_MOD_DIRS}}; do
-          echo "→ Linting $module"
-          (cd "$module" && "{{.ROOT_DIR}}/bin/golangci-lint" run --timeout=10m --config "{{.ROOT_DIR}}/.golangci.yml" ./...) || rc=1
+        tags=""
+        for set in {{.GO_TAG_SETS}}; do
+          if [ "${set%%,*}" = "{{.LEG}}" ]; then tags="$set"; fi
         done
-        mulint=$(GOWORK="{{.GOWORK_VAL}}" {{.GOCMD}} tool -n mulint-vet) && GOWORK="{{.GOWORK_VAL}}" {{.GOCMD}} vet -vettool="$mulint" -tags=docker,bench ./... || rc=1
+        [ -n "$tags" ] || { echo "no tag set of GO_TAG_SETS is named {{.LEG}}"; exit 1; }
+        if [ "{{.LEG_OS}}" = "linux" ]; then
+          mulint=$(GOWORK="{{.GOWORK_VAL}}" {{.GOCMD}} tool -n mulint-vet) || exit 1
+        fi
+        for module in {{.ALL_GO_MOD_DIRS}}; do
+          if [ "{{.LEG_OS}}" = "linux" ]; then
+            echo "→ Linting $module (tags: $tags)"
+            (cd "$module" && "{{.ROOT_DIR}}/bin/golangci-lint" run --timeout=10m --config "{{.ROOT_DIR}}/.golangci.yml" --build-tags="$tags" ./...) || rc=1
+            echo "→ mulint $module (tags: $tags)"
+            (cd "$module" && GOWORK="{{.GOWORK_VAL}}" {{.GOCMD}} vet -vettool="$mulint" -tags="$tags" ./...) || rc=1
+          else
+            echo "→ Linting $module (GOOS=windows, tags: $tags)"
+            (cd "$module" && GOOS=windows "{{.ROOT_DIR}}/bin/golangci-lint" run --timeout=10m --config "{{.ROOT_DIR}}/.golangci.yml" --build-tags="$tags" ./...) || rc=1
+          fi
+        done
         exit "$rc"
+
+  # The legs must be exactly the passes of GO_TAG_SETS: a tag set without its two legs, a leg without a tag set, or a leg
+  # that the lint job of ci.yml does not run would drop passes without a failure.
+  lint-legs-check:
+    desc: Fail if LINT_LEGS, GO_TAG_SETS and the matrix of the lint job in ci.yml do not name the same legs
+    cmds:
+      - |
+        want=$(for set in {{.GO_TAG_SETS}}; do echo "${set%%,*}"; echo "windows-${set%%,*}"; done | sort)
+        have=$(for leg in {{.LINT_LEGS}}; do echo "$leg"; done | sort)
+        [ "$want" = "$have" ] || { echo "LINT_LEGS differs from the legs that GO_TAG_SETS asks for:"; diff <(echo "$want") <(echo "$have"); exit 1; }
+        ci=$(sed -n 's/^ *- leg: *//p' .github/workflows/ci.yml | sort)
+        [ "$ci" = "$have" ] || { echo "the matrix of the lint job in ci.yml differs from LINT_LEGS:"; diff <(echo "$have") <(echo "$ci"); exit 1; }
+        # Without colour: on a CI runner the list carries colour codes, which the pattern below does not match.
+        # The list is read whole first: grep -q on a pipe ends early and fails the pipe under pipefail.
+        tasks=$({{.TASK_EXE}} --color=false --list-all)
+        for leg in $have; do
+          grep -q "^\* lint:$leg:" <<< "$tasks" || { echo "no task lint:$leg"; exit 1; }
+        done
+
+  # vet, go fix and the build tag guard: the checks that ride with the lint passes in CI (the lint-vet job).
+  lint-checks:
+    desc: lint-build-tags, vet and fix-check (the lint-vet job of CI)
+    cmds:
+      - task: lint-build-tags
+      - task: vet
+      - task: fix-check
+
+  # A new build tag must be added to GO_TAG_SETS (then task lint, vet and fix-check cover its files), or it is not a
+  # custom tag. The constraint is parsed with go/build/constraint (tools/lint/buildtags), so any spacing counts, and
+  # the tags the Go toolchain sets itself (operating systems, architectures, go1.N, cgo, unix, race, ignore) do not.
+  lint-build-tags:
+    desc: Fail if a //go:build line uses a custom tag that is not in GO_TAG_SETS
+    env:
+      GOFLAGS: '{{.GOFLAGS_NOPGO}}'
+    cmds:
+      - mkdir -p ./bin
+      - cd "{{.LINT_TOOLS_DIR}}" && GOWORK="{{.GOWORK_VAL}}" {{.GOCMD}} test -count=1 ./buildtags/
+      - cd "{{.LINT_TOOLS_DIR}}" && GOWORK="{{.GOWORK_VAL}}" {{.GOCMD}} build -o "{{.ROOT_DIR}}/bin/lint-build-tags" ./cmd/lint-build-tags
+      - git ls-files -z '*.go' | xargs -0 ./bin/lint-build-tags -known="{{.GO_TAG_SETS}}"
 
   vet:
     desc: Run go vet on all the modules, with and without the build tags

@@ -17,6 +17,16 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/panicguard"
 )
 
+// cmdSScan is the command that pages the members of a set.
+const cmdSScan = "SSCAN"
+
+// readOnlyReply is the text of that reply, as the server words it.
+const readOnlyReply = "READONLY You can't write against a read only replica"
+
+// maxVersionDigits is the longest stored version that counts as a version: a longer number is not exact in the Lua
+// double of [segmentadmin.MetaScript].
+const maxVersionDigits = 15
+
 // ErrInjected is the failure that [Fake.Fail] returns.
 var ErrInjected = errors.New("injected failure")
 
@@ -25,6 +35,11 @@ var ErrLostReply = errors.New("the reply was lost")
 
 // ErrCrossSlot is the failure of a swap whose keys are not in one cluster slot.
 var ErrCrossSlot = errors.New("CROSSSLOT keys in request don't hash to the same slot")
+
+var _ segmentadmin.Store = (*Fake)(nil)
+
+// errReadOnlyReply is the text of the reply of a replica to a write.
+var errReadOnlyReply = errors.New(readOnlyReply)
 
 // Fake is an in-memory store. It is safe for concurrent use. It records every call as "<OP> <key>" (never a member).
 type Fake struct {
@@ -47,8 +62,6 @@ type Fake struct {
 	readOnly bool
 }
 
-var _ segmentadmin.Store = (*Fake)(nil)
-
 // New returns an empty store.
 func New() *Fake {
 	return &Fake{
@@ -64,9 +77,6 @@ func New() *Fake {
 		after:    map[string]func(){},
 	}
 }
-
-// cmdSScan is the command that pages the members of a set.
-const cmdSScan = "SSCAN"
 
 // answersReadOnly tells whether a read-only endpoint answers the command.
 func answersReadOnly(command string) bool {
@@ -910,12 +920,6 @@ func (f *Fake) pages(items []string) [][]string {
 	return out
 }
 
-// errReadOnlyReply is the text of the reply of a replica to a write.
-var errReadOnlyReply = errors.New(readOnlyReply)
-
-// readOnlyReply is the text of that reply, as the server words it.
-const readOnlyReply = "READONLY You can't write against a read only replica"
-
 // enter records a call and returns the injected failure or the end of the context. The caller holds the lock.
 func (f *Fake) enter(ctx context.Context, command, key string) error {
 	f.calls = append(f.calls, command+" "+key)
@@ -1019,10 +1023,6 @@ func (f *Fake) runAfter(op string) {
 		fn()
 	}
 }
-
-// maxVersionDigits is the longest stored version that counts as a version: a longer number is not exact in the Lua
-// double of [segmentadmin.MetaScript].
-const maxVersionDigits = 15
 
 // nextVersion is the version that follows a stored one, as [segmentadmin.MetaScript] counts it: a value that is not a
 // plain non-negative integer of at most 15 digits (a damaged record) counts as zero.

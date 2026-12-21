@@ -19,8 +19,6 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment/segmenttest"
 )
 
-var errToy = errors.New("toy failure")
-
 const (
 	slowSpins     = 3000
 	reasonNoStore = "no store"
@@ -58,6 +56,8 @@ const (
 	defectTornExistence   = "reads the membership and the existence apart"
 )
 
+var errToy = errors.New("toy failure")
+
 // toy is a correct in-memory provider with one defect that a test switches on.
 type toy struct {
 	segment.NoCapabilities
@@ -75,6 +75,12 @@ type toy struct {
 	closed   bool
 	failAll  bool
 	released bool
+}
+
+type toyConfig struct {
+	gate    chan struct{}
+	failSeg map[string]bool
+	failAll bool
 }
 
 func newToy(data segmenttest.Data, defect string) *toy {
@@ -137,12 +143,6 @@ func (p *toy) Heal() {
 
 	p.failAll = false
 	p.failSeg = map[string]bool{}
-}
-
-type toyConfig struct {
-	gate    chan struct{}
-	failSeg map[string]bool
-	failAll bool
 }
 
 func (p *toy) Contains(ctx context.Context, lookups []segment.Lookup) error {

@@ -26,6 +26,11 @@ type stuckProvider struct {
 	release chan struct{}
 }
 
+type stuckBinder struct {
+	provider *stuckProvider
+	bound    time.Duration
+}
+
 func (p *stuckProvider) Contains(context.Context, []segment.Lookup) error {
 	select {
 	case p.entered <- struct{}{}:
@@ -35,11 +40,6 @@ func (p *stuckProvider) Contains(context.Context, []segment.Lookup) error {
 	<-p.release
 
 	return nil
-}
-
-type stuckBinder struct {
-	provider *stuckProvider
-	bound    time.Duration
 }
 
 func (b *stuckBinder) Bind(

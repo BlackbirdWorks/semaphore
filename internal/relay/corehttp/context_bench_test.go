@@ -65,6 +65,44 @@ jsonlogic:
   defaultRule: {name: default, variation: miss}
 `
 
+// evalCtxBenchAttributes are the attributes of the context of the requests.
+const evalCtxBenchAttributes = `"tier":"vip","n":5,"team":"eu"`
+
+// maxEventInMemory is how many events the in-memory exporter of the benchmarks keeps before it flushes them in bulk:
+// the default of the exporters of GO Feature Flag.
+const maxEventInMemory = 100000
+
+// deliveryDeadline bounds the wait of a benchmark for the events of its loop; a benchmark that is not delivered
+// by then has lost events, and fails.
+const deliveryDeadline = 30 * time.Second
+
+// memoryManager is the manager of an exporter that collects the events in memory and flushes them in bulk when
+// maxEventInMemory are kept. It counts the events it was given and the flushes.
+type memoryManager struct {
+	exporter.NoDrops
+
+	kept     []events.Event
+	received atomic.Int64
+	flushes  atomic.Int64
+	mu       sync.Mutex
+}
+
+// eventRig is a rig whose exporter, when one is configured, is a memoryManager.
+type eventRig struct {
+	rig     *v2
+	ends    *endpoints
+	manager atomic.Pointer[memoryManager]
+}
+
+// eventCheck is the state of an eventRig when a loop starts.
+type eventCheck struct {
+	rig       *eventRig
+	accepted  uint64
+	queueFull uint64
+	received  int64
+	dropped   uint64
+}
+
 // evalCtxBenchMetadataFlags are two flags with metadata of their own: meta-5 has five keys and one named rule, so its
 // answers share the maps that are built at reload; meta-50 has fifty keys and twenty named rules (the last matches),
 // which is over the bound of the shared maps (flagdef.maxSharedOutcomeEntries), so its answer builds its map as before.
@@ -109,9 +147,6 @@ meta-50:
 	return out.String()
 }
 
-// evalCtxBenchAttributes are the attributes of the context of the requests.
-const evalCtxBenchAttributes = `"tier":"vip","n":5,"team":"eu"`
-
 // evalCtxBenchFifty is the attributes of the context of the requests and fifty more of strings and numbers.
 func evalCtxBenchFifty() string {
 	var out strings.Builder
@@ -129,25 +164,6 @@ func evalCtxBenchFifty() string {
 	return out.String()
 }
 
-// maxEventInMemory is how many events the in-memory exporter of the benchmarks keeps before it flushes them in bulk:
-// the default of the exporters of GO Feature Flag.
-const maxEventInMemory = 100000
-
-// deliveryDeadline bounds the wait of a benchmark for the events of its loop; a benchmark that is not delivered
-// by then has lost events, and fails.
-const deliveryDeadline = 30 * time.Second
-
-// memoryManager is the manager of an exporter that collects the events in memory and flushes them in bulk when
-// maxEventInMemory are kept. It counts the events it was given and the flushes.
-type memoryManager struct {
-	exporter.NoDrops
-
-	kept     []events.Event
-	received atomic.Int64
-	flushes  atomic.Int64
-	mu       sync.Mutex
-}
-
 func (m *memoryManager) AddEvent(event events.Event) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -163,15 +179,10 @@ func (m *memoryManager) AddEvent(event events.Event) {
 }
 
 func (m *memoryManager) QueueEvents(batch []events.Event) { exporter.AddEach(m, batch) }
-func (*memoryManager) Start()                             {}
-func (*memoryManager) Stop(context.Context) error         { return nil }
 
-// eventRig is a rig whose exporter, when one is configured, is a memoryManager.
-type eventRig struct {
-	rig     *v2
-	ends    *endpoints
-	manager atomic.Pointer[memoryManager]
-}
+func (*memoryManager) Start() {}
+
+func (*memoryManager) Stop(context.Context) error { return nil }
 
 // newEventRig builds a rig with one exporter that collects in memory, or with none.
 func newEventRig(b *testing.B, configured bool) *eventRig {
@@ -200,15 +211,6 @@ func newEventRig(b *testing.B, configured bool) *eventRig {
 	out.ends = newEndpoints(corehttp.NewAdapter(out.rig.source))
 
 	return out
-}
-
-// eventCheck is the state of an eventRig when a loop starts.
-type eventCheck struct {
-	rig       *eventRig
-	accepted  uint64
-	queueFull uint64
-	received  int64
-	dropped   uint64
 }
 
 // droppedTotal is every event the relay counted as dropped: those of the event channel and those of the hand-off

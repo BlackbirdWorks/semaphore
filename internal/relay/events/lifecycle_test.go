@@ -17,6 +17,17 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/events"
 )
 
+// stopWatcher wraps a manager: when Stop is entered, it first calls WaitDrains under a context that is done, and
+// reports the result. From the first instruction of Stop the exporter is closing, so a shutdown must already
+// have published it as retired: WaitDrains then has an unfinished exporter to wait for and returns the error of
+// its context, where an empty retired list would make it return nil.
+type stopWatcher struct {
+	events.EventManager
+
+	wait   func(context.Context) error
+	result chan<- error
+}
+
 func TestDispatcher_ReloadKeepsUnchangedExporter(t *testing.T) {
 	t.Parallel()
 
@@ -907,17 +918,6 @@ func TestDispatcher_WaitDrainsSeesTheDrainOfAShutdown(t *testing.T) {
 			assert.Equal(t, tt.wantOrder, order)
 		})
 	}
-}
-
-// stopWatcher wraps a manager: when Stop is entered, it first calls WaitDrains under a context that is done, and
-// reports the result. From the first instruction of Stop the exporter is closing, so a shutdown must already
-// have published it as retired: WaitDrains then has an unfinished exporter to wait for and returns the error of
-// its context, where an empty retired list would make it return nil.
-type stopWatcher struct {
-	events.EventManager
-
-	wait   func(context.Context) error
-	result chan<- error
 }
 
 func (s *stopWatcher) Stop(ctx context.Context) error {

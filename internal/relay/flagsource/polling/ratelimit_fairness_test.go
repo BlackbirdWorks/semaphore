@@ -13,6 +13,9 @@ import (
 	"github.com/blackbirdworks/semaphore/internal/relay/flagsource/polling"
 )
 
+// lastSet is the keys of the flag set file that comes last in the order of a pass, and of its flag file.
+type lastSet struct{ set, flag string }
+
 // A connection whose limit is lower than the requests of one full pass, but not lower than the requests of one flag set
 // file (the listing, the file and its flag file), starves no file: what a pass read stays read, so each pass moves on
 // and every flag set file is served after some passes. A change to the last flag file in the order of the pass is
@@ -84,9 +87,6 @@ func TestSource_Poll_RateLimitLowerThanAPassServesEveryFile(t *testing.T) {
 		})
 	}
 }
-
-// lastSet is the keys of the flag set file that comes last in the order of a pass, and of its flag file.
-type lastSet struct{ set, flag string }
 
 // fillSets puts count flag set files in the store, each naming a flag file of its own, and returns the last one.
 func fillSets(store *memStore, count int) lastSet {

@@ -23,6 +23,8 @@ const (
 	scanTarget = "DynamoDB_20120810.Scan"
 )
 
+type failingReader struct{ err error }
+
 // call posts a body to the fake and returns the status and the answer.
 func call(t *testing.T, srv *dynamofake.Server, target, auth, body string) (int, string) {
 	t.Helper()
@@ -299,8 +301,6 @@ func TestTransport_BodyReadError(t *testing.T) {
 	require.ErrorIs(t, err, io.ErrClosedPipe)
 	assert.Empty(t, srv.Requests())
 }
-
-type failingReader struct{ err error }
 
 func (f failingReader) Read([]byte) (int, error) { return 0, f.err }
 

@@ -45,11 +45,55 @@ const (
 	slowSets = "slow/sets/"
 )
 
+// TestReadiness walks the state machine through every transition and every reason, with the exact answers.
+const (
+	reasonDenied = "access-denied"
+	otherSource  = "other/"
+)
+
+const (
+	bodyWaitingStores = `{"ready":false,"reason":"waiting-for-segment-stores"}`
+	storesDoc         = `version: 2
+connections:
+  first: {type: valkey, addresses: ["127.0.0.1:1"]}
+  second: {type: valkey, addresses: ["127.0.0.1:1"]}
+`
+)
+
+const (
+	bodyServing = `{"ready":true,"state":"serving"}`
+	bodyWaiting = `{"ready":false,"reason":"waiting-for-flag-sets"}`
+)
+
+var errRefused = errors.New("dial refused")
+
+var errVeto = errors.New("vetoed by the test")
+
 // fakeStatus is a core status the test changes between the questions.
 type fakeStatus struct {
 	corehttp.NoWork
 
 	st atomic.Pointer[relaycore.Status]
+}
+
+// probeBody is all that an answer of /readyz and /startupz may hold: the flag, the state and the reason (fixed words).
+type probeBody struct {
+	State  string `json:"state"`
+	Reason string `json:"reason"`
+	Ready  bool   `json:"ready"`
+}
+
+// storeHandle is a connected store that serves nothing.
+type storeHandle struct{}
+
+// storeRig is a real set of connections whose dialers block on a channel until the test gives their outcome. The retry
+// is fast, so that a dial of a retry starts while the test ends: the cleanup must join it.
+type storeRig struct {
+	conns   *segmentstore.Connections
+	entered chan string
+	release map[string]chan error
+	ready   *corehttp.Readiness
+	src     *fakeStatus
 }
 
 func (f *fakeStatus) Status() relaycore.Status { return *f.st.Load() }
@@ -82,13 +126,6 @@ func serving() map[string]*flagruntime.FlagSetStatus {
 	return map[string]*flagruntime.FlagSetStatus{"a": {Name: "a", State: flagruntime.StateServing}}
 }
 
-// probeBody is all that an answer of /readyz and /startupz may hold: the flag, the state and the reason (fixed words).
-type probeBody struct {
-	State  string `json:"state"`
-	Reason string `json:"reason"`
-	Ready  bool   `json:"ready"`
-}
-
 // assertBasicProbeBody checks that the body holds nothing but the fields of probeBody (a field that is not there is
 // rejected), that the words are the closed ones, and that no source name of the status leaks.
 func assertBasicProbeBody(t *testing.T, body []byte, msg string) {
@@ -108,12 +145,6 @@ func assertBasicProbeBody(t *testing.T, body []byte, msg string) {
 
 	assert.NotContains(t, string(body), "team-", msg)
 }
-
-// TestReadiness walks the state machine through every transition and every reason, with the exact answers.
-const (
-	reasonDenied = "access-denied"
-	otherSource  = "other/"
-)
 
 func TestReadiness(t *testing.T) {
 	t.Parallel()
@@ -353,6 +384,7 @@ func TestReadiness_ClosedLists(t *testing.T) {
 			"waiting-for-flag-sets",
 			"flag-source-unread",
 			"waiting-for-segment-stores",
+			"waiting-for-snapshot-segments",
 			"waiting-for-connections",
 			"shutting-down",
 		},
@@ -361,35 +393,11 @@ func TestReadiness_ClosedLists(t *testing.T) {
 	assert.Equal(t, []string{"empty", "serving", stateDegraded}, corehttp.ReadyStates())
 }
 
-const (
-	bodyWaitingStores = `{"ready":false,"reason":"waiting-for-segment-stores"}`
-	storesDoc         = `version: 2
-connections:
-  first: {type: valkey, addresses: ["127.0.0.1:1"]}
-  second: {type: valkey, addresses: ["127.0.0.1:1"]}
-`
-)
-
-var errRefused = errors.New("dial refused")
-
-// storeHandle is a connected store that serves nothing.
-type storeHandle struct{}
-
 func (storeHandle) Bind([]segmentruntime.BoundDefinition) (*segmentruntime.Binding, error) {
 	return &segmentruntime.Binding{}, nil
 }
 
 func (storeHandle) Close() error { return nil }
-
-// storeRig is a real set of connections whose dialers block on a channel until the test gives their outcome. The retry
-// is fast, so that a dial of a retry starts while the test ends: the cleanup must join it.
-type storeRig struct {
-	conns   *segmentstore.Connections
-	entered chan string
-	release map[string]chan error
-	ready   *corehttp.Readiness
-	src     *fakeStatus
-}
 
 func newStoreRig(t *testing.T, opts ...corehttp.ReadinessOption) *storeRig {
 	t.Helper()
@@ -669,11 +677,6 @@ func TestReadiness_WaitsOnlyForTheStoresOfTheServedGeneration(t *testing.T) {
 	assert.Equal(t, "connecting", stores[0].State)
 }
 
-const (
-	bodyServing = `{"ready":true,"state":"serving"}`
-	bodyWaiting = `{"ready":false,"reason":"waiting-for-flag-sets"}`
-)
-
 // probe asks an endpoint of the server and returns the status and the body.
 func (rig *v2) probe(tb testing.TB, path string) (int, string) {
 	tb.Helper()
@@ -870,8 +873,6 @@ func TestInfo_Degraded(t *testing.T) {
 
 	fixture.Assert(t, fixturesFS, "info_degraded.json", append(got, '\n'))
 }
-
-var errVeto = errors.New("vetoed by the test")
 
 // TestMetricsAndInfo_AfterScriptedReloads scripts three applied rounds and one rejected, and pins every series.
 func TestMetricsAndInfo_AfterScriptedReloads(t *testing.T) {
@@ -1146,6 +1147,55 @@ func TestReadiness_StartWaiting(t *testing.T) {
 
 			liveCode, _ = corehttp.NewReadiness(src).Live()
 			assert.Equal(t, http.StatusOK, liveCode)
+		})
+	}
+}
+
+// With in-process evaluation on, the first pull is not complete for the readiness while a snapshot segment that an
+// inlined flag uses waits (Segments.AwaitedSnapshots, zero when the setting is off, the start deadline passed, or the
+// store failed its first dial); a flag set that is loaded after the relay was ready does not take the readiness back.
+func TestReadiness_WaitsForTheSnapshotSegments(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		wantBody string
+		awaited  int
+		wantCode int
+		later    int
+	}{
+		{name: "a segment waits", awaited: 2, wantCode: http.StatusServiceUnavailable,
+			wantBody: `{"ready":false,"reason":"waiting-for-snapshot-segments"}`},
+		{name: "none waits", wantCode: http.StatusOK, wantBody: bodyServing},
+		{name: "one waits for a flag set loaded later", wantCode: http.StatusOK, wantBody: bodyServing, later: 1},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			src := &fakeStatus{}
+			status := runtimeStatus(2, 1, serving(), nil)
+			status.Segments.AwaitedSnapshots = tt.awaited
+			src.set(status)
+
+			ready := corehttp.NewReadiness(src)
+
+			code, body := ready.Ready()
+			got, err := jsonv2.Marshal(body, jsonkit.Wire())
+			require.NoError(t, err)
+			assert.Equal(t, tt.wantCode, code)
+			assert.JSONEq(t, tt.wantBody, string(got))
+
+			startCode, _ := ready.Started()
+			assert.Equal(t, http.StatusOK, startCode, "the start probe does not wait for the snapshot segments")
+
+			later := runtimeStatus(2, 1, serving(), nil)
+			later.Segments.AwaitedSnapshots = tt.later
+			src.set(later)
+
+			again, _ := ready.Ready()
+			assert.Equal(t, http.StatusOK, again, "ready once the segments are loaded, and ready it stays")
 		})
 	}
 }

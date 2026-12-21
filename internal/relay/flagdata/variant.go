@@ -20,6 +20,17 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/stringsx"
 )
 
+// stepsMargin is added to the steps of the flags before they are held against the limit of the whole file: a file
+// that is that near the limit is read by the readers of the whole file.
+const stepsMargin = 16
+
+const (
+	maxNamedFlags        = 3
+	maxFlagName          = 80
+	maxRedactPath        = 200
+	timestampExpectation = "expected a timestamp:"
+)
+
 // builtObj is a document object with its bytes.
 type builtObj struct {
 	obj      flagspec.Object
@@ -62,6 +73,19 @@ type checked struct {
 	decoded  *flagruntime.DecodedFlags
 	flagKeys []string
 	flags    int
+}
+
+// flagID names the text of one flag of a flag file: the key and the digest of the YAML nodes of its value. Two flags
+// with the same key and digest pass or fail every check of the file in the same way, whatever the text around them.
+type flagID struct {
+	name   string
+	digest [sha256.Size]byte
+}
+
+// slot is one place among the files that a flag set file names: the content to serve there, and what is wrong with it.
+type slot struct {
+	file    *flagsource.File
+	problem *Problem
 }
 
 // takeTree gives the tree of the file and the flags that the check decoded from it, once: the check is kept for the
@@ -129,13 +153,6 @@ func validateFile(file *flagsource.File, format string, prior map[flagID]int) *c
 	}
 
 	return got
-}
-
-// flagID names the text of one flag of a flag file: the key and the digest of the YAML nodes of its value. Two flags
-// with the same key and digest pass or fail every check of the file in the same way, whatever the text around them.
-type flagID struct {
-	name   string
-	digest [sha256.Size]byte
 }
 
 // validateFlagsOnce validates a YAML flag file that is a plain mapping from one read of the text: the strict read of
@@ -269,10 +286,6 @@ func checkFresh(tree *flagspec.FlagsTree, fresh []flagspec.FlagEntry) ([]int, ma
 	return steps, decoded.Flags(), true
 }
 
-// stepsMargin is added to the steps of the flags before they are held against the limit of the whole file: a file
-// that is that near the limit is read by the readers of the whole file.
-const stepsMargin = 16
-
 // validateFileFully is the validation of a flag or segments file by its readers, each reading the text:
 // [flagspec.ValidateObject] and, for a flag file, [flagcheck.Check]. A YAML or JSON flag file is read by
 // [flagspec.UnmarshalFlagsTree] once, for its flags, its validation and its keys.
@@ -399,13 +412,6 @@ func redact(err error, read flagspec.Flags) error {
 	return problemf("the object is not valid")
 }
 
-const (
-	maxNamedFlags        = 3
-	maxFlagName          = 80
-	maxRedactPath        = 200
-	timestampExpectation = "expected a timestamp:"
-)
-
 // namedFlags is the text that names the flags of a refusal: the first few keys, each on one line and cut, and how many
 // more there are, so that an operator knows which flags to look at. A key is named only when its own entry in read is
 // shaped like a flag (see [flagShaped]): the keys of a file that is not a flag file (a configuration pointed at by
@@ -497,12 +503,6 @@ func claimsOf(ref flagsource.Ref, body []byte) (*flagsource.SetFile, *setClaims,
 	}
 
 	return file, &setClaims{name: name, keys: slices.Clone(file.APIKeys)}, nil
-}
-
-// slot is one place among the files that a flag set file names: the content to serve there, and what is wrong with it.
-type slot struct {
-	file    *flagsource.File
-	problem *Problem
 }
 
 // goodKey names a file for the table of the last good content of a flag set file.

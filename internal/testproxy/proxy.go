@@ -31,22 +31,6 @@ type Clock struct {
 // Option changes how [Start] builds the proxy.
 type Option func(*Proxy)
 
-// WithClock replaces the real clock that holds the delayed chunks.
-func WithClock(clock Clock) Option {
-	return func(p *Proxy) { p.clock = clock }
-}
-
-func realClock() Clock {
-	return Clock{
-		Now: time.Now,
-		After: func(d time.Duration) (<-chan time.Time, func() bool) {
-			timer := time.NewTimer(d)
-
-			return timer.C, timer.Stop
-		},
-	}
-}
-
 // Proxy forwards the connections that reach Addr to the target.
 type Proxy struct {
 	listener net.Listener
@@ -62,6 +46,33 @@ type Proxy struct {
 	delay    atomic.Int64
 	refuse   bool
 	closed   bool
+}
+
+// link is the state that the two directions of one proxied connection share.
+type link struct {
+	gate atomic.Pointer[chan struct{}]
+}
+
+// held is a chunk that waits for its time: due is zero when no delay was set when it was read.
+type held struct {
+	due  time.Time
+	data []byte
+}
+
+// WithClock replaces the real clock that holds the delayed chunks.
+func WithClock(clock Clock) Option {
+	return func(p *Proxy) { p.clock = clock }
+}
+
+func realClock() Clock {
+	return Clock{
+		Now: time.Now,
+		After: func(d time.Duration) (<-chan time.Time, func() bool) {
+			timer := time.NewTimer(d)
+
+			return timer.C, timer.Stop
+		},
+	}
 }
 
 // Start listens on a free loopback port and forwards to target.
@@ -133,11 +144,6 @@ func (p *Proxy) HoldReplies(after string) func() {
 			close(gate)
 		})
 	}
-}
-
-// link is the state that the two directions of one proxied connection share.
-type link struct {
-	gate atomic.Pointer[chan struct{}]
 }
 
 // Cut closes every open connection. New connections are still accepted.
@@ -279,12 +285,6 @@ func (p *Proxy) accept() {
 		p.wg.Go(func() { p.pump(upstream, client, conn, false) })
 		p.wg.Go(func() { p.pump(client, upstream, conn, true) })
 	}
-}
-
-// held is a chunk that waits for its time: due is zero when no delay was set when it was read.
-type held struct {
-	due  time.Time
-	data []byte
 }
 
 // pump copies src to dst chunk by chunk, and closes both ends at the end; replies is true when dst is a client. Each

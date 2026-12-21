@@ -20,6 +20,12 @@ import (
 // lockTries is how often a streamed call tries for the short lock that it needs at its start and its end.
 const lockTries = 5
 
+const (
+	streamCheck streamKind = iota
+	streamAdd
+	streamRemove
+)
+
 // BatchResult is what one batch of a streamed call found and did. It is handed to [WithOnBatch] as the batch ends.
 // The id slices are the batch's own (at most [WithBatchSize] ids): the SDK keeps none of them, so the caller may log,
 // write or keep them.
@@ -46,6 +52,14 @@ type BatchResult struct {
 	Added   int64
 	Removed int64
 }
+
+type streamKind uint8
+
+// swapCounts are what the batches of a swap found in the live segment.
+type swapCounts struct{ present, missing int64 }
+
+// inputFailure holds the error that ended an input.
+type inputFailure struct{ err error }
 
 // CheckStream says, for a list that is too large to hold, which of its ids are members of the segment, and writes
 // nothing: no lock, no mark, no write, only reads, so it works on a read-only replica too. The input is read once and
@@ -103,14 +117,6 @@ func (w *Writer) RemoveStream(
 ) (*Report, error) {
 	return w.streamed(ctx, name, members, opts, streamRemove)
 }
-
-type streamKind uint8
-
-const (
-	streamCheck streamKind = iota
-	streamAdd
-	streamRemove
-)
 
 func (w *Writer) streamed(
 	ctx context.Context, name string, members iter.Seq2[string, error], opts []CallOption, kind streamKind,
@@ -656,9 +662,6 @@ func (r *run) drySwap(ctx context.Context, ids iter.Seq[string], failed *inputFa
 	return nil
 }
 
-// swapCounts are what the batches of a swap found in the live segment.
-type swapCounts struct{ present, missing int64 }
-
 // countedIDs gives the accepted ids one at a time, and asks the live segment about each batch of them.
 func (r *run) countedIDs(
 	ctx context.Context, src source, failed *inputFailure, stop context.CancelFunc, counts *swapCounts,
@@ -731,9 +734,6 @@ func (r *run) yieldCounted(
 
 	return !slices.ContainsFunc(uniq, func(id string) bool { return !yield(id) })
 }
-
-// inputFailure holds the error that ended an input.
-type inputFailure struct{ err error }
 
 // acceptedIDs gives the accepted ids of the input one at a time; an error of the input ends the sequence and is kept in
 // failed.

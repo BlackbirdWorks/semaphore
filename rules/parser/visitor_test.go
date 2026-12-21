@@ -17,6 +17,9 @@ import (
 // parsedRule is the parse tree of a rule.
 type parsedRule struct{ tree antlr.ParseTree }
 
+// recoveredPanicError is the error of a panic of the antlr runtime, as the evaluator reports it.
+type recoveredPanicError struct{ info any }
+
 func parseTree(tb testing.TB, rule string) parsedRule {
 	tb.Helper()
 
@@ -52,9 +55,6 @@ func visitorProcess(rule parsedRule, items map[string]any) (ret bool, retErr, de
 
 	return res.Match, res.Err, res.DebugErr
 }
-
-// recoveredPanicError is the error of a panic of the antlr runtime, as the evaluator reports it.
-type recoveredPanicError struct{ info any }
 
 func (e recoveredPanicError) Error() string { return fmt.Sprintf("%q", e.info) }
 

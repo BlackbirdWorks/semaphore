@@ -30,6 +30,24 @@ type stalledConn struct {
 	writes atomic.Int64
 }
 
+// gatedConn is a client that holds every write until the test releases them, and counts the writes in flight, in
+// the whole test: the transport that the pool is measured through.
+type gatedConn struct {
+	gate     chan struct{}
+	inFlight *atomic.Int64
+	peak     *atomic.Int64
+	entered  chan struct{}
+	writes   atomic.Int64
+}
+
+// countedFlag counts how often the flag is encoded: one encode per broadcast, whatever the number of clients.
+type countedFlag struct {
+	*flagdef.InternalFlag
+
+	encodes *atomic.Int64
+	err     error
+}
+
 func newStalledConn() *stalledConn {
 	return &stalledConn{
 		entered: make(chan struct{}, 256), expire: make(chan struct{}), closed: make(chan struct{}),
@@ -192,16 +210,6 @@ func TestWebsocketQueueFullClosesTheClient(t *testing.T) {
 			assert.Zero(t, svc.Stats().WriteTimeouts)
 		})
 	}
-}
-
-// gatedConn is a client that holds every write until the test releases them, and counts the writes in flight, in
-// the whole test: the transport that the pool is measured through.
-type gatedConn struct {
-	gate     chan struct{}
-	inFlight *atomic.Int64
-	peak     *atomic.Int64
-	entered  chan struct{}
-	writes   atomic.Int64
 }
 
 func (c *gatedConn) WritePrepared(*websocket.PreparedMessage, time.Duration) error {
@@ -425,14 +433,6 @@ func TestWebsocketWaitIdle(t *testing.T) {
 
 	close(stalled.pass)
 	waitIdle(t, svc)
-}
-
-// countedFlag counts how often the flag is encoded: one encode per broadcast, whatever the number of clients.
-type countedFlag struct {
-	*flagdef.InternalFlag
-
-	encodes *atomic.Int64
-	err     error
 }
 
 func (f countedFlag) MarshalJSON() ([]byte, error) {

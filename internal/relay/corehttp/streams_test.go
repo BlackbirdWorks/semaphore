@@ -37,6 +37,35 @@ import (
 
 const labelKey = "corehttp_streams"
 
+const (
+	keyedSetA   = "set-a"
+	keyedSetB   = "set-b"
+	keyedBound  = 5 * time.Second
+	keyOld      = "key-old"
+	keyNew      = "key-new"
+	keyOther    = "key-other"
+	connOld     = "old"
+	connOther   = "other"
+	connWithout = "without"
+)
+
+const (
+	apiKeyHeader     = "X-Api-Key"
+	ssePath          = "/stream/v1/sse/flag/change"
+	wsPath           = "/stream/v1/ws/flag/change"
+	bodyStreamCap    = `{"message":"Too many open streams, retry later"}` + "\n"
+	bodyStreamUnauth = `{"message":"Unauthorized"}` + "\n"
+)
+
+const (
+	relayMarker    = "marker-flag-set"
+	relayMixedSet  = "mixed-flag-set"
+	relayOnlySet   = "relay-only-flag-set"
+	relaySecondKey = "second"
+)
+
+var errRefreshBoom = errors.New("boom")
+
 // delivery is what a stream service was asked to send.
 type delivery struct {
 	diff notifier.DiffCache
@@ -56,6 +85,87 @@ type fakeWebsocket struct {
 	once    sync.Once
 	// closeOnce makes Close idempotent, as the service is
 	closeOnce sync.Once
+}
+
+// fakeSSE records the deliveries at once.
+type fakeSSE struct {
+	stream.SSEService
+
+	gate    chan struct{}
+	entered chan string
+	got     chan delivery
+	closed  chan struct{}
+	once    sync.Once
+	// closeOnce makes Close idempotent, like the service.
+	closeOnce sync.Once
+}
+
+// capped is a source whose exporters accept a number of events and then refuse: a full queue.
+type capped struct {
+	*relaycore.Core
+
+	mu     sync.Mutex
+	budget int
+}
+
+// refreshSource is a source of the adapter whose refresh answers what the test says.
+type refreshSource struct {
+	corehttp.NoWork
+
+	err    error
+	holder *flagruntime.Holder
+	result relaycore.RefreshResult
+}
+
+// noopConn is a websocket connection that takes everything.
+type noopConn struct{ _ byte }
+
+// gatedWebsocket is a websocket service whose delivery waits for the test: it records the flag sets it was asked to
+// broadcast, the way a service does when its clients do not read.
+type gatedWebsocket struct {
+	stream.WebsocketService
+
+	entered chan string
+	release chan struct{}
+	sent    []string
+	mu      sync.Mutex
+}
+
+// closeSignal is a websocket connection that tells when it is closed, and can hold its close.
+type closeSignal struct {
+	closed chan struct{}
+	hold   chan struct{}
+}
+
+type panicStreamState struct {
+	wsCloserRan         chan struct{}
+	sseDisconnectedCh   chan struct{}
+	wsDisconnectedSet   string
+	sseDisconnectedSet  string
+	wsDeliveredFlagSet  []string
+	sseDeliveredFlagSet []string
+	wsAnonCalled        int
+	sseAnonCalled       int
+	sseRevokedCalled    int
+	wsRevokedCalled     int
+	mu                  sync.Mutex
+	panicOnWSAnon       bool
+	panicOnSSEAnon      bool
+	panicOnSSERevoked   bool
+	panicOnWSSend       bool
+	panicOnSSESend      bool
+}
+
+type panicWSBroker struct {
+	stream.WebsocketService
+
+	state *panicStreamState
+}
+
+type panicSSEBroker struct {
+	stream.SSEService
+
+	state *panicStreamState
 }
 
 func newFakeWebsocket(t *testing.T, gated bool) *fakeWebsocket {
@@ -92,19 +202,6 @@ func (f *fakeWebsocket) Close(context.Context) error {
 func (*fakeWebsocket) WaitIdle(context.Context) error { return nil }
 
 func (f *fakeWebsocket) open() { f.once.Do(func() { close(f.gate) }) }
-
-// fakeSSE records the deliveries at once.
-type fakeSSE struct {
-	stream.SSEService
-
-	gate    chan struct{}
-	entered chan string
-	got     chan delivery
-	closed  chan struct{}
-	once    sync.Once
-	// closeOnce makes Close idempotent, like the service.
-	closeOnce sync.Once
-}
 
 func newFakeSSE(t *testing.T, gated bool) *fakeSSE {
 	t.Helper()
@@ -387,14 +484,6 @@ func TestStreams_MergeKeepsTheNetEffect(t *testing.T) {
 	}
 }
 
-// capped is a source whose exporters accept a number of events and then refuse: a full queue.
-type capped struct {
-	*relaycore.Core
-
-	mu     sync.Mutex
-	budget int
-}
-
 func (c *capped) CollectClient(event events.Event) bool { return c.Collect(event) }
 
 func (c *capped) Collect(events.Event) bool {
@@ -510,23 +599,18 @@ func TestServer_CollectorCountsOnlyIngestedFeatureEvents(t *testing.T) {
 	assert.Zero(t, source.remaining())
 }
 
-var errRefreshBoom = errors.New("boom")
+func (s *refreshSource) Holder() *flagruntime.Holder { return s.holder }
 
-// refreshSource is a source of the adapter whose refresh answers what the test says.
-type refreshSource struct {
-	corehttp.NoWork
-
-	err    error
-	holder *flagruntime.Holder
-	result relaycore.RefreshResult
-}
-
-func (s *refreshSource) Holder() *flagruntime.Holder     { return s.holder }
 func (*refreshSource) Evaluator() *flagruntime.Evaluator { return nil }
-func (*refreshSource) Status() relaycore.Status          { return relaycore.Status{} }
-func (*refreshSource) Collect(events.Event) bool         { return false }
-func (*refreshSource) CollectClient(events.Event) bool   { return false }
-func (*refreshSource) DropNotPublic(int)                 {}
+
+func (*refreshSource) Status() relaycore.Status { return relaycore.Status{} }
+
+func (*refreshSource) Collect(events.Event) bool { return false }
+
+func (*refreshSource) CollectClient(events.Event) bool { return false }
+
+func (*refreshSource) DropNotPublic(int) {}
+
 func (s *refreshSource) Refresh(context.Context) (relaycore.RefreshResult, error) {
 	return s.result, s.err
 }
@@ -660,22 +744,9 @@ func TestStreams_Revalidate(t *testing.T) {
 	}
 }
 
-// noopConn is a websocket connection that takes everything.
-type noopConn struct{ _ byte }
-
 func (*noopConn) WritePrepared(*websocket.PreparedMessage, time.Duration) error { return nil }
-func (*noopConn) Close() error                                                  { return nil }
 
-// gatedWebsocket is a websocket service whose delivery waits for the test: it records the flag sets it was asked to
-// broadcast, the way a service does when its clients do not read.
-type gatedWebsocket struct {
-	stream.WebsocketService
-
-	entered chan string
-	release chan struct{}
-	sent    []string
-	mu      sync.Mutex
-}
+func (*noopConn) Close() error { return nil }
 
 func (g *gatedWebsocket) BroadcastChange(flagset string, _ uint64, diff notifier.DiffCache) {
 	g.entered <- flagset
@@ -690,8 +761,10 @@ func (g *gatedWebsocket) BroadcastChange(flagset string, _ uint64, diff notifier
 func (*gatedWebsocket) DisconnectAnonymous(string) {}
 
 func (*gatedWebsocket) DisconnectRevoked(stream.KeyRoutes) []func() { return nil }
-func (*gatedWebsocket) DisconnectFlagSet(string) []func()           { return nil }
-func (*gatedWebsocket) Close(context.Context) error                 { return nil }
+
+func (*gatedWebsocket) DisconnectFlagSet(string) []func() { return nil }
+
+func (*gatedWebsocket) Close(context.Context) error { return nil }
 
 func (*gatedWebsocket) WaitIdle(context.Context) error { return nil }
 
@@ -781,18 +854,6 @@ func (g *gatedWebsocket) releaseOne(t *testing.T) {
 	}
 }
 
-const (
-	keyedSetA   = "set-a"
-	keyedSetB   = "set-b"
-	keyedBound  = 5 * time.Second
-	keyOld      = "key-old"
-	keyNew      = "key-new"
-	keyOther    = "key-other"
-	connOld     = "old"
-	connOther   = "other"
-	connWithout = "without"
-)
-
 // keyedRuntime is a runtime that routes the keys to the flag sets (key to flag set name).
 func keyedRuntime(routes map[string]string) *flagruntime.Runtime {
 	built := &flagruntime.Runtime{Status: &flagruntime.Status{}, ByKey: map[string]*flagruntime.FlagSet{}}
@@ -811,12 +872,6 @@ func registerKeyed(t *testing.T, svc *stream.WebsocketBroker, conn stream.Websoc
 	svc.RegisterKeyed(conn, keyedSetA, key)
 	require.True(t, svc.Activate(conn))
 	svc.Baseline(conn, 0)
-}
-
-// closeSignal is a websocket connection that tells when it is closed, and can hold its close.
-type closeSignal struct {
-	closed chan struct{}
-	hold   chan struct{}
 }
 
 func (*closeSignal) WritePrepared(*websocket.PreparedMessage, time.Duration) error { return nil }
@@ -976,14 +1031,6 @@ func TestStreams_RevalidateDoesNotWaitForTheClose(t *testing.T) {
 		assert.Fail(t, "the close did not run once it was released")
 	}
 }
-
-const (
-	apiKeyHeader     = "X-Api-Key"
-	ssePath          = "/stream/v1/sse/flag/change"
-	wsPath           = "/stream/v1/ws/flag/change"
-	bodyStreamCap    = `{"message":"Too many open streams, retry later"}` + "\n"
-	bodyStreamUnauth = `{"message":"Unauthorized"}` + "\n"
-)
 
 // openStream connects to the SSE endpoint with the key in a header and returns the open response once the server sent
 // its first bytes (the stream is registered then).
@@ -1228,13 +1275,6 @@ func TestStreams_ServicesGetTheSnapshotOfTheChange(t *testing.T) {
 	assert.EqualValues(t, 42, recv(t, sse.got, "the SSE delivery").snapshot)
 }
 
-const (
-	relayMarker    = "marker-flag-set"
-	relayMixedSet  = "mixed-flag-set"
-	relayOnlySet   = "relay-only-flag-set"
-	relaySecondKey = "second"
-)
-
 // A flag that changed only in a setting of the relay that no client reads (its span attributes) is not told to the
 // streams, and a change that has such a flag next to one that did change tells only the latter.
 func TestStreams_RelayOnlyChangeIsNotTold(t *testing.T) {
@@ -1289,31 +1329,6 @@ func TestStreams_RelayOnlyChangeIsNotTold(t *testing.T) {
 	assert.Equal(t, []string{relaySecondKey}, left, "the flag of the relay only is left out")
 }
 
-type panicStreamState struct {
-	wsCloserRan         chan struct{}
-	sseDisconnectedCh   chan struct{}
-	wsDisconnectedSet   string
-	sseDisconnectedSet  string
-	wsDeliveredFlagSet  []string
-	sseDeliveredFlagSet []string
-	wsAnonCalled        int
-	sseAnonCalled       int
-	sseRevokedCalled    int
-	wsRevokedCalled     int
-	mu                  sync.Mutex
-	panicOnWSAnon       bool
-	panicOnSSEAnon      bool
-	panicOnSSERevoked   bool
-	panicOnWSSend       bool
-	panicOnSSESend      bool
-}
-
-type panicWSBroker struct {
-	stream.WebsocketService
-
-	state *panicStreamState
-}
-
 func (p *panicWSBroker) BroadcastChange(flagsetName string, _ uint64, _ notifier.DiffCache) {
 	if p.state.panicOnWSSend && flagsetName == "a" {
 		panic("send boom")
@@ -1353,14 +1368,9 @@ func (p *panicWSBroker) DisconnectFlagSet(flagSet string) []func() {
 	return []func(){func() { close(ch) }}
 }
 
-func (*panicWSBroker) Close(context.Context) error    { return nil }
+func (*panicWSBroker) Close(context.Context) error { return nil }
+
 func (*panicWSBroker) WaitIdle(context.Context) error { return nil }
-
-type panicSSEBroker struct {
-	stream.SSEService
-
-	state *panicStreamState
-}
 
 func (s *panicSSEBroker) BroadcastConfigChange(flagsetName string, _ stream.ConfigIdentity) error {
 	if s.state.panicOnSSESend && flagsetName == "a" {

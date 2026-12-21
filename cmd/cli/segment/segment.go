@@ -31,6 +31,50 @@ const (
 // ErrNoInput is the failure of add or remove without an id and without --from.
 var ErrNoInput = errors.New("give at least one id, or --from <file|->")
 
+// Cmd is the segment command group.
+type Cmd struct {
+	Add    AddCmd    `cmd:""                 help:"${helpSegAdd}"`
+	Remove RemoveCmd `cmd:""                 help:"${helpSegRemove}"`
+	Stat   StatCmd   `cmd:""                 help:"${helpSegStat}"`
+	Bump   BumpCmd   `cmd:""                 help:"${helpSegBump}"`
+	Import ImportCmd `cmd:""                 help:"${helpSegImport}"`
+	Sync   SyncCmd   `cmd:""                 help:"${helpSegSync}"`
+	Debug  bool      `help:"${helpSegDebug}" name:"debug"`
+}
+
+// Common are the flags that name the segment and the store.
+type Common struct {
+	Config   string `help:"${helpSegConfig}" name:"config"   short:"c"`
+	Segments string `help:"${helpSegDoc}"    name:"segments"`
+	Segment  string `help:"${helpSegName}"   name:"segment"  required:"true"`
+}
+
+// session is a resolved segment and its connected store.
+type session struct {
+	store  segmentadmin.Store // nil on a store with no admin port: then plain is set
+	plain  Plain
+	seg    store.Store
+	res    *resolved
+	target *segmentadmin.Target
+	com    *Common
+	log    *slog.Logger
+	out    io.Writer
+	warn   io.Writer
+	// lockTTL is the life of the writer lock; zero means the default of the writer.
+	lockTTL time.Duration
+	// concurrency is how many batches of a streamed call run at once; zero means the default of the writer.
+	concurrency int
+}
+
+// inputSource is the ids of one command: a file, standard input or the arguments.
+type inputSource struct {
+	segmentadmin.Source
+}
+
+// readOnlyError is the failure of a write against a read-only endpoint, in one line for the operator. The cause stays
+// in the chain, so [errors.Is] still finds it.
+type readOnlyError struct{ err error }
+
 // HelpVars returns the kong interpolation variables used by [Cmd] help tags.
 func HelpVars() kong.Vars {
 	return kong.Vars{
@@ -74,41 +118,6 @@ func HelpVars() kong.Vars {
 		"helpSegOnce":     "Check once and exit (0 when the source is unchanged or imported)",
 		"helpSegSync":     "Keep the segment in step with an s3 object or prefix: import it when its fingerprint changes",
 	}
-}
-
-// Cmd is the segment command group.
-type Cmd struct {
-	Add    AddCmd    `cmd:""                 help:"${helpSegAdd}"`
-	Remove RemoveCmd `cmd:""                 help:"${helpSegRemove}"`
-	Stat   StatCmd   `cmd:""                 help:"${helpSegStat}"`
-	Bump   BumpCmd   `cmd:""                 help:"${helpSegBump}"`
-	Import ImportCmd `cmd:""                 help:"${helpSegImport}"`
-	Sync   SyncCmd   `cmd:""                 help:"${helpSegSync}"`
-	Debug  bool      `help:"${helpSegDebug}" name:"debug"`
-}
-
-// Common are the flags that name the segment and the store.
-type Common struct {
-	Config   string `help:"${helpSegConfig}" name:"config"   short:"c"`
-	Segments string `help:"${helpSegDoc}"    name:"segments"`
-	Segment  string `help:"${helpSegName}"   name:"segment"  required:"true"`
-}
-
-// session is a resolved segment and its connected store.
-type session struct {
-	store  segmentadmin.Store // nil on a store with no admin port: then plain is set
-	plain  Plain
-	seg    store.Store
-	res    *resolved
-	target *segmentadmin.Target
-	com    *Common
-	log    *slog.Logger
-	out    io.Writer
-	warn   io.Writer
-	// lockTTL is the life of the writer lock; zero means the default of the writer.
-	lockTTL time.Duration
-	// concurrency is how many batches of a streamed call run at once; zero means the default of the writer.
-	concurrency int
 }
 
 func open(ctx context.Context, com *Common, debug bool, streams *helper.Streams, deps *Deps) (*session, error) {
@@ -228,11 +237,6 @@ func (s *session) plainRounds() *plainRounds {
 	return &plainRounds{plain: s.plain, name: s.target.Name, seg: s.seg}
 }
 
-// inputSource is the ids of one command: a file, standard input or the arguments.
-type inputSource struct {
-	segmentadmin.Source
-}
-
 // idStream gives the records of a source as the stream that the writer takes: a line with no id is a
 // [segments.Reject].
 func idStream(src segmentadmin.Source) iter.Seq2[string, error] {
@@ -335,10 +339,6 @@ func wrapErr(err error) error {
 
 	return &helper.ExitError{Err: err, Code: code}
 }
-
-// readOnlyError is the failure of a write against a read-only endpoint, in one line for the operator. The cause stays
-// in the chain, so [errors.Is] still finds it.
-type readOnlyError struct{ err error }
 
 func (*readOnlyError) Error() string {
 	return "the store is read-only (a replica): point the segment at the writable endpoint; " +

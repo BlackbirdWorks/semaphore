@@ -3,7 +3,6 @@ package httpclient_test
 import (
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 	"time"
@@ -12,7 +11,18 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
+	"github.com/blackbirdworks/semaphore/testhelpers/httpsink"
 )
+
+type countingTransport struct{ closed *int }
+
+type plainTransport struct{}
+
+// stuckBody is a body whose read blocks until it is closed. ended is closed when the read has returned.
+type stuckBody struct {
+	closed chan struct{}
+	ended  chan struct{}
+}
 
 func TestNewHTTPClient(t *testing.T) {
 	t.Parallel()
@@ -82,14 +92,11 @@ func TestHelperConstructors(t *testing.T) {
 	}
 }
 
-type countingTransport struct{ closed *int }
-
 func (countingTransport) RoundTrip(*http.Request) (*http.Response, error) {
 	return nil, http.ErrNotSupported
 }
-func (c countingTransport) CloseIdleConnections() { *c.closed++ }
 
-type plainTransport struct{}
+func (c countingTransport) CloseIdleConnections() { *c.closed++ }
 
 func (plainTransport) RoundTrip(*http.Request) (*http.Response, error) {
 	return nil, http.ErrNotSupported
@@ -160,12 +167,6 @@ func TestDrain(t *testing.T) {
 	}
 }
 
-// stuckBody is a body whose read blocks until it is closed. ended is closed when the read has returned.
-type stuckBody struct {
-	closed chan struct{}
-	ended  chan struct{}
-}
-
 func (b *stuckBody) Read([]byte) (int, error) {
 	defer close(b.ended)
 
@@ -197,7 +198,7 @@ func TestDrain_StuckBodyIsLeft(t *testing.T) {
 func TestDrain_SlowDripServer(t *testing.T) {
 	t.Parallel()
 
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	srvURL := httpsink.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusInternalServerError)
 
 		for r.Context().Err() == nil {
@@ -216,12 +217,14 @@ func TestDrain_SlowDripServer(t *testing.T) {
 			}
 		}
 	}))
-	t.Cleanup(srv.Close)
 
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srv.URL, http.NoBody)
+	transport := httpclient.NewTransport()
+	t.Cleanup(transport.CloseIdleConnections)
+
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, srvURL, http.NoBody)
 	require.NoError(t, err)
 
-	resp, err := srv.Client().Do(req)
+	resp, err := (&http.Client{Transport: transport}).Do(req)
 	require.NoError(t, err)
 
 	start := time.Now()

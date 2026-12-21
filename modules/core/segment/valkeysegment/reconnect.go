@@ -16,9 +16,6 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/tracing"
 )
 
-// Reconnects implements [segment.ReconnectReporter].
-func (p *Provider) Reconnects() segment.Reconnects { return p.reconnects.Snapshot() }
-
 // reviveGap is the least time between the end of one reconnect and the start of the next: a store that refuses the
 // connection at once is tried about four times a second, not once for each lookup that fails.
 const reviveGap = 250 * time.Millisecond
@@ -28,6 +25,38 @@ const reviveGap = 250 * time.Millisecond
 // lookups cannot open (a reconnect also puts a second command on the connection, which makes valkey-go start its
 // background pipelining, so a store that merely timed out once gets none).
 const reviveAfterFailures = 2
+
+// reconnectState is what the provider keeps for its reconnect, see reviveAfter.
+type reconnectState struct {
+	// stop is closed when Shutdown begins: a reconnect in flight ends then.
+	stop chan struct{}
+	// run is the reconnect that runs, nil when none does: one at a time.
+	run atomic.Pointer[revival]
+	// epoch is the zero of end; end is the end of the last reconnect in nanoseconds since epoch, zero for none yet.
+	epoch time.Time
+	end   atomic.Int64
+	// bound is the time that one reconnect may take (the connect timeout).
+	bound time.Duration
+	// streak is the number of lookups in a row that failed for a store that did not answer.
+	streak   atomic.Uint32
+	stopOnce sync.Once
+}
+
+// revival is one reconnect in flight; done is closed when it has ended.
+type revival struct {
+	done chan struct{}
+	// down is the shards whose connection the reconnect opens again, nil for every shard (not a cluster, or the shards
+	// are not known): the calls of the other shards do not wait for it.
+	down atomic.Pointer[downShards]
+}
+
+// ReconnectStats counts the background reconnects of the providers that share it. The zero value is ready.
+type ReconnectStats struct {
+	started, succeeded, failed atomic.Uint64
+}
+
+// Reconnects implements [segment.ReconnectReporter].
+func (p *Provider) Reconnects() segment.Reconnects { return p.reconnects.Snapshot() }
 
 // reviveAfter makes the client open a lost connection under the connect timeout instead of the lookup timeout.
 // valkey-go opens a lost connection inside the first command that needs one and runs the whole handshake (dial, TLS,
@@ -89,30 +118,6 @@ func (p *Provider) reviveAfter(ctx context.Context, lookups []segment.Lookup, fa
 
 		p.reconnect(spanCtx, run, again)
 	})
-}
-
-// reconnectState is what the provider keeps for its reconnect, see reviveAfter.
-type reconnectState struct {
-	// stop is closed when Shutdown begins: a reconnect in flight ends then.
-	stop chan struct{}
-	// run is the reconnect that runs, nil when none does: one at a time.
-	run atomic.Pointer[revival]
-	// epoch is the zero of end; end is the end of the last reconnect in nanoseconds since epoch, zero for none yet.
-	epoch time.Time
-	end   atomic.Int64
-	// bound is the time that one reconnect may take (the connect timeout).
-	bound time.Duration
-	// streak is the number of lookups in a row that failed for a store that did not answer.
-	streak   atomic.Uint32
-	stopOnce sync.Once
-}
-
-// revival is one reconnect in flight; done is closed when it has ended.
-type revival struct {
-	done chan struct{}
-	// down is the shards whose connection the reconnect opens again, nil for every shard (not a cluster, or the shards
-	// are not known): the calls of the other shards do not wait for it.
-	down atomic.Pointer[downShards]
 }
 
 // endRevival ends the reconnect: the time of its end starts the gap, then the lookups that wait for it go on.
@@ -222,11 +227,6 @@ func (p *Provider) reconnectLoop(ctx context.Context, run *revival, lookups []se
 			return false
 		}
 	}
-}
-
-// ReconnectStats counts the background reconnects of the providers that share it. The zero value is ready.
-type ReconnectStats struct {
-	started, succeeded, failed atomic.Uint64
 }
 
 // Snapshot returns the counts.

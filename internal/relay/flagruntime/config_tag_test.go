@@ -340,13 +340,18 @@ func TestFlagSet_ChangeBody(t *testing.T) {
 }
 
 // servedMembers is the members of a flag as the configuration route shows them, before the fields it adds: a flag that
-// uses segments (names) is refused for an in-process provider.
+// uses segments (names) is refused for an in-process provider, or written with the members of its segments.
 func servedMembers(tb testing.TB, set *flagruntime.FlagSet, key string, names []string) map[string]jsontext.Value {
 	tb.Helper()
 
 	expected := set.Flags[key]
 	if len(names) > 0 {
-		expected = expected.RefusedInProcess(set.SegmentKind(key).Refusal())
+		inlined, reason := set.InProcess(key)
+		if inlined != nil {
+			expected = inlined
+		} else {
+			expected = expected.RefusedInProcess(reason)
+		}
 	}
 
 	want, err := jsonv2.Marshal(expected, jsonkit.Wire())

@@ -1,6 +1,8 @@
 package model
 
-import "time"
+import (
+	"time"
+)
 
 // InfoResponse is the object returned by the info API.
 type InfoResponse struct {

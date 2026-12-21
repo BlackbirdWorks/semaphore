@@ -13,27 +13,6 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/segment"
 )
 
-func bothStore() segment.StoreCapabilities {
-	return segment.StoreCapabilities{
-		Provider:  lookupProvider{},
-		Source:    snapshotProvider{},
-		Versioner: snapshotProvider{},
-	}
-}
-
-type (
-	lookupProvider   struct{ segment.NoCapabilities }
-	snapshotProvider struct{}
-)
-
-func (lookupProvider) Contains(context.Context, []segment.Lookup) error { return nil }
-
-func (snapshotProvider) Version(context.Context, string) (string, error) { return "", nil }
-
-func (snapshotProvider) Members(context.Context, string) iter.Seq2[string, error] {
-	return func(func(string, error) bool) {}
-}
-
 const (
 	rejectedNoticePrefix = "the dynamic definitions that the connections cannot serve are rejected, " +
 		"the others are applied: "
@@ -42,6 +21,27 @@ const (
 	tableAbsent   = "absent"
 	kindRedis     = "redis"
 )
+
+type (
+	lookupProvider   struct{ segment.NoCapabilities }
+	snapshotProvider struct{}
+)
+
+func bothStore() segment.StoreCapabilities {
+	return segment.StoreCapabilities{
+		Provider:  lookupProvider{},
+		Source:    snapshotProvider{},
+		Versioner: snapshotProvider{},
+	}
+}
+
+func (lookupProvider) Contains(context.Context, []segment.Lookup) error { return nil }
+
+func (snapshotProvider) Version(context.Context, string) (string, error) { return "", nil }
+
+func (snapshotProvider) Members(context.Context, string) iter.Seq2[string, error] {
+	return func(func(string, error) bool) {}
+}
 
 func audienceDoc() string {
 	return segHeader + "  - name: beta\n    members: [alice]\n  - name: audience\n    connection: " + connAudiences + "\n"

@@ -16,6 +16,9 @@ import (
 	"github.com/blackbirdworks/semaphore/pkgs/jsonkit"
 )
 
+// tmpAttempts bounds the tries for a free temporary name.
+const tmpAttempts = 8
+
 // object is a verified object to keep.
 type object struct {
 	sum  string
@@ -31,6 +34,13 @@ type job struct {
 	// staleNames are the names that were served stale, with the content they are served from.
 	staleNames []staleRef
 	seq        uint64
+}
+
+// outcome is the result of writing one job.
+type outcome struct {
+	reason  string
+	written bool
+	partial bool
 }
 
 // save is the Save hook: it queues the snapshot and returns at once. A snapshot that was not written yet is
@@ -86,13 +96,6 @@ func (s *Store) save(persist cachestate.Persist) {
 	case s.wake <- struct{}{}:
 	default:
 	}
-}
-
-// outcome is the result of writing one job.
-type outcome struct {
-	reason  string
-	written bool
-	partial bool
 }
 
 // write saves a job. The order is the safety argument, and it never changes: the lock is held (taken when the
@@ -533,9 +536,6 @@ func (s *Store) writeAtomic(name string, content []byte) error {
 
 	return nil
 }
-
-// tmpAttempts bounds the tries for a free temporary name.
-const tmpAttempts = 8
 
 // createTemp creates a temporary file in dir under a random name, exclusively: two writers on one directory (the
 // lock is what normally prevents that, and some systems have none) never share a temporary name, and a name that is

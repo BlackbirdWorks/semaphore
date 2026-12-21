@@ -18,6 +18,9 @@ const (
 	wantBounds = "between 100ms and 24h"
 )
 
+// lookupOnly is a provider that serves lookup and nothing else.
+type lookupOnly struct{ segment.NoCapabilities }
+
 func TestDefinitionModeAndVersion(t *testing.T) {
 	t.Parallel()
 
@@ -115,9 +118,6 @@ func TestModeEffective(t *testing.T) {
 		})
 	}
 }
-
-// lookupOnly is a provider that serves lookup and nothing else.
-type lookupOnly struct{ segment.NoCapabilities }
 
 func (lookupOnly) Contains(context.Context, []segment.Lookup) error { return nil }
 

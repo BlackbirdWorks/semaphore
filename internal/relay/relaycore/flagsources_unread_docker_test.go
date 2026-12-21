@@ -28,6 +28,15 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/slogutil"
 )
 
+// gate is a TCP forwarder to a store that can be shut: while it is down every connection is closed at once, as for a
+// store that is not there yet.
+type gate struct {
+	listener net.Listener
+	target   string
+	up       atomic.Bool
+	wg       sync.WaitGroup
+}
+
 // unreadStatus is the flag data status once the first pass of every source ended.
 func unreadStatus(t *testing.T, harness *rig) flagdata.Status {
 	t.Helper()
@@ -167,15 +176,6 @@ func awaitStartFailure(t *testing.T, harness *rig) error {
 	}
 
 	return nil
-}
-
-// gate is a TCP forwarder to a store that can be shut: while it is down every connection is closed at once, as for a
-// store that is not there yet.
-type gate struct {
-	listener net.Listener
-	target   string
-	up       atomic.Bool
-	wg       sync.WaitGroup
 }
 
 func newGate(t *testing.T, target string) *gate {

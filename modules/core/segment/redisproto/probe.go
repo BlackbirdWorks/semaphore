@@ -23,6 +23,12 @@ const (
 	CommandHMGet = "HMGET"
 )
 
+// SnapshotProbe is one probe of the snapshot mode: the command, its key and the name that an error of Init gives.
+type SnapshotProbe struct {
+	Name string
+	Key  string
+}
+
 // ProbeKeys returns the keys that Init probes. A namespace is the key of a set up to its hash tag, or the prefix of
 // the member keys. Each distinct namespace is probed once, with the key of its first segment by name, and at most
 // MaxInitProbes namespaces are probed (the first ones by namespace and name), sets and keys layouts each. The
@@ -75,12 +81,6 @@ func probeOf(cfg *SegmentOptions) (string, string, string) {
 	}
 
 	return namespace, cfg.Key, string(cfg.Layout) + "|" + string(cfg.MissingKey)
-}
-
-// SnapshotProbe is one probe of the snapshot mode: the command, its key and the name that an error of Init gives.
-type SnapshotProbe struct {
-	Name string
-	Key  string
 }
 
 // SnapshotProbes returns the probes of the snapshot mode, each key once, at most budget of them: SSCAN of the set of

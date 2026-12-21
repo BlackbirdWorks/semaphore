@@ -24,41 +24,6 @@ const MaxUnknownFieldPaths = 10
 // MaxUnknownFieldPathBytes is the maximum byte length kept for each unknown field path.
 const MaxUnknownFieldPathBytes = 128
 
-// CapUnknownFieldPaths returns at most [MaxUnknownFieldPaths] unknown field paths, each sanitized by replacing
-// control characters with spaces and truncated to [MaxUnknownFieldPathBytes] bytes on a valid UTF-8 boundary.
-func CapUnknownFieldPaths(paths []string) []string {
-	if len(paths) == 0 {
-		return nil
-	}
-
-	limit := min(len(paths), MaxUnknownFieldPaths)
-	out := make([]string, 0, limit)
-
-	for _, path := range paths[:limit] {
-		out = append(out, sanitizeUnknownFieldPath(path, MaxUnknownFieldPathBytes))
-	}
-
-	return out
-}
-
-func sanitizeUnknownFieldPath(path string, maxBytes int) string {
-	var builder strings.Builder
-
-	for _, r := range path {
-		if unicode.IsControl(r) {
-			r = ' '
-		}
-
-		if builder.Len()+utf8.RuneLen(r) > maxBytes {
-			break
-		}
-
-		_, _ = builder.WriteRune(r)
-	}
-
-	return builder.String()
-}
-
 // parsedFlags is the result of parsing one flags object. It is cached by checksum and never changed.
 type parsedFlags struct {
 	err    error
@@ -105,6 +70,51 @@ type parsedDoc struct {
 	doc           *flagspec.FlagSetFile
 	unknownFields []string
 	unknownCount  int
+}
+
+// tables is the effective flag table of a source object.
+type tables struct {
+	flags    map[string]*flagdef.InternalFlag
+	hashes   map[string]uint64
+	enc      encodings
+	refs     map[string][]string
+	rejected []FlagRejection
+	encoded  int // the number of variation values that were encoded to build the table
+}
+
+// CapUnknownFieldPaths returns at most [MaxUnknownFieldPaths] unknown field paths, each sanitized by replacing
+// control characters with spaces and truncated to [MaxUnknownFieldPathBytes] bytes on a valid UTF-8 boundary.
+func CapUnknownFieldPaths(paths []string) []string {
+	if len(paths) == 0 {
+		return nil
+	}
+
+	limit := min(len(paths), MaxUnknownFieldPaths)
+	out := make([]string, 0, limit)
+
+	for _, path := range paths[:limit] {
+		out = append(out, sanitizeUnknownFieldPath(path, MaxUnknownFieldPathBytes))
+	}
+
+	return out
+}
+
+func sanitizeUnknownFieldPath(path string, maxBytes int) string {
+	var builder strings.Builder
+
+	for _, r := range path {
+		if unicode.IsControl(r) {
+			r = ' '
+		}
+
+		if builder.Len()+utf8.RuneLen(r) > maxBytes {
+			break
+		}
+
+		_, _ = builder.WriteRune(r)
+	}
+
+	return builder.String()
 }
 
 // parseFlags decodes a flags object with the engine parser and validates every flag with the shared service.
@@ -242,16 +252,6 @@ func yamlFormat(format string) bool {
 	default:
 		return false
 	}
-}
-
-// tables is the effective flag table of a source object.
-type tables struct {
-	flags    map[string]*flagdef.InternalFlag
-	hashes   map[string]uint64
-	enc      encodings
-	refs     map[string][]string
-	rejected []FlagRejection
-	encoded  int // the number of variation values that were encoded to build the table
 }
 
 // copyRef copies the segments that a flag uses from one table to another, when it uses some.

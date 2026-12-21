@@ -23,6 +23,8 @@ const (
 	reasonUsed   = "is claimed by"
 )
 
+var _ = context.Background
+
 func unreadableAt(key string) flagsource.Event {
 	return flagsource.Event{
 		Kind: flagsource.KindUnreadable, Set: ref(key), Reason: flagsource.ReasonUnavailable, Detail: detailDown,
@@ -483,8 +485,6 @@ func TestConsumer_Handle_HostileTextIsBounded(t *testing.T) {
 		})
 	}
 }
-
-var _ = context.Background
 
 func TestConsumer_Handle_ContentIsTheSameOnEveryReplica(t *testing.T) {
 	t.Parallel()

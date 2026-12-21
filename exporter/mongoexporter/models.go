@@ -46,37 +46,6 @@ type collections struct {
 	buckets, last string
 }
 
-// collectionsOf checks the prefix (the default for an empty one) and names the two collections.
-func collectionsOf(prefix string) (collections, error) {
-	names, ok := mongoschema.CollectionsOf(prefix)
-	if !ok {
-		return collections{}, ErrInvalidKeyPrefix
-	}
-
-	return collections{buckets: names.Buckets, last: names.Last}, nil
-}
-
-// CheckKeyPrefix reports whether prefix (the default for an empty one) makes valid collection names. The error is
-// [ErrInvalidKeyPrefix].
-func CheckKeyPrefix(prefix string) error {
-	_, err := collectionsOf(prefix)
-
-	return err
-}
-
-// bucketKey is the _id of a bucket document, the ordered key of the read side.
-func bucketKey(flagSet, res string, start int64, flag string) bson.D {
-	return mongoschema.BucketKey(flagSet, res, start, flag)
-}
-
-// lastKey is the _id of a last use document.
-func lastKey(flagSet, flag string) bson.D { return mongoschema.LastKey(flagSet, flag) }
-
-// idFilter is the filter of an upsert: the _id alone.
-func idFilter(id bson.D) bson.D {
-	return bson.D{{Key: "_id", Value: id}}
-}
-
 // count is the $inc of a bucket.
 type count struct {
 	N int64 `bson:"n"`
@@ -103,6 +72,42 @@ type noExpiry struct {
 // models are the write models of one flush, one slice for each collection.
 type models struct {
 	buckets, last []mongo.WriteModel
+}
+
+// collectionsOf checks the prefix (the default for an empty one) and names the two collections.
+func collectionsOf(prefix string) (collections, error) {
+	names, ok := mongoschema.CollectionsOf(prefix)
+	if !ok {
+		return collections{}, ErrInvalidKeyPrefix
+	}
+
+	return collections{buckets: names.Buckets, last: names.Last}, nil
+}
+
+// CheckKeyPrefix reports whether prefix (the default for an empty one) makes valid collection names. The error is
+// [ErrInvalidKeyPrefix].
+func CheckKeyPrefix(prefix string) error {
+	_, err := collectionsOf(prefix)
+
+	return err
+}
+
+// bucketKey is the _id of a bucket document, the ordered key of the read side.
+func bucketKey(flagSet, res string, start int64, flag string) bson.D {
+	return bson.D{
+		{Key: mongoschema.KeySet, Value: flagSet}, {Key: mongoschema.KeyRes, Value: res},
+		{Key: mongoschema.KeyStart, Value: start}, {Key: mongoschema.KeyFlag, Value: flag},
+	}
+}
+
+// lastKey is the _id of a last use document.
+func lastKey(flagSet, flag string) bson.D {
+	return bson.D{{Key: mongoschema.KeySet, Value: flagSet}, {Key: mongoschema.KeyFlag, Value: flag}}
+}
+
+// idFilter is the filter of an upsert: the _id alone.
+func idFilter(id bson.D) bson.D {
+	return bson.D{{Key: "_id", Value: id}}
 }
 
 // modelsOf builds the upserts of one flush. The order is fixed (flag sets, then resolution, then bucket start, then

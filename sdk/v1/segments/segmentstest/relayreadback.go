@@ -11,6 +11,10 @@ import (
 	"github.com/blackbirdworks/semaphore/sdk/v1/segments"
 )
 
+var errUnanswered = errors.New("the store gave no answer")
+
+var _ ReadBack = (*RelayReadBack)(nil)
+
 // RelayReadBack is the [ReadBack] of the relay for one segment: the resolver in front of the provider answers the
 // lookups, and the snapshot source of the provider lists the members.
 type RelayReadBack struct {
@@ -19,10 +23,6 @@ type RelayReadBack struct {
 	name     string
 	layout   segments.Layout
 }
-
-var errUnanswered = errors.New("the store gave no answer")
-
-var _ ReadBack = (*RelayReadBack)(nil)
 
 // NewRelayReadBack returns the relay-side reader of the segment name. members is the Members method of the provider
 // (the snapshot source); it is only called for the set layout.

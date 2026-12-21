@@ -19,22 +19,6 @@ import (
 	"github.com/blackbirdworks/semaphore/modules/core/testhelpers/clocktest"
 )
 
-// settings are the fields of a writer that a row sets: a table cannot hold the writer itself, it holds a lock.
-type settings struct {
-	OutputDir               string
-	Format                  string
-	Filename                string
-	CsvTemplate             string
-	ParquetCompressionCodec string
-}
-
-func (s *settings) writer() *filebatch.Writer {
-	return &filebatch.Writer{
-		Format: s.Format, OutputDir: s.OutputDir, Filename: s.Filename, CsvTemplate: s.CsvTemplate,
-		ParquetCompressionCodec: s.ParquetCompressionCodec,
-	}
-}
-
 const (
 	kindFeature     = "feature"
 	kindTracking    = "tracking"
@@ -49,6 +33,27 @@ const (
 	suffixCSV       = ".csv"
 	prefixVariation = "flag-variation-"
 )
+
+// settings are the fields of a writer that a row sets: a table cannot hold the writer itself, it holds a lock.
+type settings struct {
+	OutputDir               string
+	Format                  string
+	Filename                string
+	CsvTemplate             string
+	ParquetCompressionCodec string
+}
+
+// panickingEvent is an event whose formatters panic, like a formatter with a bug.
+type panickingEvent struct {
+	*exporter.FeatureEvent
+}
+
+func (s *settings) writer() *filebatch.Writer {
+	return &filebatch.Writer{
+		Format: s.Format, OutputDir: s.OutputDir, Filename: s.Filename, CsvTemplate: s.CsvTemplate,
+		ParquetCompressionCodec: s.ParquetCompressionCodec,
+	}
+}
 
 func featureEvents() []exporter.ExportableEvent {
 	return []exporter.ExportableEvent{
@@ -457,11 +462,6 @@ func TestWriter_Write_ReusedWriterKeepsTheDefaultsOfEachKind(t *testing.T) {
 			}
 		})
 	}
-}
-
-// panickingEvent is an event whose formatters panic, like a formatter with a bug.
-type panickingEvent struct {
-	*exporter.FeatureEvent
 }
 
 func (panickingEvent) FormatInJSON() ([]byte, error) { panic("formatter bug") }

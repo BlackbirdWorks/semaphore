@@ -38,6 +38,12 @@ row-segment:
 
 const singleRowsBody = `{"context":{"targetingKey":"vip","tier":"vip","version":"2.3.1","country":"fr"}}`
 
+// singleRowsRealisticBody is a context as an SDK sends it: a targeting key, seven flat attributes, one nested object
+// and one list.
+const singleRowsRealisticBody = `{"context":{"targetingKey":"user-1234","tier":"vip","version":"2.3.1",` +
+	`"country":"fr","plan":"enterprise","beta":true,"age":42,"score":0.75,` +
+	`"device":{"os":"ios","model":"iphone"},"groups":["staff","early","qa"]}}`
+
 // BenchmarkSingleEvaluationRows is the single OFREP evaluation through the whole handler chain of the relay (router,
 // middleware, API key, decode, engine, usage hand-off, encode), for a static flag, a flag with targeting rules and a
 // flag whose rule names a segment answered from memory. It reports; there is no assertion on the numbers.
@@ -71,12 +77,6 @@ func BenchmarkSingleEvaluationRows(b *testing.B) {
 		})
 	}
 }
-
-// singleRowsRealisticBody is a context as an SDK sends it: a targeting key, seven flat attributes, one nested object
-// and one list.
-const singleRowsRealisticBody = `{"context":{"targetingKey":"user-1234","tier":"vip","version":"2.3.1",` +
-	`"country":"fr","plan":"enterprise","beta":true,"age":42,"score":0.75,` +
-	`"device":{"os":"ios","model":"iphone"},"groups":["staff","early","qa"]}}`
 
 // BenchmarkSingleEvaluationRealistic is [BenchmarkSingleEvaluationRows] for the flag with five rules and a context of
 // ten attributes with a nested object and a list: the nested values send the request through the standard decoder.

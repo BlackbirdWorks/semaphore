@@ -28,6 +28,18 @@ import (
 // usageSet is the flag set of the records.
 const usageSet = "tenant"
 
+// usageNever is the known flag that the store never saw.
+const usageNever = "never"
+
+// usageReaders gives one reader, or the error of the lookup.
+type usageReaders struct {
+	err    error
+	reader *usage.Client
+	kind   string
+}
+
+type usageFlags map[string][]string
+
 // usageNow is the clock of the usage tests: a day after the static instant of the package (clocktest.Instant). The
 // other instants and the dates of the requests are offsets of it.
 func usageNow() time.Time { return clocktest.Instant().Add(24 * time.Hour) }
@@ -39,15 +51,9 @@ func usageAt(hour, minute int) time.Time {
 }
 
 // usageDay is the date of the day before usageNow as a request writes it, and usageToday the date of usageNow.
-func usageDay() string   { return usageAt(0, 0).Format(time.DateOnly) }
-func usageToday() string { return usageNow().Format(time.DateOnly) }
+func usageDay() string { return usageAt(0, 0).Format(time.DateOnly) }
 
-// usageReaders gives one reader, or the error of the lookup.
-type usageReaders struct {
-	err    error
-	reader *usage.Client
-	kind   string
-}
+func usageToday() string { return usageNow().Format(time.DateOnly) }
 
 func (u usageReaders) UsageKind(string) string { return u.kind }
 
@@ -58,8 +64,6 @@ func (u usageReaders) UsageReader(_ context.Context, name string) (*usage.Client
 
 	return u.reader, name, u.err
 }
-
-type usageFlags map[string][]string
 
 func (u usageFlags) FlagKeys(flagSet string) ([]string, bool) {
 	keys, ok := u[flagSet]
@@ -338,6 +342,3 @@ func TestUsageRead_Errors(t *testing.T) {
 		})
 	}
 }
-
-// usageNever is the known flag that the store never saw.
-const usageNever = "never"

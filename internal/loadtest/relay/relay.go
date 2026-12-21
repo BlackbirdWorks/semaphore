@@ -52,6 +52,9 @@ const (
 	sinkEnv     = "LOADTEST_SINK_URL"
 )
 
+// healthRequestTimeout bounds one health request.
+const healthRequestTimeout = 5 * time.Second
+
 var (
 	errUnexpectedListenerAddr = errors.New("unexpected listener address type")
 	errNotReady               = errors.New("the relay proxy did not serve its flags")
@@ -625,9 +628,6 @@ func (r *Relay) sinkHandler(mode loadtest.ExporterMode) http.HandlerFunc {
 		}
 	}
 }
-
-// healthRequestTimeout bounds one health request.
-const healthRequestTimeout = 5 * time.Second
 
 // waitHealthy polls the relay proxy health endpoint until it answers or 15s elapse.
 func waitHealthy(baseURL string) error {

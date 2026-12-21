@@ -83,6 +83,23 @@ type View struct {
 	groups  []*viewGroup
 	// traced is true when the relay exports traces: only then is the lookup step a span.
 	traced bool
+	// identity is true when the ids of the snapshot segments are looked up as they are written (no normalization): the
+	// members then mean the same to a client that compares them itself.
+	identity bool
+	// maxID is the longest id that the relay looks up (segments.resolver.maxIdBytes).
+	maxID int
+}
+
+// SnapshotMembers is the member set that a snapshot segment holds, as a client could compare it itself.
+type SnapshotMembers struct {
+	// Set is the held set, nil before the first pull (or while the segment is missing). The set is immutable: another
+	// pull swaps in another pointer.
+	Set *segment.MemberSet
+	// MaxID is the longest id that the relay looks up: a longer id is never a member, whatever the set holds.
+	MaxID int
+	// Identity is true when the relay asks the set for the id as it is. False (the ids are normalized) means a client
+	// cannot compare the members itself.
+	Identity bool
 }
 
 // viewGroup is the segments of one binding that the flag set serves.
@@ -118,6 +135,71 @@ type Env struct {
 	Traced bool
 }
 
+// Failure is a dynamic segment that [Env.NewView] could not serve, and why. The segment stays unserved.
+type Failure struct {
+	// Err says why: the binder failed for the connection, or the binding refuses the definition.
+	Err error
+	// Name is the name of the segment.
+	Name string
+}
+
+// normalized answers a snapshot segment for the id in either form it may be stored in: the normalised form (what the
+// writer SDK and the CLI store, the one a lookup segment asks for, made with the same [resolver.NormalizeID]) and the
+// form the caller sends (what a set that was loaded by hand holds). A member under either form is a member. Both asks
+// are in memory. An id that names no member under the normalization (invalid UTF-8 or white space only) is not a
+// member, as for a lookup segment.
+type normalized struct {
+	live segment.Live
+	// observer counts the ids refused for their length; logger writes the line about them; oversize holds the time of
+	// the last line of this segment; name is the segment.
+	observer resolver.Observer
+	logger   *slog.Logger
+	oversize *resolver.OversizeLog
+	name     string
+	norm     resolver.Normalization
+	// maxID is the longest id that is looked up (segments.resolver.maxIdBytes): a longer id can never be stored.
+	maxID int
+}
+
+// either is a [segment.Live] that can ask for one id in two forms against one held set.
+type either interface {
+	AnswerEither(first, second string) (segment.State, segment.Status)
+}
+
+// batch is the lookups of one evaluation that go to one group: where they are in the whole, a copy of them for the
+// call, what the call returned, and the call itself while it waits for its store.
+type batch struct {
+	err      error
+	group    *viewGroup
+	inflight *resolver.Inflight
+	idx      []int
+	sub      []segment.Lookup
+}
+
+// Wait is the clock seam of the watcher of the versions: it returns after d, or with the error of ctx when it ends
+// first. Production waits on a timer; a test drives the ticks.
+type Wait func(ctx context.Context, d time.Duration) error
+
+// SnapshotMembers returns what the snapshot segment holds now, and false when the view has no snapshot segment of that
+// name. It does not allocate and does not lock; it is nil safe.
+func (v *View) SnapshotMembers(name string) (SnapshotMembers, bool) {
+	if v == nil {
+		return SnapshotMembers{}, false
+	}
+
+	for _, group := range v.groups {
+		if !slices.Contains(group.snapshots, name) {
+			continue
+		}
+
+		set, _ := group.bind.holders[name].Held()
+
+		return SnapshotMembers{Set: set, MaxID: v.maxID, Identity: v.identity}, true
+	}
+
+	return SnapshotMembers{}, false
+}
+
 // Enabled reports whether the environment serves dynamic segments: it has a binder.
 func (e *Env) Enabled() bool { return e != nil && e.Binder != nil }
 
@@ -147,14 +229,6 @@ func intOr(p *int) int {
 }
 
 func boolOr(p *bool) bool { return p != nil && *p }
-
-// Failure is a dynamic segment that [Env.NewView] could not serve, and why. The segment stays unserved.
-type Failure struct {
-	// Err says why: the binder failed for the connection, or the binding refuses the definition.
-	Err error
-	// Name is the name of the segment.
-	Name string
-}
 
 // NewView binds the named dynamic segments of a flag set: each name takes the binding of the segments object that
 // defines it (caches maps a name to the [Cache] of that object), built once for the object and shared by every flag
@@ -191,32 +265,15 @@ func (e *Env) NewView(names []string, caches map[string]*Cache) (*View, map[stri
 	if view != nil {
 		view.traced = e.Traced
 		view.tracing = e.Tracing
+		view.identity = e.tuning(nil).Normalize != resolver.NormalizeTrimLower
+
+		view.maxID = e.maxIDBytes()
+		if view.maxID <= 0 {
+			view.maxID = resolver.DefaultMaxIDBytes
+		}
 	}
 
 	return view, live, failures
-}
-
-// normalized answers a snapshot segment for the id in either form it may be stored in: the normalised form (what the
-// writer SDK and the CLI store, the one a lookup segment asks for, made with the same [resolver.NormalizeID]) and the
-// form the caller sends (what a set that was loaded by hand holds). A member under either form is a member. Both asks
-// are in memory. An id that names no member under the normalization (invalid UTF-8 or white space only) is not a
-// member, as for a lookup segment.
-type normalized struct {
-	live segment.Live
-	// observer counts the ids refused for their length; logger writes the line about them; oversize holds the time of
-	// the last line of this segment; name is the segment.
-	observer resolver.Observer
-	logger   *slog.Logger
-	oversize *resolver.OversizeLog
-	name     string
-	norm     resolver.Normalization
-	// maxID is the longest id that is looked up (segments.resolver.maxIdBytes): a longer id can never be stored.
-	maxID int
-}
-
-// either is a [segment.Live] that can ask for one id in two forms against one held set.
-type either interface {
-	AnswerEither(first, second string) (segment.State, segment.Status)
 }
 
 // Answer implements [segment.Live]. An id that names no member (invalid UTF-8, or empty after the normalization, and
@@ -512,16 +569,6 @@ func (v *View) Contains(ctx context.Context, lookups []segment.Lookup) error {
 	return errors.Join(errs...)
 }
 
-// batch is the lookups of one evaluation that go to one group: where they are in the whole, a copy of them for the
-// call, what the call returned, and the call itself while it waits for its store.
-type batch struct {
-	err      error
-	group    *viewGroup
-	inflight *resolver.Inflight
-	idx      []int
-	sub      []segment.Lookup
-}
-
 // containsAll asks the connections of one evaluation at the same time and waits for all of them: the wait is the
 // longest of them, not the sum. Every group first answers from its cache and starts its call to the store (on the
 // calling goroutine: a cache hit costs no goroutine), then the calls that wait for a store are waited for: the first
@@ -703,10 +750,6 @@ func (v *View) serveAll(lookups []segment.Lookup) bool {
 
 	return true
 }
-
-// Wait is the clock seam of the watcher of the versions: it returns after d, or with the error of ctx when it ends
-// first. Production waits on a timer; a test drives the ticks.
-type Wait func(ctx context.Context, d time.Duration) error
 
 // batches splits the lookups by group, in the order of the groups. A lookup of a segment the view does not serve
 // is left out and stays Unknown.

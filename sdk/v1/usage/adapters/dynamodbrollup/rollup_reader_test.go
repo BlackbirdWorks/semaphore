@@ -18,12 +18,24 @@ import (
 	"github.com/blackbirdworks/semaphore/testhelpers/ddbglobal"
 )
 
+var (
+	_ dynamodbrollup.Client = beforeWrites{}
+	_ dynamodbrollup.Client = slowWrites{}
+)
+
 // beforeWrites runs a function just before the first write of the shard aggregates, as another region or another
 // writer would act between the reads of a fold and the arrival of its aggregates.
 type beforeWrites struct {
 	*ddbglobal.Client
 
 	act func()
+}
+
+// slowWrites moves the clock on every write, as a fold that takes a long time does.
+type slowWrites struct {
+	*ddbglobal.Client
+
+	table *ddbglobal.Table
 }
 
 func (b beforeWrites) BatchWriteItem(
@@ -39,13 +51,6 @@ func (b beforeWrites) BatchWriteItem(
 	return out, nil
 }
 
-// slowWrites moves the clock on every write, as a fold that takes a long time does.
-type slowWrites struct {
-	*ddbglobal.Client
-
-	table *ddbglobal.Table
-}
-
 func (s slowWrites) BatchWriteItem(
 	ctx context.Context, input *dynamodb.BatchWriteItemInput, opts ...func(*dynamodb.Options),
 ) (*dynamodb.BatchWriteItemOutput, error) {
@@ -58,11 +63,6 @@ func (s slowWrites) BatchWriteItem(
 
 	return out, nil
 }
-
-var (
-	_ dynamodbrollup.Client = beforeWrites{}
-	_ dynamodbrollup.Client = slowWrites{}
-)
 
 // packedWith puts the totals of one writer in the hour of the tests with an expiry of the caller.
 func (w *rollWorld) packedWith(t *testing.T, writer string, totals map[string]int64, expire time.Time) {
