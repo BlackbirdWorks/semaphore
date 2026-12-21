@@ -16,7 +16,7 @@ inputs:
 
   rolling-cache:
     description: >-
-      Name of a rolling cache for the module and build caches. Empty: use the setup-go cache, which is keyed by go.sum
+      Name of a rolling cache for the module, build and golangci-lint analysis caches. Empty: use the setup-go cache, which is keyed by go.sum
       only, is saved once per key and then never refreshed. Set: the cache is restored from the newest entry of that
       name and saved again on every run on main, so it follows the source and holds this job's own compile output.
     required: false
@@ -58,6 +58,7 @@ runs:
         path: |
           ~/go/pkg/mod
           ${{ env.GOCACHE }}
+          ${{ env.GOLANGCI_LINT_CACHE }}
         key: go-${{ inputs.rolling-cache }}-${{ runner.os }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
         restore-keys: |
           go-${{ inputs.rolling-cache }}-${{ runner.os }}-${{ hashFiles('go.sum') }}-
@@ -70,6 +71,7 @@ runs:
         path: |
           ~/go/pkg/mod
           ${{ env.GOCACHE }}
+          ${{ env.GOLANGCI_LINT_CACHE }}
         key: go-${{ inputs.rolling-cache }}-${{ runner.os }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
         restore-keys: |
           go-${{ inputs.rolling-cache }}-${{ runner.os }}-${{ hashFiles('go.sum') }}-
