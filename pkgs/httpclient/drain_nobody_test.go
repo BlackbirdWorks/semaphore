@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"io"
 	"net/http"
-	"net/http/httptest"
 	"net/http/httptrace"
 	"strings"
 	"sync/atomic"
@@ -15,6 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/blackbirdworks/semaphore/pkgs/httpclient"
+	"github.com/blackbirdworks/semaphore/testhelpers/httpsink"
 )
 
 // countBody counts reads and closes of a body.
@@ -111,16 +111,19 @@ func TestDrain_ConnectionReuse(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 
-			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			srvURL := httpsink.Serve(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				w.WriteHeader(tt.status)
 
 				if tt.status != http.StatusNotModified {
 					_, _ = w.Write([]byte(strings.Repeat("x", tt.size)))
 				}
 			}))
-			t.Cleanup(srv.Close)
 
-			client := srv.Client()
+			// a pool of its own: the answers of the rows must not share a connection
+			transport := httpclient.NewTransport()
+			t.Cleanup(transport.CloseIdleConnections)
+
+			client := &http.Client{Transport: transport}
 
 			var reused atomic.Bool
 
@@ -129,7 +132,7 @@ func TestDrain_ConnectionReuse(t *testing.T) {
 
 				ctx := httptrace.WithClientTrace(t.Context(), trace)
 
-				req, err := http.NewRequestWithContext(ctx, tt.method, srv.URL, http.NoBody)
+				req, err := http.NewRequestWithContext(ctx, tt.method, srvURL, http.NoBody)
 				require.NoError(t, err)
 
 				resp, err := client.Do(req)
